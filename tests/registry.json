@@ -3504,8 +3504,8 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "Synthetic checks are self-contained (45 checks). Real-source corpus and native-frame checks require prepared workspace inputs; when they are missing the suite prints SKIPPED with the missing paths and writes Skipped=true, RealDataChecksRun=false instead of a false pass. Sprites.md is only hashed as a reference; repo docs/specs/spr.md is the fallback. Measured 2026-12-16: exit 0, 45 synthetic checks, real-data section skipped, 3.2 s.",
-                      "Blocker":  "Measured 2026-12-16: clean worktree lacks prepared workspace inputs (source-context-evidence.csv, occurrences.csv, 4 UNPACKED .spr files, 4 runtime resources); real-source checks skipped with explicit SKIPPED reason. Not in gate."
+                      "Note":  "Synthetic checks are self-contained (45 checks). Real-source corpus and native-frame checks require prepared workspace inputs; when they are missing the suite prints SKIPPED with the missing paths and writes Skipped=true, RealDataChecksRun=false instead of a false pass. Sprites.md is only hashed as a reference; repo docs/specs/spr.md is the fallback. Measured 2026-12-16: clean worktree exit 0, 45 synthetic checks, real-data section skipped, 3.2 s; with -Workspace Jay prepared workspace b-0cf8eb52468f exit 0, 45 synthetic checks, 13 real-source assertions skipped, 2.1 s.",
+                      "Blocker":  "Measured 2026-12-16: clean worktree lacks prepared workspace inputs; Jay prepared workspace b-0cf8eb52468f has the 4 UNPACKED .spr files and 4 runtime resources but lacks TEXTURE_LIBRARY_V2.work/context-refinement-20261012/evidence/source-context-evidence.csv and .../manifests/occurrences.csv. Real-source checks skipped with explicit SKIPPED reason. Not in gate."
                   },
                   {
                       "Name":  "Test-DqixStartupExpandedParity.ps1",

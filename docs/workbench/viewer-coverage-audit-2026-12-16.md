@@ -5,14 +5,19 @@ Machine-readable matrix: `docs/workbench/viewer-coverage-matrix-2026-12-16.csv`.
 Inventory: `C:\Users\johnn\Desktop\v1-acceptance\a2-reconciliation-2026-12-15\inv-run1\universal-inventory.json`
 (SHA-256 `7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802`, 104,031 rows, same population as All Files).
 
-## Top line
+## Top line: two accounting levels, both total 104,031 rows
 
-- Total: **27 families / 104,031 rows** (53 category-format rows).
-- Proven preview on real data: **2 families / 1,763 rows (1.69% of all rows; 1.83% of 96,568 non-gap rows)**.
-  `texture` (1,495 BTX0) and `minimap` (268 OBG).
-- Partial: **15 families / 92,560 rows (88.97% all; 95.85% non-gap)**.
-- No viewer: **10 families / 9,708 rows (9.33% all; 2.32% non-gap)**.
-  This includes `unreferenced` 7,463 gap rows, which are not game assets. Excluding those gaps, the denominator is 96,568 rows.
+The same 104,031 inventory rows are counted two ways. Do not add one level to the other.
+
+| Accounting level | Proven | Partial | No-viewer | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Family-level (one status per family) | 2 families / 1,763 rows | 15 families / 92,560 rows | 10 families / 9,708 rows | 27 families / 104,031 rows |
+| Row-level (sum of CSV `rows` by `status`) | 1,763 rows | 91,940 rows | 10,328 rows | 53 category-format rows / 104,031 rows |
+
+- **Family-level counts** give each of the 27 families one status. Proven preview on real data: **2 families / 1,763 rows (1.69% of all rows; 1.83% of 96,568 non-gap rows)** — `texture` (1,495 BTX0) and `minimap` (268 OBG). Partial: **15 families / 92,560 rows (88.97% all; 95.85% non-gap)**. No viewer: **10 families / 9,708 rows (9.33% all; 2.32% non-gap excluding gaps)**. Non-gap denominator: 104,031 - 7,463 = 96,568 rows.
+- **Row-level counts** sum the 53 category-format CSV rows directly: proven 1,763, partial 91,940, no-viewer 10,328. The 620-row difference from family-level is **13 `script`/DAT refused rows** and **607 unresolved `unknown` rows**: those families are `partial` at family level, but those rows carry `no-viewer` in the CSV. Check: 92,560 - 13 - 607 = 91,940; 9,708 + 13 + 607 = 10,328.
+- **Inventory reconciliation (2026-12-16 QA):** all 53 CSV family-format rows match the real inventory `universal-inventory.json` category-format counts exactly; all 27 family totals match the inventory. CSV total = 104,031 rows.
+- **Pending battle-action viewer branch (not merged into this base):** `v1/15-battle-action-viewer` moves `battle-action` 1,011 rows from no-viewer to partial. On that branch the same two levels reconcile as: family-level partial 93,571 / no-viewer 8,697 / proven 1,763; row-level partial 92,951 / no-viewer 9,317 / proven 1,763. The row-level difference remains the same 620 rows; all totals equal 104,031.
 
 Update on branch `v1/14-script-viewer` (2026-12-16): the `script` family moved from no-viewer to
 partial (1,055 of 1,068 rows parsed and 1,055 table bitmaps rendered; 13 `p_50x.dat` rows refused),
@@ -55,7 +60,26 @@ is `partial`; no reader/viewer is `no-viewer`. Synthetic suites are not evidence
 | rom-region | 1 | no-viewer | All Files raw/hex only | ROM banner region | no viewer |
 | unreferenced | 7,463 | no-viewer | None (inventory gap) | layer=gap, unreferenced ROM gaps | not a game asset; not previewable |
 
-Per-format rows are in the CSV (53 rows; sums match the 27 family totals).
+Per-format rows are in the CSV (53 rows; sums match the 27 family totals). Family status in the table above is family-level; the CSV carries per-row status.
+
+## Remaining no-viewer families
+
+Counts below are verified against the real inventory. Family-level no-viewer on this base is **10 families / 9,708 rows**. Excluding non-assets (`unreferenced` 7,463 gap rows, `code` 42 platform rows, `rom-region` 1 banner row), **7 families / 2,202 rows still need a viewer**. After the pending battle-action viewer branch merges, `battle-action` (1,011 rows) leaves the list, leaving **6 families / 1,191 rows**.
+
+| Owner handoff | Family | Rows | Format / rows | Need |
+| --- | --- | ---: | --- | --- |
+| pending `v1/15-battle-action-viewer` | battle-action | 1,011 | BACT 1,011 | panel proved on that branch; v1/06 All Files route still pending |
+| v1/02 reader + v1/06 route | event-script | 736 | SB2 736 | reader and preview panel; route from All Files |
+| v1/02 reader + v1/06 route | data-table | 303 | NAT 303 | reader and preview panel; route from All Files |
+| v1/02 reader + v1/06 route | effect-table | 107 | BEFF 107 | reader and preview panel; route from All Files |
+| v1/02 reader + v1/06 route | screen-layer | 38 | LI5 38 | reader and preview panel; route from All Files |
+| v1/02/v1/06 decision | sound-defines | 4 | `#def` 3, SADL 1 | text/defines viewer or keep a named no-panel reason |
+| v1/02/v1/06 decision | minimap-manifest | 3 | MBK 2, MAP 1 | decode or keep a named no-panel reason |
+| not a viewer target | code | 42 | overlay/header/arm images/tables | platform metadata; keep named no-panel reason |
+| not a viewer target | rom-region | 1 | banner 1 | ROM metadata; keep named no-panel reason |
+| not a viewer target | unreferenced | 7,463 | unknown 7,463 | inventory gaps, not game assets |
+
+Row-level `no-viewer` also includes 620 rows inside partial families: `script`/DAT 13 and unresolved `unknown` 607. Those rows are not separate families. `script` and `unknown` `.bats` have a preview panel component on the v1/14 branch but still need v1/06 main-window routing.
 
 ## Gaps stopping 100% proven preview coverage
 
