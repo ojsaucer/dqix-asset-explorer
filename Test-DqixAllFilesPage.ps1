@@ -28,6 +28,27 @@ $wantReal = -not [string]::IsNullOrWhiteSpace($Inventory) -or
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Web.Extensions
+if (-not ('AllFilesTestHooks' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Threading;
+public static class AllFilesTestHooks
+{
+    public static string BuiltFor = "";
+    public static readonly Func<string, CancellationToken, Action<string>, string> Builder = BuildEmpty;
+    public static string BuildEmpty(string workspace, CancellationToken token, Action<string> progress)
+    {
+        BuiltFor = workspace;
+        string dir = Path.Combine(workspace, "UNIVERSAL_INVENTORY");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "universal-inventory.json"), "{\"SchemaVersion\":1,\"Kind\":\"dqix-universal-resource-inventory\",\"Entries\":[]}");
+        if (progress != null) progress("test inventory written");
+        return "executed";
+    }
+}
+'@
+}
 if (-not ('Dqix.Working.AllFilesPage' -as [type])) {
     $DqixCompileExtras = @('src/DqixDesktop/Shell/DqixThemedSplit.cs', 'src/DqixDesktop/Shell/AllFilesPage.cs',
         'DqixCensusRules.cs', 'DqixUniversalInventory.cs')
@@ -710,6 +731,59 @@ try {
     [IO.File]::WriteAllText($badDup, '{"SchemaVersion":1,"Kind":"dqix-universal-resource-inventory","Entries":[{"ResourceId":"fat:0"},{"ResourceId":"fat:0"}]}')
     Refused 'Loader refuses a duplicate ResourceId' { [Dqix.Working.DqixUniversalInventoryJson]::Load($badDup) } 'duplicate ResourceId'
 
+    # Missing inventory: message names workspace and expected file, startup check, build offer.
+    $missingWorkspace = Join-Path $runRoot 'no-such-workspace'
+    $missingPage = [Dqix.Working.AllFilesPage]::new()
+    try {
+        $missingPage.SetWorkspace($missingWorkspace)
+        $missingPage.CheckInventoryAtStartup()
+        $missingExpected = Join-Path $missingWorkspace 'UNIVERSAL_INVENTORY\universal-inventory.json'
+        Assert 'Startup check reports the missing inventory before the page loads' (-not $missingPage.IsLoaded -and $missingPage.StatusText -match 'All Files unavailable: universal inventory JSON not found at ')
+        Assert 'Missing inventory status names the workspace and the exact expected file' ($missingPage.StatusText.Contains('Workspace used: ' + $missingWorkspace) -and $missingPage.StatusText.Contains($missingExpected) -and -not $missingPage.BuildInventoryVisible)
+        $missingPage.SetRomPath($Rom)
+        $missingPage.CheckInventoryAtStartup()
+        Assert 'Missing inventory with a ROM and no builder keeps the message and hides the offer' ($missingPage.StatusText.Contains($missingWorkspace) -and $missingPage.StatusText.Contains($missingExpected) -and -not $missingPage.BuildInventoryVisible)
+    } finally { $missingPage.Dispose() }
+    $validStartupPage = [Dqix.Working.AllFilesPage]::new()
+    try {
+        $validStartupPage.SetWorkspace($Workspace)
+        $validStartupPage.SetRomPath($Rom)
+        $validStartupPage.CheckInventoryAtStartup()
+        Assert 'Valid workspace keeps the lazy placeholder at startup check' ($validStartupPage.StatusText -match 'open this tab' -and -not $validStartupPage.IsLoaded -and -not $validStartupPage.BuildInventoryVisible)
+    } finally { $validStartupPage.Dispose() }
+    $offerForm = New-Object Windows.Forms.Form
+    $offerForm.ShowInTaskbar = $false
+    $offerForm.StartPosition = [Windows.Forms.FormStartPosition]::Manual
+    $offerForm.Location = New-Object Drawing.Point(-20000, -20000)
+    $offerForm.Size = New-Object Drawing.Size(1360, 900)
+    $offerPage = [Dqix.Working.AllFilesPage]::new()
+    $offerForm.Controls.Add($offerPage)
+    $offerWorkspace = Join-Path $runRoot 'offer-workspace'
+    [void][IO.Directory]::CreateDirectory($offerWorkspace)
+    try {
+        [void]$offerForm.Handle
+        [void]$offerPage.Handle
+        [Windows.Forms.Application]::DoEvents()
+        $offerPage.InventoryBuilder = [AllFilesTestHooks]::Builder
+        $offerPage.SetWorkspace($offerWorkspace)
+        $offerPage.SetRomPath($Rom)
+        $offerPage.CheckInventoryAtStartup()
+        Assert 'Missing inventory with a ROM in the session offers Build inventory' ($offerPage.BuildInventoryVisible -and $offerPage.StatusText -match 'Build inventory' -and $offerPage.StatusText.Contains('Workspace used: ' + $offerWorkspace) -and $offerPage.StatusText.Contains((Join-Path $offerWorkspace 'UNIVERSAL_INVENTORY\universal-inventory.json')))
+        Assert 'StartBuildInventory starts the builder on a worker' ($offerPage.StartBuildInventory())
+        $offerWatch = [Diagnostics.Stopwatch]::StartNew()
+        while ((-not $offerPage.IsLoaded -or $offerPage.IsBuildingInventory) -and $offerWatch.ElapsedMilliseconds -lt 30000) {
+            [Windows.Forms.Application]::DoEvents()
+            Start-Sleep -Milliseconds 20
+        }
+        [Windows.Forms.Application]::DoEvents()
+        Assert 'Built inventory loads after the builder finishes' ($offerPage.IsLoaded -and $offerPage.Inventory -ne $null -and [AllFilesTestHooks]::BuiltFor -eq $offerWorkspace)
+        Assert 'Build offer hides after the inventory loads' (-not $offerPage.BuildInventoryVisible)
+        Assert 'Built inventory page carries the zero-row status' ($offerPage.StatusText -match 'loaded 0 entries from universal-inventory.json')
+    } finally {
+        if ($offerPage -ne $null) { try { $offerPage.Dispose() } catch { } }
+        if ($offerForm -ne $null) { try { $offerForm.Dispose() } catch { } }
+    }
+
     # Shared read path: session validation and contract error surfacing on visible rows.
     $flat = $page.Inventory.Find($samples.FlatId)
     Assert 'Flat sample row exists in the loaded page' ($flat -ne $null -and $flat.Layer -eq 'rom' -and $flat.ChildCount -eq 0)
@@ -954,6 +1028,44 @@ try {
         $limitDir = Join-Path $runRoot 'batch-limit'
         $limited = $page.ExtractBatch($batchRows, $limitDir, 2)
         Assert 'Batch over its limit reports a failure' ($limited.Written -eq 0 -and @($limited.Failures).Count -ge 1 -and [string]$limited.Failures[0] -match 'exceeds the limit')
+
+        # Worker-thread batch extraction: progress bar, Cancel button, same counts, files and manifest.
+        $asyncDir = Join-Path $runRoot 'batch-async'
+        Assert 'StartExtractBatch starts the worker batch' ($page.StartExtractBatch($batchRows, $asyncDir))
+        $asyncWatch = [Diagnostics.Stopwatch]::StartNew()
+        while ($page.IsExtracting -and $asyncWatch.ElapsedMilliseconds -lt 30000) {
+            [Windows.Forms.Application]::DoEvents()
+            Start-Sleep -Milliseconds 10
+        }
+        [Windows.Forms.Application]::DoEvents()
+        $async = $page.LastExtraction
+        Assert 'Async batch finishes with the same written count and no failures' (-not $page.IsExtracting -and $async -ne $null -and $async.Written -eq 3 -and @($async.Failures).Count -eq 0 -and $async.Total -eq 3 -and -not $async.Cancelled)
+        Assert 'Async batch hides the progress bar and Cancel button after completion' (-not $page.ExtractProgressVisible -and -not $page.CancelExtractVisible -and $page.ExtractProgressMaximum -eq 3 -and $page.ExtractProgressValue -eq 3)
+        Assert 'Async batch status carries the same written count' ($page.StatusText -match 'Extraction: wrote 3 file')
+        $asyncOk = $true
+        foreach ($row in $batchRows) {
+            $target = Join-Path $asyncDir ([Dqix.Working.DqixAllFilesStore]::SafeRelativePath($row))
+            if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { $asyncOk = $false; break }
+            if (-not ((Sha256-File $target) -ieq $row.SHA256)) { $asyncOk = $false; break }
+        }
+        Assert 'Async batch writes the same files under the same relative paths with exact bytes' $asyncOk
+        $asyncManifest = Join-Path $asyncDir 'extraction-manifest.txt'
+        Assert 'Async batch writes the same 3-row manifest' ((Test-Path -LiteralPath $asyncManifest -PathType Leaf) -and (@([IO.File]::ReadAllLines($asyncManifest))).Count -eq 3 -and ([IO.File]::ReadAllText($asyncManifest)).Contains($batchRows[0].ResourceId))
+        $page.CancelExtractBatch()
+        Assert 'Cancel without a running batch is a no-op' (-not $page.IsExtracting)
+        $cancelDir = Join-Path $runRoot 'batch-cancel'
+        $cancelSource = New-Object Threading.CancellationTokenSource
+        $cancelProgress = [Action[int,int]]{
+            param([int]$Done, [int]$Total)
+            if ($Done -ge 1) { $cancelSource.Cancel() }
+        }
+        $cancelSession = [DqixResourceAccess]::Open($Rom)
+        try {
+            $cancelled = [Dqix.Working.DqixAllFilesStore]::ExtractBatch($cancelSession, $batchRows, $Workspace, $cancelDir, 500, $cancelSource.Token, $cancelProgress)
+        } finally { $cancelSession.Dispose(); $cancelSource.Dispose() }
+        Assert 'Cancelled batch stops after the current row, marks Cancelled and keeps completed files' ($cancelled.Cancelled -and $cancelled.Written -eq 1 -and @($cancelled.Failures).Count -eq 0 -and $cancelled.Total -eq 3 -and $cancelled.Summary -match 'cancelled after 1 of 3')
+        $cancelTarget = Join-Path $cancelDir ([Dqix.Working.DqixAllFilesStore]::SafeRelativePath($batchRows[0]))
+        Assert 'Cancelled batch keeps the first file and its one-row manifest' ((Test-Path -LiteralPath $cancelTarget -PathType Leaf) -and ((Sha256-File $cancelTarget) -ieq $batchRows[0].SHA256) -and (Test-Path -LiteralPath (Join-Path $cancelDir 'extraction-manifest.txt') -PathType Leaf) -and (@([IO.File]::ReadAllLines((Join-Path $cancelDir 'extraction-manifest.txt'))).Count -eq 1))
     }
     Assert 'Workspace file count is unchanged after all extractions' ((Count-WorkspaceFiles $Workspace) -eq $workspaceCountBefore)
 

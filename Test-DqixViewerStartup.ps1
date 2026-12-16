@@ -207,5 +207,12 @@ try {
     try{[DqixViewerStartup]::PrivateDirectory($junction)}catch{$rejected=$_.Exception.ToString().Contains('Reparse-point')}
     if(!$rejected){throw 'Cache junction accepted'}
 }finally{if(Test-Path -LiteralPath $junction){[IO.Directory]::Delete($junction)}}
-[ordered]@{Status='passed';Assertions=[StartupRegression]::Passed.Count+1;Checks=[StartupRegression]::Passed;ReparseRejected=$true;Events=[StartupRegression]::Events;Artifacts=$run}|ConvertTo-Json -Depth 8|Set-Content "$run\summary.json" -Encoding UTF8
-Write-Output "$([StartupRegression]::Passed.Count+1) startup assertions passed: $run"
+$tokens=$null;$parseErrors=$null
+$initializer=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'Initialize-DqixViewerStartup.ps1'),[ref]$tokens,[ref]$parseErrors)
+if($parseErrors.Count -ne 0){throw ('Initialize-DqixViewerStartup.ps1 parse error: '+$parseErrors[0].Message)}
+$cacheAssignments=@($initializer.FindAll({param($node) $node -is [Management.Automation.Language.AssignmentStatementAst] -and $node.Left -is [Management.Automation.Language.VariableExpressionAst] -and $node.Left.VariablePath.UserPath -ieq 'CacheDirectory'},$true))
+if($cacheAssignments.Count -ne 0){throw 'Initialize-DqixViewerStartup.ps1 overwrites its CacheDirectory parameter (PowerShell variable names are case-insensitive).'}
+$compileAssignments=@($initializer.FindAll({param($node) $node -is [Management.Automation.Language.AssignmentStatementAst] -and $node.Left -is [Management.Automation.Language.VariableExpressionAst] -and $node.Left.VariablePath.UserPath -ieq 'compileCacheDirectory'},$true))
+if($compileAssignments.Count -lt 1){throw 'Initialize-DqixViewerStartup.ps1 no longer keeps the compile cache in its own variable.'}
+[ordered]@{Status='passed';Assertions=[StartupRegression]::Passed.Count+2;Checks=[StartupRegression]::Passed;ReparseRejected=$true;Events=[StartupRegression]::Events;Artifacts=$run}|ConvertTo-Json -Depth 8|Set-Content "$run\summary.json" -Encoding UTF8
+Write-Output "$([StartupRegression]::Passed.Count+2) startup assertions passed: $run"

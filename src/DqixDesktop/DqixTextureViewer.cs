@@ -3453,6 +3453,8 @@ public sealed class DqixTextureViewer : Form
         string layoutProblems = ShellLayoutProblems();
         if (tickFailures.Count > 0)
             layoutProblems = (layoutProblems == "no clipping found" ? "" : layoutProblems + "; ") + String.Join("; ", tickFailures.ToArray());
+        if (AllFilesBrowser != null)
+            text.AppendLine("  All Files status: " + AllFilesBrowser.StatusText + " | build offer " + AllFilesBrowser.BuildInventoryVisible);
         text.AppendLine("  Problems: " + layoutProblems);
         string filterProbe = Environment.GetEnvironmentVariable("DQIX_PROBE_FILTER");
         if (!String.IsNullOrEmpty(filterProbe)) ProbeFilterTest(text, filterProbe, picture);
@@ -5246,6 +5248,14 @@ public sealed class DqixTextureViewer : Form
         AllFilesCatalog.MemberIndexReader = DqixArchiveMemberActions.Members;
         AllFilesBrowser = new Dqix.Working.AllFilesPage();
         AllFilesBrowser.OpenHandler = delegate(DqixInventoryRow row) { return OpenMember(row); };
+        AllFilesBrowser.InventoryBuilder = delegate(string targetWorkspace, CancellationToken token, Action<string> progress)
+        {
+            string rom = Environment.GetEnvironmentVariable("DQIX_ROM");
+            if (String.IsNullOrEmpty(rom)) rom = Environment.GetEnvironmentVariable("DQIX_ROM_PATH");
+            if (String.IsNullOrEmpty(rom) || !File.Exists(rom)) throw new InvalidDataException("The inventory build needs the ROM in this session.");
+            string sha = DqixRomImport.Read(rom).SHA256;
+            return Dqix.Preparation.PrepareService.RunSingleStage(targetWorkspace, AppDomain.CurrentDomain.BaseDirectory, sha, "inventory", progress, token, rom);
+        };
         AllFilesBrowser.SummaryChanged += delegate
         {
             if (activeSection == 8) status.Text = "All Files: " + AllFilesBrowser.CatalogSummary;
@@ -5260,6 +5270,7 @@ public sealed class DqixTextureViewer : Form
         string romEnvironment = Environment.GetEnvironmentVariable("DQIX_ROM");
         if (String.IsNullOrEmpty(romEnvironment)) romEnvironment = Environment.GetEnvironmentVariable("DQIX_ROM_PATH");
         if (!String.IsNullOrEmpty(romEnvironment)) AllFilesBrowser.SetRomPath(romEnvironment);
+        AllFilesBrowser.CheckInventoryAtStartup();
         allFilesTab.Enter += delegate { AllFilesBrowser.EnsureLoaded(); };
         tabs.TabPages.Add(allFilesTab);
         // Readable text: the tables, their strings with per-record encoding evidence, search and export.
