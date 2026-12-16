@@ -4,7 +4,7 @@ ROM-free Windows regression gate; each suite runs in a fresh PowerShell process.
 [CmdletBinding()]
 param(
     # A suite that never returns is a failed gate, not a reason to wait forever.
-    [ValidateRange(1, 240)][int]$SuiteTimeoutMinutes = 20,
+    [ValidateRange(0.01, 240)][double]$SuiteTimeoutMinutes = 20,
     # Suites are independent child processes. Default to up to 4 workers and leave at least
     # half the logical CPUs free: 12 logical CPUs -> 4 workers. Set 1 for the old serial order.
     [ValidateRange(1, 16)][int]$Workers = [int][Math]::Max(1, [Math]::Min(4, [Math]::Floor([Environment]::ProcessorCount / 2))),
@@ -174,6 +174,45 @@ $script:processWaitMs = 0.0
 $script:outputScanMs = 0.0
 $setupMilliseconds = $gateClock.Elapsed.TotalMilliseconds
 Write-Output ("GATE-START|" + $env:COMPUTERNAME + "|" + $gateStarted + "|" + $suites.Count)
+function Stop-DqixProcessTree([Diagnostics.Process]$Process) {
+    if ($null -eq $Process) { return }
+    $childId = 0
+    try { $childId = $Process.Id } catch { $childId = 0 }
+    if ($childId -gt 0) {
+        $taskkill = Join-Path $env:SystemRoot 'System32\taskkill.exe'
+        if (Test-Path -LiteralPath $taskkill -PathType Leaf) {
+            try {
+                $killInfo = [Diagnostics.ProcessStartInfo]::new()
+                $killInfo.FileName = $taskkill
+                $killInfo.Arguments = '/PID ' + $childId + ' /T /F'
+                $killInfo.UseShellExecute = $false
+                $killInfo.CreateNoWindow = $true
+                $killInfo.RedirectStandardOutput = $true
+                $killInfo.RedirectStandardError = $true
+                $killer = [Diagnostics.Process]::new()
+                $killer.StartInfo = $killInfo
+                try {
+                    if ($killer.Start()) { [void]$killer.WaitForExit(5000) }
+                } finally { $killer.Dispose() }
+            } catch { }
+        }
+    }
+    try { if (!$Process.HasExited) { $Process.Kill() } } catch { }
+    try { [void]$Process.WaitForExit(5000) } catch { }
+}
+function Remove-DqixCompileCache([string]$Path) {
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $true }
+    for ($attempt = 0; $attempt -lt 5; $attempt++) {
+        if (!(Test-Path -LiteralPath $Path)) { return $true }
+        try { Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop; return $true }
+        catch { if ($attempt -lt 4) { Start-Sleep -Milliseconds (100 * ($attempt + 1)) } }
+    }
+    if (Test-Path -LiteralPath $Path) {
+        Write-Host ('GATE-WARNING|compile_cache_cleanup_failed|' + $Path)
+        return $false
+    }
+    return $true
+}
 function Read-SuiteResult($job) {
     $scanClock = [Diagnostics.Stopwatch]::StartNew()
     $stdoutText = $job.Stdout.Result
@@ -338,7 +377,20 @@ try {
             try { $exited = $job.Process.HasExited } catch { $exited = $true }
             if (!$exited) {
                 if ($job.Clock.Elapsed.TotalMinutes -gt $SuiteTimeoutMinutes) {
-                    try { $job.Process.Kill(); $job.Process.WaitForExit() } catch { }
+                    [void]$script:suiteTimings.Add([pscustomobject]@{
+                        Index = $job.Index
+                        File = $job.File
+                        Status = 'ran'
+                        WallMilliseconds = [int][Math]::Round($job.WallClock.Elapsed.TotalMilliseconds)
+                        WaitMilliseconds = [int][Math]::Round($job.Clock.Elapsed.TotalMilliseconds)
+                        ScanMilliseconds = 0
+                        SkipReports = 0
+                        SkipLines = @()
+                        ExitCode = 124
+                        Stdout = ''
+                        Stderr = ('Suite timed out after ' + $SuiteTimeoutMinutes + ' minutes.')
+                    })
+                    Stop-DqixProcessTree $job.Process
                     throw "ROM-free release gate failed: $($job.File) did not finish within $SuiteTimeoutMinutes minutes."
                 }
                 continue
@@ -375,11 +427,11 @@ try {
     $gateError = $_
 } finally {
     foreach ($job in $active) {
-        try { if (!$job.Process.HasExited) { $job.Process.Kill(); [void]$job.Process.WaitForExit(5000) } } catch { }
+        try { Stop-DqixProcessTree $job.Process } catch { }
         try { $job.Process.Dispose() } catch { }
     }
     if ($null -eq $previousCompileCache) { Remove-Item Env:DQIX_COMPILE_CACHE -ErrorAction SilentlyContinue } else { $env:DQIX_COMPILE_CACHE = $previousCompileCache }
-    Remove-Item -LiteralPath $compileCache -Recurse -Force -ErrorAction SilentlyContinue
+    [void](Remove-DqixCompileCache $compileCache)
 }
 if ($null -ne $gateError) {
     if (-not [string]::IsNullOrWhiteSpace($JunitPath)) { Write-JunitReport $JunitPath $script:suiteTimings $gateClock.Elapsed.TotalMilliseconds }

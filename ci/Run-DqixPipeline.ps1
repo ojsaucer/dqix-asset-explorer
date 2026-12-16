@@ -291,6 +291,57 @@ function Invoke-BuildStage {
 
 # ---------------------------------------------------------------- stage: test
 
+function Write-GateSummaryFile([string]$Path, [string[]]$Lines) {
+    $folder = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Path))
+    if ($folder -and !(Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
+    Set-Content -LiteralPath $Path -Value $Lines -Encoding ASCII
+}
+function Write-GateFallbackJunit([string]$Path, [string]$Failure, [string]$LogPath, [double]$WallMilliseconds = 0) {
+    $full = [IO.Path]::GetFullPath($Path)
+    $folder = [IO.Path]::GetDirectoryName($full)
+    if ($folder) { [void][IO.Directory]::CreateDirectory($folder) }
+    $culture = [Globalization.CultureInfo]::InvariantCulture
+    $settings = New-Object System.Xml.XmlWriterSettings
+    $settings.Encoding = New-Object System.Text.UTF8Encoding($false)
+    $settings.Indent = $true
+    $settings.NewLineChars = "`r`n"
+    $writer = [System.Xml.XmlWriter]::Create($full, $settings)
+    try {
+        $writer.WriteStartDocument()
+        $writer.WriteStartElement('testsuites')
+        $writer.WriteStartElement('testsuite')
+        $writer.WriteAttributeString('name', 'DQIX ROM-free readiness gate')
+        $writer.WriteAttributeString('tests', '1')
+        $writer.WriteAttributeString('failures', '1')
+        $writer.WriteAttributeString('errors', '0')
+        $writer.WriteAttributeString('skipped', '0')
+        $writer.WriteAttributeString('time', '0.000')
+        $writer.WriteStartElement('properties')
+        $writer.WriteStartElement('property'); $writer.WriteAttributeString('name', 'suite_sum_ms'); $writer.WriteAttributeString('value', '0'); $writer.WriteEndElement()
+        $writer.WriteStartElement('property'); $writer.WriteAttributeString('name', 'gate_wall_ms'); $writer.WriteAttributeString('value', ([int][Math]::Round($WallMilliseconds)).ToString($culture)); $writer.WriteEndElement()
+        $writer.WriteEndElement()
+        $writer.WriteStartElement('testcase')
+        $writer.WriteAttributeString('classname', 'DQIX ROM-free readiness gate')
+        $writer.WriteAttributeString('name', 'Test-DqixPublicReadiness.ps1')
+        $writer.WriteAttributeString('time', '0.000')
+        $writer.WriteStartElement('failure')
+        $writer.WriteAttributeString('message', $Failure)
+        $detail = $Failure
+        if ($LogPath -and (Test-Path -LiteralPath $LogPath -PathType Leaf)) {
+            try {
+                $logText = Get-Content -LiteralPath $LogPath -Raw -ErrorAction Stop
+                if ($logText.Length -gt 4000) { $logText = $logText.Substring($logText.Length - 4000) }
+                $detail = $detail + "`n" + $logText
+            } catch { }
+        }
+        $writer.WriteString($detail)
+        $writer.WriteEndElement()
+        $writer.WriteEndElement()
+        $writer.WriteEndElement()
+        $writer.WriteEndElement()
+        $writer.WriteEndDocument()
+    } finally { $writer.Dispose() }
+}
 function Invoke-TestStage {
     Write-Step 'test: the full ROM-free readiness gate'
     $gate = Join-Path $RepoRoot 'Test-DqixPublicReadiness.ps1'
@@ -302,34 +353,81 @@ function Invoke-TestStage {
     $dist = Join-Path $RepoRoot 'dist'
     if (!(Test-Path -LiteralPath $dist)) { New-Item -ItemType Directory -Path $dist | Out-Null }
     $junitPath = Join-Path $dist 'gate-junit.xml'
-    if (Test-Path -LiteralPath $junitPath) { Remove-Item -LiteralPath $junitPath -Force }
+    $summaryPath = Join-Path $dist 'gate-summary.txt'
+    foreach ($stale in @($junitPath, $summaryPath)) { if (Test-Path -LiteralPath $stale) { Remove-Item -LiteralPath $stale -Force } }
     $arguments = '-NoProfile -STA -ExecutionPolicy Bypass -File "' + $gate + '" -JunitPath "' + $junitPath + '"'
     $process = Start-Process -FilePath $powershell -ArgumentList $arguments -WorkingDirectory $RepoRoot -NoNewWindow -Wait -PassThru -RedirectStandardOutput $log -RedirectStandardError $errLog
     $code = $process.ExitCode
     $text = ''
     if (Test-Path -LiteralPath $log) { $text += (Get-Content -LiteralPath $log -Raw) }
     if (Test-Path -LiteralPath $errLog) { $text += (Get-Content -LiteralPath $errLog -Raw) }
+    $textLines = @(($text -split "`r?`n"))
+    $gateWall = 0.0
+    if ($text -match '(?m)^GATE-END\|[^|\r\n]*\|(\d+)\|') { $gateWall = [double]$Matches[1] }
+    $passSummary = $text -match 'PASS: all (\d+) ROM-free readiness suites with (\d+) skip report'
+    if ($passSummary) { $passSuites = [int]$Matches[1]; $passSkips = [int]$Matches[2] } else { $passSuites = 0; $passSkips = 0 }
+    $suiteLines = @($textLines | Where-Object { $_ -match '^GATE-SUITE\|' })
+    $failedSuiteCount = 0
+    $skipCount = 0
+    if ($text -match 'SKIPS:\s*(\d+)\s+skip report') { $skipCount = [int]$Matches[1] }
+    foreach ($line in $suiteLines) {
+        $fields = $line -split '\|'
+        if ($fields.Count -ge 6) {
+            $suiteExit = 0
+            if ([int]::TryParse($fields[5], [ref]$suiteExit) -and $suiteExit -ne 0) { $failedSuiteCount++ }
+            if ($text -notmatch 'SKIPS:\s*\d+\s+skip report') { [void][int]::TryParse($fields[4], [ref]$suiteExit); $skipCount += $suiteExit }
+        }
+    }
+    $firstFailure = @($textLines | Where-Object { $_ -match 'did not finish within|ROM-free release gate failed|gate failed|FAILED|Exception calling' } | Select-Object -First 1)
+    $failureMessage = $null
     if ($code -ne 0) {
-        $firstFailure = @(($text -split "`r?`n") | Where-Object { $_ -match 'gate failed|FAILED|Exception calling' } | Select-Object -First 1)
-        Fail ('the gate exited ' + $code + '. First failing line: ' + ($(if ($firstFailure.Count -gt 0) { $firstFailure[0] } else { '(none matched)' })))
+        $firstLine = if ($firstFailure.Count -gt 0) { $firstFailure[0].Trim() } else { '(none matched)' }
+        $failureMessage = 'the gate exited ' + $code + '. First failing line: ' + $firstLine
+    } elseif (!$passSummary) {
+        $failureMessage = 'the gate exited 0 but did not print its PASS summary line; a green run must say what it covered.'
+    } elseif ($passSuites -ne $script:Pin.ExpectedSuiteCount) {
+        $failureMessage = 'the gate ran ' + $passSuites + ' suites, the pipeline pins ' + $script:Pin.ExpectedSuiteCount + '. A suite left the gate without this pin changing; restore it or change the pin on purpose.'
+    } elseif (!(Test-Path -LiteralPath $junitPath -PathType Leaf)) {
+        $failureMessage = 'the gate wrote no JUnit report at ' + $junitPath
     }
-    if ($text -notmatch 'PASS: all (\d+) ROM-free readiness suites with (\d+) skip report') {
-        Fail 'the gate exited 0 but did not print its PASS summary line; a green run must say what it covered.'
+    $failed = $null -ne $failureMessage
+    $junitReportsFailure = $false
+    if (Test-Path -LiteralPath $junitPath -PathType Leaf) {
+        try {
+            [xml]$junitXml = Get-Content -LiteralPath $junitPath -Raw -ErrorAction Stop
+            foreach ($node in @($junitXml.SelectNodes('//testsuite'))) {
+                $failureCount = 0
+                $errorCount = 0
+                if ([int]::TryParse([string]$node.GetAttribute('failures'), [ref]$failureCount) -and $failureCount -gt 0) { $junitReportsFailure = $true }
+                if ([int]::TryParse([string]$node.GetAttribute('errors'), [ref]$errorCount) -and $errorCount -gt 0) { $junitReportsFailure = $true }
+            }
+        } catch { $junitReportsFailure = $false }
     }
-    $suites = [int]$Matches[1]
-    $skips = [int]$Matches[2]
-    if ($suites -ne $script:Pin.ExpectedSuiteCount) {
-        Fail ('the gate ran ' + $suites + ' suites, the pipeline pins ' + $script:Pin.ExpectedSuiteCount + '. A suite left the gate without this pin changing; restore it or change the pin on purpose.')
+    $needFallback = !(Test-Path -LiteralPath $junitPath -PathType Leaf)
+    if ($failed -and ($code -eq 0 -or !$junitReportsFailure)) { $needFallback = $true }
+    if ($needFallback) {
+        $fallback = if ($failureMessage) { $failureMessage } else { 'gate failed without a JUnit report' }
+        Write-GateFallbackJunit $junitPath $fallback $log $gateWall
     }
-    Passed ('gate passed ' + $suites + ' suites with ' + $skips + ' skip report(s); a skip is not a pass')
-    if (!(Test-Path -LiteralPath $junitPath -PathType Leaf)) { Fail ('the gate wrote no JUnit report at ' + $junitPath) }
-    Passed ('the gate wrote its JUnit test report from the same suite results: ' + $junitPath)
-    $skipLines = @(($text -split "`r?`n") | Where-Object { $_ -match '^SKIPS:|^\s+\S+\.ps1:\s' })
-    foreach ($line in $skipLines) { Write-Host ('   skip: ' + $line.Trim()) }
-    $summary = @('gate ' + $suites + ' suites, 0 failure(s), ' + $skips + ' skip report(s), exit 0', 'commit ' + (Get-HeadCommit), 'log ' + $log)
+    $commit = 'unknown'
+    try { $commit = Get-HeadCommit } catch { }
+    $skipLines = @($textLines | Where-Object { $_ -match '^SKIPS:|^\s+\S+\.ps1:\s' })
+    $summary = @()
+    if (!$failed) {
+        $summary += ('gate ' + $passSuites + ' suites, 0 failure(s), ' + $passSkips + ' skip report(s), exit 0')
+    } else {
+        $summary += ('gate FAIL: exit ' + $code + ', ' + $suiteLines.Count + ' suite result(s), ' + $failedSuiteCount + ' failed suite(s), ' + $skipCount + ' skip report(s)')
+        $summary += ('error ' + $failureMessage)
+    }
+    $summary += ('commit ' + $commit)
+    $summary += ('log ' + $log)
     foreach ($line in $skipLines) { $summary += ('skip ' + $line.Trim()) }
-    Set-Content -LiteralPath (Join-Path $dist 'gate-summary.txt') -Value $summary -Encoding ASCII
-    return [pscustomobject]@{ Suites = $suites; Skips = $skips; Log = $log }
+    Write-GateSummaryFile $summaryPath $summary
+    if ($failed) { Fail $failureMessage }
+    Passed ('gate passed ' + $passSuites + ' suites with ' + $passSkips + ' skip report(s); a skip is not a pass')
+    Passed ('the gate wrote its JUnit test report from the same suite results: ' + $junitPath)
+    foreach ($line in $skipLines) { Write-Host ('   skip: ' + $line.Trim()) }
+    return [pscustomobject]@{ Suites = $passSuites; Skips = $passSkips; Log = $log }
 }
 
 # ------------------------------------------------------------- stage: package

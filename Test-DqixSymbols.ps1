@@ -3,6 +3,7 @@ param([switch]$HiddenNavigation)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Use a fresh Windows PowerShell -STA process.'}
+$fixtureTempRoot=[IO.Path]::GetTempPath()
 $run=Join-Path $PSScriptRoot ('TEST_SYMBOLS\test-'+[guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory("$run\compiler-work")
 [void][IO.Directory]::CreateDirectory("$run\sources")
@@ -73,9 +74,79 @@ foreach($entry in $entries){foreach($context in $entry.Contexts){
     Write-Json (Join-Path $run $context.ProofPath) $proof
     $context.ProofSHA256=[DqixSymbolLibrary]::Hash((Join-Path $run $context.ProofPath))
 }}
+$script:DqixSymbolsFixtureStaticHash=''
+function Get-DqixSymbolsFixtureCacheKey([string]$Workspace,$Manifest,[string]$ManifestRelative){
+    if([string]::IsNullOrWhiteSpace($script:DqixSymbolsFixtureStaticHash)){
+        $staticLines=New-Object 'System.Collections.Generic.List[string]'
+        $staticLines.Add('dqix-symbols-build-fixture-v1')
+        foreach($script in @('Build-DqixSymbolLibrary.ps1','Initialize-DqixSymbolsHelpers.ps1')){
+            $hash=([DqixSymbolLibrary]::Hash((Join-Path $PSScriptRoot $script))).ToLowerInvariant()
+            $staticLines.Add('script|'+$script+'|'+$hash)
+        }
+        foreach($source in @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.cs' -File|Sort-Object Name)){
+            $hash=([DqixSymbolLibrary]::Hash($source.FullName)).ToLowerInvariant()
+            $staticLines.Add('helper|'+$source.Name+'|'+$hash)
+        }
+        $staticSha=[Security.Cryptography.SHA256]::Create()
+        try{$script:DqixSymbolsFixtureStaticHash=([BitConverter]::ToString($staticSha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($staticLines -join "`n"))))).Replace('-','').ToLowerInvariant()}finally{$staticSha.Dispose()}
+    }
+    $inputPaths=New-Object 'System.Collections.Generic.List[string]'
+    $inputPaths.Add($ManifestRelative)
+    foreach($file in @($Manifest.Sources)+@($Manifest.Evidence)){$inputPaths.Add([string]$file.Path)}
+    foreach($entry in $Manifest.Entries){foreach($context in $entry.Contexts){$inputPaths.Add([string]$context.Png);$inputPaths.Add([string]$context.ProofPath)}}
+    $lines=New-Object 'System.Collections.Generic.List[string]'
+    $lines.Add('static|'+$script:DqixSymbolsFixtureStaticHash)
+    foreach($name in @($inputPaths|ForEach-Object{($_ -replace '/','\').TrimStart('\')}|Sort-Object -Unique)){
+        $hash=([DqixSymbolLibrary]::Hash((Join-Path $Workspace $name))).ToLowerInvariant()
+        $lines.Add('input|'+$name.ToLowerInvariant()+'|'+$hash)
+    }
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try{return ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($lines -join "`n"))))).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()}
+}
+function Remove-DqixCachedFixture([string]$Path){
+    for($attempt=0;$attempt -lt 4 -and (Test-Path -LiteralPath $Path);$attempt++){
+        try{Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop}catch{Start-Sleep -Milliseconds 100}
+    }
+}
 Write-Json "$run\input.json" $manifest
 $inputHash=[DqixSymbolLibrary]::Hash("$run\input.json")
-$seal=& "$PSScriptRoot\Build-DqixSymbolLibrary.ps1" -Workspace $run -SourceEvidenceManifestRelative 'input.json' -SourceEvidenceManifestSHA256 $inputHash -PackageRelative 'package'
+$fixtureCacheRoot=if(![string]::IsNullOrWhiteSpace($env:DQIX_SYMBOLS_FIXTURE_CACHE)){[IO.Path]::GetFullPath($env:DQIX_SYMBOLS_FIXTURE_CACHE)}else{Join-Path $fixtureTempRoot 'dqix-symbols-build-fixture'}
+$fixtureCacheKey=Get-DqixSymbolsFixtureCacheKey $run $manifest 'input.json'
+$fixtureCachePath=Join-Path $fixtureCacheRoot $fixtureCacheKey
+$seal=$null
+$cacheHit=$false
+if((Test-Path -LiteralPath (Join-Path $fixtureCachePath 'manifest.json') -PathType Leaf) -and !(Test-Path -LiteralPath (Join-Path $fixtureCachePath 'INCOMPLETE.txt'))){
+    try{
+        $cachedVerification=Get-Content -LiteralPath (Join-Path $fixtureCachePath 'verification.json') -Raw -Encoding UTF8|ConvertFrom-Json
+        $cachedManifestHash=[DqixSymbolLibrary]::Hash((Join-Path $fixtureCachePath 'manifest.json'))
+        if([string]$cachedVerification.ManifestSHA256 -ceq $cachedManifestHash -and [string]$cachedVerification.SourceEvidenceManifestSHA256 -ceq $inputHash -and $cachedVerification.SyntheticFixture -eq $true -and [int]$cachedVerification.Entries -eq 53 -and [int]$cachedVerification.Contexts -eq 106 -and $cachedVerification.NativeReplacementReady -eq $false){
+            Copy-Item -LiteralPath $fixtureCachePath -Destination "$run\package" -Recurse -ErrorAction Stop
+            if([DqixSymbolLibrary]::Hash("$run\package\manifest.json") -cne $cachedManifestHash){throw 'cached manifest hash changed after copy'}
+            $seal=[pscustomobject]@{SchemaVersion=1;Status='verified-source-bound-symbol-package';ManifestSHA256=$cachedManifestHash;SourceEvidenceManifestSHA256=$inputHash;Entries=53;Contexts=106;SyntheticFixture=$true;NativeReplacementReady=$false}
+            $cacheHit=$true
+        }
+    }catch{
+        $cacheHit=$false
+        if(Test-Path -LiteralPath "$run\package"){Remove-DqixCachedFixture "$run\package"}
+    }
+}
+if(!$cacheHit){
+    if(Test-Path -LiteralPath "$run\package"){Remove-DqixCachedFixture "$run\package"}
+    if(Test-Path -LiteralPath $fixtureCachePath){Remove-DqixCachedFixture $fixtureCachePath}
+    $seal=& "$PSScriptRoot\Build-DqixSymbolLibrary.ps1" -Workspace $run -SourceEvidenceManifestRelative 'input.json' -SourceEvidenceManifestSHA256 $inputHash -PackageRelative 'package'
+    $staging=$null
+    try{
+        [void][IO.Directory]::CreateDirectory($fixtureCacheRoot)
+        $staging=Join-Path $fixtureCacheRoot ('staging-'+$fixtureCacheKey.Substring(0,12)+'-'+[guid]::NewGuid().ToString('N'))
+        Copy-Item -LiteralPath "$run\package" -Destination $staging -Recurse -ErrorAction Stop
+        try{[IO.Directory]::Move($staging,$fixtureCachePath)}
+        catch{if(!(Test-Path -LiteralPath (Join-Path $fixtureCachePath 'manifest.json') -PathType Leaf)){throw}}
+    }catch{
+        # A cache write failure is not a product failure; the freshly built package in $run is used.
+    }finally{
+        if($staging -and (Test-Path -LiteralPath $staging)){Remove-DqixCachedFixture $staging}
+    }
+}
 $library=[DqixSymbolLibrary]::new($run,'package',$seal.ManifestSHA256,$null)
 $browser=$null;$viewer=$null;$catalog=$null
 try{
@@ -127,7 +198,9 @@ try{
     Reject 'Changed proof blocks preview' {$library.ReadNative($library.Manifest.Entries[0].Id,$context.Id,$false)} 'hash changed'
     [IO.File]::WriteAllBytes($proofPath,$original)
     $original=[IO.File]::ReadAllBytes("$run\sources\palette.bin");[IO.File]::AppendAllText("$run\sources\palette.bin",'changed')
-    Reject 'Changed palette blocks every selected variant' {$library.ReadNative('obj_bt3:20','synthetic-variant-1',$false)} 'hash changed'
+    $changedKey=Get-DqixSymbolsFixtureCacheKey $run $manifest 'input.json'
+    $paletteMessage='';try{$null=$library.ReadNative('obj_bt3:20','synthetic-variant-1',$false)}catch{$paletteMessage=$_.Exception.ToString()}
+    Assert 'Changed palette blocks every selected variant and invalidates the immutable build fixture cache' ($paletteMessage -match 'hash changed' -and $changedKey -cne $fixtureCacheKey -and !(Test-Path -LiteralPath (Join-Path $fixtureCacheRoot $changedKey)))
     [IO.File]::WriteAllBytes("$run\sources\palette.bin",$original)
     $original=[IO.File]::ReadAllBytes("$run\sources\graphics.bin");[IO.File]::AppendAllText("$run\sources\graphics.bin",'changed')
     Reject 'Changed graphics source blocks preview even with unchanged PNG' {$library.ReadNative('obj_bt3:20','synthetic-variant-1',$false)} 'hash changed'
