@@ -480,6 +480,8 @@ namespace Dqix.Working
     {
         public string Destination = "";
         public int Written;
+        public int Total;
+        public bool Cancelled;
         public readonly List<string> Manifest = new List<string>();
         public readonly List<string> Failures = new List<string>();
 
@@ -488,6 +490,8 @@ namespace Dqix.Working
             get
             {
                 string text = "Extraction: wrote " + Written.ToString(CultureInfo.InvariantCulture) + " file(s) to " + Destination;
+                if (Cancelled)
+                    text += "; cancelled after " + Written.ToString(CultureInfo.InvariantCulture) + " of " + Total.ToString(CultureInfo.InvariantCulture) + " file(s)";
                 if (Failures.Count > 0)
                 {
                     text += "; " + Failures.Count.ToString(CultureInfo.InvariantCulture) + " failure(s): " + Failures[0];
@@ -656,6 +660,16 @@ namespace Dqix.Working
         /// </summary>
         public static DqixExtractionResult ExtractBatch(DqixResourceSession session, IEnumerable<DqixInventoryRow> rows, string workspace, string destinationFolder, int maxFiles)
         {
+            return ExtractBatch(session, rows, workspace, destinationFolder, maxFiles, CancellationToken.None, null);
+        }
+
+        /// <summary>
+        /// Same batch rules as the synchronous overload, with a cancellation check between rows and a
+        /// per-row progress callback (processed rows, total rows). A cancelled batch keeps the files it
+        /// already wrote and writes their manifest.
+        /// </summary>
+        public static DqixExtractionResult ExtractBatch(DqixResourceSession session, IEnumerable<DqixInventoryRow> rows, string workspace, string destinationFolder, int maxFiles, CancellationToken cancellationToken, Action<int, int> progress)
+        {
             if (rows == null) throw new ArgumentNullException("rows");
             if (String.IsNullOrWhiteSpace(destinationFolder)) throw new ArgumentException("A destination folder is required.", "destinationFolder");
             int limit = maxFiles > 0 ? maxFiles : MaxBatchFiles;
@@ -674,24 +688,34 @@ namespace Dqix.Working
             if (File.Exists(manifestPath)) throw new IOException("Batch refused: destination already holds extraction-manifest.txt.");
             DqixExtractionResult result = new DqixExtractionResult();
             result.Destination = destination;
+            result.Total = list.Count;
             HashSet<string> used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (DqixInventoryRow row in list)
+            for (int index = 0; index < list.Count; index++)
             {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    result.Cancelled = true;
+                    break;
+                }
+                DqixInventoryRow row = list[index];
                 string relative = SafeRelativePath(row);
                 string target = Path.GetFullPath(Path.Combine(destination, relative));
                 if (!IsInside(target, destination) || String.Equals(target, destination, StringComparison.OrdinalIgnoreCase))
                 {
                     result.Failures.Add(row.ResourceId + ": target escapes the destination folder.");
+                    ReportProgress(progress, index + 1, list.Count);
                     continue;
                 }
                 if (!used.Add(relative))
                 {
                     result.Failures.Add(row.ResourceId + ": duplicate relative path " + relative + " in this batch.");
+                    ReportProgress(progress, index + 1, list.Count);
                     continue;
                 }
                 if (File.Exists(target))
                 {
                     result.Failures.Add(row.ResourceId + ": destination already exists for " + relative + ".");
+                    ReportProgress(progress, index + 1, list.Count);
                     continue;
                 }
                 try
@@ -704,6 +728,7 @@ namespace Dqix.Working
                 {
                     result.Failures.Add(row.ResourceId + ": " + error.Message);
                 }
+                ReportProgress(progress, index + 1, list.Count);
             }
             if (result.Manifest.Count > 0)
             {
@@ -715,6 +740,13 @@ namespace Dqix.Working
                 }
             }
             return result;
+        }
+
+        static void ReportProgress(Action<int, int> progress, int processed, int total)
+        {
+            if (progress == null) return;
+            try { progress(processed, total); }
+            catch (Exception) { }
         }
 
         /// <summary>Write one row outside the workspace for a viewer panel, through the shared session.</summary>
@@ -785,6 +817,9 @@ namespace Dqix.Working
         readonly Button openChildren = new Button { Name = "AllFilesOpenChildren", Text = "Open children", AutoSize = true, Enabled = false };
         readonly Button openViewer = new Button { Name = "OpenInViewer", Text = "Open in viewer", AutoSize = true, Enabled = false };
         readonly Button extractSelected = new Button { Name = "ExtractSelectedFiles", Text = "Extract selected...", AutoSize = true, Enabled = false };
+        readonly Button buildInventory = new Button { Name = "AllFilesBuildInventory", Text = "Build inventory...", AutoSize = true, Visible = false };
+        readonly ProgressBar extractProgress = new ProgressBar { Name = "AllFilesExtractProgress", Width = 120, Height = 16, Style = ProgressBarStyle.Continuous, Visible = false, Margin = new Padding(4, 5, 4, 0) };
+        readonly Button cancelExtract = new Button { Name = "AllFilesCancelExtract", Text = "Cancel", AutoSize = true, Visible = false };
         readonly Label status = new Label { Name = "AllFilesStatus", Dock = DockStyle.Bottom, AutoSize = false, Height = 44, TextAlign = ContentAlignment.MiddleLeft };
         readonly SplitContainer split;
         readonly List<int> view = new List<int>();
@@ -799,12 +834,18 @@ namespace Dqix.Working
         string resourceSessionRom = "";
         string lastOpenMessage = "";
         bool loaded, loading, loadStarted, populating;
+        bool extracting, buildingInventory, buildInventoryOffered;
+        CancellationTokenSource extractCancellation;
         int pageIndex, totalCount, unknownCount, refusedCount, wrapperOnlyCount;
         long loadMilliseconds;
         readonly ManualResetEventSlim loadDone = new ManualResetEventSlim(false);
+        readonly ManualResetEventSlim extractDone = new ManualResetEventSlim(true);
 
         /// <summary>Set by the shell to the one existing OpenMember dispatch. Returns the panel message.</summary>
         public Func<DqixInventoryRow, string> OpenHandler { get; set; }
+
+        /// <summary>Optional shell hook that builds the universal inventory for a workspace from the ROM in this session.</summary>
+        public Func<string, CancellationToken, Action<string>, string> InventoryBuilder { get; set; }
 
         /// <summary>Raised when the visible count changes, so the shell status line follows this page.</summary>
         public event Action SummaryChanged;
@@ -844,6 +885,9 @@ namespace Dqix.Working
             navBar.Controls.Add(openChildren);
             navBar.Controls.Add(openViewer);
             navBar.Controls.Add(extractSelected);
+            navBar.Controls.Add(buildInventory);
+            navBar.Controls.Add(extractProgress);
+            navBar.Controls.Add(cancelExtract);
 
             TableLayoutPanel right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(4) };
             right.RowStyles.Add(new RowStyle(SizeType.Percent, 46));
@@ -893,6 +937,8 @@ namespace Dqix.Working
             openChildren.Click += delegate { DqixInventoryRow row = currentRow; if (row != null) DrillInto(row); };
             openViewer.Click += delegate { OpenSelected(); };
             extractSelected.Click += delegate { PromptExtractSelected(); };
+            buildInventory.Click += delegate { StartBuildInventory(); };
+            cancelExtract.Click += delegate { CancelExtractBatch(); };
             showBytes.Click += delegate { ShowSelectedRange(); };
             list.SelectedIndexChanged += delegate { HandleSelectionChanged(); };
             list.DoubleClick += delegate
@@ -924,7 +970,7 @@ namespace Dqix.Working
             foreach (Control control in new Control[] { tools, searchBox, categoryFilter, formatFilter, extensionFilter, containerFilter,
                 statusFilter, extractionFilter, unknownsOnly, resetFilters, navBar, breadcrumbs, list, details, offsetBox, lengthBox,
                 showBytes, hexBox, pageFirst, pagePrevious, pageNext, pageLast, pageLabel, openChildren, openViewer, extractSelected,
-                status, split })
+                buildInventory, extractProgress, cancelExtract, status, split })
                 if (control != null && !String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
             names.Sort(StringComparer.Ordinal);
             return String.Join(",", names.ToArray()) + "; RowsPerPage=" + PageSize.ToString(CultureInfo.InvariantCulture)
@@ -938,7 +984,8 @@ namespace Dqix.Working
             "AllFilesResetFilters", "AllFilesList", "AllFilesDetails", "AllFileOffset", "AllFileLength",
             "ShowByteRange", "AllFileHex", "AllFilesOpenChildren", "OpenInViewer", "ExtractSelectedFiles",
             "AllFilesBreadcrumbs", "AllFilesPageFirst", "AllFilesPagePrev", "AllFilesPageNext", "AllFilesPageLast",
-            "AllFilesPageLabel", "AllFilesStatus", "AllFilesSplit"
+            "AllFilesPageLabel", "AllFilesStatus", "AllFilesSplit", "AllFilesBuildInventory", "AllFilesExtractProgress",
+            "AllFilesCancelExtract"
         };
 
         public static List<string> MissingControls(string report)
@@ -977,6 +1024,13 @@ namespace Dqix.Working
         public DqixInventoryRow CurrentRow { get { return currentRow; } }
         public DqixInventoryRow Scope { get { return scope; } }
         public DqixExtractionResult LastExtraction { get { return lastExtraction; } }
+        public bool IsExtracting { get { return extracting; } }
+        public bool ExtractProgressVisible { get { return extracting; } }
+        public bool CancelExtractVisible { get { return extracting; } }
+        public int ExtractProgressValue { get { return extractProgress.Value; } }
+        public int ExtractProgressMaximum { get { return extractProgress.Maximum; } }
+        public bool BuildInventoryVisible { get { return buildInventoryOffered; } }
+        public bool IsBuildingInventory { get { return buildingInventory; } }
         public string BreadcrumbText
         {
             get
@@ -1010,6 +1064,7 @@ namespace Dqix.Working
             workspace = root ?? "";
             loaded = false;
             loadStarted = false;
+            UpdateInventoryOffer();
         }
 
         public void SetRomPath(string path)
@@ -1017,6 +1072,7 @@ namespace Dqix.Working
             string next = path ?? "";
             if (!String.Equals(romPath, next, StringComparison.OrdinalIgnoreCase)) DisposeSession();
             romPath = next;
+            UpdateInventoryOffer();
         }
         public void SetInventoryPath(string path) { InventoryPath = path ?? ""; }
 
@@ -1118,6 +1174,115 @@ namespace Dqix.Working
             return loadDone.Wait(millisecondsTimeout) && loaded;
         }
 
+        string MissingInventoryMessage()
+        {
+            string path = InventoryPath;
+            string expected = String.IsNullOrWhiteSpace(path) ? "(no prepared workspace UNIVERSAL_INVENTORY set)" : path;
+            string workspaceText = String.IsNullOrWhiteSpace(workspace) ? "(no prepared workspace set)" : Path.GetFullPath(workspace);
+            string text = "All Files unavailable: universal inventory JSON not found at " + expected + ". Workspace used: " + workspaceText + ".";
+            if (InventoryBuilder != null && !String.IsNullOrWhiteSpace(workspace) && !String.IsNullOrEmpty(romPath) && File.Exists(romPath))
+                text += " The ROM is in this session: click Build inventory to generate it.";
+            else
+                text += " Run preparation to generate the workspace inventory, or set a prepared workspace.";
+            return text;
+        }
+
+        void UpdateInventoryOffer()
+        {
+            string path = InventoryPath;
+            bool missing = !loaded && !loading && !loadStarted && (String.IsNullOrWhiteSpace(path) || !File.Exists(path));
+            buildInventoryOffered = missing && InventoryBuilder != null && !String.IsNullOrWhiteSpace(workspace) && !String.IsNullOrEmpty(romPath) && File.Exists(romPath);
+            buildInventory.Visible = buildInventoryOffered;
+            buildInventory.Enabled = buildInventoryOffered && !buildingInventory;
+            buildInventory.Text = buildingInventory ? "Building inventory..." : "Build inventory...";
+            buildInventory.AccessibleName = "Build the universal inventory from the ROM in this session";
+        }
+
+        /// <summary>
+        /// Startup check: when the inventory file is missing, show the workspace and exact expected path
+        /// at once instead of an empty page. A valid workspace keeps the lazy placeholder and loads on tab open.
+        /// </summary>
+        public void CheckInventoryAtStartup()
+        {
+            if (loaded || loading) return;
+            string path = InventoryPath;
+            if (String.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            {
+                loadStarted = false;
+                status.Text = MissingInventoryMessage();
+                details.Text = "";
+                hexBox.Text = "";
+                hexLabel.Text = "Hex bytes";
+                UpdateInventoryOffer();
+                return;
+            }
+            UpdateInventoryOffer();
+        }
+
+        /// <summary>Builds the missing inventory off the UI thread through the shell's InventoryBuilder hook, then loads it.</summary>
+        public bool StartBuildInventory()
+        {
+            if (buildingInventory) return false;
+            if (InventoryBuilder == null || String.IsNullOrWhiteSpace(workspace) || String.IsNullOrEmpty(romPath) || !File.Exists(romPath))
+            {
+                status.Text = "All Files: building the inventory needs a prepared workspace, the ROM in this session and a builder.";
+                UpdateInventoryOffer();
+                return false;
+            }
+            buildingInventory = true;
+            UpdateInventoryOffer();
+            status.Text = "All Files: building universal inventory from " + romPath + " for workspace " + workspace + "...";
+            string targetWorkspace = workspace;
+            Func<string, CancellationToken, Action<string>, string> builder = InventoryBuilder;
+            Action<string> progress = delegate(string message)
+            {
+                if (IsDisposed) return;
+                try
+                {
+                    BeginInvoke((Action)delegate
+                    {
+                        if (IsDisposed || !buildingInventory) return;
+                        status.Text = "All Files: " + (message ?? "building universal inventory...");
+                    });
+                }
+                catch (InvalidOperationException) { }
+            };
+            Task.Run(delegate
+            {
+                string outcome;
+                try { outcome = builder(targetWorkspace, CancellationToken.None, progress); }
+                catch (Exception error) { outcome = "Build failed: " + error.Message; }
+                string expected = DqixAllFilesStore.DefaultInventoryPath(targetWorkspace);
+                bool written = !String.IsNullOrEmpty(expected) && File.Exists(expected);
+                if (IsDisposed) { buildingInventory = false; return; }
+                try
+                {
+                    BeginInvoke((Action)delegate
+                    {
+                        buildingInventory = false;
+                        if (IsDisposed) return;
+                        if (written)
+                        {
+                            loaded = false;
+                            loadStarted = false;
+                            loading = false;
+                            UpdateInventoryOffer();
+                            status.Text = "All Files: universal inventory built (" + (outcome ?? "done") + "). Loading it...";
+                            EnsureLoaded();
+                        }
+                        else
+                        {
+                            string workspaceText = String.IsNullOrWhiteSpace(workspace) ? "(no prepared workspace set)" : Path.GetFullPath(workspace);
+                            status.Text = "All Files unavailable: inventory build did not write " + expected + ". Workspace used: " + workspaceText + ". " + (outcome ?? "");
+                            UpdateInventoryOffer();
+                        }
+                    });
+                }
+                catch (InvalidOperationException) { buildingInventory = false; }
+            });
+            return true;
+        }
+
         public void EnsureLoaded()
         {
             if (loaded || loading || loadStarted) return;
@@ -1126,7 +1291,8 @@ namespace Dqix.Working
             if (String.IsNullOrWhiteSpace(path) || !File.Exists(path))
             {
                 loadStarted = false;
-                status.Text = "All Files unavailable: universal inventory JSON not found at " + (String.IsNullOrWhiteSpace(path) ? "(no prepared workspace UNIVERSAL_INVENTORY set)" : path) + ". Run preparation to generate the workspace inventory, or set a prepared workspace.";
+                status.Text = MissingInventoryMessage();
+                UpdateInventoryOffer();
                 return;
             }
             if (!IsHandleCreated)
@@ -1183,6 +1349,7 @@ namespace Dqix.Working
                 status.Text = "All Files unavailable: " + error.Message;
                 details.Text = "Inventory not readable: " + error.Message;
                 hexBox.Text = "";
+                UpdateInventoryOffer();
                 loadDone.Set();
                 return false;
             }
@@ -1334,7 +1501,7 @@ namespace Dqix.Working
             bool hasRow = currentRow != null;
             openChildren.Enabled = hasRow && currentRow.ChildCount > 0;
             openViewer.Enabled = hasRow;
-            extractSelected.Enabled = hasRow || list.SelectedItems.Count > 0;
+            extractSelected.Enabled = !extracting && (hasRow || list.SelectedItems.Count > 0);
             pageLabel.AccessibleName = "Page " + (pageIndex + 1).ToString(CultureInfo.InvariantCulture) + " of " + pages.ToString(CultureInfo.InvariantCulture);
         }
 
@@ -1676,8 +1843,119 @@ namespace Dqix.Working
             return lastExtraction;
         }
 
+        /// <summary>
+        /// Starts a multi-row extraction on a worker thread with a progress bar and a Cancel button.
+        /// The worker opens its own ROM session and writes the same files, counts and manifest as the
+        /// synchronous ExtractBatch path.
+        /// </summary>
+        public bool StartExtractBatch(IEnumerable<DqixInventoryRow> rows, string destinationFolder)
+        {
+            if (extracting) return false;
+            List<DqixInventoryRow> list = new List<DqixInventoryRow>();
+            if (rows != null) foreach (DqixInventoryRow row in rows) if (row != null) list.Add(row);
+            string destination = destinationFolder ?? "";
+            if (list.Count == 0)
+            {
+                lastExtraction = new DqixExtractionResult { Destination = destination, Failures = { "No rows were selected." } };
+                status.Text = "All Files: " + lastExtraction.Summary;
+                return false;
+            }
+            string targetWorkspace = workspace;
+            string targetRom = romPath ?? "";
+            extracting = true;
+            extractDone.Reset();
+            extractCancellation = new CancellationTokenSource();
+            CancellationToken token = extractCancellation.Token;
+            extractProgress.Minimum = 0;
+            extractProgress.Maximum = Math.Max(1, list.Count);
+            extractProgress.Value = 0;
+            extractProgress.Visible = true;
+            cancelExtract.Text = "Cancel";
+            cancelExtract.Enabled = true;
+            cancelExtract.Visible = true;
+            UpdateNavigationState();
+            status.Text = "All Files: extracting " + list.Count.ToString(CultureInfo.InvariantCulture) + " file(s) on a worker...";
+            Task.Run(delegate
+            {
+                DqixExtractionResult result;
+                try
+                {
+                    using (DqixResourceSession session = DqixResourceAccess.Open(targetRom))
+                    {
+                        result = DqixAllFilesStore.ExtractBatch(session, list, targetWorkspace, destination, MaxBatchFiles, token, delegate(int done, int total)
+                        {
+                            if (IsDisposed) return;
+                            try
+                            {
+                                BeginInvoke((Action)delegate
+                                {
+                                    if (IsDisposed || !extracting) return;
+                                    extractProgress.Maximum = Math.Max(1, total);
+                                    extractProgress.Value = Math.Max(0, Math.Min(done, extractProgress.Maximum));
+                                    status.Text = "All Files: extracting " + done.ToString(CultureInfo.InvariantCulture) + " of " + total.ToString(CultureInfo.InvariantCulture) + " file(s)...";
+                                });
+                            }
+                            catch (InvalidOperationException) { }
+                        });
+                    }
+                }
+                catch (Exception error)
+                {
+                    result = new DqixExtractionResult { Destination = destination, Total = list.Count, Failures = { error.Message } };
+                }
+                FinishExtraction(result);
+            });
+            return true;
+        }
+
+        void FinishExtraction(DqixExtractionResult result)
+        {
+            if (IsDisposed) { extracting = false; try { extractDone.Set(); } catch (ObjectDisposedException) { } return; }
+            try
+            {
+                BeginInvoke((Action)delegate
+                {
+                    if (IsDisposed) { extracting = false; try { extractDone.Set(); } catch (ObjectDisposedException) { } return; }
+                    extracting = false;
+                    lastExtraction = result;
+                    extractProgress.Visible = false;
+                    cancelExtract.Visible = false;
+                    cancelExtract.Enabled = false;
+                    CancellationTokenSource finished = extractCancellation;
+                    extractCancellation = null;
+                    if (finished != null) { try { finished.Dispose(); } catch (Exception) { } }
+                    status.Text = "All Files: " + result.Summary;
+                    UpdateNavigationState();
+                    try { extractDone.Set(); } catch (ObjectDisposedException) { }
+                });
+            }
+            catch (InvalidOperationException) { extracting = false; try { extractDone.Set(); } catch (ObjectDisposedException) { } }
+        }
+
+        public void CancelExtractBatch()
+        {
+            if (!extracting || extractCancellation == null) return;
+            try { extractCancellation.Cancel(); } catch (ObjectDisposedException) { }
+            cancelExtract.Enabled = false;
+            cancelExtract.Text = "Cancelling...";
+            status.Text = "All Files: cancelling extraction; files already written are kept...";
+        }
+
+        /// <summary>Pumps the UI message loop until the worker batch finishes. Call on the UI thread only.</summary>
+        public bool WaitForExtraction(int millisecondsTimeout)
+        {
+            System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+            while (extracting && watch.ElapsedMilliseconds < millisecondsTimeout)
+            {
+                Application.DoEvents();
+                Thread.Sleep(10);
+            }
+            return !extracting;
+        }
+
         void PromptExtractSelected()
         {
+            if (extracting) { status.Text = "All Files: an extraction is already running. Select Cancel to stop it first."; return; }
             List<DqixInventoryRow> rows = SelectedRows();
             if (rows.Count == 0) { status.Text = "All Files: select one or more rows before extracting."; return; }
             using (FolderBrowserDialog dialog = new FolderBrowserDialog())
@@ -1685,7 +1963,7 @@ namespace Dqix.Working
                 dialog.Description = rows.Count == 1 ? "Choose a folder for the extracted file" : "Choose a folder for the batch (no existing file is overwritten)";
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 if (rows.Count == 1) ExtractSingle(rows[0], dialog.SelectedPath);
-                else ExtractBatch(rows, dialog.SelectedPath);
+                else StartExtractBatch(rows, dialog.SelectedPath);
             }
         }
 
@@ -1711,8 +1989,16 @@ namespace Dqix.Working
         {
             if (disposing)
             {
+                if (extractCancellation != null)
+                {
+                    try { extractCancellation.Cancel(); } catch (Exception) { }
+                    try { extractCancellation.Dispose(); } catch (Exception) { }
+                    extractCancellation = null;
+                }
+                extracting = false;
                 DisposeSession();
                 loadDone.Dispose();
+                extractDone.Dispose();
             }
             base.Dispose(disposing);
         }
