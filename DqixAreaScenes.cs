@@ -964,10 +964,86 @@ public static class DqixAreaAssociationReader
         if (entries == null || entries.Length > 2000) throw new InvalidDataException("Area association inventory limit.");
         return entries.Select(a => Text(Object(a), "Area")).ToArray();
     }
-    // Most location OBGs share a six-character zone key with a BMBL ...00 group.
-    // Three retail exceptions are pinned to exact source hashes below. Multiple
-    // real targets remain choices, and blocked targets only open source evidence.
-    // UI-only OBGs and unfamiliar names never get guessed links.
+    sealed class MinimapLinksCache
+    {
+        public string Path, SHA256;
+        public Dictionary<string, List<string>> ByObg;
+    }
+    static readonly object minimapCacheGate = new object();
+    static MinimapLinksCache minimapLinksCache;
+    static bool SafeAssociationName(string value)
+    {
+        return !String.IsNullOrEmpty(value) && System.Text.RegularExpressions.Regex.IsMatch(value, "^[A-Za-z0-9_]+$");
+    }
+    static void AddUniqueName(List<string> values, string value)
+    {
+        if (!values.Exists(delegate(string existing) { return String.Equals(existing, value, StringComparison.OrdinalIgnoreCase); })) values.Add(value);
+    }
+    // Reads the retail minimap loader scripts (.bmmp in data/pack_lv5/minimap.gp2). Each script names
+    // the OBG texture it loads (0x66, and 0x6E for an alternate map) and the area names it serves
+    // (its own filename plus the 0x70 map table). This is the game's own 3D-area association evidence,
+    // not a filename or spelling guess. Cached by file SHA-256; returns null when the archive is absent
+    // so small synthetic fixtures without pack_lv5 can still use the documented BMBL-group fallback.
+    static Dictionary<string, List<string>> ReadMinimapLinks(string workspace, CancellationToken token)
+    {
+        string path = DqixModelResources.LocalPath(workspace, @"UNPACKED\data\data\pack_lv5\minimap.gp2");
+        if (String.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+        token.ThrowIfCancellationRequested();
+        byte[] bytes = File.ReadAllBytes(path);
+        string sha = DqixAssetContainers.Hash(bytes);
+        lock (minimapCacheGate)
+        {
+            if (minimapLinksCache != null && minimapLinksCache.Path == path && minimapLinksCache.SHA256 == sha) return minimapLinksCache.ByObg;
+        }
+        DqixGpcVerifier.Archive archive = DqixGpcVerifier.Read(bytes);
+        Dictionary<string, List<string>> byObg = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (DqixGpcVerifier.Member member in archive.Members)
+        {
+            token.ThrowIfCancellationRequested();
+            string name = member.Name.Replace('\\', '/');
+            if (!name.EndsWith(".bmmp", StringComparison.OrdinalIgnoreCase)) continue;
+            string stem = Path.GetFileNameWithoutExtension(name);
+            if (!SafeAssociationName(stem)) continue;
+            List<DqixAreaScenes.Instruction> instructions;
+            try { instructions = DqixAreaScenes.ReadScript(member.Data); }
+            catch (InvalidDataException error) { throw new InvalidDataException("Minimap script " + name + " cannot be read: " + error.Message); }
+            List<string> obgs = new List<string>();
+            List<string> areaRefs = new List<string>();
+            AddUniqueName(areaRefs, stem);
+            foreach (DqixAreaScenes.Instruction instruction in instructions)
+            {
+                if (instruction.Args == null) continue;
+                if ((instruction.Opcode == 0x66 || instruction.Opcode == 0x6E) && instruction.Args.Length >= 2)
+                {
+                    string obg = instruction.Args[1] as string;
+                    if (SafeAssociationName(obg)) AddUniqueName(obgs, obg);
+                }
+                else if (instruction.Opcode == 0x70 && instruction.Args.Length >= 2)
+                {
+                    // 0x70 carries [map id, area name] pairs starting at argument 0.
+                    for (int i = 1; i < instruction.Args.Length; i += 2)
+                    {
+                        string areaRef = instruction.Args[i] as string;
+                        if (SafeAssociationName(areaRef)) AddUniqueName(areaRefs, areaRef);
+                    }
+                }
+            }
+            if (obgs.Count == 0) continue;
+            foreach (string obg in obgs)
+            {
+                List<string> refs;
+                if (!byObg.TryGetValue(obg, out refs)) { refs = new List<string>(); byObg.Add(obg, refs); }
+                foreach (string areaRef in areaRefs) AddUniqueName(refs, areaRef);
+            }
+        }
+        lock (minimapCacheGate) minimapLinksCache = new MinimapLinksCache { Path = path, SHA256 = sha, ByObg = byObg };
+        return byObg;
+    }
+    // Location OBGs resolve from the minimap loader scripts when minimap.gp2 is present. Without that
+    // archive (synthetic fixtures), the earlier exact BMBL ...00 group rule remains as a fallback.
+    // Three retail exceptions are pinned to exact source hashes below. Multiple real targets remain
+    // choices, and blocked targets only open source evidence. UI-only OBGs and unfamiliar names never
+    // get guessed links.
     public static MapLink ResolveMap(string workspace, string output, string source, string hash, CancellationToken token)
     {
         const string prefix = @"data\pack_lv5\minimap.gp2 > ";
@@ -976,13 +1052,21 @@ public static class DqixAreaAssociationReader
         string stem = source.Substring(prefix.Length, source.Length - prefix.Length - 4);
         string fingerprint = hash.ToLowerInvariant(); string group = null;
         bool world = stem == "O00M0001" && fingerprint == "175420712aa3d82da6ee65ba3277733d5f4b711b30469df9f67857b8ddb07d88";
+        if (stem == "D01M0101_MG" && fingerprint != "ab1a4fc5a438fddedc1e0d9dbe9412802b1f02bc5b4b1fcf452961689d946fed") return null;
+        if (stem == "F38M0001" && fingerprint != "f31d2c966dd573f6071858bccc9dbeb61e47b049b05ef63973975e5627a05597") return null;
         if (stem == "D01M0101_MG" && fingerprint == "ab1a4fc5a438fddedc1e0d9dbe9412802b1f02bc5b4b1fcf452961689d946fed") group = "D01M0100";
         else if (stem == "F38M0001" && fingerprint == "f31d2c966dd573f6071858bccc9dbeb61e47b049b05ef63973975e5627a05597") group = "F38M00000";
         else if (System.Text.RegularExpressions.Regex.IsMatch(stem, "^[A-Za-z0-9]{3}M[0-9]{2}(00|01)$")) group = stem.Substring(0, 6) + "00";
-        if (group == null && !world) return null;
         var summary = Summary(Root(workspace, output), token);
         var entries = summary["Areas"] as object[];
         if (entries == null || entries.Length > 2000) throw new InvalidDataException("Area association inventory limit.");
+        Dictionary<string, List<string>> minimapLinks = world ? null : ReadMinimapLinks(workspace, token);
+        if (!world && minimapLinks == null && group == null) return null;
+        List<string> linkedAreas = null;
+        if (!world && minimapLinks != null)
+        {
+            if (!minimapLinks.TryGetValue(stem, out linkedAreas) || linkedAreas.Count == 0) return null;
+        }
         var targets = new List<MapTarget>();
         foreach (object value in entries)
         {
@@ -990,14 +1074,31 @@ public static class DqixAreaAssociationReader
             if (!entry.TryGetValue("Supported", out supported) || !(supported is bool) ||
                 !entry.TryGetValue("Groups", out groups) || !(groups is object[])) continue;
             string area = Text(entry, "Area");
-            string matchedGroup = world && (area == "O00a" || area == "O00b") ? area : group;
-            if (matchedGroup == null || !((object[])groups).Any(g => g is string && (string)g == matchedGroup)) continue;
+            string matchedGroup = null;
+            if (world)
+            {
+                if (area != "O00a" && area != "O00b") continue;
+                if (!((object[])groups).Any(g => g is string && (string)g == area)) continue;
+                matchedGroup = area;
+            }
+            else if (minimapLinks != null)
+            {
+                if (!linkedAreas.Exists(delegate(string candidate) { return String.Equals(candidate, area, StringComparison.OrdinalIgnoreCase); })) continue;
+                foreach (object g in (object[])groups)
+                    if (g is string && !String.IsNullOrEmpty((string)g)) { matchedGroup = (string)g; break; }
+                if (matchedGroup == null) continue;
+            }
+            else
+            {
+                if (group == null || !((object[])groups).Any(g => g is string && (string)g == group)) continue;
+                matchedGroup = group;
+            }
             object blockers; entry.TryGetValue("Blockers", out blockers);
             var reasons = blockers as object[];
             targets.Add(new MapTarget { Area = area, Group = matchedGroup, Supported = (bool)supported,
                 Blocker = reasons != null && reasons.Length > 0 ? Convert.ToString(reasons[0]) : null });
         }
-        if (targets.Count == 0 || targets.Count > 4 || (world && (targets.Count != 2 ||
+        if (targets.Count == 0 || targets.Count > 64 || (world && (targets.Count != 2 ||
             targets[0].Area != "O00a" || targets[1].Area != "O00b"))) return null;
         return new MapLink { Area = targets.Count == 1 ? targets[0].Area : null, Group = targets.Count == 1 ? targets[0].Group : null,
             Targets = targets.ToArray(), MapSource = source, MapSHA256 = fingerprint };
@@ -1943,6 +2044,8 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     readonly DqixModelOptions options;
     readonly string mapRoot;
     readonly Forms.ComboBox picker = new Forms.ComboBox();
+    readonly List<string> allMapIds = new List<string>();
+    bool changingPicker;
     readonly Forms.CheckBox autoSelectMap = new Forms.CheckBox { Text = "Auto-select 3D map", AutoSize = true, Name = "AutoSelect3DMap",
         AccessibleName = "Auto-select 3D map", AccessibleDescription = "When on, choosing a 2D map preview also selects its matching 3D map area preview. Display-only; remembered with the other view options." };
     readonly Forms.PictureBox canvas = new Forms.PictureBox();
@@ -2007,6 +2110,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         geometryButton.Click += delegate { GuardGeometry(); };
         picker.SelectedIndexChanged += delegate
         {
+            if (changingPicker) return;
             string chosen = picker.SelectedItem as string;
             if (!String.IsNullOrEmpty(chosen) && !String.Equals(area, chosen, StringComparison.Ordinal)) Start(chosen);
         };
@@ -2019,28 +2123,79 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         List<string> ids = new List<string>();
         foreach (string path in Directory.GetFiles(mapRoot, "*.amdj")) ids.Add(Path.GetFileNameWithoutExtension(path));
         ids.Sort(StringComparer.Ordinal);
-        picker.Items.Clear();
-        foreach (string id in ids) picker.Items.Add(id);
+        allMapIds.Clear(); allMapIds.AddRange(ids);
+        changingPicker = true;
+        try { picker.Items.Clear(); foreach (string id in allMapIds) picker.Items.Add(id); picker.SelectedIndex = -1; }
+        finally { changingPicker = false; }
+    }
+    string FindExistingMap(string mapId)
+    {
+        if (String.IsNullOrEmpty(mapId)) return null;
+        foreach (string id in allMapIds) if (String.Equals(id, mapId, StringComparison.OrdinalIgnoreCase)) return id;
+        return null;
     }
 
     public int MapCount { get { return picker.Items.Count; } }
+    public int TotalMapCount { get { return allMapIds.Count; } }
+    public string[] ListedMaps
+    {
+        get
+        {
+            string[] values = new string[picker.Items.Count];
+            for (int i = 0; i < values.Length; i++) values[i] = picker.Items[i] as string;
+            return values;
+        }
+    }
     public string SelectedMapId { get { return picker.SelectedItem as string; } }
-    public bool HasMap(string mapId) { return !String.IsNullOrEmpty(mapId) && picker.Items.Contains(mapId); }
+    public bool HasMap(string mapId)
+    {
+        string existing = FindExistingMap(mapId);
+        return existing != null && picker.Items.Contains(existing);
+    }
+    public bool HasAnyMap(string mapId) { return FindExistingMap(mapId) != null; }
+
+    // Restricts the visible map list to the 3D areas associated with the selected 2D map.
+    // Null restores every map in the map folder. The current drawn map and selection are kept when
+    // they remain in the list; this method itself never starts a load.
+    public void RestrictMapsTo(IEnumerable<string> mapIds)
+    {
+        string selected = picker.SelectedItem as string;
+        HashSet<string> allowed = null;
+        if (mapIds != null)
+        {
+            allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string id in mapIds) if (!String.IsNullOrEmpty(id)) allowed.Add(id);
+        }
+        changingPicker = true;
+        try
+        {
+            picker.Items.Clear();
+            foreach (string id in allMapIds) if (allowed == null || allowed.Contains(id)) picker.Items.Add(id);
+            int index = -1;
+            if (!String.IsNullOrEmpty(selected))
+                for (int i = 0; i < picker.Items.Count; i++)
+                    if (String.Equals(picker.Items[i] as string, selected, StringComparison.OrdinalIgnoreCase)) { index = i; break; }
+            picker.SelectedIndex = index;
+        }
+        finally { changingPicker = false; }
+    }
+    public void ShowAllMaps() { RestrictMapsTo(null); }
 
     // Chooses an existing map id from the list; the existing picker handler loads it. Returns false
     // when this panel has no such map id, so a caller reports that instead of guessing.
     public bool SelectMap(string mapId)
     {
-        if (!HasMap(mapId)) return false;
-        if (String.Equals(SelectedMapId, mapId, StringComparison.Ordinal))
+        string existing = FindExistingMap(mapId);
+        if (existing == null || !picker.Items.Contains(existing)) return false;
+        if (String.Equals(SelectedMapId, existing, StringComparison.Ordinal))
         {
-            if (Failed) Start(mapId);
+            if (Failed) Start(existing);
             return true;
         }
-        picker.SelectedItem = mapId;
+        picker.SelectedItem = existing;
         // A picker changed while its worker completion is already on the stack can update the
         // selection without raising SelectedIndexChanged. Start explicitly when it did not.
-        if (!String.Equals(area, mapId, StringComparison.Ordinal)) Start(mapId);
+        if (Failed || !String.Equals(area, existing, StringComparison.Ordinal)) Start(existing);
         return true;
     }
 

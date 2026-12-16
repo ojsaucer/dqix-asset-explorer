@@ -601,7 +601,11 @@ Assert 'Filtered manifest pins the schema, version, commit and limitations' ($fi
 $readerAreas=[DqixAreaAssociationReader]::Areas($PSScriptRoot,$filteredOut,$token)
 Assert 'Viewer reader lists only manifest areas' (($readerAreas -join ',') -ceq 'B01M05,F02,O00a,S03')
 $f02Link=[DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$filteredOut,'data\pack_lv5\minimap.gp2 > F02M0001.obg','4fb8cbab8c00db683d068ff7cbd623e89b38d9f5e6a7f7fa9fd43f71fd01807b',$token)
-Assert 'Minimap zone key selects exactly the supported F02 BMBL group' ($null -ne $f02Link -and $f02Link.Area -ceq 'F02' -and $f02Link.Group -ceq 'F02M0000' -and $f02Link.MapSHA256 -ceq '4fb8cbab8c00db683d068ff7cbd623e89b38d9f5e6a7f7fa9fd43f71fd01807b')
+if(Test-Path -LiteralPath (Join-Path $PSScriptRoot 'UNPACKED\data\data\pack_lv5\minimap.gp2') -PathType Leaf){
+    Assert 'Minimap loader links every F02 target included in the manifest' ($null -ne $f02Link -and $null -eq $f02Link.Area -and (@($f02Link.Targets|ForEach-Object {$_.Area}) -join ',') -ceq 'F02,S03' -and @($f02Link.Targets|Where-Object {$_.Supported}).Count -eq 2 -and @($f02Link.Targets|Where-Object {$_.Area -ceq 'F02' -and $_.Group -ceq 'F02M0000'}).Count -eq 1 -and $f02Link.MapSHA256 -ceq '4fb8cbab8c00db683d068ff7cbd623e89b38d9f5e6a7f7fa9fd43f71fd01807b')
+}else{
+    Assert 'Minimap zone key selects exactly the supported F02 BMBL group' ($null -ne $f02Link -and $f02Link.Area -ceq 'F02' -and $f02Link.Group -ceq 'F02M0000' -and $f02Link.MapSHA256 -ceq '4fb8cbab8c00db683d068ff7cbd623e89b38d9f5e6a7f7fa9fd43f71fd01807b')
+}
 Assert 'Minimap zone link never routes a missing or unpaired area' ($null -eq [DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$filteredOut,'data\pack_lv5\minimap.gp2 > O00M0001.obg','175420712aa3d82da6ee65ba3277733d5f4b711b30469df9f67857b8ddb07d88',$token))
 Assert 'Minimap zone link does not accept labels, arbitrary suffixes or incorrect source namespaces' ($null -eq [DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$filteredOut,'Stornway','4fb8cbab8c00db683d068ff7cbd623e89b38d9f5e6a7f7fa9fd43f71fd01807b',$token) -and $null -eq [DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$filteredOut,'data\pack_lv5\minimap.gp2 > F02M0002.obg','4fb8cbab8c00db683d068ff7cbd623e89b38d9f5e6a7f7fa9fd43f71fd01807b',$token) -and $null -eq [DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$filteredOut,'other > F02M0001.obg','4fb8cbab8c00db683d068ff7cbd623e89b38d9f5e6a7f7fa9fd43f71fd01807b',$token))
 $view=[DqixAreaAssociationReader]::Area($PSScriptRoot,$filteredOut,'F02',$token)
@@ -685,14 +689,14 @@ if(!$SkipFullSurvey){
     Assert 'Full survey records the F20 bank alias visibly in the slice' ($f20Slice.Area.Supported -eq $true -and $f20Bank.Count -eq 1 -and $f20Bank[0].StoredName -ceq 'F20M00T1' -and $f20Bank[0].Aliased -eq $true -and $f20Bank[0].Stored -eq $true -and $f20Bank[0].Signature -ceq 'BTX0')
     Assert 'Full survey emits one hash-receipted slice per surveyed map file' (@($fullSummary.AreaFiles.PSObject.Properties).Count -eq 669 -and @(Get-ChildItem -LiteralPath (Join-Path $fullOut 'areas') -File -Filter '*.json').Count -eq 669)
     $stornway=[DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > C01M0001.obg','4d0d298fb614ad201cdf422c936e167b4824cf51a2f65154cfe59953ca9a8cfd',$token)
-    Assert 'Stornway minimap source joins only the C01M0000 scene group' ($null -ne $stornway -and $stornway.Area -ceq 'C01' -and $stornway.Group -ceq 'C01M0000')
+    Assert 'Stornway minimap loader links its ten C01 3D areas' ($null -ne $stornway -and $null -eq $stornway.Area -and (@($stornway.Targets|ForEach-Object {$_.Area}) -join ',') -ceq 'C01,C01M03,C01M04,C01M05,C01M06,C01M07,C01M08,C01M09,C01M10,C01M12' -and @($stornway.Targets|Where-Object {$_.Supported}).Count -eq 10)
     $s07Link=[DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > S07M0001.obg','46704070297ab7d181bcb8e9d990012c9e02f90a844910d2cb72a49f3e437af4',$token)
-    Assert 'Ambiguous S07 zone key requires a choice, never an automatic target' ($s07Link.Area -eq $null -and (@($s07Link.Targets|ForEach-Object {$_.Area}) -join ',') -ceq 'S07,S07M07')
+    Assert 'Ambiguous S07 loader link requires a choice, never an automatic target' ($s07Link.Area -eq $null -and (@($s07Link.Targets|ForEach-Object {$_.Area}) -join ',') -ceq 'S07,S07M07' -and @($s07Link.Targets|Where-Object {$_.Supported}).Count -eq 2)
     $world=[DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > O00M0001.obg','175420712aa3d82da6ee65ba3277733d5f4b711b30469df9f67857b8ddb07d88',$token)
     Assert 'World map presents both BMBL-backed O00 area variants' ($world.Area -eq $null -and (@($world.Targets|ForEach-Object {$_.Area}) -join ',') -ceq 'O00a,O00b' -and @($world.Targets|Where-Object {$_.Supported}).Count -eq 2)
     $mg=[DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > D01M0101_MG.obg','ab1a4fc5a438fddedc1e0d9dbe9412802b1f02bc5b4b1fcf452961689d946fed',$token)
     $f38=[DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > F38M0001.obg','f31d2c966dd573f6071858bccc9dbeb61e47b049b05ef63973975e5627a05597',$token)
-    Assert 'Pinned alternate map and F38 group-typo links remain exact' ($mg.Area -ceq 'D01M01' -and $mg.Group -ceq 'D01M0100' -and $f38.Area -ceq 'F38' -and $f38.Group -ceq 'F38M00000')
+    Assert 'Pinned alternate map and F38 loader links remain exact' ($mg.Area -ceq 'D01M01' -and $mg.Group -ceq 'D01M0100' -and $f38.Area -eq $null -and ((@($f38.Targets|ForEach-Object {$_.Area})|Sort-Object) -join ',') -ceq 'F38,F44,H05,H06' -and @($f38.Targets|Where-Object {$_.Supported}).Count -eq 4)
     Assert 'Exception links reject mismatched source hashes' ($null -eq [DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > D01M0101_MG.obg',('0'*64),$token) -and $null -eq [DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > F38M0001.obg',('0'*64),$token) -and $null -eq [DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > O00M0001.obg',('0'*64),$token))
     foreach($case in @(
         @('D17M0401','da5546295203d6a59e912ba3ba9fa484aa3fb42995f5a4c6e48e9b412f666b62','D17M04'),
@@ -701,7 +705,7 @@ if(!$SkipFullSurvey){
         Assert ("Blocked map "+$case[0]+" offers source evidence, not a 3D preview") ($link.Area -ceq $case[2] -and $link.Targets.Count -eq 1 -and !$link.Targets[0].Supported -and $link.Targets[0].Blocker -like 'Missing BMBL shared texture bank:*')
     }
     $f20Link=[DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > F20M0001.obg','923d91d5f129031a9f93c2ef815c9867253327a5721141844865a78856a2a78f',$token)
-    Assert 'F20 minimap link is supported through the recorded bank alias' ($null -ne $f20Link -and $f20Link.Area -ceq 'F20' -and $f20Link.Group -ceq 'F20M0000' -and $f20Link.Targets.Count -eq 1 -and $f20Link.Targets[0].Supported -eq $true -and $null -eq $f20Link.Targets[0].Blocker)
+    Assert 'F20 minimap link is supported through the recorded bank alias' ($null -ne $f20Link -and $null -eq $f20Link.Area -and ((@($f20Link.Targets|ForEach-Object {$_.Area})|Sort-Object) -join ',') -ceq 'F20,F49,H14' -and @($f20Link.Targets|Where-Object {$_.Supported}).Count -eq 3 -and @($f20Link.Targets|Where-Object {$null -ne $_.Blocker}).Count -eq 0)
     $duplicate=[DqixAreaAssociationReader]::Area($PSScriptRoot,$fullOut,'C04M10',$token)
     $duplicateModel=@($duplicate['ModelIndex']|Where-Object {@($_['Names']) -contains 'B06M0300'})
     Assert 'Viewer reader exposes both verified map files for a shared model hash' ($duplicateModel.Count -eq 1 -and (@($duplicateModel[0]['MapFiles']|ForEach-Object {$_['Area']}) -join ',') -ceq 'B06M03,C04M10' -and @($duplicate['Area']['Declarations']).Count -eq 7)
