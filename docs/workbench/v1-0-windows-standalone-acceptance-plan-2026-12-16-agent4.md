@@ -417,9 +417,11 @@ the tests, plan and product copy are changed together.
 2. Authorize one fresh self-contained portable exe build from that commit (tag
    or manual `package:portable` run), with receipt/pipeline ID recorded; the
    branch already passes the pinned SDK Release compile.
-3. After the fresh exe exists, execute `Invoke-DqixAcceptance.ps1` on a fresh
-   clean root with the read-only ROM, then run the on-screen items with Jay;
-   keep A4-03 windowed refusal and A4-24 protected destinations on the screen
+3. After the fresh exe exists, follow the exact ordered fresh-exe command list
+   in section 2b of
+   [v1-0-acceptance-checklist-2026-12-16-agent4.md](v1-0-acceptance-checklist-2026-12-16-agent4.md)
+   (copy, prepare, headless checks, then the on-screen checklist with Jay).
+   Keep A4-03 windowed refusal and A4-24 protected destinations on the screen
    list and record every result as PASS, FAIL, BLOCKED or NOT TESTED. Until then
    keep the release status uncertified, do not run `accept:release`, and do not
    move `v1.0.0`.

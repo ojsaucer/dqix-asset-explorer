@@ -2,12 +2,16 @@
 
 Status: checklist and headless runner for the 38 checks A4-01..A4-38 in
 [v1-0-windows-standalone-acceptance-plan-2026-12-16-agent4.md](v1-0-windows-standalone-acceptance-plan-2026-12-16-agent4.md).
-Updated on branch `v1/19-acceptance-readiness` from `7b00e53`. The Release compile
-and headless dry-run ran on 2026-12-16; no fresh portable exe exists yet, no
-clean-room run was performed, no exe was packaged, and `accept:release` was not
-run. Canonical `release/v1.0-integration` pipelines IID 181 (`707bc85`) and IID
-185 (`fcf8ad4`) are green per GitLab API at 22:34 UTC. This artifact is **not**
-in `tests/registry.json` and is not part of the ROM-free gate.
+Updated on branch `v1/20-navigation-checkpoint-diag` from `1246cfa`. The fresh
+Release compile and headless dry-run ran on 2026-12-16; no fresh portable exe
+exists yet, no clean-room run was performed, no exe was packaged, and
+`accept:release` was not run. Canonical `release/v1.0-integration` pipelines IID
+181 (`707bc85`) and IID 185 (`fcf8ad4`) are green per GitLab API at 22:34 UTC.
+Known blocking product defect on this branch: the first Textures visit after
+startup shows 0 rows and no inspector; see
+[navigation-checkpoint-diagnosis-2026-12-16.md](navigation-checkpoint-diagnosis-2026-12-16.md).
+This artifact is **not** in `tests/registry.json` and is not part of the ROM-free
+gate.
 
 How the checks are split:
 
@@ -66,17 +70,18 @@ later check as NOT TESTED; do not reuse `<root>`.
 ### 2a. Headless dry-run result (Release compile, not a portable exe)
 
 Run on a fresh root with the pinned SDK Release compile on branch
-`v1/19-acceptance-readiness`:
+`v1/20-navigation-checkpoint-diag` from `1246cfa`:
 
 ```powershell
-$exe = 'C:\Users\johnn\Desktop\dqix-wt\v1-19-acceptance-readiness\src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.exe'
+$exe = 'C:\Users\johnn\Desktop\dqix-wt\v1-20-navigation-checkpoint-diag\src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.exe'
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\workbench\Invoke-DqixAcceptance.ps1 `
   -DryRun -ExePath $exe -Root 'C:\Users\johnn\AppData\Local\Temp\dqix-accept-dryrun-<new>'
 ```
 
 `-DryRun` makes no exe copy, no preparation and no probes that need a prepared
 workspace; the normal run is unchanged. Result on a quiet host: **4 passed, 0
-failed** in `<root>\evidence\headless-results.tsv`:
+failed** in
+`C:\Users\johnn\AppData\Local\Temp\dqix-accept-dryrun-v120-1\evidence\headless-results.tsv`:
 
 - `A4-03` **PASS**: missing workspace exit 2 with a plain sentence; corrupt
   checkpoint exit 2 with a plain sentence.
@@ -87,8 +92,8 @@ failed** in `<root>\evidence\headless-results.tsv`:
   can create names during the snapshot; rerun when the host is quiet.
 - `A4-38-dry` **PASS**: exe SHA-256 unchanged and 0 DQIX processes left.
 - `-Version` dry-run check passed on format, path and SHA-256
-  (`1.0.0+uncommitted.7b00e5311e537a0c821c668d6ac1f014ebbde253`, sha256
-  `3bc505a4438728b970a17cd32bcabd79a61c65833551a4b31c9685e55094eee9`, 162,816
+  (`1.0.0+uncommitted.1246cfa5098679736755680ba7ba6fb0335bdcee`, sha256
+  `16f0bb3e3d74c821ad0c723969aefbad4cc6bb0a26aa1364b63d2672a70b6b60`, 162,816
   bytes). The copied single-exe checks remain on the fresh-exe list.
 
 Exact headless commands behind the script (for manual reruns in a fresh root;
@@ -110,6 +115,54 @@ $out = '<root>\out'
 & $exe -ConverterProbe -Workspace $ws
 & $exe -MovieBatch -Build "$ws\<romhash16>\b-<id>" -Out "$out\movies" -RomPath $rom
 & $exe -MoviePlay "$ws\<romhash16>\b-<id>\UNPACKED\data\data\movie\TD_nouhin_DS_form.mods" -Out "$out\play"
+```
+
+## 2b. Fresh-exe phase: exact ordered command list
+
+Run these commands in order from the repository checkout in Windows PowerShell.
+Use a new root that does not exist yet. Stop at the first failure and do not
+reuse that root.
+
+```powershell
+# Inputs from Master's build receipt; $root must not exist yet.
+$root = 'C:\DQIX\acceptance-01'
+$freshExe = 'C:\path\from\Master\DQIXAssetExplorer.exe'
+$rom = 'D:\roms\dqix.nds'
+$expectedVersion = '1.0.0+<commit>'
+$acceptedCheckpoint = 'C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f\checkpoint\viewer-checkpoint.json'
+
+# 1. COPY, 2. PREPARE, 3. HEADLESS CHECKS: Invoke-DqixAcceptance.ps1 performs
+# these three phases in this order on the one fresh root: copy the exe alone to
+# $root\app, run -Prepare into $root\ws (up to 120 minutes), then run all
+# headless A4 checks and write $root\evidence\headless-results.tsv. It exits
+# non-zero on any failure.
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\workbench\Invoke-DqixAcceptance.ps1 `
+  -ExePath $freshExe -RomPath $rom -Root $root -ExpectedVersion $expectedVersion -AcceptedCheckpoint $acceptedCheckpoint
+if ($LASTEXITCODE -ne 0) { throw 'Headless acceptance failed; record results and stop.' }
+
+# 4. ON-SCREEN CHECKLIST WITH JAY (only after the headless script exits 0).
+$app = Join-Path $root 'app\DQIXAssetExplorer.exe'
+$ws = Join-Path $root 'ws'
+# 4a. Launch the main window on the prepared workspace and walk section 4
+# items 1-7 in order (A4-02, A4-05..A4-21, A4-23..A4-28, A4-31, A4-37, A4-38
+# screen parts). Close the window with X; -Wait returns after close.
+Start-Process -FilePath $app -ArgumentList @('-Workspace', $ws) -Wait
+
+# 4b. A4-03 windowed refusal: open the corrupt scratch workspace, observe one
+# plain dialog, click OK, confirm exit 2.
+Start-Process -FilePath $app -ArgumentList @('-Workspace', (Join-Path $root 'scratch\corrupt-workspace')) -Wait
+
+# 4c. A4-24 protected destinations: launch with the ROM named by -RomPath,
+# close; then launch with -Prepare on the prepared workspace, close. In both
+# windows attempt exports into the ROM parent folder, a subfolder there, the
+# exact ROM, workspace/build, app folder, prepared build, and another same-drive
+# folder (that last folder must stay allowed).
+Start-Process -FilePath $app -ArgumentList @('-Workspace', $ws, '-RomPath', $rom) -Wait
+Start-Process -FilePath $app -ArgumentList @('-Workspace', $ws, '-Prepare', $rom) -Wait
+
+# 4d. Confirm no viewer process remains, then write $root\result.md from
+# section 5 with PASS/FAIL/BLOCKED/NOT TESTED for all 38 IDs.
+Get-Process -Name DQIXAssetExplorer -ErrorAction SilentlyContinue
 ```
 
 ## 3. Full A4-01..A4-38 split
