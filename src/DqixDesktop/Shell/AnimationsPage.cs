@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -19,6 +20,7 @@ namespace Dqix.Working
         public string Mode;
         public string Detail;
         public string Kind;
+        public string ClipPath;
         public int Frame;
         public int Frames;
 
@@ -60,7 +62,7 @@ namespace Dqix.Working
                         member.Bytes = new FileInfo(clipPath).Length;
                         Bitmap posed = DqixModelPoseActions.RenderBitmap(member, model, f, w, h);
                         return new DqixAnimationFramePreview { Image = posed, Mode = "posed-model", Detail = "posed on " + Path.GetFileName(model),
-                            Kind = kind, Frame = f, Frames = frames };
+                            Kind = kind, ClipPath = clipPath, Frame = f, Frames = frames };
                     }
                     catch (Exception error) { fallback = "mesh pose unavailable: " + error.Message; }
                 }
@@ -69,7 +71,7 @@ namespace Dqix.Working
             int channels = clip.Channels.Count;
             return new DqixAnimationFramePreview { Image = graph, Mode = "channel-graph",
                 Detail = (fallback == null ? "decoded channel values" : fallback + "; decoded channel values") + ", " + channels + " channel(s)",
-                Kind = kind, Frame = f, Frames = frames };
+                Kind = kind, ClipPath = clipPath, Frame = f, Frames = frames };
         }
 
         static Bitmap RenderChannelGraph(DqixAnimationFormats.Clip clip, string kind, int frame, int frames, int width, int height)
@@ -140,6 +142,112 @@ namespace Dqix.Working
                 }
             }
             return bitmap;
+        }
+    }
+
+    // Export one displayed animation frame as a real PNG or JPEG file. The file is written through
+    // DqixExportRules (no overwrite, no protected destination), then reloaded: PNG pixels must equal
+    // the preview exactly; JPEG must decode at the same size with a bounded mean error.
+    public static class DqixAnimationFrameExport
+    {
+        public sealed class Result
+        {
+            public string Path;
+            public string Format;
+            public string SHA256;
+            public long Bytes;
+            public int Width;
+            public int Height;
+            public bool Verified;
+            public double MeanAbsoluteError;
+        }
+
+        public static Result Export(string clipPath, int frame, int width, int height, string destinationPath, string format)
+        {
+            if (String.IsNullOrEmpty(clipPath) || !File.Exists(clipPath)) throw new FileNotFoundException("Clip source is missing.", clipPath);
+            DqixAnimationFramePreview preview = DqixAnimationFramePreview.Render(clipPath, frame, width, height);
+            try { return ExportBitmap(preview.Image, clipPath, preview.Frame, destinationPath, format); }
+            finally { if (preview.Image != null) preview.Image.Dispose(); }
+        }
+
+        public static Result ExportBitmap(Bitmap image, string identity, int frame, string destinationPath, string format)
+        {
+            if (image == null) throw new InvalidOperationException("No animation frame is displayed.");
+            string kind = String.IsNullOrEmpty(format) ? "png" : format.Trim().TrimStart('.').ToLowerInvariant();
+            if (kind == "jpeg") kind = "jpg";
+            if (kind != "png" && kind != "jpg") throw new ArgumentException("Animation frame format must be PNG or JPEG.");
+            string full = DqixExportRules.RequireNewFile(destinationPath, "animation frame file name");
+            string directory = Path.GetDirectoryName(full);
+            if (!String.IsNullOrEmpty(directory) && !Directory.Exists(directory)) Directory.CreateDirectory(directory);
+            int w = image.Width, h = image.Height;
+            if (kind == "png")
+            {
+                using (Bitmap copy = new Bitmap(image))
+                    copy.Save(full, ImageFormat.Png);
+            }
+            else
+            {
+                using (Bitmap flat = new Bitmap(w, h, PixelFormat.Format24bppRgb))
+                {
+                    using (Graphics g = Graphics.FromImage(flat))
+                    {
+                        g.Clear(Color.FromArgb(24, 27, 34));
+                        g.DrawImage(image, 0, 0, w, h);
+                    }
+                    ImageCodecInfo codec = null;
+                    foreach (ImageCodecInfo candidate in ImageCodecInfo.GetImageEncoders())
+                        if (candidate.FormatID == ImageFormat.Jpeg.Guid) { codec = candidate; break; }
+                    EncoderParameters parameters = new EncoderParameters(1);
+                    parameters.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 100L);
+                    if (codec != null) flat.Save(full, codec, parameters);
+                    else flat.Save(full, ImageFormat.Jpeg);
+                }
+            }
+            double meanError = 0;
+            using (Bitmap reloaded = new Bitmap(full))
+            {
+                if (reloaded.Width != w || reloaded.Height != h)
+                    throw new IOException("Animation frame reload dimension mismatch.");
+                if (kind == "png")
+                {
+                    for (int y = 0; y < h; y++)
+                        for (int x = 0; x < w; x++)
+                            if (reloaded.GetPixel(x, y).ToArgb() != image.GetPixel(x, y).ToArgb())
+                                throw new IOException("Animation frame PNG reload pixel mismatch at " + x + "," + y + ".");
+                }
+                else
+                {
+                    double total = 0;
+                    for (int y = 0; y < h; y++)
+                        for (int x = 0; x < w; x++)
+                        {
+                            Color expected = image.GetPixel(x, y);
+                            Color actual = reloaded.GetPixel(x, y);
+                            total += Math.Abs(expected.R - actual.R) + Math.Abs(expected.G - actual.G) + Math.Abs(expected.B - actual.B);
+                        }
+                    meanError = total / (w * h * 3.0);
+                    if (meanError > 4.0) throw new IOException("Animation frame JPEG reload differs from the preview (mean error " + meanError.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + ").");
+                }
+            }
+            string hash;
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+            using (FileStream stream = File.OpenRead(full))
+            {
+                byte[] digest = sha.ComputeHash(stream);
+                StringBuilder text = new StringBuilder(digest.Length * 2);
+                foreach (byte value in digest) text.Append(value.ToString("x2"));
+                hash = text.ToString();
+            }
+            Result result = new Result();
+            result.Path = full;
+            result.Format = kind;
+            result.SHA256 = hash;
+            result.Bytes = new FileInfo(full).Length;
+            result.Width = w;
+            result.Height = h;
+            result.Verified = true;
+            result.MeanAbsoluteError = meanError;
+            return result;
         }
     }
 
@@ -457,6 +565,17 @@ namespace Dqix.Working
             framePreview.Image = null;
             if (old != null) old.Dispose();
             frameNumber.Enabled = false;
+        }
+
+        // Export the frame currently shown in the preview as PNG or JPEG. v1/06 can call this from a
+        // button or the All Files export path; it writes one verified file and returns its record.
+        public DqixAnimationFrameExport.Result ExportDisplayedFrame(string destinationPath, string format)
+        {
+            ClipRow row = list.SelectedItem as ClipRow;
+            if (row == null) throw new InvalidOperationException("Select a clip first.");
+            if (framePreview.Image == null) throw new InvalidOperationException("No animation frame is displayed.");
+            using (Bitmap copy = new Bitmap(framePreview.Image))
+                return DqixAnimationFrameExport.ExportBitmap(copy, row.Path, (int)frameNumber.Value, destinationPath, format);
         }
 
         void ExportSelected()

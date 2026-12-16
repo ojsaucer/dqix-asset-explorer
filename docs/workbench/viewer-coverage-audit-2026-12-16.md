@@ -302,3 +302,11 @@ Also hand off: update `DqixAllFilesBrowser` capability ledger counts to the curr
 - Headless probes/tests: 25%
 - Code fixes and compile checks: 10%
 - Audit matrix, handoff, commit: 20%
+
+## v1/18 viewer export closeout update (2026-12-16)
+
+See `docs/workbench/viewer-export-closeout-2026-12-16.md` for the closeout evidence and the
+updated five separate measures. Summary: exports added and real-data verified for minimap, cell,
+cell-animation, collision, script, battle-action, event-script, and animation frames (PNG/JPEG);
+font startup binding and 25/25 `font*.mes` rows proven on a consistent prepared workspace;
+matrix CSV evidence/gap text updated. Fully supported remains texture only (1,495 rows).

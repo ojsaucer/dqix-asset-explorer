@@ -58,9 +58,14 @@ public sealed class DqixCollisionView : Control
 
     public Bitmap RenderToBitmap()
     {
-        int width = Math.Max(1, Width), height = Math.Max(1, Height);
-        Bitmap bitmap = new Bitmap(width, height);
-        using (Graphics graphics = Graphics.FromImage(bitmap)) Draw(graphics, width, height);
+        return RenderToBitmap(Math.Max(1, Width), Math.Max(1, Height));
+    }
+
+    public Bitmap RenderToBitmap(int width, int height)
+    {
+        int w = Math.Max(1, width), h = Math.Max(1, height);
+        Bitmap bitmap = new Bitmap(w, h);
+        using (Graphics graphics = Graphics.FromImage(bitmap)) Draw(graphics, w, h);
         return bitmap;
     }
 

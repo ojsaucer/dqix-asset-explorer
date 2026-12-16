@@ -155,6 +155,12 @@ public sealed class DqixNitroCellView : UserControl
         }
     }
 
+    // A copy of the bitmap the control currently displays, or null when the frame is empty or refused.
+    public Bitmap RenderFrameBitmap()
+    {
+        return picture == null ? null : new Bitmap(picture);
+    }
+
     // The next frame, for a host timer. Loop mode 1 and 3 stop at the last frame; 2 and 4 wrap.
     public bool Step()
     {
