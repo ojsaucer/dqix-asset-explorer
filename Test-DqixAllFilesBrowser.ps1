@@ -288,7 +288,8 @@ $broken=$null
 foreach($r in $brokenReport.Rows){ if($r.Identity -eq 'UNPACKED/data/bad.ncer'){$broken=$r} }
 Assert 'A cell the reader refuses carries the reader rule as its reason' ($broken.Resolution -eq 'refused' -and $broken.Reason -match 'Rule 1|Rule 2|Rule 4')
 Assert 'A report with a refused reader file still reconciles' (@($brokenReport.Unreconciled()).Count -eq 0)
-Assert 'A text table is exportable, and the report says so' ($capReport.Count('standard-format-exportable') -eq 1 -and @($capReport.Files('standard-format-exportable',0))[0] -eq 'UNPACKED/data/str_one.bin')
+Assert 'A text table is decoded but not claimed as exportable without a family preview run' ($capRows['UNPACKED/data/str_one.bin'].Resolution -eq 'partially-supported' -and -not $capRows['UNPACKED/data/str_one.bin'].StandardFormatExportable)
+Assert 'A cell proved by the fresh family probe is exportable, and the report says so' ($capReport.Count('standard-format-exportable') -eq 1 -and @($capReport.Files('standard-format-exportable',0))[0] -eq 'UNPACKED/data/x.ncer')
 Assert 'A collision file is decoded in part, not claimed as supported' ([DqixResourceCapability]::new().Resolution -eq 'unidentified' -and $capReport.Count('partially-supported') -ge 3)
 Assert 'A file whose own container check fails is refused' ($capReport.Count('refused') -eq 1 -and @($capReport.Files('refused',0))[0] -eq 'UNPACKED/data/bad.nsbmd')
 Assert 'A file no rule names stays unidentified' ($capReport.Count('unidentified') -eq 1)
