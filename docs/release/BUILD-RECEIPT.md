@@ -19,6 +19,16 @@ One receipt per canonical head. Older figures keep their own commit.
 | Use | Current integrated exe. Jay manually ran this exact file on his own PC on 2026-12-15 19:52 (America/Denver) and reported "it works correctly", then confirmed "yes" that he checked all four items: (1) All Files shows the missing-inventory message and the "Build inventory..." button on a workspace with no inventory; (2) batch extract shows a progress bar and Cancel works; (3) the 31 new `.dat` map links show in the 2D to 3D map selector; (4) all 13 steps of the GUI acceptance checklist pass on this build. Scope: those four items only. No clean-room run on this exe; the clean-room headless pass was on `4aeaaaf46111` only and step 8 (on-screen) is NOT TESTED. Nothing is Certified; `accept:release` did not run |
 | Later record | Records commits after `6b50b5e` change docs or tests only; executable code is the same as `6b50b5e`, and the exe commit string stays `6b50b5e` |
 
+### Release tag identity decision, 2026-12-16
+
+Jay's decision, word for word: "tag maps to the build I already checked".
+
+- The release tag (not created yet) will point at canonical head `69a9549a91cfedb4e297d36eb94a8aee6f6036d1`, or a later docs-only head with the same product code as `6b50b5e5dd60`.
+- The build Jay manually accepted is `C:\ci\artifacts\DQIXAssetExplorer-6b50b5e5dd60.exe`, 299,869,014 bytes, SHA-256 `009f95a55c901a6b5fd9c25a4d461cc0be4fe11d8faa5ee0663def7130ca7c76`, source `6b50b5e5dd60d687708e80c563ddc3388cb367f8`.
+- Canonical head `69a9549` is `6b50b5e` plus docs-only commits (`cb185b7`, `8a8c964`, merge `69a9549`); no code file changed.
+- Pipeline `3205438347` on `69a9549` packed `C:\ci\artifacts\DQIXAssetExplorer-69a9549a91cf.exe`, 299,869,014 bytes, SHA-256 `ede5cc538048ab7636298b99fdb208e3366fb3250e709f4725783e7eafebe022`. It has the same size and product code as the accepted exe and differs only by the embedded commit name (`69a9549a91cf` instead of `6b50b5e5dd60`). Jay did not check the `69a9549a91cf` exe by hand; his acceptance stays on the `6b50b5e5dd60` exe.
+- All automatic jobs of pipeline `3205438347` passed: `docs:check` 11.795 s (`19021122530`), `smoke:runner` 9.443 s (`19021122531`), `validate:repository` 16.725 s (`19021122532`), `build:desktop` 27.494 s (`19021122533`), `test:rom-free-gate` 447.555 s (`19021122534`), `package:portable` 91.453 s (`19021122535`). `accept:release` not run; nothing Certified.
+
 ### Pipeline `3205338495` of this head
 
 | Job | Id | Duration | Result |

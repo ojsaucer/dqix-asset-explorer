@@ -21,6 +21,7 @@ records evidence; it does not certify a release. `docs/release/STATUS.md` and
 | Included code | `6b50b5e` merges `a2/map-links-2026-12-16` (`ba58aba`, 31 `.dat` map-code links), `v1/05-allfiles-batch-fixes` (`4549dcb`, desktop All Files/batch fixes) and `qa/v1-acceptance-2026-12-16` (`92849d9`, clean-room report/ledger) on top of `4aeaaaf` (loader-linked 3D map selector `a77e3a3`, F1 apicula fix `ceefbbd`/`e0faa89`, receipt/JUnit code `6ed0f54`, All Files `13e6191`). |
 | Artifact metadata | `C:\ci\builds\fRxsGaO6U\0\ojsauce-group2\dqix-asset-explorer\dist\artifact.json` matches the copied exe: commit `6b50b5e5dd60...`, bytes 299,869,014, SHA-256 `009f95a5...7c76`, VersionReport above, .NET SDK `10.0.405`, `BuiltAtUtc` `2026-12-16T02:24:21Z`, schema 1 |
 | Pipeline | `3205338495` on canonical `release/v1.0-integration` |
+| Release tag identity (Jay's decision, 2026-12-16) | Jay's words: "tag maps to the build I already checked". The release tag (not created yet) will point at canonical head `69a9549a91cfedb4e297d36eb94a8aee6f6036d1` or a later docs-only head with the same product code as `6b50b5e5dd60`. The accepted build is this exe (`DQIXAssetExplorer-6b50b5e5dd60.exe`, SHA-256 `009f95a5...7c76`). Pipeline `3205438347` on `69a9549` packed `C:\ci\artifacts\DQIXAssetExplorer-69a9549a91cf.exe`, 299,869,014 bytes, SHA-256 `ede5cc538048ab7636298b99fdb208e3366fb3250e709f4725783e7eafebe022`: same size and product code, different only by the embedded commit name. Jay did not re-check the `69a9549a91cf` exe by hand |
 | Runner | Windows runner `dqix-windows-jay-pc`, host `JAY` |
 | Previous portable exe | `C:\ci\artifacts\DQIXAssetExplorer-4aeaaaf46111.exe`, 299,844,438 bytes, SHA-256 `63c0f0d624e175e382ab39331d55a265d0681cb173bcab8c614870d673af325e`, pipeline `3204991739`; Jay manually passed the map selector on it and the one authorized clean room ran on it (headless steps 0-7 and 9 passed; step 8 NOT TESTED). The 13-step GUI checklist was passed on `178ddad67bda` only. |
 | Manual acceptance on this exe | Jay ran this exact exe himself on his own PC on 2026-12-15 19:52 (America/Denver) and reported "it works correctly", then "yes" that he checked all four items: (1) All Files shows the missing-inventory message and the "Build inventory..." button on a workspace with no inventory; (2) batch extract shows a progress bar and Cancel works; (3) the 31 new `.dat` map links show in the 2D to 3D map selector; (4) all 13 steps of the GUI acceptance checklist pass on this build. Scope: those four items only. Not Certified; `accept:release` did not run. No clean-room run on this exe; see [clean-room-2026-12-16.md](clean-room-2026-12-16.md) for the previous exe (headless steps 0-7 and 9 pass; step 8 on-screen NOT TESTED). |
@@ -38,6 +39,18 @@ records evidence; it does not certify a release. `docs/release/STATUS.md` and
 | `test:rom-free-gate` | `19020415627` | 525.625 s | success; gate PASS all 139 suites, 0 failures, 14 skip reports from 13 suites, exit 0; gate metric total 510,546 ms; `GATE-END 2026-12-15T19:22:47.7776593-07:00` on `JAY`; gate summary records commit `6b50b5e5dd60...`; writes/verifies `dist/gate-junit.xml` and uploads it as the JUnit report |
 | `package:portable` | `19020415628` | 92.513 s | success; `dist/artifact.json` matches the exe above |
 | `build:linux-portable` | not started | - | manual optional job; no GitLab API token on this PC |
+| `accept:release` | not run | - | manual tag-only human gate |
+
+### Pipeline `3205438347` on canonical `69a9549` (docs-only after `6b50b5e`)
+
+| Job | Job id | Duration | Result |
+|---|---|---|---|
+| `docs:check` | `19021122530` | 11.795 s | success |
+| `smoke:runner` | `19021122531` | 9.443 s | success |
+| `validate:repository` | `19021122532` | 16.725 s | success |
+| `build:desktop` | `19021122533` | 27.494 s | success |
+| `test:rom-free-gate` | `19021122534` | 447.555 s | success |
+| `package:portable` | `19021122535` | 91.453 s | success; packed `C:\ci\artifacts\DQIXAssetExplorer-69a9549a91cf.exe`, 299,869,014 bytes, SHA-256 `ede5cc538048ab7636298b99fdb208e3366fb3250e709f4725783e7eafebe022` |
 | `accept:release` | not run | - | manual tag-only human gate |
 
 Evidence sources: runner log `C:\Users\johnn\Desktop\dqix-runner\runner.log`; gate log
