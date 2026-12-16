@@ -313,3 +313,64 @@ been checked. Earlier sections remain as the 12:48 record.
   --check` clean.
 - Pushed with the ledger update; new canonical pipeline result is recorded in
   the continuation updates and final report.
+- Pipeline `3209670705` on `ce95071` failed all three validate jobs with
+  `script_failure` (not a source/docs failure): `docs:check` job 19053868436
+  failed after 43.9865712 s, `smoke:runner` job 19053868437 failed after
+  22.5797148 s, and `validate:repository` job 19053868438 failed after
+  34.9342733 s. Root cause: C: drive was full (474 GB used, 2.0 GB free).
+  Local reproduction of `ci/Show-RunnerFacts.ps1` failed with `only 1.95 GB
+  free; the package stage needs about 2 GB.`; local `docs` stage still PASS at
+  363 tracked markdown files, proving the repo content was not the failure.
+  Cleanup removed only stale project test scratch directories in
+  `%TEMP%`: 41 `dqix-alone-*` directories older than 2026-12-16 11:00, each a
+  ~286 MB standalone exe test copy (about 12.2 GB freed; no workspace, source,
+  run or artifact directory was touched). Free space returned to ~14 GB;
+  `Show-RunnerFacts.ps1` then PASSed. `ce95071` was not re-pushed; the next
+  merge push triggers the verifying pipeline.
+
+### 12.2 `v1/17-viewer-export-audit` (reviewed `627783e`)
+
+- Full diff reviewed before merge. The branch is based on `24f2be7` and adds
+  `docs/workbench/export-verification-2026-12-16.md`,
+  `missing-functionality-2026-12-16.md`,
+  `per-family-implementation-status-2026-12-16.md`,
+  `prioritized-remaining-viewer-work-2026-12-16.md`, and rewrites
+  `viewer-coverage-audit-2026-12-16.md` and
+  `viewer-coverage-matrix-2026-12-16.csv` with directive classification labels
+  and five coverage measures.
+- Merge commit: `ef8108e` on `release/v1.0-integration`.
+- Conflicts and resolutions:
+  - `docs/workbench/viewer-coverage-audit-2026-12-16.md`: whole-file content
+    conflict. Kept the canonical post-merge top line, family matrix, routing
+    evidence and branch updates (proven 2/1,763; partial 17/94,307; no-viewer
+    8/7,961; row-level 1,763/93,687/8,581; merged v1/15/v1/16 panels). Added
+    the branch's directive classification section updated to the post-merge
+    tree: Fully supported 1 family/1,495; Partially supported 17/88,966;
+    Export only 1/303; Unsupported 7/7,658; Unverified 1/5,609; total
+    27/104,031. Added the five coverage measures labelled as the audited-head
+    `24f2be7` snapshot with explicit post-merge notes (v1/15/v1/16 panels
+    merged; script/unknown `.bats` routed by v1/16-viewer-wiring; 607 unknown
+    rows still have no reader).
+  - `docs/workbench/viewer-coverage-matrix-2026-12-16.csv`: whole-file content
+    conflict. Kept the canonical post-merge 53 format rows / 27 families /
+    104,031 rows, including routed script/unknown `.bats`, event-script
+    header-preview route, battle-action not routed, and v1/15/v1/16 evidence;
+    did not take the branch's stale `24f2be7` statuses/labels. The classification
+    labels and audit detail remain in the merged audit doc and the four new
+    v1/17 docs.
+- Focused checks on the merge tree: `CompileAll2.ps1` exit 0; `Test-DqixAllFilesPage.ps1`
+  PASS 305 checks; `Test-DqixHelperDrift.ps1` PASS 18 checks (baseline already
+  current; paired files unchanged); `Test-DqixTestRegistry.ps1` PASS 2,973
+  checks; docs stage PASS 367 tracked markdown files; `git diff --check` clean.
+- Pushed to `gitlab-dqix` and `origin`; new pipeline result is recorded in the
+  continuation updates and final report.
+
+### In-flight branches observed, not merged
+
+- At the pre-`v1/17-viewer-export-audit` check: `v1/17-allfiles-routing-audit`
+  remote head `e8e266105c2e1905b751686afec78d256e6cb9be`;
+  `v1/18-viewer-export-closeout` remote head
+  `5c2c1ac4b55e86488f2f6f98a9803f176121a820`;
+  `v1/18-ci-reliability-and-speedup` has a local ref but no remote head was
+  listed. None were reviewed or merged per the directive; review when their
+  turns end.
