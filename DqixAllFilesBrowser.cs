@@ -1477,7 +1477,6 @@ public void LoadMemberIndex(string root)
                 + (error == null ? ", cached beside the build." : "; cache not written: " + error);
             RebuildFamilyChoices();
             ApplyFilter();
-            if (MemberIndexReady != null) MemberIndexReady();
 
             if (MemberIndexReady != null) MemberIndexReady();
 }catch (Exception) { }
