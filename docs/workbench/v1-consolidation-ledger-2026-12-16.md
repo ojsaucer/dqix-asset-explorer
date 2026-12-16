@@ -381,9 +381,10 @@ been checked. Earlier sections remain as the 12:48 record.
   remote head `e8e266105c2e1905b751686afec78d256e6cb9be`;
   `v1/18-viewer-export-closeout` remote head
   `5c2c1ac4b55e86488f2f6f98a9803f176121a820`;
-  `v1/18-ci-reliability-and-speedup` has a local ref but no remote head was
-  listed. None were reviewed or merged per the directive; review when their
-  turns end.
+  `v1/18-ci-reliability-and-speedup` later showed remote head
+  `acd3cb68af78f149985740c1d21cc889e3cf861f` (observed, not merged). None of
+  these in-flight branches were reviewed or merged per the directive; review
+  when their turns end.
 
 ### 12.3 `v1/17-a3-a4-consolidation` (reviewed `a26bf6a`)
 
@@ -403,5 +404,29 @@ been checked. Earlier sections remain as the 12:48 record.
   `Test-DqixTestRegistry.ps1` PASS 2,973 checks; docs stage PASS 369 tracked
   markdown files; local validate stage PASS 12 checks; `git diff --check`
   clean.
-- Pushed to `gitlab-dqix` and `origin`; the new pipeline result is recorded in
-  the continuation updates and final report.
+- Pushed to `gitlab-dqix` and `origin` (head `add919b`). Pipeline `3209786230`
+  on `add919b`: `docs:check` job 19054783602 PASS 56.4516294 s; `smoke:runner`
+  job 19054783603 PASS 33.9891656 s; `validate:repository` job 19054783604 PASS
+  63.2446775 s; `build:desktop` job 19054783605 PASS 138.4967067 s;
+  `test:rom-free-gate` job 19054783606 FAILED after 501.7397562 s on
+  `Test-DqixHelperDrift.ps1`: `DqixTextureViewer.cs` had the same counts
+  (4,848 differing lines / 227 hunks reviewed) but a different `DiffSHA256`.
+  Root cause: `Test-DqixHelperDrift.ps1` piped native `git diff` text through
+  PowerShell 5.1, which decodes it with the console code page. The local
+  baseline refresh ran on CP437 and hashed the UTF-8 bullet `•` as CP437
+  mojibake `ΓÇó`; the gate decoded UTF-8 correctly, so the recorded hash did not
+  match. The paired helper sources were not drifted; only the test and record
+  hashes needed fixing.
+- CI reliability fix committed after the gate failure: `Test-DqixHelperDrift.ps1`
+  now runs `git --no-pager diff --no-index --unified=0` via `Start-Process`,
+  redirects stdout to a temp file and reads it as fixed UTF-8; the changed-line
+  filter `^[-+](?:[^-+]|$)` also includes single-character +/- diff lines without
+  depending on a trailing CR. `tests/workbench/helper-port-drift.json` was
+  regenerated with the fixed script: `DqixTextureCatalog.cs` 21 lines / 4 hunks
+  SHA `997e9221a5b0f70a`; `DqixTextureExport.cs` 16/2 `f85ea672e651932d`;
+  `DqixTextureViewer.cs` 4,848/227 `db34a0a05166a95a`; `DqixViewerStartup.cs`
+  20/6 `136eb3eb96b245e1`; `DqixModelResources.cs` unchanged 0/0 empty SHA.
+  Verified `Test-DqixHelperDrift.ps1` PASS 18 checks under both code page 437
+  and 65001; `Test-DqixTestRegistry.ps1` PASS 2,973 checks; `git diff --check`
+  clean. Pushed to `gitlab-dqix` and `origin`; new pipeline result is recorded
+  in the continuation updates and final report.

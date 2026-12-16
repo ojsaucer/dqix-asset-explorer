@@ -51,14 +51,25 @@ function Get-PortComparison([string]$Root, [string]$Pair, [string]$Temp) {
     if (!(Test-Path -LiteralPath $port -PathType Leaf)) { throw "The compiled copy is missing: src\DqixDesktop\$Pair" }
     $left = Join-Path $Temp ('loose-' + $Pair)
     $right = Join-Path $Temp ('port-' + $Pair)
+    $diffFile = Join-Path $Temp ('diff-' + $Pair + '.txt')
+    $errorFile = Join-Path $Temp ('diff-' + $Pair + '.err.txt')
     ConvertTo-PortNormalForm $loose $left
     ConvertTo-PortNormalForm $port $right
-    $text = (& git --no-pager diff --no-index --unified=0 -- $left $right 2>&1 | Out-String)
-    $changed = @($text -split "`n" | Where-Object { $_ -match '^[-+][^-+]' })
+    # Read git's raw UTF-8 output directly. Piping a native command through PowerShell 5.1
+    # decodes it with the console code page, so the same diff hashed differently on a
+    # CP437 console and on the UTF-8 gate console.
+    $gitArgs = '--no-pager diff --no-index --unified=0 -- "' + $left + '" "' + $right + '"'
+    $process = Start-Process -FilePath 'git' -ArgumentList $gitArgs -RedirectStandardOutput $diffFile -RedirectStandardError $errorFile -NoNewWindow -Wait -PassThru
+    if ($process.ExitCode -gt 1) {
+        $detail = [IO.File]::ReadAllText($errorFile, [Text.Encoding]::UTF8)
+        throw ("git diff failed for {0} (exit {1}): {2}" -f $Pair, $process.ExitCode, $detail.Trim())
+    }
+    $text = [IO.File]::ReadAllText($diffFile, [Text.Encoding]::UTF8)
+    $changed = @($text -split "`n" | Where-Object { $_ -match '^[-+](?:[^-+]|$)' })
     $hunks = @($text -split "`n" | Where-Object { $_ -match '^@@' }).Count
     $sha = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(
         [Text.Encoding]::UTF8.GetBytes(($changed -join "`n")))).Replace('-', '').ToLowerInvariant()
-    $lines = @($text -split "`n" | Where-Object { $_ -match '^[-+][^-+]' -or $_ -match '^@@' } |
+    $lines = @($text -split "`n" | Where-Object { $_ -match '^[-+](?:[^-+]|$)' -or $_ -match '^@@' } |
         ForEach-Object { $_ -replace '^(---|\+\+\+) [ab]/.*$', '' })
     return [pscustomobject]@{ File = $Pair; ChangedLines = $changed.Count; Hunks = $hunks; DiffSHA256 = $sha; Diff = $lines }
 }
