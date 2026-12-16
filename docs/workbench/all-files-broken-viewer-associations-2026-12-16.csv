@@ -30,7 +30,7 @@ package,CountOffset,5,no-panel,5,Named no-panel package format CountOffset,Keep 
 package,GPC1,2,no-panel,2,Named no-panel package format GPC1,Keep named no-panel
 movie,MODS,6,unverified,6,6/6 match TEXTURE_EXPORT/files.csv and workspace .mods; in-app playback untested,Playback check
 audio,SDAT,3,unverified,3,3/3 SDAT in workspace; matrix 3/3 read/listed; 1/3 rendered/played,Render remaining 2
-data-table,NAT,303,no-viewer,303,"Named no-panel data table; no dedicated viewer; v1/21 text export CLI 219/303 pass, 84 named refusals, 0 fail",No dedicated viewer; review 84 named export refusals
+data-table,NAT,303,no-viewer,303,"Named no-panel data table; no dedicated viewer; v1/22 text export CLI 224/303 pass, 79 named refusals, 0 fail",No dedicated viewer; review 79 named export refusals
 effect-table,BEFF,107,no-viewer,107,Named no-panel effect-table; no reader/viewer,Reader/viewer decision
 screen-layer,LI5,38,no-viewer,38,Named no-panel screen-layer; no reader/viewer,Reader/viewer decision
 sound-defines,#def,3,no-viewer,3,Named no-panel sound-defines,Keep named no-panel or add text viewer

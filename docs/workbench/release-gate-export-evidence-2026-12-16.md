@@ -73,8 +73,8 @@ Evidence files checked:
 - Evidence missing: the directive's separate Fully supported / Export only / Unsupported /
   Unverified split with an export verdict is not applied to all 27 families; data-table
   has export CLI evidence but no viewer; historical audit rows still carry older evidence
-  notes for some families (current per-format text is in the matrix); Master approval of
-  the v1/22 status reconciliation is needed. Box 3 stays partial.
+  notes for some families (current per-format text is in the matrix); Master accepted the
+  v1/22 status reconciliation in round 6. Box 3 stays partial.
 
 ### Box 4 - Claimed viewers verified preview
 
@@ -235,7 +235,7 @@ Box 1 is met for accounting. Boxes 3 and 7 are partial. Boxes 2, 4, 5, 8, 9, 10 
 are not met. Box 6 and 11 are not verified. This branch closes the data-table duplicate
 `itemexpl` refusal defect and corrects unsupported percentages in the coverage docs, but
 the 12-box release gate is **not closed** by export evidence alone. The next owner
-actions are: Master merge decision after review; v1/06/main-window routing and fresh exe
+actions are: Master merged v1/22 in round 6; v1/06/main-window routing and fresh exe
 GUI check for boxes 2, 4 and 6; per-row texture export manifest and remaining export
 refusals for box 5; fresh portable exe, clean-room acceptance, CI run and approved final
 coverage report/release notes for boxes 8-12.

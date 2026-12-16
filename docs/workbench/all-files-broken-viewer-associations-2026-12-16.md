@@ -2,7 +2,7 @@
 
 Branch `v1/20-host-battle-and-event-viewers` (base `f4d2c3f`). Inputs: real inventory 104,031 rows (SHA-256 `7087e312...`), reference workspace `C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658` (read-only), and the compiled `DqixAllFilesRoute` + `DqixTextureViewer.OpenMember` code paths on this branch.
 On v1/19, textures, sprites, maps and cell rows were re-measured against all routed rows; those association outcomes below are the v1/19 measured values. On v1/20, battle-action (1,011) and event-script (736) panels are hosted in the main window and routed from All Files; their headless hosting evidence is recorded below.
-Current totals (v1/21): **88,932 viewer targets** (85.49% of all 104,031 rows; 92.09% of non-gap 96,568 rows) and **15,099 named no-panel outcomes** (14.51% of all 104,031 rows; 7.91% of non-gap 96,568 rows), across 14 viewer targets with 0 empty outcomes. The four `unknown/unknown` `pack_lv5` fi/fd font-bank rows route to `Game fonts`. Export totals match the coverage docs: font full asset 539 entries; data-table text 219/303 pass, 84 named refusals, 0 fail; model 8,821/8,822 pass, 1 named refusal.
+Current totals (v1/21): **88,932 viewer targets** (85.49% of all 104,031 rows; 92.09% of non-gap 96,568 rows) and **15,099 named no-panel outcomes** (14.51% of all 104,031 rows; 7.91% of non-gap 96,568 rows), across 14 viewer targets with 0 empty outcomes. The four `unknown/unknown` `pack_lv5` fi/fd font-bank rows route to `Game fonts`. Export totals match the coverage docs (updated by v1/22): 18 families / 89,653 rows = 86.179120% any verified converted export; 9 families / 14,378 rows = 13.820880% no converted export evidence; font full asset 539 entries; data-table text 224/303 pass, 79 named refusals, 0 fail; model 8,821/8,822 pass, 1 named refusal.
 Companion routing audit: `docs/workbench/all-files-routing-audit-2026-12-16.md` and `.csv`.
 Machine-readable list: `docs/workbench/all-files-broken-viewer-associations-2026-12-16.csv`.
 
@@ -100,7 +100,7 @@ Note: on base `f4d2c3f`, `title_gyalel.stb` already parses (21 instructions, 1 s
 | package / NARC | 6,049 | `No viewer for package format NARC yet.` | package rows; Packages panel lists top-level `.gp2` only |
 | unknown / unknown | 603 | `Unknown entry: no viewer can be chosen for it.` | 338 unresolved `.bin`, 259 `.svn-base`, 6 `.svn` metadata leftovers; 4 `pack_lv5` fi/fd font banks route to `Game fonts` (excluded above) |
 | package / PAC | 466 | `No viewer for package format PAC yet.` | package rows; no All Files route |
-| data-table / NAT | 303 | `No viewer for data table (NAT) yet.` | no dedicated viewer; text export CLI 219/303 pass, 84 named refusals, 0 fail |
+| data-table / NAT | 303 | `No viewer for data table (NAT) yet.` | no dedicated viewer; text export CLI 224/303 pass, 79 named refusals, 0 fail |
 | effect-table / BEFF | 107 | `No viewer for effect-table entries yet.` | no reader/viewer |
 | code (7 formats) | 42 | `No viewer for code entries yet.` | non-asset platform metadata |
 | screen-layer / LI5 | 38 | `No viewer for screen-layer entries yet.` | no reader/viewer |

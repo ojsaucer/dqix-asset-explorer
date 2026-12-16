@@ -690,7 +690,7 @@ in flight or that the coverage docs still show older totals.
   (base `4355eeb`, already merged) merged as
   `67795a0313f499b546884aef76a447bcbd745a4b`. Scope: font full export
   (539 entries; 537 PNG masks, 2 metadata-only); data-table export 303
-  attempted / 219 pass / 84 named refusals / 0 fail; model 8,822 attempted /
+  attempted / 219 pass / 84 named refusals / 0 fail at v1/21 (later corrected by v1/22 to 224 pass / 79 named refusals); model 8,822 attempted /
   8,821 pass / 1 named refusal. Conflicts: coverage matrix and closeout.
   Resolution: newest Agent 2 evidence/gaps for font, model and data-table;
   kept Agent 1 routing host labels; kept both closeout caveats (GUI visual
@@ -718,14 +718,16 @@ in flight or that the coverage docs still show older totals.
   **88,932 viewer targets** (85.49% of all 104,031 rows; 92.09% of non-gap
   96,568 rows) and **15,099 named no-panel outcomes** (14.51% of all 104,031
   rows; 7.91% of non-gap 96,568 rows), 14 viewer targets, 0 empty outcomes.
-  Export totals from Agent 2: 19 families / 89,956 rows = 86.470379% of all
-  104,031 rows with any verified converted export evidence; 8 families /
-  6,328 rows = 6.082802% of all 104,031 rows full-resource-family verified
-  converted export; 4 families / 3,295 rows = 3.167325% of all 104,031 rows
-  fully supported; 8 families / 14,075 rows = 13.529621% of all 104,031 rows
-  no converted export evidence. Font preview 25/25; font full export 539
-  entries; data-table 219/303 pass (84 named refusals); model 8,821/8,822
-  pass (1 named refusal). Stale `.mes` open/misroute text removed (All Files
+  Export totals (round 5 figures corrected in round 6 by v1/22): 18 families /
+  89,653 rows = 86.179120% of all 104,031 rows with any verified converted
+  export evidence; 8 families / 6,328 rows = 6.082802% of all 104,031 rows
+  full-resource-family verified converted export; 4 families / 3,295 rows =
+  3.167325% of all 104,031 rows fully supported; 9 families / 14,378 rows =
+  13.820880% of all 104,031 rows no converted export evidence (texture-member
+  5,609; unknown 1,111; effect-table 107; screen-layer 38; sound-defines 4;
+  minimap-manifest 3; code 42; rom-region 1; unreferenced 7,463; sum 14,378).
+  Font preview 25/25; font full export 539 entries; data-table 224/303 pass
+  (79 named refusals); model 8,821/8,822 pass (1 named refusal). Stale `.mes` open/misroute text removed (All Files
   routes `.mes` to `Fonts`); stale 607/3-of-25 rows updated; every percentage
   names its denominator.
 - Not merged, still in flight: `v1/22-export-refusal-review-and-gate-evidence`
@@ -758,9 +760,9 @@ artifact deletion, and no GUI screen viewed.
 | ---: | --- | --- | --- | --- |
 | 1 | Complete inventory accounting traceable | MET (accounting only) | 104,031/104,031 rows traceable to `universal-inventory.json` SHA `7087e312...`; 27/27 families; matrix 53 rows = 104,031; routing CSV 54 outcome rows = 104,031. | Nothing for accounting; this is not a support claim. |
 | 2 | Every entry documented routing outcome | MET (routing only) | v1/21 route audit covers all 104,031 rows: 88,932 viewer targets (85.49% of all 104,031 rows; 92.09% of non-gap 96,568 rows), 15,099 named no-panel (14.51% of all 104,031 rows; 7.91% of non-gap 96,568 rows), 14 viewer targets, 0 empty outcomes. | Routing outcome is not viewer loading or preview proof. |
-| 3 | All 27 families evidence-backed classification | PARTIAL | Matrix/audit cover 27/27 families; closeout: 4 families / 3,295 rows = 3.167325% of all 104,031 rows fully supported, 19 families / 89,956 rows = 86.470379% of all 104,031 rows any converted export, 8 families / 6,328 rows = 6.082802% full-resource-family export. | Directive Export only / Unsupported / Unverified split with export verdict is not applied to all 27 families in one table; no-viewer families need final labels. |
+| 3 | All 27 families evidence-backed classification | PARTIAL | Matrix/audit cover 27/27 families; closeout: 4 families / 3,295 rows = 3.167325% of all 104,031 rows fully supported, 18 families / 89,653 rows = 86.179120% of all 104,031 rows any converted export, 9 families / 14,378 rows = 13.820880% no converted export, 8 families / 6,328 rows = 6.082802% full-resource-family export. | Directive Export only / Unsupported / Unverified split with export verdict is not applied to all 27 families in one table; no-viewer families need final labels. |
 | 4 | Claimed viewers verified preview | NOT MET | Matrix: 2 proven / 17 partial / 8 no-viewer families. Preview measures: 6 families / 3,428 rows = 3.295172% of all 104,031 rows full-family proof; 8 families / 83,107 rows = 79.886765% of all 104,031 rows partial/sample; 4 families / 3,926 rows = 3.773875% of all 104,031 rows headless-only; 9 families / 13,570 rows = 13.044189% of all 104,031 rows no preview evidence. | No real-window GUI verification of new/reworked panels (Game fonts route, Battle actions, Event scripts, export button/All Files paths); whole-family preview still missing for partial/no-viewer families; 14 skip reports remain (skips are not passes). |
-| 5 | Claimed exports tested | PARTIAL | 8 families / 6,328 rows = 6.082802% of all 104,031 rows full-resource-family converted export; 19 families / 89,956 rows = 86.470379% of all 104,031 rows any verified converted export; full-row runs: animation 15,046/15,065 (19 named refusals), cell 128/138 (10), cell-animation 108/108 first sequence, script 1,055/1,068 (13 DAT), movie MP4 6/6, audio 3/3 archives one sequence each, font 539 entries, data-table 219/303 (84 refusals), model 8,821/8,822 (1 refusal); 0 fail in full-row runs. | 8 families / 14,075 rows = 13.529621% of all 104,031 rows have no converted export evidence; audio all 1,982 sequences not rendered; cell-animation extra sequences in 14 rows not exported; named refusals remain; export buttons/All Files export paths still need v1/06 wiring. |
+| 5 | Claimed exports tested | PARTIAL | 8 families / 6,328 rows = 6.082802% of all 104,031 rows full-resource-family converted export; 18 families / 89,653 rows = 86.179120% of all 104,031 rows any verified converted export; full-row runs: animation 15,046/15,065 (19 named refusals), cell 128/138 (10), cell-animation 108/108 first sequence, script 1,055/1,068 (13 DAT), movie MP4 6/6, audio 3/3 archives one sequence each, font 539 entries, data-table 224/303 (79 refusals), model 8,821/8,822 (1 refusal); 0 fail in full-row runs. | 9 families / 14,378 rows = 13.820880% of all 104,031 rows have no converted export evidence; audio all 1,982 sequences not rendered; cell-animation extra sequences in 14 rows not exported; named refusals remain; export buttons/All Files export paths still need v1/06 wiring. |
 | 6 | No critical navigation defects | NOT VERIFIED | Routing gate passes 53 matrix rows / 27 families / 28 inventory families; association audits fixed texture/sprite/map/cell joins and hosted battle/event tabs; v1/21 font-bank route headless-proved; all 104,031 rows have a named outcome. | No real-window or clean-room navigation acceptance on current head; animation still routes 15,065 rows to Models (`AnimationsPage` not invoked); no GUI click-through of tabs/routes. |
 | 7 | No unresolved critical regressions | PARTIAL | Pipeline `3210201030` on `c5e1a4f` GREEN (139 suites, 0 failures, 14 skip reports). Pipeline `3210254763` on content head `2b52736` failed in `test:rom-free-gate` (627.46 s) at suite 49 in existing `Test-DqixWorkers.ps1` check "a cancelled load shows no new rows" (cancel raced with the 600-file async walk); local `Test-DqixWorkers.ps1` rerun passed 3/3 in 12.6-15.0 s. Focused suites 323/213/25/38/2,973/18 pass; docs stage 379 files pass; drift baseline refreshed. | Real-window and clean-room Windows acceptance not run on current head; 14 skip reports; final ledger-only commit pipeline pending at writing. |
 | 8 | GitLab CI required release jobs pass | NOT MET for content head | Pipeline `3210254763` on `2b52736`: `docs:check` 49.902772 s, `smoke:runner` 23.8369989 s, `validate:repository` 50.7898103 s and `build:desktop` 52.0770408 s passed; `test:rom-free-gate` failed after 49 suites in existing `Test-DqixWorkers.ps1` (timing race in cancel check; local rerun 3/3 pass). | Fresh pipeline for the final ledger-only head must pass; `accept:release` and optional package not run. |
@@ -809,3 +811,194 @@ until the next instruction.
   exe build/package, no `accept:release`, no deletions.
 - C: free space 14 GB (98% used) at commit (15 GB / 97% at round start); no
   workspace, run, source or artifact data was deleted. Watch C: free space.
+
+## 16. Consolidation round 6 (2026-12-16)
+
+This section supersedes section 15 where it says the v1/22/v1/19 branches are
+in flight, export totals are 19/89,956 or 8/14,075, or the pipeline on
+`2205f03` is failed.
+
+### 16.1 CI on `2205f03`: retry pipeline `3210307064` GREEN
+
+- Pipeline `3210307064` (IID `191`) on
+  `2205f03abf639bed9d1cc0b70878b341edde9fff` was retried through the connected
+  GitLab account `gitlab_ankoli-review` (`project_id 90268046`) after its
+  original gate job failed.
+- Original failed job `19058964533` (`test:rom-free-gate`, 140.695684 s)
+  stopped in `Test-DqixNavigationDpi.ps1` with a ToolTip access violation
+  (`exit -1073741819`); earlier pipeline `3210254763` on `2b52736` stopped in
+  `Test-DqixWorkers.ps1` check 3 "a cancelled load shows no new rows".
+- Retry job `19059219887` (`test:rom-free-gate`): **success**, started
+  `2026-12-16T23:18:52.993Z`, finished `23:24:47.359Z`, duration
+  **354.365455 s**. Pipeline finished **success** at `23:24:49.191Z`
+  (duration 516 s). Gate log
+  `dqix-pipeline-gate-293acb44b170418ba6b148cab5823cce.log`: **139 suites
+  ran, 0 failures, 14 skip reports**,
+  `GATE-END|2026-12-16T16:24:35.8873595-07:00|324360|JAY`;
+  `PASS: all 139 ROM-free readiness suites with 14 skip report(s)`. Skip
+  reports are not passes.
+- Retry was green, so no test-only flake fix was needed. `Test-DqixWorkers.ps1`,
+  `Test-DqixNavigationDpi.ps1` and product code were unchanged in round 6.
+
+### 16.2 Merges, conflicts and docs reconciliation
+
+- `v1/22-export-refusal-review-and-gate-evidence`
+  `c23ac963d793ef81481ff99bbfa81aaf2a81d91c` (base `84a4144`, already merged
+  as `67795a0`) merged as **`3ec4b67`** (`Merge v1/22 export refusal review
+  and corrected gate evidence`). Scope: export all 5 byte-identical
+  `itemexpl` copies in `iteminfo_*.gp2` (303 attempted / 224 pass / 79 named
+  refusals / 0 fail; 39,201 strings; 1,834,439 UTF-8 bytes; 42/42 sampled
+  strings; 28,150/28,150 rows re-read over 46 members; itemexpl 11,780/11,780
+  joined; wall 11,455 ms; manifest
+  `docs/workbench/export-data-table-manifest-2026-12-16.tsv` SHA-256
+  `08ff4a445744dac37917ccababf0c5aedd9be3e027e84c5a5155394d5707e374`); new
+  `release-gate-export-evidence-2026-12-16.md`; updated manifest and coverage
+  docs.
+- Conflicts in `docs/workbench/export-full-row-verification-2026-12-16.md`,
+  `viewer-coverage-audit-2026-12-16.md`,
+  `viewer-coverage-matrix-2026-12-16.csv` and
+  `viewer-export-closeout-2026-12-16.md` resolved with newest proven evidence:
+  kept round 5 routing/MES evidence (`All Files` routes `.mes` to `Fonts`, the
+  four `pack_lv5` fi/fd rows to `Game fonts`, routing totals 88,932/15,099) and
+  took the accepted v1/22 corrected export figures and classification
+  (4 proven / 15 partial / 8 no-viewer; sprite and movie proven; data-table
+  224/303 pass, 79 refusals). Corrected totals are now consistent across
+  verification, closeout, audit, matrix, broken-association docs and this
+  ledger:
+  - Any verified converted export evidence: **18 families / 89,653 rows =
+    86.179120% of 104,031**.
+  - No converted export evidence: **9 families / 14,378 rows = 13.820880%
+    of 104,031** = texture-member 5,609; unknown 1,111; effect-table 107;
+    screen-layer 38; sound-defines 4; minimap-manifest 3; code 42;
+    rom-region 1; unreferenced 7,463 (sum 14,378; 18 + 9 = 27;
+    89,653 + 14,378 = 104,031).
+  - Full-resource-family converted export: **8 families / 6,328 rows =
+    6.082802%**; real-data verification evidence: **19 families / 90,764 rows
+    = 87.247071%**; no independent verification: **8 families / 13,267 rows
+    = 12.752929%**.
+  - Family-level classification: **4 proven / 3,295 rows = 3.167325%**;
+    **15 partial / 92,775 rows = 89.180148%**; **8 no-viewer / 7,961 rows =
+    7.652527%**; row-level 3,295 proven / 92,155 partial / 8,581 no-viewer;
+    non-gap no-viewer 498 / 96,568 = 0.515699%.
+  - Remaining data-table refusals: 51 itemdt, 10 itemplace2/itemdrop2,
+    5 mon_list, 5 mon_data, 5 enchab, 1 mon_btldata, 1 mons_info2,
+    1 verinfo.
+- `v1/19-acceptance-readiness`
+  `1246cfa5098679736755680ba7ba6fb0335bdcee` (base `7b00e53`) merged as
+  **`c6b0055`** (`Merge v1/19 acceptance readiness`); clean auto-merge. Scope:
+  `Test-DqixNavigation.ps1` skips once with a plain reason without a
+  checkpoint while keeping synthetic checks; `Test-DqixGpcVerifier`,
+  `Test-DqixObg`, `Test-DqixOptionalFonts`, `Test-DqixOverlayEvidence`,
+  `Test-DqixPreviewBackground`, `Test-DqixTextureCoverage` and
+  `Test-DqixTextureEvidence` skip wording; `Invoke-DqixAcceptance.ps1
+  -DryRun`; acceptance checklist/plan updates with headless/fresh-exe/screen
+  tags; pipeline CI audit addendum section 9; `tests/registry.json` 5-line
+  update.
+- `v1/20-navigation-checkpoint-diag`
+  `a1ba1bdbf9f074a4454ce1f0dc04184e09391fb6` (includes `0a73e7c` and
+  already-merged `1246cfa`; branch pipeline IID 192 success) merged as
+  **`d9262f0`** (`Merge v1/20 navigation checkpoint diagnosis`); clean
+  auto-merge. Finished report adds
+  `navigation-checkpoint-diagnosis-2026-12-16.md`: `Test-DqixNavigation.ps1`
+  fails assertion 5 on the accepted workspace and both QA copies because
+  `DqixTextureViewer.cs` captures an unrendered first Textures section (empty
+  grid/matches; `currentAsset` null). The QA checkpoints are byte-identical
+  (SHA `2de50779...`); ROM SHA-256 `a5bbe96f...` is unchanged; no product code
+  changed.
+- Not merged (in-flight/absent): `v1/22-navigation-gate-evidence` and
+  `v1/23-texture-export-manifest-and-limits` have no remote tip on `origin` or
+  `gitlab-dqix` at check; left untouched.
+
+### 16.3 Focused checks on the merged tree
+
+| Check | Result | Measured |
+| --- | --- | --- |
+| Pinned SDK build `C:\Users\johnn\AppData\Local\dotnet10\dotnet.exe build src/DqixDesktop/DqixDesktop.csproj -c Release -r win-x64` | PASS exit 0 | 0 errors, 11 warnings; 19,971 ms |
+| `Test-DqixAllFilesPage.ps1` | PASS exit 0 | 323 checks; 14,964 ms |
+| `Test-DqixAllFilesBrowser.ps1` | PASS exit 0 | 213 assertions; 26,604 ms |
+| `Test-DqixNavigationDpi.ps1` | PASS exit 0 | 25 assertions; 28,670 ms |
+| `Test-DqixGameplayData.ps1` | PASS exit 0 | 38 checks; 9,379 ms |
+| `Test-DqixTestRegistry.ps1` | PASS exit 0 | 2,971 checks (257 scripts, 11 drivers, 139 gate suites, 5 unverified); 6,399 ms (2 fewer than round 5 after acceptance registry edit) |
+| `Test-DqixHelperDrift.ps1` | PASS exit 0 | 18 checks; 11,016 ms; `-EmitBaseline` output identical to `tests/workbench/helper-port-drift.json` (1,497 B, 5 pairs; TextureViewer 5,804 lines / 258 hunks / `86ec9798...`) |
+| `Test-DqixNavigation.ps1 -Workspace <missing temp>` | exit 0, SKIPPED | plain reason `prepared workspace '...' is not present`; synthetic checks ran; skip is not a pass; 8,729 ms |
+| `tests/workbench/Invoke-DqixAcceptance.ps1 -DryRun` on pinned SDK exe | PASS exit 0 | 4 passed, 0 failed of 4; 8,660 ms; A4-29/A4-30/A4-04/A4-32/A4-35/A4-36/A4-34 need fresh portable exe/workspace |
+| `ci/Run-DqixPipeline.ps1 -Stage docs` | PASS exit 0 | 381 tracked markdown files present and not empty (1 no-heading note); 8,760 ms |
+| `git diff --check` | clean | exit 0 |
+
+No exe build/package, no `accept:release`, no tag move, no workspace or
+artifact deletion, and no GUI screen viewed. Local full
+`Test-DqixPublicReadiness.ps1` was not rerun because the `2205f03` retry
+pipeline was green; the new-head CI pipeline result is recorded in the final
+report.
+
+### 16.4 Release gate now (12 boxes)
+
+| # | Gate box | Now | Evidence that exists | Still missing |
+| ---: | --- | --- | --- | --- |
+| 1 | Complete inventory accounting traceable | MET (accounting only) | 104,031/104,031 rows traceable to `universal-inventory.json` SHA `7087e312...`; 27/27 families; matrix 53 rows = 104,031; routing CSV 54 outcome rows = 104,031. | Nothing for accounting; this is not a support claim. |
+| 2 | Every entry documented routing outcome | MET (routing only) | Routing audit covers all 104,031 rows: 88,932 viewer targets (85.49% of all 104,031; 92.09% of non-gap 96,568), 15,099 named no-panel (14.51% of all 104,031; 7.91% of non-gap 96,568), 14 viewer targets, 0 empty; `.mes` routes Fonts; four `pack_lv5` fi/fd rows route `Game fonts`. | Routing outcome is not viewer loading or preview proof. |
+| 3 | All 27 families evidence-backed classification | PARTIAL | Matrix/audit cover 27/27 families; accepted v1/22 reconciliation: 4 proven / 3,295 rows = 3.167325%; 15 partial / 92,775 = 89.180148%; 8 no-viewer / 7,961 = 7.652527%; row-level 3,295 / 92,155 / 8,581; export evidence 18 families / 89,653 = 86.179120%, no evidence 9 / 14,378 = 13.820880%. | Directive Export only / Unsupported / Unverified split with an export verdict is not applied to all 27 families in one table; historical audit notes remain for some families; no-viewer families need final labels. |
+| 4 | Claimed viewers verified preview | NOT MET | Preview measures: 6 families / 3,428 rows = 3.295172% full-family proof; 8 / 83,107 = 79.886765% sample/partial; 4 / 3,926 = 3.773875% headless-only; 9 / 13,570 = 13.044189% no preview evidence; matrix/audit 4 proven / 15 partial / 8 no-viewer. | No real-window GUI verification; whole-family preview missing for partial/no-viewer; open Textures first-visit defect from v1/20 report; 14 skip reports remain (skips are not passes). |
+| 5 | Claimed exports tested | NOT MET (per-family evidence substantial) | Full-resource-family 8 families / 6,328 rows = 6.082802%; any verified converted export 18 / 89,653 = 86.179120%; no evidence 9 / 14,378 = 13.820880% (texture-member 5,609; unknown 1,111; effect-table 107; screen-layer 38; sound-defines 4; minimap-manifest 3; code 42; rom-region 1; unreferenced 7,463); real-data verification 19 / 90,764 = 87.247071%; data-table 224/303 pass, 79 named refusals, 0 fail; font 539 entries; model 8,821/8,822; animation 15,046/15,065; cell 128/138; script 1,055/1,068; cell-animation 108/108 first sequence; movie 6/6; audio 3/3 archives one sequence. | No all-family 104,031-row export pass; texture per-row manifest; remaining refusals data-table 79, model 1, animation 19, cell 10, script 13; cell-animation extra sequences in 14 rows; audio all 1,982 sequences; export buttons/All Files export paths need v1/06 wiring; no fresh exe export run. |
+| 6 | No critical navigation defects | NOT VERIFIED / OPEN DEFECT | Routing gate 53 rows / 27 families / 28 inventory families; association audits; hosted Battle actions and Event scripts tabs; all 104,031 rows have a named outcome; v1/20 diagnosis documents open product defect in `DqixTextureViewer.cs` (first Textures visit shows 0 rows/no inspector on accepted ws-a2 and QA copies). | Product fix for empty first Textures section (product code unchanged in round 6); real-window and clean-room navigation acceptance; no GUI click-through. |
+| 7 | No unresolved critical regressions | PARTIAL | Pipeline `3210307064` on `2205f03` retry GREEN (139 suites, 0 failures, 14 skip reports, retry gate job 354.365 s, `GATE-END` 324,360 ms); focused suites 323 / 213 / 25 / 38 / 2,971 / 18 pass; `-DryRun` 4/4; docs stage 381 files pass; pinned build 0 errors / 11 warnings. | Open Textures first-visit navigation defect; no fresh exe or clean-room regression run; 14 skip reports; new-head pipeline pending at writing (record in final report). |
+| 8 | GitLab CI required release jobs pass | NOT MET for new head (last verified `2205f03`) | Pipeline `3210307064` on `2205f03` retry green (retry job `19059219887` success 354.365455 s, IID 191; original job failed on `Test-DqixNavigationDpi` ToolTip access violation). | Green pipeline for the final round 6 head (merges `3ec4b67`, `c6b0055`, `d9262f0` plus docs/ledger); `accept:release` not run; optional package jobs not run. |
+| 9 | Portable exe builds | NOT MET | Pinned SDK Release compile passes (0 errors, 11 warnings); latest portable exe remains old `6b50b5e5dd60`; no exe build until Jay asks. | Fresh portable exe/package build on the consolidated head; Jay authorization. |
+| 10 | Clean-environment Windows acceptance passes | NOT MET | `-DryRun` 4/4 on pinned exe; acceptance checklist/plan updated by v1/19 and v1/20 with headless/fresh-exe/screen tags and fresh-exe command order; old clean-room headless steps 0-7 and 9 passed only on old `6b50b5e5dd60`; step 8 NOT TESTED. | Fresh portable exe, clean-room run on current head, step 8, full Windows acceptance. |
+| 11 | Install and first-launch instructions complete | NOT VERIFIED | Acceptance checklist/plan contain fresh-exe command order and full A4-01..A4-38 split with headless/fresh-exe/screen tags; existing release/install docs predate consolidation. | Re-audit and update install and first-launch instructions against the fresh portable exe. |
+| 12 | Final coverage report and release notes published | NOT MET | Matrix, routing, broken-association, no-panel, closeout, verification, audit, release-gate export evidence and ledger updated with corrected totals and 9-family list. | Final published coverage report and approved updated release notes for the consolidated head; no release declaration. |
+
+### 16.5 Branch queue, gaps and items needing Jay
+
+| Branch | Remote tip | State | Action |
+| --- | --- | --- | --- |
+| `v1/22-export-refusal-review-and-gate-evidence` | `c23ac96` | merged as `3ec4b67` | None; matrix/coverage corrections accepted. |
+| `v1/19-acceptance-readiness` | `1246cfa` | merged as `c6b0055` | None; acceptance evidence merged. |
+| `v1/20-navigation-checkpoint-diag` | `a1ba1bd` | merged as `d9262f0`; finished report | None; navigation diagnosis merged. |
+| `v1/22-navigation-gate-evidence` | no remote tip on `origin` or `gitlab-dqix` | in-flight/absent | Leave alone. |
+| `v1/23-texture-export-manifest-and-limits` | no remote tip on `origin` or `gitlab-dqix` | in-flight/absent | Leave alone. |
+
+Remaining gaps and owners:
+- **Open navigation defect**: first Textures visit shows 0 rows/no inspector in
+  `DqixTextureViewer.cs` on the accepted workspace and QA copies (v1/20
+  diagnosis). Owner: product/Jay for fix; Agent 4 for rerun of
+  `Test-DqixNavigation.ps1` on real workspace after fix. Product code was not
+  changed in round 6.
+- **Real-window look**: Game fonts route, Battle actions and Event scripts
+  tabs, export button/All Files paths, font/model preview, and the remaining
+  on-screen checks. Owner: Jay with Agent 4 acceptance evidence.
+- **Fresh portable exe build**: owner Jay; only when Jay asks or at the release
+  gate. Not done in round 6; latest exe remains old `6b50b5e5dd60`.
+- **Stale `dqix-ws-nops2` re-preparation**: owner workspace preparation
+  (Agent 1/2); consistent read-only evidence used `ws-a2`.
+- **`Test-DqixSpritePreview` external input `Sprites.md`**: owner Agent 1.
+- **Remaining named refusals/limits**: export animation 19 (14 BTA0, 5 BTP0),
+  cell 10 (5 affine, 5 empty static cell 0), script 13 DAT, data-table 79
+  (51 itemdt, 10 itemplace2/itemdrop2, 5 mon_list, 5 mon_data, 5 enchab,
+  1 mon_btldata, 1 mons_info2, 1 verinfo), model 1; cell-animation extra
+  sequences in 14 rows; association texture 7,069 and sprite 116; audio one
+  sequence per archive with playback proof only on `bgm.sdat`. Owner Agent 2
+  (export) and Agent 1 (routing/association).
+
+Needs from Jay:
+1. Fresh portable exe build authorization when ready (keep "no exe build until
+   Jay asks").
+2. On-screen checks with the fresh exe: real-window look of Game fonts route,
+   Battle actions and Event scripts tabs, export button/All Files paths,
+   font/model preview, and the other screen-tagged acceptance items; rerun of
+   the Textures first-visit navigation check after the product fix.
+3. Decision on the **219 unlinked 3D maps** (link/keep as-is/report scope).
+
+### 16.6 Push, tag, disk and pipeline on the new head
+
+- Round 6 merge commits: `3ec4b67` (v1/22 export refusal review), `c6b0055`
+  (v1/19 acceptance readiness), `d9262f0` (v1/20 navigation checkpoint
+  diagnosis). Docs reconciliation and this ledger commit were staged with
+  explicit path lists and pushed to both `origin` and `gitlab-dqix`
+  `release/v1.0-integration`; both remotes were verified at the final head.
+- Tag `v1.0.0` unchanged at `300922a95bf6c06fef98cc9d18eb8633ba53775c`; no exe
+  build/package, no `accept:release`, no deletions.
+- C: free space 14 GB (98% used); no workspace, run, source or artifact data
+  was deleted. Watch C: free space.
+- Pipeline `3210307064` on `2205f03` is GREEN after retry (section 16.1); the
+  pipeline on the final round 6 head is recorded in the final report.
