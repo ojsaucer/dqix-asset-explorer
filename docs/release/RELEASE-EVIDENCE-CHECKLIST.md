@@ -12,36 +12,37 @@ records evidence; it does not certify a release. `docs/release/STATUS.md` and
 
 | Item | Evidence |
 |---|---|
-| Artifact path | `C:\ci\artifacts\DQIXAssetExplorer-e0faa896b350.exe` |
-| Size | 299,832,150 bytes |
-| SHA-256 | `9ae4d9ef48136d824063d38f3d7257daccc137536905fbcb6f1651fc0fbad3a9` |
-| ProductVersion | `1.0.0+e0faa896b350.e0faa896b350ce87a3aece02ceb1c2d694ceb0d4` |
-| `-Version` output | `DQIX Asset Explorer 1.0.0+e0faa896b350.e0faa896b350ce87a3aece02ceb1c2d694ceb0d4`; `path: C:\ci\artifacts\DQIXAssetExplorer-e0faa896b350.exe`; `sha256: 9ae4d9ef48136d824063d38f3d7257daccc137536905fbcb6f1651fc0fbad3a9`; exit 0 |
-| Artifact/source commit | `e0faa896b350ce87a3aece02ceb1c2d694ceb0d4` |
-| Included code | `ceefbbd` fixes F1: automatic preparation resolves the bundled apicula from the workspace tools folder and verifies its SHA-256; `DqixDesktop.csproj` embeds apicula unconditionally and refuses to build without it. `Test-DqixFreshPreparationCounts.ps1` is new and `Test-DqixCleanRoom.ps1` now requires exact fresh counts. The merge includes `f902aef` and earlier `6ed0f54`, `13e6191`, `44ad09b` code. |
-| Artifact metadata | `C:\ci\builds\fRxsGaO6U\0\ojsauce-group2\dqix-asset-explorer\dist\artifact.json` matches the copied exe: commit `e0faa896b350...`, bytes 299,832,150, SHA-256 `9ae4d9ef...d3a9`, VersionReport above, .NET SDK `10.0.405`, `BuiltAtUtc` `2026-12-15T21:59:32Z`, schema 1 |
-| Pipeline | `3204467050` on canonical `release/v1.0-integration` |
+| Artifact path | `C:\ci\artifacts\DQIXAssetExplorer-4aeaaaf46111.exe` |
+| Size | 299,844,438 bytes |
+| SHA-256 | `63c0f0d624e175e382ab39331d55a265d0681cb173bcab8c614870d673af325e` |
+| ProductVersion | `1.0.0+4aeaaaf46111.4aeaaaf4611172e74b819e1c00d21f970e151869` |
+| `-Version` output | `DQIX Asset Explorer 1.0.0+4aeaaaf46111.4aeaaaf4611172e74b819e1c00d21f970e151869`; `path: C:\ci\artifacts\DQIXAssetExplorer-4aeaaaf46111.exe`; `sha256: 63c0f0d624e175e382ab39331d55a265d0681cb173bcab8c614870d673af325e`; exit 0 |
+| Artifact/source commit | `4aeaaaf4611172e74b819e1c00d21f970e151869` |
+| Included code | `4aeaaaf` merges `fix/map-area-3d-selector` (`a77e3a3`): loader-linked 3D map selector. It also includes the F1 apicula fix (`ceefbbd`, merged `e0faa89`), map-area manifest and selector work, and earlier `6ed0f54`, `13e6191`, `44ad09b` code. |
+| Artifact metadata | `C:\ci\builds\fRxsGaO6U\0\ojsauce-group2\dqix-asset-explorer\dist\artifact.json` matches the copied exe: commit `4aeaaaf46111...`, bytes 299,844,438, SHA-256 `63c0f0d6...325e`, VersionReport above, .NET SDK `10.0.405`, `BuiltAtUtc` `2026-12-16T00:17:09Z`, schema 1 |
+| Pipeline | `3204991739` on canonical `release/v1.0-integration` |
 | Runner | Windows runner `dqix-windows-jay-pc`, host `JAY` |
-| Manual GUI checklist exe | Jay passed the 13-step checklist on `178ddad67bda`. UI code is unchanged here, but fresh preparation now shows the restored Nitro textures and full counts; re-run the checklist on this exact exe before calling it Manually Accepted. |
-| F1 real-ROM fresh check | `Test-DqixFreshPreparationCounts.ps1` passed on a new workspace with this exe: `Complete: True`, 12 executed stages, checkpoint `validated` and `ArtifactValidated: true`, 16,026 assets, 21,042 occurrences, 21,171 candidate rows, 12,520 review rows, 21,127 images, 0 missing-tool rows, pinned apicula in `Runtime\tools`. Old `178ddad` fresh run reproduced 9,505 / 11,821 with 11,879 candidates and 5,111 missing-tool rows; its 2D summary and area model totals match the accepted workspace, so the missing Nitro half is the only cause. |
+| Manual acceptance on this exe | Jay manually passed the map selector on this exact exe with "Working perfectly!" (scope: map selector only). The 13-step GUI checklist was passed on `178ddad67bda`, not yet on this exe. The clean room is authorised and is to run once on this exact exe from a fresh folder, with results in `docs/release`. |
+| Map selector coverage | Loader-based `.bmmp` links from `minimap.gp2`: 419 of 669 3D maps have a 2D map; 250 do not (245 supported, 5 blocked). Single supported match auto-selects; several matches ask the user to choose. |
+| F1 real-ROM fresh prep | Proved on `e0faa896b350` (same preparation code): `Test-DqixFreshPreparationCounts.ps1` passed on a new workspace; `Complete: True`, 12 executed stages, checkpoint `validated` and `ArtifactValidated: true`, 16,026 assets, 21,042 occurrences, 21,171 candidate rows, 12,520 review rows, 21,127 images, 0 missing-tool rows, pinned apicula in `Runtime\tools`. Clean room on the `4aeaaaf46111` exe is the next real-ROM proof. |
 
-### Pipeline `3204467050` jobs
+### Pipeline `3204991739` jobs
 
 | Job | Job id | Duration | Result |
 |---|---|---|---|
-| `docs:check` | not scheduled | - | this merge changes no docs file, so the rule does not add the job; local `ci/Run-DqixPipeline.ps1 -Stage docs` passed on the final records commit |
-| `smoke:runner` | `19013744749` | 42.570 s | success |
-| `validate:repository` | `19013744750` | 66.711 s | success |
-| `build:desktop` | `19013744751` | 49.476 s | success |
-| `test:rom-free-gate` | `19013744752` | 1557.213 s | success; gate PASS all 139 suites, 0 failures, 14 skip reports from 13 suites, exit 0; gate metric total 1,517,153 ms; `GATE-END 2026-12-15T14:55:22.8273482-07:00` on `JAY`; writes/verifies `dist/gate-junit.xml` and uploads it as the JUnit report. Duration was measured under two concurrent headless real-ROM preparations |
-| `package:portable` | `19013744753` | 269.719 s | success; `dist/artifact.json` matches the exe above |
+| `docs:check` | not scheduled | - | this merge changes no docs file, so the rule does not add the job; local `ci/Run-DqixPipeline.ps1 -Stage docs` passed on the records commit |
+| `smoke:runner` | `19017892038` | 16.761 s | success |
+| `validate:repository` | `19017892039` | 32.545 s | success |
+| `build:desktop` | `19017892040` | 49.241 s | success |
+| `test:rom-free-gate` | `19017892041` | 665.913 s | success; gate PASS all 139 suites, 0 failures, 14 skip reports from 13 suites, exit 0; gate metric total 644,959 ms; `GATE-END 2026-12-15T17:14:43.6336389-07:00` on `JAY`; writes/verifies `dist/gate-junit.xml` and uploads it as the JUnit report |
+| `package:portable` | `19017892042` | 145.886 s | success; `dist/artifact.json` matches the exe above |
 | `build:linux-portable` | not started | - | manual optional job; no GitLab API token on this PC |
 | `accept:release` | not run | - | manual tag-only human gate |
 
 Evidence sources: runner log `C:\Users\johnn\Desktop\dqix-runner\runner.log`; gate log
-`C:\Users\johnn\AppData\Local\Temp\dqix-pipeline-gate-66ba00d5bc184c98a0f46fb011180190.log`;
+`C:\Users\johnn\AppData\Local\Temp\dqix-pipeline-gate-09d2fbec9d1640e6b52a0e7a5b32a296.log`;
 gate summary `dist\gate-summary.txt`; `dist\artifact.json`; direct file properties, SHA-256 and
-`-Version` output; fresh check log and workspace under
+`-Version` output; previous fresh check log and workspace under
 `C:\Users\johnn\Desktop\v1-acceptance\a1-apicula-2026-12-15\`.
 
 ## 2. Baseline portable executable (directive baseline, pipeline #105)
@@ -82,16 +83,19 @@ the successful package job.
 
 ## 3. Gate and test result details
 
-- Latest pipeline `3204467050`: PASS, 139 ROM-free readiness suites, 0 failures, exit 0; 14 skip
+- Latest pipeline `3204991739`: PASS, 139 ROM-free readiness suites, 0 failures, exit 0; 14 skip
   reports from 13 suites (same skip set as the earlier pipelines; a skip is not a pass).
   `Test-DqixPreparationRecovery.ps1` skipped in clean CI because the desktop Release DLL is absent.
-  Gate metric total 1,517,153 ms on `JAY`; gate log
-  `C:\Users\johnn\AppData\Local\Temp\dqix-pipeline-gate-66ba00d5bc184c98a0f46fb011180190.log`.
-- New fresh-workspace real-ROM check `Test-DqixFreshPreparationCounts.ps1` passed with the
-  `e0faa896b350` exe; `Test-DqixCleanRoom.ps1` now has the same exact 16,026 / 21,042 and
-  missing-tool assertions. Both are `fresh-rom`, `Gate: false`.
-- Pipeline `3204467050` did not schedule `docs:check` because `e0faa89` changes no docs file;
-  local `ci/Run-DqixPipeline.ps1 -Stage docs` passed on the final records commit.
+  Gate metric total 644,959 ms on `JAY`; gate log
+  `C:\Users\johnn\AppData\Local\Temp\dqix-pipeline-gate-09d2fbec9d1640e6b52a0e7a5b32a296.log`.
+- Map selector commit `a77e3a3` is merged at `4aeaaaf`; the ROM-free gate includes the updated
+  navigation and manifest suites. Jay manually passed the map selector on the `4aeaaaf46111`
+  exe; the 13-step GUI checklist remains passed on `178ddad67bda`, not yet on `4aeaaaf46111`.
+- F1 fresh-workspace real-ROM check `Test-DqixFreshPreparationCounts.ps1` passed on the
+  `e0faa896b350` exe with 16,026 assets / 21,042 occurrences and zero missing-tool rows; that
+  code is included in `4aeaaaf46111`. The clean room on `4aeaaaf46111` is authorised and pending.
+- Pipeline `3204991739` did not schedule `docs:check` because `4aeaaaf` changes no docs file;
+  local `ci/Run-DqixPipeline.ps1 -Stage docs` passed on the records commit.
 - Baseline pipeline #105: same 139-suite PASS and 14 skip reports from 13 suites.
 - `Test-DqixPreparationRecovery.ps1` skipped in the clean CI test jobs because the desktop Release
   DLL is absent. Its local run on a built DLL is separate evidence and is not a CI pass.
@@ -108,10 +112,12 @@ the successful package job.
 
 ## 4. Changes after the baseline executable
 
-| Commit | Purpose | In baseline `915b7ac8` exe? | In latest `e0faa89` exe? |
+| Commit | Purpose | In baseline `915b7ac8` exe? | In latest `4aeaaaf` exe? |
 |---|---|---|---|
+| `4aeaaaf` | Merge `fix/map-area-3d-selector` into canonical; built this exe (Jay passed the map selector on it) | No | Yes (head commit) |
+| `a77e3a3` | Filter the 3D map selector to loader-linked areas per 2D map; tests and helper drift updated | No | Yes |
 | `ceefbbd` | Fix F1: resolve bundled apicula from workspace tools with SHA-256 check; embed apicula unconditionally; add fresh real-ROM count checks | No | Yes |
-| `e0faa89` | Merge `fix/bundled-apicula-toolpath` into canonical; built this exe | No | Yes (head commit) |
+| `e0faa89` | Merge `fix/bundled-apicula-toolpath` into canonical; built the prior exe | No | Yes (included) |
 | `875b9f9c349aa1c476afa60535892ee0877b69d2` | Shared resource accounting contract (`docs/specs/resource-accounting-contract.md`) and specs index | No (docs only) | Documentation only |
 | `6ed0f54` | Receipt fields (`PreparationVersion`, inventory SHA-256, schema/version, entry count, generation time, summary location/hash); JUnit XML emission and GitLab upload; required/optional CI separation; `build:linux-portable` `allow_failure: true`; tests | No | Yes |
 | `5f382d8` | Release record reconciliation, main README GitLab/portable-exe update, Universal Inventory/All Files workflow and CI reporting notes, this checklist | No (docs only) | Documentation only |
@@ -124,9 +130,8 @@ the successful package job.
 | `065fcf7` | Correct stale `tdata` PAC example in inventory workflow note; built the previous `065fcf7` exe | No (docs only) | Yes (same executable code) |
 | `178ddad` | Record `065fcf7` artifact evidence and point GUI checklist at new exe; built that exe (Jay passed the GUI checklist on it) | No (docs only) | Yes (included) |
 
-A later records commit after `e0faa89` adds this checklist update and corrects only the new
-check script's Windows PowerShell exit-code capture. It does not change executable code; the
-exe's embedded commit string remains `e0faa89`.
+A later records commit after `4aeaaaf` changes records only. It does not change executable
+code; the exe's embedded commit string remains `4aeaaaf`.
 
 ## 5. Real-ROM dataset and workspace references
 
@@ -153,16 +158,17 @@ named commit, executable and dataset.
 
 | Item | Status | Evidence or missing proof |
 |---|---|---|
-| Latest exe `e0faa896b350` | Integrated; Synthetically Verified; Real-data Verified | Pipeline `3204467050` all five automatic jobs passed; gate PASS 139 suites; local size/hash/version and `dist/artifact.json` match; `-Version` exit 0; fresh real-ROM headless preparation reached 16,026 assets / 21,042 occurrences with 0 missing-tool rows (new `Test-DqixFreshPreparationCounts.ps1` passed). Not Manually Accepted on this exact file, not Certified. |
-| Previous exe `178ddad67bda` | Integrated; Synthetically Verified; Manually Accepted | Jay passed the 13-step GUI checklist on this exact file. Its fresh real-ROM preparation missed the Nitro candidates (F1: 9,505 / 11,821, 5,111 missing-tool rows); superseded by `e0faa896b350`. Kept as history. |
+| Latest exe `4aeaaaf46111` | Integrated; Synthetically Verified; Manually Accepted (map selector only) | Pipeline `3204991739` all five automatic jobs passed; gate PASS 139 suites, 0 failures, 14 skip reports from 13 suites; local size/hash/version and `dist/artifact.json` match; `-Version` exit 0. Jay manually passed the map selector on this exact file with "Working perfectly!". The 13-step GUI checklist was passed on `178ddad67bda`, not yet on this file; clean room is authorised and pending on this exact exe. Not Certified. |
+| Previous exe `e0faa896b350` | Integrated; Synthetically Verified; Real-data Verified | Pipeline `3204467050` all five automatic jobs passed; gate PASS 139 suites; fresh real-ROM headless preparation reached 16,026 assets / 21,042 occurrences with 0 missing-tool rows (`Test-DqixFreshPreparationCounts.ps1` passed). F1 fix code is included in latest `4aeaaaf`. Not Manually Accepted on this exact file. Kept as history. |
+| Earlier exe `178ddad67bda` | Integrated; Synthetically Verified; Manually Accepted | Jay passed the 13-step GUI checklist on this exact file. Its fresh real-ROM preparation missed the Nitro candidates (F1: 9,505 / 11,821, 5,111 missing-tool rows); superseded by `e0faa896b350` and then `4aeaaaf46111`. Kept as history. |
 | Previous exe `065fcf778aec` | Integrated; Synthetically Verified | Pipeline `3204063774` all automatic jobs passed; gate PASS 139 suites; local size/hash/version and `dist/artifact.json` matched at that build; same executable code. Kept as history. |
 | Earlier exe `44ad09b6033a` | Integrated; Synthetically Verified | Pipeline `3203959894` all automatic jobs passed; gate PASS 139 suites; local size/hash/version and `dist/artifact.json` match. Kept as history. |
 | Baseline exe `915b7ac8ee0d` | Integrated; Synthetically Verified | Pipeline #105 all automatic jobs passed; gate PASS 139 suites; local size/hash/version match. Predates receipt/JUnit code. |
 | Shared accounting contract | Integrated | `875b9f9` on canonical, corrected at `0181a13`: five `tdata` PAC rows are parsed `CountOffset` with 17 children each (85 child rows present); `PDR = 0` for this producer; schema v1 lacks summary fields and `Summary.PartiallyDiscoveredEntries` would be a schema v2 field (not added now). |
 | Inventory reconciliation reports | Integrated | Agent 2 branch `a2/inventory-reconciliation-2026-12-15` at `6dbd212` merged at `c2a038a`; six doc files only; measured real-ROM numbers kept (104,031 entries, 8,193 opened containers, 8,191 with children, inventory 71,842,743 bytes, SHA-256 `7087e312...d4802`). |
-| Receipt metadata and JUnit report | Integrated; Synthetically Verified | `6ed0f54` code is in latest exe `e0faa89` and earlier exes; local build 0 errors; `Test-DqixUniversalInventory.ps1` is in the gate; CI gate job `19013744752` passed with the JUnit existence guard. |
+| Receipt metadata and JUnit report | Integrated; Synthetically Verified | `6ed0f54` code is in latest exe `4aeaaaf` and earlier exes; local build 0 errors; `Test-DqixUniversalInventory.ps1` is in the gate; CI gate job `19017892041` passed with the JUnit existence guard. |
 | Universal Inventory and All Files | Integrated; Synthetically Verified | Existing gate suites (139) and new receipt fixtures pass on synthetic data. Real-ROM All Files acceptance is covered by other agents' reports in `docs/workbench/`; not certified here. |
-| Release acceptance | Not accepted | Manual `accept:release` job has not run; clean-room gate has not run; Jay passed the 13-step GUI checklist on `178ddad67bda`, but no owner check is recorded on latest `e0faa896b350`; a checklist re-run on that exact file is recommended. |
+| Release acceptance | Manually Accepted for map selector only; not Certified | Manual `accept:release` job has not run; clean room on `4aeaaaf46111` is authorised and pending; Jay passed the map selector on `4aeaaaf46111` but the 13-step GUI checklist was passed only on `178ddad67bda`. |
 
 ## 7. Outstanding limitations
 
@@ -177,8 +183,11 @@ named commit, executable and dataset.
 - `build:linux-portable` is optional and manual; it was not started. Jay must press Play if a
   Linux compile-only result is wanted. No Linux deliverable is approved.
 - `accept:release` is manual and tag-only; it has not run.
-- Clean-room gate has not been run; `Test-DqixCleanRoom.ps1` targets a retired allowlist; draft
-  procedures are in `docs/workbench/clean-room-procedure-2026-12-15-agent4.md` and `STATUS.md`.
+- Clean-room gate is authorised by Jay's "continue autonomous work without my review or
+  intervention" and is pending once on `4aeaaaf46111` from a fresh folder, with results in
+  `docs/release`; it had not finished when this checklist was updated. `Test-DqixCleanRoom.ps1`
+  targets a retired allowlist; the portable-exe procedure is in
+  `docs/workbench/clean-room-procedure-2026-12-15-agent4.md`.
 - One movie decoder only (bundled FFmpeg Mobiclip); no second decoder comparison.
 - Gate skips are honest gaps, not passes; `Test-DqixPreparationRecovery.ps1` skips in clean CI
   without the Release DLL.
@@ -191,13 +200,13 @@ named commit, executable and dataset.
 - The accepted workspace `b-0cf8eb52468f` predates `UNIVERSAL_INVENTORY`; real-ROM verification of
   the inventory files and new receipt fields requires a fresh preparation.
 - The baseline exe `915b7ac8ee0d` does not contain the receipt fields or JUnit changes from
-  `6ed0f54`; the latest exe `178ddad67bda` (and earlier `065fcf778aec`/`44ad09b`) does contain that code.
-- Jay passed the 13-step manual GUI checklist on `178ddad67bda`. No manual GUI check is recorded
-  on `e0faa896b350`; UI code is unchanged, but fresh preparation now visibly restores the Nitro
-  textures and full counts, so re-run the checklist on this exact file before Manual Acceptance.
-  Agent 1 did not open the GUI window.
-- `docs:check` was not scheduled in pipeline `3204467050` because the merge changed no docs file;
-  it ran locally on the final records commit and passed.
+  `6ed0f54`; the latest exe `4aeaaaf46111` (and earlier `e0faa89`/`178ddad67bda`/`065fcf778aec`/`44ad09b`)
+  does contain that code.
+- Jay passed the 13-step manual GUI checklist on `178ddad67bda`, not on `4aeaaaf46111`.
+  Jay separately passed the map selector on `4aeaaaf46111` with "Working perfectly!"; that is a
+  narrower acceptance, not the 13-step checklist. No agent opened the GUI window.
+- `docs:check` was not scheduled in pipeline `3204991739` because the merge changed no docs file;
+  it ran locally on the records commit and passed.
 
 ## 8. Verification commands
 
@@ -205,15 +214,15 @@ Run from a source checkout at the named commit and use a read-only ROM path:
 
 ```powershell
 # Latest executable size, version, SHA-256 and artifact metadata
-(Get-Item 'C:\ci\artifacts\DQIXAssetExplorer-e0faa896b350.exe').Length
-(Get-Item 'C:\ci\artifacts\DQIXAssetExplorer-e0faa896b350.exe').VersionInfo.ProductVersion
-sha256sum /c/ci/artifacts/DQIXAssetExplorer-e0faa896b350.exe
-& 'C:\ci\artifacts\DQIXAssetExplorer-e0faa896b350.exe' -Version
+(Get-Item 'C:\ci\artifacts\DQIXAssetExplorer-4aeaaaf46111.exe').Length
+(Get-Item 'C:\ci\artifacts\DQIXAssetExplorer-4aeaaaf46111.exe').VersionInfo.ProductVersion
+sha256sum /c/ci/artifacts/DQIXAssetExplorer-4aeaaaf46111.exe
+& 'C:\ci\artifacts\DQIXAssetExplorer-4aeaaaf46111.exe' -Version
 Get-Content 'C:\ci\builds\fRxsGaO6U\0\ojsauce-group2\dqix-asset-explorer\dist\artifact.json'
 
 # Fresh real-ROM count check (needs the retail ROM and a new root folder)
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixFreshPreparationCounts.ps1 `
-  -ExePath 'C:\ci\artifacts\DQIXAssetExplorer-e0faa896b350.exe' `
+  -ExePath 'C:\ci\artifacts\DQIXAssetExplorer-4aeaaaf46111.exe' `
   -RomPath 'C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds' -Root '<new-folder>'
 
 # Baseline executable and documentation-only delta
@@ -229,6 +238,8 @@ powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixPublicRe
 ```
 
 Expected latest SHA-256:
+`63c0f0d624e175e382ab39331d55a265d0681cb173bcab8c614870d673af325e`.
+Expected previous `e0faa89` SHA-256:
 `9ae4d9ef48136d824063d38f3d7257daccc137536905fbcb6f1651fc0fbad3a9`.
 Expected previous `178ddad` SHA-256:
 `5f3d348c341b5a9f42eec78835d55f05ba206f903db510572a994e2ddc4b2eab`.

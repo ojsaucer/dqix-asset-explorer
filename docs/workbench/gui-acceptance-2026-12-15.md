@@ -15,15 +15,19 @@ below.
   `5f3d348c341b5a9f42eec78835d55f05ba206f903db510572a994e2ddc4b2eab`, 299,832,150 bytes.
   That exe had the F1 fresh-preparation defect: Nitro candidates were missing from a fresh
   workspace.
-- Use the new current-head exe for a fresh manual pass:
-  `C:\ci\artifacts\DQIXAssetExplorer-e0faa896b350.exe`, SHA-256
-  `9ae4d9ef48136d824063d38f3d7257daccc137536905fbcb6f1651fc0fbad3a9`, 299,832,150 bytes;
-  `-Version` reports
-  `1.0.0+e0faa896b350.e0faa896b350ce87a3aece02ceb1c2d694ceb0d4`. It comes from
-  canonical head `e0faa89`, which fixes F1: fresh preparation now reaches 16,026 assets and
-  21,042 occurrences instead of 9,505 / 11,821. The UI code is unchanged, but the prepared
-  library and texture pages now show the restored Nitro textures; re-run this checklist on
-  this exact file before calling it Manually Accepted.
+- Current integrated exe for a fresh manual pass:
+  `C:\ci\artifacts\DQIXAssetExplorer-4aeaaaf46111.exe`, SHA-256
+  `63c0f0d624e175e382ab39331d55a265d0681cb173bcab8c614870d673af325e`, 299,844,438 bytes;
+  `-Version` reports `1.0.0+4aeaaaf46111.4aeaaaf4611172e74b819e1c00d21f970e151869`.
+  It comes from canonical head `4aeaaaf`, which merges the loader-linked 3D map selector
+  (`a77e3a3`) and includes the F1 apicula fix (`ceefbbd`/`e0faa89`). Jay manually passed the
+  map selector on this exact exe with "Working perfectly!". That is a narrower check, not
+  the 13-step checklist below. The 13-step checklist was passed on `178ddad67bda`; it is not
+  yet recorded on `4aeaaaf46111`.
+- Previous exe `C:\ci\artifacts\DQIXAssetExplorer-e0faa896b350.exe`, SHA-256
+  `9ae4d9ef48136d824063d38f3d7257daccc137536905fbcb6f1651fc0fbad3a9`, 299,832,150 bytes,
+  proved the F1 fresh-preparation fix (16,026 assets / 21,042 occurrences) on a new real-ROM
+  workspace. Its code is included in `4aeaaaf46111`.
 - Headless `-Stage inventory` reproduced the canonical 104,031-entry inventory
   from the real ROM (exit 0, 168.9 s; see
   [all-files-acceptance-2026-12-15.md](all-files-acceptance-2026-12-15.md)).
@@ -75,7 +79,7 @@ Open PowerShell and run:
 
 ```powershell
 $env:DQIX_ROM = 'C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds'
-& 'C:\ci\artifacts\DQIXAssetExplorer-e0faa896b350.exe' -Workspace 'C:\Users\johnn\Desktop\v1-acceptance\a3-acceptance-2026-12-15\ws'
+& 'C:\ci\artifacts\DQIXAssetExplorer-4aeaaaf46111.exe' -Workspace 'C:\Users\johnn\Desktop\v1-acceptance\a3-acceptance-2026-12-15\ws'
 ```
 
 1. **Startup:** the main window opens with no error dialog. The status/workspace
