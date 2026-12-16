@@ -2,6 +2,7 @@
 
 Branch `v1/08-viewer-coverage-audit` at canonical `300922a` (release work paused per Jay).
 Machine-readable matrix: `docs/workbench/viewer-coverage-matrix-2026-12-16.csv`.
+Directive classification and five coverage measures from `v1/17-viewer-export-audit` are merged below and updated to the post-merge tree; detailed audit deliverables are `export-verification-2026-12-16.md`, `per-family-implementation-status-2026-12-16.md`, `missing-functionality-2026-12-16.md` and `prioritized-remaining-viewer-work-2026-12-16.md`.
 Inventory: `C:\Users\johnn\Desktop\v1-acceptance\a2-reconciliation-2026-12-15\inv-run1\universal-inventory.json`
 (SHA-256 `7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802`, 104,031 rows, same population as All Files).
 
@@ -65,6 +66,68 @@ families, `script` has 13 refused `p_50x.dat` rows and `unknown` has 607 unresol
 | unreferenced | 7,463 | no-viewer | None (inventory gap) | layer=gap, unreferenced ROM gaps | not a game asset; not previewable |
 
 Per-format rows are in the CSV (53 rows; sums match the 27 family totals). Family status in the table above is family-level; the CSV carries per-row status.
+
+## Directive support classification (post-merge, 2026-12-16)
+
+Labels follow the v1.0 directive: **Fully supported** (usable preview AND verified export), **Partially supported** (some function, important limits remain), **Export only** (reliable extract without integrated preview), **Unsupported** (no functional preview or export), **Unverified** (not enough test evidence). A parser alone is not full support.
+
+| Classification | Resource families | Rows | % of 104,031 census rows |
+| --- | ---: | ---: | ---: |
+| Fully supported | 1 | 1,495 | 1.437072% |
+| Partially supported | 17 | 88,966 | 85.518740% |
+| Export only | 1 | 303 | 0.291259% |
+| Unsupported | 7 | 7,658 | 7.361267% |
+| Unverified | 1 | 5,609 | 5.391662% |
+| **Total** | **27** | **104,031** | **100.000000%** |
+
+- **Fully supported:** `texture` (1,495 rows).
+- **Partially supported:** `sprite` 1,526; `minimap` 268; `model` 8,822; `text` 49,041; `animation` 15,065; `package` 8,193; `collision` 1,178; `map` 667; `font` 25; `movie` 6; `audio` 3; `cell` 138; `cell-animation` 108; `script` 1,068; `unknown` 1,111; `battle-action` 1,011; `event-script` 736.
+- **Export only:** `data-table` (303 rows).
+- **Unsupported:** `effect-table` 107; `screen-layer` 38; `sound-defines` 4; `minimap-manifest` 3; `code` 42; `rom-region` 1; `unreferenced` 7,463.
+- **Unverified:** `texture-member` (5,609 rows).
+- **Limits:** 104,031 is the census inventory, not 104,031 fully supported assets: only 1,495 rows (texture) meet the Fully supported test. `v1/17-viewer-export-audit` at audited head `24f2be7` classified 15 families / 87,219 rows as Partially supported and 9 families / 9,405 rows as Unsupported because the `battle-action` (1,011) and `event-script` (736) panels were still on pending branches. After merging `v1/15`, `v1/16` and `v1/16-viewer-wiring`, this merged classification moves those two families to Partially supported: 17 families / 88,966 rows partial, 7 families / 7,658 rows unsupported. `battle-action` still has no main-window route and `event-script` routes only to the header preview, so neither is fully hosted or exported.
+
+## Five coverage measures (v1/17 audit at audited head 24f2be7, with post-merge notes)
+
+Each measure stands alone. Do not combine these measures into one percentage.
+
+### Inventory coverage
+
+- **104,031 / 104,031 rows = 100.000000%** of the universal inventory census rows; 27 / 27 resource families present.
+- Inventory SHA-256: `7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802`. This says only that every census row is recorded, not that it is supported.
+
+### Extraction coverage
+
+- **104,031 / 104,031 census rows = 100.000000%** have reachable source bytes with SHA-256 verification.
+- All 8,193 / 8,193 package containers opened; 89,044 package members accounted for.
+- Extraction is a raw byte copy that preserves native asset identities/bytes; it is not converted preview/export.
+
+### Preview coverage (real-data evidence, not every row rendered)
+
+- **Full-resource-family preview proof: 3 resource families / 3,289 rows = 3.161558% of 104,031 rows** (texture 1,495; sprite 1,526; minimap 268). This is a recorded family-wide run measure, not a GUI visual pass and not the same as the stricter family status above: the ledger's proven family preview total is 2 families / 1,763 rows (texture + minimap), because sprite remains partial due to refused/missing rows.
+- **Sample/partial preview proof: 11 resource families / 83,246 rows = 80.020379% of 104,031 rows** (model 8,822; text 49,041; animation 15,065; package 8,193; collision 1,178; map 667; font 25; movie 6; audio 3; cell 138; cell-animation 108).
+- **Reachable real-data preview evidence total at audited head: 14 resource families / 86,535 rows = 83.181936%**. This is family-presence evidence; it does not mean every row in those families was individually previewed.
+- **Headless-only, not reachable in the main window at audited head: 2 resource families / 2,179 rows = 2.094568%** (script 1,068; unknown 1,111). Post-merge: `v1/16-viewer-wiring` routes `script` and `unknown` `.bats` rows from All Files to the Scripts tab (`DqixScriptPreviewPanel`); 607 `unknown` rows still have no reader; no GUI view was checked.
+- **No preview evidence at audited head: 11 resource families / 15,317 rows = 14.723496%** (texture-member 5,609; data-table 303; battle-action 1,011; event-script 736; effect-table 107; screen-layer 38; sound-defines 4; minimap-manifest 3; code 42; rom-region 1; unreferenced 7,463). Post-merge: `battle-action` has a merged headless panel that is not routed; `event-script` has a merged panel routed only to a header preview; current family-level ledger totals are proven 2/1,763, partial 17/94,307, no-viewer 8/7,961.
+- Check at audited head: 3,289 + 83,246 + 2,179 + 15,317 = 104,031 rows (3 + 11 + 2 + 11 = 27 families).
+- Non-gap view only (denominator 96,568 = 104,031 - 7,463 unreferenced rows): full-resource-family preview proof 3,289 / 96,568 = 3.405890%; reachable preview evidence 86,535 / 96,568 = 89.610430%. These are preview-only measures and do not claim full-row rendering.
+
+### Export coverage (converted/standard output, excluding raw extraction)
+
+- **Full-resource-family verified converted export: 1 resource family / 1,495 rows = 1.437072% of 104,031 rows** (texture; catalog run 2,226/2,226 PNG, 46,146 files; full inventory join closed).
+- **Sample/partial verified converted export: 11 resource families / 84,829 rows = 81.542040% of 104,031 rows** (sprite 1,526; model 8,822; animation 15,065; text 49,041; package 8,193; map 667; font 25; movie 6; audio 3; collision 1,178; data-table 303).
+- **Any verified converted export evidence: 12 resource families / 86,324 rows = 82.979112% of 104,031 rows.**
+- **No converted export evidence: 15 resource families / 17,707 rows = 17.020888% of 104,031 rows** (texture-member 5,609; minimap 268; cell 138; cell-animation 108; script 1,068; battle-action 1,011; event-script 736; unknown 1,111; effect-table 107; screen-layer 38; sound-defines 4; minimap-manifest 3; code 42; rom-region 1; unreferenced 7,463).
+- `data-table` is classified Export only: the CLI text exporter read 177/303 data-table occurrences and refused 126; it is not an integrated preview.
+- Raw package/member extraction is counted under extraction, not as a converted export.
+
+### Verification coverage (independent real-data check evidence)
+
+- **Any real-data verification evidence: 17 resource families / 89,017 rows = 85.567763% of 104,031 rows** (texture 1,495; sprite 1,526; minimap 268; model 8,822; text 49,041; animation 15,065; package 8,193; collision 1,178; map 667; font 25; movie 6; audio 3; cell 138; cell-animation 108; script 1,068; unknown 1,111; data-table 303).
+- **No independent verification evidence recorded: 10 resource families / 15,014 rows = 14.432237% of 104,031 rows.**
+- Verification means a real-data independent check was recorded: SHA/byte equality, CSV/JSON readback, PNG decode, glTF parse, FFmpeg decode exit 0, collision validation, or ROM re-read. It is family-presence evidence, not a claim that all 89,017 rows were verified individually.
+- Data-table verification belongs to the CLI exporter scope (303 occurrences walked; 177 read, 126 refused; 6,245 ROM rows re-read matched); it is not GUI verification.
+- External dependencies and evidence gaps from the v1/17 audit are recorded in `missing-functionality-2026-12-16.md` and `export-verification-2026-12-16.md`: FFmpeg 4.4+ (pinned SHA-256 `6e1e81c2a3968d6bc365a6ee2acd00578e8882751bd25b68ddbf13062b15d15d`), Apicula build 3d4e91e (pinned SHA-256 `b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8`), Windows/.NET Framework/PowerShell 5.1, and the user ROM. No GUI screen was viewed in the audit; preview evidence is headless output/log evidence. The scratch-workspace font checkpoint pin mismatch and startup-bound area-helper hash block are open defects/probe limits.
 
 ## Remaining no-viewer families
 
