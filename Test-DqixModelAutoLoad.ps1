@@ -29,16 +29,18 @@ if($NativeSmoke){
         $sha.Dispose()
         [void][IO.Directory]::CreateDirectory($cacheDirectory)
         $dll=Join-Path $cacheDirectory ('dqix-helpers-'+$key+'.dll')
+        $cacheWaitMs=180000
+        if($env:DQIX_COMPILE_CACHE_WAIT_MS -match '^\d+$'){$cacheWaitMs=[Math]::Min(3600000,[int]$env:DQIX_COMPILE_CACHE_WAIT_MS)}
         if(!(Test-Path -LiteralPath $dll -PathType Leaf)){
             $mutex=New-Object Threading.Mutex($false, ('Local\DqixCompileHelpers_'+$key.Substring(0,24)))
             $owned=$false
             try{
-                try{$owned=$mutex.WaitOne(180000)}catch [Threading.AbandonedMutexException]{$owned=$true}
-                if(!(Test-Path -LiteralPath $dll -PathType Leaf)){
+                try{$owned=$mutex.WaitOne($cacheWaitMs)}catch [Threading.AbandonedMutexException]{$owned=$true}
+                if($owned -and !(Test-Path -LiteralPath $dll -PathType Leaf)){
                     $tempDll=Join-Path $cacheDirectory ('dqix-helpers-'+$key+'.'+$PID+'.'+[guid]::NewGuid().ToString('N')+'.tmp.dll')
                     try{
                         Add-Type -Path $helperPaths -ReferencedAssemblies $refs -OutputAssembly $tempDll -OutputType Library -ErrorAction Stop
-                        [IO.File]::Move($tempDll,$dll)
+                        try{[IO.File]::Move($tempDll,$dll)}catch{if(!(Test-Path -LiteralPath $dll -PathType Leaf)){throw}}
                     }finally{
                         if(Test-Path -LiteralPath $tempDll){Remove-Item -LiteralPath $tempDll -Force -ErrorAction SilentlyContinue}
                     }
@@ -48,8 +50,12 @@ if($NativeSmoke){
                 $mutex.Dispose()
             }
         }
-        foreach($ref in $refs){ if(![IO.Path]::IsPathRooted($ref)){ Add-Type -AssemblyName $ref -ErrorAction SilentlyContinue } }
-        Add-Type -Path $dll -ErrorAction Stop
+        if(Test-Path -LiteralPath $dll -PathType Leaf){
+            foreach($ref in $refs){ if(![IO.Path]::IsPathRooted($ref)){ Add-Type -AssemblyName $ref -ErrorAction SilentlyContinue } }
+            Add-Type -Path $dll -ErrorAction Stop
+        }else{
+            Add-Type -Path $helperPaths -ReferencedAssemblies $refs
+        }
     }else{
         Add-Type -Path $helperPaths -ReferencedAssemblies $refs
     }

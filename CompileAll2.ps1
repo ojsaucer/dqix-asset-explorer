@@ -27,24 +27,36 @@ if (![String]::IsNullOrWhiteSpace($cacheDirectory)) {
     $sha.Dispose()
     [void][IO.Directory]::CreateDirectory($cacheDirectory)
     $dll=Join-Path $cacheDirectory ('dqix-helpers-' + $key + '.dll')
+    $cacheWaitMs = 180000
+    if ($env:DQIX_COMPILE_CACHE_WAIT_MS -match '^\d+$') { $cacheWaitMs = [Math]::Min(3600000, [int]$env:DQIX_COMPILE_CACHE_WAIT_MS) }
     if (!(Test-Path -LiteralPath $dll -PathType Leaf)) {
         $mutex=New-Object Threading.Mutex($false, ('Local\DqixCompileCache_' + $key.Substring(0,24)))
         $owned=$false
         try {
-            try { $owned=$mutex.WaitOne(180000) } catch [Threading.AbandonedMutexException] { $owned=$true }
-            if (!(Test-Path -LiteralPath $dll -PathType Leaf)) {
+            try { $owned=$mutex.WaitOne($cacheWaitMs) } catch [Threading.AbandonedMutexException] { $owned=$true }
+            if ($owned -and !(Test-Path -LiteralPath $dll -PathType Leaf)) {
                 $temp=Join-Path $cacheDirectory ('dqix-helpers-' + $key + '.' + $PID + '.' + [guid]::NewGuid().ToString('N') + '.tmp.dll')
                 try {
                     Add-Type -Path $paths -ReferencedAssemblies $referenced -OutputAssembly $temp -OutputType Library -ErrorAction Stop
-                    [IO.File]::Move($temp, $dll)
+                    try { [IO.File]::Move($temp, $dll) }
+                    catch { if (!(Test-Path -LiteralPath $dll -PathType Leaf)) { throw } }
                 } finally {
-                    if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
+                    for ($attempt = 0; $attempt -lt 3 -and (Test-Path -LiteralPath $temp); $attempt++) {
+                        try { Remove-Item -LiteralPath $temp -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 50 }
+                    }
                 }
             }
         } finally {
             if ($owned) { try { $mutex.ReleaseMutex() } catch { } }
             $mutex.Dispose()
         }
+    }
+    if (!(Test-Path -LiteralPath $dll -PathType Leaf)) {
+        # The lock was not acquired inside the bounded wait. Compile only in memory so this
+        # process cannot write a partial or racing cache file; the gate removes its own folder.
+        Add-Type -Path $paths -ReferencedAssemblies $referenced -ErrorAction Stop
+        Write-Host 'compile ok'
+        return
     }
     foreach ($reference in $referenced) { if (![IO.Path]::IsPathRooted($reference)) { Add-Type -AssemblyName $reference -ErrorAction SilentlyContinue } }
     Add-Type -Path $dll -ErrorAction Stop
