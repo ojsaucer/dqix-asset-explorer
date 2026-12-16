@@ -29,11 +29,14 @@ the key, so an old DLL is never loaded for changed sources.
 `Test-DqixPublicReadiness.ps1` creates a fresh folder
 `%TEMP%\dqix-gate-compile-<guid>`, sets `DQIX_COMPILE_CACHE` for every suite
 child process, restores the previous value when the gate ends, and removes the
-folder. The default `-Workers` value is `1`. A caller can also set
+folder. The default `-Workers` value is up to 4 (half the logical CPUs, capped at 4;
+12 logical CPUs -> 4). Focus-sensitive suites (`Test-DqixKeyboardEditing.ps1` and
+`Test-DqixResearchGuidance.ps1`) run alone. A caller can also set
 `DQIX_COMPILE_CACHE` by hand to keep one cache across separate local suite runs.
 
 The gate prints `GATE-METRIC|workers|<n>` in its output. Source: commit `5b7d143`,
-`Test-DqixPublicReadiness.ps1`, `CompileAll2.ps1`.
+`Test-DqixPublicReadiness.ps1`, `CompileAll2.ps1`. The default worker count and
+suite order changed on 2026-12-16; see `pipeline-speed-2026-12-16.md`.
 
 ## Measured effect
 

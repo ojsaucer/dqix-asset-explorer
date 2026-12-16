@@ -5,9 +5,9 @@ ROM-free Windows regression gate; each suite runs in a fresh PowerShell process.
 param(
     # A suite that never returns is a failed gate, not a reason to wait forever.
     [ValidateRange(1, 240)][int]$SuiteTimeoutMinutes = 20,
-    # Suites are independent child processes. 4 workers is safe on a 6-core/12-thread,
-    # 16 GB development machine; set 1 to run the old one-at-a-time order.
-    [ValidateRange(1, 16)][int]$Workers = 1,
+    # Suites are independent child processes. Default to up to 4 workers and leave at least
+    # half the logical CPUs free: 12 logical CPUs -> 4 workers. Set 1 for the old serial order.
+    [ValidateRange(1, 16)][int]$Workers = [int][Math]::Max(1, [Math]::Min(4, [Math]::Floor([Environment]::ProcessorCount / 2))),
     # Optional JUnit XML path written from the same suite results. CI sets dist\gate-junit.xml so
     # GitLab shows one test case per suite; GitLab does not read plain text gate-summary.txt.
     [string]$JunitPath = ''
@@ -17,14 +17,55 @@ $ErrorActionPreference='Stop'
 $gateClock=[Diagnostics.Stopwatch]::StartNew()
 $gateStarted=(Get-Date).ToString('o')
 $suites=@(
+    # Focus-sensitive suites run alone (see $exclusiveSuites) and warm the helper cache first.
+    @{File='Test-DqixKeyboardEditing.ps1';Args=@()},
+    @{File='Test-DqixResearchGuidance.ps1';Args=@()},
+    # Longest suites first so the worker pool has no long tail.
+    @{File='Test-DqixPreparationCleanup.ps1';Args=@()},
+    @{File='Test-DqixRomCheckpoint.ps1';Args=@()},
+    @{File='Test-DqixSymbols.ps1';Args=@()},
+    @{File='Test-DqixExportThroughput.ps1';Args=@()},
+    @{File='Test-DqixBundleReadiness.ps1';Args=@()},
+    @{File='Test-DqixViewerCheckpoint.ps1';Args=@()},
+    @{File='Test-DqixNavigationDpi.ps1';Args=@()},
+    @{File='Test-DqixAllFilesBrowser.ps1';Args=@()},
+    @{File='Test-DqixModelViewportResize.ps1';Args=@()},
+    @{File='Test-DqixMapAreaAutoSelect.ps1';Args=@()},
+    @{File='Test-DqixModelAutoLoad.ps1';Args=@()},
+    @{File='Test-DqixReleaseSafety.ps1';Args=@()},
+    @{File='Test-DqixEndToEndWorkflow.ps1';Args=@()},
+    @{File='Test-DqixModelThumbnails.ps1';Args=@()},
+    @{File='Test-DqixPreviewBackground.ps1';Args=@()},
+    @{File='Test-DqixViewerResearchSelection.ps1';Args=@()},
+    @{File='Test-DqixTextureLibrary.ps1';Args=@()},
+    @{File='Test-DqixPackagedStartup.ps1';Args=@()},
+    @{File='Test-DqixAllFilesPage.ps1';Args=@()},
+    @{File='Test-DqixDurableJson.ps1';Args=@()},
+    @{File='Test-DqixSecondPersonReviewPacket.ps1';Args=@()},
+    @{File='Test-DqixResourceAccess.ps1';Args=@()},
+    @{File='Test-DqixProjectReconnect.ps1';Args=@()},
+    @{File='Test-DqixFontMasks.ps1';Args=@()},
+    @{File='Test-DqixDarkMode.ps1';Args=@()},
+    @{File='Test-DqixRomSymbols.ps1';Args=@()},
+    @{File='Test-DqixSchemaMigration.ps1';Args=@()},
+    @{File='Test-DqixSymbolNativeAudit.ps1';Args=@()},
+    @{File='Test-DqixExternalDriveSimulation.ps1';Args=@()},
+    @{File='Test-DqixLockConcurrency.ps1';Args=@()},
     @{File='Test-DqixExportDestination.ps1';Args=@()},
+    @{File='Test-DqixOptionalFonts.ps1';Args=@()},
+    @{File='Test-DqixSpriteIdentity.ps1';Args=@()},
+    @{File='Test-DqixViewerShellBinding.ps1';Args=@()},
+    @{File='Test-DqixModelValidation.ps1';Args=@()},
+    @{File='Test-DqixExternalPathBundle.ps1';Args=@()},
+    @{File='Test-DqixTextureGapAnalysis.ps1';Args=@()},
+    @{File='Test-DqixResearchReviewCorrections.ps1';Args=@()},
+    # Remaining suites keep their original order.
     @{File='Test-DqixHelperDrift.ps1';Args=@()},
     @{File='Test-DqixGameplayData.ps1';Args=@()},
     @{File='Test-DqixFontSealedExport.ps1';Args=@()},
     @{File='Test-DqixSdatSampleDecode.ps1';Args=@()},
     @{File='Test-DqixSseqRender.ps1';Args=@()},
     @{File='Test-DqixMapGeometryContract.ps1';Args=@()},
-    @{File='Test-DqixMapAreaAutoSelect.ps1';Args=@()},
     @{File='Test-DqixNsbcaClipExport.ps1';Args=@()},
     @{File='Test-DqixPackageMemberExtract.ps1';Args=@()},
     @{File='Test-DqixWorkers.ps1';Args=@()},
@@ -34,7 +75,6 @@ $suites=@(
     @{File='Test-DqixPreparationContracts.ps1';Args=@()},
     @{File='Test-DqixPreparationIncremental.ps1';Args=@()},
     @{File='Test-DqixPreparationRecovery.ps1';Args=@()},
-    @{File='Test-DqixPreparationCleanup.ps1';Args=@()},
     @{File='Test-DqixGp2Extractor.ps1';Args=@()},
     @{File='Test-DqixGpcVerifier.ps1';Args=@()},
     @{File='Test-DqixAudioBrowser.ps1';Args=@()},
@@ -43,48 +83,31 @@ $suites=@(
     @{File='Test-DqixAssetCoverageContracts.ps1';Args=@()},
     @{File='Test-DqixBrowserShellModel.ps1';Args=@()},
     @{File='Test-DqixPlayerAnimationSampler.ps1';Args=@()},
-    @{File='Test-DqixViewerShellBinding.ps1';Args=@()},
     @{File='Test-DqixAssetCapabilityAdapter.ps1';Args=@()},
     @{File='Test-DqixAssetCapabilityShellBinding.ps1';Args=@()},
     @{File='Test-DqixAssetCoverageMatrix.ps1';Args=@()},
-    @{File='Test-DqixDurableJson.ps1';Args=@()},
-    @{File='Test-DqixLockConcurrency.ps1';Args=@()},
-    @{File='Test-DqixSchemaMigration.ps1';Args=@()},
     @{File='Test-DqixGraphicsAdmission.ps1';Args=@()},
     @{File='Test-DqixAssetCoverageSchemas.ps1';Args=@()},
     @{File='Test-DqixCandidateContext.ps1';Args=@()},
     @{File='Test-DqixCandidatePerformanceContract.ps1';Args=@()},
-    @{File='Test-DqixPreviewBackground.ps1';Args=@()},
     @{File='Test-DqixDecompReference.ps1';Args=@()},
     @{File='Test-DqixDecompUpstreamFormats.ps1';Args=@()},
     @{File='Test-DqixDependenciesDefaults.ps1';Args=@()},
     @{File='Test-DqixDiagnostics.ps1';Args=@()},
-    @{File='Test-DqixEndToEndWorkflow.ps1';Args=@()},
     @{File='Test-DqixEquipmentInventoryJson.ps1';Args=@()},
     @{File='Test-DqixEquipmentInventoryModel.ps1';Args=@()},
     @{File='Test-DqixExplicitMeshProvider.ps1';Args=@()},
-    @{File='Test-DqixExternalDriveSimulation.ps1';Args=@()},
-    @{File='Test-DqixExternalPathBundle.ps1';Args=@()},
     @{File='Test-DqixLanguageEvidence.ps1';Args=@()},
     @{File='Test-DqixLibraryPipeline.ps1';Args=@()},
-    @{File='Test-DqixModelValidation.ps1';Args=@()},
-    @{File='Test-DqixModelViewportResize.ps1';Args=@()},
     @{File='Test-DqixMonsterAnimationSweep.ps1';Args=@()},
     @{File='Test-DqixMonsterNamingPilot.ps1';Args=@()},
     @{File='Test-DqixMonsterRelationshipProvider.ps1';Args=@()},
-    @{File='Test-DqixDarkMode.ps1';Args=@()},
-    @{File='Test-DqixKeyboardEditing.ps1';Args=@()},
-    @{File='Test-DqixNavigationDpi.ps1';Args=@()},
     @{File='Test-DqixObg.ps1';Args=@()},
     @{File='Test-DqixOverlayEvidence.ps1';Args=@()},
-    @{File='Test-DqixPackagedStartup.ps1';Args=@()},
     @{File='Test-DqixPlayerAnimationCapture.ps1';Args=@()},
     @{File='Test-DqixPlayerCompatibilityReport.ps1';Args=@()},
     @{File='Test-DqixPlayerModelContextResolver.ps1';Args=@()},
     @{File='Test-DqixPlayerPreviewComposition.ps1';Args=@()},
-    @{File='Test-DqixModelAutoLoad.ps1';Args=@()},
-    @{File='Test-DqixModelThumbnails.ps1';Args=@()},
-    @{File='Test-DqixOptionalFonts.ps1';Args=@()},
     @{File='Test-DqixPlayerPreviewIntegratedContract.ps1';Args=@()},
     @{File='Test-DqixPlayerPreviewRealSample.ps1';Args=@()},
     @{File='Test-DqixPlayerPreviewRenderAdapter.ps1';Args=@()},
@@ -94,32 +117,20 @@ $suites=@(
     @{File='Test-DqixPlayerPreviewUiContract.ps1';Args=@()},
     @{File='Test-DqixPlayerPreviewWorkspaceInventory.ps1';Args=@()},
     @{File='Test-DqixPreparationCache.ps1';Args=@()},
-    @{File='Test-DqixProjectReconnect.ps1';Args=@()},
     @{File='Test-DqixRelocationSimulation.ps1';Args=@()},
     @{File='Test-DqixRepairRestorePathLength.ps1';Args=@()},
-    @{File='Test-DqixResearchGuidance.ps1';Args=@()},
-    @{File='Test-DqixResearchReviewCorrections.ps1';Args=@()},
     @{File='Test-DqixResearchStore.ps1';Args=@()},
     @{File='Test-DqixResearchWindow.ps1';Args=@()},
     @{File='Test-DqixResearchWorkflow.ps1';Args=@()},
-    @{File='Test-DqixSecondPersonReviewPacket.ps1';Args=@()},
     @{File='Test-DqixSkeletonAttachmentPromotion.ps1';Args=@()},
     @{File='Test-DqixRawNitroNames.ps1';Args=@()},
-    @{File='Test-DqixSymbolNativeAudit.ps1';Args=@()},
     @{File='Test-DqixTextureCoverage.ps1';Args=@()},
     @{File='Test-DqixTextureEvidence.ps1';Args=@()},
-    @{File='Test-DqixTextureLibrary.ps1';Args=@()},
-    @{File='Test-DqixTextureGapAnalysis.ps1';Args=@()},
     @{File='Test-DqixTransactionPathBudget.ps1';Args=@()},
     @{File='Test-DqixVerifiedLeaf.ps1';Args=@()},
-    @{File='Test-DqixViewerCheckpoint.ps1';Args=@()},
-    @{File='Test-DqixViewerResearchSelection.ps1';Args=@()},
     @{File='Test-DqixWorkbenchIntegration.ps1';Args=@()},
-    @{File='Test-DqixAllFilesBrowser.ps1';Args=@()},
     @{File='Test-DqixNarc.ps1';Args=@()},
     @{File='Test-DqixTextureExportIdentity.ps1';Args=@()},
-    @{File='Test-DqixSpriteIdentity.ps1';Args=@()},
-    @{File='Test-DqixExportThroughput.ps1';Args=@()},
     @{File='Test-DqixOwnerBundle.ps1';Args=@()},
     @{File='Test-DqixOwnerBundleCollection.ps1';Args=@()},
     @{File='Test-DqixRomInventoryReconciliation.ps1';Args=@()},
@@ -130,13 +141,10 @@ $suites=@(
     @{File='Test-DqixGraphicsFidelityInventory.ps1';Args=@()},
     @{File='Test-DqixExtensionBreakdown.ps1';Args=@()},
     @{File='Test-DqixUnknownQueue.ps1';Args=@()},
-    @{File='Test-DqixBundleReadiness.ps1';Args=@()},
     @{File='Test-DqixValidationProcess.ps1';Args=@()},
     @{File='Test-DqixFileOwnership.ps1';Args=@()},
     @{File='Test-DqixBuildIdentity.ps1';Args=@()},
     @{File='Test-DqixRowOwnership.ps1';Args=@()},
-    @{File='Test-DqixReleaseSafety.ps1';Args=@()},
-    @{File='Test-DqixRomCheckpoint.ps1';Args=@()},
     @{File='Test-DqixPreviewExportGuards.ps1';Args=@()},
     @{File='Test-DqixPreviewExport.ps1';Args=@()},
     @{File='Test-DqixAnimatedExport.ps1';Args=@()},
@@ -147,16 +155,14 @@ $suites=@(
     @{File='Test-DqixValidationSnapshot.ps1';Args=@()},
     @{File='Test-DqixTextureRoundTrip.ps1';Args=@('-SyntheticOnly')},
     @{File='Test-DqixAreaScenes.ps1';Args=@('-SkipRealAreas','-SkipUI')},
-    @{File='Test-DqixSymbols.ps1';Args=@()},
-    @{File='Test-DqixFontMasks.ps1';Args=@()},
-    @{File='Test-DqixRomSymbols.ps1';Args=@()},
     @{File='Test-DqixResourcePackages.ps1';Args=@()},
     @{File='Test-DqixUniversalInventory.ps1';Args=@()},
-    @{File='Test-DqixResourceAccess.ps1';Args=@()},
-    @{File='Test-DqixAllFilesPage.ps1';Args=@()},
     @{File='tests/audio/Test-DqixSoundEffectAudit.ps1';Args=@()},
     @{File='Test-DqixTestRegistry.ps1';Args=@()}
 )
+# These suites assert that their own window owns keyboard focus. A second suite that shows a
+# window at the same time can take focus away, so the gate runs each one alone.
+$exclusiveSuites = @('Test-DqixKeyboardEditing.ps1','Test-DqixResearchGuidance.ps1')
 # Suites own their lifecycle; their stdin must never be an interactive console,
 # so a stray read returns EOF instead of blocking the whole gate.
 # A suite that skips a case still exits 0, so a gate pass alone does not say the case ran. Every
@@ -273,8 +279,15 @@ $stopLaunching = $false
 $gateError = $null
 try {
     while ($nextPrint -lt $suites.Count) {
-        while (!$stopLaunching -and $active.Count -lt $Workers -and $nextLaunch -lt $suites.Count) {
+        while (!$stopLaunching -and $nextLaunch -lt $suites.Count) {
             $suite = $suites[$nextLaunch]
+            $exclusive = $exclusiveSuites -contains $suite.File
+            $activeExclusive = $false
+            foreach ($job in $active) { if ($exclusiveSuites -contains $job.File) { $activeExclusive = $true; break } }
+            if ($activeExclusive) { break }
+            if ($exclusive) {
+                if ($active.Count -gt 0) { break }
+            } elseif ($active.Count -ge $Workers) { break }
             $command = '-NoProfile -STA -ExecutionPolicy Bypass -File "' + (Join-Path $PSScriptRoot $suite.File) + '"'
             foreach ($argument in @($suite.Args)) { if ($argument) { $command += ' ' + $argument } }
             $wallClock = [Diagnostics.Stopwatch]::StartNew()
@@ -351,7 +364,7 @@ try {
     $gateError = $_
 } finally {
     foreach ($job in $active) {
-        try { if (!$job.Process.HasExited) { $job.Process.Kill() } } catch { }
+        try { if (!$job.Process.HasExited) { $job.Process.Kill(); [void]$job.Process.WaitForExit(5000) } } catch { }
         try { $job.Process.Dispose() } catch { }
     }
     if ($null -eq $previousCompileCache) { Remove-Item Env:DQIX_COMPILE_CACHE -ErrorAction SilentlyContinue } else { $env:DQIX_COMPILE_CACHE = $previousCompileCache }
