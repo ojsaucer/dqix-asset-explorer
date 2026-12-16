@@ -586,10 +586,11 @@ been checked. Earlier sections remain as the 12:48 record.
   complete sequence each.
 - `v1/20-host-battle-and-event-viewers` `f35dca9` merged as `76280f8`.
   Battle actions and Event scripts panels are hosted in the main window; matrix
-  rows updated, routing totals verified as **88,928 viewer targets** (85.48%
-  all / 92.09% non-gap) and **15,103 named no-panel** in the routing, broken
-  association and audit docs. Audit/routing/broken-association docs auto-merged
-  with the new totals.
+  rows updated, routing totals recorded then; section 15 updates them to
+  **88,932 viewer targets** (85.49% of all 104,031 rows; 92.09% of non-gap
+  96,568 rows) and **15,099 named no-panel** (14.51% of all 104,031 rows;
+  7.91% of non-gap 96,568 rows). Audit/routing/broken-association docs
+  auto-merged; sections 14.x are superseded by section 15 where status differs.
 - Follow-up commit `fcf8ad4`: fixed the host branch's missed zero-argument
   `StageExternalMember()` call at `DqixTextureViewer.cs:3109` to pass
   `library`; refreshed `tests/workbench/helper-port-drift.json` from
@@ -667,3 +668,144 @@ been checked. Earlier sections remain as the 12:48 record.
   14 skip report(s)`. Skip reports are not passes.
 - The Scripts host-label matrix cleanup is in this final ledger commit; the
   final ledger-only commit's pipeline result is recorded in the final report.
+
+## 15. Round 5: v1/21 merges, reconciled coverage docs and release gate now
+
+This section supersedes earlier status notes that say the v1/21 branches are
+in flight or that the coverage docs still show older totals.
+
+### 15.1 Pipeline `3210201030` on `c5e1a4f`
+
+- **GREEN**. All required jobs passed: `docs:check` 18.616722 s;
+  `smoke:runner` 15.2897172 s; `validate:repository` 24.212885 s;
+  `build:desktop` 38.1704163 s; `test:rom-free-gate` 444.1943481 s. Gate log
+  `dqix-pipeline-gate-1c5d77d47e884c388438cfacb0bffa40.log`: 139 suites ran,
+  0 failures, 14 skip reports from 13 suites, `GATE-END` internal total
+  418,082 ms (15:43:03 local), PASS all 139 ROM-free readiness suites with 14
+  skip report(s). Skip reports are not passes.
+
+### 15.2 Merges, conflicts and docs reconciliation
+
+- `v1/21-export-defects-and-next-family` `84a41446a678b922c44408b1cf14a2f683e4d223`
+  (base `4355eeb`, already merged) merged as
+  `67795a0313f499b546884aef76a447bcbd745a4b`. Scope: font full export
+  (539 entries; 537 PNG masks, 2 metadata-only); data-table export 303
+  attempted / 219 pass / 84 named refusals / 0 fail; model 8,822 attempted /
+  8,821 pass / 1 named refusal. Conflicts: coverage matrix and closeout.
+  Resolution: newest Agent 2 evidence/gaps for font, model and data-table;
+  kept Agent 1 routing host labels; kept both closeout caveats (GUI visual
+  review not performed; `Test-DqixSpritePreview` blocked by external
+  `Sprites.md`).
+- `v1/21-no-panel-evidence-audit` `190c2657324563d3ddb430cc440a11f785835767`
+  (base `f35dca9`, already merged) merged as
+  `a3fec0cdfc9aaac406afeb69846f38ac862479db` (amended). Scope: four
+  `unknown/unknown` `pack_lv5` fi/fd font-bank rows (`fi_s7.bin`, `fd_s7.bin`,
+  `fi_me.bin`, `fd_me.bin`) route to `Game fonts`; new
+  `all-files-no-panel-audit-2026-12-16.md`; routing totals update. Only
+  conflict: `tests/workbench/helper-port-drift.json`. Resolution: regenerated
+  with `Test-DqixHelperDrift.ps1 -EmitBaseline`: TextureViewer 5,804 changed
+  lines / 258 hunks / SHA
+  `86ec979838dc1d3103159f219e1ab19e1e555b94b4faefd1904917c3508ab1c2`.
+- Docs reconciliation commit `2b527369d424c57ec9d815606e7da8d9770f1b4f`:
+  one consistent set of numbers across
+  `viewer-coverage-matrix-2026-12-16.csv`,
+  `viewer-export-closeout-2026-12-16.md`,
+  `export-full-row-verification-2026-12-16.md`,
+  `all-files-broken-viewer-associations-2026-12-16.md/.csv`,
+  `all-files-routing-audit-2026-12-16.md`,
+  `viewer-coverage-audit-2026-12-16.md` and
+  `all-files-no-panel-audit-2026-12-16.md`. Routing totals from Agent 1:
+  **88,932 viewer targets** (85.49% of all 104,031 rows; 92.09% of non-gap
+  96,568 rows) and **15,099 named no-panel outcomes** (14.51% of all 104,031
+  rows; 7.91% of non-gap 96,568 rows), 14 viewer targets, 0 empty outcomes.
+  Export totals from Agent 2: 19 families / 89,956 rows = 86.470379% of all
+  104,031 rows with any verified converted export evidence; 8 families /
+  6,328 rows = 6.082802% of all 104,031 rows full-resource-family verified
+  converted export; 4 families / 3,295 rows = 3.167325% of all 104,031 rows
+  fully supported; 8 families / 14,075 rows = 13.529621% of all 104,031 rows
+  no converted export evidence. Font preview 25/25; font full export 539
+  entries; data-table 219/303 pass (84 named refusals); model 8,821/8,822
+  pass (1 named refusal). Stale `.mes` open/misroute text removed (All Files
+  routes `.mes` to `Fonts`); stale 607/3-of-25 rows updated; every percentage
+  names its denominator.
+- Not merged, still in flight: `v1/22-export-refusal-review-and-gate-evidence`
+  (Agent 2; GitLab tip `c23ac963d793ef81481ff99bbfa81aaf2a81d91c`),
+  `v1/22-navigation-gate-evidence` (Agent 1; no remote tip found at check),
+  `v1/19-acceptance-readiness` (A4; GitLab tip
+  `1246cfa5098679736755680ba7ba6fb0335bdcee`). Do not merge until the next
+  instruction.
+
+### 15.3 Focused checks on the merged tree
+
+| Check | Result | Measured |
+| --- | --- | --- |
+| Pinned SDK build `C:\Users\johnn\AppData\Local\dotnet10\dotnet.exe build src/DqixDesktop/DqixDesktop.csproj -c Release -r win-x64` | PASS exit 0 | 0 errors, 11 warnings; 26,811 ms |
+| `Test-DqixAllFilesPage.ps1` | PASS exit 0 | 323 checks; 24,345 ms |
+| `Test-DqixAllFilesBrowser.ps1` | PASS exit 0 | 213 assertions; 37,211 ms |
+| `Test-DqixNavigationDpi.ps1` | PASS exit 0 | 25 assertions; 48,839 ms |
+| `Test-DqixGameplayData.ps1` | PASS exit 0 | 38 checks; 10,316 ms |
+| `Test-DqixTestRegistry.ps1` | PASS exit 0 | 2,973 checks; 8,217 ms |
+| `Test-DqixHelperDrift.ps1` | PASS exit 0 | 18 checks; TextureViewer 5,804 lines / 258 hunks / `86ec9798...` matches; 11,522 ms |
+| `ci/Run-DqixPipeline.ps1 -Stage docs` | PASS exit 0 | 379 tracked markdown files; 7,005 ms |
+| `git diff --check` | clean | exit 0 |
+
+No exe build/package, no `accept:release`, no tag move, no workspace or
+artifact deletion, and no GUI screen viewed.
+
+### 15.4 Release gate now
+
+| # | Gate box | Now | Evidence that exists | Still missing |
+| ---: | --- | --- | --- | --- |
+| 1 | Complete inventory accounting traceable | MET (accounting only) | 104,031/104,031 rows traceable to `universal-inventory.json` SHA `7087e312...`; 27/27 families; matrix 53 rows = 104,031; routing CSV 54 outcome rows = 104,031. | Nothing for accounting; this is not a support claim. |
+| 2 | Every entry documented routing outcome | MET (routing only) | v1/21 route audit covers all 104,031 rows: 88,932 viewer targets (85.49% of all 104,031 rows; 92.09% of non-gap 96,568 rows), 15,099 named no-panel (14.51% of all 104,031 rows; 7.91% of non-gap 96,568 rows), 14 viewer targets, 0 empty outcomes. | Routing outcome is not viewer loading or preview proof. |
+| 3 | All 27 families evidence-backed classification | PARTIAL | Matrix/audit cover 27/27 families; closeout: 4 families / 3,295 rows = 3.167325% of all 104,031 rows fully supported, 19 families / 89,956 rows = 86.470379% of all 104,031 rows any converted export, 8 families / 6,328 rows = 6.082802% full-resource-family export. | Directive Export only / Unsupported / Unverified split with export verdict is not applied to all 27 families in one table; no-viewer families need final labels. |
+| 4 | Claimed viewers verified preview | NOT MET | Matrix: 2 proven / 17 partial / 8 no-viewer families. Preview measures: 6 families / 3,428 rows = 3.295172% of all 104,031 rows full-family proof; 8 families / 83,107 rows = 79.886765% of all 104,031 rows partial/sample; 4 families / 3,926 rows = 3.773875% of all 104,031 rows headless-only; 9 families / 13,570 rows = 13.044189% of all 104,031 rows no preview evidence. | No real-window GUI verification of new/reworked panels (Game fonts route, Battle actions, Event scripts, export button/All Files paths); whole-family preview still missing for partial/no-viewer families; 14 skip reports remain (skips are not passes). |
+| 5 | Claimed exports tested | PARTIAL | 8 families / 6,328 rows = 6.082802% of all 104,031 rows full-resource-family converted export; 19 families / 89,956 rows = 86.470379% of all 104,031 rows any verified converted export; full-row runs: animation 15,046/15,065 (19 named refusals), cell 128/138 (10), cell-animation 108/108 first sequence, script 1,055/1,068 (13 DAT), movie MP4 6/6, audio 3/3 archives one sequence each, font 539 entries, data-table 219/303 (84 refusals), model 8,821/8,822 (1 refusal); 0 fail in full-row runs. | 8 families / 14,075 rows = 13.529621% of all 104,031 rows have no converted export evidence; audio all 1,982 sequences not rendered; cell-animation extra sequences in 14 rows not exported; named refusals remain; export buttons/All Files export paths still need v1/06 wiring. |
+| 6 | No critical navigation defects | NOT VERIFIED | Routing gate passes 53 matrix rows / 27 families / 28 inventory families; association audits fixed texture/sprite/map/cell joins and hosted battle/event tabs; v1/21 font-bank route headless-proved; all 104,031 rows have a named outcome. | No real-window or clean-room navigation acceptance on current head; animation still routes 15,065 rows to Models (`AnimationsPage` not invoked); no GUI click-through of tabs/routes. |
+| 7 | No unresolved critical regressions | PARTIAL | Pipeline `3210201030` on `c5e1a4f` GREEN (139 suites, 0 failures, 14 skip reports). Pipeline `3210254763` on content head `2b52736` failed in `test:rom-free-gate` (627.46 s) at suite 49 in existing `Test-DqixWorkers.ps1` check "a cancelled load shows no new rows" (cancel raced with the 600-file async walk); local `Test-DqixWorkers.ps1` rerun passed 3/3 in 12.6-15.0 s. Focused suites 323/213/25/38/2,973/18 pass; docs stage 379 files pass; drift baseline refreshed. | Real-window and clean-room Windows acceptance not run on current head; 14 skip reports; final ledger-only commit pipeline pending at writing. |
+| 8 | GitLab CI required release jobs pass | NOT MET for content head | Pipeline `3210254763` on `2b52736`: `docs:check` 49.902772 s, `smoke:runner` 23.8369989 s, `validate:repository` 50.7898103 s and `build:desktop` 52.0770408 s passed; `test:rom-free-gate` failed after 49 suites in existing `Test-DqixWorkers.ps1` (timing race in cancel check; local rerun 3/3 pass). | Fresh pipeline for the final ledger-only head must pass; `accept:release` and optional package not run. |
+| 9 | Portable exe builds | NOT MET | Pinned SDK Release build compiles the desktop project (0 errors, 11 warnings); latest portable exe remains old `6b50b5e5dd60`. | No fresh portable exe/package build on the consolidated head; needs Jay authorization at release gate. |
+| 10 | Clean-environment Windows acceptance passes | NOT MET | Old clean-room headless steps 0-7 and 9 passed only on old `6b50b5e5dd60`; step 8 NOT TESTED. | Fresh portable exe, clean-room run on current head, step 8, and full Windows acceptance are missing. |
+| 11 | Install and first-launch instructions complete | NOT VERIFIED | Existing release/install docs predate consolidation; A4 standalone acceptance plan lists remaining steps. | Re-audit and update install and first-launch instructions against the fresh portable exe. |
+| 12 | Final coverage report and release notes published | NOT MET | Matrix, routing, broken-association, no-panel, closeout, verification and this ledger exist with reconciled totals. | Final published coverage report and updated release notes for the consolidated head; no release declaration. |
+
+Remaining gaps and owners:
+- Real-window look of the Game fonts route, Battle actions and Event scripts tabs,
+export button/All Files paths, and font/model preview: owner Jay for the window
+acceptance look; Agent 1/Agent 2 for fixes found.
+- Fresh portable exe build for acceptance: owner Jay (only when Jay asks or at
+the release gate); not done this round.
+- Stale `dqix-ws-nops2` re-preparation: owner workspace preparation (Agent 1/2);
+consistent read-only evidence used `ws-a2`.
+- `Test-DqixSpritePreview` external input `Sprites.md`: owner Agent 1.
+- Remaining named refusals/limits: export animation 19 (14 BTA0, 5 BTP0), cell
+10 (5 affine, 5 empty static cell 0), script 13 DAT, data-table 84, model 1;
+cell-animation extra sequences in 14 rows; association texture 7,069 and
+sprite 116; audio one sequence per archive with playback proof only on
+`bgm.sdat`: owner Agent 2 (export) and Agent 1 (routing/association).
+- In-flight branches were not merged: `v1/22-export-refusal-review-and-gate-evidence`
+(Agent 2, `c23ac963...`), `v1/22-navigation-gate-evidence` (Agent 1, no remote
+tip found), `v1/19-acceptance-readiness` (A4, `1246cfa5...`). Do not merge
+until the next instruction.
+
+### 15.5 Push, tag, disk and pipeline on the new head
+
+- Content/docs head `2b527369d424c57ec9d815606e7da8d9770f1b4f` was pushed to
+  both `origin` and `gitlab-dqix` `release/v1.0-integration`; both remotes
+  were verified at that commit before the final ledger commit.
+- Pipeline `3210254763` on `2b52736`: **FAILED** in required job
+  `test:rom-free-gate` after 49 suites (627.4639522 s). `docs:check`
+  49.902772 s, `smoke:runner` 23.8369989 s, `validate:repository`
+  50.7898103 s and `build:desktop` 52.0770408 s passed. Gate log
+  `dqix-pipeline-gate-07e6f39f12114060becd642136669bd7.log` stopped at
+  `Test-DqixWorkers.ps1` check "a cancelled load shows no new rows": the
+  cancel call raced with the worker completing the 600-file async walk. The
+  test and worker code are unchanged by this merge (`git diff c5e1a4f..HEAD`
+  touches no worker/browser code). Local `Test-DqixWorkers.ps1` passed 3/3
+  runs (12,611 / 12,599 / 15,029 ms).
+- Final ledger commit (this commit) pushed to both remotes; its ledger-only
+  pipeline result is recorded in the final report.
+- Tag `v1.0.0` unchanged at `300922a95bf6c06fef98cc9d18eb8633ba53775c`; no
+  exe build/package, no `accept:release`, no deletions.
+- C: free space 14 GB (98% used) at commit (15 GB / 97% at round start); no
+  workspace, run, source or artifact data was deleted. Watch C: free space.
