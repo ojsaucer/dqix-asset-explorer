@@ -99,10 +99,8 @@ The remaining 607 `unknown` rows: 259 `.svn-base` version-control metadata (not 
 Updated `docs/workbench/viewer-coverage-matrix-2026-12-16.csv` and
 `docs/workbench/viewer-coverage-audit-2026-12-16.md`:
 
-- Proven: **2 families / 1,763 rows = 1.69% of 104,031 / 1.83% of 96,568 non-gap rows**.
-- Partial: **15 families / 92,560 rows = 88.97% all / 95.85% non-gap**.
-- No-viewer: **10 families / 9,708 rows = 9.33% all / 2.32% non-gap** (includes `unreferenced`
-  7,463 gap rows that are not game assets).
+- Family-level counts (one status per family) after merging the battle-action and event-script viewer panels: Proven **2 families / 1,763 rows = 1.69% of 104,031 / 1.83% of 96,568 non-gap rows**; Partial **17 families / 94,307 rows = 90.65% all / 97.66% non-gap**; No-viewer **8 families / 7,961 rows = 7.65% all / 0.52% non-gap** (includes `unreferenced` 7,463 gap rows that are not game assets).
+- Row-level CSV sum (different from family-level because of mixed-status families): Proven **1,763 rows**; Partial **93,687 rows**; No-viewer **8,581 rows**. The 620-row difference is exactly the 13 refused `script`/DAT rows and the 607 unresolved `unknown` rows. Both levels total 104,031 rows. See the reconciliation table in `viewer-coverage-audit-2026-12-16.md`.
 - `script` family moved no-viewer -> partial: 1,055/1,068 parsed and rendered, 13 DAT refused.
   `unknown` family moved no-viewer -> partial at the component level: 504/1,111 `.bats` parsed and
   rendered, 607 unresolved. Both still need the v1/06 main-window host and have no GUI view checked.
