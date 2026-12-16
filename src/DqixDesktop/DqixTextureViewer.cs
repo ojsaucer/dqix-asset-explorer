@@ -1678,6 +1678,10 @@ public sealed class DqixTextureViewer : Form
     // Two ways to read the text tables: the formatted line list, and the typed gameplay grid beside it.
     private TabControl textDetailTabs;
     public DqixGameplayGrid GameplayGrid { get; private set; }
+    public DqixScriptPreviewPanel ScriptPreviewPanel { get; private set; }
+    public DqixEventScriptPreview LastEventScriptPreview { get; private set; }
+    private TextBox eventScriptText;
+    private bool gameplayRequested, gameplayReloadPending;
     private FlowLayoutPanel sharedFilters, sharedActions, sharedExcludes;
     private Control categoryGroup, subcategoryGroup, sourceGroup;
     private readonly Label sectionHeading = new Label();
@@ -2407,6 +2411,8 @@ public sealed class DqixTextureViewer : Form
         if (route.Viewer == "Packages") return OpenPackageRow(row, display);
         if (route.Viewer == "Fonts") return OpenFontRow(row, display);
         if (route.Viewer == "Cell") return OpenCellRow(row, display);
+        if (route.Viewer == "Scripts") return OpenScriptRow(row, display);
+        if (route.Viewer == "Event scripts") return OpenEventScriptRow(row, display);
         if (library.ModelOptions == null || String.IsNullOrEmpty(library.ModelOptions.Workspace)) return "No prepared workspace is attached.";
         if (AllFilesBrowser == null) return "The All Files page is not ready.";
         string directory = StageExternalMember();
@@ -2595,6 +2601,183 @@ public sealed class DqixTextureViewer : Form
         catch (ArgumentOutOfRangeException) { return "Packages: no package named " + display + " is listed."; }
         status.Text = "Packages: " + display;
         return "Packages: " + display;
+    }
+
+    private void EnsureScripts()
+    {
+        if (ScriptPreviewPanel != null) return;
+        TabControl tabs = (TabControl)Controls.Find("InspectorTabs", true)[0];
+        ScriptPreviewPanel = new DqixScriptPreviewPanel { Dock = DockStyle.Fill, Name = "ScriptPanel" };
+        TabPage scriptTab = new TabPage("Scripts") { Name = "ScriptTab" };
+        scriptTab.Controls.Add(ScriptPreviewPanel);
+        tabs.TabPages.Add(scriptTab);
+        theme.Apply(scriptTab);
+        eventScriptText = new TextBox
+        {
+            Name = "EventScriptPreviewText", Dock = DockStyle.Fill, Multiline = true, ReadOnly = true,
+            ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 9f)
+        };
+        eventScriptText.AccessibleName = "Event script header preview";
+        TabPage eventTab = new TabPage("Event scripts") { Name = "EventScriptTab" };
+        eventTab.Controls.Add(eventScriptText);
+        tabs.TabPages.Add(eventTab);
+        theme.Apply(eventTab);
+    }
+
+    static string RowContainerPath(DqixInventoryRow row)
+    {
+        string container = (row == null ? "" : row.SourceContainer ?? "").Trim();
+        if (container.Length == 0)
+        {
+            string path = (row == null ? "" : row.OriginalPath ?? "");
+            int bang = path.IndexOf('!');
+            if (bang > 0) container = path.Substring(0, bang);
+        }
+        return container;
+    }
+
+    static string RowMemberName(DqixInventoryRow row)
+    {
+        string path = (row == null ? "" : row.OriginalPath ?? "");
+        int bang = path.LastIndexOf('!');
+        if (bang >= 0 && bang + 1 < path.Length) return path.Substring(bang + 1);
+        return row == null ? "" : (row.OriginalFilename ?? "");
+    }
+
+    static string WorkspaceArchivePath(string workspace, string container)
+    {
+        if (String.IsNullOrEmpty(workspace) || String.IsNullOrEmpty(container)) return null;
+        string relative = container.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar);
+        foreach (string root in new string[] { Path.Combine(workspace, "UNPACKED"), workspace })
+        {
+            string candidate = Path.Combine(root, relative);
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
+    }
+
+    static string WorkspaceLoosePath(string workspace, DqixInventoryRow row)
+    {
+        string path = (row == null ? "" : row.OriginalPath ?? "");
+        if (String.IsNullOrEmpty(workspace) || String.IsNullOrEmpty(path) || path.IndexOf('!') >= 0) return null;
+        string relative = path.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar);
+        foreach (string root in new string[] { Path.Combine(workspace, "UNPACKED"), workspace })
+        {
+            string candidate = Path.Combine(root, relative);
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
+    }
+
+    string OpenScriptRow(DqixInventoryRow row, string display)
+    {
+        string workspace = library.ModelOptions == null ? null : library.ModelOptions.Workspace;
+        if (String.IsNullOrEmpty(workspace)) return "Scripts: no prepared workspace is attached.";
+        if (AllFilesBrowser == null) return "Scripts: the All Files page is not ready.";
+        EnsureScripts();
+        string container = RowContainerPath(row);
+        string memberName = RowMemberName(row);
+        string archivePath = WorkspaceArchivePath(workspace, container);
+        string directory = null;
+        try
+        {
+            DqixScriptPreview preview;
+            if (!String.IsNullOrEmpty(archivePath))
+                preview = ScriptPreviewPanel.ShowMember(archivePath, memberName);
+            else
+            {
+                string loosePath = WorkspaceLoosePath(workspace, row);
+                if (!String.IsNullOrEmpty(loosePath))
+                    preview = ScriptPreviewPanel.ShowScript(File.ReadAllBytes(loosePath), display);
+                else
+                {
+                    directory = StageExternalMember();
+                    string file = AllFilesBrowser.MaterializeRow(row, directory);
+                    preview = ScriptPreviewPanel.ShowScript(File.ReadAllBytes(file), display);
+                }
+            }
+            TabControl tabs = (TabControl)Controls.Find("InspectorTabs", true)[0];
+            if (tabs != null && tabs.TabPages["ScriptTab"] != null) tabs.SelectedTab = tabs.TabPages["ScriptTab"];
+            string message = preview.Status == "parsed"
+                ? "Scripts: " + display + " - " + preview.Instructions.Count + " instruction(s)."
+                : "Scripts: " + display + " refused: " + preview.Reason;
+            status.Text = message;
+            return message;
+        }
+        catch (Exception error)
+        {
+            string message = "Scripts: " + display + " refused: " + error.Message;
+            status.Text = message;
+            return message;
+        }
+        finally { if (directory != null) ReleaseStage(directory); }
+    }
+
+    string OpenEventScriptRow(DqixInventoryRow row, string display)
+    {
+        string workspace = library.ModelOptions == null ? null : library.ModelOptions.Workspace;
+        if (String.IsNullOrEmpty(workspace)) return "Event scripts: no prepared workspace is attached.";
+        if (AllFilesBrowser == null) return "Event scripts: the All Files page is not ready.";
+        EnsureScripts();
+        string container = RowContainerPath(row);
+        string memberName = RowMemberName(row);
+        string archivePath = WorkspaceArchivePath(workspace, container);
+        string directory = null;
+        try
+        {
+            byte[] native = null;
+            if (!String.IsNullOrEmpty(archivePath))
+            {
+                try
+                {
+                    DqixArchiveView view = DqixArchiveView.Read(File.ReadAllBytes(archivePath), archivePath);
+                    foreach (DqixArchiveMember member in view.MemberList)
+                        if (String.Equals(member.Name, memberName, StringComparison.OrdinalIgnoreCase)) { native = member.Data; break; }
+                }
+                catch (Exception) { native = null; }
+            }
+            if (native == null)
+            {
+                string loosePath = WorkspaceLoosePath(workspace, row);
+                byte[] bytes = loosePath == null ? null : File.ReadAllBytes(loosePath);
+                if (bytes == null)
+                {
+                    directory = StageExternalMember();
+                    string file = AllFilesBrowser.MaterializeRow(row, directory);
+                    bytes = File.ReadAllBytes(file);
+                }
+                native = bytes;
+                if (bytes.Length >= 4 && (bytes[0] == 0x10 || bytes[0] == 0x11))
+                {
+                    try { native = DqixLzDecompressor.Decompress(bytes); }
+                    catch (Exception) { native = bytes; }
+                }
+            }
+            DqixEventScriptPreview preview = DqixEventScriptPreview.Read(native, display);
+            LastEventScriptPreview = preview;
+            StringBuilder text = new StringBuilder();
+            text.AppendLine("Event script header preview only: " + display);
+            text.AppendLine(preview.Describe());
+            text.AppendLine("Honest limit: entry layout and string pool are not proved. This is the header and instruction-shape preview, not the full event-script panel; a later panel will host the full view.");
+            if (preview.Lines != null && preview.Lines.Count > 0)
+            {
+                text.AppendLine();
+                foreach (string line in preview.Lines) text.AppendLine(line);
+            }
+            eventScriptText.Text = text.ToString();
+            TabControl tabs = (TabControl)Controls.Find("InspectorTabs", true)[0];
+            if (tabs != null && tabs.TabPages["EventScriptTab"] != null) tabs.SelectedTab = tabs.TabPages["EventScriptTab"];
+            string message = "Event scripts: " + preview.Describe();
+            status.Text = message;
+            return message;
+        }
+        catch (Exception error)
+        {
+            string message = "Event scripts: " + display + " refused: " + error.Message;
+            status.Text = message;
+            return message;
+        }
+        finally { if (directory != null) ReleaseStage(directory); }
     }
 
     string OpenFontRow(DqixInventoryRow row, string display)
@@ -5585,6 +5768,7 @@ public sealed class DqixTextureViewer : Form
             AllFilesCatalog.MemberIndexReady += delegate
             {
                 Guard(delegate { TextBrowser.LoadTextMembers(AllFilesCatalog.MemberIndexSnapshot(), DqixArchiveMemberActions.Members); });
+                Guard(delegate { OnMemberIndexReadyForGameplay(); });
             };
         }
         tabs.TabPages.Add(textTab);
@@ -5913,7 +6097,17 @@ public sealed class DqixTextureViewer : Form
             RestoreShellPlace();
             SetShellNavVisible(shellNavVisible);
             ApplyShellPanels();
-            if (taskPoll != null) { taskPoll.Interval = 500; taskPoll.Tick += delegate { PublishTaskState(); }; taskPoll.Start(); }
+            if (taskPoll != null)
+            {
+                taskPoll.Interval = 500;
+                taskPoll.Tick += delegate
+                {
+                    PublishTaskState();
+                    if (gameplayReloadPending && GameplayGrid != null && !GameplayGrid.Worker.IsBusy)
+                        Guard(delegate { StartGameplayWorkspaceLoad(); });
+                };
+                taskPoll.Start();
+            }
         };
         // Accessible names for controls that do not derive one from visible text.
         browseMode.AccessibleName = "Browse mode";
@@ -6617,9 +6811,10 @@ public sealed class DqixTextureViewer : Form
         string root = library.ModelOptions == null ? null : library.ModelOptions.Workspace;
         // Opening the entry starts the read when nothing is shown and no read is running, so a cancelled
         // read can simply be started again from the same entry.
+        gameplayRequested = true;
         if (!GameplayGrid.Worker.IsBusy && GameplayGrid.Rows.Count == 0 && !String.IsNullOrEmpty(root) && Directory.Exists(root))
         {
-            try { GameplayGrid.LoadDirectoryAsync(root); }
+            try { GameplayGrid.LoadWorkspaceAsync(root, AllFilesCatalog.MemberIndexSnapshot(), DqixArchiveMemberActions.Members); }
             catch (Exception error)
             {
                 status.Text = "Gameplay rows are not loaded: " + error.Message;
@@ -6630,6 +6825,22 @@ public sealed class DqixTextureViewer : Form
         // still running when it has finished.
         status.Text = "Gameplay data: typed string rows. The line under the title gives the read state.";
         GameplayGrid.Focus();
+    }
+
+    private void OnMemberIndexReadyForGameplay()
+    {
+        if (GameplayGrid == null || !gameplayRequested) return;
+        if (GameplayGrid.Worker.IsBusy) { gameplayReloadPending = true; return; }
+        StartGameplayWorkspaceLoad();
+    }
+
+    private void StartGameplayWorkspaceLoad()
+    {
+        string root = library.ModelOptions == null ? null : library.ModelOptions.Workspace;
+        if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) return;
+        if (GameplayGrid == null || GameplayGrid.Worker.IsBusy) { gameplayReloadPending = true; return; }
+        gameplayReloadPending = false;
+        GameplayGrid.LoadWorkspaceAsync(root, AllFilesCatalog.MemberIndexSnapshot(), DqixArchiveMemberActions.Members);
     }
 
     private void OpenAttachedTab(string tabName, string unavailable)
