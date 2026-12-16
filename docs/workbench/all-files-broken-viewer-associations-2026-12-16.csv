@@ -1,17 +1,17 @@
 family,format,routed_rows,association_status,affected_rows,evidence,next_action
-texture,BTX0,1495,broken,1461,OpenTextureRow matches 34/1495 BTX0 against occurrences.csv Sources; canonical review.csv join not loaded,Load canonical texture join
-texture-member,BCFG,3778,broken,3778,OpenTextureRow matches 0/3778; texture-member rows absent from occurrences.csv Sources,Add texture-member join
-texture-member,BNSC,690,broken,690,OpenTextureRow matches 0/690,Add texture-member join
-texture-member,BNCG,408,broken,407,OpenTextureRow matches 1/408,Add texture-member join
-texture-member,BNCL,370,broken,370,OpenTextureRow matches 0/370,Add texture-member join
-texture-member,NCGR,224,broken,224,OpenTextureRow matches 0/224,Add texture-member join
-texture-member,NCLR,139,broken,139,OpenTextureRow matches 0/139,Add texture-member join
-sprite,SPR,1526,broken,149,OpenSpriteRow matches 1377/1526; 149 misses across 20 containers,Add missing sprite sources
-map,BMBL,667,broken,2,OpenMapRow matches 665/667; O00/O01 miss O00a/O00b/O01a/O01b.amdj,Try letter-suffixed .amdj candidates
+texture,BTX0,1495,named-refusal,1461,34 opened (occurrences); 1461 named refusals (1458 review + 3 BTX0 member); 0 silent,Keep named reasons for non-admitted textures
+texture-member,BCFG,3778,named-refusal,3778,0 opened; 3778 named refusals (BCFG configuration member); 0 silent,Keep named reasons; no standalone canonical image
+texture-member,BNSC,690,named-refusal,690,0 opened; 690 named refusals (BNSC member); 0 silent,Keep named reasons; no standalone canonical image
+texture-member,BNCG,408,named-refusal,407,1 opened; 407 named refusals (352 review + 55 BNCG member); 0 silent,Keep named reasons
+texture-member,BNCL,370,named-refusal,370,0 opened; 370 named refusals (BNCL palette member); 0 silent,Keep named reasons; no standalone canonical image
+texture-member,NCGR,224,named-refusal,224,0 opened; 224 named refusals (129 review + 95 NCGR member); 0 silent,Keep named reasons
+texture-member,NCLR,139,named-refusal,139,0 opened; 139 named refusals (NCLR palette member); 0 silent,Keep named reasons; no standalone canonical image
+sprite,SPR,1526,named-refusal,116,1410 opened (1377 source + 20 extracted-leaf + 13 unique SHA-256); 116 named refusals (115 review + 1 ambiguous SHA-256); 0 silent,Keep named refusal for ambiguous SHA and reviewed sources
+map,BMBL,667,matched,0,667/667 BMBL match .amdj candidates; O00.ambl!O00.bmbl -> O00a; O01.ambl!O01.bmbl -> O01a; 0 refused,No action; BMBL-level preview not proved
 collision,COL2,1178,unverified,0,OpenMapRow matches 1178/1178 .amdj IDs; direct per-file preview hosted only as 3D area layer,Add direct collision preview if required
 minimap,OBG,268,unverified,0,OpenMapRow matches 268/268 obg-sources.csv; preview derived,No action; association valid
-cell,RECN,138,broken,15,12 pairing-refused (2/2/2 or 3/3/2 package) + 3 wrong-named duplicate; 123 would-load not runtime-verified,Fix FindCellBankForRow package identity and ShowCellBank pairing
-cell-animation,RNAN,108,broken,63,63 wrong-named duplicate via SHA-first match; 45 would-load not runtime-verified,Fix FindCellBankForRow package identity
+cell,RECN,138,would-load-static,0,138/138 would-load by TEXTURE_2D/files.csv join and validated pairing (221 single-set + 20 two-set + 5 loose across cell families); 0 refused; not runtime-verified,Runtime GUI verification later
+cell-animation,RNAN,108,would-load-static,0,108/108 would-load by TEXTURE_2D/files.csv join and validated pairing; 0 refused; not runtime-verified,Runtime GUI verification later
 animation,BCA0/BMA0/BTA0/BTP0,15065,broken,15065,Routes Models; DispatchMemberFile calls OpenLooseModel; AnimationsPage not invoked; code-path proof,Route animation rows to AnimationsPage or clip viewer
 event-script,SB2,736,built-not-hosted,736,"Routes Event scripts header preview; DqixEventScriptPreviewPanel built, not hosted",Host full panel next round
 battle-action,BACT,1011,built-not-hosted,1011,"Named no-panel; DqixBattleActionPreviewPanel built, not hosted",Host panel and route All Files next round

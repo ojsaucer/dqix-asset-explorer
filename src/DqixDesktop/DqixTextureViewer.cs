@@ -43,6 +43,14 @@ public sealed class DqixViewerSource
     public override string ToString() { return Source; }
 }
 
+public sealed class DqixAssociationOutcome
+{
+    public bool Matched;
+    public string Target = "";
+    public string Reason = "";
+    public string Detail = "";
+}
+
 public sealed class DqixViewerLibrary
 {
     private static readonly string[] SubcategoryFields = { "Subcategory", "SourceContextSubcategory" };
@@ -51,6 +59,11 @@ public sealed class DqixViewerLibrary
     private static readonly string[] SpriteSearchFields = { "SourceTexture", "OriginalId", "SourceContextCategory", "SourceContextSubcategory", "Subcategory" };
     private static readonly string[] ProtectedFields = { "Path", "CanonicalPath", "ImagePath", "SourcePath", "PalettePath" };
     private readonly List<DqixCatalogRow> assetRecords, occurrenceRecords;
+    private readonly object reviewGate = new object();
+    private Dictionary<string, string> reviewReasons;
+    private readonly object sourceIndexGate = new object();
+    private Dictionary<string, DqixViewerAsset> assetSourceIndex;
+    private Dictionary<string, DqixViewerSource> spriteSourceIndex;
     public DqixRow[] Assets { get { return Resolve(assetRecords).ToArray(); } }
     public DqixRow[] Occurrences { get { return Resolve(occurrenceRecords).ToArray(); } }
     public int OccurrenceCount { get { return occurrenceRecords.Count; } }
@@ -247,6 +260,174 @@ public sealed class DqixViewerLibrary
     {
         if (String.IsNullOrEmpty(path)) throw new InvalidDataException("Manifest path is empty.");
         return System.IO.Path.GetFullPath(System.IO.Path.IsPathRooted(path) ? path : System.IO.Path.Combine(ManifestDirectory, path));
+    }
+
+    // Canonical review documents are the association join for inventory rows that are not admitted
+    // canonical images. TEXTURE_LIBRARY/review.csv is the curated library review; TEXTURE_METADATA/
+    // review.csv is the metadata collector review. Load lazily, once, only when a row misses.
+    public string ReviewReasonForRow(DqixInventoryRow row)
+    {
+        if (row == null) return "";
+        EnsureReviewReasons();
+        foreach (string candidate in DqixTextureViewer.InventorySourceCandidates(row))
+        {
+            string reason;
+            if (reviewReasons.TryGetValue(candidate, out reason) && !String.IsNullOrEmpty(reason)) return reason;
+            string slash = candidate.Replace('/', '\\');
+            if (slash != candidate && reviewReasons.TryGetValue(slash, out reason) && !String.IsNullOrEmpty(reason)) return reason;
+            string other = candidate.Replace('\\', '/');
+            if (other != candidate && reviewReasons.TryGetValue(other, out reason) && !String.IsNullOrEmpty(reason)) return reason;
+        }
+        return "";
+    }
+
+    private void EnsureReviewReasons()
+    {
+        if (reviewReasons != null) return;
+        lock (reviewGate)
+        {
+            if (reviewReasons != null) return;
+            Dictionary<string, string> loaded = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            LoadReviewCsv(Path.Combine(ManifestDirectory, "review.csv"), loaded, true);
+            string parent = Path.GetDirectoryName(ManifestDirectory);
+            if (!String.IsNullOrEmpty(parent))
+                LoadReviewCsv(Path.Combine(parent, "TEXTURE_METADATA", "review.csv"), loaded, false);
+            reviewReasons = loaded;
+        }
+    }
+
+    private static void LoadReviewCsv(string path, Dictionary<string, string> target, bool libraryReview)
+    {
+        if (!File.Exists(path)) return;
+        try
+        {
+            using (StreamReader reader = new StreamReader(path, Encoding.UTF8, true))
+            {
+                Dictionary<string, int> columns = null;
+                foreach (string[] fields in DqixViewerStartup.Csv(reader, CancellationToken.None))
+                {
+                    if (columns == null)
+                    {
+                        columns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                        for (int i = 0; i < fields.Length; i++)
+                        {
+                            string name = fields[i].Trim();
+                            if (name.Length > 0 && !columns.ContainsKey(name)) columns.Add(name, i);
+                        }
+                        continue;
+                    }
+                    string source = ReviewCell(fields, columns, "Source");
+                    if (source.Length == 0) continue;
+                    string reason = ReviewCell(fields, columns, "Reason").Trim();
+                    string detail = ReviewCell(fields, columns, "Detail").Trim();
+                    string formatted = FormatReviewReason(reason, detail, libraryReview);
+                    if (formatted.Length == 0) continue;
+                    string key = source.Replace('/', '\\');
+                    string existing;
+                    if (!target.TryGetValue(key, out existing) || (IsGenericReviewReason(existing) && !IsGenericReviewReason(formatted)))
+                        target[key] = formatted;
+                }
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        catch (InvalidDataException) { }
+    }
+
+    private static string ReviewCell(string[] fields, Dictionary<string, int> columns, string name)
+    {
+        int index;
+        return columns.TryGetValue(name, out index) && index >= 0 && index < fields.Length ? fields[index] ?? "" : "";
+    }
+
+    private static string FormatReviewReason(string reason, string detail, bool libraryReview)
+    {
+        if (reason.Length == 0 && detail.Length == 0) return "";
+        if (String.Equals(reason, "collector-review", StringComparison.OrdinalIgnoreCase))
+            return detail.Length > 0 ? OneLine(detail) : "Collector review did not admit this source.";
+        if (String.Equals(reason, "language-unknown-review", StringComparison.OrdinalIgnoreCase))
+            return "Library review: language is unknown; withheld from the curated library." + (detail.Length > 0 ? " " + OneLine(detail) : "");
+        if (String.Equals(reason, "non-English-excluded", StringComparison.OrdinalIgnoreCase))
+            return "Library review: non-English candidate excluded from the curated library." + (detail.Length > 0 ? " " + OneLine(detail) : "");
+        if (String.Equals(reason, "classification-unresolved", StringComparison.OrdinalIgnoreCase))
+            return "Library review: classification is unresolved; withheld from the curated library." + (detail.Length > 0 ? " " + OneLine(detail) : "");
+        if (reason.Length == 0) return OneLine(detail);
+        if (detail.Length > 0 && !String.Equals(detail, reason, StringComparison.OrdinalIgnoreCase))
+            return OneLine(reason + ": " + detail);
+        return OneLine(reason);
+    }
+
+    private static string OneLine(string value)
+    {
+        if (String.IsNullOrEmpty(value)) return "";
+        string text = value.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        return text.Length <= 600 ? text : text.Substring(0, 600) + "...";
+    }
+
+    private static bool IsGenericReviewReason(string value)
+    {
+        if (String.IsNullOrEmpty(value)) return true;
+        return value.StartsWith("Library review:", StringComparison.OrdinalIgnoreCase) ||
+            value.StartsWith("Collector review did not admit", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public DqixViewerAsset FindAssetBySource(string source)
+    {
+        if (String.IsNullOrEmpty(source)) return null;
+        if (assetSourceIndex == null)
+        {
+            lock (sourceIndexGate)
+            {
+                if (assetSourceIndex == null)
+                {
+                    Dictionary<string, DqixViewerAsset> index = new Dictionary<string, DqixViewerAsset>(StringComparer.OrdinalIgnoreCase);
+                    foreach (DqixViewerAsset item in Items)
+                        foreach (string value in item.Sources)
+                            if (!String.IsNullOrEmpty(value) && !index.ContainsKey(value)) index.Add(value, item);
+                    assetSourceIndex = index;
+                }
+            }
+        }
+        DqixViewerAsset match;
+        return assetSourceIndex.TryGetValue(source, out match) ? match : null;
+    }
+
+    public DqixViewerSource FindSpriteBySource(string source)
+    {
+        if (String.IsNullOrEmpty(source)) return null;
+        if (spriteSourceIndex == null)
+        {
+            lock (sourceIndexGate)
+            {
+                if (spriteSourceIndex == null)
+                {
+                    Dictionary<string, DqixViewerSource> index = new Dictionary<string, DqixViewerSource>(StringComparer.OrdinalIgnoreCase);
+                    foreach (DqixViewerSource sprite in Sprites)
+                        if (!String.IsNullOrEmpty(sprite.Source) && !index.ContainsKey(sprite.Source)) index.Add(sprite.Source, sprite);
+                    spriteSourceIndex = index;
+                }
+            }
+        }
+        DqixViewerSource match;
+        return spriteSourceIndex.TryGetValue(source, out match) ? match : null;
+    }
+
+    public List<DqixViewerSource> FindSpritesBySha(string sha256)
+    {
+        List<DqixViewerSource> matches = new List<DqixViewerSource>();
+        if (String.IsNullOrEmpty(sha256)) return matches;
+        foreach (DqixViewerSource sprite in Sprites)
+            if (String.Equals(sprite.SHA256, sha256, StringComparison.OrdinalIgnoreCase)) matches.Add(sprite);
+        return matches;
+    }
+
+    public DqixViewerSource FindSpriteExact(string source, string sha256)
+    {
+        if (String.IsNullOrEmpty(source)) return null;
+        foreach (DqixViewerSource sprite in Sprites)
+            if (String.Equals(sprite.Source, source, StringComparison.OrdinalIgnoreCase) &&
+                (String.IsNullOrEmpty(sha256) || String.Equals(sprite.SHA256, sha256, StringComparison.OrdinalIgnoreCase))) return sprite;
+        return null;
     }
 
     public DqixTextureExportResult Export(string[] ids, string parent, Action<int, int, string> progress, Func<bool> requested)
@@ -2430,14 +2611,16 @@ public sealed class DqixTextureViewer : Form
         return DispatchMemberFile(file, display, family, directory);
     }
 
-    static string InventorySourcePath(DqixInventoryRow row)
+    public static string InventorySourcePath(DqixInventoryRow row)
     {
         string path = (row == null ? "" : row.OriginalPath ?? "").Replace('/', '\\');
         if (path.StartsWith("data\\data\\", StringComparison.OrdinalIgnoreCase)) path = path.Substring(5);
         return path;
     }
 
-    static IEnumerable<string> InventorySourceCandidates(DqixInventoryRow row)
+    // Every source spelling the canonical manifests use: the raw member path, the two-level
+    // extraction forms (` > ` and `::`), the extracted leaf beside its container, and the filename.
+    public static IEnumerable<string> InventorySourceCandidates(DqixInventoryRow row)
     {
         string path = InventorySourcePath(row);
         if (path.Length > 0) yield return path;
@@ -2446,49 +2629,170 @@ public sealed class DqixTextureViewer : Form
             string[] parts = path.Split('!');
             if (parts.Length >= 2)
             {
-                yield return parts[0] + " > " + parts[parts.Length - 1];
-                if (parts.Length > 2) yield return parts[0] + " > " + String.Join("::", parts, 1, parts.Length - 1);
+                string container = parts[0];
+                string leaf = parts[parts.Length - 1];
+                yield return container + " > " + leaf;
+                yield return container + "::" + leaf;
+                if (parts.Length > 2)
+                {
+                    yield return container + " > " + String.Join("::", parts, 1, parts.Length - 1);
+                    yield return container + "::" + String.Join("::", parts, 1, parts.Length - 1);
+                }
                 yield return String.Join(" > ", parts);
+                yield return String.Join("::", parts);
+                int slash = container.LastIndexOf('\\');
+                if (slash > 0 && leaf.Length > 0)
+                {
+                    string directory = container.Substring(0, slash);
+                    if (directory.Length > 0) yield return directory + "\\" + leaf;
+                }
             }
         }
         string name = row == null ? "" : row.OriginalFilename ?? "";
         if (name.Length > 0) yield return name;
     }
 
-    string OpenTextureRow(DqixInventoryRow row, string display)
+    public static string RowDisplay(DqixInventoryRow row)
     {
-        DqixViewerAsset match = null;
+        if (row == null) return "(null)";
+        if (!String.IsNullOrEmpty(row.OriginalPath)) return row.OriginalPath;
+        return String.IsNullOrEmpty(row.OriginalFilename) ? (row.ResourceId ?? "(unnamed)") : row.OriginalFilename;
+    }
+
+    static DqixViewerAsset FindTextureAsset(DqixViewerLibrary library, DqixInventoryRow row)
+    {
+        if (library == null || row == null) return null;
         foreach (string candidate in InventorySourceCandidates(row))
         {
-            foreach (DqixViewerAsset asset in library.Items)
-            {
-                foreach (string source in asset.Sources)
-                    if (String.Equals(source, candidate, StringComparison.OrdinalIgnoreCase)) { match = asset; break; }
-                if (match != null) break;
-            }
-            if (match != null) break;
+            DqixViewerAsset match = library.FindAssetBySource(candidate);
+            if (match != null) return match;
         }
-        if (match == null) return "Textures: no canonical image matches " + display + ".";
+        return null;
+    }
+
+    static string NameTextureRefusal(DqixViewerLibrary library, DqixInventoryRow row, string display)
+    {
+        string review = library == null ? "" : library.ReviewReasonForRow(row);
+        if (!String.IsNullOrEmpty(review))
+            return "Textures: " + display + " is not in the canonical image library: " + review;
+        string format = (row == null ? "" : row.DetectedFormat ?? "").Trim().ToUpperInvariant();
+        if (format == "BCFG") return "Textures: " + display + " is a BCFG texture-configuration member; no standalone canonical image is admitted.";
+        if (format == "BNSC") return "Textures: " + display + " is a BNSC texture member; no canonical image matches this source in TEXTURE_LIBRARY.";
+        if (format == "BNCL") return "Textures: " + display + " is a BNCL palette member; it has no standalone canonical image in TEXTURE_LIBRARY.";
+        if (format == "BNCG") return "Textures: " + display + " is a BNCG texture member; no canonical image matches this source in TEXTURE_LIBRARY.";
+        if (format == "NCGR") return "Textures: " + display + " is an NCGR tile member; no canonical image matches this source in TEXTURE_LIBRARY.";
+        if (format == "NCLR") return "Textures: " + display + " is an NCLR palette member; it has no standalone canonical image in TEXTURE_LIBRARY.";
+        if (format == "BTX0") return "Textures: " + display + " is a BTX0 texture member with no admitted canonical image (duplicate content or withheld source).";
+        return "Textures: no canonical image matches " + display + " and no review entry names this source.";
+    }
+
+    public static DqixAssociationOutcome ResolveTextureAssociation(DqixViewerLibrary library, DqixInventoryRow row, string display = null)
+    {
+        string label = String.IsNullOrEmpty(display) ? RowDisplay(row) : display;
+        DqixViewerAsset match = FindTextureAsset(library, row);
+        if (match != null) return new DqixAssociationOutcome { Matched = true, Target = match.Id };
+        return new DqixAssociationOutcome { Matched = false, Reason = NameTextureRefusal(library, row, label) };
+    }
+
+    string OpenTextureRow(DqixInventoryRow row, string display)
+    {
+        DqixAssociationOutcome outcome = ResolveTextureAssociation(library, row, display);
+        if (!outcome.Matched)
+        {
+            status.Text = outcome.Reason;
+            return outcome.Reason;
+        }
+        DqixViewerAsset match = library.ById[outcome.Target];
         NavigateTo("Textures");
         Inspect(match);
         status.Text = "Textures: " + match.Name + " (" + match.Id + ")";
         return "Textures: " + match.Name;
     }
 
+    public static DqixAssociationOutcome ResolveSpriteAssociation(DqixViewerLibrary library, DqixInventoryRow row, string display = null)
+    {
+        string label = String.IsNullOrEmpty(display) ? RowDisplay(row) : display;
+        if (library != null && row != null)
+        {
+            foreach (string candidate in InventorySourceCandidates(row))
+            {
+                DqixViewerSource match = library.FindSpriteBySource(candidate);
+                if (match != null) return new DqixAssociationOutcome { Matched = true, Target = match.Source, Detail = match.SHA256 };
+            }
+            string sha = (row.SHA256 ?? "").Trim();
+            if (sha.Length > 0)
+            {
+                List<DqixViewerSource> bySha = library.FindSpritesBySha(sha);
+                if (bySha.Count == 1) return new DqixAssociationOutcome { Matched = true, Target = bySha[0].Source, Detail = bySha[0].SHA256 };
+                if (bySha.Count > 1)
+                    return new DqixAssociationOutcome { Matched = false, Reason = "Sprites: " + label + " matches " + bySha.Count + " assembled sprite sources by SHA-256, so no single association is bound." };
+            }
+            string review = library.ReviewReasonForRow(row);
+            if (!String.IsNullOrEmpty(review))
+                return new DqixAssociationOutcome { Matched = false, Reason = "Sprites: " + label + " is not in the assembled sprite library: " + review };
+        }
+        return new DqixAssociationOutcome { Matched = false, Reason = "Sprites: no assembled sprite source matches " + label + "." };
+    }
+
     string OpenSpriteRow(DqixInventoryRow row, string display)
     {
-        DqixViewerSource match = null;
-        foreach (string candidate in InventorySourceCandidates(row))
+        DqixAssociationOutcome outcome = ResolveSpriteAssociation(library, row, display);
+        if (!outcome.Matched)
         {
-            foreach (DqixViewerSource source in library.Sprites)
-                if (String.Equals(source.Source, candidate, StringComparison.OrdinalIgnoreCase)) { match = source; break; }
-            if (match != null) break;
+            status.Text = outcome.Reason;
+            return outcome.Reason;
         }
+        DqixViewerSource match = library.FindSpriteExact(outcome.Target, outcome.Detail);
+        if (match == null) match = library.FindSpriteBySource(outcome.Target);
         if (match == null) return "Sprites: no assembled sprite source matches " + display + ".";
         NavigateTo("Sprites");
         InspectSprite(match);
         status.Text = "Sprites: " + match.Source;
         return "Sprites: " + match.Source;
+    }
+
+    public static IEnumerable<string> MapCandidateIds(DqixInventoryRow row)
+    {
+        if (row == null) yield break;
+        List<string> seeds = new List<string>();
+        string path = InventorySourcePath(row);
+        int bang = path.IndexOf('!');
+        if (bang > 0)
+        {
+            string container = path.Substring(0, bang);
+            string leaf = Path.GetFileName(container);
+            if (!String.IsNullOrEmpty(leaf)) seeds.Add(Path.GetFileNameWithoutExtension(leaf));
+        }
+        string stem = Path.GetFileNameWithoutExtension(row.OriginalFilename ?? "");
+        if (!String.IsNullOrEmpty(stem))
+        {
+            seeds.Add(stem);
+            if (stem.Length > 6) seeds.Add(stem.Substring(0, 6));
+            if (stem.Length > 3) seeds.Add(stem.Substring(0, 3));
+        }
+        HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string seed in seeds)
+        {
+            if (String.IsNullOrEmpty(seed)) continue;
+            if (seen.Add(seed)) yield return seed;
+            // O00/O01 share O00.ambl but have AMDJ scene variants O00a/O00b and O01a/O01b.
+            if (seed.Length == 3)
+            {
+                string a = seed + "a", b = seed + "b";
+                if (seen.Add(a)) yield return a;
+                if (seen.Add(b)) yield return b;
+            }
+        }
+    }
+
+    public static DqixAssociationOutcome ResolveMapAssociation(IEnumerable<string> mapIds, DqixInventoryRow row, string display = null)
+    {
+        string label = String.IsNullOrEmpty(display) ? RowDisplay(row) : display;
+        HashSet<string> available = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (mapIds != null) foreach (string id in mapIds) if (!String.IsNullOrEmpty(id)) available.Add(id);
+        foreach (string candidate in MapCandidateIds(row))
+            if (available.Contains(candidate)) return new DqixAssociationOutcome { Matched = true, Target = candidate };
+        return new DqixAssociationOutcome { Matched = false, Reason = "Maps: no 3D map matches " + label + "." };
     }
 
     string OpenMapRow(DqixInventoryRow row, string display)
@@ -2550,30 +2854,15 @@ public sealed class DqixTextureViewer : Form
             }
             finally { ReleaseStage(directory); }
         }
-        List<string> candidates = new List<string>();
-        string path = InventorySourcePath(row);
-        int bang = path.IndexOf('!');
-        if (bang > 0)
-        {
-            string container = path.Substring(0, bang);
-            string leaf = Path.GetFileName(container);
-            if (!String.IsNullOrEmpty(leaf)) candidates.Add(Path.GetFileNameWithoutExtension(leaf));
-        }
-        string stem = Path.GetFileNameWithoutExtension(row.OriginalFilename ?? "");
-        if (!String.IsNullOrEmpty(stem))
-        {
-            candidates.Add(stem);
-            if (stem.Length > 6) candidates.Add(stem.Substring(0, 6));
-            if (stem.Length > 3) candidates.Add(stem.Substring(0, 3));
-        }
-        foreach (string candidate in candidates)
+        foreach (string candidate in MapCandidateIds(row))
         {
             if (!MapView.HasAnyMap(candidate)) continue;
             if (MapView.SelectMap(candidate))
             {
+                string chosen = String.IsNullOrEmpty(MapView.SelectedMapId) ? candidate : MapView.SelectedMapId;
                 NavigateTo("Maps");
-                status.Text = "Maps: 3D " + candidate;
-                return "Maps: 3D " + candidate;
+                status.Text = "Maps: 3D " + chosen;
+                return "Maps: 3D " + chosen;
             }
         }
         return "Maps: no 3D map matches " + display + ".";
@@ -2810,24 +3099,334 @@ public sealed class DqixTextureViewer : Form
         finally { ReleaseStage(directory); }
     }
 
+    sealed class CellSourceRow
+    {
+        public string Source, Parent, Member, Path;
+    }
+
+    sealed class CellPairing
+    {
+        public string Ncer, Ncgr, Nclr, Nanr, Error;
+    }
+
+    static readonly object cellIndexGate = new object();
+    static string cellIndexFilePath;
+    static DateTime cellIndexWriteTime;
+    static Dictionary<string, List<CellSourceRow>> cellIndexBySource;
+
+    public static DqixAssociationOutcome ResolveCellAssociation(string workspace, DqixInventoryRow row, string display = null)
+    {
+        string label = String.IsNullOrEmpty(display) ? RowDisplay(row) : display;
+        if (String.IsNullOrEmpty(workspace) || !Directory.Exists(workspace))
+            return new DqixAssociationOutcome { Matched = false, Reason = "Cell: no prepared workspace is attached." };
+        string error;
+        string target = FindCellSourceFile(workspace, row, out error);
+        if (String.IsNullOrEmpty(target))
+            return new DqixAssociationOutcome { Matched = false, Reason = String.IsNullOrEmpty(error) ? "Cell: no workspace cell bank matches " + label + "." : "Cell: " + label + " refused: " + error };
+        CellPairing pairing = ResolveCellPairing(target);
+        if (!String.IsNullOrEmpty(pairing.Error))
+            return new DqixAssociationOutcome { Matched = false, Reason = "Cell: " + label + " refused: " + pairing.Error };
+        return new DqixAssociationOutcome
+        {
+            Matched = true, Target = pairing.Ncer,
+            Detail = "NCGR=" + pairing.Ncgr + ";NCLR=" + pairing.Nclr + ";NANR=" + (pairing.Nanr ?? "")
+        };
+    }
+
+    static string CellField(string[] fields, Dictionary<string, int> columns, string name)
+    {
+        int index;
+        return columns.TryGetValue(name, out index) && index >= 0 && index < fields.Length ? fields[index] ?? "" : "";
+    }
+
+    static Dictionary<string, List<CellSourceRow>> CellIndex(string workspace)
+    {
+        string file = Path.Combine(Path.Combine(workspace, "TEXTURE_2D"), "files.csv");
+        if (!File.Exists(file)) return null;
+        DateTime stamp = File.GetLastWriteTimeUtc(file);
+        lock (cellIndexGate)
+        {
+            if (cellIndexBySource != null && String.Equals(cellIndexFilePath, file, StringComparison.OrdinalIgnoreCase) && cellIndexWriteTime == stamp)
+                return cellIndexBySource;
+            Dictionary<string, List<CellSourceRow>> index = new Dictionary<string, List<CellSourceRow>>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                using (StreamReader reader = new StreamReader(file, Encoding.UTF8, true))
+                {
+                    Dictionary<string, int> columns = null;
+                    foreach (string[] fields in DqixViewerStartup.Csv(reader, CancellationToken.None))
+                    {
+                        if (columns == null)
+                        {
+                            columns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                            for (int i = 0; i < fields.Length; i++)
+                            {
+                                string name = fields[i].Trim();
+                                if (name.Length > 0 && !columns.ContainsKey(name)) columns.Add(name, i);
+                            }
+                            continue;
+                        }
+                        string member = CellField(fields, columns, "Member");
+                        string extension = Path.GetExtension(member).ToLowerInvariant();
+                        if (extension != ".ncer" && extension != ".nanr") continue;
+                        CellSourceRow mapped = new CellSourceRow
+                        {
+                            Source = CellField(fields, columns, "Source").Replace('/', '\\'),
+                            Parent = CellField(fields, columns, "Parent").Trim(),
+                            Member = member.Trim(),
+                            Path = CellField(fields, columns, "Path").Trim()
+                        };
+                        if (mapped.Source.Length == 0) continue;
+                        List<CellSourceRow> list;
+                        if (!index.TryGetValue(mapped.Source, out list)) { list = new List<CellSourceRow>(); index.Add(mapped.Source, list); }
+                        list.Add(mapped);
+                    }
+                }
+            }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
+            catch (InvalidDataException) { return null; }
+            cellIndexFilePath = file; cellIndexWriteTime = stamp; cellIndexBySource = index;
+            return index;
+        }
+    }
+
+    static List<string> CellFilesNamed(string directory, string name)
+    {
+        List<string> hits = new List<string>();
+        if (String.IsNullOrEmpty(directory) || String.IsNullOrEmpty(name) || !Directory.Exists(directory)) return hits;
+        foreach (string path in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
+            if (String.Equals(Path.GetFileName(path), name, StringComparison.OrdinalIgnoreCase)) hits.Add(path);
+        hits.Sort(StringComparer.OrdinalIgnoreCase);
+        return hits;
+    }
+
+    static string ResolveMappedCellPath(string workspace, CellSourceRow mapped, string fileName, out string error)
+    {
+        error = "";
+        if (!String.IsNullOrEmpty(mapped.Parent))
+        {
+            string package = Path.Combine(Path.Combine(Path.Combine(workspace, "TEXTURE_2D"), "pac"), mapped.Parent);
+            if (!Directory.Exists(package)) { error = "package folder TEXTURE_2D\\pac\\" + mapped.Parent + " is missing."; return null; }
+            string member = mapped.Member.Length > 0 ? mapped.Member : fileName;
+            List<string> hits = CellFilesNamed(package, member);
+            if (hits.Count == 1) return hits[0];
+            if (hits.Count > 1) { error = "package TEXTURE_2D\\pac\\" + mapped.Parent + " holds " + hits.Count + " files named " + member + "."; return null; }
+            error = "package TEXTURE_2D\\pac\\" + mapped.Parent + " has no file named " + member + ".";
+            return null;
+        }
+        if (!String.IsNullOrEmpty(mapped.Path))
+        {
+            string loose = Path.IsPathRooted(mapped.Path) ? mapped.Path : Path.Combine(workspace, mapped.Path);
+            if (File.Exists(loose)) return loose;
+        }
+        if (!String.IsNullOrEmpty(mapped.Source))
+        {
+            string relative = mapped.Source.Replace('\\', Path.DirectorySeparatorChar);
+            string unpacked = Path.Combine(Path.Combine(Path.Combine(workspace, "UNPACKED"), "data"), "data");
+            string loose = Path.Combine(unpacked, relative);
+            if (File.Exists(loose)) return loose;
+        }
+        if (!String.IsNullOrEmpty(fileName))
+        {
+            List<string> hits = CellFilesNamed(workspace, fileName);
+            if (hits.Count == 1) return hits[0];
+        }
+        error = "loose cell file is missing: " + (String.IsNullOrEmpty(mapped.Path) ? mapped.Source : mapped.Path) + ".";
+        return null;
+    }
+
+    static string FindCellSourceFile(string workspace, DqixInventoryRow row, out string error)
+    {
+        error = "";
+        string extension = Path.GetExtension(row == null ? "" : row.OriginalFilename ?? "").ToLowerInvariant();
+        string fileName = row == null ? "" : row.OriginalFilename ?? "";
+        Dictionary<string, List<CellSourceRow>> index = CellIndex(workspace);
+        if (index != null && row != null)
+        {
+            foreach (string candidate in InventorySourceCandidates(row))
+            {
+                List<CellSourceRow> list;
+                if (!index.TryGetValue(candidate, out list) || list == null || list.Count == 0) continue;
+                CellSourceRow chosen = null;
+                foreach (CellSourceRow item in list)
+                {
+                    if (fileName.Length > 0 && item.Member.Length > 0 && !String.Equals(item.Member, fileName, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (chosen != null && !String.Equals(chosen.Parent, item.Parent, StringComparison.OrdinalIgnoreCase))
+                    {
+                        error = "TEXTURE_2D\\files.csv maps " + RowDisplay(row) + " to more than one package.";
+                        return null;
+                    }
+                    chosen = item;
+                }
+                if (chosen == null) chosen = list.Count == 1 ? list[0] : null;
+                if (chosen == null) continue;
+                string path = ResolveMappedCellPath(workspace, chosen, fileName, out error);
+                if (!String.IsNullOrEmpty(path)) return path;
+                if (!String.IsNullOrEmpty(error)) return null;
+            }
+        }
+        // Fallback for workspaces without TEXTURE_2D/files.csv: SHA-256 first, then exact leaf name.
+        bool animation = extension == ".nanr";
+        string pattern = animation ? "*.NANR" : "*.NCER";
+        List<string> files = new List<string>(Directory.GetFiles(workspace, pattern, SearchOption.AllDirectories));
+        files.Sort(StringComparer.OrdinalIgnoreCase);
+        List<string> matches = new List<string>();
+        string sha = row == null ? "" : (row.SHA256 ?? "").Trim();
+        if (sha.Length > 0)
+            foreach (string path in files)
+            {
+                try { if (String.Equals(FileSha256Hex(path), sha, StringComparison.OrdinalIgnoreCase)) matches.Add(path); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        if (matches.Count > 1 && fileName.Length > 0)
+        {
+            List<string> named = new List<string>();
+            foreach (string path in matches)
+                if (String.Equals(Path.GetFileName(path), fileName, StringComparison.OrdinalIgnoreCase)) named.Add(path);
+            if (named.Count > 0) matches = named;
+        }
+        if (matches.Count == 0 && fileName.Length > 0)
+            foreach (string path in files)
+                if (String.Equals(Path.GetFileName(path), fileName, StringComparison.OrdinalIgnoreCase)) matches.Add(path);
+        if (matches.Count == 1) return matches[0];
+        if (matches.Count > 1) error = matches.Count + " workspace files match " + (sha.Length > 0 ? "SHA-256 " + sha : fileName) + ", so no single cell bank is bound.";
+        else error = "no workspace cell bank matches " + RowDisplay(row) + ".";
+        return null;
+    }
+
+    static List<string> CellFilesWithStem(List<string> files, string stem)
+    {
+        List<string> hits = new List<string>();
+        foreach (string file in files)
+            if (String.Equals(Path.GetFileNameWithoutExtension(file), stem, StringComparison.OrdinalIgnoreCase)) hits.Add(file);
+        return hits;
+    }
+
+    static bool ShareLeadingTokens(string left, string right, int minimum)
+    {
+        string[] a = (left ?? "").Split('_'), b = (right ?? "").Split('_');
+        int count = 0;
+        while (count < a.Length && count < b.Length && String.Equals(a[count], b[count], StringComparison.OrdinalIgnoreCase)) count++;
+        return count >= minimum;
+    }
+
+    static CellPairing ResolveCellPairing(string targetPath)
+    {
+        CellPairing result = new CellPairing();
+        string extension = Path.GetExtension(targetPath).ToLowerInvariant();
+        bool animation = extension == ".nanr";
+        string parentDirectory = Path.GetDirectoryName(targetPath);
+        string parentName = Path.GetFileName(parentDirectory);
+        string package = !String.IsNullOrEmpty(parentName) && parentName.StartsWith("entry_", StringComparison.OrdinalIgnoreCase)
+            ? Path.GetDirectoryName(parentDirectory) : parentDirectory;
+        if (String.IsNullOrEmpty(package) || !Directory.Exists(package))
+        {
+            result.Error = "the cell package folder is missing: " + (package ?? "");
+            return result;
+        }
+        List<string> ncgr = new List<string>(), nclr = new List<string>(), ncer = new List<string>(), nanr = new List<string>();
+        foreach (string file in Directory.EnumerateFiles(package, "*", SearchOption.AllDirectories))
+        {
+            switch (Path.GetExtension(file).ToLowerInvariant())
+            {
+                case ".ncgr": ncgr.Add(file); break;
+                case ".nclr": nclr.Add(file); break;
+                case ".ncer": ncer.Add(file); break;
+                case ".nanr": nanr.Add(file); break;
+            }
+        }
+        ncgr.Sort(StringComparer.OrdinalIgnoreCase); nclr.Sort(StringComparer.OrdinalIgnoreCase);
+        ncer.Sort(StringComparer.OrdinalIgnoreCase); nanr.Sort(StringComparer.OrdinalIgnoreCase);
+        if (ncgr.Count == 1 && nclr.Count == 1 && ncer.Count == 1 && nanr.Count <= 1)
+        {
+            result.Ncer = animation ? ncer[0] : targetPath;
+            result.Ncgr = ncgr[0]; result.Nclr = nclr[0]; result.Nanr = nanr.Count == 1 ? nanr[0] : null;
+            return result;
+        }
+        // Loose workspace files keep one stem per complete set: stem.NCER, .NCGR, .NCLR, .NANR.
+        string stem = Path.GetFileNameWithoutExtension(targetPath);
+        List<string> stemNcgr = CellFilesWithStem(ncgr, stem), stemNclr = CellFilesWithStem(nclr, stem);
+        List<string> stemNcer = CellFilesWithStem(ncer, stem), stemNanr = CellFilesWithStem(nanr, stem);
+        if (stemNcgr.Count == 1 && stemNclr.Count == 1 && stemNcer.Count == 1 && stemNanr.Count <= 1)
+        {
+            result.Ncer = stemNcer[0]; result.Ncgr = stemNcgr[0]; result.Nclr = stemNclr[0]; result.Nanr = stemNanr.Count == 1 ? stemNanr[0] : null;
+            return result;
+        }
+        // A package can hold two complete sets (for example cell_cm mainscr and subscr). The package
+        // stores each set as four consecutive members (NCGR, NCLR, NCER, NANR), so pair only when
+        // every block validates to one of each extension and the names share the set prefix.
+        if (ncgr.Count > 1 && ncgr.Count == nclr.Count && ncgr.Count == ncer.Count && ncgr.Count == nanr.Count)
+        {
+            List<string> all = new List<string>();
+            all.AddRange(ncgr); all.AddRange(nclr); all.AddRange(ncer); all.AddRange(nanr);
+            all.Sort(StringComparer.OrdinalIgnoreCase);
+            bool entries = true;
+            foreach (string file in all)
+                if (!Path.GetFileName(Path.GetDirectoryName(file)).StartsWith("entry_", StringComparison.OrdinalIgnoreCase)) { entries = false; break; }
+            if (entries && all.Count == ncgr.Count * 4)
+            {
+                int targetIndex = -1;
+                string targetFull = Path.GetFullPath(targetPath);
+                for (int i = 0; i < all.Count; i++)
+                    if (String.Equals(Path.GetFullPath(all[i]), targetFull, StringComparison.OrdinalIgnoreCase)) { targetIndex = i; break; }
+                if (targetIndex >= 0)
+                {
+                    int start = (targetIndex / 4) * 4;
+                    string blockNcgr = null, blockNclr = null, blockNcer = null, blockNanr = null;
+                    bool valid = true;
+                    for (int i = start; i < start + 4; i++)
+                    {
+                        switch (Path.GetExtension(all[i]).ToLowerInvariant())
+                        {
+                            case ".ncgr": if (blockNcgr != null) valid = false; blockNcgr = all[i]; break;
+                            case ".nclr": if (blockNclr != null) valid = false; blockNclr = all[i]; break;
+                            case ".ncer": if (blockNcer != null) valid = false; blockNcer = all[i]; break;
+                            case ".nanr": if (blockNanr != null) valid = false; blockNanr = all[i]; break;
+                        }
+                    }
+                    if (valid && blockNcgr != null && blockNclr != null && blockNcer != null && blockNanr != null)
+                    {
+                        string blockStem = Path.GetFileNameWithoutExtension(blockNcer);
+                        if (ShareLeadingTokens(blockStem, Path.GetFileNameWithoutExtension(blockNcgr), 2) &&
+                            ShareLeadingTokens(blockStem, Path.GetFileNameWithoutExtension(blockNclr), 2) &&
+                            String.Equals(Path.GetFileNameWithoutExtension(blockNanr), blockStem, StringComparison.OrdinalIgnoreCase))
+                        {
+                            result.Ncer = blockNcer; result.Ncgr = blockNcgr; result.Nclr = blockNclr; result.Nanr = blockNanr;
+                            return result;
+                        }
+                    }
+                }
+            }
+        }
+        result.Error = "The package holds " + ncgr.Count + " NCGR, " + nclr.Count + " NCLR, " + ncer.Count + " NCER and " + nanr.Count + " NANR, so no single pairing is bound.";
+        return result;
+    }
+
+    static string FileSha256Hex(string path)
+    {
+        using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536))
+        using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+            return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
+    }
+
     string OpenCellRow(DqixInventoryRow row, string display)
     {
         string root = library.ModelOptions == null ? null : library.ModelOptions.Workspace;
         if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) return "Cell: no prepared workspace is attached.";
         NavigateTo("Sprites");
-        string wantedHash = (row.SHA256 ?? "").Trim();
-        string extension = row.Extension;
-        string fileName = row.OriginalFilename ?? "";
         spriteStatus.Text = "Cell: looking for " + display + " in the workspace...";
         ThreadPool.QueueUserWorkItem(delegate {
             try
             {
-                string match = FindCellBankForRow(root, wantedHash, extension, fileName);
-                if (String.IsNullOrEmpty(match))
+                DqixAssociationOutcome outcome = ResolveCellAssociation(root, row, display);
+                if (!outcome.Matched)
                 {
-                    OnUi(delegate { if (!IsDisposed && !Disposing) spriteStatus.Text = "Cell: no workspace cell bank matches " + display + "."; });
+                    OnUi(delegate { if (!IsDisposed && !Disposing) { spriteStatus.Text = outcome.Reason; status.Text = outcome.Reason; } });
                     return;
                 }
+                string match = outcome.Target;
                 OnUi(delegate {
                     if (IsDisposed || Disposing) return;
                     int index = -1;
@@ -2840,50 +3439,12 @@ public sealed class DqixTextureViewer : Form
             }
             catch (Exception error)
             {
-                OnUi(delegate { if (!IsDisposed && !Disposing) spriteStatus.Text = "Cell preview unavailable: " + error.Message; });
+                string message = "Cell: " + display + " refused: " + error.Message;
+                OnUi(delegate { if (!IsDisposed && !Disposing) { spriteStatus.Text = message; status.Text = message; } });
             }
         });
         status.Text = "Sprites: cell " + display;
         return "Sprites: cell " + display;
-    }
-
-    static string FileSha256Hex(string path)
-    {
-        using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536))
-        using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
-            return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
-    }
-
-    // Locates the workspace cell bank for an inventory row by the row's SHA-256 first and only then
-    // by leaf name. A cell-animation row (.NANR) resolves to its own package's .NCER bank, which is
-    // what DqixNitroCellView binds with the package's one NCGR, NCLR and NANR.
-    static string FindCellBankForRow(string workspace, string sha256, string extension, string fileName)
-    {
-        bool animation = String.Equals(extension, ".nanr", StringComparison.OrdinalIgnoreCase);
-        string pattern = animation ? "*.NANR" : "*.NCER";
-        List<string> files = new List<string>(Directory.GetFiles(workspace, pattern, SearchOption.AllDirectories));
-        files.Sort(StringComparer.OrdinalIgnoreCase);
-        List<string> matches = new List<string>();
-        if (!String.IsNullOrEmpty(sha256))
-            foreach (string path in files)
-            {
-                try { if (String.Equals(FileSha256Hex(path), sha256, StringComparison.OrdinalIgnoreCase)) matches.Add(path); }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
-            }
-        if (matches.Count == 0 && !String.IsNullOrEmpty(fileName))
-            foreach (string path in files)
-                if (String.Equals(Path.GetFileName(path), fileName, StringComparison.OrdinalIgnoreCase)) matches.Add(path);
-        foreach (string path in matches)
-        {
-            if (!animation) return path;
-            string package = Path.GetDirectoryName(Path.GetDirectoryName(path));
-            if (String.IsNullOrEmpty(package) || !Directory.Exists(package)) continue;
-            string[] banks = Directory.GetFiles(package, "*.NCER", SearchOption.AllDirectories);
-            Array.Sort(banks, StringComparer.OrdinalIgnoreCase);
-            if (banks.Length > 0) return banks[0];
-        }
-        return null;
     }
 
     static string StageExternalMember(DqixViewerLibrary source)
@@ -7995,10 +8556,10 @@ public sealed class DqixTextureViewer : Form
             });
         });
     }
-    // Draws one cell bank: its NCER cells, the package's one NCGR tile bank and one NCLR palette.
-    // A package with one NANR binds its first sequence and frame 0. A package with no NANR but one
-    // NCGR and one NCLR draws cell 0 directly as a static cell and claims no timing. Any other
-    // package shape (including two complete sets) is refused with the exact counts.
+    // Draws one cell bank: its NCER cells, the paired NCGR tile bank and NCLR palette. A package
+    // with one NANR binds its first sequence and frame 0. A package with no NANR draws cell 0
+    // directly as a static cell and claims no timing. Loose files pair by exact stem; a multi-set
+    // package pairs by its validated four-member set blocks. Any other shape is refused with the exact counts.
     private void ShowCellBank(string path)
     {
         if (String.IsNullOrEmpty(path)) return;
@@ -8006,20 +8567,16 @@ public sealed class DqixTextureViewer : Form
         if (String.IsNullOrEmpty(root)) { spriteStatus.Text = "No prepared workspace is attached."; return; }
         string trim = root.TrimEnd('\\');
         string relative = path.StartsWith(trim + "\\", StringComparison.OrdinalIgnoreCase) ? path.Substring(trim.Length + 1) : path;
-        string package = Path.GetDirectoryName(Path.GetDirectoryName(path));
         spriteStatus.Text = "Loading - checking the files beside " + relative + "...";
         ThreadPool.QueueUserWorkItem(delegate {
             try
             {
-                string[] ncgr = Directory.GetFiles(package, "*.NCGR", SearchOption.AllDirectories);
-                string[] nclr = Directory.GetFiles(package, "*.NCLR", SearchOption.AllDirectories);
-                string[] nanr = Directory.GetFiles(package, "*.NANR", SearchOption.AllDirectories);
-                if (ncgr.Length != 1 || nclr.Length != 1 || nanr.Length > 1)
-                    throw new InvalidDataException("The package holds " + ncgr.Length + " NCGR, " + nclr.Length + " NCLR and " + nanr.Length + " NANR, so no single pairing is bound.");
-                DqixNitroResource bank = DqixNitroResource.Read(File.ReadAllBytes(path), path);
-                DqixNitroResource animation = nanr.Length == 1 ? DqixNitroResource.Read(File.ReadAllBytes(nanr[0]), nanr[0]) : null;
-                DqixGraphics.Tiles tiles = DqixGraphics.ReadNcgr(File.ReadAllBytes(ncgr[0]));
-                DqixGraphics.NitroPalette palette = DqixGraphics.ReadNclr(File.ReadAllBytes(nclr[0]));
+                CellPairing pairing = ResolveCellPairing(path);
+                if (!String.IsNullOrEmpty(pairing.Error)) throw new InvalidDataException(pairing.Error);
+                DqixNitroResource bank = DqixNitroResource.Read(File.ReadAllBytes(pairing.Ncer), pairing.Ncer);
+                DqixNitroResource animation = pairing.Nanr != null ? DqixNitroResource.Read(File.ReadAllBytes(pairing.Nanr), pairing.Nanr) : null;
+                DqixGraphics.Tiles tiles = DqixGraphics.ReadNcgr(File.ReadAllBytes(pairing.Ncgr));
+                DqixGraphics.NitroPalette palette = DqixGraphics.ReadNclr(File.ReadAllBytes(pairing.Nclr));
                 DqixNitroSequence sequence = animation == null || animation.Sequences.Count == 0 ? null : animation.Sequences[0];
                 OnUi(delegate {
                     if (IsDisposed || Disposing) return;
