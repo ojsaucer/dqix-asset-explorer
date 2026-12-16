@@ -1084,6 +1084,11 @@ try {
         @{ Category='cell'; Format='RECN'; File='x.NCER'; Viewer='Cell' },
         @{ Category='cell-animation'; Format='RNAN'; File='x.NANR'; Viewer='Cell' },
         @{ Category='font'; Format='MES'; File='font12eventN.mes'; Viewer='Fonts' },
+        @{ Category='script'; Format='BMDJ'; File='x.bmdj'; Viewer='Scripts' },
+        @{ Category='script'; Format='BMMP'; File='x.bmmp'; Viewer='Scripts' },
+        @{ Category='script'; Format='BMED'; File='x.bmed'; Viewer='Scripts' },
+        @{ Category='script'; Format='BPOS'; File='x.bpos'; Viewer='Scripts' },
+        @{ Category='event-script'; Format='SB2'; File='x.stb'; Viewer='Event scripts' },
         @{ Category='movie'; Format='MODS'; File='x.mods'; Viewer='Movies' },
         @{ Category='package'; Format='GPC2'; File='x.gp2'; Viewer='Packages' },
         @{ Category='package'; Format='GPC1'; File='x.gpc'; Viewer='Packages' }
@@ -1099,7 +1104,7 @@ try {
         @{ Category='data-table'; Format='NAT'; File='x.nat' },
         @{ Category='package'; Format='PAC'; File='x.pac' },
         @{ Category='package'; Format='GPC2'; File='inner.gp2'; Path='data/data/ani/outer.gp2!inner.gp2' },
-        @{ Category='script'; Format='BMDJ'; File='x.bmdj' },
+        @{ Category='script'; Format='DAT'; File='p_500.dat' },
         @{ Category='unreferenced'; Format='unknown'; File='gap.bin' }
     )) {
         $routeRow = [Dqix.Working.DqixInventoryRow]::new()
@@ -1130,6 +1135,35 @@ try {
     Assert 'Category text keeps a .mes table in Text' ($categoryText.HasViewer -and $categoryText.Viewer -eq 'Text')
     Assert 'DqixFamilyMap names a font .mes as font' ([DqixResourceCatalog]::FamilyOf('data/data/pack/font.gp2!font12eventN.mes') -eq 'font')
     Assert 'DqixFamilyMap keeps a non-font .mes as text' ([DqixResourceCatalog]::FamilyOf('data/data/pack/font.gp2!f12H06Q.mes') -eq 'text')
+    foreach ($refusedScript in @(@{Format='BMMP';File='D09M06.bmmp'}, @{Format='BMED';File='D04M02E1.bmed'})) {
+        $refusedScriptRow = [Dqix.Working.DqixInventoryRow]::new()
+        $refusedScriptRow.ResourceCategory = 'script'; $refusedScriptRow.DetectedFormat = $refusedScript.Format; $refusedScriptRow.OriginalFilename = $refusedScript.File
+        $refusedScriptRow.IdentificationStatus = 'probable'; $refusedScriptRow.ParsingStatus = 'refused'; $refusedScriptRow.ParseMessage = 'refused: type byte is not LZ10.'
+        $refusedScriptRoute = [Dqix.Working.DqixAllFilesRoute]::Route($refusedScriptRow)
+        Assert ("Inventory-refused " + $refusedScript.Format + " still routes to Scripts") ($refusedScriptRoute.HasViewer -and $refusedScriptRoute.Viewer -eq 'Scripts')
+    }
+    $batsRouteRow = [Dqix.Working.DqixInventoryRow]::new()
+    $batsRouteRow.ResourceCategory = 'unknown'; $batsRouteRow.DetectedFormat = 'LZ10'; $batsRouteRow.OriginalFilename = 'B00M0000.bats'
+    $batsRouteRow.IdentificationStatus = 'unknown'; $batsRouteRow.ParsingStatus = 'validated'
+    $batsRoute = [Dqix.Working.DqixAllFilesRoute]::Route($batsRouteRow)
+    Assert 'Unknown .bats rows route to Scripts' ($batsRoute.HasViewer -and $batsRoute.Viewer -eq 'Scripts')
+    foreach ($noViewerName in @('x.bin', 'x.spr.svn-base', 'rom.bin')) {
+        $noViewerRow = [Dqix.Working.DqixInventoryRow]::new()
+        $noViewerRow.ResourceCategory = 'unknown'; $noViewerRow.DetectedFormat = 'unknown'; $noViewerRow.OriginalFilename = $noViewerName
+        $noViewerRow.IdentificationStatus = 'unknown'; $noViewerRow.ParsingStatus = 'not-attempted'
+        $noViewerRoute = [Dqix.Working.DqixAllFilesRoute]::Route($noViewerRow)
+        Assert ("Unknown " + $noViewerName + " stays named no-viewer") (-not $noViewerRoute.HasViewer -and $noViewerRoute.Reason -match 'Unknown entry')
+    }
+    $datRouteRow = [Dqix.Working.DqixInventoryRow]::new()
+    $datRouteRow.ResourceCategory = 'script'; $datRouteRow.DetectedFormat = 'DAT'; $datRouteRow.OriginalFilename = 'p_500.dat'
+    $datRouteRow.IdentificationStatus = 'probable'; $datRouteRow.ParsingStatus = 'parsed'
+    $datRoute = [Dqix.Working.DqixAllFilesRoute]::Route($datRouteRow)
+    Assert 'Script DAT rows keep a named no-viewer refusal' (-not $datRoute.HasViewer -and $datRoute.Reason -match 'p_50x\.dat' -and $datRoute.Reason -match 'tagged table')
+    $refusedDatRow = [Dqix.Working.DqixInventoryRow]::new()
+    $refusedDatRow.ResourceCategory = 'script'; $refusedDatRow.DetectedFormat = 'DAT'; $refusedDatRow.OriginalFilename = 'p_500.dat'
+    $refusedDatRow.IdentificationStatus = 'probable'; $refusedDatRow.ParsingStatus = 'refused'; $refusedDatRow.ParseMessage = 'refused: type byte is not LZ10.'
+    $refusedDatRoute = [Dqix.Working.DqixAllFilesRoute]::Route($refusedDatRow)
+    Assert 'Refused p_50x.dat rows keep the exact inventory refusal' (-not $refusedDatRoute.HasViewer -and $refusedDatRoute.Reason -match 'Refused entry' -and $refusedDatRoute.Reason -match 'type byte is not LZ10')
 
     # SYNTHETIC-PROOF: coverage audit route check. Calls the real compiled DqixAllFilesRoute for
     # every family/format row in the coverage matrix and every family the inventory rules can emit.

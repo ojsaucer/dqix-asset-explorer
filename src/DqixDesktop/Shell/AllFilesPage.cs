@@ -144,10 +144,27 @@ namespace Dqix.Working
             string category = (row.ResourceCategory ?? "").Trim().ToLowerInvariant();
             string format = (row.DetectedFormat ?? "").Trim().ToUpperInvariant();
             string extension = row.Extension;
+            // Script rows route to the script panel on their member bytes. The inventory refused
+            // BMMP/BMED only because it expected an LZ10 wrapper; the panel reads them at once.
+            // The 13 p_50x.dat rows keep their exact refusal, and a DAT row that was not refused
+            // keeps the named no-viewer reason.
+            if (category == "script")
+            {
+                if (format == "DAT" || extension == ".dat")
+                {
+                    if (row.IsRefused)
+                        return None("Refused entry" + (String.IsNullOrEmpty(row.ParseMessage) ? ": the parser refused it." : ": " + Short(row.ParseMessage)));
+                    return None("No viewer for script DAT (p_50x.dat) yet; the tagged-table reader refuses it because it is not a tagged table.");
+                }
+                return Viewer("Scripts");
+            }
             if (row.IsRefused)
                 return None("Refused entry" + (String.IsNullOrEmpty(row.ParseMessage) ? ": the parser refused it." : ": " + Short(row.ParseMessage)));
             if (row.IsUnknown)
+            {
+                if (extension == ".bats") return Viewer("Scripts");
                 return None("Unknown entry: no viewer can be chosen for it.");
+            }
 
             switch (category)
             {
@@ -171,8 +188,7 @@ namespace Dqix.Working
                     if (extension == ".gp2" || extension == ".gpc") return None("No viewer for nested package " + extension + " yet; the Packages panel lists top-level .gp2 and .gpc files.");
                     return None("No viewer for package format " + (String.IsNullOrEmpty(format) ? "unknown" : format) + " yet.");
                 case "data-table": return None("No viewer for data table (" + (String.IsNullOrEmpty(format) ? "NAT" : format) + ") yet.");
-                case "script":
-                case "event-script":
+                case "event-script": return Viewer("Event scripts");
                 case "battle-action":
                 case "code":
                 case "effect-table":
@@ -182,6 +198,7 @@ namespace Dqix.Working
                 case "rom-region":
                 case "unreferenced":
                 case "unknown":
+                    if (extension == ".bats") return Viewer("Scripts");
                     return None("No viewer for " + category + " entries yet.");
             }
 
