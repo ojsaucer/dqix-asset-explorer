@@ -13,8 +13,8 @@ minimap,OBG,268,unverified,0,OpenMapRow matches 268/268 obg-sources.csv; preview
 cell,RECN,138,would-load-static,0,138/138 would-load by TEXTURE_2D/files.csv join and validated pairing (221 single-set + 20 two-set + 5 loose across cell families); 0 refused; not runtime-verified,Runtime GUI verification later
 cell-animation,RNAN,108,would-load-static,0,108/108 would-load by TEXTURE_2D/files.csv join and validated pairing; 0 refused; not runtime-verified,Runtime GUI verification later
 animation,BCA0/BMA0/BTA0/BTP0,15065,broken,15065,Routes Models; DispatchMemberFile calls OpenLooseModel; AnimationsPage not invoked; code-path proof,Route animation rows to AnimationsPage or clip viewer
-event-script,SB2,736,built-not-hosted,736,"Routes Event scripts header preview; DqixEventScriptPreviewPanel built, not hosted",Host full panel next round
-battle-action,BACT,1011,built-not-hosted,1011,"Named no-panel; DqixBattleActionPreviewPanel built, not hosted",Host panel and route All Files next round
+event-script,SB2,736,valid-headless,0,"Hosted in main window EventScriptTab; All Files routes Event scripts; v1/20 route audit 736/736; headless sample rows match instructions; v1/16 probe 736/736 parsed, 0 refused; export preview PNG; GUI not checked",Real window view later
+battle-action,BACT,1011,valid-headless,0,"Hosted in main window BattleActionTab; All Files routes Battle actions; v1/20 route audit 1011/1011; headless sample rows match records; v1/15 probe 1011/1011 parsed, 0 refused; export preview PNG; GUI not checked",Real window view later
 script,BMDJ/BMMP/BMED/BPOS,1055,valid-headless,0,v1/14 probe parsed 1055/1055; GUI not checked,GUI check later
 script,DAT,13,no-panel-refused,13,Named refusal; p_50x.dat not a tagged table,Keep named refusal
 unknown,LZ10,504,valid-headless,0,v1/14 probe parsed 504/504 .bats; GUI not checked,GUI check later

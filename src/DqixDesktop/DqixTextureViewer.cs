@@ -1860,8 +1860,10 @@ public sealed class DqixTextureViewer : Form
     private TabControl textDetailTabs;
     public DqixGameplayGrid GameplayGrid { get; private set; }
     public DqixScriptPreviewPanel ScriptPreviewPanel { get; private set; }
+    public DqixEventScriptPreviewPanel EventScriptPanel { get; private set; }
+    public DqixBattleActionPreviewPanel BattleActionPanel { get; private set; }
     public DqixEventScriptPreview LastEventScriptPreview { get; private set; }
-    private TextBox eventScriptText;
+    public DqixBattleActionPreview LastBattleActionPreview { get; private set; }
     private bool gameplayRequested, gameplayReloadPending;
     private FlowLayoutPanel sharedFilters, sharedActions, sharedExcludes;
     private Control categoryGroup, subcategoryGroup, sourceGroup;
@@ -2594,6 +2596,7 @@ public sealed class DqixTextureViewer : Form
         if (route.Viewer == "Cell") return OpenCellRow(row, display);
         if (route.Viewer == "Scripts") return OpenScriptRow(row, display);
         if (route.Viewer == "Event scripts") return OpenEventScriptRow(row, display);
+        if (route.Viewer == "Battle actions") return OpenBattleActionRow(row, display);
         if (library.ModelOptions == null || String.IsNullOrEmpty(library.ModelOptions.Workspace)) return "No prepared workspace is attached.";
         if (AllFilesBrowser == null) return "The All Files page is not ready.";
         string directory = StageExternalMember();
@@ -2894,23 +2897,32 @@ public sealed class DqixTextureViewer : Form
 
     private void EnsureScripts()
     {
-        if (ScriptPreviewPanel != null) return;
+        if (ScriptPreviewPanel != null && EventScriptPanel != null && BattleActionPanel != null) return;
         TabControl tabs = (TabControl)Controls.Find("InspectorTabs", true)[0];
-        ScriptPreviewPanel = new DqixScriptPreviewPanel { Dock = DockStyle.Fill, Name = "ScriptPanel" };
-        TabPage scriptTab = new TabPage("Scripts") { Name = "ScriptTab" };
-        scriptTab.Controls.Add(ScriptPreviewPanel);
-        tabs.TabPages.Add(scriptTab);
-        theme.Apply(scriptTab);
-        eventScriptText = new TextBox
+        if (ScriptPreviewPanel == null)
         {
-            Name = "EventScriptPreviewText", Dock = DockStyle.Fill, Multiline = true, ReadOnly = true,
-            ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 9f)
-        };
-        eventScriptText.AccessibleName = "Event script header preview";
-        TabPage eventTab = new TabPage("Event scripts") { Name = "EventScriptTab" };
-        eventTab.Controls.Add(eventScriptText);
-        tabs.TabPages.Add(eventTab);
-        theme.Apply(eventTab);
+            ScriptPreviewPanel = new DqixScriptPreviewPanel { Dock = DockStyle.Fill, Name = "ScriptPanel" };
+            TabPage scriptTab = new TabPage("Scripts") { Name = "ScriptTab" };
+            scriptTab.Controls.Add(ScriptPreviewPanel);
+            tabs.TabPages.Add(scriptTab);
+            theme.Apply(scriptTab);
+        }
+        if (EventScriptPanel == null)
+        {
+            EventScriptPanel = new DqixEventScriptPreviewPanel { Dock = DockStyle.Fill, Name = "EventScriptPanel" };
+            TabPage eventTab = new TabPage("Event scripts") { Name = "EventScriptTab" };
+            eventTab.Controls.Add(EventScriptPanel);
+            tabs.TabPages.Add(eventTab);
+            theme.Apply(eventTab);
+        }
+        if (BattleActionPanel == null)
+        {
+            BattleActionPanel = new DqixBattleActionPreviewPanel { Dock = DockStyle.Fill, Name = "BattleActionPanel" };
+            TabPage battleTab = new TabPage("Battle actions") { Name = "BattleActionTab" };
+            battleTab.Controls.Add(BattleActionPanel);
+            tabs.TabPages.Add(battleTab);
+            theme.Apply(battleTab);
+        }
     }
 
     static string RowContainerPath(DqixInventoryRow row)
@@ -3042,20 +3054,11 @@ public sealed class DqixTextureViewer : Form
                     catch (Exception) { native = bytes; }
                 }
             }
-            DqixEventScriptPreview preview = DqixEventScriptPreview.Read(native, display);
+            DqixEventScriptPreview preview = EventScriptPanel.ShowScript(native, display);
             LastEventScriptPreview = preview;
-            StringBuilder text = new StringBuilder();
-            text.AppendLine("Event script header preview only: " + display);
-            text.AppendLine(preview.Describe());
-            text.AppendLine("Honest limit: entry layout and string pool are not proved. This is the header and instruction-shape preview, not the full event-script panel; a later panel will host the full view.");
-            if (preview.Lines != null && preview.Lines.Count > 0)
-            {
-                text.AppendLine();
-                foreach (string line in preview.Lines) text.AppendLine(line);
-            }
-            eventScriptText.Text = text.ToString();
             TabControl tabs = (TabControl)Controls.Find("InspectorTabs", true)[0];
             if (tabs != null && tabs.TabPages["EventScriptTab"] != null) tabs.SelectedTab = tabs.TabPages["EventScriptTab"];
+            UpdateShellPanelControls();
             string message = "Event scripts: " + preview.Describe();
             status.Text = message;
             return message;
@@ -3063,6 +3066,59 @@ public sealed class DqixTextureViewer : Form
         catch (Exception error)
         {
             string message = "Event scripts: " + display + " refused: " + error.Message;
+            status.Text = message;
+            return message;
+        }
+        finally { if (directory != null) ReleaseStage(directory); }
+    }
+
+    string OpenBattleActionRow(DqixInventoryRow row, string display)
+    {
+        string workspace = library.ModelOptions == null ? null : library.ModelOptions.Workspace;
+        if (String.IsNullOrEmpty(workspace)) return "Battle actions: no prepared workspace is attached.";
+        if (AllFilesBrowser == null) return "Battle actions: the All Files page is not ready.";
+        EnsureScripts();
+        string container = RowContainerPath(row);
+        string memberName = RowMemberName(row);
+        string archivePath = WorkspaceArchivePath(workspace, container);
+        string directory = null;
+        try
+        {
+            byte[] native = null;
+            if (!String.IsNullOrEmpty(archivePath))
+            {
+                try
+                {
+                    DqixArchiveView view = DqixArchiveView.Read(File.ReadAllBytes(archivePath), archivePath);
+                    foreach (DqixArchiveMember member in view.MemberList)
+                        if (String.Equals(member.Name, memberName, StringComparison.OrdinalIgnoreCase)) { native = member.Data; break; }
+                }
+                catch (Exception) { native = null; }
+            }
+            if (native == null)
+            {
+                string loosePath = WorkspaceLoosePath(workspace, row);
+                byte[] bytes = loosePath == null ? null : File.ReadAllBytes(loosePath);
+                if (bytes == null)
+                {
+                    directory = StageExternalMember();
+                    string file = AllFilesBrowser.MaterializeRow(row, directory);
+                    bytes = File.ReadAllBytes(file);
+                }
+                native = bytes;
+            }
+            DqixBattleActionPreview preview = BattleActionPanel.ShowBact(native, display);
+            LastBattleActionPreview = preview;
+            TabControl tabs = (TabControl)Controls.Find("InspectorTabs", true)[0];
+            if (tabs != null && tabs.TabPages["BattleActionTab"] != null) tabs.SelectedTab = tabs.TabPages["BattleActionTab"];
+            UpdateShellPanelControls();
+            string message = "Battle actions: " + preview.Describe();
+            status.Text = message;
+            return message;
+        }
+        catch (Exception error)
+        {
+            string message = "Battle actions: " + display + " refused: " + error.Message;
             status.Text = message;
             return message;
         }
@@ -6415,6 +6471,7 @@ public sealed class DqixTextureViewer : Form
              // Remember the newest non-Research tab so Explore mode can always restore it.
              if (tabs.SelectedTab != researchTab) shellRememberedTab = tabs.SelectedIndex;
              UpdateSectionButtons();
+             UpdateShellPanelControls();
              if (navigating) return;
             if (tabs.SelectedTab == modelTab) Guard(delegate { NavigateTo("Models"); });
             else if (tabs.SelectedTab == tabs.TabPages["MapTab"]) NavigateTo("Maps");
@@ -7481,6 +7538,21 @@ public sealed class DqixTextureViewer : Form
         nativeThemeSettle.Start();
     }
 
+    private bool TrySelectedTablePreview(out string label)
+    {
+        label = "";
+        if (inspectorTabs == null || inspectorTabs.SelectedTab == null) return false;
+        if (EventScriptPanel != null && inspectorTabs.SelectedTab == inspectorTabs.TabPages["EventScriptTab"] && EventScriptPanel.LastPreview != null)
+        {
+            label = "Event script preview..."; return true;
+        }
+        if (BattleActionPanel != null && inspectorTabs.SelectedTab == inspectorTabs.TabPages["BattleActionTab"] && BattleActionPanel.LastPreview != null)
+        {
+            label = "Battle action preview..."; return true;
+        }
+        return false;
+    }
+
     private void UpdateShellPanelControls()
     {
         // A section can create its panel the first time it opens, so the native controls are given
@@ -7501,15 +7573,19 @@ public sealed class DqixTextureViewer : Form
             exportSelectedMenuItem.Enabled = listSection && selection.Count > 0 && !exporting;
             exportSelectedMenuItem.Text = activeSection == 1 ? "Selected sprite frames..." : "Selected PNGs...";
         }
+        string tablePreviewLabel;
+        bool tablePreview = TrySelectedTablePreview(out tablePreviewLabel);
         if (exportPreviewMenuItem != null)
         {
-            exportPreviewMenuItem.Enabled = activeSection <= 5;
-            exportPreviewMenuItem.Text = activeSection == 2 ? "Map preview..." : activeSection == 3 ? "Model preview..."
+            exportPreviewMenuItem.Enabled = activeSection <= 5 || tablePreview;
+            exportPreviewMenuItem.Text = tablePreview ? tablePreviewLabel
+                : activeSection == 2 ? "Map preview..." : activeSection == 3 ? "Model preview..."
                 : activeSection == 4 ? "Font preview..." : activeSection == 5 ? "Battle UI preview..."
                 : activeSection == 1 ? "Sprite preview..." : "Texture preview...";
         }
         if (exportMenuButton != null)
-            exportMenuButton.ToolTipText = activeSection <= 5 ? "Exports that apply to " + ActiveSection + "." : "No export applies to " + ActiveSection + ".";
+            exportMenuButton.ToolTipText = tablePreview ? "Exports that apply to " + tablePreviewLabel.Replace("...", String.Empty) + "."
+                : activeSection <= 5 ? "Exports that apply to " + ActiveSection + "." : "No export applies to " + ActiveSection + ".";
     }
 
     // One click back to the shipped layout: window size, both panes, the navigation and the display
@@ -8912,7 +8988,11 @@ public sealed class DqixTextureViewer : Form
              try
              {
                  DqixPreviewExport.StillResult result;
-                 if (activeSection == 0) result = ExportTexturePreview(parent, protectedRoots, 0, 0);
+                 if (inspectorTabs != null && inspectorTabs.SelectedTab == inspectorTabs.TabPages["EventScriptTab"] && EventScriptPanel != null && EventScriptPanel.LastPreview != null)
+                     result = ExportEventScriptPreview(parent, protectedRoots, 1024, 640);
+                 else if (inspectorTabs != null && inspectorTabs.SelectedTab == inspectorTabs.TabPages["BattleActionTab"] && BattleActionPanel != null && BattleActionPanel.LastPreview != null)
+                     result = ExportBattleActionPreview(parent, protectedRoots, 1024, 640);
+                 else if (activeSection == 0) result = ExportTexturePreview(parent, protectedRoots, 0, 0);
                  else if (activeSection == 1) result = ExportSpritePreview(parent, protectedRoots, 0, 0);
                  else if (activeSection == 3 && ModelBrowser != null) result = ModelBrowser.ExportPreview(parent, protectedRoots, 256, 192);
                  else if (activeSection == 2) result = ExportMapPreview(parent, protectedRoots, 0, 0);
@@ -9025,6 +9105,40 @@ public sealed class DqixTextureViewer : Form
          if (additional != null) roots.AddRange(additional);
          return roots;
      }
+     public DqixPreviewExport.StillResult ExportEventScriptPreview(string parent, System.Collections.Generic.IEnumerable<string> protectedRoots, int width, int height)
+     {
+         if (EventScriptPanel == null || EventScriptPanel.LastPreview == null)
+             throw new InvalidOperationException("No verified event-script preview.");
+         DqixEventScriptPreview preview = EventScriptPanel.LastPreview;
+         int w = width > 0 ? width : 1024, h = height > 0 ? height : 640;
+         var recipe = new DqixPreviewExport.StillRecipe
+         {
+             Section = "Event scripts", Identity = preview.SourceName, Label = preview.SourceName,
+             CaptureMode = "content", Width = w, Height = h, SizeMode = "custom",
+             TimingProfileVersion = DqixPreviewTiming.ProfileVersion, SamplingMode = "static"
+         };
+         if (!String.IsNullOrEmpty(preview.SourceSHA256)) recipe.SourceHashes["native-sha256"] = preview.SourceSHA256;
+         recipe.Limitations.Add("Decoded instruction table preview; summary text included; not an in-game replacement approval.");
+         return DqixPreviewExport.ExportStill(recipe, delegate { return preview.RenderTableBitmap(w, h, 200); }, parent, protectedRoots);
+     }
+
+     public DqixPreviewExport.StillResult ExportBattleActionPreview(string parent, System.Collections.Generic.IEnumerable<string> protectedRoots, int width, int height)
+     {
+         if (BattleActionPanel == null || BattleActionPanel.LastPreview == null)
+             throw new InvalidOperationException("No verified battle-action preview.");
+         DqixBattleActionPreview preview = BattleActionPanel.LastPreview;
+         int w = width > 0 ? width : 1024, h = height > 0 ? height : 640;
+         var recipe = new DqixPreviewExport.StillRecipe
+         {
+             Section = "Battle actions", Identity = preview.SourceName, Label = preview.SourceName,
+             CaptureMode = "content", Width = w, Height = h, SizeMode = "custom",
+             TimingProfileVersion = DqixPreviewTiming.ProfileVersion, SamplingMode = "static"
+         };
+         if (!String.IsNullOrEmpty(preview.SourceSHA256)) recipe.SourceHashes["native-sha256"] = preview.SourceSHA256;
+         recipe.Limitations.Add("Decoded record table preview; summary text included; not an in-game replacement approval.");
+         return DqixPreviewExport.ExportStill(recipe, delegate { return preview.RenderTableBitmap(w, h, 200); }, parent, protectedRoots);
+     }
+
      // M3: export the current texture preview (canonical native PNG pixels) to a user destination.
      public DqixPreviewExport.StillResult ExportTexturePreview(string parent, System.Collections.Generic.IEnumerable<string> protectedRoots, int width, int height)
      {

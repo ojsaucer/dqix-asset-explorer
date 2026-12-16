@@ -4,7 +4,7 @@ animation,BMA0,2322,viewer,Models,Models,,2.23,2.40
 animation,BTA0,1685,viewer,Models,Models,,1.62,1.74
 animation,BTP0,574,viewer,Models,Models,,0.55,0.59
 audio,SDAT,3,viewer,Audio,Audio,,0.00,0.00
-battle-action,BACT,1011,no-panel,,No viewer for battle-action entries yet.,No viewer for battle-action entries yet.,0.97,1.05
+battle-action,BACT,1011,viewer,Battle actions,Battle actions,,0.97,1.05
 cell,RECN,138,viewer,Cell,Cell,,0.13,0.14
 cell-animation,RNAN,108,viewer,Cell,Cell,,0.10,0.11
 code,ARM7-image,1,no-panel,,No viewer for code entries yet.,No viewer for code entries yet.,0.00,0.00

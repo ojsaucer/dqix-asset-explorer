@@ -1,7 +1,7 @@
 # All Files broken and missing viewer associations, 2026-12-16
 
-Branch `v1/19-allfiles-association-fixes` (base `e8e2661`). Inputs: real inventory 104,031 rows (SHA-256 `7087e312...`), reference workspace `C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658` (read-only), and the compiled `DqixAllFilesRoute` + `DqixTextureViewer.OpenMember` code paths on this branch.
-Re-measured after the association fixes: textures, sprites, maps and cell rows were re-run against all routed rows. The routing counts are unchanged; association outcomes below are the new measured values.
+Branch `v1/20-host-battle-and-event-viewers` (base `f4d2c3f`). Inputs: real inventory 104,031 rows (SHA-256 `7087e312...`), reference workspace `C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658` (read-only), and the compiled `DqixAllFilesRoute` + `DqixTextureViewer.OpenMember` code paths on this branch.
+On v1/19, textures, sprites, maps and cell rows were re-measured against all routed rows; those association outcomes below are the v1/19 measured values. On v1/20, battle-action (1,011) and event-script (736) panels are hosted in the main window and routed from All Files; their headless hosting evidence is recorded below.
 Companion routing audit: `docs/workbench/all-files-routing-audit-2026-12-16.md` and `.csv`.
 Machine-readable list: `docs/workbench/all-files-broken-viewer-associations-2026-12-16.csv`.
 
@@ -21,7 +21,8 @@ Machine-readable list: `docs/workbench/all-files-broken-viewer-associations-2026
 | map + collision + minimap | 2,113 | **2,113 matched** (OBG 268 + COL2 1,178 + BMBL 667) | 0 | `O00.ambl!O00.bmbl` -> `O00a`; `O01.ambl!O01.bmbl` -> `O01a` |
 | cell + cell-animation | 246 | **246 would-load by static FILE join and validated pairing; 0 refused; not runtime-verified** | 0 proven broken | `TEXTURE_2D/files.csv` join + stem/set-block pairing; 221 single-set + 20 two-set + 5 loose |
 | animation | 15,065 | **Broken by code path**: routes Models; `DispatchMemberFile` calls `ModelBrowser.OpenLooseModel`; `AnimationsPage` not invoked | 15,065 (code-path proof, not per-row runtime) | `DqixTextureViewer.DispatchMemberFile`; `OpenMember` |
-| event-script | 736 | Routed to Event scripts header preview; full panel built, not hosted | 736 incomplete | `OpenEventScriptRow`; `DqixEventScriptPreviewPanel` in `DqixGameplayData.cs` |
+| event-script | 736 | **Hosted in main window** (`DqixEventScriptPreviewPanel`); All Files routes to `Event scripts`; headless sample rows open; full reader probe 736/736 parsed, 0 refused | 0 proven broken | `OpenEventScriptRow`; `EventScriptTab`; GUI view not checked |
+| battle-action | 1,011 | **Hosted in main window** (`DqixBattleActionPreviewPanel`); All Files routes to `Battle actions`; headless sample rows open; full reader probe 1,011/1,011 parsed, 0 refused | 0 proven broken | `OpenBattleActionRow`; `BattleActionTab`; GUI view not checked |
 | script + unknown `.bats` | 1,559 | Valid by v1/14 headless probe (1,055 script + 504 `.bats` parsed); GUI not checked | 0 proven broken | `docs/workbench/script-viewer-2026-12-16.md` |
 | font | 25 | Unverified per row; 3/25 previews recorded; MES reader headless-proved | 22 unverified | `OpenFontRow` -> `FontBrowser.OpenMes`; matrix 3/25 |
 | text | 49,041 | Unverified; 48,751 DQIX-text-table + 290 NAT; matrix 23,214 decoded of 24,009, 795 refused; no family-wide run | 49,041 unverified | `DispatchMemberFile` -> `TextBrowser.OpenFile`; matrix |
@@ -42,6 +43,11 @@ Machine-readable list: `docs/workbench/all-files-broken-viewer-associations-2026
 - Member/format reasons: **5,130** rows: BCFG 3,778, BNSC 690, BNCL 370, BNCG 55, NCGR 95, NCLR 139, BTX0 3. The BTX0 3 are duplicate/withheld sources with no admitted canonical image.
 - Failure message: `Textures: <display> is not in the canonical image library: <review reason>` or the format/member reason (for example `BCFG texture-configuration member`); no row has an empty reason.
 - Root cause fixed: the canonical review join is now loaded and the source lookup covers the `::` and extracted-path spellings. The 7,069 rows are real named refusals (no canonical image admitted), not silent failures.
+- Member/format refusal spot check (v1/20, 2026-12-16): three concrete rows were checked against the prepared workspace to confirm the 5,130 member/format refusals are not a wrong join or lookup path:
+  - `fat:1475!34!0` (`data/data/bin/btarc.nsarc!eb0000.chr!eb0000.bcfg`): 0 matches in `TEXTURE_LIBRARY/occurrences.csv`, `assets.csv` and both review CSVs; the 80-byte member exists at `TEXTURE_EXPORT/assets/a007990/files/eb0000.bcfg` (not an image magic); `TEXTURE_EXPORT/files.csv` records it unresolved; `TEXTURE_2D/files.csv` has only a `.svn` duplicate row, also unresolved. No openable canonical image.
+  - `fat:41!2` (`data/data/ani/bg_btl3.pac!bg_bt.bnsc`): actual member exists at `TEXTURE_2D/pac/d0000007/entry_00002/bg_bt.bnsc` (1,552 B, magic `SCRN`); `TEXTURE_2D/files.csv` marks it `Kind=SCRN` (individual screen layer) with a now-missing `.2d.staging` path; 0 matches in occurrences/assets/reviews and `TEXTURE_EXPORT/files.csv`. It is a screen layer, not a canonical image-library entry.
+  - `fat:41!1` (`data/data/ani/bg_btl3.pac!bg_bt.bncl`): actual member exists at `TEXTURE_2D/pac/d0000007/entry_00001/bg_bt.bncl` (524 B, magic `PALT`); `TEXTURE_2D/files.csv` marks it `Kind=PALT` (palette used by exported images); 0 matches in occurrences/assets/reviews. It is a palette member, not a standalone image.
+  These spot checks confirm the member/format refusals are genuine limits; no new texture viewer epic is opened.
 
 ### 2. Sprites: 1,410 opened, 116 named refusals
 
@@ -76,12 +82,14 @@ Reference workspace has 138 NCER and 108 NANR files (135 + 106 under `TEXTURE_2D
 
 `DqixAllFilesRoute` routes `animation` rows (BCA0 10,484, BMA0 2,322, BTA0 1,685, BTP0 574) to `Models`. `OpenMember` falls through to `DispatchMemberFile(file, display, family, directory)`; for `family == "animation"` it calls `ModelBrowser.OpenLooseModel(file)`. The model loader expects a model (BMD0) and writes attached clips into `source.nsbmd` for the apicula geometry converter; an animation file alone is not a model. `AnimationsPage` is not invoked by this path. This is a broken association proven by code path; no per-row runtime sweep was run.
 
-## Built but not hosted yet
+## Hosted main-window panels (v1/20)
 
-| Family | Rows | Panel | Current All Files behavior | Next action |
+| Family | Rows | Panel / tab | All Files behavior | Headless proof / limits |
 | --- | ---: | --- | --- | --- |
-| battle-action | 1,011 | `DqixBattleActionPreviewPanel` in `DqixGameplayData.cs`; headless proof 1,011/1,011 parsed, 0 refused, 117,236 records, 1,011 bitmaps | Named no-panel: `No viewer for battle-action entries yet.` | Host the panel in the main window and route All Files to it (next round; do not edit `DqixGameplayData.cs` in this branch) |
-| event-script | 736 | `DqixEventScriptPreviewPanel` in `DqixGameplayData.cs`; headless proof 736/736 parsed, 0 refused, 646,542 instructions, 736 bitmaps | Routes to Event scripts tab; `OpenEventScriptRow` shows the header preview text using the shared `DqixEventScriptPreview` reader | Host the full panel in the main window (next round) |
+| battle-action | 1,011 | `DqixBattleActionPreviewPanel` in `DqixGameplayData.cs`; `BattleActionTab` | Routes to `Battle actions`; `OpenBattleActionRow` reads workspace archive or loose bytes (or materializes the row), calls `ShowBact`, and selects the tab | v1/20 route audit: 1,011/1,011 viewer, 0 no-panel, 0 empty; sample real rows opened with record count equal to list rows; v1/15 reader probe 1,011/1,011 parsed, 0 refused; export preview makes a 512x320 PNG through the shared preview-export path; GUI view not checked |
+| event-script | 736 | `DqixEventScriptPreviewPanel` in `DqixGameplayData.cs`; `EventScriptTab` | Routes to `Event scripts`; `OpenEventScriptRow` calls the full panel `ShowScript` and shows the instruction list | v1/20 route audit: 736/736 viewer, 0 no-panel; sample real rows opened with instruction count equal to list rows; v1/16 reader probe 736/736 parsed, 0 refused; export preview makes a 512x320 PNG through the shared preview-export path; GUI view not checked |
+
+Note: on base `f4d2c3f`, `title_gyalel.stb` already parses (21 instructions, 1 section) after the v1/16 reader fix; there are no refused event-script rows. The panel keeps the reader's refusal text path for malformed input. The 13 script/DAT rows keep their exact `Refused entry` route reason.
 
 ## No viewer / named no-panel families
 
@@ -89,7 +97,6 @@ Reference workspace has 138 NCER and 108 NANR files (135 + 106 under `TEXTURE_2D
 | --- | ---: | --- | --- |
 | unreferenced / unknown | 7,463 | `Unknown entry: no viewer can be chosen for it.` | non-asset gap rows |
 | package / NARC | 6,049 | `No viewer for package format NARC yet.` | package rows; Packages panel lists top-level `.gp2` only |
-| battle-action / BACT | 1,011 | `No viewer for battle-action entries yet.` | built, not hosted |
 | unknown / unknown | 607 | `Unknown entry: no viewer can be chosen for it.` | 259 `.svn-base`, 342 `.bin`, 6 ROM loose |
 | package / PAC | 466 | `No viewer for package format PAC yet.` | package rows; no All Files route |
 | data-table / NAT | 303 | `No viewer for data table (NAT) yet.` | no reader/viewer |
@@ -103,9 +110,9 @@ Reference workspace has 138 NCER and 108 NANR files (135 + 106 under `TEXTURE_2D
 | package / GPC1 | 2 | `No viewer for package format GPC1 yet.` | package rows; no All Files route |
 | sound-defines / SADL | 1 | `Refused entry: <inventory ParseMessage>` | refused row |
 | rom-region / banner | 1 | `No viewer for rom-region entries yet.` | non-asset ROM banner |
-| **Total** | **16,114** | | |
+| **Total** | **15,103** | | |
 
-Accounting check: 1,011 battle-action + 455 no-reader/viewer (`data-table` 303 + `effect-table` 107 + `screen-layer` 38 + `sound-defines` 4 + `minimap-manifest` 3) + 6,522 package + 13 script DAT + 607 unknown + 7,506 non-asset (`code` 42 + `rom-region` 1 + `unreferenced` 7,463) = **16,114** no-panel rows. The 620-row difference is 13 script DAT + 607 unknown. The 7,506 non-asset rows are not preview targets; the 7,463 `unreferenced` gap rows are excluded from the 96,568 non-gap denominator.
+Accounting check: 455 no-reader/viewer (`data-table` 303 + `effect-table` 107 + `screen-layer` 38 + `sound-defines` 4 + `minimap-manifest` 3) + 6,522 package + 13 script DAT + 607 unknown + 7,506 non-asset (`code` 42 + `rom-region` 1 + `unreferenced` 7,463) = **15,103** no-panel rows. The 620-row difference is 13 script DAT + 607 unknown. The 7,506 non-asset rows are not preview targets; the 7,463 `unreferenced` gap rows are excluded from the 96,568 non-gap denominator.
 
 ## Unverified associations (not counted as broken)
 
