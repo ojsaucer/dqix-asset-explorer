@@ -1081,8 +1081,12 @@ try {
         @{ Category='sprite'; Format='SPR'; File='x.spr'; Viewer='Sprites' },
         @{ Category='texture'; Format='BTX0'; File='x.nsbtx'; Viewer='Textures' },
         @{ Category='texture-member'; Format='BNCG'; File='x.bncg'; Viewer='Textures' },
+        @{ Category='cell'; Format='RECN'; File='x.NCER'; Viewer='Cell' },
+        @{ Category='cell-animation'; Format='RNAN'; File='x.NANR'; Viewer='Cell' },
+        @{ Category='font'; Format='MES'; File='font12eventN.mes'; Viewer='Fonts' },
         @{ Category='movie'; Format='MODS'; File='x.mods'; Viewer='Movies' },
-        @{ Category='package'; Format='GPC2'; File='x.gp2'; Viewer='Packages' }
+        @{ Category='package'; Format='GPC2'; File='x.gp2'; Viewer='Packages' },
+        @{ Category='package'; Format='GPC1'; File='x.gpc'; Viewer='Packages' }
     )
     foreach ($case in $routeCases) {
         $routeRow = [Dqix.Working.DqixInventoryRow]::new()
@@ -1093,13 +1097,14 @@ try {
     }
     foreach ($case in @(
         @{ Category='data-table'; Format='NAT'; File='x.nat' },
-        @{ Category='font'; Format='MES'; File='x.mes' },
         @{ Category='package'; Format='PAC'; File='x.pac' },
+        @{ Category='package'; Format='GPC2'; File='inner.gp2'; Path='data/data/ani/outer.gp2!inner.gp2' },
         @{ Category='script'; Format='BMDJ'; File='x.bmdj' },
         @{ Category='unreferenced'; Format='unknown'; File='gap.bin' }
     )) {
         $routeRow = [Dqix.Working.DqixInventoryRow]::new()
         $routeRow.ResourceCategory = $case.Category; $routeRow.DetectedFormat = $case.Format; $routeRow.OriginalFilename = $case.File
+        if ($case.ContainsKey('Path')) { $routeRow.OriginalPath = $case.Path }
         $routeRow.IdentificationStatus = 'identified'; $routeRow.ParsingStatus = 'parsed'
         $route = [Dqix.Working.DqixAllFilesRoute]::Route($routeRow)
         Assert ("No viewer for " + $case.Category + "/" + $case.Format + " with a short reason") (-not $route.HasViewer -and $route.Reason.Length -gt 0)
@@ -1113,6 +1118,18 @@ try {
     $refusedRouteRow.IdentificationStatus = 'identified'; $refusedRouteRow.ParsingStatus = 'refused'; $refusedRouteRow.ParseMessage = 'bad header'
     $refusedRoute = [Dqix.Working.DqixAllFilesRoute]::Route($refusedRouteRow)
     Assert 'Refused route has no viewer and a short reason' (-not $refusedRoute.HasViewer -and $refusedRoute.Reason -match 'Refused entry')
+    $categoryFontRow = [Dqix.Working.DqixInventoryRow]::new()
+    $categoryFontRow.ResourceCategory = 'font'; $categoryFontRow.DetectedFormat = 'MES'; $categoryFontRow.OriginalFilename = 'f12H06Q.mes'
+    $categoryFontRow.IdentificationStatus = 'identified'; $categoryFontRow.ParsingStatus = 'parsed'
+    $categoryFont = [Dqix.Working.DqixAllFilesRoute]::Route($categoryFontRow)
+    Assert 'Category font wins over a name without the word font and routes to Fonts' ($categoryFont.HasViewer -and $categoryFont.Viewer -eq 'Fonts')
+    $categoryTextRow = [Dqix.Working.DqixInventoryRow]::new()
+    $categoryTextRow.ResourceCategory = 'text'; $categoryTextRow.DetectedFormat = 'DQIX-text-table'; $categoryTextRow.OriginalFilename = 'f12H06Q.mes'
+    $categoryTextRow.IdentificationStatus = 'identified'; $categoryTextRow.ParsingStatus = 'parsed'
+    $categoryText = [Dqix.Working.DqixAllFilesRoute]::Route($categoryTextRow)
+    Assert 'Category text keeps a .mes table in Text' ($categoryText.HasViewer -and $categoryText.Viewer -eq 'Text')
+    Assert 'DqixFamilyMap names a font .mes as font' ([DqixResourceCatalog]::FamilyOf('data/data/pack/font.gp2!font12eventN.mes') -eq 'font')
+    Assert 'DqixFamilyMap keeps a non-font .mes as text' ([DqixResourceCatalog]::FamilyOf('data/data/pack/font.gp2!f12H06Q.mes') -eq 'text')
 
     # Open dispatch: page calls the shell handler; no handler gives the explicit no-panel message.
     $script:openedResourceId = ''
