@@ -196,6 +196,29 @@ JUnit properties from the v1/12 run: `suite_sum_ms=1868014`,
 it needs a built app and prepared workspace; only its parser check and the
 registry check ran.
 
+## Keyboard and shell-binding harness fix (2026-12-16)
+
+After the v1/07 merge made All Files the default section, the shared filters are
+hidden on startup (`sharedFilters.Visible = index < 6`, and All Files is index 8).
+`Test-DqixKeyboardEditing.ps1` waited on focus for the hidden shared `Search`
+control and timed out; `Test-DqixViewerShellBinding.ps1` then failed because the
+hidden shared `ShellMode` control is not visible. This is a deterministic test
+harness mismatch, not a timing fault under 4 workers and not a product defect in
+the All Files page, which has its own search control. Both tests now navigate to
+`Textures` before testing the shared filters and keep every existing check.
+
+Evidence on canonical `3685d08` (CI runner `JAY`: 12 logical CPUs, 6 cores):
+
+- Before fix: `Test-DqixKeyboardEditing.ps1` alone exit 1 twice (45,924 ms and
+  55,257 ms); gate with default 4 workers exit 1 in 32,037 ms with
+  `Owned UI readiness timed out.` on the first focus wait.
+- Before fix, after the keyboard test navigated to Textures: gate exited 1 at
+  `Test-DqixViewerShellBinding.ps1` (`mode control is visible and enabled on the
+  real form`) after 233,882 ms.
+- After fix: KeyboardEditing exit 0, 22 assertions, 9,431 ms;
+  ViewerShellBinding exit 0, 65 checks, 21,766 ms; full default-worker gate exit
+  0, 139 suites, 14 skip reports, 668,723 ms.
+
 ## Next actions (not done here)
 
 1. Done 2026-12-16 (Jay approved): `package:portable` is restricted to tags and manual

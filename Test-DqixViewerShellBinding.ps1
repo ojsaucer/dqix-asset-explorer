@@ -44,6 +44,9 @@ $search=Control 'Search' $viewer
 try{
     $viewer.Show();[Windows.Forms.Application]::DoEvents()
     Pump { $viewer.PageReady } 'first synthetic page ready'
+    # All Files is the default section and hides the shared filters and mode control; test the shared shell on Textures.
+    $viewer.NavigateTo('Textures')
+    Pump { $viewer.PageReady } 'Textures page ready for shell binding'
 
     # --- default Explore mode and the visible mode control ---
     Check ($mode.AccessibleName -eq 'Explore / research mode') 'mode control exposes its accessible name'

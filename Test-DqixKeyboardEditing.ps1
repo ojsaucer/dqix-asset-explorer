@@ -99,6 +99,8 @@ try{
     $viewer=[DqixTextureViewer]::new($library,"$run\selections")
     $viewer.SuppressErrorDialogs=$true
     $viewer.Show();[Windows.Forms.Application]::DoEvents()
+    # All Files is the default section and hides the shared filters; the shared Search editor is tested on Textures.
+    $viewer.NavigateTo('Textures');Pump {$viewer.PageReady}
     $search=Control 'Search'
     $provenance=Field $viewer 'provenance'
     Assert 'The owned viewer exposes the shared search editor and a read-only details editor' ($search -is [Windows.Forms.TextBoxBase] -and $provenance -is [Windows.Forms.TextBoxBase] -and $provenance.ReadOnly)
