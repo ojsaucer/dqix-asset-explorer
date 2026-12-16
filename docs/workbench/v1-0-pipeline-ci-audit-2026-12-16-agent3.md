@@ -475,6 +475,46 @@ creation, so rerun the gate after updating the branch.
 
 Original v1/17 audit time: pipeline mapping 6 min, gate log/JUnit analysis 7 min.
 
+## 9. Addendum: GitLab API observation for `707bc85` and newest canonical (2026-12-16 15:13-15:32 MST)
+
+Recorded on branch `v1/19-acceptance-readiness` from `7b00e53`. The GitLab API
+is now readable through the connected GitLab app account
+`gitlab_ankoli-review` for project `90268046`, so the earlier mapping limit no
+longer blocks pipeline/job reads. Snapshots below were queried at 22:32 UTC
+(15:32 MST) and are API reads, not inferred from runner logs.
+
+### 9.1 `707bc85` before round 4: pipeline IID 181, success
+
+| Field | Observed value |
+| --- | --- |
+| Commit / ref | `707bc85ef8a69cc6f53c13f5e66fba3d82e9c3cc` / `release/v1.0-integration` |
+| Pipeline | ID `3210074417`, IID `181`, source push, status **success** |
+| Time | created `2026-12-16T22:00:19Z`, updated/finished `22:17:46Z` |
+| Jobs | `docs:check` success 36.6 s (job `19057122485`); `smoke:runner` success 24.2 s (`19057122486`); `validate:repository` success 45.6 s (`19057122487`); `build:desktop` success 52.9 s (`19057122488`); `test:rom-free-gate` success 879.0 s (`19057122489`), with `artifacts.zip` 1,407 B and `junit.xml.gz` 3,981 B kept until `2026-12-19T22:17:32Z`; `package:portable` manual (`19057122490`, allow_failure); `build:linux-portable` manual (`19057122491`, allow_failure) |
+
+This is the last green canonical pipeline before the round 4 merge. It has a
+real uploaded JUnit artifact and all automatic jobs are green.
+
+### 9.2 Newest canonical commit after round 4: `fcf8ad4`, pipeline IID 185 success
+
+| Field | Observed value |
+| --- | --- |
+| Commit / ref | `fcf8ad4a701d0d73dc9398ee5868165b2ca02e07` (`Fix hosted staging call, refresh drift baseline and clean routing matrix`, committed `15:24:28 MST`) / `release/v1.0-integration` |
+| Pipeline | ID `3210173775`, IID `185`, source push, status **success**; finished `2026-12-16T22:33:13Z`, duration 491 s |
+| Time | created `2026-12-16T22:24:40Z`, started `22:24:54Z`; `test:rom-free-gate` started `22:27:25Z` and finished `22:33:11Z` |
+| Green jobs | `docs:check` success 21.4 s (`19057860076`); `smoke:runner` success 21.4 s (`19057860077`); `validate:repository` success 42.2 s (`19057860078`); `build:desktop` success 60.8 s (`19057860079`); `test:rom-free-gate` success 346.0 s (`19057860080`), with `artifacts.zip` 1,407 B and `junit.xml.gz` 3,946 B kept until `2026-12-19T22:33:07Z` |
+| Optional jobs | `package:portable` created, manual/allow_failure (`19057860081`); `build:linux-portable` manual, allow_failure (`19057860082`) |
+
+`3210173775` is the newest pipeline visible for `release/v1.0-integration` and
+is a direct child of `76280f8`; round 4 merges `27bf985`, `8a43b0f`, `b6602d3`,
+`76280f8` plus `fcf8ad4` now include `7b00e53`, `f4d2c3f`, `4355eeb`,
+`f35dca9`. At the 22:32 UTC snapshot the gate was still running; the 22:34 UTC
+re-query showed IID 185 finished **success**.
+
+Related branch observations: `v1/18-ux-audit-and-acceptance-ready` at
+`7b00e53` had pipeline ID `3210076858`, IID `183`, status success at
+`22:20:27Z` with `docs:check` 31.7 s and `smoke:runner` 29.0 s.
+
 ## Time split (approx., MST)
 
 - Pipeline mapping and canonical/branch state: 6 min

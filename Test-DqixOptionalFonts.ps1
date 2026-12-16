@@ -116,7 +116,10 @@ try {
     }
 
     [ordered]@{Status='passed';Assertions=@($checks|Where-Object Status -eq 'PASS').Count;Skipped=$skips.Count;Failed=0;Run=$run;Checks=$checks.ToArray();Skips=$skips.ToArray()}|ConvertTo-Json -Depth 6|Set-Content -LiteralPath "$run\summary.json" -Encoding UTF8
-    Write-Output "$(@($checks|Where-Object Status -eq 'PASS').Count) optional-font assertions passed; $($skips.Count) skipped: $run"
+    $passedOptional=@($checks|Where-Object Status -eq 'PASS').Count
+    $skipReason=(@($skips|ForEach-Object{ ($_ -split ': ',2)[1] }|Where-Object{$_}|Select-Object -Unique) -join '; ')
+    $skipClause=if($skips.Count -gt 0){' because '+$skipReason}else{''}
+    Write-Output ('{0} optional-font assertions passed; {1} skipped{2}: {3}' -f $passedOptional,$skips.Count,$skipClause,$run)
 }catch{
     [ordered]@{Status='failed';Error=$_.Exception.ToString();Run=$run;Checks=$checks.ToArray();Skips=$skips.ToArray()}|ConvertTo-Json -Depth 6|Set-Content -LiteralPath "$run\summary.json" -Encoding UTF8
     throw

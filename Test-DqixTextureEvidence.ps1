@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 # not have. Name that by name instead of failing on a file that will not ship.
 $romSprite = Join-Path $PSScriptRoot 'UNPACKED\data\data\ani\arrow0.spr'
 if (!(Test-Path -LiteralPath $romSprite)) {
-    Write-Warning ('SKIP Texture evidence: ' + $romSprite + ' is not in this checkout. The native SPR and wide-SPR cases did not run.')
+    Write-Output ('SKIP Texture evidence: ' + $romSprite + ' is not in this checkout. The native SPR and wide-SPR cases did not run.')
     return
 }
 Add-Type -AssemblyName System.Drawing

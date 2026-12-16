@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$TestRoot)
+param([string]$TestRoot, [string]$Workspace)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run with Windows PowerShell -STA.'}
@@ -30,17 +30,7 @@ function Key([Windows.Forms.Keys]$Keys){
     $args=[object[]]@($m,$Keys)
     return $viewer.GetType().GetMethod('ProcessCmdKey',[Reflection.BindingFlags]'Instance,NonPublic').Invoke($viewer,$args)
 }
-$startup=& "$PSScriptRoot\Initialize-DqixViewerStartup.ps1" -CheckpointPath "$PSScriptRoot\TEXTURE_LIBRARY_V2.work\obg-recovery-20261013\integration-v3\checkpoint\viewer-checkpoint.json" -CacheDirectory (Join-Path $run 'startup-cache') -ProgressState ([hashtable]::Synchronized(@{Phase='';Notice=''})) -CancellationToken ([Threading.CancellationToken]::None)
-$testModelCache=Join-Path $PSScriptRoot ('VIEWER_USER_DATA\navigation-test-'+[guid]::NewGuid().ToString('N'))
-if(Test-Path -LiteralPath $testModelCache){throw 'Navigation test model-cache root must be fresh.'}
-$library=$startup.Library;$library.ModelOptions.CacheDirectory=$testModelCache
-$viewer=[DqixTextureViewer]::new($library,(Join-Path $run 'selections'))
-$viewer.SuppressErrorDialogs=$true;$viewer.AttachMaps($startup.Maps)
-$primary=$null
-try{
-    $viewer.Show();Pump {$viewer.PageReady}
-    Assert 'All Files is the default opening section' ($viewer.ActiveSection -eq 'All Files')
-    $viewer.NavigateTo('Textures');Pump {$viewer.PageReady}
+function Assert-SyntheticLibrary {
     $fixtureAsset=[pscustomobject]@{AssetId='fixture';SourceTexture='marker';PixelHash=('0'*64);Path='marker.png';Width='1';Height='1';Category='UI';OccurrenceCount='1'}
     $fixtureOccurrence=[pscustomobject]@{AssetId='fixture';CanonicalPath=(Join-Path $run 'marker.png');Source='fixture';Kind='tile';SourcePath=(Join-Path $run 'source.bin')}
     $fixture=[DqixViewerLibrary]::new([Management.Automation.PSObject[]]@($fixtureAsset),[Management.Automation.PSObject[]]@($fixtureOccurrence),$run,[string[]]@())
@@ -51,6 +41,43 @@ try{
     $fixtureOccurrence.CanonicalPath='wrong.png';$rejected=$false
     try{$null=[DqixViewerLibrary]::new([Management.Automation.PSObject[]]@($fixtureAsset),[Management.Automation.PSObject[]]@($fixtureOccurrence),$run,[string[]]@())}catch{$rejected=$_.Exception.ToString().Contains('Occurrence path differs')}
     Assert 'A different canonical path is still rejected, never authorized by a cached normalization' $rejected
+}
+$defaultCheckpoint=Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\obg-recovery-20261013\integration-v3\checkpoint\viewer-checkpoint.json'
+$workspacePath=''
+if(![string]::IsNullOrWhiteSpace($Workspace)){$workspacePath=$Workspace}
+elseif(![string]::IsNullOrWhiteSpace($env:DQIX_WORKSPACE)){$workspacePath=$env:DQIX_WORKSPACE}
+$checkpointPath='';$checkpointReason=''
+if($workspacePath){
+    if(!(Test-Path -LiteralPath $workspacePath -PathType Container)){$checkpointReason="prepared workspace '$workspacePath' is not present"}
+    else{
+        try{
+            . (Join-Path $PSScriptRoot 'DqixWorkspace.ps1')
+            $checkpointPath=Find-DqixCheckpoint $workspacePath
+            if(!$checkpointPath){$checkpointReason="no prepared checkpoint was found in workspace '$workspacePath'"}
+        }catch{$checkpointReason="workspace '$workspacePath' is not a usable prepared workspace: $($_.Exception.Message)"}
+    }
+}elseif(Test-Path -LiteralPath $defaultCheckpoint -PathType Leaf){$checkpointPath=$defaultCheckpoint}
+else{$checkpointReason="no prepared checkpoint is present (default '$defaultCheckpoint' is missing; use -Workspace or DQIX_WORKSPACE to name a prepared workspace)"}
+if(!$checkpointPath){
+    Add-Type -AssemblyName System.Windows.Forms
+    if(!('DqixViewerLibrary' -as [type])){ & "$PSScriptRoot\CompileAll2.ps1" 6>$null | Out-Null }
+    Assert-SyntheticLibrary
+    [ordered]@{Status='skipped';Assertions=$checks.Count;SyntheticAssertions=$checks.Count;SkipReason=$checkpointReason;Checks=$checks.ToArray()}|ConvertTo-Json -Depth 8|Set-Content -LiteralPath (Join-Path $run 'summary.json') -Encoding UTF8
+    Write-Output ('SKIPPED: ' + $checkpointReason)
+    return
+}
+$startup=& "$PSScriptRoot\Initialize-DqixViewerStartup.ps1" -CheckpointPath $checkpointPath -CacheDirectory (Join-Path $run 'startup-cache') -ProgressState ([hashtable]::Synchronized(@{Phase='';Notice=''})) -CancellationToken ([Threading.CancellationToken]::None)
+$testModelCache=Join-Path $PSScriptRoot ('VIEWER_USER_DATA\navigation-test-'+[guid]::NewGuid().ToString('N'))
+if(Test-Path -LiteralPath $testModelCache){throw 'Navigation test model-cache root must be fresh.'}
+$library=$startup.Library;$library.ModelOptions.CacheDirectory=$testModelCache
+$viewer=[DqixTextureViewer]::new($library,(Join-Path $run 'selections'))
+$viewer.SuppressErrorDialogs=$true;$viewer.AttachMaps($startup.Maps)
+$primary=$null
+try{
+    $viewer.Show();Pump {$viewer.PageReady}
+    Assert 'All Files is the default opening section' ($viewer.ActiveSection -eq 'All Files')
+    $viewer.NavigateTo('Textures');Pump {$viewer.PageReady}
+    Assert-SyntheticLibrary
     Assert 'Textures launches with 100 painted thumbnails and real native inspection' ($viewer.ActiveSection -eq 'Textures' -and (Control 'Textures').Rows.Count -eq 100 -and $viewer.InspectorReady)
     Assert 'Model indexing and WPF stay lazy at native readiness' ($null -eq $viewer.ModelBrowser)
     Assert 'Four accessible section buttons replace the visible browse dropdown' (!(Control 'BrowseMode').Visible -and (Control 'SectionTextures').Visible -and (Control 'SectionModels').AccessibleName -eq 'Models')

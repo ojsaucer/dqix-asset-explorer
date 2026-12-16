@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 # clean checkout does not have. Name that by name instead of failing on a file that will not ship.
 $romTable = Join-Path $PSScriptRoot 'UNPACKED\y9.bin'
 if (!(Test-Path -LiteralPath $romTable)) {
-    Write-Warning ('SKIP Overlay evidence: ' + $romTable + ' is not in this checkout. The real overlay and runtime-evidence cases did not run.')
+    Write-Output ('SKIP Overlay evidence: ' + $romTable + ' is not in this checkout. The real overlay and runtime-evidence cases did not run.')
     return
 }
 Add-Type -Path "$PSScriptRoot\DqixOverlayEvidence.cs"

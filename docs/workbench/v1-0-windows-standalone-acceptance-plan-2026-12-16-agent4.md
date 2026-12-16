@@ -1,16 +1,20 @@
 # V1.0 standalone Windows product acceptance plan (Agent 4, 2026-12-16)
 
-Status: **Planned; not executed.** This document is the acceptance plan and
-checklist for the standalone Windows product review. No exe was built or
-packaged, no clean-environment run was performed, no window was opened, and
-`accept:release` was not run. Tag `v1.0.0` is not moved. Jay's desktop,
-accepted workspace and ROM were not touched.
+Status: **Planned; headless dry-run done on 2026-12-16.** This document is the
+acceptance plan and checklist for the standalone Windows product review. It was
+updated on branch `v1/19-acceptance-readiness` from `7b00e53`. The pinned SDK
+Release compile and `Invoke-DqixAcceptance.ps1 -DryRun` passed; no fresh portable
+exe was built or packaged, no clean-environment run or fresh preparation was
+performed, no window was opened for this pass, and `accept:release` was not run.
+Tag `v1.0.0` is not moved. Jay's desktop, accepted workspace and ROM were not
+touched.
 
-Inputs reviewed at canonical `release/v1.0-integration` head
-`add919b5bcd68ae4545c72757e74419bd6472402` (13:46 MST refetch; the
-prior note at `24f2be7` was superseded by the latest canonical). This plan was
-updated on branch `v1/18-ux-audit-and-acceptance-ready` from that head with the
-source-level UX audit and the runnable checklist/runner:
+Inputs reviewed at canonical `release/v1.0-integration`: `707bc85` before round
+4, then `fcf8ad4` at 15:24 MST after round 4 merged `7b00e53`, `f4d2c3f`,
+`4355eeb` and `f35dca9`. Both canonical pipelines are green: IID 181 for
+`707bc85` and IID 185 for `fcf8ad4` (finished `22:33:13Z`, gate job 346.0 s).
+This plan was updated with the source-level UX audit and the runnable
+checklist/runner:
 
 - [v1-0-ux-audit-2026-12-16-agent4.md](v1-0-ux-audit-2026-12-16-agent4.md) (findings, fixes and open defects)
 - [v1-0-portable-exe-installation-first-launch-2026-12-16-agent4.md](v1-0-portable-exe-installation-first-launch-2026-12-16-agent4.md) (install/first launch)
@@ -32,7 +36,7 @@ The latest accepted portable exe cannot test the current integrated product:
 | --- | --- | --- |
 | Latest accepted exe | `C:\ci\artifacts\DQIXAssetExplorer-6b50b5e5dd60.exe`, 299,869,014 B, SHA-256 `009f95a55c901a6b5fd9c25a4d461cc0be4fe11d8faa5ee0663def7130ca7c76`, source `6b50b5e5dd60` | Accepted for the 2026-12-15 GUI items only; predates the 2026-12-16 viewer/All Files changes |
 | Tag `v1.0.0` exe | `DQIXAssetExplorer-300922a95bf6.exe` from pipeline `3208493497`, source `300922a` | Older than the accepted exe and predates the same 2026-12-16 changes |
-| Canonical reviewed | `add919b5` | Latest canonical at 13:46 MST refetch; includes the 10 product files changed since `6b50b5e` (All Files default, viewer routing, animation/text/script previews). This branch (`v1/18-ux-audit-and-acceptance-ready`) adds the small UX fixes and the docs/runner listed at the top. Master must choose the final build commit after the current merge round. |
+| Canonical reviewed | `707bc85` before round 4; `fcf8ad4` at 15:24 MST after round 4 | Round 4 merges `27bf985`, `8a43b0f`, `b6602d3`, `76280f8` plus `fcf8ad4` now include `7b00e53`, `f4d2c3f`, `4355eeb` and `f35dca9`. Canonical pipelines IID 181 (`707bc85`) and IID 185 (`fcf8ad4`) are green (IID 185 gate job 346.0 s). Master must choose the final build commit after checking any later fixes. |
 
 Current source defaults the shell section to `All Files` (`DqixShellLayout.cs`
 `Section = "All Files"`), and the main form's `Shown` handler navigates to
@@ -42,11 +46,10 @@ previews and the packaged text reader, adds the script/table preview panel,
 and changes sprite preview checks. None of that is in the accepted
 `6b50b5e` exe.
 
-Pending branches that Master may or may not merge before building:
-`v1/14-viewer-gap-closeout` (`7227bf9`), `v1/15-battle-action-viewer`
-(`55b4a59`), `v1/16-event-script-viewer` (`7f1181c`), and
-`v1/16-qa-realdata-viewer-proof` (`662b05c`, docs/QA). Master must choose the
-exact target commit after those merge decisions.
+Round 4 branches are now merged into canonical (`7b00e53`, `f4d2c3f`,
+`4355eeb`, `f35dca9`). Do not treat old `6b50b5e` acceptance or the pre-round-4
+canonical pipeline as covering `fcf8ad4`; Master must choose the exact final
+commit and provide one fresh portable exe from it.
 
 What Master/Jay must provide before this plan runs:
 
@@ -89,6 +92,58 @@ post-`6b50b5e` code.
 
 Each row is pass/fail/NOT TESTED with observed evidence and exact exe/commit.
 Do not promote a headless result to manual acceptance.
+
+### 3.0 Readiness after the headless dry-run (2026-12-16 15:18 MST)
+
+Every A4 check below is marked with one primary state: **Passes headless now**
+(with its result), **Needs the fresh exe**, or **Needs Jay's screen** (with the
+exact thing to look at or click). Rows with both a headless and an on-screen
+part keep the on-screen action here; the full command table is in the
+acceptance checklist. The dry-run used the pinned SDK Release compile, not a
+portable exe; it makes no preparation and does not replace a manual pass.
+
+| ID | Readiness now | Result or exact thing Jay must look at or click |
+| --- | --- | --- |
+| A4-01 | Needs the fresh exe | Dry-run matched `-Version` format, path and SHA-256; copy single exe alone into an empty folder and start it |
+| A4-02 | Needs Jay's screen | After the fresh exe: open the window, check no error dialog, All Files, title/nav/workspace, folder-picker record, and no new file beside the exe |
+| A4-03 | Passes headless now | Dry-run: missing workspace and corrupt checkpoint exit 2 with one plain sentence. Windowed part: launch the corrupt scratch workspace, see one plain dialog and exit 2 after OK |
+| A4-04 | Needs the fresh exe | Full run measures headless open; Jay watches startup/loading, closes, and checks Task Manager for no leftover process |
+| A4-05 | Needs Jay's screen | Fresh profile: see All Files active, heading, shared filters hidden, All Files search/filter controls visible |
+| A4-06 | Needs Jay's screen | Close/reopen with a saved layout: see All Files default (R6 intended) and one click to another section |
+| A4-07 | Needs the fresh exe | A4-35/A4-36a give canonical counts; Jay inspects All Files status, page label and row details |
+| A4-08 | Needs Jay's screen | Launch scratch workspace without inventory; see exact path/workspace message, Build inventory visibility, no blank page |
+| A4-09 | Needs Jay's screen | With ROM in session, click Build inventory...; watch progress and result |
+| A4-10 | Needs Jay's screen | Click `>`, `<`, `>|`, `|<`, open a container, use Parent folder/All entries, select a row, click Show bytes |
+| A4-11 | Needs Jay's screen | Type in Search, try every filter, click Reset filters, type a no-match query |
+| A4-12 | Needs Jay's screen | Find REFUSED/WRAPPER-ONLY/UNKNOWN rows; check markers, reasons and raw hex |
+| A4-13 | Needs Jay's screen | Walk every left-nav entry/menu; check active mark, Battle UI label and extra families |
+| A4-14 | Needs Jay's screen | Double-click/Enter/Open in viewer on supported rows; try an unsupported row |
+| A4-15 | Needs Jay's screen | Set All Files filters/search/page/breadcrumb, open a viewer, return; switch sections and return |
+| A4-16 | Needs Jay's screen | Inspect controls/labels/placement in each viewer; tab through controls |
+| A4-17 | Needs Jay's screen | Select items in the listed viewers; check name/id/path/format/size/hash/status and long paths |
+| A4-18 | Needs Jay's screen | Trigger load/build/batch/export; watch progress/Cancel; try close during export |
+| A4-19 | Needs Jay's screen | Select up to 500 rows, click Extract selected..., click Cancel during batch |
+| A4-20 | Needs Jay's screen | Probe missing/unreadable/read-only/existing/protected/junction errors in UI; check wording/no stack/app stays open |
+| A4-21 | Needs Jay's screen | Trigger empty search/section/unavailable Fonts/Packages/Game fonts/missing data |
+| A4-22 | Passes headless now | Dry-run: `-DiagnosticProbe` exit 11; `Diagnostics\startup-error.txt` inside scratch workspace |
+| A4-23 | Passes headless now | A4-28 snapshot dry-run passed; Jay exports every family to fresh folders, inspects destinations/status and retries a hard-kill basket partial |
+| A4-24 | Needs Jay's screen | Headless rule closed by `Test-DqixExportDestination.ps1` 33 PASS; launch with `-RomPath` and separately `-Prepare`; attempt exports into ROM parent folder, subfolder, exact ROM, workspace/build, app folder, prepared build, and another same-drive folder (must stay allowed) |
+| A4-25 | Needs Jay's screen | Export twice to same folder/duplicate filename with sentinel; check refusal/no overwrite |
+| A4-26 | Needs Jay's screen | Extract one row, batch rows, inspect manifest, try >500 rows |
+| A4-27 | Needs Jay's screen | Cancel/fail an export, inspect destination and `<ws>\Staging`, run a success export |
+| A4-28 | Passes headless now | Dry-run: no new DQIX names outside fresh root on a quiet host; Jay inspects runtime/preferences/staging and tries junction/UNC |
+| A4-29 | Needs the fresh exe | Copy single exe alone to an empty folder and start it; Release compile folder needs sibling DLL/deps/runtimeconfig |
+| A4-30 | Needs the fresh exe | Fresh prep materializes tools/contracts at pinned hashes; Jay checks notices/labels and missing-tool refusal |
+| A4-31 | Needs Jay's screen | Record OS/DPI/free space/write permission/long path; try read-only/unsupported path |
+| A4-32 | Needs the fresh exe | Fresh prepared workspace: `-ValidateOnly` and `-SelfCheck`; dry-run confirmed `-Version` format |
+| A4-33 | Needs the fresh exe | Full run creates fresh root/logs snapshots; observer records before/after |
+| A4-34 | Needs the fresh exe | Verify fresh exe receipt/hash/version and ROM hash/read-only; dry-run confirmed `-Version` format |
+| A4-35 | Needs the fresh exe | Fresh `-Prepare` with approval: 12 executed stages, 16,026 assets/21,042 occurrences, validated checkpoint/inventory |
+| A4-36 | Needs the fresh exe | Fresh prepared workspace: PerformanceProbe, ConverterProbe, MovieBatch (6/6) and MoviePlay (~100 s) |
+| A4-37 | Needs Jay's screen | On fresh workspace: window opens All Files 104,031 rows/209 pages; look/click hex/detail/search/filter/unknown/refused, extract/hash, viewer routing, Movies ~100 s, Fit/Fill/1:1, splitter persistence, Export selector `256x192`/`768x576`, clean close |
+| A4-38 | Needs the fresh exe | Full closeout hashes/snapshot/result.md; dry-run A4-38-dry passed exe unchanged and 0 processes; Jay confirms no process after close |
+
+R1-R5 closure by permanent tests: R1 and R4 `tests/v1-01/Test-DqixWorkspaceContract.ps1` 99 PASS; R2 `tests/v1-01/Test-DqixExportBasket.ps1` 99 PASS; R3 `Test-DqixExportDestination.ps1` 33 PASS; R5 `tests/qa/Check-DqixRefusalWording.ps1` 5/5 plus headless A4-03 dry-run. A4-03 and A4-24 stay on the on-screen list.
 
 ### 3.1 Startup
 
@@ -318,15 +373,53 @@ the tests, plan and product copy are changed together.
   on-screen checklist items, and the full acceptance runner.
 - No clean-environment run, no portable-exe package, no GUI run, no
   `accept:release`, no tag move.
+- Fourth pass (`v1/19-acceptance-readiness` from `7b00e53`):
+  - Pinned SDK Release compile (`10.0.405`): Build succeeded, 0 errors, 11
+    pre-existing warnings.
+  - `Invoke-DqixAcceptance.ps1 -DryRun` against the Release compile: PASS 4 of
+    4 in `headless-results.tsv` (`A4-03` missing/corrupt checkpoint exit 2 plain
+    sentence; `A4-22` exit 11 and scratch `Diagnostics\startup-error.txt`;
+    `A4-28` no new DQIX names outside root on a quiet host; `A4-38-dry` exe hash
+    unchanged and 0 processes). `-Version` dry-run matched format, path and
+    SHA-256. The first dry-run failed `A4-28` because another DQIX test on the
+    shared host created `%TEMP%\dqix-build-identity-*` and `dqix-queue-*`
+    during the snapshot; it passed on the quiet rerun.
+  - `Test-DqixNavigation.ps1`: without a checkpoint exits 0, prints one plain
+    `SKIPPED: ...` line and runs the three synthetic library checks (summary
+    `SyntheticAssertions: 3`); with `-Workspace` and with `DQIX_WORKSPACE` it
+    enters the real-checkpoint checks as before. On the available QA checkpoint
+    copy it reached 5 assertions and failed the existing Textures 100-thumbnail
+    assertion; the checkpoint hash was unchanged. This suite is not in the gate.
+  - `Test-DqixNavigationDpi.ps1`: PASS 25 assertions (gate suite unchanged;
+    synthetic fixture only, no checkpoint needed).
+  - Skip wording touched (no checks added or removed):
+    `Test-DqixPreviewBackground.ps1` 88 assertions PASS;
+    `Test-DqixGpcVerifier.ps1` 17 assertions PASS; `Test-DqixObg.ps1` 1,220
+    synthetic assertions PASS; `Test-DqixOverlayEvidence.ps1`,
+    `Test-DqixTextureCoverage.ps1` and `Test-DqixTextureEvidence.ps1` exit 0
+    with named `SKIP` lines; `Test-DqixOptionalFonts.ps1` 21 assertions PASS
+    with 2 named-reason skips. Each retains its old skip report (14 reports
+    from 13 suites); only `Write-Output`/summary wording changed so full
+    reasons are visible.
+  - `Test-DqixTestRegistry.ps1`: PASS 2,971 checks (257 scripts, 11 drivers,
+    139 gate suites, 5 unverified). Count was 2,973 before because removing the
+    stale `Blocker` field drops that entry's two Blocker-only conditional
+    assertions; the test script is unchanged.
+  - Docs stage: PASS (372 tracked markdown files).
+  - Not run: full ROM-free gate rerun after these edits, full
+    `Invoke-DqixAcceptance.ps1` run (needs fresh exe and ROM preparation),
+    fresh preparation, GUI click-through, `accept:release`, tag move.
 
 ## 6. Exact next action
 
-1. Choose the final target commit after Agent 1's merges; R3 is now decided and
-   implemented on this branch.
+1. Master checks the round 4 canonical pipeline (`fcf8ad4` or later) and
+   chooses the final target commit.
 2. Authorize one fresh self-contained portable exe build from that commit (tag
    or manual `package:portable` run), with receipt/pipeline ID recorded; the
    branch already passes the pinned SDK Release compile.
-3. After the fresh exe exists, execute this plan on a fresh clean root with an
-   observer for the on-screen items; record every result as PASS, FAIL,
-   BLOCKED or NOT TESTED. Until then keep the release status uncertified, do
-   not run `accept:release`, and do not move `v1.0.0`.
+3. After the fresh exe exists, execute `Invoke-DqixAcceptance.ps1` on a fresh
+   clean root with the read-only ROM, then run the on-screen items with Jay;
+   keep A4-03 windowed refusal and A4-24 protected destinations on the screen
+   list and record every result as PASS, FAIL, BLOCKED or NOT TESTED. Until then
+   keep the release status uncertified, do not run `accept:release`, and do not
+   move `v1.0.0`.

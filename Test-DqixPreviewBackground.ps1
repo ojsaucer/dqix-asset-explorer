@@ -160,7 +160,7 @@ try{
     # A font mask reads the ROM banks under UNPACKED. A clean checkout has none, so this case is named
     # as skipped instead of failing on a file that never ships.
     if (!(Test-Path -LiteralPath (Join-Path $PSScriptRoot 'UNPACKED\data\data\pack_lv5\fi_s7.bin'))) {
-        Write-Warning ('SKIP Preview background font export: ' + (Join-Path $PSScriptRoot 'UNPACKED\data\data\pack_lv5') + ' is not in this checkout. The four font-mask export cases did not run.')
+        Write-Output ('SKIP Preview background font export: font mask bank in ' + (Join-Path $PSScriptRoot 'UNPACKED\data\data\pack_lv5') + ' is not in this checkout. The four font-mask export cases did not run.')
         # The block below leaves Checkerboard selected; the next case expects that state.
         $dropdown.SelectedItem='Checkerboard'
     } else {

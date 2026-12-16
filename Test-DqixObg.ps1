@@ -246,7 +246,7 @@ if (Test-Path -LiteralPath $ProofCsv -PathType Leaf) {
 } elseif ($RequireCorpus) {
     throw "Research source-layout proof CSV not accessible: $ProofCsv"
 } else {
-    Write-Warning "Corpus validation skipped: research source-layout proof CSV not accessible: $ProofCsv"
+    Write-Output "SKIP Obg research corpus validation: proof CSV is not accessible at $ProofCsv. The synthetic OBG checks did run."
 }
 if ($RequireCorpus) {
     Assert 'required corpus validated' ($corpusCount -eq 268)
