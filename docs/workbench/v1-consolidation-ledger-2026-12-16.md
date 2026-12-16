@@ -449,3 +449,101 @@ been checked. Earlier sections remain as the 12:48 record.
   `v1/18-ci-reliability-and-speedup` `acd3cb68af78f149985740c1d21cc889e3cf861f`.
   Review them when their turns end. The final ledger-only commit's pipeline
   result is recorded in the final report.
+
+## 13. Consolidation round 2 (2026-12-16)
+
+### 13.1 Merges and conflict resolutions
+
+- `v1/17-allfiles-routing-audit` `e8e2661` merged as `504c2e4` on `84701b1`.
+  Reviewed the local `v1/16-viewer-wiring` merge `a46bcb1` (already merged as
+  `b2b18b3`) plus the routing audit, All Files sort/selection work and docs.
+  Conflicts resolved by keeping one canonical copy: `Test-DqixAllFilesPage.ps1`
+  (branch copy = canonical plus sort/keyboard/selection tests) and
+  `viewer-coverage-matrix-2026-12-16.csv` (53 rows / 27 families / 104,031 rows;
+  branch routing host/gap text). Audit doc auto-merged cleanly. Checks after
+  merge: `CompileAll2.ps1` exit 0; `Test-DqixAllFilesBrowser.ps1` PASS 213;
+  `Test-DqixAllFilesPage.ps1` PASS 316; `Test-DqixHelperDrift.ps1` PASS 18;
+  docs stage PASS 373 tracked markdown files.
+- `v1/18-viewer-export-closeout` `5c2c1ac` merged as `11316ea`.
+  Matrix CSV conflicted as a whole file; resolved row-wise by keeping branch A
+  routing host/gap facts and adding branch B export evidence/limits (statuses
+  unchanged). Audit and closeout docs auto-merged. Checks after merge:
+  `CompileAll2.ps1` exit 0; `Test-DqixPreviewExport.ps1` PASS 4x4 smoke;
+  `Test-DqixPreviewExportGuards.ps1` PASS 8; `Test-DqixGameplayData.ps1` PASS 38;
+  `Test-DqixHelperDrift.ps1` PASS 18.
+- `v1/19-export-full-row-verification` `ad790f2` (stacked on B) merged as
+  `7faf2d2`. Matrix CSV conflicted again; resolved with the same row-wise rule
+  using branch C full-row evidence and limits. Added `DqixPreviewExport.cs`
+  `PixelsEqual` LockBits comparator, 6,027-line/6,026-row
+  `export-full-row-manifest-2026-12-16.tsv`, and
+  `export-full-row-verification-2026-12-16.md`; closeout doc updated.
+- `v1/18-ci-reliability-and-speedup` `acd3cb6` merged as `91094ac`.
+  Reviewed diff: bounded compile-cache waits/atomic writes in `CompileAll2.ps1`,
+  `Initialize-DqixSymbolsHelpers.ps1`, `Initialize-DqixViewerStartup.ps1`,
+  `Test-DqixModelAutoLoad.ps1`; suite-timeout tree kill/JUnit in
+  `Test-DqixPublicReadiness.ps1`; symbol fixture cache and tests in
+  `Test-DqixSymbols.ps1`; `ci/Run-DqixPipeline.ps1`; new
+  `tests/workbench/Invoke-DqixCiReliabilityChecks.ps1`. Conflict in
+  `v1-0-pipeline-ci-audit-2026-12-16-agent3.md` resolved with the branch copy;
+  the Agent 4 acceptance plan already matched the branch copy after auto-merge.
+  `tests/registry.json` unchanged by design: the new harness is `Invoke-*.ps1`,
+  not a `Test-Dqix*.ps1` suite (branch audit note).
+- Doc reconciliation commit `f8392d6`: updated stale v1/18 remaining-items list
+  in `viewer-export-closeout-2026-12-16.md` to the v1/19 limits and appended the
+  v1/19 update note to `viewer-coverage-audit-2026-12-16.md` (older
+  classification table retained as the v1/17 audit snapshot).
+
+### 13.2 Focused checks after all merges (`91094ac` / doc fix `f8392d6`)
+
+- `CompileAll2.ps1`: exit 0, `compile ok`.
+- `Test-DqixPreviewExport.ps1`: exit 0, 4x4 smoke PASS;
+  `Test-DqixPreviewExportGuards.ps1`: exit 0, 8 protected-path checks PASS.
+- `Test-DqixGameplayData.ps1`: exit 0, 38 checks PASS (check run after B).
+- `Test-DqixHelperDrift.ps1`: exit 0, 18 checks PASS, all five helper pairs
+  match the recorded baseline.
+- `Test-DqixTestRegistry.ps1`: exit 0, PASS 2,973 checks (257 scripts,
+  11 drivers, 139 gate suites, 5 unverified).
+- `Test-DqixModelAutoLoad.ps1`: exit 0, PASS 258 checks.
+- `Test-DqixSymbols.ps1`: exit 0, PASS 206 checks.
+- `tests/workbench/Invoke-DqixCiReliabilityChecks.ps1`: exit 0, PASS 19
+  checks; synthetic fixtures removed.
+- `Test-DqixPublicReadiness.ps1`: exit 0, `PASS: all 139 ROM-free readiness
+  suites with 14 skip report(s)` (13 suites); 0 failures; gate wall 475,882 ms
+  (14:39:38 to 14:47:34 local). Skip reports are not passes.
+- `ci/Run-DqixPipeline.ps1 -Stage docs`: exit 0, PASS 375 tracked markdown
+  files present and not empty (1 no-heading note).
+- `git diff --check` clean; working tree clean after commits.
+
+### 13.3 Push, tag, disk
+
+- Content head `f8392d6457d0f1908dce620284f6b171b168ebfc` pushed to both
+  `gitlab-dqix` and `origin` `release/v1.0-integration`.
+- Tag `v1.0.0` unchanged at annotated tag object targeting
+  `300922a95bf6c06fef98cc9d18eb8633ba53775c`; no exe build/package, no
+  `accept:release`.
+- C: free space 16 GB (97% used); no workspace/run/source/artifact data deleted.
+- Not merged, still in flight (observed remote tips):
+  `v1/18-ux-audit-and-acceptance-ready` `d2c82bc`;
+  `v1/19-allfiles-association-fixes` `f4d2c3f`;
+  `v1/20-export-gap-closure` `4355eeb`.
+
+### 13.4 Pipeline verification for `f8392d6`
+
+- Pipeline `3210034819` on `f8392d6`: all required jobs GREEN:
+  `docs:check` PASS 22.6129232 s; `smoke:runner` PASS 16.4447504 s;
+  `validate:repository` PASS 43.2183129 s; `build:desktop` PASS 43.1375725 s;
+  `test:rom-free-gate` PASS 453.7225642 s. Gate log
+  `dqix-pipeline-gate-f8c77f134ac742da96a8ed8c086e054d.log`: 139 suites ran,
+  0 failures, 14 skip reports from 13 suites, `GATE-END` internal total
+  426,372 ms (14:59:09 local), `PASS: all 139 ROM-free readiness suites with
+  14 skip report(s)`. Skip reports are not passes.
+- Both remotes were verified at `f8392d6457d0f1908dce620284f6b171b168ebfc`
+  before this final ledger-only commit; tag `v1.0.0` unchanged at `300922a`.
+  Measured pipeline job walls vs the prior green pipeline `3209863352`:
+  gate 453.72 s vs 563.13 s (-19.4%), docs 22.61 s vs 51.10 s, smoke
+  16.44 s vs 26.29 s, validate 43.22 s vs 48.34 s, build 43.14 s vs 63.77 s;
+  host load was not isolated, so these are observed run differences.
+- In-flight branches were not merged: `v1/18-ux-audit-and-acceptance-ready`
+  `d2c82bc`; `v1/19-allfiles-association-fixes` `f4d2c3f`;
+  `v1/20-export-gap-closure` `4355eeb`. The final ledger-only commit's pipeline
+  result is recorded in the final report.
