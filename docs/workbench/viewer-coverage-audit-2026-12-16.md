@@ -1,148 +1,260 @@
-# Viewer coverage audit, 2026-12-16
+# Viewer Coverage Audit - 2026-12-16 (v1/17, audited head 24f2be7)
 
-Branch `v1/08-viewer-coverage-audit` at canonical `300922a` (release work paused per Jay).
-Machine-readable matrix: `docs/workbench/viewer-coverage-matrix-2026-12-16.csv`.
-Inventory: `C:\Users\johnn\Desktop\v1-acceptance\a2-reconciliation-2026-12-15\inv-run1\universal-inventory.json`
-(SHA-256 `7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802`, 104,031 rows, same population as All Files).
+Audit branch: `v1/17-viewer-export-audit`, based on `gitlab-dqix/release/v1.0-integration` head `24f2be7`.
+Audit date: 2026-12-16. All claims below are about that head unless a branch is named.
+No product code was changed in this audit; deliverables are documentation only.
+No GUI screen was viewed in this audit: preview evidence is headless API/log evidence, not a visual acceptance result.
 
-## Top line
+## 1. Scope, terminology and method
 
-- Total: **27 families / 104,031 rows** (53 category-format rows).
-- Proven preview on real data: **2 families / 1,763 rows (1.69% of all rows; 1.83% of 96,568 non-gap rows)**.
-  `texture` (1,495 BTX0) and `minimap` (268 OBG).
-- Partial: **15 families / 92,560 rows (88.97% all; 95.85% non-gap)**.
-- No viewer: **10 families / 9,708 rows (9.33% all; 2.32% non-gap)**.
-  This includes `unreferenced` 7,463 gap rows, which are not game assets. Excluding those gaps, the denominator is 96,568 rows.
+One term is used throughout: **resource family**. The inventory has **27 resource families**
+(27 distinct `ResourceCategory` values) and 104,031 rows. Every count and percent below names its
+numerator and denominator.
 
-Update on branch `v1/14-script-viewer` (2026-12-16): the `script` family moved from no-viewer to
-partial (1,055 of 1,068 rows parsed and 1,055 table bitmaps rendered; 13 `p_50x.dat` rows refused),
-and the 504 `unknown` `.bats` rows moved to partial (504/504 parsed and rendered as tagged tables
-after LZ10 wrapper decode). Both use the new headless-proved `DqixScriptPreviewPanel`; main-window
-routing is still a v1/06 handoff, so no GUI view was made.
+Evidence base:
+- Universal inventory: `C:/Users/johnn/Desktop/v1-acceptance/a2-reconciliation-2026-12-15/inv-run1/universal-inventory.json`,
+  SHA-256 `7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802`, 104,031 rows.
+- Real prepared workspace (read-only use): `C:/Users/johnn/Desktop/dqix-ws-nops2/a5bbe96f69256d97/b-7cba6c682658`.
+- Existing real-data logs and docs under `docs/workbench/` plus fresh probes run in this audit.
+- Commands and outputs: `export-verification-2026-12-16.md`, `viewer-coverage-matrix-2026-12-16.csv`,
+  `per-family-implementation-status-2026-12-16.md`, `missing-functionality-2026-12-16.md`,
+  `prioritized-remaining-viewer-work-2026-12-16.md`.
 
-Status rule: `proven` only when a real-data run covers the family and the viewer host exists; a partial run
-is `partial`; no reader/viewer is `no-viewer`. Synthetic suites are not evidence for coverage.
+Labels are used exactly as defined in the directive:
+**Fully supported** (usable preview AND verified export), **Partially supported** (some function, important limits remain),
+**Export only** (reliable extract without integrated preview), **Unsupported** (no functional preview or export),
+**Unverified** (not enough test evidence). A parser alone is not full support.
 
-## Family matrix
+## 2. Resource-family count reconciliation: 27, not 28
 
-| Family | Rows | Status | Viewer host | Real-data evidence | Gap |
-| --- | ---: | --- | --- | --- | --- |
-| texture | 1,495 | proven | Textures tab | 2,226/2,226 `.nsbtx` read/exported, 46,146 PNG, 0 refused (2026-12-11); SelfCheck Textures PASS | inventory 1,495 vs 2,226 catalog basis needs per-row join |
-| minimap | 268 | proven | Maps tab | fresh probe: 268/268 `obg-sources.csv` OBG read and `RenderMap`, 0 failed, 261 distinct PNG SHA-256; SelfCheck Maps PASS | no All Files route |
-| model | 8,822 | partial | Models tab | 13,108/13,114 exported, 6 named refused | first-frame viewer preview not measured |
-| text | 49,041 | partial | Text tab + Gameplay typed rows | 23,214 decoded of 24,009, 795 refused; GameplayProbe: 6,451 rows, 0 refused | no family preview run; package members absent from Gameplay grid |
-| animation | 15,065 | partial | Animations tab / Models pose | 14,349 decoded + 1,724 wrapper-only, 478 refused | AnimationsPage has no frame preview |
-| package | 8,193 | partial | Packages tab / All Files nested | 8,522 decoded of 8,994, 472/351 refused; 3 real probe packages | no all-package preview proof |
-| texture-member | 5,609 | partial | Textures tab | reader exists, 1,665 image members inside `.pac` | no preview run recorded |
-| sprite | 1,526 | partial | Sprites tab | 2026-12-11: 1,526/1,526, 4,592 PNG; 2026-12-14: 1,441 previewed, 37 wide-v4 refused | 37 refused; no current all-row preview run |
-| collision | 1,178 | partial | Maps 3D area collision layer | fresh Test-DqixCollision PASS 48: 1,178/1,178 validated, 109,122 triangles, 158,412 cells; PNG 12,838 B + hover 13,103 B | no direct per-file route; layer only inside 3D area view |
-| map | 667 | partial | Maps 3D area view / geometry export | 3 real maps exported (B01M05/06/07); catalog 3 of 664 | Maps tab shows OBG (minimap), not BMBL |
-| data-table | 303 | no-viewer | All Files raw/hex only | no single layout; no reader | no reader/viewer |
-| cell | 138 | partial | Texture panel cell view | 138/138 decoded; fresh probe: 3 banks proved, 18 frame PNGs SHA-256, 1 refused (0 NANR) | only 3 banks frame-proven |
-| cell-animation | 108 | partial | Texture panel cell view | 108/108 decoded; fresh probe 3 banks x 6 frames PNG hashes | only 3 banks frame-proven |
-| unknown | 1,111 | partial | DqixScriptPreviewPanel (added; v1/06 routing pending) | 504/504 `.bats` parsed after LZ10 wrapper decode and rendered (6,400 instructions, 0 refused); 259 `.svn-base` are version-control metadata; 342 `.bin` + 6 ROM loose unclassified | panel not routed; 348 unclassified/non-game rows have no reader |
-| script | 1,068 | partial | DqixScriptPreviewPanel (added; v1/06 routing pending) | real probe: 1,055 parsed (755 BMDJ, 283 BMMP, 12 BMED, 5 BPOS), 13 DAT refused, 18,395 instructions, 1,055 table bitmaps rendered, 0 render failures | panel not routed in main window; 13 `p_50x.dat` not a tagged table; no GUI view checked |
-| battle-action | 1,011 | no-viewer | All Files raw/hex only | no reader class; record layer not decoded | no reader/viewer |
-| event-script | 736 | no-viewer | All Files raw/hex only | SB2 header known; block layout fails offset test | no reader/viewer |
-| effect-table | 107 | no-viewer | All Files raw/hex only | no reader class | no reader/viewer |
-| code | 42 | no-viewer | All Files raw/hex only | ROM platform data (overlays, images, tables) | not a previewable game asset; no viewer |
-| screen-layer | 38 | no-viewer | All Files raw/hex only | LI5 header known; body not decoded | no reader/viewer |
-| font | 25 | partial | Fonts tab / Game fonts | 3 previews recorded of 25 | 3/25; `.mes` misroutes to Text from All Files |
-| movie | 6 | partial | Movies tab | 6/6 decode frame counts (7,996 frames); MP4 export recorded | meaningful in-app playback not tested on all 6 |
-| sound-defines | 4 | no-viewer | All Files raw/hex only | plain `#define` text, no parser | no viewer |
-| audio | 3 | partial | Audio tab | 3/3 read; bgm.sdat sequence rendered (88,931,982 B WAV, 1,356,990 ms, 8,792 voices, 17 unresolved), playback started; 726 WAV parts | only 1 of 3 rendered/played |
-| minimap-manifest | 3 | no-viewer | All Files raw/hex only | `.MBK/.MAP` coding not found | no reader/viewer |
-| rom-region | 1 | no-viewer | All Files raw/hex only | ROM banner region | no viewer |
-| unreferenced | 7,463 | no-viewer | None (inventory gap) | layer=gap, unreferenced ROM gaps | not a game asset; not previewable |
+Decision: **27 resource families**. Evidence:
+- The universal inventory has 27 distinct `ResourceCategory` values; their row counts sum to 104,031.
+- `sequence` is not an inventory category: 0 rows have category `sequence`, 0 rows have `DetectedFormat`
+  SSEQ/SSAR, and 0 files are named `.sseq`/`.ssar`. Audio sequences belong to the `audio` resource family (3 rows).
+- `docs/workbench/viewer-coverage-matrix-2026-12-16.csv` has 27 resource families across 53 format rows, rows sum 104,031.
+- `DqixCensusRules.Proofs()` has **28 entries**, including a stale `sequence` proof with `0, 0, 0` rows.
+  Several proof strings there are also stale (minimap/event-script/battle-action/sound-defines/script).
+  `DqixCensusRules.cs` is outside this audit's owned files and was not edited; correcting it is handed off.
 
-Per-format rows are in the CSV (53 rows; sums match the 27 family totals).
+Inventory-row distribution (all 27 resource families, denominator 104,031):
+text 49,041; animation 15,065; model 8,822; package 8,193; unreferenced 7,463; texture-member 5,609;
+sprite 1,526; texture 1,495; collision 1,178; unknown 1,111; script 1,068; battle-action 1,011;
+event-script 736; map 667; data-table 303; minimap 268; cell 138; cell-animation 108; effect-table 107;
+code 42; screen-layer 38; font 25; movie 6; sound-defines 4; audio 3; minimap-manifest 3; rom-region 1.
 
-## Gaps stopping 100% proven preview coverage
+## 3. Classification of all 27 resource families
 
-1. All Files dispatch reaches only 22 of 27 families; the 5 handled families are model/animation/audio/sequence/text, and text misroutes `.mes` font rows. All other categories return `No panel for this format yet`.
-2. `unreferenced` 7,463 rows are gap records, not assets; they cannot be previewed and must be excluded from a previewable-asset denominator.
-3. No reader/viewer: battle-action 1,011, event-script 736, data-table 303, effect-table 107, screen-layer 38, sound-defines 4, minimap-manifest 3, plus platform code 42 / ROM banner 1. `script` 1,068 (1,055 parsed, 13 DAT refused) and `unknown` 1,111 (504 `.bats` parsed, 607 unresolved) now have a proved preview panel component but no main-window route yet.
-4. Partial families lack a whole-family preview run: sprite (37 wide-v4 refused), model (first frame unmeasured), animation (no frame preview in AnimationsPage), text (no preview run; 795 refused; Gameplay grid misses package members), texture-member (no run), package (only 3 probe packages, 472 refused), collision (direct per-file preview missing), map (BMBL not previewed; Maps tab is OBG), font (3/25), movie (in-app playback untested), audio (1/3), cell/cell-animation (3 banks proved).
-5. Maps tab shows 268 OBG minimap sources, not 667 BMBL map rows; collision view is hosted only as a layer inside the 3D area viewer.
-6. Inventory/catalog denominators differ (texture 1,495 inventory vs 2,226 catalog; model 8,822 vs 13,105; etc.) and need a per-row join before claiming row-level 100%.
+| Classification | Resource families | Rows | % of 104,031 census rows |
+|---|---:|---:|---:|
+| Fully supported | 1 | 1,495 | 1.437072% |
+| Partially supported | 15 | 87,219 | 83.839432% |
+| Export only | 1 | 303 | 0.291259% |
+| Unsupported | 9 | 9,405 | 9.040574% |
+| Unverified | 1 | 5,609 | 5.391662% |
+| **Total** | **27** | **104,031** | **100.000000%** |
 
-## Defects found (with evidence)
+- **Fully supported (1,495 rows, 1 resource family):** texture.
+- **Partially supported (87,219 rows, 15 resource families):** sprite 1,526; minimap 268; model 8,822;
+  text 49,041; animation 15,065; package 8,193; collision 1,178; map 667; font 25; movie 6; audio 3;
+  cell 138; cell-animation 108; script 1,068; unknown 1,111.
+- **Export only (303 rows, 1 resource family):** data-table.
+- **Unsupported (9,405 rows, 9 resource families):** battle-action 1,011; event-script 736; effect-table 107;
+  screen-layer 38; sound-defines 4; minimap-manifest 3; code 42; rom-region 1; unreferenced 7,463.
+- **Unverified (5,609 rows, 1 resource family):** texture-member.
 
-1. **All Files Open in viewer routing gap and `.mes` misroute** (`src/DqixDesktop/DqixTextureViewer.cs` `OpenMember` / `DispatchMemberFile`, owned by v1/06). `OpenMember` keeps `row.ResourceCategory` only for model/animation/audio/sequence/text, otherwise replaces it with `DqixResourceCatalog.FamilyOf(OriginalFilename)`. `DqixFamilyMap.ByName` maps `.mes` to `text` (line 3753), so 25 font MES rows go to Text instead of Fonts. Texture, sprite, map, package, movie, cell, collision, minimap, data-table, script return no panel. Handoff required.
-2. **Gameplay typed grid truncated to 400 rows and excludes package text members** (`DqixGameplayData.cs`). Real `-GameplayProbe` on scratch workspace: `tables 110; rows 6451; unknown 0; refused 0`, then old exe printed `grid 400 row(s); 6451 typed row(s)... Gameplay rows: 400 of 6451 loaded`. `LoadDirectoryAsync` called `ShowRows(read, 400)`. **Fixed in this branch:** calls `ShowRows(read, 0)` so the existing 20,000 cap applies. Package text tables are still missing from this grid (TextBrowser reads them via `LoadTextMembers`); handoff needed.
-3. **Audio duplicate leaf-name selection** (`DqixAudioBrowser.OpenFile`). It selected by `SelectEntry(Path.GetFileName(full))`, so two rows with the same leaf name selected the first row. **Fixed:** selects the row whose full path matches, with filename fallback.
-4. **Audio misleading SDAT status** (`DqixAudioBrowser.AddFile`). SDAT rows said "playback requires an approved decoder" while the panel decodes and plays SDAT streams/samples/sequences (proved by `-FamilyProbe audio` and Test-DqixAudioBrowser). **Fixed:** SDAT rows now say "SDAT archive; select a stream, sample or sequence in the lower list to play or export."
-5. **Stale capability ledger counts** (`DqixAllFilesBrowser.cs`, owned by All Files/v1/06): texture 2,226, sprite 1,526, text 22,736, cell/cell-animation preview 0, minimap 268/0, collision 1,178/0 are out of date versus current evidence (sprite partial 1,441/37 refused; minimap 268 OBG render; cell/animation 3 banks; collision 1,178 validated). Handoff.
-6. **No direct collision preview** (`DqixCollisionView.cs` used by Test-DqixCollision; app host is the collision checkbox/export inside `DqixAreaScenes.cs` 3D area view). No per-file route from All Files.
-7. **AnimationsPage has no visual frame preview**; it lists decoded clips and exports clip JSON. 15,065 animation rows remain partial.
-8. **Font probe blocked on scratch workspace**: `-FamilyProbe font` exit 2, "The checkpoint binds no font package. The font stage receipt differs from its checkpoint pin." This is prepared-workspace state, not an app crash; font proof stays 3/25 from the recorded run.
-9. **Cell probe refusal example**: `-FamilyProbe cell -Limit 3` proved `inst_obj`, `obj_def`, `skip` (6 frames each, PNG SHA-256), refused `jr_cell_sub_obj.NCER` because its package holds 1 NCGR, 1 NCLR and 0 NANR. A cell bank without NANR cannot be paired by this probe.
+Important limits of this table:
+- 104,031 is the census inventory size. It is **not** 104,031 fully supported assets: only 1,495 rows
+  (texture) meet the Full supported test; 1 resource family.
+- battle-action and event-script are Unsupported **at audited head 24f2be7**. Branches
+  `v1/15-battle-action-viewer` (`55b4a59`) and `v1/16-event-script-viewer` (`7f1181c`) are pending merge
+  and are not ancestors of `24f2be7`; their headless evidence is recorded but does not change the head classification.
+- script and unknown have a built panel in `DqixGameplayData.cs` (`DqixScriptPreviewPanel`), but it is not
+  reachable in the main window or All Files route; that is why they are Partially supported, not Fully supported.
+- unreferenced (7,463) and non-asset rows (code 42, rom-region 1) are inventory rows, not previewable game assets.
 
-## Fixes made in this branch (own files)
+## 4. Five separate coverage measures (never combined)
 
-- `DqixAudioBrowser.cs`: exact full-path selection in `OpenFile`; separate SDAT status detail.
-- `DqixGameplayData.cs`: remove the 400-row initial truncation in `LoadDirectoryAsync` (uses the class 20,000 cap).
-- `docs/workbench/viewer-coverage-matrix-2026-12-16.csv` and this audit document.
+Each measure stands alone. No single percentage is derived by combining these measures.
 
-## Checks run
+### 4.1 Inventory coverage
+- **104,031 / 104,031 rows = 100.000000%** of the universal inventory census rows.
+- 27 / 27 resource families present in the census.
+- Inventory SHA-256: `7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802`.
+- This says only that every census row is recorded, not that it is supported.
 
-- `CompileAll2.ps1`: exit 0, `compile ok`.
-- `Test-DqixWorkers.ps1`: exit 0, `PASS: 32 worker checks`.
-- `Test-DqixAudioBrowser.ps1`: exit 0, all synthetic browser checks PASS (synthetic, not coverage proof).
-- `Test-DqixCollision.ps1 -Workspace <nops2 build>`: exit 0, `PASS: 48 collision checks`, 1,178/1,178 validated.
-- Canonical exe `DQIXAssetExplorer-300922a95bf6.exe -SelfCheck` on nops2 build: exit 0, all sections and 11 control groups PASS.
-- Canonical exe `-GameplayProbe`: exit 0, tables 110, rows 6,451, unknown 0, refused 0; grid showed 400 of 6,451 before the fix.
-- Canonical exe `-FamilyProbe cell -Limit 3`: exit 0, 3 banks proved, 1 refused.
-- Minimap real probe (`a2-viewer-coverage-obg.ps1`, same `DqixObg.Read/RenderMap`): 268 rows, 268 rendered, 0 failed, 261 distinct PNG SHA-256.
-- `-FamilyProbe font` on nops2: exit 2, checkpoint font receipt mismatch (workspace state).
-- Not run: full ROM-free gate, new exe build, GUI/window tests, screenshots.
+### 4.2 Extraction coverage
+- **104,031 / 104,031 census rows = 100.000000%** have reachable source bytes with SHA-256 verification.
+- All 8,193 / 8,193 package containers opened; 89,044 package members accounted for.
+- Extraction is a raw byte copy that preserves native asset identities/bytes; it is not converted preview/export.
 
-## Integration handoff (v1/06 All Files/main window, via Agent 1)
+### 4.3 Preview coverage (real-data evidence, not every row rendered)
+- **Full-resource-family preview proof: 3 resource families / 3,289 rows = 3.161558% of 104,031 rows**
+  (texture 1,495; sprite 1,526; minimap 268). "Full" here means a recorded family-wide run, not a GUI visual pass.
+- **Sample/partial preview proof: 11 resource families / 83,246 rows = 80.020379% of 104,031 rows**
+  (model 8,822; text 49,041; animation 15,065; package 8,193; collision 1,178; map 667; font 25;
+  movie 6; audio 3; cell 138; cell-animation 108).
+- **Reachable real-data preview evidence total: 14 resource families / 86,535 rows = 83.181936% of 104,031 rows.**
+  This is family-presence evidence; it does not mean every row in those families was individually previewed.
+- **Headless-only, not reachable in the main window: 2 resource families / 2,179 rows = 2.094568% of 104,031 rows**
+  (script 1,068; unknown 1,111).
+- **No preview evidence: 11 resource families / 15,317 rows = 14.723496% of 104,031 rows**
+  (texture-member 5,609; data-table 303; battle-action 1,011; event-script 736; effect-table 107;
+  screen-layer 38; sound-defines 4; minimap-manifest 3; code 42; rom-region 1; unreferenced 7,463).
+- Check of construction: 3,289 + 83,246 + 2,179 + 15,317 = 104,031 rows (3 + 11 + 2 + 11 = 27 resource families).
+- Non-gap view only (denominator 96,568 = 104,031 - 7,463 unreferenced rows): full-resource-family preview proof
+  3,289 / 96,568 = 3.405890%; reachable preview evidence 86,535 / 96,568 = 89.610430%.
+  These are still preview-only measures and do not claim full-row rendering.
 
-`OpenInViewer` should route by `row.ResourceCategory` first (only fall back to filename when category is empty/unknown):
+### 4.4 Export coverage (converted/standard output, excluding raw extraction)
+- **Full-resource-family verified converted export: 1 resource family / 1,495 rows = 1.437072% of 104,031 rows**
+  (texture; catalog run 2,226/2,226 PNG, 46,146 files; full inventory join closed).
+- **Sample/partial verified converted export: 11 resource families / 84,829 rows = 81.542040% of 104,031 rows**
+  (sprite 1,526; model 8,822; animation 15,065; text 49,041; package 8,193; map 667; font 25;
+  movie 6; audio 3; collision 1,178; data-table 303).
+- **Any verified converted export evidence: 12 resource families / 86,324 rows = 82.979112% of 104,031 rows.**
+- **No converted export evidence: 15 resource families / 17,707 rows = 17.020888% of 104,031 rows**
+  (texture-member 5,609; minimap 268; cell 138; cell-animation 108; script 1,068; battle-action 1,011;
+  event-script 736; unknown 1,111; effect-table 107; screen-layer 38; sound-defines 4; minimap-manifest 3;
+  code 42; rom-region 1; unreferenced 7,463).
+- data-table is classified Export only: the CLI text exporter read 177/303 data-table occurrences and refused 126;
+  it is not an integrated preview.
+- Raw package/member extraction is counted under extraction, not as a converted export.
 
-| Family | Target viewer / action |
-| --- | --- |
-| model, animation | Models: `OpenLooseModel(file)` / animation clip; keep animation clip route |
-| texture, texture-member | Textures: inspect staged image / select asset by source identity (avoid leaf-name selection) |
-| sprite | Sprites: select source by `Source`/`SourceSHA256` |
-| minimap | Maps: `SelectSource(identity)` using OBG source id |
-| map | Maps 3D area view / geometry export by map id |
-| collision | Maps 3D area view collision layer (or host `DqixCollisionView` for the `.col2` file) |
-| font | Fonts tab + Game fonts; do not route `.mes` to Text |
-| movie | Movies: add path-based selection/play (`MoviesPage` currently lists from catalog only) |
-| audio, sequence | Audio: `OpenFile(path)` (now exact-path selection) |
-| text | Text: `OpenFile(path)`; packaged text members via Text tab |
-| package | Packages: open package archive/member |
-| cell, cell-animation | Texture panel cell view (`DqixNitroCellView`); NCER needs matching NCGR/NCLR/NANR pair |
-| data-table, event-script, battle-action, effect-table, screen-layer, sound-defines, minimap-manifest, code, rom-region, unreferenced | No viewer yet; keep named "No panel" message |
-| script (BMDJ/BMMP/BMED/BPOS), unknown `.bats` | Host `DqixScriptPreviewPanel` from `DqixGameplayData.cs`; call `ShowScript(bytes, name)` or `ShowMember(archivePath, memberName)`; 13 `p_50x.dat` remain refused with the reader reason |
+### 4.5 Verification coverage (independent real-data check evidence)
+- **Any real-data verification evidence: 17 resource families / 89,017 rows = 85.567763% of 104,031 rows**
+  (texture 1,495; sprite 1,526; minimap 268; model 8,822; text 49,041; animation 15,065; package 8,193;
+  collision 1,178; map 667; font 25; movie 6; audio 3; cell 138; cell-animation 108; script 1,068;
+  unknown 1,111; data-table 303).
+- **No independent verification evidence recorded: 10 resource families / 15,014 rows = 14.432237% of 104,031 rows.**
+- Verification means a real-data independent check was recorded: SHA/byte equality, CSV/JSON readback,
+  PNG decode, glTF parse, FFmpeg decode exit 0, collision validation, or ROM re-read. It is family-presence
+  evidence, not a claim that all 89,017 rows were verified individually. For example, animation verified
+  preview/export on a 5-clip sample (+1 fresh sample), not all 15,065 rows.
+- Data-table verification belongs to the CLI exporter scope (303 occurrences walked; 177 read, 126 refused;
+  6,245 ROM rows re-read matched); it is not GUI verification.
 
-Also hand off: update `DqixAllFilesBrowser` capability ledger counts to the current evidence; add a package-member path into `DqixGameplayGrid` (or feed `DqixTextBrowser` member tables); add visual frame preview to `AnimationsPage` when frame sampling is proven.
+## 5. Per-resource-family summary (detail in per-family-implementation-status-2026-12-16.md)
 
-## Branch v1/14-script-viewer update (2026-12-16)
+| Resource family | Rows | Classification | Reachable in main window? | Preview summary | Export summary |
+|---|---:|---|---|---|---|
+| texture | 1,495 | Fully supported | Yes (Textures, All Files) | Decode BTX0/PNG; family-wide catalog run | PNG per texture; family-wide verified |
+| sprite | 1,526 | Partially supported | Yes (Sprites, All Files) | Compose frames/clips; sample + v1/10 family-wide acceptance | PNG/frame export; all-row post-approval rerun missing |
+| minimap | 268 | Partially supported | Yes (Maps, All Files) | OBG tile render 268/268 | No OBG export (gap) |
+| model | 8,822 | Partially supported | Yes (Models, All Files) | 3D model/pose via own renderer + pinned helper; 6 refused | glTF/OBJ/JSON; 13,108/13,114 |
+| text | 49,041 | Partially supported | Yes (Text, Gameplay loose); packaged reader unwired | Text tables + typed rows; 795 refused | CSV/JSON/text; gameplay readback |
+| animation | 15,065 | Partially supported | Yes (Animations, Models) | Frame preview sample (5 real clips); 478 refused | Clip JSON (3 real + 1 fresh); no image/video export |
+| package | 8,193 | Partially supported | Yes (Packages, All Files) | Member/archive listing; partial decode proof | Raw member/package bytes; fresh SHA match |
+| collision | 1,178 | Partially supported | Yes (Maps 3D layer, All Files) | Validation + overlay PNG; 1,178/1,178 | No standalone export; collision only via map export |
+| map | 667 | Partially supported | Yes (Maps 3D, All Files) | Area view sample 3 maps | Map OBJ/collision/JSON; 3/667 proved |
+| font | 25 | Partially supported | Yes (Fonts, All Files opens Fonts) | Glyph mask preview; 3/25 proved; startup pin mismatch | Glyph PNG export; fresh direct 3-glyph export |
+| movie | 6 | Partially supported | Yes (Movies, All Files) | MODS decode 6/6; in-app preview not tested all 6 | MP4 via pinned FFmpeg; fresh decode exit 0 |
+| audio | 3 | Partially supported | Yes (Audio, All Files) | Playback/list; only 1/3 full/playback proven | WAV/MIDI/native; fresh bounded WAV/MIDI/sample |
+| cell | 138 | Partially supported | Yes (Sprites cell view, All Files) | Cell compose; 3 banks/18 PNGs proved | No export (gap) |
+| cell-animation | 108 | Partially supported | Yes (Sprites cell view, All Files) | 3 banks x 6 frames PNG hashes | No export (gap) |
+| script | 1,068 | Partially supported | No (panel headless; All Files route none) | 1,055/1,068 parsed/bitmaps; 13 DAT refused | No export (gap) |
+| unknown | 1,111 | Partially supported | No (504 `.bats` headless only; 607 no reader) | 504/504 bitmaps headless | No export (gap) |
+| battle-action | 1,011 | Unsupported | No (branch v1/15 pending merge) | Branch headless 1,011/1,011; not at head | No export (gap) |
+| event-script | 736 | Unsupported | No (branch v1/16 pending merge) | Base reader helper only; branch headless 736/736 | No export (gap) |
+| data-table | 303 | Export only | No (CLI only) | No viewer | CLI CSV/JSON 177/303 read, 126 refused |
+| texture-member | 5,609 | Unverified | Host exists (Textures) | No family-wide run | No family-wide proof |
+| effect-table | 107 | Unsupported | No | None | None |
+| screen-layer | 38 | Unsupported | No | None | None |
+| sound-defines | 4 | Unsupported | No | None | None |
+| minimap-manifest | 3 | Unsupported | No | None | None |
+| code | 42 | Unsupported | No | None (non-game platform data) | None |
+| rom-region | 1 | Unsupported | No | None (non-game data) | None |
+| unreferenced | 7,463 | Unsupported | No | None (inventory gap) | None |
 
-- Base: `7317d19` (our `v1/10-viewer-frame-previews` commit, being merged by Agent 1; remote
-  `release/v1.0-integration` head was `3685d08` and did not contain it yet).
-- Added `DqixScriptPreview` and `DqixScriptPreviewPanel` in `DqixGameplayData.cs` (no new runtime
-  file). Reader uses `DqixAreaScenes.ReadScript`; panel controls all present.
-- Real script probe: 1,068 inventory rows -> 1,055 parsed, 13 refused, 18,395 instructions, 1,055
-  table bitmaps rendered, 0 failures, 1,052 distinct PNG hashes. Breakdown: BMDJ 755/755 (15,290),
-  BMMP 283/283 (2,899), BMED 12/12 (111), BPOS 5/5 (95), DAT 0/13 refused.
-- Real unknown probe: 504 `.bats` rows -> 504 parsed, 0 refused, 6,400 instructions, 504 bitmaps
-  rendered, 504 distinct hashes, 0 failures. 259 `.svn-base` are version-control metadata; 342
-  `.bin` + 6 ROM loose remain unclassified.
-- Evidence document: `docs/workbench/script-viewer-2026-12-16.md`.
-- Checks: `CompileAll2.ps1` exit 0; `Test-DqixGameplayData.ps1` PASS 38; `Test-DqixWorkers.ps1`
-  PASS 32; `Test-DqixModelAutoLoad.ps1` PASS 258. `Test-DqixSpritePreview.ps1` exited 1 before
-  assertions because `TEXTURE_LIBRARY_V2.work/context-refinement-20261012/research/Sprites.md`
-  (referenced at lines 152-155) is outside the repo; it is not passed.
-- Not run: full synthetic gate, exe build/package, GUI window clicks/screenshots.
+## 6. Recent viewer work reviewed - reachable vs. built-but-unreachable
 
-## Time split (approximate, whole audit branch)
+- Animation frame preview: 16,551 clips enumerated in the clip finder; 5 representative real clips rendered
+  (4 kinds, 2 modes), plus a fresh `eb0000.nsbca` posed-model frame PNG SHA-256 `c70146bb9ad323b6`.
+  Sample evidence only; not all 15,065 animation inventory rows. Frame preview controls exist in
+  `AnimationsPage.cs`; 478 animation files remain refused.
+- Packaged text-table reader in `DqixGameplayData.cs`: `DqixGameplayGrid.LoadWorkspaceAsync` was probed
+  headless: 1,681 containers, 63,285 members, 47,286 accepted text tables, 282,917 rows, 0 refused, ~112 s.
+  **Not wired**: the main window calls `LoadDirectoryAsync` (`src/DqixDesktop/DqixTextureViewer.cs:6595` at audited head),
+  not workspace loading from `DqixAllFilesCatalog.MemberIndexReady`. This is a v1/06 handoff item.
+- Font MES preview: 3 of 25 font rows have preview/export evidence; fresh direct `DqixFontLibrary.Export`
+  closed a 3-glyph export with local manifest pin `401c...`, but startup binding on the scratch workspace fails
+  `The checkpoint binds no font package. The font stage receipt differs from its checkpoint pin.`
+  The All Files router does open the Fonts tab for an MES font row, with a note that the Fonts panel lists
+  glyph masks rather than MES metric rows.
+- Movie: 6/6 MODS decoded to source frame count (7,996 frames, 656.833 s, 0 audio); fresh MP4 export
+  for `to_be_conteinued_A.mods` (289,084 B, SHA `863c0b2dc9aae0b1`) decoded by pinned FFmpeg with exit 0.
+  Meaningful in-app preview was not tested on all 6.
+- Minimap: 268/268 OBG rows rendered, 0 failed, 261 distinct PNG SHA-256 hashes; routed to Maps in All Files
+  at audited head (the old matrix gap text was stale). Preview only; no OBG export.
+- Collision: `Test-DqixCollision` PASS 48 checks; 1,178/1,178 `.col2` validated, 109,122 triangles, 158,412 cells;
+  hover PNG 13,103 B and view PNG 12,838 B; routed to Maps 3D area view at audited head. No standalone export.
+- Cell and cell-animation: catalog 138/138 and 108/108 decoded; real probe proved 3 banks x 6 frames = 18 PNG
+  hashes and refused one NCER-only package (`jr_cell_sub_obj`: 0 NANR); routed to Sprites cell view at audited
+  head. No export.
+- Script: real probe parsed 1,055/1,068 (BMDJ 755, BMMP 283, BMED 12, BPOS 5), 13 DAT refused, 18,395
+  instructions, 1,055 table bitmaps. `DqixScriptPreviewPanel` exists in `DqixGameplayData.cs` but has no
+  main-window route; All Files still returns no viewer for `script`.
+- Battle-action: branch `v1/15-battle-action-viewer` (`55b4a59`) is not in the audited head. Its headless
+  proof: 1,011/1,011 parsed, 0 refused, 117,236 records, 1,949 sections, 1,011 bitmaps, 997 distinct hashes,
+  14 duplicate pairs. Pending merge; no export.
+- Event-script: branch `v1/16-event-script-viewer` (`7f1181c`) is not in the audited head. Base only has
+  `DqixEventScriptPreview` reader helper. Branch headless proof: 736/736 parsed, 0 refused, 646,542 instructions,
+  17,382/17,382 strings, 736 bitmaps, 735 distinct hashes. Pending merge; no export.
 
-- Recon/worktree/inventory parsing: 15%
-- Source and docs review: 30%
-- Headless probes/tests: 25%
-- Code fixes and compile checks: 10%
-- Audit matrix, handoff, commit: 20%
+Built-but-unreachable panels / wiring handoff to v1/06:
+1. `DqixScriptPreviewPanel` (`DqixGameplayData.cs:969`) for script and unknown `.bats`; All Files route returns none.
+2. `DqixGameplayGrid.LoadWorkspaceAsync` packaged text reader (`DqixGameplayData.cs:161`); not called by the main window.
+3. `DqixBattleActionPreviewPanel` on pending branch `v1/15` (`55b4a59`); merge then route.
+4. `DqixEventScriptPreviewPanel` on pending branch `v1/16` (`7f1181c`); merge then route.
+5. `DqixEventScriptPreview` on the audited head is a reader helper only, not a panel.
+
+Viewers that cannot export what they show (gaps): minimap, cell, cell-animation, script, unknown,
+collision (standalone), and the pending battle-action/event-script panels (no export on branches either).
+Map export exists but only 3/667 rows have real export proof. Animation frame preview shows rendered frames
+while AnimationsPage export is clip JSON only (no image/video export from that panel).
+
+## 7. Remaining no-viewer resource families and prioritized work
+
+Remaining no-viewer rows (no functional viewer at audited head):
+- Asset families: data-table 303 (Export only via CLI; no integrated viewer); effect-table 107;
+  screen-layer 38; sound-defines 4; minimap-manifest 3. Subtotal 455 rows.
+- Non-asset rows: code 42; rom-region 1; unreferenced 7,463. Subtotal 7,506 rows.
+- Total: **7,961 / 104,031 census rows = 7.652527%** (455 asset rows + 7,506 non-asset rows).
+  Against the 96,568 non-gap denominator: 8.243932%. Excluding unreferenced inventory gaps: 498 / 96,568 = 0.515683%.
+
+Not counted in that no-viewer total because a viewer exists but is not reachable or not yet merged:
+script 1,068 (headless panel), unknown 1,111 (504 headless `.bats` + 607 raw), battle-action 1,011 (pending branch),
+event-script 736 (pending branch), plus texture-member 5,609 (host exists, unverified).
+
+Prioritized remaining viewer work is in `prioritized-remaining-viewer-work-2026-12-16.md`.
+Feature freeze is respected: no new family decoder (effect-table, screen-layer, sound-defines,
+minimap-manifest, data-table framing, unknown raw bins, etc.) was started in this audit.
+
+## 8. External dependencies (detail in missing-functionality-2026-12-16.md)
+
+- **FFmpeg 4.4+** (pinned 139,274,240 B, SHA-256 `6e1e81c2a3968d6bc365a6ee2acd00578e8882751bd25b68ddbf13062b15d15d`):
+  required by movie preview and movie MP4 export. Runtime copy in the prepared workspace is
+  `Runtime/tools/ffmpeg.exe`; source repo `tools/ffmpeg/` has only LICENSE/README, so a fresh source build
+  needs the pinned binary supplied. Fresh probe used the workspace copy and decoded its output with exit 0.
+- **Apicula build 3d4e91e** (pinned SHA-256 `b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8`):
+  required helper for model preview/area map load (`DqixAreaScenes.Load` startup binding); present in prepared
+  workspace `Runtime/tools/apicula-latest-windows/apicula.exe`. The glTF export path wrote its own glTF in the
+  fresh probe. No libMobiclip was found in the tree or runtime; FFmpeg is the movie decoder.
+- **Blender 5.3.1**: external consumer only. It imported 5 recorded glTF files; it is not a runtime dependency
+  of DQIX Asset Explorer.
+- **Windows / .NET Framework / Windows PowerShell 5.1**: runtime/test platform; audio playback is Windows-dependent.
+- **User ROM**: required input; no ROM is shipped.
+
+## 9. Known evidence gaps and stale artifacts
+
+- No GUI screen was opened or visually reviewed. All preview evidence is headless output/log evidence.
+- Fresh map export probe was blocked on the scratch workspace by startup-bound area helper hashes
+  (`Area helpers must be startup-bound: DqixAreaScenes.cs`); the documented 3-map real export record is cited
+  instead of a fresh run. This is a probe/setup limit, not evidence that the product map export is broken.
+- Fresh startup font binding on the reference workspace fails with a checkpoint stage-fonts receipt/pin mismatch;
+  direct library export succeeded with the workspace's actual manifest hash. The pin mismatch is a real open defect
+  for that workspace state and is listed in remaining defects.
+- `texture-member` has no family-wide run; it remains Unverified and is not counted as supported.
+- Old docs (`feature-status.md`, `completion-status.md`, old top lines of `per-resource-capability.md`,
+  `viewer-frame-previews-2026-12-16.md` lines before the fresh-seed notes) are stale where they disagree with this audit;
+  the matrix CSV and this audit supersede their top-line counts.
+- `DqixCensusRules.Proofs()` stale `sequence` entry and stale proof text are known and not edited here.
