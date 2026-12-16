@@ -1,4 +1,4 @@
-# Viewer export closeout, 2026-12-16 (v1/18)
+# Viewer export closeout, 2026-12-16 (v1/18, updated by v1/19 and v1/20)
 
 Branch `v1/18-viewer-export-closeout` from `gitlab-dqix/release/v1.0-integration` head
 `2e1ce88`. Feature freeze: no new family decoders; no edits to `DqixTextureViewer.cs`,
@@ -45,12 +45,13 @@ dimensions matching the preview. Protected roots were passed to every export.
 - Startup helper list now includes `DqixCollisionView.cs` so `DqixGameplayData.cs` export code
   compiles on the normal launcher path.
 
-## 3. Five separate coverage measures (updated by v1/19 full-row pass, denominators explicit)
+## 3. Five separate coverage measures (updated by v1/20 gap closure, denominators explicit)
 
 Census inventory: 104,031 rows / 27 families. Non-gap denominator: 96,568 rows
 (104,031 - 7,463 unreferenced). Measures are never combined; skipped or refused rows are
 never passes. Full-row evidence is in
-`docs/workbench/export-full-row-manifest-2026-12-16.tsv` and
+`docs/workbench/export-full-row-manifest-2026-12-16.tsv`,
+`docs/workbench/export-gap-closure-manifest-2026-12-16.tsv` (15,320 rows), and
 `docs/workbench/export-full-row-verification-2026-12-16.md`.
 
 ### 3.1 Inventory coverage
@@ -62,26 +63,27 @@ never passes. Full-row evidence is in
 - 8,193 / 8,193 package containers opened. Raw extraction is not converted export.
 
 ### 3.3 Preview coverage (family-presence real-data evidence)
-- Full-resource-family preview proof: **4 families / 3,314 rows = 3.185589% of 104,031**
-  (texture 1,495; sprite 1,526; minimap 268; font 25). Non-gap view: 3,314 / 96,568 =
-  3.431779%.
-- Sample/partial preview proof: **10 families / 83,221 rows = 79.996347% of 104,031**
+- Full-resource-family preview proof: **6 families / 3,428 rows = 3.295172% of 104,031**
+  (texture 1,495; sprite 1,526; minimap 268; font 25; cell-animation 108; movie 6).
+  Non-gap view: 3,428 / 96,568 = 3.549830%.
+- Sample/partial preview proof: **8 families / 83,107 rows = 79.886765% of 104,031**
   (model 8,822; text 49,041; animation 15,065; package 8,193; collision 1,178; map 667;
-  movie 6; audio 3; cell 138; cell-animation 108).
+  audio 3; cell 138).
 - Headless-only (panel exists, not reachable in main window): **4 families / 3,926 rows =
   3.773875% of 104,031** (script 1,068; unknown 1,111; battle-action 1,011; event-script 736).
 - No preview evidence: **9 families / 13,570 rows = 13.044189% of 104,031**
   (texture-member 5,609; data-table 303; effect-table 107; screen-layer 38; sound-defines 4;
   minimap-manifest 3; code 42; rom-region 1; unreferenced 7,463).
-- Sum check: 3,314 + 83,221 + 3,926 + 13,570 = 104,031 rows; 4 + 10 + 4 + 9 = 27 families.
+- Sum check: 3,428 + 83,107 + 3,926 + 13,570 = 104,031 rows; 6 + 8 + 4 + 9 = 27 families.
 
 ### 3.4 Export coverage (converted/standard output, excluding raw extraction)
-- Full-resource-family verified converted export: **6 families / 6,214 rows = 5.973220% of
+- Full-resource-family verified converted export: **8 families / 6,328 rows = 6.082802% of
   104,031** (texture 1,495; minimap 268; sprite 1,526; collision 1,178; battle-action 1,011;
-  event-script 736). Non-gap view: 6,214 / 96,568 = 6.434844%. Every row in these six
-  families passed the v1/19 full-row export pass. script (1,055/1,068; 13 named refusals),
-  cell (120/130 packages; 10 named refusals), animation (100/15,065 sample), movie (export
-  sample), and audio (one complete sequence per archive) are not counted as full-family.
+  event-script 736; cell-animation 108; movie 6). Non-gap view: 6,328 / 96,568 = 6.552895%.
+  Every row in these eight families has a verified converted output. animation
+  (15,046/15,065; 19 refused), cell (128/138; 10 refused), script (1,055/1,068; 13 refused),
+  audio (one complete sequence per archive), and font (export sample) are not counted as
+  full-family.
 - Any verified converted export evidence: **18 families / 89,653 rows = 86.179120% of
   104,031** (same 18 families as v1/18; full-row passes strengthen evidence, no new family).
 - No converted export evidence: **9 families / 14,378 rows = 13.820880% of 104,031**
@@ -94,30 +96,41 @@ never passes. Full-row evidence is in
   104,031** (texture-member, effect-table, screen-layer, sound-defines, minimap-manifest,
   code, rom-region, unreferenced).
 - Verification is family-presence evidence, not a claim that every row in the family was
-  individually verified; v1/19 row-level evidence is in the combined manifest.
+  individually verified; row-level evidence is in the manifests.
 
 ## 4. Classification change
 
-- Fully supported (v1/19): **3 families / 3,289 rows = 3.161558% of 104,031**
-  (texture 1,495; minimap 268; sprite 1,526): preview and export verified for every row
-  and the viewer is usable from the main application tabs.
+- Fully supported (v1/20): **4 families / 3,295 rows = 3.167325% of 104,031**
+  (texture 1,495; minimap 268; sprite 1,526; movie 6). Preview and export are verified for
+  every row of these families and the viewer host is a main application tab. Movie was added
+  after v1/20 verified in-app preview 6/6 and MP4 export 6/6; no GUI screen was viewed.
 - Partially supported: all other families with a viewer/panel; exact limits are in the
-  matrix. battle-action (1,011/1,011), event-script (736/736), and collision (1,178/1,178)
-  have full-row export passes but remain Partially supported: battle-action and
-  event-script panels are not routed in the main window (v1/06); collision has no direct
-  per-file route (only the 3D area collision layer). script (1,055/1,068) and cell
-  (120/130 packages) have named refusals; animation is a 100-clip sample; audio full WAV
-  render covers one complete sequence per archive; movie export was not re-run on all 6.
-- No skipped or refused row is counted as a pass.
+  matrix. cell-animation is 108/108 rows preview/export verified but stays Partially
+  supported because the export button/All Files route needs v1/06 wiring and 14 rows have
+  extra sequences not exported. cell is 128/138 with 10 named refusals (all 5 second NCER
+  banks pass). animation is 15,046/15,065 with 19 named refusals and no main-window
+  frame-export button. battle-action (1,011/1,011), event-script (736/736), and collision
+  (1,178/1,178) have full-row export passes but their routing limits remain. script
+  (1,055/1,068) has 13 named refusals. audio has one complete sequence per archive and
+  playback proof only on `bgm.sdat`. font preview is 25/25, export is a 3-glyph sample.
+  No skipped or refused row is counted as a pass.
+
 ## 5. Remaining items (not done in this round)
 
-- Named non-full rows from v1/19: 13 script DAT refusals; 10 cell package refusals (5 affine,
-  5 empty cell 0); 5 second NCER banks in 5 packages; animation 100/15,065 sample; movie MP4
-  export not re-run on all 6; audio one complete sequence per archive, not all 1,982 sequences;
-  audio playback not re-proved on se_btl/se_norm.
-- v1/06 wiring: export buttons or All Files export path for the new methods; `.mes` route to
-  Fonts; panel routing for script/battle-action/event-script; direct collision per-file route.
-- Stale `dqix-ws-nops2` workspace checkpoint must be re-prepared (read-only evidence was taken
-  from consistent `ws-a2`).
+- v1/06 wiring: export buttons or All Files export path for scripts, battle-action,
+  event-script, collision, cell/cell-animation, animation frame PNG, movie/cell routes;
+  `.mes` route to Fonts; panel routing.
+- Refusals: animation 19 (14 BTA0 frame count, 5 BTP0 no pattern tracks); cell 10 (5 affine,
+  5 empty static cell 0); script 13 DAT; 0 in cell-animation, movie, audio, minimap,
+  battle-action, event-script, collision, sprite.
+- cell-animation extra sequences in 14 rows not exported (122 sequences total; 531 frames
+  of first valid sequence exported).
+- Audio: one complete sequence per archive, not all 1,982 sequences; playback not
+  re-proved on `se_btl`/`se_norm`.
+- Larger Partial families for Master: text (49,041) needs v1/06 `LoadWorkspaceAsync`
+  routing; model (8,822), package (8,193), texture-member (5,609) need family-wide preview
+  wiring or bulk export runs; map (667) needs BMBL preview outside viewer/export files.
+- Stale `dqix-ws-nops2` workspace checkpoint must be re-prepared (read-only evidence was
+  taken from consistent `ws-a2`).
 - GUI visual review not performed.
 - `Test-DqixSpritePreview` is still blocked by the external `Sprites.md` research file.
