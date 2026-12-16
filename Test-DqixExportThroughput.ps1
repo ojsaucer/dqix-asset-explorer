@@ -42,6 +42,8 @@ $assets = New-Object 'System.Collections.Generic.List[object]'
 $occurrences = New-Object 'System.Collections.Generic.List[object]'
 $nativeBytes = @{}
 $buildStart = [Diagnostics.Stopwatch]::StartNew()
+$fixtureSha = [Security.Cryptography.SHA256]::Create()
+try {
 for ($index = 0; $index -lt $assetCount; $index++) {
     $id = 'tex:{0:d4}' -f $index
     $name = 'asset-{0:d4}.png' -f $index
@@ -53,7 +55,7 @@ for ($index = 0; $index -lt $assetCount; $index++) {
         }
         $bitmap.Save($path, [Drawing.Imaging.ImageFormat]::Png)
     } finally { $bitmap.Dispose() }
-    $nativeBytes[$id] = (Get-FileHash -LiteralPath $path).Hash
+    $nativeBytes[$id] = [BitConverter]::ToString($fixtureSha.ComputeHash([IO.File]::ReadAllBytes($path))).Replace('-','')
     $assets.Add([pscustomobject]@{
         AssetId = $id; Path = '..\textures\' + $name; Width = '2'; Height = '3'
         PixelHash = [DqixTextureCatalog]::Read($path).Hash; Category = 'UI'; SourceTexture = 'synthetic'
@@ -64,6 +66,7 @@ for ($index = 0; $index -lt $assetCount; $index++) {
         SourcePath = $sourceFile; SourceSHA256 = $sourceHash; Source = 'alias-' + $id; OriginalId = 'alias-' + $id
     })
 }
+} finally { $fixtureSha.Dispose() }
 $buildStart.Stop()
 $assets | Export-Csv -LiteralPath (Join-Path $manifests 'assets.csv') -NoTypeInformation -Encoding UTF8
 $occurrences | Export-Csv -LiteralPath (Join-Path $manifests 'occurrences.csv') -NoTypeInformation -Encoding UTF8
@@ -86,16 +89,20 @@ $rowsFirst = @(Import-Csv (Join-Path $first.Result.OutputDirectory 'assets.csv')
 $rowsSecond = @(Import-Csv (Join-Path $second.Result.OutputDirectory 'assets.csv'))
 Assert 'export names are deterministic across runs' ((@($rowsFirst | Select-Object -ExpandProperty Path) -join '|') -ceq (@($rowsSecond | Select-Object -ExpandProperty Path) -join '|'))
 $mismatch = New-Object 'System.Collections.Generic.List[string]'
+$firstHashes = @{}
 foreach ($row in $rowsFirst) {
     $expected = $nativeBytes[$row.AssetId]
     $actual = (Get-FileHash -LiteralPath (Join-Path $first.Result.OutputDirectory $row.CanonicalPath)).Hash
+    $firstHashes[$row.AssetId] = $actual
     if ($actual -cne $expected) { $mismatch.Add($row.AssetId) }
 }
 Assert 'every exported PNG is byte-identical to its native source' ($mismatch.Count -eq 0)
+$rowsSecondById = @{}
+foreach ($row in $rowsSecond) { $rowsSecondById[$row.AssetId] = $row }
 $mirrorMismatch = New-Object 'System.Collections.Generic.List[string]'
 foreach ($row in $rowsFirst) {
-    $mirror = @($rowsSecond | Where-Object AssetId -CEQ $row.AssetId)[0]
-    $left = (Get-FileHash -LiteralPath (Join-Path $first.Result.OutputDirectory $row.CanonicalPath)).Hash
+    $mirror = $rowsSecondById[$row.AssetId]
+    $left = $firstHashes[$row.AssetId]
     $right = (Get-FileHash -LiteralPath (Join-Path $second.Result.OutputDirectory $mirror.CanonicalPath)).Hash
     if ($left -cne $right) { $mirrorMismatch.Add($row.AssetId) }
 }
