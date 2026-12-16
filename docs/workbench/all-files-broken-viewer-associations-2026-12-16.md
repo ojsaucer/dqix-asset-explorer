@@ -1,6 +1,7 @@
 # All Files broken and missing viewer associations, 2026-12-16
 
-Branch `v1/17-allfiles-routing-audit`. Inputs: real inventory 104,031 rows (SHA-256 `7087e312...`), reference workspace `C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658` (read-only), and the compiled `DqixAllFilesRoute` + `DqixTextureViewer.OpenMember` code paths on this branch.
+Branch `v1/19-allfiles-association-fixes` (base `e8e2661`). Inputs: real inventory 104,031 rows (SHA-256 `7087e312...`), reference workspace `C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658` (read-only), and the compiled `DqixAllFilesRoute` + `DqixTextureViewer.OpenMember` code paths on this branch.
+Re-measured after the association fixes: textures, sprites, maps and cell rows were re-run against all routed rows. The routing counts are unchanged; association outcomes below are the new measured values.
 Companion routing audit: `docs/workbench/all-files-routing-audit-2026-12-16.md` and `.csv`.
 Machine-readable list: `docs/workbench/all-files-broken-viewer-associations-2026-12-16.csv`.
 
@@ -15,10 +16,10 @@ Machine-readable list: `docs/workbench/all-files-broken-viewer-associations-2026
 
 | Family | Routed rows | Association status on reference workspace | Affected rows | Evidence |
 | --- | ---: | --- | ---: | --- |
-| texture + texture-member | 7,104 | **Broken** for most rows: `OpenTextureRow` matches only 35/7,104 | 7,069 | `occurrences.csv` Sources join; 34 BTX0 + 1 BNCG hit |
-| sprite | 1,526 | **Broken** for 149 rows; 1,377 match | 149 | `occurrences.csv` sprite-part Sources; 20 containers |
-| map + collision + minimap | 2,113 | **Broken** for 2 rows; 2,111 match | 2 | `O00.ambl!O00.bmbl`, `O01.ambl!O01.bmbl`; workspace has `O00a/O00b/O01a/O01b.amdj` |
-| cell + cell-animation | 246 | **Broken** for 78 rows (12 pairing-refused + 66 wrong-named duplicate); 168 would-load, not runtime-verified | 78 proven | Workspace scan + `FindCellBankForRow`/`ShowCellBank` code path |
+| texture + texture-member | 7,104 | **35 opened; 7,069 named refusals** (1,939 canonical review + 5,130 member/format); 0 silent | 7,069 named refusals | `OpenTextureRow` source index + `TEXTURE_LIBRARY/review.csv` / `TEXTURE_METADATA/review.csv` join |
+| sprite | 1,526 | **1,410 opened; 116 named refusals** (115 review + 1 ambiguous SHA-256); 0 silent | 116 named refusals | `OpenSpriteRow` source candidates + unique SHA-256 fallback + review join |
+| map + collision + minimap | 2,113 | **2,113 matched** (OBG 268 + COL2 1,178 + BMBL 667) | 0 | `O00.ambl!O00.bmbl` -> `O00a`; `O01.ambl!O01.bmbl` -> `O01a` |
+| cell + cell-animation | 246 | **246 would-load by static FILE join and validated pairing; 0 refused; not runtime-verified** | 0 proven broken | `TEXTURE_2D/files.csv` join + stem/set-block pairing; 221 single-set + 20 two-set + 5 loose |
 | animation | 15,065 | **Broken by code path**: routes Models; `DispatchMemberFile` calls `ModelBrowser.OpenLooseModel`; `AnimationsPage` not invoked | 15,065 (code-path proof, not per-row runtime) | `DqixTextureViewer.DispatchMemberFile`; `OpenMember` |
 | event-script | 736 | Routed to Event scripts header preview; full panel built, not hosted | 736 incomplete | `OpenEventScriptRow`; `DqixEventScriptPreviewPanel` in `DqixGameplayData.cs` |
 | script + unknown `.bats` | 1,559 | Valid by v1/14 headless probe (1,055 script + 504 `.bats` parsed); GUI not checked | 0 proven broken | `docs/workbench/script-viewer-2026-12-16.md` |
@@ -31,43 +32,45 @@ Machine-readable list: `docs/workbench/all-files-broken-viewer-associations-2026
 
 ## Broken associations in detail
 
-### 1. Textures: 7,069 of 7,104 rows fail `OpenTextureRow`
+### 1. Textures: 35 opened, 7,069 named refusals
 
-`OpenTextureRow` builds candidates from the row path (`data\...`, `container > member`, filename) and compares them with `asset.Sources` in `library.Items`. `library.Items` is built from `TEXTURE_LIBRARY/occurrences.csv` (`DqixViewerLibrary` constructor line 136). On the reference workspace `occurrences.csv` has 20,578 rows and 5,477 distinct Sources.
+`OpenTextureRow` now builds candidates from the row path (`data\...`, `container > member`, `container::member`, extracted leaf beside the container, filename) and joins `TEXTURE_LIBRARY/occurrences.csv` Sources through an indexed lookup. Rows with no canonical image are named from the canonical review join (`TEXTURE_LIBRARY/review.csv` and `TEXTURE_METADATA/review.csv`, loaded lazily on the first miss) or from a format/member reason. On the reference workspace `occurrences.csv` has 20,578 rows and 5,477 distinct Sources.
 
-- Hits: **35 / 7,104** (0.49% of routed texture rows): 34 BTX0 + 1 BNCG.
-- Misses: **7,069 / 7,104** (99.51%): 1,461 BTX0 + 5,608 texture-member.
-- Texture-member miss breakdown: BCFG 3,778, BNSC 690, BNCG 407, BNCL 370, NCGR 224, NCLR 139 (sum 5,608).
-- Failure message: `Textures: no canonical image matches <display>.`
-- Root cause: the canonical join document `TEXTURE_METADATA/review.csv` maps 1,495 BTX0 rows, but `library.Items` does not load it; texture-member rows are not in `occurrences.csv` Sources. This is an association/join gap, not a missing viewer panel.
+- Opened: **35 / 7,104** (0.49% of routed texture rows): 34 BTX0 + 1 BNCG.
+- Named refusals: **7,069 / 7,104** (99.51%): 1,461 BTX0 + 5,608 texture-member. Every one has a non-empty named reason; 0 silent failures.
+- Review reasons: **1,939** rows (BTX0 1,458, BNCG 352, NCGR 129) matched the canonical review documents.
+- Member/format reasons: **5,130** rows: BCFG 3,778, BNSC 690, BNCL 370, BNCG 55, NCGR 95, NCLR 139, BTX0 3. The BTX0 3 are duplicate/withheld sources with no admitted canonical image.
+- Failure message: `Textures: <display> is not in the canonical image library: <review reason>` or the format/member reason (for example `BCFG texture-configuration member`); no row has an empty reason.
+- Root cause fixed: the canonical review join is now loaded and the source lookup covers the `::` and extracted-path spellings. The 7,069 rows are real named refusals (no canonical image admitted), not silent failures.
 
-### 2. Sprites: 149 of 1,526 rows fail `OpenSpriteRow`
+### 2. Sprites: 1,410 opened, 116 named refusals
 
-`OpenSpriteRow` matches candidates against `library.Sprites` (`occurrences.csv` `Kind=sprite-part` Sources; 1,381 distinct sprite-part sources).
+`OpenSpriteRow` matches candidates against `library.Sprites` (`occurrences.csv` `Kind=sprite-part` Sources; 1,381 distinct sprite-part sources), then tries a unique SHA-256 match to a canonical sprite source, then names the canonical review reason.
 
-- Hits: **1,377 / 1,526** (90.24%).
-- Misses: **149 / 1,526** (9.76%) across 20 containers: `spr_eq.pac` 38, `def_icon.pac` 23, `btarc.nsarc` 14, `sg.gp2` 12, `spr_jr.pac` 6, `icon.nsarc` 6, `dqa_01.gp2`..`dqa_12.gp2` 4 each (48), `t17title.spr` 1, `t27title.spr` 1.
-- Failure message: `Sprites: no assembled sprite source matches <display>.`
-- Example miss: `def_icon.pac!bagonmap.spr`.
+- Opened: **1,410 / 1,526** (92.40%): the original 1,377 source hits + 20 extracted-leaf source hits (`data\ani\<leaf>`) + 13 unique SHA-256 fallback hits. Example fixed: `def_icon.pac!bagonmap.spr`.
+- Named refusals: **116 / 1,526** (7.60%): 115 rows with a canonical review reason and 1 ambiguous SHA-256 row (`def_icon.pac!bt_cursor_me.spr` matches 2 assembled sprite sources, so no single association is bound). Every row has a non-empty reason; 0 silent failures.
+- The prior 149 misses across 20 containers are reduced by 33 clear-cause fixes; the remaining 116 are recorded with named reasons rather than guessed.
+- Failure message: `Sprites: <display> is not in the assembled sprite library: <review reason>` or `Sprites: <display> matches <n> assembled sprite sources by SHA-256, so no single association is bound.`
 
-### 3. Maps: 2 of 2,113 rows fail `OpenMapRow`
+### 3. Maps: 2,113 of 2,113 rows match
 
-- Hits: **2,111 / 2,113** (99.91%): 268 OBG minimap sources match `obg-sources.csv`; 1,178 COL2 collision rows match one of 669 workspace `.amdj` map IDs; 665 BMBL map rows match a candidate `.amdj` ID.
-- Misses: **2 / 2,113** (0.09%): `fat:6045!0` `data/data/map/O00.ambl!O00.bmbl` and `fat:6048!0` `data/data/map/O01.ambl!O01.bmbl`.
-- Root cause: `OpenMapRow` tries the container stem (`O00`, `O01`), the row stem, and 6/3-character prefixes. The workspace has `O00a.amdj`, `O00b.amdj`, `O01a.amdj`, `O01b.amdj`; the candidate list does not try the letter-suffixed variants.
-- Failure message: `Maps: no 3D map matches <display>.`
+- Matched: **2,113 / 2,113** (100%): 268 OBG minimap sources match `obg-sources.csv`; 1,178 COL2 collision rows match one of 669 workspace `.amdj` map IDs; 667 BMBL map rows match a candidate `.amdj` ID.
+- Fixed from the prior 2 misses: `fat:6045!0` `data/data/map/O00.ambl!O00.bmbl` -> `O00a`, and `fat:6048!0` `data/data/map/O01.ambl!O01.bmbl` -> `O01a`.
+- Fix: three-character map stems now try the exact ID followed by the `a`/`b` letter-suffixed variants (`O00a/O00b`, `O01a/O01b`). The status names the selected map ID.
+- Named refusals: **0**; a missing map still returns `Maps: no 3D map matches <display>.`
 
-### 4. Cell and cell-animation: 78 proven broken, 168 would-load
+### 4. Cell and cell-animation: 246 would-load by static pairing; 0 refused; not runtime-verified
 
-`OpenCellRow` calls `FindCellBankForRow` (SHA-256 first, then filename; for `.NANR` rows it resolves the package's first `.NCER`), then `ShowCellBank` pairs the bank's grandparent folder and requires exactly 1 NCGR, 1 NCLR and at most 1 NANR.
+`OpenCellRow` now resolves the row's own file through `TEXTURE_2D/files.csv` (Source -> package `Parent` + `Member`, or the recorded loose `Path`), then `ResolveCellPairing` binds the set.
 
-Reference workspace has 138 NCER and 108 NANR files (135 + 106 under `TEXTURE_2D\pac`, 3 + 2 under `UNPACKED\data\data\ani`), plus 224 NCGR and 139 NCLR. All 246 cell rows find a file by SHA-256; the association outcome is:
+Reference workspace has 138 NCER and 108 NANR files (135 + 106 under `TEXTURE_2D\pac`, 3 + 2 under `UNPACKED\data\data\ani`), plus 224 NCGR and 139 NCLR. All 246 cell rows resolve to their mapped file; the association outcome is:
 
-- **Pairing refused: 12 rows** (all `cell`/RECN). The matched package has 2 NCGR, 2 NCLR and 2 NANR (or 3/3/2 in `UNPACKED\data\data\ani`), so `ShowCellBank` throws `The package holds 2 NCGR, 2 NCLR and 2 NANR, so no single pairing is bound.` Example: `fat:102!0!2` `cm_cellobj_mainscr.NCER` -> `TEXTURE_2D\pac\d0007576`.
-- **Wrong-named duplicate: 66 rows** (3 `cell` + 63 `cell-animation`). SHA-first matching picks the first sorted file with the same hash; 11 NANR hashes and 20 NCER hashes are shared by multiple workspace files. Example: `fat:102!0!7` `cm_cellobj_subscr_fr.NANR` (155 bytes) matches `TEXTURE_2D\pac\d0036175\entry_00001\obj_quest_list.NANR` and would show the `obj_quest_list` bank, not the row's cell. This is a wrong-asset association.
-- **Would-load: 168 rows** (123 `cell` + 45 `cell-animation`). The matched package has 1 NCGR, 1 NCLR and 0 or 1 NANR, so `ShowCellBank` would bind; these are not runtime-verified in the GUI, and duplicate-SHA resolution can still pick another package with the same basename.
-
-Note: an earlier assumption that all 246 cell rows fail because only 5 files were extracted was incomplete; `FindCellBankForRow` searches the whole workspace, including `TEXTURE_2D\pac`, so the measured result above is the current evidence.
+- **Single-set packages: 221 rows** (1 NCGR, 1 NCLR, 1 NCER and 0 or 1 NANR per package). They bind directly as before.
+- **Two-set packages: 20 rows** in five `cell_cm_*` packages (`d0007572`..`d0007576`, 4 rows each: `mainscr` / `subscr_<lang>` NCER and NANR). The package stores each set as four consecutive members (NCGR, NCLR, NCER, NANR), so `ResolveCellPairing` pairs only a validated four-member block whose names share the set prefix. This removes the 20 wrong-package/wrong-set cases; it is a static pairing, not a runtime frame check.
+- **Loose files: 5 rows** in `UNPACKED\data\data\ani` (`obj_minimap.NCER`, `tmap_field_obj.NCER/NANR`, `tmap_ufix_obj.NCER/NANR`). They pair by exact stem companions; `obj_minimap` has no NANR and binds as a static cell.
+- **Wrong-named duplicates: 0** (previously 66): package identity now comes from `TEXTURE_2D/files.csv`, so a SHA-256 shared by another package no longer selects the first sorted file.
+- **Pairing refusals: 0** (previously 12): all 25 multi-file rows have safe data-supported pairings (5 stem pairs + 20 validated set blocks). Any future package shape that fails validation still returns the named reason `The package holds X NCGR, Y NCLR, Z NCER and W NANR, so no single pairing is bound.`
+- **Would-load: 246 rows** (138 `cell` + 108 `cell-animation`). **These 246 rows are not runtime-verified in the GUI**; the evidence is the static file join, validated pairing and the existing 3-bank frame probe. The prior 168 would-load rows were also not runtime-verified; that count is now 246.
 
 ### 5. Animation: 15,065 rows route to Models but cannot load as models
 
@@ -113,7 +116,7 @@ Accounting check: 1,011 battle-action + 455 no-reader/viewer (`data-table` 303 +
 - **Movie (6 rows)**: all 6 MODS match `TEXTURE_EXPORT/files.csv` and workspace `.mods`; in-app playback untested.
 - **Audio (3 rows)**: 3/3 SDAT exist in workspace; matrix says 3/3 read/listed; only 1/3 rendered/played.
 - **Scripts (1,559 rows)**: 1,055 script rows + 504 `.bats` rows; v1/14 headless probe parsed all 1,559 (0 refused among routed rows); GUI not checked. 13 script DAT rows are no-panel refusals.
-- **Maps (2,111 hit rows)**: 268 OBG, 1,178 COL2, 665 BMBL candidates match; matrix notes Maps tab previews OBG and collision layer is hosted inside the 3D area view; BMBL-level preview is not proved.
+- **Maps (2,113 matched rows)**: 268 OBG, 1,178 COL2, 667 BMBL candidates match; matrix notes Maps tab previews OBG and collision layer is hosted inside the 3D area view; BMBL-level preview is not proved.
 
 ## Machine-readable list
 

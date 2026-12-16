@@ -7,6 +7,19 @@ Audit run against the real inventory:
 Reference workspace (read-only): `C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658`.
 Machine-readable per-format table: `docs/workbench/all-files-routing-audit-2026-12-16.csv` (53 category-format rows; sum 104,031).
 
+## Association re-run on `v1/19-allfiles-association-fixes` (2026-12-16)
+
+Routing counts on this branch are unchanged from the table below (87,917 viewer targets, 16,114 named no-panel outcomes). The real-data association audit was re-run after the texture, sprite, map and cell fixes, using the same 104,031-row inventory and read-only reference workspace:
+
+| Viewer target | Routed rows | Opened / matched | Named refusals | Evidence |
+| --- | ---: | ---: | ---: | --- |
+| Textures | 7,104 | 35 | 7,069 | 1,939 canonical review reasons + 5,130 member/format reasons (BCFG 3,778, BNSC 690, BNCL 370, BNCG 55, NCGR 95, NCLR 139, BTX0 3); 0 empty reasons |
+| Sprites | 1,526 | 1,410 | 116 | 1,377 original source matches + 20 extracted-leaf source matches + 13 unique SHA-256 fallbacks; 115 review reasons + 1 ambiguous SHA-256 (`bt_cursor_me.spr`); 0 empty reasons |
+| Maps | 2,113 | 2,113 | 0 | 268 OBG + 1,178 COL2 + 667 BMBL; `O00.ambl!O00.bmbl` -> `O00a`, `O01.ambl!O01.bmbl` -> `O01a` |
+| Cell | 246 | 246 would-load (static) | 0 | 221 single-set + 20 rows in five two-set `cell_cm_*` packages + 5 loose; `TEXTURE_2D/files.csv` join; **not runtime-verified** |
+
+Textures opened counts are canonical image matches; the 7,069 rows without a canonical image now carry a named review or format reason. Cell rows are static associations only and were not launched in the GUI. Full details: `docs/workbench/all-files-broken-viewer-associations-2026-12-16.md` and `.csv`.
+
 ## Method and accounting rules
 
 - Every row was passed through the compiled `Dqix.Working.DqixAllFilesRoute.Route(row)` from this branch.
@@ -178,5 +191,5 @@ Measured on this branch: inventory load 6,807 ms; routing all 104,031 rows 8,231
 
 ## Limits of this audit
 
-- Routing is proven for all 104,031 rows by the compiled classifier. Viewer loadability is not proven for every routed row; see the broken/missing viewer associations report.
+- Routing is proven for all 104,031 rows by the compiled classifier. Viewer loadability is not proven for every routed row; see the broken/missing viewer associations report. On `v1/19-allfiles-association-fixes`, the four re-run families have 0 empty reasons; 246 cell rows are static would-load only, not runtime-verified.
 - The reference workspace is read-only and was not modified. No GUI clicks or screenshots were taken; headless tests and code-path evidence are used.
