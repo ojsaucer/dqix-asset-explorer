@@ -27,7 +27,7 @@ if (!(Test-Path -LiteralPath $sharedLeafFixture)) {
 }
 if (!(Test-Path -LiteralPath $sharedLeafFixture)) {
     $builds = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'DQIX_DATA') -Directory -ErrorAction SilentlyContinue | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Directory -ErrorAction SilentlyContinue } | Select-Object -ExpandProperty Name -Unique)
-    Write-Warning ("SKIP Texture coverage: fixture missing: " + $sharedLeafFixture + ". Prepared build(s) present: " + ($builds -join ', ') + ". That model is absent from every local build, so this suite cannot run until the fixture is obtained. Rebuild TEXTURE_EFFECTS from another build with Export-DqixTextures.ps1 -InputPath <build>\UNPACKED\data\data\effect -FileFilter 'ev99*' -SkipConversions.")
+    Write-Output ("SKIP Texture coverage: fixture missing: " + $sharedLeafFixture + ". Prepared build(s) present: " + ($builds -join ', ') + ". That model is absent from every local build, so this suite cannot run until the fixture is obtained. Rebuild TEXTURE_EFFECTS from another build with Export-DqixTextures.ps1 -InputPath <build>\UNPACKED\data\data\effect -FileFilter 'ev99*' -SkipConversions.")
     Write-Output 'SKIPPED: Test-DqixTextureCoverage.ps1 (missing ev999993200.nsbmd in TEXTURE_EFFECTS).'
     exit 0
 }

@@ -31,7 +31,7 @@ Reject ([byte[]]@(0,0,0,128)) 'Excessive decoded allocation'
 # above still run and the real-file checks are named as skipped.
 $realTree = Join-Path $PSScriptRoot 'UNPACKED\data\data\effect\ev99_liner.gp1'
 if (!(Test-Path -LiteralPath $realTree)) {
-    Write-Warning ('SKIP GPC verifier real files: ' + $realTree + ' is not in this checkout. The packed GP1, real GPC2 and corruption cases did not run; the synthetic decoders did.')
+    Write-Output ('SKIP GPC verifier real files: ' + $realTree + ' is not in this checkout. The packed GP1, real GPC2 and corruption cases did not run; the synthetic decoders did.')
 }
 if (Test-Path -LiteralPath $realTree) {
 $packed=@(

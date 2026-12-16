@@ -17,22 +17,27 @@ powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\workbench\I
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$ExePath,
-    [Parameter(Mandatory=$true)][string]$RomPath,
+    [string]$RomPath = '',
     [Parameter(Mandatory=$true)][string]$Root,
     [string]$ExpectedVersion = '',
     [string]$AcceptedCheckpoint = '',
     [int]$PrepareTimeoutMinutes = 120,
     [int]$ProbeTimeoutMinutes = 15,
-    [int]$PlayTimeoutMinutes = 5
+    [int]$PlayTimeoutMinutes = 5,
+    [switch]$DryRun
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Run this script with Windows PowerShell -STA.' }
 $ExePath = [IO.Path]::GetFullPath($ExePath)
-$RomPath = [IO.Path]::GetFullPath($RomPath)
 $Root = [IO.Path]::GetFullPath($Root)
 if (!(Test-Path -LiteralPath $ExePath -PathType Leaf)) { throw "Executable not found: $ExePath" }
-if (!(Test-Path -LiteralPath $RomPath -PathType Leaf)) { throw "ROM not found: $RomPath" }
+if ([string]::IsNullOrWhiteSpace($RomPath)) {
+    if (!$DryRun) { throw 'ROM path is required unless -DryRun is used.' }
+} else {
+    $RomPath = [IO.Path]::GetFullPath($RomPath)
+    if (!(Test-Path -LiteralPath $RomPath -PathType Leaf)) { throw "ROM not found: $RomPath" }
+}
 if (Test-Path -LiteralPath $Root) { throw "The root already exists: $Root. Pass a new, empty path; never reuse an accepted workspace." }
 
 $appDir = Join-Path $Root 'app'
@@ -40,11 +45,17 @@ $ws = Join-Path $Root 'ws'
 $outDir = Join-Path $Root 'out'
 $evidence = Join-Path $Root 'evidence'
 $scratch = Join-Path $Root 'scratch'
-foreach ($dir in @($Root, $appDir, $ws, $outDir, $evidence, $scratch)) {
+$dirs = @($Root, $outDir, $evidence, $scratch)
+if (!$DryRun) { $dirs = @($Root, $appDir, $ws, $outDir, $evidence, $scratch) }
+foreach ($dir in $dirs) {
     [void][IO.Directory]::CreateDirectory($dir)
 }
-$exe = Join-Path $appDir 'DQIXAssetExplorer.exe'
-[IO.File]::Copy($ExePath, $exe, $false)
+if ($DryRun) {
+    $exe = $ExePath
+} else {
+    $exe = Join-Path $appDir 'DQIXAssetExplorer.exe'
+    [IO.File]::Copy($ExePath, $exe, $false)
+}
 $script:checks = New-Object 'System.Collections.Generic.List[object]'
 $script:failed = 0
 
@@ -93,8 +104,8 @@ function Get-ProcessNames {
 }
 
 $exeHashBefore = Sha256 $exe
-$romItem = Get-Item -LiteralPath $RomPath
-$romHashBefore = Sha256 $RomPath
+$romItem = if ($RomPath) { Get-Item -LiteralPath $RomPath } else { $null }
+$romHashBefore = if ($RomPath) { Sha256 $RomPath } else { '' }
 $acceptedHashBefore = if ($AcceptedCheckpoint -and (Test-Path -LiteralPath $AcceptedCheckpoint -PathType Leaf)) { Sha256 $AcceptedCheckpoint } else { '' }
 $watchDirs = @(
     [Environment]::GetFolderPath('DesktopDirectory'),
@@ -104,11 +115,13 @@ $watchDirs = @(
 ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique
 $watchBefore = @{}
 foreach ($dir in $watchDirs) { $watchBefore[$dir] = Get-DqixNames $dir }
-$existingProcs = Get-ProcessNames
+$existingProcs = @(Get-ProcessNames)
 $runStart = Get-Date
 Write-Host ("acceptance root: {0}" -f $Root)
+Write-Host ("mode: {0}" -f $(if ($DryRun) { 'dry-run (no copy, no preparation)' } else { 'full headless acceptance' }))
 Write-Host ("exe: {0} ({1} bytes, sha256 {2})" -f $ExePath, (Get-Item $ExePath).Length, $exeHashBefore)
-Write-Host ("ROM: {0} ({1} bytes, sha256 {2}, read-only={3})" -f $RomPath, $romItem.Length, $romHashBefore, $romItem.IsReadOnly)
+if ($romItem) { Write-Host ("ROM: {0} ({1} bytes, sha256 {2}, read-only={3})" -f $RomPath, $romItem.Length, $romHashBefore, $romItem.IsReadOnly) }
+else { Write-Host 'ROM: (none; dry-run)' }
 Write-Host ("existing DQIX process count: {0}" -f $existingProcs.Count)
 
 # A4-01 and A4-29: version, hash, and a clean single-exe folder.
@@ -116,10 +129,16 @@ $ver = Invoke-Dqix '-Version' 'version' 2
 $versionOk = ($ver.ExitCode -eq 0) -and ($ver.Out -match 'DQIX Asset Explorer 1\.0\.0\+') -and
     ($ver.Out -match ('sha256:\s*' + [regex]::Escape($exeHashBefore))) -and ($ver.Out -match [regex]::Escape($exe))
 if ($ExpectedVersion) { $versionOk = $versionOk -and $ver.Out.Contains($ExpectedVersion) }
-Add-Check 'A4-01' 'single exe -Version, version, path and SHA-256 match' $versionOk (($ver.Out.Trim() -replace "`r?`n", ' | '))
-$appFiles = @(Get-ChildItem -LiteralPath $appDir -Force | ForEach-Object Name | Sort-Object)
-$singleOk = ($appFiles.Count -eq 1) -and ($appFiles[0] -eq 'DQIXAssetExplorer.exe') -and ($ver.ExitCode -eq 0)
-Add-Check 'A4-29' 'copied single exe runs from an otherwise empty folder with no sibling DLLs' $singleOk ('folder: ' + ($appFiles -join ', '))
+if ($DryRun) {
+    Write-Host ("DRY-RUN A4-01 -Version format/path/SHA-256 match={0}; output: {1}; single-exe clean-folder copy needs the fresh exe." -f $versionOk, ($ver.Out.Trim() -replace "`r?`n", ' | '))
+    if (!$versionOk) { throw 'Dry-run -Version output did not match the exe path and SHA-256.' }
+    Write-Host 'DRY-RUN A4-29 single-exe copy needs the fresh portable exe.'
+} else {
+    Add-Check 'A4-01' 'single exe -Version, version, path and SHA-256 match' $versionOk (($ver.Out.Trim() -replace "`r?`n", ' | '))
+    $appFiles = @(Get-ChildItem -LiteralPath $appDir -Force | ForEach-Object Name | Sort-Object)
+    $singleOk = ($appFiles.Count -eq 1) -and ($appFiles[0] -eq 'DQIXAssetExplorer.exe') -and ($ver.ExitCode -eq 0)
+    Add-Check 'A4-29' 'copied single exe runs from an otherwise empty folder with no sibling DLLs' $singleOk ('folder: ' + ($appFiles -join ', '))
+}
 
 # A4-03: missing workspace and corrupt checkpoint must be plain refusals with exit code 2.
 $missingWs = Join-Path $scratch 'missing-workspace'
@@ -143,6 +162,9 @@ $diagOk = ($diag.ExitCode -eq 11) -and (Test-Path -LiteralPath $diagFile -PathTy
     ((Get-Content -LiteralPath $diagFile -Raw) -match 'Forced startup crash')
 Add-Check 'A4-22' 'startup crash writes Diagnostics\startup-error.txt inside the named workspace' $diagOk ("exit={0}; file={1}" -f $diag.ExitCode, (Test-Path -LiteralPath $diagFile))
 
+if ($DryRun) {
+    Write-Host 'DRY-RUN: stopping after non-preparation checks; A4-29/A4-30/A4-04/A4-32/A4-35/A4-36/A4-34 need the fresh portable exe and a fresh prepared workspace.'
+} else {
 # A4-35: fresh preparation from the ROM.
 $prepare = Invoke-Dqix ('-Prepare ' + (Quote-Arg $RomPath) + ' -Workspace ' + (Quote-Arg $ws) + ' -NoOpen') 'prepare' $PrepareTimeoutMinutes
 $prepareOk = ($prepare.ExitCode -eq 0) -and ($prepare.Out -match '(?m)^Complete: True\s*$')
@@ -234,11 +256,14 @@ if ($secondsMatch.Success) { $playSeconds = [double]::Parse($secondsMatch.Groups
 $playOk = ($play.ExitCode -eq 0) -and ($play.Out -match 'declared frames: 1196') -and ($play.Out -match 'frames shown: 1196') -and
     ($play.Out -match 'declared rate: 12 fps') -and ($play.Out -match 'player rate: 12 fps') -and ($playSeconds -ge 90)
 Add-Check 'A4-36c' 'MoviePlay plays 1196 frames at 12 fps in about 100 s' $playOk ("exit={0}; playSeconds={1:N1}" -f $play.ExitCode, $playSeconds)
+}
 
 # A4-02/A4-28/A4-38: no write beside the exe, no new DQIX temp/AppData leftovers, hashes unchanged.
-$appFilesAfter = @(Get-ChildItem -LiteralPath $appDir -Force | ForEach-Object Name | Sort-Object)
-$noBeside = ($appFilesAfter.Count -eq 1) -and ($appFilesAfter[0] -eq 'DQIXAssetExplorer.exe')
-Add-Check 'A4-02' 'headless runs write nothing beside the exe (visible window checks are manual)' $noBeside ('app folder: ' + ($appFilesAfter -join ', '))
+if (!$DryRun) {
+    $appFilesAfter = @(Get-ChildItem -LiteralPath $appDir -Force | ForEach-Object Name | Sort-Object)
+    $noBeside = ($appFilesAfter.Count -eq 1) -and ($appFilesAfter[0] -eq 'DQIXAssetExplorer.exe')
+    Add-Check 'A4-02' 'headless runs write nothing beside the exe (visible window checks are manual)' $noBeside ('app folder: ' + ($appFilesAfter -join ', '))
+}
 $newDqix = @()
 foreach ($dir in $watchBefore.Keys) {
     $after = Get-DqixNames $dir
@@ -248,12 +273,17 @@ foreach ($dir in $watchBefore.Keys) {
 $snapOk = ($newDqix.Count -eq 0)
 Add-Check 'A4-28' 'no new DQIX names appear in Desktop, Documents, LocalAppData or TEMP outside the fresh root' $snapOk ($newDqix -join '; ')
 $exeHashAfter = Sha256 $exe
-$romHashAfter = Sha256 $RomPath
-$acceptedHashAfter = if ($acceptedHashBefore) { Sha256 $AcceptedCheckpoint } else { '' }
-$procsAfter = Get-ProcessNames
-$closeOk = ($exeHashAfter -eq $exeHashBefore) -and ($romHashAfter -eq $romHashBefore) -and
-    ($acceptedHashBefore -eq $acceptedHashAfter) -and ($procsAfter.Count -eq 0)
-Add-Check 'A4-38' 'exe and ROM hashes unchanged, accepted checkpoint unchanged if named, no DQIX process left' $closeOk ("exeSame={0}; romSame={1}; acceptedSame={2}; processes={3}" -f ($exeHashAfter -eq $exeHashBefore), ($romHashAfter -eq $romHashBefore), ($acceptedHashBefore -eq $acceptedHashAfter), $procsAfter.Count)
+$procsAfter = @(Get-ProcessNames)
+if ($DryRun) {
+    $dryRunCloseOk = ($exeHashAfter -eq $exeHashBefore) -and ($procsAfter.Count -eq 0)
+    Add-Check 'A4-38-dry' 'dry-run: exe hash unchanged and no DQIX process left (full closeout needs fresh exe, ROM and root)' $dryRunCloseOk ("exeSame={0}; processes={1}" -f ($exeHashAfter -eq $exeHashBefore), $procsAfter.Count)
+} else {
+    $romHashAfter = Sha256 $RomPath
+    $acceptedHashAfter = if ($acceptedHashBefore) { Sha256 $AcceptedCheckpoint } else { '' }
+    $closeOk = ($exeHashAfter -eq $exeHashBefore) -and ($romHashAfter -eq $romHashBefore) -and
+        ($acceptedHashBefore -eq $acceptedHashAfter) -and ($procsAfter.Count -eq 0)
+    Add-Check 'A4-38' 'exe and ROM hashes unchanged, accepted checkpoint unchanged if named, no DQIX process left' $closeOk ("exeSame={0}; romSame={1}; acceptedSame={2}; processes={3}" -f ($exeHashAfter -eq $exeHashBefore), ($romHashAfter -eq $romHashBefore), ($acceptedHashBefore -eq $acceptedHashAfter), $procsAfter.Count)
+}
 
 $resultFile = Join-Path $evidence 'headless-results.tsv'
 $script:checks | Export-Csv -LiteralPath $resultFile -Delimiter "`t" -NoTypeInformation -Encoding UTF8
