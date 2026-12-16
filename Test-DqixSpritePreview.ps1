@@ -1,9 +1,15 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
-    [string]$EvidenceRoot
+    [string]$EvidenceRoot,
+    [string]$Workspace
 )
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
 if(!$EvidenceRoot){$EvidenceRoot=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\viewer-sprite-evidence')}
+if([string]::IsNullOrWhiteSpace($Workspace)){
+    if(-not [string]::IsNullOrWhiteSpace($env:DQIX_WORKSPACE)){$Workspace=$env:DQIX_WORKSPACE}else{$Workspace=$PSScriptRoot}
+}
+if(!(Test-Path -LiteralPath $Workspace -PathType Container)){throw "Prepared workspace not found: $Workspace"}
+$Workspace=(Resolve-Path -LiteralPath $Workspace).Path
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $run = Join-Path $EvidenceRoot ('run_' + [Guid]::NewGuid().ToString('N'))
@@ -149,10 +155,16 @@ $brokenCount = [byte[]]$animated.Clone()
 $doc = [DqixSpritePreview]::Load($brokenCount, (Hash $brokenCount), $false)
 Assert (!$doc.AnimationTailValid -and $doc.AnimationStatus -match 'Truncated animation step') 'Excessive animation count bounded'
 
-$research = Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\research'
+$research = Join-Path $Workspace 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\research'
 $decomp = Join-Path $research 'dqix-decomp-cfa6f3853d38bec8283798dde99c1dc13ead5c13'
+$researchSpec = Join-Path $research 'Sprites.md'
+if (!(Test-Path -LiteralPath $researchSpec -PathType Leaf)) {
+    # Sprites.md is only hashed as a reference here; the test does not parse it. The committed
+    # docs/specs/spr.md carries the same layout record inside the repository.
+    $researchSpec = Join-Path $PSScriptRoot 'docs\specs\spr.md'
+}
 $referencePaths = @(
-    (Join-Path $research 'Sprites.md'),
+    $researchSpec,
     (Join-Path $decomp 'src\Combat\Main\AdvanceStreamRecord0204724c.cpp'),
     (Join-Path $decomp 'src\Combat\Main\RecomputeField0x7c.cpp'),
     (Join-Path $decomp 'src\Combat\Main\UpdateTableEntryValue0204792c.cpp'),
@@ -160,25 +172,53 @@ $referencePaths = @(
     (Join-Path $decomp 'src\Combat\Overlay_17\0218b688.cpp'),
     (Join-Path $PSScriptRoot 'dqix-sprite-layout-evidence.json')
 )
-$referencePaths | ForEach-Object {
+$presentReferencePaths = @($referencePaths | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+$missingReferencePaths = @($referencePaths | Where-Object { !(Test-Path -LiteralPath $_ -PathType Leaf) })
+$presentReferencePaths | ForEach-Object {
     [pscustomobject]@{ Path = $_; SHA256 = (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash }
 } | Export-Csv -LiteralPath "$run\reference-hashes.csv" -NoTypeInformation
-$approvals = Read-DqixSpriteLayoutEvidence "$PSScriptRoot\dqix-sprite-layout-evidence.json" $PSScriptRoot $true
-$sourceRows = Import-Csv "$PSScriptRoot\TEXTURE_LIBRARY_V2.work\context-refinement-20261012\evidence\source-context-evidence.csv"
+foreach ($missingReference in $missingReferencePaths) {
+    Write-Host "NOT RUN: reference hash unavailable (prepared research input not in repo or workspace): $missingReference"
+}
+$evidencePath = Join-Path $PSScriptRoot 'dqix-sprite-layout-evidence.json'
+$layoutEvidence = Get-Content -LiteralPath $evidencePath -Raw | ConvertFrom-Json
+$requiredReal = [Collections.Generic.List[string]]::new()
+$requiredReal.Add((Join-Path $Workspace 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\evidence\source-context-evidence.csv'))
+$requiredReal.Add((Join-Path $Workspace 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\manifests\occurrences.csv'))
+foreach ($relative in @('UNPACKED\data\data\ani\n001a_test.spr','UNPACKED\data\data\menu\dqa_rox.spr',
+    'UNPACKED\data\data\ani\n303.spr','UNPACKED\data\data\ani\taru_02.spr')) {
+    $requiredReal.Add((Join-Path $Workspace $relative))
+}
+foreach ($resource in $layoutEvidence.RuntimeResources) { $requiredReal.Add((Join-Path $Workspace $resource.RelativePath)) }
+$missingReal = @($requiredReal | Where-Object { !(Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -Unique)
+$unbound = @()
+$corpus = [Collections.Generic.List[object]]::new()
+$clipRows = [Collections.Generic.List[object]]::new()
+$nativeFrames = [Collections.Generic.List[object]]::new()
+$skipped = $false
+$skipReason = ''
+if ($missingReal.Count -gt 0) {
+    $skipped = $true
+    $relativeMissing = @($missingReal | ForEach-Object {
+        if ($_.StartsWith($Workspace, [StringComparison]::OrdinalIgnoreCase)) { $_.Substring($Workspace.Length).TrimStart('\') } else { $_ }
+    })
+    $skipReason = 'Prepared workspace inputs are missing under ' + $Workspace + ': ' + ($relativeMissing -join '; ') + '. The real-source corpus and native-frame assertions were not run. Pass -Workspace or set DQIX_WORKSPACE to a prepared workspace; no ROM or workspace file is changed by this test.'
+    Write-Host ('SKIPPED: Test-DqixSpritePreview.ps1 real-source checks not run: ' + $skipReason)
+} else {
+    $approvals = Read-DqixSpriteLayoutEvidence $evidencePath $Workspace $true
+$sourceRows = Import-Csv (Join-Path $Workspace 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\evidence\source-context-evidence.csv')
 $unbound = @($sourceRows | Where-Object { $_.SourcePath -match '\.spr$' -and $_.SourceSHA256 -notmatch '^[a-fA-F0-9]{64}$' })
 $unbound | Select-Object Source,SourcePath,Reason | Export-Csv "$run\unbound-source-evidence.csv" -NoTypeInformation
 $sources = @($sourceRows | Where-Object { $_.SourcePath -match '\.spr$' -and $_.SourceSHA256 -match '^[a-fA-F0-9]{64}$' } |
     Sort-Object SourcePath -Unique)
 # One streaming occurrence binds the test to the current refined metadata without rewriting it.
-$occurrence = Import-Csv "$PSScriptRoot\TEXTURE_LIBRARY_V2.work\context-refinement-20261012\manifests\occurrences.csv" |
+$occurrence = Import-Csv (Join-Path $Workspace 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\manifests\occurrences.csv') |
     Where-Object { $_.Kind -eq 'sprite-part' } | Select-Object -First 1
 Assert ($null -ne $occurrence -and $occurrence.SourceSHA256 -match '^[a-fA-F0-9]{64}$') 'Current refined sprite occurrence identity present'
 $prepared = [DqixTextureCatalog]::Prepare([Management.Automation.PSObject[]]@($occurrence))
 Assert ($prepared[0].SourcePath -eq $occurrence.SourcePath) 'Reuse catalog occurrence provenance'
 $occurrence | Select-Object Source,SourcePath,SourceSHA256,Kind,Layout,ContextRefinementRule |
     Export-Csv "$run\refined-occurrence.csv" -NoTypeInformation
-$corpus = [Collections.Generic.List[object]]::new()
-$clipRows = [Collections.Generic.List[object]]::new()
 foreach ($row in $sources) {
     $bytes = [IO.File]::ReadAllBytes($row.SourcePath)
     $approval = Get-DqixSpriteLayoutApproval $approvals $row.Source $row.SourcePath
@@ -202,10 +242,9 @@ foreach ($row in $sources) {
 }
 Assert ($corpus.Count -gt 0 -and $clipRows.Count -gt 0) 'Real source-bound corpus and named clips reproduced'
 Assert (@($clipRows | Where-Object PlaybackVerified).Count -eq 0) 'Corpus does not claim unproved timed playback'
-$nativeFrames = [Collections.Generic.List[object]]::new()
 foreach ($relative in @('UNPACKED\data\data\ani\n001a_test.spr','UNPACKED\data\data\menu\dqa_rox.spr',
     'UNPACKED\data\data\ani\n303.spr','UNPACKED\data\data\ani\taru_02.spr')) {
-    $path = Join-Path $PSScriptRoot $relative
+    $path = Join-Path $Workspace $relative
     $bytes = [IO.File]::ReadAllBytes($path)
     $doc = [DqixSpritePreview]::Load($bytes, (Hash $bytes), $false)
     Assert $doc.AnimationTailValid "$relative animation format reproduced"
@@ -225,6 +264,7 @@ foreach ($relative in @('UNPACKED\data\data\ani\n001a_test.spr','UNPACKED\data\d
         })
     } finally { $bitmap.Dispose() }
 }
+}
 $corpus | Export-Csv "$run\source-audit.csv" -NoTypeInformation
 $clipRows | Export-Csv "$run\clip-audit.csv" -NoTypeInformation
 $nativeFrames | Export-Csv "$run\native-frame-audit.csv" -NoTypeInformation
@@ -239,12 +279,15 @@ Pinned USA loader disassembly 02047D50-02047E68 proves 30-byte tail prefix, coun
 Transform support is false: SubmitTransformedGxCommands_02047448 applies external translation/rotation/scale/anchoring unavailable in this source-only API. Static composition must not be described as game-accurate rendering.
 source-audit.csv is restricted to hash-bound source-context evidence; unbound-source-evidence.csv lists excluded context rows rather than manufacturing metadata identities. refined-occurrence.csv records one current metadata occurrence. Native frame audit hashes explicitly distinguish original source bytes from preview pixels.
 '@ | Set-Content "$run\integration-evidence.txt" -Encoding UTF8
-[pscustomobject]@{
+$summary = [ordered]@{
     Checks = $checks.Count; Sources = $corpus.Count; Clips = $clipRows.Count
     SourceEvidenceRowsWithoutHashSkipped = $unbound.Count
     MalformedTails = @($corpus | Where-Object { !$_.TailValid }).Count
     VerifiedPlaybackClips = 0; MillisecondsConversionVerified = $false
     ExternalTransformsSupported = $false; EvidenceDirectory = $run
     TimingBlocker = 'Pinned runtime uses strict elapsed-global-iteration > stored duration; 60 Hz conversion remains inferred. No timer playback enabled.'
-} | ConvertTo-Json | Set-Content "$run\summary.json" -Encoding UTF8
+    Skipped = $skipped; RealDataChecksRun = (-not $skipped)
+}
+if ($skipped) { $summary.SkipReason = $skipReason }
+$summary | ConvertTo-Json | Set-Content "$run\summary.json" -Encoding UTF8
 Get-Content "$run\summary.json"
