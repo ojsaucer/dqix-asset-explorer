@@ -1,10 +1,11 @@
 # Named limits register, 2026-12-16
 
-Branch `v1/23-texture-export-manifest-and-limits` (from `c23ac96`), Agent 2, Viewer
+Branch `v1/24-typed-export-and-gap-verdicts` (from `e8453b7`; v1/23 register base), Agent 2, Viewer
 Completeness & Export. Feature freeze: no new viewer, no new decoder, no exe build, no
 `accept:release`, no tag move, no merge. This register lists each known limit across preview,
 export and verification. Each count reconciles with the current matrix, manifests and
-evidence docs.
+evidence docs; v1/24 adds the typed numeric data-table manifest, cleans the 37 historical
+sprite rows, and records the no-evidence family verdicts.
 
 ## 1. Baseline totals
 
@@ -23,25 +24,53 @@ Census: 104,031 rows in 27 families.
 | Current export refusals, unique rows: data-table 79 + model 1 + animation 19 + cell 10 + script 13 | 122 | Section 2; manifests below |
 | Texture per-row inventory export manifest | 1,495 pass / 0 refused | `export-texture-full-manifest-2026-12-16.tsv` |
 | Texture catalog rows accounted: 1,492 source + 734 derived | 2,226 pass / 0 refused | Section 3.1 |
+| Typed numeric data-table rows: 61 | 19 pass / 42 named refusals | `export-typed-numeric-full-manifest-2026-12-16.tsv` |
 
 ## 2. Export and preview limits by family (named refusals and scope limits)
 
-### 2.1 Data-table: 303 rows, 224 pass, 79 refused
+### 2.1 Data-table: text 303 rows / 224 pass / 79 refused; typed numeric 61 rows / 19 pass / 42 refused
 
-Source: `export-data-table-manifest-2026-12-16.tsv`; `export-full-row-verification-2026-12-16.md`
-section 4; `release-gate-export-evidence-2026-12-16.md` Box 5; `DqixTextExport.cs`.
+Sources: `export-data-table-manifest-2026-12-16.tsv`;
+`export-typed-numeric-full-manifest-2026-12-16.tsv`; `export-full-row-verification-2026-12-16.md`
+section 4; `release-gate-export-evidence-2026-12-16.md` Box 5; `DqixTextExport.cs`;
+`DqixItemPrices.cs`; `DqixEquipmentTable.cs`; `DqixItemSideExport.cs`.
 
-The 79 refusals split into **61 numeric rows already covered by typed export** (stated
-separately from text-layout refusals, as directed) and **18 text-layout rows with no proved
-text framing**. No refused row is a pass.
+Text export stays **303 attempted, 224 pass, 79 named refusals, 0 fail** (manifest SHA-256
+`08ff4a44...`). The 79 text refusals split into **61 numeric rows** and **18 text-layout rows**.
+Typed export is verified separately and no typed pass is counted as a text pass.
 
-**61 numeric rows (typed export coverage; count separately from text refusals):**
+**Typed numeric proof (v1/24; 61 rows, 19 pass, 42 named refusals):**
+`docs/workbench/export-typed-numeric-full-manifest-2026-12-16.tsv` (61 data rows, 37,098 bytes,
+SHA-256 `68462dc95ca75ce5d2379e51721c30d6218cc0cb550a9e4d5ab0cefd5fdae8a6`); each pass row has
+a row-specific proof CSV/SHA-256 and source package SHA-256 equal to the census package
+SHA-256 (`workspace_match=yes` on all 61).
 
-| Group | Rows | Exact text-export reason | Typed coverage / source |
-|---|---:|---|---|
-| `itemdt*` | 51 | `no text column: numeric item table (itemdt fields raw; itemdt_def layout raw); not a string table` | `itemdt` 5 + `itemdt_a/b/d/h/l/s/t/u/w` 45 + `itemdt_def` 1; typed item/price evidence in `docs/specs/item-prices.md` and item-side/typed tables; source manifest rows |
-| `itemplace2` / `itemdrop2` | 10 (5 + 5) | `no text column: numeric item side table (value, item id word); typed export in DqixItemSideExport` | `DqixItemSideExport`; `docs/specs/itemplace2-table.md`; `docs/specs/itemdrop2-table.md`; source manifest rows |
-| **Subtotal** | **61** | | |
+| Group | Rows | Typed pass | Named typed refusal | Verified typed result / exact refusal |
+|---|---:|---:|---:|---|
+| `itemdt_<c>_en` (`w,s,b,u,h,a,l,d`) | 8 | 8 | 0 | `item-prices+equipment-stats`; 944 price rows + 944 equipment rows; existing `DqixItemPrices` + `DqixEquipmentTable`; `t` excluded from equipment stats |
+| `itemdt_t_en` | 1 | 1 | 0 | `item-prices` only; 234 rows; no equipment-stats table for tools |
+| non-English `itemdt_<c>_<lang>` | 36 | 0 | 36 | `No existing typed exporter reads itemdt_<c>_<lang>.nat: DqixItemPrices and DqixEquipmentTable read only itemdt_<c>_en.nat.` |
+| `itemdt_<lang>` (`en,de,es,fr,it`) | 5 | 0 | 5 | `No existing typed exporter reads itemdt_<lang>.nat: DqixItemPrices and DqixEquipmentTable read only itemdt_<c>_en.nat; DqixItemsTable measures itemdt_en only as raw slots and exports no itemdt rows.` |
+| `itemdt_def` | 1 | 0 | 1 | `No existing typed exporter reads itemdt_def.nat: DqixItemPrices reads only the nine itemdt_<c>_en.nat members and DqixEquipmentTable excludes itemdt_def.gp2; layout stays raw.` |
+| `itemplace2` (5 languages) | 5 | 5 | 0 | `item-side-tables`; 5 x 747 = 3,735 rows; existing `DqixItemSideExport` |
+| `itemdrop2` (5 languages) | 5 | 5 | 0 | `item-side-tables`; 5 x 263 = 1,315 rows; existing `DqixItemSideExport` |
+| **Subtotal** | **61** | **19** | **42** | 51 `itemdt*` rows = 9 pass + 42 refused; 10 item-side rows = 10 pass |
+
+Aggregate exporter outputs from the run: `item-prices.csv` 93,319 B SHA-256
+`1c627259f8a787624bd447769eea84afcaaf0bf1463d846bda6206d4e88ebec0` (1,178 rows); `equipment.csv`
+72,510 B SHA-256 `dab4b65b731bf34d6eb102a80479c1efca888cc0ecbeb4f2fc20788b2048065d` (944 rows);
+`item-side-tables.csv` 396,962 B SHA-256
+`2a92cf5a9c3698f95c3e5deac9e7093f6e894821ef57a55f63959bf5f9d5eb3e` (5,050 rows). All five
+item-side languages are present, including `en` (the 2026-12-11 spec notes predate the current
+census/GPC2 path). No row is counted as both text and typed pass; the text-export status of the
+61 numeric rows remains refused with the exact reasons below.
+
+**Text-export status of the 61 numeric rows (unchanged; 0 pass):**
+
+| Group | Rows | Exact text-export reason |
+|---|---:|---|
+| `itemdt*` | 51 | `no text column: numeric item table (itemdt fields raw; itemdt_def layout raw); not a string table` |
+| `itemplace2` / `itemdrop2` | 10 (5 + 5) | `no text column: numeric item side table (value, item id word); typed export in DqixItemSideExport` |
 
 **18 text-layout refusals:**
 
@@ -55,8 +84,11 @@ text framing**. No refused row is a pass.
 | `verinfo` | 1 | `no text framing: head count 27/text size 0 does not close at stride 2..64; text starts 164, count 20 vs 10 not proved` | data-table manifest |
 | **Subtotal** | **18** | | |
 
-Check: 303 = 224 pass + 79 refused; 79 = 61 numeric + 18 text-layout; 61 = 51 `itemdt*` +
-10 `itemplace2`/`itemdrop2`; 18 = 5 + 5 + 5 + 1 + 1 + 1.
+Check: text export 303 = 224 pass + 79 refused; 79 = 61 numeric + 18 text-layout; 18 = 5 + 5 + 5 +
+1 + 1 + 1. Typed numeric proof 61 = 19 pass + 42 refused; 19 = 9 `itemdt` English categories + 10
+`itemplace2`/`itemdrop2`; 42 = 36 non-English categories + 5 `itemdt_<lang>` + 1 `itemdt_def`;
+item-side 5,050 = 5 x 747 + 5 x 263; item-prices 1,178 = 268+45+183+85+132+78+101+52+234;
+equipment 944 = 1,178 - 234 (`t` has no equipment stats). No typed pass is counted as a text pass.
 
 ### 2.2 Model: 8,822 rows, 8,821 pass, 1 refused
 
@@ -200,7 +232,7 @@ Sources: `viewer-frame-previews-2026-12-16.md` section 3;
 | Limit | Row count | Exact reason / detail | Source |
 |---|---:|---|---|
 | Current sprite preview/export refusals | 0 of 1,526 | 1,526/1,526 pass; 4,592 preview frame PNGs; 60 wide version-4 rows accepted with exact-source approval (49 approved hashes cover 60 paths). No current refusal. | frame-previews section 3; release-gate |
-| Stale `resource-failures.csv` rows | 37 rows in class `SPRITE-LANGUAGE-ADMITTED-WIDE-V4`; 49 approved hashes cover 60 wide-v4 rows | These 37 FAIL rows are old records. All 37/37 hashes are in the approval list, so they do not describe current code. Current result is 1,526/1,526 pass; no current `SPRITE-LANGUAGE-ADMITTED-WIDE-V4` refusal. | `resource-failures.csv`; frame-previews section 3 |
+| Historical admitted `resource-failures.csv` rows | 37 rows in class `SPRITE-LANGUAGE-ADMITTED-WIDE-V4`; 49 approved hashes cover 60 wide-v4 rows | v1/24 cleanup: these 37 rows are now status `PASS` historical admitted entries with the approval reference (`DqixSpriteLayoutApproval.ApprovedHashes`; 49 approved hashes cover 60 paths) in reason and evidence; class, path and hash kept. All 37/37 hashes are in the approval list; 0 `FAIL` rows remain in the class. Current sprite result is 1,526/1,526 pass, 0 refused. `resource-failures.csv` now has 1,769 rows: PASS 81, FAIL 1,148, UNIMPLEMENTED 529, NOT_APPLICABLE 11. | `resource-failures.csv` (SHA-256 `f56cca96...`); frame-previews section 3; per-resource-capability |
 | Historical headless export refusals (Phase 0) | 12 of 1,381 offered (1,369 pass; 78 `.gp2` rows not offered then) | `Wide version-4 sprite selectors >=5 require exact-source caller layout approval.` Historical run before approval; current family has 0 refused. | `per-resource-capability.md`; `resource-evidence-contracts-2026-12-12.md` |
 | Duplicate language rows | 11 byte-identical duplicates | 11 duplicate occurrences collapsed; 26 admitted; 0 unapproved refusals. These are not current export refusals. | `per-resource-capability.md` |
 
@@ -259,10 +291,10 @@ Source: `viewer-coverage-matrix-2026-12-16.csv`; `viewer-coverage-audit-2026-12-
 | cell | 138 | Partial: 128 pass, 10 refused (section 2.4); only 3 banks have frame proof; no All Files route (`v1/06`). | matrix; audit; gap manifest |
 | cell-animation | 108 | Partial: 108 pass; 14 rows have extra sequences not exported (section 2.6); export button/All Files route needs `v1/06`. | matrix; audit; gap manifest |
 | animation | 15,065 | Partial: 15,046 pass, 19 refused (section 2.3); not all rows are frame-rendered in preview; frame PNG export needs main-window/All Files route (`v1/06`). | matrix; audit; closeout |
-| unknown | 1,111 | Partial: `unknown.bats` parses 504 rows; 259 `.svn-base` version-control metadata; 342 `.bin` + 6 ROM loose unclassified rows; 607 row-level no-viewer (section 4.2); panel not routed (`v1/06`). | matrix; audit |
+| unknown | 1,111 | Partial: `unknown.bats` parses 504 rows and existing `DqixScriptPreviewPanel.ExportDisplayed` can write a table-bitmap PNG for them (no converted row manifest; panel not routed, `v1/06`); 259 `.svn-base` version-control metadata; 342 `.bin` + 6 ROM loose unclassified rows; 607 row-level no-viewer (section 4.2). Verdict: `export-no-evidence-family-verdicts-2026-12-16.md`. | matrix; audit; verdicts |
 | font | 25 | Partial: preview 25/25; export 539 entries (537 PNG + 2 metadata); `.mes` All Files misroute/checkpoint repair open (`v1/06`). | matrix; closeout |
 | audio | 3 | Partial: 3/3 rows pass, 1 complete sequence per archive; 1,979 of 1,982 sequences not exported (section 2.7); `bgm.sdat` playback proved only. | matrix; closeout; full manifest |
-| sprite | 1,526 | Proven: 1,526/1,526 pass; 0 refused; 60 wide-v4 approved; historical 37 FAIL rows are stale and covered by approval (section 3.4). | matrix; frame-previews |
+| sprite | 1,526 | Proven: 1,526/1,526 pass; 0 refused; 60 wide-v4 approved; 37 historical wide-v4 rows are now PASS admitted entries covered by approval (section 3.4). | matrix; frame-previews |
 | texture-member | 5,609 | Partial: no preview run; BCFG 3,778 need new decoder; other formats 1,831 (section 3.2). | matrix; audit |
 | model | 8,822 | Partial: export 8,821/8,822 pass; model preview first-frame is unmeasured for all 8,822 rows; needs fresh exe GUI check (Jay's call, not approved). | matrix; audit; model manifest |
 | texture | 1,495 | Proven: 1,495/1,495 inventory rows pass; 2,226/2,226 catalog rows accounted; per-row manifest v1/23 (section 3.1). | matrix; new manifest |
@@ -328,3 +360,13 @@ Source: `viewer-coverage-audit-2026-12-16.md`; `release-gate-export-evidence-202
 | `export-full-row-verification-2026-12-16.md` | Added the v1/23 texture manifest result, exact join, and this register as current evidence; kept existing full-row refusal counts unchanged. |
 | `viewer-frame-previews-2026-12-16.md` section 5 and defects caveat | Superseded the earlier 735/736 event-script probe that refused `title_gyalel.stb`: current preview parses 736/736 rows, 0 refused, and full-row export passes 736/736 rows; `title_gyalel.stb` parses (21 instructions, 1 section). |
 | `viewer-coverage-audit-2026-12-16.md` defect 8 and gap 4 | Replaced the stale font 3/25 figure and audio 1/3 line with the current 25/25 preview / 539-entry export and 3/3 archives for one sequence each (playback only `bgm.sdat`). |
+
+## 8. v1/24 update (2026-12-16)
+
+Branch `v1/24-typed-export-and-gap-verdicts` from `e8453b7`; no code changes.
+
+- **Typed numeric data-table proof:** `docs/workbench/export-typed-numeric-full-manifest-2026-12-16.tsv` has 61 data rows, 37,098 bytes, SHA-256 `68462dc95ca75ce5d2379e51721c30d6218cc0cb550a9e4d5ab0cefd5fdae8a6`. Result: **19 pass, 42 named refusals**. Pass 19 = 9 English `itemdt` categories (8 `item-prices+equipment-stats`, 1 `item-prices` for `t`) + 10 `itemplace2`/`itemdrop2` (5 languages each). Refused 42 = 36 non-English category rows + 5 `itemdt_<lang>` rows + 1 `itemdt_def` row. Per-row proof CSVs (27 files) and aggregate outputs (`item-prices.csv` 93,319 B SHA-256 `1c627259...`, `equipment.csv` 72,510 B SHA-256 `dab4b65b...`, `item-side-tables.csv` 396,962 B SHA-256 `2a92cf5a...`); 1,178 price rows, 944 equipment rows, 5,050 item-side rows. All 61 source package SHA-256 values match both ws-a2 and the census. Text export is unchanged: 303 = 224 pass + 79 refused; the 61 numeric rows remain text-refused, and typed pass rows are not counted as text passes.
+- **Sprite failure rows cleaned:** `docs/workbench/resource-failures.csv` (1,769 rows, 716,486 bytes, SHA-256 `f56cca9655089c8212670702f4135ff254b1e21eee876d5b969a0439d8d8475f`) changed the 37 `SPRITE-LANGUAGE-ADMITTED-WIDE-V4` rows from FAIL to PASS historical admitted entries with `DqixSpriteLayoutApproval.ApprovedHashes` in reason and evidence; class, paths and hashes kept. All 37/37 hashes are in the approval list (49 hashes cover 60 wide-v4 paths); 0 FAIL rows remain in the class. File status counts: PASS 81, FAIL 1,148, UNIMPLEMENTED 529, NOT_APPLICABLE 11. Citing docs updated: `viewer-frame-previews-2026-12-16.md` section 3, `viewer-coverage-audit-2026-12-16.md` gap 4, `per-resource-capability.md` language-ruling sections, `resource-coverage.csv` sprite rows, `resource-regressions.csv` R-011.
+- **No-evidence verdicts:** `docs/workbench/export-no-evidence-family-verdicts-2026-12-16.md` gives one line for each of the 9 families / 14,378 rows (texture-member 5,609; unknown 1,111; effect-table 107; screen-layer 38; sound-defines 4; minimap-manifest 3; code 42; rom-region 1; unreferenced 7,463): existing code can export some rows for `texture-member` (149 BNSC screens, test helper) and `unknown` (504 `.bats` table bitmaps via existing panel); the other 7 families need new format research/small decoder or are proven limits. No new decoder was written.
+- **Checks run:** `CompileAll2.ps1` exit 0 `compile ok` (12,589 ms); `Test-DqixGameplayData.ps1` exit 0 PASS 38 (11,876 ms); `Test-DqixAllFilesPage.ps1` exit 0 PASS 292 (20,095 ms); `Test-DqixTestRegistry.ps1` exit 0 PASS 2,973 (8,483 ms); `Test-DqixPreviewExport.ps1` exit 0 PASS 4x4 smoke (2,937 ms); `Test-DqixPreviewExportGuards.ps1` exit 0 PASS 8 guards (3,057 ms); `Test-DqixTextureExportIdentity.ps1` exit 0 32 assertions (4,311 ms); `tests/v1-01/Test-DqixExportBasket.ps1` exit 0 PASS 90 (59,871 ms); `tests/v1-01/Test-DqixExportFamilies.ps1` exit 1 blocked before assertions because built `DQIXAssetExplorer.dll` is absent (1,226 ms); `tests/v1-01/Test-DqixMovieExport.ps1` exit 2 NOT RUN because no FFmpeg path was named (10,607 ms).
+- **Release gate:** Box 5 stays open for remaining refusals and no-evidence families; no exe build, no `accept:release`, no tag move, no merge.

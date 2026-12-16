@@ -1,4 +1,4 @@
-# Release-gate export evidence, 2026-12-16 (v1/22; v1/23 update)
+# Release-gate export evidence, 2026-12-16 (v1/22; v1/23 and v1/24 updates)
 
 Branch `v1/22-export-refusal-review-and-gate-evidence` from `84a4144`. Feature freeze:
 no new viewers, no new decoders, no exe build, no `accept:release`, no tag move, no merge,
@@ -24,8 +24,10 @@ Evidence files checked:
 - `docs/workbench/export-font-full-manifest-2026-12-16.tsv` (539 entries)
 - `docs/workbench/export-model-full-manifest-2026-12-16.tsv` (8,822 rows)
 - `docs/workbench/export-data-table-manifest-2026-12-16.tsv` (303 rows; v1/22 update)
+- `docs/workbench/export-typed-numeric-full-manifest-2026-12-16.tsv` (61 rows; v1/24 update)
 - `docs/workbench/export-texture-full-manifest-2026-12-16.tsv` (1,495 rows; v1/23 update)
-- `docs/workbench/named-limits-register-2026-12-16.md` (all named limits; v1/23 update)
+- `docs/workbench/export-no-evidence-family-verdicts-2026-12-16.md` (9 families / 14,378 rows; v1/24 update)
+- `docs/workbench/named-limits-register-2026-12-16.md` (all named limits; v1/24 update)
 - `docs/workbench/v1-consolidation-ledger-2026-12-16.md` section 8 (12 boxes)
 
 ## 1. Release-gate boxes: evidence today and missing evidence
@@ -119,10 +121,16 @@ Evidence files checked:
   v1/22 data-table 224/303 pass / 79 named refusals / 0 fail (manifest updated);
   v1/23 texture 1,495/1,495 inventory rows pass, 0 refused (2,226/2,226 catalog rows
   accounted as 1,492 source + 734 derived; 46,146 PNG; 57,590,288 B; exact join 5,545
-  pairs, 0 unmatched; manifest `export-texture-full-manifest-2026-12-16.tsv`).
-- v1/23 closes the texture per-row manifest gap. Evidence missing remains: no all-family
-  104,031-row export pass; remaining named refusals (data-table 79, model 1, animation
-  19, cell 10, script 13) are not closed; cell-animation 14 rows have extra sequences not
+  pairs, 0 unmatched; manifest `export-texture-full-manifest-2026-12-16.tsv`); v1/24
+  typed numeric data-table proof 19/61 pass / 42 named refusals
+  (`export-typed-numeric-full-manifest-2026-12-16.tsv`; kept separate from data-table
+  text 224/303 pass / 79 refusals; 18 text-layout refusals remain); v1/24 verdict table
+  `export-no-evidence-family-verdicts-2026-12-16.md` covers the 9 families / 14,378 rows.
+- v1/23 closes the texture per-row manifest gap; v1/24 adds typed numeric data-table
+  proof kept separate from text. Evidence missing remains: no all-family 104,031-row
+  export pass; remaining named refusals (data-table text 79, model 1, animation 19,
+  cell 10, script 13) plus the 42 named typed numeric refusals are not closed;
+  cell-animation 14 rows have extra sequences not
   exported; audio covers one complete sequence per archive, not all 1,982 sequences;
   texture-member and other no-evidence families have no converted export; no fresh exe
   export run and no main-window export buttons/All Files export routes (v1/06). Box 5
@@ -214,6 +222,26 @@ Code changes are limited to `tests/export/text/DqixTextExport.cs` (accept byte-i
 `itemexpl` copies in `iteminfo_*` containers; comment/method text) and the updated
 docs/manifest. No new decoder was written; no product or main-window file changed.
 
+### Typed numeric proof (v1/24; separate from text export)
+
+- `docs/workbench/export-typed-numeric-full-manifest-2026-12-16.tsv`: 61 data rows, 37,098
+  bytes, SHA-256 `68462dc95ca75ce5d2379e51721c30d6218cc0cb550a9e4d5ab0cefd5fdae8a6`.
+- Result: **19 pass, 42 named refusals**. Pass = 9 English `itemdt` categories (8
+  `item-prices+equipment-stats`, 1 `item-prices` for tools) + 10 `itemplace2`/`itemdrop2`
+  (5 languages each). Refused = 36 non-English category rows + 5 `itemdt_<lang>` rows + 1
+  `itemdt_def` row.
+- Existing code only: `tests/tables/itemprices/DqixItemPrices.cs` run on ws-a2 `UNPACKED/data/data/prm`
+  (1,178 rows, `item-prices.csv` 93,319 B SHA-256
+  `1c627259f8a787624bd447769eea84afcaaf0bf1463d846bda6206d4e88ebec0`);
+  `tests/tables/equipment/DqixEquipmentTable.cs` on real ROM/census (944 rows, `equipment.csv`
+  72,510 B SHA-256 `dab4b65b731bf34d6eb102a80479c1efca888cc0ecbeb4f2fc20788b2048065d`);
+  `tests/export/tables/DqixItemSideExport.cs` on real ROM/census (5,050 rows, `item-side-tables.csv`
+  396,962 B SHA-256 `2a92cf5a9c3698f95c3e5deac9e7093f6e894821ef57a55f63959bf5f9d5eb3e`).
+- Per-row proof CSVs (27 files under `%TEMP%/v124-typed/proofs`) and hashes are listed in the
+  manifest; all 61 source package SHA-256 values match both ws-a2 and the census
+  (`workspace_match=yes`). The text-export result is unchanged: **303 = 224 pass + 79 refused**,
+  including the same 61 numeric text refusals; no typed pass is counted as a text pass.
+
 ## 4. Checks run (v1/22)
 
 - `CompileAll2.ps1`: exit 0, compile ok.
@@ -252,3 +280,27 @@ Branch `v1/23-texture-export-manifest-and-limits` from `c23ac96`.
 - Exact join: 1,495 inventory rows (1,340 distinct SHA-256) to 1,492 catalog source rows (734 compressed-expanded + 758 nitro-input; 1,340 distinct SHA-256) = 5,545 pairs, 0 unmatched inventory, 0 unmatched source; 734 catalog derived rows (`decoded.nsbtx`, 719 distinct SHA-256) each have a source parent; 737 inventory rows link 769 derived row links. Catalog rows total 2,226. Corrected join CSV: 1,495 rows, 311,540 bytes, SHA-256 `657729873a981baf3f7a8f22cebac7d774bba69c6bdfd49f31d8953d903a759a`; `catalog_decoded_ids` is populated.
 - Catalog export accounting from the same manifest: 1,492/1,492 source pass (23,452 PNG, 28,995,513 B) + 734/734 derived pass (22,694 PNG, 28,594,775 B) = 2,226/2,226 pass, 0 refused, 46,146 PNG, 57,590,288 B, matching the 2026-12-11 run. Unique decode files: 1,340 (719 derived + 621 plain), 22,843 PNG, 28,425,372 B, wall 219,027 ms, 8 threads, 0 refused. Existing `DqixNsbtx.Read`/`AttachMissing` and `DqixNsbmdExport.WritePng`; no new decoder.
 - `docs/workbench/named-limits-register-2026-12-16.md` reconciles all named limits to the current CSV and evidence docs. Box 5 remains open for other limits (texture-member, text-layout and other refusals, sequence limits, fresh exe/routing), but the texture per-row manifest gap is closed. No exe build, no `accept:release`, no tag move, no merge.
+
+## 7. v1/24 update (2026-12-16)
+
+Branch `v1/24-typed-export-and-gap-verdicts` from `e8453b7`; no code changes.
+
+- Typed numeric data-table manifest `docs/workbench/export-typed-numeric-full-manifest-2026-12-16.tsv`:
+  61 rows, 37,098 bytes, SHA-256 `68462dc95ca75ce5d2379e51721c30d6218cc0cb550a9e4d5ab0cefd5fdae8a6`;
+  **19 pass / 42 named refusals**, kept separate from text export (224/303 pass / 79 refused).
+  Existing `DqixItemPrices`, `DqixEquipmentTable` and `DqixItemSideExport`; no new decoder.
+- `docs/workbench/resource-failures.csv`: 37 `SPRITE-LANGUAGE-ADMITTED-WIDE-V4` rows changed from
+  FAIL to PASS historical admitted entries with `DqixSpriteLayoutApproval.ApprovedHashes` in reason
+  and evidence (class, paths and hashes kept); 0 FAIL rows remain in the class. File SHA-256
+  `f56cca9655089c8212670702f4135ff254b1e21eee876d5b969a0439d8d8475f`; status counts PASS 81,
+  FAIL 1,148, UNIMPLEMENTED 529, NOT_APPLICABLE 11. Register section 3.4 and citing docs agree.
+- `docs/workbench/export-no-evidence-family-verdicts-2026-12-16.md`: one-line verdicts for the 9
+  families / 14,378 rows: `texture-member` 5,609 (yes, partial: 149 BNSC screens via existing test
+  helper; BCFG 3,778 need new decoder), `unknown` 1,111 (yes, partial: 504 `.bats` via existing
+  `DqixScriptPreviewPanel.ExportDisplayed`; 259 `.svn-base` proven limit; 342 `.bin` + 6 ROM loose
+  new format research), `effect-table` 107, `screen-layer` 38, `sound-defines` 4,
+  `minimap-manifest` 3 (new format research/small decoder), `code` 42, `rom-region` 1 and
+  `unreferenced` 7,463 (proven limits).
+- Checks run (v1/24): `CompileAll2.ps1` exit 0 `compile ok` (12,589 ms); `Test-DqixGameplayData.ps1` exit 0 PASS 38 (11,876 ms); `Test-DqixAllFilesPage.ps1` exit 0 PASS 292 (20,095 ms); `Test-DqixTestRegistry.ps1` exit 0 PASS 2,973 (8,483 ms); `Test-DqixPreviewExport.ps1` exit 0 PASS 4x4 smoke (2,937 ms); `Test-DqixPreviewExportGuards.ps1` exit 0 PASS 8 guards (3,057 ms); `Test-DqixTextureExportIdentity.ps1` exit 0 32 assertions (4,311 ms); `tests/v1-01/Test-DqixExportBasket.ps1` exit 0 PASS 90 (59,871 ms); `tests/v1-01/Test-DqixExportFamilies.ps1` exit 1 blocked before assertions because built `DQIXAssetExplorer.dll` is absent (1,226 ms); `tests/v1-01/Test-DqixMovieExport.ps1` exit 2 NOT RUN because no FFmpeg path was named (10,607 ms).
+- Box 5 remains open for remaining text/typed refusals, no-evidence families and fresh exe/routing;
+  no exe build, no `accept:release`, no tag move, no merge.

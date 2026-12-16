@@ -1064,7 +1064,7 @@ the **catalog** (`TEXTURE_EXPORT/files.csv`, 77,359 rows, 77,075 after the 284 `
 contents). Every figure below names which one it counts.
 
 Machine-readable: `resource-coverage-by-family.csv` (24 rows), `resource-coverage.csv` (24 status
-rows), `resource-coverage-summary.json`, `resource-failures.csv` (1,755 named rows),
+rows), `resource-coverage-summary.json`, `resource-failures.csv` (1,755 named rows at that reconciliation; 1,769 rows in the current file after later additions),
 `resource-regressions.csv` (10 rows).
 
 ### 1. Textures: 9,440 and 15,961 are both generated PNG counts
@@ -1144,7 +1144,10 @@ named in `resource-failures.csv`; the 18 offered are class `SPRITE-GP2-OFFERED`,
 unless its bytes are identical to its English member's. The class `SPRITE-GP2-NON-ENGLISH` is gone; the 60
 are now `SPRITE-LANGUAGE-DUPLICATE` (11), `SPRITE-LANGUAGE-ADMITTED-WIDE-V4` (37) and
 `SPRITE-LANGUAGE-ADMITTED` (12 of the 26, with 14 more outside `.gp2`). Counts and the run are in "The
-language ruling, 2026-12-14" at the end of this page. The figure does not move on the ruling alone. The 12 wide version-4 refusals sit
+language ruling, 2026-12-14" at the end of this page. Update 2026-12-16 (v1/24): the 37
+`SPRITE-LANGUAGE-ADMITTED-WIDE-V4` rows are now status PASS historical admitted entries with the approval
+reference; all 37 hashes are in `DqixSpriteLayoutApproval.ApprovedHashes` and 0 FAIL rows remain in that
+class. The figure does not move on the ruling alone. The 12 wide version-4 refusals sit
 inside the 1,381 rows the run did read, so they are disjoint from the 78. The 12 cannot be named: the
 volume writes no per-row failure file; the contract is `docs/workbench/resource-evidence-contracts.md`.
 
@@ -1285,13 +1288,11 @@ development copies are family `unknown` in the census and were never in the figu
 
 ### 5. What is still open
 
-**37 rows are refused on one ground and are queued.** Each of the 37 is byte-distinct from its English
-member, and its own version-4 layout is not yet verified, so no approval can be copied from the English row.
-Each one names that reason in `resource-failures.csv` (class `SPRITE-LANGUAGE-ADMITTED-WIDE-V4`, status FAIL).
-The owner decides later whether to spend effort on them; nothing is left silent.
+**Update 2026-12-16 (v1/24): the 37 wide version-4 rows are not refused today.** All 37 hashes are in
+`DqixSpriteLayoutApproval.ApprovedHashes` (49 approved hashes cover 60 wide-v4 paths); current sprite
+result is 1,526/1,526 pass, 0 refused. In `resource-failures.csv` the 37 rows keep class
+`SPRITE-LANGUAGE-ADMITTED-WIDE-V4`, paths and hashes, but are now status PASS historical admitted
+entries with that approval reference; 0 FAIL rows remain in the class. The 2026-12-14 queue is closed.
 
-- The 37 wide version-4 rows need an asset-specific layout approval to preview. They are byte-distinct from
-their approved English members, so the approval cannot be copied from them; it needs its own evidence. This
-is the owner's call.
-- The 26 admitted rows are previewed on `b-251d452f2153` only. A fresh census run and a full preparation run
-on the build of record are needed before the figure is rewritten.
+- The 26 admitted rows were previewed on `b-251d452f2153` only. A fresh census run and a full
+preparation run on the build of record are still needed before the figure is rewritten.

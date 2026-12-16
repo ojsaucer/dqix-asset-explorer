@@ -84,12 +84,15 @@ Real-data scan (`a2-sprite-probe.ps1`, `a2-sprite-pkg3.ps1`):
   also reads PAC, and matching member name + inventory SHA): **226 accepted, 60 wide approved,
   0 refused**, 0 missing, 0 SHA mismatches. Union with the 1,300 loose files gives all 1,526
   inventory rows accepted.
-- Check of the stale failure table: `docs/workbench/resource-failures.csv` has 37
+- Check of the failure table (v1/24 cleanup): `docs/workbench/resource-failures.csv` has 37
   `SPRITE-LANGUAGE-ADMITTED-WIDE-V4` rows; **all 37/37 hashes are in
   `DqixSpriteLayoutApproval.ApprovedHashes`** (49 hashes cover 60 paths), and 0 are outside it.
-  The old 37-refusal sentence no longer describes the code. No v1/06 file was edited; the
-  approval record already covers them. Sprite PNG frame hashes were not separately rendered for
-  all 60 in this probe; acceptance here is `DqixSpritePreview.Load` decoding proof.
+  The old 37-refusal sentence no longer describes the code. On 2026-12-16 (v1/24) those 37 rows
+  were changed to status `PASS` historical admitted entries with the approval reference in
+  reason and evidence; their class, paths and hashes are kept, and 0 `FAIL` rows remain in the
+  class. No v1/06 file was edited; the approval record covers them. Sprite PNG frame hashes were
+  not separately rendered for all 60 in this probe; acceptance here is `DqixSpritePreview.Load`
+  decoding proof.
 
 ## 4. Texture inventory join: 1,495 inventory rows vs 2,226 catalog rows
 
