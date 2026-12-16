@@ -1,8 +1,12 @@
 # Desktop fixes — 2026-12-16
 
-Status: **Real-data Verified** (headless) for the missing-inventory message, the
-build-inventory offer and the worker batch extraction; visual GUI acceptance is
-still **Remaining** (Jay's screen). The gate result is recorded below when green.
+Status: **Real-data Verified** (headless) and **Manually Accepted** on `6b50b5e5dd60`
+for the missing-inventory message, the "Build inventory..." button and the batch
+extract progress bar and working Cancel. Jay ran the exe himself on his own PC on
+2026-12-15 19:52 (America/Denver), said "it works correctly", and confirmed "yes"
+that both items were checked. Scope: the message and button show (not reported as
+clicked to build an inventory) and the progress bar shows with Cancel working. The
+gate result is recorded below.
 
 Branch: `v1/05-allfiles-batch-fixes` (base `4aeaaaf46111` on
 `gitlab-dqix/release/v1.0-integration`).
@@ -97,12 +101,12 @@ Saved files hashes matched between both paths (`same-files=True`).
 
 ## Remaining
 
-- Jay visual check on his screen: open All Files on a workspace without
-  `UNIVERSAL_INVENTORY` to see the named workspace/path message and the
-  `Build inventory...` offer; click it with `DQIX_ROM` set; select multiple
-  rows and run Extract selected to see the progress bar and Cancel button.
-- Master merge of this branch into `release/v1.0-integration`.
-- Re-publish the final integration exe after master's merge.
+- None for these two visual checks: Jay confirmed the named workspace/path missing-inventory
+  message and the `Build inventory...` button on a workspace with no inventory, and the batch
+  extract progress bar and working Cancel, on `6b50b5e5dd60` on 2026-12-15 19:52. The report
+  does not say that he clicked `Build inventory...` to build an inventory.
+- Merged at `4549dcb` into `6b50b5e`; the final integration exe `DQIXAssetExplorer-6b50b5e5dd60.exe`
+  was published by pipeline `3205338495`.
 
 ## Defects
 
@@ -113,9 +117,9 @@ Saved files hashes matched between both paths (`same-files=True`).
 
 ## Integration
 
-- Not merged by me. Branch `v1/05-allfiles-batch-fixes` (commits `b1e70ab` +
-  this report) is pushed to `gitlab-dqix` for master to merge into
-  `release/v1.0-integration`.
+- Merged by master at `4549dcb` into `6b50b5e` on `release/v1.0-integration` and built as
+  `DQIXAssetExplorer-6b50b5e5dd60.exe` (pipeline `3205338495`). Branch `v1/05-allfiles-batch-fixes`
+  (commits `b1e70ab` + this report) is on `gitlab-dqix`.
 - No changes to `Initialize-DqixSymbolsHelpers.ps1` (same local variable name
   there is not a parameter in that script).
 - No ROM-derived assets committed; ROM, accepted workspace and apicula bundle
@@ -123,8 +127,9 @@ Saved files hashes matched between both paths (`same-files=True`).
 
 ## Next action
 
-- Jay: visual check on `DQIXAssetExplorer` built from the merged branch, then
-  accept. Master: merge this branch and publish.
+- Recorded complete for this workbench: Jay's manual check on `6b50b5e5dd60` is in the
+  acceptance ledger. Remaining release steps are outside this branch (manual `accept:release`
+  not run; clean-room step 8 on the `4aeaaaf46111` clean-room workspace NOT TESTED).
 
 ## Blockers
 

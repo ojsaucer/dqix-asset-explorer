@@ -1,6 +1,6 @@
 # GUI acceptance — 2026-12-15
 
-Status: **Real-data Verified (headless clean-room steps 0-7 and 9 on `4aeaaaf46111` only)** — **not Manually Accepted for the 13-step checklist on `4aeaaaf46111` or `6b50b5e5dd60`**, **not Certified**. Latest artifact `6b50b5e5dd60` is gate PASS but has no clean-room, 13-step or owner manual acceptance yet. The map selector is Manually Accepted on `4aeaaaf46111` only (before the 31 new `.dat` links); the 13-step GUI checklist is Manually Accepted on `178ddad67bda` only. Clean-room step 8 (on-screen) is NOT TESTED. Visual/layout and dialog behavior still need the numbered review below.
+Status: **Manually Accepted on `6b50b5e5dd60` for the 13-step GUI checklist, the All Files missing-inventory message and "Build inventory..." button, the batch extract progress bar and Cancel, and the 31 new `.dat` map links in the 2D to 3D map selector** (Jay, 2026-12-15 19:52 America/Denver, his own PC, exe `C:\ci\artifacts\DQIXAssetExplorer-6b50b5e5dd60.exe`, SHA-256 `009f95a55c901a6b5fd9c25a4d461cc0be4fe11d8faa5ee0663def7130ca7c76`). His words: "it works correctly"; he confirmed "yes" that he checked all four items. **Real-data Verified (headless clean-room steps 0-7 and 9 on `4aeaaaf46111` only)**, **not Certified**. Clean-room step 8 (on-screen) on the fresh clean-room workspace from `4aeaaaf46111` is NOT TESTED; no clean-room run was made on `6b50b5e5dd60`; `accept:release` did not run. Visual/layout and dialog behavior outside those four items still need another pass if Jay wants one.
 
 ## What was checked without a visible window
 
@@ -19,9 +19,13 @@ Status: **Real-data Verified (headless clean-room steps 0-7 and 9 on `4aeaaaf461
   `-Version` reports `1.0.0+6b50b5e5dd60.6b50b5e5dd60d687708e80c563ddc3388cb367f8`.
   It comes from canonical head `6b50b5e`, which merges the clean-room QA report, desktop
   All Files/batch fixes (`4549dcb`) and 31 new `.dat` map-code links (`ba58aba`) on top of
-  `4aeaaaf`. Pipeline gate PASS (139 suites, 0 failures, 14 skip reports). No owner manual
-  acceptance, 13-step checklist or clean-room run is recorded on this exe yet; Jay's visual
-  look at the new desktop controls and new `.dat` links remains open.
+  `4aeaaaf`. Pipeline gate PASS (139 suites, 0 failures, 14 skip reports). Jay ran this exact
+  exe himself on his own PC on 2026-12-15 19:52 (America/Denver) and said "it works correctly";
+  he confirmed "yes" that he checked all four items: (1) All Files shows the missing-inventory
+  message and the "Build inventory..." button on a workspace with no inventory; (2) batch extract
+  shows a progress bar and Cancel works; (3) the 31 new `.dat` map links show in the 2D to 3D
+  map selector; (4) all 13 steps of the checklist below pass on this build. Scope: those four
+  items only. No clean-room run was made on this exe; the agent did not open a window.
 - Previous integrated exe `C:\ci\artifacts\DQIXAssetExplorer-4aeaaaf46111.exe`, SHA-256
   `63c0f0d624e175e382ab39331d55a265d0681cb173bcab8c614870d673af325e`, 299,844,438 bytes;
   `-Version` reports `1.0.0+4aeaaaf46111.4aeaaaf4611172e74b819e1c00d21f970e151869`. It comes
@@ -70,18 +74,22 @@ visuals, ROM preparation UI, workspace picker, and clicking through the latest e
 GUI for extraction/hash checks. The manual checklist below covers these in a few
 minutes.
 
-## Items that still need a GUI look from Jay on `4aeaaaf46111`
+## Items that still need a GUI look from Jay
 
-- The **13-step GUI checklist** below (passed on `178ddad67bda` only).
 - **Clean-room step 8** on fresh root
-  `C:\Users\johnn\Desktop\v1-acceptance\cleanroom-2026-12-16-agent4\ws`: window opens,
-  All Files 104,031 rows / 209 pages and hex, search/filter, unknown/refused details,
-  extract/hash, Movies six rows and play ~100 s, Fit/Fill/1:1, splitter persistence,
-  Export selector `256x192`/`768x576`, clean close. NOT TESTED.
-- Optional Movies-cycle visual re-check on `4aeaaaf46111`: the Movies cycle was accepted on
-  `aed6aa4c3d63` only; headless MovieBatch/MoviePlay pass on `4aeaaaf46111`.
-- The map selector was already accepted on `4aeaaaf46111` and does not need another look
-  unless Jay wants one. See `docs/workbench/v1-acceptance-ledger-2026-12-16-agent4.md`.
+  `C:\Users\johnn\Desktop\v1-acceptance\cleanroom-2026-12-16-agent4\ws` (from `4aeaaaf46111`):
+  window opens, All Files 104,031 rows / 209 pages and hex, search/filter, unknown/refused
+  details, extract/hash, Movies six rows and play ~100 s, Fit/Fill/1:1, splitter persistence,
+  Export selector `256x192`/`768x576`, clean close. NOT TESTED. Jay's 13-step checklist pass on
+  `6b50b5e5dd60` does not close this clean-room step.
+- Optional Movies-cycle visual re-check on `6b50b5e5dd60` (or `4aeaaaf46111`): the Movies cycle
+  was accepted on `aed6aa4c3d63` only; headless MovieBatch/MoviePlay pass on `4aeaaaf46111`.
+
+Accepted on `6b50b5e5dd60` by Jay on 2026-12-15 19:52: the 13-step checklist below, the All Files
+missing-inventory message and "Build inventory..." button, the batch extract progress bar and
+Cancel, and the 31 new `.dat` map links in the map selector. The map selector on `4aeaaaf46111`
+was accepted earlier ("Working perfectly!"). See
+`docs/workbench/v1-acceptance-ledger-2026-12-16-agent4.md`.
 
 ## Manual review checklist for Jay
 
@@ -96,11 +104,14 @@ in the temp workspace only. `DQIX_ROM` is needed because the All Files tab reads
 ROM path from `DQIX_ROM` / `DQIX_ROM_PATH` at startup (there is no ROM picker on the
 All Files tab).
 
+Status: this checklist was passed by Jay on `6b50b5e5dd60` on 2026-12-15 19:52, and earlier on
+`178ddad67bda`. It is kept below as the reference for another pass.
+
 Open PowerShell and run:
 
 ```powershell
 $env:DQIX_ROM = 'C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds'
-& 'C:\ci\artifacts\DQIXAssetExplorer-4aeaaaf46111.exe' -Workspace 'C:\Users\johnn\Desktop\v1-acceptance\a3-acceptance-2026-12-15\ws'
+& 'C:\ci\artifacts\DQIXAssetExplorer-6b50b5e5dd60.exe' -Workspace 'C:\Users\johnn\Desktop\v1-acceptance\a3-acceptance-2026-12-15\ws'
 ```
 
 1. **Startup:** the main window opens with no error dialog. The status/workspace

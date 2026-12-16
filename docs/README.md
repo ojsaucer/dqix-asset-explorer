@@ -9,9 +9,16 @@ report, desktop All Files/batch fixes and 31 `.dat` map-code links on top of
 `4aeaaaf`, which includes the loader-linked 3D map selector, F1 apicula fix,
 receipt/JUnit/CI changes and All Files work). Latest portable exe:
 `DQIXAssetExplorer-6b50b5e5dd60.exe` from pipeline `3205338495` (2026-12-15),
-gate PASS 139 suites. No clean room, 13-step checklist or owner manual
-acceptance is recorded on this exe yet. Clean-room headless steps 0-7 and 9
-passed on the previous `4aeaaaf46111` exe; step 8 on-screen is NOT TESTED.
+gate PASS 139 suites. On 2026-12-15 19:52 (America/Denver) Jay ran this exact
+exe himself on his own PC and reported "it works correctly", then confirmed
+all four checked items: All Files shows the missing-inventory message and
+"Build inventory..." button on a workspace with no inventory; batch extract
+shows a progress bar and Cancel works; the 31 new `.dat` map links show in the
+2D to 3D map selector; and all 13 GUI checklist steps pass on this build.
+Those four items are Manually Accepted on `6b50b5e5dd60` only; nothing is
+Certified. No clean-room run was made on this exe. Clean-room headless steps
+0-7 and 9 passed on the previous `4aeaaaf46111` exe; step 8 on-screen is NOT
+TESTED.
 Directive baseline exe:
 `DQIXAssetExplorer-915b7ac8ee0d.exe` built from code commit
 `be5faea614c92ef18205510b434f275cfff588c0` plus documentation only.

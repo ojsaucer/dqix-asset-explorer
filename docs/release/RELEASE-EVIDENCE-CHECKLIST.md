@@ -23,8 +23,8 @@ records evidence; it does not certify a release. `docs/release/STATUS.md` and
 | Pipeline | `3205338495` on canonical `release/v1.0-integration` |
 | Runner | Windows runner `dqix-windows-jay-pc`, host `JAY` |
 | Previous portable exe | `C:\ci\artifacts\DQIXAssetExplorer-4aeaaaf46111.exe`, 299,844,438 bytes, SHA-256 `63c0f0d624e175e382ab39331d55a265d0681cb173bcab8c614870d673af325e`, pipeline `3204991739`; Jay manually passed the map selector on it and the one authorized clean room ran on it (headless steps 0-7 and 9 passed; step 8 NOT TESTED). The 13-step GUI checklist was passed on `178ddad67bda` only. |
-| Manual acceptance on this exe | None recorded on `6b50b5e5dd60`: Jay's map-selector acceptance ("Working perfectly!", scope: map selector only) is on the previous `4aeaaaf46111` exe before the 31 new `.dat` links. The 13-step GUI checklist was passed on `178ddad67bda`, not yet on this exe. No clean-room run on this exe; see [clean-room-2026-12-16.md](clean-room-2026-12-16.md) for the previous exe. |
-| Map selector coverage | Latest head `6b50b5e`: `.dat` map-code loader links (`ba58aba`, opcodes `0x68`/`0x67`) add 31 proven links, giving 450 of 669 3D maps linked and 219 unlinked. Previous `4aeaaaf` coverage was 419 linked / 250 unlinked (417 direct `.bmmp` refs plus world fixed pair `O00a`/`O00b` via `O00M0001`). Single supported match auto-selects; several matches ask the user to choose. The 31 new links await Jay's visual check. |
+| Manual acceptance on this exe | Jay ran this exact exe himself on his own PC on 2026-12-15 19:52 (America/Denver) and reported "it works correctly", then "yes" that he checked all four items: (1) All Files shows the missing-inventory message and the "Build inventory..." button on a workspace with no inventory; (2) batch extract shows a progress bar and Cancel works; (3) the 31 new `.dat` map links show in the 2D to 3D map selector; (4) all 13 steps of the GUI acceptance checklist pass on this build. Scope: those four items only. Not Certified; `accept:release` did not run. No clean-room run on this exe; see [clean-room-2026-12-16.md](clean-room-2026-12-16.md) for the previous exe (headless steps 0-7 and 9 pass; step 8 on-screen NOT TESTED). |
+| Map selector coverage | Latest head `6b50b5e`: `.dat` map-code loader links (`ba58aba`, opcodes `0x68`/`0x67`) add 31 proven links, giving 450 of 669 3D maps linked and 219 unlinked. Previous `4aeaaaf` coverage was 419 linked / 250 unlinked (417 direct `.bmmp` refs plus world fixed pair `O00a`/`O00b` via `O00M0001`). Single supported match auto-selects; several matches ask the user to choose. Jay manually confirmed the 31 new links show in the selector on `6b50b5e5dd60` on 2026-12-15 19:52; his earlier "Working perfectly!" acceptance was on `4aeaaaf` before those links. |
 | F1 real-ROM fresh prep | Proved on `e0faa896b350` (same preparation code): `Test-DqixFreshPreparationCounts.ps1` passed on a new workspace; `Complete: True`, 12 executed stages, checkpoint `validated` and `ArtifactValidated: true`, 16,026 assets, 21,042 occurrences, 21,171 candidate rows, 12,520 review rows, 21,127 images, 0 missing-tool rows, pinned apicula in `Runtime\tools`. Clean room on the `4aeaaaf46111` exe passed headless preparation on a fresh root: 16,026 assets / 21,042 occurrences, 0 missing-tool rows, 104,031 inventory entries, normalized inventory SHA-256 `7087e312...d4802`; see [clean-room-2026-12-16.md](clean-room-2026-12-16.md). |
 
 ### Pipeline `3205338495` jobs
@@ -96,13 +96,17 @@ the successful package job.
 - Map selector: `a77e3a3` merged at `4aeaaaf`; `ba58aba` merges at `6b50b5e` and adds 31 proven
   `.dat` map-code links (coverage 450 of 669 linked, 219 unlinked; opcodes `0x68`/`0x67`), with
   `Test-DqixAreaModelManifest.ps1` and `Test-DqixMapAreaNavigation.ps1` passing in the gate. Jay
-  manually passed the map selector on `4aeaaaf46111` before those 31 links; the new links await a
-  visual check. The 13-step GUI checklist remains passed on `178ddad67bda` only.
+  manually confirmed the 31 new `.dat` links show in the 2D to 3D map selector on `6b50b5e5dd60`
+  on 2026-12-15 19:52 (before that he passed the map selector on `4aeaaaf46111` with "Working
+  perfectly!").
 - Desktop fixes `4549dcb` (`b1e70ab`) are in `6b50b5e`: All Files missing-inventory message and
   `Build inventory...` offer, batch extraction off the UI thread with progress/cancel, and the
   PowerShell `$cacheDirectory`/`$CacheDirectory` fix. Worker headless checks passed
   (`Test-DqixAllFilesPage.ps1` 160 checks, `Test-DqixViewerStartup.ps1` 59 checks, helper drift
-  5 pairs/18 checks) and the merged gate passed; visual GUI check belongs to Jay.
+  5 pairs/18 checks) and the merged gate passed. Jay confirmed the missing-inventory message and
+  "Build inventory..." button and the batch progress bar and Cancel on this build on 2026-12-15
+  19:52; he confirmed all 13 GUI checklist steps pass on `6b50b5e5dd60` (earlier pass on
+  `178ddad67bda`).
 - F1 fresh-workspace real-ROM check `Test-DqixFreshPreparationCounts.ps1` passed on the
   `e0faa896b350` exe with 16,026 assets / 21,042 occurrences and zero missing-tool rows; that
   code is included in `6b50b5e5dd60` (and `4aeaaaf46111`).
