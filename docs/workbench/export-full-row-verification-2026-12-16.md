@@ -130,7 +130,7 @@ rows included.
 - Expected font manifest pin: `401C1F5D609001236AFD7F89F98B7B6B82327F53F39F6F6B5A8B7D728740C982`.
 - Output: `font-masks-ead8b3d0247b4b8aad1c7a23fce4fb5e`; **539 entries**: **537 PNG masks** (74,458 B total, 498 distinct PNG SHA-256) and **2 metadata-only entries** (0 B, no PNG). 0 manifest hash mismatches; `verification.json` present.
 - `font-export.json` 426,894 B SHA `3eb4667d514dbac16bd9fc5577a43fd00c210af1dcc003711175a02ab0df2d62`; `verification.json` 143 B SHA `76257f813769b8736a150562395c036c4962e86b34f1e5827c343ad0e23a4a54`.
-- Wall time **61,285 ms**. Per-glyph manifest: `docs/workbench/export-font-full-manifest-2026-12-16.tsv` (539 entries). Preview remains 25/25 `.mes` rows (prior v1/18 proof); `.mes` All Files routing and the stale `dqix-ws-nops2` checkpoint remain open. No GUI screen was viewed.
+- Wall time **61,285 ms**. Per-glyph manifest: `docs/workbench/export-font-full-manifest-2026-12-16.tsv` (539 entries). Preview remains 25/25 `.mes` rows (prior v1/18 proof); All Files routes `.mes` rows to `Fonts` and the four `pack_lv5` fi/fd font-bank rows to `Game fonts` (Agent 1 routing audit); the stale `dqix-ws-nops2` checkpoint remains open. No GUI screen was viewed.
 
 ### 1.8 Data-table text export (v1/21)
 
@@ -210,7 +210,7 @@ never passes.
   event-script 736; cell-animation 108; movie 6). Non-gap view: 6,328 / 96,568 = 6.552895%.
   Every row in these eight families has a verified converted output; animation
   (15,046/15,065; 19 refused), cell (128/138; 10 refused), script (1,055/1,068; 13 refused),
-  audio (one sequence per archive), font (full 539 glyph entries exported; .mes routing still open), model (8,821/8,822 pass; 1 named refusal), and data-table (219/303 pass; 84 named refusals) are not counted as full-family.
+  audio (one sequence per archive), font (full 539 glyph entries exported; preview 25/25), model (8,821/8,822 pass; 1 named refusal), and data-table (219/303 pass; 84 named refusals) are not counted as full-family.
 - Any verified converted export evidence: **19 families / 89,956 rows = 86.470379% of 104,031** (adds data-table 303 rows to the 18 families / 89,653 rows; full-row passes strengthen model, font and data-table evidence).
 - No converted export evidence: **8 families / 14,075 rows = 13.529621% of 104,031** (texture-member 5,609; unknown 1,111; effect-table 107; screen-layer 38; sound-defines 4; minimap-manifest 3; code 42; rom-region 1; unreferenced 7,463).
 
@@ -221,6 +221,11 @@ never passes.
   code, rom-region, unreferenced).
 - Verification is family-presence evidence, not a claim that every row in the family was
   individually verified; v1/19 and v1/20 row-level evidence are in the manifests.
+
+### 4.6 All Files routing coverage (Agent 1 routing audit, 2026-12-16)
+- Viewer targets: **88,932 rows = 85.49% of all 104,031 rows; 92.09% of non-gap 96,568 rows**, across 14 viewer targets (including `Game fonts` for the four `pack_lv5` fi/fd font-bank rows).
+- Named no-panel outcomes: **15,099 rows = 14.51% of all 104,031 rows; 7.91% of non-gap 96,568 rows**; 0 empty outcomes. Non-gap no-panel rows are 7,636 rows (15,099 minus the 7,463 unreferenced gap rows).
+- Routing is not preview coverage and is kept separate from the export measures above. Source: `docs/workbench/all-files-routing-audit-2026-12-16.md`.
 
 ## 5. Classification change
 
@@ -236,7 +241,7 @@ never passes.
   (1,011/1,011), event-script (736/736), and collision (1,178/1,178) have full-row export
   passes but their routing limits remain. script (1,055/1,068) has 13 named refusals.
   audio has one complete sequence per archive and playback proof only on `bgm.sdat`.
-  font preview is 25/25, export is the full 539-entry glyph asset (537 PNGs, 2 metadata-only); font stays Partial for .mes routing/checkpoint repair. model export is 8,821/8,822 with 1 named refusal and preview first-frame still unmeasured; data-table export is 219/303 with 84 named refusals and no dedicated viewer. No skipped or refused row is counted
+  font preview is 25/25, export is the full 539-entry glyph asset (537 PNGs, 2 metadata-only); font stays Partial for stale workspace checkpoint repair and real-window/per-row load verification. model export is 8,821/8,822 with 1 named refusal and preview first-frame still unmeasured; data-table export is 219/303 with 84 named refusals and no dedicated viewer. No skipped or refused row is counted
   as a pass.
 
 ## 6. Checks run (v1/21)
@@ -262,8 +267,8 @@ never passes.
 ## 7. Remaining limits
 
 - v1/06 wiring: export buttons/All Files routes for scripts, battle-action, event-script,
-  collision, cell/cell-animation, animation frame PNG, movie/cell routes; `.mes` route to
-  Fonts.
+  collision, cell/cell-animation, animation frame PNG, movie/cell routes; remaining panel
+  routes.
 - Refused rows remain: animation 19 (14 BTA0 frame count, 5 BTP0 no pattern tracks);
   cell 10 (5 affine, 5 empty static cell 0); script 13 DAT; 0 in cell-animation, movie,
   audio, minimap, battle-action, event-script, collision, sprite.

@@ -2,6 +2,7 @@
 
 Branch `v1/20-host-battle-and-event-viewers` (base `f4d2c3f`). Inputs: real inventory 104,031 rows (SHA-256 `7087e312...`), reference workspace `C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658` (read-only), and the compiled `DqixAllFilesRoute` + `DqixTextureViewer.OpenMember` code paths on this branch.
 On v1/19, textures, sprites, maps and cell rows were re-measured against all routed rows; those association outcomes below are the v1/19 measured values. On v1/20, battle-action (1,011) and event-script (736) panels are hosted in the main window and routed from All Files; their headless hosting evidence is recorded below.
+Current totals (v1/21): **88,932 viewer targets** (85.49% of all 104,031 rows; 92.09% of non-gap 96,568 rows) and **15,099 named no-panel outcomes** (14.51% of all 104,031 rows; 7.91% of non-gap 96,568 rows), across 14 viewer targets with 0 empty outcomes. The four `unknown/unknown` `pack_lv5` fi/fd font-bank rows route to `Game fonts`. Export totals match the coverage docs: font full asset 539 entries; data-table text 219/303 pass, 84 named refusals, 0 fail; model 8,821/8,822 pass, 1 named refusal.
 Companion routing audit: `docs/workbench/all-files-routing-audit-2026-12-16.md` and `.csv`.
 Machine-readable list: `docs/workbench/all-files-broken-viewer-associations-2026-12-16.csv`.
 
@@ -24,7 +25,7 @@ Machine-readable list: `docs/workbench/all-files-broken-viewer-associations-2026
 | event-script | 736 | **Hosted in main window** (`DqixEventScriptPreviewPanel`); All Files routes to `Event scripts`; headless sample rows open; full reader probe 736/736 parsed, 0 refused | 0 proven broken | `OpenEventScriptRow`; `EventScriptTab`; GUI view not checked |
 | battle-action | 1,011 | **Hosted in main window** (`DqixBattleActionPreviewPanel`); All Files routes to `Battle actions`; headless sample rows open; full reader probe 1,011/1,011 parsed, 0 refused | 0 proven broken | `OpenBattleActionRow`; `BattleActionTab`; GUI view not checked |
 | script + unknown `.bats` | 1,559 | Valid by v1/14 headless probe (1,055 script + 504 `.bats` parsed); GUI not checked | 0 proven broken | `docs/workbench/script-viewer-2026-12-16.md` |
-| font | 25 | Unverified per row; 3/25 previews recorded; MES reader headless-proved | 22 unverified | `OpenFontRow` -> `FontBrowser.OpenMes`; matrix 3/25 |
+| font | 25 | **25/25 OpenMes previews recorded (24 glyph rows + 1 valid empty font12eventP); full 539-entry font export; 0 proven broken; headless only** | 0 proven broken | `OpenFontRow` -> `FontBrowser.OpenMes`; `export-font-full-manifest-2026-12-16.tsv`; per-row GUI load unverified |
 | text | 49,041 | Unverified; 48,751 DQIX-text-table + 290 NAT; matrix 23,214 decoded of 24,009, 795 refused; no family-wide run | 49,041 unverified | `DispatchMemberFile` -> `TextBrowser.OpenFile`; matrix |
 | model | 8,822 | Unverified per row; association path valid | 8,822 unverified | `OpenMember` -> `DispatchMemberFile` -> `OpenLooseModel`; matrix gap |
 | package GPC2 | 1,671 | Association validated by name + header; per-row panel open not runtime-tested | 1,671 unverified | 1,671/1,671 recursive `.gp2` names unique; all headers `GPC2`; `OpenPackageRow` -> `PackageView.SelectPackage` |
@@ -37,8 +38,8 @@ Machine-readable list: `docs/workbench/all-files-broken-viewer-associations-2026
 
 `OpenTextureRow` now builds candidates from the row path (`data\...`, `container > member`, `container::member`, extracted leaf beside the container, filename) and joins `TEXTURE_LIBRARY/occurrences.csv` Sources through an indexed lookup. Rows with no canonical image are named from the canonical review join (`TEXTURE_LIBRARY/review.csv` and `TEXTURE_METADATA/review.csv`, loaded lazily on the first miss) or from a format/member reason. On the reference workspace `occurrences.csv` has 20,578 rows and 5,477 distinct Sources.
 
-- Opened: **35 / 7,104** (0.49% of routed texture rows): 34 BTX0 + 1 BNCG.
-- Named refusals: **7,069 / 7,104** (99.51%): 1,461 BTX0 + 5,608 texture-member. Every one has a non-empty named reason; 0 silent failures.
+- Opened: **35 / 7,104** (0.49% of 7,104 routed texture rows): 34 BTX0 + 1 BNCG.
+- Named refusals: **7,069 / 7,104** (99.51% of 7,104 routed texture rows): 1,461 BTX0 + 5,608 texture-member. Every one has a non-empty named reason; 0 silent failures.
 - Review reasons: **1,939** rows (BTX0 1,458, BNCG 352, NCGR 129) matched the canonical review documents.
 - Member/format reasons: **5,130** rows: BCFG 3,778, BNSC 690, BNCL 370, BNCG 55, NCGR 95, NCLR 139, BTX0 3. The BTX0 3 are duplicate/withheld sources with no admitted canonical image.
 - Failure message: `Textures: <display> is not in the canonical image library: <review reason>` or the format/member reason (for example `BCFG texture-configuration member`); no row has an empty reason.
@@ -53,14 +54,14 @@ Machine-readable list: `docs/workbench/all-files-broken-viewer-associations-2026
 
 `OpenSpriteRow` matches candidates against `library.Sprites` (`occurrences.csv` `Kind=sprite-part` Sources; 1,381 distinct sprite-part sources), then tries a unique SHA-256 match to a canonical sprite source, then names the canonical review reason.
 
-- Opened: **1,410 / 1,526** (92.40%): the original 1,377 source hits + 20 extracted-leaf source hits (`data\ani\<leaf>`) + 13 unique SHA-256 fallback hits. Example fixed: `def_icon.pac!bagonmap.spr`.
-- Named refusals: **116 / 1,526** (7.60%): 115 rows with a canonical review reason and 1 ambiguous SHA-256 row (`def_icon.pac!bt_cursor_me.spr` matches 2 assembled sprite sources, so no single association is bound). Every row has a non-empty reason; 0 silent failures.
+- Opened: **1,410 / 1,526** (92.40% of 1,526 routed sprite rows): the original 1,377 source hits + 20 extracted-leaf source hits (`data\ani\<leaf>`) + 13 unique SHA-256 fallback hits. Example fixed: `def_icon.pac!bagonmap.spr`.
+- Named refusals: **116 / 1,526** (7.60% of 1,526 routed sprite rows): 115 rows with a canonical review reason and 1 ambiguous SHA-256 row (`def_icon.pac!bt_cursor_me.spr` matches 2 assembled sprite sources, so no single association is bound). Every row has a non-empty reason; 0 silent failures.
 - The prior 149 misses across 20 containers are reduced by 33 clear-cause fixes; the remaining 116 are recorded with named reasons rather than guessed.
 - Failure message: `Sprites: <display> is not in the assembled sprite library: <review reason>` or `Sprites: <display> matches <n> assembled sprite sources by SHA-256, so no single association is bound.`
 
 ### 3. Maps: 2,113 of 2,113 rows match
 
-- Matched: **2,113 / 2,113** (100%): 268 OBG minimap sources match `obg-sources.csv`; 1,178 COL2 collision rows match one of 669 workspace `.amdj` map IDs; 667 BMBL map rows match a candidate `.amdj` ID.
+- Matched: **2,113 / 2,113** (100% of 2,113 routed map/collision/minimap rows): 268 OBG minimap sources match `obg-sources.csv`; 1,178 COL2 collision rows match one of 669 workspace `.amdj` map IDs; 667 BMBL map rows match a candidate `.amdj` ID.
 - Fixed from the prior 2 misses: `fat:6045!0` `data/data/map/O00.ambl!O00.bmbl` -> `O00a`, and `fat:6048!0` `data/data/map/O01.ambl!O01.bmbl` -> `O01a`.
 - Fix: three-character map stems now try the exact ID followed by the `a`/`b` letter-suffixed variants (`O00a/O00b`, `O01a/O01b`). The status names the selected map ID.
 - Named refusals: **0**; a missing map still returns `Maps: no 3D map matches <display>.`
@@ -97,9 +98,9 @@ Note: on base `f4d2c3f`, `title_gyalel.stb` already parses (21 instructions, 1 s
 | --- | ---: | --- | --- |
 | unreferenced / unknown | 7,463 | `Unknown entry: no viewer can be chosen for it.` | non-asset gap rows |
 | package / NARC | 6,049 | `No viewer for package format NARC yet.` | package rows; Packages panel lists top-level `.gp2` only |
-| unknown / unknown | 607 | `Unknown entry: no viewer can be chosen for it.` | 259 `.svn-base`, 342 `.bin`, 6 ROM loose |
+| unknown / unknown | 603 | `Unknown entry: no viewer can be chosen for it.` | 338 unresolved `.bin`, 259 `.svn-base`, 6 `.svn` metadata leftovers; 4 `pack_lv5` fi/fd font banks route to `Game fonts` (excluded above) |
 | package / PAC | 466 | `No viewer for package format PAC yet.` | package rows; no All Files route |
-| data-table / NAT | 303 | `No viewer for data table (NAT) yet.` | no reader/viewer |
+| data-table / NAT | 303 | `No viewer for data table (NAT) yet.` | no dedicated viewer; text export CLI 219/303 pass, 84 named refusals, 0 fail |
 | effect-table / BEFF | 107 | `No viewer for effect-table entries yet.` | no reader/viewer |
 | code (7 formats) | 42 | `No viewer for code entries yet.` | non-asset platform metadata |
 | screen-layer / LI5 | 38 | `No viewer for screen-layer entries yet.` | no reader/viewer |
@@ -110,14 +111,16 @@ Note: on base `f4d2c3f`, `title_gyalel.stb` already parses (21 instructions, 1 s
 | package / GPC1 | 2 | `No viewer for package format GPC1 yet.` | package rows; no All Files route |
 | sound-defines / SADL | 1 | `Refused entry: <inventory ParseMessage>` | refused row |
 | rom-region / banner | 1 | `No viewer for rom-region entries yet.` | non-asset ROM banner |
-| **Total** | **15,103** | | |
+| **Total** | **15,099** | | |
 
-Accounting check: 455 no-reader/viewer (`data-table` 303 + `effect-table` 107 + `screen-layer` 38 + `sound-defines` 4 + `minimap-manifest` 3) + 6,522 package + 13 script DAT + 607 unknown + 7,506 non-asset (`code` 42 + `rom-region` 1 + `unreferenced` 7,463) = **15,103** no-panel rows. The 620-row difference is 13 script DAT + 607 unknown. The 7,506 non-asset rows are not preview targets; the 7,463 `unreferenced` gap rows are excluded from the 96,568 non-gap denominator.
+Four `unknown/unknown` rows under `data/data/pack_lv5/` (`fi_s7.bin`, `fd_s7.bin`, `fi_me.bin`, `fd_me.bin`) route to `Game fonts` and are excluded from this no-panel table; they are viewer targets in the v1/21 routing audit.
+
+Accounting check: 455 no-reader/viewer (`data-table` 303 + `effect-table` 107 + `screen-layer` 38 + `sound-defines` 4 + `minimap-manifest` 3) + 6,522 package + 13 script DAT + 603 unknown + 7,506 non-asset (`code` 42 + `rom-region` 1 + `unreferenced` 7,463) = **15,099** no-panel rows. The 616-row difference is 13 script DAT + 603 unknown. The 7,506 non-asset rows are not preview targets; the 7,463 `unreferenced` gap rows are excluded from the 96,568 non-gap denominator.
 
 ## Unverified associations (not counted as broken)
 
 - **Text (49,041 rows)**: 48,751 DQIX-text-table + 290 NAT route to Text. `DispatchMemberFile` materializes the row and calls `TextBrowser.OpenFile`; matrix evidence is 23,214 decoded of 24,009 with 795 refused and no family-wide preview run. The 290 NAT text rows are not reconciled to decoded tables; treat as unverified/possible named refusal, not proven broken.
-- **Font (25 rows)**: all 25 are MES members of `pack/font.gp2`; `OpenFontRow` materializes then calls `FontBrowser.OpenMes`. 3/25 previews recorded; MES reader headless-proved; per-row unverified.
+- **Font (25 rows)**: all 25 are MES members of `pack/font.gp2`; `OpenFontRow` materializes then calls `FontBrowser.OpenMes`. 25/25 OpenMes previews recorded (24 glyph rows + 1 valid empty `font12eventP`); full 539-entry glyph export verified; per-row GUI load unverified.
 - **Model (8,822 rows)**: BMD0 rows route to Models; `OpenMember` -> `DispatchMemberFile` -> `ModelBrowser.OpenLooseModel` path is valid; per-row load unproven (matrix gap).
 - **Package GPC2 (1,671 rows)**: all 1,671 match recursive workspace `.gp2` names uniquely and all headers are `GPC2`; `OpenPackageRow` calls `PackageView.SelectPackage(row.OriginalFilename)`. Per-row panel open not runtime-tested.
 - **Movie (6 rows)**: all 6 MODS match `TEXTURE_EXPORT/files.csv` and workspace `.mods`; in-app playback untested.

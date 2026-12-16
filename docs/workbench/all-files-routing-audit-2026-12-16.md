@@ -12,8 +12,8 @@ Machine-readable per-format table: `docs/workbench/all-files-routing-audit-2026-
 Base `f35dca9`. Re-ran `DqixAllFilesRoute.Route(row)` over all 104,031 inventory rows after routing the four prepared fi/fd font bank files under `pack_lv5` to the existing `Game fonts` viewer:
 
 - `unknown/unknown`: 607 rows split into **4 routed to `Game fonts`** (`fi_s7.bin`, `fd_s7.bin`, `fi_me.bin`, `fd_me.bin` under `data/data/pack_lv5/`) and **603 named no-panel outcomes**.
-- **New totals:** **88,932 viewer targets** (85.49% of all 104,031; 92.09% of non-gap 96,568) and **15,099 named no-panel outcomes** (14.51% of all; 7.91% of non-gap 96,568). No empty outcomes. Non-gap no-panel rows are 7,636 (15,099 minus 7,463 gap rows).
-- **Changed numbers vs v1/20:** viewer +4 (88,928 -> 88,932); no-panel -4 (15,103 -> 15,099); viewer targets 13 -> 14 (added `Game fonts` 4); all-row percentages viewer 85.48% -> 85.49% and no-panel 14.52% -> 14.51%; non-gap percentages stay 92.09% / 7.91%. `unknown` viewer rows 504 -> 508, no-panel 607 -> 603. All other families are unchanged.
+- **New totals:** **88,932 viewer targets** (85.49% of all 104,031 rows; 92.09% of non-gap 96,568 rows) and **15,099 named no-panel outcomes** (14.51% of all 104,031 rows; 7.91% of non-gap 96,568 rows). No empty outcomes. Non-gap no-panel rows are 7,636 (15,099 minus 7,463 gap rows).
+- **Changes vs v1/20:** +4 viewer rows (the four `pack_lv5` fi/fd font-bank rows moved to `Game fonts`) and -4 no-panel rows; viewer targets are now 14; all-row shares are 85.49% viewer / 14.51% no-panel of all 104,031 rows; non-gap shares are 92.09% viewer / 7.91% no-panel of non-gap 96,568 rows. `unknown` viewer rows are 508 and no-panel rows are 603. All other families are unchanged.
 - Headless proof on the compiled desktop DLL: all 4 real rows opened `GameFontTab` in `DqixTextureViewer` with the expected bank (`me` 242 glyphs for fi_me/fd_me; `s7` 245 glyphs for fi_s7/fd_s7). Evidence: `docs/workbench/all-files-no-panel-audit-2026-12-16.md`.
 
 ## Branch `v1/20-host-battle-and-event-viewers` routing update (2026-12-16)
@@ -22,7 +22,7 @@ Base `f4d2c3f` (`v1/19-allfiles-association-fixes`). Re-ran `DqixAllFilesRoute.R
 
 - battle-action / BACT: **1,011 routed to `Battle actions`**, 0 no-panel, 0 empty outcomes.
 - event-script / SB2: **736 routed to `Event scripts`**, 0 no-panel, 0 empty outcomes.
-- v1/20 totals (superseded by v1/21): **88,928 viewer targets** (85.48% of all 104,031; 92.09% of non-gap 96,568) and **15,103 named no-panel outcomes** (14.52% of all; 7.91% of non-gap).
+- Earlier v1/20 routing totals are superseded by the v1/21 totals at the top of this audit (88,932 viewer targets; 15,099 named no-panel outcomes).
 - The 13 script/DAT refusals and 1 sound-defines/SADL refusal keep their exact reasons.
 - Headless hosting check on the compiled desktop DLL: real battle-action and event-script rows opened in `BattleActionTab` / `EventScriptTab`; list row counts matched decoded records/instructions; both export-preview actions wrote 512x320 PNG files. Full family reader probes remain v1/15 (1,011/1,011 parsed) and v1/16 (736/736 parsed).
 

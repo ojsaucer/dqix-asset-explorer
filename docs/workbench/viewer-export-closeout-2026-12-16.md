@@ -47,7 +47,7 @@ dimensions matching the preview. Protected roots were passed to every export.
   all rows with glyphs.
 - The product guard correctly refuses the stale scratch workspace. Repair is to re-run the
   preparation/checkpoint stage (or use a consistent prepared workspace); no bypass was added.
-  `.mes` routing from All Files to Text remains v1/06 handoff.
+  All Files routes `.mes` rows to `Fonts` (Agent 1 routing audit); the four `pack_lv5` fi/fd font-bank rows route to `Game fonts`.
 - Startup helper list now includes `DqixCollisionView.cs` so `DqixGameplayData.cs` export code
   compiles on the normal launcher path.
 
@@ -88,7 +88,7 @@ never passes. Full-row evidence is in
   event-script 736; cell-animation 108; movie 6). Non-gap view: 6,328 / 96,568 = 6.552895%.
   Every row in these eight families has a verified converted output. animation
   (15,046/15,065; 19 refused), cell (128/138; 10 refused), script (1,055/1,068; 13 refused),
-  audio (one complete sequence per archive), font (full 539 glyph entries exported; .mes routing still open), model (8,821/8,822 pass; 1 named refusal), and data-table (219/303 pass; 84 named refusals) are not counted as full-family.
+  audio (one complete sequence per archive), font (full 539 glyph entries exported; preview 25/25), model (8,821/8,822 pass; 1 named refusal), and data-table (219/303 pass; 84 named refusals) are not counted as full-family.
 - Any verified converted export evidence: **19 families / 89,956 rows = 86.470379% of 104,031** (adds data-table 303 rows to the 18 families / 89,653 rows; full-row passes strengthen model, font and data-table evidence).
 - No converted export evidence: **8 families / 14,075 rows = 13.529621% of 104,031** (texture-member 5,609; unknown 1,111; effect-table 107; screen-layer 38; sound-defines 4; minimap-manifest 3; code 42; rom-region 1; unreferenced 7,463).
 
@@ -99,6 +99,11 @@ never passes. Full-row evidence is in
   code, rom-region, unreferenced).
 - Verification is family-presence evidence, not a claim that every row in the family was
   individually verified; row-level evidence is in the manifests.
+
+### 3.6 All Files routing coverage (Agent 1 routing audit, 2026-12-16)
+- Viewer targets: **88,932 rows = 85.49% of all 104,031 rows; 92.09% of non-gap 96,568 rows**, across 14 viewer targets (including `Game fonts` for the four `pack_lv5` fi/fd font-bank rows).
+- Named no-panel outcomes: **15,099 rows = 14.51% of all 104,031 rows; 7.91% of non-gap 96,568 rows**; 0 empty outcomes. Non-gap no-panel rows are 7,636 rows (15,099 minus the 7,463 unreferenced gap rows).
+- Routing is not preview coverage; the preview and export measures in 3.1-3.5 stay separate. Source: `docs/workbench/all-files-routing-audit-2026-12-16.md`.
 
 ## 4. Classification change
 
@@ -114,14 +119,14 @@ never passes. Full-row evidence is in
   frame-export button. battle-action (1,011/1,011), event-script (736/736), and collision
   (1,178/1,178) have full-row export passes but their routing limits remain. script
   (1,055/1,068) has 13 named refusals. audio has one complete sequence per archive and
-  playback proof only on `bgm.sdat`. font preview is 25/25, export is the full 539-entry glyph asset (537 PNGs, 2 metadata-only); font stays Partial for .mes routing/checkpoint repair. model export is 8,821/8,822 with 1 named refusal and preview first-frame still unmeasured; data-table export is 219/303 with 84 named refusals and no dedicated viewer.
+  playback proof only on `bgm.sdat`. font preview is 25/25, export is the full 539-entry glyph asset (537 PNGs, 2 metadata-only); font stays Partial for stale workspace checkpoint repair and real-window/per-row load verification. model export is 8,821/8,822 with 1 named refusal and preview first-frame still unmeasured; data-table export is 219/303 with 84 named refusals and no dedicated viewer.
   No skipped or refused row is counted as a pass.
 
 ## 5. Remaining items (not done in this round)
 
 - v1/06 wiring: export buttons or All Files export path for scripts, battle-action,
   event-script, collision, cell/cell-animation, animation frame PNG, movie/cell routes;
-  `.mes` route to Fonts; panel routing.
+  remaining panel/export routes.
 - Refusals: animation 19 (14 BTA0 frame count, 5 BTP0 no pattern tracks); cell 10 (5 affine,
   5 empty static cell 0); script 13 DAT; 0 in cell-animation, movie, audio, minimap,
   battle-action, event-script, collision, sprite.

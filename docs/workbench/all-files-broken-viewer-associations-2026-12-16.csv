@@ -18,11 +18,11 @@ battle-action,BACT,1011,valid-headless,0,"Hosted in main window BattleActionTab;
 script,BMDJ/BMMP/BMED/BPOS,1055,valid-headless,0,v1/14 probe parsed 1055/1055; GUI not checked,GUI check later
 script,DAT,13,no-panel-refused,13,Named refusal; p_50x.dat not a tagged table,Keep named refusal
 unknown,LZ10,504,valid-headless,0,v1/14 probe parsed 504/504 .bats; GUI not checked,GUI check later
-unknown,unknown,607,no-panel,607,"Named Unknown entry reason; 259 .svn-base, 342 .bin, 6 ROM loose",Keep named no-panel
-font,MES,25,unverified,25,OpenFontRow materializes then FontBrowser.OpenMes; 3/25 previews recorded; reader headless-proved,Per-row font verification
+unknown,unknown,607,mixed-viewer-no-panel,603,"4 pack_lv5 fi/fd font banks (fi_s7.bin, fd_s7.bin, fi_me.bin, fd_me.bin) route to Game fonts (headless me 242 / s7 245 glyphs); remaining 603 named Unknown entry (338 unresolved .bin, 259 .svn-base, 6 .svn metadata)",Keep named no-panel for 603 rows; real-window look for Game fonts route
+font,MES,25,valid-headless,0,OpenFontRow -> FontBrowser.OpenMes; 25/25 previews recorded (24 glyph rows + 1 valid empty font12eventP); full 539-entry font export; GUI per-row load unchecked,Real window / per-row load check
 text,DQIX-text-table,48751,unverified,48751,"DispatchMemberFile -> TextBrowser.OpenFile; matrix 23214/24009 decoded, 795 refused; no family-wide run",Family-wide text preview run
 text,NAT,290,unverified,290,Routes Text; NAT text rows not reconciled to decoded tables,Reconcile NAT text rows
-model,BMD0,8822,unverified,8822,OpenMember -> DispatchMemberFile -> OpenLooseModel path valid; per-row load unproven,Per-row model load proof
+model,BMD0,8822,unverified,8822,"OpenMember -> DispatchMemberFile -> OpenLooseModel path valid; per-row load unproven; v1/21 full-row export 8,821/8,822 pass, 1 named refusal",First-frame preview and per-row model load proof
 package,GPC2,1671,unverified,1671,1671/1671 match recursive .gp2 names and GPC2 header; OpenPackageRow -> SelectPackage; panel open not runtime-tested,Per-row package panel check
 package,NARC,6049,no-panel,6049,Named no-panel package format NARC; Packages panel lists top-level .gp2 only,Keep named no-panel or add nested package route
 package,PAC,466,no-panel,466,Named no-panel package format PAC,Keep named no-panel
@@ -30,7 +30,7 @@ package,CountOffset,5,no-panel,5,Named no-panel package format CountOffset,Keep 
 package,GPC1,2,no-panel,2,Named no-panel package format GPC1,Keep named no-panel
 movie,MODS,6,unverified,6,6/6 match TEXTURE_EXPORT/files.csv and workspace .mods; in-app playback untested,Playback check
 audio,SDAT,3,unverified,3,3/3 SDAT in workspace; matrix 3/3 read/listed; 1/3 rendered/played,Render remaining 2
-data-table,NAT,303,no-viewer,303,Named no-panel data table; no reader/viewer,Reader/viewer decision
+data-table,NAT,303,no-viewer,303,"Named no-panel data table; no dedicated viewer; v1/21 text export CLI 219/303 pass, 84 named refusals, 0 fail",No dedicated viewer; review 84 named export refusals
 effect-table,BEFF,107,no-viewer,107,Named no-panel effect-table; no reader/viewer,Reader/viewer decision
 screen-layer,LI5,38,no-viewer,38,Named no-panel screen-layer; no reader/viewer,Reader/viewer decision
 sound-defines,#def,3,no-viewer,3,Named no-panel sound-defines,Keep named no-panel or add text viewer

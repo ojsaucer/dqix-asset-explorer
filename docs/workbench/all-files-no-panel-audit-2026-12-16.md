@@ -13,16 +13,18 @@ in `DqixTextureViewer`. The reference workspace was read only; no file in it was
 
 ## Result in one screen
 
-| Measure | Before (v1/20, `f35dca9`) | After (v1/21) |
-| --- | ---: | ---: |
-| Inventory rows | 104,031 | 104,031 |
-| Viewer targets | 88,928 (85.48% all / 92.09% non-gap) | **88,932** (85.49% all / 92.09% non-gap) |
-| Named no-panel outcomes | 15,103 (14.52% all / 7.91% non-gap) | **15,099** (14.51% all / 7.91% non-gap) |
-| Empty outcomes | 0 | 0 |
-| Distinct viewer targets | 13 | 14 (`Game fonts` added for 4 rows) |
+| Measure | Current (v1/21) |
+| --- | ---: |
+| Inventory rows | 104,031 |
+| Viewer targets | **88,932** (85.49% of all 104,031 rows; 92.09% of non-gap 96,568 rows) |
+| Named no-panel outcomes | **15,099** (14.51% of all 104,031 rows; 7.91% of non-gap 96,568 rows) |
+| Empty outcomes | 0 |
+| Distinct viewer targets | 14 (`Game fonts` added for 4 rows) |
 
 The router fix moves **4 `unknown/unknown` font-bank rows** to the existing `Game fonts` viewer.
-All other no-panel rows stay on a named reason. No other wrong association was found.
+Compared with v1/20, viewer targets rise by 4, named no-panel outcomes fall by 4, and distinct
+viewer targets go from 13 to 14. All other no-panel rows stay on a named reason. No other wrong
+association was found.
 
 ## No-panel groups by family and reason (15,099 rows)
 
@@ -31,7 +33,7 @@ from largest to smallest; the buckets are `(a)` existing viewer not routed (fixe
 yet, `(c)` non-asset. Percentages use 104,031 all rows and 96,568 non-gap rows; rounding makes the
 small columns sum to about 100%.
 
-| Group (family / format) | Rows | % all | % non-gap | Named route reason | Bucket | Real-workspace sample and one-line finding |
+| Group (family / format) | Rows | % of all 104,031 | % of non-gap 96,568 | Named route reason | Bucket | Real-workspace sample and one-line finding |
 | --- | ---: | ---: | ---: | --- | --- | --- |
 | unreferenced / unknown | 7,463 | 7.17% | 0.00% | `Unknown entry: no viewer can be chosen for it.` | (c) | `gap:0x00000200`, `unreferenced/0x00000200..0x00004000`, 15,872 B; `Layer=gap`, no FAT entry and no workspace bytes. |
 | package / NARC | 6,049 | 5.81% | 6.26% | `No viewer for package format NARC yet.` | (b) | `data/data/effect/et1230.chr`, 10,836 B, head `4E 41 52 43 FE FF 00 01`; NARC archive (4,129 top-level + 1,920 nested members), Packages panel reads only GPC1/GPC2 `.gp2`/`.gpc`. |
@@ -114,8 +116,10 @@ Real-data before and after counts:
 
 | Run | Total | Viewer | No-panel | Empty | `unknown/unknown` |
 | --- | ---: | ---: | ---: | ---: | --- |
-| Before (`f35dca9` compiled DLL) | 104,031 | 88,928 | 15,103 | 0 | 607 no-panel |
 | After (this branch Release build) | 104,031 | **88,932** | **15,099** | 0 | 4 viewer `Game fonts` + 603 no-panel |
+
+Against the v1/20 `f35dca9` build: viewer +4, no-panel -4, viewer targets 13 -> 14;
+`unknown/unknown` changes from 607 no-panel rows to 4 viewer `Game fonts` + 603 no-panel.
 
 Headless open proof on the real workspace: `DqixTextureViewer.AttachGameFonts(workspace)` loaded 2
 banks; `OpenMember(row)` for all four rows selected tab `GameFontTab`, opened `Game fonts` with the
@@ -135,6 +139,6 @@ No reference-workspace file was changed.
   `.bin` rows were not resolved by the nested PAC reader. Package NARC and PAC evidence uses
   representative real-workspace samples plus inventory/FAT counts, not a parse of all 6,515 package
   rows.
-- The Agent 2 coverage docs still show the v1/20 totals (88,928 viewer / 15,103 no-panel) because they
-  were not edited on this branch. This audit and the routing audit `.md`/`.csv` show the v1/21 totals
-  (88,932 / 15,099).
+- Reconciled after merge: the Agent 2 coverage docs carry the same v1/21 routing totals
+  (88,932 viewer targets; 15,099 named no-panel outcomes; 14 viewer targets; 0 empty outcomes)
+  and the same v1/21 export totals as the routing audit `.md`/`.csv`.
