@@ -230,6 +230,79 @@ namespace Dqix.Working
             return true;
         }
 
+        /// <summary>
+        /// Reads the viewer preferences from workspace.json. A null value means the field is not in
+        /// the file, so the caller can keep a legacy preference value it already read.
+        /// </summary>
+        public static void ReadPreferences(string workspaceRoot, out bool? dark, out bool? mapAreaAutoSelect)
+        {
+            dark = null;
+            mapAreaAutoSelect = null;
+            if (String.IsNullOrWhiteSpace(workspaceRoot)) return;
+            string config = Path.Combine(Dqix.Preparation.AtomicFile.Canonical(workspaceRoot), FileName);
+            if (!File.Exists(config)) return;
+            string text = File.ReadAllText(config);
+            string stored = MapOf(text, PreferencesSection, "DarkMode");
+            if (stored != null) dark = String.Equals(stored, "true", StringComparison.OrdinalIgnoreCase);
+            string map = MapOf(text, PreferencesSection, "MapAreaAutoSelect");
+            if (map != null) mapAreaAutoSelect = String.Equals(map, "true", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Writes both viewer preferences into the Preferences section of workspace.json. The optional
+        /// MapAreaAutoSelect field is added when the file has only DarkMode; other bytes stay as they
+        /// are. Returns false when there is no readable contract file to write.
+        /// </summary>
+        public static bool StorePreferences(string workspaceRoot, bool dark, bool mapAreaAutoSelect)
+        {
+            if (String.IsNullOrWhiteSpace(workspaceRoot)) return false;
+            string config = Path.Combine(Dqix.Preparation.AtomicFile.Canonical(workspaceRoot), FileName);
+            if (!File.Exists(config)) return false;
+            string text = File.ReadAllText(config);
+            if (SchemaOf(text) != SchemaVersion) return false;
+            Dqix.Preparation.AtomicFile.Write(config, SetPreferences(text, dark, mapAreaAutoSelect));
+            return true;
+        }
+
+        static string SetPreferences(string text, bool dark, bool mapAreaAutoSelect)
+        {
+            int at = IndexOfKey(text, PreferencesSection);
+            if (at < 0) return AddPreferences(text, dark, mapAreaAutoSelect);
+            int open = text.IndexOf('{', at);
+            int close = open < 0 ? -1 : text.IndexOf('}', open);
+            if (open < 0 || close < 0) return AddPreferences(text, dark, mapAreaAutoSelect);
+            string inside = text.Substring(open + 1, close - open - 1);
+            inside = SetBoolInObject(inside, "DarkMode", dark);
+            inside = SetBoolInObject(inside, "MapAreaAutoSelect", mapAreaAutoSelect);
+            return text.Substring(0, open + 1) + inside + text.Substring(close);
+        }
+
+        static string AddPreferences(string text, bool dark, bool mapAreaAutoSelect)
+        {
+            int close = text.LastIndexOf('}');
+            if (close < 0) throw new InvalidDataException(FileName + " has no closing brace.");
+            string head = text.Substring(0, close).TrimEnd();
+            string separator = head.EndsWith("{", StringComparison.Ordinal) ? Environment.NewLine : "," + Environment.NewLine;
+            return head + separator + "  \"" + PreferencesSection + "\": {" + Environment.NewLine
+                + "    \"DarkMode\": " + (dark ? "true" : "false") + "," + Environment.NewLine
+                + "    \"MapAreaAutoSelect\": " + (mapAreaAutoSelect ? "true" : "false") + Environment.NewLine
+                + "  }" + Environment.NewLine + "}" + Environment.NewLine;
+        }
+
+        static string SetBoolInObject(string inside, string key, bool value)
+        {
+            System.Text.RegularExpressions.Match match = System.Text.RegularExpressions.Regex.Match(
+                inside, "\"" + key + "\"\\s*:\\s*(true|false)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            string wanted = "\"" + key + "\": " + (value ? "true" : "false");
+            if (match.Success) return inside.Substring(0, match.Index) + wanted + inside.Substring(match.Index + match.Length);
+            string newline = inside.IndexOf('\n') >= 0 ? (inside.Contains("\r\n") ? "\r\n" : "\n") : Environment.NewLine;
+            int trailing = inside.Length - inside.TrimEnd().Length;
+            string body = inside.Substring(0, inside.Length - trailing);
+            string tail = inside.Substring(inside.Length - trailing);
+            if (body.Length == 0) return newline + "    " + wanted + (tail.Length > 0 ? tail : newline + "  ");
+            return body + "," + newline + "    " + wanted + (tail.Length > 0 ? tail : newline + "  ");
+        }
+
         static string AddPreferences(string text, bool dark)
         {
             int close = text.LastIndexOf('}');

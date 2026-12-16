@@ -33,12 +33,14 @@ namespace Dqix.Working
         /// </summary>
         public const string LastWorkspaceKind = "dqix-last-workspace";
 
-        /// <summary>The folder that holds the program file, which is where the record of the last workspace lives.</summary>
+        /// <summary>The folder that holds the program file. An older record of the last workspace may live here.</summary>
         public static string ProcessFolder()
         {
             string path = null;
+#if NET5_0_OR_GREATER
             try { path = Environment.ProcessPath; }
             catch (Exception) { }
+#endif
             if (String.IsNullOrEmpty(path))
             {
                 try
@@ -54,6 +56,42 @@ namespace Dqix.Working
                 return Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory);
             }
             catch (Exception) { return AppDomain.CurrentDomain.BaseDirectory; }
+        }
+
+        /// <summary>The app's user-data folder for small state that must not sit beside the exe.</summary>
+        public const string UserDataFolderName = "DQIXAssetExplorer";
+
+        /// <summary>The app user-data folder under LocalAppData, or null when the folder is not known.</summary>
+        public static string UserDataFolder()
+        {
+            string root = null;
+            try { root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData); }
+            catch (Exception) { }
+            if (String.IsNullOrWhiteSpace(root))
+            {
+                try { root = Environment.GetEnvironmentVariable("LOCALAPPDATA"); }
+                catch (Exception) { }
+            }
+            if (String.IsNullOrWhiteSpace(root)) return null;
+            try { return Path.Combine(Path.GetFullPath(root), UserDataFolderName); }
+            catch (Exception) { return null; }
+        }
+
+        /// <summary>
+        /// The workspace remembered by the app: the record in the app user-data folder first, then an
+        /// older record beside the program if one is still there. This never writes a file.
+        /// </summary>
+        public static string ReadSavedWorkspace(string codeDirectory)
+        {
+            return ReadSavedWorkspace(codeDirectory, UserDataFolder());
+        }
+
+        /// <summary>The same read with an explicit user-data folder, so a test never reads a real user's record.</summary>
+        public static string ReadSavedWorkspace(string codeDirectory, string userDataFolder)
+        {
+            string recorded = ReadRecord(userDataFolder);
+            if (!String.IsNullOrEmpty(recorded)) return recorded;
+            return ReadRecord(codeDirectory);
         }
 
         /// <summary>
@@ -82,14 +120,14 @@ namespace Dqix.Working
         }
 
         /// <summary>
-        /// Writes the record of a workspace a person chose, beside the program. One small file, written
-        /// whole or not at all. Returns false with a reason when the folder cannot take it, so the
-        /// caller can say so in one sentence and keep working.
+        /// Writes the record of a workspace a person chose into the app user-data folder, never beside
+        /// the program. One small file, written whole or not at all. Returns false with a reason when
+        /// the folder cannot take it, so the caller can say so in one sentence and keep working.
         /// </summary>
         public static bool WriteRecord(string folder, string workspace, out string error)
         {
             error = null;
-            if (String.IsNullOrWhiteSpace(folder)) { error = "The folder that holds the program is not known."; return false; }
+            if (String.IsNullOrWhiteSpace(folder)) { error = "The user-data folder is not known."; return false; }
             if (String.IsNullOrWhiteSpace(workspace)) { error = "No workspace was named."; return false; }
             string file = Path.Combine(folder, DqixWorkspaceContract.FileName);
             string named = workspace.Replace("\\", "\\\\").Replace("\"", "\\\"");
@@ -111,6 +149,12 @@ namespace Dqix.Working
         }
 
         public static WorkspaceResolution Resolve(string workspace, string codeDirectory)
+        {
+            return Resolve(workspace, codeDirectory, UserDataFolder());
+        }
+
+        /// <summary>The same resolve with an explicit user-data folder, so a test never reads a real user's record.</summary>
+        public static WorkspaceResolution Resolve(string workspace, string codeDirectory, string userDataFolder)
         {
             string code = Path.GetFullPath(codeDirectory ?? AppDomain.CurrentDomain.BaseDirectory);
             string portable = code;
@@ -143,8 +187,9 @@ namespace Dqix.Working
             else if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable("DQIX_VIEWER_WORKSPACE"))) { chosen = Environment.GetEnvironmentVariable("DQIX_VIEWER_WORKSPACE"); source = "DQIX_VIEWER_WORKSPACE"; }
             else
             {
-                // The workspace a person chose last time, in the record beside the program.
-                string recorded = ReadRecord(code);
+                // The workspace a person chose last time, from the app user-data folder or an older
+                // record beside the program.
+                string recorded = ReadSavedWorkspace(code, userDataFolder);
                 if (!String.IsNullOrEmpty(recorded)) { chosen = recorded; source = "record"; }
             }
             if (String.IsNullOrEmpty(chosen) && Directory.Exists(fallback)) { chosen = fallback; source = "DQIX_DATA"; }

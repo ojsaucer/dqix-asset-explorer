@@ -98,16 +98,37 @@ function Invoke-DqixRefusalCases {
     $expected = "Cannot read $bad. The model file is damaged or cannot be read as a model: MDL0 dictionary at 28 declares 57054-byte entries. Choose a model file that is intact, then run again."
     $cases.Add((New-DqixRefusalCase 'F-07' 'damaged model input' $bad (Get-DqixRefusalFirstLine $run.Text) $expected $run.Exit @('damaged', 'MDL0', 'invalid data', 'decode') @('MDL0', 'declares', 'InvalidData', 'damaged', '0-byte')))
 
+    # R5: known headless startup refusals are one plain sentence and exit code 2, with no stack on stderr.
+    $missingStartup = Join-Path $root 'missing-startup-workspace'
+    $run = Invoke-DqixRefusalRun -Exe $Exe -Arguments @('-ValidateOnly', '-Workspace', $missingStartup) -Seconds $Seconds
+    $expected = "The workspace folder is not there: $missingStartup. Choose a folder that exists, then run again."
+    $startupCase = New-DqixRefusalCase 'R5a' 'missing workspace at startup' $missingStartup (Get-DqixRefusalFirstLine $run.Text) $expected $run.Exit @('workspace folder is not there') @('folder that exists')
+    $plain = ($run.Text -notmatch '(?m)^\s+at ') -and ($run.Text -notmatch 'Exception')
+    $startupCase.Pass = $startupCase.Matches -and ([string]$run.Exit -eq '2') -and $plain
+    $cases.Add($startupCase)
+
+    $badStartup = Join-Path $root 'corrupt-startup-workspace'
+    $badCheckpoint = Join-Path $badStartup 'a5bbe96f69256d97\b-000000000000\checkpoint\viewer-checkpoint.json'
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $badCheckpoint))
+    [IO.File]::WriteAllText($badCheckpoint, '{ this is not valid json')
+    $run = Invoke-DqixRefusalRun -Exe $Exe -Arguments @('-ValidateOnly', '-Workspace', $badStartup) -Seconds $Seconds
+    $first = Get-DqixRefusalFirstLine $run.Text
+    $plain = ($run.Text -notmatch '(?m)^\s+at ') -and ($run.Text -notmatch 'Exception')
+    $refusalFile = Join-Path $badStartup 'Diagnostics\refusal.txt'
+    $corruptCase = New-DqixRefusalCase 'R5b' 'corrupt checkpoint at startup' $badStartup $first $first $run.Exit @('cannot read') @('prepared workspace or checkpoint')
+    $corruptCase.Pass = ($first -match 'workspace|checkpoint|prepared') -and ([string]$run.Exit -eq '2') -and $plain -and (Test-Path -LiteralPath $refusalFile -PathType Leaf) -and ((Get-Content -LiteralPath $refusalFile -Raw) -match 'Exception')
+    $cases.Add($corruptCase)
+
     if ($SkipWorkspaceCases) {
-        $cases.Add((New-DqixRefusalCase 'F-03' 'unreadable workspace pointer' '' '' '' @() @() $true 'no workspace cases'))
-        $cases.Add((New-DqixRefusalCase 'F-02' 'cache is not private' '' '' '' @() @() $true 'no workspace cases'))
+        $cases.Add((New-DqixRefusalCase 'F-03' 'unreadable workspace pointer' '' '' '' '' @() @() $true 'no workspace cases'))
+        $cases.Add((New-DqixRefusalCase 'F-02' 'cache is not private' '' '' '' '' @() @() $true 'no workspace cases'))
         return $cases
     }
 
     # F-03: a workspace pointer the current user may not read. A denied read is not a write.
     $pointer = Get-ChildItem -LiteralPath $Workspace -Recurse -Filter 'prepared-workspace.json' -ErrorAction SilentlyContinue | Select-Object -First 1
     if (!$pointer) {
-        $cases.Add((New-DqixRefusalCase 'F-03' 'unreadable workspace pointer' '' '' '' @() @() $true 'no prepared-workspace.json'))
+        $cases.Add((New-DqixRefusalCase 'F-03' 'unreadable workspace pointer' '' '' '' '' @() @() $true 'no prepared-workspace.json'))
     } else {
         & icacls $pointer.FullName /deny "${account}:(R)" | Out-Null
         try {
@@ -122,7 +143,7 @@ function Invoke-DqixRefusalCases {
     # F-02: a cache whose access rules are not private (the state a copy produces).
     $cache = Join-Path $Workspace 'startup-cache'
     if (!(Test-Path -LiteralPath $cache)) {
-        $cases.Add((New-DqixRefusalCase 'F-02' 'cache is not private' '' '' '' @() @() $true 'no startup-cache'))
+        $cases.Add((New-DqixRefusalCase 'F-02' 'cache is not private' '' '' '' '' @() @() $true 'no startup-cache'))
     } else {
         $before = (Get-Acl $cache).AreAccessRulesProtected
         & icacls $cache /inheritance:e | Out-Null

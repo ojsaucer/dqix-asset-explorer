@@ -128,6 +128,37 @@ $removed = [DqixExportRules+DqixExportBasket]::Recover($other)
 Assert 'recovery removes the attempt that names its own destination' (@($removed).Count -eq 1)
 Assert 'the removed attempt is gone' (-not (Test-Path -LiteralPath $otherPartial))
 
+Write-Host '--- step 5b: a retry into an existing destination sweeps only its stale partial ---'
+$retryFolder = Join-Path $run 'retry-folder'
+[void][IO.Directory]::CreateDirectory($retryFolder)
+$retrySentinel = Join-Path $retryFolder 'keep.txt'
+[IO.File]::WriteAllText($retrySentinel, 'existing file')
+$retryStale = $retryFolder + '.partial-staleretry'
+[void][IO.Directory]::CreateDirectory($retryStale)
+[IO.File]::WriteAllText((Join-Path $retryStale 'basket.partial.txt'), ('destination=' + $retryFolder + "`r`n"))
+[IO.File]::WriteAllText((Join-Path $retryStale 'leftover.bin'), 'leftover')
+$neighbor = Join-Path $run 'neighbor'
+$neighborStale = $neighbor + '.partial-neighbor'
+[void][IO.Directory]::CreateDirectory($neighborStale)
+[IO.File]::WriteAllText((Join-Path $neighborStale 'basket.partial.txt'), ('destination=' + $neighbor + "`r`n"))
+[IO.File]::WriteAllText((Join-Path $neighborStale 'keep.bin'), 'keep')
+$retryMessage = Refused { [DqixExportRules+DqixExportBasket]::Create($retryFolder) }
+Assert 'a retry into an existing destination is refused' ($null -ne $retryMessage -and $retryMessage -match 'already holds a basket or other files')
+Assert 'the retry sweeps its own stale partial folder' (-not (Test-Path -LiteralPath $retryStale))
+Assert 'the existing destination file stays untouched' ((Get-Content -LiteralPath $retrySentinel -Raw) -eq 'existing file')
+Assert 'the existing destination holds only its original file' (@(Get-ChildItem -LiteralPath $retryFolder -Force).Count -eq 1)
+Assert 'another destination partial stays untouched' ((Test-Path -LiteralPath (Join-Path $neighborStale 'basket.partial.txt') -PathType Leaf) -and ((Get-Content -LiteralPath (Join-Path $neighborStale 'keep.bin') -Raw) -eq 'keep'))
+$existingFile = Join-Path $run 'already-a-file.bin'
+[IO.File]::WriteAllText($existingFile, 'not a folder')
+$fileStale = $existingFile + '.partial-stalefile'
+[void][IO.Directory]::CreateDirectory($fileStale)
+[IO.File]::WriteAllText((Join-Path $fileStale 'basket.partial.txt'), ('destination=' + $existingFile + "`r`n"))
+$fileMessage = Refused { [DqixExportRules+DqixExportBasket]::Create($existingFile) }
+Assert 'a retry whose destination path is an existing file is refused' ($null -ne $fileMessage -and $fileMessage -match 'already holds a file')
+Assert 'the retry sweeps the partial beside an existing file' (-not (Test-Path -LiteralPath $fileStale))
+Assert 'the existing file stays untouched' ((Get-Content -LiteralPath $existingFile -Raw) -eq 'not a folder')
+Assert 'the other destination partial is still untouched after the second retry' (Test-Path -LiteralPath (Join-Path $neighborStale 'keep.bin') -PathType Leaf)
+
 Write-Host '--- step 6: the containment rule still runs before a basket is made'
 $protected = Join-Path $run 'protected'
 [void][IO.Directory]::CreateDirectory($protected)

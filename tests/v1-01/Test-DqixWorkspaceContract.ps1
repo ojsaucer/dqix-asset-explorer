@@ -42,16 +42,45 @@ function Unchanged([hashtable]$Before, [hashtable]$After) {
     }
     return $true
 }
+function Invoke-WriteRecord([string]$Folder, [string]$Workspace) {
+    $arguments = @($Folder, $Workspace, $null)
+    $ok = [Dqix.Working.WorkspaceLocator].GetMethod('WriteRecord').Invoke($null, $arguments)
+    return [pscustomobject]@{ Ok = $ok; Error = $arguments[2] }
+}
+function Read-Preferences([string]$Root) {
+    $arguments = @($Root, $null, $null)
+    $null = [Dqix.Working.DqixWorkspaceContract].GetMethod('ReadPreferences').Invoke($null, $arguments)
+    return [pscustomobject]@{ Dark = $arguments[1]; MapAreaAutoSelect = $arguments[2] }
+}
 
 Write-Host "Evidence: $run"
 $contract = Join-Path $repo 'src/DqixDesktop/Workspace/WorkspaceContract.cs'
 $atomic = Join-Path $repo 'src/DqixDesktop/Preparation/AtomicFile.cs'
+$runtimeLayout = Join-Path $repo 'src/DqixDesktop/Workspace/RuntimeLayout.cs'
+$locator = Join-Path $repo 'src/DqixDesktop/Workspace/WorkspaceLocator.cs'
 if ($null -eq ('Dqix.Working.DqixWorkspaceContract' -as [type])) {
-    Add-Type -Path @($contract, $atomic)
+    $serializerStub = Join-Path $run 'DqixJsonSerializerStub.cs'
+    $stubText = @'
+using System.Collections.Generic;
+using System.Web.Script.Serialization;
+namespace Dqix.Data
+{
+    public sealed class DqixJsonSerializer
+    {
+        public object DeserializeObject(string json)
+        {
+            return new JavaScriptSerializer().DeserializeObject(json);
+        }
+    }
+}
+'@
+    [IO.File]::WriteAllText($serializerStub, $stubText, (New-Object Text.UTF8Encoding($false)))
+    Add-Type -Path @($contract, $atomic, $runtimeLayout, $locator, $serializerStub) -ReferencedAssemblies @('System.Web.Extensions')
     Write-Host 'compile ok'
 }
 Assert 'the contract type compiles as it ships' ($null -ne ('Dqix.Working.DqixWorkspaceContract' -as [type]))
 Assert 'the path rule it reuses compiles too' ($null -ne ('Dqix.Preparation.AtomicFile' -as [type]))
+Assert 'the workspace locator compiles too' ($null -ne ('Dqix.Working.WorkspaceLocator' -as [type]))
 
 # ---- 1. A mock workspace with the layout of the real prepared workspace ----
 $mock = Join-Path $run 'old-workspace'
@@ -74,6 +103,51 @@ Set-Content -LiteralPath (Join-Path $mock 'VIEWER_USER_DATA/preferences/viewer-p
 Set-Content -LiteralPath (Join-Path $mock 'startup-cache/catalog.bin') -Value 'catalog' -Encoding ASCII
 $beforeFiles = Files $mock
 Assert 'the mock has the real shape' ((Test-Path -LiteralPath $checkpoint) -and ($beforeFiles.Count -eq 8))
+
+# ---- 1b. R1: the workspace-choice record lives in user data, with a beside-exe fallback ----
+$userData = [Dqix.Working.WorkspaceLocator]::UserDataFolder()
+$localAppData = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+Assert 'the user-data folder is under LocalAppData' ($null -ne $userData -and $userData.StartsWith($localAppData, [StringComparison]::OrdinalIgnoreCase) -and (Split-Path -Leaf $userData) -eq 'DQIXAssetExplorer')
+$userRecord = Join-Path $run 'user-data-record'
+$userWorkspace = Join-Path $run 'workspace-user'
+New-Item -ItemType Directory -Path $userWorkspace -Force | Out-Null
+$written = Invoke-WriteRecord $userRecord $userWorkspace
+Assert 'WriteRecord writes the record into the chosen user-data folder' ($written.Ok -and (Test-Path -LiteralPath (Join-Path $userRecord 'workspace.json') -PathType Leaf))
+$recordText = Get-Content -LiteralPath (Join-Path $userRecord 'workspace.json') -Raw
+$recordJson = $recordText | ConvertFrom-Json
+Assert 'the record is valid JSON with the last-workspace shape' ($recordJson.SchemaVersion -eq 1 -and $recordJson.Kind -ceq 'dqix-last-workspace' -and $recordJson.Workspace -ceq $userWorkspace -and $recordJson.Created -match '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$')
+Assert 'ReadRecord reads the saved workspace back' (([Dqix.Working.WorkspaceLocator]::ReadRecord($userRecord)) -ceq $userWorkspace)
+$contractNotRecord = Join-Path $run 'contract-not-record'
+New-Item -ItemType Directory -Path $contractNotRecord -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $contractNotRecord 'workspace.json') -Value '{"SchemaVersion":1,"Kind":"dqix-workspace"}' -Encoding ASCII
+Assert 'a workspace contract file is not read as a choice record' ($null -eq ([Dqix.Working.WorkspaceLocator]::ReadRecord($contractNotRecord)))
+$emptyUserData = Join-Path $run 'empty-user-data'
+New-Item -ItemType Directory -Path $emptyUserData -Force | Out-Null
+$codeFolder = Join-Path $run 'code-folder'
+New-Item -ItemType Directory -Path $codeFolder -Force | Out-Null
+$besideWorkspace = Join-Path $run 'workspace-beside'
+New-Item -ItemType Directory -Path $besideWorkspace -Force | Out-Null
+$besideWritten = Invoke-WriteRecord $codeFolder $besideWorkspace
+Assert 'the test can write a legacy beside-exe record' ($besideWritten.Ok)
+Assert 'ReadSavedWorkspace falls back to the beside-exe record when user data has none' (([Dqix.Working.WorkspaceLocator]::ReadSavedWorkspace($codeFolder, $emptyUserData)) -ceq $besideWorkspace)
+Assert 'the user-data record takes precedence over the beside-exe one' (([Dqix.Working.WorkspaceLocator]::ReadSavedWorkspace($codeFolder, $userRecord)) -ceq $userWorkspace)
+$savedWorkspaceEnv = $env:DQIX_WORKSPACE
+$savedViewerEnv = $env:DQIX_VIEWER_WORKSPACE
+try {
+    Remove-Item Env:DQIX_WORKSPACE -ErrorAction SilentlyContinue
+    Remove-Item Env:DQIX_VIEWER_WORKSPACE -ErrorAction SilentlyContinue
+    $resolvedBeside = [Dqix.Working.WorkspaceLocator]::Resolve('', $codeFolder, $emptyUserData)
+    Assert 'Resolve uses the beside-exe record when no workspace is named and user data has none' ($resolvedBeside.Source -eq 'record' -and $resolvedBeside.Workspace -ceq $besideWorkspace)
+    $resolvedUser = [Dqix.Working.WorkspaceLocator]::Resolve('', $codeFolder, $userRecord)
+    Assert 'Resolve uses the user-data record before a beside-exe record' ($resolvedUser.Source -eq 'record' -and $resolvedUser.Workspace -ceq $userWorkspace)
+} finally {
+    if ($null -eq $savedWorkspaceEnv) { Remove-Item Env:DQIX_WORKSPACE -ErrorAction SilentlyContinue } else { $env:DQIX_WORKSPACE = $savedWorkspaceEnv }
+    if ($null -eq $savedViewerEnv) { Remove-Item Env:DQIX_VIEWER_WORKSPACE -ErrorAction SilentlyContinue } else { $env:DQIX_VIEWER_WORKSPACE = $savedViewerEnv }
+}
+$missingRecordDir = Join-Path $run 'record-missing-workspace'
+$missingRecordWorkspace = Join-Path $run 'workspace-missing'
+$missingWritten = Invoke-WriteRecord $missingRecordDir $missingRecordWorkspace
+Assert 'a record naming a missing workspace reads as no record' ($missingWritten.Ok -and $null -eq ([Dqix.Working.WorkspaceLocator]::ReadRecord($missingRecordDir)))
 
 # ---- 2. Reading an old workspace changes nothing ----
 $legacy = [Dqix.Working.DqixWorkspaceContract]::Inspect($mock)
@@ -147,6 +221,47 @@ Remove-Item -LiteralPath (Join-Path $oldStyle 'VIEWER_USER_DATA/preferences/view
 $afterRemoval = [Dqix.Working.DqixWorkspaceContract]::Inspect($oldStyle)
 Assert 'the theme survives the deletion of the old file' ($afterRemoval.DarkMode -eq $false)
 Assert 'the old file is not recreated' (-not (Test-Path -LiteralPath (Join-Path $oldStyle 'VIEWER_USER_DATA/preferences/viewer-preferences.json')))
+
+# ---- 3c. R4: optional MapAreaAutoSelect in Preferences, old files and legacy fallback ----
+$prefsRoot = Join-Path $run 'preferences-contract'
+New-Item -ItemType Directory -Path $prefsRoot -Force | Out-Null
+$prefsFile = Join-Path $prefsRoot 'workspace.json'
+Set-Content -LiteralPath $prefsFile -Value '{"SchemaVersion":1,"Kind":"dqix-workspace","Layout":"adopted-in-place","Folders":{"Viewer":"VIEWER_USER_DATA"},"Preferences":{"DarkMode":true}}' -Encoding ASCII
+$oldPrefs = Read-Preferences $prefsRoot
+Assert 'an old workspace.json with only DarkMode reads MapAreaAutoSelect as absent' ($oldPrefs.Dark -eq $true -and $null -eq $oldPrefs.MapAreaAutoSelect)
+Assert 'StorePreferences adds the optional field and reports success' ([Dqix.Working.DqixWorkspaceContract]::StorePreferences($prefsRoot, $true, $true))
+$prefsText = Get-Content -LiteralPath $prefsFile -Raw
+$prefsJson = $prefsText | ConvertFrom-Json
+Assert 'workspace.json stays valid JSON with both viewer preferences' ($prefsJson.Preferences.DarkMode -eq $true -and $prefsJson.Preferences.MapAreaAutoSelect -eq $true)
+Assert 'StorePreferences keeps the existing contract fields' ($prefsJson.SchemaVersion -eq 1 -and $prefsJson.Kind -ceq 'dqix-workspace' -and $prefsJson.Folders.Viewer -ceq 'VIEWER_USER_DATA')
+$storedPrefs = Read-Preferences $prefsRoot
+Assert 'both preferences read back from the same file' ($storedPrefs.Dark -eq $true -and $storedPrefs.MapAreaAutoSelect -eq $true)
+[void][Dqix.Working.DqixWorkspaceContract]::StorePreferences($prefsRoot, $false, $true)
+$updatedPrefs = Read-Preferences $prefsRoot
+Assert 'updating one preference keeps the other' ($updatedPrefs.Dark -eq $false -and $updatedPrefs.MapAreaAutoSelect -eq $true)
+[void][Dqix.Working.DqixWorkspaceContract]::StoreDarkMode($prefsRoot, $true)
+$darkPrefs = Read-Preferences $prefsRoot
+Assert 'StoreDarkMode still updates the theme and keeps MapAreaAutoSelect' ($darkPrefs.Dark -eq $true -and $darkPrefs.MapAreaAutoSelect -eq $true)
+$noPrefs = Join-Path $run 'preferences-absent'
+New-Item -ItemType Directory -Path (Join-Path $noPrefs 'VIEWER_USER_DATA/preferences') -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $noPrefs 'workspace.json') -Value '{"SchemaVersion":1,"Kind":"dqix-workspace","Layout":"adopted-in-place","Folders":{"Viewer":"VIEWER_USER_DATA"}}' -Encoding ASCII
+Set-Content -LiteralPath (Join-Path $noPrefs 'VIEWER_USER_DATA/preferences/viewer-preferences.json') -Value '{"SchemaVersion":1,"DarkMode":true,"MapAreaAutoSelect":true}' -Encoding ASCII
+$absentPrefs = Read-Preferences $noPrefs
+Assert 'a workspace.json without Preferences reads both fields as absent for legacy fallback' ($null -eq $absentPrefs.Dark -and $null -eq $absentPrefs.MapAreaAutoSelect)
+$noPrefsPaths = [Dqix.Working.DqixWorkspaceContract]::Inspect($noPrefs)
+Assert 'the legacy viewer preferences still supply the theme when workspace.json has none' ($noPrefsPaths.DarkMode -eq $true -and $noPrefsPaths.DarkModeFromLegacy)
+Assert 'StorePreferences adds both fields to a workspace.json with no Preferences section' ([Dqix.Working.DqixWorkspaceContract]::StorePreferences($noPrefs, $true, $false))
+$added = Get-Content -LiteralPath (Join-Path $noPrefs 'workspace.json') -Raw | ConvertFrom-Json
+Assert 'the added Preferences section keeps the old file valid and records both fields' ($added.Preferences.DarkMode -eq $true -and $added.Preferences.MapAreaAutoSelect -eq $false -and $added.Kind -ceq 'dqix-workspace')
+$legacyOnly = Join-Path $run 'legacy-only'
+New-Item -ItemType Directory -Path (Join-Path $legacyOnly 'VIEWER_USER_DATA/preferences') -Force | Out-Null
+$legacyPrefs = Join-Path $legacyOnly 'VIEWER_USER_DATA/preferences/viewer-preferences.json'
+Set-Content -LiteralPath $legacyPrefs -Value '{"SchemaVersion":1,"DarkMode":true,"MapAreaAutoSelect":true}' -Encoding ASCII
+$legacyHash = (Get-FileHash -LiteralPath $legacyPrefs -Algorithm SHA256).Hash
+Assert 'StorePreferences returns false when no workspace contract exists so the legacy store is used' (-not [Dqix.Working.DqixWorkspaceContract]::StorePreferences($legacyOnly, $false, $false))
+Assert 'the legacy preference file does not change and no contract is created' (((Get-FileHash -LiteralPath $legacyPrefs -Algorithm SHA256).Hash -eq $legacyHash) -and -not (Test-Path -LiteralPath (Join-Path $legacyOnly 'workspace.json')))
+$legacyPaths = [Dqix.Working.DqixWorkspaceContract]::Inspect($legacyOnly)
+Assert 'the legacy preference file still supplies the theme for an unadopted workspace' ($legacyPaths.DarkMode -eq $true -and $legacyPaths.DarkModeFromLegacy)
 
 # A build that does not know the file still reads the workspace as it was.
 Remove-Item -LiteralPath (Join-Path $mock 'workspace.json') -Force

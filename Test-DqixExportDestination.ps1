@@ -92,6 +92,34 @@ try {
         Write-Host ("PASS: {0} wrote once and refused the second export ({1})." -f $case.Name, $second)
     }
 
+    # R3: a ROM named by -RomPath or -Prepare protects the exact file and its containing folder,
+    # and only that folder: another folder on the same drive remains an allowed destination.
+    $romFolder = Join-Path $run 'rom-folder'
+    $siblingFolder = Join-Path $run 'sibling-folder'
+    [void][IO.Directory]::CreateDirectory($romFolder)
+    [void][IO.Directory]::CreateDirectory($siblingFolder)
+    $romFile = Join-Path $romFolder 'dqix.nds'
+    [IO.File]::WriteAllBytes($romFile, [byte[]](1, 2, 3))
+    [DqixExportRules]::Reset()
+    [DqixExportRules]::ProtectRom($romFile)
+    $romRefusal = Refused { [DqixExportRules]::RequireNewFile($romFile, 'export file name') }
+    Assert ($null -ne $romRefusal) 'the exact ROM file must still be refused'
+    Assert ($romRefusal -match 'protected location') 'the exact ROM refusal must name a protected location'
+    $parentRefusal = Refused { [DqixExportRules]::RequireNewFolder($romFolder) }
+    Assert ($null -ne $parentRefusal) 'the ROM parent folder must be refused as an export destination'
+    Assert ($parentRefusal -match 'protected location') 'the ROM parent refusal must name a protected location'
+    $insideRefusal = Refused { [DqixExportRules]::RequireNewFolder((Join-Path $romFolder 'nested')) }
+    Assert ($null -ne $insideRefusal -and $insideRefusal -match 'protected location') 'a folder inside the ROM parent folder must be refused as an export destination'
+    $basketRefusal = Refused { [DqixExportRules+DqixExportBasket]::Create((Join-Path $romFolder 'basket')) }
+    Assert ($null -ne $basketRefusal -and $basketRefusal -match 'protected location') 'a basket inside the ROM parent folder must be refused'
+    $allowed = [DqixExportRules]::RequireNewFile((Join-Path $siblingFolder 'export.bin'), 'export file name')
+    Assert ($allowed -eq (Join-Path $siblingFolder 'export.bin')) 'another folder on the same drive must remain an allowed export destination'
+    Assert (-not (Test-Path -LiteralPath (Join-Path $romFolder 'nested')) -and -not (Test-Path -LiteralPath (Join-Path $romFolder 'basket'))) 'refused destinations inside the ROM parent folder must not be created'
+    [DqixExportRules]::Reset()
+    $programText = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'src\DqixDesktop\Program.cs'))
+    $protectBlock = [regex]::Match($programText, '(?s)static void ProtectExports\(.*?\n        \}').Value
+    Assert ($protectBlock -match '"-RomPath"' -and $protectBlock -match '"-Prepare"' -and $protectBlock -match 'ProtectRom\(') 'ProtectExports must register both -RomPath and -Prepare through ProtectRom'
+
     Write-Host ("PASS: {0} export destination checks; 3 exporter(s) ran twice into one destination." -f $checks)
 }
 finally {

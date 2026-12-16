@@ -37,6 +37,21 @@ public static class DqixExportRules
         if (!Protected.Contains(full)) Protected.Add(full);
     }
 
+    // A ROM named by -RomPath or -Prepare: the exact file and its containing folder are protected.
+    // Other folders on the same drive remain usable destinations. A ROM placed directly in a drive
+    // root protects the file only, because protecting the root would block the whole drive.
+    public static void ProtectRom(string path)
+    {
+        if (String.IsNullOrEmpty(path)) return;
+        string full = Path.GetFullPath(path);
+        ProtectFile(full);
+        string parent = Path.GetDirectoryName(full);
+        if (String.IsNullOrEmpty(parent)) return;
+        string root = Path.GetPathRoot(full);
+        if (!String.IsNullOrEmpty(root) && String.Equals(parent.TrimEnd('\\', '/'), root.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)) return;
+        ProtectFolder(parent);
+    }
+
     // A folder inside a protected root that is still a legal export destination, such as the
     // workspace's own Exports folder. A path under it is accepted before the protected roots are
     // checked; every other folder of the workspace stays protected.
@@ -124,8 +139,9 @@ public static class DqixExportRules
     // A basket is a folder of exported files that appears complete or not at all. The files are written
     // into "<destination>.partial-<id>" beside the destination, a manifest is written last, and the
     // folder is then moved into place in one step. A process that dies before the move leaves only the
-    // partial folder, which the next export for the same destination removes. Nothing is ever written
-    // into the destination itself, so a half-written basket cannot look finished.
+    // partial folder, which the next export attempt for the same destination removes, even when the
+    // destination itself now exists. Nothing is ever written into the destination itself, so a
+    // half-written basket cannot look finished.
     public sealed class DqixExportBasket : IDisposable
     {
         public const string ManifestName = "basket.json";
@@ -153,13 +169,13 @@ public static class DqixExportRules
         {
             if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination folder is required.");
             string full = Local(destination);
-            // Containment first, so a protected location keeps its own message; then the destination
-            // itself, so a basket that is already there is named as a basket.
+            // Containment first, so a protected location keeps its own message. Then sweep any stale
+            // partial folder for this destination before the destination checks can stop this retry.
             AssertAllowed(full, "destination folder");
+            Recover(full);
             if (File.Exists(full)) throw new IOException("Export refused: \"" + full + "\" already holds a file; choose a new name.");
             if (Directory.Exists(full))
                 throw new IOException("Export refused: \"" + full + "\" already holds a basket or other files; a basket is written into a new folder. Choose a new name.");
-            Recover(full);
             DqixExportBasket basket = new DqixExportBasket();
             basket.Destination = full;
             basket.Folder = full + PartialSuffix + Guid.NewGuid().ToString("N").Substring(0, 8);
