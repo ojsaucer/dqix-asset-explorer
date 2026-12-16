@@ -2396,6 +2396,15 @@ public sealed class DqixTextureViewer : Form
     public string OpenMember(DqixInventoryRow row)
     {
         if (row == null) throw new ArgumentNullException("row");
+        DqixAllFilesRouteResult route = DqixAllFilesRoute.Route(row);
+        string display = String.IsNullOrEmpty(row.OriginalFilename) ? row.ResourceId : row.OriginalFilename;
+        if (!route.HasViewer)
+            return "No panel for this format yet (" + (String.IsNullOrEmpty(row.ResourceCategory) ? "unknown" : row.ResourceCategory) + "): " + display + " - " + route.Reason;
+        if (route.Viewer == "Maps") return OpenMapRow(row, display);
+        if (route.Viewer == "Textures") return OpenTextureRow(row, display);
+        if (route.Viewer == "Sprites") return OpenSpriteRow(row, display);
+        if (route.Viewer == "Movies") return OpenMovieRow(row, display);
+        if (route.Viewer == "Packages") return OpenPackageRow(row, display);
         if (library.ModelOptions == null || String.IsNullOrEmpty(library.ModelOptions.Workspace)) return "No prepared workspace is attached.";
         if (AllFilesBrowser == null) return "The All Files page is not ready.";
         string directory = StageExternalMember();
@@ -2405,8 +2414,147 @@ public sealed class DqixTextureViewer : Form
         string family = row.ResourceCategory ?? "";
         if (family != "model" && family != "animation" && family != "audio" && family != "sequence" && family != "text")
             family = DqixResourceCatalog.FamilyOf(row.OriginalFilename);
-        string display = String.IsNullOrEmpty(row.OriginalFilename) ? row.ResourceId : row.OriginalFilename;
         return DispatchMemberFile(file, display, family, directory);
+    }
+
+    static string InventorySourcePath(DqixInventoryRow row)
+    {
+        string path = (row == null ? "" : row.OriginalPath ?? "").Replace('/', '\\');
+        if (path.StartsWith("data\\data\\", StringComparison.OrdinalIgnoreCase)) path = path.Substring(5);
+        return path;
+    }
+
+    static IEnumerable<string> InventorySourceCandidates(DqixInventoryRow row)
+    {
+        string path = InventorySourcePath(row);
+        if (path.Length > 0) yield return path;
+        if (path.IndexOf('!') >= 0)
+        {
+            string[] parts = path.Split('!');
+            if (parts.Length >= 2)
+            {
+                yield return parts[0] + " > " + parts[parts.Length - 1];
+                if (parts.Length > 2) yield return parts[0] + " > " + String.Join("::", parts, 1, parts.Length - 1);
+                yield return String.Join(" > ", parts);
+            }
+        }
+        string name = row == null ? "" : row.OriginalFilename ?? "";
+        if (name.Length > 0) yield return name;
+    }
+
+    string OpenTextureRow(DqixInventoryRow row, string display)
+    {
+        DqixViewerAsset match = null;
+        foreach (string candidate in InventorySourceCandidates(row))
+        {
+            foreach (DqixViewerAsset asset in library.Items)
+            {
+                foreach (string source in asset.Sources)
+                    if (String.Equals(source, candidate, StringComparison.OrdinalIgnoreCase)) { match = asset; break; }
+                if (match != null) break;
+            }
+            if (match != null) break;
+        }
+        if (match == null) return "Textures: no canonical image matches " + display + ".";
+        NavigateTo("Textures");
+        Inspect(match);
+        status.Text = "Textures: " + match.Name + " (" + match.Id + ")";
+        return "Textures: " + match.Name;
+    }
+
+    string OpenSpriteRow(DqixInventoryRow row, string display)
+    {
+        DqixViewerSource match = null;
+        foreach (string candidate in InventorySourceCandidates(row))
+        {
+            foreach (DqixViewerSource source in library.Sprites)
+                if (String.Equals(source.Source, candidate, StringComparison.OrdinalIgnoreCase)) { match = source; break; }
+            if (match != null) break;
+        }
+        if (match == null) return "Sprites: no assembled sprite source matches " + display + ".";
+        NavigateTo("Sprites");
+        InspectSprite(match);
+        status.Text = "Sprites: " + match.Source;
+        return "Sprites: " + match.Source;
+    }
+
+    string OpenMapRow(DqixInventoryRow row, string display)
+    {
+        string category = (row.ResourceCategory ?? "").Trim().ToLowerInvariant();
+        string format = (row.DetectedFormat ?? "").Trim().ToUpperInvariant();
+        bool map2d = category == "minimap" || format == "OBG";
+        if (map2d)
+        {
+            if (MapBrowser == null) return "Maps: no 2D map index is attached.";
+            foreach (string candidate in InventorySourceCandidates(row))
+            {
+                try
+                {
+                    MapBrowser.SelectSource(candidate);
+                    NavigateTo("Maps");
+                    status.Text = "Maps: " + candidate;
+                    return "Maps: " + candidate;
+                }
+                catch (ArgumentException) { }
+            }
+            return "Maps: no 2D map source matches " + display + ".";
+        }
+        if (MapView == null) return "Maps: no 3D map view is attached.";
+        List<string> candidates = new List<string>();
+        string path = InventorySourcePath(row);
+        int bang = path.IndexOf('!');
+        if (bang > 0)
+        {
+            string container = path.Substring(0, bang);
+            string leaf = Path.GetFileName(container);
+            if (!String.IsNullOrEmpty(leaf)) candidates.Add(Path.GetFileNameWithoutExtension(leaf));
+        }
+        string stem = Path.GetFileNameWithoutExtension(row.OriginalFilename ?? "");
+        if (!String.IsNullOrEmpty(stem))
+        {
+            candidates.Add(stem);
+            if (stem.Length > 6) candidates.Add(stem.Substring(0, 6));
+            if (stem.Length > 3) candidates.Add(stem.Substring(0, 3));
+        }
+        foreach (string candidate in candidates)
+        {
+            if (!MapView.HasAnyMap(candidate)) continue;
+            if (MapView.SelectMap(candidate))
+            {
+                NavigateTo("Maps");
+                status.Text = "Maps: 3D " + candidate;
+                return "Maps: 3D " + candidate;
+            }
+        }
+        return "Maps: no 3D map matches " + display + ".";
+    }
+
+    string OpenMovieRow(DqixInventoryRow row, string display)
+    {
+        if (MoviesBrowser == null) return "Movies: the Movies page is not ready.";
+        NavigateTo("Movies");
+        MoviesBrowser.EnsureLoaded();
+        if (MoviesBrowser.SelectMovie(row.OriginalFilename))
+        {
+            status.Text = "Movies: " + display;
+            return "Movies: " + display;
+        }
+        if (MoviesBrowser.HasPendingSelection)
+        {
+            status.Text = "Movies: loading catalog for " + display + "...";
+            return "Movies: loading catalog for " + display;
+        }
+        return "Movies: no catalog row matches " + display + ".";
+    }
+
+    string OpenPackageRow(DqixInventoryRow row, string display)
+    {
+        if (PackageView == null) return "Packages: the package panel is not attached.";
+        OpenFamily("Packages");
+        try { PackageView.SelectPackage(row.OriginalFilename); }
+        catch (ArgumentOutOfRangeException) { return "Packages: no package named " + display + " is listed."; }
+        status.Text = "Packages: " + display;
+        return "Packages: " + display;
     }
 
     static string StageExternalMember()
@@ -5611,9 +5759,10 @@ public sealed class DqixTextureViewer : Form
             split.Panel1MinSize = 350; split.Panel2MinSize = 400;
             ArrangeDefaultPanes();
             PlaceBrowserSplitter(split, split.Width / 2);
+            if (ActiveSection != "All Files") Guard(delegate { NavigateTo("All Files"); });
             if (activeSection == 0 && search.Text == "" && FilterValue(category) == "" &&
                 FilterValue(subcategory) == "" && FilterValue(sourceFilter) == "") RenderPage();
-            else RefreshMatches();
+            else if (activeSection < 2) RefreshMatches();
             RestoreShellPaneSizes();
             // After the saved widths are in place, a size change is a user's resize: only then may the
             // preview ask for its room back. The restore itself is not a resize and must be left alone,
@@ -5847,10 +5996,10 @@ public sealed class DqixTextureViewer : Form
         debounce.Stop();
         if (shellLayout.GridLayout != gridLayout) SetGridLayout(shellLayout.GridLayout);
         if (!String.IsNullOrEmpty(shellLayout.LastError)) status.Text = "Layout not restored: " + shellLayout.LastError;
-        string section = shellLayout.Section;
-        if (!String.IsNullOrEmpty(section) && section != ActiveSection) Guard(delegate { NavigateTo(section); });
+        // All Files is always the opening page; the saved section is kept in the layout file for
+        // reference but is not restored over the default page.
         string asset = shellLayout.AssetId;
-        if (String.IsNullOrEmpty(asset)) return;
+        if (String.IsNullOrEmpty(asset) || (ActiveSection != "Textures" && ActiveSection != "Sprites")) return;
         // The page may still be rendering when the window is shown, so the chosen asset is kept until
         // a rendered page holds it. Select it once, then forget it.
         pendingAssetRestore = asset;
@@ -6031,6 +6180,8 @@ public sealed class DqixTextureViewer : Form
     private void BuildNavigation()
     {
         navEntries.Clear(); navHeaders.Clear();
+        AddNavHeader("Start", "Default catalog and viewer router");
+        AddNavFamily("SectionAllFiles", "All Files", "Searchable catalog", "A&ll files", false, "All Files");
         AddNavHeader("Images", "Original pixels and assembled sprites");
         AddNavFamily("SectionTextures", "Textures", "Original images", "&Textures", true, "Textures");
         AddNavFamily("SectionSprites", "Sprites", "Assembled sprites", "&Sprites", true, "Sprites");
@@ -6045,8 +6196,7 @@ public sealed class DqixTextureViewer : Form
         AddNavHeader("Media", "Animation clips and movies");
         AddNavFamily("SectionAnimations", "Animations", "Native clips", "A&nimations", false, "Animations");
         AddNavFamily("SectionMovies", "Movies", "MODS player / MP4", "Mo&vies", false, "Movies");
-        AddNavHeader("Data and research", "Every file, the text tables and packages");
-        AddNavFamily("SectionAllFiles", "All Files", "Searchable catalog", "A&ll files", false, "All Files");
+        AddNavHeader("Data and research", "The text tables and packages");
         AddNavFamily("SectionText", "Text", "Strings with evidence", "&Text", false, "Text");
         AddNavFamily("SectionGameplay", "Gameplay", "Typed string rows", "&Gameplay", false, "Gameplay");
         AddNavFamily("SectionPackages", "Packages", "One .gp2 as a unit", "&Packages", false, "Packages");

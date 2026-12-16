@@ -1369,6 +1369,7 @@ public sealed class DqixTextureViewer : Form
     private Button exportGltf;
     private Button playerPreviewSectionButton;
     private Button audioSectionButton;
+    private Button allFilesSectionButton;
     public DqixTextBrowser TextBrowser { get; private set; }
     private FlowLayoutPanel sharedFilters, sharedActions, sharedExcludes;
     private Control categoryGroup, subcategoryGroup, sourceGroup;
@@ -1391,7 +1392,7 @@ public sealed class DqixTextureViewer : Form
     private readonly HashSet<Control> deferredLayouts = new HashSet<Control>();
     private int activeSection;
     public readonly Dictionary<string, double> LastNavigationTimings = new Dictionary<string, double>(StringComparer.Ordinal);
-    public string ActiveSection { get { return new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview" }[activeSection]; } }
+    public string ActiveSection { get { return new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text" }[activeSection]; } }
     public string ActiveQuery { get { return search.Text; } }
     public DataGridView ActiveResultsGrid { get { return grid; } }
     public string InspectedAssetId { get { return currentAsset == null ? "" : currentAsset.Id; } }
@@ -3165,6 +3166,9 @@ public sealed class DqixTextureViewer : Form
         string[] descriptions = { "Original images", "Assembled sprites", "Game maps", "Static models", "Inspection masks", "Palette contexts" };
         // Alt mnemonics are unique per letter across the primary chrome.
         string[] mnemonicLabels = { "&Textures", "&Sprites", "M&aps", "M&odels", "&Fonts", "&Battle UI" };
+        allFilesSectionButton = new Button { Name = "SectionAllFiles", Text = "All Files\r\nSearchable catalog", TextAlign = ContentAlignment.MiddleLeft, AccessibleName = "All Files", AccessibleDescription = "Searchable catalog", TabIndex = 0, AutoEllipsis = true };
+        allFilesSectionButton.Click += delegate { Guard(delegate { NavigateTo("All Files"); }); };
+        navigation.Controls.Add(allFilesSectionButton);
         // WinForms font autoscaling can leave absolutized columns and manually measured
         // button bounds at their construction-time pixel size. Size the section column and
         // both text lines from the runtime font, and repeat that measurement whenever the
@@ -3173,7 +3177,7 @@ public sealed class DqixTextureViewer : Form
         {
             string target = sections[i];
             string label = i == 5 ? "Battle UI" : target;
-            Button button = new Button { Name = "Section" + target, Text = mnemonicLabels[i] + "\r\n" + descriptions[i], TextAlign = ContentAlignment.MiddleLeft, AccessibleName = label, AccessibleDescription = descriptions[i], TabIndex = i, AutoEllipsis = true };
+            Button button = new Button { Name = "Section" + target, Text = mnemonicLabels[i] + "\r\n" + descriptions[i], TextAlign = ContentAlignment.MiddleLeft, AccessibleName = label, AccessibleDescription = descriptions[i], TabIndex = i + 1, AutoEllipsis = true };
             button.Click += delegate { Guard(delegate { NavigateTo(target); }); };
             sectionButtons[i] = button; navigation.Controls.Add(button);
         }
@@ -3203,6 +3207,7 @@ public sealed class DqixTextureViewer : Form
         navigationHint = new Label { AutoSize = true, Text = "Texture picks stay shared.\r\nFont/Battle UI picks are separate.\r\n\r\nCtrl+1 to Ctrl+6: sections\r\nCtrl+F: search" };
         navigation.Controls.Add(navigationHint);
         navigation.ClientSizeChanged += delegate { ApplySectionNavigationMetrics(); };
+        ClientSizeChanged += delegate { ApplySectionNavigationMetrics(); };
         ApplySectionNavigationMetrics();
         shell.Controls.Add(navigation, 0, 0); shell.Controls.Add(layout, 1, 0); Controls.Add(shell);
         FlowLayoutPanel headingTools = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4) };
@@ -3360,9 +3365,10 @@ public sealed class DqixTextureViewer : Form
             V1Trace("Shown visible=" + Visible + " size=" + Width + "x" + Height);
             split.Panel1MinSize = 350; split.Panel2MinSize = 400;
             split.SplitterDistance = Math.Max(350, Math.Min(split.Width - 404, split.Width / 2));
+            if (ActiveSection != "All Files") Guard(delegate { NavigateTo("All Files"); });
             if (activeSection == 0 && search.Text == "" && FilterValue(category) == "" &&
                 FilterValue(subcategory) == "" && FilterValue(sourceFilter) == "") RenderPage();
-            else RefreshMatches();
+            else if (activeSection < 2) RefreshMatches();
         };
         // Accessible names for controls that do not derive one from visible text.
         browseMode.AccessibleName = "Browse mode";
@@ -3396,6 +3402,7 @@ public sealed class DqixTextureViewer : Form
         navigation.Margin = Padding.Empty;
         navigationHint.Margin = new Padding(3);
         for (int i = 0; i < sectionButtons.Length; i++) sectionButtons[i].Margin = new Padding(3);
+        if (allFilesSectionButton != null) allFilesSectionButton.Margin = new Padding(3);
         if (audioSectionButton != null) audioSectionButton.Margin = new Padding(3);
         if (playerPreviewSectionButton != null) playerPreviewSectionButton.Margin = new Padding(3);
         string[] sections = { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols" };
@@ -3414,6 +3421,14 @@ public sealed class DqixTextureViewer : Form
         // height. Reserve its width in the column and take it out of the buttons so the
         // labels keep their measured width and no horizontal scrollbar competes with them.
         int contentHeight = navigation.Padding.Vertical;
+        Size allFilesSize = Size.Empty;
+        if (allFilesSectionButton != null)
+        {
+            Size measured = TextRenderer.MeasureText("All Files\r\nSearchable catalog", Font);
+            allFilesSize = new Size(Math.Max(132, measured.Width + 18), Math.Max(56, measured.Height + 14));
+            navWidth = Math.Max(navWidth, allFilesSize.Width + 18);
+            contentHeight += allFilesSize.Height + allFilesSectionButton.Margin.Vertical;
+        }
         for (int i = 0; i < sectionButtons.Length; i++)
             contentHeight += sizes[i].Height + sectionButtons[i].Margin.Vertical;
         Size audioSize = Size.Empty;
@@ -3449,9 +3464,14 @@ public sealed class DqixTextureViewer : Form
         }
         else if (navigationHint != null) navigationHint.Visible = true;
         contentHeight += hintHeight;
-        bool verticalScroll = navigation.ClientSize.Height > 0 && contentHeight > navigation.ClientSize.Height;
-        if (verticalScroll) { navWidth += SystemInformation.VerticalScrollBarWidth; buttonWidth -= 4; }
-        navigationLayout.ColumnStyles[0].Width = navWidth;
+        bool verticalScroll = navigation.ClientSize.Height > 0 && contentHeight > navigation.ClientSize.Height - 4;
+        int columnWidth = verticalScroll ? navWidth + SystemInformation.VerticalScrollBarWidth + 8 : navWidth;
+        navigationLayout.ColumnStyles[0].Width = columnWidth;
+        if (allFilesSectionButton != null)
+        {
+            allFilesSectionButton.Width = buttonWidth;
+            allFilesSectionButton.Height = allFilesSize.Height;
+        }
         for (int i = 0; i < sectionButtons.Length; i++)
         {
             sectionButtons[i].Width = buttonWidth;
@@ -3463,11 +3483,18 @@ public sealed class DqixTextureViewer : Form
             playerPreviewSectionButton.Height = playerPreviewSize.Height;
         }
         if (navigationHint != null) navigationHint.MaximumSize = new Size(buttonWidth, 0);
+        navigation.PerformLayout();
+        if (navigation.HorizontalScroll.Visible)
+        {
+            navigationLayout.ColumnStyles[0].Width = columnWidth + SystemInformation.VerticalScrollBarWidth;
+            navigation.PerformLayout();
+        }
         }
         finally
         {
             navigation.ResumeLayout(true);
             navigationLayout.ResumeLayout(true);
+            navigationLayout.PerformLayout();
             // A previous scroll offset must not shift the measured buttons underneath the
             // scrollbar when the viewport grows again.
             if (navigation.HorizontalScroll.Visible) navigation.HorizontalScroll.Value = navigation.HorizontalScroll.Minimum;
@@ -3794,6 +3821,14 @@ public sealed class DqixTextureViewer : Form
             playerPreviewSectionButton.BackColor = playerActive ? active : (theme.IsDark ? theme.ControlSurface : SystemColors.Control);
             playerPreviewSectionButton.ForeColor = theme.IsDark ? theme.Text : SystemColors.ControlText;
             playerPreviewSectionButton.AccessibleDescription = playerActive ? "Active section" : "Switch section; selection is retained";
+        }
+        if (allFilesSectionButton != null)
+        {
+            bool allFilesActive = inspectorTabs != null && inspectorTabs.SelectedTab != null && inspectorTabs.SelectedTab.Name == "AllFilesTab";
+            allFilesSectionButton.UseVisualStyleBackColor = !theme.IsDark;
+            allFilesSectionButton.BackColor = allFilesActive ? active : (theme.IsDark ? theme.ControlSurface : SystemColors.Control);
+            allFilesSectionButton.ForeColor = theme.IsDark ? theme.Text : SystemColors.ControlText;
+            allFilesSectionButton.AccessibleDescription = allFilesActive ? "Active section" : "Switch section; selection is retained";
         }
         if (audioSectionButton != null)
         {

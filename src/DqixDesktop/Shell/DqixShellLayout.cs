@@ -41,7 +41,7 @@ public sealed class DqixShellLayout
     public bool DetailsOpen;
 
     // Where the user was, and what they were looking at.
-    public string Section = "Textures";
+    public string Section = "All Files";
     public string AssetId = "";
     public readonly Dictionary<string, string> Queries = new Dictionary<string, string>(StringComparer.Ordinal);
 
