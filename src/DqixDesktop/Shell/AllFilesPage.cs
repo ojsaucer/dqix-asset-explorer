@@ -138,6 +138,23 @@ namespace Dqix.Working
             return value.Length <= 120 ? value : value.Substring(0, 117) + "...";
         }
 
+        // The four prepared fi/fd font bank files under pack_lv5 are read by the existing
+        // Game fonts panel. The inventory leaves them as unknown .bin rows, so the leaf name and
+        // folder must both match; no other .bin row goes to that panel.
+        public static string GameFontBank(DqixInventoryRow row)
+        {
+            if (row == null) return "";
+            string fileName = (row.OriginalFilename ?? "").Replace('\\', '/');
+            int slash = fileName.LastIndexOf('/');
+            if (slash >= 0) fileName = fileName.Substring(slash + 1);
+            fileName = fileName.ToLowerInvariant();
+            string bank = fileName == "fi_s7.bin" || fileName == "fd_s7.bin" ? "s7"
+                : fileName == "fi_me.bin" || fileName == "fd_me.bin" ? "me" : "";
+            if (bank.Length == 0) return "";
+            string path = (row.OriginalPath ?? "").Replace('\\', '/').ToLowerInvariant();
+            return path.IndexOf("pack_lv5/", StringComparison.Ordinal) >= 0 ? bank : "";
+        }
+
         public static DqixAllFilesRouteResult Route(DqixInventoryRow row)
         {
             if (row == null) return None("No row selected.");
@@ -160,6 +177,7 @@ namespace Dqix.Working
             }
             if (row.IsRefused)
                 return None("Refused entry" + (String.IsNullOrEmpty(row.ParseMessage) ? ": the parser refused it." : ": " + Short(row.ParseMessage)));
+            if (!String.IsNullOrEmpty(GameFontBank(row))) return Viewer("Game fonts");
             if (row.IsUnknown)
             {
                 if (extension == ".bats") return Viewer("Scripts");

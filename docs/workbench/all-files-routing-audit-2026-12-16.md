@@ -5,7 +5,16 @@ Audit run against the real inventory:
 `C:\Users\johnn\Desktop\v1-acceptance\a2-reconciliation-2026-12-15\inv-run1\universal-inventory.json`
 (SHA-256 `7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802`, 104,031 rows).
 Reference workspace (read-only): `C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658`.
-Machine-readable per-format table: `docs/workbench/all-files-routing-audit-2026-12-16.csv` (53 category-format rows; sum 104,031).
+Machine-readable per-format table: `docs/workbench/all-files-routing-audit-2026-12-16.csv` (54 outcome rows across 53 category-format groups; sum 104,031; `unknown/unknown` is split into 4 viewer and 603 no-panel).
+
+## Branch `v1/21-no-panel-evidence-audit` routing update (2026-12-16)
+
+Base `f35dca9`. Re-ran `DqixAllFilesRoute.Route(row)` over all 104,031 inventory rows after routing the four prepared fi/fd font bank files under `pack_lv5` to the existing `Game fonts` viewer:
+
+- `unknown/unknown`: 607 rows split into **4 routed to `Game fonts`** (`fi_s7.bin`, `fd_s7.bin`, `fi_me.bin`, `fd_me.bin` under `data/data/pack_lv5/`) and **603 named no-panel outcomes**.
+- **New totals:** **88,932 viewer targets** (85.49% of all 104,031; 92.09% of non-gap 96,568) and **15,099 named no-panel outcomes** (14.51% of all; 7.91% of non-gap 96,568). No empty outcomes. Non-gap no-panel rows are 7,636 (15,099 minus 7,463 gap rows).
+- **Changed numbers vs v1/20:** viewer +4 (88,928 -> 88,932); no-panel -4 (15,103 -> 15,099); viewer targets 13 -> 14 (added `Game fonts` 4); all-row percentages viewer 85.48% -> 85.49% and no-panel 14.52% -> 14.51%; non-gap percentages stay 92.09% / 7.91%. `unknown` viewer rows 504 -> 508, no-panel 607 -> 603. All other families are unchanged.
+- Headless proof on the compiled desktop DLL: all 4 real rows opened `GameFontTab` in `DqixTextureViewer` with the expected bank (`me` 242 glyphs for fi_me/fd_me; `s7` 245 glyphs for fi_s7/fd_s7). Evidence: `docs/workbench/all-files-no-panel-audit-2026-12-16.md`.
 
 ## Branch `v1/20-host-battle-and-event-viewers` routing update (2026-12-16)
 
@@ -13,7 +22,7 @@ Base `f4d2c3f` (`v1/19-allfiles-association-fixes`). Re-ran `DqixAllFilesRoute.R
 
 - battle-action / BACT: **1,011 routed to `Battle actions`**, 0 no-panel, 0 empty outcomes.
 - event-script / SB2: **736 routed to `Event scripts`**, 0 no-panel, 0 empty outcomes.
-- New totals: **88,928 viewer targets** (85.48% of all 104,031; 92.09% of non-gap 96,568) and **15,103 named no-panel outcomes** (14.52% of all; 7.91% of non-gap).
+- v1/20 totals (superseded by v1/21): **88,928 viewer targets** (85.48% of all 104,031; 92.09% of non-gap 96,568) and **15,103 named no-panel outcomes** (14.52% of all; 7.91% of non-gap).
 - The 13 script/DAT refusals and 1 sound-defines/SADL refusal keep their exact reasons.
 - Headless hosting check on the compiled desktop DLL: real battle-action and event-script rows opened in `BattleActionTab` / `EventScriptTab`; list row counts matched decoded records/instructions; both export-preview actions wrote 512x320 PNG files. Full family reader probes remain v1/15 (1,011/1,011 parsed) and v1/16 (736/736 parsed).
 
@@ -42,13 +51,13 @@ Textures opened counts are canonical image matches; the 7,069 rows without a can
 
 | Outcome | Rows | % of all 104,031 | % of non-gap 96,568 |
 | --- | ---: | ---: | ---: |
-| Routed to a viewer | 88,928 | 85.48% | 92.09% |
-| Named no-panel reason | 15,103 | 14.52% | 7.91% |
+| Routed to a viewer | 88,932 | 85.49% | 92.09% |
+| Named no-panel reason | 15,099 | 14.51% | 7.91% |
 | **Total** | **104,031** | **100.00%** | **100.00%** |
 
 Measured on this branch: inventory load 6,807 ms; routing all 104,031 rows 8,231 ms (cold process, Windows PowerShell 5.1, compiled assembly). The earlier v1/16 run measured 2,251 ms load / 3,689 ms route; the difference is machine/process variance, not a code change to routing.
 
-## Viewer targets (13 viewers)
+## Viewer targets (14 viewers)
 
 | Viewer target | Rows | % of all 104,031 | % of non-gap 96,568 | Families / formats |
 | --- | ---: | ---: | ---: | --- |
@@ -63,17 +72,18 @@ Measured on this branch: inventory load 6,807 ms; routing all 104,031 rows 8,231
 | Battle actions | 1,011 | 0.97% | 1.05% | battle-action: BACT 1,011 |
 | Cell | 246 | 0.24% | 0.25% | cell: RECN 138; cell-animation: RNAN 108 |
 | Fonts | 25 | 0.02% | 0.03% | font: MES 25 |
+| Game fonts | 4 | 0.00% | 0.00% | unknown: fi_s7.bin, fd_s7.bin, fi_me.bin, fd_me.bin under pack_lv5 |
 | Movies | 6 | 0.01% | 0.01% | movie: MODS 6 |
 | Audio | 3 | 0.00% | 0.00% | audio: SDAT 3 |
-| **Total** | **88,928** | **85.48%** | **92.09%** | |
+| **Total** | **88,932** | **85.49%** | **92.09%** | |
 
-## Named no-panel outcomes (15,103 rows)
+## Named no-panel outcomes (15,099 rows)
 
 | Category / format | Rows | % of all 104,031 | % of non-gap 96,568 | Named reason (route) | Classification |
 | --- | ---: | ---: | ---: | --- | --- |
 | unreferenced / unknown | 7,463 | 7.17% | 0.00% | `Unknown entry: no viewer can be chosen for it.` | non-asset gap row (excluded from non-gap denominator) |
 | package / NARC | 6,049 | 5.81% | 6.26% | `No viewer for package format NARC yet.` | package row; Packages panel lists top-level `.gp2` only |
-| unknown / unknown | 607 | 0.58% | 0.63% | `Unknown entry: no viewer can be chosen for it.` | unresolved unknown (259 `.svn-base`, 342 `.bin`, 6 ROM loose) |
+| unknown / unknown | 603 | 0.58% | 0.62% | `Unknown entry: no viewer can be chosen for it.` | unresolved unknown (259 `.svn-base`, 338 `.bin`, 6 `.svn` metadata); 4 font-bank rows moved to `Game fonts` |
 | package / PAC | 466 | 0.45% | 0.48% | `No viewer for package format PAC yet.` | package row; no All Files route |
 | data-table / NAT | 303 | 0.29% | 0.31% | `No viewer for data table (NAT) yet.` | no reader/viewer |
 | effect-table / BEFF | 107 | 0.10% | 0.11% | `No viewer for effect-table entries yet.` | no reader/viewer |
@@ -86,13 +96,13 @@ Measured on this branch: inventory load 6,807 ms; routing all 104,031 rows 8,231
 | package / GPC1 | 2 | 0.00% | 0.00% | `No viewer for package format GPC1 yet.` | package row; no All Files route |
 | sound-defines / SADL | 1 | 0.00% | 0.00% | `Refused entry: <inventory ParseMessage>` | refused row; exact refusal kept |
 | rom-region / banner | 1 | 0.00% | 0.00% | `No viewer for rom-region entries yet.` | non-asset ROM banner |
-| **Total** | **15,103** | **14.52%** | **7.91%** | | |
+| **Total** | **15,099** | **14.51%** | **7.91%** | | |
 
-## Accounting for the 620-row difference and non-asset rows
+## Accounting for the 616-row difference and non-asset rows
 
-- The 620-row difference between family-level and row-level coverage accounting is **13 refused `script`/DAT rows** plus **607 unresolved `unknown` rows**. Both groups are inside families that are `partial` at family level, but each row has a named no-panel outcome in this audit. Check: 13 + 607 = 620.
-- Non-asset rows total **7,506**: `code` 42 + `rom-region` 1 + `unreferenced` 7,463. All 7,506 have named no-panel reasons. Only the 7,463 `unreferenced` gap rows are excluded from the non-gap denominator; `code` and `rom-region` remain in the 96,568 non-gap rows.
-- `unknown` has 1,111 rows: 504 `.bats` rows route to Scripts; 607 unresolved rows have the named `Unknown entry` reason. The 607 break down as 259 `.svn-base` version-control metadata, 342 `.bin`, and 6 ROM loose files.
+- The 616-row difference between family-level and row-level coverage accounting is **13 refused `script`/DAT rows** plus **603 unresolved `unknown` rows**. Both groups are inside families that are `partial` at family level, but each row has a named no-panel outcome in this audit. Check: 13 + 603 = 616.
+- Non-asset rows total **7,506** outside the version-control leftovers: `code` 42 + `rom-region` 1 + `unreferenced` 7,463, plus 265 `.svn` version-control leftovers inside `unknown`. Only the 7,463 `unreferenced` gap rows are excluded from the non-gap denominator; `code`, `rom-region` and the `.svn` rows remain in the 96,568 non-gap rows.
+- `unknown` has 1,111 rows: 504 `.bats` rows route to Scripts; 4 fi/fd font-bank rows route to Game fonts; 603 unresolved rows have the named `Unknown entry` reason. The 603 break down as 259 `.svn-base` version-control metadata, 6 `.svn` metadata files (`entries`, `format`, `all-wcprops`), and 338 `.bin` (245 event-localization, 85 tdata, 5 inevent, 3 loose/config).
 - `script` has 1,068 rows: 1,055 route to Scripts (BMDJ 755, BMMP 283, BMED 12, BPOS 5); 13 DAT rows keep the exact inventory refusal. Inventory `ParsingStatus=refused` has 309 rows total: 283 BMMP + 12 BMED (routed to Scripts; v1/14 headless probe parsed 295/295), 13 DAT + 1 SADL (named no-panel refusal).
 - `package` has 8,193 rows: 1,671 GPC2 route to Packages; 6,522 rows (NARC 6,049, PAC 466, CountOffset 5, GPC1 2) have named no-panel reasons. The Packages panel exists for top-level `.gp2`/`.gpc`; All Files does not route nested/non-GPC2 package rows to it.
 
@@ -109,7 +119,7 @@ Measured on this branch: inventory load 6,807 ms; routing all 104,031 rows 8,231
 | sprite | 1,526 | 1,526 | 0 | 1.47% | 1.58% | SPR | viewer: Sprites |
 | texture | 1,495 | 1,495 | 0 | 1.44% | 1.55% | BTX0 | viewer: Textures |
 | collision | 1,178 | 1,178 | 0 | 1.13% | 1.22% | COL2 | viewer: Maps |
-| unknown | 1,111 | 504 | 607 | 1.07% | 1.15% | LZ10, unknown | viewer 504 / no-panel 607 |
+| unknown | 1,111 | 508 | 603 | 1.07% | 1.15% | LZ10, unknown | viewer 508 / no-panel 603 |
 | script | 1,068 | 1,055 | 13 | 1.03% | 1.11% | BMDJ, BMED, BMMP, BPOS, DAT | viewer 1055 / no-panel 13 |
 | battle-action | 1,011 | 1,011 | 0 | 0.97% | 1.05% | BACT | viewer: Battle actions |
 | event-script | 736 | 736 | 0 | 0.71% | 0.76% | SB2 | viewer: Event scripts |
@@ -128,7 +138,7 @@ Measured on this branch: inventory load 6,807 ms; routing all 104,031 rows 8,231
 | minimap-manifest | 3 | 0 | 3 | 0.00% | 0.00% | MAP, MBK | no-panel: No viewer for minimap-manifest entries yet. |
 | rom-region | 1 | 0 | 1 | 0.00% | 0.00% | banner | no-panel: No viewer for rom-region entries yet. |
 
-## Category-format detail (53 groups; sums to 104,031)
+## Category-format detail (53 inventory groups; 54 outcome rows; sums to 104,031)
 
 | Family | Format | Rows | Outcome | Viewer / named no-panel reason | % of all 104,031 | % of non-gap 96,568 |
 | --- | --- | ---: | --- | --- | ---: | ---: |
@@ -183,13 +193,14 @@ Measured on this branch: inventory load 6,807 ms; routing all 104,031 rows 8,231
 | texture-member | NCGR | 224 | viewer | Textures | 0.22% | 0.23% |
 | texture-member | NCLR | 139 | viewer | Textures | 0.13% | 0.14% |
 | unknown | LZ10 | 504 | viewer | Scripts | 0.48% | 0.52% |
-| unknown | unknown | 607 | no-panel | Unknown entry: no viewer can be chosen for it. | 0.58% | 0.63% |
+| unknown | unknown (fi/fd font banks) | 4 | viewer | Game fonts | 0.00% | 0.00% |
+| unknown | unknown (other) | 603 | no-panel | Unknown entry: no viewer can be chosen for it. | 0.58% | 0.62% |
 | unreferenced | unknown | 7,463 | no-panel | Unknown entry: no viewer can be chosen for it. | 7.17% | 7.73% |
 
 ## Routing coverage gate
 
 - `Test-DqixAllFilesPage.ps1` runs `Test-CoverageRoute` over every row of `docs/workbench/viewer-coverage-matrix-2026-12-16.csv` and over every inventory family emitted by `DqixCensusRules`/`DqixUniversalInventory.cs`.
-- The matrix was de-duplicated in this branch (the merge with `v1/16-viewer-wiring` had left 4 duplicate rows: `unknown/LZ10`, `script/BMDJ`, `script/BMMP`, `script/DAT`). It now has **53 category-format rows across 27 families**, matching the real inventory.
+- The matrix was de-duplicated in this branch (the merge with `v1/16-viewer-wiring` had left 4 duplicate rows: `unknown/LZ10`, `script/BMDJ`, `script/BMMP`, `script/DAT`). It now has **53 category-format rows across 27 families**, matching the real inventory. The routing audit CSV has 54 outcome rows because `unknown/unknown` is split into 4 viewer and 603 no-panel rows.
 - Gate result after de-duplication: green; see `docs/workbench/all-files-regression-tests-2026-12-16.md` for the exact check count. The gate proves routing only, not viewer loading.
 
 ## Defects recorded and fixes in this branch

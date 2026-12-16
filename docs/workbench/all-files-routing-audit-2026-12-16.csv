@@ -50,5 +50,6 @@ texture-member,BNSC,690,viewer,Textures,Textures,,0.66,0.71
 texture-member,NCGR,224,viewer,Textures,Textures,,0.22,0.23
 texture-member,NCLR,139,viewer,Textures,Textures,,0.13,0.14
 unknown,LZ10,504,viewer,Scripts,Scripts,,0.48,0.52
-unknown,unknown,607,no-panel,,Unknown entry: no viewer can be chosen for it.,Unknown entry,0.58,0.63
+unknown,unknown,4,viewer,Game fonts,Game fonts,,0.00,0.00
+unknown,unknown,603,no-panel,,Unknown entry: no viewer can be chosen for it.,Unknown entry,0.58,0.62
 unreferenced,unknown,7463,no-panel,,Unknown entry: no viewer can be chosen for it.,Unknown entry,7.17,7.73
