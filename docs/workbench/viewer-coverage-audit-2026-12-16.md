@@ -12,11 +12,11 @@ The same 104,031 inventory rows are counted two ways. Do not add one level to th
 
 | Accounting level | Proven | Partial | No-viewer | Total |
 | --- | ---: | ---: | ---: | ---: |
-| Family-level (one status per family) | 2 families / 1,763 rows | 17 families / 94,307 rows | 8 families / 7,961 rows | 27 families / 104,031 rows |
-| Row-level (sum of CSV `rows` by `status`) | 1,763 rows | 93,687 rows | 8,581 rows | 53 category-format rows / 104,031 rows |
+| Family-level (one status per family) | 4 families / 3,295 rows | 15 families / 92,775 rows | 8 families / 7,961 rows | 27 families / 104,031 rows |
+| Row-level (sum of CSV `rows` by `status`) | 3,295 rows | 92,155 rows | 8,581 rows | 53 category-format rows / 104,031 rows |
 
-- **Family-level counts** give each of the 27 families one status. Proven preview on real data: **2 families / 1,763 rows (1.69% of all 104,031 rows; 1.83% of 96,568 non-gap rows)** — `texture` (1,495 BTX0) and `minimap` (268 OBG). Partial: **17 families / 94,307 rows (90.65% of all 104,031 rows; 97.66% of non-gap 96,568 rows)**. No viewer: **8 families / 7,961 rows (7.65% of all 104,031 rows; 0.52% of non-gap 96,568 rows)**; this includes `unreferenced` 7,463 gap rows, which are not game assets. Non-gap denominator: 104,031 - 7,463 = 96,568 rows.
-- **Row-level counts** sum the 53 category-format CSV rows directly: proven 1,763, partial 93,687, no-viewer 8,581. The 620-row difference from family-level is **13 `script`/DAT refused rows** and **607 `unknown/unknown` rows**: those families are `partial` at family level, but those rows carry `no-viewer` in the CSV. The 607 group includes 603 named no-panel rows plus 4 `pack_lv5` fi/fd font-bank rows that route to `Game fonts` (see the v1/21 update below). Check: 94,307 - 13 - 607 = 93,687; 7,961 + 13 + 607 = 8,581. Both levels total 104,031 rows.
+- **Family-level counts** give each of the 27 families one status. Proven preview on real data: **4 families / 3,295 rows = 3.167325% of 104,031 rows; 3.412103% of 96,568 non-gap rows** (texture 1,495; minimap 268; sprite 1,526; movie 6). Partial: **15 families / 92,775 rows = 89.180148% of 104,031 rows; 96.072198% of 96,568 non-gap rows**. No viewer: **8 families / 7,961 rows = 7.652527% of 104,031 rows**; 7,463 of these are unreferenced gap rows, so the non-gap no-viewer count is **498 rows / 96,568 = 0.515699%**. Non-gap denominator: 104,031 - 7,463 = 96,568 rows.
+- **Row-level counts** sum the 53 category-format CSV rows directly: proven 3,295, partial 92,155, no-viewer 8,581. The 620-row difference from family-level is **13 `script`/DAT refused rows** and **607 `unknown/unknown` rows**: those families are `partial` at family level, but those rows carry `no-viewer` in the CSV. The 607 group includes 603 named no-panel rows plus 4 `pack_lv5` fi/fd font-bank rows that route to `Game fonts` (see the v1/21 update below). Check: 92,775 - 13 - 607 = 92,155; 7,961 + 13 + 607 = 8,581. Both levels total 104,031 rows.
 - **Inventory reconciliation (2026-12-16 QA):** all 53 CSV family-format rows match the real inventory `universal-inventory.json` category-format counts exactly; all 27 family totals match the inventory. CSV total = 104,031 rows.
 - **Merged viewer branches (2026-12-16):** `v1/15-battle-action-viewer` (1,011 rows) and `v1/16-event-script-viewer` (736 rows) moved from no-viewer to partial. Before those merges the same two levels were family-level partial 15 / no-viewer 10 and row-level partial 91,940 / no-viewer 10,328; the row-level difference remains the same 620 rows.
 
@@ -29,7 +29,7 @@ routing is still a v1/06 handoff, so no GUI view was made.
 Status rule: `proven` only when a real-data run covers the family and the viewer host exists; a partial run
 is `partial`; no reader/viewer is `no-viewer`. Synthetic suites are not evidence for coverage.
 Top-line rows count whole families by family status. The CSV keeps row-level status: inside partial
-families, `script` has 13 refused `p_50x.dat` rows and `unknown` has 607 rows marked `no-viewer` in the CSV (603 named no-panel rows plus 4 `pack_lv5` fi/fd font-bank rows routed to `Game fonts`); the CSV difference is 620 rows total. A direct CSV status sum therefore gives partial 93,687 and no-viewer
+families, `script` has 13 refused `p_50x.dat` rows and `unknown` has 607 rows marked `no-viewer` in the CSV (603 named no-panel rows plus 4 `pack_lv5` fi/fd font-bank rows routed to `Game fonts`); the CSV difference is 620 rows total. A direct CSV status sum therefore gives partial 92,155 and no-viewer
 8,581; both sums still total 104,031.
 
 ## Family matrix
@@ -38,15 +38,15 @@ families, `script` has 13 refused `p_50x.dat` rows and `unknown` has 607 rows ma
 | --- | ---: | --- | --- | --- | --- |
 | texture | 1,495 | proven | Textures tab | 2,226/2,226 `.nsbtx` read/exported, 46,146 PNG, 0 refused (2026-12-11); SelfCheck Textures PASS | All Files: 34 opened / 1,461 named refusals (1,458 review + 3 BTX0 member); 0 silent |
 | minimap | 268 | proven | Maps tab | fresh probe: 268/268 `obg-sources.csv` OBG read and `RenderMap`, 0 failed, 261 distinct PNG SHA-256; SelfCheck Maps PASS | no All Files route |
-| model | 8,822 | partial | Models tab; All Files route Models | 13,108/13,114 exported, 6 named refused; v1/21 full-row export 8,821/8,822 pass, 1 named refusal | first-frame viewer preview not measured |
+| model | 8,822 | partial | Models tab; All Files route Models | v1/21 full-row export pass: 8,821/8,822 pass, 1 named refusal (s043??01.nsbmd, source member name non-UTF-8); 8,715 distinct glTF SHA; manifest export-model-full-manifest-2026-12-16.tsv | first-frame viewer preview not measured; needs fresh exe look |
 | text | 49,041 | partial | Text tab + Gameplay typed rows | 23,214 decoded of 24,009, 795 refused; GameplayProbe: 6,451 rows, 0 refused | no family preview run; package members absent from Gameplay grid |
 | animation | 15,065 | partial | Animations tab / Models pose | 14,349 decoded + 1,724 wrapper-only, 478 refused | AnimationsPage has no frame preview |
 | package | 8,193 | partial | Packages tab / All Files nested | 8,522 decoded of 8,994, 472/351 refused; 3 real probe packages | no all-package preview proof |
 | texture-member | 5,609 | partial | Textures tab | reader exists, 1,665 image members inside `.pac` | no preview run recorded; All Files: 1 opened / 5,608 named refusals (481 review + 5,127 member format); 0 silent |
-| sprite | 1,526 | partial | Sprites tab | 2026-12-11: 1,526/1,526, 4,592 PNG; 2026-12-14: 1,441 previewed, 37 wide-v4 refused | 37 refused; no current all-row preview run; All Files: 1,410 opened / 116 named refusals (115 review + 1 ambiguous SHA-256) |
+| sprite | 1,526 | proven | Sprites tab | v1/19 full-row pass: 1,526/1,526 pass, 4,592 frame PNGs, 4,364 distinct frame SHA-256; wide-v4 approved rows included | no GUI visual review; All Files: 1,410 opened / 116 named refusals (115 review + 1 ambiguous SHA-256) |
 | collision | 1,178 | partial | Maps 3D area collision layer | fresh Test-DqixCollision PASS 48: 1,178/1,178 validated, 109,122 triangles, 158,412 cells; PNG 12,838 B + hover 13,103 B | no direct per-file route; layer only inside 3D area view |
 | map | 667 | partial | Maps 3D area view / geometry export | 3 real maps exported (B01M05/06/07); catalog 3 of 664 | Maps tab shows OBG (minimap), not BMBL; All Files: 667/667 BMBL match `.amdj` (O00 -> O00a, O01 -> O01a); 0 refused |
-| data-table | 303 | no-viewer | All Files raw/hex only | no single layout; no dedicated viewer; v1/21 text export CLI 219/303 pass, 84 named refusals, 0 fail | no dedicated viewer |
+| data-table | 303 | no-viewer | All Files raw/hex only; export CLI DqixTextExport | v1/22 text export CLI: 303 rows, 224 pass, 79 named refusals, 0 fail; 39,201 strings; manifest export-data-table-manifest-2026-12-16.tsv | No dedicated data-table viewer; 79 named refusals remain (51 itemdt, 10 itemplace2/itemdrop2, 5 mon_list, 5 mon_data, 5 enchab, 1 mon_btldata, 1 mons_info2, 1 verinfo); .nat route to Text needs v1/06 |
 | cell | 138 | partial | Cell tab (DqixNitroCellView); All Files route Cell | 138/138 decoded; fresh probe: 3 banks proved, 18 frame PNGs SHA-256, 1 refused (0 NANR) | only 3 banks frame-proven; All Files: 138/138 would-load by static `TEXTURE_2D/files.csv` join and validated pairing; 0 refused; not runtime-verified |
 | cell-animation | 108 | partial | Cell tab (DqixNitroCellView); All Files route Cell | 108/108 decoded; fresh probe 3 banks x 6 frames PNG hashes | only 3 banks frame-proven; All Files: 108/108 would-load by static `TEXTURE_2D/files.csv` join and validated pairing; 0 refused; not runtime-verified |
 | unknown | 1,111 | partial | Scripts tab for 504 `.bats`; Game fonts for 4 `pack_lv5` fi/fd banks; All Files routes Scripts | 504/504 `.bats` parsed after LZ10 wrapper decode and rendered (6,400 instructions, 0 refused); 4 fi/fd banks open Game fonts (`me` 242 / `s7` 245 glyphs); remaining 603: 338 unresolved `.bin` + 265 `.svn` leftovers | 504 `.bats` route Scripts; 4 fi/fd banks route Game fonts; 603 rows keep named no-panel `Unknown entry`; no reader for 338 `.bin` |
@@ -56,8 +56,8 @@ families, `script` has 13 refused `p_50x.dat` rows and `unknown` has 607 rows ma
 | effect-table | 107 | no-viewer | All Files raw/hex only | no reader class | no reader/viewer |
 | code | 42 | no-viewer | All Files raw/hex only | ROM platform data (overlays, images, tables) | not a previewable game asset; no viewer |
 | screen-layer | 38 | no-viewer | All Files raw/hex only | LI5 header known; body not decoded | no reader/viewer |
-| font | 25 | partial | Fonts tab / Game fonts; All Files route Fonts and Game fonts for 4 `pack_lv5` fi/fd banks | 25/25 OpenMes previews recorded (24 glyph rows + 1 valid empty `font12eventP`); MES reader headless-proved; full 539-entry font export | per-row GUI load unverified; stale `dqix-ws-nops2` checkpoint must be re-prepared |
-| movie | 6 | partial | Movies tab | 6/6 decode frame counts (7,996 frames); MP4 export recorded | meaningful in-app playback not tested on all 6 |
+| font | 25 | partial | Fonts tab / Game fonts; All Files route Fonts and Game fonts for 4 `pack_lv5` fi/fd banks | 25/25 OpenMes previews recorded (24 glyph rows + 1 valid empty `font12eventP`); v1/21 full asset export: 539 entries (537 PNG masks, 2 metadata-only), 0 mismatches | per-row GUI load unverified; stale `dqix-ws-nops2` checkpoint must be re-prepared; no GUI visual review |
+| movie | 6 | proven | Movies tab | v1/19 in-app preview 6/6 (24 frames each); v1/20 MP4 export 6/6 with decode readback | None for preview/export; no GUI visual review |
 | sound-defines | 4 | no-viewer | All Files raw/hex only | plain `#define` text, no parser | no viewer |
 | audio | 3 | partial | Audio tab | 3/3 read; bgm.sdat sequence rendered (88,931,982 B WAV, 1,356,990 ms, 8,792 voices, 17 unresolved), playback started; 726 WAV parts | only 1 of 3 rendered/played |
 | minimap-manifest | 3 | no-viewer | All Files raw/hex only | `.MBK/.MAP` coding not found | no reader/viewer |
@@ -314,7 +314,7 @@ Also hand off: update `DqixAllFilesBrowser` capability ledger counts to the curr
 
 - Base `f35dca9`; the four prepared `pack_lv5` fi/fd font-bank rows (`fi_s7.bin`, `fd_s7.bin`, `fi_me.bin`, `fd_me.bin`) now route to the existing `Game fonts` viewer. Headless proof opened all four with the expected bank (`me` 242 glyphs, `s7` 245 glyphs); a real-window look is still needed. See `docs/workbench/all-files-no-panel-audit-2026-12-16.md`.
 - Current routing totals: **88,932 viewer targets** (85.49% of all 104,031 rows; 92.09% of non-gap 96,568 rows) and **15,099 named no-panel outcomes** (14.51% of all 104,031 rows; 7.91% of non-gap 96,568 rows), across 14 viewer targets with 0 empty outcomes. Non-gap no-panel rows are 7,636 (15,099 minus the 7,463 unreferenced gap rows).
-- Reconciliation with Agent 2 coverage docs: export totals are unchanged from v1/21: font full asset 539 entries; data-table text 219/303 pass, 84 named refusals, 0 fail; model 8,821/8,822 pass, 1 named refusal. The routing, broken-association, no-panel, closeout, verification and matrix docs carry these same routing and export numbers.
+- Reconciliation with Agent 2 coverage docs (updated by v1/22): export totals are 18 families / 89,653 rows = 86.179120% any verified converted export; 9 families / 14,378 rows = 13.820880% no converted export evidence; font full asset 539 entries; data-table text 224/303 pass, 79 named refusals, 0 fail; model 8,821/8,822 pass, 1 named refusal. The routing, broken-association, no-panel, closeout, verification and matrix docs carry these same routing and export numbers.
 
 ## Time split (approximate, whole audit branch)
 
@@ -343,3 +343,12 @@ matrix CSV evidence/gap text updated. Fully supported remains texture only (1,49
 - Directive classification in `viewer-export-closeout-2026-12-16.md` section 4: Fully supported
   3 families / 3,289 rows (texture 1,495; minimap 268; sprite 1,526). The older classification
   table above is retained as the v1/17 audit snapshot.
+
+## v1/22 correction (2026-12-16)
+
+Branch `v1/22-export-refusal-review-and-gate-evidence` from `84a4144`.
+
+- Corrected the family-level and row-level measures after the v1/20 fully supported classification and the v1/22 matrix status reconciliation: 4 families / 3,295 rows proven (texture, minimap, sprite, movie); 15 families / 92,775 rows partial; 8 families / 7,961 rows no-viewer. Row-level CSV sums: proven 3,295; partial 92,155; no-viewer 8,581 (all total 104,031). Percentages above name their denominator (104,031 all rows; 96,568 non-gap rows after removing 7,463 unreferenced gap rows).
+- Corrected the non-gap no-viewer percentage: 7,961 no-viewer rows include 7,463 unreferenced gap rows, so the non-gap no-viewer count is 498 / 96,568 = 0.515699%. The old text paired 0.52% with 7,961 rows and the wrong denominator.
+- Data-table row updated after v1/22 refusal review: 303 rows, 224 pass, 79 named refusals, 0 fail; the 5 byte-identical `itemexpl` copies in `iteminfo_*.gp2` now pass. See `docs/workbench/release-gate-export-evidence-2026-12-16.md`.
+- Other evidence rows in the historical family matrix above are retained as originally recorded; the current per-format evidence and gaps are in `docs/workbench/viewer-coverage-matrix-2026-12-16.csv`.

@@ -42,10 +42,10 @@ Two fresh inventory runs gave the same inventory SHA-256 and summary SHA-256. Ru
 | Unknown resources (`UR`) | 8,574 | gaps 7,463 plus non-gap 1,111 |
 | Refused resources (`RR`) | 309 | non-container structure refusals; bytes still readable |
 | Partially discovered resources (`PDR`) | 0 | no refused container, depth stop, cycle stop or cap stop |
-| Valid source locations (`VSL`) | 104,031 | 100.000000% |
+| Valid source locations (`VSL`) | 104,031 | 100.000000% of 104,031 entries |
 | Resources without verified source location | 0 | none |
-| Unexplored ROM bytes (`UUR`) | 0 | 0.000000% of the ROM |
-| Unreferenced gap rows | 7,463 | 12,197,582 bytes, 4.543953% of the ROM; located and hashed |
+| Unexplored ROM bytes (`UUR`) | 0 | 0.000000% of 268,435,456 ROM bytes |
+| Unreferenced gap rows | 7,463 | 12,197,582 bytes, 4.543953% of 268,435,456 ROM bytes; located and hashed |
 
 ## 2. Breakdown
 
@@ -121,10 +121,10 @@ partition leaves no such span:
 
 - `UnexploredBytes = 268,435,456 - 256,237,874 - 12,197,582 = 0`
 - `UnexploredRegions = 0`
-- `UnexploredPercent = 0.000000%`
+- `UnexploredPercent = 0.000000%` (0 / 268,435,456 ROM bytes)
 
 The 7,463 **gap rows** are located, sized and hashed. They are not unexplored under the contract.
-They cover 12,197,582 bytes (4.543953% of the ROM):
+They cover 12,197,582 bytes (4.543953% of 268,435,456 ROM bytes):
 
 - 7,462 gaps are entirely `0xFF` (12,181,710 bytes).
 - 1 gap is mixed: `gap:0x00000200`, offset 512, size 15,872. It has 15,686 zero bytes, 1 `0xFF`

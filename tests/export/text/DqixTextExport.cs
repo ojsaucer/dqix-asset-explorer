@@ -370,7 +370,7 @@ public static class DqixTextExport
 
         Dictionary<string, object> summary = new Dictionary<string, object>();
         summary["SchemaVersion"] = 2;
-        summary["Method"] = "bstr head, id/offset string bank, itemexpl (id, offset) records, item_tmn 16-byte records with a name tail, itemname 16-byte records with singular/plural names, and proved stride families (actdt_a/b 60, mon_trv1/2 8, skl_art 16, strstd 8, tv 32, expadj 4, actdamage_a/b 8, actname 8, itembtlprm 44, mon_moddata 64); framed with DqixDataTables.Tagged and the existing special/stride framings; strings kept as stored.";
+        summary["Method"] = "bstr head, id/offset string bank, itemexpl (id, offset) records, item_tmn 16-byte records with a name tail, itemname 16-byte records with singular/plural names, itemexpl copies in itemexpl.gp2 and iteminfo packages, and proved stride families (actdt_a/b 60, mon_trv1/2 8, skl_art 16, strstd 8, tv 32, expadj 4, actdamage_a/b 8, actname 8, itembtlprm 44, mon_moddata 64); framed with DqixDataTables.Tagged and the existing special/stride framings; strings kept as stored.";
         summary["FileOccurrences"] = files;
         summary["FilesRead"] = read;
         summary["FilesPassed"] = read;
@@ -429,7 +429,9 @@ public static class DqixTextExport
         if (slash >= 0) container = container.Substring(slash + 1);
         byte[] d = file.Bytes;
         if (d.Length < 8 || file.Member.Length == 0) return null;
-        if (container == "itemexpl.gp2" && file.Member.StartsWith("itemexpl", StringComparison.Ordinal))
+        // itemexpl lives in itemexpl.gp2 and is also stored byte-identical inside each iteminfo_*.gp2 package.
+        // The same proved framing reads both copies; every census occurrence is exported.
+        if ((container == "itemexpl.gp2" || container.StartsWith("iteminfo_", StringComparison.Ordinal)) && file.Member.StartsWith("itemexpl", StringComparison.Ordinal))
         {
             int count = (int)(U32(d, 0) & 0xFFF);
             int baseOffset = 4 + 8 * count;
@@ -620,7 +622,7 @@ public static class DqixTextExport
     static string RefusalReason(DqixDtFile file)
     {
         string family = file.Family;
-        if (family == "itemexpl") return "duplicate itemexpl copy in iteminfo package; the canonical itemexpl.gp2 copy is exported";
+        if (family == "itemexpl") return "itemexpl framing did not close on the member bytes";
         if (family.StartsWith("itemdt", StringComparison.Ordinal)) return "no text column: numeric item table (itemdt fields raw; itemdt_def layout raw); not a string table";
         if (family == "itemplace2" || family == "itemdrop2") return "no text column: numeric item side table (value, item id word); typed export in DqixItemSideExport";
         if (family == "mon_data") return "no proved text framing: mon_data layout not proved (refused-families-2026-12-11)";
