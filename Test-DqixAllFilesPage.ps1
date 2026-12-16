@@ -1130,6 +1130,7 @@ try {
         @{ Category='script'; Format='BMED'; File='x.bmed'; Viewer='Scripts' },
         @{ Category='script'; Format='BPOS'; File='x.bpos'; Viewer='Scripts' },
         @{ Category='event-script'; Format='SB2'; File='x.stb'; Viewer='Event scripts' },
+        @{ Category='battle-action'; Format='BACT'; File='x.bact'; Viewer='Battle actions' },
         @{ Category='movie'; Format='MODS'; File='x.mods'; Viewer='Movies' },
         @{ Category='package'; Format='GPC2'; File='x.gp2'; Viewer='Packages' },
         @{ Category='package'; Format='GPC1'; File='x.gpc'; Viewer='Packages' }

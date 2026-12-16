@@ -7,9 +7,19 @@ Audit run against the real inventory:
 Reference workspace (read-only): `C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658`.
 Machine-readable per-format table: `docs/workbench/all-files-routing-audit-2026-12-16.csv` (53 category-format rows; sum 104,031).
 
+## Branch `v1/20-host-battle-and-event-viewers` routing update (2026-12-16)
+
+Base `f4d2c3f` (`v1/19-allfiles-association-fixes`). Re-ran `DqixAllFilesRoute.Route(row)` over all 104,031 inventory rows after hosting `DqixBattleActionPreviewPanel` and `DqixEventScriptPreviewPanel` in the main window and routing `battle-action` rows to `Battle actions`:
+
+- battle-action / BACT: **1,011 routed to `Battle actions`**, 0 no-panel, 0 empty outcomes.
+- event-script / SB2: **736 routed to `Event scripts`**, 0 no-panel, 0 empty outcomes.
+- New totals: **88,928 viewer targets** (85.48% of all 104,031; 92.09% of non-gap 96,568) and **15,103 named no-panel outcomes** (14.52% of all; 7.91% of non-gap).
+- The 13 script/DAT refusals and 1 sound-defines/SADL refusal keep their exact reasons.
+- Headless hosting check on the compiled desktop DLL: real battle-action and event-script rows opened in `BattleActionTab` / `EventScriptTab`; list row counts matched decoded records/instructions; both export-preview actions wrote 512x320 PNG files. Full family reader probes remain v1/15 (1,011/1,011 parsed) and v1/16 (736/736 parsed).
+
 ## Association re-run on `v1/19-allfiles-association-fixes` (2026-12-16)
 
-Routing counts on this branch are unchanged from the table below (87,917 viewer targets, 16,114 named no-panel outcomes). The real-data association audit was re-run after the texture, sprite, map and cell fixes, using the same 104,031-row inventory and read-only reference workspace:
+At v1/19, routing counts were unchanged from the v1/17 table below (87,917 viewer targets, 16,114 named no-panel outcomes). The real-data association audit was re-run after the texture, sprite, map and cell fixes, using the same 104,031-row inventory and read-only reference workspace:
 
 | Viewer target | Routed rows | Opened / matched | Named refusals | Evidence |
 | --- | ---: | ---: | ---: | --- |
@@ -32,13 +42,13 @@ Textures opened counts are canonical image matches; the 7,069 rows without a can
 
 | Outcome | Rows | % of all 104,031 | % of non-gap 96,568 |
 | --- | ---: | ---: | ---: |
-| Routed to a viewer | 87,917 | 84.50% | 91.04% |
-| Named no-panel reason | 16,114 | 15.49% | 8.96% |
+| Routed to a viewer | 88,928 | 85.48% | 92.09% |
+| Named no-panel reason | 15,103 | 14.52% | 7.91% |
 | **Total** | **104,031** | **100.00%** | **100.00%** |
 
 Measured on this branch: inventory load 6,807 ms; routing all 104,031 rows 8,231 ms (cold process, Windows PowerShell 5.1, compiled assembly). The earlier v1/16 run measured 2,251 ms load / 3,689 ms route; the difference is machine/process variance, not a code change to routing.
 
-## Viewer targets (12 viewers)
+## Viewer targets (13 viewers)
 
 | Viewer target | Rows | % of all 104,031 | % of non-gap 96,568 | Families / formats |
 | --- | ---: | ---: | ---: | --- |
@@ -50,19 +60,19 @@ Measured on this branch: inventory load 6,807 ms; routing all 104,031 rows 8,231
 | Scripts | 1,559 | 1.50% | 1.61% | script: BMDJ 755, BMMP 283, BMED 12, BPOS 5; unknown: LZ10 `.bats` 504 |
 | Sprites | 1,526 | 1.47% | 1.58% | sprite: SPR 1,526 |
 | Event scripts | 736 | 0.71% | 0.76% | event-script: SB2 736 |
+| Battle actions | 1,011 | 0.97% | 1.05% | battle-action: BACT 1,011 |
 | Cell | 246 | 0.24% | 0.25% | cell: RECN 138; cell-animation: RNAN 108 |
 | Fonts | 25 | 0.02% | 0.03% | font: MES 25 |
 | Movies | 6 | 0.01% | 0.01% | movie: MODS 6 |
 | Audio | 3 | 0.00% | 0.00% | audio: SDAT 3 |
-| **Total** | **87,917** | **84.50%** | **91.04%** | |
+| **Total** | **88,928** | **85.48%** | **92.09%** | |
 
-## Named no-panel outcomes (16,114 rows)
+## Named no-panel outcomes (15,103 rows)
 
 | Category / format | Rows | % of all 104,031 | % of non-gap 96,568 | Named reason (route) | Classification |
 | --- | ---: | ---: | ---: | --- | --- |
 | unreferenced / unknown | 7,463 | 7.17% | 0.00% | `Unknown entry: no viewer can be chosen for it.` | non-asset gap row (excluded from non-gap denominator) |
 | package / NARC | 6,049 | 5.81% | 6.26% | `No viewer for package format NARC yet.` | package row; Packages panel lists top-level `.gp2` only |
-| battle-action / BACT | 1,011 | 0.97% | 1.05% | `No viewer for battle-action entries yet.` | panel built, not hosted yet |
 | unknown / unknown | 607 | 0.58% | 0.63% | `Unknown entry: no viewer can be chosen for it.` | unresolved unknown (259 `.svn-base`, 342 `.bin`, 6 ROM loose) |
 | package / PAC | 466 | 0.45% | 0.48% | `No viewer for package format PAC yet.` | package row; no All Files route |
 | data-table / NAT | 303 | 0.29% | 0.31% | `No viewer for data table (NAT) yet.` | no reader/viewer |
@@ -76,7 +86,7 @@ Measured on this branch: inventory load 6,807 ms; routing all 104,031 rows 8,231
 | package / GPC1 | 2 | 0.00% | 0.00% | `No viewer for package format GPC1 yet.` | package row; no All Files route |
 | sound-defines / SADL | 1 | 0.00% | 0.00% | `Refused entry: <inventory ParseMessage>` | refused row; exact refusal kept |
 | rom-region / banner | 1 | 0.00% | 0.00% | `No viewer for rom-region entries yet.` | non-asset ROM banner |
-| **Total** | **16,114** | **15.49%** | **8.96%** | | |
+| **Total** | **15,103** | **14.52%** | **7.91%** | | |
 
 ## Accounting for the 620-row difference and non-asset rows
 
@@ -101,7 +111,7 @@ Measured on this branch: inventory load 6,807 ms; routing all 104,031 rows 8,231
 | collision | 1,178 | 1,178 | 0 | 1.13% | 1.22% | COL2 | viewer: Maps |
 | unknown | 1,111 | 504 | 607 | 1.07% | 1.15% | LZ10, unknown | viewer 504 / no-panel 607 |
 | script | 1,068 | 1,055 | 13 | 1.03% | 1.11% | BMDJ, BMED, BMMP, BPOS, DAT | viewer 1055 / no-panel 13 |
-| battle-action | 1,011 | 0 | 1,011 | 0.97% | 1.05% | BACT | no-panel: No viewer for battle-action entries yet. |
+| battle-action | 1,011 | 1,011 | 0 | 0.97% | 1.05% | BACT | viewer: Battle actions |
 | event-script | 736 | 736 | 0 | 0.71% | 0.76% | SB2 | viewer: Event scripts |
 | map | 667 | 667 | 0 | 0.64% | 0.69% | BMBL | viewer: Maps |
 | data-table | 303 | 0 | 303 | 0.29% | 0.31% | NAT | no-panel: No viewer for data table (NAT) yet. |
@@ -127,7 +137,7 @@ Measured on this branch: inventory load 6,807 ms; routing all 104,031 rows 8,231
 | animation | BTA0 | 1,685 | viewer | Models | 1.62% | 1.74% |
 | animation | BTP0 | 574 | viewer | Models | 0.55% | 0.59% |
 | audio | SDAT | 3 | viewer | Audio | 0.00% | 0.00% |
-| battle-action | BACT | 1,011 | no-panel | No viewer for battle-action entries yet. | 0.97% | 1.05% |
+| battle-action | BACT | 1,011 | viewer | Battle actions | 0.97% | 1.05% |
 | cell | RECN | 138 | viewer | Cell | 0.13% | 0.14% |
 | cell-animation | RNAN | 108 | viewer | Cell | 0.10% | 0.11% |
 | code | ARM7-image | 1 | no-panel | No viewer for code entries yet. | 0.00% | 0.00% |

@@ -189,7 +189,7 @@ namespace Dqix.Working
                     return None("No viewer for package format " + (String.IsNullOrEmpty(format) ? "unknown" : format) + " yet.");
                 case "data-table": return None("No viewer for data table (" + (String.IsNullOrEmpty(format) ? "NAT" : format) + ") yet.");
                 case "event-script": return Viewer("Event scripts");
-                case "battle-action":
+                case "battle-action": return Viewer("Battle actions");
                 case "code":
                 case "effect-table":
                 case "screen-layer":
