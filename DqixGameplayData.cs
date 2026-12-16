@@ -985,6 +985,32 @@ public sealed class DqixEventScriptPreview
         return preview;
     }
 
+    // Export the displayed event-script table image through the shared verified still exporter.
+    public DqixPreviewExport.StillResult ExportTableBitmap(string parent, string identity, string label, int width, int height, int maxRows, IEnumerable<string> protectedRoots)
+    {
+        if (String.IsNullOrEmpty(identity)) identity = String.IsNullOrEmpty(SourceName) ? "event-script" : SourceName;
+        if (String.IsNullOrEmpty(label)) label = identity;
+        int w = Math.Max(160, Math.Min(2048, width));
+        int h = Math.Max(80, Math.Min(2048, height));
+        DqixPreviewExport.StillRecipe recipe = new DqixPreviewExport.StillRecipe();
+        recipe.Section = "EventScripts";
+        recipe.Identity = identity;
+        recipe.Label = label;
+        recipe.CaptureMode = "content";
+        recipe.Width = w;
+        recipe.Height = h;
+        recipe.SizeMode = "current-preview";
+        recipe.BackgroundArgb = unchecked((int)0xFF181B22);
+        recipe.PreserveAlpha = false;
+        recipe.TimingProfileVersion = "inspect-v1";
+        recipe.SamplingMode = "static";
+        if (!String.IsNullOrEmpty(SourceSHA256)) recipe.SourceHashes["event-script-source-sha256"] = SourceSHA256;
+        recipe.Limitations.Add("Decoded SB2 instruction table image; section headers stay raw and opcode 0x12 stays unnamed.");
+        List<string> roots = new List<string>();
+        if (protectedRoots != null) roots.AddRange(protectedRoots);
+        return DqixPreviewExport.ExportStill(recipe, delegate { return RenderTableBitmap(w, h, maxRows); }, parent, roots);
+    }
+
     public System.Drawing.Bitmap RenderTableBitmap(int width, int height, int maxRows)
     {
         int w = Math.Max(160, Math.Min(2048, width)), h = Math.Max(80, Math.Min(2048, height));
@@ -1125,13 +1151,23 @@ public sealed class DqixEventScriptPreviewPanel : System.Windows.Forms.UserContr
             : "Refused " + preview.SourceName + ": " + preview.Reason;
     }
 
+    // Export the event-script table currently displayed by this panel. v1/06 can call this from a
+    // button or the All Files export path.
+    public DqixPreviewExport.StillResult ExportDisplayed(string parent, IEnumerable<string> protectedRoots, int width, int height)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No event script is displayed.");
+        int w = width > 0 ? width : 960;
+        int h = height > 0 ? height : 540;
+        return LastPreview.ExportTableBitmap(parent, LastPreview.SourceName, LastPreview.SourceName, w, h, MaxRows, protectedRoots);
+    }
+
     public string ControlReport()
     {
         List<string> names = new List<string>();
         foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status })
             if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
         names.Sort(StringComparer.Ordinal);
-        return String.Join(",", names.ToArray()) + "; Renderer=DqixEventScriptPreview.RenderTableBitmap; Reader=DqixEventScriptPreview.Read";
+        return String.Join(",", names.ToArray()) + "; Renderer=DqixEventScriptPreview.RenderTableBitmap; Reader=DqixEventScriptPreview.Read; Export=DqixEventScriptPreviewPanel.ExportDisplayed";
     }
 
     public static readonly string[] RequiredControls = new string[]
@@ -1156,6 +1192,96 @@ public sealed class DqixScriptInstructionView
     public int Opcode;
     public object[] Args;
     public string ArgsText;
+}
+
+// Export helpers for viewers that already render real content but have no export of their own.
+// They live here so the standalone viewer controls keep no dependency on DqixPreviewExport and
+// existing tests can still compile each control on its own. Every helper writes through the shared
+// verified still exporter: the PNG is reloaded and every pixel is compared with the preview.
+public static class DqixViewerExports
+{
+    public static DqixPreviewExport.StillResult ExportMinimap(DqixObg.Resource resource, string parent, string identity, string label, string sourceSHA256, IEnumerable<string> protectedRoots)
+    {
+        if (resource == null) throw new ArgumentNullException("resource");
+        if (String.IsNullOrEmpty(identity)) identity = "obg";
+        if (String.IsNullOrEmpty(label)) label = identity;
+        DqixPreviewExport.StillRecipe recipe = new DqixPreviewExport.StillRecipe();
+        recipe.Section = "Maps";
+        recipe.Identity = identity;
+        recipe.Label = label;
+        recipe.CaptureMode = "content";
+        recipe.Width = resource.WidthTiles * 8;
+        recipe.Height = resource.HeightTiles * 8;
+        recipe.SizeMode = "source-native";
+        recipe.BackgroundArgb = 0;
+        recipe.PreserveAlpha = true;
+        recipe.TimingProfileVersion = "inspect-v1";
+        recipe.SamplingMode = "static";
+        if (!String.IsNullOrEmpty(sourceSHA256)) recipe.SourceHashes["obg-source-sha256"] = sourceSHA256;
+        recipe.Limitations.Add("Decoded OBG mode-0 screen render; not a full area scene.");
+        List<string> roots = new List<string>();
+        if (protectedRoots != null) roots.AddRange(protectedRoots);
+        return DqixPreviewExport.ExportStill(recipe, delegate { return DqixObg.RenderMap(resource); }, parent, roots);
+    }
+
+    public static DqixPreviewExport.StillResult ExportCellFrame(DqixNitroCellView view, string parent, string identity, string label, string sourceSHA256, IEnumerable<string> protectedRoots)
+    {
+        if (view == null) throw new ArgumentNullException("view");
+        System.Drawing.Bitmap frame = view.RenderFrameBitmap();
+        if (frame == null) throw new InvalidOperationException("No cell frame is displayed: " + (view.Status ?? "empty frame"));
+        try
+        {
+            if (String.IsNullOrEmpty(identity)) identity = "cell";
+            if (String.IsNullOrEmpty(label)) label = identity;
+            DqixPreviewExport.StillRecipe recipe = new DqixPreviewExport.StillRecipe();
+            recipe.Section = "Cells";
+            recipe.Identity = identity;
+            recipe.Label = label;
+            recipe.CaptureMode = "content";
+            recipe.Width = frame.Width;
+            recipe.Height = frame.Height;
+            recipe.SizeMode = "source-native";
+            recipe.BackgroundArgb = 0;
+            recipe.PreserveAlpha = true;
+            recipe.TimingProfileVersion = "inspect-v1";
+            recipe.SamplingMode = "static";
+            if (!String.IsNullOrEmpty(sourceSHA256)) recipe.SourceHashes["cell-source-sha256"] = sourceSHA256;
+            recipe.Limitations.Add("Decoded single-cell frame; multi-cell (NMCR) sequences are refused.");
+            List<string> roots = new List<string>();
+            if (protectedRoots != null) roots.AddRange(protectedRoots);
+            return DqixPreviewExport.ExportStill(recipe, delegate { return new System.Drawing.Bitmap(frame); }, parent, roots);
+        }
+        finally { frame.Dispose(); }
+    }
+
+    public static DqixPreviewExport.StillResult ExportCollision(DqixCollisionView view, string parent, string identity, string label, string sourceSHA256, IEnumerable<string> protectedRoots, int width, int height)
+    {
+        if (view == null) throw new ArgumentNullException("view");
+        if (view.Collision == null) throw new InvalidOperationException("No collision area is loaded.");
+        if (!view.ShowCollision) throw new InvalidOperationException("The collision layer is hidden.");
+        if (view.Collision.Triangles.Count == 0) throw new InvalidOperationException("The collision area has no triangles to draw.");
+        int w = width > 0 ? width : Math.Max(1, view.Width);
+        int h = height > 0 ? height : Math.Max(1, view.Height);
+        if (String.IsNullOrEmpty(identity)) identity = "collision";
+        if (String.IsNullOrEmpty(label)) label = identity;
+        DqixPreviewExport.StillRecipe recipe = new DqixPreviewExport.StillRecipe();
+        recipe.Section = "Collision";
+        recipe.Identity = identity;
+        recipe.Label = label;
+        recipe.CaptureMode = "visible-view";
+        recipe.Width = w;
+        recipe.Height = h;
+        recipe.SizeMode = "current-preview";
+        recipe.BackgroundArgb = view.BackColor.ToArgb();
+        recipe.PreserveAlpha = false;
+        recipe.TimingProfileVersion = "inspect-v1";
+        recipe.SamplingMode = "static";
+        if (!String.IsNullOrEmpty(sourceSHA256)) recipe.SourceHashes["collision-source-sha256"] = sourceSHA256;
+        recipe.Limitations.Add("Isometric wireframe view of the decoded collision surface; not a textured area render.");
+        List<string> roots = new List<string>();
+        if (protectedRoots != null) roots.AddRange(protectedRoots);
+        return DqixPreviewExport.ExportStill(recipe, delegate { return view.RenderToBitmap(w, h); }, parent, roots);
+    }
 }
 
 // Preview reader for the tagged script data tables. It uses DqixAreaScenes.ReadScript, the reader
@@ -1294,6 +1420,33 @@ public sealed class DqixScriptPreview
             + DecodedLength + " B. Opcode meanings are not proved; strings are shown as stored.";
     }
 
+    // Export the displayed table image through the shared verified still exporter. The PNG is
+    // reloaded and every pixel is compared with the bitmap rendered from this decoded script.
+    public DqixPreviewExport.StillResult ExportTableBitmap(string parent, string identity, string label, int width, int height, int maxRows, IEnumerable<string> protectedRoots)
+    {
+        if (String.IsNullOrEmpty(identity)) identity = String.IsNullOrEmpty(SourceName) ? "script" : SourceName;
+        if (String.IsNullOrEmpty(label)) label = identity;
+        int w = Math.Max(160, Math.Min(2048, width));
+        int h = Math.Max(80, Math.Min(2048, height));
+        DqixPreviewExport.StillRecipe recipe = new DqixPreviewExport.StillRecipe();
+        recipe.Section = "Scripts";
+        recipe.Identity = identity;
+        recipe.Label = label;
+        recipe.CaptureMode = "content";
+        recipe.Width = w;
+        recipe.Height = h;
+        recipe.SizeMode = "current-preview";
+        recipe.BackgroundArgb = unchecked((int)0xFF181B22);
+        recipe.PreserveAlpha = false;
+        recipe.TimingProfileVersion = "inspect-v1";
+        recipe.SamplingMode = "static";
+        if (!String.IsNullOrEmpty(SourceSHA256)) recipe.SourceHashes["script-source-sha256"] = SourceSHA256;
+        recipe.Limitations.Add("Decoded instruction table image; opcode meanings are not proved.");
+        List<string> roots = new List<string>();
+        if (protectedRoots != null) roots.AddRange(protectedRoots);
+        return DqixPreviewExport.ExportStill(recipe, delegate { return RenderTableBitmap(w, h, maxRows); }, parent, roots);
+    }
+
     // A real table image of the decoded instructions, for the panel and for headless proof on the
     // reference workspace. Refused input draws its refusal text instead of an invented table.
     public System.Drawing.Bitmap RenderTableBitmap(int width, int height, int maxRows)
@@ -1430,13 +1583,23 @@ public sealed class DqixScriptPreviewPanel : System.Windows.Forms.UserControl
             : "Refused " + preview.SourceName + ": " + preview.Reason;
     }
 
+    // Export the script table currently displayed by this panel. The caller supplies the destination
+    // parent and protected roots; the panel renders the same decoded preview it shows.
+    public DqixPreviewExport.StillResult ExportDisplayed(string parent, IEnumerable<string> protectedRoots, int width, int height)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No script table is displayed.");
+        int w = width > 0 ? width : 960;
+        int h = height > 0 ? height : 540;
+        return LastPreview.ExportTableBitmap(parent, LastPreview.SourceName, LastPreview.SourceName, w, h, MaxRows, protectedRoots);
+    }
+
     public string ControlReport()
     {
         List<string> names = new List<string>();
         foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status })
             if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
         names.Sort(StringComparer.Ordinal);
-        return String.Join(",", names.ToArray()) + "; Renderer=DqixScriptPreview.RenderTableBitmap; Reader=DqixAreaScenes.ReadScript";
+        return String.Join(",", names.ToArray()) + "; Renderer=DqixScriptPreview.RenderTableBitmap; Reader=DqixAreaScenes.ReadScript; Export=DqixScriptPreviewPanel.ExportDisplayed";
     }
 
     public static readonly string[] RequiredControls = new string[]
@@ -1686,6 +1849,32 @@ public sealed class DqixBattleActionPreview
         return text + " Tag meanings are not proved; strings are shown as stored.";
     }
 
+    // Export the displayed battle-action table image through the shared verified still exporter.
+    public DqixPreviewExport.StillResult ExportTableBitmap(string parent, string identity, string label, int width, int height, int maxRows, IEnumerable<string> protectedRoots)
+    {
+        if (String.IsNullOrEmpty(identity)) identity = String.IsNullOrEmpty(SourceName) ? "battle-action" : SourceName;
+        if (String.IsNullOrEmpty(label)) label = identity;
+        int w = Math.Max(160, Math.Min(2048, width));
+        int h = Math.Max(80, Math.Min(2048, height));
+        DqixPreviewExport.StillRecipe recipe = new DqixPreviewExport.StillRecipe();
+        recipe.Section = "BattleActions";
+        recipe.Identity = identity;
+        recipe.Label = label;
+        recipe.CaptureMode = "content";
+        recipe.Width = w;
+        recipe.Height = h;
+        recipe.SizeMode = "current-preview";
+        recipe.BackgroundArgb = unchecked((int)0xFF181B22);
+        recipe.PreserveAlpha = false;
+        recipe.TimingProfileVersion = "inspect-v1";
+        recipe.SamplingMode = "static";
+        if (!String.IsNullOrEmpty(SourceSHA256)) recipe.SourceHashes["battle-action-source-sha256"] = SourceSHA256;
+        recipe.Limitations.Add("Decoded battle-action record table image; tag meanings are not proved.");
+        List<string> roots = new List<string>();
+        if (protectedRoots != null) roots.AddRange(protectedRoots);
+        return DqixPreviewExport.ExportStill(recipe, delegate { return RenderTableBitmap(w, h, maxRows); }, parent, roots);
+    }
+
     public System.Drawing.Bitmap RenderTableBitmap(int width, int height, int maxRows)
     {
         int w = Math.Max(160, Math.Min(2048, width)), h = Math.Max(80, Math.Min(2048, height));
@@ -1827,13 +2016,23 @@ public sealed class DqixBattleActionPreviewPanel : System.Windows.Forms.UserCont
             : "Refused " + preview.SourceName + ": " + preview.Reason;
     }
 
+    // Export the battle-action table currently displayed by this panel. v1/06 can call this from a
+    // button or the All Files export path.
+    public DqixPreviewExport.StillResult ExportDisplayed(string parent, IEnumerable<string> protectedRoots, int width, int height)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No battle-action script is displayed.");
+        int w = width > 0 ? width : 960;
+        int h = height > 0 ? height : 540;
+        return LastPreview.ExportTableBitmap(parent, LastPreview.SourceName, LastPreview.SourceName, w, h, MaxRows, protectedRoots);
+    }
+
     public string ControlReport()
     {
         List<string> names = new List<string>();
         foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status })
             if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
         names.Sort(StringComparer.Ordinal);
-        return String.Join(",", names.ToArray()) + "; Renderer=DqixBattleActionPreview.RenderTableBitmap; Reader=DqixBattleActionPreview.Read";
+        return String.Join(",", names.ToArray()) + "; Renderer=DqixBattleActionPreview.RenderTableBitmap; Reader=DqixBattleActionPreview.Read; Export=DqixBattleActionPreviewPanel.ExportDisplayed";
     }
 
     public static readonly string[] RequiredControls = new string[]

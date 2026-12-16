@@ -102,11 +102,15 @@ public static class DqixPreviewExport
                     string pngName = "preview.png";
                     string pngPath = Path.Combine(output, pngName);
                     toSave.Save(pngPath, ImageFormat.Png);
-                    // Reload to verify.
+                    // Reload to verify dimensions and every pixel against the bitmap that was saved.
                     using (var reloaded = new Bitmap(pngPath))
                     {
                         if (reloaded.Width != width || reloaded.Height != height)
                             throw new IOException("Preview PNG reload dimension mismatch.");
+                        for (int y = 0; y < height; y++)
+                            for (int x = 0; x < width; x++)
+                                if (reloaded.GetPixel(x, y).ToArgb() != toSave.GetPixel(x, y).ToArgb())
+                                    throw new IOException("Preview PNG reload pixel mismatch at " + x + "," + y + ".");
                     }
                     string pngHash = HashFile(pngPath);
                     string sidecar = BuildSidecar(recipe, width, height, pngName, pngHash);
