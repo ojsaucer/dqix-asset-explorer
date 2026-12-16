@@ -23,10 +23,10 @@ records evidence; it does not certify a release. `docs/release/STATUS.md` and
 | Pipeline | `3205338495` on canonical `release/v1.0-integration` |
 | Release tag identity (Jay's decision, 2026-12-16) | Jay's words: "tag maps to the build I already checked". The release tag (not created yet) will point at canonical head `69a9549a91cfedb4e297d36eb94a8aee6f6036d1` or a later docs-only head with the same product code as `6b50b5e5dd60`. The accepted build is this exe (`DQIXAssetExplorer-6b50b5e5dd60.exe`, SHA-256 `009f95a5...7c76`). Pipeline `3205438347` on `69a9549` packed `C:\ci\artifacts\DQIXAssetExplorer-69a9549a91cf.exe`, 299,869,014 bytes, SHA-256 `ede5cc538048ab7636298b99fdb208e3366fb3250e709f4725783e7eafebe022`: same size and product code, different only by the embedded commit name. Jay did not re-check the `69a9549a91cf` exe by hand |
 | Runner | Windows runner `dqix-windows-jay-pc`, host `JAY` |
-| Previous portable exe | `C:\ci\artifacts\DQIXAssetExplorer-4aeaaaf46111.exe`, 299,844,438 bytes, SHA-256 `63c0f0d624e175e382ab39331d55a265d0681cb173bcab8c614870d673af325e`, pipeline `3204991739`; Jay manually passed the map selector on it and the one authorized clean room ran on it (headless steps 0-7 and 9 passed; step 8 NOT TESTED). The 13-step GUI checklist was passed on `178ddad67bda` only. |
-| Manual acceptance on this exe | Jay ran this exact exe himself on his own PC on 2026-12-15 19:52 (America/Denver) and reported "it works correctly", then "yes" that he checked all four items: (1) All Files shows the missing-inventory message and the "Build inventory..." button on a workspace with no inventory; (2) batch extract shows a progress bar and Cancel works; (3) the 31 new `.dat` map links show in the 2D to 3D map selector; (4) all 13 steps of the GUI acceptance checklist pass on this build. Scope: those four items only. Not Certified; `accept:release` did not run. No clean-room run on this exe; see [clean-room-2026-12-16.md](clean-room-2026-12-16.md) for the previous exe (headless steps 0-7 and 9 pass; step 8 on-screen NOT TESTED). |
+| Previous portable exe | `C:\ci\artifacts\DQIXAssetExplorer-4aeaaaf46111.exe`, 299,844,438 bytes, SHA-256 `63c0f0d624e175e382ab39331d55a265d0681cb173bcab8c614870d673af325e`, pipeline `3204991739`; Jay manually passed the map selector on it and the first clean room ran on it (headless steps 0-7 and 9 passed; step 8 NOT TESTED). The 13-step GUI checklist was passed on `178ddad67bda` only. |
+| Manual acceptance on this exe | Jay ran this exact exe himself on his own PC on 2026-12-15 19:52 (America/Denver) and reported "it works correctly", then "yes" that he checked all four items: (1) All Files shows the missing-inventory message and the "Build inventory..." button on a workspace with no inventory; (2) batch extract shows a progress bar and Cancel works; (3) the 31 new `.dat` map links show in the 2D to 3D map selector; (4) all 13 steps of the GUI acceptance checklist pass on this build. Scope: those four items only. Not Certified; `accept:release` did not run. Headless clean-room run on this exe from fresh root `C:\Users\johnn\Desktop\v1-acceptance\cleanroom-6b50b5e-2026-12-15`: steps 0-7 and 9 pass; step 8 on-screen NOT TESTED; see [clean-room-6b50b5e-2026-12-15.md](clean-room-6b50b5e-2026-12-15.md). Previous `4aeaaaf46111` result in [clean-room-2026-12-16.md](clean-room-2026-12-16.md). |
 | Map selector coverage | Latest head `6b50b5e`: `.dat` map-code loader links (`ba58aba`, opcodes `0x68`/`0x67`) add 31 proven links, giving 450 of 669 3D maps linked and 219 unlinked. Previous `4aeaaaf` coverage was 419 linked / 250 unlinked (417 direct `.bmmp` refs plus world fixed pair `O00a`/`O00b` via `O00M0001`). Single supported match auto-selects; several matches ask the user to choose. Jay manually confirmed the 31 new links show in the selector on `6b50b5e5dd60` on 2026-12-15 19:52; his earlier "Working perfectly!" acceptance was on `4aeaaaf` before those links. |
-| F1 real-ROM fresh prep | Proved on `e0faa896b350` (same preparation code): `Test-DqixFreshPreparationCounts.ps1` passed on a new workspace; `Complete: True`, 12 executed stages, checkpoint `validated` and `ArtifactValidated: true`, 16,026 assets, 21,042 occurrences, 21,171 candidate rows, 12,520 review rows, 21,127 images, 0 missing-tool rows, pinned apicula in `Runtime\tools`. Clean room on the `4aeaaaf46111` exe passed headless preparation on a fresh root: 16,026 assets / 21,042 occurrences, 0 missing-tool rows, 104,031 inventory entries, normalized inventory SHA-256 `7087e312...d4802`; see [clean-room-2026-12-16.md](clean-room-2026-12-16.md). |
+| F1 real-ROM fresh prep | Proved on `e0faa896b350` (same preparation code): `Test-DqixFreshPreparationCounts.ps1` passed on a new workspace; `Complete: True`, 12 executed stages, checkpoint `validated` and `ArtifactValidated: true`, 16,026 assets, 21,042 occurrences, 21,171 candidate rows, 12,520 review rows, 21,127 images, 0 missing-tool rows, pinned apicula in `Runtime\tools`. Clean room on the `4aeaaaf46111` exe passed headless preparation on a fresh root: 16,026 assets / 21,042 occurrences, 0 missing-tool rows, 104,031 inventory entries, normalized inventory SHA-256 `7087e312...d4802`; clean room on `6b50b5e5dd60` also passed fresh preparation (2,409,247 ms, 12 executed stages, 16,026 / 21,042, 104,031 inventory entries, 0 missing-tool rows, normalized inventory SHA-256 `7087e312...d4802`; see [clean-room-6b50b5e-2026-12-15.md](clean-room-6b50b5e-2026-12-15.md)). |
 
 ### Pipeline `3205338495` jobs
 
@@ -123,14 +123,19 @@ the successful package job.
 - F1 fresh-workspace real-ROM check `Test-DqixFreshPreparationCounts.ps1` passed on the
   `e0faa896b350` exe with 16,026 assets / 21,042 occurrences and zero missing-tool rows; that
   code is included in `6b50b5e5dd60` (and `4aeaaaf46111`).
-- Clean room on `4aeaaaf46111` (fresh root `cleanroom-2026-12-16-agent4`): preparation exit 0,
-  12 executed stages, checkpoint validated (16,026 assets / 21,042 occurrences), inventory
-  104,031 entries and normalized canonical SHA-256 `7087e312...d4802`; validate and selfcheck
-  exit 0; PerformanceProbe exit 0 (three window metrics not measured); MovieBatch 6 of 6 with
-  reference hashes; MoviePlay 1196 frames in 102.459 s; isolation pass; step 8 NOT TESTED.
-  Local ROM-free gate on canonical `a2a8f91` passed 139 suites with 0 failures and 14 skip
-  reports from 13 suites, exit 0 (933,337 ms). This clean-room result is for `4aeaaaf46111`
-  only; no clean-room run was made on `6b50b5e5dd60`. Full result:
+- Clean room on `6b50b5e5dd60` (fresh root `cleanroom-6b50b5e-2026-12-15`): preparation exit 0,
+  2,409,247 ms (40.15 min), 12 executed stages, checkpoint validated (16,026 assets / 21,042
+  occurrences), inventory 104,031 entries and normalized canonical SHA-256 `7087e312...d4802`;
+  0 missing-tool rows; validate and selfcheck exit 0; PerformanceProbe exit 0 (three window
+  metrics not measured); MovieBatch 6 of 6 with reference hashes, 0 staging leftovers; MoviePlay
+  1196 frames in 102.575 s; AllFilesPage real-data 162 checks and synthetic 160 checks; map
+  probe 17/17 (450 linked / 219 unlinked, 31 new `.dat` links); everything suite 50 checks,
+  0 failed; isolation 15/15; step 8 NOT TESTED. Full result:
+  [clean-room-6b50b5e-2026-12-15.md](clean-room-6b50b5e-2026-12-15.md).
+- Earlier clean room on `4aeaaaf46111` (fresh root `cleanroom-2026-12-16-agent4`): headless
+  steps 0-7 and 9 passed; step 8 NOT TESTED; MoviePlay 1196 frames in 102.459 s; map probe
+  11/11. Local ROM-free gate on canonical `a2a8f91` passed 139 suites with 0 failures and 14 skip
+  reports from 13 suites, exit 0 (933,337 ms). Full result:
   [clean-room-2026-12-16.md](clean-room-2026-12-16.md).
 - Pipeline `3204991739` did not schedule `docs:check` because `4aeaaaf` changes no docs file;
   local `ci/Run-DqixPipeline.ps1 -Stage docs` passed on its records commit. Latest pipeline
