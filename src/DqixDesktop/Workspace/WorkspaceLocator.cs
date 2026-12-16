@@ -37,8 +37,10 @@ namespace Dqix.Working
         public static string ProcessFolder()
         {
             string path = null;
+#if NET5_0_OR_GREATER
             try { path = Environment.ProcessPath; }
             catch (Exception) { }
+#endif
             if (String.IsNullOrEmpty(path))
             {
                 try
@@ -81,7 +83,13 @@ namespace Dqix.Working
         /// </summary>
         public static string ReadSavedWorkspace(string codeDirectory)
         {
-            string recorded = ReadRecord(UserDataFolder());
+            return ReadSavedWorkspace(codeDirectory, UserDataFolder());
+        }
+
+        /// <summary>The same read with an explicit user-data folder, so a test never reads a real user's record.</summary>
+        public static string ReadSavedWorkspace(string codeDirectory, string userDataFolder)
+        {
+            string recorded = ReadRecord(userDataFolder);
             if (!String.IsNullOrEmpty(recorded)) return recorded;
             return ReadRecord(codeDirectory);
         }
@@ -142,6 +150,12 @@ namespace Dqix.Working
 
         public static WorkspaceResolution Resolve(string workspace, string codeDirectory)
         {
+            return Resolve(workspace, codeDirectory, UserDataFolder());
+        }
+
+        /// <summary>The same resolve with an explicit user-data folder, so a test never reads a real user's record.</summary>
+        public static WorkspaceResolution Resolve(string workspace, string codeDirectory, string userDataFolder)
+        {
             string code = Path.GetFullPath(codeDirectory ?? AppDomain.CurrentDomain.BaseDirectory);
             string portable = code;
             string fallback = Path.Combine(code, ReservedDataFolder);
@@ -175,7 +189,7 @@ namespace Dqix.Working
             {
                 // The workspace a person chose last time, from the app user-data folder or an older
                 // record beside the program.
-                string recorded = ReadSavedWorkspace(code);
+                string recorded = ReadSavedWorkspace(code, userDataFolder);
                 if (!String.IsNullOrEmpty(recorded)) { chosen = recorded; source = "record"; }
             }
             if (String.IsNullOrEmpty(chosen) && Directory.Exists(fallback)) { chosen = fallback; source = "DQIX_DATA"; }

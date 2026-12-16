@@ -146,9 +146,11 @@ With `-Workspace`, no settings or state file is written beside the exe. The
 folder-picker choice is kept in the app user-data folder, never beside the
 exe (section 3). Exports go only to a folder you choose in the export dialog;
 the workspace's own `Exports` folder is allowed, while the workspace, app
-folder and prepared builds are refused. When `-RomPath` names the ROM, the
-exact ROM file is refused too; the ROM's containing folder is not refused
-unless it is inside another protected root (audit R3, open decision).
+folder and prepared builds are refused. When `-RomPath` or `-Prepare` names
+the ROM, the exact ROM file is refused too, and so is the ROM's parent folder
+as an export destination (including folders inside it). Other folders on the
+same drive remain allowed unless they are inside another protected root
+(audit R3, decision implemented).
 
 ## 6. What to expect on first launch
 

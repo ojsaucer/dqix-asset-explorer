@@ -17,10 +17,12 @@ source-level UX audit and the runnable checklist/runner:
 - [v1-0-acceptance-checklist-2026-12-16-agent4.md](v1-0-acceptance-checklist-2026-12-16-agent4.md) (A4-01..A4-38 split and exact commands)
 - `tests/workbench/Invoke-DqixAcceptance.ps1` (headless runner; not in `tests/registry.json` or the gate)
 
-Second pass on the same branch closes R1, R2, R4 and R5, records R6 (All
-Files default) as intended per Jay, and leaves R3 (ROM containing-folder
-export destination) open for Master/Jay to decide. Release compile with the
-pinned SDK `10.0.405` passes with 0 errors; no exe build yet.
+The second pass (`d2c82bc`) on the same branch closes R1, R2, R4 and R5 and
+records R6 (All Files default) as intended per Jay. The third pass implements
+the R3 decision (protect the ROM's parent folder and the exact ROM when named
+by `-RomPath` or `-Prepare`) and adds permanent regression tests for R1-R5.
+Release compile with the pinned SDK `10.0.405` passes with 0 errors; no exe
+build yet.
 
 ## 1. What needs a fresh build from Master
 
@@ -135,7 +137,7 @@ Do not promote a headless result to manual acceptance.
 | ID | Check | Pass criteria |
 | --- | --- | --- |
 | A4-23 | User-selected destination only | Every export (All Files single/batch, texture/sprite/font/model/map/audio/movie/GLTF/text/research) writes only under the folder the user selects; status names the destination and result; no file appears beside the exe, on Desktop/Documents, in system `%TEMP%` or in `%LOCALAPPDATA%` except the documented `%LOCALAPPDATA%\DQIXAssetExplorer\workspace.json` picker record, diagnostics and self-test fallback; stale basket partials are swept on the next export attempt for that destination |
-| A4-24 | Protected-location refusal | Attempt exports into the ROM folder, prepared data workspace/build, application folder and a prepared build (with `-RomPath <rom>` so the exact ROM is registered); workspace/build/app folders are refused with protected-location wording naming the path; the exact ROM file is refused; the ROM's containing folder is allowed when outside other protected roots (R3 open; Master/Jay decision; record observed result and do not mark folder refusal PASS unless decided) |
+| A4-24 | Protected-location refusal | Attempt exports into the ROM folder, prepared data workspace/build, application folder and a prepared build, launching with `-RomPath <rom>` and separately with `-Prepare <rom>`; workspace/build/app folders are refused with protected-location wording naming the path; the exact ROM file is refused; the ROM's parent folder (and destinations below it) is refused when the ROM is named by either argument; another folder on the same drive remains allowed unless inside another protected root (R3 decision implemented) |
 | A4-25 | Existing destination refusal | Export once into an empty folder, then export again into the same folder and attempt to write a duplicate filename; refusal says the folder/file already holds content and no overwrite occurs; hash and timestamp of the first file stay unchanged; sentinel file is untouched |
 | A4-26 | Single and batch All Files extraction | Single row writes one file with matching size/SHA-256 and success status; batch writes rows under relative paths plus `extraction-manifest.txt` with one line per written file and hash/resource id; duplicate basenames do not overwrite; >500 rows is refused with the limit |
 | A4-27 | Export cleanup and feedback | On cancel/failure, partial staging folders/files inside the destination are removed appropriately (or documented `INCOMPLETE.txt`/manifest remains honest); no staging leftovers remain after success; progress/status reports success/failure counts and hash verification |
@@ -209,12 +211,14 @@ Fixed on this branch (audit section 1 has exact lines and checks):
 - F9 (R4): both viewer preferences (`DarkMode`, `MapAreaAutoSelect`) are saved
   in `workspace.json` `Preferences` when the contract exists; legacy
   `viewer-preferences.json` is still read and written only as fallback.
+- F10 (R3): the ROM file and its parent folder are protected through
+  `DqixExportRules.ProtectRom` when the ROM is named by `-RomPath` or
+  `-Prepare`; other folders on the same drive stay allowed. Permanent tests
+  cover the rule and the startup wiring.
 
-Open UX defect (do not mark PASS until Master/Jay decide):
-
-| ID | Issue | Files / lines | Relevant checks |
-| --- | --- | --- | --- |
-| R3 | Only the exact ROM file is protected (and only when `-RomPath` is passed); the ROM's containing folder can be an export destination if it is outside the other protected roots. Code not changed. Audit section 2 gives exact behavior and safe options (protect ROM parent folder, refuse destination ancestors of ROM, or document exact-file-only and pass `-RomPath`). | `Program.cs:3971-3982`; `DqixExportRules.cs:25-39, 59-95, 566`; `DqixResourceAccess.cs:143-156` | A4-24 |
+No open UX defect remains from this audit. R3 is implemented as decided:
+the ROM's parent folder is refused as an export destination, the exact ROM
+stays refused, and other folders on the same drive remain usable.
 
 R6 is intended, not a defect: Jay directed All Files as the default tab going
 forward, so every launch opens All Files even with a saved layout; record this
@@ -255,6 +259,8 @@ the tests, plan and product copy are changed together.
   `C:\Users\johnn\AppData\Local\dotnet10\dotnet.exe build src/DqixDesktop/DqixDesktop.csproj -c Release`
   (SDK `10.0.405`): Build succeeded, 0 errors, 11 pre-existing warnings. Re-run
   after the `JsonException` refusal fix: succeeded, 0 errors, 11 warnings.
+  Re-run after the R3 parent-folder protection and testability changes:
+  succeeded, 0 errors, 11 warnings.
 - First-pass checks: `Test-DqixExportDestination.ps1` PASS (24);
   `Test-DqixAllFilesPage.ps1` PASS (305); docs stage PASS (372 tracked
   markdown files); `Invoke-DqixAcceptance.ps1` parser syntax check PASS (not
@@ -283,20 +289,40 @@ the tests, plan and product copy are changed together.
   - `Test-DqixNavigation.ps1`: FAIL before exercising changed code because the
     real checkpoint under `DQIX_DATA/...` is absent on this checkout;
     recorded as an environment failure, not a pass.
-- Not directly run: R1 folder-picker UI and windowed R5 dialog (need a
-  window click/observer; no GUI interaction made); R1 locator methods passed
-  the temporary .NET 10 harness and R5 headless behavior ran with the compiled
-  Release exe. `Test-DqixWorkspaceContract.ps1`'s real-workspace section was not run
-  because its default reads a workspace outside this worktree; the new contract
-  methods were tested on temporary workspaces instead.
+- Third-pass R3 and permanent regression checks:
+  - `Test-DqixExportDestination.ps1`: PASS, 33 checks (was 24; +9 R3 rules and
+    `ProtectExports` wiring).
+  - `tests/v1-01/Test-DqixExportBasket.ps1`: PASS, 99 checks (was 90; +9 R2
+    retry-sweep checks).
+  - `tests/v1-01/Test-DqixWorkspaceContract.ps1`: PASS, 99 checks (was 73; +26
+    R1 record/fallback and R4 `Preferences` checks; real workspace section ran
+    read-only).
+  - `Test-DqixExportSafety.ps1`: PASS, 22 assertions (unchanged).
+  - `Test-DqixAllFilesPage.ps1`: PASS, 305 checks (unchanged).
+  - `Test-DqixDarkMode.ps1`: PASS, 33 assertions (unchanged).
+  - `Test-DqixMapAreaAutoSelect.ps1`: PASS, 25 assertions (unchanged).
+  - `tests/qa/Check-DqixRefusalWording.ps1` against the compiled Release exe
+    and synthetic model: PASS, 5 of 5 cases (F-05a, F-05b, F-07, R5a missing
+    workspace, R5b corrupt checkpoint).
+  - Docs stage: PASS (372 tracked markdown files).
+- Permanent test placement: R2 in `Test-DqixExportBasket.ps1`; R3 in
+  `Test-DqixExportDestination.ps1`; R1 and R4 contract/locator checks in
+  `Test-DqixWorkspaceContract.ps1`; R5 headless refusal cases in
+  `tests/qa/DqixRefusalCases.ps1` (run by `Check-DqixRefusalWording.ps1`, with
+  the existing A4-03 runner check).
+- Still only ad-hoc or not run: R1 folder-picker UI and the windowed R5 dialog
+  need a window click/observer and were not observed; the earlier ad-hoc
+  Release exe headless check remains historical evidence. Still needs the fresh
+  portable exe and Jay's screen: A4-03 windowed refusal, A4-24 on-screen
+  protected-destination attempts (including the ROM parent folder), the other
+  on-screen checklist items, and the full acceptance runner.
 - No clean-environment run, no portable-exe package, no GUI run, no
   `accept:release`, no tag move.
 
 ## 6. Exact next action
 
-1. Master/Jay decide the R3 option (protect ROM parent folder, refuse
-   destination ancestors of the ROM, or keep exact-file-only and document it)
-   and choose the final target commit after Agent 1's merges.
+1. Choose the final target commit after Agent 1's merges; R3 is now decided and
+   implemented on this branch.
 2. Authorize one fresh self-contained portable exe build from that commit (tag
    or manual `package:portable` run), with receipt/pipeline ID recorded; the
    branch already passes the pinned SDK Release compile.

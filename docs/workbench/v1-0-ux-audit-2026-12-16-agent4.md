@@ -2,11 +2,13 @@
 
 Status: source review on branch `v1/18-ux-audit-and-acceptance-ready` from
 canonical `add919b5bcd68ae4545c72757e74419bd6472402`. The first pass is commit
-`086a107`; the second pass closes R1, R2, R4 and R5, records R6 as intended
-per Jay, and leaves R3 open for Master/Jay to decide. No exe was built or
-packaged, no GUI was opened, no `accept:release` was run, and Jay's desktop,
-accepted workspace and ROM were not touched. Line numbers refer to this branch
-after the second-pass edits.
+`086a107`; the second pass `d2c82bc` closes R1, R2, R4 and R5 and records R6
+as intended per Jay; the third pass implements the R3 decision (protect the
+ROM's parent folder and the exact ROM when the ROM is named by `-RomPath` or
+`-Prepare`) and adds permanent regression tests for R1-R5. No exe was built
+or packaged, no GUI was opened, no `accept:release` was run, and Jay's
+desktop, accepted workspace and ROM were not modified. Line numbers refer to
+this branch after the third-pass edits.
 
 Release compile verified with the pinned .NET 10 SDK at
 `C:\Users\johnn\AppData\Local\dotnet10\dotnet.exe` (SDK `10.0.405`):
@@ -23,72 +25,40 @@ Release compile verified with the pinned .NET 10 SDK at
 | F3 | The self-test map-export step created `%TEMP%\dqix-selftest-map-export-<8hex>` (or the LocalAppData fallback), recorded its files, and never removed it. | `src/DqixDesktop/DqixTextureViewer.cs:4133-4168` (`MapExportSteps`) | The folder is deleted after the file list is captured; the self-test detail says `cleanup: removed after capture` or names any leftover. |
 | F4 | Missing workspace, corrupt checkpoint/JSON or an IO error in shell modes threw out of `Run` and printed a stack trace with exit 1. The first pass missed `System.Text.Json.JsonException`, so malformed checkpoint JSON still fell through to the generic trace path. | `src/DqixDesktop/Program.cs:389-414` (`MainCore` catch), `:35-62` (`RefusalSentence`), `:64-92` (`SayRefusal` / `WriteRefusalFile`) | Headless `Refusal`, privacy refusal, `InvalidOperationException`, `IOException`, `UnauthorizedAccessException`, `InvalidDataException` and `System.Text.Json.JsonException` now print one plain sentence and exit 2. The stack detail goes only to workspace `Diagnostics\refusal.txt` when a workspace is configured. Verified against the compiled Release exe with missing workspace and corrupt JSON checkpoint: exit 2, plain sentence, no stack, `refusal.txt` written. |
 | F5 | The no-workspace message claimed the app "never writes to AppData or to the system TEMP folder", while the documented fatal fallback writes `%LOCALAPPDATA%\DQIXAssetExplorer\Diagnostics\startup-error.txt` when no workspace exists. | `src/DqixDesktop/Program.cs:866-880` (`Open`); fallback `:143-172` (`Fatal`) | The sentence now says data stays in the workspace and names the documented `%LOCALAPPDATA%\DQIXAssetExplorer` record/crash-log folder. |
-| F6 (R1) | Choosing a workspace through the first-run folder picker wrote `workspace.json` (`Kind: dqix-last-workspace`) beside the exe to remember the choice. | `src/DqixDesktop/Workspace/WorkspaceLocator.cs:60-86` (`UserDataFolder`, `ReadSavedWorkspace`), `:119-151` (`WriteRecord`), `:178` (`Resolve`); `src/DqixDesktop/Program.cs:914-928` (`RecordWorkspace`), `:469` (`RestartInsideWorkspace`), `:880` (message) | The picker now writes `%LOCALAPPDATA%\DQIXAssetExplorer\workspace.json`, never beside the exe. `ReadSavedWorkspace` reads the user-data record first and still reads an existing beside-exe `workspace.json` record when no user-data record is present. A read-only app folder no longer loses the choice. If the user-data folder cannot take the record, the app says so once and the workspace still opens. |
+| F6 (R1) | Choosing a workspace through the first-run folder picker wrote `workspace.json` (`Kind: dqix-last-workspace`) beside the exe to remember the choice. | `src/DqixDesktop/Workspace/WorkspaceLocator.cs:64-96` (`UserDataFolder`, `ReadSavedWorkspace`), `:124-146` (`WriteRecord`), `:192` (`Resolve`); `src/DqixDesktop/Program.cs:914-928` (`RecordWorkspace`), `:469` (`RestartInsideWorkspace`), `:880` (message) | The picker now writes `%LOCALAPPDATA%\DQIXAssetExplorer\workspace.json`, never beside the exe. `ReadSavedWorkspace` reads the user-data record first and still reads an existing beside-exe `workspace.json` record when no user-data record is present. A read-only app folder no longer loses the choice. If the user-data folder cannot take the record, the app says so once and the workspace still opens. |
 | F7 (R2) | `DqixExportBasket` stages `<destination>.partial-<id>` beside the destination; a hard kill could leave it until a later retry of that destination. | `DqixExportRules.cs:153-166` (`Create`), `:177-201` (`Recover`) | `Create` now sweeps stale partial folders for that destination immediately after the containment check, before the existing-destination/file refusal checks. Every next export or retry for that destination removes the stale attempt, even when the destination itself now exists. Other destinations and folders without a matching journal are still left alone. No startup disk scan was added: destination parents are not known at startup, and scanning arbitrary folders would be unsafe. A hard-kill partial still exists until the next attempt for that destination; that is the documented smaller-safe behavior. |
 | F8 (R5) | Windowed corrupt-checkpoint startup showed the generic "DQIX Asset Explorer could not start" dialog and exited 1 instead of the plain refusal sentence and exit code 2. | `src/DqixDesktop/Program.cs:389-414` (`MainCore` catch), `:87-92` (`ShowWindowedRefusal`), `:72-82` (`WriteRefusalFile`) | Known startup refusals (the same set as headless, including malformed checkpoint JSON) now show the same plain wrapped sentence in one dialog (`ShowWindowedRefusal`, title `DQIX Asset Explorer`, warning icon) and return exit code 2 after the person clicks OK. The stack detail goes to workspace `Diagnostics\refusal.txt`, not the dialog. Unknown defects still use the generic error dialog and exit 1. Headless corrupt-checkpoint behavior was verified with the compiled Release exe; the windowed dialog was compiled but not visually run because it is modal and no observer/click was allowed. |
 | F9 (R4) | Viewer preferences had two stores; `MapAreaAutoSelect` existed only in legacy `viewer-preferences.json`, so an adopted workspace without the legacy file lost it. | `src/DqixDesktop/Workspace/WorkspaceContract.cs:237-304` (`ReadPreferences`, `StorePreferences`, `SetPreferences`, `SetBoolInObject`); `src/DqixDesktop/DqixTextureViewer.cs:8928-8935` (load), `:9012-9035` (`Save`), `:8976` (`Load`), `:9037` (`WriteFile`) | Added an additive optional `MapAreaAutoSelect` field to the existing `workspace.json` `Preferences` section (schema stays 1; old builds ignore the field and existing fields keep their bytes). `DqixViewerPreferences` still reads the legacy file first for upgrades, then overlays any values present in `workspace.json`. `Save(dark)` and `Save(dark, MapAreaAutoSelect)` write both settings once to `workspace.json` when the store succeeds; the legacy file is written only as a fallback when the workspace store is unavailable. Existing preferences stay readable. Root `DqixTextureViewer.cs` (the test helper) has no workspace integration and was not changed; exe behavior is compile-checked plus contract-level tested. |
+| F10 (R3) | Only the exact ROM file was protected, and only when `-RomPath` named it; the ROM's containing folder could be an export destination, and `-Prepare` did not register the ROM at all. | `DqixExportRules.cs:40-53` (`ProtectRom`); `src/DqixDesktop/Program.cs:3972-3987` (`ProtectExports`), callers `:592, :1089, :1244, :3577`; `:4059-4064` (`PrepareRom`); `DqixResourceAccess.cs:143-156` | Per Master/Jay decision, `ProtectRom` registers the exact ROM file (`ProtectFile`) and its containing folder (`ProtectFolder`); `ProtectExports` now takes `args` and registers both `-RomPath` and `-Prepare` through `ProtectRom`. Destinations equal to or below the ROM parent folder are refused as protected locations; other folders on the same drive stay allowed; the workspace `Exports` folder keeps its allow precedence. A ROM directly in a drive root protects only the exact file. |
 
-## 2. Real defect still open
+## 2. R3 decision implemented (no open UX defect)
 
-| ID | Defect | Files / lines | Acceptance impact | Decision needed |
-| --- | --- | --- | --- | --- |
-| R3 | Only the exact ROM file is protected; the ROM's containing folder can be an export destination when it is outside the other protected roots. Code not changed per instruction. | `src/DqixDesktop/Program.cs:3971-3982` (`ProtectExports`), callers `:592, :1089, :1244, :3577` passing `Value(args, "-RomPath")`; `:4059-4064` (`PrepareRom` accepts `-Prepare` or `-RomPath`); `DqixExportRules.cs:25-39, 59-95, 566`; `DqixResourceAccess.cs:143-156` | A4-24; see exact behavior and options below | Master/Jay choose one of the safe options below. |
+Master/Jay chose the safe option: protect the ROM's parent folder as an export
+destination, and only that folder, while keeping exact-ROM protection as it is.
 
-### R3 exact behavior (as implemented now)
-
-- `ProtectExports` (`src/DqixDesktop/Program.cs:3971-3982`) allows
-  `<workspace>\Exports`, then protects the workspace root, `VIEWER_USER_DATA`,
-  the application folder, the prepared build folder when known, and the exact
-  ROM file through `DqixExportRules.ProtectFile(romPath)` (`:3981`) when a
-  `-RomPath <file>` argument is present.
-- The startup callers pass `Value(args, "-RomPath")` (`Program.cs:592, :1089,
-  :1244, :3577`). `PrepareRom` accepts `-Prepare <rom>` or `-RomPath <rom>`
-  (`:4059-4064`), but `ProtectExports` is not given the `-Prepare` value. A
-  launch with only `-Workspace` (or only `-Prepare`) therefore does not
-  register the ROM path in `DqixExportRules`; acceptance checks for exact-ROM
-  refusal must pass `-RomPath <rom>`.
-- `ProtectFile` and `ProtectFolder` add paths to the protected list
-  (`DqixExportRules.cs:25-39`). `Inside` (`:59-65`) matches a path equal to or
-  below a protected path. A destination folder that is the parent of a
-  protected file is neither equal to nor below that file, so it is accepted
-  when it is outside protected folders and allowed roots.
-- `AssertAllowed` / `EnsureAllowed` (`DqixExportRules.cs:59-95`) and
-  `RequireNewFile` (`:566`) enforce the list. `DqixResourceAccess.Extract`
-  (`:143-156`) also compares a resource export destination with the exact
-  `romFullPath` and with the prepared workspace path. Existing files and
-  non-empty folders are refused, so a new export cannot overwrite the ROM by
-  name; it can still be written as a sibling in the same folder.
-- Result: with `-RomPath <rom>`, an export whose path is the exact ROM file is
-  refused, but choosing the ROM's containing folder as a destination succeeds
-  for any new name when that folder is not itself a protected root. Without
-  `-RomPath`, the exact ROM file is not in the startup guard list either.
-
-### R3 safe options for Master/Jay (no code changed)
-
-1. **Protect the ROM's containing folder (strongest, recommended if strict
-   containment is required).** In `ProtectExports`, also call
-   `DqixExportRules.ProtectFolder(Path.GetDirectoryName(Path.GetFullPath(romPath)))`
-   (and pass the `-Prepare` ROM path too if that mode should be covered). Add
-   tests and update A4-24 and the install doc. Side effect: if the ROM lives
-   on Desktop, in Documents, or in a drive root, that folder and its
-   subfolders become refused destinations. The workspace `Exports` folder is
-   checked as an allowed folder before protected roots, so it stays usable.
-   Users then choose a dedicated export folder outside the ROM folder.
-2. **Refuse any destination folder that contains the ROM.** Extend
-   `DqixExportRules` with a check that a destination folder is not equal to
-   or an ancestor of a protected file, with a clear "destination contains the
-   ROM" refusal. This has nearly the same user effect as option 1 but keeps
-   `ProtectFile` semantics explicit and gives a tailored message. It needs a
-   small rule change and tests; same Desktop/Documents tradeoff if the ROM is
-   stored there.
-3. **Keep exact-file protection and document the limitation.** No code
-   change. Pass `-RomPath <rom>` in acceptance/launchers so the exact ROM is
-   registered; keep the ROM read-only and backed up; tell users to choose a
-   dedicated export folder outside the ROM's folder; update A4-24 to record
-   that the ROM folder is allowed unless it is inside another protected root.
-   Lowest risk; residual risk is user confusion from exports appearing beside
-   the ROM, and `-Prepare`-only launches not registering the exact ROM. This
-   matches the instruction not to change R3 in code.
+- `DqixExportRules.ProtectRom` (`DqixExportRules.cs:40-53`) registers the exact
+  ROM file with `ProtectFile(full)` and its containing folder with
+  `ProtectFolder(parent)`. `ProtectFolder` covers that folder and paths below
+  it through `Inside`; other folders on the same drive are not protected. A
+  ROM placed directly in a drive root protects only the exact file, so the
+  whole drive is not blocked.
+- `Program.ProtectExports` (`src/DqixDesktop/Program.cs:3972-3987`) now takes
+  the startup `args` and calls `ProtectRom` for both `-RomPath` and `-Prepare`
+  when present. All four callers (`:592, :1089, :1244, :3577`) pass `args`, so
+  both ROM spellings reach the same protection path. The existing protection
+  of the workspace, `VIEWER_USER_DATA`, application folder, prepared build and
+  exact ROM is unchanged; `<workspace>\Exports` keeps its allowed-folder
+  precedence before protected roots.
+- Result: with `-RomPath <rom>` or `-Prepare <rom>`, an export to the exact ROM
+  file or to any destination equal to or below the ROM's parent folder is
+  refused as a protected location naming the guard path; a sibling folder on
+  the same drive remains an allowed destination unless it is inside another
+  protected root. Without either ROM argument, no ROM folder is registered.
+- Permanent regression coverage: `Test-DqixExportDestination.ps1` checks exact
+  ROM refusal, parent-folder refusal, nested-folder and basket refusal, an
+  allowed sibling folder on the same drive, no folder creation on refusal, and
+  that `ProtectExports` wires both `-RomPath` and `-Prepare` through
+  `ProtectRom`.
 
 Residual self-test note: when system `%TEMP%` is inside a protected root, the
 self-test fallback still uses `%LOCALAPPDATA%\DQIXAssetExplorer\self-test`
@@ -129,9 +99,9 @@ A4-22/A4-23.
 | Viewer navigation consistency (back/close, panel opens, control names) | Non-modal sections keep their state; left navigation and menu route to existing panels (`OpenFamily` and `OpenMember`, `DqixTextureViewer.cs:2405-2427`). All Files unsupported rows return a precise `No panel for this format yet (...)` (`AllFilesPage.cs:1902-1928`); no generic fallback. | C2, C3, C4; F1, F2 |
 | Loading and error states | All Files loads on a worker with progress/status and a Cancel button (`AllFilesPage.cs:1396, 1439, 1469, 1976-2067`); window `Guard` shows `ERROR:` status plus an error dialog (`DqixTextureViewer.cs:7061`); Movies/Animations wrap their export handlers (`MoviesPage.cs:110-112`). Startup corrupt-checkpoint/JSON failures now use plain refusal sentences with exit 2 in both headless and windowed paths. | F4, F5, F8; R5 fixed |
 | Empty states with useful text | Missing inventory names the exact expected path and workspace and offers `Build inventory...` only with a ROM in the session (`AllFilesPage.cs:1297-1348`); no search matches shows `No entry matches the current scope and filters.` (`:1606`); empty Symbols and attachment failures have explicit reasons (`DqixTextureViewer.cs:2304, 6805-6807`). | C2, C5 |
-| Export destination behavior | All exporters use `DqixExportRules`; protected roots are registered at startup (`Program.cs:3971-3982`), destinations must be local with no reparse point, existing files/folders are refused, and user destinations are named in status. Self-test temp export is now cleaned. Basket stale partial folders are swept on the next export attempt for that destination (`DqixExportRules.cs:159-160`). Exact-file-only ROM protection remains open (R3). | R2 fixed, R3 open; C6, C7 |
+| Export destination behavior | All exporters use `DqixExportRules`; protected roots are registered at startup (`Program.cs:3972-3987`), destinations must be local with no reparse point, existing files/folders are refused, and user destinations are named in status. Self-test temp export is now cleaned. Basket stale partial folders are swept on the next export attempt for that destination (`DqixExportRules.cs:159-160`). The ROM file and its parent folder are protected when named by `-RomPath` or `-Prepare` (`DqixExportRules.cs:40-53`); other folders on the same drive stay usable. | R2, R3 fixed; C6, C7 |
 | Temp file locations and cleanup | Member copies now use workspace `Staging\members` (F1) and are released on success/close/failure (F2); map self-test export is cleaned (F3); startup sweeps `Staging` (`Workspace/RuntimeLayout.cs` `SweepStaging`); Movies stage inside `<workspace>\Staging\movies` (`DqixMovieTools.cs:62-72, 414-440`). Basket sibling partials are swept on the next export attempt (F7). Self-test LocalAppData fallback remains when TEMP is protected. | F1-F3, F7; residual note |
-| Settings/state files on first launch | No installer; workspace resolution order is explicit (`WorkspaceLocator.cs:178`, `ReadSavedWorkspace` `:82-86`). Folder-picker selection writes `%LOCALAPPDATA%\DQIXAssetExplorer\workspace.json`, never beside the exe; an older beside-exe record is still read if present (F6). Viewer preferences use `workspace.json` `Preferences` for both fields with legacy fallback (F9); crash log fallback is documented. | R1, R4 fixed |
+| Settings/state files on first launch | No installer; workspace resolution order is explicit (`WorkspaceLocator.cs:192`, `ReadSavedWorkspace` `:84-96`). Folder-picker selection writes `%LOCALAPPDATA%\DQIXAssetExplorer\workspace.json`, never beside the exe; an older beside-exe record is still read if present (F6). Viewer preferences use `workspace.json` `Preferences` for both fields with legacy fallback (F9); crash log fallback is documented. Permanent contract and locator tests cover the record shape, fallback and preferences. | R1, R4 fixed |
 | Terminology consistency | Product title, `Battle UI`/`Symbols`, extra sections and workspace wording are readable but inconsistent (C1-C4, C9). Existing tests lock two legacy names, so they are recorded as cosmetic/plan mismatches rather than silently renamed. | C1-C4, C9 |
 
 ## 5. Checks run for this task
@@ -140,7 +110,9 @@ A4-22/A4-23.
   `C:\Users\johnn\AppData\Local\dotnet10\dotnet.exe build src/DqixDesktop/DqixDesktop.csproj -c Release`
   (SDK `10.0.405`): Build succeeded, 0 errors, 11 pre-existing warnings
   (NU1510, CS0657, CS0108, CS8073, WFO0003). Re-run after the
-  `JsonException` refusal fix: succeeded, 0 errors, 11 warnings.
+  `JsonException` refusal fix: succeeded, 0 errors, 11 warnings. Re-run after
+  the R3 parent-folder protection and testability changes: succeeded, 0 errors,
+  11 warnings.
 - First-pass checks: `Test-DqixExportDestination.ps1` PASS (24 checks);
   `Test-DqixAllFilesPage.ps1` PASS (305 synthetic checks); docs stage PASS
   (372 tracked markdown files); PowerShell parser syntax check for
@@ -171,11 +143,36 @@ A4-22/A4-23.
   - `Test-DqixNavigation.ps1`: FAIL before exercising changed code because the
     real checkpoint under `DQIX_DATA/...` is absent on this checkout;
     environment prerequisite failure, not a pass.
-- Not directly run: R1 folder-picker UI and windowed R5 dialog (both require
-  a window click/observer; no GUI interaction was made); R1 locator methods
-  passed the temporary .NET 10 harness and R5 headless behavior ran with the
-  compiled Release exe. The root `Test-DqixWorkspaceContract.ps1` real-workspace section was not run
-  because its default reads a workspace outside this worktree; the new contract
-  methods were tested on temporary workspaces instead.
+- Third-pass R3 and permanent regression checks:
+  - `Test-DqixExportDestination.ps1`: PASS, 33 checks (was 24; +9 R3 rules and
+    `ProtectExports` wiring).
+  - `tests/v1-01/Test-DqixExportBasket.ps1`: PASS, 99 checks (was 90; +9 R2
+    retry-sweep checks for existing folder/file destinations, other destinations'
+    partials and untouched files).
+  - `tests/v1-01/Test-DqixWorkspaceContract.ps1`: PASS, 99 checks (was 73; +26
+    checks for R1 user-data record shape/fallback and R4 optional `Preferences`
+    fields/legacy fallback; the real workspace section ran read-only).
+  - `Test-DqixExportSafety.ps1`: PASS, 22 assertions (unchanged).
+  - `Test-DqixAllFilesPage.ps1`: PASS, 305 checks (unchanged).
+  - `Test-DqixDarkMode.ps1`: PASS, 33 assertions (unchanged).
+  - `Test-DqixMapAreaAutoSelect.ps1`: PASS, 25 assertions (unchanged).
+  - `tests/qa/Check-DqixRefusalWording.ps1` against the compiled Release exe
+    and synthetic model: PASS, 5 of 5 cases (F-05a, F-05b, F-07, R5a missing
+    workspace, R5b corrupt checkpoint); `tests/qa/DqixRefusalCases.ps1` gained
+    R5a/R5b and its skipped-case argument bug was fixed.
+  - Docs stage: PASS (372 tracked markdown files).
+- Permanent coverage now in focused scripts: R2 in
+  `Test-DqixExportBasket.ps1`; R3 in `Test-DqixExportDestination.ps1`;
+  R1 and R4 contract/locator checks in `Test-DqixWorkspaceContract.ps1`;
+  R5 headless refusal checks in `tests/qa/DqixRefusalCases.ps1` (run by
+  `Check-DqixRefusalWording.ps1`, with the existing A4-03 runner check); legacy
+  viewer preference compatibility remains covered by
+  `Test-DqixDarkMode.ps1` and `Test-DqixMapAreaAutoSelect.ps1`.
+- Still only ad-hoc or not run: R1 folder-picker UI and the windowed R5 dialog
+  need a window click/observer and were not observed; the existing ad-hoc
+  Release exe headless proof remains historical evidence. Still needs the
+  fresh portable exe and Jay's screen: A4-03 windowed refusal, A4-24 on-screen
+  protected-destination attempts (including ROM parent folder), the remaining
+  checklist on-screen items, and the full acceptance runner.
 - No clean-environment run, no portable-exe package, no GUI run, no
   `accept:release`, no tag move.

@@ -589,7 +589,7 @@ namespace Dqix
             if (String.IsNullOrEmpty(workspace)) workspace = Environment.GetEnvironmentVariable("DQIX_WORKSPACE");
             if (String.IsNullOrEmpty(workspace)) workspace = Environment.GetEnvironmentVariable("DQIX_VIEWER_WORKSPACE");
             if (!String.IsNullOrEmpty(workspace) && Directory.Exists(workspace))
-                ProtectExports(Path.GetFullPath(workspace), AppDomain.CurrentDomain.BaseDirectory, Value(args, "-RomPath"), null);
+                ProtectExports(Path.GetFullPath(workspace), AppDomain.CurrentDomain.BaseDirectory, args, null);
             string outDir = Value(args, "-Out");
             if (String.IsNullOrEmpty(outDir)) throw new ArgumentException("-Out <folder> is required with -MovieProbe.");
             outDir = Path.GetFullPath(outDir);
@@ -1086,7 +1086,7 @@ namespace Dqix
             }
 
             WorkspaceLocator.AssertPreparationWorkspace(resolved.Workspace, resolved.CodeDirectory, Value(args, "-RomPath"));
-            ProtectExports(resolved.Workspace, resolved.CodeDirectory, Value(args, "-RomPath"), checkpoint == null ? null : Path.GetDirectoryName(Path.GetDirectoryName(checkpoint)));
+            ProtectExports(resolved.Workspace, resolved.CodeDirectory, args, checkpoint == null ? null : Path.GetDirectoryName(Path.GetDirectoryName(checkpoint)));
             string cache = Value(args, "-CacheDirectory");
             string phase = "";
             Action<string> progress = delegate(string message) { phase = message; };
@@ -1241,7 +1241,7 @@ namespace Dqix
             report.AppendLine("Checkpoint: " + located.Checkpoint);
             StartupResult startup = StartupService.Open(resolved.Workspace, located.Checkpoint, Value(args, "-CacheDirectory"), CancellationToken.None, delegate(string message) { });
             DqixTextureViewer viewer = null;
-            ProtectExports(resolved.Workspace, resolved.CodeDirectory, Value(args, "-RomPath"), Path.GetDirectoryName(Path.GetDirectoryName(located.Checkpoint)));
+            ProtectExports(resolved.Workspace, resolved.CodeDirectory, args, Path.GetDirectoryName(Path.GetDirectoryName(located.Checkpoint)));
             try
             {
                 viewer = new DqixTextureViewer(startup.Library, Path.Combine(resolved.Workspace, "VIEWER_USER_DATA"));
@@ -3574,7 +3574,7 @@ namespace Dqix
             object recorded;
             string build = checkpoint != null && checkpoint.TryGetValue("DataWorkspace", out recorded) && recorded != null ? Convert.ToString(recorded, CultureInfo.InvariantCulture) : null;
             if (String.IsNullOrEmpty(build) || !Directory.Exists(build)) build = Path.GetDirectoryName(Path.GetDirectoryName(located.Checkpoint));
-            ProtectExports(resolved.Workspace, AppDomain.CurrentDomain.BaseDirectory, Value(args, "-RomPath"), build);
+            ProtectExports(resolved.Workspace, AppDomain.CurrentDomain.BaseDirectory, args, build);
             DqixModelOptions options = ModelOptionsFor(build, AppDomain.CurrentDomain.BaseDirectory);
             DqixMapGeometryExport.Result result;
             try { result = DqixMapGeometryExport.Export(options, mapId, output, CancellationToken.None); }
@@ -3965,10 +3965,11 @@ namespace Dqix
             return 0;
         }
 
-        // One place registers what no export may write into: the ROM, the data workspace (with its viewer
-        // folder) and the application folder. Every exporter goes through DqixExportRules, so this single
-        // call covers all of them.
-        static void ProtectExports(string workspace, string codeDirectory, string romPath, string buildDirectory)
+        // One place registers what no export may write into: the ROM and its containing folder, the data
+        // workspace (with its viewer folder) and the application folder. Every exporter goes through
+        // DqixExportRules, so this single call covers all of them. The ROM may be named by either
+        // spelling the command line accepts, and both are registered when both are present.
+        static void ProtectExports(string workspace, string codeDirectory, string[] args, string buildDirectory)
         {
             // The workspace is protected as managed source data, except the one folder the contract
             // sets aside for the user's exports. Without this exception the Exports folder could not
@@ -3978,7 +3979,11 @@ namespace Dqix
             DqixExportRules.ProtectFolder(Path.Combine(workspace, "VIEWER_USER_DATA"));
             DqixExportRules.ProtectFolder(codeDirectory);
             if (!String.IsNullOrEmpty(buildDirectory)) DqixExportRules.ProtectFolder(buildDirectory);
-            if (!String.IsNullOrEmpty(romPath)) DqixExportRules.ProtectFile(romPath);
+            foreach (string option in new string[] { "-RomPath", "-Prepare" })
+            {
+                string romPath = Value(args, option);
+                if (!String.IsNullOrEmpty(romPath)) DqixExportRules.ProtectRom(romPath);
+            }
         }
 
         // Removes one staged movie export folder after its owning process has ended. The folder must be

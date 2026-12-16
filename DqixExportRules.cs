@@ -37,6 +37,21 @@ public static class DqixExportRules
         if (!Protected.Contains(full)) Protected.Add(full);
     }
 
+    // A ROM named by -RomPath or -Prepare: the exact file and its containing folder are protected.
+    // Other folders on the same drive remain usable destinations. A ROM placed directly in a drive
+    // root protects the file only, because protecting the root would block the whole drive.
+    public static void ProtectRom(string path)
+    {
+        if (String.IsNullOrEmpty(path)) return;
+        string full = Path.GetFullPath(path);
+        ProtectFile(full);
+        string parent = Path.GetDirectoryName(full);
+        if (String.IsNullOrEmpty(parent)) return;
+        string root = Path.GetPathRoot(full);
+        if (!String.IsNullOrEmpty(root) && String.Equals(parent.TrimEnd('\\', '/'), root.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)) return;
+        ProtectFolder(parent);
+    }
+
     // A folder inside a protected root that is still a legal export destination, such as the
     // workspace's own Exports folder. A path under it is accepted before the protected roots are
     // checked; every other folder of the workspace stays protected.
