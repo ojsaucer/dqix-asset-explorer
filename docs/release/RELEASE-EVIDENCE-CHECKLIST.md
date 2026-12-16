@@ -22,9 +22,9 @@ records evidence; it does not certify a release. `docs/release/STATUS.md` and
 | Artifact metadata | `C:\ci\builds\fRxsGaO6U\0\ojsauce-group2\dqix-asset-explorer\dist\artifact.json` matches the copied exe: commit `4aeaaaf46111...`, bytes 299,844,438, SHA-256 `63c0f0d6...325e`, VersionReport above, .NET SDK `10.0.405`, `BuiltAtUtc` `2026-12-16T00:17:09Z`, schema 1 |
 | Pipeline | `3204991739` on canonical `release/v1.0-integration` |
 | Runner | Windows runner `dqix-windows-jay-pc`, host `JAY` |
-| Manual acceptance on this exe | Jay manually passed the map selector on this exact exe with "Working perfectly!" (scope: map selector only). The 13-step GUI checklist was passed on `178ddad67bda`, not yet on this exe. The clean room is authorised and is to run once on this exact exe from a fresh folder, with results in `docs/release`. |
-| Map selector coverage | Loader-based `.bmmp` links from `minimap.gp2`: 419 of 669 3D maps have a 2D map; 250 do not (245 supported, 5 blocked). Single supported match auto-selects; several matches ask the user to choose. |
-| F1 real-ROM fresh prep | Proved on `e0faa896b350` (same preparation code): `Test-DqixFreshPreparationCounts.ps1` passed on a new workspace; `Complete: True`, 12 executed stages, checkpoint `validated` and `ArtifactValidated: true`, 16,026 assets, 21,042 occurrences, 21,171 candidate rows, 12,520 review rows, 21,127 images, 0 missing-tool rows, pinned apicula in `Runtime\tools`. Clean room on the `4aeaaaf46111` exe is the next real-ROM proof. |
+| Manual acceptance on this exe | Jay manually passed the map selector on this exact exe with "Working perfectly!" (scope: map selector only). The 13-step GUI checklist was passed on `178ddad67bda`, not yet on this exe. Clean room on this exact exe ran once from a fresh folder on 2026-12-16: headless steps 0-7 and 9 passed; step 8 (on-screen) is NOT TESTED; see [clean-room-2026-12-16.md](clean-room-2026-12-16.md). |
+| Map selector coverage | Loader-based `.bmmp` links from `minimap.gp2`: 419 of 669 3D maps have a 2D map; 250 do not (245 supported, 5 blocked). Direct `.bmmp` loader references cover 417 manifest areas; the selector also includes the world special fixed pair `O00a`/`O00b` (via `O00M0001`), giving 419 linked. Single supported match auto-selects; several matches ask the user to choose. |
+| F1 real-ROM fresh prep | Proved on `e0faa896b350` (same preparation code): `Test-DqixFreshPreparationCounts.ps1` passed on a new workspace; `Complete: True`, 12 executed stages, checkpoint `validated` and `ArtifactValidated: true`, 16,026 assets, 21,042 occurrences, 21,171 candidate rows, 12,520 review rows, 21,127 images, 0 missing-tool rows, pinned apicula in `Runtime\tools`. Clean room on the `4aeaaaf46111` exe passed headless preparation on a fresh root: 16,026 assets / 21,042 occurrences, 0 missing-tool rows, 104,031 inventory entries, normalized inventory SHA-256 `7087e312...d4802`; see [clean-room-2026-12-16.md](clean-room-2026-12-16.md). |
 
 ### Pipeline `3204991739` jobs
 
@@ -93,7 +93,15 @@ the successful package job.
   exe; the 13-step GUI checklist remains passed on `178ddad67bda`, not yet on `4aeaaaf46111`.
 - F1 fresh-workspace real-ROM check `Test-DqixFreshPreparationCounts.ps1` passed on the
   `e0faa896b350` exe with 16,026 assets / 21,042 occurrences and zero missing-tool rows; that
-  code is included in `4aeaaaf46111`. The clean room on `4aeaaaf46111` is authorised and pending.
+  code is included in `4aeaaaf46111`.
+- Clean room on `4aeaaaf46111` (fresh root `cleanroom-2026-12-16-agent4`): preparation exit 0,
+  12 executed stages, checkpoint validated (16,026 assets / 21,042 occurrences), inventory
+  104,031 entries and normalized canonical SHA-256 `7087e312...d4802`; validate and selfcheck
+  exit 0; PerformanceProbe exit 0 (three window metrics not measured); MovieBatch 6 of 6 with
+  reference hashes; MoviePlay 1196 frames in 102.459 s; isolation pass; step 8 NOT TESTED.
+  Local ROM-free gate on canonical `a2a8f91` passed 139 suites with 0 failures and 14 skip
+  reports from 13 suites, exit 0 (933,337 ms). Full result:
+  [clean-room-2026-12-16.md](clean-room-2026-12-16.md).
 - Pipeline `3204991739` did not schedule `docs:check` because `4aeaaaf` changes no docs file;
   local `ci/Run-DqixPipeline.ps1 -Stage docs` passed on the records commit.
 - Baseline pipeline #105: same 139-suite PASS and 14 skip reports from 13 suites.
@@ -145,6 +153,7 @@ that this agent ran real-ROM verification.
 | Accepted workspace | `C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f` |
 | Old-exe fresh reproduction | `C:\Users\johnn\Desktop\v1-acceptance\a1-apicula-2026-12-15\ws\a5bbe96f69256d97\b-251d452f2153` (exe `178ddad67bda`, exit 0, `Complete: True`): 9,505 assets / 11,821 occurrences, 11,879 candidates / 16,681 review / 11,879 images, 5,111 missing-tool rows; 2D summary and area manifest totals match the accepted workspace |
 | New F1-fixed fresh workspace | `C:\Users\johnn\Desktop\v1-acceptance\a1-apicula-2026-12-15\fresh-fixed\ws\a5bbe96f69256d97\b-251d452f2153` (exe `e0faa896b350`, exit 0, `Complete: True`): 16,026 assets / 21,042 occurrences, 21,171 candidates / 12,520 review / 21,127 images, 0 missing-tool rows, 12 executed stages, 104,031 inventory entries / 8,191 parsed containers |
+| Clean-room fresh workspace | `C:\Users\johnn\Desktop\v1-acceptance\cleanroom-2026-12-16-agent4\ws\a5bbe96f69256d97\b-251d452f2153` (exe `4aeaaaf46111`, exit 0, `Complete: True`): 16,026 assets / 21,042 occurrences, 104,031 inventory entries, checkpoint 4,517 B, normalized inventory SHA-256 `7087e312...d4802` |
 | Canonical real-ROM inventory | 104,031 entries; 8,193 opened containers, 8,191 with children, 0 refused containers; 309 refused non-container rows; inventory 71,842,743 bytes, SHA-256 `7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802` |
 | Workspace limitation | This workspace was built before the universal inventory stage merged and does **not** contain `UNIVERSAL_INVENTORY`. It cannot demonstrate the new inventory files or new receipt fields. A fresh preparation on the current code is needed for real-ROM inventory evidence. |
 | Agent reports | Other agents' All Files acceptance, extraction, hash, GUI, separate failed-resource, independent QA and performance reports are in `docs/workbench/` (for example `all-files-acceptance-2026-12-15.md`, `v1-independent-qa-2026-12-15.md`). They are their evidence, not promoted by this checklist. |
@@ -158,7 +167,8 @@ named commit, executable and dataset.
 
 | Item | Status | Evidence or missing proof |
 |---|---|---|
-| Latest exe `4aeaaaf46111` | Integrated; Synthetically Verified; Manually Accepted (map selector only) | Pipeline `3204991739` all five automatic jobs passed; gate PASS 139 suites, 0 failures, 14 skip reports from 13 suites; local size/hash/version and `dist/artifact.json` match; `-Version` exit 0. Jay manually passed the map selector on this exact file with "Working perfectly!". The 13-step GUI checklist was passed on `178ddad67bda`, not yet on this file; clean room is authorised and pending on this exact exe. Not Certified. |
+| Latest exe `4aeaaaf46111` | Integrated; Synthetically Verified; Real-data Verified (headless); Manually Accepted (map selector only) | Pipeline `3204991739` all five automatic jobs passed; gate PASS 139 suites, 0 failures, 14 skip reports from 13 suites; local size/hash/version and `dist/artifact.json` match; `-Version` exit 0. Clean room headless steps 0-7 and 9 passed on a fresh root (16,026 / 21,042; 104,031 entries; normalized inventory `7087e312...d4802`; MovieBatch 6 of 6; MoviePlay 1196 frames 102.459 s); step 8 NOT TESTED. Jay manually passed the map selector on this exact file with "Working perfectly!". The 13-step GUI checklist was passed on `178ddad67bda`, not yet on this file. Not Certified. |
+| Clean-room procedure on `4aeaaaf46111` | Real-data Verified (headless steps 0-7, 9); NOT TESTED step 8 | Fresh root `cleanroom-2026-12-16-agent4`: preparation exit 0, 3,304,893 ms, 12 executed stages, checkpoint 4,517 B validated, inventory 104,031 entries; validate/selfcheck exit 0; PerformanceProbe exit 0; MovieBatch 6 of 6, 0 leftovers; MoviePlay 102.459 s; isolation pass; step 8 on-screen NOT TESTED. Details: [clean-room-2026-12-16.md](clean-room-2026-12-16.md); per-capability ledger: [v1-acceptance-ledger-2026-12-16-agent4.md](../workbench/v1-acceptance-ledger-2026-12-16-agent4.md) |
 | Previous exe `e0faa896b350` | Integrated; Synthetically Verified; Real-data Verified | Pipeline `3204467050` all five automatic jobs passed; gate PASS 139 suites; fresh real-ROM headless preparation reached 16,026 assets / 21,042 occurrences with 0 missing-tool rows (`Test-DqixFreshPreparationCounts.ps1` passed). F1 fix code is included in latest `4aeaaaf`. Not Manually Accepted on this exact file. Kept as history. |
 | Earlier exe `178ddad67bda` | Integrated; Synthetically Verified; Manually Accepted | Jay passed the 13-step GUI checklist on this exact file. Its fresh real-ROM preparation missed the Nitro candidates (F1: 9,505 / 11,821, 5,111 missing-tool rows); superseded by `e0faa896b350` and then `4aeaaaf46111`. Kept as history. |
 | Previous exe `065fcf778aec` | Integrated; Synthetically Verified | Pipeline `3204063774` all automatic jobs passed; gate PASS 139 suites; local size/hash/version and `dist/artifact.json` matched at that build; same executable code. Kept as history. |
@@ -168,7 +178,7 @@ named commit, executable and dataset.
 | Inventory reconciliation reports | Integrated | Agent 2 branch `a2/inventory-reconciliation-2026-12-15` at `6dbd212` merged at `c2a038a`; six doc files only; measured real-ROM numbers kept (104,031 entries, 8,193 opened containers, 8,191 with children, inventory 71,842,743 bytes, SHA-256 `7087e312...d4802`). |
 | Receipt metadata and JUnit report | Integrated; Synthetically Verified | `6ed0f54` code is in latest exe `4aeaaaf` and earlier exes; local build 0 errors; `Test-DqixUniversalInventory.ps1` is in the gate; CI gate job `19017892041` passed with the JUnit existence guard. |
 | Universal Inventory and All Files | Integrated; Synthetically Verified | Existing gate suites (139) and new receipt fixtures pass on synthetic data. Real-ROM All Files acceptance is covered by other agents' reports in `docs/workbench/`; not certified here. |
-| Release acceptance | Manually Accepted for map selector only; not Certified | Manual `accept:release` job has not run; clean room on `4aeaaaf46111` is authorised and pending; Jay passed the map selector on `4aeaaaf46111` but the 13-step GUI checklist was passed only on `178ddad67bda`. |
+| Release acceptance | Manually Accepted for map selector only; not Certified | Manual `accept:release` job has not run; clean room on `4aeaaaf46111` passed headless steps 0-7 and 9 but step 8 is NOT TESTED; Jay passed the map selector on `4aeaaaf46111` but the 13-step GUI checklist was passed only on `178ddad67bda`. |
 
 ## 7. Outstanding limitations
 
@@ -183,11 +193,13 @@ named commit, executable and dataset.
 - `build:linux-portable` is optional and manual; it was not started. Jay must press Play if a
   Linux compile-only result is wanted. No Linux deliverable is approved.
 - `accept:release` is manual and tag-only; it has not run.
-- Clean-room gate is authorised by Jay's "continue autonomous work without my review or
-  intervention" and is pending once on `4aeaaaf46111` from a fresh folder, with results in
-  `docs/release`; it had not finished when this checklist was updated. `Test-DqixCleanRoom.ps1`
-  targets a retired allowlist; the portable-exe procedure is in
-  `docs/workbench/clean-room-procedure-2026-12-15-agent4.md`.
+- Clean-room gate ran once on `4aeaaaf46111` from fresh root `cleanroom-2026-12-16-agent4`:
+  headless steps 0-7 and 9 passed; step 8 (on-screen) is NOT TESTED and needs Jay or an
+  observer; full clean-room acceptance is not complete until step 8 is observed. Result:
+  [clean-room-2026-12-16.md](clean-room-2026-12-16.md). `Test-DqixCleanRoom.ps1` targets a
+  retired allowlist; the portable-exe procedure is in
+  `docs/workbench/clean-room-procedure-2026-12-15-agent4.md` (its input table still names the
+  older `915b7ac8` exe).
 - One movie decoder only (bundled FFmpeg Mobiclip); no second decoder comparison.
 - Gate skips are honest gaps, not passes; `Test-DqixPreparationRecovery.ps1` skips in clean CI
   without the Release DLL.
@@ -260,5 +272,9 @@ Expected baseline SHA-256:
   — Universal Inventory and All Files workflow, guarantees and limits.
 - [gitlab-ci-reporting-2026-12-15.md](../workbench/gitlab-ci-reporting-2026-12-15.md) — zero test
   case cause, JUnit implementation and required vs optional CI jobs.
+- [clean-room-2026-12-16.md](clean-room-2026-12-16.md) — clean-room result on `4aeaaaf46111`
+  (headless pass; step 8 NOT TESTED).
+- [v1-acceptance-ledger-2026-12-16-agent4.md](../workbench/v1-acceptance-ledger-2026-12-16-agent4.md)
+  — per-capability status with the exe it was proven on.
 - [v1-acceptance-followup-2026-12-15-agent4.md](../workbench/v1-acceptance-followup-2026-12-15-agent4.md)
   — finding F1 (missing apicula during fresh preparation) and the expected counts.

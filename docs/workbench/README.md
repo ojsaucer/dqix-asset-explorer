@@ -9,6 +9,11 @@ map is `docs/README.md`.
 - [universal-inventory-all-files-2026-12-15.md](universal-inventory-all-files-2026-12-15.md)
   — Universal Inventory and All Files workflow, preparation receipt fields,
   guarantees and limits; links the shared accounting contract.
+- [v1-acceptance-ledger-2026-12-16-agent4.md](v1-acceptance-ledger-2026-12-16-agent4.md)
+  — per-capability acceptance status with the exe it was proven on; lists the items
+  that still need a GUI look from Jay on `4aeaaaf46111`.
+- [clean-room-2026-12-16.md](../release/clean-room-2026-12-16.md) — clean-room
+  result on `4aeaaaf46111` (headless pass; step 8 NOT TESTED).
 - [gitlab-ci-reporting-2026-12-15.md](gitlab-ci-reporting-2026-12-15.md) — why
   GitLab showed zero test cases, the JUnit gate report implementation and the
   required vs optional manual job split.
