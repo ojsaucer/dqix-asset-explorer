@@ -1189,7 +1189,24 @@ try {
     $batsRouteRow.IdentificationStatus = 'unknown'; $batsRouteRow.ParsingStatus = 'validated'
     $batsRoute = [Dqix.Working.DqixAllFilesRoute]::Route($batsRouteRow)
     Assert 'Unknown .bats rows route to Scripts' ($batsRoute.HasViewer -and $batsRoute.Viewer -eq 'Scripts')
-    foreach ($noViewerName in @('x.bin', 'x.spr.svn-base', 'rom.bin')) {
+    foreach ($fontBankCase in @(
+        @{ File='fi_s7.bin'; Bank='s7' }, @{ File='fd_s7.bin'; Bank='s7' },
+        @{ File='fi_me.bin'; Bank='me' }, @{ File='fd_me.bin'; Bank='me' }
+    )) {
+        $fontBankRow = [Dqix.Working.DqixInventoryRow]::new()
+        $fontBankRow.ResourceCategory = 'unknown'; $fontBankRow.DetectedFormat = 'unknown'; $fontBankRow.OriginalFilename = $fontBankCase.File
+        $fontBankRow.OriginalPath = 'data/data/pack_lv5/' + $fontBankCase.File
+        $fontBankRow.IdentificationStatus = 'unknown'; $fontBankRow.ParsingStatus = 'not-attempted'
+        $fontBankRoute = [Dqix.Working.DqixAllFilesRoute]::Route($fontBankRow)
+        Assert ("Prepared font bank " + $fontBankCase.File + " routes to Game fonts bank " + $fontBankCase.Bank) ($fontBankRoute.HasViewer -and $fontBankRoute.Viewer -eq 'Game fonts' -and [Dqix.Working.DqixAllFilesRoute]::GameFontBank($fontBankRow) -eq $fontBankCase.Bank)
+    }
+    $fontBankOutside = [Dqix.Working.DqixInventoryRow]::new()
+    $fontBankOutside.ResourceCategory = 'unknown'; $fontBankOutside.DetectedFormat = 'unknown'; $fontBankOutside.OriginalFilename = 'fi_s7.bin'
+    $fontBankOutside.OriginalPath = 'data/data/other/fi_s7.bin'
+    $fontBankOutside.IdentificationStatus = 'unknown'; $fontBankOutside.ParsingStatus = 'not-attempted'
+    $fontBankOutsideRoute = [Dqix.Working.DqixAllFilesRoute]::Route($fontBankOutside)
+    Assert 'Same font bank leaf outside pack_lv5 stays named no-viewer' (-not $fontBankOutsideRoute.HasViewer -and $fontBankOutsideRoute.Reason -match 'Unknown entry')
+    foreach ($noViewerName in @('x.bin', 'x.spr.svn-base', 'rom.bin', 'F01flditem.bin.svn-base')) {
         $noViewerRow = [Dqix.Working.DqixInventoryRow]::new()
         $noViewerRow.ResourceCategory = 'unknown'; $noViewerRow.DetectedFormat = 'unknown'; $noViewerRow.OriginalFilename = $noViewerName
         $noViewerRow.IdentificationStatus = 'unknown'; $noViewerRow.ParsingStatus = 'not-attempted'

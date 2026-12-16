@@ -2593,6 +2593,7 @@ public sealed class DqixTextureViewer : Form
         if (route.Viewer == "Movies") return OpenMovieRow(row, display);
         if (route.Viewer == "Packages") return OpenPackageRow(row, display);
         if (route.Viewer == "Fonts") return OpenFontRow(row, display);
+        if (route.Viewer == "Game fonts") return OpenGameFontRow(row, display);
         if (route.Viewer == "Cell") return OpenCellRow(row, display);
         if (route.Viewer == "Scripts") return OpenScriptRow(row, display);
         if (route.Viewer == "Event scripts") return OpenEventScriptRow(row, display);
@@ -3123,6 +3124,32 @@ public sealed class DqixTextureViewer : Form
             return message;
         }
         finally { if (directory != null) ReleaseStage(directory); }
+    }
+
+    string OpenGameFontRow(DqixInventoryRow row, string display)
+    {
+        string bank = DqixAllFilesRoute.GameFontBank(row);
+        if (String.IsNullOrEmpty(bank)) return "Game fonts: " + display + " is not a fi/fd font bank.";
+        OpenFamily("Game fonts");
+        if (GameFontView == null || GameFontView.BankCount == 0)
+        {
+            string unavailable = "Game fonts: the Game fonts panel has no decoded fi/fd bank in this workspace.";
+            status.Text = unavailable;
+            return unavailable;
+        }
+        try
+        {
+            GameFontView.SetBank(bank);
+            string message = "Game fonts: " + display + " shows bank " + bank + ".";
+            status.Text = message;
+            return message;
+        }
+        catch (Exception error)
+        {
+            string message = "Game fonts: " + display + " refused: " + error.Message;
+            status.Text = message;
+            return message;
+        }
     }
 
     string OpenFontRow(DqixInventoryRow row, string display)
