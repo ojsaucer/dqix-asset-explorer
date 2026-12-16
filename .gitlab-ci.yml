@@ -27,10 +27,10 @@
 #      each fetch it, because a job starts from its own clean checkout. Measured
 #      2026-12-14: the apicula file is on the owner's PC at the pinned hash but no branch
 #      tracks it, so a fresh clone or a clean runner folder must be given the file.
-#   4. Compute allowance. The gate starts a fresh PowerShell process for each of 139 suites
-#      and the package stage writes a single-file executable of about 300 MB. Plan for a
-#      job timeout of at least 90 minutes for `test` and 60 for `package`, and for roughly
-#      2 GB of free disk during `package`.
+#   4. Compute allowance. The gate starts a fresh PowerShell process for each of 139 suites,
+#      up to 4 at a time by default, and the package stage writes a single-file executable of
+#      about 300 MB. Plan for a job timeout of at least 90 minutes for `test` and 60 for
+#      `package`, and for roughly 2 GB of free disk during `package`.
 #   5. Artifact storage. The published executable is about 300 MB and this link could not
 #      upload it: the first attempt closed the connection three times. So the package job
 #      keeps only the JSON receipt as its artifact and runs the verify checks itself, right
@@ -168,9 +168,12 @@ build:desktop:
 
 # Required gate job. It uploads gate-summary.txt and the JUnit XML written from the same
 # 139 suite results, so GitLab shows one test case per suite instead of zero test cases.
+# The gate does not use the desktop build output: a clean CI checkout has no Release DLL, so
+# Test-DqixPreparationRecovery reports its existing skip. Start the gate as soon as validate
+# passes so build:desktop can run beside it when the runner has more than one slot.
 test:rom-free-gate:
   stage: test
-  needs: ["build:desktop"]
+  needs: ["validate:repository"]
   timeout: 90m
   script:
     - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Run-DqixPipeline.ps1 -Stage test
@@ -197,7 +200,7 @@ test:rom-free-gate:
 
 package:portable:
   stage: package
-  needs: ["test:rom-free-gate"]
+  needs: ["test:rom-free-gate", "build:desktop"]
   timeout: 60m
   resource_group: dqix-package
   # The one-file publish stops without a movie decoder, and a fresh checkout has no
