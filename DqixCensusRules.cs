@@ -315,22 +315,22 @@ public static class DqixCensusRules
     public static List<DqixCensusProof> Proofs()
     {
         List<DqixCensusProof> list = new List<DqixCensusProof>();
-        list.Add(new DqixCensusProof("texture", 1495, 1495, 1495, ""));
+        list.Add(new DqixCensusProof("texture", 2226, 2226, 2226, ""));
         list.Add(new DqixCensusProof("texture-member", -1, -1, -1, "cell composition (NCER/NANR) is not applied, so a member is shown alone."));
-        list.Add(new DqixCensusProof("sprite", 1446, 1446, 1446, ""));
-        list.Add(new DqixCensusProof("model", 2517, 2517, 205, "4,510 models name a texture no bank serves; 2,666 of them stay unbound."));
+        list.Add(new DqixCensusProof("sprite", 1526, 1441, 1441, "1,526 of 1,526 .spr files read on 2026-12-11; 1,441 previewed on 2026-12-14; 37 wide version-4 sprites refused; no preview claim on the other 48 in that run."));
+        list.Add(new DqixCensusProof("model", 13108, 13108, 13108, "6 named models are refused (empty pairing dictionary); 4,510 models name a texture no bank serves; 2,666 of them stay unbound."));
         list.Add(new DqixCensusProof("animation", 5148, 4822, 3, "frames between samples hold the previous sample; shape vertices follow SBC skinning."));
-        list.Add(new DqixCensusProof("text", 22736, -1, -1, "the command records that bind a string to a menu slot are not decoded, so the order is file order."));
+        list.Add(new DqixCensusProof("text", 23214, 0, 0, "795 of 24,009 text files refused; no family-wide preview run; package text members are absent from the Gameplay grid."));
         list.Add(new DqixCensusProof("package", 4480, 4480, 27, "a package that fails to open is reported as refused and its members stay absent."));
         list.Add(new DqixCensusProof("map", 3, 3, 3, "the BMBL block is an area script, not geometry; the collision surface is the area .col2, which is not exported."));
-        list.Add(new DqixCensusProof("font", 3, 3, 3, "the prepared build's font pin drifted after its checkpoint, so font export is refused until the stage re-runs."));
+        list.Add(new DqixCensusProof("font", 3, 3, 3, "3 of 25 font rows have recorded previews; the MES reader and Fonts panel overlay are proved headlessly on real .mes files, but real window display is unverified; prepared font pin drift refuses the sealed font export until the stage re-runs."));
         list.Add(new DqixCensusProof("movie", 6, 6, 3, "the Mobiclip bitstream is decoded by the bundled converter, not by this code."));
         list.Add(new DqixCensusProof("audio", 3, 3, 1, "SSAR sequence archives are not decoded; 17 of 8,809 notes name no resolvable instrument."));
-        list.Add(new DqixCensusProof("cell", 138, 0, 0, "the CEBK cell records are not decoded, so a cell cannot be drawn."));
-        list.Add(new DqixCensusProof("cell-animation", 108, 0, 0, "the ABNK frame arrays are not decoded."));
-        list.Add(new DqixCensusProof("minimap", 268, 0, 0, "the .MBK/.MAP coding is not found, so those files stay raw-only."));
+        list.Add(new DqixCensusProof("cell", 138, 3, 3, "Only 3 of 138 banks are frame-proven; multi-cell sequences are named and not drawn; a package with one NCER, one NCGR, one NCLR and 0 NANR draws a static cell 0 without timing (29 such packages attempted headlessly: 19 draw a cell 0 picture, 5 report an empty cell 0, 5 refuse because cell 0 holds affine objects the raster does not draw); 5 packages with two complete sets remain a named single-pairing refusal."));
+        list.Add(new DqixCensusProof("cell-animation", 108, 3, 3, "Only 3 banks are frame-proven; frame durations are the file's own 60 Hz ticks, not a measured rate."));
+        list.Add(new DqixCensusProof("minimap", 268, 268, 0, "The .MBK/.MAP coding is not found, so those three files stay raw-only; preview is derived, not a native export target."));
         list.Add(new DqixCensusProof("minimap-manifest", 0, 0, 0, "refuted as a raster; the coded manifest's names are split by control bytes."));
-        list.Add(new DqixCensusProof("collision", 1178, 0, 0, "sections 2-4 and the 4-byte tail of each record are not decoded; 651 degenerate triangles carry a zero normal."));
+        list.Add(new DqixCensusProof("collision", 1178, 1, 0, "Only C01A0000 has a rendered view PNG; the exact .col2 row now opens in the Maps 3D collision layer; sections 2-4 and the 4-byte tail of each record are not decoded; 651 degenerate triangles carry a zero normal."));
         list.Add(new DqixCensusProof("script", 0, 0, 0, "the opcode table is documented but has not been run over the payloads."));
         list.Add(new DqixCensusProof("event-script", 0, 0, 0, "the block layout fails the offset-table test on 0 of 736 files."));
         list.Add(new DqixCensusProof("battle-action", 0, 0, 0, "the record layer is not decoded; the script framing fails on 0 of 930 files."));

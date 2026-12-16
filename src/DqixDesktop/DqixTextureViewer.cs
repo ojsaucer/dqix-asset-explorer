@@ -2508,18 +2508,36 @@ public sealed class DqixTextureViewer : Form
         {
             string collisionPath = InventorySourcePath(row);
             int bangAt = collisionPath.IndexOf('!');
-            if (bangAt > 0)
+            string container = bangAt > 0 ? collisionPath.Substring(0, bangAt) : null;
+            string areaId = String.IsNullOrEmpty(container) ? null : Path.GetFileNameWithoutExtension(container);
+            if (String.IsNullOrEmpty(areaId))
+                return "Maps: collision row names no area archive: " + display + ".";
+            if (!MapView.HasAnyMap(areaId))
+                return "Maps: no 3D map area matches collision " + display + " (area " + areaId + ").";
+            if (library.ModelOptions == null || String.IsNullOrEmpty(library.ModelOptions.Workspace))
+                return "Maps: no prepared workspace is attached.";
+            if (AllFilesBrowser == null) return "Maps: the All Files page is not ready.";
+            string directory = StageExternalMember();
+            try
             {
-                string container = collisionPath.Substring(0, bangAt);
-                string areaId = Path.GetFileNameWithoutExtension(container);
-                if (!String.IsNullOrEmpty(areaId) && MapView.HasAnyMap(areaId) && MapView.SelectMap(areaId))
+                string file = AllFilesBrowser.MaterializeRow(row, directory);
+                byte[] bytes = File.ReadAllBytes(file);
+                string source = row.OriginalPath ?? display;
+                if (MapView.SelectCollisionMember(areaId, display, bytes, source))
                 {
                     NavigateTo("Maps");
-                    status.Text = "Maps: 3D " + areaId + " collision " + display;
-                    return "Maps: 3D " + areaId + " collision " + display;
+                    status.Text = "Maps: 3D " + areaId + " collision " + display + " selected.";
+                    return "Maps: 3D " + areaId + " collision " + display + " selected.";
                 }
                 return "Maps: no 3D map area matches collision " + display + ".";
             }
+            catch (Exception error)
+            {
+                string message = "Maps: collision " + display + " refused: " + error.Message;
+                status.Text = message;
+                return message;
+            }
+            finally { ReleaseStage(directory); }
         }
         List<string> candidates = new List<string>();
         string path = InventorySourcePath(row);
@@ -2583,16 +2601,25 @@ public sealed class DqixTextureViewer : Form
     {
         NavigateTo("Fonts");
         if (FontBrowser == null) return "Fonts: the Fonts panel is not ready.";
-        if (!FontBrowser.FontsAvailable)
+        if (library.ModelOptions == null || String.IsNullOrEmpty(library.ModelOptions.Workspace))
+            return "Fonts: no prepared workspace is attached.";
+        if (AllFilesBrowser == null) return "Fonts: the All Files page is not ready.";
+        string directory = StageExternalMember();
+        try
         {
-            status.Text = FontBrowser.UnavailableReason;
-            return "Fonts: " + FontBrowser.UnavailableReason;
+            string file = AllFilesBrowser.MaterializeRow(row, directory);
+            byte[] bytes = File.ReadAllBytes(file);
+            string message = FontBrowser.OpenMes(bytes, display);
+            status.Text = "Fonts: " + message;
+            return "Fonts: " + message;
         }
-        // MES glyph metric rows are not entries in the sealed font mask package, so the Fonts tab
-        // opens and says which source row was chosen instead of pretending an entry was selected.
-        string note = display + " is an MES font file; the Fonts panel lists the sealed font mask package, not MES rows.";
-        status.Text = "Fonts: " + note;
-        return "Fonts: " + display + " (MES font file; Fonts tab opened)";
+        catch (Exception error)
+        {
+            string message = "Fonts: " + display + " refused: " + error.Message;
+            status.Text = message;
+            return message;
+        }
+        finally { ReleaseStage(directory); }
     }
 
     string OpenCellRow(DqixInventoryRow row, string display)
@@ -7743,9 +7770,10 @@ public sealed class DqixTextureViewer : Form
             });
         });
     }
-    // Draws one cell bank: its NCER cells, the package's one NCGR tile bank and one NCLR palette, and
-    // the first NANR sequence. One NCGR, one NCLR and one NANR is the naming rule the family probe
-    // proved; a package that holds more is refused instead of paired by guess.
+    // Draws one cell bank: its NCER cells, the package's one NCGR tile bank and one NCLR palette.
+    // A package with one NANR binds its first sequence and frame 0. A package with no NANR but one
+    // NCGR and one NCLR draws cell 0 directly as a static cell and claims no timing. Any other
+    // package shape (including two complete sets) is refused with the exact counts.
     private void ShowCellBank(string path)
     {
         if (String.IsNullOrEmpty(path)) return;
@@ -7754,20 +7782,20 @@ public sealed class DqixTextureViewer : Form
         string trim = root.TrimEnd('\\');
         string relative = path.StartsWith(trim + "\\", StringComparison.OrdinalIgnoreCase) ? path.Substring(trim.Length + 1) : path;
         string package = Path.GetDirectoryName(Path.GetDirectoryName(path));
-        spriteStatus.Text = "Loading - checking the four files beside " + relative + "...";
+        spriteStatus.Text = "Loading - checking the files beside " + relative + "...";
         ThreadPool.QueueUserWorkItem(delegate {
             try
             {
                 string[] ncgr = Directory.GetFiles(package, "*.NCGR", SearchOption.AllDirectories);
                 string[] nclr = Directory.GetFiles(package, "*.NCLR", SearchOption.AllDirectories);
                 string[] nanr = Directory.GetFiles(package, "*.NANR", SearchOption.AllDirectories);
-                if (ncgr.Length != 1 || nclr.Length != 1 || nanr.Length != 1)
+                if (ncgr.Length != 1 || nclr.Length != 1 || nanr.Length > 1)
                     throw new InvalidDataException("The package holds " + ncgr.Length + " NCGR, " + nclr.Length + " NCLR and " + nanr.Length + " NANR, so no single pairing is bound.");
                 DqixNitroResource bank = DqixNitroResource.Read(File.ReadAllBytes(path), path);
-                DqixNitroResource animation = DqixNitroResource.Read(File.ReadAllBytes(nanr[0]), nanr[0]);
+                DqixNitroResource animation = nanr.Length == 1 ? DqixNitroResource.Read(File.ReadAllBytes(nanr[0]), nanr[0]) : null;
                 DqixGraphics.Tiles tiles = DqixGraphics.ReadNcgr(File.ReadAllBytes(ncgr[0]));
                 DqixGraphics.NitroPalette palette = DqixGraphics.ReadNclr(File.ReadAllBytes(nclr[0]));
-                DqixNitroSequence sequence = animation.Sequences.Count == 0 ? null : animation.Sequences[0];
+                DqixNitroSequence sequence = animation == null || animation.Sequences.Count == 0 ? null : animation.Sequences[0];
                 OnUi(delegate {
                     if (IsDisposed || Disposing) return;
                     if (cellView == null)
@@ -7794,7 +7822,8 @@ public sealed class DqixTextureViewer : Form
                         cellFrameNext.Enabled = sequence != null && sequence.Frames.Count > 1;
                     }
                     finally { showingCellFrame = false; }
-                    cellView.ShowFrame(cellSequence, 0);
+                    if (sequence == null) cellView.ShowCell(0);
+                    else cellView.ShowFrame(cellSequence, 0);
                     // The status is what the picture shows, so a reader hears it beside the frame.
                     cellFrame.AccessibleDescription = cellView.Status;
                     cellFrameBox.AccessibleDescription = cellView.Status;
@@ -7804,6 +7833,7 @@ public sealed class DqixTextureViewer : Form
             catch (Exception error) { OnUi(delegate { if (!IsDisposed && !Disposing) spriteStatus.Text = "Cell preview unavailable: " + error.Message; }); }
         });
     }
+
     // Draws one frame of the chosen cell. The box, the two buttons and the status line all take this
     // path, so the frame number and the picture can never disagree.
     private void ShowCellFrame(int index)

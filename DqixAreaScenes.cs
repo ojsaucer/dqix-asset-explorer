@@ -2183,6 +2183,99 @@ public sealed class DqixAreaBrowser : Forms.Form
 // image through DqixPreviewExport. Placements are shown only when a decoded position exists: the
 // .bmbl bytes are a script (scene group and texture-bank opcodes), not a position table, so this
 // view reports zero markers instead of plotting bytes it has not decoded.
+// The Maps 3D collision layer's wireframe control. It draws the triangles DqixCollision proves for
+// one selected .col2 member; it is a plain Control so a headless run can render it to a bitmap.
+sealed class DqixMapCollisionLayerView : Forms.Control
+{
+    DqixCollision collision;
+    int highlightRow = -1, highlightColumn = -1;
+
+    public DqixMapCollisionLayerView()
+    {
+        Name = "MapCollisionView";
+        BackColor = Color.FromArgb(24, 26, 32);
+        DoubleBuffered = true;
+        ShowCollision = true;
+    }
+
+    public bool ShowCollision { get; set; }
+    public DqixCollision Collision
+    {
+        get { return collision; }
+        set { collision = value; Invalidate(); }
+    }
+    public int HighlightRow { get { return highlightRow; } }
+    public int HighlightColumn { get { return highlightColumn; } }
+    public void HighlightCell(int row, int column)
+    {
+        if (row == highlightRow && column == highlightColumn) return;
+        highlightRow = row; highlightColumn = column;
+        Invalidate();
+    }
+    public void ClearHighlight() { HighlightCell(-1, -1); }
+    public string StatusText()
+    {
+        if (collision == null) return "Collision: no area loaded.";
+        if (!ShowCollision) return "Collision: hidden. " + collision.Summary();
+        string text = collision.Summary();
+        DqixCollisionCell cell = collision.CellAt(highlightRow, highlightColumn);
+        if (cell != null) text += " Cell " + cell.Row + "," + cell.Column + ": " + cell.Count + " triangle(s).";
+        return text;
+    }
+    public Bitmap RenderToBitmap() { return RenderToBitmap(Math.Max(1, Width), Math.Max(1, Height)); }
+    public Bitmap RenderToBitmap(int width, int height)
+    {
+        width = Math.Max(1, width); height = Math.Max(1, height);
+        Bitmap bitmap = new Bitmap(width, height);
+        using (Graphics graphics = Graphics.FromImage(bitmap)) Draw(graphics, width, height);
+        return bitmap;
+    }
+    protected override void OnPaint(Forms.PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        Draw(e.Graphics, Width, Height);
+    }
+    void Draw(Graphics graphics, int width, int height)
+    {
+        graphics.Clear(BackColor);
+        if (collision == null || !ShowCollision || collision.Triangles.Count == 0) return;
+        float minX = Single.MaxValue, minY = Single.MaxValue, minZ = Single.MaxValue;
+        float maxX = Single.MinValue, maxY = Single.MinValue, maxZ = Single.MinValue;
+        foreach (DqixCollisionTriangle triangle in collision.Triangles)
+            for (int v = 0; v < 3; v++)
+            {
+                float x = triangle.World[v * 3], y = triangle.World[v * 3 + 1], z = triangle.World[v * 3 + 2];
+                if (x < minX) minX = x; if (x > maxX) maxX = x;
+                if (y < minY) minY = y; if (y > maxY) maxY = y;
+                if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+            }
+        float cos = 0.8660254f, sin = 0.5f;
+        float spanX = (maxX - minX) * cos + (maxZ - minZ) * cos;
+        float spanY = (maxX - minX) * sin + (maxZ - minZ) * sin + (maxY - minY);
+        float scale = Math.Min((width - 16f) / Math.Max(1f, spanX), (height - 16f) / Math.Max(1f, spanY));
+        if (scale <= 0 || Single.IsInfinity(scale)) scale = 1f;
+        float offsetX = width / 2f - ((minX - minZ) * cos) * scale;
+        float offsetY = height / 2f + ((minX + minZ) * sin - (minY + maxY) / 2f) * scale;
+        PointF[] points = new PointF[3];
+        using (Pen edge = new Pen(Color.FromArgb(120, 200, 255), 1f))
+        using (Pen hot = new Pen(Color.FromArgb(255, 170, 60), 2f))
+        {
+            DqixCollisionCell cell = collision.CellAt(highlightRow, highlightColumn);
+            HashSet<int> marked = new HashSet<int>();
+            if (cell != null) foreach (int index in cell.Triangles) marked.Add(index);
+            foreach (DqixCollisionTriangle triangle in collision.Triangles)
+            {
+                for (int v = 0; v < 3; v++)
+                {
+                    float x = triangle.World[v * 3], y = triangle.World[v * 3 + 1], z = triangle.World[v * 3 + 2];
+                    points[v] = new PointF(offsetX + (x - z) * cos * scale, offsetY - ((x + z) * sin - y) * scale);
+                }
+                graphics.DrawPolygon(marked.Contains(triangle.Index) ? hot : edge, points);
+            }
+        }
+    }
+}
+
 public sealed class DqixMapViewPanel : Forms.UserControl
 {
     readonly DqixModelOptions options;
@@ -2193,6 +2286,8 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     readonly Forms.CheckBox autoSelectMap = new Forms.CheckBox { Text = "Auto-select 3D map", AutoSize = true, Name = "AutoSelect3DMap",
         AccessibleName = "Auto-select 3D map", AccessibleDescription = "When on, choosing a 2D map preview also selects its matching 3D map area preview. Display-only; remembered with the other view options." };
     readonly Forms.PictureBox canvas = new Forms.PictureBox();
+    readonly Forms.Panel viewHost = new Forms.Panel { Dock = Forms.DockStyle.Fill };
+    readonly DqixMapCollisionLayerView collisionView = new DqixMapCollisionLayerView { Dock = Forms.DockStyle.Fill, Visible = false };
     readonly Forms.Label status = new Forms.Label();
     readonly Forms.Button exportButton = new Forms.Button();
     readonly Forms.Button geometryButton = new Forms.Button();
@@ -2208,6 +2303,12 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     public long LoadMilliseconds;
     /// <summary>True while the labelled collision switch in the toolbar is on.</summary>
     public bool IncludeCollision { get { return collisionLayer.Checked; } }
+    public DqixCollision SelectedCollision { get; private set; }
+    public string SelectedCollisionArea { get; private set; }
+    public string SelectedCollisionMember { get; private set; }
+    public string SelectedCollisionSource { get; private set; }
+    public bool HasCollisionSelection { get { return SelectedCollision != null; } }
+    public bool CollisionLayerVisible { get { return collisionView.Visible; } }
     /// <summary>True when the labelled switch is mounted in the toolbar, so a check can prove it.</summary>
     public bool HasCollisionLayer { get { return collisionLayer.Parent != null && !String.IsNullOrEmpty(collisionLayer.Name) && collisionLayer.Text.Length > 0; } }
     public Func<string, DqixPreviewExport.StillResult> ExportAction;
@@ -2241,6 +2342,13 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         geometryButton.Name = "ExportMapGeometry"; geometryButton.AccessibleName = "Export the current map's own geometry as OBJ and JSON";
         toolbar.Controls.Add(geometryButton);
         collisionLayer.Margin = new Forms.Padding(8, 6, 4, 4);
+        collisionLayer.CheckedChanged += delegate
+        {
+            if (collisionView == null) return;
+            bool show = collisionLayer.Checked && SelectedCollision != null;
+            collisionView.Visible = show;
+            if (show) collisionView.BringToFront();
+        };
         toolbar.Controls.Add(collisionLayer);
         canvas.Dock = Forms.DockStyle.Fill; canvas.SizeMode = Forms.PictureBoxSizeMode.Zoom;
         canvas.BackColor = System.Drawing.Color.FromArgb(28, 32, 42); canvas.Name = "MapCanvas";
@@ -2248,7 +2356,9 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         status.AutoSize = true; status.Name = "MapViewStatus"; status.AutoEllipsis = true;
         status.Text = options == null ? "No prepared workspace: the map view needs a prepared ROM workspace." :
             "Pick a map id to load it. Geometry export writes the placed models and, while the collision layer is on, the area's .col2 surface.";
-        layout.Controls.Add(toolbar, 0, 0); layout.Controls.Add(canvas, 0, 1); layout.Controls.Add(status, 0, 2);
+        viewHost.Controls.Add(canvas);
+        viewHost.Controls.Add(collisionView);
+        layout.Controls.Add(toolbar, 0, 0); layout.Controls.Add(viewHost, 0, 1); layout.Controls.Add(status, 0, 2);
         Controls.Add(layout);
         exportButton.Click += delegate { Guard(); };
         geometryButton.Click += delegate { GuardGeometry(); };
@@ -2349,6 +2459,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     {
         if (cancel != null) { try { cancel.Cancel(); } catch (ObjectDisposedException) { } }
         generation++;
+        ClearCollisionSelection();
         canvas.Image = null;
         if (image != null) { image.Dispose(); image = null; }
         picker.SelectedIndex = -1;
@@ -2361,6 +2472,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     public void Start(string mapId)
     {
         if (options == null) throw new InvalidOperationException("No prepared workspace.");
+        ClearCollisionSelection();
         area = mapId;
         if (cancel != null) { try { cancel.Cancel(); } catch (ObjectDisposedException) { } }
         cancel = new CancellationTokenSource();
@@ -2443,6 +2555,42 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         try { System.Runtime.InteropServices.Marshal.Copy(frame.Pixels, 0, data.Scan0, frame.Pixels.Length); }
         finally { bitmap.UnlockBits(data); }
         return bitmap;
+    }
+
+    // Selects one exact .col2 member of an area archive and shows its wireframe in the Maps 3D
+    // collision layer. The caller supplies the row's own bytes; no other .col2 member is substituted.
+    public bool SelectCollisionMember(string areaId, string memberName, byte[] bytes, string source)
+    {
+        if (String.IsNullOrEmpty(areaId)) return false;
+        string existing = FindExistingMap(areaId);
+        if (existing == null) return false;
+        DqixCollision parsed = DqixCollision.Read(bytes, source ?? memberName ?? existing);
+        SelectedCollisionArea = existing;
+        SelectedCollisionMember = memberName ?? "";
+        SelectedCollisionSource = source ?? "";
+        SelectedCollision = parsed;
+        collisionView.Collision = parsed;
+        collisionView.ShowCollision = true;
+        collisionView.Visible = collisionLayer.Checked;
+        if (collisionView.Visible) collisionView.BringToFront();
+        string note = "Collision " + existing + " / " + SelectedCollisionMember + ": " + parsed.Summary()
+            + " Exact .col2 row selected in the 3D collision layer; wireframe only, no model view change.";
+        status.Text = note;
+        status.AccessibleDescription = note;
+        collisionView.AccessibleDescription = note;
+        return true;
+    }
+
+    public void ClearCollisionSelection()
+    {
+        SelectedCollision = null; SelectedCollisionArea = null; SelectedCollisionMember = null; SelectedCollisionSource = null;
+        collisionView.Collision = null; collisionView.Visible = false;
+    }
+
+    public Bitmap SnapshotCollisionImage()
+    {
+        if (SelectedCollision == null) return null;
+        return collisionView.RenderToBitmap(Math.Max(320, collisionView.Width), Math.Max(240, collisionView.Height));
     }
 
     public Bitmap SnapshotImage() { return image == null ? null : new Bitmap(image); }

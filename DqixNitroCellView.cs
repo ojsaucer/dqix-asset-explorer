@@ -26,6 +26,7 @@ public sealed class DqixNitroCellView : UserControl
     Bitmap picture;
     string status = "No cell bank is bound.";
     bool failed;
+    bool staticCell;
 
     public DqixNitroCellView()
     {
@@ -41,7 +42,16 @@ public sealed class DqixNitroCellView : UserControl
     public string Status { get { return status; } }
     public bool Failed { get { return failed; } }
     public int FrameIndex { get { return frameIndex; } }
-    public int CellIndex { get { return sequence == null || frameIndex < 0 || frameIndex >= sequence.Frames.Count ? -1 : sequence.Frames[frameIndex].CellIndex; } }
+    public bool IsStaticCell { get { return staticCell && sequence == null; } }
+    public int CellIndex
+    {
+        get
+        {
+            if (sequence == null)
+                return staticCell && bank != null && frameIndex >= 0 && frameIndex < bank.Cells.Count ? frameIndex : -1;
+            return frameIndex < 0 || frameIndex >= sequence.Frames.Count ? -1 : sequence.Frames[frameIndex].CellIndex;
+        }
+    }
 
     public void Bind(DqixNitroResource cellBank, DqixGraphics.Tiles characterGraphics, DqixGraphics.NitroPalette paletteSource)
     {
@@ -51,6 +61,7 @@ public sealed class DqixNitroCellView : UserControl
         sequence = null;
         frameIndex = -1;
         failed = false;
+        staticCell = false;
         ClearPicture();
         if (bank == null) status = "No cell bank is bound.";
         else if (!bank.IsCell) status = "The bound resource is " + bank.Magic + ", not a cell bank.";
@@ -65,6 +76,7 @@ public sealed class DqixNitroCellView : UserControl
         sequence = animationSequence;
         frameIndex = index;
         failed = false;
+        staticCell = false;
         ClearPicture();
         try
         {
@@ -104,6 +116,45 @@ public sealed class DqixNitroCellView : UserControl
         }
     }
 
+    // Draws one decoded cell directly when the package has no NANR sequence. No frame timing is
+    // claimed: this is a static cell preview, not an animation frame.
+    public bool ShowCell(int index)
+    {
+        sequence = null;
+        frameIndex = index;
+        failed = false;
+        staticCell = true;
+        ClearPicture();
+        try
+        {
+            if (bank == null) throw new InvalidDataException("Bind a cell bank first.");
+            if (tiles == null || palette == null) throw new InvalidDataException("Bind the NCGR tiles and the NCLR palette first.");
+            if (!bank.IsCell) throw new InvalidDataException("The bound resource is " + bank.Magic + ", not a cell bank.");
+            if (index < 0 || index >= bank.Cells.Count) throw new InvalidDataException("Cell " + index + " is outside the " + bank.Cells.Count + " cell(s) of the bank.");
+            DqixNitroCellEntry cell = bank.Cells[index];
+            if (!cell.Valid) throw new InvalidDataException("Cell " + index + " was not decoded: " + cell.Reason);
+            if (cell.Width <= 0 || cell.Height <= 0)
+            {
+                status = "Static cell " + index + " has no objects, so the cell is empty (no NANR sequence in this package; no timing is claimed).";
+                Invalidate();
+                return true;
+            }
+            picture = DqixNitroCellRaster.Compose(cell, tiles, palette);
+            status = "Static cell " + index + " (no NANR sequence in this package), " + cell.Objects.Count + " object(s), "
+                + cell.Width + "x" + cell.Height + " pixel(s). No frame timing is claimed.";
+            Invalidate();
+            return true;
+        }
+        catch (Exception error)
+        {
+            failed = true;
+            status = error.Message;
+            ClearPicture();
+            Invalidate();
+            return false;
+        }
+    }
+
     // The next frame, for a host timer. Loop mode 1 and 3 stop at the last frame; 2 and 4 wrap.
     public bool Step()
     {
@@ -122,6 +173,7 @@ public sealed class DqixNitroCellView : UserControl
         sequence = null;
         frameIndex = -1;
         failed = false;
+        staticCell = false;
         ClearPicture();
         status = bank == null ? "No cell bank is bound." : "Ready.";
         Invalidate();

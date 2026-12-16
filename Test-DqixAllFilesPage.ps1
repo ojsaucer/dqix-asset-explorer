@@ -1131,6 +1131,170 @@ try {
     Assert 'DqixFamilyMap names a font .mes as font' ([DqixResourceCatalog]::FamilyOf('data/data/pack/font.gp2!font12eventN.mes') -eq 'font')
     Assert 'DqixFamilyMap keeps a non-font .mes as text' ([DqixResourceCatalog]::FamilyOf('data/data/pack/font.gp2!f12H06Q.mes') -eq 'text')
 
+    # ---- synthetic MES, static cell, collision selection and refreshed census proofs ----
+    function New-NitroHeader([string]$Magic, [int]$FileSize, [int]$BlockCount) {
+        $l = New-List
+        Add-Ascii $l $Magic
+        $l.Add([byte]0xFF); $l.Add([byte]0xFE); $l.Add([byte]0x00); $l.Add([byte]0x01)
+        Add-U32 $l $FileSize
+        Add-U16 $l 16
+        Add-U16 $l $BlockCount
+        return ,([byte[]]$l.ToArray())
+    }
+    function New-MesFixture([int]$Width, [int]$Height, [int]$Cell, [byte[]]$Keys, [object[]]$Records, [int]$PadBytes) {
+        $l = New-List
+        $recordBytes = [int][Math]::Ceiling(($Width * $Height) / 8.0)
+        Add-U16 $l $recordBytes
+        $l.Add([byte]$Width); $l.Add([byte]$Height); $l.Add([byte]$Cell); $l.Add([byte]0)
+        $count = [int]($Keys.Length / 2)
+        Add-U16 $l $count
+        Add-U32 $l 16
+        Add-U32 $l (16 + $Keys.Length)
+        Add-Bytes $l $Keys
+        foreach ($rec in $Records) { Add-Bytes $l ([byte[]]$rec) }
+        for ($i = 0; $i -lt $PadBytes; $i++) { $l.Add([byte]0) }
+        return ,([byte[]]$l.ToArray())
+    }
+    function New-Col2Fixture {
+        $l = New-List
+        Add-U32 $l 3; Add-U32 $l 0
+        Add-U16 $l 0; Add-U16 $l 0; Add-U16 $l 0
+        Add-U16 $l 100; Add-U16 $l 100; Add-U16 $l 100
+        Add-U32 $l 1; Add-U16 $l 32; Add-U16 $l 0
+        Add-U32 $l 1; Add-U32 $l 1
+        Add-U32 $l 60; Add-U32 $l 88; Add-U32 $l 92; Add-U32 $l 94
+        Add-U32 $l 0; Add-U32 $l 96
+        # One triangle: (0,0,0), (100,0,0), (0,100,0), normal (0,0,4096).
+        foreach ($v in @(0,0,0, 100,0,0, 0,100,0, 0,0,4096)) { Add-U16 $l $v }
+        $l.Add([byte]0x10); $l.Add([byte]0x32); $l.Add([byte]0x54); $l.Add([byte]0x00)
+        $l.Add([byte]1); $l.Add([byte]0); $l.Add([byte]0); $l.Add([byte]0)
+        Add-U16 $l 0
+        Add-U16 $l 0
+        return ,([byte[]]$l.ToArray())
+    }
+    function New-NcerFixture {
+        $cebk = New-List
+        Add-U16 $cebk 1; Add-U16 $cebk 0; Add-U32 $cebk 24; Add-U32 $cebk 0
+        Add-U32 $cebk 0; Add-U32 $cebk 0; Add-U32 $cebk 0
+        Add-U16 $cebk 1; $cebk.Add([byte]0); $cebk.Add([byte]0); Add-U32 $cebk 0
+        Add-U16 $cebk 0; Add-U16 $cebk 0; Add-U16 $cebk 0
+        $blocks = New-List
+        Add-Ascii $blocks 'KBEC'; Add-U32 $blocks (8 + $cebk.Count); Add-Bytes $blocks $cebk.ToArray()
+        Add-Ascii $blocks 'LBAL'; Add-U32 $blocks 12; Add-U32 $blocks 0
+        Add-Ascii $blocks 'TXEU'; Add-U32 $blocks 12; Add-U32 $blocks 0
+        $all = New-List
+        Add-Bytes $all (New-NitroHeader 'RECN' (16 + $blocks.Count) 3)
+        Add-Bytes $all $blocks.ToArray()
+        return ,([byte[]]$all.ToArray())
+    }
+    function New-NcgrFixture {
+        $rahc = New-List
+        Add-U16 $rahc 1; Add-U16 $rahc 1
+        Add-U32 $rahc 3; Add-U32 $rahc 0; Add-U32 $rahc 0
+        Add-U32 $rahc 32; Add-U32 $rahc 24
+        $pixels = New-Object 'byte[]' 32
+        $pixels[0] = 1
+        Add-Bytes $rahc $pixels
+        $blocks = New-List
+        Add-Ascii $blocks 'RAHC'; Add-U32 $blocks (8 + $rahc.Count); Add-Bytes $blocks $rahc.ToArray()
+        $all = New-List
+        Add-Bytes $all (New-NitroHeader 'RGCN' (16 + $blocks.Count) 1)
+        Add-Bytes $all $blocks.ToArray()
+        return ,([byte[]]$all.ToArray())
+    }
+    function New-NclrFixture {
+        $ttlp = New-List
+        Add-U32 $ttlp 3; Add-U32 $ttlp 0; Add-U32 $ttlp 32; Add-U32 $ttlp 16
+        Add-U16 $ttlp 0; Add-U16 $ttlp 0x001F
+        for ($i = 2; $i -lt 16; $i++) { Add-U16 $ttlp 0 }
+        $blocks = New-List
+        Add-Ascii $blocks 'TTLP'; Add-U32 $blocks (8 + $ttlp.Count); Add-Bytes $blocks $ttlp.ToArray()
+        $all = New-List
+        Add-Bytes $all (New-NitroHeader 'RLCN' (16 + $blocks.Count) 1)
+        Add-Bytes $all $blocks.ToArray()
+        return ,([byte[]]$all.ToArray())
+    }
+
+    $rec0 = New-Object 'byte[]' 8
+    $rec0[0] = 0x01
+    $rec1 = New-Object 'byte[]' 8
+    $rec1[0] = 0x80
+    $mesKeys = [byte[]]@(0x81, 0x40, 0xCD, 0x97)
+    $mesBytes = New-MesFixture 8 8 8 $mesKeys @($rec0, $rec1) 0
+    $mesFont = [DqixMesFont]::Parse($mesBytes, 'synthetic.mes')
+    Assert 'Synthetic MES header parses as 8x8 two-glyph table' ($mesFont.Width -eq 8 -and $mesFont.Height -eq 8 -and $mesFont.RecordBytes -eq 8 -and $mesFont.GlyphCount -eq 2 -and $mesFont.KeyOffset -eq 16 -and $mesFont.GlyphOffset -eq 20)
+    Assert 'MES keeps raw keys and marks the strict-Shift-JIS failure raw-only' ($mesFont.Glyphs[0].RawKeyHex -eq '8140' -and $mesFont.Glyphs[0].KeyDecoded -and $mesFont.Glyphs[1].RawKeyHex -eq 'CD97' -and -not $mesFont.Glyphs[1].KeyDecoded -and $mesFont.UndecodableKeyCount -eq 1 -and $mesFont.DecodedKeyCount -eq 1)
+    Assert 'MES reads LSB-first occupancy bits from stored glyph bytes' ($mesFont.Glyphs[0].Pixels[0] -and -not $mesFont.Glyphs[0].Pixels[7] -and $mesFont.Glyphs[0].SetPixelCount -eq 1 -and -not $mesFont.Glyphs[1].Pixels[0] -and $mesFont.Glyphs[1].Pixels[7] -and $mesFont.Glyphs[1].SetPixelCount -eq 1)
+    $mesMetrics = $mesFont.MetricsText()
+    Assert 'MES metrics name real fixed-cell sizes and raw-only keys, not game colors' ($mesMetrics -match 'MES 8x8 fixed cell' -and $mesMetrics -match '1 key\(s\) are raw-only hex' -and $mesMetrics -match 'Each glyph carries a 1-bit occupancy mask fixed at 8x8' -and $mesMetrics -match 'occupancy masks only' -and $mesMetrics -match 'NOT game colors')
+    $mesBrowser = [DqixFontBrowser]::new($runRoot, $null)
+    try {
+        $mesOpen = $mesBrowser.OpenMes($mesBytes, 'synthetic.mes')
+        Assert 'MES panel opens even when the sealed mask package is unavailable' (-not $mesBrowser.FontsAvailable -and $mesOpen.Length -gt 0)
+        Assert 'MES panel shows stored metrics and a real glyph occupancy preview' ($mesBrowser.MesLoaded -and $mesBrowser.MesDisplay -eq 'synthetic.mes' -and $mesBrowser.MesMetricText -match '2 glyph\(s\)' -and $mesBrowser.MesGlyphCount -eq 2 -and $mesBrowser.MesSelectedGlyphIndex -eq 0 -and $mesBrowser.MesPreviewReady -and $null -ne $mesBrowser.MesCanvas.Image -and $mesBrowser.MesCanvas.Image.Width -eq 8 -and $mesBrowser.MesCanvas.Image.Height -eq 8)
+        $mesBrowser.SelectMesGlyph(1)
+        Assert 'MES glyph selection updates the preview and names the raw key' ($mesBrowser.MesSelectedGlyphIndex -eq 1 -and $mesBrowser.MesStatusText -match 'Glyph 1: key CD97' -and $mesBrowser.MesStatusText -match 'not strict Shift-JIS' -and $mesBrowser.MesStatusText -match 'Occupancy mask only')
+        $emptyList = New-List
+        Add-U16 $emptyList 18
+        $emptyList.Add([byte]12); $emptyList.Add([byte]12); $emptyList.Add([byte]12); $emptyList.Add([byte]0)
+        Add-U16 $emptyList 0; Add-U32 $emptyList 16; Add-U32 $emptyList 16
+        for ($i = 0; $i -lt 20; $i++) { $emptyList.Add([byte]0) }
+        $emptyBytes = [byte[]]$emptyList.ToArray()
+        $emptyFont = [DqixMesFont]::Parse($emptyBytes, 'empty.mes')
+        $emptyOpen = $mesBrowser.OpenMes($emptyBytes, 'empty.mes')
+        Assert 'Zero-count MES stores no glyph masks and says so' ($emptyFont.GlyphCount -eq 0 -and $emptyFont.MetricsText() -match 'No glyph keys or glyph masks are stored in this file; no mask is claimed' -and $emptyOpen -match '0 glyph\(s\)' -and $mesBrowser.MesGlyphCount -eq 0 -and $mesBrowser.MesPreviewReady -and $null -eq $mesBrowser.MesCanvas.Image)
+    } finally { $mesBrowser.Dispose() }
+    $badRecordMes = [byte[]]$mesBytes.Clone()
+    $badRecordMes[0] = 9
+    $mesRefused = Refused 'MES refuses a record size that does not match the cell dimensions' { [DqixMesFont]::Parse($badRecordMes, 'bad.mes') } 'record size'
+    $paddedMes = New-MesFixture 8 8 8 $mesKeys @($rec0, $rec1) 4
+    $badPadMes = [byte[]]$paddedMes.Clone()
+    $badPadMes[$badPadMes.Length - 1] = 1
+    $padRefused = Refused 'MES refuses nonzero trailing padding' { [DqixMesFont]::Parse($badPadMes, 'bad-pad.mes') } 'trailing byte'
+    $cutMes = New-Object 'byte[]' 18
+    [Array]::Copy($mesBytes, 0, $cutMes, 0, 18)
+    $cutRefused = Refused 'MES refuses a truncated file' { [DqixMesFont]::Parse($cutMes, 'cut.mes') } 'MES refused'
+
+    $cellView = [DqixNitroCellView]::new()
+    $cellBank = [DqixNitroResource]::Read((New-NcerFixture), 'synthetic.NCER')
+    $cellTiles = [DqixGraphics]::ReadNcgr((New-NcgrFixture))
+    $cellPalette = [DqixGraphics]::ReadNclr((New-NclrFixture))
+    $cellView.Bind($cellBank, $cellTiles, $cellPalette)
+    $cellShown = $cellView.ShowCell(0)
+    $cellPicture = [DqixNitroCellView].GetField('picture', [Reflection.BindingFlags]'Instance,NonPublic').GetValue($cellView)
+    Assert 'Static cell path draws cell 0 without a NANR sequence and claims no timing' ($cellShown -and $cellView.IsStaticCell -and $cellView.CellIndex -eq 0 -and $cellView.Status -match 'Static cell 0 \(no NANR sequence in this package\)' -and $cellView.Status -match '8x8 pixel\(s\)' -and $cellView.Status -match 'No frame timing is claimed' -and $null -ne $cellPicture -and $cellPicture.Width -eq 8 -and $cellPicture.Height -eq 8 -and $cellPicture.GetPixel(0, 0).A -gt 0)
+    $cellOutOfRange = $cellView.ShowCell(1)
+    Assert 'Static cell path refuses a cell index outside the bank' (-not $cellOutOfRange -and $cellView.Failed -and $cellView.Status -match 'outside the 1 cell')
+
+    $mapDir = Join-Path $runRoot 'maps'
+    [void][IO.Directory]::CreateDirectory($mapDir)
+    [IO.File]::WriteAllBytes((Join-Path $mapDir 'C01.amdj'), [byte[]]@(0))
+    $mapOptions = [DqixModelOptions]::new()
+    $mapOptions.Workspace = $runRoot
+    $mapView = [DqixMapViewPanel]::new($mapOptions, $mapDir)
+    $col2Bytes = New-Col2Fixture
+    $collisionSelected = $mapView.SelectCollisionMember('C01', 'C01A0000.col2', $col2Bytes, 'synthetic!C01A0000.col2')
+    Assert 'Maps 3D panel selects the exact .col2 row and parses it' ($collisionSelected -and $mapView.SelectedCollisionArea -eq 'C01' -and $mapView.SelectedCollisionMember -eq 'C01A0000.col2' -and $mapView.SelectedCollisionSource -eq 'synthetic!C01A0000.col2' -and $mapView.SelectedCollision -ne $null -and $mapView.SelectedCollision.TriangleCount -eq 1 -and $mapView.CollisionLayerVisible -and $mapView.StatusLine -match 'C01A0000\.col2' -and $mapView.StatusLine -match 'Exact \.col2 row selected in the 3D collision layer')
+    $collisionImage = $mapView.SnapshotCollisionImage()
+    Assert 'Collision selection renders a wireframe snapshot headlessly' ($null -ne $collisionImage -and $collisionImage.Width -ge 320 -and $collisionImage.Height -ge 240)
+    if ($collisionImage -ne $null) { $collisionImage.Dispose() }
+    $unknownCollision = $mapView.SelectCollisionMember('ZZZ', 'x.col2', $col2Bytes, 'synthetic')
+    Assert 'Collision selection refuses an unknown area' (-not $unknownCollision)
+    $mapView.ClearCollisionSelection()
+    Assert 'Clearing collision selection removes the collision wireframe' ($mapView.SelectedCollision -eq $null -and -not $mapView.CollisionLayerVisible -and $null -eq $mapView.SnapshotCollisionImage())
+    $mapView.Dispose()
+
+    $proofMap = @{}
+    foreach ($proof in [DqixCensusRules]::Proofs()) { $proofMap[$proof.Family] = $proof }
+    $ledger = [DqixCapabilityLedger]::CreateDefault()
+    $proofMismatch = @()
+    foreach ($entry in $ledger.All()) {
+        $p = $proofMap[$entry.Family]
+        if ($p -eq $null -or $p.FilesProved -ne $entry.FilesProved -or $p.PreviewProved -ne $entry.PreviewProved -or $p.ExportProved -ne $entry.ExportProved) { $proofMismatch += $entry.Family }
+    }
+    Assert 'Every census proof count mirrors the capability ledger' ($proofMismatch.Count -eq 0)
+    Assert 'Refreshed stale census counts match the audit evidence' ($proofMap['sprite'].FilesProved -eq 1526 -and $proofMap['sprite'].PreviewProved -eq 1441 -and $proofMap['texture'].FilesProved -eq 2226 -and $proofMap['model'].FilesProved -eq 13108 -and $proofMap['animation'].PreviewProved -eq 4822 -and $proofMap['text'].FilesProved -eq 23214 -and $proofMap['cell'].PreviewProved -eq 3 -and $proofMap['cell-animation'].ExportProved -eq 3 -and $proofMap['minimap'].PreviewProved -eq 268 -and $proofMap['collision'].PreviewProved -eq 1)
+
     # Open dispatch: page calls the shell handler; no handler gives the explicit no-panel message.
     $script:openedResourceId = ''
     $handler = [Func[Dqix.Working.DqixInventoryRow, string]]{
