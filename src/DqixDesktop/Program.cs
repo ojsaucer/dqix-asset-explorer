@@ -1465,7 +1465,8 @@ namespace Dqix
         // fixed-name PERF protocol. Memory samples use POINT lines in megabytes.
         static readonly string[] AllFilesOperationNames = new string[]
         {
-            "load.all_files_search", "load.all_files_filter", "load.all_files_nested_navigation",
+            "load.all_files_search", "load.all_files_filter", "load.all_files_selection",
+            "load.all_files_open_in_viewer", "load.all_files_nested_navigation",
             "load.all_files_hex", "load.all_files_export_single", "load.all_files_export_batch",
             "load.all_files_hash_verify"
         };
@@ -1565,6 +1566,37 @@ namespace Dqix
                     page.ResetFilters();
                 }
                 catch (Exception error) { PerfNotMeasured("load.all_files_filter", error.Message); done.Add("load.all_files_filter"); }
+                try
+                {
+                    page.ResetFilters();
+                    DqixInventoryRow target = page.Inventory == null || page.Inventory.Entries.Count == 0 ? null : page.Inventory.Entries[0];
+                    if (target == null) throw new InvalidDataException("no row for selection");
+                    System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+                    if (!page.SelectRowById(target.ResourceId)) throw new InvalidDataException("selection failed for " + target.ResourceId);
+                    Perf("load.all_files_selection", watch); done.Add("load.all_files_selection");
+                    PerfPoint("all files selection row", target.ResourceId);
+                }
+                catch (Exception error) { PerfNotMeasured("load.all_files_selection", error.Message); done.Add("load.all_files_selection"); }
+                try
+                {
+                    page.ResetFilters();
+                    DqixInventoryRow target = null;
+                    if (page.Inventory != null)
+                        foreach (DqixInventoryRow candidate in page.Inventory.Entries)
+                            if (candidate != null && Dqix.Working.DqixAllFilesRoute.Route(candidate).HasViewer) { target = candidate; break; }
+                    if (target == null) throw new InvalidDataException("no routable row in the inventory");
+                    page.OpenHandler = delegate(DqixInventoryRow row)
+                    {
+                        Dqix.Working.DqixAllFilesRouteResult route = Dqix.Working.DqixAllFilesRoute.Route(row);
+                        return route.HasViewer ? route.Viewer + ": " + row.OriginalFilename : route.Reason;
+                    };
+                    System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+                    string opened = page.OpenRow(target);
+                    Perf("load.all_files_open_in_viewer", watch); done.Add("load.all_files_open_in_viewer");
+                    PerfPoint("all files open route", opened);
+                    page.OpenHandler = null;
+                }
+                catch (Exception error) { PerfNotMeasured("load.all_files_open_in_viewer", error.Message); done.Add("load.all_files_open_in_viewer"); }
                 try
                 {
                     page.ResetFilters();

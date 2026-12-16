@@ -96,7 +96,8 @@ try {
             $viewer.GetType().GetMethod('RefreshMatches',[Reflection.BindingFlags]'Instance,NonPublic').Invoke($viewer,@())|Out-Null
         }else{$viewer.Show()}
         Pump {$viewer.PageReady}
-        Assert 'Fonts and model work remain lazy at native startup' ($null -eq $viewer.FontBrowser -and $null -eq $viewer.ModelBrowser -and $viewer.ActiveSection -eq 'Textures')
+        $expectedStart = if($HiddenControls){'Textures'}else{'All Files'}
+        Assert 'Fonts and model work remain lazy at native startup' ($null -eq $viewer.FontBrowser -and $null -eq $viewer.ModelBrowser -and $viewer.ActiveSection -eq $expectedStart)
         $viewer.Selection.Set($library.Items[0].Id,$true)
         $search=Control 'Search';$search.Text='field_satori';Pump {$viewer.PageReady -and $viewer.VisibleResultCount -eq 8}
         $native=$viewer.InspectedAssetId

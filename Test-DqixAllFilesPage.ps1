@@ -1069,6 +1069,51 @@ try {
     }
     Assert 'Workspace file count is unchanged after all extractions' ((Count-WorkspaceFiles $Workspace) -eq $workspaceCountBefore)
 
+    # Route classifier: every inventory kind gets a viewer or a short no-viewer reason.
+    $routeCases = @(
+        @{ Category='model'; Format='BMD0'; File='x.nsbmd'; Viewer='Models' },
+        @{ Category='animation'; Format='BCA0'; File='x.nsbca'; Viewer='Models' },
+        @{ Category='audio'; Format='SDAT'; File='x.sdat'; Viewer='Audio' },
+        @{ Category='text'; Format='DQIX-text-table'; File='x.bin'; Viewer='Text' },
+        @{ Category='minimap'; Format='OBG'; File='x.obg'; Viewer='Maps' },
+        @{ Category='map'; Format='BMBL'; File='x.bmbl'; Viewer='Maps' },
+        @{ Category='collision'; Format='COL2'; File='x.col2'; Viewer='Maps' },
+        @{ Category='sprite'; Format='SPR'; File='x.spr'; Viewer='Sprites' },
+        @{ Category='texture'; Format='BTX0'; File='x.nsbtx'; Viewer='Textures' },
+        @{ Category='texture-member'; Format='BNCG'; File='x.bncg'; Viewer='Textures' },
+        @{ Category='movie'; Format='MODS'; File='x.mods'; Viewer='Movies' },
+        @{ Category='package'; Format='GPC2'; File='x.gp2'; Viewer='Packages' }
+    )
+    foreach ($case in $routeCases) {
+        $routeRow = [Dqix.Working.DqixInventoryRow]::new()
+        $routeRow.ResourceCategory = $case.Category; $routeRow.DetectedFormat = $case.Format; $routeRow.OriginalFilename = $case.File
+        $routeRow.IdentificationStatus = 'identified'; $routeRow.ParsingStatus = 'parsed'
+        $route = [Dqix.Working.DqixAllFilesRoute]::Route($routeRow)
+        Assert ("Route " + $case.Category + "/" + $case.Format + " -> " + $case.Viewer) ($route.HasViewer -and $route.Viewer -eq $case.Viewer)
+    }
+    foreach ($case in @(
+        @{ Category='data-table'; Format='NAT'; File='x.nat' },
+        @{ Category='font'; Format='MES'; File='x.mes' },
+        @{ Category='package'; Format='PAC'; File='x.pac' },
+        @{ Category='script'; Format='BMDJ'; File='x.bmdj' },
+        @{ Category='unreferenced'; Format='unknown'; File='gap.bin' }
+    )) {
+        $routeRow = [Dqix.Working.DqixInventoryRow]::new()
+        $routeRow.ResourceCategory = $case.Category; $routeRow.DetectedFormat = $case.Format; $routeRow.OriginalFilename = $case.File
+        $routeRow.IdentificationStatus = 'identified'; $routeRow.ParsingStatus = 'parsed'
+        $route = [Dqix.Working.DqixAllFilesRoute]::Route($routeRow)
+        Assert ("No viewer for " + $case.Category + "/" + $case.Format + " with a short reason") (-not $route.HasViewer -and $route.Reason.Length -gt 0)
+    }
+    $unknownRouteRow = [Dqix.Working.DqixInventoryRow]::new()
+    $unknownRouteRow.ResourceCategory = 'unknown'; $unknownRouteRow.DetectedFormat = 'unknown'; $unknownRouteRow.OriginalFilename = 'x.bin'
+    $unknownRoute = [Dqix.Working.DqixAllFilesRoute]::Route($unknownRouteRow)
+    Assert 'Unknown route has no viewer and a short reason' (-not $unknownRoute.HasViewer -and $unknownRoute.Reason.Length -gt 0)
+    $refusedRouteRow = [Dqix.Working.DqixInventoryRow]::new()
+    $refusedRouteRow.ResourceCategory = 'model'; $refusedRouteRow.DetectedFormat = 'BMD0'; $refusedRouteRow.OriginalFilename = 'x.nsbmd'
+    $refusedRouteRow.IdentificationStatus = 'identified'; $refusedRouteRow.ParsingStatus = 'refused'; $refusedRouteRow.ParseMessage = 'bad header'
+    $refusedRoute = [Dqix.Working.DqixAllFilesRoute]::Route($refusedRouteRow)
+    Assert 'Refused route has no viewer and a short reason' (-not $refusedRoute.HasViewer -and $refusedRoute.Reason -match 'Refused entry')
+
     # Open dispatch: page calls the shell handler; no handler gives the explicit no-panel message.
     $script:openedResourceId = ''
     $handler = [Func[Dqix.Working.DqixInventoryRow, string]]{

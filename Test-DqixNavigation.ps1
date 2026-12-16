@@ -39,6 +39,8 @@ $viewer.SuppressErrorDialogs=$true;$viewer.AttachMaps($startup.Maps)
 $primary=$null
 try{
     $viewer.Show();Pump {$viewer.PageReady}
+    Assert 'All Files is the default opening section' ($viewer.ActiveSection -eq 'All Files')
+    $viewer.NavigateTo('Textures');Pump {$viewer.PageReady}
     $fixtureAsset=[pscustomobject]@{AssetId='fixture';SourceTexture='marker';PixelHash=('0'*64);Path='marker.png';Width='1';Height='1';Category='UI';OccurrenceCount='1'}
     $fixtureOccurrence=[pscustomobject]@{AssetId='fixture';CanonicalPath=(Join-Path $run 'marker.png');Source='fixture';Kind='tile';SourcePath=(Join-Path $run 'source.bin')}
     $fixture=[DqixViewerLibrary]::new([Management.Automation.PSObject[]]@($fixtureAsset),[Management.Automation.PSObject[]]@($fixtureOccurrence),$run,[string[]]@())

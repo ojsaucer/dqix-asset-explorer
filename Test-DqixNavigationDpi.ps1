@@ -83,7 +83,7 @@ function Assert-SectionsFit([string]$Label,[Windows.Forms.Form]$Viewer){
     $shell=Field $Viewer 'navigationLayout';$navigation=Field $Viewer 'navigation';$hint=Field $Viewer 'navigationHint'
     $navWidth=[int]$shell.ColumnStyles[0].Width
     $failures=[Collections.Generic.List[string]]::new()
-    foreach($name in @('SectionTextures','SectionSprites','SectionMaps','SectionModels','SectionFonts','SectionSymbols')){
+    foreach($name in @('SectionAllFiles','SectionTextures','SectionSprites','SectionMaps','SectionModels','SectionFonts','SectionSymbols')){
         $button=$Viewer.Controls.Find($name,$true)[0]
         $measure=Measure-Section $button
         if(!$button.Visible -or !$button.Enabled){$failures.Add("$name not reachable")}
@@ -92,7 +92,7 @@ function Assert-SectionsFit([string]$Label,[Windows.Forms.Form]$Viewer){
         if($measure.Height -gt $button.ClientSize.Height-2){$failures.Add("$name text height $($measure.Height) > client $($button.ClientSize.Height)")}
     }
     if($hint.Width -gt $navWidth-18){$failures.Add("hint $($hint.Width) > $($navWidth-18)")}
-    if($navigation.HorizontalScroll.Visible){$first=$Viewer.Controls.Find('SectionTextures',$true)[0];$failures.Add("unexpected horizontal scroll [client=$($navigation.ClientSize.Width) display=$($navigation.DisplayRectangle.Width) navSize=$($navigation.Width)x$($navigation.Height) firstLeft=$($first.Left) firstWidth=$($first.Width) firstRight=$($first.Right) hintRight=$($hint.Right) vscroll=$($navigation.VerticalScroll.Visible) padding=$($navigation.Padding) margin=$($first.Margin)]")}
+    if($navigation.HorizontalScroll.Visible){$first=$Viewer.Controls.Find('SectionAllFiles',$true)[0];$failures.Add("unexpected horizontal scroll [client=$($navigation.ClientSize.Width) display=$($navigation.DisplayRectangle.Width) navSize=$($navigation.Width)x$($navigation.Height) firstLeft=$($first.Left) firstWidth=$($first.Width) firstRight=$($first.Right) hintRight=$($hint.Right) vscroll=$($navigation.VerticalScroll.Visible) padding=$($navigation.Padding) margin=$($first.Margin)]")}
     if(!$navigation.AutoScroll){$failures.Add('navigation is not scroll-capable')}
     Assert ("$Label keeps every section label fully measured and reachable [nav=$navWidth; "+($failures -join '; ')+']') ($failures.Count -eq 0)
 }
@@ -112,7 +112,10 @@ try{
     $library=[DqixViewerLibrary]::new([Management.Automation.PSObject[]]@($asset),[Management.Automation.PSObject[]]@($occurrence),"$run\fixture",[string[]]@())
     $viewer=[DqixTextureViewer]::new($library,"$run\selections")
     $viewer.SuppressErrorDialogs=$true
-    $viewer.Show();[Windows.Forms.Application]::DoEvents()
+    $viewer.Show()
+    $startWatch=[Diagnostics.Stopwatch]::StartNew()
+    while($viewer.ActiveSection -ne 'All Files' -and $startWatch.ElapsedMilliseconds -lt 2000){[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 20}
+    Assert 'All Files is the default opening section' ($viewer.ActiveSection -eq 'All Files')
     $shell=Field $viewer 'navigationLayout';$navigation=Field $viewer 'navigation'
     Assert 'Default 100% layout keeps the established 150 px section column' ([int]$shell.ColumnStyles[0].Width -eq 150)
     Assert 'Default 100% layout keeps the 132 x 56 section buttons' ((Control 'SectionTextures').Width -eq 132 -and (Control 'SectionTextures').Height -eq 56)

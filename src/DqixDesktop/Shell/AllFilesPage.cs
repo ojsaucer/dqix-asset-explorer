@@ -114,6 +114,107 @@ namespace Dqix.Working
         }
     }
 
+    /// <summary>The viewer an All Files row routes to, or a short reason when no viewer exists.</summary>
+    public sealed class DqixAllFilesRouteResult
+    {
+        public string Viewer { get; set; }
+        public string Reason { get; set; }
+        public bool HasViewer { get { return !String.IsNullOrEmpty(Viewer); } }
+    }
+
+    /// <summary>
+    /// One pure classifier for every inventory kind. It never opens a panel and never reads bytes:
+    /// All Files stays a list, search, filter and router. A row with no matching viewer gets a short
+    /// reason instead of a wrong panel.
+    /// </summary>
+    public static class DqixAllFilesRoute
+    {
+        static DqixAllFilesRouteResult Viewer(string viewer) { return new DqixAllFilesRouteResult { Viewer = viewer, Reason = "" }; }
+        static DqixAllFilesRouteResult None(string reason) { return new DqixAllFilesRouteResult { Viewer = "", Reason = reason ?? "No viewer for this entry." }; }
+        static string Short(string value)
+        {
+            if (String.IsNullOrEmpty(value)) return "";
+            value = value.Replace('\r', ' ').Replace('\n', ' ').Trim();
+            return value.Length <= 120 ? value : value.Substring(0, 117) + "...";
+        }
+
+        public static DqixAllFilesRouteResult Route(DqixInventoryRow row)
+        {
+            if (row == null) return None("No row selected.");
+            string category = (row.ResourceCategory ?? "").Trim().ToLowerInvariant();
+            string format = (row.DetectedFormat ?? "").Trim().ToUpperInvariant();
+            string extension = row.Extension;
+            if (row.IsRefused)
+                return None("Refused entry" + (String.IsNullOrEmpty(row.ParseMessage) ? ": the parser refused it." : ": " + Short(row.ParseMessage)));
+            if (row.IsUnknown)
+                return None("Unknown entry: no viewer can be chosen for it.");
+
+            switch (category)
+            {
+                case "model":
+                case "animation": return Viewer("Models");
+                case "audio":
+                case "sequence": return Viewer("Audio");
+                case "text": return Viewer("Text");
+                case "minimap": return Viewer("Maps");
+                case "map":
+                case "collision": return Viewer("Maps");
+                case "sprite": return Viewer("Sprites");
+                case "texture":
+                case "texture-member": return Viewer("Textures");
+                case "movie": return Viewer("Movies");
+                case "package":
+                    if (extension == ".gp2" || extension == ".gpc") return Viewer("Packages");
+                    return None("No viewer for package format " + (String.IsNullOrEmpty(format) ? "unknown" : format) + " yet.");
+                case "data-table": return None("No viewer for data table (" + (String.IsNullOrEmpty(format) ? "NAT" : format) + ") yet.");
+                case "font": return None("No viewer for MES font file yet.");
+                case "script":
+                case "event-script":
+                case "battle-action":
+                case "code":
+                case "cell":
+                case "cell-animation":
+                case "effect-table":
+                case "screen-layer":
+                case "minimap-manifest":
+                case "sound-defines":
+                case "rom-region":
+                case "unreferenced":
+                case "unknown":
+                    return None("No viewer for " + category + " entries yet.");
+            }
+
+            switch (format)
+            {
+                case "BMD0":
+                case "BCA0":
+                case "BMA0":
+                case "BTA0":
+                case "BTP0": return Viewer("Models");
+                case "BTX0":
+                case "BNCG":
+                case "BNCL":
+                case "BNSC":
+                case "BCFG":
+                case "NCGR":
+                case "NCLR": return Viewer("Textures");
+                case "SPR": return Viewer("Sprites");
+                case "OBG": return Viewer("Maps");
+                case "BMBL":
+                case "COL2": return Viewer("Maps");
+                case "MODS": return Viewer("Movies");
+                case "SDAT":
+                case "SSEQ":
+                case "SWAV":
+                case "SWAR":
+                case "STRM":
+                case "SSAR":
+                case "SBNK": return Viewer("Audio");
+            }
+            return None("No viewer for " + (String.IsNullOrEmpty(format) ? "unknown" : format) + " (" + (String.IsNullOrEmpty(category) ? "unknown" : category) + ") yet.");
+        }
+    }
+
     /// <summary>The inventory document loaded from universal-inventory.json.</summary>
     public sealed class DqixUniversalInventory
     {
@@ -1787,15 +1888,20 @@ namespace Dqix.Working
                 return "Select a row first.";
             }
             string message;
-            if (OpenHandler != null)
+            DqixAllFilesRouteResult route = DqixAllFilesRoute.Route(row);
+            if (!route.HasViewer)
+            {
+                string family = String.IsNullOrEmpty(row.ResourceCategory) ? "unknown" : row.ResourceCategory;
+                message = "No panel for this format yet (" + family + "): " + row.OriginalFilename + " - " + route.Reason;
+            }
+            else if (OpenHandler != null)
             {
                 try { message = OpenHandler(row); }
                 catch (Exception error) { message = "Open failed: " + error.Message; }
             }
             else
             {
-                string family = String.IsNullOrEmpty(row.ResourceCategory) ? DqixResourceCatalog.FamilyOf(row.OriginalFilename) : row.ResourceCategory;
-                message = "No panel for this format yet (" + family + "): " + row.OriginalFilename;
+                message = "No panel for this format yet (" + route.Viewer + "): " + row.OriginalFilename;
             }
             if (String.IsNullOrEmpty(message)) message = "Opened " + row.OriginalFilename;
             lastOpenMessage = message;

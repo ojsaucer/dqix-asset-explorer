@@ -45,6 +45,7 @@ namespace Dqix.Working
         int stageWidth = DefaultStageWidth;
         bool applyingStageWidth;
         bool loaded;
+        string pendingSelection;
         public const int MinStageWidth = 160;
         public const int MinListWidth = 240;
         public const int DefaultStageWidth = 340;
@@ -255,7 +256,7 @@ namespace Dqix.Working
                         list.BeginUpdate();
                         try { list.Items.Clear(); foreach (string row in rows) list.Items.Add(row); }
                         finally { list.EndUpdate(); }
-                        if (list.Items.Count > 0) list.SelectedIndex = 0;
+                        if (!TrySelectPending() && list.Items.Count > 0) list.SelectedIndex = 0;
                         status.Text = task.Status == TaskStatus.RanToCompletion
                             ? listing.Summary
                             : "Movies: the catalog read did not finish: " + (task.Exception == null ? "cancelled" : task.Exception.GetBaseException().Message);
@@ -266,6 +267,43 @@ namespace Dqix.Working
                 }
                 catch (InvalidOperationException) { }
             });
+        }
+
+        // Select a movie by file name, from All Files or a caller. The catalog read is asynchronous,
+        // so a request made before it lands is remembered and applied when the list fills.
+        public bool SelectMovie(string fileName)
+        {
+            if (String.IsNullOrEmpty(fileName)) return false;
+            pendingSelection = Path.GetFileName(fileName);
+            if (listing != null)
+            {
+                if (TrySelectPending()) return true;
+                pendingSelection = null;
+                return false;
+            }
+            EnsureLoaded();
+            if (listing != null)
+            {
+                if (TrySelectPending()) return true;
+                pendingSelection = null;
+                return false;
+            }
+            return false;
+        }
+
+        public bool HasPendingSelection { get { return !String.IsNullOrEmpty(pendingSelection); } }
+
+        bool TrySelectPending()
+        {
+            if (String.IsNullOrEmpty(pendingSelection) || listing == null) return false;
+            for (int i = 0; i < listing.Movies.Count; i++)
+            {
+                if (!String.Equals(Path.GetFileName(listing.Movies[i].Path), pendingSelection, StringComparison.OrdinalIgnoreCase)) continue;
+                if (i < list.Items.Count) list.SelectedIndex = i;
+                pendingSelection = null;
+                return true;
+            }
+            return false;
         }
 
         // The list comes from the build catalog through MovieListing, which reads it with the same
