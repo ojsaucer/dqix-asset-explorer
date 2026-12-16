@@ -155,6 +155,70 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
         });
     }
 
+    // Reads loose text tables plus packaged text members from the catalog member index on a worker.
+    // The member index is the one the All Files page already built; each package is opened once and
+    // its candidate .bin/.mes/.nat members are kept only when the dialogue reader accepts them.
+    public void LoadWorkspaceAsync(string directory, List<DqixCatalogMember> members, Func<string, List<DqixArchiveMemberView>> reader)
+    {
+        if (worker.IsBusy) throw new InvalidOperationException("Gameplay work is already running.");
+        if (String.IsNullOrEmpty(directory) || !Directory.Exists(directory)) throw new DirectoryNotFoundException("No directory: " + directory);
+        if (reader == null) throw new ArgumentNullException("reader");
+        List<DqixCatalogMember> candidates = new List<DqixCatalogMember>();
+        if (members != null)
+            foreach (DqixCatalogMember member in members)
+            {
+                string extension = Path.GetExtension(member.MemberPath ?? String.Empty).ToLowerInvariant();
+                if (extension == ".bin" || extension == ".mes" || extension == ".nat") candidates.Add(member);
+            }
+        cancelButton.Enabled = true;
+        summary.Text = "Reading loose tables and " + candidates.Count + " packaged candidate(s) on a worker; Cancel leaves this table as it is.";
+        worker.Start("Gameplay load", delegate(CancellationToken token)
+        {
+            List<DqixGameplayRow> read = new List<DqixGameplayRow>();
+            int refused = 0;
+            List<string> loose = new List<string>();
+            loose.AddRange(Directory.GetFiles(directory, "str_*.bin", SearchOption.AllDirectories));
+            loose.AddRange(Directory.GetFiles(directory, "*.mes", SearchOption.AllDirectories));
+            loose.Sort(StringComparer.OrdinalIgnoreCase);
+            foreach (string path in loose)
+            {
+                DqixWorker.ThrowIfCancelled(token);
+                try { read.AddRange(DqixGameplayData.FromTable(DqixTextTable.Read(File.ReadAllBytes(path), path), Path.GetFileName(path))); }
+                catch (InvalidDataException) { refused++; }
+            }
+            Dictionary<string, List<DqixArchiveMemberView>> packages = new Dictionary<string, List<DqixArchiveMemberView>>(StringComparer.OrdinalIgnoreCase);
+            foreach (DqixCatalogMember member in candidates)
+            {
+                DqixWorker.ThrowIfCancelled(token);
+                try
+                {
+                    string packagePath = member.PackageFullPath;
+                    if (String.IsNullOrEmpty(packagePath) || !File.Exists(packagePath))
+                        packagePath = Path.Combine(directory, member.PackageRelative ?? String.Empty);
+                    if (!File.Exists(packagePath)) continue;
+                    List<DqixArchiveMemberView> views;
+                    if (!packages.TryGetValue(packagePath, out views)) { views = reader(packagePath); packages[packagePath] = views; }
+                    if (views == null) continue;
+                    foreach (DqixArchiveMemberView view in views)
+                    {
+                        if (!String.Equals(view.Path, member.MemberPath, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (view.Data == null || !DqixTextTable.Looks(view.Data)) break;
+                        DqixTextTable table = DqixTextTable.Read(view.Data, member.MemberPath);
+                        string identity = (member.PackageRelative ?? String.Empty) + " > " + member.MemberPath;
+                        read.AddRange(DqixGameplayData.FromTable(table, identity));
+                        break;
+                    }
+                }
+                catch (InvalidDataException) { refused++; }
+                catch (IOException) { refused++; }
+            }
+            DqixWorker.ThrowIfCancelled(token);
+            if (refused > 0) summary.Text = refused + " table file(s) refused.";
+            if (!IsHandleCreated) { loaded = read; ShowRows(read, 0); return; }
+            Invoke((Action)delegate { loaded = read; ShowRows(read, 0); });
+        });
+    }
+
     // Writes the rows that are shown. A cancel removes the folder it made, so no half-written export
     // is left behind.
     public void ExportAsync(string folder, string stem)
@@ -575,5 +639,141 @@ public static class DqixGameplayData
             }
         }
         return text.ToString();
+    }
+}
+
+// Text preview reader for the event-script family (SB2 `.stb` banks). The header fields and the
+// instruction shape are the ones proved by tests/readers/event/DqixEventScript.cs on the retail
+// census; this is the runtime copy so the viewer path can name the shape and instruction counts
+// instead of showing an opaque refusal. Entry data and string arguments stay unread: the entry
+// layout and string pool are not proved.
+public sealed class DqixEventScriptPreview
+{
+    public string Status = "refused";
+    public string Reason = "";
+    public string Shape = "";
+    public int Size, TableCount, EntryOffset, DataOffset, ReservedNonZero;
+    public int Instructions, Opcodes, Args, StringRefs, NullRefs, TypeBad, Unresolved, EntryBytes;
+    public List<string> Lines = new List<string>();
+
+    public string Describe()
+    {
+        if (Status != "ok") return "SB2 script refused: " + Reason;
+        string text = "SB2 script: " + Shape + ", " + Instructions + " instruction(s), " + Opcodes + " distinct opcode(s), "
+            + Args + " argument(s), " + TableCount + " table(s), " + EntryBytes + " entry byte(s)";
+        if (TypeBad > 0) text += ", " + TypeBad + " type-bad";
+        if (Unresolved > 0) text += ", " + Unresolved + " unresolved string reference(s)";
+        return text + ". Entry layout and string pool are not proved.";
+    }
+
+    static void Need(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
+    static int N16(byte[] b, int p) { Need(p >= 0 && p <= b.Length - 2, "u16 out of range."); return b[p] | b[p + 1] << 8; }
+    static uint G32(byte[] b, int p)
+    {
+        Need(p >= 0 && p <= b.Length - 4, "u32 out of range.");
+        return (uint)(b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24);
+    }
+    static int I32(byte[] b, int p) { return unchecked((int)G32(b, p)); }
+
+    public static DqixEventScriptPreview Read(byte[] bytes, string path)
+    {
+        DqixEventScriptPreview row = new DqixEventScriptPreview();
+        try
+        {
+            byte[] b = bytes;
+            if (b == null) throw new InvalidDataException("empty member");
+            row.Size = b.Length;
+            Need(b.Length >= 0x40, "file is smaller than the 0x40 header");
+            Need(b[0] == (byte)'S' && b[1] == (byte)'B' && b[2] == (byte)'2' && b[3] == 0, "wrong magic");
+            int entryOffset = (int)G32(b, 4), dataOffset = (int)G32(b, 8), headerSize = (int)G32(b, 12), count = (int)G32(b, 16);
+            row.EntryOffset = entryOffset; row.DataOffset = dataOffset; row.TableCount = count;
+            Need(headerSize == 0x40, "header size is " + headerSize);
+            Need(count > 0 && count <= 1024, "table count " + count + " is not plausible");
+            Need(dataOffset == 0x40 + 8 * count, "data offset 0x" + dataOffset.ToString("x") + " is not 0x40 + 8 x " + count);
+            int reserved = 0;
+            for (int i = 0x14; i < 0x40; i++) if (b[i] != 0) reserved++;
+            row.ReservedNonZero = reserved;
+            HashSet<int> ids = new HashSet<int>();
+            for (int i = 0; i < count; i++)
+            {
+                int id = (int)G32(b, 0x40 + 8 * i), offset = (int)G32(b, 0x44 + 8 * i);
+                Need(ids.Add(id), "duplicate table id " + id);
+                Need(offset % 4 == 0, "table offset 0x" + offset.ToString("x") + " is not 4-byte aligned");
+                Need(offset >= entryOffset && offset < b.Length, "table offset 0x" + offset.ToString("x") + " is outside the entry region");
+            }
+            Dictionary<int, int> opcodes = new Dictionary<int, int>();
+            if (entryOffset > dataOffset && entryOffset <= b.Length)
+            {
+                row.Shape = "code-then-entries";
+                row.EntryBytes = b.Length - entryOffset;
+                int pos = dataOffset;
+                while (pos < entryOffset)
+                {
+                    Need(pos + 4 <= entryOffset, "instruction header crosses entry_offset at 0x" + pos.ToString("x"));
+                    int opcode = N16(b, pos), numArgs = b[pos + 2];
+                    Need(numArgs <= 32, "opcode 0x" + opcode.ToString("x4") + " claims " + numArgs + " arguments at 0x" + pos.ToString("x"));
+                    int head = 3 + (numArgs + 3) / 4;
+                    head += (4 - (head % 4)) % 4;
+                    Need(pos + head + 4 * numArgs <= entryOffset, "arguments cross entry_offset at 0x" + pos.ToString("x"));
+                    CountOne(b, pos, opcode, numArgs, head, opcodes, row);
+                    pos += head + 4 * numArgs;
+                }
+                Need(pos == entryOffset, "walk ends at 0x" + pos.ToString("x") + ", not at entry_offset 0x" + entryOffset.ToString("x"));
+            }
+            else
+            {
+                row.Shape = "code-open-ended";
+                int pos = dataOffset;
+                int opened = 0;
+                while (pos + 4 <= b.Length)
+                {
+                    int numArgs = b[pos + 2];
+                    if (numArgs > 32) break;
+                    int head = 3 + (numArgs + 3) / 4;
+                    head += (4 - (head % 4)) % 4;
+                    if (pos + head + 4 * numArgs > b.Length) break;
+                    int opcode = N16(b, pos);
+                    CountOne(b, pos, opcode, numArgs, head, opcodes, row);
+                    opened++;
+                    pos += head + 4 * numArgs;
+                }
+                if (opened == 0) throw new InvalidDataException("no instruction fits at data_offset 0x" + dataOffset.ToString("x"));
+                row.EntryBytes = b.Length - pos;
+            }
+            row.Opcodes = opcodes.Count;
+            row.Status = "ok";
+            return row;
+        }
+        catch (InvalidDataException error)
+        {
+            row.Status = "refused";
+            row.Reason = error.Message;
+            row.Lines.Clear();
+            return row;
+        }
+    }
+
+    static void CountOne(byte[] b, int pos, int opcode, int numArgs, int head, Dictionary<int, int> opcodes, DqixEventScriptPreview row)
+    {
+        int seen;
+        opcodes.TryGetValue(opcode, out seen);
+        opcodes[opcode] = seen + 1;
+        row.Instructions++;
+        for (int i = 0; i < numArgs; i++)
+        {
+            int type = (b[pos + 3 + (i / 4)] >> (2 * (i % 4))) & 3;
+            row.Args++;
+            if (type == 3) { row.TypeBad++; continue; }
+            if (type != 0) continue;
+            int offset = I32(b, pos + head + 4 * i);
+            if (offset == -1) { row.NullRefs++; continue; }
+            row.StringRefs++;
+            if (offset < 0 || offset >= b.Length - row.EntryOffset) row.Unresolved++;
+        }
+        if (row.Lines.Count < 64)
+        {
+            string line = "0x" + pos.ToString("x6") + "  op 0x" + opcode.ToString("x4") + "  args " + numArgs;
+            row.Lines.Add(line);
+        }
     }
 }

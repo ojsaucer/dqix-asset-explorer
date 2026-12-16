@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -9,17 +10,151 @@ using System.Windows.Forms;
 
 namespace Dqix.Working
 {
+    // A frame preview for one native clip. Skeletal clips pose on a sibling model with the existing
+    // software pose renderer; every clip kind has a decoded-channel frame graph as a fallback or
+    // preview. The caller is told which mode produced the bitmap.
+    public sealed class DqixAnimationFramePreview
+    {
+        public Bitmap Image;
+        public string Mode;
+        public string Detail;
+        public string Kind;
+        public int Frame;
+        public int Frames;
+
+        public static string FindSiblingModel(string clipPath)
+        {
+            string directory = Path.GetDirectoryName(clipPath);
+            if (String.IsNullOrEmpty(directory) || !Directory.Exists(directory)) return null;
+            string[] models = Directory.GetFiles(directory, "*.nsbmd", SearchOption.TopDirectoryOnly);
+            if (models.Length == 0) return null;
+            string stem = Path.GetFileNameWithoutExtension(clipPath);
+            foreach (string model in models)
+                if (String.Equals(Path.GetFileNameWithoutExtension(model), stem, StringComparison.OrdinalIgnoreCase)) return model;
+            return models.Length == 1 ? models[0] : null;
+        }
+
+        public static DqixAnimationFramePreview Render(string clipPath, int frame, int width, int height)
+        {
+            if (String.IsNullOrEmpty(clipPath) || !File.Exists(clipPath)) throw new FileNotFoundException("Clip source is missing.", clipPath);
+            string kind = DqixAnimationClipActions.KindOf(clipPath);
+            if (kind == null) throw new InvalidDataException("Not a native animation clip: " + clipPath);
+            int w = Math.Max(64, Math.Min(512, width)), h = Math.Max(64, Math.Min(512, height));
+            DqixAnimationFormats.Clip clip = DqixAnimationClipActions.Load(clipPath);
+            int frames = Math.Max(1, clip.Frames);
+            int f = Math.Max(0, Math.Min(frame, frames - 1));
+            string fallback = null;
+            if (kind == "nsbca")
+            {
+                string model = FindSiblingModel(clipPath);
+                if (model == null) fallback = "no sibling .nsbmd model";
+                else
+                {
+                    try
+                    {
+                        DqixAnimationMember member = new DqixAnimationMember();
+                        member.Path = clipPath;
+                        member.Name = Path.GetFileName(clipPath);
+                        member.Kind = kind;
+                        member.Source = clipPath;
+                        member.Bytes = new FileInfo(clipPath).Length;
+                        Bitmap posed = DqixModelPoseActions.RenderBitmap(member, model, f, w, h);
+                        return new DqixAnimationFramePreview { Image = posed, Mode = "posed-model", Detail = "posed on " + Path.GetFileName(model),
+                            Kind = kind, Frame = f, Frames = frames };
+                    }
+                    catch (Exception error) { fallback = "mesh pose unavailable: " + error.Message; }
+                }
+            }
+            Bitmap graph = RenderChannelGraph(clip, kind, f, frames, w, h);
+            int channels = clip.Channels.Count;
+            return new DqixAnimationFramePreview { Image = graph, Mode = "channel-graph",
+                Detail = (fallback == null ? "decoded channel values" : fallback + "; decoded channel values") + ", " + channels + " channel(s)",
+                Kind = kind, Frame = f, Frames = frames };
+        }
+
+        static Bitmap RenderChannelGraph(DqixAnimationFormats.Clip clip, string kind, int frame, int frames, int width, int height)
+        {
+            Bitmap bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+            using (Graphics g = Graphics.FromImage(bitmap))
+            using (Font titleFont = new Font("Consolas", 8f, FontStyle.Bold))
+            using (Font rowFont = new Font("Consolas", 7f))
+            using (SolidBrush back = new SolidBrush(Color.FromArgb(24, 27, 34)))
+            using (SolidBrush text = new SolidBrush(Color.FromArgb(225, 230, 238)))
+            using (Pen framePen = new Pen(Color.FromArgb(220, 90, 80), 1f))
+            {
+                g.Clear(back.Color);
+                g.DrawString(kind + " frame " + frame + " / " + (frames - 1), titleFont, text, 4f, 3f);
+                int top = 20, left = 92, right = width - 6, bottom = height - 6;
+                g.DrawLine(framePen, left, top, left, bottom);
+                g.DrawLine(framePen, right, top, right, bottom);
+                if (frames > 1 && frame >= 0)
+                {
+                    float x = left + (right - left) * frame / (float)(frames - 1);
+                    g.DrawLine(framePen, x, top, x, bottom);
+                }
+                List<DqixAnimationFormats.Channel> usable = new List<DqixAnimationFormats.Channel>();
+                foreach (DqixAnimationFormats.Channel channel in clip.Channels)
+                    if (channel.Values.Count > 0) usable.Add(channel);
+                if (usable.Count == 0)
+                {
+                    g.DrawString("no decoded channel values", rowFont, text, left + 4f, top + 6f);
+                    return bitmap;
+                }
+                int maxRows = Math.Max(1, (bottom - top) / 12);
+                int rows = Math.Min(maxRows, usable.Count);
+                Color[] palette = new Color[] {
+                    Color.FromArgb(120, 190, 255), Color.FromArgb(140, 220, 130), Color.FromArgb(255, 190, 90),
+                    Color.FromArgb(240, 130, 150), Color.FromArgb(180, 150, 255), Color.FromArgb(90, 210, 210),
+                    Color.FromArgb(230, 220, 120), Color.FromArgb(200, 160, 120)
+                };
+                for (int r = 0; r < rows; r++)
+                {
+                    DqixAnimationFormats.Channel channel = usable[r];
+                    double minimum = Double.MaxValue, maximum = Double.MinValue;
+                    foreach (double value in channel.Values) { if (value < minimum) minimum = value; if (value > maximum) maximum = value; }
+                    if (maximum <= minimum) maximum = minimum + 1;
+                    int y0 = top + 2 + r * 12, y1 = y0 + 9;
+                    string label = (channel.Target ?? String.Empty) + "." + (channel.Name ?? String.Empty);
+                    if (label.Length > 20) label = label.Substring(0, 20);
+                    g.DrawString(label, rowFont, text, 2f, y0 - 1);
+                    using (Pen pen = new Pen(palette[r % palette.Length], 1.5f))
+                    {
+                        if (channel.Values.Count == 1)
+                        {
+                            float y = y1 - (float)((channel.Values[0] - minimum) / (maximum - minimum)) * (y1 - y0);
+                            g.DrawLine(pen, left, y, right, y);
+                        }
+                        else
+                        {
+                            PointF previous = new PointF(left, y1);
+                            for (int i = 0; i < channel.Values.Count; i++)
+                            {
+                                float x = left + (right - left) * i / (float)(channel.Values.Count - 1);
+                                float y = y1 - (float)((channel.Values[i] - minimum) / (maximum - minimum)) * (y1 - y0);
+                                PointF point = new PointF(x, y);
+                                if (i > 0) g.DrawLine(pen, previous, point);
+                                previous = point;
+                            }
+                        }
+                    }
+                }
+            }
+            return bitmap;
+        }
+    }
+
     /// <summary>
     /// Animations page: every native animation clip in the prepared workspace, its decoded summary,
-    /// and a clip JSON export. The reading and the export go through the same
+    /// a rendered frame preview (posed model when a sibling model exists, otherwise the decoded
+    /// channel graph), and a clip JSON export. The reading and the export go through the same
     /// DqixAnimationClipActions the Models tab and All Files use, so one reader serves every page.
     /// A file that is not a clip is named as a failure, never skipped silently.
     /// </summary>
     public sealed class AnimationsPage : UserControl
     {
-        // A prepared workspace holds 16,567 animation files. The list is capped so the page opens
-        // without walking the whole tree; the cap is shown, never hidden.
-        public const int MaxClips = 6000;
+        // A prepared workspace holds 16,551 extracted clip files. The list is capped so a runaway
+        // tree cannot fill it; the cap is shown, never hidden.
+        public const int MaxClips = 20000;
         static readonly string[] Extensions = { ".nsbca", ".nsbta", ".nsbtp", ".nsbma" };
 
         readonly ListBox list = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, Name = "AnimationList" };
@@ -28,6 +163,13 @@ namespace Dqix.Working
             Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
             WordWrap = false, Font = new Font("Consolas", 9f), BackColor = Color.White
         };
+        readonly PictureBox framePreview = new PictureBox
+        {
+            Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.FromArgb(24, 27, 34),
+            BorderStyle = BorderStyle.FixedSingle, Name = "AnimationFramePreview"
+        };
+        readonly NumericUpDown frameNumber = new NumericUpDown { Minimum = 0, Maximum = 0, Width = 64, Name = "AnimationFrameNumber", Enabled = false };
+        readonly Label previewStatus = new Label { AutoSize = true, Name = "AnimationPreviewStatus", Margin = new Padding(8, 6, 2, 2), Text = "Select a clip to preview its frame." };
         readonly Label status = new Label { Dock = DockStyle.Bottom, AutoSize = false, Height = 44, TextAlign = ContentAlignment.MiddleLeft };
         readonly Button export = new Button { Text = "Export clip JSON...", AutoSize = true, Enabled = false, Name = "ExportAnimationClip" };
         readonly Button reload = new Button { Text = "Rescan", AutoSize = true, Name = "RescanAnimations" };
@@ -36,6 +178,7 @@ namespace Dqix.Working
         CancellationTokenSource loadCancellation;
         string workspace;
         bool loaded;
+        bool updatingFrame;
 
         sealed class ClipRow
         {
@@ -67,7 +210,21 @@ namespace Dqix.Working
 
             SplitContainer split = new DqixThemedSplit { Dock = DockStyle.Fill, Orientation = Orientation.Vertical };
             split.Panel1.Controls.Add(list);
-            split.Panel2.Controls.Add(details);
+            TableLayoutPanel previewHost = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+            previewHost.RowStyles.Add(new RowStyle(SizeType.Absolute, 200));
+            previewHost.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            TableLayoutPanel previewBox = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+            previewBox.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            previewBox.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            FlowLayoutPanel frameRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
+            frameRow.Controls.Add(new Label { Text = "Frame", AutoSize = true, Margin = new Padding(4, 6, 3, 2) });
+            frameRow.Controls.Add(frameNumber);
+            frameRow.Controls.Add(previewStatus);
+            previewBox.Controls.Add(frameRow, 0, 0);
+            previewBox.Controls.Add(framePreview, 0, 1);
+            previewHost.Controls.Add(previewBox, 0, 0);
+            previewHost.Controls.Add(details, 0, 1);
+            split.Panel2.Controls.Add(previewHost);
             // A splitter distance larger than the control throws during layout, so it is set when the
             // page really has a width.
             split.SizeChanged += delegate
@@ -81,6 +238,7 @@ namespace Dqix.Working
             Controls.Add(status);
 
             list.SelectedIndexChanged += delegate { ShowSelected(); };
+            frameNumber.ValueChanged += delegate { if (!updatingFrame) RefreshPreview(); };
             export.Click += delegate { Guarded(ExportSelected); };
             reload.Click += delegate { loaded = false; EnsureLoaded(); };
             status.Text = "Animations: open this page from the navigation to scan the prepared workspace.";
@@ -92,14 +250,15 @@ namespace Dqix.Working
             List<string> names = new List<string>();
             if (!String.IsNullOrEmpty(list.Name)) names.Add(list.Name);
             if (!String.IsNullOrEmpty(details.Name)) names.Add(details.Name);
-            foreach (Control control in new Control[] { export, reload, filter, status })
+            foreach (Control control in new Control[] { export, reload, filter, status, framePreview, frameNumber, previewStatus })
                 if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
             names.Sort(StringComparer.Ordinal);
-            return String.Join(",", names.ToArray()) + "; ExportedBy=DqixAnimationClipActions";
+            return String.Join(",", names.ToArray()) + "; ExportedBy=DqixAnimationClipActions; Preview=posed-model-or-channel-graph";
         }
         public static readonly string[] RequiredControls = new string[]
         {
-            "AnimationList", "ExportAnimationClip", "RescanAnimations", "AnimationKindFilter"
+            "AnimationList", "ExportAnimationClip", "RescanAnimations", "AnimationKindFilter",
+            "AnimationFramePreview", "AnimationFrameNumber", "AnimationPreviewStatus"
         };
         public static List<string> MissingControls(string report)
         {
@@ -144,8 +303,9 @@ namespace Dqix.Working
             });
         }
 
-        // A prepared workspace holds hundreds of thousands of files. The scan stays inside the ROM's
-        // own unpacked tree and stops at a time and a file cap, both stated in the status line.
+        // The extracted asset tree holds every native clip the preparation extracted (16,551 files
+        // on the reference build); UNPACKED holds loose files when an extraction has none. The scan
+        // stays inside those roots and stops at a time and a file cap, both stated in the status line.
         sealed class ScanResult
         {
             public List<ClipRow> Rows = new List<ClipRow>();
@@ -156,22 +316,48 @@ namespace Dqix.Working
         {
             ScanResult result = new ScanResult();
             List<ClipRow> found = result.Rows;
-            string tree = Path.Combine(root, "UNPACKED");
-            if (Directory.Exists(tree)) root = tree;
-            DateTime deadline = DateTime.UtcNow.AddSeconds(20);
-            EnumerationOptions options = new EnumerationOptions
-            {
-                RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint, MaxRecursionDepth = 12
-            };
-            foreach (string path in Directory.EnumerateFiles(root, "*", options))
+            string extracted = Path.Combine(Path.Combine(root, "TEXTURE_EXPORT"), "assets");
+            string unpacked = Path.Combine(root, "UNPACKED");
+            string scanRoot = Directory.Exists(extracted) ? extracted : (Directory.Exists(unpacked) ? unpacked : root);
+            DateTime deadline = DateTime.UtcNow.AddSeconds(30);
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string path in EnumerateFilesSafe(scanRoot, token))
             {
                 if (token.IsCancellationRequested) break;
-                if (found.Count >= MaxClips || DateTime.UtcNow > deadline) { result.Capped = true; break; }
                 string kind = DqixAnimationClipActions.KindOf(path);
                 if (kind == null) continue;
+                if (!seen.Add(path)) continue;
+                if (found.Count >= MaxClips || DateTime.UtcNow > deadline) { result.Capped = true; break; }
                 found.Add(new ClipRow { Path = path, Kind = kind });
             }
+            found.Sort(delegate(ClipRow a, ClipRow b) { return StringComparer.OrdinalIgnoreCase.Compare(a.Path, b.Path); });
             return result;
+        }
+
+        // Iterative walk that skips reparse points and unreadable folders; works on .NET Framework
+        // (PowerShell 5.1 helper compilation) and .NET 10.
+        static IEnumerable<string> EnumerateFilesSafe(string root, CancellationToken token)
+        {
+            Stack<string> pending = new Stack<string>();
+            pending.Push(root);
+            while (pending.Count > 0)
+            {
+                if (token.IsCancellationRequested) yield break;
+                string directory = pending.Pop();
+                string[] files;
+                try { files = Directory.GetFiles(directory); }
+                catch (Exception) { continue; }
+                foreach (string file in files) yield return file;
+                string[] children;
+                try { children = Directory.GetDirectories(directory); }
+                catch (Exception) { continue; }
+                foreach (string child in children)
+                {
+                    try { if ((File.GetAttributes(child) & FileAttributes.ReparsePoint) != 0) continue; }
+                    catch (Exception) { continue; }
+                    pending.Push(child);
+                }
+            }
         }
 
         static string Describe(List<ClipRow> list)
@@ -200,14 +386,20 @@ namespace Dqix.Working
             }
             finally { list.EndUpdate(); }
             if (list.Items.Count > 0 && list.SelectedIndex < 0) list.SelectedIndex = 0;
-            else if (list.Items.Count == 0) { details.Text = ""; export.Enabled = false; }
+            else if (list.Items.Count == 0)
+            {
+                details.Text = ""; export.Enabled = false; ClearPreview();
+                previewStatus.Text = "Select a clip to preview its frame.";
+            }
         }
 
         void ShowSelected()
         {
             ClipRow row = list.SelectedItem as ClipRow;
-            if (row == null) { export.Enabled = false; return; }
+            if (row == null) { export.Enabled = false; ClearPreview(); return; }
             export.Enabled = true;
+            updatingFrame = true;
+            try { frameNumber.Maximum = 0; frameNumber.Value = 0; frameNumber.Enabled = false; } finally { updatingFrame = false; }
             try
             {
                 string summary = DqixAnimationClipActions.Summary(row.Path);
@@ -221,6 +413,50 @@ namespace Dqix.Working
                 details.Text = row.Path + Environment.NewLine + Environment.NewLine + "Not readable: " + error.Message;
                 status.Text = "Animations: this clip was refused: " + error.Message;
             }
+            RefreshPreview();
+        }
+
+        public DqixAnimationFramePreview RenderPreviewAt(int frame, int width, int height)
+        {
+            ClipRow row = list.SelectedItem as ClipRow;
+            if (row == null) throw new InvalidOperationException("Select a clip first.");
+            return DqixAnimationFramePreview.Render(row.Path, frame, width, height);
+        }
+
+        void RefreshPreview()
+        {
+            ClipRow row = list.SelectedItem as ClipRow;
+            if (row == null) { ClearPreview(); return; }
+            try
+            {
+                DqixAnimationFramePreview preview = DqixAnimationFramePreview.Render(row.Path, (int)frameNumber.Value, 240, 180);
+                Bitmap old = framePreview.Image as Bitmap;
+                framePreview.Image = preview.Image;
+                if (old != null) old.Dispose();
+                updatingFrame = true;
+                try
+                {
+                    frameNumber.Maximum = Math.Max(0, preview.Frames - 1);
+                    if (frameNumber.Value > frameNumber.Maximum) frameNumber.Value = preview.Frame;
+                }
+                finally { updatingFrame = false; }
+                frameNumber.Enabled = preview.Frames > 1;
+                previewStatus.Text = preview.Kind + " frame " + preview.Frame + " of " + preview.Frames + " - "
+                    + preview.Mode + " (" + preview.Detail + ")";
+            }
+            catch (Exception error)
+            {
+                ClearPreview();
+                previewStatus.Text = "Preview refused: " + error.Message;
+            }
+        }
+
+        void ClearPreview()
+        {
+            Bitmap old = framePreview.Image as Bitmap;
+            framePreview.Image = null;
+            if (old != null) old.Dispose();
+            frameNumber.Enabled = false;
         }
 
         void ExportSelected()
@@ -254,7 +490,11 @@ namespace Dqix.Working
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing && loadCancellation != null) { loadCancellation.Cancel(); loadCancellation.Dispose(); }
+            if (disposing)
+            {
+                if (loadCancellation != null) { loadCancellation.Cancel(); loadCancellation.Dispose(); }
+                ClearPreview();
+            }
             base.Dispose(disposing);
         }
     }
