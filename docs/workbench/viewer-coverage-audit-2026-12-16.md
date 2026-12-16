@@ -10,9 +10,15 @@ Inventory: `C:\Users\johnn\Desktop\v1-acceptance\a2-reconciliation-2026-12-15\in
 - Total: **27 families / 104,031 rows** (53 category-format rows).
 - Proven preview on real data: **2 families / 1,763 rows (1.69% of all rows; 1.83% of 96,568 non-gap rows)**.
   `texture` (1,495 BTX0) and `minimap` (268 OBG).
-- Partial: **13 families / 90,381 rows (86.88% all; 93.59% non-gap)**.
-- No viewer: **12 families / 11,887 rows (11.43% all; 4.58% non-gap)**.
+- Partial: **15 families / 92,560 rows (88.97% all; 95.85% non-gap)**.
+- No viewer: **10 families / 9,708 rows (9.33% all; 2.32% non-gap)**.
   This includes `unreferenced` 7,463 gap rows, which are not game assets. Excluding those gaps, the denominator is 96,568 rows.
+
+Update on branch `v1/14-script-viewer` (2026-12-16): the `script` family moved from no-viewer to
+partial (1,055 of 1,068 rows parsed and 1,055 table bitmaps rendered; 13 `p_50x.dat` rows refused),
+and the 504 `unknown` `.bats` rows moved to partial (504/504 parsed and rendered as tagged tables
+after LZ10 wrapper decode). Both use the new headless-proved `DqixScriptPreviewPanel`; main-window
+routing is still a v1/06 handoff, so no GUI view was made.
 
 Status rule: `proven` only when a real-data run covers the family and the viewer host exists; a partial run
 is `partial`; no reader/viewer is `no-viewer`. Synthetic suites are not evidence for coverage.
@@ -34,8 +40,8 @@ is `partial`; no reader/viewer is `no-viewer`. Synthetic suites are not evidence
 | data-table | 303 | no-viewer | All Files raw/hex only | no single layout; no reader | no reader/viewer |
 | cell | 138 | partial | Texture panel cell view | 138/138 decoded; fresh probe: 3 banks proved, 18 frame PNGs SHA-256, 1 refused (0 NANR) | only 3 banks frame-proven |
 | cell-animation | 108 | partial | Texture panel cell view | 108/108 decoded; fresh probe 3 banks x 6 frames PNG hashes | only 3 banks frame-proven |
-| unknown | 1,111 | no-viewer | All Files raw/hex only | 607 unknown + 504 LZ10 wrapper-only | no reader/viewer |
-| script | 1,068 | no-viewer | All Files raw/hex only | 1,413 of 1,724 pass LZ10/header check, no decoder | no reader/viewer |
+| unknown | 1,111 | partial | DqixScriptPreviewPanel (added; v1/06 routing pending) | 504/504 `.bats` parsed after LZ10 wrapper decode and rendered (6,400 instructions, 0 refused); 259 `.svn-base` are version-control metadata; 342 `.bin` + 6 ROM loose unclassified | panel not routed; 348 unclassified/non-game rows have no reader |
+| script | 1,068 | partial | DqixScriptPreviewPanel (added; v1/06 routing pending) | real probe: 1,055 parsed (755 BMDJ, 283 BMMP, 12 BMED, 5 BPOS), 13 DAT refused, 18,395 instructions, 1,055 table bitmaps rendered, 0 render failures | panel not routed in main window; 13 `p_50x.dat` not a tagged table; no GUI view checked |
 | battle-action | 1,011 | no-viewer | All Files raw/hex only | no reader class; record layer not decoded | no reader/viewer |
 | event-script | 736 | no-viewer | All Files raw/hex only | SB2 header known; block layout fails offset test | no reader/viewer |
 | effect-table | 107 | no-viewer | All Files raw/hex only | no reader class | no reader/viewer |
@@ -55,7 +61,7 @@ Per-format rows are in the CSV (53 rows; sums match the 27 family totals).
 
 1. All Files dispatch reaches only 22 of 27 families; the 5 handled families are model/animation/audio/sequence/text, and text misroutes `.mes` font rows. All other categories return `No panel for this format yet`.
 2. `unreferenced` 7,463 rows are gap records, not assets; they cannot be previewed and must be excluded from a previewable-asset denominator.
-3. No reader/viewer: script 1,068, battle-action 1,011, event-script 736, data-table 303, effect-table 107, screen-layer 38, sound-defines 4, minimap-manifest 3, unknown 1,111, plus platform code 42 / ROM banner 1.
+3. No reader/viewer: battle-action 1,011, event-script 736, data-table 303, effect-table 107, screen-layer 38, sound-defines 4, minimap-manifest 3, plus platform code 42 / ROM banner 1. `script` 1,068 (1,055 parsed, 13 DAT refused) and `unknown` 1,111 (504 `.bats` parsed, 607 unresolved) now have a proved preview panel component but no main-window route yet.
 4. Partial families lack a whole-family preview run: sprite (37 wide-v4 refused), model (first frame unmeasured), animation (no frame preview in AnimationsPage), text (no preview run; 795 refused; Gameplay grid misses package members), texture-member (no run), package (only 3 probe packages, 472 refused), collision (direct per-file preview missing), map (BMBL not previewed; Maps tab is OBG), font (3/25), movie (in-app playback untested), audio (1/3), cell/cell-animation (3 banks proved).
 5. Maps tab shows 268 OBG minimap sources, not 667 BMBL map rows; collision view is hosted only as a layer inside the 3D area viewer.
 6. Inventory/catalog denominators differ (texture 1,495 inventory vs 2,226 catalog; model 8,822 vs 13,105; etc.) and need a per-row join before claiming row-level 100%.
@@ -109,11 +115,31 @@ Per-format rows are in the CSV (53 rows; sums match the 27 family totals).
 | text | Text: `OpenFile(path)`; packaged text members via Text tab |
 | package | Packages: open package archive/member |
 | cell, cell-animation | Texture panel cell view (`DqixNitroCellView`); NCER needs matching NCGR/NCLR/NANR pair |
-| data-table, script, event-script, battle-action, effect-table, screen-layer, sound-defines, minimap-manifest, unknown, code, rom-region, unreferenced | No viewer yet; keep named "No panel" message |
+| data-table, event-script, battle-action, effect-table, screen-layer, sound-defines, minimap-manifest, code, rom-region, unreferenced | No viewer yet; keep named "No panel" message |
+| script (BMDJ/BMMP/BMED/BPOS), unknown `.bats` | Host `DqixScriptPreviewPanel` from `DqixGameplayData.cs`; call `ShowScript(bytes, name)` or `ShowMember(archivePath, memberName)`; 13 `p_50x.dat` remain refused with the reader reason |
 
 Also hand off: update `DqixAllFilesBrowser` capability ledger counts to the current evidence; add a package-member path into `DqixGameplayGrid` (or feed `DqixTextBrowser` member tables); add visual frame preview to `AnimationsPage` when frame sampling is proven.
 
-## Time split (approximate)
+## Branch v1/14-script-viewer update (2026-12-16)
+
+- Base: `7317d19` (our `v1/10-viewer-frame-previews` commit, being merged by Agent 1; remote
+  `release/v1.0-integration` head was `3685d08` and did not contain it yet).
+- Added `DqixScriptPreview` and `DqixScriptPreviewPanel` in `DqixGameplayData.cs` (no new runtime
+  file). Reader uses `DqixAreaScenes.ReadScript`; panel controls all present.
+- Real script probe: 1,068 inventory rows -> 1,055 parsed, 13 refused, 18,395 instructions, 1,055
+  table bitmaps rendered, 0 failures, 1,052 distinct PNG hashes. Breakdown: BMDJ 755/755 (15,290),
+  BMMP 283/283 (2,899), BMED 12/12 (111), BPOS 5/5 (95), DAT 0/13 refused.
+- Real unknown probe: 504 `.bats` rows -> 504 parsed, 0 refused, 6,400 instructions, 504 bitmaps
+  rendered, 504 distinct hashes, 0 failures. 259 `.svn-base` are version-control metadata; 342
+  `.bin` + 6 ROM loose remain unclassified.
+- Evidence document: `docs/workbench/script-viewer-2026-12-16.md`.
+- Checks: `CompileAll2.ps1` exit 0; `Test-DqixGameplayData.ps1` PASS 38; `Test-DqixWorkers.ps1`
+  PASS 32; `Test-DqixModelAutoLoad.ps1` PASS 258. `Test-DqixSpritePreview.ps1` exited 1 before
+  assertions because `TEXTURE_LIBRARY_V2.work/context-refinement-20261012/research/Sprites.md`
+  (referenced at lines 152-155) is outside the repo; it is not passed.
+- Not run: full synthetic gate, exe build/package, GUI window clicks/screenshots.
+
+## Time split (approximate, whole audit branch)
 
 - Recon/worktree/inventory parsing: 15%
 - Source and docs review: 30%
