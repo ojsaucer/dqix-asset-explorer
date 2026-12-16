@@ -163,17 +163,18 @@ namespace Dqix.Working
                 case "texture":
                 case "texture-member": return Viewer("Textures");
                 case "movie": return Viewer("Movies");
+                case "cell":
+                case "cell-animation": return Viewer("Cell");
+                case "font": return Viewer("Fonts");
                 case "package":
-                    if (extension == ".gp2" || extension == ".gpc") return Viewer("Packages");
+                    if ((extension == ".gp2" || extension == ".gpc") && (row.OriginalPath ?? "").IndexOf('!') < 0) return Viewer("Packages");
+                    if (extension == ".gp2" || extension == ".gpc") return None("No viewer for nested package " + extension + " yet; the Packages panel lists top-level .gp2 and .gpc files.");
                     return None("No viewer for package format " + (String.IsNullOrEmpty(format) ? "unknown" : format) + " yet.");
                 case "data-table": return None("No viewer for data table (" + (String.IsNullOrEmpty(format) ? "NAT" : format) + ") yet.");
-                case "font": return None("No viewer for MES font file yet.");
                 case "script":
                 case "event-script":
                 case "battle-action":
                 case "code":
-                case "cell":
-                case "cell-animation":
                 case "effect-table":
                 case "screen-layer":
                 case "minimap-manifest":
@@ -203,6 +204,7 @@ namespace Dqix.Working
                 case "BMBL":
                 case "COL2": return Viewer("Maps");
                 case "MODS": return Viewer("Movies");
+                case "MES": return Viewer("Fonts");
                 case "SDAT":
                 case "SSEQ":
                 case "SWAV":

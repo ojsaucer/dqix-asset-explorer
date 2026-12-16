@@ -2771,14 +2771,14 @@ public sealed class DqixCapabilityLedger
             "The 2D tile view renders the member.",
             "PNG through the texture library stage.",
             "docs/workbench/catalog-notes.md, DqixTextureCatalog", "cell composition (NCER/NANR) is not applied, so a member is shown alone."));
-        // The full-family run of 2026-12-11: every .spr file in the prepared workspace, read by the
-        // sprite reader and written as one PNG per frame. The 60 wide version-4 quiz sprites pass on
-        // the reviewed approval in DqixSpriteLayoutApproval, which covers those 60 hashes and no other.
-        ledger.Add(new DqixFamilyProof("sprite", 1526, 1526, 1526,
-            "1,526 of 1,526 .spr files read; 4,592 frames rendered.",
-            "Frame preview on every file; named clips parsed, timing unverified.",
-            "PNG, one file per frame, 4,592 files. No GIF: the reader does not verify frame timing, so a timed animation would be invented.",
-            "docs/workbench/per-resource-capability.md (sprite run, 2026-12-11), DqixSpritePreview, DqixSpriteLayoutApproval", "The wide version-4 approval is limited to 60 file hashes; any other wide part is still refused."));
+        // 2026-12-11 read all 1,526 .spr files and wrote 4,592 frame PNGs. The 2026-12-14 run
+        // previewed 1,441 and refused 37 wide version-4 sprites; 48 were not previewed in that run.
+        ledger.Add(new DqixFamilyProof("sprite", 1526, 1441, 1441,
+            "1,526 of 1,526 .spr files read on 2026-12-11; 4,592 frames rendered. 2026-12-14 run: 1,441 previewed, 37 wide version-4 refused; 48 not previewed in that run.",
+            "1,441 previewed on 2026-12-14; 37 wide version-4 sprites refused; no preview claim on the other 48 in that run.",
+            "PNG, one file per frame, 4,592 files on 2026-12-11; the 2026-12-14 preview run wrote no export.",
+            "docs/workbench/viewer-coverage-audit-2026-12-16.md, docs/workbench/per-resource-capability.md (sprite runs 2026-12-11 and 2026-12-14), DqixSpritePreview, DqixSpriteLayoutApproval",
+            "37 wide version-4 sprites refused on 2026-12-14; the approval is limited to 60 file hashes; no current all-row preview run."));
         // The full-family run of 2026-12-11: every .nsbmd of the population through DqixGltfExport, with
         // the workspace model options set. 4,321 packed models are unpacked first, from the first byte.
         DqixFamilyProof modelProof = new DqixFamilyProof("model", 13108, 13108, 13108,
@@ -2802,11 +2802,12 @@ public sealed class DqixCapabilityLedger
             "4,822 clips posed onto a paired model.",
             "JSON clip for BCA0/BMA0/BTA0/BTP0, proved on 3 real files.",
             "docs/workbench/feature-status.md (skeletal animation run), DqixNsbca", "frames between samples hold the previous sample; shape vertices follow SBC skinning."));
-        ledger.Add(new DqixFamilyProof("text", 22736, -1, -1,
-            "22,736 of 23,555 .bin files pass the record rule with align4; 33 are Shift-JIS tables.",
-            "Typed rows with the <...> tokens kept, on every table the reader accepts.",
-            "UTF-8 text, JSON and CSV through the same path on every accepted table.",
-            "research/unidentified/01-scenario-dialogue.md and specs/dialogue-text-tables.md, DqixTextTable", "the command records that bind a string to a menu slot are not decoded, so the order is file order."));
+        ledger.Add(new DqixFamilyProof("text", 23214, 0, 0,
+            "23,214 of 24,009 text files decoded; 795 refused.",
+            "No family-wide preview run. Gameplay grid shows 6,451 typed rows from loose tables with 0 refused; package text members are absent from the grid.",
+            "No family-wide export run recorded.",
+            "docs/workbench/viewer-coverage-audit-2026-12-16.md, docs/workbench/viewer-coverage-matrix-2026-12-16.csv, DqixTextTable, -GameplayProbe",
+            "795 refused; no family preview run; Gameplay grid excludes package text members; per-row inventory join missing."));
         ledger.Add(new DqixFamilyProof("package", 4480, 4480, 27,
             "4,480 packages opened once each, 74,511 members listed.",
             "The member list and the per-member hex view.",
@@ -2832,33 +2833,35 @@ public sealed class DqixCapabilityLedger
             "2,101 samples and 3 streams decoded, 3,489.6 s of audio.",
             "WAV sequence and WAV sample proved on bgm.sdat; MIDI for a sequence.",
             "docs/workbench/feature-status.md (native audio run), DqixAudioInventory", "SSAR sequence archives are not decoded; 17 of 8,809 notes name no resolvable instrument."));
-        // The cells now decode and draw, but the panel still has no cell view, so the preview and export
-        // counts stay 0: the notes say where the frames are drawn instead.
-        ledger.Add(new DqixFamilyProof("cell", 138, 0, 0,
+        ledger.Add(new DqixFamilyProof("cell", 138, 3, 3,
             "138 of 138 .ncer files decode their cell table and 6-byte object records: 2,493 cells; 5 obj_quest files hold an empty cell 0 (object count 0), which draws nothing and is not a skip.",
-            "No preview in the window. Frames render through -FamilyProbe cell on 6 packages (2026-12-11).",
-            "No panel export. The same probe writes one PNG per frame, a strip and a JSON record.",
-            "docs/workbench/per-resource-capability.md (Cell animation, 2026-12-11), DqixNitroCellRaster", "multi-cell sequences are named and not drawn; no retail file here uses a type-1 or type-2 frame record."));
-        ledger.Add(new DqixFamilyProof("cell-animation", 108, 0, 0,
+            "Cell view hosted in the Sprites panel (DqixNitroCellView). Fresh -FamilyProbe cell -Limit 3 proved 3 banks with 18 frame PNGs SHA-256; 1 bank refused (0 NANR).",
+            "The same probe wrote one PNG per frame, a strip and a JSON record for 3 banks; no panel export.",
+            "docs/workbench/viewer-coverage-audit-2026-12-16.md, docs/workbench/per-resource-capability.md (Cell animation), -FamilyProbe cell 2026-12-16, Test-DqixNitroCell.ps1",
+            "Only 3 of 138 banks are frame-proven; multi-cell sequences are named and not drawn; 1 NCER-only package refused."));
+        ledger.Add(new DqixFamilyProof("cell-animation", 108, 3, 3,
             "108 of 108 .nanr files decode: 122 sequences, 643 frames, no zero duration and no frame naming a cell its bank lacks.",
-            "No preview in the window. Frames render through -FamilyProbe cell on 6 packages (2026-12-11).",
-            "No panel export. The same probe writes the PNG per frame, the strip and the JSON record.",
-            "docs/workbench/per-resource-capability.md (Cell animation, 2026-12-11), Test-DqixNitroCell.ps1 (336 checks)", "frame durations are the file's own 60 Hz ticks, not a measured rate."));
-        ledger.Add(new DqixFamilyProof("minimap", 268, 0, 0,
-            "268 of 268 .obg files validate to the DqixObg layout with no slack.",
-            "No preview row in the catalog; the tile grid is decoded by DqixObg.",
-            "No export yet: PNG and JSON for the grid are the named next step.",
-            "research/unidentified/08-minimap.md, DqixObg", "the .MBK/.MAP coding is not found, so those three files stay raw-only."));
+            "Cell view hosted in the Sprites panel (DqixNitroCellView). Fresh -FamilyProbe cell -Limit 3 proved 3 banks x 6 frames with PNG SHA-256.",
+            "The same probe wrote 18 frame PNGs, strips and 3 .cell-animation.json records.",
+            "docs/workbench/viewer-coverage-audit-2026-12-16.md, docs/workbench/per-resource-capability.md (Cell animation, 2026-12-11), -FamilyProbe cell 2026-12-16, Test-DqixNitroCell.ps1",
+            "Only 3 banks are frame-proven; frame durations are the file's own 60 Hz ticks, not a measured rate."));
+        ledger.Add(new DqixFamilyProof("minimap", 268, 268, 0,
+            "268 of 268 .obg files validate to the DqixObg layout with no slack; fresh 2026-12-16 probe read and RenderMap on 268 of 268, 0 failed.",
+            "Fresh probe rendered 268 of 268 OBG sources; 261 distinct PNG SHA-256; Maps section selfcheck PASS.",
+            "Derived preview only; no native export target; the probe wrote PNGs for its own hash check.",
+            "docs/workbench/viewer-coverage-audit-2026-12-16.md, research/unidentified/08-minimap.md, DqixObg.Read+RenderMap",
+            "The .MBK/.MAP coding is not found, so those three files stay raw-only; preview is derived, not a native export target."));
         ledger.Add(new DqixFamilyProof("minimap-manifest", 0, 0, 0,
             "No structural check.",
             "No preview.",
             "No export.",
             "research/unidentified/08-minimap.md", "refuted as a raster; the coded manifest's names are split by control bytes."));
-        ledger.Add(new DqixFamilyProof("collision", 1178, 0, 0,
-            "1,178 of 1,178 .col2 payloads decoded; the 28-byte triangle list is proved on all of them (109,122 triangles).",
-            "No preview row.",
-            "No OBJ export yet.",
-            "research/unidentified/14-col2-record-layout.md", "sections 2-4 and the 4-byte tail of each record are not decoded; 651 degenerate triangles carry a zero normal."));
+        ledger.Add(new DqixFamilyProof("collision", 1178, 1, 0,
+            "1,178 of 1,178 .col2 files validated; 109,122 triangles and 158,412 cells (Test-DqixCollision PASS 48, 2026-12-16).",
+            "DqixCollisionView rendered C01A0000 to a 12,838 B view PNG and a 13,103 B hover PNG; hosted as the collision layer in the Maps 3D area view.",
+            "No per-file collision export recorded; the 3D area geometry export can include the area .col2 OBJ.",
+            "docs/workbench/viewer-coverage-audit-2026-12-16.md, Test-DqixCollision.ps1 PASS 48 (2026-12-16), DqixCollision, DqixCollisionView",
+            "Only C01A0000 has a rendered view PNG; no per-file preview on all 1,178; sections 2-4 and the 4-byte tail of each record are not decoded; 651 degenerate triangles carry a zero normal."));
         ledger.Add(new DqixFamilyProof("script", 0, 0, 0,
             "Only the LZ10 wrapper is validated here.", "No preview.", "No export.",
             "research/unidentified/02-script-container.md", "the opcode table is documented but has not been run over the payloads."));
@@ -3749,8 +3752,11 @@ public static class DqixFamilyMap
         if (extension == ".sdat" || extension == ".swar" || extension == ".strm") return "audio";
         if (IsArchiveExtension(extension)) return "package";
         if (extension == ".ambl" || extension == ".amdj" || extension == ".bmbl" || extension == ".mapt") return "map";
-        if (extension == ".nftr" || name.IndexOf("font", StringComparison.OrdinalIgnoreCase) >= 0) return "font";
-        if (name.IndexOf("str_", StringComparison.OrdinalIgnoreCase) >= 0 || extension == ".mes") return "text";
+        string leaf = name;
+        int leafCut = leaf.LastIndexOfAny(new char[] { '/', '\\', '!' });
+        if (leafCut >= 0) leaf = leaf.Substring(leafCut + 1);
+        if (extension == ".nftr" || leaf.IndexOf("font", StringComparison.OrdinalIgnoreCase) >= 0) return "font";
+        if (leaf.IndexOf("str_", StringComparison.OrdinalIgnoreCase) >= 0 || extension == ".mes") return "text";
         if (extension == ".bncg" || extension == ".bncl" || extension == ".bnsc" || extension == ".nclr"
             || extension == ".ncgr" || extension == ".bcfg" || extension == ".cchr") return "texture-member";
         if (extension == ".spr") return "sprite";

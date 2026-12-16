@@ -2405,6 +2405,8 @@ public sealed class DqixTextureViewer : Form
         if (route.Viewer == "Sprites") return OpenSpriteRow(row, display);
         if (route.Viewer == "Movies") return OpenMovieRow(row, display);
         if (route.Viewer == "Packages") return OpenPackageRow(row, display);
+        if (route.Viewer == "Fonts") return OpenFontRow(row, display);
+        if (route.Viewer == "Cell") return OpenCellRow(row, display);
         if (library.ModelOptions == null || String.IsNullOrEmpty(library.ModelOptions.Workspace)) return "No prepared workspace is attached.";
         if (AllFilesBrowser == null) return "The All Files page is not ready.";
         string directory = StageExternalMember();
@@ -2482,7 +2484,9 @@ public sealed class DqixTextureViewer : Form
     {
         string category = (row.ResourceCategory ?? "").Trim().ToLowerInvariant();
         string format = (row.DetectedFormat ?? "").Trim().ToUpperInvariant();
-        bool map2d = category == "minimap" || format == "OBG";
+        // Category first: only an empty or unknown category may fall back to the format name.
+        bool map2d = category == "minimap";
+        if (String.IsNullOrEmpty(category) || category == "unknown") map2d = format == "OBG";
         if (map2d)
         {
             if (MapBrowser == null) return "Maps: no 2D map index is attached.";
@@ -2500,6 +2504,23 @@ public sealed class DqixTextureViewer : Form
             return "Maps: no 2D map source matches " + display + ".";
         }
         if (MapView == null) return "Maps: no 3D map view is attached.";
+        if (category == "collision")
+        {
+            string collisionPath = InventorySourcePath(row);
+            int bangAt = collisionPath.IndexOf('!');
+            if (bangAt > 0)
+            {
+                string container = collisionPath.Substring(0, bangAt);
+                string areaId = Path.GetFileNameWithoutExtension(container);
+                if (!String.IsNullOrEmpty(areaId) && MapView.HasAnyMap(areaId) && MapView.SelectMap(areaId))
+                {
+                    NavigateTo("Maps");
+                    status.Text = "Maps: 3D " + areaId + " collision " + display;
+                    return "Maps: 3D " + areaId + " collision " + display;
+                }
+                return "Maps: no 3D map area matches collision " + display + ".";
+            }
+        }
         List<string> candidates = new List<string>();
         string path = InventorySourcePath(row);
         int bang = path.IndexOf('!');
@@ -2534,7 +2555,8 @@ public sealed class DqixTextureViewer : Form
         if (MoviesBrowser == null) return "Movies: the Movies page is not ready.";
         NavigateTo("Movies");
         MoviesBrowser.EnsureLoaded();
-        if (MoviesBrowser.SelectMovie(row.OriginalFilename))
+        string moviePath = String.IsNullOrEmpty(row.OriginalPath) ? row.OriginalFilename : row.OriginalPath;
+        if (MoviesBrowser.SelectMoviePath(moviePath))
         {
             status.Text = "Movies: " + display;
             return "Movies: " + display;
@@ -2555,6 +2577,98 @@ public sealed class DqixTextureViewer : Form
         catch (ArgumentOutOfRangeException) { return "Packages: no package named " + display + " is listed."; }
         status.Text = "Packages: " + display;
         return "Packages: " + display;
+    }
+
+    string OpenFontRow(DqixInventoryRow row, string display)
+    {
+        NavigateTo("Fonts");
+        if (FontBrowser == null) return "Fonts: the Fonts panel is not ready.";
+        if (!FontBrowser.FontsAvailable)
+        {
+            status.Text = FontBrowser.UnavailableReason;
+            return "Fonts: " + FontBrowser.UnavailableReason;
+        }
+        // MES glyph metric rows are not entries in the sealed font mask package, so the Fonts tab
+        // opens and says which source row was chosen instead of pretending an entry was selected.
+        string note = display + " is an MES font file; the Fonts panel lists the sealed font mask package, not MES rows.";
+        status.Text = "Fonts: " + note;
+        return "Fonts: " + display + " (MES font file; Fonts tab opened)";
+    }
+
+    string OpenCellRow(DqixInventoryRow row, string display)
+    {
+        string root = library.ModelOptions == null ? null : library.ModelOptions.Workspace;
+        if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) return "Cell: no prepared workspace is attached.";
+        NavigateTo("Sprites");
+        string wantedHash = (row.SHA256 ?? "").Trim();
+        string extension = row.Extension;
+        string fileName = row.OriginalFilename ?? "";
+        spriteStatus.Text = "Cell: looking for " + display + " in the workspace...";
+        ThreadPool.QueueUserWorkItem(delegate {
+            try
+            {
+                string match = FindCellBankForRow(root, wantedHash, extension, fileName);
+                if (String.IsNullOrEmpty(match))
+                {
+                    OnUi(delegate { if (!IsDisposed && !Disposing) spriteStatus.Text = "Cell: no workspace cell bank matches " + display + "."; });
+                    return;
+                }
+                OnUi(delegate {
+                    if (IsDisposed || Disposing) return;
+                    int index = -1;
+                    for (int i = 0; i < cellBank.Items.Count; i++)
+                        if (String.Equals(cellBank.Items[i] as string, match, StringComparison.OrdinalIgnoreCase)) { index = i; break; }
+                    if (index < 0) { cellBank.Items.Add(match); index = cellBank.Items.Count - 1; }
+                    if (cellBank.SelectedIndex == index) ShowCellBank(match);
+                    else cellBank.SelectedIndex = index;
+                });
+            }
+            catch (Exception error)
+            {
+                OnUi(delegate { if (!IsDisposed && !Disposing) spriteStatus.Text = "Cell preview unavailable: " + error.Message; });
+            }
+        });
+        status.Text = "Sprites: cell " + display;
+        return "Sprites: cell " + display;
+    }
+
+    static string FileSha256Hex(string path)
+    {
+        using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536))
+        using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+            return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
+    }
+
+    // Locates the workspace cell bank for an inventory row by the row's SHA-256 first and only then
+    // by leaf name. A cell-animation row (.NANR) resolves to its own package's .NCER bank, which is
+    // what DqixNitroCellView binds with the package's one NCGR, NCLR and NANR.
+    static string FindCellBankForRow(string workspace, string sha256, string extension, string fileName)
+    {
+        bool animation = String.Equals(extension, ".nanr", StringComparison.OrdinalIgnoreCase);
+        string pattern = animation ? "*.NANR" : "*.NCER";
+        List<string> files = new List<string>(Directory.GetFiles(workspace, pattern, SearchOption.AllDirectories));
+        files.Sort(StringComparer.OrdinalIgnoreCase);
+        List<string> matches = new List<string>();
+        if (!String.IsNullOrEmpty(sha256))
+            foreach (string path in files)
+            {
+                try { if (String.Equals(FileSha256Hex(path), sha256, StringComparison.OrdinalIgnoreCase)) matches.Add(path); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        if (matches.Count == 0 && !String.IsNullOrEmpty(fileName))
+            foreach (string path in files)
+                if (String.Equals(Path.GetFileName(path), fileName, StringComparison.OrdinalIgnoreCase)) matches.Add(path);
+        foreach (string path in matches)
+        {
+            if (!animation) return path;
+            string package = Path.GetDirectoryName(Path.GetDirectoryName(path));
+            if (String.IsNullOrEmpty(package) || !Directory.Exists(package)) continue;
+            string[] banks = Directory.GetFiles(package, "*.NCER", SearchOption.AllDirectories);
+            Array.Sort(banks, StringComparer.OrdinalIgnoreCase);
+            if (banks.Length > 0) return banks[0];
+        }
+        return null;
     }
 
     static string StageExternalMember()

@@ -46,6 +46,7 @@ namespace Dqix.Working
         bool applyingStageWidth;
         bool loaded;
         string pendingSelection;
+        bool pendingSelectionByPath;
         public const int MinStageWidth = 160;
         public const int MinListWidth = 240;
         public const int DefaultStageWidth = 340;
@@ -273,12 +274,27 @@ namespace Dqix.Working
         // so a request made before it lands is remembered and applied when the list fills.
         public bool SelectMovie(string fileName)
         {
-            if (String.IsNullOrEmpty(fileName)) return false;
-            pendingSelection = Path.GetFileName(fileName);
+            return QueueSelection(fileName, false);
+        }
+
+        // Select a movie by its source path, as the universal inventory stores it
+        // (for example data/data/movie/xenlon_OP_A.mods). The catalog keeps an absolute Path and a
+        // relative Source; the match accepts either spelling and only falls back to the leaf name.
+        public bool SelectMoviePath(string path)
+        {
+            return QueueSelection(path, true);
+        }
+
+        bool QueueSelection(string wanted, bool byPath)
+        {
+            if (String.IsNullOrEmpty(wanted)) return false;
+            pendingSelection = wanted;
+            pendingSelectionByPath = byPath;
             if (listing != null)
             {
                 if (TrySelectPending()) return true;
                 pendingSelection = null;
+                pendingSelectionByPath = false;
                 return false;
             }
             EnsureLoaded();
@@ -286,6 +302,7 @@ namespace Dqix.Working
             {
                 if (TrySelectPending()) return true;
                 pendingSelection = null;
+                pendingSelectionByPath = false;
                 return false;
             }
             return false;
@@ -293,17 +310,55 @@ namespace Dqix.Working
 
         public bool HasPendingSelection { get { return !String.IsNullOrEmpty(pendingSelection); } }
 
+        static string NormalizePathText(string value)
+        {
+            char separator = Path.DirectorySeparatorChar;
+            return (value ?? "").Replace('/', separator).Trim().TrimStart(separator);
+        }
+
+        static int MatchMovie(DqixMovieResource movie, string wanted, bool byPath)
+        {
+            if (movie == null) return 0;
+            string requested = NormalizePathText(wanted);
+            if (requested.Length == 0) return 0;
+            char separator = Path.DirectorySeparatorChar;
+            string full = NormalizePathText(movie.Path);
+            string source = NormalizePathText(movie.Source);
+            string leaf = Path.GetFileName(requested);
+            if (!byPath)
+                return String.Equals(Path.GetFileName(full), leaf, StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+            if (full.Length > 0 && String.Equals(full, requested, StringComparison.OrdinalIgnoreCase)) return 2;
+            if (source.Length > 0 && String.Equals(source, requested, StringComparison.OrdinalIgnoreCase)) return 2;
+            string relative = requested;
+            string doubleData = "data" + separator + "data" + separator;
+            if (relative.StartsWith(doubleData, StringComparison.OrdinalIgnoreCase)) relative = relative.Substring(5);
+            if (source.Length > 0 && String.Equals(source, relative, StringComparison.OrdinalIgnoreCase)) return 2;
+            if (full.Length > 0 && full.EndsWith(separator + requested, StringComparison.OrdinalIgnoreCase)) return 2;
+            if (full.Length > 0 && full.EndsWith(separator + relative, StringComparison.OrdinalIgnoreCase)) return 2;
+            return String.Equals(Path.GetFileName(full), leaf, StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+        }
+
         bool TrySelectPending()
         {
             if (String.IsNullOrEmpty(pendingSelection) || listing == null) return false;
+            bool byPath = pendingSelectionByPath;
+            string wanted = pendingSelection;
+            int fallback = -1;
             for (int i = 0; i < listing.Movies.Count; i++)
             {
-                if (!String.Equals(Path.GetFileName(listing.Movies[i].Path), pendingSelection, StringComparison.OrdinalIgnoreCase)) continue;
-                if (i < list.Items.Count) list.SelectedIndex = i;
-                pendingSelection = null;
-                return true;
+                int match = MatchMovie(listing.Movies[i], wanted, byPath);
+                if (match == 2) { SelectMovieIndex(i); return true; }
+                if (match == 1 && fallback < 0) fallback = i;
             }
+            if (fallback >= 0) { SelectMovieIndex(fallback); return true; }
             return false;
+        }
+
+        void SelectMovieIndex(int index)
+        {
+            if (index >= 0 && index < list.Items.Count) list.SelectedIndex = index;
+            pendingSelection = null;
+            pendingSelectionByPath = false;
         }
 
         // The list comes from the build catalog through MovieListing, which reads it with the same
