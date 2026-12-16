@@ -29,6 +29,8 @@ $names = @(
     'load.all_files_page_change',
     'load.all_files_search',
     'load.all_files_filter',
+    'load.all_files_selection',
+    'load.all_files_open_in_viewer',
     'load.all_files_nested_navigation',
     'load.all_files_hex',
     'load.all_files_export_single',

@@ -2,9 +2,11 @@
 
 Status: implemented on branch `v1/09-pipeline-speed` from canonical head
 `300922a95bf6c06fef98cc9d18eb8633ba53775c`, merged into
-`release/v1.0-integration` at `d18dddc`. A follow-up packaging rule change approved
-by Jay on 2026-12-16 is recorded below. No product behavior changed. No build or
-package was run for this work.
+`release/v1.0-integration` at `d18dddc`; extended on branch
+`v1/12-gate-suite-speed` from `b8f317a` and merged into
+`release/v1.0-integration`. A follow-up packaging rule change approved by Jay on
+2026-12-16 is recorded below. No product behavior changed. No build or package
+was run for this work.
 
 ## Changes
 
@@ -140,18 +142,68 @@ by 48.8% because four workers overlap the inflated suite times.
   from 13 suites, 0 per-suite differences from baseline.
 - Not run: build, package, GitLab CI pipeline, or a second full gate run.
 
+## Suite refactors (v1/12, 2026-12-16)
+
+Branch `v1/12-gate-suite-speed` starts at `b8f317a` because Agent 1's merge of
+`b8f317a` had not landed on `release/v1.0-integration` yet. Canonical
+`release/v1.0-integration` at `62e5463` was read for the v1/06 metric names.
+
+- `Test-DqixPreparationCleanup.ps1` now calls `Clear-DqixPreparationBuilds.ps1`
+  in this process with a parameter table instead of starting 21 fresh
+  `powershell.exe` children. All 13 refusal cases and all 71 checks remain.
+- `Test-DqixBundleReadiness.ps1` now runs each readiness step in this process
+  and captures all streams, instead of starting one `powershell.exe` per step.
+  The good, bad, missing and bundle cases and all 17 assertions remain.
+- `Test-DqixPerformance.ps1` now requires `load.all_files_selection` and
+`load.all_files_open_in_viewer`, matching `Program.cs` at `62e5463`.
+- `Test-DqixPublicReadiness.ps1` writes JUnit `<properties>` `suite_sum_ms` and
+`gate_wall_ms` beside the existing `time` attribute (the suite wall sum).
+- `docs/workbench/load-metrics-2026-12-15.md` lists the two new metric names.
+
+Full default gate on `JAY`, branch `v1/12-gate-suite-speed`, 4 workers:
+
+| Gate result | v1/09 4-worker run | v1/12 run |
+| --- | ---: | ---: |
+| Start (local) | 2026-12-16 10:14:20 | 2026-12-16 10:32:54 |
+| End (local) | 2026-12-16 10:25:17 | 2026-12-16 10:41:04 |
+| Total wall | 657,069 ms (10m 57s) | 490,176 ms (8m 10s) |
+| Change | | -166,893 ms (-25.4%, 1.34x faster) |
+| Suites | 139 | 139 |
+| Ran / skipped suites | 129 / 10 | 129 / 10 |
+| Failed suites | 0 | 0 |
+| Skip reports / suites | 14 / 13 | 14 / 13 |
+| Exit code | 0 | 0 |
+| Suite PASS lines | 624 (+1 summary line) | 624 (+1 summary line) |
+| JUnit tests / failures / errors / skipped | 139 / 0 / 0 / 10 | 139 / 0 / 0 / 10 |
+| `suite_run` sum | 2,528,648 ms | 1,868,014 ms |
+
+Per-suite status, exit code, skip count and PASS-line count are identical to
+the 657,069 ms run. The only non-empty output-line difference is
+`Test-DqixSymbols.ps1` (5 lines vs 3): its table wraps differently with the
+shorter workspace path; it still reports 206 checks passed.
+
+| Suite | Serial baseline | v1/09 4-worker | v1/12 4-worker |
+| --- | ---: | ---: | ---: |
+| `Test-DqixPreparationCleanup.ps1` | 63,605 ms | 117,833 ms | 25,239 ms |
+| `Test-DqixBundleReadiness.ps1` | 44,750 ms | 47,337 ms | 19,956 ms |
+
+Focused standalone runs on the same machine: PreparationCleanup 18,961 ms
+(71 checks), BundleReadiness 5,911 ms (17 assertions). The machine was shared
+with other agents and CI work, so these are samples, not quiet-machine limits.
+JUnit properties from the v1/12 run: `suite_sum_ms=1868014`,
+`gate_wall_ms=489826` (taken just before the summary step; final
+`GATE-METRIC|total` is 490176). `Test-DqixPerformance.ps1` was not run because
+it needs a built app and prepared workspace; only its parser check and the
+registry check ran.
+
 ## Next actions (not done here)
 
 1. Done 2026-12-16 (Jay approved): `package:portable` is restricted to tags and manual
    Play on branch pipelines; expected saving about 76-91 s per release/default push.
-2. Run `Clear-DqixPreparationBuilds.ps1` in-process or batch its cases in
-   `Test-DqixPreparationCleanup.ps1`; coordinate with Agent 1 because the
-   cleanup script is product code. Measured cost: 63.6 s baseline; expected
-   gain up to about 40 s if child-process starts dominate, to be measured.
-3. Run readiness steps in-process or in one child process in
-   `Test-DqixBundleReadiness.ps1`; expected saving up to about 30 s.
-4. Review `Publish-DqixSingleFile.ps1`, which runs `dotnet build` then
+2. Done in v1/12: `Test-DqixPreparationCleanup.ps1` and `Test-DqixBundleReadiness.ps1`
+   run their steps in-process; see the suite refactors section above.
+3. Review `Publish-DqixSingleFile.ps1`, which runs `dotnet build` then
    `dotnet publish`; a single publish or `--no-build` may remove a repeated
    build. Measure only on Jay's request; no build was run here.
-5. Keep the CI gate on the default 4 workers and measure one GitLab pipeline
+4. Keep the CI gate on the default 4 workers and measure one GitLab pipeline
    on a quiet runner before changing the worker cap.

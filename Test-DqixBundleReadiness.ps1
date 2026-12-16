@@ -5,10 +5,10 @@ refusal.
 .DESCRIPTION
 The owner hands over one bundle path; this is the one command that answers. It runs
 the intake and then the reconciliation steps in the order docs/workbench/
-bundle-unlock-map.md gives them, each as its own process with the same detached,
-bounded invocation the gate uses, and stops at the first step that refuses. The
-refusal names the step, prints that step's own reason lines, and exits non-zero -
-so a failure is one clear verdict rather than eight runs to correlate.
+bundle-unlock-map.md gives them, each in this process (the gate runs this suite in
+a fresh -STA process), and stops at the first step that refuses. The refusal names
+the step, prints that step's own reason lines, and exits non-zero - so a failure is
+one clear verdict rather than eight runs to correlate.
 
 The two steps that write receipts (archive-member reconciliation and the extension
 breakdown) do so into a receipt directory, and the unknown queue is fed from those
@@ -63,17 +63,26 @@ function Invoke-Readiness([string]$bundle, [string]$receipts) {
         $script = Join-Path $PSScriptRoot $step.Name
         $label = '[{0}/{1}] {2}' -f ($index + 1), $steps.Count, $step.Question
         $clock = Get-Date
-        $arguments = @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', $script)
-        if ($step.Bundle) { $arguments += @('-BundlePath', $bundle) }
-        $arguments += @($step.Extra)
-        # The step scripts report refusals on stderr; with the runner's Stop
-        # preference that would throw instead of being captured, so the child is
-        # run under Continue and its exit code is what decides the step.
-        $previous = $ErrorActionPreference
-        $ErrorActionPreference = 'Continue'
-        try { $output = & powershell.exe @arguments 2>&1 | Out-String }
-        finally { $ErrorActionPreference = $previous }
-        $code = $LASTEXITCODE
+        $parameters = @{}
+        if ($step.Bundle) { $parameters['BundlePath'] = $bundle }
+        $extra = @($step.Extra)
+        for ($extraIndex = 0; $extraIndex -lt $extra.Count; $extraIndex += 2) {
+            if ($extra[$extraIndex] -notmatch '^-([A-Za-z0-9_]+)$' -or ($extraIndex + 1) -ge $extra.Count) {
+                throw "Invalid readiness step arguments for $($step.Name)."
+            }
+            $parameters[$Matches[1]] = [string]$extra[$extraIndex + 1]
+        }
+        # Run the step in this process. The step scripts throw on refusal and return
+        # on success; capture all streams so their Write-Host output stays out of the
+        # suite output, as it did when each step was a child process.
+        $code = 0
+        try {
+            $output = & $script @parameters *>&1 | Out-String
+        } catch {
+            $code = 1
+            $output = $_.Exception.Message
+            if (-not $output) { $output = ($_ | Out-String) }
+        }
         $seconds = [math]::Round(((Get-Date) - $clock).TotalSeconds, 1)
         $results.Add([pscustomobject]@{ Step = $index + 1; Name = $step.Name; Question = $step.Question; ExitCode = $code; Seconds = $seconds; Output = $output }) | Out-Null
         if ($code -ne 0) {

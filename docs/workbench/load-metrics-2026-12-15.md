@@ -18,6 +18,8 @@ A preparation stage adds its stage name: `load.prep_stage.<stage>`.
 | `load.inventory_load` | Parse and load `universal-inventory.json` with the streaming reader (`DqixUniversalInventoryJson.Load`). |
 | `load.all_files_first_page` | All Files page loads the inventory and shows the first page of 500 rows (`AllFilesPage.LoadInventory`). |
 | `load.all_files_page_change` | All Files page changes to the next page (`AllFilesPage.GoToPage(1)`). |
+| `load.all_files_selection` | All Files selects one row by resource id (`AllFilesPage.SelectRowById`). |
+| `load.all_files_open_in_viewer` | All Files opens a routable row through its viewer route (`AllFilesPage.OpenRow`). |
 | `load.map_2d` | Read and decode the first 2D map OBG listed in `TEXTURE_MAPS/obg-sources.csv` (`DqixObg.Read`). |
 | `load.area_3d` | Load one 3D area scene, `B01M05`, from its AMBL and AMDj archives (`DqixAreaScenes.Load`). |
 | `load.model` | Read one NSBMD model with its textures (`DqixNsbmd.ReadWithTextures`). |
