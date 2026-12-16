@@ -362,8 +362,18 @@ been checked. Earlier sections remain as the 12:48 record.
   PASS 305 checks; `Test-DqixHelperDrift.ps1` PASS 18 checks (baseline already
   current; paired files unchanged); `Test-DqixTestRegistry.ps1` PASS 2,973
   checks; docs stage PASS 367 tracked markdown files; `git diff --check` clean.
-- Pushed to `gitlab-dqix` and `origin`; new pipeline result is recorded in the
-  continuation updates and final report.
+- Pushed to `gitlab-dqix` and `origin` (head `431717b`). Pipeline `3209752351`
+  on `431717b`: `docs:check` job 19054525247 PASS in 75.0333179 s;
+  `smoke:runner` job 19054525248 PASS in 48.2223504 s;
+  `validate:repository` job 19054525249 FAILED after 63.9820218 s with
+  `exit status 0xffffffff` / `exit_code=-1` / `script_failure` (process killed
+  without a normal exit, not a test assertion or docs failure). Local
+  `ci/Run-DqixPipeline.ps1 -Stage validate` on the same `431717b` PASSES all 12
+  checks, including clean tracked tree and 2,973 registry checks; local
+  `Get-DqixToolchain.ps1` PASSES (cache hit). Pipeline refs were not listed by
+  `git ls-remote gitlab-dqix 'refs/pipelines/*'` after the failure. The next
+  merge push provides the fresh verifying pipeline; exact failure cause remains
+  unverified without the job trace.
 
 ### In-flight branches observed, not merged
 
@@ -374,3 +384,24 @@ been checked. Earlier sections remain as the 12:48 record.
   `v1/18-ci-reliability-and-speedup` has a local ref but no remote head was
   listed. None were reviewed or merged per the directive; review when their
   turns end.
+
+### 12.3 `v1/17-a3-a4-consolidation` (reviewed `a26bf6a`)
+
+- Full diff reviewed before merge. The branch is based on `24f2be7` and adds
+  only `docs/workbench/v1-0-pipeline-ci-audit-2026-12-16-agent3.md` (354 lines)
+  and `docs/workbench/v1-0-windows-standalone-acceptance-plan-2026-12-16-agent4.md`
+  (212 lines, 38-check acceptance plan, marked Planned; not executed).
+- Merge commit: `4fb88e8` on `release/v1.0-integration`; clean merge, no
+  conflicts.
+- Audit note: Agent 3's pipeline-ID mapping candidate still conflicts with the
+  ledger #105 anchor evidence; it is retained as an audit document only and not
+  treated as verified mapping. The acceptance plan is documentation only: no
+  exe was built or packaged, no clean-room run, and no `accept:release`.
+- Focused checks on the merge tree: `CompileAll2.ps1` exit 0;
+  `Test-DqixAllFilesPage.ps1` PASS 305 checks; `Test-DqixHelperDrift.ps1` PASS
+  18 checks (paired files unchanged; baseline current);
+  `Test-DqixTestRegistry.ps1` PASS 2,973 checks; docs stage PASS 369 tracked
+  markdown files; local validate stage PASS 12 checks; `git diff --check`
+  clean.
+- Pushed to `gitlab-dqix` and `origin`; the new pipeline result is recorded in
+  the continuation updates and final report.
