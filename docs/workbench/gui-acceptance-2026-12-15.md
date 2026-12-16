@@ -1,6 +1,6 @@
 # GUI acceptance — 2026-12-15
 
-Status: **Manually Accepted on `6b50b5e5dd60` for the 13-step GUI checklist, the All Files missing-inventory message and "Build inventory..." button, the batch extract progress bar and Cancel, and the 31 new `.dat` map links in the 2D to 3D map selector** (Jay, 2026-12-15 19:52 America/Denver, his own PC, exe `C:\ci\artifacts\DQIXAssetExplorer-6b50b5e5dd60.exe`, SHA-256 `009f95a55c901a6b5fd9c25a4d461cc0be4fe11d8faa5ee0663def7130ca7c76`). His words: "it works correctly"; he confirmed "yes" that he checked all four items. **Real-data Verified (headless clean-room steps 0-7 and 9 on `4aeaaaf46111` only)**, **not Certified**. Clean-room step 8 (on-screen) on the fresh clean-room workspace from `4aeaaaf46111` is NOT TESTED; no clean-room run was made on `6b50b5e5dd60`; `accept:release` did not run. Visual/layout and dialog behavior outside those four items still need another pass if Jay wants one.
+Status: **Manually Accepted on `6b50b5e5dd60` for the 13-step GUI checklist, the All Files missing-inventory message and "Build inventory..." button, the batch extract progress bar and Cancel, and the 31 new `.dat` map links in the 2D to 3D map selector** (Jay, 2026-12-15 19:52 America/Denver, his own PC, exe `C:\ci\artifacts\DQIXAssetExplorer-6b50b5e5dd60.exe`, SHA-256 `009f95a55c901a6b5fd9c25a4d461cc0be4fe11d8faa5ee0663def7130ca7c76`). His words: "it works correctly"; he confirmed "yes" that he checked all four items. **Real-data Verified (headless clean-room steps 0-7 and 9 on `6b50b5e5dd60`; earlier on `4aeaaaf46111`)**, **not Certified**. Clean-room step 8 (on-screen) on the fresh clean-room workspace from `6b50b5e5dd60` (and the earlier one from `4aeaaaf46111`) is NOT TESTED; `accept:release` did not run. Visual/layout and dialog behavior outside those four items still need another pass if Jay wants one.
 
 ## What was checked without a visible window
 
@@ -24,8 +24,7 @@ Status: **Manually Accepted on `6b50b5e5dd60` for the 13-step GUI checklist, the
   he confirmed "yes" that he checked all four items: (1) All Files shows the missing-inventory
   message and the "Build inventory..." button on a workspace with no inventory; (2) batch extract
   shows a progress bar and Cancel works; (3) the 31 new `.dat` map links show in the 2D to 3D
-  map selector; (4) all 13 steps of the checklist below pass on this build. Scope: those four
-  items only. No clean-room run was made on this exe; the agent did not open a window.
+  map selector; (4) all 13 steps of the checklist below pass on this build. Scope: those four items only. A headless clean-room run on this exe from fresh root `cleanroom-6b50b5e-2026-12-15` passed steps 0-7 and 9; step 8 on-screen is NOT TESTED; the agent did not open a window.
 - Previous integrated exe `C:\ci\artifacts\DQIXAssetExplorer-4aeaaaf46111.exe`, SHA-256
   `63c0f0d624e175e382ab39331d55a265d0681cb173bcab8c614870d673af325e`, 299,844,438 bytes;
   `-Version` reports `1.0.0+4aeaaaf46111.4aeaaaf4611172e74b819e1c00d21f970e151869`. It comes
@@ -77,13 +76,15 @@ minutes.
 ## Items that still need a GUI look from Jay
 
 - **Clean-room step 8** on fresh root
-  `C:\Users\johnn\Desktop\v1-acceptance\cleanroom-2026-12-16-agent4\ws` (from `4aeaaaf46111`):
+  `C:\Users\johnn\Desktop\v1-acceptance\cleanroom-6b50b5e-2026-12-15\ws` (from `6b50b5e5dd60`):
   window opens, All Files 104,031 rows / 209 pages and hex, search/filter, unknown/refused
   details, extract/hash, Movies six rows and play ~100 s, Fit/Fill/1:1, splitter persistence,
   Export selector `256x192`/`768x576`, clean close. NOT TESTED. Jay's 13-step checklist pass on
-  `6b50b5e5dd60` does not close this clean-room step.
+  `6b50b5e5dd60` does not close this clean-room step. The earlier fresh root
+  `cleanroom-2026-12-16-agent4\ws` (from `4aeaaaf46111`) is superseded; step 8 there was also
+  NOT TESTED.
 - Optional Movies-cycle visual re-check on `6b50b5e5dd60` (or `4aeaaaf46111`): the Movies cycle
-  was accepted on `aed6aa4c3d63` only; headless MovieBatch/MoviePlay pass on `4aeaaaf46111`.
+  was accepted on `aed6aa4c3d63` only; headless MovieBatch/MoviePlay pass on `6b50b5e5dd60` and `4aeaaaf46111`.
 
 Accepted on `6b50b5e5dd60` by Jay on 2026-12-15 19:52: the 13-step checklist below, the All Files
 missing-inventory message and "Build inventory..." button, the batch extract progress bar and

@@ -16,9 +16,9 @@ all four checked items: All Files shows the missing-inventory message and
 shows a progress bar and Cancel works; the 31 new `.dat` map links show in the
 2D to 3D map selector; and all 13 GUI checklist steps pass on this build.
 Those four items are Manually Accepted on `6b50b5e5dd60` only; nothing is
-Certified. No clean-room run was made on this exe. Clean-room headless steps
-0-7 and 9 passed on the previous `4aeaaaf46111` exe; step 8 on-screen is NOT
-TESTED.
+Certified. Clean-room headless steps 0-7 and 9 passed on this exe from fresh
+root `cleanroom-6b50b5e-2026-12-15` (step 8 on-screen NOT TESTED); step 8
+on-screen is also NOT TESTED on the earlier `4aeaaaf46111` clean-room workspace.
 Directive baseline exe:
 `DQIXAssetExplorer-915b7ac8ee0d.exe` built from code commit
 `be5faea614c92ef18205510b434f275cfff588c0` plus documentation only.
@@ -34,9 +34,12 @@ Directive baseline exe:
   dated history.
 - [docs/release/BUILD-RECEIPT.md](release/BUILD-RECEIPT.md) — the portable exe
   receipt for the current artifact head `6b50b5e`, with older receipts below it.
-- [docs/release/clean-room-2026-12-16.md](release/clean-room-2026-12-16.md) —
-  clean-room result on exe `4aeaaaf46111` (headless steps 0-7 and 9 pass; step 8
+- [docs/release/clean-room-6b50b5e-2026-12-15.md](release/clean-room-6b50b5e-2026-12-15.md)
+  — clean-room result on exe `6b50b5e5dd60` (headless steps 0-7 and 9 pass; step 8
   on-screen NOT TESTED).
+- [docs/release/clean-room-2026-12-16.md](release/clean-room-2026-12-16.md) —
+  earlier clean-room result on exe `4aeaaaf46111` (headless steps 0-7 and 9 pass;
+  step 8 on-screen NOT TESTED).
 - [docs/release/BACKLOG.md](release/BACKLOG.md) — open work and closed history.
 - [docs/release/CHANGELOG.md](release/CHANGELOG.md) — commit-level changes.
 - [docs/release/ROW-OWNERSHIP-CONTRACT.md](release/ROW-OWNERSHIP-CONTRACT.md) —
