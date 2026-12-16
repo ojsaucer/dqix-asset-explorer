@@ -981,9 +981,11 @@ public static class DqixAreaAssociationReader
     }
     // Reads the retail minimap loader scripts (.bmmp in data/pack_lv5/minimap.gp2). Each script names
     // the OBG texture it loads (0x66, and 0x6E for an alternate map) and the area names it serves
-    // (its own filename plus the 0x70 map table). This is the game's own 3D-area association evidence,
-    // not a filename or spelling guess. Cached by file SHA-256; returns null when the archive is absent
-    // so small synthetic fixtures without pack_lv5 can still use the documented BMBL-group fallback.
+    // (its own filename plus the 0x70 map table). It also keeps the map IDs from 0x6B/0x6C, which
+    // prove which 3D maps draw on that mini-map (see AddDatCodeLinks). This is the game's own 3D-area
+    // association evidence, not a filename or spelling guess. Cached by file SHA-256; returns null when
+    // the archive is absent so small synthetic fixtures without pack_lv5 can still use the documented
+    // BMBL-group fallback.
     static Dictionary<string, List<string>> ReadMinimapLinks(string workspace, CancellationToken token)
     {
         string path = DqixModelResources.LocalPath(workspace, @"UNPACKED\data\data\pack_lv5\minimap.gp2");
@@ -997,6 +999,8 @@ public static class DqixAreaAssociationReader
         }
         DqixGpcVerifier.Archive archive = DqixGpcVerifier.Read(bytes);
         Dictionary<string, List<string>> byObg = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, List<string>> bmmpObgs = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, List<int>> bmmpMapIds = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
         foreach (DqixGpcVerifier.Member member in archive.Members)
         {
             token.ThrowIfCancellationRequested();
@@ -1009,6 +1013,7 @@ public static class DqixAreaAssociationReader
             catch (InvalidDataException error) { throw new InvalidDataException("Minimap script " + name + " cannot be read: " + error.Message); }
             List<string> obgs = new List<string>();
             List<string> areaRefs = new List<string>();
+            List<int> mapIds = new List<int>();
             AddUniqueName(areaRefs, stem);
             foreach (DqixAreaScenes.Instruction instruction in instructions)
             {
@@ -1027,8 +1032,23 @@ public static class DqixAreaAssociationReader
                         if (SafeAssociationName(areaRef)) AddUniqueName(areaRefs, areaRef);
                     }
                 }
+                else if ((instruction.Opcode == 0x6B || instruction.Opcode == 0x6C) && instruction.Args.Length >= 1)
+                {
+                    // ARM9 bmmp handlers: 0x6B at 0x201f660 stores its argc u16 map IDs at node +4;
+                    // 0x6C at 0x201f728 requires argc >= 3 and stores map IDs from argument 2 at +4.
+                    int first = instruction.Opcode == 0x6C ? 2 : 0;
+                    for (int i = first; i < instruction.Args.Length; i++)
+                    {
+                        if (!(instruction.Args[i] is int)) continue;
+                        int mapId = (int)instruction.Args[i];
+                        if (mapId < 0 || mapId > 65535 || mapIds.Contains(mapId)) continue;
+                        mapIds.Add(mapId);
+                    }
+                }
             }
             if (obgs.Count == 0) continue;
+            bmmpObgs[stem] = obgs;
+            if (mapIds.Count > 0) bmmpMapIds[stem] = mapIds;
             foreach (string obg in obgs)
             {
                 List<string> refs;
@@ -1036,8 +1056,132 @@ public static class DqixAreaAssociationReader
                 foreach (string areaRef in areaRefs) AddUniqueName(refs, areaRef);
             }
         }
+        AddDatCodeLinks(workspace, byObg, bmmpObgs, bmmpMapIds, token);
         lock (minimapCacheGate) minimapLinksCache = new MinimapLinksCache { Path = path, SHA256 = sha, ByObg = byObg };
         return byObg;
+    }
+    // Loader proof for the .dat-selected mini-map, in USA ARM9 addresses from dqix-decomp:
+    // Zone3D.h has substruct_c_ at +0xC; buffer3 (the map code) is +0x26. Zone3D::SwitchZone
+    // (func_0201383c) sets unknown_424_=1 and queues data/map/maplist9.bin via literal 0x20ef0f0
+    // at 0x2013b34..0x2013b40. Its func_02099950 lookup uses map ID at entry+0 and returns the
+    // area code (mapShortName_) at entry+5, which Zone3D.h says names data/map/%s.ambl. In
+    // overlay_0017 the field loop calls func_02012fe4 at 0x21b7e14, then passes that Zone3D*
+    // (r6 = 0x20fb3f0) to func_02015438 at 0x21b7e54. func_02015438 calls func_02013e18 at
+    // 0x2015464, which calls func_02014108 at 0x2013e44. For the .dat member, func_02014108 calls
+    // func_0205e104 at 0x20142a8 with r0 = Zone3D+0xC; func_0205e104 stores that pointer at
+    // [0x2108740+4] (0x205e124..0x205e130). The .dat script opcode 0x68 handler at 0x205e084 does
+    // strcpy([0x2108740+4]+0x1A, arg) = Zone3D+0x26. The minimap loader func_02020b98 reads
+    // func_02012fe4()+0x26 at 0x2020bb4..0x2020bc0 to format "%s.bmmp" and queues that minimap.gp2
+    // member. Finally .bmmp opcodes 0x6B (0x201f660) / 0x6C (0x201f728) register map IDs at state
+    // +0x754; func_02026bdc matches the current map ID there and makes that picture visible. Thus a
+    // maplist9 0x67 row whose map ID is in 0x6B/0x6C and whose .dat 0x68 code equals the .bmmp stem
+    // proves the area uses that .bmmp's 0x66/0x6E OBGs. Missing/ambiguous files add no link.
+    static string ReadAreaMapCode(string mapRoot, string area, CancellationToken token)
+    {
+        string path = DqixAreaScenes.ResolveAmblPath(mapRoot, area, token);
+        if (String.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+        DqixAreaScenes.Archive archive;
+        try { archive = DqixAreaScenes.ReadArchive(path, token); }
+        catch (InvalidDataException) { return null; }
+        catch (IOException) { return null; }
+        int datMembers = 0;
+        string code = null;
+        int codes = 0;
+        foreach (DqixAreaScenes.Member member in archive.Members.Values)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!member.Name.EndsWith(".dat", StringComparison.Ordinal)) continue;
+            datMembers++;
+            if (datMembers != 1) return null;
+            List<DqixAreaScenes.Instruction> script;
+            try { script = DqixAreaScenes.ReadScript(member.Data); }
+            catch (InvalidDataException) { return null; }
+            foreach (DqixAreaScenes.Instruction instruction in script)
+            {
+                if (instruction.Opcode != 0x68) continue;
+                if (instruction.Args == null || instruction.Args.Length < 1 || !(instruction.Args[0] is string)) return null;
+                string value = (string)instruction.Args[0];
+                if (!SafeAssociationName(value)) return null;
+                if (code != null && !String.Equals(code, value, StringComparison.Ordinal)) return null;
+                code = value;
+                codes++;
+            }
+        }
+        if (datMembers != 1 || codes != 1) return null;
+        return code;
+    }
+    static void AddDatCodeLinks(string workspace, Dictionary<string, List<string>> byObg,
+        Dictionary<string, List<string>> bmmpObgs, Dictionary<string, List<int>> bmmpMapIds, CancellationToken token)
+    {
+        if (bmmpObgs.Count == 0 || bmmpMapIds.Count == 0) return;
+        string mapListPath = DqixModelResources.LocalPath(workspace, @"UNPACKED\data\data\map\maplist9.bin");
+        if (!File.Exists(mapListPath)) return;
+        if (new FileInfo(mapListPath).Length <= 0 || new FileInfo(mapListPath).Length > 2 * 1024 * 1024) return;
+        byte[] mapList = File.ReadAllBytes(mapListPath);
+        List<DqixAreaScenes.Instruction> rows;
+        try { rows = DqixAreaScenes.ReadScript(mapList); }
+        catch (InvalidDataException) { return; }
+        Dictionary<string, List<int>> idsByArea = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
+        foreach (DqixAreaScenes.Instruction row in rows)
+        {
+            if (row.Opcode != 0x67 || row.Args == null || row.Args.Length != 22) continue;
+            if (!(row.Args[0] is int) || !(row.Args[4] is string) || !(row.Args[11] is string)) continue;
+            int id = (int)row.Args[0];
+            string area = (string)row.Args[4];
+            if (id < 0 || id > 65535 || !SafeAssociationName(area) || !SafeAssociationName((string)row.Args[11])) continue;
+            List<int> ids;
+            if (!idsByArea.TryGetValue(area, out ids)) { ids = new List<int>(); idsByArea.Add(area, ids); }
+            if (!ids.Contains(id)) ids.Add(id);
+        }
+        if (idsByArea.Count == 0) return;
+        Dictionary<int, List<string>> areasById = new Dictionary<int, List<string>>();
+        foreach (KeyValuePair<string, List<int>> pair in idsByArea)
+        {
+            if (pair.Value.Count != 1) continue;
+            int id = pair.Value[0];
+            List<string> names;
+            if (!areasById.TryGetValue(id, out names)) { names = new List<string>(); areasById.Add(id, names); }
+            if (!names.Exists(delegate(string existing) { return String.Equals(existing, pair.Key, StringComparison.OrdinalIgnoreCase); })) names.Add(pair.Key);
+        }
+        if (areasById.Count == 0) return;
+        string mapRoot;
+        try { mapRoot = DqixAreaScenes.MapFolder(workspace); }
+        catch (DirectoryNotFoundException) { return; }
+        catch (IOException) { return; }
+        foreach (KeyValuePair<string, List<string>> pair in bmmpObgs)
+        {
+            token.ThrowIfCancellationRequested();
+            List<int> ids;
+            if (!bmmpMapIds.TryGetValue(pair.Key, out ids) || ids.Count == 0) continue;
+            List<string> obgs = pair.Value;
+            if (obgs.Count == 0) continue;
+            List<string> candidates = new List<string>();
+            foreach (int id in ids)
+            {
+                List<string> names;
+                if (!areasById.TryGetValue(id, out names)) continue;
+                foreach (string name in names) AddUniqueName(candidates, name);
+            }
+            foreach (string area in candidates)
+            {
+                token.ThrowIfCancellationRequested();
+                bool already = true;
+                foreach (string obg in obgs)
+                {
+                    List<string> refs;
+                    if (!byObg.TryGetValue(obg, out refs) || !refs.Exists(delegate(string existing) { return String.Equals(existing, area, StringComparison.OrdinalIgnoreCase); })) { already = false; break; }
+                }
+                if (already) continue;
+                string code = ReadAreaMapCode(mapRoot, area, token);
+                if (code == null || !String.Equals(code, pair.Key, StringComparison.OrdinalIgnoreCase)) continue;
+                foreach (string obg in obgs)
+                {
+                    List<string> refs;
+                    if (!byObg.TryGetValue(obg, out refs)) { refs = new List<string>(); byObg.Add(obg, refs); }
+                    AddUniqueName(refs, area);
+                }
+            }
+        }
     }
     // Location OBGs resolve from the minimap loader scripts when minimap.gp2 is present. Without that
     // archive (synthetic fixtures), the earlier exact BMBL ...00 group rule remains as a fallback.

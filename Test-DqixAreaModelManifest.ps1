@@ -689,7 +689,63 @@ if(!$SkipFullSurvey){
     Assert 'Full survey records the F20 bank alias visibly in the slice' ($f20Slice.Area.Supported -eq $true -and $f20Bank.Count -eq 1 -and $f20Bank[0].StoredName -ceq 'F20M00T1' -and $f20Bank[0].Aliased -eq $true -and $f20Bank[0].Stored -eq $true -and $f20Bank[0].Signature -ceq 'BTX0')
     Assert 'Full survey emits one hash-receipted slice per surveyed map file' (@($fullSummary.AreaFiles.PSObject.Properties).Count -eq 669 -and @(Get-ChildItem -LiteralPath (Join-Path $fullOut 'areas') -File -Filter '*.json').Count -eq 669)
     $stornway=[DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > C01M0001.obg','4d0d298fb614ad201cdf422c936e167b4824cf51a2f65154cfe59953ca9a8cfd',$token)
-    Assert 'Stornway minimap loader links its ten C01 3D areas' ($null -ne $stornway -and $null -eq $stornway.Area -and (@($stornway.Targets|ForEach-Object {$_.Area}) -join ',') -ceq 'C01,C01M03,C01M04,C01M05,C01M06,C01M07,C01M08,C01M09,C01M10,C01M12' -and @($stornway.Targets|Where-Object {$_.Supported}).Count -eq 10)
+    $stornwayAreas='C01,C01M03,C01M04,C01M05,C01M06,C01M07,C01M08,C01M09,C01M10,C01M12,R01M01,R01M02,R01M03,R01M07,R01M08,R01M09,R01M10,R02M01,R02M02,R02M03,R02M04,R02M05,R03M01,R03M02,R03M03,R03M04,R03M05,R03M06,R04M01,R04M02,R04M03,R04M04,R04M05,R04M06,R05M01'
+    Assert 'Stornway minimap loader links its thirty-five C01 and R 3D areas' ($null -ne $stornway -and $null -eq $stornway.Area -and (@($stornway.Targets|ForEach-Object {$_.Area}) -join ',') -ceq $stornwayAreas -and @($stornway.Targets|Where-Object {$_.Supported}).Count -eq 35)
+    $loaderObgs=[ordered]@{
+        'C01M0001'=@('4d0d298fb614ad201cdf422c936e167b4824cf51a2f65154cfe59953ca9a8cfd',$stornwayAreas)
+        'F02M0001'=@('4fb8cbab8c00db683d068ff7cbd623e89b38d9f5e6a7f7fa9fd43f71fd01807b','F02,S03,S03M01,S04')
+        'F09M0001'=@('7950181222927f01766a7af854915f0b996fab2d16732adfcba45cb539811b07','F09,S08,S08M01')
+        'F10M0001'=@('36e74b5d0660b24c48c71efbce213503c600189cf570e0a11f082317dc72f7ad','F10,F54,S12,S12M01,S12M02')
+        'F12M0001'=@('95adb06e25048d2e81fae94ce0ac726cf63a8ce9be780ce84fb7485aef6aad40','F12,S10,S10M01')
+        'F23M0001'=@('015cd88a5c516bc0aeb023e18eb6ad6c20ac49ae2284059c57d5780c4af71ece','F23,S11,S11M01')
+    }
+    $loaderResolved=@{}
+    foreach($obg in $loaderObgs.Keys){
+        $resolved=[DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,('data\pack_lv5\minimap.gp2 > '+$obg+'.obg'),$loaderObgs[$obg][0],$token)
+        $loaderResolved[$obg]=$resolved
+        $expected=$loaderObgs[$obg][1]
+        Assert ("Minimap loader links every "+$obg+" target included in the full manifest") ($null -ne $resolved -and $null -eq $resolved.Area -and (@($resolved.Targets|ForEach-Object {$_.Area}) -join ',') -ceq $expected -and @($resolved.Targets|Where-Object {$_.Supported}).Count -eq @($expected.Split(',')).Count)
+    }
+    $datLoaderLinks=@(
+        @('C01M0001','R01M01','C01',50101,'0x6C'),@('C01M0001','R01M02','C01',50102,'0x6C'),@('C01M0001','R01M03','C01',50103,'0x6C'),
+        @('C01M0001','R01M07','C01',50107,'0x6C'),@('C01M0001','R01M08','C01',50108,'0x6C'),@('C01M0001','R01M09','C01',50109,'0x6C'),@('C01M0001','R01M10','C01',50110,'0x6C'),
+        @('C01M0001','R02M01','C01',50201,'0x6C'),@('C01M0001','R02M02','C01',50202,'0x6C'),@('C01M0001','R02M03','C01',50203,'0x6C'),@('C01M0001','R02M04','C01',50204,'0x6C'),@('C01M0001','R02M05','C01',50205,'0x6C'),
+        @('C01M0001','R03M01','C01',50301,'0x6C'),@('C01M0001','R03M02','C01',50302,'0x6C'),@('C01M0001','R03M03','C01',50303,'0x6C'),@('C01M0001','R03M04','C01',50304,'0x6C'),@('C01M0001','R03M05','C01',50305,'0x6C'),@('C01M0001','R03M06','C01',50306,'0x6C'),
+        @('C01M0001','R04M01','C01',50401,'0x6C'),@('C01M0001','R04M02','C01',50402,'0x6C'),@('C01M0001','R04M03','C01',50403,'0x6C'),@('C01M0001','R04M04','C01',50404,'0x6C'),@('C01M0001','R04M05','C01',50405,'0x6C'),@('C01M0001','R04M06','C01',50406,'0x6C'),@('C01M0001','R05M01','C01',50501,'0x6C'),
+        @('F02M0001','S03M01','S03',5301,'0x6C'),
+        @('F09M0001','S08M01','S08',5801,'0x6C'),
+        @('F12M0001','S10M01','S10',6001,'0x6C'),
+        @('F23M0001','S11M01','S11',6101,'0x6C'),
+        @('F10M0001','S12M01','S12',6201,'0x6C'),@('F10M0001','S12M02','S12',6202,'0x6C')
+    )
+    $mapListInstructions=[DqixAreaScenes]::ReadScript([IO.File]::ReadAllBytes((Join-Path $unpacked 'data\data\map\maplist9.bin')))
+    $mapListRows=@($mapListInstructions|Where-Object {$_.Opcode -eq 0x67})
+    $minimapArchive=[DqixGpcVerifier]::Read([IO.File]::ReadAllBytes((Join-Path $unpacked 'data\data\pack_lv5\minimap.gp2')))
+    $bmmpScripts=@{}
+    foreach($member in $minimapArchive.Members){
+        if($member.Name.EndsWith('.bmmp',[StringComparison]::OrdinalIgnoreCase)){
+            $bmmpScripts[[IO.Path]::GetFileNameWithoutExtension($member.Name)]=[DqixAreaScenes]::ReadScript($member.Data)
+        }
+    }
+    foreach($row in $datLoaderLinks){
+        $obg=$row[0];$area=$row[1];$code=$row[2];$mapId=[int]$row[3];$opcode=[Convert]::ToInt32($row[4].Substring(2),16)
+        $rows=@($mapListRows|Where-Object {@($_.Args).Length -eq 22 -and $_.Args[0] -is [int] -and $_.Args[0] -eq $mapId -and $_.Args[4] -is [string] -and $_.Args[4] -ceq $area})
+        $ambl=[DqixAreaScenes]::ReadArchive([DqixAreaScenes]::ResolveAmblPath($mapRoot,$area,$token),$token)
+        $dats=@($ambl.Members.Values|Where-Object {$_.Name.EndsWith('.dat',[StringComparison]::Ordinal)})
+        $datCodes=@()
+        if($dats.Count -eq 1){$datCodes=@([DqixAreaScenes]::ReadScript($dats[0].Data)|Where-Object {$_.Opcode -eq 0x68 -and @($_.Args).Length -eq 1 -and $_.Args[0] -is [string]}|ForEach-Object {$_.Args[0]})}
+        $listed=$false;$obgListed=$false
+        if($bmmpScripts.ContainsKey($code)){
+            foreach($instruction in $bmmpScripts[$code]){
+                if($instruction.Opcode -in @(0x66,0x6E) -and $null -ne $instruction.Args -and $instruction.Args.Length -ge 2 -and $instruction.Args[1] -is [string] -and $instruction.Args[1] -ceq $obg){$obgListed=$true}
+                if($instruction.Opcode -ne $opcode -or $null -eq $instruction.Args){continue}
+                $start=if($opcode -eq 0x6C){2}else{0}
+                for($i=$start;$i -lt $instruction.Args.Length;$i++){if($instruction.Args[$i] -is [int] -and $instruction.Args[$i] -eq $mapId){$listed=$true}}
+            }
+        }
+        $target=@($loaderResolved[$obg].Targets|Where-Object {$_.Area -ceq $area})
+        Assert ("Loader evidence .dat 0x68 code "+$code+", maplist9 0x67 map id "+$mapId+", "+$code+".bmmp "+$row[4]+" OBG "+$obg+" links "+$area) ($rows.Count -eq 1 -and $dats.Count -eq 1 -and $datCodes.Count -eq 1 -and $datCodes[0] -ceq $code -and $listed -and $obgListed -and $target.Count -eq 1 -and $target[0].Supported)
+    }
     $s07Link=[DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > S07M0001.obg','46704070297ab7d181bcb8e9d990012c9e02f90a844910d2cb72a49f3e437af4',$token)
     Assert 'Ambiguous S07 loader link requires a choice, never an automatic target' ($s07Link.Area -eq $null -and (@($s07Link.Targets|ForEach-Object {$_.Area}) -join ',') -ceq 'S07,S07M07' -and @($s07Link.Targets|Where-Object {$_.Supported}).Count -eq 2)
     $world=[DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > O00M0001.obg','175420712aa3d82da6ee65ba3277733d5f4b711b30469df9f67857b8ddb07d88',$token)

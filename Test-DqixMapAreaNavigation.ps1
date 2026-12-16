@@ -54,15 +54,15 @@ try{
     $map=CurrentMap
     $protected[$map.Path]=(Get-FileHash -LiteralPath $map.Path -Algorithm SHA256).Hash
     Assert 'Stornway minimap source is the pinned OBG member' ($viewer.MapBrowser.CurrentSource -ceq $source -and $map.Hash -ceq '4d0d298fb614ad201cdf422c936e167b4824cf51a2f65154cfe59953ca9a8cfd')
-    $c01Areas='C01,C01M03,C01M04,C01M05,C01M06,C01M07,C01M08,C01M09,C01M10,C01M12'
-    Assert 'Maps lists all ten loader-linked C01 targets and enables an explicit choice' ($viewer.MapBrowser.CurrentAreaLink -ceq $c01Areas -and (Control 'OpenMapArea').Enabled -and (Control 'OpenMapArea').Text -like 'Choose*' -and $viewer.MapBrowser.StatusText -like '*Multiple area variants: choose C01,C01M03*')
+    $c01Areas='C01,C01M03,C01M04,C01M05,C01M06,C01M07,C01M08,C01M09,C01M10,C01M12,R01M01,R01M02,R01M03,R01M07,R01M08,R01M09,R01M10,R02M01,R02M02,R02M03,R02M04,R02M05,R03M01,R03M02,R03M03,R03M04,R03M05,R03M06,R04M01,R04M02,R04M03,R04M04,R04M05,R04M06,R05M01'
+    Assert 'Maps lists all thirty-five loader-linked C01 and R targets and enables an explicit choice' ($viewer.MapBrowser.CurrentAreaLink -ceq $c01Areas -and (Control 'OpenMapArea').Enabled -and (Control 'OpenMapArea').Text -like 'Choose*' -and $viewer.MapBrowser.StatusText -like '*Multiple area variants: choose C01,C01M03*')
     $original=$map.Path
     try{
         $map.Path=Join-Path $run 'absent.obg'
         (Control 'OpenMapArea').PerformClick()
         Pump {@([Windows.Forms.Application]::OpenForms|Where-Object {$_.Name -ceq 'MapAreaChoice'}).Count -eq 1}
         $badChoice=@([Windows.Forms.Application]::OpenForms|Where-Object {$_.Name -ceq 'MapAreaChoice'})[0]
-        Assert 'The C01 choice lists only its ten linked targets' ($badChoice.Controls.Find('MapAreaTargets',$true)[0].Items.Count -eq 10 -and !$badChoice.Controls.Find('ChooseMapArea',$true)[0].Enabled)
+        Assert 'The C01 choice lists only its thirty-five linked targets' ($badChoice.Controls.Find('MapAreaTargets',$true)[0].Items.Count -eq 35 -and !$badChoice.Controls.Find('ChooseMapArea',$true)[0].Enabled)
         $badChoice.Controls.Find('MapAreaTargets',$true)[0].SelectedIndex=0
         $badChoice.Controls.Find('ChooseMapArea',$true)[0].PerformClick()
         Pump {$viewer.MapBrowser.StatusText -like '3D area unavailable:*'}
@@ -71,7 +71,7 @@ try{
     (Control 'OpenMapArea').PerformClick()
     Pump {@([Windows.Forms.Application]::OpenForms|Where-Object {$_.Name -ceq 'MapAreaChoice'}).Count -eq 1}
     $c01Choice=@([Windows.Forms.Application]::OpenForms|Where-Object {$_.Name -ceq 'MapAreaChoice'})[0]
-    Assert 'Multiple C01 targets require an explicit selection' ($c01Choice.Controls.Find('MapAreaTargets',$true)[0].Items.Count -eq 10 -and !$c01Choice.Controls.Find('ChooseMapArea',$true)[0].Enabled)
+    Assert 'Multiple C01 targets require an explicit selection' ($c01Choice.Controls.Find('MapAreaTargets',$true)[0].Items.Count -eq 35 -and !$c01Choice.Controls.Find('ChooseMapArea',$true)[0].Enabled)
     $c01Choice.Controls.Find('MapAreaTargets',$true)[0].SelectedIndex=0
     $c01Choice.Controls.Find('ChooseMapArea',$true)[0].PerformClick()
     Pump {@([Windows.Forms.Application]::OpenForms|Where-Object {$_.Name -ceq 'AreaBrowser'}).Count -eq 1}
