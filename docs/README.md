@@ -4,13 +4,14 @@ This map names the current records first and marks older records as history. If 
 dated document disagrees with `docs/release/STATUS.md` or
 `docs/release/BUILD-RECEIPT.md`, the current release record wins.
 
-Latest artifact head at this map update: `44ad09b` (merges the
-`6ed0f54` receipt metadata/JUnit/CI changes and `13e6191` All Files acceptance
-driver/metrics with reports and records); canonical head is that commit plus
-docs-only records commits. Latest verified portable exe:
-`DQIXAssetExplorer-44ad09b6033a.exe` from pipeline `3203959894` (2026-12-15).
-Directive baseline exe: `DQIXAssetExplorer-915b7ac8ee0d.exe` built from code
-commit `be5faea614c92ef18205510b434f275cfff588c0` plus documentation only.
+Latest artifact head at this map update: `4aeaaaf` (merges the loader-linked
+3D map selector and includes the F1 apicula fix, receipt/JUnit/CI changes and
+All Files work); canonical head is `a2a8f91` (records only after `4aeaaaf`).
+Latest verified portable exe: `DQIXAssetExplorer-4aeaaaf46111.exe` from
+pipeline `3204991739` (2026-12-15). Clean-room headless steps 0-7 and 9 passed
+on it; step 8 on-screen is NOT TESTED. Directive baseline exe:
+`DQIXAssetExplorer-915b7ac8ee0d.exe` built from code commit
+`be5faea614c92ef18205510b434f275cfff588c0` plus documentation only.
 
 ## Current release records
 
@@ -22,7 +23,10 @@ commit `be5faea614c92ef18205510b434f275cfff588c0` plus documentation only.
   merged changes, open items and limits. Sections below the current head block are
   dated history.
 - [docs/release/BUILD-RECEIPT.md](release/BUILD-RECEIPT.md) — the portable exe
-  receipt for the current artifact head `915b7ac8`, with older receipts below it.
+  receipt for the current artifact head `4aeaaaf`, with older receipts below it.
+- [docs/release/clean-room-2026-12-16.md](release/clean-room-2026-12-16.md) —
+  clean-room result on exe `4aeaaaf46111` (headless steps 0-7 and 9 pass; step 8
+  on-screen NOT TESTED).
 - [docs/release/BACKLOG.md](release/BACKLOG.md) — open work and closed history.
 - [docs/release/CHANGELOG.md](release/CHANGELOG.md) — commit-level changes.
 - [docs/release/ROW-OWNERSHIP-CONTRACT.md](release/ROW-OWNERSHIP-CONTRACT.md) —
@@ -43,6 +47,9 @@ commit `be5faea614c92ef18205510b434f275cfff588c0` plus documentation only.
   — automatic `AREA_MODEL_MANIFEST` build, reuse, counts and the F20 bank alias.
 - [docs/workbench/preparation-cache.md](workbench/preparation-cache.md) —
   preparation stage cache and incremental reuse.
+- [docs/workbench/v1-acceptance-ledger-2026-12-16-agent4.md](workbench/v1-acceptance-ledger-2026-12-16-agent4.md)
+  — per-capability acceptance status with the exe it was proven on and the items
+  that still need a GUI look from Jay.
 - All Files acceptance and independent QA records (other agents):
   [all-files-acceptance-2026-12-15.md](workbench/all-files-acceptance-2026-12-15.md),
   [extraction-verification-2026-12-15.md](workbench/extraction-verification-2026-12-15.md),

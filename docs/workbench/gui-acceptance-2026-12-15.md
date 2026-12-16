@@ -1,8 +1,6 @@
 # GUI acceptance — 2026-12-15
 
-Status: **Real-data Verified (headless only)** — **not Manually Accepted**, **not
-Certified**. Visual/layout and dialog behavior still need the numbered review
-below.
+Status: **Real-data Verified (headless clean-room steps 0-7 and 9 on `4aeaaaf46111`)** — **not Manually Accepted for the 13-step checklist on `4aeaaaf46111`**, **not Certified**. The map selector is Manually Accepted on `4aeaaaf46111`; the 13-step GUI checklist is Manually Accepted on `178ddad67bda` only. Clean-room step 8 (on-screen) is NOT TESTED. Visual/layout and dialog behavior still need the numbered review below.
 
 ## What was checked without a visible window
 
@@ -23,7 +21,10 @@ below.
   (`a77e3a3`) and includes the F1 apicula fix (`ceefbbd`/`e0faa89`). Jay manually passed the
   map selector on this exact exe with "Working perfectly!". That is a narrower check, not
   the 13-step checklist below. The 13-step checklist was passed on `178ddad67bda`; it is not
-  yet recorded on `4aeaaaf46111`.
+  yet recorded on `4aeaaaf46111`. Clean-room headless steps passed on this exe from fresh root
+  `cleanroom-2026-12-16-agent4` (16,026 assets / 21,042 occurrences, 104,031 inventory entries;
+  validate/selfcheck exit 0; MovieBatch 6 of 6); step 8 (on-screen) on that fresh root is
+  NOT TESTED and is one of the items still needing Jay.
 - Previous exe `C:\ci\artifacts\DQIXAssetExplorer-e0faa896b350.exe`, SHA-256
   `9ae4d9ef48136d824063d38f3d7257daccc137536905fbcb6f1651fc0fbad3a9`, 299,832,150 bytes,
   proved the F1 fresh-preparation fix (16,026 assets / 21,042 occurrences) on a new real-ROM
@@ -61,6 +62,19 @@ destination picking, actual dialog wording/truncation, title bar/splash/startup
 visuals, ROM preparation UI, workspace picker, and clicking through the latest exe
 GUI for extraction/hash checks. The manual checklist below covers these in a few
 minutes.
+
+## Items that still need a GUI look from Jay on `4aeaaaf46111`
+
+- The **13-step GUI checklist** below (passed on `178ddad67bda` only).
+- **Clean-room step 8** on fresh root
+  `C:\Users\johnn\Desktop\v1-acceptance\cleanroom-2026-12-16-agent4\ws`: window opens,
+  All Files 104,031 rows / 209 pages and hex, search/filter, unknown/refused details,
+  extract/hash, Movies six rows and play ~100 s, Fit/Fill/1:1, splitter persistence,
+  Export selector `256x192`/`768x576`, clean close. NOT TESTED.
+- Optional Movies-cycle visual re-check on `4aeaaaf46111`: the Movies cycle was accepted on
+  `aed6aa4c3d63` only; headless MovieBatch/MoviePlay pass on `4aeaaaf46111`.
+- The map selector was already accepted on `4aeaaaf46111` and does not need another look
+  unless Jay wants one. See `docs/workbench/v1-acceptance-ledger-2026-12-16-agent4.md`.
 
 ## Manual review checklist for Jay
 
