@@ -7,8 +7,15 @@ packaged, no clean-environment run was performed, no window was opened, and
 accepted workspace and ROM were not touched.
 
 Inputs reviewed at canonical `release/v1.0-integration` head
-`24f2be72621ce216193cf418fb0ffd3b264826c4` (12:21 MST refetch, unchanged):
-source, tests, release records, GUI checklist and containment records.
+`add919b5bcd68ae4545c72757e74419bd6472402` (13:46 MST refetch; the
+prior note at `24f2be7` was superseded by the latest canonical). This plan was
+updated on branch `v1/18-ux-audit-and-acceptance-ready` from that head with the
+source-level UX audit and the runnable checklist/runner:
+
+- [v1-0-ux-audit-2026-12-16-agent4.md](v1-0-ux-audit-2026-12-16-agent4.md) (findings, fixes and open defects)
+- [v1-0-portable-exe-installation-first-launch-2026-12-16-agent4.md](v1-0-portable-exe-installation-first-launch-2026-12-16-agent4.md) (install/first launch)
+- [v1-0-acceptance-checklist-2026-12-16-agent4.md](v1-0-acceptance-checklist-2026-12-16-agent4.md) (A4-01..A4-38 split and exact commands)
+- `tests/workbench/Invoke-DqixAcceptance.ps1` (headless runner; not in `tests/registry.json` or the gate)
 
 ## 1. What needs a fresh build from Master
 
@@ -18,7 +25,7 @@ The latest accepted portable exe cannot test the current integrated product:
 | --- | --- | --- |
 | Latest accepted exe | `C:\ci\artifacts\DQIXAssetExplorer-6b50b5e5dd60.exe`, 299,869,014 B, SHA-256 `009f95a55c901a6b5fd9c25a4d461cc0be4fe11d8faa5ee0663def7130ca7c76`, source `6b50b5e5dd60` | Accepted for the 2026-12-15 GUI items only; predates the 2026-12-16 viewer/All Files changes |
 | Tag `v1.0.0` exe | `DQIXAssetExplorer-300922a95bf6.exe` from pipeline `3208493497`, source `300922a` | Older than the accepted exe and predates the same 2026-12-16 changes |
-| Current canonical | `24f2be7` | 10 product files changed since `6b50b5e`, 1,374 insertions and 78 deletions: `DqixAllFilesBrowser.cs`, `DqixAudioBrowser.cs`, `DqixGameplayData.cs`, `DqixTextureViewer.cs`, `src/DqixDesktop/DqixTextureViewer.cs`, `Program.cs`, `Shell/AllFilesPage.cs`, `Shell/AnimationsPage.cs`, `Shell/DqixShellLayout.cs`, `Shell/MoviesPage.cs` |
+| Canonical reviewed | `add919b5` | Latest canonical at 13:46 MST refetch; includes the 10 product files changed since `6b50b5e` (All Files default, viewer routing, animation/text/script previews). This branch (`v1/18-ux-audit-and-acceptance-ready`) adds the small UX fixes and the docs/runner listed at the top. Master must choose the final build commit after the current merge round. |
 
 Current source defaults the shell section to `All Files` (`DqixShellLayout.cs`
 `Section = "All Files"`), and the main form's `Shown` handler navigates to
@@ -164,6 +171,43 @@ This is the plan only; do not execute it without Master/Jay approval.
 | Reliable export feedback | A4-19, A4-23-A4-28 | Progress/cancel, success counts, hash check, refusal wording, containment snapshot |
 | Consistent layout and terminology | A4-13, A4-16, A4-17 | Section names, headings, label vocabulary, clipping/overflow at normal window size |
 
+### 3.9 UX audit findings and outstanding UX defects (2026-12-16)
+
+The full source-level audit with file/line evidence is in
+[v1-0-ux-audit-2026-12-16-agent4.md](v1-0-ux-audit-2026-12-16-agent4.md).
+Status at canonical `add919b5`: no fresh exe, no GUI run.
+
+Fixed in this branch (small, low-risk; audit section 1 has exact lines):
+
+- Member copies from All Files now stage under `<workspace>\Staging\members`
+  instead of system `%TEMP%\dqix-open`, and the staging folder is released if
+  the Audio panel rejects a file.
+- The self-test map-export temporary folder is removed after capture.
+- Headless startup refusals for corrupt checkpoints/IO errors now print one
+  plain sentence without a stack trace and return exit code 2; the
+  no-workspace message no longer claims AppData/TEMP are never touched (it
+  names the documented no-workspace crash fallback).
+
+Outstanding UX defects / plan conflicts to record in acceptance (do not mark
+PASS on these without evidence):
+
+| ID | Issue | Files / lines | Relevant checks |
+| --- | --- | --- | --- |
+| R1 | First-run folder picker writes a `dqix-last-workspace` `workspace.json` record beside the exe; launching with `-Workspace` avoids it. | `Program.cs:883-895`; `Workspace/WorkspaceLocator.cs:37-111` | A4-02, A4-38 |
+| R2 | `DqixExportBasket` stages in `<destination>.partial-<id>` beside the chosen folder (hard-kill leftovers until next export). | `DqixExportRules.cs:125-199`; caller `DqixGameplayData.cs:525` | A4-23, A4-27 |
+| R3 | Only the exact ROM file is protected; the ROM's containing folder can be an export destination if it is outside protected roots. | `Program.cs:3941-3952`; `DqixExportRules.cs:65-78`; `DqixResourceAccess.cs:143-156` | A4-24 |
+| R4 | Viewer preferences have duplicate stores; `MapAreaAutoSelect` is only in legacy `viewer-preferences.json`. | `src/DqixDesktop/DqixTextureViewer.cs:8905-9045`; `Workspace/WorkspaceContract.cs:208-230` | A4-28, A4-32 |
+| R5 | Windowed corrupt-checkpoint startup still uses the generic "could not start" error dialog and exit 1 instead of the headless plain refusal/exit 2. | `Program.cs:365-387` | A4-03 |
+| R6 | `shell-layout.json` saves `Section` but every launch forces All Files; record whether this is the accepted default. | `src/DqixDesktop/DqixTextureViewer.cs:6101, 6201, 6338`; `Shell/DqixShellLayout.cs:44, 92, 112` | A4-05, A4-06 |
+
+Cosmetic terminology notes: legacy title `DQIX private library - original images
+and previews` (tests assert it); nav/tab/heading `Battle UI` vs `Symbols`
+(tests assert `Battle UI`); extra reachable nav families (`Gameplay`,
+`Packages`, `Game fonts`, `Research`) missing from A4-13's vocabulary list;
+minor panel-label and workspace-wording differences. Details and lines are in
+audit section 3. A4-13 should record `Battle UI` as the observed label unless
+the tests, plan and product copy are changed together.
+
 ## 4. Coverage terminology and known limits
 
 - 104,031 is the Universal Inventory row count, not 104,031 fully supported
@@ -187,17 +231,30 @@ This is the plan only; do not execute it without Master/Jay approval.
 
 ## 5. Tests executed for this task
 
-- Static source and document review only at `24f2be7`: `DqixDesktop.csproj`,
-  `Publish-DqixSingleFile.ps1`, `Program.cs`, `StartupService.cs`,
-  `DqixShellLayout.cs`, `DqixTextureViewer.cs`, `AllFilesPage.cs`,
-  `DqixExportRules.cs`, `DqixResourceAccess.cs`, `.gitlab-ci.yml`,
-  `ci/Run-DqixPipeline.ps1`, `docs/workbench/gui-acceptance-2026-12-15.md`,
-  `docs/release/WORKSPACE-CONTAINMENT.md`, clean-room procedure and existing
-  acceptance ledger.
-- No clean-environment run, no portable-exe build, no GUI run.
+- Source audit and doc review at `add919b5`: `DqixDesktop.csproj`,
+  `Program.cs`, `StartupService.cs`, `Workspace/WorkspaceLocator.cs`,
+  `Workspace/WorkspaceContract.cs`, `Workspace/RuntimeLayout.cs`, `Workspace/PreparedPaths.cs`,
+  `src/DqixDesktop/DqixTextureViewer.cs`, `Shell/AllFilesPage.cs`, `Shell/DqixShellLayout.cs`,
+  `Shell/AnimationsPage.cs`, `Shell/MoviesPage.cs`, `DqixExportRules.cs`,
+  `DqixResourceAccess.cs`, `DqixMovieTools.cs`, `DqixGameplayData.cs`,
+  clean-room procedure and existing acceptance ledger.
+- `Test-DqixExportDestination.ps1`: PASS, 24 checks.
+- `Test-DqixNavigation.ps1`: failed on the local checkout before exercising the
+  changed code because the real checkpoint under `DQIX_DATA/...` is absent;
+  recorded as an environment failure, not a pass.
+- Compile check: `dotnet build src/DqixDesktop/DqixDesktop.csproj -c Release -p:TargetFramework=net5.0-windows`
+  with local SDK 5.0.301 reached compilation and failed only on two pre-existing
+  `Environment.ProcessPath` references (`WorkspaceLocator.cs:40`,
+  `Program.cs:2637`) absent from net5; the repo pins SDK 10.0.405, which is not
+  installed here. No full WinForms compile pass is claimed; the fixed files
+  need the pinned SDK check before the fresh build.
+- `tests/workbench/Invoke-DqixAcceptance.ps1` added as a syntax-checked
+  headless runner; it was not executed because no fresh exe exists. It is not
+  in `tests/registry.json` and not in the gate.
+- No clean-environment run, no portable-exe build, no GUI run, no `accept:release`.
 - Local docs check after committing this doc:
   `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Run-DqixPipeline.ps1 -Stage docs`
-  expected PASS on 362 tracked markdown files; `git diff --check` expected
+  expected PASS on the tracked markdown count; `git diff --check` expected
   clean.
 
 ## 6. Exact next action

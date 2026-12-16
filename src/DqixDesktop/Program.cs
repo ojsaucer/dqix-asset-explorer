@@ -364,6 +364,17 @@ namespace Dqix
             }
             catch (Exception failure)
             {
+                if (headless)
+                {
+                    // Missing or unreadable startup inputs are ordinary refusals in a shell mode: one
+                    // plain sentence and exit code 2, never a stack trace. The stack still goes to
+                    // the workspace refusal.txt when a workspace is configured.
+                    if (failure is Refusal) return SayRefusal(failure.Message, null);
+                    if (failure is DqixViewerStartup.PrivateRuleUnavailableException) return Refuse(failure, args);
+                    if (failure is InvalidOperationException) return SayRefusal(failure.Message, failure);
+                    if (failure is IOException || failure is UnauthorizedAccessException || failure is InvalidDataException)
+                        return Refuse(failure, args);
+                }
                 string text = Wrapped("DQIX Asset Explorer could not start." + Environment.NewLine + Environment.NewLine + failure.Message);
                 if (headless)
                 {
@@ -835,7 +846,7 @@ namespace Dqix
                     string extra = IsBundle() && DqixRuntimeLayout.ExtractionBase() == null
                         ? " This build runs from one file and has no extraction base yet: start it through the launcher (DQIXAssetExplorer.exe) or set DOTNET_BUNDLE_EXTRACT_BASE_DIR into the workspace."
                         : String.Empty;
-                    throw new InvalidOperationException("No workspace was chosen. Pass -Workspace <folder>. The application never writes to AppData or to the system TEMP folder." + extra);
+                    throw new InvalidOperationException("No workspace was chosen. Pass -Workspace <folder>. The application keeps its data in that workspace; only a startup crash with no workspace writes a log under %LOCALAPPDATA%\\DQIXAssetExplorer\\Diagnostics." + extra);
                 }
                 using (FolderBrowserDialog pick = new FolderBrowserDialog())
                 {

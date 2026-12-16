@@ -1,0 +1,171 @@
+# V1.0 runnable acceptance checklist (Agent 4, 2026-12-16)
+
+Status: checklist and headless runner for the 38 checks A4-01..A4-38 in
+[v1-0-windows-standalone-acceptance-plan-2026-12-16-agent4.md](v1-0-windows-standalone-acceptance-plan-2026-12-16-agent4.md).
+Not executed: no fresh portable exe exists yet and no exe was built here.
+This artifact is **not** in `tests/registry.json` and is not part of the ROM-free
+gate.
+
+How the checks are split:
+
+- **Headless (H)**: automated by `tests/workbench/Invoke-DqixAcceptance.ps1`
+  and/or exact commands below; the agent can run these as soon as Master
+  provides the exe and a fresh root.
+- **On-screen (S)**: needs Jay or an observer at a visible window. A headless
+  pass never counts as an on-screen pass.
+- **Both (B)**: a headless evidence check plus an on-screen observation; both
+  must be recorded.
+
+## 1. Inputs and fresh root
+
+Get from Master before starting:
+
+1. The fresh single-file exe path, size, SHA-256 and commit/version from the
+   build receipt (`-Version` must match).
+2. A read-only ROM copy path (expected 268,435,456 bytes, SHA-256
+   `a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32` for the
+   QA ROM) and permission to use it.
+3. A **new empty** root path outside the repository and outside Jay's accepted
+   workspace, with about 4 GB free. Example: `C:\DQIX\acceptance-01`.
+4. Jay or an observer available for the S checks.
+
+Do not use `C:\Users\johnn\Desktop\v1-acceptance\ws-a2\...` as the root or
+workspace. Do not use `-Force` to clear a failed root; choose a new root.
+
+Record before launch: OS/DPI, free space, exe size/hash, ROM size/hash/read-only
+state, existing `DQIXAssetExplorer.exe` processes, and a snapshot of new
+`dqix*` names in the exe folder, Desktop, Documents, `%LOCALAPPDATA%` and
+`%TEMP%`. The headless script writes these logs under `<root>\evidence\`.
+
+## 2. Run the headless half
+
+From the repository checkout:
+
+```powershell
+$root = 'C:\DQIX\acceptance-01'
+$exe = 'C:\path\from\Master\DQIXAssetExplorer.exe'
+$rom = 'D:\roms\dqix.nds'
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\workbench\Invoke-DqixAcceptance.ps1 `
+  -ExePath $exe -RomPath $rom -Root $root -ExpectedVersion '1.0.0+<commit>'
+```
+
+The script copies the exe alone to `<root>\app\DQIXAssetExplorer.exe`, creates
+`<root>\ws` and `<root>\out`, runs the fresh preparation (unattended, up to
+120 minutes), and executes the H checks below in order: A4-01, A4-29, A4-03,
+A4-22, A4-35, A4-30, A4-04 (headless part), A4-32, A4-36a/b/c, A4-02
+(headless part), A4-28 (snapshot part), A4-38. It exits 0 only if all its
+checks pass and writes `<root>\evidence\headless-results.tsv`; every command's
+stdout/stderr is in `<root>\evidence\*.out.txt` / `*.err.txt`.
+
+If the script stops because preparation failed, record A4-35 as FAIL and every
+later check as NOT TESTED; do not reuse `<root>`.
+
+Exact headless commands behind the script (for manual reruns in a fresh root;
+quote paths with spaces):
+
+```powershell
+$exe = '<root>\app\DQIXAssetExplorer.exe'
+$ws = '<root>\ws'
+$rom = '<rom path>'
+$out = '<root>\out'
+& $exe -Version
+& $exe -ValidateOnly -Workspace '<root>\scratch\missing-workspace'   # expect exit 2, plain sentence, no stack
+& $exe -ValidateOnly -Workspace '<root>\scratch\corrupt-workspace'   # with a broken checkpoint: exit 2, plain sentence
+& $exe -DiagnosticProbe -Workspace '<root>\scratch\diagnostic-workspace' # expect exit 11, Diagnostics\startup-error.txt
+& $exe -Prepare $rom -Workspace $ws -NoOpen                           # expect exit 0, Complete: True
+& $exe -ValidateOnly -Workspace $ws                                    # expect exit 0, startup ok (Ready)
+& $exe -SelfCheck -Workspace $ws                                       # expect exit 0, SELF-CHECK: all sections opened
+& $exe -PerformanceProbe -Workspace $ws -Inventory "$ws\<romhash16>\b-<id>\UNIVERSAL_INVENTORY\universal-inventory.json" -Out "$out\probe"
+& $exe -ConverterProbe -Workspace $ws
+& $exe -MovieBatch -Build "$ws\<romhash16>\b-<id>" -Out "$out\movies" -RomPath $rom
+& $exe -MoviePlay "$ws\<romhash16>\b-<id>\UNPACKED\data\data\movie\TD_nouhin_DS_form.mods" -Out "$out\play"
+```
+
+## 3. Full A4-01..A4-38 split
+
+Legend: H = headless (script or exact command); S = on-screen only; B = both.
+The "Record" column is the result to write in `result.md`: PASS / FAIL /
+BLOCKED / NOT TESTED, with the evidence file or observation.
+
+| ID | Mode | Action / exact command | Expected observation | Record |
+| --- | --- | --- | --- | --- |
+| A4-01 | H | Script `A4-01`: copy exe alone, run `-Version` | Exit 0; `DQIX Asset Explorer 1.0.0+<commit>`; `path` is the copied exe; `sha256` matches file hash/receipt | |
+| A4-02 | B (S primary) | Script `A4-02` checks the exe folder after headless runs. On screen: start `& $exe -Workspace $ws`; observe window; close; compare exe folder snapshot | Window opens to All Files without error dialog; title/nav/status identify the workspace; no new file beside exe (if the folder picker was used, record audit defect R1) | |
+| A4-03 | B (H primary) | Script `A4-03`: `-ValidateOnly` with missing workspace and with corrupt checkpoint in scratch roots. On screen: launch the corrupt scratch workspace in a window if testing windowed wording | Both headless refusals exit 2 with one plain sentence naming path/problem and next step, no stack trace, no crash dialog; record windowed result separately (open defect R5 may show a generic error dialog/exit 1) | |
+| A4-04 | B | Script `A4-04`: time `-ValidateOnly` open. On screen: start the windowed app on the prepared workspace, watch startup/first section, close, check Task Manager | Existing prepared workspace opens without a folder picker; loading/status feedback is visible; no lingering `DQIXAssetExplorer.exe` after close; record times | |
+| A4-05 | S | Start `& $exe -Workspace $ws` with no saved layout (fresh profile/root) | Active section is **All Files**; heading includes `All Files - searchable catalog and export`; shared Textures/Sprites filters hidden; All Files search/filter controls visible | |
+| A4-06 | S | Close once to save layout; or with a saved `shell-layout.json` pointing to another section, reopen; then click All Files in the left nav | Record observed behavior: current code forces All Files on every launch (R6); first launch default is All Files; one click reaches other sections | |
+| A4-07 | B | Script `A4-35`/`A4-36a` checks inventory and counts. On screen: inspect status on All Files | Canonical inventory: status names `universal-inventory.json`, 104,031 entries and unknown/wrapper-only/refused counts; page label starts `1-500 of 104031`; 209 pages; row details show id/path/format/size/hash/status | |
+| A4-08 | S | Point at a scratch workspace with no `UNIVERSAL_INVENTORY\universal-inventory.json`; launch with `-Workspace`; also try without `DQIX_ROM`/`DQIX_ROM_PATH` | Status names exact expected path and workspace; `Build inventory...` appears only with a ROM in the session; without ROM the message says how to prepare/set a workspace; no blank page | |
+| A4-09 | S | On missing-inventory scratch workspace with `DQIX_ROM` set to the ROM, click `Build inventory...` (only if offered) | Progress off UI thread; then inventory loads or a failure names the expected file; record click and result; do not claim pass if not clicked | |
+| A4-10 | S | In All Files click `>`, `<`, `>|`, `|<`; open a container row; use `Parent folder`/`All entries`; select a row and click `Show bytes` | Page label and rows update; nested rows and breadcrumbs show path; parent/all returns; selection details and bounded hex work | |
+| A4-11 | S | Type in Search; test category, format, extension, container, status, extraction, Unknowns only; click Reset filters; type a no-match query | Rows/status update responsively; filters work; Reset restores all; no-match shows `No entry matches the current scope and filters.` or equivalent | |
+| A4-12 | S | Find refused/wrapper-only/unknown rows; check markers, details, reasons, and hex on a refused row | `[REFUSED]`/`[WRAPPER-ONLY]`/`[UNKNOWN]` markers and reasons visible; details do not pretend decoding; raw hex works where available | |
+| A4-13 | S | Walk every left-nav entry and menu item; note active marking and labels | Reachable sections: Textures, Sprites, Maps, Models, Fonts, Symbols/Battle UI, Audio, Player Preview, All Files, Text, Animations, Movies plus Gameplay, Packages, Game fonts, Research (C3); active visibly marked; record label mismatches C2/C4, no duplicate stale sections | |
+| A4-14 | S | From All Files open supported rows (font, cell, minimap, collision, movie, script/table, texture, model) via double-click, Enter, Open in viewer; try an unsupported row | Supported rows open matching panel; unsupported rows show precise `No panel for this format yet (...)` reason; no crash or generic fallback | |
+| A4-15 | S | Set All Files filters/search/page/breadcrumb, open a viewer, return to All Files; switch sections and return | All Files scope, filters, search, page and breadcrumbs preserved; each section's state preserved where designed; record any reset | |
+| A4-16 | S | In each viewer inspect selection/search/export controls, enablement, placement, labels; tab through controls | Clear selection/nav/search/export set; controls appear only when applicable; keyboard focus/tab order usable; record naming differences C2/C4 | |
+| A4-17 | S | Select items in Textures, Sprites, Maps, Models, Fonts, Audio, Text, Animations, Movies, All Files | Name/id, source path, format, size/hash or status visible in same readable region; long paths readable or available in details/tooltip | |
+| A4-18 | S | Trigger inventory load, inventory build, batch extraction and an export; watch progress/status; attempt close during export | Progress/status shown; UI responsive; Cancel visible/works; closing waits or cancels instead of silently losing work | |
+| A4-19 | S | In All Files select up to 500 rows, Extract selected..., pick a fresh empty folder, click Cancel during batch | Progress bar/Cancel visible; completed files and manifest rows kept; no temp/partial leftovers outside chosen folder; status reports written/failed/cancelled counts | |
+| A4-20 | S | Probe missing file/folder, unreadable JSON/inventory, wrong hex offset/length, read-only folder, existing destination/file, protected destination, junction path | Each failure names path/problem and next action in plain wording; no stack trace in UI; app stays open for recoverable errors | |
+| A4-21 | S | Trigger empty search, empty/unavailable section, unavailable Fonts/Packages/Game fonts, missing prepared data | Useful explanation and next step, not blank pane or silent failure; check Symbols/All Files/attachments | |
+| A4-22 | B (H primary) | Script `A4-22`: `-DiagnosticProbe -Workspace <scratch diag ws>`. Optionally probe windowed crash in a scratch root | Exit 11; `<scratch>\Diagnostics\startup-error.txt` exists with forced-crash stack; no `startup-error.txt` beside exe; document `%LOCALAPPDATA%` fallback only when no workspace exists | |
+| A4-23 | S + H snapshot | Script snapshot checks `A4-28`; on screen export from All Files single/batch, texture/sprite, font, model, map, audio, movie, GLTF, text, research; record each destination | Every export writes only under the folder selected; status names destination/result; no files beside exe, Desktop, Documents, LocalAppData or TEMP (except documented self-test fallback); record basket sibling partial risk R2 | |
+| A4-24 | S | Attempt exports into ROM folder, prepared workspace/build, application folder and prepared build from the relevant UI | Each refused with protected-location wording naming path; no new files created; record the ROM-folder case specifically (open defect R3 may allow it if outside protected roots) | |
+| A4-25 | S | Export once into an empty folder, again into same folder / duplicate filename; keep a sentinel file | Refusal says folder/file already holds content; no overwrite; hash/timestamp of first file unchanged; sentinel untouched | |
+| A4-26 | S | In All Files extract one row, then batch rows; inspect files and `extraction-manifest.txt`; try >500 rows | Single file size/SHA matches and status reports success; batch uses relative paths + manifest with hash/resource id per line; duplicate basenames do not overwrite; >500 refused with limit | |
+| A4-27 | B (H part + S) | Script checks self-test/temp snapshots; on screen cancel/fail an export and inspect destination and `<ws>\Staging`; run a successful export | On cancel/failure, no misleading complete result: kept files match manifest, no staging leftovers in workspace/selected destination after success; progress/status reports counts and hash verification; report any `INCOMPLETE.txt`/manifest behavior observed | |
+| A4-28 | B (H snapshot + S) | Script `A4-28` snapshots after runs; on screen inspect `<ws>\Runtime`, `VIEWER_USER_DATA`, `UNIVERSAL_INVENTORY`, `Staging`; try a junction/UNC destination | Writes stay inside selected workspace (`Runtime\tools`, `Runtime\bundle`, `Runtime\code`, `Runtime\contract`, `VIEWER_USER_DATA`, `UNIVERSAL_INVENTORY`, staging); no outside writes; junction/UNC paths refused | |
+| A4-29 | H | Script `A4-29`: copied single exe alone in empty folder, run `-Version` | No runtime/DLL/deps dialog; no .NET SDK/Git/repo/network needed; no sibling DLL/deps/runtimeconfig required | |
+| A4-30 | B (H primary) | Script `A4-30`: check tools hashes/contracts/code after preparation; on screen check notices/license files and clear failure if tool missing | `apicula.exe` and `ffmpeg.exe` in `<ws>\Runtime\tools` match pinned hashes; contract JSON and helper code materialized; licenses/third-party notices present; ffmpeg from PATH not used; Apicula failure refused clearly | |
+| A4-31 | S + recording | Record OS/DPI, free space, write permission on workspace, long path behavior; try read-only/unsupported path | Confirm Windows 10/11 x64, per-monitor DPI, long-path awareness, ~4 GB disk, write requirement; read-only/unsupported paths get clean refusal; record missing runtime requirement | |
+| A4-32 | H | Script `A4-32`: `-Version`, `-ValidateOnly`, `-SelfCheck` | `-Version` commit/hash matches receipt; `startup ok (Ready)`; `SELF-CHECK: all sections opened`; no `FAIL` text; exit 0 | |
+| A4-33 | H + S | Script creates fresh root and logs snapshots; observer records before/after exe folder, Desktop, Documents, LocalAppData, Temp, ROM hash, accepted-workspace checkpoint | New empty root outside repo; no existing DQIX process; snapshots recorded; no accepted workspace touched | |
+| A4-34 | H | Script verifies exe hash/version and ROM hash/read-only state | Exe hash/version match receipt; ROM size/hash match and remains read-only | |
+| A4-35 | H | Script `A4-35`: fresh `-Prepare <rom> -Workspace <ws> -NoOpen` | Exit 0; `Complete: True`; no `INCOMPLETE.txt`; 12 executed stage receipts (no reused donor); `Status: validated`, `ArtifactValidated: true`, 16,026 assets / 21,042 occurrences; inventory exists; record actual counts and any difference | |
+| A4-36 | H | Script `A4-36a/b/c`: `-ValidateOnly`, `-SelfCheck`, `-PerformanceProbe`, `-ConverterProbe`, `-MovieBatch`, `-MoviePlay` | Validate/SelfCheck exit 0 as A4-32; PerformanceProbe exit 0 with fixed metrics (`PERF|` lines; window-only metrics may be `not measured: needs window`); ConverterProbe finds tools; MovieBatch 6 of 6 MP4 with reference hashes and `staging leftovers: 0`; MoviePlay 1,196 frames at 12 fps in about 100 s (not ~6 s) | |
+| A4-37 | S | With Jay/observer on the fresh workspace, start `& $exe -Workspace $ws` and complete sections 3.1-3.6 (A4-02..A4-31): window, All Files, hex/detail/search/filter/unknown/refused, extract/hash, viewer routing, Movies ~100 s, Fit/Fill/1:1, splitter persistence, Export selector `256x192`/`768x576`, clean close | Every item observed or marked NOT TESTED; do not promote headless results; record screenshots/notes and every failure with A4 ID | |
+| A4-38 | H + S | Script `A4-38` checks exe/ROM/accepted hashes and no DQIX process; observer confirms isolation snapshot after closing the window | Exe and ROM hashes unchanged; accepted workspace unchanged; no new files beside exe, Desktop, Documents, LocalAppData, Temp except documented workspace/user-export paths; no DQIX process left; write `result.md` with PASS/FAIL/BLOCKED/NOT TESTED per ID and keep logs | |
+
+## 4. On-screen launch and closeout script (Jay/observer)
+
+Run only after the headless preparation has finished (or let the windowed ROM
+picker prepare from scratch). Use a fresh root, never Jay's accepted workspace.
+
+```powershell
+$exe = '<root>\app\DQIXAssetExplorer.exe'
+$ws = '<root>\ws'
+Start-Process -FilePath $exe -ArgumentList @('-Workspace', $ws)
+```
+
+Check in this order and record each A4 ID as you go:
+
+1. Window opens without error; default section **All Files** (A4-02, A4-05,
+   A4-06).
+2. All Files inventory count/page/status; search/filters; unknown/refused rows;
+   hex; single/batch extraction and Cancel (A4-07..A4-12, A4-18, A4-19,
+   A4-25..A4-27).
+3. Left navigation and menu: every section, Symbols/Battle UI and the extra
+   families, active mark, viewer routing from All Files, unsupported-row
+   wording, state preserved on return (A4-13..A4-17).
+4. Empty/error/recovery states and attachment-unavailable cases (A4-08,
+   A4-20, A4-21).
+5. Export every family into a fresh user folder; inspect the folder, exe
+   folder and workspace; test protected destinations, existing destinations,
+   junction/UNC (A4-23, A4-24, A4-28).
+6. Movies: play, observe pacing (~100 s for TD), Fit/Fill/1:1, splitter
+   persistence, export selector `256x192`/`768x576`, clean close (A4-16,
+   A4-37).
+7. After close: check Task Manager for leftover `DQIXAssetExplorer.exe`, hash
+   the exe/ROM, compare snapshots, and write `result.md` (A4-33, A4-34,
+   A4-38).
+
+## 5. Result record
+
+Create `<root>\result.md` (or a lab notebook entry) with a table of all 38 IDs
+and columns: `ID | Result | Evidence (file or observation) | Notes`. Allowed
+results are `PASS`, `FAIL`, `BLOCKED`, `NOT TESTED`. Keep:
+`<root>\evidence\headless-results.tsv`, `*.out.txt`, `*.err.txt`, the on-screen
+notes/screenshots, and the before/after hashes. Do not mark A4-37 or any S-only
+item pass from headless evidence.

@@ -2342,6 +2342,10 @@ public sealed class DqixTextureViewer : Form
 
     static string StageMember(DqixViewerLibrary source)
     {
+        // When the host configured the workspace root, stage under its Staging folder so the startup
+        // sweep removes crash leftovers. Test hosts without a configured root use the library folder.
+        if (!String.IsNullOrEmpty(DqixRuntimeLayout.Workspace))
+            return DqixRuntimeLayout.NewStage(DqixRuntimeLayout.MembersFolderName);
         string root = source != null && source.ModelOptions != null ? source.ModelOptions.Workspace : null;
         if (String.IsNullOrEmpty(root)) throw new InvalidOperationException("A package member needs a workspace folder for its copy.");
         string folder = Path.Combine(Path.Combine(Path.Combine(root, "Staging"), "members"), Guid.NewGuid().ToString("N"));
@@ -2375,8 +2379,8 @@ public sealed class DqixTextureViewer : Form
 
     // A member hit from the catalog opens in the panel that owns it: model and animation members in
     // Models, sound and sequence members in Audio, text members in Text. The member is copied out of
-    // its package into a session temp folder because no panel reads a package member directly; the
-    // package and the prepared workspace are not changed.
+    // its package into the workspace Staging folder because no panel reads a package member directly;
+    // the package and the prepared workspace are not changed.
     public string OpenMember(DqixCatalogMember member)
     {
         if (member == null) throw new ArgumentNullException("member");
@@ -2396,7 +2400,8 @@ public sealed class DqixTextureViewer : Form
     }
 
     // The same dispatch the catalog uses, extended to universal-inventory rows. The row's bytes are
-    // materialized outside the workspace, so opening a member never writes into the prepared build.
+    // materialized into a workspace Staging folder, so opening a member never writes into the
+    // prepared build or the system TEMP folder.
     public string OpenMember(DqixInventoryRow row)
     {
         if (row == null) throw new ArgumentNullException("row");
@@ -2415,7 +2420,7 @@ public sealed class DqixTextureViewer : Form
         if (route.Viewer == "Event scripts") return OpenEventScriptRow(row, display);
         if (library.ModelOptions == null || String.IsNullOrEmpty(library.ModelOptions.Workspace)) return "No prepared workspace is attached.";
         if (AllFilesBrowser == null) return "The All Files page is not ready.";
-        string directory = StageExternalMember();
+        string directory = StageExternalMember(library);
         string file;
         try { file = AllFilesBrowser.MaterializeRow(row, directory); }
         catch (Exception) { ReleaseStage(directory); throw; }
@@ -2523,7 +2528,7 @@ public sealed class DqixTextureViewer : Form
             if (library.ModelOptions == null || String.IsNullOrEmpty(library.ModelOptions.Workspace))
                 return "Maps: no prepared workspace is attached.";
             if (AllFilesBrowser == null) return "Maps: the All Files page is not ready.";
-            string directory = StageExternalMember();
+            string directory = StageExternalMember(library);
             try
             {
                 string file = AllFilesBrowser.MaterializeRow(row, directory);
@@ -2691,7 +2696,7 @@ public sealed class DqixTextureViewer : Form
                     preview = ScriptPreviewPanel.ShowScript(File.ReadAllBytes(loosePath), display);
                 else
                 {
-                    directory = StageExternalMember();
+                    directory = StageExternalMember(library);
                     string file = AllFilesBrowser.MaterializeRow(row, directory);
                     preview = ScriptPreviewPanel.ShowScript(File.ReadAllBytes(file), display);
                 }
@@ -2742,7 +2747,7 @@ public sealed class DqixTextureViewer : Form
                 byte[] bytes = loosePath == null ? null : File.ReadAllBytes(loosePath);
                 if (bytes == null)
                 {
-                    directory = StageExternalMember();
+                    directory = StageExternalMember(library);
                     string file = AllFilesBrowser.MaterializeRow(row, directory);
                     bytes = File.ReadAllBytes(file);
                 }
@@ -2787,7 +2792,7 @@ public sealed class DqixTextureViewer : Form
         if (library.ModelOptions == null || String.IsNullOrEmpty(library.ModelOptions.Workspace))
             return "Fonts: no prepared workspace is attached.";
         if (AllFilesBrowser == null) return "Fonts: the All Files page is not ready.";
-        string directory = StageExternalMember();
+        string directory = StageExternalMember(library);
         try
         {
             string file = AllFilesBrowser.MaterializeRow(row, directory);
@@ -2881,11 +2886,10 @@ public sealed class DqixTextureViewer : Form
         return null;
     }
 
-    static string StageExternalMember()
+    static string StageExternalMember(DqixViewerLibrary source)
     {
-        string folder = Path.Combine(Path.Combine(Path.GetTempPath(), "dqix-open"), Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(folder);
-        return folder;
+        // Keep temporary member copies in the workspace Staging folder, never system TEMP.
+        return StageMember(source);
     }
 
     // The Models panel reads an opened file from its staged path while it previews. Release that
@@ -2959,7 +2963,8 @@ public sealed class DqixTextureViewer : Form
             NavigateTo("Audio");
             // The Audio panel keeps the path and reads it on demand, so its copy lives until the
             // window closes; the next start sweeps whatever a crash left behind.
-            AudioBrowser.OpenFile(file);
+            try { AudioBrowser.OpenFile(file); }
+            catch (Exception) { ReleaseStage(directory); throw; }
             stagedMembers.Add(directory);
             return "Audio: " + display;
         }
@@ -4150,8 +4155,17 @@ public sealed class DqixTextureViewer : Form
         files.Sort(StringComparer.Ordinal);
         string wrote = files.Count == 0 ? "nothing" : String.Join(", ", files.ToArray());
         step.Passed = MapView.Ready && standing.Contains("collision") && success.StartsWith("Exported") && refusal.Contains("already holds");
+        // The folder exists only for this capture. Remove it after the file list is recorded so a
+        // self-test run leaves no temporary export folder behind.
+        string cleanup;
+        try
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            cleanup = "removed after capture";
+        }
+        catch (Exception error) { cleanup = "left at " + folder + " (" + error.Message + ")"; }
         step.Detail = (MapView.Ready ? "map " + MapView.CurrentMap + "; " : "no map loaded; " + maps.ToString(CultureInfo.InvariantCulture) + " map(s) listed; status: " + MapView.StatusLine + (mapError.Length > 0 ? " | start error: " + mapError : "") + "; ") + "standing: " + standing + " | export: " + success + " | again: " + refusal +
-            " | wrote into " + folder + ": " + wrote;
+            " | wrote into " + folder + ": " + wrote + " | cleanup: " + cleanup;
         return step;
     }
 
