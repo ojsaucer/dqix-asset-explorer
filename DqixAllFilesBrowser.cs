@@ -2838,7 +2838,7 @@ public sealed class DqixCapabilityLedger
             "Cell view hosted in the Sprites panel (DqixNitroCellView). Fresh -FamilyProbe cell -Limit 3 proved 3 banks with 18 frame PNGs SHA-256; 1 bank refused (0 NANR).",
             "The same probe wrote one PNG per frame, a strip and a JSON record for 3 banks; no panel export.",
             "docs/workbench/viewer-coverage-audit-2026-12-16.md, docs/workbench/per-resource-capability.md (Cell animation), -FamilyProbe cell 2026-12-16, Test-DqixNitroCell.ps1",
-            "Only 3 of 138 banks are frame-proven; multi-cell sequences are named and not drawn; 1 NCER-only package refused."));
+            "Only 3 of 138 banks are frame-proven; multi-cell sequences are named and not drawn; a package with one NCER, one NCGR, one NCLR and 0 NANR draws a static cell 0 without timing (29 such packages attempted headlessly: 19 draw a cell 0 picture, 5 report an empty cell 0, 5 refuse because cell 0 holds affine objects the raster does not draw); 5 packages with two complete sets remain a named single-pairing refusal."));
         ledger.Add(new DqixFamilyProof("cell-animation", 108, 3, 3,
             "108 of 108 .nanr files decode: 122 sequences, 643 frames, no zero duration and no frame naming a cell its bank lacks.",
             "Cell view hosted in the Sprites panel (DqixNitroCellView). Fresh -FamilyProbe cell -Limit 3 proved 3 banks x 6 frames with PNG SHA-256.",
