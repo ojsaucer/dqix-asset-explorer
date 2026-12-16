@@ -1,4 +1,4 @@
-# Viewer export closeout, 2026-12-16 (v1/18, updated by v1/19 and v1/20)
+﻿# Viewer export closeout, 2026-12-16 (v1/18, updated by v1/19, v1/20 and v1/21)
 
 Branch `v1/18-viewer-export-closeout` from `gitlab-dqix/release/v1.0-integration` head
 `2e1ce88`. Feature freeze: no new family decoders; no edits to `DqixTextureViewer.cs`,
@@ -26,6 +26,12 @@ saved bitmap; `ExportTableBitmap` methods feed the same decoded preview used by 
 Each `StillResult` was checked for file existence, byte size, SHA-256, PNG decode, and
 dimensions matching the preview. Protected roots were passed to every export.
 
+## 1.1 v1/21 export updates (real-data proof)
+
+- Font: full font-asset export via `DqixFontLibrary.Export(allIds,parent)` on ws-a2: 539 entries, 537 PNG masks (74,458 B, 498 distinct PNG SHA-256), 2 metadata-only, wall 61,285 ms; manifest `docs/workbench/export-font-full-manifest-2026-12-16.tsv`.
+- Data-table text export: 303 rows attempted, 219 pass, 84 named refusals, 0 fail; 33,311 strings, 1,478,249 bytes; manifest `docs/workbench/export-data-table-manifest-2026-12-16.tsv`.
+- Model glTF export: 8,822 rows attempted, 8,821 pass, 1 named refusal, 0 fail; 8,715 distinct glTF SHA-256; 238,179,103 glTF+bin bytes; chunk loop wall sum 3,230,059 ms; manifest `docs/workbench/export-model-full-manifest-2026-12-16.tsv`. Model preview first-frame is still not measured.
+
 ## 2. Font startup checkpoint pin
 
 - Root cause: `dqix-ws-nops2/a5bbe96f69256d97/b-7cba6c682658` is a mixed/stale workspace.
@@ -45,13 +51,13 @@ dimensions matching the preview. Protected roots were passed to every export.
 - Startup helper list now includes `DqixCollisionView.cs` so `DqixGameplayData.cs` export code
   compiles on the normal launcher path.
 
-## 3. Five separate coverage measures (updated by v1/20 gap closure, denominators explicit)
+## 3. Five separate coverage measures (updated by v1/20 gap closure and v1/21, denominators explicit)
 
 Census inventory: 104,031 rows / 27 families. Non-gap denominator: 96,568 rows
 (104,031 - 7,463 unreferenced). Measures are never combined; skipped or refused rows are
 never passes. Full-row evidence is in
 `docs/workbench/export-full-row-manifest-2026-12-16.tsv`,
-`docs/workbench/export-gap-closure-manifest-2026-12-16.tsv` (15,320 rows), and
+`docs/workbench/export-gap-closure-manifest-2026-12-16.tsv` (15,320 rows), the v1/21 manifests, and
 `docs/workbench/export-full-row-verification-2026-12-16.md`.
 
 ### 3.1 Inventory coverage
@@ -82,13 +88,9 @@ never passes. Full-row evidence is in
   event-script 736; cell-animation 108; movie 6). Non-gap view: 6,328 / 96,568 = 6.552895%.
   Every row in these eight families has a verified converted output. animation
   (15,046/15,065; 19 refused), cell (128/138; 10 refused), script (1,055/1,068; 13 refused),
-  audio (one complete sequence per archive), and font (export sample) are not counted as
-  full-family.
-- Any verified converted export evidence: **18 families / 89,653 rows = 86.179120% of
-  104,031** (same 18 families as v1/18; full-row passes strengthen evidence, no new family).
-- No converted export evidence: **9 families / 14,378 rows = 13.820880% of 104,031**
-  (texture-member 5,609; unknown 1,111; effect-table 107; screen-layer 38; sound-defines 4;
-  minimap-manifest 3; code 42; rom-region 1; unreferenced 7,463).
+  audio (one complete sequence per archive), font (full 539 glyph entries exported; .mes routing still open), model (8,821/8,822 pass; 1 named refusal), and data-table (219/303 pass; 84 named refusals) are not counted as full-family.
+- Any verified converted export evidence: **19 families / 89,956 rows = 86.470379% of 104,031** (adds data-table 303 rows to the 18 families / 89,653 rows; full-row passes strengthen model, font and data-table evidence).
+- No converted export evidence: **8 families / 14,075 rows = 13.529621% of 104,031** (texture-member 5,609; unknown 1,111; effect-table 107; screen-layer 38; sound-defines 4; minimap-manifest 3; code 42; rom-region 1; unreferenced 7,463).
 
 ### 3.5 Verification coverage (independent real-data check evidence)
 - Any real-data verification evidence: **19 families / 90,764 rows = 87.247071% of 104,031**.
@@ -112,7 +114,7 @@ never passes. Full-row evidence is in
   frame-export button. battle-action (1,011/1,011), event-script (736/736), and collision
   (1,178/1,178) have full-row export passes but their routing limits remain. script
   (1,055/1,068) has 13 named refusals. audio has one complete sequence per archive and
-  playback proof only on `bgm.sdat`. font preview is 25/25, export is a 3-glyph sample.
+  playback proof only on `bgm.sdat`. font preview is 25/25, export is the full 539-entry glyph asset (537 PNGs, 2 metadata-only); font stays Partial for .mes routing/checkpoint repair. model export is 8,821/8,822 with 1 named refusal and preview first-frame still unmeasured; data-table export is 219/303 with 84 named refusals and no dedicated viewer.
   No skipped or refused row is counted as a pass.
 
 ## 5. Remaining items (not done in this round)
@@ -127,9 +129,7 @@ never passes. Full-row evidence is in
   of first valid sequence exported).
 - Audio: one complete sequence per archive, not all 1,982 sequences; playback not
   re-proved on `se_btl`/`se_norm`.
-- Larger Partial families for Master: text (49,041) needs v1/06 `LoadWorkspaceAsync`
-  routing; model (8,822), package (8,193), texture-member (5,609) need family-wide preview
-  wiring or bulk export runs; map (667) needs BMBL preview outside viewer/export files.
+- v1/21 closed font full-asset export (539 entries), data-table text export (219/303 pass, 84 named refusals) and model full-row export (8,821/8,822 pass, 1 named refusal). Larger Partial families still for Master: text (49,041) needs v1/06 `LoadWorkspaceAsync` routing; model preview first-frame still needs window/fresh exe look; package (8,193: GPC-only DqixPackage; NARC/PAC/CountOffset need wiring), texture-member (5,609: BCFG 3,778 need new decoder) and map (667: BMBL preview outside viewer/export files).
 - Stale `dqix-ws-nops2` workspace checkpoint must be re-prepared (read-only evidence was
   taken from consistent `ws-a2`).
 - GUI visual review not performed.

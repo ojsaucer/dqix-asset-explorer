@@ -1,7 +1,6 @@
-# Export full-row verification, 2026-12-16 (v1/19 and v1/20)
+﻿# Export full-row verification, 2026-12-16 (v1/19, v1/20 and v1/21)
 
-Branches `v1/19-export-full-row-verification` (commit `ad790f2`, from `5c2c1ac`) and
-`v1/20-export-gap-closure` (from `ad790f2`). Feature freeze: no new family decoders; no
+Branches `v1/19-export-full-row-verification` (commit `ad790f2`, from `5c2c1ac`), `v1/20-export-gap-closure` (from `ad790f2`) and `v1/21-export-defects-and-next-family` (from `4355eeb`). Feature freeze: no new family decoders; no
 edits to `DqixTextureViewer.cs`, `DqixAllFilesBrowser.cs`, `AllFilesPage.cs`,
 `DqixCensusRules.cs`; no exe build/package; no `accept:release`; no tag move. No GUI screen
 was viewed; all results are real-data headless API results from the prepared workspace
@@ -13,6 +12,7 @@ Manifests:
   1,526 sprite rows, 6 movie preview rows, 3 audio rows).
 - v1/20: `docs/workbench/export-gap-closure-manifest-2026-12-16.tsv` (15,320 rows:
   animation 15,065, cell 138, cell-animation 108, movie MP4 6, audio 3).
+- v1/21: `docs/workbench/export-font-full-manifest-2026-12-16.tsv` (539 font entries: 537 PNG masks and 2 metadata-only), `docs/workbench/export-data-table-manifest-2026-12-16.tsv` (303 rows: 219 pass, 84 named refusals, 0 fail) and `docs/workbench/export-model-full-manifest-2026-12-16.tsv` (8,822 rows: 8,821 pass, 1 named refusal, 0 fail).
 
 A `pass` row records output SHA-256 and bytes. A refusal records its named reason and is
 never counted as a pass. Temporary PNG/TSV files and harness scripts live under
@@ -33,6 +33,9 @@ never counted as a pass. Temporary PNG/TSV files and harness scripts live under
 | movie MP4 (v1/20) | 6 | 6 | 0 | 0 | 6 MP4 SHA | 31,084,016 | 111,594 row sum |
 | audio full WAV (v1/20) | 3 | 3 | 0 | 0 | 3 WAV SHA | 70,616,318 | 16,831 row sum |
 | sprite (v1/19, unchanged) | 1,526 | 1,526 | 0 | 0 | 4,364 frame PNG SHA | 4,592 frame PNGs | 236,638 |
+| font full asset (v1/21) | 539 entries | 539 entries | 0 | 0 | 498 PNG SHA | 74,458 | 61,285 |
+| data-table text (v1/21) | 303 | 219 | 84 | 0 | CSV/JSON/manifest SHA | 16,654,040 texts output | see 1.8 |
+| model glTF (v1/21) | 8,822 | 8,821 | 1 | 0 | 8,715 glTF SHA | 238,179,103 glTF+bin | 3,230,059 sum of 8 chunks |
 
 v1/19 details (minimap, script, battle-action, event-script, collision, sprite) are in the
 v1/19 section retained in git history and in the v1/19 manifest. The v1/19 script refusals
@@ -53,7 +56,7 @@ are 13 `p_50x.dat` rows named with the scene-count reason; they are not passes.
   `X05M03L1`, `X05M04L1`, `X05M10L1`, `X05M11L1`, `X05M1202`. 5 `.nsbtp` rows fail with
   `BTP0: no pattern tracks.`: `B08M0500`, `C01M1000`, `C04M09E8`, `D16M1000`,
   `S08M0000`. Each is a named reader refusal of a clip with no frame/track to draw.
-- Chunks: 8 parallel chunks (2,000 × 7 + 1,065). Chunk loop wall times: 376,532; 472,237;
+- Chunks: 8 parallel chunks (2,000 Ã— 7 + 1,065). Chunk loop wall times: 376,532; 472,237;
   395,358; 385,001; 496,564; 451,822; 441,251; 273,805 ms; sum 3,223,202 ms. Compile time
   is outside these loop times.
 - Harness speedup (before/after, measured): the v1/19 harness scanned all 14,815 asset
@@ -62,18 +65,18 @@ are 13 `p_50x.dat` rows named with the scene-count reason; they are not passes.
   reuses an archive cache for the 3,071 rows without an extracted file, and ran a 100-row
   inventory test in 13,033 ms loop wall (100/100 pass). This is about 6x lower wall time
   for the 100-row harness check, but the row sets differ (old first 100 sorted extracted
-  `.nsbca` clips; new inventory rows 0–99), so it is a harness-overhead comparison, not a
+  `.nsbca` clips; new inventory rows 0â€“99), so it is a harness-overhead comparison, not a
   per-row product speedup. No product code changed. Product `ExportBitmap` still uses
   the existing `GetPixel` reload check.
 
 ### 1.2 Cell and cell-animation full passes (v1/20)
 
 - Cell denominator 138 = 135 package NCER files under `TEXTURE_2D/pac/*` (including the 5
-  second banks in `d0007572`–`d0007576`) + 3 loose NCER files in `UNPACKED/data/data/ani`.
+  second banks in `d0007572`â€“`d0007576`) + 3 loose NCER files in `UNPACKED/data/data/ani`.
   All 138 attempted: **128 pass, 10 refused, 0 fail**, 32 distinct PNG SHA-256, 48,904 B.
   All 10 rows from the 5 second NCER banks pass. Named refusals: 5 `obj_q2.NCER` rows
-  (`d0007647`–`d0007651`: `Object N is a affine object, which is not drawn.`) and 5
-  `obj_quest.NCER` rows (`d0007652`–`d0007656`: `No cell frame is displayed: Static cell 0
+  (`d0007647`â€“`d0007651`: `Object N is a affine object, which is not drawn.`) and 5
+  `obj_quest.NCER` rows (`d0007652`â€“`d0007656`: `No cell frame is displayed: Static cell 0
   has no objects...`). Export method: `DqixViewerExports.ExportCellFrame`.
 - Cell-animation denominator 108 = 106 package NANR files + 2 loose NANR files. All 108
   attempted: **108 pass, 0 refused, 0 fail**; 531 frame PNGs exported and decoded from the
@@ -121,6 +124,28 @@ meaningful in-app frames; no GUI screen was viewed.
 SHA-256; 1,466 distinct source SHA-256; wall 236,638 ms (v1/19 manifest); wide-v4 approved
 rows included.
 
+### 1.7 Font full export (v1/21)
+
+- Task 1: the existing font export was a 3-glyph sample. `DqixFontLibrary.Export(allIds, parent)` on read-only `ws-a2` now exports every glyph of the font asset, with no product code change.
+- Expected font manifest pin: `401C1F5D609001236AFD7F89F98B7B6B82327F53F39F6F6B5A8B7D728740C982`.
+- Output: `font-masks-ead8b3d0247b4b8aad1c7a23fce4fb5e`; **539 entries**: **537 PNG masks** (74,458 B total, 498 distinct PNG SHA-256) and **2 metadata-only entries** (0 B, no PNG). 0 manifest hash mismatches; `verification.json` present.
+- `font-export.json` 426,894 B SHA `3eb4667d514dbac16bd9fc5577a43fd00c210af1dcc003711175a02ab0df2d62`; `verification.json` 143 B SHA `76257f813769b8736a150562395c036c4962e86b34f1e5827c343ad0e23a4a54`.
+- Wall time **61,285 ms**. Per-glyph manifest: `docs/workbench/export-font-full-manifest-2026-12-16.tsv` (539 entries). Preview remains 25/25 `.mes` rows (prior v1/18 proof); `.mes` All Files routing and the stale `dqix-ws-nops2` checkpoint remain open. No GUI screen was viewed.
+
+### 1.8 Data-table text export (v1/21)
+
+- Task 2: reproduce the 126/303 refusals of `tests/export/text/Invoke-DqixTextExport.ps1`. Root causes found: (a) `tests/readers/refused/DqixRefusedFamilies.cs` declared `Run` as `string` but returned `int 2` on a missing census header, so any CLI compiling that helper failed to compile (`Cannot implicitly convert type 'int' to 'string'`); fixed to throw `InvalidDataException("census lacks path/offset/size")`; (b) the text CLI never used the already-proved stride framings in `DqixStrideProof` (37 rows) or the proved `itemname` singular/plural layout (5 rows), and reported generic Tagged errors instead of named reasons.
+- Small fixes in own files: `DqixRefusedFamilies.cs` compile fix; `DqixTextExport.cs` now frames all 13 proved stride families (actdt_a/b 60, mon_trv1/2 8, skl_art 16, strstd 8, tv 32, expadj 4, actdamage_a/b 8, actname 8, itembtlprm 44, mon_moddata 64), exports `itemname` names and plurals from the proved 16-byte records + tail, writes one status row per occurrence to `file-manifest.tsv`, and gives each remaining refusal a named reason. `Invoke-DqixTextExport.ps1` compiles `DqixLzDecompressor.cs`.
+- Rerun on the full 303 data-table census rows: **303 attempted, 219 pass, 84 refused, 0 fail**; 33,311 strings, 1,478,249 UTF-8 bytes; 50/50 sampled strings verified; 22,260/22,260 rows re-read from ROM over 41 members; itemexpl 5,890/5,890 joined; item_tmn 350 records, 350 ids in the name table. Output hashes: texts.csv (5,732,098 B) `fcea20f543b203aed653d7c8de8bdc423d361241d531fb93c160aba23aac98f9`; texts.json (9,490,650 B) `f27128bfd9b27d7d1d19962d98e6015830c834dca09b52511d55711d2b002b73`; texts-summary.json (3,146 B) `257cb9fc6d6bb76f96a768a7613bb1119cb24bbc6c731ea2efc07961fe13f7d3`; manifest `docs/workbench/export-data-table-manifest-2026-12-16.tsv` (`680a64288e522463d9325c7b9b841e598afe2121c359bfd8fd0016f8b0e4046d`).
+- Remaining 84 named refusals: 51 `itemdt*` numeric tables (fields raw; `itemdt_def` raw); 10 `itemplace2`/`itemdrop2` numeric side tables (typed export in `DqixItemSideExport`); 5 `mon_list` (no proved text framing); 5 `mon_data` (no proved text framing); 5 `enchab` (head split does not apply, no stride 2..64 closes); 5 duplicate `itemexpl` copies in `iteminfo` packages (canonical `itemexpl.gp2` exported); 1 `mon_btldata` (no proved text framing); 1 `mons_info2` (head split does not apply; text starts 32,301 of 32,588 B); 1 `verinfo` (head count 27/text size 0 does not close; count 20 vs 10 not proved). No refused row is counted as a pass.
+
+### 1.9 Next family: model full export (v1/21)
+
+- Candidate order assessed: **model** first (existing `DqixGltfExport.Export` export path and `DqixModelPreview` viewer host; no new decoder or main-window edit needed to run the export path). Texture-member was not started because BCFG 3,778 of 5,609 rows are not texture signatures and need a new decoder; package was not started because `DqixPackage`/Packages tab covers GPC1/GPC2 only (NARC 6,049, PAC 466, CountOffset 5 need package/All Files wiring); map was not started because BMBL preview needs code outside viewer/export files (reported for Master).
+- Method: all **8,822** inventory `model` rows from read-only `ws-a2` attempted through the existing `DqixGltfExport.Export(tempModel, null, freshDestination)` path with `DqixGltfExport.Options.Workspace` set for the same external-texture binding rules; bytes resolved from the source archive/member chain to temp, each output folder hashed (glTF SHA-256; glTF+bin bytes) and removed; 8 parallel chunks, 8,822 rows total.
+- Result: **8,822 attempted, 8,821 pass, 1 named refusal, 0 fail**; 8,715 distinct glTF SHA-256; 238,179,103 glTF+bin bytes; sum of 8 chunk loop wall times **3,230,059 ms** (outer parallel wall about **526 s**, 15:08:39 to 15:17:25). Manifest: `docs/workbench/export-model-full-manifest-2026-12-16.tsv` (8,822 rows).
+- Named refusal (1): `s043??01.nsbmd` at `data/data/chara_sub/s043f01.chr!s043??01.nsbmd`: the source member name holds non-UTF-8 bytes and the inventory `?` substitution does not match the archive member name; bytes were not resolved. This is not a model reader refusal and is not counted as a pass.
+- Remaining gap: the model viewer first-frame preview (`load.model_preview_first_frame`) is still not measured for the family and needs a fresh exe/window look; the export full-row pass does not claim preview coverage. No GUI screen was viewed.
 ## 2. Defects, refusals, and product changes
 
 - No product crash, wrong output, or silent empty export was found in v1/20.
@@ -148,6 +173,8 @@ not started and are reported for Master:
   family-wide preview wiring or bulk export runs beyond this freeze; no new decoder.
 - map (667): BMBL preview needs product code outside viewer/export files (Maps tab is OBG).
 - script/battle-action/event-script panels need v1/06 main-window routing.
+
+- v1/21 selection: **model** export path full pass (8,821/8,822 pass, 1 named refusal); texture-member, package and map not started (new decoder or wiring needed) and reported to Master.
 
 ## 4. Five separate coverage measures (updated with measured counts)
 
@@ -183,12 +210,9 @@ never passes.
   event-script 736; cell-animation 108; movie 6). Non-gap view: 6,328 / 96,568 = 6.552895%.
   Every row in these eight families has a verified converted output; animation
   (15,046/15,065; 19 refused), cell (128/138; 10 refused), script (1,055/1,068; 13 refused),
-  audio (one sequence per archive), and font (export sample) are not counted as full-family.
-- Any verified converted export evidence: **18 families / 89,653 rows = 86.179120% of
-  104,031** (same 18 families as v1/19; full-row passes strengthen evidence, no new family).
-- No converted export evidence: **9 families / 14,378 rows = 13.820880% of 104,031**
-  (texture-member 5,609; unknown 1,111; effect-table 107; screen-layer 38; sound-defines 4;
-  minimap-manifest 3; code 42; rom-region 1; unreferenced 7,463).
+  audio (one sequence per archive), font (full 539 glyph entries exported; .mes routing still open), model (8,821/8,822 pass; 1 named refusal), and data-table (219/303 pass; 84 named refusals) are not counted as full-family.
+- Any verified converted export evidence: **19 families / 89,956 rows = 86.470379% of 104,031** (adds data-table 303 rows to the 18 families / 89,653 rows; full-row passes strengthen model, font and data-table evidence).
+- No converted export evidence: **8 families / 14,075 rows = 13.529621% of 104,031** (texture-member 5,609; unknown 1,111; effect-table 107; screen-layer 38; sound-defines 4; minimap-manifest 3; code 42; rom-region 1; unreferenced 7,463).
 
 ### 4.5 Verification coverage (independent real-data check evidence)
 - Any real-data verification evidence: **19 families / 90,764 rows = 87.247071% of 104,031**.
@@ -212,10 +236,20 @@ never passes.
   (1,011/1,011), event-script (736/736), and collision (1,178/1,178) have full-row export
   passes but their routing limits remain. script (1,055/1,068) has 13 named refusals.
   audio has one complete sequence per archive and playback proof only on `bgm.sdat`.
-  font preview is 25/25, export is a 3-glyph sample. No skipped or refused row is counted
+  font preview is 25/25, export is the full 539-entry glyph asset (537 PNGs, 2 metadata-only); font stays Partial for .mes routing/checkpoint repair. model export is 8,821/8,822 with 1 named refusal and preview first-frame still unmeasured; data-table export is 219/303 with 84 named refusals and no dedicated viewer. No skipped or refused row is counted
   as a pass.
 
-## 6. Checks run (v1/20)
+## 6. Checks run (v1/21)
+
+- `CompileAll2.ps1`: exit 0, compile ok.
+- `Test-DqixGameplayData.ps1`: exit 0, PASS 38 gameplay-data checks.
+- `Test-DqixAllFilesPage.ps1`: exit 0, PASS 292 checks (synthetic gate fixture).
+- `Test-DqixTestRegistry.ps1`: exit 0, PASS 2,973 checks (257 scripts, 11 drivers, 139 gate suites, 5 unverified).
+- `Test-DqixPreviewExport.ps1`: exit 0, PASS smoke test (4x4).
+- `Test-DqixPreviewExportGuards.ps1`: exit 0, PASS 8 PNG/GIF protected-path checks.
+- No exe build, no `accept:release`, no tag move, no GUI screen review.
+
+## 6.1 Checks run (v1/20)
 
 - `CompileAll2.ps1`: exit 0, compile ok.
 - `Test-DqixGameplayData.ps1`: exit 0, PASS 38 checks.
@@ -236,6 +270,5 @@ never passes.
 - cell-animation: 14 rows have extra sequences not exported (122 sequences total).
 - audio: one complete sequence per archive, not all 1,982 sequences; playback not
   re-proved on `se_btl`/`se_norm`.
-- Font export all 25 rows still pending; text/model/package/texture-member/map full-row
-  passes still pending or need v1/06 wiring / new preview integration.
+- v1/21 closed font asset export (all 539 entries), data-table text export (219/303 pass, 84 named refusals) and model full-row export (8,821/8,822 pass, 1 named refusal). Model preview first-frame, package (NARC/PAC/CountOffset), texture-member (BCFG majority needs new decoder), map (BMBL preview), and text full family still need v1/06 wiring or new preview integration; report to Master.
 - Stale `dqix-ws-nops2` workspace checkpoint still needs re-preparation.

@@ -14,6 +14,7 @@ Add-Type -Path @(
     (Join-Path $root 'tests\readers\datatables\DqixDataTables.cs'),
     (Join-Path $root 'DqixExportRules.cs'),
     (Join-Path $root 'DqixGpcVerifier.cs'),
+    (Join-Path $root 'DqixLzDecompressor.cs'),
     (Join-Path $root 'tests\readers\refused\DqixRefusedFamilies.cs'),
     (Join-Path $root 'tests\readers\refused\DqixItemIds.cs'),
     (Join-Path $PSScriptRoot 'DqixTextExport.cs')
