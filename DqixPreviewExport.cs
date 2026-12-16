@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 
 public static class DqixPreviewExport
@@ -107,10 +108,8 @@ public static class DqixPreviewExport
                     {
                         if (reloaded.Width != width || reloaded.Height != height)
                             throw new IOException("Preview PNG reload dimension mismatch.");
-                        for (int y = 0; y < height; y++)
-                            for (int x = 0; x < width; x++)
-                                if (reloaded.GetPixel(x, y).ToArgb() != toSave.GetPixel(x, y).ToArgb())
-                                    throw new IOException("Preview PNG reload pixel mismatch at " + x + "," + y + ".");
+                        if (!PixelsEqual(reloaded, toSave))
+                            throw new IOException("Preview PNG reload pixel mismatch.");
                     }
                     string pngHash = HashFile(pngPath);
                     string sidecar = BuildSidecar(recipe, width, height, pngName, pngHash);
@@ -130,6 +129,36 @@ public static class DqixPreviewExport
         {
             try { if (File.Exists(marker)) { } } catch { }
             throw;
+        }
+    }
+
+    // Compare two bitmaps pixel by pixel through 32bpp ARGB scan lines. This is the same check as
+    // GetPixel per pixel, but it avoids one GDI+ call per pixel on full-size preview exports.
+    static bool PixelsEqual(Bitmap left, Bitmap right)
+    {
+        if (left == null || right == null) return false;
+        if (left.Width != right.Width || left.Height != right.Height) return false;
+        int width = left.Width, height = left.Height;
+        Rectangle area = new Rectangle(0, 0, width, height);
+        using (Bitmap a = left.Clone(area, PixelFormat.Format32bppArgb))
+        using (Bitmap b = right.Clone(area, PixelFormat.Format32bppArgb))
+        {
+            BitmapData da = a.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            BitmapData db = b.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                int[] rowA = new int[width];
+                int[] rowB = new int[width];
+                for (int y = 0; y < height; y++)
+                {
+                    Marshal.Copy(IntPtr.Add(da.Scan0, y * da.Stride), rowA, 0, width);
+                    Marshal.Copy(IntPtr.Add(db.Scan0, y * db.Stride), rowB, 0, width);
+                    for (int x = 0; x < width; x++)
+                        if (rowA[x] != rowB[x]) return false;
+                }
+                return true;
+            }
+            finally { a.UnlockBits(da); b.UnlockBits(db); }
         }
     }
 
