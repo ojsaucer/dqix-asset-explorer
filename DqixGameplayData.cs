@@ -150,8 +150,8 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
             }
             DqixWorker.ThrowIfCancelled(token);
             if (refused > 0) summary.Text = refused + " table file(s) refused.";
-            if (!IsHandleCreated) { loaded = read; ShowRows(read, 400); return; }
-            Invoke((Action)delegate { loaded = read; ShowRows(read, 400); });
+            if (!IsHandleCreated) { loaded = read; ShowRows(read, 0); return; }
+            Invoke((Action)delegate { loaded = read; ShowRows(read, 0); });
         });
     }
 

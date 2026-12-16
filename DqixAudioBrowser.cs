@@ -235,6 +235,12 @@ public sealed class DqixAudioBrowser : UserControl
         foreach (Entry entry in entries)
             if (String.Equals(Path.GetFullPath(entry.Path), full, StringComparison.OrdinalIgnoreCase)) { known = true; break; }
         if (!known) AddFile(full);
+        // Leaf names repeat across folders; select the row whose full path matches.
+        for (int i = 0; i < entries.Count; i++)
+            if (String.Equals(Path.GetFullPath(entries[i].Path), full, StringComparison.OrdinalIgnoreCase))
+            {
+                rows.SelectedIndex = i; UpdateSelection(); return;
+            }
         SelectEntry(Path.GetFileName(full));
     }
 
@@ -373,6 +379,13 @@ public sealed class DqixAudioBrowser : UserControl
             item.PreviewStatus = DqixAudioPreviewStatus.MetadataOnly;
             item.ReasonCode = "not-decoded";
             item.Detail = DqixSsbr.Describe(bytes);
+        }
+        else if (String.Equals(signature, "SDAT", StringComparison.OrdinalIgnoreCase))
+        {
+            // The archive itself is a container: its streams, samples and sequences are the playable parts.
+            item.PreviewStatus = DqixAudioPreviewStatus.MetadataOnly;
+            item.ReasonCode = "metadata-only";
+            item.Detail = "SDAT archive; select a stream, sample or sequence in the lower list to play or export.";
         }
         else
         {
