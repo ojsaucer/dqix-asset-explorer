@@ -15,52 +15,7 @@ if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run this t
 if(!$TestRoot){$TestRoot=Join-Path $PSScriptRoot 'TEST_MAP_AREA_AUTO_SELECT'}
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
-$paths=@('DqixMovieTools.cs','DqixMobiclip.cs','DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs','DqixExportRules.cs',
-    'DqixTextureViewer.cs','DqixNitroCell.cs','DqixNitroCellView.cs','DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixPreviewTiming.cs','DqixSavedSelections.cs','DqixViewerStartup.cs','DqixTextureEvidence.cs',
-    'DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixNarc.cs','DqixLzDecompressor.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs',
-    'DqixModelResources.cs','DqixAreaModelManifest.cs','DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollision.cs','DqixBrowserAdapter.cs','DqixAssetCapability.cs','DqixAssetCapabilityAdapter.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixFonts.cs','DqixSymbols.cs',
-    'DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs') |
-    ForEach-Object { Join-Path $PSScriptRoot $_ }
-$paths += @('DqixAllFilesBrowser.cs','DqixWork.cs')
-$framework=[Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
-$paths += @('DqixPlayerAnimationSampler.cs','DqixPaletteContexts.cs','DqixAssetLinks.cs','DqixDiagnostics.cs','DqixDecompReference.cs','DqixMonsterRelationshipProvider.cs','DqixPreparationCache.cs','DqixPreparationFiles.cs','DqixAudioInventory.cs','DqixPlayerAssemblyEvidence.cs','DqixPlayerPreview.cs','DqixAssetCoverage.cs','DqixEquipmentInventoryModel.cs','DqixEquipmentInventoryJson.cs','DqixPlayerPreviewSession.cs','DqixPlayerCompatibilityReport.cs','DqixPlayerAnimationCapture.cs','DqixPlayerPreviewBrowser.cs','DqixPlayerPreviewRenderAdapter.cs','DqixPlayerPreviewMeshProvider.cs','DqixIndexedPlayerMeshProvider.cs','DqixPlayerModelContextResolver.cs','DqixExplicitMeshProvider.cs','DqixExplicitMeshManifest.cs','DqixAudioBrowser.cs','DqixResearchWindow.cs')
-$refs=@('System.Drawing','System.Windows.Forms','System.Core',
-    'System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','System.Xaml',
-    (Join-Path $framework 'WPF\WindowsBase.dll'),(Join-Path $framework 'WPF\PresentationCore.dll'),
-    (Join-Path $framework 'WPF\PresentationFramework.dll'),(Join-Path $framework 'WPF\WindowsFormsIntegration.dll'),
-    [Management.Automation.PSObject].Assembly.Location)
-$cacheDirectory=$env:DQIX_COMPILE_CACHE
-if(![String]::IsNullOrWhiteSpace($cacheDirectory)){
-    $fingerprint=(@($paths|ForEach-Object {(Get-FileHash -LiteralPath $_).Hash}) -join ':')
-    $sha=[Security.Cryptography.SHA256]::Create()
-    $key=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($fingerprint+"`n"+($refs -join "`n"))))).Replace('-','').ToLowerInvariant()
-    $sha.Dispose()
-    [void][IO.Directory]::CreateDirectory($cacheDirectory)
-    $dll=Join-Path $cacheDirectory ('dqix-paths-'+$key+'.dll')
-    if(!(Test-Path -LiteralPath $dll -PathType Leaf)){
-        $mutex=New-Object Threading.Mutex($false, ('Local\DqixCompilePaths_'+$key.Substring(0,24)))
-        $owned=$false
-        try{
-            try{$owned=$mutex.WaitOne(180000)}catch [Threading.AbandonedMutexException]{$owned=$true}
-            if(!(Test-Path -LiteralPath $dll -PathType Leaf)){
-                $tempDll=Join-Path $cacheDirectory ('dqix-paths-'+$key+'.'+$PID+'.'+[guid]::NewGuid().ToString('N')+'.tmp.dll')
-                try{
-                    Add-Type -Path $paths -ReferencedAssemblies $refs -OutputAssembly $tempDll -OutputType Library -ErrorAction Stop
-                    [IO.File]::Move($tempDll,$dll)
-                }finally{
-                    if(Test-Path -LiteralPath $tempDll){Remove-Item -LiteralPath $tempDll -Force -ErrorAction SilentlyContinue}
-                }
-            }
-        }finally{
-            if($owned){try{$mutex.ReleaseMutex()}catch{}}
-            $mutex.Dispose()
-        }
-    }
-    foreach($ref in $refs){ if(![IO.Path]::IsPathRooted($ref)){ Add-Type -AssemblyName $ref -ErrorAction SilentlyContinue } }
-    Add-Type -Path $dll -ErrorAction Stop
-}else{
-    Add-Type -Path $paths -ReferencedAssemblies $refs
-}
+if (!('DqixTextureViewer' -as [type])) { & "$PSScriptRoot\CompileAll2.ps1" 6>$null }
 $uiSync=[Windows.Forms.WindowsFormsSynchronizationContext]::new(); [Threading.SynchronizationContext]::SetSynchronizationContext($uiSync)
 $run=Join-Path ([IO.Path]::GetFullPath($TestRoot)) ('run_'+[Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory("$run\fixture")

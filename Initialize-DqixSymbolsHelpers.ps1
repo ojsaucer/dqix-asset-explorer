@@ -2,12 +2,22 @@
 param([string[]]$AdditionalHelperPaths=@())
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
+function Get-DqixSymbolsHelperFingerprint([string[]]$Paths){
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try{
+        $hashes=foreach($path in $Paths){
+            $bytes=[IO.File]::ReadAllBytes($path)
+            [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','')
+        }
+        return ($hashes -join ':')
+    }finally{$sha.Dispose()}
+}
 $helpers=@('DqixMovieTools.cs','DqixMobiclip.cs','DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs','DqixExportRules.cs','DqixTextureViewer.cs','DqixNitroCell.cs','DqixNitroCellView.cs','DqixAllFilesBrowser.cs','DqixResourceAccess.cs','DqixWork.cs','DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixBrowserAdapter.cs','DqixAssetCapability.cs','DqixAssetCapabilityAdapter.cs','DqixPreviewTiming.cs','DqixSavedSelections.cs','DqixViewerStartup.cs',
      'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixNarc.cs','DqixLzDecompressor.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixAreaModelManifest.cs','DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollision.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPlayerAnimationSampler.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixFonts.cs','DqixSymbols.cs','DqixPaletteContexts.cs','DqixAssetLinks.cs',
      'DqixEquipmentInventoryModel.cs','DqixEquipmentInventoryJson.cs','DqixPlayerPreviewSession.cs','DqixPlayerCompatibilityReport.cs','DqixPlayerAnimationCapture.cs','DqixPlayerPreviewBrowser.cs','DqixPlayerPreviewRenderAdapter.cs','DqixPlayerPreviewMeshProvider.cs','DqixIndexedPlayerMeshProvider.cs','DqixPlayerModelContextResolver.cs','DqixExplicitMeshProvider.cs','DqixExplicitMeshManifest.cs','DqixAudioBrowser.cs','DqixAudioInventory.cs','DqixPlayerPreview.cs','DqixPlayerAssemblyEvidence.cs','DqixAssetCoverage.cs')
 $helpers += @('DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs')
 $helperPaths=@($helpers|ForEach-Object {Join-Path $PSScriptRoot $_})+@($AdditionalHelperPaths)
-$fingerprint=(@($helperPaths|ForEach-Object {(Get-FileHash -LiteralPath $_).Hash}) -join ':')
+$fingerprint=Get-DqixSymbolsHelperFingerprint $helperPaths
 if('DqixSymbolLibrary' -as [type]){
     $loaded=Get-Variable -Name DqixSymbolsHelperFingerprint -Scope Global -ErrorAction SilentlyContinue
     if($null -eq $loaded -or $loaded.Value -cne $fingerprint){throw 'Symbols helpers already loaded without matching source fingerprints; use a fresh process.'}
@@ -67,5 +77,5 @@ if(!$loadedFromCache){
         Remove-Item -LiteralPath $compiler -Recurse -Force
     }
 }
-if((@($helperPaths|ForEach-Object {(Get-FileHash -LiteralPath $_).Hash}) -join ':') -cne $fingerprint){throw 'Symbols helpers changed during compilation; use a fresh process.'}
+if((Get-DqixSymbolsHelperFingerprint $helperPaths) -cne $fingerprint){throw 'Symbols helpers changed during compilation; use a fresh process.'}
 $global:DqixSymbolsHelperFingerprint=$fingerprint

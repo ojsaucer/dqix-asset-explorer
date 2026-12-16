@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Headless universal All Files page test.
 .DESCRIPTION
@@ -1294,6 +1294,96 @@ try {
     }
     Assert 'Every census proof count mirrors the capability ledger' ($proofMismatch.Count -eq 0)
     Assert 'Refreshed stale census counts match the audit evidence' ($proofMap['sprite'].FilesProved -eq 1526 -and $proofMap['sprite'].PreviewProved -eq 1441 -and $proofMap['texture'].FilesProved -eq 2226 -and $proofMap['model'].FilesProved -eq 13108 -and $proofMap['animation'].PreviewProved -eq 4822 -and $proofMap['text'].FilesProved -eq 23214 -and $proofMap['cell'].PreviewProved -eq 3 -and $proofMap['cell-animation'].ExportProved -eq 3 -and $proofMap['minimap'].PreviewProved -eq 268 -and $proofMap['collision'].PreviewProved -eq 1)
+
+    # SYNTHETIC-PROOF: coverage audit route check. Calls the real compiled DqixAllFilesRoute for
+    # every family/format row in the coverage matrix and every family the inventory rules can emit.
+    # It proves routing only: a viewer panel target for the route or an explicit named no-panel
+    # reason. It does not open a viewer or prove that any viewer loads or previews an asset.
+    $coverageMatrixPath = Join-Path $PSScriptRoot 'docs\workbench\viewer-coverage-matrix-2026-12-16.csv'
+    Assert 'Coverage audit matrix exists' (Test-Path -LiteralPath $coverageMatrixPath -PathType Leaf)
+    $coverageRows = @(Import-Csv -LiteralPath $coverageMatrixPath)
+    Assert 'Coverage audit matrix has family/format rows' ($coverageRows.Count -gt 0)
+    $inventoryFamilies = New-Object 'System.Collections.Generic.SortedSet[string]' ([StringComparer]::Ordinal)
+    foreach ($proof in [DqixCensusRules]::Proofs()) { [void]$inventoryFamilies.Add([string]$proof.Family) }
+    $inventorySource = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'DqixUniversalInventory.cs'))
+    foreach ($match in [regex]::Matches($inventorySource, 'ResourceCategory\s*=\s*"([^"]+)"')) {
+        [void]$inventoryFamilies.Add($match.Groups[1].Value)
+    }
+    foreach ($match in [regex]::Matches($inventorySource, 'AddRegion\([^;\r\n]*\);')) {
+        $quoted = [regex]::Matches($match.Value, '"([^"]*)"')
+        if ($quoted.Count -ge 4) { [void]$inventoryFamilies.Add($quoted[3].Groups[1].Value) }
+    }
+    Assert 'Inventory family list derives from real inventory rules' ($inventoryFamilies.Count -ge 20)
+    $matrixFamilies = @($coverageRows | ForEach-Object { ([string]$_.family).Trim().ToLowerInvariant() } | Sort-Object -Unique)
+    $matrixFamilySet = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach ($family in $matrixFamilies) { [void]$matrixFamilySet.Add($family) }
+    $unknownMatrixFamilies = @($matrixFamilies | Where-Object { -not $inventoryFamilies.Contains($_) })
+    Assert 'Coverage audit families are all in the inventory family list' ($unknownMatrixFamilies.Count -eq 0)
+    function Get-CoverageRouteFilename([string]$Format) {
+        switch ($Format.ToUpperInvariant()) {
+            'GPC2' { return 'synthetic.gp2' }
+            'GPC1' { return 'synthetic.gpc' }
+            'MES' { return 'synthetic.mes' }
+            'SPR' { return 'synthetic.spr' }
+            'OBG' { return 'synthetic.obg' }
+            'BMD0' { return 'synthetic.nsbmd' }
+            default {
+                $safe = ($Format -replace '[^A-Za-z0-9]', '')
+                if ([string]::IsNullOrEmpty($safe)) { $safe = 'bin' }
+                return 'synthetic.' + $safe.ToLowerInvariant()
+            }
+        }
+    }
+    function New-CoverageRouteRow([string]$Family, [string]$Format) {
+        $row = [Dqix.Working.DqixInventoryRow]::new()
+        $row.ResourceCategory = $Family
+        $row.DetectedFormat = $Format
+        $row.OriginalFilename = Get-CoverageRouteFilename $Format
+        $row.IdentificationStatus = 'identified'
+        $row.ParsingStatus = 'parsed'
+        return $row
+    }
+    function Test-CoverageRoute([string]$Family, [string]$Format, [string]$ViewerHost, [string]$Status) {
+        $row = New-CoverageRouteRow $Family $Format
+        $route = [Dqix.Working.DqixAllFilesRoute]::Route($row)
+        if ($null -eq $route) { return [pscustomobject]@{ Ok = $false; Viewer = ''; Reason = 'null route'; Route = $null } }
+        if ($route.HasViewer) {
+            $targetMatchesHost = [string]::IsNullOrWhiteSpace($ViewerHost) -or
+                ($ViewerHost -match ('(?i)' + [regex]::Escape($route.Viewer))) -or
+                ($route.Viewer -eq 'Models' -and $ViewerHost -match '(?i)Animations tab')
+            $ok = $route.Viewer.Length -gt 0 -and $targetMatchesHost -and $Status -ne 'no-viewer'
+            return [pscustomobject]@{ Ok = $ok; Viewer = $route.Viewer; Reason = $route.Reason; Route = $route }
+        }
+        $reason = [string]$route.Reason
+        $familyWords = $Family -replace '-', ' '
+        $formatWords = ($Format -replace '[^A-Za-z0-9]', ' ').Trim()
+        $namesFamily = ($reason -match ('(?i)' + [regex]::Escape($Family))) -or
+            ($reason -match ('(?i)' + [regex]::Escape($familyWords))) -or
+            ($reason -match '(?i)Unknown entry') -or ($reason -match '(?i)data table') -or
+            (-not [string]::IsNullOrEmpty($formatWords) -and $reason -match ('(?i)' + [regex]::Escape($formatWords)))
+        $fallback = $reason -match ('(?i)^No viewer for .+ \(' + [regex]::Escape($Family) + '\) yet\.$')
+        $ok = (-not [string]::IsNullOrWhiteSpace($reason)) -and $namesFamily -and (-not $fallback)
+        return [pscustomobject]@{ Ok = $ok; Viewer = ''; Reason = $reason; Route = $route }
+    }
+    foreach ($coverageRow in $coverageRows) {
+        $family = ([string]$coverageRow.family).Trim().ToLowerInvariant()
+        $format = ([string]$coverageRow.format).Trim()
+        $viewerHost = [string]$coverageRow.viewer_host
+        $status = ([string]$coverageRow.status).Trim().ToLowerInvariant()
+        $result = Test-CoverageRoute $family $format $viewerHost $status
+        $detail = if ($result.Viewer) { 'viewer ' + $result.Viewer } else { 'reason ' + $result.Reason }
+        Assert ("SYNTHETIC-PROOF route coverage: $family/$format has a real viewer target or named no-panel reason ($detail; routing only, not viewer loading)") $result.Ok
+    }
+    foreach ($family in $inventoryFamilies) {
+        # A neutral format proves the category branch itself exists; a family that lost its
+        # category route cannot hide behind a format fallback.
+        $result = Test-CoverageRoute $family 'ZZZZ' '' 'partial'
+        $detail = if ($result.Viewer) { 'viewer ' + $result.Viewer } else { 'reason ' + $result.Reason }
+        Assert ("SYNTHETIC-PROOF inventory family category route: $family/ZZZZ has a real viewer target or named no-panel reason ($detail; routing only, not viewer loading)") $result.Ok
+    }
+    $unlisted = Test-CoverageRoute 'unlisted-family' 'ZZZZ' '' 'no-viewer'
+    Assert 'SYNTHETIC-PROOF a new unlisted family fails closed instead of silently passing the route check' (-not $unlisted.Ok)
+    Write-Host ("SYNTHETIC-PROOF: viewer coverage routing checked {0} matrix rows across {1} families and {2} inventory families through DqixAllFilesRoute; proves routing only, not viewer loading." -f $coverageRows.Count, $matrixFamilies.Count, $inventoryFamilies.Count)
 
     # Open dispatch: page calls the shell handler; no handler gives the explicit no-panel message.
     $script:openedResourceId = ''

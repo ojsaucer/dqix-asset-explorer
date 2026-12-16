@@ -777,3 +777,308 @@ public sealed class DqixEventScriptPreview
         }
     }
 }
+
+// One decoded instruction of the tagged script table family (BMDJ, BMMP, BMED, BPOS). The opcode is
+// shown as hex only: no opcode meaning is proved, so no name is invented.
+public sealed class DqixScriptInstructionView
+{
+    public int Index;
+    public int Opcode;
+    public object[] Args;
+    public string ArgsText;
+}
+
+// Preview reader for the tagged script data tables. It uses DqixAreaScenes.ReadScript, the reader
+// proved on the retail census (docs/specs/script-family.md), and reports the decoded header and
+// instructions. A file that is not a tagged table (for example the 13 tmap p_50x.dat files) is
+// refused with its exact boundary reason, not guessed.
+public sealed class DqixScriptPreview
+{
+    public string Status = "refused";
+    public string Reason = "";
+    public string SourceName = "";
+    public string SourceSHA256 = "";
+    public string Wrapper = "none";
+    public int StoredLength;
+    public int DecodedLength;
+    public int HeaderRecordCount;
+    public int HeaderPoolOffset;
+    public int HeaderPoolSize;
+    public int HeaderExtra;
+    public int OpcodeKinds;
+    public int StringArguments;
+    public int NumberArguments;
+    public int FloatArguments;
+    public readonly List<DqixScriptInstructionView> Instructions = new List<DqixScriptInstructionView>();
+
+    static string F(object value)
+    {
+        if (value == null) return "null";
+        string text = value as string;
+        if (text != null) return "\"" + Escape(text) + "\"";
+        if (value is double) return ((double)value).ToString("0.######", CultureInfo.InvariantCulture);
+        if (value is int) return ((int)value).ToString(CultureInfo.InvariantCulture);
+        return Convert.ToString(value, CultureInfo.InvariantCulture);
+    }
+
+    static string Escape(string text)
+    {
+        if (String.IsNullOrEmpty(text)) return String.Empty;
+        StringBuilder sb = new StringBuilder(text.Length);
+        foreach (char c in text)
+        {
+            if (c == '\n') sb.Append("\\n");
+            else if (c == '\r') sb.Append("\\r");
+            else if (c == '\t') sb.Append("\\t");
+            else if (c < 0x20) sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+            else sb.Append(c);
+        }
+        return sb.ToString();
+    }
+
+    public static DqixScriptPreview Read(byte[] storedBytes, string name)
+    {
+        DqixScriptPreview preview = new DqixScriptPreview();
+        preview.SourceName = name ?? String.Empty;
+        try
+        {
+            if (storedBytes == null) throw new InvalidDataException("script bytes are missing");
+            preview.StoredLength = storedBytes.Length;
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+                preview.SourceSHA256 = BitConverter.ToString(sha.ComputeHash(storedBytes)).Replace("-", "").ToLowerInvariant();
+            byte[] native = storedBytes;
+            if (storedBytes.Length >= 8 && (storedBytes[0] == 0x10 || storedBytes[0] == 0x11))
+            {
+                int declared = storedBytes[1] | (storedBytes[2] << 8) | (storedBytes[3] << 16);
+                if (declared >= 32 && declared <= 8 * 1024 * 1024 && declared != storedBytes.Length)
+                {
+                    try
+                    {
+                        native = DqixLzDecompressor.Decompress(storedBytes);
+                        preview.Wrapper = storedBytes[0] == 0x10 ? "LZ10" : "LZ11";
+                    }
+                    catch (Exception) { native = storedBytes; preview.Wrapper = "wrapper-refused"; }
+                }
+            }
+            if (native.Length >= 16)
+            {
+                preview.HeaderRecordCount = BitConverter.ToInt32(native, 0);
+                preview.HeaderPoolOffset = BitConverter.ToInt32(native, 4);
+                preview.HeaderPoolSize = BitConverter.ToInt32(native, 8);
+                preview.HeaderExtra = BitConverter.ToInt32(native, 12);
+            }
+            List<DqixAreaScenes.Instruction> parsed = DqixAreaScenes.ReadScript(native == storedBytes ? storedBytes : native);
+            preview.DecodedLength = native.Length;
+            Dictionary<int, int> opcodes = new Dictionary<int, int>();
+            for (int i = 0; i < parsed.Count; i++)
+            {
+                DqixAreaScenes.Instruction ins = parsed[i];
+                DqixScriptInstructionView view = new DqixScriptInstructionView();
+                view.Index = i; view.Opcode = ins.Opcode; view.Args = ins.Args ?? new object[0];
+                List<string> parts = new List<string>();
+                foreach (object arg in view.Args)
+                {
+                    parts.Add(F(arg));
+                    if (arg is string) preview.StringArguments++;
+                    else if (arg is int) preview.NumberArguments++;
+                    else if (arg is double) preview.FloatArguments++;
+                }
+                view.ArgsText = String.Join(", ", parts.ToArray());
+                preview.Instructions.Add(view);
+                int seen;
+                opcodes.TryGetValue(ins.Opcode, out seen);
+                opcodes[ins.Opcode] = seen + 1;
+            }
+            preview.OpcodeKinds = opcodes.Count;
+            preview.Status = "parsed";
+            return preview;
+        }
+        catch (Exception error)
+        {
+            preview.Status = "refused";
+            // TargetInvocationException wraps the reader's message when called through reflection,
+            // but the direct call keeps the InvalidDataException message.
+            preview.Reason = error.Message;
+            preview.Instructions.Clear();
+            return preview;
+        }
+    }
+
+    public static DqixScriptPreview Refuse(string name, string reason)
+    {
+        DqixScriptPreview preview = new DqixScriptPreview();
+        preview.SourceName = name ?? String.Empty;
+        preview.Status = "refused";
+        preview.Reason = reason ?? "refused";
+        return preview;
+    }
+
+    public string Describe()
+    {
+        if (Status != "parsed")
+            return "Script refused: " + Reason;
+        return "Script: " + Instructions.Count + " instruction(s), " + OpcodeKinds + " distinct opcode(s), "
+            + StringArguments + " string / " + NumberArguments + " number / " + FloatArguments + " float argument(s); "
+            + "header count " + HeaderRecordCount + ", pool 0x" + HeaderPoolOffset.ToString("x") + " (" + HeaderPoolSize
+            + " bytes), extra " + HeaderExtra + "; " + Wrapper + " wrapper; stored " + StoredLength + " B, decoded "
+            + DecodedLength + " B. Opcode meanings are not proved; strings are shown as stored.";
+    }
+
+    // A real table image of the decoded instructions, for the panel and for headless proof on the
+    // reference workspace. Refused input draws its refusal text instead of an invented table.
+    public System.Drawing.Bitmap RenderTableBitmap(int width, int height, int maxRows)
+    {
+        int w = Math.Max(160, Math.Min(2048, width)), h = Math.Max(80, Math.Min(2048, height));
+        System.Drawing.Bitmap bitmap = new System.Drawing.Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(bitmap))
+        using (System.Drawing.Font titleFont = new System.Drawing.Font("Consolas", 9f, System.Drawing.FontStyle.Bold))
+        using (System.Drawing.Font rowFont = new System.Drawing.Font("Consolas", 8f))
+        using (System.Drawing.SolidBrush back = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(24, 27, 34)))
+        using (System.Drawing.SolidBrush ink = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(225, 230, 238)))
+        using (System.Drawing.SolidBrush opBrush = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(140, 220, 130)))
+        {
+            g.Clear(back.Color);
+            if (Status != "parsed")
+            {
+                g.DrawString("Script refused: " + SourceName, titleFont, ink, 6f, 6f);
+                g.DrawString(Reason ?? String.Empty, rowFont, ink, new System.Drawing.RectangleF(6f, 28f, w - 12f, h - 34f));
+                return bitmap;
+            }
+            g.DrawString("Script " + SourceName + "  -  " + Instructions.Count + " instruction(s)", titleFont, ink, 6f, 6f);
+            g.DrawString("index  opcode   args  arguments", rowFont, ink, 6f, 26f);
+            int rows = Math.Max(0, Math.Min(Math.Min(maxRows, Instructions.Count), (h - 46) / 14));
+            for (int r = 0; r < rows; r++)
+            {
+                DqixScriptInstructionView ins = Instructions[r];
+                float y = 42f + r * 14f;
+                g.DrawString(ins.Index.ToString(CultureInfo.InvariantCulture), rowFont, ink, 6f, y);
+                g.DrawString("0x" + ins.Opcode.ToString("x4", CultureInfo.InvariantCulture), rowFont, opBrush, 54f, y);
+                g.DrawString(ins.Args.Length.ToString(CultureInfo.InvariantCulture), rowFont, ink, 116f, y);
+                g.DrawString(ins.ArgsText, rowFont, ink, 158f, y);
+            }
+            if (rows < Instructions.Count)
+                g.DrawString("... " + (Instructions.Count - rows) + " more instruction(s)", rowFont, ink, 6f, h - 16f);
+        }
+        return bitmap;
+    }
+}
+
+// Preview panel for one tagged script table. It renders the decoded instruction rows with opcode as
+// hex and resolved string/number/float arguments. Refusal text is shown in the status and summary,
+// never replaced with a guessed table. Main-window routing is a v1/06 handoff.
+public sealed class DqixScriptPreviewPanel : System.Windows.Forms.UserControl
+{
+    readonly System.Windows.Forms.ListView grid = new System.Windows.Forms.ListView
+    {
+        Dock = System.Windows.Forms.DockStyle.Fill, View = System.Windows.Forms.View.Details,
+        FullRowSelect = true, GridLines = true, Name = "ScriptPreviewGrid"
+    };
+    readonly System.Windows.Forms.Label summary = new System.Windows.Forms.Label
+    {
+        Dock = System.Windows.Forms.DockStyle.Top, Height = 28, AutoEllipsis = true, Name = "ScriptPreviewSummary"
+    };
+    readonly System.Windows.Forms.Label status = new System.Windows.Forms.Label
+    {
+        Dock = System.Windows.Forms.DockStyle.Bottom, Height = 44, AutoEllipsis = true, Name = "ScriptPreviewStatus",
+        Text = "Select a script table to preview its decoded instructions."
+    };
+    public const int MaxRows = 20000;
+
+    public DqixScriptPreviewPanel()
+    {
+        Name = "DqixScriptPreviewPanel";
+        grid.Columns.Add("#", 64);
+        grid.Columns.Add("Opcode", 84);
+        grid.Columns.Add("Args", 52);
+        grid.Columns.Add("Arguments", 760);
+        Controls.Add(grid);
+        Controls.Add(status);
+        Controls.Add(summary);
+    }
+
+    public DqixScriptPreview LastPreview { get; private set; }
+    public int RowCount { get { return grid.Items.Count; } }
+
+    public DqixScriptPreview ShowScript(byte[] storedBytes, string name)
+    {
+        DqixScriptPreview preview = DqixScriptPreview.Read(storedBytes, name);
+        Apply(preview);
+        return preview;
+    }
+
+    public DqixScriptPreview ShowMember(string archivePath, string memberName)
+    {
+        DqixScriptPreview preview;
+        try
+        {
+            if (String.IsNullOrEmpty(archivePath) || !File.Exists(archivePath))
+                preview = DqixScriptPreview.Refuse(memberName, "archive is missing: " + archivePath);
+            else
+            {
+                DqixArchiveView view = DqixArchiveView.Read(File.ReadAllBytes(archivePath), archivePath);
+                DqixArchiveMember member = null;
+                foreach (DqixArchiveMember candidate in view.MemberList)
+                    if (String.Equals(candidate.Name, memberName, StringComparison.OrdinalIgnoreCase)) { member = candidate; break; }
+                preview = member == null
+                    ? DqixScriptPreview.Refuse(memberName, "member not found in " + Path.GetFileName(archivePath))
+                    : DqixScriptPreview.Read(member.Data, memberName);
+            }
+        }
+        catch (Exception error)
+        {
+            preview = DqixScriptPreview.Refuse(memberName, error.Message);
+        }
+        Apply(preview);
+        return preview;
+    }
+
+    void Apply(DqixScriptPreview preview)
+    {
+        LastPreview = preview;
+        summary.Text = preview.Describe();
+        grid.BeginUpdate();
+        try
+        {
+            grid.Items.Clear();
+            if (preview.Status == "parsed")
+            {
+                int shown = Math.Min(DqixScriptPreviewPanel.MaxRows, preview.Instructions.Count);
+                for (int i = 0; i < shown; i++)
+                {
+                    DqixScriptInstructionView ins = preview.Instructions[i];
+                    System.Windows.Forms.ListViewItem item = new System.Windows.Forms.ListViewItem(ins.Index.ToString(CultureInfo.InvariantCulture));
+                    item.SubItems.Add("0x" + ins.Opcode.ToString("x4", CultureInfo.InvariantCulture));
+                    item.SubItems.Add(ins.Args.Length.ToString(CultureInfo.InvariantCulture));
+                    item.SubItems.Add(ins.ArgsText);
+                    grid.Items.Add(item);
+                }
+            }
+        }
+        finally { grid.EndUpdate(); }
+        status.Text = preview.Status == "parsed"
+            ? "Parsed " + preview.SourceName + ": " + preview.Instructions.Count + " instruction row(s) rendered."
+            : "Refused " + preview.SourceName + ": " + preview.Reason;
+    }
+
+    public string ControlReport()
+    {
+        List<string> names = new List<string>();
+        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status })
+            if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
+        names.Sort(StringComparer.Ordinal);
+        return String.Join(",", names.ToArray()) + "; Renderer=DqixScriptPreview.RenderTableBitmap; Reader=DqixAreaScenes.ReadScript";
+    }
+
+    public static readonly string[] RequiredControls = new string[]
+    {
+        "ScriptPreviewGrid", "ScriptPreviewSummary", "ScriptPreviewStatus"
+    };
+
+    public static List<string> MissingControls(string report)
+    {
+        List<string> missing = new List<string>();
+        foreach (string token in RequiredControls)
+            if (String.IsNullOrEmpty(report) || report.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0) missing.Add(token);
+        return missing;
+    }
+}
