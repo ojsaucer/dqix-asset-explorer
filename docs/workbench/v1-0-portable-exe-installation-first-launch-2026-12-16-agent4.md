@@ -61,17 +61,19 @@ When no workspace is named, the app resolves one in this order
 
 1. `-Workspace <folder>`;
 2. `DQIX_WORKSPACE`, then `DQIX_VIEWER_WORKSPACE`;
-3. a `workspace.json` record beside the exe with `"Kind": "dqix-last-workspace"`;
-4. a prepared `DQIX_DATA` folder beside the app;
-5. a marked portable layout (`dqix-portable.json` with `"applicationDirectory": "app"` beside an `app` folder);
-6. a `workspace.json` contract file in the app folder.
+3. a `workspace.json` record in `%LOCALAPPDATA%\DQIXAssetExplorer\` with `"Kind": "dqix-last-workspace"` (the record written by the folder picker);
+4. an older `workspace.json` record beside the exe with the same kind, kept readable for upgrades;
+5. a prepared `DQIX_DATA` folder beside the app;
+6. a marked portable layout (`dqix-portable.json` with `"applicationDirectory": "app"` beside an `app` folder);
+7. a `workspace.json` contract file in the app folder.
 
 If none applies, a windowed launch opens a folder picker; choosing a folder
-writes a small `workspace.json` record beside the exe so the next start does
-not ask again. That beside-exe record is a known audit defect (R1 in the UX
-audit); use `-Workspace` if the exe folder must stay untouched or read-only.
-If `-Workspace` names a missing folder, the app prints one sentence and exits
-with code 2.
+writes the small `workspace.json` record in the app user-data folder
+`%LOCALAPPDATA%\DQIXAssetExplorer\` so the next start does not ask again.
+Nothing is written beside the exe. An older beside-exe record is still read
+when present and is not deleted or moved automatically. Use `-Workspace` if
+no user-data record is wanted. If `-Workspace` names a missing folder, the
+app prints one sentence and exits with code 2.
 
 Headless modes (`-Prepare`, `-ValidateOnly`, `-SelfCheck`, probes) never wait
 for a folder picker: without a workspace they print one sentence and exit 2
@@ -132,19 +134,21 @@ SHA-256, with a `b-<12hex>` build generation inside):
 | `<workspace>\startup-cache\` | Catalog startup cache by default (unless `-CacheDirectory <folder>` is passed). |
 | `<data folder>\VIEWER_USER_DATA\model-cache\` | Model preview cache. The "data folder" is the prepared workspace path recorded in the checkpoint (normally the build folder); the startup log prints the resolved `Cache:` path. |
 | `<workspace>\VIEWER_USER_DATA\selections\` | Saved viewer selections. |
-| `<workspace>\VIEWER_USER_DATA\preferences\viewer-preferences.json` | Display theme and map area auto-select preference (legacy/per-folder store). |
+| `<workspace>\VIEWER_USER_DATA\preferences\viewer-preferences.json` | Legacy display-theme and map-area-auto-select store. Still read when present; written only when the workspace contract store is unavailable. When `<workspace>\workspace.json` exists, both settings are saved in its `Preferences` section. |
 | `<workspace>\VIEWER_USER_DATA\preferences\shell-layout.json` | Window size/placement, splitter sizes, navigation width and last section; written when the window closes. |
-| `<workspace>\workspace.json` | Optional workspace contract. Only written by the explicit `-AdoptWorkspace -Workspace <folder>` command; an existing workspace is read in place. When present and it holds `Preferences.DarkMode`, the viewer reads the theme from there, but the current code still writes the legacy preference file (audit R4). |
+| `<workspace>\workspace.json` | Optional workspace contract. Only created by the explicit `-AdoptWorkspace -Workspace <folder>` command or workspace upgrade; an existing workspace is read in place. Its `Preferences` section holds `DarkMode` and, after the first viewer save, `MapAreaAutoSelect`; an older file with only `DarkMode` is read and upgraded on save without losing legacy preferences. |
 | `<workspace>\Staging\...` | Temporary member copies (`Staging\members\<guid>`) and movie part files (`Staging\movies\...`); swept at the next start after a crash. |
 | `<workspace>\Diagnostics\` | Refusal notes (`refusal.txt`), self-test reports/pictures, and startup crash logs (`startup-error.txt`) when a workspace is known. |
-| `%LOCALAPPDATA%\DQIXAssetExplorer\Diagnostics\startup-error.txt` | Fallback crash log only when a fatal crash happens with no usable workspace. No normal data, settings or cache go to AppData or system TEMP. |
+| `%LOCALAPPDATA%\DQIXAssetExplorer\workspace.json` | First-run folder-picker record (`Kind: dqix-last-workspace`), written only when the picker chooses the workspace. Nothing is written beside the exe. |
+| `%LOCALAPPDATA%\DQIXAssetExplorer\Diagnostics\startup-error.txt` | Fallback crash log only when a fatal crash happens with no usable workspace. No normal data, settings, cache or exports go to AppData or system TEMP. |
 
 With `-Workspace`, no settings or state file is written beside the exe. The
-exception is the folder-picker record described in section 3 (audit defect
-R1). Exports go only to a folder you choose in the export dialog; the
-workspace's own `Exports` folder is allowed, while the ROM, workspace, app
-folder and prepared builds are refused (the exact ROM file and its containing
-folder protection has the limitation recorded in audit R3).
+folder-picker choice is kept in the app user-data folder, never beside the
+exe (section 3). Exports go only to a folder you choose in the export dialog;
+the workspace's own `Exports` folder is allowed, while the workspace, app
+folder and prepared builds are refused. When `-RomPath` names the ROM, the
+exact ROM file is refused too; the ROM's containing folder is not refused
+unless it is inside another protected root (audit R3, open decision).
 
 ## 6. What to expect on first launch
 
@@ -174,7 +178,7 @@ folder protection has the limitation recorded in audit R3).
 | --- | --- |
 | `The workspace folder is not there: <path>` and exit 2 | Create the folder or correct `-Workspace`; do not point at a file. |
 | Exit 2 `No prepared workspace was found.` | Run `-Prepare <rom> -Workspace <folder> -NoOpen` or use the windowed ROM picker. |
-| `Cannot read <path>...` / corrupt checkpoint | Choose a valid prepared workspace or prepare it again; the workspace `Diagnostics\refusal.txt` holds the detail. |
+| `Cannot read <path>...` / corrupt checkpoint | Headless prints one plain sentence and exits 2; windowed startup shows the same plain sentence in one dialog and exits 2 after OK. Choose a valid prepared workspace or prepare it again; the workspace `Diagnostics\refusal.txt` holds the detail. |
 | Export refused: reparse point / UNC / protected location | Choose a normal local folder outside the ROM, workspace, app folder and prepared builds. |
 | Read-only workspace or missing write permission | Give the workspace folder write permission or choose another local folder. |
 | `No workspace was chosen...` | Pass `-Workspace <folder>` or set `DQIX_WORKSPACE`. |

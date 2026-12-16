@@ -124,8 +124,9 @@ public static class DqixExportRules
     // A basket is a folder of exported files that appears complete or not at all. The files are written
     // into "<destination>.partial-<id>" beside the destination, a manifest is written last, and the
     // folder is then moved into place in one step. A process that dies before the move leaves only the
-    // partial folder, which the next export for the same destination removes. Nothing is ever written
-    // into the destination itself, so a half-written basket cannot look finished.
+    // partial folder, which the next export attempt for the same destination removes, even when the
+    // destination itself now exists. Nothing is ever written into the destination itself, so a
+    // half-written basket cannot look finished.
     public sealed class DqixExportBasket : IDisposable
     {
         public const string ManifestName = "basket.json";
@@ -153,13 +154,13 @@ public static class DqixExportRules
         {
             if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination folder is required.");
             string full = Local(destination);
-            // Containment first, so a protected location keeps its own message; then the destination
-            // itself, so a basket that is already there is named as a basket.
+            // Containment first, so a protected location keeps its own message. Then sweep any stale
+            // partial folder for this destination before the destination checks can stop this retry.
             AssertAllowed(full, "destination folder");
+            Recover(full);
             if (File.Exists(full)) throw new IOException("Export refused: \"" + full + "\" already holds a file; choose a new name.");
             if (Directory.Exists(full))
                 throw new IOException("Export refused: \"" + full + "\" already holds a basket or other files; a basket is written into a new folder. Choose a new name.");
-            Recover(full);
             DqixExportBasket basket = new DqixExportBasket();
             basket.Destination = full;
             basket.Folder = full + PartialSuffix + Guid.NewGuid().ToString("N").Substring(0, 8);

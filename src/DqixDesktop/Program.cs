@@ -28,8 +28,14 @@ namespace Dqix
         /// </summary>
         static int Refuse(Exception error, string[] args)
         {
+            return SayRefusal(RefusalSentence(error, args), error);
+        }
+
+        /// <summary>The plain sentence a refusal shows: the path, what is wrong and the next step.</summary>
+        static string RefusalSentence(Exception error, string[] args)
+        {
             DqixViewerStartup.PrivateRuleUnavailableException privacy = error as DqixViewerStartup.PrivateRuleUnavailableException;
-            if (privacy != null) return SayRefusal(privacy.Message, error);
+            if (privacy != null) return privacy.Message;
             string path = RefusalPath(error, args);
             string sentence;
             if (error is UnauthorizedAccessException)
@@ -47,7 +53,7 @@ namespace Dqix
                 sentence = "Cannot use " + path + ". The path goes through a link (a junction or a symbolic link), and a link is not allowed here. Choose the real folder it points to, then run again.";
             else
                 sentence = "Cannot read " + path + ". Its contents are not readable as a prepared workspace or checkpoint. Prepare the workspace again, or choose a different one.";
-            return SayRefusal(sentence, error);
+            return sentence;
         }
 
         /// <summary>
@@ -58,12 +64,30 @@ namespace Dqix
         static int SayRefusal(string sentence, Exception error)
         {
             Console.Error.WriteLine(sentence);
+            WriteRefusalFile(sentence, error);
+            return 2;
+        }
+
+        /// <summary>Writes the full refusal detail to the workspace Diagnostics folder when one is open.</summary>
+        static void WriteRefusalFile(string sentence, Exception error)
+        {
             try
             {
                 File.WriteAllText(DiagnosticFile("refusal.txt"),
                     sentence + Environment.NewLine + (error == null ? String.Empty : Environment.NewLine + error.ToString()));
             }
             catch (Exception) { }
+        }
+
+        /// <summary>
+        /// A windowed startup refusal uses the same plain sentence and exit code 2 as a headless run.
+        /// The main window has not opened yet, so one plain dialog shows the sentence. No stack trace
+        /// appears in the dialog; the full detail goes to refusal.txt in the workspace Diagnostics folder.
+        /// </summary>
+        static int ShowWindowedRefusal(string sentence, Exception error)
+        {
+            WriteRefusalFile(sentence, error);
+            MessageBox.Show(Wrapped(sentence), "DQIX Asset Explorer", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return 2;
         }
 
@@ -364,16 +388,23 @@ namespace Dqix
             }
             catch (Exception failure)
             {
-                if (headless)
+                // Missing or unreadable startup inputs are ordinary refusals: one plain sentence and exit
+                // code 2, never a stack trace. Shell modes print the sentence; a windowed start shows it
+                // in a plain dialog because the main window has not opened yet. The stack still goes to
+                // the workspace refusal.txt when a workspace is configured.
+                if (failure is Refusal)
+                    return headless ? SayRefusal(failure.Message, null) : ShowWindowedRefusal(failure.Message, null);
+                if (failure is DqixViewerStartup.PrivateRuleUnavailableException)
                 {
-                    // Missing or unreadable startup inputs are ordinary refusals in a shell mode: one
-                    // plain sentence and exit code 2, never a stack trace. The stack still goes to
-                    // the workspace refusal.txt when a workspace is configured.
-                    if (failure is Refusal) return SayRefusal(failure.Message, null);
-                    if (failure is DqixViewerStartup.PrivateRuleUnavailableException) return Refuse(failure, args);
-                    if (failure is InvalidOperationException) return SayRefusal(failure.Message, failure);
-                    if (failure is IOException || failure is UnauthorizedAccessException || failure is InvalidDataException)
-                        return Refuse(failure, args);
+                    string privacy = RefusalSentence(failure, args);
+                    return headless ? SayRefusal(privacy, failure) : ShowWindowedRefusal(privacy, failure);
+                }
+                if (failure is InvalidOperationException)
+                    return headless ? SayRefusal(failure.Message, failure) : ShowWindowedRefusal(failure.Message, failure);
+                if (failure is IOException || failure is UnauthorizedAccessException || failure is InvalidDataException || failure is System.Text.Json.JsonException)
+                {
+                    string refusal = RefusalSentence(failure, args);
+                    return headless ? SayRefusal(refusal, failure) : ShowWindowedRefusal(refusal, failure);
                 }
                 string text = Wrapped("DQIX Asset Explorer could not start." + Environment.NewLine + Environment.NewLine + failure.Message);
                 if (headless)
@@ -433,9 +464,9 @@ namespace Dqix
             string root = Value(args, "-Workspace");
             if (String.IsNullOrEmpty(root)) root = Environment.GetEnvironmentVariable("DQIX_WORKSPACE");
             if (String.IsNullOrEmpty(root)) root = Environment.GetEnvironmentVariable("DQIX_VIEWER_WORKSPACE");
-            // The record of the folder a person chose last time, so the second start of an exe that
-            // sits alone in a folder needs no argument and no chooser.
-            if (String.IsNullOrEmpty(root)) root = WorkspaceLocator.ReadRecord(WorkspaceLocator.ProcessFolder());
+            // The record of the folder a person chose last time, from the app user-data folder or an
+            // older record beside the exe, so a second start needs no argument and no chooser.
+            if (String.IsNullOrEmpty(root)) root = WorkspaceLocator.ReadSavedWorkspace(WorkspaceLocator.ProcessFolder());
             if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) return null;
             root = Path.GetFullPath(root);
             string bundle = Path.Combine(Path.Combine(root, "Runtime"), "bundle");
@@ -846,7 +877,7 @@ namespace Dqix
                     string extra = IsBundle() && DqixRuntimeLayout.ExtractionBase() == null
                         ? " This build runs from one file and has no extraction base yet: start it through the launcher (DQIXAssetExplorer.exe) or set DOTNET_BUNDLE_EXTRACT_BASE_DIR into the workspace."
                         : String.Empty;
-                    throw new InvalidOperationException("No workspace was chosen. Pass -Workspace <folder>. The application keeps its data in that workspace; only a startup crash with no workspace writes a log under %LOCALAPPDATA%\\DQIXAssetExplorer\\Diagnostics." + extra);
+                    throw new InvalidOperationException("No workspace was chosen. Pass -Workspace <folder>. The application keeps its data in that workspace; its workspace-choice record and a no-workspace startup crash log stay in %LOCALAPPDATA%\\DQIXAssetExplorer." + extra);
                 }
                 using (FolderBrowserDialog pick = new FolderBrowserDialog())
                 {
@@ -876,22 +907,21 @@ namespace Dqix
         }
 
         /// <summary>
-        /// Keeps the folder a person chose, in one small file beside the program, so the next start
-        /// opens it and asks nothing. A folder that cannot take the file is named in one sentence and
-        /// the workspace stays open: the record is a convenience, never a condition.
+        /// Keeps the folder a person chose in the app's user-data folder, never beside the program, so
+        /// the next start opens it and asks nothing. A folder that cannot take the file is named in one
+        /// sentence and the workspace stays open: the record is a convenience, never a condition.
         /// </summary>
         static void RecordWorkspace(string workspace)
         {
-            string folder = WorkspaceLocator.ProcessFolder();
-            try
+            string folder = WorkspaceLocator.UserDataFolder();
+            if (String.IsNullOrEmpty(folder))
             {
-                // When the program folder is the workspace, the contract file there already says so.
-                if (String.Equals(Path.GetFullPath(folder).TrimEnd('\\', '/'), Path.GetFullPath(workspace).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)) return;
+                Console.Error.WriteLine("The workspace is open, but the user-data folder is not known, so the next start will ask again.");
+                return;
             }
-            catch (Exception) { return; }
             string error;
             if (!WorkspaceLocator.WriteRecord(folder, workspace, out error))
-                Console.Error.WriteLine("The workspace is open, but its folder cannot keep the record of that choice, so the next start will ask again: " + folder + ". " + error);
+                Console.Error.WriteLine("The workspace is open, but its folder cannot keep the record of that choice under " + folder + ", so the next start will ask again. " + error);
         }
 
         // A report or a picture of a diagnostic run belongs to the workspace, never beside the exe and

@@ -17,6 +17,11 @@ source-level UX audit and the runnable checklist/runner:
 - [v1-0-acceptance-checklist-2026-12-16-agent4.md](v1-0-acceptance-checklist-2026-12-16-agent4.md) (A4-01..A4-38 split and exact commands)
 - `tests/workbench/Invoke-DqixAcceptance.ps1` (headless runner; not in `tests/registry.json` or the gate)
 
+Second pass on the same branch closes R1, R2, R4 and R5, records R6 (All
+Files default) as intended per Jay, and leaves R3 (ROM containing-folder
+export destination) open for Master/Jay to decide. Release compile with the
+pinned SDK `10.0.405` passes with 0 errors; no exe build yet.
+
 ## 1. What needs a fresh build from Master
 
 The latest accepted portable exe cannot test the current integrated product:
@@ -88,8 +93,8 @@ Do not promote a headless result to manual acceptance.
 | ID | Check | Pass criteria |
 | --- | --- | --- |
 | A4-01 | Single-exe startup in a clean folder | Exe starts with no missing-runtime/DLL dialog; no .NET SDK or repo needed; `-Version` exits 0 and matches recorded commit/size/SHA-256 |
-| A4-02 | Window opens to a usable state | Main window appears without an error dialog; title, navigation and workspace/status identify the chosen workspace; no write beside the exe |
-| A4-03 | Missing or invalid workspace | Launch with a missing workspace path and with a corrupt/unreadable checkpoint in a scratch root; plain sentence names the path and next step; no stack trace or crash dialog; exit code 2 for the refusal; crash path writes diagnostics only to the documented workspace Diagnostics folder |
+| A4-02 | Window opens to a usable state | Main window appears without an error dialog; title, navigation and workspace/status identify the chosen workspace; no write beside the exe. First-run picker choice is stored in `%LOCALAPPDATA%\DQIXAssetExplorer\workspace.json` (documented user-data record), never beside the exe; an older beside-exe record is still read if present |
+| A4-03 | Missing or invalid workspace | Launch with a missing workspace path and with a corrupt/unreadable checkpoint or malformed JSON checkpoint in a scratch root; headless prints one plain sentence naming the path and next step, no stack trace, exit code 2; malformed checkpoint writes `Diagnostics\refusal.txt` when a workspace is open; windowed startup shows the same plain sentence in one dialog and exits 2 after OK; crash fallback writes diagnostics only to the documented workspace Diagnostics folder |
 | A4-04 | Cold/warm startup feedback | Measure startup open and first usable section; busy/loading state is visible; opening an existing prepared workspace needs no folder picker; no lingering process after close |
 
 ### 3.2 Default All Files experience
@@ -97,7 +102,7 @@ Do not promote a headless result to manual acceptance.
 | ID | Check | Pass criteria |
 | --- | --- | --- |
 | A4-05 | Default section on fresh profile | With no saved layout, the app opens **All Files** as the active section (heading includes `All Files - searchable catalog and export`); shared Textures/Sprites filters are not shown; All Files search and filters are visible |
-| A4-06 | Saved layout predictability | With a saved layout pointing to another section, verify whether that section restores as expected; record the observed behavior and any default override; navigation remains possible with one click |
+| A4-06 | Saved layout predictability | All Files on every launch is intended per Jay (R6, not a defect); with a saved layout pointing to another section, record that All Files is the observed default; navigation remains possible with one click |
 | A4-07 | Loaded inventory identification | On the canonical inventory, status names `universal-inventory.json`, total 104,031 entries and unknown/wrapper-only/refused counts; page label starts at `1-500 of 104031`; 209 pages at 500 rows; row labels and details show resource id, path, format, size, hash and status |
 | A4-08 | Missing inventory state | With no `UNIVERSAL_INVENTORY\universal-inventory.json`, status names the workspace and exact expected path; `Build inventory...` appears only when the ROM is in the session (`DQIX_ROM`/`DQIX_ROM_PATH`) and file exists; with no ROM, message tells how to prepare or set a workspace; no empty blank page |
 | A4-09 | Build inventory action | When offered, `Build inventory...` reports progress off the UI thread, then loads the generated inventory or gives a clear failure naming the expected file; do not claim this was clicked unless observed |
@@ -129,12 +134,12 @@ Do not promote a headless result to manual acceptance.
 
 | ID | Check | Pass criteria |
 | --- | --- | --- |
-| A4-23 | User-selected destination only | Every export (All Files single/batch, texture/sprite/font/model/map/audio/movie/GLTF/text/research) writes only under the folder the user selects; status names the destination and result; no file appears beside the exe, on Desktop/Documents, in `%LOCALAPPDATA%` or in system `%TEMP%` |
-| A4-24 | Protected-location refusal | Attempt exports into the ROM folder, prepared data workspace/build, application folder and a prepared build; each is refused with `Export refused`/protected-location wording naming the protected path; no new files are created |
+| A4-23 | User-selected destination only | Every export (All Files single/batch, texture/sprite/font/model/map/audio/movie/GLTF/text/research) writes only under the folder the user selects; status names the destination and result; no file appears beside the exe, on Desktop/Documents, in system `%TEMP%` or in `%LOCALAPPDATA%` except the documented `%LOCALAPPDATA%\DQIXAssetExplorer\workspace.json` picker record, diagnostics and self-test fallback; stale basket partials are swept on the next export attempt for that destination |
+| A4-24 | Protected-location refusal | Attempt exports into the ROM folder, prepared data workspace/build, application folder and a prepared build (with `-RomPath <rom>` so the exact ROM is registered); workspace/build/app folders are refused with protected-location wording naming the path; the exact ROM file is refused; the ROM's containing folder is allowed when outside other protected roots (R3 open; Master/Jay decision; record observed result and do not mark folder refusal PASS unless decided) |
 | A4-25 | Existing destination refusal | Export once into an empty folder, then export again into the same folder and attempt to write a duplicate filename; refusal says the folder/file already holds content and no overwrite occurs; hash and timestamp of the first file stay unchanged; sentinel file is untouched |
 | A4-26 | Single and batch All Files extraction | Single row writes one file with matching size/SHA-256 and success status; batch writes rows under relative paths plus `extraction-manifest.txt` with one line per written file and hash/resource id; duplicate basenames do not overwrite; >500 rows is refused with the limit |
 | A4-27 | Export cleanup and feedback | On cancel/failure, partial staging folders/files inside the destination are removed appropriately (or documented `INCOMPLETE.txt`/manifest remains honest); no staging leftovers remain after success; progress/status reports success/failure counts and hash verification |
-| A4-28 | Workspace containment | Runtime/tool/contract/cache writes stay inside the selected workspace (`Runtime\tools`, `Runtime\bundle`, `Runtime\code`, `Runtime\contract`, `VIEWER_USER_DATA`, `UNIVERSAL_INVENTORY`, stage folders); before/after snapshot shows no outside writes; reparse-point/UNC paths are refused |
+| A4-28 | Workspace containment | Runtime/tool/contract/cache writes stay inside the selected workspace (`Runtime\tools`, `Runtime\bundle`, `Runtime\code`, `Runtime\contract`, `VIEWER_USER_DATA`, `UNIVERSAL_INVENTORY`, stage folders); both viewer preferences live in `workspace.json` `Preferences` when that contract exists; `%LOCALAPPDATA%\DQIXAssetExplorer\workspace.json` is the documented first-run choice record; before/after snapshot shows no other outside writes; reparse-point/UNC paths are refused |
 
 ### 3.6 Portable exe dependencies and runtime requirements
 
@@ -156,7 +161,7 @@ This is the plan only; do not execute it without Master/Jay approval.
 | A4-35 | Fresh preparation from ROM | `-Prepare <rom> -Workspace <fresh ws> -NoOpen` exits 0, `Complete: True`, no `INCOMPLETE.txt`, 12 executed stages (no reused donor stage), 16,026 assets / 21,042 occurrences, 104,031 inventory entries, 0 missing-tool rows (record actual counts; differences are findings); checkpoint validated |
 | A4-36 | Headless validation and probes | `-ValidateOnly` and `-SelfCheck` exit 0 as above; `-PerformanceProbe` exit 0 with fixed metrics recorded (window-only metrics may be `not measured: needs window`); MovieBatch 6 of 6 MP4 with reference hashes and 0 staging leftovers; MoviePlay 1196 frames at 12 fps in about 100 s (not ~6 s) |
 | A4-37 | On-screen clean-room review | With an observer on the fresh workspace, complete sections 3.1-3.6: window opens without error, default All Files loads 104,031 rows/209 pages, hex/detail/search/filter/unknown/refused, extract/hash, viewer routing, Movies play ~100 s, Fit/Fill/1:1, splitter persistence, Export selector `256x192`/`768x576`, clean close; every item observed or `NOT TESTED` |
-| A4-38 | Isolation and closeout | Re-hash exe and ROM unchanged; accepted-workspace checkpoint unchanged; no new files beside exe in Desktop/Documents/LocalAppData/Temp except documented workspace paths or user-chosen export; no DQIX process left; write result.md with PASS/FAIL/BLOCKED/NOT TESTED per ID and keep logs |
+| A4-38 | Isolation and closeout | Re-hash exe and ROM unchanged; accepted-workspace checkpoint unchanged; no new files beside exe in Desktop/Documents/LocalAppData/Temp except documented workspace paths, the documented `%LOCALAPPDATA%\DQIXAssetExplorer\workspace.json` picker record, documented diagnostics/self-test fallback or user-chosen export; no DQIX process left; write result.md with PASS/FAIL/BLOCKED/NOT TESTED per ID and keep logs |
 
 ### 3.8 UX requirement traceability
 
@@ -177,28 +182,43 @@ The full source-level audit with file/line evidence is in
 [v1-0-ux-audit-2026-12-16-agent4.md](v1-0-ux-audit-2026-12-16-agent4.md).
 Status at canonical `add919b5`: no fresh exe, no GUI run.
 
-Fixed in this branch (small, low-risk; audit section 1 has exact lines):
+Fixed on this branch (audit section 1 has exact lines and checks):
 
-- Member copies from All Files now stage under `<workspace>\Staging\members`
-  instead of system `%TEMP%\dqix-open`, and the staging folder is released if
-  the Audio panel rejects a file.
-- The self-test map-export temporary folder is removed after capture.
-- Headless startup refusals for corrupt checkpoints/IO errors now print one
-  plain sentence without a stack trace and return exit code 2; the
-  no-workspace message no longer claims AppData/TEMP are never touched (it
-  names the documented no-workspace crash fallback).
+- F1-F3 (first pass): All Files member copies stage under
+  `<workspace>\Staging\members` (not `%TEMP%\dqix-open`) and are released on
+  audio open failure; the self-test map-export folder is removed after
+  capture.
+- F4/F5 (first pass, extended in second pass): headless and windowed startup
+  refusals (missing workspace, corrupt checkpoint, malformed checkpoint JSON,
+  IO/permission errors) use one plain sentence and exit code 2; no stack trace
+  in the message; detail goes to workspace `Diagnostics\refusal.txt`; the
+  no-workspace message names the documented user-data crash/choice folder.
+- F6 (R1): first-run folder-picker choice writes
+  `%LOCALAPPDATA%\DQIXAssetExplorer\workspace.json`, never beside the exe;
+  existing beside-exe records are still read; `-Workspace` writes no record.
+- F7 (R2): the next export attempt for a destination sweeps stale
+  `<destination>.partial-<id>` folders (before existing-destination/file
+  refusal), leaving other destinations and journal-less folders alone. A
+  hard-kill partial remains until the next attempt for that destination; no
+  startup disk scan was added.
+- F8 (R5): windowed corrupt-checkpoint/startup refusal now shows the same
+  plain sentence in one dialog and returns exit 2 after OK; malformed JSON
+  (`System.Text.Json.JsonException`) is included. Headless behavior was run
+  against the compiled Release exe; windowed dialog is compiled and must be
+  observed in A4-03.
+- F9 (R4): both viewer preferences (`DarkMode`, `MapAreaAutoSelect`) are saved
+  in `workspace.json` `Preferences` when the contract exists; legacy
+  `viewer-preferences.json` is still read and written only as fallback.
 
-Outstanding UX defects / plan conflicts to record in acceptance (do not mark
-PASS on these without evidence):
+Open UX defect (do not mark PASS until Master/Jay decide):
 
 | ID | Issue | Files / lines | Relevant checks |
 | --- | --- | --- | --- |
-| R1 | First-run folder picker writes a `dqix-last-workspace` `workspace.json` record beside the exe; launching with `-Workspace` avoids it. | `Program.cs:883-895`; `Workspace/WorkspaceLocator.cs:37-111` | A4-02, A4-38 |
-| R2 | `DqixExportBasket` stages in `<destination>.partial-<id>` beside the chosen folder (hard-kill leftovers until next export). | `DqixExportRules.cs:125-199`; caller `DqixGameplayData.cs:525` | A4-23, A4-27 |
-| R3 | Only the exact ROM file is protected; the ROM's containing folder can be an export destination if it is outside protected roots. | `Program.cs:3941-3952`; `DqixExportRules.cs:65-78`; `DqixResourceAccess.cs:143-156` | A4-24 |
-| R4 | Viewer preferences have duplicate stores; `MapAreaAutoSelect` is only in legacy `viewer-preferences.json`. | `src/DqixDesktop/DqixTextureViewer.cs:8905-9045`; `Workspace/WorkspaceContract.cs:208-230` | A4-28, A4-32 |
-| R5 | Windowed corrupt-checkpoint startup still uses the generic "could not start" error dialog and exit 1 instead of the headless plain refusal/exit 2. | `Program.cs:365-387` | A4-03 |
-| R6 | `shell-layout.json` saves `Section` but every launch forces All Files; record whether this is the accepted default. | `src/DqixDesktop/DqixTextureViewer.cs:6101, 6201, 6338`; `Shell/DqixShellLayout.cs:44, 92, 112` | A4-05, A4-06 |
+| R3 | Only the exact ROM file is protected (and only when `-RomPath` is passed); the ROM's containing folder can be an export destination if it is outside the other protected roots. Code not changed. Audit section 2 gives exact behavior and safe options (protect ROM parent folder, refuse destination ancestors of ROM, or document exact-file-only and pass `-RomPath`). | `Program.cs:3971-3982`; `DqixExportRules.cs:25-39, 59-95, 566`; `DqixResourceAccess.cs:143-156` | A4-24 |
+
+R6 is intended, not a defect: Jay directed All Files as the default tab going
+forward, so every launch opens All Files even with a saved layout; record this
+in A4-05/A4-06 as intended.
 
 Cosmetic terminology notes: legacy title `DQIX private library - original images
 and previews` (tests assert it); nav/tab/heading `Battle UI` vs `Symbols`
@@ -231,39 +251,56 @@ the tests, plan and product copy are changed together.
 
 ## 5. Tests executed for this task
 
-- Source audit and doc review at `add919b5`: `DqixDesktop.csproj`,
-  `Program.cs`, `StartupService.cs`, `Workspace/WorkspaceLocator.cs`,
-  `Workspace/WorkspaceContract.cs`, `Workspace/RuntimeLayout.cs`, `Workspace/PreparedPaths.cs`,
-  `src/DqixDesktop/DqixTextureViewer.cs`, `Shell/AllFilesPage.cs`, `Shell/DqixShellLayout.cs`,
-  `Shell/AnimationsPage.cs`, `Shell/MoviesPage.cs`, `DqixExportRules.cs`,
-  `DqixResourceAccess.cs`, `DqixMovieTools.cs`, `DqixGameplayData.cs`,
-  clean-room procedure and existing acceptance ledger.
-- `Test-DqixExportDestination.ps1`: PASS, 24 checks.
-- `Test-DqixNavigation.ps1`: failed on the local checkout before exercising the
-  changed code because the real checkpoint under `DQIX_DATA/...` is absent;
-  recorded as an environment failure, not a pass.
-- Compile check: `dotnet build src/DqixDesktop/DqixDesktop.csproj -c Release -p:TargetFramework=net5.0-windows`
-  with local SDK 5.0.301 reached compilation and failed only on two pre-existing
-  `Environment.ProcessPath` references (`WorkspaceLocator.cs:40`,
-  `Program.cs:2637`) absent from net5; the repo pins SDK 10.0.405, which is not
-  installed here. No full WinForms compile pass is claimed; the fixed files
-  need the pinned SDK check before the fresh build.
-- `tests/workbench/Invoke-DqixAcceptance.ps1` added as a syntax-checked
-  headless runner; it was not executed because no fresh exe exists. It is not
-  in `tests/registry.json` and not in the gate.
-- No clean-environment run, no portable-exe build, no GUI run, no `accept:release`.
-- Local docs check after committing this doc:
-  `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Run-DqixPipeline.ps1 -Stage docs`
-  expected PASS on the tracked markdown count; `git diff --check` expected
-  clean.
+- Pinned SDK Release compile:
+  `C:\Users\johnn\AppData\Local\dotnet10\dotnet.exe build src/DqixDesktop/DqixDesktop.csproj -c Release`
+  (SDK `10.0.405`): Build succeeded, 0 errors, 11 pre-existing warnings. Re-run
+  after the `JsonException` refusal fix: succeeded, 0 errors, 11 warnings.
+- First-pass checks: `Test-DqixExportDestination.ps1` PASS (24);
+  `Test-DqixAllFilesPage.ps1` PASS (305); docs stage PASS (372 tracked
+  markdown files); `Invoke-DqixAcceptance.ps1` parser syntax check PASS (not
+  executed: needs a fresh exe).
+- Second-pass focused checks:
+  - `Test-DqixExportDestination.ps1`: PASS, 24 checks.
+  - `Test-DqixExportSafety.ps1`: PASS, 22 assertions.
+  - `tests/v1-01/Test-DqixExportBasket.ps1`: PASS, 90 checks.
+  - `Test-DqixAllFilesPage.ps1`: PASS, 305 checks.
+  - `Test-DqixDarkMode.ps1`: PASS, 33 assertions.
+  - `Test-DqixMapAreaAutoSelect.ps1`: PASS, 25 assertions.
+  - Ad-hoc R2 check: existing-destination retry sweeps its stale partial
+    folder, leaves another destination's partial and the existing file alone;
+    PASS (4 checks).
+  - Ad-hoc R1 check (temporary .NET 10 harness with `WorkspaceLocator.cs`,
+    `RuntimeLayout.cs`, `WorkspaceContract.cs`, `AtomicFile.cs` and
+    `DqixJsonSerializer.cs`): user-data folder shape, `WriteRecord`/`ReadRecord`,
+    `ReadSavedWorkspace` and `Resolve` beside-exe fallback, empty-folder refusal;
+    PASS (7 checks).
+  - Ad-hoc R4 check on compiled `WorkspaceContract.cs`: read/add/update both
+    preference fields in `workspace.json` `Preferences`, valid JSON, preserved
+    contract fields, schema-2 and missing-file refusal; PASS (11 checks).
+  - Compiled Release exe headless check: missing workspace -> exit 2, plain
+    sentence, no stack; malformed checkpoint JSON -> exit 2, plain sentence,
+    no stack, workspace `Diagnostics\refusal.txt` written; PASS (7 checks).
+  - `Test-DqixNavigation.ps1`: FAIL before exercising changed code because the
+    real checkpoint under `DQIX_DATA/...` is absent on this checkout;
+    recorded as an environment failure, not a pass.
+- Not directly run: R1 folder-picker UI and windowed R5 dialog (need a
+  window click/observer; no GUI interaction made); R1 locator methods passed
+  the temporary .NET 10 harness and R5 headless behavior ran with the compiled
+  Release exe. `Test-DqixWorkspaceContract.ps1`'s real-workspace section was not run
+  because its default reads a workspace outside this worktree; the new contract
+  methods were tested on temporary workspaces instead.
+- No clean-environment run, no portable-exe package, no GUI run, no
+  `accept:release`, no tag move.
 
 ## 6. Exact next action
 
-1. Master/Jay decide the final target commit after Agent 1's merges and
-   authorize one fresh self-contained portable exe build from that commit
-   (tag or manual `package:portable` run), with receipt/pipeline ID recorded.
-2. After the fresh exe exists, execute this plan on a fresh clean root with an
+1. Master/Jay decide the R3 option (protect ROM parent folder, refuse
+   destination ancestors of the ROM, or keep exact-file-only and document it)
+   and choose the final target commit after Agent 1's merges.
+2. Authorize one fresh self-contained portable exe build from that commit (tag
+   or manual `package:portable` run), with receipt/pipeline ID recorded; the
+   branch already passes the pinned SDK Release compile.
+3. After the fresh exe exists, execute this plan on a fresh clean root with an
    observer for the on-screen items; record every result as PASS, FAIL,
-   BLOCKED or NOT TESTED.
-3. Until that build exists and the plan passes, keep the release status
-   uncertified, do not run `accept:release`, and do not move `v1.0.0`.
+   BLOCKED or NOT TESTED. Until then keep the release status uncertified, do
+   not run `accept:release`, and do not move `v1.0.0`.

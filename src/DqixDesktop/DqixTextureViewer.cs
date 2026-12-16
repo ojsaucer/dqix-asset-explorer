@@ -8927,8 +8927,10 @@ public sealed class DqixViewerPreferences
         workspaceRoot = FindWorkspace(directory);
         if (workspaceRoot != null)
         {
-            bool stored;
-            if (Dqix.Working.DqixWorkspaceContract.ReadDarkMode(workspaceRoot, out stored)) { Dark = stored; LastError = null; }
+            bool? storedDark, storedMapArea;
+            Dqix.Working.DqixWorkspaceContract.ReadPreferences(workspaceRoot, out storedDark, out storedMapArea);
+            if (storedDark.HasValue) { Dark = storedDark.Value; LastError = null; }
+            if (storedMapArea.HasValue) { MapAreaAutoSelect = storedMapArea.Value; LastError = null; }
         }
     }
 
@@ -9009,32 +9011,22 @@ public sealed class DqixViewerPreferences
 
     public void Save(bool dark)
     {
-        // The workspace file is the one place the setting lives. The older per-folder file is written
-        // only when the workspace has no file yet, so an upgrade never needs a second copy.
-        if (workspaceRoot != null)
-        {
-            try
-            {
-                if (Dqix.Working.DqixWorkspaceContract.StoreDarkMode(workspaceRoot, dark))
-                {
-                    Dark = dark; LastError = null;
-                    return;
-                }
-            }
-            catch (Exception error) { LastError = error.Message; }
-        }
-        WriteFile(dark, MapAreaAutoSelect);
+        Save(dark, MapAreaAutoSelect);
     }
 
     public void Save(bool dark, bool mapAreaAutoSelect)
     {
+        // Both settings live in workspace.json when the workspace has a contract file. The older
+        // viewer-preferences.json is read for upgrades and written only when the workspace store is
+        // unavailable, so a normal save does not leave a second copy.
         if (workspaceRoot != null)
         {
             try
             {
-                if (Dqix.Working.DqixWorkspaceContract.StoreDarkMode(workspaceRoot, dark))
+                if (Dqix.Working.DqixWorkspaceContract.StorePreferences(workspaceRoot, dark, mapAreaAutoSelect))
                 {
-                    Dark = dark; LastError = null;
+                    Dark = dark; MapAreaAutoSelect = mapAreaAutoSelect; LastError = null;
+                    return;
                 }
             }
             catch (Exception error) { LastError = error.Message; }
