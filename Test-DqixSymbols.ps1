@@ -30,6 +30,21 @@ foreach($pair in @(@('graphics','sources\graphics.bin'),@('palette','sources\pal
 $manifest.Sources=[DqixSymbolFile[]]$sources
 $file=[DqixSymbolFile]::new();$file.Id='consumer';$file.Path='evidence\consumer.txt';$file.SHA256=[DqixSymbolLibrary]::Hash("$run\evidence\consumer.txt")
 $manifest.Evidence=[DqixSymbolFile[]]@($file)
+$paletteBytes=[IO.File]::ReadAllBytes("$run\sources\palette.bin")
+$variants=@()
+for($v=0;$v -lt 2;$v++){
+    $slice=[byte[]]$paletteBytes[($v*8)..($v*8+7)]
+    $image=[Drawing.Bitmap]::new(2,2)
+    try{
+        $color=if($v -eq 0){[Drawing.Color]::FromArgb(255,255,0,0)}else{[Drawing.Color]::FromArgb(255,0,255,0)}
+        $image.SetPixel(0,0,[Drawing.Color]::FromArgb(0,0,0,0));$image.SetPixel(1,0,$color)
+        $image.SetPixel(0,1,$color);$image.SetPixel(1,1,[Drawing.Color]::FromArgb(0,0,0,0))
+        $rgba=[DqixSymbolLibrary]::RgbaHash($image)
+        $stream=[IO.MemoryStream]::new()
+        try{$image.Save($stream,[Drawing.Imaging.ImageFormat]::Png);$pngBytes=$stream.ToArray()}finally{$stream.Dispose()}
+    }finally{$image.Dispose()}
+    $variants+=,[pscustomobject]@{PaletteFingerprint=[DqixSymbolLibrary]::Hash($slice);RgbaSHA256=$rgba;PngBytes=[byte[]]$pngBytes;SHA256=[DqixSymbolLibrary]::Hash($pngBytes)}
+}
 $entries=@()
 for($i=0;$i -lt 53;$i++){
     $entry=[DqixSymbolEntry]::new();$entry.Family=if($i -lt 13){'windata3.bncg'}else{'obj_bt3'}
@@ -38,22 +53,16 @@ for($i=0;$i -lt 53;$i++){
     $entry.LayoutFingerprint=[DqixSymbolLibrary]::Hash([Text.Encoding]::UTF8.GetBytes('synthetic-row-major-2x2'))
     $entry.SourceIds=[string[]]@('graphics');$contexts=@()
     for($v=0;$v -lt 2;$v++){
+        $variant=$variants[$v]
         $context=[DqixSymbolContext]::new();$context.Id="synthetic-variant-$v";$context.Status='proven-game-colors'
         $context.Png="evidence\image-$i-$v.png";$context.Bank=$v;$context.PaletteSourceIds=[string[]]@('palette')
         $context.PaletteSourceId='palette';$context.PaletteOffset=$v*8;$context.PaletteLength=8;$context.PaletteEncoding='synthetic-RGBA8'
-        $bytes=[IO.File]::ReadAllBytes("$run\sources\palette.bin");$slice=[byte[]]$bytes[($v*8)..($v*8+7)]
-        $context.PaletteFingerprint=[DqixSymbolLibrary]::Hash($slice)
+        $context.PaletteFingerprint=$variant.PaletteFingerprint
         $context.IndexZero='index 0 => RGBA 0,0,0,0';$context.AlphaRule='synthetic RGBA8 exact alpha';$context.ConsumerProof='Synthetic fixture only: evidence consumer'
         $context.EvidenceIds=[string[]]@('consumer')
         $context.ProofPath="evidence\proof-$i-$v.json";$context.ProofSHA256=('0'*64)
-        $image=[Drawing.Bitmap]::new(2,2)
-        try{
-            $color=if($v -eq 0){[Drawing.Color]::FromArgb(255,255,0,0)}else{[Drawing.Color]::FromArgb(255,0,255,0)}
-            $image.SetPixel(0,0,[Drawing.Color]::FromArgb(0,0,0,0));$image.SetPixel(1,0,$color)
-            $image.SetPixel(0,1,$color);$image.SetPixel(1,1,[Drawing.Color]::FromArgb(0,0,0,0))
-            $context.RgbaSHA256=[DqixSymbolLibrary]::RgbaHash($image);$image.Save((Join-Path $run $context.Png),[Drawing.Imaging.ImageFormat]::Png)
-        }finally{$image.Dispose()}
-        $context.SHA256=[DqixSymbolLibrary]::Hash((Join-Path $run $context.Png));$contexts+=$context
+        $context.RgbaSHA256=$variant.RgbaSHA256;[IO.File]::WriteAllBytes((Join-Path $run $context.Png),$variant.PngBytes)
+        $context.SHA256=$variant.SHA256;$contexts+=$context
     }
     $entry.Contexts=[DqixSymbolContext[]]$contexts;$entries+=$entry
 }
@@ -135,6 +144,7 @@ try{
     Write-Json "$run\evidence\diagnostic-proof.json" $proof;$diag.ProofSHA256=[DqixSymbolLibrary]::Hash("$run\evidence\diagnostic-proof.json")
     $diagnosticManifest.Entries[1].Contexts=[DqixSymbolContext[]]@();$diagnosticManifest.Entries[1].UnresolvedReason='Synthetic missing bank/consumer evidence; no game-color artifact.'
     $diagnosticManifest.Entries[2].Contexts=[DqixSymbolContext[]]@($diagnosticManifest.Entries[2].Contexts[0])
+    $diagnosticManifest.Entries=[DqixSymbolEntry[]]@($diagnosticManifest.Entries[0],$diagnosticManifest.Entries[1],$diagnosticManifest.Entries[2])
     Write-Json "$run\diagnostic-input.json" $diagnosticManifest
     $diagSeal=& "$PSScriptRoot\Build-DqixSymbolLibrary.ps1" -Workspace $run -SourceEvidenceManifestRelative 'diagnostic-input.json' -SourceEvidenceManifestSHA256 ([DqixSymbolLibrary]::Hash("$run\diagnostic-input.json")) -PackageRelative 'diagnostic-package'
     $diagLibrary=[DqixSymbolLibrary]::new($run,'diagnostic-package',$diagSeal.ManifestSHA256,$null)

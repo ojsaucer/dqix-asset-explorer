@@ -38,6 +38,14 @@ The gate prints `GATE-METRIC|workers|<n>` in its output. Source: commit `5b7d143
 `Test-DqixPublicReadiness.ps1`, `CompileAll2.ps1`. The default worker count and
 suite order changed on 2026-12-16; see `pipeline-speed-2026-12-16.md`.
 
+On branch `v1/13-gate-top-suites` (2026-12-16), `Test-DqixKeyboardEditing.ps1`,
+`Test-DqixNavigationDpi.ps1`, `Test-DqixDarkMode.ps1`,
+`Test-DqixMapAreaAutoSelect.ps1` and `Test-DqixSavedSelections.ps1` stopped
+compiling a private `dqix-paths-<key>.dll` and now call `CompileAll2.ps1`.
+They share `dqix-helpers-<key>.dll`; `Test-DqixKeyboardEditing.ps1` runs first
+(exclusive) and warms that cache. A fresh focused nine-suite cache held 2 DLLs:
+`dqix-helpers-...dll` (1.8 MB) and `dqix-symbols-...dll` (1.7 MB).
+
 ## Measured effect
 
 Sources and commits:

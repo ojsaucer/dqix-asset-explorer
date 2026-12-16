@@ -4,9 +4,10 @@ Status: implemented on branch `v1/09-pipeline-speed` from canonical head
 `300922a95bf6c06fef98cc9d18eb8633ba53775c`, merged into
 `release/v1.0-integration` at `d18dddc`; extended on branch
 `v1/12-gate-suite-speed` from `b8f317a` and merged into
-`release/v1.0-integration`. A follow-up packaging rule change approved by Jay on
-2026-12-16 is recorded below. No product behavior changed. No build or package
-was run for this work.
+`release/v1.0-integration`; extended on branch `v1/13-gate-top-suites`
+from `b680d99` and merged into `release/v1.0-integration`. A follow-up
+packaging rule change approved by Jay on 2026-12-16 is recorded below. No
+product behavior changed. No build or package was run for this work.
 
 ## Changes
 
@@ -230,3 +231,129 @@ Evidence on canonical `3685d08` (CI runner `JAY`: 12 logical CPUs, 6 cores):
    build. Measure only on Jay's request; no build was run here.
 4. Keep the CI gate on the default 4 workers and measure one GitLab pipeline
    on a quiet runner before changing the worker cap.
+
+## v1/13 gate top suites (2026-12-16)
+
+Branch `v1/13-gate-top-suites` was started from `b680d99` because Agent 1's merge
+to `release/v1.0-integration` had not landed yet. The work is test-harness only;
+no product C# or product PowerShell script was changed. No build, package or
+`accept:release` was run, and tag `v1.0.0` was not changed.
+
+### Changes
+
+- Shared helper compile cache: `Test-DqixKeyboardEditing.ps1`,
+  `Test-DqixNavigationDpi.ps1`, `Test-DqixDarkMode.ps1`,
+  `Test-DqixMapAreaAutoSelect.ps1` and `Test-DqixSavedSelections.ps1` stopped
+  compiling their private `dqix-paths-<key>.dll` and now call `CompileAll2.ps1`
+  instead. `Test-DqixKeyboardEditing.ps1` runs first (exclusive) and compiles
+  the shared `dqix-helpers-<key>.dll` once. A fresh focused nine-suite cache
+  held 2 DLLs (`dqix-helpers-...dll` 1.8 MB and `dqix-symbols-...dll` 1.7 MB)
+  rather than one private DLL per path-compiling suite. The extra `compile ok`
+  line is suppressed so suite output lines stay unchanged.
+- `Test-DqixExportThroughput.ps1`: the second-run mirror comparison reuses the
+  first-run hashes and a dictionary keyed by `AssetId`, replacing 512 repeated
+  `Get-FileHash` calls and 256 linear `Where-Object` scans. The 256 fixture
+  hashes use one .NET `SHA256` instance on the saved bytes. All 11 throughput
+  assertions remain.
+- `Test-DqixSymbols.ps1`: the two synthetic PNG/RGBA/palette variants are built
+  once and written to the 106 fixture paths instead of rebuilding 106 bitmaps
+  and reading `palette.bin` 106 times. The diagnostic manifest keeps only the
+  three entries that the diagnostic assertions use (entry 0 has 2 contexts,
+  entry 1 has 0 contexts, entry 2 has 1 context); the diagnostic build checks
+  still run, but over 3 contexts instead of 106. All 206 symbol checks remain.
+- `Test-DqixRomCheckpoint.ps1` and `Test-DqixViewerCheckpoint.ps1`: the 268
+  synthetic OBG fixture files are hashed from their bytes with one .NET
+  `SHA256` instance instead of 268 `Get-FileHash` cmdlet calls. Map rows, file
+  bytes, negative cases and assertions are unchanged.
+- `docs/workbench/helper-compile-cache.md` updated for the shared cache use.
+
+### Pre-change measurement (standalone samples)
+
+Stopwatch instrumentation was added temporarily to the four top suites, run
+once standalone with no compile-cache override, then reverted with
+`git checkout --`. The machine was shared, so these are samples:
+
+| Suite | Total ms | Main pieces (ms) |
+| --- | ---: | --- |
+| `Test-DqixExportThroughput.ps1` | 47,116 | compile 3,017; fixture+CSV 7,680; exports 25,280; hash-first 2,392; hash-mirror 6,442; receipt 446 |
+| `Test-DqixSymbols.ps1` | 81,276 | compile 16,613; fixture 5,271; build-main 20,922; read-native-106 10,008; export-53 7,887; browser+guards 6,110; build-diagnostic 10,332; diagnostic+rest 2,310 |
+| `Test-DqixRomCheckpoint.ps1` | 54,289 | setup-library 2,716; asset-checks 3,947; map-fixture 6,731; first-map-call 4,615; map-validations 15,844; map-reparse-legacy 14,549; hash-regression 4,784 |
+| `Test-DqixViewerCheckpoint.ps1` | 38,309 | initial-check 3,468; map-fixture 7,101; first-map-call 4,123; map-validations 8,831; additive 9,398; additive-checks 2,271; final 1,716 |
+
+Earlier standalone samples: `Test-DqixNavigationDpi.ps1` cold 36,977 ms, warm
+24,435 ms (compile about 12,542 ms); `Test-DqixSymbols.ps1` cold 46,364 ms,
+warm 42,581 ms (compile about 3,783 ms). Load varied between these samples.
+
+### Focused checks after changes
+
+The nine changed suites were run once sequentially with a fresh shared cache;
+all exited 0. Sample times: KeyboardEditing 11,047 ms (22 assertions),
+NavigationDpi 14,261 ms (24), DarkMode 8,319 ms (33), MapAreaAutoSelect
+12,743 ms (25), SavedSelections 3,978 ms (not in the default gate suite list),
+ExportThroughput 22,825 ms (11 assertions; fixture 3.77 s, export 1 8.33 s,
+export 2 5.32 s), Symbols 44,406 ms (206 checks), RomCheckpoint 52,467 ms
+(53 checks), ViewerCheckpoint 58,122 ms (60 assertions). The machine was shared
+and the order was sequential, so these are samples, not quiet-machine limits.
+
+### Full default gate (v1/13)
+
+One default gate run was made on `JAY`, 4 workers, with a fresh compile cache
+(`dqix-gate-v13.log` / `dqix-gate-v13.xml` in the system temp folder). The
+machine was busy with other work during this sample (a later load probe read
+100%), so the wall time is inflated.
+
+| Gate result | v1/12 run | v1/13 run |
+| --- | ---: | ---: |
+| Start (local) | 2026-12-16 10:32:54 | 2026-12-16 11:07:28 |
+| End (local) | 2026-12-16 10:41:04 | 2026-12-16 11:18:17 |
+| Total wall | 490,176 ms (8m 10s) | 649,052 ms (10m 49s) |
+| Suites | 139 | 139 |
+| Ran / skipped suites | 129 / 10 | 129 / 10 |
+| Failed suites | 0 | 0 |
+| Skip reports / suites | 14 / 13 | 14 / 13 |
+| Exit code | 0 | 0 |
+| Suite PASS lines | 624 (+1 summary line) | 624 (+1 summary line) |
+| JUnit tests / failures / errors / skipped | 139 / 0 / 0 / 10 | 139 / 0 / 0 / 10 |
+| `suite_run` sum | 1,868,014 ms | 2,436,673 ms |
+
+Per-suite comparison found the same status, exit code, skip count and PASS-line
+count for all 139 suites. The only non-empty output-line difference is
+`Test-DqixSymbols.ps1` (3 lines in v1/12, 7 in v1/13) because the longer
+workspace path wraps the result table onto more lines; it still reports 206
+checks passed.
+
+Gate time split for v1/13: `setup` 349 ms, `process_wait` 2,428,887 ms,
+`output_scan` 3,017 ms, `suite_run` 2,436,673 ms, `summary` 27 ms, `total`
+649,052 ms. JUnit properties: `suite_sum_ms=2436673`, `gate_wall_ms=648790`.
+
+The gate wall time did not improve in this sample: suite wall sum rose 1.304x
+and the median ran-suite ratio was 1.12x (77 suites slower, 41 faster, 11 within
+5%), consistent with the machine being shared/busy. Among changed gate suites,
+ExportThroughput was 0.94x (54,814 vs 58,517 ms), Symbols 1.11x (119,815 vs
+107,979 ms), RomCheckpoint 1.15x (88,529 vs 76,788 ms), NavigationDpi 1.17x
+(65,698 vs 56,127 ms), MapAreaAutoSelect 1.48x (71,479 vs 48,454 ms), DarkMode
+1.56x (36,261 vs 23,255 ms), ViewerCheckpoint 1.82x (102,582 vs 56,349 ms) and
+KeyboardEditing 1.93x (31,284 vs 16,180 ms; it now warms the shared helper
+cache in the exclusive phase). Unchanged suites also varied widely (for
+example PreparationCleanup 2.49x, TextureLibrary 2.81x). This one loaded
+sample is not evidence of a wall-time reduction; a quiet-machine gate run is
+still needed to measure the net effect.
+
+### Product-code costs found (not edited; for Agent 1)
+
+- `Build-DqixSymbolLibrary.ps1` dominates `Test-DqixSymbols.ps1`: main build
+  about 20.9 s standalone before changes, verification/loading of 106 context
+  images and proofs in product C#/PowerShell. The diagnostic build was about
+  10.3 s with 106 contexts and is now cut test-side to 3 contexts.
+- `New-DqixRomCheckpoint.ps1` and `New-DqixViewerCheckpoint.ps1` re-import,
+  hash and validate the 268-row OBG map index on every invocation; the two
+  checkpoint suites make about 30-40 calls each. Many expected-reject cases
+  stop at row 0/1 but still pay manifest hashing and CSV import/loop setup.
+  Product-side reuse or a lighter row-count/identity precheck could cut tens of
+  seconds per suite if Agent 1 wants to change product scripts.
+- `DqixSymbolLibrary.ReadNative` (106 calls, about 10.0 s) and export (53
+  calls, about 7.9 s) are product work in the Symbols suite.
+- `Initialize-DqixSymbolsHelpers.ps1` still keeps a separate `dqix-symbols`
+  cache from `CompileAll2.ps1`; consolidating would avoid one more helper DLL
+  compile (about 4-16 s depending on load), but it is used by packaging
+  producers, so it was not edited here.

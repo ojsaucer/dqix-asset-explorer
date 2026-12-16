@@ -57,12 +57,16 @@ Assert $true 'Valid data did not recover after negative fixtures.'
 # A complete synthetic map cohort has distinct bytes, so swapping hashes cannot
 # accidentally pass as it would with 268 copies of the same OBG fixture.
 $mapDirectory=Join-Path $run 'maps';[void][IO.Directory]::CreateDirectory($mapDirectory)
+$mapSha=[Security.Cryptography.SHA256]::Create()
+try{
 $mapRows=@(for($i=0;$i -lt 268;$i++){
-    $bytes=New-Object byte[] 74;$bytes[0]=1;$bytes[1]=1;$bytes[4]=1
+    $bytes=[byte[]]::new(74);$bytes[0]=1;$bytes[1]=1;$bytes[4]=1
     $bytes[40]=$i -band 255;$bytes[41]=($i -shr 8) -band 255
     $path=Join-Path $mapDirectory ("map$i.obg");[IO.File]::WriteAllBytes($path,$bytes)
-    [pscustomobject]@{Source="minimap > map$i.obg";Id="id$i";OriginalId="maps:id$i";SourcePath="maps\map$i.obg";SourceSHA256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash;Width=8;Height=8;TileCount=1;PaletteOffset=8;PixelOffset=40;ScreenOffset=72}
+    $hash=[BitConverter]::ToString($mapSha.ComputeHash($bytes)).Replace('-','')
+    [pscustomobject]@{Source="minimap > map$i.obg";Id="id$i";OriginalId="maps:id$i";SourcePath="maps\map$i.obg";SourceSHA256=$hash;Width=8;Height=8;TileCount=1;PaletteOffset=8;PixelOffset=40;ScreenOffset=72}
 })
+}finally{$mapSha.Dispose()}
 $mapIndex=Join-Path $library 'obg-sources.csv'
 function Write-Maps { $mapRows | Export-Csv -LiteralPath $mapIndex -NoTypeInformation }
 Write-Maps
