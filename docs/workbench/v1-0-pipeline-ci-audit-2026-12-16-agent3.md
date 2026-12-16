@@ -388,11 +388,13 @@ pipeline `3205438347` timings were docs 11.795 s, smoke 9.443 s, validate
 
 ## 7. Integration risks
 
-- `v1/17-a3-a4-consolidation` also adds the same two docs; if both branches
-  merge, resolve the audit doc to the v1/18 corrected version and keep the
-  acceptance plan identical.
-- Canonical can advance from `24f2be7` while this branch is reviewed; re-fetch
-  and re-map pipeline IDs before quoting section 1/5 numbers.
+- Canonical advanced from `24f2be7` to `add919b5` while this task ran (merges
+  v1/16 and v1/17 viewer work and `v1/17-a3-a4-consolidation` docs). This
+  branch is based on `24f2be7`. Merging it into `add919b5` will conflict on the
+  two shared docs paths; resolve by keeping this branch's corrected audit doc
+  and acceptance plan, then rerun the gate on the settled head.
+- Re-fetch and re-map pipeline IDs before quoting section 1/5 numbers after
+  canonical advances.
 - The Symbols fixture cache persists under the runner's system temp; a stale or
   partially copied cache entry is detected and removed on check, but a locked
   cache directory can warn and fall back to a rebuild.
@@ -405,9 +407,10 @@ pipeline `3205438347` timings were docs 11.795 s, smoke 9.443 s, validate
 
 ## 8. Exact next action
 
-1. Master reviews and merges `v1/18-ci-reliability-and-speedup` after the other
-   pending branches; if `v1/17-a3-a4-consolidation` is merged too, take this
-   branch's audit doc for the corrected mapping.
+1. Canonical is now `add919b5` (`v1/17-a3-a4-consolidation` merged). Rebase or
+   merge `v1/18-ci-reliability-and-speedup` onto the settled canonical, keep
+   this branch's corrected audit doc and acceptance plan on the two doc
+   conflicts, then review and merge; do not merge into canonical from here.
 2. After the merge settles, run one quiet Windows runner pipeline on the new
    canonical head and record gate wall, job durations and queue waits; check
    that a second gate run reuses the Symbols fixture cache without changing 139
@@ -457,7 +460,9 @@ before, 821,321 ms after, but the after run had 100% host CPU load from other
 agents (median suite ratio 1.742; Symbols suite 83,409 ms before vs 160,558 ms
 after, ratio 1.92). Therefore the full-gate wall number is not a valid speedup
 claim; the paired Symbols runs above are the speedup evidence. Cache directory
-held 2 keys before and after the gate run; no new miss key was created.
+held 2 keys before and after the gate run; no new miss key was created. These
+measurements use base `24f2be7`; canonical advanced to `add919b5` after branch
+creation, so rerun the gate after updating the branch.
 
 ### Time split (v1/18 work, approx., MST)
 
