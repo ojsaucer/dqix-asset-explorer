@@ -1,0 +1,212 @@
+# V1.0 standalone Windows product acceptance plan (Agent 4, 2026-12-16)
+
+Status: **Planned; not executed.** This document is the acceptance plan and
+checklist for the standalone Windows product review. No exe was built or
+packaged, no clean-environment run was performed, no window was opened, and
+`accept:release` was not run. Tag `v1.0.0` is not moved. Jay's desktop,
+accepted workspace and ROM were not touched.
+
+Inputs reviewed at canonical `release/v1.0-integration` head
+`24f2be72621ce216193cf418fb0ffd3b264826c4` (12:21 MST refetch, unchanged):
+source, tests, release records, GUI checklist and containment records.
+
+## 1. What needs a fresh build from Master
+
+The latest accepted portable exe cannot test the current integrated product:
+
+| Item | Source | What it proves / does not prove |
+| --- | --- | --- |
+| Latest accepted exe | `C:\ci\artifacts\DQIXAssetExplorer-6b50b5e5dd60.exe`, 299,869,014 B, SHA-256 `009f95a55c901a6b5fd9c25a4d461cc0be4fe11d8faa5ee0663def7130ca7c76`, source `6b50b5e5dd60` | Accepted for the 2026-12-15 GUI items only; predates the 2026-12-16 viewer/All Files changes |
+| Tag `v1.0.0` exe | `DQIXAssetExplorer-300922a95bf6.exe` from pipeline `3208493497`, source `300922a` | Older than the accepted exe and predates the same 2026-12-16 changes |
+| Current canonical | `24f2be7` | 10 product files changed since `6b50b5e`, 1,374 insertions and 78 deletions: `DqixAllFilesBrowser.cs`, `DqixAudioBrowser.cs`, `DqixGameplayData.cs`, `DqixTextureViewer.cs`, `src/DqixDesktop/DqixTextureViewer.cs`, `Program.cs`, `Shell/AllFilesPage.cs`, `Shell/AnimationsPage.cs`, `Shell/DqixShellLayout.cs`, `Shell/MoviesPage.cs` |
+
+Current source defaults the shell section to `All Files` (`DqixShellLayout.cs`
+`Section = "All Files"`), and the main form's `Shown` handler navigates to
+`All Files` when it is not already active. The current canonical also routes
+font/cell/minimap/collision/movie rows to viewers, adds animation frame
+previews and the packaged text reader, adds the script/table preview panel,
+and changes sprite preview checks. None of that is in the accepted
+`6b50b5e` exe.
+
+Pending branches that Master may or may not merge before building:
+`v1/14-viewer-gap-closeout` (`7227bf9`), `v1/15-battle-action-viewer`
+(`55b4a59`), `v1/16-event-script-viewer` (`7f1181c`), and
+`v1/16-qa-realdata-viewer-proof` (`662b05c`, docs/QA). Master must choose the
+exact target commit after those merge decisions.
+
+What Master/Jay must provide before this plan runs:
+
+1. One self-contained single-file Windows x64 exe built from the chosen clean
+   canonical/tag commit, with a recorded pipeline/job ID, `dist/artifact.json`,
+   size, SHA-256 and ProductVersion/`-Version` output.
+2. A fresh `package:portable` run on that commit (automatic only on a tag;
+   optional manual Play on `release/v1.0-integration` or the default branch
+   under the current rules). This task did not build or trigger it.
+3. Confirmation of the intended ROM copy and a fresh clean-room root path;
+   never reuse the accepted workspace for writes.
+
+Do not represent `6b50b5e5dd60` acceptance as acceptance of the current All
+Files default, new viewer routing, animation/text/script previews or other
+post-`6b50b5e` code.
+
+## 2. Acceptance environment and preconditions
+
+- Windows 10 or Windows 11 x64, standard user, clean profile or clean VM with
+  no repository, no source files, no .NET SDK, no Git, no helper scripts and no
+  network access for the run.
+- Copy only the new exe into a fresh folder outside the repository. Record
+  `Get-Item` size/last write time and `Get-FileHash -Algorithm SHA256` before
+  launch. Confirm it matches the build receipt and `-Version`.
+- Use a read-only retail ROM copy (expected 268,435,456 B, SHA-256
+  `a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32` for the
+  current QA ROM, or the owner's chosen copy) and a new empty workspace root.
+  Never write to the ROM or the accepted workspace
+  `C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f`.
+- Reserve about 4 GB free disk and enough time for fresh preparation
+  (prior fresh runs took about 33-41 minutes). Take before/after snapshots of
+  the exe folder, Desktop, Documents, `%LOCALAPPDATA%`, `%TEMP%`, ROM hash and
+  accepted-workspace checkpoint hash.
+- No DQIX app process may already be open. Record start/end time, machine,
+  free space, OS/DPI and all commands. Keep logs inside the new root.
+- A visual/on-screen observer is required for the UI items; a headless pass is
+  not manual acceptance. Every unobserved item is `NOT TESTED`, not pass.
+
+## 3. Acceptance checklist
+
+Each row is pass/fail/NOT TESTED with observed evidence and exact exe/commit.
+Do not promote a headless result to manual acceptance.
+
+### 3.1 Startup
+
+| ID | Check | Pass criteria |
+| --- | --- | --- |
+| A4-01 | Single-exe startup in a clean folder | Exe starts with no missing-runtime/DLL dialog; no .NET SDK or repo needed; `-Version` exits 0 and matches recorded commit/size/SHA-256 |
+| A4-02 | Window opens to a usable state | Main window appears without an error dialog; title, navigation and workspace/status identify the chosen workspace; no write beside the exe |
+| A4-03 | Missing or invalid workspace | Launch with a missing workspace path and with a corrupt/unreadable checkpoint in a scratch root; plain sentence names the path and next step; no stack trace or crash dialog; exit code 2 for the refusal; crash path writes diagnostics only to the documented workspace Diagnostics folder |
+| A4-04 | Cold/warm startup feedback | Measure startup open and first usable section; busy/loading state is visible; opening an existing prepared workspace needs no folder picker; no lingering process after close |
+
+### 3.2 Default All Files experience
+
+| ID | Check | Pass criteria |
+| --- | --- | --- |
+| A4-05 | Default section on fresh profile | With no saved layout, the app opens **All Files** as the active section (heading includes `All Files - searchable catalog and export`); shared Textures/Sprites filters are not shown; All Files search and filters are visible |
+| A4-06 | Saved layout predictability | With a saved layout pointing to another section, verify whether that section restores as expected; record the observed behavior and any default override; navigation remains possible with one click |
+| A4-07 | Loaded inventory identification | On the canonical inventory, status names `universal-inventory.json`, total 104,031 entries and unknown/wrapper-only/refused counts; page label starts at `1-500 of 104031`; 209 pages at 500 rows; row labels and details show resource id, path, format, size, hash and status |
+| A4-08 | Missing inventory state | With no `UNIVERSAL_INVENTORY\universal-inventory.json`, status names the workspace and exact expected path; `Build inventory...` appears only when the ROM is in the session (`DQIX_ROM`/`DQIX_ROM_PATH`) and file exists; with no ROM, message tells how to prepare or set a workspace; no empty blank page |
+| A4-09 | Build inventory action | When offered, `Build inventory...` reports progress off the UI thread, then loads the generated inventory or gives a clear failure naming the expected file; do not claim this was clicked unless observed |
+| A4-10 | Pagination and breadcrumbs | `>`, `<`, `>|`, `|<` update page label and rows correctly; nested container open shows child rows and breadcrumb path; `Parent folder`/`All entries` returns; selection and hex work |
+| A4-11 | Search and filters | Typing search updates visible rows/status responsively; category, format, extension, container, status, extraction and Unknowns-only filters work; Reset filters restores all rows; empty result shows `No entry matches the current scope and filters.` or equivalent clear empty state |
+| A4-12 | Unknown / wrapper / refused rows | Refused/wrapper-only/unknown rows remain visible with `[REFUSED]`/`[WRAPPER-ONLY]`/`[UNKNOWN]` markers and reasons; details do not pretend a refused row decoded; hex still shows raw bytes where available |
+
+### 3.3 Viewer navigation and consistency
+
+| ID | Check | Pass criteria |
+| --- | --- | --- |
+| A4-13 | Complete navigation vocabulary | All reachable sections are present with consistent names: Textures, Sprites, Maps, Models, Fonts, Symbols, Audio, Player Preview, All Files, Text, Animations, Movies; active section is visibly marked; no stale renamed labels or duplicate sections |
+| A4-14 | Open from All Files routes correctly | Double-click/Enter/Open in viewer opens the matching existing panel for supported rows (including newly routed font, cell, minimap, collision, movie and script/table rows); unsupported rows show a precise `No viewer for ...` / `No panel for ...` reason and do not crash or use a generic fallback |
+| A4-15 | Return state | Returning from a viewer to All Files preserves scope, breadcrumbs, filters, search and page; switching sections preserves each section's state where designed; no unexpected reset |
+| A4-16 | Consistent controls | Each viewer has a clear selection/navigation/search/export control set with consistent labels and placement; controls shown only when applicable; keyboard tab order/focus stays usable |
+| A4-17 | Asset identity | Selected item name/id, source path, format, size/hash or status are visible in the same readable region; no ambiguous unnamed selection; long paths/names remain readable or accessible via tooltip/details |
+
+### 3.4 Loading and error states
+
+| ID | Check | Pass criteria |
+| --- | --- | --- |
+| A4-18 | Long-operation feedback | Inventory load, inventory build, batch extraction and exports show progress/status; UI stays responsive; Cancel is visible and works; closing during export waits/cancels instead of silently losing work |
+| A4-19 | Batch extraction cancel | Start batch extraction (up to 500 rows), observe progress bar and Cancel; completed files and manifest rows are kept; no partial/temp leftovers outside the chosen destination; UI reports written/failed/cancelled counts |
+| A4-20 | Error wording and recovery | Check missing file/folder, unreadable JSON/inventory, wrong hex offset/length, read-only folder, existing destination/file, protected destination and junction/reparse path; each failure names the path/problem and next action in plain language; no stack trace in the UI; app stays open where recoverable |
+| A4-21 | Empty and unavailable states | Empty search/filter, empty section/library, unavailable font/package or missing prepared data show a useful explanation and next step, not a blank pane or silent failure |
+| A4-22 | Crash diagnostics | Only if deliberately probed in a scratch workspace: startup error writes the documented `Diagnostics\startup-error.txt` (or documented fallback when no workspace); record path and verify no unwanted files are left |
+
+### 3.5 Export destination and containment
+
+| ID | Check | Pass criteria |
+| --- | --- | --- |
+| A4-23 | User-selected destination only | Every export (All Files single/batch, texture/sprite/font/model/map/audio/movie/GLTF/text/research) writes only under the folder the user selects; status names the destination and result; no file appears beside the exe, on Desktop/Documents, in `%LOCALAPPDATA%` or in system `%TEMP%` |
+| A4-24 | Protected-location refusal | Attempt exports into the ROM folder, prepared data workspace/build, application folder and a prepared build; each is refused with `Export refused`/protected-location wording naming the protected path; no new files are created |
+| A4-25 | Existing destination refusal | Export once into an empty folder, then export again into the same folder and attempt to write a duplicate filename; refusal says the folder/file already holds content and no overwrite occurs; hash and timestamp of the first file stay unchanged; sentinel file is untouched |
+| A4-26 | Single and batch All Files extraction | Single row writes one file with matching size/SHA-256 and success status; batch writes rows under relative paths plus `extraction-manifest.txt` with one line per written file and hash/resource id; duplicate basenames do not overwrite; >500 rows is refused with the limit |
+| A4-27 | Export cleanup and feedback | On cancel/failure, partial staging folders/files inside the destination are removed appropriately (or documented `INCOMPLETE.txt`/manifest remains honest); no staging leftovers remain after success; progress/status reports success/failure counts and hash verification |
+| A4-28 | Workspace containment | Runtime/tool/contract/cache writes stay inside the selected workspace (`Runtime\tools`, `Runtime\bundle`, `Runtime\code`, `Runtime\contract`, `VIEWER_USER_DATA`, `UNIVERSAL_INVENTORY`, stage folders); before/after snapshot shows no outside writes; reparse-point/UNC paths are refused |
+
+### 3.6 Portable exe dependencies and runtime requirements
+
+| ID | Check | Pass criteria |
+| --- | --- | --- |
+| A4-29 | Self-contained dependency closure | Single exe in an empty folder runs on clean Windows x64 without .NET SDK/installed runtime, Git, repository scripts or network; no sibling DLL/deps/runtimeconfig/helper source is required |
+| A4-30 | Embedded tools and contracts | On first use, apicula, ffmpeg, helper code and contract JSON materialize into the workspace `Runtime\...` with expected hashes/permissions; license/third-party notices are present; ffmpeg from PATH is not used as a fallback; apicula failure is refused clearly |
+| A4-31 | Runtime prerequisites | Confirm Windows 10/11 x64 support, per-monitor DPI manifest behavior, long-path awareness, write permission requirement on workspace, ~4 GB disk need, and clean refusal for read-only/unsupported paths; record any missing runtime requirement |
+| A4-32 | Version/hash traceability | `-Version` reports ProductVersion/commit and SHA-256 matching the build receipt and exe file; `-ValidateOnly` and `-SelfCheck` exit 0 on a fresh workspace with `startup ok (Ready)` and `SELF-CHECK: all sections opened`; no FAIL text |
+
+### 3.7 Clean-environment acceptance procedure
+
+This is the plan only; do not execute it without Master/Jay approval.
+
+| Step | Action | Pass criteria |
+| --- | --- | --- |
+| A4-33 | Record clean root and isolation snapshot | New empty root; snapshot exe folder, Desktop, Documents, LocalAppData, Temp, ROM hash and accepted-workspace checkpoint before run; no DQIX process running |
+| A4-34 | Verify inputs | New exe size/SHA-256/`-Version` match; ROM size/hash match and remain read-only |
+| A4-35 | Fresh preparation from ROM | `-Prepare <rom> -Workspace <fresh ws> -NoOpen` exits 0, `Complete: True`, no `INCOMPLETE.txt`, 12 executed stages (no reused donor stage), 16,026 assets / 21,042 occurrences, 104,031 inventory entries, 0 missing-tool rows (record actual counts; differences are findings); checkpoint validated |
+| A4-36 | Headless validation and probes | `-ValidateOnly` and `-SelfCheck` exit 0 as above; `-PerformanceProbe` exit 0 with fixed metrics recorded (window-only metrics may be `not measured: needs window`); MovieBatch 6 of 6 MP4 with reference hashes and 0 staging leftovers; MoviePlay 1196 frames at 12 fps in about 100 s (not ~6 s) |
+| A4-37 | On-screen clean-room review | With an observer on the fresh workspace, complete sections 3.1-3.6: window opens without error, default All Files loads 104,031 rows/209 pages, hex/detail/search/filter/unknown/refused, extract/hash, viewer routing, Movies play ~100 s, Fit/Fill/1:1, splitter persistence, Export selector `256x192`/`768x576`, clean close; every item observed or `NOT TESTED` |
+| A4-38 | Isolation and closeout | Re-hash exe and ROM unchanged; accepted-workspace checkpoint unchanged; no new files beside exe in Desktop/Documents/LocalAppData/Temp except documented workspace paths or user-chosen export; no DQIX process left; write result.md with PASS/FAIL/BLOCKED/NOT TESTED per ID and keep logs |
+
+### 3.8 UX requirement traceability
+
+| Requirement | Covered by | Evidence to record |
+| --- | --- | --- |
+| Predictable navigation | A4-05, A4-06, A4-13, A4-15 | Default section, saved layout behavior, section reachability, return state |
+| Consistent viewer controls | A4-14, A4-16, A4-17 | Control inventory per viewer, labels, enabled states, keyboard focus |
+| Clear asset identification | A4-07, A4-12, A4-17 | Row markers, details fields, name/id/path/format/size/hash |
+| Useful empty states | A4-08, A4-11, A4-21 | Exact messages for missing inventory, no matches, unavailable section |
+| Informative errors | A4-03, A4-20, A4-22 | Plain sentence, path, next action, no stack trace, diagnostics path |
+| Responsive search and filtering | A4-11, A4-18 | Observed update time, UI responsiveness, reset behavior |
+| Reliable export feedback | A4-19, A4-23-A4-28 | Progress/cancel, success counts, hash check, refusal wording, containment snapshot |
+| Consistent layout and terminology | A4-13, A4-16, A4-17 | Section names, headings, label vocabulary, clipping/overflow at normal window size |
+
+## 4. Coverage terminology and known limits
+
+- 104,031 is the Universal Inventory row count, not 104,031 fully supported
+  assets. Inventory, extraction, preview, export and verification coverage are
+  separate measures; every percentage must name its denominator.
+- The 2026-12-16 viewer coverage matrix and audit remain the reference for
+  which families have preview/viewer support; unsupported or partial rows are
+  not promoted by this plan.
+- The ROM-free gate has 14 skip reports from 13 suites; a skip is not a pass.
+  The known skips are recorded in the Agent 3 report and gate output.
+- Prior clean-room step 8 (on-screen) on the `6b50b5e5dd60` fresh workspace is
+  NOT TESTED; Jay's 2026-12-15 checklist pass was on his own PC and does not
+  close the new fresh-workspace step 8 or this fresh-build plan.
+- Known product limits previously recorded: 219 of 669 3D maps unlinked;
+  4,510 models with no material record waived; schema v1 summary lacks some
+  accounting fields; one movie decoder; exFAT/power-loss not tested; portable
+  paths use absolute/relocated rules documented in startup audit. Re-check
+  whether any changed since `6b50b5e` before acceptance.
+- No clean room, exe build, GUI click-through, network download or
+  `accept:release` was performed by this task.
+
+## 5. Tests executed for this task
+
+- Static source and document review only at `24f2be7`: `DqixDesktop.csproj`,
+  `Publish-DqixSingleFile.ps1`, `Program.cs`, `StartupService.cs`,
+  `DqixShellLayout.cs`, `DqixTextureViewer.cs`, `AllFilesPage.cs`,
+  `DqixExportRules.cs`, `DqixResourceAccess.cs`, `.gitlab-ci.yml`,
+  `ci/Run-DqixPipeline.ps1`, `docs/workbench/gui-acceptance-2026-12-15.md`,
+  `docs/release/WORKSPACE-CONTAINMENT.md`, clean-room procedure and existing
+  acceptance ledger.
+- No clean-environment run, no portable-exe build, no GUI run.
+- Local docs check after committing this doc:
+  `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Run-DqixPipeline.ps1 -Stage docs`
+  expected PASS on 362 tracked markdown files; `git diff --check` expected
+  clean.
+
+## 6. Exact next action
+
+1. Master/Jay decide the final target commit after Agent 1's merges and
+   authorize one fresh self-contained portable exe build from that commit
+   (tag or manual `package:portable` run), with receipt/pipeline ID recorded.
+2. After the fresh exe exists, execute this plan on a fresh clean root with an
+   observer for the on-screen items; record every result as PASS, FAIL,
+   BLOCKED or NOT TESTED.
+3. Until that build exists and the plan passes, keep the release status
+   uncertified, do not run `accept:release`, and do not move `v1.0.0`.
