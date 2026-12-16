@@ -143,7 +143,14 @@ initial switch to All Files skip capturing unrendered Textures state, or have
   `fcf8ad4`, which are not in this branch. The suite fails alone on the same
   base. Docs-only changes cannot affect this comparison. No product code or
   drift baseline was changed here.
-- Branch pipeline: `PIPELINE_RESULT_PENDING`
+- Branch pipeline IID 192 (`0a73e7c`, push): **success** at
+  `2026-12-16T23:14:51Z` (52 s run, 204 s queued behind other runner jobs).
+  Jobs: `docs:check` success 29.5 s (`19059016999`); `smoke:runner` success
+  23.0 s (`19059017000`). The branch pipeline has no `test:rom-free-gate` job:
+  `.gitlab-ci.yml` runs that job only for tags, `release/v1.0-integration`, the
+  default branch and merge requests. The local full gate above was therefore
+  run instead; a docs-only follow-up commit after this evidence inherits the
+  same light branch pipeline.
 
 ## 6. Next action
 
