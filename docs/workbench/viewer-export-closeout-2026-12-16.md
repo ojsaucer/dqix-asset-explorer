@@ -111,13 +111,13 @@ never passes. Full-row evidence is in
 - No skipped or refused row is counted as a pass.
 ## 5. Remaining items (not done in this round)
 
-- Sprite all-row post-approval export/hash pass (1,526 rows) not re-run; `Test-DqixSpritePreview`
-  still blocked by external `Sprites.md` research file.
-- Movie in-app preview not tested on all 6 `.mods` files.
-- Audio full SDAT render not re-run for all 3 archives (only 1/3 previously rendered).
-- Full-row export passes for minimap/cell/collision/script/battle-action/event-script/animation.
+- Named non-full rows from v1/19: 13 script DAT refusals; 10 cell package refusals (5 affine,
+  5 empty cell 0); 5 second NCER banks in 5 packages; animation 100/15,065 sample; movie MP4
+  export not re-run on all 6; audio one complete sequence per archive, not all 1,982 sequences;
+  audio playback not re-proved on se_btl/se_norm.
 - v1/06 wiring: export buttons or All Files export path for the new methods; `.mes` route to
-  Fonts; panel routing for script/battle-action/event-script.
+  Fonts; panel routing for script/battle-action/event-script; direct collision per-file route.
 - Stale `dqix-ws-nops2` workspace checkpoint must be re-prepared (read-only evidence was taken
   from consistent `ws-a2`).
 - GUI visual review not performed.
+- `Test-DqixSpritePreview` is still blocked by the external `Sprites.md` research file.

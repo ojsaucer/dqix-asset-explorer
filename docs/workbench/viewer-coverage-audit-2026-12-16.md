@@ -310,3 +310,15 @@ updated five separate measures. Summary: exports added and real-data verified fo
 cell-animation, collision, script, battle-action, event-script, and animation frames (PNG/JPEG);
 font startup binding and 25/25 `font*.mes` rows proven on a consistent prepared workspace;
 matrix CSV evidence/gap text updated. Fully supported remains texture only (1,495 rows).
+
+## v1/19 export full-row verification update (2026-12-16)
+
+- Full-row evidence: `docs/workbench/export-full-row-verification-2026-12-16.md` and
+  `docs/workbench/export-full-row-manifest-2026-12-16.tsv` (6,026 rows).
+- Full-resource-family verified converted export: 6 families / 6,214 rows (texture, minimap,
+  sprite, collision, battle-action, event-script). Named refusals are not passes: script
+  1,055/1,068 (13 DAT refused), cell 120/130 packages (10 refused, plus 5 second NCER banks
+  not exported); animation is a 100-clip sample; movie/audio are samples or one sequence.
+- Directive classification in `viewer-export-closeout-2026-12-16.md` section 4: Fully supported
+  3 families / 3,289 rows (texture 1,495; minimap 268; sprite 1,526). The older classification
+  table above is retained as the v1/17 audit snapshot.
