@@ -4,12 +4,15 @@ This map names the current records first and marks older records as history. If 
 dated document disagrees with `docs/release/STATUS.md` or
 `docs/release/BUILD-RECEIPT.md`, the current release record wins.
 
-Latest artifact head at this map update: `4aeaaaf` (merges the loader-linked
-3D map selector and includes the F1 apicula fix, receipt/JUnit/CI changes and
-All Files work); canonical head is `a2a8f91` (records only after `4aeaaaf`).
-Latest verified portable exe: `DQIXAssetExplorer-4aeaaaf46111.exe` from
-pipeline `3204991739` (2026-12-15). Clean-room headless steps 0-7 and 9 passed
-on it; step 8 on-screen is NOT TESTED. Directive baseline exe:
+Latest artifact head at this map update: `6b50b5e` (merges the clean-room QA
+report, desktop All Files/batch fixes and 31 `.dat` map-code links on top of
+`4aeaaaf`, which includes the loader-linked 3D map selector, F1 apicula fix,
+receipt/JUnit/CI changes and All Files work). Latest portable exe:
+`DQIXAssetExplorer-6b50b5e5dd60.exe` from pipeline `3205338495` (2026-12-15),
+gate PASS 139 suites. No clean room, 13-step checklist or owner manual
+acceptance is recorded on this exe yet. Clean-room headless steps 0-7 and 9
+passed on the previous `4aeaaaf46111` exe; step 8 on-screen is NOT TESTED.
+Directive baseline exe:
 `DQIXAssetExplorer-915b7ac8ee0d.exe` built from code commit
 `be5faea614c92ef18205510b434f275cfff588c0` plus documentation only.
 
@@ -23,7 +26,7 @@ on it; step 8 on-screen is NOT TESTED. Directive baseline exe:
   merged changes, open items and limits. Sections below the current head block are
   dated history.
 - [docs/release/BUILD-RECEIPT.md](release/BUILD-RECEIPT.md) — the portable exe
-  receipt for the current artifact head `4aeaaaf`, with older receipts below it.
+  receipt for the current artifact head `6b50b5e`, with older receipts below it.
 - [docs/release/clean-room-2026-12-16.md](release/clean-room-2026-12-16.md) —
   clean-room result on exe `4aeaaaf46111` (headless steps 0-7 and 9 pass; step 8
   on-screen NOT TESTED).

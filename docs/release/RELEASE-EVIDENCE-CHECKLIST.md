@@ -12,35 +12,36 @@ records evidence; it does not certify a release. `docs/release/STATUS.md` and
 
 | Item | Evidence |
 |---|---|
-| Artifact path | `C:\ci\artifacts\DQIXAssetExplorer-4aeaaaf46111.exe` |
-| Size | 299,844,438 bytes |
-| SHA-256 | `63c0f0d624e175e382ab39331d55a265d0681cb173bcab8c614870d673af325e` |
-| ProductVersion | `1.0.0+4aeaaaf46111.4aeaaaf4611172e74b819e1c00d21f970e151869` |
-| `-Version` output | `DQIX Asset Explorer 1.0.0+4aeaaaf46111.4aeaaaf4611172e74b819e1c00d21f970e151869`; `path: C:\ci\artifacts\DQIXAssetExplorer-4aeaaaf46111.exe`; `sha256: 63c0f0d624e175e382ab39331d55a265d0681cb173bcab8c614870d673af325e`; exit 0 |
-| Artifact/source commit | `4aeaaaf4611172e74b819e1c00d21f970e151869` |
-| Included code | `4aeaaaf` merges `fix/map-area-3d-selector` (`a77e3a3`): loader-linked 3D map selector. It also includes the F1 apicula fix (`ceefbbd`, merged `e0faa89`), map-area manifest and selector work, and earlier `6ed0f54`, `13e6191`, `44ad09b` code. |
-| Artifact metadata | `C:\ci\builds\fRxsGaO6U\0\ojsauce-group2\dqix-asset-explorer\dist\artifact.json` matches the copied exe: commit `4aeaaaf46111...`, bytes 299,844,438, SHA-256 `63c0f0d6...325e`, VersionReport above, .NET SDK `10.0.405`, `BuiltAtUtc` `2026-12-16T00:17:09Z`, schema 1 |
-| Pipeline | `3204991739` on canonical `release/v1.0-integration` |
+| Artifact path | `C:\ci\artifacts\DQIXAssetExplorer-6b50b5e5dd60.exe` |
+| Size | 299,869,014 bytes |
+| SHA-256 | `009f95a55c901a6b5fd9c25a4d461cc0be4fe11d8faa5ee0663def7130ca7c76` |
+| ProductVersion | `1.0.0+6b50b5e5dd60.6b50b5e5dd60d687708e80c563ddc3388cb367f8` |
+| `-Version` output | `DQIX Asset Explorer 1.0.0+6b50b5e5dd60.6b50b5e5dd60d687708e80c563ddc3388cb367f8`; `path: C:\ci\artifacts\DQIXAssetExplorer-6b50b5e5dd60.exe`; `sha256: 009f95a55c901a6b5fd9c25a4d461cc0be4fe11d8faa5ee0663def7130ca7c76`; exit 0 |
+| Artifact/source commit | `6b50b5e5dd60d687708e80c563ddc3388cb367f8` |
+| Included code | `6b50b5e` merges `a2/map-links-2026-12-16` (`ba58aba`, 31 `.dat` map-code links), `v1/05-allfiles-batch-fixes` (`4549dcb`, desktop All Files/batch fixes) and `qa/v1-acceptance-2026-12-16` (`92849d9`, clean-room report/ledger) on top of `4aeaaaf` (loader-linked 3D map selector `a77e3a3`, F1 apicula fix `ceefbbd`/`e0faa89`, receipt/JUnit code `6ed0f54`, All Files `13e6191`). |
+| Artifact metadata | `C:\ci\builds\fRxsGaO6U\0\ojsauce-group2\dqix-asset-explorer\dist\artifact.json` matches the copied exe: commit `6b50b5e5dd60...`, bytes 299,869,014, SHA-256 `009f95a5...7c76`, VersionReport above, .NET SDK `10.0.405`, `BuiltAtUtc` `2026-12-16T02:24:21Z`, schema 1 |
+| Pipeline | `3205338495` on canonical `release/v1.0-integration` |
 | Runner | Windows runner `dqix-windows-jay-pc`, host `JAY` |
-| Manual acceptance on this exe | Jay manually passed the map selector on this exact exe with "Working perfectly!" (scope: map selector only). The 13-step GUI checklist was passed on `178ddad67bda`, not yet on this exe. Clean room on this exact exe ran once from a fresh folder on 2026-12-16: headless steps 0-7 and 9 passed; step 8 (on-screen) is NOT TESTED; see [clean-room-2026-12-16.md](clean-room-2026-12-16.md). |
-| Map selector coverage | Loader-based `.bmmp` links from `minimap.gp2`: 419 of 669 3D maps have a 2D map; 250 do not (245 supported, 5 blocked). Direct `.bmmp` loader references cover 417 manifest areas; the selector also includes the world special fixed pair `O00a`/`O00b` (via `O00M0001`), giving 419 linked. Single supported match auto-selects; several matches ask the user to choose. |
+| Previous portable exe | `C:\ci\artifacts\DQIXAssetExplorer-4aeaaaf46111.exe`, 299,844,438 bytes, SHA-256 `63c0f0d624e175e382ab39331d55a265d0681cb173bcab8c614870d673af325e`, pipeline `3204991739`; Jay manually passed the map selector on it and the one authorized clean room ran on it (headless steps 0-7 and 9 passed; step 8 NOT TESTED). The 13-step GUI checklist was passed on `178ddad67bda` only. |
+| Manual acceptance on this exe | None recorded on `6b50b5e5dd60`: Jay's map-selector acceptance ("Working perfectly!", scope: map selector only) is on the previous `4aeaaaf46111` exe before the 31 new `.dat` links. The 13-step GUI checklist was passed on `178ddad67bda`, not yet on this exe. No clean-room run on this exe; see [clean-room-2026-12-16.md](clean-room-2026-12-16.md) for the previous exe. |
+| Map selector coverage | Latest head `6b50b5e`: `.dat` map-code loader links (`ba58aba`, opcodes `0x68`/`0x67`) add 31 proven links, giving 450 of 669 3D maps linked and 219 unlinked. Previous `4aeaaaf` coverage was 419 linked / 250 unlinked (417 direct `.bmmp` refs plus world fixed pair `O00a`/`O00b` via `O00M0001`). Single supported match auto-selects; several matches ask the user to choose. The 31 new links await Jay's visual check. |
 | F1 real-ROM fresh prep | Proved on `e0faa896b350` (same preparation code): `Test-DqixFreshPreparationCounts.ps1` passed on a new workspace; `Complete: True`, 12 executed stages, checkpoint `validated` and `ArtifactValidated: true`, 16,026 assets, 21,042 occurrences, 21,171 candidate rows, 12,520 review rows, 21,127 images, 0 missing-tool rows, pinned apicula in `Runtime\tools`. Clean room on the `4aeaaaf46111` exe passed headless preparation on a fresh root: 16,026 assets / 21,042 occurrences, 0 missing-tool rows, 104,031 inventory entries, normalized inventory SHA-256 `7087e312...d4802`; see [clean-room-2026-12-16.md](clean-room-2026-12-16.md). |
 
-### Pipeline `3204991739` jobs
+### Pipeline `3205338495` jobs
 
 | Job | Job id | Duration | Result |
 |---|---|---|---|
-| `docs:check` | not scheduled | - | this merge changes no docs file, so the rule does not add the job; local `ci/Run-DqixPipeline.ps1 -Stage docs` passed on the records commit |
-| `smoke:runner` | `19017892038` | 16.761 s | success |
-| `validate:repository` | `19017892039` | 32.545 s | success |
-| `build:desktop` | `19017892040` | 49.241 s | success |
-| `test:rom-free-gate` | `19017892041` | 665.913 s | success; gate PASS all 139 suites, 0 failures, 14 skip reports from 13 suites, exit 0; gate metric total 644,959 ms; `GATE-END 2026-12-15T17:14:43.6336389-07:00` on `JAY`; writes/verifies `dist/gate-junit.xml` and uploads it as the JUnit report |
-| `package:portable` | `19017892042` | 145.886 s | success; `dist/artifact.json` matches the exe above |
+| `docs:check` | `19020415623` | 13.194 s | success |
+| `smoke:runner` | `19020415624` | 11.559 s | success |
+| `validate:repository` | `19020415625` | 22.284 s | success |
+| `build:desktop` | `19020415626` | 36.410 s | success |
+| `test:rom-free-gate` | `19020415627` | 525.625 s | success; gate PASS all 139 suites, 0 failures, 14 skip reports from 13 suites, exit 0; gate metric total 510,546 ms; `GATE-END 2026-12-15T19:22:47.7776593-07:00` on `JAY`; gate summary records commit `6b50b5e5dd60...`; writes/verifies `dist/gate-junit.xml` and uploads it as the JUnit report |
+| `package:portable` | `19020415628` | 92.513 s | success; `dist/artifact.json` matches the exe above |
 | `build:linux-portable` | not started | - | manual optional job; no GitLab API token on this PC |
 | `accept:release` | not run | - | manual tag-only human gate |
 
 Evidence sources: runner log `C:\Users\johnn\Desktop\dqix-runner\runner.log`; gate log
-`C:\Users\johnn\AppData\Local\Temp\dqix-pipeline-gate-09d2fbec9d1640e6b52a0e7a5b32a296.log`;
+`C:\Users\johnn\AppData\Local\Temp\dqix-pipeline-gate-49df5c4e42904919adf86dc2a47af967.log`;
 gate summary `dist\gate-summary.txt`; `dist\artifact.json`; direct file properties, SHA-256 and
 `-Version` output; previous fresh check log and workspace under
 `C:\Users\johnn\Desktop\v1-acceptance\a1-apicula-2026-12-15\`.
@@ -83,27 +84,40 @@ the successful package job.
 
 ## 3. Gate and test result details
 
-- Latest pipeline `3204991739`: PASS, 139 ROM-free readiness suites, 0 failures, exit 0; 14 skip
-  reports from 13 suites (same skip set as the earlier pipelines; a skip is not a pass).
+- Latest pipeline `3205338495` (commit `6b50b5e`): PASS, 139 ROM-free readiness suites, 0
+  failures, exit 0; 14 skip reports from 13 suites (a skip is not a pass).
   `Test-DqixPreparationRecovery.ps1` skipped in clean CI because the desktop Release DLL is absent.
-  Gate metric total 644,959 ms on `JAY`; gate log
+  Gate metric total 510,546 ms on `JAY`; gate log
+  `C:\Users\johnn\AppData\Local\Temp\dqix-pipeline-gate-49df5c4e42904919adf86dc2a47af967.log`.
+  `docs:check` was scheduled and passed (13.194 s); local docs check also passed on the records commit.
+- Previous pipeline `3204991739` (commit `4aeaaaf`): PASS, 139 suites, 0 failures, 14 skip reports
+  from 13 suites, exit 0; gate metric total 644,959 ms; gate log
   `C:\Users\johnn\AppData\Local\Temp\dqix-pipeline-gate-09d2fbec9d1640e6b52a0e7a5b32a296.log`.
-- Map selector commit `a77e3a3` is merged at `4aeaaaf`; the ROM-free gate includes the updated
-  navigation and manifest suites. Jay manually passed the map selector on the `4aeaaaf46111`
-  exe; the 13-step GUI checklist remains passed on `178ddad67bda`, not yet on `4aeaaaf46111`.
+- Map selector: `a77e3a3` merged at `4aeaaaf`; `ba58aba` merges at `6b50b5e` and adds 31 proven
+  `.dat` map-code links (coverage 450 of 669 linked, 219 unlinked; opcodes `0x68`/`0x67`), with
+  `Test-DqixAreaModelManifest.ps1` and `Test-DqixMapAreaNavigation.ps1` passing in the gate. Jay
+  manually passed the map selector on `4aeaaaf46111` before those 31 links; the new links await a
+  visual check. The 13-step GUI checklist remains passed on `178ddad67bda` only.
+- Desktop fixes `4549dcb` (`b1e70ab`) are in `6b50b5e`: All Files missing-inventory message and
+  `Build inventory...` offer, batch extraction off the UI thread with progress/cancel, and the
+  PowerShell `$cacheDirectory`/`$CacheDirectory` fix. Worker headless checks passed
+  (`Test-DqixAllFilesPage.ps1` 160 checks, `Test-DqixViewerStartup.ps1` 59 checks, helper drift
+  5 pairs/18 checks) and the merged gate passed; visual GUI check belongs to Jay.
 - F1 fresh-workspace real-ROM check `Test-DqixFreshPreparationCounts.ps1` passed on the
   `e0faa896b350` exe with 16,026 assets / 21,042 occurrences and zero missing-tool rows; that
-  code is included in `4aeaaaf46111`.
+  code is included in `6b50b5e5dd60` (and `4aeaaaf46111`).
 - Clean room on `4aeaaaf46111` (fresh root `cleanroom-2026-12-16-agent4`): preparation exit 0,
   12 executed stages, checkpoint validated (16,026 assets / 21,042 occurrences), inventory
   104,031 entries and normalized canonical SHA-256 `7087e312...d4802`; validate and selfcheck
   exit 0; PerformanceProbe exit 0 (three window metrics not measured); MovieBatch 6 of 6 with
   reference hashes; MoviePlay 1196 frames in 102.459 s; isolation pass; step 8 NOT TESTED.
   Local ROM-free gate on canonical `a2a8f91` passed 139 suites with 0 failures and 14 skip
-  reports from 13 suites, exit 0 (933,337 ms). Full result:
+  reports from 13 suites, exit 0 (933,337 ms). This clean-room result is for `4aeaaaf46111`
+  only; no clean-room run was made on `6b50b5e5dd60`. Full result:
   [clean-room-2026-12-16.md](clean-room-2026-12-16.md).
 - Pipeline `3204991739` did not schedule `docs:check` because `4aeaaaf` changes no docs file;
-  local `ci/Run-DqixPipeline.ps1 -Stage docs` passed on the records commit.
+  local `ci/Run-DqixPipeline.ps1 -Stage docs` passed on its records commit. Latest pipeline
+  `3205338495` did schedule and pass `docs:check`.
 - Baseline pipeline #105: same 139-suite PASS and 14 skip reports from 13 suites.
 - `Test-DqixPreparationRecovery.ps1` skipped in the clean CI test jobs because the desktop Release
   DLL is absent. Its local run on a built DLL is separate evidence and is not a CI pass.

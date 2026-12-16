@@ -1,6 +1,6 @@
 # GUI acceptance — 2026-12-15
 
-Status: **Real-data Verified (headless clean-room steps 0-7 and 9 on `4aeaaaf46111`)** — **not Manually Accepted for the 13-step checklist on `4aeaaaf46111`**, **not Certified**. The map selector is Manually Accepted on `4aeaaaf46111`; the 13-step GUI checklist is Manually Accepted on `178ddad67bda` only. Clean-room step 8 (on-screen) is NOT TESTED. Visual/layout and dialog behavior still need the numbered review below.
+Status: **Real-data Verified (headless clean-room steps 0-7 and 9 on `4aeaaaf46111` only)** — **not Manually Accepted for the 13-step checklist on `4aeaaaf46111` or `6b50b5e5dd60`**, **not Certified**. Latest artifact `6b50b5e5dd60` is gate PASS but has no clean-room, 13-step or owner manual acceptance yet. The map selector is Manually Accepted on `4aeaaaf46111` only (before the 31 new `.dat` links); the 13-step GUI checklist is Manually Accepted on `178ddad67bda` only. Clean-room step 8 (on-screen) is NOT TESTED. Visual/layout and dialog behavior still need the numbered review below.
 
 ## What was checked without a visible window
 
@@ -14,17 +14,24 @@ Status: **Real-data Verified (headless clean-room steps 0-7 and 9 on `4aeaaaf461
   That exe had the F1 fresh-preparation defect: Nitro candidates were missing from a fresh
   workspace.
 - Current integrated exe for a fresh manual pass:
-  `C:\ci\artifacts\DQIXAssetExplorer-4aeaaaf46111.exe`, SHA-256
+  `C:\ci\artifacts\DQIXAssetExplorer-6b50b5e5dd60.exe`, SHA-256
+  `009f95a55c901a6b5fd9c25a4d461cc0be4fe11d8faa5ee0663def7130ca7c76`, 299,869,014 bytes;
+  `-Version` reports `1.0.0+6b50b5e5dd60.6b50b5e5dd60d687708e80c563ddc3388cb367f8`.
+  It comes from canonical head `6b50b5e`, which merges the clean-room QA report, desktop
+  All Files/batch fixes (`4549dcb`) and 31 new `.dat` map-code links (`ba58aba`) on top of
+  `4aeaaaf`. Pipeline gate PASS (139 suites, 0 failures, 14 skip reports). No owner manual
+  acceptance, 13-step checklist or clean-room run is recorded on this exe yet; Jay's visual
+  look at the new desktop controls and new `.dat` links remains open.
+- Previous integrated exe `C:\ci\artifacts\DQIXAssetExplorer-4aeaaaf46111.exe`, SHA-256
   `63c0f0d624e175e382ab39331d55a265d0681cb173bcab8c614870d673af325e`, 299,844,438 bytes;
-  `-Version` reports `1.0.0+4aeaaaf46111.4aeaaaf4611172e74b819e1c00d21f970e151869`.
-  It comes from canonical head `4aeaaaf`, which merges the loader-linked 3D map selector
-  (`a77e3a3`) and includes the F1 apicula fix (`ceefbbd`/`e0faa89`). Jay manually passed the
-  map selector on this exact exe with "Working perfectly!". That is a narrower check, not
-  the 13-step checklist below. The 13-step checklist was passed on `178ddad67bda`; it is not
-  yet recorded on `4aeaaaf46111`. Clean-room headless steps passed on this exe from fresh root
-  `cleanroom-2026-12-16-agent4` (16,026 assets / 21,042 occurrences, 104,031 inventory entries;
-  validate/selfcheck exit 0; MovieBatch 6 of 6); step 8 (on-screen) on that fresh root is
-  NOT TESTED and is one of the items still needing Jay.
+  `-Version` reports `1.0.0+4aeaaaf46111.4aeaaaf4611172e74b819e1c00d21f970e151869`. It comes
+  from head `4aeaaaf` and merges the loader-linked 3D map selector (`a77e3a3`) plus the F1
+  apicula fix (`ceefbbd`/`e0faa89`). Jay manually passed the map selector on this exact exe
+  with "Working perfectly!". That is a narrower check, not the 13-step checklist below.
+  Clean-room headless steps passed on this exe from fresh root `cleanroom-2026-12-16-agent4`
+  (16,026 assets / 21,042 occurrences, 104,031 inventory entries; validate/selfcheck exit 0;
+  MovieBatch 6 of 6); step 8 (on-screen) on that fresh root is NOT TESTED and is one of the
+  items still needing Jay.
 - Previous exe `C:\ci\artifacts\DQIXAssetExplorer-e0faa896b350.exe`, SHA-256
   `9ae4d9ef48136d824063d38f3d7257daccc137536905fbcb6f1651fc0fbad3a9`, 299,832,150 bytes,
   proved the F1 fresh-preparation fix (16,026 assets / 21,042 occurrences) on a new real-ROM
