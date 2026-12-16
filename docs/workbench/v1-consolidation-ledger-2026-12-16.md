@@ -547,3 +547,123 @@ been checked. Earlier sections remain as the 12:48 record.
   `d2c82bc`; `v1/19-allfiles-association-fixes` `f4d2c3f`;
   `v1/20-export-gap-closure` `4355eeb`. The final ledger-only commit's pipeline
   result is recorded in the final report.
+
+## 14. Consolidation round 4 (2026-12-16)
+
+### 14.1 Prior pipeline result on `707bc85`
+
+- Pipeline `3210074417` on `707bc85`: all required jobs GREEN:
+  `docs:check` PASS 35.367318 s; `smoke:runner` PASS 23.4034003 s;
+  `validate:repository` PASS 44.3637457 s; `build:desktop` PASS 51.702499 s;
+  `test:rom-free-gate` PASS 871.8139192 s. Gate log
+  `dqix-pipeline-gate-a3599064928f4457a83c6026e115a3a4.log`: 139 suites ran,
+  0 failures, 14 skip reports from 13 suites, `GATE-END` internal total
+  834,701 ms (15:17:17 local), `PASS: all 139 ROM-free readiness suites with
+  14 skip report(s)`. Skip reports are not passes.
+- The gate job was slower than pipeline `3210034819` (871.81 s vs 453.72 s);
+  host load was not isolated, so this is an observed run difference.
+
+### 14.2 Merges and conflict resolutions
+
+- `v1/18-ux-audit-and-acceptance-ready` `7b00e53` (including `086a107`,
+  `d2c82bc`) merged as `27bf985`; no conflicts. Brings R1-R5 UX fixes,
+  permanent R1-R5 tests, UX/acceptance docs and the acceptance runner. New
+  PASS counts: ExportDestination 33, ExportBasket 99, WorkspaceContract 99,
+  ExportSafety 22, DarkMode 33, MapAreaAutoSelect 25.
+- `v1/19-allfiles-association-fixes` `f4d2c3f` merged as `8a43b0f` (amended
+  cleanly). Conflicts resolved: kept UX `StageExternalMember(DqixViewerLibrary
+  source)` and dropped the superseded duplicate `FileSha256Hex` and
+  `FindCellBankForRow`; matrix keeps association routing gaps plus export
+  evidence; audit doc keeps the branch association section and the v1/19
+  export update; drift baseline later refreshed from the merged tree.
+- `v1/20-export-gap-closure` `4355eeb` merged as `b6602d3`. Matrix keeps the
+  newest v1/20 evidence/gaps with Agent 1 routing prefixes; closeout takes the
+  v1/20 remaining limits and keeps the external sprite-preview limitation;
+  adds the 15,320-row/15,321-line `export-gap-closure-manifest-2026-12-16.tsv`.
+  Measured export results: animation 15,046/15,065 (19 named refusals), MP4
+  6/6, cell 128/138 (10 refusals; all 5 second NCER banks pass), cell-animation
+  108/108 (14 rows have extra sequences not exported), audio 3/3 archives one
+  complete sequence each.
+- `v1/20-host-battle-and-event-viewers` `f35dca9` merged as `76280f8`.
+  Battle actions and Event scripts panels are hosted in the main window; matrix
+  rows updated, routing totals verified as **88,928 viewer targets** (85.48%
+  all / 92.09% non-gap) and **15,103 named no-panel** in the routing, broken
+  association and audit docs. Audit/routing/broken-association docs auto-merged
+  with the new totals.
+- Follow-up commit `fcf8ad4`: fixed the host branch's missed zero-argument
+  `StageExternalMember()` call at `DqixTextureViewer.cs:3109` to pass
+  `library`; refreshed `tests/workbench/helper-port-drift.json` from
+  `-EmitBaseline` (TextureViewer 5,777 lines / 258 hunks SHA `84f57195...`,
+  Catalog 21/4 `997e9221...`, Export 16/2 `f85ea672...`, Startup 20/6
+  `136eb3eb...`, Model 0/0 empty SHA); cleaned stale duplicate Scripts host
+  text in the matrix (the last cleanup is committed with this ledger entry).
+
+### 14.3 Focused checks after merges
+
+- `CompileAll2.ps1`: exit 0, `compile ok`.
+- Pinned SDK `C:\Users\johnn\AppData\Local\dotnet10\dotnet.exe build
+  src/DqixDesktop/DqixDesktop.csproj -c Release -r win-x64`: exit 0, `Build
+  succeeded`, 0 errors, 11 warnings.
+- `Test-DqixHelperDrift.ps1`: exit 0, 18 checks PASS.
+- `Test-DqixTestRegistry.ps1`: exit 0, 2,973 checks PASS (257 scripts,
+  11 drivers, 139 gate suites, 5 unverified).
+- `Test-DqixExportDestination.ps1` 33; `tests/v1-01/Test-DqixExportBasket.ps1`
+  99; `tests/v1-01/Test-DqixWorkspaceContract.ps1` 99;
+  `Test-DqixExportSafety.ps1` 22; `Test-DqixDarkMode.ps1` 33;
+  `Test-DqixMapAreaAutoSelect.ps1` 25: all exit 0.
+- `Test-DqixAllFilesBrowser.ps1` 213 assertions; `Test-DqixAllFilesPage.ps1`
+  synthetic 317 checks; `Test-DqixNavigationDpi.ps1` 25 assertions;
+  `Test-DqixGameplayData.ps1` 38 checks: all exit 0.
+- `ci/Run-DqixPipeline.ps1 -Stage docs`: exit 0, PASS 378 tracked markdown
+  files present and not empty (1 no-heading note).
+- `git diff --check` clean; no GUI screen viewed; no exe package built; no
+  `accept:release`.
+
+### 14.4 Remaining gaps and owners
+
+- **Real-window look of the new Battle actions and Event scripts tabs and the
+  export button**: needs Jay. Owner: Jay, with Agent 4 acceptance evidence.
+- **Fresh portable exe build for acceptance**: only when Jay asks or at the
+  release gate. Owner: Jay / Agent 4.
+- **Stale `dqix-ws-nops2` workspace re-preparation**: Owner: Agent 1
+  (workspace/preparation).
+- **`Test-DqixSpritePreview` external input (`Sprites.md`)**: Owner: Agent 1
+  (sprites).
+- **Remaining named refusals**: export — animation 19 (14 BTA0 frame count,
+  5 BTP0 no pattern tracks), cell 10 (5 affine, 5 empty static cell 0),
+  script 13 DAT; cell-animation extra sequences in 14 rows not exported;
+  owner Agent 2 (export). Association — texture 7,069 named refusals and
+  sprite 116 named refusals; owner Agent 1 (routing/association).
+- **Other v1/06 and v1/20 limits**: export buttons/All Files export paths,
+  `.mes` route to Fonts, collision/cell/script routing, larger Partial families
+  (text 49,041; model 8,822; package 8,193; texture-member 5,609; map 667),
+  audio playback not re-proved on `se_btl`/`se_norm` and one sequence per
+  archive; owner Agent 1 for routing/preview and Agent 2 for export gaps.
+- Not merged, still in flight: `v1/21-export-defects-and-next-family`
+  (observed tip `84a4144`), `v1/21-no-panel-evidence-audit` and
+  `v1/19-acceptance-readiness` (no remote tip found at this check); do not
+  merge until the next instruction.
+
+### 14.5 Push, tag, disk
+
+- Content head `fcf8ad4a701d0d73dc9398ee5868165b2ca02e07` pushed to both
+  `origin` and `gitlab-dqix` `release/v1.0-integration`; final ledger commit
+  (with matrix cleanup) pushed to both.
+- Tag `v1.0.0` unchanged at annotated tag object targeting
+  `300922a95bf6c06fef98cc9d18eb8633ba53775c`; no exe build/package, no
+  `accept:release`, no workspace/artifact deletion.
+- C: free space 15 GB (97% used) at commit; no workspace, run, source or
+  artifact data deleted.
+
+### 14.6 Pipeline verification for `fcf8ad4`
+
+- Pipeline `3210173775` on `fcf8ad4`: all required jobs GREEN:
+  `docs:check` PASS 20.0430404 s; `smoke:runner` PASS 20.4578919 s;
+  `validate:repository` PASS 41.0478667 s; `build:desktop` PASS 59.6891815 s;
+  `test:rom-free-gate` PASS 344.8356471 s. Gate log
+  `dqix-pipeline-gate-a8e78139d16f46b583b1962ed9490f0c.log`: 139 suites ran,
+  0 failures, 14 skip reports from 13 suites, `GATE-END` internal total
+  315,213 ms (15:33:03 local), `PASS: all 139 ROM-free readiness suites with
+  14 skip report(s)`. Skip reports are not passes.
+- The Scripts host-label matrix cleanup is in this final ledger commit; the
+  final ledger-only commit's pipeline result is recorded in the final report.
