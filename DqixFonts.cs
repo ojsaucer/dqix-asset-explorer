@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Imaging;
+using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -219,6 +221,288 @@ public sealed class DqixFontLibrary
     }
 }
 
+// MES font files (font.gp2 and font_lv5.gp2 members, named font*.mes or f*.mes).
+// Header, 16 bytes, proven on all 529 .mes files of the retail workspace:
+//   u16 recordBytes at 0; width at 2; height at 3; cell field at 4; byte 5 is zero;
+//   u16 glyphCount at 6; u32 keyTableOffset at 8; u32 glyphTableOffset at 12.
+// The key table holds glyphCount two-byte keys. The glyph table holds glyphCount records of
+// recordBytes bytes (width * height occupancy bits, padded to whole bytes). Bits are LSB-first,
+// continuous row by row (bit index = y * width + x). Trailing bytes after the glyph table are
+// zero padding. Files with glyphCount 0 store no keys and no glyph masks.
+// Occupancy masks only: these are not proportional advance metrics and not game colours.
+public sealed class DqixMesGlyph
+{
+    public int Index, Width, Height;
+    public string RawKeyHex = "", Key = "";
+    public bool KeyDecoded;
+    public byte[] RecordBytes;
+    public bool[] Pixels;
+    public int SetPixelCount
+    {
+        get
+        {
+            int count = 0;
+            if (Pixels != null) for (int i = 0; i < Pixels.Length; i++) if (Pixels[i]) count++;
+            return count;
+        }
+    }
+    public override string ToString()
+    {
+        string key = KeyDecoded ? Key : "(raw only)";
+        return "#" + Index.ToString(CultureInfo.InvariantCulture) + " " + RawKeyHex + " " + key
+            + " \u2014 " + SetPixelCount.ToString(CultureInfo.InvariantCulture) + "/" + (Width * Height).ToString(CultureInfo.InvariantCulture) + " px";
+    }
+}
+
+public sealed class DqixMesFont
+{
+    public string DisplayName = "";
+    public int Width, Height, CellField, RecordBytes, GlyphCount, KeyOffset, GlyphOffset, KeyTableBytes, TrailingZeroBytes, SourceLength;
+    public int UndecodableKeyCount, DuplicateKeyCount, UniqueKeyCount;
+    public readonly List<DqixMesGlyph> Glyphs = new List<DqixMesGlyph>();
+    static Encoding shiftJis;
+
+    public int DecodedKeyCount { get { return GlyphCount - UndecodableKeyCount; } }
+
+    static void Require(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+    static int U16(byte[] b, int p) { return b[p] | (b[p + 1] << 8); }
+    static int U32(byte[] b, int p) { return b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24); }
+    static Encoding ShiftJis()
+    {
+        if (shiftJis == null) shiftJis = Encoding.GetEncoding(932, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+        return shiftJis;
+    }
+
+    public static DqixMesFont Parse(byte[] data, string displayName)
+    {
+        Require(data != null, "MES refused: no bytes were supplied.");
+        Require(data.Length >= 16, "MES refused: " + data.Length.ToString(CultureInfo.InvariantCulture) + " byte(s) is too short for the 16-byte header.");
+        int recordBytes = U16(data, 0);
+        int width = data[2], height = data[3], cell = data[4];
+        Require(width >= 1 && width <= 64 && height >= 1 && height <= 64 && cell >= 1 && cell <= 64,
+            "MES refused: header dimensions " + width.ToString(CultureInfo.InvariantCulture) + "x" + height.ToString(CultureInfo.InvariantCulture)
+            + " or cell field " + cell.ToString(CultureInfo.InvariantCulture) + " are outside 1..64.");
+        Require(data[5] == 0, "MES refused: header byte 5 is " + data[5].ToString(CultureInfo.InvariantCulture) + ", expected 0.");
+        int expectedBytes = (width * height + 7) / 8;
+        Require(recordBytes == expectedBytes, "MES refused: header record size " + recordBytes.ToString(CultureInfo.InvariantCulture)
+            + " does not match " + width.ToString(CultureInfo.InvariantCulture) + "x" + height.ToString(CultureInfo.InvariantCulture)
+            + " (" + expectedBytes.ToString(CultureInfo.InvariantCulture) + " byte(s) per glyph).");
+        int count = U16(data, 6);
+        Require(count <= 4096, "MES refused: glyph count " + count.ToString(CultureInfo.InvariantCulture) + " exceeds 4096.");
+        int keyOffset = U32(data, 8), glyphOffset = U32(data, 12);
+        Require(keyOffset >= 16 && keyOffset <= data.Length, "MES refused: key table offset " + keyOffset.ToString(CultureInfo.InvariantCulture) + " is outside the file.");
+        int keyBytes = count * 2;
+        Require(keyBytes <= data.Length - keyOffset, "MES refused: key table of " + keyBytes.ToString(CultureInfo.InvariantCulture)
+            + " byte(s) at " + keyOffset.ToString(CultureInfo.InvariantCulture) + " exceeds the file.");
+        Require(glyphOffset >= keyOffset + keyBytes, "MES refused: glyph table offset " + glyphOffset.ToString(CultureInfo.InvariantCulture)
+            + " overlaps the key table ending at " + (keyOffset + keyBytes).ToString(CultureInfo.InvariantCulture) + ".");
+        long glyphBytes = (long)count * recordBytes;
+        Require(glyphBytes <= data.Length - glyphOffset, "MES refused: glyph table of " + glyphBytes.ToString(CultureInfo.InvariantCulture)
+            + " byte(s) at " + glyphOffset.ToString(CultureInfo.InvariantCulture) + " exceeds the file.");
+        int glyphEnd = glyphOffset + (int)glyphBytes;
+        for (int i = glyphEnd; i < data.Length; i++)
+            Require(data[i] == 0, "MES refused: trailing byte at " + i.ToString(CultureInfo.InvariantCulture) + " is not zero padding.");
+        DqixMesFont font = new DqixMesFont
+        {
+            DisplayName = displayName ?? "",
+            Width = width, Height = height, CellField = cell, RecordBytes = recordBytes, GlyphCount = count,
+            KeyOffset = keyOffset, GlyphOffset = glyphOffset, KeyTableBytes = keyBytes,
+            TrailingZeroBytes = data.Length - glyphEnd, SourceLength = data.Length
+        };
+        HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+        Encoding encoding = ShiftJis();
+        for (int i = 0; i < count; i++)
+        {
+            byte[] rawKey = new byte[2];
+            rawKey[0] = data[keyOffset + i * 2];
+            rawKey[1] = data[keyOffset + i * 2 + 1];
+            string hex = rawKey[0].ToString("X2", CultureInfo.InvariantCulture) + rawKey[1].ToString("X2", CultureInfo.InvariantCulture);
+            bool decoded = false;
+            string key = "";
+            try
+            {
+                key = encoding.GetString(rawKey);
+                decoded = key.Length > 0;
+            }
+            catch (DecoderFallbackException) { decoded = false; }
+            if (!decoded) { key = ""; font.UndecodableKeyCount++; }
+            if (!seen.Add(hex)) font.DuplicateKeyCount++;
+            byte[] record = new byte[recordBytes];
+            Buffer.BlockCopy(data, glyphOffset + i * recordBytes, record, 0, recordBytes);
+            DqixMesGlyph glyph = new DqixMesGlyph
+            {
+                Index = i, Width = width, Height = height, RawKeyHex = hex, Key = key, KeyDecoded = decoded,
+                RecordBytes = record, Pixels = new bool[width * height]
+            };
+            for (int bit = 0; bit < glyph.Pixels.Length; bit++)
+                glyph.Pixels[bit] = ((record[bit >> 3] >> (bit & 7)) & 1) != 0;
+            font.Glyphs.Add(glyph);
+        }
+        font.UniqueKeyCount = seen.Count;
+        return font;
+    }
+
+    public string MetricsText()
+    {
+        StringBuilder text = new StringBuilder();
+        text.Append("MES ").Append(Width.ToString(CultureInfo.InvariantCulture)).Append("x").Append(Height.ToString(CultureInfo.InvariantCulture))
+            .Append(" fixed cell; cell field ").Append(CellField.ToString(CultureInfo.InvariantCulture))
+            .Append("; ").Append(RecordBytes.ToString(CultureInfo.InvariantCulture)).Append(" record byte(s) per glyph (")
+            .Append((Width * Height).ToString(CultureInfo.InvariantCulture)).Append(" bits padded to whole bytes); ")
+            .Append(GlyphCount.ToString(CultureInfo.InvariantCulture)).Append(" glyph(s); ")
+            .Append(KeyTableBytes.ToString(CultureInfo.InvariantCulture)).Append(" key byte(s) at ").Append(KeyOffset.ToString(CultureInfo.InvariantCulture))
+            .Append("; glyph table at ").Append(GlyphOffset.ToString(CultureInfo.InvariantCulture))
+            .Append("; ").Append(TrailingZeroBytes.ToString(CultureInfo.InvariantCulture)).Append(" trailing zero byte(s); ")
+            .Append(SourceLength.ToString(CultureInfo.InvariantCulture)).Append(" bytes total. ")
+            .Append(DecodedKeyCount.ToString(CultureInfo.InvariantCulture)).Append(" key(s) decode as strict Shift-JIS; ")
+            .Append(UndecodableKeyCount.ToString(CultureInfo.InvariantCulture)).Append(" key(s) are raw-only hex; ")
+            .Append(DuplicateKeyCount.ToString(CultureInfo.InvariantCulture)).Append(" duplicate key(s). ");
+        if (GlyphCount == 0)
+            text.Append("No glyph keys or glyph masks are stored in this file; no mask is claimed.");
+        else
+            text.Append("Each glyph carries a 1-bit occupancy mask fixed at ").Append(Width.ToString(CultureInfo.InvariantCulture)).Append("x")
+                .Append(Height.ToString(CultureInfo.InvariantCulture)).Append(" from the file (")
+                .Append(GlyphCount.ToString(CultureInfo.InvariantCulture)).Append(" x ").Append(RecordBytes.ToString(CultureInfo.InvariantCulture))
+                .Append(" byte(s)); occupancy masks only \u2014 not proportional widths and NOT game colors.");
+        return text.ToString();
+    }
+
+    // White/transparent occupancy mask for one stored glyph; no PNG is written to disk.
+    public Bitmap RenderGlyph(int index)
+    {
+        if (index < 0 || index >= Glyphs.Count) throw new ArgumentOutOfRangeException("index");
+        DqixMesGlyph glyph = Glyphs[index];
+        Bitmap bitmap = new Bitmap(Width, Height, PixelFormat.Format32bppArgb);
+        for (int y = 0; y < Height; y++)
+            for (int x = 0; x < Width; x++)
+                bitmap.SetPixel(x, y, glyph.Pixels[y * Width + x] ? Color.FromArgb(255, 255, 255) : Color.FromArgb(0, 0, 0, 0));
+        return bitmap;
+    }
+}
+
+public sealed class DqixMesFontPanel : UserControl
+{
+    readonly Label heading = new Label { AutoSize = true, Name = "MesFontHeading" };
+    readonly TextBox metrics = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Name = "MesFontMetrics", TabStop = false };
+    readonly ListBox glyphList = new ListBox { Dock = DockStyle.Fill, Name = "MesGlyphs", HorizontalScrollbar = true };
+    readonly DqixPixelCanvas canvas = new DqixPixelCanvas { Dock = DockStyle.Fill, Name = "MesGlyphPreview", Zoom = 8 };
+    readonly Label glyphStatus = new Label { Dock = DockStyle.Fill, AutoSize = true, Name = "MesGlyphStatus" };
+    readonly Button close = new Button { Text = "Close MES view", AutoSize = true, Name = "CloseMesFont" };
+    DqixMesFont font;
+    string displayName = "";
+    int selectedIndex = -1;
+    bool loading;
+
+    public DqixMesFontPanel()
+    {
+        Dock = DockStyle.Fill; Name = "MesFontPanel"; Visible = false;
+        BackColor = Color.FromArgb(32, 32, 36); ForeColor = Color.FromArgb(230, 230, 230);
+        FlowLayoutPanel top = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
+        heading.Margin = new Padding(4, 8, 8, 4);
+        heading.AccessibleName = "MES font file";
+        close.Margin = new Padding(4, 4, 4, 4);
+        close.Click += delegate { Visible = false; };
+        top.Controls.Add(heading);
+        top.Controls.Add(close);
+        metrics.AccessibleName = "MES glyph metrics";
+        glyphList.AccessibleName = "MES glyph keys";
+        canvas.AccessibleName = "MES glyph occupancy preview";
+        glyphStatus.AccessibleName = "MES glyph detail";
+        TableLayoutPanel body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 38));
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 62));
+        body.Controls.Add(glyphList, 0, 0);
+        body.Controls.Add(canvas, 1, 0);
+        TableLayoutPanel layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 70));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.Controls.Add(top, 0, 0);
+        layout.Controls.Add(metrics, 0, 1);
+        layout.Controls.Add(body, 0, 2);
+        layout.Controls.Add(glyphStatus, 0, 3);
+        Controls.Add(layout);
+        glyphList.SelectedIndexChanged += delegate
+        {
+            if (loading || glyphList.SelectedIndex < 0) return;
+            ShowGlyph(glyphList.SelectedIndex);
+        };
+    }
+
+    public DqixMesFont MesFont { get { return font; } }
+    public string DisplayName { get { return displayName; } }
+    public string MetricsText { get { return metrics.Text; } }
+    public string StatusText
+    {
+        get
+        {
+            if (font == null) return "No MES font file is loaded.";
+            return metrics.Text + (String.IsNullOrEmpty(glyphStatus.Text) ? "" : " " + glyphStatus.Text);
+        }
+    }
+    public int GlyphListCount { get { return glyphList.Items.Count; } }
+    public int SelectedGlyphIndex { get { return selectedIndex; } }
+    public bool PreviewReady { get { return font != null && (font.GlyphCount == 0 || canvas.Image != null); } }
+    public DqixPixelCanvas Canvas { get { return canvas; } }
+
+    public void ShowMes(DqixMesFont parsed, string display)
+    {
+        if (parsed == null) throw new ArgumentNullException("parsed");
+        font = parsed;
+        displayName = String.IsNullOrEmpty(display) ? parsed.DisplayName : display;
+        selectedIndex = -1;
+        heading.Text = "MES font: " + displayName;
+        metrics.Text = parsed.MetricsText();
+        loading = true;
+        try
+        {
+            glyphList.BeginUpdate();
+            glyphList.Items.Clear();
+            foreach (DqixMesGlyph glyph in parsed.Glyphs) glyphList.Items.Add(glyph.ToString());
+            glyphList.EndUpdate();
+            glyphList.SelectedIndex = -1;
+        }
+        finally { loading = false; }
+        if (parsed.GlyphCount == 0)
+        {
+            canvas.SetImage(null);
+            glyphStatus.Text = "No glyph keys or glyph masks are stored in this file; no mask preview is shown.";
+        }
+        else
+        {
+            glyphList.SelectedIndex = 0;
+            ShowGlyph(0);
+        }
+        AccessibleDescription = StatusText;
+    }
+
+    public void SelectGlyph(int index)
+    {
+        if (font == null) throw new InvalidOperationException("No MES font file is loaded.");
+        if (index < 0 || index >= font.GlyphCount) throw new ArgumentOutOfRangeException("index");
+        ShowGlyph(index);
+    }
+
+    void ShowGlyph(int index)
+    {
+        if (font == null || index < 0 || index >= font.GlyphCount) return;
+        selectedIndex = index;
+        loading = true;
+        try { if (glyphList.SelectedIndex != index) glyphList.SelectedIndex = index; }
+        finally { loading = false; }
+        DqixMesGlyph glyph = font.Glyphs[index];
+        canvas.SetImage(font.RenderGlyph(index));
+        string key = glyph.KeyDecoded ? "\"" + glyph.Key + "\"" : "raw key " + glyph.RawKeyHex + " (not strict Shift-JIS)";
+        glyphStatus.Text = "Glyph " + index.ToString(CultureInfo.InvariantCulture) + ": key " + glyph.RawKeyHex + " / " + key
+            + "; fixed " + font.Width.ToString(CultureInfo.InvariantCulture) + "x" + font.Height.ToString(CultureInfo.InvariantCulture)
+            + " cell; " + glyph.SetPixelCount.ToString(CultureInfo.InvariantCulture) + " set pixel(s) from "
+            + font.RecordBytes.ToString(CultureInfo.InvariantCulture) + " stored byte(s). Occupancy mask only \u2014 NOT game colors and no proportional width is claimed.";
+        AccessibleDescription = StatusText;
+    }
+}
+
 public sealed class DqixFontBrowser : UserControl
 {
     public readonly DqixFontLibrary Library;
@@ -232,6 +516,7 @@ public sealed class DqixFontBrowser : UserControl
     private readonly TextBox details = new TextBox { Name = "FontDetails", Dock = DockStyle.Bottom, Height = 180, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, Visible = false };
     private readonly Label status = new Label { Dock = DockStyle.Top, AutoSize = true, Name = "FontStatus" };
     private readonly Label confidence = new Label { AutoSize = true, Name = "FontConfidence" };
+    private readonly DqixMesFontPanel mesPanel = new DqixMesFontPanel();
     // The optional package is absent from the public bundle. In that case the section still has
     // to open, explain why it is empty, and leave every other section functional.
     private readonly Label unavailable = new Label { Dock = DockStyle.Fill, Name = "FontUnavailable", TextAlign = ContentAlignment.MiddleCenter, Padding = new Padding(24), Visible = false };
@@ -253,7 +538,7 @@ public sealed class DqixFontBrowser : UserControl
         return "GlyphGrid=" + (grid != null) + " Zoom=" + (canvas != null) + " Bank=" + (bank != null) +
             " GlyphDetails=" + (details != null) + " Confidence=" + (confidence != null) +
             " ExportSingle=ExportFontPreview ExportBatch=ExportFonts; Banks=" + bank.Items.Count +
-            " Available=" + FontsAvailable;
+            " Available=" + FontsAvailable + " MESPanel=" + (mesPanel != null) + " MESGlyphList=" + (mesPanel != null && mesPanel.Controls.Find("MesGlyphs", true).Length > 0);
     }
     public static readonly string[] RequiredFontControls = new string[]
     {
@@ -277,6 +562,34 @@ public sealed class DqixFontBrowser : UserControl
     public DqixPixelCanvas Canvas { get { return canvas; } }
     public string StatusText { get { return status.Text; } }
     public string DetailsText { get { return details.Text; } }
+    public DqixMesFontPanel MesPanel { get { return mesPanel; } }
+    public bool MesLoaded { get { return mesPanel.MesFont != null; } }
+    public DqixMesFont MesFont { get { return mesPanel.MesFont; } }
+    public string MesDisplay { get { return mesPanel.DisplayName; } }
+    public string MesMetricText { get { return mesPanel.MetricsText; } }
+    public string MesStatusText { get { return mesPanel.StatusText; } }
+    public int MesGlyphCount { get { return mesPanel.GlyphListCount; } }
+    public int MesSelectedGlyphIndex { get { return mesPanel.SelectedGlyphIndex; } }
+    public bool MesPreviewReady { get { return mesPanel.PreviewReady; } }
+    public DqixPixelCanvas MesCanvas { get { return mesPanel.Canvas; } }
+    public string OpenMes(byte[] data, string display)
+    {
+        DqixMesFont parsed = DqixMesFont.Parse(data, display);
+        mesPanel.ShowMes(parsed, display);
+        mesPanel.Visible = true;
+        mesPanel.BringToFront();
+        LastError = null;
+        PreviewReady = true;
+        confidence.Text = "MES file metrics: fixed " + parsed.Width + "x" + parsed.Height + " cell; " + parsed.GlyphCount
+            + " glyph(s); raw keys are kept, and only keys that decode as strict Shift-JIS show text.";
+        status.Text = mesPanel.StatusText;
+        return mesPanel.StatusText;
+    }
+    public void SelectMesGlyph(int index)
+    {
+        mesPanel.SelectGlyph(index);
+        status.Text = mesPanel.StatusText;
+    }
     public DqixFontBrowser(string workspace, DqixViewerLibrary textures)
         : this(workspace, textures, null) { }
     public DqixFontBrowser(string workspace, DqixViewerLibrary textures, string expectedManifestSHA256)
@@ -329,7 +642,7 @@ public sealed class DqixFontBrowser : UserControl
         unavailableTools.Add(bank); unavailableTools.Add(zoom); unavailableTools.Add(export); unavailableTools.Add(clear);
         unavailableTools.Add(exportPreview); unavailableTools.Add(entries); unavailableTools.Add(grid); unavailableTools.Add(confidence);
         split.Panel2.Controls.Add(unavailable);
-        split.Panel1.Controls.Add(entries); split.Panel1.Controls.Add(grid); split.Panel2.Controls.Add(canvas); split.Panel2.Controls.Add(details); split.Panel2.Controls.Add(status);
+        split.Panel1.Controls.Add(entries); split.Panel1.Controls.Add(grid); split.Panel2.Controls.Add(mesPanel); split.Panel2.Controls.Add(canvas); split.Panel2.Controls.Add(details); split.Panel2.Controls.Add(status);
         Controls.Add(split); Controls.Add(tools);
         entries.SelectedIndexChanged += delegate { if (!filtering && entries.SelectedItem != null) Inspect(((DqixFontEntry)entries.SelectedItem).Id); };
         // A plain ListBox has no built-in check state, so DrawEntry paints the pick box and it is
@@ -367,6 +680,7 @@ public sealed class DqixFontBrowser : UserControl
         unavailable.Text = UnavailableReason + Environment.NewLine + Environment.NewLine
             + "Font inspection and export are disabled in this section only.";
         unavailable.Visible = true;
+        if (mesPanel != null) mesPanel.Visible = false;
         canvas.Visible = false; details.Visible = false; entries.Visible = false; grid.Visible = false;
         for (int i = 0; i < unavailableTools.Count; i++) unavailableTools[i].Enabled = false;
         LastError = UnavailableReason;
@@ -444,6 +758,7 @@ public sealed class DqixFontBrowser : UserControl
         if (FontsAvailable && Library != null && Library.ById.TryGetValue(id, out shown) && shown != null)
             confidence.Text = "Mapping confidence: " + ConfidenceOf(shown);
         else confidence.Text = "Mapping confidence: not recorded for this entry";
+        if (mesPanel != null) mesPanel.Visible = false;
         Run(delegate {
             canvas.SetImage(null); PreviewReady = false;
             DqixFontEntry entry = Library.ById[id]; CurrentEntryId = id;
