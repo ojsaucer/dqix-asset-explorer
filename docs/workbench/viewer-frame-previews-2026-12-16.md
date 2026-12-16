@@ -93,29 +93,21 @@ Real-data scan (`a2-sprite-probe.ps1`, `a2-sprite-pkg3.ps1`):
 
 ## 4. Texture inventory join: 1,495 inventory rows vs 2,226 catalog rows
 
-Per-row join written to `docs/workbench/texture-inventory-join-2026-12-16.csv` (1,495 rows,
-306,125 bytes, SHA-256 `D31938FCB86380635A9C4CCFD9E1B3168E9B2AA3D1018496BE0EABBF6DF0C864`). Join
-key: SHA-256 of the inventory row against `TEXTURE_EXPORT/files.csv` rows with extension `.nsbtx`.
+Per-row join is in `docs/workbench/texture-inventory-join-2026-12-16.csv` (1,495 rows, 311,540 bytes, SHA-256 `657729873a981baf3f7a8f22cebac7d774bba69c6bdfd49f31d8953d903a759a`). Join key: SHA-256 of the inventory row against `TEXTURE_EXPORT/files.csv` rows with extension `.nsbtx`. `catalog_decoded_ids` is now populated for 737 inventory rows (769 links to 734 derived rows).
 
-Counts:
-- Inventory category `texture`: **1,495 rows, 1,340 distinct SHA-256** (155 rows share content
-  with another occurrence). Every inventory row matches at least one catalog source row.
+Exact counts:
+- Inventory category `texture`: **1,495 rows, 1,340 distinct SHA-256** (40 hashes repeat across 155 duplicate-content occurrences). Every inventory row matches at least one catalog source row by SHA-256.
 - Catalog `.nsbtx` rows: **2,226 rows, 2,059 distinct SHA-256**:
-  - **1,492 source rows** = 734 `compressed-expanded` (LZ10-wrapped source retained) + 758
-    `nitro-input` plain source files;
-  - **734 derived rows** = `... > decoded.nsbtx` plain `nitro-input` rows produced by decoding the
-    734 packed sources. These 734 are exactly the catalog rows whose SHA-256 does not match any
-    inventory row, and all 734 have ` > decoded.nsbtx` in `Source`.
-- The 1,495 inventory rows join to all 1,492 catalog source rows; the 3-row difference is three
-  duplicate-content occurrences in the inventory that share a SHA-256 with one catalog source row:
-  | SHA-256 | inventory occurrences | catalog source |
-  | --- | --- | --- |
-  | `029e67553bd7fc528d0e5c85280e62baed495819b443f8547733c6cb40659639` | `B07M07.ambl!B07M07T1.nsbtx`, `X04M25.ambl!B07M07T1.nsbtx` | one row |
-  | `222832511ae69f60c619d5c94d16fe3a7957fa0e0a8a847d638092840f6b34c8` | `B06M03.ambl!B06M03T1.nsbtx`, `C04M10.ambl!B06M03T1.nsbtx` | one row |
-  | `f4c1b8b69682d15d868e59f98bfe75a148309f2f1966d787a3f5d3ff308f1a55` | `S07.ambl!S07M00T1.nsbtx`, `S07M07.ambl!S07M00T1.nsbtx` | one row |
-  Thus 1,492 + 3 = 1,495 inventory rows. The two populations are not competing counts:
-  1,495 is source-occurrence rows in the inventory, 2,226 is the catalog's 1,492 source files plus
-  its 734 decoded derived files.
+  - **1,492 source rows** = 734 `compressed-expanded` (LZ10-wrapped source retained) + 758 `nitro-input` plain source files; 1,340 distinct SHA-256.
+  - **734 derived rows** = `... > decoded.nsbtx` plain `nitro-input` rows with `Parent` = compressed source Id; 719 distinct SHA-256. Every compressed source has exactly one derived child.
+- Exact join: **5,545 inventory-to-source row pairs; 1,492 distinct source rows matched; 0 unmatched inventory rows; 0 unmatched source rows; 0 derived rows without a source parent**. There are 189 inventory rows with 2 or more source matches. The 1,495 inventory rows vs 1,492 source rows is a 3-row difference at equal 1,340 distinct SHA-256; it is not only three duplicate-content occurrences (155 inventory rows are duplicate-content occurrences and 40 hashes repeat). The join CSV and manifest carry all pairs.
+- 2,226 catalog rows are 1,492 source rows + 734 derived rows. They are not competing counts with the 1,495 inventory rows.
+
+Per-row texture export manifest (v1/23): `docs/workbench/export-texture-full-manifest-2026-12-16.tsv` (1,495 data rows, 507,058 bytes, SHA-256 `0297b216b40cc205d0eaa3ecce123c580867a9114d66a4f520e4c6c98f0fea68`; tab-separated). Result: **1,495/1,495 inventory rows pass, 0 refused; row-sum 23,585 PNG, 29,155,522 bytes**. Row `sha256` is the SHA-256 of sorted UTF-8 lines `textureName<TAB>width<TAB>height<TAB>pngBytes<TAB>pngSHA256\n`; `width,height` are the first PNG dimensions for that bank. `export_kind` is `source` or `derived`; `export_file` is the workspace-relative path with `/`.
+
+Catalog accounting from the same manifest: **1,492/1,492 source rows pass** (23,452 PNG, 28,995,513 B) + **734/734 derived rows pass** (22,694 PNG, 28,594,775 B) = **2,226/2,226 catalog rows pass, 0 refused, 46,146 PNG, 57,590,288 B**. This reproduces the 2026-12-11 catalog run. Unique decoded files: 1,340 (719 derived + 621 plain source), all pass, 22,843 PNG, 28,425,372 B, wall 219,027 ms with 8 threads; duplicate-content rows reuse the existing hash.
+
+Method: existing `DqixNsbtx.Read` / `AttachMissing` and `DqixNsbmdExport.WritePng`; no new decoder. The 734 packed sources use the prepared workspace's existing derived `decoded.nsbtx` child row. Direct `AttachMissing` on packed source bytes fails before payload use (`TEX0 at 20 declares 1409286144 bytes, past 17269`), because existing code reads the packed bytes as `TEX0`. The derived row avoids that with no code change.
 
 ## 5. No-viewer family moved: event-script SB2 reader (736 rows)
 
@@ -135,6 +127,8 @@ including nested containers and loose `.stb` files:
   `inevent.pac!inevent.stb`; the workspace archive reader reaches the PAC member and parses it
   (735 + 1). Viewer/panel routing for this family is still a `v1/06` main-window handoff; this is a
   proved reader, not a claimed UI panel.
+
+Update (v1/18-v1/19): `DqixEventScriptPreviewPanel` uses the proved three-word instruction shape and parses all 736 rows with 0 refused; `scenario/title_gyalel.stb` parses (21 instructions, 1 section). The 735/736 probe above is an earlier reader version and is superseded. Full-row export later passed 736/736 rows (735 distinct PNG SHA-256, 35,687,618 B); see `viewer-coverage-audit-2026-12-16.md` and `export-full-row-manifest-2026-12-16.tsv`.
 
 No-viewer families still without a viewer after this branch (inventory rows): unknown 1,111,
 script 1,068, battle-action 1,011, event-script 736 (reader added, panel not wired), data-table
@@ -163,5 +157,5 @@ unreferenced 7,463 remains an inventory gap, not an asset family.
   refresh are pending `v1/06`.
 - AnimationsPage probe covers 5 real clips; 15,065 animation rows are not all frame-rendered, and
   clips in a directory with multiple models and no same-stem model fall back to the channel graph.
-- Event-script reader parses 735/736; title_gyalel.stb is refused with its exact boundary reason.
+- Event-script preview/export parses 736/736 rows, 0 refused; `title_gyalel.stb` parses (21 instructions); the old 735/736 figure from the earlier reader is superseded.
 - No visual GUI inspection was done, so layout/theming of the new Animations controls is unverified.
