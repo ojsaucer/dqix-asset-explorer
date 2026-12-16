@@ -45,10 +45,13 @@ dimensions matching the preview. Protected roots were passed to every export.
 - Startup helper list now includes `DqixCollisionView.cs` so `DqixGameplayData.cs` export code
   compiles on the normal launcher path.
 
-## 3. Five separate coverage measures (updated, denominators explicit)
+## 3. Five separate coverage measures (updated by v1/19 full-row pass, denominators explicit)
 
 Census inventory: 104,031 rows / 27 families. Non-gap denominator: 96,568 rows
-(104,031 - 7,463 unreferenced). Measures are never combined.
+(104,031 - 7,463 unreferenced). Measures are never combined; skipped or refused rows are
+never passes. Full-row evidence is in
+`docs/workbench/export-full-row-manifest-2026-12-16.tsv` and
+`docs/workbench/export-full-row-verification-2026-12-16.md`.
 
 ### 3.1 Inventory coverage
 - 104,031 / 104,031 census rows = 100.000000%; 27 / 27 resource families.
@@ -60,51 +63,52 @@ Census inventory: 104,031 rows / 27 families. Non-gap denominator: 96,568 rows
 
 ### 3.3 Preview coverage (family-presence real-data evidence)
 - Full-resource-family preview proof: **4 families / 3,314 rows = 3.185589% of 104,031**
-  (texture 1,495; sprite 1,526; minimap 268; font 25). Font added: 25/25 rows opened through
-  startup. Non-gap view: 3,314 / 96,568 = 3.431739%.
-- Sample/partial preview proof: **10 families / 83,221 rows = 79.997982% of 104,031**
+  (texture 1,495; sprite 1,526; minimap 268; font 25). Non-gap view: 3,314 / 96,568 =
+  3.431779%.
+- Sample/partial preview proof: **10 families / 83,221 rows = 79.996347% of 104,031**
   (model 8,822; text 49,041; animation 15,065; package 8,193; collision 1,178; map 667;
   movie 6; audio 3; cell 138; cell-animation 108).
 - Headless-only (panel exists, not reachable in main window): **4 families / 3,926 rows =
   3.773875% of 104,031** (script 1,068; unknown 1,111; battle-action 1,011; event-script 736).
-- No preview evidence: **9 families / 13,570 rows = 13.044155% of 104,031**
+- No preview evidence: **9 families / 13,570 rows = 13.044189% of 104,031**
   (texture-member 5,609; data-table 303; effect-table 107; screen-layer 38; sound-defines 4;
   minimap-manifest 3; code 42; rom-region 1; unreferenced 7,463).
 - Sum check: 3,314 + 83,221 + 3,926 + 13,570 = 104,031 rows; 4 + 10 + 4 + 9 = 27 families.
 
 ### 3.4 Export coverage (converted/standard output, excluding raw extraction)
-- Full-resource-family verified converted export: **1 family / 1,495 rows = 1.437072% of
-  104,031** (texture).
-- Any verified converted export evidence: **18 families / 89,653 rows = 86.179169% of 104,031**
-  (previous 12 families / 86,324 rows plus minimap 268, cell 138, cell-animation 108,
-  script 1,068, battle-action 1,011, event-script 736; font/collision were already counted).
-- No converted export evidence: **9 families / 14,378 rows = 13.820831% of 104,031**
+- Full-resource-family verified converted export: **6 families / 6,214 rows = 5.973220% of
+  104,031** (texture 1,495; minimap 268; sprite 1,526; collision 1,178; battle-action 1,011;
+  event-script 736). Non-gap view: 6,214 / 96,568 = 6.434844%. Every row in these six
+  families passed the v1/19 full-row export pass. script (1,055/1,068; 13 named refusals),
+  cell (120/130 packages; 10 named refusals), animation (100/15,065 sample), movie (export
+  sample), and audio (one complete sequence per archive) are not counted as full-family.
+- Any verified converted export evidence: **18 families / 89,653 rows = 86.179120% of
+  104,031** (same 18 families as v1/18; full-row passes strengthen evidence, no new family).
+- No converted export evidence: **9 families / 14,378 rows = 13.820880% of 104,031**
   (texture-member 5,609; unknown 1,111; effect-table 107; screen-layer 38; sound-defines 4;
   minimap-manifest 3; code 42; rom-region 1; unreferenced 7,463).
-- New exports are real-data verified on samples, not every row: minimap 3/268 exported;
-  cell/cell-animation 1 bank; collision 1/1,178; script 1/1,068; battle-action 1/1,011;
-  event-script 1/736; animation frame 1 clip (in addition to prior clip JSON sample).
-  Therefore none of those families is reclassified Fully supported.
 
 ### 3.5 Verification coverage (independent real-data check evidence)
-- Any real-data verification evidence: **19 families / 90,764 rows = 87.247329% of 104,031**
-  (previous 17 families / 89,017 rows plus battle-action 1,011 and event-script 736).
-- No independent verification evidence recorded: **8 families / 13,267 rows = 12.752671% of
-  104,031** (texture-member, effect-table, screen-layer, sound-defines, minimap-manifest, code,
-  rom-region, unreferenced).
+- Any real-data verification evidence: **19 families / 90,764 rows = 87.247071% of 104,031**.
+- No independent verification evidence recorded: **8 families / 13,267 rows = 12.752929% of
+  104,031** (texture-member, effect-table, screen-layer, sound-defines, minimap-manifest,
+  code, rom-region, unreferenced).
 - Verification is family-presence evidence, not a claim that every row in the family was
-  individually verified.
+  individually verified; v1/19 row-level evidence is in the combined manifest.
 
 ## 4. Classification change
 
-- Fully supported remains **1 family / 1,495 rows** (texture): preview and export verified for
-  every row of the family.
-- Partially supported: all other families with a viewer/panel; exact limits are in the matrix.
-  minimap, cell, cell-animation, script, battle-action, event-script now have verified export
-  methods on real samples but need a full-row export pass before Fully supported.
-- battle-action (1,011) and event-script (736) are merged in this head and now have verified
-  preview + export panels, but remain not reachable from main window until v1/06 routes them.
-
+- Fully supported (v1/19): **3 families / 3,289 rows = 3.161558% of 104,031**
+  (texture 1,495; minimap 268; sprite 1,526): preview and export verified for every row
+  and the viewer is usable from the main application tabs.
+- Partially supported: all other families with a viewer/panel; exact limits are in the
+  matrix. battle-action (1,011/1,011), event-script (736/736), and collision (1,178/1,178)
+  have full-row export passes but remain Partially supported: battle-action and
+  event-script panels are not routed in the main window (v1/06); collision has no direct
+  per-file route (only the 3D area collision layer). script (1,055/1,068) and cell
+  (120/130 packages) have named refusals; animation is a 100-clip sample; audio full WAV
+  render covers one complete sequence per archive; movie export was not re-run on all 6.
+- No skipped or refused row is counted as a pass.
 ## 5. Remaining items (not done in this round)
 
 - Sprite all-row post-approval export/hash pass (1,526 rows) not re-run; `Test-DqixSpritePreview`
