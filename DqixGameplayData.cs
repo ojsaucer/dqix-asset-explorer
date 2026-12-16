@@ -642,47 +642,160 @@ public static class DqixGameplayData
     }
 }
 
-// Text preview reader for the event-script family (SB2 `.stb` banks). The header fields and the
-// instruction shape are the ones proved by tests/readers/event/DqixEventScript.cs on the retail
-// census; this is the runtime copy so the viewer path can name the shape and instruction counts
-// instead of showing an opaque refusal. Entry data and string arguments stay unread: the entry
-// layout and string pool are not proved.
+public sealed class DqixEventScriptInstructionView
+{
+    public int Index, SectionIndex, SectionId, Offset, CodeOffset, Opcode;
+    public uint Arg1, Arg2;
+    public string Mnemonic;
+    public string Operands;
+    public string LineText;
+    public int ExtraValueCount;
+    public uint[] ExtraValues;
+    public long StringOffset;
+    public bool StringResolved;
+    public string StringValue;
+}
+
+// Preview reader for the event-script family (SB2 `.stb` banks). The container header comes from
+// tests/readers/event/DqixEventScript.cs; the code walk uses the three-word instruction shape
+// proved on all 736 files by tests/readers/opcodes/DqixOpcodeNames.cs and
+// docs/workbench/opcode-names-2026-12-11.md: opcode word, two operand words, and for 0x15 a count
+// in Arg2 followed by that many raw words. String constants (0x03 type 3) are resolved at
+// data_offset + Arg2 when the bytes are NUL-terminated. Opcode meanings use only the 23 names
+// validated in that report; 0x12 stays numeric. Section headers and non-string constants stay raw.
 public sealed class DqixEventScriptPreview
 {
     public string Status = "refused";
     public string Reason = "";
+    public string SourceName = "";
+    public string SourceSHA256 = "";
     public string Shape = "";
     public int Size, TableCount, EntryOffset, DataOffset, ReservedNonZero;
     public int Instructions, Opcodes, Args, StringRefs, NullRefs, TypeBad, Unresolved, EntryBytes;
+    public int Sections, NamedOpcodes, RawOpcodes, Calls, Jumps, Compares, Invokes, EngineValues, Labels, WaitFrames;
+    public int StringsResolved, StringsUnresolved, InvalidInstructions, MissingReturns;
     public List<string> Lines = new List<string>();
+    public List<DqixEventScriptInstructionView> Code = new List<DqixEventScriptInstructionView>();
+
+    sealed class SectionInfo { public int Id, Offset; }
 
     public string Describe()
     {
         if (Status != "ok") return "SB2 script refused: " + Reason;
-        string text = "SB2 script: " + Shape + ", " + Instructions + " instruction(s), " + Opcodes + " distinct opcode(s), "
-            + Args + " argument(s), " + TableCount + " table(s), " + EntryBytes + " entry byte(s)";
-        if (TypeBad > 0) text += ", " + TypeBad + " type-bad";
-        if (Unresolved > 0) text += ", " + Unresolved + " unresolved string reference(s)";
-        return text + ". Entry layout and string pool are not proved.";
+        string text = "SB2 script: " + Sections + " section(s), " + Instructions + " instruction(s), " + Opcodes
+            + " distinct opcode(s) (" + NamedOpcodes + " named, " + RawOpcodes + " raw), " + Args + " argument word(s), "
+            + StringRefs + " string constant(s) resolved " + StringsResolved + " / unresolved " + StringsUnresolved
+            + ", " + Invokes + " engine call(s) with " + EngineValues + " value word(s), " + Calls + " routine call(s), "
+            + Jumps + " jump(s), " + Compares + " compare(s).";
+        if (Unresolved > 0) text += " " + Unresolved + " unresolved string offset(s).";
+        return text + " Header/entry region stays raw; 0x12 stays unnamed.";
     }
 
     static void Need(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
-    static int N16(byte[] b, int p) { Need(p >= 0 && p <= b.Length - 2, "u16 out of range."); return b[p] | b[p + 1] << 8; }
     static uint G32(byte[] b, int p)
     {
         Need(p >= 0 && p <= b.Length - 4, "u32 out of range.");
         return (uint)(b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24);
     }
-    static int I32(byte[] b, int p) { return unchecked((int)G32(b, p)); }
+
+    static string EventOpcodeName(int op)
+    {
+        switch (op)
+        {
+            case 0x01: return "push_variable";
+            case 0x02: return "push_variable_reference";
+            case 0x03: return "push_constant";
+            case 0x04: return "drop";
+            case 0x05: return "store";
+            case 0x06: return "add";
+            case 0x07: return "subtract";
+            case 0x08: return "multiply";
+            case 0x09: return "divide";
+            case 0x0B: return "negate";
+            case 0x0E: return "compare";
+            case 0x0F: return "return";
+            case 0x10: return "jump";
+            case 0x11: return "jump_if_truth";
+            // 0x12 is a jump-shaped operand check, but its name is INFERRED in the source and is
+            // deliberately left as a raw hex opcode in the preview.
+            case 0x13: return "call_routine";
+            case 0x14: return "drop_string";
+            case 0x15: return "invoke_engine_function";
+            case 0x16: return "label";
+            case 0x17: return "wait_frame";
+            case 0x19: return "or";
+            case 0x1A: return "not";
+            case 0x1D: return "sine";
+            case 0x1E: return "cosine";
+            default: return "";
+        }
+    }
+
+    static bool ValidateOp(int op, uint a1, uint a2, int codeBase, int start, int end, int length)
+    {
+        switch (op)
+        {
+            case 0x03: return a1 >= 1 && a1 <= 3;
+            case 0x0E: return a1 >= 40 && a1 <= 45;
+            case 0x10: case 0x11: case 0x12:
+                { long t = codeBase + (long)a1; return t >= start && t < end && (t - codeBase) % 4 == 0; }
+            case 0x13:
+                { long t = codeBase + (long)a1; return t >= codeBase && t <= length - 4 && (t - codeBase) % 4 == 0; }
+            case 0x14: return a1 < (uint)length;
+            case 0x15: return a2 <= 32;
+            default: return op >= 0x01 && op <= 0x1E;
+        }
+    }
+
+    static bool TryReadString(byte[] b, long startAt, out string text)
+    {
+        text = "";
+        if (startAt < 0 || startAt >= b.Length) return false;
+        int start = (int)startAt, end = start;
+        while (end < b.Length && b[end] != 0) end++;
+        if (end >= b.Length) return false;
+        StringBuilder sb = new StringBuilder();
+        int shown = 0;
+        for (int i = start; i < end; i++)
+        {
+            if (shown >= 120) { sb.Append("..."); break; }
+            byte v = b[i];
+            if (v == '\\') sb.Append("\\\\");
+            else if (v == '"') sb.Append("\\\"");
+            else if (v == '\n') sb.Append("\\n");
+            else if (v == '\r') sb.Append("\\r");
+            else if (v == '\t') sb.Append("\\t");
+            else if (v >= 0x20 && v <= 0x7E) sb.Append((char)v);
+            else sb.Append("\\x").Append(v.ToString("x2", CultureInfo.InvariantCulture));
+            shown++;
+        }
+        text = sb.ToString();
+        return true;
+    }
+
+    static string JoinWords(uint[] values)
+    {
+        if (values == null || values.Length == 0) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (i > 0) sb.Append(' ');
+            sb.Append(values[i].ToString(CultureInfo.InvariantCulture));
+        }
+        return sb.ToString();
+    }
 
     public static DqixEventScriptPreview Read(byte[] bytes, string path)
     {
         DqixEventScriptPreview row = new DqixEventScriptPreview();
+        row.SourceName = path ?? String.Empty;
         try
         {
             byte[] b = bytes;
             if (b == null) throw new InvalidDataException("empty member");
             row.Size = b.Length;
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+                row.SourceSHA256 = BitConverter.ToString(sha.ComputeHash(b)).Replace("-", "").ToLowerInvariant();
             Need(b.Length >= 0x40, "file is smaller than the 0x40 header");
             Need(b[0] == (byte)'S' && b[1] == (byte)'B' && b[2] == (byte)'2' && b[3] == 0, "wrong magic");
             int entryOffset = (int)G32(b, 4), dataOffset = (int)G32(b, 8), headerSize = (int)G32(b, 12), count = (int)G32(b, 16);
@@ -694,87 +807,344 @@ public sealed class DqixEventScriptPreview
             for (int i = 0x14; i < 0x40; i++) if (b[i] != 0) reserved++;
             row.ReservedNonZero = reserved;
             HashSet<int> ids = new HashSet<int>();
+            List<SectionInfo> sections = new List<SectionInfo>();
             for (int i = 0; i < count; i++)
             {
                 int id = (int)G32(b, 0x40 + 8 * i), offset = (int)G32(b, 0x44 + 8 * i);
                 Need(ids.Add(id), "duplicate table id " + id);
                 Need(offset % 4 == 0, "table offset 0x" + offset.ToString("x") + " is not 4-byte aligned");
-                Need(offset >= entryOffset && offset < b.Length, "table offset 0x" + offset.ToString("x") + " is outside the entry region");
+                Need(offset >= dataOffset && offset <= b.Length - 4, "table offset 0x" + offset.ToString("x") + " is outside the file");
+                SectionInfo info = new SectionInfo(); info.Id = id; info.Offset = offset;
+                sections.Add(info);
             }
+            sections.Sort(delegate (SectionInfo left, SectionInfo right) { return left.Offset.CompareTo(right.Offset); });
+            row.Shape = "section-code-3word";
+            row.Sections = sections.Count;
+            row.EntryBytes = 0;
             Dictionary<int, int> opcodes = new Dictionary<int, int>();
-            if (entryOffset > dataOffset && entryOffset <= b.Length)
+            HashSet<int> namedSet = new HashSet<int>(), rawSet = new HashSet<int>();
+            int codeBase = dataOffset;
+            int index = 0;
+            for (int s = 0; s < sections.Count; s++)
             {
-                row.Shape = "code-then-entries";
-                row.EntryBytes = b.Length - entryOffset;
-                int pos = dataOffset;
-                while (pos < entryOffset)
+                SectionInfo sec = sections[s];
+                int start = sec.Offset;
+                int end = s + 1 < sections.Count ? sections[s + 1].Offset : b.Length;
+                int at = start + 0x38;
+                Need(at <= end, "routine header of section " + sec.Id + " at 0x" + start.ToString("x") + " is past its end");
+                Need(at % 4 == 0, "routine start 0x" + at.ToString("x") + " is not 4-byte aligned");
+                int words = (end - at) / 4;
+                int iword = 0;
+                bool returned = false;
+                while (iword < words)
                 {
-                    Need(pos + 4 <= entryOffset, "instruction header crosses entry_offset at 0x" + pos.ToString("x"));
-                    int opcode = N16(b, pos), numArgs = b[pos + 2];
-                    Need(numArgs <= 32, "opcode 0x" + opcode.ToString("x4") + " claims " + numArgs + " arguments at 0x" + pos.ToString("x"));
-                    int head = 3 + (numArgs + 3) / 4;
-                    head += (4 - (head % 4)) % 4;
-                    Need(pos + head + 4 * numArgs <= entryOffset, "arguments cross entry_offset at 0x" + pos.ToString("x"));
-                    CountOne(b, pos, opcode, numArgs, head, opcodes, row);
-                    pos += head + 4 * numArgs;
+                    Need(iword + 3 <= words, "instruction header at 0x" + (at + iword * 4).ToString("x") + " crosses section " + sec.Id + " end");
+                    int p = at + iword * 4;
+                    uint opWord = G32(b, p), a1 = G32(b, p + 4), a2 = G32(b, p + 8);
+                    Need((opWord & 0xFFFF0000u) == 0, "opcode word has nonzero high bits at 0x" + p.ToString("x"));
+                    int op = (int)(opWord & 0xFFFF);
+                    string mnemonic = EventOpcodeName(op);
+                    if (String.IsNullOrEmpty(mnemonic)) mnemonic = "op_0x" + op.ToString("x4", CultureInfo.InvariantCulture);
+                    Need(ValidateOp(op, a1, a2, codeBase, start, end, b.Length), "opcode 0x" + op.ToString("x4", CultureInfo.InvariantCulture) + " failed its operand check at 0x" + p.ToString("x"));
+                    int extra = (op == 0x15 && a2 > 0 && a2 < 32) ? (int)a2 : 0;
+                    Need(iword + 3 + extra <= words, "opcode 0x" + op.ToString("x4", CultureInfo.InvariantCulture) + " value words cross section " + sec.Id + " end");
+                    DqixEventScriptInstructionView view = new DqixEventScriptInstructionView();
+                    view.Index = index;
+                    view.SectionIndex = s;
+                    view.SectionId = sec.Id;
+                    view.Offset = p;
+                    view.CodeOffset = p - codeBase;
+                    view.Opcode = op;
+                    view.Arg1 = a1;
+                    view.Arg2 = a2;
+                    view.Mnemonic = mnemonic;
+                    view.ExtraValueCount = extra;
+                    view.ExtraValues = new uint[extra];
+                    for (int e = 0; e < extra; e++) view.ExtraValues[e] = G32(b, p + 12 + e * 4);
+                    string operands = "";
+                    if (op == 0x03)
+                    {
+                        view.StringOffset = -1;
+                        if (a1 == 1) operands = "int " + a2.ToString(CultureInfo.InvariantCulture);
+                        else if (a1 == 2)
+                        {
+                            float f = BitConverter.ToSingle(BitConverter.GetBytes(a2), 0);
+                            operands = "float " + f.ToString("0.0######", CultureInfo.InvariantCulture);
+                        }
+                        else
+                        {
+                            long st = codeBase + (long)a2;
+                            view.StringOffset = st;
+                            string text;
+                            if (TryReadString(b, st, out text))
+                            {
+                                view.StringResolved = true;
+                                view.StringValue = text;
+                                row.StringsResolved++;
+                                operands = "string \"" + text + "\"";
+                            }
+                            else
+                            {
+                                row.StringsUnresolved++;
+                                operands = "string @+0x" + a2.ToString("x", CultureInfo.InvariantCulture) + " (unresolved)";
+                            }
+                            row.StringRefs++;
+                        }
+                    }
+                    else if (op == 0x15)
+                    {
+                        row.Invokes++;
+                        row.EngineValues += extra;
+                        operands = "a1=" + a1.ToString(CultureInfo.InvariantCulture) + " a2=" + a2.ToString(CultureInfo.InvariantCulture);
+                        if (extra > 0) operands += " values=[" + JoinWords(view.ExtraValues) + "]";
+                    }
+                    else if (op == 0x10 || op == 0x11 || op == 0x12 || op == 0x13)
+                    {
+                        if (op == 0x13) row.Calls++; else row.Jumps++;
+                        long target = codeBase + (long)a1;
+                        operands = "target 0x" + target.ToString("x", CultureInfo.InvariantCulture);
+                        if (a2 != 0) operands += " a2=" + a2.ToString(CultureInfo.InvariantCulture);
+                    }
+                    else if (op == 0x0E)
+                    {
+                        row.Compares++;
+                        operands = "cmp=" + a1.ToString(CultureInfo.InvariantCulture);
+                        if (a2 != 0) operands += " a2=" + a2.ToString(CultureInfo.InvariantCulture);
+                    }
+                    else if (op == 0x16) row.Labels++;
+                    else if (op == 0x17) row.WaitFrames++;
+                    if (String.IsNullOrEmpty(operands) && op != 0x03 && op != 0x15 && op != 0x10 && op != 0x11 && op != 0x12 && op != 0x13 && op != 0x0E)
+                    {
+                        if (a1 != 0 || a2 != 0) operands = "a1=" + a1.ToString(CultureInfo.InvariantCulture) + " a2=" + a2.ToString(CultureInfo.InvariantCulture);
+                    }
+                    view.Operands = operands;
+                    view.LineText = "S" + sec.Id.ToString(CultureInfo.InvariantCulture) + " 0x" + p.ToString("x", CultureInfo.InvariantCulture)
+                        + "  " + view.Mnemonic + (operands.Length > 0 ? "  " + operands : "");
+                    row.Code.Add(view);
+                    if (row.Lines.Count < 64) row.Lines.Add(view.LineText);
+                    int seen;
+                    opcodes.TryGetValue(op, out seen);
+                    opcodes[op] = seen + 1;
+                    if (EventOpcodeName(op).Length > 0) namedSet.Add(op); else rawSet.Add(op);
+                    row.Instructions++;
+                    index++;
+                    iword += 3 + extra;
+                    if (op == 0x0F) { returned = true; break; }
                 }
-                Need(pos == entryOffset, "walk ends at 0x" + pos.ToString("x") + ", not at entry_offset 0x" + entryOffset.ToString("x"));
-            }
-            else
-            {
-                row.Shape = "code-open-ended";
-                int pos = dataOffset;
-                int opened = 0;
-                while (pos + 4 <= b.Length)
+                if (!returned)
                 {
-                    int numArgs = b[pos + 2];
-                    if (numArgs > 32) break;
-                    int head = 3 + (numArgs + 3) / 4;
-                    head += (4 - (head % 4)) % 4;
-                    if (pos + head + 4 * numArgs > b.Length) break;
-                    int opcode = N16(b, pos);
-                    CountOne(b, pos, opcode, numArgs, head, opcodes, row);
-                    opened++;
-                    pos += head + 4 * numArgs;
+                    row.MissingReturns++;
+                    throw new InvalidDataException("no return in section " + sec.Id + " at 0x" + start.ToString("x"));
                 }
-                if (opened == 0) throw new InvalidDataException("no instruction fits at data_offset 0x" + dataOffset.ToString("x"));
-                row.EntryBytes = b.Length - pos;
             }
             row.Opcodes = opcodes.Count;
+            row.NamedOpcodes = namedSet.Count;
+            row.RawOpcodes = rawSet.Count;
+            row.StringsResolved = 0;
+            row.StringsUnresolved = 0;
+            row.Unresolved = 0;
+            // Recount string results on success path (the loop above counted them before any refusal).
+            for (int ci = 0; ci < row.Code.Count; ci++)
+            {
+                DqixEventScriptInstructionView cv = row.Code[ci];
+                if (cv.Opcode != 0x03) continue;
+                if (cv.Arg1 != 3) continue;
+                if (cv.StringResolved) row.StringsResolved++; else { row.StringsUnresolved++; row.Unresolved++; }
+            }
+            row.Args = row.Instructions * 2 + row.EngineValues;
             row.Status = "ok";
             return row;
         }
-        catch (InvalidDataException error)
+        catch (Exception error)
         {
             row.Status = "refused";
             row.Reason = error.Message;
             row.Lines.Clear();
+            row.Code.Clear();
+            row.Instructions = 0;
+            row.Sections = 0;
+            row.Opcodes = 0;
+            row.Args = 0;
+            row.StringRefs = 0;
+            row.StringsResolved = 0;
+            row.StringsUnresolved = 0;
+            row.Unresolved = 0;
+            row.InvalidInstructions = 0;
+            row.MissingReturns = 0;
             return row;
         }
     }
 
-    static void CountOne(byte[] b, int pos, int opcode, int numArgs, int head, Dictionary<int, int> opcodes, DqixEventScriptPreview row)
+    public static DqixEventScriptPreview Refuse(string name, string reason)
     {
-        int seen;
-        opcodes.TryGetValue(opcode, out seen);
-        opcodes[opcode] = seen + 1;
-        row.Instructions++;
-        for (int i = 0; i < numArgs; i++)
+        DqixEventScriptPreview preview = new DqixEventScriptPreview();
+        preview.SourceName = name ?? String.Empty;
+        preview.SourceSHA256 = "";
+        preview.Status = "refused";
+        preview.Reason = reason ?? "refused";
+        return preview;
+    }
+
+    public System.Drawing.Bitmap RenderTableBitmap(int width, int height, int maxRows)
+    {
+        int w = Math.Max(160, Math.Min(2048, width)), h = Math.Max(80, Math.Min(2048, height));
+        System.Drawing.Bitmap bitmap = new System.Drawing.Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(bitmap))
+        using (System.Drawing.Font titleFont = new System.Drawing.Font("Consolas", 9f, System.Drawing.FontStyle.Bold))
+        using (System.Drawing.Font rowFont = new System.Drawing.Font("Consolas", 8f))
+        using (System.Drawing.SolidBrush back = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(24, 27, 34)))
+        using (System.Drawing.SolidBrush ink = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(225, 230, 238)))
+        using (System.Drawing.SolidBrush opBrush = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(140, 220, 130)))
         {
-            int type = (b[pos + 3 + (i / 4)] >> (2 * (i % 4))) & 3;
-            row.Args++;
-            if (type == 3) { row.TypeBad++; continue; }
-            if (type != 0) continue;
-            int offset = I32(b, pos + head + 4 * i);
-            if (offset == -1) { row.NullRefs++; continue; }
-            row.StringRefs++;
-            if (offset < 0 || offset >= b.Length - row.EntryOffset) row.Unresolved++;
+            g.Clear(back.Color);
+            if (Status != "ok")
+            {
+                g.DrawString("SB2 script refused: " + SourceName, titleFont, ink, 6f, 6f);
+                g.DrawString(Reason ?? String.Empty, rowFont, ink, new System.Drawing.RectangleF(6f, 28f, w - 12f, h - 34f));
+                return bitmap;
+            }
+            g.DrawString("SB2 " + SourceName + "  -  " + Instructions + " instruction(s), " + Sections + " section(s)", titleFont, ink, 6f, 6f);
+            g.DrawString("#  sec  offset  opcode  mnemonic  operands", rowFont, ink, 6f, 26f);
+            int rows = Math.Max(0, Math.Min(Math.Min(maxRows, Code.Count), (h - 46) / 14));
+            for (int r = 0; r < rows; r++)
+            {
+                DqixEventScriptInstructionView ins = Code[r];
+                float y = 42f + r * 14f;
+                g.DrawString(ins.Index.ToString(CultureInfo.InvariantCulture), rowFont, ink, 6f, y);
+                g.DrawString(ins.SectionId.ToString(CultureInfo.InvariantCulture), rowFont, ink, 48f, y);
+                g.DrawString("0x" + ins.Offset.ToString("x", CultureInfo.InvariantCulture), rowFont, ink, 88f, y);
+                g.DrawString("0x" + ins.Opcode.ToString("x4", CultureInfo.InvariantCulture), rowFont, opBrush, 160f, y);
+                g.DrawString(ins.Mnemonic, rowFont, opBrush, 220f, y);
+                g.DrawString(ins.Operands, rowFont, ink, 356f, y);
+            }
+            if (rows < Code.Count)
+                g.DrawString("... " + (Code.Count - rows) + " more instruction(s)", rowFont, ink, 6f, h - 16f);
         }
-        if (row.Lines.Count < 64)
+        return bitmap;
+    }
+}
+
+// Preview panel for one SB2 event script. It shows the three-word instructions with the proved
+// opcode names, raw operands and resolved string constants. Refusal text is kept verbatim.
+// Main-window routing is a v1/06 handoff.
+public sealed class DqixEventScriptPreviewPanel : System.Windows.Forms.UserControl
+{
+    readonly System.Windows.Forms.ListView grid = new System.Windows.Forms.ListView
+    {
+        Dock = System.Windows.Forms.DockStyle.Fill, View = System.Windows.Forms.View.Details,
+        FullRowSelect = true, GridLines = true, Name = "EventScriptGrid"
+    };
+    readonly System.Windows.Forms.Label summary = new System.Windows.Forms.Label
+    {
+        Dock = System.Windows.Forms.DockStyle.Top, Height = 28, AutoEllipsis = true, Name = "EventScriptSummary"
+    };
+    readonly System.Windows.Forms.Label status = new System.Windows.Forms.Label
+    {
+        Dock = System.Windows.Forms.DockStyle.Bottom, Height = 44, AutoEllipsis = true, Name = "EventScriptStatus",
+        Text = "Select an SB2 event script to preview its decoded instructions."
+    };
+    public const int MaxRows = 20000;
+
+    public DqixEventScriptPreviewPanel()
+    {
+        Name = "DqixEventScriptPreviewPanel";
+        grid.Columns.Add("#", 56);
+        grid.Columns.Add("Sec", 52);
+        grid.Columns.Add("Offset", 76);
+        grid.Columns.Add("Opcode", 72);
+        grid.Columns.Add("Mnemonic", 176);
+        grid.Columns.Add("Operands", 640);
+        Controls.Add(grid);
+        Controls.Add(status);
+        Controls.Add(summary);
+    }
+
+    public DqixEventScriptPreview LastPreview { get; private set; }
+    public int RowCount { get { return grid.Items.Count; } }
+
+    public DqixEventScriptPreview ShowScript(byte[] storedBytes, string name)
+    {
+        DqixEventScriptPreview preview = DqixEventScriptPreview.Read(storedBytes, name);
+        Apply(preview);
+        return preview;
+    }
+
+    public DqixEventScriptPreview ShowMember(string archivePath, string memberName)
+    {
+        DqixEventScriptPreview preview;
+        try
         {
-            string line = "0x" + pos.ToString("x6") + "  op 0x" + opcode.ToString("x4") + "  args " + numArgs;
-            row.Lines.Add(line);
+            if (String.IsNullOrEmpty(archivePath) || !File.Exists(archivePath))
+                preview = DqixEventScriptPreview.Refuse(memberName, "archive is missing: " + archivePath);
+            else
+            {
+                DqixArchiveView view = DqixArchiveView.Read(File.ReadAllBytes(archivePath), archivePath);
+                DqixArchiveMember member = null;
+                foreach (DqixArchiveMember candidate in view.MemberList)
+                    if (String.Equals(candidate.Name, memberName, StringComparison.OrdinalIgnoreCase)) { member = candidate; break; }
+                preview = member == null
+                    ? DqixEventScriptPreview.Refuse(memberName, "member not found in " + Path.GetFileName(archivePath))
+                    : DqixEventScriptPreview.Read(member.Data, memberName);
+            }
         }
+        catch (Exception error)
+        {
+            preview = DqixEventScriptPreview.Refuse(memberName, error.Message);
+        }
+        Apply(preview);
+        return preview;
+    }
+
+    void Apply(DqixEventScriptPreview preview)
+    {
+        LastPreview = preview;
+        summary.Text = preview.Describe();
+        grid.BeginUpdate();
+        try
+        {
+            grid.Items.Clear();
+            if (preview.Status == "ok")
+            {
+                int shown = Math.Min(DqixEventScriptPreviewPanel.MaxRows, preview.Code.Count);
+                for (int i = 0; i < shown; i++)
+                {
+                    DqixEventScriptInstructionView ins = preview.Code[i];
+                    System.Windows.Forms.ListViewItem item = new System.Windows.Forms.ListViewItem(ins.Index.ToString(CultureInfo.InvariantCulture));
+                    item.SubItems.Add(ins.SectionId.ToString(CultureInfo.InvariantCulture));
+                    item.SubItems.Add("0x" + ins.Offset.ToString("x", CultureInfo.InvariantCulture));
+                    item.SubItems.Add("0x" + ins.Opcode.ToString("x4", CultureInfo.InvariantCulture));
+                    item.SubItems.Add(ins.Mnemonic);
+                    item.SubItems.Add(ins.Operands);
+                    grid.Items.Add(item);
+                }
+            }
+        }
+        finally { grid.EndUpdate(); }
+        status.Text = preview.Status == "ok"
+            ? "Parsed " + preview.SourceName + ": " + preview.Instructions + " instruction row(s) rendered."
+            : "Refused " + preview.SourceName + ": " + preview.Reason;
+    }
+
+    public string ControlReport()
+    {
+        List<string> names = new List<string>();
+        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status })
+            if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
+        names.Sort(StringComparer.Ordinal);
+        return String.Join(",", names.ToArray()) + "; Renderer=DqixEventScriptPreview.RenderTableBitmap; Reader=DqixEventScriptPreview.Read";
+    }
+
+    public static readonly string[] RequiredControls = new string[]
+    {
+        "EventScriptGrid", "EventScriptSummary", "EventScriptStatus"
+    };
+
+    public static List<string> MissingControls(string report)
+    {
+        List<string> missing = new List<string>();
+        foreach (string token in RequiredControls)
+            if (String.IsNullOrEmpty(report) || report.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0) missing.Add(token);
+        return missing;
     }
 }
 
