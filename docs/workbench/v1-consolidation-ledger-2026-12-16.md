@@ -428,5 +428,24 @@ been checked. Earlier sections remain as the 12:48 record.
   20/6 `136eb3eb96b245e1`; `DqixModelResources.cs` unchanged 0/0 empty SHA.
   Verified `Test-DqixHelperDrift.ps1` PASS 18 checks under both code page 437
   and 65001; `Test-DqixTestRegistry.ps1` PASS 2,973 checks; `git diff --check`
-  clean. Pushed to `gitlab-dqix` and `origin`; new pipeline result is recorded
-  in the continuation updates and final report.
+  clean. Pushed to `gitlab-dqix` and `origin` (head `153b7aa`).
+
+### 12.4 Pipeline verification for `153b7aa`
+
+- Pipeline `3209863352` on `153b7aa`: all required jobs GREEN:
+  `docs:check` PASS 51.1048702 s; `smoke:runner` PASS 26.2857164 s;
+  `validate:repository` PASS 48.3423573 s; `build:desktop` PASS 63.7711965 s;
+  `test:rom-free-gate` PASS 563.126215 s. Gate log
+  `dqix-pipeline-gate-df87b84e7541408e8bfb7c12818a2962.log`: 139 suites ran,
+  0 failures, 14 skip reports from 13 suites, `GATE-END` internal total
+  529,723 ms (14:14:41), `PASS: all 139 ROM-free readiness suites with 14 skip
+  report(s)`. Skip reports are not passes.
+- Confirmed remote `release/v1.0-integration` on both `gitlab-dqix` and
+  `origin` at `153b7aa` before this final ledger commit; tag `v1.0.0` unchanged;
+  no exe build/package, no `accept:release`.
+- In-flight branches observed at the same check, none merged:
+  `v1/17-allfiles-routing-audit` `e8e266105c2e1905b751686afec78d256e6cb9be`;
+  `v1/18-viewer-export-closeout` `5c2c1ac4b55e86488f2f6f98a9803f176121a820`;
+  `v1/18-ci-reliability-and-speedup` `acd3cb68af78f149985740c1d21cc889e3cf861f`.
+  Review them when their turns end. The final ledger-only commit's pipeline
+  result is recorded in the final report.
