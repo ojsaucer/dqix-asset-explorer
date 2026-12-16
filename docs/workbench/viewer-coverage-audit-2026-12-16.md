@@ -48,16 +48,16 @@ families, `script` has 13 refused `p_50x.dat` rows and `unknown` has 607 unresol
 | collision | 1,178 | partial | Maps 3D area collision layer | fresh Test-DqixCollision PASS 48: 1,178/1,178 validated, 109,122 triangles, 158,412 cells; PNG 12,838 B + hover 13,103 B | no direct per-file route; layer only inside 3D area view |
 | map | 667 | partial | Maps 3D area view / geometry export | 3 real maps exported (B01M05/06/07); catalog 3 of 664 | Maps tab shows OBG (minimap), not BMBL |
 | data-table | 303 | no-viewer | All Files raw/hex only | no single layout; no reader | no reader/viewer |
-| cell | 138 | partial | Texture panel cell view | 138/138 decoded; fresh probe: 3 banks proved, 18 frame PNGs SHA-256, 1 refused (0 NANR) | only 3 banks frame-proven |
-| cell-animation | 108 | partial | Texture panel cell view | 108/108 decoded; fresh probe 3 banks x 6 frames PNG hashes | only 3 banks frame-proven |
-| unknown | 1,111 | partial | DqixScriptPreviewPanel (added; v1/06 routing pending) | 504/504 `.bats` parsed after LZ10 wrapper decode and rendered (6,400 instructions, 0 refused); 259 `.svn-base` are version-control metadata; 342 `.bin` + 6 ROM loose unclassified | panel not routed; 348 unclassified/non-game rows have no reader |
-| script | 1,068 | partial | DqixScriptPreviewPanel (added; v1/06 routing pending) | real probe: 1,055 parsed (755 BMDJ, 283 BMMP, 12 BMED, 5 BPOS), 13 DAT refused, 18,395 instructions, 1,055 table bitmaps rendered, 0 render failures | panel not routed in main window; 13 `p_50x.dat` not a tagged table; no GUI view checked |
-| battle-action | 1,011 | partial | DqixBattleActionPreviewPanel (added; v1/06 routing pending) | real probe: 1,011/1,011 parsed, 0 refused, 117,236 records, 1,949 sections, 0 unresolved strings, 1,011 table bitmaps rendered, 0 failures, 997 distinct PNG SHA-256 (14 duplicate images) | panel not routed in main window; tag meanings not proved; no GUI view checked |
-| event-script | 736 | partial | DqixEventScriptPreviewPanel (added; v1/06 routing pending) | real probe: 736/736 parsed, 0 refused, 646,542 instructions, 2,489 sections, 17,382/17,382 string constants resolved, 0 unresolved, 736 table bitmaps rendered, 0 failures, 735 distinct PNG SHA-256 (1 duplicate inevent pair) | panel not routed in main window; section headers stay raw; opcode 0x12 unnamed; no GUI view checked |
+| cell | 138 | partial | Cell tab (DqixNitroCellView); All Files route Cell | 138/138 decoded; fresh probe: 3 banks proved, 18 frame PNGs SHA-256, 1 refused (0 NANR) | only 3 banks frame-proven; reference workspace association: 12 pairing-refused, 3 wrong-named duplicate, 123 would-load (not runtime-verified) |
+| cell-animation | 108 | partial | Cell tab (DqixNitroCellView); All Files route Cell | 108/108 decoded; fresh probe 3 banks x 6 frames PNG hashes | only 3 banks frame-proven; reference workspace association: 63 wrong-named duplicate, 45 would-load (not runtime-verified) |
+| unknown | 1,111 | partial | Scripts tab (DqixScriptPreviewPanel) for 504 `.bats`; All Files route Scripts | 504/504 `.bats` parsed after LZ10 wrapper decode and rendered (6,400 instructions, 0 refused); 259 `.svn-base` are version-control metadata; 342 `.bin` + 6 ROM loose unclassified | 504 `.bats` routed to Scripts; 607 unresolved rows keep named no-panel `Unknown entry`; 348 unclassified/non-game rows have no reader |
+| script | 1,068 | partial | Scripts tab (DqixScriptPreviewPanel); All Files route Scripts | real probe: 1,055 parsed (755 BMDJ, 283 BMMP, 12 BMED, 5 BPOS), 13 DAT refused, 18,395 instructions, 1,055 table bitmaps rendered, 0 render failures | 13 `p_50x.dat` keep named no-panel refusal; no GUI view checked |
+| battle-action | 1,011 | partial | DqixBattleActionPreviewPanel (built; not hosted yet); All Files named no-panel | real probe: 1,011/1,011 parsed, 0 refused, 117,236 records, 1,949 sections, 0 unresolved strings, 1,011 table bitmaps rendered, 0 failures, 997 distinct PNG SHA-256 (14 duplicate images) | panel built in DqixGameplayData.cs; host in main window next round; All Files keeps named no-panel; tag meanings not proved; no GUI view checked |
+| event-script | 736 | partial | Event scripts tab (DqixEventScriptPreview header preview); All Files route Event scripts; DqixEventScriptPreviewPanel built, not hosted yet | real probe: 736/736 parsed, 0 refused, 646,542 instructions, 2,489 sections, 17,382/17,382 string constants resolved, 0 unresolved, 736 table bitmaps rendered, 0 failures, 735 distinct PNG SHA-256 (1 duplicate inevent pair) | full panel built in DqixGameplayData.cs; host in main window next round; section headers stay raw; opcode 0x12 unnamed; no GUI view checked |
 | effect-table | 107 | no-viewer | All Files raw/hex only | no reader class | no reader/viewer |
 | code | 42 | no-viewer | All Files raw/hex only | ROM platform data (overlays, images, tables) | not a previewable game asset; no viewer |
 | screen-layer | 38 | no-viewer | All Files raw/hex only | LI5 header known; body not decoded | no reader/viewer |
-| font | 25 | partial | Fonts tab / Game fonts | 3 previews recorded of 25 | 3/25; `.mes` misroutes to Text from All Files |
+| font | 25 | partial | Fonts tab / Game fonts; All Files route Fonts | 3 previews recorded of 25; MES reader headless-proved | 3/25; per-row unverified |
 | movie | 6 | partial | Movies tab | 6/6 decode frame counts (7,996 frames); MP4 export recorded | meaningful in-app playback not tested on all 6 |
 | sound-defines | 4 | no-viewer | All Files raw/hex only | plain `#define` text, no parser | no viewer |
 | audio | 3 | partial | Audio tab | 3/3 read; bgm.sdat sequence rendered (88,931,982 B WAV, 1,356,990 ms, 8,792 voices, 17 unresolved), playback started; 726 WAV parts | only 1 of 3 rendered/played |
@@ -135,8 +135,8 @@ Counts below are verified against the real inventory. After merging `v1/15-battl
 
 | Owner handoff | Family | Rows | Format / rows | Need |
 | --- | --- | ---: | --- | --- |
-| merged `v1/15-battle-action-viewer`; v1/06 route | battle-action | 1,011 | BACT 1,011 | panel proved; All Files route still pending |
-| merged `v1/16-event-script-viewer`; v1/06 route | event-script | 736 | SB2 736 | panel proved; All Files route still pending |
+| merged `v1/15-battle-action-viewer`; next round host | battle-action | 1,011 | BACT 1,011 | panel proved; All Files named no-panel; host in main window next round |
+| merged `v1/16-event-script-viewer`; next round host | event-script | 736 | SB2 736 | panel proved; All Files routes Event scripts header preview; host full panel next round |
 | v1/02 reader + v1/06 route | data-table | 303 | NAT 303 | reader and preview panel; route from All Files |
 | v1/02 reader + v1/06 route | effect-table | 107 | BEFF 107 | reader and preview panel; route from All Files |
 | v1/02 reader + v1/06 route | screen-layer | 38 | LI5 38 | reader and preview panel; route from All Files |
@@ -146,14 +146,14 @@ Counts below are verified against the real inventory. After merging `v1/15-battl
 | not a viewer target | rom-region | 1 | banner 1 | ROM metadata; keep named no-panel reason |
 | not a viewer target | unreferenced | 7,463 | unknown 7,463 | inventory gaps, not game assets |
 
-Row-level `no-viewer` also includes 620 rows inside partial families: `script`/DAT 13 and unresolved `unknown` 607. Those rows are not separate families. `script` and `unknown` `.bats` have a preview panel component on canonical after the v1/14-script-viewer merge but still need v1/06 main-window routing.
+Row-level `no-viewer` also includes 620 rows inside partial families: `script`/DAT 13 and unresolved `unknown` 607. Those rows are not separate families. `script` and `unknown` `.bats` are routed by All Files to the Scripts tab (hosted `DqixScriptPreviewPanel`); 13 DAT and 607 unresolved rows keep named no-panel reasons.
 
 ## Gaps stopping 100% proven preview coverage
 
-1. All Files dispatch reaches only 22 of 27 families; the 5 handled families are model/animation/audio/sequence/text, and text misroutes `.mes` font rows. All other categories return `No panel for this format yet`.
+1. All Files dispatch now routes 12 viewer targets across 27 families (see `all-files-routing-audit-2026-12-16.md`); remaining rows have named no-panel reasons. Routing is not viewer loading; broken associations are listed in `all-files-broken-viewer-associations-2026-12-16.md`.
 2. `unreferenced` 7,463 rows are gap records, not assets; they cannot be previewed and must be excluded from a previewable-asset denominator.
-3. No reader/viewer: data-table 303, effect-table 107, screen-layer 38, sound-defines 4, minimap-manifest 3, plus platform code 42 / ROM banner 1 and 7,463 unreferenced gap rows. `event-script` 736 (736 parsed and rendered, 0 refused), `battle-action` 1,011 (1,011 parsed and rendered, 0 refused), `script` 1,068 (1,055 parsed, 13 DAT refused) and `unknown` 1,111 (504 `.bats` parsed, 607 unresolved) now have a proved preview panel component but no main-window route yet.
-4. Partial families lack a whole-family preview run: sprite (37 wide-v4 refused), model (first frame unmeasured), animation (no frame preview in AnimationsPage), text (no preview run; 795 refused; Gameplay grid misses package members), texture-member (no run), package (only 3 probe packages, 472 refused), collision (direct per-file preview missing), map (BMBL not previewed; Maps tab is OBG), font (3/25), movie (in-app playback untested), audio (1/3), cell/cell-animation (3 banks proved).
+3. No reader/viewer: data-table 303, effect-table 107, screen-layer 38, sound-defines 4, minimap-manifest 3, plus platform code 42 / ROM banner 1 and 7,463 unreferenced gap rows. `script` 1,068 (1,055 routed to Scripts, 13 DAT refused) and `unknown` 1,111 (504 `.bats` routed to Scripts, 607 unresolved) are routed; `event-script` 736 routes to the Event scripts header preview and `battle-action` 1,011 keeps a named no-panel reason; both full panels are built in `DqixGameplayData.cs` and need main-window hosting next round.
+4. Partial families lack a whole-family preview run: sprite (37 wide-v4 refused), model (first frame unmeasured), animation (no frame preview in AnimationsPage), text (no preview run; 795 refused; Gameplay grid misses package members), texture-member (no run), package (only 3 probe packages, 472 refused), collision (direct per-file preview missing), map (BMBL not previewed; Maps tab is OBG), font (3/25), movie (in-app playback untested), audio (1/3), cell/cell-animation (3 banks proved; reference workspace association 78 proven broken, 168 would-load).
 5. Maps tab shows 268 OBG minimap sources, not 667 BMBL map rows; collision view is hosted only as a layer inside the 3D area viewer.
 6. Inventory/catalog denominators differ (texture 1,495 inventory vs 2,226 catalog; model 8,822 vs 13,105; etc.) and need a per-row join before claiming row-level 100%.
 
@@ -285,6 +285,15 @@ Also hand off: update `DqixAllFilesBrowser` capability ledger counts to the curr
 - Checks: `CompileAll2.ps1` exit 0 (`compile ok`); `Test-DqixGameplayData.ps1` PASS 38;
   `Test-DqixTestRegistry.ps1` PASS. Not run: full synthetic gate, exe build/package, GUI window
   clicks/screenshots.
+
+## Branch v1/17-allfiles-routing-audit update (2026-12-16)
+
+- Base `2e1ce88` + merged `v1/16-viewer-wiring` `eb4d652` as `a46bcb1`.
+- Real inventory routing audit: 104,031 rows -> 87,917 viewer targets (84.50% all; 91.04% non-gap 96,568) and 16,114 named no-panel outcomes (15.49% all; 8.96% non-gap). Full tables: `all-files-routing-audit-2026-12-16.md` and `.csv` (53 category-format rows).
+- Broken/missing viewer associations: `all-files-broken-viewer-associations-2026-12-16.md` and `.csv`. Proven broken: texture 7,069/7,104, sprite 149/1,526, map 2/2,113, cell 78/246, animation 15,065 by code path. Built-not-hosted: battle-action 1,011, event-script 736 (header preview routed).
+- Inventory integrity: `inventory-integrity-report-2026-12-16.md`; 0 blocking defects; 7,521/7,521 workspace files match size and SHA-256.
+- Fixes: duplicate `MemberIndexReady` call removed in `DqixAllFilesBrowser.cs` with fresh-build exactly-once test; All Files sort control added (`AllFilesSortOrder`, default Inventory order); stale routing-pending text and matrix duplicate rows fixed.
+- Regression tests: `all-files-regression-tests-2026-12-16.md`.
 
 ## Time split (approximate, whole audit branch)
 

@@ -657,6 +657,7 @@ try {
     $report = $page.ControlReport()
     $missing = @([Dqix.Working.AllFilesPage]::MissingControls($report))
     Assert 'ControlReport lists every required control' ($missing.Count -eq 0 -and ([Dqix.Working.AllFilesPage]::RequiredControls.Count -ge 25))
+    Assert 'The sort control is present and defaults to inventory order' ($page.ControlReport().Contains('AllFilesSortOrder') -and ([Dqix.Working.AllFilesPage]::RequiredControls -contains 'AllFilesSortOrder') -and $page.SortValue -eq 'Inventory order')
     $requiredActual = @('AllFilesPage', 'AllFilesSearch', 'AllFilesList', 'AllFilesDetails', 'AllFileOffset', 'AllFileLength',
         'ShowByteRange', 'AllFileHex', 'AllFilesBreadcrumbs', 'AllFilesSplit', 'AllFilesStatus', 'OpenInViewer', 'ExtractSelectedFiles')
     foreach ($name in $requiredActual) {
@@ -916,6 +917,46 @@ try {
     $page.SetExtension('.nsbmd')
     Assert 'Combined category and extension filter count matches the JSON' ($page.VisibleCount -eq $stats.ModelNsbmd)
     $page.ResetFilters()
+
+    # Sorting: default inventory order plus name, path and size orders.
+    $page.SetSort('Name A-Z')
+    Assert 'Name sort keeps every entry visible and reports its order' ($page.VisibleCount -eq $stats.Total -and $page.SortValue -eq 'Name A-Z')
+    $nameRows = @($page.CurrentPageRows())
+    $nameOrdered = $true
+    for ($i = 0; $i + 1 -lt $nameRows.Count; $i++) {
+        if ([StringComparer]::OrdinalIgnoreCase.Compare([string]$nameRows[$i].OriginalFilename, [string]$nameRows[$i + 1].OriginalFilename) -gt 0) { $nameOrdered = $false; break }
+    }
+    Assert 'Name A-Z sort orders the visible page by filename' $nameOrdered
+    $page.SetCategory('model')
+    $modelRows = @($page.CurrentPageRows())
+    $filteredOrdered = $true
+    foreach ($r in $modelRows) { if ($r.ResourceCategory -ine 'model') { $filteredOrdered = $false } }
+    for ($i = 0; $i + 1 -lt $modelRows.Count; $i++) {
+        if ([StringComparer]::OrdinalIgnoreCase.Compare([string]$modelRows[$i].OriginalFilename, [string]$modelRows[$i + 1].OriginalFilename) -gt 0) { $filteredOrdered = $false; break }
+    }
+    Assert 'Sorting applies to filtered rows without losing the filter' ($page.VisibleCount -eq $stats.CategoryModel -and $filteredOrdered)
+    $page.ResetFilters()
+    Assert 'Reset filters keeps the chosen sort order' ($page.SortValue -eq 'Name A-Z' -and $page.VisibleCount -eq $stats.Total)
+    $page.SetSort('Path A-Z')
+    $pathRows = @($page.CurrentPageRows())
+    $pathOrdered = $true
+    for ($i = 0; $i + 1 -lt $pathRows.Count; $i++) {
+        if ([StringComparer]::OrdinalIgnoreCase.Compare([string]$pathRows[$i].OriginalPath, [string]$pathRows[$i + 1].OriginalPath) -gt 0) { $pathOrdered = $false; break }
+    }
+    Assert 'Path A-Z sort orders the visible page by original path' ($pathOrdered -and $page.SortValue -eq 'Path A-Z')
+    $page.SetSort('Size large to small')
+    $bigRows = @($page.CurrentPageRows())
+    $bigOrdered = $true
+    for ($i = 0; $i + 1 -lt $bigRows.Count; $i++) { if ($bigRows[$i].Size -lt $bigRows[$i + 1].Size) { $bigOrdered = $false; break } }
+    Assert 'Size large to small sort orders the visible page' ($bigOrdered -and $page.SortValue -eq 'Size large to small')
+    $page.SetSort('Size small to large')
+    $smallRows = @($page.CurrentPageRows())
+    $smallOrdered = $true
+    for ($i = 0; $i + 1 -lt $smallRows.Count; $i++) { if ($smallRows[$i].Size -gt $smallRows[$i + 1].Size) { $smallOrdered = $false; break } }
+    Assert 'Size small to large sort orders the visible page' ($smallOrdered -and $page.SortValue -eq 'Size small to large')
+    $page.SetSort('Inventory order')
+    Assert 'Inventory order restores the original entry order' ($page.SortValue -eq 'Inventory order' -and @($page.CurrentPageRows())[0].ResourceId -eq $page.Inventory.Entries[0].ResourceId)
+
 
     # Parent/child tree and nested breadcrumbs.
     if ($samples.NestedId -ne '') {
@@ -1429,6 +1470,19 @@ try {
     [void]$page.SelectRowById($flat.ResourceId)
     $openMessage = $page.OpenSelected()
     Assert 'OpenSelected calls the shell OpenHandler for a known row' ($script:openedResourceId -eq $flat.ResourceId -and $openMessage -eq 'Models: page-test-dispatch' -and $page.LastOpenMessage -eq 'Models: page-test-dispatch')
+    $listControl = $page.Controls.Find('AllFilesList', $true)[0]
+    [void]$page.SelectRowById($flat.ResourceId)
+    $enterArgs = [Windows.Forms.KeyEventArgs]::new([Windows.Forms.Keys]::Enter)
+    $onKeyDown = $listControl.GetType().GetMethod('OnKeyDown', [Reflection.BindingFlags]'Instance,NonPublic')
+    $onKeyDown.Invoke($listControl, @($enterArgs))
+    Assert 'Enter in the All Files list opens the selected row' ($script:openedResourceId -eq $flat.ResourceId -and $enterArgs.Handled -and $page.LastOpenMessage -eq 'Models: page-test-dispatch')
+    $listControl.ClearSelected()
+    $listControl.SelectedIndex = 0
+    $listControl.SetSelected(1, $true)
+    $multiSelected = @($page.SelectedRows())
+    Assert 'Multi-selection keeps every selected row' ($multiSelected.Count -eq 2 -and $multiSelected[0].ResourceId -eq @($page.CurrentPageRows())[0].ResourceId -and $multiSelected[1].ResourceId -eq @($page.CurrentPageRows())[1].ResourceId)
+    $listControl.ClearSelected()
+
     $stageDir = Join-Path $runRoot 'stage'
     $staged = $page.MaterializeRow($flat, $stageDir)
     Assert 'MaterializeRow writes the exact row bytes outside the workspace' ((Test-Path -LiteralPath $staged -PathType Leaf) -and ((Sha256-File $staged) -ieq $flat.SHA256) -and $staged.StartsWith($runRoot, [StringComparison]::OrdinalIgnoreCase))

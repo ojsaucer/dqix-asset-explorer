@@ -179,6 +179,33 @@ Assert 'A cache from another package inventory is refused by name and rebuilt' (
 $deadline=[DateTime]::UtcNow.AddSeconds(20)
 while($stalePanel.MemberIndexBuilding -and [DateTime]::UtcNow -lt $deadline){Start-Sleep -Milliseconds 100}
 Assert 'A rebuild that cannot read a package reports every refusal' ($stalePanel.MemberIndexFailureCount -eq 2 -and $stalePanel.MemberIndexStatus -match 'archive\(s\) refused')
+# A fresh build (no cache yet) must raise MemberIndexReady exactly once; the v1/16 branch had two consecutive calls.
+$readyForm=New-Object Windows.Forms.Form
+$readyForm.ShowInTaskbar=$false
+$readyForm.StartPosition=[Windows.Forms.FormStartPosition]::Manual
+$readyForm.Location=New-Object Drawing.Point(-20000,-20000)
+$readyForm.Show()
+$readyRoot=Join-Path $run 'ready-workspace'
+[void][IO.Directory]::CreateDirectory($readyRoot)
+[IO.File]::WriteAllBytes((Join-Path $readyRoot 'pack.gp2'),[Text.Encoding]::ASCII.GetBytes('GPC2'))
+$readyPanel=[DqixAllFilesBrowser]::new(16)
+$readyForm.Controls.Add($readyPanel)
+[void]$readyPanel.Handle
+$readyPanel.LoadFromRoot($readyRoot)
+$readyPanel.MemberIndexReader=[Func[string,Collections.Generic.List[DqixArchiveMemberView]]]{ param($p) return [Collections.Generic.List[DqixArchiveMemberView]]::new() }
+$script:memberReadyCount=0
+$readyHandler=[Action]{ $script:memberReadyCount++ }
+$readyPanel.add_MemberIndexReady($readyHandler)
+$readyPanel.LoadMemberIndex($readyRoot)
+$readyWatch=[Diagnostics.Stopwatch]::StartNew()
+while($script:memberReadyCount -lt 1 -and $readyWatch.Elapsed.TotalSeconds -lt 20){[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 25}
+$extraWatch=[Diagnostics.Stopwatch]::StartNew()
+while($extraWatch.ElapsedMilliseconds -lt 250){[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 25}
+Assert 'MemberIndexReady fires exactly once after a fresh member index build' ($script:memberReadyCount -eq 1 -and -not $readyPanel.MemberIndexBuilding)
+$readyPanel.remove_MemberIndexReady($readyHandler)
+$readyForm.Close()
+$readyForm.Dispose()
+
 $cancelPanel=[DqixAllFilesBrowser]::new(16)
 $cancelPanel.LoadFromRoot($catRoot)
 $cancelPanel.MemberIndexReader=[Func[string,Collections.Generic.List[DqixArchiveMemberView]]]{ param($p) return $null }

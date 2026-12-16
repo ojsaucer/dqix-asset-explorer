@@ -1,0 +1,54 @@
+family,format,rows,outcome,viewer,viewer_or_reason,reason_class,percent_of_all_rows,percent_of_non_gap_rows
+animation,BCA0,10484,viewer,Models,Models,,10.08,10.86
+animation,BMA0,2322,viewer,Models,Models,,2.23,2.40
+animation,BTA0,1685,viewer,Models,Models,,1.62,1.74
+animation,BTP0,574,viewer,Models,Models,,0.55,0.59
+audio,SDAT,3,viewer,Audio,Audio,,0.00,0.00
+battle-action,BACT,1011,no-panel,,No viewer for battle-action entries yet.,No viewer for battle-action entries yet.,0.97,1.05
+cell,RECN,138,viewer,Cell,Cell,,0.13,0.14
+cell-animation,RNAN,108,viewer,Cell,Cell,,0.10,0.11
+code,ARM7-image,1,no-panel,,No viewer for code entries yet.,No viewer for code entries yet.,0.00,0.00
+code,ARM9-image,1,no-panel,,No viewer for code entries yet.,No viewer for code entries yet.,0.00,0.00
+code,FAT-table,1,no-panel,,No viewer for code entries yet.,No viewer for code entries yet.,0.00,0.00
+code,FNT-table,1,no-panel,,No viewer for code entries yet.,No viewer for code entries yet.,0.00,0.00
+code,NDS-header,1,no-panel,,No viewer for code entries yet.,No viewer for code entries yet.,0.00,0.00
+code,overlay,35,no-panel,,No viewer for code entries yet.,No viewer for code entries yet.,0.03,0.04
+code,overlay-table,2,no-panel,,No viewer for code entries yet.,No viewer for code entries yet.,0.00,0.00
+collision,COL2,1178,viewer,Maps,Maps,,1.13,1.22
+data-table,NAT,303,no-panel,,No viewer for data table (NAT) yet.,No viewer for data table,0.29,0.31
+effect-table,BEFF,107,no-panel,,No viewer for effect-table entries yet.,No viewer for effect-table entries yet.,0.10,0.11
+event-script,SB2,736,viewer,Event scripts,Event scripts,,0.71,0.76
+font,MES,25,viewer,Fonts,Fonts,,0.02,0.03
+map,BMBL,667,viewer,Maps,Maps,,0.64,0.69
+minimap,OBG,268,viewer,Maps,Maps,,0.26,0.28
+minimap-manifest,MAP,1,no-panel,,No viewer for minimap-manifest entries yet.,No viewer for minimap-manifest entries yet.,0.00,0.00
+minimap-manifest,MBK,2,no-panel,,No viewer for minimap-manifest entries yet.,No viewer for minimap-manifest entries yet.,0.00,0.00
+model,BMD0,8822,viewer,Models,Models,,8.48,9.14
+movie,MODS,6,viewer,Movies,Movies,,0.01,0.01
+package,CountOffset,5,no-panel,,No viewer for package format CountOffset yet.,No viewer for package format,0.00,0.01
+package,GPC1,2,no-panel,,No viewer for package format GPC1 yet.,No viewer for package format,0.00,0.00
+package,GPC2,1671,viewer,Packages,Packages,,1.61,1.73
+package,NARC,6049,no-panel,,No viewer for package format NARC yet.,No viewer for package format,5.81,6.26
+package,PAC,466,no-panel,,No viewer for package format PAC yet.,No viewer for package format,0.45,0.48
+rom-region,banner,1,no-panel,,No viewer for rom-region entries yet.,No viewer for rom-region entries yet.,0.00,0.00
+screen-layer,LI5,38,no-panel,,No viewer for screen-layer entries yet.,No viewer for screen-layer entries yet.,0.04,0.04
+script,BMDJ,755,viewer,Scripts,Scripts,,0.73,0.78
+script,BMED,12,viewer,Scripts,Scripts,,0.01,0.01
+script,BMMP,283,viewer,Scripts,Scripts,,0.27,0.29
+script,BPOS,5,viewer,Scripts,Scripts,,0.00,0.01
+script,DAT,13,no-panel,,Refused entry: <inventory ParseMessage> (13 rows; exact refusal text kept),Refused entry,0.01,0.01
+sound-defines,#def,3,no-panel,,No viewer for sound-defines entries yet.,No viewer for sound-defines entries yet.,0.00,0.00
+sound-defines,SADL,1,no-panel,,Refused entry: <inventory ParseMessage> (1 row; exact refusal text kept),Refused entry,0.00,0.00
+sprite,SPR,1526,viewer,Sprites,Sprites,,1.47,1.58
+text,DQIX-text-table,48751,viewer,Text,Text,,46.86,50.48
+text,NAT,290,viewer,Text,Text,,0.28,0.30
+texture,BTX0,1495,viewer,Textures,Textures,,1.44,1.55
+texture-member,BCFG,3778,viewer,Textures,Textures,,3.63,3.91
+texture-member,BNCG,408,viewer,Textures,Textures,,0.39,0.42
+texture-member,BNCL,370,viewer,Textures,Textures,,0.36,0.38
+texture-member,BNSC,690,viewer,Textures,Textures,,0.66,0.71
+texture-member,NCGR,224,viewer,Textures,Textures,,0.22,0.23
+texture-member,NCLR,139,viewer,Textures,Textures,,0.13,0.14
+unknown,LZ10,504,viewer,Scripts,Scripts,,0.48,0.52
+unknown,unknown,607,no-panel,,Unknown entry: no viewer can be chosen for it.,Unknown entry,0.58,0.63
+unreferenced,unknown,7463,no-panel,,Unknown entry: no viewer can be chosen for it.,Unknown entry,7.17,7.73

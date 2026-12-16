@@ -900,6 +900,12 @@ namespace Dqix.Working
         const string AllStatuses = "(all identification statuses)";
         const string AllExtractions = "(all availability)";
         const string NoExtension = "(none)";
+        const string SortInventory = "Inventory order";
+        const string SortName = "Name A-Z";
+        const string SortPath = "Path A-Z";
+        const string SortSizeAsc = "Size small to large";
+        const string SortSizeDesc = "Size large to small";
+        static readonly string[] SortOrders = new string[] { SortInventory, SortName, SortPath, SortSizeAsc, SortSizeDesc };
 
         readonly TextBox searchBox = new TextBox { Name = "AllFilesSearch", Width = 190 };
         readonly ComboBox categoryFilter = new ComboBox { Name = "AllFilesCategoryFilter", DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
@@ -910,6 +916,7 @@ namespace Dqix.Working
         readonly ComboBox extractionFilter = new ComboBox { Name = "AllFilesExtractionFilter", DropDownStyle = ComboBoxStyle.DropDownList, Width = 140 };
         readonly CheckBox unknownsOnly = new CheckBox { Name = "AllFilesUnknownsOnly", Text = "Unknowns only", AutoSize = true, Margin = new Padding(4, 8, 4, 0) };
         readonly Button resetFilters = new Button { Name = "AllFilesResetFilters", Text = "Reset filters", AutoSize = true };
+        readonly ComboBox sortOrder = new ComboBox { Name = "AllFilesSortOrder", DropDownStyle = ComboBoxStyle.DropDownList, Width = 155 };
         // Two rows so every filter, the Unknowns only box and Reset filters fit at the 1350 px window width.
         readonly FlowLayoutPanel tools = new FlowLayoutPanel { Name = "AllFilesTools", Dock = DockStyle.Top, Height = 68, WrapContents = true, AutoScroll = false };
         readonly FlowLayoutPanel navBar = new FlowLayoutPanel { Name = "AllFilesNavBar", Dock = DockStyle.Top, Height = 36, WrapContents = false, AutoScroll = true };
@@ -982,6 +989,7 @@ namespace Dqix.Working
             containerFilter.AccessibleName = "Source container filter";
             statusFilter.AccessibleName = "Identification status filter";
             extractionFilter.AccessibleName = "Extraction availability filter";
+            sortOrder.AccessibleName = "Sort order";
             unknownsOnly.AccessibleName = "Unknowns only";
             list.AccessibleName = "Inventory entries";
 
@@ -997,6 +1005,8 @@ namespace Dqix.Working
             tools.Controls.Add(unknownsOnly);
             tools.Controls.Add(resetFilters);
 
+            navBar.Controls.Add(new Label { Text = "Sort", AutoSize = true, Margin = new Padding(6, 8, 2, 0) });
+            navBar.Controls.Add(sortOrder);
             navBar.Controls.Add(pageFirst);
             navBar.Controls.Add(pagePrevious);
             navBar.Controls.Add(pageNext);
@@ -1048,6 +1058,7 @@ namespace Dqix.Working
             containerFilter.SelectedIndexChanged += delegate { if (!populating) ApplyFilters(); };
             statusFilter.SelectedIndexChanged += delegate { if (!populating) ApplyFilters(); };
             extractionFilter.SelectedIndexChanged += delegate { if (!populating) ApplyFilters(); };
+            sortOrder.SelectedIndexChanged += delegate { if (!populating) ApplyFilters(); };
             unknownsOnly.CheckedChanged += delegate { if (!populating) ApplyFilters(); };
             resetFilters.Click += delegate { ResetFilters(); };
             pageFirst.Click += delegate { GoToPage(0); };
@@ -1079,6 +1090,7 @@ namespace Dqix.Working
             PopulateCombo(containerFilter, new string[] { AllContainers });
             PopulateCombo(statusFilter, new string[] { AllStatuses });
             PopulateCombo(extractionFilter, new string[] { AllExtractions });
+            PopulateCombo(sortOrder, SortOrders);
             RebuildBreadcrumbs();
             UpdateNavigationState();
             status.Text = "All Files: open this tab to load universal-inventory.json. Every entry stays visible, including unknown and refused rows.";
@@ -1088,7 +1100,7 @@ namespace Dqix.Working
         {
             List<string> names = new List<string>();
             foreach (Control control in new Control[] { tools, searchBox, categoryFilter, formatFilter, extensionFilter, containerFilter,
-                statusFilter, extractionFilter, unknownsOnly, resetFilters, navBar, breadcrumbs, list, details, offsetBox, lengthBox,
+                statusFilter, extractionFilter, unknownsOnly, resetFilters, sortOrder, navBar, breadcrumbs, list, details, offsetBox, lengthBox,
                 showBytes, hexBox, pageFirst, pagePrevious, pageNext, pageLast, pageLabel, openChildren, openViewer, extractSelected,
                 buildInventory, extractProgress, cancelExtract, status, split })
                 if (control != null && !String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
@@ -1101,7 +1113,7 @@ namespace Dqix.Working
         {
             "AllFilesSearch", "AllFilesCategoryFilter", "AllFilesFormatFilter", "AllFilesExtensionFilter",
             "AllFilesContainerFilter", "AllFilesStatusFilter", "AllFilesExtractionFilter", "AllFilesUnknownsOnly",
-            "AllFilesResetFilters", "AllFilesList", "AllFilesDetails", "AllFileOffset", "AllFileLength",
+            "AllFilesResetFilters", "AllFilesSortOrder", "AllFilesList", "AllFilesDetails", "AllFileOffset", "AllFileLength",
             "ShowByteRange", "AllFileHex", "AllFilesOpenChildren", "OpenInViewer", "ExtractSelectedFiles",
             "AllFilesBreadcrumbs", "AllFilesPageFirst", "AllFilesPagePrev", "AllFilesPageNext", "AllFilesPageLast",
             "AllFilesPageLabel", "AllFilesStatus", "AllFilesSplit", "AllFilesBuildInventory", "AllFilesExtractProgress",
@@ -1218,6 +1230,7 @@ namespace Dqix.Working
         public string ContainerFilterValue { get { return SelectedFilter(containerFilter, AllContainers); } }
         public string StatusFilterValue { get { return SelectedFilter(statusFilter, AllStatuses); } }
         public string ExtractionFilterValue { get { return SelectedFilter(extractionFilter, AllExtractions); } }
+        public string SortValue { get { return sortOrder.SelectedItem == null ? SortInventory : Convert.ToString(sortOrder.SelectedItem, CultureInfo.InvariantCulture); } }
 
         public void SetCategory(string value) { SetCombo(categoryFilter, value, AllCategories); }
         public void SetFormat(string value) { SetCombo(formatFilter, value, AllFormats); }
@@ -1232,6 +1245,7 @@ namespace Dqix.Working
         public void SetContainer(string value) { SetCombo(containerFilter, value, AllContainers); }
         public void SetStatus(string value) { SetCombo(statusFilter, value, AllStatuses); }
         public void SetExtraction(string value) { SetCombo(extractionFilter, value, AllExtractions); }
+        public void SetSort(string value) { SetCombo(sortOrder, value, SortInventory); }
 
         public void SetUnknownsOnly(bool value) { UnknownsOnly = value; }
 
@@ -1568,6 +1582,38 @@ namespace Dqix.Working
                     if (!hit) continue;
                 }
                 next.Add(index);
+            }
+
+            if (next.Count > 1 && !String.Equals(SortValue, SortInventory, StringComparison.Ordinal))
+            {
+                string mode = SortValue;
+                next.Sort(delegate(int li, int ri)
+                {
+                    DqixInventoryRow left = inventory.Entries[li], right = inventory.Entries[ri];
+                    int order;
+                    if (String.Equals(mode, SortName, StringComparison.Ordinal))
+                    {
+                        order = StringComparer.OrdinalIgnoreCase.Compare(left.OriginalFilename ?? "", right.OriginalFilename ?? "");
+                        if (order == 0) order = StringComparer.OrdinalIgnoreCase.Compare(left.OriginalPath ?? "", right.OriginalPath ?? "");
+                    }
+                    else if (String.Equals(mode, SortPath, StringComparison.Ordinal))
+                    {
+                        order = StringComparer.OrdinalIgnoreCase.Compare(left.OriginalPath ?? "", right.OriginalPath ?? "");
+                        if (order == 0) order = StringComparer.OrdinalIgnoreCase.Compare(left.OriginalFilename ?? "", right.OriginalFilename ?? "");
+                    }
+                    else if (String.Equals(mode, SortSizeDesc, StringComparison.Ordinal))
+                    {
+                        order = right.Size.CompareTo(left.Size);
+                        if (order == 0) order = StringComparer.OrdinalIgnoreCase.Compare(left.OriginalPath ?? "", right.OriginalPath ?? "");
+                    }
+                    else
+                    {
+                        order = left.Size.CompareTo(right.Size);
+                        if (order == 0) order = StringComparer.OrdinalIgnoreCase.Compare(left.OriginalPath ?? "", right.OriginalPath ?? "");
+                    }
+                    if (order == 0) order = StringComparer.Ordinal.Compare(left.ResourceId ?? "", right.ResourceId ?? "");
+                    return order;
+                });
             }
             view.Clear();
             view.AddRange(next);
