@@ -1447,7 +1447,13 @@ namespace Dqix.Working
                 UpdateInventoryOffer();
                 return;
             }
-            if (!IsHandleCreated)
+            // A tab switch can call EnsureLoaded before the first child handle exists, while the
+            // host form is already on screen. Use the form as the UI marshal target then, so a
+            // shown page still loads on the worker and the UI thread never parses the JSON. A
+            // truly headless page (no shown host) keeps the synchronous entry path.
+            Form host = FindForm();
+            bool hostReady = host != null && !host.IsDisposed && host.IsHandleCreated;
+            if (!IsHandleCreated && !hostReady)
             {
                 LoadInventory(path);
                 return;
@@ -1462,7 +1468,7 @@ namespace Dqix.Working
                 if (IsDisposed) { loading = false; loadDone.Set(); return; }
                 try
                 {
-                    BeginInvoke((Action)delegate
+                    Action apply = delegate
                     {
                         loading = false;
                         if (outcome.Error != null)
@@ -1472,7 +1478,10 @@ namespace Dqix.Working
                         }
                         else ApplyInventory(outcome.Inventory, outcome.Path, outcome.Milliseconds);
                         loadDone.Set();
-                    });
+                    };
+                    if (IsHandleCreated) BeginInvoke(apply);
+                    else if (host != null && !host.IsDisposed && host.IsHandleCreated) host.BeginInvoke(apply);
+                    else { loading = false; loadDone.Set(); }
                 }
                 catch (InvalidOperationException) { loading = false; loadDone.Set(); }
             });

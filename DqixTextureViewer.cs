@@ -1697,7 +1697,16 @@ public sealed class DqixTextureViewer : Form
             TextBoxBase editor = EditableTextEditorFromMessage(msg);
             if (editor != null) return DeletePreviousTextWord(editor);
         }
-        if (keyData == (Keys.Control | Keys.F)) { search.Focus(); search.SelectAll(); return true; }
+        if (keyData == (Keys.Control | Keys.F))
+        {
+            TextBoxBase target = search;
+            if (activeSection == 8 && AllFilesBrowser != null)
+            {
+                Control[] boxes = AllFilesBrowser.Controls.Find("AllFilesSearch", true);
+                if (boxes.Length == 1 && boxes[0] is TextBoxBase) target = (TextBoxBase)boxes[0];
+            }
+            target.Focus(); target.SelectAll(); return true;
+        }
         if (keyData >= (Keys.Control | Keys.D1) && keyData <= (Keys.Control | Keys.D6))
         {
             // Same deliberate boundary as a section button click: an unavailable optional
@@ -4650,7 +4659,12 @@ public sealed class DqixTextureViewer : Form
              try
              {
                  DqixPreviewExport.StillResult result;
-                 if (activeSection == 0) result = ExportTexturePreview(parent, protectedRoots, 0, 0);
+                 if (inspectorTabs != null && inspectorTabs.TabPages["ScriptTab"] != null && inspectorTabs.SelectedTab == inspectorTabs.TabPages["ScriptTab"])
+                 {
+                     MessageBox.Show(this, "Preview export is not wired for Scripts yet.", "Export preview", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                     return;
+                 }
+                 else if (activeSection == 0) result = ExportTexturePreview(parent, protectedRoots, 0, 0);
                  else if (activeSection == 1) result = ExportSpritePreview(parent, protectedRoots, 0, 0);
                  else if (activeSection == 3 && ModelBrowser != null) result = ModelBrowser.ExportPreview(parent, protectedRoots, 256, 192);
                  else if (activeSection == 2) result = ExportMapPreview(parent, protectedRoots, 0, 0);
