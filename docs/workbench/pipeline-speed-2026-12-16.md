@@ -357,3 +357,24 @@ still needed to measure the net effect.
   cache from `CompileAll2.ps1`; consolidating would avoid one more helper DLL
   compile (about 4-16 s depending on load), but it is used by packaging
   producers, so it was not edited here.
+
+## Symbols helper fingerprint hashing (2026-12-16)
+
+Follow-up to the product-side review above. `Initialize-DqixSymbolsHelpers.ps1`
+computed its helper fingerprint twice per call with 70 `Get-FileHash` cmdlet calls
+(140 per fresh process). Both passes now use one .NET `SHA256` instance over the
+helper bytes. The uppercase hex fingerprint and cache key are unchanged.
+
+- Measured on the 70 helper files: one pass fell from 3,165 ms to 105 ms; two
+  passes save about 6.1 s per fresh symbols-helper call.
+- Fingerprint SHA256 stayed
+  `0A0B060CC3FB9DAB418C688AA7A5E5B57DECEAA82E0A1BBDB0C20924434FA66D`.
+- `Test-DqixSymbols.ps1`: exit 0, 206 checks. `Test-DqixSymbolNativeAudit.ps1`:
+  exit 0, 6 synthetic checks passed (3 real-ROM tamper cases skipped, no ROM).
+  `Test-DqixModelViewportResize.ps1`: exit 0, 29 checks.
+
+Not changed: caching OBG map-index validation in `New-DqixRomCheckpoint.ps1` /
+`New-DqixViewerCheckpoint.ps1`, because every call must detect changed map files;
+the per-call 268-row checks stay. Not changed: merging the `dqix-symbols` cache
+into `CompileAll2.ps1`, because packaging producers use it with a different
+helper set; that would change the loaded set and fingerprint.
