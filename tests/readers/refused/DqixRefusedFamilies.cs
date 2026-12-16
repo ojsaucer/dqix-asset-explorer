@@ -132,10 +132,7 @@ public static class DqixRefusedFamilies
         string[] head = lines[0].Split(',');
         int cPath = Array.IndexOf(head, "path"), cOffset = Array.IndexOf(head, "offset"), cSize = Array.IndexOf(head, "size");
         if (cPath < 0 || cOffset < 0 || cSize < 0)
-        {
-            Console.Error.WriteLine("census lacks path/offset/size");
-            return 2;
-        }
+            throw new InvalidDataException("census lacks path/offset/size");
         int needed = Math.Max(cPath, Math.Max(cOffset, cSize));
         Dictionary<string, int> ranking = new Dictionary<string, int>(StringComparer.Ordinal);
         Dictionary<string, Dictionary<string, Occurrence>> hits = new Dictionary<string, Dictionary<string, Occurrence>>(StringComparer.Ordinal);
