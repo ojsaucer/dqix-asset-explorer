@@ -2304,7 +2304,7 @@ public sealed class DqixTextureViewer : Form
         autoSelect3DMap = preferences != null && preferences.MapAreaAutoSelect;
         MapBrowser.AutoSelect3DMap = autoSelect3DMap;
         MapView.AutoSelectFrom2DMap = autoSelect3DMap;
-        MapBrowser.AreaLinkResolved += delegate(DqixAreaAssociationReader.MapLink link) { if (autoSelect3DMap) ApplyAutoSelect3DMap(link); };
+        MapBrowser.AreaLinkResolved += delegate(DqixAreaAssociationReader.MapLink link) { ApplyAreaLink(link); };
         MapView.AutoSelectFrom2DMapChanged += delegate(bool on) { OnAutoSelect3DMapChanged(on); };
         SplitContainer mapSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
         mapSplit.Panel1.Controls.Add(MapBrowser);
@@ -3674,11 +3674,39 @@ public sealed class DqixTextureViewer : Form
         }
         if (on && MapBrowser != null && MapBrowser.PreviewReady) ApplyAutoSelect3DMap(MapBrowser.CurrentAreaLinkData);
     }
-    // Best match rule: the first linked target, in the verified manifest order, that is marked
-    // supported and is listed by the 3D map view. Every other link stays named in the map status.
+    // Keeps the 3D map list to the areas the selected 2D map's loader scripts link to. When the
+    // manifest cannot be read there is no association evidence to filter by, so the manual list stays.
+    private List<string> LinkedListedAreas(DqixAreaAssociationReader.MapLink link)
+    {
+        List<string> listed = new List<string>();
+        if (link != null && link.Targets != null)
+            foreach (DqixAreaAssociationReader.MapTarget target in link.Targets)
+                if (target != null && MapView.HasAnyMap(target.Area)) listed.Add(target.Area);
+        return listed;
+    }
+    private void ApplyMapFilterForLink(DqixAreaAssociationReader.MapLink link)
+    {
+        if (MapView == null || MapBrowser == null) return;
+        if (link == null)
+        {
+            if (!String.IsNullOrEmpty(MapBrowser.CurrentAreaLinkProblem)) MapView.ShowAllMaps();
+            else MapView.RestrictMapsTo(new string[0]);
+            return;
+        }
+        MapView.RestrictMapsTo(LinkedListedAreas(link));
+    }
+    private void ApplyAreaLink(DqixAreaAssociationReader.MapLink link)
+    {
+        if (MapView == null || MapBrowser == null) return;
+        ApplyMapFilterForLink(link);
+        if (autoSelect3DMap) ApplyAutoSelect3DMap(link);
+    }
+    // One supported linked 3D area keeps the existing automatic selection. Several linked 3D areas
+    // stay in the filtered map selector and no target is guessed: the status asks for a choice.
     private void ApplyAutoSelect3DMap(DqixAreaAssociationReader.MapLink link)
     {
         if (!autoSelect3DMap || MapView == null || MapBrowser == null) return;
+        ApplyMapFilterForLink(link);
         if (link == null)
         {
             string problem = MapBrowser.CurrentAreaLinkProblem;
@@ -3693,30 +3721,46 @@ public sealed class DqixTextureViewer : Form
             MapBrowser.AppendStatus(" No matching 3D map area.");
             return;
         }
-        DqixAreaAssociationReader.MapTarget chosen = null;
+        List<DqixAreaAssociationReader.MapTarget> available = new List<DqixAreaAssociationReader.MapTarget>();
+        List<DqixAreaAssociationReader.MapTarget> supported = new List<DqixAreaAssociationReader.MapTarget>();
         if (link.Targets != null)
             foreach (DqixAreaAssociationReader.MapTarget target in link.Targets)
-                if (target != null && target.Supported && MapView.HasMap(target.Area)) { chosen = target; break; }
-        if (chosen != null)
+            {
+                if (target == null || !MapView.HasAnyMap(target.Area)) continue;
+                available.Add(target);
+                if (target.Supported) supported.Add(target);
+            }
+        if (supported.Count == 0)
         {
-            MapView.SelectMap(chosen.Area);
-            List<string> others = new List<string>();
+            List<string> detail = new List<string>();
             if (link.Targets != null)
                 foreach (DqixAreaAssociationReader.MapTarget target in link.Targets)
-                    if (target != null && target.Area != chosen.Area)
-                        others.Add(target.Area + (target.Supported ? "" : " (3D blocked: " + target.Blocker + ")"));
-            MapBrowser.AppendStatus(" 3D map selected: " + chosen.Area + " (first supported linked 3D area)." +
-                (others.Count > 0 ? " Other linked 3D areas: " + String.Join(", ", others.ToArray()) + "." : ""));
+                    if (target != null)
+                        detail.Add(target.Supported ? target.Area + " (not listed by the 3D map view)" : target.Area + " (3D blocked: " + target.Blocker + ")");
+            string message = "No 3D map selected: " + String.Join(", ", detail.ToArray()) + ".";
+            MapView.ClearSelection(message);
+            MapBrowser.AppendStatus(" " + message);
             return;
         }
-        List<string> detail = new List<string>();
+        if (supported.Count > 1)
+        {
+            List<string> names = new List<string>();
+            foreach (DqixAreaAssociationReader.MapTarget target in available)
+                names.Add(target.Supported ? target.Area : target.Area + " (3D blocked: " + target.Blocker + ")");
+            string message = "Multiple linked 3D maps: choose one in the map list: " + String.Join(", ", names.ToArray()) + ".";
+            MapView.ClearSelection(message);
+            MapBrowser.AppendStatus(" " + message);
+            return;
+        }
+        DqixAreaAssociationReader.MapTarget chosen = supported[0];
+        MapView.SelectMap(chosen.Area);
+        List<string> others = new List<string>();
         if (link.Targets != null)
             foreach (DqixAreaAssociationReader.MapTarget target in link.Targets)
-                if (target != null)
-                    detail.Add(target.Supported ? target.Area + " (not listed by the 3D map view)" : target.Area + " (3D blocked: " + target.Blocker + ")");
-        string message = "No 3D map selected: " + String.Join(", ", detail.ToArray()) + ".";
-        MapView.ClearSelection(message);
-        MapBrowser.AppendStatus(" " + message);
+                if (target != null && target.Area != chosen.Area)
+                    others.Add(target.Area + (target.Supported ? "" : " (3D blocked: " + target.Blocker + ")"));
+        MapBrowser.AppendStatus(" 3D map selected: " + chosen.Area + " (first supported linked 3D area)." +
+            (others.Count > 0 ? " Other linked 3D areas: " + String.Join(", ", others.ToArray()) + "." : ""));
     }
     private void ApplyTheme()
     {

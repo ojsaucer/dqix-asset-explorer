@@ -59,24 +59,31 @@ $tempWorkspace=Join-Path $run 'workspace'
 $tempMap=Join-Path $tempWorkspace 'UNPACKED\data\data\map'
 [void][IO.Directory]::CreateDirectory($tempMap)
 [void][IO.Directory]::CreateDirectory((Join-Path $tempWorkspace 'cache'))
-foreach($file in @('C01.ambl','C01.amdj','O00.ambl','O00a.amdj','O00b.amdj','F20.ambl','F20.amdj')){Copy-Item -LiteralPath (Join-Path $realMapFolder $file) -Destination (Join-Path $tempMap $file)}
+$mapFiles=@('C01.ambl','C01.amdj','C01M03.ambl','C01M03.amdj','C01M04.ambl','C01M04.amdj','C01M05.ambl','C01M05.amdj','C01M06.ambl','C01M06.amdj','C01M07.ambl','C01M07.amdj','C01M08.ambl','C01M08.amdj','C01M09.ambl','C01M09.amdj','C01M10.ambl','C01M10.amdj','C01M12.ambl','C01M12.amdj','C01M14.ambl','C01M14.amdj','O00.ambl','O00a.amdj','O00b.amdj','F20.ambl','F20.amdj','D17M04.ambl','D17M04.amdj','F21.ambl','F21.amdj','B01M05.ambl','B01M05.amdj')
+foreach($file in $mapFiles){Copy-Item -LiteralPath (Join-Path $realMapFolder $file) -Destination (Join-Path $tempMap $file)}
+$minimapSource=Join-Path $mapRoot 'UNPACKED\data\data\pack_lv5\minimap.gp2'
+$tempPack=Join-Path $tempWorkspace 'UNPACKED\data\data\pack_lv5'
+[void][IO.Directory]::CreateDirectory($tempPack)
+Copy-Item -LiteralPath $minimapSource -Destination (Join-Path $tempPack 'minimap.gp2')
 $realObgFolder=Join-Path $mapRoot 'TEXTURE_EXPORT\assets\a006423\export'
 $tempObgFolder=Join-Path $tempWorkspace 'TEXTURE_EXPORT\assets\a006423\export'
 [void][IO.Directory]::CreateDirectory($tempObgFolder)
-foreach($file in @('C01M0001.obg','O00M0001.obg','F20M0001.obg','name0.obg')){Copy-Item -LiteralPath (Join-Path $realObgFolder $file) -Destination (Join-Path $tempObgFolder $file)}
+$obgFiles=@('C01M0001.obg','O00M0001.obg','F20M0001.obg','C01M1401.obg','D17M0401.obg','F21M0001.obg','name0.obg')
+foreach($file in $obgFiles){Copy-Item -LiteralPath (Join-Path $realObgFolder $file) -Destination (Join-Path $tempObgFolder $file)}
 $library=$startup.Library;$library.ModelOptions.Workspace=$tempWorkspace;$library.ModelOptions.CacheDirectory='cache'
 $protected=[ordered]@{}
-foreach($file in @('dqix-area-model-manifest-summary.json','areas\C01.json','areas\O00a.json','areas\O00b.json','areas\F20.json')){
+foreach($file in @('dqix-area-model-manifest-summary.json','areas\C01.json','areas\C01M14.json','areas\O00a.json','areas\O00b.json','areas\F20.json','areas\D17M04.json','areas\F21.json','areas\B01M05.json')){
     $path=Join-Path $ManifestRoot $file
     if(Test-Path -LiteralPath $path -PathType Leaf){$protected[$path]=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash}
 }
-foreach($file in @('C01.amdj','C01.ambl','O00.ambl','O00a.amdj','O00b.amdj','F20.ambl','F20.amdj')){
+foreach($file in $mapFiles){
     $path=Join-Path $realMapFolder $file
-    if(Test-Path -LiteralPath $path -PathType Leaf){$protected[$path]=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash}
+    $protected[$path]=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
 }
-foreach($file in @('C01M0001.obg','O00M0001.obg','F20M0001.obg','name0.obg')){
-    $path=Join-Path (Join-Path $mapRoot 'TEXTURE_EXPORT\assets\a006423\export') $file
-    if(Test-Path -LiteralPath $path -PathType Leaf){$protected[$path]=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash}
+$protected[$minimapSource]=(Get-FileHash -LiteralPath $minimapSource -Algorithm SHA256).Hash
+foreach($file in $obgFiles){
+    $path=Join-Path $realObgFolder $file
+    $protected[$path]=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
 }
 $viewer=[DqixTextureViewer]::new($library,(Join-Path $run 'selections'))
 $viewer.SuppressErrorDialogs=$true;$viewer.AttachMaps($startup.Maps)
@@ -85,51 +92,78 @@ try{
     $viewer.NavigateTo('Maps')
     $auto=Control 'AutoSelect3DMap'
     Assert 'Auto-select 3D map option is present and off by default' ($null -ne $auto -and $auto -is [Windows.Forms.CheckBox] -and !$auto.Checked -and !$viewer.MapBrowser.AutoSelect3DMap)
+    Assert 'The 3D map list initially lists every map in the workspace' ($viewer.MapView.TotalMapCount -eq 17 -and $viewer.MapView.MapCount -eq 17 -and $viewer.MapView.HasMap('B01M05'))
+    Assert 'A 3D area with no 2D minimap link still loads manually in the 3D viewer' ($viewer.MapView.SelectMap('B01M05'))
+    Wait-MapView 'B01M05'
+    Assert 'The unlinked 3D area B01M05 is drawn without a 2D map' ($viewer.MapView.SelectedMapId -ceq 'B01M05' -and $viewer.MapView.CurrentMap -ceq 'B01M05' -and $viewer.MapView.Ready -and $null -eq $viewer.MapView.LastError)
+
     Select-Preview 'data\pack_lv5\minimap.gp2 > C01M0001.obg'
     [Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 100;[Windows.Forms.Application]::DoEvents()
-    Assert 'With the option off a 2D selection does not select a 3D map' ($null -eq $viewer.MapView.SelectedMapId -and $viewer.MapBrowser.StatusText -notlike '*3D map selected*' -and $viewer.MapBrowser.StatusText -like '*Matching zone group: C01M0000 in C01.*')
+    $c01Areas='C01,C01M03,C01M04,C01M05,C01M06,C01M07,C01M08,C01M09,C01M10,C01M12'
+    Assert 'With the option off a 2D selection filters the 3D selector but does not select a 3D map' ($viewer.MapBrowser.CurrentAreaLink -ceq $c01Areas -and $viewer.MapView.MapCount -eq 10 -and (($viewer.MapView.ListedMaps -join ',') -ceq $c01Areas) -and $null -eq $viewer.MapView.SelectedMapId -and $viewer.MapView.CurrentMap -ceq 'B01M05' -and $viewer.MapBrowser.StatusText -notlike '*3D map selected*' -and $viewer.MapBrowser.StatusText -like '*Multiple area variants: choose C01,C01M03*')
+    Assert 'With the option off a linked 3D map can still be chosen from the filtered selector' ($viewer.MapView.SelectMap('C01M03'))
+    Wait-MapView 'C01M03'
+    Assert 'The chosen linked 3D map C01M03 is drawn' ($viewer.MapView.SelectedMapId -ceq 'C01M03' -and $viewer.MapView.CurrentMap -ceq 'C01M03' -and $viewer.MapView.Ready)
     $auto.Checked=$true;[Windows.Forms.Application]::DoEvents()
-    Wait-MapView 'C01'
-    Assert 'Turning auto-select on selects and draws the current C01 map' ($viewer.MapView.SelectedMapId -ceq 'C01' -and $viewer.MapView.CurrentMap -ceq 'C01' -and $viewer.MapView.Ready)
-    Assert 'Auto-select names the selected 3D map in the map status' ($viewer.MapBrowser.StatusText -like '*Matching zone group: C01M0000 in C01.*' -and $viewer.MapBrowser.StatusText -like '*3D map selected: C01 (first supported linked 3D area).*')
+    $c01Choice='Multiple linked 3D maps: choose one in the map list: C01, C01M03, C01M04, C01M05, C01M06, C01M07, C01M08, C01M09, C01M10, C01M12.'
+    Pump {$viewer.MapView.StatusLine -ceq $c01Choice -or $viewer.MapView.LastError}
+    Assert 'Turning auto-select on with ten linked 3D maps keeps only those matches and asks for a choice' ($viewer.MapView.MapCount -eq 10 -and (($viewer.MapView.ListedMaps -join ',') -ceq $c01Areas) -and $null -eq $viewer.MapView.SelectedMapId -and !$viewer.MapView.Ready -and $null -eq $viewer.MapView.LastError -and $viewer.MapView.StatusLine -ceq $c01Choice -and $viewer.MapBrowser.StatusText.Contains($c01Choice))
+    Assert 'Choosing one linked 3D map from the filtered selector draws it' ($viewer.MapView.SelectMap('C01M12'))
+    Wait-MapView 'C01M12'
+    Assert 'The chosen linked 3D map C01M12 is drawn' ($viewer.MapView.SelectedMapId -ceq 'C01M12' -and $viewer.MapView.CurrentMap -ceq 'C01M12' -and $viewer.MapView.Ready)
 
     $clock=[Diagnostics.Stopwatch]::StartNew()
-    Select-Preview 'data\pack_lv5\minimap.gp2 > O00M0001.obg'
-    $o00TwoD=$clock.ElapsedMilliseconds
-    $clock.Restart();Wait-MapView 'O00a';$o00ThreeD=$clock.ElapsedMilliseconds
-    $o00Status=$viewer.MapView.StatusLine
-    Assert ("Auto-select picks O00a for the shared world-map link [sel={0} cur={1} ready={2} status={3}]" -f $viewer.MapView.SelectedMapId,$viewer.MapView.CurrentMap,$viewer.MapView.Ready,$o00Status) ($viewer.MapView.SelectedMapId -ceq 'O00a' -and $viewer.MapView.CurrentMap -ceq 'O00a' -and $viewer.MapView.Ready)
-    Assert 'Auto-select keeps every shared world-map link visible' ($viewer.MapBrowser.StatusText -like '*Multiple area variants: choose O00a,O00b.*' -and $viewer.MapBrowser.StatusText -like '*3D map selected: O00a (first supported linked 3D area).*' -and $viewer.MapBrowser.StatusText -like '*Other linked 3D areas: O00b.*')
-    Write-Host "INFO: auto-select O00a: 2D preview $o00TwoD ms, 3D map ready $o00ThreeD ms, combined $($o00TwoD+$o00ThreeD) ms; status='$o00Status'"
+    Select-Preview 'data\pack_lv5\minimap.gp2 > C01M1401.obg'
+    $singleTwoD=$clock.ElapsedMilliseconds
+    $clock.Restart();Wait-MapView 'C01M14';$singleThreeD=$clock.ElapsedMilliseconds
+    Assert ("A 2D map with one linked 3D area keeps auto-select [sel={0} cur={1} ready={2} status={3}]" -f $viewer.MapView.SelectedMapId,$viewer.MapView.CurrentMap,$viewer.MapView.Ready,$viewer.MapView.StatusLine) ($viewer.MapView.SelectedMapId -ceq 'C01M14' -and $viewer.MapView.CurrentMap -ceq 'C01M14' -and $viewer.MapView.Ready -and $viewer.MapView.MapCount -eq 1 -and (($viewer.MapView.ListedMaps -join ',') -ceq 'C01M14') -and $viewer.MapBrowser.CurrentAreaLink -ceq 'C01M14' -and $viewer.MapBrowser.StatusText -like '*Matching zone group: C01M1400 in C01M14.*' -and $viewer.MapBrowser.StatusText -like '*3D map selected: C01M14 (first supported linked 3D area).*')
+    Write-Host "INFO: auto-select C01M14: 2D preview $singleTwoD ms, 3D map ready $singleThreeD ms, combined $($singleTwoD+$singleThreeD) ms"
 
-    $clock.Restart()
-    Select-Preview 'data\pack_lv5\minimap.gp2 > C01M0001.obg'
-    $c01TwoD=$clock.ElapsedMilliseconds
-    $clock.Restart();Wait-MapView 'C01';$c01ThreeD=$clock.ElapsedMilliseconds
-    $c01Status=$viewer.MapView.StatusLine
-    Assert ("Auto-select chooses C01 for the Stornway minimap and draws its 3D map [sel={0} cur={1} ready={2} status={3}]" -f $viewer.MapView.SelectedMapId,$viewer.MapView.CurrentMap,$viewer.MapView.Ready,$c01Status) ($viewer.MapView.SelectedMapId -ceq 'C01' -and $viewer.MapView.CurrentMap -ceq 'C01' -and $viewer.MapView.Ready)
-    Write-Host "INFO: auto-select C01: 2D preview $c01TwoD ms, 3D map ready $c01ThreeD ms, combined $($c01TwoD+$c01ThreeD) ms; status='$c01Status'"
+    Select-Preview 'data\pack_lv5\minimap.gp2 > O00M0001.obg'
+    $o00Choice='Multiple linked 3D maps: choose one in the map list: O00a, O00b.'
+    Pump {$viewer.MapView.StatusLine -ceq $o00Choice -or $viewer.MapView.LastError}
+    Assert 'The shared world-map 2D source shows only O00a and O00b in the selector' ($viewer.MapView.MapCount -eq 2 -and (($viewer.MapView.ListedMaps -join ',') -ceq 'O00a,O00b') -and $null -eq $viewer.MapView.SelectedMapId -and !$viewer.MapView.Ready -and $null -eq $viewer.MapView.LastError -and $viewer.MapView.StatusLine -ceq $o00Choice -and $viewer.MapBrowser.StatusText -like '*Multiple area variants: choose O00a,O00b.*' -and $viewer.MapBrowser.StatusText.Contains($o00Choice))
+    Assert 'Choosing O00b from the world-map selector draws O00b' ($viewer.MapView.SelectMap('O00b'))
+    Wait-MapView 'O00b'
+    Assert 'The chosen world-map variant O00b is drawn' ($viewer.MapView.SelectedMapId -ceq 'O00b' -and $viewer.MapView.CurrentMap -ceq 'O00b' -and $viewer.MapView.Ready)
 
     $clock.Restart()
     Select-Preview 'data\pack_lv5\minimap.gp2 > F20M0001.obg'
     $f20TwoD=$clock.ElapsedMilliseconds
     $clock.Restart();Wait-MapView 'F20';$f20ThreeD=$clock.ElapsedMilliseconds
     $f20Status=$viewer.MapView.StatusLine
-    Assert ("Auto-select loads F20 through the recorded F020M00T1 -> F20M00T1 bank alias [sel={0} cur={1} ready={2} status={3}]" -f $viewer.MapView.SelectedMapId,$viewer.MapView.CurrentMap,$viewer.MapView.Ready,$f20Status) ($viewer.MapView.SelectedMapId -ceq 'F20' -and $viewer.MapView.CurrentMap -ceq 'F20' -and $viewer.MapView.Ready -and $f20Status -like 'F20:*' -and $viewer.MapBrowser.StatusText -like '*3D map selected: F20 (first supported linked 3D area).*' -and $viewer.MapBrowser.StatusText -notlike '*3D blocked*' -and $null -eq $viewer.MapView.LastError)
+    Assert ("Auto-select loads F20 through the recorded F020M00T1 -> F20M00T1 bank alias [sel={0} cur={1} ready={2} status={3}]" -f $viewer.MapView.SelectedMapId,$viewer.MapView.CurrentMap,$viewer.MapView.Ready,$f20Status) ($viewer.MapView.SelectedMapId -ceq 'F20' -and $viewer.MapView.CurrentMap -ceq 'F20' -and $viewer.MapView.Ready -and $f20Status -like 'F20:*' -and (($viewer.MapView.ListedMaps -join ',') -ceq 'F20') -and $viewer.MapBrowser.StatusText -like '*3D map selected: F20 (first supported linked 3D area).*' -and $viewer.MapBrowser.StatusText -like '*Other linked 3D areas: F49, H14.*' -and $viewer.MapBrowser.StatusText -notlike '*3D blocked*' -and $null -eq $viewer.MapView.LastError)
     Write-Host "INFO: auto-select F20: 2D preview $f20TwoD ms, 3D map ready $f20ThreeD ms, combined $($f20TwoD+$f20ThreeD) ms; status='$f20Status'"
+
+    Select-Preview 'data\pack_lv5\minimap.gp2 > D17M0401.obg'
+    $d17Message='No 3D map selected: D17M04 (3D blocked: Missing BMBL shared texture bank: D1704T1).'
+    Pump {$viewer.MapView.StatusLine -ceq $d17Message -or $viewer.MapView.LastError}
+    Assert "Blocked 2D map D17M0401 lists only D17M04 and explains the blocker [status='$($viewer.MapView.StatusLine)']" ($viewer.MapView.MapCount -eq 1 -and (($viewer.MapView.ListedMaps -join ',') -ceq 'D17M04') -and $viewer.MapBrowser.CurrentAreaLink -ceq 'D17M04' -and $null -eq $viewer.MapView.SelectedMapId -and !$viewer.MapView.Ready -and $null -eq $viewer.MapView.LastError -and $viewer.MapView.StatusLine -ceq $d17Message -and $viewer.MapBrowser.StatusText.Contains($d17Message))
+
+    Select-Preview 'data\pack_lv5\minimap.gp2 > F21M0001.obg'
+    $f21Message='No 3D map selected: F21 (3D blocked: Missing BMBL shared texture bank: F201M00T1).'
+    Pump {$viewer.MapView.StatusLine -ceq $f21Message -or $viewer.MapView.LastError}
+    Assert "Blocked 2D map F21M0001 lists only F21 and explains the blocker [status='$($viewer.MapView.StatusLine)']" ($viewer.MapView.MapCount -eq 1 -and (($viewer.MapView.ListedMaps -join ',') -ceq 'F21') -and $viewer.MapBrowser.CurrentAreaLink -ceq 'F21' -and $null -eq $viewer.MapView.SelectedMapId -and !$viewer.MapView.Ready -and $null -eq $viewer.MapView.LastError -and $viewer.MapView.StatusLine -ceq $f21Message -and $viewer.MapBrowser.StatusText.Contains($f21Message))
+
     Select-Preview 'data\pack_lv5\minimap.gp2 > name0.obg'
     Pump {$viewer.MapView.StatusLine -ceq 'No matching 3D map area for this 2D map.' -and $viewer.MapBrowser.StatusText -like '*No matching 3D map area.*'}
-    Assert ("UI-only minimap under auto-select shows no matching area without an error [sel={0} cur={1} ready={2} status='{3}' mb='{4}' err={5}]" -f $viewer.MapView.SelectedMapId,$viewer.MapView.CurrentMap,$viewer.MapView.Ready,$viewer.MapView.StatusLine,$viewer.MapBrowser.StatusText,$viewer.MapView.LastError) ($null -eq $viewer.MapView.SelectedMapId -and $viewer.MapView.StatusLine -ceq 'No matching 3D map area for this 2D map.' -and $viewer.MapBrowser.StatusText -like '*No matching 3D map area.*' -and $null -eq $viewer.MapView.LastError)
+    Assert ("UI-only minimap under auto-select shows no matching area and an empty 3D list without an error [sel={0} cur={1} ready={2} status='{3}' mb='{4}' err={5}]" -f $viewer.MapView.SelectedMapId,$viewer.MapView.CurrentMap,$viewer.MapView.Ready,$viewer.MapView.StatusLine,$viewer.MapBrowser.StatusText,$viewer.MapView.LastError) ($null -eq $viewer.MapView.SelectedMapId -and $viewer.MapView.MapCount -eq 0 -and $viewer.MapView.StatusLine -ceq 'No matching 3D map area for this 2D map.' -and $viewer.MapBrowser.StatusText -like '*No matching 3D map area.*' -and $null -eq $viewer.MapView.LastError)
     $auto.Checked=$false;[Windows.Forms.Application]::DoEvents()
     $autoPrefs=[DqixViewerPreferences]::new((Join-Path $run 'preferences'))
     Assert 'Turning auto-select off is persisted with the view preferences' (!$autoPrefs.MapAreaAutoSelect -and !$autoPrefs.Dark -and !$autoPrefs.LastError)
     Select-Preview 'data\pack_lv5\minimap.gp2 > C01M0001.obg'
     [Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 100;[Windows.Forms.Application]::DoEvents()
-    Assert 'With the option off a 2D selection leaves the 3D map unchanged' ($null -eq $viewer.MapView.SelectedMapId -and $viewer.MapBrowser.StatusText -notlike '*3D map selected*')
+    Assert 'With the option off a 2D selection filters the list and leaves the 3D map unchanged' ($null -eq $viewer.MapView.SelectedMapId -and $viewer.MapView.MapCount -eq 10 -and (($viewer.MapView.ListedMaps -join ',') -ceq $c01Areas) -and $viewer.MapBrowser.StatusText -notlike '*3D map selected*')
+    Select-Preview 'data\pack_lv5\minimap.gp2 > C01M1401.obg'
+    [Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 100;[Windows.Forms.Application]::DoEvents()
+    Assert 'With the option off a single-match 2D selection filters the list without auto-loading' ($null -eq $viewer.MapView.SelectedMapId -and $viewer.MapView.MapCount -eq 1 -and (($viewer.MapView.ListedMaps -join ',') -ceq 'C01M14') -and $viewer.MapBrowser.StatusText -notlike '*3D map selected*')
+    Assert 'With the option off the filtered single match can still be chosen manually' ($viewer.MapView.SelectMap('C01M14'))
+    Wait-MapView 'C01M14'
+    Assert 'The manually chosen C01M14 is drawn with auto-select off' ($viewer.MapView.SelectedMapId -ceq 'C01M14' -and $viewer.MapView.CurrentMap -ceq 'C01M14' -and $viewer.MapView.Ready)
     $auto.Checked=$true;[Windows.Forms.Application]::DoEvents()
-    Wait-MapView 'C01'
+    Pump {$viewer.MapBrowser.StatusText -like '*3D map selected: C01M14 (first supported linked 3D area).*' -or $viewer.MapView.LastError}
     $autoPrefs=[DqixViewerPreferences]::new((Join-Path $run 'preferences'))
-    Assert 'Turning auto-select on activates the current C01 link and is persisted' ($viewer.MapView.SelectedMapId -ceq 'C01' -and $viewer.MapView.Ready -and $autoPrefs.MapAreaAutoSelect -and !$autoPrefs.Dark)
+    Assert 'Turning auto-select on activates the current single-match link and is persisted' ($viewer.MapView.SelectedMapId -ceq 'C01M14' -and $viewer.MapView.Ready -and $autoPrefs.MapAreaAutoSelect -and !$autoPrefs.Dark)
 }finally{$viewer.Close();$viewer.Dispose()}
 $second=[DqixTextureViewer]::new($library,(Join-Path $run 'selections'))
 try{
@@ -197,8 +231,8 @@ try{
     $autoFirst=[DqixAreaModelManifestBuilder]::Ensure($tempWorkspace,$null,$autoAction,$autoToken)
     $autoOut=$autoFirst.OutputDirectory
     $autoSecond=[DqixAreaModelManifestBuilder]::Ensure($tempWorkspace,$null,$autoAction,$autoToken)
-    Assert 'Automatic builder writes the manifest into a prepared layout with no manifest' ($autoFirst.Built -and !$autoFirst.Reused -and !$autoFirst.Skipped -and $autoFirst.Areas -eq 4 -and $autoFirst.Supported -eq 4 -and $autoFirst.Blocked -eq 0 -and $autoOut -ieq (Join-Path $tempWorkspace 'AREA_MODEL_MANIFEST') -and (Test-Path -LiteralPath (Join-Path $autoOut 'dqix-area-model-manifest.json')) -and (Test-Path -LiteralPath (Join-Path $autoOut 'dqix-area-model-manifest-summary.json')) -and (Test-Path -LiteralPath (Join-Path $autoOut 'dqix-area-model-manifest-source.json')) -and !(Test-Path -LiteralPath (Join-Path $autoOut 'INCOMPLETE.txt')))
-    Assert 'Automatic builder reuses the matching manifest without rebuilding' ($autoSecond.Reused -and !$autoSecond.Built -and $autoSecond.Areas -eq 4 -and $autoSecond.Message -like 'Reused existing area manifest*' -and @($autoLog|Where-Object {$_ -like 'Building area model manifest*'}).Count -eq 1)
+    Assert 'Automatic builder writes the manifest into a prepared layout with no manifest' ($autoFirst.Built -and !$autoFirst.Reused -and !$autoFirst.Skipped -and $autoFirst.Areas -eq 17 -and $autoFirst.Supported -eq 15 -and $autoFirst.Blocked -eq 2 -and $autoOut -ieq (Join-Path $tempWorkspace 'AREA_MODEL_MANIFEST') -and (Test-Path -LiteralPath (Join-Path $autoOut 'dqix-area-model-manifest.json')) -and (Test-Path -LiteralPath (Join-Path $autoOut 'dqix-area-model-manifest-summary.json')) -and (Test-Path -LiteralPath (Join-Path $autoOut 'dqix-area-model-manifest-source.json')) -and !(Test-Path -LiteralPath (Join-Path $autoOut 'INCOMPLETE.txt')))
+    Assert 'Automatic builder reuses the matching manifest without rebuilding' ($autoSecond.Reused -and !$autoSecond.Built -and $autoSecond.Areas -eq 17 -and $autoSecond.Message -like 'Reused existing area manifest*' -and @($autoLog|Where-Object {$_ -like 'Building area model manifest*'}).Count -eq 1)
     $autoF20=Get-Content -LiteralPath (Join-Path $autoOut 'areas\F20.json') -Raw|ConvertFrom-Json
     $autoBank=@($autoF20.Area.Banks|Where-Object {$_.Name -ceq 'F020M00T1'})[0]
     Assert 'Automatic manifest records the F20 alias visibly and supports F20' ($autoF20.Area.Supported -eq $true -and $autoBank.StoredName -ceq 'F20M00T1' -and $autoBank.Aliased -eq $true -and $autoBank.Stored -eq $true -and $autoBank.Signature -ceq 'BTX0')

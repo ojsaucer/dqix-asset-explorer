@@ -21,6 +21,7 @@ $protected=[ordered]@{}
 foreach($file in @('UNPACKED\data\data\map\C01.amdj','UNPACKED\data\data\map\C01.ambl',
     'UNPACKED\data\data\map\O00.ambl','UNPACKED\data\data\map\O00b.amdj',
     'UNPACKED\data\data\map\F20.ambl','UNPACKED\data\data\map\F20.amdj',
+    'UNPACKED\data\data\pack_lv5\minimap.gp2',
     'AREA_MODEL_MANIFEST\dqix-area-model-manifest-summary.json','AREA_MODEL_MANIFEST\areas\C01.json',
     'AREA_MODEL_MANIFEST\areas\O00b.json','AREA_MODEL_MANIFEST\areas\F20.json')){
     $path=Join-Path $PSScriptRoot $file;$protected[$path]=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
@@ -39,10 +40,10 @@ foreach($row in $startup.Maps){
     $coverage.Add([ordered]@{Source=$source;SHA256=$hash;Status=$status;Targets=$(if($link){@($link.Targets|ForEach-Object {[ordered]@{Area=$_.Area;Group=$_.Group;Supported=$_.Supported;Blocker=$_.Blocker}})}else{@()})})
 }
 $coveragePath=Join-Path $run 'map-area-coverage.json'
-[IO.File]::WriteAllText($coveragePath,([ordered]@{Basis='Verified OBG source identity plus exact BMBL zone group, with pinned retail exceptions; never visual similarity';Rows=@($coverage)}|ConvertTo-Json -Depth 7),[Text.Encoding]::UTF8)
+[IO.File]::WriteAllText($coveragePath,([ordered]@{Basis='Verified OBG source identity plus minimap.gp2 .bmmp loader scripts (0x66/0x6E/0x70) with pinned retail exceptions; never visual similarity';Rows=@($coverage)}|ConvertTo-Json -Depth 7),[Text.Encoding]::UTF8)
 $statuses=@{};foreach($entry in $coverage){if(!$statuses.ContainsKey($entry.Status)){$statuses[$entry.Status]=0};$statuses[$entry.Status]++}
-Assert 'Coverage separates all 268 OBG sources into location maps and UI graphics' ($coverage.Count -eq 268 -and $statuses['ui-only'] -eq 24 -and !$statuses.ContainsKey('missing'))
-Assert 'Every location map has a link, choice or explicit 3D blocker' ($statuses['3d-preview'] -eq 240 -and $statuses['choose-variant'] -eq 2 -and $statuses['blocked-3d'] -eq 2)
+Assert 'Coverage separates all 268 OBG sources into loader-linked maps, UI graphics and one unused map' ($coverage.Count -eq 268 -and $statuses['ui-only'] -eq 24 -and $statuses['missing'] -eq 1)
+Assert 'Every loader-linked 2D map has a link, choice or explicit 3D blocker' ($statuses['3d-preview'] -eq 196 -and $statuses['choose-variant'] -eq 44 -and $statuses['blocked-3d'] -eq 3)
 $viewer=[DqixTextureViewer]::new($library,(Join-Path $run 'selections'))
 $viewer.SuppressErrorDialogs=$true;$viewer.AttachMaps($startup.Maps)
 try{
@@ -53,15 +54,26 @@ try{
     $map=CurrentMap
     $protected[$map.Path]=(Get-FileHash -LiteralPath $map.Path -Algorithm SHA256).Hash
     Assert 'Stornway minimap source is the pinned OBG member' ($viewer.MapBrowser.CurrentSource -ceq $source -and $map.Hash -ceq '4d0d298fb614ad201cdf422c936e167b4824cf51a2f65154cfe59953ca9a8cfd')
-    Assert 'Maps enables the C01 jump only for the unique supported zone group' ($viewer.MapBrowser.CurrentAreaLink -ceq 'C01' -and (Control 'OpenMapArea').Enabled)
+    $c01Areas='C01,C01M03,C01M04,C01M05,C01M06,C01M07,C01M08,C01M09,C01M10,C01M12'
+    Assert 'Maps lists all ten loader-linked C01 targets and enables an explicit choice' ($viewer.MapBrowser.CurrentAreaLink -ceq $c01Areas -and (Control 'OpenMapArea').Enabled -and (Control 'OpenMapArea').Text -like 'Choose*' -and $viewer.MapBrowser.StatusText -like '*Multiple area variants: choose C01,C01M03*')
     $original=$map.Path
     try{
         $map.Path=Join-Path $run 'absent.obg'
         (Control 'OpenMapArea').PerformClick()
+        Pump {@([Windows.Forms.Application]::OpenForms|Where-Object {$_.Name -ceq 'MapAreaChoice'}).Count -eq 1}
+        $badChoice=@([Windows.Forms.Application]::OpenForms|Where-Object {$_.Name -ceq 'MapAreaChoice'})[0]
+        Assert 'The C01 choice lists only its ten linked targets' ($badChoice.Controls.Find('MapAreaTargets',$true)[0].Items.Count -eq 10 -and !$badChoice.Controls.Find('ChooseMapArea',$true)[0].Enabled)
+        $badChoice.Controls.Find('MapAreaTargets',$true)[0].SelectedIndex=0
+        $badChoice.Controls.Find('ChooseMapArea',$true)[0].PerformClick()
         Pump {$viewer.MapBrowser.StatusText -like '3D area unavailable:*'}
         Assert 'Changed minimap source cannot open an area' (@([Windows.Forms.Application]::OpenForms|Where-Object {$_.Name -ceq 'AreaBrowser'}).Count -eq 0 -and $viewer.MapBrowser.StatusText -match 'OBG map changed|Could not find')
     }finally{$map.Path=$original}
     (Control 'OpenMapArea').PerformClick()
+    Pump {@([Windows.Forms.Application]::OpenForms|Where-Object {$_.Name -ceq 'MapAreaChoice'}).Count -eq 1}
+    $c01Choice=@([Windows.Forms.Application]::OpenForms|Where-Object {$_.Name -ceq 'MapAreaChoice'})[0]
+    Assert 'Multiple C01 targets require an explicit selection' ($c01Choice.Controls.Find('MapAreaTargets',$true)[0].Items.Count -eq 10 -and !$c01Choice.Controls.Find('ChooseMapArea',$true)[0].Enabled)
+    $c01Choice.Controls.Find('MapAreaTargets',$true)[0].SelectedIndex=0
+    $c01Choice.Controls.Find('ChooseMapArea',$true)[0].PerformClick()
     Pump {@([Windows.Forms.Application]::OpenForms|Where-Object {$_.Name -ceq 'AreaBrowser'}).Count -eq 1}
     $area=@([Windows.Forms.Application]::OpenForms|Where-Object {$_.Name -ceq 'AreaBrowser'})[0]
     $clock=[Diagnostics.Stopwatch]::StartNew()
@@ -72,7 +84,7 @@ try{
             throw "Area window did not select C01: selected=$($selector.SelectedItem); items=$($selector.Items.Count); status=$($area.StatusText); mapStatus=$($viewer.MapBrowser.StatusText); shown=$($area.Visible); closing=$($area.IsDisposed)"
         }
     }
-    Assert 'Maps opens the area browser directly on C01' ($area.Controls.Find('AreaName',$true)[0].SelectedItem -ceq 'C01' -and $viewer.ActiveSection -ceq 'Maps')
+    Assert 'Maps opens the area browser on the explicitly chosen C01 target' ($area.Controls.Find('AreaName',$true)[0].SelectedItem -ceq 'C01' -and $viewer.ActiveSection -ceq 'Maps')
     $area.Close();$area.Dispose()
     $viewer.MapBrowser.SelectSource('data\pack_lv5\minimap.gp2 > O00M0001.obg');Pump {$viewer.MapBrowser.PreviewReady}
     Assert 'World map offers both explicit shared-AMBL variants' ($viewer.MapBrowser.CurrentAreaLink -ceq 'O00a,O00b' -and (Control 'OpenMapArea').Enabled -and (Control 'OpenMapArea').Text -like 'Choose*')
@@ -88,8 +100,13 @@ try{
     Assert 'Explicit world-map choice opens O00b, not a guessed default' ($world.Controls.Find('AreaName',$true)[0].SelectedItem -ceq 'O00b')
     $world.Close();$world.Dispose()
     $viewer.MapBrowser.SelectSource('data\pack_lv5\minimap.gp2 > F20M0001.obg');Pump {$viewer.MapBrowser.PreviewReady -and $viewer.MapBrowser.StatusText -like 'Preview only*'}
-    Assert 'F20 map is a supported 3D link through the recorded bank alias' ($viewer.MapBrowser.CurrentAreaLink -ceq 'F20' -and (Control 'OpenMapArea').Text -like 'Open matching 3D area*' -and $viewer.MapBrowser.StatusText -like '*Matching zone group: F20M0000 in F20.*')
+    Assert 'F20 map links to F20, F49 and H14 through the recorded bank alias' ($viewer.MapBrowser.CurrentAreaLink -ceq 'F20,F49,H14' -and (Control 'OpenMapArea').Text -like 'Choose*' -and $viewer.MapBrowser.StatusText -like '*Multiple area variants: choose F20,F49,H14.*')
     (Control 'OpenMapArea').PerformClick()
+    Pump {@([Windows.Forms.Application]::OpenForms|Where-Object {$_.Name -ceq 'MapAreaChoice'}).Count -eq 1}
+    $f20Choice=@([Windows.Forms.Application]::OpenForms|Where-Object {$_.Name -ceq 'MapAreaChoice'})[0]
+    Assert 'The F20 choice lists only its three linked targets' ($f20Choice.Controls.Find('MapAreaTargets',$true)[0].Items.Count -eq 3)
+    $f20Choice.Controls.Find('MapAreaTargets',$true)[0].SelectedIndex=0
+    $f20Choice.Controls.Find('ChooseMapArea',$true)[0].PerformClick()
     Pump {@([Windows.Forms.Application]::OpenForms|Where-Object {$_.Name -ceq 'AreaBrowser'}).Count -eq 1}
     $f20Area=@([Windows.Forms.Application]::OpenForms|Where-Object {$_.Name -ceq 'AreaBrowser'})[0]
     $wait=[Diagnostics.Stopwatch]::StartNew()
