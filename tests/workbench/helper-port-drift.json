@@ -11,25 +11,25 @@
                       "File":  "DqixTextureCatalog.cs",
                       "ChangedLines":  21,
                       "Hunks":  4,
-                      "DiffSHA256":  "96358cdd64e8e2e14b5008bcb8bc0f7fb31c058563a8c06cdf72d657ca0e6ed3"
+                      "DiffSHA256":  "997e9221a5b0f70ada1570663d83cd35c4c2eecd00e6e44d87db54d50017b1e6"
                   },
                   {
                       "File":  "DqixTextureExport.cs",
                       "ChangedLines":  16,
                       "Hunks":  2,
-                      "DiffSHA256":  "faae5639e5bcec48d4a41300972986c47d3f9a412150722eec69d8951aa9dbc5"
+                      "DiffSHA256":  "f85ea672e651932db69d86a8b7d643c060deb5cc0c4585cee849301f1574a799"
                   },
                   {
                       "File":  "DqixTextureViewer.cs",
-                      "ChangedLines":  5765,
-                      "Hunks":  257,
-                      "DiffSHA256":  "23df4c0541329ad6391491b0b4ab7c609a0cc3bb382f047643072bcf7e47226b"
+                      "ChangedLines":  5777,
+                      "Hunks":  258,
+                      "DiffSHA256":  "84f571952a8cc0104cf52f1baa5ab4d72122c15ba0b75a9775b19ea3bf690a88"
                   },
                   {
                       "File":  "DqixViewerStartup.cs",
                       "ChangedLines":  20,
                       "Hunks":  6,
-                      "DiffSHA256":  "6e5cc7aa9723e8f9c29abe0beda3d9d204bb26721c25555985dc2f2d242a9e3e"
+                      "DiffSHA256":  "136eb3eb96b245e1b546c8cc45ebdedd6bf777133676b041b7750ba220a0b428"
                   }
               ]
 }

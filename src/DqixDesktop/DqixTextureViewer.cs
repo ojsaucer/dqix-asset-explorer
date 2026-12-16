@@ -3106,7 +3106,7 @@ public sealed class DqixTextureViewer : Form
                 byte[] bytes = loosePath == null ? null : File.ReadAllBytes(loosePath);
                 if (bytes == null)
                 {
-                    directory = StageExternalMember();
+                    directory = StageExternalMember(library);
                     string file = AllFilesBrowser.MaterializeRow(row, directory);
                     bytes = File.ReadAllBytes(file);
                 }
