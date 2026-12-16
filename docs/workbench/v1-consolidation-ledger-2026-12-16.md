@@ -269,3 +269,47 @@ Synthetic checks are not real-data coverage evidence.
    Jay to authorize a fresh portable Phase 4 build, clean-room step 8 and full
    Windows acceptance before any release declaration. Do not run `accept:release`
    or move `v1.0.0`.
+
+## 12. Continuation merges after the green 2e1ce88 pipeline
+
+This section supersedes earlier status notes in this file where they say
+`v1/16-viewer-wiring` is in flight or that no pipeline for the newer head has
+been checked. Earlier sections remain as the 12:48 record.
+
+### 12.1 `v1/16-viewer-wiring` (reviewed `eb4d652`)
+
+- Full diff reviewed before merge. The branch contains merge `d391cd7` of
+  `7227bf9` and `24f2be7`, then commit `eb4d652` which changes 5 files:
+  `DqixAllFilesBrowser.cs` (cell capability ledger note), `Test-DqixAllFilesPage.ps1`
+  (wiring route checks), `docs/workbench/viewer-coverage-matrix-2026-12-16.csv`,
+  `src/DqixDesktop/DqixTextureViewer.cs` (Scripts/Event scripts tabs, routing,
+  GameplayGrid `LoadWorkspaceAsync` + member-index hook), and
+  `src/DqixDesktop/Shell/AllFilesPage.cs` (script/.bats/event-script routing).
+- Merge commit: `b2b18b3` on `release/v1.0-integration`.
+- Scope limit: this branch wires event-script rows to a header-preview text box
+  only and does not host the full `DqixBattleActionPreviewPanel` or
+  `DqixEventScriptPreviewPanel`. Agent 1's next branch
+  `v1/17-allfiles-routing-audit` will do that later. No edit was made to
+  `DqixGameplayData.cs` or `AnimationsPage.cs` by Master.
+- Conflicts and resolutions:
+  - `Test-DqixAllFilesPage.ps1`: the branch moved/duplicated the identical
+    89-line `SYNTHETIC-PROOF` route-coverage block relative to canonical. Kept
+    one copy at the canonical position and kept the v1/14 block plus the new
+    wiring checks. Result: 305 synthetic checks pass.
+  - `docs/workbench/viewer-coverage-matrix-2026-12-16.csv`: kept the branch's
+    routed script/unknown `.bats` rows (Scripts tab) and the newer post-merge
+    battle-action/event-script evidence from v1/15/v1/16 (not the branch's old
+    no-viewer rows). Marked event-script as partial with header-preview routing
+    and full panel not hosted yet. Result: 53 format rows, 27 families,
+    104,031 rows total.
+- Paired helper changed (`src/DqixDesktop/DqixTextureViewer.cs`), so refreshed
+  `tests/workbench/helper-port-drift.json`: `DqixTextureViewer.cs` 4,848
+  differing lines in 227 hunks, SHA `22ac45803fbb3930` (was 4,431 / 203 /
+  `5f13b4200becaa6e`).
+- Focused checks on the merge tree: `CompileAll2.ps1` exit 0 (13,079 ms);
+  `Test-DqixAllFilesPage.ps1` PASS 305 checks (24,139 ms; 17,021 ms rerun);
+  `Test-DqixHelperDrift.ps1` PASS 18 checks after baseline refresh;
+  `Test-DqixTestRegistry.ps1` PASS 2,973 checks; docs stage PASS; `git diff
+  --check` clean.
+- Pushed with the ledger update; new canonical pipeline result is recorded in
+  the continuation updates and final report.
