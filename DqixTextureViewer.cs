@@ -5870,6 +5870,268 @@ public sealed class DqixTextBrowser : UserControl
         public override string ToString() { return Label; }
     }
 }
+// A NARC or Level-5 PAC container opened as a unit. The bytes are read by the existing
+// DqixArchiveView reader (NarcReader for a NARC stamp, DqixGraphics.ReadPac for a Level-5 PAC),
+// so this wrapper only totals what that reader proved and writes chosen members into new folders
+// under a destination the caller picks. A damaged container is refused with the reader's message.
+public sealed class DqixContainerView
+{
+    readonly byte[] original;
+    readonly List<DqixArchiveMember> members = new List<DqixArchiveMember>();
+    public string Kind { get; private set; }
+    public string DisplayName { get; private set; }
+    public string SourcePath { get; private set; }
+    public int FileBytes { get { return original.Length; } }
+    public int MemberCount { get { return members.Count; } }
+    public IList<DqixArchiveMember> Members { get { return members; } }
+    public long StoredBytes { get; private set; }
+    public long DecodedBytes { get; private set; }
+    public int NamedMembers { get; private set; }
+    public int DecodedMemberCount { get; private set; }
+
+    internal DqixContainerView(byte[] bytes, DqixArchiveView read, string display, string sourcePath)
+    {
+        original = bytes ?? new byte[0];
+        Kind = read.Kind;
+        DisplayName = String.IsNullOrEmpty(display) ? "container" : display;
+        SourcePath = sourcePath ?? String.Empty;
+        foreach (DqixArchiveMember member in read.MemberList)
+        {
+            members.Add(member);
+            StoredBytes += member.Length;
+            DecodedBytes += member.Data == null ? 0 : member.Data.Length;
+            if (member.Named) NamedMembers++;
+            if (member.Decoded) DecodedMemberCount++;
+        }
+    }
+
+    public DqixArchiveMember MemberAt(int index)
+    {
+        if (index < 0 || index >= members.Count) throw new ArgumentOutOfRangeException("index");
+        return members[index];
+    }
+
+    public DqixArchiveMember FindMember(string name)
+    {
+        if (String.IsNullOrEmpty(name)) return null;
+        foreach (DqixArchiveMember member in members)
+            if (String.Equals(MemberName(member), name, StringComparison.OrdinalIgnoreCase)) return member;
+        return null;
+    }
+
+    public static string MemberName(DqixArchiveMember member)
+    {
+        if (member == null) return String.Empty;
+        return member.Named ? member.Name : "#" + member.Index.ToString(CultureInfo.InvariantCulture);
+    }
+
+    public string Describe()
+    {
+        return Kind + " container \"" + DisplayName + "\": " + MemberCount + " member(s), " + NamedMembers
+            + " named, " + StoredBytes + " stored byte(s), " + DecodedBytes + " byte(s) decoded, "
+            + FileBytes + " file byte(s); "
+            + (DecodedMemberCount > 0 ? DecodedMemberCount + " member(s) decoded from an LZ10 wrapper." : "members stored as they are.");
+    }
+
+    string NewFolder(string parent, string suffix)
+    {
+        if (String.IsNullOrEmpty(parent)) throw new ArgumentException("A destination folder is required.");
+        if (parent.StartsWith("\\\\", StringComparison.Ordinal)) throw new IOException("Container exports require a local destination.");
+        string full = Path.GetFullPath(parent);
+        if (!Directory.Exists(full)) throw new DirectoryNotFoundException("The container export parent folder must already exist: " + parent);
+        if (!String.IsNullOrEmpty(SourcePath))
+        {
+            string sourceDirectory = Path.GetDirectoryName(Path.GetFullPath(SourcePath));
+            if (!String.IsNullOrEmpty(sourceDirectory) && String.Equals(sourceDirectory.TrimEnd('\\', '/'), full.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
+                throw new IOException("A container export cannot write into the folder that holds the container.");
+        }
+        string stem = Path.GetFileNameWithoutExtension(DisplayName ?? String.Empty);
+        if (String.IsNullOrEmpty(stem)) stem = "container";
+        StringBuilder safe = new StringBuilder(stem.Length);
+        char[] invalid = Path.GetInvalidFileNameChars();
+        foreach (char c in stem)
+        {
+            bool bad = c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|';
+            if (!bad) foreach (char x in invalid) if (c == x) { bad = true; break; }
+            safe.Append(bad ? '_' : c);
+        }
+        string clean = safe.ToString();
+        if (clean.Length == 0 || clean == "." || clean == "..") clean = "container";
+        string output = Path.Combine(full, clean + suffix + Guid.NewGuid().ToString("N"));
+        DqixExportRules.RequireNewFolder(output);
+        return output;
+    }
+
+    public string ExportOriginalTo(string parent)
+    {
+        string output = NewFolder(parent, "-original-");
+        Directory.CreateDirectory(output);
+        string fileName = String.IsNullOrEmpty(SourcePath) ? "container.bin" : Path.GetFileName(SourcePath);
+        if (String.IsNullOrEmpty(fileName)) fileName = "container.bin";
+        string target = DqixExportRules.RequireNewFile(Path.Combine(output, fileName), "container file name");
+        File.WriteAllBytes(target, original);
+        return output;
+    }
+
+    static void NeedWrite(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+
+    static void WriteMemberTo(string root, DqixArchiveMember member, HashSet<string> used)
+    {
+        NeedWrite(member != null && member.Data != null, "A container member has no data.");
+        string name = member.Named ? member.Name : member.Index.ToString("D4", CultureInfo.InvariantCulture) + ".bin";
+        NeedWrite(!String.IsNullOrEmpty(name), "A container member name is empty.");
+        string normalized = name.Replace('\\', '/');
+        string[] parts = normalized.Split(new char[] { '/' }, StringSplitOptions.None);
+        for (int i = 0; i < parts.Length; i++)
+        {
+            NeedWrite(parts[i].Length > 0 && parts[i] != "." && parts[i] != "..", "Unsafe container member name: " + name);
+            DqixExportRules.Name(parts[i], "container member name");
+        }
+        string rootPrefix = root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        string directory = root;
+        for (int i = 0; i < parts.Length - 1; i++) directory = Path.Combine(directory, parts[i]);
+        string target = Path.Combine(directory, parts[parts.Length - 1]);
+        NeedWrite(target.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase), "A container member name escapes the export folder.");
+        NeedWrite(used == null || used.Add(target), "Two container members share the name \"" + name + "\" on this file system.");
+        DqixExportRules.RequireNewFile(target, "member file name");
+        Directory.CreateDirectory(directory);
+        File.WriteAllBytes(target, member.Data);
+        byte[] written = File.ReadAllBytes(target);
+        NeedWrite(written.Length == member.Data.Length, "The written member \"" + name + "\" has the wrong length.");
+        for (int i = 0; i < written.Length; i++)
+            NeedWrite(written[i] == member.Data[i], "The written member \"" + name + "\" differs from the decoded bytes.");
+    }
+
+    public string ExportMemberTo(int index, string parent)
+    {
+        DqixArchiveMember member = MemberAt(index);
+        string output = NewFolder(parent, "-member-");
+        Directory.CreateDirectory(output);
+        WriteMemberTo(output, member, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        return output;
+    }
+
+    public string ExportAllTo(string parent)
+    {
+        string output = NewFolder(parent, "-members-");
+        Directory.CreateDirectory(output);
+        HashSet<string> used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (DqixArchiveMember member in members) WriteMemberTo(output, member, used);
+        return output;
+    }
+}
+
+// The entry point that decides whether bytes are a NARC or Level-5 PAC container and opens them:
+// the panel and All Files use this instead of re-parsing the header themselves.
+public static class DqixContainerReader
+{
+    public const int MaxContainerBytes = 67108864;
+
+    static uint U32(byte[] b, int p)
+    {
+        return (uint)(b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24);
+    }
+
+    public static string SniffKind(byte[] head, long fileLength)
+    {
+        if (head == null) return String.Empty;
+        if (head.Length >= 4)
+        {
+            string stamp = Encoding.ASCII.GetString(head, 0, 4);
+            if (stamp == "NARC") return "NARC";
+            if (stamp == "GPC1" || stamp == "GPC2") return stamp;
+        }
+        if (fileLength >= 160 && head.Length >= 80)
+        {
+            uint header = U32(head, 64), size = U32(head, 68), step = U32(head, 72);
+            if (header == 80 && !(size == UInt32.MaxValue && step == UInt32.MaxValue))
+            {
+                long expected = (80L + size + 15) & ~15L;
+                if (size < Int32.MaxValue && step == expected) return "PAC";
+            }
+        }
+        return String.Empty;
+    }
+
+    public static bool IsSupportedKind(string kind)
+    {
+        return kind == "NARC" || kind == "PAC" || kind == "GPC1" || kind == "GPC2";
+    }
+
+    static byte[] ReadHead(string path, out long length)
+    {
+        length = 0;
+        try
+        {
+            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.SequentialScan))
+            {
+                length = stream.Length;
+                byte[] head = new byte[(int)Math.Min(160, stream.Length)];
+                int read = 0;
+                while (read < head.Length)
+                {
+                    int got = stream.Read(head, read, head.Length - read);
+                    if (got <= 0) break;
+                    read += got;
+                }
+                if (read == head.Length) return head;
+                byte[] shorter = new byte[read];
+                Buffer.BlockCopy(head, 0, shorter, 0, read);
+                return shorter;
+            }
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+        catch (ArgumentException) { return null; }
+        catch (NotSupportedException) { return null; }
+    }
+
+    // Finds every GPC1/GPC2/NARC/PAC file under the root by its header, not its extension. This keeps
+    // a NARC named .chr or a PAC named .dat visible to the Packages panel.
+    public static List<KeyValuePair<string, string>> ScanContainerFiles(string root)
+    {
+        List<KeyValuePair<string, string>> found = new List<KeyValuePair<string, string>>();
+        if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) return found;
+        foreach (string path in Directory.GetFiles(root, "*", SearchOption.AllDirectories))
+        {
+            string normalized = path.Replace('\\', '/');
+            if (normalized.IndexOf("/.svn/", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+            long length;
+            byte[] head = ReadHead(path, out length);
+            if (head == null) continue;
+            string kind = SniffKind(head, length);
+            if (!IsSupportedKind(kind)) continue;
+            found.Add(new KeyValuePair<string, string>(path, kind));
+        }
+        found.Sort(delegate(KeyValuePair<string, string> left, KeyValuePair<string, string> right)
+        {
+            return StringComparer.OrdinalIgnoreCase.Compare(left.Key, right.Key);
+        });
+        return found;
+    }
+
+    public static DqixContainerView Read(byte[] bytes, string display, string sourcePath)
+    {
+        if (bytes == null) throw new ArgumentNullException("bytes");
+        if (bytes.Length > MaxContainerBytes) throw new InvalidDataException("Container size " + bytes.Length + " exceeds " + MaxContainerBytes + " bytes.");
+        string kind = SniffKind(bytes, bytes.Length);
+        if (kind != "NARC" && kind != "PAC")
+            throw new InvalidDataException("Expected a NARC or PAC container; the bytes do not have a NARC stamp or Level-5 PAC record header.");
+        DqixArchiveView read = DqixArchiveView.Read(bytes, String.IsNullOrEmpty(sourcePath) ? display : sourcePath);
+        if (read.Kind != "NARC" && read.Kind != "PAC")
+            throw new InvalidDataException("Expected a NARC or PAC container; the reader found " + read.Kind + ".");
+        return new DqixContainerView(bytes, read, display, sourcePath);
+    }
+
+    public static DqixContainerView ReadFile(string path, string display, string sourcePath)
+    {
+        if (String.IsNullOrEmpty(path) || !File.Exists(path)) throw new FileNotFoundException("Container file not found: " + path, path);
+        FileInfo info = new FileInfo(path);
+        if (info.Length > MaxContainerBytes) throw new InvalidDataException("Container size " + info.Length + " exceeds " + MaxContainerBytes + " bytes.");
+        return Read(File.ReadAllBytes(path), String.IsNullOrEmpty(display) ? Path.GetFileName(path) : display, String.IsNullOrEmpty(sourcePath) ? path : sourcePath);
+    }
+}
+
 // A package (.gp2) opened as a unit: the member list with stored and decoded sizes beside each other,
 // the totals, and the two exports. The reader behind it is DqixGpcVerifier/DqixPackage, which already
 // validates every member, so this panel only presents what that reader verified.
@@ -5884,15 +6146,45 @@ public sealed class DqixPackagePanel : UserControl
     private readonly Label status = new Label { Name = "PackageStatus", Dock = DockStyle.Top, AutoSize = true };
     private readonly Dictionary<string, DqixPackage> loaded = new Dictionary<string, DqixPackage>(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> kinds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     private DqixPackage current;
+    private DqixContainerView container;
+    private string currentSourceId = "";
+    private bool suppressSelection;
+    private int chosenMember = -1;
     public string PackageRoot { get { return root; } }
     public int PackageCount { get { return packages.Items.Count; } }
     public int MemberCount { get { return members.Items.Count; } }
     public string StatusText { get { return status.Text; } }
-    public string SelectedPackageName { get { return current == null ? null : current.Path; } }
+    public string SelectedPackageName
+    {
+        get
+        {
+            if (current != null) return current.Path;
+            if (container != null) return String.IsNullOrEmpty(container.SourcePath) ? container.DisplayName : container.SourcePath;
+            return null;
+        }
+    }
     public string LastError { get; private set; }
     public string LastExportDirectory { get; private set; }
     public DqixPackage SelectedPackage { get { return current; } }
+    public DqixContainerView SelectedContainer { get { return container; } }
+    public string SelectedContainerKind { get { return container != null ? container.Kind : (current != null ? current.Signature : null); } }
+    public string CurrentSourceId { get { return currentSourceId; } }
+    public Func<int, string, byte[], string> MemberOpenHandler { get; set; }
+    public string SelectedMemberName
+    {
+        get
+        {
+            int index = SelectedMemberIndex();
+            if (index < 0) return null;
+            ListViewItem item = members.Items[index];
+            DqixArchiveMember archive = item.Tag as DqixArchiveMember;
+            if (archive != null) return DqixContainerView.MemberName(archive);
+            DqixGpcVerifier.Member gpc = item.Tag as DqixGpcVerifier.Member;
+            return gpc == null ? null : gpc.Name;
+        }
+    }
 
     public DqixPackagePanel(string packageRoot)
     {
@@ -5901,9 +6193,17 @@ public sealed class DqixPackagePanel : UserControl
         members.Columns.Add("Member", 300);
         members.Columns.Add("Stored bytes", 100, HorizontalAlignment.Right);
         members.Columns.Add("Decoded bytes", 110, HorizontalAlignment.Right);
-        members.Columns.Add("Compression", 90);
+        members.Columns.Add("Compression / stamp", 120);
         members.Columns.Add("Offset", 90, HorizontalAlignment.Right);
         FlowLayoutPanel tools = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true };
+        Button openMember = new Button { Name = "OpenPackageMember", Text = "Open member", AutoSize = true };
+        openMember.Click += delegate { Run(delegate { OpenSelectedMember(); }); };
+        Button extractMember = new Button { Name = "ExtractPackageMember", Text = "Extract member...", AutoSize = true };
+        extractMember.Click += delegate
+        {
+            using (FolderBrowserDialog dialog = new FolderBrowserDialog { Description = "Choose a separate folder for the chosen member." })
+                if (dialog.ShowDialog(this) == DialogResult.OK) Run(delegate { ExportSelectedMemberTo(dialog.SelectedPath); });
+        };
         Button original = new Button { Name = "ExportPackageOriginal", Text = "Export package (original form)...", AutoSize = true };
         original.Click += delegate
         {
@@ -5917,58 +6217,145 @@ public sealed class DqixPackagePanel : UserControl
                 if (dialog.ShowDialog(this) == DialogResult.OK) Run(delegate { ExportMembersTo(dialog.SelectedPath); });
         };
         tools.Controls.Add(new Label { Text = "Package", AutoSize = true });
-        tools.Controls.Add(packages); tools.Controls.Add(original); tools.Controls.Add(parts);
+        tools.Controls.Add(packages); tools.Controls.Add(openMember); tools.Controls.Add(extractMember); tools.Controls.Add(original); tools.Controls.Add(parts);
         Controls.Add(members); Controls.Add(status); Controls.Add(tools);
         packages.SelectedIndexChanged += delegate { Run(ShowSelected); };
+        members.SelectedIndexChanged += delegate { chosenMember = members.SelectedIndices.Count > 0 ? members.SelectedIndices[0] : -1; };
         Scan();
     }
 
-    // Only the header signature is read here, so a folder with hundreds of packages opens at once and
-    // a slow package is parsed when it is chosen.
+    // Only the header signature is read here, so a folder with hundreds of containers opens at once and
+    // a slow container is parsed when it is chosen. NARC and PAC files are found by their header, so a
+    // NARC named .chr or a PAC named .dat is listed beside the GPC packages.
     private void Scan()
     {
         status.Text = "Packages: no package under \"" + root + "\".";
         if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) return;
-        List<string> found = new List<string>();
-        try
-        {
-            foreach (string path in Directory.GetFiles(root, "*.gp2", SearchOption.AllDirectories)) found.Add(path);
-            foreach (string path in Directory.GetFiles(root, "*.gpc", SearchOption.AllDirectories)) found.Add(path);
-        }
+        List<KeyValuePair<string, string>> found;
+        try { found = DqixContainerReader.ScanContainerFiles(root); }
         catch (Exception error) { LastError = error.Message; status.Text = "Packages: the folder could not be listed: " + error.Message; return; }
-        found.Sort(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, int> baseCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (KeyValuePair<string, string> pair in found)
+        {
+            string baseName = Path.GetFileName(pair.Key);
+            int count;
+            baseCounts.TryGetValue(baseName, out count);
+            baseCounts[baseName] = count + 1;
+        }
         packages.BeginUpdate();
         try
         {
-            foreach (string path in found)
+            foreach (KeyValuePair<string, string> pair in found)
             {
-                string name = Path.GetFileName(path);
-                files[name] = path; packages.Items.Add(name);
+                string baseName = Path.GetFileName(pair.Key);
+                int count;
+                baseCounts.TryGetValue(baseName, out count);
+                string label = count == 1 ? baseName : RelativeLabel(pair.Key);
+                while (files.ContainsKey(label)) label = label + " (" + pair.Key + ")";
+                files[label] = pair.Key; kinds[label] = pair.Value; packages.Items.Add(label);
             }
         }
         finally { packages.EndUpdate(); }
-        status.Text = "Packages: " + packages.Items.Count + " package file(s) under \"" + root + "\"; pick one to list its members.";
+        status.Text = "Packages: " + packages.Items.Count + " container file(s) under \"" + root + "\"; pick one to list its members.";
         if (packages.Items.Count > 0) packages.SelectedIndex = 0;
+    }
+
+    private string RelativeLabel(string path)
+    {
+        string full = Path.GetFullPath(path);
+        string rootFull = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        if (full.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase)) return full.Substring(rootFull.Length).Replace('\\', '/');
+        return full;
     }
 
     public void SelectPackage(string fileName)
     {
+        int match = -1;
         for (int i = 0; i < packages.Items.Count; i++)
-            if (String.Equals((string)packages.Items[i], fileName, StringComparison.OrdinalIgnoreCase)) { packages.SelectedIndex = i; return; }
-        throw new ArgumentOutOfRangeException("fileName", "No package named \"" + fileName + "\".");
+            if (String.Equals((string)packages.Items[i], fileName, StringComparison.OrdinalIgnoreCase)) { match = i; break; }
+        if (match < 0)
+        {
+            int count = 0;
+            for (int i = 0; i < packages.Items.Count; i++)
+            {
+                string path;
+                if (files.TryGetValue((string)packages.Items[i], out path) && String.Equals(Path.GetFileName(path), fileName, StringComparison.OrdinalIgnoreCase)) { match = i; count++; }
+            }
+            if (count > 1) throw new ArgumentOutOfRangeException("fileName", "More than one container is named \"" + fileName + "\"; select it by path.");
+        }
+        if (match < 0) throw new ArgumentOutOfRangeException("fileName", "No package named \"" + fileName + "\".");
+        SelectIndex(match);
+    }
+
+    public void SelectPackagePath(string path)
+    {
+        if (String.IsNullOrEmpty(path)) throw new ArgumentException("A package path is required.", "path");
+        string full = Path.GetFullPath(path);
+        for (int i = 0; i < packages.Items.Count; i++)
+        {
+            string file;
+            if (files.TryGetValue((string)packages.Items[i], out file) && String.Equals(Path.GetFullPath(file), full, StringComparison.OrdinalIgnoreCase))
+            {
+                SelectIndex(i);
+                return;
+            }
+        }
+        throw new ArgumentOutOfRangeException("path", "No package at \"" + path + "\" is listed.");
+    }
+
+    private void SelectIndex(int index)
+    {
+        suppressSelection = true;
+        try { packages.SelectedIndex = index; }
+        finally { suppressSelection = false; }
+        Run(ShowSelected);
+    }
+
+    private void SelectListPathQuietly(string path)
+    {
+        if (String.IsNullOrEmpty(path)) return;
+        string full = Path.GetFullPath(path);
+        for (int i = 0; i < packages.Items.Count; i++)
+        {
+            string file;
+            if (files.TryGetValue((string)packages.Items[i], out file) && String.Equals(Path.GetFullPath(file), full, StringComparison.OrdinalIgnoreCase))
+            {
+                suppressSelection = true;
+                try { packages.SelectedIndex = i; }
+                finally { suppressSelection = false; }
+                return;
+            }
+        }
     }
 
     private void ShowSelected()
     {
+        if (suppressSelection) return;
         if (packages.SelectedItem == null) return;
         string name = (string)packages.SelectedItem;
+        string path = files[name];
+        string kind;
+        if (!kinds.TryGetValue(name, out kind)) kind = String.Empty;
+        currentSourceId = "";
+        members.Items.Clear();
+        chosenMember = -1;
+        if (kind == "NARC" || kind == "PAC")
+        {
+            ApplyContainer(DqixContainerReader.ReadFile(path, name, path));
+            return;
+        }
         DqixPackage package;
         if (!loaded.TryGetValue(name, out package))
         {
-            package = DqixPackage.ReadFile(files[name]);
+            package = DqixPackage.ReadFile(path);
             loaded[name] = package;
         }
-        current = package;
+        Apply(package);
+    }
+
+    private void Apply(DqixPackage package)
+    {
+        current = package; container = null; chosenMember = -1;
         members.BeginUpdate();
         try
         {
@@ -5988,20 +6375,212 @@ public sealed class DqixPackagePanel : UserControl
         status.Text = package.Describe();
     }
 
+    private void ApplyContainer(DqixContainerView view)
+    {
+        current = null; container = view; chosenMember = -1;
+        members.BeginUpdate();
+        try
+        {
+            members.Items.Clear();
+            foreach (DqixArchiveMember member in view.Members)
+            {
+                ListViewItem row = new ListViewItem(DqixContainerView.MemberName(member));
+                row.SubItems.Add(member.Length.ToString(CultureInfo.InvariantCulture));
+                row.SubItems.Add((member.Data == null ? 0 : member.Data.Length).ToString(CultureInfo.InvariantCulture));
+                string stamp = String.IsNullOrEmpty(member.Signature) ? "stored" : member.Signature;
+                row.SubItems.Add(member.Decoded ? "LZ10 decoded / " + stamp : stamp);
+                row.SubItems.Add(member.Offset.ToString(CultureInfo.InvariantCulture));
+                row.Tag = member;
+                members.Items.Add(row);
+            }
+        }
+        finally { members.EndUpdate(); }
+        status.Text = view.Describe();
+    }
+
+    public string OpenContainerBytes(string display, byte[] bytes, string sourceId)
+    {
+        DqixContainerView read = DqixContainerReader.Read(bytes, display, null);
+        currentSourceId = sourceId ?? "";
+        ApplyContainer(read);
+        return status.Text;
+    }
+
+    public string OpenContainerFile(string display, string path, string sourceId)
+    {
+        DqixContainerView read = DqixContainerReader.ReadFile(path, display, path);
+        currentSourceId = sourceId ?? "";
+        ApplyContainer(read);
+        SelectListPathQuietly(path);
+        return status.Text;
+    }
+
+    public string OpenContainerFile(string path)
+    {
+        return OpenContainerFile(Path.GetFileName(path), path, null);
+    }
+
+    private int SelectedMemberIndex()
+    {
+        if (members.SelectedIndices.Count > 0) return members.SelectedIndices[0];
+        if (chosenMember >= 0 && chosenMember < members.Items.Count) return chosenMember;
+        return -1;
+    }
+
+    public void SelectMember(string name)
+    {
+        for (int i = 0; i < members.Items.Count; i++)
+        {
+            if (String.Equals(members.Items[i].Text, name, StringComparison.OrdinalIgnoreCase))
+            {
+                members.SelectedIndices.Clear();
+                members.SelectedIndices.Add(i);
+                members.Items[i].Selected = true;
+                chosenMember = i;
+                return;
+            }
+        }
+        throw new ArgumentOutOfRangeException("name", "No member named \"" + name + "\".");
+    }
+
     public string ExportOriginalTo(string parent)
     {
-        if (current == null) throw new InvalidOperationException("Select a package first.");
-        LastExportDirectory = current.ExportOriginal(parent);
+        if (current == null && container == null) throw new InvalidOperationException("Select a package first.");
+        LastExportDirectory = container != null ? container.ExportOriginalTo(parent) : current.ExportOriginal(parent);
         status.Text = "Wrote the package in its original form to \"" + LastExportDirectory + "\".";
         return LastExportDirectory;
     }
 
     public string ExportMembersTo(string parent)
     {
-        if (current == null) throw new InvalidOperationException("Select a package first.");
-        LastExportDirectory = current.ExportMembers(parent);
-        status.Text = "Wrote " + current.MemberCount + " member file(s) to \"" + LastExportDirectory + "\".";
+        if (current == null && container == null) throw new InvalidOperationException("Select a package first.");
+        LastExportDirectory = container != null ? container.ExportAllTo(parent) : current.ExportMembers(parent);
+        status.Text = "Wrote " + MemberCount + " member file(s) to \"" + LastExportDirectory + "\".";
         return LastExportDirectory;
+    }
+
+    public string ExportMemberTo(int index, string parent)
+    {
+        if (container != null)
+        {
+            DqixArchiveMember member = container.MemberAt(index);
+            LastExportDirectory = container.ExportMemberTo(index, parent);
+            status.Text = "Wrote member \"" + DqixContainerView.MemberName(member) + "\" to \"" + LastExportDirectory + "\".";
+            return LastExportDirectory;
+        }
+        if (current != null)
+        {
+            if (index < 0 || index >= current.Members.Count) throw new ArgumentOutOfRangeException("index");
+            DqixGpcVerifier.Member member = current.Members[index];
+            LastExportDirectory = ExportGpcMember(member, parent);
+            status.Text = "Wrote member \"" + member.Name + "\" to \"" + LastExportDirectory + "\".";
+            return LastExportDirectory;
+        }
+        throw new InvalidOperationException("Select a package first.");
+    }
+
+    public string ExportMemberTo(string memberName, string parent)
+    {
+        if (container != null)
+        {
+            DqixArchiveMember member = container.FindMember(memberName);
+            if (member == null) throw new ArgumentOutOfRangeException("memberName", "No member named \"" + memberName + "\".");
+            return ExportMemberTo(member.Index, parent);
+        }
+        if (current != null)
+        {
+            for (int i = 0; i < current.Members.Count; i++)
+                if (String.Equals(current.Members[i].Name, memberName, StringComparison.OrdinalIgnoreCase)) return ExportMemberTo(i, parent);
+            throw new ArgumentOutOfRangeException("memberName", "No member named \"" + memberName + "\".");
+        }
+        throw new InvalidOperationException("Select a package first.");
+    }
+
+    public string ExportSelectedMemberTo(string parent)
+    {
+        int index = SelectedMemberIndex();
+        if (index < 0) throw new InvalidOperationException("Select a member first.");
+        return ExportMemberTo(index, parent);
+    }
+
+    private string ExportGpcMember(DqixGpcVerifier.Member member, string parent)
+    {
+        if (String.IsNullOrEmpty(parent)) throw new ArgumentException("A destination folder is required.");
+        string full = Path.GetFullPath(parent);
+        if (!Directory.Exists(full)) throw new DirectoryNotFoundException("The export parent folder must already exist: " + parent);
+        if (current != null && !String.IsNullOrEmpty(current.Path))
+        {
+            string sourceDirectory = Path.GetDirectoryName(Path.GetFullPath(current.Path));
+            if (String.Equals(sourceDirectory.TrimEnd('\\', '/'), full.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
+                throw new IOException("A member export cannot write into the folder that holds the package.");
+        }
+        string stem = Path.GetFileNameWithoutExtension(current == null || String.IsNullOrEmpty(current.Path) ? "package" : current.Path);
+        if (String.IsNullOrEmpty(stem)) stem = "package";
+        string output = Path.Combine(full, stem + "-member-" + Guid.NewGuid().ToString("N"));
+        DqixExportRules.RequireNewFolder(output);
+        Directory.CreateDirectory(output);
+        string relative = (member.Name ?? "member.bin").Replace('\\', '/');
+        string[] parts = relative.Split(new char[] { '/' }, StringSplitOptions.None);
+        for (int i = 0; i < parts.Length; i++)
+        {
+            if (parts[i].Length == 0 || parts[i] == "." || parts[i] == "..") throw new InvalidDataException("Unsafe package member name: " + member.Name);
+            DqixExportRules.Name(parts[i], "member name");
+        }
+        string rootPrefix = output.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        string directory = output;
+        for (int i = 0; i < parts.Length - 1; i++) directory = Path.Combine(directory, parts[i]);
+        string target = Path.Combine(directory, parts[parts.Length - 1]);
+        if (!target.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("A package member name escapes the export folder.");
+        DqixExportRules.RequireNewFile(target, "member file name");
+        Directory.CreateDirectory(directory);
+        File.WriteAllBytes(target, member.Data);
+        return output;
+    }
+
+    public string OpenMemberAt(int index)
+    {
+        if (container != null)
+        {
+            DqixArchiveMember member = container.MemberAt(index);
+            if (MemberOpenHandler == null) throw new InvalidOperationException("No member viewer is attached.");
+            string message = MemberOpenHandler(member.Index, DqixContainerView.MemberName(member), member.Data ?? new byte[0]);
+            status.Text = message;
+            return message;
+        }
+        if (current != null)
+        {
+            if (index < 0 || index >= current.Members.Count) throw new ArgumentOutOfRangeException("index");
+            DqixGpcVerifier.Member member = current.Members[index];
+            if (MemberOpenHandler == null) throw new InvalidOperationException("No member viewer is attached.");
+            string message = MemberOpenHandler(index, member.Name, member.Data ?? new byte[0]);
+            status.Text = message;
+            return message;
+        }
+        throw new InvalidOperationException("Select a package first.");
+    }
+
+    public string OpenMemberAt(string memberName)
+    {
+        if (container != null)
+        {
+            DqixArchiveMember member = container.FindMember(memberName);
+            if (member == null) throw new ArgumentOutOfRangeException("memberName", "No member named \"" + memberName + "\".");
+            return OpenMemberAt(member.Index);
+        }
+        if (current != null)
+        {
+            for (int i = 0; i < current.Members.Count; i++)
+                if (String.Equals(current.Members[i].Name, memberName, StringComparison.OrdinalIgnoreCase)) return OpenMemberAt(i);
+            throw new ArgumentOutOfRangeException("memberName", "No member named \"" + memberName + "\".");
+        }
+        throw new InvalidOperationException("Select a package first.");
+    }
+
+    public string OpenSelectedMember()
+    {
+        int index = SelectedMemberIndex();
+        if (index < 0) throw new InvalidOperationException("Select a member first.");
+        return OpenMemberAt(index);
     }
 
     private void Run(Action action)

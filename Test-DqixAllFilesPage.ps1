@@ -1133,7 +1133,11 @@ try {
         @{ Category='battle-action'; Format='BACT'; File='x.bact'; Viewer='Battle actions' },
         @{ Category='movie'; Format='MODS'; File='x.mods'; Viewer='Movies' },
         @{ Category='package'; Format='GPC2'; File='x.gp2'; Viewer='Packages' },
-        @{ Category='package'; Format='GPC1'; File='x.gpc'; Viewer='Packages' }
+        @{ Category='package'; Format='GPC1'; File='x.gpc'; Viewer='Packages' },
+        @{ Category='package'; Format='NARC'; File='x.chr'; Viewer='Packages' },
+        @{ Category='package'; Format='NARC'; File='inner.chr'; Path='data/data/pack_lv5/enemy.gp2!b019a_f.mon!b019a_f.cchr'; Viewer='Packages' },
+        @{ Category='package'; Format='PAC'; File='x.pac'; Viewer='Packages' },
+        @{ Category='package'; Format='PAC'; File='comb_it.pac'; Path='data/data/ani/comb.gp2!comb_it.pac'; Viewer='Packages' }
     )
     foreach ($case in $routeCases) {
         $routeRow = [Dqix.Working.DqixInventoryRow]::new()
@@ -1155,9 +1159,23 @@ try {
     Assert 'Real row fat:1475!34!1 (eb0000.nsbca) routes to Animations, not Models' ($realAnimationRoute.HasViewer -and $realAnimationRoute.Viewer -eq 'Animations' -and $realAnimationRoute.Viewer -ne 'Models')
     Assert 'Real animation route has no converter error' ($realAnimationRoute.Reason -notmatch 'Converter produced no output directory')
     foreach ($case in @(
+        @{ Category='texture-member'; Format='BNCG'; File='bg_bt.bncg'; Path='data/data/ani/bg_btl3.pac!bg_bt.bncg'; Viewer='Textures' },
+        @{ Category='cell'; Format='RECN'; File='x.NCER'; Path='data/data/ani/some.pac!x.NCER'; Viewer='Cell' },
+        @{ Category='battle-action'; Format='BACT'; File='sp009.bact'; Path='data/data/bin/battleaction.dat!sp009.bact'; Viewer='Battle actions' },
+        @{ Category='model'; Format='BMD0'; File='x.nsbmd'; Path='data/data/event_lv5/some.pac!x.nsbmd'; Viewer='Models' },
+        @{ Category='animation'; Format='BCA0'; File='x.nsbca'; Path='data/data/event_lv5/some.pac!x.nsbca'; Viewer='Animations' },
+        @{ Category='sprite'; Format='SPR'; File='x.spr'; Path='data/data/ani/some.pac!x.spr'; Viewer='Sprites' }
+    )) {
+        $memberRow = [Dqix.Working.DqixInventoryRow]::new()
+        $memberRow.ResourceCategory = $case.Category; $memberRow.DetectedFormat = $case.Format; $memberRow.OriginalFilename = $case.File; $memberRow.OriginalPath = $case.Path
+        $memberRow.IdentificationStatus = 'identified'; $memberRow.ParsingStatus = 'parsed'
+        $memberRoute = [Dqix.Working.DqixAllFilesRoute]::Route($memberRow)
+        Assert ("Nested PAC member " + $case.Category + "/" + $case.Format + " -> " + $case.Viewer) ($memberRoute.HasViewer -and $memberRoute.Viewer -eq $case.Viewer -and $memberRoute.Viewer -ne 'Packages')
+    }
+    foreach ($case in @(
         @{ Category='data-table'; Format='NAT'; File='x.nat' },
-        @{ Category='package'; Format='PAC'; File='x.pac' },
         @{ Category='package'; Format='GPC2'; File='inner.gp2'; Path='data/data/ani/outer.gp2!inner.gp2' },
+        @{ Category='package'; Format='CountOffset'; File='tdata_fr.pac'; Path='data/data/tmap/tdata.gp2!tdata_fr.pac' },
         @{ Category='script'; Format='DAT'; File='p_500.dat' },
         @{ Category='unreferenced'; Format='unknown'; File='gap.bin' }
     )) {

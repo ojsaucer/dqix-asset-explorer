@@ -202,6 +202,7 @@ namespace Dqix.Working
                 case "cell-animation": return Viewer("Cell");
                 case "font": return Viewer("Fonts");
                 case "package":
+                    if (format == "NARC" || format == "PAC") return Viewer("Packages");
                     if ((extension == ".gp2" || extension == ".gpc") && (row.OriginalPath ?? "").IndexOf('!') < 0) return Viewer("Packages");
                     if (extension == ".gp2" || extension == ".gpc") return None("No viewer for nested package " + extension + " yet; the Packages panel lists top-level .gp2 and .gpc files.");
                     return None("No viewer for package format " + (String.IsNullOrEmpty(format) ? "unknown" : format) + " yet.");
@@ -239,6 +240,8 @@ namespace Dqix.Working
                 case "BMBL":
                 case "COL2": return Viewer("Maps");
                 case "MODS": return Viewer("Movies");
+                case "NARC":
+                case "PAC": return Viewer("Packages");
                 case "MES": return Viewer("Fonts");
                 case "SDAT":
                 case "SSEQ":
