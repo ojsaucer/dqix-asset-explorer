@@ -3167,7 +3167,7 @@ public sealed class DqixTextureViewer : Form
             string workspace = library.ModelOptions == null ? "" : (library.ModelOptions.Workspace ?? "");
             DqixAllFilesRouteResult route = DqixAllFilesRoute.Route(row);
             string reason = route == null ? "" : (route.Reason ?? "");
-            string message = "Generic inspector: " + GenericInspectorPanel.ShowRow(row, rom, workspace, reason);
+            string message = GenericInspectorPanel.ShowRow(row, rom, workspace, reason);
             TabControl tabs = (TabControl)Controls.Find("InspectorTabs", true)[0];
             if (tabs != null && tabs.TabPages["GenericInspectorTab"] != null) tabs.SelectedTab = tabs.TabPages["GenericInspectorTab"];
             UpdateShellPanelControls();

@@ -173,8 +173,8 @@ with saved-file SHA-256 equal to the inventory SHA-256, 0 failures (2,558,762 by
   rows with no specialized viewer: 515 `unknown/unknown` (250 event-localization placeholders +
   265 `.svn` leftovers), 85 tdata CountOffset `.bin` sections, 42 code, 3 minimap-manifest,
   1 rom-region. Each keeps a named reason (see the table above).
-- **Generic inspector panel:** `DqixGenericInspectorPanel` shows the 25 inventory metadata fields,
-  a "Named reason" line, bounded hex (default 256 bytes; selectable offset/length; per-call cap
+- **Generic inspector panel:** `DqixGenericInspectorPanel` shows the 24 inventory metadata fields
+  plus a "Named reason" line (25 labelled lines after the title), bounded hex (default 256 bytes; selectable offset/length; per-call cap
   1,048,576 bytes), and `Extract original bytes...` which calls `DqixAllFilesStore.ExtractSingle`
   and verifies SHA-256. In the desktop app it is hosted as the `GenericInspectorTab`
   ("Generic inspector") and `DqixTextureViewer.OpenMember` dispatches generic rows to
