@@ -160,7 +160,7 @@ Real run, `-FamilyProbe audio`, `bgm.sdat` (38 MB), 2026-12-10:
 | Section | Result |
 | --- | --- |
 | Archive | 82 sequences, 82 banks (60 used), 59 wave archives with 723 samples, 3 streams |
-| Sequence 1 | 16 tracks, 8,809 notes, 27,526 commands, 102 calls and 102 returns, 56 tempo events, 85,939 ticks; bank 1 (FAT 64, 1,536 B) with 20 instruments and 108 note records, 0 unsupported programs |
+| Sequence 1 | 16 tracks, 8,809 notes, 27,526 commands, 102 calls and 102 returns, 56 tempo events, 85,939 ticks (historical reading; it predates the 2026-12-11 tick-walk fix and the correct value is 68,147 ticks); bank 1 (FAT 64, 1,536 B) with 20 instruments and 108 note records, 0 unsupported programs |
 | Sequence 2 | 9 tracks, 3,375 notes, 15 jumps followed, loop bound reached |
 | Sequence 3 | 16 tracks, 5,591 notes, 184 calls and returns |
 | Sequence render | `sequence-1.wav`, 39,321,644 B, 600,000 ms at 32,768 Hz, 8,809 notes, 6,233 voices, 17 unresolved notes, 0 clipped samples |

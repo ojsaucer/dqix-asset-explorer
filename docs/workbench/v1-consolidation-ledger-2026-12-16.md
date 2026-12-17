@@ -1994,3 +1994,32 @@ Exact round 2 steps when the user gives the order:
   The pipeline on this head must be GREEN before `work/agent1`, `work/agent4`
   and (if its tip is still `9688b86`) `work/agent2` are fast-forwarded to it
   and pushed; if `work/agent2` has moved, leave it alone and report its tip.
+
+### 19.12 Merge round 4: Agent 2 SSEQ tick-range expectation (2026-12-17)
+
+- Starting canonical `90af26dd9738174e3f30b9bc1c4272d7d7802b8e` (tag `v1.1.0`,
+  tag pipeline `3213950295` GREEN). Agent 4 APPROVED `work/agent2` tip
+  `11c6737052c1a5adfb3ba5076444639dd9c89aa2`, one test-only commit on top of
+  `9688b86` with merge base `796fa2d`.
+- Agent 2 `11c6737052c1a5adfb3ba5076444639dd9c89aa2` merged clean as
+  `78230b1e2bc8d830319ff057c865d1026f56ee2a`, no conflict. It edits the root
+  `Test-DqixSseq.ps1` tick-range expectation from 85,939 to 68,147 and adds
+  a comment citing the 2026-12-11 tick-walk fix
+  (`docs/specs/sseq-tick-walk.md`) and the certified 2026-12-16 export
+  record. Path check: the file is at repo root on both branches, and
+  `tests/registry.json` lists `Test-DqixSseq.ps1` by that root name; no
+  path discrepancy. No product code change.
+- **Docs:** `docs/workbench/whole-rom-coverage.md` line 163 keeps the
+  historical 85,939-tick reading and adds a short note that it predates the
+  2026-12-11 tick-walk fix and that the correct value is 68,147 ticks. No
+  historical number was rewritten.
+- **Registry:** `tests/registry.json` is unchanged because no assertion
+  count changed.
+- **Checks on merged head `78230b1`:** `Test-DqixTestRegistry.ps1` PASS
+  (2,971 checks); `git diff --check` clean.
+- **State:** no exe build, no tag move, no `accept:release`, no product code
+  edit, no ROM assets committed. This ledger commit on top of `78230b1` is
+  the final round 4 head. The canonical pipeline on this head must be GREEN
+  before `work/agent1`, `work/agent2` and `work/agent4` are fast-forwarded
+  to it and pushed. The 11:00 cutoff applies: no new category starts after
+  this merge.
