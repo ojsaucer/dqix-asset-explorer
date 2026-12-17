@@ -2102,6 +2102,17 @@ public sealed class DqixNatPreview
         Need(p >= 0 && p <= b.Length - 4, "u32 field outside the member at " + p);
         return (uint)(b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24));
     }
+    static int SBits(byte[] b, int at, int bitOffset, int width)
+    {
+        int v = 0;
+        for (int bit = 0; bit < width; bit++)
+        {
+            int p = at + ((bitOffset + bit) >> 3);
+            Need(p >= 0 && p < b.Length, "bit field outside the member at " + p);
+            v |= ((b[p] >> ((bitOffset + bit) & 7)) & 1) << bit;
+        }
+        return (v & (1 << (width - 1))) != 0 ? v - (1 << width) : v;
+    }
     static string Nul(byte[] b, int at)
     {
         if (at < 0 || at >= b.Length) return null;
@@ -2232,7 +2243,7 @@ public sealed class DqixNatPreview
                 case "itemplace2": preview.ParseItemSide(storedBytes, false); break;
                 case "itemdrop2": preview.ParseItemSide(storedBytes, true); break;
                 case "itemdt":
-                    throw new InvalidDataException("combined itemdt layout not proved: head low12=1423; 32-byte stride and id at slot+4 measured only; no record count or field map is proved");
+                    throw new InvalidDataException("combined itemdt layout not proved: head low12=1423; DQIX-3DS d2198899ca8f5469e8d72eabc90b93c63cb3de6d tools/dqixitem.py parse_items reads records at 0x20, Dragon-Quest-IX-Modern 052943b8ee519cea23e8d48d0baac214b489c8f3 runtime/mapmarks.c icon_of reads records at 0x0C; references disagree and no field map is proved");
                 case "itemdt_def":
                     throw new InvalidDataException("itemdt_def layout raw: 64N+100 closes (N=245, 15,780 B) but the words at +4 are not item ids and no field map is proved");
                 case "enchab":
@@ -2274,75 +2285,55 @@ public sealed class DqixNatPreview
         SetColumns(new string[] { "bstr_number", "raw_u16_0", "raw_u16_2", "text" }, new int[] { 96, 90, 90, 760 });
         AddRow(UIntStr(id), IntStr(U16(b, 0)), IntStr(U16(b, 2)), text);
         Records = 1;
-        Layout = "bstr text (12-byte head, one NUL-terminated text)";
-        Note = "head words at +0x00 and +0x02 stay raw; text and markup stay as stored.";
+        Layout = "bstr text (generic NAT count=1: 4-byte control, one 8-byte id/offset record, text at +0x0C)";
+        Note = "Reference: DQ9Recompiled 51dc7350d74e75c1ff252ae351fd226a90908842 scripts/dq9_text_table.py Nat/parse_nat and DQIX-3DS d2198899ca8f5469e8d72eabc90b93c63cb3de6d tools/dqixnat.py parse confirm the generic NAT layout; bstr is the count=1 case. raw_u16_0/raw_u16_2 are the two halves of the control word; text and markup stay as stored.";
     }
 
     void ParseStringBank(byte[] b)
     {
-        Need(b.Length >= 24, "string bank: shorter than 24 bytes");
+        Need(b.Length >= 12, "string bank: shorter than 12 bytes");
         uint head = U32(b, 0);
-        int headCount = (int)(head & 0xFFF);
-        Need(headCount >= 1 && headCount <= 3000, "string bank: head count " + headCount + " is not plausible");
-        int foundK = 0, textBase = 0, lastEnd = -1;
-        List<uint> ids = null, offsets = null;
-        List<string> texts = null;
-        for (int k = Math.Max(1, headCount - 2); k <= headCount + 2; k++)
-        {
-            int tb = 12 + 8 * k;
-            if (tb >= b.Length) continue;
-            List<uint> cids = new List<uint>();
-            List<uint> coffs = new List<uint>();
-            List<string> ctexts = new List<string>();
-            bool ok = true; int last = -1;
-            for (int j = 0; j < k && ok; j++)
-            {
-                int at = 12 + 8 * j;
-                uint entryId = U32(b, at), off = U32(b, at + 4);
-                long pos = (long)tb + off;
-                if (pos >= b.Length) { ok = false; break; }
-                int ipos = (int)pos;
-                if (ipos != tb && b[ipos - 1] != 0 && b[ipos - 1] != 0xFF) { ok = false; break; }
-                int entryEnd = -1;
-                string text = NulAt(b, ipos, out entryEnd);
-                if (text == null) { ok = false; break; }
-                if (text.Length > 0 && !MostlyText(text)) { ok = false; break; }
-                cids.Add(entryId); coffs.Add(off); ctexts.Add(text); last = entryEnd;
-            }
-            if (ok && last + 1 >= b.Length - 64)
-            {
-                foundK = k; textBase = tb; ids = cids; offsets = coffs; texts = ctexts; lastEnd = last;
-                break;
-            }
-        }
-        Need(foundK > 0, "string bank: no id/offset table closes; head count " + headCount + " at the low 12 bits");
+        int count = (int)(head & 0xFFF);
+        int stringBytes = (int)((head >> 12) & 0x7FFFF);
+        Need(count >= 1 && count <= 3000, "string bank: control count " + count + " is not plausible");
+        long textBase = 4L + 8L * count;
+        Need(textBase + stringBytes == b.Length, "string bank: 4 + count x 8 + string size does not equal the member length (count=" + count + ", string size=" + stringBytes + ", len=" + b.Length + ")");
+        SetColumns(new string[] { "index", "id", "offset", "text" }, new int[] { 56, 96, 96, 720 });
         HashSet<int> referenced = new HashSet<int>();
-        for (int j = 0; j < foundK; j++) referenced.Add((int)offsets[j]);
+        for (int j = 0; j < count; j++)
+        {
+            int at = 4 + 8 * j;
+            int entryId = (short)U16(b, at);
+            uint off = U32(b, at + 4);
+            long pos = textBase + off;
+            Need(pos < b.Length, "string bank: text offset at record " + j + " is outside the text section");
+            string text = Nul(b, (int)pos);
+            Need(text != null, "string bank: text at record " + j + " is not NUL-terminated");
+            referenced.Add((int)off);
+            AddRow(IntStr(j), IntStr(entryId), UIntStr(off), text);
+        }
         int unindexed = 0;
-        int cursor = textBase;
-        while (cursor < b.Length)
+        int cursor = (int)textBase, textEnd = (int)(textBase + stringBytes);
+        while (cursor < textEnd)
         {
             int entryEnd = -1;
             string text = NulAt(b, cursor, out entryEnd);
-            if (text == null) break;
-            if (text.Length > 0 && !referenced.Contains(cursor - textBase)) unindexed++;
+            if (text == null || entryEnd >= textEnd) break;
+            if (text.Length > 0 && !referenced.Contains(cursor - (int)textBase)) unindexed++;
             cursor = entryEnd + 1;
         }
-        SetColumns(new string[] { "index", "id", "offset", "text" }, new int[] { 56, 96, 96, 720 });
-        for (int j = 0; j < foundK; j++)
-            AddRow(IntStr(j), UIntStr(ids[j]), UIntStr(offsets[j]), texts[j]);
         Records = Rows.Count;
-        Layout = "id/offset string bank (12-byte head, 8-byte id/offset entries)";
-        Note = "head count " + headCount + " (low 12 bits) gives " + foundK + " entries; text base " + textBase
-            + " = 12 + 8 x " + foundK + "; raw words at +4/+8 stay raw; " + unindexed + " unindexed string(s) in the text block are not rows.";
+        Layout = "generic NAT string bank (4-byte control, 8-byte id/offset records, text section)";
+        Note = "Reference: ZevyaDev/dqix-decomp a106274e8358f70e2f37ddad5edafc97205ac1cf include/Resource/StringList.h NATData and src/Resource/StringList.cpp VerifySize/Prepare; DQIX-3DS d2198899ca8f5469e8d72eabc90b93c63cb3de6d tools/dqixnat.py parse; DQ9Recompiled 51dc7350d74e75c1ff252ae351fd226a90908842 scripts/dq9_text_table.py Nat. Control count " + count + " (low 12 bits), string size " + stringBytes + " (bits 12-30); text base 4 + 8 x " + count + " = " + textBase + "; " + unindexed + " unindexed string(s) in the text section are not rows.";
     }
 
     void ParseItemExpl(byte[] b)
     {
         uint head = U32(b, 0);
         int count = (int)(head & 0xFFF);
+        int stringBytes = (int)((head >> 12) & 0x7FFFF);
         long textBase = 4L + 8L * count;
-        Need(count > 0 && textBase <= b.Length, "itemexpl: count " + count + " does not fit the member");
+        Need(count > 0 && textBase + stringBytes == b.Length, "itemexpl: 4 + count x 8 + string size does not equal the member length (count=" + count + ", string size=" + stringBytes + ", len=" + b.Length + ")");
         SetColumns(new string[] { "index", "item_id", "text_offset", "text" }, new int[] { 56, 96, 100, 740 });
         for (int i = 0; i < count; i++)
         {
@@ -2356,8 +2347,8 @@ public sealed class DqixNatPreview
             AddRow(IntStr(i), UIntStr(id), UIntStr(off), text);
         }
         Records = Rows.Count;
-        Layout = "itemexpl (8-byte item-id/text-offset entries + text area)";
-        Note = "head high bits raw; text base 4 + 8 x count = " + textBase + "; markup kept as stored.";
+        Layout = "itemexpl (generic NAT: 4-byte control, 8-byte item-id/text-offset entries, text section)";
+        Note = "Reference: ZevyaDev/dqix-decomp a106274e8358f70e2f37ddad5edafc97205ac1cf StringList.h NATData and DQIX-3DS d2198899ca8f5469e8d72eabc90b93c63cb3de6d tools/dqixnat.py parse. Control count " + count + " (low 12 bits), string size " + stringBytes + " (bits 12-30); text base 4 + 8 x count = " + textBase + "; markup kept as stored.";
     }
 
     void ParseItemNames(byte[] b)
@@ -2402,7 +2393,7 @@ public sealed class DqixNatPreview
         }
         Records = Rows.Count;
         Layout = "itemname (16-byte records, name/plural tail)";
-        Note = "id walk found " + walked + " ids in 0x2F8A..0x5712; head count is proved only for English and stays raw elsewhere; string base " + stringBase + "; names, plurals and markup stay as stored; grammar words raw.";
+        Note = "Reference: DQIX-3DS d2198899ca8f5469e8d72eabc90b93c63cb3de6d tools/dqixitem.py parse_names and docs/re/ITEM_TABLE.md; dqix-enhanced 49060dd7f1f44797264d44a157acfa60bfc13ab4 runtime/transmog_items.c and tools/cheats/rom_text.py item_names. Head low 12 bits = 1,178 for all five languages (DQIX-3DS u16 count matches English only); id walk found " + walked + " ids in 0x2F8A..0x5712; string base 4 + 16 x count = " + stringBase + "; min offset is 0; names, plurals and markup stay as stored; grammar words raw.";
     }
 
     List<string> ReadNameBlock(byte[] b, int at, int length, string label)
@@ -2424,42 +2415,57 @@ public sealed class DqixNatPreview
     void ParseItemEquipment(byte[] b)
     {
         Need(b.Length >= 32, "equipment: shorter than the 32-byte head");
-        int n = (int)(U32(b, 0) & 0xFFF);
+        int n = (int)(U32(b, 0) & 0xFFFF);
+        Need(n > 0 && n <= 4096, "equipment: count " + n + " is not bounded");
         int namesLength = (int)U32(b, 8);
         long namesAt = 64L * n + 100;
-        Need(n > 0 && namesAt + namesLength == b.Length, "equipment: 64N+100+L does not equal the member length (N=" + n + ", L=" + namesLength + ", len=" + b.Length + ")");
+        Need(namesAt + namesLength == b.Length, "equipment: 64N+100+L does not equal the member length (N=" + n + ", L=" + namesLength + ", len=" + b.Length + ")");
+        long statsBase = 16L + 32L * n;
+        long statsEnd = statsBase + 32L * n;
+        Need(statsEnd <= namesAt, "equipment: item/stats records run into the names block (stats end=" + statsEnd + ", names at=" + namesAt + ")");
         List<string> names = ReadNameBlock(b, (int)namesAt, namesLength, "equipment names block");
         Need(names.Count == n, "equipment names block holds " + names.Count + " names for " + n + " entries: 64N+100+L closes, but names are not applied");
-        SetColumns(new string[] { "entry_index", "name", "attack", "defence", "block_tenth_pct", "evasion_tenth_pct", "critical_tenth_pct", "deftness", "agility", "magical_might", "weapon_kind", "vocations_mask", "coup_bonus", "male_allowed", "female_allowed", "raw_u32_0", "raw_u32_4", "raw_u32_8", "raw_u32_C", "raw_u32_10" },
-            new int[] { 72, 220, 60, 60, 90, 90, 90, 60, 60, 80, 80, 90, 70, 72, 72, 90, 90, 90, 90, 90 });
+        int baseRow = Int32.MaxValue;
+        for (int i = 0; i < n; i++)
+        {
+            int rec = 16 + 32 * i;
+            int rawRow = (int)((U32(b, rec + 8) >> 12) & 0xFFF);
+            if (rawRow < baseRow) baseRow = rawRow;
+        }
+        SetColumns(new string[] { "entry_index", "item_id", "stats_record", "attack", "defence", "block_tenth_pct", "deftness", "agility", "magical_might", "magical_mending", "max_hp", "max_mp", "vocations_mask", "raw_item_u32_0", "raw_item_u32_4", "raw_item_u32_8", "raw_item_u32_C", "raw_item_u32_10", "raw_item_u32_14", "raw_item_u32_18", "raw_item_u32_1C" },
+            new int[] { 72, 80, 80, 60, 60, 90, 60, 60, 80, 90, 60, 60, 90, 90, 90, 90, 90, 90, 90, 90, 90 });
+        HashSet<int> seenIds = new HashSet<int>();
         for (int k = 0; k < n; k++)
         {
-            int at = 32 * n + 32 * k;
-            uint w0 = U32(b, at), w1 = U32(b, at + 4), w2 = U32(b, at + 8), w3 = U32(b, at + 12);
-            uint w4 = U32(b, at + 16), w5 = U32(b, at + 20), w6 = U32(b, at + 24), w7 = U32(b, at + 28);
-            int attack = (int)(w5 & 0x3FF), defence = (int)((w5 >> 10) & 0x3FF);
-            int block = (int)(w6 & 0x3FF), evasion = (int)((w6 >> 10) & 0x3FF), critical = (int)((w6 >> 20) & 0x3FF);
-            int deftness = (int)(w7 & 0x3FF), agility = (int)((w7 >> 10) & 0x3FF), might = (int)((w7 >> 20) & 0x3FF);
-            int weaponKind = (int)((w3 >> 7) & 0xF);
-            int vocations = (int)(w4 & 0xFFF), coup = (int)((w4 >> 20) & 0x7F);
-            string male = (w4 & (1u << 27)) != 0 ? "1" : "0";
-            string female = (w4 & (1u << 28)) != 0 ? "1" : "0";
-            AddRow(IntStr(k), names[k], IntStr(attack), IntStr(defence), IntStr(block), IntStr(evasion), IntStr(critical),
-                IntStr(deftness), IntStr(agility), IntStr(might), IntStr(weaponKind), IntStr(vocations), IntStr(coup),
-                male, female, HexWord(w0), HexWord(w1), HexWord(w2), HexWord(w3), HexWord(w4));
+            int rec = 16 + 32 * k;
+            int itemId = U16(b, rec + 0x14);
+            Need(itemId >= FirstItemId && itemId <= LastItemId, "equipment: item id " + itemId + " at entry " + k + " is outside 0x2F8A..0x5712");
+            Need(seenIds.Add(itemId), "equipment: item id " + itemId + " is repeated at entry " + k);
+            int rawRow = (int)((U32(b, rec + 8) >> 12) & 0xFFF);
+            int row = rawRow - baseRow;
+            long at = statsBase + 32L * row;
+            Need(at >= 0 && at + 32 <= statsEnd, "equipment: stats record " + row + " for entry " + k + " is outside the stats block");
+            int st = (int)at;
+            int attack = SBits(b, st, 32, 10), defence = SBits(b, st, 42, 10), block = SBits(b, st, 64, 10);
+            int deftness = SBits(b, st, 96, 10), agility = SBits(b, st, 106, 10), might = SBits(b, st, 116, 12);
+            int mending = SBits(b, st, 128, 12), maxHp = SBits(b, st, 138, 10), maxMp = SBits(b, st, 148, 10);
+            AddRow(IntStr(k), IntStr(itemId), IntStr(row), IntStr(attack), IntStr(defence), IntStr(block),
+                IntStr(deftness), IntStr(agility), IntStr(might), IntStr(mending), IntStr(maxHp), IntStr(maxMp),
+                IntStr(U16(b, st)), HexWord(U32(b, rec)), HexWord(U32(b, rec + 4)), HexWord(U32(b, rec + 8)), HexWord(U32(b, rec + 12)),
+                HexWord(U32(b, rec + 16)), HexWord(U32(b, rec + 20)), HexWord(U32(b, rec + 24)), HexWord(U32(b, rec + 28)));
         }
         Records = Rows.Count;
-        Layout = "equipment stats table (64N + 100 + L == len)";
-        Note = "entry_index matches name order; attack, defence and block chance are proved; evasion, critical, deftness, agility, magical might, weapon kind, vocations, coup and sex flags follow the published map and are inferred; raw words stay raw.";
+        Layout = "equipment stats table (item records at 0x10, stats records at 0x10+32N, names block at 64N+100)";
+        Note = "Reference: Dragon-Quest-IX-Modern 052943b8ee519cea23e8d48d0baac214b489c8f3 runtime/mapmarks.c load_equip/romdata_equip; DQIX-3DS d2198899ca8f5469e8d72eabc90b93c63cb3de6d tools/dqixitem.py parse_items and docs/re/ITEM_TABLE.md. Item records start at 0x10 (32 bytes), key at +0x14, stats record index bits 12..23 of +8; stats records start at 0x10+32N; stats bitfields are signed. Names block holds " + names.Count + " names but its order is not joined; names come from itemname by item_id.";
     }
 
     void ParseItemTools(byte[] b)
     {
         Need(b.Length >= 32, "itemdt_t: shorter than the 32-byte head");
-        int n = (int)(U32(b, 0) & 0xFFF);
+        int n = (int)(U32(b, 0) & 0xFFFF);
         int namesLength = (int)U32(b, 8);
         long namesAt = 32L * n + 100;
-        Need(n > 0 && namesAt + namesLength == b.Length, "itemdt_t: 32N+100+L does not equal the member length (N=" + n + ", L=" + namesLength + ", len=" + b.Length + ")");
+        Need(n > 0 && n <= 4096 && namesAt + namesLength == b.Length, "itemdt_t: 32N+100+L does not equal the member length (N=" + n + ", L=" + namesLength + ", len=" + b.Length + ")");
         long recordsEnd = 32L + 32L * n;
         Need(recordsEnd <= namesAt, "itemdt_t: records run into the names area");
         List<string> names = ReadNameBlock(b, (int)namesAt, namesLength, "itemdt_t names block");
@@ -2478,13 +2484,13 @@ public sealed class DqixNatPreview
         }
         Records = Rows.Count;
         Layout = "itemdt_t tools (N x 32-byte records, 68-byte gap, names block)";
-        Note = "item id at +4, price word at +6 and price code at +8 are proved; other fields raw; names block holds " + names.Count + " names, but record-to-name order is not proved, so names are not joined.";
+        Note = "Reference: DQIX-3DS d2198899ca8f5469e8d72eabc90b93c63cb3de6d tools/dqixitem.py parse_items and docs/re/ITEM_TABLE.md. Count is low 16 bits; records start at 32; item id at +4, selling price at +6 and asking code at +8 are proved; other fields raw; names block holds " + names.Count + " names, but record-to-name order is not proved, so names are not joined.";
     }
 
     void ParseMonData(byte[] b)
     {
         uint head = U32(b, 0);
-        int count = (int)(head & 0xFFF), stringBytes = (int)(head >> 12);
+        int count = (int)(head & 0xFFF), stringBytes = (int)((head >> 12) & 0x7FFFF);
         Need(count > 0 && count <= 4096, "mon_data: count " + count + " is not bounded");
         long stringsStart = 4L + 28L * count;
         Need(stringsStart + stringBytes == b.Length, "mon_data: 4 + count x 28 + string bytes does not equal the member length");
@@ -2510,7 +2516,7 @@ public sealed class DqixNatPreview
     void ParseMonList(byte[] b)
     {
         uint head = U32(b, 0);
-        int count = (int)(head & 0xFFF), stringBytes = (int)(head >> 12);
+        int count = (int)(head & 0xFFF), stringBytes = (int)((head >> 12) & 0x7FFFF);
         Need(count > 0 && count <= 4096, "mon_list: count " + count + " is not bounded");
         long stringsStart = 4L + 32L * count;
         Need(stringsStart + stringBytes == b.Length, "mon_list: 4 + count x 32 + string bytes does not equal the member length");
@@ -2536,16 +2542,16 @@ public sealed class DqixNatPreview
         long expected = 4L + 132L * (long)count;
         Need(expected == b.Length, "mon_btldata: 4 + count x 132 does not equal the member length (" + expected + " vs " + b.Length + ")");
         int n = (int)count, bit15 = 0;
-        SetColumns(new string[] { "record_index", "monster_number", "drop_chance_step_1", "drop_chance_step_2", "drop_item_1", "drop_item_2", "experience", "gold", "max_hp", "max_mp", "attack", "defence", "agility", "resistances_21_raw" },
-            new int[] { 72, 92, 90, 90, 80, 80, 90, 64, 72, 72, 72, 72, 72, 400 });
+        SetColumns(new string[] { "record_index", "monster_number", "drop_chance_step_1", "drop_chance_step_2", "drop_item_1", "drop_item_2", "experience", "gold", "max_hp", "max_mp", "attack", "defence", "agility", "resistances_22_raw" },
+            new int[] { 72, 92, 90, 90, 80, 80, 90, 64, 72, 72, 72, 72, 72, 420 });
         for (int i = 0; i < n; i++)
         {
             int at = 4 + 132 * i;
             int rawNumber = U16(b, at);
             if ((rawNumber & 0x8000) != 0) bit15++;
-            int number = rawNumber & 0x7FFF;
+            int number = rawNumber & 0xFFF;
             StringBuilder res = new StringBuilder();
-            for (int r = 0; r < 21; r++)
+            for (int r = 0; r < 22; r++)
             {
                 if (r > 0) res.Append(' ');
                 res.Append(b[at + 0x6C + r].ToString(Inv));
@@ -2556,14 +2562,14 @@ public sealed class DqixNatPreview
         }
         Records = Rows.Count;
         Layout = "mon_btldata (u32 count + 132-byte records)";
-        Note = "monster number is the low 15 bits (bit 15 is set on " + bit15 + " of " + n + " rows); drop steps are raw steps 0..7; resistance bytes are 21 raw values; all other fields stay raw.";
+        Note = "Reference: dqix-enhanced 49060dd7f1f44797264d44a157acfa60bfc13ab4 runtime/enemy_info.c load. Monster number is bits 0-11 (bit 15 is set on " + bit15 + " of " + n + " rows); drop steps are raw steps 0..7; resistance bytes are 22 raw values at +108; all other fields stay raw.";
     }
 
     void ParseStride(byte[] b, int stride)
     {
         Need(b.Length >= 4, "stride " + stride + ": member shorter than the head");
         uint head = U32(b, 0);
-        int count = (int)(head & 0xFFF), textSize = (int)(head >> 12);
+        int count = (int)(head & 0xFFF), textSize = (int)((head >> 12) & 0x7FFFF);
         long recordEnd = 4L + (long)count * stride;
         Need(count > 0 && recordEnd + textSize == b.Length, "stride " + stride + ": 4 + count x " + stride + " + textSize does not equal the member length (count " + count + ", text " + textSize + ", len " + b.Length + ")");
         int at = (int)recordEnd;
@@ -2602,7 +2608,7 @@ public sealed class DqixNatPreview
     void ParseItemTmn(byte[] b)
     {
         uint head = U32(b, 0);
-        int count = (int)(head & 0xFFF), textSize = (int)(head >> 12);
+        int count = (int)(head & 0xFFF), textSize = (int)((head >> 12) & 0x7FFFF);
         long recordEnd = 4L + 16L * count;
         Need(count > 0 && recordEnd + textSize == b.Length, "item_tmn: 4 + count x 16 + textSize does not equal the member length (count " + count + ", text " + textSize + ", len " + b.Length + ")");
         int at = (int)recordEnd, tail = 0;
@@ -3440,6 +3446,381 @@ public sealed class DqixBeffPreviewPanel : System.Windows.Forms.UserControl
     public static readonly string[] RequiredControls = new string[]
     {
         "BeffPreviewGrid", "BeffPreviewSummary", "BeffPreviewStatus"
+    };
+
+    public static List<string> MissingControls(string report)
+    {
+        List<string> missing = new List<string>();
+        foreach (string token in RequiredControls)
+            if (String.IsNullOrEmpty(report) || report.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0) missing.Add(token);
+        return missing;
+    }
+}
+
+// Preview reader for the 4 census sound-defines (SADL) rows. The three #def files are plain text
+// #define NAME VALUE lines; sound_data.sadl starts #pragma and keeps the exact refusal
+// "refused: no #def header.". No SADL reader was found in the six checked reference repositories;
+// the format record is in docs/workbench/sound-defines-2026-12-17.md. Names and values stay as
+// stored, duplicate names are kept, and no SSAR join is proved.
+public sealed class DqixSoundDefinesPreview
+{
+    public string Status = "refused";
+    public string Reason = "";
+    public string SourceName = "";
+    public string SourceSHA256 = "";
+    public string Family = "sound-defines";
+    public string Layout = "";
+    public string Note = "";
+    public int StoredLength;
+    public int DecodedLength;
+    public int Records;
+    public int UniqueNames;
+    public int DuplicateNames;
+    public int DuplicateRows;
+    public int SkippedLines;
+    public readonly List<string> Columns = new List<string>();
+    public readonly List<int> ColumnWidths = new List<int>();
+    public readonly List<string[]> Rows = new List<string[]>();
+
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    public int RowCount { get { return Rows.Count; } }
+
+    public string Describe()
+    {
+        if (Status != "ok") return "Sound defines refused: " + Reason;
+        string text = "SADL sound defines (#define text): " + Rows.Count + " row(s), " + UniqueNames + " unique name(s), " + DuplicateNames + " duplicate name(s).";
+        if (!String.IsNullOrEmpty(Note)) text += " " + Note;
+        return text;
+    }
+
+    public static DqixSoundDefinesPreview Refuse(string name, string reason)
+    {
+        DqixSoundDefinesPreview preview = new DqixSoundDefinesPreview();
+        preview.SourceName = name ?? String.Empty;
+        preview.Status = "refused";
+        preview.Reason = reason ?? "refused";
+        return preview;
+    }
+
+    static void Need(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
+    static string IntStr(int v) { return v.ToString(Inv); }
+
+    void SetColumns(string[] names, int[] widths)
+    {
+        Columns.Clear(); ColumnWidths.Clear();
+        for (int i = 0; i < names.Length; i++)
+        {
+            Columns.Add(names[i]);
+            ColumnWidths.Add(widths != null && i < widths.Length ? widths[i] : 120);
+        }
+    }
+
+    void AddRow(params string[] values)
+    {
+        string[] row = new string[Columns.Count];
+        for (int i = 0; i < row.Length; i++) row[i] = i < values.Length && values[i] != null ? values[i] : "";
+        Rows.Add(row);
+    }
+
+    public static DqixSoundDefinesPreview Read(byte[] storedBytes, string name)
+    {
+        DqixSoundDefinesPreview preview = new DqixSoundDefinesPreview();
+        preview.SourceName = name ?? String.Empty;
+        try
+        {
+            if (storedBytes == null) throw new InvalidDataException("refused: no #def header.");
+            preview.StoredLength = storedBytes.Length;
+            preview.DecodedLength = storedBytes.Length;
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+                preview.SourceSHA256 = BitConverter.ToString(sha.ComputeHash(storedBytes)).Replace("-", "").ToLowerInvariant();
+            if (storedBytes.Length < 4 || storedBytes[0] != (byte)'#' || storedBytes[1] != (byte)'d' || storedBytes[2] != (byte)'e' || storedBytes[3] != (byte)'f')
+                throw new InvalidDataException("refused: no #def header.");
+            string text = Encoding.UTF8.GetString(storedBytes);
+            if (text.Length > 0 && text[0] == '\uFEFF') text = text.Substring(1);
+            string[] lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            List<int> lineNos = new List<int>();
+            List<string> names = new List<string>();
+            List<string> values = new List<string>();
+            int skipped = 0;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                int lineNo = i + 1;
+                string s = lines[i].Trim();
+                if (s.Length == 0 || s.StartsWith("//", StringComparison.Ordinal)) continue;
+                if (s.StartsWith("#define", StringComparison.Ordinal) && (s.Length == 7 || Char.IsWhiteSpace(s[7])))
+                {
+                    string rest = s.Substring(7).TrimStart();
+                    Need(rest.Length > 0, "line " + lineNo + ": #define has no name");
+                    int ws = 0;
+                    while (ws < rest.Length && !Char.IsWhiteSpace(rest[ws])) ws++;
+                    Need(ws > 0 && ws < rest.Length, "line " + lineNo + ": #define NAME has no value");
+                    string defName = rest.Substring(0, ws);
+                    string value = rest.Substring(ws).Trim();
+                    int comment = value.IndexOf("//", StringComparison.Ordinal);
+                    if (comment >= 0) value = value.Substring(0, comment).TrimEnd();
+                    Need(value.Length > 0, "line " + lineNo + ": #define NAME has no value");
+                    lineNos.Add(lineNo); names.Add(defName); values.Add(value);
+                }
+                else if (s.StartsWith("#", StringComparison.Ordinal))
+                {
+                    skipped++;
+                }
+                else
+                {
+                    throw new InvalidDataException("line " + lineNo + ": expected #define NAME VALUE");
+                }
+            }
+            Need(names.Count > 0, "refused: no #define rows.");
+            Dictionary<string, int> counts = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (int i = 0; i < names.Count; i++)
+            {
+                int count;
+                counts.TryGetValue(names[i], out count);
+                counts[names[i]] = count + 1;
+            }
+            int duplicateNames = 0;
+            foreach (KeyValuePair<string, int> pair in counts) if (pair.Value > 1) duplicateNames++;
+            preview.UniqueNames = counts.Count;
+            preview.DuplicateNames = duplicateNames;
+            preview.DuplicateRows = names.Count - counts.Count;
+            preview.SkippedLines = skipped;
+            preview.SetColumns(new string[] { "line", "name", "value", "duplicate", "occurrences" }, new int[] { 56, 260, 120, 90, 90 });
+            for (int i = 0; i < names.Count; i++)
+            {
+                int count = counts[names[i]];
+                preview.AddRow(IntStr(lineNos[i]), names[i], values[i], count > 1 ? "yes" : "no", IntStr(count));
+            }
+            preview.Records = preview.Rows.Count;
+            preview.Layout = "SADL #define text (line, name, value)";
+            preview.Note = "Reference: no SADL reader in the six checked repositories (ZevyaDev/dqix-decomp a106274e8358f70e2f37ddad5edafc97205ac1cf, DQIX/dqix-decomp b7566b81000fbf7ae6c5518de7b7b1a0bb0009b7, DQIX-3DS d2198899ca8f5469e8d72eabc90b93c63cb3de6d, DQ9Recompiled 51dc7350d74e75c1ff252ae351fd226a90908842, Dragon-Quest-IX-Modern 052943b8ee519cea23e8d48d0baac214b489c8f3, dqix-enhanced 49060dd7f1f44797264d44a157acfa60bfc13ab4); format from ROM samples and docs; names and values stay as stored; duplicate names are kept; no SSAR join is proved.";
+            preview.Status = "ok";
+        }
+        catch (Exception error)
+        {
+            preview.Status = "refused";
+            preview.Reason = error.Message;
+            preview.Rows.Clear();
+            preview.Columns.Clear();
+            preview.ColumnWidths.Clear();
+            preview.Records = 0;
+            preview.UniqueNames = 0;
+            preview.DuplicateNames = 0;
+            preview.DuplicateRows = 0;
+        }
+        return preview;
+    }
+
+    public DqixPreviewExport.StillResult ExportTableBitmap(string parent, string identity, string label, int width, int height, int maxRows, IEnumerable<string> protectedRoots)
+    {
+        if (String.IsNullOrEmpty(identity)) identity = String.IsNullOrEmpty(SourceName) ? "sound-defines" : SourceName;
+        if (String.IsNullOrEmpty(label)) label = identity;
+        int w = Math.Max(240, Math.Min(2048, width));
+        int h = Math.Max(120, Math.Min(2048, height));
+        DqixPreviewExport.StillRecipe recipe = new DqixPreviewExport.StillRecipe();
+        recipe.Section = "SoundDefines";
+        recipe.Identity = identity;
+        recipe.Label = label;
+        recipe.CaptureMode = "content";
+        recipe.Width = w;
+        recipe.Height = h;
+        recipe.SizeMode = "current-preview";
+        recipe.BackgroundArgb = unchecked((int)0xFF181B22);
+        recipe.PreserveAlpha = false;
+        recipe.TimingProfileVersion = "inspect-v1";
+        recipe.SamplingMode = "static";
+        if (!String.IsNullOrEmpty(SourceSHA256)) recipe.SourceHashes["sound-defines-source-sha256"] = SourceSHA256;
+        recipe.Limitations.Add("Decoded SADL #define text table image; names and values stay as stored; no SSAR join is proved.");
+        List<string> roots = new List<string>();
+        if (protectedRoots != null) roots.AddRange(protectedRoots);
+        return DqixPreviewExport.ExportStill(recipe, delegate { return RenderTableBitmap(w, h, maxRows); }, parent, roots);
+    }
+
+    public System.Drawing.Bitmap RenderTableBitmap(int width, int height, int maxRows)
+    {
+        int w = Math.Max(240, Math.Min(2048, width)), h = Math.Max(120, Math.Min(2048, height));
+        System.Drawing.Bitmap bitmap = new System.Drawing.Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(bitmap))
+        using (System.Drawing.Font titleFont = new System.Drawing.Font("Consolas", 9f, System.Drawing.FontStyle.Bold))
+        using (System.Drawing.Font rowFont = new System.Drawing.Font("Consolas", 8f))
+        using (System.Drawing.SolidBrush back = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(24, 27, 34)))
+        using (System.Drawing.SolidBrush ink = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(225, 230, 238)))
+        using (System.Drawing.SolidBrush accent = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(140, 220, 130)))
+        using (System.Drawing.StringFormat sf = new System.Drawing.StringFormat())
+        {
+            sf.Trimming = System.Drawing.StringTrimming.EllipsisCharacter;
+            sf.FormatFlags = System.Drawing.StringFormatFlags.NoWrap;
+            g.Clear(back.Color);
+            if (Status != "ok")
+            {
+                g.DrawString("SADL sound defines refused: " + SourceName, titleFont, ink, new System.Drawing.RectangleF(6f, 4f, w - 12f, 18f), sf);
+                g.DrawString(Reason ?? String.Empty, rowFont, ink, new System.Drawing.RectangleF(6f, 28f, w - 12f, h - 34f), sf);
+                return bitmap;
+            }
+            g.DrawString("SADL sound defines (#define text)  " + SourceName, titleFont, ink, new System.Drawing.RectangleF(6f, 4f, w - 12f, 18f), sf);
+            if (Columns.Count == 0 || Rows.Count == 0) return bitmap;
+            int cols = Columns.Count;
+            int[] widths = new int[cols];
+            for (int c = 0; c < cols; c++) widths[c] = c < ColumnWidths.Count ? ColumnWidths[c] : 120;
+            int x = 6;
+            for (int c = 0; c < cols; c++)
+            {
+                g.DrawString(Columns[c], titleFont, accent, new System.Drawing.RectangleF(x, 26f, widths[c] - 4f, 16f), sf);
+                x += widths[c];
+            }
+            int max = maxRows > 0 ? maxRows : Rows.Count;
+            int rowCap = Math.Max(0, (h - 48) / 14);
+            int shown = Math.Min(Math.Min(max, Rows.Count), rowCap);
+            for (int r = 0; r < shown; r++)
+            {
+                string[] row = Rows[r];
+                float y = 44f + r * 14f;
+                int cx = 6;
+                for (int c = 0; c < cols; c++)
+                {
+                    string value = c < row.Length ? row[c] : "";
+                    g.DrawString(value, rowFont, ink, new System.Drawing.RectangleF(cx, y, widths[c] - 4f, 14f), sf);
+                    cx += widths[c];
+                }
+            }
+            if (shown < Rows.Count)
+                g.DrawString("... " + (Rows.Count - shown) + " more row(s) not shown", rowFont, ink, 6f, h - 16f);
+        }
+        return bitmap;
+    }
+}
+
+// Preview panel for one SADL sound-defines file. It shows the #define names and values in a grid,
+// keeps the exact SADL refusal, and exports the same rendered table bitmap. Main-window routing is
+// a v1/06 handoff: Agent 1 wires the Sound defines route and OpenMember.
+public sealed class DqixSoundDefinesPreviewPanel : System.Windows.Forms.UserControl
+{
+    readonly System.Windows.Forms.ListView grid = new System.Windows.Forms.ListView
+    {
+        Dock = System.Windows.Forms.DockStyle.Fill, View = System.Windows.Forms.View.Details,
+        FullRowSelect = true, GridLines = true, Name = "SoundDefinesPreviewGrid"
+    };
+    readonly System.Windows.Forms.Label summary = new System.Windows.Forms.Label
+    {
+        Dock = System.Windows.Forms.DockStyle.Top, Height = 28, AutoEllipsis = true, Name = "SoundDefinesPreviewSummary"
+    };
+    readonly System.Windows.Forms.Label status = new System.Windows.Forms.Label
+    {
+        Dock = System.Windows.Forms.DockStyle.Bottom, Height = 44, AutoEllipsis = true, Name = "SoundDefinesPreviewStatus",
+        Text = "Select a SADL sound-defines file to preview its #define rows."
+    };
+    public const int MaxRows = 20000;
+
+    public DqixSoundDefinesPreviewPanel()
+    {
+        Name = "DqixSoundDefinesPreviewPanel";
+        Controls.Add(grid);
+        Controls.Add(status);
+        Controls.Add(summary);
+    }
+
+    public DqixSoundDefinesPreview LastPreview { get; private set; }
+    public int RowCount { get { return grid.Items.Count; } }
+
+    public DqixSoundDefinesPreview ShowSoundDefines(byte[] storedBytes, string name)
+    {
+        DqixSoundDefinesPreview preview = DqixSoundDefinesPreview.Read(storedBytes, name);
+        Apply(preview);
+        return preview;
+    }
+
+    public DqixSoundDefinesPreview ShowMember(string archivePath, string memberName)
+    {
+        DqixSoundDefinesPreview preview;
+        try
+        {
+            if (String.IsNullOrEmpty(archivePath) || !File.Exists(archivePath))
+                preview = DqixSoundDefinesPreview.Refuse(memberName, "archive is missing: " + archivePath);
+            else if (archivePath.EndsWith(".sadl", StringComparison.OrdinalIgnoreCase))
+                preview = DqixSoundDefinesPreview.Read(File.ReadAllBytes(archivePath), String.IsNullOrEmpty(memberName) ? Path.GetFileName(archivePath) : memberName);
+            else
+            {
+                byte[] archiveBytes = File.ReadAllBytes(archivePath);
+                string wanted = NormalizeMemberPath(memberName);
+                string archiveName = Path.GetFileName(archivePath) ?? String.Empty;
+                string archivePrefix = NormalizeMemberPath(archiveName) + "/";
+                if (wanted.StartsWith(archivePrefix, StringComparison.OrdinalIgnoreCase)) wanted = wanted.Substring(archivePrefix.Length);
+                DqixArchiveEntry found = null;
+                foreach (DqixArchiveEntry entry in DqixArchiveTree.Read(archiveBytes, archivePath))
+                    if (String.Equals(NormalizeMemberPath(entry.Path), wanted, StringComparison.OrdinalIgnoreCase)) { found = entry; break; }
+                preview = found == null
+                    ? DqixSoundDefinesPreview.Refuse(memberName, "member not found in " + archiveName + ": " + memberName)
+                    : DqixSoundDefinesPreview.Read(found.Data, String.IsNullOrEmpty(memberName) ? found.Path : memberName);
+            }
+        }
+        catch (Exception error)
+        {
+            preview = DqixSoundDefinesPreview.Refuse(memberName, error.Message);
+        }
+        Apply(preview);
+        return preview;
+    }
+
+    static string NormalizeMemberPath(string path)
+    {
+        string s = (path ?? String.Empty).Replace('\\', '/').Replace('!', '/');
+        while (s.StartsWith("/", StringComparison.Ordinal)) s = s.Substring(1);
+        return s;
+    }
+
+    void Apply(DqixSoundDefinesPreview preview)
+    {
+        LastPreview = preview;
+        summary.Text = preview.Describe();
+        grid.BeginUpdate();
+        try
+        {
+            grid.Items.Clear();
+            grid.Columns.Clear();
+            if (preview.Status == "ok")
+            {
+                for (int c = 0; c < preview.Columns.Count; c++)
+                {
+                    int columnWidth = c < preview.ColumnWidths.Count ? preview.ColumnWidths[c] : 120;
+                    grid.Columns.Add(preview.Columns[c], columnWidth);
+                }
+                int shown = Math.Min(MaxRows, preview.Rows.Count);
+                for (int r = 0; r < shown; r++)
+                {
+                    string[] row = preview.Rows[r];
+                    System.Windows.Forms.ListViewItem item = new System.Windows.Forms.ListViewItem(row.Length > 0 ? row[0] : "");
+                    for (int c = 1; c < preview.Columns.Count; c++)
+                        item.SubItems.Add(c < row.Length ? row[c] : "");
+                    grid.Items.Add(item);
+                }
+            }
+        }
+        finally { grid.EndUpdate(); }
+        status.Text = preview.Status == "ok"
+            ? "Parsed " + preview.SourceName + ": " + preview.Rows.Count + " row(s) rendered."
+            : "Refused " + preview.SourceName + ": " + preview.Reason;
+    }
+
+    public DqixPreviewExport.StillResult ExportDisplayed(string parent, IEnumerable<string> protectedRoots, int width, int height)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No SADL sound-defines file is displayed.");
+        int w = width > 0 ? width : 960;
+        int h = height > 0 ? height : 540;
+        return LastPreview.ExportTableBitmap(parent, LastPreview.SourceName, LastPreview.SourceName, w, h, MaxRows, protectedRoots);
+    }
+
+    public string ControlReport()
+    {
+        List<string> names = new List<string>();
+        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status })
+            if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
+        names.Sort(StringComparer.Ordinal);
+        return String.Join(",", names.ToArray()) + "; Renderer=DqixSoundDefinesPreview.RenderTableBitmap; Reader=DqixSoundDefinesPreview.Read; Export=DqixSoundDefinesPreviewPanel.ExportDisplayed";
+    }
+
+    public static readonly string[] RequiredControls = new string[]
+    {
+        "SoundDefinesPreviewGrid", "SoundDefinesPreviewSummary", "SoundDefinesPreviewStatus"
     };
 
     public static List<string> MissingControls(string report)

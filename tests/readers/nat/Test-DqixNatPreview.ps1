@@ -52,23 +52,25 @@ Put32 $bad 4 999
 $p = [DqixNatPreview]::Read($bad, 'bstr503_en.nat')
 Assert 'bstr member number mismatch is refused' ($p.Status -eq 'refused' -and $p.Reason -match 'does not match head id')
 
-# String bank: head count K=2, two id/offset entries, text base 28.
-[byte[]]$bank = New-Buffer 39
-Put32 $bank 0 2
-Put32 $bank 4 0x11111111
-Put32 $bank 8 0x22222222
-Put32 $bank 12 7
-Put32 $bank 16 0
-Put32 $bank 20 8
-Put32 $bank 24 6
-[void](PutText $bank 28 "alpha`0beta`0")
+# String bank: generic NAT control count=2, string size=11, records at +4, text at 20.
+[byte[]]$bank = New-Buffer 31
+Put32 $bank 0 (2 -bor (11 -shl 12))
+Put32 $bank 4 7
+Put32 $bank 8 0
+Put32 $bank 12 8
+Put32 $bank 16 6
+[void](PutText $bank 20 "alpha`0beta`0")
 $p = [DqixNatPreview]::Read($bank, 'article_en.nat')
 Assert 'string bank parses two entries' ($p.Status -eq 'ok' -and $p.Family -eq 'article' -and $p.Rows.Count -eq 2)
-Assert 'string bank rows carry id and text' ($p.Rows[0][1] -eq '7' -and $p.Rows[0][3] -eq 'alpha' -and $p.Rows[1][3] -eq 'beta')
+Assert 'string bank rows carry id and text' ($p.Rows[0][1] -eq '7' -and $p.Rows[0][3] -eq 'alpha' -and $p.Rows[1][1] -eq '8' -and $p.Rows[1][3] -eq 'beta')
+$badBank = [byte[]]$bank.Clone()
+Put32 $badBank 0 (2 -bor (10 -shl 12))
+$p = [DqixNatPreview]::Read($badBank, 'article_en.nat')
+Assert 'string bank string size mismatch is refused' ($p.Status -eq 'refused' -and $p.Reason -match 'string size')
 
-# itemexpl: count 1, one 8-byte record, text base 12.
+# itemexpl: count 1, string size 9, one 8-byte record, text base 12.
 [byte[]]$expl = New-Buffer 21
-Put32 $expl 0 1
+Put32 $expl 0 (1 -bor (9 -shl 12))
 Put32 $expl 4 12170
 Put32 $expl 8 0
 [void](PutText $expl 12 "An item.`0")
@@ -89,25 +91,38 @@ Put16 $iname 18 0
 $p = [DqixNatPreview]::Read($iname, 'itemname_en.nat')
 Assert 'itemname parses' ($p.Status -eq 'ok' -and $p.Rows.Count -eq 1 -and $p.Rows[0][1] -eq '12170' -and $p.Rows[0][2] -eq 'wonder helm' -and $p.Rows[0][3] -eq 'wonder helms')
 
-# Equipment: N=1, 64N+100+L closes, stats at entry 0.
-$equipNames = [Text.Encoding]::ASCII.GetBytes("leather gauntlets`0")
-$equipAt = 64 * 1 + 100
+# Equipment: N=2, item records at 0x10, stats records at 0x10+32N, names at 64N+100.
+$equipNames = [Text.Encoding]::ASCII.GetBytes("alpha`0beta`0")
+$equipAt = 64 * 2 + 100
 [byte[]]$equip = New-Buffer ($equipAt + $equipNames.Length)
-Put16 $equip 0 1
+Put32 $equip 0 2
 Put32 $equip 8 $equipNames.Length
-Put32 $equip (32 + 16) ((0x1FF -shl 20) -bor 0x1FF -bor 0x1FF -bor ((1 -shl 27) -bor (1 -shl 28)))
-Put32 $equip (32 + 20) (7 -bor (3 -shl 10))
-Put32 $equip (32 + 24) 5
+Put32 $equip (16 + 8) (5 -shl 12)
+Put16 $equip (16 + 0x14) 12170
+Put32 $equip (48 + 8) (6 -shl 12)
+Put16 $equip (48 + 0x14) 12171
+$statsAt = 16 + 32 * 2
+Put16 $equip $statsAt 1
+Put32 $equip ($statsAt + 4) (7 -bor (3 -shl 10))
+Put32 $equip ($statsAt + 8) 5
+Put16 $equip ($statsAt + 32) 2
+Put32 $equip ($statsAt + 36) (9 -bor (4 -shl 10))
+Put32 $equip ($statsAt + 40) 6
 [Array]::Copy($equipNames, 0, $equip, $equipAt, $equipNames.Length)
 $p = [DqixNatPreview]::Read($equip, 'itemdt_a_en.nat')
-Assert 'equipment parses one entry' ($p.Status -eq 'ok' -and $p.Rows.Count -eq 1 -and $p.Rows[0][1] -eq 'leather gauntlets')
-Assert 'equipment fields decode' ($p.Rows[0][2] -eq '7' -and $p.Rows[0][3] -eq '3' -and $p.Rows[0][4] -eq '5')
+Assert 'equipment parses two entries' ($p.Status -eq 'ok' -and $p.Rows.Count -eq 2 -and $p.Rows[0][1] -eq '12170' -and $p.Rows[1][1] -eq '12171')
+Assert 'equipment stats decode from stats block' ($p.Rows[0][2] -eq '0' -and $p.Rows[0][3] -eq '7' -and $p.Rows[0][4] -eq '3' -and $p.Rows[0][5] -eq '5' -and $p.Rows[1][2] -eq '1' -and $p.Rows[1][3] -eq '9' -and $p.Rows[1][4] -eq '4' -and $p.Rows[1][5] -eq '6')
 
 $badNames = [Text.Encoding]::ASCII.GetBytes("one`0two`0")
-[byte[]]$equipBad = New-Buffer ($equipAt + $badNames.Length)
-Put16 $equipBad 0 1
+$badAt = 64 * 1 + 100
+[byte[]]$equipBad = New-Buffer ($badAt + $badNames.Length)
+Put32 $equipBad 0 1
 Put32 $equipBad 8 $badNames.Length
-[Array]::Copy($badNames, 0, $equipBad, $equipAt, $badNames.Length)
+Put32 $equipBad (16 + 8) (5 -shl 12)
+Put16 $equipBad (16 + 0x14) 12170
+Put16 $equipBad (16 + 32) 1
+Put32 $equipBad (16 + 32 + 4) 7
+[Array]::Copy($badNames, 0, $equipBad, $badAt, $badNames.Length)
 $p = [DqixNatPreview]::Read($equipBad, 'itemdt_a_en.nat')
 Assert 'equipment names count mismatch is refused' ($p.Status -eq 'refused' -and $p.Reason -match 'holds 2 names for 1 entries')
 
