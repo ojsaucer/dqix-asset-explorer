@@ -1,6 +1,6 @@
 # Independent Agent 4 review check for the minimap-manifest MBK/MAP rows.
 # Read-only on the accepted workspace, canonical universal inventory, and reviewed tree.
-# Checks the three census rows, the named route refusal, and the doc's byte/name claims.
+# Checks the three census rows, the Generic inspector route with its named reason, and the doc's byte/name claims.
 # Needs Windows PowerShell -STA.
 [CmdletBinding()]
 param(
@@ -94,10 +94,10 @@ $expected = @{
 $routeOk = 0
 foreach ($name in @('C01M0000.MBK', 'C01M0001.MBK', 'C01M0000.MAP')) {
     $route = [Dqix.Working.DqixAllFilesRoute]::Route($rowByName[$name])
-    Assert ("route refuses " + $name + " with HasViewer=false and the exact no-viewer reason") (-not $route.HasViewer -and $route.Reason -ceq 'No viewer for minimap-manifest entries yet.')
-    if (-not $route.HasViewer -and $route.Reason -ceq 'No viewer for minimap-manifest entries yet.') { $routeOk++ }
+    Assert ("route sends " + $name + " to Generic inspector with the exact minimap-manifest reason") ($route.HasViewer -and $route.IsGenericInspector -and ([string]$route.Viewer) -ceq 'Generic inspector' -and $route.Reason -ceq 'No viewer for minimap-manifest entries yet.')
+    if ($route.HasViewer -and $route.IsGenericInspector -and ([string]$route.Viewer) -ceq 'Generic inspector' -and $route.Reason -ceq 'No viewer for minimap-manifest entries yet.') { $routeOk++ }
 }
-Assert 'all 3 minimap-manifest rows keep the same named refusal' ($routeOk -eq 3)
+Assert 'all 3 minimap-manifest rows route to Generic inspector with the same named reason' ($routeOk -eq 3)
 
 # Resolve the three real members through the reviewed GPC2 container reader, then
 # compare the decoded bytes to the canonical inventory and the doc claims.
@@ -144,5 +144,5 @@ Assert 'doc records whole name TEX02.nsbtx at 0x31 of C01M0000.MAP' ($docFlat.Co
 Assert 'doc records the split C01M0000.MBK prefix C01M0 + 00 01 at 0x08' ($docFlat.Contains('`C01M0000.MBK` at `0x08` has `C01M0` + `00 01` + `.bmdj`'))
 Assert 'doc records the split C01M0000.MAP prefix C01M0 + 00 01 at 0x08' ($docFlat.Contains('`C01M0000.MAP` at `0x08` has `C01M0` + `00 01` + `.bmbl`'))
 
-Write-Host ("Independent minimap review passed: " + $script:passed + " checks; rows=3 routedRefused=" + $routeOk + "; members=C01M0000.MBK(51158), C01M0001.MBK(14444), C01M0000.MAP(81643)")
+Write-Host ("Independent minimap review passed: " + $script:passed + " checks; rows=3 routedGeneric=" + $routeOk + "; members=C01M0000.MBK(51158), C01M0001.MBK(14444), C01M0000.MAP(81643)")
 exit 0
