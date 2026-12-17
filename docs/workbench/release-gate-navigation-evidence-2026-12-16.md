@@ -340,3 +340,117 @@ real-data probes are recorded separately above. No test was skipped or weakened.
   `Test-DqixHelperDrift.ps1` passed 18 checks.
 - Probe and test temp folders were removed after the final run; no output was
   written to the reference workspace.
+
+## 9. Branch `v1/23-navigation-defect-fixes` addendum (Agent 1)
+
+Branch from `44fedbb`; no merge, no exe build, no tag move, no
+`accept:release`. The probe used the Release `DQIXAssetExplorer.dll`, private
+temp selections, private cache copy, temp exports, the read-only reference
+workspace `a5bbe96f69256d97/b-7cba6c682658`, the USA ROM with hash
+`a5bbe96...59b32`, and the 104,031-row inventory. Startup catalog was built
+from the real checkpoint in the probe so no startup write touched the
+reference workspace.
+
+### 9.1 Fixed in this branch
+
+1. **Animation rows route to Animations and open with real output.**
+   `DqixAllFilesRoute.Route` maps category `animation` and formats
+   `BCA0`/`BMA0`/`BTA0`/`BTP0` to `Animations`; model `BMD0` stays `Models`.
+   `OpenMember` dispatches `Animations` to `OpenAnimationRow`, which selects the
+   matching clip by filename and row SHA-256 in the existing Animations page.
+   Real row `fat:1475!34!1` (`eb0000.nsbca`, SHA
+   `eda23be4...ffdb0`) opened in `AnimationsTab` with `ActiveSection=Animations`,
+   `ModelBrowser=null`, and no `Converter produced no output directory.`
+   message. Selected clip path was
+   `TEXTURE_EXPORT\assets\a007990\files\eb0000.nsbca` (SHA match true); status
+   was `Animations: eb0000.nsbca - nsbca frame 0 of 11 - posed-model (posed on
+   eb0000.nsbmd)`; `RenderPreviewAt(0,240,180)` returned a 240x180 image in
+   `posed-model` mode; clip JSON export wrote 1,623 bytes, SHA-256
+   `6114180068fc1f5007e01aa442ce92a954081d8067a544eb6b384e324fc7e54f`.
+   Regression checks were added to `Test-DqixAllFilesPage.ps1` for the real
+   row and route; the synthetic route case now expects `Animations`.
+2. **Fonts tab default wiring in `Program.cs`.** `AttachFontPackage` sets
+   `FontWorkspace` from the startup library workspace and
+   `FontManifestSHA256` from the verified `startup.Fonts` package pin; it is
+   called in normal startup, self-test startup, and the shell probe. With the
+   real font package and its actual pin
+   `401C1F5D609001236AFD7F89F98B7B6B82327F53F39F6F6B5A8B7D728740C982`, the
+   probe invoked the real `Program.AttachFontPackage` helper and measured
+   `FontsAvailable=True`, 539 entries, `CanExport=True`, `PreviewReady=True`,
+   and the full control report (glyph grid, zoom, bank, details, confidence,
+   export, MES panel/grid). Opening real MES row `fat:6447!6`
+   (`font12eventN.mes`) through `OpenMember` gave `MesLoaded=True`, display
+   `font12eventN.mes`, 134 glyphs, `MesPreviewReady=True`, tab `FontTab`; the
+   MES panel reported a 12x12 fixed cell, 2,752 bytes total, and 134/134 strict
+   Shift-JIS keys.
+3. **Menu and status state now match the shown panel.** `ActiveSection`
+   reports `Packages`, `Game fonts`, `Research` when those attached tabs are
+   selected instead of leaving `All Files`; `NavResearch` resets the status to
+   `Research: notes, citations and code references. Drafts stay in this
+   workspace.` The probe clicked `NavPackages`, `NavGamefonts` and
+   `NavResearch`: sections and tabs matched (`Packages`/`PackageTab`,
+   `Game fonts`/`GameFontTab`, `Research`/`ResearchTab`), and the Research
+   status had no stale `Game fonts is open` text. Navigating back to Packages
+   and Game fonts kept the matching section names.
+4. **Models shows indexing instead of `0 model files`.** `UpdateModelPaging`
+   now disables paging until the lazy index is ready and shows `Models: indexing
+   model files...` while busy, or `Models: the model index is not ready. The
+   Models panel has the reason.` when not busy; `IndexReadyChanged` refreshes
+   paging and glTF state. Probe clicked `NavModels` without pumping: initial
+   status was `Models: indexing model files...`, `HAS_ZERO_MODEL_FILES=False`,
+   `IndexReady=False`, `Busy=True`.
+5. **Audio native export UI guard for SDAT streams.** The viewer attaches a
+   guard to the existing `ExportAudioNative` button. For a selected `STRM` or
+   zero-byte part it sets text `Export native (metadata only)`, disables the
+   button, and sets an accessible description explaining that WAV export is
+   offered instead and native would write an empty file. Probe on real
+   `bgm.sdat` (726 parts): default `STRM #0` was disabled with that label;
+   selecting `SWAR #1 sample #0` enabled `Export native`; selecting the stream
+   again disabled it. No Agent 2 audio code was changed.
+
+### 9.2 Checks on this branch
+
+- Release build of `src/DqixDesktop/DqixDesktop.csproj`: exit 0, 0 errors,
+  11 pre-existing warnings.
+- `CompileAll2.ps1`: exit 0 (`compile ok`).
+- `Test-DqixAllFilesPage.ps1`: exit 0, PASS 325 checks (synthetic gate
+  fixture; includes the real animation row route regression).
+- `Test-DqixAllFilesBrowser.ps1`: exit 0, 213 all-files assertions passed.
+- `Test-DqixNavigationDpi.ps1`: exit 0, 25 assertions passed.
+- `Test-DqixTestRegistry.ps1`: exit 0, PASS 2,973 checks (257 scripts,
+  11 drivers, 139 gate suites, 5 unverified).
+- `Test-DqixKeyboardEditing.ps1`: exit 0, 22 assertions passed.
+- `Test-DqixHelperDrift.ps1`: exit 0, 18 checks passed after refreshing the
+  inspected `DqixTextureViewer.cs` baseline for this branch (5,881 differing
+  lines in 264 hunks, SHA-256
+  `e338dc69b410d575087d76f3aac73493500772a74322ebd55568ea0114a564c4`); the
+  loose root helper snapshot was not mirrored.
+- Docs check `ci/Run-DqixPipeline.ps1 -Stage docs`: exit 0, PASS 1 check
+  (369 tracked markdown files).
+
+### 9.3 What remains / blockers
+
+- **Reference workspace font checkpoint pins are stale.** The checkpoint
+  `checkpoint/viewer-checkpoint.json` pins font manifest
+  `03EB131ED7BE81BB209956B27B857B13DE3394E60E9626EC7CE859629B653BE1`, but the
+  real `FONT_MASK_LIBRARY/manifest.json` SHA-256 is
+  `401C1F5D609001236AFD7F89F98B7B6B82327F53F39F6F6B5A8B7D728740C982` (old pin
+  present true, matches actual false); the stage-fonts receipt pin is also
+  stale. `StartupService.BindFonts` must refuse this mismatch, so `startup.Fonts`
+  is null on that reference workspace and normal startup will report a
+  verification failure rather than opening the Fonts package; do not weaken
+  pin verification. Refresh the checkpoint font pins/receipt in preparation (or
+  use a fresh workspace) and rerun startup. The Fonts tab open and MES result
+  above were verified with the real package and actual pin passed through the
+  real `Program.AttachFontPackage` helper.
+- **Underlying audio native API still writes 0 bytes for streams.**
+  `DqixAudioInventory.ReadStream` sets `stream.Size = 0`; the viewer guard
+  prevents the UI from saving an empty file, but `DqixAudioBrowser.ExportSelectedNativeTo`
+  can still write 0 bytes if called directly. Agent 2 owns that fix.
+- **Model index full real-workspace run** was not completed here (the probe
+  only checked the initial indexing state); clean-room index and glTF remain.
+- **Visual/DPI/keyboard acceptance on a real window** is still required; this
+  branch used object-state probes and focused tests only.
+- **Helper drift:** the loose root `DqixTextureViewer.cs` is an older helper
+  snapshot and was not updated with main-window fixes; the drift baseline was
+  refreshed only for this branch's compiled viewer changes.
