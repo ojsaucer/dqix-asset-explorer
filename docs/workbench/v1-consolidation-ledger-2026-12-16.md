@@ -1566,7 +1566,12 @@ these is true:
   what was used, what was verified on our ROM, and what stays unknown;
 - a verified existing implementation was replaced by a new rewrite without
   a recorded reason;
-- files outside the worker's ownership, or a non-asset group, are changed.
+- files outside the worker's ownership, or a non-asset group, are changed;
+- the handoff or the Master pre-review has no clean pinned desktop build:
+  `dotnet build src/DqixDesktop/DqixDesktop.csproj -c Release -r win-x64`
+  with .NET SDK 10.0.405 and 0 errors. A green PowerShell helper compile
+  (`CompileAll2.ps1` / Add-Type) or `Test-DqixHelperDrift.ps1` is not proof
+  that the desktop project compiles. Do not merge until this build exits 0.
 
 ### 19.4 Handoff text for Agent 1 and Agent 2
 
@@ -1646,3 +1651,37 @@ Include this text in the next handoff to both workers:
   (`dotnet build src/DqixDesktop/DqixDesktop.csproj -c Release -r win-x64`,
   0 errors) before the fix merges. Merge round 2 waits for that fix. Master
   changed no production code; this subsection is in a follow-up docs commit.
+
+### 19.7 Desktop build gate (2026-12-17)
+
+Round 1 failed only at `build:desktop`: the desktop project did not compile at
+`src/DqixDesktop/DqixTextureViewer.cs:2989` (`DqixUniversalInventory` is
+ambiguous in the desktop csproj), while all 139 ROM-free suites passed and the
+PowerShell helper compile passed.
+
+Why the helper drift check did not catch it: `Test-DqixHelperDrift.ps1` only
+normalizes and diffs the loose root copy against `src/DqixDesktop/<name>.cs`
+and compares that diff with `tests/workbench/helper-port-drift.json`. It never
+compiles `src/DqixDesktop/DqixDesktop.csproj`. At `4dfe2f1` it passed 18 checks
+(6,012 differing lines, 267 hunks) after the baseline was refreshed, while the
+desktop build reported 3 errors. Even matching text would not prove the desktop
+project compiles, because the desktop csproj compiles the root
+`DqixUniversalInventory.cs` static class together with
+`Shell/AllFilesPage.cs` `Dqix.Working.DqixUniversalInventory`, which the
+PowerShell helper compile does not combine in one assembly.
+
+Gate changes:
+
+- Ledger 19.3 now rejects a handoff and blocks a merge until the pinned desktop
+  build exits 0:
+  `dotnet build src/DqixDesktop/DqixDesktop.csproj -c Release -r win-x64`
+  with .NET SDK `10.0.405`. PowerShell helper compilation
+  (`CompileAll2.ps1` / Add-Type) and `Test-DqixHelperDrift.ps1` are not proof.
+- `.gitlab-ci.yml` now runs `validate:repository` and `build:desktop` on every
+  branch push (`$CI_COMMIT_BRANCH`), so worker branches get the desktop build
+  check before merge, not only after a push to `release/v1.0-integration`.
+  `build:desktop` calls `ci/Run-DqixPipeline.ps1 -Stage build`, which pins SDK
+  10.0.405 and runs the exact command above. Merge request pipelines still run
+  it when code files change. No production code changed and no exe was built.
+- This gate fix does not fix the open `DqixTextureViewer.cs:2989` compile error;
+  Agent 1 owns that fix and merge round 2 waits for it.

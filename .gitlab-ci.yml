@@ -42,8 +42,8 @@
 # Anything unknown above is a blocker, not a default.
 
 # Required automatic jobs and optional manual jobs are kept separate:
-#   REQUIRED on release/v1.0-integration and default branches:
-#     smoke:runner, validate:repository, build:desktop, test:rom-free-gate
+#   REQUIRED on every branch push: validate:repository, build:desktop (pre-merge gate)
+#   REQUIRED on release/v1.0-integration and default branches: smoke:runner, test:rom-free-gate
 #   REQUIRED when a change touches docs (docs-only pipelines run docs:check and smoke:runner):
 #     docs:check
 #   AUTOMATIC ON TAGS; OPTIONAL MANUAL ON release/v1.0-integration AND DEFAULT BRANCHES:
@@ -135,6 +135,7 @@ validate:repository:
     - if: '$CI_COMMIT_TAG'
     - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes:
         - "src/**/*"
@@ -145,6 +146,11 @@ validate:repository:
         - "*.json"
         - ".gitlab-ci.yml"
 
+# Required pre-merge desktop build gate. It runs the exact command
+# `dotnet build src/DqixDesktop/DqixDesktop.csproj -c Release -r win-x64` with
+# pinned .NET SDK 10.0.405 inside ci/Run-DqixPipeline.ps1 -Stage build. A green
+# PowerShell helper compile (CompileAll2.ps1) or Test-DqixHelperDrift.ps1 is not
+# proof that the desktop project compiles.
 build:desktop:
   stage: build
   needs: ["validate:repository"]
@@ -158,6 +164,7 @@ build:desktop:
     - if: '$CI_COMMIT_TAG'
     - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes:
         - "src/**/*"
