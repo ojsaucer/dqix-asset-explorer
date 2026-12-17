@@ -1,0 +1,57 @@
+family,format,rows,outcome,viewer,viewer_or_reason,reason_class,percent_of_all_rows,percent_of_non_gap_rows
+animation,BCA0,10484,viewer,Animations,"Animations","",10.08,10.86
+animation,BMA0,2322,viewer,Animations,"Animations","",2.23,2.4
+animation,BTA0,1685,viewer,Animations,"Animations","",1.62,1.74
+animation,BTP0,574,viewer,Animations,"Animations","",0.55,0.59
+audio,SDAT,3,viewer,Audio,"Audio","",0,0
+battle-action,BACT,1011,viewer,Battle actions,"Battle actions","",0.97,1.05
+cell,RECN,138,viewer,Cell,"Cell","",0.13,0.14
+cell-animation,RNAN,108,viewer,Cell,"Cell","",0.1,0.11
+code,ARM7-IMAGE,1,no-panel,,"No viewer for code entries yet.","No viewer for code entries yet.",0,0
+code,ARM9-IMAGE,1,no-panel,,"No viewer for code entries yet.","No viewer for code entries yet.",0,0
+code,FAT-TABLE,1,no-panel,,"No viewer for code entries yet.","No viewer for code entries yet.",0,0
+code,FNT-TABLE,1,no-panel,,"No viewer for code entries yet.","No viewer for code entries yet.",0,0
+code,NDS-HEADER,1,no-panel,,"No viewer for code entries yet.","No viewer for code entries yet.",0,0
+code,OVERLAY,35,no-panel,,"No viewer for code entries yet.","No viewer for code entries yet.",0.03,0.04
+code,OVERLAY-TABLE,2,no-panel,,"No viewer for code entries yet.","No viewer for code entries yet.",0,0
+collision,COL2,1178,viewer,Maps,"Maps","",1.13,1.22
+data-table,NAT,303,viewer,Data tables,"Data tables","",0.29,0.31
+effect-table,BEFF,107,viewer,Effect tables,"Effect tables","",0.1,0.11
+event-script,SB2,736,viewer,Event scripts,"Event scripts","",0.71,0.76
+font,MES,25,viewer,Fonts,"Fonts","",0.02,0.03
+map,BMBL,667,viewer,Maps,"Maps","",0.64,0.69
+minimap,OBG,268,viewer,Maps,"Maps","",0.26,0.28
+minimap-manifest,MAP,1,no-panel,,"No viewer for minimap-manifest entries yet.","No viewer for minimap-manifest entries yet.",0,0
+minimap-manifest,MBK,2,no-panel,,"No viewer for minimap-manifest entries yet.","No viewer for minimap-manifest entries yet.",0,0
+model,BMD0,8822,viewer,Models,"Models","",8.48,9.14
+movie,MODS,6,viewer,Movies,"Movies","",0.01,0.01
+package,COUNTOFFSET,5,viewer,Packages,"Packages","",0,0.01
+package,GPC1,2,viewer,Packages,"Packages","",0,0
+package,GPC2,1671,viewer,Packages,"Packages","",1.61,1.73
+package,NARC,6049,viewer,Packages,"Packages","",5.81,6.26
+package,PAC,466,viewer,Packages,"Packages","",0.45,0.48
+rom-region,BANNER,1,no-panel,,"No viewer for rom-region entries yet.","No viewer for rom-region entries yet.",0,0
+screen-layer,LI5,38,viewer,Screen layers,"Screen layers","",0.04,0.04
+script,BMDJ,755,viewer,Scripts,"Scripts","",0.73,0.78
+script,BMED,12,viewer,Scripts,"Scripts","",0.01,0.01
+script,BMMP,283,viewer,Scripts,"Scripts","",0.27,0.29
+script,BPOS,5,viewer,Scripts,"Scripts","",0,0.01
+script,DAT,13,viewer,Script DAT,"Script DAT","",0.01,0.01
+sound-defines,#DEF,3,viewer,Sound defines,"Sound defines","",0,0
+sound-defines,SADL,1,viewer,Sound defines,"Sound defines","",0,0
+sprite,SPR,1526,viewer,Sprites,"Sprites","",1.47,1.58
+text,DQIX-TEXT-TABLE,48751,viewer,Text,"Text","",46.86,50.48
+text,NAT,290,viewer,Text,"Text","",0.28,0.3
+texture,BTX0,1495,viewer,Textures,"Textures","",1.44,1.55
+texture-member,BCFG,3778,viewer,Textures,"Textures","",3.63,3.91
+texture-member,BNCG,408,viewer,Textures,"Textures","",0.39,0.42
+texture-member,BNCL,370,viewer,Textures,"Textures","",0.36,0.38
+texture-member,BNSC,690,viewer,Textures,"Textures","",0.66,0.71
+texture-member,NCGR,224,viewer,Textures,"Textures","",0.22,0.23
+texture-member,NCLR,139,viewer,Textures,"Textures","",0.13,0.14
+unknown,LZ10,504,viewer,Scripts,"Scripts","",0.48,0.52
+unknown,UNKNOWN,85,no-panel,,"No viewer for treasure-map tdata CountOffset section (.bin member of tdata_*.pac) yet; the 17 sections are mixed tables, not one confirmed viewer format.","No viewer for treasure-map tdata CountOffset section (.bin member of tdata_*.pac) yet; the 17 sections are mixed tables, not one confirmed viewer format.",0.08,0.09
+unknown,UNKNOWN,515,no-panel,,"Unknown entry: no viewer can be chosen for it.","Unknown entry: no viewer can be chosen for it.",0.5,0.53
+unknown,UNKNOWN,4,viewer,Game fonts,"Game fonts","",0,0
+unknown,UNKNOWN,3,viewer,Loose BIN,"Loose BIN","",0,0
+unreferenced,UNKNOWN,7463,no-panel,,"Unknown entry: no viewer can be chosen for it.","Unknown entry: no viewer can be chosen for it.",7.17,0
