@@ -1685,3 +1685,26 @@ Gate changes:
   it when code files change. No production code changed and no exe was built.
 - This gate fix does not fix the open `DqixTextureViewer.cs:2989` compile error;
   Agent 1 owns that fix and merge round 2 waits for it.
+
+**Resolved by merge round 1b (`ca79a5e`, 2026-12-17):** Agent 1 commits
+`306b953` (prefixed-GPC1 sniff methods 0-1 only, scan cache fingerprint
+refresh, header check for all 5,928 candidates, Wave 2 69 assertions) and
+`4953437` (line 2989 qualified as `Dqix.Working.DqixUniversalInventory`,
+helper drift hash refreshed) were merged into `release/v1.0-integration` on
+top of `07b145f` as merge commit
+`ca79a5e391a984c594f0cc6aea041b5407e04409`. Pinned desktop build with SDK
+10.0.405 (`dotnet build src/DqixDesktop/DqixDesktop.csproj -c Release -r win-x64`):
+Build succeeded, 0 errors, 11 warnings on `4953437` and on merged `ca79a5e`.
+Focused checks on `4953437`: Wave 1 37 PASS; Wave 2 69 PASS;
+`Test-DqixAllFilesPage.ps1` 336 PASS; `Test-DqixHelperDrift.ps1` 18 PASS;
+`Test-DqixTestRegistry.ps1` 2,971 PASS. Pipeline on `ca79a5e` is GREEN:
+`docs:check` job `19066199459` success 17.58 s; `smoke:runner` job
+`19066199460` success 12.74 s; `validate:repository` job `19066199461` success
+22.50 s; `build:desktop` job `19066199462` success 29.22 s;
+`test:rom-free-gate` job `19066199463` success 254.14 s (139 suites, 14 skip
+reports from 13 suites, `GATE-END|2026-12-16T23:08:13.3413713-07:00|233053|JAY`).
+Numeric pipeline ID was not read (GitLab API unavailable). Registry note for
+`Test-DqixAllFilesPage.ps1` stays 336; Wave 2 69 is
+`tests/agent1/Verify-DqixContainerWave2.ps1`, not a root `Test-Dqix*.ps1`, so
+no registry row change. `work/agent2` and `work/agent4` were not moved; round
+2 did not start. No exe was built.
