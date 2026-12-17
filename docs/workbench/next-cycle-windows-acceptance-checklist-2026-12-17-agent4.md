@@ -1,6 +1,6 @@
 # Next Development Cycle Windows acceptance checklist (Agent 4, 2026-12-17)
 
-Status: **baseline checklist and headless inventory; no fresh exe, no GUI pass.**
+Status: **updated for final v0.8 exe eda3263; headless results in section 9; no GUI pass.**
 This document covers the Next Development Cycle task list that Jay gave Agent 4
 in the task message. The directive file named in the message
 (`directives/next-development-cycle-2026-12-17.md`) was not present in the
@@ -288,3 +288,88 @@ observed result and screenshot name.
   workspace-contract suite failed on the legacy accepted workspace layout.
 - No fresh exe, no screenshots, no GUI pass, no clean-room packaging result for
   this cycle yet. `90af26dd` is not accepted for this cycle.
+
+## 9. Final v0.8 exe headless results, 2026-12-17
+
+Final exe: `C:\ci\artifacts\DQIXAssetExplorer-eda3263a1995.exe`, canonical and
+tag `v0.8` (annotated tag object `59577593...`, peeled commit
+`eda3263a19957e5e5ff54a889d3cd1b41a3ade40`), pipeline 3215477151 green through
+`package:portable` per Jay. Tag pipeline was not re-run and `accept:release` was
+not pressed.
+
+Local exe check:
+
+- Size 300,155,734 bytes; SHA-256
+  `c1b08c95166a77a61d94a9a0dec250072be1aaa42949f87005b74aad64ca1e56`;
+  FileVersion `0.8.0.0`; ProductVersion
+  `0.8.0+eda3263a1995.eda3263a19957e5e5ff54a889d3cd1b41a3ade40`. Match Jay's
+  receipt values.
+- `-Version` exit 0 from `C:\ci\artifacts` and from a single copied exe in an
+  empty temp folder; output names its own file path and the same SHA-256.
+  No side file appeared beside the copy; no DQIX process remained.
+- Receipt file and `dist\artifact.json` are not on this host; Jay supplied the
+  receipt match. `accept:release` stays manual and unpressed.
+
+Headless checks against the exact exe (Windows PowerShell, no visible window):
+
+| Check | Result | Detail |
+| --- | --- | --- |
+| `-Version` (original and single-exe copy) | PASS | exit 0, 2.6 s, 0.8.0+eda3263a1995, path and SHA-256 match |
+| `-ValidateOnly` on existing v1.1 test workspace | PASS | exit 0, 61.9 s; `Resolved rows: 268, map rows: 268`; `startup ok (Ready)`; cache cold |
+| `-SelfCheck` on same workspace | PASS | exit 0, 31.1 s; 23 section/control checks PASS; `SELF-CHECK: all sections opened` |
+| `-PerformanceProbe` (canonical inventory, existing workspace) | PASS (partial) | exit 0, 33.8 s; metrics below; 3 window metrics `not measured: needs window` |
+| Workspace-free refusal wording (`DqixRefusalCases -SkipWorkspaceCases`) | PASS | F-05a, F-05b, F-07, R5a, R5b: 5 of 5 exact sentences; F-03/F-02 skipped by the switch. A separate temp `-CacheDirectory` run refused with the exact F-02 private-cache sentence, exit 2. |
+| Single-exe copy `-Version` | PASS | copy SHA-256 equals original; folder held only `DQIXAssetExplorer.exe` before and after |
+
+PerformanceProbe numbers (shared host, not quiet): workspace_open 10,260 ms;
+asset rows 16,026; inventory_load 2,329 ms / 104,031 entries;
+all_files_first_page 2,545 ms / 500 rows; page_change 4 ms; search 91 ms
+(8,827 matches); filter 13 ms (6,049); selection 11 ms; open_in_viewer 1 ms
+(`Generic inspector: overlay_0000.bin`); nested navigation 23 ms (9 children);
+area_3d 7,467 ms (21 states); movie read 28 ms (1,196 frames); archive expand
+15 ms (12 members); audio 33 ms (205 entries); model 41 ms; export 82 ms;
+export_verify 6 ms; All Files working set 512.3 MB.
+
+Tree checks on rebased `work/agent4` = `eda3263`:
+
+- `tests/agent4/Verify-DqixContainerIndependent.ps1`: PASS 369 checks.
+- `tests/agent4/Verify-DqixMinimapIndependent.ps1`: PASS 30 checks.
+- `Test-DqixAllFilesPage.ps1 -Workspace <v1.1 build> -Rom <ROM>`: PASS 365
+  checks, 104,031 entries, 209 pages, load 3,348 ms, total 76,777 ms.
+- `Test-DqixAllFilesBrowser.ps1`: PASS 213.
+- `Test-DqixNavigationDpi.ps1`: PASS 26.
+- `Test-DqixExportDestination.ps1`: PASS 33.
+- `Test-DqixExportSafety.ps1`: PASS 22.
+- `tests/v1-01/Test-DqixExportBasket.ps1`: PASS 99.
+- `Test-DqixStartScreen.ps1`: PASS 16 (workspace field, own Browse action, no
+  automatic folder browser, prepared-workspace reuse, refusals).
+- `Test-DqixReleaseSafety.ps1`: PASS 125; `Test-DqixBuildIdentity.ps1`: PASS 4;
+  `Test-DqixPackagedStartup.ps1`: PASS (99 runtime files).
+- `Test-DqixResearchNavigationAcceptance.ps1`: **FAIL**, exit 1 at check 1,
+  `actual mode control is visible, enabled and named` (DF-01 unchanged:
+  `src/DqixDesktop/DqixTextureViewer.cs:2019` `sharedFilters.Visible = index < 6`).
+
+WAC row status (headless part; every manual window part is waiting on Jay):
+
+| Row | Headless | Manual window |
+| --- | --- | --- |
+| WAC-01 | PASS — exe identity, tag, version match; receipt supplied by Jay | Waiting on Jay |
+| WAC-02 | PASS — All Files page 365, browser 213 | Waiting on Jay |
+| WAC-03 | PASS — page 365, browser 213, export destination 33, safety 22 | Waiting on Jay |
+| WAC-04 | Headless routing PASS; real representatives not opened | Waiting on Jay |
+| WAC-05 | PASS — exe refusal wording 5/5 plus cache-privacy refusal; page 365, container 369 | Waiting on Jay |
+| WAC-06 | PASS — container 369; page 365 nested checks | Waiting on Jay |
+| WAC-07 | PASS — destination 33, safety 22, basket 99, page 365 | Waiting on Jay |
+| WAC-08 | Synthetic PASS (NavigationDpi 26) | Waiting on Jay (100/125/150% screenshots) |
+| WAC-09 | FAIL — DF-01 still fails ResearchNavigationAcceptance check 1; other suites pass | Waiting on Jay |
+| WAC-10 | PASS — PerformanceProbe exit 0; All Files page 365; container 369 | Waiting on Jay |
+| WAC-11 | PASS — single-exe copy/-Version, no side files; fresh prep and first start wait on Jay approval | Waiting on Jay |
+| WAC-12 | PASS local identity and source closure (125/4/1); receipt/`dist\artifact.json`/verify log not local | Waiting on Jay |
+
+New start screen: `Test-DqixStartScreen.ps1` PASS 16 headlessly. A real window
+look at the first-start screen (empty workspace field, no folder browser,
+Browse action, disabled Prepare/Start until a workspace and ROM are chosen) is
+in the manual rows for Jay: WAC-11 first launch and WAC-09 startup/navigation.
+
+Not run this turn by rule: fresh ROM preparation, fresh acceptance root, and
+`tests/workbench/Invoke-DqixAcceptance.ps1` (it creates a fresh root).
