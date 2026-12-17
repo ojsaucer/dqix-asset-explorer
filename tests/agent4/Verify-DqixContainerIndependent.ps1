@@ -70,7 +70,7 @@ Assert 'the canonical inventory loads with 104,031 rows' ($inv.Entries.Count -eq
 
 $narcRows = 0; $narcRouted = 0
 $pacRows = 0; $pacRouted = 0
-$pacDesc = 0; $pacDescRouted = 0; $pacDescUnrouted = 0; $beffUnrouted = 0
+$pacDesc = 0; $pacDescRouted = 0; $pacDescUnrouted = 0; $beffRouted = 0
 $countOffsetRows = 0; $countOffsetChildren = 0; $countOffsetRouted = 0
 $countOffsetDesc = 0; $countOffsetBin = 0; $countOffsetDescRefused = 0
 $gpc1Rows = 0; $gpc1Routed = 0; $gpc1ChildRows = 0; $gpc1ChildRouted = 0
@@ -135,10 +135,8 @@ foreach ($row in $inv.Entries) {
         $pacDesc++
         $childRoute = [Dqix.Working.DqixAllFilesRoute]::Route($row)
         if ($childRoute.HasViewer) { $pacDescRouted++ }
-        else {
-            $pacDescUnrouted++
-            if ($format -ieq 'BEFF' -and $category -ieq 'effect-table' -and ([string]$childRoute.Reason) -match 'No viewer for effect-table') { $beffUnrouted++ }
-        }
+        else { $pacDescUnrouted++ }
+        if ($format -ieq 'BEFF' -and $category -ieq 'effect-table' -and $childRoute.HasViewer -and $childRoute.Viewer -eq 'Effect tables') { $beffRouted++ }
     }
     if ($hasCountOffset) {
         $countOffsetDesc++
@@ -150,7 +148,7 @@ foreach ($row in $inv.Entries) {
 
 Assert 'all 6,049 real NARC rows route to Packages' ($narcRows -eq 6049 -and $narcRouted -eq 6049)
 Assert 'all 466 real PAC rows route to Packages' ($pacRows -eq 466 -and $pacRouted -eq 466)
-Assert '2,087 real PAC descendants: 2,086 routed, 1 BEFF named refusal' ($pacDesc -eq 2087 -and $pacDescRouted -eq 2086 -and $pacDescUnrouted -eq 1 -and $beffUnrouted -eq 1)
+Assert '2,087 real PAC descendants: all 2,087 routed, including the one BEFF to Effect tables' ($pacDesc -eq 2087 -and $pacDescRouted -eq 2087 -and $pacDescUnrouted -eq 0 -and $beffRouted -eq 1)
 Assert '5 real CountOffset containers have 85 .bin descendants' ($countOffsetRows -eq 5 -and $countOffsetChildren -eq 85 -and $countOffsetDesc -eq 85 -and $countOffsetBin -eq 85)
 Assert 'all 5 real CountOffset containers route to Packages' ($countOffsetRouted -eq 5)
 Assert 'all 85 CountOffset .bin descendants get the exact tdata named refusal' ($countOffsetDescRefused -eq 85)
@@ -520,5 +518,5 @@ finally {
     if ($null -ne $wave2Panel) { $wave2Panel.Dispose() }
 }
 
-Write-Host ("Independent container review passed: " + $script:passed + " checks; rows=104031; NARC=6049 routed=6049; PAC=466 routed=466; PACdesc=2087/2086; CountOffset=5 routed, 85 refused, 85 sections matched; GPC1=2 routed, 4 child NARC routed; panelContainers=" + $panelContainers + "; samples=" + $sampleOpens + " (82 members, 20 extracted); scanMs=" + $scanMs + "; cachedPanelMs=" + $cachedScanMs + "; scanCachedMs=" + $scanMsCached + "; inventoryLoadMs=" + $inventoryLoadMs)
+Write-Host ("Independent container review passed: " + $script:passed + " checks; rows=104031; NARC=6049 routed=6049; PAC=466 routed=466; PACdesc=2087/2087 (BEFF routed=1); CountOffset=5 routed, 85 refused, 85 sections matched; GPC1=2 routed, 4 child NARC routed; panelContainers=" + $panelContainers + "; samples=" + $sampleOpens + " (82 members, 20 extracted); scanMs=" + $scanMs + "; cachedPanelMs=" + $cachedScanMs + "; scanCachedMs=" + $scanMsCached + "; inventoryLoadMs=" + $inventoryLoadMs)
 exit 0
