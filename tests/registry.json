@@ -3997,6 +3997,22 @@
                       "Note":  "Measured 2026-12-08: exits 0 in 87.7 s at a 250 s bound and prints its result table, which carries a Passed column; there is no single PASS summary line. Kept out of the routine gate on cost."
                   },
                   {
+                      "Name":  "Test-DqixStartScreen.ps1",
+                      "Area":  "shell",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "none"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Compiles the real RomPicker source with stubs and checks the first-start workspace field, its Browse action, the ROM field, Prepare/Start, protected-path refusals, prepared workspace reuse, and that Program.Open opens no folder browser at startup. No window is shown."
+                  },
+                  {
                       "Name":  "Test-DqixTextureViewer.ps1",
                       "Area":  "graphics",
                       "Classification":  "real-checkpoint",

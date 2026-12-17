@@ -866,9 +866,7 @@ namespace Dqix
         static WorkspaceResolution Open(string[] args, bool headless)
         {
             WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
-            string root = resolved.Workspace;
-            bool picked = false;
-            if (String.IsNullOrEmpty(root))
+            if (String.IsNullOrEmpty(resolved.Workspace))
             {
                 if (headless)
                 {
@@ -879,17 +877,15 @@ namespace Dqix
                         : String.Empty;
                     throw new InvalidOperationException("No workspace was chosen. Pass -Workspace <folder>. The application keeps its data in that workspace; its workspace-choice record and a no-workspace startup crash log stay in %LOCALAPPDATA%\\DQIXAssetExplorer." + extra);
                 }
-                using (FolderBrowserDialog pick = new FolderBrowserDialog())
-                {
-                    pick.Description = "Choose the folder DQIX Asset Explorer keeps its data in.";
-                    pick.UseDescriptionForTitle = true;
-                    if (pick.ShowDialog() != DialogResult.OK || String.IsNullOrEmpty(pick.SelectedPath))
-                        throw new InvalidOperationException("No workspace was chosen, so there is nowhere to keep application data.");
-                    root = pick.SelectedPath;
-                    resolved.Source = "folder-picker";
-                    picked = true;
-                }
+                // A windowed first start asks for the workspace on the start screen. No folder browser
+                // opens by itself; the workspace field has its own Browse action.
+                return resolved;
             }
+            return ConfigureWorkspace(resolved, resolved.Workspace, false);
+        }
+
+        static WorkspaceResolution ConfigureWorkspace(WorkspaceResolution resolved, string root, bool record)
+        {
             WorkspacePaths paths = DqixWorkspaceContract.Inspect(root);
             DqixRuntimeLayout.Configure(paths.Root);
             // The files a published single file carries inside itself go into the workspace before any
@@ -902,7 +898,11 @@ namespace Dqix
             DqixRuntimeLayout.SweepStaging();
             Paths = paths;
             resolved.Workspace = paths.Root;
-            if (picked) RecordWorkspace(paths.Root);
+            if (record)
+            {
+                resolved.Source = "start-screen";
+                RecordWorkspace(paths.Root);
+            }
             return resolved;
         }
 
@@ -983,7 +983,20 @@ namespace Dqix
                     Console.Out.WriteLine("  " + pair.Key + ": " + pair.Value);
                 return 0;
             }
-            WorkspaceResolution resolved = Open(args, validateOnly || selfCheck);
+            WorkspaceResolution resolved = Open(args, validateOnly || selfCheck || HeadlessMode(args));
+            if (String.IsNullOrEmpty(resolved.Workspace))
+            {
+                // First windowed start with no workspace: the start screen asks for the workspace and
+                // ROM. It either opens a prepared workspace or prepares the chosen one.
+                using (RomPicker picker = new RomPicker(SourceRoot(args), ""))
+                {
+                    picker.ShowDialog();
+                    string chosen = !String.IsNullOrEmpty(picker.PreparedWorkspace) ? picker.PreparedWorkspace : picker.WorkspacePath;
+                    if (String.IsNullOrEmpty(chosen)) return 2;
+                    resolved = ConfigureWorkspace(resolved, chosen, true);
+                    if (String.IsNullOrEmpty(picker.PreparedBuildDirectory) && !picker.StartExisting) return 2;
+                }
+            }
             string prepareRom = PrepareRom(args);
             CheckpointLocator.Located located = null;
             string checkpoint = Value(args, "-CheckpointPath");
@@ -1071,10 +1084,14 @@ namespace Dqix
                 using (RomPicker picker = new RomPicker(SourceRoot(args), resolved.Workspace))
                 {
                     picker.ShowDialog();
-                    if (String.IsNullOrEmpty(picker.PreparedBuildDirectory)) return 2;
+                    string chosen = !String.IsNullOrEmpty(picker.PreparedWorkspace) ? picker.PreparedWorkspace : picker.WorkspacePath;
+                    if (String.IsNullOrEmpty(chosen)) return 2;
+                    if (!String.Equals(Path.GetFullPath(chosen), Path.GetFullPath(resolved.Workspace), StringComparison.OrdinalIgnoreCase))
+                        resolved = ConfigureWorkspace(resolved, chosen, true);
+                    if (String.IsNullOrEmpty(picker.PreparedBuildDirectory) && !picker.StartExisting) return 2;
                 }
-                // The picker prepared a complete workspace and closed itself. Find the checkpoint it
-                // wrote and carry on down the normal start path, so a first launch ends in the viewer.
+                // The picker prepared a complete workspace or opened a prepared one. Find the checkpoint
+                // and carry on down the normal start path, so a first launch ends in the viewer.
                 located = CheckpointLocator.Find(resolved.Workspace);
                 if (located == null || String.IsNullOrEmpty(located.Checkpoint))
                 {
@@ -3428,7 +3445,8 @@ namespace Dqix
             Directory.CreateDirectory(pictureDirectory);
             try
             {
-                using (RomPicker picker = new RomPicker(AppDomain.CurrentDomain.BaseDirectory, Path.Combine(Path.GetDirectoryName(picture), "example-workspace")))
+                string exampleWorkspace = Path.Combine(Path.GetDirectoryName(picture), "example-workspace");
+                using (RomPicker picker = new RomPicker(AppDomain.CurrentDomain.BaseDirectory, exampleWorkspace))
                 {
                     // An unshown form draws an empty picture, so the window is shown far off the screen and
                     // outside the task bar: the user's desktop is not covered and the picture holds the
@@ -3439,11 +3457,19 @@ namespace Dqix
                     picker.Show();
                     Application.DoEvents();
                     Button prepare = FindButton(picker, "Prepare");
+                    Button start = FindButton(picker, "Start");
                     TextBox rom = FindBox(picker, "ROM path");
+                    TextBox workspace = FindBox(picker, "Workspace path");
+                    bool hasWorkspaceBrowse = picker.Controls.Find("WorkspaceBrowse", true).Length == 1;
                     bool hasList = picker.Controls.Find("StageResults", true).Length == 1;
-                    step.Passed = prepare != null && !prepare.Enabled && rom != null && hasList;
-                    step.Detail = "ROM path box, Prepare (disabled until a supported ROM is read) and stage list present" +
-                        (prepare == null ? " - Prepare button missing" : "") + "; picture: " + picture;
+                    bool workspaceShown = workspace != null && workspace.Text == exampleWorkspace;
+                    step.Passed = prepare != null && !prepare.Enabled && start != null && !start.Enabled &&
+                        rom != null && workspaceShown && hasWorkspaceBrowse && hasList;
+                    step.Detail = "workspace path box with the chosen path, workspace Browse, ROM path box, Prepare and Start (disabled until a supported ROM or prepared workspace is found) and stage list present" +
+                        (workspace == null ? " - workspace path box missing" : workspaceShown ? "" : " - workspace path box does not show the chosen path") +
+                        (hasWorkspaceBrowse ? "" : " - workspace Browse button missing") +
+                        (prepare == null ? " - Prepare button missing" : "") +
+                        (start == null ? " - Start button missing" : "") + "; picture: " + picture;
                     using (Bitmap bitmap = new Bitmap(picker.Width, picker.Height))
                     {
                         picker.DrawToBitmap(bitmap, new Rectangle(0, 0, picker.Width, picker.Height));
