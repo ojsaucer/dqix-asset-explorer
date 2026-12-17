@@ -2857,3 +2857,596 @@ public sealed class DqixNatPreviewPanel : System.Windows.Forms.UserControl
         return missing;
     }
 }
+
+// Preview reader for the 107 census effect-table (BEFF) rows. The layout is proved from
+// ZevyaDev/dqix-decomp (decomp-matching a106274e8358f70e2f37ddad5edafc97205ac1cf) and checked
+// against all 107 members of our ROM. Variant A (header[8]=0xa8, 104 files) matches
+// func_02055180/func_020546c8. Variant B (header[8]=0xa4, 3 files) is parsed from ROM bytes:
+// H7/H8 use a pointer at +0 and a count at +4, and H0 points to its track table at 0xac.
+// Unknown field names stay raw; no effect is rendered.
+public sealed class DqixBeffPreview
+{
+    public string Status = "refused";
+    public string Reason = "";
+    public string SourceName = "";
+    public string SourceSHA256 = "";
+    public string Family = "beff";
+    public string Variant = "";
+    public string Layout = "";
+    public string Note = "";
+    public int StoredLength;
+    public int DecodedLength;
+    public int Records;
+    public readonly List<string> Columns = new List<string>();
+    public readonly List<int> ColumnWidths = new List<int>();
+    public readonly List<string[]> Rows = new List<string[]>();
+
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+    static readonly uint[] ProvedHeader = new uint[] { 0x24, 0x34, 0x64, 0x6C, 0x84, 0x88, 0x90, 0x9C };
+
+    public int RowCount { get { return Rows.Count; } }
+
+    public string Describe()
+    {
+        if (Status != "ok") return "Effect table refused: " + Reason;
+        string text = "BEFF " + Layout + ": " + Rows.Count + " row(s), " + Columns.Count + " column(s).";
+        if (!String.IsNullOrEmpty(Note)) text += " " + Note;
+        return text;
+    }
+
+    public static DqixBeffPreview Refuse(string name, string reason)
+    {
+        DqixBeffPreview preview = new DqixBeffPreview();
+        preview.SourceName = name ?? String.Empty;
+        preview.Status = "refused";
+        preview.Reason = reason ?? "refused";
+        return preview;
+    }
+
+    static void Need(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
+    static int U16(byte[] b, int p)
+    {
+        Need(p >= 0 && p <= b.Length - 2, "u16 field outside the member at " + p);
+        return b[p] | (b[p + 1] << 8);
+    }
+    static int I16(byte[] b, int p)
+    {
+        Need(p >= 0 && p <= b.Length - 2, "i16 field outside the member at " + p);
+        return (short)(b[p] | (b[p + 1] << 8));
+    }
+    static uint U32(byte[] b, int p)
+    {
+        Need(p >= 0 && p <= b.Length - 4, "u32 field outside the member at " + p);
+        return (uint)(b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24));
+    }
+    static float F32(byte[] b, int p)
+    {
+        Need(p >= 0 && p <= b.Length - 4, "f32 field outside the member at " + p);
+        return BitConverter.ToSingle(b, p);
+    }
+    static string Hex(byte[] b, int at, int length)
+    {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < length && at + i < b.Length; i++) sb.Append(b[at + i].ToString("X2", Inv));
+        return sb.ToString();
+    }
+    static string HexWord(uint v) { return "0x" + v.ToString("X8", Inv); }
+    static string F(float v)
+    {
+        if (Single.IsNaN(v) || Single.IsInfinity(v)) return v.ToString(Inv);
+        return v.ToString("0.######", Inv);
+    }
+    static string IntStr(int v) { return v.ToString(Inv); }
+    static string UIntStr(uint v) { return v.ToString(Inv); }
+    static string Raw(byte[] b, int at, int length) { return "raw=" + Hex(b, at, length); }
+    static string Vec3(byte[] b, int at)
+    {
+        return "(" + F(F32(b, at)) + "," + F(F32(b, at + 4)) + "," + F(F32(b, at + 8)) + ")";
+    }
+
+    static void CheckBlock(byte[] b, uint p, int length, string label)
+    {
+        Need(p >= 0x24, label + " pointer " + HexWord(p) + " is inside the header");
+        long end = (long)p + length;
+        Need(end <= b.Length, label + " block at " + HexWord(p) + " (" + length + " bytes) is outside the member");
+    }
+
+    static void CheckRange(byte[] b, uint p, int count, int stride, string label)
+    {
+        if (count == 0) return;
+        Need(p >= 0x24, label + " pointer " + HexWord(p) + " is inside the header");
+        long end = (long)p + (long)count * stride;
+        Need(end <= b.Length, label + " records at " + HexWord(p) + " (" + count + " x " + stride + ") are outside the member");
+    }
+
+    void SetColumns(string[] names, int[] widths)
+    {
+        Columns.Clear(); ColumnWidths.Clear();
+        for (int i = 0; i < names.Length; i++)
+        {
+            Columns.Add(names[i]);
+            ColumnWidths.Add(widths != null && i < widths.Length ? widths[i] : 120);
+        }
+    }
+
+    void AddRow(params string[] values)
+    {
+        string[] row = new string[Columns.Count];
+        for (int i = 0; i < row.Length; i++) row[i] = i < values.Length && values[i] != null ? values[i] : "";
+        Rows.Add(row);
+    }
+
+    public static DqixBeffPreview Read(byte[] storedBytes, string name)
+    {
+        DqixBeffPreview preview = new DqixBeffPreview();
+        preview.SourceName = name ?? String.Empty;
+        try
+        {
+            if (storedBytes == null) throw new InvalidDataException("BEFF bytes are missing");
+            preview.StoredLength = storedBytes.Length;
+            preview.DecodedLength = storedBytes.Length;
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+                preview.SourceSHA256 = BitConverter.ToString(sha.ComputeHash(storedBytes)).Replace("-", "").ToLowerInvariant();
+            if (storedBytes.Length < 0x24) throw new InvalidDataException("BEFF member is shorter than the 36-byte header");
+            uint[] h = new uint[9];
+            for (int i = 0; i < 9; i++) h[i] = U32(storedBytes, i * 4);
+            for (int i = 0; i < 8; i++)
+                Need(h[i] == ProvedHeader[i], "BEFF header offsets are not the proved layout: H" + i + "=" + HexWord(h[i]) + " (expected " + HexWord(ProvedHeader[i]) + ")");
+            Need(h[8] == 0xA4 || h[8] == 0xA8, "BEFF variant not proved: header[8]=" + HexWord(h[8]) + " (only 0xa4 and 0xa8 are proved)");
+            preview.Variant = h[8] == 0xA4 ? "B" : "A";
+            preview.Layout = preview.Variant == "A"
+                ? "variant A (header[8]=0xa8; 9 offsets; H0 4 tracks + spawn; H1 9 tracks; H2 1 track; H3 3 tracks + position; H6 color/alpha; H7 scale; H8 angle)"
+                : "variant B (header[8]=0xa4; H7/H8 pointer+count at +0/+4; H0 track table at 0xac)";
+            preview.Note = preview.Variant == "A"
+                ? "Reference: ZevyaDev/dqix-decomp a106274e8358f70e2f37ddad5edafc97205ac1cf func_02055180.cpp/func_020546c8.cpp; unknown_* names stay raw; no effect is rendered."
+                : "Variant B is parsed from ROM bytes: H7/H8 use pointer at +0 and count at +4; decomp func_02055180 covers only header[8]=0xa8. Reference for variant A: ZevyaDev/dqix-decomp a106274e8358f70e2f37ddad5edafc97205ac1cf func_02055180.cpp/func_020546c8.cpp; unknown_* names stay raw; no effect is rendered.";
+            preview.SetColumns(new string[] { "Section", "Track", "Index", "Frame", "Value", "Detail" }, new int[] { 110, 56, 48, 64, 160, 480 });
+            preview.AddRow("Header", "-", "-", "-", "9 offsets", HexWord(h[0]) + " " + HexWord(h[1]) + " " + HexWord(h[2]) + " " + HexWord(h[3]) + " " + HexWord(h[4]) + " " + HexWord(h[5]) + " " + HexWord(h[6]) + " " + HexWord(h[7]) + " " + HexWord(h[8]));
+            preview.ParseH0(storedBytes, (int)h[0]);
+            preview.ParseH1(storedBytes, (int)h[1]);
+            preview.ParseH2(storedBytes, (int)h[2]);
+            preview.ParseH3(storedBytes, (int)h[3]);
+            preview.ParseH4(storedBytes, (int)h[4]);
+            preview.ParseH5(storedBytes, (int)h[5]);
+            preview.ParseH6(storedBytes, (int)h[6]);
+            if (preview.Variant == "A")
+            {
+                preview.ParseH7A(storedBytes, (int)h[7]);
+                preview.ParseH8A(storedBytes, (int)h[8]);
+            }
+            else
+            {
+                preview.ParseH7B(storedBytes, (int)h[7]);
+                preview.ParseH8B(storedBytes, (int)h[8]);
+            }
+            preview.Records = preview.Rows.Count;
+            preview.Status = "ok";
+        }
+        catch (Exception error)
+        {
+            preview.Status = "refused";
+            preview.Reason = error.Message;
+            preview.Rows.Clear();
+            preview.Columns.Clear();
+            preview.ColumnWidths.Clear();
+            preview.Records = 0;
+        }
+        return preview;
+    }
+
+    void ParseH0(byte[] b, int o)
+    {
+        Need(o >= 0 && o <= b.Length - 0x10, "BEFF H0 root at " + HexWord((uint)o) + " is outside the member");
+        uint trackTable = U32(b, o);
+        uint spawnTable = U32(b, o + 4);
+        uint flag = U32(b, o + 8);
+        int spawnCount = U16(b, o + 0x0C);
+        AddRow("H0 root", "-", "-", "-", "tracks=4 spawn=" + IntStr(spawnCount) + " flag=" + UIntStr(flag), "track_table=" + HexWord(trackTable) + " spawn_table=" + HexWord(spawnTable));
+        CheckBlock(b, trackTable, 0x14, "BEFF H0 track table");
+        int tt = (int)trackTable;
+        for (int t = 0; t < 4; t++)
+        {
+            uint p = U32(b, tt + t * 4);
+            int c = b[tt + 0x10 + t];
+            CheckRange(b, p, c, 8, "BEFF H0 track " + t);
+            for (int i = 0; i < c; i++)
+            {
+                int at = (int)p + i * 8;
+                AddRow("H0 track", IntStr(t), IntStr(i), UIntStr(U32(b, at)), F(F32(b, at + 4)), Raw(b, at, 8));
+            }
+        }
+        if (spawnCount > 0)
+        {
+            CheckRange(b, spawnTable, spawnCount, 0x1C, "BEFF H0 spawn");
+            for (int i = 0; i < spawnCount; i++)
+            {
+                int at = (int)spawnTable + i * 0x1C;
+                AddRow("H0 spawn", "-", IntStr(i), UIntStr(U32(b, at)), "pos=" + Vec3(b, at + 4), "scale=" + Vec3(b, at + 16) + " " + Raw(b, at, 0x1C));
+            }
+        }
+    }
+
+    void ParseH1(byte[] b, int o)
+    {
+        Need(o >= 0 && o <= b.Length - 0x2D, "BEFF H1 block at " + HexWord((uint)o) + " is outside the member");
+        string[] groups = new string[] { "A", "B", "C" };
+        for (int g = 0; g < 3; g++)
+        {
+            for (int t = 0; t < 3; t++)
+            {
+                int idx = g * 3 + t;
+                uint p = U32(b, o + idx * 4);
+                int c = b[o + 0x24 + idx];
+                CheckRange(b, p, c, 8, "BEFF H1 group " + groups[g] + " track " + t);
+                for (int i = 0; i < c; i++)
+                {
+                    int at = (int)p + i * 8;
+                    AddRow("H1 " + groups[g], IntStr(t), IntStr(i), UIntStr(U32(b, at)), F(F32(b, at + 4)), Raw(b, at, 8));
+                }
+            }
+        }
+    }
+
+    void ParseH2(byte[] b, int o)
+    {
+        Need(o >= 0 && o <= b.Length - 5, "BEFF H2 block at " + HexWord((uint)o) + " is outside the member");
+        uint p = U32(b, o);
+        int c = b[o + 4];
+        CheckRange(b, p, c, 8, "BEFF H2 track 0");
+        for (int i = 0; i < c; i++)
+        {
+            int at = (int)p + i * 8;
+            AddRow("H2 track", "0", IntStr(i), UIntStr(U32(b, at)), F(F32(b, at + 4)), Raw(b, at, 8));
+        }
+    }
+
+    void ParseH3(byte[] b, int o)
+    {
+        Need(o >= 0 && o <= b.Length - 0x14, "BEFF H3 block at " + HexWord((uint)o) + " is outside the member");
+        for (int t = 0; t < 4; t++)
+        {
+            uint p = U32(b, o + t * 4);
+            int c = b[o + 0x10 + t];
+            if (t < 3)
+            {
+                CheckRange(b, p, c, 8, "BEFF H3 track " + t);
+                for (int i = 0; i < c; i++)
+                {
+                    int at = (int)p + i * 8;
+                    AddRow("H3 track", IntStr(t), IntStr(i), UIntStr(U32(b, at)), F(F32(b, at + 4)), Raw(b, at, 8));
+                }
+            }
+            else
+            {
+                CheckRange(b, p, c, 16, "BEFF H3 position track");
+                for (int i = 0; i < c; i++)
+                {
+                    int at = (int)p + i * 16;
+                    AddRow("H3 position", "0", IntStr(i), UIntStr(U32(b, at)), "x=" + F(F32(b, at + 4)) + " y=" + F(F32(b, at + 8)) + " z=" + F(F32(b, at + 12)), Raw(b, at, 16));
+                }
+            }
+        }
+    }
+
+    void ParseH4(byte[] b, int o)
+    {
+        Need(o >= 0 && o <= b.Length - 4, "BEFF H4 block at " + HexWord((uint)o) + " is outside the member");
+        AddRow("H4 settings", "-", "-", "-", "b0=" + IntStr(b[o]) + " b1=" + IntStr(b[o + 1]) + " b2=" + IntStr(b[o + 2]) + " b3=" + IntStr(b[o + 3]), Raw(b, o, 4) + "; decomp unknown_0_..unknown_3_; func_02056d80 uses b0+b1, b2, b3");
+    }
+
+    void ParseH5(byte[] b, int o)
+    {
+        Need(o >= 0 && o <= b.Length - 7, "BEFF H5 block at " + HexWord((uint)o) + " is outside the member");
+        AddRow("H5 settings", "-", "-", "-", "b0=" + IntStr(b[o]) + " b1=" + IntStr(b[o + 1]) + " b2=" + IntStr(b[o + 2]) + " b3=" + IntStr(b[o + 3]) + " b4=" + IntStr(b[o + 4]) + " b5=" + IntStr(b[o + 5]) + " b6=" + IntStr(b[o + 6]), Raw(b, o, 7) + "; decomp unknown_0_..unknown_6_; byte0 base lifetime, byte1 random percent, byte3 ended-by-animation, byte5 drawn-plain");
+    }
+
+    void ParseH6(byte[] b, int o)
+    {
+        Need(o >= 0 && o <= b.Length - 10, "BEFF H6 block at " + HexWord((uint)o) + " is outside the member");
+        for (int t = 0; t < 2; t++)
+        {
+            uint p = U32(b, o + t * 4);
+            int c = b[o + 8 + t];
+            CheckRange(b, p, c, 8, "BEFF H6 " + (t == 0 ? "color" : "alpha") + " track");
+            for (int i = 0; i < c; i++)
+            {
+                int at = (int)p + i * 8;
+                uint frame = U32(b, at), v = U32(b, at + 4);
+                if (t == 0)
+                {
+                    int r = (int)(v & 31), g = (int)((v >> 5) & 31), bl = (int)((v >> 10) & 31);
+                    AddRow("H6 color", "0", IntStr(i), UIntStr(frame), "r=" + IntStr(r) + " g=" + IntStr(g) + " b=" + IntStr(bl), "raw=" + HexWord(v));
+                }
+                else
+                {
+                    AddRow("H6 alpha", "1", IntStr(i), UIntStr(frame), "alpha=" + UIntStr(v), "raw=" + HexWord(v));
+                }
+            }
+        }
+    }
+
+    void ParseH7A(byte[] b, int o)
+    {
+        Need(o >= 0 && o <= b.Length - 10, "BEFF H7 block at " + HexWord((uint)o) + " is outside the member");
+        uint p0 = U32(b, o), p1 = U32(b, o + 4);
+        int c0 = b[o + 8], c1 = b[o + 9];
+        AddRow("H7 settings", "-", "-", "-", "counts=" + IntStr(c0) + "," + IntStr(c1), "pointers=" + HexWord(p0) + "," + HexWord(p1));
+        for (int t = 0; t < 2; t++)
+        {
+            uint p = t == 0 ? p0 : p1;
+            int c = t == 0 ? c0 : c1;
+            CheckRange(b, p, c, 16, "BEFF H7 scale track " + t);
+            for (int i = 0; i < c; i++)
+            {
+                int at = (int)p + i * 16;
+                AddRow("H7 scale", IntStr(t), IntStr(i), UIntStr(U32(b, at)), "x=" + F(F32(b, at + 4)) + " y=" + F(F32(b, at + 8)), "rand=" + F(F32(b, at + 12)) + " " + Raw(b, at, 16));
+            }
+        }
+    }
+
+    void ParseH8A(byte[] b, int o)
+    {
+        Need(o >= 0 && o <= b.Length - 9, "BEFF H8 block at " + HexWord((uint)o) + " is outside the member");
+        int baseAngle = I16(b, o);
+        int rand = b[o + 2];
+        uint p = U32(b, o + 4);
+        int c = b[o + 8];
+        AddRow("H8 settings", "-", "-", "-", "base=" + IntStr(baseAngle) + " rand=" + IntStr(rand), "count=" + IntStr(c) + " pointer=" + HexWord(p));
+        CheckRange(b, p, c, 12, "BEFF H8 angle track");
+        for (int i = 0; i < c; i++)
+        {
+            int at = (int)p + i * 12;
+            AddRow("H8 angle", "0", IntStr(i), UIntStr(U32(b, at)), "angle=" + F(F32(b, at + 4)), "rand=" + F(F32(b, at + 8)) + " " + Raw(b, at, 12));
+        }
+    }
+
+    void ParseH7B(byte[] b, int o)
+    {
+        Need(o >= 0 && o <= b.Length - 8, "BEFF H7 block at " + HexWord((uint)o) + " is outside the member");
+        uint p = U32(b, o);
+        int c = b[o + 4];
+        AddRow("H7 settings", "-", "-", "-", "count=" + IntStr(c) + " b5=" + IntStr(b[o + 5]) + " b6=" + IntStr(b[o + 6]), "pointer=" + HexWord(p));
+        CheckRange(b, p, c, 16, "BEFF H7 scale track 0");
+        for (int i = 0; i < c; i++)
+        {
+            int at = (int)p + i * 16;
+            AddRow("H7 scale", "0", IntStr(i), UIntStr(U32(b, at)), "x=" + F(F32(b, at + 4)) + " y=" + F(F32(b, at + 8)), "rand=" + F(F32(b, at + 12)) + " " + Raw(b, at, 16));
+        }
+    }
+
+    void ParseH8B(byte[] b, int o)
+    {
+        Need(o >= 0 && o <= b.Length - 8, "BEFF H8 block at " + HexWord((uint)o) + " is outside the member");
+        uint p = U32(b, o);
+        int c = b[o + 4];
+        AddRow("H8 settings", "-", "-", "-", "count=" + IntStr(c), "pointer=" + HexWord(p));
+        CheckRange(b, p, c, 12, "BEFF H8 angle track 0");
+        for (int i = 0; i < c; i++)
+        {
+            int at = (int)p + i * 12;
+            AddRow("H8 angle", "0", IntStr(i), UIntStr(U32(b, at)), "angle=" + F(F32(b, at + 4)), "rand=" + F(F32(b, at + 8)) + " " + Raw(b, at, 12));
+        }
+    }
+
+    public DqixPreviewExport.StillResult ExportTableBitmap(string parent, string identity, string label, int width, int height, int maxRows, IEnumerable<string> protectedRoots)
+    {
+        if (String.IsNullOrEmpty(identity)) identity = String.IsNullOrEmpty(SourceName) ? "beff-effect-table" : SourceName;
+        if (String.IsNullOrEmpty(label)) label = identity;
+        int w = Math.Max(240, Math.Min(2048, width));
+        int h = Math.Max(120, Math.Min(2048, height));
+        DqixPreviewExport.StillRecipe recipe = new DqixPreviewExport.StillRecipe();
+        recipe.Section = "EffectTables";
+        recipe.Identity = identity;
+        recipe.Label = label;
+        recipe.CaptureMode = "content";
+        recipe.Width = w;
+        recipe.Height = h;
+        recipe.SizeMode = "current-preview";
+        recipe.BackgroundArgb = unchecked((int)0xFF181B22);
+        recipe.PreserveAlpha = false;
+        recipe.TimingProfileVersion = "inspect-v1";
+        recipe.SamplingMode = "static";
+        if (!String.IsNullOrEmpty(SourceSHA256)) recipe.SourceHashes["beff-effect-table-source-sha256"] = SourceSHA256;
+        recipe.Limitations.Add("Decoded BEFF effect-table image; unknown_* fields stay raw; variant B is parsed from ROM bytes; no effect is rendered.");
+        List<string> roots = new List<string>();
+        if (protectedRoots != null) roots.AddRange(protectedRoots);
+        return DqixPreviewExport.ExportStill(recipe, delegate { return RenderTableBitmap(w, h, maxRows); }, parent, roots);
+    }
+
+    public System.Drawing.Bitmap RenderTableBitmap(int width, int height, int maxRows)
+    {
+        int w = Math.Max(240, Math.Min(2048, width)), h = Math.Max(120, Math.Min(2048, height));
+        System.Drawing.Bitmap bitmap = new System.Drawing.Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(bitmap))
+        using (System.Drawing.Font titleFont = new System.Drawing.Font("Consolas", 9f, System.Drawing.FontStyle.Bold))
+        using (System.Drawing.Font rowFont = new System.Drawing.Font("Consolas", 8f))
+        using (System.Drawing.SolidBrush back = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(24, 27, 34)))
+        using (System.Drawing.SolidBrush ink = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(225, 230, 238)))
+        using (System.Drawing.SolidBrush accent = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(140, 220, 130)))
+        using (System.Drawing.StringFormat sf = new System.Drawing.StringFormat())
+        {
+            sf.Trimming = System.Drawing.StringTrimming.EllipsisCharacter;
+            sf.FormatFlags = System.Drawing.StringFormatFlags.NoWrap;
+            g.Clear(back.Color);
+            if (Status != "ok")
+            {
+                g.DrawString("BEFF effect table refused: " + SourceName, titleFont, ink, new System.Drawing.RectangleF(6f, 4f, w - 12f, 18f), sf);
+                g.DrawString(Reason ?? String.Empty, rowFont, ink, new System.Drawing.RectangleF(6f, 28f, w - 12f, h - 34f), sf);
+                return bitmap;
+            }
+            g.DrawString("BEFF " + Layout + "  " + SourceName, titleFont, ink, new System.Drawing.RectangleF(6f, 4f, w - 12f, 18f), sf);
+            if (Columns.Count == 0 || Rows.Count == 0) return bitmap;
+            int cols = Columns.Count;
+            int[] widths = new int[cols];
+            for (int c = 0; c < cols; c++) widths[c] = c < ColumnWidths.Count ? ColumnWidths[c] : 120;
+            int x = 6;
+            for (int c = 0; c < cols; c++)
+            {
+                g.DrawString(Columns[c], titleFont, accent, new System.Drawing.RectangleF(x, 26f, widths[c] - 4f, 16f), sf);
+                x += widths[c];
+            }
+            int max = maxRows > 0 ? maxRows : Rows.Count;
+            int rowCap = Math.Max(0, (h - 48) / 14);
+            int shown = Math.Min(Math.Min(max, Rows.Count), rowCap);
+            for (int r = 0; r < shown; r++)
+            {
+                string[] row = Rows[r];
+                float y = 44f + r * 14f;
+                int cx = 6;
+                for (int c = 0; c < cols; c++)
+                {
+                    string value = c < row.Length ? row[c] : "";
+                    g.DrawString(value, rowFont, ink, new System.Drawing.RectangleF(cx, y, widths[c] - 4f, 14f), sf);
+                    cx += widths[c];
+                }
+            }
+            if (shown < Rows.Count)
+                g.DrawString("... " + (Rows.Count - shown) + " more row(s) not shown", rowFont, ink, 6f, h - 16f);
+        }
+        return bitmap;
+    }
+}
+
+// Preview panel for one BEFF effect table. It shows the dynamic columns and rows returned by
+// DqixBeffPreview, keeps the named refusal verbatim, and exports the same rendered table bitmap.
+// Main-window routing is a handoff: Agent 1 wires the Effect tables route and OpenMember.
+public sealed class DqixBeffPreviewPanel : System.Windows.Forms.UserControl
+{
+    readonly System.Windows.Forms.ListView grid = new System.Windows.Forms.ListView
+    {
+        Dock = System.Windows.Forms.DockStyle.Fill, View = System.Windows.Forms.View.Details,
+        FullRowSelect = true, GridLines = true, Name = "BeffPreviewGrid"
+    };
+    readonly System.Windows.Forms.Label summary = new System.Windows.Forms.Label
+    {
+        Dock = System.Windows.Forms.DockStyle.Top, Height = 28, AutoEllipsis = true, Name = "BeffPreviewSummary"
+    };
+    readonly System.Windows.Forms.Label status = new System.Windows.Forms.Label
+    {
+        Dock = System.Windows.Forms.DockStyle.Bottom, Height = 44, AutoEllipsis = true, Name = "BeffPreviewStatus",
+        Text = "Select a BEFF effect table to preview its rows."
+    };
+    public const int MaxRows = 20000;
+
+    public DqixBeffPreviewPanel()
+    {
+        Name = "DqixBeffPreviewPanel";
+        Controls.Add(grid);
+        Controls.Add(status);
+        Controls.Add(summary);
+    }
+
+    public DqixBeffPreview LastPreview { get; private set; }
+    public int RowCount { get { return grid.Items.Count; } }
+
+    public DqixBeffPreview ShowBeff(byte[] storedBytes, string name)
+    {
+        DqixBeffPreview preview = DqixBeffPreview.Read(storedBytes, name);
+        Apply(preview);
+        return preview;
+    }
+
+    public DqixBeffPreview ShowMember(string archivePath, string memberName)
+    {
+        DqixBeffPreview preview;
+        try
+        {
+            if (String.IsNullOrEmpty(archivePath) || !File.Exists(archivePath))
+                preview = DqixBeffPreview.Refuse(memberName, "archive is missing: " + archivePath);
+            else if (archivePath.EndsWith(".beff", StringComparison.OrdinalIgnoreCase))
+                preview = DqixBeffPreview.Read(File.ReadAllBytes(archivePath), String.IsNullOrEmpty(memberName) ? Path.GetFileName(archivePath) : memberName);
+            else
+            {
+                byte[] archiveBytes = File.ReadAllBytes(archivePath);
+                string wanted = NormalizeMemberPath(memberName);
+                string archiveName = Path.GetFileName(archivePath) ?? String.Empty;
+                string archivePrefix = NormalizeMemberPath(archiveName) + "/";
+                if (wanted.StartsWith(archivePrefix, StringComparison.OrdinalIgnoreCase)) wanted = wanted.Substring(archivePrefix.Length);
+                DqixArchiveEntry found = null;
+                foreach (DqixArchiveEntry entry in DqixArchiveTree.Read(archiveBytes, archivePath))
+                    if (String.Equals(NormalizeMemberPath(entry.Path), wanted, StringComparison.OrdinalIgnoreCase)) { found = entry; break; }
+                preview = found == null
+                    ? DqixBeffPreview.Refuse(memberName, "member not found in " + archiveName + ": " + memberName)
+                    : DqixBeffPreview.Read(found.Data, String.IsNullOrEmpty(memberName) ? found.Path : memberName);
+            }
+        }
+        catch (Exception error)
+        {
+            preview = DqixBeffPreview.Refuse(memberName, error.Message);
+        }
+        Apply(preview);
+        return preview;
+    }
+
+    static string NormalizeMemberPath(string path)
+    {
+        string s = (path ?? String.Empty).Replace('\\', '/').Replace('!', '/');
+        while (s.StartsWith("/", StringComparison.Ordinal)) s = s.Substring(1);
+        return s;
+    }
+
+    void Apply(DqixBeffPreview preview)
+    {
+        LastPreview = preview;
+        summary.Text = preview.Describe();
+        grid.BeginUpdate();
+        try
+        {
+            grid.Items.Clear();
+            grid.Columns.Clear();
+            if (preview.Status == "ok")
+            {
+                for (int c = 0; c < preview.Columns.Count; c++)
+                {
+                    int columnWidth = c < preview.ColumnWidths.Count ? preview.ColumnWidths[c] : 120;
+                    grid.Columns.Add(preview.Columns[c], columnWidth);
+                }
+                int shown = Math.Min(MaxRows, preview.Rows.Count);
+                for (int r = 0; r < shown; r++)
+                {
+                    string[] row = preview.Rows[r];
+                    System.Windows.Forms.ListViewItem item = new System.Windows.Forms.ListViewItem(row.Length > 0 ? row[0] : "");
+                    for (int c = 1; c < preview.Columns.Count; c++)
+                        item.SubItems.Add(c < row.Length ? row[c] : "");
+                    grid.Items.Add(item);
+                }
+            }
+        }
+        finally { grid.EndUpdate(); }
+        status.Text = preview.Status == "ok"
+            ? "Parsed " + preview.SourceName + ": " + preview.Rows.Count + " row(s) rendered."
+            : "Refused " + preview.SourceName + ": " + preview.Reason;
+    }
+
+    // Export the BEFF effect table currently displayed by this panel. Agent 1 or the All Files export
+    // path can call this once the Effect tables route is wired.
+    public DqixPreviewExport.StillResult ExportDisplayed(string parent, IEnumerable<string> protectedRoots, int width, int height)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No BEFF effect table is displayed.");
+        int w = width > 0 ? width : 960;
+        int h = height > 0 ? height : 540;
+        return LastPreview.ExportTableBitmap(parent, LastPreview.SourceName, LastPreview.SourceName, w, h, MaxRows, protectedRoots);
+    }
+
+    public string ControlReport()
+    {
+        List<string> names = new List<string>();
+        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status })
+            if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
+        names.Sort(StringComparer.Ordinal);
+        return String.Join(",", names.ToArray()) + "; Renderer=DqixBeffPreview.RenderTableBitmap; Reader=DqixBeffPreview.Read; Export=DqixBeffPreviewPanel.ExportDisplayed";
+    }
+
+    public static readonly string[] RequiredControls = new string[]
+    {
+        "BeffPreviewGrid", "BeffPreviewSummary", "BeffPreviewStatus"
+    };
+
+    public static List<string> MissingControls(string report)
+    {
+        List<string> missing = new List<string>();
+        foreach (string token in RequiredControls)
+            if (String.IsNullOrEmpty(report) || report.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0) missing.Add(token);
+        return missing;
+    }
+}

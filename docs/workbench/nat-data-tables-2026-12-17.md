@@ -3,6 +3,12 @@
 Agent 2, branch `work/agent2` at canonical `6969a2f`. Read-only check of the 303 census
 `data-table` rows, grouped by header and layout. No ROM-derived asset is committed.
 
+## Reference repository check for NAT
+
+The NAT reader was built from ROM evidence alone. The six campaign reference repositories were not
+checked for NAT; no reference implementation was used. The BEFF reference check is recorded in
+`docs/workbench/beff-effect-tables-2026-12-17.md`.
+
 ## Reader and panel
 
 - `DqixNatPreview.Read(byte[] storedBytes, string name)` reads one decoded NAT member and returns
