@@ -2448,7 +2448,7 @@ public sealed class DqixNatPreview
             int st = (int)at;
             int attack = SBits(b, st, 32, 10), defence = SBits(b, st, 42, 10), block = SBits(b, st, 64, 10);
             int deftness = SBits(b, st, 96, 10), agility = SBits(b, st, 106, 10), might = SBits(b, st, 116, 12);
-            int mending = SBits(b, st, 128, 12), maxHp = SBits(b, st, 138, 10), maxMp = SBits(b, st, 148, 10);
+            int mending = SBits(b, st, 128, 10), maxHp = SBits(b, st, 138, 10), maxMp = SBits(b, st, 148, 10);
             AddRow(IntStr(k), IntStr(itemId), IntStr(row), IntStr(attack), IntStr(defence), IntStr(block),
                 IntStr(deftness), IntStr(agility), IntStr(might), IntStr(mending), IntStr(maxHp), IntStr(maxMp),
                 IntStr(U16(b, st)), HexWord(U32(b, rec)), HexWord(U32(b, rec + 4)), HexWord(U32(b, rec + 8)), HexWord(U32(b, rec + 12)),
@@ -2537,7 +2537,7 @@ public sealed class DqixNatPreview
 
     void ParseMonBattle(byte[] b)
     {
-        uint count = U32(b, 0);
+        uint count = U32(b, 0) & 0xFFF;
         Need(count > 0 && count <= 4096, "mon_btldata: count " + count + " is not bounded");
         long expected = 4L + 132L * (long)count;
         Need(expected == b.Length, "mon_btldata: 4 + count x 132 does not equal the member length (" + expected + " vs " + b.Length + ")");

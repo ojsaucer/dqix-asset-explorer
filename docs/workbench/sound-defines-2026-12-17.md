@@ -55,8 +55,8 @@ describe `.sadl` as plain `#define` text that names waves/samples/sequences by i
   `ExportDisplayed(...)`, `ControlReport()`, `RequiredControls` and `MissingControls(report)`.
 - `ShowMember` accepts a loose `.sadl` path directly and package members through
   `DqixArchiveTree.Read` (the same member lookup pattern as the BEFF panel).
-- The refusal for `sound_data.sadl` is exactly `refused: no #def header.` in `Reason` and in the
-  panel status.
+- The refusal for `sound_data.sadl` is exactly `refused: no #def header.` in `Reason`. The panel
+  status adds the `Refused <name>:` prefix, so it reads `Refused sound_data.sadl: refused: no #def header.`.
 
 ## Real-data result (4 rows)
 

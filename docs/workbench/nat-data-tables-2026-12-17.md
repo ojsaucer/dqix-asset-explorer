@@ -35,17 +35,20 @@ on 2026-12-17. All six contain a NAT reader or NAT-backed table reader.
   all five languages; the smallest offset is 0 in all five. `DQIX-3DS` reads the count as a `u16`
   at +0, which matches English only; the other four languages carry string-size bits in the upper
   nibble, and the low 12 bits are 1,178 in all five. No parse error; the note now records this.
-- **`itemdt` category tables (confirmed, and one error corrected).** `DQIX-3DS/dqixitem.py`
-  `parse_items` and `docs/re/ITEM_TABLE.md` confirm the 32-byte head, count in the low 16 bits,
-  32-byte records, item id in the low 16 bits of word 1, selling price in the high 16 bits, and
-  asking code in the low 16 bits of word 2. `Dragon-Quest-IX-Modern/runtime/mapmarks.c`
-  `load_equip`/`romdata_equip` gives the full equipment layout: item records at `0x10`, key at
-  `+0x14`, stats record index in bits 12..23 of `+8`, stats records at `0x10 + 32N`, and signed
-  stat bitfields. Our `ParseItemEquipment` was **wrong**: it read records at `32N + 32k` and joined
-  the names block in entry order. It now reads the reference layout; the names block at
-  `64N + 100` is still validated for closure and count, but its order is not joined (names come
-  from `itemname` by item id). The 39 equipment files still produce 4,537 rows. `ParseItemTools`
-  already read records at 32 and now uses the low-16-bit count; its names block stays unjoined.
+- **`itemdt` category tables (confirmed, and errors corrected).** For the `itemdt_t` tools tables,
+  `DQIX-3DS/dqixitem.py` `parse_items` and `docs/re/ITEM_TABLE.md` confirm the 32-byte head,
+  count in the low 16 bits, and 32-byte records (item id in the low 16 bits of word 1, selling
+  price in the high 16 bits, asking code in the low 16 bits of word 2). Equipment categories do
+  not use that 32-byte head: `Dragon-Quest-IX-Modern/runtime/mapmarks.c` `load_equip`/`romdata_equip`
+  gives a 16-byte head with item records at `0x10`, key at `+0x14`, stats record index in bits
+  12..23 of `+8`, stats records at `0x10 + 32N`, and signed stat bitfields (`OFF`
+  `{32,42,96,106,116,128,138,148,64}`, `WID` `{10,10,10,10,12,10,10,10,10}`; mending is 10 bits at
+  128). Our `ParseItemEquipment` was **wrong**: it read records at `32N + 32k` and joined the
+  names block in entry order. It now reads the reference layout and uses the 10-bit mending width;
+  the names block at `64N + 100` is still validated for closure and count, but its order is not
+  joined (names come from `itemname` by item id). The 39 equipment files still produce 4,537 rows.
+  `ParseItemTools` already read records at 32 and now uses the low-16-bit count; its names block
+  stays unjoined.
 - **Combined `itemdt` (references disagree; refusal kept).** `DQIX-3DS/dqixitem.py` `parse_items`
   reads combined `itemdt` records at `0x20`; `Dragon-Quest-IX-Modern/runtime/mapmarks.c` `icon_of`
   scans combined `itemdt` records from `0x0C` with the key at `+0x18`. The references disagree on
@@ -59,12 +62,14 @@ on 2026-12-17. All six contain a NAT reader or NAT-backed table reader.
 - **`mon_data` (confirmed).** `dqix-enhanced/runtime/enemy_info.c` `load` confirms count low 12,
   28-byte records, name offset at +0, id at +8, family bits 7-10 at +10, and bestiary number at
   +16. Our `ParseMonData` matches; 5 files, 2,190 rows.
-- **`mon_btldata` (confirmed, and two errors corrected).** `dqix-enhanced/runtime/enemy_info.c`
-  `load` confirms count low 12, 132-byte records, id bits 0-11 at +0, drops at +4/+6, EXP at +8,
-  gold at +12, HP/MP/attack/defence/agility at +92, and **22** resistances at +108. Our
-  `ParseMonBattle` used the low 15 bits for the id and read only 21 resistance bytes. It now uses
-  bits 0-11 and 22 resistance bytes. Bits 12-14 were zero on all 438 rows of our ROM, so the id
-  values did not change; the resistance column now has 22 values. 1 file, 438 rows.
+- **`mon_btldata` (confirmed, and three errors corrected).** `dqix-enhanced/runtime/enemy_info.c`
+  `load` confirms count low 12 (`rd32(b) & 0xFFF`), 132-byte records, id bits 0-11 at +0, drops at
+  +4/+6, EXP at +8, gold at +12, HP/MP/attack/defence/agility at +92, and **22** resistances at
+  +108. Our `ParseMonBattle` used the low 15 bits for the id, read only 21 resistance bytes and did
+  not mask the count. It now masks the count to the low 12 bits, uses bits 0-11 and 22 resistance
+  bytes. Bits 12-14 were zero on all 438 rows of our ROM, so the id values did not change; the
+  count head is `0x000001B6` (438), so the 438 rows stay the same; the resistance column now has
+  22 values. 1 file, 438 rows.
 - **`bstr` (confirmed as generic NAT count=1).** `DQ9Recompiled/scripts/ja-map.py` describes
   `bstr*.nat` as a PAL `(id, string)` NAT; `dq9_text_table.py` `Nat` and `DQIX-3DS/dqixnat.py`
   `parse` confirm the generic layout. Our 125 `bstr` files are the count=1 case; no parse error.
@@ -132,9 +137,9 @@ The stride result is 37 files: `actdt_a` 5, `actdt_b` 5, `mon_trv1` 5, `mon_trv2
 
 - `CompileAll2.ps1`: `compile ok`.
 - `tests/readers/nat/Test-DqixNatPreview.ps1` (Windows PowerShell `-STA`, synthetic bytes):
-  29 checks passed (generic string bank with first record, string-size refusal, equipment N=2
-  stats block, edge refusals, dynamic panel, bitmap, PNG export, loose `ShowMember`,
-  missing-archive refusal).
+  31 checks passed (generic string bank with first record, string-size refusal, equipment N=2
+  stats block with 10-bit mending, `mon_btldata` head `0x1001` low-12-bit count, edge refusals,
+  dynamic panel, bitmap, PNG export, loose `ShowMember`, missing-archive refusal).
 - `tests/readers/sounddefines/Test-DqixSoundDefinesPreview.ps1` (`-STA`, synthetic bytes):
   24 checks passed (Wave 3; see `docs/workbench/sound-defines-2026-12-17.md`).
 - `Test-DqixGameplayData.ps1` (`-STA`): 38 existing gameplay-data checks passed.

@@ -105,6 +105,7 @@ $statsAt = 16 + 32 * 2
 Put16 $equip $statsAt 1
 Put32 $equip ($statsAt + 4) (7 -bor (3 -shl 10))
 Put32 $equip ($statsAt + 8) 5
+Put32 $equip ($statsAt + 16) (11 -bor (3 -shl 10) -bor (5 -shl 20))
 Put16 $equip ($statsAt + 32) 2
 Put32 $equip ($statsAt + 36) (9 -bor (4 -shl 10))
 Put32 $equip ($statsAt + 40) 6
@@ -112,6 +113,7 @@ Put32 $equip ($statsAt + 40) 6
 $p = [DqixNatPreview]::Read($equip, 'itemdt_a_en.nat')
 Assert 'equipment parses two entries' ($p.Status -eq 'ok' -and $p.Rows.Count -eq 2 -and $p.Rows[0][1] -eq '12170' -and $p.Rows[1][1] -eq '12171')
 Assert 'equipment stats decode from stats block' ($p.Rows[0][2] -eq '0' -and $p.Rows[0][3] -eq '7' -and $p.Rows[0][4] -eq '3' -and $p.Rows[0][5] -eq '5' -and $p.Rows[1][2] -eq '1' -and $p.Rows[1][3] -eq '9' -and $p.Rows[1][4] -eq '4' -and $p.Rows[1][5] -eq '6')
+Assert 'equipment mending is 10 bits at 128 and does not overlap maxHp' ($p.Rows[0][9] -eq '11' -and $p.Rows[0][10] -eq '3' -and $p.Rows[0][11] -eq '5')
 
 $badNames = [Text.Encoding]::ASCII.GetBytes("one`0two`0")
 $badAt = 64 * 1 + 100
@@ -163,6 +165,13 @@ Put32 $side 4 2998
 Put32 $side 8 0x00012F8A
 $p = [DqixNatPreview]::Read($side, 'itemplace2.nat')
 Assert 'itemplace2 parses one record' ($p.Status -eq 'ok' -and $p.Rows.Count -eq 1 -and $p.Rows[0][1] -eq '12170' -and $p.Rows[0][2] -eq '1' -and $p.Rows[0][3] -eq '2998')
+
+# mon_btldata: count masks the low 12 bits; head 0x1001 parses one 132-byte record.
+[byte[]]$btl = New-Buffer (4 + 132)
+Put32 $btl 0 0x1001
+Put16 $btl 4 42
+$p = [DqixNatPreview]::Read($btl, 'mon_btldata.nat')
+Assert 'mon_btldata count uses low 12 bits (head 0x1001 parses 1 row)' ($p.Status -eq 'ok' -and $p.Rows.Count -eq 1 -and $p.Rows[0][1] -eq '42')
 
 # Named refusals for unproved layouts.
 [byte[]]$tiny = New-Buffer 4
