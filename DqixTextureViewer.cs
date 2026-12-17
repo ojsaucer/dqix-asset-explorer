@@ -5882,6 +5882,7 @@ public sealed class DqixContainerView
     readonly byte[] original;
     readonly List<DqixArchiveMember> members = new List<DqixArchiveMember>();
     public string Kind { get; private set; }
+    public string Wrapper { get; private set; }
     public string DisplayName { get; private set; }
     public string SourcePath { get; private set; }
     public int FileBytes { get { return original.Length; } }
@@ -5892,10 +5893,11 @@ public sealed class DqixContainerView
     public int NamedMembers { get; private set; }
     public int DecodedMemberCount { get; private set; }
 
-    internal DqixContainerView(byte[] bytes, DqixArchiveView read, string display, string sourcePath)
+    internal DqixContainerView(byte[] bytes, DqixArchiveView read, string display, string sourcePath, string wrapper)
     {
         original = bytes ?? new byte[0];
         Kind = read.Kind;
+        Wrapper = wrapper ?? String.Empty;
         DisplayName = String.IsNullOrEmpty(display) ? "container" : display;
         SourcePath = sourcePath ?? String.Empty;
         foreach (DqixArchiveMember member in read.MemberList)
@@ -5936,7 +5938,8 @@ public sealed class DqixContainerView
             + FileBytes + " file byte(s); "
             + (DecodedMemberCount > 0 ? DecodedMemberCount + " member(s) decoded from an LZ10 wrapper."
                 : Kind == "prefixed-GPC1" ? "inner members stored as they are after the 4-byte wrapper."
-                : "members stored as they are.");
+                : "members stored as they are.")
+            + (String.IsNullOrEmpty(Wrapper) ? String.Empty : " " + Wrapper + " container wrapper decoded; original bytes kept for export.");
     }
 
     string NewFolder(string parent, string suffix)
@@ -6102,13 +6105,34 @@ public static class DqixContainerReader
         return true;
     }
 
-    static string SniffKindWithPath(string path, byte[] head, long fileLength)
+    public static string SniffKindWithPath(string path, byte[] head, long fileLength)
     {
         string kind = SniffKind(head, fileLength);
         if (kind.Length > 0) return kind;
         if (!String.IsNullOrEmpty(path) && path.EndsWith(".pac", StringComparison.OrdinalIgnoreCase)
             && LooksLikeCountOffset(head, fileLength))
             return "CountOffset";
+        // A nested container can itself be stored inside a standard Nitro LZ10/LZ11 stream (the
+        // 913 compressed NARC rows under enemy.gp2 and similar packages). Sniff the decoded bytes
+        // when the full stream is present; a 160-byte scan head fails the bounded decode and is
+        // ignored, so loose-file scanning is unchanged.
+        if (head != null && head.Length >= 4 && (head[0] == 0x10 || head[0] == 0x11))
+        {
+            try
+            {
+                byte[] decoded = DqixLzDecompressor.Decompress(head);
+                if (decoded != null && decoded.Length >= 16 && decoded.Length <= MaxContainerBytes)
+                {
+                    string inner = SniffKind(decoded, decoded.Length);
+                    if (inner.Length == 0 && !String.IsNullOrEmpty(path) && path.EndsWith(".pac", StringComparison.OrdinalIgnoreCase)
+                        && LooksLikeCountOffset(decoded, decoded.Length)) inner = "CountOffset";
+                    if (inner == "NARC" || inner == "PAC" || inner == "GPC1" || inner == "CountOffset" || inner == "prefixed-GPC1")
+                        return inner;
+                }
+            }
+            catch (InvalidDataException) { }
+            catch (ArgumentException) { }
+        }
         return String.Empty;
     }
 
@@ -6284,27 +6308,47 @@ public static class DqixContainerReader
         if (bytes == null) throw new ArgumentNullException("bytes");
         if (bytes.Length > MaxContainerBytes) throw new InvalidDataException("Container size " + bytes.Length + " exceeds " + MaxContainerBytes + " bytes.");
         string hint = !String.IsNullOrEmpty(sourcePath) ? sourcePath : display;
-        string kind = SniffKindWithPath(hint, bytes, bytes.Length);
+        byte[] containerBytes = bytes;
+        string wrapper = String.Empty;
+        if (bytes.Length >= 4 && (bytes[0] == 0x10 || bytes[0] == 0x11))
+        {
+            try
+            {
+                byte[] decoded = DqixLzDecompressor.Decompress(bytes);
+                if (decoded != null && decoded.Length >= 16 && decoded.Length <= MaxContainerBytes)
+                {
+                    string inner = SniffKindWithPath(hint, decoded, decoded.Length);
+                    if (inner == "NARC" || inner == "PAC" || inner == "GPC1" || inner == "CountOffset" || inner == "prefixed-GPC1")
+                    {
+                        containerBytes = decoded;
+                        wrapper = bytes[0] == 0x10 ? "LZ10" : "LZ11";
+                    }
+                }
+            }
+            catch (InvalidDataException) { }
+            catch (ArgumentException) { }
+        }
+        string kind = SniffKindWithPath(hint, containerBytes, containerBytes.Length);
         if (kind != "NARC" && kind != "PAC" && kind != "GPC1" && kind != "CountOffset" && kind != "prefixed-GPC1")
             throw new InvalidDataException("Expected a NARC, PAC, CountOffset or GPC1 container; the bytes do not match a known container header.");
         string source = String.IsNullOrEmpty(sourcePath) ? display : sourcePath;
         DqixArchiveView read;
         // Method 0 is a stored 4-byte length prefix (the synthetic packed.gp1 fixture); the archive
         // reader's prefixed rule requires methods 1..4, so decode that prefix here before reading.
-        if (kind == "prefixed-GPC1" && bytes.Length >= 4 && (U32(bytes, 0) & 7) == 0)
+        if (kind == "prefixed-GPC1" && containerBytes.Length >= 4 && (U32(containerBytes, 0) & 7) == 0)
         {
-            byte[] decoded = DqixGpcVerifier.Decode(bytes).Data;
+            byte[] decoded = DqixGpcVerifier.Decode(containerBytes).Data;
             read = DqixArchiveView.Read(decoded, source + " > decoded");
             read.Kind = "prefixed-" + read.Kind;
         }
         else
         {
-            read = DqixArchiveView.Read(bytes, source);
+            read = DqixArchiveView.Read(containerBytes, source + (wrapper.Length > 0 ? " > " + wrapper + " decoded" : ""));
         }
         string expected = kind == "CountOffset" ? "count+offset" : kind;
         if (read.Kind != expected)
             throw new InvalidDataException("Expected a " + kind + " container; the reader found " + read.Kind + ".");
-        return new DqixContainerView(bytes, read, display, sourcePath);
+        return new DqixContainerView(bytes, read, display, sourcePath, wrapper);
     }
 
     public static DqixContainerView ReadFile(string path, string display, string sourcePath)
@@ -6356,6 +6400,8 @@ public sealed class DqixPackagePanel : UserControl
     public string SelectedContainerKind { get { return container != null ? container.Kind : (current != null ? current.Signature : null); } }
     public string CurrentSourceId { get { return currentSourceId; } }
     public Func<int, string, byte[], string> MemberOpenHandler { get; set; }
+    public Func<string, string> SourceIdResolver { get; set; }
+    public void AssignSourceId(string sourceId) { currentSourceId = sourceId ?? ""; }
     public string SelectedMemberName
     {
         get
@@ -6521,6 +6567,12 @@ public sealed class DqixPackagePanel : UserControl
         string kind;
         if (!kinds.TryGetValue(name, out kind)) kind = String.Empty;
         currentSourceId = "";
+        if (SourceIdResolver != null && !String.IsNullOrEmpty(path))
+        {
+            try { currentSourceId = SourceIdResolver(path) ?? ""; }
+            catch (Exception) { currentSourceId = ""; }
+        }
+        current = null; container = null;
         members.Items.Clear();
         chosenMember = -1;
         if (kind == "NARC" || kind == "PAC" || kind == "CountOffset" || kind == "prefixed-GPC1")

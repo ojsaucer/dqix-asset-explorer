@@ -306,3 +306,53 @@ the fresh routing probe and `viewer-coverage-matrix-2026-12-16.csv`.
 - No exe build and no GUI screen capture/view.
 - No fresh full-row export or association run; all export/association counts are quoted
   from committed records with their source named, except the fresh routing measurement.
+
+## 6. Priority 1 package and container follow-up (2026-12-17, later commit)
+
+This section supersedes the package/container cells of the audit-only matrix above with
+per-row real-ROM measurements and the small container-navigation fix. Full details,
+exact refusal strings, six-repository wrapper records and remaining defects are in
+`docs/workbench/containers-evidence-2026-12-17.md`.
+
+- Inventoried package rows: **8,193** (NARC 6,049, PAC 466, CountOffset 5, GPC1 2,
+  GPC2 1,671), 2,265 nested package rows (NARC 1,920, PAC 340, CountOffset 5), and
+  89,044 package descendants. All rows were measured individually, not sampled.
+- GUI decode path after fix: **8,191 / 8,193** open; the only **2** failures are the
+  zero-member GPC2 rows `fat:6638` (`data/data/scenario/D06G0.gp2`) and `fat:7487`
+  (`data/data/scenario/X04P0.gp2`) with exact reason
+  `A package with no members is not a package.` (both raw-exportable). Before fix,
+  915 failed (those 2 plus 913 nested LZ10-wrapped NARCs with
+  `Expected a NARC, PAC, CountOffset or GPC1 container; the bytes do not match a known container header.`).
+- Member enumeration: all **8,193 / 8,193** rows count-match inventory; 89,044
+  actual members equal 89,044 inventory child rows; 0 missing child, offset, size or
+  hash mismatches after wrapper handling; 1,951 NARC rows have LZ10-decoded members.
+- Identity/export limits: 2 leaf-name differences (`fat:1623`, `fat:1965`, inventory
+  `??` vs fullwidth `ｔ`/`ｆ`); 15 path-name rows (3 `.svn` top-level NARCs + 12
+  nested full `G:/...` NARCs); 12 nested full-path member exports refuse with
+  `The container member name is not a plain file name: "G:".` They stay visible and
+  raw-exportable through Agent 1's path.
+- Descendants: **88,441** viewer / **603** named no-panel (515 unknown entry,
+  3 minimap-manifest, 85 tdata CountOffset sections). Before fix, opening a package
+  without an inventory source id left 13,409 viewer descendants on the small fallback
+  (5,783 under GPC2); source-id resolution now maps all 5,928 top-level package paths,
+  binds GPC2 row ids, passes nested child ids and resolves every descendant chain.
+- Fix in the later commit: bounded LZ10/LZ11 container unwrapping in
+  `DqixContainerReader` (original compressed bytes preserved for export),
+  `DqixPackagePanel.SourceIdResolver` / `AssignSourceId`, src viewer
+  `ResolvePackageSourceId` / `OpenPackageRow` / `OpenPackageMember` wiring, root
+  panel stale-selection clear, refreshed helper-drift baseline, and
+  `Test-DqixContainerNavigation.ps1` registered once in `tests/registry.json`.
+  Six reference repositories were checked for the wrapper change and recorded in
+  the container evidence file; no decoder algorithm was copied.
+- Stale pre-round-3 documents remain historical records, not current evidence:
+  `per-family-implementation-status-2026-12-16.md`,
+  `viewer-coverage-audit-2026-12-16.md`, `viewer-coverage-matrix-2026-12-16.csv`,
+  `viewer-export-closeout-2026-12-16.md` and
+  `export-no-evidence-family-verdicts-2026-12-16.md`.
+- **Flag to Master (coordinate only; inventory schema unchanged):** the canonical
+  inventory marks the 13 `param.pac` DAT rows with `refused: type byte is not LZ10.`
+  (old probe message). Agent 1 routes those 13 rows to `Script DAT`; the current
+  `DqixScriptDatPreview` reader parses 13/13 with 0 refusals, while the old export
+  manifest still records 13 script DAT refusals. This inventory/evidence marking
+  mismatch needs Master coordination; no inventory schema or inventory file was changed
+  in this turn.
