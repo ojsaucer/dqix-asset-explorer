@@ -1512,7 +1512,7 @@ public sealed class DqixTextureViewer : Form
              if (sharedActions != null) sharedActions.Visible = index < 6;
              gridLayoutToggle.Visible = index < 6;
              UpdateSectionButtons();
-             sectionHeading.Text = index == 5 ? "Battle UI - explicit palette contexts" : index == 6 ? "Audio - metadata and bounded WAV" : index == 7 ? "Player Preview - controlled samples" : index == 8 ? "All Files - searchable catalog and export" : index == 9 ? "Text - strings with encoding evidence" : section + " - " + new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index];
+             sectionHeading.Text = index == 5 ? "Battle UI - explicit palette contexts" : index == 6 ? "Audio - native export and bounded WAV" : index == 7 ? "Player Preview - controlled samples" : index == 8 ? "All Files - searchable catalog and export" : index == 9 ? "Text - strings with encoding evidence" : section + " - " + new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index];
             }
             if (index < 2)
             {
@@ -1551,7 +1551,7 @@ public sealed class DqixTextureViewer : Form
             else if (index == 6)
             {
                 inspectorTabs.SelectedTab = inspectorTabs.TabPages["AudioTab"];
-                status.Text = "Audio: native formats are metadata-only; PCM WAV playback is bounded.";
+                status.Text = "Audio: native export writes stored bytes; PCM WAV playback is bounded.";
                 AudioBrowser.Focus();
             }
             else if (index == 7)
@@ -3195,10 +3195,10 @@ public sealed class DqixTextureViewer : Form
         sectionButtons[0].BackColor = Color.FromArgb(216, 233, 250);
         audioSectionButton = new Button {
             Name = "SectionAudio",
-            Text = "Audio\r\nMetadata / PCM WAV",
+            Text = "Audio\r\nNative export / PCM WAV",
             TextAlign = ContentAlignment.MiddleLeft,
             AccessibleName = "Audio",
-            AccessibleDescription = "Audio metadata and bounded PCM WAV preview",
+            AccessibleDescription = "Audio native export and bounded PCM WAV preview",
             AutoEllipsis = true
         };
         audioSectionButton.Click += delegate { Guard(delegate { NavigateTo("Audio"); }); };
@@ -3445,7 +3445,7 @@ public sealed class DqixTextureViewer : Form
         Size audioSize = Size.Empty;
         if (audioSectionButton != null)
         {
-            Size measured = TextRenderer.MeasureText("Audio\r\nMetadata / PCM WAV", Font);
+            Size measured = TextRenderer.MeasureText("Audio\r\nNative export / PCM WAV", Font);
             audioSize = new Size(Math.Max(132, measured.Width + 18), Math.Max(56, measured.Height + 14));
             navWidth = Math.Max(navWidth, audioSize.Width + 18);
             contentHeight += audioSize.Height + audioSectionButton.Margin.Vertical;

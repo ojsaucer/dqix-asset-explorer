@@ -2052,7 +2052,7 @@ public sealed class DqixTextureViewer : Form
              if (previewBackgroundLabel != null) previewBackgroundLabel.Visible = index < 2;
              gridLayoutToggle.Visible = index < 6;
              UpdateSectionButtons();
-             sectionHeading.Text = index == 5 ? "Battle UI - explicit palette contexts" : index == 6 ? "Audio - metadata and bounded WAV" : index == 7 ? "Player Preview - controlled samples" : index == 8 ? "All Files - searchable catalog and export" : index == 9 ? "Text - strings with encoding evidence" : index == 10 ? "Animations - native clips with decoded summaries" : index == 11 ? "Movies - MODS container, player and MP4 export" : section + " - " + (index >= 0 && index < 6 ? new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index] : "no heading recorded");
+             sectionHeading.Text = index == 5 ? "Battle UI - explicit palette contexts" : index == 6 ? "Audio - native export and bounded WAV" : index == 7 ? "Player Preview - controlled samples" : index == 8 ? "All Files - searchable catalog and export" : index == 9 ? "Text - strings with encoding evidence" : index == 10 ? "Animations - native clips with decoded summaries" : index == 11 ? "Movies - MODS container, player and MP4 export" : section + " - " + (index >= 0 && index < 6 ? new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index] : "no heading recorded");
             }
             if (index < 2)
             {
@@ -2092,7 +2092,7 @@ public sealed class DqixTextureViewer : Form
             {
                 inspectorTabs.SelectedTab = inspectorTabs.TabPages["AudioTab"];
                 RefreshAudioNativeGuard();
-                status.Text = "Audio: native formats are metadata-only; PCM WAV playback is bounded.";
+                status.Text = "Audio: native export writes stored bytes; PCM WAV playback is bounded.";
                 AudioBrowser.Focus();
             }
             else if (index == 7)
@@ -7519,7 +7519,7 @@ public sealed class DqixTextureViewer : Form
         AddNavHeader("Interface and sound", "Fonts, battle UI and audio");
         AddNavFamily("SectionFonts", "Fonts", "Inspection masks", "&Fonts", true, "Fonts");
         AddNavFamily("SectionSymbols", "Battle UI", "Palette contexts", "&Battle UI", true, "Symbols");
-        AddNavFamily("SectionAudio", "Audio", "Metadata / PCM WAV", "&Audio", true, "Audio");
+        AddNavFamily("SectionAudio", "Audio", "Native export / PCM WAV", "&Audio", true, "Audio");
         AddNavHeader("Media", "Animation clips and movies");
         AddNavFamily("SectionAnimations", "Animations", "Native clips", "A&nimations", false, "Animations");
         AddNavFamily("SectionMovies", "Movies", "MODS player / MP4", "Mo&vies", false, "Movies");
@@ -8429,8 +8429,7 @@ public sealed class DqixTextureViewer : Form
         if (audioNativeExportButton == null || AudioBrowser == null || adjustingAudioNativeExport) return;
         bool metadataOnly = false;
         string label = AudioBrowser.SelectedPartLabel ?? "";
-        if (label.StartsWith("STRM", StringComparison.OrdinalIgnoreCase)) metadataOnly = true;
-        else if (label.Length > 0)
+        if (label.Length > 0)
         {
             try { metadataOnly = AudioBrowser.SelectedNativeBytes().Length == 0; }
             catch (Exception) { }
@@ -8441,7 +8440,7 @@ public sealed class DqixTextureViewer : Form
             if (metadataOnly)
             {
                 audioNativeExportButton.Text = "Export native (metadata only)";
-                audioNativeExportButton.AccessibleDescription = "This SDAT stream part offers WAV export only. The native button is disabled because it would write an empty file.";
+                audioNativeExportButton.AccessibleDescription = "This part offers WAV export only. The native button is disabled because it would write an empty file.";
                 audioNativeExportButton.Enabled = false;
             }
             else
