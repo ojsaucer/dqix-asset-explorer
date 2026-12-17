@@ -55,7 +55,7 @@ try {
     $pacChildRows = 0; $pacChildRouted = 0; $pacChildUnrouted = 0
     $pacChildFormats = @{}
     $countOffsetRows = 0; $countOffsetChildren = 0; $countOffsetUnrouted = 0; $countOffsetRefused = 0
-    $countOffsetDescendants = 0; $countOffsetBinDescendants = 0; $countOffsetDescendantsRouted = 0; $beffRouted = 0
+    $countOffsetDescendants = 0; $countOffsetBinDescendants = 0; $countOffsetDescendantsRouted = 0; $countOffsetDescendantsGeneric = 0; $beffRouted = 0
     $tdataPacNames = [Collections.Generic.List[string]]::new()
     $bgPacRow = $null; $s224Row = $null; $battleDatRow = $null; $bgiiNestedRow = $null; $nestedPacRow = $null
     foreach ($row in $inv.Entries) {
@@ -107,7 +107,8 @@ try {
             $countOffsetDescendants++
             if ([string]$row.OriginalFilename -like '*.bin') { $countOffsetBinDescendants++ }
             $route = [Dqix.Working.DqixAllFilesRoute]::Route($row)
-            if ($route.HasViewer) { $countOffsetDescendantsRouted++ }
+            if ($route.HasViewer -and $route.Viewer -ceq 'Generic inspector' -and $route.IsGenericInspector -and $route.Reason -match 'tdata' -and $route.Reason -match 'CountOffset' -and $route.Reason -notmatch 'Unknown entry') { $countOffsetDescendantsGeneric++ }
+            elseif ($route.HasViewer) { $countOffsetDescendantsRouted++ }
             elseif ($route.Reason -match 'tdata' -and $route.Reason -match 'CountOffset' -and $route.Reason -notmatch 'Unknown entry') { $countOffsetRefused++ }
         }
         if ($hasPacAncestor -and $format -ieq 'BEFF' -and $category -ieq 'effect-table') {
@@ -120,7 +121,7 @@ try {
     Assert '2,087 real PAC descendants route to their own viewers, including the one BEFF effect table' ($pacChildRows -eq 2087 -and $pacChildRouted -eq 2087 -and $pacChildUnrouted -eq 0 -and $beffRouted -eq 1)
     Assert 'The real inventory keeps 5 CountOffset containers with 85 .bin descendants' ($countOffsetRows -eq 5 -and $countOffsetChildren -eq 85 -and $countOffsetDescendants -eq 85 -and $countOffsetBinDescendants -eq 85 -and $tdataPacNames.Count -eq 5)
     Assert 'All 5 CountOffset rows route to Packages after Wave 2' ($countOffsetUnrouted -eq 0)
-    Assert 'All 85 CountOffset .bin descendants get the named tdata section refusal' ($countOffsetDescendantsRouted -eq 0 -and $countOffsetRefused -eq 85)
+    Assert 'All 85 CountOffset .bin descendants route to Generic inspector with the named tdata reason' ($countOffsetDescendantsRouted -eq 0 -and $countOffsetRefused -eq 0 -and $countOffsetDescendantsGeneric -eq 85)
     Assert 'The real PAC, NARC and .dat sample rows are present in the inventory' ($null -ne $bgPacRow -and $null -ne $s224Row -and $null -ne $battleDatRow -and $null -ne $bgiiNestedRow -and $null -ne $nestedPacRow)
     Assert 'The real PAC sample route in the inventory is Packages' ($bgPacRow.DetectedFormat -eq 'PAC' -and $bgPacRow.ChildCount -eq 13 -and [Dqix.Working.DqixAllFilesRoute]::Route($bgPacRow).Viewer -eq 'Packages')
     Assert 'The real nested PAC fat:42!0 (bg_cm_ec.pac) route in the inventory is Packages' ($nestedPacRow.DetectedFormat -eq 'PAC' -and $nestedPacRow.ChildCount -eq 9 -and [Dqix.Working.DqixAllFilesRoute]::Route($nestedPacRow).Viewer -eq 'Packages')

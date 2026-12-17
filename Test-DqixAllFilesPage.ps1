@@ -1186,7 +1186,16 @@ try {
     }
     foreach ($case in @(
         @{ Category='package'; Format='GPC2'; File='inner.gp2'; Path='data/data/ani/outer.gp2!inner.gp2' },
-        @{ Category='unreferenced'; Format='unknown'; File='gap.bin' },
+        @{ Category='unreferenced'; Format='unknown'; File='gap.bin' }
+    )) {
+        $routeRow = [Dqix.Working.DqixInventoryRow]::new()
+        $routeRow.ResourceCategory = $case.Category; $routeRow.DetectedFormat = $case.Format; $routeRow.OriginalFilename = $case.File
+        if ($case.ContainsKey('Path')) { $routeRow.OriginalPath = $case.Path }
+        $routeRow.IdentificationStatus = 'identified'; $routeRow.ParsingStatus = 'parsed'
+        $route = [Dqix.Working.DqixAllFilesRoute]::Route($routeRow)
+        Assert ("No panel for " + $case.Category + "/" + $case.Format + " keeps a named no-panel reason") (-not $route.HasViewer -and -not $route.IsGenericInspector -and $route.Reason.Length -gt 0)
+    }
+    foreach ($case in @(
         @{ Category='unknown'; Format='unknown'; File='ev01350_en.bin'; Path='data/data/event/ev01350.gp2!ev01350_en.bin' },
         @{ Category='unknown'; Format='unknown'; File='mapname.bin'; Path='data/data/event/ev01350.gp2!mapname.bin' },
         @{ Category='unknown'; Format='unknown'; File='mapname.bin.svn-base'; Path='data/data/bin/mapname.bin.svn-base' }
@@ -1196,12 +1205,16 @@ try {
         if ($case.ContainsKey('Path')) { $routeRow.OriginalPath = $case.Path }
         $routeRow.IdentificationStatus = 'identified'; $routeRow.ParsingStatus = 'parsed'
         $route = [Dqix.Working.DqixAllFilesRoute]::Route($routeRow)
-        Assert ("No viewer for " + $case.Category + "/" + $case.Format + " with a short reason") (-not $route.HasViewer -and $route.Reason.Length -gt 0)
+        Assert ("Generic inspector fallback for " + $case.File + " with a named reason") ($route.HasViewer -and $route.Viewer -ceq 'Generic inspector' -and $route.IsGenericInspector -and $route.Reason.Length -gt 0)
     }
     $unknownRouteRow = [Dqix.Working.DqixInventoryRow]::new()
     $unknownRouteRow.ResourceCategory = 'unknown'; $unknownRouteRow.DetectedFormat = 'unknown'; $unknownRouteRow.OriginalFilename = 'x.bin'
     $unknownRoute = [Dqix.Working.DqixAllFilesRoute]::Route($unknownRouteRow)
-    Assert 'Unknown route has no viewer and a short reason' (-not $unknownRoute.HasViewer -and $unknownRoute.Reason.Length -gt 0)
+    Assert 'Unknown non-gap route opens Generic inspector with a named reason' ($unknownRoute.HasViewer -and $unknownRoute.Viewer -ceq 'Generic inspector' -and $unknownRoute.IsGenericInspector -and $unknownRoute.Reason -match 'Unknown entry')
+    $gapRouteUnknownRow = [Dqix.Working.DqixInventoryRow]::new()
+    $gapRouteUnknownRow.ResourceCategory = 'unknown'; $gapRouteUnknownRow.Layer = 'gap'; $gapRouteUnknownRow.DetectedFormat = 'unknown'; $gapRouteUnknownRow.OriginalFilename = 'gap.bin'
+    $gapRouteUnknown = [Dqix.Working.DqixAllFilesRoute]::Route($gapRouteUnknownRow)
+    Assert 'Unreferenced gap rows keep the named no-panel reason instead of Generic inspector' (-not $gapRouteUnknown.HasViewer -and -not $gapRouteUnknown.IsGenericInspector -and $gapRouteUnknown.Reason -match 'Unknown entry')
     $refusedRouteRow = [Dqix.Working.DqixInventoryRow]::new()
     $refusedRouteRow.ResourceCategory = 'model'; $refusedRouteRow.DetectedFormat = 'BMD0'; $refusedRouteRow.OriginalFilename = 'x.nsbmd'
     $refusedRouteRow.IdentificationStatus = 'identified'; $refusedRouteRow.ParsingStatus = 'refused'; $refusedRouteRow.ParseMessage = 'bad header'
@@ -1247,20 +1260,20 @@ try {
     $fontBankOutside.OriginalPath = 'data/data/other/fi_s7.bin'
     $fontBankOutside.IdentificationStatus = 'unknown'; $fontBankOutside.ParsingStatus = 'not-attempted'
     $fontBankOutsideRoute = [Dqix.Working.DqixAllFilesRoute]::Route($fontBankOutside)
-    Assert 'Same font bank leaf outside pack_lv5 stays named no-viewer' (-not $fontBankOutsideRoute.HasViewer -and $fontBankOutsideRoute.Reason -match 'Unknown entry')
+    Assert 'Same font bank leaf outside pack_lv5 opens Generic inspector with the named Unknown entry reason' ($fontBankOutsideRoute.HasViewer -and $fontBankOutsideRoute.Viewer -ceq 'Generic inspector' -and $fontBankOutsideRoute.Reason -match 'Unknown entry')
     foreach ($noViewerName in @('x.bin', 'x.spr.svn-base', 'rom.bin', 'F01flditem.bin.svn-base')) {
         $noViewerRow = [Dqix.Working.DqixInventoryRow]::new()
         $noViewerRow.ResourceCategory = 'unknown'; $noViewerRow.DetectedFormat = 'unknown'; $noViewerRow.OriginalFilename = $noViewerName
         $noViewerRow.IdentificationStatus = 'unknown'; $noViewerRow.ParsingStatus = 'not-attempted'
         $noViewerRoute = [Dqix.Working.DqixAllFilesRoute]::Route($noViewerRow)
-        Assert ("Unknown " + $noViewerName + " stays named no-viewer") (-not $noViewerRoute.HasViewer -and $noViewerRoute.Reason -match 'Unknown entry')
+        Assert ("Unknown non-gap " + $noViewerName + " opens Generic inspector with the Unknown entry reason") ($noViewerRoute.HasViewer -and $noViewerRoute.Viewer -ceq 'Generic inspector' -and $noViewerRoute.IsGenericInspector -and $noViewerRoute.Reason -match 'Unknown entry')
     }
     $tdataSectionRow = [Dqix.Working.DqixInventoryRow]::new()
     $tdataSectionRow.ResourceCategory = 'unknown'; $tdataSectionRow.DetectedFormat = 'unknown'; $tdataSectionRow.OriginalFilename = '0000.bin'
     $tdataSectionRow.OriginalPath = 'data/data/tmap/tdata.gp2!tdata_fr.pac!0000.bin'
     $tdataSectionRow.IdentificationStatus = 'unknown'; $tdataSectionRow.ParsingStatus = 'not-attempted'
     $tdataSectionRoute = [Dqix.Working.DqixAllFilesRoute]::Route($tdataSectionRow)
-    Assert 'Tdata CountOffset .bin section row gets a named refusal, not Unknown entry' (-not $tdataSectionRoute.HasViewer -and $tdataSectionRoute.Reason -match 'tdata' -and $tdataSectionRoute.Reason -match 'CountOffset' -and $tdataSectionRoute.Reason -notmatch 'Unknown entry')
+    Assert 'Tdata CountOffset .bin section row opens Generic inspector with the named tdata reason, not Unknown entry' ($tdataSectionRoute.HasViewer -and $tdataSectionRoute.Viewer -ceq 'Generic inspector' -and $tdataSectionRoute.IsGenericInspector -and $tdataSectionRoute.Reason -match 'tdata' -and $tdataSectionRoute.Reason -match 'CountOffset' -and $tdataSectionRoute.Reason -notmatch 'Unknown entry')
     $datRouteRow = [Dqix.Working.DqixInventoryRow]::new()
     $datRouteRow.ResourceCategory = 'script'; $datRouteRow.DetectedFormat = 'DAT'; $datRouteRow.OriginalFilename = 'p_500.dat'
     $datRouteRow.IdentificationStatus = 'probable'; $datRouteRow.ParsingStatus = 'parsed'
@@ -1289,7 +1302,7 @@ try {
         $minimapRow.OriginalPath = 'data/data/pack_lv5/minimap.gp2!' + $minimapCase.File
         $minimapRow.IdentificationStatus = 'identified'; $minimapRow.ParsingStatus = 'not-attempted'
         $minimapRoute = [Dqix.Working.DqixAllFilesRoute]::Route($minimapRow)
-        Assert ("Minimap-manifest " + $minimapCase.Format + " row keeps the named refusal") (-not $minimapRoute.HasViewer -and $minimapRoute.Reason -ceq 'No viewer for minimap-manifest entries yet.')
+        Assert ("Minimap-manifest " + $minimapCase.Format + " row opens Generic inspector with the named reason") ($minimapRoute.HasViewer -and $minimapRoute.Viewer -ceq 'Generic inspector' -and $minimapRoute.IsGenericInspector -and $minimapRoute.Reason -ceq 'No viewer for minimap-manifest entries yet.')
     }
     $claimedPaths = @('data/data/bin/mapname.bin', 'data/data/prm/mons_dmy.bin', 'data/data/pack_lv5/minimap.gp2!shipMPos.bin')
     $claimedOk = $true
@@ -1300,7 +1313,17 @@ try {
     $placeholderRouteRow.OriginalPath = 'data/data/event/ev01350.gp2!ev01350_en.bin'
     $placeholderRouteRow.IdentificationStatus = 'unknown'; $placeholderRouteRow.ParsingStatus = 'not-attempted'
     $placeholderRoute = [Dqix.Working.DqixAllFilesRoute]::Route($placeholderRouteRow)
-    Assert 'Event-localization placeholder .bin rows stay on the unknown path, not Loose BIN' (-not $placeholderRoute.HasViewer -and $placeholderRoute.Reason -match 'Unknown entry' -and $placeholderRoute.Viewer -ne 'Loose BIN')
+    Assert 'Event-localization placeholder .bin rows open Generic inspector, not Loose BIN' ($placeholderRoute.HasViewer -and $placeholderRoute.Viewer -ceq 'Generic inspector' -and $placeholderRoute.IsGenericInspector -and $placeholderRoute.Reason -match 'Unknown entry' -and $placeholderRoute.Viewer -ne 'Loose BIN')
+    foreach ($genericGroupCase in @(
+        @{ Category='code'; Format='ARM9'; File='arm9.bin'; Reason='No viewer for code entries yet.' },
+        @{ Category='rom-region'; Format='header'; File='header.bin'; Reason='No viewer for rom-region entries yet.' }
+    )) {
+        $genericGroupRow = [Dqix.Working.DqixInventoryRow]::new()
+        $genericGroupRow.ResourceCategory = $genericGroupCase.Category; $genericGroupRow.DetectedFormat = $genericGroupCase.Format; $genericGroupRow.OriginalFilename = $genericGroupCase.File
+        $genericGroupRow.IdentificationStatus = 'identified'; $genericGroupRow.ParsingStatus = 'not-attempted'
+        $genericGroupRoute = [Dqix.Working.DqixAllFilesRoute]::Route($genericGroupRow)
+        Assert ("Group " + $genericGroupCase.Category + " rows open Generic inspector with the named reason") ($genericGroupRoute.HasViewer -and $genericGroupRoute.Viewer -ceq 'Generic inspector' -and $genericGroupRoute.IsGenericInspector -and $genericGroupRoute.Reason -ceq $genericGroupCase.Reason)
+    }
 
     # SYNTHETIC-PROOF: coverage audit route check. Calls the real compiled DqixAllFilesRoute for
     # every family/format row in the coverage matrix and every family the inventory rules can emit.
@@ -1369,6 +1392,10 @@ try {
         if ($promotedRoutes.ContainsKey($promotedKey)) {
             $wanted = [string]$promotedRoutes[$promotedKey]
             $ok = $route.HasViewer -and $route.Viewer -ceq $wanted
+            return [pscustomobject]@{ Ok = $ok; Viewer = $route.Viewer; Reason = $route.Reason; Route = $route }
+        }
+        if ($route.HasViewer -and $route.IsGenericInspector) {
+            $ok = $route.Reason.Length -gt 0 -and $route.Viewer -ceq 'Generic inspector'
             return [pscustomobject]@{ Ok = $ok; Viewer = $route.Viewer; Reason = $route.Reason; Route = $route }
         }
         if ($route.HasViewer) {
@@ -1600,11 +1627,31 @@ try {
     $staged = $page.MaterializeRow($flat, $stageDir)
     Assert 'MaterializeRow writes the exact row bytes outside the workspace' ((Test-Path -LiteralPath $staged -PathType Leaf) -and ((Sha256-File $staged) -ieq $flat.SHA256) -and $staged.StartsWith($runRoot, [StringComparison]::OrdinalIgnoreCase))
     $page.OpenHandler = $null
+    if ($samples.GapId -ne '') {
+        $gapPanelRow = $page.Inventory.Find($samples.GapId)
+        [void]$page.RevealRow($samples.GapId)
+        $noPanel = $page.OpenRow($gapPanelRow)
+        Assert 'No OpenHandler gives an explicit no-panel message for gap rows and details still work' ($noPanel -match 'No panel for this format yet' -and $page.LastOpenMessage -eq $noPanel -and $page.DetailsText.Contains('Open panel: ' + $noPanel) -and $page.CurrentRow.ResourceId -eq $samples.GapId)
+    }
     if ($samples.UnknownId -ne '') {
         $unknownRow = $page.Inventory.Find($samples.UnknownId)
         [void]$page.RevealRow($samples.UnknownId)
-        $noPanel = $page.OpenRow($unknownRow)
-        Assert 'No OpenHandler gives an explicit no-panel message and details still work' ($noPanel -match 'No panel for this format yet' -and $page.LastOpenMessage -eq $noPanel -and $page.DetailsText.Contains('Open panel: ' + $noPanel) -and $page.CurrentRow.ResourceId -eq $samples.UnknownId)
+        $genericNoHandler = $page.OpenRow($unknownRow)
+        Assert 'No OpenHandler reports the Generic inspector route for a non-gap fallback row' ($genericNoHandler -match '^Generic inspector:' -and $page.LastOpenMessage -eq $genericNoHandler -and $page.DetailsText.Contains('Open panel: ' + $genericNoHandler))
+        $inspector = [Dqix.Working.DqixGenericInspectorPanel]::new()
+        try {
+            $panelReason = [Dqix.Working.DqixAllFilesRoute]::UnknownEntryGenericReason
+            $panelShown = $inspector.ShowRow($unknownRow, $Rom, $Workspace, $panelReason)
+            $expectedHex = [DqixResourceAccess]::ReadHexRange($Rom, $unknownRow.ResourceId, 0, [Dqix.Working.DqixGenericInspectorPanel]::DefaultHexBytes)
+            Assert 'Generic inspector panel shows row metadata, named reason and status' ($inspector.CurrentRow.ResourceId -eq $unknownRow.ResourceId -and $inspector.MetadataText.Contains('ResourceId: ' + $unknownRow.ResourceId) -and $inspector.MetadataText.Contains('SHA256: ' + $unknownRow.SHA256) -and $inspector.MetadataText.Contains('Named reason: ' + $panelReason) -and $panelShown -match '^Generic inspector:')
+            Assert 'Generic inspector panel hex equals the shared read path with the 256-byte default' ($inspector.HexText -ceq $expectedHex -and ($inspector.HexLabelText -match 'Bytes 0x00000000' -or $inspector.HexLabelText -match ': empty') -and [Dqix.Working.DqixGenericInspectorPanel]::MaxHexBytes -eq [DqixResourceAccess]::MaxRangeBytes)
+            $inspector.ShowBytes(0, [Dqix.Working.DqixGenericInspectorPanel]::MaxHexBytes + 1)
+            Assert 'Generic inspector panel refuses a range above the 1 MiB cap' ($inspector.HexText -match '^Hex unavailable:' -and $inspector.HexText -match 'cap' -and $inspector.HexLabelText -eq 'No bytes read')
+            $panelDir = Join-Path $runRoot 'generic-panel'
+            $panelExtraction = $inspector.ExtractTo($panelDir)
+            $panelFile = Join-Path $panelDir ([Dqix.Working.DqixAllFilesStore]::SafeFileName($unknownRow))
+            Assert 'Generic inspector panel extracts raw original bytes hash-identical to the inventory' ($panelExtraction.Written -eq 1 -and @($panelExtraction.Failures).Count -eq 0 -and $null -ne $inspector.LastExtraction -and $inspector.LastExtraction.Written -eq 1 -and (Test-Path -LiteralPath $panelFile -PathType Leaf) -and (Sha256-File $panelFile) -ieq $unknownRow.SHA256)
+        } finally { $inspector.Dispose() }
     }
     $loadMilliseconds = $page.LoadMilliseconds
     $pageCount = $page.PageCount

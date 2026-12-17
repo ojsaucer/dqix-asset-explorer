@@ -1868,6 +1868,7 @@ public sealed class DqixTextureViewer : Form
     public DqixScriptDatPreviewPanel ScriptDatPreviewPanel { get; private set; }
     public DqixScreenLayerPreviewPanel ScreenLayerPreviewPanel { get; private set; }
     public DqixLooseBinPreviewPanel LooseBinPreviewPanel { get; private set; }
+    public DqixGenericInspectorPanel GenericInspectorPanel { get; private set; }
     public DqixEventScriptPreview LastEventScriptPreview { get; private set; }
     public DqixBattleActionPreview LastBattleActionPreview { get; private set; }
     private bool gameplayRequested, gameplayReloadPending;
@@ -2641,6 +2642,7 @@ public sealed class DqixTextureViewer : Form
         if (route.Viewer == "Script DAT") return OpenScriptDatRow(row, display);
         if (route.Viewer == "Screen layers") return OpenScreenLayerRow(row, display);
         if (route.Viewer == "Loose BIN") return OpenLooseBinRow(row, display);
+        if (route.IsGenericInspector) return OpenGenericInspectorRow(row, display);
         if (library.ModelOptions == null || String.IsNullOrEmpty(library.ModelOptions.Workspace)) return "No prepared workspace is attached.";
         if (AllFilesBrowser == null) return "The All Files page is not ready.";
         string directory = StageExternalMember(library);
@@ -3089,7 +3091,8 @@ public sealed class DqixTextureViewer : Form
     private void EnsureReportPanels()
     {
         if (NatPreviewPanel != null && BeffPreviewPanel != null && SoundDefinesPreviewPanel != null
-            && ScriptDatPreviewPanel != null && ScreenLayerPreviewPanel != null && LooseBinPreviewPanel != null) return;
+            && ScriptDatPreviewPanel != null && ScreenLayerPreviewPanel != null && LooseBinPreviewPanel != null
+            && GenericInspectorPanel != null) return;
         TabControl tabs = (TabControl)Controls.Find("InspectorTabs", true)[0];
         if (NatPreviewPanel == null)
         {
@@ -3138,6 +3141,44 @@ public sealed class DqixTextureViewer : Form
             tab.Controls.Add(LooseBinPreviewPanel);
             tabs.TabPages.Add(tab);
             theme.Apply(tab);
+        }
+        if (GenericInspectorPanel == null)
+        {
+            GenericInspectorPanel = new DqixGenericInspectorPanel { Dock = DockStyle.Fill, Name = "GenericInspectorPanel" };
+            TabPage tab = new TabPage("Generic inspector") { Name = "GenericInspectorTab" };
+            tab.Controls.Add(GenericInspectorPanel);
+            tabs.TabPages.Add(tab);
+            theme.Apply(tab);
+        }
+    }
+
+    string OpenGenericInspectorRow(DqixInventoryRow row, string display)
+    {
+        EnsureReportPanels();
+        if (GenericInspectorPanel == null) return "Generic inspector: panel is not available.";
+        try
+        {
+            string rom = AllFilesBrowser == null ? "" : AllFilesBrowser.RomPath;
+            if (String.IsNullOrEmpty(rom))
+            {
+                rom = Environment.GetEnvironmentVariable("DQIX_ROM");
+                if (String.IsNullOrEmpty(rom)) rom = Environment.GetEnvironmentVariable("DQIX_ROM_PATH");
+            }
+            string workspace = library.ModelOptions == null ? "" : (library.ModelOptions.Workspace ?? "");
+            DqixAllFilesRouteResult route = DqixAllFilesRoute.Route(row);
+            string reason = route == null ? "" : (route.Reason ?? "");
+            string message = GenericInspectorPanel.ShowRow(row, rom, workspace, reason);
+            TabControl tabs = (TabControl)Controls.Find("InspectorTabs", true)[0];
+            if (tabs != null && tabs.TabPages["GenericInspectorTab"] != null) tabs.SelectedTab = tabs.TabPages["GenericInspectorTab"];
+            UpdateShellPanelControls();
+            status.Text = message;
+            return message;
+        }
+        catch (Exception error)
+        {
+            string message = "Generic inspector: " + display + " refused: " + error.Message;
+            status.Text = message;
+            return message;
         }
     }
 

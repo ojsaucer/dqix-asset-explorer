@@ -120,6 +120,8 @@ namespace Dqix.Working
         public string Viewer { get; set; }
         public string Reason { get; set; }
         public bool HasViewer { get { return !String.IsNullOrEmpty(Viewer); } }
+        /// <summary>True when the destination is the generic inspector rather than a specialized viewer.</summary>
+        public bool IsGenericInspector { get { return String.Equals(Viewer, DqixAllFilesRoute.GenericInspectorViewer, StringComparison.Ordinal); } }
     }
 
     /// <summary>
@@ -129,9 +131,23 @@ namespace Dqix.Working
     /// </summary>
     public static class DqixAllFilesRoute
     {
+        public const string GenericInspectorViewer = "Generic inspector";
+        public const string UnknownEntryGenericReason = "Unknown entry: no specialized viewer can be chosen for it; generic inspector shows metadata, bounded hex and raw export.";
         public const string TdataSectionReason = "No viewer for treasure-map tdata CountOffset section (.bin member of tdata_*.pac) yet; the 17 sections are mixed tables, not one confirmed viewer format.";
         static DqixAllFilesRouteResult Viewer(string viewer) { return new DqixAllFilesRouteResult { Viewer = viewer, Reason = "" }; }
+        static DqixAllFilesRouteResult GenericInspector(string reason)
+        {
+            return new DqixAllFilesRouteResult { Viewer = GenericInspectorViewer, Reason = reason ?? "No specialized viewer; generic inspector shows metadata, bounded hex and raw export." };
+        }
         static DqixAllFilesRouteResult None(string reason) { return new DqixAllFilesRouteResult { Viewer = "", Reason = reason ?? "No viewer for this entry." }; }
+        static bool IsGapRow(DqixInventoryRow row)
+        {
+            if (row == null) return false;
+            string category = (row.ResourceCategory ?? "").Trim();
+            string layer = (row.Layer ?? "").Trim();
+            return String.Equals(category, "unreferenced", StringComparison.OrdinalIgnoreCase)
+                || String.Equals(layer, "gap", StringComparison.OrdinalIgnoreCase);
+        }
         static string Short(string value)
         {
             if (String.IsNullOrEmpty(value)) return "";
@@ -206,11 +222,16 @@ namespace Dqix.Working
             if (row.IsRefused)
                 return None("Refused entry" + (String.IsNullOrEmpty(row.ParseMessage) ? ": the parser refused it." : ": " + Short(row.ParseMessage)));
             if (!String.IsNullOrEmpty(GameFontBank(row))) return Viewer("Game fonts");
+            // Non-gap rows without a specialized viewer open the generic inspector instead of a dead end.
+            // The 7,463 unreferenced gap rows keep their named no-panel reason below.
+            if (category == "code" || category == "minimap-manifest" || category == "rom-region")
+                return GenericInspector("No viewer for " + category + " entries yet.");
             if (row.IsUnknown)
             {
                 if (extension == ".bats") return Viewer("Scripts");
-                if (IsTdataCountOffsetSection(row)) return None(TdataSectionReason);
-                return None("Unknown entry: no viewer can be chosen for it.");
+                if (IsGapRow(row)) return None("Unknown entry: no viewer can be chosen for it.");
+                if (IsTdataCountOffsetSection(row)) return GenericInspector(TdataSectionReason);
+                return GenericInspector(UnknownEntryGenericReason);
             }
 
             switch (category)
@@ -242,10 +263,12 @@ namespace Dqix.Working
                 case "code":
                 case "minimap-manifest":
                 case "rom-region":
+                    return GenericInspector("No viewer for " + category + " entries yet.");
                 case "unreferenced":
+                    return None("Unknown entry: no viewer can be chosen for it.");
                 case "unknown":
                     if (extension == ".bats") return Viewer("Scripts");
-                    return None("No viewer for " + category + " entries yet.");
+                    return GenericInspector(UnknownEntryGenericReason);
             }
 
             switch (format)
@@ -2023,6 +2046,10 @@ namespace Dqix.Working
                 try { message = OpenHandler(row); }
                 catch (Exception error) { message = "Open failed: " + error.Message; }
             }
+            else if (route.IsGenericInspector)
+            {
+                message = "Generic inspector: " + row.OriginalFilename + " - " + route.Reason;
+            }
             else
             {
                 message = "No panel for this format yet (" + route.Viewer + "): " + row.OriginalFilename;
@@ -2230,6 +2257,284 @@ namespace Dqix.Working
                 loadDone.Dispose();
                 extractDone.Dispose();
             }
+            base.Dispose(disposing);
+        }
+    }
+
+    /// <summary>
+    /// Generic inspector panel for rows without a specialized viewer: original inventory metadata,
+    /// bounded hex from the shared resource access path, and raw original-byte extraction. It never
+    /// decodes or re-encodes anything; every byte read stays read-only.
+    /// </summary>
+    public sealed class DqixGenericInspectorPanel : UserControl
+    {
+        public const int MaxHexBytes = DqixResourceAccess.MaxRangeBytes;
+        public const int DefaultHexBytes = 256;
+
+        readonly TextBox metadataBox = new TextBox
+        {
+            Name = "GenericInspectorMetadata", Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
+            Dock = DockStyle.Fill, WordWrap = false
+        };
+        readonly TextBox hexBox = new TextBox
+        {
+            Name = "GenericInspectorHex", Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both,
+            Dock = DockStyle.Fill, WordWrap = false, Font = new Font("Consolas", 9f)
+        };
+        readonly Label hexLabel = new Label
+        {
+            Name = "GenericInspectorHexLabel", Dock = DockStyle.Top, Height = 24, AutoEllipsis = true,
+            Text = "Hex bytes"
+        };
+        readonly TextBox offsetBox = new TextBox { Name = "GenericInspectorOffset", Text = "0", Width = 100 };
+        readonly TextBox lengthBox = new TextBox { Name = "GenericInspectorLength", Text = DefaultHexBytes.ToString(CultureInfo.InvariantCulture), Width = 100 };
+        readonly Button showBytesButton = new Button { Name = "GenericInspectorShowBytes", Text = "Show bytes", AutoSize = true };
+        readonly Button extractButton = new Button { Name = "GenericInspectorExtract", Text = "Extract original bytes...", AutoSize = true };
+        readonly Label status = new Label
+        {
+            Name = "GenericInspectorStatus", Dock = DockStyle.Top, Height = 40, AutoEllipsis = true,
+            Text = "Generic inspector: select a row to inspect metadata, bounded hex and raw original bytes."
+        };
+
+        DqixInventoryRow currentRow;
+        string namedReason = "";
+        string romPath = "";
+        string workspacePath = "";
+        DqixResourceSession resourceSession;
+        string resourceSessionRom = "";
+        DqixExtractionResult lastExtraction;
+
+        public DqixGenericInspectorPanel()
+        {
+            Name = "GenericInspectorPanel";
+            Dock = DockStyle.Fill;
+            Panel toolbar = new Panel { Name = "GenericInspectorToolbar", Dock = DockStyle.Top, Height = 32 };
+            Label offsetLabel = new Label { Text = "Offset", AutoSize = true, Location = new Point(8, 8) };
+            offsetBox.Location = new Point(56, 5);
+            Label lengthLabel = new Label { Text = "Length", AutoSize = true, Location = new Point(168, 8) };
+            lengthBox.Location = new Point(222, 5);
+            showBytesButton.Location = new Point(334, 2);
+            extractButton.Location = new Point(454, 2);
+            toolbar.Controls.Add(offsetLabel);
+            toolbar.Controls.Add(offsetBox);
+            toolbar.Controls.Add(lengthLabel);
+            toolbar.Controls.Add(lengthBox);
+            toolbar.Controls.Add(showBytesButton);
+            toolbar.Controls.Add(extractButton);
+            SplitContainer split = new SplitContainer
+            {
+                Name = "GenericInspectorSplit", Dock = DockStyle.Fill, Orientation = Orientation.Horizontal,
+                Size = new Size(600, 400), SplitterDistance = 180
+            };
+            split.Panel1.Controls.Add(metadataBox);
+            split.Panel2.Controls.Add(hexBox);
+            Controls.Add(split);
+            Controls.Add(hexLabel);
+            Controls.Add(toolbar);
+            Controls.Add(status);
+            showBytesButton.Click += delegate
+            {
+                long offset;
+                int length;
+                if (!TryParseOffset(offsetBox.Text, out offset))
+                {
+                    SetHexError("Offset is not a whole number.");
+                    return;
+                }
+                if (!Int32.TryParse((lengthBox.Text ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out length))
+                {
+                    SetHexError("Length is not a whole number.");
+                    return;
+                }
+                ShowBytes(offset, length);
+            };
+            extractButton.Click += delegate { PromptExtract(); };
+        }
+
+        public DqixInventoryRow CurrentRow { get { return currentRow; } }
+        public string NamedReason { get { return namedReason; } }
+        public string MetadataText { get { return metadataBox.Text; } }
+        public string HexText { get { return hexBox.Text; } }
+        public string HexLabelText { get { return hexLabel.Text; } }
+        public string StatusText { get { return status.Text; } }
+        public string OffsetText { get { return offsetBox.Text; } set { offsetBox.Text = value ?? ""; } }
+        public string LengthText { get { return lengthBox.Text; } set { lengthBox.Text = value ?? ""; } }
+        public DqixExtractionResult LastExtraction { get { return lastExtraction; } }
+
+        /// <summary>Show one inventory row in the generic inspector and read its first bounded bytes.</summary>
+        public string ShowRow(DqixInventoryRow row, string rom, string workspace, string reason)
+        {
+            if (row == null) throw new ArgumentNullException("row");
+            currentRow = row;
+            romPath = rom ?? "";
+            workspacePath = workspace ?? "";
+            namedReason = reason ?? "";
+            offsetBox.Text = "0";
+            lengthBox.Text = DefaultHexBytes.ToString(CultureInfo.InvariantCulture);
+            metadataBox.Text = BuildMetadata(row, namedReason);
+            ShowBytes(0, DefaultHexBytes);
+            return status.Text;
+        }
+
+        static string Field(string value) { return value ?? ""; }
+
+        static string BuildMetadata(DqixInventoryRow row, string reason)
+        {
+            StringBuilder text = new StringBuilder();
+            text.AppendLine("Generic inspector (metadata, bounded hex and raw original-byte extract)");
+            text.AppendLine("ResourceId: " + Field(row.ResourceId));
+            text.AppendLine("OriginalFilename: " + Field(row.OriginalFilename));
+            text.AppendLine("OriginalPath: " + Field(row.OriginalPath));
+            text.AppendLine("ResourceCategory: " + Field(row.ResourceCategory));
+            text.AppendLine("DetectedFormat: " + Field(row.DetectedFormat));
+            text.AppendLine("DetectionConfidence: " + Field(row.DetectionConfidence));
+            text.AppendLine("IdentificationStatus: " + Field(row.IdentificationStatus));
+            text.AppendLine("ParsingStatus: " + Field(row.ParsingStatus));
+            text.AppendLine("ExtractionAvailability: " + Field(row.ExtractionAvailability));
+            text.AppendLine("Layer: " + Field(row.Layer));
+            text.AppendLine("SourceContainer: " + Field(row.SourceContainer));
+            text.AppendLine("ParentResourceId: " + Field(row.ParentResourceId));
+            text.AppendLine("Offset: " + row.Offset.ToString(CultureInfo.InvariantCulture));
+            text.AppendLine("Size: " + row.Size.ToString(CultureInfo.InvariantCulture));
+            text.AppendLine("CompressedSize: " + row.CompressedSize.ToString(CultureInfo.InvariantCulture));
+            text.AppendLine("DecompressedSize: " + row.DecompressedSize.ToString(CultureInfo.InvariantCulture));
+            text.AppendLine("ChildCount: " + row.ChildCount.ToString(CultureInfo.InvariantCulture));
+            text.AppendLine("Depth: " + row.Depth.ToString(CultureInfo.InvariantCulture));
+            text.AppendLine("SHA256: " + Field(row.SHA256));
+            text.AppendLine("Signature: " + Field(row.Signature));
+            text.AppendLine("ParseMessage: " + Field(row.ParseMessage));
+            text.AppendLine("DuplicateOf: " + Field(row.DuplicateOf));
+            text.AppendLine("WorkspacePath: " + Field(row.WorkspacePath));
+            text.AppendLine("Note: " + Field(row.Note));
+            text.AppendLine("Named reason: " + Field(reason));
+            return text.ToString();
+        }
+
+        static bool TryParseOffset(string text, out long value)
+        {
+            string trimmed = (text ?? "").Trim();
+            if (trimmed.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+                return Int64.TryParse(trimmed.Substring(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out value);
+            return Int64.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+        }
+
+        public void ShowBytes(long offset, int length)
+        {
+            if (currentRow == null)
+            {
+                SetHexError("Select a row first.");
+                return;
+            }
+            if (offset < 0)
+            {
+                SetHexError("Offset must not be negative.");
+                return;
+            }
+            if (length <= 0)
+            {
+                SetHexError("Length must be positive.");
+                return;
+            }
+            if (length > MaxHexBytes)
+            {
+                SetHexError("Range read exceeds the per-call cap of " + MaxHexBytes.ToString(CultureInfo.InvariantCulture) + " bytes.");
+                return;
+            }
+            try
+            {
+                DqixResourceSession session = EnsureSession();
+                long size = session.Size(currentRow.ResourceId);
+                if (size != currentRow.Size)
+                    throw new InvalidDataException("Resource size " + size.ToString(CultureInfo.InvariantCulture) + " differs from the inventory Size "
+                        + currentRow.Size.ToString(CultureInfo.InvariantCulture) + " for " + currentRow.ResourceId + ".");
+                string hex = session.ReadHexRange(currentRow.ResourceId, offset, length);
+                if (hex == "(empty file)")
+                {
+                    hexBox.Text = hex;
+                    hexLabel.Text = "Bytes at 0x" + offset.ToString("X8", CultureInfo.InvariantCulture) + ": empty (resource size 0x" + currentRow.Size.ToString("X8", CultureInfo.InvariantCulture) + ")";
+                    status.Text = "Generic inspector: " + currentRow.ResourceId + " | " + hexLabel.Text;
+                    return;
+                }
+                long remaining = currentRow.Size - offset;
+                long count = Math.Min((long)length, remaining);
+                if (count < 0) count = 0;
+                hexBox.Text = hex;
+                hexLabel.Text = "Bytes 0x" + offset.ToString("X8", CultureInfo.InvariantCulture) + "-0x"
+                    + (offset + count - 1).ToString("X8", CultureInfo.InvariantCulture) + " ("
+                    + count.ToString(CultureInfo.InvariantCulture) + " bytes) of 0x"
+                    + currentRow.Size.ToString("X8", CultureInfo.InvariantCulture);
+                status.Text = "Generic inspector: " + currentRow.ResourceId + " | " + hexLabel.Text;
+            }
+            catch (Exception error)
+            {
+                SetHexError(error.Message);
+            }
+        }
+
+        void SetHexError(string message)
+        {
+            hexBox.Text = "Hex unavailable: " + message;
+            hexLabel.Text = "No bytes read";
+            status.Text = "Generic inspector: hex unavailable" + (currentRow == null ? "" : " for " + currentRow.ResourceId) + ": " + message;
+        }
+
+        public DqixExtractionResult ExtractTo(string destinationFolder)
+        {
+            if (currentRow == null)
+            {
+                lastExtraction = new DqixExtractionResult { Destination = destinationFolder ?? "" };
+                lastExtraction.Failures.Add("No row selected.");
+                status.Text = "Generic inspector: select a row before extracting raw bytes.";
+                return lastExtraction;
+            }
+            try
+            {
+                lastExtraction = DqixAllFilesStore.ExtractSingle(EnsureSession(), currentRow, workspacePath, destinationFolder);
+            }
+            catch (Exception error)
+            {
+                lastExtraction = new DqixExtractionResult { Destination = destinationFolder ?? "" };
+                lastExtraction.Failures.Add(error.Message);
+            }
+            status.Text = "Generic inspector: " + lastExtraction.Summary;
+            return lastExtraction;
+        }
+
+        void PromptExtract()
+        {
+            if (currentRow == null)
+            {
+                status.Text = "Generic inspector: select a row before extracting raw bytes.";
+                return;
+            }
+            using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+            {
+                dialog.Description = "Choose a folder for the original bytes of " + Field(currentRow.OriginalFilename);
+                if (dialog.ShowDialog(this) == DialogResult.OK) ExtractTo(dialog.SelectedPath);
+            }
+        }
+
+        DqixResourceSession EnsureSession()
+        {
+            if (resourceSession != null && !String.Equals(resourceSessionRom, romPath ?? "", StringComparison.OrdinalIgnoreCase)) DisposeSession();
+            if (resourceSession != null) return resourceSession;
+            resourceSession = DqixResourceAccess.Open(romPath);
+            resourceSessionRom = romPath ?? "";
+            return resourceSession;
+        }
+
+        void DisposeSession()
+        {
+            if (resourceSession == null) return;
+            try { resourceSession.Dispose(); }
+            catch (IOException) { }
+            resourceSession = null;
+            resourceSessionRom = "";
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) DisposeSession();
             base.Dispose(disposing);
         }
     }
