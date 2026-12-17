@@ -129,7 +129,7 @@ is temporary and is not in the repository.
 
 - **107 parsed** / **0 named refusals** / 0 failures; 0 SHA-256 mismatches.
 - **3,552 preview rows** = 2,910 keyframe/spawn records + 642 header/settings rows.
-- **Max 39 rows** in one file (`data/data/bin/btarc.nsarc!eb0430.chr!eb0430.beff`).
+- **Max 39 rows** in two rows: `data/data/bin/btarc.nsarc!eb0430.chr!eb0430.beff` and its `.svn/text-base` duplicate `data/data/bin/btarc.nsarc!.svn/text-base/eb0430.chr.svn-base!eb0430.beff`.
 - **104 variant A** / **3 variant B**.
 - Sizes 416 to 580 bytes; 78 unique member SHA-256 values; 4 `.svn/text-base` duplicate rows.
 

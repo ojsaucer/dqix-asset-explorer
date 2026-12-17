@@ -3831,3 +3831,355 @@ public sealed class DqixSoundDefinesPreviewPanel : System.Windows.Forms.UserCont
         return missing;
     }
 }
+
+// Preview reader for the 13 census script DAT rows (data/data/tmap/param.pac!p_500..p_514.dat).
+// The files are raw, uncompressed 2,417-byte legacy-boss parameter tables: 99 rows of 24 bytes,
+// then a 1-byte level-up move count and 10 fixed 4-byte move slots. The head 4C 1D 00 00 is
+// max_hp 7500, not an LZ10 type byte. The layout is proved by ZevyaDev/dqix-decomp and
+// DQIX/dqix-decomp TreasureMapFileData.cpp LoadLegacyBossStats and by dqix-enhanced catalog.py
+// legacy_bosses; the record is in docs/workbench/script-dat-2026-12-17.md.
+public sealed class DqixScriptDatPreview
+{
+    public string Status = "refused";
+    public string Reason = "";
+    public string SourceName = "";
+    public string SourceSHA256 = "";
+    public string Family = "script-dat";
+    public string Layout = "";
+    public string Note = "";
+    public int StoredLength;
+    public int DecodedLength;
+    public int Records;
+    public int LevelRows;
+    public int MoveRows;
+    public int MoveCount;
+    public readonly List<string> Columns = new List<string>();
+    public readonly List<int> ColumnWidths = new List<int>();
+    public readonly List<string[]> Rows = new List<string[]>();
+
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    public int RowCount { get { return Rows.Count; } }
+
+    public string Describe()
+    {
+        if (Status != "ok") return "Script DAT refused: " + Reason;
+        string text = "Script DAT param rows: " + LevelRows + " level row(s), " + MoveRows + " level-up move(s).";
+        if (!String.IsNullOrEmpty(Note)) text += " " + Note;
+        return text;
+    }
+
+    public static DqixScriptDatPreview Refuse(string name, string reason)
+    {
+        DqixScriptDatPreview preview = new DqixScriptDatPreview();
+        preview.SourceName = name ?? String.Empty;
+        preview.Status = "refused";
+        preview.Reason = reason ?? "refused";
+        return preview;
+    }
+
+    static void Need(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
+    static string IntStr(int v) { return v.ToString(Inv); }
+    static string UIntStr(uint v) { return v.ToString(Inv); }
+    static int U16(byte[] b, int at) { return b[at] | (b[at + 1] << 8); }
+    static uint U32(byte[] b, int at) { return (uint)(b[at] | (b[at + 1] << 8) | (b[at + 2] << 16) | (b[at + 3] << 24)); }
+
+    void SetColumns(string[] names, int[] widths)
+    {
+        Columns.Clear(); ColumnWidths.Clear();
+        for (int i = 0; i < names.Length; i++)
+        {
+            Columns.Add(names[i]);
+            ColumnWidths.Add(widths != null && i < widths.Length ? widths[i] : 120);
+        }
+    }
+
+    void AddRow(params string[] values)
+    {
+        string[] row = new string[Columns.Count];
+        for (int i = 0; i < row.Length; i++) row[i] = i < values.Length && values[i] != null ? values[i] : "";
+        Rows.Add(row);
+    }
+
+    public static DqixScriptDatPreview Read(byte[] storedBytes, string name)
+    {
+        DqixScriptDatPreview preview = new DqixScriptDatPreview();
+        preview.SourceName = name ?? String.Empty;
+        try
+        {
+            if (storedBytes == null) throw new InvalidDataException("refused: no bytes.");
+            preview.StoredLength = storedBytes.Length;
+            preview.DecodedLength = storedBytes.Length;
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+                preview.SourceSHA256 = BitConverter.ToString(sha.ComputeHash(storedBytes)).Replace("-", "").ToLowerInvariant();
+            Need(storedBytes.Length == 2417, "refused: param DAT length " + storedBytes.Length + " is not 2417.");
+            int moveCount = storedBytes[2376];
+            Need(moveCount <= 10, "refused: level-up move count " + moveCount + " is above 10.");
+            preview.SetColumns(
+                new string[] { "kind", "level", "max_hp", "max_mp", "agility", "attack", "defense", "alternate_version", "reward_exp", "reward_gold", "drop_list_index", "move_id", "learn_level", "announce_learn" },
+                new int[] { 48, 44, 60, 60, 52, 52, 52, 86, 70, 70, 82, 60, 64, 80 });
+            for (int level = 1; level <= 99; level++)
+            {
+                int at = 24 * (level - 1);
+                uint maxHp = U32(storedBytes, at);
+                uint maxMp = U32(storedBytes, at + 4);
+                int agility = U16(storedBytes, at + 8);
+                int attack = U16(storedBytes, at + 0x0A);
+                int defense = U16(storedBytes, at + 0x0C);
+                int band = storedBytes[at + 0x0E];
+                uint exp = U32(storedBytes, at + 0x0F);
+                uint gold = U32(storedBytes, at + 0x13);
+                int drop = storedBytes[at + 0x17];
+                preview.AddRow("level", IntStr(level), UIntStr(maxHp), UIntStr(maxMp), IntStr(agility), IntStr(attack), IntStr(defense), IntStr(band), UIntStr(exp), UIntStr(gold), IntStr(drop), "", "", "");
+            }
+            for (int i = 0; i < moveCount; i++)
+            {
+                int at = 2377 + 4 * i;
+                int moveId = U16(storedBytes, at);
+                int learnLevel = storedBytes[at + 2];
+                int announce = storedBytes[at + 3];
+                preview.AddRow("move", "", "", "", "", "", "", "", "", "", "", IntStr(moveId), IntStr(learnLevel), announce != 0 ? "yes" : "no");
+            }
+            preview.LevelRows = 99;
+            preview.MoveRows = moveCount;
+            preview.MoveCount = moveCount;
+            preview.Records = preview.Rows.Count;
+            preview.Layout = "param.pac p_<base>.dat: 99 x 24-byte level rows + 1-byte move count + 10 x 4-byte move slots";
+            preview.Note = "Reference: ZevyaDev/dqix-decomp a106274e8358f70e2f37ddad5edafc97205ac1cf and DQIX/dqix-decomp b7566b81000fbf7ae6c5518de7b7b1a0bb0009b7 src/Grotto/Main/TreasureMapFileData.cpp DetailedTreasureMapData::LoadLegacyBossStats; dqix-enhanced 49060dd7f1f44797264d44a157acfa60bfc13ab4 tools/cheats/catalog.py legacy_bosses and runtime/forcebtl.c. Raw uncompressed 24-byte rows; head 4C 1D 00 00 is max_hp 7500, not LZ10. No param reader in DQIX-3DS d2198899ca8f5469e8d72eabc90b93c63cb3de6d, DQ9Recompiled 51dc7350d74e75c1ff252ae351fd226a90908842 or Dragon-Quest-IX-Modern 052943b8ee519cea23e8d48d0baac214b489c8f3.";
+            preview.Status = "ok";
+        }
+        catch (Exception error)
+        {
+            preview.Status = "refused";
+            preview.Reason = error.Message;
+            preview.Rows.Clear();
+            preview.Columns.Clear();
+            preview.ColumnWidths.Clear();
+            preview.Records = 0;
+            preview.LevelRows = 0;
+            preview.MoveRows = 0;
+            preview.MoveCount = 0;
+        }
+        return preview;
+    }
+
+    public DqixPreviewExport.StillResult ExportTableBitmap(string parent, string identity, string label, int width, int height, int maxRows, IEnumerable<string> protectedRoots)
+    {
+        if (String.IsNullOrEmpty(identity)) identity = String.IsNullOrEmpty(SourceName) ? "script-dat" : SourceName;
+        if (String.IsNullOrEmpty(label)) label = identity;
+        int w = Math.Max(240, Math.Min(2048, width));
+        int h = Math.Max(120, Math.Min(2048, height));
+        DqixPreviewExport.StillRecipe recipe = new DqixPreviewExport.StillRecipe();
+        recipe.Section = "ScriptDat";
+        recipe.Identity = identity;
+        recipe.Label = label;
+        recipe.CaptureMode = "content";
+        recipe.Width = w;
+        recipe.Height = h;
+        recipe.SizeMode = "current-preview";
+        recipe.BackgroundArgb = unchecked((int)0xFF181B22);
+        recipe.PreserveAlpha = false;
+        recipe.TimingProfileVersion = "inspect-v1";
+        recipe.SamplingMode = "static";
+        if (!String.IsNullOrEmpty(SourceSHA256)) recipe.SourceHashes["script-dat-source-sha256"] = SourceSHA256;
+        recipe.Limitations.Add("Decoded script DAT param table image; raw 24-byte level rows and level-up moves; no runtime effect is claimed.");
+        List<string> roots = new List<string>();
+        if (protectedRoots != null) roots.AddRange(protectedRoots);
+        return DqixPreviewExport.ExportStill(recipe, delegate { return RenderTableBitmap(w, h, maxRows); }, parent, roots);
+    }
+
+    public System.Drawing.Bitmap RenderTableBitmap(int width, int height, int maxRows)
+    {
+        int w = Math.Max(240, Math.Min(2048, width)), h = Math.Max(120, Math.Min(2048, height));
+        System.Drawing.Bitmap bitmap = new System.Drawing.Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(bitmap))
+        using (System.Drawing.Font titleFont = new System.Drawing.Font("Consolas", 9f, System.Drawing.FontStyle.Bold))
+        using (System.Drawing.Font rowFont = new System.Drawing.Font("Consolas", 8f))
+        using (System.Drawing.SolidBrush back = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(24, 27, 34)))
+        using (System.Drawing.SolidBrush ink = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(225, 230, 238)))
+        using (System.Drawing.SolidBrush accent = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(140, 220, 130)))
+        using (System.Drawing.StringFormat sf = new System.Drawing.StringFormat())
+        {
+            sf.Trimming = System.Drawing.StringTrimming.EllipsisCharacter;
+            sf.FormatFlags = System.Drawing.StringFormatFlags.NoWrap;
+            g.Clear(back.Color);
+            if (Status != "ok")
+            {
+                g.DrawString("Script DAT refused: " + SourceName, titleFont, ink, new System.Drawing.RectangleF(6f, 4f, w - 12f, 18f), sf);
+                g.DrawString(Reason ?? String.Empty, rowFont, ink, new System.Drawing.RectangleF(6f, 28f, w - 12f, h - 34f), sf);
+                return bitmap;
+            }
+            g.DrawString("Script DAT param rows  " + SourceName, titleFont, ink, new System.Drawing.RectangleF(6f, 4f, w - 12f, 18f), sf);
+            if (Columns.Count == 0 || Rows.Count == 0) return bitmap;
+            int cols = Columns.Count;
+            int[] widths = new int[cols];
+            for (int c = 0; c < cols; c++) widths[c] = c < ColumnWidths.Count ? ColumnWidths[c] : 120;
+            int x = 6;
+            for (int c = 0; c < cols; c++)
+            {
+                g.DrawString(Columns[c], titleFont, accent, new System.Drawing.RectangleF(x, 26f, widths[c] - 4f, 16f), sf);
+                x += widths[c];
+            }
+            int max = maxRows > 0 ? maxRows : Rows.Count;
+            int rowCap = Math.Max(0, (h - 48) / 14);
+            int shown = Math.Min(Math.Min(max, Rows.Count), rowCap);
+            for (int r = 0; r < shown; r++)
+            {
+                string[] row = Rows[r];
+                float y = 44f + r * 14f;
+                int cx = 6;
+                for (int c = 0; c < cols; c++)
+                {
+                    string value = c < row.Length ? row[c] : "";
+                    g.DrawString(value, rowFont, ink, new System.Drawing.RectangleF(cx, y, widths[c] - 4f, 14f), sf);
+                    cx += widths[c];
+                }
+            }
+            if (shown < Rows.Count)
+                g.DrawString("Showing " + shown + " of " + Rows.Count + " rows.", rowFont, accent, new System.Drawing.RectangleF(6f, h - 18f, w - 12f, 14f), sf);
+        }
+        return bitmap;
+    }
+}
+
+// Preview panel for one script DAT param file. It shows the 99 level rows and the level-up move
+// rows in a grid, and exports the same rendered table bitmap. Main-window routing is a handoff:
+// Agent 1 wires the Script DAT route and OpenMember before the generic refused-row check.
+public sealed class DqixScriptDatPreviewPanel : System.Windows.Forms.UserControl
+{
+    readonly System.Windows.Forms.ListView grid = new System.Windows.Forms.ListView
+    {
+        Dock = System.Windows.Forms.DockStyle.Fill, View = System.Windows.Forms.View.Details,
+        FullRowSelect = true, GridLines = true, Name = "ScriptDatPreviewGrid"
+    };
+    readonly System.Windows.Forms.Label summary = new System.Windows.Forms.Label
+    {
+        Dock = System.Windows.Forms.DockStyle.Top, Height = 28, AutoEllipsis = true, Name = "ScriptDatPreviewSummary"
+    };
+    readonly System.Windows.Forms.Label status = new System.Windows.Forms.Label
+    {
+        Dock = System.Windows.Forms.DockStyle.Bottom, Height = 44, AutoEllipsis = true, Name = "ScriptDatPreviewStatus",
+        Text = "Select a script DAT param file to preview its level rows."
+    };
+    public const int MaxRows = 20000;
+
+    public DqixScriptDatPreviewPanel()
+    {
+        Name = "DqixScriptDatPreviewPanel";
+        Controls.Add(grid);
+        Controls.Add(status);
+        Controls.Add(summary);
+    }
+
+    public DqixScriptDatPreview LastPreview { get; private set; }
+    public int RowCount { get { return grid.Items.Count; } }
+
+    public DqixScriptDatPreview ShowDat(byte[] storedBytes, string name)
+    {
+        DqixScriptDatPreview preview = DqixScriptDatPreview.Read(storedBytes, name);
+        Apply(preview);
+        return preview;
+    }
+
+    public DqixScriptDatPreview ShowMember(string archivePath, string memberName)
+    {
+        DqixScriptDatPreview preview;
+        try
+        {
+            if (String.IsNullOrEmpty(archivePath) || !File.Exists(archivePath))
+                preview = DqixScriptDatPreview.Refuse(memberName, "archive is missing: " + archivePath);
+            else if (archivePath.EndsWith(".dat", StringComparison.OrdinalIgnoreCase))
+                preview = DqixScriptDatPreview.Read(File.ReadAllBytes(archivePath), String.IsNullOrEmpty(memberName) ? Path.GetFileName(archivePath) : memberName);
+            else
+            {
+                byte[] archiveBytes = File.ReadAllBytes(archivePath);
+                string wanted = NormalizeMemberPath(memberName);
+                string archiveName = Path.GetFileName(archivePath) ?? String.Empty;
+                string archivePrefix = NormalizeMemberPath(archiveName) + "/";
+                if (wanted.StartsWith(archivePrefix, StringComparison.OrdinalIgnoreCase)) wanted = wanted.Substring(archivePrefix.Length);
+                DqixArchiveEntry found = null;
+                foreach (DqixArchiveEntry entry in DqixArchiveTree.Read(archiveBytes, archivePath))
+                    if (String.Equals(NormalizeMemberPath(entry.Path), wanted, StringComparison.OrdinalIgnoreCase)) { found = entry; break; }
+                preview = found == null
+                    ? DqixScriptDatPreview.Refuse(memberName, "member not found in " + archiveName + ": " + memberName)
+                    : DqixScriptDatPreview.Read(found.Data, String.IsNullOrEmpty(memberName) ? found.Path : memberName);
+            }
+        }
+        catch (Exception error)
+        {
+            preview = DqixScriptDatPreview.Refuse(memberName, error.Message);
+        }
+        Apply(preview);
+        return preview;
+    }
+
+    static string NormalizeMemberPath(string path)
+    {
+        string s = (path ?? String.Empty).Replace('\\', '/').Replace('!', '/');
+        while (s.StartsWith("/", StringComparison.Ordinal)) s = s.Substring(1);
+        return s;
+    }
+
+    void Apply(DqixScriptDatPreview preview)
+    {
+        LastPreview = preview;
+        summary.Text = preview.Describe();
+        grid.BeginUpdate();
+        try
+        {
+            grid.Items.Clear();
+            grid.Columns.Clear();
+            if (preview.Status == "ok")
+            {
+                for (int c = 0; c < preview.Columns.Count; c++)
+                {
+                    int columnWidth = c < preview.ColumnWidths.Count ? preview.ColumnWidths[c] : 120;
+                    grid.Columns.Add(preview.Columns[c], columnWidth);
+                }
+                int shown = Math.Min(MaxRows, preview.Rows.Count);
+                for (int r = 0; r < shown; r++)
+                {
+                    string[] row = preview.Rows[r];
+                    System.Windows.Forms.ListViewItem item = new System.Windows.Forms.ListViewItem(row.Length > 0 ? row[0] : "");
+                    for (int c = 1; c < preview.Columns.Count; c++)
+                        item.SubItems.Add(c < row.Length ? row[c] : "");
+                    grid.Items.Add(item);
+                }
+            }
+        }
+        finally { grid.EndUpdate(); }
+        status.Text = preview.Status == "ok"
+            ? "Parsed " + preview.SourceName + ": " + preview.Rows.Count + " row(s) rendered."
+            : "Refused " + preview.SourceName + ": " + preview.Reason;
+    }
+
+    public DqixPreviewExport.StillResult ExportDisplayed(string parent, IEnumerable<string> protectedRoots, int width, int height)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No script DAT file is displayed.");
+        int w = width > 0 ? width : 960;
+        int h = height > 0 ? height : 540;
+        return LastPreview.ExportTableBitmap(parent, LastPreview.SourceName, LastPreview.SourceName, w, h, MaxRows, protectedRoots);
+    }
+
+    public string ControlReport()
+    {
+        List<string> names = new List<string>();
+        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status })
+            if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
+        names.Sort(StringComparer.Ordinal);
+        return String.Join(",", names.ToArray()) + "; Renderer=DqixScriptDatPreview.RenderTableBitmap; Reader=DqixScriptDatPreview.Read; Export=DqixScriptDatPreviewPanel.ExportDisplayed";
+    }
+
+    public static readonly string[] RequiredControls = new string[]
+    {
+        "ScriptDatPreviewGrid", "ScriptDatPreviewSummary", "ScriptDatPreviewStatus"
+    };
+
+    public static List<string> MissingControls(string report)
+    {
+        List<string> missing = new List<string>();
+        foreach (string token in RequiredControls)
+            if (String.IsNullOrEmpty(report) || report.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0) missing.Add(token);
+        return missing;
+    }
+}
