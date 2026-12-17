@@ -7,8 +7,8 @@
                    "SchemaVersion":  1,
                    "RowCount":  104031,
                    "NonGapRowCount":  96568,
-                   "Bytes":  36532049,
-                   "SHA256":  "ce796958716bcc94e44ad2dc209c2f882560530d7853ce0b1a0d5cc0d701780a",
+                   "Bytes":  36218533,
+                   "SHA256":  "70b1d35e1b7f15c9b5d4c9c5b82077f3743b5262cec2174aeeb176e34a67096c",
                    "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                },
     "Inventory":  {
@@ -45,13 +45,21 @@
                                 "Rule":  "One ledger row is one inventory occurrence, keyed by ResourceId. content_sha256 is the unique content key. Unique content hash counts are distinct SHA-256 values among matching rows; they are reported beside occurrence counts and are not added to them."
                             },
     "RouteAccounting":  {
-                            "ViewerTargetsAllRows":  88932,
-                            "NamedNoPanelAllRows":  15099,
-                            "ViewerTargetsNonGapRows":  88932,
-                            "NamedNoPanelNonGapRows":  7636,
-                            "PercentViewerOfNonGapRows":  92.092619,
-                            "PercentNoPanelOfNonGapRows":  7.907381,
-                            "Rule":  "Route assigned is yes for every row with either a viewer target or a named no-panel reason. Routing is not viewer-open or preview proof."
+                            "SpecializedViewerAllRows":  95922,
+                            "GenericInspectorAllRows":  646,
+                            "NamedNoPanelAllRows":  7463,
+                            "SpecializedViewerNonGapRows":  95922,
+                            "GenericInspectorNonGapRows":  646,
+                            "NamedNoPanelNonGapRows":  0,
+                            "ViewerTargetsAllRows":  96568,
+                            "ViewerTargetsNonGapRows":  96568,
+                            "DistinctSpecializedViewerTargets":  21,
+                            "DistinctGenericInspectorTargets":  1,
+                            "DistinctDestinationTargets":  22,
+                            "PercentSpecializedViewerOfNonGapRows":  99.331041,
+                            "PercentGenericInspectorOfNonGapRows":  0.668959,
+                            "PercentNoPanelOfNonGapRows":  0,
+                            "Rule":  "Route assigned is yes for every row with a specialized viewer target, the Generic inspector target or a named no-panel reason. Specialized viewer and Generic inspector are counted separately and together form ViewerTargets (HasViewer=true). Routing is not viewer-open or preview proof."
                         },
     "Capabilities":  [
                          {
@@ -159,8 +167,8 @@
                          {
                              "Name":  "route_assigned",
                              "Column":  "route_assigned",
-                             "Definition":  "The row has an explicit All Files router outcome: a viewer target or a named no-panel reason.",
-                             "MeasuredRule":  "yes for all 104,031 rows by joining the 53 family/format groups in all-files-routing-audit-2026-12-16.csv and applying the four pack_lv5 fi/fd font-bank viewer exceptions in the unknown/unknown split.",
+                             "Definition":  "The row has an explicit All Files router outcome: a specialized viewer target, the Generic inspector target or a named no-panel reason.",
+                             "MeasuredRule":  "yes for all 104,031 rows by joining the 53 family/format groups in universal-access-routing-audit-2026-12-17.csv (case-insensitive) and splitting unknown/unknown into 4 pack_lv5 font-bank viewer rows, 3 loose BIN viewer rows, 85 tdata CountOffset Generic inspector rows and 515 other Generic inspector rows.",
                              "CountsAllRows":  {
                                                    "yes":  104031,
                                                    "no":  0,
@@ -432,29 +440,29 @@
                              "Name":  "named_refusal_present",
                              "Column":  "named_refusal_present",
                              "Definition":  "A named refusal or failure reason is recorded for the row; the reason text is in named_refusal_reason.",
-                             "MeasuredRule":  "yes when a route no-panel reason, inventory ParseMessage on a refused row, or export manifest refusal reason is present; not_applicable when no reason is recorded.",
+                             "MeasuredRule":  "yes when a route no-panel reason or Generic inspector named reason, inventory ParseMessage on a refused row, or export manifest refusal reason is present; not_applicable when no reason is recorded.",
                              "CountsAllRows":  {
-                                                   "yes":  15424,
+                                                   "yes":  8527,
                                                    "no":  0,
                                                    "not_measured":  0,
-                                                   "not_applicable":  88607,
+                                                   "not_applicable":  95504,
                                                    "not_verified":  0
                                                },
                              "CountsNonGapRows":  {
-                                                      "yes":  7961,
+                                                      "yes":  1064,
                                                       "no":  0,
                                                       "not_measured":  0,
-                                                      "not_applicable":  88607,
+                                                      "not_applicable":  95504,
                                                       "not_verified":  0
                                                   },
-                             "YesAllRows":  15424,
-                             "YesNonGapRows":  7961,
-                             "PercentYesOfAllRows":  14.82635,
-                             "PercentYesOfNonGapRows":  8.243932,
-                             "UniqueContentHashesWithYesAll":  7535,
-                             "UniqueContentHashesWithYesNonGap":  7359,
-                             "PercentUniqueContentHashesWithYesAll":  13.583674,
-                             "PercentUniqueContentHashesWithYesNonGap":  13.308617,
+                             "YesAllRows":  8527,
+                             "YesNonGapRows":  1064,
+                             "PercentYesOfAllRows":  8.196595,
+                             "PercentYesOfNonGapRows":  1.101814,
+                             "UniqueContentHashesWithYesAll":  761,
+                             "UniqueContentHashesWithYesNonGap":  585,
+                             "PercentUniqueContentHashesWithYesAll":  1.371888,
+                             "PercentUniqueContentHashesWithYesNonGap":  1.057962,
                              "Denominators":  {
                                                   "UniqueContentHashesNonGap":  55295,
                                                   "OccurrencesAll":  104031,
@@ -508,6 +516,7 @@
                               "UniqueContentHashesNonGap":  11348,
                               "DuplicateOccurrences":  3717,
                               "RouteViewerRows":  15065,
+                              "RouteGenericInspectorRows":  0,
                               "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  15065,
@@ -578,6 +587,7 @@
                               "UniqueContentHashesNonGap":  3,
                               "DuplicateOccurrences":  0,
                               "RouteViewerRows":  3,
+                              "RouteGenericInspectorRows":  0,
                               "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  3,
@@ -648,6 +658,7 @@
                               "UniqueContentHashesNonGap":  677,
                               "DuplicateOccurrences":  334,
                               "RouteViewerRows":  1011,
+                              "RouteGenericInspectorRows":  0,
                               "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  1011,
@@ -718,6 +729,7 @@
                               "UniqueContentHashesNonGap":  85,
                               "DuplicateOccurrences":  53,
                               "RouteViewerRows":  138,
+                              "RouteGenericInspectorRows":  0,
                               "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  138,
@@ -788,6 +800,7 @@
                               "UniqueContentHashesNonGap":  18,
                               "DuplicateOccurrences":  90,
                               "RouteViewerRows":  108,
+                              "RouteGenericInspectorRows":  0,
                               "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  108,
@@ -858,7 +871,8 @@
                               "UniqueContentHashesNonGap":  39,
                               "DuplicateOccurrences":  3,
                               "RouteViewerRows":  0,
-                              "RouteNoPanelRows":  42,
+                              "RouteGenericInspectorRows":  42,
+                              "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  42,
                                                  "source_bytes_resolved":  42,
@@ -928,6 +942,7 @@
                               "UniqueContentHashesNonGap":  1178,
                               "DuplicateOccurrences":  0,
                               "RouteViewerRows":  1178,
+                              "RouteGenericInspectorRows":  0,
                               "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  1178,
@@ -997,8 +1012,9 @@
                               "UniqueContentHashes":  289,
                               "UniqueContentHashesNonGap":  289,
                               "DuplicateOccurrences":  14,
-                              "RouteViewerRows":  0,
-                              "RouteNoPanelRows":  303,
+                              "RouteViewerRows":  303,
+                              "RouteGenericInspectorRows":  0,
+                              "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  303,
                                                  "source_bytes_resolved":  303,
@@ -1011,7 +1027,7 @@
                                                  "raw_export_hash_match":  0,
                                                  "specialized_preview_succeeds":  0,
                                                  "converted_export_succeeds":  243,
-                                                 "named_refusal_present":  303,
+                                                 "named_refusal_present":  79,
                                                  "gui_verification_status":  0
                                              },
                               "YesNonGapRows":  {
@@ -1026,7 +1042,7 @@
                                                     "raw_export_hash_match":  0,
                                                     "specialized_preview_succeeds":  0,
                                                     "converted_export_succeeds":  243,
-                                                    "named_refusal_present":  303,
+                                                    "named_refusal_present":  79,
                                                     "gui_verification_status":  0
                                                 },
                               "NoNonGapRows":  {
@@ -1067,8 +1083,9 @@
                               "UniqueContentHashes":  78,
                               "UniqueContentHashesNonGap":  78,
                               "DuplicateOccurrences":  29,
-                              "RouteViewerRows":  0,
-                              "RouteNoPanelRows":  107,
+                              "RouteViewerRows":  107,
+                              "RouteGenericInspectorRows":  0,
+                              "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  107,
                                                  "source_bytes_resolved":  107,
@@ -1081,7 +1098,7 @@
                                                  "raw_export_hash_match":  0,
                                                  "specialized_preview_succeeds":  0,
                                                  "converted_export_succeeds":  0,
-                                                 "named_refusal_present":  107,
+                                                 "named_refusal_present":  0,
                                                  "gui_verification_status":  0
                                              },
                               "YesNonGapRows":  {
@@ -1096,7 +1113,7 @@
                                                     "raw_export_hash_match":  0,
                                                     "specialized_preview_succeeds":  0,
                                                     "converted_export_succeeds":  0,
-                                                    "named_refusal_present":  107,
+                                                    "named_refusal_present":  0,
                                                     "gui_verification_status":  0
                                                 },
                               "NoNonGapRows":  {
@@ -1138,6 +1155,7 @@
                               "UniqueContentHashesNonGap":  731,
                               "DuplicateOccurrences":  5,
                               "RouteViewerRows":  736,
+                              "RouteGenericInspectorRows":  0,
                               "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  736,
@@ -1208,6 +1226,7 @@
                               "UniqueContentHashesNonGap":  25,
                               "DuplicateOccurrences":  0,
                               "RouteViewerRows":  25,
+                              "RouteGenericInspectorRows":  0,
                               "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  25,
@@ -1278,6 +1297,7 @@
                               "UniqueContentHashesNonGap":  664,
                               "DuplicateOccurrences":  3,
                               "RouteViewerRows":  667,
+                              "RouteGenericInspectorRows":  0,
                               "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  667,
@@ -1348,6 +1368,7 @@
                               "UniqueContentHashesNonGap":  263,
                               "DuplicateOccurrences":  5,
                               "RouteViewerRows":  268,
+                              "RouteGenericInspectorRows":  0,
                               "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  268,
@@ -1418,7 +1439,8 @@
                               "UniqueContentHashesNonGap":  3,
                               "DuplicateOccurrences":  0,
                               "RouteViewerRows":  0,
-                              "RouteNoPanelRows":  3,
+                              "RouteGenericInspectorRows":  3,
+                              "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  3,
                                                  "source_bytes_resolved":  3,
@@ -1488,6 +1510,7 @@
                               "UniqueContentHashesNonGap":  8721,
                               "DuplicateOccurrences":  101,
                               "RouteViewerRows":  8822,
+                              "RouteGenericInspectorRows":  0,
                               "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  8822,
@@ -1558,6 +1581,7 @@
                               "UniqueContentHashesNonGap":  6,
                               "DuplicateOccurrences":  0,
                               "RouteViewerRows":  6,
+                              "RouteGenericInspectorRows":  0,
                               "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  6,
@@ -1627,8 +1651,9 @@
                               "UniqueContentHashes":  7620,
                               "UniqueContentHashesNonGap":  7620,
                               "DuplicateOccurrences":  573,
-                              "RouteViewerRows":  1671,
-                              "RouteNoPanelRows":  6522,
+                              "RouteViewerRows":  8193,
+                              "RouteGenericInspectorRows":  0,
+                              "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  8193,
                                                  "source_bytes_resolved":  8193,
@@ -1641,7 +1666,7 @@
                                                  "raw_export_hash_match":  10,
                                                  "specialized_preview_succeeds":  0,
                                                  "converted_export_succeeds":  0,
-                                                 "named_refusal_present":  6522,
+                                                 "named_refusal_present":  0,
                                                  "gui_verification_status":  0
                                              },
                               "YesNonGapRows":  {
@@ -1656,7 +1681,7 @@
                                                     "raw_export_hash_match":  10,
                                                     "specialized_preview_succeeds":  0,
                                                     "converted_export_succeeds":  0,
-                                                    "named_refusal_present":  6522,
+                                                    "named_refusal_present":  0,
                                                     "gui_verification_status":  0
                                                 },
                               "NoNonGapRows":  {
@@ -1698,7 +1723,8 @@
                               "UniqueContentHashesNonGap":  1,
                               "DuplicateOccurrences":  0,
                               "RouteViewerRows":  0,
-                              "RouteNoPanelRows":  1,
+                              "RouteGenericInspectorRows":  1,
+                              "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  1,
                                                  "source_bytes_resolved":  1,
@@ -1767,8 +1793,9 @@
                               "UniqueContentHashes":  14,
                               "UniqueContentHashesNonGap":  14,
                               "DuplicateOccurrences":  24,
-                              "RouteViewerRows":  0,
-                              "RouteNoPanelRows":  38,
+                              "RouteViewerRows":  38,
+                              "RouteGenericInspectorRows":  0,
+                              "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  38,
                                                  "source_bytes_resolved":  38,
@@ -1781,7 +1808,7 @@
                                                  "raw_export_hash_match":  0,
                                                  "specialized_preview_succeeds":  0,
                                                  "converted_export_succeeds":  0,
-                                                 "named_refusal_present":  38,
+                                                 "named_refusal_present":  0,
                                                  "gui_verification_status":  0
                                              },
                               "YesNonGapRows":  {
@@ -1796,7 +1823,7 @@
                                                     "raw_export_hash_match":  0,
                                                     "specialized_preview_succeeds":  0,
                                                     "converted_export_succeeds":  0,
-                                                    "named_refusal_present":  38,
+                                                    "named_refusal_present":  0,
                                                     "gui_verification_status":  0
                                                 },
                               "NoNonGapRows":  {
@@ -1837,8 +1864,9 @@
                               "UniqueContentHashes":  1042,
                               "UniqueContentHashesNonGap":  1042,
                               "DuplicateOccurrences":  26,
-                              "RouteViewerRows":  1055,
-                              "RouteNoPanelRows":  13,
+                              "RouteViewerRows":  1068,
+                              "RouteGenericInspectorRows":  0,
+                              "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  1068,
                                                  "source_bytes_resolved":  1068,
@@ -1907,8 +1935,9 @@
                               "UniqueContentHashes":  4,
                               "UniqueContentHashesNonGap":  4,
                               "DuplicateOccurrences":  0,
-                              "RouteViewerRows":  0,
-                              "RouteNoPanelRows":  4,
+                              "RouteViewerRows":  4,
+                              "RouteGenericInspectorRows":  0,
+                              "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  4,
                                                  "source_bytes_resolved":  4,
@@ -1921,7 +1950,7 @@
                                                  "raw_export_hash_match":  0,
                                                  "specialized_preview_succeeds":  0,
                                                  "converted_export_succeeds":  0,
-                                                 "named_refusal_present":  4,
+                                                 "named_refusal_present":  1,
                                                  "gui_verification_status":  0
                                              },
                               "YesNonGapRows":  {
@@ -1936,7 +1965,7 @@
                                                     "raw_export_hash_match":  0,
                                                     "specialized_preview_succeeds":  0,
                                                     "converted_export_succeeds":  0,
-                                                    "named_refusal_present":  4,
+                                                    "named_refusal_present":  1,
                                                     "gui_verification_status":  0
                                                 },
                               "NoNonGapRows":  {
@@ -1978,6 +2007,7 @@
                               "UniqueContentHashesNonGap":  1466,
                               "DuplicateOccurrences":  60,
                               "RouteViewerRows":  1526,
+                              "RouteGenericInspectorRows":  0,
                               "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  1526,
@@ -2048,6 +2078,7 @@
                               "UniqueContentHashesNonGap":  16080,
                               "DuplicateOccurrences":  32961,
                               "RouteViewerRows":  49041,
+                              "RouteGenericInspectorRows":  0,
                               "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  49041,
@@ -2118,6 +2149,7 @@
                               "UniqueContentHashesNonGap":  1340,
                               "DuplicateOccurrences":  155,
                               "RouteViewerRows":  1495,
+                              "RouteGenericInspectorRows":  0,
                               "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  1495,
@@ -2188,6 +2220,7 @@
                               "UniqueContentHashesNonGap":  3135,
                               "DuplicateOccurrences":  2474,
                               "RouteViewerRows":  5609,
+                              "RouteGenericInspectorRows":  0,
                               "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  5609,
@@ -2257,8 +2290,9 @@
                               "UniqueContentHashes":  579,
                               "UniqueContentHashesNonGap":  579,
                               "DuplicateOccurrences":  532,
-                              "RouteViewerRows":  508,
-                              "RouteNoPanelRows":  603,
+                              "RouteViewerRows":  511,
+                              "RouteGenericInspectorRows":  600,
+                              "RouteNoPanelRows":  0,
                               "YesAllRows":  {
                                                  "inventory_accounted":  1111,
                                                  "source_bytes_resolved":  1111,
@@ -2271,7 +2305,7 @@
                                                  "raw_export_hash_match":  3,
                                                  "specialized_preview_succeeds":  0,
                                                  "converted_export_succeeds":  0,
-                                                 "named_refusal_present":  603,
+                                                 "named_refusal_present":  600,
                                                  "gui_verification_status":  0
                                              },
                               "YesNonGapRows":  {
@@ -2286,7 +2320,7 @@
                                                     "raw_export_hash_match":  3,
                                                     "specialized_preview_succeeds":  0,
                                                     "converted_export_succeeds":  0,
-                                                    "named_refusal_present":  603,
+                                                    "named_refusal_present":  600,
                                                     "gui_verification_status":  0
                                                 },
                               "NoNonGapRows":  {
@@ -2328,6 +2362,7 @@
                               "UniqueContentHashesNonGap":  0,
                               "DuplicateOccurrences":  7287,
                               "RouteViewerRows":  0,
+                              "RouteGenericInspectorRows":  0,
                               "RouteNoPanelRows":  7463,
                               "YesAllRows":  {
                                                  "inventory_accounted":  7463,
@@ -2457,12 +2492,12 @@
                         "Note":  "539 glyph entries (537 PNG, 2 metadata-only) at glyph level; no ResourceId or MES-row mapping, so it does not fill per-row converted export"
                     },
                     {
-                        "Path":  "docs/workbench/all-files-routing-audit-2026-12-16.csv",
-                        "SHA256":  "6f64318122fab9084288c3c8c13022cea5a418bafbbc61d6c101baf7a456d7c5",
+                        "Path":  "docs/workbench/universal-access-routing-audit-2026-12-17.csv",
+                        "SHA256":  "a408524e9f17307fc2a86c8607f169de07f6c90fbc1cce35118abb68d60161f5",
                         "Role":  "route-table",
-                        "Rows":  54,
+                        "Rows":  56,
                         "JoinedRows":  null,
-                        "Note":  "54 outcome rows across 53 family/format groups; per-row route outcome derived from family+format plus the four pack_lv5 font-bank exceptions (unknown/unknown split 4 viewer + 603 no-panel)"
+                        "Note":  "56 outcome rows across 53 family/format groups; per-row route outcome derived from case-insensitive family+format plus the unknown/unknown split: 4 pack_lv5 font-bank rows to Game fonts, 3 loose BIN rows to Loose BIN, 85 tdata CountOffset sections and 515 other rows to Generic inspector with named reasons; 7,463 unreferenced gap rows stay named no-panel"
                     },
                     {
                         "Path":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\a2-reconciliation-2026-12-15\\inv-run1\\universal-inventory.json",
@@ -2521,12 +2556,12 @@
                         "Note":  "named refusals and limits; family-level baseline totals"
                     },
                     {
-                        "Path":  "docs/workbench/all-files-routing-audit-2026-12-16.md",
-                        "SHA256":  "a60202da7baa0e2932e4a16d8bca229d79e3f014e9fce901cf868a18a2201baa",
+                        "Path":  "docs/workbench/universal-access-routing-audit-2026-12-17.md",
+                        "SHA256":  "99079964646fb287386169e724f03fe3485087dcc1690c8390ed54988fb7e12d",
                         "Role":  "evidence-doc",
                         "Rows":  null,
                         "JoinedRows":  null,
-                        "Note":  "routing method and accounting rules"
+                        "Note":  "current routing audit: specialized viewer, Generic inspector and named no-panel accounting; supersedes the 2026-12-16 counts"
                     },
                     {
                         "Path":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\a3-acceptance-2026-12-15\\perf-suite\\performance.csv",
@@ -2586,7 +2621,7 @@
                             {
                                 "Capability":  "All Files route per-row manifest",
                                 "Status":  "derived from table",
-                                "Detail":  "The routing audit CSV is 54 family/format outcome rows, not a 104,031-row outcome file. Agent 1 should emit a per-row route manifest to replace the derived join."
+                                "Detail":  "The routing audit CSV is 56 family/format outcome rows (53 groups), not a 104,031-row outcome file. Agent 1 should emit a per-row route manifest to replace the derived join."
                             }
                         ],
     "PerformanceMeasurements":  {
@@ -2798,7 +2833,7 @@
                           },
     "HandoffRequired":  {
                             "Agent1":  [
-                                           "Per-row route manifest for all 104,031 rows: schema_version, resource_id, content_sha256, original_path, family, format, route_outcome (viewer/no-panel), route_target, reason, main_window_hosted (true/false/unknown), inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms.",
+                                           "Per-row route manifest for all 104,031 rows: schema_version, resource_id, content_sha256, original_path, family, format, route_outcome (viewer/generic-inspector/no-panel), route_target, reason, main_window_hosted (true/false/unknown), inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms.",
                                            "Per-row raw export manifest for every attempted row (target: all 96,568 non-gap rows): resource_id, content_sha256, original_path, status (pass/refused/fail), output_sha256, output_bytes, hash_matches_source (true/false), reason, inventory_sha256, code_commit, exe_sha256, workspace_build, run_id, elapsed_ms. Raw copy must be byte-identical; no re-encode.",
                                            "Per-row metadata and hex inspection manifest for the same walk: resource_id, content_sha256, status, fields_shown or bytes_read, first64_sha256, reason, code_commit, run_id.",
                                            "Per-row viewer-open manifest for routed rows: resource_id, content_sha256, viewer_target, status (opens/refused/fail), reason, gui_or_headless, code_commit, run_id."
