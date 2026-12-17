@@ -11,6 +11,11 @@ Branch: `work/agent1`, pushed to `gitlab-dqix`.
   NARC and PAC reference rows, makes the Packages panel scan name-indexed/cached instead
   of opening every workspace file, and exports the original form of a bytes-opened
   nested container under its known display name instead of `container.bin`.
+- A third follow-up fixes three minor review items: `SniffKind` accepts only GPC1
+  wrapper methods 0-1; `scanCache` refreshes when the root's candidate files change;
+  and every candidate file, including extension-hinted `.chr`/`.gp2`/`.ambl`/`.amdj`/
+  `.mse`/`.npc`/`.nsarc` files, is header-checked in parallel so a wrong-extension file
+  is not misrouted.
 
 ## Reference repository record (Jay's campaign rule)
 
@@ -61,10 +66,10 @@ its original form as `bgii20_de.pac` (not `container.bin`).
 
 What stays unknown: only the observed NARC blocks and CP932 names were exercised;
 unusual BTNF directory layouts or non-CP932 names were not found in the samples
-and were not invented. `ScanContainerFiles` classifies high-count `.chr`, `.ambl`,
-`.amdj`, `.mse`, `.npc` and `.nsarc` candidates by extension and validates the
-header when the package is opened; `.narc` candidates are header-checked during
-the scan.
+and were not invented. `ScanContainerFiles` reads the header of every candidate
+file (including `.chr`, `.ambl`, `.amdj`, `.mse`, `.npc`, `.nsarc` and `.narc`)
+and classifies it by its own bytes, so an extension hint cannot misroute a
+wrong-extension file.
 
 ### PAC
 
@@ -96,8 +101,9 @@ refusal.
 What stays unknown: zero-length or non-80-byte PAC records were not present in
 the samples; the reader keeps its existing record validation. A separate named
 table `.pac` variant (birabittoh's `ReadNamedTablePac`) was not found in the ROM
-samples and is not claimed. `ScanContainerFiles` reads headers for `.pac` and
-`.dat` candidates to distinguish NARC/PAC/CountOffset exactly.
+samples and is not claimed. `ScanContainerFiles` reads the header of every
+candidate file (`.pac`, `.dat`, `.narc`, `.gp1`, `.gpc`, `.gp2`, `.chr`, `.ambl`,
+`.amdj`, `.mse`, `.npc`, `.nsarc`) to distinguish NARC/PAC/CountOffset/GPC exactly.
 
 ### CountOffset
 
@@ -178,7 +184,9 @@ How GPC1 differs from GPC2 (verified against the references and our reader):
 What was used: `DqixContainerReader` detects the 4-byte prefixed GPC1 form and raw
 GPC1, and delegates to existing `DqixArchiveView.Read` (which uses
 `DqixGpcVerifier`) so the original prefixed bytes are retained for export while
-members are listed from the decoded inner GPC1. The Packages panel treats
+members are listed from the decoded inner GPC1. `SniffKind` accepts only wrapper
+methods 0 (stored length prefix) and 1 (LZ10, the two real `.gp1` rows); methods
+2-4 are rejected even when bytes 5-8 read `GPC1`. The Packages panel treats
 `prefixed-GPC1` as a container; All Files routes `package / GPC1` rows to
 Packages. Raw GPC1 rows still use the existing Packages package path.
 
@@ -210,28 +218,31 @@ measured 2,947 ms, and warm runs here measured 2,196 ms (Wave 1) and 1,658 ms
 
 The new scan:
 
-- Enumerates file names first and keeps only candidate container extensions:
-  `.chr`, `.ambl`, `.amdj`, `.mse`, `.npc`, `.nsarc`, `.narc`, `.gp2`, `.gp1`,
-  `.gpc`, `.pac`, `.dat`. In the real workspace that is 7,521 names filtered to
-  5,928 candidates.
-- Reads headers only for the ambiguous or rare candidate extensions: `.narc`,
-  `.gp1`, `.gpc`, `.pac`, `.dat`. The real workspace has 126 `.pac`, 3 `.dat` and
-  2 `.gp1` files = 131 header opens (0 `.narc`, 0 `.gpc`). The high-count known
-  containers `.chr` (2,683), `.gp2` (1,671), `.ambl` (681), `.amdj` (669), `.mse`
-  (12), `.npc` (74) and `.nsarc` (7) are classified by extension during the scan
-  and their headers are validated only when opened, so 5,797 files are not opened
-  during panel construction.
-- Caches the scan result per full root path in memory (`scanCache`), so a second
-  Packages panel construction or an All Files open in the same session reuses the
-  list without rescanning. The cache is a file-name index, not a saved manifest.
+- Enumerates file names with their size and last-write time and keeps only candidate
+  container extensions: `.chr`, `.ambl`, `.amdj`, `.mse`, `.npc`, `.nsarc`, `.narc`,
+  `.gp2`, `.gp1`, `.gpc`, `.pac`, `.dat`. In the real workspace that is 7,521 names
+  filtered to 5,928 candidates.
+- Reads the header of every candidate file (all 5,928 in the real workspace) and
+  classifies it by its own bytes, so a wrong-extension file is not misrouted. A
+  real PAC named `.chr` lists as PAC, a real NARC named `.pac` lists as NARC, and
+  non-container bytes under `.chr` or `.narc` are not listed at all. The header
+  pass runs in parallel (8 workers) because a cold serial pass over 5,928 files is
+  slow; a serial pass in one benchmark on this workspace took 71,658 ms, while the
+  parallel pass took 238 ms warm.
+- Caches the scan result per full root path in memory (`scanCache`) with a
+  fingerprint of each candidate's path, size and last-write time. A cache hit
+  recomputes the fingerprint from the directory listing (no header opens) and
+  rescans when a candidate file is added, removed, renamed, resized or written.
+  The cache is a file-name index, not a saved manifest.
 
-Timing on the real workspace in the same environment after the change:
-Wave 1 panel construction 259 ms (5,928 containers, down from 2,196 ms); Wave 2
-panel construction 79 ms (down from 1,658 ms); cached second panel construction
-28 ms. The exact cold-disk 98,923 ms case could not be reproduced here because the
-OS file cache cannot be flushed without administrator tools; the old code path
-was traced to the 7,521 per-file opens, and the new first scan opens 131 files
-instead (5,797 fewer header opens), with subsequent scans doing no file opens.
+Timing on the real workspace in the same environment after the three review
+fixes: Wave 2 panel construction 157-163 ms (5,928 containers, down from
+1,658 ms), cached second panel construction 89-102 ms; Wave 1 panel construction
+624 ms on the first run after recompiling (JIT/disk warm-up) and 157-259 ms on
+later runs. The exact cold-disk 98,923 ms case could not be reproduced here
+because the OS file cache cannot be flushed without administrator tools. The old
+code path opened all 7,521 files serially; the current path opens the 5,928
+candidate headers in parallel and cache hits open no files.
 
 ## Original export name fix
 
@@ -247,25 +258,31 @@ original form under the known display name: `bg_cm_ec.pac`, `bgii20_de.pac`,
 - `tests/agent1/Verify-DqixContainerWave1.ps1`: 37 real assertions pass (including
   the updated Wave 2 CountOffset route/refusal expectations and nested PAC/NARC
   display-name original exports).
-- `tests/agent1/Verify-DqixContainerWave2.ps1`: 59 real assertions pass:
+- `tests/agent1/Verify-DqixContainerWave2.ps1`: 69 real assertions pass:
   inventory 104,031 entries; 5 CountOffset containers with all 85 members checked
   against inventory offsets/sizes/SHA-256; 85 tdata `.bin` descendants get the
   named refusal and 0 get a viewer; 2 GPC1 rows with 4 NARC children; both `.gp1`
   files listed/opened/extracted; nested NARC bytes export under their display
-  names; tdata_fr.pac CountOffset original export uses `tdata_fr.pac`; scan cache
-  reuse verified; panel scan 5,928 containers.
+  names; tdata_fr.pac CountOffset original export uses `tdata_fr.pac`; SniffKind
+  accepts GPC methods 0-1 and rejects 2-4; header scan still lists the 5,928 real
+  containers; cache refreshes on add, content change and removal; wrong-extension
+  fixtures classify by header and reject non-container bytes; panel scan 5,928
+  containers.
 - `Test-DqixAllFilesPage.ps1` synthetic route gate: 336 checks pass.
 - `Test-DqixPackageFontViews.ps1`: 28 assertions pass with the temporary copied
   `DQIX_DATA` subset (removed after the run).
 - `Test-DqixHelperDrift.ps1`: 18 checks pass.
 - `Test-DqixTestRegistry.ps1`: 2,971 checks pass.
 
-Measurements (real runs after the scan fix): Wave 1 inventory load 2,840 ms;
-panel scan 259 ms (5,928 containers); PAC open 32 ms; NARC open 19 ms. Wave 2
-inventory load 2,856 ms; panel scan 79 ms; cached second panel scan 28 ms;
-prefixed GPC1 open 15 ms; CountOffset open 3 ms. Before the fix: Wave 1 panel scan
-2,196 ms; Wave 2 panel scan 1,658 ms; Agent 4 2,947 ms; Master cold 98,923 ms.
-No exe build and no on-screen test were run.
+Measurements (real runs after the three review fixes): Wave 1 inventory load
+2,638 ms; panel scan 624 ms first run, 157-259 ms warm (5,928 containers); PAC
+open 46 ms; NARC open 23 ms. Wave 2 inventory load 3,079 ms; panel scan 157-163 ms;
+cached second panel scan 89-102 ms; prefixed GPC1 open 17 ms; CountOffset open
+5 ms. Before the scan fix: Wave 1 panel scan 2,196 ms; Wave 2 panel scan 1,658 ms;
+Agent 4 2,947 ms; Master cold 98,923 ms. The 5,928 header opens in the fresh scan
+stay bounded by the parallel pass (238 ms warm in a standalone benchmark; 71,658 ms
+for a serial pass in the same benchmark run). No exe build and no on-screen test
+were run.
 
 ## Files changed for Wave 2 and review fixes
 
@@ -280,8 +297,8 @@ No exe build and no on-screen test were run.
 - `tests/agent1/Verify-DqixContainerWave1.ps1`: updated CountOffset expectations
   and nested PAC/NARC display-name original export checks.
 - `tests/agent1/Verify-DqixContainerWave2.ps1`: new real Wave 2 check, updated
-  CountOffset original export name, nested NARC original export checks, and scan
-  cache checks.
+  CountOffset original export name, nested NARC original export checks, scan cache
+  refresh checks, header classification fixtures and GPC method 0-1 checks.
 - `tests/workbench/helper-port-drift.json`: refreshed reviewed helper drift record
   after the shared insertion shifted the diff alignment (`DqixTextureViewer.cs`
   now 6,012 differing lines in 267 hunks; only a shared brace line moved),

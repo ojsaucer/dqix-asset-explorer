@@ -138,6 +138,27 @@ try {
         Assert ("{0} nested NARC from bytes exports original as its display name {1}, not container.bin" -f $row.OriginalFilename, $childMember.Name) ($childContainer.Kind -eq 'NARC' -and (Test-Path -LiteralPath (Join-Path $childOrigOut ([string]$childMember.Name)) -PathType Leaf) -and -not (Test-Path -LiteralPath (Join-Path $childOrigOut 'container.bin')) -and (Sha256-File (Join-Path $childOrigOut ([string]$childMember.Name))) -eq (Sha256-Bytes $childMember.Data))
     }
 
+    # 2b. SniffKind prefixed-GPC1 detection accepts only GPC1 wrapper methods 0-1.
+    function New-Gpc1PrefixHead([int]$Method) {
+        $head = New-Object byte[] 16
+        $prefix = [uint32](((16 -shl 3) -bor $Method))
+        $head[0] = [byte]($prefix -band 0xFF)
+        $head[1] = [byte](($prefix -shr 8) -band 0xFF)
+        $head[2] = [byte](($prefix -shr 16) -band 0xFF)
+        $head[3] = [byte](($prefix -shr 24) -band 0xFF)
+        $offset = if ($Method -eq 0) { 4 } else { 5 }
+        $head[$offset] = [byte][char]'G'; $head[$offset + 1] = [byte][char]'P'
+        $head[$offset + 2] = [byte][char]'C'; $head[$offset + 3] = [byte][char]'1'
+        return ,$head
+    }
+    Assert 'SniffKind accepts a stored method-0 GPC1 prefix' ([DqixContainerReader]::SniffKind((New-Gpc1PrefixHead 0), 100) -eq 'prefixed-GPC1')
+    Assert 'SniffKind accepts a method-1 (LZ10) GPC1 prefix' ([DqixContainerReader]::SniffKind((New-Gpc1PrefixHead 1), 100) -eq 'prefixed-GPC1')
+    $methodRejected = $true
+    foreach ($method in @(2, 3, 4)) {
+        if ([DqixContainerReader]::SniffKind((New-Gpc1PrefixHead $method), 100) -ne '') { $methodRejected = $false }
+    }
+    Assert 'SniffKind rejects GPC methods 2-4 even when bytes 5-8 read GPC1' $methodRejected
+
     # 3. Packages panel scans the real workspace for prefixed GPC1 and opens both .gp1 files.
     $scanned = [DqixContainerReader]::ScanContainerFiles($Unpacked)
     $scanLinerKind = ''; $scanShipKind = ''
@@ -147,13 +168,38 @@ try {
         if ($leaf -ieq 'ev99_ship.gp1') { $scanShipKind = [string]$pair.Value }
     }
     Assert 'The workspace scan finds both .gp1 files as prefixed-GPC1' ($scanLinerKind -eq 'prefixed-GPC1' -and $scanShipKind -eq 'prefixed-GPC1')
+    Assert 'The header scan still lists the 5,928 real containers' ($scanned.Count -eq 5928)
 
     $cacheRoot = Join-Path $run 'scan-cache'; [void][IO.Directory]::CreateDirectory($cacheRoot)
     Copy-Item -LiteralPath $linerPath -Destination (Join-Path $cacheRoot 'first.gp1')
     $firstCacheScan = [DqixContainerReader]::ScanContainerFiles($cacheRoot)
     Copy-Item -LiteralPath $linerPath -Destination (Join-Path $cacheRoot 'second.gp1')
     $secondCacheScan = [DqixContainerReader]::ScanContainerFiles($cacheRoot)
-    Assert 'The workspace scan cache is reused for the same root: a file added after the first scan is not rescanned in this session' ($firstCacheScan.Count -eq 1 -and $secondCacheScan.Count -eq 1)
+    Assert 'The workspace scan cache refreshes when a file is added to the same root' ($firstCacheScan.Count -eq 1 -and $secondCacheScan.Count -eq 2)
+    [IO.File]::WriteAllBytes((Join-Path $cacheRoot 'second.gp1'), [Text.Encoding]::ASCII.GetBytes('NOT A GPC1 CONTAINER'))
+    [IO.File]::SetLastWriteTimeUtc((Join-Path $cacheRoot 'second.gp1'), [DateTime]::UtcNow.AddMinutes(5))
+    $thirdCacheScan = [DqixContainerReader]::ScanContainerFiles($cacheRoot)
+    Assert 'The workspace scan cache refreshes when a file is replaced with non-container bytes' ($thirdCacheScan.Count -eq 1)
+    Remove-Item -LiteralPath (Join-Path $cacheRoot 'first.gp1')
+    $fourthCacheScan = [DqixContainerReader]::ScanContainerFiles($cacheRoot)
+    Assert 'The workspace scan cache refreshes when a container file is removed' ($fourthCacheScan.Count -eq 0)
+
+    # 3b. Header checks reject wrong-extension files and classify by bytes, not the extension hint.
+    $pacPath = Join-Path $data 'ani\bg_btl3.pac'
+    $narcPath = Join-Path $data 'chara_sub\s224a.chr'
+    $wrongRoot = Join-Path $run 'wrong-ext'; [void][IO.Directory]::CreateDirectory($wrongRoot)
+    Copy-Item -LiteralPath $pacPath -Destination (Join-Path $wrongRoot 'masked.chr')
+    Copy-Item -LiteralPath $narcPath -Destination (Join-Path $wrongRoot 'renamed.pac')
+    Copy-Item -LiteralPath $linerPath -Destination (Join-Path $wrongRoot 'masked.gp2')
+    [IO.File]::WriteAllBytes((Join-Path $wrongRoot 'text.chr'), [Text.Encoding]::ASCII.GetBytes('NOT A CONTAINER FILE'))
+    [IO.File]::WriteAllBytes((Join-Path $wrongRoot 'text.narc'), [Text.Encoding]::ASCII.GetBytes('NOT A NARC FILE EITHER'))
+    $wrongScan = [DqixContainerReader]::ScanContainerFiles($wrongRoot)
+    $wrongKinds = @{}
+    foreach ($pair in $wrongScan) { $wrongKinds[[IO.Path]::GetFileName([string]$pair.Key)] = [string]$pair.Value }
+    Assert 'A real PAC named .chr is classified by its header as PAC, not NARC' ($wrongScan.Count -eq 3 -and $wrongKinds['masked.chr'] -eq 'PAC')
+    Assert 'A real NARC named .pac is classified by its header as NARC, not PAC' ($wrongKinds['renamed.pac'] -eq 'NARC')
+    Assert 'A real prefixed GPC1 named .gp2 is classified by its header as prefixed-GPC1' ($wrongKinds['masked.gp2'] -eq 'prefixed-GPC1')
+    Assert 'Non-container bytes under .chr and .narc are not listed by the scan' (-not $wrongKinds.ContainsKey('text.chr') -and -not $wrongKinds.ContainsKey('text.narc'))
 
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $panel = [DqixPackagePanel]::new($Unpacked)

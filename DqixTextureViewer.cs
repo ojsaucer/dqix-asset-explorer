@@ -6067,10 +6067,11 @@ public static class DqixContainerReader
             {
                 // The two real .gp1 rows are method 1 (LZ10) streams whose first literal run puts
                 // the inner GPC1 stamp at offset 5. Method 0 is a stored 4-byte length prefix with
-                // the inner GPC1 stamp at offset 4 (the synthetic packed.gp1 fixture).
+                // the inner GPC1 stamp at offset 4 (the synthetic packed.gp1 fixture). Methods 2-4
+                // are not GPC1 wrappers seen in the ROM, so do not detect them here.
                 if (method == 0 && head.Length >= 8 && Encoding.ASCII.GetString(head, 4, 4) == "GPC1")
                     return "prefixed-GPC1";
-                if (method >= 1 && method <= 4 && head.Length >= 9
+                if (method == 1 && head.Length >= 9
                     && head[5] == (byte)'G' && head[6] == (byte)'P' && head[7] == (byte)'C' && head[8] == (byte)'1')
                     return "prefixed-GPC1";
             }
@@ -6117,15 +6118,17 @@ public static class DqixContainerReader
             || kind == "CountOffset" || kind == "prefixed-GPC1";
     }
 
-    static byte[] ReadHead(string path, out long length)
+        static string SniffFile(FileInfo file)
     {
-        length = 0;
+        if (file == null) return String.Empty;
+        long length = 0;
+        byte[] head = null;
         try
         {
-            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.SequentialScan))
+            length = file.Length;
+            using (FileStream stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.None))
             {
-                length = stream.Length;
-                byte[] head = new byte[(int)Math.Min(160, stream.Length)];
+                head = new byte[(int)Math.Min(160, length)];
                 int read = 0;
                 while (read < head.Length)
                 {
@@ -6133,37 +6136,30 @@ public static class DqixContainerReader
                     if (got <= 0) break;
                     read += got;
                 }
-                if (read == head.Length) return head;
-                byte[] shorter = new byte[read];
-                Buffer.BlockCopy(head, 0, shorter, 0, read);
-                return shorter;
+                if (read < head.Length)
+                {
+                    byte[] shorter = new byte[read];
+                    Buffer.BlockCopy(head, 0, shorter, 0, read);
+                    head = shorter;
+                }
             }
         }
-        catch (IOException) { return null; }
-        catch (UnauthorizedAccessException) { return null; }
-        catch (ArgumentException) { return null; }
-        catch (NotSupportedException) { return null; }
+        catch (IOException) { return String.Empty; }
+        catch (UnauthorizedAccessException) { return String.Empty; }
+        catch (ArgumentException) { return String.Empty; }
+        catch (NotSupportedException) { return String.Empty; }
+        return SniffKindWithPath(file.FullName, head, length);
+    }
+
+    sealed class ScanCacheEntry
+    {
+        public List<KeyValuePair<string, string>> Files;
+        public string Fingerprint;
     }
 
     static readonly object scanCacheGate = new object();
-    static readonly Dictionary<string, List<KeyValuePair<string, string>>> scanCache =
-        new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
-
-    static string ExtensionKindHint(string path)
-    {
-        switch (Path.GetExtension(path).ToLowerInvariant())
-        {
-            case ".chr":
-            case ".ambl":
-            case ".amdj":
-            case ".mse":
-            case ".npc":
-            case ".nsarc":
-                return "NARC";
-            case ".gp2": return "GPC2";
-            default: return String.Empty;
-        }
-    }
+    static readonly Dictionary<string, ScanCacheEntry> scanCache =
+        new Dictionary<string, ScanCacheEntry>(StringComparer.OrdinalIgnoreCase);
 
     static bool IsContainerCandidateExtension(string path)
     {
@@ -6187,11 +6183,52 @@ public static class DqixContainerReader
         }
     }
 
-    // Lists candidate names from the directory index first and reads headers only for the ambiguous
-    // or rare extensions (.narc, .gp1, .gpc, .pac, .dat). The high-count ROM containers (.chr, .gp2,
-    // .ambl, .amdj, .mse, .npc, .nsarc) are classified by their known extension and validated when
-    // opened, so a cold workspace does not open every file just to fill the Packages list. The result
-    // is cached per root, so opening Packages or All Files again does not rescan.
+    // Enumerates candidate files with their size and last-write time, and folds both into an
+    // order-independent fingerprint. The directory listing already carries both values, so the
+    // fingerprint adds no file opens; it changes when a candidate file is added, removed, renamed,
+    // resized or written.
+    static List<FileInfo> EnumerateCandidates(string root, out string fingerprint)
+    {
+        List<FileInfo> candidates = new List<FileInfo>();
+        if (!Directory.Exists(root)) { fingerprint = "missing"; return candidates; }
+        fingerprint = "";
+        try
+        {
+            DirectoryInfo directory = new DirectoryInfo(root);
+            ulong combined = 0;
+            int count = 0;
+            foreach (FileInfo file in directory.EnumerateFiles("*", SearchOption.AllDirectories))
+            {
+                string normalized = file.FullName.Replace('\\', '/');
+                if (normalized.IndexOf("/.svn/", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                if (!IsContainerCandidateExtension(file.FullName)) continue;
+                candidates.Add(file);
+                string key = normalized.ToLowerInvariant() + "|"
+                    + file.Length.ToString(CultureInfo.InvariantCulture) + "|"
+                    + file.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture);
+                ulong hash = 14695981039346656037UL;
+                for (int i = 0; i < key.Length; i++)
+                {
+                    hash ^= key[i];
+                    hash *= 1099511628211UL;
+                }
+                combined ^= hash;
+                count++;
+            }
+            fingerprint = "present:" + count.ToString(CultureInfo.InvariantCulture) + ":"
+                + combined.ToString("x16", CultureInfo.InvariantCulture);
+        }
+        catch (IOException) { candidates.Clear(); fingerprint = ""; }
+        catch (UnauthorizedAccessException) { candidates.Clear(); fingerprint = ""; }
+        catch (ArgumentException) { candidates.Clear(); fingerprint = ""; }
+        catch (NotSupportedException) { candidates.Clear(); fingerprint = ""; }
+        return candidates;
+    }
+
+    // Reads every candidate header (in parallel, because a cold serial pass over thousands of
+    // files is slow) and classifies it by its own bytes, so an extension hint never misroutes a
+    // wrong-extension file. The scan result and its content fingerprint are cached per root; a
+    // cache hit refreshes when the root's candidate files are added, removed, resized or written.
     public static List<KeyValuePair<string, string>> ScanContainerFiles(string root)
     {
         List<KeyValuePair<string, string>> found = new List<KeyValuePair<string, string>>();
@@ -6201,31 +6238,43 @@ public static class DqixContainerReader
         catch (Exception) { return found; }
         lock (scanCacheGate)
         {
-            List<KeyValuePair<string, string>> cached;
-            if (scanCache.TryGetValue(full, out cached))
-                return new List<KeyValuePair<string, string>>(cached);
-            if (!Directory.Exists(full)) { scanCache[full] = found; return found; }
-            foreach (string path in Directory.EnumerateFiles(full, "*", SearchOption.AllDirectories))
+            string fingerprint;
+            List<FileInfo> candidates = EnumerateCandidates(full, out fingerprint);
+            ScanCacheEntry cached;
+            if (fingerprint.Length > 0 && scanCache.TryGetValue(full, out cached)
+                && String.Equals(cached.Fingerprint, fingerprint, StringComparison.Ordinal))
+                return new List<KeyValuePair<string, string>>(cached.Files);
+            string[] kinds = new string[candidates.Count];
+            if (candidates.Count >= 32)
             {
-                string normalized = path.Replace('\\', '/');
-                if (normalized.IndexOf("/.svn/", StringComparison.OrdinalIgnoreCase) >= 0) continue;
-                if (!IsContainerCandidateExtension(path)) continue;
-                string kind = ExtensionKindHint(path);
-                if (String.IsNullOrEmpty(kind))
+                System.Threading.Tasks.ParallelOptions options = new System.Threading.Tasks.ParallelOptions();
+                options.MaxDegreeOfParallelism = 8;
+                System.Threading.Tasks.Parallel.For(0, candidates.Count, options, delegate(int i)
                 {
-                    long length;
-                    byte[] head = ReadHead(path, out length);
-                    if (head == null) continue;
-                    kind = SniffKindWithPath(path, head, length);
-                }
+                    kinds[i] = SniffFile(candidates[i]);
+                });
+            }
+            else
+            {
+                for (int i = 0; i < candidates.Count; i++) kinds[i] = SniffFile(candidates[i]);
+            }
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                string kind = kinds[i];
                 if (!IsSupportedKind(kind)) continue;
-                found.Add(new KeyValuePair<string, string>(path, kind));
+                found.Add(new KeyValuePair<string, string>(candidates[i].FullName, kind));
             }
             found.Sort(delegate(KeyValuePair<string, string> left, KeyValuePair<string, string> right)
             {
                 return StringComparer.OrdinalIgnoreCase.Compare(left.Key, right.Key);
             });
-            scanCache[full] = found;
+            if (fingerprint.Length > 0)
+            {
+                ScanCacheEntry entry = new ScanCacheEntry();
+                entry.Files = found;
+                entry.Fingerprint = fingerprint;
+                scanCache[full] = entry;
+            }
             return new List<KeyValuePair<string, string>>(found);
         }
     }
