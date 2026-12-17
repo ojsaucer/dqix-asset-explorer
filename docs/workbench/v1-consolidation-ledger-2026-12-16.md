@@ -1138,3 +1138,286 @@ move, no deletions and no GUI screen viewed.
 - C: free space **8.6 GB (99% used)** after build/test artifacts; no workspace,
   run, source or artifact data was deleted. Watch C: free space.
 - Final-head pipeline result is recorded in the final report.
+
+## 18. Branch consolidation, fresh portable exe and section 2b headless acceptance (2026-12-16/17)
+
+Housekeeping round from canonical head
+`8250392e5471a4e094916f3916008d5e9461b97a`: consolidate remote branches to
+the four-branch scheme, build one fresh portable exe from `8250392`, and run
+the section 2b headless acceptance checks. Feature freeze kept: no feature
+changes, no tag move, no `accept:release`, and no exe build beyond the one
+fresh portable exe.
+
+### 18.1 Branch scheme and remote consolidation
+
+Active branch scheme for later rounds (exactly four branches on both
+`gitlab-dqix` and `origin`):
+
+| Branch | Role |
+| --- | --- |
+| `release/v1.0-integration` | Canonical integration branch |
+| `work/agent1` | Agent 1: All Files, Inventory & Routing |
+| `work/agent2` | Agent 2: Viewer Completeness & Export |
+| `work/agent4` | Agent 4: Windows UX and QA acceptance |
+
+Later rounds branch from and merge into these three work branches; no other
+long-lived branches remain on either remote. At consolidation all four pointed
+at `8250392e5471a4e094916f3916008d5e9461b97a`. This ledger commit is docs only
+on top of `8250392`, and all four branches were fast-forwarded together to it;
+the exact head SHA is recorded in the final report.
+
+Archived remote branches: **77 non-active branches** were archived as
+lightweight tags on `gitlab-dqix` at each branch's tip, verified with
+`git ls-remote --tags gitlab-dqix 'refs/tags/archive/*'`, then deleted on both
+`gitlab-dqix` and `origin`. A branch already named `archive/*` (22 branches)
+uses the tag `archive/archive/<name>` to avoid a collision. No unmerged and
+untagged tip was deleted.
+
+`master` handling: the `origin` `master` tip `c2994dc2b7262cf02aee712549aeff2fa0b95733`
+(unmerged into `8250392`) is archived as tag `archive/master`; the GitLab
+`master` tip `715a28a0d5054f79fee1bff960e66ba3cf37ff9b` was already merged into
+`8250392`. The default branch on both remotes was changed to
+`release/v1.0-integration` so `master` could be deleted; GitLab `master`
+protection was removed only for `master`, and `release/*` protection was not
+touched. `master` is deleted on both remotes.
+
+Tag `v1.0.0` is unchanged: annotated tag `5d066a8144dfde4c085ac173e90e0572f12a9881`
+to commit `300922a95bf6c06fef98cc9d18eb8633ba53775c`. Final remote check:
+`gitlab-dqix` and `origin` each have exactly four heads at the same SHA,
+`gitlab-dqix` has 77 `archive/*` tags, and both remotes default to
+`release/v1.0-integration`.
+
+Archived branch names (77; each archived as `archive/<name>`, or
+`archive/archive/<name>` for the 22 `archive/*` branches):
+`a2/all-files-resource-contract-2026-12-15`,
+`a2/inventory-reconciliation-2026-12-15`, `a2/map-links-2026-12-16`,
+`a3/all-files-acceptance-2026-12-15`, `archive/initial-root-5e36378`,
+`archive/stash-csharp-migration-2026-12-10-0403`,
+`archive/stash-csharp-migration-2026-12-10-0403b`,
+`archive/stash-csharp-migration-2026-12-10-0404`,
+`archive/stash-csharp-migration-2026-12-11-0417`,
+`archive/stash-csharp-migration-2026-12-11-0432`,
+`archive/stash-csharp-migration-2026-12-11-0432-full`,
+`archive/stash-csharp-migration-2026-12-11-1116`,
+`archive/stash-master-2026-10-16-1536`, `archive/stash-master-2026-10-18-0150`,
+`archive/stash-master-2026-10-18-0317`, `archive/stash-master-2026-10-18-0449`,
+`archive/stash-master-2026-10-18-0454`, `archive/stash-master-2026-10-18-1815`,
+`archive/stash-release-v1.0-integration-2026-12-12-0339`,
+`archive/stash-v1-03-census-2026-12-12-0318`,
+`archive/superseded-a1-integration-bb0981b`,
+`archive/superseded-csharp-migration-184b992`,
+`archive/superseded-csharp-migration-1d35571`,
+`archive/superseded-csharp-migration-5cf3109`,
+`archive/superseded-csharp-migration-5daf032`,
+`archive/superseded-master-c518634`, `checkpoint/root-uncommitted-2026-12-13`,
+`checkpoint/v1-07-audio-2026-12-13`, `chore/remove-powershell-dependency`,
+`feat/all-files-universal-access`, `fix/movies-export-colour-scale`, `master`,
+`perf/gate-speed-and-load-metrics-2026-12-15`, `phase0/a2-evidence`,
+`phase0/a2-model-line`, `qa/v1-acceptance-2026-12-15`,
+`qa/v1-acceptance-2026-12-16`, `v1/01-infrastructure`, `v1/03-census`,
+`v1/04-qa`, `v1/04-shell`, `v1/05-allfiles-batch-fixes`, `v1/06-desktop`,
+`v1/07-allfiles-default-viewer-link`, `v1/08-viewer-coverage-audit`,
+`v1/09-pipeline-speed`, `v1/10-viewer-frame-previews`,
+`v1/11-allfiles-routing-gaps`, `v1/12-gate-suite-speed`,
+`v1/13-gate-top-suites`, `v1/14-script-viewer`, `v1/14-viewer-gap-closeout`,
+`v1/15-battle-action-viewer`, `v1/15-qa-viewer-checks`,
+`v1/16-event-script-viewer`, `v1/16-qa-realdata-viewer-proof`,
+`v1/16-viewer-wiring`, `v1/17-a3-a4-consolidation`,
+`v1/17-allfiles-routing-audit`, `v1/17-viewer-export-audit`,
+`v1/18-ci-reliability-and-speedup`, `v1/18-ux-audit-and-acceptance-ready`,
+`v1/18-viewer-export-closeout`, `v1/19-acceptance-readiness`,
+`v1/19-allfiles-association-fixes`, `v1/19-export-full-row-verification`,
+`v1/20-export-gap-closure`, `v1/20-host-battle-and-event-viewers`,
+`v1/20-navigation-checkpoint-diag`, `v1/21-export-defects-and-next-family`,
+`v1/21-no-panel-evidence-audit`, `v1/21-textures-first-render-fix`,
+`v1/22-export-refusal-review-and-gate-evidence`,
+`v1/22-navigation-gate-evidence`, `v1/23-navigation-defect-fixes`,
+`v1/23-texture-export-manifest-and-limits`,
+`v1/24-typed-export-and-gap-verdicts`.
+
+### 18.2 Fresh portable exe
+
+One fresh portable exe was built from clean `8250392` with pinned SDK
+`10.0.405` through `Publish-DqixSingleFile.ps1`. Direct publish does not write
+`artifact.json`, so the package-stage receipt was written to `dist/artifact.json`
+and `ci/Save-DqixArtifact.ps1` copied it (PASS).
+
+| Field | Value |
+| --- | --- |
+| Path | `C:\ci\artifacts\DQIXAssetExplorer-8250392e5471.exe` |
+| Bytes | 299,991,894 |
+| SHA-256 | `710d0276ed50619cad01ad95007b389984b834880a36b4cf67445c7c5112537e` |
+| Version | `DQIX Asset Explorer 1.0.0+8250392e5471.8250392e5471a4e094916f3916008d5e9461b97a` |
+
+No other exe was built; the exe remained unchanged at the end of the run.
+
+### 18.3 Section 2b headless acceptance
+
+Fresh root: `J:\DQIX\acceptance-8250392-01`. Preparation completed with
+`Complete: True`, 12 executed stages, validated checkpoint with 16,026 assets /
+21,042 occurrences, inventory 104,031 entries, data fingerprint
+`b6c83585cb7aa38c95dab9ebfd6ee27a84b200efff557386b65a3f3de55f47b6`, and no
+`INCOMPLETE.txt`. Prepare took about 25 minutes.
+
+The original `tests/workbench/Invoke-DqixAcceptance.ps1` passed A4-01, A4-29,
+A4-03 and A4-22, then exited **127** after preparation and before writing
+`evidence\headless-results.tsv`. The exit 127 cause was not confirmed. The
+prepared root was verified valid, and the remaining checks were run directly
+against it with a temporary continuation script; results are in
+`evidence\headless-results-continued.tsv` (7 PASS / 2 FAIL of 9):
+
+| Check | Result | Detail |
+| --- | --- | --- |
+| A4-35 | PASS | 12 executed stages, 1 build, validated checkpoint 16,026/21,042, inventory present |
+| A4-30 | PASS | Pinned apicula and ffmpeg hashes; 3 contract files, 9 code files |
+| A4-04 | PASS (headless part) | ValidateOnly exit 0 in 40.5 s, `startup ok (Ready)`; visual part manual |
+| A4-32 | PASS | ValidateOnly exit 0; SelfCheck exit 0, 23 sections |
+| A4-36a | PASS | PerformanceProbe 26.4 s, ConverterProbe 0.8 s, both exit 0 |
+| A4-36b | FAIL as written | Checklist script omits `-Workspace`; exit 1, 0.2 s, `No workspace was chosen...` |
+| A4-36c | FAIL as written | Checklist script omits `-Workspace`; exit 1, 0.2 s, `No workspace was chosen...` |
+| A4-02 | PASS (headless part) | App folder holds only `DQIXAssetExplorer.exe`; visible-window check manual |
+| A4-38 | PASS | Exe, ROM and accepted checkpoint hashes unchanged; 0 DQIX processes |
+
+The A4-36b/A4-36c failures are a checklist defect, not a product defect: a
+single-file bundle requires `-Workspace`. Reruns with corrected arguments
+passed:
+
+- **A4-36b MovieBatch PASS**: `-MovieBatch -Workspace <ws> -Build <build> -Out <out> -RomPath <rom>`,
+exit 0, 6 of 6 MP4 files, all six reference SHA-256 hashes matched, staging
+leftovers 0. Log: `evidence\movie-batch-workspace.out.txt`.
+- **A4-36c MoviePlay PASS**: `-MoviePlay "<movie>" -Workspace <ws> -Out <out>`,
+exit 0, declared frames 1196, frames shown 1196, declared rate 12 fps, player
+rate 12 fps, play seconds 102.929, player picture 6,017 bytes. Log:
+`evidence\movie-play-workspace2.out.txt`. Argument order matters: `-MoviePlay`
+takes the movie path as its immediate value, so `-Workspace` must come after
+the movie path (or after `-Out`); putting `-Workspace` first makes `-MoviePlay`
+read no value and the app opens its main window.
+
+A4-28 limitation: the watched Desktop/Documents/LocalAppData/TEMP recently
+changed DQIX names were operator/other-agent files (`dqix-cleanup-agent3`,
+`dqix-cleanup-agent3b`, `gitlab-dqix-heads-now.txt`, `dqix-version-*.txt`, and
+`dqix-release-out`), not app-created files. The A4-28 snapshot was therefore
+not cleanly verified in this round.
+
+On-screen phase (checklist section 2b step 4, only after the headless script
+exits 0) did not run: section 4 walk items 1-7 (A4-02, A4-05..A4-21,
+A4-23..A4-28, A4-31, A4-37 and screen parts of A4-38), A4-03 windowed
+dialog, A4-24 protected-destination attempts, and A4-23 export walk remain
+waits for Jay's screen.
+
+### 18.4 Checks on the ledger change
+
+- `ci/Run-DqixPipeline.ps1 -Stage docs`: PASS (tracked markdown files present
+  and non-empty).
+- `git diff --check`: clean.
+- Active branch heads and archive tags rechecked on both remotes after push;
+  `v1.0.0` unchanged.
+- C: free space after this work: **92 GB free (81% used)**; J: 105 GB free
+  (95% used). Cleanup agent space recovery was not repeated here.
+
+### 18.5 Local cleanup list (not deleted; for cleanup agent)
+
+Local branches (81 total including `release/v1.0-integration`; the 80 below
+are cleanup candidates, plus the local checkout branch itself stays):
+`a2/all-files-resource-contract-2026-12-15`,
+`a2/inventory-reconciliation-2026-12-15`, `a2/map-links-2026-12-16`,
+`a3/all-files-acceptance-2026-12-15`, `archive/initial-root-5e36378`,
+`archive/stash-csharp-migration-2026-12-10-0403`,
+`archive/stash-csharp-migration-2026-12-10-0403b`,
+`archive/stash-csharp-migration-2026-12-10-0404`,
+`archive/stash-csharp-migration-2026-12-11-0417`,
+`archive/stash-csharp-migration-2026-12-11-0432`,
+`archive/stash-csharp-migration-2026-12-11-0432-full`,
+`archive/stash-csharp-migration-2026-12-11-1116`,
+`archive/stash-master-2026-10-16-1536`, `archive/stash-master-2026-10-18-0150`,
+`archive/stash-master-2026-10-18-0317`, `archive/stash-master-2026-10-18-0449`,
+`archive/stash-master-2026-10-18-0454`, `archive/stash-master-2026-10-18-1815`,
+`archive/stash-release-v1.0-integration-2026-12-12-0339`,
+`archive/stash-v1-03-census-2026-12-12-0318`,
+`archive/superseded-a1-integration-bb0981b`,
+`archive/superseded-csharp-migration-184b992`,
+`archive/superseded-csharp-migration-1d35571`,
+`archive/superseded-csharp-migration-5cf3109`,
+`archive/superseded-csharp-migration-5daf032`,
+`archive/superseded-master-c518634`, `checkpoint/root-uncommitted-2026-12-13`,
+`checkpoint/v1-07-audio-2026-12-13`, `docs/current-docs-2026-12-15`,
+`feat/all-files-universal-access`, `feat/fonts-symbols`,
+`fix/area-model-manifest-auto`, `fix/bundled-apicula-toolpath`,
+`fix/map-area-3d-selector`, `fix/map-area-manifest-message`,
+`perf/gate-speed-and-load-metrics-2026-12-15`, `phase0/a2-model-line`,
+`qa/v1-acceptance-2026-12-15`, `qa/v1-acceptance-2026-12-16`,
+`v1/01-infrastructure`, `v1/03-census`, `v1/04-qa`, `v1/04-shell`,
+`v1/05-allfiles-batch-fixes`, `v1/06-desktop`,
+`v1/07-allfiles-default-viewer-link`, `v1/08-viewer-coverage-audit`,
+`v1/09-pipeline-speed`, `v1/10-viewer-frame-previews`,
+`v1/11-allfiles-routing-gaps`, `v1/12-gate-suite-speed`,
+`v1/13-gate-top-suites`, `v1/14-script-viewer`, `v1/14-viewer-gap-closeout`,
+`v1/15-battle-action-viewer`, `v1/15-qa-viewer-checks`,
+`v1/16-event-script-viewer`, `v1/16-qa-realdata-viewer-proof`,
+`v1/16-viewer-wiring`, `v1/17-a3-a4-consolidation`,
+`v1/17-allfiles-routing-audit`, `v1/17-viewer-export-audit`,
+`v1/18-ci-reliability-and-speedup`, `v1/18-ux-audit-and-acceptance-ready`,
+`v1/18-viewer-export-closeout`, `v1/19-acceptance-readiness`,
+`v1/19-allfiles-association-fixes`, `v1/19-export-full-row-verification`,
+`v1/20-export-gap-closure`, `v1/20-host-battle-and-event-viewers`,
+`v1/20-navigation-checkpoint-diag`, `v1/21-export-defects-and-next-family`,
+`v1/21-no-panel-evidence-audit`, `v1/21-textures-first-render-fix`,
+`v1/22-export-refusal-review-and-gate-evidence`,
+`v1/22-navigation-gate-evidence`, `v1/23-navigation-defect-fixes`,
+`v1/23-texture-export-manifest-and-limits`,
+`v1/24-typed-export-and-gap-verdicts`, `v1/agent1-accounting-2026-12-15`.
+
+Local worktrees (39): `C:/Users/johnn/Desktop/dqix`,
+`C:/Users/johnn/.local/share/opencode/worktree/bc4179/phase1-f02`,
+`C:/Users/johnn/.local/share/opencode/worktree/bc4179/phase1-pc`,
+`C:/Users/johnn/.local/share/opencode/worktree/bc4179/phase1-sd`,
+`C:/Users/johnn/Desktop/dqix-wt/a1-release`,
+`C:/Users/johnn/Desktop/dqix-wt/a2-contract`,
+`C:/Users/johnn/Desktop/dqix-wt/a2-gate`,
+`C:/Users/johnn/Desktop/dqix-wt/a2-map-links`,
+`C:/Users/johnn/Desktop/dqix-wt/a2-reconcile`,
+`C:/Users/johnn/Desktop/dqix-wt/a3-allfiles`,
+`C:/Users/johnn/Desktop/dqix-wt/agent4-qa`,
+`C:/Users/johnn/Desktop/dqix-wt/area-manifest-auto`,
+`C:/Users/johnn/Desktop/dqix-wt/map-area-3d-selector`,
+`C:/Users/johnn/Desktop/dqix-wt/map-area-auto-fix`,
+`C:/Users/johnn/Desktop/dqix-wt/phase0-a2`,
+`C:/Users/johnn/Desktop/dqix-wt/rel`,
+`C:/Users/johnn/Desktop/dqix-wt/v1-01`,
+`C:/Users/johnn/Desktop/dqix-wt/v1-03`,
+`C:/Users/johnn/Desktop/dqix-wt/v1-04`,
+`C:/Users/johnn/Desktop/dqix-wt/v1-05`,
+`C:/Users/johnn/Desktop/dqix-wt/v1-07`,
+`C:/Users/johnn/Desktop/dqix-wt/v1-08`,
+`C:/Users/johnn/Desktop/dqix-wt/v1-09-pipeline-speed`,
+`C:/Users/johnn/Desktop/dqix-wt/v1-10`,
+`C:/Users/johnn/Desktop/dqix-wt/v1-12-gate-suite-speed`,
+`C:/Users/johnn/Desktop/dqix-wt/v1-13-gate-top-suites`,
+`C:/Users/johnn/Desktop/dqix-wt/v1-14`,
+`C:/Users/johnn/Desktop/dqix-wt/v1-15-qa-viewer-checks`,
+`C:/Users/johnn/Desktop/dqix-wt/v1-16-qa-realdata-viewer-proof`,
+`C:/Users/johnn/Desktop/dqix-wt/v1-17-a3-a4-consolidation`,
+`C:/Users/johnn/Desktop/dqix-wt/v1-18`,
+`C:/Users/johnn/Desktop/dqix-wt/v1-18-ci-reliability-and-speedup`,
+`C:/Users/johnn/Desktop/dqix-wt/v1-18-ux-audit-and-acceptance-ready`,
+`C:/Users/johnn/Desktop/dqix-wt/v1-19-acceptance-readiness`,
+`C:/Users/johnn/Desktop/dqix-wt/v1-20-navigation-checkpoint-diag`,
+`C:/Users/johnn/Desktop/dqix-wt/v1-21-textures-first-render-fix`,
+`C:/Users/johnn/Desktop/dqix-wt-canonical`,
+`C:/Users/johnn/Desktop/dqix-wt-qa2`, `J:/a3-wt-fonts`.
+
+### 18.6 Open items
+
+- Update the section 2b headless script: add `-Workspace <folder>` to the
+  MovieBatch and MoviePlay calls, and put `-MoviePlay <movie>` first so the
+  movie path binds before `-Workspace`. The commands fail as written on a
+  single-file bundle; both pass with corrected arguments.
+- The original headless script exit 127 after preparation is unexplained; the
+  prepared root itself validated cleanly.
+- A4-28 snapshot was not cleanly verified because other agents created DQIX
+  names in the watched folders during the run.
+- On-screen acceptance step 4 (A4 screen items, windowed refusal, protected
+  destinations, export walk) was not started; it waits for Jay's screen after
+  a clean headless exit 0.
+- Cleanup agent still owns local branch/worktree deletion from section 18.5;
+  no local branch or worktree was deleted by this round.
