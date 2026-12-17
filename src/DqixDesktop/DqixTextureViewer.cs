@@ -1862,6 +1862,12 @@ public sealed class DqixTextureViewer : Form
     public DqixScriptPreviewPanel ScriptPreviewPanel { get; private set; }
     public DqixEventScriptPreviewPanel EventScriptPanel { get; private set; }
     public DqixBattleActionPreviewPanel BattleActionPanel { get; private set; }
+    public DqixNatPreviewPanel NatPreviewPanel { get; private set; }
+    public DqixBeffPreviewPanel BeffPreviewPanel { get; private set; }
+    public DqixSoundDefinesPreviewPanel SoundDefinesPreviewPanel { get; private set; }
+    public DqixScriptDatPreviewPanel ScriptDatPreviewPanel { get; private set; }
+    public DqixScreenLayerPreviewPanel ScreenLayerPreviewPanel { get; private set; }
+    public DqixLooseBinPreviewPanel LooseBinPreviewPanel { get; private set; }
     public DqixEventScriptPreview LastEventScriptPreview { get; private set; }
     public DqixBattleActionPreview LastBattleActionPreview { get; private set; }
     private bool gameplayRequested, gameplayReloadPending;
@@ -2629,6 +2635,12 @@ public sealed class DqixTextureViewer : Form
         if (route.Viewer == "Scripts") return OpenScriptRow(row, display);
         if (route.Viewer == "Event scripts") return OpenEventScriptRow(row, display);
         if (route.Viewer == "Battle actions") return OpenBattleActionRow(row, display);
+        if (route.Viewer == "Data tables") return OpenDataTableRow(row, display);
+        if (route.Viewer == "Effect tables") return OpenEffectTableRow(row, display);
+        if (route.Viewer == "Sound defines") return OpenSoundDefinesRow(row, display);
+        if (route.Viewer == "Script DAT") return OpenScriptDatRow(row, display);
+        if (route.Viewer == "Screen layers") return OpenScreenLayerRow(row, display);
+        if (route.Viewer == "Loose BIN") return OpenLooseBinRow(row, display);
         if (library.ModelOptions == null || String.IsNullOrEmpty(library.ModelOptions.Workspace)) return "No prepared workspace is attached.";
         if (AllFilesBrowser == null) return "The All Files page is not ready.";
         string directory = StageExternalMember(library);
@@ -3072,6 +3084,177 @@ public sealed class DqixTextureViewer : Form
             tabs.TabPages.Add(battleTab);
             theme.Apply(battleTab);
         }
+    }
+
+    private void EnsureReportPanels()
+    {
+        if (NatPreviewPanel != null && BeffPreviewPanel != null && SoundDefinesPreviewPanel != null
+            && ScriptDatPreviewPanel != null && ScreenLayerPreviewPanel != null && LooseBinPreviewPanel != null) return;
+        TabControl tabs = (TabControl)Controls.Find("InspectorTabs", true)[0];
+        if (NatPreviewPanel == null)
+        {
+            NatPreviewPanel = new DqixNatPreviewPanel { Dock = DockStyle.Fill, Name = "NatPreviewPanel" };
+            TabPage tab = new TabPage("Data tables") { Name = "DataTableTab" };
+            tab.Controls.Add(NatPreviewPanel);
+            tabs.TabPages.Add(tab);
+            theme.Apply(tab);
+        }
+        if (BeffPreviewPanel == null)
+        {
+            BeffPreviewPanel = new DqixBeffPreviewPanel { Dock = DockStyle.Fill, Name = "BeffPreviewPanel" };
+            TabPage tab = new TabPage("Effect tables") { Name = "EffectTableTab" };
+            tab.Controls.Add(BeffPreviewPanel);
+            tabs.TabPages.Add(tab);
+            theme.Apply(tab);
+        }
+        if (SoundDefinesPreviewPanel == null)
+        {
+            SoundDefinesPreviewPanel = new DqixSoundDefinesPreviewPanel { Dock = DockStyle.Fill, Name = "SoundDefinesPreviewPanel" };
+            TabPage tab = new TabPage("Sound defines") { Name = "SoundDefinesTab" };
+            tab.Controls.Add(SoundDefinesPreviewPanel);
+            tabs.TabPages.Add(tab);
+            theme.Apply(tab);
+        }
+        if (ScriptDatPreviewPanel == null)
+        {
+            ScriptDatPreviewPanel = new DqixScriptDatPreviewPanel { Dock = DockStyle.Fill, Name = "ScriptDatPreviewPanel" };
+            TabPage tab = new TabPage("Script DAT") { Name = "ScriptDatTab" };
+            tab.Controls.Add(ScriptDatPreviewPanel);
+            tabs.TabPages.Add(tab);
+            theme.Apply(tab);
+        }
+        if (ScreenLayerPreviewPanel == null)
+        {
+            ScreenLayerPreviewPanel = new DqixScreenLayerPreviewPanel { Dock = DockStyle.Fill, Name = "ScreenLayerPreviewPanel" };
+            TabPage tab = new TabPage("Screen layers") { Name = "ScreenLayerTab" };
+            tab.Controls.Add(ScreenLayerPreviewPanel);
+            tabs.TabPages.Add(tab);
+            theme.Apply(tab);
+        }
+        if (LooseBinPreviewPanel == null)
+        {
+            LooseBinPreviewPanel = new DqixLooseBinPreviewPanel { Dock = DockStyle.Fill, Name = "LooseBinPreviewPanel" };
+            TabPage tab = new TabPage("Loose BIN") { Name = "LooseBinTab" };
+            tab.Controls.Add(LooseBinPreviewPanel);
+            tabs.TabPages.Add(tab);
+            theme.Apply(tab);
+        }
+    }
+
+    // Splits an inventory archive member path into the top-level archive and the member path
+    // inside it, so nested members keep their `!`/`/` form for the panel member lookup.
+    static bool TryRowArchiveMember(DqixInventoryRow row, out string archiveRelative, out string memberPath)
+    {
+        archiveRelative = ""; memberPath = "";
+        string path = (row == null ? "" : row.OriginalPath ?? "").Replace('\\', '/');
+        int bang = path.IndexOf('!');
+        if (bang > 0)
+        {
+            archiveRelative = path.Substring(0, bang);
+            memberPath = path.Substring(bang + 1);
+            return true;
+        }
+        return false;
+    }
+
+    string OpenTablePanelRow(DqixInventoryRow row, string display, string label, string tabName,
+        Func<string, string, string> showMember, Func<byte[], string, string> showBytes)
+    {
+        string workspace = library.ModelOptions == null ? null : library.ModelOptions.Workspace;
+        if (String.IsNullOrEmpty(workspace)) return label + ": no prepared workspace is attached.";
+        EnsureReportPanels();
+        string directory = null;
+        try
+        {
+            string archiveRelative, memberPath;
+            string message;
+            if (TryRowArchiveMember(row, out archiveRelative, out memberPath))
+            {
+                string archivePath = WorkspaceArchivePath(workspace, archiveRelative);
+                if (!String.IsNullOrEmpty(archivePath)) message = showMember(archivePath, memberPath);
+                else message = showStagedRow(row, display, label, showBytes, ref directory);
+            }
+            else
+            {
+                string loosePath = WorkspaceLoosePath(workspace, row);
+                if (!String.IsNullOrEmpty(loosePath)) message = showBytes(File.ReadAllBytes(loosePath), display);
+                else message = showStagedRow(row, display, label, showBytes, ref directory);
+            }
+            TabControl tabs = (TabControl)Controls.Find("InspectorTabs", true)[0];
+            if (tabs != null && tabs.TabPages[tabName] != null) tabs.SelectedTab = tabs.TabPages[tabName];
+            UpdateShellPanelControls();
+            status.Text = message;
+            return message;
+        }
+        catch (Exception error)
+        {
+            string message = label + ": " + display + " refused: " + error.Message;
+            status.Text = message;
+            return message;
+        }
+        finally { if (directory != null) ReleaseStage(directory); }
+    }
+
+    string showStagedRow(DqixInventoryRow row, string display, string label, Func<byte[], string, string> showBytes, ref string directory)
+    {
+        if (AllFilesBrowser == null) return label + ": the All Files page is not ready.";
+        directory = StageExternalMember(library);
+        string file = AllFilesBrowser.MaterializeRow(row, directory);
+        return showBytes(File.ReadAllBytes(file), display);
+    }
+
+    string OpenDataTableRow(DqixInventoryRow row, string display)
+    {
+        return OpenTablePanelRow(row, display, "Data tables", "DataTableTab",
+            delegate(string archive, string member)
+            { DqixNatPreview preview = NatPreviewPanel.ShowMember(archive, member); return "Data tables: " + preview.Describe(); },
+            delegate(byte[] bytes, string name)
+            { DqixNatPreview preview = NatPreviewPanel.ShowNat(bytes, name); return "Data tables: " + preview.Describe(); });
+    }
+
+    string OpenEffectTableRow(DqixInventoryRow row, string display)
+    {
+        return OpenTablePanelRow(row, display, "Effect tables", "EffectTableTab",
+            delegate(string archive, string member)
+            { DqixBeffPreview preview = BeffPreviewPanel.ShowMember(archive, member); return "Effect tables: " + preview.Describe(); },
+            delegate(byte[] bytes, string name)
+            { DqixBeffPreview preview = BeffPreviewPanel.ShowBeff(bytes, name); return "Effect tables: " + preview.Describe(); });
+    }
+
+    string OpenSoundDefinesRow(DqixInventoryRow row, string display)
+    {
+        return OpenTablePanelRow(row, display, "Sound defines", "SoundDefinesTab",
+            delegate(string archive, string member)
+            { DqixSoundDefinesPreview preview = SoundDefinesPreviewPanel.ShowMember(archive, member); return "Sound defines: " + preview.Describe(); },
+            delegate(byte[] bytes, string name)
+            { DqixSoundDefinesPreview preview = SoundDefinesPreviewPanel.ShowSoundDefines(bytes, name); return "Sound defines: " + preview.Describe(); });
+    }
+
+    string OpenScriptDatRow(DqixInventoryRow row, string display)
+    {
+        return OpenTablePanelRow(row, display, "Script DAT", "ScriptDatTab",
+            delegate(string archive, string member)
+            { DqixScriptDatPreview preview = ScriptDatPreviewPanel.ShowMember(archive, member); return "Script DAT: " + preview.Describe(); },
+            delegate(byte[] bytes, string name)
+            { DqixScriptDatPreview preview = ScriptDatPreviewPanel.ShowDat(bytes, name); return "Script DAT: " + preview.Describe(); });
+    }
+
+    string OpenScreenLayerRow(DqixInventoryRow row, string display)
+    {
+        return OpenTablePanelRow(row, display, "Screen layers", "ScreenLayerTab",
+            delegate(string archive, string member)
+            { DqixScreenLayerPreview preview = ScreenLayerPreviewPanel.ShowMember(archive, member); return "Screen layers: " + preview.Describe(); },
+            delegate(byte[] bytes, string name)
+            { DqixScreenLayerPreview preview = ScreenLayerPreviewPanel.ShowLayers(bytes, name); return "Screen layers: " + preview.Describe(); });
+    }
+
+    string OpenLooseBinRow(DqixInventoryRow row, string display)
+    {
+        return OpenTablePanelRow(row, display, "Loose BIN", "LooseBinTab",
+            delegate(string archive, string member)
+            { DqixLooseBinPreview preview = LooseBinPreviewPanel.ShowMember(archive, member); return preview.Describe(); },
+            delegate(byte[] bytes, string name)
+            { DqixLooseBinPreview preview = LooseBinPreviewPanel.ShowBin(bytes, name); return preview.Describe(); });
     }
 
     static string RowContainerPath(DqixInventoryRow row)
