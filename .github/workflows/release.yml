@@ -18,7 +18,7 @@ on:
         default: ''
   push:
     tags:
-      - 'v1.0.0-*'
+      - 'v0.8-*'
 
 permissions:
   contents: write
@@ -161,7 +161,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $meta = @(Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'release-meta.txt'))
           $sha = $meta[0]; $short = $meta[1]; $version = $meta[2]; $hash = $meta[3]; $asset = $meta[4]
-          $tag = 'v1.0.0-' + $short
+          $tag = 'v0.8-' + $short
           $gitlab = ([string]$env:GITLAB_SHA256).Trim()
           $compare = if ($gitlab) { $gitlab } else { 'not recorded for this commit' }
           $notes = @(

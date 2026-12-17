@@ -1,7 +1,7 @@
-# Backlog, V1.0 integration
+# Backlog, V0.8
 
 The one backlog for the release branch. An item leaves this file when a commit and a check close it.
-`docs/workbench/post-release-backlog.md` is a different list: it holds work that is out of V1.0 scope.
+`docs/workbench/post-release-backlog.md` is a different list: it holds work that is out of V0.8 scope.
 `docs/release/STATUS.md` keeps the current facts; this file keeps the open work.
 
 Owner key: A1 integration, A2 readers, A3 window, A4 QA.

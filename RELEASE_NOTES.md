@@ -1,4 +1,4 @@
-# Dragon Quest IX Asset Explorer V1.0
+# Dragon Quest IX Asset Explorer V0.8
 
 > Current status (2026-12-15): latest artifact head `44ad09b`, pipeline
 > `3203959894`, artifact `C:\ci\artifacts\DQIXAssetExplorer-44ad09b6033a.exe`
@@ -21,7 +21,7 @@ You can open packages, models, textures, animation clips, audio, text tables, mo
 archives. For a family the tool does not understand, it still shows the size and the first four
 bytes, and it can copy the file out unchanged.
 
-V1.0 is a browsing tool, not a game. It has no runtime, no engine and no ROM patching. Editing game
+V0.8 is a browsing tool, not a game. It has no runtime, no engine and no ROM patching. Editing game
 data is out of scope.
 
 ## Prerequisites

@@ -55,7 +55,7 @@ Commit `6ed0f54` adds these fields to stage receipts and the preparation run/ide
 
 | Field | Where | Meaning |
 |---|---|---|
-| `PreparationVersion` | Every newly written stage receipt; `preparation-run.json`; `preparation-identity.json` | `AssemblyInformationalVersionAttribute` of the running build, for example `1.0.0+<commit>.<full commit>` |
+| `PreparationVersion` | Every newly written stage receipt; `preparation-run.json`; `preparation-identity.json` | `AssemblyInformationalVersionAttribute` of the running build, for example `0.8.0+<commit>.<full commit>` |
 | `RomSHA256` | Stage receipts and records | SHA-256 of the ROM named by the run |
 | `InventorySHA256` | `stage-inventory.json` | SHA-256 of `UNIVERSAL_INVENTORY/universal-inventory.json` |
 | `InventorySchemaVersion` | `stage-inventory.json` | Inventory schema version (1) |

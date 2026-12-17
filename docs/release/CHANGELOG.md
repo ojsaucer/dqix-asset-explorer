@@ -1,4 +1,4 @@
-# Changelog, V1.0 integration
+# Changelog, V0.8
 
 Newest first. One line per commit that a user or an owner can see. `RELEASE_NOTES.md` is the
 user-facing description of the product and stays separate.

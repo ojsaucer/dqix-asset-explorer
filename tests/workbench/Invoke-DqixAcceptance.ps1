@@ -14,7 +14,7 @@ accepted workspace. The remaining visual checks are in
 docs/workbench/v1-0-acceptance-checklist-2026-12-16-agent4.md.
 
 .EXAMPLE
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\workbench\Invoke-DqixAcceptance.ps1 -ExePath C:\fresh\DQIXAssetExplorer.exe -RomPath C:\rom\dqix.nds -Root C:\fresh\acceptance-01 -ExpectedVersion 1.0.0+<commit>
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\workbench\Invoke-DqixAcceptance.ps1 -ExePath C:\fresh\DQIXAssetExplorer.exe -RomPath C:\rom\dqix.nds -Root C:\fresh\acceptance-01 -ExpectedVersion 0.8.0+<commit>
 #>
 [CmdletBinding()]
 param(
