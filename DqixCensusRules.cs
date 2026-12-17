@@ -261,6 +261,20 @@ public static class DqixCensusRules
         return "ok";
     }
 
+    // Script DAT layout (data/data/tmap/param.pac!p_50x.dat): raw 2,417-byte tables of 99 x 24-byte
+    // level rows, a 1-byte level-up move count and 10 x 4-byte move slots. This is the framing check
+    // of DqixScriptDatPreview.Read; no row parsing is repeated here.
+    public static string ScriptDat(byte[] storedBytes)
+    {
+        if (storedBytes == null) return "refused: no bytes.";
+        if (storedBytes.Length != 2417)
+            return "refused: param DAT length " + storedBytes.Length.ToString(CultureInfo.InvariantCulture) + " is not 2417.";
+        int moveCount = storedBytes[2376];
+        if (moveCount > 10)
+            return "refused: level-up move count " + moveCount.ToString(CultureInfo.InvariantCulture) + " is above 10.";
+        return "ok";
+    }
+
     static string Movie(byte[] head, long length)
     {
         if (!Magic(head, "MODS")) return "refused: no MODS magic.";
@@ -273,10 +287,15 @@ public static class DqixCensusRules
 
     public static string Check(string family, byte[] head, long length)
     {
-        return Check(family, head, length, null);
+        return Check(family, head, length, null, null);
     }
 
     public static string Check(string family, byte[] head, long length, byte[] whole)
+    {
+        return Check(family, head, length, whole, null);
+    }
+
+    public static string Check(string family, byte[] head, long length, byte[] whole, string format)
     {
         switch (family)
         {
@@ -294,7 +313,15 @@ public static class DqixCensusRules
             case "collision":
                 return Lz10(head, length, 60);
             case "script":
-                return Magic(head, "NARC") ? Package(head, length) : Lz10(head, length, 16);
+                if (Magic(head, "NARC")) return Package(head, length);
+                if (String.Equals(format, "DAT", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (whole == null)
+                        return length == 2417 ? "refused: no bytes."
+                            : "refused: param DAT length " + length.ToString(CultureInfo.InvariantCulture) + " is not 2417.";
+                    return ScriptDat(whole);
+                }
+                return Lz10(head, length, 16);
             case "event-script":
                 return Magic(head, "SB2") ? "ok" : "refused: no SB2 00 header.";
             case "screen-layer":

@@ -21,7 +21,7 @@ if (!(Test-Path -LiteralPath $Workspace -PathType Container)) { throw "Workspace
 if (!(Test-Path -LiteralPath $Inventory -PathType Leaf)) { throw "Inventory not found: $Inventory" }
 $unpacked = Join-Path $Workspace 'UNPACKED'
 if (!(Test-Path -LiteralPath $unpacked -PathType Container)) { throw "UNPACKED folder not found: $unpacked" }
-$expectedInventorySha = '7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802'
+$expectedInventorySha = '8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee'
 
 $script:passed = 0
 function Assert([string]$Name, [bool]$Value) {
@@ -72,7 +72,7 @@ $narcRows = 0; $narcRouted = 0
 $pacRows = 0; $pacRouted = 0
 $pacDesc = 0; $pacDescRouted = 0; $pacDescUnrouted = 0; $beffRouted = 0
 $countOffsetRows = 0; $countOffsetChildren = 0; $countOffsetRouted = 0
-$countOffsetDesc = 0; $countOffsetBin = 0; $countOffsetDescRefused = 0
+$countOffsetDesc = 0; $countOffsetBin = 0; $countOffsetDescGeneric = 0
 $gpc1Rows = 0; $gpc1Routed = 0; $gpc1ChildRows = 0; $gpc1ChildRouted = 0
 $countOffsetList = @(); $gpc1List = @(); $gpc1Children = @()
 $samples = @{}
@@ -142,7 +142,7 @@ foreach ($row in $inv.Entries) {
         $countOffsetDesc++
         if ([string]$row.OriginalFilename -like '*.bin') { $countOffsetBin++ }
         $descRoute = [Dqix.Working.DqixAllFilesRoute]::Route($row)
-        if (-not $descRoute.HasViewer -and ([string]$descRoute.Reason) -eq [Dqix.Working.DqixAllFilesRoute]::TdataSectionReason) { $countOffsetDescRefused++ }
+        if ($descRoute.HasViewer -and $descRoute.IsGenericInspector -and ([string]$descRoute.Viewer) -eq 'Generic inspector' -and ([string]$descRoute.Reason) -eq [Dqix.Working.DqixAllFilesRoute]::TdataSectionReason) { $countOffsetDescGeneric++ }
     }
 }
 
@@ -151,15 +151,15 @@ Assert 'all 466 real PAC rows route to Packages' ($pacRows -eq 466 -and $pacRout
 Assert '2,087 real PAC descendants: all 2,087 routed, including the one BEFF to Effect tables' ($pacDesc -eq 2087 -and $pacDescRouted -eq 2087 -and $pacDescUnrouted -eq 0 -and $beffRouted -eq 1)
 Assert '5 real CountOffset containers have 85 .bin descendants' ($countOffsetRows -eq 5 -and $countOffsetChildren -eq 85 -and $countOffsetDesc -eq 85 -and $countOffsetBin -eq 85)
 Assert 'all 5 real CountOffset containers route to Packages' ($countOffsetRouted -eq 5)
-Assert 'all 85 CountOffset .bin descendants get the exact tdata named refusal' ($countOffsetDescRefused -eq 85)
+Assert 'all 85 CountOffset .bin descendants route to Generic inspector with the exact tdata named reason' ($countOffsetDescGeneric -eq 85)
 $tdataReasonTotal = 0
 foreach ($row in $inv.Entries) {
     if ($row.IsUnknown -and [string]$row.OriginalFilename -like '*.bin') {
         $binRoute = [Dqix.Working.DqixAllFilesRoute]::Route($row)
-        if (-not $binRoute.HasViewer -and ([string]$binRoute.Reason) -eq [Dqix.Working.DqixAllFilesRoute]::TdataSectionReason) { $tdataReasonTotal++ }
+        if ($binRoute.HasViewer -and $binRoute.IsGenericInspector -and ([string]$binRoute.Viewer) -eq 'Generic inspector' -and ([string]$binRoute.Reason) -eq [Dqix.Working.DqixAllFilesRoute]::TdataSectionReason) { $tdataReasonTotal++ }
     }
 }
-Assert 'exactly 85 inventory rows get the tdata named refusal' ($tdataReasonTotal -eq 85)
+Assert 'exactly 85 inventory rows route to Generic inspector with the tdata named reason' ($tdataReasonTotal -eq 85)
 Assert '2 real GPC1 rows and both route to Packages' ($gpc1Rows -eq 2 -and $gpc1Routed -eq 2)
 Assert '4 GPC1 child NARC rows and all route to Packages' ($gpc1ChildRows -eq 4 -and $gpc1ChildRouted -eq 4)
 foreach ($key in @('pac', 'narc', 'pac_dat', 'nested_pac', 'nested_narc', 'countoffset', 'gpc1_liner', 'gpc1_ship')) {
@@ -518,5 +518,5 @@ finally {
     if ($null -ne $wave2Panel) { $wave2Panel.Dispose() }
 }
 
-Write-Host ("Independent container review passed: " + $script:passed + " checks; rows=104031; NARC=6049 routed=6049; PAC=466 routed=466; PACdesc=2087/2087 (BEFF routed=1); CountOffset=5 routed, 85 refused, 85 sections matched; GPC1=2 routed, 4 child NARC routed; panelContainers=" + $panelContainers + "; samples=" + $sampleOpens + " (82 members, 20 extracted); scanMs=" + $scanMs + "; cachedPanelMs=" + $cachedScanMs + "; scanCachedMs=" + $scanMsCached + "; inventoryLoadMs=" + $inventoryLoadMs)
+Write-Host ("Independent container review passed: " + $script:passed + " checks; rows=104031; NARC=6049 routed=6049; PAC=466 routed=466; PACdesc=2087/2087 (BEFF routed=1); CountOffset=5 routed, 85 generic inspector, 85 sections matched; GPC1=2 routed, 4 child NARC routed; panelContainers=" + $panelContainers + "; samples=" + $sampleOpens + " (82 members, 20 extracted); scanMs=" + $scanMs + "; cachedPanelMs=" + $cachedScanMs + "; scanCachedMs=" + $scanMsCached + "; inventoryLoadMs=" + $inventoryLoadMs)
 exit 0

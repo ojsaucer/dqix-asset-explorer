@@ -36,18 +36,20 @@ Searches covered `.mbk`, `.MAP`, `MBK`, `minimap.gp2`, `C01M0000`, `C01M`, `A5 0
 
 ## Result
 
-No layout is provable from the six references. No reader or panel is added. The 3 rows keep
-their existing named no-panel refusal:
+No layout is provable from the six references. No specialized reader or panel is added. The 3 rows
+route to the merged generic inspector (`c16acd5`) with their existing named reason:
 
 - `DqixAllFilesRoute` (`src/DqixDesktop/Shell/AllFilesPage.cs`, Agent 1 file):
+  `Viewer="Generic inspector"` (`HasViewer=true`, `IsGenericInspector=true`) with reason
   `No viewer for minimap-manifest entries yet.`
 - `DqixCensusRules` ledger: `refuted as a raster; the coded manifest's names are split by control bytes.`
   (existing shared wording; the bytes contain both whole and split names).
 - Existing notes: `docs/specs/mbk.md` (unmeasured) and `research/unidentified/08-minimap.md`
   (both whole and split name occurrences).
 
-No route tag or public methods are added for this family. Agent 1 leaves the `minimap-manifest`
-route unchanged until a reference or a proved layout exists.
+No specialized route tag or public methods are added for this family. The 3 rows use the generic
+inspector (metadata, bounded hex and raw original-byte export) until a reference or a proved
+layout exists.
 
 ## Checks run
 
@@ -56,8 +58,8 @@ route unchanged until a reference or a proved layout exists.
 - Read-only extraction of the 3 members from `data/data/pack_lv5/minimap.gp2`: sizes and heads
   match the census; all 3 are raw GPC2 members. Whole-name and split-name byte checks match the
   spans above.
-- Headless minimap refusal probe: the 3 rows (`C01M0000.MBK`, `C01M0001.MBK`, `C01M0000.MAP`)
-  still return `HasViewer=false` with `No viewer for minimap-manifest entries yet.`; no route or
-  reader was added.
+- Minimap route result: after the merged generic inspector (`c16acd5`), the 3 rows
+  (`C01M0000.MBK`, `C01M0001.MBK`, `C01M0000.MAP`) route to `Generic inspector` with
+  `No viewer for minimap-manifest entries yet.`; no specialized reader or viewer was added.
 - No new committed test, no exe build and no GUI screen test were run. The existing routing audit
-  records the same 3 no-panel rows.
+  records the same 3 rows as generic inspector.
