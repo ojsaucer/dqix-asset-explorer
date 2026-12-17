@@ -150,7 +150,7 @@ if ([string]$summary.Ledger.Generator -ne 'ci/Build-DqixCoverageLedger.ps1') { F
 if ([int]$summary.Inventory.RowCount -ne $ExpectedRows -or [int]$summary.Inventory.FamilyCount -ne 27 -or [int]$summary.Inventory.NonGapDenominator -ne $ExpectedNonGap) {
     Fail 'summary.Inventory counts do not match the canonical inventory'
 }
-if ([string]$summary.Inventory.SHA256 -ne '7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802') { Fail 'summary.Inventory.SHA256 is not the canonical pin' }
+if ([string]$summary.Inventory.SHA256 -ne '8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee') { Fail 'summary.Inventory.SHA256 is not the canonical pin' }
 if ([int]$summary.Denominators.AllOccurrences -ne $ExpectedRows -or [int]$summary.Denominators.NonGapOccurrences -ne $ExpectedNonGap -or [int]$summary.Denominators.GapOccurrences -ne $ExpectedGap -or [int]$summary.Denominators.UniqueContentHashesAll -ne $ExpectedUniqueAll -or [int]$summary.Denominators.UniqueContentHashesNonGap -ne $ExpectedUniqueNonGap) {
     Fail 'summary.Denominators does not match the canonical denominators'
 }

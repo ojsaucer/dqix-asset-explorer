@@ -7,14 +7,14 @@
                    "SchemaVersion":  1,
                    "RowCount":  104031,
                    "NonGapRowCount":  96568,
-                   "Bytes":  36218533,
-                   "SHA256":  "70b1d35e1b7f15c9b5d4c9c5b82077f3743b5262cec2174aeeb176e34a67096c",
+                   "Bytes":  36218091,
+                   "SHA256":  "f1ee54a6e7bee6b590aa08f6c0b8156b375271f5cd09e19397bd81b4610b7880",
                    "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                },
     "Inventory":  {
                       "Path":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\a2-reconciliation-2026-12-15\\inv-run1\\universal-inventory.json",
-                      "SHA256":  "7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802",
-                      "Bytes":  71842743,
+                      "SHA256":  "8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee",
+                      "Bytes":  71842366,
                       "RowCount":  104031,
                       "FamilyCount":  27,
                       "NonGapDenominator":  96568,
@@ -66,7 +66,7 @@
                              "Name":  "inventory_accounted",
                              "Column":  "inventory_accounted",
                              "Definition":  "The resource occurrence is present as one row in the canonical 104,031-row inventory.",
-                             "MeasuredRule":  "yes for every row read from universal-inventory.json SHA-256 7087e312...; this is accounting only, not support.",
+                             "MeasuredRule":  "yes for every row read from universal-inventory.json SHA-256 8710c8d0...; this is accounting only, not support.",
                              "CountsAllRows":  {
                                                    "yes":  104031,
                                                    "no":  0,
@@ -2501,7 +2501,7 @@
                     },
                     {
                         "Path":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\a2-reconciliation-2026-12-15\\inv-run1\\universal-inventory.json",
-                        "SHA256":  "7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802",
+                        "SHA256":  "8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee",
                         "Role":  "inventory",
                         "Rows":  104031,
                         "JoinedRows":  104031,
@@ -2557,7 +2557,7 @@
                     },
                     {
                         "Path":  "docs/workbench/universal-access-routing-audit-2026-12-17.md",
-                        "SHA256":  "99079964646fb287386169e724f03fe3485087dcc1690c8390ed54988fb7e12d",
+                        "SHA256":  "0821fc2354a2bbecc82173c83b885267ce394cdb690381d60220e76a0a462d63",
                         "Role":  "evidence-doc",
                         "Rows":  null,
                         "JoinedRows":  null,
@@ -2845,7 +2845,7 @@
                                            "Preview and export refused rows must carry the exact reason string and status refused; skips and not-attempted rows must not be marked pass; sample runs must say scope=sample."
                                        ],
                             "Both":  [
-                                         "Use the canonical inventory SHA-256 7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802 and ResourceId + content_sha256 as the join key.",
+                                         "Use the canonical inventory SHA-256 8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee and ResourceId + content_sha256 as the join key.",
                                          "Record code commit, exe SHA-256, workspace build and run id on every manifest; do not change the inventory schema.",
                                          "Do not add synthetic tests, samples or family-level probes as per-row yes; per-row evidence needs one record per attempted ResourceId."
                                      ]
