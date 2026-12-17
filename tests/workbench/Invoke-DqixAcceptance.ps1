@@ -5,7 +5,9 @@ Runs the headless half of the V1.0 standalone Windows acceptance plan (A4-01..A4
 .DESCRIPTION
 Runs a fresh portable exe in a new root: copies the exe alone into an app folder, checks
 -Version and refusals, prepares a fresh workspace from the ROM, then runs ValidateOnly,
-SelfCheck, PerformanceProbe, ConverterProbe, MovieBatch and MoviePlay. It records hashes
+SelfCheck, PerformanceProbe, ConverterProbe, MovieBatch and MoviePlay. In resume mode
+(-ResumePrepared) it reuses an existing prepared root without copying the exe or running
+-Prepare again, and checks the existing prepared build. It records hashes
 and snapshots before and after. It does not open a visible window, does not edit the gate
 or tests/registry.json, does not call accept:release, and never writes to the ROM or an
 accepted workspace. The remaining visual checks are in
@@ -24,7 +26,8 @@ param(
     [int]$PrepareTimeoutMinutes = 120,
     [int]$ProbeTimeoutMinutes = 15,
     [int]$PlayTimeoutMinutes = 5,
-    [switch]$DryRun
+    [switch]$DryRun,
+    [switch]$ResumePrepared
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -38,7 +41,8 @@ if ([string]::IsNullOrWhiteSpace($RomPath)) {
     $RomPath = [IO.Path]::GetFullPath($RomPath)
     if (!(Test-Path -LiteralPath $RomPath -PathType Leaf)) { throw "ROM not found: $RomPath" }
 }
-if (Test-Path -LiteralPath $Root) { throw "The root already exists: $Root. Pass a new, empty path; never reuse an accepted workspace." }
+if ((Test-Path -LiteralPath $Root) -and !$ResumePrepared) { throw "The root already exists: $Root. Pass a new, empty path, or -ResumePrepared to reuse an existing prepared root; never reuse an accepted workspace." }
+if ($ResumePrepared -and !(Test-Path -LiteralPath $Root -PathType Container)) { throw "Resume needs an existing root: $Root" }
 
 $appDir = Join-Path $Root 'app'
 $ws = Join-Path $Root 'ws'
@@ -54,7 +58,11 @@ if ($DryRun) {
     $exe = $ExePath
 } else {
     $exe = Join-Path $appDir 'DQIXAssetExplorer.exe'
-    [IO.File]::Copy($ExePath, $exe, $false)
+    if (!$ResumePrepared) {
+        [IO.File]::Copy($ExePath, $exe, $false)
+    } elseif (!(Test-Path -LiteralPath $exe -PathType Leaf)) {
+        throw "Resume needs the copied exe in the existing root: $exe"
+    }
 }
 $script:checks = New-Object 'System.Collections.Generic.List[object]'
 $script:failed = 0
@@ -104,6 +112,9 @@ function Get-ProcessNames {
 }
 
 $exeHashBefore = Sha256 $exe
+if ($ResumePrepared -and !$DryRun -and ($exeHashBefore -ne (Sha256 $ExePath))) {
+    throw "The exe in the existing root does not match -ExePath; use a new root or the matching exe: $exe"
+}
 $romItem = if ($RomPath) { Get-Item -LiteralPath $RomPath } else { $null }
 $romHashBefore = if ($RomPath) { Sha256 $RomPath } else { '' }
 $acceptedHashBefore = if ($AcceptedCheckpoint -and (Test-Path -LiteralPath $AcceptedCheckpoint -PathType Leaf)) { Sha256 $AcceptedCheckpoint } else { '' }
@@ -165,9 +176,19 @@ Add-Check 'A4-22' 'startup crash writes Diagnostics\startup-error.txt inside the
 if ($DryRun) {
     Write-Host 'DRY-RUN: stopping after non-preparation checks; A4-29/A4-30/A4-04/A4-32/A4-35/A4-36/A4-34 need the fresh portable exe and a fresh prepared workspace.'
 } else {
-# A4-35: fresh preparation from the ROM.
-$prepare = Invoke-Dqix ('-Prepare ' + (Quote-Arg $RomPath) + ' -Workspace ' + (Quote-Arg $ws) + ' -NoOpen') 'prepare' $PrepareTimeoutMinutes
-$prepareOk = ($prepare.ExitCode -eq 0) -and ($prepare.Out -match '(?m)^Complete: True\s*$')
+# A4-35: fresh preparation from the ROM (skipped in resume mode; the prepared build is verified below).
+$prepareExit = 0
+if ($ResumePrepared) {
+    if (!(Test-Path -LiteralPath $ws -PathType Container)) { throw "Resume needs an existing prepared workspace: $ws" }
+    $prepareLog = Join-Path $evidence 'prepare.out.txt'
+    $prepareText = if (Test-Path -LiteralPath $prepareLog -PathType Leaf) { Get-Content -LiteralPath $prepareLog -Raw -Encoding UTF8 } else { '' }
+    $prepareOk = $prepareText -match '(?m)^Complete: True\s*$'
+    Write-Host 'resume: using the existing prepared workspace; -Prepare was not run again'
+} else {
+    $prepare = Invoke-Dqix ('-Prepare ' + (Quote-Arg $RomPath) + ' -Workspace ' + (Quote-Arg $ws) + ' -NoOpen') 'prepare' $PrepareTimeoutMinutes
+    $prepareExit = $prepare.ExitCode
+    $prepareOk = ($prepareExit -eq 0) -and ($prepare.Out -match '(?m)^Complete: True\s*$')
+}
 $builds = @(Get-ChildItem -LiteralPath $ws -Recurse -Directory -Depth 2 -Filter 'b-*' -ErrorAction SilentlyContinue)
 $build = if ($builds.Count -eq 1) { $builds[0].FullName } else { '' }
 $checkpoint = if ($build) { Join-Path $build 'checkpoint\viewer-checkpoint.json' } else { '' }
@@ -183,7 +204,8 @@ if ($checkpoint -and (Test-Path -LiteralPath $checkpoint -PathType Leaf)) {
     $ck = Get-Content -LiteralPath $checkpoint -Raw -Encoding UTF8 | ConvertFrom-Json
 }
 $prepDetails = @()
-$prepDetails += ("exit=" + $prepare.ExitCode)
+$prepDetails += ("exit=" + $prepareExit)
+if ($ResumePrepared) { $prepDetails += 'resume=True' }
 $prepDetails += ("builds=" + $builds.Count)
 $prepDetails += ("receipts=" + $receipts.Count)
 $prepDetails += ("nonExecuted=" + $nonExecuted.Count)
@@ -229,7 +251,7 @@ $convOk = ($conv.ExitCode -eq 0) -and ($conv.Out -match 'converter:\s*\S') -and 
 Add-Check 'A4-36a' 'PerformanceProbe and ConverterProbe exit 0 with metrics and resolved tools' ($perfOk -and $convOk) ("perf exit={0}; converter exit={1}" -f $perf.ExitCode, $conv.ExitCode)
 $movies = Join-Path $outDir 'movies'
 [void][IO.Directory]::CreateDirectory($movies)
-$batch = Invoke-Dqix ('-MovieBatch -Build ' + (Quote-Arg $build) + ' -Out ' + (Quote-Arg $movies) + ' -RomPath ' + (Quote-Arg $RomPath)) 'movie-batch' $ProbeTimeoutMinutes
+$batch = Invoke-Dqix ('-MovieBatch -Workspace ' + (Quote-Arg $ws) + ' -Build ' + (Quote-Arg $build) + ' -Out ' + (Quote-Arg $movies) + ' -RomPath ' + (Quote-Arg $RomPath)) 'movie-batch' $ProbeTimeoutMinutes
 $expectedMovies = @{
     'TD_nouhin_DS_form.mp4' = '07186ADACFA06E90C54B57D4B8B112DA1E62C11088E5E4323B1F39485DB5A24E'
     'to_be_conteinued_A.mp4' = '863C0B2DC9AAE0B1F96AB1A933503DAE8017FA0294FB4CEA529D000A191C4307'
@@ -249,7 +271,7 @@ $batchOk = ($batch.ExitCode -eq 0) -and ($batch.Out -match 'movie rows 6') -and 
 Add-Check 'A4-36b' 'MovieBatch writes 6 of 6 MP4 files with reference hashes and 0 staging leftovers' $batchOk ("exit={0}; files={1}; hashesMatch={2}" -f $batch.ExitCode, @(Get-ChildItem -LiteralPath $movies -Filter '*.mp4' -File -ErrorAction SilentlyContinue).Count, $movieHashOk)
 $moviePath = Join-Path $build 'UNPACKED\data\data\movie\TD_nouhin_DS_form.mods'
 $playOut = Join-Path $outDir 'play'
-$play = Invoke-Dqix ('-MoviePlay ' + (Quote-Arg $moviePath) + ' -Out ' + (Quote-Arg $playOut)) 'movie-play' $PlayTimeoutMinutes
+$play = Invoke-Dqix ('-MoviePlay ' + (Quote-Arg $moviePath) + ' -Workspace ' + (Quote-Arg $ws) + ' -Out ' + (Quote-Arg $playOut)) 'movie-play' $PlayTimeoutMinutes
 $playSeconds = 0.0
 $secondsMatch = [regex]::Match($play.Out, '(?m)^play seconds:\s*([0-9.]+)')
 if ($secondsMatch.Success) { $playSeconds = [double]::Parse($secondsMatch.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) }

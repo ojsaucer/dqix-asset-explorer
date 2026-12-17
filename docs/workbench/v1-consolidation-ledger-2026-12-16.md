@@ -1421,3 +1421,54 @@ Local worktrees (39): `C:/Users/johnn/Desktop/dqix`,
   a clean headless exit 0.
 - Cleanup agent still owns local branch/worktree deletion from section 18.5;
   no local branch or worktree was deleted by this round.
+
+### 18.7 Pipeline 97373df result and resumed section 2b headless run
+
+This subsection supersedes sections 18.4, 18.6 and 18.3 where they say the
+`97373df` pipeline is unverified, the section 2b script still has missing
+`-Workspace` flags, A4-28 is not clean, or `headless-results.tsv` is absent.
+
+**Pipeline on `97373df`:** green per the Windows runner log and gate log. All
+five jobs succeeded: `docs:check` job `19062912583` PASS 36.62 s;
+`smoke:runner` job `19062912584` PASS 16.03 s; `validate:repository` job
+`19062912585` PASS 30.98 s; `build:desktop` job `19062912586` PASS 51.68 s;
+`test:rom-free-gate` job `19062912587` PASS 334.48 s. Gate log
+`dqix-pipeline-gate-9f9218ce8c4f4483908046c8696c71aa.log`: 139 ROM-free
+suites, 14 skip reports from 13 suites, 0 failures, `GATE-METRIC|total|310209`
+ms, `GATE-END|2026-12-16T19:40:26.8866671-07:00|310209|JAY`. The numeric
+pipeline ID was not read (GitLab API unavailable); the result is from the
+runner log and gate log. Skips are not passes.
+
+**Script fix (`tests/workbench/Invoke-DqixAcceptance.ps1`):**
+- MovieBatch now passes `-Workspace <ws>` with the rest of its arguments.
+- MoviePlay now passes `-MoviePlay <movie> -Workspace <ws> -Out <out>`;
+the movie path stays immediately after `-MoviePlay` so it binds before
+`-Workspace`.
+- Added an opt-in `-ResumePrepared` switch. A normal run still refuses any
+existing root. Resume mode requires the existing root and prepared workspace,
+requires the copied exe in the existing root to match `-ExePath` by SHA-256,
+skips the exe copy and `-Prepare`, and keeps the same prepared-build checks
+(12 executed stage receipts, validated checkpoint 16,026 assets / 21,042
+occurrences, inventory present, no `INCOMPLETE.txt`).
+- No product code, no exe build, no tag move.
+
+**Resumed headless acceptance on `J:\DQIX\acceptance-8250392-01`:**
+run against `C:\ci\artifacts\DQIXAssetExplorer-8250392e5471.exe` with the
+fixed script and `-ResumePrepared`. Exit **0**, **14 passed, 0 failed of 14**,
+elapsed 5.4 minutes. Results: `evidence\headless-results.tsv`; stdout:
+`evidence\headless-run.out.txt`; stderr empty. All 14 checks PASS: A4-01,
+A4-29, A4-03, A4-22, A4-35 (`resume=True`, builds=1, receipts=12,
+nonExecuted=0, assets=16026/occurrences=21042, validated), A4-30, A4-04
+(40.1 s, `startup ok (Ready)`), A4-32 (23 sections), A4-36a, A4-36b (exit 0,
+6 files, `hashesMatch=True`, 33.3 s), A4-36c (exit 0, 1196 frames, 12 fps,
+playSeconds=103.4, 110.3 s wall), A4-02, A4-28, A4-38 (exeSame=True,
+romSame=True, acceptedSame=True, processes=0).
+
+Exe and copied app exe SHA-256 both remain
+`710d0276ed50619cad01ad95007b389984b834880a36b4cf67445c7c5112537e`; no DQIX or
+ffmpeg process remains. C: free space 92 GB (81% used); J: 105 GB (95% used).
+On-screen checklist step 4 is still not started and is ready for Jay on the
+prepared root. The script fix and this ledger evidence were committed on
+`work/agent1`, then all four active branches were fast-forwarded to that
+commit; the exact commit SHA and branch heads are recorded in the final
+report.
