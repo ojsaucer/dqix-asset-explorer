@@ -1472,3 +1472,141 @@ prepared root. The script fix and this ledger evidence were committed on
 `work/agent1`, then all four active branches were fast-forwarded to that
 commit; the exact commit SHA and branch heads are recorded in the final
 report.
+
+## 19. No-panel campaign, 2026-12-17: research reference rule and register
+
+Canonical head at campaign start: `6969a2f`. Campaign goal: add viewer routes
+and readers for all 7,328 real asset rows that have a named no-panel reason in
+`docs/workbench/all-files-no-panel-audit-2026-12-16.md`. Non-asset rows stay
+out of scope: ROM gaps 7,463, code 42, banner 1, `.svn` 265.
+
+| Format group | Rows | Owner |
+| --- | ---: | --- |
+| NARC | 6,049 | A1 container |
+| PAC | 466 | A1 container |
+| CountOffset | 5 | A1 container |
+| GPC1 | 2 | A1 container |
+| tdata `.bin` nested in PAC | 85 | A1 container / A2 reader |
+| NAT | 303 | A2 |
+| BEFF | 107 | A2 |
+| LI5 screen layers | 38 | A2 |
+| minimap MBK/MAP | 3 | A2 |
+| sound defines `#def` | 3 | A2 |
+| sound defines SADL | 1 | A2 |
+| script DAT refused | 13 | A2 |
+| loose unresolved `.bin` | 338 | A2 |
+| **Total** | **7,328** | |
+
+The 85 tdata `.bin` rows are inside the 338 loose unresolved `.bin` rows in
+the audit (245 event-localization, 85 tdata, 5 inevent, 3 loose/config). Do
+not count them twice.
+
+### 19.1 Campaign research rule (Jay reminder, 2026-12-17)
+
+Every agent must check the critical research assets in our other repositories
+before writing any reader or decoder. The six reference repositories are:
+
+| ID | Repository | URL |
+| --- | --- | --- |
+| R1 | `recompsmith/Dragon-Quest-IX-Modern` | https://github.com/recompsmith/Dragon-Quest-IX-Modern |
+| R2 | `birabittoh/DQ9Recompiled` | https://github.com/birabittoh/DQ9Recompiled |
+| R3 | `ZevyaDev/dqix-decomp` (`decomp-matching` branch) | https://github.com/ZevyaDev/dqix-decomp/tree/decomp-matching |
+| R4 | `DQIX/dqix-decomp` | https://github.com/DQIX/dqix-decomp |
+| R5 | `ojsaucer/DQIX-3DS` | https://github.com/ojsaucer/DQIX-3DS |
+| R6 | `sackchief/dqix-enhanced` | https://github.com/sackchief/dqix-enhanced |
+
+The rules are:
+
+1. Do not independently reverse engineer a format until the relevant existing
+   implementations in these repositories are checked.
+2. For each format, record the repository, exact commit hash, file and
+   function. A branch name or default branch is not enough.
+3. Do not copy unverified guesses. Record what was used, what was verified on
+   our USA ROM (`YDQE`), and what stays unknown.
+4. Prefer verified existing implementations over new rewrites.
+5. A worker handoff must state the reference used for each format in its
+   scope. A decoder with no reference check or no source record is rejected.
+
+Earlier pins in `docs/workbench/v1-external-reference-register.md` are leads
+only. A row below is not valid until the worker records the exact commit,
+file, function and the result of the check on our ROM.
+
+### 19.2 Reference register (kept with this ledger)
+
+Entries start empty. The Master Agent fills the row at merge from the worker
+handoff and the Agent 4 review. A row with no repository, commit, file and
+function does not move to `merged`.
+
+| Format | Rows | Owner | Repository | Exact commit | File | Function | What was used | Verified on our ROM | Still unknown | Status |
+| --- | ---: | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| NARC | 6,049 | A1 | R1-R6 all six checked (see handoff) | R1 `052943b8ee519cea23e8d48d0baac214b489c8f3`; R2 `51dc7350d74e75c1ff252ae351fd226a90908842`; R3 `a106274e8358f70e2f37ddad5edafc97205ac1cf`; R4 `b7566b81000fbf7ae6c5518de7b7b1a0bb0009b7`; R5 `d2198899ca8f5469e8d72eabc90b93c63cb3de6d`; R6 `49060dd7f1f44797264d44a157acfa60bfc13ab4` | R4/Zevya `NarcHandle.cpp` `IsFileValidNarc`, `Initialize`, `GetFileByIndex`; `FileIO.cpp` `GetFileInNarc`, `GetFileInNarcPermissive`; R1 `nds.py` `narc`, `mapmarks.c` `narc_file`; R2 `l5_archive.py` `read_narc`/`ReadNarc`; R5 `dqixnarc.py` `parse`; R6 `catalog.py` `legacy_bosses` BTAF/BTNF walk | Existing `DqixAssetContainers.ReadNarc` and `DqixArchiveView.FromNarc`; no copied guess | 6,049 NARC rows route to Packages; `s224a.chr` opens 4 named members, `stand.nsbtp` extract SHA matches, original export byte-identical; nested `bgii20_de.pac` reads 3 members and exports under its display name; Wave1 37 and Wave2 59 pass | Unusual BTNF directory layouts and non-CP932 names not in samples | merged |
+| PAC | 466 | A1 | R1-R6 all six checked (see handoff) | R1 `052943b8ee519cea23e8d48d0baac214b489c8f3`; R2 `51dc7350d74e75c1ff252ae351fd226a90908842`; R3 `a106274e8358f70e2f37ddad5edafc97205ac1cf`; R4 `b7566b81000fbf7ae6c5518de7b7b1a0bb0009b7`; R5 `d2198899ca8f5469e8d72eabc90b93c63cb3de6d`; R6 `49060dd7f1f44797264d44a157acfa60bfc13ab4` | R4/Zevya `PAC.cpp` `GetPACInnerFileHeader`, `GetFileInPAC`, `GetFileInPACByIndex`, `GetNumFilesInPAC`, `PAC.h` `PACInnerFileHeader`; R2 `ja-convert.py` `pac_members` (line 750), `l5_archive.py` `is_named_table_pac`/`read_named_table_pac`; R1/R5/R6 no PAC record parser found | Existing `DqixGraphics.ReadPac` exposed through `DqixArchiveView.FromPac` and `DqixContainerReader`; matches decomp record shape | 466 PAC rows route to Packages; `bg_btl3.pac` opens 13 named members; `battleaction.dat` opens as PAC by header with 53 members; nested `bg_cm_ec.pac` reads 9 members and exports under its display name; 2,087 PAC descendants route; 1 BEFF named refusal | Zero-length or non-80-byte PAC records not in samples; separate named-table `.pac` variant not found | merged |
+| CountOffset | 5 | A1 | R1-R6 all six checked; layouts in R2 and R6 | R2 `51dc7350d74e75c1ff252ae351fd226a90908842`; R6 `49060dd7f1f44797264d44a157acfa60bfc13ab4` | R2 `scripts/ja-convert.py` `tdata_ops` (line 914); R6 `tools/cheats/catalog.py` `legacy_bosses` (line 176), `runtime/forcebtl.c` (line 19); R1/R3/R4/R5 no CountOffset parser found | Existing count+offset rule in `DqixArchiveView.TryCountOffset`/`FromCountOffset` plus `DqixContainerReader` `.pac` count+offset sniff | 5 rows `fat:7514!0`..`!4` with 17 members each; all 85 members match inventory offsets, sizes and SHA-256; `tdata_fr.pac` header count 17, first offset 72, member 16 at 6963; panel lists `#0`..`#16`, extracts `0000.bin`, original exports `tdata_fr.pac` | Full schema of the other 17 sections; references document text sections 4, 11, 13 and 16 and section 16 boss rows only; no single viewer format for mixed sections | merged |
+| GPC1 | 2 | A1 | R1-R6 all six checked; decomp in R4/R3 | R4 `b7566b81000fbf7ae6c5518de7b7b1a0bb0009b7`; R3 `a106274e8358f70e2f37ddad5edafc97205ac1cf`; R2 `51dc7350d74e75c1ff252ae351fd226a90908842`; R1 `052943b8ee519cea23e8d48d0baac214b489c8f3`; R5 `d2198899ca8f5469e8d72eabc90b93c63cb3de6d`; R6 `49060dd7f1f44797264d44a157acfa60bfc13ab4` | R4/Zevya `include/Filesystem/GPC.h`, `src/Filesystem/GPCSignatures.cpp`, `src/Filesystem/GPC.cpp` `GetGPCInnerFileByCRC` (108), `LoadAndDecompressGPCHeaderAndInnerFileInfo` (145), `DecompressFileFromGPC` (243); R2 `l5_archive.py` `read_gpc2` (117), `read_gpc2_stored` (192); R1 `level5.py` `gpc` (52); R5 `dqixgpc.py` `parse` (83); R6 `rom_text.py` `gpc2` (135) | `DqixContainerReader` detects 4-byte prefixed GPC1 and raw GPC1, delegates to existing `DqixArchiveView.Read` and `DqixGpcVerifier`; outer prefix handled by measured `DqixGpcVerifier.Decode` | 2 rows `fat:3239` `ev99_liner.gp1` and `fat:3240` `ev99_ship.gp1` route to Packages; both decode inner GPC1 uncompressed with 2 stored NARC members matching inventory SHA-256; 4 child NARC rows route; panel scan finds both as `prefixed-GPC1`; original export keeps prefixed bytes | Only 2 prefixed GPC1 files exist; raw/non-prefixed GPC1 and other flag/metadata variants not in samples; outer 4-byte prefix not documented in references | merged |
+| tdata `.bin` nested in PAC (subset of loose `.bin`) | 85 | A1/A2 | R2/R6 as CountOffset (all six checked for CountOffset) | R2 `51dc7350d74e75c1ff252ae351fd226a90908842`; R6 `49060dd7f1f44797264d44a157acfa60bfc13ab4` | R2 `ja-convert.py` `tdata_ops` (914); R6 `catalog.py` `legacy_bosses` (176), `forcebtl.c` (19); refusal in `src/DqixDesktop/Shell/AllFilesPage.cs` `DqixAllFilesRoute.IsTdataCountOffsetSection` / `TdataSectionReason` | Named refusal only; uses the CountOffset reference record and makes no guessed viewer | 85 tdata `.bin` descendants get the named CountOffset refusal and 0 route to a viewer; all 85 match the CountOffset inventory offsets, sizes and SHA-256 | Full schemas and semantics of the 17 mixed tdata sections remain unknown | merged |
+| NAT | 303 | A2 | pending | pending | pending | pending | none yet | none yet | not recorded | open |
+| BEFF | 107 | A2 | pending | pending | pending | pending | none yet | none yet | not recorded | open |
+| LI5 screen layers | 38 | A2 | pending | pending | pending | pending | none yet | none yet | not recorded | open |
+| minimap MBK/MAP | 3 | A2 | pending | pending | pending | pending | none yet | none yet | not recorded | open |
+| sound defines `#def` | 3 | A2 | pending | pending | pending | pending | none yet | none yet | not recorded | open |
+| sound defines SADL | 1 | A2 | pending | pending | pending | pending | none yet | none yet | not recorded | open |
+| script DAT refused | 13 | A2 | pending | pending | pending | pending | none yet | none yet | not recorded | open |
+| loose unresolved `.bin` (includes tdata) | 338 | A2 | pending | pending | pending | pending | none yet | none yet | not recorded | open |
+
+### 19.3 Review gate for every worker handoff
+
+Reject the handoff and send the exact defect back to the owner when any of
+these is true:
+
+- the handoff does not name the repository, exact commit hash, file and
+  function checked for a decoder in scope;
+- the decoder was written by independent reverse engineering without a
+  recorded check of the six repositories;
+- unverified guesses are copied as facts, or the handoff does not separate
+  what was used, what was verified on our ROM, and what stays unknown;
+- a verified existing implementation was replaced by a new rewrite without
+  a recorded reason;
+- files outside the worker's ownership, or a non-asset group, are changed.
+
+### 19.4 Handoff text for Agent 1 and Agent 2
+
+Include this text in the next handoff to both workers:
+
+> Before you write a reader or decoder, check the six reference repositories:
+> recompsmith/Dragon-Quest-IX-Modern, birabittoh/DQ9Recompiled,
+> ZevyaDev/dqix-decomp (decomp-matching), DQIX/dqix-decomp, ojsaucer/DQIX-3DS,
+> and sackchief/dqix-enhanced. Do not independently reverse engineer a format
+> until the relevant existing implementations are checked. For each format,
+> state the repository, exact commit hash, file and function you used, what
+> was verified on our ROM, and what stays unknown. Do not copy unverified
+> guesses. Prefer verified existing implementations over new rewrites. A
+> decoder without a recorded reference check will be rejected at review.
+
+### 19.5 Merge round 1: Agent 1 containers (2026-12-17)
+
+- Starting canonical head `6969a2f`; `work/agent1` remote tip `4dfe2f1`
+  (Wave 1 NARC/PAC, Wave 2 CountOffset/GPC1, review fixes) merged by
+  fast-forward. Merged code head `4dfe2f1c7f6aae6053e56e27f205d960226a20dd`.
+- Agent 4 review: APPROVE, no defects. Master pre-review: PASS. The three
+  earlier defects are fixed and rechecked: six-repository reference record for
+  NARC and PAC, Packages panel scan regression, nested original export name
+  `container.bin`.
+- `tests/registry.json` entry for `Test-DqixAllFilesPage.ps1` refreshed to 336
+  synthetic checks (package/NARC, package/PAC, package/CountOffset and
+  package/GPC1 route to Packages; 85 tdata `.bin` rows get the named refusal).
+- Section 19.2 register rows filled for NARC, PAC, CountOffset, GPC1 and the
+  85 tdata `.bin` refusal from the Agent 1 handoff; status merged.
+- Checks on `4dfe2f1`: `tests/agent1/Verify-DqixContainerWave1.ps1` 37 PASS;
+  `tests/agent1/Verify-DqixContainerWave2.ps1` 59 PASS;
+  `Test-DqixAllFilesPage.ps1` 336 PASS; `Test-DqixPackageFontViews.ps1` 28 PASS
+  (temporary workspace copy, removed after); `Test-DqixHelperDrift.ps1`
+  18 PASS; `Test-DqixTestRegistry.ps1` 2,971 PASS. Scan measurements in a
+  fresh process: real workspace 149 ms scan / 145 ms first panel (5,928
+  containers); fresh 7,521-file copy 114 ms / 152 ms; cached second panel
+  28 ms. True cold disk could not be tested because the OS cache cannot be
+  flushed without administrator tools.
+- Branch tips after the round 1 push: `release/v1.0-integration` and
+  `work/agent1` advance; `work/agent2` stays at `0f43e87` and `work/agent4`
+  stays at `f20c6fb` (round 2 awaits Agent 4 verdict).
+- No exe build, no tag move, no `accept:release`, no ROM assets committed.
+- Pipeline on the round 1 push is recorded in subsection 19.6 after it ends.
