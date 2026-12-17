@@ -3,13 +3,12 @@
 Master setup record for Jay's "Next Development Cycle: End-to-End Coverage and v1.0
 Completion" order, 2026-12-17. Target branch: `release/v1.0-integration`.
 
-Cycle directive file: Jay named `directives/next-development-cycle-2026-12-17.md`.
-**Unverified:** that file was not found in the canonical worktree at `189324c` and no
-copy was found under `C:/Users/johnn/Desktop` on 2026-12-17. The cycle rules below are
-taken from Jay's message text only and must be checked against the directive when it
-is available.
+Cycle directive file: `directives/next-development-cycle-2026-12-17.md` on canonical,
+committed 2026-12-17 (6,285 bytes, SHA-256
+`fdb77eda02c8ec2255537c0c01c8e4468634510623d06967b6944c1ba12be46c`). Jay supplied the
+file after the setup turn.
 
-Rules restated from the order:
+Rules restated from the directive:
 
 - Priorities: measurable resource accessibility, original-byte preservation, verified
   inspection and export.
@@ -157,7 +156,6 @@ from canonical `189324c` and pushed to `gitlab-dqix` and `origin` on 2026-12-17.
 
 ## 7. Unverified items
 
-- Cycle directive file `directives/next-development-cycle-2026-12-17.md`: not found.
 - Pipeline `3214483845` status and check total: from the prior round report, not re-read
   this turn. The unauthenticated GitLab API returned "404 Project Not Found".
 - Tag targets `v1.0.0` / `v1.1.0`: from the prior round report, not re-read this turn.

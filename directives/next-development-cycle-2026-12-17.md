@@ -1,0 +1,31 @@
+# DQIX Asset Explorer — Next Development Cycle (2026-12-17)
+From Jay (Android), verbatim brief summary saved for agents.
+
+Mission: End-to-End Coverage and v1.0 Completion. Merge as you complete work.
+Target branch: release/v1.0-integration
+Primary objective: dependable, complete read-only explorer for every discovered DQIX resource. Priorities: measurable resource accessibility, original-byte preservation, verified inspection/export.
+Canonical inventory: 104,031 occurrences, 27 families. Non-gap denominator: 96,568. Inventory accounting != viewer coverage != export coverage.
+
+GLOBAL RULES
+1. No v2.0 features. 2. No resource replacement, ROM rebuilding, re-encoding, archive reconstruction. 3. Do not remove unsupported resources from inventory or silently discard them. 4. Every non-gap resource stays discoverable with a path to generic inspection and raw export. 5. Specialized viewers optional for accessibility, desirable where they materially help. 6. Every success needs reproducible evidence. 7. Preserve the green integration branch. 8. Avoid overlapping ownership of source files. 9. No inventory schema changes without coordinating with Master. 10. No agent may declare a family complete from a synthetic test or a successful sample alone.
+
+AGENT 1 — Universal Accessibility and Raw Export: audit All Files routing vs canonical 104,031 rows; regenerate routing report on latest integration code; find every non-gap resource without valid viewer or generic-inspector destination; implement/repair generic inspection fallback; audit raw export per category; verify original-byte preservation via SHA-256; nested resources exportable individually without specialized decoder; verify duplicates, unknown formats, loose BIN, nested containers; unsupported resources stay exportable; record every failure with a specific reason.
+Deliverables: per-resource routing manifest; raw-export success manifest; SHA-256 verification results; exact count of inaccessible resources; exact count of byte-identical exports; blocker list.
+Acceptance: 96,568 non-gap accounted; no unexplained empty routes; every non-gap has generic inspection or specialized viewer destination; every resource has tested raw-export path or documented blocker; no false 100% claims.
+
+AGENT 2 — Specialized Viewer and Conversion Coverage: priority NARC, PAC, CountOffset, GPC1 and nested containers; texture-member; text and NAT data-table; audio and sequence; animation and cell-animation; unknown-resource inspection; small families. Audit readers/viewers; separate decode from GUI preview; prefer existing readers; improve viewers where meaningful; verify PNG/WAV/MP4/glTF conversions; preserve exact named refusal reasons; record individual resource outcomes; unsupported fall back to Agent 1 generic path.
+Deliverables: family capability matrix; per-resource preview/conversion evidence; named refusal register; formats needing research; measured improvement vs baseline.
+Acceptance: every preview success backed by real resource test; converted exports verified; unsupported remain visible and raw-exportable; no synthetic-only results as real-ROM coverage.
+
+AGENT 3 — Coverage Ledger, Regression Testing, CI: canonical per-resource coverage ledger with stable resource identity and source hash; track independent capabilities: inventory accounted; source bytes resolved; source hash verified; All Files route assigned; viewer opens; generic metadata inspection works; hex inspection works; raw export succeeds; raw export hash matches; specialized preview succeeds; converted export succeeds; named refusal/failure reason; GUI verification status. Separate percentages on 96,568 denominator; prevent duplicate occurrences counted as unique assets; preserve occurrence vs unique content hash distinction; automated regression checks for known working resources; machine-readable coverage summaries in CI artifacts; investigate test runtime without weakening coverage; keep manual and automated acceptance separate.
+Deliverables: canonical coverage ledger; machine-generated report; regression tests; CI artifact with coverage results; performance measurements for inventory, routing, raw export, preview.
+Acceptance: every inventory row has ledger entry; every percentage reproducible; category definitions explicit; duplicate/gap accounting correct; CI catches regressions.
+
+AGENT 4 — Windows Application Usability and Release Acceptance: test latest integrated executable (not outdated build); All Files navigation and selection; generic inspection and raw export; representative resources from all 27 families; unsupported resources and named refusal messages; nested-container navigation; batch export and destination folder; layout at 100/125/150%; resizing, navigation controls, cancellation, repeated viewer switching; large inventories responsive; clean portable run from fresh folder; verify final exe and packaging.
+Deliverables: Windows acceptance checklist; screenshots of representative families; actual export verification results; performance measurements; clean-room packaging results; exact remaining UI defects.
+Acceptance: no major navigation dead ends; no unexplained crashes; export predictable; unsupported have useful fallback inspection; final exe independently verified.
+
+MASTER AGENT: green integration branch; review agent changes before merge; prevent conflicting edits; keep inventory and coverage ledger consistent; resolve classification disagreements; reject unsupported coverage claims; publish consolidated progress report; blocker list ranked by impact.
+Integration rules: A1 owns universal routing and raw-export implementation; A2 owns specialized readers/viewers/conversions; A3 owns coverage reporting, ledger automation, CI regression protection; A4 owns Windows usability and release acceptance; shared interfaces coordinated before implementation; small independently testable changes; no broad refactoring without Master approval.
+
+FINAL MILESTONE report answers: discovered; locate; open; generic inspect; byte-identical raw export; specialized preview; verified converted export; unsupported and why; passed Windows GUI verification. Primary success metric: end-to-end accessibility and raw-export coverage. Do not expand into an editing suite.
