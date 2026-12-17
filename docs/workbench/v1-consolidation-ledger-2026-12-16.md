@@ -1748,3 +1748,110 @@ Pre-review only; not merged. Checked `98e7107` (0f43e87 defects) and `97a9be7`
 - **Status:** pre-review PASS for `98e7107` and `97a9be7`. Round 2 waits for
   Agent 4 verdicts and Agent 2's last wave. No branch was moved and no exe was
   built.
+
+### 19.9 Round 2 pre-review: Agent 2 tip `e135347` (2026-12-17)
+
+Pre-review only; not merged. Checked `8e88286` (loose `.bin` wave) and
+`e135347` (LI5 wording and doc refresh) on top of `97a9be7`; `work/agent2`
+remote tip is `e135347`.
+
+- **Scope and ownership:** the full diff from `6969a2f` to `e135347` touches
+  14 files: `DqixGameplayData.cs`, the seven
+  `docs/workbench/*-2026-12-17.md` records and the six `tests/readers/*`
+  tests. No Agent 1 file, no shared Master file (`tests/registry.json`,
+  `dqix-file-owners.json`, ledger), no binary asset. `97a9be7..e135347`
+  touches `DqixGameplayData.cs`, the seven docs, the new loose-bin test and
+  the screen-layer test.
+- **Loose-bin reader and gate:** `DqixLooseBinPreview` is in
+  `DqixGameplayData.cs`; `Claimed(path)` is true only for
+  `data/data/bin/mapname.bin`, `data/data/prm/mons_dmy.bin` and
+  `data/data/pack_lv5/minimap.gp2!shipMPos.bin` (plus the `/shipMPos.bin`
+  form), and false for the event placeholders and other bins. The loose-bin
+  test asserts this at lines 78-79. `Read` dispatches by leaf name and does
+  not call `Claimed` itself, so the route must enforce
+  `DqixLooseBinPreview.Claimed(row.OriginalPath)` as the handoff says. No
+  routing or Agent 1 file was changed.
+- **Loose-bin counts:** 253 in-scope rows = 251 package members + 2 loose
+  files. 3 parsed with proved bounded layouts: `mapname.bin` 463 records,
+  `mons_dmy.bin` 438 records, `shipMPos.bin` 204 records = 1,105 rows.
+  250 identical 16-byte event-localization placeholders are refused with 0
+  rows and 0 columns and `Claimed` false; the doc keeps the named refusal.
+  The loose-bin doc lists all six reference repositories with exact commits;
+  none covers the three layouts, so field names stay raw.
+- **Wording and doc fixes:** LI5 name-block refusal at `DqixGameplayData.cs`
+  now says `empty or not a positive multiple of 32` and the screen-layer test
+  asserts it. The stale counts are fixed (sound doc NAT 31; script DAT doc
+  NAT 31 and sound 24). All seven Agent 2 docs now say they cover commits to
+  the current tip and have no stale base hash. Minimap doc keeps the named
+  refusal and records no reader in the six repositories. Script DAT records
+  the stat-label disagreement.
+- **Trial merge and checks:** a temporary detached worktree at `f5e801f`
+  (current canonical, code head `1d40fbe` plus ledger 19.8) merged `e135347`
+  with no conflict. Pinned desktop build (`dotnet build
+  src/DqixDesktop/DqixDesktop.csproj -c Release -r win-x64`, SDK 10.0.405):
+  Build succeeded, 0 errors, 11 warnings. Tests on the merged tree: NAT 31,
+  sound defines 24, BEFF 34, script DAT 20, screen layer 33, loose BIN 48,
+  `Test-DqixGameplayData.ps1` 38; all exit 0. `git diff --check` clean. The
+  temporary worktree was removed. No branch was moved and no exe was built.
+
+#### Round 2 ledger plan (fill at merge, after Agent 4 verdicts)
+
+Section 19.2 rows to fill from the Agent 2 docs and Agent 4 verdicts. All
+six reference repositories are checked in each doc at pinned commits:
+R1 Dragon-Quest-IX-Modern `052943b8ee519cea23e8d48d0baac214b489c8f3`;
+R2 DQ9Recompiled `51dc7350d74e75c1ff252ae351fd226a90908842`;
+R3 ZevyaDev/dqix-decomp `a106274e8358f70e2f37ddad5edafc97205ac1cf`;
+R4 DQIX/dqix-decomp `b7566b81000fbf7ae6c5518de7b7b1a0bb0009b7`;
+R5 DQIX-3DS `d2198899ca8f5469e8d72eabc90b93c63cb3de6d`;
+R6 dqix-enhanced `49060dd7f1f44797264d44a157acfa60bfc13ab4`.
+
+| Row | Rows | Plan to record |
+|---|---:|---|
+| NAT | 303 | R1-R6 checked; used `StringList::NATData` (R3/R4), `dqixnat.py`/`dqixitem.py` (R5), `dq9_text_table.py` (R2), `mapmarks.c` (R1), `enemy_info.c` (R6); verified 289 parsed / 14 named refusals / 55,817 rows; unknown: full schemas of refused tables. |
+| BEFF | 107 | R1-R6 checked; R3 `src/Combat/Main/` used for variants A/B; verified 107 parsed / 0 refused / 3,552 rows, 104 A / 3 B; unknown: runtime semantics. |
+| LI5 screen layers | 38 | Six-repo record in doc; verified 38 resolved / 38 parsed / 0 refused / 2,264 rows; unknown: layer meaning. |
+| minimap MBK/MAP | 3 | R1-R6 checked; only R1 `mapmarks.c load_pics` used as GPC2/`.bmmp` confirmation; no reader; 3 raw GPC2 members; named no-panel refusal stays; unknown: layout and code. |
+| sound defines `#def` | 3 | R1-R6 checked, none implements SADL; format from ROM samples; verified `bgm` 258, `se_btl` 2,534 (9 duplicate names, 99 rows), `se_norm` 1,665 = 4,457 rows, 4,358 unique names; unknown: runtime binding. |
+| sound defines SADL | 1 | Same R1-R6 record; `sound_data.sadl` is `#pragma once` with no `#define`; refused with exact `refused: no #def header.`, 0 rows. |
+| script DAT refused | 13 | R1-R6 checked; R3/R4 `LoadLegacyBossStats`, R6 `legacy_bosses`; stat labels at `+0x08/+0x0A/+0x0C` disagree and stay noted; verified 13 parsed / 0 refused / 1,364 rows (1,287 level + 77 move); unknown: label order, drop list meaning. |
+| loose unresolved `.bin` (includes tdata) | 338 | 85 tdata already merged; Wave 6 253 = 3 parsed (`mapname.bin` 463, `mons_dmy.bin` 438, `shipMPos.bin` 204 = 1,105 rows) + 250 16-byte placeholders refused with 0 rows/columns; R1-R6 checked, none covers the layouts; `Claimed` gate true only for the 3 paths; route tag `Loose BIN` pending Agent 1. |
+
+Route status in the rows will say that Agent 1 has not wired the new route
+tags yet: NAT/BEFF/sound/script DAT/LI5/loose BIN routes still return the
+existing no-viewer or refused messages in `DqixAllFilesRoute`, so round 2
+merges readers and docs only. Minimap keeps its named refusal.
+
+Agent 4 tests brought by `work/agent4` (tip `03cb797` at pre-review; non-root,
+so do not add to `tests/registry.json`):
+
+- `d4a4501`: `tests/readers/nat/Test-DqixNatIndependent.ps1`.
+- `fb6e726` and `f20c6fb`: `tests/agent4/Verify-DqixContainerIndependent.ps1`.
+- `037e24a`: `tests/agent4/Verify-DqixBeffIndependent.ps1`.
+- `82e0243` and `7f25e9c`: `tests/readers/scriptdat/Test-DqixScriptDatIndependent.ps1`.
+- `85f02de`: `tests/readers/nat/Test-DqixNatIndependent.ps1` and
+  `tests/readers/sounddefines/Test-DqixSoundDefinesIndependent.ps1`.
+- `4f27b5b`: `tests/readers/screenlayer/Test-DqixScreenLayerIndependent.ps1`.
+- `03cb797`: `tests/agent4/Verify-DqixMinimapIndependent.ps1`.
+
+Registry note plan: no registry row changes are needed in round 2. All Agent 2
+and Agent 4 new tests are under `tests/readers/*` or `tests/agent4/*`, not
+root `Test-Dqix*.ps1`, so they stay out of `tests/registry.json`.
+`Test-DqixGameplayData.ps1` stays at 38 checks (its test file did not change).
+`Test-DqixAllFilesPage.ps1` stays at 336 until Agent 1 changes the route file
+and its synthetic check count; update that row in the Agent 1 route wave.
+
+Exact round 2 steps when the user gives the order:
+
+1. Re-fetch both remotes; confirm `work/agent2` is `e135347` (or newer
+   approved tip), read Agent 4 verdicts, and confirm `work/agent4` tip
+   including any final review commit.
+2. Merge `work/agent2` into `release/v1.0-integration`, then merge
+   `work/agent4`. Resolve conflicts only in Master-owned files if any.
+3. Fill the eight 19.2 rows above and add the round 2 merge record. Do not
+   add non-root tests to `tests/registry.json`.
+4. Run the pinned desktop build on the merged head, the seven Agent 2 tests,
+   the seven Agent 4 independent tests, `Test-DqixAllFilesPage.ps1`,
+   `Test-DqixHelperDrift.ps1` and `Test-DqixTestRegistry.ps1`.
+5. Commit the ledger on canonical, push `release/v1.0-integration` to both
+   remotes, wait for the pipeline GREEN, then fast-forward all four branches
+   to canonical and push them. No exe build.
