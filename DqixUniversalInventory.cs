@@ -505,7 +505,7 @@ public static class DqixUniversalInventory
                 entry.IdentificationStatus = innerFormat != null ? "identified" : "probable";
                 if (innerFormat != null)
                 {
-                    string structure = DqixCensusRules.Check(innerFamily, innerHead, payload.Length, payload);
+                    string structure = DqixCensusRules.Check(innerFamily, innerHead, payload.Length, payload, format);
                     ApplyStructure(entry, structure);
                     if (entry.ParsingStatus == "refused")
                         entry.ParseMessage = wrapperKind + " wrapper; " + structure;
@@ -580,7 +580,7 @@ public static class DqixUniversalInventory
                 entry.DetectionConfidence = "probable";
                 entry.IdentificationStatus = "probable";
             }
-            string structure = DqixCensusRules.Check(family, head, data.Length, data);
+            string structure = DqixCensusRules.Check(family, head, data.Length, data, entry.DetectedFormat);
             ApplyStructure(entry, structure);
             AppendLeftoverNote(entry, path);
             return;
