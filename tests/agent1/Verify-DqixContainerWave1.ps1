@@ -199,6 +199,12 @@ try {
     Assert 'bgii20.gp2 holds the nested bgii20_de.pac member' ($null -ne $nestedNarc)
     $nestedNarcView = [DqixContainerReader]::Read($nestedNarc.Data, $nestedNarc.Name, '')
     Assert 'The nested .pac named bgii20_de.pac reads as a NARC by header with its 3 inventory members' ($nestedNarcView.Kind -eq 'NARC' -and $nestedNarcView.MemberCount -eq 3 -and $nestedNarcView.MemberCount -eq [int]$bgiiNestedRow.ChildCount -and $nestedNarcView.NamedMembers -eq 3)
+    $nestedPacDir = Join-Path $run 'nested-pac-original'; [void][IO.Directory]::CreateDirectory($nestedPacDir)
+    $nestedPacOut = $nestedView.ExportOriginalTo($nestedPacDir)
+    Assert 'The nested PAC original export uses its known display name bg_cm_ec.pac, not container.bin' ((Test-Path -LiteralPath (Join-Path $nestedPacOut 'bg_cm_ec.pac') -PathType Leaf) -and -not (Test-Path -LiteralPath (Join-Path $nestedPacOut 'container.bin')) -and (Sha256-File (Join-Path $nestedPacOut 'bg_cm_ec.pac')) -eq [DqixAllFiles]::Sha256($nested.Data))
+    $nestedNarcDir = Join-Path $run 'nested-narc-original'; [void][IO.Directory]::CreateDirectory($nestedNarcDir)
+    $nestedNarcOut = $nestedNarcView.ExportOriginalTo($nestedNarcDir)
+    Assert 'The nested NARC original export uses its known display name bgii20_de.pac, not container.bin' ((Test-Path -LiteralPath (Join-Path $nestedNarcOut 'bgii20_de.pac') -PathType Leaf) -and -not (Test-Path -LiteralPath (Join-Path $nestedNarcOut 'container.bin')) -and (Sha256-File (Join-Path $nestedNarcOut 'bgii20_de.pac')) -eq [DqixAllFiles]::Sha256($nestedNarc.Data))
 
     # 4. Empty folder and error handling.
     $empty = Join-Path $run 'empty'; [void][IO.Directory]::CreateDirectory($empty)

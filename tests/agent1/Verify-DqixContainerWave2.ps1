@@ -131,6 +131,11 @@ try {
         Assert ("{0} chosen member extracts by its GPC1 name" -f $row.OriginalFilename) ((Test-Path -LiteralPath $memberFile -PathType Leaf) -and (Sha256-File $memberFile) -eq (Sha256-Bytes $view.MemberAt(0).Data))
         $rawView = [DqixContainerReader]::Read($decoded.Data, 'inner.gpc', '')
         Assert ("{0} decoded inner GPC1 also reads directly as GPC1 with 2 members" -f $row.OriginalFilename) ($rawView.Kind -eq 'GPC1' -and $rawView.MemberCount -eq 2)
+        $childMember = $view.MemberAt(0)
+        $childContainer = [DqixContainerReader]::Read($childMember.Data, [string]$childMember.Name, '')
+        $childOrigDir = Join-Path $run ('gpc1-child-original-' + [string]$row.ResourceId.Replace(':', '-')); [void][IO.Directory]::CreateDirectory($childOrigDir)
+        $childOrigOut = $childContainer.ExportOriginalTo($childOrigDir)
+        Assert ("{0} nested NARC from bytes exports original as its display name {1}, not container.bin" -f $row.OriginalFilename, $childMember.Name) ($childContainer.Kind -eq 'NARC' -and (Test-Path -LiteralPath (Join-Path $childOrigOut ([string]$childMember.Name)) -PathType Leaf) -and -not (Test-Path -LiteralPath (Join-Path $childOrigOut 'container.bin')) -and (Sha256-File (Join-Path $childOrigOut ([string]$childMember.Name))) -eq (Sha256-Bytes $childMember.Data))
     }
 
     # 3. Packages panel scans the real workspace for prefixed GPC1 and opens both .gp1 files.
@@ -143,11 +148,26 @@ try {
     }
     Assert 'The workspace scan finds both .gp1 files as prefixed-GPC1' ($scanLinerKind -eq 'prefixed-GPC1' -and $scanShipKind -eq 'prefixed-GPC1')
 
+    $cacheRoot = Join-Path $run 'scan-cache'; [void][IO.Directory]::CreateDirectory($cacheRoot)
+    Copy-Item -LiteralPath $linerPath -Destination (Join-Path $cacheRoot 'first.gp1')
+    $firstCacheScan = [DqixContainerReader]::ScanContainerFiles($cacheRoot)
+    Copy-Item -LiteralPath $linerPath -Destination (Join-Path $cacheRoot 'second.gp1')
+    $secondCacheScan = [DqixContainerReader]::ScanContainerFiles($cacheRoot)
+    Assert 'The workspace scan cache is reused for the same root: a file added after the first scan is not rescanned in this session' ($firstCacheScan.Count -eq 1 -and $secondCacheScan.Count -eq 1)
+
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $panel = [DqixPackagePanel]::new($Unpacked)
     $sw.Stop()
     $panelScanMs = $sw.ElapsedMilliseconds
     Assert 'The Packages panel scans the prepared workspace including the two prefixed GPC1 files' ($panel.PackageCount -ge 5900)
+
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $cachedPanel = [DqixPackagePanel]::new($Unpacked)
+    $sw.Stop()
+    $cachedPanelScanMs = $sw.ElapsedMilliseconds
+    Assert 'A second Packages panel reuses the cached scan with the same container count' ($cachedPanel.PackageCount -eq $panel.PackageCount)
+    $cachedPanel.Dispose()
+    $cachedPanel = $null
 
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $panel.OpenContainerFile('ev99_liner.gp1', $linerPath, [string]$linerRow.ResourceId) | Out-Null
@@ -211,7 +231,7 @@ try {
     Assert 'Exporting every CountOffset member writes 17 files 0000.bin..0016.bin matching the inventory' $coAllOk
     $coOrigDir = Join-Path $run 'countoffset-original'; [void][IO.Directory]::CreateDirectory($coOrigDir)
     $coOrigOut = $panel.ExportOriginalTo($coOrigDir)
-    Assert 'The CountOffset original export is byte-identical to the container bytes' ((Sha256-File (Join-Path $coOrigOut 'container.bin')) -eq (Sha256-Bytes $frMember.Data))
+    Assert 'The CountOffset original export uses its known display name tdata_fr.pac, not container.bin' ((Test-Path -LiteralPath (Join-Path $coOrigOut 'tdata_fr.pac') -PathType Leaf) -and -not (Test-Path -LiteralPath (Join-Path $coOrigOut 'container.bin')) -and (Sha256-File (Join-Path $coOrigOut 'tdata_fr.pac')) -eq (Sha256-Bytes $frMember.Data))
     $handlerCalls = [Collections.Generic.List[string]]::new()
     $handlerType = [DqixPackagePanel].GetProperty('MemberOpenHandler').PropertyType
     $handlerBlock = { param($i, $n, $d) $handlerCalls.Add(('{0}:{1}:{2}' -f $i, $n, $d.Length)); return ('refused member ' + $n) }
@@ -248,6 +268,7 @@ try {
         Gpc1ChildNarcRows = $gpc1ChildRows
         PanelPackageCount = $panelCount
         PanelScanMs = $panelScanMs
+        CachedPanelScanMs = $cachedPanelScanMs
         Gpc1OpenMs = $gpc1OpenMs
         CountOffsetOpenMs = $countOffsetOpenMs
         Assertions = $checks.Count
@@ -255,7 +276,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $run 'summary.json'), ($summary | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding($false)))
     Write-Host ("PASS: {0} Wave 2 container assertions on real data." -f $checks.Count)
     Write-Host ("Inventory: entries={0} CountOffset={1} containers/{2} members, descendants refused={3}; GPC1={4} rows, child NARC={5}." -f $inv.Entries.Count, $countOffsetRows.Count, $countOffsetMemberChecks, $countOffsetDescendantsRefused, $gpc1Rows.Count, $gpc1ChildRows)
-    Write-Host ("Measurements: inventoryLoad={0}ms panelScan={1}ms ({2} containers) gpc1Open={3}ms countOffsetOpen={4}ms." -f $inventoryLoadMs, $panelScanMs, $panelCount, $gpc1OpenMs, $countOffsetOpenMs)
+    Write-Host ("Measurements: inventoryLoad={0}ms panelScan={1}ms cachedPanelScan={2}ms ({3} containers) gpc1Open={4}ms countOffsetOpen={5}ms." -f $inventoryLoadMs, $panelScanMs, $cachedPanelScanMs, $panelCount, $gpc1OpenMs, $countOffsetOpenMs)
     Write-Host ("Evidence: " + $run)
 }
 finally {

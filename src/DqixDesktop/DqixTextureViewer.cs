@@ -10679,6 +10679,8 @@ public sealed class DqixTextBrowser : UserControl
         public override string ToString() { return Label; }
     }
 }
+// Format provenance and the six-reference record for NARC, PAC, CountOffset and GPC1:
+// docs/workbench/agent1-container-wave-handoff.md.
 // A NARC, PAC, CountOffset or prefixed GPC1 container opened as a unit. The bytes are read by the
 // existing DqixArchiveView reader (NarcReader, DqixGraphics.ReadPac, the count+offset table rule,
 // or DqixGpcVerifier for a GPC1 wrapper), so this wrapper only totals what that reader proved and
@@ -10779,7 +10781,9 @@ public sealed class DqixContainerView
     {
         string output = NewFolder(parent, "-original-");
         Directory.CreateDirectory(output);
-        string fileName = String.IsNullOrEmpty(SourcePath) ? "container.bin" : Path.GetFileName(SourcePath);
+        string fileName = String.IsNullOrEmpty(SourcePath)
+            ? Path.GetFileName(DisplayName ?? String.Empty)
+            : Path.GetFileName(SourcePath);
         if (String.IsNullOrEmpty(fileName)) fileName = "container.bin";
         string target = DqixExportRules.RequireNewFile(Path.Combine(output, fileName), "container file name");
         File.WriteAllBytes(target, original);
@@ -10950,28 +10954,89 @@ public static class DqixContainerReader
         catch (NotSupportedException) { return null; }
     }
 
-    // Finds every GPC1/GPC2/NARC/PAC/CountOffset/prefixed-GPC1 file under the root by its header,
-    // not its extension. This keeps a NARC named .chr or a PAC named .dat visible to the Packages panel.
+    static readonly object scanCacheGate = new object();
+    static readonly Dictionary<string, List<KeyValuePair<string, string>>> scanCache =
+        new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
+
+    static string ExtensionKindHint(string path)
+    {
+        switch (Path.GetExtension(path).ToLowerInvariant())
+        {
+            case ".chr":
+            case ".ambl":
+            case ".amdj":
+            case ".mse":
+            case ".npc":
+            case ".nsarc":
+                return "NARC";
+            case ".gp2": return "GPC2";
+            default: return String.Empty;
+        }
+    }
+
+    static bool IsContainerCandidateExtension(string path)
+    {
+        switch (Path.GetExtension(path).ToLowerInvariant())
+        {
+            case ".chr":
+            case ".ambl":
+            case ".amdj":
+            case ".mse":
+            case ".npc":
+            case ".nsarc":
+            case ".narc":
+            case ".gp2":
+            case ".gp1":
+            case ".gpc":
+            case ".pac":
+            case ".dat":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // Lists candidate names from the directory index first and reads headers only for the ambiguous
+    // or rare extensions (.narc, .gp1, .gpc, .pac, .dat). The high-count ROM containers (.chr, .gp2,
+    // .ambl, .amdj, .mse, .npc, .nsarc) are classified by their known extension and validated when
+    // opened, so a cold workspace does not open every file just to fill the Packages list. The result
+    // is cached per root, so opening Packages or All Files again does not rescan.
     public static List<KeyValuePair<string, string>> ScanContainerFiles(string root)
     {
         List<KeyValuePair<string, string>> found = new List<KeyValuePair<string, string>>();
-        if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) return found;
-        foreach (string path in Directory.GetFiles(root, "*", SearchOption.AllDirectories))
+        if (String.IsNullOrEmpty(root)) return found;
+        string full;
+        try { full = Path.GetFullPath(root); }
+        catch (Exception) { return found; }
+        lock (scanCacheGate)
         {
-            string normalized = path.Replace('\\', '/');
-            if (normalized.IndexOf("/.svn/", StringComparison.OrdinalIgnoreCase) >= 0) continue;
-            long length;
-            byte[] head = ReadHead(path, out length);
-            if (head == null) continue;
-            string kind = SniffKindWithPath(path, head, length);
-            if (!IsSupportedKind(kind)) continue;
-            found.Add(new KeyValuePair<string, string>(path, kind));
+            List<KeyValuePair<string, string>> cached;
+            if (scanCache.TryGetValue(full, out cached))
+                return new List<KeyValuePair<string, string>>(cached);
+            if (!Directory.Exists(full)) { scanCache[full] = found; return found; }
+            foreach (string path in Directory.EnumerateFiles(full, "*", SearchOption.AllDirectories))
+            {
+                string normalized = path.Replace('\\', '/');
+                if (normalized.IndexOf("/.svn/", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                if (!IsContainerCandidateExtension(path)) continue;
+                string kind = ExtensionKindHint(path);
+                if (String.IsNullOrEmpty(kind))
+                {
+                    long length;
+                    byte[] head = ReadHead(path, out length);
+                    if (head == null) continue;
+                    kind = SniffKindWithPath(path, head, length);
+                }
+                if (!IsSupportedKind(kind)) continue;
+                found.Add(new KeyValuePair<string, string>(path, kind));
+            }
+            found.Sort(delegate(KeyValuePair<string, string> left, KeyValuePair<string, string> right)
+            {
+                return StringComparer.OrdinalIgnoreCase.Compare(left.Key, right.Key);
+            });
+            scanCache[full] = found;
+            return new List<KeyValuePair<string, string>>(found);
         }
-        found.Sort(delegate(KeyValuePair<string, string> left, KeyValuePair<string, string> right)
-        {
-            return StringComparer.OrdinalIgnoreCase.Compare(left.Key, right.Key);
-        });
-        return found;
     }
 
     public static DqixContainerView Read(byte[] bytes, string display, string sourcePath)

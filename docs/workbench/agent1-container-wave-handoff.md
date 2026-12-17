@@ -5,7 +5,12 @@ Branch: `work/agent1`, pushed to `gitlab-dqix`.
 - Wave 1 (NARC and PAC container reader, Packages panel, All Files routes) was committed
   as `0384a3f` and accepted for review.
 - Wave 2 (CountOffset and GPC1 container reading/listing/routing, named tdata section
-  refusal, and this reference record) is in the Wave 2 commit on `work/agent1`.
+  refusal, and the six-repository reference record) is in commit `614617c` on
+  `work/agent1`.
+- This follow-up commit fixes the Wave 2 review defects: completes the six-repository
+  NARC and PAC reference rows, makes the Packages panel scan name-indexed/cached instead
+  of opening every workspace file, and exports the original form of a bytes-opened
+  nested container under its known display name instead of `container.bin`.
 
 ## Reference repository record (Jay's campaign rule)
 
@@ -22,21 +27,25 @@ The clones were shallow, read-only, outside the project (`%TEMP%\dqix-refs`).
 | https://github.com/sackchief/dqix-enhanced | `49060dd7f1f44797264d44a157acfa60bfc13ab4` |
 
 `ZevyaDev/dqix-decomp` branch `decomp-matching` has byte-identical copies of
-`include/Resource/PAC.h`, `src/Resource/PAC.cpp`, `include/Filesystem/GPC.h` and
-`src/Filesystem/GPC.cpp` to the `DQIX/dqix-decomp` files cited below (`cmp` reported
-identical). Other files were checked in the repository cited.
+`include/NitroSDK/Filesystem/NarcHandle.h`, `src/NitroSDK/Filesystem/NarcHandle.cpp`,
+`src/Filesystem/FileIO.cpp`, `include/Resource/PAC.h`, `src/Resource/PAC.cpp`,
+`include/Filesystem/GPC.h` and `src/Filesystem/GPC.cpp` to the `DQIX/dqix-decomp`
+files cited below (`cmp` reported identical). The other files were checked in the
+repository cited. The reader code carries a comment pointing to this record above
+`DqixContainerView`.
 
 ### NARC
 
-Reference implementations checked:
+All six repositories checked for NARC:
 
-- `DQIX/dqix-decomp`: `include/NitroSDK/Filesystem/NarcHandle.h` and
-  `src/NitroSDK/Filesystem/NarcHandle.cpp`: `IsFileValidNarc` (line 15),
-  `NarcHandle::Initialize` (line 30), `NarcHandle::GetFileByIndex` (line 113).
-- `recompsmith/Dragon-Quest-IX-Modern`: `tools/npc3d/nds.py`, `narc` (line 26).
-- `birabittoh/DQ9Recompiled`: `scripts/l5_archive.py`, `is_narc` (line 139) and
-  `read_narc` (line 143); `src/hooks/l5_archive.h`, `ReadNarc` (line 203).
-- `ojsaucer/DQIX-3DS`: `tools/dqixnarc.py`, `parse` (line 70).
+| Repository and exact commit | File and function | Finding / use |
+|---|---|---|
+| `recompsmith/Dragon-Quest-IX-Modern` `052943b8ee519cea23e8d48d0baac214b489c8f3` | `tools/npc3d/nds.py`, `narc` (line 26); `runtime/mapmarks.c`, `narc_file` (line 153) | Independent NARC BTAF/BTNF reader (Python tool and C runtime). Checked; no code copied. |
+| `birabittoh/DQ9Recompiled` `51dc7350d74e75c1ff252ae351fd226a90908842` | `scripts/l5_archive.py`, `is_narc` (line 139), `read_narc` (line 143); `src/hooks/l5_archive.h`, `ReadNarc` (line 203) | Independent NARC reader. Checked; no code copied. |
+| `ZevyaDev/dqix-decomp` `decomp-matching` `a106274e8358f70e2f37ddad5edafc97205ac1cf` | `include/NitroSDK/Filesystem/NarcHandle.h`; `src/NitroSDK/Filesystem/NarcHandle.cpp`, `IsFileValidNarc` (line 15), `NarcHandle::Initialize` (line 30), `NarcHandle::GetFileByIndex` (line 113); `src/Filesystem/FileIO.cpp`, `GetFileInNarc` (line 136), `GetFileInNarcPermissive` (line 173) | Byte-identical to the DQIX files cited below. Checked; confirms the NARC layout. |
+| `DQIX/dqix-decomp` `b7566b81000fbf7ae6c5518de7b7b1a0bb0009b7` | `include/NitroSDK/Filesystem/NarcHandle.h`; `src/NitroSDK/Filesystem/NarcHandle.cpp`, `IsFileValidNarc` (line 15), `NarcHandle::Initialize` (line 30), `NarcHandle::GetFileByIndex` (line 113); `src/Filesystem/FileIO.cpp`, `GetFileInNarc` (line 136), `GetFileInNarcPermissive` (line 173) | Decomp NARC validation, FAT and name lookup reference. Checked; layout matches our reader. |
+| `ojsaucer/DQIX-3DS` `d2198899ca8f5469e8d72eabc90b93c63cb3de6d` | `tools/dqixnarc.py`, `parse` (line 70); `tools/tests/fixtures/gen_fixtures.py`, `build_narc` (line 168, fixture only) | Independent Python NARC reader. Checked; fixture generator is test-only. |
+| `sackchief/dqix-enhanced` `49060dd7f1f44797264d44a157acfa60bfc13ab4` | No generic NARC decoder found in `tools/` C/Python sources; `tools/cheats/catalog.py`, `legacy_bosses` (line 176) manually walks `BTAF`/`BTNF` of `data/tmap/param.pac` (a NARC) at lines 189-199; `tools/cheats/rom_text.py` has no NARC parser | Checked; independent confirmation of the NARC `BTAF`/`BTNF` access pattern, not a general parser. No code copied. |
 
 What was used: the existing `DqixAssetContainers.ReadNarc` and
 `DqixArchiveView.FromNarc` code path (NARC stamp, BTAF/FATB file table, BTNF name
@@ -47,24 +56,28 @@ What was verified on our ROM: 6,049 inventory NARC rows route to Packages (Wave 
 and Wave 2 checks). Real `s224a.chr` opens, lists its 4 named members including
 `stand.nsbtp`, extracts that member with the decoded SHA-256, and exports the
 original bytes byte-identically. The nested `bgii20_de.pac` member of
-`bgii20.gp2` reads as NARC with its 3 members.
+`bgii20.gp2` reads as NARC with its 3 members; opened from bytes it now exports
+its original form as `bgii20_de.pac` (not `container.bin`).
 
 What stays unknown: only the observed NARC blocks and CP932 names were exercised;
 unusual BTNF directory layouts or non-CP932 names were not found in the samples
-and were not invented.
+and were not invented. `ScanContainerFiles` classifies high-count `.chr`, `.ambl`,
+`.amdj`, `.mse`, `.npc` and `.nsarc` candidates by extension and validates the
+header when the package is opened; `.narc` candidates are header-checked during
+the scan.
 
 ### PAC
 
-Reference implementations checked:
+All six repositories checked for PAC:
 
-- `DQIX/dqix-decomp`: `include/Resource/PAC.h` and `src/Resource/PAC.cpp`:
-  `PACInnerFileHeader` (line 3), `GetPACInnerFileHeader` (line 23),
-  `GetFileInPAC` (line 50), `GetFileInPACByIndex` (line 61),
-  `GetNumFilesInPAC` (line 122).
-- `ZevyaDev/dqix-decomp` `decomp-matching`: byte-identical `PAC.h` and `PAC.cpp`.
-- `birabittoh/DQ9Recompiled`: `scripts/ja-convert.py`, `pac_members` (line 750):
-  0x50-byte record header, name at 0, data start/size/next at offsets
-  0x40/0x44/0x48.
+| Repository and exact commit | File and function | Finding / use |
+|---|---|---|
+| `recompsmith/Dragon-Quest-IX-Modern` `052943b8ee519cea23e8d48d0baac214b489c8f3` | No PAC named-record parser found in the tools/runtime Python/C sources checked; `runtime/mapmarks.c` (line 51) names `data/scenario/flditem.pac` as a NARC | Checked; no PAC record decoder found, no code used. |
+| `birabittoh/DQ9Recompiled` `51dc7350d74e75c1ff252ae351fd226a90908842` | `scripts/ja-convert.py`, `pac_members` (line 750): 0x50-byte record header, name at 0, data start/size/next at offsets 0x40/0x44/0x48; `scripts/l5_archive.py`, `is_named_table_pac` (line 162), `read_named_table_pac` (line 175); `src/hooks/l5_archive.h`, `ReadNamedTablePac` (line 182) | Independent animation-PAC record reader plus a separate named-table `.pac` reader. Checked; record layout matches our reader. |
+| `ZevyaDev/dqix-decomp` `decomp-matching` `a106274e8358f70e2f37ddad5edafc97205ac1cf` | Byte-identical `include/Resource/PAC.h` and `src/Resource/PAC.cpp` to DQIX: `PACInnerFileHeader` (header line 3), `GetPACInnerFileHeader` (line 23), `GetFileInPAC` (line 50), `GetFileInPACByIndex` (line 61), `GetNumFilesInPAC` (line 122) | Checked; confirms the named PAC record layout. |
+| `DQIX/dqix-decomp` `b7566b81000fbf7ae6c5518de7b7b1a0bb0009b7` | `include/Resource/PAC.h`, `PACInnerFileHeader` (line 3); `src/Resource/PAC.cpp`, `GetPACInnerFileHeader` (line 23), `GetFileInPAC` (line 50), `GetFileInPACByIndex` (line 61), `GetNumFilesInPAC` (line 122) | Decomp named PAC record reference. Checked; header/name/size/next layout matches our reader. |
+| `ojsaucer/DQIX-3DS` `d2198899ca8f5469e8d72eabc90b93c63cb3de6d` | No PAC named-record parser found in `tools/` (`dqixnarc.py`, `dqixgpc.py`, `dqixnat.py` etc.); docs inventory `.pac` assets but do not decode PAC records | Checked; no PAC decoder found, no code used. |
+| `sackchief/dqix-enhanced` `49060dd7f1f44797264d44a157acfa60bfc13ab4` | No PAC named-record parser found; `tools/cheats/catalog.py`, `legacy_bosses` (line 176) treats `data/tmap/param.pac` as a NARC and walks `BTAF`/`BTNF`; `runtime/mod_cheats.c` (line 280) comments on the tdata section 16 row | Checked; no 0x50/named PAC record decoder found, no code used. |
 
 What was used: the existing `DqixGraphics.ReadPac` path (80-byte record, header
 value 80 at +64, size at +68, padded step at +72), exposed through
@@ -75,30 +88,35 @@ What was verified on our ROM: all 466 PAC inventory rows route to Packages. Real
 `bg_btl3.pac` opens with 13 named members, extracts members with matching SHA-256,
 and exports its original bytes byte-identically. `battleaction.dat` opens as a PAC
 by header, not extension, with 53 members including `sp009.bact`. Nested
-`bg_cm_ec.pac` in `bg_cm_ec.gp2` reads with its 9 members. 2,086 PAC descendants
-route to their own viewers; the one BEFF has its named effect-table refusal.
+`bg_cm_ec.pac` in `bg_cm_ec.gp2` reads with its 9 members; opened from bytes it
+now exports its original form as `bg_cm_ec.pac` (not `container.bin`). 2,086 PAC
+descendants route to their own viewers; the one BEFF has its named effect-table
+refusal.
 
 What stays unknown: zero-length or non-80-byte PAC records were not present in
-the samples; the reader keeps its existing record validation.
+the samples; the reader keeps its existing record validation. A separate named
+table `.pac` variant (birabittoh's `ReadNamedTablePac`) was not found in the ROM
+samples and is not claimed. `ScanContainerFiles` reads headers for `.pac` and
+`.dat` candidates to distinguish NARC/PAC/CountOffset exactly.
 
 ### CountOffset
 
-Reference implementations checked: none of the six repositories implements a
-generic parser named `CountOffset`. The closest direct layout implementations are:
+All six repositories checked for CountOffset:
 
-- `birabittoh/DQ9Recompiled`: `scripts/ja-convert.py`, `tdata_ops` (line 914):
-  `u32` section count, `count` little-endian `u32` offsets, sections back to back;
-  sections 4, 11, 13 and 16 are text-bearing; a text entry is `u16 8`, `u16`
-  length, then CP932 bytes; section 16 rows carry boss data and text.
-- `sackchief/dqix-enhanced`: `tools/cheats/catalog.py`, `legacy_bosses` (line
-  176): reads `tdata.gp2` member `tdata_en.pac`, takes the section 16 offset at
-  `4 + 4 * 16`, then a `u16` count and fixed/typed rows.
+| Repository and exact commit | File and function | Finding / use |
+|---|---|---|
+| `recompsmith/Dragon-Quest-IX-Modern` `052943b8ee519cea23e8d48d0baac214b489c8f3` | No CountOffset parser found in `runtime/mapmarks.c` or `tools/npc3d/nds.py` | Checked; no implementation found, no code used. |
+| `birabittoh/DQ9Recompiled` `51dc7350d74e75c1ff252ae351fd226a90908842` | `scripts/ja-convert.py`, `tdata_ops` (line 914): `u32` section count, `count` little-endian `u32` offsets, sections back to back; text sections 4, 11, 13 and 16; text entry `u16 8`, `u16` length, CP932 bytes; section 16 boss rows | Closest direct layout implementation. Checked; confirms count/offset shape and section 16 rows. |
+| `ZevyaDev/dqix-decomp` `decomp-matching` `a106274e8358f70e2f37ddad5edafc97205ac1cf` | No generic CountOffset parser found; PAC/NARC/GPC tree checked (byte-identical to DQIX) | Checked; no CountOffset implementation found. |
+| `DQIX/dqix-decomp` `b7566b81000fbf7ae6c5518de7b7b1a0bb0009b7` | No generic CountOffset parser found; `src/Resource/PAC.cpp` handles named PAC records only | Checked; no CountOffset implementation found. |
+| `ojsaucer/DQIX-3DS` `d2198899ca8f5469e8d72eabc90b93c63cb3de6d` | No generic CountOffset parser found in `tools/` | Checked; no CountOffset implementation found. |
+| `sackchief/dqix-enhanced` `49060dd7f1f44797264d44a157acfa60bfc13ab4` | `tools/cheats/catalog.py`, `legacy_bosses` (line 176): reads `tdata.gp2` member `tdata_en.pac`, takes section 16 offset at `4 + 4 * 16`, then a `u16` count and fixed/typed rows; `runtime/forcebtl.c` (line 19) documents the 24-byte section 16 row and byte `0x0E` | Closest section-16 row reference. Checked; confirms offsets and row shape. |
 
 What was used: the existing project layout rule in `DqixArchiveView.TryCountOffset`
 and `FromCountOffset` plus the matching cap/layout in `DqixUniversalInventory`
 and `DqixResourceAccess`: `u32 count`, ascending `u32 offsets` starting after the
 table, each member running to the next offset or file end, unnamed members indexed
-0..n-1. `DqixContainerReader` now recognizes this shape only for `.pac` paths,
+0..n-1. `DqixContainerReader` recognizes this shape only for `.pac` paths,
 matching `DqixUniversalInventory` and `DqixResourceAccess`; it lists members,
 opens the container in Packages, and extracts unnamed members as `0000.bin`,
 `0001.bin`, etc.
@@ -111,7 +129,7 @@ decode from `tdata.gp2` with inventory-matching size and SHA-256. The real
 All 85 members across the 5 containers match the inventory offsets, sizes and
 SHA-256. The panel lists 17 unnamed members (`#0`..`#16`), extracts `0000.bin`
 with the inventory SHA-256, exports all 17 files, and exports the original
-container bytes byte-identically.
+container bytes as `tdata_fr.pac` (its known display name; not `container.bin`).
 
 What stays unknown: no single viewer format is named for all 17 sections. The
 references only document the text sections 4, 11, 13 and 16 and the section 16
@@ -124,19 +142,16 @@ format.` rather than `Unknown entry`.
 
 ### GPC1
 
-Reference implementations checked:
+All six repositories checked for GPC1:
 
-- `DQIX/dqix-decomp`: `include/Filesystem/GPC.h` (`GPCFile::Header`,
-  `GPCFile::FileEntry`), `src/Filesystem/GPCSignatures.cpp` (`GPC1`/`GPC2`
-  versions), and `src/Filesystem/GPC.cpp`: `GetGPCInnerFileByCRC` (line 108),
-  `LoadAndDecompressGPCHeaderAndInnerFileInfo` (line 145),
-  `DecompressFileFromGPC` (line 243).
-- `ZevyaDev/dqix-decomp` `decomp-matching`: byte-identical `GPC.h` and `GPC.cpp`.
-- `birabittoh/DQ9Recompiled`: `scripts/l5_archive.py`, `read_gpc2` (line 117) and
-  `read_gpc2_stored` (line 192); `src/hooks/l5_archive.h`, `ReadGpc2` (line 154).
-- `recompsmith/Dragon-Quest-IX-Modern`: `tools/npc3d/level5.py`, `gpc` (line 52).
-- `ojsaucer/DQIX-3DS`: `tools/dqixgpc.py`, `parse` (line 83).
-- `sackchief/dqix-enhanced`: `tools/cheats/rom_text.py`, `gpc2` (line 135).
+| Repository and exact commit | File and function | Finding / use |
+|---|---|---|
+| `DQIX/dqix-decomp` `b7566b81000fbf7ae6c5518de7b7b1a0bb0009b7` | `include/Filesystem/GPC.h` (`GPCFile::Header`, `GPCFile::FileEntry`), `src/Filesystem/GPCSignatures.cpp` (`GPC1`/`GPC2` versions), `src/Filesystem/GPC.cpp`: `GetGPCInnerFileByCRC` (line 108), `LoadAndDecompressGPCHeaderAndInnerFileInfo` (line 145), `DecompressFileFromGPC` (line 243) | Decomp GPC1/GPC2 reference. Checked; matches our split. |
+| `ZevyaDev/dqix-decomp` `decomp-matching` `a106274e8358f70e2f37ddad5edafc97205ac1cf` | Byte-identical `include/Filesystem/GPC.h` and `src/Filesystem/GPC.cpp` | Checked; confirms DQIX reference. |
+| `birabittoh/DQ9Recompiled` `51dc7350d74e75c1ff252ae351fd226a90908842` | `scripts/l5_archive.py`, `read_gpc2` (line 117), `read_gpc2_stored` (line 192); `src/hooks/l5_archive.h`, `ReadGpc2` (line 154) | Independent GPC2 reader. Checked; matches our GPC2 metadata/data rules. |
+| `recompsmith/Dragon-Quest-IX-Modern` `052943b8ee519cea23e8d48d0baac214b489c8f3` | `tools/npc3d/level5.py`, `gpc` (line 52) | Independent GPC helper. Checked; no GPC1 outer prefix documented. |
+| `ojsaucer/DQIX-3DS` `d2198899ca8f5469e8d72eabc90b93c63cb3de6d` | `tools/dqixgpc.py`, `parse` (line 83) | Independent GPC reader. Checked; no GPC1 outer prefix documented. |
+| `sackchief/dqix-enhanced` `49060dd7f1f44797264d44a157acfa60bfc13ab4` | `tools/cheats/rom_text.py`, `gpc2` (line 135) | Independent GPC2 reader. Checked; no GPC1 outer prefix documented. |
 
 How GPC1 differs from GPC2 (verified against the references and our reader):
 
@@ -160,8 +175,8 @@ How GPC1 differs from GPC2 (verified against the references and our reader):
   existing measured `DqixGpcVerifier.Decode`/`DqixArchiveView.TryPrefixed` path
   and verified on the ROM bytes. No reference was used to invent an outer format.
 
-What was used: `DqixContainerReader` now detects the 4-byte prefixed GPC1 form
-and raw GPC1, and delegates to existing `DqixArchiveView.Read` (which uses
+What was used: `DqixContainerReader` detects the 4-byte prefixed GPC1 form and raw
+GPC1, and delegates to existing `DqixArchiveView.Read` (which uses
 `DqixGpcVerifier`) so the original prefixed bytes are retained for export while
 members are listed from the decoded inner GPC1. The Packages panel treats
 `prefixed-GPC1` as a container; All Files routes `package / GPC1` rows to
@@ -175,51 +190,107 @@ sizes and SHA-256 (`ev999993200.chr`, `ev999993210.chr`; `ev999993100.chr`,
 `ev99_liner.gp1` with 2 named members, member extraction keeps the GPC1 names,
 original export keeps the prefixed source bytes byte-identically, and the decoded
 inner GPC1 also reads directly as `GPC1` with 2 members. All 4 child NARC rows
-route to Packages.
+route to Packages. The nested NARC members opened from bytes export their
+original form as `ev999993200.chr`/`ev999993210.chr`/`ev999993100.chr`/
+`ev999993110.chr`, not `container.bin`.
 
 What stays unknown: only these two prefixed GPC1 files exist in the inventory, so
 raw/non-prefixed GPC1 rows and other GPC1 flag/metadata variations were not found
 in the ROM samples. The outer 4-byte prefix is not documented in the references
 and remains a measured implementation fact backed by the two real files.
 
+## Packages panel scan fix
+
+The old `DqixContainerReader.ScanContainerFiles` called `ReadHead` (one 160-byte
+read/open) for every file enumerated under the workspace: 7,521 files in the real
+`UNPACKED` workspace on every `DqixPackagePanel` construction. On a cold disk that
+is 7,521 file opens; Master measured 98,923 ms on the real workspace, Agent 4
+measured 2,947 ms, and warm runs here measured 2,196 ms (Wave 1) and 1,658 ms
+(Wave 2).
+
+The new scan:
+
+- Enumerates file names first and keeps only candidate container extensions:
+  `.chr`, `.ambl`, `.amdj`, `.mse`, `.npc`, `.nsarc`, `.narc`, `.gp2`, `.gp1`,
+  `.gpc`, `.pac`, `.dat`. In the real workspace that is 7,521 names filtered to
+  5,928 candidates.
+- Reads headers only for the ambiguous or rare candidate extensions: `.narc`,
+  `.gp1`, `.gpc`, `.pac`, `.dat`. The real workspace has 126 `.pac`, 3 `.dat` and
+  2 `.gp1` files = 131 header opens (0 `.narc`, 0 `.gpc`). The high-count known
+  containers `.chr` (2,683), `.gp2` (1,671), `.ambl` (681), `.amdj` (669), `.mse`
+  (12), `.npc` (74) and `.nsarc` (7) are classified by extension during the scan
+  and their headers are validated only when opened, so 5,797 files are not opened
+  during panel construction.
+- Caches the scan result per full root path in memory (`scanCache`), so a second
+  Packages panel construction or an All Files open in the same session reuses the
+  list without rescanning. The cache is a file-name index, not a saved manifest.
+
+Timing on the real workspace in the same environment after the change:
+Wave 1 panel construction 259 ms (5,928 containers, down from 2,196 ms); Wave 2
+panel construction 79 ms (down from 1,658 ms); cached second panel construction
+28 ms. The exact cold-disk 98,923 ms case could not be reproduced here because the
+OS file cache cannot be flushed without administrator tools; the old code path
+was traced to the 7,521 per-file opens, and the new first scan opens 131 files
+instead (5,797 fewer header opens), with subsequent scans doing no file opens.
+
+## Original export name fix
+
+`DqixContainerView.ExportOriginalTo` now uses `Path.GetFileName(DisplayName)` when
+`SourcePath` is empty, and keeps the `container.bin` fallback only when no usable
+display name exists. A nested NARC/PAC read with `DqixContainerReader.Read(bytes,
+displayName, '')` (or `DqixPackagePanel.OpenContainerBytes`) therefore exports its
+original form under the known display name: `bg_cm_ec.pac`, `bgii20_de.pac`,
+`tdata_fr.pac`, or `ev999993200.chr`, not `container.bin`.
+
 ## Verification summary
 
-- `tests/agent1/Verify-DqixContainerWave1.ps1`: 35 real assertions pass (including
-  the updated Wave 2 CountOffset route/refusal expectations).
-- `tests/agent1/Verify-DqixContainerWave2.ps1`: 55 real assertions pass:
+- `tests/agent1/Verify-DqixContainerWave1.ps1`: 37 real assertions pass (including
+  the updated Wave 2 CountOffset route/refusal expectations and nested PAC/NARC
+  display-name original exports).
+- `tests/agent1/Verify-DqixContainerWave2.ps1`: 59 real assertions pass:
   inventory 104,031 entries; 5 CountOffset containers with all 85 members checked
   against inventory offsets/sizes/SHA-256; 85 tdata `.bin` descendants get the
   named refusal and 0 get a viewer; 2 GPC1 rows with 4 NARC children; both `.gp1`
-  files listed/opened/extracted; panel scan 5,928 containers.
+  files listed/opened/extracted; nested NARC bytes export under their display
+  names; tdata_fr.pac CountOffset original export uses `tdata_fr.pac`; scan cache
+  reuse verified; panel scan 5,928 containers.
 - `Test-DqixAllFilesPage.ps1` synthetic route gate: 336 checks pass.
 - `Test-DqixPackageFontViews.ps1`: 28 assertions pass with the temporary copied
   `DQIX_DATA` subset (removed after the run).
-- `Test-DqixHelperDrift.ps1`: 18 checks pass; the reviewed drift record was
-  refreshed for the two added src-only `OpenPackageMember` refusal lines.
+- `Test-DqixHelperDrift.ps1`: 18 checks pass.
 - `Test-DqixTestRegistry.ps1`: 2,971 checks pass.
 
-Measurements (real Wave 2 run): inventory load 3,829 ms; panel scan 1,658 ms
-(5,928 containers); prefixed GPC1 open 29 ms; CountOffset open 6 ms.
-Wave 1 rerun: inventory load 3,386 ms; panel scan 2,196 ms (5,928 containers);
-PAC open 48 ms; NARC open 20 ms. No exe build and no on-screen test were run.
+Measurements (real runs after the scan fix): Wave 1 inventory load 2,840 ms;
+panel scan 259 ms (5,928 containers); PAC open 32 ms; NARC open 19 ms. Wave 2
+inventory load 2,856 ms; panel scan 79 ms; cached second panel scan 28 ms;
+prefixed GPC1 open 15 ms; CountOffset open 3 ms. Before the fix: Wave 1 panel scan
+2,196 ms; Wave 2 panel scan 1,658 ms; Agent 4 2,947 ms; Master cold 98,923 ms.
+No exe build and no on-screen test were run.
 
-## Files changed for Wave 2
+## Files changed for Wave 2 and review fixes
 
 - `DqixTextureViewer.cs` and `src/DqixDesktop/DqixTextureViewer.cs`: container
   reader/View descriptions, prefixed-GPC1 and CountOffset sniffing, Packages panel
   branches, `OpenPackageRow` container rows, src `OpenPackageMember` CountOffset
-  refusal.
+  refusal, name-indexed cached `ScanContainerFiles`, display-name original export,
+  and the handoff-record comment pointer.
 - `src/DqixDesktop/Shell/AllFilesPage.cs`: CountOffset/GPC1 route to Packages and
   named tdata section refusal.
 - `Test-DqixAllFilesPage.ps1`: route cases and named tdata refusal assertion.
 - `tests/agent1/Verify-DqixContainerWave1.ps1`: updated CountOffset expectations
-  after Wave 2.
-- `tests/agent1/Verify-DqixContainerWave2.ps1`: new real Wave 2 check.
-- `tests/workbench/helper-port-drift.json`: refreshed reviewed helper drift record.
+  and nested PAC/NARC display-name original export checks.
+- `tests/agent1/Verify-DqixContainerWave2.ps1`: new real Wave 2 check, updated
+  CountOffset original export name, nested NARC original export checks, and scan
+  cache checks.
+- `tests/workbench/helper-port-drift.json`: refreshed reviewed helper drift record
+  after the shared insertion shifted the diff alignment (`DqixTextureViewer.cs`
+  now 6,012 differing lines in 267 hunks; only a shared brace line moved),
+  verified with `Test-DqixHelperDrift.ps1`.
 - `docs/workbench/agent1-container-wave-handoff.md`: this record.
 
 ## Next category
 
-Wave 1 and Wave 2 container work is complete for NARC, PAC, CountOffset and GPC1.
-Agent 2's NAT panel wiring is intentionally not done in this turn; after Master
-merges `73223db` into canonical, the next wiring task is the `Data tables` route.
+Wave 1 and Wave 2 container work is complete for NARC, PAC, CountOffset and GPC1,
+including the review fixes. Agent 2's NAT panel wiring is intentionally not done
+in this turn; after Master merges `73223db` into canonical, the next wiring task is
+the `Data tables` route.
