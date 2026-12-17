@@ -454,3 +454,20 @@ reference workspace.
 - **Helper drift:** the loose root `DqixTextureViewer.cs` is an older helper
   snapshot and was not updated with main-window fixes; the drift baseline was
   refreshed only for this branch's compiled viewer changes.
+
+## 10. Round 7 integration note (2026-12-16)
+
+Merged into `release/v1.0-integration` in round 7, in order:
+
+- `v1/22-navigation-gate-evidence` `44fedbb` -> `7177327`: this report, Ctrl+F focus on the visible All Files search, All Files worker load, 3D map row routing, stale Scripts/Cell preview export guards, and staged model glTF lifetime.
+- `v1/23-navigation-defect-fixes` `6ffda31` -> `e3fe60c`: animation rows route to Animations and select clips by filename+SHA; `Program.AttachFontPackage` sets `FontWorkspace`/`FontManifestSHA256`; `ActiveSection` reflects Packages, Game fonts and Research; Models indexing status; audio STRM native export is disabled and labeled metadata only.
+- `v1/21-textures-first-render-fix` `4b6aa2e` -> `0346705`: `nativeSectionRendered` in both `DqixTextureViewer.cs` copies; first-Textures navigation-DPI regression check; navigation tests aligned to the accepted workspace.
+
+Product-code conflicts resolved: `src/DqixDesktop/DqixTextureViewer.cs` kept the `try/catch ReleaseStage(directory)` guard for audio while calling `RefreshAudioNativeGuard()` only after a successful open; `src/DqixDesktop/Shell/AnimationsPage.cs` kept both `System.Security.Cryptography` and `System.Text`. Both viewer copies contain the v1/21 fix; the helper-drift check passes (`DqixTextureViewer.cs` 5,892 differing lines / 265 hunks / `694a672cca9fce50`).
+
+Still open after round 7:
+
+- Reference workspace font checkpoint pins are stale: checkpoint pins font manifest `03EB131E...`, real `FONT_MASK_LIBRARY/manifest.json` is `401C1F5D...`, so default startup on that workspace will not bind the Fonts package until the pins/receipt are refreshed.
+- `DqixAudioInventory.ReadStream` still reports stream size 0, so a direct `DqixAudioBrowser.ExportSelectedNativeTo` call can still write 0 bytes. The UI button is disabled for those parts.
+- Model index full real-workspace run, Cell cell-PNG export, Scripts export action, Symbols/Player Preview controlled surfaces, real-window checks and a fresh portable exe remain.
+- Release gate stays open exactly as before; no box improves without evidence. The final-head pipeline result is in the final report.

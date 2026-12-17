@@ -7,8 +7,11 @@ Release compile and headless dry-run ran on 2026-12-16; no fresh portable exe
 exists yet, no clean-room run was performed, no exe was packaged, and
 `accept:release` was not run. Canonical `release/v1.0-integration` pipelines IID
 181 (`707bc85`) and IID 185 (`fcf8ad4`) are green per GitLab API at 22:34 UTC.
-Known blocking product defect on this branch: the first Textures visit after
-startup shows 0 rows and no inspector; see
+Former blocking product defect: the first Textures visit after startup showed
+0 rows and no inspector. v1/21 fixes it with `nativeSectionRendered` in both
+`DqixTextureViewer.cs` copies; the fix is merged into
+`release/v1.0-integration` and covered by the navigation-DPI first-visit
+regression check. Fresh-exe verification is still required; see
 [navigation-checkpoint-diagnosis-2026-12-16.md](navigation-checkpoint-diagnosis-2026-12-16.md).
 This artifact is **not** in `tests/registry.json` and is not part of the ROM-free
 gate.

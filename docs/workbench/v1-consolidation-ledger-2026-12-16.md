@@ -950,6 +950,8 @@ report.
 
 ### 16.5 Branch queue, gaps and items needing Jay
 
+Round 6 record; superseded for the current queue by section 17.2 (all five round 7 branches are merged).
+
 | Branch | Remote tip | State | Action |
 | --- | --- | --- | --- |
 | `v1/22-export-refusal-review-and-gate-evidence` | `c23ac96` | merged as `3ec4b67` | None; matrix/coverage corrections accepted. |
@@ -1002,3 +1004,137 @@ Needs from Jay:
   was deleted. Watch C: free space.
 - Pipeline `3210307064` on `2205f03` is GREEN after retry (section 16.1); the
   pipeline on the final round 6 head is recorded in the final report.
+
+## 17. Consolidation round 7 (2026-12-16): final merge round under the directive
+
+This section supersedes section 16 where it says branches are in flight, the
+first-Textures defect is open, or a new-head pipeline is pending. Jay said
+"finish current jobs and give me a status report" and asked for no new work
+after the running jobs end. Round 7 was integration only: no new features, no
+product fixes beyond merged branch work, no exe build, no `accept:release`, no
+tag move, no deletions.
+
+### 17.1 Merges in order and conflicts resolved
+
+Starting head `3e0357e790b36effef99bb7803ac9abef4edc700` (round 6; pipeline
+`3210401342` / IID 195 green). All five branch tips were checked on
+`gitlab-dqix` and fetched; `origin` had no branch tips for them. Merged one at
+a time with `--no-ff`, resolving conflicts by keeping both sides' intent.
+
+| Branch | Reviewed tip | Merge commit | Conflicts and resolution |
+| --- | --- | --- | --- |
+| `v1/22-navigation-gate-evidence` | `44fedbb` | `7177327` | Only `tests/workbench/helper-port-drift.json`; regenerated from the merged tree (`DqixTextureViewer.cs` 5,810 lines / 261 hunks / `0847d48c...`) and passed. Adds the navigation gate evidence report, All Files Ctrl+F focus, worker load path, 3D map row routing after 2D restriction, stale Scripts/Cell preview export guards, and staged model glTF lifetime. |
+| `v1/23-navigation-defect-fixes` | `6ffda31` | `e3fe60c` | Product conflicts: `src/DqixDesktop/DqixTextureViewer.cs` kept the audio `try/catch ReleaseStage(directory)` guard and called `RefreshAudioNativeGuard()` only after a successful open; `src/DqixDesktop/Shell/AnimationsPage.cs` kept both `System.Security.Cryptography` and `System.Text`. Drift baseline regenerated (`5,892` lines / 265 hunks / `694a672c...`). Adds animation routing and clip selection, `Program.AttachFontPackage` Fonts wiring, ActiveSection for Packages/Game fonts/Research, Models indexing status, and audio STRM native export disabled/labeled metadata only. |
+| `v1/23-texture-export-manifest-and-limits` | `e8453b7` | `f2fb8e0` | Doc conflicts in `release-gate-export-evidence`, `viewer-coverage-audit`, `viewer-coverage-matrix.csv` and `viewer-export-closeout`; kept All Files texture/sprite gap facts and v1/23 texture/sprite evidence. Adds per-row texture manifest (1,495/1,495 pass, 0 refused), named-limits register, corrected join CSV. |
+| `v1/24-typed-export-and-gap-verdicts` | `6bb9361` | `7b3e5dd` | Doc conflict in `viewer-coverage-audit` gap #4; kept All Files routing facts and v1/24 sprite PASS historical-admitted wording. Adds typed numeric proof (61 rows, 19 pass, 42 named refusals, kept separate from text 224/303), 27 proof CSVs, resource-failures 37 stale rows converted to PASS historical admitted (0 FAIL in class), 9-family no-evidence verdicts, and register/release-gate Box 5 update. |
+| `v1/21-textures-first-render-fix` | `4b6aa2e` | `0346705` | Product files auto-merged cleanly; both `DqixTextureViewer.cs` copies gained `nativeSectionRendered`, so no product conflict. Test conflict `Test-DqixNavigation.ps1` took the branch's test-owned model cache under checkpoint `DataWorkspace` while keeping `-Workspace` support; add/add `navigation-checkpoint-diagnosis` took the v1/21 updated report. Adds the first-Textures DPI regression check and aligned navigation test expectations; drift passes without a baseline change (`5,892` / 265 / `694a672c...`); checklist section 2b already present. |
+
+Final round 7 merge head before docs/ledger: `0346705`. The docs reconciliation
+and this ledger commit is the final head; its exact SHA, push result and
+pipeline result are recorded in the final report.
+
+### 17.2 Docs reconciliation, coverage totals and branch queue
+
+Reconciled once after all merges:
+- `docs/workbench/viewer-coverage-audit-2026-12-16.md`: added current coverage
+  totals at top, marked the five-measure v1/17 section as a historical audited
+  snapshot, fixed its stale "current" family totals, and added the v1/24 typed
+  numeric proof to the data-table row.
+- `docs/workbench/viewer-coverage-matrix-2026-12-16.csv`: data-table row
+  includes the v1/24 typed proof (19 pass / 42 named refusals, separate from
+  text) alongside the v1/22 text result and All Files gaps.
+- `docs/workbench/viewer-export-closeout-2026-12-16.md`: added the v1/24 typed
+  proof/resource-failure/verdicts update with unchanged coverage totals.
+- `docs/workbench/release-gate-navigation-evidence-2026-12-16.md`: added the
+  round 7 integration note (fixes merged, product conflicts resolved, open
+  blockers, gate unchanged).
+- `docs/workbench/release-gate-export-evidence-2026-12-16.md`: added the round 7
+  integration note with unchanged coverage totals and open Box 5.
+- `docs/workbench/v1-0-acceptance-checklist-2026-12-16-agent4.md`: changed the
+  former "known blocking" first-Textures defect to fixed on v1/21 with
+  fresh-exe verification still required.
+
+Current consolidated coverage totals (all current docs agree):
+- Any verified converted export evidence: **18 families / 89,653 rows =
+  86.179120% of 104,031**.
+- No converted export evidence: **9 families / 14,378 rows = 13.820880%** =
+  texture-member 5,609; unknown 1,111; effect-table 107; screen-layer 38;
+  sound-defines 4; minimap-manifest 3; code 42; rom-region 1; unreferenced 7,463.
+- Full-resource-family converted export: **8 families / 6,328 rows = 6.082802%**.
+- Real-data verification: **19 families / 90,764 rows = 87.247071%**; no
+  independent verification 8 families / 13,267 rows = 12.752929%.
+- Preview family-presence: 6 families / 3,428 rows = 3.295172%; 8 / 83,107 =
+  79.886765%; 4 / 3,926 = 3.773875%; none 9 / 13,570 = 13.044189%.
+- Classification: **4 families / 3,295 rows = 3.167325% proven**; **15 /
+  92,775 = 89.180148% partial**; **8 / 7,961 = 7.652527% no-viewer**; row-level
+  3,295 / 92,155 / 8,581; non-gap no-viewer 498 / 96,568 = 0.515699%.
+- Data-table: text 303 attempted / 224 pass / 79 named refusals / 0 fail; v1/24
+  typed numeric 61 rows / 19 pass / 42 named refusals, kept separate. Texture:
+  1,495/1,495 inventory rows pass, 0 refused; 2,226 catalog rows accounted
+  (1,492 source + 734 derived), 46,146 PNG, 57,590,288 B. Current unique export
+  refusals: 122 = data-table text 79 + model 1 + animation 19 + cell 10 +
+  script 13.
+
+Branch queue now (no branch left in this round's queue):
+
+| Branch | Tip | State | Action |
+| --- | --- | --- | --- |
+| `v1/22-navigation-gate-evidence` | `44fedbb` | merged as `7177327` | None. |
+| `v1/23-navigation-defect-fixes` | `6ffda31` | merged as `e3fe60c` | None. |
+| `v1/23-texture-export-manifest-and-limits` | `e8453b7` | merged as `f2fb8e0` | None. |
+| `v1/24-typed-export-and-gap-verdicts` | `6bb9361` | merged as `7b3e5dd` | None. |
+| `v1/21-textures-first-render-fix` | `4b6aa2e` | merged as `0346705` | None. |
+
+Known open items recorded for this round:
+- **Reference workspace font checkpoint pins are stale.** The checkpoint pins
+  font manifest `03EB131ED7BE81BB209956B27B857B13DE3394E60E9626EC7CE859629B653BE1`,
+  but the real `FONT_MASK_LIBRARY/manifest.json` SHA-256 is
+  `401C1F5D609001236AFD7F89F98B7B6B82327F53F39F6F6B5A8B7D728740C982` (stage-fonts
+  receipt pin is also stale). Default startup on that workspace will not bind
+  the Fonts package until the pins/receipt are refreshed; do not weaken pin
+  verification.
+- **Audio native stream export still has a 0-byte API path.**
+  `DqixAudioInventory.ReadStream` still reports stream size 0, so a direct
+  `DqixAudioBrowser.ExportSelectedNativeTo` call can still write 0 bytes. The UI
+  button is disabled and labeled metadata only for those parts.
+- **First Textures visit defect is fixed on v1/21 and merged cleanly.**
+  `nativeSectionRendered` is in both `DqixTextureViewer.cs` copies; the merged
+  tree's `Test-DqixNavigationDpi.ps1` passes 26 assertions including the new
+  first-Textures check; real-window/fresh-exe verification remains.
+- **Release gate stays open exactly as before.** No box improves in round 7:
+  boxes 1 and 2 met for accounting/routing only; box 3 partial; box 4 not met;
+  box 5 not met (texture per-row gap closed, typed numeric proof added, other
+  limits open); box 6 not verified; box 7 partial; box 8 requires the final-head
+  pipeline (result in final report); boxes 9 and 10 not met; box 11 not
+  verified; box 12 not met.
+- Other open items: 14 skip reports in the gate (skips are not passes);
+  `Test-DqixSpritePreview` blocked by external `Sprites.md`; model full
+  real-workspace index and glTF run; Cell cell-PNG export; Scripts export
+  action; Symbols/Player Preview controlled surfaces; fresh portable exe,
+  clean-room and on-screen acceptance; decision on the 219 unlinked 3D maps.
+
+### 17.3 Checks run on the merged tree
+
+| Check | Result | Measured |
+| --- | --- | --- |
+| Pinned SDK build `C:\\Users\\johnn\\AppData\\Local\\dotnet10\\dotnet.exe build src/DqixDesktop/DqixDesktop.csproj -c Release -r win-x64` | PASS exit 0 | 0 errors, 11 warnings; 19.03 s |
+| `Test-DqixHelperDrift.ps1` | PASS exit 0 | 18 checks; `DqixTextureViewer.cs` 5,892 differing lines / 265 hunks / `694a672cca9fce50`; baseline unchanged |
+| `Test-DqixAllFilesPage.ps1` | PASS exit 0 | 325 checks, synthetic gate fixture |
+| `Test-DqixNavigationDpi.ps1` | PASS exit 0 | 26 assertions (includes first-Textures regression check) |
+| `Test-DqixTestRegistry.ps1` | PASS exit 0 | 2,971 checks (257 scripts, 11 drivers, 139 gate suites, 5 unverified) |
+| `ci/Run-DqixPipeline.ps1 -Stage docs` | PASS exit 0 | 384 tracked markdown files present and non-empty |
+| `git diff --check` | clean | exit 0 |
+
+No full local `Test-DqixPublicReadiness.ps1` rerun; the final-head CI pipeline
+runs the full ROM-free gate. No exe build/package, no `accept:release`, no tag
+move, no deletions and no GUI screen viewed.
+
+### 17.4 Push, tag, disk and pipeline
+
+- Final head pushed to `gitlab-dqix` and `origin` `release/v1.0-integration`;
+  exact head SHA and CI pipeline result are recorded in the final report.
+- Tag `v1.0.0` unchanged at `300922a95bf6c06fef98cc9d18eb8633ba53775c`; no exe
+  build/package, no `accept:release`, no deletions.
+- C: free space **8.6 GB (99% used)** after build/test artifacts; no workspace,
+  run, source or artifact data was deleted. Watch C: free space.
+- Final-head pipeline result is recorded in the final report.

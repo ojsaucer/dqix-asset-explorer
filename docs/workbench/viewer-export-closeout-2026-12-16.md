@@ -119,7 +119,7 @@ never passes. Full-row evidence is in
   frame-export button. battle-action (1,011/1,011), event-script (736/736), and collision
   (1,178/1,178) have full-row export passes but their routing limits remain. script
   (1,055/1,068) has 13 named refusals. audio has one complete sequence per archive and
-  playback proof only on `bgm.sdat`. font preview is 25/25, export is the full 539-entry glyph asset (537 PNGs, 2 metadata-only); font stays Partial for stale workspace checkpoint repair and real-window/per-row load verification. model export is 8,821/8,822 with 1 named refusal and preview first-frame still unmeasured; data-table export is 224/303 with 79 named refusals and no dedicated viewer.
+  playback proof only on `bgm.sdat`. font preview is 25/25, export is the full 539-entry glyph asset (537 PNGs, 2 metadata-only); font stays Partial for stale workspace checkpoint repair and real-window/per-row load verification. model export is 8,821/8,822 with 1 named refusal and preview first-frame still unmeasured; data-table text export is 224/303 with 79 named refusals and no dedicated viewer; v1/24 typed numeric proof adds 19 pass / 42 named refusals across 61 numeric rows, kept separate from text.
   No skipped or refused row is counted as a pass.
 
 ## 5. Remaining items (not done in this round)
@@ -150,3 +150,12 @@ Branch `v1/23-texture-export-manifest-and-limits` from `c23ac96`.
 - Matrix texture and sprite rows updated to current evidence. The texture gap "needs per-row join" is closed; sprite current refusals are 0/1,526 and the old 37 failure rows are covered by the approval (37/37 hashes in the 49-hash list).
 - `docs/workbench/named-limits-register-2026-12-16.md` created: reconciles 104,031 rows, 122 unique export refusals, data-table 79 (61 numeric typed-covered + 18 text-layout), 5 no-viewer families / 455 rows, row-level no-viewer 8,581, cell-animation 14 extra sequences, audio 3 of 1,982 sequences, and texture/sprite limits. Counts total to the current CSV and evidence docs.
 - Measured: 1,340 unique texture decode files exported in 219,027 ms wall (8 threads), 0 refused, 22,843 PNG, 28,425,372 bytes.
+
+## v1/24 typed numeric proof and gap verdicts update (2026-12-16)
+
+Branch `v1/24-typed-export-and-gap-verdicts` from `e8453b7`; no code changes.
+
+- Typed numeric data-table proof: 61 rows, 37,098 bytes, SHA-256 `68462dc95ca75ce5d2379e51721c30d6218cc0cb550a9e4d5ab0cefd5fdae8a6`; **19 pass / 42 named refusals**, kept separate from text export (303 attempted, 224 pass, 79 named refusals, 0 fail). No typed pass is counted as a text pass.
+- `docs/workbench/export-no-evidence-family-verdicts-2026-12-16.md` gives one-line verdicts and closure paths for the 9 families / 14,378 rows with no converted export evidence.
+- `docs/workbench/resource-failures.csv` changed 37 `SPRITE-LANGUAGE-ADMITTED-WIDE-V4` rows from FAIL to PASS historical admitted entries; 0 FAIL rows remain in that class.
+- Coverage totals are unchanged: any verified converted export 18 families / 89,653 rows = 86.179120%; no converted export evidence 9 families / 14,378 rows = 13.820880%; full-resource-family export 8 families / 6,328 rows = 6.082802%; real-data verification 19 families / 90,764 rows = 87.247071%. Box 5 stays open; no exe build, no `accept:release`, no tag move.
