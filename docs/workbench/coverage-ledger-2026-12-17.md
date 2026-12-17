@@ -195,24 +195,27 @@ Safe optimizations identified (no assertion or coverage weakening):
 5. Do not skip slow suites or lower timeouts to improve runtime. The slow non-gate suites are already
    outside the gate; keep them out of the routine gate.
 
-Proposed CI artifact change (shared interface; tell Master before editing `.gitlab-ci.yml`; not changed
-in this first turn): add the coverage summary JSON (and optionally the baseline ledger CSV) to the
-`test:rom-free-gate` artifacts, or add a small separate `coverage:verify` job that runs the verifier and
-uploads the summary JSON. Suggested artifact paths:
+CI artifact change included in this branch (shared interface; pending Master agreement before merge):
+`test:rom-free-gate` now runs the ROM-free coverage ledger verifier after the gate and uploads the
+coverage summary JSON beside `gate-summary.txt`. The job keeps the same JUnit report and the same 139
+suite gate; the verifier needs no acceptance evidence root.
 
 ```yaml
+script:
+  - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Run-DqixPipeline.ps1 -Stage test
+  - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\coverage\Verify-DqixCoverageLedger.ps1
 artifacts:
   when: always
   expire_in: 3 days
   paths:
     - "$CI_PROJECT_DIR/dist/gate-summary.txt"
-    - "$CI_PROJECT_DIR/dist/coverage-ledger-summary-2026-12-17.json"
+    - "$CI_PROJECT_DIR/docs/workbench/coverage-ledger-summary-2026-12-17.json"
   reports:
     junit: "dist/gate-junit.xml"
 ```
 
-The CI change must be small and coordinated with Master so it does not disturb the green integration
-pipeline.
+The CI change is small and must be coordinated with Master before merge so it does not disturb the
+green integration pipeline.
 
 ## Agent 1 handoff requirements
 
