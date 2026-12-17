@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
@@ -9,12 +9,16 @@ using System.Windows.Forms;
 namespace Dqix.Preparation
 {
     /// <summary>
-    /// The first-run window: pick a ROM, see what the app will do, then prepare with progress and
-    /// Cancel. Stages that this build cannot run are shown as script-only and are not started, so the
-    /// result is never presented as a finished workspace.
+    /// The first-run window: choose the workspace and a ROM, see what the app will do, then open a
+    /// prepared workspace or prepare with progress and Cancel. Stages that this build cannot run are
+    /// shown as script-only and are not started, so the result is never presented as a finished
+    /// workspace.
     /// </summary>
     public sealed class RomPicker : Form
     {
+        readonly TextBox workspaceBox = new TextBox();
+        readonly Button workspaceBrowse = new Button();
+        readonly Button start = new Button();
         readonly TextBox pathBox = new TextBox();
         readonly Button browse = new Button();
         readonly Button prepare = new Button();
@@ -22,38 +26,74 @@ namespace Dqix.Preparation
         readonly Label status = new Label();
         readonly ListBox stages = new ListBox();
         readonly string sourceRoot;
-        readonly string workspaceRoot;
+        string workspaceRoot;
+        string workspaceNote = "";
+        string romNote = "";
+        bool workspaceReady;
+        bool workspacePrepared;
+        bool romReady;
         CancellationTokenSource cancel;
 
         public string PreparedBuildDirectory { get; private set; }
+        public string PreparedWorkspace { get; private set; }
+        public bool StartExisting { get; private set; }
+
+        public string WorkspacePath
+        {
+            get { return workspaceBox.Text.Trim(); }
+        }
 
         public RomPicker(string sourceRoot, string workspaceRoot)
         {
             this.sourceRoot = sourceRoot;
-            this.workspaceRoot = workspaceRoot;
+            this.workspaceRoot = workspaceRoot ?? "";
             Text = "DQIX Asset Explorer - prepare a workspace";
-            Width = 720; Height = 420; StartPosition = FormStartPosition.CenterScreen;
-            MinimumSize = new Size(620, 360);
+            Width = 720; Height = 454; StartPosition = FormStartPosition.CenterScreen;
+            MinimumSize = new Size(620, 394);
 
             Label intro = new Label
             {
                 Dock = DockStyle.Top, Height = 44, Padding = new Padding(10, 8, 10, 0),
-                Text = "Choose your own Dragon Quest IX (USA) ROM. The ROM is only read. Data is written to the workspace below, never beside the program."
+                Text = "Choose the workspace folder and your own Dragon Quest IX (USA) ROM. The ROM is only read. Data is written to the workspace, never beside the program."
             };
-            TableLayoutPanel pick = new TableLayoutPanel { Dock = DockStyle.Top, Height = 34, ColumnCount = 3, Padding = new Padding(10, 0, 10, 0) };
+            TableLayoutPanel pick = new TableLayoutPanel { Dock = DockStyle.Top, Height = 68, ColumnCount = 3, RowCount = 2, Padding = new Padding(10, 0, 10, 0) };
             pick.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             pick.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             pick.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            pick.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            pick.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            workspaceBox.Dock = DockStyle.Fill;
+            workspaceBox.Name = "WorkspacePathBox";
+            workspaceBox.AccessibleName = "Workspace path";
+            workspaceBox.Text = this.workspaceRoot;
+            // A path typed or pasted in has to be read as well as one chosen with Browse, so the
+            // prepared-workspace state and the action buttons follow the field.
+            workspaceBox.TextChanged += delegate { InspectWorkspace(); };
+            workspaceBrowse.Text = "Browse..."; workspaceBrowse.AutoSize = true;
+            workspaceBrowse.Name = "WorkspaceBrowse";
+            workspaceBrowse.AccessibleName = "Browse for workspace";
+            workspaceBrowse.Click += delegate { BrowseWorkspace(); };
+            start.Text = "Start"; start.AutoSize = true; start.Enabled = false;
+            start.Name = "StartWorkspace";
+            start.AccessibleName = "Start prepared workspace";
+            start.Click += delegate { StartPrepared(); };
+
             pathBox.Dock = DockStyle.Fill;
+            pathBox.Name = "RomPathBox";
             pathBox.AccessibleName = "ROM path";
             // A path typed or pasted in has to be read as well as one chosen with Browse, so Prepare
             // turns on and the title line shows which ROM was found.
             pathBox.TextChanged += delegate { Inspect(pathBox.Text); };
             browse.Text = "Browse..."; browse.AutoSize = true;
+            browse.Name = "RomBrowse";
+            browse.AccessibleName = "Browse for ROM";
             browse.Click += delegate { Browse(); };
             prepare.Text = "Prepare"; prepare.AutoSize = true; prepare.Enabled = false;
+            prepare.Name = "Prepare";
             prepare.Click += delegate { StartPreparation(); };
-            pick.Controls.Add(pathBox, 0, 0); pick.Controls.Add(browse, 1, 0); pick.Controls.Add(prepare, 2, 0);
+            pick.Controls.Add(workspaceBox, 0, 0); pick.Controls.Add(workspaceBrowse, 1, 0); pick.Controls.Add(start, 2, 0);
+            pick.Controls.Add(pathBox, 0, 1); pick.Controls.Add(browse, 1, 1); pick.Controls.Add(prepare, 2, 1);
 
             stages.Dock = DockStyle.Fill;
             stages.Name = "StageResults";
@@ -61,15 +101,27 @@ namespace Dqix.Preparation
             stages.IntegralHeight = false;
 
             close.Text = "Close"; close.Dock = DockStyle.Bottom; close.Height = 32;
-            close.Click += delegate { cancel?.Cancel(); Close(); };
-            status.Dock = DockStyle.Bottom; status.Height = 46; status.Padding = new Padding(10, 4, 10, 0);
-            status.Text = "No ROM selected. The workspace is " + workspaceRoot;
+            close.Click += delegate { if (cancel != null) cancel.Cancel(); Close(); };
+            status.Dock = DockStyle.Bottom; status.Height = 56; status.Padding = new Padding(10, 4, 10, 0);
 
             Controls.Add(stages);
             Controls.Add(status);
             Controls.Add(close);
             Controls.Add(pick);
             Controls.Add(intro);
+
+            Inspect(pathBox.Text);
+        }
+
+        void BrowseWorkspace()
+        {
+            using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+            {
+                dialog.Description = "Choose the folder DQIX Asset Explorer keeps its data in.";
+                if (Directory.Exists(WorkspacePath)) dialog.SelectedPath = WorkspacePath;
+                if (dialog.ShowDialog(this) != DialogResult.OK || String.IsNullOrEmpty(dialog.SelectedPath)) return;
+                workspaceBox.Text = dialog.SelectedPath;
+            }
         }
 
         void Browse()
@@ -84,33 +136,147 @@ namespace Dqix.Preparation
             }
         }
 
+        void InspectWorkspace()
+        {
+            RefreshWorkspace();
+        }
+
         void Inspect(string path)
         {
+            romReady = false;
             try
             {
-                DqixRomIdentity rom = DqixRomImport.Read(path);
-                if (!rom.Supported)
+                if (String.IsNullOrWhiteSpace(path))
                 {
-                    prepare.Enabled = false;
-                    status.Text = rom.Reason;
-                    return;
+                    romNote = "No ROM selected.";
                 }
-                status.Text = rom.Title + " (" + rom.GameCode + "), " + (rom.Bytes / (1024 * 1024)).ToString(CultureInfo.InvariantCulture) + " MB, SHA-256 " + rom.SHA256.Substring(0, 16) + "...";
-                prepare.Enabled = true;
+                else
+                {
+                    DqixRomIdentity rom = DqixRomImport.Read(path);
+                    if (!rom.Supported)
+                    {
+                        romNote = rom.Reason;
+                    }
+                    else
+                    {
+                        romNote = rom.Title + " (" + rom.GameCode + "), " + (rom.Bytes / (1024 * 1024)).ToString(CultureInfo.InvariantCulture) + " MB, SHA-256 " + rom.SHA256.Substring(0, 16) + "...";
+                        romReady = true;
+                    }
+                }
             }
             catch (Exception failure)
             {
-                prepare.Enabled = false;
-                status.Text = failure.Message;
+                romNote = failure.Message;
             }
+            RefreshWorkspace();
+        }
+
+        void RefreshWorkspace()
+        {
+            string workspace = WorkspacePath;
+            workspaceReady = false;
+            workspacePrepared = false;
+            if (String.IsNullOrEmpty(workspace))
+            {
+                workspaceNote = "Choose a workspace folder.";
+            }
+            else
+            {
+                try
+                {
+                    if (!Directory.Exists(workspace))
+                        throw new DirectoryNotFoundException("The workspace folder is not there: " + workspace);
+                    Dqix.Working.WorkspaceLocator.AssertPreparationWorkspace(workspace, sourceRoot, romReady ? pathBox.Text : null);
+                    workspaceReady = true;
+                    Dqix.Working.CheckpointLocator.Located located = Dqix.Working.CheckpointLocator.Find(workspace);
+                    if (located != null && !String.IsNullOrEmpty(located.Checkpoint))
+                    {
+                        workspacePrepared = true;
+                        workspaceNote = "Prepared workspace found: " + workspace + " (Start opens it).";
+                    }
+                    else
+                    {
+                        workspaceNote = "Workspace: " + workspace;
+                    }
+                }
+                catch (Exception failure)
+                {
+                    workspaceNote = failure.Message;
+                }
+            }
+            UpdateActions();
+            ShowStatus();
+        }
+
+        void UpdateActions()
+        {
+            prepare.Enabled = workspaceReady && romReady && cancel == null;
+            start.Enabled = workspaceReady && workspacePrepared && cancel == null;
+        }
+
+        void ShowStatus()
+        {
+            status.Text = workspaceNote + (String.IsNullOrEmpty(romNote) ? "" : Environment.NewLine + romNote);
+        }
+
+        void StartPrepared()
+        {
+            if (cancel != null) return;
+            string workspace = WorkspacePath;
+            if (String.IsNullOrEmpty(workspace)) return;
+            try
+            {
+                if (!Directory.Exists(workspace))
+                    throw new DirectoryNotFoundException("The workspace folder is not there: " + workspace);
+                Dqix.Working.WorkspaceLocator.AssertPreparationWorkspace(workspace, sourceRoot, romReady ? pathBox.Text : null);
+                Dqix.Working.CheckpointLocator.Located located = Dqix.Working.CheckpointLocator.Find(workspace);
+                if (located == null || String.IsNullOrEmpty(located.Checkpoint))
+                {
+                    RefreshWorkspace();
+                    status.Text = "No prepared workspace was found in " + workspace + ".";
+                    return;
+                }
+            }
+            catch (Exception failure)
+            {
+                status.Text = failure.Message;
+                return;
+            }
+            workspaceRoot = workspace;
+            StartExisting = true;
+            DialogResult = DialogResult.OK;
+            Close();
         }
 
         void StartPreparation()
         {
             if (cancel != null) return;
+            string workspace = WorkspacePath;
+            if (String.IsNullOrEmpty(workspace))
+            {
+                status.Text = "Choose a workspace folder first.";
+                return;
+            }
             string romPath = pathBox.Text;
+            try
+            {
+                if (!Directory.Exists(workspace))
+                    throw new DirectoryNotFoundException("The workspace folder is not there: " + workspace);
+                Dqix.Working.WorkspaceLocator.AssertPreparationWorkspace(workspace, sourceRoot, romPath);
+                // Preparation reads the runtime folder from the configured workspace, so point it at
+                // the folder chosen in this window before the run starts.
+                Dqix.Working.DqixRuntimeLayout.Configure(workspace);
+            }
+            catch (Exception failure)
+            {
+                status.Text = "Preparation stopped: " + failure.Message;
+                return;
+            }
+            workspaceRoot = workspace;
             cancel = new CancellationTokenSource();
-            prepare.Enabled = false;
+            workspaceBox.Enabled = false; workspaceBrowse.Enabled = false;
+            pathBox.Enabled = false; browse.Enabled = false;
+            UpdateActions();
             stages.Items.Clear();
             status.Text = "Preparing. The ROM is read only; nothing is written beside the program.";
             CancellationToken token = cancel.Token;
@@ -121,14 +287,21 @@ namespace Dqix.Preparation
             };
             Task.Run(delegate
             {
-                PreparationRun run = PrepareService.Run(sourceRoot, romPath, workspaceRoot, token, progress);
+                PreparationRun run = PrepareService.Run(sourceRoot, romPath, workspace, token, progress);
                 BeginInvoke((Action)delegate { ShowRun(run); });
             }).ContinueWith(delegate(Task task)
             {
                 if (task.IsFaulted && !IsDisposed)
                 {
                     Exception failure = task.Exception.GetBaseException();
-                    BeginInvoke((Action)delegate { status.Text = "Preparation stopped: " + failure.Message; prepare.Enabled = true; cancel = null; });
+                    BeginInvoke((Action)delegate
+                    {
+                        workspaceBox.Enabled = true; workspaceBrowse.Enabled = true;
+                        pathBox.Enabled = true; browse.Enabled = true;
+                        status.Text = "Preparation stopped: " + failure.Message;
+                        cancel = null;
+                        UpdateActions();
+                    });
                 }
             }, TaskScheduler.Default);
         }
@@ -143,8 +316,11 @@ namespace Dqix.Preparation
                 stages.Items.Add(line);
             }
             PreparedBuildDirectory = run.BuildDirectory;
-            prepare.Enabled = true;
+            PreparedWorkspace = workspaceRoot;
+            workspaceBox.Enabled = true; workspaceBrowse.Enabled = true;
+            pathBox.Enabled = true; browse.Enabled = true;
             cancel = null;
+            UpdateActions();
             if (run.Complete)
             {
                 // A finished preparation is the whole first launch: hand back to the start path, which
