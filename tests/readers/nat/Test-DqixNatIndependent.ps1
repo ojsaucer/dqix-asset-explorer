@@ -89,6 +89,49 @@ function Get-PanelControl([object]$Panel, [string]$Name) {
     }
     return $null
 }
+function Get-U16([byte[]]$B, [int]$At) {
+    return ([int]$B[$At] -bor ([int]$B[$At + 1] -shl 8))
+}
+function Get-U32([byte[]]$B, [int]$At) {
+    return ([uint32]$B[$At] -bor ([uint32]$B[$At + 1] -shl 8) -bor ([uint32]$B[$At + 2] -shl 16) -bor ([uint32]$B[$At + 3] -shl 24))
+}
+function Get-SBits([byte[]]$B, [int]$At, [int]$BitOffset, [int]$Width) {
+    $v = 0
+    for ($bit = 0; $bit -lt $Width; $bit++) {
+        $p = $At + (($BitOffset + $bit) -shr 3)
+        $v = $v -bor (([int](($B[$p] -shr (($BitOffset + $bit) -band 7)) -band 1)) -shl $bit)
+    }
+    if (($v -band (1 -shl ($Width - 1))) -ne 0) { return $v - (1 -shl $Width) }
+    return $v
+}
+function Get-NulText([byte[]]$B, [int]$At) {
+    $end = $At
+    while ($end -lt $B.Length -and $B[$end] -ne 0) { $end++ }
+    if ($end -ge $B.Length) { return $null }
+    return [Text.Encoding]::UTF8.GetString($B, $At, $end - $At)
+}
+function Set-U16([byte[]]$B, [int]$At, [int]$V) {
+    $B[$At] = [byte]($V -band 0xFF)
+    $B[$At + 1] = [byte](($V -shr 8) -band 0xFF)
+}
+function Set-U32([byte[]]$B, [int]$At, [uint32]$V) {
+    $B[$At] = [byte]($V -band 0xFF)
+    $B[$At + 1] = [byte](($V -shr 8) -band 0xFF)
+    $B[$At + 2] = [byte](($V -shr 16) -band 0xFF)
+    $B[$At + 3] = [byte](($V -shr 24) -band 0xFF)
+}
+function Set-SBits([byte[]]$B, [int]$At, [int]$BitOffset, [int]$Width, [int]$Value) {
+    for ($bit = 0; $bit -lt $Width; $bit++) {
+        if ((($Value -shr $bit) -band 1) -ne 0) {
+            $p = $At + (($BitOffset + $bit) -shr 3)
+            $B[$p] = [byte]($B[$p] -bor (1 -shl (($BitOffset + $bit) -band 7)))
+        }
+    }
+}
+$script:failures = New-Object 'System.Collections.Generic.List[string]'
+function Check([string]$Name, [bool]$Value) {
+    if ($Value) { $script:passed++ } else { $script:failures.Add($Name); Write-Host ("FAIL: " + $Name) }
+}
 
 if ($null -eq ('DqixNatPreview' -as [type])) { . (Join-Path $Root 'CompileAll2.ps1') }
 if ($null -eq ('DqixNatPreview' -as [type]) -or $null -eq ('DqixNatPreviewPanel' -as [type])) {
@@ -198,12 +241,12 @@ Assert 'every parsed preview has consistent columns and rows' ($rowWidthBad -eq 
 Assert 'every parsed preview row count equals its record count' ($recordCountBad -eq 0)
 Assert '289 parsed NAT rows' ($parsed -eq 289)
 Assert '14 named NAT refusals' ($refused -eq 14)
-Assert '55,775 parsed preview rows' ($previewRows -eq 55775)
+Assert '55,817 parsed preview rows' ($previewRows -eq 55817)
 Assert 'no empty refusal reason or wrong named refusal' ($emptyReasons -eq 0)
 
 $expectedGroups = @{
     'bstr' = @(125, 125)
-    'string-bank' = @(42, 10518)
+    'string-bank' = @(42, 10560)
     'itemexpl' = @(10, 11780)
     'itemname' = @(5, 5890)
     'equipment' = @(39, 4537)
@@ -281,5 +324,191 @@ foreach ($key in $expectedRefusals.Keys) {
 Assert 'panel opened all 18 real format samples' ($panelOpens -eq 18)
 Assert 'one real PNG export succeeded' ($exports -eq 1)
 
-Write-Host ("Independent NAT real-data review passed: " + $script:passed + " checks; rows=303 parsed=289 refused=14 previewRows=55775 panelOpens=" + $panelOpens + " PNG=${exports}")
+# Independent raw-layout checks for the corrections claimed in 0f43e87.
+$combinedReason = [string]$refusalSamples['itemdt-combined'].Preview.Reason
+Check 'combined itemdt refusal names DQIX-3DS 0x20 vs Dragon-Quest-IX-Modern 0x0C disagreement' ($combinedReason -match 'DQIX-3DS' -and $combinedReason -match '0x20' -and $combinedReason -match 'Dragon-Quest-IX-Modern' -and $combinedReason -match '0x0C' -and $combinedReason -match 'disagree')
+
+$sbFiles = 0; $sbRows = 0; $sbBad = 0
+foreach ($row in $rows) {
+    $filename = [string]$row.OriginalFilename
+    if ($filename -match '^(.*)_[a-z]{2}\.nat$') { $fam = $Matches[1] } else { $fam = $filename -replace '\.nat$', '' }
+    if ($stringBank -notcontains $fam) { continue }
+    $bytes = Get-RowBytes $row
+    $head = Get-U32 $bytes 0
+    $count = [int]($head -band 0xFFF)
+    $stringBytes = [int](($head -shr 12) -band 0x7FFFF)
+    $textBase = 4 + 8 * $count
+    $sbFiles++
+    if ($count -lt 1 -or $textBase + $stringBytes -ne $bytes.Length) { $sbBad++; continue }
+    $p = [DqixNatPreview]::Read($bytes, $filename)
+    if ($p.Status -ne 'ok' -or $p.Rows.Count -ne $count -or $p.Records -ne $count -or $p.Columns.Count -ne 4) { $sbBad++; continue }
+    for ($j = 0; $j -lt $count; $j++) {
+        $at = 4 + 8 * $j
+        $entryId = Get-U16 $bytes $at
+        if ($entryId -ge 32768) { $entryId -= 65536 }
+        $off = Get-U32 $bytes ($at + 4)
+        $text = Get-NulText $bytes ($textBase + [int]$off)
+        $pr = $p.Rows[$j]
+        if ($null -eq $text -or $pr.Length -ne 4 -or $pr[0] -ne [string]$j -or $pr[1] -ne [string]$entryId -or $pr[2] -ne [string]$off -or $pr[3] -cne $text) { $sbBad++; break }
+        $sbRows++
+    }
+}
+Check 'string-bank generic NAT closure and every row including restored first record (42 files, 10,560 rows)' ($sbFiles -eq 42 -and $sbRows -eq 10560 -and $sbBad -eq 0)
+
+$explFiles = 0; $explRows = 0; $explBad = 0
+foreach ($row in $rows) {
+    $filename = [string]$row.OriginalFilename
+    if ($filename -notmatch '^itemexpl_[a-z]{2}\.nat$') { continue }
+    $bytes = Get-RowBytes $row
+    $head = Get-U32 $bytes 0
+    $count = [int]($head -band 0xFFF)
+    $stringBytes = [int](($head -shr 12) -band 0x7FFFF)
+    $textBase = 4 + 8 * $count
+    $explFiles++
+    if ($count -lt 1 -or $textBase + $stringBytes -ne $bytes.Length) { $explBad++; continue }
+    $p = [DqixNatPreview]::Read($bytes, $filename)
+    if ($p.Status -ne 'ok' -or $p.Rows.Count -ne $count -or $p.Columns.Count -ne 4) { $explBad++; continue }
+    for ($j = 0; $j -lt $count; $j++) {
+        $at = 4 + 8 * $j
+        $id = Get-U32 $bytes $at
+        $off = Get-U32 $bytes ($at + 4)
+        $text = Get-NulText $bytes ($textBase + [int]$off)
+        $pr = $p.Rows[$j]
+        if ($null -eq $text -or $pr[1] -ne [string]$id -or $pr[2] -ne [string]$off -or $pr[3] -cne $text) { $explBad++; break }
+        $explRows++
+    }
+}
+Check 'itemexpl string-size closure and every raw row (10 files, 11,780 rows)' ($explFiles -eq 10 -and $explRows -eq 11780 -and $explBad -eq 0)
+
+$equipFamilies = @('itemdt_w', 'itemdt_s', 'itemdt_b', 'itemdt_u', 'itemdt_h', 'itemdt_a', 'itemdt_l', 'itemdt_d')
+$equipFiles = 0; $equipRows = 0; $equipBad = 0; $equipMend10Bad = 0; $equipLayoutBad = 0; $equipMendExample = ''
+foreach ($row in $rows) {
+    $filename = [string]$row.OriginalFilename
+    if ($filename -match '^(itemdt_[a-z])_[a-z]{2}\.nat$') { $fam = $Matches[1] } else { $fam = '' }
+    if ($equipFamilies -notcontains $fam -or $filename -eq 'itemdt_b_es.nat') { continue }
+    $bytes = Get-RowBytes $row
+    $n = [int]((Get-U32 $bytes 0) -band 0xFFFF)
+    $namesLength = [int](Get-U32 $bytes 8)
+    $namesAt = 64L * $n + 100
+    $statsBase = 16 + 32 * $n
+    $statsEnd = $statsBase + 32 * $n
+    $p = [DqixNatPreview]::Read($bytes, $filename)
+    $equipFiles++
+    if ($p.Status -ne 'ok' -or $p.Rows.Count -ne $n -or $n -le 0 -or $namesAt + $namesLength -ne $bytes.Length -or $statsEnd -gt $namesAt -or $statsEnd -gt $bytes.Length -or $p.Columns.Count -ne 21) { $equipLayoutBad++; continue }
+    $baseRow = 0xFFF
+    for ($i = 0; $i -lt $n; $i++) {
+        $raw = [int](((Get-U32 $bytes (16 + 32 * $i + 8)) -shr 12) -band 0xFFF)
+        if ($raw -lt $baseRow) { $baseRow = $raw }
+    }
+    for ($i = 0; $i -lt $n; $i++) {
+        $rec = 16 + 32 * $i
+        $itemId = Get-U16 $bytes ($rec + 0x14)
+        $rawRow = [int](((Get-U32 $bytes ($rec + 8)) -shr 12) -band 0xFFF)
+        $rowIndex = $rawRow - $baseRow
+        $st = $statsBase + 32 * $rowIndex
+        if ($rowIndex -lt 0 -or $st + 32 -gt $statsEnd) { $equipLayoutBad++; continue }
+        $expected = @(
+            [string]$i, [string]$itemId, [string]$rowIndex,
+            [string](Get-SBits $bytes $st 32 10), [string](Get-SBits $bytes $st 42 10), [string](Get-SBits $bytes $st 64 10),
+            [string](Get-SBits $bytes $st 96 10), [string](Get-SBits $bytes $st 106 10), [string](Get-SBits $bytes $st 116 12),
+            [string](Get-SBits $bytes $st 128 10), [string](Get-SBits $bytes $st 138 10), [string](Get-SBits $bytes $st 148 10),
+            [string](Get-U16 $bytes $st)
+        )
+        $pr = $p.Rows[$i]
+        $rowBad = $false
+        for ($c = 0; $c -lt $expected.Count; $c++) {
+            if ($pr[$c] -ne $expected[$c]) { $rowBad = $true }
+        }
+        if ($pr[9] -ne $expected[9]) {
+            $equipMend10Bad++
+            if ($equipMendExample -eq '') { $equipMendExample = $filename + ' entry ' + $i + ' item ' + $itemId + ': reader=' + $pr[9] + ' reference10=' + $expected[9] }
+        }
+        if ($rowBad) { $equipBad++ }
+        $equipRows++
+    }
+}
+Check 'equipment raw reference layout: records at 0x10, stats at 0x10+32N, all 4,537 rows decode from raw bytes' ($equipFiles -eq 39 -and $equipRows -eq 4537 -and $equipLayoutBad -eq 0 -and $equipBad -eq 0 -and $equipMend10Bad -eq 0)
+
+# Synthetic equipment record: mending is bits 128..137 (10 bits), maxHp is bits 138..147.
+# Reference mapmarks.c WID has 10 bits at offset 128; a 12-bit mending read overlaps maxHp bits 138..139.
+$eqSyn = New-Object byte[] 170
+Set-U32 $eqSyn 0 1
+Set-U32 $eqSyn 8 6
+Set-U16 $eqSyn (16 + 0x14) 12170
+Set-U32 $eqSyn (16 + 8) (5 -shl 12)
+$synStats = 16 + 32
+Set-U16 $eqSyn $synStats 1
+Set-SBits $eqSyn $synStats 32 10 7
+Set-SBits $eqSyn $synStats 42 10 3
+Set-SBits $eqSyn $synStats 64 10 5
+Set-SBits $eqSyn $synStats 128 10 11
+Set-SBits $eqSyn $synStats 138 10 3
+$synNames = [Text.Encoding]::ASCII.GetBytes("alpha`0")
+[Array]::Copy($synNames, 0, $eqSyn, 164, $synNames.Length)
+$eqSynP = [DqixNatPreview]::Read($eqSyn, 'itemdt_h_en.nat')
+$synMend = 'refused'
+$synMaxHp = 'refused'
+if ($eqSynP.Status -eq 'ok' -and $eqSynP.Rows.Count -eq 1) { $synMend = [string]$eqSynP.Rows[0][9]; $synMaxHp = [string]$eqSynP.Rows[0][10] }
+Check ("synthetic equipment mending is 10-bit at 128 (expected 11, maxHp 3; actual mending=" + $synMend + ", maxHp=" + $synMaxHp + ")") ($eqSynP.Status -eq 'ok' -and $eqSynP.Rows.Count -eq 1 -and $eqSynP.Rows[0][9] -eq '11' -and $eqSynP.Rows[0][10] -eq '3')
+
+$mbFiles = 0; $mbRows = 0; $mbBad = 0; $mbIdBad = 0; $mbResBad = 0; $mbBit15 = 0; $mbHead = 0
+foreach ($row in $rows) {
+    if ([string]$row.OriginalFilename -ne 'mon_btldata.nat') { continue }
+    $bytes = Get-RowBytes $row
+    $mbHead = Get-U32 $bytes 0
+    $count = [int]($mbHead -band 0xFFF)
+    $p = [DqixNatPreview]::Read($bytes, 'mon_btldata.nat')
+    $mbFiles++
+    if ($p.Status -ne 'ok' -or $p.Rows.Count -ne $count -or $p.Columns.Count -ne 14) { $mbBad++; continue }
+    for ($i = 0; $i -lt $count; $i++) {
+        $at = 4 + 132 * $i
+        $raw = Get-U16 $bytes $at
+        if (($raw -band 0x8000) -ne 0) { $mbBit15++ }
+        $num = $raw -band 0xFFF
+        $resParts = @()
+        for ($r = 0; $r -lt 22; $r++) { $resParts += [string]$bytes[$at + 0x6C + $r] }
+        $res = $resParts -join ' '
+        $pr = $p.Rows[$i]
+        if ($pr[1] -ne [string]$num) { $mbIdBad++ }
+        if ($pr[13] -ne $res) { $mbResBad++ }
+        $mbRows++
+    }
+    if ($p.Note -notmatch ('bit 15 is set on ' + $mbBit15 + ' of ' + $count + ' rows') -or $p.Note -notmatch '22 raw values at \+108') { $mbBad++ }
+}
+Check 'mon_btldata real rows: count low 12, id bits 0-11, 22 resistance bytes, 388 bit15 rows (1 file, 438 rows)' ($mbFiles -eq 1 -and $mbHead -eq 438 -and $mbRows -eq 438 -and $mbBad -eq 0 -and $mbIdBad -eq 0 -and $mbResBad -eq 0 -and $mbBit15 -eq 388)
+
+$mbSyn = New-Object byte[] (4 + 132)
+Set-U32 $mbSyn 0 0x1001
+Set-U16 $mbSyn 4 7
+for ($r = 0; $r -lt 22; $r++) { $mbSyn[4 + 0x6C + $r] = [byte](100 + $r) }
+$mbSynP = [DqixNatPreview]::Read($mbSyn, 'mon_btldata.nat')
+$synMbStatus = $mbSynP.Status
+if ($mbSynP.Status -eq 'refused') { $synMbStatus += ': ' + $mbSynP.Reason }
+Check ("synthetic mon_btldata count low 12 ignores control bits 12..31 (control 0x1001, expected 1 row; actual " + $synMbStatus + ")") ($mbSynP.Status -eq 'ok' -and $mbSynP.Rows.Count -eq 1 -and $mbSynP.Rows[0][1] -eq '7')
+
+$toolFiles = 0; $toolRows = 0; $toolBad = 0
+foreach ($row in $rows) {
+    $filename = [string]$row.OriginalFilename
+    if ($filename -notmatch '^itemdt_t_[a-z]{2}\.nat$') { continue }
+    $bytes = Get-RowBytes $row
+    $head = Get-U32 $bytes 0
+    $count = [int]($head -band 0xFFFF)
+    $namesLength = [int](Get-U32 $bytes 8)
+    $namesAt = 32L * $count + 100
+    $p = [DqixNatPreview]::Read($bytes, $filename)
+    $toolFiles++
+    if ($p.Status -ne 'ok' -or $p.Rows.Count -ne $count -or $count -le 0 -or $namesAt + $namesLength -ne $bytes.Length -or $p.Columns.Count -ne 12) { $toolBad++; continue }
+    for ($i = 0; $i -lt $count; $i++) {
+        $itemId = Get-U16 $bytes (32 + 32 * $i + 4)
+        if ($p.Rows[$i][1] -ne [string]$itemId) { $toolBad++; break }
+        $toolRows++
+    }
+}
+Check 'itemdt_t tools low-16 count and raw item records (5 files, 1,170 rows)' ($toolFiles -eq 5 -and $toolRows -eq 1170 -and $toolBad -eq 0)
+
+if ($script:failures.Count -gt 0) {
+    Write-Host ("Independent NAT real-data review FAILED: " + $script:passed + " checks passed, " + $script:failures.Count + " failed; rows=303 parsed=289 refused=14 previewRows=55817 panelOpens=" + $panelOpens + " PNG=${exports}")
+    throw ("Independent NAT review failed: " + ($script:failures -join ' | '))
+}
+Write-Host ("Independent NAT real-data review passed: " + $script:passed + " checks; rows=303 parsed=289 refused=14 previewRows=55817 panelOpens=" + $panelOpens + " PNG=${exports}")
 exit 0
