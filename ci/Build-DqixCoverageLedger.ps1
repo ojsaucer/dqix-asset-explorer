@@ -152,16 +152,17 @@ foreach ($entry in $entries) {
 
 # ---------------------------------------------------------------- routing table
 
-$routingPath = Join-Path $Workbench 'all-files-routing-audit-2026-12-16.csv'
+$routingPath = Join-Path $Workbench 'universal-access-routing-audit-2026-12-17.csv'
 $routingRows = @(Import-Csv -LiteralPath $routingPath -Encoding UTF8)
 $routeByKey = @{}
 $unknownRoutes = New-Object System.Collections.Generic.List[object]
 foreach ($r in $routingRows) {
-    $key = ([string]$r.family) + '|' + ([string]$r.format)
+    $key = ([string]$r.family).ToLowerInvariant() + '|' + ([string]$r.format).ToLowerInvariant()
     $info = @{
-        outcome = [string]$r.outcome
+        outcome = ([string]$r.outcome).Trim().ToLowerInvariant()
         viewer = Normalize-Text ([string]$r.viewer)
         reason = Normalize-Text ([string]$r.viewer_or_reason)
+        rows = [int]$r.rows
         placeholder = (([string]$r.viewer_or_reason).Contains('<inventory ParseMessage>'))
     }
     if ($key -eq 'unknown|unknown') { [void]$unknownRoutes.Add($info); continue }
@@ -169,14 +170,28 @@ foreach ($r in $routingRows) {
     $routeByKey[$key] = $info
 }
 $unknownViewer = @($unknownRoutes | Where-Object { $_['outcome'] -eq 'viewer' })
-$unknownNoPanel = @($unknownRoutes | Where-Object { $_['outcome'] -ne 'viewer' })
-if ($unknownViewer.Count -ne 1 -or $unknownNoPanel.Count -ne 1) { Fail 'routing table unknown/unknown split is not one viewer row plus one no-panel row' }
-$unknownViewerTarget = [string]$unknownViewer[0]['viewer']
-$unknownNoPanelReason = [string]$unknownNoPanel[0]['reason']
+$unknownGeneric = @($unknownRoutes | Where-Object { $_['outcome'] -eq 'generic-inspector' })
+$unknownNoPanel = @($unknownRoutes | Where-Object { $_['outcome'] -eq 'no-panel' })
+if ($unknownNoPanel.Count -ne 0) { Fail 'routing table unknown/unknown split has unexpected no-panel rows' }
+$unknownGameFonts = @($unknownViewer | Where-Object { $_['viewer'] -eq 'Game fonts' -and $_['rows'] -eq 4 })
+$unknownLooseBin = @($unknownViewer | Where-Object { $_['viewer'] -eq 'Loose BIN' -and $_['rows'] -eq 3 })
+$unknownTdata = @($unknownGeneric | Where-Object { $_['reason'].Contains('tdata') -and $_['rows'] -eq 85 })
+$unknownOther = @($unknownGeneric | Where-Object { $_['reason'].StartsWith('Unknown entry: no specialized viewer') -and $_['rows'] -eq 515 })
+if ($unknownViewer.Count -ne 2 -or $unknownGameFonts.Count -ne 1 -or $unknownLooseBin.Count -ne 1) { Fail 'routing table unknown/unknown viewer split is not 4 Game fonts + 3 Loose BIN' }
+if ($unknownGeneric.Count -ne 2 -or $unknownTdata.Count -ne 1 -or $unknownOther.Count -ne 1) { Fail 'routing table unknown/unknown generic-inspector split is not 85 tdata + 515 other' }
+$unknownGameFontsTarget = [string]$unknownGameFonts[0]['viewer']
+$unknownLooseBinTarget = [string]$unknownLooseBin[0]['viewer']
+$unknownTdataReason = [string]$unknownTdata[0]['reason']
+$unknownOtherReason = [string]$unknownOther[0]['reason']
 $fontBankPaths = @{}
 foreach ($p in @('data/data/pack_lv5/fi_s7.bin', 'data/data/pack_lv5/fd_s7.bin', 'data/data/pack_lv5/fi_me.bin', 'data/data/pack_lv5/fd_me.bin')) {
     if (!$byPath.ContainsKey($p)) { Fail ('routing font-bank exception path is not in the inventory: ' + $p) }
     $fontBankPaths[$byPath[$p]] = $true
+}
+$looseBinPaths = @{}
+foreach ($p in @('data/data/bin/mapname.bin', 'data/data/pack_lv5/minimap.gp2!shipMPos.bin', 'data/data/prm/mons_dmy.bin')) {
+    if (!$byPath.ContainsKey($p)) { Fail ('routing loose-BIN exception path is not in the inventory: ' + $p) }
+    $looseBinPaths[$byPath[$p]] = $true
 }
 
 # ---------------------------------------------------------------- receipt evidence (old exe 915b7ac)
@@ -440,7 +455,7 @@ $fontManifest = Join-Path $Workbench 'export-font-full-manifest-2026-12-16.tsv'
 $fontRows = @(Read-Tsv $fontManifest)
 Add-SourceRecord $fontManifest 'converted-export-glyph-level' $fontRows.Count $null '539 glyph entries (537 PNG, 2 metadata-only) at glyph level; no ResourceId or MES-row mapping, so it does not fill per-row converted export'
 
-Add-SourceRecord $routingPath 'route-table' $routingRows.Count $null '54 outcome rows across 53 family/format groups; per-row route outcome derived from family+format plus the four pack_lv5 font-bank exceptions (unknown/unknown split 4 viewer + 603 no-panel)'
+Add-SourceRecord $routingPath 'route-table' $routingRows.Count $null '56 outcome rows across 53 family/format groups; per-row route outcome derived from case-insensitive family+format plus the unknown/unknown split: 4 pack_lv5 font-bank rows to Game fonts, 3 loose BIN rows to Loose BIN, 85 tdata CountOffset sections and 515 other rows to Generic inspector with named reasons; 7,463 unreferenced gap rows stay named no-panel'
 Add-SourceRecord $InventoryPath 'inventory' $entries.Count $entries.Count 'canonical universal-inventory.json; pinned SHA-256; 27 families; 96,568 non-gap rows'
 Add-SourceRecord $receiptPath 'acceptance-receipt-old-exe' $receipt.Checks.Count $null 'old exe 915b7ac All Files acceptance receipt; supplies per-row metadata (13), hex (11), raw export success/hash (101 distinct rows: 11 single + 100 batch, 10 rows in both), hash comparisons (11) and workspace-load timing'
 
@@ -491,7 +506,7 @@ $evidenceDocs = @(
     @{ Path = (Join-Path $Workbench 'all-files-broken-viewer-associations-2026-12-16.md'); Note = 'per-viewer association audit; font 25/25 OpenMes preview and four pack_lv5 font-bank host proof' },
     @{ Path = (Join-Path $Workbench 'export-full-row-verification-2026-12-16.md'); Note = 'full-row export verification record' },
     @{ Path = (Join-Path $Workbench 'named-limits-register-2026-12-16.md'); Note = 'named refusals and limits; family-level baseline totals' },
-    @{ Path = (Join-Path $Workbench 'all-files-routing-audit-2026-12-16.md'); Note = 'routing method and accounting rules' }
+    @{ Path = (Join-Path $Workbench 'universal-access-routing-audit-2026-12-17.md'); Note = 'current routing audit: specialized viewer, Generic inspector and named no-panel accounting; supersedes the 2026-12-16 counts' }
 )
 foreach ($doc in $evidenceDocs) {
     Add-SourceRecord $doc.Path 'evidence-doc' $null $null $doc.Note
@@ -532,6 +547,7 @@ for ($fi = 0; $fi -lt $famCount; $fi++) { $famIndex[$famNamesSorted[$fi]] = $fi 
 $famRows = New-Object 'int[]' $famCount
 $famNgArr = New-Object 'int[]' $famCount
 $famRouteViewer = New-Object 'int[]' $famCount
+$famRouteGeneric = New-Object 'int[]' $famCount
 $famRouteNoPanel = New-Object 'int[]' $famCount
 $famCountAll = New-Object 'int[]' ($famCount * 13 * 5)
 $famCountNg = New-Object 'int[]' ($famCount * 13 * 5)
@@ -554,8 +570,12 @@ $header = @(
 $ledgerFolder = Split-Path -Parent ([IO.Path]::GetFullPath($LedgerPath))
 if (!(Test-Path -LiteralPath $ledgerFolder)) { [void][IO.Directory]::CreateDirectory($ledgerFolder) }
 $writer = New-Object IO.StreamWriter($LedgerPath, $false, (New-Object System.Text.UTF8Encoding($false)))
-$routeViewerAll = 0; $routeNoPanelAll = 0
-$routeViewerNonGap = 0; $routeNoPanelNonGap = 0
+$routeViewerAll = 0; $routeGenericAll = 0; $routeNoPanelAll = 0
+$routeViewerNonGap = 0; $routeGenericNonGap = 0; $routeNoPanelNonGap = 0
+$unknownFontRows = 0; $unknownLooseRows = 0; $unknownTdataRows = 0; $unknownOtherRows = 0
+$specializedTargets = New-Object 'System.Collections.Generic.HashSet[string]'
+$genericTargets = New-Object 'System.Collections.Generic.HashSet[string]'
+$routeTargets = New-Object 'System.Collections.Generic.HashSet[string]'
 $rowsWritten = 0
 $nonGapWritten = 0
 $duplicateRows = 0
@@ -583,28 +603,50 @@ try {
         $famBase = $fi * 65
 
         # route outcome per row (no function calls in this loop)
+        $routeReason = ''
         if ($fam -eq 'unknown' -and $fmt -eq 'unknown') {
-            if ($fontBankPaths.ContainsKey($rid)) { $routeOutcome = 'viewer'; $routeTarget = $unknownViewerTarget }
-            else { $routeOutcome = 'no-panel'; $routeTarget = $unknownNoPanelReason }
+            if ($fontBankPaths.ContainsKey($rid)) {
+                $routeOutcome = 'viewer'; $routeTarget = $unknownGameFontsTarget; $unknownFontRows++
+            } elseif ($looseBinPaths.ContainsKey($rid)) {
+                $routeOutcome = 'viewer'; $routeTarget = $unknownLooseBinTarget; $unknownLooseRows++
+            } elseif ($path -match 'tdata_[a-z]+\.pac!') {
+                $routeOutcome = 'generic-inspector'; $routeTarget = 'Generic inspector'; $routeReason = $unknownTdataReason; $unknownTdataRows++
+            } else {
+                $routeOutcome = 'generic-inspector'; $routeTarget = 'Generic inspector'; $routeReason = $unknownOtherReason; $unknownOtherRows++
+            }
         } else {
-            $routeInfo = $routeByKey[$fam + '|' + $fmt]
+            $routeInfo = $routeByKey[$fam.ToLowerInvariant() + '|' + $fmt.ToLowerInvariant()]
             if ($null -eq $routeInfo) { Fail ('no routing row for ' + $fam + '|' + $fmt + ' (' + $rid + ')') }
             $routeOutcome = [string]$routeInfo['outcome']
             if ($routeOutcome -eq 'viewer') {
                 $routeTarget = [string]$routeInfo['viewer']
+            } elseif ($routeOutcome -eq 'generic-inspector') {
+                $routeTarget = [string]$routeInfo['viewer']
+                $routeReason = [string]$routeInfo['reason']
             } elseif ([bool]$routeInfo['placeholder']) {
                 $pm = ([string]$entry['ParseMessage']).Replace("`r", ' ').Replace("`n", ' ').Trim()
                 if ($pm.Length -eq 0) { $routeTarget = 'Refused entry: no parse message recorded.' }
                 else { $routeTarget = 'Refused entry: ' + $pm }
+                $routeReason = $routeTarget
             } else {
                 $routeTarget = [string]$routeInfo['reason']
+                $routeReason = $routeTarget
             }
         }
         if ([string]::IsNullOrWhiteSpace($routeTarget)) { Fail ('empty route target for ' + $rid) }
-        if ($routeOutcome -eq 'viewer') { $routeViewerAll++; $famRouteViewer[$fi] = $famRouteViewer[$fi] + 1 }
-        else { $routeNoPanelAll++; $famRouteNoPanel[$fi] = $famRouteNoPanel[$fi] + 1 }
+        if ($routeOutcome -eq 'viewer') {
+            $routeViewerAll++; $famRouteViewer[$fi] = $famRouteViewer[$fi] + 1
+            [void]$specializedTargets.Add($routeTarget); [void]$routeTargets.Add($routeTarget)
+        } elseif ($routeOutcome -eq 'generic-inspector') {
+            $routeGenericAll++; $famRouteGeneric[$fi] = $famRouteGeneric[$fi] + 1
+            [void]$genericTargets.Add($routeTarget); [void]$routeTargets.Add($routeTarget)
+        } else {
+            $routeNoPanelAll++; $famRouteNoPanel[$fi] = $famRouteNoPanel[$fi] + 1
+        }
         if ($nonGap -eq 1) {
-            if ($routeOutcome -eq 'viewer') { $routeViewerNonGap++ } else { $routeNoPanelNonGap++ }
+            if ($routeOutcome -eq 'viewer') { $routeViewerNonGap++ }
+            elseif ($routeOutcome -eq 'generic-inspector') { $routeGenericNonGap++ }
+            else { $routeNoPanelNonGap++ }
         }
 
         # reasons, built inline
@@ -612,9 +654,9 @@ try {
         if (([string]$entry['ParsingStatus']) -eq 'refused') {
             $reasonText = ([string]$entry['ParseMessage']).Replace("`r", ' ').Replace("`n", ' ').Trim()
         }
-        if ($routeOutcome -ne 'viewer') {
-            if ($reasonText.Length -eq 0) { $reasonText = $routeTarget }
-            elseif ($reasonText -ne $routeTarget -and !$reasonText.Contains($routeTarget)) { $reasonText = $reasonText + ' | ' + $routeTarget }
+        if ($routeOutcome -ne 'viewer' -and $routeReason.Length -gt 0) {
+            if ($reasonText.Length -eq 0) { $reasonText = $routeReason }
+            elseif ($reasonText -ne $routeReason -and !$reasonText.Contains($routeReason)) { $reasonText = $reasonText + ' | ' + $routeReason }
         }
         if ($exportRefusal.ContainsKey($rid)) {
             $er = [string]$exportRefusal[$rid]
@@ -691,7 +733,10 @@ if ($nonGapWritten -ne $script:ExpectedNonGap) { Fail ('wrote ' + $nonGapWritten
 if ($allHashes.Count -ne 55471) { Fail ('distinct content hashes ' + $allHashes.Count + ' did not match 55,471') }
 if ($nonGapHashes.Count -ne 55295) { Fail ('distinct non-gap content hashes ' + $nonGapHashes.Count + ' did not match 55,295') }
 if ($duplicateRows -ne ($rowsWritten - $allHashes.Count)) { Fail 'DuplicateOf rows do not equal rows minus distinct content hashes' }
-if ($routeViewerAll -ne 88932 -or $routeNoPanelAll -ne 15099) { Fail ('route totals ' + $routeViewerAll + '/' + $routeNoPanelAll + ' do not match 88,932/15,099') }
+if ($routeViewerAll -ne 95922 -or $routeGenericAll -ne 646 -or $routeNoPanelAll -ne 7463) { Fail ('route totals specialized/generic/no-panel ' + $routeViewerAll + '/' + $routeGenericAll + '/' + $routeNoPanelAll + ' do not match 95,922/646/7,463') }
+if ($routeViewerNonGap -ne 95922 -or $routeGenericNonGap -ne 646 -or $routeNoPanelNonGap -ne 0) { Fail ('non-gap route totals specialized/generic/no-panel ' + $routeViewerNonGap + '/' + $routeGenericNonGap + '/' + $routeNoPanelNonGap + ' do not match 95,922/646/0') }
+if ($unknownFontRows -ne 4 -or $unknownLooseRows -ne 3 -or $unknownTdataRows -ne 85 -or $unknownOtherRows -ne 515) { Fail ('unknown/unknown split ' + $unknownFontRows + '/' + $unknownLooseRows + '/' + $unknownTdataRows + '/' + $unknownOtherRows + ' does not match 4/3/85/515') }
+if ($specializedTargets.Count -ne 21 -or $genericTargets.Count -ne 1 -or $routeTargets.Count -ne 22) { Fail ('route target count specialized=' + $specializedTargets.Count + ' generic=' + $genericTargets.Count + ' total=' + $routeTargets.Count + ' does not match 21/1/22') }
 if ($sourceBytesNo -ne 0) { Fail ($sourceBytesNo.ToString() + ' rows have an unresolved source byte range') }
 if ($metadataIds.Count -ne 13 -or $hexIds.Count -ne 11 -or $rawSucceeds.Count -ne 101 -or $rawHashMatch.Count -ne 101) {
     Fail ('receipt row sets are metadata=' + $metadataIds.Count + ' hex=' + $hexIds.Count + ' raw=' + $rawSucceeds.Count + ' rawHashMatch=' + $rawHashMatch.Count + '; expected 13/11/101/101')
@@ -703,7 +748,7 @@ $capDefinitions = @(
     @{ Name = 'inventory_accounted'; Column = 'inventory_accounted'; Definition = 'The resource occurrence is present as one row in the canonical 104,031-row inventory.'; MeasuredRule = 'yes for every row read from universal-inventory.json SHA-256 7087e312...; this is accounting only, not support.' },
     @{ Name = 'source_bytes_resolved'; Column = 'source_bytes_resolved'; Definition = 'The occurrence has a concrete source byte range and a source content SHA-256 recorded in the inventory.'; MeasuredRule = 'yes when Offset >= 0, CompressedSize >= 0 and SHA256 is a 64-hex value; measured from the canonical inventory row.' },
     @{ Name = 'source_hash_verified'; Column = 'source_hash_verified'; Definition = 'The inventory SHA-256 was confirmed by an independent re-read of the source bytes or prepared workspace file.'; MeasuredRule = 'yes for the 7,521 workspace rows confirmed by inventory WorkspaceCheck (Matched 7,521, Mismatched 0) and for rows confirmed by the old-exe acceptance receipt hash comparisons and batch disk re-read checks; other rows not_measured.' },
-    @{ Name = 'route_assigned'; Column = 'route_assigned'; Definition = 'The row has an explicit All Files router outcome: a viewer target or a named no-panel reason.'; MeasuredRule = 'yes for all 104,031 rows by joining the 53 family/format groups in all-files-routing-audit-2026-12-16.csv and applying the four pack_lv5 fi/fd font-bank viewer exceptions in the unknown/unknown split.' },
+    @{ Name = 'route_assigned'; Column = 'route_assigned'; Definition = 'The row has an explicit All Files router outcome: a specialized viewer target, the Generic inspector target or a named no-panel reason.'; MeasuredRule = 'yes for all 104,031 rows by joining the 53 family/format groups in universal-access-routing-audit-2026-12-17.csv (case-insensitive) and splitting unknown/unknown into 4 pack_lv5 font-bank viewer rows, 3 loose BIN viewer rows, 85 tdata CountOffset Generic inspector rows and 515 other Generic inspector rows.' },
     @{ Name = 'viewer_opens'; Column = 'viewer_opens'; Definition = 'A recorded per-row proof shows the routed viewer opened the row.'; MeasuredRule = 'yes only for rows with explicit named per-row host proof: four pack_lv5 font-bank rows (Game fonts), six movie rows (in-app preview 6/6) and three named headless panel rows; no full-row viewer-open manifest exists, so other rows are not_measured.' },
     @{ Name = 'metadata_inspection'; Column = 'metadata_inspection'; Definition = 'A recorded per-row proof shows All Files metadata inspection displayed the row fields.'; MeasuredRule = 'yes for 13 rows with passing metadata checks in the old-exe acceptance receipt; no full-row metadata manifest exists, so other rows are not_measured.' },
     @{ Name = 'hex_inspection'; Column = 'hex_inspection'; Definition = 'A recorded per-row proof shows All Files hex inspection read and labeled bytes for the row.'; MeasuredRule = 'yes for 11 rows with passing hex checks in the old-exe acceptance receipt; no full-row hex manifest exists, so other rows are not_measured.' },
@@ -711,7 +756,7 @@ $capDefinitions = @(
     @{ Name = 'raw_export_hash_match'; Column = 'raw_export_hash_match'; Definition = 'A recorded per-row proof shows the exported file SHA-256 equals the inventory source SHA-256.'; MeasuredRule = 'yes for the same 101 distinct rows whose saved file was re-read and matched the inventory SHA-256; other rows not_measured.' },
     @{ Name = 'specialized_preview_succeeds'; Column = 'specialized_preview_succeeds'; Definition = 'A recorded proof shows the specialized viewer/read path produced the row preview.'; MeasuredRule = 'yes for the six full-resource-family preview families (texture 1,495; sprite 1,526; minimap 268; font 25; cell-animation 108; movie 6 = 3,428 rows) plus three named headless panel rows; partial/sample families are not_measured per row.' },
     @{ Name = 'converted_export_succeeds'; Column = 'converted_export_succeeds'; Definition = 'A recorded per-row converted export wrote a verified output for the row.'; MeasuredRule = 'yes when a per-row export manifest records pass; no when a manifest records refused/fail; not_measured when no per-row manifest exists. Family-level aggregate evidence for package, text, font glyphs and map is not applied to individual rows.' },
-    @{ Name = 'named_refusal_present'; Column = 'named_refusal_present'; Definition = 'A named refusal or failure reason is recorded for the row; the reason text is in named_refusal_reason.'; MeasuredRule = 'yes when a route no-panel reason, inventory ParseMessage on a refused row, or export manifest refusal reason is present; not_applicable when no reason is recorded.' },
+    @{ Name = 'named_refusal_present'; Column = 'named_refusal_present'; Definition = 'A named refusal or failure reason is recorded for the row; the reason text is in named_refusal_reason.'; MeasuredRule = 'yes when a route no-panel reason or Generic inspector named reason, inventory ParseMessage on a refused row, or export manifest refusal reason is present; not_applicable when no reason is recorded.' },
     @{ Name = 'gui_verification_status'; Column = 'gui_verification_status'; Definition = 'Separate manual/GUI acceptance state for the row; automated evidence is never a manual GUI pass.'; MeasuredRule = 'not_verified for every row because no per-row GUI verification manifest exists; manual acceptance is recorded separately.' }
 )
 
@@ -779,6 +824,7 @@ for ($fi = 0; $fi -lt $famCount; $fi++) {
         UniqueContentHashesNonGap = $famNgHashes[$fi].Count
         DuplicateOccurrences = ([int]$famRows[$fi] - $famHashes[$fi].Count)
         RouteViewerRows = [int]$famRouteViewer[$fi]
+        RouteGenericInspectorRows = [int]$famRouteGeneric[$fi]
         RouteNoPanelRows = [int]$famRouteNoPanel[$fi]
         YesAllRows = $capYesAll
         YesNonGapRows = $capYesNonGap
@@ -863,13 +909,21 @@ $summaryObject = [ordered]@{
         Rule = 'One ledger row is one inventory occurrence, keyed by ResourceId. content_sha256 is the unique content key. Unique content hash counts are distinct SHA-256 values among matching rows; they are reported beside occurrence counts and are not added to them.'
     }
     RouteAccounting = [ordered]@{
-        ViewerTargetsAllRows = $routeViewerAll
+        SpecializedViewerAllRows = $routeViewerAll
+        GenericInspectorAllRows = $routeGenericAll
         NamedNoPanelAllRows = $routeNoPanelAll
-        ViewerTargetsNonGapRows = $routeViewerNonGap
+        SpecializedViewerNonGapRows = $routeViewerNonGap
+        GenericInspectorNonGapRows = $routeGenericNonGap
         NamedNoPanelNonGapRows = $routeNoPanelNonGap
-        PercentViewerOfNonGapRows = Pct $routeViewerNonGap $script:ExpectedNonGap
+        ViewerTargetsAllRows = ($routeViewerAll + $routeGenericAll)
+        ViewerTargetsNonGapRows = ($routeViewerNonGap + $routeGenericNonGap)
+        DistinctSpecializedViewerTargets = $specializedTargets.Count
+        DistinctGenericInspectorTargets = $genericTargets.Count
+        DistinctDestinationTargets = $routeTargets.Count
+        PercentSpecializedViewerOfNonGapRows = Pct $routeViewerNonGap $script:ExpectedNonGap
+        PercentGenericInspectorOfNonGapRows = Pct $routeGenericNonGap $script:ExpectedNonGap
         PercentNoPanelOfNonGapRows = Pct $routeNoPanelNonGap $script:ExpectedNonGap
-        Rule = 'Route assigned is yes for every row with either a viewer target or a named no-panel reason. Routing is not viewer-open or preview proof.'
+        Rule = 'Route assigned is yes for every row with a specialized viewer target, the Generic inspector target or a named no-panel reason. Specialized viewer and Generic inspector are counted separately and together form ViewerTargets (HasViewer=true). Routing is not viewer-open or preview proof.'
     }
     Capabilities = @($capabilities.ToArray())
     FamilySummary = @($familySummary.ToArray())
@@ -884,7 +938,7 @@ $summaryObject = [ordered]@{
         [ordered]@{ Capability = 'specialized_preview_succeeds'; Status = 'family-level full proof for 6 families + 3 named rows'; Detail = 'Texture, sprite, minimap, font, cell-animation and movie are full-resource-family; partial/headless/sample families have no per-row preview manifest; 9 families have no preview evidence.' },
         [ordered]@{ Capability = 'converted_export_succeeds'; Status = 'partial per-row manifests'; Detail = 'Per-row manifests cover 31,727 rows across 14 families; the family-level aggregate of 18 families / 89,653 rows also includes package, text, font glyph-level and map evidence without per-row ResourceId joins, so those rows stay not_measured per row.' },
         [ordered]@{ Capability = 'gui_verification_status'; Status = 'no per-row GUI evidence'; Detail = 'No per-row GUI acceptance manifest exists. Old-exe manual acceptance covers the Movies cycle only; manual and automated states stay separate.' },
-        [ordered]@{ Capability = 'All Files route per-row manifest'; Status = 'derived from table'; Detail = 'The routing audit CSV is 54 family/format outcome rows, not a 104,031-row outcome file. Agent 1 should emit a per-row route manifest to replace the derived join.' }
+        [ordered]@{ Capability = 'All Files route per-row manifest'; Status = 'derived from table'; Detail = 'The routing audit CSV is 56 family/format outcome rows (53 groups), not a 104,031-row outcome file. Agent 1 should emit a per-row route manifest to replace the derived join.' }
     )
     PerformanceMeasurements = [ordered]@{
         Source = 'a3-acceptance-2026-12-15/perf-suite/performance.csv (2026-12-15; old exe/workspace; not re-run in this turn)'
@@ -899,7 +953,7 @@ $summaryObject = [ordered]@{
     }
     HandoffRequired = [ordered]@{
         Agent1 = @(
-            'Per-row route manifest for all 104,031 rows: schema_version, resource_id, content_sha256, original_path, family, format, route_outcome (viewer/no-panel), route_target, reason, main_window_hosted (true/false/unknown), inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms.',
+            'Per-row route manifest for all 104,031 rows: schema_version, resource_id, content_sha256, original_path, family, format, route_outcome (viewer/generic-inspector/no-panel), route_target, reason, main_window_hosted (true/false/unknown), inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms.',
             'Per-row raw export manifest for every attempted row (target: all 96,568 non-gap rows): resource_id, content_sha256, original_path, status (pass/refused/fail), output_sha256, output_bytes, hash_matches_source (true/false), reason, inventory_sha256, code_commit, exe_sha256, workspace_build, run_id, elapsed_ms. Raw copy must be byte-identical; no re-encode.',
             'Per-row metadata and hex inspection manifest for the same walk: resource_id, content_sha256, status, fields_shown or bytes_read, first64_sha256, reason, code_commit, run_id.',
             'Per-row viewer-open manifest for routed rows: resource_id, content_sha256, viewer_target, status (opens/refused/fail), reason, gui_or_headless, code_commit, run_id.'
@@ -926,7 +980,7 @@ $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
 Write-Host ('PASS coverage ledger rows=' + $rowsWritten + ' non_gap=' + $nonGapWritten + ' ledger_bytes=' + $ledgerBytes + ' ledger_sha256=' + $ledgerHash)
 Write-Host ('PASS duplicate accounting occurrences=' + $rowsWritten + ' unique_hashes=' + $allHashes.Count + ' duplicate_occurrences=' + ($rowsWritten - $allHashes.Count) + ' duplicate_groups=' + $duplicateGroups)
-Write-Host ('PASS route accounting viewer=' + $routeViewerAll + ' no_panel=' + $routeNoPanelAll + ' non_gap_viewer=' + $routeViewerNonGap + ' non_gap_no_panel=' + $routeNoPanelNonGap)
+Write-Host ('PASS route accounting specialized_viewer=' + $routeViewerAll + ' generic_inspector=' + $routeGenericAll + ' no_panel=' + $routeNoPanelAll + ' non_gap_specialized_viewer=' + $routeViewerNonGap + ' non_gap_generic_inspector=' + $routeGenericNonGap + ' non_gap_no_panel=' + $routeNoPanelNonGap + ' targets=' + $routeTargets.Count)
 foreach ($cap in $capabilities) {
     Write-Host ('CAP ' + $cap.Name + ' yes_nongap=' + $cap.YesNonGapRows + ' / ' + $script:ExpectedNonGap + ' = ' + $cap.PercentYesOfNonGapRows + '% (all rows ' + $cap.YesAllRows + ' / ' + $script:ExpectedRows + ' = ' + $cap.PercentYesOfAllRows + '%)')
 }

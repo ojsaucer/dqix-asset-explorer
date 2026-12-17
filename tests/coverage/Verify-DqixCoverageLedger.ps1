@@ -47,10 +47,13 @@ $ExpectedUniqueNonGap = 55295
 $ExpectedDuplicateRows = 48560
 $ExpectedDuplicateGroups = 7499
 $ExpectedDuplicateGroupOccurrences = 56059
-$ExpectedRouteViewerAll = 88932
-$ExpectedRouteNoPanelAll = 15099
-$ExpectedRouteViewerNonGap = 88932
-$ExpectedRouteNoPanelNonGap = 7636
+$ExpectedRouteViewerAll = 95922
+$ExpectedRouteGenericAll = 646
+$ExpectedRouteNoPanelAll = 7463
+$ExpectedRouteViewerNonGap = 95922
+$ExpectedRouteGenericNonGap = 646
+$ExpectedRouteNoPanelNonGap = 0
+$ExpectedRouteTargets = 22
 
 $CapNames = @(
     'inventory_accounted',
@@ -84,7 +87,7 @@ $BaselineMinYesAll = @{
     raw_export_hash_match = 101
     specialized_preview_succeeds = 3431
     converted_export_succeeds = 31624
-    named_refusal_present = 15424
+    named_refusal_present = 8527
     gui_verification_status = 0
 }
 $BaselineMinYesNonGap = @{
@@ -99,7 +102,7 @@ $BaselineMinYesNonGap = @{
     raw_export_hash_match = 100
     specialized_preview_succeeds = 3431
     converted_export_succeeds = 31624
-    named_refusal_present = 7961
+    named_refusal_present = 1064
     gui_verification_status = 0
 }
 
@@ -154,8 +157,11 @@ if ([int]$summary.Denominators.AllOccurrences -ne $ExpectedRows -or [int]$summar
 if ([int]$summary.DuplicateAccounting.OccurrencesTotal -ne $ExpectedRows -or [int]$summary.DuplicateAccounting.DuplicateOccurrences -ne $ExpectedDuplicateRows -or [int]$summary.DuplicateAccounting.DuplicateGroups -ne $ExpectedDuplicateGroups -or [int]$summary.DuplicateAccounting.OccurrencesInDuplicateGroups -ne $ExpectedDuplicateGroupOccurrences) {
     Fail 'summary.DuplicateAccounting does not match the canonical duplicate counts'
 }
-if ([int]$summary.RouteAccounting.ViewerTargetsAllRows -ne $ExpectedRouteViewerAll -or [int]$summary.RouteAccounting.NamedNoPanelAllRows -ne $ExpectedRouteNoPanelAll -or [int]$summary.RouteAccounting.ViewerTargetsNonGapRows -ne $ExpectedRouteViewerNonGap -or [int]$summary.RouteAccounting.NamedNoPanelNonGapRows -ne $ExpectedRouteNoPanelNonGap) {
+if ([int]$summary.RouteAccounting.SpecializedViewerAllRows -ne $ExpectedRouteViewerAll -or [int]$summary.RouteAccounting.GenericInspectorAllRows -ne $ExpectedRouteGenericAll -or [int]$summary.RouteAccounting.NamedNoPanelAllRows -ne $ExpectedRouteNoPanelAll -or [int]$summary.RouteAccounting.SpecializedViewerNonGapRows -ne $ExpectedRouteViewerNonGap -or [int]$summary.RouteAccounting.GenericInspectorNonGapRows -ne $ExpectedRouteGenericNonGap -or [int]$summary.RouteAccounting.NamedNoPanelNonGapRows -ne $ExpectedRouteNoPanelNonGap) {
     Fail 'summary.RouteAccounting does not match the canonical route counts'
+}
+if ([int]$summary.RouteAccounting.ViewerTargetsAllRows -ne ($ExpectedRouteViewerAll + $ExpectedRouteGenericAll) -or [int]$summary.RouteAccounting.ViewerTargetsNonGapRows -ne ($ExpectedRouteViewerNonGap + $ExpectedRouteGenericNonGap) -or [int]$summary.RouteAccounting.DistinctSpecializedViewerTargets -ne 21 -or [int]$summary.RouteAccounting.DistinctGenericInspectorTargets -ne 1 -or [int]$summary.RouteAccounting.DistinctDestinationTargets -ne $ExpectedRouteTargets) {
+    Fail 'summary.RouteAccounting target counts do not match 21 specialized + 1 Generic inspector = 22'
 }
 if ([int]$summary.Capabilities.Count -ne 13) { Fail 'summary.Capabilities does not have 13 entries' }
 $capMap = @{}
@@ -183,8 +189,9 @@ $famData = @{}
 $rows = 0
 $nonGapRows = 0
 $duplicateRows = 0
-$routeViewerAll = 0; $routeNoPanelAll = 0
-$routeViewerNonGap = 0; $routeNoPanelNonGap = 0
+$routeViewerAll = 0; $routeGenericAll = 0; $routeNoPanelAll = 0
+$routeViewerNonGap = 0; $routeGenericNonGap = 0; $routeNoPanelNonGap = 0
+$routeTargets = New-Object 'System.Collections.Generic.HashSet[string]'
 
 $parser = New-Object Microsoft.VisualBasic.FileIO.TextFieldParser($LedgerPath)
 try {
@@ -241,7 +248,7 @@ try {
                 rows = 0; ng = 0
                 hashes = New-Object 'System.Collections.Generic.HashSet[string]'
                 ngHashes = New-Object 'System.Collections.Generic.HashSet[string]'
-                viewer = 0; noPanel = 0
+                viewer = 0; generic = 0; noPanel = 0
                 capsAll = New-Object 'int[]' 65
                 capsNg = New-Object 'int[]' 65
             }
@@ -252,11 +259,17 @@ try {
         if ($isNonGap) { $fd.ng = [int]$fd.ng + 1; [void]$fd.ngHashes.Add($sha) }
 
         $routeOutcome = $f[$iRouteOut]
-        if ($routeOutcome -ne 'viewer' -and $routeOutcome -ne 'no-panel') { Fail ('ledger row ' + $rid + ' has route_outcome=' + $routeOutcome) }
+        if ($routeOutcome -ne 'viewer' -and $routeOutcome -ne 'generic-inspector' -and $routeOutcome -ne 'no-panel') { Fail ('ledger row ' + $rid + ' has route_outcome=' + $routeOutcome) }
         if ([string]::IsNullOrWhiteSpace($f[$iRouteTarget])) { Fail ('ledger row ' + $rid + ' has an empty route_target') }
         if ($routeOutcome -eq 'viewer') {
             $routeViewerAll++; $fd.viewer = [int]$fd.viewer + 1
             if ($isNonGap) { $routeViewerNonGap++ }
+            [void]$routeTargets.Add($f[$iRouteTarget])
+        } elseif ($routeOutcome -eq 'generic-inspector') {
+            if ($f[$iRouteTarget] -ne 'Generic inspector') { Fail ('ledger row ' + $rid + ' generic-inspector route_target is not Generic inspector') }
+            $routeGenericAll++; $fd.generic = [int]$fd.generic + 1
+            if ($isNonGap) { $routeGenericNonGap++ }
+            [void]$routeTargets.Add($f[$iRouteTarget])
         } else {
             $routeNoPanelAll++; $fd.noPanel = [int]$fd.noPanel + 1
             if ($isNonGap) { $routeNoPanelNonGap++ }
@@ -303,8 +316,9 @@ if ($duplicateRows -ne $ExpectedDuplicateRows) { Fail ('ledger has ' + $duplicat
 if ($dupOfSet.Count -ne $ExpectedDuplicateGroups) { Fail ('ledger has ' + $dupOfSet.Count + ' distinct duplicate_of values, expected ' + $ExpectedDuplicateGroups) }
 foreach ($d in $dupOfSet) { if (!$ids.Contains($d)) { Fail ('duplicate_of target is not a ledger resource_id: ' + $d) } }
 if (($duplicateRows + $dupOfSet.Count) -ne $ExpectedDuplicateGroupOccurrences) { Fail 'duplicate group occurrences do not equal duplicate rows plus groups' }
-if ($routeViewerAll -ne $ExpectedRouteViewerAll -or $routeNoPanelAll -ne $ExpectedRouteNoPanelAll) { Fail ('route all-row totals ' + $routeViewerAll + '/' + $routeNoPanelAll + ' do not match expected totals') }
-if ($routeViewerNonGap -ne $ExpectedRouteViewerNonGap -or $routeNoPanelNonGap -ne $ExpectedRouteNoPanelNonGap) { Fail ('route non-gap totals ' + $routeViewerNonGap + '/' + $routeNoPanelNonGap + ' do not match expected totals') }
+if ($routeViewerAll -ne $ExpectedRouteViewerAll -or $routeGenericAll -ne $ExpectedRouteGenericAll -or $routeNoPanelAll -ne $ExpectedRouteNoPanelAll) { Fail ('route all-row totals specialized/generic/no-panel ' + $routeViewerAll + '/' + $routeGenericAll + '/' + $routeNoPanelAll + ' do not match expected totals') }
+if ($routeViewerNonGap -ne $ExpectedRouteViewerNonGap -or $routeGenericNonGap -ne $ExpectedRouteGenericNonGap -or $routeNoPanelNonGap -ne $ExpectedRouteNoPanelNonGap) { Fail ('route non-gap totals specialized/generic/no-panel ' + $routeViewerNonGap + '/' + $routeGenericNonGap + '/' + $routeNoPanelNonGap + ' do not match expected totals') }
+if ($routeTargets.Count -ne $ExpectedRouteTargets) { Fail ('ledger has ' + $routeTargets.Count + ' distinct destination targets, expected ' + $ExpectedRouteTargets) }
 if ($famData.Count -ne 27) { Fail ('ledger has ' + $famData.Count + ' families, expected 27') }
 
 # ------------------------------------------------------------ compare capabilities to summary
@@ -353,7 +367,7 @@ foreach ($fs in $summary.FamilySummary) {
     if ([int]$fs.UniqueContentHashes -ne $fd.hashes.Count) { Fail ('family ' + $fam + ' UniqueContentHashes does not match the ledger') }
     if ([int]$fs.UniqueContentHashesNonGap -ne $fd.ngHashes.Count) { Fail ('family ' + $fam + ' UniqueContentHashesNonGap does not match the ledger') }
     if ([int]$fs.DuplicateOccurrences -ne ([int]$fd.rows - $fd.hashes.Count)) { Fail ('family ' + $fam + ' DuplicateOccurrences does not match the ledger') }
-    if ([int]$fs.RouteViewerRows -ne [int]$fd.viewer -or [int]$fs.RouteNoPanelRows -ne [int]$fd.noPanel) { Fail ('family ' + $fam + ' route counts do not match the ledger') }
+    if ([int]$fs.RouteViewerRows -ne [int]$fd.viewer -or [int]$fs.RouteGenericInspectorRows -ne [int]$fd.generic -or [int]$fs.RouteNoPanelRows -ne [int]$fd.noPanel) { Fail ('family ' + $fam + ' route counts do not match the ledger') }
     for ($ci = 0; $ci -lt 13; $ci++) {
         $name = $CapNames[$ci]
         if ([int]$fs.YesAllRows.$name -ne [int]$fd.capsAll[$ci * 5 + 0]) { Fail ('family ' + $fam + ' YesAllRows.' + $name + ' does not match the ledger') }
@@ -477,5 +491,5 @@ if (![string]::IsNullOrWhiteSpace($BaselineLedgerPath)) {
 }
 
 Write-Host ('PASS coverage ledger rows=' + $rows + ' non_gap=' + $nonGapRows + ' unique_hashes=' + $allHashes.Count + ' unique_non_gap=' + $nonGapHashes.Count + ' bytes=' + $ledgerItem.Length + ' sha256=' + $ledgerHash)
-Write-Host ('PASS capabilities=13 families=' + $famData.Count + ' viewer_routes=' + $routeViewerAll + ' no_panel=' + $routeNoPanelAll + ' duplicate_rows=' + $duplicateRows + ' duplicate_groups=' + $dupOfSet.Count)
+Write-Host ('PASS capabilities=13 families=' + $famData.Count + ' viewer_routes=' + $routeViewerAll + ' generic_inspector=' + $routeGenericAll + ' no_panel=' + $routeNoPanelAll + ' targets=' + $routeTargets.Count + ' duplicate_rows=' + $duplicateRows + ' duplicate_groups=' + $dupOfSet.Count)
 Write-Host 'PASS Verify-DqixCoverageLedger summary matches ledger; baseline minimums enforced'
