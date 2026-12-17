@@ -3,6 +3,17 @@
 Agent 2, branch `work/agent2`, covering the commits up to the current tip. Read-only check of the 13 census `script` DAT rows.
 No ROM-derived asset is committed.
 
+## Canonical inventory update (2026-12-17, later commit)
+
+Canonical `1ea3543` (merged into `993fc4d`) applied the Script DAT rule to the inventory probe.
+The canonical inventory now has 71,842,366 bytes, SHA-256
+`8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee`, 104,031 rows. The 13
+`fat:7513!0` through `fat:7513!12` rows are `ParsingStatus: validated` with an empty
+`ParseMessage`, and the inventory summary `RefusedEntries` is 296 (was 309). Routing counts are
+unchanged. The earlier inventory SHA-256
+`7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802` with the old
+`refused: type byte is not LZ10.` message is history.
+
 ## Reference repository check
 
 The six campaign reference repositories were checked at these exact commits on 2026-12-17.
@@ -107,6 +118,26 @@ Verified against the 13 decoded members read from `data/data/tmap/param.pac`:
   `2cea43a398964d64c4b49d33ed134d8344a7696314b5502eda841f9d3b1637ec`); loose `ShowMember`
   parsed the same 103 rows; `MissingControls` was empty.
 - The test dump and exported PNG are temporary and are not in the repository.
+- Full-row Script DAT export evidence (canonical inventory `8710c8d0...`, 104,031 rows, all 13
+  DAT rows `validated`): all 13 `ShowMember(param.pac, <member>)` calls parsed (13/13, 0 refused,
+  1,364 rows = 1,287 level + 77 move); `ExportDisplayed` wrote 13 PNGs at 960x540 (492,982 B
+  total, 13 distinct SHA-256), 0 refused. Per-member PNG SHA-256:
+  - `p_500.dat` (37,803 B) `2cea43a398964d64c4b49d33ed134d8344a7696314b5502eda841f9d3b1637ec`
+  - `p_501.dat` (37,791 B) `f35286573b7b8b612b58a2fffbb358bf5626228010d48cddb3d103d1681f4639`
+  - `p_502.dat` (37,653 B) `c94121909eaf4581f73ccb5136d3508d4a957b1ae75aa85b0ea6dbc7b2974cf6`
+  - `p_503.dat` (38,305 B) `714439da9005c20259a0b79227de37078fbb1a30eed970016fb586d8b0627fb9`
+  - `p_504.dat` (37,792 B) `67f240010cb422c16fc4a3df219d1a06f64b206fb3c1a925ca04cc27b9ab4dfa`
+  - `p_505.dat` (38,186 B) `b919e7ee0f492ecb7c0fbe9ffa567d7baec6049c50ab42859f7094bfa185a0ec`
+  - `p_506.dat` (37,625 B) `ef2f8d97f1c2199dbe94716c74c1fa8ad9156405590bd1a225ae3a967050b2af`
+  - `p_507.dat` (37,770 B) `bf5eb2e08f73e55a7161a6da3d0813ccc1f29d52fb37aeb71430c4cffb9fb6cb`
+  - `p_508.dat` (37,775 B) `367e0c427b0959738ee15c3a693f2cc8d143f116f03f5c58de9f69a20f80876d`
+  - `p_511.dat` (37,855 B) `b68d84bba75fc0d3aaa2763aca739a084c9d9b5e260b1c9d0378f21cbcddc8de`
+  - `p_512.dat` (37,851 B) `7a62eb685729cd1071ec9174cf71de0eb6d646e11d22d26f08e241c0b7202ba1`
+  - `p_513.dat` (38,197 B) `7728374f571d186e5451bbd8ca7ed08bc780e88a5d793972fd1d4a06b8a85ba2`
+  - `p_514.dat` (38,379 B) `c3fac2d83594382232cbba2f481d954ae530a7d07605e566e5a1a4d73d07d599`
+- `Test-DqixScriptDatIndependent.ps1` (Agent 4 independent review test, canonical inventory
+  SHA-256 `8710c8d0...`): **171 checks passed**; 13 parsed / 0 refused / 1,364 rows / 19,096
+  cells compared; panel PNG SHA-256 `2cea43a3...37ec`.
 
 ## Checks run
 
@@ -119,6 +150,11 @@ Verified against the 13 decoded members read from `data/data/tmap/param.pac`:
 - Existing `tests/readers/nat/Test-DqixNatPreview.ps1` and
   `tests/readers/sounddefines/Test-DqixSoundDefinesPreview.ps1` still pass (31 and 24 checks).
 - Real-data headless probe over all 13 `param.pac` members: 13 parsed, 0 refused, 1,364 rows.
+- Full-row Script DAT panel export probe over all 13 `param.pac` members: 13/13 parsed,
+  13/13 PNG exports, 0 refused, 492,982 B total.
+- `tests/readers/scriptdat/Test-DqixScriptDatIndependent.ps1` (Windows PowerShell `-STA`, real
+  canonical inventory `8710c8d0...` and workspace): 171 checks passed; 13 parsed, 0 refused,
+  1,364 rows, 19,096 cells; panel PNG SHA `2cea43a3...37ec`.
 - No exe build and no GUI screen test were run.
 
 ## Handoff for Agent 1
@@ -126,9 +162,10 @@ Verified against the 13 decoded members read from `data/data/tmap/param.pac`:
 - Route tag: **`Script DAT`**.
 - In `DqixAllFilesRoute.Route`, handle these rows **before** the generic `row.IsRefused` check:
   when `category == "script"` and (`format == "DAT"` or `extension == ".dat"`), return
-  `Viewer("Script DAT")`. The inventory still marks the 13 rows refused with
-  `refused: type byte is not LZ10.`; that is the old LZ10 probe, not this layout. The current
-  route returns `Refused entry: refused: type byte is not LZ10.` for them.
+  `Viewer("Script DAT")`. Canonical inventory `1ea3543` now marks the 13 rows `validated`
+  with an empty `ParseMessage`; the old `refused: type byte is not LZ10.` message
+  (inventory SHA-256 `7087e312...d4802`) is history. The route still handles `script/DAT`
+  before the generic refused-row check.
 - Host `DqixScriptDatPreviewPanel` in `DqixTextureViewer.OpenMember`:
   - package member: call `ScriptDatPreviewPanel.ShowMember(archivePath, memberName)`;
   - loose `.dat`: call `ScriptDatPreviewPanel.ShowDat(File.ReadAllBytes(path), displayName)` or
