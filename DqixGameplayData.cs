@@ -4687,3 +4687,501 @@ public sealed class DqixScreenLayerPreviewPanel : System.Windows.Forms.UserContr
         return missing;
     }
 }
+
+// Preview reader for the three proved loose unresolved .bin rows from the Wave 6 census
+// (data/data/bin/mapname.bin, data/data/prm/mons_dmy.bin, data/data/pack_lv5/minimap.gp2!shipMPos.bin).
+// The other 250 in-scope rows are identical 16-byte event-localization placeholders with no proved
+// layout; they are refused by name and not rendered. The record is docs/workbench/loose-bin-2026-12-17.md.
+// Handoff: route tag "Loose BIN"; route only paths where DqixLooseBinPreview.Claimed(path) is true.
+public sealed class DqixLooseBinPreview
+{
+    public string Status = "refused";
+    public string Reason = "";
+    public string SourceName = "";
+    public string SourceSHA256 = "";
+    public string Family = "loose-bin";
+    public string Kind = "";
+    public string Layout = "";
+    public string Note = "";
+    public int StoredLength;
+    public int DecodedLength;
+    public int Records;
+    public readonly List<string> Columns = new List<string>();
+    public readonly List<int> ColumnWidths = new List<int>();
+    public readonly List<string[]> Rows = new List<string[]>();
+
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    public int RowCount { get { return Rows.Count; } }
+
+    public string Describe()
+    {
+        if (Status != "ok") return "Loose BIN refused: " + Reason;
+        string text = "Loose BIN " + Kind + ": " + Records + " record(s).";
+        if (!String.IsNullOrEmpty(Note)) text += " " + Note;
+        return text;
+    }
+
+    public static DqixLooseBinPreview Refuse(string name, string reason)
+    {
+        DqixLooseBinPreview preview = new DqixLooseBinPreview();
+        preview.SourceName = name ?? String.Empty;
+        preview.Status = "refused";
+        preview.Reason = reason ?? "refused";
+        return preview;
+    }
+
+    // Exact OriginalPath values (from the universal inventory) that this reader claims.
+    // All other loose .bin rows, including the 250 16-byte event-localization placeholders, are not claimed.
+    public static bool Claimed(string relativePath)
+    {
+        string p = (relativePath ?? String.Empty).Replace('\\', '/');
+        return String.Equals(p, "data/data/bin/mapname.bin", StringComparison.OrdinalIgnoreCase)
+            || String.Equals(p, "data/data/prm/mons_dmy.bin", StringComparison.OrdinalIgnoreCase)
+            || String.Equals(p, "data/data/pack_lv5/minimap.gp2!shipMPos.bin", StringComparison.OrdinalIgnoreCase)
+            || String.Equals(p, "data/data/pack_lv5/minimap.gp2/shipMPos.bin", StringComparison.OrdinalIgnoreCase);
+    }
+
+    static void Need(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
+    static string IntStr(int v) { return v.ToString(Inv); }
+    static int U16(byte[] b, int at) { return b[at] | (b[at + 1] << 8); }
+    static int S16(byte[] b, int at) { return (short)(b[at] | (b[at + 1] << 8)); }
+    static string OffsetHex(int at) { return "0x" + at.ToString("X4", Inv); }
+
+    static string LeafName(string name)
+    {
+        string s = (name ?? String.Empty).Replace('\\', '/');
+        int cut = s.LastIndexOf('/');
+        int bang = s.LastIndexOf('!');
+        if (bang > cut) cut = bang;
+        return cut >= 0 && cut + 1 <= s.Length ? s.Substring(cut + 1) : s;
+    }
+
+    static string HeadHex(byte[] b)
+    {
+        if (b == null || b.Length == 0) return "(empty)";
+        int n = Math.Min(8, b.Length);
+        return BitConverter.ToString(b, 0, n).Replace("-", " " );
+    }
+
+    static bool IsEventPlaceholder(byte[] b)
+    {
+        if (b == null || b.Length != 16) return false;
+        byte[] expected = new byte[] { 0, 0, 0, 0, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+        for (int i = 0; i < expected.Length; i++) if (b[i] != expected[i]) return false;
+        return true;
+    }
+
+    static bool TryShiftJis(byte[] bytes, int start, int length, out string text)
+    {
+        text = "";
+        try
+        {
+            byte[] slice = new byte[length];
+            Array.Copy(bytes, start, slice, 0, length);
+            Encoding sjis = Encoding.GetEncoding(932);
+            string decoded = sjis.GetString(slice);
+            byte[] back = sjis.GetBytes(decoded);
+            if (back.Length != slice.Length) return false;
+            for (int i = 0; i < slice.Length; i++) if (back[i] != slice[i]) return false;
+            text = decoded;
+            return true;
+        }
+        catch { return false; }
+    }
+
+    void SetColumns(string[] names, int[] widths)
+    {
+        Columns.Clear(); ColumnWidths.Clear();
+        for (int i = 0; i < names.Length; i++)
+        {
+            Columns.Add(names[i]);
+            ColumnWidths.Add(widths != null && i < widths.Length ? widths[i] : 120);
+        }
+    }
+
+    void AddRow(params string[] values)
+    {
+        string[] row = new string[Columns.Count];
+        for (int i = 0; i < row.Length; i++) row[i] = i < values.Length && values[i] != null ? values[i] : "";
+        Rows.Add(row);
+    }
+
+    void ParseMapName(byte[] b)
+    {
+        Need(b.Length >= 6, "refused: mapname.bin is " + b.Length + " bytes, shorter than one 6-byte record header.");
+        SetColumns(
+            new string[] { "record_index", "offset", "word_0", "word_2", "byte_length", "text" },
+            new int[] { 80, 70, 70, 70, 84, 360 });
+        int at = 0;
+        int index = 0;
+        while (at < b.Length)
+        {
+            Need(at + 6 <= b.Length, "refused: mapname.bin record " + index + " header at " + at + " runs past the member.");
+            int word0 = U16(b, at);
+            int word2 = U16(b, at + 2);
+            int len = U16(b, at + 4);
+            Need(word2 == 8, "refused: mapname.bin record " + index + " word_2 at +" + (at + 2) + " is " + word2 + ", not 8.");
+            Need(len > 0, "refused: mapname.bin record " + index + " byte_length is 0.");
+            Need((long)at + 6 + len <= b.Length, "refused: mapname.bin record " + index + " text of " + len + " bytes runs past the member (" + b.Length + " bytes).");
+            for (int i = 0; i < len; i++)
+                Need(b[at + 6 + i] != 0, "refused: mapname.bin record " + index + " text contains a NUL byte.");
+            string text;
+            Need(TryShiftJis(b, at + 6, len, out text), "refused: mapname.bin record " + index + " text is not strict Shift-JIS.");
+            AddRow(IntStr(index), OffsetHex(at), IntStr(word0), IntStr(word2), IntStr(len), text);
+            at += 6 + len;
+            index++;
+        }
+        Need(index > 0, "refused: mapname.bin has no records.");
+        Kind = "mapname.bin";
+        Records = index;
+        Layout = "mapname.bin: repeated u16 word_0, u16 word_2 (8 in all real records), u16 byte_length, byte_length bytes Shift-JIS text; no terminator";
+        Note = "ROM-proved from the 1 loose row data/data/bin/mapname.bin (8,771 B): 463 records close at the exact byte end; word_2 is 8 in all 463 records; all text decodes as strict Shift-JIS; record 0 is word_0=1, text \u30c7\u30d0\u30c3\u30b0\u30d5\u30ed\u30a2. The meanings of word_0 and word_2 are not proved, so columns keep raw names. DQ9Recompiled 51dc7350d74e75c1ff252ae351fd226a90908842 scripts/gen-map-names.py is_table/gpc2_entry/map_names and dqix-enhanced 49060dd7f1f44797264d44a157acfa60bfc13ab4 tools/cheats/rom_text.py map_names read the tagged data/map/mapname.gp2!mapname_<lang>.bin table; this loose file does not match that header. No other reference covers it. Nearby inventory files in data/data/bin: mapbgm.bin (text, 560 B), memory.bin (text, 3,648 B), percol.bin (text, 1,248 B); no index file for mapname.bin.";
+    }
+
+    void ParseMonsDmy(byte[] b)
+    {
+        Need(b.Length >= 4, "refused: mons_dmy.bin is " + b.Length + " bytes, shorter than the 2-byte count and one record.");
+        int count = U16(b, 0);
+        Need(count > 0 && count <= 4096, "refused: mons_dmy.bin count " + count + " is outside 1..4096.");
+        long expected = 2L + 3L * count;
+        Need(expected == b.Length, "refused: mons_dmy.bin length " + b.Length + " is not 2 + 3 * count (" + expected + ").");
+        SetColumns(
+            new string[] { "record_index", "number_offset", "monster_number", "byte_value" },
+            new int[] { 84, 100, 120, 90 });
+        int valuesAt = 2 + 2 * count;
+        for (int i = 0; i < count; i++)
+        {
+            int at = 2 + 2 * i;
+            AddRow(IntStr(i), OffsetHex(at), IntStr(U16(b, at)), IntStr(b[valuesAt + i]));
+        }
+        Kind = "mons_dmy.bin";
+        Records = count;
+        Layout = "mons_dmy.bin: u16 count, then count x u16 monster_number, then count x u8 byte_value";
+        Note = "ROM-proved from the 1 loose row data/data/prm/mons_dmy.bin (1,316 B): count 438; 2 + 3 x 438 = 1,316 closes exactly. The 438 u16 values equal the monster numbers (low 12 bits) of data/data/prm/mon_btldata.nat in row order; the 438 u8 values run 8..40 and are all multiples of 4, but their meaning is not proved, so the column stays raw. No reference covers mons_dmy.bin. Nearby files in data/data/prm include mon_list.gp2, mon_data.gp2, mon_btldata.nat and mons_info2.nat; mon_btldata.nat supplies the matching monster-number evidence, not an index for this loose file.";
+    }
+
+    void ParseShipMPos(byte[] b)
+    {
+        Need(b.Length >= 9, "refused: shipMPos.bin is " + b.Length + " bytes, shorter than the 2-byte count and one 7-byte record.");
+        int count = U16(b, 0);
+        Need(count > 0 && count <= 4096, "refused: shipMPos.bin count " + count + " is outside 1..4096.");
+        long expected = 2L + 7L * count;
+        Need(expected == b.Length, "refused: shipMPos.bin length " + b.Length + " is not 2 + 7 * count (" + expected + ").");
+        SetColumns(
+            new string[] { "record_index", "offset", "word_0", "byte_2", "s16_3", "s16_5" },
+            new int[] { 84, 72, 90, 60, 64, 64 });
+        for (int i = 0; i < count; i++)
+        {
+            int at = 2 + 7 * i;
+            AddRow(IntStr(i), OffsetHex(at), IntStr(U16(b, at)), IntStr(b[at + 2]), IntStr(S16(b, at + 3)), IntStr(S16(b, at + 5)));
+        }
+        Kind = "shipMPos.bin";
+        Records = count;
+        Layout = "shipMPos.bin: u16 count, then count x 7-byte records (u16 word_0, u8 byte_2, s16 word_3, s16 word_5)";
+        Note = "ROM-proved from the 1 package member data/data/pack_lv5/minimap.gp2!shipMPos.bin (1,430 B): count 204; 2 + 7 x 204 = 1,430 closes exactly. The 204 records cover 30 values of word_0 (0x4E22..0x4E5F); byte_2 ranges 0..17; word_3 ranges -142..162 and word_5 ranges -109..90. Field meanings are not proved, so columns keep raw names. No reference covers shipMPos.bin. minimap.gp2 has 568 members (.bmmp 283, .obg 268, .bncl 6, .bncg 6, .mbk 2, .bnsc 1, .map 1, .bin 1); no nearby index file exists for shipMPos.bin.";
+    }
+
+    public static DqixLooseBinPreview Read(byte[] storedBytes, string name)
+    {
+        DqixLooseBinPreview preview = new DqixLooseBinPreview();
+        preview.SourceName = name ?? String.Empty;
+        try
+        {
+            if (storedBytes == null) throw new InvalidDataException("refused: no bytes.");
+            preview.StoredLength = storedBytes.Length;
+            preview.DecodedLength = storedBytes.Length;
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+                preview.SourceSHA256 = BitConverter.ToString(sha.ComputeHash(storedBytes)).Replace("-", "").ToLowerInvariant();
+            string leaf = LeafName(preview.SourceName);
+            if (String.Equals(leaf, "mapname.bin", StringComparison.OrdinalIgnoreCase))
+                preview.ParseMapName(storedBytes);
+            else if (String.Equals(leaf, "mons_dmy.bin", StringComparison.OrdinalIgnoreCase))
+                preview.ParseMonsDmy(storedBytes);
+            else if (String.Equals(leaf, "shipMPos.bin", StringComparison.OrdinalIgnoreCase))
+                preview.ParseShipMPos(storedBytes);
+            else if (IsEventPlaceholder(storedBytes))
+                throw new InvalidDataException("refused: " + (leaf.Length == 0 ? "(unnamed)" : leaf) + " is a 16-byte event-localization placeholder (00 00 00 00 10 00 00 00 00 00 00 00 00 00 00 00; u32 values 0, 16, 0, 0) in all 250 census occurrences; no count, terminator, or reference layout is proved; not rendered.");
+            else
+                throw new InvalidDataException("refused: no loose BIN layout is proved for " + (leaf.Length == 0 ? "(unnamed)" : leaf) + " (" + storedBytes.Length + " bytes, head " + HeadHex(storedBytes) + ").");
+            preview.Status = "ok";
+        }
+        catch (Exception error)
+        {
+            preview.Status = "refused";
+            preview.Reason = error.Message;
+            preview.Rows.Clear();
+            preview.Columns.Clear();
+            preview.ColumnWidths.Clear();
+            preview.Records = 0;
+            preview.Kind = "";
+            preview.Layout = "";
+            preview.Note = "";
+        }
+        return preview;
+    }
+
+    public DqixPreviewExport.StillResult ExportTableBitmap(string parent, string identity, string label, int width, int height, int maxRows, IEnumerable<string> protectedRoots)
+    {
+        if (String.IsNullOrEmpty(identity)) identity = String.IsNullOrEmpty(SourceName) ? "loose-bin" : SourceName;
+        if (String.IsNullOrEmpty(label)) label = identity;
+        int w = Math.Max(240, Math.Min(2048, width));
+        int h = Math.Max(120, Math.Min(2048, height));
+        DqixPreviewExport.StillRecipe recipe = new DqixPreviewExport.StillRecipe();
+        recipe.Section = "LooseBin";
+        recipe.Identity = identity;
+        recipe.Label = label;
+        recipe.CaptureMode = "content";
+        recipe.Width = w;
+        recipe.Height = h;
+        recipe.SizeMode = "current-preview";
+        recipe.BackgroundArgb = unchecked((int)0xFF181B22);
+        recipe.PreserveAlpha = false;
+        recipe.TimingProfileVersion = "inspect-v1";
+        recipe.SamplingMode = "static";
+        if (!String.IsNullOrEmpty(SourceSHA256)) recipe.SourceHashes["loose-bin-source-sha256"] = SourceSHA256;
+        recipe.Limitations.Add("Decoded loose BIN data table image for the proved mapname.bin, mons_dmy.bin or shipMPos.bin layout only; raw fields are shown and no runtime meaning is claimed.");
+        List<string> roots = new List<string>();
+        if (protectedRoots != null) roots.AddRange(protectedRoots);
+        return DqixPreviewExport.ExportStill(recipe, delegate { return RenderTableBitmap(w, h, maxRows); }, parent, roots);
+    }
+
+    public System.Drawing.Bitmap RenderTableBitmap(int width, int height, int maxRows)
+    {
+        int w = Math.Max(240, Math.Min(2048, width)), h = Math.Max(120, Math.Min(2048, height));
+        System.Drawing.Bitmap bitmap = new System.Drawing.Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(bitmap))
+        using (System.Drawing.Font titleFont = new System.Drawing.Font("Consolas", 9f, System.Drawing.FontStyle.Bold))
+        using (System.Drawing.Font rowFont = new System.Drawing.Font("Consolas", 8f))
+        using (System.Drawing.SolidBrush back = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(24, 27, 34)))
+        using (System.Drawing.SolidBrush ink = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(225, 230, 238)))
+        using (System.Drawing.SolidBrush accent = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(140, 220, 130)))
+        using (System.Drawing.StringFormat sf = new System.Drawing.StringFormat())
+        {
+            sf.Trimming = System.Drawing.StringTrimming.EllipsisCharacter;
+            sf.FormatFlags = System.Drawing.StringFormatFlags.NoWrap;
+            g.Clear(back.Color);
+            if (Status != "ok")
+            {
+                g.DrawString("Loose BIN refused: " + SourceName, titleFont, ink, new System.Drawing.RectangleF(6f, 4f, w - 12f, 18f), sf);
+                g.DrawString(Reason ?? String.Empty, rowFont, ink, new System.Drawing.RectangleF(6f, 28f, w - 12f, h - 34f), sf);
+                return bitmap;
+            }
+            g.DrawString("Loose BIN " + Kind + " rows  " + SourceName, titleFont, ink, new System.Drawing.RectangleF(6f, 4f, w - 12f, 18f), sf);
+            if (Columns.Count == 0 || Rows.Count == 0) return bitmap;
+            int cols = Columns.Count;
+            int[] widths = new int[cols];
+            for (int c = 0; c < cols; c++) widths[c] = c < ColumnWidths.Count ? ColumnWidths[c] : 120;
+            int x = 6;
+            for (int c = 0; c < cols; c++)
+            {
+                g.DrawString(Columns[c], titleFont, accent, new System.Drawing.RectangleF(x, 26f, widths[c] - 4f, 16f), sf);
+                x += widths[c];
+            }
+            int max = maxRows > 0 ? maxRows : Rows.Count;
+            int rowCap = Math.Max(0, (h - 48) / 14);
+            int shown = Math.Min(Math.Min(max, Rows.Count), rowCap);
+            for (int r = 0; r < shown; r++)
+            {
+                string[] row = Rows[r];
+                float y = 44f + r * 14f;
+                int cx = 6;
+                for (int c = 0; c < cols; c++)
+                {
+                    string value = c < row.Length ? row[c] : "";
+                    g.DrawString(value, rowFont, ink, new System.Drawing.RectangleF(cx, y, widths[c] - 4f, 14f), sf);
+                    cx += widths[c];
+                }
+            }
+            if (shown < Rows.Count)
+                g.DrawString("Showing " + shown + " of " + Rows.Count + " rows.", rowFont, accent, new System.Drawing.RectangleF(6f, h - 18f, w - 12f, 14f), sf);
+        }
+        return bitmap;
+    }
+}
+
+// Preview panel for the three proved loose unresolved .bin rows. It renders only those three
+// layouts. The 250 16-byte event-localization placeholders and any other loose .bin shape are
+// refused by name with no rows, columns or bitmap table. Main-window routing is a handoff:
+// Agent 1 wires the "Loose BIN" route and OpenMember only for DqixLooseBinPreview.Claimed(path).
+public sealed class DqixLooseBinPreviewPanel : System.Windows.Forms.UserControl
+{
+    readonly System.Windows.Forms.ListView grid = new System.Windows.Forms.ListView
+    {
+        Dock = System.Windows.Forms.DockStyle.Fill, View = System.Windows.Forms.View.Details,
+        FullRowSelect = true, GridLines = true, Name = "LooseBinPreviewGrid"
+    };
+    readonly System.Windows.Forms.Label summary = new System.Windows.Forms.Label
+    {
+        Dock = System.Windows.Forms.DockStyle.Top, Height = 28, AutoEllipsis = true, Name = "LooseBinPreviewSummary"
+    };
+    readonly System.Windows.Forms.Label status = new System.Windows.Forms.Label
+    {
+        Dock = System.Windows.Forms.DockStyle.Bottom, Height = 44, AutoEllipsis = true, Name = "LooseBinPreviewStatus",
+        Text = "Select one of the three proved loose BIN rows to preview its raw table."
+    };
+    public const int MaxRows = 20000;
+
+    public DqixLooseBinPreviewPanel()
+    {
+        Name = "DqixLooseBinPreviewPanel";
+        Controls.Add(grid);
+        Controls.Add(status);
+        Controls.Add(summary);
+    }
+
+    public DqixLooseBinPreview LastPreview { get; private set; }
+    public int RowCount { get { return grid.Items.Count; } }
+
+    public DqixLooseBinPreview ShowBin(byte[] storedBytes, string name)
+    {
+        DqixLooseBinPreview preview = DqixLooseBinPreview.Read(storedBytes, name);
+        Apply(preview);
+        return preview;
+    }
+
+    public DqixLooseBinPreview ShowMember(string archivePath, string memberName)
+    {
+        DqixLooseBinPreview preview;
+        try
+        {
+            if (String.IsNullOrEmpty(archivePath) || !File.Exists(archivePath))
+                preview = DqixLooseBinPreview.Refuse(memberName, "refused: archive is missing: " + archivePath);
+            else if (archivePath.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))
+                preview = DqixLooseBinPreview.Read(File.ReadAllBytes(archivePath), String.IsNullOrEmpty(memberName) ? Path.GetFileName(archivePath) : memberName);
+            else
+            {
+                byte[] archiveBytes = File.ReadAllBytes(archivePath);
+                string wanted = NormalizeMemberPath(memberName);
+                string archiveName = Path.GetFileName(archivePath) ?? String.Empty;
+                string archivePrefix = NormalizeMemberPath(archiveName) + "/";
+                if (wanted.StartsWith(archivePrefix, StringComparison.OrdinalIgnoreCase)) wanted = wanted.Substring(archivePrefix.Length);
+                byte[] memberBytes = FindMember(archiveBytes, archivePath, wanted, 0);
+                preview = memberBytes == null
+                    ? DqixLooseBinPreview.Refuse(memberName, "refused: member not found in " + archiveName + ": " + memberName)
+                    : DqixLooseBinPreview.Read(memberBytes, String.IsNullOrEmpty(memberName) ? wanted : memberName);
+            }
+        }
+        catch (Exception error)
+        {
+            preview = DqixLooseBinPreview.Refuse(memberName, error.Message);
+        }
+        Apply(preview);
+        return preview;
+    }
+
+    static string NormalizeMemberPath(string path)
+    {
+        string s = (path ?? String.Empty).Replace('\\', '/').Replace('!', '/');
+        while (s.StartsWith("/", StringComparison.Ordinal)) s = s.Substring(1);
+        return s;
+    }
+
+    static bool LooksContainer(DqixArchiveEntry entry)
+    {
+        string path = entry.Path ?? String.Empty;
+        return entry.IsArchive || entry.Signature == "PAC" || path.EndsWith(".pac", StringComparison.OrdinalIgnoreCase)
+            || path.EndsWith(".gp2", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".gpc", StringComparison.OrdinalIgnoreCase);
+    }
+
+    static byte[] FindMember(byte[] archiveBytes, string source, string wanted, int depth)
+    {
+        if (archiveBytes == null || depth > 8 || String.IsNullOrEmpty(wanted)) return null;
+        List<DqixArchiveEntry> entries;
+        try { entries = DqixArchiveTree.Read(archiveBytes, source); }
+        catch { return null; }
+        foreach (DqixArchiveEntry entry in entries)
+            if (String.Equals(NormalizeMemberPath(entry.Path), wanted, StringComparison.OrdinalIgnoreCase)) return entry.Data;
+        int slash = wanted.IndexOf('/');
+        if (slash > 0)
+        {
+            string first = wanted.Substring(0, slash);
+            string rest = wanted.Substring(slash + 1);
+            foreach (DqixArchiveEntry entry in entries)
+            {
+                string entryPath = NormalizeMemberPath(entry.Path);
+                if (String.Equals(entryPath, first, StringComparison.OrdinalIgnoreCase) || entryPath.EndsWith("/" + first, StringComparison.OrdinalIgnoreCase))
+                {
+                    byte[] found = FindMember(entry.Data, entry.Path, rest, depth + 1);
+                    if (found != null) return found;
+                }
+            }
+            return null;
+        }
+        foreach (DqixArchiveEntry entry in entries)
+        {
+            string entryPath = NormalizeMemberPath(entry.Path);
+            if (entryPath.EndsWith("/" + wanted, StringComparison.OrdinalIgnoreCase)) return entry.Data;
+        }
+        foreach (DqixArchiveEntry entry in entries)
+        {
+            if (!LooksContainer(entry)) continue;
+            byte[] found = FindMember(entry.Data, entry.Path, wanted, depth + 1);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    void Apply(DqixLooseBinPreview preview)
+    {
+        LastPreview = preview;
+        summary.Text = preview.Describe();
+        grid.BeginUpdate();
+        try
+        {
+            grid.Items.Clear();
+            grid.Columns.Clear();
+            if (preview.Status == "ok")
+            {
+                for (int c = 0; c < preview.Columns.Count; c++)
+                {
+                    int columnWidth = c < preview.ColumnWidths.Count ? preview.ColumnWidths[c] : 120;
+                    grid.Columns.Add(preview.Columns[c], columnWidth);
+                }
+                int shown = Math.Min(MaxRows, preview.Rows.Count);
+                for (int r = 0; r < shown; r++)
+                {
+                    string[] row = preview.Rows[r];
+                    System.Windows.Forms.ListViewItem item = new System.Windows.Forms.ListViewItem(row.Length > 0 ? row[0] : "");
+                    for (int c = 1; c < preview.Columns.Count; c++)
+                        item.SubItems.Add(c < row.Length ? row[c] : "");
+                    grid.Items.Add(item);
+                }
+            }
+        }
+        finally { grid.EndUpdate(); }
+        status.Text = preview.Status == "ok"
+            ? "Parsed " + preview.SourceName + ": " + preview.Rows.Count + " row(s) rendered."
+            : "Refused " + preview.SourceName + ": " + preview.Reason;
+    }
+
+    public DqixPreviewExport.StillResult ExportDisplayed(string parent, IEnumerable<string> protectedRoots, int width, int height)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No loose BIN file is displayed.");
+        int w = width > 0 ? width : 960;
+        int h = height > 0 ? height : 540;
+        return LastPreview.ExportTableBitmap(parent, LastPreview.SourceName, LastPreview.SourceName, w, h, MaxRows, protectedRoots);
+    }
+
+    public string ControlReport()
+    {
+        List<string> names = new List<string>();
+        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status })
+            if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
+        names.Sort(StringComparer.Ordinal);
+        return String.Join(",", names.ToArray()) + "; Renderer=DqixLooseBinPreview.RenderTableBitmap; Reader=DqixLooseBinPreview.Read; Export=DqixLooseBinPreviewPanel.ExportDisplayed";
+    }
+
+    public static readonly string[] RequiredControls = new string[]
+    {
+        "LooseBinPreviewGrid", "LooseBinPreviewSummary", "LooseBinPreviewStatus"
+    };
+
+    public static List<string> MissingControls(string report)
+    {
+        List<string> missing = new List<string>();
+        foreach (string token in RequiredControls)
+            if (String.IsNullOrEmpty(report) || report.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0) missing.Add(token);
+        return missing;
+    }
+}
