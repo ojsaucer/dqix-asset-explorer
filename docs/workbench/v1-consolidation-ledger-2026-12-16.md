@@ -2058,3 +2058,33 @@ Exact round 2 steps when the user gives the order:
   `work/agent1`, `work/agent2` and `work/agent4` are fast-forwarded to it
   and pushed. This is the last merge of the campaign window: stop after it,
   and the 11:00 cutoff applies.
+
+### 19.14 Round 5 fix: Agent 1 audio nav label shortened (2026-12-17)
+
+- Canonical `5d0b844` had RED pipeline `3214419312`: `test:rom-free-gate`
+  failed on `Test-DqixNavigationDpi.ps1` assertion `Default 100% layout
+  keeps the established 150 px section column`, because the
+  `Audio` / `Native export / PCM WAV` label widened the navigation column
+  past 150 px.
+- Agent 1 `996cf3d0ffd97d6a2abcfc38c4ea3d327343dffa` (`73f7e34..996cf3d`,
+  three files, +4/-4) shortens the label to `Bytes / PCM WAV` in the root
+  `DqixTextureViewer.cs` button and measure text and in
+  `src/DqixDesktop/DqixTextureViewer.cs` `AddNavFamily`, and refreshes
+  `tests/workbench/helper-port-drift.json` (6,170 differing lines / 268
+  hunks, SHA-256
+  `fbe3c7c668b35888b6487ecaae2ceaea80a4e561e82502c0bfd0425926652851`).
+  Review verdict: APPROVE.
+- Merged clean as `1a7365dbda2b97ad22e19683ab199cb188d11fc1`, no conflict,
+  only the three expected files.
+- **Counts:** NavigationDpi 26, AudioBrowser 39, HelperDrift 18,
+  AllFilesPage 353. Local checks on `1a7365d`: `Test-DqixNavigationDpi.ps1`
+  26 PASS, `Test-DqixAudioBrowser.ps1` 39 PASS, `Test-DqixHelperDrift.ps1`
+  18 PASS, `Test-DqixAllFilesPage.ps1` 353 PASS.
+- **Registry:** `tests/registry.json` is unchanged because no count note
+  changed.
+- **State:** no exe build, no tag move, no `accept:release`, no ROM assets
+  committed. This ledger commit on top of `1a7365d` is the final round 5
+  fix head. The canonical pipeline on this head must be GREEN before
+  `work/agent1`, `work/agent2` and `work/agent4` are fast-forwarded to it
+  and pushed. The campaign window closes after this merge; start no new
+  work.
