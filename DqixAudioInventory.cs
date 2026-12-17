@@ -855,11 +855,12 @@ public static class DqixSdat
         stream.DataOffset = (int)U32(b, head + 24);
         stream.Blocks = (int)U32(b, head + 28);
         stream.BlockLength = (int)U32(b, head + 32);
+        // The FAT record size is the whole STRM file: native export copies that span from Offset,
+        // and DecodeStream bounds the stream data to it.
         stream.Size = fatSize;
         Need(stream.Channels >= 1 && stream.Channels <= 2, "SDAT: stream " + index + " declares " + stream.Channels + " channels.");
         Need(stream.Rate >= 1 && stream.Rate <= 48000, "SDAT: stream " + index + " declares " + stream.Rate + " Hz.");
         Need(stream.NumSamples >= 0 && stream.DataOffset > 0, "SDAT: stream " + index + " has no sample data.");
-        stream.Size = fatIndex >= 0 ? 0 : 0;
         Need(head + stream.DataOffset <= b.Length, "SDAT: stream " + index + " data offset leaves the file.");
         archive.Streams.Add(stream);
     }
