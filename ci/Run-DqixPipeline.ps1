@@ -17,6 +17,11 @@ The tree to check. Defaults to the parent of this script's folder.
 Where the published executable and its receipt go. Relative to RepoRoot. Defaults to `dist`,
 which .gitignore keeps out of version control.
 
+.PARAMETER ArtifactsDirectory
+Where ci/Save-DqixArtifact.ps1 keeps the packaged exe outside the runner folder. Defaults to
+`C:\ci\artifacts`. The accept stage checks the saved copy there first and proves size,
+SHA-256 and ProductVersion against the receipt before accepting.
+
 .PARAMETER ConfirmAcceptance
 Required by the `accept` stage. Release acceptance is a human decision, not a step.
 
@@ -29,6 +34,7 @@ param(
     [string]$Stage = 'validate',
     [string]$RepoRoot = '',
     [string]$DistDirectory = 'dist',
+    [string]$ArtifactsDirectory = 'C:\ci\artifacts',
     [switch]$ConfirmAcceptance
 )
 Set-StrictMode -Version Latest
@@ -566,15 +572,52 @@ function Invoke-AcceptStage {
     }
     $out = Get-DistPath
     $receiptPath = Join-Path $out 'artifact.json'
-    if (!(Test-Path -LiteralPath $receiptPath)) { Fail 'no receipt to accept.' }
+    if (!(Test-Path -LiteralPath $receiptPath -PathType Leaf)) { Fail 'no receipt to accept.' }
     $receipt = Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json
-    $exe = [string]$receipt.Path
+    if ([int]$receipt.SchemaVersion -ne 1) { Fail ('the receipt schema version is ' + [string]$receipt.SchemaVersion + ', expected 1.') }
+    $commit = [string]$receipt.Commit
+    if ([string]::IsNullOrWhiteSpace($commit) -or $commit.Length -lt 12) { Fail 'the receipt has no commit to name the packaged artifact.' }
+    $head = Get-HeadCommit
+    if ($head -ne $commit) {
+        Fail ('the receipt names commit ' + $commit + ', HEAD is ' + $head + '. This receipt does not belong to this pipeline commit.')
+    }
+    Passed ('the receipt names HEAD ' + $commit.Substring(0, 12))
+
+    # The packaged 300 MB exe is not a GitLab artifact. It is saved outside the runner
+    # folder by ci/Save-DqixArtifact.ps1 for this commit; accept it only after proving the
+    # file is exactly the one named by the downloaded receipt.
+    $short = $commit.Substring(0, 12)
+    $saved = Join-Path $ArtifactsDirectory ('DQIXAssetExplorer-' + $short + '.exe')
+    $receiptExe = [string]$receipt.Path
+    $sibling = Join-Path $out 'DQIXAssetExplorer.exe'
+    $candidates = @($saved, $receiptExe, $sibling)
+    $exe = $null
+    foreach ($candidate in $candidates) {
+        if (![string]::IsNullOrWhiteSpace($candidate) -and (Test-Path -LiteralPath $candidate -PathType Leaf)) { $exe = $candidate; break }
+    }
+    if ($null -eq $exe) {
+        Fail ('no packaged exe found to accept. Checked: ' + (($candidates | Where-Object { $_ }) -join '; ') + '. The package job saves the exe on the Windows runner under ' + $ArtifactsDirectory + '; the GitLab artifact carries only dist/artifact.json.')
+    }
+    if ($exe -ne $saved) { Write-Host ('   note: saved copy ' + $saved + ' is not present here; verifying ' + $exe + ' against the receipt') }
+    $item = Get-Item -LiteralPath $exe
+    if ($item.Length -ne [int64]$receipt.Bytes) {
+        Fail ('the file to accept is ' + $item.Length + ' bytes, the receipt says ' + $receipt.Bytes + ': ' + $exe + '. A different file is not accepted.')
+    }
+    Passed ('size matches the receipt: ' + $item.Length + ' bytes')
     $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($hash -ne [string]$receipt.Sha256) { Fail 'the artifact changed since it was verified; verify again before accepting.' }
+    if ($hash -ne ([string]$receipt.Sha256).ToLowerInvariant()) {
+        Fail ('the file to accept has sha256 ' + $hash + ', the receipt says ' + $receipt.Sha256 + ': ' + $exe + '. A different file is not accepted.')
+    }
+    Passed ('sha256 matches the receipt: ' + $hash)
+    $productVersion = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion
+    if ([string]::IsNullOrWhiteSpace($productVersion) -or $productVersion -ne [string]$receipt.VersionReport) {
+        Fail ('the file to accept has ProductVersion ' + $productVersion + ', the receipt says ' + $receipt.VersionReport + ': ' + $exe + '. A different file is not accepted.')
+    }
+    Passed ('ProductVersion matches the receipt: ' + $productVersion)
     Passed ('accepted artifact ' + $exe)
-    Write-Host ('   bytes   ' + $receipt.Bytes)
+    Write-Host ('   bytes   ' + $item.Length)
     Write-Host ('   sha256  ' + $hash)
-    Write-Host ('   commit  ' + $receipt.Commit)
+    Write-Host ('   commit  ' + $commit)
     Write-Host '   Nothing was uploaded or published. Publishing needs the owner''s word.'
 }
 
