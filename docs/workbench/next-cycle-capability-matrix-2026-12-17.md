@@ -9,7 +9,10 @@ Later updates on this branch: section 6 records the priority 1 container follow-
 the current routing totals are canonical `339310a` after Agent 1's generic-inspector
 fallback (source: `docs/workbench/universal-access-routing-audit-2026-12-17.md`).
 Section 2.2 keeps the earlier `189324c` probe as history and gives the current canonical
-totals.
+totals. Canonical `1ea3543` (merged into `993fc4d`) also validated the 13 `param.pac` DAT rows
+in the inventory: canonical inventory SHA-256 is now
+`8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee` (71,842,366 bytes, 104,031
+rows), `RefusedEntries` is 296 (was 309), and routing counts are unchanged.
 
 ## 1. Evidence rules
 
@@ -33,7 +36,7 @@ only), **none** (no evidence or no reader), **no-panel** (route returns a named 
 Reference workspace and inventory:
 
 - Inventory: `C:\Users\johnn\Desktop\v1-acceptance\a2-reconciliation-2026-12-15\inv-run1\universal-inventory.json`,
-  SHA-256 `7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802`,
+  71,842,366 bytes, SHA-256 `8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee`,
   104,031 rows, 27 families, non-gap denominator 96,568 (104,031 minus 7,463
   `unreferenced` gap rows).
 - Fresh routing probe at `189324c`: load 7,879 ms, route 23,044 ms. Only the inventory
@@ -53,8 +56,10 @@ Reference workspace and inventory:
   `loose-bin-2026-12-17.md`, `minimap-manifest-2026-12-17.md`,
   `nat-data-tables-2026-12-17.md`, `screen-layers-2026-12-17.md`,
   `script-dat-2026-12-17.md`, `sound-defines-2026-12-17.md`) add headless panel sample
-  PNG evidence only; they have no full-row manifests, so the ledger totals are unchanged
-  and no family is promoted from sample evidence.
+  PNG evidence; `script-dat-2026-12-17.md` also records a 13/13 full-DAT panel export pass
+  (0 refused; 13 PNGs, 492,982 B, 13 distinct SHA-256). They have no whole-family export
+  manifests, so the ledger totals are unchanged and no family is promoted from sample
+  evidence.
 
 ## 2. Baseline verification and fresh routing measurement
 
@@ -92,7 +97,7 @@ full-inventory probe at `189324c`, before the generic-inspector fallback, measur
 
 Current canonical routing (`339310a`, measured by Agent 1's compiled-source probe in
 `docs/workbench/universal-access-routing-audit-2026-12-17.md`, same inventory SHA-256
-`7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802`) is:
+`8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee`) is:
 
 | Measure | Current canonical (`339310a`) |
 | --- | ---: |
@@ -230,7 +235,7 @@ the fresh routing probe and `viewer-coverage-matrix-2026-12-16.csv`.
 | **package** (8,193; NARC 6,049, GPC2 1,671, PAC 466, CountOffset 5, GPC1 2) | `DqixGpcVerifier` / `DqixPackage` (GPC2), `DqixNarc` / `DqixAssetContainers` (NARC), `DqixGraphics.ReadPac` (PAC), `DqixContainerReader` / `DqixContainerView` / `DqixArchiveView` (all); inventory probe opened **8,193/8,193 containers, 0 refused**, 89,044 member occurrences; Agent 1 Wave 1/2 real checks: NARC `s224a.chr`, PAC `bg_btl3.pac` 13 members, CountOffset 5 containers/85 members match inventory offsets+sizes+SHA-256, GPC1 2 rows/4 NARC children; 5,928 containers scan; Verify scripts 37+69 assertions (`inventory-coverage-2026-12-15.md`; `agent1-container-wave-handoff.md`; `per-family-implementation-status-2026-12-16.md`) | All Files -> `Packages` (all five formats route); `OpenPackageRow` / `OpenPackageMember`; `DqixPackagePanel` hosted; real sample containers opened, extracted, original bytes exported; per-family status records all 8,193 opened/89,044 members (not a fresh full-row panel manifest); per-row GUI open not runtime-tested; GUI visual not checked (fresh route probe; `src/DqixDesktop/DqixTextureViewer.cs:2945`; `agent1-container-wave-handoff.md`) | `DqixArchiveMemberActions` / `DqixContainerView.ExportOriginalTo`; original member/whole-package bytes byte-identical for real samples (27 real exports recorded + fresh `bstr.gp2` 125 members; `bstr513_en.nat` 364 B SHA `d529e1d17d92eac6` equal; nested NARC/PAC/CountOffset original names preserved; CountOffset `tdata_fr.pac` 17 files); no full-family manifest, ledger counts sample/partial (`per-family-implementation-status-2026-12-16.md`; `agent1-container-wave-handoff.md`; `viewer-export-closeout-2026-12-16.md`) | No container refused in inventory probe; 85 tdata `.bin` descendants route to `Generic inspector` with the named tdata reason; old catalog numbers (472/351 refused; 474 `No NARC or GPC1/GPC2 magic`) are historical pre-Wave counts and are not reconciled here (`inventory-coverage-2026-12-15.md`; `per-resource-capability.md`; `viewer-coverage-audit-2026-12-16.md`) |
 | **rom-region** (1; banner) | No reader; platform region not a game asset (`export-no-evidence-family-verdicts-2026-12-16.md`) | All Files -> `Generic inspector`; named reason `No viewer for rom-region entries yet.`; metadata, bounded hex, raw extraction (`universal-access-routing-audit-2026-12-17.md`; `src/DqixDesktop/Shell/AllFilesPage.cs`) | None; no converted export evidence (`export-no-evidence-family-verdicts-2026-12-16.md`) | 1 Generic inspector row with named reason; proven non-asset/platform limit (`export-no-evidence-family-verdicts-2026-12-16.md`) |
 | **screen-layer** (38; LI5) | `DqixScreenLayerPreview.Read`; **38/38 parsed, 0 refused**, 1,290 layer + 974 middle records, 2,264 grid rows; raw record grid only, no layer drawn (`screen-layers-2026-12-17.md`) | All Files -> `Screen layers`; `OpenScreenLayerRow`; `DqixScreenLayerPreviewPanel` hosted; real headless panel sample rendered; GUI visual not checked (`src/DqixDesktop/DqixTextureViewer.cs:3242`; `screen-layers-2026-12-17.md`) | `DqixScreenLayerPreviewPanel.ExportDisplayed` sample PNG 40,920 B SHA `ffd4f0fd364afae6996ebb80da28b966642c0c6abec00003202a4ca5ccae17d1`; no full-row manifest; ledger still counts screen-layer in no-evidence families (`screen-layers-2026-12-17.md`; `release-gate-export-evidence-2026-12-16.md`) | 0 real refusals; no layer drawing; no full-row export evidence yet (`screen-layers-2026-12-17.md`) |
-| **script** (1,068; BMDJ 755, BMMP 283, BMED 12, BPOS 5, DAT 13) | `DqixScriptPreview` tagged tables: **1,055/1,055 parsed**; `DqixScriptDatPreview`: **13/13 DAT parsed, 0 refused**, 1,287 level + 77 move rows = 1,364 rows; source references disagree on `+0x08/+0x0A/+0x0C` labels; 504 `.bats` unknown rows use the same script reader (6,400 instructions, 504 bitmaps) (`script-viewer-2026-12-16.md`; `script-dat-2026-12-17.md`) | All Files -> `Scripts` for 1,055 tagged rows (and 504 `.bats`), `Script DAT` for 13 DAT rows; `OpenScriptRow` / `OpenScriptDatRow`; Scripts tab + `DqixScriptDatPreviewPanel` hosted; GUI visual not checked (`src/DqixDesktop/Shell/AllFilesPage.cs`; `src/DqixDesktop/DqixTextureViewer.cs:3233,3305`; fresh route probe) | Old script table-bitmap PNG export: **full-row 1,055/1,068 pass, 13 refused** (19,148,271 B; 1,053 distinct SHA); new Script DAT panel sample PNG SHA `2cea43a398964d64c4b49d33ed134d8344a7696314b5502eda841f9d3b1637ec` (`p_500.dat`, 103 rows); no full-row new-DAT manifest; ledger keeps 13 script refusals (`export-full-row-verification-2026-12-16.md` §1; `script-dat-2026-12-17.md`) | 13 legacy DAT export refusals (`raw: Declared scene count <N> does not fit in 2417 bytes (largest fitting count 600).`); new reader has 0 real refusals; inventory still marks the 13 rows with old LZ10 probe message `refused: type byte is not LZ10.` (`export-full-row-manifest-2026-12-16.tsv`; `script-dat-2026-12-17.md`) |
+| **script** (1,068; BMDJ 755, BMMP 283, BMED 12, BPOS 5, DAT 13) | `DqixScriptPreview` tagged tables: **1,055/1,055 parsed**; `DqixScriptDatPreview`: **13/13 DAT parsed, 0 refused**, 1,287 level + 77 move rows = 1,364 rows; source references disagree on `+0x08/+0x0A/+0x0C` labels; 504 `.bats` unknown rows use the same script reader (6,400 instructions, 504 bitmaps) (`script-viewer-2026-12-16.md`; `script-dat-2026-12-17.md`) | All Files -> `Scripts` for 1,055 tagged rows (and 504 `.bats`), `Script DAT` for 13 DAT rows; `OpenScriptRow` / `OpenScriptDatRow`; Scripts tab + `DqixScriptDatPreviewPanel` hosted; GUI visual not checked (`src/DqixDesktop/Shell/AllFilesPage.cs`; `src/DqixDesktop/DqixTextureViewer.cs:3233,3305`; fresh route probe) | New Script DAT panel: **13/13 DAT parsed, 0 refused**; `ExportDisplayed` wrote **13/13 PNGs**, 0 refused, 492,982 B, 13 distinct SHA-256 (`p_500.dat` SHA `2cea43a398964d64c4b49d33ed134d8344a7696314b5502eda841f9d3b1637ec`; `script-dat-2026-12-17.md`). Old script table-bitmap PNG export (v1/19 legacy raw reader): **full-row 1,055/1,068 pass, 13 refused** (19,148,271 B; 1,053 distinct SHA) — historical; ledger baseline unchanged (`export-full-row-verification-2026-12-16.md` §1) | Historical v1/19 legacy raw export refusals for 13 DAT rows (`raw: Declared scene count <N> does not fit in 2417 bytes (largest fitting count 600).`) stay in `export-full-row-manifest-2026-12-16.tsv`; current reader/export has 0 real refusals; canonical inventory `1ea3543` marks the 13 rows `validated` with empty `ParseMessage` (`script-dat-2026-12-17.md`) |
 | **sound-defines** (4; #def 3, SADL 1) | `DqixSoundDefinesPreview.Read`; **3 parsed / 1 refused**: `bgm.sadl` 258 rows, `se_btl.sadl` 2,534 rows (2,435 unique, 9 duplicate names/99 rows), `se_norm.sadl` 1,665 rows = 4,457 rows / 4,358 unique; `sound_data.sadl` refused `refused: no #def header.` (`sound-defines-2026-12-17.md`) | All Files -> `Sound defines` (all 4 rows, including the refused one); `OpenSoundDefinesRow`; `DqixSoundDefinesPreviewPanel` hosted; real headless panel sample; GUI visual not checked (`src/DqixDesktop/Shell/AllFilesPage.cs`; `src/DqixDesktop/DqixTextureViewer.cs:3224`; `sound-defines-2026-12-17.md`) | `DqixSoundDefinesPreviewPanel.ExportDisplayed` sample PNG SHA `90c2302cc68b4b3ca628d0a38499765f7b4186cb87eaa046f9592736a676a64e`; no full-row manifest; ledger still counts sound-defines in no-evidence families (`sound-defines-2026-12-17.md`; `release-gate-export-evidence-2026-12-16.md`) | 1 reader refusal: `sound_data.sadl` -> `refused: no #def header.`; other rows 0 refused (`sound-defines-2026-12-17.md`) |
 | **sprite** (1,526; SPR) | `DqixSpritePreview`; **1,526/1,526 pass, 0 refused**, 4,592 frame PNGs, 60 wide-v4 rows approved (`viewer-coverage-matrix-2026-12-16.csv`; `per-resource-capability.md`; `export-full-row-verification-2026-12-16.md` §1.6) | All Files -> `Sprites`; `OpenSpriteRow`; Sprites tab; association measured v1/19 (code unchanged): **1,410 opened / 116 named refusals** (115 review + 1 ambiguous SHA); GUI visual not checked (`all-files-broken-viewer-associations-2026-12-16.md` §2; `src/DqixDesktop/DqixTextureViewer.cs:2779`) | PNG frame export (and GIF path); **full-row 1,526/1,526 pass**, 4,592 frame PNGs, 4,364 distinct SHA; fresh `al_qu.spr` 24x24 PNG 303 B SHA `d02279de11ae9708...` (`export-full-row-verification-2026-12-16.md` §1.6; `export-full-row-manifest-2026-12-16.tsv`) | 116 All Files association refusals (115 review + 1 ambiguous SHA `bt_cursor_me.spr`); 0 export refusals; old 37 wide-v4 rows are admitted historical records (`all-files-broken-viewer-associations-2026-12-16.md` §2; `viewer-coverage-audit-2026-12-16.md`) |
 | **text** (49,041; DQIX-text-table 48,751, NAT 290) | `DqixTextTable` / `DqixGameplayData`; catalogue **23,214 decoded of 24,009, 795 refused** (`The dialogue reader rejected the file (record count, string block, or size rule)`); packaged reader `LoadWorkspaceAsync` headless: 1,681 containers / 63,285 members / 47,286 tables / 282,917 rows (~112 s); now called by `GameplayGrid` at `src/DqixDesktop/DqixTextureViewer.cs:7810,7836`; 290 NAT text rows not reconciled (`viewer-coverage-audit-2026-12-16.md`; `per-family-implementation-status-2026-12-16.md`; source lines) | All Files -> `Text`; `OpenMember` -> `DispatchMemberFile` (`family == "text"`) -> `TextBrowser.OpenFile`; Text tab + Gameplay grid now wired to packaged reader in code; loose Gameplay sample 6,451 rows recorded; **no family-wide preview run**; GUI visual not checked (`src/DqixDesktop/Shell/AllFilesPage.cs`; `src/DqixDesktop/DqixTextureViewer.cs:3947`; fresh route probe) | Sample verified export only: `DqixGameplayData.Export` fresh `apinfo.bin` gameplay CSV 849 B SHA `adffe82685ff6ec5...` and JSON 2,748 B SHA `68975225d986afdb...` (5 rows, readback identical); no full-row text manifest; ledger counts text family under sample/partial converted export (`export-verification-2026-12-16.md`; `viewer-coverage-audit-2026-12-16.md`) | 795 text decode refusals; 290 NAT text rows not reconciled (unverified); 0 route no-panel (`viewer-coverage-audit-2026-12-16.md`; `per-resource-capability.md`) |
@@ -250,7 +255,8 @@ the fresh routing probe and `viewer-coverage-matrix-2026-12-16.csv`.
      (`universal-access-routing-audit-2026-12-17.md`).
    - Full-family converted export is still **8 families / 6,328 rows**. New panel readers
      (NAT, BEFF, screen-layer, sound-defines, script DAT, loose BIN) have real decode
-     evidence and sample PNG evidence, but no full-row export manifests.
+     evidence and sample PNG evidence; Script DAT also has a 13/13 full-DAT panel export
+     pass (0 refused), but none has a whole-family export manifest.
    - No full-family GUI preview run exists for 15 or more families; the strongest GUI
      evidence is headless sample panel opens and the v1/19/v1/20 association audits.
 2. **Texture and sprite All Files associations remain broken for most rows.**
@@ -301,9 +307,10 @@ the fresh routing probe and `viewer-coverage-matrix-2026-12-16.csv`.
      exported.
    - Collision: full-row API PNG 1,178/1,178 pass; no direct per-file preview or
      standalone export control; collision shows only inside the Maps 3D area view.
-   - Script DAT: old full-row manifest still records 13 refusals; the new
-     `DqixScriptDatPreview` parses all 13 with one sample PNG. Re-running the full-row
-     manifest with the new reader is session work, not done here.
+   - Script DAT: canonical inventory `1ea3543` marks the 13 DAT rows `validated`; the current
+     `DqixScriptDatPreview` parses and exports 13/13 with 0 refused (13 PNGs, 492,982 B). The
+     old v1/19 manifest keeps 13 legacy refusals as history; a whole-script-family manifest
+     with the new reader is still not recorded.
 8. **Audio coverage is one sequence per archive.**
    - 3/3 SDAT archives read and 3/3 export one complete sequence each, but only 3 of
      1,982 archive sequences are rendered/exported, and playback is proved only on
@@ -395,10 +402,10 @@ exact refusal strings, six-repository wrapper records and remaining defects are 
   `viewer-coverage-audit-2026-12-16.md`, `viewer-coverage-matrix-2026-12-16.csv`,
   `viewer-export-closeout-2026-12-16.md` and
   `export-no-evidence-family-verdicts-2026-12-16.md`.
-- **Flag to Master (coordinate only; inventory schema unchanged):** the canonical
-  inventory marks the 13 `param.pac` DAT rows with `refused: type byte is not LZ10.`
-  (old probe message). Agent 1 routes those 13 rows to `Script DAT`; the current
-  `DqixScriptDatPreview` reader parses 13/13 with 0 refusals, while the old export
-  manifest still records 13 script DAT refusals. This inventory/evidence marking
-  mismatch needs Master coordination; no inventory schema or inventory file was changed
+- **Resolved in `1ea3543` (inventory schema unchanged):** the canonical inventory now marks
+  the 13 `param.pac` DAT rows `ParsingStatus: validated` with an empty `ParseMessage`
+  (`RefusedEntries` 296, was 309; inventory SHA-256 `8710c8d0...`, 71,842,366 bytes). The old
+  `refused: type byte is not LZ10.` message and the 13 v1/19 legacy export refusals are
+  historical; the current `DqixScriptDatPreview` parses 13/13 with 0 refusals and exports
+  13/13 PNGs (`script-dat-2026-12-17.md`). No inventory schema or inventory file was changed
   in this turn.

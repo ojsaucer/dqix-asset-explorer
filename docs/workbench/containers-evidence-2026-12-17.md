@@ -9,8 +9,10 @@ window was opened or viewed.
 Reference inputs:
 
 - Inventory: `C:\Users\johnn\Desktop\v1-acceptance\a2-reconciliation-2026-12-15\inv-run1\universal-inventory.json`
-  SHA-256 `7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802`,
-  104,031 rows.
+  SHA-256 `8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee`,
+  71,842,366 bytes, 104,031 rows. Earlier inventory SHA-256
+  `7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802` (71,842,743 bytes) is
+  history; container and routing counts are unchanged.
 - Prepared workspace: `C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f`
   (`UNPACKED` present).
 - ROM: `C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds`.
@@ -267,11 +269,17 @@ They predate Agent 1's round-3 container routes and the new report panels; use
 this evidence file and the 2026-12-17 matrix for current container/packaging
 claims, and keep Agent 3's ledger as Agent 3's record.
 
-## 9. Flag to Master: `param.pac` DAT inventory marking (coordinate only)
+## 9. Resolved in `1ea3543`: `param.pac` DAT inventory marking
 
-The canonical inventory marks the 13 `param.pac` DAT rows with
-`refused: type byte is not LZ10.` (old probe result). Agent 1's route sends those
-13 rows to `Script DAT`; the current `DqixScriptDatPreview` reader parses 13/13
-with 0 refusals, while the old export manifest still records 13 script DAT
-refusals. This is an inventory/evidence marking mismatch to coordinate with
-Master; **no inventory schema or inventory file was changed in this turn**.
+Canonical `1ea3543` (merged into `993fc4d`) applied the Script DAT rule to the inventory
+probe. The canonical inventory (71,842,366 bytes, SHA-256
+`8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee`, 104,031 rows) now marks
+the 13 `fat:7513!0` through `fat:7513!12` `param.pac` DAT rows `ParsingStatus: validated`
+with an empty `ParseMessage`; the inventory summary `RefusedEntries` is 296 (was 309).
+Routing counts are unchanged. The earlier `refused: type byte is not LZ10.` message is
+history. `DqixScriptDatPreview` parses 13/13 with 0 refusals (1,364 rows) and the Script
+DAT panel exported 13/13 PNGs with 0 refusals (492,982 B, 13 distinct SHA-256)
+(`script-dat-2026-12-17.md`). The committed v1/19
+`export-full-row-manifest-2026-12-16.tsv` keeps 13 historical script DAT refusals from the
+legacy raw reader; that is history, not current state. **No inventory schema or inventory
+file was changed in this turn.**

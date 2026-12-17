@@ -22,7 +22,7 @@ if (!(Test-Path -LiteralPath $Workspace -PathType Container)) { throw "Workspace
 if (!(Test-Path -LiteralPath $Inventory -PathType Leaf)) { throw "Inventory not found: $Inventory" }
 $unpacked = Join-Path $Workspace 'UNPACKED'
 if (!(Test-Path -LiteralPath $unpacked -PathType Container)) { throw "UNPACKED folder not found: $unpacked" }
-$expectedInventorySha = '7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802'
+$expectedInventorySha = '8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee'
 
 $script:passed = 0
 function Assert([string]$Name, [bool]$Value) {
@@ -101,6 +101,7 @@ function Get-PanelControl([object]$Panel, [string]$Name) {
 }
 
 Assert 'canonical inventory SHA-256 matches the audit document' ((Get-Sha256File $Inventory) -eq $expectedInventorySha)
+Assert 'canonical inventory byte length is 71,842,366' ((Get-Item -LiteralPath $Inventory).Length -eq 71842366)
 
 $expectedNames = @('p_500.dat', 'p_501.dat', 'p_502.dat', 'p_503.dat', 'p_504.dat', 'p_505.dat', 'p_506.dat', 'p_507.dat', 'p_508.dat', 'p_511.dat', 'p_512.dat', 'p_513.dat', 'p_514.dat')
 $expectedMoves = @{
@@ -124,7 +125,7 @@ foreach ($row in $datRows) {
     $name = [string]$row.OriginalFilename
     Assert ("inventory lists $name once") (-not $invByName.ContainsKey($name))
     $invByName[$name] = $row
-    Assert ("$name inventory category/format/status") ([string]$row.ResourceCategory -eq 'script' -and [string]$row.DetectedFormat -eq 'DAT' -and [string]$row.ParsingStatus -eq 'refused' -and [string]$row.ParseMessage -eq 'refused: type byte is not LZ10.')
+    Assert ("$name inventory category/format/status") ([string]$row.ResourceCategory -eq 'script' -and [string]$row.DetectedFormat -eq 'DAT' -and [string]$row.ParsingStatus -eq 'validated' -and [string]$row.ParseMessage -eq '')
     Assert ("$name inventory size and path") ([int]$row.Size -eq 2417 -and [string]$row.OriginalPath -eq ('data/data/tmap/param.pac!' + $name))
 }
 foreach ($name in $expectedNames) { Assert ("inventory has $name") ($invByName.ContainsKey($name)) }

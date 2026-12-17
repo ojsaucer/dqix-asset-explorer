@@ -6,13 +6,17 @@ test, route or ledger was changed. Every refusal below is named; no refused row 
 as a pass. Section 1 routing counts are the current canonical totals on `339310a`
 (`docs/workbench/universal-access-routing-audit-2026-12-17.md`), with the earlier
 `189324c` probe kept marked as history; decode and export counts are quoted from the
-committed manifests and records named in each section.
+committed manifests and records named in each section. Canonical `1ea3543` (merged into
+`993fc4d`) validated the 13 `param.pac` DAT rows in the inventory: inventory SHA-256
+`8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee`, 71,842,366 bytes,
+`RefusedEntries` 296 (was 309), routing counts unchanged; the earlier inventory SHA-256
+`7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802` is history.
 
 ## 1. Routing no-panel refusals and Generic inspector named reasons
 
 Source for code strings: `src/DqixDesktop/Shell/AllFilesPage.cs`, `DqixAllFilesRoute.Route`.
 Counts: canonical `339310a`, measured in `universal-access-routing-audit-2026-12-17.md`
-on inventory SHA-256 `7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802`:
+on inventory SHA-256 `8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee`:
 104,031 rows = 95,922 specialized viewer rows (21 targets) + 646 Generic inspector rows
 (1 target) + 7,463 named no-panel rows (all `unreferenced` gap rows); non-gap named
 no-panel rows = 0; empty outcomes = 0; 22 destination targets.
@@ -198,16 +202,19 @@ Source: `export-full-row-manifest-2026-12-16.tsv` (rows 4,348-4,357);
   `member s043??01.nsbmd not found in data\data\chara_sub\s043f01.chr`
 - Source: `export-model-full-manifest-2026-12-16.tsv`; `export-full-row-verification-2026-12-16.md` §1.9.
 
-### 3.8 Script DAT: inventory refusal versus new reader
+### 3.8 Script DAT: validated inventory rows and new reader/export
 
-- The 13 inventory rows (`data/data/tmap/param.pac!p_50x.dat`) still carry the old
-  inventory parse message `refused: type byte is not LZ10.` because the inventory's
-  LZ10 probe is not this layout. `DqixAllFilesRoute` handles `script/DAT` before the
-  generic refused-row check, so all 13 route to `Script DAT`.
-- New `DqixScriptDatPreview` result: 13 parsed / 0 refused / 1,364 rows
-  (`script-dat-2026-12-17.md`). No live panel refusal exists for these rows.
-- The old full-row script PNG export still records 13 refusals with the legacy raw
-  reader (section 4.6).
+- The 13 canonical inventory rows (`data/data/tmap/param.pac!p_50x.dat`, `fat:7513!0`
+  through `fat:7513!12`) are `ParsingStatus: validated` with an empty `ParseMessage` on
+  canonical `1ea3543` (inventory SHA-256 `8710c8d0...`, 71,842,366 bytes, `RefusedEntries`
+  296). The old message `refused: type byte is not LZ10.` (inventory SHA-256
+  `7087e312...d4802`) is history. `DqixAllFilesRoute` still handles `script/DAT` before
+  the generic refused-row check, so all 13 route to `Script DAT`.
+- New `DqixScriptDatPreview`: 13 parsed / 0 refused / 1,364 rows (1,287 level + 77 move).
+  The current Script DAT panel also exported 13/13 PNGs (0 refused, 492,982 B, 13 distinct
+  SHA-256). No live panel refusal exists for these rows (`script-dat-2026-12-17.md`).
+- The old committed v1/19 full-row script PNG manifest records 13 legacy raw-reader
+  refusals (section 4.6); those records are kept as history, not current Script DAT state.
 
 ### 3.9 Historical/superseded refusals (not current active counts)
 
@@ -226,12 +233,15 @@ Source: `export-full-row-manifest-2026-12-16.tsv` (rows 4,348-4,357);
   and full-row frame render evidence is 15,046 pass / 19 refused (section 3.5). The old
   478 catalogue refusal is not re-measured in this audit.
 
-## 4. Converted export refusals (122 unique baseline refusals)
+## 4. Converted export refusals (122 unique baseline refusals from committed 2026-12-16 manifests)
 
 Baseline ledger: 79 data-table text + 1 model + 19 animation + 10 cell + 13 script = 122.
 These are the committed export manifest refusals. Typed numeric proof is a separate
 61-row set (19 pass / 42 refused) and is listed in section 4.2; it is not added to the
-122 and is not counted as text export.
+122 and is not counted as text export. The 13 script entries in that committed baseline are
+v1/19 legacy raw-reader refusals (section 4.6) and are historical: the current Script DAT
+reader/panel records 13/13 parsed and 13/13 PNG exports with 0 refusals
+(`script-dat-2026-12-17.md`). The committed manifest baseline stays 122 for history.
 
 ### 4.1 Data-table text export: 79 refused of 303
 
@@ -300,9 +310,13 @@ prefixes the reason with `raw: `.
 | `p_513.dat` | `raw: Declared scene count 8500 does not fit in 2417 bytes (largest fitting count 600).` |
 | `p_514.dat` | `raw: Declared scene count 8250 does not fit in 2417 bytes (largest fitting count 600).` |
 
-Note: `DqixScriptDatPreview` parses all 13 with 0 refused and one sample PNG
-(`script-dat-2026-12-17.md`). The 13 legacy export refusals remain in the committed
-manifest and ledger until a new full-row manifest is recorded by the owner of that file.
+Historical record: the 13 rows above are the v1/19 legacy raw-reader refusals in the
+committed `export-full-row-manifest-2026-12-16.tsv` rows 1,325-1,337. Current state
+(`script-dat-2026-12-17.md`, canonical inventory `1ea3543`): the 13 inventory rows are
+`validated` with an empty `ParseMessage`; `DqixScriptDatPreview` parses 13/13 and the panel
+exported 13/13 PNGs (960x540, 492,982 B total, 13 distinct SHA-256), 0 refused. The
+committed manifest keeps the old 13 records for history; the old inventory message
+`refused: type byte is not LZ10.` is superseded.
 
 ## 5. Formats needing additional decoding research or wiring
 
@@ -323,7 +337,7 @@ means a reader/helper exists but no product per-row path or verification exists.
 | cell / affine objects | 5 | Full-row cell export refuses 5 `obj_q2.NCER` rows | `ShowCell failed: Object N is a affine object, which is not drawn.` | **Decoder research** for affine OAM object drawing | `export-full-row-manifest-2026-12-16.tsv`; section 3.6 |
 | cell / empty static cells | 5 | Full-row cell export refuses 5 `obj_quest.NCER` rows | Static cell 0 has no objects; no NANR sequence; no timing claimed | **Not decoder research**; likely proven empty-cell limit; keep named refusal | `export-full-row-manifest-2026-12-16.tsv`; section 3.6 |
 | model / missing paired member | 1 | Row `s043??01.nsbmd` refused | Member not found in `s043f01.chr`; source package/name mismatch | **Data/source investigation** (not a mesh decoder) | `export-model-full-manifest-2026-12-16.tsv` |
-| script / DAT field labels | 13 | New reader parses 13/13; old raw export refused 13 | Sources disagree on `+0x08/+0x0A/+0x0C` labels; per-row manifest old path refused | **Research field attribution**; wire/verify new panel full-row manifest | `script-dat-2026-12-17.md`; section 4.6 |
+| script / DAT field labels | 13 | New reader parses and exports 13/13 (0 refused); canonical inventory rows `validated`; old v1/19 raw export refused 13 (history) | Sources disagree on `+0x08/+0x0A/+0x0C` labels; no whole-script-family manifest with the new panel | **Research field attribution**; wire/verify whole-family manifest | `script-dat-2026-12-17.md`; section 4.6 |
 | package / legacy catalogue refusals | 472/474 historical | Current inventory probe opens 8,193/8,193 containers, 0 refused; 85 tdata `.bin` children are Generic inspector rows with the named tdata reason | Old catalogue pass `No NARC or GPC1/GPC2 magic` not reconciled to new header sniffing | **Re-measure / classify** if old catalogue rows remain; not a current container-open refusal | `inventory-coverage-2026-12-15.md`; `per-resource-capability.md`; `viewer-coverage-audit-2026-12-16.md` |
 | map / 3D to 2D links | 219 of 669 maps | Agent 4 clean-room probe: 450 linked / 219 unlinked (214 supported, 5 blocked) | Link mapping not established for 219 maps | **Link research/owner decision**, not format decoding | `v1-acceptance-ledger-2026-12-16-agent4.md`; `v1-0-windows-standalone-acceptance-plan-2026-12-16-agent4.md` |
 | audio / unrendered sequences | 1,979 of 1,982 | 3/3 SDAT read; one sequence per archive rendered/exported; playback only `bgm.sdat` | Not a decoder blocker: all 3 SDAT archives decode; only one sequence per archive verified | **Verification/wiring/perf**, not decoding research | `export-full-row-verification-2026-12-16.md` §1.4 |
@@ -351,7 +365,9 @@ Unless Master asks for a new format study, these have no decoder target:
   empty 0; 22 destination targets (21 specialized viewer + Generic inspector).
   Historical `189324c` probe: 7,978 + 85 + 42 + 3 + 1 = **8,109** named no-panel rows,
   superseded by the 646 Generic inspector routes above.
-- Export refusals: 79 + 1 + 19 + 10 + 13 = **122** unique refusal records; typed numeric
+- Export refusals (committed 2026-12-16 baseline, historical): 79 + 1 + 19 + 10 + 13 =
+  **122** unique refusal records; the 13 script DAT records are superseded for current state
+  by the Script DAT reader/export (13/13 parsed, 13/13 PNG export, 0 refused). Typed numeric
   42 is a separate 61-row set.
 - New panel reader refusals: data-table 14 + sound-defines 1 = 15 real refusals among
   the new panel families; effect-table 0, screen-layer 0, Loose BIN proven rows 0,
