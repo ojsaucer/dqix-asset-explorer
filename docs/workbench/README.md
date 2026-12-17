@@ -6,6 +6,9 @@ map is `docs/README.md`.
 
 ## Current notes
 
+- [next-cycle-windows-acceptance-checklist-2026-12-17-agent4.md](next-cycle-windows-acceptance-checklist-2026-12-17-agent4.md)
+  — Next Development Cycle Windows usability and release acceptance checklist,
+  headless baseline and coverage inventory; fresh exe and GUI pass pending.
 - [universal-inventory-all-files-2026-12-15.md](universal-inventory-all-files-2026-12-15.md)
   — Universal Inventory and All Files workflow, preparation receipt fields,
   guarantees and limits; links the shared accounting contract.
