@@ -4183,3 +4183,503 @@ public sealed class DqixScriptDatPreviewPanel : System.Windows.Forms.UserControl
         return missing;
     }
 }
+
+// Preview reader for the 38 census screen-layer (LI5) rows. The existing 38-of-38 validator
+// (tests/readers/screen/DqixScreenLayers.cs, docs/specs/lia-screen-layer.md) proved the header,
+// 28-byte layer records, 32-byte name slots and u16 tail. On the same 38 rows the bytes between
+// the layer table end (0x0C) and the name block (0x10) are a whole number of 40-byte records.
+// No LI5 reader exists in the six checked reference repositories. The record fields stay raw,
+// and no palette or graphics join is proved, so no layer is drawn.
+public sealed class DqixScreenLayerPreview
+{
+    public string Status = "refused";
+    public string Reason = "";
+    public string SourceName = "";
+    public string SourceSHA256 = "";
+    public string Family = "screen-layer";
+    public string Layout = "";
+    public string Note = "";
+    public string RenderLimits = "";
+    public int StoredLength;
+    public int DecodedLength;
+    public int LayerCount;
+    public int MiddleCount;
+    public int NameSlots;
+    public int TailCount;
+    public int Records;
+    public int LayerTableEnd;
+    public int NameBlockStart;
+    public int TailStart;
+    public readonly List<string> Names = new List<string>();
+    public readonly List<string> NameEncodings = new List<string>();
+    public readonly List<int> TailValues = new List<int>();
+    public readonly List<int[]> LayerRecordValues = new List<int[]>();
+    public readonly List<int[]> MiddleRecordValues = new List<int[]>();
+    public readonly List<string> Columns = new List<string>();
+    public readonly List<int> ColumnWidths = new List<int>();
+    public readonly List<string[]> Rows = new List<string[]>();
+
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    public int RowCount { get { return Rows.Count; } }
+
+    public string Describe()
+    {
+        if (Status != "ok") return "LI5 screen-layer refused: " + Reason;
+        string text = "LI5 screen layers: " + LayerCount + " layer record(s), " + MiddleCount + " middle record(s), " + NameSlots + " name slot(s), " + TailCount + " tail u16 value(s).";
+        if (Names.Count > 0) text += " Names: " + String.Join(", ", Names.ToArray()) + ".";
+        if (!String.IsNullOrEmpty(RenderLimits)) text += " " + RenderLimits;
+        return text;
+    }
+
+    public static DqixScreenLayerPreview Refuse(string name, string reason)
+    {
+        DqixScreenLayerPreview preview = new DqixScreenLayerPreview();
+        preview.SourceName = name ?? String.Empty;
+        preview.Status = "refused";
+        preview.Reason = reason ?? "refused";
+        return preview;
+    }
+
+    static void Need(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
+    static string IntStr(int v) { return v.ToString(Inv); }
+    static int U16(byte[] b, int at) { return b[at] | (b[at + 1] << 8); }
+    static uint U32(byte[] b, int at) { return (uint)(b[at] | (b[at + 1] << 8) | (b[at + 2] << 16) | (b[at + 3] << 24)); }
+    static string HexOffset(int at) { return "0x" + at.ToString("X4", Inv); }
+
+    static string AsciiPreview(byte[] b, int at, int length)
+    {
+        StringBuilder text = new StringBuilder(length);
+        for (int i = 0; i < length; i++)
+        {
+            byte value = b[at + i];
+            text.Append(value >= 0x20 && value <= 0x7E ? (char)value : '.');
+        }
+        return text.ToString();
+    }
+
+    static bool TryShiftJis(byte[] bytes, out string text)
+    {
+        text = "";
+        try
+        {
+            Encoding sjis = Encoding.GetEncoding(932);
+            string decoded = sjis.GetString(bytes);
+            byte[] back = sjis.GetBytes(decoded);
+            if (back.Length != bytes.Length) return false;
+            for (int i = 0; i < back.Length; i++) if (back[i] != bytes[i]) return false;
+            text = decoded;
+            return decoded.Length > 0;
+        }
+        catch { return false; }
+    }
+
+    static string ReadSlotName(byte[] b, int at, out string encoding)
+    {
+        int end = at;
+        while (end < at + 32 && end < b.Length && b[end] != 0) end++;
+        int length = end - at;
+        byte[] slice = new byte[length];
+        Array.Copy(b, at, slice, 0, length);
+        encoding = "empty";
+        if (length == 0) return "";
+        bool ascii = true;
+        foreach (byte value in slice) if (value < 0x20 || value > 0x7E) { ascii = false; break; }
+        if (ascii)
+        {
+            encoding = "ascii";
+            return Encoding.ASCII.GetString(slice);
+        }
+        string sjis;
+        if (TryShiftJis(slice, out sjis))
+        {
+            encoding = "shift-jis";
+            return sjis;
+        }
+        encoding = "unknown";
+        return "raw:" + BitConverter.ToString(slice);
+    }
+
+    void SetColumns(string[] names, int[] widths)
+    {
+        Columns.Clear(); ColumnWidths.Clear();
+        for (int i = 0; i < names.Length; i++)
+        {
+            Columns.Add(names[i]);
+            ColumnWidths.Add(widths != null && i < widths.Length ? widths[i] : 40);
+        }
+    }
+
+    void AddRecordRow(string kind, int index, int offset, int[] values, int valueCount, byte[] bytes, int byteLength)
+    {
+        string[] row = new string[Columns.Count];
+        for (int i = 0; i < row.Length; i++) row[i] = "";
+        row[0] = kind;
+        row[1] = IntStr(index);
+        row[2] = HexOffset(offset);
+        for (int c = 0; c < valueCount && c < 20; c++) row[3 + c] = IntStr(values[c]);
+        row[23] = AsciiPreview(bytes, offset, byteLength);
+        Rows.Add(row);
+    }
+
+    public static DqixScreenLayerPreview Read(byte[] storedBytes, string name)
+    {
+        DqixScreenLayerPreview preview = new DqixScreenLayerPreview();
+        preview.SourceName = name ?? String.Empty;
+        try
+        {
+            if (storedBytes == null) throw new InvalidDataException("refused: no bytes.");
+            preview.StoredLength = storedBytes.Length;
+            preview.DecodedLength = storedBytes.Length;
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+                preview.SourceSHA256 = BitConverter.ToString(sha.ComputeHash(storedBytes)).Replace("-", "").ToLowerInvariant();
+            Need(storedBytes.Length >= 28, "refused: member length " + storedBytes.Length + " is shorter than the 28-byte header.");
+            Need(storedBytes[0] == 'L' && storedBytes[1] == 'I' && storedBytes[2] == '5' && storedBytes[3] == 0, "refused: no LI5\\0 magic.");
+            Need(storedBytes[8] == 'N' && storedBytes[9] == 'D' && storedBytes[10] == 'S' && storedBytes[11] == 0, "refused: no NDS\\0 tag.");
+            uint headerSize = U32(storedBytes, 4);
+            Need(headerSize == 28, "refused: header size " + headerSize + " is not 28.");
+            uint countValue = U32(storedBytes, 0x18);
+            Need(countValue > 0 && countValue <= 4096, "refused: layer count " + countValue + " is out of range.");
+            int count = (int)countValue;
+            int tableEnd = (int)U32(storedBytes, 0x0C);
+            int nameStart = (int)U32(storedBytes, 0x10);
+            int tailStart = (int)U32(storedBytes, 0x14);
+            long expectedEnd = 28L + 28L * count;
+            Need(expectedEnd == tableEnd, "refused: layer table ends at " + expectedEnd + " but the next block is at " + tableEnd + ".");
+            Need(tableEnd <= nameStart && nameStart <= tailStart && tailStart <= storedBytes.Length, "refused: block offsets are not ascending inside the file.");
+            int middleBytes = nameStart - tableEnd;
+            Need(middleBytes % 40 == 0, "refused: middle block is " + middleBytes + " bytes, not a multiple of 40.");
+            int middleCount = middleBytes / 40;
+            int nameBytes = tailStart - nameStart;
+            Need(nameBytes > 0 && nameBytes % 32 == 0, "refused: the name block is " + nameBytes + " bytes, not a multiple of 32.");
+            int nameSlots = nameBytes / 32;
+            int tailBytes = storedBytes.Length - tailStart;
+            Need(tailBytes % 2 == 0, "refused: tail is an odd number of bytes.");
+
+            string[] names = new string[] { "kind", "index", "offset", "u00", "u01", "u02", "u03", "u04", "u05", "u06", "u07", "u08", "u09", "u10", "u11", "u12", "u13", "u14", "u15", "u16", "u17", "u18", "u19", "text" };
+            int[] widths = new int[] { 48, 36, 54, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 120 };
+            preview.SetColumns(names, widths);
+
+            for (int i = 0; i < count; i++)
+            {
+                int at = 28 + 28 * i;
+                int[] values = new int[14];
+                for (int c = 0; c < 14; c++) values[c] = U16(storedBytes, at + c * 2);
+                preview.LayerRecordValues.Add(values);
+                preview.AddRecordRow("layer", i, at, values, 14, storedBytes, 28);
+            }
+            for (int i = 0; i < middleCount; i++)
+            {
+                int at = tableEnd + 40 * i;
+                int[] values = new int[20];
+                for (int c = 0; c < 20; c++) values[c] = U16(storedBytes, at + c * 2);
+                preview.MiddleRecordValues.Add(values);
+                preview.AddRecordRow("middle", i, at, values, 20, storedBytes, 40);
+            }
+            for (int i = 0; i < nameSlots; i++)
+            {
+                string encoding;
+                string slotName = ReadSlotName(storedBytes, nameStart + 32 * i, out encoding);
+                preview.Names.Add(slotName);
+                preview.NameEncodings.Add(encoding);
+            }
+            for (int at = tailStart; at + 1 < storedBytes.Length; at += 2) preview.TailValues.Add(U16(storedBytes, at));
+
+            preview.LayerCount = count;
+            preview.MiddleCount = middleCount;
+            preview.NameSlots = nameSlots;
+            preview.TailCount = tailBytes / 2;
+            preview.Records = count + middleCount;
+            preview.LayerTableEnd = tableEnd;
+            preview.NameBlockStart = nameStart;
+            preview.TailStart = tailStart;
+            preview.Layout = "LI5: 28-byte header + 28-byte layer records + 40-byte middle records + 32-byte name slots + u16 tail";
+            preview.Note = "References checked 2026-12-17: ZevyaDev/dqix-decomp a106274e8358f70e2f37ddad5edafc97205ac1cf (src/Combat/Main/func_020daf20.cpp SetSubScreenLayers_020daf20 and func_020daf6c.cpp ReadMainScreenLayers_020daf6c are DS layer-mask functions, not LI5); DQIX/dqix-decomp b7566b81000fbf7ae6c5518de7b7b1a0bb0009b7; DQIX-3DS d2198899ca8f5469e8d72eabc90b93c63cb3de6d; DQ9Recompiled 51dc7350d74e75c1ff252ae351fd226a90908842 scripts/ja-convert.py line 619 JP_IMAGES lists .lia only for image copying; Dragon-Quest-IX-Modern 052943b8ee519cea23e8d48d0baac214b489c8f3; dqix-enhanced 49060dd7f1f44797264d44a157acfa60bfc13ab4. No LI5 or .lia parser in any of the six. Header, 28-byte layer records, 32-byte name slots and u16 tail follow docs/specs/lia-screen-layer.md (38/38); the 40-byte middle block is a new ROM-only measurement on the same 38 rows.";
+            preview.RenderLimits = "Render limited: no layer is drawn because the 28-byte layer and 40-byte middle record fields have no proved names, and no palette/graphics join (BNCG/BNCL/BNSC or texture bank) is proved for LI5.";
+            preview.Status = "ok";
+        }
+        catch (Exception error)
+        {
+            preview.Status = "refused";
+            preview.Reason = error.Message;
+            preview.Rows.Clear();
+            preview.Columns.Clear();
+            preview.ColumnWidths.Clear();
+            preview.LayerRecordValues.Clear();
+            preview.MiddleRecordValues.Clear();
+            preview.Names.Clear();
+            preview.NameEncodings.Clear();
+            preview.TailValues.Clear();
+            preview.Records = 0;
+            preview.LayerCount = 0;
+            preview.MiddleCount = 0;
+            preview.NameSlots = 0;
+            preview.TailCount = 0;
+        }
+        return preview;
+    }
+
+    public DqixPreviewExport.StillResult ExportTableBitmap(string parent, string identity, string label, int width, int height, int maxRows, IEnumerable<string> protectedRoots)
+    {
+        if (String.IsNullOrEmpty(identity)) identity = String.IsNullOrEmpty(SourceName) ? "li5-screen-layer" : SourceName;
+        if (String.IsNullOrEmpty(label)) label = identity;
+        int w = Math.Max(240, Math.Min(2048, width));
+        int h = Math.Max(120, Math.Min(2048, height));
+        DqixPreviewExport.StillRecipe recipe = new DqixPreviewExport.StillRecipe();
+        recipe.Section = "ScreenLayers";
+        recipe.Identity = identity;
+        recipe.Label = label;
+        recipe.CaptureMode = "content";
+        recipe.Width = w;
+        recipe.Height = h;
+        recipe.SizeMode = "current-preview";
+        recipe.BackgroundArgb = unchecked((int)0xFF181B22);
+        recipe.PreserveAlpha = false;
+        recipe.TimingProfileVersion = "inspect-v1";
+        recipe.SamplingMode = "static";
+        if (!String.IsNullOrEmpty(SourceSHA256)) recipe.SourceHashes["screen-layer-source-sha256"] = SourceSHA256;
+        recipe.Limitations.Add("Decoded LI5 screen-layer record table image; 28-byte layer and 40-byte middle fields stay raw; no layer is drawn and no palette/graphics join is claimed.");
+        List<string> roots = new List<string>();
+        if (protectedRoots != null) roots.AddRange(protectedRoots);
+        return DqixPreviewExport.ExportStill(recipe, delegate { return RenderTableBitmap(w, h, maxRows); }, parent, roots);
+    }
+
+    public System.Drawing.Bitmap RenderTableBitmap(int width, int height, int maxRows)
+    {
+        int w = Math.Max(240, Math.Min(2048, width)), h = Math.Max(120, Math.Min(2048, height));
+        System.Drawing.Bitmap bitmap = new System.Drawing.Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(bitmap))
+        using (System.Drawing.Font titleFont = new System.Drawing.Font("Consolas", 9f, System.Drawing.FontStyle.Bold))
+        using (System.Drawing.Font rowFont = new System.Drawing.Font("Consolas", 8f))
+        using (System.Drawing.SolidBrush back = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(24, 27, 34)))
+        using (System.Drawing.SolidBrush ink = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(225, 230, 238)))
+        using (System.Drawing.SolidBrush accent = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(140, 220, 130)))
+        using (System.Drawing.StringFormat sf = new System.Drawing.StringFormat())
+        {
+            sf.Trimming = System.Drawing.StringTrimming.EllipsisCharacter;
+            sf.FormatFlags = System.Drawing.StringFormatFlags.NoWrap;
+            g.Clear(back.Color);
+            if (Status != "ok")
+            {
+                g.DrawString("LI5 screen-layer refused: " + SourceName, titleFont, ink, new System.Drawing.RectangleF(6f, 4f, w - 12f, 18f), sf);
+                g.DrawString(Reason ?? String.Empty, rowFont, ink, new System.Drawing.RectangleF(6f, 28f, w - 12f, h - 34f), sf);
+                return bitmap;
+            }
+            g.DrawString("LI5 screen layers  " + SourceName, titleFont, ink, new System.Drawing.RectangleF(6f, 4f, w - 12f, 18f), sf);
+            if (Columns.Count == 0 || Rows.Count == 0) return bitmap;
+            int cols = Columns.Count;
+            int[] widths = new int[cols];
+            for (int c = 0; c < cols; c++) widths[c] = c < ColumnWidths.Count ? ColumnWidths[c] : 40;
+            int x = 6;
+            for (int c = 0; c < cols; c++)
+            {
+                g.DrawString(Columns[c], titleFont, accent, new System.Drawing.RectangleF(x, 26f, widths[c] - 4f, 16f), sf);
+                x += widths[c];
+            }
+            int max = maxRows > 0 ? maxRows : Rows.Count;
+            int rowCap = Math.Max(0, (h - 48) / 14);
+            int shown = Math.Min(Math.Min(max, Rows.Count), rowCap);
+            for (int r = 0; r < shown; r++)
+            {
+                string[] row = Rows[r];
+                float y = 44f + r * 14f;
+                int cx = 6;
+                for (int c = 0; c < cols; c++)
+                {
+                    string value = c < row.Length ? row[c] : "";
+                    g.DrawString(value, rowFont, ink, new System.Drawing.RectangleF(cx, y, widths[c] - 4f, 14f), sf);
+                    cx += widths[c];
+                }
+            }
+            if (shown < Rows.Count)
+                g.DrawString("Showing " + shown + " of " + Rows.Count + " rows.", rowFont, accent, new System.Drawing.RectangleF(6f, h - 18f, w - 12f, 14f), sf);
+        }
+        return bitmap;
+    }
+}
+
+// Preview panel for one LI5 screen-layer file. It shows the 28-byte layer records and the 40-byte
+// middle records in one raw-field grid. Names and tail values are exposed on the preview and in
+// the summary. It never draws a layer: the record fields and palette/graphics join are unproved.
+// Main-window routing is a handoff: Agent 1 wires the Screen layers route and OpenMember.
+public sealed class DqixScreenLayerPreviewPanel : System.Windows.Forms.UserControl
+{
+    readonly System.Windows.Forms.ListView grid = new System.Windows.Forms.ListView
+    {
+        Dock = System.Windows.Forms.DockStyle.Fill, View = System.Windows.Forms.View.Details,
+        FullRowSelect = true, GridLines = true, Name = "ScreenLayerPreviewGrid"
+    };
+    readonly System.Windows.Forms.Label summary = new System.Windows.Forms.Label
+    {
+        Dock = System.Windows.Forms.DockStyle.Top, Height = 28, AutoEllipsis = true, Name = "ScreenLayerPreviewSummary"
+    };
+    readonly System.Windows.Forms.Label status = new System.Windows.Forms.Label
+    {
+        Dock = System.Windows.Forms.DockStyle.Bottom, Height = 44, AutoEllipsis = true, Name = "ScreenLayerPreviewStatus",
+        Text = "Select a screen-layer LI5 file to preview its records."
+    };
+    public const int MaxRows = 20000;
+
+    public DqixScreenLayerPreviewPanel()
+    {
+        Name = "DqixScreenLayerPreviewPanel";
+        Controls.Add(grid);
+        Controls.Add(status);
+        Controls.Add(summary);
+    }
+
+    public DqixScreenLayerPreview LastPreview { get; private set; }
+    public int RowCount { get { return grid.Items.Count; } }
+
+    public DqixScreenLayerPreview ShowLayers(byte[] storedBytes, string name)
+    {
+        DqixScreenLayerPreview preview = DqixScreenLayerPreview.Read(storedBytes, name);
+        Apply(preview);
+        return preview;
+    }
+
+    public DqixScreenLayerPreview ShowMember(string archivePath, string memberName)
+    {
+        DqixScreenLayerPreview preview;
+        try
+        {
+            if (String.IsNullOrEmpty(archivePath) || !File.Exists(archivePath))
+                preview = DqixScreenLayerPreview.Refuse(memberName, "archive is missing: " + archivePath);
+            else if (archivePath.EndsWith(".lia", StringComparison.OrdinalIgnoreCase))
+                preview = DqixScreenLayerPreview.Read(File.ReadAllBytes(archivePath), String.IsNullOrEmpty(memberName) ? Path.GetFileName(archivePath) : memberName);
+            else
+            {
+                byte[] archiveBytes = File.ReadAllBytes(archivePath);
+                string wanted = NormalizeMemberPath(memberName);
+                string archiveName = Path.GetFileName(archivePath) ?? String.Empty;
+                string archivePrefix = NormalizeMemberPath(archiveName) + "/";
+                if (wanted.StartsWith(archivePrefix, StringComparison.OrdinalIgnoreCase)) wanted = wanted.Substring(archivePrefix.Length);
+                byte[] memberBytes = FindMember(archiveBytes, archivePath, wanted, 0);
+                preview = memberBytes == null
+                    ? DqixScreenLayerPreview.Refuse(memberName, "member not found in " + archiveName + ": " + memberName)
+                    : DqixScreenLayerPreview.Read(memberBytes, String.IsNullOrEmpty(memberName) ? wanted : memberName);
+            }
+        }
+        catch (Exception error)
+        {
+            preview = DqixScreenLayerPreview.Refuse(memberName, error.Message);
+        }
+        Apply(preview);
+        return preview;
+    }
+
+    static string NormalizeMemberPath(string path)
+    {
+        string s = (path ?? String.Empty).Replace('\\', '/').Replace('!', '/');
+        while (s.StartsWith("/", StringComparison.Ordinal)) s = s.Substring(1);
+        return s;
+    }
+
+    static bool LooksContainer(DqixArchiveEntry entry)
+    {
+        string path = entry.Path ?? String.Empty;
+        return entry.IsArchive || entry.Signature == "PAC" || path.EndsWith(".pac", StringComparison.OrdinalIgnoreCase)
+            || path.EndsWith(".gp2", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".gpc", StringComparison.OrdinalIgnoreCase);
+    }
+
+    static byte[] FindMember(byte[] archiveBytes, string source, string wanted, int depth)
+    {
+        if (archiveBytes == null || depth > 8 || String.IsNullOrEmpty(wanted)) return null;
+        List<DqixArchiveEntry> entries;
+        try { entries = DqixArchiveTree.Read(archiveBytes, source); }
+        catch { return null; }
+        foreach (DqixArchiveEntry entry in entries)
+            if (String.Equals(NormalizeMemberPath(entry.Path), wanted, StringComparison.OrdinalIgnoreCase)) return entry.Data;
+        int slash = wanted.IndexOf('/');
+        if (slash > 0)
+        {
+            string first = wanted.Substring(0, slash);
+            string rest = wanted.Substring(slash + 1);
+            foreach (DqixArchiveEntry entry in entries)
+            {
+                string entryPath = NormalizeMemberPath(entry.Path);
+                if (String.Equals(entryPath, first, StringComparison.OrdinalIgnoreCase) || entryPath.EndsWith("/" + first, StringComparison.OrdinalIgnoreCase))
+                {
+                    byte[] found = FindMember(entry.Data, entry.Path, rest, depth + 1);
+                    if (found != null) return found;
+                }
+            }
+            return null;
+        }
+        foreach (DqixArchiveEntry entry in entries)
+        {
+            string entryPath = NormalizeMemberPath(entry.Path);
+            if (entryPath.EndsWith("/" + wanted, StringComparison.OrdinalIgnoreCase)) return entry.Data;
+        }
+        foreach (DqixArchiveEntry entry in entries)
+        {
+            if (!LooksContainer(entry)) continue;
+            byte[] found = FindMember(entry.Data, entry.Path, wanted, depth + 1);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    void Apply(DqixScreenLayerPreview preview)
+    {
+        LastPreview = preview;
+        summary.Text = preview.Describe();
+        grid.BeginUpdate();
+        try
+        {
+            grid.Items.Clear();
+            grid.Columns.Clear();
+            if (preview.Status == "ok")
+            {
+                for (int c = 0; c < preview.Columns.Count; c++)
+                {
+                    int columnWidth = c < preview.ColumnWidths.Count ? preview.ColumnWidths[c] : 40;
+                    grid.Columns.Add(preview.Columns[c], columnWidth);
+                }
+                int shown = Math.Min(MaxRows, preview.Rows.Count);
+                for (int r = 0; r < shown; r++)
+                {
+                    string[] row = preview.Rows[r];
+                    System.Windows.Forms.ListViewItem item = new System.Windows.Forms.ListViewItem(row.Length > 0 ? row[0] : "");
+                    for (int c = 1; c < preview.Columns.Count; c++)
+                        item.SubItems.Add(c < row.Length ? row[c] : "");
+                    grid.Items.Add(item);
+                }
+            }
+        }
+        finally { grid.EndUpdate(); }
+        status.Text = preview.Status == "ok"
+            ? "Parsed " + preview.SourceName + ": " + preview.Rows.Count + " record row(s) rendered; no layer drawn."
+            : "Refused " + preview.SourceName + ": " + preview.Reason;
+    }
+
+    public DqixPreviewExport.StillResult ExportDisplayed(string parent, IEnumerable<string> protectedRoots, int width, int height)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No LI5 screen-layer file is displayed.");
+        int w = width > 0 ? width : 960;
+        int h = height > 0 ? height : 540;
+        return LastPreview.ExportTableBitmap(parent, LastPreview.SourceName, LastPreview.SourceName, w, h, MaxRows, protectedRoots);
+    }
+
+    public string ControlReport()
+    {
+        List<string> names = new List<string>();
+        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status })
+            if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
+        names.Sort(StringComparer.Ordinal);
+        return String.Join(",", names.ToArray()) + "; Renderer=DqixScreenLayerPreview.RenderTableBitmap; Reader=DqixScreenLayerPreview.Read; Export=DqixScreenLayerPreviewPanel.ExportDisplayed";
+    }
+
+    public static readonly string[] RequiredControls = new string[]
+    {
+        "ScreenLayerPreviewGrid", "ScreenLayerPreviewSummary", "ScreenLayerPreviewStatus"
+    };
+
+    public static List<string> MissingControls(string report)
+    {
+        List<string> missing = new List<string>();
+        foreach (string token in RequiredControls)
+            if (String.IsNullOrEmpty(report) || report.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0) missing.Add(token);
+        return missing;
+    }
+}
