@@ -176,6 +176,14 @@ try {
     $wavHash = $browser.ExportSelectedWavTo($wavPath)
     if ((Get-Item -LiteralPath $wavPath).Length -ne 60 -or $wavHash -ne (Get-FileHash -LiteralPath $wavPath -Algorithm SHA256).Hash.ToLowerInvariant()) { throw 'stream WAV export failed' }
     Write-Output 'PASS: The panel exports a decoded stream as WAV and reports its hash'
+    $nativeButton = $browser.Controls.Find('ExportAudioNative', $true)[0]
+    if ($null -eq $nativeButton -or -not $nativeButton.Enabled -or $nativeButton.Text -ne 'Export native') { throw "STRM native export button: $($nativeButton.Text) enabled=$($nativeButton.Enabled)" }
+    $strmNative = $browser.SelectedNativeBytes()
+    if ($strmNative.Length -ne 0x80 -or [Text.Encoding]::ASCII.GetString($strmNative, 0, 4) -ne 'STRM') { throw "STRM native bytes: $($strmNative.Length) byte(s)" }
+    $strmPath = Join-Path $dir 'export\stream.bin'
+    $strmHash = $browser.ExportSelectedNativeTo($strmPath)
+    if ((Get-Item -LiteralPath $strmPath).Length -ne 0x80 -or $strmHash -ne (Get-FileHash -LiteralPath $strmPath -Algorithm SHA256).Hash.ToLowerInvariant()) { throw 'STRM native export failed' }
+    Write-Output 'PASS: A STRM part keeps native export enabled and writes the stored stream bytes'
     $browser.SelectPart(1)
     $nativePath = Join-Path $dir 'export\sample0.bin'
     $nativeHash = $browser.ExportSelectedNativeTo($nativePath)
