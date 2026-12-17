@@ -2961,6 +2961,7 @@ public sealed class DqixTextureViewer : Form
                 else PackageView.SelectPackage(row.OriginalFilename);
             }
             catch (ArgumentOutOfRangeException) { return "Packages: no package named " + display + " is listed."; }
+            PackageView.AssignSourceId(row.ResourceId);
             status.Text = "Packages: " + display;
             return "Packages: " + display;
         }
@@ -3014,8 +3015,9 @@ public sealed class DqixTextureViewer : Form
         if (PackageView != null && PackageView.SelectedContainer != null && PackageView.SelectedContainer.Kind == "count+offset")
             return "Packages: " + name + " - " + DqixAllFilesRoute.TdataSectionReason;
         byte[] bytes = data ?? new byte[0];
-        string kind = DqixContainerReader.SniffKind(bytes, bytes.Length);
-        if (kind == "NARC" || kind == "PAC")
+        string kind = DqixContainerReader.SniffKindWithPath(name ?? String.Empty, bytes, bytes.Length);
+        if (kind == "GPC2") return "Packages: " + name + " is a nested GPC2 package; open its inventory row instead.";
+        if (kind == "NARC" || kind == "PAC" || kind == "CountOffset" || kind == "prefixed-GPC1" || kind == "GPC1")
         {
             if (PackageView == null) return "Packages: the package panel is not attached.";
             try
@@ -5889,6 +5891,8 @@ public sealed class DqixTextureViewer : Form
         theme.Apply(tab);
     }
     public DqixPackagePanel PackageView { get; private set; }
+    Dictionary<string, string> packageSourceIdsByPath;
+    Dqix.Working.DqixUniversalInventory packageSourceIdsInventory;
     // The package view: one .gp2 opened as a unit, its members and both exports. Attached only when a
     // prepared workspace exists, so a metadata-only window keeps its current tabs.
     public void AttachPackages(string packageRoot)
@@ -5897,9 +5901,48 @@ public sealed class DqixTextureViewer : Form
         TabControl tabs = (TabControl)Controls.Find("InspectorTabs", true)[0];
         PackageView = new DqixPackagePanel(packageRoot);
         PackageView.MemberOpenHandler = OpenPackageMember;
+        PackageView.SourceIdResolver = ResolvePackageSourceId;
         TabPage tab = new TabPage("Packages") { Name = "PackageTab" };
         tab.Controls.Add(PackageView); tabs.TabPages.Add(tab);
         theme.Apply(tab);
+    }
+    // A package opened from the folder list has no row passed in, so map its workspace path back to
+    // the top-level inventory row. Without this id, a member opened from the panel cannot find its
+    // child row and falls back to the small family dispatch instead of the normal viewer route.
+    string ResolvePackageSourceId(string path)
+    {
+        if (String.IsNullOrEmpty(path) || AllFilesBrowser == null) return "";
+        Dqix.Working.DqixUniversalInventory inventory = AllFilesBrowser.Inventory;
+        if (inventory == null) return "";
+        string workspace = library.ModelOptions == null ? null : library.ModelOptions.Workspace;
+        if (String.IsNullOrEmpty(workspace)) return "";
+        string full;
+        try { full = Path.GetFullPath(path); } catch (Exception) { return ""; }
+        string relative = null;
+        foreach (string root in new string[] { Path.Combine(workspace, "UNPACKED"), workspace })
+        {
+            string rootFull = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (full.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase)) { relative = full.Substring(rootFull.Length).Replace('\\', '/'); break; }
+        }
+        if (String.IsNullOrEmpty(relative)) return "";
+        if (packageSourceIdsByPath == null || !ReferenceEquals(packageSourceIdsInventory, inventory))
+        {
+            Dictionary<string, string> map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (DqixInventoryRow row in inventory.Entries)
+            {
+                if (row.Depth != 0) continue;
+                string category = (row.ResourceCategory ?? "").Trim().ToLowerInvariant();
+                string format = (row.DetectedFormat ?? "").Trim().ToUpperInvariant();
+                bool isPackage = category == "package" || format == "NARC" || format == "PAC" || format == "COUNTOFFSET" || format == "GPC1" || format == "GPC2";
+                if (!isPackage) continue;
+                string original = (row.OriginalPath ?? "").Replace('\\', '/');
+                if (original.Length > 0 && !map.ContainsKey(original)) map[original] = row.ResourceId;
+            }
+            packageSourceIdsByPath = map;
+            packageSourceIdsInventory = inventory;
+        }
+        string id;
+        return packageSourceIdsByPath.TryGetValue(relative, out id) ? id : "";
     }
     public DqixGameFontPanel GameFontView { get; private set; }
     // The game font view: the real fi/fd bank pair, drawn with a typed or game-supplied string.
@@ -10914,6 +10957,7 @@ public sealed class DqixContainerView
     readonly byte[] original;
     readonly List<DqixArchiveMember> members = new List<DqixArchiveMember>();
     public string Kind { get; private set; }
+    public string Wrapper { get; private set; }
     public string DisplayName { get; private set; }
     public string SourcePath { get; private set; }
     public int FileBytes { get { return original.Length; } }
@@ -10924,10 +10968,11 @@ public sealed class DqixContainerView
     public int NamedMembers { get; private set; }
     public int DecodedMemberCount { get; private set; }
 
-    internal DqixContainerView(byte[] bytes, DqixArchiveView read, string display, string sourcePath)
+    internal DqixContainerView(byte[] bytes, DqixArchiveView read, string display, string sourcePath, string wrapper)
     {
         original = bytes ?? new byte[0];
         Kind = read.Kind;
+        Wrapper = wrapper ?? String.Empty;
         DisplayName = String.IsNullOrEmpty(display) ? "container" : display;
         SourcePath = sourcePath ?? String.Empty;
         foreach (DqixArchiveMember member in read.MemberList)
@@ -10968,7 +11013,8 @@ public sealed class DqixContainerView
             + FileBytes + " file byte(s); "
             + (DecodedMemberCount > 0 ? DecodedMemberCount + " member(s) decoded from an LZ10 wrapper."
                 : Kind == "prefixed-GPC1" ? "inner members stored as they are after the 4-byte wrapper."
-                : "members stored as they are.");
+                : "members stored as they are.")
+            + (String.IsNullOrEmpty(Wrapper) ? String.Empty : " " + Wrapper + " container wrapper decoded; original bytes kept for export.");
     }
 
     string NewFolder(string parent, string suffix)
@@ -11134,13 +11180,34 @@ public static class DqixContainerReader
         return true;
     }
 
-    static string SniffKindWithPath(string path, byte[] head, long fileLength)
+    public static string SniffKindWithPath(string path, byte[] head, long fileLength)
     {
         string kind = SniffKind(head, fileLength);
         if (kind.Length > 0) return kind;
         if (!String.IsNullOrEmpty(path) && path.EndsWith(".pac", StringComparison.OrdinalIgnoreCase)
             && LooksLikeCountOffset(head, fileLength))
             return "CountOffset";
+        // A nested container can itself be stored inside a standard Nitro LZ10/LZ11 stream (the
+        // 913 compressed NARC rows under enemy.gp2 and similar packages). Sniff the decoded bytes
+        // when the full stream is present; a 160-byte scan head fails the bounded decode and is
+        // ignored, so loose-file scanning is unchanged.
+        if (head != null && head.Length >= 4 && (head[0] == 0x10 || head[0] == 0x11))
+        {
+            try
+            {
+                byte[] decoded = DqixLzDecompressor.Decompress(head);
+                if (decoded != null && decoded.Length >= 16 && decoded.Length <= MaxContainerBytes)
+                {
+                    string inner = SniffKind(decoded, decoded.Length);
+                    if (inner.Length == 0 && !String.IsNullOrEmpty(path) && path.EndsWith(".pac", StringComparison.OrdinalIgnoreCase)
+                        && LooksLikeCountOffset(decoded, decoded.Length)) inner = "CountOffset";
+                    if (inner == "NARC" || inner == "PAC" || inner == "GPC1" || inner == "CountOffset" || inner == "prefixed-GPC1")
+                        return inner;
+                }
+            }
+            catch (InvalidDataException) { }
+            catch (ArgumentException) { }
+        }
         return String.Empty;
     }
 
@@ -11316,27 +11383,47 @@ public static class DqixContainerReader
         if (bytes == null) throw new ArgumentNullException("bytes");
         if (bytes.Length > MaxContainerBytes) throw new InvalidDataException("Container size " + bytes.Length + " exceeds " + MaxContainerBytes + " bytes.");
         string hint = !String.IsNullOrEmpty(sourcePath) ? sourcePath : display;
-        string kind = SniffKindWithPath(hint, bytes, bytes.Length);
+        byte[] containerBytes = bytes;
+        string wrapper = String.Empty;
+        if (bytes.Length >= 4 && (bytes[0] == 0x10 || bytes[0] == 0x11))
+        {
+            try
+            {
+                byte[] decoded = DqixLzDecompressor.Decompress(bytes);
+                if (decoded != null && decoded.Length >= 16 && decoded.Length <= MaxContainerBytes)
+                {
+                    string inner = SniffKindWithPath(hint, decoded, decoded.Length);
+                    if (inner == "NARC" || inner == "PAC" || inner == "GPC1" || inner == "CountOffset" || inner == "prefixed-GPC1")
+                    {
+                        containerBytes = decoded;
+                        wrapper = bytes[0] == 0x10 ? "LZ10" : "LZ11";
+                    }
+                }
+            }
+            catch (InvalidDataException) { }
+            catch (ArgumentException) { }
+        }
+        string kind = SniffKindWithPath(hint, containerBytes, containerBytes.Length);
         if (kind != "NARC" && kind != "PAC" && kind != "GPC1" && kind != "CountOffset" && kind != "prefixed-GPC1")
             throw new InvalidDataException("Expected a NARC, PAC, CountOffset or GPC1 container; the bytes do not match a known container header.");
         string source = String.IsNullOrEmpty(sourcePath) ? display : sourcePath;
         DqixArchiveView read;
         // Method 0 is a stored 4-byte length prefix (the synthetic packed.gp1 fixture); the archive
         // reader's prefixed rule requires methods 1..4, so decode that prefix here before reading.
-        if (kind == "prefixed-GPC1" && bytes.Length >= 4 && (U32(bytes, 0) & 7) == 0)
+        if (kind == "prefixed-GPC1" && containerBytes.Length >= 4 && (U32(containerBytes, 0) & 7) == 0)
         {
-            byte[] decoded = DqixGpcVerifier.Decode(bytes).Data;
+            byte[] decoded = DqixGpcVerifier.Decode(containerBytes).Data;
             read = DqixArchiveView.Read(decoded, source + " > decoded");
             read.Kind = "prefixed-" + read.Kind;
         }
         else
         {
-            read = DqixArchiveView.Read(bytes, source);
+            read = DqixArchiveView.Read(containerBytes, source + (wrapper.Length > 0 ? " > " + wrapper + " decoded" : ""));
         }
         string expected = kind == "CountOffset" ? "count+offset" : kind;
         if (read.Kind != expected)
             throw new InvalidDataException("Expected a " + kind + " container; the reader found " + read.Kind + ".");
-        return new DqixContainerView(bytes, read, display, sourcePath);
+        return new DqixContainerView(bytes, read, display, sourcePath, wrapper);
     }
 
     public static DqixContainerView ReadFile(string path, string display, string sourcePath)
@@ -11388,6 +11475,8 @@ public sealed class DqixPackagePanel : UserControl
     public string SelectedContainerKind { get { return container != null ? container.Kind : (current != null ? current.Signature : null); } }
     public string CurrentSourceId { get { return currentSourceId; } }
     public Func<int, string, byte[], string> MemberOpenHandler { get; set; }
+    public Func<string, string> SourceIdResolver { get; set; }
+    public void AssignSourceId(string sourceId) { currentSourceId = sourceId ?? ""; }
     public string SelectedMemberName
     {
         get
@@ -11562,6 +11651,11 @@ public sealed class DqixPackagePanel : UserControl
         string kind;
         if (!kinds.TryGetValue(name, out kind)) kind = String.Empty;
         currentSourceId = "";
+        if (SourceIdResolver != null && !String.IsNullOrEmpty(path))
+        {
+            try { currentSourceId = SourceIdResolver(path) ?? ""; }
+            catch (Exception) { currentSourceId = ""; }
+        }
         bool isContainer = kind == "NARC" || kind == "PAC" || kind == "CountOffset" || kind == "prefixed-GPC1";
         if (!isContainer)
         {

@@ -539,6 +539,23 @@
                       "Blocker":  ""
                   },
                   {
+                      "Name":  "Test-DqixContainerNavigation.ps1",
+                      "Area":  "archive",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "Real universal inventory, prepared workspace and DQIX ROM"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  true,
+                                     "Checkpoint":  false,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Real-data container navigation: opens the LZ10-wrapped nested NARC fat:6451!0!1 and checks its six members and exports, opens CountOffset by path hint, resolves a top-level GPC2 source id through the package panel resolver, navigates to its nested PAC, and keeps the empty GPC2 and full-path member refusals visible. Measured 2026-12-17: 44 assertions PASS.",
+                      "Blocker":  ""
+                  },
+                  {
                       "Name":  "Test-DqixMobiclipHeader.ps1",
                       "Area":  "video",
                       "Classification":  "real-checkpoint",
