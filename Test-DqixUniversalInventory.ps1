@@ -478,6 +478,19 @@ try {
     Assert ($stage.SummarySHA256 -eq (Get-FileHash -LiteralPath $stageSummary -Algorithm SHA256).Hash.ToLowerInvariant()) 'Inventory stage summary SHA-256 differs from universal-inventory-summary.json.'
     Assert ($stage.SummaryPath -eq 'UNIVERSAL_INVENTORY/universal-inventory-summary.json') 'Inventory stage summary path is wrong.'
     Assert ($stage.GenerationMilliseconds -ge 0) 'Inventory stage generation duration is missing.'
+
+    [byte[]]$paramDat = New-Object byte[] 2417
+    $paramDat[2376] = 10
+    Assert ([DqixCensusRules]::ScriptDat($paramDat) -eq 'ok') 'A 2,417-byte raw param DAT table with move count 10 must validate.'
+    $paramDat[2376] = 11
+    Assert ([DqixCensusRules]::ScriptDat($paramDat) -eq 'refused: level-up move count 11 is above 10.') 'Move count 11 must refuse.'
+    [byte[]]$paramShort = New-Object byte[] 2416
+    Assert ([DqixCensusRules]::ScriptDat($paramShort) -eq 'refused: param DAT length 2416 is not 2417.') 'A short param DAT table must refuse.'
+    Assert ([DqixCensusRules]::ScriptDat($null) -eq 'refused: no bytes.') 'Null param DAT bytes must refuse.'
+    $paramDat[2376] = 4
+    [byte[]]$paramHead = New-Object byte[] 64
+    Assert ([DqixCensusRules]::Check('script', $paramHead, 2417, $paramDat, 'DAT') -eq 'ok') 'Script DAT rows must validate with the Script DAT rule.'
+    Assert ([DqixCensusRules]::Check('script', $paramHead, 2417, $paramDat) -eq 'refused: type byte is not LZ10.') 'Script rows without the DAT format keep the LZ10 probe.'
     Write-Output ("PASS: $checks universal inventory checks. Synthetic entries: $($sum.TotalEntries); members: $($sum.Layers.ArchiveMembers); unknown non-gap: $($unknownNonGap.Count); gaps: $($gapEntries.Count); inventory sha256: $h1.")
 }
 finally {

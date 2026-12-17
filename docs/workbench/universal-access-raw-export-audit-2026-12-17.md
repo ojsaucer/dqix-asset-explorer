@@ -5,7 +5,7 @@ Audit of original-byte access and raw export over the canonical 104,031-row inve
 real ROM. Identity:
 
 - Inventory: `C:\Users\johnn\Desktop\v1-acceptance\a2-reconciliation-2026-12-15\inv-run1\universal-inventory.json`
-  (71,842,743 bytes, SHA-256 `7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802`, 104,031 rows, 27 families).
+  (71,842,366 bytes, SHA-256 `8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee`, 104,031 rows, 27 families).
 - ROM: `C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds` (268,435,456 bytes, SHA-256 `a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32`).
 - Workspace (read only; export destinations are outside it):
   `C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f`.

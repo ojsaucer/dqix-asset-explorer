@@ -5,7 +5,7 @@ canonical `release/v1.0-integration`). Updated after the explicit generic-inspec
 implementation; audit run against the canonical 104,031-row inventory:
 
 - Inventory: `C:\Users\johnn\Desktop\v1-acceptance\a2-reconciliation-2026-12-15\inv-run1\universal-inventory.json`
-  (71,842,743 bytes, SHA-256 `7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802`, 104,031 rows, 27 families).
+  (71,842,366 bytes, SHA-256 `8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee`, 104,031 rows, 27 families).
 - ROM: `C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds` (SHA-256 `a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32`).
 - Workspace (read only): `C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f`.
 - Probe: `tests/agent1/Measure-DqixUniversalRouting.ps1` compiles the current `DqixAllFilesRoute`
@@ -19,7 +19,7 @@ powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File tests/agent1/Measur
 
 Machine-readable table: `docs/workbench/universal-access-routing-audit-2026-12-17.csv`
 (57 lines: header + 56 outcome groups; SHA-256 `a408524e9f17307fc2a86c8607f169de07f6c90fbc1cce35118abb68d60161f5`).
-Measured on this run: inventory load 3,160 ms; routing 104,031 rows 13,032 ms (Windows PowerShell 5.1, compiled sources; inventory SHA-256 and byte count unchanged).
+Measured on this run: inventory load 5,606 ms; routing 104,031 rows 17,068 ms (Windows PowerShell 5.1, compiled sources; inventory SHA-256 and byte count match the header above).
 
 ## Top line
 
