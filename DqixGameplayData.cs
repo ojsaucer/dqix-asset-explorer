@@ -3834,10 +3834,12 @@ public sealed class DqixSoundDefinesPreviewPanel : System.Windows.Forms.UserCont
 
 // Preview reader for the 13 census script DAT rows (data/data/tmap/param.pac!p_500..p_514.dat).
 // The files are raw, uncompressed 2,417-byte legacy-boss parameter tables: 99 rows of 24 bytes,
-// then a 1-byte level-up move count and 10 fixed 4-byte move slots. The head 4C 1D 00 00 is
-// max_hp 7500, not an LZ10 type byte. The layout is proved by ZevyaDev/dqix-decomp and
-// DQIX/dqix-decomp TreasureMapFileData.cpp LoadLegacyBossStats and by dqix-enhanced catalog.py
-// legacy_bosses; the record is in docs/workbench/script-dat-2026-12-17.md.
+// then a 1-byte level-up move count and 10 fixed 4-byte move slots. The first four bytes are the
+// level-1 max_hp of that member, not an LZ10 type byte. The 24-byte row layout is from
+// ZevyaDev/dqix-decomp and DQIX/dqix-decomp TreasureMapFileData.cpp LoadLegacyBossStats and from
+// dqix-enhanced catalog.py legacy_bosses; the sources disagree on the order of the three u16
+// stat words at +0x08/+0x0A/+0x0C, and the reader keeps the ZevyaDev/DQIX order (agility, attack,
+// defense). The record is in docs/workbench/script-dat-2026-12-17.md.
 public sealed class DqixScriptDatPreview
 {
     public string Status = "refused";
@@ -3945,7 +3947,9 @@ public sealed class DqixScriptDatPreview
             preview.MoveCount = moveCount;
             preview.Records = preview.Rows.Count;
             preview.Layout = "param.pac p_<base>.dat: 99 x 24-byte level rows + 1-byte move count + 10 x 4-byte move slots";
-            preview.Note = "Reference: ZevyaDev/dqix-decomp a106274e8358f70e2f37ddad5edafc97205ac1cf and DQIX/dqix-decomp b7566b81000fbf7ae6c5518de7b7b1a0bb0009b7 src/Grotto/Main/TreasureMapFileData.cpp DetailedTreasureMapData::LoadLegacyBossStats; dqix-enhanced 49060dd7f1f44797264d44a157acfa60bfc13ab4 tools/cheats/catalog.py legacy_bosses and runtime/forcebtl.c. Raw uncompressed 24-byte rows; head 4C 1D 00 00 is max_hp 7500, not LZ10. No param reader in DQIX-3DS d2198899ca8f5469e8d72eabc90b93c63cb3de6d, DQ9Recompiled 51dc7350d74e75c1ff252ae351fd226a90908842 or Dragon-Quest-IX-Modern 052943b8ee519cea23e8d48d0baac214b489c8f3.";
+            string headHex = BitConverter.ToString(storedBytes, 0, 4).Replace("-", " ");
+            uint headMaxHp = U32(storedBytes, 0);
+            preview.Note = "Reference: ZevyaDev/dqix-decomp a106274e8358f70e2f37ddad5edafc97205ac1cf and DQIX/dqix-decomp b7566b81000fbf7ae6c5518de7b7b1a0bb0009b7 src/Grotto/Main/TreasureMapFileData.cpp DetailedTreasureMapData::LoadLegacyBossStats; dqix-enhanced 49060dd7f1f44797264d44a157acfa60bfc13ab4 tools/cheats/catalog.py legacy_bosses and runtime/forcebtl.c. Raw uncompressed 24-byte rows; this member's head " + headHex + " is level-1 max_hp " + UIntStr(headMaxHp) + ", not LZ10. The sources disagree on the three u16 fields at +0x08/+0x0A/+0x0C: ZevyaDev/DQIX use agility, attack, defense; dqix-enhanced uses attack, defense, agility; this reader keeps the ZevyaDev/DQIX order. No param reader in DQIX-3DS d2198899ca8f5469e8d72eabc90b93c63cb3de6d, DQ9Recompiled 51dc7350d74e75c1ff252ae351fd226a90908842 or Dragon-Quest-IX-Modern 052943b8ee519cea23e8d48d0baac214b489c8f3.";
             preview.Status = "ok";
         }
         catch (Exception error)

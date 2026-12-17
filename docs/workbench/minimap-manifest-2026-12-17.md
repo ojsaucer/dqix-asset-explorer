@@ -25,8 +25,12 @@ Searches covered `.mbk`, `.MAP`, `MBK`, `minimap.gp2`, `C01M0000`, `C01M`, `A5 0
 - **Verified on our ROM:** `minimap.gp2` has 3 census manifest rows: `C01M0000.MBK` (51,158 B,
   head `A5 00 C7 D2`), `C01M0001.MBK` (14,444 B, head `A5 00 38 68`) and `C01M0000.MAP`
   (81,643 B, head `A3 01 3E E7`). All three are stored raw after GPC2 member decode; none starts
-  with LZ10 `0x10` or LZ11 `0x11`. Printable fragments include `.bmdj`, `.bmbl`, `.col` and
-  `.nsbtx`, but they are split by control bytes and do not form whole names.
+  with LZ10 `0x10` or LZ11 `0x11`. The printable bytes contain both whole contiguous names and
+  split fragments. Whole names include `C01M0001.bmdj` at `0x08` of `C01M0001.MBK`,
+  `A0010.col` at `0x31` of `C01M0000.MBK`, and `TEX02.nsbtx` at `0x31` of `C01M0000.MAP`.
+  Other occurrences are split by control bytes: `C01M0000.MBK` at `0x08` has `C01M0` + `00 01` +
+  `.bmdj`, and `C01M0000.MAP` at `0x08` has `C01M0` + `00 01` + `.bmbl`. Thus some names are
+  whole and some are split; the bytes are not a list of whole names.
 - **Unknown:** the `.MBK`/`.MAP` coding, record layout, field meanings, and whether the first
   four bytes are a header or a coding stamp. No reference in the six repositories describes it.
 
@@ -38,8 +42,9 @@ their existing named no-panel refusal:
 - `DqixAllFilesRoute` (`src/DqixDesktop/Shell/AllFilesPage.cs`, Agent 1 file):
   `No viewer for minimap-manifest entries yet.`
 - `DqixCensusRules` ledger: `refuted as a raster; the coded manifest's names are split by control bytes.`
+  (existing shared wording; the bytes contain both whole and split names).
 - Existing notes: `docs/specs/mbk.md` (unmeasured) and `research/unidentified/08-minimap.md`
-  (names split by control bytes).
+  (both whole and split name occurrences).
 
 No route tag or public methods are added for this family. Agent 1 leaves the `minimap-manifest`
 route unchanged until a reference or a proved layout exists.
@@ -49,6 +54,10 @@ route unchanged until a reference or a proved layout exists.
 - Six-repository search for `.MBK`, `.MAP`, `MBK`, `minimap.gp2`, `C01M0000`, `A5 00 C7 D2`
   and `A3 01 3E E7`: only the `Dragon-Quest-IX-Modern` `.bmmp` container reader described above.
 - Read-only extraction of the 3 members from `data/data/pack_lv5/minimap.gp2`: sizes and heads
-  match the census; all 3 are raw GPC2 members.
-- No new test, no exe build and no GUI screen test were run. The existing routing audit records
-  the same 3 no-panel rows.
+  match the census; all 3 are raw GPC2 members. Whole-name and split-name byte checks match the
+  spans above.
+- Headless minimap refusal probe: the 3 rows (`C01M0000.MBK`, `C01M0001.MBK`, `C01M0000.MAP`)
+  still return `HasViewer=false` with `No viewer for minimap-manifest entries yet.`; no route or
+  reader was added.
+- No new committed test, no exe build and no GUI screen test were run. The existing routing audit
+  records the same 3 no-panel rows.

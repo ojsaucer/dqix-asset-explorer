@@ -11,7 +11,7 @@ The six campaign reference repositories were checked at these exact commits on 2
 |---|---|---|---|
 | `ZevyaDev/dqix-decomp` (branch `decomp-matching`) | `a106274e8358f70e2f37ddad5edafc97205ac1cf` | `src/Grotto/Main/TreasureMapFileData.cpp` `DetailedTreasureMapData::LoadLegacyBossStats`; `include/Grotto/Main/DetailedTreasureMapData.h` `LegacyBossStats` (`maxHP`, `maxMP`, `agility`, `attack`, `defense`, `alternateVersion`, `rewardExp`, `rewardGold`, `dropListIndex`, `numLevelUpMoves`, `LevelUpMove levelUpMoves[10]`). It loads `data/tmap/param.pac`, gets `p_<base>.dat` with `GetFileInNarc`, uses stride `0x18`, reads level rows at `stride * (level - 1)`, and reads the move count at `stride * 99` followed by 4-byte moves. | Yes |
 | `DQIX/dqix-decomp` | `b7566b81000fbf7ae6c5518de7b7b1a0bb0009b7` | Same `src/Grotto/Main/TreasureMapFileData.cpp` `DetailedTreasureMapData::LoadLegacyBossStats` and `include/Grotto/Main/DetailedTreasureMapData.h` `LegacyBossStats`; the two files are byte-identical. | Yes |
-| `dqix-enhanced` | `49060dd7f1f44797264d44a157acfa60bfc13ab4` | `tools/cheats/catalog.py` `legacy_bosses` parses the NARC (`BTAF`/`BTNF`/`GMIF`), `p_<base>.dat`, and 24-byte rows (`HP u32, MP u32, attack u16, defense u16, agility u16, band u8, EXP u32, gold u32, u8`). `runtime/forcebtl.c` documents the 24-byte row and byte `0x0E` band; `runtime/mod_cheats.c` documents the legacy-level stats switch. | Yes |
+| `dqix-enhanced` | `49060dd7f1f44797264d44a157acfa60bfc13ab4` | `tools/cheats/catalog.py` `legacy_bosses` parses the NARC (`BTAF`/`BTNF`/`GMIF`), `p_<base>.dat`, and 24-byte rows in its own order (`HP u32, MP u32, attack u16 at +0x08, defense u16 at +0x0A, agility u16 at +0x0C, band u8, EXP u32, gold u32, u8`). `runtime/forcebtl.c` documents the 24-byte row and byte `0x0E` band; `runtime/mod_cheats.c` documents the legacy-level stats switch. | Yes |
 | `DQIX-3DS` | `d2198899ca8f5469e8d72eabc90b93c63cb3de6d` | No `param.pac` or `p_50x.dat` reader. `docs/re/ROM_INVENTORY.md` lists `data/tmap` as 2 files only; no param layout. | No |
 | `DQ9Recompiled` | `51dc7350d74e75c1ff252ae351fd226a90908842` | No `param.pac` or `p_50x.dat` reader; no `tmap` table in `scripts/`. | No |
 | `Dragon-Quest-IX-Modern` | `052943b8ee519cea23e8d48d0baac214b489c8f3` | No `param.pac` reader. `runtime/mapmarks.c` `TMAP` is a treasure-map RAM address, not this file. | No |
@@ -20,29 +20,40 @@ The six campaign reference repositories were checked at these exact commits on 2
 
 - **Used:** the two decomp `LoadLegacyBossStats` readers for the 24-byte row fields, the 99-row
   stride, the move count at `2376` and the 4-byte move slots; `dqix-enhanced` `legacy_bosses`
-  for the NARC member naming and the same row fields.
+  for the NARC member naming and the remaining row fields. The sources **disagree** on the
+  three u16 values at `+0x08`, `+0x0A` and `+0x0C`: `ZevyaDev`/`DQIX` `LegacyBossStats` names them
+  `agility`, `attack`, `defense`; `dqix-enhanced` `legacy_bosses` names them `attack`, `defense`,
+  `agility`. The reader keeps the `ZevyaDev`/`DQIX` decode and does not claim those three labels
+  are proved.
 - **Verified on our ROM:** all 13 `param.pac` members (`p_500..p_508`, `p_511..p_514`) are
-  2,417 bytes, stored and decoded (not LZ10/LZ11). `p_500.dat` starts `4C 1D 00 00`, which is
-  `max_hp = 7500` in the first 24-byte row, **not** an LZ10 type byte. All 13 have 99 level rows,
-  a move count of 4 to 9, 10 fixed 4-byte move slots (unused slots are zero), and total length
-  2,417 bytes. `alternate_version` is 1, 2 or 3 in all 1,287 rows.
-- **Unknown:** the meaning of `drop_list_index` beyond its name, the runtime effect of the
-  records, and the `p_<base>` mapping to a named monster (the reader shows the raw ids only).
-  The existing spec `docs/specs/param-blocks.md` is not edited here; it records the earlier
-  ROM-only framing.
+  2,417 bytes, stored and decoded (not LZ10/LZ11). The first four bytes are the level-1 `max_hp`
+  of that member, **not** an LZ10 type byte: 4 of 13 members (`p_500`, `p_501`, `p_504`, `p_506`)
+  start `4C 1D 00 00` (`max_hp = 7500`), while `p_502` starts `64 19 00 00` (`max_hp = 6500`);
+  the other members start with their own `max_hp` values from 6,000 to 8,500. All 13 have 99 level
+  rows, a move count of 4 to 9, 10 fixed 4-byte move slots (unused slots are zero), and total
+  length 2,417 bytes. `alternate_version` is 1, 2 or 3 in all 1,287 rows. The reader Note shows the
+  current member's head and `max_hp`.
+- **Unknown:** the order of the three stat labels at `+0x08`, `+0x0A` and `+0x0C` (the bytes
+  prove three u16 values and their offsets, but the two references disagree on the names); the
+  meaning of `drop_list_index` beyond its name; the runtime effect of the records; and the
+  `p_<base>` mapping to a named monster (the reader shows the raw ids only). The existing spec
+  `docs/specs/param-blocks.md` is not edited here; it records the earlier ROM-only framing.
 
 ## Proved layout
 
-`data/data/tmap/param.pac` is a NARC with 13 members, each 2,417 bytes.
+`data/data/tmap/param.pac` is a NARC with 13 members, each 2,417 bytes. The row size, offsets
+and widths are proved; the labels of the three u16 words at `+0x08`, `+0x0A` and `+0x0C` are
+not proved because the references disagree. The table shows the reader's names from
+`ZevyaDev`/`DQIX`; `dqix-enhanced` names the same offsets `attack`, `defense`, `agility`.
 
 | Range | Size | Field |
 |---|---:|---|
 | `0x0000..0x0947` | 99 × 24 B | Level rows, level 1..99 |
-| `+0x00` | u32 | `max_hp` |
+| `+0x00` | u32 | `max_hp` (level-1 value is also the member's first four bytes) |
 | `+0x04` | u32 | `max_mp` |
-| `+0x08` | u16 | `agility` |
-| `+0x0A` | u16 | `attack` |
-| `+0x0C` | u16 | `defense` |
+| `+0x08` | u16 | reader `agility` (`ZevyaDev`/`DQIX`; `dqix-enhanced` calls this `attack`; label order not proved) |
+| `+0x0A` | u16 | reader `attack` (`ZevyaDev`/`DQIX`; `dqix-enhanced` calls this `defense`; label order not proved) |
+| `+0x0C` | u16 | reader `defense` (`ZevyaDev`/`DQIX`; `dqix-enhanced` calls this `agility`; label order not proved) |
 | `+0x0E` | u8 | `alternate_version` (1..3) |
 | `+0x0F` | u32 | `reward_exp` |
 | `+0x13` | u32 | `reward_gold` |
@@ -101,8 +112,9 @@ Verified against the 13 decoded members read from `data/data/tmap/param.pac`:
 
 - `CompileAll2.ps1`: `compile ok`.
 - `tests/readers/scriptdat/Test-DqixScriptDatPreview.ps1` (Windows PowerShell `-STA`, synthetic
-  bytes): 19 checks passed (99 level rows, 2 move rows, field decoding, move rows, named refusals,
-  panel grid, controls, bitmap, PNG export, refusal clearing, loose `ShowMember`, missing archive).
+  bytes): 20 checks passed (99 level rows, 2 move rows, field decoding, move rows, note reference
+  and current-member head, named refusals, panel grid, controls, bitmap, PNG export, refusal
+  clearing, loose `ShowMember`, missing archive).
 - `Test-DqixGameplayData.ps1` (`-STA`): 38 existing gameplay-data checks passed.
 - Existing `tests/readers/nat/Test-DqixNatPreview.ps1` and
   `tests/readers/sounddefines/Test-DqixSoundDefinesPreview.ps1` still pass (29 and 24 checks).

@@ -76,9 +76,15 @@ Assert 'DAT has 14 columns' ($p.Columns.Count -eq 14 -and $p.Columns[0] -eq 'kin
 Assert 'DAT level 1 keeps the proved fields' ($p.Rows[0][0] -eq 'level' -and $p.Rows[0][1] -eq '1' -and $p.Rows[0][2] -eq '7500' -and $p.Rows[0][3] -eq '255' -and $p.Rows[0][4] -eq '190' -and $p.Rows[0][5] -eq '640' -and $p.Rows[0][6] -eq '450' -and $p.Rows[0][7] -eq '1' -and $p.Rows[0][8] -eq '63600' -and $p.Rows[0][9] -eq '2490' -and $p.Rows[0][10] -eq '1')
 Assert 'DAT level 99 keeps the proved fields' ($p.Rows[98][0] -eq 'level' -and $p.Rows[98][1] -eq '99' -and $p.Rows[98][2] -eq '15066' -and $p.Rows[98][4] -eq '304' -and $p.Rows[98][5] -eq '1286' -and $p.Rows[98][6] -eq '675' -and $p.Rows[98][7] -eq '3' -and $p.Rows[98][8] -eq '168637' -and $p.Rows[98][9] -eq '6602' -and $p.Rows[98][10] -eq '10')
 Assert 'DAT move rows carry id, level and announce' ($p.Rows[99][0] -eq 'move' -and $p.Rows[99][11] -eq '94' -and $p.Rows[99][12] -eq '24' -and $p.Rows[99][13] -eq 'yes' -and $p.Rows[100][11] -eq '266' -and $p.Rows[100][12] -eq '33' -and $p.Rows[100][13] -eq 'no')
-Assert 'DAT layout and note record the reference' ($p.Layout -match '99 x 24-byte' -and $p.Note -match 'LoadLegacyBossStats' -and $p.Note -match 'legacy_bosses' -and $p.Note -match '4C 1D 00 00' -and $p.Note -match '49060dd7f1f44797264d44a157acfa60bfc13ab4')
+Assert 'DAT layout and note record the reference and field-order disagreement' ($p.Layout -match '99 x 24-byte' -and $p.Note -match 'LoadLegacyBossStats' -and $p.Note -match 'legacy_bosses' -and $p.Note -match 'disagree' -and $p.Note -match 'agility, attack, defense' -and $p.Note -match 'attack, defense, agility' -and $p.Note -match '4C 1D 00 00' -and $p.Note -match 'max_hp 7500' -and $p.Note -match '49060dd7f1f44797264d44a157acfa60bfc13ab4')
 Assert 'DAT describe names the counts' ($p.Describe() -match 'Script DAT param rows' -and $p.Describe() -match '99 level' -and $p.Describe() -match '2 level-up')
 Assert 'DAT source hash is present' ($p.SourceSHA256.Length -eq 64)
+
+# A different member uses its own head and level-1 max_hp in the Note.
+[byte[]]$otherSample = [byte[]]$sample.Clone()
+Put32 $otherSample 0 6500
+$p = [DqixScriptDatPreview]::Read($otherSample, 'p_502.dat')
+Assert 'DAT note uses the current member head and max_hp' ($p.Status -eq 'ok' -and $p.Note -match '64 19 00 00' -and $p.Note -match 'max_hp 6500' -and $p.Note -notmatch '4C 1D 00 00')
 
 # Named refusals: null, wrong length and a move count above the 10 fixed slots.
 $p = [DqixScriptDatPreview]::Read($null, 'missing.dat')
