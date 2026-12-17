@@ -2023,3 +2023,38 @@ Exact round 2 steps when the user gives the order:
   before `work/agent1`, `work/agent2` and `work/agent4` are fast-forwarded
   to it and pushed. The 11:00 cutoff applies: no new category starts after
   this merge.
+
+### 19.13 Merge round 5: Agent 1 STRM native export guard narrowed (2026-12-17)
+
+- Starting canonical `656ec655dd66cfc1411f93bce6421203b60b9bc8` (round 4, GREEN
+  pipeline `3214276580`). Agent 4 APPROVED `work/agent1` tip
+  `73f7e3414491cb876b3923c29b1d05b9defe0064` (`656ec65..73f7e34`), one commit
+  over canonical.
+- Agent 1 `73f7e3414491cb876b3923c29b1d05b9defe0064` merged clean as
+  `eca6c7130d932819fe94e56002aabe7a42c788a4`, no conflict. The five expected
+  files changed, no others: `src/DqixDesktop/DqixTextureViewer.cs`,
+  `DqixTextureViewer.cs` (helper copy), `Test-DqixAudioBrowser.ps1`,
+  `tests/readers/audio/Test-DqixAudioStreamSize.ps1` and
+  `tests/workbench/helper-port-drift.json`.
+- **Change:** the audio native export guard in `RefreshAudioNativeGuard`
+  no longer forces `STRM` parts to metadata only; only a zero-byte native
+  selection disables the button. The audio heading, status and navigation
+  wording now say native export and bounded WAV, not metadata only. The
+  guard label no longer names an SDAT stream part. `Test-DqixAudioBrowser.ps1`
+  checks the enabled button and stored stream bytes; `Test-DqixAudioStreamSize.ps1`
+  adds the enabled-button and source-guard checks. The helper drift record is
+  refreshed to 6,170 differing lines / 268 hunks, SHA-256
+  `35b40d382847f8aa4b61779c504316255994f6e6b03facefefc2dde4d30986b8`.
+- **Counts:** AllFilesPage 353, Wave1 37, Wave2 69, AudioBrowser 39,
+  AudioStreamSize 33, HelperDrift 18. Local checks on `eca6c71`:
+  `Test-DqixAllFilesPage.ps1` 353 PASS, `Test-DqixAudioBrowser.ps1` 39 PASS,
+  `Test-DqixHelperDrift.ps1` 18 PASS, `Test-DqixTestRegistry.ps1` 2,971 PASS.
+- **Registry:** `tests/registry.json` is unchanged. `Test-DqixAudioBrowser.ps1`
+  has no count note in the registry, and `Test-DqixAudioStreamSize.ps1` is
+  non-root under `tests/readers/audio/`.
+- **State:** no exe build, no tag move, no `accept:release`, no ROM assets
+  committed. This ledger commit on top of `eca6c71` is the final round 5
+  head. The canonical pipeline on this head must be GREEN before
+  `work/agent1`, `work/agent2` and `work/agent4` are fast-forwarded to it
+  and pushed. This is the last merge of the campaign window: stop after it,
+  and the 11:00 cutoff applies.
