@@ -2986,7 +2986,7 @@ public sealed class DqixTextureViewer : Form
     {
         if (PackageView != null && !String.IsNullOrEmpty(PackageView.CurrentSourceId) && AllFilesBrowser != null)
         {
-            DqixUniversalInventory inventory = AllFilesBrowser.Inventory;
+            Dqix.Working.DqixUniversalInventory inventory = AllFilesBrowser.Inventory;
             if (inventory != null)
             {
                 DqixInventoryRow child = inventory.Find(PackageView.CurrentSourceId + "!" + index.ToString(CultureInfo.InvariantCulture));

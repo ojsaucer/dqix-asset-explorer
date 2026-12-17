@@ -281,8 +281,10 @@ cached second panel scan 89-102 ms; prefixed GPC1 open 17 ms; CountOffset open
 5 ms. Before the scan fix: Wave 1 panel scan 2,196 ms; Wave 2 panel scan 1,658 ms;
 Agent 4 2,947 ms; Master cold 98,923 ms. The 5,928 header opens in the fresh scan
 stay bounded by the parallel pass (238 ms warm in a standalone benchmark; 71,658 ms
-for a serial pass in the same benchmark run). No exe build and no on-screen test
-were run.
+for a serial pass in the same benchmark run). The pinned desktop build
+(`$LOCALAPPDATA\dotnet10\dotnet.exe build src/DqixDesktop/DqixDesktop.csproj -c Release -r win-x64`)
+succeeded with 0 errors and 11 warnings; no release exe bundle and no on-screen
+test were run.
 
 ## Files changed for Wave 2 and review fixes
 
@@ -291,6 +293,13 @@ were run.
   branches, `OpenPackageRow` container rows, src `OpenPackageMember` CountOffset
   refusal, name-indexed cached `ScanContainerFiles`, display-name original export,
   and the handoff-record comment pointer.
+- `src/DqixDesktop/DqixTextureViewer.cs`: qualified `OpenPackageMember`'s
+  inventory variable as `Dqix.Working.DqixUniversalInventory`, fixing the desktop
+  build errors recorded in ledger subsection 19.6.
+- `tests/workbench/helper-port-drift.json`: refreshed the reviewed diff hash for
+  `DqixTextureViewer.cs` after the desktop namespace qualification
+  (6,012 differing lines in 267 hunks, `8ee795d920949c16`), verified with
+  `Test-DqixHelperDrift.ps1`.
 - `src/DqixDesktop/Shell/AllFilesPage.cs`: CountOffset/GPC1 route to Packages and
   named tdata section refusal.
 - `Test-DqixAllFilesPage.ps1`: route cases and named tdata refusal assertion.
