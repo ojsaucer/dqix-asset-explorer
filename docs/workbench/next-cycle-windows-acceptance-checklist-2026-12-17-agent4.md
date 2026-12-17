@@ -12,7 +12,63 @@ window was opened. No on-screen check was performed, so every manual row stays
 `NOT TESTED`.
 
 Branch: `work/agent4`, starting at canonical
-`189324c7a4c1bcedc7f415656c5f7b047f806153`.
+`189324c7a4c1bcedc7f415656c5f7b047f806153`. Rebased on canonical
+`cffb371722faf8e2e4c4b4cbad5353c4c2469d0b` as `4fd6db6` (see section 0).
+
+## 0. Canonical update, 2026-12-17
+
+Canonical is now `cffb371`: Agent 1 generic inspector fallback (`c16acd5`, with
+the duplicate-prefix fix and metadata wording fix from `80b22d7`) plus Agent 3
+coverage ledger and accept-stage check (`cffb371`). `work/agent4` is rebased on
+`cffb371` as `4fd6db6`. The baseline below was taken on `189324c`; read it with
+this update:
+
+- Product version text is `0.8.0` (`src/DqixDesktop/DqixDesktop.csproj`,
+  `src/DqixDesktop/app.manifest`). Tag `v0.8` points to `e726536` (the rename
+  commit) and does not contain `c16acd5` or `cffb371`.
+- Routing on the 104,031-row inventory is now **95,922 specialized viewer rows +
+  646 Generic inspector rows + 7,463 named no-panel gap rows** = 104,031, with 0
+  empty outcomes. See `docs/workbench/universal-access-routing-audit-2026-12-17.md`.
+- The 646 non-gap rows without a specialized viewer open the Generic inspector
+  with a named reason, 24 inventory metadata fields (plus the `Named reason`
+  line), bounded hex (256 B default, 1,048,576 B cap) and raw extract. The
+  7,463 `unreferenced` gap rows keep `Unknown entry: no viewer can be chosen for
+  it.`. Read the WAC-03 and WAC-05 criteria below with this rule: a Generic
+  inspector destination with a named reason is a valid non-dead-end route, not a
+  missing viewer; a row with no destination at all is still a failure (0 exist).
+- `accept:release` (commit `0e723d3`) now reads `dist\artifact.json` from
+  `package:portable` and requires receipt schema 1, receipt commit equal to
+  pipeline HEAD, and the saved exe
+  `C:\ci\artifacts\DQIXAssetExplorer-<commit12>.exe` (or the receipt path /
+  `dist\DQIXAssetExplorer.exe` if the saved copy is absent) to match the receipt
+  for size, SHA-256 and ProductVersion. A missing or different file fails the
+  job. It is still a manual, tag-only job. **A new tag pipeline is needed on a
+  commit that contains `cffb371`**; the `v0.8` tag at `e726536` does not have it.
+- Latest exe on disk: `C:\ci\artifacts\DQIXAssetExplorer-e72653617f27.exe`,
+  300,122,966 bytes, SHA-256
+  `b9e9a382f209f8cfd405f8d3d9740724c5d0ba9ff4ab9982b70d42daaa88b7e1`,
+  ProductVersion `0.8.0+e72653617f27.e72653617f27b9b87969ac11a907db891021d0a4`.
+  It is the `v0.8` build from before `c16acd5` and `cffb371`; do not use it for
+  final acceptance. WAC-01, WAC-11 and WAC-12 stay `BLOCKED` until the new tag
+  pipeline produces the exe and receipt.
+- Agent 4 checks on `4fd6db6` with no `-Root` override (own tree compiled):
+  `tests/agent4/Verify-DqixContainerIndependent.ps1` PASS 369 checks;
+  `tests/agent4/Verify-DqixMinimapIndependent.ps1` PASS 30 checks (the 3
+  minimap-manifest rows now route to `Generic inspector` with `No viewer for
+  minimap-manifest entries yet.`; earlier D-3 fixed). `Test-DqixHelperDrift.ps1`
+  drift JSON on canonical: viewer diff 6,211 lines / 268 hunks.
+- All Files page test counts changed with the fallback: synthetic 360 checks,
+  real data 365 checks (209 pages); container check 369 checks (85 CountOffset
+  sections route to Generic inspector).
+- DF-01 is still in `src/DqixDesktop/DqixTextureViewer.cs`
+  (`sharedFilters.Visible = index < 6`): `c16acd5` and `cffb371` did not change
+  it. The WAC-09 note stays.
+- Stale text found in other owners' files (Agent 4 did not edit them):
+  `docs/workbench/minimap-manifest-2026-12-17.md` (Agent 1) still says the 3
+  minimap-manifest rows return `HasViewer=false` and `no route or reader was
+  added`; `docs/release/STATUS.md` says tags `v1.0.0` and `v1.1.0` were removed
+  from both remotes, but `git ls-remote --tags gitlab-dqix` still lists both on
+  2026-12-17.
 
 ## 1. Inputs and status words
 
@@ -52,9 +108,9 @@ result record. No screenshots exist yet; every screenshot is `NOT TESTED`.
 | --- | --- | --- | --- | --- | --- |
 | WAC-01 | Test the latest integrated executable | Exe is built from current canonical or Master's chosen final commit; SHA-256, size, ProductVersion and commit match the build receipt; `-Version` names the copied exe and its own SHA-256; not `90af26dd`. | `BLOCKED` — no fresh exe. Baseline existing exe identity only; canonical pipeline was running, result not waited for. | `BLOCKED` — same fresh exe. | Build receipt, `dist\artifact.json`, SHA-256, `-Version` output, pipeline/job ID, commit. |
 | WAC-02 | All Files navigation and resource selection | All Files is reachable and usable; 104,031 entries and 209 pages load; paging, search, every filter, Reset filters, row selection and details work; opening a supported row reaches the named viewer or named reason; no dead end. | `PASS` (headless scope) — `Test-DqixAllFilesPage.ps1` synthetic 353 checks and real-data 357 checks (104,031 entries, 209 pages, load 3063 ms); `Test-DqixAllFilesBrowser.ps1` 213 assertions. | `NOT TESTED` — click navigation, page arrows, filters, rows, details on fresh exe. | Headless logs; screenshots `SHOT-WAC02-*.png`; observed row id/path/result. |
-| WAC-03 | Generic inspection and raw export | Details show all 24 fields; hex pane shows bounded raw bytes; offset/length errors are plain; single raw export writes the exact source bytes and reports the destination; repeat export refuses without overwrite. | `PASS` (headless scope) — All Files page 353 / 357 checks (details, hex, extraction); `Test-DqixAllFilesBrowser.ps1` 213 (hex and byte-for-byte raw export); `Test-DqixExportDestination.ps1` 33; `Test-DqixExportSafety.ps1` 22. | `NOT TESTED` — Show bytes, range error, Extract selected single, independent SHA-256 check in PowerShell (never open Explorer). | Headless logs; exported file path, size, SHA-256; status text and screenshot. |
+| WAC-03 | Generic inspection and raw export | Details show all 24 inventory fields (Generic inspector adds the `Named reason` line); hex pane shows bounded raw bytes; offset/length errors are plain; single raw export writes the exact source bytes and reports the destination; repeat export refuses without overwrite. | `PASS` (headless scope) — All Files page 353 / 357 checks (details, hex, extraction); `Test-DqixAllFilesBrowser.ps1` 213 (hex and byte-for-byte raw export); `Test-DqixExportDestination.ps1` 33; `Test-DqixExportSafety.ps1` 22. | `NOT TESTED` — Show bytes, range error, Extract selected single, independent SHA-256 check in PowerShell (never open Explorer). | Headless logs; exported file path, size, SHA-256; status text and screenshot. |
 | WAC-04 | Representative resources from all 27 families | One real representative per family in section 7 is opened from its primary host and/or All Files; viewer shows useful content or a precise named refusal with fallback inspection; screenshot and row identity recorded for each family. | `PASS` (routing/reader scope only) — container routes 369 checks; All Files route checks cover 53 format rows / 27 families; audio 39 + 33 checks; no single real row per family opened in the UI. | `NOT TESTED` — open the 27 representatives on fresh exe; capture screenshots; record any missing viewer or refusal. | 27-family evidence table in section 7 with row id/path, host, result, screenshot; exact defects for gaps. |
-| WAC-05 | Unsupported resources and named refusal messages | UNKNOWN, WRAPPER-ONLY and REFUSED rows show markers, reasons and raw hex where available; unsupported rows use exact `No panel for this format yet (...)` or named family reason; no generic fallback; no crash; refusal wording names path/problem/action. | `PASS` (headless scope) — All Files page 353 / 357 checks include markers, reasons, named route refusals and raw hex; container check 369 includes 85 CountOffset refusals. `tests/qa/Check-DqixRefusalWording.ps1` is `BLOCKED` (needs fresh exe). | `NOT TESTED` — find REFUSED/WRAPPER-ONLY/UNKNOWN rows, open unsupported rows, check windowed refusal dialogs and wording. | Headless logs; `Check-DqixRefusalWording.ps1` receipt; observed messages and screenshots. |
+| WAC-05 | Unsupported resources and named refusal messages | UNKNOWN, WRAPPER-ONLY and REFUSED rows show markers, reasons and raw hex where available; the 7,463 gap rows use exact `No panel for this format yet (...)` or the named gap reason; the 646 non-gap rows without a specialized viewer open the Generic inspector with a named reason (never a dead end); no row has an empty destination; no crash; refusal wording names path/problem/action. | `PASS` (headless scope) — All Files page 353 / 357 checks include markers, reasons, named route refusals and raw hex; container check 369 includes 85 CountOffset refusals. `tests/qa/Check-DqixRefusalWording.ps1` is `BLOCKED` (needs fresh exe). | `NOT TESTED` — find REFUSED/WRAPPER-ONLY/UNKNOWN rows, open unsupported rows, check windowed refusal dialogs and wording. | Headless logs; `Check-DqixRefusalWording.ps1` receipt; observed messages and screenshots. |
 | WAC-06 | Nested-container navigation | Open containers (NARC, PAC, CountOffset, GPC1) from All Files; child rows, breadcrumbs, Parent folder and All entries work; child selection/details/hex work; no orphan or blank page. | `PASS` (headless scope) — `tests/agent4/Verify-DqixContainerIndependent.ps1` 369 checks: 104,031 rows; NARC 6,049 routed; PAC 466 routed; CountOffset 5 routed / 85 refused / 85 sections; GPC1 2 routed / 4 child NARC; 5 samples, 82 members, 20 extracted; All Files page 353 / 357 checks include nested breadcrumbs and CountOffset 5 / 85. | `NOT TESTED` — open real nested containers, traverse breadcrumbs, return to All entries, select children. | Headless logs; nested screenshots with breadcrumb paths; observed row ids. |
 | WAC-07 | Batch export and destination-folder behavior | Single and batch extract write under the chosen folder with relative paths and a valid manifest; duplicate basenames do not overwrite; >500 rows is refused or clearly bounded; repeat/existing destination refuses without overwrite; protected locations and ROM parent folder are refused; same-drive sibling folder allowed; Cancel keeps completed files with honest counts; no staging leftovers after success. | `PASS` (headless scope) — All Files page 353 / 357 (single/batch/cancel/manifest/duplicate/limit); `Test-DqixExportDestination.ps1` 33 (protected roots, ROM parent, sibling allowed, repeat refuses); `Test-DqixExportSafety.ps1` 22; `tests/v1-01/Test-DqixExportBasket.ps1` 99 (stale partial sweep and protected folders); `Test-DqixExportThroughput.ps1` 11. `tests/v1-01/Test-DqixWorkspaceContract.ps1` failed at check 92 on the legacy accepted workspace (`its settings folder is there`); see section 5. | `NOT TESTED` — choose folders in the real dialog, test duplicate/sentinel/read-only/existing/protected/ROM folder/junction, Cancel during batch, check workspace Staging and destination after success. | Headless logs; export folder file list, sizes, SHA-256, manifests; observed statuses and screenshots; no visible Explorer window. |
 | WAC-08 | Layout at 100%, 125% and 150% scaling | At 100%, 125% and 150% display scaling and default window size, navigation labels, section headings, All Files controls, details and key buttons are readable with no overlap, clipping or unreachable control; dialogs fit. | `PASS` (synthetic scope only) — `Test-DqixNavigationDpi.ps1` 26 assertions (synthetic Form.Scale/font changes, not a physical monitor; checks measured label fit/reachability); `Test-DqixModelViewportResize.ps1` 29; All Files page layout controls. | `NOT TESTED` — set each scaling level on the fresh exe and capture full-window screenshot at each; inspect long labels and 150% nav column (last fix: `Bytes / PCM WAV`). | OS/DPI record; three full-window screenshots `SHOT-WAC08-100.png`, `-125.png`, `-150.png`; list of clipped/overlapping controls (must be empty). |
@@ -82,7 +138,7 @@ result record. No screenshots exist yet; every screenshot is `NOT TESTED`.
 | `Test-DqixAudioBrowser.ps1` | PASS, exit 0 | 39 PASS checks | WAC-04, 05 (audio) |
 | `tests/readers/audio/Test-DqixAudioStreamSize.ps1` | PASS, exit 0 | 33 checks | WAC-04 (STRM native bytes, real `bgm.sdat`) |
 | `Test-DqixUniversalInventory.ps1` | PASS, exit 0 | 1006 checks | WAC-02, 06, 10 |
-| `Test-DqixHelperDrift.ps1` | PASS, exit 0 | 5 pairs, 18 checks; viewer diff 6,170 lines / 268 hunks | Parity guard, WAC-01 support |
+| `Test-DqixHelperDrift.ps1` | PASS, exit 0 | 5 pairs, 18 checks; viewer diff 6,170 lines / 268 hunks on `189324c` (6,211 lines / 268 hunks on `cffb371`) | Parity guard, WAC-01 support |
 | `Test-DqixReleaseSafety.ps1` | PASS, exit 0 | 125 checks; 99 required runtime files | WAC-11, 12 |
 | `Test-DqixBuildIdentity.ps1` | PASS, exit 0 | 4 checks | WAC-12 |
 | `Test-DqixPackagedStartup.ps1` | PASS, exit 0 | dependency closure verified | WAC-11 |
@@ -107,8 +163,9 @@ result record. No screenshots exist yet; every screenshot is `NOT TESTED`.
   blocked until the fresh exe exists.
 - `tests/workbench/Invoke-DqixAcceptance.ps1`: full run needs a fresh exe and
   fresh preparation; `-DryRun` needs an exe path. Not run (no build performed).
-  Its labels and expected counts still say 1.0.0 / 12 stages / 16,026 assets;
-  re-check those against the fresh build receipt before use.
+  Its example version now says 0.8.0, but its checks still expect 12 executed
+  stages and 16,026 canonical assets; re-check those against the fresh build
+  receipt before use.
 - `Test-DqixCleanRoom.ps1`, `Test-DqixFreshPreparationCounts.ps1`,
   `Test-DqixUiSmoke.ps1`, `Test-DqixPerformance.ps1`,
   `tests/v1-01/Test-DqixSingleFile*.ps1`: need fresh exe/fresh ROM and are not
@@ -165,7 +222,11 @@ and report to Master instead of touching the desktop.
 
 1. Record exe path, size, SHA-256, ProductVersion, commit, pipeline/job ID,
    build receipt, OS/DPI, free disk, existing DQIX processes and before
-   snapshots. Confirm the exe is not `90af26dd` and matches the receipt.
+   snapshots. Confirm the exe is not `90af26dd` and matches the receipt. The
+   exe comes from a new tag pipeline on a commit that contains `cffb371`; the
+   tag job saves it as `C:\ci\artifacts\DQIXAssetExplorer-<commit12>.exe` and
+   `accept:release` verifies that saved file against `dist\artifact.json`
+   (schema 1, HEAD commit, size, SHA-256, ProductVersion).
 2. Copy only the exe to a new empty folder outside the repository; run
    `-Version`; run `-ValidateOnly` and `-SelfCheck` against a fresh prepared
    workspace (new root, never the accepted workspace; no `-Force`).
@@ -215,7 +276,7 @@ observed result and screenshot name.
 | movie | 6 | Movies | NOT TESTED |
 | sound-defines | 4 | Sound defines / All Files raw/hex | NOT TESTED |
 | audio | 3 | Audio | NOT TESTED |
-| minimap-manifest | 3 | All Files raw/hex; named refusal | NOT TESTED |
+| minimap-manifest | 3 | Generic inspector (named reason `No viewer for minimap-manifest entries yet.`) | NOT TESTED |
 | rom-region | 1 | All Files raw/hex only | NOT TESTED |
 | unreferenced | 7,463 | Inventory gap row; raw/hex or named no-panel | NOT TESTED |
 
