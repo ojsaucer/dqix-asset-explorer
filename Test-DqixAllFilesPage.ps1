@@ -1129,6 +1129,15 @@ try {
         @{ Category='script'; Format='BMMP'; File='x.bmmp'; Viewer='Scripts' },
         @{ Category='script'; Format='BMED'; File='x.bmed'; Viewer='Scripts' },
         @{ Category='script'; Format='BPOS'; File='x.bpos'; Viewer='Scripts' },
+        @{ Category='script'; Format='DAT'; File='p_500.dat'; Viewer='Script DAT' },
+        @{ Category='data-table'; Format='NAT'; File='x.nat'; Viewer='Data tables' },
+        @{ Category='effect-table'; Format='BEFF'; File='x.beff'; Viewer='Effect tables' },
+        @{ Category='sound-defines'; Format='#def'; File='bgm.sadl'; Viewer='Sound defines' },
+        @{ Category='sound-defines'; Format='SADL'; File='sound_data.sadl'; Viewer='Sound defines' },
+        @{ Category='screen-layer'; Format='LI5'; File='lay_iie.lia'; Viewer='Screen layers' },
+        @{ Category='unknown'; Format='unknown'; File='mapname.bin'; Path='data/data/bin/mapname.bin'; Ident='unknown'; Parse='not-attempted'; Viewer='Loose BIN' },
+        @{ Category='unknown'; Format='unknown'; File='mons_dmy.bin'; Path='data/data/prm/mons_dmy.bin'; Ident='unknown'; Parse='not-attempted'; Viewer='Loose BIN' },
+        @{ Category='unknown'; Format='unknown'; File='shipMPos.bin'; Path='data/data/pack_lv5/minimap.gp2!shipMPos.bin'; Ident='unknown'; Parse='not-attempted'; Viewer='Loose BIN' },
         @{ Category='event-script'; Format='SB2'; File='x.stb'; Viewer='Event scripts' },
         @{ Category='battle-action'; Format='BACT'; File='x.bact'; Viewer='Battle actions' },
         @{ Category='movie'; Format='MODS'; File='x.mods'; Viewer='Movies' },
@@ -1143,7 +1152,9 @@ try {
     foreach ($case in $routeCases) {
         $routeRow = [Dqix.Working.DqixInventoryRow]::new()
         $routeRow.ResourceCategory = $case.Category; $routeRow.DetectedFormat = $case.Format; $routeRow.OriginalFilename = $case.File
-        $routeRow.IdentificationStatus = 'identified'; $routeRow.ParsingStatus = 'parsed'
+        if ($case.ContainsKey('Path')) { $routeRow.OriginalPath = $case.Path }
+        $routeRow.IdentificationStatus = if ($case.ContainsKey('Ident')) { $case.Ident } else { 'identified' }
+        $routeRow.ParsingStatus = if ($case.ContainsKey('Parse')) { $case.Parse } else { 'parsed' }
         $route = [Dqix.Working.DqixAllFilesRoute]::Route($routeRow)
         Assert ("Route " + $case.Category + "/" + $case.Format + " -> " + $case.Viewer) ($route.HasViewer -and $route.Viewer -eq $case.Viewer)
     }
@@ -1174,10 +1185,11 @@ try {
         Assert ("Nested PAC member " + $case.Category + "/" + $case.Format + " -> " + $case.Viewer) ($memberRoute.HasViewer -and $memberRoute.Viewer -eq $case.Viewer -and $memberRoute.Viewer -ne 'Packages')
     }
     foreach ($case in @(
-        @{ Category='data-table'; Format='NAT'; File='x.nat' },
         @{ Category='package'; Format='GPC2'; File='inner.gp2'; Path='data/data/ani/outer.gp2!inner.gp2' },
-        @{ Category='script'; Format='DAT'; File='p_500.dat' },
-        @{ Category='unreferenced'; Format='unknown'; File='gap.bin' }
+        @{ Category='unreferenced'; Format='unknown'; File='gap.bin' },
+        @{ Category='unknown'; Format='unknown'; File='ev01350_en.bin'; Path='data/data/event/ev01350.gp2!ev01350_en.bin' },
+        @{ Category='unknown'; Format='unknown'; File='mapname.bin'; Path='data/data/event/ev01350.gp2!mapname.bin' },
+        @{ Category='unknown'; Format='unknown'; File='mapname.bin.svn-base'; Path='data/data/bin/mapname.bin.svn-base' }
     )) {
         $routeRow = [Dqix.Working.DqixInventoryRow]::new()
         $routeRow.ResourceCategory = $case.Category; $routeRow.DetectedFormat = $case.Format; $routeRow.OriginalFilename = $case.File
@@ -1253,12 +1265,42 @@ try {
     $datRouteRow.ResourceCategory = 'script'; $datRouteRow.DetectedFormat = 'DAT'; $datRouteRow.OriginalFilename = 'p_500.dat'
     $datRouteRow.IdentificationStatus = 'probable'; $datRouteRow.ParsingStatus = 'parsed'
     $datRoute = [Dqix.Working.DqixAllFilesRoute]::Route($datRouteRow)
-    Assert 'Script DAT rows keep a named no-viewer refusal' (-not $datRoute.HasViewer -and $datRoute.Reason -match 'p_50x\.dat' -and $datRoute.Reason -match 'tagged table')
+    Assert 'Script DAT rows route to Script DAT' ($datRoute.HasViewer -and $datRoute.Viewer -eq 'Script DAT')
     $refusedDatRow = [Dqix.Working.DqixInventoryRow]::new()
     $refusedDatRow.ResourceCategory = 'script'; $refusedDatRow.DetectedFormat = 'DAT'; $refusedDatRow.OriginalFilename = 'p_500.dat'
     $refusedDatRow.IdentificationStatus = 'probable'; $refusedDatRow.ParsingStatus = 'refused'; $refusedDatRow.ParseMessage = 'refused: type byte is not LZ10.'
     $refusedDatRoute = [Dqix.Working.DqixAllFilesRoute]::Route($refusedDatRow)
-    Assert 'Refused p_50x.dat rows keep the exact inventory refusal' (-not $refusedDatRoute.HasViewer -and $refusedDatRoute.Reason -match 'Refused entry' -and $refusedDatRoute.Reason -match 'type byte is not LZ10')
+    Assert 'Refused p_50x.dat rows route to Script DAT before the generic refused-row check' ($refusedDatRoute.HasViewer -and $refusedDatRoute.Viewer -eq 'Script DAT')
+    $refusedScreenRow = [Dqix.Working.DqixInventoryRow]::new()
+    $refusedScreenRow.ResourceCategory = 'screen-layer'; $refusedScreenRow.DetectedFormat = 'LI5'; $refusedScreenRow.OriginalFilename = 'lay_iie.lia'
+    $refusedScreenRow.IdentificationStatus = 'identified'; $refusedScreenRow.ParsingStatus = 'refused'; $refusedScreenRow.ParseMessage = 'refused: old probe'
+    $refusedScreenRoute = [Dqix.Working.DqixAllFilesRoute]::Route($refusedScreenRow)
+    Assert 'Refused screen-layer rows route to Screen layers before the generic refused-row check' ($refusedScreenRoute.HasViewer -and $refusedScreenRoute.Viewer -eq 'Screen layers')
+    $refusedSoundRow = [Dqix.Working.DqixInventoryRow]::new()
+    $refusedSoundRow.ResourceCategory = 'sound-defines'; $refusedSoundRow.DetectedFormat = 'SADL'; $refusedSoundRow.OriginalFilename = 'sound_data.sadl'
+    $refusedSoundRow.IdentificationStatus = 'identified'; $refusedSoundRow.ParsingStatus = 'refused'; $refusedSoundRow.ParseMessage = 'refused: no #def header.'
+    $refusedSoundRoute = [Dqix.Working.DqixAllFilesRoute]::Route($refusedSoundRow)
+    Assert 'Refused sound-defines rows route to Sound defines so the panel shows the exact refusal' ($refusedSoundRoute.HasViewer -and $refusedSoundRoute.Viewer -eq 'Sound defines')
+    foreach ($minimapCase in @(
+        @{ Format='MBK'; File='C01M0000.MBK' }, @{ Format='MBK'; File='C01M0001.MBK' }, @{ Format='MAP'; File='C01M0000.MAP' }
+    )) {
+        $minimapRow = [Dqix.Working.DqixInventoryRow]::new()
+        $minimapRow.ResourceCategory = 'minimap-manifest'; $minimapRow.DetectedFormat = $minimapCase.Format; $minimapRow.OriginalFilename = $minimapCase.File
+        $minimapRow.OriginalPath = 'data/data/pack_lv5/minimap.gp2!' + $minimapCase.File
+        $minimapRow.IdentificationStatus = 'identified'; $minimapRow.ParsingStatus = 'not-attempted'
+        $minimapRoute = [Dqix.Working.DqixAllFilesRoute]::Route($minimapRow)
+        Assert ("Minimap-manifest " + $minimapCase.Format + " row keeps the named refusal") (-not $minimapRoute.HasViewer -and $minimapRoute.Reason -ceq 'No viewer for minimap-manifest entries yet.')
+    }
+    $claimedPaths = @('data/data/bin/mapname.bin', 'data/data/prm/mons_dmy.bin', 'data/data/pack_lv5/minimap.gp2!shipMPos.bin')
+    $claimedOk = $true
+    foreach ($claimedPath in $claimedPaths) { if (-not [DqixLooseBinPreview]::Claimed($claimedPath)) { $claimedOk = $false } }
+    Assert 'DqixLooseBinPreview.Claimed is true for the three proved paths only' ($claimedOk -and -not [DqixLooseBinPreview]::Claimed('data/data/event/ev01350.gp2!ev01350_en.bin') -and -not [DqixLooseBinPreview]::Claimed('data/data/event/ev01350.gp2!mapname.bin') -and -not [DqixLooseBinPreview]::Claimed('data/data/bin/mapname.bin.svn-base'))
+    $placeholderRouteRow = [Dqix.Working.DqixInventoryRow]::new()
+    $placeholderRouteRow.ResourceCategory = 'unknown'; $placeholderRouteRow.DetectedFormat = 'unknown'; $placeholderRouteRow.OriginalFilename = 'ev01350_en.bin'
+    $placeholderRouteRow.OriginalPath = 'data/data/event/ev01350.gp2!ev01350_en.bin'
+    $placeholderRouteRow.IdentificationStatus = 'unknown'; $placeholderRouteRow.ParsingStatus = 'not-attempted'
+    $placeholderRoute = [Dqix.Working.DqixAllFilesRoute]::Route($placeholderRouteRow)
+    Assert 'Event-localization placeholder .bin rows stay on the unknown path, not Loose BIN' (-not $placeholderRoute.HasViewer -and $placeholderRoute.Reason -match 'Unknown entry' -and $placeholderRoute.Viewer -ne 'Loose BIN')
 
     # SYNTHETIC-PROOF: coverage audit route check. Calls the real compiled DqixAllFilesRoute for
     # every family/format row in the coverage matrix and every family the inventory rules can emit.
@@ -1308,10 +1350,27 @@ try {
         $row.ParsingStatus = 'parsed'
         return $row
     }
+    # Routing wave 2026-12-17 promotes these matrix no-viewer rows to hosted panels. The matrix
+    # evidence file is refreshed at merge; pin the exact new route tag so a stale matrix row
+    # cannot hide a missing route.
+    $promotedRoutes = @{
+        'data-table/NAT' = 'Data tables'
+        'effect-table/BEFF' = 'Effect tables'
+        'screen-layer/LI5' = 'Screen layers'
+        'sound-defines/#def' = 'Sound defines'
+        'sound-defines/SADL' = 'Sound defines'
+        'script/DAT' = 'Script DAT'
+    }
     function Test-CoverageRoute([string]$Family, [string]$Format, [string]$ViewerHost, [string]$Status) {
         $row = New-CoverageRouteRow $Family $Format
         $route = [Dqix.Working.DqixAllFilesRoute]::Route($row)
         if ($null -eq $route) { return [pscustomobject]@{ Ok = $false; Viewer = ''; Reason = 'null route'; Route = $null } }
+        $promotedKey = $Family + '/' + $Format
+        if ($promotedRoutes.ContainsKey($promotedKey)) {
+            $wanted = [string]$promotedRoutes[$promotedKey]
+            $ok = $route.HasViewer -and $route.Viewer -ceq $wanted
+            return [pscustomobject]@{ Ok = $ok; Viewer = $route.Viewer; Reason = $route.Reason; Route = $route }
+        }
         if ($route.HasViewer) {
             $targetMatchesHost = [string]::IsNullOrWhiteSpace($ViewerHost) -or
                 ($ViewerHost -match ('(?i)' + [regex]::Escape($route.Viewer))) -or

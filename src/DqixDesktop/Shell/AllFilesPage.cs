@@ -185,18 +185,24 @@ namespace Dqix.Working
             string extension = row.Extension;
             // Script rows route to the script panel on their member bytes. The inventory refused
             // BMMP/BMED only because it expected an LZ10 wrapper; the panel reads them at once.
-            // The 13 p_50x.dat rows keep their exact refusal, and a DAT row that was not refused
-            // keeps the named no-viewer reason.
+            // The 13 p_50x.dat rows are raw 2,417-byte legacy-boss tables; the inventory's
+            // "type byte is not LZ10" refusal is the old LZ10 probe, so DAT rows route to the
+            // Script DAT panel before the generic refused-row check.
             if (category == "script")
             {
-                if (format == "DAT" || extension == ".dat")
-                {
-                    if (row.IsRefused)
-                        return None("Refused entry" + (String.IsNullOrEmpty(row.ParseMessage) ? ": the parser refused it." : ": " + Short(row.ParseMessage)));
-                    return None("No viewer for script DAT (p_50x.dat) yet; the tagged-table reader refuses it because it is not a tagged table.");
-                }
+                if (format == "DAT" || extension == ".dat") return Viewer("Script DAT");
                 return Viewer("Scripts");
             }
+            // The three proved loose .bin layouts route to Loose BIN only on the exact paths the
+            // reader claims. Every other unresolved .bin row, including the 250 event-localization
+            // placeholders, stays on the unknown/refused path below.
+            if (DqixLooseBinPreview.Claimed(row.OriginalPath)) return Viewer("Loose BIN");
+            // Sound defines has one refused real row (sound_data.sadl) that still belongs in the
+            // Sound defines panel so it shows the exact reader refusal.
+            if (category == "sound-defines") return Viewer("Sound defines");
+            // Screen layers are validated LI5 files, but the route is decided before the generic
+            // refused-row check so a refused LI5 row still reaches the Screen layers panel.
+            if (category == "screen-layer") return Viewer("Screen layers");
             if (row.IsRefused)
                 return None("Refused entry" + (String.IsNullOrEmpty(row.ParseMessage) ? ": the parser refused it." : ": " + Short(row.ParseMessage)));
             if (!String.IsNullOrEmpty(GameFontBank(row))) return Viewer("Game fonts");
@@ -229,14 +235,12 @@ namespace Dqix.Working
                     if ((extension == ".gp2" || extension == ".gpc") && (row.OriginalPath ?? "").IndexOf('!') < 0) return Viewer("Packages");
                     if (extension == ".gp2" || extension == ".gpc") return None("No viewer for nested package " + extension + " yet; the Packages panel lists top-level .gp2 and .gpc files.");
                     return None("No viewer for package format " + (String.IsNullOrEmpty(format) ? "unknown" : format) + " yet.");
-                case "data-table": return None("No viewer for data table (" + (String.IsNullOrEmpty(format) ? "NAT" : format) + ") yet.");
+                case "data-table": return Viewer("Data tables");
                 case "event-script": return Viewer("Event scripts");
                 case "battle-action": return Viewer("Battle actions");
+                case "effect-table": return Viewer("Effect tables");
                 case "code":
-                case "effect-table":
-                case "screen-layer":
                 case "minimap-manifest":
-                case "sound-defines":
                 case "rom-region":
                 case "unreferenced":
                 case "unknown":

@@ -1,5 +1,5 @@
 {
-    "Generated":  "2026-12-16",
+    "Generated":  "2026-12-17",
     "Pairs":  [
                   {
                       "File":  "DqixModelResources.cs",
@@ -21,9 +21,9 @@
                   },
                   {
                       "File":  "DqixTextureViewer.cs",
-                      "ChangedLines":  6012,
-                      "Hunks":  267,
-                      "DiffSHA256":  "8ee795d920949c16d7aa12081e3c901bb56d1b07d62b2ce1283698ddcd49fadc"
+                      "ChangedLines":  6177,
+                      "Hunks":  265,
+                      "DiffSHA256":  "4ab52a121ebf4ab652c47d16c6a2923f3be58c3bb21cbe63353889ef77e30d2d"
                   },
                   {
                       "File":  "DqixViewerStartup.cs",
