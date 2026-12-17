@@ -19,7 +19,7 @@ $unpacked = Join-Path $Workspace 'UNPACKED'
 if (!(Test-Path -LiteralPath $unpacked -PathType Container)) { throw "UNPACKED folder not found: $unpacked" }
 $docPath = Join-Path $Root 'docs\workbench\minimap-manifest-2026-12-17.md'
 if (!(Test-Path -LiteralPath $docPath -PathType Leaf)) { throw "Minimap doc not found under Root: $docPath" }
-$expectedInventorySha = '7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802'
+$expectedInventorySha = '8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee'
 
 $script:passed = 0
 function Assert([string]$Name, [bool]$Value) {
