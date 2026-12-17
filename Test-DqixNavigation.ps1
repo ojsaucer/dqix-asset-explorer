@@ -67,7 +67,7 @@ if(!$checkpointPath){
     return
 }
 $startup=& "$PSScriptRoot\Initialize-DqixViewerStartup.ps1" -CheckpointPath $checkpointPath -CacheDirectory (Join-Path $run 'startup-cache') -ProgressState ([hashtable]::Synchronized(@{Phase='';Notice=''})) -CancellationToken ([Threading.CancellationToken]::None)
-$testModelCache=Join-Path $PSScriptRoot ('VIEWER_USER_DATA\navigation-test-'+[guid]::NewGuid().ToString('N'))
+$testModelCache=Join-Path $startup.DataWorkspace ('VIEWER_USER_DATA\navigation-test-'+[guid]::NewGuid().ToString('N'))
 if(Test-Path -LiteralPath $testModelCache){throw 'Navigation test model-cache root must be fresh.'}
 $library=$startup.Library;$library.ModelOptions.CacheDirectory=$testModelCache
 $viewer=[DqixTextureViewer]::new($library,(Join-Path $run 'selections'))
@@ -106,7 +106,7 @@ try{
     $sourceFilter.SelectedIndex=0;$search.Text='field_satori';$category.SelectedItem='UI';Pump {$viewer.PageReady}
     $textureId=$viewer.InspectedAssetId
     $viewer.NavigateTo('Sprites');Pump {$viewer.PageReady}
-    Assert 'First sprite visit has an independent empty query and results' ($search.Text -eq '' -and $viewer.VisibleResultCount -eq 1446)
+    Assert 'First sprite visit has an independent empty query and results' ($search.Text -eq '' -and $viewer.VisibleResultCount -eq $library.Sprites.Count -and $library.Sprites.Count -gt 0)
     (Control 'NextPage').PerformClick();Pump {$viewer.PageReady}
     $spritePage=$viewer.CurrentPage;$spriteSource=$viewer.CurrentSpriteSource
     $frame=Control 'Frame';$frame.Value=[Math]::Min(1,$frame.Maximum);$sourceFrame=$viewer.DisplayedSourceFrame
@@ -127,7 +127,7 @@ try{
     $viewer.SaveWindowImage((Join-Path $run 'sprites.png'))
     $picks=$viewer.Selection.AssetIds()
     Assert 'Keyboard section accelerator reaches Maps' (Key ([Windows.Forms.Keys]::Control -bor [Windows.Forms.Keys]::D3))
-    Assert 'Maps disables inapplicable evidenced image filters and hides duplicate search' (!$category.Enabled -and !(Control 'MapSearch').Visible)
+    Assert 'Maps hides inapplicable evidenced image filters and duplicate search' (!(Field $viewer 'categoryGroup').Visible -and !(Control 'MapSearch').Visible)
     [DqixViewerTrace]::Reset()
     $oldValue=$grid.Rows[0].Cells[0].Value
     $grid.Rows[0].Cells[0].Value=!([bool]$oldValue)
@@ -142,12 +142,19 @@ try{
     (Control 'MapTile').Value=7
     (Control 'ShowDetails').PerformClick()
     Assert 'Map technical hash and offsets appear only on request in Details' ((Control 'MapDetails').Visible -and $viewer.MapBrowser.DetailsText.Contains('SHA256:') -and $viewer.MapBrowser.DetailsText.Contains('offset'))
-    (Control 'InspectMapTile').PerformClick();Pump {$viewer.InspectorReady}
-    Assert 'Original tile crosslink returns to Textures without clearing its query or picks' ($viewer.ActiveSection -eq 'Textures' -and $search.Text -eq 'field_satori' -and $viewer.Selection.Count -eq $picks.Length)
+    $inspectMap=Control 'InspectMapTile'
+    if($inspectMap.Enabled){
+        $inspectMap.PerformClick();Pump {$viewer.InspectorReady}
+        Assert 'Original tile crosslink returns to Textures without clearing its query or picks' ($viewer.ActiveSection -eq 'Textures' -and $search.Text -eq 'field_satori' -and $viewer.Selection.Count -eq $picks.Length)
+    }else{
+        $mapRow=$startup.Maps|Where-Object {[DqixViewerLibrary]::Field($_,'Source') -eq $mapIdentity}|Select-Object -First 1
+        Assert 'Map with no admitted native tile stays preview only and offers no native crosslink' ($null -ne $mapRow -and [DqixViewerLibrary]::Field($mapRow,'Disposition') -eq 'source-preview-only' -and $viewer.ActiveSection -eq 'Maps' -and $viewer.MapBrowser.DetailsText -match 'not admitted')
+        $viewer.NavigateTo('Textures');Pump {$viewer.PageReady}
+    }
     $viewer.NavigateTo('Maps')
     Assert 'Returning to Maps preserves query, source, tile and completed preview' ($search.Text -eq 'F01' -and $viewer.MapBrowser.CurrentSource -eq $mapIdentity -and (Control 'MapTile').Value -eq 7 -and $viewer.MapBrowser.PreviewReady)
     $viewer.MapBrowser.SelectSource('data\pack_lv5\minimap.gp2 > name0.obg');Pump {$viewer.MapBrowser.PreviewReady}
-    Assert 'Policy-excluded map is Preview only with the original disposition and no native selection link' ($viewer.MapBrowser.StatusText.StartsWith('Preview only') -and !(Control 'InspectMapTile').Enabled -and $viewer.MapBrowser.DetailsText -match 'Japanese|NonEnglish|excluded|withheld')
+    Assert 'Preview-only map honors its disposition and offers no native selection link' ($viewer.MapBrowser.StatusText.StartsWith('Preview only') -and !(Control 'InspectMapTile').Enabled -and $viewer.MapBrowser.DetailsText -match 'Japanese|NonEnglish|excluded|withheld|source-preview-only|not admitted')
     $map=Field $viewer.MapBrowser 'current';$originalPath=$map.Path
     $map.Path=Join-Path $run 'absent-map.obg'
     (Control 'MapSource').SelectedIndex=-1;$viewer.MapBrowser.SelectSource('data\pack_lv5\minimap.gp2 > name0.obg')
@@ -162,7 +169,7 @@ try{
     $viewer.MapBrowser.SelectSource('data\pack_lv5\minimap.gp2 > O00M0001.obg');Pump {$viewer.MapBrowser.PreviewReady}
     Assert 'Delayed map result cannot replace the latest source' ($viewer.MapBrowser.CurrentSource -eq 'data\pack_lv5\minimap.gp2 > O00M0001.obg')
     $viewer.NavigateTo('Models');Pump {$viewer.ModelBrowser.IndexReady -and !$viewer.ModelBrowser.IsBusy}
-    Assert 'Models loads exactly 4480 contexts lazily with shared search only' ($viewer.ModelBrowser.IndexCount -eq 4480 -and !(Control 'ModelSearch').Visible)
+    Assert 'Models indexes all contexts lazily with shared search only' ($viewer.ModelBrowser.IndexReady -and $viewer.ModelBrowser.IndexCount -eq @($viewer.ModelBrowser.Index.Contexts).Count -and $viewer.ModelBrowser.IndexCount -gt 0 -and !(Control 'ModelSearch').Visible)
     Assert 'Models shares the paging buttons and limits the first page to 100' ((Control 'PreviousPage').Visible -and (Control 'NextPage').Visible -and !(Control 'PreviousPage').Enabled -and (Control 'NextPage').Enabled -and $viewer.ModelBrowser.VisibleContextCount -eq 100)
     (Control 'NextPage').PerformClick()
     Assert 'Shared Next button advances the model page' ($viewer.ModelBrowser.PageIndex -eq 1 -and (Control 'PreviousPage').Enabled)
@@ -221,7 +228,7 @@ try{
         Write-Warning "Cleanup after navigation-test failure: $($_.Exception.Message)"
     }
     # This unique model-cache subtree is the only generated model output inside the
-    # legacy checkpoint's declared DataWorkspace. It is test-owned; never clear the
+    # checkpoint's declared DataWorkspace. It is test-owned; never clear the
     # sibling/existing VIEWER_USER_DATA cache or the prepared source/manifests.
     if($testModelCache -and (Test-Path -LiteralPath $testModelCache)){Remove-Item -LiteralPath $testModelCache -Recurse -Force -ErrorAction Stop}
 }

@@ -71,6 +71,14 @@ try{
     $startWatch=[Diagnostics.Stopwatch]::StartNew()
     while($viewer.ActiveSection -ne 'All Files' -and $startWatch.ElapsedMilliseconds -lt 2000){[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 20}
     Assert 'All Files is the default opening section' ($viewer.ActiveSection -eq 'All Files')
+    $viewer.NavigateTo('Textures')
+    $textures=Control 'Textures'
+    $readyWatch=[Diagnostics.Stopwatch]::StartNew()
+    while($readyWatch.ElapsedMilliseconds -lt 2000 -and ($textures.Rows.Count -eq 0 -or $textures.Rows[0].Cells['Thumbnail'].Value -eq $null -or !$viewer.PageReady)){[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 20}
+    $painted=0
+    foreach($row in $textures.Rows){$bitmap=$row.Cells['Thumbnail'].Value -as [Drawing.Bitmap];if($bitmap -and $bitmap.Width -gt 0 -and $bitmap.Height -gt 0){$painted++}}
+    Assert 'First Textures visit after All Files renders rows and painted thumbnails' ($viewer.ActiveSection -eq 'Textures' -and $textures.Rows.Count -gt 0 -and $painted -gt 0)
+    $viewer.NavigateTo('All Files');[Windows.Forms.Application]::DoEvents()
     $shell=Field $viewer 'navigationLayout';$navigation=Field $viewer 'navigation'
     Assert 'Default 100% layout keeps the established 150 px section column' ([int]$shell.ColumnStyles[0].Width -eq 150)
     Assert 'Default 100% layout keeps the 132 x 56 section buttons' ((Control 'SectionTextures').Width -eq 132 -and (Control 'SectionTextures').Height -eq 56)

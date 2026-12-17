@@ -1900,6 +1900,8 @@ public sealed class DqixTextureViewer : Form
     private bool derivingModelAssets;
     private readonly HashSet<Control> deferredLayouts = new HashSet<Control>();
     private int activeSection;
+    // Startup switches from the initial unrendered Textures placeholder to All Files.
+    private bool nativeSectionRendered;
     public readonly Dictionary<string, double> LastNavigationTimings = new Dictionary<string, double>(StringComparer.Ordinal);
     public string ActiveSection
     {
@@ -1983,7 +1985,7 @@ public sealed class DqixTextureViewer : Form
         bool queryPending = debounce.Enabled;
         debounce.Stop();
         if (queryPending) RefreshMatches();
-        if (activeSection < 2) CaptureSection(sectionStates[activeSection]);
+        if (activeSection < 2 && nativeSectionRendered) CaptureSection(sectionStates[activeSection]);
         else
         {
             sectionStates[activeSection].Query = search.Text;
@@ -8283,6 +8285,7 @@ public sealed class DqixTextureViewer : Form
         else ClearInspector();
         // A page rendered after the window opened may hold the asset the last session had chosen.
         TryRestoreChosenAsset();
+        nativeSectionRendered = true;
         if (thumbnails.Count > 0) LoadSpriteThumbnails(thumbnails, version);
         if (nativeThumbnails.Count > 0) LoadNativeThumbnails(nativeThumbnails, version);
         if (browserShell != null) { if (grid.Rows.Count == 0) browserShell.SetEmpty(); else browserShell.SetReady(); }

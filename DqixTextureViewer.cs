@@ -1391,6 +1391,8 @@ public sealed class DqixTextureViewer : Form
     private bool derivingModelAssets;
     private readonly HashSet<Control> deferredLayouts = new HashSet<Control>();
     private int activeSection;
+    // Startup switches from the initial unrendered Textures placeholder to All Files.
+    private bool nativeSectionRendered;
     public readonly Dictionary<string, double> LastNavigationTimings = new Dictionary<string, double>(StringComparer.Ordinal);
     public string ActiveSection { get { return new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text" }[activeSection]; } }
     public string ActiveQuery { get { return search.Text; } }
@@ -1464,7 +1466,7 @@ public sealed class DqixTextureViewer : Form
         bool queryPending = debounce.Enabled;
         debounce.Stop();
         if (queryPending) RefreshMatches();
-        if (activeSection < 2) CaptureSection(sectionStates[activeSection]);
+        if (activeSection < 2 && nativeSectionRendered) CaptureSection(sectionStates[activeSection]);
         else
         {
             sectionStates[activeSection].Query = search.Text;
@@ -3965,6 +3967,7 @@ public sealed class DqixTextureViewer : Form
         UpdateSelection();
         if (grid.Rows.Count > 0 && nativeThumbnails.Count == 0) { grid.Rows[0].Selected = true; }
         else ClearInspector();
+        nativeSectionRendered = true;
         if (thumbnails.Count > 0) LoadSpriteThumbnails(thumbnails, version);
         if (nativeThumbnails.Count > 0) LoadNativeThumbnails(nativeThumbnails, version);
         if (browserShell != null) { if (grid.Rows.Count == 0) browserShell.SetEmpty(); else browserShell.SetReady(); }

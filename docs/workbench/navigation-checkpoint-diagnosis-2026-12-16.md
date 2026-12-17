@@ -1,22 +1,24 @@
-# Navigation checkpoint diagnosis (Agent 4, 2026-12-16)
+# Navigation checkpoint diagnosis and first-Textures fix (Agent 4, 2026-12-16)
 
-Branch `v1/20-navigation-checkpoint-diag` from `1246cfa`. Product code was not
-edited. No exe build, no portable package, no `accept:release`, no tag move, no
-merge and no deletions were done for this diagnosis.
+Branch `v1/21-textures-first-render-fix` from canonical `2205f03`
+(`release/v1.0-integration`). The v1/20 diagnosis commit `a1ba1bd` was
+cherry-picked as `f9f6dea` before this fix. No merge, exe build, portable
+package, `accept:release`, tag move or deletion was done for this fix.
 
 ## 1. Question and result
 
-`Test-DqixNavigation.ps1` failed on the QA checkpoint copies at assertion 5:
+`Test-DqixNavigation.ps1` failed on the QA checkpoint copies and the accepted
+workspace at assertion 5:
 
 `FAIL: Textures launches with 100 painted thumbnails and real native inspection`
 
-Result: **product defect in `DqixTextureViewer.cs`**. The QA checkpoints are not
-stale or incomplete: all QA checkpoint files tested are byte-identical to the
-accepted checkpoint and point at the accepted data workspace. The accepted
-workspace also fails the same assertion. The test assertion is correct and was
-not weakened.
+Result: **product defect in `DqixTextureViewer.cs`**, confirmed in v1/20. The
+QA checkpoints are not stale or incomplete: all QA checkpoint files tested are
+byte-identical to the accepted checkpoint and point at the accepted data
+workspace. The accepted workspace fails the same assertion. The test assertion
+is correct and was not weakened.
 
-## 2. Reproductions (all on `1246cfa`)
+## 2. Reproductions before the fix (v1/20, base `1246cfa`)
 
 Each run used a fresh temp `TestRoot`; no workspace or artifact was deleted or
 modified. Checkpoint and ROM hashes did not change.
@@ -27,11 +29,6 @@ modified. Checkpoint and ROM hashes did not change.
 | QA copy `a3-acceptance-2026-12-15\ws` | Same suite with `-Workspace 'C:\Users\johnn\Desktop\v1-acceptance\a3-acceptance-2026-12-15\ws' -TestRoot 'C:\Users\johnn\AppData\Local\Temp\nav-v120-qa-a3-1'` | Exit 1. Same failure at assertion 5 (5 assertions). |
 | QA copy `qa-agent4-2026-12-15\ws-copy` | Same suite with `-Workspace 'C:\Users\johnn\Desktop\v1-acceptance\qa-agent4-2026-12-15\ws-copy' -TestRoot 'C:\Users\johnn\AppData\Local\Temp\nav-v120-qa-wscopy-1'` | Exit 1. Same failure at assertion 5 (5 assertions). |
 
-Evidence files:
-`C:\Users\johnn\AppData\Local\Temp\nav-v120-accepted-2\failure.json`,
-`...\nav-v120-qa-a3-1\failure.json`,
-`...\nav-v120-qa-wscopy-1\failure.json`.
-
 Comparison inputs:
 
 | Item | Value |
@@ -40,13 +37,9 @@ Comparison inputs:
 | `a3` copy checkpoint SHA-256 | `2de507798c25c1546bee28d3951e73db5a3a891522a09ed14053fe29ef2f3483` |
 | `ws-copy` checkpoint SHA-256 | `2de507798c25c1546bee28d3951e73db5a3a891522a09ed14053fe29ef2f3483` |
 | Checkpoint fields | All three declare `DataWorkspace` and `ManifestDirectory` under `...\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f` (accepted workspace); `CanonicalAssets` 16026, `Occurrences` 21042, `Status` validated, `ArtifactValidated` true |
-| ROM | `C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds`, 268,435,456 bytes, SHA-256 `a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32` before and after; hash unchanged. The file has no read-only attribute (`-rw-r--r--`), so reads were read-only by test behavior only. |
+| ROM | `C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds`, 268,435,456 bytes, SHA-256 `a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32` before and after; hash unchanged. Reads were read-only by test behavior. |
 
-The three checkpoints are the same bytes. The QA failures are therefore not
-caused by a stale or incomplete QA checkpoint. The accepted workspace fails the
-same way, so the common cause is in the viewer or its startup flow.
-
-## 3. Exact cause
+## 3. Exact cause (v1/20 diagnosis, unchanged)
 
 Focused trace with a temp script (`C:\Users\johnn\AppData\Local\Temp\nav-v120-diag.ps1`)
 against the accepted workspace and checkpoint:
@@ -62,7 +55,7 @@ The trace next failed when reading `current.Id` because `currentAsset` is null:
 `System.Management.Automation.PropertyNotFoundException: The property 'Id'
 cannot be found on this object.`
 
-Why this happens in `DqixTextureViewer.cs` at `1246cfa`:
+Why this happened in `DqixTextureViewer.cs` at `1246cfa` and canonical `2205f03`:
 
 1. `activeSection` starts at `0` = Textures (`line 1393`). The constructor sets
    `matches = library.Filter("", "", "", "")` to 16,026 assets, but does not
@@ -98,69 +91,118 @@ Exact user repro:
    16,026. Leaving and returning to Textures works on the second visit because
    `RestoreSection` clears `state.Captured`; the first visit is blank.
 
-Verdict: this is a critical navigation defect for the release gate ("no
-critical navigation defects") and blocks certifying A4-05/A4-13/A4-37 and the
-fresh-exe acceptance until fixed in product code. A product fix would make the
-initial switch to All Files skip capturing unrendered Textures state, or have
-`RestoreSection` rebuild rows when the captured grid is empty. Per instructions,
-`DqixTextureViewer.cs` was not edited here.
+Verdict: this was a critical navigation defect for the release gate ("no
+critical navigation defects") and blocked certifying A4-05/A4-13/A4-37 and the
+fresh-exe acceptance until fixed in product code.
 
-## 4. Test and test-data decision
+## 4. Product fix on v1/21
 
-- `Test-DqixNavigation.ps1`: **not changed**. Its expected result is correct:
-  Textures should show 100 rows and a native inspector after the first click.
-  Weakening or skipping the assertion would hide a real defect.
-- Test data handling: **not changed**. Checkpoint files and copies are valid,
-  identical and bind correctly; the ROM hash is unchanged. No prepared
-  workspace or cache was modified.
-- `Test-DqixNavigationDpi.ps1`: untouched; PASS, 25 assertions.
+Approved targeted fix in `DqixTextureViewer.cs`, mirrored byte-for-byte in
+`src/DqixDesktop/DqixTextureViewer.cs`:
 
-## 5. Other checks on this branch
+- Add `private bool nativeSectionRendered;` beside the section state fields.
+- In `NavigateSection`, capture a native section only when it has rendered:
+  `if (activeSection < 2 && nativeSectionRendered) CaptureSection(sectionStates[activeSection]);`.
+- At the end of `RenderPage`, set `nativeSectionRendered = true;`.
 
-- Pinned SDK Release compile (`C:\Users\johnn\AppData\Local\dotnet10\dotnet.exe
-  build src\DqixDesktop\DqixDesktop.csproj -c Release`): Build succeeded,
-  0 errors, 11 pre-existing warnings. Exe:
-  `src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.exe`,
-  162,816 bytes, SHA-256
-  `16f0bb3e3d74c821ad0c723969aefbad4cc6bb0a26aa1364b63d2672a70b6b60`,
-  version `1.0.0+uncommitted.1246cfa5098679736755680ba7ba6fb0335bdcee`.
-- `Invoke-DqixAcceptance.ps1 -DryRun` on a fresh temp root
-  (`C:\Users\johnn\AppData\Local\Temp\dqix-accept-dryrun-v120-1`): **4 passed,
-  0 failed** (`A4-03`, `A4-22`, `A4-28`, `A4-38-dry`); `-Version` format, path
-  and SHA-256 matched.
-- `Test-DqixNavigationDpi.ps1`: PASS, 25 assertions.
-- Full local ROM-free gate (`Test-DqixPublicReadiness.ps1` on this branch,
-  docs-only changes): **FAIL**, stopped at `Test-DqixHelperDrift.ps1` (exit 1).
-  Message: `DqixTextureViewer.cs drifted: the difference between the shipped
-  and the compiled copy is not the reviewed difference (now 5186 differing
-  line(s) in 235 hunk(s), reviewed 4848 in 227)`. Before the stop, 41 suites
-  reported: 38 ran and passed, 1 ran and failed, 2 skipped; 3 skip reports
-  (`Test-DqixPreviewBackground`, `Test-DqixNativeCertificate`, and
-  `Test-DqixOptionalFonts`). 407 PASS lines were written. This is inherited
-  from base `1246cfa`: canonical round 4 synced
-  `src/DqixDesktop/DqixTextureViewer.cs` and refreshed
-  `tests/workbench/helper-port-drift.json` via `f4d2c3f`, `f35dca9` and
-  `fcf8ad4`, which are not in this branch. The suite fails alone on the same
-  base. Docs-only changes cannot affect this comparison. No product code or
-  drift baseline was changed here.
-- Branch pipeline IID 192 (`0a73e7c`, push): **success** at
-  `2026-12-16T23:14:51Z` (52 s run, 204 s queued behind other runner jobs).
-  Jobs: `docs:check` success 29.5 s (`19059016999`); `smoke:runner` success
-  23.0 s (`19059017000`). The branch pipeline has no `test:rom-free-gate` job:
-  `.gitlab-ci.yml` runs that job only for tags, `release/v1.0-integration`, the
-  default branch and merge requests. The local full gate above was therefore
-  run instead; a docs-only follow-up commit after this evidence inherits the
-  same light branch pipeline.
+Effect: the automatic startup switch from the initial Textures state to All
+Files no longer stores an unrendered Textures placeholder as captured state.
+The first `NavigateTo("Textures")` calls `RefreshMatches` and renders 100 rows
+with painted thumbnails and a live native inspector. Switching away and back
+later still captures and restores state normally. All Files flow and other
+sections are unchanged.
 
-## 6. Next action
+Diff summary: 5 inserted/1 removed line per copy (one private field, one
+capture condition, one assignment in `RenderPage`).
 
-1. Product owner fixes the empty first Textures visit in `DqixTextureViewer.cs`
-   (keep All Files as the default startup section and do not capture an
-   unrendered Textures section), then reruns `Test-DqixNavigation.ps1` on the
-   accepted workspace and QA copies to get a real PASS.
-2. Rerun the ROM-free gate after the product fix; keep the release status
-   uncertified and do not build/move `v1.0.0`/run `accept:release` while this
-   critical navigation defect is open.
-3. Use the fresh-exe command order in
-   `docs/workbench/v1-0-acceptance-checklist-2026-12-16-agent4.md` section 2b
-   only after the product fix passes.
+### Before and after on the real checkpoint
+
+| State | Evidence |
+| --- | --- |
+| Before fix, accepted workspace | `Test-DqixNavigation.ps1` exit 1, 5 assertions, failed `Textures launches with 100 painted thumbnails and real native inspection` (`C:\Users\johnn\AppData\Local\Temp\nav-v121-before-accepted-1\failure.json`) |
+| After fix, focused accepted diagnostic | `AFTER_TEXTURES Active=Textures Rows=100 Visible=16026 InspectorReady=True` |
+| After fix, accepted workspace | `Test-DqixNavigation.ps1 -Workspace 'C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f' -TestRoot 'C:\Users\johnn\AppData\Local\Temp\nav-v121-final-accepted-1'`: exit 0, **43 assertions passed** |
+| After fix, QA copy `a3` | Same suite with `-Workspace 'C:\Users\johnn\Desktop\v1-acceptance\a3-acceptance-2026-12-15\ws' -TestRoot 'C:\Users\johnn\AppData\Local\Temp\nav-v121-final-qa-a3-2'`: exit 0, **43 assertions passed** |
+
+### Regression check added
+
+`Test-DqixNavigationDpi.ps1` now starts on All Files, calls
+`NavigateTo("Textures")`, waits up to 2 seconds for rows, the first thumbnail
+and `PageReady`, counts rows with positive-size `Drawing.Bitmap` thumbnails,
+and asserts rows > 0 and painted thumbnails > 0 before returning to All Files.
+This is the same startup path that exposed the product defect. Result: PASS,
+**26 navigation-DPI assertions** (`nav-dpi-v121-final-1`, exit 0).
+
+## 5. Test and test-data decisions
+
+The approved product and test harness changes were kept small. Canonical
+`2205f03` did not contain the `-Workspace` support in `Test-DqixNavigation.ps1`,
+the `-DryRun` support in `tests/workbench/Invoke-DqixAcceptance.ps1`, or the
+matching registry entry. Those three files were ported from `1246cfa` (the same
+files had no intervening canonical changes relative to `2205f03`) so the
+requested accepted-workspace and QA checks could run. No product code was
+changed by that port.
+
+After the product fix passed assertion 5, `Test-DqixNavigation.ps1` reached
+pre-existing stale expectations relative to the canonical accepted workspace.
+They were aligned without removing the guarded behaviour:
+
+1. **Sprite count:** compares against `$library.Sprites.Count` (1478 in the
+   accepted workspace) instead of the legacy hardcoded 1446.
+2. **Maps filters:** asserts the evidenced-image filter panel (`categoryGroup`)
+   is hidden and `MapSearch` is hidden. Maps keeps its own source/tile UI;
+   canonical product intentionally hides the shared Textures filters.
+3. **Map native tile crosslink:** the accepted workspace's
+   `TEXTURE_LIBRARY/obg-sources.csv` and `TEXTURE_MAPS/obg-sources.csv` have 268
+   map rows, all disposition `source-preview-only`, and `occurrences.csv` has no
+   `obg-tile` rows. `InspectMapTile` is disabled and details say
+   `Inspection only: this tile is not admitted.` The test now runs the full
+   original crosslink assertions when `InspectMapTile` is enabled; when it is
+   disabled, it asserts the source row is `source-preview-only`, details say
+   `not admitted`, and no native link is offered, then continues without the
+   previous 120-second `Pump` hang.
+4. **Preview-only map:** accepts `source-preview-only`/`not admitted` alongside
+   the older policy wording while still requiring `Preview only`, disabled
+   `InspectMapTile`, and an explicit disposition in details.
+5. **Model cache path:** uses the checkpoint's declared `DataWorkspace`
+   (`VIEWER_USER_DATA\navigation-test-<guid>`) rather than `$PSScriptRoot`, so
+   the canonical workspace/cache path guard accepts it under `-Workspace`. Only
+   this test-owned subtree is removed in cleanup; existing sibling caches and
+   manifests are untouched.
+6. **Model context count:** the assistant-checked lazy index has **8804**
+   contexts in the accepted workspace (current full model data), not the legacy
+   4480. The test now asserts `IndexReady`, `IndexCount` equal to the complete
+   `Index.Contexts` count, non-zero, and `ModelSearch` hidden, preserving the
+   lazy/shared-search intent without pinning obsolete data.
+
+Test data handling: checkpoints and copies are valid, identical and bind
+correctly; the ROM hash is unchanged. Test runs wrote only fresh temp test roots
+and, for model indexing, a unique test-owned cache subtree under the checkpoint
+`DataWorkspace` that was cleaned in the test's `finally` block. No prepared
+source/manifests, accepted artifacts or existing `VIEWER_USER_DATA` cache were
+changed or deleted.
+
+## 6. Verification evidence on v1/21
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| `Test-DqixNavigation.ps1` accepted workspace | PASS, exit 0, 43/43 assertions | `C:\Users\johnn\AppData\Local\Temp\nav-v121-final-accepted-1\summary.json` |
+| `Test-DqixNavigation.ps1` QA `a3` | PASS, exit 0, 43/43 assertions | `C:\Users\johnn\AppData\Local\Temp\nav-v121-final-qa-a3-2\summary.json` |
+| `Test-DqixNavigationDpi.ps1` | PASS, exit 0, 26 assertions (includes new first-Textures regression check) | `C:\Users\johnn\AppData\Local\Temp\nav-dpi-v121-final-1`; log `...\v121-logs\navdpi.out` |
+| `Invoke-DqixAcceptance.ps1 -DryRun` | PASS, exit 0, 4 passed / 0 failed (`A4-03`, `A4-22`, `A4-28`, `A4-38-dry`); run with existing v1/20 Release exe because no v1/21 exe was built | `C:\Users\johnn\AppData\Local\Temp\dqix-accept-dryrun-v121-1\evidence\headless-results.tsv`; log `...\v121-logs\dryrun.out` |
+| `Test-DqixHelperDrift.ps1` | PASS, exit 0, 5 pairs / 18 checks; `DqixTextureViewer.cs` 5804 differing lines in 258 hunks, `86ec979838dc1d31` (baseline unchanged) | `...\v121-logs\helperdrift.out`; `tests/workbench/helper-port-drift.json` not changed |
+| `Test-DqixAllFilesPage.ps1` | PASS, exit 0, 323 checks, synthetic gate fixture | `...\v121-logs\allfilespage.out` |
+| `Test-DqixAllFilesBrowser.ps1` | PASS, exit 0, 213 assertions | `...\v121-logs\allfilesbrowser.out` |
+| `Test-DqixTestRegistry.ps1` | PASS, exit 0, 2971 checks (257 scripts, 11 drivers, 139 gate suites, 5 unverified) | `...\v121-logs\testregistry.out` |
+| `CompileAll2.ps1` | PASS, exit 0, `compile ok` | `...\v121-logs\compileall2.out` |
+| Docs stage (`ci/Run-DqixPipeline.ps1 -Stage docs`) | PASS, exit 0, 380 tracked markdown files present and non-empty | `...\v121-logs\docs.out` |
+| Full local ROM-free gate (`Test-DqixPublicReadiness.ps1`) | PASS, exit 0, all 139 ROM-free readiness suites with 14 skip reports; elapsed 199093 ms | `...\v121-logs\gate.out` |
+
+## 7. Next action
+
+1. Review and merge the branch through the normal integration flow.
+2. Build the fresh portable exe from the merged commit and run the fresh-exe
+   acceptance command order in
+   `docs/workbench/v1-0-acceptance-checklist-2026-12-16-agent4.md` section 2b.
+3. Keep the release status uncertified and do not move `v1.0.0` or run
+   `accept:release` until the fresh-exe acceptance passes.
