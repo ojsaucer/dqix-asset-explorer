@@ -2048,3 +2048,812 @@ public sealed class DqixBattleActionPreviewPanel : System.Windows.Forms.UserCont
         return missing;
     }
 }
+
+// Preview reader for the 303 census data-table (NAT) rows. Each proved layout is checked against
+// the whole member bytes; unproved layouts keep a named refusal. All numbers are read little endian.
+// The bytes passed here are the decoded member bytes (DqixArchiveView already decodes GPC2); no
+// wrapper decompression is attempted because actdamage_a starts with 0x11 as its count.
+public sealed class DqixNatPreview
+{
+    public string Status = "refused";
+    public string Reason = "";
+    public string SourceName = "";
+    public string SourceSHA256 = "";
+    public string Family = "";
+    public string Layout = "";
+    public string Note = "";
+    public int StoredLength;
+    public int DecodedLength;
+    public int Records;
+    public readonly List<string> Columns = new List<string>();
+    public readonly List<int> ColumnWidths = new List<int>();
+    public readonly List<string[]> Rows = new List<string[]>();
+
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+    static readonly int FirstItemId = 0x2F8A, LastItemId = 0x5712;
+
+    public int RowCount { get { return Rows.Count; } }
+
+    public string Describe()
+    {
+        if (Status != "ok") return "Data table refused: " + Reason;
+        string text = "NAT " + Family + " (" + Layout + "): " + Rows.Count + " row(s), " + Columns.Count + " column(s).";
+        if (!String.IsNullOrEmpty(Note)) text += " " + Note;
+        return text;
+    }
+
+    public static DqixNatPreview Refuse(string name, string reason)
+    {
+        DqixNatPreview preview = new DqixNatPreview();
+        preview.SourceName = name ?? String.Empty;
+        preview.Status = "refused";
+        preview.Reason = reason ?? "refused";
+        return preview;
+    }
+
+    static void Need(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
+    static int U16(byte[] b, int p)
+    {
+        Need(p >= 0 && p <= b.Length - 2, "u16 field outside the member at " + p);
+        return b[p] | (b[p + 1] << 8);
+    }
+    static uint U32(byte[] b, int p)
+    {
+        Need(p >= 0 && p <= b.Length - 4, "u32 field outside the member at " + p);
+        return (uint)(b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24));
+    }
+    static string Nul(byte[] b, int at)
+    {
+        if (at < 0 || at >= b.Length) return null;
+        int end = at;
+        while (end < b.Length && b[end] != 0) end++;
+        if (end >= b.Length) return null;
+        return Encoding.UTF8.GetString(b, at, end - at);
+    }
+    static string NulAt(byte[] b, int at, out int end)
+    {
+        end = -1;
+        if (at < 0 || at >= b.Length) return null;
+        int e = at;
+        while (e < b.Length && b[e] != 0) e++;
+        if (e >= b.Length) return null;
+        end = e;
+        return Encoding.UTF8.GetString(b, at, e - at);
+    }
+    static bool MostlyText(string s)
+    {
+        if (String.IsNullOrEmpty(s)) return true;
+        int ok = 0;
+        foreach (char c in s)
+            if (c == '\n' || c == '\r' || c == '\t' || (c >= 0x20 && c != 0x7F)) ok++;
+        return ok * 10 >= s.Length * 9;
+    }
+    static string Hex(byte[] b, int at, int length)
+    {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < length && at + i < b.Length; i++) sb.Append(b[at + i].ToString("X2", Inv));
+        return sb.ToString();
+    }
+    static string HexWord(uint v) { return "0x" + v.ToString("X8", Inv); }
+    static string IntStr(int v) { return v.ToString(Inv); }
+    static string UIntStr(uint v) { return v.ToString(Inv); }
+
+    void SetColumns(string[] names, int[] widths)
+    {
+        Columns.Clear(); ColumnWidths.Clear();
+        for (int i = 0; i < names.Length; i++)
+        {
+            Columns.Add(names[i]);
+            ColumnWidths.Add(widths != null && i < widths.Length ? widths[i] : 120);
+        }
+    }
+
+    void AddRow(params string[] values)
+    {
+        string[] row = new string[Columns.Count];
+        for (int i = 0; i < row.Length; i++) row[i] = i < values.Length && values[i] != null ? values[i] : "";
+        Rows.Add(row);
+    }
+
+    static string FamilyOf(string name)
+    {
+        string s = name ?? String.Empty;
+        int bang = s.LastIndexOf('!'); if (bang >= 0) s = s.Substring(bang + 1);
+        int slash = s.LastIndexOf('/'); if (slash >= 0) s = s.Substring(slash + 1);
+        int dot = s.LastIndexOf('.'); if (dot > 0) s = s.Substring(0, dot);
+        string[] langs = new string[] { "en", "fr", "de", "it", "es" };
+        foreach (string lang in langs)
+        {
+            if (s.Length > 3 && s.EndsWith("_" + lang, StringComparison.OrdinalIgnoreCase))
+            { s = s.Substring(0, s.Length - 3); break; }
+        }
+        if (s.Length > 4 && s.StartsWith("bstr", StringComparison.Ordinal))
+        {
+            bool digits = true;
+            for (int i = 4; i < s.Length; i++) if (!Char.IsDigit(s[i])) { digits = false; break; }
+            if (digits) return "bstr";
+        }
+        return s;
+    }
+
+    static int BstrNumber(string name)
+    {
+        string s = name ?? String.Empty;
+        int bang = s.LastIndexOf('!'); if (bang >= 0) s = s.Substring(bang + 1);
+        int slash = s.LastIndexOf('/'); if (slash >= 0) s = s.Substring(slash + 1);
+        if (!s.StartsWith("bstr", StringComparison.Ordinal)) return -1;
+        int at = 4, value = 0; bool any = false;
+        while (at < s.Length && Char.IsDigit(s[at])) { value = value * 10 + (s[at] - '0'); any = true; at++; }
+        return any ? value : -1;
+    }
+
+    public static DqixNatPreview Read(byte[] storedBytes, string name)
+    {
+        DqixNatPreview preview = new DqixNatPreview();
+        preview.SourceName = name ?? String.Empty;
+        try
+        {
+            if (storedBytes == null) throw new InvalidDataException("data table bytes are missing");
+            preview.StoredLength = storedBytes.Length;
+            preview.DecodedLength = storedBytes.Length;
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+                preview.SourceSHA256 = BitConverter.ToString(sha.ComputeHash(storedBytes)).Replace("-", "").ToLowerInvariant();
+            preview.Family = FamilyOf(preview.SourceName);
+            if (storedBytes.Length < 4) throw new InvalidDataException("member is shorter than 4 bytes");
+            switch (preview.Family)
+            {
+                case "bstr": preview.ParseBstr(storedBytes); break;
+                case "ttlname0": case "ttlname1": case "actmsg": case "actexp": case "itm_mob":
+                case "article": case "strbtl": case "qtutomsg": case "res": case "item_fn_div":
+                    preview.ParseStringBank(storedBytes); break;
+                case "itemexpl": preview.ParseItemExpl(storedBytes); break;
+                case "itemname": preview.ParseItemNames(storedBytes); break;
+                case "itemdt_w": case "itemdt_s": case "itemdt_b": case "itemdt_u":
+                case "itemdt_h": case "itemdt_a": case "itemdt_l": case "itemdt_d":
+                    preview.ParseItemEquipment(storedBytes); break;
+                case "itemdt_t": preview.ParseItemTools(storedBytes); break;
+                case "mon_data": preview.ParseMonData(storedBytes); break;
+                case "mon_list": preview.ParseMonList(storedBytes); break;
+                case "mon_btldata": preview.ParseMonBattle(storedBytes); break;
+                case "actdt_a": preview.ParseStride(storedBytes, 60); break;
+                case "actdt_b": preview.ParseStride(storedBytes, 60); break;
+                case "mon_trv1": preview.ParseStride(storedBytes, 8); break;
+                case "mon_trv2": preview.ParseStride(storedBytes, 8); break;
+                case "skl_art": preview.ParseStride(storedBytes, 16); break;
+                case "strstd": preview.ParseStride(storedBytes, 8); break;
+                case "tv": preview.ParseStride(storedBytes, 32); break;
+                case "expadj": preview.ParseStride(storedBytes, 4); break;
+                case "actdamage_a": preview.ParseStride(storedBytes, 8); break;
+                case "actdamage_b": preview.ParseStride(storedBytes, 8); break;
+                case "actname": preview.ParseStride(storedBytes, 8); break;
+                case "itembtlprm": preview.ParseStride(storedBytes, 44); break;
+                case "mon_moddata": preview.ParseStride(storedBytes, 64); break;
+                case "item_tmn": preview.ParseItemTmn(storedBytes); break;
+                case "itemplace2": preview.ParseItemSide(storedBytes, false); break;
+                case "itemdrop2": preview.ParseItemSide(storedBytes, true); break;
+                case "itemdt":
+                    throw new InvalidDataException("combined itemdt layout not proved: head low12=1423; 32-byte stride and id at slot+4 measured only; no record count or field map is proved");
+                case "itemdt_def":
+                    throw new InvalidDataException("itemdt_def layout raw: 64N+100 closes (N=245, 15,780 B) but the words at +4 are not item ids and no field map is proved");
+                case "enchab":
+                    throw new InvalidDataException("head count/text-size split does not apply and no stride 2..64 closes (7,105-7,339 B; refused-families-2026-12-11)");
+                case "mons_info2":
+                    throw new InvalidDataException("head count/text-size split does not apply; text starts 32,301 of 32,588 B (refused-families-2026-12-11)");
+                case "verinfo":
+                    throw new InvalidDataException("head count 27/text size 0 does not close at stride 2..64; text starts 164, count 20 vs 10 not proved");
+                default:
+                    throw new InvalidDataException("no NAT reader for family '" + preview.Family + "'");
+            }
+            preview.Status = "ok";
+        }
+        catch (Exception error)
+        {
+            preview.Status = "refused";
+            preview.Reason = error.Message;
+            preview.Rows.Clear();
+            preview.Columns.Clear();
+            preview.ColumnWidths.Clear();
+            preview.Records = 0;
+        }
+        return preview;
+    }
+
+    void ParseBstr(byte[] b)
+    {
+        Need(b.Length >= 16, "bstr: shorter than the 16-byte member");
+        uint id = U32(b, 4);
+        Need(id > 0, "bstr: id at +0x04 is zero");
+        Need(U32(b, 8) == 0, "bstr: word at +0x08 is not zero");
+        int named = BstrNumber(SourceName);
+        if (named >= 0) Need(named == (int)id, "bstr: member number " + named + " does not match head id " + id);
+        int end = -1;
+        string text = NulAt(b, 12, out end);
+        Need(text != null, "bstr: text at +0x0C is not NUL-terminated");
+        Need(text.Length > 0, "bstr: text is empty");
+        for (int i = end + 1; i < b.Length; i++) Need(b[i] == 0, "bstr: bytes after the text are not zero padding");
+        SetColumns(new string[] { "bstr_number", "raw_u16_0", "raw_u16_2", "text" }, new int[] { 96, 90, 90, 760 });
+        AddRow(UIntStr(id), IntStr(U16(b, 0)), IntStr(U16(b, 2)), text);
+        Records = 1;
+        Layout = "bstr text (12-byte head, one NUL-terminated text)";
+        Note = "head words at +0x00 and +0x02 stay raw; text and markup stay as stored.";
+    }
+
+    void ParseStringBank(byte[] b)
+    {
+        Need(b.Length >= 24, "string bank: shorter than 24 bytes");
+        uint head = U32(b, 0);
+        int headCount = (int)(head & 0xFFF);
+        Need(headCount >= 1 && headCount <= 3000, "string bank: head count " + headCount + " is not plausible");
+        int foundK = 0, textBase = 0, lastEnd = -1;
+        List<uint> ids = null, offsets = null;
+        List<string> texts = null;
+        for (int k = Math.Max(1, headCount - 2); k <= headCount + 2; k++)
+        {
+            int tb = 12 + 8 * k;
+            if (tb >= b.Length) continue;
+            List<uint> cids = new List<uint>();
+            List<uint> coffs = new List<uint>();
+            List<string> ctexts = new List<string>();
+            bool ok = true; int last = -1;
+            for (int j = 0; j < k && ok; j++)
+            {
+                int at = 12 + 8 * j;
+                uint entryId = U32(b, at), off = U32(b, at + 4);
+                long pos = (long)tb + off;
+                if (pos >= b.Length) { ok = false; break; }
+                int ipos = (int)pos;
+                if (ipos != tb && b[ipos - 1] != 0 && b[ipos - 1] != 0xFF) { ok = false; break; }
+                int entryEnd = -1;
+                string text = NulAt(b, ipos, out entryEnd);
+                if (text == null) { ok = false; break; }
+                if (text.Length > 0 && !MostlyText(text)) { ok = false; break; }
+                cids.Add(entryId); coffs.Add(off); ctexts.Add(text); last = entryEnd;
+            }
+            if (ok && last + 1 >= b.Length - 64)
+            {
+                foundK = k; textBase = tb; ids = cids; offsets = coffs; texts = ctexts; lastEnd = last;
+                break;
+            }
+        }
+        Need(foundK > 0, "string bank: no id/offset table closes; head count " + headCount + " at the low 12 bits");
+        HashSet<int> referenced = new HashSet<int>();
+        for (int j = 0; j < foundK; j++) referenced.Add((int)offsets[j]);
+        int unindexed = 0;
+        int cursor = textBase;
+        while (cursor < b.Length)
+        {
+            int entryEnd = -1;
+            string text = NulAt(b, cursor, out entryEnd);
+            if (text == null) break;
+            if (text.Length > 0 && !referenced.Contains(cursor - textBase)) unindexed++;
+            cursor = entryEnd + 1;
+        }
+        SetColumns(new string[] { "index", "id", "offset", "text" }, new int[] { 56, 96, 96, 720 });
+        for (int j = 0; j < foundK; j++)
+            AddRow(IntStr(j), UIntStr(ids[j]), UIntStr(offsets[j]), texts[j]);
+        Records = Rows.Count;
+        Layout = "id/offset string bank (12-byte head, 8-byte id/offset entries)";
+        Note = "head count " + headCount + " (low 12 bits) gives " + foundK + " entries; text base " + textBase
+            + " = 12 + 8 x " + foundK + "; raw words at +4/+8 stay raw; " + unindexed + " unindexed string(s) in the text block are not rows.";
+    }
+
+    void ParseItemExpl(byte[] b)
+    {
+        uint head = U32(b, 0);
+        int count = (int)(head & 0xFFF);
+        long textBase = 4L + 8L * count;
+        Need(count > 0 && textBase <= b.Length, "itemexpl: count " + count + " does not fit the member");
+        SetColumns(new string[] { "index", "item_id", "text_offset", "text" }, new int[] { 56, 96, 100, 740 });
+        for (int i = 0; i < count; i++)
+        {
+            int at = 4 + 8 * i;
+            uint id = U32(b, at), off = U32(b, at + 4);
+            Need(id >= FirstItemId && id <= LastItemId, "itemexpl: item id " + id + " at record " + i + " is outside 0x2F8A..0x5712");
+            long pos = textBase + off;
+            Need(pos < b.Length, "itemexpl: text offset at record " + i + " is outside the text area");
+            string text = Nul(b, (int)pos);
+            Need(text != null, "itemexpl: text at record " + i + " is not NUL-terminated");
+            AddRow(IntStr(i), UIntStr(id), UIntStr(off), text);
+        }
+        Records = Rows.Count;
+        Layout = "itemexpl (8-byte item-id/text-offset entries + text area)";
+        Note = "head high bits raw; text base 4 + 8 x count = " + textBase + "; markup kept as stored.";
+    }
+
+    void ParseItemNames(byte[] b)
+    {
+        Need(b.Length >= 20, "itemname: shorter than 20 bytes");
+        HashSet<int> seen = new HashSet<int>();
+        int walked = 0;
+        while (4 + 16 * (walked + 1) <= b.Length)
+        {
+            int id = U16(b, 4 + 16 * walked + 0x0C);
+            if (id < FirstItemId || id > LastItemId) break;
+            if (!seen.Add(id)) break;
+            walked++;
+            if (walked > 4096) break;
+        }
+        int stringBase = 4 + 16 * walked;
+        Need(walked > 0 && stringBase <= b.Length, "itemname: id walk found " + walked + " records");
+        int at = stringBase, names = 0;
+        while (at < b.Length)
+        {
+            int end = at;
+            while (end < b.Length && b[end] != 0) end++;
+            Need(end < b.Length, "itemname: string tail is not NUL-terminated");
+            if (end > at) names++;
+            at = end + 1;
+        }
+        Need(at == b.Length, "itemname: string tail does not end on the member end");
+        Need(names >= walked, "itemname: tail holds " + names + " names for " + walked + " records");
+        SetColumns(new string[] { "record_index", "item_id", "name", "plural", "name_offset", "plural_offset", "raw_u16_08", "raw_u16_0A", "raw_u16_0E" },
+            new int[] { 72, 80, 220, 220, 90, 90, 80, 80, 80 });
+        for (int i = 0; i < walked; i++)
+        {
+            int rec = 4 + 16 * i;
+            uint nameOff = U32(b, rec), pluralOff = U32(b, rec + 4);
+            long nameAt = (long)stringBase + nameOff, pluralAt = (long)stringBase + pluralOff;
+            Need(nameAt < b.Length, "itemname: name offset at record " + i + " is outside the member");
+            Need(pluralAt < b.Length, "itemname: plural offset at record " + i + " is outside the member");
+            string name = Nul(b, (int)nameAt), plural = Nul(b, (int)pluralAt);
+            Need(name != null && plural != null, "itemname: record " + i + " has a name that is not NUL-terminated");
+            AddRow(IntStr(i), IntStr(U16(b, rec + 0x0C)), name, plural, UIntStr(nameOff), UIntStr(pluralOff),
+                IntStr(U16(b, rec + 8)), IntStr(U16(b, rec + 0x0A)), IntStr(U16(b, rec + 0x0E)));
+        }
+        Records = Rows.Count;
+        Layout = "itemname (16-byte records, name/plural tail)";
+        Note = "id walk found " + walked + " ids in 0x2F8A..0x5712; head count is proved only for English and stays raw elsewhere; string base " + stringBase + "; names, plurals and markup stay as stored; grammar words raw.";
+    }
+
+    List<string> ReadNameBlock(byte[] b, int at, int length, string label)
+    {
+        Need(at >= 0 && length >= 0 && (long)at + length <= b.Length, label + ": names block is outside the member");
+        List<string> names = new List<string>();
+        int end = at + length, cursor = at;
+        while (cursor < end)
+        {
+            int e = cursor;
+            while (e < end && b[e] != 0) e++;
+            Need(e < end, label + ": name at " + cursor + " is not NUL-terminated inside the block");
+            names.Add(Encoding.UTF8.GetString(b, cursor, e - cursor).Replace("<1>", "'"));
+            cursor = e + 1;
+        }
+        return names;
+    }
+
+    void ParseItemEquipment(byte[] b)
+    {
+        Need(b.Length >= 32, "equipment: shorter than the 32-byte head");
+        int n = (int)(U32(b, 0) & 0xFFF);
+        int namesLength = (int)U32(b, 8);
+        long namesAt = 64L * n + 100;
+        Need(n > 0 && namesAt + namesLength == b.Length, "equipment: 64N+100+L does not equal the member length (N=" + n + ", L=" + namesLength + ", len=" + b.Length + ")");
+        List<string> names = ReadNameBlock(b, (int)namesAt, namesLength, "equipment names block");
+        Need(names.Count == n, "equipment names block holds " + names.Count + " names for " + n + " entries: 64N+100+L closes, but names are not applied");
+        SetColumns(new string[] { "entry_index", "name", "attack", "defence", "block_tenth_pct", "evasion_tenth_pct", "critical_tenth_pct", "deftness", "agility", "magical_might", "weapon_kind", "vocations_mask", "coup_bonus", "male_allowed", "female_allowed", "raw_u32_0", "raw_u32_4", "raw_u32_8", "raw_u32_C", "raw_u32_10" },
+            new int[] { 72, 220, 60, 60, 90, 90, 90, 60, 60, 80, 80, 90, 70, 72, 72, 90, 90, 90, 90, 90 });
+        for (int k = 0; k < n; k++)
+        {
+            int at = 32 * n + 32 * k;
+            uint w0 = U32(b, at), w1 = U32(b, at + 4), w2 = U32(b, at + 8), w3 = U32(b, at + 12);
+            uint w4 = U32(b, at + 16), w5 = U32(b, at + 20), w6 = U32(b, at + 24), w7 = U32(b, at + 28);
+            int attack = (int)(w5 & 0x3FF), defence = (int)((w5 >> 10) & 0x3FF);
+            int block = (int)(w6 & 0x3FF), evasion = (int)((w6 >> 10) & 0x3FF), critical = (int)((w6 >> 20) & 0x3FF);
+            int deftness = (int)(w7 & 0x3FF), agility = (int)((w7 >> 10) & 0x3FF), might = (int)((w7 >> 20) & 0x3FF);
+            int weaponKind = (int)((w3 >> 7) & 0xF);
+            int vocations = (int)(w4 & 0xFFF), coup = (int)((w4 >> 20) & 0x7F);
+            string male = (w4 & (1u << 27)) != 0 ? "1" : "0";
+            string female = (w4 & (1u << 28)) != 0 ? "1" : "0";
+            AddRow(IntStr(k), names[k], IntStr(attack), IntStr(defence), IntStr(block), IntStr(evasion), IntStr(critical),
+                IntStr(deftness), IntStr(agility), IntStr(might), IntStr(weaponKind), IntStr(vocations), IntStr(coup),
+                male, female, HexWord(w0), HexWord(w1), HexWord(w2), HexWord(w3), HexWord(w4));
+        }
+        Records = Rows.Count;
+        Layout = "equipment stats table (64N + 100 + L == len)";
+        Note = "entry_index matches name order; attack, defence and block chance are proved; evasion, critical, deftness, agility, magical might, weapon kind, vocations, coup and sex flags follow the published map and are inferred; raw words stay raw.";
+    }
+
+    void ParseItemTools(byte[] b)
+    {
+        Need(b.Length >= 32, "itemdt_t: shorter than the 32-byte head");
+        int n = (int)(U32(b, 0) & 0xFFF);
+        int namesLength = (int)U32(b, 8);
+        long namesAt = 32L * n + 100;
+        Need(n > 0 && namesAt + namesLength == b.Length, "itemdt_t: 32N+100+L does not equal the member length (N=" + n + ", L=" + namesLength + ", len=" + b.Length + ")");
+        long recordsEnd = 32L + 32L * n;
+        Need(recordsEnd <= namesAt, "itemdt_t: records run into the names area");
+        List<string> names = ReadNameBlock(b, (int)namesAt, namesLength, "itemdt_t names block");
+        Need(names.Count == n, "itemdt_t names block holds " + names.Count + " names for " + n + " records");
+        SetColumns(new string[] { "record_index", "item_id", "price_word", "price_code", "raw_u16_00", "raw_u16_02", "raw_u16_0A", "raw_u32_0C", "raw_u32_10", "raw_u32_14", "raw_u32_18", "raw_u32_1C" },
+            new int[] { 72, 80, 80, 80, 80, 80, 80, 90, 90, 90, 90, 90 });
+        for (int i = 0; i < n; i++)
+        {
+            int at = 32 + 32 * i;
+            int itemId = U16(b, at + 4);
+            Need(itemId >= FirstItemId && itemId <= LastItemId, "itemdt_t: item id " + itemId + " at record " + i + " is outside 0x2F8A..0x5712");
+            AddRow(IntStr(i), IntStr(itemId), IntStr(U16(b, at + 6)), IntStr(U16(b, at + 8)),
+                IntStr(U16(b, at)), IntStr(U16(b, at + 2)), IntStr(U16(b, at + 0x0A)),
+                HexWord(U32(b, at + 0x0C)), HexWord(U32(b, at + 0x10)), HexWord(U32(b, at + 0x14)),
+                HexWord(U32(b, at + 0x18)), HexWord(U32(b, at + 0x1C)));
+        }
+        Records = Rows.Count;
+        Layout = "itemdt_t tools (N x 32-byte records, 68-byte gap, names block)";
+        Note = "item id at +4, price word at +6 and price code at +8 are proved; other fields raw; names block holds " + names.Count + " names, but record-to-name order is not proved, so names are not joined.";
+    }
+
+    void ParseMonData(byte[] b)
+    {
+        uint head = U32(b, 0);
+        int count = (int)(head & 0xFFF), stringBytes = (int)(head >> 12);
+        Need(count > 0 && count <= 4096, "mon_data: count " + count + " is not bounded");
+        long stringsStart = 4L + 28L * count;
+        Need(stringsStart + stringBytes == b.Length, "mon_data: 4 + count x 28 + string bytes does not equal the member length");
+        SetColumns(new string[] { "record_index", "internal_number", "bestiary_number", "name", "plural", "code", "level", "family_raw", "fall_off_raw", "metal", "body_radius_raw", "body_height_raw", "battle_size_raw", "name_grammar_raw" },
+            new int[] { 72, 90, 90, 220, 240, 80, 56, 72, 72, 56, 92, 92, 92, 100 });
+        for (int i = 0; i < count; i++)
+        {
+            int at = 4 + 28 * i;
+            long nameAt = stringsStart + U32(b, at), codeAt = stringsStart + U32(b, at + 4), pluralAt = stringsStart + U32(b, at + 0x14);
+            Need(nameAt < b.Length && codeAt < b.Length && pluralAt < b.Length, "mon_data: string offset at record " + i + " is outside the member");
+            string name = Nul(b, (int)nameAt), code = Nul(b, (int)codeAt), plural = Nul(b, (int)pluralAt);
+            Need(name != null && code != null && plural != null, "mon_data: record " + i + " has a string that is not NUL-terminated");
+            int flags = U16(b, at + 0x0A);
+            AddRow(IntStr(i), IntStr(U16(b, at + 8)), IntStr(U16(b, at + 0x10)), name, plural, code,
+                IntStr(flags & 0x7F), IntStr((flags >> 7) & 0x0F), IntStr((flags >> 11) & 1), IntStr((flags >> 12) & 1),
+                IntStr((short)U16(b, at + 0x0C)), IntStr((short)U16(b, at + 0x0E)), IntStr((short)U16(b, at + 0x12)), HexWord(U32(b, at + 0x18)));
+        }
+        Records = Rows.Count;
+        Layout = "mon_data (28-byte records + string block)";
+        Note = "name, code, plural, internal record number, level, metal and bestiary number are proved; family, fall-off, body radius/height, battle size and name grammar stay raw.";
+    }
+
+    void ParseMonList(byte[] b)
+    {
+        uint head = U32(b, 0);
+        int count = (int)(head & 0xFFF), stringBytes = (int)(head >> 12);
+        Need(count > 0 && count <= 4096, "mon_list: count " + count + " is not bounded");
+        long stringsStart = 4L + 32L * count;
+        Need(stringsStart + stringBytes == b.Length, "mon_list: 4 + count x 32 + string bytes does not equal the member length");
+        SetColumns(new string[] { "record_index", "bestiary_number", "name", "code" }, new int[] { 72, 100, 300, 100 });
+        for (int i = 0; i < count; i++)
+        {
+            int at = 4 + 32 * i;
+            long codeAt = stringsStart + U32(b, at + 4), nameAt = stringsStart + U32(b, at + 8);
+            Need(codeAt < b.Length && nameAt < b.Length, "mon_list: string offset at record " + i + " is outside the member");
+            string code = Nul(b, (int)codeAt), name = Nul(b, (int)nameAt);
+            Need(code != null && name != null, "mon_list: record " + i + " has a string that is not NUL-terminated");
+            AddRow(IntStr(i), IntStr(U16(b, at + 0x0C)), name, code);
+        }
+        Records = Rows.Count;
+        Layout = "mon_list (32-byte records + string block)";
+        Note = "name and code offsets and the bestiary number at +0x0C are proved; fields at +0x00, +0x0E and +0x10..+0x1F stay raw.";
+    }
+
+    void ParseMonBattle(byte[] b)
+    {
+        uint count = U32(b, 0);
+        Need(count > 0 && count <= 4096, "mon_btldata: count " + count + " is not bounded");
+        long expected = 4L + 132L * (long)count;
+        Need(expected == b.Length, "mon_btldata: 4 + count x 132 does not equal the member length (" + expected + " vs " + b.Length + ")");
+        int n = (int)count, bit15 = 0;
+        SetColumns(new string[] { "record_index", "monster_number", "drop_chance_step_1", "drop_chance_step_2", "drop_item_1", "drop_item_2", "experience", "gold", "max_hp", "max_mp", "attack", "defence", "agility", "resistances_21_raw" },
+            new int[] { 72, 92, 90, 90, 80, 80, 90, 64, 72, 72, 72, 72, 72, 400 });
+        for (int i = 0; i < n; i++)
+        {
+            int at = 4 + 132 * i;
+            int rawNumber = U16(b, at);
+            if ((rawNumber & 0x8000) != 0) bit15++;
+            int number = rawNumber & 0x7FFF;
+            StringBuilder res = new StringBuilder();
+            for (int r = 0; r < 21; r++)
+            {
+                if (r > 0) res.Append(' ');
+                res.Append(b[at + 0x6C + r].ToString(Inv));
+            }
+            AddRow(IntStr(i), IntStr(number), IntStr(b[at + 2]), IntStr(b[at + 3]), IntStr(U16(b, at + 4)), IntStr(U16(b, at + 6)),
+                UIntStr(U32(b, at + 8)), IntStr(U16(b, at + 0x0C)), IntStr(U16(b, at + 0x5C)), IntStr(U16(b, at + 0x5E)),
+                IntStr(U16(b, at + 0x60)), IntStr(U16(b, at + 0x62)), IntStr(U16(b, at + 0x64)), res.ToString());
+        }
+        Records = Rows.Count;
+        Layout = "mon_btldata (u32 count + 132-byte records)";
+        Note = "monster number is the low 15 bits (bit 15 is set on " + bit15 + " of " + n + " rows); drop steps are raw steps 0..7; resistance bytes are 21 raw values; all other fields stay raw.";
+    }
+
+    void ParseStride(byte[] b, int stride)
+    {
+        Need(b.Length >= 4, "stride " + stride + ": member shorter than the head");
+        uint head = U32(b, 0);
+        int count = (int)(head & 0xFFF), textSize = (int)(head >> 12);
+        long recordEnd = 4L + (long)count * stride;
+        Need(count > 0 && recordEnd + textSize == b.Length, "stride " + stride + ": 4 + count x " + stride + " + textSize does not equal the member length (count " + count + ", text " + textSize + ", len " + b.Length + ")");
+        int at = (int)recordEnd;
+        while (at < b.Length)
+        {
+            int end = at;
+            while (end < b.Length && b[end] != 0) end++;
+            Need(end < b.Length, "stride " + stride + ": text area is not NUL-terminated");
+            at = end + 1;
+        }
+        Need(at == b.Length, "stride " + stride + ": text area does not end on the member end");
+        SetColumns(new string[] { "record_index", "raw_hex", "word0", "word1", "text" }, new int[] { 72, stride * 2 + 24, 100, 100, 620 });
+        int resolved = 0;
+        for (int i = 0; i < count; i++)
+        {
+            int rec = 4 + i * stride;
+            uint word0 = U32(b, rec);
+            uint word1 = stride >= 8 ? U32(b, rec + 4) : 0;
+            string text = "";
+            if (stride >= 8 && textSize > 0)
+            {
+                long textAt = recordEnd + (long)word1;
+                if (textAt >= recordEnd && textAt < b.Length && (textAt == recordEnd || b[(int)textAt - 1] == 0))
+                {
+                    string found = Nul(b, (int)textAt);
+                    if (found != null && found.Length > 0) { text = found; resolved++; }
+                }
+            }
+            AddRow(IntStr(i), Hex(b, rec, stride), UIntStr(word0), stride >= 8 ? UIntStr(word1) : "", text);
+        }
+        Records = Rows.Count;
+        Layout = "stride " + stride + " (head count low 12 bits, text size high 20 bits)";
+        Note = "stride " + stride + " closes; " + resolved + " of " + count + " row(s) carry text where word1 lands at recordEnd + word1 on a string start; all other bytes stay raw.";
+    }
+
+    void ParseItemTmn(byte[] b)
+    {
+        uint head = U32(b, 0);
+        int count = (int)(head & 0xFFF), textSize = (int)(head >> 12);
+        long recordEnd = 4L + 16L * count;
+        Need(count > 0 && recordEnd + textSize == b.Length, "item_tmn: 4 + count x 16 + textSize does not equal the member length (count " + count + ", text " + textSize + ", len " + b.Length + ")");
+        int at = (int)recordEnd, tail = 0;
+        while (at < b.Length)
+        {
+            int end = at;
+            while (end < b.Length && b[end] != 0) end++;
+            Need(end < b.Length, "item_tmn: name tail is not NUL-terminated");
+            if (end > at) tail++;
+            at = end + 1;
+        }
+        Need(at == b.Length, "item_tmn: name tail does not end on the member end");
+        SetColumns(new string[] { "record_index", "raw_hex", "word0", "word1", "word2", "word3" }, new int[] { 72, 160, 100, 100, 100, 100 });
+        for (int i = 0; i < count; i++)
+        {
+            int rec = 4 + 16 * i;
+            AddRow(IntStr(i), Hex(b, rec, 16), UIntStr(U32(b, rec)), UIntStr(U32(b, rec + 4)), UIntStr(U32(b, rec + 8)), UIntStr(U32(b, rec + 12)));
+        }
+        Records = Rows.Count;
+        Layout = "item_tmn (16-byte records + name tail)";
+        Note = "tail holds " + tail + " NUL-terminated name(s) at recordEnd; record-to-name order is not proved, so tail names are not joined; record words stay raw.";
+    }
+
+    void ParseItemSide(byte[] b, bool drop)
+    {
+        string label = drop ? "itemdrop2" : "itemplace2";
+        int count = (int)(U32(b, 0) & 0xFFF);
+        long recordEnd = 4L + 8L * count;
+        Need(count > 0 && count <= 4096, label + ": count " + count + " is not bounded");
+        Need(recordEnd <= b.Length, label + ": 4 + 8 x count runs past the member");
+        SetColumns(new string[] { "record_index", "item_id", "extra", "raw_value", "raw_id_word" }, new int[] { 72, 84, 72, 104, 116 });
+        for (int i = 0; i < count; i++)
+        {
+            uint rawValue = U32(b, 4 + 8 * i), idWord = U32(b, 8 + 8 * i);
+            int itemId = (int)(idWord & 0xFFFF);
+            Need(itemId >= FirstItemId && itemId <= LastItemId, label + ": item id " + itemId + " at record " + i + " is outside 0x2F8A..0x5712");
+            AddRow(IntStr(i), IntStr(itemId), UIntStr(idWord >> 16), UIntStr(rawValue), UIntStr(idWord));
+        }
+        Records = Rows.Count;
+        Layout = label + " (8-byte value/id-word records + raw tail)";
+        Note = "item id is the low 16 bits of the id word; extra is id word >> 16; raw value meaning is not proved; head high bits and " + (b.Length - (int)recordEnd) + " tail byte(s) stay raw.";
+    }
+
+    public DqixPreviewExport.StillResult ExportTableBitmap(string parent, string identity, string label, int width, int height, int maxRows, IEnumerable<string> protectedRoots)
+    {
+        if (String.IsNullOrEmpty(identity)) identity = String.IsNullOrEmpty(SourceName) ? "nat-data-table" : SourceName;
+        if (String.IsNullOrEmpty(label)) label = identity;
+        int w = Math.Max(240, Math.Min(2048, width));
+        int h = Math.Max(120, Math.Min(2048, height));
+        DqixPreviewExport.StillRecipe recipe = new DqixPreviewExport.StillRecipe();
+        recipe.Section = "DataTables";
+        recipe.Identity = identity;
+        recipe.Label = label;
+        recipe.CaptureMode = "content";
+        recipe.Width = w;
+        recipe.Height = h;
+        recipe.SizeMode = "current-preview";
+        recipe.BackgroundArgb = unchecked((int)0xFF181B22);
+        recipe.PreserveAlpha = false;
+        recipe.TimingProfileVersion = "inspect-v1";
+        recipe.SamplingMode = "static";
+        if (!String.IsNullOrEmpty(SourceSHA256)) recipe.SourceHashes["nat-data-table-source-sha256"] = SourceSHA256;
+        recipe.Limitations.Add("Decoded NAT data-table image; unproved fields stay raw and unproved layouts stay refused.");
+        List<string> roots = new List<string>();
+        if (protectedRoots != null) roots.AddRange(protectedRoots);
+        return DqixPreviewExport.ExportStill(recipe, delegate { return RenderTableBitmap(w, h, maxRows); }, parent, roots);
+    }
+
+    public System.Drawing.Bitmap RenderTableBitmap(int width, int height, int maxRows)
+    {
+        int w = Math.Max(240, Math.Min(2048, width)), h = Math.Max(120, Math.Min(2048, height));
+        System.Drawing.Bitmap bitmap = new System.Drawing.Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(bitmap))
+        using (System.Drawing.Font titleFont = new System.Drawing.Font("Consolas", 9f, System.Drawing.FontStyle.Bold))
+        using (System.Drawing.Font rowFont = new System.Drawing.Font("Consolas", 8f))
+        using (System.Drawing.SolidBrush back = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(24, 27, 34)))
+        using (System.Drawing.SolidBrush ink = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(225, 230, 238)))
+        using (System.Drawing.SolidBrush accent = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(140, 220, 130)))
+        using (System.Drawing.StringFormat sf = new System.Drawing.StringFormat())
+        {
+            sf.Trimming = System.Drawing.StringTrimming.EllipsisCharacter;
+            sf.FormatFlags = System.Drawing.StringFormatFlags.NoWrap;
+            g.Clear(back.Color);
+            if (Status != "ok")
+            {
+                g.DrawString("NAT data table refused: " + SourceName, titleFont, ink, new System.Drawing.RectangleF(6f, 4f, w - 12f, 18f), sf);
+                g.DrawString(Reason ?? String.Empty, rowFont, ink, new System.Drawing.RectangleF(6f, 28f, w - 12f, h - 34f), sf);
+                return bitmap;
+            }
+            g.DrawString("NAT " + Family + " (" + Layout + ")  " + SourceName, titleFont, ink, new System.Drawing.RectangleF(6f, 4f, w - 12f, 18f), sf);
+            if (Columns.Count == 0 || Rows.Count == 0) return bitmap;
+            int cols = Columns.Count;
+            int[] widths = new int[cols];
+            for (int c = 0; c < cols; c++) widths[c] = c < ColumnWidths.Count ? ColumnWidths[c] : 120;
+            int x = 6;
+            for (int c = 0; c < cols; c++)
+            {
+                g.DrawString(Columns[c], titleFont, accent, new System.Drawing.RectangleF(x, 26f, widths[c] - 4f, 16f), sf);
+                x += widths[c];
+            }
+            int max = maxRows > 0 ? maxRows : Rows.Count;
+            int rowCap = Math.Max(0, (h - 48) / 14);
+            int shown = Math.Min(Math.Min(max, Rows.Count), rowCap);
+            for (int r = 0; r < shown; r++)
+            {
+                string[] row = Rows[r];
+                float y = 44f + r * 14f;
+                int cx = 6;
+                for (int c = 0; c < cols; c++)
+                {
+                    string value = c < row.Length ? row[c] : "";
+                    g.DrawString(value, rowFont, ink, new System.Drawing.RectangleF(cx, y, widths[c] - 4f, 14f), sf);
+                    cx += widths[c];
+                }
+            }
+            if (shown < Rows.Count)
+                g.DrawString("... " + (Rows.Count - shown) + " more row(s) not shown", rowFont, ink, 6f, h - 16f);
+        }
+        return bitmap;
+    }
+}
+
+// Preview panel for one NAT data table. It shows the dynamic columns and rows returned by
+// DqixNatPreview, keeps the named refusal verbatim, and exports the same rendered table bitmap.
+// Main-window routing is a v1/06 handoff: Agent 1 wires the Data tables route and OpenMember.
+public sealed class DqixNatPreviewPanel : System.Windows.Forms.UserControl
+{
+    readonly System.Windows.Forms.ListView grid = new System.Windows.Forms.ListView
+    {
+        Dock = System.Windows.Forms.DockStyle.Fill, View = System.Windows.Forms.View.Details,
+        FullRowSelect = true, GridLines = true, Name = "NatPreviewGrid"
+    };
+    readonly System.Windows.Forms.Label summary = new System.Windows.Forms.Label
+    {
+        Dock = System.Windows.Forms.DockStyle.Top, Height = 28, AutoEllipsis = true, Name = "NatPreviewSummary"
+    };
+    readonly System.Windows.Forms.Label status = new System.Windows.Forms.Label
+    {
+        Dock = System.Windows.Forms.DockStyle.Bottom, Height = 44, AutoEllipsis = true, Name = "NatPreviewStatus",
+        Text = "Select a NAT data table to preview its rows."
+    };
+    public const int MaxRows = 20000;
+
+    public DqixNatPreviewPanel()
+    {
+        Name = "DqixNatPreviewPanel";
+        Controls.Add(grid);
+        Controls.Add(status);
+        Controls.Add(summary);
+    }
+
+    public DqixNatPreview LastPreview { get; private set; }
+    public int RowCount { get { return grid.Items.Count; } }
+
+    public DqixNatPreview ShowNat(byte[] storedBytes, string name)
+    {
+        DqixNatPreview preview = DqixNatPreview.Read(storedBytes, name);
+        Apply(preview);
+        return preview;
+    }
+
+    public DqixNatPreview ShowMember(string archivePath, string memberName)
+    {
+        DqixNatPreview preview;
+        try
+        {
+            if (String.IsNullOrEmpty(archivePath) || !File.Exists(archivePath))
+                preview = DqixNatPreview.Refuse(memberName, "archive is missing: " + archivePath);
+            else if (archivePath.EndsWith(".nat", StringComparison.OrdinalIgnoreCase))
+                preview = DqixNatPreview.Read(File.ReadAllBytes(archivePath), String.IsNullOrEmpty(memberName) ? Path.GetFileName(archivePath) : memberName);
+            else
+            {
+                DqixArchiveView view = DqixArchiveView.Read(File.ReadAllBytes(archivePath), archivePath);
+                DqixArchiveMember member = null;
+                foreach (DqixArchiveMember candidate in view.MemberList)
+                    if (String.Equals(candidate.Name, memberName, StringComparison.OrdinalIgnoreCase)) { member = candidate; break; }
+                preview = member == null
+                    ? DqixNatPreview.Refuse(memberName, "member not found in " + Path.GetFileName(archivePath))
+                    : DqixNatPreview.Read(member.Data, memberName);
+            }
+        }
+        catch (Exception error)
+        {
+            preview = DqixNatPreview.Refuse(memberName, error.Message);
+        }
+        Apply(preview);
+        return preview;
+    }
+
+    void Apply(DqixNatPreview preview)
+    {
+        LastPreview = preview;
+        summary.Text = preview.Describe();
+        grid.BeginUpdate();
+        try
+        {
+            grid.Items.Clear();
+            grid.Columns.Clear();
+            if (preview.Status == "ok")
+            {
+                for (int c = 0; c < preview.Columns.Count; c++)
+                {
+                    int columnWidth = c < preview.ColumnWidths.Count ? preview.ColumnWidths[c] : 120;
+                    grid.Columns.Add(preview.Columns[c], columnWidth);
+                }
+                int shown = Math.Min(MaxRows, preview.Rows.Count);
+                for (int r = 0; r < shown; r++)
+                {
+                    string[] row = preview.Rows[r];
+                    System.Windows.Forms.ListViewItem item = new System.Windows.Forms.ListViewItem(row.Length > 0 ? row[0] : "");
+                    for (int c = 1; c < preview.Columns.Count; c++)
+                        item.SubItems.Add(c < row.Length ? row[c] : "");
+                    grid.Items.Add(item);
+                }
+            }
+        }
+        finally { grid.EndUpdate(); }
+        status.Text = preview.Status == "ok"
+            ? "Parsed " + preview.SourceName + ": " + preview.Rows.Count + " row(s) rendered."
+            : "Refused " + preview.SourceName + ": " + preview.Reason;
+    }
+
+    // Export the NAT data table currently displayed by this panel. Agent 1 or the All Files export
+    // path can call this once the Data tables route is wired.
+    public DqixPreviewExport.StillResult ExportDisplayed(string parent, IEnumerable<string> protectedRoots, int width, int height)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No NAT data table is displayed.");
+        int w = width > 0 ? width : 960;
+        int h = height > 0 ? height : 540;
+        return LastPreview.ExportTableBitmap(parent, LastPreview.SourceName, LastPreview.SourceName, w, h, MaxRows, protectedRoots);
+    }
+
+    public string ControlReport()
+    {
+        List<string> names = new List<string>();
+        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status })
+            if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
+        names.Sort(StringComparer.Ordinal);
+        return String.Join(",", names.ToArray()) + "; Renderer=DqixNatPreview.RenderTableBitmap; Reader=DqixNatPreview.Read; Export=DqixNatPreviewPanel.ExportDisplayed";
+    }
+
+    public static readonly string[] RequiredControls = new string[]
+    {
+        "NatPreviewGrid", "NatPreviewSummary", "NatPreviewStatus"
+    };
+
+    public static List<string> MissingControls(string report)
+    {
+        List<string> missing = new List<string>();
+        foreach (string token in RequiredControls)
+            if (String.IsNullOrEmpty(report) || report.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0) missing.Add(token);
+        return missing;
+    }
+}
