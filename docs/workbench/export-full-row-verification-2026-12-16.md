@@ -1,6 +1,6 @@
-﻿# Export full-row verification, 2026-12-16 (v1/19, v1/20, v1/21 and v1/22)
+﻿# Export full-row verification, 2026-12-16 (v1/19, v1/20, v1/21, v1/22 and v1/23)
 
-Branches `v1/19-export-full-row-verification` (commit `ad790f2`, from `5c2c1ac`), `v1/20-export-gap-closure` (from `ad790f2`) and `v1/21-export-defects-and-next-family` (from `4355eeb`), and `v1/22-export-refusal-review-and-gate-evidence` (from `84a4144`). Feature freeze: no new family decoders; no
+Branches `v1/19-export-full-row-verification` (commit `ad790f2`, from `5c2c1ac`), `v1/20-export-gap-closure` (from `ad790f2`) and `v1/21-export-defects-and-next-family` (from `4355eeb`), and `v1/22-export-refusal-review-and-gate-evidence` (from `84a4144`), and `v1/23-texture-export-manifest-and-limits` (from `c23ac96`). Feature freeze: no new family decoders; no
 edits to `DqixTextureViewer.cs`, `DqixAllFilesBrowser.cs`, `AllFilesPage.cs`,
 `DqixCensusRules.cs`; no exe build/package; no `accept:release`; no tag move. No GUI screen
 was viewed; all results are real-data headless API results from the prepared workspace
@@ -281,3 +281,12 @@ never passes.
   re-proved on `se_btl`/`se_norm`.
 - v1/21-v1/22 closed font asset export (all 539 entries), data-table text export (224/303 pass, 79 named refusals) and model full-row export (8,821/8,822 pass, 1 named refusal). Model preview first-frame, package (NARC/PAC/CountOffset), texture-member (BCFG majority needs new decoder), map (BMBL preview), and text full family still need v1/06 wiring or new preview integration; report to Master.
 - Stale `dqix-ws-nops2` workspace checkpoint still needs re-preparation.
+
+## v1/23 texture per-row export manifest (2026-12-16)
+
+Branch `v1/23-texture-export-manifest-and-limits` from `c23ac96`.
+
+- Manifest `docs/workbench/export-texture-full-manifest-2026-12-16.tsv`: 1,495 rows, 507,058 bytes, SHA-256 `0297b216b40cc205d0eaa3ecce123c580867a9114d66a4f520e4c6c98f0fea68`. All 1,495 inventory rows pass, 0 refused; 23,585 PNG rows, 29,155,522 bytes row sum.
+- Exact join: 1,495 inventory rows (1,340 distinct SHA-256) to 1,492 catalog source rows (734 compressed-expanded + 758 nitro-input; 1,340 distinct SHA-256) = 5,545 pairs, 0 unmatched inventory, 0 unmatched source; 734 catalog derived rows (719 distinct SHA-256) each have a source parent; 737 inventory rows link 769 derived row links; catalog rows total 2,226. Corrected join CSV `texture-inventory-join-2026-12-16.csv` (1,495 rows, 311,540 bytes, SHA-256 `657729873a981baf3f7a8f22cebac7d774bba69c6bdfd49f31d8953d903a759a`) populates `catalog_decoded_ids`.
+- Catalog accounting from the manifest: 1,492/1,492 source rows pass (23,452 PNG, 28,995,513 B) + 734/734 derived rows pass (22,694 PNG, 28,594,775 B) = 2,226/2,226 pass, 0 refused, 46,146 PNG, 57,590,288 B, matching the 2026-12-11 catalog run. Unique decode files: 1,340 (719 derived + 621 plain), 22,843 PNG, 28,425,372 B, wall 219,027 ms with 8 threads, 0 refused. Existing `DqixNsbtx.Read`/`AttachMissing` and `DqixNsbmdExport.WritePng`; no new decoder. Packed sources (734) use the prepared workspace derived `decoded.nsbtx` child row; direct `AttachMissing` on packed bytes fails `TEX0 at 20 declares 1409286144 bytes, past 17269`.
+- Named-limits register: `docs/workbench/named-limits-register-2026-12-16.md` (reconciles 104,031 rows, 122 unique export refusals, data-table 79 = 61 numeric typed-covered + 18 text-layout, 5 no-viewer families / 455 rows, row-level no-viewer 8,581, cell-animation 14 extra sequences, audio 3/1,982 sequences, texture/sprite limits). Cell 10 appears in both v1/19 (130 attempted: 120 pass, 10 refused) and v1/20 (138 attempted: 128 pass, 10 refused) and is counted once at 10 unique rows.

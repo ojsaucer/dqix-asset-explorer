@@ -1,4 +1,4 @@
-# Release-gate export evidence, 2026-12-16 (v1/22)
+# Release-gate export evidence, 2026-12-16 (v1/22; v1/23 update)
 
 Branch `v1/22-export-refusal-review-and-gate-evidence` from `84a4144`. Feature freeze:
 no new viewers, no new decoders, no exe build, no `accept:release`, no tag move, no merge,
@@ -24,6 +24,8 @@ Evidence files checked:
 - `docs/workbench/export-font-full-manifest-2026-12-16.tsv` (539 entries)
 - `docs/workbench/export-model-full-manifest-2026-12-16.tsv` (8,822 rows)
 - `docs/workbench/export-data-table-manifest-2026-12-16.tsv` (303 rows; v1/22 update)
+- `docs/workbench/export-texture-full-manifest-2026-12-16.tsv` (1,495 rows; v1/23 update)
+- `docs/workbench/named-limits-register-2026-12-16.md` (all named limits; v1/23 update)
 - `docs/workbench/v1-consolidation-ledger-2026-12-16.md` section 8 (12 boxes)
 
 ## 1. Release-gate boxes: evidence today and missing evidence
@@ -114,9 +116,11 @@ Evidence files checked:
   sprite 1,526, movie 6, audio 3); v1/20 15,320 rows (animation 15,046/19 refused, cell
   128/10 refused, cell-animation 108, movie MP4 6, audio 3); v1/21 font 539 entries
   (537 PNG + 2 metadata-only, 61,285 ms) and model 8,821/8,822 pass / 1 named refusal;
-  v1/22 data-table 224/303 pass / 79 named refusals / 0 fail (manifest updated).
-- Evidence missing: a per-row manifest for texture inventory rows (the catalog proof is
-  2,226/2,226 `.nsbtx` vs inventory 1,495 rows and needs a per-row join); no all-family
+  v1/22 data-table 224/303 pass / 79 named refusals / 0 fail (manifest updated);
+  v1/23 texture 1,495/1,495 inventory rows pass, 0 refused (2,226/2,226 catalog rows
+  accounted as 1,492 source + 734 derived; 46,146 PNG; 57,590,288 B; exact join 5,545
+  pairs, 0 unmatched; manifest `export-texture-full-manifest-2026-12-16.tsv`).
+- v1/23 closes the texture per-row manifest gap. Evidence missing remains: no all-family
   104,031-row export pass; remaining named refusals (data-table 79, model 1, animation
   19, cell 10, script 13) are not closed; cell-animation 14 rows have extra sequences not
   exported; audio covers one complete sequence per archive, not all 1,982 sequences;
@@ -163,7 +167,7 @@ listed above.
 | Preview sample/partial | 83,107 / 104,031 = 79.886765% | all 104,031 | Matches; 8 families sum 83,107. |
 | Preview headless-only | 3,926 / 104,031 = 3.773875% | all 104,031 | Matches; 4 families sum 3,926. |
 | No preview evidence | 13,570 / 104,031 = 13.044189% | all 104,031 | Matches; 9 families sum 13,570; 3,428+83,107+3,926+13,570 = 104,031. |
-| Full-resource-family converted export | 6,328 / 104,031 = 6.082802%; 6,328 / 96,568 = 6.552895% | all / non-gap | Arithmetic matches; texture row needs a per-row manifest (catalog 2,226 vs inventory 1,495) - recorded as Box 5 gap. |
+| Full-resource-family converted export | 6,328 / 104,031 = 6.082802%; 6,328 / 96,568 = 6.552895% | all / non-gap | Arithmetic matches; v1/23 per-row texture manifest confirms 1,495/1,495 inventory rows pass, 0 refused, and accounts for 2,226/2,226 catalog rows (1,492 source + 734 derived) - texture Box 5 gap closed. |
 | Any verified converted export evidence | 89,653 / 104,031 = 86.179120% | all 104,031 | **Fixed**: v1/21 wrote 19 families / 89,956 = 86.470379%, which double-counted data-table 303 rows; data-table was already in the 18 families / 89,653 rows since v1/18-v1/20. Restored in closeout and verification. |
 | No converted export evidence | 14,378 / 104,031 = 13.820880% | all 104,031 | **Fixed**: v1/21 wrote 8 families / 14,075 = 13.529621% while its listed 9 families summed 14,378; restored to 9 families / 14,378. 89,653 + 14,378 = 104,031; 18 + 9 = 27. |
 | Real-data verification evidence | 90,764 / 104,031 = 87.247071% | all 104,031 | Matches; 19 families. |
@@ -236,6 +240,15 @@ are not met. Box 6 and 11 are not verified. This branch closes the data-table du
 `itemexpl` refusal defect and corrects unsupported percentages in the coverage docs, but
 the 12-box release gate is **not closed** by export evidence alone. The next owner
 actions are: Master merged v1/22 in round 6; v1/06/main-window routing and fresh exe
-GUI check for boxes 2, 4 and 6; per-row texture export manifest and remaining export
-refusals for box 5; fresh portable exe, clean-room acceptance, CI run and approved final
+GUI check for boxes 2, 4 and 6; remaining export refusals and sequence limits for box 5;
+fresh portable exe, clean-room acceptance, CI run and approved final
 coverage report/release notes for boxes 8-12.
+
+## 6. v1/23 update (2026-12-16)
+
+Branch `v1/23-texture-export-manifest-and-limits` from `c23ac96`.
+
+- `docs/workbench/export-texture-full-manifest-2026-12-16.tsv`: 1,495 rows, 507,058 bytes, SHA-256 `0297b216b40cc205d0eaa3ecce123c580867a9114d66a4f520e4c6c98f0fea68`. All 1,495 inventory rows pass, 0 refused; 23,585 PNG rows, 29,155,522 bytes row sum; per-row aggregate SHA-256 uses sorted UTF-8 lines `textureName<TAB>width<TAB>height<TAB>pngBytes<TAB>pngSHA256\n`.
+- Exact join: 1,495 inventory rows (1,340 distinct SHA-256) to 1,492 catalog source rows (734 compressed-expanded + 758 nitro-input; 1,340 distinct SHA-256) = 5,545 pairs, 0 unmatched inventory, 0 unmatched source; 734 catalog derived rows (`decoded.nsbtx`, 719 distinct SHA-256) each have a source parent; 737 inventory rows link 769 derived row links. Catalog rows total 2,226. Corrected join CSV: 1,495 rows, 311,540 bytes, SHA-256 `657729873a981baf3f7a8f22cebac7d774bba69c6bdfd49f31d8953d903a759a`; `catalog_decoded_ids` is populated.
+- Catalog export accounting from the same manifest: 1,492/1,492 source pass (23,452 PNG, 28,995,513 B) + 734/734 derived pass (22,694 PNG, 28,594,775 B) = 2,226/2,226 pass, 0 refused, 46,146 PNG, 57,590,288 B, matching the 2026-12-11 run. Unique decode files: 1,340 (719 derived + 621 plain), 22,843 PNG, 28,425,372 B, wall 219,027 ms, 8 threads, 0 refused. Existing `DqixNsbtx.Read`/`AttachMissing` and `DqixNsbmdExport.WritePng`; no new decoder.
+- `docs/workbench/named-limits-register-2026-12-16.md` reconciles all named limits to the current CSV and evidence docs. Box 5 remains open for other limits (texture-member, text-layout and other refusals, sequence limits, fresh exe/routing), but the texture per-row manifest gap is closed. No exe build, no `accept:release`, no tag move, no merge.

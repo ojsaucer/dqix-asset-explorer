@@ -1,4 +1,4 @@
-﻿# Viewer export closeout, 2026-12-16 (v1/18, updated by v1/19, v1/20, v1/21 and v1/22)
+﻿# Viewer export closeout, 2026-12-16 (v1/18, updated by v1/19, v1/20, v1/21, v1/22 and v1/23)
 
 Branch `v1/18-viewer-export-closeout` from `gitlab-dqix/release/v1.0-integration` head
 `2e1ce88`. Feature freeze: no new family decoders; no edits to `DqixTextureViewer.cs`,
@@ -126,10 +126,12 @@ never passes. Full-row evidence is in
 
 - v1/06 wiring: export buttons or All Files export path for scripts, battle-action,
   event-script, collision, cell/cell-animation, animation frame PNG, movie/cell routes;
-  remaining panel/export routes.
-- Refusals: animation 19 (14 BTA0 frame count, 5 BTP0 no pattern tracks); cell 10 (5 affine,
-  5 empty static cell 0); script 13 DAT; 0 in cell-animation, movie, audio, minimap,
-  battle-action, event-script, collision, sprite.
+  `.mes` route to Fonts; panel routing.
+- Current named export refusals: 122 unique rows = data-table 79 (61 numeric rows covered
+  by typed export, stated separately; 18 text-layout rows), model 1, animation 19 (14 BTA0
+  frame count, 5 BTP0 no pattern tracks), cell 10 (5 affine, 5 empty static cell 0),
+  script 13 DAT; 0 in texture, sprite, cell-animation, movie, audio, minimap,
+  battle-action, event-script, collision, font. See `named-limits-register-2026-12-16.md`.
 - cell-animation extra sequences in 14 rows not exported (122 sequences total; 531 frames
   of first valid sequence exported).
 - Audio: one complete sequence per archive, not all 1,982 sequences; playback not
@@ -139,3 +141,12 @@ never passes. Full-row evidence is in
   taken from consistent `ws-a2`).
 - GUI visual review not performed.
 - `Test-DqixSpritePreview` is still blocked by the external `Sprites.md` research file.
+
+## v1/23 texture manifest and limits register update (2026-12-16)
+
+Branch `v1/23-texture-export-manifest-and-limits` from `c23ac96`.
+
+- Texture per-row manifest created: `docs/workbench/export-texture-full-manifest-2026-12-16.tsv` (1,495 rows, 507,058 bytes, SHA-256 `0297b216b40cc205d0eaa3ecce123c580867a9114d66a4f520e4c6c98f0fea68`): 1,495/1,495 inventory rows pass, 0 refused; 23,585 PNG rows, 29,155,522 bytes row sum. Catalog accounting: 1,492/1,492 source rows (23,452 PNG, 28,995,513 B) + 734/734 derived rows (22,694 PNG, 28,594,775 B) = 2,226/2,226 pass, 0 refused, 46,146 PNG, 57,590,288 B, matching the 2026-12-11 run. Exact join: 5,545 inventory-to-source pairs, 0 unmatched inventory, 0 unmatched source, 0 derived rows without a parent; `texture-inventory-join-2026-12-16.csv` (311,540 bytes, SHA-256 `657729873a981baf3f7a8f22cebac7d774bba69c6bdfd49f31d8953d903a759a`) now has `catalog_decoded_ids` populated (737 rows, 769 links to 734 derived rows).
+- Matrix texture and sprite rows updated to current evidence. The texture gap "needs per-row join" is closed; sprite current refusals are 0/1,526 and the old 37 failure rows are covered by the approval (37/37 hashes in the 49-hash list).
+- `docs/workbench/named-limits-register-2026-12-16.md` created: reconciles 104,031 rows, 122 unique export refusals, data-table 79 (61 numeric typed-covered + 18 text-layout), 5 no-viewer families / 455 rows, row-level no-viewer 8,581, cell-animation 14 extra sequences, audio 3 of 1,982 sequences, and texture/sprite limits. Counts total to the current CSV and evidence docs.
+- Measured: 1,340 unique texture decode files exported in 219,027 ms wall (8 threads), 0 refused, 22,843 PNG, 28,425,372 bytes.
