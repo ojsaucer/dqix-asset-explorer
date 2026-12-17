@@ -1372,6 +1372,7 @@ public sealed class DqixTextureViewer : Form
     private Button allFilesSectionButton;
     public DqixTextBrowser TextBrowser { get; private set; }
     private FlowLayoutPanel sharedFilters, sharedActions, sharedExcludes;
+    private Label filterSearchLabel;
     private Control categoryGroup, subcategoryGroup, sourceGroup;
     private readonly Label sectionHeading = new Label();
     private readonly Button detailsToggle = new Button(), relatedSprite = new Button(), relatedModels = new Button();
@@ -1490,7 +1491,14 @@ public sealed class DqixTextureViewer : Form
              sourceFilter.SelectedItem = state.Source == "" ? "(All)" : state.Source;
              category.Enabled = subcategory.Enabled = sourceFilter.Enabled = true;
              if (categoryGroup != null) categoryGroup.Visible = subcategoryGroup.Visible = sourceGroup.Visible = index < 2;
-             if (sharedFilters != null) sharedFilters.Visible = index < 6;
+             // The Explore/Research mode control lives in this row, so the row stays visible on
+             // every section. Only the section-specific filters hide after Symbols.
+             if (sharedFilters != null)
+             {
+                 sharedFilters.Visible = true;
+                 search.Visible = index < 6;
+                 if (filterSearchLabel != null) filterSearchLabel.Visible = index < 6;
+             }
              if (sharedExcludes != null) sharedExcludes.Visible = index < 6;
             excludeSpriteTextures.Checked = state.ExcludeSpriteTextures;
             excludeSpriteTextures.Visible = index == 0;
@@ -2870,7 +2878,7 @@ public sealed class DqixTextureViewer : Form
         sharedFilters = filters;
         browseMode.DropDownStyle = ComboBoxStyle.DropDownList; browseMode.Name = "BrowseMode"; browseMode.Visible = false;
         browseMode.Items.Add("Textures"); browseMode.Items.Add("Sprites"); browseMode.SelectedIndex = 0; filters.Controls.Add(browseMode);
-        AddLabel(filters, "Searc&h"); search.Width = 170; search.Name = "Search"; filters.Controls.Add(search);
+        filterSearchLabel = AddLabel(filters, "Searc&h"); search.Width = 170; search.Name = "Search"; filters.Controls.Add(search);
         search.AccessibleName = "Search active section"; search.AccessibleDescription = "Control F; each section keeps its own search";
         // U1: one visible, accessible control drives the shared Explore/Research shell mode.
         shellMode = new Button { Name = "ShellMode", AutoSize = true, Margin = new Padding(12, 6, 4, 4),
@@ -3535,7 +3543,7 @@ public sealed class DqixTextureViewer : Form
     {
         Button button = new Button { Text = text, AutoSize = true, AccessibleName = text.Replace("&", "") }; button.Click += delegate { action(); }; return button;
     }
-    private static void AddLabel(Control parent, string text) { parent.Controls.Add(new Label { Text = text, AutoSize = true, Margin = new Padding(4, 8, 4, 4) }); }
+    private static Label AddLabel(Control parent, string text) { Label label = new Label { Text = text, AutoSize = true, Margin = new Padding(4, 8, 4, 4) }; parent.Controls.Add(label); return label; }
     private static void ConfigureLabel(Label label) { label.AutoSize = true; label.Dock = DockStyle.Fill; label.Padding = new Padding(6); label.MaximumSize = new Size(700, 0); }
     // A label and its box are one group, so a wrapping row can never leave the label on one line
     // and the box it names on the next.
