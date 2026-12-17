@@ -2936,7 +2936,7 @@ public sealed class DqixTextureViewer : Form
         string workspace = library.ModelOptions == null ? null : library.ModelOptions.Workspace;
         if (String.IsNullOrEmpty(workspace)) return "Packages: no prepared workspace is attached.";
         string format = (row.DetectedFormat ?? "").Trim().ToUpperInvariant();
-        bool containerRow = format == "NARC" || format == "PAC";
+        bool containerRow = format == "NARC" || format == "PAC" || format == "COUNTOFFSET" || format == "GPC1";
         OpenFamily("Packages");
         if (!containerRow)
         {
@@ -2997,6 +2997,8 @@ public sealed class DqixTextureViewer : Form
                 }
             }
         }
+        if (PackageView != null && PackageView.SelectedContainer != null && PackageView.SelectedContainer.Kind == "count+offset")
+            return "Packages: " + name + " - " + DqixAllFilesRoute.TdataSectionReason;
         byte[] bytes = data ?? new byte[0];
         string kind = DqixContainerReader.SniffKind(bytes, bytes.Length);
         if (kind == "NARC" || kind == "PAC")
@@ -10677,10 +10679,11 @@ public sealed class DqixTextBrowser : UserControl
         public override string ToString() { return Label; }
     }
 }
-// A NARC or Level-5 PAC container opened as a unit. The bytes are read by the existing
-// DqixArchiveView reader (NarcReader for a NARC stamp, DqixGraphics.ReadPac for a Level-5 PAC),
-// so this wrapper only totals what that reader proved and writes chosen members into new folders
-// under a destination the caller picks. A damaged container is refused with the reader's message.
+// A NARC, PAC, CountOffset or prefixed GPC1 container opened as a unit. The bytes are read by the
+// existing DqixArchiveView reader (NarcReader, DqixGraphics.ReadPac, the count+offset table rule,
+// or DqixGpcVerifier for a GPC1 wrapper), so this wrapper only totals what that reader proved and
+// writes chosen members into new folders under a destination the caller picks. A damaged container
+// is refused with the reader's message.
 public sealed class DqixContainerView
 {
     readonly byte[] original;
@@ -10734,10 +10737,13 @@ public sealed class DqixContainerView
 
     public string Describe()
     {
-        return Kind + " container \"" + DisplayName + "\": " + MemberCount + " member(s), " + NamedMembers
+        string label = Kind == "count+offset" ? "CountOffset" : Kind;
+        return label + " container \"" + DisplayName + "\": " + MemberCount + " member(s), " + NamedMembers
             + " named, " + StoredBytes + " stored byte(s), " + DecodedBytes + " byte(s) decoded, "
             + FileBytes + " file byte(s); "
-            + (DecodedMemberCount > 0 ? DecodedMemberCount + " member(s) decoded from an LZ10 wrapper." : "members stored as they are.");
+            + (DecodedMemberCount > 0 ? DecodedMemberCount + " member(s) decoded from an LZ10 wrapper."
+                : Kind == "prefixed-GPC1" ? "inner members stored as they are after the 4-byte wrapper."
+                : "members stored as they are.");
     }
 
     string NewFolder(string parent, string suffix)
@@ -10857,12 +10863,63 @@ public static class DqixContainerReader
                 if (size < Int32.MaxValue && step == expected) return "PAC";
             }
         }
+        if (head.Length >= 8)
+        {
+            uint prefix = U32(head, 0);
+            int method = (int)(prefix & 7);
+            long decodedLength = prefix >> 3;
+            if (decodedLength >= 4 && decodedLength <= MaxContainerBytes)
+            {
+                // The two real .gp1 rows are method 1 (LZ10) streams whose first literal run puts
+                // the inner GPC1 stamp at offset 5. Method 0 is a stored 4-byte length prefix with
+                // the inner GPC1 stamp at offset 4 (the synthetic packed.gp1 fixture).
+                if (method == 0 && head.Length >= 8 && Encoding.ASCII.GetString(head, 4, 4) == "GPC1")
+                    return "prefixed-GPC1";
+                if (method >= 1 && method <= 4 && head.Length >= 9
+                    && head[5] == (byte)'G' && head[6] == (byte)'P' && head[7] == (byte)'C' && head[8] == (byte)'1')
+                    return "prefixed-GPC1";
+            }
+        }
+        return String.Empty;
+    }
+
+    // The count+offset packages (the five tdata_*.pac rows in tdata.gp2) are .pac named; keep the
+    // shape check to that suffix, matching DqixUniversalInventory and DqixResourceAccess, so an
+    // arbitrary binary whose first u32 is small is not misread as a container.
+    static bool LooksLikeCountOffset(byte[] head, long fileLength)
+    {
+        if (head == null || head.Length < 8 || fileLength < 8) return false;
+        uint count = U32(head, 0);
+        if (count < 1 || count > 4096) return false;
+        long header = 4L + count * 4L;
+        if (header > fileLength) return false;
+        if (header <= head.Length)
+        {
+            long previous = header;
+            for (int i = 0; i < (int)count; i++)
+            {
+                long value = U32(head, 4 + i * 4);
+                if (value < header || value > fileLength || value < previous) return false;
+                previous = value;
+            }
+        }
+        return true;
+    }
+
+    static string SniffKindWithPath(string path, byte[] head, long fileLength)
+    {
+        string kind = SniffKind(head, fileLength);
+        if (kind.Length > 0) return kind;
+        if (!String.IsNullOrEmpty(path) && path.EndsWith(".pac", StringComparison.OrdinalIgnoreCase)
+            && LooksLikeCountOffset(head, fileLength))
+            return "CountOffset";
         return String.Empty;
     }
 
     public static bool IsSupportedKind(string kind)
     {
-        return kind == "NARC" || kind == "PAC" || kind == "GPC1" || kind == "GPC2";
+        return kind == "NARC" || kind == "PAC" || kind == "GPC1" || kind == "GPC2"
+            || kind == "CountOffset" || kind == "prefixed-GPC1";
     }
 
     static byte[] ReadHead(string path, out long length)
@@ -10893,8 +10950,8 @@ public static class DqixContainerReader
         catch (NotSupportedException) { return null; }
     }
 
-    // Finds every GPC1/GPC2/NARC/PAC file under the root by its header, not its extension. This keeps
-    // a NARC named .chr or a PAC named .dat visible to the Packages panel.
+    // Finds every GPC1/GPC2/NARC/PAC/CountOffset/prefixed-GPC1 file under the root by its header,
+    // not its extension. This keeps a NARC named .chr or a PAC named .dat visible to the Packages panel.
     public static List<KeyValuePair<string, string>> ScanContainerFiles(string root)
     {
         List<KeyValuePair<string, string>> found = new List<KeyValuePair<string, string>>();
@@ -10906,7 +10963,7 @@ public static class DqixContainerReader
             long length;
             byte[] head = ReadHead(path, out length);
             if (head == null) continue;
-            string kind = SniffKind(head, length);
+            string kind = SniffKindWithPath(path, head, length);
             if (!IsSupportedKind(kind)) continue;
             found.Add(new KeyValuePair<string, string>(path, kind));
         }
@@ -10921,12 +10978,27 @@ public static class DqixContainerReader
     {
         if (bytes == null) throw new ArgumentNullException("bytes");
         if (bytes.Length > MaxContainerBytes) throw new InvalidDataException("Container size " + bytes.Length + " exceeds " + MaxContainerBytes + " bytes.");
-        string kind = SniffKind(bytes, bytes.Length);
-        if (kind != "NARC" && kind != "PAC")
-            throw new InvalidDataException("Expected a NARC or PAC container; the bytes do not have a NARC stamp or Level-5 PAC record header.");
-        DqixArchiveView read = DqixArchiveView.Read(bytes, String.IsNullOrEmpty(sourcePath) ? display : sourcePath);
-        if (read.Kind != "NARC" && read.Kind != "PAC")
-            throw new InvalidDataException("Expected a NARC or PAC container; the reader found " + read.Kind + ".");
+        string hint = !String.IsNullOrEmpty(sourcePath) ? sourcePath : display;
+        string kind = SniffKindWithPath(hint, bytes, bytes.Length);
+        if (kind != "NARC" && kind != "PAC" && kind != "GPC1" && kind != "CountOffset" && kind != "prefixed-GPC1")
+            throw new InvalidDataException("Expected a NARC, PAC, CountOffset or GPC1 container; the bytes do not match a known container header.");
+        string source = String.IsNullOrEmpty(sourcePath) ? display : sourcePath;
+        DqixArchiveView read;
+        // Method 0 is a stored 4-byte length prefix (the synthetic packed.gp1 fixture); the archive
+        // reader's prefixed rule requires methods 1..4, so decode that prefix here before reading.
+        if (kind == "prefixed-GPC1" && bytes.Length >= 4 && (U32(bytes, 0) & 7) == 0)
+        {
+            byte[] decoded = DqixGpcVerifier.Decode(bytes).Data;
+            read = DqixArchiveView.Read(decoded, source + " > decoded");
+            read.Kind = "prefixed-" + read.Kind;
+        }
+        else
+        {
+            read = DqixArchiveView.Read(bytes, source);
+        }
+        string expected = kind == "CountOffset" ? "count+offset" : kind;
+        if (read.Kind != expected)
+            throw new InvalidDataException("Expected a " + kind + " container; the reader found " + read.Kind + ".");
         return new DqixContainerView(bytes, read, display, sourcePath);
     }
 
@@ -11038,8 +11110,8 @@ public sealed class DqixPackagePanel : UserControl
     }
 
     // Only the header signature is read here, so a folder with hundreds of containers opens at once and
-    // a slow container is parsed when it is chosen. NARC and PAC files are found by their header, so a
-    // NARC named .chr or a PAC named .dat is listed beside the GPC packages.
+    // a slow container is parsed when it is chosen. NARC, PAC, CountOffset and prefixed GPC1 files are
+    // found by their header, so a NARC named .chr or a PAC named .dat is listed beside the GPC packages.
     private void Scan()
     {
         status.Text = "Packages: no package under \"" + root + "\".";
@@ -11153,7 +11225,7 @@ public sealed class DqixPackagePanel : UserControl
         string kind;
         if (!kinds.TryGetValue(name, out kind)) kind = String.Empty;
         currentSourceId = "";
-        bool isContainer = kind == "NARC" || kind == "PAC";
+        bool isContainer = kind == "NARC" || kind == "PAC" || kind == "CountOffset" || kind == "prefixed-GPC1";
         if (!isContainer)
         {
             DqixPackage package;

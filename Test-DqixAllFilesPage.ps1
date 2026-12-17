@@ -1137,7 +1137,8 @@ try {
         @{ Category='package'; Format='NARC'; File='x.chr'; Viewer='Packages' },
         @{ Category='package'; Format='NARC'; File='inner.chr'; Path='data/data/pack_lv5/enemy.gp2!b019a_f.mon!b019a_f.cchr'; Viewer='Packages' },
         @{ Category='package'; Format='PAC'; File='x.pac'; Viewer='Packages' },
-        @{ Category='package'; Format='PAC'; File='comb_it.pac'; Path='data/data/ani/comb.gp2!comb_it.pac'; Viewer='Packages' }
+        @{ Category='package'; Format='PAC'; File='comb_it.pac'; Path='data/data/ani/comb.gp2!comb_it.pac'; Viewer='Packages' },
+        @{ Category='package'; Format='CountOffset'; File='tdata_fr.pac'; Path='data/data/tmap/tdata.gp2!tdata_fr.pac'; Viewer='Packages' }
     )
     foreach ($case in $routeCases) {
         $routeRow = [Dqix.Working.DqixInventoryRow]::new()
@@ -1175,7 +1176,6 @@ try {
     foreach ($case in @(
         @{ Category='data-table'; Format='NAT'; File='x.nat' },
         @{ Category='package'; Format='GPC2'; File='inner.gp2'; Path='data/data/ani/outer.gp2!inner.gp2' },
-        @{ Category='package'; Format='CountOffset'; File='tdata_fr.pac'; Path='data/data/tmap/tdata.gp2!tdata_fr.pac' },
         @{ Category='script'; Format='DAT'; File='p_500.dat' },
         @{ Category='unreferenced'; Format='unknown'; File='gap.bin' }
     )) {
@@ -1243,6 +1243,12 @@ try {
         $noViewerRoute = [Dqix.Working.DqixAllFilesRoute]::Route($noViewerRow)
         Assert ("Unknown " + $noViewerName + " stays named no-viewer") (-not $noViewerRoute.HasViewer -and $noViewerRoute.Reason -match 'Unknown entry')
     }
+    $tdataSectionRow = [Dqix.Working.DqixInventoryRow]::new()
+    $tdataSectionRow.ResourceCategory = 'unknown'; $tdataSectionRow.DetectedFormat = 'unknown'; $tdataSectionRow.OriginalFilename = '0000.bin'
+    $tdataSectionRow.OriginalPath = 'data/data/tmap/tdata.gp2!tdata_fr.pac!0000.bin'
+    $tdataSectionRow.IdentificationStatus = 'unknown'; $tdataSectionRow.ParsingStatus = 'not-attempted'
+    $tdataSectionRoute = [Dqix.Working.DqixAllFilesRoute]::Route($tdataSectionRow)
+    Assert 'Tdata CountOffset .bin section row gets a named refusal, not Unknown entry' (-not $tdataSectionRoute.HasViewer -and $tdataSectionRoute.Reason -match 'tdata' -and $tdataSectionRoute.Reason -match 'CountOffset' -and $tdataSectionRoute.Reason -notmatch 'Unknown entry')
     $datRouteRow = [Dqix.Working.DqixInventoryRow]::new()
     $datRouteRow.ResourceCategory = 'script'; $datRouteRow.DetectedFormat = 'DAT'; $datRouteRow.OriginalFilename = 'p_500.dat'
     $datRouteRow.IdentificationStatus = 'probable'; $datRouteRow.ParsingStatus = 'parsed'

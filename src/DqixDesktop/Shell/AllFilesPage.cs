@@ -129,6 +129,7 @@ namespace Dqix.Working
     /// </summary>
     public static class DqixAllFilesRoute
     {
+        public const string TdataSectionReason = "No viewer for treasure-map tdata CountOffset section (.bin member of tdata_*.pac) yet; the 17 sections are mixed tables, not one confirmed viewer format.";
         static DqixAllFilesRouteResult Viewer(string viewer) { return new DqixAllFilesRouteResult { Viewer = viewer, Reason = "" }; }
         static DqixAllFilesRouteResult None(string reason) { return new DqixAllFilesRouteResult { Viewer = "", Reason = reason ?? "No viewer for this entry." }; }
         static string Short(string value)
@@ -153,6 +154,27 @@ namespace Dqix.Working
             if (bank.Length == 0) return "";
             string path = (row.OriginalPath ?? "").Replace('\\', '/').ToLowerInvariant();
             return path.IndexOf("pack_lv5/", StringComparison.Ordinal) >= 0 ? bank : "";
+        }
+
+        // The five tdata_*.pac CountOffset containers hold 17 unnamed sections each. The references
+        // describe sections 4, 11, 13 and 16 as text-bearing and section 16 as boss rows, but no
+        // reference names one viewer format for all 17 mixed sections, so those 85 .bin rows get
+        // this named refusal instead of the generic unknown-entry message.
+        static bool IsTdataCountOffsetSection(DqixInventoryRow row)
+        {
+            if (row == null) return false;
+            string path = (row.OriginalPath ?? "").Replace('\\', '/').ToLowerInvariant();
+            string name = (row.OriginalFilename ?? "").Replace('\\', '/').ToLowerInvariant();
+            if (!name.EndsWith(".bin", StringComparison.Ordinal)) return false;
+            int start = path.IndexOf("data/data/tmap/tdata.gp2!tdata_", StringComparison.Ordinal);
+            if (start < 0) return false;
+            int pac = path.IndexOf(".pac!", start, StringComparison.Ordinal);
+            if (pac < 0) return false;
+            string member = path.Substring(pac + 5);
+            if (member.Length != 8 || !member.EndsWith(".bin", StringComparison.Ordinal)) return false;
+            for (int i = 0; i < 4; i++)
+                if (member[i] < '0' || member[i] > '9') return false;
+            return true;
         }
 
         public static DqixAllFilesRouteResult Route(DqixInventoryRow row)
@@ -181,6 +203,7 @@ namespace Dqix.Working
             if (row.IsUnknown)
             {
                 if (extension == ".bats") return Viewer("Scripts");
+                if (IsTdataCountOffsetSection(row)) return None(TdataSectionReason);
                 return None("Unknown entry: no viewer can be chosen for it.");
             }
 
@@ -202,7 +225,7 @@ namespace Dqix.Working
                 case "cell-animation": return Viewer("Cell");
                 case "font": return Viewer("Fonts");
                 case "package":
-                    if (format == "NARC" || format == "PAC") return Viewer("Packages");
+                    if (format == "NARC" || format == "PAC" || format == "COUNTOFFSET" || format == "GPC1") return Viewer("Packages");
                     if ((extension == ".gp2" || extension == ".gpc") && (row.OriginalPath ?? "").IndexOf('!') < 0) return Viewer("Packages");
                     if (extension == ".gp2" || extension == ".gpc") return None("No viewer for nested package " + extension + " yet; the Packages panel lists top-level .gp2 and .gpc files.");
                     return None("No viewer for package format " + (String.IsNullOrEmpty(format) ? "unknown" : format) + " yet.");
@@ -241,7 +264,9 @@ namespace Dqix.Working
                 case "COL2": return Viewer("Maps");
                 case "MODS": return Viewer("Movies");
                 case "NARC":
-                case "PAC": return Viewer("Packages");
+                case "PAC":
+                case "GPC1":
+                case "COUNTOFFSET": return Viewer("Packages");
                 case "MES": return Viewer("Fonts");
                 case "SDAT":
                 case "SSEQ":
