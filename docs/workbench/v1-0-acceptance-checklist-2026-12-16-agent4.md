@@ -81,6 +81,54 @@ $out = '<root>\out'
 & $exe -MoviePlay "$ws\<romhash16>\b-<id>\UNPACKED\data\data\movie\TD_nouhin_DS_form.mods" -Out "$out\play"
 ```
 
+## 2b. Fresh-exe phase: exact ordered command list
+
+Run these commands in order from the repository checkout in Windows PowerShell.
+Use a new root that does not exist yet. Stop at the first failure and do not
+reuse that root.
+
+```powershell
+# Inputs from Master's build receipt; $root must not exist yet.
+$root = 'C:\DQIX\acceptance-01'
+$freshExe = 'C:\path\from\Master\DQIXAssetExplorer.exe'
+$rom = 'D:\roms\dqix.nds'
+$expectedVersion = '1.0.0+<commit>'
+$acceptedCheckpoint = 'C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f\checkpoint\viewer-checkpoint.json'
+
+# 1. COPY, 2. PREPARE, 3. HEADLESS CHECKS: Invoke-DqixAcceptance.ps1 performs
+# these three phases in this order on the one fresh root: copy the exe alone to
+# $root\app, run -Prepare into $root\ws (up to 120 minutes), then run all
+# headless A4 checks and write $root\evidence\headless-results.tsv. It exits
+# non-zero on any failure.
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\workbench\Invoke-DqixAcceptance.ps1 `
+  -ExePath $freshExe -RomPath $rom -Root $root -ExpectedVersion $expectedVersion -AcceptedCheckpoint $acceptedCheckpoint
+if ($LASTEXITCODE -ne 0) { throw 'Headless acceptance failed; record results and stop.' }
+
+# 4. ON-SCREEN CHECKLIST WITH JAY (only after the headless script exits 0).
+$app = Join-Path $root 'app\DQIXAssetExplorer.exe'
+$ws = Join-Path $root 'ws'
+# 4a. Launch the main window on the prepared workspace and walk section 4
+# items 1-7 in order (A4-02, A4-05..A4-21, A4-23..A4-28, A4-31, A4-37, A4-38
+# screen parts). Close the window with X; -Wait returns after close.
+Start-Process -FilePath $app -ArgumentList @('-Workspace', $ws) -Wait
+
+# 4b. A4-03 windowed refusal: open the corrupt scratch workspace, observe one
+# plain dialog, click OK, confirm exit 2.
+Start-Process -FilePath $app -ArgumentList @('-Workspace', (Join-Path $root 'scratch\corrupt-workspace')) -Wait
+
+# 4c. A4-24 protected destinations: launch with the ROM named by -RomPath,
+# close; then launch with -Prepare on the prepared workspace, close. In both
+# windows attempt exports into the ROM parent folder, a subfolder there, the
+# exact ROM, workspace/build, app folder, prepared build, and another same-drive
+# folder (that last folder must stay allowed).
+Start-Process -FilePath $app -ArgumentList @('-Workspace', $ws, '-RomPath', $rom) -Wait
+Start-Process -FilePath $app -ArgumentList @('-Workspace', $ws, '-Prepare', $rom) -Wait
+
+# 4d. Confirm no viewer process remains, then write $root\result.md from
+# section 5 with PASS/FAIL/BLOCKED/NOT TESTED for all 38 IDs.
+Get-Process -Name DQIXAssetExplorer -ErrorAction SilentlyContinue
+```
+
 ## 3. Full A4-01..A4-38 split
 
 Legend: H = headless (script or exact command); S = on-screen only; B = both.

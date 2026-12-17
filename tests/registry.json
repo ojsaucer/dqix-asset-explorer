@@ -2104,11 +2104,10 @@
                       "Params":  {
                                      "RomPath":  false,
                                      "Checkpoint":  false,
-                                     "Workspace":  false,
+                                     "Workspace":  true,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
-                      "Blocker":  "Measured 2026-12-08: exit 1 with PathNotFound. Needs a prepared-workspace input path, so it cannot run unattended as written."
+                      "Note":  "Accepts -Workspace or DQIX_WORKSPACE for the real-checkpoint checks. Without prepared evidence it runs the three synthetic library checks, writes summary.json and prints one plain SKIPPED: line; not part of the ROM-free gate."
                   },
                   {
                       "Name":  "Test-DqixNavigationDpi.ps1",
