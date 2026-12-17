@@ -1544,14 +1544,14 @@ function does not move to `merged`.
 | CountOffset | 5 | A1 | R1-R6 all six checked; layouts in R2 and R6 | R2 `51dc7350d74e75c1ff252ae351fd226a90908842`; R6 `49060dd7f1f44797264d44a157acfa60bfc13ab4` | R2 `scripts/ja-convert.py` `tdata_ops` (line 914); R6 `tools/cheats/catalog.py` `legacy_bosses` (line 176), `runtime/forcebtl.c` (line 19); R1/R3/R4/R5 no CountOffset parser found | Existing count+offset rule in `DqixArchiveView.TryCountOffset`/`FromCountOffset` plus `DqixContainerReader` `.pac` count+offset sniff | 5 rows `fat:7514!0`..`!4` with 17 members each; all 85 members match inventory offsets, sizes and SHA-256; `tdata_fr.pac` header count 17, first offset 72, member 16 at 6963; panel lists `#0`..`#16`, extracts `0000.bin`, original exports `tdata_fr.pac` | Full schema of the other 17 sections; references document text sections 4, 11, 13 and 16 and section 16 boss rows only; no single viewer format for mixed sections | merged |
 | GPC1 | 2 | A1 | R1-R6 all six checked; decomp in R4/R3 | R4 `b7566b81000fbf7ae6c5518de7b7b1a0bb0009b7`; R3 `a106274e8358f70e2f37ddad5edafc97205ac1cf`; R2 `51dc7350d74e75c1ff252ae351fd226a90908842`; R1 `052943b8ee519cea23e8d48d0baac214b489c8f3`; R5 `d2198899ca8f5469e8d72eabc90b93c63cb3de6d`; R6 `49060dd7f1f44797264d44a157acfa60bfc13ab4` | R4/Zevya `include/Filesystem/GPC.h`, `src/Filesystem/GPCSignatures.cpp`, `src/Filesystem/GPC.cpp` `GetGPCInnerFileByCRC` (108), `LoadAndDecompressGPCHeaderAndInnerFileInfo` (145), `DecompressFileFromGPC` (243); R2 `l5_archive.py` `read_gpc2` (117), `read_gpc2_stored` (192); R1 `level5.py` `gpc` (52); R5 `dqixgpc.py` `parse` (83); R6 `rom_text.py` `gpc2` (135) | `DqixContainerReader` detects 4-byte prefixed GPC1 and raw GPC1, delegates to existing `DqixArchiveView.Read` and `DqixGpcVerifier`; outer prefix handled by measured `DqixGpcVerifier.Decode` | 2 rows `fat:3239` `ev99_liner.gp1` and `fat:3240` `ev99_ship.gp1` route to Packages; both decode inner GPC1 uncompressed with 2 stored NARC members matching inventory SHA-256; 4 child NARC rows route; panel scan finds both as `prefixed-GPC1`; original export keeps prefixed bytes | Only 2 prefixed GPC1 files exist; raw/non-prefixed GPC1 and other flag/metadata variants not in samples; outer 4-byte prefix not documented in references | merged |
 | tdata `.bin` nested in PAC (subset of loose `.bin`) | 85 | A1/A2 | R2/R6 as CountOffset (all six checked for CountOffset) | R2 `51dc7350d74e75c1ff252ae351fd226a90908842`; R6 `49060dd7f1f44797264d44a157acfa60bfc13ab4` | R2 `ja-convert.py` `tdata_ops` (914); R6 `catalog.py` `legacy_bosses` (176), `forcebtl.c` (19); refusal in `src/DqixDesktop/Shell/AllFilesPage.cs` `DqixAllFilesRoute.IsTdataCountOffsetSection` / `TdataSectionReason` | Named refusal only; uses the CountOffset reference record and makes no guessed viewer | 85 tdata `.bin` descendants get the named CountOffset refusal and 0 route to a viewer; all 85 match the CountOffset inventory offsets, sizes and SHA-256 | Full schemas and semantics of the 17 mixed tdata sections remain unknown | merged |
-| NAT | 303 | A2 | pending | pending | pending | pending | none yet | none yet | not recorded | open |
-| BEFF | 107 | A2 | pending | pending | pending | pending | none yet | none yet | not recorded | open |
-| LI5 screen layers | 38 | A2 | pending | pending | pending | pending | none yet | none yet | not recorded | open |
-| minimap MBK/MAP | 3 | A2 | pending | pending | pending | pending | none yet | none yet | not recorded | open |
-| sound defines `#def` | 3 | A2 | pending | pending | pending | pending | none yet | none yet | not recorded | open |
-| sound defines SADL | 1 | A2 | pending | pending | pending | pending | none yet | none yet | not recorded | open |
-| script DAT refused | 13 | A2 | pending | pending | pending | pending | none yet | none yet | not recorded | open |
-| loose unresolved `.bin` (includes tdata) | 338 | A2 | pending | pending | pending | pending | none yet | none yet | not recorded | open |
+| NAT | 303 | A2 | R1-R6 all six checked (`nat-data-tables-2026-12-17.md`) | R1 `052943b8ee519cea23e8d48d0baac214b489c8f3`; R2 `51dc7350d74e75c1ff252ae351fd226a90908842`; R3 `a106274e8358f70e2f37ddad5edafc97205ac1cf`; R4 `b7566b81000fbf7ae6c5518de7b7b1a0bb0009b7`; R5 `d2198899ca8f5469e8d72eabc90b93c63cb3de6d`; R6 `49060dd7f1f44797264d44a157acfa60bfc13ab4` | R3/R4 `include/Resource/StringList.h`, `src/Resource/StringList.cpp` `StringList::NATData::Prepare`, `VerifySize`, `LoadFromMemory`, `GetStringFromNAT`, `GetNAT`; R5 `tools/dqixnat.py` `parse`, `tools/dqixitem.py` `parse_names`, `parse_items`; R2 `scripts/dq9_text_table.py` `parse_nat`; R1 `runtime/mapmarks.c` `load_names`, `mon_name`, `load_equip`; R6 `runtime/enemy_info.c` `nat_text`, `load_words`, `load` | `DqixNatPreview` in `DqixGameplayData.cs` uses the existing generic NAT/itemname/itemdt tables; fixed `ParseStringBank` first-record skip, `ParseItemExpl` string-size closure, mending bits and `mon_btldata` count mask | 303 census rows: 289 parsed / 14 named refusals / 55,817 preview rows; `Test-DqixNatPreview.ps1` 31 checks PASS; Agent 4 independent 162 checks PASS | Full schemas of the 14 refused tables; runtime meanings; All Files route tag `Data tables` pending Agent 1 | merged |
+| BEFF | 107 | A2 | R3 used; R1-R6 all six checked (`beff-effect-tables-2026-12-17.md`) | R1 `052943b8ee519cea23e8d48d0baac214b489c8f3`; R2 `51dc7350d74e75c1ff252ae351fd226a90908842`; R3 `a106274e8358f70e2f37ddad5edafc97205ac1cf`; R4 `b7566b81000fbf7ae6c5518de7b7b1a0bb0009b7`; R5 `d2198899ca8f5469e8d72eabc90b93c63cb3de6d`; R6 `49060dd7f1f44797264d44a157acfa60bfc13ab4` | R3 `src/Combat/Main/func_02055180.cpp`, `func_020546c8.cpp`, `func_02055108.cpp`, `func_02055120.cpp`, `func_02055138.cpp`, `func_02055150.cpp`, `func_020553ec.cpp`, `func_02058750.cpp`, `func_020589b8.cpp` (header/section pointers and key records); R1/R2/R4/R5/R6 no BEFF reader | `DqixBeffPreview` in `DqixGameplayData.cs` uses R3 variant A/B layouts | 107 rows: 107 parsed / 0 refused / 3,552 rows; 104 variant A / 3 variant B; `Test-DqixBeffPreview.ps1` 34 checks PASS; Agent 4 independent 26,446 checks PASS | Runtime effect semantics; variant B only 3 samples; All Files route tag `Effect tables` pending Agent 1 | merged |
+| LI5 screen layers | 38 | A2 | R1-R6 all six checked; no LI5 reader found (`screen-layers-2026-12-17.md`) | R1 `052943b8ee519cea23e8d48d0baac214b489c8f3`; R2 `51dc7350d74e75c1ff252ae351fd226a90908842`; R3 `a106274e8358f70e2f37ddad5edafc97205ac1cf`; R4 `b7566b81000fbf7ae6c5518de7b7b1a0bb0009b7`; R5 `d2198899ca8f5469e8d72eabc90b93c63cb3de6d`; R6 `49060dd7f1f44797264d44a157acfa60bfc13ab4` | R3 `SetSubScreenLayers_020daf20` / `ReadMainScreenLayers_020daf6c` are UI layer masks, not LI5; R2 `.lia` is an image extension only; no LI5/LIA parser in any repo | `DqixScreenLayerPreview` in `DqixGameplayData.cs` uses existing repo proof `docs/specs/lia-screen-layer.md` and `tests/readers/screen/DqixScreenLayers.cs`; measured 40-byte middle block; LI5 name refusal fixed to empty or not positive multiple of 32 | 38 census rows: 38 parsed / 0 refused / 2,264 rows; `Test-DqixScreenLayerPreview.ps1` 33 checks PASS; Agent 4 independent 130 checks PASS | Field meanings and graphics join; All Files route tag `Screen layers` pending Agent 1 | merged |
+| minimap MBK/MAP | 3 | A2 | R1-R6 all six checked; no MBK/MAP reader (`minimap-manifest-2026-12-17.md`) | R1 `052943b8ee519cea23e8d48d0baac214b489c8f3`; R2 `51dc7350d74e75c1ff252ae351fd226a90908842`; R3 `a106274e8358f70e2f37ddad5edafc97205ac1cf`; R4 `b7566b81000fbf7ae6c5518de7b7b1a0bb0009b7`; R5 `d2198899ca8f5469e8d72eabc90b93c63cb3de6d`; R6 `49060dd7f1f44797264d44a157acfa60bfc13ab4` | R1 `runtime/mapmarks.c` `load_pics` reads `minimap.gp2` via GPC helpers and skips non-`.bmmp`; no `.MBK`/`.MAP` parser in R1-R6 | Named refusal only; no reader added; uses existing `DqixAllFilesRoute` no-panel message | 3 raw GPC2 members (`C01M0000.MBK` 51,158 B, `C01M0001.MBK` 14,444 B, `C01M0000.MAP` 81,643 B) keep named refusal; Agent 4 independent 30 checks PASS | Layout and coding of `.MBK`/`.MAP` and field meanings | merged |
+| sound defines `#def` | 3 | A2 | R1-R6 all six checked; no SADL reader (`sound-defines-2026-12-17.md`) | R1 `052943b8ee519cea23e8d48d0baac214b489c8f3`; R2 `51dc7350d74e75c1ff252ae351fd226a90908842`; R3 `a106274e8358f70e2f37ddad5edafc97205ac1cf`; R4 `b7566b81000fbf7ae6c5518de7b7b1a0bb0009b7`; R5 `d2198899ca8f5469e8d72eabc90b93c63cb3de6d`; R6 `49060dd7f1f44797264d44a157acfa60bfc13ab4` | No repository, file or function implements SADL; format from ROM samples and `research/unidentified/13-small-containers.md` / `docs/specs/ssar-sound-effect-binding.md` | `DqixSoundDefinesPreview` in `DqixGameplayData.cs` accepts `#def` header and parses `#define NAME VALUE` lines | 3 parsed (`bgm.sadl` 258, `se_btl.sadl` 2,534, `se_norm.sadl` 1,665 = 4,457 rows, 4,358 unique names; 9 duplicate names/99 rows); `Test-DqixSoundDefinesPreview.ps1` 24 checks PASS; Agent 4 independent 95 checks PASS | Runtime binding to SSAR/audio; All Files route tag `Sound defines` pending Agent 1 | merged |
+| sound defines SADL | 1 | A2 | no SADL reader in R1-R6 (`sound-defines-2026-12-17.md`) | R1 `052943b8ee519cea23e8d48d0baac214b489c8f3`; R2 `51dc7350d74e75c1ff252ae351fd226a90908842`; R3 `a106274e8358f70e2f37ddad5edafc97205ac1cf`; R4 `b7566b81000fbf7ae6c5518de7b7b1a0bb0009b7`; R5 `d2198899ca8f5469e8d72eabc90b93c63cb3de6d`; R6 `49060dd7f1f44797264d44a157acfa60bfc13ab4` | No repository, file or function implements SADL; `sound_data.sadl` starts `#pragma once` with no `#define` | `DqixSoundDefinesPreview` exact named refusal `refused: no #def header.`; no viewer claim, 0 rows | `sound_data.sadl` (245 B) refused with exact reason; 0 rows and 0 columns; Agent 4 independent 95 checks PASS | Meaning and use of the `#include`-only SADL file | merged |
+| script DAT refused | 13 | A2 | R1-R6 all six checked; R3/R4/R6 used (`script-dat-2026-12-17.md`) | R1 `052943b8ee519cea23e8d48d0baac214b489c8f3`; R2 `51dc7350d74e75c1ff252ae351fd226a90908842`; R3 `a106274e8358f70e2f37ddad5edafc97205ac1cf`; R4 `b7566b81000fbf7ae6c5518de7b7b1a0bb0009b7`; R5 `d2198899ca8f5469e8d72eabc90b93c63cb3de6d`; R6 `49060dd7f1f44797264d44a157acfa60bfc13ab4` | R3/R4 `src/Grotto/Main/TreasureMapFileData.cpp` `DetailedTreasureMapData::LoadLegacyBossStats` and `include/Grotto/Main/DetailedTreasureMapData.h` `LegacyBossStats`; R6 `tools/cheats/catalog.py` `legacy_bosses`, `runtime/forcebtl.c`, `runtime/mod_cheats.c`; R1/R2/R5 no reader | `DqixScriptDatPreview` in `DqixGameplayData.cs` decodes 2,417-byte 99-level rows; keeps ZevyaDev/DQIX stat-label order and records dqix-enhanced label disagreement | 13 `param.pac` members (`p_500..p_508`, `p_511..p_514`): 13 parsed / 0 refused / 1,364 rows (1,287 level + 77 move); `Test-DqixScriptDatPreview.ps1` 20 PASS; Agent 4 independent 170 PASS | Order of labels at `+0x08/+0x0A/+0x0C`; drop list meaning; runtime effect; All Files route tag `Script DAT` pending Agent 1 | merged |
+| loose unresolved `.bin` (includes tdata) | 338 | A2 | R1-R6 all six checked; no layout reader (`loose-bin-2026-12-17.md`) | R1 `052943b8ee519cea23e8d48d0baac214b489c8f3`; R2 `51dc7350d74e75c1ff252ae351fd226a90908842`; R3 `a106274e8358f70e2f37ddad5edafc97205ac1cf`; R4 `b7566b81000fbf7ae6c5518de7b7b1a0bb0009b7`; R5 `d2198899ca8f5469e8d72eabc90b93c63cb3de6d`; R6 `49060dd7f1f44797264d44a157acfa60bfc13ab4` | No reader covers `mapname.bin`, `mons_dmy.bin`, `shipMPos.bin` or the 16-byte placeholders; R2/R6 read different tagged `data/map/mapname.gp2`; R1 `mapmarks.c` reads `.bmmp`; R3/R4/R5 no match | `DqixLooseBinPreview` in `DqixGameplayData.cs`: raw readers/panels for 3 proved layouts; `Claimed(path)` true only for the 3 exact census paths; 250 placeholders refused by name; 85 tdata handled under CountOffset | 338 = 85 tdata (already merged) + 253 Wave 6: 3 parsed (`mapname.bin` 463, `mons_dmy.bin` 438, `shipMPos.bin` 204 = 1,105 rows) + 250 identical 16-byte placeholders refused with 0 rows/columns; `Test-DqixLooseBinPreview.ps1` 48 PASS; Agent 4 independent 53 PASS | Field meanings; 250 placeholders remain unresolved with named refusal; Agent 1 must route `Loose BIN` only when `Claimed(row.OriginalPath)` is true | merged |
 
 ### 19.3 Review gate for every worker handoff
 
@@ -1855,3 +1855,62 @@ Exact round 2 steps when the user gives the order:
 5. Commit the ledger on canonical, push `release/v1.0-integration` to both
    remotes, wait for the pipeline GREEN, then fast-forward all four branches
    to canonical and push them. No exe build.
+
+### 19.10 Merge round 2: Agent 2 readers and Agent 4 independent tests (2026-12-17)
+
+- Starting canonical `30050e9` (code `1d40fbe` plus ledger 19.8/19.9).
+  Confirmed remote tips: `work/agent2` `e135347`; `work/agent4` `a0c039b`,
+  then test fix `fddc943`. All merged cleanly into local
+  `release/v1.0-integration` with no conflict and no change to an Agent 1 or
+  shared file:
+  - `07817c1` merged `work/agent2 e135347` (14 files: `DqixGameplayData.cs`,
+    seven `docs/workbench/*-2026-12-17.md` records, six `tests/readers/*`
+    tests).
+  - `86d641d` merged `work/agent4 a0c039b` (8 non-root Agent 4 test files).
+  - `970064e` merged `work/agent4 fddc943` (fixes to two `tests/agent4`
+    test files).
+- **Agent 4 test contributions (non-root, 8 files; not in
+  `tests/registry.json`):** `d4a4501` NAT independent
+  (`tests/readers/nat/Test-DqixNatIndependent.ps1`); `fb6e726` and `f20c6fb`
+  container independent (`tests/agent4/Verify-DqixContainerIndependent.ps1`);
+  `037e24a` BEFF independent (`tests/agent4/Verify-DqixBeffIndependent.ps1`);
+  `85f02de` NAT review update and sound-defines independent
+  (`tests/readers/sounddefines/Test-DqixSoundDefinesIndependent.ps1`);
+  `82e0243` and `7f25e9c` script DAT independent
+  (`tests/readers/scriptdat/Test-DqixScriptDatIndependent.ps1`); `4f27b5b`
+  screen-layer independent
+  (`tests/readers/screenlayer/Test-DqixScreenLayerIndependent.ps1`);
+  `03cb797` minimap independent
+  (`tests/agent4/Verify-DqixMinimapIndependent.ps1`); `c8571b1` loose BIN
+  independent (`tests/readers/loosebin/Test-DqixLooseBinIndependent.ps1`);
+  `a0c039b` screen-layer wording update at LI5. The initial Agent 4 test
+  pass on `86d641d` failed on the container per-root cache check because it
+  expected the old cached list after a file was added, and the BEFF and
+  container tests had a wrong default `-Root`; the two test fix commits
+  `86d641d`/`fddc943` close this. `fddc943` changes the default root to
+  `..\..` and checks the fingerprint refresh after add (3), change to
+  non-container bytes (2) and remove (1).
+- **Final checks on `970064e`:**
+  - Pinned desktop build (`C:\Users\johnn\AppData\Local\dotnet10\dotnet.exe
+    build src/DqixDesktop/DqixDesktop.csproj -c Release -r win-x64`, SDK
+    10.0.405): Build succeeded, 0 errors, 11 warnings.
+  - Agent 2 tests: NAT 31, sound defines 24, BEFF 34, script DAT 20, screen
+    layer 33, loose BIN 48, `Test-DqixGameplayData.ps1` 38; all PASS.
+  - Agent 4 independent tests (default root): NAT 162, sound defines 95,
+    BEFF 26,446, container 369, script DAT 170, screen layer 130, loose BIN
+    53, minimap 30; all PASS.
+  - Root checks: `Test-DqixAllFilesPage.ps1` 336 PASS,
+    `Test-DqixHelperDrift.ps1` 18 PASS, `Test-DqixTestRegistry.ps1` 2,971
+    PASS.
+- **Registry and ledger:** `tests/registry.json` is unchanged. All new tests
+  are non-root (`tests/readers/*`, `tests/agent4/*`), so they stay out of the
+  registry. The `Test-DqixAllFilesPage.ps1` note stays at 336 because Agent 1
+  has not wired the new routes. The eight 19.2 rows are filled with references
+  and ROM results. `merged` means the Agent 2 reader/doc handoff and Agent 4
+  tests are merged; Agent 1 must still wire the `Data tables`, `Effect
+  tables`, `Sound defines`, `Script DAT`, `Screen layers` and `Loose BIN`
+  route tags (the last only when `DqixLooseBinPreview.Claimed(row.OriginalPath)`
+  is true), and keep the minimap named refusal.
+- **State:** no exe build, no tag move. This ledger commit on top of `970064e`
+  is the final round 2 head. The pipeline on this head must be GREEN before
+  the four branches are fast-forwarded to it and pushed.
