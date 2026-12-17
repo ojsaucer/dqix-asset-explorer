@@ -197,7 +197,9 @@ foreach ($name in $expectedNames) {
     Assert ("$name row counts and move count are 99 + $wantMoves = $wantRows") ($p.LevelRows -eq 99 -and $p.MoveRows -eq $wantMoves -and $p.MoveCount -eq $wantMoves -and $p.Records -eq $wantRows -and $p.Rows.Count -eq $wantRows -and $expected.MoveCount -eq $wantMoves -and $expected.Rows.Count -eq $wantRows)
     Assert ("$name source metadata matches raw bytes") ($p.Family -eq 'script-dat' -and $p.StoredLength -eq 2417 -and $p.DecodedLength -eq 2417 -and $p.SourceName -eq $name -and $p.SourceSHA256 -eq (Get-Sha256Bytes $raw))
     Assert ("$name layout names the 24-byte rows and fixed slots") ($p.Layout -match '99 x 24-byte level rows' -and $p.Layout -match '1-byte move count' -and $p.Layout -match '10 x 4-byte move slots')
-    $noteOk = ($p.Note -match 'a106274e8358f70e2f37ddad5edafc97205ac1cf' -and $p.Note -match 'b7566b81000fbf7ae6c5518de7b7b1a0bb0009b7' -and $p.Note -match '49060dd7f1f44797264d44a157acfa60bfc13ab4' -and $p.Note -match 'LoadLegacyBossStats' -and $p.Note -match 'legacy_bosses')
+    $headHex = ([BitConverter]::ToString($raw, 0, 4)).Replace('-', ' ')
+    $headMaxHp = [uint32](Get-U32 $raw 0)
+    $noteOk = ($p.Note -match 'a106274e8358f70e2f37ddad5edafc97205ac1cf' -and $p.Note -match 'b7566b81000fbf7ae6c5518de7b7b1a0bb0009b7' -and $p.Note -match '49060dd7f1f44797264d44a157acfa60bfc13ab4' -and $p.Note -match 'LoadLegacyBossStats' -and $p.Note -match 'legacy_bosses' -and $p.Note -match 'sources disagree' -and $p.Note -match 'agility, attack, defense' -and $p.Note -match 'attack, defense, agility' -and $p.Note -match 'keeps the ZevyaDev/DQIX order' -and $p.Note -match ('head ' + [regex]::Escape($headHex) + ' is level-1 max_hp ' + (U32Str $headMaxHp) + ', not LZ10'))
     if (-not $noteOk) { $badNotes++ }
     $colsOk = ($p.Columns.Count -eq 14 -and $p.ColumnWidths.Count -eq 14)
     if ($colsOk) {
@@ -233,8 +235,11 @@ Assert 'all 1,287 real level rows have alternate_version 1..3' ($invalidBands -e
 Assert 'all unused move slots are zero' ($nonzeroUnused -eq 0)
 Assert 'p_500 SHA-256 matches the recorded hash' ((Get-Sha256Bytes $rawByName['p_500.dat']) -eq '67942170475f8348f30204e4e240d9717ecacc8070b31f8c1ce024670ae1a549')
 Assert 'p_500 raw head is 4C 1D 00 00 (max_hp 7500)' ($rawByName['p_500.dat'][0] -eq 0x4C -and $rawByName['p_500.dat'][1] -eq 0x1D -and $rawByName['p_500.dat'][2] -eq 0 -and $rawByName['p_500.dat'][3] -eq 0)
+Assert 'p_502 raw head is 64 19 00 00 (max_hp 6500)' ($rawByName['p_502.dat'][0] -eq 0x64 -and $rawByName['p_502.dat'][1] -eq 0x19 -and $rawByName['p_502.dat'][2] -eq 0 -and $rawByName['p_502.dat'][3] -eq 0)
 
 $p500 = $previews['p_500.dat']
+$p502 = $previews['p_502.dat']
+Assert 'p_502 Note uses its own head 64 19 00 00 and max_hp 6500, not the p_500 head' ($p502.Note -match 'head 64 19 00 00 is level-1 max_hp 6500, not LZ10' -and $p502.Note -notmatch '4C 1D 00 00' -and $p502.Note -match 'sources disagree' -and $p502.Note -match 'keeps the ZevyaDev/DQIX order' -and $p502.Rows[0][2] -eq '6500')
 Assert 'p_500 level 1 reads 7500/255/190/640/450/band1/63600/2490/drop1' ($p500.Rows[0][1] -eq '1' -and $p500.Rows[0][2] -eq '7500' -and $p500.Rows[0][3] -eq '255' -and $p500.Rows[0][4] -eq '190' -and $p500.Rows[0][5] -eq '640' -and $p500.Rows[0][6] -eq '450' -and $p500.Rows[0][7] -eq '1' -and $p500.Rows[0][8] -eq '63600' -and $p500.Rows[0][9] -eq '2490' -and $p500.Rows[0][10] -eq '1')
 Assert 'p_500 level 99 reads 15066/255/304/1286/675/band3/168637/6602/drop10' ($p500.Rows[98][1] -eq '99' -and $p500.Rows[98][2] -eq '15066' -and $p500.Rows[98][3] -eq '255' -and $p500.Rows[98][4] -eq '304' -and $p500.Rows[98][5] -eq '1286' -and $p500.Rows[98][6] -eq '675' -and $p500.Rows[98][7] -eq '3' -and $p500.Rows[98][8] -eq '168637' -and $p500.Rows[98][9] -eq '6602' -and $p500.Rows[98][10] -eq '10')
 Assert 'p_500 four real move rows read 94/24, 266/33, 535/48, 189/57 with announce=yes' ($p500.Rows.Count -eq 103 -and $p500.Rows[99][0] -eq 'move' -and $p500.Rows[99][11] -eq '94' -and $p500.Rows[99][12] -eq '24' -and $p500.Rows[99][13] -eq 'yes' -and $p500.Rows[100][11] -eq '266' -and $p500.Rows[100][12] -eq '33' -and $p500.Rows[100][13] -eq 'yes' -and $p500.Rows[101][11] -eq '535' -and $p500.Rows[101][12] -eq '48' -and $p500.Rows[101][13] -eq 'yes' -and $p500.Rows[102][11] -eq '189' -and $p500.Rows[102][12] -eq '57' -and $p500.Rows[102][13] -eq 'yes')
