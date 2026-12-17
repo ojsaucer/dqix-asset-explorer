@@ -380,10 +380,10 @@ $null = Test-Refused $outside 'outside.lia' 'refused: block offsets are not asce
 [byte[]]$badMiddle = [byte[]]$base.Clone(); Set-U32 $badMiddle 0x10 1625
 $null = Test-Refused $badMiddle 'bad-middle.lia' 'refused: middle block is 1 bytes, not a multiple of 40.'
 [byte[]]$badNames = [byte[]]$base.Clone(); Set-U32 $badNames 0x14 3369
-$null = Test-Refused $badNames 'bad-names.lia' 'refused: the name block is 65 bytes, not a multiple of 32.'
+$null = Test-Refused $badNames 'bad-names.lia' 'refused: the name block is empty or not a positive multiple of 32 (65 bytes).'
 [byte[]]$zeroNames = [byte[]]$base.Clone(); Set-U32 $zeroNames 0x14 3304
 $zeroNamePreview = [DqixScreenLayerPreview]::Read($zeroNames, 'zero-names.lia')
-Assert 'empty name block is refused with a named name-block reason' ($zeroNamePreview.Status -eq 'refused' -and $zeroNamePreview.Rows.Count -eq 0 -and $zeroNamePreview.Reason -match '^refused: the name block is 0 bytes')
+Assert 'empty name block is refused with a named name-block reason' ($zeroNamePreview.Status -eq 'refused' -and $zeroNamePreview.Rows.Count -eq 0 -and $zeroNamePreview.Reason -eq 'refused: the name block is empty or not a positive multiple of 32 (0 bytes).')
 [byte[]]$oddTail = New-Object byte[] 3453
 [Array]::Copy($base, 0, $oddTail, 0, $base.Length)
 $null = Test-Refused $oddTail 'odd-tail.lia' 'refused: tail is an odd number of bytes.'
@@ -440,11 +440,11 @@ Assert 'ShowMember names a missing archive and clears rows' ($missingArchive.Sta
 $missingMember = $panel.ShowMember($rrbPath, 'missing.lia')
 Assert 'ShowMember names a missing member in a real package' ($missingMember.Status -eq 'refused' -and $missingMember.Reason -eq 'member not found in lay_rrb.gp2: missing.lia' -and $panel.RowCount -eq 0)
 
+# The document says a name block is refused when it is not a positive multiple of 32.
+# Message "0 bytes, not a multiple of 32" is mathematically wrong; 0 is a multiple of 32.
+Assert 'empty name block refusal wording says positive multiple or empty, not that 0 is not a multiple of 32' ($zeroNamePreview.Reason -match 'positive multiple|empty')
 Write-Host ("Screen-layer independent checks passed: " + $script:passed)
 Write-Host ("Screen-layer totals: " + $parsed + " parsed, " + $refused + " refused, " + $totalRows + " rows (" + $totalLayers + " layer + " + $totalMiddle + " middle), " + $totalNames + " names, " + $totalTail + " tail values, " + $cellComparisons + " cells compared")
 Write-Host ("Screen-layer panel PNG: " + (Get-Item -LiteralPath $pngPath).Length + " bytes SHA-256 " + [string]$export.PngSHA256)
 Write-Host ("Zero-name refusal message: " + [string]$zeroNamePreview.Reason)
-# The document says a name block is refused when it is not a positive multiple of 32.
-# Message "0 bytes, not a multiple of 32" is mathematically wrong; 0 is a multiple of 32.
-Assert 'empty name block refusal wording says positive multiple or empty, not that 0 is not a multiple of 32' ($zeroNamePreview.Reason -match 'positive multiple|empty')
 exit 0
