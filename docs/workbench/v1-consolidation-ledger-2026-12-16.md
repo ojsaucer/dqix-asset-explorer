@@ -1609,4 +1609,40 @@ Include this text in the next handoff to both workers:
   `work/agent1` advance; `work/agent2` stays at `0f43e87` and `work/agent4`
   stays at `f20c6fb` (round 2 awaits Agent 4 verdict).
 - No exe build, no tag move, no `accept:release`, no ROM assets committed.
-- Pipeline on the round 1 push is recorded in subsection 19.6 after it ends.
+- Pipeline on the round 1 push failed at `build:desktop`; see subsection 19.6.
+
+### 19.6 Round 1 pipeline on `04231f4`: FAILED at `build:desktop`
+
+- Source: Windows runner log `C:\Users\johnn\Desktop\dqix-runner\runner.log`
+  and gate log
+  `dqix-pipeline-gate-41d080d550464ad68f6e4366acfb7741.log`. The numeric
+  pipeline ID was not read because the GitLab API is unavailable; job IDs are
+  from the runner log.
+- `docs:check` job `19065659372`: success, 31.56 s.
+- `smoke:runner` job `19065659373`: success, 25.51 s.
+- `validate:repository` job `19065659374`: success, 46.66 s.
+- `build:desktop` job `19065659375`: **FAILED**, exit status 1, 61.18 s. The
+  desktop build (`src/DqixDesktop/DqixDesktop.csproj`, Release win-x64) reported
+  3 errors:
+  - `src/DqixDesktop/DqixTextureViewer.cs(2989,13): error CS0723: Cannot declare a variable of static type 'DqixUniversalInventory'`
+  - `src/DqixDesktop/DqixTextureViewer.cs(2989,48): error CS0029: Cannot implicitly convert type 'Dqix.Working.DqixUniversalInventory' to 'DqixUniversalInventory'`
+  - `src/DqixDesktop/DqixTextureViewer.cs(2992,52): error CS1061: 'DqixUniversalInventory' does not contain a definition for 'Find'`
+  Cause: `OpenPackageMember` declares `DqixUniversalInventory inventory =
+  AllFilesBrowser.Inventory;` at line 2989. In the desktop project the root
+  static helper class `DqixUniversalInventory` hides
+  `Dqix.Working.DqixUniversalInventory` from `AllFilesPage.cs`. The fix is to
+  qualify it as `Dqix.Working.DqixUniversalInventory` (or use `var`). The line
+  came from `0384a3f` and is still present at `4dfe2f1` and `04231f4`. Agent 1
+  and Master pre-review checks compiled the PowerShell helper
+  `DqixTextureViewer.cs`, not the desktop `src/DqixDesktop/DqixTextureViewer.cs`,
+  so the desktop build was not covered before merge. Master reproduced the
+  failure with `ci/Run-DqixPipeline.ps1 -Stage build`: exit 1, 3 errors and
+  11 warnings in 15.40 s.
+- `test:rom-free-gate` job `19065659376`: success, 314.32 s. 139 ROM-free
+  suites ran: 129 ran, 10 skipped, 14 skip reports from 13 suites, 0 failures;
+  `GATE-END|2026-12-16T22:36:12.8378443-07:00|289745|JAY`.
+- Result: pipeline is RED. No blind retry was done. Agent 1 must fix line 2989
+  in `src/DqixDesktop/DqixTextureViewer.cs` and pass the pinned desktop build
+  (`dotnet build src/DqixDesktop/DqixDesktop.csproj -c Release -r win-x64`,
+  0 errors) before the fix merges. Merge round 2 waits for that fix. Master
+  changed no production code; this subsection is in a follow-up docs commit.
