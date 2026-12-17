@@ -2084,8 +2084,9 @@ public sealed class DqixTextureViewer : Form
             }
             else if (index == 8)
             {
-                AllFilesBrowser.EnsureLoaded();
-                inspectorTabs.SelectedTab = inspectorTabs.TabPages["AllFilesTab"];
+                using (DqixViewerTrace.Begin("navigation.all-files-select")) inspectorTabs.SelectedTab = inspectorTabs.TabPages["AllFilesTab"];
+                using (DqixViewerTrace.Begin("navigation.all-files-handle")) { if (!AllFilesBrowser.IsHandleCreated) AllFilesBrowser.CreateControl(); }
+                using (DqixViewerTrace.Begin("navigation.all-files-load")) AllFilesBrowser.EnsureLoaded();
                 status.Text = "All Files: " + AllFilesBrowser.CatalogSummary;
                 AllFilesBrowser.Focus();
             }
@@ -2246,7 +2247,16 @@ public sealed class DqixTextureViewer : Form
             TextBoxBase editor = EditableTextEditorFromMessage(msg);
             if (editor != null) return DeletePreviousTextWord(editor);
         }
-        if (keyData == (Keys.Control | Keys.F)) { search.Focus(); search.SelectAll(); return true; }
+        if (keyData == (Keys.Control | Keys.F))
+        {
+            TextBoxBase target = search;
+            if (activeSection == 8 && AllFilesBrowser != null)
+            {
+                Control[] boxes = AllFilesBrowser.Controls.Find("AllFilesSearch", true);
+                if (boxes.Length == 1 && boxes[0] is TextBoxBase) target = (TextBoxBase)boxes[0];
+            }
+            target.Focus(); target.SelectAll(); return true;
+        }
         if (keyData == Keys.Escape && !(DeepActiveControl(this) is TextBoxBase))
         {
             // The obvious way back: leave focus-preview mode first, then stop a running decode. A
@@ -2858,6 +2868,9 @@ public sealed class DqixTextureViewer : Form
             }
             finally { ReleaseStage(directory); }
         }
+        // A 2D minimap can restrict the 3D map picker to its linked areas. An explicit All Files
+        // 3D map open widens the picker back to every prepared area before it looks for a match.
+        MapView.ShowAllMaps();
         foreach (string candidate in MapCandidateIds(row))
         {
             if (!MapView.HasAnyMap(candidate)) continue;
@@ -3536,8 +3549,8 @@ public sealed class DqixTextureViewer : Form
         return StageMember(source);
     }
 
-    // The Models panel reads an opened file from its staged path while it previews. Release that
-    // copy only after the preview has read it, or when the window closes.
+    // The Models panel reads an opened file from its staged path while it previews and while glTF
+    // export runs. Keep that copy until another model is chosen or the window closes.
     void ReleaseModelStage()
     {
         if (String.IsNullOrEmpty(modelStageDirectory)) return;
@@ -3662,7 +3675,7 @@ public sealed class DqixTextureViewer : Form
             ModelBrowser.SelectionChanged += delegate { RefreshModelClips(); };
             // The glTF control depends on the loaded model, so it refreshes when a load finishes,
             // not only on a section switch or after an export.
-            ModelBrowser.ModelLoaded += delegate { UpdateGltfExportState(); ReleaseModelStage(); };
+            ModelBrowser.ModelLoaded += delegate { UpdateGltfExportState(); };
             theme.Apply(tab);
         }
         if (ModelBrowser.IndexReady) ConnectPlayerPreviewProvider();
@@ -6738,7 +6751,7 @@ public sealed class DqixTextureViewer : Form
         Shown += delegate {
             V1Trace("Shown visible=" + Visible + " size=" + Width + "x" + Height);
             DqixWindowTheme.Apply(Handle, theme.IsDark);
-            DqixWindowTheme.ApplyToControlTree(this, theme.IsDark);
+            using (DqixViewerTrace.Begin("startup.theme-tree")) DqixWindowTheme.ApplyToControlTree(this, theme.IsDark);
             ScheduleNativeThemeRefresh();
             split.Panel1MinSize = 350; split.Panel2MinSize = 400;
             ArrangeDefaultPanes();
@@ -7616,10 +7629,11 @@ public sealed class DqixTextureViewer : Form
         }
         string tablePreviewLabel;
         bool tablePreview = TrySelectedTablePreview(out tablePreviewLabel);
-        if (exportPreviewMenuItem != null)
-        {
-            exportPreviewMenuItem.Enabled = activeSection <= 5 || tablePreview;
-            exportPreviewMenuItem.Text = tablePreview ? tablePreviewLabel
+                 bool scriptTabSelected = inspectorTabs != null && inspectorTabs.TabPages["ScriptTab"] != null && inspectorTabs.SelectedTab == inspectorTabs.TabPages["ScriptTab"];
+         if (exportPreviewMenuItem != null)
+         {
+             exportPreviewMenuItem.Enabled = (activeSection <= 5 || tablePreview) && !scriptTabSelected;
+             exportPreviewMenuItem.Text = tablePreview ? tablePreviewLabel
                 : activeSection == 2 ? "Map preview..." : activeSection == 3 ? "Model preview..."
                 : activeSection == 4 ? "Font preview..." : activeSection == 5 ? "Battle UI preview..."
                 : activeSection == 1 ? "Sprite preview..." : "Texture preview...";
@@ -8694,6 +8708,9 @@ public sealed class DqixTextureViewer : Form
                     spriteCanvas.Visible = false;
                     cellFrame.Visible = true;
                     cellView.Bind(bank, tiles, palette);
+                    // The sprite PNG actions describe sprite frames only; a shown cell has no PNG
+                    // export action yet, so those buttons stay off and refuse a stale sprite.
+                    exportCurrentSprite.Enabled = false; exportAnimatedSprite.Enabled = false;
                     // Frame 0 at load, as before. The box then offers every frame the sequence holds.
                     cellSequence = sequence;
                     cellRelative = relative;
@@ -8838,6 +8855,8 @@ public sealed class DqixTextureViewer : Form
     private void Pause() { FreezeSpriteProgress(); animation.Stop(); try { spriteClock.Stop(); } catch (ObjectDisposedException) { } play.Text = "Play"; }
     public string ExportCurrentSpritePng(string parent)
     {
+        if (cellView != null && cellView.Visible)
+            throw new InvalidOperationException("The Sprite tab is showing a NITRO cell; cell PNG export is not wired yet, so no stale sprite is exported.");
         Pause();
         LastExportDirectory = null;
         try
@@ -9029,7 +9048,12 @@ public sealed class DqixTextureViewer : Form
              try
              {
                  DqixPreviewExport.StillResult result;
-                 if (inspectorTabs != null && inspectorTabs.SelectedTab == inspectorTabs.TabPages["EventScriptTab"] && EventScriptPanel != null && EventScriptPanel.LastPreview != null)
+                 if (inspectorTabs != null && inspectorTabs.TabPages["ScriptTab"] != null && inspectorTabs.SelectedTab == inspectorTabs.TabPages["ScriptTab"])
+                 {
+                     MessageBox.Show(this, "Preview export is not wired for Scripts yet.", "Export preview", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                     return;
+                 }
+                 else if (inspectorTabs != null && inspectorTabs.SelectedTab == inspectorTabs.TabPages["EventScriptTab"] && EventScriptPanel != null && EventScriptPanel.LastPreview != null)
                      result = ExportEventScriptPreview(parent, protectedRoots, 1024, 640);
                  else if (inspectorTabs != null && inspectorTabs.SelectedTab == inspectorTabs.TabPages["BattleActionTab"] && BattleActionPanel != null && BattleActionPanel.LastPreview != null)
                      result = ExportBattleActionPreview(parent, protectedRoots, 1024, 640);
@@ -9229,6 +9253,8 @@ public sealed class DqixTextureViewer : Form
      // M3: export the current sprite assembled frame preview.
      public DqixPreviewExport.StillResult ExportSpritePreview(string parent, System.Collections.Generic.IEnumerable<string> protectedRoots, int width, int height)
      {
+         if (cellView != null && cellView.Visible)
+             throw new InvalidOperationException("The Sprite tab is showing a NITRO cell; cell PNG export is not wired yet, so no stale sprite is exported.");
          if (document == null || currentSource == null || spriteCanvas.Image == null)
              throw new InvalidOperationException("No verified sprite preview.");
          var src = currentSource;
