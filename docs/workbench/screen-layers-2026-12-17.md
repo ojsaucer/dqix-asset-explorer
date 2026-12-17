@@ -1,6 +1,6 @@
 # Screen layers (LI5): Wave 5 reader and preview panel (2026-12-17)
 
-Agent 2, branch `work/agent2` at `bf21a66`. Read-only check of the 38 census
+Agent 2, branch `work/agent2`, covering the commits up to the current tip. Read-only check of the 38 census
 `screen-layer` rows. No ROM-derived asset is committed.
 
 ## Reference repository check

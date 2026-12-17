@@ -1,6 +1,6 @@
 # Script DAT (param.pac p_50x.dat): Wave 4 reader and preview panel (2026-12-17)
 
-Agent 2, branch `work/agent2` at `0f43e87`. Read-only check of the 13 census `script` DAT rows.
+Agent 2, branch `work/agent2`, covering the commits up to the current tip. Read-only check of the 13 census `script` DAT rows.
 No ROM-derived asset is committed.
 
 ## Reference repository check
@@ -117,7 +117,7 @@ Verified against the 13 decoded members read from `data/data/tmap/param.pac`:
   clearing, loose `ShowMember`, missing archive).
 - `Test-DqixGameplayData.ps1` (`-STA`): 38 existing gameplay-data checks passed.
 - Existing `tests/readers/nat/Test-DqixNatPreview.ps1` and
-  `tests/readers/sounddefines/Test-DqixSoundDefinesPreview.ps1` still pass (29 and 24 checks).
+  `tests/readers/sounddefines/Test-DqixSoundDefinesPreview.ps1` still pass (31 and 24 checks).
 - Real-data headless probe over all 13 `param.pac` members: 13 parsed, 0 refused, 1,364 rows.
 - No exe build and no GUI screen test were run.
 

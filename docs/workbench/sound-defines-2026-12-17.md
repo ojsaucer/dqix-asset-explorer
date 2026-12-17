@@ -1,6 +1,6 @@
 # Sound defines (SADL): Wave 3 reader and preview panel (2026-12-17)
 
-Agent 2, branch `work/agent2`. Read-only check of the 4 census `sound-defines` rows. No
+Agent 2, branch `work/agent2`, covering the commits up to the current tip. Read-only check of the 4 census `sound-defines` rows. No
 ROM-derived asset is committed.
 
 ## Reference repository check for SADL
@@ -83,7 +83,7 @@ Verified against the 4 decoded files from the Wave 3 read-only workspace dump:
   synthetic bytes): 24 checks passed (tabs/spaces, CRLF, comments, blank lines, duplicate names,
   skipped directive, exact refusal for `#pragma`/null/empty/short bytes, malformed lines, no-row
   refusal, dynamic panel, bitmap, PNG export, loose `ShowMember`, missing-archive refusal).
-- `tests/readers/nat/Test-DqixNatPreview.ps1` (`-STA`): 29 checks passed.
+- `tests/readers/nat/Test-DqixNatPreview.ps1` (`-STA`): 31 checks passed.
 - `Test-DqixGameplayData.ps1` (`-STA`): 38 existing gameplay-data checks passed.
 - Real-data headless probe over the 4 SADL rows: 3 parsed, 1 refused, 4,457 rows, 0 failures;
   real panel render and PNG export succeeded.

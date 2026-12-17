@@ -119,7 +119,7 @@ Assert 'middle block not a multiple of 40 is refused' ($p.Status -eq 'refused' -
 [Array]::Copy($sample, 0, $badNames, 0, 262)
 Put32 $badNames 0x14 257
 $p = [DqixScreenLayerPreview]::Read($badNames, 'names.lia')
-Assert 'name block not a multiple of 32 is refused' ($p.Status -eq 'refused' -and $p.Reason -match 'name block is 65 bytes, not a multiple of 32')
+Assert 'name block not a positive multiple of 32 is refused' ($p.Status -eq 'refused' -and $p.Reason -match 'name block is empty or not a positive multiple of 32 \(65 bytes\)')
 [byte[]]$oddTail = New-Object byte[] 263
 [Array]::Copy($sample, 0, $oddTail, 0, 262)
 $p = [DqixScreenLayerPreview]::Read($oddTail, 'tail.lia')

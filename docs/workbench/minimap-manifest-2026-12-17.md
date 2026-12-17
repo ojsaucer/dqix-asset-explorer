@@ -1,6 +1,6 @@
 # Minimap manifest MBK/MAP: reference check and named refusal (2026-12-17)
 
-Agent 2, branch `work/agent2` at `0f43e87`. Read-only check of the 3 census `minimap-manifest`
+Agent 2, branch `work/agent2`, covering the commits up to the current tip. Read-only check of the 3 census `minimap-manifest`
 rows. No ROM-derived asset is committed.
 
 ## Reference repository check

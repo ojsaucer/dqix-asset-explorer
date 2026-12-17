@@ -1,6 +1,6 @@
 # NAT data tables: Wave 1 reader and preview panel (2026-12-17)
 
-Agent 2, branch `work/agent2`. Read-only check of the 303 census `data-table` rows, grouped by
+Agent 2, branch `work/agent2`, covering the commits up to the current tip. Read-only check of the 303 census `data-table` rows, grouped by
 header and layout. No ROM-derived asset is committed.
 
 ## Reference repository check for NAT

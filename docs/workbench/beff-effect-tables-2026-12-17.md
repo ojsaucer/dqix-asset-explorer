@@ -1,6 +1,6 @@
 # BEFF effect tables: Wave 2 reader and preview panel (2026-12-17)
 
-Agent 2, branch `work/agent2` at Wave 1 commit `73223db`. Read-only check of the 107 census
+Agent 2, branch `work/agent2`, covering the commits up to the current tip. Read-only check of the 107 census
 `effect-table` rows. No ROM-derived asset is committed.
 
 ## Reference repository check

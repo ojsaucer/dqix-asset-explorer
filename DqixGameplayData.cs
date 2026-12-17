@@ -4355,7 +4355,7 @@ public sealed class DqixScreenLayerPreview
             Need(middleBytes % 40 == 0, "refused: middle block is " + middleBytes + " bytes, not a multiple of 40.");
             int middleCount = middleBytes / 40;
             int nameBytes = tailStart - nameStart;
-            Need(nameBytes > 0 && nameBytes % 32 == 0, "refused: the name block is " + nameBytes + " bytes, not a multiple of 32.");
+            Need(nameBytes > 0 && nameBytes % 32 == 0, "refused: the name block is empty or not a positive multiple of 32 (" + nameBytes + " bytes).");
             int nameSlots = nameBytes / 32;
             int tailBytes = storedBytes.Length - tailStart;
             Need(tailBytes % 2 == 0, "refused: tail is an odd number of bytes.");
