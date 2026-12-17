@@ -137,8 +137,10 @@ opens and 8,191 file writes/hash checks.
 All 89,044 descendants under packages were routed per row with the existing
 Agent 1 route (not changed here):
 
-- **88,441** have a viewer target; **603** have a named no-panel outcome:
-  - 515 `Unknown entry: no viewer can be chosen for it.` (250 event-localization
+- **88,441** have a specialized viewer target; **603** are non-viewer rows measured before
+  the generic-inspector fallback as named no-panel outcomes. On current canonical routing
+  those 603 go to `Generic inspector` with named reasons:
+  - 515 `Unknown entry: no specialized viewer can be chosen for it; generic inspector shows metadata, bounded hex and raw export.` (250 event-localization
     placeholder `.bin` + 265 `.svn` metadata occurrences under packages);
   - 3 `No viewer for minimap-manifest entries yet.` (2 MBK + 1 MAP);
   - 85 `No viewer for treasure-map tdata CountOffset section (.bin member of tdata_*.pac) yet; the 17 sections are mixed tables, not one confirmed viewer format.`
@@ -165,7 +167,7 @@ Agent 1 route (not changed here):
     refusal instead of a generic family message;
   - a CountOffset opened from bytes with its `.pac` name opens 17 members and
     keeps `fat:7514!0` as source id; its `.bin` children still get Agent 1's named
-    tdata refusal.
+    tdata reason (routed to Generic inspector).
 
 ## 5. Fix in this commit
 
@@ -214,10 +216,10 @@ Agent 1 routing file, no Agent 3 ledger/report, no Agent 4 test.
    `??` vs reader fullwidth `ｔ`/`ｆ`). Raw-exportable and decodable; this is a
    naming-rule difference to coordinate with inventory ownership, not changed
    here.
-4. **603 descendant no-panel rows inside packages** are named refusals, not
-   container-reader failures: 515 unknown placeholder/`.svn` metadata, 3
-   minimap-manifest, 85 tdata CountOffset sections. They remain visible and
-   raw-exportable.
+4. **603 descendant rows inside packages route to Generic inspector with named reasons**
+   (recorded before the fallback as 603 no-panel rows), not container-reader failures:
+   515 unknown placeholder/`.svn` metadata, 3 minimap-manifest, 85 tdata CountOffset
+   sections. They remain visible and raw-exportable.
 5. **LZ11 container wrapper** is implemented by the same bounded path but no real
    package row with an LZ11 wrapper was found; only LZ10 is real-ROM verified.
 6. **GUI layout/view** was not opened or viewed; all evidence is headless control
