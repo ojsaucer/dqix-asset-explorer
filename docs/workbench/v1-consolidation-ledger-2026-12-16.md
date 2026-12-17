@@ -1708,3 +1708,43 @@ Numeric pipeline ID was not read (GitLab API unavailable). Registry note for
 `tests/agent1/Verify-DqixContainerWave2.ps1`, not a root `Test-Dqix*.ps1`, so
 no registry row change. `work/agent2` and `work/agent4` were not moved; round
 2 did not start. No exe was built.
+
+### 19.8 Round 2 pre-review: Agent 2 commits `98e7107` and `97a9be7` (2026-12-17)
+
+Pre-review only; not merged. Checked `98e7107` (0f43e87 defects) and `97a9be7`
+(bf21a66 defects) on `work/agent2`, whose tip is `97a9be7`.
+
+- **Scope and ownership:** the full Agent 2 branch diff from `6969a2f` touches
+  only `DqixGameplayData.cs`, the six `docs/workbench/*-2026-12-17.md` reader
+  records and the five `tests/readers/*` synthetic tests. No Agent 1 file, no
+  shared Master file (`tests/registry.json`, `dqix-file-owners.json`, ledger),
+  no binary asset. `98e7107` touches `DqixGameplayData.cs`, NAT/sound docs and
+  the NAT test. `97a9be7` touches `DqixGameplayData.cs`, DAT/minimap docs and
+  the DAT test.
+- **Code sites verified:** equipment mending is `SBits(b, st, 128, 10)`;
+  `ParseMonBattle` count is `U32(b, 0) & 0xFFF`; the DAT reader Note uses the
+  current member's `storedBytes` head and `U32(storedBytes, 0)` max_hp (test
+  case `64 19 00 00`, max_hp 6500).
+- **Reference records:** NAT, SADL sound, script DAT and minimap docs each list
+  all six campaign repositories with exact commits, files and functions, and
+  separate what was used, verified on our ROM and still unknown. SADL records
+  that no repository implements it (format from ROM samples, not a reference
+  decoder). Minimap records no reader in the six repositories and keeps the
+  named refusal. DAT records the stat-label disagreement between
+  ZevyaDev/DQIX and dqix-enhanced and keeps the ZevyaDev/DQIX order.
+- **Merged-tree check:** a temporary detached worktree at `1d40fbe` merged
+  `97a9be7` with no conflict. Pinned desktop build (`dotnet build
+  src/DqixDesktop/DqixDesktop.csproj -c Release -r win-x64`, SDK 10.0.405):
+  Build succeeded, 0 errors, 11 warnings. Tests on the merged tree: NAT 31
+  passed, sound defines 24, script DAT 20, screen layer 33,
+  `Test-DqixGameplayData.ps1` 38, BEFF 34; all exit 0. The temporary worktree
+  was removed.
+- **Minor doc items before merge:** the sound-defines doc still says the NAT
+  test is 29 checks (now 31), and the script-dat doc still says NAT and sound
+  are 29 and 24 checks (NAT now 31); several Agent 2 docs still say the branch
+  was at `0f43e87` or `bf21a66`. Agent 2's Wave 5 LI5 empty name-block wording
+  fix at `DqixGameplayData.cs:4358` (`not a multiple of 32` must say empty or
+  not a positive multiple of 32) and the loose `.bin` Wave are still open.
+- **Status:** pre-review PASS for `98e7107` and `97a9be7`. Round 2 waits for
+  Agent 4 verdicts and Agent 2's last wave. No branch was moved and no exe was
+  built.
