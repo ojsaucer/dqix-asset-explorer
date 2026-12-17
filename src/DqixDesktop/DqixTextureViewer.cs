@@ -1901,7 +1901,17 @@ public sealed class DqixTextureViewer : Form
     private readonly HashSet<Control> deferredLayouts = new HashSet<Control>();
     private int activeSection;
     public readonly Dictionary<string, double> LastNavigationTimings = new Dictionary<string, double>(StringComparer.Ordinal);
-    public string ActiveSection { get { return SectionNames[activeSection]; } }
+    public string ActiveSection
+    {
+        get
+        {
+            string tab = inspectorTabs != null && inspectorTabs.SelectedTab != null ? inspectorTabs.SelectedTab.Name : "";
+            if (tab == "PackageTab") return "Packages";
+            if (tab == "GameFontTab") return "Game fonts";
+            if (tab == "ResearchTab") return "Research";
+            return SectionNames[activeSection];
+        }
+    }
     public string ActiveQuery { get { return search.Text; } }
     public DataGridView ActiveResultsGrid { get { return grid; } }
     public string InspectedAssetId { get { return currentAsset == null ? "" : currentAsset.Id; } }
@@ -2073,6 +2083,7 @@ public sealed class DqixTextureViewer : Form
             else if (index == 6)
             {
                 inspectorTabs.SelectedTab = inspectorTabs.TabPages["AudioTab"];
+                RefreshAudioNativeGuard();
                 status.Text = "Audio: native formats are metadata-only; PCM WAV playback is bounded.";
                 AudioBrowser.Focus();
             }
@@ -2457,6 +2468,8 @@ public sealed class DqixTextureViewer : Form
     public DqixModelClipPanel ModelClipPanel { get; private set; }
     public DqixPlayerPreviewBrowser PlayerPreviewBrowser { get; private set; }
     public DqixAudioBrowser AudioBrowser { get; private set; }
+    private Button audioNativeExportButton;
+    private bool adjustingAudioNativeExport;
     public AllFilesPage AllFilesBrowser { get; private set; }
     // The old catalog stays constructed only to feed the Text page's member index; it is not on screen.
     public DqixAllFilesBrowser AllFilesCatalog { get; private set; }
@@ -2609,6 +2622,7 @@ public sealed class DqixTextureViewer : Form
         if (route.Viewer == "Packages") return OpenPackageRow(row, display);
         if (route.Viewer == "Fonts") return OpenFontRow(row, display);
         if (route.Viewer == "Game fonts") return OpenGameFontRow(row, display);
+        if (route.Viewer == "Animations") return OpenAnimationRow(row, display);
         if (route.Viewer == "Cell") return OpenCellRow(row, display);
         if (route.Viewer == "Scripts") return OpenScriptRow(row, display);
         if (route.Viewer == "Event scripts") return OpenEventScriptRow(row, display);
@@ -2902,6 +2916,16 @@ public sealed class DqixTextureViewer : Form
             return "Movies: loading catalog for " + display;
         }
         return "Movies: no catalog row matches " + display + ".";
+    }
+
+    string OpenAnimationRow(DqixInventoryRow row, string display)
+    {
+        if (AnimationsBrowser == null) return "Animations: the Animations page is not ready.";
+        NavigateTo("Animations");
+        AnimationsBrowser.EnsureLoaded();
+        string message = AnimationsBrowser.SelectClip(row, display);
+        status.Text = message;
+        return message;
     }
 
     string OpenPackageRow(DqixInventoryRow row, string display)
@@ -3620,7 +3644,7 @@ public sealed class DqixTextureViewer : Form
             NavigateTo("Audio");
             // The Audio panel keeps the path and reads it on demand, so its copy lives until the
             // window closes; the next start sweeps whatever a crash left behind.
-            try { AudioBrowser.OpenFile(file); }
+            try { AudioBrowser.OpenFile(file); RefreshAudioNativeGuard(); }
             catch (Exception) { ReleaseStage(directory); throw; }
             stagedMembers.Add(directory);
             return "Audio: " + display;
@@ -3653,7 +3677,7 @@ public sealed class DqixTextureViewer : Form
             ModelBrowser.UseSharedSearch();
             ModelBrowser.QueryChanged += delegate(string value) { SyncQuery(3, value); };
             ModelBrowser.PageChanged += UpdateModelPaging;
-            ModelBrowser.IndexReadyChanged += delegate { ConnectPlayerPreviewProvider(); };
+            ModelBrowser.IndexReadyChanged += delegate { ConnectPlayerPreviewProvider(); UpdateGltfExportState(); if (activeSection == 3) UpdateModelPaging(); };
             while (tab.Controls.Count > 0) tab.Controls[0].Dispose();
             tab.Controls.Clear(); tab.Controls.Add(ModelBrowser);
             ModelClipPanel = new DqixModelClipPanel { Dock = DockStyle.Bottom };
@@ -6360,6 +6384,7 @@ public sealed class DqixTextureViewer : Form
             string soundRoot = Path.Combine(library.ModelOptions.Workspace, "UNPACKED", "data", "data", "sound");
             AudioBrowser.LoadFromDirectory(soundRoot);
         }
+        ConnectAudioNativeGuard();
         tabs.TabPages.Add(audioTab);
         TabPage animationsTab = new TabPage("Animations") { Name = "AnimationsTab" };
         AnimationsBrowser = new AnimationsPage();
@@ -6375,6 +6400,7 @@ public sealed class DqixTextureViewer : Form
             AnimationsBrowser.SetWorkspace(library.ModelOptions.Workspace);
             MoviesBrowser.SetWorkspace(library.ModelOptions.Workspace);
         }
+        AnimationsBrowser.ClipOpened += delegate(string message) { if (activeSection == 10) status.Text = message; };
         // A click on the tab itself scans once, exactly like the navigation entry does.
         animationsTab.Enter += delegate { AnimationsBrowser.EnsureLoaded(); };
         moviesTab.Enter += delegate { MoviesBrowser.EnsureLoaded(); };
@@ -6531,7 +6557,11 @@ public sealed class DqixTextureViewer : Form
             else if (tabs.SelectedTab == tabs.TabPages["MapTab"]) NavigateTo("Maps");
             else if (ModelBrowser != null) ModelBrowser.Suspend();
             // Reaching the Research tab directly keeps the shared shell mode honest.
-            if (tabs.SelectedTab == researchTab && browserShell != null && browserShell.IsExploreMode) { browserShell.SetMode(DqixBrowserShellMode.Research); UpdateShellModeControl(); }
+            if (tabs.SelectedTab == researchTab)
+            {
+                status.Text = "Research: notes, citations and code references. Drafts stay in this workspace.";
+                if (browserShell != null && browserShell.IsExploreMode) { browserShell.SetMode(DqixBrowserShellMode.Research); UpdateShellModeControl(); }
+            }
         };
         split.Panel2.Controls.Add(tabs); layout.Controls.Add(split, 0, 2);
         FlowLayoutPanel controls = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(6), Margin = Padding.Empty };
@@ -7449,7 +7479,7 @@ public sealed class DqixTextureViewer : Form
         if (taskMirror == null || IsDisposed || Disposing) return;
         string task = "";
         if (exporting) task = "Exporting selected PNGs";
-        else if (ModelBrowser != null && ModelBrowser.IsBusy) task = "Converting a model";
+        else if (ModelBrowser != null && ModelBrowser.IsBusy) task = ModelBrowser.IndexReady ? "Converting a model" : "Indexing model files";
         else if (activeSection == 2 && MapView != null && !MapView.Ready) task = "Preparing a map view";
         bool show = task.Length > 0;
         if (taskMirror.Visible != show) { taskMirror.Visible = show; progressMirror.Visible = show; }
@@ -7467,6 +7497,7 @@ public sealed class DqixTextureViewer : Form
             case "Research":
                 if (browserShell != null && browserShell.IsExploreMode) ToggleShellMode();
                 else if (researchTab != null) inspectorTabs.SelectedTab = researchTab;
+                status.Text = "Research: notes, citations and code references. Drafts stay in this workspace.";
                 return;
             // The typed grid is the second reading of the text tables, so its entry opens the Text
             // section and then the Typed rows page inside it.
@@ -8091,6 +8122,46 @@ public sealed class DqixTextureViewer : Form
         }
         foreach (Label header in navHeaders) header.ForeColor = theme.IsDark ? theme.Text : SystemColors.GrayText;
     }
+    private void ConnectAudioNativeGuard()
+    {
+        if (AudioBrowser == null) return;
+        Control[] parts = AudioBrowser.Controls.Find("AudioParts", true);
+        ListBox audioParts = parts.Length > 0 ? parts[0] as ListBox : null;
+        if (audioParts != null) audioParts.SelectedIndexChanged += delegate { RefreshAudioNativeGuard(); };
+        Control[] buttons = AudioBrowser.Controls.Find("ExportAudioNative", true);
+        if (buttons.Length > 0) audioNativeExportButton = buttons[0] as Button;
+        if (audioNativeExportButton != null)
+            audioNativeExportButton.EnabledChanged += delegate { if (!adjustingAudioNativeExport) RefreshAudioNativeGuard(); };
+        RefreshAudioNativeGuard();
+    }
+    private void RefreshAudioNativeGuard()
+    {
+        if (audioNativeExportButton == null || AudioBrowser == null || adjustingAudioNativeExport) return;
+        bool metadataOnly = false;
+        string label = AudioBrowser.SelectedPartLabel ?? "";
+        if (label.StartsWith("STRM", StringComparison.OrdinalIgnoreCase)) metadataOnly = true;
+        else if (label.Length > 0)
+        {
+            try { metadataOnly = AudioBrowser.SelectedNativeBytes().Length == 0; }
+            catch (Exception) { }
+        }
+        adjustingAudioNativeExport = true;
+        try
+        {
+            if (metadataOnly)
+            {
+                audioNativeExportButton.Text = "Export native (metadata only)";
+                audioNativeExportButton.AccessibleDescription = "This SDAT stream part offers WAV export only. The native button is disabled because it would write an empty file.";
+                audioNativeExportButton.Enabled = false;
+            }
+            else
+            {
+                audioNativeExportButton.Text = "Export native";
+                audioNativeExportButton.AccessibleDescription = "Write the stored bytes.";
+            }
+        }
+        finally { adjustingAudioNativeExport = false; }
+    }
     private bool PageBack()
     {
         if (activeSection == 3) return ModelBrowser != null && ModelBrowser.ChangePage(-1);
@@ -8107,9 +8178,12 @@ public sealed class DqixTextureViewer : Form
     private void UpdateModelPaging()
     {
         if (activeSection != 3 || ModelBrowser == null) return;
-        previous.Enabled = ModelBrowser.PageIndex > 0;
-        next.Enabled = ModelBrowser.PageIndex + 1 < ModelBrowser.PageCount;
-        status.Text = ModelBrowser.MatchingContextCount + " model files | page " + (ModelBrowser.PageIndex + 1) + " of " + ModelBrowser.PageCount + " | Preview only";
+        previous.Enabled = ModelBrowser.IndexReady && ModelBrowser.PageIndex > 0;
+        next.Enabled = ModelBrowser.IndexReady && ModelBrowser.PageIndex + 1 < ModelBrowser.PageCount;
+        if (!ModelBrowser.IndexReady)
+            status.Text = ModelBrowser.IsBusy ? "Models: indexing model files..." : "Models: the model index is not ready. The Models panel has the reason.";
+        else
+            status.Text = ModelBrowser.MatchingContextCount + " model files | page " + (ModelBrowser.PageIndex + 1) + " of " + ModelBrowser.PageCount + " | Preview only";
     }
     private void ActivateTile(DqixTileItem tile)
     {

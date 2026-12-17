@@ -1126,6 +1126,7 @@ namespace Dqix
                 string unpacked = UnpackedOf(resolved.Workspace);
                 if (unpacked != null) { viewer.AttachPackages(unpacked); Console.Out.WriteLine("Packages root: " + unpacked); }
                 viewer.AttachGameFonts(resolved.Workspace);
+                AttachFontPackage(viewer, startup, resolved.Workspace);
 
                 Console.Out.WriteLine("Data workspace: " + resolved.Workspace + " (" + resolved.Source + ")");
                 Console.Out.WriteLine("Checkpoint: " + checkpoint);
@@ -1252,6 +1253,7 @@ namespace Dqix
                 string unpacked = UnpackedOf(resolved.Workspace);
                 if (unpacked != null) { viewer.AttachPackages(unpacked); Console.Out.WriteLine("Packages root: " + unpacked); }
                 viewer.AttachGameFonts(resolved.Workspace);
+                AttachFontPackage(viewer, startup, resolved.Workspace);
                 // -WindowLayoutOnly is a partial run: the window and layout rows alone. Its report says so
                 // and names every step it did not run, so nobody can read it as a whole self-test.
                 bool partial = HasSwitch(args, "-WindowLayoutOnly");
@@ -1382,6 +1384,17 @@ namespace Dqix
         static void PerfNotMeasured(string name, string reason)
         {
             Console.Out.WriteLine("PERF|" + name + "|not measured: " + reason);
+        }
+
+        // Bind the Fonts tab to the workspace and the verified font package pin. StartupService already
+        // checked the checkpoint pin and receipt; the browser re-verifies the package with that pin.
+        // When binding failed, FontWorkspace still points at the package so the panel reports the
+        // verification failure instead of claiming no package is installed.
+        static void AttachFontPackage(DqixTextureViewer viewer, StartupResult startup, string workspace)
+        {
+            viewer.FontWorkspace = startup.Library != null && startup.Library.ModelOptions != null && !String.IsNullOrEmpty(startup.Library.ModelOptions.Workspace)
+                ? startup.Library.ModelOptions.Workspace : workspace;
+            viewer.FontManifestSHA256 = startup.Fonts == null ? null : startup.Fonts.PackageManifestSHA256;
         }
 
         // The unpacked ROM folder: the workspace root when a build put it there, otherwise the prepared
@@ -3381,6 +3394,10 @@ namespace Dqix
                 DqixTextureViewer viewer = new DqixTextureViewer(startup.Library, Path.Combine(resolved.Workspace, "VIEWER_USER_DATA"));
                 viewer.SuppressErrorDialogs = true;
                 if (startup.Maps != null && startup.Maps.Length > 0) viewer.AttachMaps(startup.Maps);
+                string unpacked = UnpackedOf(resolved.Workspace);
+                if (unpacked != null) viewer.AttachPackages(unpacked);
+                viewer.AttachGameFonts(resolved.Workspace);
+                AttachFontPackage(viewer, startup, resolved.Workspace);
                 viewer.StartPosition = FormStartPosition.Manual;
                 viewer.Location = new Point(-20000, -20000);
                 viewer.ShowInTaskbar = false;

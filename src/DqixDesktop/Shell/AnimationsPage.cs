@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -286,7 +287,14 @@ namespace Dqix.Working
         CancellationTokenSource loadCancellation;
         string workspace;
         bool loaded;
+        bool scanComplete;
         bool updatingFrame;
+        string pendingClipName, pendingClipHash, pendingClipDisplay;
+        public event Action<string> ClipOpened;
+        public string SelectedClipPath
+        {
+            get { ClipRow row = list.SelectedItem as ClipRow; return row == null ? null : row.Path; }
+        }
 
         sealed class ClipRow
         {
@@ -380,6 +388,98 @@ namespace Dqix.Working
         {
             workspace = root;
             loaded = false;
+            scanComplete = false;
+            pendingClipName = pendingClipHash = pendingClipDisplay = null;
+        }
+
+        // Opens one native clip by its row file name and optional SHA-256. The full scan stays
+        // asynchronous; a request that arrives during the scan is applied when the scan finishes.
+        public string SelectClip(DqixInventoryRow row, string display)
+        {
+            if (row == null) return "Animations: no row selected.";
+            string name = row.OriginalFilename ?? "";
+            display = String.IsNullOrEmpty(display) ? name : display;
+            if (String.IsNullOrEmpty(name)) return "Animations: the row has no clip file name.";
+            string hash = (row.SHA256 ?? "").Trim().ToLowerInvariant();
+            if (!scanComplete)
+            {
+                pendingClipName = name; pendingClipHash = hash; pendingClipDisplay = display;
+                EnsureLoaded();
+                return "Animations: loading the clip catalog for " + display + "...";
+            }
+            return SelectClipNow(name, hash, display);
+        }
+
+        string SelectClipNow(string name, string hash, string display)
+        {
+            string error;
+            ClipRow chosen = FindClip(name, hash, out error);
+            if (chosen == null) return error;
+            if (filter.SelectedIndex != 0) filter.SelectedIndex = 0;
+            FillList();
+            int index = list.Items.IndexOf(chosen);
+            if (index < 0) return "Animations: " + display + " is not in the current clip list.";
+            if (list.SelectedIndex != index) list.SelectedIndex = index;
+            else ShowSelected();
+            return "Animations: " + display + " - " + previewStatus.Text;
+        }
+
+        ClipRow FindClip(string name, string hash, out string error)
+        {
+            error = null;
+            List<ClipRow> candidates = rows.Where(delegate(ClipRow row)
+            {
+                return String.Equals(System.IO.Path.GetFileName(row.Path), name, StringComparison.OrdinalIgnoreCase);
+            }).ToList();
+            if (candidates.Count == 0)
+            {
+                error = "Animations: no extracted clip named " + name + " is in this workspace.";
+                return null;
+            }
+            if (!String.IsNullOrEmpty(hash))
+            {
+                List<ClipRow> matched = new List<ClipRow>();
+                foreach (ClipRow candidate in candidates)
+                {
+                    try
+                    {
+                        if (String.Equals(HashFile(candidate.Path), hash, StringComparison.OrdinalIgnoreCase)) matched.Add(candidate);
+                    }
+                    catch (Exception) { }
+                }
+                if (matched.Count == 1) return matched[0];
+                if (matched.Count > 1)
+                {
+                    error = "Animations: more than one extracted clip matches " + name + " and its SHA-256; cannot choose one.";
+                    return null;
+                }
+                error = "Animations: no extracted clip named " + name + " matches the row SHA-256.";
+                return null;
+            }
+            if (candidates.Count == 1) return candidates[0];
+            error = "Animations: more than one extracted clip is named " + name + "; the row has no SHA-256 to choose one.";
+            return null;
+        }
+
+        static string HashFile(string path)
+        {
+            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (SHA256 sha = SHA256.Create())
+            {
+                byte[] hash = sha.ComputeHash(stream);
+                System.Text.StringBuilder text = new System.Text.StringBuilder(hash.Length * 2);
+                foreach (byte value in hash) text.Append(value.ToString("x2"));
+                return text.ToString();
+            }
+        }
+
+        void ApplyPendingSelection()
+        {
+            if (pendingClipName == null) return;
+            string name = pendingClipName, hash = pendingClipHash, display = pendingClipDisplay;
+            pendingClipName = pendingClipHash = pendingClipDisplay = null;
+            string message = SelectClipNow(name, hash, display);
+            if (ClipOpened != null) ClipOpened(message);
         }
 
         /// <summary>Scans once, when the page is first shown, on a worker.</summary>
@@ -387,6 +487,7 @@ namespace Dqix.Working
         {
             if (loaded || String.IsNullOrEmpty(workspace)) return;
             loaded = true;
+            scanComplete = false;
             if (loadCancellation != null) { loadCancellation.Cancel(); loadCancellation.Dispose(); }
             loadCancellation = new CancellationTokenSource();
             CancellationToken token = loadCancellation.Token;
@@ -405,6 +506,18 @@ namespace Dqix.Working
                         status.Text = task.Status == TaskStatus.RanToCompletion
                             ? Describe(rows) + (capped ? " The scan stopped at the cap; narrow it with the kind filter." : "")
                             : "Animations: the scan did not finish: " + (task.Exception == null ? "cancelled" : task.Exception.GetBaseException().Message);
+                        scanComplete = true;
+                        if (pendingClipName != null)
+                        {
+                            if (task.Status == TaskStatus.RanToCompletion) ApplyPendingSelection();
+                            else
+                            {
+                                string display = pendingClipDisplay;
+                                pendingClipName = pendingClipHash = pendingClipDisplay = null;
+                                string message = "Animations: " + display + " refused: the animation scan did not finish.";
+                                if (ClipOpened != null) ClipOpened(message);
+                            }
+                        }
                     });
                 }
                 catch (InvalidOperationException) { }

@@ -1113,7 +1113,7 @@ try {
     # Route classifier: every inventory kind gets a viewer or a short no-viewer reason.
     $routeCases = @(
         @{ Category='model'; Format='BMD0'; File='x.nsbmd'; Viewer='Models' },
-        @{ Category='animation'; Format='BCA0'; File='x.nsbca'; Viewer='Models' },
+        @{ Category='animation'; Format='BCA0'; File='x.nsbca'; Viewer='Animations' },
         @{ Category='audio'; Format='SDAT'; File='x.sdat'; Viewer='Audio' },
         @{ Category='text'; Format='DQIX-text-table'; File='x.bin'; Viewer='Text' },
         @{ Category='minimap'; Format='OBG'; File='x.obg'; Viewer='Maps' },
@@ -1142,6 +1142,18 @@ try {
         $route = [Dqix.Working.DqixAllFilesRoute]::Route($routeRow)
         Assert ("Route " + $case.Category + "/" + $case.Format + " -> " + $case.Viewer) ($route.HasViewer -and $route.Viewer -eq $case.Viewer)
     }
+    $realAnimationRow = [Dqix.Working.DqixInventoryRow]::new()
+    $realAnimationRow.ResourceId = 'fat:1475!34!1'
+    $realAnimationRow.OriginalFilename = 'eb0000.nsbca'
+    $realAnimationRow.OriginalPath = 'data/data/bin/btarc.nsarc!eb0000.chr!eb0000.nsbca'
+    $realAnimationRow.ResourceCategory = 'animation'
+    $realAnimationRow.DetectedFormat = 'BCA0'
+    $realAnimationRow.SHA256 = 'eda23be4cb740fcc3b3cde0a4b8362ec6954ab7a520b537fc89302e8ea8ffdb0'
+    $realAnimationRow.IdentificationStatus = 'identified'
+    $realAnimationRow.ParsingStatus = 'validated'
+    $realAnimationRoute = [Dqix.Working.DqixAllFilesRoute]::Route($realAnimationRow)
+    Assert 'Real row fat:1475!34!1 (eb0000.nsbca) routes to Animations, not Models' ($realAnimationRoute.HasViewer -and $realAnimationRoute.Viewer -eq 'Animations' -and $realAnimationRoute.Viewer -ne 'Models')
+    Assert 'Real animation route has no converter error' ($realAnimationRoute.Reason -notmatch 'Converter produced no output directory')
     foreach ($case in @(
         @{ Category='data-table'; Format='NAT'; File='x.nat' },
         @{ Category='package'; Format='PAC'; File='x.pac' },

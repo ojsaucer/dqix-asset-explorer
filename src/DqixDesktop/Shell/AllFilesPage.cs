@@ -186,8 +186,8 @@ namespace Dqix.Working
 
             switch (category)
             {
-                case "model":
-                case "animation": return Viewer("Models");
+                case "model": return Viewer("Models");
+                case "animation": return Viewer("Animations");
                 case "audio":
                 case "sequence": return Viewer("Audio");
                 case "text": return Viewer("Text");
@@ -222,11 +222,11 @@ namespace Dqix.Working
 
             switch (format)
             {
-                case "BMD0":
+                case "BMD0": return Viewer("Models");
                 case "BCA0":
                 case "BMA0":
                 case "BTA0":
-                case "BTP0": return Viewer("Models");
+                case "BTP0": return Viewer("Animations");
                 case "BTX0":
                 case "BNCG":
                 case "BNCL":
