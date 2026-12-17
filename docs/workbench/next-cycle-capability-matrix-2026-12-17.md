@@ -334,8 +334,9 @@ exact refusal strings, six-repository wrapper records and remaining defects are 
 - Descendants: **88,441** viewer / **603** named no-panel (515 unknown entry,
   3 minimap-manifest, 85 tdata CountOffset sections). Before fix, opening a package
   without an inventory source id left 13,409 viewer descendants on the small fallback
-  (5,783 under GPC2); source-id resolution now maps all 5,928 top-level package paths,
-  binds GPC2 row ids, passes nested child ids and resolves every descendant chain.
+  (5,783 under GPC2); source-id resolution now builds its map from all 5,928 top-level
+  package inventory rows, binds GPC2 row ids, passes nested child ids and resolves every
+  descendant chain (0 missing child rows).
 - Fix in the later commit: bounded LZ10/LZ11 container unwrapping in
   `DqixContainerReader` (original compressed bytes preserved for export),
   `DqixPackagePanel.SourceIdResolver` / `AssignSourceId`, src viewer

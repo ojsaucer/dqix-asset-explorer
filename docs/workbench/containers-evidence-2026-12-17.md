@@ -144,19 +144,19 @@ Agent 1 route (not changed here):
   - 85 `No viewer for treasure-map tdata CountOffset section (.bin member of tdata_*.pac) yet; the 17 sections are mixed tables, not one confirmed viewer format.`
     (the 5 CountOffset containers x 17 `.bin` sections).
 - Viewer target breakdown inside packages: Packages 2,265; Text 48,885 (48,595
-  DQIX text-table + 290 NAT); Animations 15,065; Models 8,822; Textures 7,104;
-  Maps 2,113; Scripts 1,559; Sprites 1,526; Battle actions 1,010; Event scripts
+  DQIX text-table + 290 NAT); Animations 15,065; Models 8,822; Textures 7,096;
+  Maps 2,113; Scripts 1,559; Sprites 226; Battle actions 1,010; Event scripts
   690; Data tables 293; Cell 241; Effect tables 107; Screen layers 30; Fonts 25;
-  Script DAT 13; Loose BIN 1.
+  Script DAT 13; Loose BIN 1. These sum to 88,441.
 - Source identity gap measured before the fix: opening a package without its
   inventory row id made `OpenPackageMember` fall back to the small family
   dispatch; 13,409 viewer descendants failed that fallback across all packages
   (5,783 under top-level GPC2), and 340 nested PAC + 1,920 nested NARC rows
   opened the container but lost their source id. After the fix:
   - `DqixPackagePanel.SourceIdResolver` maps a folder-list path to the top-level
-    inventory row; all 5,928 top-level package files on the workspace map to
-    their row (5,928 unique paths) and `OpenPackageRow` assigns `row.ResourceId`
-    for the GPC2 path as well;
+    inventory row; the resolver map is built from all 5,928 top-level package
+    inventory rows (the workspace scan lists 5,928 container files), and
+    `OpenPackageRow` assigns `row.ResourceId` for the GPC2 path as well;
   - every nested container open passes the child row id; all 8,193 package rows
     have count-matching child rows, so the `inventory.Find(sourceId + "!" + index)`
     lookup resolves every descendant through its container chain;
