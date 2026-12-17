@@ -15,7 +15,7 @@ if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Run thi
 if (!$TestRoot) { $TestRoot = Join-Path $env:TEMP ('dqix-container-review-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)) }
 $run = [IO.Path]::GetFullPath($TestRoot)
 [void][IO.Directory]::CreateDirectory($run)
-if (!$Root) { $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path }
+if (!$Root) { $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path }
 $Root = (Resolve-Path $Root).Path
 if (!(Test-Path -LiteralPath $Workspace -PathType Container)) { throw "Workspace not found: $Workspace" }
 if (!(Test-Path -LiteralPath $Inventory -PathType Leaf)) { throw "Inventory not found: $Inventory" }
@@ -398,7 +398,14 @@ try {
     Assert 'new root scan lists real .gp1 and .pac and skips invalid .pac header' ($cacheFirst.Count -eq 2 -and (@($cacheFirst | Where-Object { [IO.Path]::GetFileName([string]$_.Key) -ieq 'first.gp1' -and [string]$_.Value -eq 'prefixed-GPC1' }).Count -eq 1) -and (@($cacheFirst | Where-Object { [IO.Path]::GetFileName([string]$_.Key) -ieq 'first.pac' -and [string]$_.Value -eq 'PAC' }).Count -eq 1))
     Copy-Item -LiteralPath $linerPath -Destination (Join-Path $cacheRoot 'second.gp1')
     $cacheSecond = [DqixContainerReader]::ScanContainerFiles($cacheRoot)
-    Assert 'per-root cache reuses the first list for the same root' ($cacheSecond.Count -eq 2 -and (@($cacheSecond | Where-Object { [IO.Path]::GetFileName([string]$_.Key) -ieq 'second.gp1' }).Count -eq 0))
+    Assert 'per-root cache refreshes when a candidate file is added' ($cacheSecond.Count -eq 3 -and (@($cacheSecond | Where-Object { [IO.Path]::GetFileName([string]$_.Key) -ieq 'first.gp1' -and [string]$_.Value -eq 'prefixed-GPC1' }).Count -eq 1) -and (@($cacheSecond | Where-Object { [IO.Path]::GetFileName([string]$_.Key) -ieq 'first.pac' -and [string]$_.Value -eq 'PAC' }).Count -eq 1) -and (@($cacheSecond | Where-Object { [IO.Path]::GetFileName([string]$_.Key) -ieq 'second.gp1' -and [string]$_.Value -eq 'prefixed-GPC1' }).Count -eq 1))
+    [IO.File]::WriteAllBytes((Join-Path $cacheRoot 'second.gp1'), [Text.Encoding]::ASCII.GetBytes('NOT A GPC1 CONTAINER'))
+    [IO.File]::SetLastWriteTimeUtc((Join-Path $cacheRoot 'second.gp1'), [DateTime]::UtcNow.AddMinutes(5))
+    $cacheThird = [DqixContainerReader]::ScanContainerFiles($cacheRoot)
+    Assert 'per-root cache refreshes when a candidate file changes to non-container bytes' ($cacheThird.Count -eq 2 -and (@($cacheThird | Where-Object { [IO.Path]::GetFileName([string]$_.Key) -ieq 'first.gp1' -and [string]$_.Value -eq 'prefixed-GPC1' }).Count -eq 1) -and (@($cacheThird | Where-Object { [IO.Path]::GetFileName([string]$_.Key) -ieq 'first.pac' -and [string]$_.Value -eq 'PAC' }).Count -eq 1) -and (@($cacheThird | Where-Object { [IO.Path]::GetFileName([string]$_.Key) -ieq 'second.gp1' }).Count -eq 0))
+    Remove-Item -LiteralPath (Join-Path $cacheRoot 'first.gp1')
+    $cacheFourth = [DqixContainerReader]::ScanContainerFiles($cacheRoot)
+    Assert 'per-root cache refreshes when a candidate file is removed' ($cacheFourth.Count -eq 1 -and (@($cacheFourth | Where-Object { [IO.Path]::GetFileName([string]$_.Key) -ieq 'first.pac' -and [string]$_.Value -eq 'PAC' }).Count -eq 1) -and (@($cacheFourth | Where-Object { [IO.Path]::GetFileName([string]$_.Key) -ieq 'first.gp1' -or [IO.Path]::GetFileName([string]$_.Key) -ieq 'second.gp1' }).Count -eq 0))
 
     # CountOffset: all 5 real tdata_*.pac members inside tdata.gp2 and all 85 sections.
     $coGp2Path = Join-Path $unpacked 'data\data\tmap\tdata.gp2'
