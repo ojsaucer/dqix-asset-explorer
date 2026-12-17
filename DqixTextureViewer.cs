@@ -3195,7 +3195,7 @@ public sealed class DqixTextureViewer : Form
         sectionButtons[0].BackColor = Color.FromArgb(216, 233, 250);
         audioSectionButton = new Button {
             Name = "SectionAudio",
-            Text = "Audio\r\nNative export / PCM WAV",
+            Text = "Audio\r\nBytes / PCM WAV",
             TextAlign = ContentAlignment.MiddleLeft,
             AccessibleName = "Audio",
             AccessibleDescription = "Audio native export and bounded PCM WAV preview",
@@ -3445,7 +3445,7 @@ public sealed class DqixTextureViewer : Form
         Size audioSize = Size.Empty;
         if (audioSectionButton != null)
         {
-            Size measured = TextRenderer.MeasureText("Audio\r\nNative export / PCM WAV", Font);
+            Size measured = TextRenderer.MeasureText("Audio\r\nBytes / PCM WAV", Font);
             audioSize = new Size(Math.Max(132, measured.Width + 18), Math.Max(56, measured.Height + 14));
             navWidth = Math.Max(navWidth, audioSize.Width + 18);
             contentHeight += audioSize.Height + audioSectionButton.Margin.Vertical;

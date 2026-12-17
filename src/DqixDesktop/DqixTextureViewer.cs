@@ -7519,7 +7519,7 @@ public sealed class DqixTextureViewer : Form
         AddNavHeader("Interface and sound", "Fonts, battle UI and audio");
         AddNavFamily("SectionFonts", "Fonts", "Inspection masks", "&Fonts", true, "Fonts");
         AddNavFamily("SectionSymbols", "Battle UI", "Palette contexts", "&Battle UI", true, "Symbols");
-        AddNavFamily("SectionAudio", "Audio", "Native export / PCM WAV", "&Audio", true, "Audio");
+        AddNavFamily("SectionAudio", "Audio", "Bytes / PCM WAV", "&Audio", true, "Audio");
         AddNavHeader("Media", "Animation clips and movies");
         AddNavFamily("SectionAnimations", "Animations", "Native clips", "A&nimations", false, "Animations");
         AddNavFamily("SectionMovies", "Movies", "MODS player / MP4", "Mo&vies", false, "Movies");
