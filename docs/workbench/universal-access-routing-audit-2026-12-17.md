@@ -1,7 +1,8 @@
 # Universal access routing audit, 2026-12-17
 
-Agent 1 (Universal Accessibility and Raw Export), branch `work/agent1`, commit `189324c`
-(canonical `release/v1.0-integration`). Audit run against the canonical 104,031-row inventory:
+Agent 1 (Universal Accessibility and Raw Export), branch `work/agent1` (above audit commit `d1eb31a`,
+canonical `release/v1.0-integration`). Updated after the explicit generic-inspector fallback
+implementation; audit run against the canonical 104,031-row inventory:
 
 - Inventory: `C:\Users\johnn\Desktop\v1-acceptance\a2-reconciliation-2026-12-15\inv-run1\universal-inventory.json`
   (71,842,743 bytes, SHA-256 `7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802`, 104,031 rows, 27 families).
@@ -17,8 +18,8 @@ powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File tests/agent1/Measur
 ```
 
 Machine-readable table: `docs/workbench/universal-access-routing-audit-2026-12-17.csv`
-(57 lines: header + 56 outcome groups; SHA-256 `765a14f45e5521236472f81597f731d9900c9a366d597c48436ba355e1e17c7a`).
-Measured: inventory load 6,289 ms; routing 104,031 rows 21,046 ms on the first run; repeat run 4,426 ms load and 9,136 ms route (Windows PowerShell 5.1, compiled sources; identical CSV hash).
+(57 lines: header + 56 outcome groups; SHA-256 `a408524e9f17307fc2a86c8607f169de07f6c90fbc1cce35118abb68d60161f5`).
+Measured on this run: inventory load 3,160 ms; routing 104,031 rows 13,032 ms (Windows PowerShell 5.1, compiled sources; inventory SHA-256 and byte count unchanged).
 
 ## Top line
 
@@ -28,17 +29,21 @@ Denominators: all rows = **104,031**; non-gap rows = **96,568** (104,031 minus 7
 | Outcome | Rows | % of all 104,031 | % of non-gap 96,568 |
 | --- | ---: | ---: | ---: |
 | Routed to a specialized viewer | 95,922 | 92.21% | 99.33% |
-| Routed to a generic inspector | 0 | 0.00% | 0.00% |
-| Named no-panel reason | 8,109 | 7.79% | 0.67% |
+| Routed to the generic inspector | 646 | 0.62% | 0.67% |
+| Named no-panel reason | 7,463 | 7.17% | 0.00% |
 | Empty or unexplained outcome | 0 | 0.00% | 0.00% |
 | **Total** | **104,031** | **100.00%** | **100.00%** |
 
-- **Viewer targets: 21** (up from 14 in the 2026-12-16 audit).
-- **Non-gap no-panel rows: 646** (down from 7,636 in the 2026-12-16 audit). The other 7,463
-  named no-panel rows are the `unreferenced` gap rows.
-- **Empty outcomes: 0** (`null` routes 0; viewer with empty name 0; no-panel with empty reason 0).
-- No row outcome uses a generic-inspector target. Generic inspection is an in-page All Files
-  capability, not a router destination; see "Generic inspection fallback" below.
+- **Specialized viewer targets: 21** (up from 14 in the 2026-12-16 audit), plus 1 generic-inspector
+  target (`Generic inspector`) = 22 destination targets.
+- **Generic inspector rows: 646**, all non-gap (`HasViewer=true`, `IsGenericInspector=true`,
+  named reason non-empty). They open `DqixGenericInspectorPanel` with metadata, bounded hex and
+  raw extract.
+- **Named no-panel rows: 7,463**, all `unreferenced` gap rows (`HasViewer=false`, named reason
+  `Unknown entry: no viewer can be chosen for it.`). Non-gap no-panel rows: **0** (down from
+  646).
+- **Empty outcomes: 0** (`null` routes 0; viewer or generic-inspector with empty name/reason 0;
+  no-panel with empty reason 0).
 
 ## Baseline comparison
 
@@ -58,7 +63,10 @@ no-panel rows are exactly these routed groups:
 | `unknown` loose `.bin` (mapname, mons_dmy, shipMPos) | 3 | Loose BIN |
 | **Total moved from no-panel to viewer** | **6,990** | |
 
-Check: 88,932 + 6,990 = 95,922; 15,099 - 6,990 = 8,109; 14 + 7 = 21 viewer targets.
+Check: 88,932 + 6,990 = 95,922; 15,099 - 6,990 = 8,109; 14 + 7 = 21 specialized viewer targets.
+On top of the 6,990 viewer routes, the generic-inspector fallback moved 646 non-gap rows from
+named no-panel to the generic inspector: 95,922 viewer + 646 generic + 7,463 named no-panel
+= 104,031; 15,099 - 6,990 - 646 = 7,463 named no-panel rows.
 
 ## Viewer targets (21)
 
@@ -87,95 +95,95 @@ Check: 88,932 + 6,990 = 95,922; 15,099 - 6,990 = 8,109; 14 + 7 = 21 viewer targe
 | Loose BIN | 3 | 0.00% | 0.00% | unknown/UNKNOWN mapname.bin, mons_dmy.bin, shipMPos.bin |
 | **Total** | **95,922** | **92.21%** | **99.33%** | |
 
-## Named no-panel outcomes (8,109 rows)
+## Named no-panel outcomes (7,463 rows)
 
 | Reason | Rows | Non-gap rows | Where |
 | --- | ---: | ---: | --- |
-| `Unknown entry: no viewer can be chosen for it.` | 7,978 | 515 | 7,463 unreferenced gap rows + 515 non-gap unknown rows |
-| `No viewer for treasure-map tdata CountOffset section (.bin member of tdata_*.pac) yet; the 17 sections are mixed tables, not one confirmed viewer format.` | 85 | 85 | unknown/UNKNOWN tdata sections |
-| `No viewer for code entries yet.` | 42 | 42 | code |
-| `No viewer for minimap-manifest entries yet.` | 3 | 3 | minimap-manifest MBK 2, MAP 1 |
-| `No viewer for rom-region entries yet.` | 1 | 1 | rom-region banner |
-| **Total** | **8,109** | **646** | |
+| `Unknown entry: no viewer can be chosen for it.` | 7,463 | 0 | `unreferenced` gap rows only; every gap row stays visible with this named reason |
+| **Total** | **7,463** | **0** | |
 
-## Non-gap rows without a valid viewer or generic-inspector destination (646)
+## Generic inspector outcomes (646 rows)
 
 All 646 rows are inside non-gap families (not `unreferenced`), so all 646 count against the
-96,568 non-gap denominator. They have no viewer route (`HasViewer=false`); they do have the
-in-page All Files metadata, bounded hex and raw extraction path (verified for every one of
-the 646; see the raw-export audit).
+96,568 non-gap denominator. Each route has `Viewer="Generic inspector"` (`HasViewer=true`,
+`IsGenericInspector=true`) and a non-empty named reason. `AllFilesPage.OpenRow` calls the viewer
+handler, which dispatches `OpenMember` to `OpenGenericInspectorRow` and opens the hosted
+"Generic inspector" tab (`GenericInspectorTab`). The panel shows the inventory metadata fields,
+bounded hex through `DqixResourceSession.ReadHexRange` (default 256 bytes, per-call cap
+`MaxRangeBytes = 1,048,576`), and raw original-byte extraction through
+`DqixAllFilesStore.ExtractSingle` with SHA-256 verification.
 
-| Family / format | Rows | Reason | Breakdown |
+| Family / format | Rows | Named reason | Breakdown |
 | --- | ---: | --- | --- |
-| unknown / unknown | 515 | `Unknown entry: no viewer can be chosen for it.` | 250 event-localization placeholder `.bin` rows (165 under `data/data/event`, 80 under `data/data/evspt_lv5`, 5 under `data/data/event_lv5`; all 16 bytes) + 265 `.svn` version-control leftovers (259 `.svn-base` + 6 `.svn` metadata: entries 3, format 2, all-wcprops 1) |
-| unknown / unknown | 85 | `No viewer for treasure-map tdata CountOffset section...` | 5 `tdata_*.pac` CountOffset containers × 17 mixed `.bin` sections (`fat:7514!0..4` children) |
+| unknown / unknown | 515 | `Unknown entry: no specialized viewer can be chosen for it; generic inspector shows metadata, bounded hex and raw export.` | 250 event-localization placeholder `.bin` rows (165 under `data/data/event`, 80 under `data/data/evspt_lv5`, 5 under `data/data/event_lv5`; all 16 bytes) + 265 `.svn` version-control leftovers (259 `.svn-base` + 6 `.svn` metadata: entries 3, format 2, all-wcprops 1) |
+| unknown / unknown | 85 | `No viewer for treasure-map tdata CountOffset section (.bin member of tdata_*.pac) yet; the 17 sections are mixed tables, not one confirmed viewer format.` | 5 `tdata_*.pac` CountOffset containers × 17 mixed `.bin` sections (`fat:7514!0..4` children) |
 | code / 7 formats | 42 | `No viewer for code entries yet.` | overlay 35; overlay-table 2; NDS-header 1; FNT-table 1; FAT-table 1; ARM9-image 1; ARM7-image 1 |
 | minimap-manifest / MBK, MAP | 3 | `No viewer for minimap-manifest entries yet.` | `C01M0000.MBK` 51,158 B; `C01M0001.MBK` 14,444 B; `C01M0000.MAP` 81,643 B |
 | rom-region / banner | 1 | `No viewer for rom-region entries yet.` | `banner.bin` 2,112 B |
 | **Total** | **646** | | |
 
-Measured on all 646 non-gap no-panel rows through the compiled All Files code: metadata
-details available 646/646, bounded hex read 646/646, raw extraction to disk 646/646 with
-saved-file SHA-256 equal to the inventory SHA-256, 0 failures (2,558,762 bytes).
+No group needs a special-case no-panel reason instead of the generic panel: all five groups open
+the generic inspector. The earlier raw/access audit measured all 646 rows through the compiled
+All Files code: metadata details 646/646, bounded hex 646/646, raw extraction to disk 646/646
+with saved-file SHA-256 equal to the inventory SHA-256, 0 failures (2,558,762 bytes).
 
 ## Family summary (27 families)
 
-| Family | Rows | Viewer rows | No-panel rows | % of all | % of non-gap | Formats | Outcome |
-| --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
-| animation | 15,065 | 15,065 | 0 | 14.48% | 15.60% | BCA0, BMA0, BTA0, BTP0 | viewer: Animations |
-| audio | 3 | 3 | 0 | 0.00% | 0.00% | SDAT | viewer: Audio |
-| battle-action | 1,011 | 1,011 | 0 | 0.97% | 1.05% | BACT | viewer: Battle actions |
-| cell | 138 | 138 | 0 | 0.13% | 0.14% | RECN | viewer: Cell |
-| cell-animation | 108 | 108 | 0 | 0.10% | 0.11% | RNAN | viewer: Cell |
-| code | 42 | 0 | 42 | 0.04% | 0.04% | ARM7-image, ARM9-image, FAT-table, FNT-table, NDS-header, overlay, overlay-table | no-panel: code reason |
-| collision | 1,178 | 1,178 | 0 | 1.13% | 1.22% | COL2 | viewer: Maps |
-| data-table | 303 | 303 | 0 | 0.29% | 0.31% | NAT | viewer: Data tables |
-| effect-table | 107 | 107 | 0 | 0.10% | 0.11% | BEFF | viewer: Effect tables |
-| event-script | 736 | 736 | 0 | 0.71% | 0.76% | SB2 | viewer: Event scripts |
-| font | 25 | 25 | 0 | 0.02% | 0.03% | MES | viewer: Fonts |
-| map | 667 | 667 | 0 | 0.64% | 0.69% | BMBL | viewer: Maps |
-| minimap | 268 | 268 | 0 | 0.26% | 0.28% | OBG | viewer: Maps |
-| minimap-manifest | 3 | 0 | 3 | 0.00% | 0.00% | MAP, MBK | no-panel: minimap-manifest reason |
-| model | 8,822 | 8,822 | 0 | 8.48% | 9.14% | BMD0 | viewer: Models |
-| movie | 6 | 6 | 0 | 0.01% | 0.01% | MODS | viewer: Movies |
-| package | 8,193 | 8,193 | 0 | 7.88% | 8.48% | CountOffset, GPC1, GPC2, NARC, PAC | viewer: Packages |
-| rom-region | 1 | 0 | 1 | 0.00% | 0.00% | banner | no-panel: rom-region reason |
-| screen-layer | 38 | 38 | 0 | 0.04% | 0.04% | LI5 | viewer: Screen layers |
-| script | 1,068 | 1,068 | 0 | 1.03% | 1.11% | BMDJ, BMED, BMMP, BPOS, DAT | viewer: Scripts 1,055 + Script DAT 13 |
-| sound-defines | 4 | 4 | 0 | 0.00% | 0.00% | #def, SADL | viewer: Sound defines |
-| sprite | 1,526 | 1,526 | 0 | 1.47% | 1.58% | SPR | viewer: Sprites |
-| text | 49,041 | 49,041 | 0 | 47.14% | 50.78% | DQIX-text-table, NAT | viewer: Text |
-| texture | 1,495 | 1,495 | 0 | 1.44% | 1.55% | BTX0 | viewer: Textures |
-| texture-member | 5,609 | 5,609 | 0 | 5.39% | 5.81% | BCFG, BNCG, BNCL, BNSC, NCGR, NCLR | viewer: Textures |
-| unknown | 1,111 | 511 | 600 | 1.07% | 1.15% | LZ10, unknown | viewer: Scripts 504, Game fonts 4, Loose BIN 3; no-panel: 515 Unknown entry + 85 tdata sections |
-| unreferenced | 7,463 | 0 | 7,463 | 7.17% | 0.00% | unknown | no-panel: Unknown entry (gap rows excluded from non-gap denominator) |
+| Family | Rows | Viewer rows | Named no-panel rows | Generic rows | % of all | % of non-gap | Formats | Outcome |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| animation | 15,065 | 15,065 | 0 | 0 | 14.48% | 15.60% | BCA0, BMA0, BTA0, BTP0 | viewer: Animations |
+| audio | 3 | 3 | 0 | 0 | 0.00% | 0.00% | SDAT | viewer: Audio |
+| battle-action | 1,011 | 1,011 | 0 | 0 | 0.97% | 1.05% | BACT | viewer: Battle actions |
+| cell | 138 | 138 | 0 | 0 | 0.13% | 0.14% | RECN | viewer: Cell |
+| cell-animation | 108 | 108 | 0 | 0 | 0.10% | 0.11% | RNAN | viewer: Cell |
+| code | 42 | 0 | 0 | 42 | 0.04% | 0.04% | ARM7-image, ARM9-image, FAT-table, FNT-table, NDS-header, overlay, overlay-table | generic inspector: code reason |
+| collision | 1,178 | 1,178 | 0 | 0 | 1.13% | 1.22% | COL2 | viewer: Maps |
+| data-table | 303 | 303 | 0 | 0 | 0.29% | 0.31% | NAT | viewer: Data tables |
+| effect-table | 107 | 107 | 0 | 0 | 0.10% | 0.11% | BEFF | viewer: Effect tables |
+| event-script | 736 | 736 | 0 | 0 | 0.71% | 0.76% | SB2 | viewer: Event scripts |
+| font | 25 | 25 | 0 | 0 | 0.02% | 0.03% | MES | viewer: Fonts |
+| map | 667 | 667 | 0 | 0 | 0.64% | 0.69% | BMBL | viewer: Maps |
+| minimap | 268 | 268 | 0 | 0 | 0.26% | 0.28% | OBG | viewer: Maps |
+| minimap-manifest | 3 | 0 | 0 | 3 | 0.00% | 0.00% | MAP, MBK | generic inspector: minimap-manifest reason |
+| model | 8,822 | 8,822 | 0 | 0 | 8.48% | 9.14% | BMD0 | viewer: Models |
+| movie | 6 | 6 | 0 | 0 | 0.01% | 0.01% | MODS | viewer: Movies |
+| package | 8,193 | 8,193 | 0 | 0 | 7.88% | 8.48% | CountOffset, GPC1, GPC2, NARC, PAC | viewer: Packages |
+| rom-region | 1 | 0 | 0 | 1 | 0.00% | 0.00% | banner | generic inspector: rom-region reason |
+| screen-layer | 38 | 38 | 0 | 0 | 0.04% | 0.04% | LI5 | viewer: Screen layers |
+| script | 1,068 | 1,068 | 0 | 0 | 1.03% | 1.11% | BMDJ, BMED, BMMP, BPOS, DAT | viewer: Scripts 1,055 + Script DAT 13 |
+| sound-defines | 4 | 4 | 0 | 0 | 0.00% | 0.00% | #def, SADL | viewer: Sound defines |
+| sprite | 1,526 | 1,526 | 0 | 0 | 1.47% | 1.58% | SPR | viewer: Sprites |
+| text | 49,041 | 49,041 | 0 | 0 | 47.14% | 50.78% | DQIX-text-table, NAT | viewer: Text |
+| texture | 1,495 | 1,495 | 0 | 0 | 1.44% | 1.55% | BTX0 | viewer: Textures |
+| texture-member | 5,609 | 5,609 | 0 | 0 | 5.39% | 5.81% | BCFG, BNCG, BNCL, BNSC, NCGR, NCLR | viewer: Textures |
+| unknown | 1,111 | 511 | 0 | 600 | 1.07% | 1.15% | LZ10, unknown | viewer: Scripts 504, Game fonts 4, Loose BIN 3; generic inspector: 515 Unknown entry + 85 tdata sections |
+| unreferenced | 7,463 | 0 | 7,463 | 0 | 7.17% | 0.00% | unknown | no-panel: Unknown entry (gap rows excluded from non-gap denominator) |
 
-## Generic inspection fallback (item 3)
+## Generic inspection fallback (implemented)
 
-**Exists today as an All Files page capability, not as a router destination.**
+**Now an explicit route outcome and hosted panel, in addition to the in-page All Files controls.**
 
-- In `src/DqixDesktop/Shell/AllFilesPage.cs`, every row selected in the All Files list calls
+- In `src/DqixDesktop/Shell/AllFilesPage.cs`, every row selected in the All Files list still calls
   `RenderDetails(row)` (all 25 inventory fields, markers, extension, open-panel message) and
   `ShowBytes(row, 0, 256)` (bounded hex through `DqixResourceSession.ReadHexRange`, per-call cap
   `MaxRangeBytes = 1,048,576` bytes). `ExtractSelectedFiles` calls `DqixAllFilesStore.ExtractSingle`
   / `ExtractBatch` for raw original-byte export. `DrillInto(row)` shows a container's child rows.
-- **What can use it:** every inventory row is loaded into the All Files page (104,031 rows:
-  7,516 ROM files, 89,044 members, 8 regions, 7,463 gaps), including unknown, wrapper-only,
-  refused and no-panel rows. No row is excluded from the list, search, filters or pagination.
-- **What routes to it:** nothing, as a route outcome. `DqixAllFilesRoute` has no
-  `Generic inspector` viewer; its 21 targets are the specialized viewers above. All 104,031 rows
-  reach generic inspection in place on the All Files page regardless of route outcome.
-- **What does not route to it:** the 8,109 named no-panel rows (`HasViewer=false`). For them
-  `AllFilesPage.OpenRow` returns
-  `No panel for this format yet (<family>): <filename> - <reason>` instead of opening a panel.
-  All 646 non-gap no-panel rows and all 7,463 gap rows still have in-page details, bounded hex
-  and raw extraction; measured on all 646 non-gap no-panel rows (646/646 metadata, hex and disk
-  extraction pass) and on all 7,463 gap rows (streamed read + SHA-256 match; 2 strata samples
-  extracted to disk with SHA-256 match; see the raw-export audit).
-- **Gap to implement next:** an explicit generic-inspector view/route for the 646 non-gap
-  no-panel rows (and the 7,463 gap rows), so Open in Viewer has a destination that shows the
-  metadata, hex and raw export instead of returning the no-panel message. Today the router
-  reports "no viewer"; the in-page All Files panel already supplies the inspection and raw export.
+- **Generic inspector route:** `DqixAllFilesRoute.Route` returns
+  `Viewer="Generic inspector"` (`HasViewer=true`, `IsGenericInspector=true`) for the 646 non-gap
+  rows with no specialized viewer: 515 `unknown/unknown` (250 event-localization placeholders +
+  265 `.svn` leftovers), 85 tdata CountOffset `.bin` sections, 42 code, 3 minimap-manifest,
+  1 rom-region. Each keeps a named reason (see the table above).
+- **Generic inspector panel:** `DqixGenericInspectorPanel` shows the 25 inventory metadata fields,
+  a "Named reason" line, bounded hex (default 256 bytes; selectable offset/length; per-call cap
+  1,048,576 bytes), and `Extract original bytes...` which calls `DqixAllFilesStore.ExtractSingle`
+  and verifies SHA-256. In the desktop app it is hosted as the `GenericInspectorTab`
+  ("Generic inspector") and `DqixTextureViewer.OpenMember` dispatches generic rows to
+  `OpenGenericInspectorRow`.
+- **Named no-panel fallback:** the 7,463 `unreferenced` gap rows stay visible in All Files with
+  their unique SHA-256 and named reason, `HasViewer=false`, and
+  `No panel for this format yet (<family>): <filename> - <reason>` on open. Gap rows still have
+  in-page details, bounded hex and raw extraction (verified in the raw-export audit; no row was
+  removed or reclassified).
 
 ## Limits and observations
 

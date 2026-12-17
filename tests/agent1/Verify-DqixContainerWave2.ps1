@@ -56,6 +56,7 @@ try {
     $countOffsetDescendants = 0
     $countOffsetBinDescendants = 0
     $countOffsetDescendantsRouted = 0
+    $countOffsetDescendantsGeneric = 0
     $countOffsetDescendantsRefused = 0
     $gpc1Routed = 0
     $gpc1ChildRows = 0
@@ -90,13 +91,14 @@ try {
             $countOffsetDescendants++
             if ([string]$row.OriginalFilename -like '*.bin') { $countOffsetBinDescendants++ }
             $route = [Dqix.Working.DqixAllFilesRoute]::Route($row)
-            if ($route.HasViewer) { $countOffsetDescendantsRouted++ }
+            if ($route.HasViewer -and $route.Viewer -ceq 'Generic inspector' -and $route.IsGenericInspector -and $route.Reason -match 'tdata' -and $route.Reason -match 'CountOffset' -and $route.Reason -notmatch 'Unknown entry') { $countOffsetDescendantsGeneric++ }
+            elseif ($route.HasViewer) { $countOffsetDescendantsRouted++ }
             elseif ($route.Reason -match 'tdata' -and $route.Reason -match 'CountOffset' -and $route.Reason -notmatch 'Unknown entry') { $countOffsetDescendantsRefused++ }
         }
     }
     Assert 'The real inventory has 5 CountOffset containers with 85 .bin descendants' ($countOffsetRows.Count -eq 5 -and $countOffsetBinDescendants -eq 85 -and $countOffsetDescendants -eq 85)
     Assert 'All 5 CountOffset container rows route to Packages' ($countOffsetRouted -eq 5)
-    Assert 'All 85 CountOffset .bin descendants get the named tdata section refusal' ($countOffsetDescendantsRouted -eq 0 -and $countOffsetDescendantsRefused -eq 85)
+    Assert 'All 85 CountOffset .bin descendants route to Generic inspector with the named tdata reason' ($countOffsetDescendantsRouted -eq 0 -and $countOffsetDescendantsRefused -eq 0 -and $countOffsetDescendantsGeneric -eq 85)
     $tdataNames = @($countOffsetRows | ForEach-Object { [string]$_.OriginalFilename } | Sort-Object)
     Assert 'The 5 CountOffset rows are the five tdata language packages, 17 members each' ((($tdataNames -join ',') -eq 'tdata_de.pac,tdata_en.pac,tdata_es.pac,tdata_fr.pac,tdata_it.pac') -and (@($countOffsetRows | Where-Object { [int]$_.ChildCount -ne 17 }).Count -eq 0))
     Assert 'The real inventory has 2 GPC1 rows and both route to Packages' ($gpc1Rows.Count -eq 2 -and $gpc1Routed -eq 2 -and (@($gpc1Rows | Where-Object { [int]$_.ChildCount -ne 2 }).Count -eq 0))
@@ -308,6 +310,7 @@ try {
         CountOffsetDescendants = $countOffsetDescendants
         CountOffsetBinDescendants = $countOffsetBinDescendants
         CountOffsetDescendantsRefused = $countOffsetDescendantsRefused
+        CountOffsetDescendantsGenericInspector = $countOffsetDescendantsGeneric
         CountOffsetMemberChecks = $countOffsetMemberChecks
         Gpc1Rows = $gpc1Rows.Count
         Gpc1Routed = $gpc1Routed
@@ -321,7 +324,7 @@ try {
     }
     [IO.File]::WriteAllText((Join-Path $run 'summary.json'), ($summary | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding($false)))
     Write-Host ("PASS: {0} Wave 2 container assertions on real data." -f $checks.Count)
-    Write-Host ("Inventory: entries={0} CountOffset={1} containers/{2} members, descendants refused={3}; GPC1={4} rows, child NARC={5}." -f $inv.Entries.Count, $countOffsetRows.Count, $countOffsetMemberChecks, $countOffsetDescendantsRefused, $gpc1Rows.Count, $gpc1ChildRows)
+    Write-Host ("Inventory: entries={0} CountOffset={1} containers/{2} members, descendants refused={3} generic-inspector={4}; GPC1={5} rows, child NARC={6}." -f $inv.Entries.Count, $countOffsetRows.Count, $countOffsetMemberChecks, $countOffsetDescendantsRefused, $countOffsetDescendantsGeneric, $gpc1Rows.Count, $gpc1ChildRows)
     Write-Host ("Measurements: inventoryLoad={0}ms panelScan={1}ms cachedPanelScan={2}ms ({3} containers) gpc1Open={4}ms countOffsetOpen={5}ms." -f $inventoryLoadMs, $panelScanMs, $cachedPanelScanMs, $panelCount, $gpc1OpenMs, $countOffsetOpenMs)
     Write-Host ("Evidence: " + $run)
 }

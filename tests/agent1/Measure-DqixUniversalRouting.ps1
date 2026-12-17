@@ -7,10 +7,11 @@ Runs in Windows PowerShell 5.1 -STA. Compiles the All Files route classifier fro
 passes every inventory row through DqixAllFilesRoute.Route. Writes a per-family/format CSV and
 prints a JSON summary. It does not open a window, read ROM bytes or write to the inventory.
 
-The generic inspector is not a route target today: every row in the All Files page has metadata,
-bounded hex and raw extraction in place, while Router.HasViewer is false for no-panel rows. This
-probe therefore reports viewer, no-panel and empty outcomes separately and lists every non-gap
-row outcome that has no viewer.
+Every row has metadata, bounded hex and raw extraction in place. Non-gap rows without a specialized
+viewer route to the Generic inspector target (HasViewer true, IsGenericInspector true) with a named
+reason; unreferenced gap rows stay on named no-panel reasons. This probe reports viewer (specialized),
+generic-inspector, no-panel and empty outcomes separately and lists every non-gap row outcome that
+has neither a specialized viewer nor the generic inspector.
 #>
 [CmdletBinding()]
 param(
@@ -50,6 +51,7 @@ $routeWatch = [Diagnostics.Stopwatch]::StartNew()
 
 $groups = @{}
 $viewerCounts = @{}
+$genericReasonCounts = @{}
 $reasonCounts = @{}
 $nonGapReasonCounts = @{}
 $familyTotals = @{}
@@ -58,8 +60,10 @@ $nullRoutes = 0
 $total = 0
 $nonGapTotal = 0
 $viewerTotal = 0
+$genericTotal = 0
 $noPanelTotal = 0
 $nonGapViewer = 0
+$nonGapGeneric = 0
 $nonGapNoPanel = 0
 $gapRows = 0
 
@@ -80,9 +84,17 @@ foreach ($row in $inv.Entries) {
     $reason = if ($null -eq $route.Reason) { '' } else { $route.Reason }
     if ($hasViewer -and $viewer.Length -eq 0) { $emptyOutcomes++; continue }
     if (-not $hasViewer -and $reason.Length -eq 0) { $emptyOutcomes++; continue }
-    $outcome = if ($hasViewer) { 'viewer' } else { 'no-panel' }
+    $isGeneric = $hasViewer -and $route.IsGenericInspector
+    if ($isGeneric -and $reason.Length -eq 0) { $emptyOutcomes++; continue }
+    $outcome = if ($isGeneric) { 'generic-inspector' } elseif ($hasViewer) { 'viewer' } else { 'no-panel' }
     $reasonClass = ''
-    if ($hasViewer) {
+    if ($isGeneric) {
+        $genericTotal++
+        if (-not $isGap) { $nonGapGeneric++ }
+        $reasonClass = $reason
+        if (-not $genericReasonCounts.ContainsKey($reason)) { $genericReasonCounts[$reason] = 0 }
+        $genericReasonCounts[$reason]++
+    } elseif ($hasViewer) {
         $viewerTotal++
         if (-not $isGap) { $nonGapViewer++ }
         if (-not $viewerCounts.ContainsKey($viewer)) { $viewerCounts[$viewer] = 0 }
@@ -155,6 +167,10 @@ $summary = [ordered]@{
     ViewerPercentAll = Pct $viewerTotal $total
     ViewerPercentNonGap = Pct $nonGapViewer $nonGapTotal
     NonGapViewerRows = $nonGapViewer
+    GenericInspectorRows = $genericTotal
+    GenericInspectorPercentAll = Pct $genericTotal $total
+    GenericInspectorPercentNonGap = Pct $nonGapGeneric $nonGapTotal
+    NonGapGenericInspectorRows = $nonGapGeneric
     NoPanelRows = $noPanelTotal
     NoPanelPercentAll = Pct $noPanelTotal $total
     NoPanelPercentNonGap = Pct $nonGapNoPanel $nonGapTotal
@@ -162,7 +178,10 @@ $summary = [ordered]@{
     EmptyOutcomes = $emptyOutcomes
     NullRoutes = $nullRoutes
     ViewerTargets = $viewerCounts.Count
+    DestinationTargets = $viewerCounts.Count + 1
     Viewers = ($viewerCounts.GetEnumerator() | Sort-Object Name | ForEach-Object { [ordered]@{ Viewer = $_.Key; Rows = $_.Value } })
+    GenericInspectorTarget = [ordered]@{ Viewer = 'Generic inspector'; Rows = $genericTotal }
+    GenericInspectorReasons = ($genericReasonCounts.GetEnumerator() | Sort-Object Value -Descending | ForEach-Object { [ordered]@{ Reason = $_.Key; Rows = $_.Value } })
     NoPanelReasons = ($reasonCounts.GetEnumerator() | Sort-Object Value -Descending | ForEach-Object { [ordered]@{ Reason = $_.Key; Rows = $_.Value } })
     NonGapNoPanelReasons = ($nonGapReasonCounts.GetEnumerator() | Sort-Object Value -Descending | ForEach-Object { [ordered]@{ Reason = $_.Key; Rows = $_.Value } })
     Groups = @($groups.Values | Sort-Object Family, Format, Outcome, Viewer, Reason | ForEach-Object {

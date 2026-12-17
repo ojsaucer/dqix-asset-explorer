@@ -7,13 +7,13 @@ audio,SDAT,3,viewer,Audio,"Audio","",0,0
 battle-action,BACT,1011,viewer,Battle actions,"Battle actions","",0.97,1.05
 cell,RECN,138,viewer,Cell,"Cell","",0.13,0.14
 cell-animation,RNAN,108,viewer,Cell,"Cell","",0.1,0.11
-code,ARM7-IMAGE,1,no-panel,,"No viewer for code entries yet.","No viewer for code entries yet.",0,0
-code,ARM9-IMAGE,1,no-panel,,"No viewer for code entries yet.","No viewer for code entries yet.",0,0
-code,FAT-TABLE,1,no-panel,,"No viewer for code entries yet.","No viewer for code entries yet.",0,0
-code,FNT-TABLE,1,no-panel,,"No viewer for code entries yet.","No viewer for code entries yet.",0,0
-code,NDS-HEADER,1,no-panel,,"No viewer for code entries yet.","No viewer for code entries yet.",0,0
-code,OVERLAY,35,no-panel,,"No viewer for code entries yet.","No viewer for code entries yet.",0.03,0.04
-code,OVERLAY-TABLE,2,no-panel,,"No viewer for code entries yet.","No viewer for code entries yet.",0,0
+code,ARM7-IMAGE,1,generic-inspector,Generic inspector,"No viewer for code entries yet.","No viewer for code entries yet.",0,0
+code,ARM9-IMAGE,1,generic-inspector,Generic inspector,"No viewer for code entries yet.","No viewer for code entries yet.",0,0
+code,FAT-TABLE,1,generic-inspector,Generic inspector,"No viewer for code entries yet.","No viewer for code entries yet.",0,0
+code,FNT-TABLE,1,generic-inspector,Generic inspector,"No viewer for code entries yet.","No viewer for code entries yet.",0,0
+code,NDS-HEADER,1,generic-inspector,Generic inspector,"No viewer for code entries yet.","No viewer for code entries yet.",0,0
+code,OVERLAY,35,generic-inspector,Generic inspector,"No viewer for code entries yet.","No viewer for code entries yet.",0.03,0.04
+code,OVERLAY-TABLE,2,generic-inspector,Generic inspector,"No viewer for code entries yet.","No viewer for code entries yet.",0,0
 collision,COL2,1178,viewer,Maps,"Maps","",1.13,1.22
 data-table,NAT,303,viewer,Data tables,"Data tables","",0.29,0.31
 effect-table,BEFF,107,viewer,Effect tables,"Effect tables","",0.1,0.11
@@ -21,8 +21,8 @@ event-script,SB2,736,viewer,Event scripts,"Event scripts","",0.71,0.76
 font,MES,25,viewer,Fonts,"Fonts","",0.02,0.03
 map,BMBL,667,viewer,Maps,"Maps","",0.64,0.69
 minimap,OBG,268,viewer,Maps,"Maps","",0.26,0.28
-minimap-manifest,MAP,1,no-panel,,"No viewer for minimap-manifest entries yet.","No viewer for minimap-manifest entries yet.",0,0
-minimap-manifest,MBK,2,no-panel,,"No viewer for minimap-manifest entries yet.","No viewer for minimap-manifest entries yet.",0,0
+minimap-manifest,MAP,1,generic-inspector,Generic inspector,"No viewer for minimap-manifest entries yet.","No viewer for minimap-manifest entries yet.",0,0
+minimap-manifest,MBK,2,generic-inspector,Generic inspector,"No viewer for minimap-manifest entries yet.","No viewer for minimap-manifest entries yet.",0,0
 model,BMD0,8822,viewer,Models,"Models","",8.48,9.14
 movie,MODS,6,viewer,Movies,"Movies","",0.01,0.01
 package,COUNTOFFSET,5,viewer,Packages,"Packages","",0,0.01
@@ -30,7 +30,7 @@ package,GPC1,2,viewer,Packages,"Packages","",0,0
 package,GPC2,1671,viewer,Packages,"Packages","",1.61,1.73
 package,NARC,6049,viewer,Packages,"Packages","",5.81,6.26
 package,PAC,466,viewer,Packages,"Packages","",0.45,0.48
-rom-region,BANNER,1,no-panel,,"No viewer for rom-region entries yet.","No viewer for rom-region entries yet.",0,0
+rom-region,BANNER,1,generic-inspector,Generic inspector,"No viewer for rom-region entries yet.","No viewer for rom-region entries yet.",0,0
 screen-layer,LI5,38,viewer,Screen layers,"Screen layers","",0.04,0.04
 script,BMDJ,755,viewer,Scripts,"Scripts","",0.73,0.78
 script,BMED,12,viewer,Scripts,"Scripts","",0.01,0.01
@@ -50,8 +50,8 @@ texture-member,BNSC,690,viewer,Textures,"Textures","",0.66,0.71
 texture-member,NCGR,224,viewer,Textures,"Textures","",0.22,0.23
 texture-member,NCLR,139,viewer,Textures,"Textures","",0.13,0.14
 unknown,LZ10,504,viewer,Scripts,"Scripts","",0.48,0.52
-unknown,UNKNOWN,85,no-panel,,"No viewer for treasure-map tdata CountOffset section (.bin member of tdata_*.pac) yet; the 17 sections are mixed tables, not one confirmed viewer format.","No viewer for treasure-map tdata CountOffset section (.bin member of tdata_*.pac) yet; the 17 sections are mixed tables, not one confirmed viewer format.",0.08,0.09
-unknown,UNKNOWN,515,no-panel,,"Unknown entry: no viewer can be chosen for it.","Unknown entry: no viewer can be chosen for it.",0.5,0.53
+unknown,UNKNOWN,85,generic-inspector,Generic inspector,"No viewer for treasure-map tdata CountOffset section (.bin member of tdata_*.pac) yet; the 17 sections are mixed tables, not one confirmed viewer format.","No viewer for treasure-map tdata CountOffset section (.bin member of tdata_*.pac) yet; the 17 sections are mixed tables, not one confirmed viewer format.",0.08,0.09
+unknown,UNKNOWN,515,generic-inspector,Generic inspector,"Unknown entry: no specialized viewer can be chosen for it; generic inspector shows metadata, bounded hex and raw export.","Unknown entry: no specialized viewer can be chosen for it; generic inspector shows metadata, bounded hex and raw export.",0.5,0.53
 unknown,UNKNOWN,4,viewer,Game fonts,"Game fonts","",0,0
 unknown,UNKNOWN,3,viewer,Loose BIN,"Loose BIN","",0,0
 unreferenced,UNKNOWN,7463,no-panel,,"Unknown entry: no viewer can be chosen for it.","Unknown entry: no viewer can be chosen for it.",7.17,0

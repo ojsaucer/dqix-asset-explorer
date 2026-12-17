@@ -291,7 +291,7 @@ namespace Dqix.Working
                             || String.Equals(row.Layer, "gap", StringComparison.OrdinalIgnoreCase);
                         if (isGap) continue;
                         DqixAllFilesRouteResult route = DqixAllFilesRoute.Route(row);
-                        if (route.HasViewer) continue;
+                        if (route.HasViewer && !route.IsGenericInspector) continue;
                         result.NoPanelNonGapRows++;
                         string reason = String.IsNullOrEmpty(route.Reason) ? "(empty reason)" : route.Reason;
                         int seen;
