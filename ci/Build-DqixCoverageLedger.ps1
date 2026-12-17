@@ -15,7 +15,7 @@ sources it names in the summary.
 
 .PARAMETER InventoryPath
 The canonical universal-inventory.json. Default points to the accepted
-reconciliation copy with SHA-256 7087e312...
+reconciliation copy with SHA-256 8710c8d0...
 
 .PARAMETER EvidenceRoot
 Acceptance evidence root that holds the old-exe All Files receipt and the
@@ -52,7 +52,7 @@ if ([string]::IsNullOrWhiteSpace($WorkspaceFilesCsv)) {
     $WorkspaceFilesCsv = Join-Path $EvidenceRoot 'ws-a2\a5bbe96f69256d97\b-0cf8eb52468f\TEXTURE_2D\files.csv'
 }
 
-$script:InventoryPin = '7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802'
+$script:InventoryPin = '8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee'
 $script:ExpectedRows = 104031
 $script:ExpectedNonGap = 96568
 $script:SchemaVersion = 1
@@ -745,7 +745,7 @@ if ($metadataIds.Count -ne 13 -or $hexIds.Count -ne 11 -or $rawSucceeds.Count -n
 # ---------------------------------------------------------------- summary JSON
 
 $capDefinitions = @(
-    @{ Name = 'inventory_accounted'; Column = 'inventory_accounted'; Definition = 'The resource occurrence is present as one row in the canonical 104,031-row inventory.'; MeasuredRule = 'yes for every row read from universal-inventory.json SHA-256 7087e312...; this is accounting only, not support.' },
+    @{ Name = 'inventory_accounted'; Column = 'inventory_accounted'; Definition = 'The resource occurrence is present as one row in the canonical 104,031-row inventory.'; MeasuredRule = 'yes for every row read from universal-inventory.json SHA-256 8710c8d0...; this is accounting only, not support.' },
     @{ Name = 'source_bytes_resolved'; Column = 'source_bytes_resolved'; Definition = 'The occurrence has a concrete source byte range and a source content SHA-256 recorded in the inventory.'; MeasuredRule = 'yes when Offset >= 0, CompressedSize >= 0 and SHA256 is a 64-hex value; measured from the canonical inventory row.' },
     @{ Name = 'source_hash_verified'; Column = 'source_hash_verified'; Definition = 'The inventory SHA-256 was confirmed by an independent re-read of the source bytes or prepared workspace file.'; MeasuredRule = 'yes for the 7,521 workspace rows confirmed by inventory WorkspaceCheck (Matched 7,521, Mismatched 0) and for rows confirmed by the old-exe acceptance receipt hash comparisons and batch disk re-read checks; other rows not_measured.' },
     @{ Name = 'route_assigned'; Column = 'route_assigned'; Definition = 'The row has an explicit All Files router outcome: a specialized viewer target, the Generic inspector target or a named no-panel reason.'; MeasuredRule = 'yes for all 104,031 rows by joining the 53 family/format groups in universal-access-routing-audit-2026-12-17.csv (case-insensitive) and splitting unknown/unknown into 4 pack_lv5 font-bank viewer rows, 3 loose BIN viewer rows, 85 tdata CountOffset Generic inspector rows and 515 other Generic inspector rows.' },
@@ -965,7 +965,7 @@ $summaryObject = [ordered]@{
             'Preview and export refused rows must carry the exact reason string and status refused; skips and not-attempted rows must not be marked pass; sample runs must say scope=sample.'
         )
         Both = @(
-            'Use the canonical inventory SHA-256 7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802 and ResourceId + content_sha256 as the join key.',
+            'Use the canonical inventory SHA-256 8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee and ResourceId + content_sha256 as the join key.',
             'Record code commit, exe SHA-256, workspace build and run id on every manifest; do not change the inventory schema.',
             'Do not add synthetic tests, samples or family-level probes as per-row yes; per-row evidence needs one record per attempted ResourceId.'
         )

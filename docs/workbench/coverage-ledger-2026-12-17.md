@@ -1,7 +1,7 @@
 # Canonical Per-Resource Coverage Ledger — 2026-12-17
 
 Owner: Agent 3 (Coverage Ledger, Regression Testing, and CI).
-Branch: `work/agent3`, based on canonical head `cffb371`.
+Branch: `work/agent3`, based on canonical head `1ea3543`.
 This is the baseline and design for the cycle "End-to-End Coverage and v1.0 Completion".
 
 Updated 2026-12-17 to the current canonical routing after the Generic inspector merge (`80b22d7`):
@@ -9,6 +9,11 @@ Updated 2026-12-17 to the current canonical routing after the Generic inspector 
 non-gap no-panel 0; empty outcomes 0; 22 destination targets. The directive file
 `directives/next-development-cycle-2026-12-17.md` is present in this worktree. No product code
 was changed. No executable was built. Manual and automated acceptance states are kept separate.
+
+Refreshed 2026-12-17 on canonical `1ea3543` after the `param.pac` inventory probe fix (`dc36186`): the
+canonical inventory SHA-256 is now `8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee`
+(71,842,366 bytes, 104,031 rows). Only the 13 `fat:7513!0..12` rows changed from refused to validated.
+Routing counts are unchanged. The ledger CSV and summary JSON were regenerated.
 
 ## Files added
 
@@ -26,7 +31,7 @@ the inventory pin before it reads any row.
 
 | Source | Exists | Used for |
 | --- | --- | --- |
-| `C:\Users\johnn\Desktop\v1-acceptance\a2-reconciliation-2026-12-15\inv-run1\universal-inventory.json` (SHA-256 `7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802`, 104,031 rows, 27 families) | yes | Every ledger row: identity, path, family, format, layer, size, SHA-256, duplicate, gap, source range, workspace check, parsing refusal. |
+| `C:\Users\johnn\Desktop\v1-acceptance\a2-reconciliation-2026-12-15\inv-run1\universal-inventory.json` (SHA-256 `8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee`, 71,842,366 bytes, 104,031 rows, 27 families) | yes | Every ledger row: identity, path, family, format, layer, size, SHA-256, duplicate, gap, source range, workspace check, parsing refusal. |
 | `C:\Users\johnn\Desktop\v1-acceptance\a3-acceptance-2026-12-15\acceptance-run1\allfiles-acceptance-receipt.json` (old exe `915b7ac`, 670/670 checks) | yes | Per-row metadata (13), hex (11), raw export success/hash (101 distinct: 11 single + 100 batch, 10 rows in both), 11 hash comparisons, workspace load timing. |
 | `C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f\TEXTURE_2D\files.csv` (79,365 data rows) | yes | Joins cell and cell-animation gap-closure manifest rows through package Id to inventory path. |
 | `docs/workbench/universal-access-routing-audit-2026-12-17.csv` (56 outcome rows, 53 family/format groups) | yes | Derives one route outcome and target per row (case-insensitive family/format join), plus the unknown/unknown split: 4 `pack_lv5` font-bank rows to Game fonts, 3 loose BIN rows to Loose BIN, 85 tdata CountOffset rows and 515 other rows to Generic inspector with named reasons. |
@@ -146,7 +151,7 @@ Notes:
 
 Baseline artifacts (2026-12-17):
 
-- Ledger: `docs/workbench/coverage-ledger-2026-12-17.csv`, 36,218,533 bytes (below the 52,428,800-byte tracked limit), SHA-256 `70b1d35e1b7f15c9b5d4c9c5b82077f3743b5262cec2174aeeb176e34a67096c` (printed by the generator and stored in `summary.Ledger.SHA256`).
+- Ledger: `docs/workbench/coverage-ledger-2026-12-17.csv`, 36,218,091 bytes (below the 52,428,800-byte tracked limit), SHA-256 `f1ee54a6e7bee6b590aa08f6c0b8156b375271f5cd09e19397bd81b4610b7880` (printed by the generator and stored in `summary.Ledger.SHA256`).
 - Summary: `docs/workbench/coverage-ledger-summary-2026-12-17.json`, 211,778 bytes.
 - Generator runtime on this machine: 163 s (2 min 43 s) for this routing refresh; 1 min 40 s to 2 min 36 s across earlier runs (Windows PowerShell 5.1, 71.8 MB inventory, all evidence files, 104,031 ledger rows).
 - Verifier runtime on this machine: 83 s for this full 104,031-row scan and summary comparison; 33 s to 57 s on earlier runs.
@@ -228,7 +233,7 @@ well inside its time budget.
 ## Agent 1 handoff requirements
 
 Agent 1 emits per-row manifests keyed by `resource_id` and `content_sha256`, joined against the canonical
-inventory SHA-256 `7087e312...`, with `code_commit`, `exe_sha256`, `inventory_sha256`, `run_id` and
+inventory SHA-256 `8710c8d0...`, with `code_commit`, `exe_sha256`, `inventory_sha256`, `run_id` and
 `elapsed_ms` on every row:
 
 1. Route manifest for all 104,031 rows: `schema_version, resource_id, content_sha256, original_path,
@@ -262,7 +267,7 @@ Agent 2 emits per-row manifests keyed by `resource_id` and `content_sha256`:
 4. Refused preview/export rows must carry the exact reason string and `status=refused`; skips and
    not-attempted rows must not be marked pass; sample runs must say `scope=sample`.
 
-Shared rules for both: use inventory SHA-256 `7087e312...` and `ResourceId` + `content_sha256` as the
+Shared rules for both: use inventory SHA-256 `8710c8d0...` and `ResourceId` + `content_sha256` as the
 join key; record code commit, exe SHA-256, workspace build and run id on every manifest; do not change
 the inventory schema; do not convert synthetic tests, samples, family-level probes or headless proofs into
 per-row `yes` or into manual GUI acceptance.
