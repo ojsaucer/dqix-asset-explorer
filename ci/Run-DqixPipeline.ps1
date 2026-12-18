@@ -57,7 +57,7 @@ $script:Pin = @{
     # the map auto-select merge added Test-DqixMapAreaAutoSelect.ps1 (136). The earlier 135 pin came
     # when Test-DqixPreparationRecovery.ps1 was added on 2026-12-15, and 134 from splitting
     # area-scenes on 2026-12-14. Every change to this number needs a reason written here.
-    ExpectedSuiteCount = 139
+    ExpectedSuiteCount = 140
     MaxTrackedBytes    = 52428800
 }
 $script:CurrentStage = $Stage
