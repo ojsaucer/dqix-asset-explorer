@@ -11079,6 +11079,40 @@ public sealed class DqixContainerView
 
     static void NeedWrite(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
 
+    // Path-style member names can carry characters Windows forbids in a path segment, such as the
+    // colon in a stored build path ("G:/XENLON/..."). Replace only invalid characters in the export
+    // path segment with '_' (the same rule All Files uses), keep the leaf name, and still refuse
+    // traversal, empty, escaped and over-long names.
+    public static string SafeMemberSegment(string segment, string what)
+    {
+        if (String.IsNullOrEmpty(segment)) throw new InvalidDataException("Unsafe " + what + ": an empty path segment.");
+        if (segment == "." || segment == "..") throw new InvalidDataException("Unsafe " + what + ": " + segment);
+        char[] invalid = Path.GetInvalidFileNameChars();
+        StringBuilder text = new StringBuilder(segment.Length);
+        foreach (char character in segment)
+        {
+            bool bad = character < 32 || character == '/' || character == '\\' || character == ':' || character == '*'
+                || character == '?' || character == '"' || character == '<' || character == '>' || character == '|';
+            if (!bad)
+                foreach (char blocked in invalid) if (character == blocked) { bad = true; break; }
+            text.Append(bad ? '_' : character);
+        }
+        string clean = text.ToString().Trim();
+        while (clean.EndsWith(".", StringComparison.Ordinal)) clean = clean.Substring(0, clean.Length - 1);
+        if (clean.Length == 0 || clean == "." || clean == "..") clean = "_";
+        string upper = clean.ToUpperInvariant();
+        string[] reserved = { "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+            "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9" };
+        foreach (string word in reserved) if (upper == word || upper.StartsWith(word + ".", StringComparison.Ordinal)) clean = "_" + clean;
+        if (clean.Length > 110)
+        {
+            string extension = Path.GetExtension(clean);
+            if (extension.Length > 16) extension = "";
+            clean = clean.Substring(0, 110 - extension.Length) + extension;
+        }
+        return DqixExportRules.Name(clean, what);
+    }
+
     static void WriteMemberTo(string root, DqixArchiveMember member, HashSet<string> used)
     {
         NeedWrite(member != null && member.Data != null, "A container member has no data.");
@@ -11089,7 +11123,7 @@ public sealed class DqixContainerView
         for (int i = 0; i < parts.Length; i++)
         {
             NeedWrite(parts[i].Length > 0 && parts[i] != "." && parts[i] != "..", "Unsafe container member name: " + name);
-            DqixExportRules.Name(parts[i], "container member name");
+            parts[i] = SafeMemberSegment(parts[i], "container member name");
         }
         string rootPrefix = root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         string directory = root;
@@ -11886,7 +11920,7 @@ public sealed class DqixPackagePanel : UserControl
         for (int i = 0; i < parts.Length; i++)
         {
             if (parts[i].Length == 0 || parts[i] == "." || parts[i] == "..") throw new InvalidDataException("Unsafe package member name: " + member.Name);
-            DqixExportRules.Name(parts[i], "member name");
+            parts[i] = DqixContainerView.SafeMemberSegment(parts[i], "member name");
         }
         string rootPrefix = output.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         string directory = output;

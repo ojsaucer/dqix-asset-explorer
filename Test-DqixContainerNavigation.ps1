@@ -167,6 +167,8 @@ try {
     $emptyRow = Get-Row 'fat:6638'
     $emptyRaw = Get-Raw $emptyRow
     Assert 'The empty GPC2 row is raw-exportable and hash-verified' ($emptyRaw.Length -eq [int]$emptyRow.Size -and (Sha-Bytes $emptyRaw) -ceq [string]$emptyRow.SHA256 -and $emptyRow.ChildCount -eq 0)
+    $verifierEmpty = [DqixGpcVerifier]::Read($emptyRaw)
+    Assert 'The empty GPC2 verifier accepts the zero-member header' ($verifierEmpty.Signature -eq 'GPC2' -and $verifierEmpty.Members.Count -eq 0)
     $emptyPanel = [DqixPackagePanel]::new($unpacked)
     try {
         $emptyPanel.SelectPackagePath((Join-Path $unpacked 'data/data/scenario/D06G0.gp2'))
@@ -178,6 +180,13 @@ try {
     $pathView = [DqixContainerReader]::Read($pathRaw, $pathRow.OriginalFilename, $null)
     Assert 'A container with a full build-path member keeps that member visible' ($pathView.Kind -eq 'NARC' -and $pathView.MemberCount -eq 1 -and $pathView.MemberAt(0).Name -match '^G:/')
     Assert 'The full-path member container has a raw-exportable inventory row' ((Sha-Bytes $pathRaw) -ceq [string]$pathRow.SHA256)
+    $pathChild = Get-Row 'fat:5473!1!0'
+    $pathExportDir = Join-Path $run 'full-path-member'; [void][IO.Directory]::CreateDirectory($pathExportDir)
+    $pathExportOut = $pathView.ExportMemberTo(0, $pathExportDir)
+    $pathExportFiles = @(Get-ChildItem -LiteralPath $pathExportOut -File -Recurse)
+    $pathExportRelative = $pathExportFiles[0].FullName.Substring($pathExportOut.Length)
+    Assert 'The full-path member exports one file through a sanitized Windows path' ($pathExportFiles.Count -eq 1 -and $pathExportFiles[0].Name -ceq [IO.Path]::GetFileName([string]$pathChild.OriginalFilename) -and $pathExportRelative.IndexOf(':') -lt 0 -and $pathExportRelative -match 'G_')
+    Assert 'The exported full-path member matches the child row size and hash' ($pathExportFiles[0].Length -eq [int]$pathChild.Size -and (Test-FileHash $pathExportFiles[0].FullName ([string]$pathChild.SHA256)))
 
     [ordered]@{ Status = 'passed'; Assertions = $checks.Count; Inventory = $Inventory; Workspace = $Workspace; Rom = $Rom
         Refusal = $refusal; Checks = $checks.ToArray() } |
