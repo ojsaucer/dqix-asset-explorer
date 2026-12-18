@@ -279,10 +279,12 @@ suite passes in seconds once its stdin is not a console.
   possible stale index, so it is rejected on evidence. `DqixPreparationStages.ps1`
   is release-allowlisted but deliberately absent from the startup binding: the
   launcher never loads it, and adding it would force a pointless index rebuild.
-* **`DqixPreparationCache.cs` is unchanged.** It remains a standalone receipt
-  model used by its own tests; the pipeline authority is
-  `DqixPreparationStages.ps1`. Consolidating them is a reviewed design change,
-  not a drive-by edit.
+* **`DqixPreparationCache.cs` is the standalone receipt model and resource store.**
+  The pipeline authority for stage keys is still `DqixPreparationStages.ps1`.
+  The cache model was corrected on 2026-12-18 (current-context check, sidecar
+  hash, `ResultHash` verification, strict JSON parser) and extended with
+  resource-level incremental processing; see
+  [incremental-resource-processing-2026-12-18.md](incremental-resource-processing-2026-12-18.md).
 * **No automatic cache cleanup.** Old build directories are retained; removing
   them stays an explicit owner action.
 * **The clean-room gate was not run.** It needs the ROM and ~20–40 minutes and
@@ -339,6 +341,26 @@ directories, which stays an explicit human decision.
 - **A stage records the folder it will occupy.** The 2D stage wrote its temporary folder into
   `files.csv` and `images.csv`, so every path in them was dangling after the move; the records now
   name the build's own folder.
+
+## V1.0 incremental resource processing (2026-12-18)
+
+- `DqixPreparationCache.cs` now contains a resource-level incremental engine
+  (`DqixResourceStore`) with stable resource identities, SHA-256 content
+  fingerprints, independent decoder and processor versions, dependency edges,
+  content-addressed artifacts, a deterministic `resource-manifest.json` and an
+  incremental `resource-index.json`.
+- Only resources whose content, decoder version, processor version, dependency
+  state or artifact bytes changed are reprocessed. Unchanged records are kept
+  byte-identical, and incremental results are byte-identical to a clean full run.
+- The cache receipt model fixes Agent 1's audit item 5: `IsValidReceipt` checks
+  the current context, `IsCorrupt` compares a sidecar SHA-256, `ReadReceipt` uses
+  a strict JSON parser and rejects a mismatched `CacheKey`, and `OutputPath`
+  verification checks `ResultHash`.
+- ROM-free tests: `Test-DqixPreparationCache.ps1` (29 checks) and
+  `Test-DqixResourceIncremental.ps1` (113 checks, added to the gate).
+  Benchmark driver: `tests/workbench/Measure-DqixResourceIncremental.ps1`.
+- Evidence, benchmark table and the Agent 3 interface are in
+  [incremental-resource-processing-2026-12-18.md](incremental-resource-processing-2026-12-18.md).
 
 ## Next steps
 1. Startup cost floor is now known and split: 2.78 s of helper compilation,

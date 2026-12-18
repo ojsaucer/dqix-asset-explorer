@@ -22,6 +22,10 @@ try {
 
     # valid receipt
     Assert ($cache.IsValidReceipt($r,'src1','dep1','tool1')) 'valid receipt rejected'
+    Assert ($cache.IsValidReceipt($r,'src1','ctx','dep1','tool1')) 'valid receipt rejected with current context'
+
+    # a changed current context is rejected by the context-aware form
+    Assert (-not $cache.IsValidReceipt($r,'src1','ctx2','dep1','tool1')) 'changed context accepted'
 
     # tampered cache key rejected (without mutating the receipt's other fields)
     $tampered=New-Object DqixPreparationStageReceipt
@@ -49,16 +53,39 @@ try {
     $path=Join-Path $tmp 'receipt.json'
     $cache.WriteReceipt($r,$path)
     Assert (Test-Path $path) 'receipt not written'
+    Assert (Test-Path ($path+'.sha256')) 'receipt sidecar hash not written'
     $r2=$cache.ReadReceipt($path)
     Assert ($r2 -ne $null) 'read failed'
     Assert ($r2.CacheKey -eq $r.CacheKey) 'key mismatch after read'
+    Assert ($r2.CreatedAt -ne $null -and $r2.CreatedAt.Year -ge 2020) 'CreatedAt not round-tripped'
 
-    # corruption detection
+    # output hash verification
+    $output=Join-Path $tmp 'output.bin'
+    [IO.File]::WriteAllText($output,'result bytes')
+    $r.ResultHash=(Get-FileHash -LiteralPath $output -Algorithm SHA256).Hash.ToLowerInvariant()
+    $r.ComputeKey() | Out-Null
+    $cache.WriteReceipt($r,$path)
+    Assert ($cache.IsValidReceipt($r,'src1','ctx','dep1','tool1',$output)) 'valid output rejected'
+    [IO.File]::WriteAllText($output,'tampered bytes')
+    Assert (-not $cache.IsValidReceipt($r,'src1','ctx','dep1','tool1',$output)) 'tampered output accepted'
+
+    # corruption detection: empty, malformed, missing sidecar, tampered bytes
     $corrupt=Join-Path $tmp 'corrupt.json'
     [IO.File]::WriteAllText($corrupt, '')
     Assert ($cache.IsCorrupt($corrupt)) 'empty not corrupt'
     [IO.File]::WriteAllText($corrupt, '{bad')
+    Assert ($cache.IsCorrupt($corrupt)) 'malformed not corrupt'
     Assert ($cache.ReadReceipt($corrupt) -eq $null) 'malformed receipt not null'
+    $tamperedPath=Join-Path $tmp 'tampered.json'
+    Copy-Item -LiteralPath $path -Destination $tamperedPath
+    Copy-Item -LiteralPath ($path+'.sha256') -Destination ($tamperedPath+'.sha256')
+    Assert (-not $cache.IsCorrupt($tamperedPath)) 'valid copy reported corrupt'
+    [IO.File]::WriteAllText($tamperedPath, (Get-Content -LiteralPath $tamperedPath -Raw).Replace('src1','src2'))
+    Assert ($cache.IsCorrupt($tamperedPath)) 'tampered receipt bytes not corrupt'
+    Assert ($cache.ReadReceipt($tamperedPath) -eq $null) 'tampered receipt not null'
+    $noSidecar=Join-Path $tmp 'nosidecar.json'
+    Copy-Item -LiteralPath $path -Destination $noSidecar
+    Assert ($cache.IsCorrupt($noSidecar)) 'receipt without sidecar not corrupt'
 
     # partial result is not validated
     $partial=New-Object DqixPreparationStageReceipt
