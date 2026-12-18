@@ -1,0 +1,313 @@
+[CmdletBinding()]
+param()
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$ConfirmPreference = 'None'
+Add-Type -AssemblyName System.Drawing
+$checks = 0
+function Assert([bool]$Ok, [string]$Message) {
+    if (!$Ok) { throw "FAIL: $Message" }
+    $script:checks++
+}
+
+$run = Join-Path $env:TEMP ('dqix-stage-candidates-' + [guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($run)
+try {
+    # Test shims: Windows PowerShell has no System.Text.Json, and the stage only needs these
+    # members outside the candidate logic under test.
+    $shim = Join-Path $run 'CandidateStageShim.cs'
+    @'
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+namespace Dqix.Data
+{
+    public sealed class DqixJsonSerializer
+    {
+        public object DeserializeObject(string json)
+        {
+            return new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(json);
+        }
+    }
+}
+
+namespace Dqix.Working
+{
+    public static class DqixBundledSources
+    {
+        public static string ContractFile(string root, string name) { return Path.Combine(root, name); }
+    }
+    public static class DqixRuntimeLayout
+    {
+        public static string Workspace = null;
+        public static string ApiculaSHA256 = "";
+        public static string FindConverter(string a, string b) { return null; }
+    }
+}
+'@ | Set-Content -LiteralPath $shim -Encoding UTF8
+    $sources = @(
+        'DqixPreparationCache.cs',
+        'src\DqixDesktop\Preparation\PreparationPaths.cs',
+        'src\DqixDesktop\Preparation\StageResources.cs',
+        'DqixGraphics.cs',
+        'DqixNarc.cs',
+        'DqixGpcVerifier.cs',
+        'DqixLzDecompressor.cs',
+        'DqixAssetContainers.cs',
+        'DqixGp2Extractor.cs',
+        'DqixExportRules.cs',
+        'DqixTextureEvidence.cs',
+        'DqixPreparationFiles.cs',
+        'src\DqixDesktop\Preparation\CandidateStage.cs',
+        'src\DqixDesktop\Preparation\CandidateNitro.cs'
+    ) | ForEach-Object { Join-Path $PSScriptRoot $_ }
+    Add-Type -Path (@($shim) + $sources) -ReferencedAssemblies @('System.Drawing', 'System.Core', 'System.Web.Extensions') -ErrorAction Stop
+
+    function W16([byte[]]$bytes, [int]$offset, [int]$value) {
+        $bytes[$offset] = $value -band 255; $bytes[$offset + 1] = ($value -shr 8) -band 255
+    }
+    function W32([byte[]]$bytes, [int]$offset, [long]$value) {
+        for ($i = 0; $i -lt 4; $i++) { $bytes[$offset + $i] = ($value -shr ($i * 8)) -band 255 }
+    }
+    function Magic([byte[]]$bytes, [string]$name) {
+        [Text.Encoding]::ASCII.GetBytes($name).CopyTo($bytes, 0)
+    }
+    function Make-Sprite([int]$paletteColor = 0x801f) {
+        $count = 1
+        $bytes = New-Object byte[] (4 + $count * 48 + 4 + 6)
+        W16 $bytes 0 $count; W16 $bytes 2 3
+        for ($f = 0; $f -lt $count; $f++) {
+            $o = 4 + $f * 48
+            W16 $bytes $o 8; W16 $bytes ($o + 2) 8; W16 $bytes ($o + 4) 1
+            $bytes[$o + 16] = 0x21
+            $bytes[$o + 17] = 0xf0
+        }
+        $o = 4 + $count * 48
+        W32 $bytes $o 3
+        W16 $bytes ($o + 4) 0x7fff
+        W16 $bytes ($o + 6) $paletteColor
+        W16 $bytes ($o + 8) 0x03e0
+        return ,$bytes
+    }
+    function Make-Tiles {
+        $bytes = New-Object byte[] (16 + 4 * 8)
+        Magic $bytes 'CHAR'; W16 $bytes 4 1; W16 $bytes 6 1; W16 $bytes 8 1
+        W16 $bytes 10 0x7c00
+        W32 $bytes 12 32
+        $bytes[16] = 0x21; $bytes[47] = 0x30
+        return ,$bytes
+    }
+    function Make-Palette {
+        $bytes = New-Object byte[] 524
+        Magic $bytes 'PALT'; W32 $bytes 8 512
+        W16 $bytes 12 0x7fff
+        W16 $bytes 14 0x001f; W16 $bytes 16 0x03e0; W16 $bytes 18 0x7c00
+        W16 $bytes 44 0x7fff; W16 $bytes 46 0x7c00
+        return ,$bytes
+    }
+    function Make-Screen {
+        $bytes = New-Object byte[] 18
+        Magic $bytes 'SCRN'; W16 $bytes 4 1; W16 $bytes 6 1; W32 $bytes 12 2; W16 $bytes 16 0
+        return ,$bytes
+    }
+    function Csv-Line([string[]]$Fields) {
+        return (($Fields | ForEach-Object { '"' + ($_ -replace '"', '""') + '"' }) -join ',') + "`r`n"
+    }
+    function Write-Text([string]$Path, [string]$Text) {
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Path)) | Out-Null
+        [IO.File]::WriteAllText($Path, $Text, (New-Object Text.UTF8Encoding($true)))
+    }
+    function New-Fixture([string]$Build, [byte[]]$SpriteBytes, [bool]$WithSecondSprite, [byte[]]$SecondSpriteBytes) {
+        $data = Join-Path $Build 'UNPACKED\data\data\ani'
+        [void][IO.Directory]::CreateDirectory($data)
+        [IO.File]::WriteAllBytes((Join-Path $data 'hero.spr'), $SpriteBytes)
+        [IO.File]::WriteAllBytes((Join-Path $data 'sheet.bin'), (Make-Tiles))
+        [IO.File]::WriteAllBytes((Join-Path $data 'pal.bin'), (Make-Palette))
+        [IO.File]::WriteAllBytes((Join-Path $data 'map.bin'), (Make-Screen))
+        if ($WithSecondSprite) { [IO.File]::WriteAllBytes((Join-Path $data 'new.spr'), $SecondSpriteBytes) }
+        $bank = Join-Path $Build 'TEXTURE_2D\png\d0000002\tiles_bank_00.png'
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($bank))
+        $bitmap = [Drawing.Bitmap]::new(2, 2)
+        try { $bitmap.SetPixel(0, 0, [Drawing.Color]::Red); $bitmap.SetPixel(1, 0, [Drawing.Color]::Blue); $bitmap.Save($bank, [Drawing.Imaging.ImageFormat]::Png) } finally { $bitmap.Dispose() }
+
+        $exportDir = Join-Path $Build 'TEXTURE_EXPORT'
+        [void][IO.Directory]::CreateDirectory($exportDir)
+        Write-Text (Join-Path $exportDir 'files.csv') (Csv-Line @('Id','Parent','Source','Path','Signature','Extension','Bytes','SHA256','Status','CanonicalId','Detail'))
+
+        $fileColumns = @('Id','OriginalId','Parent','Source','Path','UpstreamStatus','Member','Group','Depth','Signature','Family','Kind','Status','Detail')
+        $sb = New-Object Text.StringBuilder
+        [void]$sb.Append((Csv-Line $fileColumns))
+        [void]$sb.Append((Csv-Line @('d0000001','a000001','','data\ani\hero.spr','UNPACKED\data\data\ani\hero.spr','unresolved','hero.spr','dir:unpacked\data\data\ani','0','','DQIX','SPR','decoded','')))
+        [void]$sb.Append((Csv-Line @('d0000002','a000002','','data\ani\sheet.bin','UNPACKED\data\data\ani\sheet.bin','unresolved','sheet.bin','dir:unpacked\data\data\ani','0','','DQIX','CHAR','decoded','')))
+        [void]$sb.Append((Csv-Line @('d0000003','a000003','','data\ani\pal.bin','UNPACKED\data\data\ani\pal.bin','unresolved','pal.bin','dir:unpacked\data\data\ani','0','','DQIX','PALT','decoded','')))
+        [void]$sb.Append((Csv-Line @('d0000004','a000004','','data\ani\map.bin','UNPACKED\data\data\ani\map.bin','unresolved','map.bin','dir:unpacked\data\data\ani','0','','DQIX','SCRN','decoded','')))
+        if ($WithSecondSprite) { [void]$sb.Append((Csv-Line @('d0000005','a000005','','data\ani\new.spr','UNPACKED\data\data\ani\new.spr','unresolved','new.spr','dir:unpacked\data\data\ani','0','','DQIX','SPR','decoded',''))) }
+        Write-Text (Join-Path $Build 'TEXTURE_2D\files.csv') $sb.ToString()
+
+        $imageColumns = @('Id','OriginalId','Source','InputPath','Path','Kind','Frame','PaletteBank','Width','Height','PaletteId','PaletteSource','TilesId','TilesSource','Pairing')
+        $ib = New-Object Text.StringBuilder
+        [void]$ib.Append((Csv-Line $imageColumns))
+        $spriteRows = @(,@('d0000001','a000001','data\ani\hero.spr','UNPACKED\data\data\ani\hero.spr','TEXTURE_2D\png\d0000001\frame_0000.png','sprite-frame','0','','8','8','','','','',''))
+        if ($WithSecondSprite) { $spriteRows += ,@('d0000005','a000005','data\ani\new.spr','UNPACKED\data\data\ani\new.spr','TEXTURE_2D\png\d0000005\frame_0000.png','sprite-frame','0','','8','8','','','','','') }
+        foreach ($row in $spriteRows) { [void]$ib.Append((Csv-Line $row)) }
+        [void]$ib.Append((Csv-Line @('d0000002','a000002','data\ani\sheet.bin','UNPACKED\data\data\ani\sheet.bin','TEXTURE_2D\png\d0000002\tiles_bank_00.png','raw-tiles','','0','','','d0000003','','','','exact-basename')))
+        [void]$ib.Append((Csv-Line @('d0000004','a000004','data\ani\map.bin','UNPACKED\data\data\ani\map.bin','','screen-layer','','','','','d0000003','','d0000002','','per-entry')))
+        Write-Text (Join-Path $Build 'TEXTURE_2D\images.csv') $ib.ToString()
+    }
+    function Get-Tree([string]$Folder) {
+        $map = @{}
+        if (!(Test-Path -LiteralPath $Folder)) { return $map }
+        foreach ($file in Get-ChildItem -LiteralPath $Folder -File -Recurse | Sort-Object FullName) {
+            $map[$file.FullName.Substring($Folder.Length)] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+        }
+        return $map
+    }
+    function Same-Tree($Left, $Right) {
+        if ($Left.Count -ne $Right.Count) { return $false }
+        foreach ($key in $Left.Keys) { if (!$Right.ContainsKey($key) -or $Right[$key] -ne $Left[$key]) { return $false } }
+        return $true
+    }
+    function Invoke-Stage([string]$Build, [string]$SourceRoot, [string]$Output, $Logs) {
+        $action = [Action[string]]{ param($m) $Logs.Add([string]$m) }
+        return [Dqix.Preparation.CandidateStage]::RunFull($Build, $SourceRoot, $Output, $action, [Threading.CancellationToken]::None, $null)
+    }
+    function Store-Counts($Logs) {
+        $line = @($Logs | Where-Object { $_ -like 'Candidates resource store:*' } | Select-Object -Last 1)
+        if ($line.Count -eq 0) { return @(-1, -1) }
+        if ($line[0] -match 'Candidates resource store: (\d+) processed, (\d+) reused') { return @([int]$Matches[1], [int]$Matches[2]) }
+        return @(-1, -1)
+    }
+
+    $stageRoot = Join-Path $run 'stage-source'
+    [void][IO.Directory]::CreateDirectory($stageRoot)
+    [IO.File]::WriteAllText((Join-Path $stageRoot 'dqix-sprite-layout-evidence.json'), '{"SchemaVersion":1,"RuntimeResources":[],"Approvals":[]}')
+
+    # Dependency hashes for the candidates stage entry in dqix-preparation-stages.json.
+    $declared = @(
+        'DqixGraphics.cs', 'DqixTextureEvidence.cs', 'dqix-sprite-layout-evidence.json',
+        'src/DqixDesktop/Preparation/CandidateStage.cs', 'src/DqixDesktop/Preparation/CandidateNitro.cs',
+        'DqixPreparationStages.ps1', 'Get-DqixTextureCandidates.ps1', 'DqixGraphicsAdmission.ps1',
+        'apicula-latest-windows/apicula.exe'
+    )
+    function Hashes([string]$Suffix = '', [string]$Changed = '') {
+        $map = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([StringComparer]::Ordinal)
+        foreach ($name in $declared) {
+            $value = if ($name -ceq $Changed) { [Dqix.Preparation.DqixStageResourceSession]::CanonicalHash('changed:' + $Suffix + ':' + $name) }
+                else { [Dqix.Preparation.DqixStageResourceSession]::CanonicalHash('base:' + $name) }
+            $map[$name] = $value
+        }
+        return $map
+    }
+
+    $hero = Make-Sprite 0x801f
+    $hero2 = Make-Sprite 0x03e0
+    $build = Join-Path $run 'build'
+    [void][IO.Directory]::CreateDirectory($build)
+    New-Fixture $build $hero $false $null
+    $output = Join-Path $build 'TEXTURE_CANDIDATES'
+
+    # 1. Fresh full rebuild: every resource processed, output tree recorded.
+    [Dqix.Preparation.DqixStageResourceSession]::UseDependencyHashes((Hashes), $PSScriptRoot)
+    $logs = New-Object 'System.Collections.Generic.List[string]'
+    $summary = Invoke-Stage $build $stageRoot $output $logs
+    Assert ($summary.CandidateOccurrences -ge 2) 'Fresh candidate stage did not produce candidate rows.'
+    $counts = Store-Counts $logs
+    Assert ($counts[0] -eq 2 -and $counts[1] -eq 0) "Fresh run processed the wrong count: $($counts -join '/')"
+    $cleanTree = Get-Tree $output
+    Assert ($cleanTree.Count -ge 3) 'Fresh candidate output is empty.'
+
+    # 2. No change: zero resources processed and byte-identical output.
+    Remove-Item -LiteralPath $output -Recurse -Force
+    $logs = New-Object 'System.Collections.Generic.List[string]'
+    $summary = Invoke-Stage $build $stageRoot $output $logs
+    $counts = Store-Counts $logs
+    Assert ($counts[0] -eq 0 -and $counts[1] -eq 2) "No-change run processed resources: $($counts -join '/')"
+    Assert (Same-Tree $cleanTree (Get-Tree $output)) 'No-change output differs from the clean full run.'
+
+    # 3. One sprite source changes: only its resource is processed, output equals clean full rebuild.
+    [IO.File]::WriteAllBytes((Join-Path $build 'UNPACKED\data\data\ani\hero.spr'), $hero2)
+    Remove-Item -LiteralPath $output -Recurse -Force
+    $logs = New-Object 'System.Collections.Generic.List[string]'
+    $summary = Invoke-Stage $build $stageRoot $output $logs
+    $counts = Store-Counts $logs
+    Assert ($counts[0] -eq 1 -and $counts[1] -eq 1) "One-sprite change processed the wrong set: $($counts -join '/')"
+    $incrementalTree = Get-Tree $output
+    $cleanBuild = Join-Path $run 'clean-one'
+    [void][IO.Directory]::CreateDirectory($cleanBuild)
+    New-Fixture $cleanBuild $hero2 $false $null
+    $cleanOut = Join-Path $cleanBuild 'TEXTURE_CANDIDATES'
+    $cleanLogs = New-Object 'System.Collections.Generic.List[string]'
+    [void](Invoke-Stage $cleanBuild $stageRoot $cleanOut $cleanLogs)
+    Assert (Same-Tree $incrementalTree (Get-Tree $cleanOut)) 'One-change incremental output differs from a clean full rebuild.'
+
+    # 4. New source row added: only the new unit is processed, output equals clean full rebuild.
+    $buildNewIncremental = Join-Path $run 'build-new-inc'
+    [void][IO.Directory]::CreateDirectory($buildNewIncremental)
+    New-Fixture $buildNewIncremental $hero2 $false $null
+    [Dqix.Preparation.DqixStageResourceSession]::UseDependencyHashes((Hashes), $PSScriptRoot)
+    $firstLogs = New-Object 'System.Collections.Generic.List[string]'
+    [void](Invoke-Stage $buildNewIncremental $stageRoot (Join-Path $buildNewIncremental 'TEXTURE_CANDIDATES') $firstLogs)
+    # Add the new sprite and its rows, carrying the store forward.
+    $newData = Join-Path $buildNewIncremental 'UNPACKED\data\data\ani'
+    [IO.File]::WriteAllBytes((Join-Path $newData 'new.spr'), $hero)
+    $filesPath = Join-Path $buildNewIncremental 'TEXTURE_2D\files.csv'
+    $filesText = [IO.File]::ReadAllText($filesPath, [Text.Encoding]::UTF8)
+    $filesLines = @($filesText -split "`r`n" | Where-Object { $_ -ne '' })
+    $filesText = ($filesLines -join "`r`n") + "`r`n" + (Csv-Line @('d0000005','a000005','','data\ani\new.spr','UNPACKED\data\data\ani\new.spr','unresolved','new.spr','dir:unpacked\data\data\ani','0','','DQIX','SPR','decoded',''))
+    Write-Text $filesPath $filesText
+    $imagesPath = Join-Path $buildNewIncremental 'TEXTURE_2D\images.csv'
+    $imagesText = [IO.File]::ReadAllText($imagesPath, [Text.Encoding]::UTF8)
+    $imageLines = @($imagesText -split "`r`n" | Where-Object { $_ -ne '' })
+    $imagesText = ($imageLines[0..1] -join "`r`n") + "`r`n" + (Csv-Line @('d0000005','a000005','data\ani\new.spr','UNPACKED\data\data\ani\new.spr','TEXTURE_2D\png\d0000005\frame_0000.png','sprite-frame','0','','8','8','','','','','')) + (($imageLines[2..($imageLines.Count - 1)] -join "`r`n") + "`r`n")
+    Write-Text $imagesPath $imagesText
+    $outNew = Join-Path $buildNewIncremental 'TEXTURE_CANDIDATES'
+    Remove-Item -LiteralPath $outNew -Recurse -Force
+    $logs = New-Object 'System.Collections.Generic.List[string]'
+    [void](Invoke-Stage $buildNewIncremental $stageRoot $outNew $logs)
+    $counts = Store-Counts $logs
+    Assert ($counts[0] -eq 1 -and $counts[1] -eq 2) "New source processed the wrong set: $($counts -join '/')"
+    $newClean = Join-Path $run 'clean-new'
+    [void][IO.Directory]::CreateDirectory($newClean)
+    New-Fixture $newClean $hero2 $true $hero
+    $noneOutput = Join-Path $newClean 'TEXTURE_CANDIDATES'
+    $cleanLogs = New-Object 'System.Collections.Generic.List[string]'
+    [void](Invoke-Stage $newClean $stageRoot $noneOutput $cleanLogs)
+    Assert (Same-Tree (Get-Tree $outNew) (Get-Tree $noneOutput)) 'New-source incremental output differs from a clean full rebuild.'
+
+    # 5. GUI-only edit changes no version: zero resources processed.
+    [IO.File]::WriteAllText((Join-Path $stageRoot 'DqixTextureViewer.cs'), '// viewer-only edit')
+    Remove-Item -LiteralPath $outNew -Recurse -Force
+    $logs = New-Object 'System.Collections.Generic.List[string]'
+    [void](Invoke-Stage $buildNewIncremental $stageRoot $outNew $logs)
+    $counts = Store-Counts $logs
+    Assert ($counts[0] -eq 0 -and $counts[1] -eq 3) "GUI-only edit processed resources: $($counts -join '/')"
+
+    # 6. Decoder hash change processes every resource; processor body hash change too.
+    [Dqix.Preparation.DqixStageResourceSession]::UseDependencyHashes((Hashes 'decoder' 'DqixTextureEvidence.cs'), $PSScriptRoot)
+    Remove-Item -LiteralPath $outNew -Recurse -Force
+    $logs = New-Object 'System.Collections.Generic.List[string]'
+    [void](Invoke-Stage $buildNewIncremental $stageRoot $outNew $logs)
+    $counts = Store-Counts $logs
+    Assert ($counts[0] -eq 3 -and $counts[1] -eq 0) "Decoder change processed the wrong set: $($counts -join '/')"
+    [Dqix.Preparation.DqixStageResourceSession]::UseDependencyHashes((Hashes 'processor' 'src/DqixDesktop/Preparation/CandidateStage.cs'), $PSScriptRoot)
+    Remove-Item -LiteralPath $outNew -Recurse -Force
+    $logs = New-Object 'System.Collections.Generic.List[string]'
+    [void](Invoke-Stage $buildNewIncremental $stageRoot $outNew $logs)
+    $counts = Store-Counts $logs
+    Assert ($counts[0] -eq 3 -and $counts[1] -eq 0) "Processor change processed the wrong set: $($counts -join '/')"
+
+    # 7. Damaged manifest falls back to a full rebuild that equals a clean full run.
+    [Dqix.Preparation.DqixStageResourceSession]::UseDependencyHashes((Hashes), $PSScriptRoot)
+    [IO.File]::WriteAllText((Join-Path $buildNewIncremental '.prepared-resources\candidates\resource-manifest.json'), '{damaged')
+    Remove-Item -LiteralPath $outNew -Recurse -Force
+    $logs = New-Object 'System.Collections.Generic.List[string]'
+    [void](Invoke-Stage $buildNewIncremental $stageRoot $outNew $logs)
+    $counts = Store-Counts $logs
+    Assert ($counts[0] -eq 3 -and $counts[1] -eq 0) "Damaged manifest did not schedule every resource: $($counts -join '/')"
+    Assert (Same-Tree (Get-Tree $outNew) (Get-Tree $noneOutput)) 'Damaged-manifest output differs from a clean full rebuild.'
+
+    Write-Output "PASS: $checks stage wiring candidates checks."
+} finally {
+    if (Test-Path -LiteralPath $run) { Remove-Item -LiteralPath $run -Recurse -Force -ErrorAction SilentlyContinue }
+}

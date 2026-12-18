@@ -141,78 +141,666 @@ namespace Dqix.Preparation
             Directory.CreateDirectory(output);
             log("DQIX 2D: inventorying " + (rows.Count - 1).ToString(CultureInfo.InvariantCulture) + " inputs; output " + output);
 
+            List<RowInput> inputs = new List<RowInput>();
+            Dictionary<string, List<RowInput>> groupMap = new Dictionary<string, List<RowInput>>(StringComparer.Ordinal);
+            List<List<RowInput>> groupedRows = new List<List<RowInput>>();
+            List<string> groupKeys = new List<string>();
             for (int row = 1; row < rows.Count; row++)
             {
                 token.ThrowIfCancellationRequested();
-                string path = Cell(rows[row], index, "Path");
-                string source = Cell(rows[row], index, "Source");
-                string originalId = Cell(rows[row], index, "Id");
-                string upstream = Cell(rows[row], index, "Status");
-                string declared = signatureIndex >= 0 ? Cell(rows[row], index, "Signature") : "";
+                RowInput input = new RowInput();
+                input.Index = row - 1;
+                input.Path = Cell(rows[row], index, "Path");
+                input.Source = Cell(rows[row], index, "Source");
+                input.OriginalId = Cell(rows[row], index, "Id");
+                input.Upstream = Cell(rows[row], index, "Status");
+                input.Declared = signatureIndex >= 0 ? Cell(rows[row], index, "Signature") : "";
                 try
                 {
-                    path = PreparationPaths.Resolve(context.Data, path);
-                    string group = "dir:" + (Path.GetDirectoryName(path) ?? "").ToLowerInvariant();
-                    Record record = NewRecord(context, path, source, originalId, upstream, "", group, Path.GetFileName(path), 0, declared);
-                    context.Queue.Enqueue(record);
+                    input.ResolvedPath = PreparationPaths.Resolve(context.Data, input.Path);
+                    string directory = Path.GetDirectoryName(input.ResolvedPath) ?? "";
+                    input.GroupKey = "dir:" + directory.ToLowerInvariant();
+                    input.GroupDirectory = directory;
                 }
                 catch (Exception exception)
                 {
-                    Record record = NewRecord(context, path, source, originalId, upstream, "", "", "", 0, "");
-                    Issue(context, record, "failed", exception.Message);
+                    input.ResolveError = exception.Message;
+                    string rawDirectory = "";
+                    try { rawDirectory = Path.GetDirectoryName(input.Path) ?? ""; } catch { rawDirectory = ""; }
+                    input.GroupKey = "raw:" + rawDirectory.ToLowerInvariant();
+                    input.GroupDirectory = rawDirectory;
                 }
-                if (context.Files.Count % 500 == 0)
-                    log("DQIX 2D: inventoried " + context.Files.Count.ToString(CultureInfo.InvariantCulture) + "/" + (rows.Count - 1).ToString(CultureInfo.InvariantCulture) + " inputs");
+                List<RowInput> members;
+                if (!groupMap.TryGetValue(input.GroupKey, out members))
+                {
+                    members = new List<RowInput>();
+                    groupMap[input.GroupKey] = members;
+                    groupedRows.Add(members);
+                    groupKeys.Add(input.GroupKey);
+                }
+                input.GroupIndex = members.Count;
+                members.Add(input);
+                inputs.Add(input);
             }
 
-            log("DQIX 2D: processing " + context.Queue.Count.ToString(CultureInfo.InvariantCulture) + " queued inputs");
-            int processed = 0;
-            System.Threading.Tasks.ParallelOptions parallelOptions = new System.Threading.Tasks.ParallelOptions();
-            parallelOptions.MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount);
-            while (context.Queue.Count > 0)
+            using (DqixStageResourceSession session = DqixStageResourceSession.Open("2d", context.Data))
             {
-                token.ThrowIfCancellationRequested();
-                // Read magic/bytes for the next few queue entries in parallel; processing and
-                // record creation stay in queue order so ids, files and issues are unchanged.
-                int take = Math.Min(32, context.Queue.Count);
-                Record[] batch = new Record[take];
-                Prepared2D[] preparedRecords = new Prepared2D[take];
-                for (int b = 0; b < take; b++) batch[b] = context.Queue.Dequeue();
-                System.Threading.Tasks.Parallel.For(0, take, parallelOptions, delegate(int b)
+                List<GroupResult> groupResults = new List<GroupResult>();
+                List<DqixResourceDescriptor> descriptors = new List<DqixResourceDescriptor>();
+                for (int g = 0; g < groupedRows.Count; g++)
+                {
+                    GroupResult gr = new GroupResult();
+                    gr.Key = groupKeys[g];
+                    gr.Rows = groupedRows[g];
+                    string relativeDirectory = "";
+                    if (!String.IsNullOrEmpty(gr.Rows[0].GroupDirectory)) relativeDirectory = session.RelativePath(gr.Rows[0].GroupDirectory);
+                    if (String.IsNullOrEmpty(relativeDirectory)) relativeDirectory = ".";
+                    string chain = gr.Rows[0].ResolveError != null ? "2d-raw-group" : "2d-dir-group";
+                    StringBuilder fingerprint = new StringBuilder();
+                    fingerprint.Append("dqix-2d-group-1\n").Append(maxPacDepth.ToString(CultureInfo.InvariantCulture)).Append("\n")
+                        .Append(maxInputMiB.ToString(CultureInfo.InvariantCulture)).Append("\n");
+                    foreach (RowInput input in gr.Rows)
+                    {
+                        fingerprint.Append(Base64(input.Path)).Append('\t').Append(Base64(input.Source)).Append('\t')
+                            .Append(Base64(input.OriginalId)).Append('\t').Append(Base64(input.Upstream)).Append('\t')
+                            .Append(Base64(input.Declared)).Append('\t');
+                        if (input.ResolveError != null)
+                            fingerprint.Append("resolve-error:").Append(Base64(input.ResolveError));
+                        else
+                        {
+                            string relativeInput = PreparationPaths.Relative(context.Data, input.ResolvedPath);
+                            try
+                            {
+                                if (File.Exists(input.ResolvedPath))
+                                    fingerprint.Append("file:").Append(relativeInput).Append(':').Append(new FileInfo(input.ResolvedPath).Length.ToString(CultureInfo.InvariantCulture))
+                                        .Append(':').Append(DqixStageResourceSession.HashFile(input.ResolvedPath));
+                                else
+                                    fingerprint.Append("missing:").Append(relativeInput);
+                            }
+                            catch (Exception hashError)
+                            {
+                                fingerprint.Append("hash-error:").Append(Base64(hashError.Message)).Append(':').Append(relativeInput);
+                            }
+                        }
+                        fingerprint.Append('\n');
+                    }
+                    string contentHash = DqixStageResourceSession.CanonicalHash(fingerprint.ToString());
+                    gr.Descriptor = session.Describe("texture", relativeDirectory, chain, contentHash, fingerprint.Length);
+                    descriptors.Add(gr.Descriptor);
+                    groupResults.Add(gr);
+                }
+
+                session.Plan(descriptors.ToArray());
+                int processedResources = 0;
+                foreach (GroupResult gr in groupResults)
                 {
                     token.ThrowIfCancellationRequested();
-                    preparedRecords[b] = Prepare2D(context, batch[b]);
-                });
-                for (int b = 0; b < take; b++)
-                {
-                token.ThrowIfCancellationRequested();
-                Record record = batch[b];
-                try { Process(context, record, preparedRecords[b], log); }
-                catch (Exception exception) { Issue(context, record, "failed", exception.Message); }
-                finally
-                {
-                    processed++;
-                    if (processed % 500 == 0)
-                        log("DQIX 2D: processed " + processed.ToString(CultureInfo.InvariantCulture) + " files, " +
-                            context.Queue.Count.ToString(CultureInfo.InvariantCulture) + " queued, " +
-                            context.Images.Count.ToString(CultureInfo.InvariantCulture) + " PNGs, " +
-                            context.Issues.Count.ToString(CultureInfo.InvariantCulture) + " issues");
+                    DqixResourceRecord oldRecord;
+                    if (session.TryReuse(gr.Descriptor.Identity, out oldRecord))
+                    {
+                        byte[] metaBytes = session.ReadReusedArtifact(oldRecord, "meta.txt");
+                        gr.Meta = GroupMeta.Parse(Encoding.UTF8.GetString(metaBytes));
+                        gr.OldRecord = oldRecord;
+                        gr.Reused = true;
+                    }
+                    else
+                    {
+                        gr.Meta = ProcessGroup(context.Data, context.BasePath, gr.Rows, maxPacDepth, maxInputMiB, log, token);
+                        byte[] metaBytes = new UTF8Encoding(false).GetBytes(gr.Meta.Serialize());
+                        gr.Artifacts = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+                        gr.Artifacts["meta.txt"] = metaBytes;
+                        DqixResourceOutput resourceOutput = new DqixResourceOutput();
+                        resourceOutput.Status = "ok";
+                        foreach (string key in gr.Meta.Artifacts)
+                            gr.Artifacts[key] = File.ReadAllBytes(Path.Combine(gr.Meta.TempFolder, key.Replace('/', Path.DirectorySeparatorChar)));
+                        if (!String.IsNullOrEmpty(gr.Meta.TempFolder) && Directory.Exists(gr.Meta.TempFolder))
+                            Directory.Delete(gr.Meta.TempFolder, true);
+                        session.RecordOutput(gr.Descriptor, resourceOutput, gr.Artifacts);
+                        processedResources++;
+                    }
                 }
+
+                Summary summary = AssembleOutput(context, inputs, groupResults, session, rows.Count - 1, output, declaredOutput, token);
+                session.Commit(token);
+                if (session.Result != null)
+                    log("2d resource store: " + session.Result.Processed.Count.ToString(CultureInfo.InvariantCulture) + " processed, " + session.Result.Reused.Count.ToString(CultureInfo.InvariantCulture) + " reused");
+                log("DQIX 2D: finished " + context.Files.Count.ToString(CultureInfo.InvariantCulture) + " files, " +
+                    summary.PngCount.ToString(CultureInfo.InvariantCulture) + " PNGs, " +
+                    summary.Failed.ToString(CultureInfo.InvariantCulture) + " failed, " +
+                    summary.Unresolved.ToString(CultureInfo.InvariantCulture) + " unresolved (including " +
+                    summary.SkippedUpstream.ToString(CultureInfo.InvariantCulture) + " upstream and " +
+                    summary.SkippedMetadata.ToString(CultureInfo.InvariantCulture) + " metadata skips); Complete=false");
+                return summary;
+            }
+        }
+
+        sealed class RowInput
+        {
+            public int Index, GroupIndex;
+            public string Path, Source, OriginalId, Upstream, Declared;
+            public string ResolvedPath, ResolveError, GroupKey, GroupDirectory;
+        }
+
+        sealed class GroupResult
+        {
+            public string Key;
+            public List<RowInput> Rows;
+            public DqixResourceDescriptor Descriptor;
+            public GroupMeta Meta;
+            public DqixResourceRecord OldRecord;
+            public Dictionary<string, byte[]> Artifacts;
+            public bool Reused;
+            public Dictionary<string, Node> NodeByLocal = new Dictionary<string, Node>(StringComparer.Ordinal);
+        }
+
+        sealed class Node
+        {
+            public int Order;
+            public string GlobalId;
+            public GroupResult Group;
+            public RecMeta Meta;
+            public Node ParentNode;
+            public Record Record;
+        }
+
+        sealed class RecMeta
+        {
+            public string LocalId = "", ParentLocal = "", Mode = "D", OriginalId = "", Source = "", Path = "",
+                Upstream = "", Member = "", Group = "", Signature = "", Family = "", Kind = "", Status = "", Detail = "";
+            public int Depth;
+        }
+
+        sealed class ImgMeta
+        {
+            public string Owner = "", Kind = "", Frame = "", PaletteBank = "", Width = "", Height = "",
+                PaletteId = "", PaletteSource = "", TilesId = "", TilesSource = "", Pairing = "", ArtifactKey = "";
+        }
+
+        sealed class IssueMeta
+        {
+            public string Owner = "", Kind = "", Status = "", Detail = "";
+        }
+
+        sealed class RenderMeta
+        {
+            public string FirstLocalId = "";
+            public List<ImgMeta> Images = new List<ImgMeta>();
+            public List<IssueMeta> Issues = new List<IssueMeta>();
+        }
+
+        sealed class GroupMeta
+        {
+            public string TempFolder = "";
+            public List<RecMeta> Records = new List<RecMeta>();
+            public List<IssueMeta> InventoryIssues = new List<IssueMeta>();
+            public List<IssueMeta> ProcessIssues = new List<IssueMeta>();
+            public List<ImgMeta> ProcessImages = new List<ImgMeta>();
+            public List<RenderMeta> Renders = new List<RenderMeta>();
+            public List<string> Artifacts = new List<string>();
+
+            static string E(string value) { return Convert.ToBase64String(Encoding.UTF8.GetBytes(value ?? "")); }
+            static string D(string value) { return Encoding.UTF8.GetString(Convert.FromBase64String(value ?? "")); }
+
+            public string Serialize()
+            {
+                StringBuilder sb = new StringBuilder();
+                sb.Append("V\t1\n");
+                List<string> sortedArtifacts = new List<string>(Artifacts);
+                sortedArtifacts.Sort(StringComparer.Ordinal);
+                foreach (string key in sortedArtifacts) sb.Append("A\t").Append(E(key)).Append('\n');
+                foreach (RecMeta r in Records)
+                {
+                    sb.Append("REC\t").Append(r.LocalId).Append('\t').Append(r.ParentLocal).Append('\t').Append(r.Mode).Append('\t')
+                        .Append(E(r.OriginalId)).Append('\t').Append(E(r.Source)).Append('\t').Append(E(r.Path)).Append('\t')
+                        .Append(E(r.Upstream)).Append('\t').Append(E(r.Member)).Append('\t').Append(E(r.Group)).Append('\t')
+                        .Append(r.Depth.ToString(CultureInfo.InvariantCulture)).Append('\t').Append(E(r.Signature)).Append('\t')
+                        .Append(E(r.Family)).Append('\t').Append(E(r.Kind)).Append('\t').Append(E(r.Status)).Append('\t')
+                        .Append(E(r.Detail)).Append('\n');
+                }
+                foreach (IssueMeta issue in InventoryIssues) AppendIssue(sb, "II", issue);
+                foreach (IssueMeta issue in ProcessIssues) AppendIssue(sb, "PI", issue);
+                foreach (ImgMeta image in ProcessImages) AppendImage(sb, "PIMG", image);
+                foreach (RenderMeta render in Renders)
+                {
+                    sb.Append("RG\t").Append(render.FirstLocalId).Append('\n');
+                    foreach (ImgMeta image in render.Images) AppendImage(sb, "RIMG", image);
+                    foreach (IssueMeta issue in render.Issues) AppendIssue(sb, "RI", issue);
+                }
+                return sb.ToString();
+            }
+
+            static void AppendIssue(StringBuilder sb, string tag, IssueMeta issue)
+            {
+                sb.Append(tag).Append('\t').Append(issue.Owner).Append('\t').Append(E(issue.Kind)).Append('\t')
+                    .Append(E(issue.Status)).Append('\t').Append(E(issue.Detail)).Append('\n');
+            }
+
+            static void AppendImage(StringBuilder sb, string tag, ImgMeta image)
+            {
+                sb.Append(tag).Append('\t').Append(image.Owner).Append('\t').Append(E(image.Kind)).Append('\t')
+                    .Append(E(image.Frame)).Append('\t').Append(E(image.PaletteBank)).Append('\t').Append(image.Width).Append('\t')
+                    .Append(image.Height).Append('\t').Append(E(image.PaletteId)).Append('\t').Append(E(image.PaletteSource)).Append('\t')
+                    .Append(E(image.TilesId)).Append('\t').Append(E(image.TilesSource)).Append('\t').Append(E(image.Pairing)).Append('\t')
+                    .Append(E(image.ArtifactKey)).Append('\n');
+            }
+
+            public static GroupMeta Parse(string text)
+            {
+                GroupMeta meta = new GroupMeta();
+                RenderMeta current = null;
+                foreach (string line in (text ?? "").Split(new char[] { '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    string[] p = line.Split('\t');
+                    if (p.Length == 0) continue;
+                    if (p[0] == "A") meta.Artifacts.Add(D(p[1]));
+                    else if (p[0] == "REC")
+                    {
+                        RecMeta r = new RecMeta();
+                        r.LocalId = p[1]; r.ParentLocal = p[2]; r.Mode = p[3]; r.OriginalId = D(p[4]); r.Source = D(p[5]);
+                        r.Path = D(p[6]); r.Upstream = D(p[7]); r.Member = D(p[8]); r.Group = D(p[9]);
+                        r.Depth = Int32.Parse(p[10], CultureInfo.InvariantCulture); r.Signature = D(p[11]); r.Family = D(p[12]);
+                        r.Kind = D(p[13]); r.Status = D(p[14]); r.Detail = D(p[15]);
+                        meta.Records.Add(r);
+                    }
+                    else if (p[0] == "II" || p[0] == "PI" || p[0] == "RI")
+                    {
+                        IssueMeta issue = new IssueMeta();
+                        issue.Owner = p[1]; issue.Kind = D(p[2]); issue.Status = D(p[3]); issue.Detail = D(p[4]);
+                        if (p[0] == "II") meta.InventoryIssues.Add(issue);
+                        else if (p[0] == "PI") meta.ProcessIssues.Add(issue);
+                        else if (current != null) current.Issues.Add(issue);
+                    }
+                    else if (p[0] == "PIMG" || p[0] == "RIMG")
+                    {
+                        ImgMeta image = new ImgMeta();
+                        image.Owner = p[1]; image.Kind = D(p[2]); image.Frame = D(p[3]); image.PaletteBank = D(p[4]);
+                        image.Width = p[5]; image.Height = p[6]; image.PaletteId = D(p[7]); image.PaletteSource = D(p[8]);
+                        image.TilesId = D(p[9]); image.TilesSource = D(p[10]); image.Pairing = D(p[11]); image.ArtifactKey = D(p[12]);
+                        if (p[0] == "PIMG") meta.ProcessImages.Add(image);
+                        else if (current != null) current.Images.Add(image);
+                    }
+                    else if (p[0] == "RG")
+                    {
+                        current = new RenderMeta();
+                        current.FirstLocalId = p[1];
+                        meta.Renders.Add(current);
+                    }
+                }
+                return meta;
+            }
+        }
+
+        static string Base64(string value) { return Convert.ToBase64String(Encoding.UTF8.GetBytes(value ?? "")); }
+
+        static ImgMeta CaptureImage(Dictionary<string, object> row, string tempFolder)
+        {
+            ImgMeta image = new ImgMeta();
+            image.Owner = Convert.ToString(row["Id"], CultureInfo.InvariantCulture);
+            image.Kind = Convert.ToString(row["Kind"], CultureInfo.InvariantCulture);
+            image.Frame = Convert.ToString(row["Frame"], CultureInfo.InvariantCulture);
+            image.PaletteBank = Convert.ToString(row["PaletteBank"], CultureInfo.InvariantCulture);
+            image.Width = Convert.ToString(row["Width"], CultureInfo.InvariantCulture);
+            image.Height = Convert.ToString(row["Height"], CultureInfo.InvariantCulture);
+            image.PaletteId = Convert.ToString(row["PaletteId"], CultureInfo.InvariantCulture);
+            image.PaletteSource = Convert.ToString(row["PaletteSource"], CultureInfo.InvariantCulture);
+            image.TilesId = Convert.ToString(row["TilesId"], CultureInfo.InvariantCulture);
+            image.TilesSource = Convert.ToString(row["TilesSource"], CultureInfo.InvariantCulture);
+            image.Pairing = Convert.ToString(row["Pairing"], CultureInfo.InvariantCulture);
+            string path = Convert.ToString(row["Path"], CultureInfo.InvariantCulture);
+            if (!String.IsNullOrEmpty(path) && path.StartsWith(tempFolder + "\\", StringComparison.OrdinalIgnoreCase))
+                path = path.Substring(tempFolder.Length + 1);
+            image.ArtifactKey = path.Replace('\\', '/');
+            return image;
+        }
+
+        static IssueMeta CaptureIssue(IssueRow issue)
+        {
+            IssueMeta meta = new IssueMeta();
+            meta.Owner = issue.Id; meta.Kind = issue.Kind; meta.Status = issue.Status; meta.Detail = issue.Detail;
+            return meta;
+        }
+
+        static GroupMeta ProcessGroup(string dataRoot, string manifestFolder, List<RowInput> rows, int maxPacDepth, int maxInputMiB, Action<string> log, CancellationToken token)
+        {
+            string temp = Path.Combine(Path.GetTempPath(), "dqix-2d-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(temp);
+            try
+            {
+                Context c = new Context();
+                c.Output = temp;
+                c.BasePath = manifestFolder;
+                c.Data = dataRoot;
+                c.DeclaredOutput = temp;
+                c.MaxPacDepth = maxPacDepth;
+                c.MaxInputBytes = (long)maxInputMiB * 1024L * 1024L;
+                List<bool> resolved = new List<bool>();
+                foreach (RowInput input in rows)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (input.ResolveError == null)
+                    {
+                        string path = PreparationPaths.Resolve(c.Data, input.Path);
+                        string group = "dir:" + (Path.GetDirectoryName(path) ?? "").ToLowerInvariant();
+                        Record record = NewRecord(c, path, input.Source, input.OriginalId, input.Upstream, "", group, Path.GetFileName(path), 0, input.Declared);
+                        c.Queue.Enqueue(record);
+                        resolved.Add(true);
+                    }
+                    else
+                    {
+                        Record record = NewRecord(c, input.Path, input.Source, input.OriginalId, input.Upstream, "", "", "", 0, "");
+                        Issue(c, record, "failed", input.ResolveError);
+                        resolved.Add(false);
+                    }
+                }
+                GroupMeta meta = new GroupMeta();
+                meta.TempFolder = temp;
+                int inventoryIssueCount = c.Issues.Count;
+                for (int i = 0; i < inventoryIssueCount; i++) meta.InventoryIssues.Add(CaptureIssue(c.Issues[i]));
+
+                while (c.Queue.Count > 0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    Record record = c.Queue.Dequeue();
+                    Prepared2D prepared = Prepare2D(c, record);
+                    try { Process(c, record, prepared, log); }
+                    catch (Exception exception) { Issue(c, record, "failed", exception.Message); }
+                }
+                int processIssueStart = inventoryIssueCount;
+                for (int i = processIssueStart; i < c.Issues.Count; i++) meta.ProcessIssues.Add(CaptureIssue(c.Issues[i]));
+                for (int i = 0; i < c.Images.Count; i++) meta.ProcessImages.Add(CaptureImage(c.Images[i], temp));
+
+                List<List<Record>> groups = GroupDecoded(c);
+                foreach (List<Record> group in groups)
+                {
+                    token.ThrowIfCancellationRequested();
+                    int imageStart = c.Images.Count;
+                    int issueStart = c.Issues.Count;
+                    RenderGroup(c, group);
+                    RenderMeta render = new RenderMeta();
+                    render.FirstLocalId = group[0].Id;
+                    for (int i = imageStart; i < c.Images.Count; i++) render.Images.Add(CaptureImage(c.Images[i], temp));
+                    for (int i = issueStart; i < c.Issues.Count; i++) render.Issues.Add(CaptureIssue(c.Issues[i]));
+                    meta.Renders.Add(render);
+                }
+
+                for (int i = 0; i < c.Files.Count; i++)
+                {
+                    Record record = c.Files[i];
+                    RecMeta r = new RecMeta();
+                    r.LocalId = record.Id;
+                    r.ParentLocal = record.Parent ?? "";
+                    if (i < rows.Count)
+                    {
+                        if (resolved[i])
+                        {
+                            r.Mode = "D";
+                            r.Path = PreparationPaths.Relative(dataRoot, record.Path);
+                        }
+                        else
+                        {
+                            r.Mode = "R";
+                            r.Path = record.Path ?? "";
+                        }
+                    }
+                    else
+                    {
+                        r.Mode = "G";
+                        string path = record.Path ?? "";
+                        if (path.StartsWith(temp + "\\", StringComparison.OrdinalIgnoreCase)) path = path.Substring(temp.Length + 1);
+                        r.Path = path;
+                    }
+                    r.OriginalId = record.OriginalId ?? ""; r.Source = record.Source ?? ""; r.Upstream = record.UpstreamStatus ?? "";
+                    r.Member = record.Member ?? ""; r.Group = record.Group ?? ""; r.Depth = record.Depth; r.Signature = record.Signature ?? "";
+                    r.Family = record.Family ?? ""; r.Kind = record.Kind ?? ""; r.Status = record.Status ?? ""; r.Detail = record.Detail ?? "";
+                    meta.Records.Add(r);
+                }
+                List<string> files = new List<string>(Directory.GetFiles(temp, "*", SearchOption.AllDirectories));
+                List<string> keys = new List<string>();
+                foreach (string file in files) keys.Add(file.Substring(temp.Length + 1).Replace('\\', '/'));
+                keys.Sort(StringComparer.Ordinal);
+                meta.Artifacts.AddRange(keys);
+                return meta;
+            }
+            catch
+            {
+                try { if (Directory.Exists(temp)) Directory.Delete(temp, true); } catch { }
+                throw;
+            }
+        }
+
+        static byte[] GroupArtifact(GroupResult gr, DqixStageResourceSession session, string key)
+        {
+            if (gr.Reused) return session.ReadReusedArtifact(gr.OldRecord, key);
+            byte[] bytes;
+            if (!gr.Artifacts.TryGetValue(key, out bytes)) throw new InvalidDataException("Group artifact missing: " + key);
+            return bytes;
+        }
+
+        static string MapLocalId(GroupResult gr, string localId)
+        {
+            if (String.IsNullOrEmpty(localId)) return "";
+            Node node;
+            if (gr.NodeByLocal.TryGetValue(localId, out node)) return node.GlobalId;
+            return localId;
+        }
+
+        static string MapArtifactKey(GroupResult gr, string key)
+        {
+            string[] parts = (key ?? "").Split('/');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                Node node;
+                if (gr.NodeByLocal.TryGetValue(parts[i], out node)) parts[i] = node.GlobalId;
+            }
+            return String.Join("/", parts);
+        }
+
+        static Record BuildRecord(Context context, Node node)
+        {
+            RecMeta m = node.Meta;
+            Record record = new Record();
+            record.Id = node.GlobalId;
+            record.OriginalId = m.OriginalId;
+            record.Parent = node.ParentNode == null ? "" : node.ParentNode.GlobalId;
+            record.Source = m.Source;
+            if (m.Mode == "D") record.Path = PreparationPaths.Resolve(context.Data, m.Path);
+            else if (m.Mode == "R") record.Path = m.Path;
+            else
+            {
+                string rel = m.Path;
+                if (node.ParentNode != null)
+                {
+                    string token = "\\" + m.ParentLocal + "\\";
+                    int at = rel.IndexOf(token, StringComparison.Ordinal);
+                    if (at >= 0) rel = rel.Substring(0, at) + "\\" + node.ParentNode.GlobalId + "\\" + rel.Substring(at + token.Length);
+                }
+                record.Path = Path.Combine(context.Output, rel.Replace('/', '\\'));
+            }
+            record.UpstreamStatus = m.Upstream;
+            record.Member = m.Member;
+            string group = m.Group;
+            if (node.ParentNode != null && !String.IsNullOrEmpty(m.ParentLocal))
+            {
+                string token = "pac:" + m.ParentLocal + ":";
+                if (group.StartsWith(token, StringComparison.Ordinal)) group = "pac:" + node.ParentNode.GlobalId + ":" + group.Substring(token.Length);
+            }
+            record.Group = group;
+            record.Depth = m.Depth;
+            record.Kind = m.Kind;
+            record.Status = m.Status;
+            record.Detail = m.Detail;
+            record.Signature = m.Signature;
+            record.Family = m.Family;
+            record.Data = null;
+            return record;
+        }
+
+        static void AddImageRow(Context context, GroupResult gr, ImgMeta image)
+        {
+            Node owner;
+            if (!gr.NodeByLocal.TryGetValue(image.Owner, out owner)) throw new InvalidDataException("Image owner record is missing: " + image.Owner);
+            Dictionary<string, object> row = new Dictionary<string, object>(StringComparer.Ordinal);
+            row["Id"] = owner.GlobalId;
+            row["OriginalId"] = owner.Record.OriginalId;
+            row["Source"] = owner.Record.Source;
+            row["InputPath"] = owner.Record.Path;
+            row["Path"] = Path.Combine(context.Output, MapArtifactKey(gr, image.ArtifactKey).Replace('/', '\\'));
+            row["Kind"] = image.Kind;
+            row["Frame"] = image.Frame;
+            row["PaletteBank"] = image.PaletteBank;
+            row["Width"] = Int32.Parse(image.Width, CultureInfo.InvariantCulture);
+            row["Height"] = Int32.Parse(image.Height, CultureInfo.InvariantCulture);
+            row["PaletteId"] = MapLocalId(gr, image.PaletteId);
+            row["PaletteSource"] = image.PaletteSource;
+            row["TilesId"] = MapLocalId(gr, image.TilesId);
+            row["TilesSource"] = image.TilesSource;
+            row["Pairing"] = image.Pairing;
+            context.Images.Add(row);
+        }
+
+        static void AddIssueRow(Context context, GroupResult gr, IssueMeta issue)
+        {
+            Node owner;
+            if (!gr.NodeByLocal.TryGetValue(issue.Owner, out owner)) throw new InvalidDataException("Issue owner record is missing: " + issue.Owner);
+            IssueRow row = new IssueRow();
+            row.Id = owner.GlobalId;
+            row.OriginalId = owner.Record.OriginalId;
+            row.Parent = owner.Record.Parent;
+            row.Source = owner.Record.Source;
+            row.Path = owner.Record.Path;
+            row.Kind = issue.Kind;
+            row.Status = issue.Status;
+            row.Detail = issue.Detail;
+            context.Issues.Add(row);
+        }
+
+        static Summary AssembleOutput(Context context, List<RowInput> inputs, List<GroupResult> groupResults, DqixStageResourceSession session, int inputCount, string output, string declaredOutput, CancellationToken token)
+        {
+            Dictionary<string, GroupResult> byKey = new Dictionary<string, GroupResult>(StringComparer.Ordinal);
+            foreach (GroupResult gr in groupResults) byKey[gr.Key] = gr;
+            List<Node> nodes = new List<Node>();
+            foreach (RowInput input in inputs)
+            {
+                GroupResult gr = byKey[input.GroupKey];
+                RecMeta rm = gr.Meta.Records[input.GroupIndex];
+                Node node = new Node();
+                node.Group = gr; node.Meta = rm; node.Order = nodes.Count;
+                node.GlobalId = "d" + (nodes.Count + 1).ToString("D7", CultureInfo.InvariantCulture);
+                nodes.Add(node);
+                gr.NodeByLocal[rm.LocalId] = node;
+            }
+            Dictionary<GroupResult, Dictionary<string, List<RecMeta>>> children = new Dictionary<GroupResult, Dictionary<string, List<RecMeta>>>();
+            foreach (GroupResult gr in groupResults)
+            {
+                Dictionary<string, List<RecMeta>> map = new Dictionary<string, List<RecMeta>>(StringComparer.Ordinal);
+                foreach (RecMeta rm in gr.Meta.Records)
+                {
+                    if (rm.Mode != "G" || String.IsNullOrEmpty(rm.ParentLocal)) continue;
+                    List<RecMeta> list;
+                    if (!map.TryGetValue(rm.ParentLocal, out list)) { list = new List<RecMeta>(); map[rm.ParentLocal] = list; }
+                    list.Add(rm);
+                }
+                children[gr] = map;
+            }
+            int seed = nodes.Count;
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                Node parent = nodes[i];
+                Dictionary<string, List<RecMeta>> map;
+                if (!children.TryGetValue(parent.Group, out map)) continue;
+                List<RecMeta> list;
+                if (!map.TryGetValue(parent.Meta.LocalId, out list)) continue;
+                foreach (RecMeta childMeta in list)
+                {
+                    Node child = new Node();
+                    child.Group = parent.Group; child.Meta = childMeta; child.ParentNode = parent; child.Order = nodes.Count;
+                    child.GlobalId = "d" + (nodes.Count + 1).ToString("D7", CultureInfo.InvariantCulture);
+                    nodes.Add(child);
+                    parent.Group.NodeByLocal[childMeta.LocalId] = child;
+                }
+            }
+            foreach (Node node in nodes) node.Record = BuildRecord(context, node);
+            foreach (Node node in nodes) context.Files.Add(node.Record);
+
+            foreach (GroupResult gr in groupResults)
+            {
+                token.ThrowIfCancellationRequested();
+                foreach (string key in gr.Meta.Artifacts)
+                {
+                    string mapped = MapArtifactKey(gr, key);
+                    string destination = Path.Combine(context.Output, mapped.Replace('/', '\\'));
+                    string directory = Path.GetDirectoryName(destination);
+                    if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+                    File.WriteAllBytes(destination, GroupArtifact(gr, session, key));
                 }
             }
 
-            List<List<Record>> groups = GroupDecoded(context);
-            log("DQIX 2D: pairing/rendering " + groups.Count.ToString(CultureInfo.InvariantCulture) + " graphics groups");
-            int renderedGroups = 0;
-            foreach (List<Record> group in groups)
+            Dictionary<GroupResult, Dictionary<string, List<ImgMeta>>> processImages = new Dictionary<GroupResult, Dictionary<string, List<ImgMeta>>>();
+            Dictionary<GroupResult, Dictionary<string, List<IssueMeta>>> processIssues = new Dictionary<GroupResult, Dictionary<string, List<IssueMeta>>>();
+            Dictionary<GroupResult, Dictionary<string, List<IssueMeta>>> inventoryIssues = new Dictionary<GroupResult, Dictionary<string, List<IssueMeta>>>();
+            foreach (GroupResult gr in groupResults)
             {
-                token.ThrowIfCancellationRequested();
-                RenderGroup(context, group);
-                renderedGroups++;
-                if (renderedGroups % 500 == 0)
-                    log("DQIX 2D: rendered " + renderedGroups.ToString(CultureInfo.InvariantCulture) + "/" + groups.Count.ToString(CultureInfo.InvariantCulture) +
-                        " groups, " + context.Images.Count.ToString(CultureInfo.InvariantCulture) + " PNGs");
+                Dictionary<string, List<ImgMeta>> pi = new Dictionary<string, List<ImgMeta>>(StringComparer.Ordinal);
+                foreach (ImgMeta image in gr.Meta.ProcessImages)
+                {
+                    List<ImgMeta> list;
+                    if (!pi.TryGetValue(image.Owner, out list)) { list = new List<ImgMeta>(); pi[image.Owner] = list; }
+                    list.Add(image);
+                }
+                processImages[gr] = pi;
+                Dictionary<string, List<IssueMeta>> ip = new Dictionary<string, List<IssueMeta>>(StringComparer.Ordinal);
+                foreach (IssueMeta issue in gr.Meta.ProcessIssues)
+                {
+                    List<IssueMeta> list;
+                    if (!ip.TryGetValue(issue.Owner, out list)) { list = new List<IssueMeta>(); ip[issue.Owner] = list; }
+                    list.Add(issue);
+                }
+                processIssues[gr] = ip;
+                Dictionary<string, List<IssueMeta>> ii = new Dictionary<string, List<IssueMeta>>(StringComparer.Ordinal);
+                foreach (IssueMeta issue in gr.Meta.InventoryIssues)
+                {
+                    List<IssueMeta> list;
+                    if (!ii.TryGetValue(issue.Owner, out list)) { list = new List<IssueMeta>(); ii[issue.Owner] = list; }
+                    list.Add(issue);
+                }
+                inventoryIssues[gr] = ii;
             }
+            foreach (Node node in nodes)
+            {
+                List<ImgMeta> imgs;
+                if (processImages[node.Group].TryGetValue(node.Meta.LocalId, out imgs))
+                    foreach (ImgMeta image in imgs) AddImageRow(context, node.Group, image);
+            }
+            List<RenderEntry> renders = new List<RenderEntry>();
+            foreach (GroupResult gr in groupResults)
+            {
+                foreach (RenderMeta render in gr.Meta.Renders)
+                {
+                    Node first;
+                    if (!gr.NodeByLocal.TryGetValue(render.FirstLocalId, out first)) throw new InvalidDataException("Render group first record is missing: " + render.FirstLocalId);
+                    RenderEntry entry = new RenderEntry(); entry.Group = gr; entry.Render = render; entry.First = first;
+                    renders.Add(entry);
+                }
+            }
+            renders.Sort(delegate(RenderEntry a, RenderEntry b) { return a.First.Order.CompareTo(b.First.Order); });
+            foreach (RenderEntry entry in renders)
+                foreach (ImgMeta image in entry.Render.Images) AddImageRow(context, entry.Group, image);
+
+            for (int i = 0; i < seed; i++)
+            {
+                Node node = nodes[i];
+                List<IssueMeta> list;
+                if (inventoryIssues[node.Group].TryGetValue(node.Meta.LocalId, out list))
+                    foreach (IssueMeta issue in list) AddIssueRow(context, node.Group, issue);
+            }
+            foreach (Node node in nodes)
+            {
+                List<IssueMeta> list;
+                if (processIssues[node.Group].TryGetValue(node.Meta.LocalId, out list))
+                    foreach (IssueMeta issue in list) AddIssueRow(context, node.Group, issue);
+            }
+            foreach (RenderEntry entry in renders)
+                foreach (IssueMeta issue in entry.Render.Issues) AddIssueRow(context, entry.Group, issue);
 
             WriteReport(context, "files.csv", context.Files, FileColumns);
             WriteReport(context, "images.csv", context.Images, ImageColumns);
@@ -221,15 +809,11 @@ namespace Dqix.Preparation
             foreach (IssueRow issue in context.Issues) { if (issue.Status == "failed") failed.Add(issue); else unresolved.Add(issue); }
             WriteReport(context, "failed.csv", failed, IssueColumns);
             WriteReport(context, "unresolved.csv", unresolved, IssueColumns);
-            // A staged body writes into a temporary folder and is moved into place afterwards, so the
-            // records must name the folder the stage will occupy. Otherwise every path in them points at
-            // a temporary folder that does not exist once the move has happened.
             if (!String.IsNullOrEmpty(declaredOutput) && !String.Equals(Path.GetFullPath(declaredOutput), output, StringComparison.OrdinalIgnoreCase))
                 RewriteRecordedRoot(context.Output, output, Path.GetFullPath(declaredOutput), new string[] { "files.csv", "images.csv", "failed.csv", "unresolved.csv" });
-
             Summary summary = new Summary
             {
-                InputCount = rows.Count - 1,
+                InputCount = inputCount,
                 InventoriedFiles = context.Files.Count,
                 PngCount = context.Images.Count,
                 StaticFrames = CountImages(context, "sprite-frame"),
@@ -242,13 +826,14 @@ namespace Dqix.Preparation
                 OutputDirectory = String.IsNullOrEmpty(declaredOutput) ? output : Path.GetFullPath(declaredOutput)
             };
             WriteSummary(context, summary);
-            log("DQIX 2D: finished " + context.Files.Count.ToString(CultureInfo.InvariantCulture) + " files, " +
-                summary.PngCount.ToString(CultureInfo.InvariantCulture) + " PNGs, " +
-                summary.Failed.ToString(CultureInfo.InvariantCulture) + " failed, " +
-                summary.Unresolved.ToString(CultureInfo.InvariantCulture) + " unresolved (including " +
-                summary.SkippedUpstream.ToString(CultureInfo.InvariantCulture) + " upstream and " +
-                summary.SkippedMetadata.ToString(CultureInfo.InvariantCulture) + " metadata skips); Complete=false");
             return summary;
+        }
+
+        sealed class RenderEntry
+        {
+            public GroupResult Group;
+            public RenderMeta Render;
+            public Node First;
         }
 
         sealed class Prepared2D

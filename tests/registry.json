@@ -3342,6 +3342,70 @@
                                    }
                   },
                   {
+                      "Name":  "Test-DqixStageWiringLibrary.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "ROM-free library stage resource wiring: fresh, no-change 0 processed, one image changed, new row, viewer-only and GUI-only unchanged versions, decoder hash change, processor hash change, removed row, damaged manifest fallback, and byte-identical comparison with clean full rebuilds. Measured 2026-12-18: PASS, 22 checks."
+                  },
+                  {
+                      "Name":  "Test-DqixStageWiringTextures.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "ROM-free textures stage resource wiring: synthetic NARC, duplicate NARC, LZ10 and packed GP1 fixtures; fresh, no-change 0 processed, viewer edit, decoder change, processor change, one root changed, duplicate promotion, new archive, damaged manifest fallback, disabled store fallback, and byte-identical clean full parity. Measured 2026-12-18: PASS, 36 checks."
+                  },
+                  {
+                      "Name":  "Test-DqixStageWiringTwoD.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "ROM-free 2d stage resource wiring: synthetic sprite and tile fixtures; fresh, no-change 0 processed, one group changed, new row, viewer-only, decoder change, processor change, damaged store fallback, and byte-identical clean full parity. Measured 2026-12-18: PASS, 18 checks."
+                  },
+                  {
+                      "Name":  "Test-DqixStageWiringCandidates.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "ROM-free candidates stage resource wiring (2D sprite and tile path): fresh, no-change 0 processed, one sprite changed, new source, GUI-only, decoder hash change, processor hash change, damaged manifest fallback, and byte-identical clean full parity. Nitro context caching remains a documented gap. Measured 2026-12-18: PASS, 14 checks."
+                  },
+                  {
                       "Name":  "Test-DqixResourcePackages.ps1",
                       "Area":  "release",
                       "Classification":  "rom-free",
