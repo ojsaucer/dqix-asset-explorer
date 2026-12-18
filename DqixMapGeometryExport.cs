@@ -170,7 +170,7 @@ public static class DqixMapGeometryExport
                 foreach (DqixModelPart part in candidate)
                     if (part != null && part.Positions != null && part.Positions.Count > 0 && part.Indices != null && part.Indices.Count >= 3) { placed = candidate; result.TimeOfDay = timeOfDay; break; }
             }
-                        if (placed == null)
+            if (placed == null)
                 throw new InvalidDataException("The map decoded no visible model geometry in any day phase (" + scene.States.Count +
                     " state(s), inst=" + scene.Instances + ", flags=" + String.Join(",", scene.States.Take(4).Select(s => s.Flags.ToString(CultureInfo.InvariantCulture))) + ").");
             SceneWriter writer = new SceneWriter(scene, mapId, destination, includeCollision, token, result, placed);
