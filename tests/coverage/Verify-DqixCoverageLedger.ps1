@@ -98,9 +98,9 @@ $BaselineMinYesAll = @{
     routing = 104031
     metadata = 13
     hex_inspection = 11
-    raw_export = 245
-    raw_export_hash_match = 245
-    hash_verification = 7698
+    raw_export = 96571
+    raw_export_hash_match = 96571
+    hash_verification = 96571
     preview = 3
     preview_family_run = 3428
     converted_export = 31624
@@ -114,9 +114,9 @@ $BaselineMinYesNonGap = @{
     routing = 96568
     metadata = 12
     hex_inspection = 10
-    raw_export = 242
-    raw_export_hash_match = 242
-    hash_verification = 7695
+    raw_export = 96568
+    raw_export_hash_match = 96568
+    hash_verification = 96568
     preview = 3
     preview_family_run = 3428
     converted_export = 31624
@@ -448,7 +448,9 @@ foreach ($fs in $summary.FamilySummary) {
 
 # ------------------------------------------------------------ manifest, timing and source checks
 
-if ([string]$summary.ExpectedManifests.Agent1RawExport.ExpectedPath -ne 'docs/workbench/manifests/agent1-raw-export-manifest.csv') { Fail 'summary.ExpectedManifests.Agent1RawExport path is not canonical' }
+if ([string]$summary.ExpectedManifests.Agent1RawExport.ExpectedPath -ne 'docs/workbench/agent1-raw-export-2026-12-18/universal-raw-export-manifest-2026-12-18.csv') { Fail 'summary.ExpectedManifests.Agent1RawExport path is not the canonical Agent 1 path' }
+if ([string]$summary.ExpectedManifests.Agent1RawExport.Status -ne 'loaded') { Fail 'summary.ExpectedManifests.Agent1RawExport status is not loaded' }
+if ([string]$summary.ExpectedManifests.Agent1RawExport.LoadedPath -ne 'docs/workbench/agent1-raw-export-2026-12-18/universal-raw-export-manifest-2026-12-18.csv') { Fail 'summary.ExpectedManifests.Agent1RawExport loaded path is not the canonical Agent 1 path' }
 if ([string]$summary.ExpectedManifests.Agent2Preview.ExpectedPath -ne 'docs/workbench/manifests/agent2-preview-manifest.csv') { Fail 'summary.ExpectedManifests.Agent2Preview path is not canonical' }
 if ([string]$summary.ExpectedManifests.Agent2ConvertedExport.ExpectedPath -ne 'docs/workbench/manifests/agent2-converted-export-manifest.csv') { Fail 'summary.ExpectedManifests.Agent2ConvertedExport path is not canonical' }
 foreach ($m in @($summary.ExpectedManifests.Agent1RawExport, $summary.ExpectedManifests.Agent2Preview, $summary.ExpectedManifests.Agent2ConvertedExport)) {

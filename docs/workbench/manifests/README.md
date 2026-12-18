@@ -13,28 +13,41 @@ family-level records are never applied per row.
 
 ## Agent 1 - raw export manifest
 
-Expected path: `docs/workbench/manifests/agent1-raw-export-manifest.csv`
+Actual committed path:
+`docs/workbench/agent1-raw-export-2026-12-18/universal-raw-export-manifest-2026-12-18.csv`
 
-Accepted dated pattern: `agent1-raw-export-manifest*.csv`
+Compatibility path (accepted when present):
+`docs/workbench/manifests/agent1-raw-export-manifest.csv`
 
-Agent 1's live 2026-12-18 audit writes its working manifest to
-`C:\Users\johnn\Desktop\v1-acceptance\agent1-raw-export-2026-12-18\universal-raw-export-manifest-2026-12-18.csv`.
-When that audit finishes, either commit it at the canonical path above or pass
-`-Agent1RawExportManifestPath` to the generator. Do not copy or edit Agent 1's file.
+Accepted dated pattern: `docs/workbench/agent1-raw-export-*/universal-raw-export-manifest*.csv`
+or `docs/workbench/manifests/agent1-raw-export-manifest*.csv`
 
-Required columns:
+The 2026-12-18 audit manifest has 96,568 rows and all rows are PASS. The
+generator does not edit or copy this file. These actual column names map to the
+generator contract fields:
 
-- `resource_id`
-- `content_sha256` (canonical inventory SHA-256 for the occurrence)
-- `status` (`pass`, `refused` or `fail`)
-- `output_sha256` (required for `pass`; must equal `content_sha256`)
-- `output_bytes`
-- `hash_matches_source` (`true`/`false`; `true` or equal output hash for `pass`)
-- `reason` (required for `refused` or `fail`)
+| Actual column | Contract field | Rule |
+| --- | --- | --- |
+| `occurrence_id` | `resource_id` | Must match a canonical inventory `ResourceId`. |
+| `inventory_sha256` | `content_sha256` | Must equal the inventory `SHA256` for that occurrence. |
+| `export_result` | `status` | Lowercased. Only `pass` can count; any other value stays a refusal. |
+| `exported_sha256` | `output_sha256` | For `pass`, must equal the inventory `SHA256`. |
+| `exported_bytes` | `output_bytes` | For `pass`, must equal the inventory byte size. |
+| `failure_reason` | `reason` | Required for a refusal or failure; a named reason is written when the manifest has none. |
 
-Optional columns: `original_path`, `family`, `format`, `size_bytes`,
-`inventory_sha256`, `code_commit`, `exe_sha256`, `workspace_build`, `run_id`,
-`elapsed_ms`.
+Actual required columns: `occurrence_id`, `inventory_sha256`, `export_result`,
+`exported_sha256`, `exported_bytes`.
+
+Actual metadata columns also present: `source_path`, `family`, `format`,
+`layer`, `depth`, `parent_occurrence_id`, `duplicate_of`, `byte_size`,
+`exported_file_name`, `failure_reason`, `route_viewer`.
+
+A row counts as `raw_export=yes` and `raw_export_hash_match=yes` only when
+`export_result` is `PASS` and both `exported_sha256` and `exported_bytes`
+equal the canonical inventory values. Any other row stays a refusal or failure,
+never a pass. The old documented contract columns (`resource_id`,
+`content_sha256`, `status`, `output_sha256`, `output_bytes`,
+`hash_matches_source`, `reason`) are still accepted for compatibility.
 
 ## Agent 2 - preview manifest
 
@@ -75,6 +88,8 @@ Optional columns: `original_path`, `family`, `export_kind`, `output_count`,
 
 The generator also reads these landed, in-repo evidence files:
 
+- `docs/workbench/agent1-raw-export-2026-12-18/universal-raw-export-manifest-2026-12-18.csv`
+  (96,568 per-row raw-export rows, all PASS; applied per row)
 - `docs/workbench/universal-access-raw-export-samples-2026-12-17.csv`
   (154 per-row raw-export samples, saved-file SHA-256 equals inventory SHA-256)
 - `docs/workbench/universal-access-raw-export-families-2026-12-17.csv`
