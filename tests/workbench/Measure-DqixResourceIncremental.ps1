@@ -7,6 +7,9 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+if (!('DqixStageResourceSession' -as [type])) {
+    Add-Type -Path @((Join-Path $repo 'DqixPreparationCache.cs'), (Join-Path $repo 'src\DqixDesktop\Preparation\PreparationPaths.cs'), (Join-Path $repo 'src\DqixDesktop\Preparation\StageResources.cs')) -ReferencedAssemblies @('System.Core', 'System')
+}
 . (Join-Path $repo 'DqixPreparationCache.ps1')
 
 function HashText([string]$Text) {
@@ -172,12 +175,153 @@ try {
     Measure-Scenario 'unrelated-viewer' 'viewer-only edit; no resource version changed' $overrides $addedMembers $decoders $processors
     Measure-Scenario 'no-change-repeat' 'no resource, decoder or processor change after warm-up' $overrides $addedMembers $decoders $processors
 
+    # ---- wired stages: the resource-store session used by each wired stage ----
+    $stageTable = Get-Content -LiteralPath (Join-Path $repo 'dqix-preparation-stages.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    function Get-StageNames([string]$Stage) {
+        $row = @($stageTable.Stages | Where-Object { $_.Name -ceq $Stage })[0]
+        if ($null -eq $row) { throw "Stage table row missing: $Stage" }
+        $names = @(@($row.Files) + @($row.Bodies) + @($row.Scripts) + @($row.Tools))
+        return [pscustomobject]@{ Row = $row; Names = $names }
+    }
+    function Get-StageHashMap([string]$Stage) {
+        $entry = Get-StageNames $Stage
+        $map = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([StringComparer]::Ordinal)
+        foreach ($name in $entry.Names) {
+            $file = Join-Path $repo ($name -replace '/', '\')
+            if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Declared stage file missing: $name" }
+            $map[$name] = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+        }
+        return [pscustomobject]@{ Map = $map; Entry = $entry }
+    }
+    function Clone-StageMap($Source) {
+        $copy = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([StringComparer]::Ordinal)
+        foreach ($pair in $Source.GetEnumerator()) { $copy[$pair.Key] = $pair.Value }
+        return $copy
+    }
+    function Get-StageItems([string]$Stage, [hashtable]$Overrides, [bool]$AddOne) {
+        $list = New-Object 'System.Collections.Generic.List[object]'
+        $prefix = switch ($Stage) { 'textures' { 'UNPACKED/data/' } '2d' { 'TEXTURE_EXPORT/' } 'candidates' { 'TEXTURE_2D/' } 'library' { 'TEXTURE_METADATA/' } default { 'data/' } }
+        $kind = switch ($Stage) { 'textures' { 'archive' } '2d' { 'texture' } 'candidates' { 'texture' } 'library' { 'texture' } default { 'texture' } }
+        for ($i = 0; $i -lt 4; $i++) {
+            $name = 'resource-' + $i
+            $value = if ($Overrides.ContainsKey($name)) { [string]$Overrides[$name] } else { $name + '-v1' }
+            $list.Add([pscustomobject]@{ Kind = $kind; Path = $prefix + $name; Chain = if ($Stage -eq '2d') { 'member[' + $i + ']' } else { '' }; Value = $value })
+        }
+        if ($Stage -eq 'textures') {
+            for ($j = 0; $j -lt 2; $j++) {
+                $name = 'texture-' + $j
+                $value = if ($Overrides.ContainsKey($name)) { [string]$Overrides[$name] } else { $name + '-v1' }
+                $list.Add([pscustomobject]@{ Kind = 'texture'; Path = $prefix + 'data/' + $name + '.bin'; Chain = ''; Value = $value })
+            }
+        }
+        if ($AddOne) {
+            $value = if ($Overrides.ContainsKey('new-resource')) { [string]$Overrides['new-resource'] } else { 'new-resource-v1' }
+            $list.Add([pscustomobject]@{ Kind = $kind; Path = $prefix + 'new-resource'; Chain = if ($Stage -eq '2d') { 'member[99]' } else { '' }; Value = $value })
+        }
+        return $list.ToArray()
+    }
+    function Invoke-StageSessionRun([string]$Stage, [string]$BuildRoot, $HashMap, [object[]]$Items) {
+        [Dqix.Preparation.DqixStageResourceSession]::UseDependencyHashes($HashMap, $repo)
+        $session = [Dqix.Preparation.DqixStageResourceSession]::Open($Stage, $BuildRoot, $false)
+        try {
+            $list = New-Object 'System.Collections.Generic.List[DqixResourceDescriptor]'
+            foreach ($item in $Items) {
+                $hash = HashText $item.Value
+                [void]$list.Add($session.Describe($item.Kind, $item.Path, $item.Chain, $hash, [Text.Encoding]::UTF8.GetByteCount($item.Value)))
+            }
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $plan = $session.Plan($list.ToArray())
+            $processed = 0
+            foreach ($entry in @($plan.Process)) {
+                $bytes = New-Object byte[] 1024
+                $seed = [Text.Encoding]::UTF8.GetBytes($entry.Kind + '|' + $entry.Resource.ContentSHA256)
+                for ($i = 0; $i -lt 1024; $i++) { $bytes[$i] = $seed[$i % $seed.Length] }
+                $out = New-Object DqixResourceOutput
+                $artifact = New-Object DqixResourceArtifact
+                $artifact.Path = 'artifact.bin'
+                $out.Artifacts.Add($artifact)
+                $out.Fields['Kind'] = $entry.Kind
+                $artifacts = New-Object 'System.Collections.Generic.Dictionary[string,byte[]]' ([StringComparer]::Ordinal)
+                $artifacts['artifact.bin'] = $bytes
+                $session.RecordOutput($entry.Resource, $out, $artifacts)
+                $processed++
+            }
+            $result = $session.Commit([Threading.CancellationToken]::None)
+            $clock.Stop()
+            if ($null -eq $result) { throw 'Wired stage session was disabled.' }
+            return [pscustomobject]@{
+                Result = $result
+                ExpectedProcessed = $processed
+                WallMilliseconds = [math]::Round($clock.Elapsed.TotalMilliseconds, 1)
+            }
+        } finally { $session.Dispose() }
+    }
+    function Assert-StageParity([string]$Stage, [string]$BuildRoot, $HashMap, [object[]]$Items, [string]$Name) {
+        $freshBuild = Join-Path $workRoot ('stage-fresh-' + $Stage + '-' + $Name)
+        [void](Invoke-StageSessionRun $Stage $freshBuild $HashMap $Items)
+        $manifestNow = [IO.File]::ReadAllBytes((Join-Path $BuildRoot ('.prepared-resources\' + $Stage + '\resource-manifest.json')))
+        $manifestFresh = [IO.File]::ReadAllBytes((Join-Path $freshBuild ('.prepared-resources\' + $Stage + '\resource-manifest.json')))
+        $indexNow = [IO.File]::ReadAllBytes((Join-Path $BuildRoot ('.prepared-resources\' + $Stage + '\resource-index.json')))
+        $indexFresh = [IO.File]::ReadAllBytes((Join-Path $freshBuild ('.prepared-resources\' + $Stage + '\resource-index.json')))
+        return (([Convert]::ToBase64String($manifestNow) -ceq [Convert]::ToBase64String($manifestFresh)) -and ([Convert]::ToBase64String($indexNow) -ceq [Convert]::ToBase64String($indexFresh)))
+    }
+    $wiredRows = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($stage in @('textures', '2d', 'candidates', 'library')) {
+        $hashInfo = Get-StageHashMap $stage
+        $stageMap = $hashInfo.Map
+        $declaredNames = @($hashInfo.Entry.Names)
+        $declaredGui = ($declaredNames -contains 'DqixAllFilesBrowser.cs')
+        $declaredViewer = ($declaredNames -contains 'DqixTextureViewer.cs')
+        $buildRoot = Join-Path $workRoot ('stage-' + $stage)
+        [void][IO.Directory]::CreateDirectory($buildRoot)
+        $overrides = @{}
+        $addOne = $false
+        $currentMap = $stageMap
+        $scenarioList = @(
+            @{ Name = 'fresh'; Change = 'no existing stage store'; Kind = 'fresh' },
+            @{ Name = 'no-change'; Change = 'no input, decoder or processor change'; Kind = 'same' },
+            @{ Name = 'gui-only'; Change = 'GUI-only file edit; no declared stage dependency changed'; Kind = 'same' },
+            @{ Name = 'viewer-only'; Change = 'viewer-only file edit; no declared stage dependency changed'; Kind = 'same' },
+            @{ Name = 'decoder-change'; Change = 'stage decoder dependency hash changed'; Kind = 'decoder' },
+            @{ Name = 'one-resource'; Change = 'one resource content changed'; Kind = 'one' },
+            @{ Name = 'new-archive'; Change = 'one new resource added'; Kind = 'new' }
+        )
+        foreach ($scenario in $scenarioList) {
+            switch ($scenario.Kind) {
+                'decoder' { $changed = Clone-StageMap $currentMap; $target = @($declaredNames | Where-Object { $_ -notmatch '^src/' -and $_ -notmatch '\.ps1$' })[0]; $changed[$target] = HashText ('changed-decoder:' + $target); $currentMap = $changed }
+                'one' { $overrides['resource-0'] = 'resource-0-v2' }
+                'new' { $addOne = $true }
+            }
+            $items = Get-StageItems $stage $overrides $addOne
+            $before = @((Join-Path $buildRoot ('.prepared-resources\' + $stage + '\resource-manifest.json')) | Where-Object { Test-Path -LiteralPath $_ })
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $run = Invoke-StageSessionRun $stage $buildRoot $currentMap $items
+            $clock.Stop()
+            $parity = Assert-StageParity $stage $buildRoot $currentMap $items $scenario.Name
+            $wiredRows.Add([pscustomobject]@{
+                Stage = $stage
+                Scenario = $scenario.Name
+                Change = $scenario.Change
+                Processed = $run.Result.Processed.Count
+                Reused = $run.Result.Reused.Count
+                TotalResources = $items.Count
+                WallMilliseconds = [math]::Round($clock.Elapsed.TotalMilliseconds, 1)
+                GuiFileDeclared = $declaredGui
+                ViewerFileDeclared = $declaredViewer
+                ManifestAndIndexMatchCleanFull = $parity
+            })
+            Write-Host ("wired {0,-10} {1,-15} processed {2,2} reused {3,2} wall {4,7:N1} ms" -f $stage, $scenario.Name, $run.Result.Processed.Count, $run.Result.Reused.Count, $clock.Elapsed.TotalMilliseconds)
+            if ($scenario.Kind -eq 'decoder') { $target = $null }
+        }
+    }
+    [Dqix.Preparation.DqixStageResourceSession]::ClearDependencyHashes()
+
     $objectCount = @(Get-ChildItem -LiteralPath (Join-Path $storeRoot 'objects') -File).Count
     $summary = [ordered]@{
-        SchemaVersion = 1
+        SchemaVersion = 2
         Kind = 'dqix-resource-incremental-benchmark'
         Date = '2026-12-18'
-        Source = 'synthetic resource store; deterministic 1024-byte artifact per resource'
+        Source = 'synthetic resource store and wired stage resource sessions; deterministic 1024-byte artifact per resource'
         ResourceCountRequested = $ResourceCount
         Textures = $textureCount
         Models = $modelCount
@@ -187,6 +331,7 @@ try {
         ObjectCount = $objectCount
         ViewerEditChangedVersions = (-not $viewerStable)
         Scenarios = $rows.ToArray()
+        WiredStages = $wiredRows.ToArray()
     }
     $json = $summary | ConvertTo-Json -Depth 8
     if ($OutputPath) {

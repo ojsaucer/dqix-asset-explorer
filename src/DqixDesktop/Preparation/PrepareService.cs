@@ -95,6 +95,9 @@ namespace Dqix.Preparation
 
         static PreparationRun RunStages(string data, string scope, PreparationIdentity identity, DqixRomIdentity rom, string sourceRoot, CancellationToken token, Action<string> progress, Stopwatch runClock)
         {
+            // The resource stores of the resource-producing stages use the same declared dependency
+            // hashes this build already computed; nothing is rehashed per stage.
+            DqixStageResourceSession.UseDependencyHashes(identity.DependencyHashes, sourceRoot);
             string marker = Path.Combine(data, IncompleteMarker);
             if (!File.Exists(marker)) AtomicFile.Write(marker, IncompleteText);
 
@@ -199,6 +202,7 @@ namespace Dqix.Preparation
             {
                 RecoveryOutcome recovered = Refused(() => PreparationTransaction.Recover(data, token), stageName);
                 ReportRecovery(recovered, progress);
+                DqixStageResourceSession.UseDependencyHashes(identity.DependencyHashes, sourceRoot);
                 StageOutcome outcome = new StageOutcome { Name = stageName };
                 outcome.Status = RunStage(data, identity, stage, null, romPath, sourceRoot, token, progress, outcome);
                 progress("STAGE " + stageName + " " + outcome.Status + ": " + outcome.Detail);

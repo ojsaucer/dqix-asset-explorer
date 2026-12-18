@@ -27,8 +27,38 @@ identified in Agent 1's audit (`docs/workbench/preparation-cache-audit-2026-12-1
 | `DqixPreparationCache.ps1` | Added `New-DqixResourceStore`, `New-DqixResourceDescriptor`, `Get-DqixResourcePlan`, `Invoke-DqixIncrementalResourcePreparation`, `Get-DqixResourceDecoderVersions`, `Get-DqixResourceProcessorVersions`; updated `Test-DqixPreparationReceipt`. |
 | `Test-DqixPreparationCache.ps1` | Added coverage for current-context rejection, sidecar hash corruption, `CreatedAt` round-trip and `ResultHash` output verification (29 checks). |
 | `Test-DqixResourceIncremental.ps1` | New ROM-free regression suite (135 checks), including interrupted index/manifest writes. Registered in `tests/registry.json` and added to `Test-DqixPublicReadiness.ps1` gate list. |
-| `tests/workbench/Measure-DqixResourceIncremental.ps1` | Benchmark driver for before/after processing measurements. |
+| `tests/workbench/Measure-DqixResourceIncremental.ps1` | Benchmark driver for before/after processing measurements, extended in A2 with synthetic sessions for the four wired stages (`textures`, `2d`, `candidates`, `library`). |
 | `docs/workbench/incremental-resource-processing-2026-12-18/benchmark.json` | Measured benchmark output. |
+
+### A2 stage wiring (2026-12-18, branch `work/agent2-wire-stages` at base `5cc2e25`)
+
+- `src/DqixDesktop/Preparation/StageResources.cs` adds `DqixStageResourceSession`, the thin shared layer between a
+  stage and `DqixResourceStore`. It reads the stage's row in `dqix-preparation-stages.json`, derives the stage's
+  decoder version from its declared `Files` and `Tools` hashes and its processor version from its declared
+  `Bodies` and `Scripts` hashes (the maps already computed by `PreparationIdentityCalculator`, or read from the
+  source tree), resolves build-relative paths through `PreparationPaths`, plans, records per-resource output
+  and commits through the store's existing lock, staging and atomic index-then-manifest protocol. A GUI or
+  viewer file is not in any stage row, so editing it changes no version. A disabled session (no stage table or
+  dependency hashes) plans every resource as processed and `Commit` is a no-op, which keeps the full-rebuild
+  fallback. Each stage store lives at `<build>/.prepared-resources/<stage>`; `Open(stage, build, force)`
+  removes only that stage store on `-Force`.
+- `PrepareService.cs` passes `identity.DependencyHashes` and `sourceRoot` to the session before the stage
+  loop and before each single-stage run; no file is rehashed per stage.
+- Wired stages: `textures` (`TextureStage.cs`, per top-level root file under `UNPACKED/data`, including its
+  archive subtree), `2d` (`TwoDStage.cs`, per directory/group resource), `candidates` (`CandidateStage.cs`,
+  per 2D sprite/tile group) and `library` (`LibraryStage.cs`, per candidate image row). Each stage keeps its
+  existing stage order, output layout, formats and relative-path rules, logs one
+  `<Stage> resource store: N processed, M reused` line when active, and falls back to processing every
+  resource when the store is absent, damaged or empty.
+- Not wired yet: the Nitro context half of `candidates` (`CandidateNitro.cs` contexts still run on every stage
+  run), and stages that do not produce per-resource decoded outputs through this engine (`fonts`, `symbols`,
+  `maps`, `context`, `metadata`, `checkpoint`, `inventory`, `recovery`). They finish through the existing
+  stage receipt and identity reuse only.
+- New ROM-free gate suites (gate pin 140 -> 144 on integration): `Test-DqixStageWiringLibrary.ps1` (22 checks), `Test-DqixStageWiringTextures.ps1`
+  (36 checks), `Test-DqixStageWiringTwoD.ps1` (18 checks) and `Test-DqixStageWiringCandidates.ps1`
+  (14 checks, 2D sprite/tile path). All compare incremental trees byte-for-byte with clean full rebuilds in
+  fresh folders and cover fresh, no-change zero processing, one resource changed, new resource/archive,
+  GUI/viewer-only zero processing, decoder and processor hash changes and damaged-store fallback.
 
 ### Cache model corrections (Agent 1 audit item 5)
 
@@ -119,13 +149,15 @@ All run with `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File <scri
 |---|---|
 | `Test-DqixPreparationCache.ps1` | PASS, 29 checks |
 | `Test-DqixResourceIncremental.ps1` | PASS, 135 checks |
-| `Test-DqixPreparationIncremental.ps1` | PASS, 450 checks |
-| `Test-DqixRelocationSimulation.ps1` | PASS, 26 checks |
-| `Test-DqixPreparationContracts.ps1` | PASS, 24 checks |
-| `CompileAll2.ps1` (all root helpers compiled together) | PASS, `compile ok` |
-| `Test-DqixTestRegistry.ps1` | PASS, 3,086 checks (272 scripts, 13 drivers, 140 gate suites, 5 unverified) |
+| `Test-DqixPreparationIncremental.ps1` | PASS, 553 checks |
+| `Test-DqixPreparationContracts.ps1` | PASS, 35 checks |
+| `Test-DqixStageWiringLibrary.ps1` | PASS, 22 checks |
+| `Test-DqixStageWiringTextures.ps1` | PASS, 36 checks |
+| `Test-DqixStageWiringTwoD.ps1` | PASS, 18 checks |
+| `Test-DqixStageWiringCandidates.ps1` | PASS, 14 checks |
+| `Test-DqixTestRegistry.ps1` | PASS, 3,146 checks (276 scripts, 13 drivers, 144 gate suites, 5 unverified) |
 
-The new suite covers: full run, no change, one texture change, duplicate content / duplicate resource
+The engine suite covers: full run, no change, one texture change, duplicate content / duplicate resource
 identity, nested archive member identities, `sheet` preview dependent on a texture, texture decoder change,
 model change, model processor version change, new archive and descendants, removal of an unreferenced resource,
 removal of a referenced model and reprocessing of its dependent once, corrupt artifact object, named refusal,
@@ -151,25 +183,69 @@ state in a fresh store. "After" is the incremental run on the existing store.
 
 | Scenario | Total | Before processed | Before wall | After processed | After wall | Manifest / index equal to clean full |
 |---|---:|---:|---:|---:|---:|---|
-| `initial-full` | 613 | 613 | 13,558.7 ms | 613 | 19,381.9 ms | yes / yes |
-| `no-change` | 613 | 613 | 13,920.9 ms | 0 | 11,944.7 ms | yes / yes |
-| `one-texture` | 613 | 613 | 15,084.0 ms | 2 | 1,116.2 ms | yes / yes |
-| `texture-decoder` | 613 | 613 | 17,107.6 ms | 361 | 7,833.0 ms | yes / yes |
-| `one-model` | 613 | 613 | 17,666.7 ms | 2 | 906.6 ms | yes / yes |
-| `new-archive` | 624 | 624 | 15,741.5 ms | 11 | 1,391.5 ms | yes / yes |
-| `unrelated-viewer` | 624 | 624 | 15,460.2 ms | 0 | 1,514.3 ms | yes / yes |
-| `no-change-repeat` | 624 | 624 | 16,615.8 ms | 0 | 991.9 ms | yes / yes |
+| `initial-full` | 613 | 613 | 15,423.9 ms | 613 | 22,311.5 ms | yes / yes |
+| `no-change` | 613 | 613 | 15,116.0 ms | 0 | 13,168.7 ms | yes / yes |
+| `one-texture` | 613 | 613 | 14,766.8 ms | 2 | 982.9 ms | yes / yes |
+| `texture-decoder` | 613 | 613 | 14,511.2 ms | 361 | 7,135.0 ms | yes / yes |
+| `one-model` | 613 | 613 | 14,268.5 ms | 2 | 988.3 ms | yes / yes |
+| `new-archive` | 624 | 624 | 16,462.1 ms | 11 | 1,488.8 ms | yes / yes |
+| `unrelated-viewer` | 624 | 624 | 16,095.9 ms | 0 | 1,025.0 ms | yes / yes |
+| `no-change-repeat` | 624 | 624 | 17,077.5 ms | 0 | 1,108.2 ms | yes / yes |
 
 Notes:
 
-- The first `no-change` run directly after the full store creation measured 11.9 s; the warm repeat measured
-  0.99 s. Both did zero processing. The first-run cost is file-system/antivirus warm-up on this machine; it is
+- The first `no-change` run directly after the full store creation measured 13.2 s; the warm repeat measured
+  1.1 s. Both did zero processing. The first-run cost is file-system/antivirus warm-up on this machine; it is
   reported as measured rather than omitted.
 - The 13–17 s "before" wall time is dominated by this machine's per-file cost: the processor writes one small
   artifact per resource and PowerShell's file I/O is slow here. The point is the processed count and the ratio,
   not an absolute time for real game resources.
 - `ViewerEditChangedVersions` is `false` in the benchmark: copying the decoder and processor sources, editing
   `DqixTextureViewer.cs`, and recomputing the version helpers returned identical maps.
+
+### Synthetic wired-stage sessions
+
+The same run (SchemaVersion 2 in `benchmark.json`) adds `WiredStages` rows from the shared
+`DqixStageResourceSession` layer for the four wired stages, using their real entries from
+`dqix-preparation-stages.json`. Each row runs the stage's store session over synthetic resources (four per stage;
+`textures` has four archives plus two textures) with deterministic 1,024-byte artifacts. After each scenario the
+manifest and index bytes were also compared with a clean full store built in a fresh folder (all `true`).
+
+| Stage | Scenario | Processed | Reused | Wall | Manifest / index equal to clean full |
+|---|---|---:|---:|---:|---|
+| `textures` | fresh | 6 | 0 | 569.0 ms | yes |
+| `textures` | no-change | 0 | 6 | 109.2 ms | yes |
+| `textures` | gui-only | 0 | 6 | 75.8 ms | yes |
+| `textures` | viewer-only | 0 | 6 | 84.4 ms | yes |
+| `textures` | decoder-change | 6 | 0 | 158.2 ms | yes |
+| `textures` | one-resource | 1 | 5 | 173.8 ms | yes |
+| `textures` | new-archive | 1 | 6 | 125.5 ms | yes |
+| `2d` | fresh | 4 | 0 | 119.0 ms | yes |
+| `2d` | no-change | 0 | 4 | 132.9 ms | yes |
+| `2d` | gui-only | 0 | 4 | 50.6 ms | yes |
+| `2d` | viewer-only | 0 | 4 | 67.3 ms | yes |
+| `2d` | decoder-change | 4 | 0 | 212.8 ms | yes |
+| `2d` | one-resource | 1 | 3 | 125.2 ms | yes |
+| `2d` | new-archive | 1 | 4 | 146.6 ms | yes |
+| `candidates` | fresh | 4 | 0 | 138.8 ms | yes |
+| `candidates` | no-change | 0 | 4 | 70.8 ms | yes |
+| `candidates` | gui-only | 0 | 4 | 50.6 ms | yes |
+| `candidates` | viewer-only | 0 | 4 | 57.4 ms | yes |
+| `candidates` | decoder-change | 4 | 0 | 146.0 ms | yes |
+| `candidates` | one-resource | 1 | 3 | 103.0 ms | yes |
+| `candidates` | new-archive | 1 | 4 | 96.7 ms | yes |
+| `library` | fresh | 4 | 0 | 123.9 ms | yes |
+| `library` | no-change | 0 | 4 | 70.1 ms | yes |
+| `library` | gui-only | 0 | 4 | 66.5 ms | yes |
+| `library` | viewer-only | 0 | 4 | 49.7 ms | yes |
+| `library` | decoder-change | 4 | 0 | 106.5 ms | yes |
+| `library` | one-resource | 1 | 3 | 115.7 ms | yes |
+| `library` | new-archive | 1 | 4 | 94.1 ms | yes |
+
+`GuiFileDeclared` and `ViewerFileDeclared` are `false` for all four stage rows: neither file is in any stage
+declaration, which is why their edits process zero resources. These rows measure the shared stage-session/store
+layer; actual decoder and output parity for each wired stage is covered by the four `Test-DqixStageWiring*.ps1`
+suites above.
 
 ### Real prepared workspace: read-only counts
 
@@ -184,7 +260,7 @@ These counts come from the completed prepared build `b-50987fd22d0f-35e64eab` wi
 | `TEXTURE_CANDIDATES/candidates.csv` | 21,107 |
 
 The engine was not run on the prepared workspace because it is read-only and no ROM preparation is allowed in
-this piece. Wiring the engine into the ROM stages is the remaining integration step.
+this piece. The stages listed under A2 stage wiring now call it; the remaining unwired stages are listed there.
 
 ## Integration with Agent 3 (database persistence and versioning)
 
@@ -201,9 +277,10 @@ migration system. The interface offered is:
 
 ## Remaining and next steps
 
-1. Wire `DqixResourceStore` into the ROM resource stages (for example textures/2D/candidates/library) so a
-   real preparation uses the resource manifest instead of regenerating whole stage folders. This requires the
-   stage bodies to emit per-resource outputs and needs a real-ROM run, which is outside this piece.
+1. `textures`, `2d`, `candidates` (2D path) and `library` are wired to the store. Still outstanding: the Nitro
+   context half of `CandidateStage`/`CandidateNitro`, and the other resource-decoding stages (`fonts`,
+   `symbols`) if Master wants per-resource reuse there. A real-ROM preparation to exercise the wired stages on
+   game data was not run in this piece (not allowed).
 2. Agent 3 can consume the manifest/index records for database persistence and own schema versioning.
 3. Agent 4 can benchmark the integrated pipeline on the real prepared workspace once stage wiring exists.
 4. Add donor reuse for resource manifests across builds if Master decides stage-level donor reuse uses them.

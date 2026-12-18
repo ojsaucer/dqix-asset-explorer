@@ -33,7 +33,7 @@
       "Directory": "TEXTURE_EXPORT",
       "Upstream": ["extraction"],
       "Files": ["DqixRomImport.cs", "DqixArchiveExtraction.cs", "DqixAssetContainers.cs", "DqixGpcVerifier.cs", "DqixNarc.cs", "DqixGp2Extractor.cs", "DqixLzDecompressor.cs", "dqix-preparation-stages.json"],
-      "Bodies": ["src/DqixDesktop/Preparation/TextureStage.cs"],
+      "Bodies": ["src/DqixDesktop/Preparation/TextureStage.cs", "src/DqixDesktop/Preparation/StageResources.cs"],
       "Scripts": ["DqixPreparationStages.ps1", "Export-DqixTextures.ps1", "Verify-DqixDependencies.ps1", "Extract-DqixRom.ps1"],
       "Tools": []
     },
@@ -42,7 +42,7 @@
       "Directory": "TEXTURE_2D",
       "Upstream": ["textures"],
       "Files": ["DqixGraphics.cs", "dqix-preparation-stages.json"],
-      "Bodies": ["src/DqixDesktop/Preparation/TwoDStage.cs"],
+      "Bodies": ["src/DqixDesktop/Preparation/TwoDStage.cs", "src/DqixDesktop/Preparation/StageResources.cs"],
       "Scripts": ["DqixPreparationStages.ps1", "Export-Dqix2D.ps1"],
       "Tools": []
     },
@@ -69,7 +69,7 @@
       "Directory": "TEXTURE_CANDIDATES",
       "Upstream": ["2d"],
       "Files": ["DqixGraphics.cs", "DqixTextureEvidence.cs", "dqix-sprite-layout-evidence.json", "dqix-preparation-stages.json"],
-      "Bodies": ["src/DqixDesktop/Preparation/CandidateStage.cs", "src/DqixDesktop/Preparation/CandidateNitro.cs"],
+      "Bodies": ["src/DqixDesktop/Preparation/CandidateStage.cs", "src/DqixDesktop/Preparation/CandidateNitro.cs", "src/DqixDesktop/Preparation/StageResources.cs"],
       "Scripts": ["DqixPreparationStages.ps1", "Get-DqixTextureCandidates.ps1", "DqixGraphicsAdmission.ps1"],
       "Tools": ["apicula-latest-windows/apicula.exe"]
     },
@@ -96,7 +96,7 @@
       "Directory": "TEXTURE_LIBRARY",
       "Upstream": ["metadata", "maps"],
       "Files": ["DqixTextureCatalog.cs", "dqix-language-evidence.json", "dqix-sprite-layout-evidence.json", "dqix-preparation-stages.json"],
-      "Bodies": ["src/DqixDesktop/Preparation/LibraryStage.cs", "src/DqixDesktop/Preparation/LibraryText.cs"],
+      "Bodies": ["src/DqixDesktop/Preparation/LibraryStage.cs", "src/DqixDesktop/Preparation/LibraryText.cs", "src/DqixDesktop/Preparation/StageResources.cs"],
       "Scripts": ["DqixPreparationStages.ps1", "Build-DqixTextureLibrary.ps1", "DqixCatalogIntegrity.ps1", "DqixGraphicsAdmission.ps1"],
       "Tools": []
     },

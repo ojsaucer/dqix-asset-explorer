@@ -266,6 +266,7 @@
                   "src/DqixDesktop/Preparation/RomPicker.cs":  "A1",
                   "src/DqixDesktop/Preparation/StageManifest.cs":  "A1",
                   "src/DqixDesktop/Preparation/StageReceipt.cs":  "A1",
+                  "src/DqixDesktop/Preparation/StageResources.cs":  "A1",
                   "src/DqixDesktop/Preparation/StageTable.cs":  "A1",
                   "src/DqixDesktop/Preparation/SymbolsStage.cs":  "A1",
                   "src/DqixDesktop/Preparation/TextureStage.cs":  "A1",
