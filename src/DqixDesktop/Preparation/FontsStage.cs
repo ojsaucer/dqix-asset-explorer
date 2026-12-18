@@ -94,5 +94,30 @@ namespace Dqix.Preparation
                 throw;
             }
         }
+
+        static string Text(Dictionary<string, object> row, string name)
+        {
+            object value;
+            return row.TryGetValue(name, out value) && value != null ? Convert.ToString(value, CultureInfo.InvariantCulture) : null;
+        }
+
+        static double Number(Dictionary<string, object> row, string name)
+        {
+            object value;
+            if (!row.TryGetValue(name, out value) || value == null) return 0;
+            try { return Convert.ToDouble(value, CultureInfo.InvariantCulture); } catch (Exception) { return 0; }
+        }
+
+        static string HashFile(string path)
+        {
+            using (FileStream stream = File.OpenRead(path))
+            using (SHA256 sha = SHA256.Create())
+            {
+                byte[] hash = sha.ComputeHash(stream);
+                StringBuilder builder = new StringBuilder(hash.Length * 2);
+                foreach (byte b in hash) builder.Append(b.ToString("x2"));
+                return builder.ToString();
+            }
+        }
     }
 }
