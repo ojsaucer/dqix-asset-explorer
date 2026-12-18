@@ -49,7 +49,25 @@ namespace Dqix
                     : "Cannot write to " + path + ". That folder is read-only or another program holds it. Choose an empty folder you can write to, then run again.";
             }
             else if (error is FileNotFoundException || error is DirectoryNotFoundException)
-                sentence = "Cannot read " + path + ". The file or folder is missing. Choose a prepared workspace that still holds it, then run again.";
+            {
+                // A refusal raised by this program already says which preparation input is missing and
+                // why it matters; keep its words instead of replacing them with the generic sentence.
+                // A framework file read says "Could not find ..." and keeps the generic refusal.
+                string detail = error.Message ?? String.Empty;
+                bool explained = detail.Length > 0
+                    && !detail.StartsWith("Could not find ", StringComparison.OrdinalIgnoreCase)
+                    && !detail.StartsWith("The system cannot find ", StringComparison.OrdinalIgnoreCase);
+                if (explained)
+                {
+                    sentence = detail;
+                    FileNotFoundException missing = error as FileNotFoundException;
+                    string missingPath = missing == null ? null : missing.FileName;
+                    if (!String.IsNullOrEmpty(missingPath) && detail.IndexOf(missingPath, StringComparison.OrdinalIgnoreCase) < 0)
+                        sentence += " Missing file: " + missingPath + ".";
+                }
+                else
+                    sentence = "Cannot read " + path + ". The file or folder is missing. Choose a prepared workspace that still holds it, then run again.";
+            }
             else if ((error.Message ?? "").IndexOf("already holds files", StringComparison.OrdinalIgnoreCase) >= 0)
                 sentence = "Cannot write to " + path + ". It already holds files. Choose an empty folder, then run again.";
             else if ((error.Message ?? "").IndexOf("Reparse-point path rejected", StringComparison.Ordinal) >= 0)

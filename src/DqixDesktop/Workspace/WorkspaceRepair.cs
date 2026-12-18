@@ -35,6 +35,7 @@ namespace Dqix.Working
         {
             PreparedLocation found = PreparedLocation.Locate(workspace);
             Result result = new Result { State = found.State, Reason = found.Reason, Checkpoint = found.Checkpoint, Build = found.Build, ManifestDirectory = found.Manifests, DataWorkspace = found.Data };
+            if (RefuseStale(found, result)) return result;
             if (found.State == "damaged" && found.Problems.Count > 0) result.Reason += " (" + String.Join("; ", found.Problems) + ")";
             return result;
         }
@@ -43,6 +44,7 @@ namespace Dqix.Working
         {
             PreparedLocation found = PreparedLocation.Locate(workspace);
             Result result = new Result { State = found.State, Reason = found.Reason, Checkpoint = found.Checkpoint, Build = found.Build, ManifestDirectory = found.Manifests, DataWorkspace = found.Data };
+            if (RefuseStale(found, result)) { result.Action = "refused"; return result; }
             if (found.State == "current") { result.Action = "none"; result.Reason = "The build is valid; nothing was written."; return result; }
             if (found.State == "damaged" || String.IsNullOrEmpty(found.Manifests))
             {
@@ -69,6 +71,22 @@ namespace Dqix.Working
             result.Reason = "Two recorded paths now point at this build. Manifests were hashed first; no stage output was touched.";
             result.ReceiptPath = WriteReceipt(found, before, result);
             return result;
+        }
+
+        /// <summary>
+        /// A stage record whose key does not match the preparation identity was written for other code.
+        /// Startup reads such a build and names it stale, because every file it reads is checked again;
+        /// repair only rewrites paths, so it must not touch a build whose stage identity is no longer
+        /// the one this build recorded. The activation rules stay the one place that decides this.
+        /// </summary>
+        static bool RefuseStale(PreparedLocation found, Result result)
+        {
+            if (String.IsNullOrEmpty(found.Build)) return false;
+            BuildActivation activation = BuildActivation.Evaluate(found.Build);
+            if (activation.State != "stale") return false;
+            result.State = activation.State;
+            result.Reason = "The build's stage record does not match its preparation identity: " + activation.Reason;
+            return true;
         }
 
         static int CountManifests(Dictionary<string, object> checkpoint)

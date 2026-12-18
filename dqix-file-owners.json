@@ -137,6 +137,7 @@
                   "DqixPreviewTiming.cs":  "A3",
                   "DqixProtectedInputs.ps1":  "A1",
                   "DqixRawMaterialContext.cs":  "A2",
+                  "dqix-preparation-stages.json":  "A1",
                   "dqix-release-files.json":  "A1",
                   "DqixResearchPanel.cs":  "A3",
                   "DqixResearchSession.cs":  "A3",

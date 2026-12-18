@@ -22,6 +22,7 @@
     "DqixCitationCheck.cs", "DqixScriptStrings.cs",
     "dqix-monster-naming-pilot-sources.json",
     "dqix-sprite-layout-evidence.json", "dqix-language-evidence.json", "dqix-context-rules.json",
+    "dqix-preparation-stages.json",
     "dqix-runtime-resource-evidence.json", "dqix-decomp-leads.json", "dqix-asset-links.json"
   ],
   "Tool": {
