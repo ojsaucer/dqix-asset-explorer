@@ -5212,7 +5212,7 @@ public sealed class DqixBcfgPreview
         if (Status != "ok") return "BCFG package refused: " + Reason;
         return "BCFG animation-package script: " + ClipCount + " clip name(s), header words "
             + Header0 + "/" + Header1 + "/" + Header2 + "/" + Header3
-            + "; clip names only, timing/looping/command opcodes not decoded.";
+            + "; partial clip-list information only, not animation playback (timing/looping/command opcodes not decoded).";
     }
 
     static uint U32(byte[] b, int at)
@@ -5280,7 +5280,7 @@ public sealed class DqixBcfgPreview
                 g.DrawString(Reason ?? String.Empty, rowFont, ink, new System.Drawing.RectangleF(6f, 28f, w - 12f, h - 34f), sf);
                 return bitmap;
             }
-            g.DrawString("BCFG animation-package script (clip names only)  " + SourceName, titleFont, ink, new System.Drawing.RectangleF(6f, 4f, w - 12f, 18f), sf);
+            g.DrawString("BCFG animation-package script (partial clip list only, not playback)  " + SourceName, titleFont, ink, new System.Drawing.RectangleF(6f, 4f, w - 12f, 18f), sf);
             g.DrawString("header words: " + Header0 + " / " + Header1 + " / " + Header2 + " / " + Header3 + "   clips: " + ClipCount, rowFont, accent, new System.Drawing.RectangleF(6f, 24f, w - 12f, 14f), sf);
             int cols = Columns.Count;
             int[] widths = new int[cols];
@@ -5306,7 +5306,7 @@ public sealed class DqixBcfgPreview
                     cx += widths[c];
                 }
             }
-            g.DrawString("Timing, looping and command opcodes are not decoded.", rowFont, ink, new System.Drawing.RectangleF(6f, h - 18f, w - 12f, 14f), sf);
+            g.DrawString("Partial clip list only; not animation playback. Timing, looping and command opcodes are not decoded.", rowFont, ink, new System.Drawing.RectangleF(6f, h - 18f, w - 12f, 14f), sf);
         }
         return bitmap;
     }
@@ -5330,7 +5330,7 @@ public sealed class DqixBcfgPreview
         recipe.TimingProfileVersion = "inspect-v1";
         recipe.SamplingMode = "static";
         if (!String.IsNullOrEmpty(SourceSHA256)) recipe.SourceHashes["bcfg-source-sha256"] = SourceSHA256;
-        recipe.Limitations.Add("BCFG header and clip-name table only; timing, looping and command opcodes are not decoded.");
+        recipe.Limitations.Add("BCFG header and clip-name table only (partial clip list, not animation playback); timing, looping and command opcodes are not decoded.");
         List<string> roots = new List<string>();
         if (protectedRoots != null) roots.AddRange(protectedRoots);
         return DqixPreviewExport.ExportStill(recipe, delegate { return RenderTableBitmap(w, h, maxRows); }, parent, roots);

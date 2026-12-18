@@ -55,6 +55,7 @@ public static class DqixViewerFixProbe
             if (mode == "layout") RunLayout(root);
             else if (mode == "cell") RunCell(root);
             else if (mode == "back") RunBack(root);
+            else if (mode == "pairing") RunPairing(root);
             else Check("probe mode is known", false, mode);
         }
         catch (Exception error)
@@ -319,6 +320,54 @@ public static class DqixViewerFixProbe
             Check("frame change after resize redraws the preview", frameChanged && before != after && preview.Image.Width == 240,
                 previewStatus == null ? "no status" : previewStatus.Text + " checksum " + before + " -> " + after);
 
+            // Playback transport: play/pause, stepping, timeline scrubbing and looping.
+            Button play = page.Controls.Find("PlayAnimation", true)[0] as Button;
+            Button stepBack = page.Controls.Find("StepAnimationBack", true)[0] as Button;
+            Button stepForward = page.Controls.Find("StepAnimationForward", true)[0] as Button;
+            CheckBox loopBox = page.Controls.Find("LoopAnimation", true)[0] as CheckBox;
+            TrackBar timeline = page.Controls.Find("AnimationTimeline", true)[0] as TrackBar;
+            bool transportPresent = play != null && stepBack != null && stepForward != null && loopBox != null && timeline != null;
+            Check("animation transport controls are present", transportPresent,
+                transportPresent ? "play/step/loop/timeline" : "a control is missing");
+            if (transportPresent)
+            {
+                Check("animation transport starts enabled for a multi-frame clip", play.Enabled && stepBack.Enabled && stepForward.Enabled &&
+                    timeline.Enabled && timeline.Maximum == 7 && loopBox.Checked,
+                    "play=" + play.Enabled + " timeline=" + timeline.Maximum + " loop=" + loopBox.Checked);
+                frameNumber.Value = 0; Pump(80);
+                play.PerformClick();
+                bool advanced = PumpUntil(() => frameNumber.Value > 0 && play.Text == "Pause", 3000);
+                play.PerformClick(); Pump(80);
+                int pausedAt = (int)frameNumber.Value;
+                Pump(200);
+                bool paused = play.Text == "Play" && frameNumber.Value == pausedAt;
+                Check("play advances frames and pause holds the frame", advanced && paused,
+                    "advanced=" + advanced + " text=" + play.Text + " frame=" + frameNumber.Value + " pausedAt=" + pausedAt);
+                stepForward.PerformClick(); Pump(80);
+                int stepped = (int)frameNumber.Value;
+                stepBack.PerformClick(); Pump(80);
+                Check("step forward and back move one frame", stepped == Math.Min(7, pausedAt + 1) && frameNumber.Value == pausedAt,
+                    "pausedAt=" + pausedAt + " stepped=" + stepped + " back=" + frameNumber.Value);
+                timeline.Value = 4; Pump(120);
+                Check("timeline scrubbing selects the frame", frameNumber.Value == 4 && previewStatus.Text.Contains("frame 4"),
+                    "frame=" + frameNumber.Value + " status=" + previewStatus.Text);
+                loopBox.Checked = true;
+                timeline.Value = 6; Pump(120);
+                play.PerformClick();
+                bool wrapped = PumpUntil(() => frameNumber.Value == 0 && play.Text == "Pause", 3000);
+                play.PerformClick(); Pump(80);
+                Check("loop wraps from the last frame to the first", wrapped && frameNumber.Value < 7,
+                    "frame=" + frameNumber.Value + " text=" + play.Text);
+                loopBox.Checked = false;
+                timeline.Value = 6; Pump(120);
+                play.PerformClick();
+                bool stopped = PumpUntil(() => frameNumber.Value == 7 && play.Text == "Play", 3000);
+                Check("loop off stops playback at the last frame", stopped, "frame=" + frameNumber.Value + " text=" + play.Text);
+                loopBox.Checked = true;
+                frameNumber.Value = 6;
+                PumpUntil(() => previewStatus.Text.Contains("frame 6"), 2000);
+            }
+
             // 150% display scaling simulation at Jay's 1350x850 window, like the app's own layout run.
             viewer.Size = new Size(1350, 850);
             Pump(200);
@@ -342,6 +391,46 @@ public static class DqixViewerFixProbe
             catch (Exception) { }
         }
         finally { CloseViewer(viewer); }
+    }
+
+    // ---- 1b. Animation model pairing --------------------------------------------------------
+
+    static void RunPairing(string root)
+    {
+        string baseDir = Path.Combine(root, "pair");
+        string clip = Path.Combine(baseDir, "renamed", "unit.nsbca");
+        string reason;
+        string found = DqixAnimationFramePreview.FindVerifiedModel(clip, out reason);
+        Check("verified pairing finds a compatible model with a different file name",
+            found != null && Path.GetFileName(found) == "unrelated-model.nsbmd" && reason.Contains("verified"),
+            "found=" + (found ?? "null") + " reason=" + reason);
+        DqixAnimationFramePreview preview = DqixAnimationFramePreview.Render(clip, 0, 240, 180);
+        Check("verified pairing renders the posed model",
+            preview.Mode == "posed-model" && preview.Pairing != null && preview.Pairing.StartsWith("verified") && preview.Image != null,
+            "mode=" + preview.Mode + " pairing=" + preview.Pairing);
+        if (preview.Image != null) preview.Image.Dispose();
+        string description = DqixAnimationFramePreview.DescribePairing(clip);
+        Check("pairing description names the verified model", description.Contains("verified unrelated-model.nsbmd"), description);
+
+        string ambiguousClip = Path.Combine(baseDir, "ambiguous", "unit.nsbca");
+        string ambiguous = DqixAnimationFramePreview.FindVerifiedModel(ambiguousClip, out reason);
+        Check("two compatible models are refused as ambiguous", ambiguous == null && reason.Contains("ambiguous"),
+            "found=" + (ambiguous ?? "null") + " reason=" + reason);
+        DqixAnimationFramePreview ambiguousPreview = DqixAnimationFramePreview.Render(ambiguousClip, 0, 240, 180);
+        Check("ambiguous pairing falls back to the channel graph, not model playback",
+            ambiguousPreview.Mode == "channel-graph" && ambiguousPreview.Pairing != null && ambiguousPreview.Pairing.Contains("ambiguous"),
+            "mode=" + ambiguousPreview.Mode + " pairing=" + ambiguousPreview.Pairing);
+        if (ambiguousPreview.Image != null) ambiguousPreview.Image.Dispose();
+
+        string noneClip = Path.Combine(baseDir, "none", "unit.nsbca");
+        string none = DqixAnimationFramePreview.FindVerifiedModel(noneClip, out reason);
+        Check("a clip with no sibling model is not paired", none == null && reason.Contains("no sibling"),
+            "found=" + (none ?? "null") + " reason=" + reason);
+
+        string badClip = Path.Combine(baseDir, "incompatible", "unit.nsbca");
+        string bad = DqixAnimationFramePreview.FindVerifiedModel(badClip, out reason);
+        Check("an unreadable sibling model is rejected, not paired", bad == null && reason.Contains("no verified compatible"),
+            "found=" + (bad ?? "null") + " reason=" + reason);
     }
 
     // ---- 2. Cell animation playback ---------------------------------------------------------

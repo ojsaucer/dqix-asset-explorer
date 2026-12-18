@@ -467,6 +467,22 @@ try {
     $exportInfo = (Get-WavParts ([IO.File]::ReadAllBytes($panelFullPath))).Info
     if ($exportInfo -notmatch 'Full sequence' -or $exportInfo -notmatch 'nothing truncated' -or $exportInfo -notmatch 'Export ceiling') { throw "the exported WAV does not state its own length and limit: $exportInfo" }
     Write-Output 'PASS: Each sequence WAV states in its own bytes what it is and which limit applied'
+    if ($live.SequenceInfoText -notmatch 'bank 1' -or $live.SequenceInfoText -notmatch ' s$') { throw "sequence info after export: $($live.SequenceInfoText)" }
+    $measured = $live.MeasureSelectedSequenceDurationNow()
+    if ($measured -le 0 -or $live.SequenceInfoText -notmatch ' - \d+\.\d s$') { throw "measured duration $measured ms, info: $($live.SequenceInfoText)" }
+    $live.SelectSequences(@(0, 1))
+    if ($live.SelectedSequenceIndices.Length -ne 2) { throw "multi-select kept $($live.SelectedSequenceIndices.Length) row(s)" }
+    $batchDir = Join-Path $dir 'batch'
+    $batchSummary = $live.ExportSelectedSequencesWavTo($batchDir)
+    $batchFiles = @(Get-ChildItem -LiteralPath $batchDir -Filter '*.wav')
+    if ($batchFiles.Count -ne 2 -or $batchSummary -notmatch 'wrote 2 of 2') { throw "batch export: $batchSummary files=$($batchFiles.Count)" }
+    foreach ($file in $batchFiles) { if ($file.Length -le 44) { throw "batch file $($file.Name) has no samples" } }
+    $batchRefused = $null
+    try { [void]$live.ExportSelectedSequencesWavTo($batchDir) } catch { $batchRefused = $_.Exception.Message }
+    if ($null -eq $batchRefused) { throw 'batch export overwrote existing files' }
+    $audioReport = $live.AudioControlReport()
+    if (@([DqixAudioBrowser]::MissingAudioControls($audioReport)).Count -ne 0) { throw "audio control report is missing controls: $audioReport" }
+    Write-Output 'PASS: The panel shows sequence names and duration, measures duration, and batch-exports selected sequences'
     $live.CancelAudioWork()
     if ($live.WorkRunning) { throw 'cancel left a render running' }
     $live.Dispose()

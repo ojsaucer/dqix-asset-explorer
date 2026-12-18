@@ -1193,6 +1193,33 @@ public sealed class DqixGameFont
         }
         return image;
     }
+    // Every glyph in one grid, black ink on white with a one-pixel cell border. Display only:
+    // occupancy, not game colours. The atlas is the whole sheet, not a text sample.
+    public Bitmap RenderAtlas(int columns)
+    {
+        if (glyphs.Count == 0) return null;
+        if (columns < 1) columns = 1;
+        int cellWidth = 1, cellHeight = CellHeight + 2;
+        foreach (DqixGameFontGlyph glyph in glyphs) if (glyph.Width > cellWidth) cellWidth = glyph.Width;
+        cellWidth += 2;
+        int rows = (glyphs.Count + columns - 1) / columns;
+        Bitmap image = new Bitmap(columns * cellWidth, rows * cellHeight, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (Graphics g = Graphics.FromImage(image))
+        using (Pen grid = new Pen(Color.FromArgb(210, 210, 210)))
+        {
+            g.Clear(Color.White);
+            for (int i = 0; i < glyphs.Count; i++)
+            {
+                int cx = (i % columns) * cellWidth, cy = (i / columns) * cellHeight;
+                g.DrawRectangle(grid, cx, cy, cellWidth - 1, cellHeight - 1);
+                DqixGameFontGlyph glyph = glyphs[i];
+                for (int y = 0; y < glyph.Height; y++)
+                    for (int x = 0; x < glyph.Width; x++)
+                        if (glyph.Pixels[y * glyph.Width + x]) image.SetPixel(cx + 1 + x, cy + 1 + y, Color.Black);
+            }
+        }
+        return image;
+    }
     // Everything under here writes only to a fresh subfolder of an existing local parent. The exact fi
     // and fd bytes are the "original form" export; the PNGs are the standard-format export.
     string NewFolder(string parent, string prefix)

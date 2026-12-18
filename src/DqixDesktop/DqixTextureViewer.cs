@@ -10537,6 +10537,7 @@ public sealed class DqixTextBrowser : UserControl
     private readonly ComboBox order = new ComboBox();
     private readonly Button cancelLoad = new Button();
     private readonly Label status = new Label();
+    private readonly TextBox recordDetail = new TextBox();
     private readonly List<Row> allRows = new List<Row>();
     private readonly List<Row> MenuOrderRows = new List<Row>();
     private readonly List<Row> blobRows = new List<Row>();
@@ -10548,10 +10549,11 @@ public sealed class DqixTextBrowser : UserControl
     public DqixTextBrowser()
     {
         Name = "TextBrowser"; Dock = DockStyle.Fill; BackColor = Color.FromArgb(31, 33, 40);
-        TableLayoutPanel layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(12) };
+        TableLayoutPanel layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new Padding(12) };
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 30));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 70));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 90));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.Controls.Add(new Label { Text = "Text", AutoSize = true, Font = new Font(Font, FontStyle.Bold), ForeColor = Color.White }, 0, 0);
@@ -10559,6 +10561,10 @@ public sealed class DqixTextBrowser : UserControl
         layout.Controls.Add(tables, 0, 1);
         records.Dock = DockStyle.Fill; records.Name = "TextRecords";
         layout.Controls.Add(records, 0, 2);
+        recordDetail.Name = "TextRecordDetail"; recordDetail.Dock = DockStyle.Fill; recordDetail.Multiline = true; recordDetail.ReadOnly = true;
+        recordDetail.ScrollBars = ScrollBars.Vertical; recordDetail.WordWrap = true; recordDetail.Font = new Font("Consolas", 9f); recordDetail.BackColor = Color.White;
+        recordDetail.Text = "Select a record to read it.";
+        layout.Controls.Add(recordDetail, 0, 3);
         FlowLayoutPanel actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         Label searchLabel = new Label { Text = "Search", AutoSize = true, ForeColor = Color.White, Margin = new Padding(0, 6, 4, 0) };
         search.Name = "TextSearch"; search.Width = 260; search.TextChanged += delegate { ApplySearch(); };
@@ -10594,9 +10600,9 @@ public sealed class DqixTextBrowser : UserControl
         fieldInfo.Text = "Select a record to read its fields.";
         actions.Controls.Add(fieldInfo);
         records.SelectedIndexChanged += delegate { UpdateFieldInfo(); };
-        layout.Controls.Add(actions, 0, 3);
+        layout.Controls.Add(actions, 0, 4);
         status.Text = "Text: no prepared workspace attached."; status.AutoSize = true; status.Name = "TextStatus"; status.ForeColor = Color.White;
-        layout.Controls.Add(status, 0, 4);
+        layout.Controls.Add(status, 0, 5);
         Controls.Add(layout);
     }
 
@@ -10881,19 +10887,34 @@ public sealed class DqixTextBrowser : UserControl
     void UpdateFieldInfo()
     {
         Row row = records.SelectedItem as Row;
-        if (row == null) { fieldInfo.Text = "Select a record to read its fields."; return; }
+        if (row == null)
+        {
+            fieldInfo.Text = "Select a record to read its fields.";
+            recordDetail.Text = "Select a record to read it.";
+            return;
+        }
         fieldInfo.Text = "table " + (row.TableName ?? "(none)") + " | string " + row.StringIndex.ToString() + " of " + row.RecordCount.ToString()
             + " | record " + (row.Instruction >= 0 ? row.Instruction.ToString() : "(none)")
             + " opcode " + (row.Opcode >= 0 ? "0x" + row.Opcode.ToString("X4") : "(none)")
             + " parameter " + row.Parameter.ToString() + " | byte " + row.ByteOffset.ToString()
             + " | evidence " + (row.Evidence ?? "(none)");
+        recordDetail.Text = "Table: " + (row.TableName ?? "(none)") + Environment.NewLine
+            + "String: " + row.StringIndex + " of " + row.RecordCount + Environment.NewLine
+            + "Record: " + (row.Instruction >= 0 ? row.Instruction.ToString() : "(none)")
+            + " | opcode " + (row.Opcode >= 0 ? "0x" + row.Opcode.ToString("X4") : "(none)")
+            + " | parameter " + row.Parameter + " | byte offset " + row.ByteOffset + Environment.NewLine
+            + "Evidence: " + (row.Evidence ?? "(none)") + Environment.NewLine
+            + "Text:" + Environment.NewLine + (row.Text ?? String.Empty);
     }
+
+    public string RecordDetailText { get { return recordDetail.Text; } }
 
     // Every dialogue control the viewer offers, named so a headless run can prove the set.
     public string TextControlReport()
     {
         return "Search=" + (search != null) + " Sort=" + (sort != null) + " Filter=" + (filter != null) +
             " Language=" + (language != null) + " FieldInfo=" + (fieldInfo != null) +
+            " RecordDetail=" + (recordDetail != null) +
             " ExportTextJson=" + (Controls.Find("ExportTextTable", true).Length > 0) +
             " ExportCsv=" + (Controls.Find("ExportTextCsv", true).Length > 0) +
             " LanguageScope=one-per-table-file(no per-language split decoded yet)";
@@ -10901,7 +10922,7 @@ public sealed class DqixTextBrowser : UserControl
 
     public static readonly string[] RequiredTextControls = new string[]
     {
-        "Search=", "Sort=", "Filter=", "Language=", "FieldInfo=", "ExportTextJson=", "ExportCsv="
+        "Search=", "Sort=", "Filter=", "Language=", "FieldInfo=", "RecordDetail=", "ExportTextJson=", "ExportCsv="
     };
 
     public static List<string> MissingTextControls(string report)
@@ -11741,6 +11762,12 @@ public sealed class DqixPackagePanel : UserControl
         Name = "PackageMembers", Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, MultiSelect = false
     };
     private readonly Label status = new Label { Name = "PackageStatus", Dock = DockStyle.Top, AutoSize = true };
+    private readonly TextBox memberDetails = new TextBox
+    {
+        Name = "PackageMemberDetails", Dock = DockStyle.Bottom, Height = 110, Multiline = true, ReadOnly = true,
+        ScrollBars = ScrollBars.Vertical, WordWrap = false, Font = new Font("Consolas", 9f), BackColor = Color.White,
+        Text = "Select a member to inspect its path, sizes, offset and first bytes."
+    };
     private readonly Dictionary<string, DqixPackage> loaded = new Dictionary<string, DqixPackage>(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> kinds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -11753,6 +11780,7 @@ public sealed class DqixPackagePanel : UserControl
     public int PackageCount { get { return packages.Items.Count; } }
     public int MemberCount { get { return members.Items.Count; } }
     public string StatusText { get { return status.Text; } }
+    public string MemberDetailsText { get { return memberDetails.Text; } }
     public string SelectedPackageName
     {
         get
@@ -11789,7 +11817,8 @@ public sealed class DqixPackagePanel : UserControl
     {
         Dock = DockStyle.Fill; Name = "PackagePanel";
         root = packageRoot ?? String.Empty;
-        members.Columns.Add("Member", 300);
+        members.Columns.Add("Member", 280);
+        members.Columns.Add("Folder", 110);
         members.Columns.Add("Stored bytes", 100, HorizontalAlignment.Right);
         members.Columns.Add("Decoded bytes", 110, HorizontalAlignment.Right);
         members.Columns.Add("Compression / stamp", 120);
@@ -11823,9 +11852,13 @@ public sealed class DqixPackagePanel : UserControl
         };
         tools.Controls.Add(new Label { Text = "Package", AutoSize = true });
         tools.Controls.Add(packages); tools.Controls.Add(openMember); tools.Controls.Add(extractMember); tools.Controls.Add(original); tools.Controls.Add(parts);
-        Controls.Add(members); Controls.Add(status); Controls.Add(tools);
+        Controls.Add(members); Controls.Add(memberDetails); Controls.Add(status); Controls.Add(tools);
         packages.SelectedIndexChanged += delegate { Run(ShowSelected); };
-        members.SelectedIndexChanged += delegate { chosenMember = members.SelectedIndices.Count > 0 ? members.SelectedIndices[0] : -1; };
+        members.SelectedIndexChanged += delegate
+        {
+            chosenMember = members.SelectedIndices.Count > 0 ? members.SelectedIndices[0] : -1;
+            UpdateMemberDetails();
+        };
         Scan();
     }
 
@@ -11998,6 +12031,7 @@ public sealed class DqixPackagePanel : UserControl
             foreach (DqixGpcVerifier.Member member in package.Members)
             {
                 ListViewItem row = new ListViewItem(member.Name);
+                row.SubItems.Add(FolderOf(member.Name));
                 row.SubItems.Add(member.StoredLength.ToString(CultureInfo.InvariantCulture));
                 row.SubItems.Add(member.Data.Length.ToString(CultureInfo.InvariantCulture));
                 row.SubItems.Add(member.CompressionType < 0 ? "stored" : "type " + member.CompressionType);
@@ -12007,6 +12041,7 @@ public sealed class DqixPackagePanel : UserControl
             }
         }
         finally { members.EndUpdate(); }
+        memberDetails.Text = "Select a member to inspect its path, sizes, offset and first bytes.";
         status.Text = package.Describe();
     }
 
@@ -12020,6 +12055,7 @@ public sealed class DqixPackagePanel : UserControl
             foreach (DqixArchiveMember member in view.Members)
             {
                 ListViewItem row = new ListViewItem(DqixContainerView.MemberName(member));
+                row.SubItems.Add(FolderOf(DqixContainerView.MemberName(member)));
                 row.SubItems.Add(member.Length.ToString(CultureInfo.InvariantCulture));
                 row.SubItems.Add((member.Data == null ? 0 : member.Data.Length).ToString(CultureInfo.InvariantCulture));
                 string stamp = String.IsNullOrEmpty(member.Signature) ? "stored" : member.Signature;
@@ -12029,10 +12065,56 @@ public sealed class DqixPackagePanel : UserControl
                 members.Items.Add(row);
             }
         }
-        finally { members.EndUpdate(); }
+                finally { members.EndUpdate(); }
+        memberDetails.Text = "Select a member to inspect its path, sizes, offset and first bytes.";
         status.Text = view.Describe();
     }
-
+    static string FolderOf(string name)
+    {
+        if (String.IsNullOrEmpty(name)) return "(root)";
+        int slash = name.LastIndexOfAny(new char[] { '/', '\\' });
+        return slash <= 0 ? "(root)" : name.Substring(0, slash);
+    }
+    static string HexPreview(byte[] data, int count)
+    {
+        if (data == null || data.Length == 0) return "(no decoded bytes)";
+        int take = Math.Min(count, data.Length);
+        StringBuilder text = new StringBuilder(take * 3);
+        for (int i = 0; i < take; i++) { if (i > 0) text.Append(' '); text.Append(data[i].ToString("x2")); }
+        if (data.Length > take) text.Append(" ...");
+        return text.ToString();
+    }
+    void UpdateMemberDetails()
+    {
+        int index = SelectedMemberIndex();
+        if (index < 0 || index >= members.Items.Count)
+        {
+            memberDetails.Text = "Select a member to inspect its path, sizes, offset and first bytes.";
+            return;
+        }
+        object tag = members.Items[index].Tag;
+        DqixArchiveMember archive = tag as DqixArchiveMember;
+        if (archive != null)
+        {
+            memberDetails.Text = "Path: " + DqixContainerView.MemberName(archive) + Environment.NewLine
+                + "Folder: " + FolderOf(DqixContainerView.MemberName(archive)) + " | member #" + archive.Index + " of " + members.Items.Count + Environment.NewLine
+                + "Stored: " + archive.Length + " byte(s) at offset " + archive.Offset + " | decoded: " + (archive.Data == null ? 0 : archive.Data.Length) + " byte(s)" + Environment.NewLine
+                + "Compression / stamp: " + (String.IsNullOrEmpty(archive.Signature) ? "stored" : archive.Signature) + (archive.Decoded ? " (LZ10 decoded)" : "") + Environment.NewLine
+                + "First bytes: " + HexPreview(archive.Data, 32);
+            return;
+        }
+        DqixGpcVerifier.Member gpc = tag as DqixGpcVerifier.Member;
+        if (gpc != null)
+        {
+            memberDetails.Text = "Path: " + gpc.Name + Environment.NewLine
+                + "Folder: " + FolderOf(gpc.Name) + " | member #" + index + " of " + members.Items.Count + Environment.NewLine
+                + "Stored: " + gpc.StoredLength + " byte(s) at offset " + gpc.Offset + " | decoded: " + (gpc.Data == null ? 0 : gpc.Data.Length) + " byte(s)" + Environment.NewLine
+                + "Compression / stamp: " + (gpc.CompressionType < 0 ? "stored" : "type " + gpc.CompressionType) + Environment.NewLine
+                + "First bytes: " + HexPreview(gpc.Data, 32);
+            return;
+        }
+        memberDetails.Text = "Member #" + index + ": " + members.Items[index].Text;
+    }
     public string OpenContainerBytes(string display, byte[] bytes, string sourceId)
     {
         DqixContainerView read = DqixContainerReader.Read(bytes, display, null);
@@ -12072,6 +12154,7 @@ public sealed class DqixPackagePanel : UserControl
                 members.SelectedIndices.Add(i);
                 members.Items[i].Selected = true;
                 chosenMember = i;
+                UpdateMemberDetails();
                 return;
             }
         }
@@ -12232,6 +12315,9 @@ public sealed class DqixGameFontPanel : UserControl
     private readonly Dictionary<string, DqixGameFont> banks = new Dictionary<string, DqixGameFont>(StringComparer.Ordinal);
     private readonly ComboBox bankBox = new ComboBox { Name = "GameFontBank", DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly TextBox input = new TextBox { Name = "GameFontText", Width = 360 };
+    private readonly TextBox lookup = new TextBox { Name = "GameFontLookup", Width = 90 };
+    private readonly Label lookupInfo = new Label { Name = "GameFontLookupInfo", AutoSize = true, Text = "Lookup a character or hex key." };
+    private readonly CheckBox atlasToggle = new CheckBox { Name = "GameFontAtlasToggle", Text = "Glyph atlas", AutoSize = true };
     private readonly Label status = new Label { Name = "GameFontStatus", Dock = DockStyle.Top, AutoSize = true };
     private readonly DqixPixelCanvas canvas = new DqixPixelCanvas { Dock = DockStyle.Fill, Name = "GameFontPicture", Zoom = 4 };
     private readonly Label unavailable = new Label { Dock = DockStyle.Fill, Name = "GameFontUnavailable", TextAlign = ContentAlignment.MiddleCenter, Padding = new Padding(24), Visible = false };
@@ -12246,6 +12332,9 @@ public sealed class DqixGameFontPanel : UserControl
     public DqixGameFont SelectedFont { get { return bankBox.SelectedItem == null ? null : banks[(string)bankBox.SelectedItem]; } }
     public Bitmap PreviewImage { get { return canvas.Image; } }
     public string PreviewText { get { return input.Text; } }
+    public string LookupText { get { return lookup.Text; } }
+    public string LookupInfoText { get { return lookupInfo.Text; } }
+    public bool AtlasVisible { get { return atlasToggle.Checked; } }
 
     public DqixGameFontPanel(string workspace)
     {
@@ -12271,6 +12360,10 @@ public sealed class DqixGameFontPanel : UserControl
         tools.Controls.Add(bankBox);
         tools.Controls.Add(new Label { Text = "Text", AutoSize = true });
         tools.Controls.Add(input);
+        tools.Controls.Add(new Label { Text = "Lookup", AutoSize = true });
+        tools.Controls.Add(lookup);
+        tools.Controls.Add(lookupInfo);
+        tools.Controls.Add(atlasToggle);
         Button original = new Button { Name = "ExportGameFontOriginal", Text = "Export original bytes...", AutoSize = true };
         original.Click += delegate
         {
@@ -12291,8 +12384,10 @@ public sealed class DqixGameFontPanel : UserControl
         };
         tools.Controls.Add(original); tools.Controls.Add(sheet);
         Controls.Add(canvas); Controls.Add(status); Controls.Add(tools);
-        bankBox.SelectedIndexChanged += delegate { RunDraw(); };
+        bankBox.SelectedIndexChanged += delegate { RunDraw(); UpdateLookup(); };
         input.TextChanged += delegate { RunDraw(); };
+        lookup.TextChanged += delegate { UpdateLookup(); };
+        atlasToggle.CheckedChanged += delegate { RunDraw(); };
         input.Text = "DRAGON QUEST IX";
         Run(Draw);
     }
@@ -12315,12 +12410,60 @@ public sealed class DqixGameFontPanel : UserControl
     {
         DqixGameFont font = SelectedFont;
         if (font == null) return;
+        if (atlasToggle.Checked)
+        {
+            canvas.SetImage(font.RenderAtlas(16));
+            status.Text = "Glyph atlas for " + font.Bank + ": " + font.GlyphCount + " glyph(s) in 16 columns, cell " + font.CellHeight
+                + " px tall, sheet " + font.SheetWidthBits + " bits wide; black ink on white is occupancy, not game colours.";
+            return;
+        }
         int skipped = font.SkippedBytes(input.Text);
         canvas.SetImage(font.RenderText(input.Text));
         status.Text = "Game font " + font.Bank + ": " + font.GlyphCount + " glyph(s), cell " + font.CellHeight + " px tall, sheet "
             + font.SheetWidthBits + " bits wide, " + font.AsciiGlyphCount + " ASCII glyph(s), " + font.TagGlyphCount + " tag glyph(s), "
             + font.KerningPairCount + " kerning pair(s); bitmap glyphs only, so the standard export is PNG, not TTF."
             + (skipped > 0 ? " " + skipped + " byte(s) of the text had no glyph." : " Every character in the text has a glyph.");
+    }
+
+    public void SetLookup(string query) { lookup.Text = query ?? String.Empty; }
+    public void SetAtlas(bool show) { atlasToggle.Checked = show; }
+    static int HexDigit(char c)
+    {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    }
+    public DqixGameFontGlyph LookupGlyph(string query)
+    {
+        DqixGameFont font = SelectedFont;
+        if (font == null || String.IsNullOrEmpty(query)) return null;
+        DqixGameFontGlyph glyph = font.Find(query);
+        if (glyph != null) return glyph;
+        string hex = query.Trim();
+        if (hex.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) hex = hex.Substring(2);
+        if (hex.Length >= 2 && hex.Length % 2 == 0)
+        {
+            byte[] bytes = new byte[hex.Length / 2];
+            bool ok = true;
+            for (int i = 0; i < bytes.Length; i++)
+            {
+                int hi = HexDigit(hex[i * 2]), lo = HexDigit(hex[i * 2 + 1]);
+                if (hi < 0 || lo < 0) { ok = false; break; }
+                bytes[i] = (byte)(hi * 16 + lo);
+            }
+            if (ok) return font.FindByKey(bytes);
+        }
+        return null;
+    }
+    void UpdateLookup()
+    {
+        string query = lookup.Text;
+        if (String.IsNullOrEmpty(query)) { lookupInfo.Text = "Lookup a character or hex key."; return; }
+        DqixGameFontGlyph glyph = LookupGlyph(query);
+        lookupInfo.Text = glyph == null ? "No glyph for \"" + query + "\"."
+            : "Glyph " + glyph.Index + ": key " + glyph.KeyHex + " \"" + glyph.Key + "\", " + glyph.Width + "x" + glyph.Height
+                + " at bit " + glyph.BitOffset + (glyph.IsAscii ? ", ASCII" : ", tag");
     }
 
     public string ExportOriginalTo(string parent)

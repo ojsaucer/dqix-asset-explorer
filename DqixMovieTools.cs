@@ -589,7 +589,18 @@ public sealed class DqixMoviePlayer : Control
     volatile bool ended;
     volatile Bitmap frame;
     volatile int frames;
+    volatile bool paused;
+    long shiftTicks;
+    double startSeconds;
+    string currentPath;
+    int totalFrames;
+    double durationSeconds;
     public int FramesShown { get { return frames; } }
+    public bool Paused { get { return paused; } }
+    public bool HasMovie { get { return !String.IsNullOrEmpty(currentPath); } }
+    public int TotalFrames { get { return totalFrames; } }
+    public double DurationSeconds { get { return durationSeconds; } }
+    public double PositionSeconds { get { return fps > 0 ? startSeconds + frames / (double)fps : startSeconds; } }
     public Bitmap CurrentFrame { get { return frame; } }
     int width, height;
     float fps;
@@ -661,6 +672,30 @@ public sealed class DqixMoviePlayer : Control
 
     public string Play(string moviePath)
     {
+        return PlayFrom(moviePath, 0);
+    }
+    public string Seek(double seconds)
+    {
+        if (String.IsNullOrEmpty(currentPath)) return "No movie is loaded.";
+        double total = durationSeconds;
+        if (seconds < 0) seconds = 0;
+        if (total > 0 && seconds > total) seconds = total;
+        return PlayFrom(currentPath, seconds);
+    }
+    public void Pause()
+    {
+        if (!Playing || paused) return;
+        paused = true;
+        StatusText = "Movie paused at " + PositionSeconds.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " s.";
+    }
+    public void Resume()
+    {
+        if (!paused) return;
+        paused = false;
+        StatusText = "Playing " + Path.GetFileName(currentPath ?? "") + " at " + fps.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " fps.";
+    }
+    string PlayFrom(string moviePath, double fromSeconds)
+    {
         Stop();
         string ffmpeg = DqixMovieTools.Locate();
         if (ffmpeg == null) { StatusText = DqixMovieTools.Requirement; return StatusText; }
@@ -672,7 +707,10 @@ public sealed class DqixMoviePlayer : Control
         }
         DqixModsMovie movie = DqixModsMovie.Read(File.ReadAllBytes(moviePath), moviePath);
         width = movie.Width; height = movie.Height; fps = movie.Fps <= 0 ? 12f : movie.Fps;
-        ProcessStartInfo info = new ProcessStartInfo(ffmpeg, "-v error -hide_banner -nostdin -i \"" + moviePath + "\" -vf \"" + DqixMovieTools.YcgcoToBt709 + "\" -f rawvideo -pix_fmt yuv420p -");
+        currentPath = moviePath; startSeconds = fromSeconds; totalFrames = movie.FrameCount;
+        durationSeconds = fps > 0 ? movie.FrameCount / (double)fps : 0;
+        string seekArgs = fromSeconds > 0 ? "-ss " + fromSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " " : "";
+        ProcessStartInfo info = new ProcessStartInfo(ffmpeg, "-v error -hide_banner -nostdin " + seekArgs + "-i \"" + moviePath + "\" -vf \"" + DqixMovieTools.YcgcoToBt709 + "\" -f rawvideo -pix_fmt yuv420p -");
         info.UseShellExecute = false; info.CreateNoWindow = true; info.RedirectStandardOutput = true; info.RedirectStandardError = true;
         process = Process.Start(info);
         DqixMovieTools.Own(process);
@@ -680,7 +718,7 @@ public sealed class DqixMoviePlayer : Control
         // during a read cannot turn into a null reference inside a background thread.
         Process child = process;
         string source = probe.Source;
-        stopped = false; ended = false; frames = 0;
+        stopped = false; ended = false; frames = 0; paused = false; shiftTicks = 0;
         int frameBytes = width * height * 3 / 2;
         Thread thread = new Thread(delegate()
         {
@@ -701,14 +739,21 @@ public sealed class DqixMoviePlayer : Control
                         read += step;
                     }
                     if (clock == null) clock = System.Diagnostics.Stopwatch.StartNew();
+                    if (paused)
+                    {
+                        long pauseBegan = clock.ElapsedTicks;
+                        while (!stopped && paused) Thread.Sleep(10);
+                        if (stopped) return;
+                        shiftTicks += clock.ElapsedTicks - pauseBegan;
+                    }
                     // Hold this frame until its slot at the file's own rate. The wait stops when the
                     // pipe is behind, and the last few milliseconds spin because Sleep rounds up to
-                    // the system timer.
+                    // the system timer. A pause shifts the clock so the frame after resume keeps its slot.
                     long due = (long)(frames * (double)System.Diagnostics.Stopwatch.Frequency / fps);
                     long margin = System.Diagnostics.Stopwatch.Frequency / 64;
                     long ahead;
-                    while (!stopped && (ahead = due - clock.ElapsedTicks) > margin) Thread.Sleep(2);
-                    while (!stopped && clock.ElapsedTicks < due) Thread.SpinWait(50);
+                    while (!stopped && (ahead = due - (clock.ElapsedTicks - shiftTicks)) > margin) Thread.Sleep(2);
+                    while (!stopped && (clock.ElapsedTicks - shiftTicks) < due) Thread.SpinWait(50);
                     if (stopped) return;
                     Bitmap next = Convert(buffer, width, height);
                     // The picture the window is drawing stays alive until the window has finished with
@@ -753,7 +798,9 @@ public sealed class DqixMoviePlayer : Control
         // Round up, so the repaint timer never fires faster than the movie frame rate.
         timer.Interval = Math.Max(10, (int)Math.Ceiling(FrameDelayFor(fps)));
         timer.Start();
-        StatusText = "Playing " + Path.GetFileName(moviePath) + " at " + fps.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " fps with " + source + ".";
+        StatusText = "Playing " + Path.GetFileName(moviePath)
+            + (fromSeconds > 0 ? " from " + fromSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " s" : "")
+            + " at " + fps.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " fps with " + source + ".";
         // A binary that starts but writes no frames must say so, and name itself.
         Thread watch = new Thread(delegate()
         {
@@ -778,6 +825,7 @@ public sealed class DqixMoviePlayer : Control
     public void Stop()
     {
         stopped = true;
+        paused = false;
         timer.Stop();
         Process active = process;
         process = null;

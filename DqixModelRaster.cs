@@ -45,10 +45,19 @@ public sealed class DqixModelRasterOptions
     // Draws triangle edges instead of filled triangles. Texture work is skipped, so the result is
     // geometry only, as the control says.
     public bool Wireframe;
+    // Index into the parts list passed to Render (before the alpha sort) to highlight, or -1.
+    public int HighlightPart = -1;
+    public int HighlightR = 255, HighlightG = 230, HighlightB = 90;
+    // Second fill light for the Lighting mode. Default 0 keeps the original unlit look unchanged.
+    public Vector3D FillDirection = new Vector3D(1, 2, 3);
+    public double Fill = 0.25;
     // Line pairs drawn over the finished frame in view space. The browser supplies the rest-pose
     // skeleton; nothing here invents a joint position.
     public List<Point3D[]> OverlayLines = new List<Point3D[]>();
     public int OverlayR = 255, OverlayG = 220, OverlayB = 90;
+    // Bounding-box edges, drawn after the skeleton overlay in their own colour.
+    public List<Point3D[]> BoundsLines = new List<Point3D[]>();
+    public int BoundsR = 90, BoundsG = 200, BoundsB = 255;
 }
 
 // Orbit camera with the exact parameterisation used by the retained WPF presenter, so camera
@@ -208,9 +217,15 @@ public static class DqixModelRasterizer
         double near = camera.Near;
 
         int submitted = 0;
-        foreach (var part in parts.OrderBy(delegate(DqixModelPart p) { return p.HasAlpha; }))
+        var ordered = new List<KeyValuePair<int, DqixModelPart>>();
+        for (int index = 0; index < parts.Count; index++) if (parts[index] != null && !parts[index].HasAlpha) ordered.Add(new KeyValuePair<int, DqixModelPart>(index, parts[index]));
+        for (int index = 0; index < parts.Count; index++) if (parts[index] != null && parts[index].HasAlpha) ordered.Add(new KeyValuePair<int, DqixModelPart>(index, parts[index]));
+        foreach (var entry in ordered)
         {
+            int partIndex = entry.Key;
+            DqixModelPart part = entry.Value;
             if (part == null || part.Indices == null || part.Positions == null) continue;
+            bool highlight = options.HighlightPart >= 0 && partIndex == options.HighlightPart;
             DqixModelTexture texture = null;
             bool textured = options.DrawTextured && part.HasTextureCoordinates && part.TexturePath != null;
             if (textured) texture = textures(part);
@@ -232,9 +247,9 @@ public static class DqixModelRasterizer
                 var clipped = ClipNear(new[] { a, b, c }, near);
                 if (options.Wireframe)
                 {
-                    int wr = part.HasFlatColor ? ClampByte(part.FlatR) : 200;
-                    int wg = part.HasFlatColor ? ClampByte(part.FlatG) : 200;
-                    int wb = part.HasFlatColor ? ClampByte(part.FlatB) : 200;
+                    int wr = highlight ? options.HighlightR : (part.HasFlatColor ? ClampByte(part.FlatR) : 200);
+                    int wg = highlight ? options.HighlightG : (part.HasFlatColor ? ClampByte(part.FlatG) : 200);
+                    int wb = highlight ? options.HighlightB : (part.HasFlatColor ? ClampByte(part.FlatB) : 200);
                     for (int k = 0; k < clipped.Count; k++)
                         Segment(frame, Project(clipped[k], tanHalf, aspect, frame.Width, frame.Height),
                             Project(clipped[(k + 1) % clipped.Count], tanHalf, aspect, frame.Width, frame.Height), wr, wg, wb);
@@ -245,7 +260,13 @@ public static class DqixModelRasterizer
                         Project(clipped[k - 1], tanHalf, aspect, frame.Width, frame.Height),
                         Project(clipped[k], tanHalf, aspect, frame.Width, frame.Height),
                         texture, shade, opaque, options.Sampling == DqixModelSampling.Bilinear, token,
-                         part.HasFlatColor, part.FlatR, part.FlatG, part.FlatB, part);
+                         part.HasFlatColor, part.FlatR, part.FlatG, part.FlatB, part,
+                         highlight, options.HighlightR, options.HighlightG, options.HighlightB);
+                if (highlight)
+                    for (int k = 0; k < clipped.Count; k++)
+                        Segment(frame, Project(clipped[k], tanHalf, aspect, frame.Width, frame.Height),
+                            Project(clipped[(k + 1) % clipped.Count], tanHalf, aspect, frame.Width, frame.Height),
+                            options.HighlightR, options.HighlightG, options.HighlightB);
             }
         }
         // Overlay lines last, so a skeleton is never hidden by a triangle it belongs to. The depth test
@@ -261,6 +282,19 @@ public static class DqixModelRasterizer
                 Segment(frame, Project(start, tanHalf, aspect, frame.Width, frame.Height),
                     Project(end, tanHalf, aspect, frame.Width, frame.Height),
                     options.OverlayR, options.OverlayG, options.OverlayB);
+            }
+        }
+        if (options.BoundsLines != null && options.BoundsLines.Count > 0)
+        {
+            foreach (Point3D[] pair in options.BoundsLines)
+            {
+                if (pair == null || pair.Length < 2 || pair[0] == null || pair[1] == null) continue;
+                ViewVertex start = View(pair[0], default(WpfPoint), eye, right, up, forward);
+                ViewVertex end = View(pair[1], default(WpfPoint), eye, right, up, forward);
+                if (start.Z < near || end.Z < near) continue;
+                Segment(frame, Project(start, tanHalf, aspect, frame.Width, frame.Height),
+                    Project(end, tanHalf, aspect, frame.Width, frame.Height),
+                    options.BoundsR, options.BoundsG, options.BoundsB);
             }
         }
         return submitted;
@@ -355,7 +389,16 @@ public static class DqixModelRasterizer
         double nd = Vector3D.DotProduct(n, light);
         if (options.TwoSided && nd < 0) nd = -nd;
         if (nd < 0) nd = 0;
-        return Math.Min(1.0, options.Ambient + nd);
+        double fill = 0;
+        if (options.Fill > 0 && options.FillDirection.LengthSquared > 1e-18)
+        {
+            Vector3D fillLight = options.FillDirection;
+            fillLight.Normalize();
+            double fd = Vector3D.DotProduct(n, fillLight);
+            if (options.TwoSided && fd < 0) fd = -fd;
+            if (fd > 0) fill = fd * options.Fill;
+        }
+        return Math.Min(1.0, options.Ambient + nd + fill);
     }
 
     static List<ViewVertex> ClipNear(ViewVertex[] polygon, double near)
@@ -378,7 +421,8 @@ public static class DqixModelRasterizer
 
     static void Raster(DqixModelFrame frame, ScreenVertex v0, ScreenVertex v1, ScreenVertex v2,
         DqixModelTexture texture, double shade, bool writeDepth, bool bilinear, CancellationToken token,
-        bool flatColor, int flatR, int flatG, int flatB, DqixModelPart material)
+        bool flatColor, int flatR, int flatG, int flatB, DqixModelPart material,
+        bool highlight, int highlightR, int highlightG, int highlightB)
     {
         double area = (v1.X - v0.X) * (v2.Y - v0.Y) - (v1.Y - v0.Y) * (v2.X - v0.X);
         if (Math.Abs(area) < 1e-12) return;
@@ -434,6 +478,10 @@ public static class DqixModelRasterizer
 
                 if (a <= 0) continue;
                 r = (int)(r * shade); g = (int)(g * shade); b = (int)(b * shade);
+                if (highlight)
+                {
+                    r = (r * 2 + highlightR) / 3; g = (g * 2 + highlightG) / 3; b = (b * 2 + highlightB) / 3;
+                }
                 if (material.ApplyMaterial) {
                     int specR = material.ApplyAmbient ? material.SpecularR : 0;
                     int specG = material.ApplyAmbient ? material.SpecularG : 0;
