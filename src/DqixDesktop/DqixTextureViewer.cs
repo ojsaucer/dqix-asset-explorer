@@ -1748,6 +1748,16 @@ public sealed class DqixTextureViewer : Form
     // as well as by the number the box shows.
     private readonly Button cellFramePrevious = new Button { Text = "Previous frame", Name = "CellFramePrevious", AccessibleName = "Previous cell frame", AutoSize = true, Enabled = false };
     private readonly Button cellFrameNext = new Button { Text = "Next frame", Name = "CellFrameNext", AccessibleName = "Next cell frame", AutoSize = true, Enabled = false };
+    private readonly Button cellPlay = new Button { Text = "Play", Name = "CellPlay", AccessibleName = "Play cell animation", AutoSize = true, Enabled = false };
+    private readonly Button cellSlower = new Button { Text = "Slower", Name = "CellSlower", AccessibleName = "Slower cell animation", AutoSize = true, Enabled = false };
+    private readonly Button cellFaster = new Button { Text = "Faster", Name = "CellFaster", AccessibleName = "Faster cell animation", AutoSize = true, Enabled = false };
+    private readonly Button cellNormal = new Button { Text = "Normal", Name = "CellNormal", AccessibleName = "Normal cell animation speed", AutoSize = true, Enabled = false };
+    private readonly Label cellSpeed = new Label { Name = "CellSpeed", AutoSize = true, Margin = new Padding(4, 8, 4, 4), Text = "1x" };
+    private readonly System.Windows.Forms.Timer cellAnimation = new System.Windows.Forms.Timer();
+    private readonly System.Diagnostics.Stopwatch cellClock = new System.Diagnostics.Stopwatch();
+    private double cellStepTicks;
+    private double cellLastRate = DqixPreviewTiming.SpriteInspectionTicksPerSecond;
+    private bool cellAnimationDisposed;
     private DqixNitroSequence cellSequence;
     private string cellRelative = "";
     private bool showingCellFrame;
@@ -1876,6 +1886,7 @@ public sealed class DqixTextureViewer : Form
     private Label filterSearchLabel;
     private Control categoryGroup, subcategoryGroup, sourceGroup;
     private readonly Label sectionHeading = new Label();
+    private readonly Button backToAllFiles = new Button { Text = "Back to All Files", AutoSize = true, Name = "BackToAllFiles", AccessibleName = "Back to All Files", Visible = false, Margin = new Padding(12, 3, 4, 3) };
     private readonly Button detailsToggle = new Button(), relatedSprite = new Button(), relatedModels = new Button();
     private SplitContainer browserSplit;
     private TabControl inspectorTabs;
@@ -1924,6 +1935,9 @@ public sealed class DqixTextureViewer : Form
         }
     }
     public string ActiveQuery { get { return search.Text; } }
+    public bool CanReturnToAllFiles { get { return backToAllFiles != null && backToAllFiles.Visible; } }
+    public bool IsCellPlaybackPlaying { get { return cellAnimation != null && !cellAnimationDisposed && cellAnimation.Enabled; } }
+    public int CellFrameIndex { get { return cellView == null ? -1 : cellView.FrameIndex; } }
     public DataGridView ActiveResultsGrid { get { return grid; } }
     public string InspectedAssetId { get { return currentAsset == null ? "" : currentAsset.Id; } }
     public int CurrentPage { get { return page; } }
@@ -1954,7 +1968,14 @@ public sealed class DqixTextureViewer : Form
         {
         int index = Array.IndexOf(SectionNames, section);
         if (index < 0) throw new ArgumentException("Unknown library section.", "section");
-        if (navigating || activeSection == index) return;
+        if (navigating || activeSection == index)
+        {
+            // All Files keeps activeSection 8 while a table or script inspector is open, so the
+            // All Files entry must still return to its page instead of doing nothing.
+            if (!navigating && index == 8 && inspectorTabs != null && inspectorTabs.SelectedTab != null
+                && inspectorTabs.SelectedTab.Name != "AllFilesTab") ReturnToAllFiles();
+            return;
+        }
         List<Control> layouts = new List<Control>();
         var clock = System.Diagnostics.Stopwatch.StartNew();
         SuspendTree(this, layouts);
@@ -6724,12 +6745,15 @@ public sealed class DqixTextureViewer : Form
         sprite.Controls.Add(cellBankLabel, 0, 2);
         sprite.Controls.Add(cellBank, 0, 3);
         // One frame of the chosen cell, step by step. Frame 0 is drawn when the bank loads.
-        FlowLayoutPanel cellFrameTools = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Name = "CellFrameTools", WrapContents = false };
+        FlowLayoutPanel cellFrameTools = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Name = "CellFrameTools", WrapContents = true };
         AddLabel(cellFrameTools, "Cell frame");
         cellFrameBox.Margin = new Padding(4, 6, 4, 4);
         cellFrameTools.Controls.Add(cellFrameBox);
         cellFrameTools.Controls.Add(cellFramePrevious);
         cellFrameTools.Controls.Add(cellFrameNext);
+        cellFrameTools.Controls.Add(cellPlay);
+        foreach (Button button in new Button[] { cellSlower, cellFaster, cellNormal }) cellFrameTools.Controls.Add(button);
+        cellFrameTools.Controls.Add(cellSpeed);
         sprite.Controls.Add(cellFrameTools, 0, 4);
         sprite.Controls.Add(spriteSurface, 0, 5); spriteCanvas.Dock = DockStyle.Fill;
         FlowLayoutPanel spriteTools = ZoomTools(spriteCanvas, out spriteZoomBox); AddLabel(spriteTools, "Animation");
@@ -6743,6 +6767,11 @@ public sealed class DqixTextureViewer : Form
         cellFrameBox.ValueChanged += delegate { ShowCellFrame((int)cellFrameBox.Value); };
         cellFramePrevious.Click += delegate { ShowCellFrame((int)cellFrameBox.Value - 1); };
         cellFrameNext.Click += delegate { ShowCellFrame((int)cellFrameBox.Value + 1); };
+        cellPlay.Click += delegate { if (cellAnimation.Enabled) PauseCellPlayback(); else StartCellPlayback(); };
+        cellSlower.Click += delegate { speed.Value = Math.Max(speed.Minimum, speed.Value / 2); };
+        cellFaster.Click += delegate { speed.Value = Math.Min(speed.Maximum, speed.Value * 2); };
+        cellNormal.Click += delegate { speed.Value = (decimal)DqixPreviewTiming.SpriteInspectionTicksPerSecond; };
+        cellAnimation.Tick += delegate { Guard(AdvanceCellAnimation); };
         clip.Width = 160; clip.DropDownStyle = ComboBoxStyle.DropDownList; clip.Name = "Clip"; spriteTools.Controls.Add(clip);
         play.Text = "Play"; play.AutoSize = true; play.Enabled = false; play.Name = "PlayAnimation"; play.AccessibleName = "Play animation"; spriteTools.Controls.Add(play);
         slower.Text = "Slower"; faster.Text = "Faster"; normalSpeed.Text = "Normal";
@@ -7033,6 +7062,8 @@ public sealed class DqixTextureViewer : Form
         FlowLayoutPanel headingTools = new FlowLayoutPanel { Name = "InspectorHeading", Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4) };
         sectionHeading.AutoSize = true; sectionHeading.Text = "Textures - original images"; sectionHeading.Name = "SectionHeading";
         headingTools.Controls.Add(sectionHeading);
+        backToAllFiles.Click += delegate { Guard(ReturnToAllFiles); };
+        headingTools.Controls.Add(backToAllFiles);
         previewBackgroundLabel = new Label { Text = "2D background (preview only)", AutoSize = true, Margin = new Padding(12, 6, 3, 0) };
         // F-25: these preview controls belong to the preview page, so they scroll with its tools and
         // the inspector heading stays one line. Standing in a row above the pages, they wrapped to three
@@ -7131,6 +7162,8 @@ public sealed class DqixTextureViewer : Form
             // is banked at the old rate so the current step is neither extended
             // nor shortened by the switch.
             if (animation.Enabled) Guard(delegate { FreezeSpriteProgress(); ReanchorSpriteClock(); });
+            UpdateCellPlaybackControls();
+            if (cellAnimation.Enabled) Guard(delegate { FreezeCellProgress(); ReanchorCellClock(); });
         };
         animation.Tick += delegate { Guard(AdvanceAnimation); };
         export.Click += delegate { ChooseExportFolder(); };
@@ -8064,6 +8097,33 @@ public sealed class DqixTextureViewer : Form
         if (exportMenuButton != null)
             exportMenuButton.ToolTipText = tablePreview ? "Exports that apply to " + tablePreviewLabel.Replace("...", String.Empty) + "."
                 : activeSection <= 5 ? "Exports that apply to " + ActiveSection + "." : "No export applies to " + ActiveSection + ".";
+        if (backToAllFiles != null)
+        {
+            bool inAllFiles = activeSection == 8 && inspectorTabs != null && inspectorTabs.SelectedTab != null;
+            backToAllFiles.Visible = inAllFiles && inspectorTabs.SelectedTab.Name != "AllFilesTab";
+        }
+    }
+
+    // The clear way back from a table or script inspector to the All Files list. The page instance
+    // is never recreated, so its page, search, filters and selected row are kept exactly as left.
+    private void ReturnToAllFiles()
+    {
+        if (inspectorTabs == null) return;
+        TabPage allFilesTab = inspectorTabs.TabPages["AllFilesTab"];
+        if (allFilesTab == null) return;
+        if (inspectorTabs.SelectedTab != allFilesTab)
+        {
+            using (DqixViewerTrace.Begin("navigation.back-to-all-files"))
+                inspectorTabs.SelectedTab = allFilesTab;
+        }
+        if (AllFilesBrowser != null)
+        {
+            if (!AllFilesBrowser.IsHandleCreated) AllFilesBrowser.CreateControl();
+            AllFilesBrowser.EnsureLoaded();
+            status.Text = "All Files: " + AllFilesBrowser.CatalogSummary;
+            AllFilesBrowser.Focus();
+        }
+        UpdateShellPanelControls();
     }
 
     // One click back to the shipped layout: window size, both panes, the navigation and the display
@@ -8763,6 +8823,11 @@ public sealed class DqixTextureViewer : Form
     }
     private void UpdatePreviewPauseState()
     {
+        // The sprite tab is TabPages[1] (Preview, Sprite preview, Details); it has no Name, so
+        // compare the page itself rather than assuming a name string.
+        if (inspectorTabs != null && (inspectorTabs.SelectedTab == null ||
+            inspectorTabs.TabPages.Count < 2 || inspectorTabs.SelectedTab != inspectorTabs.TabPages[1]))
+            PauseCellPlayback();
         if (browserShell == null || inspectorTabs == null || inspectorTabs.TabPages.Count < 2) return;
         TabPage current = inspectorTabs.SelectedTab;
         if (current == inspectorTabs.TabPages[0] || current == inspectorTabs.TabPages[1]) browserShell.ResumePreviews();
@@ -9072,7 +9137,8 @@ public sealed class DqixTextureViewer : Form
         using (DqixViewerTrace.Begin("inspection.sprite"))
         {
         Pause(); spriteStepTicks = 0; int version = ++spriteVersion; document = null; currentSource = source;
-        if (cellView != null) cellView.Visible = false;
+        if (cellFrame != null) cellFrame.Visible = false;
+        if (cellView != null) { cellView.Visible = false; cellView.Clear(); }
         spriteCanvas.Visible = true;
         CancellationToken previewToken = BeginPreviewWork(true);
         spriteCanvas.SetImage(null); spriteCanvas.FixedCanvasSize = Size.Empty; clip.Items.Clear(); frame.Enabled = false; mapping.Text = ""; animationDetails.Text = ""; selectSpriteParts.Enabled = false; UpdatePlayback();
@@ -9146,6 +9212,9 @@ public sealed class DqixTextureViewer : Form
     private void ShowCellBank(string path)
     {
         if (String.IsNullOrEmpty(path)) return;
+        PauseCellPlayback();
+        cellSequence = null;
+        UpdateCellPlaybackControls();
         string root = library.ModelOptions == null ? null : library.ModelOptions.Workspace;
         if (String.IsNullOrEmpty(root)) { spriteStatus.Text = "No prepared workspace is attached."; return; }
         string trim = root.TrimEnd('\\');
@@ -9178,6 +9247,7 @@ public sealed class DqixTextureViewer : Form
                     // export action yet, so those buttons stay off and refuse a stale sprite.
                     exportCurrentSprite.Enabled = false; exportAnimatedSprite.Enabled = false;
                     // Frame 0 at load, as before. The box then offers every frame the sequence holds.
+                    PauseCellPlayback();
                     cellSequence = sequence;
                     cellRelative = relative;
                     showingCellFrame = true;
@@ -9196,6 +9266,7 @@ public sealed class DqixTextureViewer : Form
                     cellFrame.AccessibleDescription = cellView.Status;
                     cellFrameBox.AccessibleDescription = cellView.Status;
                     spriteStatus.Text = relative + ": " + cellView.Status;
+                    UpdateCellPlaybackControls();
                 });
             }
             catch (Exception error) { OnUi(delegate { if (!IsDisposed && !Disposing) spriteStatus.Text = "Cell preview unavailable: " + error.Message; }); }
@@ -9208,7 +9279,16 @@ public sealed class DqixTextureViewer : Form
     {
         if (showingCellFrame || cellSequence == null || cellView == null) return;
         if (index < 0 || index >= cellSequence.Frames.Count) return;
-        cellView.ShowFrame(cellSequence, index);
+        if (cellAnimation.Enabled) PauseCellPlayback();
+        cellStepTicks = 0;
+        ShowCellFrameCore(index);
+    }
+
+    private bool ShowCellFrameCore(int index)
+    {
+        if (cellSequence == null || cellView == null) return false;
+        if (index < 0 || index >= cellSequence.Frames.Count) return false;
+        bool shown = cellView.ShowFrame(cellSequence, index);
         // The box follows the buttons without asking for a second draw.
         if ((int)cellFrameBox.Value != index)
         {
@@ -9221,6 +9301,138 @@ public sealed class DqixTextureViewer : Form
         cellFramePrevious.Enabled = index > 0;
         cellFrameNext.Enabled = index < cellSequence.Frames.Count - 1;
         spriteStatus.Text = cellRelative + ": " + cellView.Status;
+        // Play/Pause and speed buttons do not change while a frame is drawn; Start, Pause and the
+        // speed box already refresh them. Avoid repeating those UI property writes on every tick.
+        return shown;
+    }
+
+    private void UpdateCellPlaybackControls()
+    {
+        bool canPlay = cellSequence != null && cellSequence.Valid && cellSequence.CellType == 1 && cellSequence.Frames.Count > 1 && cellView != null;
+        bool playing = cellAnimation != null && !cellAnimationDisposed && cellAnimation.Enabled;
+        // Only touch a control when its value really changes; reassigning accessibility and text
+        // properties fires layout and UI Automation work.
+        if (cellPlay.Enabled != canPlay) cellPlay.Enabled = canPlay;
+        string text = playing ? "Pause" : "Play";
+        if (cellPlay.Text != text) cellPlay.Text = text;
+        string accessible = playing ? "Pause cell animation" : "Play cell animation";
+        if (cellPlay.AccessibleName != accessible) cellPlay.AccessibleName = accessible;
+        string speedText = SpriteUserMultiplier().ToString("0.##") + "x";
+        if (cellSpeed.Text != speedText) cellSpeed.Text = speedText;
+        bool slowerEnabled = canPlay && speed.Value > speed.Minimum;
+        if (cellSlower.Enabled != slowerEnabled) cellSlower.Enabled = slowerEnabled;
+        bool fasterEnabled = canPlay && speed.Value < speed.Maximum;
+        if (cellFaster.Enabled != fasterEnabled) cellFaster.Enabled = fasterEnabled;
+        if (cellNormal.Enabled != canPlay) cellNormal.Enabled = canPlay;
+    }
+
+    private double CellEffectiveRate()
+    {
+        return SpriteEffectiveRate();
+    }
+
+    private void FreezeCellProgress()
+    {
+        if (cellClock.IsRunning)
+        {
+            double wallSeconds = cellClock.Elapsed.TotalSeconds;
+            cellClock.Stop();
+            if (wallSeconds > 0) cellStepTicks += wallSeconds * cellLastRate;
+            if (!(cellStepTicks >= 0)) cellStepTicks = 0;
+        }
+    }
+
+    private void ReanchorCellClock()
+    {
+        cellLastRate = CellEffectiveRate();
+        cellClock.Reset();
+        cellClock.Start();
+    }
+
+    private void PauseCellPlayback()
+    {
+        if (cellAnimation == null) return;
+        if (!cellAnimationDisposed) { try { cellAnimation.Stop(); } catch (ObjectDisposedException) { } }
+        FreezeCellProgress();
+        try { cellClock.Reset(); } catch (ObjectDisposedException) { }
+        if (cellPlay != null)
+        {
+            cellPlay.Text = "Play";
+            cellPlay.AccessibleName = "Play cell animation";
+        }
+    }
+
+    private void StartCellPlayback()
+    {
+        if (cellSequence == null || cellView == null || !cellSequence.Valid || cellSequence.CellType != 1 || cellSequence.Frames.Count < 2) return;
+        Guard(delegate
+        {
+            int index = cellView.FrameIndex;
+            bool loops = cellSequence.LoopMode == 2 || cellSequence.LoopMode == 4;
+            if (index < 0 || index >= cellSequence.Frames.Count) index = 0;
+            if (!loops && index >= cellSequence.Frames.Count - 1) index = 0;
+            ShowCellFrameCore(index);
+            cellStepTicks = 0;
+            ReanchorCellClock();
+            cellAnimation.Interval = DqixPreviewTiming.DisplayIntervalMilliseconds;
+            cellAnimation.Start();
+            UpdateCellPlaybackControls();
+        });
+    }
+
+    private void AdvanceCellAnimation()
+    {
+        if (cellSequence == null || cellView == null || !cellSequence.Valid || cellSequence.Frames.Count == 0)
+        {
+            PauseCellPlayback();
+            return;
+        }
+        int index = cellView.FrameIndex;
+        if (index < 0 || index >= cellSequence.Frames.Count)
+        {
+            ShowCellFrameCore(0);
+            cellStepTicks = 0;
+            ReanchorCellClock();
+            return;
+        }
+        if (cellClock.IsRunning)
+        {
+            double wallSeconds = cellClock.Elapsed.TotalSeconds;
+            cellClock.Reset(); cellClock.Start();
+            if (wallSeconds > 0) cellStepTicks += wallSeconds * cellLastRate;
+            cellLastRate = CellEffectiveRate();
+        }
+        else
+        {
+            ReanchorCellClock();
+            return;
+        }
+        bool advanced = false;
+        int guard = 0;
+        int bound = Math.Max(16, cellSequence.Frames.Count * 2 + 16);
+        uint duration = (uint)Math.Max(0, cellSequence.Frames[index].Duration);
+        while (DqixPreviewTiming.SpriteElapsedExceedsDuration(cellStepTicks, duration))
+        {
+            int next = index + 1;
+            if (next >= cellSequence.Frames.Count)
+            {
+                // Loop mode 1 and 3 stop at the last frame; 2 and 4 wrap, the same rule the
+                // cell view's own Step() documents.
+                if (cellSequence.LoopMode == 1 || cellSequence.LoopMode == 3)
+                {
+                    cellStepTicks = 0;
+                    PauseCellPlayback();
+                    return;
+                }
+                next = 0;
+            }
+            cellStepTicks -= ((double)duration + 1.0);
+            index = next;
+            advanced = true;
+            if (++guard > bound) { PauseCellPlayback(); return; }
+            duration = (uint)Math.Max(0, cellSequence.Frames[index].Duration);
+        }
+        if (advanced && !ShowCellFrameCore(index)) PauseCellPlayback();
     }
 
     private void RenderSpriteFrame(int index)
@@ -9318,7 +9530,7 @@ public sealed class DqixTextureViewer : Form
         spriteClock.Reset();
         spriteClock.Start();
     }
-    private void Pause() { FreezeSpriteProgress(); animation.Stop(); try { spriteClock.Stop(); } catch (ObjectDisposedException) { } play.Text = "Play"; }
+    private void Pause() { FreezeSpriteProgress(); animation.Stop(); try { spriteClock.Stop(); } catch (ObjectDisposedException) { } play.Text = "Play"; PauseCellPlayback(); }
     public string ExportCurrentSpritePng(string parent)
     {
         if (cellView != null && cellView.Visible)
@@ -9623,6 +9835,9 @@ public sealed class DqixTextureViewer : Form
             if (ModelBrowser != null) { ModelBrowser.Dispose(); ModelBrowser = null; }
             if (thumbnailCloseTimer != null) { thumbnailCloseTimer.Dispose(); thumbnailCloseTimer = null; }
             foreach (SectionState state in sectionStates) state.Dispose();
+            PauseCellPlayback();
+            if (cellView != null) cellView.Clear();
+            if (!cellAnimationDisposed) { try { cellAnimation.Dispose(); } catch (ObjectDisposedException) { } cellAnimationDisposed = true; }
             animation.Dispose(); debounce.Dispose(); taskPoll.Dispose();
             foreach (Bitmap bitmap in pageThumbnails) bitmap.Dispose();
             pageThumbnails.Clear();
