@@ -413,7 +413,58 @@ public static class DqixFolderPickerTest
     $viewer.Controls.Find('LoadSelection',$true)[0].PerformClick()
     Assert 'Malformed saved group shows an explicit error without clearing picks' ($viewer.LastError -and $viewer.Selection.Count -eq 8)
     Assert 'Malformed saved group preserves every previous selected ID' (@($book|Where-Object {!$viewer.Selection.Contains($_.Id)}).Count -eq 0)
-}finally{$viewer.Close();$viewer.Dispose();$library.Catalog.Dispose()}
+    Write-Host 'UI phase: zoom, checkerboard toggle and read-only palette inspection'
+    $nativeSurface=$viewer.Controls.Find('OriginalImagePreview',$true)[0]
+    $nativeTools=$viewer.Controls.Find('TextureZoomIn',$true)[0].Parent
+    $zoomIn=$nativeTools.Controls.Find('TextureZoomIn',$false)[0];$zoomOut=$nativeTools.Controls.Find('TextureZoomOut',$false)[0]
+    $zoomFit=$nativeTools.Controls.Find('TextureFit',$false)[0];$zoomOne=$nativeTools.Controls.Find('TextureOneToOne',$false)[0]
+    $zoomBox=$nativeTools.Controls.Find('TextureZoom',$false)[0]
+    $nativeSurface.Zoom=1
+    $zoomIn.PerformClick();$zoomIn.PerformClick()
+    Assert 'Zoom in doubles pixel-accurate display zoom and updates the zoom box' ($nativeSurface.Zoom -eq 4 -and [int]$zoomBox.SelectedItem -eq 4)
+    $zoomOut.PerformClick()
+    Assert 'Zoom out halves display zoom and updates the zoom box' ($nativeSurface.Zoom -eq 2 -and [int]$zoomBox.SelectedItem -eq 2)
+    $zoomOne.PerformClick()
+    Assert '1:1 returns the selected texture to true size' ($nativeSurface.Zoom -eq 1 -and [int]$zoomBox.SelectedItem -eq 1)
+    $zoomFit.PerformClick()
+    Assert 'Fit chooses the largest whole zoom that fits the preview pane' ($nativeSurface.Zoom -eq $nativeSurface.FitZoom() -and @(1,2,4,8) -contains $nativeSurface.Zoom)
+    $nativeSurface.Zoom=1
+    $checker=$viewer.Controls.Find('TransparencyCheckerboard',$true)[0]
+    Assert 'Transparency checkerboard toggle exists and defaults on' ($null -ne $checker -and $checker.Checked -and $viewer.PreviewAppearance.Background -eq [DqixPreviewBackground]::Checkerboard)
+    $checker.Checked=$false;[Windows.Forms.Application]::DoEvents()
+    Assert 'Turning the checkerboard off selects a neutral solid backdrop' (!$checker.Checked -and $viewer.PreviewAppearance.Background -eq [DqixPreviewBackground]::Gray)
+    $checker.Checked=$true;[Windows.Forms.Application]::DoEvents()
+    Assert 'Turning the checkerboard on restores the transparency checkerboard' ($checker.Checked -and $viewer.PreviewAppearance.Background -eq [DqixPreviewBackground]::Checkerboard)
+    Assert 'Texture control report lists the new read-only preview controls' (@([DqixTextureViewer]::MissingTextureControls($viewer.TextureControlReport())).Count -eq 0)
+    $paletteTab=$tabs.TabPages['PaletteTab'];$paletteGrid=$viewer.Controls.Find('PaletteGrid',$true)[0]
+    Assert 'Palette tab and read-only palette grid exist' ($null -ne $paletteTab -and $null -ne $paletteGrid -and $paletteGrid.ReadOnly -and !$paletteGrid.AllowUserToAddRows -and $paletteGrid.Columns['PaletteIndex'].ReadOnly -and $paletteGrid.Columns['PaletteHex'].ReadOnly)
+    foreach($kind in @('sprite-part','nitro-texture','native-tile-sheet')){
+        $found=$null;$tried=0
+        foreach($occ in $library.Occurrences){
+            if([DqixViewerLibrary]::Field($occ,'Kind') -ne $kind){continue}
+            $path=[DqixViewerLibrary]::Field($occ,'PalettePath')
+            if(!$path){continue}
+            $item=$library.ById[[DqixViewerLibrary]::Field($occ,'AssetId')]
+            if($null -eq $item){continue}
+            $tried++
+            try{$full=$library.FullPath($path)}catch{$full=$path}
+            $pal=[DqixTexturePaletteReader]::Read($full,[DqixViewerLibrary]::Field($occ,'Palette'),[DqixViewerLibrary]::Field($occ,'PaletteSource'),$kind,[DqixViewerLibrary]::Field($occ,'Layout'),[DqixViewerLibrary]::Field($occ,'Bindings'),[DqixViewerLibrary]::Field($occ,'SourcePath'),$item.Name)
+            if($pal.Available -and $pal.Entries.Count -gt 0 -and $pal.UsedCount -gt 0){$found=@{Item=$item;Palette=$pal;Occurrence=$occ;Path=$full};break}
+            if($tried -ge 40){break}
+        }
+        Assert "Real $kind texture palette is read from its recorded source palette" ($null -ne $found -and $found.Palette.Available -and $found.Palette.Entries.Count -gt 0 -and $found.Palette.UsedCount -gt 0)
+        $first=$found.Palette.Entries[0]
+        $r=($first.Rgb555 -band 31);$g=(($first.Rgb555 -shr 5) -band 31);$b=(($first.Rgb555 -shr 10) -band 31)
+        Assert "Real $kind palette colour expands RGB555 to exact RGB888" ($first.R -eq (($r -shl 3) -bor ($r -shr 2)) -and $first.G -eq (($g -shl 3) -bor ($g -shr 2)) -and $first.B -eq (($b -shl 3) -bor ($b -shr 2)) -and $first.Hex -eq (('{0:X2}{1:X2}{2:X2}' -f $first.R,$first.G,$first.B)))
+        $paletteFileHash=(Get-FileHash -LiteralPath $found.Path -Algorithm SHA256).Hash
+        $viewer.Inspect($found.Item)
+        Pump { $viewer.InspectorReady -and $viewer.InspectedAssetId -eq $found.Item.Id } "$kind palette selection"
+        $tabs.SelectedTab=$paletteTab;[Windows.Forms.Application]::DoEvents()
+        Assert "Palette tab shows the selected $kind texture palette entries" ($null -ne $viewer.CurrentPalette -and $viewer.CurrentPalette.Available -and $viewer.CurrentPalette.Entries.Count -eq $paletteGrid.Rows.Count -and $paletteGrid.Rows.Count -gt 0)
+        Assert "Palette grid row matches entry index, colour and used flag for $kind" ([string]$paletteGrid.Rows[0].Cells['PaletteIndex'].Value -eq [string]$viewer.CurrentPalette.Entries[0].Index -and [string]$paletteGrid.Rows[0].Cells['PaletteHex'].Value -eq ('#'+$viewer.CurrentPalette.Entries[0].Hex) -and [string]$paletteGrid.Rows[0].Cells['PaletteUsed'].Value -eq $(if($viewer.CurrentPalette.Entries[0].Used){'Yes'}else{'No'}) -and $null -ne $paletteGrid.Rows[0].Cells['PaletteSwatch'].Value)
+        Assert "Palette inspection never changes the $kind palette source file" ((Get-FileHash -LiteralPath $found.Path -Algorithm SHA256).Hash -eq $paletteFileHash)
+        $tabs.SelectedTab=$tabs.TabPages[0]
+    }}finally{$viewer.Close();$viewer.Dispose();$library.Catalog.Dispose()}
 foreach($name in $before.Keys){Assert "Native manifest preserved: $name" ((Get-FileHash -LiteralPath "$manifests\$name" -Algorithm SHA256).Hash -ceq $before[$name])}
 $checks|Export-Csv -LiteralPath "$run\assertions.csv" -NoTypeInformation -Encoding UTF8
 @{Status='passed';Assertions=$checks.Count;ArtifactDirectory=$run;Checkpoint=$CheckpointPath;FolderPickerTested=$true;NativePNGsChanged=$false}|

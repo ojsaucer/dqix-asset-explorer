@@ -177,6 +177,64 @@ try{
         Assert "$gridName Checkerboard choice restores original inherited thumbnail background" ($style.BackColor.IsEmpty -and $style.SelectionBackColor.IsEmpty)
     }
     Assert 'No visible viewer window or model renderer was opened' (!$viewer.Visible -and $null -eq $viewer.ModelBrowser)
+    # Zoom in/out, fit, checkerboard toggle and read-only palette inspection.
+    function ClickControl($Control){$Control.GetType().GetMethod('OnClick',[Reflection.BindingFlags]'Instance,NonPublic').Invoke($Control,@([EventArgs]::Empty))}
+    $nativeTools=@($native.Parent.Controls|Where-Object {$_.Controls.Find('TextureZoomIn',$false).Count -eq 1})[0]
+    $zoomIn=$nativeTools.Controls.Find('TextureZoomIn',$false)[0]
+    $zoomOut=$nativeTools.Controls.Find('TextureZoomOut',$false)[0]
+    $zoomFit=$nativeTools.Controls.Find('TextureFit',$false)[0]
+    $zoomOne=$nativeTools.Controls.Find('TextureOneToOne',$false)[0]
+    $zoomBox=$nativeTools.Controls.Find('TextureZoom',$false)[0]
+    $native.SetImage((MakeImage));$native.Size=[Drawing.Size]::new(64,48);$native.Zoom=1
+    ClickControl $zoomIn;ClickControl $zoomIn
+    Assert 'Zoom in doubles the display zoom and keeps the zoom box in step' ($native.Zoom -eq 4 -and [int]$zoomBox.SelectedItem -eq 4)
+    ClickControl $zoomIn;ClickControl $zoomIn;ClickControl $zoomIn
+    Assert 'Zoom in stops at the 8x whole-pixel limit' ($native.Zoom -eq 8)
+    ClickControl $zoomOut;ClickControl $zoomOut;ClickControl $zoomOut;ClickControl $zoomOut
+    Assert 'Zoom out halves the display zoom and stops at 1:1' ($native.Zoom -eq 1 -and [int]$zoomBox.SelectedItem -eq 1)
+    ClickControl $zoomOne;$native.Zoom=4;ClickControl $zoomOne
+    Assert '1:1 returns the preview to true size pixels' ($native.Zoom -eq 1 -and [int]$zoomBox.SelectedItem -eq 1)
+    ClickControl $zoomFit
+    Assert 'Fit chooses the largest whole zoom that fits the preview pane' ($native.Zoom -eq $native.FitZoom() -and $native.Zoom -eq 8)
+    $checker=$viewer.Controls.Find('TransparencyCheckerboard',$true)[0]
+    Assert 'Transparency checkerboard toggle exists and is on by default' ($null -ne $checker -and $checker.Checked -and $viewer.PreviewAppearance.Background -eq [DqixPreviewBackground]::Checkerboard)
+    $checker.Checked=$false
+    Assert 'Turning the checkerboard toggle off shows a neutral solid preview background' (!$checker.Checked -and $viewer.PreviewAppearance.Background -eq [DqixPreviewBackground]::Gray -and $dropdown.SelectedItem -eq 'Gray')
+    $checker.Checked=$true
+    Assert 'Turning the checkerboard toggle on restores the transparency checkerboard' ($checker.Checked -and $viewer.PreviewAppearance.Background -eq [DqixPreviewBackground]::Checkerboard -and $dropdown.SelectedItem -eq 'Checkerboard')
+    $dropdown.SelectedItem='White'
+    Assert 'A solid background choice unchecks the checkerboard toggle' (!$checker.Checked -and $viewer.PreviewAppearance.Background -eq [DqixPreviewBackground]::White)
+    $checker.Checked=$true
+    Assert 'Checking the toggle overrides a solid choice with the checkerboard' ($viewer.PreviewAppearance.Background -eq [DqixPreviewBackground]::Checkerboard -and $dropdown.SelectedItem -eq 'Checkerboard')
+    $report=$viewer.TextureControlReport()
+    Assert 'Texture control report lists zoom, checkerboard and read-only palette controls' (@([DqixTextureViewer]::MissingTextureControls($report)).Count -eq 0 -and $report.IndexOf('CheckerboardToggle=True') -ge 0)
+    # Synthetic PALT/BNCL palette + 4bpp CHAR tile sheet, bank 3.
+    $palt=New-Object byte[] 524
+    [Text.Encoding]::ASCII.GetBytes('PALT').CopyTo($palt,0)
+    $palt[8]=0;$palt[9]=2;$palt[10]=0;$palt[11]=0
+    function PutColor555($Bytes,[int]$Index,[int]$Value){$at=12+$Index*2;$Bytes[$at]=$Value -band 0xFF;$Bytes[$at+1]=($Value -shr 8) -band 0xFF}
+    PutColor555 $palt 48 0x001F;PutColor555 $palt 49 0x03E0;PutColor555 $palt 50 0x7C00;PutColor555 $palt 63 0x7FFF
+    [IO.File]::WriteAllBytes("$run\fixture\palette.bncl",$palt)
+    $tiles=New-Object byte[] 48
+    [Text.Encoding]::ASCII.GetBytes('CHAR').CopyTo($tiles,0)
+    $tiles[4]=1;$tiles[6]=1;$tiles[8]=1;$tiles[10]=0;$tiles[11]=0x7C;$tiles[12]=32
+    $tiles[16]=0x10;$tiles[17]=0x22
+    [IO.File]::WriteAllBytes("$run\fixture\tiles.bncg",$tiles)
+    $pal=[DqixTexturePaletteReader]::Read("$run\fixture\palette.bncl",'per-tile:screen-evidenced','fixture.bncl','native-tile-sheet','native 8x8; bits=4; linear=False','{"TileBanks":[3]}',"$run\fixture\tiles.bncg",'')
+    Assert 'PALT palette reader selects the referenced bank and expands RGB555 exactly' ($pal.Available -and $pal.Entries.Count -eq 16 -and $pal.Entries[0].Index -eq 48 -and $pal.Entries[0].Rgb555 -eq 0x001F -and $pal.Entries[0].R -eq 255 -and $pal.Entries[0].G -eq 0 -and $pal.Entries[0].B -eq 0 -and $pal.Entries[0].Hex -eq 'FF0000' -and $pal.Entries[1].Hex -eq '00FF00' -and $pal.Entries[2].Hex -eq '0000FF' -and $pal.Entries[15].Hex -eq 'FFFFFF')
+    Assert 'Palette entry usage follows the tile pixels and bank' ($pal.UsedCount -eq 3 -and $pal.Entries[0].Used -and $pal.Entries[1].Used -and $pal.Entries[2].Used -and !$pal.Entries[3].Used -and $pal.Entries[15].Used -eq $false)
+    Assert 'Palette summary names entries, used count and source encoding' ($pal.Describe() -match '16 entries, 3 used' -and $pal.Describe() -match 'Palette banks used: 3' -and $pal.Describe() -match 'RGB555')
+    # Synthetic 4bpp SPR with an embedded palette.
+    $spr=New-Object byte[] 88
+    $spr[0]=1;$spr[2]=3;$spr[4]=8;$spr[6]=8;$spr[8]=1
+    $spr[20]=0x10;$spr[21]=0x10
+    $spr[52]=16
+    $spr[56]=0x1F;$spr[58]=0xE0;$spr[59]=0x03
+    [IO.File]::WriteAllBytes("$run\fixture\palette.spr",$spr)
+    $spritePal=[DqixTexturePaletteReader]::Read("$run\fixture\palette.spr",'embedded','fixture.spr','sprite-part','row-major; frame=0; part=0; bits=4','','', '')
+    Assert 'SPR embedded palette is read with its 4bpp entry range and used indices' ($spritePal.Available -and $spritePal.Entries.Count -eq 16 -and $spritePal.Bits -eq 4 -and $spritePal.UsedCount -eq 2 -and $spritePal.Entries[0].Hex -eq 'FF0000' -and $spritePal.Entries[1].Hex -eq '00FF00' -and $spritePal.Note -match 'transparent key')
+    $missing=[DqixTexturePaletteReader]::Read("$run\fixture\none.nsbmd",'p','source','nitro-texture','','','','')
+    Assert 'A missing palette source gives a named read-only reason' (!$missing.Available -and $missing.Entries.Count -eq 0 -and $missing.Note -match 'missing' -and $missing.Describe() -match 'Palette unavailable')
     [ordered]@{Status='passed';Assertions=$checks.Count;VisibleOwnedUiRuns=0;Scope='Unshown fixture controls; actual canvas and thumbnail paint handlers; exact native/font exports';Checks=$checks.ToArray();Run=$run}|ConvertTo-Json -Depth 8|Set-Content "$run\summary.json" -Encoding UTF8
     "$($checks.Count) preview background assertions passed: $run"
 }catch{
