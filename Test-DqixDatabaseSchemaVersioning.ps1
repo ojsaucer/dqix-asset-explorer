@@ -246,6 +246,45 @@ try {
         Write-Host "SKIP: ws-a2 root not found at $WsA2Root"
     }
 
+    # H. Tampered journal paths: every journal path used by RollBack is containment-checked before
+    # any restore or delete. A field that escapes the scope must refuse the operation and leave
+    # both the outside target and the scope state unchanged.
+    $tamperSpecs = @(
+        [pscustomobject]@{ Name = 'tampered-pointer-name'; Field = 'PointerName'; Escape = '..\outside\prepared-workspace.json'; OutsideFile = 'prepared-workspace.json'; ManifestExisted = $false },
+        [pscustomobject]@{ Name = 'tampered-pointer-backup'; Field = 'PointerBackup'; Escape = '..\outside\tampered-pointer-backup.bin'; OutsideFile = 'tampered-pointer-backup.bin'; ManifestExisted = $false },
+        [pscustomobject]@{ Name = 'tampered-manifest-backup'; Field = 'ManifestBackup'; Escape = '..\outside\tampered-manifest-backup.json'; OutsideFile = 'tampered-manifest-backup.json'; ManifestExisted = $true },
+        [pscustomobject]@{ Name = 'tampered-manifest-name'; Field = 'ManifestName'; Escape = '..\outside\prepared-database.json'; OutsideFile = 'prepared-database.json'; ManifestExisted = $false }
+    )
+    foreach ($spec in $tamperSpecs) {
+        $tampered = New-Fixture $run $spec.Name $romA
+        $outside = Join-Path $tampered.Root 'outside'
+        [void][IO.Directory]::CreateDirectory($outside)
+        $outsideFile = Join-Path $outside $spec.OutsideFile
+        Write-Utf8 $outsideFile ("outside sentinel for " + $spec.Field)
+        $outsideHash = Hash $outsideFile
+        $backupPath = $tampered.Pointer + '.database-backup-test'
+        [IO.File]::WriteAllBytes($backupPath, [IO.File]::ReadAllBytes($tampered.Pointer))
+        if ($spec.ManifestExisted) {
+            Write-Utf8 (Join-Path $tampered.Build 'prepared-database.json') ([ordered]@{ Kind = 'dqix-prepared-database'; SchemaVersion = 2; MinimumReaderVersion = 1; RomSHA256 = $romA; ApplicationVersion = '1.0.0' } | ConvertTo-Json)
+        }
+        $tamperJournal = [ordered]@{
+            Kind = 'dqix-database-migration'; SchemaVersion = 1; TransactionId = 'tamper'; TargetSchemaVersion = 2
+            PointerName = 'prepared-workspace.json'; PointerChanged = $true; PointerBackup = 'prepared-workspace.json.database-backup-test'
+            ManifestName = 'prepared-database.json'; ManifestExisted = $spec.ManifestExisted; ManifestBackup = ''; Build = 'b-testbuild'
+        }
+        $tamperJournal[$spec.Field] = $spec.Escape
+        Write-Utf8 (Join-Path $tampered.Scope 'database-migration-journal.json') ($tamperJournal | ConvertTo-Json -Depth 4)
+        Write-Utf8 $tampered.Pointer '{ incomplete pointer after crash'
+        $scopeBefore = Snapshot $tampered.Scope
+        $failed = $false
+        $reason = ''
+        try { $null = [DqixDatabaseSchema]::Recover($tampered.Scope, $tampered.Build) }
+        catch { $failed = $true; $reason = $_.Exception.Message }
+        Assert ("tampered " + $spec.Field + " journal is refused with a reason") ($failed -and $reason -match [regex]::Escape($spec.Field) -and $reason -match 'escape') ("failed=$failed reason=$reason")
+        Assert ("tampered " + $spec.Field + " leaves outside files untouched") ((Test-Path -LiteralPath $outsideFile -PathType Leaf) -and (Hash $outsideFile) -eq $outsideHash) 'outside file changed'
+        Assert ("tampered " + $spec.Field + " leaves scope state unchanged") ((Snapshot $tampered.Scope) -ceq $scopeBefore) 'scope changed before refusal'
+    }
+
     Write-Host ''
     Write-Host ("PASS: {0} database schema/versioning checks. Evidence: {1}" -f $script:checks, $run)
     exit 0

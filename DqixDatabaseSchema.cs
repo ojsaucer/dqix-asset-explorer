@@ -488,36 +488,48 @@ public static class DqixDatabaseSchema
         if (record == null) throw new InvalidDataException("The database migration journal is not a JSON object.");
         if (!String.Equals(GetString(record, "Kind"), MigrationJournalKind, StringComparison.Ordinal))
             throw new InvalidDataException("The database migration journal has an unknown Kind.");
+        string scopeRoot = TrimPath(Path.GetFullPath(scope));
+        string journalPath = Path.GetFullPath(journal);
+        if (!IsInside(scopeRoot, journalPath) || String.Equals(TrimPath(journalPath), scopeRoot, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The database migration journal path escapes the prepared scope.");
         string pointerName = GetString(record, "PointerName");
         if (String.IsNullOrWhiteSpace(pointerName)) pointerName = PointerName;
-        string pointerPath = Path.Combine(scope, pointerName);
+        string pointerPath = JournalPath(scopeRoot, pointerName, "PointerName");
         string pointerBackupName = GetString(record, "PointerBackup");
         bool pointerChanged;
         if (!TryGetBool(record, "PointerChanged", out pointerChanged)) pointerChanged = !String.IsNullOrWhiteSpace(pointerBackupName);
-        if (pointerChanged)
-        {
-            string pointerBackup = String.IsNullOrWhiteSpace(pointerBackupName) ? null : Path.Combine(scope, pointerBackupName);
-            if (pointerBackup != null && File.Exists(pointerBackup)) WriteBytesAtomic(pointerPath, File.ReadAllBytes(pointerBackup));
-            else if (!File.Exists(pointerPath)) throw new InvalidDataException("The database migration pointer backup is missing; manual recovery is required.");
-        }
+        string pointerBackup = String.IsNullOrWhiteSpace(pointerBackupName) ? null : JournalPath(scopeRoot, pointerBackupName, "PointerBackup");
         string manifestName = GetString(record, "ManifestName");
         if (String.IsNullOrWhiteSpace(manifestName)) manifestName = FileName;
+        string manifestBackupName = GetString(record, "ManifestBackup");
+        bool manifestExisted;
+        if (!TryGetBool(record, "ManifestExisted", out manifestExisted)) manifestExisted = !String.IsNullOrWhiteSpace(manifestBackupName);
+        string manifestBackup = String.IsNullOrWhiteSpace(manifestBackupName) ? null : JournalPath(scopeRoot, manifestBackupName, "ManifestBackup");
         if (String.IsNullOrWhiteSpace(build))
         {
             string recordedBuild = GetString(record, "Build");
             if (!String.IsNullOrWhiteSpace(recordedBuild))
             {
-                string candidate = Path.GetFullPath(Path.Combine(scope, recordedBuild));
-                if (IsInside(scope, candidate)) build = candidate;
+                string candidate = Path.GetFullPath(Path.Combine(scopeRoot, recordedBuild));
+                if (!IsInside(scopeRoot, candidate) || String.Equals(TrimPath(candidate), scopeRoot, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("The database migration journal field Build escapes the prepared scope.");
+                build = candidate;
             }
         }
-        string manifestPath = build != null ? Path.Combine(build, manifestName) : Path.Combine(scope, manifestName);
-        string manifestBackupName = GetString(record, "ManifestBackup");
-        bool manifestExisted;
-        if (!TryGetBool(record, "ManifestExisted", out manifestExisted)) manifestExisted = !String.IsNullOrWhiteSpace(manifestBackupName);
+        else
+        {
+            build = Path.GetFullPath(build);
+        }
+        string manifestPath = build != null
+            ? JournalPath(build, manifestName, "ManifestName")
+            : JournalPath(scopeRoot, manifestName, "ManifestName");
+        if (pointerChanged)
+        {
+            if (pointerBackup != null && File.Exists(pointerBackup)) WriteBytesAtomic(pointerPath, File.ReadAllBytes(pointerBackup));
+            else if (!File.Exists(pointerPath)) throw new InvalidDataException("The database migration pointer backup is missing; manual recovery is required.");
+        }
         if (manifestExisted)
         {
-            string manifestBackup = String.IsNullOrWhiteSpace(manifestBackupName) ? null : Path.Combine(scope, manifestBackupName);
             if (manifestBackup != null && File.Exists(manifestBackup))
             {
                 string manifestDirectory = Path.GetDirectoryName(manifestPath);
@@ -530,9 +542,22 @@ public static class DqixDatabaseSchema
         {
             DeleteIfExists(manifestPath);
         }
-        DeleteIfExists(Path.Combine(scope, pointerBackupName));
-        DeleteIfExists(Path.Combine(scope, manifestBackupName));
+        DeleteIfExists(pointerBackup);
+        DeleteIfExists(manifestBackup);
         DeleteIfExists(journal);
+    }
+
+    static string JournalPath(string rootDirectory, string name, string label)
+    {
+        if (String.IsNullOrWhiteSpace(rootDirectory) || String.IsNullOrWhiteSpace(name))
+            throw new InvalidDataException("The database migration journal field " + label + " is empty.");
+        string root = TrimPath(Path.GetFullPath(rootDirectory));
+        string path;
+        try { path = Path.GetFullPath(Path.Combine(root, name)); }
+        catch (Exception error) { throw new InvalidDataException("The database migration journal field " + label + " is not a valid path: " + error.Message); }
+        if (!IsInside(root, path) || String.Equals(TrimPath(path), root, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The database migration journal field " + label + " escapes the prepared scope.");
+        return path;
     }
 
     static int PointerSchema(string scope)
