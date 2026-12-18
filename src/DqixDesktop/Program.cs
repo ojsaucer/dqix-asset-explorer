@@ -320,6 +320,8 @@ namespace Dqix
             // files plus the JSON record, so a suite can check the numbers without a window.
             string mapGeometry = Value(args, "-MapGeometry");
             if (!String.IsNullOrEmpty(mapGeometry)) return MapGeometry(args, mapGeometry);
+            string mapScene = Value(args, "-MapScene");
+            if (!String.IsNullOrEmpty(mapScene)) return MapScene(args, mapScene);
             // A layout probe with no window on screen: size the real window, print the measurements and
             // write one picture per size. It exists so a shell change is checked in seconds and by the
             // same code the user runs, not by a separate layout model.
@@ -386,7 +388,7 @@ namespace Dqix
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
             // blocks a headless run with no one to click it.
-            bool headless = validateOnly || selfCheck || HeadlessMode(args) || HasSwitch(args, "-StartupProbe") || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-ArchiveProbe") || HasSwitch(args, "-ArchiveMember") || HasSwitch(args, "-ArchiveCensus") || HasSwitch(args, "-ActivationProbe") || HasSwitch(args, "-ApiculaProbe");
+            bool headless = validateOnly || selfCheck || HeadlessMode(args) || HasSwitch(args, "-StartupProbe") || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-MapScene") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-ArchiveProbe") || HasSwitch(args, "-ArchiveMember") || HasSwitch(args, "-ArchiveCensus") || HasSwitch(args, "-ActivationProbe") || HasSwitch(args, "-ApiculaProbe");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -425,7 +427,7 @@ namespace Dqix
         /// <summary>The modes that are started from a shell or a build, where no person can answer a dialog.</summary>
         static bool HeadlessMode(string[] args)
         {
-            return HasSwitch(args, "-StartupProbe") || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-MoviePlay") || HasSwitch(args, "-MovieBatch") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-AdoptWorkspace") || HasSwitch(args, "-CoverageProbe") || HasSwitch(args, "-FamilyProbe") || HasSwitch(args, "-ArchiveProbe") || HasSwitch(args, "-ArchiveMember") || HasSwitch(args, "-ArchiveCensus") || HasSwitch(args, "-ActivationProbe") || HasSwitch(args, "-ApiculaProbe");
+            return HasSwitch(args, "-StartupProbe") || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-MapScene") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-MoviePlay") || HasSwitch(args, "-MovieBatch") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-AdoptWorkspace") || HasSwitch(args, "-CoverageProbe") || HasSwitch(args, "-FamilyProbe") || HasSwitch(args, "-ArchiveProbe") || HasSwitch(args, "-ArchiveMember") || HasSwitch(args, "-ArchiveCensus") || HasSwitch(args, "-ActivationProbe") || HasSwitch(args, "-ApiculaProbe");
         }
 
         /// <summary>True when the command line or the environment names a workspace folder.</summary>
@@ -3695,6 +3697,38 @@ namespace Dqix
             Dqix.Working.StartupService.BindCompiledIdentity(options);
             if (options.HelperHashes.Count + options.CompiledIdentity.Count < 4) throw new InvalidDataException("The application build output is incomplete: the model code identity needs four bound parts.");
             return options;
+        }
+
+        static int MapScene(string[] args, string mapId)
+        {
+            WorkspaceResolution resolved = Open(args, true);
+            string output = Value(args, "-Out");
+            if (String.IsNullOrEmpty(output)) { Console.Error.WriteLine("-MapScene needs -Out <folder>."); return 2; }
+            Dqix.Working.CheckpointLocator.Located located = Dqix.Working.CheckpointLocator.Find(resolved.Workspace);
+            if (located == null) { Console.Error.WriteLine("-MapScene needs a prepared workspace."); return 2; }
+            Dictionary<string, object> checkpoint = new Dqix.Data.DqixJsonSerializer().DeserializeObject(File.ReadAllText(located.Checkpoint)) as Dictionary<string, object>;
+            object recorded;
+            string build = checkpoint != null && checkpoint.TryGetValue("DataWorkspace", out recorded) && recorded != null ? Convert.ToString(recorded, CultureInfo.InvariantCulture) : null;
+            if (String.IsNullOrEmpty(build) || !Directory.Exists(build)) build = Path.GetDirectoryName(Path.GetDirectoryName(located.Checkpoint));
+            ProtectExports(resolved.Workspace, AppDomain.CurrentDomain.BaseDirectory, args, build);
+            DqixModelOptions options = ModelOptionsFor(build, AppDomain.CurrentDomain.BaseDirectory);
+            bool includeCollision = !HasSwitch(args, "-NoCollision");
+            DqixMapGeometryExport.Result result;
+            try { result = DqixMapGeometryExport.ExportScene(options, mapId, output, CancellationToken.None, includeCollision); }
+            catch (Exception failure) { Console.Error.WriteLine("Map scene export failed: " + failure.Message); return 1; }
+            Console.Out.WriteLine("MapId = " + result.MapId);
+            Console.Out.WriteLine("Scene = " + result.GltfPath);
+            Console.Out.WriteLine("Buffer = " + result.BinPath);
+            Console.Out.WriteLine("Scene nodes = " + result.SceneNodes.ToString(CultureInfo.InvariantCulture) + ", meshes = " + result.SceneMeshes.ToString(CultureInfo.InvariantCulture) +
+                ", materials = " + result.SceneMaterials.ToString(CultureInfo.InvariantCulture) + ", images = " + result.SceneImages.ToString(CultureInfo.InvariantCulture));
+            Console.Out.WriteLine("Model parts = " + result.ModelParts.ToString(CultureInfo.InvariantCulture) + ", vertices = " + result.ModelVertices.ToString(CultureInfo.InvariantCulture) + ", triangles = " + result.ModelTriangles.ToString(CultureInfo.InvariantCulture));
+            Console.Out.WriteLine("Model bounds = " + result.MinX.ToString("0.####", CultureInfo.InvariantCulture) + " " + result.MinY.ToString("0.####", CultureInfo.InvariantCulture) + " " + result.MinZ.ToString("0.####", CultureInfo.InvariantCulture) + " / " +
+                result.MaxX.ToString("0.####", CultureInfo.InvariantCulture) + " " + result.MaxY.ToString("0.####", CultureInfo.InvariantCulture) + " " + result.MaxZ.ToString("0.####", CultureInfo.InvariantCulture));
+            Console.Out.WriteLine("Collision nodes = " + result.SceneCollisionNodes.ToString(CultureInfo.InvariantCulture) + ", parts = " + result.CollisionParts.ToString(CultureInfo.InvariantCulture) + ", vertices = " + result.CollisionVertices.ToString(CultureInfo.InvariantCulture) + ", triangles = " + result.CollisionTriangles.ToString(CultureInfo.InvariantCulture));
+            Console.Out.WriteLine("Missing components = " + result.SceneMissingComponents.ToString(CultureInfo.InvariantCulture) + ", missing markers = " + result.SceneMissingMarkers.ToString(CultureInfo.InvariantCulture) + ", omitted rotations = " + result.OmittedPlacements.ToString(CultureInfo.InvariantCulture));
+            Console.Out.WriteLine("Report = " + result.SceneReportPath);
+            Console.Out.WriteLine("Archives = " + result.AmblPath + " " + result.AmblSHA256 + ", " + result.AmdjPath + " " + result.AmdjSHA256);
+            return 0;
         }
 
         static int MapGeometry(string[] args, string mapId)
