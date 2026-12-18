@@ -244,7 +244,31 @@ public sealed class DqixViewerLibrary
     public string FullPath(string path)
     {
         if (String.IsNullOrEmpty(path)) throw new InvalidDataException("Manifest path is empty.");
-        return System.IO.Path.GetFullPath(System.IO.Path.IsPathRooted(path) ? path : System.IO.Path.Combine(ManifestDirectory, path));
+        string build = System.IO.Path.GetDirectoryName(ManifestDirectory.TrimEnd('\\', '/'));
+        if (System.IO.Path.IsPathRooted(path))
+        {
+            string full = System.IO.Path.GetFullPath(path);
+            if (String.IsNullOrEmpty(build)) return full;
+            string tree = System.IO.Path.GetFullPath(build).TrimEnd('\\');
+            if (full -ieq tree || full.StartsWith(tree + "\\", StringComparison.OrdinalIgnoreCase)) return full;
+            string[] anchors = new string[] { "UNPACKED", "FONT_MASK_LIBRARY", "SYMBOL_LIBRARY_ROM", "TEXTURE_EXPORT", "TEXTURE_2D", "TEXTURE_MAPS", "TEXTURE_WRAPPED", "TEXTURE_CANDIDATES", "TEXTURE_CONTEXT", "TEXTURE_METADATA", "TEXTURE_LIBRARY", "checkpoint", "UNIVERSAL_INVENTORY" };
+            string[] parts = full.Replace('\\', '/').Split(new char[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int start = 0; start < parts.Length; start++)
+            {
+                foreach (string anchor in anchors)
+                {
+                    if (!String.Equals(parts[start], anchor, StringComparison.OrdinalIgnoreCase)) continue;
+                    return System.IO.Path.GetFullPath(System.IO.Path.Combine(tree, String.Join("\\", parts, start, parts.Length - start)));
+                }
+            }
+            return full;
+        }
+        if (!String.IsNullOrEmpty(build))
+        {
+            string underBuild = System.IO.Path.GetFullPath(System.IO.Path.Combine(build, path.Replace('/', '\\')));
+            if (System.IO.File.Exists(underBuild) || System.IO.Directory.Exists(underBuild)) return underBuild;
+        }
+        return System.IO.Path.GetFullPath(System.IO.Path.Combine(ManifestDirectory, path.Replace('/', '\\')));
     }
 
     public DqixTextureExportResult Export(string[] ids, string parent, Action<int, int, string> progress, Func<bool> requested)

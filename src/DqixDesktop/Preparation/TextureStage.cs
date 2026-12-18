@@ -142,7 +142,7 @@ namespace Dqix.Preparation
                     string id = "a" + inspected.ToString("D6", CultureInfo.InvariantCulture);
                     Record record = new Record
                     {
-                        Id = id, Parent = item.Parent, Source = item.Source, Path = item.Path,
+                        Id = id, Parent = item.Parent, Source = item.Source, Path = PreparationPaths.Relative(data, item.Path),
                         Signature = "", Extension = Path.GetExtension(item.Path).ToLowerInvariant(),
                         Bytes = 0, SHA256 = "", Status = "", CanonicalId = "", Detail = ""
                     };
@@ -299,7 +299,7 @@ namespace Dqix.Preparation
                 }
             }
 
-            WriteSummary(outputRoot, inputRoot, rootFiles.Count, inspected, extracted, duplicates, unresolved, failed, 0, 0, 0);
+            WriteSummary(data, outputRoot, inputRoot, rootFiles.Count, inspected, extracted, duplicates, unresolved, failed, 0, 0, 0);
             log("TEXTURE_EXPORT: " + inspected.ToString(CultureInfo.InvariantCulture) + " inspected, " + extracted.ToString(CultureInfo.InvariantCulture) +
                 " archives extracted, " + duplicates.ToString(CultureInfo.InvariantCulture) + " duplicate archives, " +
                 unresolved.ToString(CultureInfo.InvariantCulture) + " unresolved, " + failed.ToString(CultureInfo.InvariantCulture) + " failed, " +
@@ -348,14 +348,14 @@ namespace Dqix.Preparation
 
         // PowerShell's ConvertTo-Json layout for this object: four-space indent, two spaces after the
         // colon, CRLF, and a closing newline because Set-Content adds one.
-        static void WriteSummary(string outputRoot, string inputRoot, int rootFiles, int inspected, int extracted, int duplicates,
+        static void WriteSummary(string data, string outputRoot, string inputRoot, int rootFiles, int inspected, int extracted, int duplicates,
             int unresolved, int failed, int conversionGroups, int pngs, int review)
         {
             string nl = "\r\n";
             StringBuilder text = new StringBuilder();
             text.Append("{" + nl);
-            text.Append("    \"InputRoot\":  \"" + Escape(inputRoot) + "\"," + nl);
-            text.Append("    \"OutputRoot\":  \"" + Escape(outputRoot) + "\"," + nl);
+            text.Append("    \"InputRoot\":  \"" + Escape(PreparationPaths.Relative(data, inputRoot)) + "\"," + nl);
+            text.Append("    \"OutputRoot\":  \"" + Escape(PreparationPaths.Relative(data, outputRoot)) + "\"," + nl);
             text.Append("    \"RootFiles\":  " + rootFiles.ToString(CultureInfo.InvariantCulture) + "," + nl);
             text.Append("    \"InspectedFiles\":  " + inspected.ToString(CultureInfo.InvariantCulture) + "," + nl);
             text.Append("    \"ExtractedArchives\":  " + extracted.ToString(CultureInfo.InvariantCulture) + "," + nl);

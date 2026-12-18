@@ -399,7 +399,8 @@ namespace Dqix.Preparation
                     }
                     string text = stdout.Result;
                     string errors = stderr.Result;
-                    File.WriteAllText(Path.Combine(Path.Combine(output, "logs"), id + ".txt"), text + "\r\n" + errors);
+                    File.WriteAllText(Path.Combine(Path.Combine(output, "logs"), id + ".txt"),
+                        PreparationPaths.SanitizeText(data, text + "\r\n" + errors));
                     if (process.ExitCode != 0 || errors.Contains("[ERROR]")) throw new InvalidDataException("Nitro metadata errors; see logs\\" + id + ".txt");
                     return text;
                 }

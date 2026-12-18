@@ -53,6 +53,12 @@
           CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="..\..\dqix-context-rules.json;..\..\dqix-language-evidence.json;..\..\dqix-sprite-layout-evidence.json"
           LogicalName="DQIXAssetExplorer.Contract.%(Filename)%(Extension)" />
+    <!-- The one authoritative preparation stage table, shared by PowerShell and C#. -->
+    <None Include="..\..\dqix-preparation-stages.json"
+          Link="%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="..\..\dqix-preparation-stages.json"
+          LogicalName="DQIXAssetExplorer.Contract.dqix-preparation-stages.json" />
     <!-- The preparation manifest is what a shipped build computes its stage keys from. The build writes
          it after compile, so a publish names the file from the build output in DqixPreparationManifest.
          A build without it embeds nothing, and a shipped exe then refuses preparation by name instead of

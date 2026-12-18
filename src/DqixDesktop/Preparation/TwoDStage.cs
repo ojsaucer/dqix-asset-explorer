@@ -94,7 +94,7 @@ namespace Dqix.Preparation
 
         sealed class Context
         {
-            public string Output, BasePath;
+            public string Output, BasePath, Data, DeclaredOutput;
             public int MaxPacDepth;
             public long MaxInputBytes;
             public List<Record> Files = new List<Record>();
@@ -115,10 +115,15 @@ namespace Dqix.Preparation
             string manifest = Path.GetFullPath(manifestPath);
             string output = Path.GetFullPath(outputDirectory);
             if (Directory.Exists(output) || File.Exists(output)) throw new InvalidDataException("Output must be a fresh directory: " + output);
+            string manifestFolder = Path.GetDirectoryName(manifest);
+            string dataRoot = manifestFolder == null ? manifestFolder : Path.GetDirectoryName(manifestFolder);
+            if (String.IsNullOrEmpty(dataRoot)) dataRoot = manifestFolder;
             Context context = new Context
             {
                 Output = output,
-                BasePath = Path.GetDirectoryName(manifest),
+                BasePath = manifestFolder,
+                Data = dataRoot,
+                DeclaredOutput = String.IsNullOrEmpty(declaredOutput) ? output : Path.GetFullPath(declaredOutput),
                 MaxPacDepth = maxPacDepth,
                 MaxInputBytes = (long)maxInputMiB * 1024L * 1024L
             };
@@ -146,8 +151,7 @@ namespace Dqix.Preparation
                 string declared = signatureIndex >= 0 ? Cell(rows[row], index, "Signature") : "";
                 try
                 {
-                    if (!Path.IsPathRooted(path)) path = Path.Combine(context.BasePath, path);
-                    path = Path.GetFullPath(path);
+                    path = PreparationPaths.Resolve(context.Data, path);
                     string group = "dir:" + (Path.GetDirectoryName(path) ?? "").ToLowerInvariant();
                     Record record = NewRecord(context, path, source, originalId, upstream, "", group, Path.GetFileName(path), 0, declared);
                     context.Queue.Enqueue(record);
@@ -639,7 +643,7 @@ namespace Dqix.Preparation
         {
             List<string> lines = new List<string>();
             lines.Add(HeaderLine(columns));
-            foreach (Record record in rows) lines.Add(RecordLine(record, columns));
+            foreach (Record record in rows) lines.Add(RecordLine(context, record, columns));
             File.WriteAllText(Path.Combine(context.Output, name), JoinLines(lines), new UTF8Encoding(true));
         }
 
@@ -654,7 +658,14 @@ namespace Dqix.Preparation
                 {
                     object value;
                     row.TryGetValue(column, out value);
-                    values.Add(value == null ? "" : Convert.ToString(value, CultureInfo.InvariantCulture));
+                    string text = value == null ? "" : Convert.ToString(value, CultureInfo.InvariantCulture);
+                    if (column == "InputPath" || column == "Path")
+                    {
+                        if (!String.IsNullOrEmpty(context.DeclaredOutput) && text.StartsWith(context.Output + "\\", StringComparison.OrdinalIgnoreCase))
+                            text = Path.Combine(context.DeclaredOutput, text.Substring(context.Output.Length + 1));
+                        text = PreparationPaths.Relative(context.Data, text);
+                    }
+                    values.Add(text);
                 }
                 lines.Add(RowLine(values));
             }
@@ -676,7 +687,7 @@ namespace Dqix.Preparation
                         case "OriginalId": values.Add(issue.OriginalId); break;
                         case "Parent": values.Add(issue.Parent); break;
                         case "Source": values.Add(issue.Source); break;
-                        case "Path": values.Add(issue.Path); break;
+                        case "Path": values.Add(PreparationPaths.Relative(context.Data, issue.Path)); break;
                         case "Kind": values.Add(issue.Kind); break;
                         case "Status": values.Add(issue.Status); break;
                         case "Detail": values.Add(issue.Detail); break;
@@ -688,7 +699,7 @@ namespace Dqix.Preparation
             File.WriteAllText(Path.Combine(context.Output, name), JoinLines(lines), new UTF8Encoding(true));
         }
 
-        static string RecordLine(Record record, string[] columns)
+        static string RecordLine(Context context, Record record, string[] columns)
         {
             List<string> values = new List<string>();
             foreach (string column in columns)
@@ -699,7 +710,7 @@ namespace Dqix.Preparation
                     case "OriginalId": values.Add(record.OriginalId); break;
                     case "Parent": values.Add(record.Parent); break;
                     case "Source": values.Add(record.Source); break;
-                    case "Path": values.Add(record.Path); break;
+                    case "Path": values.Add(PreparationPaths.Relative(context.Data, record.Path)); break;
                     case "UpstreamStatus": values.Add(record.UpstreamStatus); break;
                     case "Member": values.Add(record.Member); break;
                     case "Group": values.Add(record.Group); break;
@@ -762,7 +773,7 @@ namespace Dqix.Preparation
             text.Append("    \"Unresolved\":  ").Append(summary.Unresolved.ToString(CultureInfo.InvariantCulture)).Append(",\r\n");
             text.Append("    \"SkippedUpstream\":  ").Append(summary.SkippedUpstream.ToString(CultureInfo.InvariantCulture)).Append(",\r\n");
             text.Append("    \"SkippedMetadata\":  ").Append(summary.SkippedMetadata.ToString(CultureInfo.InvariantCulture)).Append(",\r\n");
-            text.Append("    \"OutputDirectory\":  \"").Append(JsonEscape(summary.OutputDirectory)).Append("\",\r\n");
+            text.Append("    \"OutputDirectory\":  \"").Append(JsonEscape(PreparationPaths.Relative(context.Data, summary.OutputDirectory))).Append("\",\r\n");
             text.Append("    \"Limitations\":  [\r\n");
             for (int i = 0; i < limitations.Length; i++)
             {

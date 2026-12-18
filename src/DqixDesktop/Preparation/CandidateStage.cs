@@ -128,9 +128,9 @@ namespace Dqix.Preparation
                 {
                     Key = "TEXTURE_EXPORT:" + Cell(row, fileIndex, "Id"),
                     Source = Cell(row, fileIndex, "Source"),
-                    Path = Cell(row, fileIndex, "Path"),
+                    Path = PreparationPaths.Resolve(data, Cell(row, fileIndex, "Path")),
                     Kind = Cell(row, fileIndex, "Kind"),
-                    Decoded = Cell(row, fileIndex, "Path"),
+                    Decoded = PreparationPaths.Resolve(data, Cell(row, fileIndex, "Path")),
                     Context = "TEXTURE_EXPORT:" + Cell(row, fileIndex, "Parent"),
                     Status = Cell(row, fileIndex, "Status"),
                     Canonical = "TEXTURE_EXPORT:" + Cell(row, fileIndex, "CanonicalId"),
@@ -164,9 +164,9 @@ namespace Dqix.Preparation
                 {
                     Key = "TEXTURE_EXPORT:" + Cell(row, exportIndex, "Id"),
                     Source = Cell(row, exportIndex, "Source"),
-                    Path = Cell(row, exportIndex, "Path"),
+                    Path = PreparationPaths.Resolve(data, Cell(row, exportIndex, "Path")),
                     Kind = Cell(row, exportIndex, "Kind"),
-                    Decoded = Cell(row, exportIndex, "Path"),
+                    Decoded = PreparationPaths.Resolve(data, Cell(row, exportIndex, "Path")),
                     Context = "TEXTURE_EXPORT:" + Cell(row, exportIndex, "Parent"),
                     Status = Cell(row, exportIndex, "Status"),
                     Canonical = "TEXTURE_EXPORT:" + Cell(row, exportIndex, "CanonicalId"),
@@ -191,9 +191,9 @@ namespace Dqix.Preparation
                     {
                         Key = "TEXTURE_EFFECTS:" + Cell(row, effectsIndex, "Id"),
                         Source = "data\\effect\\" + Cell(row, effectsIndex, "Source"),
-                        Path = Cell(row, effectsIndex, "Path"),
+                        Path = PreparationPaths.Resolve(data, Cell(row, effectsIndex, "Path")),
                         Kind = Cell(row, effectsIndex, "Kind"),
-                        Decoded = Cell(row, effectsIndex, "Path"),
+                        Decoded = PreparationPaths.Resolve(data, Cell(row, effectsIndex, "Path")),
                         Context = "TEXTURE_EFFECTS:" + Cell(row, effectsIndex, "Parent"),
                         Status = Cell(row, effectsIndex, "Status"),
                         Canonical = "TEXTURE_EFFECTS:" + Cell(row, effectsIndex, "CanonicalId"),
@@ -218,7 +218,7 @@ namespace Dqix.Preparation
                 {
                     Id = Cell(row, imageIndex, "Id"),
                     Source = Cell(row, imageIndex, "Source"),
-                    Path = Cell(row, imageIndex, "Path"),
+                    Path = PreparationPaths.Resolve(data, Cell(row, imageIndex, "Path")),
                     Kind = Cell(row, imageIndex, "Kind"),
                     PaletteId = Cell(row, imageIndex, "PaletteId"),
                     PaletteBank = Cell(row, imageIndex, "PaletteBank"),
@@ -234,7 +234,7 @@ namespace Dqix.Preparation
                 string[] row = filesRows[i];
                 if (Cell(row, fileIndex, "Kind") != "SPR" || Cell(row, fileIndex, "Status") != "failed") continue;
                 RowGroup failed = new RowGroup { Name = Cell(row, fileIndex, "Id") };
-                failed.Images.Add(new ImageRow { Id = failed.Name, Source = Cell(row, fileIndex, "Source"), Path = Cell(row, fileIndex, "Path") });
+                failed.Images.Add(new ImageRow { Id = failed.Name, Source = Cell(row, fileIndex, "Source"), Path = PreparationPaths.Resolve(data, Cell(row, fileIndex, "Path")) });
                 spriteGroups.Add(failed);
             }
 
@@ -356,7 +356,7 @@ namespace Dqix.Preparation
                             byte[] screenBytes = Call("ReadAllBytes", 1, delegate { return File.ReadAllBytes(screenRecord.Path); });
                             DqixGraphics.Screen screen = ReadScreen(screenRecord.Kind, screenBytes);
                             nativeScreens.Add(screen);
-                            screenEvidence.Add(new string[] { screenRecord.Source, screenRecord.Path, DqixPreparationFiles.Hash(screenRecord.Path, token) });
+                            screenEvidence.Add(new string[] { screenRecord.Source, PreparationPaths.Relative(data, screenRecord.Path), DqixPreparationFiles.Hash(screenRecord.Path, token) });
                         }
                         if (nativeScreens.Count > 0)
                         {
@@ -446,8 +446,8 @@ namespace Dqix.Preparation
                     if (candidate.ImagePath != null && candidate.ImagePath.StartsWith(output + "\\", StringComparison.OrdinalIgnoreCase))
                         candidate.ImagePath = Path.Combine(destination, candidate.ImagePath.Substring(output.Length + 1));
             }
-            WriteCsv(Path.Combine(output, "candidates.csv"), CandidateColumns, candidates.Count == 0 ? null : CandidateLines(candidates));
-            WriteCsv(Path.Combine(output, "review.csv"), ReviewColumns, review.Count == 0 ? null : ReviewLines(review));
+            WriteCsv(Path.Combine(output, "candidates.csv"), CandidateColumns, candidates.Count == 0 ? null : CandidateLines(candidates, data, output, imagePathRoot));
+            WriteCsv(Path.Combine(output, "review.csv"), ReviewColumns, review.Count == 0 ? null : ReviewLines(review, data));
             WriteSummary(Path.Combine(output, "summary.json"), candidates.Count, review.Count, nitroContexts, sequence);
             log("DQIX candidates: " + Text(candidates.Count) + " rows, " + Text(review.Count) + " review, " + Text(sequence) + " images; " + output);
             return new Summary { CandidateOccurrences = candidates.Count, ReviewItems = review.Count, NitroContexts = nitroContexts, Images = sequence, OutputDirectory = output };
@@ -703,18 +703,32 @@ namespace Dqix.Preparation
             return text.ToString();
         }
 
-        static List<string> CandidateLines(List<Candidate> rows)
+        static string RelativeCandidatePath(string data, string output, string declaredRoot, string value)
+        {
+            if (String.IsNullOrEmpty(value)) return value ?? "";
+            if (!String.IsNullOrEmpty(declaredRoot) && value.StartsWith(output + "\\", StringComparison.OrdinalIgnoreCase))
+                value = Path.Combine(Path.GetFullPath(declaredRoot), value.Substring(output.Length + 1));
+            return PreparationPaths.Relative(data, value);
+        }
+
+        static List<string> CandidateLines(List<Candidate> rows, string data, string output, string declaredRoot)
         {
             List<string> lines = new List<string>();
             foreach (Candidate row in rows)
-                lines.Add(RowLine(new string[] { row.ImagePath, row.Source, row.SourcePath, row.SourceTexture, row.Palette, row.Evidence, row.Kind, row.Category, row.Language, row.OriginalId, row.Layout, row.PaletteSource, row.PalettePath, row.Bindings, row.DecodedSourcePath, row.WrapperChain }));
+                lines.Add(RowLine(new string[] {
+                    RelativeCandidatePath(data, output, declaredRoot, row.ImagePath), row.Source,
+                    PreparationPaths.Relative(data, row.SourcePath), row.SourceTexture, row.Palette, row.Evidence, row.Kind,
+                    row.Category, row.Language, row.OriginalId, row.Layout, row.PaletteSource,
+                    PreparationPaths.Relative(data, row.PalettePath), row.Bindings,
+                    PreparationPaths.Relative(data, row.DecodedSourcePath), row.WrapperChain }));
             return lines;
         }
 
-        static List<string> ReviewLines(List<ReviewRow> rows)
+        static List<string> ReviewLines(List<ReviewRow> rows, string data)
         {
             List<string> lines = new List<string>();
-            foreach (ReviewRow row in rows) lines.Add(RowLine(new string[] { row.Source, row.SourcePath, row.OriginalId, row.Reason }));
+            foreach (ReviewRow row in rows)
+                lines.Add(RowLine(new string[] { row.Source, PreparationPaths.Relative(data, row.SourcePath), row.OriginalId, row.Reason }));
             return lines;
         }
 

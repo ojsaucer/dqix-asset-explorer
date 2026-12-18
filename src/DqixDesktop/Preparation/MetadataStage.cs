@@ -5,6 +5,7 @@ using System.Collections.Specialized;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -67,15 +68,28 @@ namespace Dqix.Preparation
             Dictionary<string, DqixRow> bySourcePath = new Dictionary<string, DqixRow>(StringComparer.Ordinal);
             foreach (DqixRow record in inventory.Values)
                 if (record.Has("Extension")) bySourcePath[record.Get("Path") ?? ""] = record;
+            Dictionary<string, string[]> recovery = RecoveryResources(data);
 
             List<string[]> reviewTable = CandidateStage.ReadCsv(reviewPath);
             string[] reviewHeader = reviewTable.Count > 0 ? reviewTable[0] : BlockedColumns;
             List<DqixRow> reviews = new List<DqixRow>();
-            for (int i = 1; i < reviewTable.Count; i++) reviews.Add(LibraryStage.RowOf(reviewTable[i], reviewHeader));
 
             List<string[]> table = CandidateStage.ReadCsv(manifest);
             if (table.Count == 0) throw new InvalidDataException("Metadata candidate manifest has no header: " + manifest);
             string[] header = table[0];
+            // Resolve stored paths (new relative or old absolute) against the build for internal reads;
+            // the output rows are written back relative to the build folder.
+            List<int> rowPathColumns = new List<int>();
+            for (int c = 0; c < header.Length; c++)
+                if (header[c] == "ImagePath" || header[c] == "SourcePath" || header[c] == "PalettePath" || header[c] == "DecodedSourcePath") rowPathColumns.Add(c);
+            for (int i = 1; i < table.Count; i++)
+                foreach (int c in rowPathColumns)
+                    if (c < table[i].Length && !String.IsNullOrEmpty(table[i][c])) table[i][c] = PreparationPaths.Resolve(data, table[i][c]);
+            foreach (string[] reviewRow in reviewTable.Skip(1))
+                for (int c = 0; c < reviewHeader.Length; c++)
+                    if ((reviewHeader[c] == "SourcePath" || reviewHeader[c] == "ImagePath" || reviewHeader[c] == "PalettePath" || reviewHeader[c] == "DecodedSourcePath") &&
+                        c < reviewRow.Length && !String.IsNullOrEmpty(reviewRow[c])) reviewRow[c] = PreparationPaths.Resolve(data, reviewRow[c]);
+            for (int i = 1; i < reviewTable.Count; i++) reviews.Add(LibraryStage.RowOf(reviewTable[i], reviewHeader));
             List<string> columns = new List<string>(header);
             columns.AddRange(Added);
 
@@ -142,7 +156,9 @@ namespace Dqix.Preparation
                         metadata["ArchiveAliasOf"] = canonical.Get("Source");
                     }
                     string declared = row.Get("DecodedSourcePath");
+                    string[] recovered;
                     if (!String.IsNullOrEmpty(declared)) decoded = declared;
+                    else if (recovery.TryGetValue(originId, out recovered) && !String.IsNullOrEmpty(recovered[0])) decoded = recovered[0];
                     else
                     {
                         DqixRow record;
@@ -160,6 +176,11 @@ namespace Dqix.Preparation
                     }
                     metadata["DecodedRelativePath"] = Relative(data, decoded);
                     metadata["DecodedSHA256"] = Hash(cache, decoded);
+                    if (recovery.TryGetValue(originId, out recovered))
+                    {
+                        if (!String.IsNullOrEmpty(recovered[1])) metadata["WrapperChain"] = recovered[1];
+                        if (!String.IsNullOrEmpty(recovered[2])) originId = recovered[2];
+                    }
 
                     List<object> ancestors = new List<object>();
                     HashSet<string> visited = new HashSet<string>(StringComparer.Ordinal);
@@ -212,9 +233,12 @@ namespace Dqix.Preparation
             }
 
             Directory.CreateDirectory(output);
-            List<DqixRow> recordRows = new List<DqixRow>(rows);
+            List<DqixRow> recordRows = new List<DqixRow>();
+            foreach (DqixRow row in rows) recordRows.Add(RelativeRow(row, data));
+            List<DqixRow> reviewRows = new List<DqixRow>();
+            foreach (DqixRow row in reviews) reviewRows.Add(RelativeRow(row, data));
             LibraryStage.WriteCsv(Path.Combine(output, "candidates.csv"), recordRows, columns.ToArray());
-            LibraryStage.WriteCsv(Path.Combine(output, "review.csv"), reviews, reviewHeader);
+            LibraryStage.WriteCsv(Path.Combine(output, "review.csv"), reviewRows, reviewHeader);
             OrderedDictionary summary = Ordered(
                 "CandidateOccurrences", rows.Length,
                 "MappedReadOnly", mapped,
@@ -398,7 +422,7 @@ namespace Dqix.Preparation
             {
                 Dictionary<string, object> screen = item as Dictionary<string, object>;
                 if (screen == null) throw new InvalidDataException("Referenced native tilemap changed.");
-                string screenPath = Text(screen, "SourcePath") ?? "";
+                string screenPath = PreparationPaths.Resolve(data, Text(screen, "SourcePath") ?? "");
                 string declaredHash = Text(screen, "SHA256") ?? "";
                 if (!String.Equals(Hash(cache, screenPath), declaredHash, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Referenced native tilemap changed.");
@@ -443,6 +467,7 @@ namespace Dqix.Preparation
                 for (int i = 1; i < table.Count; i++)
                 {
                     DqixRow record = LibraryStage.RowOf(table[i], header);
+                    if (record.Has("Path")) record["Path"] = PreparationPaths.Resolve(data, record.Get("Path") ?? "");
                     inventory[export + ":" + (record.Get("Id") ?? "")] = record;
                 }
             }
@@ -451,10 +476,46 @@ namespace Dqix.Preparation
 
         static string Relative(string root, string path)
         {
-            string full = Path.GetFullPath(path);
-            if (!full.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase))
+            string full = PreparationPaths.Resolve(root, path);
+            if (!full.StartsWith(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Source lies outside the portable workspace root: " + full);
-            return full.Substring(root.Length + 1);
+            return full.Substring(root.TrimEnd('\\').Length + 1);
+        }
+
+        static Dictionary<string, string[]> RecoveryResources(string data)
+        {
+            Dictionary<string, string[]> result = new Dictionary<string, string[]>(StringComparer.Ordinal);
+            string path = Path.Combine(data, "TEXTURE_WRAPPED", "resources.csv");
+            if (!File.Exists(path)) return result;
+            List<string[]> table = CandidateStage.ReadCsv(path);
+            if (table.Count == 0) return result;
+            string[] header = table[0];
+            Dictionary<string, int> index = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            for (int c = 0; c < header.Length; c++) if (!index.ContainsKey(header[c])) index[header[c]] = c;
+            int keyCol, decodedCol, chainCol, rootCol;
+            if (!index.TryGetValue("Key", out keyCol) || !index.TryGetValue("Decoded", out decodedCol)) return result;
+            index.TryGetValue("WrapperChain", out chainCol);
+            index.TryGetValue("RootOriginalId", out rootCol);
+            for (int i = 1; i < table.Count; i++)
+            {
+                string[] row = table[i];
+                if (keyCol >= row.Length || String.IsNullOrEmpty(row[keyCol])) continue;
+                string decoded = decodedCol < row.Length ? row[decodedCol] : "";
+                if (!String.IsNullOrEmpty(decoded)) decoded = PreparationPaths.Resolve(data, decoded);
+                string chain = chainCol >= 0 && chainCol < row.Length ? row[chainCol] : "";
+                string rootId = rootCol >= 0 && rootCol < row.Length ? row[rootCol] : "";
+                result[row[keyCol]] = new string[] { decoded, chain, rootId };
+            }
+            return result;
+        }
+
+        static DqixRow RelativeRow(DqixRow source, string data)
+        {
+            DqixRow copy = source.Copy();
+            foreach (string name in new string[] { "ImagePath", "SourcePath", "PalettePath", "DecodedSourcePath" })
+                if (copy.Has(name) && !String.IsNullOrEmpty(copy.Get(name)))
+                    copy[name] = PreparationPaths.Relative(data, copy.Get(name));
+            return copy;
         }
 
         static string Signature(Cache cache, string path)

@@ -48,7 +48,7 @@ function SameKeys($Left, $Right) {
 }
 
 $rom = 'a' * 64
-$stages = @('extraction', 'fonts', 'symbols', 'textures', '2d', 'maps', 'candidates', 'context', 'metadata', 'library', 'checkpoint')
+$stages = @('extraction', 'fonts', 'symbols', 'textures', '2d', 'maps', 'recovery', 'candidates', 'context', 'metadata', 'library', 'checkpoint', 'inventory')
 
 Write-Host '--- step 1: the two identity paths agree today'
 $sourceBefore = IdentitySource

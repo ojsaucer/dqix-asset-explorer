@@ -11,20 +11,19 @@ using Dqix.Data;
 namespace Dqix.Preparation
 {
     /// <summary>
-    /// The fonts and symbols stage bodies, ported from Export-DqixFontMasks.ps1 and
-    /// Export-DqixRomSymbols.ps1. Same inputs, same package layout, same verification; the
-    /// packages still say what they are: occupancy masks and candidate palettes, not game colours.
+    /// The fonts stage body, ported from Export-DqixFontMasks.ps1. Same inputs, same
+    /// package layout, same verification; the package still says what it is: occupancy
+    /// masks, not game colours.
     /// </summary>
-    public static class ResourceStages
+    public static class FontsStage
     {
         // Numbers the script asserts before it accepts a font package.
         public const int FontEntryCount = 539;
         public const int FontPngCount = 537;
         public const int FontMaskFiles = 537;
-        public const int SymbolEntryCount = 53;
 
         /// <summary>The fonts stage: FONT_MASK_LIBRARY from the unpacked ROM.</summary>
-        public static string RunFonts(string dataDirectory, Action<string> log, CancellationToken token)
+        public static string Run(string dataDirectory, Action<string> log, CancellationToken token)
         {
             if (log == null) log = delegate(string message) { };
             token.ThrowIfCancellationRequested();
@@ -93,59 +92,6 @@ namespace Dqix.Preparation
             {
                 if (Directory.Exists(output)) File.WriteAllText(Path.Combine(output, "INCOMPLETE.txt"), "Font package validation failed; do not use.");
                 throw;
-            }
-        }
-
-        /// <summary>The symbols stage: SYMBOL_LIBRARY_ROM, candidate palettes only.</summary>
-        public static string RunSymbols(string dataDirectory, Action<string> log, CancellationToken token)
-        {
-            if (log == null) log = delegate(string message) { };
-            token.ThrowIfCancellationRequested();
-            string data = Path.GetFullPath(dataDirectory);
-            string unpacked = Path.Combine(data, "UNPACKED");
-            if (!Directory.Exists(unpacked)) throw new InvalidDataException("ROM root directory not found: " + unpacked);
-            string output = Path.Combine(data, "SYMBOL_LIBRARY_ROM");
-            if (Directory.Exists(output) || File.Exists(output)) throw new InvalidDataException("Symbol output must be fresh.");
-
-            log("Building candidate-only symbol package from the unpacked ROM");
-            string pin = DqixRomSymbolExtractor.Build(data, "SYMBOL_LIBRARY_ROM");
-            token.ThrowIfCancellationRequested();
-            if (File.Exists(Path.Combine(output, "INCOMPLETE.txt"))) throw new InvalidDataException("Symbol package has not passed verification.");
-            string verificationPath = Path.Combine(output, "verification.json");
-            if (!File.Exists(verificationPath)) throw new InvalidDataException("Symbol package wrote no verification.json.");
-            Dictionary<string, object> verification = new DqixJsonSerializer().DeserializeObject(File.ReadAllText(verificationPath)) as Dictionary<string, object>;
-            if (verification == null) throw new InvalidDataException("Symbol verification.json is not a JSON object.");
-            int entries = (int)Number(verification, "Entries");
-            int contexts = (int)Number(verification, "Contexts");
-            if (entries != SymbolEntryCount || contexts != SymbolEntryCount)
-                throw new InvalidDataException("Symbol package entry count mismatch: " + entries.ToString(CultureInfo.InvariantCulture) + "/" + contexts.ToString(CultureInfo.InvariantCulture));
-            log("SYMBOL_LIBRARY_ROM: " + entries.ToString(CultureInfo.InvariantCulture) + " entries, " + contexts.ToString(CultureInfo.InvariantCulture) +
-                " candidate contexts, manifest " + pin);
-            return entries.ToString(CultureInfo.InvariantCulture) + " entries, " + contexts.ToString(CultureInfo.InvariantCulture) + " candidate contexts";
-        }
-
-        static string Text(Dictionary<string, object> row, string name)
-        {
-            object value;
-            return row.TryGetValue(name, out value) && value != null ? Convert.ToString(value, CultureInfo.InvariantCulture) : null;
-        }
-
-        static double Number(Dictionary<string, object> row, string name)
-        {
-            object value;
-            if (!row.TryGetValue(name, out value) || value == null) return 0;
-            try { return Convert.ToDouble(value, CultureInfo.InvariantCulture); } catch (Exception) { return 0; }
-        }
-
-        static string HashFile(string path)
-        {
-            using (FileStream stream = File.OpenRead(path))
-            using (SHA256 sha = SHA256.Create())
-            {
-                byte[] hash = sha.ComputeHash(stream);
-                StringBuilder builder = new StringBuilder(hash.Length * 2);
-                foreach (byte b in hash) builder.Append(b.ToString("x2"));
-                return builder.ToString();
             }
         }
     }

@@ -111,14 +111,16 @@ namespace Dqix.Preparation
             {
                 Entry entry = new Entry { Name = stage.Name, Directory = stage.Directory };
                 entry.Upstream.AddRange(stage.Upstream);
-                // The declared files and the C# body that produces the stage, under the same names the
-                // source-tree identity uses, so both places compute one key from one file list.
+                // The declared files, C# body, stage scripts and pinned tools, under the same names
+                // the source-tree identity uses, so both places compute one key from one file list.
                 List<string> declared = new List<string>(stage.Files);
                 declared.AddRange(stage.Bodies);
+                declared.AddRange(stage.Scripts);
+                declared.AddRange(stage.Tools);
                 List<string> parts = new List<string>();
                 foreach (string name in declared)
                 {
-                    string file = Locate(codeFolder, preparationFolder, name);
+                    string file = Locate(codeFolder, preparationFolder, name.Replace('/', '\\'));
                     // A manifest that skipped a missing file would give this stage a key that ignores it,
                     // so a shipped build could reuse output that file changes.
                     if (file == null)

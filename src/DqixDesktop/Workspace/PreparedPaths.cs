@@ -62,15 +62,18 @@ namespace Dqix.Working
             found.RecordedManifests = Text(checkpoint, "ManifestDirectory");
             found.RecordedData = Text(checkpoint, "DataWorkspace");
             if (String.IsNullOrEmpty(found.RecordedManifests)) { found.Reason = "The checkpoint names no manifest directory."; return found; }
+            // New checkpoints store paths relative to the build folder; older ones store absolute paths.
+            string recordedManifests = ResolveRecorded(found.Build, found.RecordedManifests);
+            string recordedData = ResolveRecorded(found.Build, found.RecordedData);
 
             // A build owns its folders. The recorded path counts only while it is inside this build;
             // otherwise the same folder name beside the checkpoint is the build's own data. Without this
             // order a copied build would quietly read the manifests of the folder it was copied from.
-            bool recordedInsideBuild = WorkspaceLocator.IsInside(found.RecordedManifests, found.Build);
-            if (recordedInsideBuild && Directory.Exists(found.RecordedManifests)) found.Manifests = Path.GetFullPath(found.RecordedManifests);
+            bool recordedInsideBuild = WorkspaceLocator.IsInside(recordedManifests, found.Build);
+            if (recordedInsideBuild && Directory.Exists(recordedManifests)) found.Manifests = Path.GetFullPath(recordedManifests);
             else
             {
-                string beside = Path.Combine(found.Build, Path.GetFileName(found.RecordedManifests.TrimEnd('\\', '/')));
+                string beside = Path.Combine(found.Build, Path.GetFileName(recordedManifests.TrimEnd('\\', '/')));
                 if (Directory.Exists(beside)) found.Manifests = Path.GetFullPath(beside);
             }
             // The folder a moved build reads must be its own. Falling back to the recorded old location
@@ -89,12 +92,12 @@ namespace Dqix.Working
                 return found;
             }
 
-            if (!String.IsNullOrEmpty(found.RecordedData) && WorkspaceLocator.IsInside(found.RecordedData, found.Build) && Directory.Exists(found.RecordedData))
-                found.Data = Path.GetFullPath(found.RecordedData);
+            if (!String.IsNullOrEmpty(recordedData) && WorkspaceLocator.IsInside(recordedData, found.Build) && Directory.Exists(recordedData))
+                found.Data = Path.GetFullPath(recordedData);
             else found.Data = found.Build;
 
-            bool sameManifests = String.Equals(found.Manifests.TrimEnd('\\', '/'), Path.GetFullPath(found.RecordedManifests).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
-            bool sameData = String.Equals(found.Data.TrimEnd('\\', '/'), (found.RecordedData ?? "").TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+            bool sameManifests = String.Equals(found.Manifests.TrimEnd('\\', '/'), Path.GetFullPath(recordedManifests).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+            bool sameData = String.Equals(found.Data.TrimEnd('\\', '/'), (recordedData.Length == 0 ? found.Build : Path.GetFullPath(recordedData)).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
             bool inside = WorkspaceLocator.IsInside(found.Manifests, found.Workspace);
             if (!inside && !WorkspaceLocator.IsInside(found.Manifests, found.Data))
             {
@@ -142,6 +145,13 @@ namespace Dqix.Working
             }
             if (found.Problems.Count > 0) { found.State = "damaged"; found.Reason = "A manifest is missing or does not match the checkpoint."; }
             return found;
+        }
+
+        static string ResolveRecorded(string build, string recorded)
+        {
+            if (String.IsNullOrEmpty(recorded)) return recorded;
+            if (Path.IsPathRooted(recorded)) return recorded;
+            return Path.GetFullPath(Path.Combine(build, recorded.Replace('/', '\\')));
         }
 
         static IEnumerable<Dictionary<string, object>> Entries(Dictionary<string, object> checkpoint, string name)

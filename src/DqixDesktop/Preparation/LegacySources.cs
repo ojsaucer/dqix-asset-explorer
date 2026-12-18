@@ -38,46 +38,16 @@ namespace Dqix.Preparation
             "DqixCitationCheck.ps1",
         };
 
-        /// <summary>The registry file every stage used to declare as its dependency.</summary>
-        public const string DeclaredRegistry = "DqixPreparationStages.ps1";
+        /// <summary>
+        /// Every retired name, once, in a stable order. The stage scripts are no longer retired:
+        /// they are live inputs listed in the shared stage table and are hashed there.
+        /// </summary>
+        public static readonly string[] All = Application;
 
-        static readonly Dictionary<string, string[]> PerStage = CreateStageMap();
-
-        static Dictionary<string, string[]> CreateStageMap()
-        {
-            Dictionary<string, string[]> map = new Dictionary<string, string[]>(StringComparer.Ordinal);
-            map["extraction"] = new string[] { DeclaredRegistry, "Extract-DqixRom.ps1" };
-            map["fonts"] = new string[] { DeclaredRegistry, "Export-DqixFontMasks.ps1", "DqixFileSafety.ps1", "Initialize-DqixSymbolsHelpers.ps1" };
-            map["symbols"] = new string[] { DeclaredRegistry, "Export-DqixRomSymbols.ps1", "Initialize-DqixSymbolsHelpers.ps1" };
-            map["textures"] = new string[] { DeclaredRegistry, "Export-DqixTextures.ps1", "Verify-DqixDependencies.ps1", "Extract-DqixRom.ps1" };
-            map["2d"] = new string[] { DeclaredRegistry, "Export-Dqix2D.ps1" };
-            map["maps"] = new string[] { DeclaredRegistry, "Export-DqixMapSources.ps1", "DqixWorkspace.ps1", "DqixFileSafety.ps1" };
-            map["candidates"] = new string[] { DeclaredRegistry, "Get-DqixTextureCandidates.ps1", "DqixGraphicsAdmission.ps1" };
-            map["context"] = new string[] { DeclaredRegistry, "Set-DqixCandidateContext.ps1" };
-            map["metadata"] = new string[] { DeclaredRegistry, "Add-DqixReplacementMetadata.ps1", "Add-DqixVerifiedRawMetadata.ps1" };
-            map["library"] = new string[] { DeclaredRegistry, "Build-DqixTextureLibrary.ps1", "DqixCatalogIntegrity.ps1", "DqixGraphicsAdmission.ps1" };
-            map["checkpoint"] = new string[] { DeclaredRegistry, "New-DqixRomCheckpoint.ps1", "DqixCatalogIntegrity.ps1", "DqixFileSafety.ps1", "DqixResourcePackages.ps1" };
-            return map;
-        }
-
-        /// <summary>Every retired name, once, in a stable order.</summary>
-        public static readonly string[] All = CreateAll();
-
-        static string[] CreateAll()
-        {
-            List<string> names = new List<string>();
-            HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (string[] stage in PerStage.Values)
-                foreach (string name in stage) if (seen.Add(name)) names.Add(name);
-            foreach (string name in Application) if (seen.Add(name)) names.Add(name);
-            return names.ToArray();
-        }
-
-        /// <summary>The retired scripts one stage used to declare as its own dependencies.</summary>
+        /// <summary>No stage keeps an unhashed script dependency; stage scripts come from the stage table.</summary>
         public static string[] ForStage(string stage)
         {
-            string[] names;
-            return PerStage.TryGetValue(stage, out names) ? names : new string[0];
+            return new string[0];
         }
     }
 }

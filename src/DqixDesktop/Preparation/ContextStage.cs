@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -60,6 +61,12 @@ namespace Dqix.Preparation
 
             List<string[]> rows = CandidateStage.ReadCsv(Path.Combine(inputRoot, "candidates.csv"));
             List<string[]> reviews = CandidateStage.ReadCsv(Path.Combine(inputRoot, "review.csv"));
+            // New manifests store build-relative paths; old manifests store absolute paths. Normalize
+            // both to relative so context output stays portable and old workspaces still read.
+            foreach (string[] row in rows.Skip(1))
+                foreach (int column in PathColumns(rows[0])) NormalizePath(row, column, workspace);
+            foreach (string[] row in reviews.Skip(1))
+                foreach (int column in PathColumns(reviews[0])) NormalizePath(row, column, workspace);
             Dictionary<string, int> index = Index(rows[0]);
             int categoryColumn = Column(index, "Category"), languageColumn = Column(index, "Language");
             int sourceColumn = Column(index, "Source"), sourcePathColumn = Column(index, "SourcePath");
@@ -120,7 +127,7 @@ namespace Dqix.Preparation
                     lock (hashGate) hashes.TryGetValue(path, out hash);
                     if (hash == null)
                     {
-                        hash = DqixPreparationFiles.Hash(path, token);
+                        hash = DqixPreparationFiles.Hash(PreparationPaths.Resolve(workspace, path), token);
                         lock (hashGate) { if (!hashes.ContainsKey(path)) hashes[path] = hash; }
                     }
                     if (!String.Equals(hash, approval.SourceSHA256, StringComparison.OrdinalIgnoreCase))
@@ -164,7 +171,8 @@ namespace Dqix.Preparation
             List<string[]> outputRowsList = new List<string[]>(outputRows);
             WriteCsv(Path.Combine(output, "candidates.csv"), columns, outputRowsList);
             WriteCsv(Path.Combine(output, "review.csv"), reviews[0], reviews.GetRange(1, reviews.Count - 1));
-            WriteSummary(Path.Combine(output, "summary.json"), outputRows.Length, reviews.Count - 1, carried, failedRows - carried, inputRoot, outputRowsList, index);
+            WriteSummary(Path.Combine(output, "summary.json"), outputRows.Length, reviews.Count - 1, carried, failedRows - carried,
+                PreparationPaths.Relative(workspace, inputRoot), outputRowsList, index);
             log("DQIX context: " + Text(outputRows.Length) + " rows, " + Text(reviews.Count - 1) + " review; " + output);
             return new Summary
             {
@@ -358,6 +366,21 @@ namespace Dqix.Preparation
             Dictionary<string, int> index = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < header.Length; i++) if (!index.ContainsKey(header[i])) index[header[i]] = i;
             return index;
+        }
+
+        static IEnumerable<int> PathColumns(string[] header)
+        {
+            for (int i = 0; i < header.Length; i++)
+            {
+                string name = header[i];
+                if (name == "ImagePath" || name == "SourcePath" || name == "PalettePath" || name == "DecodedSourcePath") yield return i;
+            }
+        }
+
+        static void NormalizePath(string[] row, int column, string workspace)
+        {
+            if (column < 0 || column >= row.Length || String.IsNullOrEmpty(row[column])) return;
+            row[column] = PreparationPaths.Relative(workspace, row[column]);
         }
 
         static int Column(Dictionary<string, int> index, string name)
