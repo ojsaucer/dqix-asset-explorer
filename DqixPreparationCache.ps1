@@ -111,8 +111,8 @@ function Get-DqixResourceProcessorVersions {
     $map['texture'] = Get-DqixResourceFileVersion -Root $Root -Files @('src/DqixDesktop/Preparation/TextureStage.cs','src/DqixDesktop/Preparation/TwoDStage.cs')
     $map['model'] = Get-DqixResourceFileVersion -Root $Root -Files @('src/DqixDesktop/Preparation/CandidateStage.cs','src/DqixDesktop/Preparation/CandidateNitro.cs')
     $map['preview'] = Get-DqixResourceFileVersion -Root $Root -Files @('src/DqixDesktop/Preparation/CandidateStage.cs')
-    $map['font'] = Get-DqixResourceFileVersion -Root $Root -Files @('src/DqixDesktop/Preparation/ResourceStages.cs')
-    $map['symbol'] = Get-DqixResourceFileVersion -Root $Root -Files @('src/DqixDesktop/Preparation/ResourceStages.cs')
+    $map['font'] = Get-DqixResourceFileVersion -Root $Root -Files @('src/DqixDesktop/Preparation/FontsStage.cs')
+    $map['symbol'] = Get-DqixResourceFileVersion -Root $Root -Files @('src/DqixDesktop/Preparation/SymbolsStage.cs')
     return $map
 }
 

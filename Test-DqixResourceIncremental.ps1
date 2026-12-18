@@ -289,7 +289,7 @@ try {
     foreach ($name in $rootFiles) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $srcRoot $name) }
     $prepDir = Join-Path $srcRoot 'src\DqixDesktop\Preparation'
     [void][IO.Directory]::CreateDirectory($prepDir)
-    foreach ($name in @('TextureStage.cs', 'TwoDStage.cs', 'CandidateStage.cs', 'CandidateNitro.cs', 'ResourceStages.cs')) {
+    foreach ($name in @('TextureStage.cs', 'TwoDStage.cs', 'CandidateStage.cs', 'CandidateNitro.cs', 'FontsStage.cs', 'SymbolsStage.cs')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot ('src\DqixDesktop\Preparation\' + $name)) -Destination (Join-Path $prepDir $name)
     }
     $dv1 = Get-DqixResourceDecoderVersions -Root $srcRoot

@@ -157,7 +157,7 @@ try {
     foreach ($file in $rootFiles) { Copy-Item -LiteralPath (Join-Path $repo $file) -Destination (Join-Path $srcRoot $file) }
     $prepDir = Join-Path $srcRoot 'src\DqixDesktop\Preparation'
     [void][IO.Directory]::CreateDirectory($prepDir)
-    foreach ($file in @('TextureStage.cs', 'TwoDStage.cs', 'CandidateStage.cs', 'CandidateNitro.cs', 'ResourceStages.cs')) {
+    foreach ($file in @('TextureStage.cs', 'TwoDStage.cs', 'CandidateStage.cs', 'CandidateNitro.cs', 'FontsStage.cs', 'SymbolsStage.cs')) {
         Copy-Item -LiteralPath (Join-Path $repo ('src\DqixDesktop\Preparation\' + $file)) -Destination (Join-Path $prepDir $file)
     }
     $dvBefore = Get-DqixResourceDecoderVersions -Root $srcRoot
