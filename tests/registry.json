@@ -5155,6 +5155,27 @@
                       "Note":  "Needs the Release desktop build. Runs the real desktop viewer off screen with a synthetic 602-row inventory and checks opening a script and a table from page 2 of All Files with search and filter, the Back to All Files action and All Files navigation, and restored page, search, filter and selection. Measured 2026-12-18: 16 checks."
                   },
                   {
+                      "Name":  "tests/agent2/Test-DqixAgent2Manifests.ps1",
+                      "Area":  "coverage",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent2\\Test-DqixAgent2Manifests.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-18"
+                                   },
+                      "Note":  "Validates the two Agent 2 per-row manifests against the canonical real-ROM universal inventory (104,031 rows each, default inventory path under the accepted workspace). Checks required columns, one row per occurrence, exact path/family/SHA-256 match, unique resource ids, allowed status values and named refusal reasons. Measured 2026-12-18: preview 82,963 pass / 21,068 refused, converted export 83,579 pass / 20,452 refused."
+                  },
+                  {
                       "Name":  "Test-DqixPerformance.ps1",
                       "Area":  "validation",
                       "Classification":  "real-checkpoint",
