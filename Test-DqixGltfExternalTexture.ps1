@@ -310,6 +310,11 @@ try {
 
     $control = [DqixGltfExport]::Export($modelPath, $null, (Join-Path $run 'without'))
     Assert 'Without a workspace the export writes no image (control)' ($control.Images -eq 0 -and $control.TexturedMeshes -eq 0)
+    $controlObjDir = Join-Path $run 'obj-without'
+    $null = [DqixNsbmdExport]::Export($modelPath, $controlObjDir)
+    $controlMtl = [IO.File]::ReadAllText((Join-Path $controlObjDir 'fixture.mtl'))
+    $controlObjBundle = Get-Content -LiteralPath (Join-Path $controlObjDir 'fixture.bundle.json') -Raw | ConvertFrom-Json
+    Assert 'Without a workspace the OBJ bundle writes no texture and names why' (-not (Test-Path -LiteralPath (Join-Path $controlObjDir 'fixture.png')) -and -not $controlMtl.Contains('map_Kd ') -and $controlObjBundle.materials[0].status -ceq 'untextured' -and $controlObjBundle.materials[0].reason)
 
     [DqixGltfExport]::Options = New-Object DqixModelOptions
     [DqixGltfExport]::Options.Workspace = $workspace
@@ -318,6 +323,17 @@ try {
     Assert 'The image is written beside the glTF' (Test-Path -LiteralPath (Join-Path $run 'with\images\fixture.png'))
     $json = [IO.File]::ReadAllText((Join-Path $run 'with\fixture.gltf'))
     Assert 'The glTF material points at that image' ($json.Contains('images/fixture.png') -and $json.Contains('baseColorTexture'))
+    $objDir = Join-Path $run 'obj-with'
+    $objSummary = [DqixNsbmdExport]::Export($modelPath, $objDir, $workspace)
+    $objText = [IO.File]::ReadAllText((Join-Path $objDir 'fixture.obj'))
+    $mtlText = [IO.File]::ReadAllText((Join-Path $objDir 'fixture.mtl'))
+    $objBundle = Get-Content -LiteralPath (Join-Path $objDir 'fixture.bundle.json') -Raw | ConvertFrom-Json
+    Assert 'The OBJ bundle carries the OBJ, MTL, texture PNG and manifest' ((Test-Path -LiteralPath (Join-Path $objDir 'fixture.obj')) -and (Test-Path -LiteralPath (Join-Path $objDir 'fixture.mtl')) -and (Test-Path -LiteralPath (Join-Path $objDir 'fixture.png')) -and (Test-Path -LiteralPath (Join-Path $objDir 'fixture.bundle.json')) -and $objSummary -match '1 texture PNG')
+    $exportedPngHash = (Get-FileHash -LiteralPath (Join-Path $objDir 'fixture.png') -Algorithm SHA256).Hash.ToLowerInvariant()
+    $sourceHash = (Get-FileHash -LiteralPath $modelPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    Assert 'The OBJ MTL references the exported texture by relative filename' ($mtlText.Contains('map_Kd fixture.png') -and (Test-Path -LiteralPath (Join-Path $objDir 'fixture.png')))
+    Assert 'The OBJ references its MTL, carries UVs and normals, and faces use v/vt/vn' ($objText.IndexOf('mtllib fixture.mtl') -ge 0 -and $objText -match '(?m)^usemtl .+' -and $objText -match '(?m)^vt ' -and $objText -match '(?m)^vn ' -and $objText -match '(?m)^f [0-9]+/[0-9]+/[0-9]+ ')
+    Assert 'The OBJ manifest records the textured binding, file hash and source hash' ($objBundle.format -ceq 'dqix-obj-bundle/1' -and @($objBundle.textures).Count -eq 1 -and $objBundle.materials[0].status -ceq 'textured' -and $objBundle.materials[0].textureFile -ceq 'fixture.png' -and $objBundle.textures[0].sha256 -ceq $exportedPngHash -and $objBundle.sourceSha256 -ceq $sourceHash)
 
     # A bank table is built once per folder, so the doubled name needs its own folder. Two banks that
     # hold the same texels are one image under two paths, so the name binds without picking a picture.
@@ -364,11 +380,34 @@ try {
     [DqixGltfExport]::Options.Workspace = $different
     $ambiguous = [DqixGltfExport]::Export($modelPath, $null, (Join-Path $run 'ambiguous'))
     Assert 'Two banks carry the name with different texels, so no image is written' ($ambiguous.Images -eq 0 -and $ambiguous.TexturedMeshes -eq 0)
+    $ambiguousObjDir = Join-Path $run 'obj-ambiguous'
+    $null = [DqixNsbmdExport]::Export($modelPath, $ambiguousObjDir, $different)
+    $ambiguousBundle = Get-Content -LiteralPath (Join-Path $ambiguousObjDir 'fixture.bundle.json') -Raw | ConvertFrom-Json
+    Assert 'The ambiguous OBJ bundle writes no texture and keeps the refusal reason' (-not (Test-Path -LiteralPath (Join-Path $ambiguousObjDir 'fixture.png')) -and -not ([IO.File]::ReadAllText((Join-Path $ambiguousObjDir 'fixture.mtl'))).Contains('map_Kd ') -and $ambiguousBundle.materials[0].status -ceq 'untextured' -and $ambiguousBundle.materials[0].reason)
 
     $missingPath = Join-Path $run 'missing.nsbmd'
     [IO.File]::WriteAllBytes($missingPath, (New-Model 'nowhere'))
     $missing = [DqixGltfExport]::Export($missingPath, $null, (Join-Path $run 'missing'))
     Assert 'A name no bank carries writes no image' ($missing.Images -eq 0 -and $missing.TexturedMeshes -eq 0)
+    $missingObjDir = Join-Path $run 'obj-missing'
+    $null = [DqixNsbmdExport]::Export($missingPath, $missingObjDir, $workspace)
+    $missingBundle = Get-Content -LiteralPath (Join-Path $missingObjDir 'missing.bundle.json') -Raw | ConvertFrom-Json
+    Assert 'The missing-name OBJ bundle writes no texture and keeps the refusal reason' (-not (Test-Path -LiteralPath (Join-Path $missingObjDir 'nowhere.png')) -and $missingBundle.materials[0].status -ceq 'untextured' -and $missingBundle.materials[0].reason)
+
+    # An unusual raw name must become a safe Windows/Blender file name, and the MTL must use that same name.
+    $oddModelPath = Join-Path $run 'odd.nsbmd'
+    [IO.File]::WriteAllBytes($oddModelPath, (New-Model 'fixture?*'))
+    $oddWorkspace = Join-Path $run 'ws-odd'
+    [IO.Directory]::CreateDirectory((Join-Path $oddWorkspace 'banks')) | Out-Null
+    [IO.File]::WriteAllBytes((Join-Path $oddWorkspace 'banks\one.nsbtx'), (New-Bank 'fixture?*'))
+    $oddObjDir = Join-Path $run 'obj-odd'
+    $oddSummary = [DqixNsbmdExport]::Export($oddModelPath, $oddObjDir, $oddWorkspace)
+    $oddMtl = [IO.File]::ReadAllText((Join-Path $oddObjDir 'odd.mtl'))
+    $oddBundle = Get-Content -LiteralPath (Join-Path $oddObjDir 'odd.bundle.json') -Raw | ConvertFrom-Json
+    $oddFile = $oddBundle.materials[0].textureFile
+    Assert 'An unusual texture name is written under a safe filename the MTL uses' ($oddSummary -match '1 texture PNG' -and $oddFile -and $oddFile -notmatch '[?*<>|":]' -and (Test-Path -LiteralPath (Join-Path $oddObjDir $oddFile)) -and $oddMtl.Contains('map_Kd ' + $oddFile))
+    $oddAlphaLine = $oddMtl.Contains('map_d fixture__.png')
+    Assert 'An alpha atlas is referenced by map_d exactly when the export records alpha' ($oddAlphaLine -eq [bool]$oddBundle.materials[0].alpha)
 
     # VIS-01: the zone chain decides the texels. The AMBL stores two banks, both carry the name
     # "shared" with different texels, and the BMDJ record's mask names the first bank. If the mask
