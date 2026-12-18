@@ -5256,6 +5256,27 @@
                                  },
                       "Note":  "Real-checkpoint audit of the universal inventory against the resource accounting contract: schema and ROM/inventory/summary identity, TE/NAO/CO/UCH/DO/UR/RR/PDR identities, duplicate links, container kinds and 8,191 opened containers with children, five tdata CountOffset containers with 85 children, structural VSL checks, a full independent byte reslice hash check of every entry, gap rows equal to the exact uncovered ROM intervals, byte partition and zero unexplored bytes, extraction counts, and workspace file existence with length and SHA-256. Not in the ROM-free gate. Measured 2026-12-15 on the accepted ROM and canonical inventory: PASS, 50 checks, 104,031 entries, VSL 104,031 of 104,031.",
                       "Blocker":  ""
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixStagedMemberAccess.ps1",
+                      "Area":  "shell",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\v1-01\\Test-DqixStagedMemberAccess.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-18"
+                                   },
+                      "Note":  "D-01 regression: a synthetic NDS image and guarded workspace prove staged members under <workspace>\\Staging\\members\\<guid> materialise, open and export. Covers a Text item (DqixTextTable and DqixTextActions export from the staged path), a package member (PAC opened in DqixPackagePanel and inner member exported), a generic row route, and that the workspace source file and ROM stay unchanged while direct workspace exports and non-stage destinations remain refused. Measured 2026-12-18: 25 checks."
                   }
               ],
     "Drivers":  [

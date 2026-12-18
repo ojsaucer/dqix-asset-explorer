@@ -154,6 +154,23 @@ public sealed class DqixResourceSession : IDisposable
             if (IsInside(destination, workspace))
                 throw new IOException("Export refused: the resource export file \"" + destination + "\" is inside a protected location \"" + workspace + "\". Choose a destination outside the ROM, the data workspace, the application folder and any prepared build.");
         }
+        return WriteExtracted(source, destination);
+    }
+
+    // Writes a transient panel copy into the exact workspace stage folder created for it. This is
+    // application state under <workspace>\Staging\members\<guid>, not a user export destination, so
+    // the workspace source protection above stays in force and the stage rule admits only a new file
+    // inside that one fresh folder.
+    public string ExtractStaged(string resourceId, string destinationPath, string preparedWorkspaceRoot, string stageFolder)
+    {
+        CheckDisposed();
+        DqixResSource source = Resolve(resourceId);
+        string destination = DqixExportRules.RequireNewStageFile(destinationPath, stageFolder, preparedWorkspaceRoot, "staged member file name");
+        return WriteExtracted(source, destination);
+    }
+
+    string WriteExtracted(DqixResSource source, string destination)
+    {
         string directory = Path.GetDirectoryName(destination);
         if (!String.IsNullOrEmpty(directory) && !Directory.Exists(directory)) Directory.CreateDirectory(directory);
         string hash;
