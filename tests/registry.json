@@ -5299,6 +5299,27 @@
                       "Blocker":  ""
                   },
                   {
+                      "Name":  "tests/v1-01/Test-DqixMetadataPaletteSignature.ps1",
+                      "Area":  "general",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\u000b1-01\\Test-DqixMetadataPaletteSignature.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-18"
+                                   },
+                      "Note":  "Metadata palette signature cache regression: the Signature(cache, path) helper returned null for every path (shared TryGetValue out variable), so 68 shared-palette nitro-texture rows were reported MappingBlocked on 9e7e095. The test compiles the real MetadataStage sources under Windows PowerShell and calls the private helper: first call, cached call, two distinct paths, non-Nitro bytes and a short file. Measured 2026-12-18: 8 checks."
+                  },
+                  {
                       "Name":  "tests/v1-01/Test-DqixStagedMemberAccess.ps1",
                       "Area":  "shell",
                       "Classification":  "rom-free",

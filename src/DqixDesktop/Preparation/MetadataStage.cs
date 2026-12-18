@@ -462,7 +462,15 @@ namespace Dqix.Preparation
             string signature;
             lock (cache.Signatures) { if (cache.Signatures.TryGetValue(path, out signature)) return signature; }
             signature = DqixAssetContainers.Signature(File.ReadAllBytes(path));
-            lock (cache.Signatures) { if (cache.Signatures.TryGetValue(path, out signature)) return signature; cache.Signatures[path] = signature; return signature; }
+            lock (cache.Signatures)
+            {
+                // A failed TryGetValue clears an out string to null, so read into a separate local;
+                // reusing signature here cached null for every palette and rejected shared palettes.
+                string existing;
+                if (cache.Signatures.TryGetValue(path, out existing)) return existing;
+                cache.Signatures[path] = signature;
+                return signature;
+            }
         }
 
         static string Hash(Cache cache, string path)
