@@ -3406,7 +3406,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             clipPath = CurrentContext.Animations[clipIndex].Path;
 
-        DqixGltfExport.Result result = DqixGltfExport.Export(CurrentContext.NativePath, clipPath, destinationDirectory);
+        DqixGltfExport.Result result = null;
+        IList<DqixModelExportTexture> bindings = resources.ResolveExportBindings(CurrentContext, CancellationToken.None);
+        try { result = DqixGltfExport.Export(CurrentContext.NativePath, clipPath, destinationDirectory, bindings); }
+        finally { foreach (DqixModelExportTexture binding in bindings) binding.Dispose(); }
 
         SetStatus(result.Summary);
 

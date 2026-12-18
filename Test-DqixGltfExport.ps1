@@ -114,6 +114,16 @@ foreach ($material in @($json.materials)) {
     $index = $material.pbrMetallicRoughness.baseColorTexture.index
     Assert "Material $($material.name) binds a texture whose image exists" ($index -ge 0 -and $index -lt @($json.textures).Count -and $json.textures[$index].source -lt @($json.images).Count)
 }
+Assert 'Every material records production texture provenance and content hash' (@($json.materials | Where-Object { $_.extras.provenance -and $_.extras.textureContentSha256 }).Count -eq @($json.materials).Count)
+Assert 'The glTF materials omit alphaMode unless the bound texture carries transparency' (@($json.materials | Where-Object { $null -ne $_.alphaMode -and $_.alphaMode -notin @('BLEND','OPAQUE','MASK') }).Count -eq 0)
+$bundlePath = [IO.Path]::ChangeExtension($result.GltfPath, '.bundle.json')
+Assert 'The glTF bundle manifest exists and names the bundle' ((Test-Path -LiteralPath $bundlePath) -and (Get-Content -LiteralPath $bundlePath -Raw | ConvertFrom-Json).format -ceq 'dqix-gltf-bundle/1')
+$bundleJson = Get-Content -LiteralPath $bundlePath -Raw | ConvertFrom-Json
+Assert 'The glTF bundle manifest counts match the written materials and images' (@($bundleJson.materials).Count -eq @($json.materials).Count -and @($bundleJson.images).Count -eq @($json.images).Count -and @($bundleJson.images | Where-Object { -not $_.sha256 }).Count -eq 0)
+foreach ($imageEntry in @($bundleJson.images)) {
+    $imagePath = Join-Path $destination $imageEntry.uri
+    Assert "Manifest image $($imageEntry.uri) matches the written PNG hash" ((Test-Path -LiteralPath $imagePath -PathType Leaf) -and ((Get-FileHash -LiteralPath $imagePath -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $imageEntry.sha256))
+}
 $uvValues = 0; $uvOutside = 0
 foreach ($mesh in @($json.meshes)) {
     $accessor = $json.accessors[@($mesh.primitives)[0].attributes.TEXCOORD_0]

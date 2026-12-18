@@ -792,6 +792,10 @@ try{
     Assert 'A model file picks up the sibling NSBTX beside it and says so' ($bound.Textures.Count -eq 1 -and $bound.SiblingTexture -ceq 'fixture.nsbtx' -and $bound.Describe() -match 'texels from sibling fixture.nsbtx')
     $exportedPair = [DqixNsbmdExport]::Export((Join-Path $pairDirectory 'fixture.nsbmd'), (Join-Path $pairDirectory 'obj'))
     Assert 'The export of a model with a sibling NSBTX writes the borrowed texture PNG' ((Test-Path -LiteralPath (Join-Path $pairDirectory 'obj\tex.png')) -and $exportedPair -match '1 texture PNG')
+    $pairMtl = [IO.File]::ReadAllText((Join-Path $pairDirectory 'obj\fixture.mtl'))
+    $pairBundleText = [IO.File]::ReadAllText((Join-Path $pairDirectory 'obj\fixture.bundle.json'))
+    $pairBundle = $pairBundleText | ConvertFrom-Json
+    Assert 'The sibling-texture OBJ bundle records the carried texture without guessing a material map' ($pairBundle.format -ceq 'dqix-obj-bundle/1' -and @($pairBundle.textures).Count -eq 1 -and $pairBundle.textures[0].file -ceq 'tex.png' -and $pairMtl -notmatch '(?m)^map_Kd ' -and $pairBundle.materials[0].status -ceq 'untextured' -and $pairBundle.materials[0].reason -and $pairBundleText -match 'Compatibility layout')
     $ambiguous = Join-Path $run 'ambiguous'
     [void][IO.Directory]::CreateDirectory($ambiguous)
     [IO.File]::WriteAllBytes((Join-Path $ambiguous 'fixture.nsbmd'), $bmd)
