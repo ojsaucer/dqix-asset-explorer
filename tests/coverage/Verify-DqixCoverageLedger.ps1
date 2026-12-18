@@ -101,11 +101,11 @@ $BaselineMinYesAll = @{
     raw_export = 96571
     raw_export_hash_match = 96571
     hash_verification = 96571
-    preview = 3
+    preview = 82963
     preview_family_run = 3428
-    converted_export = 31624
+    converted_export = 83579
     gui_verification = 0
-    failure = 8527
+    failure = 29655
 }
 $BaselineMinYesNonGap = @{
     discovery = 96568
@@ -117,11 +117,11 @@ $BaselineMinYesNonGap = @{
     raw_export = 96568
     raw_export_hash_match = 96568
     hash_verification = 96568
-    preview = 3
+    preview = 82963
     preview_family_run = 3428
-    converted_export = 31624
+    converted_export = 83579
     gui_verification = 0
-    failure = 1064
+    failure = 22192
 }
 
 $HeaderExpected = @(
@@ -452,9 +452,13 @@ if ([string]$summary.ExpectedManifests.Agent1RawExport.ExpectedPath -ne 'docs/wo
 if ([string]$summary.ExpectedManifests.Agent1RawExport.Status -ne 'loaded') { Fail 'summary.ExpectedManifests.Agent1RawExport status is not loaded' }
 if ([string]$summary.ExpectedManifests.Agent1RawExport.LoadedPath -ne 'docs/workbench/agent1-raw-export-2026-12-18/universal-raw-export-manifest-2026-12-18.csv') { Fail 'summary.ExpectedManifests.Agent1RawExport loaded path is not the canonical Agent 1 path' }
 if ([string]$summary.ExpectedManifests.Agent2Preview.ExpectedPath -ne 'docs/workbench/manifests/agent2-preview-manifest.csv') { Fail 'summary.ExpectedManifests.Agent2Preview path is not canonical' }
+if ([string]$summary.ExpectedManifests.Agent2Preview.Status -ne 'loaded') { Fail 'summary.ExpectedManifests.Agent2Preview status is not loaded' }
+if ([string]$summary.ExpectedManifests.Agent2Preview.LoadedPath -ne 'docs/workbench/manifests/agent2-preview-manifest.csv') { Fail 'summary.ExpectedManifests.Agent2Preview loaded path is not canonical' }
 if ([string]$summary.ExpectedManifests.Agent2ConvertedExport.ExpectedPath -ne 'docs/workbench/manifests/agent2-converted-export-manifest.csv') { Fail 'summary.ExpectedManifests.Agent2ConvertedExport path is not canonical' }
+if ([string]$summary.ExpectedManifests.Agent2ConvertedExport.Status -ne 'loaded') { Fail 'summary.ExpectedManifests.Agent2ConvertedExport status is not loaded' }
+if ([string]$summary.ExpectedManifests.Agent2ConvertedExport.LoadedPath -ne 'docs/workbench/manifests/agent2-converted-export-manifest.csv') { Fail 'summary.ExpectedManifests.Agent2ConvertedExport loaded path is not canonical' }
 foreach ($m in @($summary.ExpectedManifests.Agent1RawExport, $summary.ExpectedManifests.Agent2Preview, $summary.ExpectedManifests.Agent2ConvertedExport)) {
-    if ([string]$m.Status -ne 'loaded' -and [string]$m.Status -ne 'not_found') { Fail ('expected manifest status is invalid: ' + $m.Status) }
+    if ([string]$m.Status -ne 'loaded') { Fail ('expected manifest status is not loaded: ' + $m.Status) }
     if (@($m.RequiredColumns).Count -lt 3) { Fail 'expected manifest has too few required columns listed' }
 }
 if ($null -eq $summary.ExternalAggregateEvidence.Agent1RawAudit -or [int]$summary.ExternalAggregateEvidence.Agent1RawAudit.TotalRows -ne $ExpectedRows -or [int]$summary.ExternalAggregateEvidence.Agent1RawAudit.ReadFailures -ne 0) {
@@ -489,9 +493,11 @@ if ($null -eq $summary.HistoricalComparison.PreviousReport -or [int]$summary.His
 if (@($summary.HistoricalComparison.ChangesInThisReport).Count -lt 1) { Fail 'summary.HistoricalComparison.ChangesInThisReport is empty' }
 if (@($summary.Sources).Count -lt 10) { Fail 'summary.Sources has too few entries' }
 $sourcePaths = New-Object 'System.Collections.Generic.HashSet[string]'
+$sourceHashes = @{}
 foreach ($src in $summary.Sources) {
     if ([string]::IsNullOrWhiteSpace([string]$src.Path) -or ([string]$src.SHA256).Length -ne 64) { Fail 'summary.Sources has an entry without Path or SHA256' }
     [void]$sourcePaths.Add([string]$src.Path)
+    $sourceHashes[[string]$src.Path] = [string]$src.SHA256
     if ([string]$src.Role -eq 'timing-measurements') { $sourcesHaveTimings = $true }
     if ($CheckSourceFiles) {
         $p = [string]$src.Path
@@ -502,6 +508,14 @@ foreach ($src in $summary.Sources) {
     }
 }
 if (!$sourcesHaveTimings) { Fail 'summary.Sources has no timing-measurements record' }
+$expectedAgent2SourceHashes = [ordered]@{
+    'docs/workbench/manifests/agent2-preview-manifest.csv' = '194daa23357e2f47d4c9da446ee10f4d352d229e18667fd657d05f99c80451f6'
+    'docs/workbench/manifests/agent2-converted-export-manifest.csv' = 'f36fd1152f29209cff4e4646397ae3be6d0234475639d1eccdc70ae1dabafafd'
+}
+foreach ($sp in $expectedAgent2SourceHashes.Keys) {
+    if (!$sourcePaths.Contains($sp)) { Fail ('summary.Sources is missing the Agent 2 manifest ' + $sp) }
+    if ([string]$sourceHashes[$sp] -ne [string]$expectedAgent2SourceHashes[$sp]) { Fail ('summary.Sources SHA-256 for ' + $sp + ' does not equal the canonical Agent 2 manifest hash') }
+}
 
 # ------------------------------------------------------------ optional regression comparison
 

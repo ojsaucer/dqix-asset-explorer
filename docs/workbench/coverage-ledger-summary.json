@@ -7,14 +7,14 @@
                    "SchemaVersion":  2,
                    "RowCount":  104031,
                    "NonGapRowCount":  96568,
-                   "Bytes":  39390967,
-                   "SHA256":  "f60784707d193c9e18767407559c7f61ebf789522c4cbf353650bdc68cce07f6",
+                   "Bytes":  43234616,
+                   "SHA256":  "e615fa022f70584f75d62eb200a902d2b8f6ebeeac82624829501eb460be0479",
                    "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                },
     "SummaryMarkdown":  {
                             "Path":  "docs/workbench/coverage-ledger-summary.md",
-                            "Bytes":  39284,
-                            "SHA256":  "5db0bdee9953408c1c52bdef6d00a95ffb9b761b40230b385f41cc4ae9f34f77",
+                            "Bytes":  44398,
+                            "SHA256":  "8c740f37a1bed5343bf8ba708da89b91236bcbc815a3806d352dbb6acec33c11",
                             "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                         },
     "Inventory":  {
@@ -483,39 +483,39 @@
                              "Name":  "preview",
                              "Column":  "preview",
                              "Definition":  "A recorded per-row proof shows the specialized viewer/read path produced the row preview.",
-                             "MeasuredRule":  "yes only for per-row proof records: 3 named headless panel rows plus rows from an Agent 2 per-row preview manifest when present (none landed yet); no when a per-row preview record says refused/fail; otherwise not_measured. Family-level aggregate proof is kept separate in preview_family_run.",
+                             "MeasuredRule":  "yes only for per-row proof records: the 3 named headless panel rows plus PASS rows from the Agent 2 per-row preview manifest at docs/workbench/manifests/agent2-preview-manifest.csv (104,031 rows: 82,963 pass, 21,068 refused); a preview pass is accepted only when status is PASS, content_sha256 equals the canonical inventory SHA-256, inventory_sha256 equals the pin, scope is full_row and any supplied output_sha256 is a 64-hex hash; no when a per-row preview record says refused/fail or a pass is rejected; otherwise not_measured. Overlaps with the named proof rows are counted once. Family-level aggregate proof is kept separate in preview_family_run.",
                              "CountsAllRows":  {
-                                                   "yes":  3,
-                                                   "no":  0,
-                                                   "not_measured":  104028,
+                                                   "yes":  82963,
+                                                   "no":  21068,
+                                                   "not_measured":  0,
                                                    "not_applicable":  0,
                                                    "not_verified":  0
                                                },
                              "CountsNonGapRows":  {
-                                                      "yes":  3,
-                                                      "no":  0,
-                                                      "not_measured":  96565,
+                                                      "yes":  82963,
+                                                      "no":  13605,
+                                                      "not_measured":  0,
                                                       "not_applicable":  0,
                                                       "not_verified":  0
                                                   },
-                             "YesAllRows":  3,
-                             "YesNonGapRows":  3,
-                             "NoAllRows":  0,
-                             "NoNonGapRows":  0,
-                             "NotMeasuredAllRows":  104028,
-                             "NotMeasuredNonGapRows":  96565,
+                             "YesAllRows":  82963,
+                             "YesNonGapRows":  82963,
+                             "NoAllRows":  21068,
+                             "NoNonGapRows":  13605,
+                             "NotMeasuredAllRows":  0,
+                             "NotMeasuredNonGapRows":  0,
                              "NotApplicableAllRows":  0,
                              "NotApplicableNonGapRows":  0,
                              "NotVerifiedAllRows":  0,
                              "NotVerifiedNonGapRows":  0,
-                             "PercentYesOfAllRows":  0.002884,
-                             "PercentYesOfNonGapRows":  0.003107,
+                             "PercentYesOfAllRows":  79.748344,
+                             "PercentYesOfNonGapRows":  85.911482,
                              "PercentDenominatorAllRows":  104031,
                              "PercentDenominatorNonGapRows":  96568,
-                             "UniqueContentHashesWithYesAll":  3,
-                             "UniqueContentHashesWithYesNonGap":  3,
-                             "PercentUniqueContentHashesWithYesAll":  0.005408,
-                             "PercentUniqueContentHashesWithYesNonGap":  0.005425,
+                             "UniqueContentHashesWithYesAll":  43897,
+                             "UniqueContentHashesWithYesNonGap":  43897,
+                             "PercentUniqueContentHashesWithYesAll":  79.135044,
+                             "PercentUniqueContentHashesWithYesNonGap":  79.386925,
                              "Denominators":  {
                                                   "UniqueContentHashesNonGap":  55295,
                                                   "OccurrencesAll":  104031,
@@ -571,39 +571,39 @@
                              "Name":  "converted_export",
                              "Column":  "converted_export",
                              "Definition":  "A recorded per-row converted export manifest wrote a verified output for the row.",
-                             "MeasuredRule":  "yes when a per-row export manifest records pass; no when a manifest records refused/fail; not_measured when no per-row manifest exists. Family-level aggregate evidence, glyph-level font manifest and map/text/package family totals are not applied to individual rows without a ResourceId join.",
+                             "MeasuredRule":  "yes when a per-row export manifest records PASS and any supplied output hash/bytes are valid, including the Agent 2 per-row converted-export manifest at docs/workbench/manifests/agent2-converted-export-manifest.csv (104,031 rows: 83,579 pass, 20,452 refused); an Agent 2 pass is accepted only when status is PASS, source_sha256 equals the canonical inventory SHA-256, inventory_sha256 equals the pin, output_sha256 is a 64-hex SHA-256 and output_bytes is a non-negative integer; no when a manifest records refused/fail or a pass is rejected; not_measured when no per-row manifest exists. Family-level aggregate evidence and glyph-level font manifest rows are not applied to individual rows without a ResourceId join. Agent 2 partial outputs (BCFG clip lists, one audio sequence per archive, first sequence only) count only as recorded by its manifest; package, font, map and model-preview refusals stay named refusals.",
                              "CountsAllRows":  {
-                                                   "yes":  31624,
-                                                   "no":  103,
-                                                   "not_measured":  72304,
+                                                   "yes":  83579,
+                                                   "no":  20452,
+                                                   "not_measured":  0,
                                                    "not_applicable":  0,
                                                    "not_verified":  0
                                                },
                              "CountsNonGapRows":  {
-                                                      "yes":  31624,
-                                                      "no":  103,
-                                                      "not_measured":  64841,
+                                                      "yes":  83579,
+                                                      "no":  12989,
+                                                      "not_measured":  0,
                                                       "not_applicable":  0,
                                                       "not_verified":  0
                                                   },
-                             "YesAllRows":  31624,
-                             "YesNonGapRows":  31624,
-                             "NoAllRows":  103,
-                             "NoNonGapRows":  103,
-                             "NotMeasuredAllRows":  72304,
-                             "NotMeasuredNonGapRows":  64841,
+                             "YesAllRows":  83579,
+                             "YesNonGapRows":  83579,
+                             "NoAllRows":  20452,
+                             "NoNonGapRows":  12989,
+                             "NotMeasuredAllRows":  0,
+                             "NotMeasuredNonGapRows":  0,
                              "NotApplicableAllRows":  0,
                              "NotApplicableNonGapRows":  0,
                              "NotVerifiedAllRows":  0,
                              "NotVerifiedNonGapRows":  0,
-                             "PercentYesOfAllRows":  30.398631,
-                             "PercentYesOfNonGapRows":  32.747908,
+                             "PercentYesOfAllRows":  80.340475,
+                             "PercentYesOfNonGapRows":  86.549375,
                              "PercentDenominatorAllRows":  104031,
                              "PercentDenominatorNonGapRows":  96568,
-                             "UniqueContentHashesWithYesAll":  27064,
-                             "UniqueContentHashesWithYesNonGap":  27064,
-                             "PercentUniqueContentHashesWithYesAll":  48.789458,
-                             "PercentUniqueContentHashesWithYesNonGap":  48.944751,
+                             "UniqueContentHashesWithYesAll":  44984,
+                             "UniqueContentHashesWithYesNonGap":  44984,
+                             "PercentUniqueContentHashesWithYesAll":  81.094626,
+                             "PercentUniqueContentHashesWithYesNonGap":  81.352744,
                              "Denominators":  {
                                                   "UniqueContentHashesNonGap":  55295,
                                                   "OccurrencesAll":  104031,
@@ -661,37 +661,37 @@
                              "Definition":  "A named refusal or failure reason is recorded for this occurrence (parse refusal, failed/refused raw/preview/converted export, no-panel route reason or Generic inspector limitation reason); the exact text is in failure_reason.",
                              "MeasuredRule":  "yes when failure_reason is non-empty; not_applicable when no reason is recorded. The affected occurrence is this row resource_id.",
                              "CountsAllRows":  {
-                                                   "yes":  8527,
+                                                   "yes":  29655,
                                                    "no":  0,
                                                    "not_measured":  0,
-                                                   "not_applicable":  95504,
+                                                   "not_applicable":  74376,
                                                    "not_verified":  0
                                                },
                              "CountsNonGapRows":  {
-                                                      "yes":  1064,
+                                                      "yes":  22192,
                                                       "no":  0,
                                                       "not_measured":  0,
-                                                      "not_applicable":  95504,
+                                                      "not_applicable":  74376,
                                                       "not_verified":  0
                                                   },
-                             "YesAllRows":  8527,
-                             "YesNonGapRows":  1064,
+                             "YesAllRows":  29655,
+                             "YesNonGapRows":  22192,
                              "NoAllRows":  0,
                              "NoNonGapRows":  0,
                              "NotMeasuredAllRows":  0,
                              "NotMeasuredNonGapRows":  0,
-                             "NotApplicableAllRows":  95504,
-                             "NotApplicableNonGapRows":  95504,
+                             "NotApplicableAllRows":  74376,
+                             "NotApplicableNonGapRows":  74376,
                              "NotVerifiedAllRows":  0,
                              "NotVerifiedNonGapRows":  0,
-                             "PercentYesOfAllRows":  8.196595,
-                             "PercentYesOfNonGapRows":  1.101814,
+                             "PercentYesOfAllRows":  28.505926,
+                             "PercentYesOfNonGapRows":  22.980698,
                              "PercentDenominatorAllRows":  104031,
                              "PercentDenominatorNonGapRows":  96568,
-                             "UniqueContentHashesWithYesAll":  761,
-                             "UniqueContentHashesWithYesNonGap":  585,
-                             "PercentUniqueContentHashesWithYesAll":  1.371888,
-                             "PercentUniqueContentHashesWithYesNonGap":  1.057962,
+                             "UniqueContentHashesWithYesAll":  19670,
+                             "UniqueContentHashesWithYesNonGap":  19494,
+                             "PercentUniqueContentHashesWithYesAll":  35.45997,
+                             "PercentUniqueContentHashesWithYesNonGap":  35.254544,
                              "Denominators":  {
                                                   "UniqueContentHashesNonGap":  55295,
                                                   "OccurrencesAll":  104031,
@@ -721,7 +721,7 @@
                                                  "raw_export":  15065,
                                                  "raw_export_hash_match":  15065,
                                                  "hash_verification":  15065,
-                                                 "preview":  0,
+                                                 "preview":  15046,
                                                  "preview_family_run":  0,
                                                  "converted_export":  15046,
                                                  "gui_verification":  0,
@@ -737,7 +737,7 @@
                                                     "raw_export":  15065,
                                                     "raw_export_hash_match":  15065,
                                                     "hash_verification":  15065,
-                                                    "preview":  0,
+                                                    "preview":  15046,
                                                     "preview_family_run":  0,
                                                     "converted_export":  15046,
                                                     "gui_verification":  0,
@@ -753,7 +753,7 @@
                                                    "raw_export":  0,
                                                    "raw_export_hash_match":  0,
                                                    "hash_verification":  0,
-                                                   "preview":  0,
+                                                   "preview":  19,
                                                    "preview_family_run":  0,
                                                    "converted_export":  19,
                                                    "gui_verification":  0,
@@ -769,7 +769,7 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  15065,
+                                                            "preview":  0,
                                                             "preview_family_run":  15065,
                                                             "converted_export":  0,
                                                             "gui_verification":  0,
@@ -800,7 +800,7 @@
                                                  "preview_family_run":  0,
                                                  "converted_export":  3,
                                                  "gui_verification":  0,
-                                                 "failure":  0
+                                                 "failure":  3
                                              },
                               "YesNonGapRows":  {
                                                     "discovery":  3,
@@ -816,7 +816,7 @@
                                                     "preview_family_run":  0,
                                                     "converted_export":  3,
                                                     "gui_verification":  0,
-                                                    "failure":  0
+                                                    "failure":  3
                                                 },
                               "NoNonGapRows":  {
                                                    "discovery":  0,
@@ -828,7 +828,7 @@
                                                    "raw_export":  0,
                                                    "raw_export_hash_match":  0,
                                                    "hash_verification":  0,
-                                                   "preview":  0,
+                                                   "preview":  3,
                                                    "preview_family_run":  0,
                                                    "converted_export":  0,
                                                    "gui_verification":  0,
@@ -844,7 +844,7 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  3,
+                                                            "preview":  0,
                                                             "preview_family_run":  3,
                                                             "converted_export":  0,
                                                             "gui_verification":  0,
@@ -871,7 +871,7 @@
                                                  "raw_export":  1011,
                                                  "raw_export_hash_match":  1011,
                                                  "hash_verification":  1011,
-                                                 "preview":  1,
+                                                 "preview":  1011,
                                                  "preview_family_run":  0,
                                                  "converted_export":  1011,
                                                  "gui_verification":  0,
@@ -887,7 +887,7 @@
                                                     "raw_export":  1011,
                                                     "raw_export_hash_match":  1011,
                                                     "hash_verification":  1011,
-                                                    "preview":  1,
+                                                    "preview":  1011,
                                                     "preview_family_run":  0,
                                                     "converted_export":  1011,
                                                     "gui_verification":  0,
@@ -919,7 +919,7 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  1010,
+                                                            "preview":  0,
                                                             "preview_family_run":  1011,
                                                             "converted_export":  0,
                                                             "gui_verification":  0,
@@ -946,7 +946,7 @@
                                                  "raw_export":  138,
                                                  "raw_export_hash_match":  138,
                                                  "hash_verification":  138,
-                                                 "preview":  0,
+                                                 "preview":  128,
                                                  "preview_family_run":  0,
                                                  "converted_export":  128,
                                                  "gui_verification":  0,
@@ -962,7 +962,7 @@
                                                     "raw_export":  138,
                                                     "raw_export_hash_match":  138,
                                                     "hash_verification":  138,
-                                                    "preview":  0,
+                                                    "preview":  128,
                                                     "preview_family_run":  0,
                                                     "converted_export":  128,
                                                     "gui_verification":  0,
@@ -978,7 +978,7 @@
                                                    "raw_export":  0,
                                                    "raw_export_hash_match":  0,
                                                    "hash_verification":  0,
-                                                   "preview":  0,
+                                                   "preview":  10,
                                                    "preview_family_run":  0,
                                                    "converted_export":  10,
                                                    "gui_verification":  0,
@@ -994,7 +994,7 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  138,
+                                                            "preview":  0,
                                                             "preview_family_run":  138,
                                                             "converted_export":  0,
                                                             "gui_verification":  0,
@@ -1021,7 +1021,7 @@
                                                  "raw_export":  108,
                                                  "raw_export_hash_match":  108,
                                                  "hash_verification":  108,
-                                                 "preview":  0,
+                                                 "preview":  108,
                                                  "preview_family_run":  108,
                                                  "converted_export":  108,
                                                  "gui_verification":  0,
@@ -1037,7 +1037,7 @@
                                                     "raw_export":  108,
                                                     "raw_export_hash_match":  108,
                                                     "hash_verification":  108,
-                                                    "preview":  0,
+                                                    "preview":  108,
                                                     "preview_family_run":  108,
                                                     "converted_export":  108,
                                                     "gui_verification":  0,
@@ -1069,7 +1069,7 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  108,
+                                                            "preview":  0,
                                                             "preview_family_run":  0,
                                                             "converted_export":  0,
                                                             "gui_verification":  0,
@@ -1128,9 +1128,9 @@
                                                    "raw_export":  0,
                                                    "raw_export_hash_match":  0,
                                                    "hash_verification":  0,
-                                                   "preview":  0,
+                                                   "preview":  42,
                                                    "preview_family_run":  0,
-                                                   "converted_export":  0,
+                                                   "converted_export":  42,
                                                    "gui_verification":  0,
                                                    "failure":  0
                                                },
@@ -1144,9 +1144,9 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  42,
+                                                            "preview":  0,
                                                             "preview_family_run":  42,
-                                                            "converted_export":  42,
+                                                            "converted_export":  0,
                                                             "gui_verification":  0,
                                                             "failure":  0
                                                         }
@@ -1171,7 +1171,7 @@
                                                  "raw_export":  1178,
                                                  "raw_export_hash_match":  1178,
                                                  "hash_verification":  1178,
-                                                 "preview":  0,
+                                                 "preview":  1178,
                                                  "preview_family_run":  0,
                                                  "converted_export":  1178,
                                                  "gui_verification":  0,
@@ -1187,7 +1187,7 @@
                                                     "raw_export":  1178,
                                                     "raw_export_hash_match":  1178,
                                                     "hash_verification":  1178,
-                                                    "preview":  0,
+                                                    "preview":  1178,
                                                     "preview_family_run":  0,
                                                     "converted_export":  1178,
                                                     "gui_verification":  0,
@@ -1219,7 +1219,7 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  1178,
+                                                            "preview":  0,
                                                             "preview_family_run":  1178,
                                                             "converted_export":  0,
                                                             "gui_verification":  0,
@@ -1246,9 +1246,9 @@
                                                  "raw_export":  303,
                                                  "raw_export_hash_match":  303,
                                                  "hash_verification":  303,
-                                                 "preview":  0,
+                                                 "preview":  289,
                                                  "preview_family_run":  0,
-                                                 "converted_export":  243,
+                                                 "converted_export":  289,
                                                  "gui_verification":  0,
                                                  "failure":  79
                                              },
@@ -1262,9 +1262,9 @@
                                                     "raw_export":  303,
                                                     "raw_export_hash_match":  303,
                                                     "hash_verification":  303,
-                                                    "preview":  0,
+                                                    "preview":  289,
                                                     "preview_family_run":  0,
-                                                    "converted_export":  243,
+                                                    "converted_export":  289,
                                                     "gui_verification":  0,
                                                     "failure":  79
                                                 },
@@ -1278,9 +1278,9 @@
                                                    "raw_export":  0,
                                                    "raw_export_hash_match":  0,
                                                    "hash_verification":  0,
-                                                   "preview":  0,
+                                                   "preview":  14,
                                                    "preview_family_run":  0,
-                                                   "converted_export":  60,
+                                                   "converted_export":  14,
                                                    "gui_verification":  0,
                                                    "failure":  0
                                                },
@@ -1294,7 +1294,7 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  303,
+                                                            "preview":  0,
                                                             "preview_family_run":  303,
                                                             "converted_export":  0,
                                                             "gui_verification":  0,
@@ -1321,9 +1321,9 @@
                                                  "raw_export":  107,
                                                  "raw_export_hash_match":  107,
                                                  "hash_verification":  107,
-                                                 "preview":  0,
+                                                 "preview":  107,
                                                  "preview_family_run":  0,
-                                                 "converted_export":  0,
+                                                 "converted_export":  107,
                                                  "gui_verification":  0,
                                                  "failure":  0
                                              },
@@ -1337,9 +1337,9 @@
                                                     "raw_export":  107,
                                                     "raw_export_hash_match":  107,
                                                     "hash_verification":  107,
-                                                    "preview":  0,
+                                                    "preview":  107,
                                                     "preview_family_run":  0,
-                                                    "converted_export":  0,
+                                                    "converted_export":  107,
                                                     "gui_verification":  0,
                                                     "failure":  0
                                                 },
@@ -1369,9 +1369,9 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  107,
+                                                            "preview":  0,
                                                             "preview_family_run":  107,
-                                                            "converted_export":  107,
+                                                            "converted_export":  0,
                                                             "gui_verification":  0,
                                                             "failure":  0
                                                         }
@@ -1396,7 +1396,7 @@
                                                  "raw_export":  736,
                                                  "raw_export_hash_match":  736,
                                                  "hash_verification":  736,
-                                                 "preview":  1,
+                                                 "preview":  736,
                                                  "preview_family_run":  0,
                                                  "converted_export":  736,
                                                  "gui_verification":  0,
@@ -1412,7 +1412,7 @@
                                                     "raw_export":  736,
                                                     "raw_export_hash_match":  736,
                                                     "hash_verification":  736,
-                                                    "preview":  1,
+                                                    "preview":  736,
                                                     "preview_family_run":  0,
                                                     "converted_export":  736,
                                                     "gui_verification":  0,
@@ -1444,7 +1444,7 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  735,
+                                                            "preview":  0,
                                                             "preview_family_run":  736,
                                                             "converted_export":  0,
                                                             "gui_verification":  0,
@@ -1471,11 +1471,11 @@
                                                  "raw_export":  25,
                                                  "raw_export_hash_match":  25,
                                                  "hash_verification":  25,
-                                                 "preview":  0,
+                                                 "preview":  25,
                                                  "preview_family_run":  25,
                                                  "converted_export":  0,
                                                  "gui_verification":  0,
-                                                 "failure":  0
+                                                 "failure":  25
                                              },
                               "YesNonGapRows":  {
                                                     "discovery":  25,
@@ -1487,11 +1487,11 @@
                                                     "raw_export":  25,
                                                     "raw_export_hash_match":  25,
                                                     "hash_verification":  25,
-                                                    "preview":  0,
+                                                    "preview":  25,
                                                     "preview_family_run":  25,
                                                     "converted_export":  0,
                                                     "gui_verification":  0,
-                                                    "failure":  0
+                                                    "failure":  25
                                                 },
                               "NoNonGapRows":  {
                                                    "discovery":  0,
@@ -1505,7 +1505,7 @@
                                                    "hash_verification":  0,
                                                    "preview":  0,
                                                    "preview_family_run":  0,
-                                                   "converted_export":  0,
+                                                   "converted_export":  25,
                                                    "gui_verification":  0,
                                                    "failure":  0
                                                },
@@ -1519,9 +1519,9 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  25,
+                                                            "preview":  0,
                                                             "preview_family_run":  0,
-                                                            "converted_export":  25,
+                                                            "converted_export":  0,
                                                             "gui_verification":  0,
                                                             "failure":  0
                                                         }
@@ -1550,7 +1550,7 @@
                                                  "preview_family_run":  0,
                                                  "converted_export":  0,
                                                  "gui_verification":  0,
-                                                 "failure":  0
+                                                 "failure":  667
                                              },
                               "YesNonGapRows":  {
                                                     "discovery":  667,
@@ -1566,7 +1566,7 @@
                                                     "preview_family_run":  0,
                                                     "converted_export":  0,
                                                     "gui_verification":  0,
-                                                    "failure":  0
+                                                    "failure":  667
                                                 },
                               "NoNonGapRows":  {
                                                    "discovery":  0,
@@ -1578,9 +1578,9 @@
                                                    "raw_export":  0,
                                                    "raw_export_hash_match":  0,
                                                    "hash_verification":  0,
-                                                   "preview":  0,
+                                                   "preview":  667,
                                                    "preview_family_run":  0,
-                                                   "converted_export":  0,
+                                                   "converted_export":  667,
                                                    "gui_verification":  0,
                                                    "failure":  0
                                                },
@@ -1594,9 +1594,9 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  667,
+                                                            "preview":  0,
                                                             "preview_family_run":  667,
-                                                            "converted_export":  667,
+                                                            "converted_export":  0,
                                                             "gui_verification":  0,
                                                             "failure":  0
                                                         }
@@ -1621,7 +1621,7 @@
                                                  "raw_export":  268,
                                                  "raw_export_hash_match":  268,
                                                  "hash_verification":  268,
-                                                 "preview":  0,
+                                                 "preview":  268,
                                                  "preview_family_run":  268,
                                                  "converted_export":  268,
                                                  "gui_verification":  0,
@@ -1637,7 +1637,7 @@
                                                     "raw_export":  268,
                                                     "raw_export_hash_match":  268,
                                                     "hash_verification":  268,
-                                                    "preview":  0,
+                                                    "preview":  268,
                                                     "preview_family_run":  268,
                                                     "converted_export":  268,
                                                     "gui_verification":  0,
@@ -1669,7 +1669,7 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  268,
+                                                            "preview":  0,
                                                             "preview_family_run":  0,
                                                             "converted_export":  0,
                                                             "gui_verification":  0,
@@ -1728,9 +1728,9 @@
                                                    "raw_export":  0,
                                                    "raw_export_hash_match":  0,
                                                    "hash_verification":  0,
-                                                   "preview":  0,
+                                                   "preview":  3,
                                                    "preview_family_run":  0,
-                                                   "converted_export":  0,
+                                                   "converted_export":  3,
                                                    "gui_verification":  0,
                                                    "failure":  0
                                                },
@@ -1744,9 +1744,9 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  3,
+                                                            "preview":  0,
                                                             "preview_family_run":  3,
-                                                            "converted_export":  3,
+                                                            "converted_export":  0,
                                                             "gui_verification":  0,
                                                             "failure":  0
                                                         }
@@ -1775,7 +1775,7 @@
                                                  "preview_family_run":  0,
                                                  "converted_export":  8821,
                                                  "gui_verification":  0,
-                                                 "failure":  1
+                                                 "failure":  8822
                                              },
                               "YesNonGapRows":  {
                                                     "discovery":  8822,
@@ -1791,7 +1791,7 @@
                                                     "preview_family_run":  0,
                                                     "converted_export":  8821,
                                                     "gui_verification":  0,
-                                                    "failure":  1
+                                                    "failure":  8822
                                                 },
                               "NoNonGapRows":  {
                                                    "discovery":  0,
@@ -1803,7 +1803,7 @@
                                                    "raw_export":  0,
                                                    "raw_export_hash_match":  0,
                                                    "hash_verification":  0,
-                                                   "preview":  0,
+                                                   "preview":  8822,
                                                    "preview_family_run":  0,
                                                    "converted_export":  1,
                                                    "gui_verification":  0,
@@ -1819,7 +1819,7 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  8822,
+                                                            "preview":  0,
                                                             "preview_family_run":  8822,
                                                             "converted_export":  0,
                                                             "gui_verification":  0,
@@ -1850,7 +1850,7 @@
                                                  "preview_family_run":  6,
                                                  "converted_export":  6,
                                                  "gui_verification":  0,
-                                                 "failure":  0
+                                                 "failure":  6
                                              },
                               "YesNonGapRows":  {
                                                     "discovery":  6,
@@ -1866,7 +1866,7 @@
                                                     "preview_family_run":  6,
                                                     "converted_export":  6,
                                                     "gui_verification":  0,
-                                                    "failure":  0
+                                                    "failure":  6
                                                 },
                               "NoNonGapRows":  {
                                                    "discovery":  0,
@@ -1878,7 +1878,7 @@
                                                    "raw_export":  0,
                                                    "raw_export_hash_match":  0,
                                                    "hash_verification":  0,
-                                                   "preview":  0,
+                                                   "preview":  6,
                                                    "preview_family_run":  0,
                                                    "converted_export":  0,
                                                    "gui_verification":  0,
@@ -1894,7 +1894,7 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  6,
+                                                            "preview":  0,
                                                             "preview_family_run":  0,
                                                             "converted_export":  0,
                                                             "gui_verification":  0,
@@ -1921,11 +1921,11 @@
                                                  "raw_export":  8193,
                                                  "raw_export_hash_match":  8193,
                                                  "hash_verification":  8193,
-                                                 "preview":  0,
+                                                 "preview":  8189,
                                                  "preview_family_run":  0,
                                                  "converted_export":  0,
                                                  "gui_verification":  0,
-                                                 "failure":  0
+                                                 "failure":  8193
                                              },
                               "YesNonGapRows":  {
                                                     "discovery":  8193,
@@ -1937,11 +1937,11 @@
                                                     "raw_export":  8193,
                                                     "raw_export_hash_match":  8193,
                                                     "hash_verification":  8193,
-                                                    "preview":  0,
+                                                    "preview":  8189,
                                                     "preview_family_run":  0,
                                                     "converted_export":  0,
                                                     "gui_verification":  0,
-                                                    "failure":  0
+                                                    "failure":  8193
                                                 },
                               "NoNonGapRows":  {
                                                    "discovery":  0,
@@ -1953,9 +1953,9 @@
                                                    "raw_export":  0,
                                                    "raw_export_hash_match":  0,
                                                    "hash_verification":  0,
-                                                   "preview":  0,
+                                                   "preview":  4,
                                                    "preview_family_run":  0,
-                                                   "converted_export":  0,
+                                                   "converted_export":  8193,
                                                    "gui_verification":  0,
                                                    "failure":  0
                                                },
@@ -1969,9 +1969,9 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  8193,
+                                                            "preview":  0,
                                                             "preview_family_run":  8193,
-                                                            "converted_export":  8193,
+                                                            "converted_export":  0,
                                                             "gui_verification":  0,
                                                             "failure":  0
                                                         }
@@ -2028,9 +2028,9 @@
                                                    "raw_export":  0,
                                                    "raw_export_hash_match":  0,
                                                    "hash_verification":  0,
-                                                   "preview":  0,
+                                                   "preview":  1,
                                                    "preview_family_run":  0,
-                                                   "converted_export":  0,
+                                                   "converted_export":  1,
                                                    "gui_verification":  0,
                                                    "failure":  0
                                                },
@@ -2044,9 +2044,9 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  1,
+                                                            "preview":  0,
                                                             "preview_family_run":  1,
-                                                            "converted_export":  1,
+                                                            "converted_export":  0,
                                                             "gui_verification":  0,
                                                             "failure":  0
                                                         }
@@ -2071,9 +2071,9 @@
                                                  "raw_export":  38,
                                                  "raw_export_hash_match":  38,
                                                  "hash_verification":  38,
-                                                 "preview":  0,
+                                                 "preview":  38,
                                                  "preview_family_run":  0,
-                                                 "converted_export":  0,
+                                                 "converted_export":  38,
                                                  "gui_verification":  0,
                                                  "failure":  0
                                              },
@@ -2087,9 +2087,9 @@
                                                     "raw_export":  38,
                                                     "raw_export_hash_match":  38,
                                                     "hash_verification":  38,
-                                                    "preview":  0,
+                                                    "preview":  38,
                                                     "preview_family_run":  0,
-                                                    "converted_export":  0,
+                                                    "converted_export":  38,
                                                     "gui_verification":  0,
                                                     "failure":  0
                                                 },
@@ -2119,9 +2119,9 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  38,
+                                                            "preview":  0,
                                                             "preview_family_run":  38,
-                                                            "converted_export":  38,
+                                                            "converted_export":  0,
                                                             "gui_verification":  0,
                                                             "failure":  0
                                                         }
@@ -2146,9 +2146,9 @@
                                                  "raw_export":  1068,
                                                  "raw_export_hash_match":  1068,
                                                  "hash_verification":  1068,
-                                                 "preview":  1,
+                                                 "preview":  1068,
                                                  "preview_family_run":  0,
-                                                 "converted_export":  1055,
+                                                 "converted_export":  1068,
                                                  "gui_verification":  0,
                                                  "failure":  308
                                              },
@@ -2162,9 +2162,9 @@
                                                     "raw_export":  1068,
                                                     "raw_export_hash_match":  1068,
                                                     "hash_verification":  1068,
-                                                    "preview":  1,
+                                                    "preview":  1068,
                                                     "preview_family_run":  0,
-                                                    "converted_export":  1055,
+                                                    "converted_export":  1068,
                                                     "gui_verification":  0,
                                                     "failure":  308
                                                 },
@@ -2180,7 +2180,7 @@
                                                    "hash_verification":  0,
                                                    "preview":  0,
                                                    "preview_family_run":  0,
-                                                   "converted_export":  13,
+                                                   "converted_export":  0,
                                                    "gui_verification":  0,
                                                    "failure":  0
                                                },
@@ -2194,7 +2194,7 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  1067,
+                                                            "preview":  0,
                                                             "preview_family_run":  1068,
                                                             "converted_export":  0,
                                                             "gui_verification":  0,
@@ -2221,9 +2221,9 @@
                                                  "raw_export":  4,
                                                  "raw_export_hash_match":  4,
                                                  "hash_verification":  4,
-                                                 "preview":  0,
+                                                 "preview":  3,
                                                  "preview_family_run":  0,
-                                                 "converted_export":  0,
+                                                 "converted_export":  3,
                                                  "gui_verification":  0,
                                                  "failure":  1
                                              },
@@ -2237,9 +2237,9 @@
                                                     "raw_export":  4,
                                                     "raw_export_hash_match":  4,
                                                     "hash_verification":  4,
-                                                    "preview":  0,
+                                                    "preview":  3,
                                                     "preview_family_run":  0,
-                                                    "converted_export":  0,
+                                                    "converted_export":  3,
                                                     "gui_verification":  0,
                                                     "failure":  1
                                                 },
@@ -2253,9 +2253,9 @@
                                                    "raw_export":  0,
                                                    "raw_export_hash_match":  0,
                                                    "hash_verification":  0,
-                                                   "preview":  0,
+                                                   "preview":  1,
                                                    "preview_family_run":  0,
-                                                   "converted_export":  0,
+                                                   "converted_export":  1,
                                                    "gui_verification":  0,
                                                    "failure":  0
                                                },
@@ -2269,9 +2269,9 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  4,
+                                                            "preview":  0,
                                                             "preview_family_run":  4,
-                                                            "converted_export":  4,
+                                                            "converted_export":  0,
                                                             "gui_verification":  0,
                                                             "failure":  0
                                                         }
@@ -2296,7 +2296,7 @@
                                                  "raw_export":  1526,
                                                  "raw_export_hash_match":  1526,
                                                  "hash_verification":  1526,
-                                                 "preview":  0,
+                                                 "preview":  1526,
                                                  "preview_family_run":  1526,
                                                  "converted_export":  1526,
                                                  "gui_verification":  0,
@@ -2312,7 +2312,7 @@
                                                     "raw_export":  1526,
                                                     "raw_export_hash_match":  1526,
                                                     "hash_verification":  1526,
-                                                    "preview":  0,
+                                                    "preview":  1526,
                                                     "preview_family_run":  1526,
                                                     "converted_export":  1526,
                                                     "gui_verification":  0,
@@ -2344,7 +2344,7 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  1526,
+                                                            "preview":  0,
                                                             "preview_family_run":  0,
                                                             "converted_export":  0,
                                                             "gui_verification":  0,
@@ -2371,11 +2371,11 @@
                                                  "raw_export":  49041,
                                                  "raw_export_hash_match":  49041,
                                                  "hash_verification":  49041,
-                                                 "preview":  0,
+                                                 "preview":  47589,
                                                  "preview_family_run":  0,
-                                                 "converted_export":  0,
+                                                 "converted_export":  47589,
                                                  "gui_verification":  0,
-                                                 "failure":  0
+                                                 "failure":  1452
                                              },
                               "YesNonGapRows":  {
                                                     "discovery":  49041,
@@ -2387,11 +2387,11 @@
                                                     "raw_export":  49041,
                                                     "raw_export_hash_match":  49041,
                                                     "hash_verification":  49041,
-                                                    "preview":  0,
+                                                    "preview":  47589,
                                                     "preview_family_run":  0,
-                                                    "converted_export":  0,
+                                                    "converted_export":  47589,
                                                     "gui_verification":  0,
-                                                    "failure":  0
+                                                    "failure":  1452
                                                 },
                               "NoNonGapRows":  {
                                                    "discovery":  0,
@@ -2403,9 +2403,9 @@
                                                    "raw_export":  0,
                                                    "raw_export_hash_match":  0,
                                                    "hash_verification":  0,
-                                                   "preview":  0,
+                                                   "preview":  1452,
                                                    "preview_family_run":  0,
-                                                   "converted_export":  0,
+                                                   "converted_export":  1452,
                                                    "gui_verification":  0,
                                                    "failure":  0
                                                },
@@ -2419,9 +2419,9 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  49041,
+                                                            "preview":  0,
                                                             "preview_family_run":  49041,
-                                                            "converted_export":  49041,
+                                                            "converted_export":  0,
                                                             "gui_verification":  0,
                                                             "failure":  0
                                                         }
@@ -2446,7 +2446,7 @@
                                                  "raw_export":  1495,
                                                  "raw_export_hash_match":  1495,
                                                  "hash_verification":  1495,
-                                                 "preview":  0,
+                                                 "preview":  1495,
                                                  "preview_family_run":  1495,
                                                  "converted_export":  1495,
                                                  "gui_verification":  0,
@@ -2462,7 +2462,7 @@
                                                     "raw_export":  1495,
                                                     "raw_export_hash_match":  1495,
                                                     "hash_verification":  1495,
-                                                    "preview":  0,
+                                                    "preview":  1495,
                                                     "preview_family_run":  1495,
                                                     "converted_export":  1495,
                                                     "gui_verification":  0,
@@ -2494,7 +2494,7 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  1495,
+                                                            "preview":  0,
                                                             "preview_family_run":  0,
                                                             "converted_export":  0,
                                                             "gui_verification":  0,
@@ -2521,11 +2521,11 @@
                                                  "raw_export":  5609,
                                                  "raw_export_hash_match":  5609,
                                                  "hash_verification":  5609,
-                                                 "preview":  0,
+                                                 "preview":  3652,
                                                  "preview_family_run":  0,
-                                                 "converted_export":  0,
+                                                 "converted_export":  3652,
                                                  "gui_verification":  0,
-                                                 "failure":  0
+                                                 "failure":  1957
                                              },
                               "YesNonGapRows":  {
                                                     "discovery":  5609,
@@ -2537,11 +2537,11 @@
                                                     "raw_export":  5609,
                                                     "raw_export_hash_match":  5609,
                                                     "hash_verification":  5609,
-                                                    "preview":  0,
+                                                    "preview":  3652,
                                                     "preview_family_run":  0,
-                                                    "converted_export":  0,
+                                                    "converted_export":  3652,
                                                     "gui_verification":  0,
-                                                    "failure":  0
+                                                    "failure":  1957
                                                 },
                               "NoNonGapRows":  {
                                                    "discovery":  0,
@@ -2553,9 +2553,9 @@
                                                    "raw_export":  0,
                                                    "raw_export_hash_match":  0,
                                                    "hash_verification":  0,
-                                                   "preview":  0,
+                                                   "preview":  1957,
                                                    "preview_family_run":  0,
-                                                   "converted_export":  0,
+                                                   "converted_export":  1957,
                                                    "gui_verification":  0,
                                                    "failure":  0
                                                },
@@ -2569,9 +2569,9 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  5609,
+                                                            "preview":  0,
                                                             "preview_family_run":  5609,
-                                                            "converted_export":  5609,
+                                                            "converted_export":  0,
                                                             "gui_verification":  0,
                                                             "failure":  0
                                                         }
@@ -2596,11 +2596,11 @@
                                                  "raw_export":  1111,
                                                  "raw_export_hash_match":  1111,
                                                  "hash_verification":  1111,
-                                                 "preview":  0,
+                                                 "preview":  507,
                                                  "preview_family_run":  0,
-                                                 "converted_export":  0,
+                                                 "converted_export":  507,
                                                  "gui_verification":  0,
-                                                 "failure":  600
+                                                 "failure":  604
                                              },
                               "YesNonGapRows":  {
                                                     "discovery":  1111,
@@ -2612,11 +2612,11 @@
                                                     "raw_export":  1111,
                                                     "raw_export_hash_match":  1111,
                                                     "hash_verification":  1111,
-                                                    "preview":  0,
+                                                    "preview":  507,
                                                     "preview_family_run":  0,
-                                                    "converted_export":  0,
+                                                    "converted_export":  507,
                                                     "gui_verification":  0,
-                                                    "failure":  600
+                                                    "failure":  604
                                                 },
                               "NoNonGapRows":  {
                                                    "discovery":  0,
@@ -2628,9 +2628,9 @@
                                                    "raw_export":  0,
                                                    "raw_export_hash_match":  0,
                                                    "hash_verification":  0,
-                                                   "preview":  0,
+                                                   "preview":  604,
                                                    "preview_family_run":  0,
-                                                   "converted_export":  0,
+                                                   "converted_export":  604,
                                                    "gui_verification":  0,
                                                    "failure":  0
                                                },
@@ -2644,9 +2644,9 @@
                                                             "raw_export":  0,
                                                             "raw_export_hash_match":  0,
                                                             "hash_verification":  0,
-                                                            "preview":  1111,
+                                                            "preview":  0,
                                                             "preview_family_run":  1111,
-                                                            "converted_export":  1111,
+                                                            "converted_export":  0,
                                                             "gui_verification":  0,
                                                             "failure":  0
                                                         }
@@ -2817,6 +2817,22 @@
                         "Note":  "Agent 1 full per-row raw-export manifest; columns occurrence_id/inventory_sha256/export_result/exported_sha256/exported_bytes mapped to resource_id/content_sha256/status/output_sha256/output_bytes; pass counted only when result is PASS and both exported SHA-256 and bytes equal the inventory; applied per row"
                     },
                     {
+                        "Path":  "docs/workbench/manifests/agent2-preview-manifest.csv",
+                        "SHA256":  "194daa23357e2f47d4c9da446ee10f4d352d229e18667fd657d05f99c80451f6",
+                        "Role":  "preview-per-row-manifest",
+                        "Rows":  104031,
+                        "JoinedRows":  104031,
+                        "Note":  "Agent 2 per-row preview manifest; actual columns resource_id, content_sha256, status, reason, original_path, family, viewer_target, scope, preview_kind, output_count, output_sha256, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms; joined by resource_id and content_sha256; pass=82963, refused/fail=21068; applied per row only when status is PASS, content_sha256 equals the inventory SHA-256, inventory_sha256 equals the pin, scope is full_row and any supplied output_sha256 is a 64-hex SHA-256"
+                    },
+                    {
+                        "Path":  "docs/workbench/manifests/agent2-converted-export-manifest.csv",
+                        "SHA256":  "f36fd1152f29209cff4e4646397ae3be6d0234475639d1eccdc70ae1dabafafd",
+                        "Role":  "converted-export-per-row-manifest",
+                        "Rows":  104031,
+                        "JoinedRows":  104031,
+                        "Note":  "Agent 2 per-row converted-export manifest; actual columns resource_id, source_sha256, status, reason, original_path, family, export_kind, output_count, output_bytes, output_sha256, verification_mode, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms; source_sha256 mapped to content_sha256; joined by resource_id and source_sha256; pass=83579, refused/fail=20452; applied per row only when status is PASS, source_sha256 equals the inventory SHA-256, inventory_sha256 equals the pin, and output_sha256 is a 64-hex SHA-256 and output_bytes is a non-negative integer"
+                    },
+                    {
                         "Path":  "docs/workbench/release-gate-export-evidence-2026-12-16.md",
                         "SHA256":  "9b0e00fee791ce564d909c162fa950c08ee7065f34f3ae7fec773c2b08af7336",
                         "Role":  "evidence-doc",
@@ -2890,7 +2906,7 @@
                     },
                     {
                         "Path":  "docs/workbench/manifests/README.md",
-                        "SHA256":  "02a44441e38a69dbc25c59c07a36064104598613e7bcc23ebbc44fc7a56b6cef",
+                        "SHA256":  "224b77cc3cbcc646ca9195565ad2d0524c5766e2b36f7a41935f493f1be9141c",
                         "Role":  "evidence-doc",
                         "Rows":  null,
                         "JoinedRows":  null,
@@ -2974,9 +2990,9 @@
                                                   },
                               "Agent2Preview":  {
                                                     "ExpectedPath":  "docs/workbench/manifests/agent2-preview-manifest.csv",
-                                                    "AcceptedPattern":  "docs/workbench/**/agent2-preview-manifest*.csv",
-                                                    "Status":  "not_found",
-                                                    "LoadedPath":  "",
+                                                    "AcceptedPattern":  "docs/workbench/manifests/agent2-preview-manifest*.csv or docs/workbench/agent2-preview-manifest*.csv",
+                                                    "Status":  "loaded",
+                                                    "LoadedPath":  "docs/workbench/manifests/agent2-preview-manifest.csv",
                                                     "RequiredColumns":  [
                                                                             "resource_id",
                                                                             "content_sha256",
@@ -2997,13 +3013,23 @@
                                                                             "run_id",
                                                                             "elapsed_ms"
                                                                         ],
+                                                    "ColumnMapping":  {
+                                                                          "scope":  "scope",
+                                                                          "content_sha256":  "content_sha256",
+                                                                          "output_sha256":  "output_sha256",
+                                                                          "output_count":  "output_count",
+                                                                          "inventory_sha256":  "inventory_pin",
+                                                                          "reason":  "reason",
+                                                                          "status":  "status"
+                                                                      },
+                                                    "PassRule":  "preview=yes only when status is PASS, content_sha256 equals the canonical inventory SHA-256, inventory_sha256 (when present) equals the inventory pin, scope is full_row and any supplied output_sha256 is a 64-hex SHA-256; any refused/fail or rejected row stays a refusal or failure with its named reason.",
                                                     "AppliesTo":  "preview, failure/failure_reason"
                                                 },
                               "Agent2ConvertedExport":  {
                                                             "ExpectedPath":  "docs/workbench/manifests/agent2-converted-export-manifest.csv",
-                                                            "AcceptedPattern":  "docs/workbench/**/agent2-converted-export-manifest*.csv",
-                                                            "Status":  "not_found",
-                                                            "LoadedPath":  "",
+                                                            "AcceptedPattern":  "docs/workbench/manifests/agent2-converted-export-manifest*.csv or docs/workbench/agent2-converted-export-manifest*.csv",
+                                                            "Status":  "loaded",
+                                                            "LoadedPath":  "docs/workbench/manifests/agent2-converted-export-manifest.csv",
                                                             "RequiredColumns":  [
                                                                                     "resource_id",
                                                                                     "source_sha256",
@@ -3024,6 +3050,17 @@
                                                                                     "run_id",
                                                                                     "elapsed_ms"
                                                                                 ],
+                                                            "ColumnMapping":  {
+                                                                                  "verification_mode":  "verification_mode",
+                                                                                  "reason":  "reason",
+                                                                                  "output_sha256":  "output_sha256",
+                                                                                  "source_sha256":  "content_sha256",
+                                                                                  "status":  "status",
+                                                                                  "output_bytes":  "output_bytes",
+                                                                                  "inventory_sha256":  "inventory_pin",
+                                                                                  "output_count":  "output_count"
+                                                                              },
+                                                            "PassRule":  "converted_export=yes only when status is PASS, source_sha256 equals the canonical inventory SHA-256, inventory_sha256 (when present) equals the inventory pin, output_sha256 is a 64-hex SHA-256 and output_bytes is a non-negative integer; any refused/fail or rejected row stays a refusal or failure with its named reason.",
                                                             "AppliesTo":  "converted_export, failure/failure_reason"
                                                         },
                               "ContractDoc":  "docs/workbench/manifests/README.md"
@@ -3325,7 +3362,7 @@
                                                                       "Rows":  3428,
                                                                       "AppliedColumn":  "preview_family_run",
                                                                       "NotAppliedColumn":  "preview",
-                                                                      "Note":  "Family-level aggregate evidence is stored in preview_family_run and is never counted as per-row preview. Per-row preview becomes yes only from a named per-row proof or Agent 2 per-row preview manifest at docs/workbench/manifests/agent2-preview-manifest.csv."
+                                                                      "Note":  "Family-level aggregate evidence is stored in preview_family_run and is never counted as per-row preview. Per-row preview becomes yes only from a named per-row proof or the Agent 2 per-row preview manifest loaded at docs/workbench/manifests/agent2-preview-manifest.csv."
                                                                   }
                                   },
     "MissingEvidence":  [
@@ -3351,13 +3388,13 @@
                             },
                             {
                                 "Capability":  "preview",
-                                "Status":  "no per-row manifest",
-                                "Detail":  "Only 3 named headless panel rows have per-row preview proof. Family-level full-family proof for 6 families / 3,428 rows is kept in preview_family_run and not applied to preview. Agent 2 per-row preview manifest not landed; expected path docs/workbench/manifests/agent2-preview-manifest.csv."
+                                "Status":  "complete per-row manifest loaded",
+                                "Detail":  "Agent 2 per-row preview manifest at docs/workbench/manifests/agent2-preview-manifest.csv is loaded and applied per row: 104,031 rows, 82,963 pass, 21,068 named refusals. PASS rows count only when content_sha256 equals the inventory SHA-256, inventory_sha256 equals the pin, scope is full_row and any supplied output_sha256 is a 64-hex hash. The 3 named headless panel proof rows are also included with overlaps counted once. Family-level full-family proof for 6 families / 3,428 rows stays in preview_family_run and is not applied to preview."
                             },
                             {
                                 "Capability":  "converted_export",
-                                "Status":  "partial per-row manifests",
-                                "Detail":  "Per-row manifests cover 31,727 rows across 14 families; font 539 glyph entries have no ResourceId/MES-row join; family-level aggregate totals are not applied per row. Agent 2 per-row converted-export manifest not landed; expected path docs/workbench/manifests/agent2-converted-export-manifest.csv."
+                                "Status":  "complete per-row manifest loaded",
+                                "Detail":  "Agent 2 per-row converted-export manifest at docs/workbench/manifests/agent2-converted-export-manifest.csv is loaded and applied per row: 104,031 rows, 83,579 pass, 20,452 named refusals. PASS rows count only when source_sha256 equals the inventory SHA-256, inventory_sha256 equals the pin, output_sha256 is a 64-hex SHA-256 and output_bytes is a non-negative integer. Existing per-row manifests (31,727 rows across 14 families) are still read and overlaps are counted once. Font 539 glyph entries have no ResourceId/MES-row join and family-level aggregates are not applied per row. Agent 2 partial outputs (BCFG clip lists, one audio sequence per archive, first sequence only) count only as recorded by its manifest; package, font, map and model-preview refusals stay named refusals."
                             },
                             {
                                 "Capability":  "gui_verification",
@@ -3997,7 +4034,10 @@
                                                              "metadata and hex_inspection keep the sampled receipt evidence only; Agent 1 aggregate counts without per-row manifest rows are not applied.",
                                                              "Named timing records are committed in docs/workbench/coverage-timings.csv for preparation, startup, inventory, routing, preview and export operations.",
                                                              "Canonical output paths are stable: docs/workbench/coverage-ledger.csv, docs/workbench/coverage-ledger-summary.json and docs/workbench/coverage-ledger-summary.md.",
-                                                             "Stale earlier coverage reports (resource-coverage-summary.json, resource-coverage.csv, resource-coverage-by-family.csv, whole-rom-coverage report content, per-resource-capability and inventory-coverage-2026-12-15 bodies, viewer-coverage-audit body) were removed or replaced by superseded pointers."
+                                                             "Stale earlier coverage reports (resource-coverage-summary.json, resource-coverage.csv, resource-coverage-by-family.csv, whole-rom-coverage report content, per-resource-capability and inventory-coverage-2026-12-15 bodies, viewer-coverage-audit body) were removed or replaced by superseded pointers.",
+                                                             "Agent 2 per-row preview manifest (docs/workbench/manifests/agent2-preview-manifest.csv, 104,031 rows, SHA-256 194daa23357e2f47d4c9da446ee10f4d352d229e18667fd657d05f99c80451f6) is now ingested with actual columns resource_id, content_sha256, status, reason, original_path, family, viewer_target, scope, preview_kind, output_count, output_sha256, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms. content_sha256 is checked against the inventory SHA-256 and inventory_sha256 against the inventory pin; preview=yes only when status is PASS, scope is full_row and any supplied output_sha256 is a 64-hex hash; 82,963 pass and 21,068 named refusals.",
+                                                             "Agent 2 per-row converted-export manifest (docs/workbench/manifests/agent2-converted-export-manifest.csv, 104,031 rows, SHA-256 f36fd1152f29209cff4e4646397ae3be6d0234475639d1eccdc70ae1dabafafd) is now ingested with actual columns resource_id, source_sha256, status, reason, original_path, family, export_kind, output_count, output_bytes, output_sha256, verification_mode, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms. source_sha256 is mapped to content_sha256 and checked against the inventory SHA-256; converted_export=yes only when status is PASS, output_sha256 is a 64-hex hash and output_bytes is a non-negative integer; 83,579 pass and 20,452 named refusals.",
+                                                             "Both Agent 2 manifest SHA-256 values are recorded in summary.Sources; the verifier requires both manifests loaded at their canonical paths and checks those source hashes."
                                                          ]
                              },
     "ManualVsAutomated":  {
@@ -4013,9 +4053,9 @@
                                            "Per-row viewer-open manifest for routed rows: resource_id, content_sha256, viewer_target, status (opens/refused/fail), reason, gui_or_headless, code_commit, run_id."
                                        ],
                             "Agent2":  [
-                                           "Write the per-row preview manifest to docs/workbench/manifests/agent2-preview-manifest.csv with columns: schema_version, resource_id, content_sha256, original_path, family, viewer_target, scope (full_row/sample), status (pass/refused/fail), preview_kind, output_count, output_sha256, reason, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms.",
-                                           "Write the per-row converted-export manifest to docs/workbench/manifests/agent2-converted-export-manifest.csv with columns: schema_version, resource_id, source_sha256, original_path, family, export_kind, status (pass/refused/fail), output_count, output_bytes, output_sha256, verification_mode, reason, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms.",
-                                           "If font glyph export or map/text/package family evidence is to count per row, emit a join table from each output or member to inventory resource_id and content_sha256; otherwise those rows stay not_measured in the per-row ledger.",
+                                           "Per-row preview manifest landed at docs/workbench/manifests/agent2-preview-manifest.csv with columns resource_id, content_sha256, status, reason, original_path, family, viewer_target, scope, preview_kind, output_count, output_sha256, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms (104,031 rows: 82,963 pass, 21,068 refused). The generator reads it directly and requires status PASS, matching content_sha256/inventory_sha256 and full_row scope for a pass. Keep this file unchanged; do not edit or copy it.",
+                                           "Per-row converted-export manifest landed at docs/workbench/manifests/agent2-converted-export-manifest.csv with columns resource_id, source_sha256, status, reason, original_path, family, export_kind, output_count, output_bytes, output_sha256, verification_mode, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms (104,031 rows: 83,579 pass, 20,452 refused). The generator maps source_sha256 to content_sha256 and requires status PASS plus valid output_sha256/output_bytes and matching source_sha256/inventory_sha256 for a pass. Keep this file unchanged; do not edit or copy it.",
+                                           "If font glyph export, map rows, package converted export or model/movie/audio per-row preview evidence is to count per row, emit a join table from each output or member to inventory resource_id and content_sha256; otherwise those rows stay named refusals or not_measured in the per-row ledger.",
                                            "Preview and export refused rows must carry the exact reason string and status refused; skips and not-attempted rows must not be marked pass; sample runs must say scope=sample."
                                        ],
                             "Both":  [
