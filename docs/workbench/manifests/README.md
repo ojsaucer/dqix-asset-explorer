@@ -51,38 +51,70 @@ never a pass. The old documented contract columns (`resource_id`,
 
 ## Agent 2 - preview manifest
 
-Expected path: `docs/workbench/manifests/agent2-preview-manifest.csv`
+Actual committed path:
+`docs/workbench/manifests/agent2-preview-manifest.csv`
 
-Accepted dated pattern: `agent2-preview-manifest*.csv`
+Accepted pattern: `docs/workbench/manifests/agent2-preview-manifest*.csv`
+or `docs/workbench/agent2-preview-manifest*.csv`
 
-Required columns:
+The 2026-12-18 manifest has 104,031 rows (82,963 pass, 21,068 refused),
+full-row scope, SHA-256
+`194daa23357e2f47d4c9da446ee10f4d352d229e18667fd657d05f99c80451f6`.
+The generator does not edit or copy this file. Actual columns and mapping:
 
-- `resource_id`
-- `content_sha256` (canonical inventory SHA-256 for the occurrence)
-- `status` (`pass`, `refused` or `fail`)
-- `reason` (required for `refused` or `fail`)
+| Actual column | Contract field | Rule |
+| --- | --- | --- |
+| `resource_id` | `resource_id` | Must match a canonical inventory `ResourceId`; rows must be unique. |
+| `content_sha256` | `content_sha256` | Required; must equal the inventory `SHA256` for that occurrence. |
+| `status` | `status` | Lowercased. Only `pass` can count; `refused` or `fail` stays a refusal. |
+| `reason` | `reason` | Required and non-empty for every refusal or failure. |
+| `inventory_sha256` | inventory pin | When present, must equal `8710c8d0...a360ee`. |
+| `scope` | `scope` | A pass counts only when scope is `full_row`; `sample` or another value does not count. |
+| `output_sha256` | `output_sha256` | When present on a `pass` row, must be a 64-hex SHA-256. Empty is allowed on carried-forward preview passes. |
 
-Optional columns: `original_path`, `family`, `viewer_target`,
-`scope` (`full_row` or `sample`), `preview_kind`, `output_count`,
-`output_sha256`, `inventory_sha256`, `code_commit`, `exe_sha256`, `run_id`,
-`elapsed_ms`.
+Actual metadata columns also present: `original_path`, `family`,
+`viewer_target`, `preview_kind`, `output_count`, `code_commit`, `exe_sha256`,
+`run_id`, `elapsed_ms`.
+
+A row counts as `preview=yes` only when `status` is `PASS`, `content_sha256`
+equals the canonical inventory SHA-256, `inventory_sha256` equals the
+inventory pin, `scope` is `full_row` and any supplied `output_sha256` is a
+64-hex hash. Any other row stays a refusal or failure with its named reason.
 
 ## Agent 2 - converted export manifest
 
-Expected path: `docs/workbench/manifests/agent2-converted-export-manifest.csv`
+Actual committed path:
+`docs/workbench/manifests/agent2-converted-export-manifest.csv`
 
-Accepted dated pattern: `agent2-converted-export-manifest*.csv`
+Accepted pattern: `docs/workbench/manifests/agent2-converted-export-manifest*.csv`
+or `docs/workbench/agent2-converted-export-manifest*.csv`
 
-Required columns:
+The 2026-12-18 manifest has 104,031 rows (83,579 pass, 20,452 refused),
+SHA-256
+`f36fd1152f29209cff4e4646397ae3be6d0234475639d1eccdc70ae1dabafafd`.
+The generator does not edit or copy this file. Actual columns and mapping:
 
-- `resource_id`
-- `source_sha256` (or `content_sha256`; must equal the inventory SHA-256)
-- `status` (`pass`, `refused` or `fail`)
-- `reason` (required for `refused` or `fail`)
+| Actual column | Contract field | Rule |
+| --- | --- | --- |
+| `resource_id` | `resource_id` | Must match a canonical inventory `ResourceId`; rows must be unique. |
+| `source_sha256` | `content_sha256` | Required; must equal the inventory `SHA256` for that occurrence (`content_sha256` is still accepted as a fallback). |
+| `status` | `status` | Lowercased. Only `pass` can count; `refused` or `fail` stays a refusal. |
+| `reason` | `reason` | Required and non-empty for every refusal or failure. |
+| `inventory_sha256` | inventory pin | When present, must equal `8710c8d0...a360ee`. |
+| `output_sha256` | `output_sha256` | Required on a `pass` row; must be a 64-hex SHA-256. |
+| `output_bytes` | `output_bytes` | Required on a `pass` row; must be a non-negative integer. |
 
-Optional columns: `original_path`, `family`, `export_kind`, `output_count`,
-`output_bytes`, `output_sha256`, `verification_mode`, `inventory_sha256`,
-`code_commit`, `exe_sha256`, `run_id`, `elapsed_ms`.
+Actual metadata columns also present: `original_path`, `family`,
+`export_kind`, `output_count`, `verification_mode`, `code_commit`,
+`exe_sha256`, `run_id`, `elapsed_ms`.
+
+A row counts as `converted_export=yes` only when `status` is `PASS`,
+`source_sha256` equals the canonical inventory SHA-256, `inventory_sha256`
+equals the inventory pin, `output_sha256` is a 64-hex SHA-256 and
+`output_bytes` is a non-negative integer. Any other row stays a refusal or
+failure with its named reason. Output hash and bytes are converted-output
+facts, so they are validated for format and presence; they are not required
+to equal the source hash or size.
 
 ## Existing evidence already read
 
@@ -90,6 +122,10 @@ The generator also reads these landed, in-repo evidence files:
 
 - `docs/workbench/agent1-raw-export-2026-12-18/universal-raw-export-manifest-2026-12-18.csv`
   (96,568 per-row raw-export rows, all PASS; applied per row)
+- `docs/workbench/manifests/agent2-preview-manifest.csv`
+  (104,031 per-row preview rows: 82,963 PASS, 21,068 refused; applied per row)
+- `docs/workbench/manifests/agent2-converted-export-manifest.csv`
+  (104,031 per-row converted-export rows: 83,579 PASS, 20,452 refused; applied per row)
 - `docs/workbench/universal-access-raw-export-samples-2026-12-17.csv`
   (154 per-row raw-export samples, saved-file SHA-256 equals inventory SHA-256)
 - `docs/workbench/universal-access-raw-export-families-2026-12-17.csv`
