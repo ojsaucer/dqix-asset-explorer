@@ -5092,6 +5092,69 @@
                       "Note":  "Proves the splitter guard with no window shown: a resize with no room is dropped and counted, a normal resize keeps the split distance, and a paint refusal is recorded instead of shown. Measured 2026-12-12: 12 checks."
                   },
                   {
+                      "Name":  "tests/ui/Test-DqixAnimationViewerLayout.ps1",
+                      "Area":  "shell",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\ui\\Test-DqixAnimationViewerLayout.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-18"
+                                   },
+                      "Note":  "Needs the Release desktop build (DQIXAssetExplorer.dll). Runs the real Animations page off screen with a synthetic .nsbca clip and checks page/tab fill, split panes and preview fill at 1920x1080, 1366x768, 1350x850 and 980x650 plus a 150% display scale simulation, and preview redraw after resize and frame change. Measured 2026-12-18: 26 checks."
+                  },
+                  {
+                      "Name":  "tests/ui/Test-DqixCellPlayback.ps1",
+                      "Area":  "shell",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\ui\\Test-DqixCellPlayback.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-18"
+                                   },
+                      "Note":  "Needs the Release desktop build. Runs the real desktop viewer off screen with a synthetic NCER/NCGR/NCLR/NANR bank and checks cell Play/Pause, frame stepping, shared Slower/Faster/Normal speed, repeat-mode frame sequence, stop on leaving or switching tabs, and timer/view release on close. Measured 2026-12-18: 16 checks."
+                  },
+                  {
+                      "Name":  "tests/ui/Test-DqixInspectorBack.ps1",
+                      "Area":  "shell",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\ui\\Test-DqixInspectorBack.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-18"
+                                   },
+                      "Note":  "Needs the Release desktop build. Runs the real desktop viewer off screen with a synthetic 602-row inventory and checks opening a script and a table from page 2 of All Files with search and filter, the Back to All Files action and All Files navigation, and restored page, search, filter and selection. Measured 2026-12-18: 16 checks."
+                  },
+                  {
                       "Name":  "Test-DqixPerformance.ps1",
                       "Area":  "validation",
                       "Classification":  "real-checkpoint",
