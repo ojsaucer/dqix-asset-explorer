@@ -92,10 +92,10 @@ try{
     Check ($tabs.SelectedIndex -eq 2) 'Explore restores the remembered Details tab, not Preview'
     $tabs.SelectedIndex=0;[Windows.Forms.Application]::DoEvents()
     Check (!$shell.PreviewsPaused) 'selecting the Preview tab resumes previews'
-    $tabs.SelectedIndex=4;[Windows.Forms.Application]::DoEvents()
+    $tabs.SelectedTab=$tabs.TabPages['ResearchTab'];[Windows.Forms.Application]::DoEvents()
     Check ($shell.IsResearchMode -and $mode.Text -eq 'Mode: Research') 'selecting the Research tab directly keeps the shared mode honest'
     $tabs.SelectedIndex=2;[Windows.Forms.Application]::DoEvents()
-    $tabs.SelectedIndex=4;[Windows.Forms.Application]::DoEvents()
+    $tabs.SelectedTab=$tabs.TabPages['ResearchTab'];[Windows.Forms.Application]::DoEvents()
     ClickShellMode $viewer
     Check ($shell.IsExploreMode -and $tabs.SelectedIndex -eq 2) 'mode control restores the last browse tab after a direct Research visit'
 
