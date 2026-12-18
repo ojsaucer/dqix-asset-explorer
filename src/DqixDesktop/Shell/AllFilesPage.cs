@@ -803,12 +803,14 @@ namespace Dqix.Working
             return actual;
         }
 
-        static string ExtractOne(DqixResourceSession session, DqixInventoryRow row, string workspace, string destinationFile)
+        static string ExtractOne(DqixResourceSession session, DqixInventoryRow row, string workspace, string destinationFile, string stageFolder)
         {
             if (session == null) throw new ArgumentNullException("session");
             if (row == null) throw new ArgumentNullException("row");
             ValidateRowSize(session, row);
-            string hash = session.Extract(row.ResourceId, destinationFile, workspace);
+            string hash = String.IsNullOrEmpty(stageFolder)
+                ? session.Extract(row.ResourceId, destinationFile, workspace)
+                : session.ExtractStaged(row.ResourceId, destinationFile, workspace, stageFolder);
             string saved = HashFile(destinationFile);
             if (!String.Equals(hash, saved, StringComparison.OrdinalIgnoreCase))
             {
@@ -836,7 +838,7 @@ namespace Dqix.Working
             {
                 if (File.Exists(destination)) throw new IOException("The destination is a file, not a folder: " + destination);
                 string target = Path.Combine(destination, SafeFileName(row));
-                string hash = ExtractOne(session, row, workspace, target);
+                string hash = ExtractOne(session, row, workspace, target, null);
                 result.Written = 1;
                 result.Manifest.Add(hash + "  " + SafeFileName(row) + "  " + new FileInfo(target).Length.ToString(CultureInfo.InvariantCulture) + "  " + row.ResourceId);
             }
@@ -913,7 +915,7 @@ namespace Dqix.Working
                 }
                 try
                 {
-                    string hash = ExtractOne(session, row, workspace, target);
+                    string hash = ExtractOne(session, row, workspace, target, null);
                     result.Written++;
                     result.Manifest.Add(hash + "  " + relative.Replace('\\', '/') + "  " + new FileInfo(target).Length.ToString(CultureInfo.InvariantCulture) + "  " + row.ResourceId);
                 }
@@ -951,7 +953,11 @@ namespace Dqix.Working
             string name = SafeFileName(row);
             string target = Path.Combine(fullDirectory, name);
             if (File.Exists(target) || Directory.Exists(target)) target = Path.Combine(fullDirectory, Guid.NewGuid().ToString("N") + "_" + name);
-            ExtractOne(session, row, workspace, target);
+            // A stage folder lives inside the protected workspace. The store sends that destination
+            // through the dedicated stage rule; a folder outside the workspace keeps the export rule.
+            bool insideWorkspace = !String.IsNullOrWhiteSpace(workspace)
+                && IsInside(target, Path.GetFullPath(workspace).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            ExtractOne(session, row, workspace, target, insideWorkspace ? fullDirectory : null);
             return target;
         }
     }

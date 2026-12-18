@@ -577,6 +577,39 @@ public static class DqixExportRules
         return Local(path);
     }
 
+    static bool IsStageFolderName(string value)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length != 32) return false;
+        foreach (char c in value)
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return false;
+        return true;
+    }
+
+    // A staged panel copy is application state, not a user export: one new file inside the exact
+    // transient folder <workspace>\Staging\members\<guid> that DqixRuntimeLayout.NewStage (or the
+    // viewer's StageMember fallback) created. The protected-location rule still applies to every
+    // workspace source path; this method accepts only a destination inside that stage folder.
+    public static string RequireNewStageFile(string path, string stageFolder, string workspaceRoot, string what)
+    {
+        if (String.IsNullOrEmpty(path)) throw new ArgumentException("A destination file is required.");
+        if (String.IsNullOrEmpty(stageFolder)) throw new ArgumentException("A stage folder is required.", "stageFolder");
+        if (String.IsNullOrWhiteSpace(workspaceRoot)) throw new ArgumentException("A workspace folder is required.", "workspaceRoot");
+        string full = Local(path);
+        string folder = Local(stageFolder).TrimEnd('\\', '/');
+        string workspace = Local(workspaceRoot).TrimEnd('\\', '/');
+        string members = Path.Combine(Path.Combine(workspace, "Staging"), "members").TrimEnd('\\', '/');
+        if (!IsStageFolderName(Path.GetFileName(folder))
+            || !String.Equals(Path.GetDirectoryName(folder), members, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Stage refused: the stage folder is not a workspace Staging\\members folder: \"" + folder + "\".");
+        string name = Path.GetFileName(full);
+        Name(name, what);
+        if (!Inside(full, folder) || String.Equals(full, folder, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Stage refused: the staged file \"" + full + "\" is outside its stage folder \"" + folder + ".");
+        if (File.Exists(full) || Directory.Exists(full))
+            throw new IOException("Export refused: \"" + full + "\" already holds " + name + "; choose a new name.");
+        return full;
+    }
+
     // A destination file that does not exist yet.
     public static string RequireNewFile(string path, string what)
     {
