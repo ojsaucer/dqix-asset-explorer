@@ -378,7 +378,7 @@ directories, which stays an explicit human decision.
   Not yet wired: Nitro context caching in `candidates`, and `fonts`/`symbols`
   or non-resource stages (`maps`, `context`, `metadata`, `checkpoint`,
   `inventory`, `recovery`), which keep stage-level receipt reuse only.
-- ROM-free wiring suites: `Test-DqixStageWiringLibrary.ps1` (22 checks),
+- ROM-free gate suites (gate pin 144): `Test-DqixStageWiringLibrary.ps1` (22 checks),
   `Test-DqixStageWiringTextures.ps1` (36), `Test-DqixStageWiringTwoD.ps1`
   (18) and `Test-DqixStageWiringCandidates.ps1` (14).
 - Evidence, benchmark table and the Agent 3 interface are in

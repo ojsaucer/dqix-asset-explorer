@@ -54,7 +54,7 @@ identified in Agent 1's audit (`docs/workbench/preparation-cache-audit-2026-12-1
   run), and stages that do not produce per-resource decoded outputs through this engine (`fonts`, `symbols`,
   `maps`, `context`, `metadata`, `checkpoint`, `inventory`, `recovery`). They finish through the existing
   stage receipt and identity reuse only.
-- New ROM-free suites: `Test-DqixStageWiringLibrary.ps1` (22 checks), `Test-DqixStageWiringTextures.ps1`
+- New ROM-free gate suites (gate pin 140 -> 144 on integration): `Test-DqixStageWiringLibrary.ps1` (22 checks), `Test-DqixStageWiringTextures.ps1`
   (36 checks), `Test-DqixStageWiringTwoD.ps1` (18 checks) and `Test-DqixStageWiringCandidates.ps1`
   (14 checks, 2D sprite/tile path). All compare incremental trees byte-for-byte with clean full rebuilds in
   fresh folders and cover fresh, no-change zero processing, one resource changed, new resource/archive,
@@ -155,7 +155,7 @@ All run with `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File <scri
 | `Test-DqixStageWiringTextures.ps1` | PASS, 36 checks |
 | `Test-DqixStageWiringTwoD.ps1` | PASS, 18 checks |
 | `Test-DqixStageWiringCandidates.ps1` | PASS, 14 checks |
-| `Test-DqixTestRegistry.ps1` | PASS, 3,110 checks (276 scripts, 13 drivers, 140 gate suites, 5 unverified) |
+| `Test-DqixTestRegistry.ps1` | PASS, 3,146 checks (276 scripts, 13 drivers, 144 gate suites, 5 unverified) |
 
 The engine suite covers: full run, no change, one texture change, duplicate content / duplicate resource
 identity, nested archive member identities, `sheet` preview dependent on a texture, texture decoder change,
