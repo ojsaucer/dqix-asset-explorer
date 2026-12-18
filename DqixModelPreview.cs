@@ -4528,6 +4528,20 @@ public static class DqixModelIndexCache
 
     }
 
+    // Occurrence groups key their source by a normalized full SourcePath. Write and read the saved
+
+    // index in that same form; a relative path in an older cache still resolves through Full.
+
+    static string FullPath(string workspace, string path)
+
+    {
+
+        if (String.IsNullOrEmpty(path)) return "";
+
+        return Path.GetFullPath(Full(workspace, path));
+
+    }
+
     // A field that can hold any text: a tab would break the column, a newline the line.
 
     static string Esc(string value)
@@ -4642,7 +4656,7 @@ public static class DqixModelIndexCache
 
             text.Append("ctx\t").Append(Esc(context.Id)).Append('\t').Append(Esc(context.Source)).Append('\t')
 
-                .Append(Esc(context.OriginalId)).Append('\t').Append(Esc(Relative(options.Workspace, context.SourcePath))).Append('\t')
+                .Append(Esc(context.OriginalId)).Append('\t').Append(Esc(FullPath(options.Workspace, context.SourcePath))).Append('\t')
 
                 .Append(Esc(context.SourceSHA256)).Append('\t').Append(Esc(Relative(options.Workspace, context.NativePath))).Append('\t')
 
@@ -4931,7 +4945,7 @@ public static class DqixModelIndexCache
 
             var context = index.Contexts[i];
 
-            string key = context.OriginalId + "\0" + context.Source + "\0" + context.SourceSHA256 + "\0" + Relative(options.Workspace, context.SourcePath);
+            string key = context.OriginalId + "\0" + context.Source + "\0" + context.SourceSHA256 + "\0" + FullPath(options.Workspace, context.SourcePath);
 
             List<DqixCatalogRow> rows;
 
