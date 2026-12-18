@@ -3767,7 +3767,7 @@ public sealed class DqixTextureViewer : Form
             V1Trace("FormClosing reason=" + e.CloseReason + " cancel=" + e.Cancel);
             if (exporting) { e.Cancel = true; cancelRequested = true; status.Text = "Waiting for export cancellation before closing. Close again when it finishes."; }
             else if (!PrepareThumbnailClose()) { e.Cancel = true; }
-            else if (researchPanel != null && !researchPanel.TryCloseSession()) { e.Cancel = true; ResumeThumbnailClose(); }
+            else if (researchPanel != null && !researchPanel.TryCloseSession()) { e.Cancel = true; V1Trace("FormClosing research lease retained"); ResumeThumbnailClose(); }
             else { if (monsterPilotCancellation != null) monsterPilotCancellation.Cancel(); loadVersion++; spriteVersion++; thumbnailVersion++; Pause(); }
         };
         matches = library.Filter("", "", "", "");
@@ -5142,11 +5142,20 @@ public sealed class DqixTextureViewer : Form
      }
     private System.Windows.Forms.Timer thumbnailCloseTimer;
     private bool thumbnailCloseReady;
+    private bool modelCancelledForClose;
     private void ResumeThumbnailClose()
     {
         thumbnailCloseReady = false;
         foreach (DqixThumbnailStore store in DqixThumbnailStore.OwnedBy(this)) store.ResumeRequests();
-        if (ModelBrowser != null) ModelBrowser.ResumeScheduling();
+        if (ModelBrowser != null)
+        {
+            ModelBrowser.ResumeScheduling();
+            if (modelCancelledForClose)
+            {
+                modelCancelledForClose = false;
+                if (activeSection == 3 && !ModelBrowser.IndexReady && !ModelBrowser.IsBusy) ModelBrowser.Activate(ModelBrowser.SelectedAssetId);
+            }
+        }
     }
     public bool ThumbnailWorkIsQuiescent
     {
@@ -5175,23 +5184,48 @@ public sealed class DqixTextureViewer : Form
     }
     // Preflight is reversible: the research panel's existing TryCloseSession releases its
     // lease, so invoke it only after work has stopped. Cancel keeps drafts and caches alive.
+    private string ThumbnailWorkerSummary()
+    {
+        int models = ModelBrowser == null ? 0 : ModelBrowser.ActiveWorkers;
+        int stores = 0, busy = 0;
+        foreach (DqixThumbnailStore store in DqixThumbnailStore.OwnedBy(this)) { stores++; if (!store.IsQuiescent) busy++; }
+        return "modelWorkers=" + models + " stores=" + stores + " busyStores=" + busy;
+    }
     private bool PrepareThumbnailClose()
     {
         if (thumbnailCloseReady) return true;
         if (thumbnailCloseTimer != null) return false;
-        if (ModelBrowser != null) ModelBrowser.BeginCloseDrain();
+        if (ModelBrowser != null)
+        {
+            ModelBrowser.BeginCloseDrain();
+            // Model discovery and preview workers are not thumbnail stores: cancel them so a close
+            // during a long index build does not wait the full 5 s and then abandon the close.
+            ModelBrowser.CancelPending();
+            modelCancelledForClose = true;
+        }
         foreach (DqixThumbnailStore store in DqixThumbnailStore.OwnedBy(this)) store.PauseRequests();
-        if (ThumbnailWorkIsQuiescent) { thumbnailCloseReady = true; return true; }
+        V1Trace("close.prepare " + ThumbnailWorkerSummary());
+        if (ThumbnailWorkIsQuiescent) { thumbnailCloseReady = true; V1Trace("close.ready " + ThumbnailWorkerSummary()); return true; }
         Enabled = false;
         status.Text = "Waiting for model thumbnails before closing...";
         System.Diagnostics.Stopwatch deadline = System.Diagnostics.Stopwatch.StartNew();
+        long lastTrace = -1000;
         thumbnailCloseTimer = new System.Windows.Forms.Timer { Interval = 25 };
         thumbnailCloseTimer.Tick += delegate
         {
             bool complete = ThumbnailWorkIsQuiescent;
-            if (!complete && deadline.ElapsedMilliseconds < 5000) return;
+            if (!complete && deadline.ElapsedMilliseconds < 5000)
+            {
+                if (deadline.ElapsedMilliseconds - lastTrace >= 1000)
+                {
+                    lastTrace = deadline.ElapsedMilliseconds;
+                    V1Trace("close.wait t=" + deadline.ElapsedMilliseconds + " " + ThumbnailWorkerSummary());
+                }
+                return;
+            }
             thumbnailCloseTimer.Stop(); thumbnailCloseTimer.Dispose(); thumbnailCloseTimer = null;
             Enabled = true;
+            V1Trace("close." + (complete ? "complete" : "incomplete") + " t=" + deadline.ElapsedMilliseconds + " " + ThumbnailWorkerSummary());
             if (complete) { thumbnailCloseReady = true; Close(); }
             else
             {

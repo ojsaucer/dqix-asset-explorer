@@ -239,6 +239,27 @@ try {
     $textSingle = [Dqix.Working.DqixAllFilesStore]::ExtractSingle($session, $textRow, $ws, (Join-Path $outside 'text-single'))
     Assert 'All Files single export of the text row still writes outside the workspace' ($textSingle.Written -eq 1 -and @($textSingle.Failures).Count -eq 0 -and (Sha-File (Join-Path (Join-Path $outside 'text-single') 'triggerD06.bin')) -ceq $textRow.SHA256)
 
+    # 1b. The GUI passes the prepared build folder as the data workspace while the viewer stages
+    # under the runtime workspace root (<root>\Staging\members\<guid>). D-01: that stage must open.
+    $buildWs = Join-Path $ws 'b-251d452f2153'
+    [void][IO.Directory]::CreateDirectory($buildWs)
+    Refused 'MaterializeRow into the build workspace folder itself' {
+        [Dqix.Working.DqixAllFilesStore]::MaterializeRow($session, $textRow, $buildWs, $buildWs)
+    } 'Stage refused' | Out-Null
+    Assert 'the refused build-folder materialize wrote nothing' (-not (Test-Path -LiteralPath (Join-Path $buildWs 'triggerD06.bin')))
+    $runtimeStage = Join-Path $ws ('Staging\members\' + [Guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($runtimeStage)
+    $runtimeStaged = [Dqix.Working.DqixAllFilesStore]::MaterializeRow($session, $textRow, $buildWs, $runtimeStage)
+    Assert 'a runtime-workspace stage folder opens when the build folder is the data workspace' ($runtimeStaged.StartsWith($runtimeStage + '\', [StringComparison]::OrdinalIgnoreCase) -and (Test-Path -LiteralPath $runtimeStaged -PathType Leaf))
+    Assert 'the runtime-workspace staged bytes match the inventory SHA-256' ((Sha-File $runtimeStaged) -ceq $textRow.SHA256)
+    $runtimeTable = [DqixTextTable]::Read([IO.File]::ReadAllBytes($runtimeStaged), $runtimeStaged)
+    Assert 'the runtime-workspace staged member reads as the text table' ($runtimeTable.Strings.Count -eq 2 -and $runtimeTable.Strings -contains 'Hello')
+    $runtimeBuildStage = Join-Path $buildWs 'Staging\members\not-a-guid'
+    [void][IO.Directory]::CreateDirectory($runtimeBuildStage)
+    Refused 'MaterializeRow under the build workspace into a non-guid stage folder' {
+        [Dqix.Working.DqixAllFilesStore]::MaterializeRow($session, $textRow, $buildWs, $runtimeBuildStage)
+    } 'Stage refused' | Out-Null
+
     # 2. Package member: staged PAC is readable, opens in the Packages panel and exports a member.
     $pkgStage = Join-Path $ws ('Staging\members\' + [Guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($pkgStage)

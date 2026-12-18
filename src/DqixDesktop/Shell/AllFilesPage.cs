@@ -944,6 +944,25 @@ namespace Dqix.Working
             catch (Exception) { }
         }
 
+        // The viewer prepares stage folders under the runtime workspace (<root>\Staging\members\<guid>),
+        // which can be the parent of the prepared data workspace that holds the inventory. Find the
+        // protected workspace root that owns this stage folder, so the exact folder is checked against
+        // its own root and every other path inside a workspace stays refused.
+        static string StageWorkspace(string directory)
+        {
+            string folder = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string members = Path.GetDirectoryName(folder);
+            if (String.IsNullOrEmpty(members) || !String.Equals(Path.GetFileName(members), "members", StringComparison.OrdinalIgnoreCase)) return null;
+            string staging = Path.GetDirectoryName(members);
+            if (String.IsNullOrEmpty(staging) || !String.Equals(Path.GetFileName(staging), "Staging", StringComparison.OrdinalIgnoreCase)) return null;
+            string root = Path.GetDirectoryName(staging);
+            if (String.IsNullOrEmpty(root)) return null;
+            string trimmed = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            foreach (string guard in DqixExportRules.ProtectedRoots())
+                if (String.Equals(guard.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), trimmed, StringComparison.OrdinalIgnoreCase)) return root;
+            return null;
+        }
+
         /// <summary>Write one row outside the workspace for a viewer panel, through the shared session.</summary>
         public static string MaterializeRow(DqixResourceSession session, DqixInventoryRow row, string workspace, string directory)
         {
@@ -953,11 +972,15 @@ namespace Dqix.Working
             string name = SafeFileName(row);
             string target = Path.Combine(fullDirectory, name);
             if (File.Exists(target) || Directory.Exists(target)) target = Path.Combine(fullDirectory, Guid.NewGuid().ToString("N") + "_" + name);
-            // A stage folder lives inside the protected workspace. The store sends that destination
-            // through the dedicated stage rule; a folder outside the workspace keeps the export rule.
+            // A stage folder lives inside the protected runtime workspace. The store sends that
+            // destination through the dedicated stage rule; a folder inside the given workspace that is
+            // not a stage folder is still refused by that rule, and a folder outside every workspace
+            // keeps the export rule.
+            string stageRoot = StageWorkspace(fullDirectory);
             bool insideWorkspace = !String.IsNullOrWhiteSpace(workspace)
                 && IsInside(target, Path.GetFullPath(workspace).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-            ExtractOne(session, row, workspace, target, insideWorkspace ? fullDirectory : null);
+            bool stage = stageRoot != null || insideWorkspace;
+            ExtractOne(session, row, stageRoot ?? workspace, target, stage ? fullDirectory : null);
             return target;
         }
     }
