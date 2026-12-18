@@ -831,71 +831,23 @@ public sealed class DqixPixelCanvas : ScrollableControl
         }
         base.Dispose(disposing);
     }
-    // F-25: UI Automation needs a stable id on the element that holds the canvas. Windows Forms
-    // answers a query for a plain container with a numeric hash, so the canvas answers the root
-    // object query itself and reports its control name as the id. The rectangle it reports is the
-    // canvas on screen, so a client reads the same width and height the probe measures.
-    private const int WmGetObject = 0x003D;
-    private const int UiaRootObjectId = -25;
-    private DqixCanvasUiaProvider uiaProvider;
-    protected override void WndProc(ref Message m)
+    // F-25: the canvas is a named pane through the normal Windows Forms accessibility object. Do
+    // not answer WM_GETOBJECT with a raw UIA provider here: that replaced the accessibility node
+    // for this window and hid every control after the canvas from UI Automation (sprite tools and
+    // export buttons, game font tools, shared action buttons).
+    protected override AccessibleObject CreateAccessibilityInstance()
     {
-        if (m.Msg == WmGetObject && m.LParam.ToInt64() == UiaRootObjectId)
-        {
-            if (uiaProvider == null) uiaProvider = new DqixCanvasUiaProvider(this);
-            m.Result = DqixCanvasUiaProvider.ReturnFor(Handle, m.WParam, m.LParam, uiaProvider);
-            return;
-        }
-        base.WndProc(ref m);
+        return new DqixCanvasAccessibleObject(this);
     }
 }
 
-// The raw element properties UI Automation asks a provider for, in the order the interface defines
-// them. Only the properties a preview check needs are answered; a pattern query gets nothing, which
-// is the same as a container that supports no pattern.
-[ComImport, Guid("d6dd68d1-86fd-4332-8666-9abedea2d24c"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IDqixRawElementProvider
-{
-    int ProviderOptions { [return: MarshalAs(UnmanagedType.I4)] get; }
-    [return: MarshalAs(UnmanagedType.IUnknown)] object GetPatternProvider([In] int patternId);
-    [return: MarshalAs(UnmanagedType.Struct)] object GetPropertyValue([In] int propertyId);
-    [return: MarshalAs(UnmanagedType.IUnknown)] object GetHostRawElementProvider { get; }
-}
-
-internal sealed class DqixCanvasUiaProvider : IDqixRawElementProvider
+internal sealed class DqixCanvasAccessibleObject : Control.ControlAccessibleObject
 {
     private readonly Control owner;
-    public DqixCanvasUiaProvider(Control control) { owner = control; }
-    public int ProviderOptions { get { return 1; } }   // a server-side provider
-    public object GetPatternProvider(int patternId) { return null; }
-    public object GetHostRawElementProvider { get { return null; } }
-    public object GetPropertyValue(int propertyId)
-    {
-        switch (propertyId)
-        {
-            case 30001:                                              // BoundingRectangle
-                {
-                    Rectangle bounds = owner.RectangleToScreen(owner.ClientRectangle);
-                    return new double[] { bounds.Left, bounds.Top, bounds.Width, bounds.Height };
-                }
-            case 30003: return 50033;                                 // ControlType: pane
-            case 30005: return String.IsNullOrEmpty(owner.AccessibleName) ? owner.Name : owner.AccessibleName;
-            case 30010: return owner.Enabled;                         // IsEnabled
-            case 30011: return owner.Name;                            // AutomationId
-            case 30016: return true;                                  // IsControlElement
-            case 30017: return true;                                  // IsContentElement
-            case 30022: return false;                                 // IsOffscreen
-        }
-        return null;
-    }
-    [DllImport("uiautomationcore.dll", EntryPoint = "UiaReturnRawElementProvider")]
-    private static extern IntPtr ReturnProvider(IntPtr window, IntPtr wParam, IntPtr lParam,
-        [MarshalAs(UnmanagedType.Interface)] IDqixRawElementProvider provider);
-    public static IntPtr ReturnFor(IntPtr window, IntPtr wParam, IntPtr lParam, IDqixRawElementProvider provider)
-    {
-        try { return ReturnProvider(window, wParam, lParam, provider); }
-        catch (Exception) { return IntPtr.Zero; }
-    }
+    public DqixCanvasAccessibleObject(Control canvas) : base(canvas) { owner = canvas; }
+    public override string Name { get { return String.IsNullOrEmpty(owner.AccessibleName) ? owner.Name : owner.AccessibleName; } }
+    public override AccessibleRole Role { get { return AccessibleRole.Pane; } }
+    public override Rectangle Bounds { get { return owner.RectangleToScreen(owner.ClientRectangle); } }
 }
 
 // One tile in a DqixTileGallery. Images are display-only derivatives and are never exported.
@@ -7604,7 +7556,7 @@ public sealed class DqixTextureViewer : Form
             V1Trace("FormClosing reason=" + e.CloseReason + " cancel=" + e.Cancel);
             if (exporting) { e.Cancel = true; cancelRequested = true; status.Text = "Waiting for export cancellation before closing. Close again when it finishes."; }
             else if (!PrepareThumbnailClose()) { e.Cancel = true; }
-            else if (researchPanel != null && !researchPanel.TryCloseSession()) { e.Cancel = true; ResumeThumbnailClose(); }
+            else if (researchPanel != null && !researchPanel.TryCloseSession()) { e.Cancel = true; V1Trace("FormClosing research lease retained"); ResumeThumbnailClose(); }
             else { if (monsterPilotCancellation != null) monsterPilotCancellation.Cancel(); loadVersion++; spriteVersion++; thumbnailVersion++; Pause(); CaptureShellLayout(); }
         };
         matches = library.Filter("", "", "", "");
@@ -10216,11 +10168,20 @@ public sealed class DqixTextureViewer : Form
      }
     private System.Windows.Forms.Timer thumbnailCloseTimer;
     private bool thumbnailCloseReady;
+    private bool modelCancelledForClose;
     private void ResumeThumbnailClose()
     {
         thumbnailCloseReady = false;
         foreach (DqixThumbnailStore store in DqixThumbnailStore.OwnedBy(this)) store.ResumeRequests();
-        if (ModelBrowser != null) ModelBrowser.ResumeScheduling();
+        if (ModelBrowser != null)
+        {
+            ModelBrowser.ResumeScheduling();
+            if (modelCancelledForClose)
+            {
+                modelCancelledForClose = false;
+                if (activeSection == 3 && !ModelBrowser.IndexReady && !ModelBrowser.IsBusy) ModelBrowser.Activate(ModelBrowser.SelectedAssetId);
+            }
+        }
     }
     public bool ThumbnailWorkIsQuiescent
     {
@@ -10249,23 +10210,48 @@ public sealed class DqixTextureViewer : Form
     }
     // Preflight is reversible: the research panel's existing TryCloseSession releases its
     // lease, so invoke it only after work has stopped. Cancel keeps drafts and caches alive.
+    private string ThumbnailWorkerSummary()
+    {
+        int models = ModelBrowser == null ? 0 : ModelBrowser.ActiveWorkers;
+        int stores = 0, busy = 0;
+        foreach (DqixThumbnailStore store in DqixThumbnailStore.OwnedBy(this)) { stores++; if (!store.IsQuiescent) busy++; }
+        return "modelWorkers=" + models + " stores=" + stores + " busyStores=" + busy;
+    }
     private bool PrepareThumbnailClose()
     {
         if (thumbnailCloseReady) return true;
         if (thumbnailCloseTimer != null) return false;
-        if (ModelBrowser != null) ModelBrowser.BeginCloseDrain();
+        if (ModelBrowser != null)
+        {
+            ModelBrowser.BeginCloseDrain();
+            // Model discovery and preview workers are not thumbnail stores: cancel them so a close
+            // during a long index build does not wait the full 5 s and then abandon the close.
+            ModelBrowser.CancelPending();
+            modelCancelledForClose = true;
+        }
         foreach (DqixThumbnailStore store in DqixThumbnailStore.OwnedBy(this)) store.PauseRequests();
-        if (ThumbnailWorkIsQuiescent) { thumbnailCloseReady = true; return true; }
+        V1Trace("close.prepare " + ThumbnailWorkerSummary());
+        if (ThumbnailWorkIsQuiescent) { thumbnailCloseReady = true; V1Trace("close.ready " + ThumbnailWorkerSummary()); return true; }
         Enabled = false;
         status.Text = "Waiting for model thumbnails before closing...";
         System.Diagnostics.Stopwatch deadline = System.Diagnostics.Stopwatch.StartNew();
+        long lastTrace = -1000;
         thumbnailCloseTimer = new System.Windows.Forms.Timer { Interval = 25 };
         thumbnailCloseTimer.Tick += delegate
         {
             bool complete = ThumbnailWorkIsQuiescent;
-            if (!complete && deadline.ElapsedMilliseconds < 5000) return;
+            if (!complete && deadline.ElapsedMilliseconds < 5000)
+            {
+                if (deadline.ElapsedMilliseconds - lastTrace >= 1000)
+                {
+                    lastTrace = deadline.ElapsedMilliseconds;
+                    V1Trace("close.wait t=" + deadline.ElapsedMilliseconds + " " + ThumbnailWorkerSummary());
+                }
+                return;
+            }
             thumbnailCloseTimer.Stop(); thumbnailCloseTimer.Dispose(); thumbnailCloseTimer = null;
             Enabled = true;
+            V1Trace("close." + (complete ? "complete" : "incomplete") + " t=" + deadline.ElapsedMilliseconds + " " + ThumbnailWorkerSummary());
             if (complete) { thumbnailCloseReady = true; Close(); }
             else
             {
