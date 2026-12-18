@@ -672,7 +672,7 @@ public sealed class DqixMoviePlayer : Control
 
     public string Play(string moviePath)
     {
-        return PlayFrom(moviePath, 0);
+        return PlayFrom(moviePath, 0, false);
     }
     public string Seek(double seconds)
     {
@@ -680,13 +680,21 @@ public sealed class DqixMoviePlayer : Control
         double total = durationSeconds;
         if (seconds < 0) seconds = 0;
         if (total > 0 && seconds > total) seconds = total;
-        return PlayFrom(currentPath, seconds);
+        // Seeking while paused shows the target frame and stays paused; the Pause/Resume button and the
+        // player state stay in step. Seeking while playing keeps playing.
+        return PlayFrom(currentPath, seconds, paused);
     }
     public void Pause()
     {
         if (!Playing || paused) return;
-        paused = true;
-        StatusText = "Movie paused at " + PositionSeconds.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " s.";
+        // The lock is the same one the reader takes around the frame swap, so once Pause returns no
+        // further frame can be counted or painted as paused.
+        lock (paintLock)
+        {
+            if (!Playing || paused) return;
+            paused = true;
+            StatusText = "Movie paused at " + PositionSeconds.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " s.";
+        }
     }
     public void Resume()
     {
@@ -694,7 +702,7 @@ public sealed class DqixMoviePlayer : Control
         paused = false;
         StatusText = "Playing " + Path.GetFileName(currentPath ?? "") + " at " + fps.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " fps.";
     }
-    string PlayFrom(string moviePath, double fromSeconds)
+    string PlayFrom(string moviePath, double fromSeconds, bool keepPaused)
     {
         Stop();
         string ffmpeg = DqixMovieTools.Locate();
@@ -707,9 +715,21 @@ public sealed class DqixMoviePlayer : Control
         }
         DqixModsMovie movie = DqixModsMovie.Read(File.ReadAllBytes(moviePath), moviePath);
         width = movie.Width; height = movie.Height; fps = movie.Fps <= 0 ? 12f : movie.Fps;
-        currentPath = moviePath; startSeconds = fromSeconds; totalFrames = movie.FrameCount;
+        currentPath = moviePath; totalFrames = movie.FrameCount;
         durationSeconds = fps > 0 ? movie.FrameCount / (double)fps : 0;
-        string seekArgs = fromSeconds > 0 ? "-ss " + fromSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " " : "";
+        // FFmpeg's input seek lands on the frame that covers the requested time (floor(time * fps)).
+        // Snap to that frame's own timestamp so the position label and the frame sequence stay on the
+        // source timeline, and a seek to the very end shows the last frame instead of writing none.
+        int startFrame = 0;
+        if (fps > 0 && fromSeconds > 0)
+        {
+            startFrame = (int)Math.Floor(fromSeconds * fps + 0.000001);
+            if (startFrame < 0) startFrame = 0;
+            if (totalFrames > 0 && startFrame >= totalFrames) startFrame = totalFrames - 1;
+        }
+        double start = fps > 0 ? startFrame / (double)fps : 0;
+        startSeconds = start;
+        string seekArgs = start > 0 ? "-ss " + start.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture) + " " : "";
         ProcessStartInfo info = new ProcessStartInfo(ffmpeg, "-v error -hide_banner -nostdin " + seekArgs + "-i \"" + moviePath + "\" -vf \"" + DqixMovieTools.YcgcoToBt709 + "\" -f rawvideo -pix_fmt yuv420p -");
         info.UseShellExecute = false; info.CreateNoWindow = true; info.RedirectStandardOutput = true; info.RedirectStandardError = true;
         process = Process.Start(info);
@@ -718,7 +738,7 @@ public sealed class DqixMoviePlayer : Control
         // during a read cannot turn into a null reference inside a background thread.
         Process child = process;
         string source = probe.Source;
-        stopped = false; ended = false; frames = 0; paused = false; shiftTicks = 0;
+        stopped = false; ended = false; frames = 0; paused = keepPaused; shiftTicks = 0;
         int frameBytes = width * height * 3 / 2;
         Thread thread = new Thread(delegate()
         {
@@ -739,29 +759,52 @@ public sealed class DqixMoviePlayer : Control
                         read += step;
                     }
                     if (clock == null) clock = System.Diagnostics.Stopwatch.StartNew();
-                    if (paused)
-                    {
-                        long pauseBegan = clock.ElapsedTicks;
-                        while (!stopped && paused) Thread.Sleep(10);
-                        if (stopped) return;
-                        shiftTicks += clock.ElapsedTicks - pauseBegan;
-                    }
                     // Hold this frame until its slot at the file's own rate. The wait stops when the
                     // pipe is behind, and the last few milliseconds spin because Sleep rounds up to
                     // the system timer. A pause shifts the clock so the frame after resume keeps its slot.
+                    // The pause check runs inside the wait as well: a frame must not slip out after
+                    // Pause returns, and the first frame of a paused seek is still shown.
                     long due = (long)(frames * (double)System.Diagnostics.Stopwatch.Frequency / fps);
                     long margin = System.Diagnostics.Stopwatch.Frequency / 64;
-                    long ahead;
-                    while (!stopped && (ahead = due - (clock.ElapsedTicks - shiftTicks)) > margin) Thread.Sleep(2);
-                    while (!stopped && (clock.ElapsedTicks - shiftTicks) < due) Thread.SpinWait(50);
+                    while (!stopped)
+                    {
+                        if (paused && frames > 0)
+                        {
+                            long pauseBegan = clock.ElapsedTicks;
+                            while (!stopped && paused) Thread.Sleep(10);
+                            if (stopped) return;
+                            shiftTicks += clock.ElapsedTicks - pauseBegan;
+                            continue;
+                        }
+                        long ahead = due - (clock.ElapsedTicks - shiftTicks);
+                        if (ahead <= 0) break;
+                        if (ahead > margin) Thread.Sleep(2); else Thread.SpinWait(50);
+                    }
                     if (stopped) return;
                     Bitmap next = Convert(buffer, width, height);
                     // The picture the window is drawing stays alive until the window has finished with
                     // it: the swap and the dispose take the same short lock as the paint. Without this,
-                    // a dispose could land inside GDI+ drawing and the paint would throw.
-                    Bitmap previous;
-                    lock (paintLock) { previous = frame; frame = next; }
-                    frames++;
+                    // a dispose could land inside GDI+ drawing and the paint would throw. The paused
+                    // check under the lock closes the window between the due wait and the swap.
+                    Bitmap previous = null;
+                    bool shown = false;
+                    lock (paintLock)
+                    {
+                        if (stopped) { next.Dispose(); return; }
+                        if (!(paused && frames > 0)) { previous = frame; frame = next; frames++; shown = true; }
+                    }
+                    if (!shown)
+                    {
+                        long pauseBegan = clock.ElapsedTicks;
+                        while (!stopped && paused) Thread.Sleep(10);
+                        if (stopped) { next.Dispose(); return; }
+                        shiftTicks += clock.ElapsedTicks - pauseBegan;
+                        lock (paintLock)
+                        {
+                            if (stopped) { next.Dispose(); return; }
+                            previous = frame; frame = next; frames++;
+                        }
+                    }
                     if (previous != null) previous.Dispose();
                 }
             }
@@ -798,9 +841,12 @@ public sealed class DqixMoviePlayer : Control
         // Round up, so the repaint timer never fires faster than the movie frame rate.
         timer.Interval = Math.Max(10, (int)Math.Ceiling(FrameDelayFor(fps)));
         timer.Start();
-        StatusText = "Playing " + Path.GetFileName(moviePath)
-            + (fromSeconds > 0 ? " from " + fromSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " s" : "")
-            + " at " + fps.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " fps with " + source + ".";
+        StatusText = keepPaused
+            ? "Movie paused at " + start.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " s after seeking at "
+                + fps.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " fps with " + source + "."
+            : "Playing " + Path.GetFileName(moviePath)
+                + (start > 0 ? " from " + start.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " s" : "")
+                + " at " + fps.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " fps with " + source + ".";
         // A binary that starts but writes no frames must say so, and name itself.
         Thread watch = new Thread(delegate()
         {
