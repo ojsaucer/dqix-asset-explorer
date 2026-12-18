@@ -274,33 +274,44 @@ function Add-FailureReason($Map, [string]$Rid, [string]$Reason, [string]$Kind) {
         if ($Map[$Rid] -ne $clean -and !([string]$Map[$Rid]).Contains($clean)) { $Map[$Rid] = [string]$Map[$Rid] + ' ; ' + $clean }
     } else { $Map[$Rid] = $clean }
 }
-function Add-RawRow([string]$Rid, [string]$SourceSha, [string]$Status, [string]$OutputSha, [string]$HashMatches, [string]$Reason, [string]$Token) {
+function Add-RawRow([string]$Rid, [string]$SourceSha, [string]$Status, [string]$OutputSha, [string]$HashMatches, [string]$Reason, [string]$Token, [string]$OutputBytes = '', [string]$ByteLabel = 'output_bytes') {
     if (!$script:byId.ContainsKey($Rid)) { Fail ('raw export manifest resource_id is not in the inventory: ' + $Rid) }
     $entry = $script:byId[$Rid]
-    $invSha = [string]$entry['SHA256']
+    $invSha = ([string]$entry['SHA256']).ToLowerInvariant()
     if ($SourceSha.Length -gt 0 -and $SourceSha.ToLowerInvariant() -ne $invSha) {
         Fail ('raw export manifest content_sha256 does not equal the inventory SHA-256 for ' + $Rid)
     }
     Add-Token $Rid $Token
     $sv = $Status.Trim().ToLowerInvariant()
+    $cleanReason = Normalize-Text $Reason
     if ($sv -eq 'pass') {
         if ($script:rawFailed.ContainsKey($Rid)) { Fail ('raw export manifest has both pass and failure for ' + $Rid) }
-        $okHash = $false
-        if ($OutputSha.Length -eq 64) {
-            if ($OutputSha.ToLowerInvariant() -ne $invSha) { Fail ('raw export output_sha256 does not equal the inventory SHA-256 for ' + $Rid) }
-            $okHash = $true
+        $okHash = ($OutputSha.Length -eq 64 -and $OutputSha.ToLowerInvariant() -eq $invSha)
+        if (!$okHash) {
+            $why = if ($cleanReason.Length -gt 0) { 'raw export refused: ' + $cleanReason } else { 'raw export pass rejected: exported_sha256 does not equal inventory_sha256' }
+            Add-FailureReason $script:rawFailureReason $Rid $why 'raw export'
+            $script:rawFailed[$Rid] = $true
+            return
         }
-        if ($HashMatches.Trim().ToLowerInvariant() -eq 'true') { $okHash = $true }
-        if (!$okHash) { Fail ('raw export pass row has no matching output hash for ' + $Rid) }
+        if ($OutputBytes.Length -gt 0) {
+            $invSize = [int64]$entry['Size']
+            $parsedBytes = [int64]0
+            $okBytes = ([int64]::TryParse($OutputBytes.Trim(), [ref]$parsedBytes) -and $parsedBytes -eq $invSize)
+            if (!$okBytes) {
+                $why = if ($cleanReason.Length -gt 0) { 'raw export refused: ' + $cleanReason } else { 'raw export pass rejected: ' + $ByteLabel + ' does not equal inventory byte size' }
+                Add-FailureReason $script:rawFailureReason $Rid $why 'raw export'
+                $script:rawFailed[$Rid] = $true
+                return
+            }
+        }
         $script:rawSucceeds[$Rid] = $true
         $script:rawHashMatch[$Rid] = $true
         $script:sourceHashVerified[$Rid] = $true
-    } elseif ($sv -eq 'refused' -or $sv -eq 'fail' -or $sv -eq 'error') {
-        if ($script:rawSucceeds.ContainsKey($Rid)) { Fail ('raw export manifest has both pass and failure for ' + $Rid) }
-        $script:rawFailed[$Rid] = $true
-        Add-FailureReason $script:rawFailureReason $Rid $Reason 'raw export'
     } else {
-        Fail ('raw export manifest has unknown status ' + $Status + ' for ' + $Rid)
+        if ($script:rawSucceeds.ContainsKey($Rid)) { Fail ('raw export manifest has both pass and failure for ' + $Rid) }
+        if ($cleanReason.Length -eq 0) { $cleanReason = 'raw export result=' + $(if ($sv.Length -gt 0) { $sv } else { 'missing' }) }
+        $script:rawFailed[$Rid] = $true
+        Add-FailureReason $script:rawFailureReason $Rid $cleanReason 'raw export'
     }
 }
 function Add-ExportRow([string]$Rid, [string]$Status, [string]$Reason, [string]$Token) {
@@ -606,13 +617,17 @@ $loadMetricsDoc = Join-Path $Workbench 'load-metrics-2026-12-15.md'
 
 # ---------------------------------------------------------------- expected Agent 1 and Agent 2 manifests
 
-function Resolve-OptionalManifest([string]$ExplicitPath, [string]$LeafName, [string]$Pattern) {
+function Resolve-OptionalManifest([string]$ExplicitPath, [string]$LeafName, [string]$Pattern, [string[]]$ExtraRelativePaths = @()) {
     if (-not [string]::IsNullOrWhiteSpace($ExplicitPath)) {
         $p = if ([IO.Path]::IsPathRooted($ExplicitPath)) { $ExplicitPath } else { Join-Path $RepoRoot $ExplicitPath }
         if (!(Test-Path -LiteralPath $p -PathType Leaf)) { Fail ('explicit manifest is missing: ' + $p) }
         return (Resolve-Path -LiteralPath $p).Path
     }
     $candidates = New-Object System.Collections.Generic.List[string]
+    foreach ($rel in $ExtraRelativePaths) {
+        $p = Join-Path $RepoRoot $rel
+        if (Test-Path -LiteralPath $p -PathType Leaf) { [void]$candidates.Add((Resolve-Path -LiteralPath $p).Path) }
+    }
     foreach ($dir in @('docs\workbench\manifests', 'docs\workbench')) {
         $fullDir = Join-Path $RepoRoot $dir
         if (!(Test-Path -LiteralPath $fullDir)) { continue }
@@ -627,7 +642,7 @@ function Resolve-OptionalManifest([string]$ExplicitPath, [string]$LeafName, [str
     return $unique[0]
 }
 
-$agent1ManifestPath = Resolve-OptionalManifest $Agent1RawExportManifestPath 'agent1-raw-export-manifest.csv' 'agent1-raw-export-manifest*.csv'
+$agent1ManifestPath = Resolve-OptionalManifest $Agent1RawExportManifestPath 'agent1-raw-export-manifest.csv' 'agent1-raw-export-manifest*.csv' @('docs\workbench\agent1-raw-export-2026-12-18\universal-raw-export-manifest-2026-12-18.csv')
 $agent2PreviewPath = Resolve-OptionalManifest $Agent2PreviewManifestPath 'agent2-preview-manifest.csv' 'agent2-preview-manifest*.csv'
 $agent2ConvertedPath = Resolve-OptionalManifest $Agent2ConvertedExportManifestPath 'agent2-converted-export-manifest.csv' 'agent2-converted-export-manifest*.csv'
 
@@ -636,12 +651,22 @@ if ($agent1ManifestPath.Length -gt 0) {
     $joined = 0
     foreach ($r in $rows) {
         $rid = Field $r 'resource_id'
+        if ($rid.Length -eq 0) { $rid = Field $r 'occurrence_id' }
         $srcSha = Field $r 'content_sha256'
         if ($srcSha.Length -eq 0) { $srcSha = Field $r 'source_sha256' }
-        Add-RawRow $rid $srcSha (Field $r 'status') (Field $r 'output_sha256') (Field $r 'hash_matches_source') (Field $r 'reason') 'raw-agent1-manifest'
+        if ($srcSha.Length -eq 0) { $srcSha = Field $r 'inventory_sha256' }
+        $status = Field $r 'status'
+        if ($status.Length -eq 0) { $status = Field $r 'export_result' }
+        $outSha = Field $r 'output_sha256'
+        if ($outSha.Length -eq 0) { $outSha = Field $r 'exported_sha256' }
+        $outBytes = Field $r 'output_bytes'
+        if ($outBytes.Length -eq 0) { $outBytes = Field $r 'exported_bytes' }
+        $reason = Field $r 'reason'
+        if ($reason.Length -eq 0) { $reason = Field $r 'failure_reason' }
+        Add-RawRow $rid $srcSha $status $outSha (Field $r 'hash_matches_source') $reason 'raw-agent1-manifest' $outBytes 'exported_bytes'
         $joined++
     }
-    Add-SourceRecord $agent1ManifestPath 'raw-export-per-row-manifest' $rows.Count $joined 'Agent 1 full per-row raw-export manifest; joined by resource_id and content_sha256; applied per row'
+    Add-SourceRecord $agent1ManifestPath 'raw-export-per-row-manifest' $rows.Count $joined 'Agent 1 full per-row raw-export manifest; columns occurrence_id/inventory_sha256/export_result/exported_sha256/exported_bytes mapped to resource_id/content_sha256/status/output_sha256/output_bytes; pass counted only when result is PASS and both exported SHA-256 and bytes equal the inventory; applied per row'
 }
 
 if ($agent2PreviewPath.Length -gt 0) {
@@ -688,12 +713,13 @@ if ($agent2ConvertedPath.Length -gt 0) {
 
 $expectedManifests = [ordered]@{
     Agent1RawExport = [ordered]@{
-        ExpectedPath = 'docs/workbench/manifests/agent1-raw-export-manifest.csv'
-        AcceptedPattern = 'docs/workbench/**/agent1-raw-export-manifest*.csv'
+        ExpectedPath = 'docs/workbench/agent1-raw-export-2026-12-18/universal-raw-export-manifest-2026-12-18.csv'
+        AcceptedPattern = 'docs/workbench/agent1-raw-export-*/universal-raw-export-manifest*.csv or docs/workbench/manifests/agent1-raw-export-manifest*.csv'
         Status = if ($agent1ManifestPath.Length -gt 0) { 'loaded' } else { 'not_found' }
         LoadedPath = if ($agent1ManifestPath.Length -gt 0) { if ($agent1ManifestPath.StartsWith($RepoRoot, [System.StringComparison]::OrdinalIgnoreCase)) { $agent1ManifestPath.Substring($RepoRoot.Length).TrimStart('\', '/').Replace('\', '/') } else { $agent1ManifestPath } } else { '' }
-        RequiredColumns = @('resource_id','content_sha256','status','output_sha256','output_bytes','hash_matches_source','reason')
-        OptionalColumns = @('original_path','family','format','size_bytes','inventory_sha256','code_commit','exe_sha256','workspace_build','run_id','elapsed_ms')
+        RequiredColumns = @('occurrence_id','inventory_sha256','export_result','exported_sha256','exported_bytes')
+        OptionalColumns = @('source_path','family','format','layer','depth','parent_occurrence_id','duplicate_of','byte_size','exported_file_name','failure_reason','route_viewer','resource_id','content_sha256','status','output_sha256','output_bytes','hash_matches_source','reason')
+        ColumnMapping = @{ resource_id = 'occurrence_id'; content_sha256 = 'inventory_sha256'; status = 'export_result'; output_sha256 = 'exported_sha256'; output_bytes = 'exported_bytes'; reason = 'failure_reason' }
         AppliesTo = 'raw_export, raw_export_hash_match, hash_verification, failure/failure_reason'
     }
     Agent2Preview = [ordered]@{
@@ -1085,9 +1111,9 @@ $capDefinitions = @(
     @{ Name = 'routing'; Column = 'routing'; Definition = 'The row has an explicit All Files router outcome: a specialized viewer target, the Generic inspector target or a named no-panel reason.'; MeasuredRule = 'yes for all 104,031 rows by joining the 53 family/format groups in universal-access-routing-audit-2026-12-17.csv (case-insensitive) and splitting unknown/unknown into 4 pack_lv5 font-bank viewer rows, 3 loose BIN viewer rows, 85 tdata CountOffset Generic inspector rows and 515 other Generic inspector rows.' },
     @{ Name = 'metadata'; Column = 'metadata'; Definition = 'A recorded per-row proof shows All Files metadata inspection displayed the row fields.'; MeasuredRule = 'yes for 13 rows with passing metadata checks in the old-exe acceptance receipt; no full-row metadata manifest exists, so other rows are not_measured.' },
     @{ Name = 'hex_inspection'; Column = 'hex_inspection'; Definition = 'A recorded per-row proof shows All Files hex inspection read and labeled bytes for the row.'; MeasuredRule = 'yes for 11 rows with passing hex checks in the old-exe acceptance receipt; no full-row hex manifest exists, so other rows are not_measured.' },
-    @{ Name = 'raw_export'; Column = 'raw_export'; Definition = 'A recorded per-row proof shows raw export wrote the original resource bytes to disk.'; MeasuredRule = 'yes when a per-row raw-export record says pass with a matching saved/exported SHA-256 (old-exe receipt 101 rows plus Agent 1 154 sample rows; overlaps counted once); no when a per-row record says refused/fail; otherwise not_measured. Agent 1 family aggregate in-memory read+hash is not disk export and is not applied per row.' },
-    @{ Name = 'raw_export_hash_match'; Column = 'raw_export_hash_match'; Definition = 'A recorded per-row proof shows the exported file SHA-256 equals the inventory source SHA-256.'; MeasuredRule = 'yes for the same rows counted in raw_export because every accepted pass has a matching saved-file hash; no when raw_export is no; not_measured otherwise.' },
-    @{ Name = 'hash_verification'; Column = 'hash_verification'; Definition = 'The inventory SHA-256 was confirmed by an independent per-row re-read of source bytes, prepared workspace file or exported disk file.'; MeasuredRule = 'yes for the 7,521 workspace rows confirmed by inventory WorkspaceCheck (Matched 7,521, Mismatched 0), receipt hash comparisons and disk re-read rows, and Agent 1 154 raw-export sample disk rows; not_measured for rows with only an aggregate count or inventory-computed hash.' },
+    @{ Name = 'raw_export'; Column = 'raw_export'; Definition = 'A recorded per-row proof shows raw export wrote the original resource bytes to disk.'; MeasuredRule = 'yes when a per-row raw-export record says pass with exported SHA-256 and exported byte size equal to the canonical inventory row (Agent 1 full manifest 96,568 rows plus old-exe receipt 101 rows and Agent 1 154 sample rows; overlaps counted once); no when a per-row record says refused/fail or its exported hash/bytes do not match the inventory; otherwise not_measured. Agent 1 family aggregate in-memory read+hash is not disk export and is not applied per row.' },
+    @{ Name = 'raw_export_hash_match'; Column = 'raw_export_hash_match'; Definition = 'A recorded per-row proof shows the exported file SHA-256 and byte size equal the inventory source SHA-256 and byte size.'; MeasuredRule = 'yes for the same rows counted in raw_export because every accepted pass has matching exported SHA-256 and byte size; no when raw_export is no; not_measured otherwise.' },
+    @{ Name = 'hash_verification'; Column = 'hash_verification'; Definition = 'The inventory SHA-256 was confirmed by an independent per-row re-read of source bytes, prepared workspace file or exported disk file.'; MeasuredRule = 'yes for the 7,521 workspace rows confirmed by inventory WorkspaceCheck (Matched 7,521, Mismatched 0), receipt hash comparisons and disk re-read rows, and Agent 1 full per-row raw-export manifest rows (96,568 non-gap rows) plus the 154 sample rows; not_measured for rows with only an aggregate count or inventory-computed hash.' },
     @{ Name = 'preview'; Column = 'preview'; Definition = 'A recorded per-row proof shows the specialized viewer/read path produced the row preview.'; MeasuredRule = 'yes only for per-row proof records: 3 named headless panel rows plus rows from an Agent 2 per-row preview manifest when present (none landed yet); no when a per-row preview record says refused/fail; otherwise not_measured. Family-level aggregate proof is kept separate in preview_family_run.' },
     @{ Name = 'preview_family_run'; Column = 'preview_family_run'; Definition = 'Supplementary family-level aggregate evidence: the row belongs to one of six resource families with a recorded full-family preview run (texture 1,495; sprite 1,526; minimap 268; font 25; cell-animation 108; movie 6 = 3,428 rows).'; MeasuredRule = 'yes for those 3,428 rows from release-gate-export-evidence-2026-12-16.md; this is aggregate family evidence, not a per-row preview manifest, and is reported separately from preview.' },
     @{ Name = 'converted_export'; Column = 'converted_export'; Definition = 'A recorded per-row converted export manifest wrote a verified output for the row.'; MeasuredRule = 'yes when a per-row export manifest records pass; no when a manifest records refused/fail; not_measured when no per-row manifest exists. Family-level aggregate evidence, glyph-level font manifest and map/text/package family totals are not applied to individual rows without a ResourceId join.' },
@@ -1311,7 +1337,7 @@ $summaryObject = [ordered]@{
             SampleBytes = $rawAggSampleBytes
             TotalBytesStreamed = 547648458
             AppliedPerRow = $false
-            ClaimBoundary = 'Agent 1 audit read and hashed all 104,031 rows in memory with 0 failures; only 154 strata samples and 646 non-gap fallback rows were written to disk. The family aggregate has no per-occurrence rows and is not applied to the per-row ledger. Per-row disk raw-export evidence comes from the 154-row samples CSV and old receipt; the full per-row manifest is expected at docs/workbench/manifests/agent1-raw-export-manifest.csv.'
+            ClaimBoundary = 'Agent 1 family aggregate read and hashed all 104,031 rows in memory with 0 failures; it remains aggregate-only and is not applied per row. Agent 1 full per-row raw-export manifest landed at docs/workbench/agent1-raw-export-2026-12-18/universal-raw-export-manifest-2026-12-18.csv with 96,568 non-gap rows (all PASS, exported SHA-256 and exported bytes equal the inventory) and is applied per row in addition to the old receipt and 154 sample rows.'
             ByFamily = @($rawAggByFamily.ToArray())
         }
         NamedFamilyLevelPreview = [ordered]@{
@@ -1323,8 +1349,8 @@ $summaryObject = [ordered]@{
         }
     }
     MissingEvidence = @(
-        [ordered]@{ Capability = 'raw_export'; Status = 'partial per-row evidence'; Detail = 'Per-row disk raw-export evidence: old-exe receipt 101 distinct rows plus Agent 1 154 sample rows (overlaps counted once). Agent 1 says all 104,031 rows read+hashed in memory, but no full per-row disk-export manifest has landed; the expected path is docs/workbench/manifests/agent1-raw-export-manifest.csv. Non-gap target is 96,568 rows.' },
-        [ordered]@{ Capability = 'hash_verification'; Status = 'partial per-row evidence'; Detail = 'Independent per-row hash verification covers workspace rows (7,521 WorkspaceCheck matched), receipt re-reads and Agent 1 154 sample rows. Agent 1 104,031-row in-memory read+hash family aggregate is recorded separately and not applied per row until the per-row manifest lands.' },
+        [ordered]@{ Capability = 'raw_export'; Status = 'complete per-row evidence for non-gap rows'; Detail = 'Agent 1 full per-row manifest at docs/workbench/agent1-raw-export-2026-12-18/universal-raw-export-manifest-2026-12-18.csv is loaded and applied per row: 96,568 rows, all PASS, exported SHA-256 and exported bytes equal the inventory; pass is counted only when export_result is PASS and both values match. Old-exe receipt 101 rows and 154 sample rows are also included with overlaps counted once. The 7,463 unreferenced gap rows have no file to export.' },
+        [ordered]@{ Capability = 'hash_verification'; Status = 'complete per-row evidence for non-gap rows'; Detail = 'Independent per-row hash verification covers workspace rows (7,521 WorkspaceCheck matched), receipt re-reads, Agent 1 154 sample rows and the Agent 1 full per-row raw-export manifest (96,568 non-gap rows). The 104,031-row in-memory read+hash family aggregate is recorded separately and not applied per row.' },
         [ordered]@{ Capability = 'metadata'; Status = 'sample only'; Detail = '13 rows from the old-exe acceptance receipt; no full-row metadata inspection manifest. Agent 1 audit reports 646 generic rows metadata-checked individually, but no per-row manifest file is committed.' },
         [ordered]@{ Capability = 'hex_inspection'; Status = 'sample only'; Detail = '11 rows from the old-exe acceptance receipt; no full-row hex inspection manifest. Agent 1 audit reports 646 generic rows hex-read individually, but no per-row manifest file is committed.' },
         [ordered]@{ Capability = 'preview'; Status = 'no per-row manifest'; Detail = 'Only 3 named headless panel rows have per-row preview proof. Family-level full-family proof for 6 families / 3,428 rows is kept in preview_family_run and not applied to preview. Agent 2 per-row preview manifest not landed; expected path docs/workbench/manifests/agent2-preview-manifest.csv.' },
@@ -1354,6 +1380,7 @@ $summaryObject = [ordered]@{
             'classification is now an explicit per-row field from inventory IdentificationStatus (identified 34,650; probable 60,807; unknown non-gap 1,111; gap 7,463).',
             'preview is now per-row evidence only (3 named headless proof rows). Old family-level aggregate (6 families / 3,428 rows) is kept in preview_family_run and is not a per-row preview percentage.',
             'raw_export, raw_export_hash_match and hash_verification now include Agent 1 landed 154 per-row raw-export sample rows in addition to the old receipt 101 rows; overlaps counted once.',
+            'Agent 1 full per-row raw-export manifest (docs/workbench/agent1-raw-export-2026-12-18/universal-raw-export-manifest-2026-12-18.csv, 96,568 rows, all PASS) is now ingested with column mapping occurrence_id->resource_id, inventory_sha256->content_sha256, export_result->status, exported_sha256->output_sha256 and exported_bytes->output_bytes. A pass counts only when exported hash and bytes equal the inventory; any other row stays a refusal or failure.',
             'metadata and hex_inspection keep the sampled receipt evidence only; Agent 1 aggregate counts without per-row manifest rows are not applied.',
             'Named timing records are committed in docs/workbench/coverage-timings.csv for preparation, startup, inventory, routing, preview and export operations.',
             'Canonical output paths are stable: docs/workbench/coverage-ledger.csv, docs/workbench/coverage-ledger-summary.json and docs/workbench/coverage-ledger-summary.md.',
@@ -1361,13 +1388,13 @@ $summaryObject = [ordered]@{
         )
     }
     ManualVsAutomated = [ordered]@{
-        AutomatedEvidence = 'Old-exe All Files receipt 670/670 checks (exe 915b7ac); per-row converted-export manifests recorded 2026-12-16; Agent 1 2026-12-17 raw-export samples and family aggregate; clean-room headless runs are acceptance evidence outside this per-row ledger.'
+        AutomatedEvidence = 'Old-exe All Files receipt 670/670 checks (exe 915b7ac); per-row converted-export manifests recorded 2026-12-16; Agent 1 2026-12-18 full per-row raw-export manifest and 2026-12-17 samples and family aggregate; clean-room headless runs are acceptance evidence outside this per-row ledger.'
         ManualEvidence = 'Per-row GUI status is not_verified for every row. No GUI screen was viewed for this baseline. Owner acceptance exists only for the old Movies cycle and is not per-row.'
         Rule = 'Manual and automated acceptance states stay separate. A synthetic test, a sample, a family-level probe or an automated headless proof is not a manual GUI pass.'
     }
     HandoffRequired = [ordered]@{
         Agent1 = @(
-            'Write the full per-row raw-export manifest to docs/workbench/manifests/agent1-raw-export-manifest.csv with columns: resource_id, content_sha256, original_path, family, format, size_bytes, status (pass/refused/fail), output_sha256, output_bytes, hash_matches_source, reason, inventory_sha256, code_commit, exe_sha256, workspace_build, run_id, elapsed_ms. Raw copy must be byte-identical; no re-encode.',
+            'Agent 1 full per-row raw-export manifest landed at docs/workbench/agent1-raw-export-2026-12-18/universal-raw-export-manifest-2026-12-18.csv with columns occurrence_id, source_path, family, format, layer, depth, parent_occurrence_id, duplicate_of, byte_size, inventory_sha256, exported_file_name, exported_bytes, exported_sha256, export_result, failure_reason, route_viewer. The generator reads it directly and maps occurrence_id->resource_id, inventory_sha256->content_sha256, export_result->status, exported_sha256->output_sha256 and exported_bytes->output_bytes. Keep this file unchanged; do not edit or copy it.',
             'Per-row route manifest for all 104,031 rows: schema_version, resource_id, content_sha256, original_path, family, format, route_outcome (viewer/generic-inspector/no-panel), route_target, reason, main_window_hosted (true/false/unknown), inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms.',
             'Per-row metadata and hex inspection manifest for every attempted row: resource_id, content_sha256, status, fields_shown or bytes_read, first64_sha256, reason, code_commit, run_id.',
             'Per-row viewer-open manifest for routed rows: resource_id, content_sha256, viewer_target, status (opens/refused/fail), reason, gui_or_headless, code_commit, run_id.'
@@ -1459,7 +1486,7 @@ function Build-MarkdownSummary($S) {
     Add-Line ('Agent 2 preview manifest: expected at `' + $S.ExpectedManifests.Agent2Preview.ExpectedPath + '` (status: ' + $S.ExpectedManifests.Agent2Preview.Status + ').')
     Add-Line ('Agent 2 converted-export manifest: expected at `' + $S.ExpectedManifests.Agent2ConvertedExport.ExpectedPath + '` (status: ' + $S.ExpectedManifests.Agent2ConvertedExport.Status + ').')
     Add-Line ''
-    Add-Line ('Agent 1 family aggregate recorded 104,031 rows read and SHA-256 matched in memory (' + $S.ExternalAggregateEvidence.Agent1RawAudit.ReadFailures + ' failures), 154/154 strata disk samples and 16,616,117 sample bytes. It has no per-occurrence rows and is not applied to the per-row ledger. Per-row disk evidence is the 154-row sample CSV plus the old-exe receipt.')
+    Add-Line ('Agent 1 family aggregate recorded 104,031 rows read and SHA-256 matched in memory (' + $S.ExternalAggregateEvidence.Agent1RawAudit.ReadFailures + ' failures), 154/154 strata disk samples and 16,616,117 sample bytes. It has no per-occurrence rows and is not applied to the per-row ledger. Per-row disk raw-export evidence is the Agent 1 full manifest (96,568 non-gap rows, all PASS), the 154-row sample CSV and the old-exe receipt.')
     Add-Line ''
     Add-Line '## Performance measurements (named metrics)'
     Add-Line ''
