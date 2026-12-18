@@ -98,11 +98,11 @@ namespace Dqix.Working
         $bytes[16] = 0x21; $bytes[47] = 0x30
         return ,$bytes
     }
-    function Make-Palette {
+    function Make-Palette([int]$accent = 0x001f) {
         $bytes = New-Object byte[] 524
         Magic $bytes 'PALT'; W32 $bytes 8 512
         W16 $bytes 12 0x7fff
-        W16 $bytes 14 0x001f; W16 $bytes 16 0x03e0; W16 $bytes 18 0x7c00
+        W16 $bytes 14 $accent; W16 $bytes 16 0x03e0; W16 $bytes 18 0x7c00
         W16 $bytes 44 0x7fff; W16 $bytes 46 0x7c00
         return ,$bytes
     }
@@ -283,6 +283,23 @@ namespace Dqix.Working
     $counts = Store-Counts $logs
     Assert ($counts[0] -eq 0 -and $counts[1] -eq 3) "GUI-only edit processed resources: $($counts -join '/')"
 
+    # 5b. Resource dependency: palette change reprocesses the tile group only, sprites reused.
+    [IO.File]::WriteAllBytes((Join-Path $buildNewIncremental 'UNPACKED\data\data\ani\pal.bin'), (Make-Palette 0x7fe0))
+    Remove-Item -LiteralPath $outNew -Recurse -Force
+    $logs = New-Object 'System.Collections.Generic.List[string]'
+    [void](Invoke-Stage $buildNewIncremental $stageRoot $outNew $logs)
+    $counts = Store-Counts $logs
+    Assert ($counts[0] -eq 1 -and $counts[1] -eq 2) "Tile dependency change processed wrong set: $($counts -join '/')"
+    $depTree = Get-Tree $outNew
+    $depClean = Join-Path $run 'clean-dep'
+    [void][IO.Directory]::CreateDirectory($depClean)
+    New-Fixture $depClean $hero2 $true $hero
+    [IO.File]::WriteAllBytes((Join-Path $depClean 'UNPACKED\data\data\ani\pal.bin'), (Make-Palette 0x7fe0))
+    $depCleanOut = Join-Path $depClean 'TEXTURE_CANDIDATES'
+    $depCleanLogs = New-Object 'System.Collections.Generic.List[string]'
+    [void](Invoke-Stage $depClean $stageRoot $depCleanOut $depCleanLogs)
+    Assert (Same-Tree $depTree (Get-Tree $depCleanOut)) 'Tile dependency incremental output differs from a clean full rebuild.'
+
     # 6. Decoder hash change processes every resource; processor body hash change too.
     [Dqix.Preparation.DqixStageResourceSession]::UseDependencyHashes((Hashes 'decoder' 'DqixTextureEvidence.cs'), $PSScriptRoot)
     Remove-Item -LiteralPath $outNew -Recurse -Force
@@ -306,6 +323,57 @@ namespace Dqix.Working
     $counts = Store-Counts $logs
     Assert ($counts[0] -eq 3 -and $counts[1] -eq 0) "Damaged manifest did not schedule every resource: $($counts -join '/')"
     Assert (Same-Tree (Get-Tree $outNew) (Get-Tree $noneOutput)) 'Damaged-manifest output differs from a clean full rebuild.'
+
+    # 8. Nitro converter (apicula.exe) hash change moves the candidates decoder version. Nitro
+    # contexts are not in the resource store; the 2D candidate resources are stage-wide and all
+    # reprocess because the tool is declared in the candidates stage Tools.
+    [Dqix.Preparation.DqixStageResourceSession]::UseDependencyHashes((Hashes 'apicula' 'apicula-latest-windows/apicula.exe'), $PSScriptRoot)
+    Remove-Item -LiteralPath $outNew -Recurse -Force
+    $logs = New-Object 'System.Collections.Generic.List[string]'
+    [void](Invoke-Stage $buildNewIncremental $stageRoot $outNew $logs)
+    $counts = Store-Counts $logs
+    Assert ($counts[0] -eq 3 -and $counts[1] -eq 0) "Nitro converter change processed wrong set: $($counts -join '/')"
+    Assert (Same-Tree (Get-Tree $outNew) $depTree) 'Nitro converter change altered the 2D stage output.'
+
+    # 9. Resource content: the rendered tile option PNG is an input to the tile resource even when
+    # the source tiles and palette bytes are unchanged. Changing it must not reuse a stale preview.
+    [Dqix.Preparation.DqixStageResourceSession]::UseDependencyHashes((Hashes), $PSScriptRoot)
+    $pngBuild = Join-Path $run 'png-content'
+    [void][IO.Directory]::CreateDirectory($pngBuild)
+    New-Fixture $pngBuild $hero $false $null
+    $singlePalette = New-Object byte[] 44
+    Magic $singlePalette 'PALT'; W32 $singlePalette 8 32
+    W16 $singlePalette 12 0x7fff
+    W16 $singlePalette 14 0x001f; W16 $singlePalette 16 0x03e0; W16 $singlePalette 18 0x7c00
+    [IO.File]::WriteAllBytes((Join-Path $pngBuild 'UNPACKED\data\data\ani\pal.bin'), $singlePalette)
+    $pngOut = Join-Path $pngBuild 'TEXTURE_CANDIDATES'
+    $pngLogs = New-Object 'System.Collections.Generic.List[string]'
+    [void](Invoke-Stage $pngBuild $stageRoot $pngOut $pngLogs)
+    $pngCounts = Store-Counts $pngLogs
+    Assert ($pngCounts[0] -eq 2 -and $pngCounts[1] -eq 0) "Single-bank tile fixture processed wrong count: $($pngCounts -join '/')"
+    $bankPath = Join-Path $pngBuild 'TEXTURE_2D\png\d0000002\tiles_bank_00.png'
+    $newBank = [Drawing.Bitmap]::new(2, 2)
+    try {
+        $newBank.SetPixel(0, 0, [Drawing.Color]::Yellow); $newBank.SetPixel(1, 0, [Drawing.Color]::Green)
+        $newBank.SetPixel(0, 1, [Drawing.Color]::Green); $newBank.SetPixel(1, 1, [Drawing.Color]::Yellow)
+        $newBank.Save($bankPath, [Drawing.Imaging.ImageFormat]::Png)
+    } finally { $newBank.Dispose() }
+    Remove-Item -LiteralPath $pngOut -Recurse -Force
+    $pngLogs = New-Object 'System.Collections.Generic.List[string]'
+    [void](Invoke-Stage $pngBuild $stageRoot $pngOut $pngLogs)
+    $pngCounts = Store-Counts $pngLogs
+    Assert ($pngCounts[0] -eq 1 -and $pngCounts[1] -eq 1) "Rendered tile PNG change processed wrong count: $($pngCounts -join '/')"
+    $pngTree = Get-Tree $pngOut
+    $pngClean = Join-Path $run 'png-content-clean'
+    [void][IO.Directory]::CreateDirectory($pngClean)
+    New-Fixture $pngClean $hero $false $null
+    [IO.File]::WriteAllBytes((Join-Path $pngClean 'UNPACKED\data\data\ani\pal.bin'), $singlePalette)
+    $cleanBank = Join-Path $pngClean 'TEXTURE_2D\png\d0000002\tiles_bank_00.png'
+    Copy-Item -LiteralPath $bankPath -Destination $cleanBank -Force
+    $pngCleanOut = Join-Path $pngClean 'TEXTURE_CANDIDATES'
+    $pngCleanLogs = New-Object 'System.Collections.Generic.List[string]'
+    [void](Invoke-Stage $pngClean $stageRoot $pngCleanOut $pngCleanLogs)
+    Assert (Same-Tree $pngTree (Get-Tree $pngCleanOut)) 'Rendered tile PNG incremental output differs from a clean full rebuild.'
 
     Write-Output "PASS: $checks stage wiring candidates checks."
 } finally {

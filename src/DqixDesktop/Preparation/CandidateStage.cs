@@ -303,6 +303,9 @@ namespace Dqix.Preparation
                                 TwoFile optionTiles;
                                 if (twoFiles.TryGetValue(option.TilesId, out optionTiles))
                                     content.Append('|').Append(optionTiles.Source).Append('|').Append(session.RelativePath(optionTiles.Path));
+                                // The rendered option PNG is read when an evidenced single bank uses it.
+                                // Its bytes are part of this resource's input, not just its path.
+                                content.Append('|').Append(FileHashCached(fileHashes, option.Path));
                                 content.Append('\n');
                             }
                             foreach (ImageRow use in ScreenUses(screens, group.Name, first.PaletteId))
