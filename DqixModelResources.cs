@@ -384,9 +384,18 @@ public sealed class DqixModelResources
         public bool FlatColor, DoubleSided;
         // Set when the pixels came from the opened file's own TEX0, because no admitted library row exists for it.
         public bool NativeTexture;
+        // Fallback binding provenance (own TEX0, sibling bank, area chain, unique-name fallback) and a hash
+        // of the bound pixels, so the preview cache key changes when the bank content changes.
+        public string TextureOrigin, TextureContentHash;
         public int FlatR, FlatG, FlatB, NativeAlpha = 31;
         public Addressing Address;
         public Bitmap Pixels;
+    }
+    sealed class GameRuleCache
+    {
+        public DqixNsbmdModel Resolved;
+        public bool Attempted;
+        public string Error;
     }
     // A same-container BMD0 identity: the container (Parent column) that holds the model member, its local path
     // and its inventory SHA256. Exactly one of these may match a context for same-container animation evidence.
@@ -1298,6 +1307,272 @@ public sealed class DqixModelResources
         }
     }
 
+    // The first fallback after the exact admitted-row rule has no row: use only the game's own
+    // binding evidence. Own TEX0 first (exact raw name and palette), then a sibling NSBTX, then the
+    // proved area zone chain, then the gated build-wide identical-copy rule. Ambiguity, a missing
+    // palette name and a refused transform give a verdict and leave the material untextured.
+    bool TryGameRuleTexture(Binding binding, DqixTextureEvidence.StaticMaterialBinding pair,
+        byte[] native, string nativePath, DqixTextureEvidence.Resource ownResource,
+        GameRuleCache cache, CancellationToken token, out string verdict)
+    {
+        verdict = "";
+        if (pair == null || pair.TextureNameBytes == null || pair.TextureNameBytes.Length != 16 ||
+            Array.IndexOf(pair.TextureNameBytes, (byte)0) == 0)
+        { verdict = "the material names no texture"; return false; }
+        string texName = DqixTextureEvidence.DisplayName(pair.TextureNameBytes);
+        string palName = pair.PaletteNameBytes == null ? null : DqixTextureEvidence.DisplayName(pair.PaletteNameBytes);
+        bool directColour = pair.PaletteNameBytes == null;
+        token.ThrowIfCancellationRequested();
+
+        // 1. Own TEX0 from the verified decoded native copy. Own texels are primary: when the
+        // material names one, do not look in a bank.
+        if (ownResource != null)
+        {
+            var ownTextures = ownResource.Textures.Where(t => DqixTextureEvidence.RawNameEquals(t.NameBytes, pair.TextureNameBytes)).ToArray();
+            if (ownTextures.Length > 1) { verdict = "the model TEX0 carries more than one texture with that raw name"; return false; }
+            if (ownTextures.Length == 1)
+            {
+                DqixTextureEvidence.Texture ownTexture = ownTextures[0];
+                var ownPalettes = directColour ? new DqixTextureEvidence.Palette[0] :
+                    ownResource.Palettes.Where(p => DqixTextureEvidence.RawNameEquals(p.NameBytes, pair.PaletteNameBytes)).ToArray();
+                if (ownPalettes.Length > 1) { verdict = "the model TEX0 carries more than one palette with that raw name"; return false; }
+                if (directColour && ownTexture.Format != 7)
+                { verdict = "the material names no palette but the model TEX0 texture is format " + ownTexture.Format; return false; }
+                if (!directColour && ownPalettes.Length == 0)
+                { verdict = "the model TEX0 texture has no matching palette"; return false; }
+                if (ownTexture.Width <= 0 || ownTexture.Height <= 0 || ownTexture.Width > 1024 || ownTexture.Height > 1024)
+                { verdict = "the model TEX0 texture dimensions are outside the preview limit"; return false; }
+                Bitmap pixels = null;
+                try
+                {
+                    using (var decoded = DqixTextureEvidence.Decode(ownTexture, directColour ? null : ownPalettes[0]))
+                    {
+                        if (decoded == null || decoded.Width != ownTexture.Width || decoded.Height != ownTexture.Height)
+                        { verdict = "the model TEX0 texture did not decode"; return false; }
+                        pixels = CopyPixels(decoded);
+                    }
+                    string hash = HashBitmap(pixels);
+                    bool alpha = HasTransparentPixel(pixels);
+                    ResolveTextureTransform(binding.Address, ownTexture);
+                    binding.Pixels = pixels; pixels = null;
+                    binding.Alpha = alpha; binding.NativeTexture = true;
+                    binding.TextureOrigin = "the model's own TEX0";
+                    binding.TextureContentHash = hash;
+                    binding.Reason = "";
+                    token.ThrowIfCancellationRequested();
+                    return true;
+                }
+                catch (Exception error)
+                {
+                    if (error is OperationCanceledException) throw;
+                    verdict = "the model TEX0 texture was refused: " + error.Message;
+                    return false;
+                }
+                finally { if (pixels != null) pixels.Dispose(); }
+            }
+        }
+
+        // Bank name lookup uses the parsed printable names; the model's own TEX0 above already
+        // matched the exact raw 16 bytes, so a non-printable name that the model itself carries is
+        // already bound.
+        if (texName.StartsWith("raw16:", StringComparison.Ordinal))
+        { verdict = "the texture name is not printable ASCII"; return false; }
+        if (palName != null && palName.StartsWith("raw16:", StringComparison.Ordinal))
+        { verdict = "the palette name is not printable ASCII"; return false; }
+        if (texName.Trim().Length == 0) { verdict = "the material names an empty texture"; return false; }
+
+        // 2. Game banks, in the same order as the export reader: sibling NSBTX file, proved area
+        // zone chain, then the gated build-wide identical-copy rule. The one-material probe model
+        // keeps this binding's exact texture and palette names.
+        DqixNsbmdModel resolved = cache.Resolved;
+        if (!cache.Attempted)
+        {
+            cache.Attempted = true;
+            try { resolved = DqixNsbmd.Read(native, nativePath); cache.Resolved = resolved; }
+            catch (Exception error)
+            {
+                if (error is OperationCanceledException) throw;
+                cache.Error = "the native model did not read for texture lookup: " + error.Message;
+            }
+        }
+        if (resolved == null) { verdict = cache.Error ?? "the native model did not read for texture lookup"; return false; }
+        DqixNsbmdModel probe = new DqixNsbmdModel();
+        probe.ModelName = resolved.ModelName;
+        DqixNsbmdMaterial synthetic = new DqixNsbmdMaterial();
+        synthetic.Name = "fallback"; synthetic.TextureName = texName; synthetic.PaletteName = palName;
+        probe.Materials.Add(synthetic);
+
+        string directory = Path.GetDirectoryName(nativePath);
+        if (!String.IsNullOrEmpty(directory) && Directory.Exists(directory))
+        {
+            string stem = Path.GetFileNameWithoutExtension(nativePath);
+            string exact = Path.Combine(directory, stem + ".nsbtx");
+            string sibling = File.Exists(exact) ? exact : null;
+            if (sibling == null)
+            {
+                string[] candidates = Directory.GetFiles(directory, "*.nsbtx");
+                if (candidates.Length == 1) sibling = candidates[0];
+            }
+            if (sibling != null)
+            {
+                try
+                {
+                    string origin = "sibling bank " + Path.GetFileName(sibling);
+                    int added = DqixNsbtx.AttachNames(File.ReadAllBytes(sibling), probe, sibling,
+                        new List<string> { texName }, origin, 0);
+                    DqixNsbmdTexture siblingTexture = added > 0 ? probe.FindTexture(texName) : null;
+                    if (siblingTexture != null)
+                        return AcceptGameRuleTexture(binding, pair, probe, siblingTexture, origin, token, out verdict);
+                    verdict = "the sibling bank " + Path.GetFileName(sibling) + " does not carry " + texName;
+                }
+                catch (Exception error)
+                {
+                    if (error is OperationCanceledException) throw;
+                    verdict = "the sibling bank was refused: " + error.Message;
+                }
+            }
+        }
+
+        string zoneName = Path.GetFileNameWithoutExtension(nativePath);
+        DqixZoneBankIndex zones = DqixZoneBankIndex.Index(workspace);
+        bool provedChain = false;
+        if (zones != null)
+        {
+            try
+            {
+                provedChain = zones.HasChain(probe, zoneName);
+                int resolvedCount = zones.Attach(probe, zoneName, token);
+                DqixNsbmdTexture zoneTexture = resolvedCount > 0 ? probe.FindTexture(texName) : null;
+                if (zoneTexture != null)
+                {
+                    string origin = String.IsNullOrEmpty(zoneTexture.Provenance) ? "area bank chain" : zoneTexture.Provenance;
+                    return AcceptGameRuleTexture(binding, pair, probe, zoneTexture, origin, token, out verdict);
+                }
+            }
+            catch (Exception error)
+            {
+                if (error is OperationCanceledException) throw;
+                verdict = "the area bank chain was refused: " + error.Message;
+            }
+        }
+
+        DqixNsbtxLibrary library = DqixNsbtxLibrary.Index(workspace);
+        if (library != null)
+        {
+            try
+            {
+                int added = library.Attach(probe, token, provedChain);
+                DqixNsbmdTexture libraryTexture = added > 0 ? probe.FindTexture(texName) : null;
+                if (libraryTexture != null)
+                {
+                    string origin = String.IsNullOrEmpty(libraryTexture.Provenance) ? "unique-name fallback" : libraryTexture.Provenance;
+                    return AcceptGameRuleTexture(binding, pair, probe, libraryTexture, origin, token, out verdict);
+                }
+                verdict = provedChain
+                    ? "the proved area chain does not carry " + texName + "; a single copy in another bank is refused for this model"
+                    : "no bank carries " + texName + " with identical copies only";
+            }
+            catch (Exception error)
+            {
+                if (error is OperationCanceledException) throw;
+                verdict = "the bank search was refused: " + error.Message;
+            }
+        }
+        if (String.IsNullOrEmpty(verdict)) verdict = "no bank carries " + texName;
+        return false;
+    }
+
+    bool AcceptGameRuleTexture(Binding binding, DqixTextureEvidence.StaticMaterialBinding pair,
+        DqixNsbmdModel probe, DqixNsbmdTexture texture, string origin, CancellationToken token, out string verdict)
+    {
+        verdict = "";
+        if (texture == null || texture.Rgba == null || texture.Width <= 0 || texture.Height <= 0 ||
+            texture.Width > 1024 || texture.Height > 1024 || texture.Rgba.Length != texture.Width * texture.Height * 4)
+        { verdict = "the bank texture did not provide decodable pixels"; return false; }
+        if (pair.PaletteNameBytes == null)
+        {
+            if (texture.Format != 7)
+            { verdict = "the material names no palette but the bank texture is format " + texture.Format; return false; }
+        }
+        else
+        {
+            string palName = DqixTextureEvidence.DisplayName(pair.PaletteNameBytes);
+            int wantedPalette = DqixNsbmd.PaletteIndexOf(probe, palName);
+            if (wantedPalette < 0) { verdict = "the bank carries no palette named " + palName; return false; }
+            if (texture.PaletteIndex != wantedPalette)
+            { verdict = "the bank texture decodes with palette " + texture.PaletteIndex + " instead of palette " + wantedPalette; return false; }
+        }
+        Bitmap pixels = null;
+        try
+        {
+            DqixTextureEvidence.Texture info = new DqixTextureEvidence.Texture();
+            info.Name = texture.Name; info.Width = texture.Width; info.Height = texture.Height; info.Format = texture.Format;
+            info.Params = texture.Parameters; info.OriginalWidth = texture.OriginalWidth; info.OriginalHeight = texture.OriginalHeight;
+            ResolveTextureTransform(binding.Address, info);
+            pixels = BitmapFromRgba(texture.Rgba, texture.Width, texture.Height);
+            string hash = HashBitmap(pixels);
+            bool alpha = HasTransparentPixel(pixels);
+            token.ThrowIfCancellationRequested();
+            binding.Pixels = pixels; pixels = null;
+            binding.Alpha = alpha; binding.TextureOrigin = origin; binding.TextureContentHash = hash; binding.Reason = "";
+            return true;
+        }
+        catch (Exception error)
+        {
+            if (error is OperationCanceledException) throw;
+            verdict = "the bank texture was refused: " + error.Message;
+            return false;
+        }
+        finally { if (pixels != null) pixels.Dispose(); }
+    }
+
+    static Bitmap BitmapFromRgba(byte[] rgba, int width, int height)
+    {
+        if (rgba == null || width <= 0 || height <= 0 || rgba.Length != width * height * 4)
+            throw new InvalidDataException("Decoded RGBA buffer does not match its texture dimensions.");
+        var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+        var area = new Rectangle(0, 0, width, height);
+        var data = bitmap.LockBits(area, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            byte[] line = new byte[width * 4];
+            for (int y = 0; y < height; y++)
+            {
+                int start = y * width * 4;
+                for (int x = 0; x < width; x++)
+                {
+                    line[x * 4 + 0] = rgba[start + x * 4 + 2];
+                    line[x * 4 + 1] = rgba[start + x * 4 + 1];
+                    line[x * 4 + 2] = rgba[start + x * 4 + 0];
+                    line[x * 4 + 3] = rgba[start + x * 4 + 3];
+                }
+                Marshal.Copy(line, 0, IntPtr.Add(data.Scan0, y * data.Stride), line.Length);
+            }
+        }
+        finally { bitmap.UnlockBits(data); }
+        return bitmap;
+    }
+
+    static string HashBitmap(Bitmap bitmap)
+    {
+        using (var sha = SHA256.Create())
+        {
+            var data = bitmap.LockBits(new Rectangle(0, 0, bitmap.Width, bitmap.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                int bytes = bitmap.Width * 4; var line = new byte[bytes];
+                for (int y = 0; y < bitmap.Height; y++)
+                {
+                    Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), line, 0, bytes);
+                    sha.TransformBlock(line, 0, bytes, line, 0);
+                }
+                sha.TransformFinalBlock(new byte[0], 0, 0);
+                return BitConverter.ToString(sha.Hash).Replace("-", "").ToLowerInvariant();
+            }
+            finally { bitmap.UnlockBits(data); }
+        }
+    }
+
     static Bitmap CopyPixels(Bitmap source)
     {
         var copy = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppArgb);
@@ -1390,8 +1665,17 @@ public sealed class DqixModelResources
         var addressLookup = new Dictionary<string, Addressing>(StringComparer.Ordinal);
         foreach (var address in addresses) addressLookup[AddressKey(address.Block, address.ModelInBlock, address.Material)] = address;
         DqixTextureEvidence.Resource resource;
-        try { resource = DqixTextureEvidence.Read(copy); }
-        catch (Exception error) { if (error is OperationCanceledException) throw; resource = null; }
+        // Raw-name inspection accepts opaque 16-byte TEX0 names that the display-name reader refuses;
+        // every binding below compares the exact raw bytes, so the display string is never needed. Fall
+        // back to the display reader for any valid model whose TEX0 layout that stricter check does not admit.
+        try { resource = DqixTextureEvidence.ReadRawNamesForInspection(copy); }
+        catch (Exception rawError)
+        {
+            if (rawError is OperationCanceledException) throw;
+            try { resource = DqixTextureEvidence.Read(copy); }
+            catch (Exception error) { if (error is OperationCanceledException) throw; resource = null; }
+        }
+        var gameRuleCache = new GameRuleCache();
         var rows = new List<KeyValuePair<PSObject, Metadata>>();
         foreach (var row in context.Records)
         {
@@ -1547,8 +1831,14 @@ public sealed class DqixModelResources
                     if (binding.Reason.StartsWith("Missing same-source admitted native binding", StringComparison.Ordinal))
                     {
                         string verdict;
-                        if (TryExternalTexture(binding, pair, token, out verdict)) binding.Reason = null;
-                        else binding.Reason += " External binding refused: " + verdict;
+                        if (TryGameRuleTexture(binding, pair, native, context.NativePath, resource, gameRuleCache, token, out verdict))
+                            binding.Reason = null;
+                        else
+                        {
+                            string externalVerdict;
+                            if (TryExternalTexture(binding, pair, token, out externalVerdict)) binding.Reason = null;
+                            else binding.Reason += " Game-rule binding refused: " + verdict + " External binding refused: " + externalVerdict;
+                        }
                     }
                 }
             }
@@ -1890,7 +2180,8 @@ public sealed class DqixModelResources
             }
             bindings = ResolveBindings(context, native, copy, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), token);
             string textureKey = String.Join("\n", bindings.Select(b => b.Material + ":" + b.AssetId + ":" + b.PNGHash + ":" + b.TextureName + ":" + b.PaletteName + ":" +
-                (b.Address == null ? "" : b.Address.Parameters.ToString(CultureInfo.InvariantCulture)) + ":" + b.Reason));
+                (b.Address == null ? "" : b.Address.Parameters.ToString(CultureInfo.InvariantCulture)) + ":" + b.Reason + ":" +
+                b.TextureContentHash + ":" + b.TextureOrigin));
             // The explicit attached-animation term keeps the cache key sensitive to the ordered member hashes even
             // though context.Id already covers them.
             string animationIdentity = allAnimations.Count.ToString(CultureInfo.InvariantCulture) + "\n" +
@@ -2159,15 +2450,18 @@ public sealed class DqixModelResources
                                     string texture = Path.Combine(root, "material-" + part.ModelIndex + "-" + part.MaterialIndex + ".png");
                                     if (!hit) atlas.Save(texture, ImageFormat.Png);
                                     part.TextureSHA256 = Hash(texture, token); part.TexturePath = texture; part.BaseTexturePath = texture; part.BaseTextureSHA256 = part.TextureSHA256; part.AssetId = b.AssetId; part.HasAlpha = b.Alpha; part.NativeAlpha = b.NativeAlpha; part.DoubleSided = b.DoubleSided;
-                                    part.Disposition = "Verified native " + b.Address.S + " S / " + b.Address.T + " T"; textured++;
+                                    part.Disposition = (String.IsNullOrEmpty(b.TextureOrigin) ? "Verified native " : "Source-bound native ") +
+                                        b.Address.S + " S / " + b.Address.T + " T"; textured++;
                                     details.Append("Model ").Append(part.ModelIndex).Append(" material ").Append(part.MaterialIndex).Append(" ").Append(part.MaterialName).Append(": ").AppendLine(part.Disposition)
                                         .Append("  Native parameter @").Append(b.Address.Offset + 20).Append(" = 0x").Append(b.Address.Parameters.ToString("X8"))
                                         .Append("; texture bytes ").Append(b.TextureName).Append("; palette bytes ").AppendLine(b.PaletteName)
-                                        .Append(b.NativeTexture ? "  Own TEX0 texture; the file's own pixels, no library row."
-                                            : "  Canonical asset " + b.AssetId + "; PNG SHA256 " + b.PNGHash).AppendLine();
+                                        .Append(!String.IsNullOrEmpty(b.TextureOrigin) ? "  Bound from " + b.TextureOrigin +
+                                                "; pixel content SHA256 " + b.TextureContentHash
+                                                : b.NativeTexture ? "  Own TEX0 texture; the file's own pixels, no library row."
+                                                : "  Canonical asset " + b.AssetId + "; PNG SHA256 " + b.PNGHash).AppendLine();
+                                    }
                                 }
-                            }
-                            catch (Exception error) { if (error is OperationCanceledException) throw; part.TexturePath = null; part.Reason = error.Message; part.Disposition = "unsupported-texture-sampling"; }
+                                catch (Exception error) { if (error is OperationCanceledException) throw; part.TexturePath = null; part.Reason = error.Message; part.Disposition = "unsupported-texture-sampling"; }
                         }
                         if (part.TexturePath == null) details.Append("Model ").Append(part.ModelIndex).Append(" material ").Append(part.MaterialIndex).Append(" ").Append(part.MaterialName).Append(": visibly untextured — ").AppendLine(part.Reason);
                     }
@@ -3659,6 +3953,10 @@ public sealed class DqixNsbmdTexture
     // The palette the material asked for (PLTT_BASE) and how many the file offers. A texture with
     // several palettes is one image reused with different colours, so both are kept.
     public int PaletteIndex, PaletteCount;
+    // Raw TEXIMAGE_PARAMS and original TEX0 dimensions of the dictionary entry, so a bank texture
+    // resolved for the preview runs the same native transform rule as a canonical texture.
+    public uint Parameters;
+    public int OriginalWidth, OriginalHeight;
     // Provenance of the texels: the container that supplied this image, empty when the model's
     // own TEX0 carried it. Kept on the texture so a report can name the bank per name.
     public string Bank;
@@ -4009,6 +4307,7 @@ public static class DqixNsbtxBankCache
         DqixNsbmdTexture copy = new DqixNsbmdTexture();
         copy.Index = texture.Index; copy.Name = texture.Name; copy.Format = texture.Format;
         copy.Width = texture.Width; copy.Height = texture.Height; copy.DataOffset = texture.DataOffset;
+        copy.Parameters = texture.Parameters; copy.OriginalWidth = texture.OriginalWidth; copy.OriginalHeight = texture.OriginalHeight;
         copy.Rgba = rgba; copy.PaletteIndex = paletteIndex; copy.PaletteCount = paletteCount;
         copy.Bank = bank; copy.Provenance = provenance;
         return copy;
@@ -5922,6 +6221,10 @@ public static class DqixNsbmd
             uint parameters = U32(b, record);
             DqixNsbmdTexture texture = new DqixNsbmdTexture();
             texture.Index = i; texture.Name = dictionary.Names[i];
+            texture.Parameters = parameters;
+            uint originalSize = U32(b, record + 4);
+            texture.OriginalWidth = (int)(originalSize & 2047);
+            texture.OriginalHeight = (int)((originalSize >> 11) & 2047);
             texture.Format = (int)((parameters >> 26) & 7);
             texture.Width = 8 << (int)((parameters >> 20) & 7);
             texture.Height = 8 << (int)((parameters >> 23) & 7);
