@@ -5313,7 +5313,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\u000b1-01\\Test-DqixMetadataPaletteSignature.ps1",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\v1-01\\Test-DqixMetadataPaletteSignature.ps1",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-18"
                                    },
