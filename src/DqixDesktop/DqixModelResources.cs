@@ -1,4 +1,5 @@
 using System;
+using Dqix.Data;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -13,8 +14,6 @@ using System.Windows.Media.Media3D;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Management.Automation;
-using System.Web.Script.Serialization;
 public sealed class DqixModelOptions
 {
     public string Workspace, CacheDirectory;
@@ -425,11 +424,11 @@ public sealed class DqixModelResources
     {
         get { return new List<string>(library.PreviewProtectedDirectories) { workspace, codeDirectory, cache }; }
     }
-    // JavaScriptSerializer caches reflection metadata internally; one sequential instance per thread is safe and avoids
+    // DqixJsonSerializer caches reflection metadata internally; one sequential instance per thread is safe and avoids
     // rebuilding that metadata for every metadata/JSON field read. Thread-static keeps it non-concurrent (the class is
     // not documented thread-safe).
-    [ThreadStatic] private static JavaScriptSerializer serializer;
-    private static JavaScriptSerializer Serializer() { return serializer ?? (serializer = new JavaScriptSerializer { MaxJsonLength = 4194304, RecursionLimit = 32 }); }
+    [ThreadStatic] private static DqixJsonSerializer serializer;
+    private static DqixJsonSerializer Serializer() { return serializer ?? (serializer = new DqixJsonSerializer { MaxJsonLength = 4194304, RecursionLimit = 32 }); }
     internal static void Check(bool condition, string error) { if (!condition) throw new InvalidDataException(error); }
     static bool Same(string a, string b) { return String.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
     static bool HashText(string value) { return value != null && value.Length == 64 && value.All(c => Uri.IsHexDigit(c)); }
@@ -1889,12 +1888,12 @@ public sealed class DqixModelResources
             catch (Exception error) { if (error is OperationCanceledException) throw; resource = null; }
         }
         var gameRuleCache = new GameRuleCache();
-        var rows = new List<KeyValuePair<PSObject, Metadata>>();
+        var rows = new List<KeyValuePair<DqixRow, Metadata>>();
         foreach (var row in context.Records)
         {
             token.ThrowIfCancellationRequested();
             var full = row.Resolve();
-            try { rows.Add(new KeyValuePair<PSObject, Metadata>(full, Serializer().Deserialize<Metadata>(DqixViewerLibrary.Field(full, "ReplacementMetadata")))); }
+            try { rows.Add(new KeyValuePair<DqixRow, Metadata>(full, Serializer().Deserialize<Metadata>(DqixViewerLibrary.Field(full, "ReplacementMetadata")))); }
             catch (Exception error) { if (error is OperationCanceledException) throw; }
         }
         try
