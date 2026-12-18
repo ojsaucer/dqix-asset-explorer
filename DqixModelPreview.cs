@@ -2231,7 +2231,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                 };
 
-                                Dictionary<int, DqixModelTexture> textures = new Dictionary<int, DqixModelTexture>();
+                Dictionary<int, DqixModelTexture> textures = new Dictionary<int, DqixModelTexture>();
                 Dictionary<string, DqixModelTexture> texturesByPath = new Dictionary<string, DqixModelTexture>(StringComparer.OrdinalIgnoreCase);
                 foreach (var part in result.Mesh.Parts)
                 {

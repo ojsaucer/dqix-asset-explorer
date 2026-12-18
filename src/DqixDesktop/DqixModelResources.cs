@@ -493,7 +493,7 @@ public sealed class DqixModelResources
     private string PaletteHash(string relative, Dictionary<string, string> paletteHashes, CancellationToken token)
     {
         string full = LocalPath(workspace, relative), hash;
-                    if (!paletteHashes.TryGetValue(full, out hash)) paletteHashes[full] = hash = HashUnlinked(full, token);
+        if (!paletteHashes.TryGetValue(full, out hash)) paletteHashes[full] = hash = HashUnlinked(full, token);
         return hash;
     }
     static byte[] ReadBytes(string path, int maximum, CancellationToken token)
