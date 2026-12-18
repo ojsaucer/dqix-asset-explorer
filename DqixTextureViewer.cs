@@ -250,7 +250,7 @@ public sealed class DqixViewerLibrary
             string full = System.IO.Path.GetFullPath(path);
             if (String.IsNullOrEmpty(build)) return full;
             string tree = System.IO.Path.GetFullPath(build).TrimEnd('\\');
-            if (full -ieq tree || full.StartsWith(tree + "\\", StringComparison.OrdinalIgnoreCase)) return full;
+            if (String.Equals(full, tree, StringComparison.OrdinalIgnoreCase) || full.StartsWith(tree + "\\", StringComparison.OrdinalIgnoreCase)) return full;
             string[] anchors = new string[] { "UNPACKED", "FONT_MASK_LIBRARY", "SYMBOL_LIBRARY_ROM", "TEXTURE_EXPORT", "TEXTURE_2D", "TEXTURE_MAPS", "TEXTURE_WRAPPED", "TEXTURE_CANDIDATES", "TEXTURE_CONTEXT", "TEXTURE_METADATA", "TEXTURE_LIBRARY", "checkpoint", "UNIVERSAL_INVENTORY" };
             string[] parts = full.Replace('\\', '/').Split(new char[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
             for (int start = 0; start < parts.Length; start++)

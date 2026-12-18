@@ -21,9 +21,9 @@
                   },
                   {
                       "File":  "DqixTextureViewer.cs",
-                      "ChangedLines":  6476,
-                      "Hunks":  273,
-                      "DiffSHA256":  "537b8dca5649c69398dd382704247b28423b95f6d936e7d468dc7a30c946eda7"
+                      "ChangedLines":  6503,
+                      "Hunks":  277,
+                      "DiffSHA256":  "5b583b9ea6e24bba5ed9895ccd1a411478c7450f16076c53fdd0c1f4d9c8cb75"
                   },
                   {
                       "File":  "DqixViewerStartup.cs",
