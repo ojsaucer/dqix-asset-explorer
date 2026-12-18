@@ -169,6 +169,8 @@ public sealed class DqixStartupCatalog : IDisposable
 
 public static class DqixViewerStartup
 {
+    // Named phase timings of the last Load call, in milliseconds: hash, cache_read, cache_build.
+    public static readonly Dictionary<string, double> LastLoadTimings = new Dictionary<string, double>(StringComparer.Ordinal);
     private const int Magic = 0x44515350, Version = 2;
     public const int MaxText = 4194304, MaxRecord = 16777216, MaxColumns = 256, MaxRows = 1000000;
     public const long MaxInput = 2147483648L, MaxCache = 8589934592L;
@@ -355,6 +357,8 @@ public static class DqixViewerStartup
         using (var heldLock = Lock(directory, token, progress))
         {
             var files = new List<FileStream>();
+            LastLoadTimings.Clear();
+            System.Diagnostics.Stopwatch phaseClock = System.Diagnostics.Stopwatch.StartNew();
             try
             {
                 string key;
@@ -364,20 +368,49 @@ public static class DqixViewerStartup
                 {
                     binding.Write(Version); WriteText(binding, root); WriteText(binding, schema);
                     foreach (string field in Projection) WriteText(binding, field);
-                    foreach (DqixStartupInput input in identities)
+                    // Open every input first (same order, same share mode, same messages), then hash
+                    // them together. The files stay open until the end of Load, so the open handles
+                    // guard the bytes exactly as the former sequential pass did; only the reading
+                    // and SHA-256 work now overlaps across inputs.
+                    for (int i = 0; i < identities.Length; i++)
                     {
+                        DqixStartupInput input = identities[i];
                         token.ThrowIfCancellationRequested(); NoLinks(input.Path);
                         Check(input.SHA256 != null && input.SHA256.Length == 64, "Invalid expected input SHA256.");
                         var file = new FileStream(input.Path, FileMode.Open, FileAccess.Read, FileShare.Read); files.Add(file);
                         Check(file.Length <= MaxInput, "Authoritative input exceeds bounded format capacity.");
                         progress("Verifying " + Path.GetFileName(input.Path));
-                        string hash = Hash(file, file.Length, token);
+                    }
+                    string[] hashes = new string[identities.Length];
+                    Action<int> hashInput = delegate(int i)
+                    {
+                        hashes[i] = Hash(files[i], files[i].Length, token);
+                    };
+                    if (identities.Length >= 2)
+                    {
+                        var options = new System.Threading.Tasks.ParallelOptions();
+                        options.MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount);
+                        try { System.Threading.Tasks.Parallel.For(0, identities.Length, options, hashInput); }
+                        catch (AggregateException error)
+                        {
+                            OperationCanceledException cancelled = error.InnerException as OperationCanceledException;
+                            if (cancelled != null) throw cancelled;
+                            if (error.InnerException != null) throw error.InnerException;
+                            throw;
+                        }
+                    }
+                    else hashInput(0);
+                    for (int i = 0; i < identities.Length; i++)
+                    {
+                        DqixStartupInput input = identities[i];
+                        string hash = hashes[i];
                         Check(String.Equals(hash, input.SHA256, StringComparison.OrdinalIgnoreCase), "AUTHORITATIVE HASH MISMATCH: " + input.Path);
-                        file.Position = 0; WriteText(binding, Path.GetFullPath(input.Path)); WriteText(binding, hash);
-                        binding.Write(file.Length); binding.Write(input.Csv);
+                        files[i].Position = 0; WriteText(binding, Path.GetFullPath(input.Path)); WriteText(binding, hash);
+                        binding.Write(files[i].Length); binding.Write(input.Csv);
                     }
                     binding.Flush(); buffer.Position = 0; key = Hash(buffer, buffer.Length, token);
                 }
+                LastLoadTimings["hash"] = phaseClock.Elapsed.TotalMilliseconds; phaseClock.Restart();
                 string cache = Path.Combine(directory, "catalog.bin"); NoLinks(cache);
                 DqixStartupCatalog catalog = null;
                 if (File.Exists(cache))
@@ -386,6 +419,7 @@ public static class DqixViewerStartup
                     catch (InvalidDataException ex) { progress("REBUILD stale/corrupt cache: " + ex.Message); }
                     catch (EndOfStreamException ex) { progress("REBUILD truncated cache: " + ex.Message); }
                     catch (DecoderFallbackException ex) { progress("REBUILD corrupt cache encoding: " + ex.Message); }
+                    LastLoadTimings["cache_read"] = phaseClock.Elapsed.TotalMilliseconds; phaseClock.Restart();
                 }
                 if (catalog == null)
                 {
@@ -401,7 +435,7 @@ public static class DqixViewerStartup
                         Publish(part, cache);
                         catalog = Read(cache, key, token); catalog.CacheState = "cold";
                     }
-                    finally { if (File.Exists(part)) { NoLinks(part); File.Delete(part); } }
+                    finally { if (File.Exists(part)) { NoLinks(part); File.Delete(part); } LastLoadTimings["cache_build"] = phaseClock.Elapsed.TotalMilliseconds; }
                 }
                 // No second hashing pass. Every input stays open with FileShare.Read
                 // from the pass above until the finally below disposes it, and Windows
@@ -542,13 +576,35 @@ public static class DqixViewerStartup
         {
             var file = result.Stream;
             Check(file.Length >= 80 && file.Length <= MaxCache, "Invalid cache length."); long end = file.Length - 64;
+            // Read the cache payload once. The checksum and the header/row parse used to read the
+            // same 142 MB from disk twice; the bytes are held once (bounded fast path up to
+            // 2 GB) and the stream stays open for row resolution.
             string actual;
-            using (DqixViewerTrace.Begin("startup.cache-checksum")) actual = Hash(file, end, token);
+            byte[] payload = null;
+            int payloadLength = end <= Int32.MaxValue ? (int)end : -1;
+            using (DqixViewerTrace.Begin("startup.cache-checksum"))
+            {
+                if (payloadLength >= 0)
+                {
+                    payload = new byte[payloadLength];
+                    file.Position = 0;
+                    int filled = 0;
+                    while (filled < payloadLength)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        int read = file.Read(payload, filled, payloadLength - filled);
+                        if (read == 0) throw new EndOfStreamException("Truncated compact cache.");
+                        filled += read;
+                    }
+                    using (var sha = SHA256.Create()) actual = BitConverter.ToString(sha.ComputeHash(payload, 0, payloadLength)).Replace("-", "");
+                }
+                else actual = Hash(file, end, token);
+            }
             byte[] footer = new byte[64];
             Check(file.Read(footer, 0, 64) == 64 && actual == Encoding.ASCII.GetString(footer), "Cache checksum mismatch.");
             file.Position = 0;
             {
-                var reader = new CompactReader(file, end);
+                var reader = new CompactReader(file, end, payload);
                 Check(reader.ReadInt32() == Magic && reader.ReadInt32() == Version, "Cache version mismatch.");
                 Check(reader.ReadText() == key, "Cache input/root/schema/helper/policy binding differs.");
                 int tables = reader.ReadInt32(); Check(tables > 0 && tables <= 8, "Invalid cache table count.");
@@ -596,13 +652,15 @@ public static class DqixViewerStartup
     {
         private readonly Stream source;
         private readonly long end;
+        private readonly byte[] sourceBytes;
         private readonly byte[] buffer = new byte[65536];
         private byte[] scratch = new byte[256];
         private int offset, available;
         public long Position { get; private set; }
-        public CompactReader(Stream source, long end)
+        public CompactReader(Stream source, long end) : this(source, end, null) { }
+        public CompactReader(Stream source, long end, byte[] all)
         {
-            this.source = source; this.end = end; Position = source.Position;
+            this.source = source; this.end = end; this.sourceBytes = all; Position = all == null ? source.Position : 0;
             Check(Position >= 0 && end >= Position && end <= source.Length, "Invalid compact reader bounds.");
         }
         private void Refill()
@@ -626,6 +684,11 @@ public static class DqixViewerStartup
         public int ReadInt32()
         {
             Check(Position + 4 <= end, "Truncated integer.");
+            if (sourceBytes != null)
+            {
+                int direct = (int)Position; Position += 4;
+                return unchecked(sourceBytes[direct] | sourceBytes[direct + 1] << 8 | sourceBytes[direct + 2] << 16 | sourceBytes[direct + 3] << 24);
+            }
             byte[] bytes = buffer; int index = offset;
             if (available < 4)
             {
@@ -639,6 +702,12 @@ public static class DqixViewerStartup
             int length = ReadInt32();
             Check(length >= 0 && length <= MaxText * 4 && Position + length <= end, "Invalid text bounds.");
             if (length == 0) return String.Empty;
+            if (sourceBytes != null)
+            {
+                int start = (int)Position; Position += length;
+                string direct = Utf8.GetString(sourceBytes, start, length);
+                Check(direct.Length <= MaxText, "Decoded text exceeds bound."); return direct;
+            }
             string value;
             if (length <= available)
             {
@@ -655,6 +724,7 @@ public static class DqixViewerStartup
         public void Skip(int bytes)
         {
             Check(bytes >= 0 && Position + bytes <= end, "Invalid full-row bounds.");
+            if (sourceBytes != null) { Position += bytes; return; }
             if (bytes <= available) { offset += bytes; available -= bytes; }
             else { offset = available = 0; }
             Position += bytes;

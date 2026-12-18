@@ -163,14 +163,29 @@ public static class DqixRomImport
         }
         foreach (int file in paths.Keys) if (file >= fileCount) throw new InvalidDataException("ROM filename has no FAT entry.");
         // All bounds/names are checked before creating output. CreateNew never overwrites an earlier run.
+        string[] destinations = new string[writes.Count];
+        byte[][] slices = new byte[writes.Count][];
+        int writeIndex = 0;
+        string unpackedRoot = Path.GetFullPath(unpacked).TrimEnd('\\') + "\\";
         foreach (var write in writes)
         {
             token.ThrowIfCancellationRequested();
             string dest = Path.GetFullPath(Path.Combine(unpacked, write.Key));
-            if (!dest.StartsWith(Path.GetFullPath(unpacked).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("ROM output escapes workspace.");
-            NoLinks(dest); Directory.CreateDirectory(Path.GetDirectoryName(dest));
-            using (var fs = new FileStream(dest, FileMode.CreateNew, FileAccess.Write, FileShare.None)) fs.Write(write.Value, 0, write.Value.Length);
+            if (!dest.StartsWith(unpackedRoot, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("ROM output escapes workspace.");
+            NoLinks(dest);
+            destinations[writeIndex] = dest;
+            slices[writeIndex] = write.Value;
+            writeIndex++;
         }
+        System.Threading.Tasks.ParallelOptions writeOptions = new System.Threading.Tasks.ParallelOptions();
+        writeOptions.MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount);
+        System.Threading.Tasks.Parallel.For(0, destinations.Length, writeOptions, delegate(int index)
+        {
+            token.ThrowIfCancellationRequested();
+            string dest = destinations[index];
+            Directory.CreateDirectory(Path.GetDirectoryName(dest));
+            using (var fs = new FileStream(dest, FileMode.CreateNew, FileAccess.Write, FileShare.None)) fs.Write(slices[index], 0, slices[index].Length);
+        });
         if (progress != null) progress("WalkFnt found " + paths.Count + " named files; FAT has " + fileCount + " files.");
         if (progress != null) progress("Extracted " + written + " files.");
         return written;

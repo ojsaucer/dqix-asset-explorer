@@ -34,6 +34,7 @@ public static class DqixPreparationFiles
     }
     static string Root(string path) { return LocalPath(path).TrimEnd('\\') + "\\"; }
     static bool Inside(string path, string root) { return path.StartsWith(root, StringComparison.OrdinalIgnoreCase); }
+    [ThreadStatic] static byte[] hashBuffer;
     public static string Hash(string path, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -41,12 +42,21 @@ public static class DqixPreparationFiles
         using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
         using (var sha = SHA256.Create())
         {
-            byte[] buffer = new byte[65536]; int count;
+            byte[] buffer = hashBuffer;
+            if (buffer == null) { buffer = new byte[65536]; hashBuffer = buffer; }
+            int count;
             while ((count = stream.Read(buffer, 0, buffer.Length)) != 0)
             { token.ThrowIfCancellationRequested(); sha.TransformBlock(buffer, 0, count, buffer, 0); }
             sha.TransformFinalBlock(buffer, 0, 0);
             return BitConverter.ToString(sha.Hash).Replace("-", "");
         }
+    }
+    static void Unwrap(AggregateException error)
+    {
+        OperationCanceledException cancelled = error.InnerException as OperationCanceledException;
+        if (cancelled != null) throw cancelled;
+        if (error.InnerException != null) throw error.InnerException;
+        throw error;
     }
     static IEnumerable<string> Walk(string directory, CancellationToken token)
     {
@@ -65,15 +75,30 @@ public static class DqixPreparationFiles
     {
         string data = Root(dataRoot), target = Root(directory);
         if (!Inside(target, data)) throw new IOException("Stage output escapes data workspace.");
-        var files = new List<ReceiptFile>();
+        var paths = new List<string>();
         foreach (string path in Walk(target, token))
         {
-            // Hash() checks the entire ancestor chain immediately before opening
-            // the file; avoid repeating that same walk here.
             string full = System.IO.Path.GetFullPath(path);
             if (!Inside(full, target)) throw new IOException("Stage output escapes target.");
-            files.Add(new ReceiptFile { Path = full.Substring(data.Length), SHA256 = Hash(full, token), Bytes = new FileInfo(full).Length });
+            paths.Add(full);
         }
+        // Every file still gets the full Hash() link check and SHA256; only the work
+        // now overlaps across files (a stage such as textures writes tens of thousands).
+        ReceiptFile[] computed = new ReceiptFile[paths.Count];
+        Action<int> hashOne = delegate(int i)
+        {
+            string full = paths[i];
+            computed[i] = new ReceiptFile { Path = full.Substring(data.Length), SHA256 = Hash(full, token), Bytes = new FileInfo(full).Length };
+        };
+        if (paths.Count >= 2)
+        {
+            var options = new System.Threading.Tasks.ParallelOptions();
+            options.MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount);
+            try { System.Threading.Tasks.Parallel.For(0, paths.Count, options, hashOne); }
+            catch (AggregateException error) { Unwrap(error); }
+        }
+        else if (paths.Count == 1) hashOne(0);
+        var files = new List<ReceiptFile>(computed);
         files.Sort(delegate(ReceiptFile a, ReceiptFile b) { return StringComparer.Ordinal.Compare(a.Path, b.Path); });
         return files.ToArray();
     }
@@ -83,15 +108,33 @@ public static class DqixPreparationFiles
         if (!Inside(target, data) || paths == null || hashes == null || paths.Length == 0 || paths.Length != hashes.Length)
             throw new IOException("Invalid stage output receipt.");
         var expected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string[] fullPaths = new string[paths.Length];
+        string[] preErrors = new string[paths.Length];
         for (int i = 0; i < paths.Length; i++)
         {
             token.ThrowIfCancellationRequested();
-            if (String.IsNullOrEmpty(paths[i]) || System.IO.Path.IsPathRooted(paths[i])) throw new IOException("Stage receipt must use relative paths.");
+            if (String.IsNullOrEmpty(paths[i]) || System.IO.Path.IsPathRooted(paths[i])) { preErrors[i] = "Stage receipt must use relative paths."; continue; }
             string full = System.IO.Path.GetFullPath(System.IO.Path.Combine(data, paths[i]));
-            if (!expected.Add(full)) throw new IOException("Duplicate stage output.");
-            if (!Inside(full, target) || !String.Equals(Hash(full, token), hashes[i], StringComparison.OrdinalIgnoreCase))
-                throw new IOException("Stage output changed; use -Force for a fresh build. Existing data is retained.");
+            if (!expected.Add(full)) { preErrors[i] = "Duplicate stage output."; continue; }
+            fullPaths[i] = full;
         }
+        string[] errors = new string[paths.Length];
+        Action<int> checkOne = delegate(int i)
+        {
+            if (preErrors[i] != null) { errors[i] = preErrors[i]; return; }
+            token.ThrowIfCancellationRequested();
+            if (!Inside(fullPaths[i], target) || !String.Equals(Hash(fullPaths[i], token), hashes[i], StringComparison.OrdinalIgnoreCase))
+                errors[i] = "Stage output changed; use -Force for a fresh build. Existing data is retained.";
+        };
+        if (paths.Length >= 2)
+        {
+            var options = new System.Threading.Tasks.ParallelOptions();
+            options.MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount);
+            try { System.Threading.Tasks.Parallel.For(0, paths.Length, options, checkOne); }
+            catch (AggregateException error) { Unwrap(error); }
+        }
+        else if (paths.Length == 1) checkOne(0);
+        for (int i = 0; i < errors.Length; i++) if (errors[i] != null) throw new IOException(errors[i]);
         int actual = 0;
         foreach (string path in Walk(target, token))
         {

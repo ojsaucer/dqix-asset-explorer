@@ -1903,6 +1903,7 @@ public sealed class DqixTextureViewer : Form
     private Button shellMode;
     private int shellRememberedTab = -1;
     private bool navigating, restoring;
+    private bool audioInventoryLoaded, playerPreviewEvidenceLoaded;
     // Guards the one-time derivation of the 3D-model image set so the error path unchecking the
     // option cannot re-enter the option's own CheckedChanged handler.
     private bool derivingModelAssets;
@@ -1977,6 +1978,58 @@ public sealed class DqixTextureViewer : Form
             LastNavigationTimings["includingLayout"] = clock.Elapsed.TotalMilliseconds;
         }
         }
+    }
+    private void EnsureAudioInventoryLoaded()
+    {
+        if (audioInventoryLoaded) return;
+        audioInventoryLoaded = true;
+        if (library.ModelOptions == null || String.IsNullOrEmpty(library.ModelOptions.Workspace)) return;
+        string soundRoot = Path.Combine(library.ModelOptions.Workspace, "UNPACKED", "data", "data", "sound");
+        AudioBrowser.LoadFromDirectory(soundRoot);
+    }
+    private void EnsurePlayerPreviewEvidenceLoaded()
+    {
+        if (playerPreviewEvidenceLoaded) return;
+        playerPreviewEvidenceLoaded = true;
+        if (library.ModelOptions == null || String.IsNullOrEmpty(library.ModelOptions.Workspace)) return;
+        List<string> previewRootList = new List<string>();
+        string previewCursor = library.ModelOptions.Workspace;
+        for (int depth = 0; !String.IsNullOrEmpty(previewCursor) && depth < 8; depth++)
+        {
+            string full = Path.GetFullPath(previewCursor).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (!previewRootList.Any(p => String.Equals(p, full, StringComparison.OrdinalIgnoreCase))) previewRootList.Add(full);
+            string parent = Path.GetDirectoryName(full);
+            if (String.IsNullOrEmpty(parent) || String.Equals(parent, full, StringComparison.OrdinalIgnoreCase)) break;
+            previewCursor = parent;
+        }
+        if (!String.IsNullOrEmpty(library.ModelOptions.CodeDirectory)) previewRootList.Add(Path.Combine(library.ModelOptions.CodeDirectory, "DQIX_DATA"));
+        string[] previewRoots = previewRootList.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        foreach (string previewRoot in previewRoots)
+        {
+            if (String.IsNullOrEmpty(previewRoot)) continue;
+            string inventoryPath = Path.Combine(previewRoot, "evidence", "index", "equipment-inventory-index.json");
+            if (File.Exists(inventoryPath) && PlayerPreviewBrowser.TryLoadIndex(inventoryPath)) break;
+        }
+        string[] meshManifests = previewRoots.SelectMany(delegate(string previewRoot) { return String.IsNullOrEmpty(previewRoot) ? new string[0] : new[] {
+            Path.Combine(previewRoot, "evidence", "player-model-samples-full-v2", "manifest.json"),
+            Path.Combine(previewRoot, "evidence", "player-model-samples-full-pd-v2", "manifest.json"),
+            Path.Combine(previewRoot, "evidence", "player-preview-samples", "manifest.json"),
+            Path.Combine(previewRoot, "evidence", "player-model-samples", "manifest.json"),
+            Path.Combine(previewRoot, "evidence", "player-model-samples-full", "manifest.json"),
+            Path.Combine(previewRoot, "evidence", "player-model-samples-full-pd", "manifest.json")
+        }; }).ToArray();
+        bool meshManifestLoaded = false;
+        DqixExplicitMeshProvider explicitProvider = new DqixExplicitMeshProvider();
+        foreach (string meshManifest in meshManifests) if (File.Exists(meshManifest))
+        {
+            try
+            {
+                DqixExplicitMeshManifest.LoadInto(meshManifest, explicitProvider);
+                meshManifestLoaded = true;
+            }
+            catch (Exception) { PlayerPreviewBrowser.SetMeshProvider(null); }
+        }
+        if (meshManifestLoaded) PlayerPreviewBrowser.SetMeshProvider(explicitProvider);
     }
     private static void SuspendTree(Control control, List<Control> layouts)
     {
@@ -2099,6 +2152,7 @@ public sealed class DqixTextureViewer : Form
             }
             else if (index == 6)
             {
+                EnsureAudioInventoryLoaded();
                 inspectorTabs.SelectedTab = inspectorTabs.TabPages["AudioTab"];
                 RefreshAudioNativeGuard();
                 status.Text = "Audio: native export writes stored bytes; PCM WAV playback is bounded.";
@@ -2106,6 +2160,7 @@ public sealed class DqixTextureViewer : Form
             }
             else if (index == 7)
             {
+                EnsurePlayerPreviewEvidenceLoaded();
                 inspectorTabs.SelectedTab = inspectorTabs.TabPages["PlayerPreviewTab"];
                 status.Text = "Player Preview: select a controlled 3D-compatible sample.";
                 PlayerPreviewBrowser.Focus();
@@ -6761,11 +6816,7 @@ public sealed class DqixTextureViewer : Form
         TabPage audioTab = new TabPage("Audio") { Name = "AudioTab" };
         AudioBrowser = new DqixAudioBrowser();
         audioTab.Controls.Add(AudioBrowser);
-        if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
-        {
-            string soundRoot = Path.Combine(library.ModelOptions.Workspace, "UNPACKED", "data", "data", "sound");
-            AudioBrowser.LoadFromDirectory(soundRoot);
-        }
+        audioTab.Enter += delegate { EnsureAudioInventoryLoaded(); };
         ConnectAudioNativeGuard();
         tabs.TabPages.Add(audioTab);
         TabPage animationsTab = new TabPage("Animations") { Name = "AnimationsTab" };
@@ -6854,48 +6905,6 @@ public sealed class DqixTextureViewer : Form
         TabPage playerPreviewTab = new TabPage("Player Preview") { Name = "PlayerPreviewTab" };
         PlayerPreviewBrowser = new DqixPlayerPreviewBrowser();
         playerPreviewTab.Controls.Add(PlayerPreviewBrowser);
-        if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
-        {
-            List<string> previewRootList = new List<string>();
-            string previewCursor = library.ModelOptions.Workspace;
-            for (int depth = 0; !String.IsNullOrEmpty(previewCursor) && depth < 8; depth++)
-            {
-                string full = Path.GetFullPath(previewCursor).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                if (!previewRootList.Any(p => String.Equals(p, full, StringComparison.OrdinalIgnoreCase))) previewRootList.Add(full);
-                string parent = Path.GetDirectoryName(full);
-                if (String.IsNullOrEmpty(parent) || String.Equals(parent, full, StringComparison.OrdinalIgnoreCase)) break;
-                previewCursor = parent;
-            }
-            if (!String.IsNullOrEmpty(library.ModelOptions.CodeDirectory)) previewRootList.Add(Path.Combine(library.ModelOptions.CodeDirectory, "DQIX_DATA"));
-            string[] previewRoots = previewRootList.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            foreach (string previewRoot in previewRoots)
-            {
-                if (String.IsNullOrEmpty(previewRoot)) continue;
-                string inventoryPath = Path.Combine(previewRoot, "evidence", "index", "equipment-inventory-index.json");
-                if (File.Exists(inventoryPath) && PlayerPreviewBrowser.TryLoadIndex(inventoryPath)) { playerPreviewIndexLoaded = true; break; }
-            }
-            string[] meshManifests = previewRoots.SelectMany(delegate(string previewRoot) { return String.IsNullOrEmpty(previewRoot) ? new string[0] : new[] {
-                Path.Combine(previewRoot, "evidence", "player-model-samples-full-v2", "manifest.json"),
-                Path.Combine(previewRoot, "evidence", "player-model-samples-full-pd-v2", "manifest.json"),
-                Path.Combine(previewRoot, "evidence", "player-preview-samples", "manifest.json"),
-                Path.Combine(previewRoot, "evidence", "player-model-samples", "manifest.json"),
-                Path.Combine(previewRoot, "evidence", "player-model-samples-full", "manifest.json"),
-                Path.Combine(previewRoot, "evidence", "player-model-samples-full-pd", "manifest.json")
-            }; }).ToArray();
-            playerPreviewIndexLoaded = false;
-            bool meshManifestLoaded = false;
-            DqixExplicitMeshProvider explicitProvider = new DqixExplicitMeshProvider();
-            foreach (string meshManifest in meshManifests) if (File.Exists(meshManifest))
-            {
-                try
-                {
-                    DqixExplicitMeshManifest.LoadInto(meshManifest, explicitProvider);
-                    meshManifestLoaded = true;
-                }
-                catch (Exception) { PlayerPreviewBrowser.SetMeshProvider(null); }
-            }
-            if (meshManifestLoaded) PlayerPreviewBrowser.SetMeshProvider(explicitProvider);
-        }
         // An empty Player Preview list has a reason too. The browser loads only a controlled, hash-bound
         // inventory index, and this workspace has none, so the panel says so instead of showing a blank
         // list. The note is display-only and names nothing that could be mistaken for game data.
@@ -6921,6 +6930,7 @@ public sealed class DqixTextureViewer : Form
         {
             try
             {
+                EnsurePlayerPreviewEvidenceLoaded();
                 EnsureModels();
                 if (ModelBrowser != null) ModelBrowser.Activate(null);
             }
@@ -11301,14 +11311,17 @@ public static class DqixContainerReader
         fingerprint = "";
         try
         {
-            DirectoryInfo directory = new DirectoryInfo(root);
             ulong combined = 0;
             int count = 0;
-            foreach (FileInfo file in directory.EnumerateFiles("*", SearchOption.AllDirectories))
+            // Enumerate strings first; FileInfo (length/time) is only made for the files whose
+            // extension can be a container. The old directory.EnumerateFiles built a FileInfo and
+            // a normalized string for all 77,000 unpacked files on every start.
+            foreach (string fullName in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
             {
+                if (fullName.IndexOf("\\.svn\\", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                if (!IsContainerCandidateExtension(fullName)) continue;
+                FileInfo file = new FileInfo(fullName);
                 string normalized = file.FullName.Replace('\\', '/');
-                if (normalized.IndexOf("/.svn/", StringComparison.OrdinalIgnoreCase) >= 0) continue;
-                if (!IsContainerCandidateExtension(file.FullName)) continue;
                 candidates.Add(file);
                 string key = normalized.ToLowerInvariant() + "|"
                     + file.Length.ToString(CultureInfo.InvariantCulture) + "|"

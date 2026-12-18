@@ -90,69 +90,80 @@ namespace Dqix.Preparation
 
         public static Receipt Read(string path)
         {
-            Dictionary<string, object> root = new DqixJsonSerializer().DeserializeObject(File.ReadAllText(path), MaxRecordLength) as Dictionary<string, object>;
-            if (root == null) throw new InvalidDataException("Stage receipt is not a JSON object: " + path);
-            Receipt receipt = new Receipt
+            FileInfo info = new FileInfo(path);
+            if (info.Length > MaxRecordLength) throw new InvalidDataException("Stage receipt exceeds bound: " + path);
+            // Read the receipt through JsonDocument instead of materializing every Files row as a
+            // dictionary: the textures receipt lists tens of thousands of rows and was rebuilt into
+            // millions of temporary objects on each warm reuse check.
+            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (JsonDocument document = JsonDocument.Parse(stream))
             {
-                Stage = Text(root, "Stage"),
-                Directory = Text(root, "Directory"),
-                RomSHA256 = Text(root, "RomSHA256"),
-                PreparationVersion = Text(root, "PreparationVersion"),
-                Fingerprint = Text(root, "Fingerprint"),
-                ApplicationFingerprint = Text(root, "ApplicationFingerprint"),
-                StageKey = Text(root, "StageKey"),
-                Mode = Text(root, "Mode"),
-                ReusedFrom = Text(root, "ReusedFrom"),
-                Metric = Text(root, "Metric"),
-                ActionMilliseconds = Number(root, "ActionMilliseconds"),
-                TotalMilliseconds = Number(root, "TotalMilliseconds"),
-                InventorySHA256 = Text(root, "InventorySHA256"),
-                InventorySchemaVersion = (int)Number(root, "InventorySchemaVersion"),
-                InventoryEntryCount = (int)Number(root, "InventoryEntryCount"),
-                InventoryGenerationMilliseconds = Number(root, "InventoryGenerationMilliseconds"),
-                InventorySummaryPath = Text(root, "InventorySummaryPath"),
-                InventorySummarySHA256 = Text(root, "InventorySummarySHA256")
-            };
-            object upstream;
-            if (root.TryGetValue("UpstreamKeys", out upstream))
-            {
-                Dictionary<string, object> map = upstream as Dictionary<string, object>;
-                if (map != null) foreach (KeyValuePair<string, object> pair in map) receipt.UpstreamKeys[pair.Key] = Convert.ToString(pair.Value, CultureInfo.InvariantCulture);
-            }
-            object dependencies;
-            if (root.TryGetValue("Dependencies", out dependencies))
-            {
-                foreach (object item in AsList(dependencies))
+                JsonElement root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Stage receipt is not a JSON object: " + path);
+                Receipt receipt = new Receipt
                 {
-                    Dictionary<string, object> entry = item as Dictionary<string, object>;
-                    if (entry == null) continue;
-                    receipt.Dependencies.Add(new KeyValuePair<string, string>(Text(entry, "Path"), Text(entry, "SHA256")));
-                }
-            }
-            object files;
-            if (root.TryGetValue("Files", out files))
-            {
-                foreach (object item in AsList(files))
+                    Stage = JText(root, "Stage"),
+                    Directory = JText(root, "Directory"),
+                    RomSHA256 = JText(root, "RomSHA256"),
+                    PreparationVersion = JText(root, "PreparationVersion"),
+                    Fingerprint = JText(root, "Fingerprint"),
+                    ApplicationFingerprint = JText(root, "ApplicationFingerprint"),
+                    StageKey = JText(root, "StageKey"),
+                    Mode = JText(root, "Mode"),
+                    ReusedFrom = JText(root, "ReusedFrom"),
+                    Metric = JText(root, "Metric"),
+                    ActionMilliseconds = JNumber(root, "ActionMilliseconds"),
+                    TotalMilliseconds = JNumber(root, "TotalMilliseconds"),
+                    InventorySHA256 = JText(root, "InventorySHA256"),
+                    InventorySchemaVersion = (int)JNumber(root, "InventorySchemaVersion"),
+                    InventoryEntryCount = (int)JNumber(root, "InventoryEntryCount"),
+                    InventoryGenerationMilliseconds = JNumber(root, "InventoryGenerationMilliseconds"),
+                    InventorySummaryPath = JText(root, "InventorySummaryPath"),
+                    InventorySummarySHA256 = JText(root, "InventorySummarySHA256")
+                };
+                foreach (JsonProperty property in root.EnumerateObject())
                 {
-                    Dictionary<string, object> entry = item as Dictionary<string, object>;
-                    if (entry == null) continue;
-                    receipt.Files.Add(new DqixPreparationFiles.ReceiptFile
+                    if (property.NameEquals("UpstreamKeys") && property.Value.ValueKind == JsonValueKind.Object)
                     {
-                        Path = Text(entry, "Path"),
-                        SHA256 = Text(entry, "SHA256"),
-                        Bytes = (long)Number(entry, "Bytes")
-                    });
+                        foreach (JsonProperty pair in property.Value.EnumerateObject())
+                            receipt.UpstreamKeys[pair.Name] = JTextValue(pair.Value);
+                    }
+                    else if (property.NameEquals("Dependencies") && property.Value.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (JsonElement item in property.Value.EnumerateArray())
+                        {
+                            if (item.ValueKind != JsonValueKind.Object) continue;
+                            receipt.Dependencies.Add(new KeyValuePair<string, string>(JText(item, "Path"), JText(item, "SHA256")));
+                        }
+                    }
+                    else if (property.NameEquals("Files") && property.Value.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (JsonElement item in property.Value.EnumerateArray())
+                        {
+                            if (item.ValueKind != JsonValueKind.Object) continue;
+                            receipt.Files.Add(new DqixPreparationFiles.ReceiptFile
+                            {
+                                Path = JText(item, "Path"),
+                                SHA256 = JText(item, "SHA256"),
+                                Bytes = (long)JNumber(item, "Bytes")
+                            });
+                        }
+                    }
                 }
+                return receipt;
             }
-            return receipt;
         }
 
         /// <summary>Writes the receipt for a stage that just ran, hashing every file it produced.</summary>
         public static Receipt Write(string buildDirectory, PreparationIdentity identity, StageDefinition stage, string mode, double actionMilliseconds, double totalMilliseconds, string reusedFrom, CancellationToken token, InventoryFields inventory = null)
         {
             string directory = Path.Combine(buildDirectory, stage.Directory);
+            System.Diagnostics.Stopwatch captureClock = System.Diagnostics.Stopwatch.StartNew();
             DqixPreparationFiles.ReceiptFile[] files = DqixPreparationFiles.Capture(directory, buildDirectory, token);
+            captureClock.Stop();
             if (files == null || files.Length == 0) throw new InvalidDataException("Stage produced no files: " + stage.Name);
+            // The stage total includes writing and hashing every output file into this receipt.
+            totalMilliseconds += captureClock.Elapsed.TotalMilliseconds;
 
             Receipt receipt = new Receipt
             {
@@ -202,73 +213,141 @@ namespace Dqix.Preparation
             if (receipt == null) return "no record";
             if (receipt.Files.Count == 0) return "record lists no files";
             string root = Path.GetFullPath(buildDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            foreach (DqixPreparationFiles.ReceiptFile file in receipt.Files)
+            string[] problems = new string[receipt.Files.Count];
+            Action<int> checkOne = delegate(int i)
             {
+                DqixPreparationFiles.ReceiptFile file = receipt.Files[i];
                 token.ThrowIfCancellationRequested();
-                if (String.IsNullOrEmpty(file.Path) || String.IsNullOrEmpty(file.SHA256)) return "record entry has no path or hash";
+                if (String.IsNullOrEmpty(file.Path) || String.IsNullOrEmpty(file.SHA256)) { problems[i] = "record entry has no path or hash"; return; }
                 // A recorded path starts at the build folder, as the script writes it.
                 string full = Path.GetFullPath(root + file.Path.TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-                if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return "record entry leaves the build: " + file.Path;
-                if (!File.Exists(full)) return "missing " + file.Path;
-                if (file.Bytes > 0 && new FileInfo(full).Length != file.Bytes) return "size changed " + file.Path;
+                if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase)) { problems[i] = "record entry leaves the build: " + file.Path; return; }
+                if (!File.Exists(full)) { problems[i] = "missing " + file.Path; return; }
+                if (file.Bytes > 0 && new FileInfo(full).Length != file.Bytes) { problems[i] = "size changed " + file.Path; return; }
                 string hash = DqixPreparationFiles.Hash(full, token);
-                if (!String.Equals(hash, file.SHA256, StringComparison.OrdinalIgnoreCase)) return "hash changed " + file.Path;
+                if (!String.Equals(hash, file.SHA256, StringComparison.OrdinalIgnoreCase)) problems[i] = "hash changed " + file.Path;
+            };
+            if (receipt.Files.Count >= 2)
+            {
+                var options = new System.Threading.Tasks.ParallelOptions();
+                options.MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount);
+                try { System.Threading.Tasks.Parallel.For(0, receipt.Files.Count, options, checkOne); }
+                catch (AggregateException error)
+                {
+                    OperationCanceledException cancelled = error.InnerException as OperationCanceledException;
+                    if (cancelled != null) throw cancelled;
+                    if (error.InnerException != null) throw error.InnerException;
+                    throw;
+                }
             }
+            else if (receipt.Files.Count == 1) checkOne(0);
+            for (int i = 0; i < problems.Length; i++) if (problems[i] != null) return problems[i];
             return null;
         }
 
         public static void Save(string buildDirectory, Receipt receipt)
         {
-            Dictionary<string, object> root = new Dictionary<string, object>(StringComparer.Ordinal);
-            root["SchemaVersion"] = SchemaVersion;
-            root["Stage"] = receipt.Stage;
-            root["Directory"] = receipt.Directory;
-            root["RomSHA256"] = receipt.RomSHA256;
-            root["PreparationVersion"] = receipt.PreparationVersion ?? "";
-            root["Fingerprint"] = receipt.Fingerprint;
-            root["ApplicationFingerprint"] = receipt.ApplicationFingerprint;
-            root["CacheSchemaVersion"] = CacheSchemaVersion;
-            root["StageKey"] = receipt.StageKey;
-            Dictionary<string, object> upstream = new Dictionary<string, object>(StringComparer.Ordinal);
-            foreach (KeyValuePair<string, string> pair in receipt.UpstreamKeys) upstream[pair.Key] = pair.Value;
-            root["UpstreamKeys"] = upstream;
-            List<object> dependencies = new List<object>();
-            foreach (KeyValuePair<string, string> pair in receipt.Dependencies)
+            // Stream the record with Utf8JsonWriter: a textures receipt lists 77,000 files and the
+            // former List<object>/Dictionary tree cost hundreds of MB and seconds before writing.
+            string json;
+            using (MemoryStream stream = new MemoryStream())
             {
-                Dictionary<string, object> entry = new Dictionary<string, object>(StringComparer.Ordinal);
-                entry["Path"] = pair.Key;
-                entry["SHA256"] = pair.Value;
-                dependencies.Add(entry);
+                using (Utf8JsonWriter writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
+                {
+                    writer.WriteStartObject();
+                    writer.WriteNumber("SchemaVersion", SchemaVersion);
+                    WriteStringOrNull(writer, "Stage", receipt.Stage);
+                    WriteStringOrNull(writer, "Directory", receipt.Directory);
+                    WriteStringOrNull(writer, "RomSHA256", receipt.RomSHA256);
+                    writer.WriteString("PreparationVersion", receipt.PreparationVersion ?? "");
+                    WriteStringOrNull(writer, "Fingerprint", receipt.Fingerprint);
+                    WriteStringOrNull(writer, "ApplicationFingerprint", receipt.ApplicationFingerprint);
+                    writer.WriteNumber("CacheSchemaVersion", CacheSchemaVersion);
+                    WriteStringOrNull(writer, "StageKey", receipt.StageKey);
+                    writer.WriteStartObject("UpstreamKeys");
+                    foreach (KeyValuePair<string, string> pair in receipt.UpstreamKeys) WriteStringOrNull(writer, pair.Key, pair.Value);
+                    writer.WriteEndObject();
+                    writer.WriteStartArray("Dependencies");
+                    foreach (KeyValuePair<string, string> pair in receipt.Dependencies)
+                    {
+                        writer.WriteStartObject();
+                        WriteStringOrNull(writer, "Path", pair.Key);
+                        WriteStringOrNull(writer, "SHA256", pair.Value);
+                        writer.WriteEndObject();
+                    }
+                    writer.WriteEndArray();
+                    WriteStringOrNull(writer, "Mode", receipt.Mode);
+                    WriteStringOrNull(writer, "ReusedFrom", receipt.ReusedFrom);
+                    writer.WriteString("Metric", String.IsNullOrEmpty(receipt.Metric) ? MetricName(receipt.Stage) : receipt.Metric);
+                    writer.WriteNumber("ActionMilliseconds", receipt.ActionMilliseconds);
+                    writer.WriteNumber("TotalMilliseconds", receipt.TotalMilliseconds);
+                    if (!String.IsNullOrEmpty(receipt.InventorySHA256))
+                    {
+                        writer.WriteString("InventorySHA256", receipt.InventorySHA256);
+                        writer.WriteNumber("InventorySchemaVersion", receipt.InventorySchemaVersion);
+                        writer.WriteNumber("InventoryEntryCount", receipt.InventoryEntryCount);
+                        writer.WriteNumber("InventoryGenerationMilliseconds", receipt.InventoryGenerationMilliseconds);
+                        writer.WriteString("InventorySummaryPath", receipt.InventorySummaryPath ?? "");
+                        writer.WriteString("InventorySummarySHA256", receipt.InventorySummarySHA256 ?? "");
+                    }
+                    writer.WriteStartArray("Files");
+                    foreach (DqixPreparationFiles.ReceiptFile file in receipt.Files)
+                    {
+                        writer.WriteStartObject();
+                        WriteStringOrNull(writer, "Path", file.Path);
+                        WriteStringOrNull(writer, "SHA256", file.SHA256);
+                        writer.WriteNumber("Bytes", file.Bytes);
+                        writer.WriteEndObject();
+                    }
+                    writer.WriteEndArray();
+                    writer.WriteEndObject();
+                    writer.Flush();
+                }
+                json = System.Text.Encoding.UTF8.GetString(stream.ToArray());
             }
-            root["Dependencies"] = dependencies;
-            root["Mode"] = receipt.Mode;
-            root["ReusedFrom"] = receipt.ReusedFrom;
-            root["Metric"] = String.IsNullOrEmpty(receipt.Metric) ? MetricName(receipt.Stage) : receipt.Metric;
-            root["ActionMilliseconds"] = receipt.ActionMilliseconds;
-            root["TotalMilliseconds"] = receipt.TotalMilliseconds;
-            if (!String.IsNullOrEmpty(receipt.InventorySHA256))
-            {
-                root["InventorySHA256"] = receipt.InventorySHA256;
-                root["InventorySchemaVersion"] = receipt.InventorySchemaVersion;
-                root["InventoryEntryCount"] = receipt.InventoryEntryCount;
-                root["InventoryGenerationMilliseconds"] = receipt.InventoryGenerationMilliseconds;
-                root["InventorySummaryPath"] = receipt.InventorySummaryPath ?? "";
-                root["InventorySummarySHA256"] = receipt.InventorySummarySHA256 ?? "";
-            }
-            List<object> files = new List<object>();
-            foreach (DqixPreparationFiles.ReceiptFile file in receipt.Files)
-            {
-                Dictionary<string, object> entry = new Dictionary<string, object>(StringComparer.Ordinal);
-                entry["Path"] = file.Path;
-                entry["SHA256"] = file.SHA256;
-                entry["Bytes"] = file.Bytes;
-                files.Add(entry);
-            }
-            root["Files"] = files;
-            string json = JsonSerializer.Serialize(root, new JsonSerializerOptions { WriteIndented = true, MaxDepth = 8 });
             // One step: a reader sees the previous record or this one, never a half-written file. The
             // record is written after the stage's output is complete, so it is the commit point.
             AtomicFile.Write(PathFor(buildDirectory, receipt.Stage), json);
+        }
+
+        static void WriteStringOrNull(Utf8JsonWriter writer, string name, string value)
+        {
+            if (value == null) writer.WriteNull(name); else writer.WriteString(name, value);
+        }
+
+        static string JText(JsonElement row, string name)
+        {
+            JsonElement value;
+            return row.TryGetProperty(name, out value) ? JTextValue(value) : null;
+        }
+
+        static string JTextValue(JsonElement value)
+        {
+            switch (value.ValueKind)
+            {
+                case JsonValueKind.String: return value.GetString();
+                case JsonValueKind.Null: case JsonValueKind.Undefined: return null;
+                case JsonValueKind.True: return "True";
+                case JsonValueKind.False: return "False";
+                default: return value.GetRawText();
+            }
+        }
+
+        static double JNumber(JsonElement row, string name)
+        {
+            JsonElement value;
+            if (!row.TryGetProperty(name, out value)) return 0;
+            if (value.ValueKind == JsonValueKind.Number)
+            {
+                double number;
+                return value.TryGetDouble(out number) ? number : 0;
+            }
+            if (value.ValueKind == JsonValueKind.String)
+            {
+                double number;
+                return Double.TryParse(value.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out number) ? number : 0;
+            }
+            return 0;
         }
 
         static string Text(Dictionary<string, object> row, string name)

@@ -70,11 +70,18 @@ namespace Dqix.Preparation
             List<Rule> rules = ReadRules(Dqix.Working.DqixBundledSources.ContractFile(sourceRoot, "dqix-context-rules.json"));
             Dictionary<string, Approval> approvals = ReadApprovals(Dqix.Working.DqixBundledSources.ContractFile(sourceRoot, "dqix-language-evidence.json"));
             Dictionary<string, string> hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            object hashGate = new object();
 
-            List<string[]> outputRows = new List<string[]>();
-            for (int i = 1; i < rows.Count; i++)
+            string[][] outputRows = new string[rows.Count - 1][];
+            Exception[] rowFailures = new Exception[rows.Count - 1];
+            System.Threading.Tasks.ParallelOptions parallelOptions = new System.Threading.Tasks.ParallelOptions();
+            parallelOptions.MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount);
+            parallelOptions.CancellationToken = token;
+            System.Threading.Tasks.Parallel.For(1, rows.Count, parallelOptions, delegate(int i)
             {
                 token.ThrowIfCancellationRequested();
+                try
+                {
                 string[] row = rows[i];
                 string source = Cell(row, sourceColumn), category = Cell(row, categoryColumn);
                 Context context = Classify(source, category);
@@ -110,10 +117,11 @@ namespace Dqix.Preparation
                         throw new InvalidDataException("Neutral-language evidence conflicts with an explicit language marker.");
                     string path = Cell(row, sourcePathColumn);
                     string hash;
-                    if (!hashes.TryGetValue(path, out hash))
+                    lock (hashGate) hashes.TryGetValue(path, out hash);
+                    if (hash == null)
                     {
                         hash = DqixPreparationFiles.Hash(path, token);
-                        hashes[path] = hash;
+                        lock (hashGate) { if (!hashes.ContainsKey(path)) hashes[path] = hash; }
                     }
                     if (!String.Equals(hash, approval.SourceSHA256, StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException("Reviewed neutral-language source bytes changed: " + source);
@@ -122,8 +130,11 @@ namespace Dqix.Preparation
                 }
                 Set(row, categoryColumn, context.Category);
                 Set(row, languageColumn, language);
-                outputRows.Add(Append(row, new string[] { context.Evidence, context.Confidence, context.Subcategory, languageEvidence }));
-            }
+                outputRows[i - 1] = Append(row, new string[] { context.Evidence, context.Confidence, context.Subcategory, languageEvidence });
+                }
+                catch (Exception failure) { rowFailures[i - 1] = failure; }
+            });
+            for (int i = 0; i < rowFailures.Length; i++) if (rowFailures[i] != null) throw rowFailures[i];
 
             // Existing 2D failures reach review unless a recovered sprite part already covers them.
             List<string[]> failed = CandidateStage.ReadCsv(Path.Combine(workspace, "TEXTURE_2D\\files.csv"));
@@ -141,7 +152,7 @@ namespace Dqix.Preparation
                 reviews.Add(new string[] { Cell(failed[i], failedIndex, "Source"), Cell(failed[i], failedIndex, "Path"),
                     "TEXTURE_2D:" + Cell(failed[i], failedIndex, "Id"), "Deferred existing 2D source failure: " + Cell(failed[i], failedIndex, "Detail") });
             }
-            if (outputRows.Count == 0) throw new InvalidDataException("No candidates to classify.");
+            if (outputRows.Length == 0) throw new InvalidDataException("No candidates to classify.");
 
             Directory.CreateDirectory(output);
             string[] columns = new string[rows[0].Length + 4];
@@ -150,13 +161,14 @@ namespace Dqix.Preparation
             columns[rows[0].Length + 1] = "ClassificationConfidence";
             columns[rows[0].Length + 2] = "Subcategory";
             columns[rows[0].Length + 3] = "LanguageEvidence";
-            WriteCsv(Path.Combine(output, "candidates.csv"), columns, outputRows);
+            List<string[]> outputRowsList = new List<string[]>(outputRows);
+            WriteCsv(Path.Combine(output, "candidates.csv"), columns, outputRowsList);
             WriteCsv(Path.Combine(output, "review.csv"), reviews[0], reviews.GetRange(1, reviews.Count - 1));
-            WriteSummary(Path.Combine(output, "summary.json"), outputRows.Count, reviews.Count - 1, carried, failedRows - carried, inputRoot, outputRows, index);
-            log("DQIX context: " + Text(outputRows.Count) + " rows, " + Text(reviews.Count - 1) + " review; " + output);
+            WriteSummary(Path.Combine(output, "summary.json"), outputRows.Length, reviews.Count - 1, carried, failedRows - carried, inputRoot, outputRowsList, index);
+            log("DQIX context: " + Text(outputRows.Length) + " rows, " + Text(reviews.Count - 1) + " review; " + output);
             return new Summary
             {
-                CandidateOccurrences = outputRows.Count,
+                CandidateOccurrences = outputRows.Length,
                 ReviewItems = reviews.Count - 1,
                 FailuresCarried = carried,
                 FailuresSuperseded = failedRows - carried,

@@ -163,11 +163,27 @@ namespace Dqix.Preparation
 
             log("DQIX 2D: processing " + context.Queue.Count.ToString(CultureInfo.InvariantCulture) + " queued inputs");
             int processed = 0;
+            System.Threading.Tasks.ParallelOptions parallelOptions = new System.Threading.Tasks.ParallelOptions();
+            parallelOptions.MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount);
             while (context.Queue.Count > 0)
             {
                 token.ThrowIfCancellationRequested();
-                Record record = context.Queue.Dequeue();
-                try { Process(context, record, log); }
+                // Read magic/bytes for the next few queue entries in parallel; processing and
+                // record creation stay in queue order so ids, files and issues are unchanged.
+                int take = Math.Min(32, context.Queue.Count);
+                Record[] batch = new Record[take];
+                Prepared2D[] preparedRecords = new Prepared2D[take];
+                for (int b = 0; b < take; b++) batch[b] = context.Queue.Dequeue();
+                System.Threading.Tasks.Parallel.For(0, take, parallelOptions, delegate(int b)
+                {
+                    token.ThrowIfCancellationRequested();
+                    preparedRecords[b] = Prepare2D(context, batch[b]);
+                });
+                for (int b = 0; b < take; b++)
+                {
+                token.ThrowIfCancellationRequested();
+                Record record = batch[b];
+                try { Process(context, record, preparedRecords[b], log); }
                 catch (Exception exception) { Issue(context, record, "failed", exception.Message); }
                 finally
                 {
@@ -177,6 +193,7 @@ namespace Dqix.Preparation
                             context.Queue.Count.ToString(CultureInfo.InvariantCulture) + " queued, " +
                             context.Images.Count.ToString(CultureInfo.InvariantCulture) + " PNGs, " +
                             context.Issues.Count.ToString(CultureInfo.InvariantCulture) + " issues");
+                }
                 }
             }
 
@@ -230,31 +247,67 @@ namespace Dqix.Preparation
             return summary;
         }
 
-        static void Process(Context context, Record record, Action<string> log)
+        sealed class Prepared2D
         {
+            public bool Svn, SkippedUpstream, Supported;
+            public string Magic;
+            public byte[] Bytes;
+            public Exception MagicError, BytesError;
+        }
+
+        static Prepared2D Prepare2D(Context context, Record record)
+        {
+            Prepared2D prepared = new Prepared2D();
             string formatName = FormatName(record.Member);
             string extension = Path.GetExtension(formatName).ToLowerInvariant();
             string metadataPaths = String.Join("|", new string[] { record.Path, record.Source, record.Member }).Replace('/', '\\');
             if (System.Text.RegularExpressions.Regex.IsMatch(metadataPaths, @"(?:^|[\\:|])\.svn\\prop-base(?:\\|$)"))
             {
+                prepared.Svn = true;
+                return prepared;
+            }
+            bool known2D = Array.IndexOf(Known2DExtensions, extension) >= 0 || Array.IndexOf(Known2DSignatures, record.Signature) >= 0;
+            if (!known2D && Array.IndexOf(SkippedUpstreamStatuses, record.UpstreamStatus) >= 0)
+            {
+                prepared.SkippedUpstream = true;
+                return prepared;
+            }
+            try { prepared.Magic = ReadMagic(record.Path); }
+            catch (Exception failure) { prepared.MagicError = failure; return prepared; }
+            prepared.Supported = extension == ".spr" ||
+                (extension == ".pac" && prepared.Magic != "NARC") ||
+                Array.IndexOf(Known2DSignatures, prepared.Magic) >= 0;
+            if (prepared.Supported)
+            {
+                try { prepared.Bytes = ReadBytes(record.Path, context.MaxInputBytes); }
+                catch (Exception failure) { prepared.BytesError = failure; }
+            }
+            return prepared;
+        }
+
+        static void Process(Context context, Record record, Prepared2D prepared, Action<string> log)
+        {
+            string formatName = FormatName(record.Member);
+            string extension = Path.GetExtension(formatName).ToLowerInvariant();
+            if (prepared.Svn)
+            {
                 record.Kind = "SVN-metadata";
                 Issue(context, record, "skipped-metadata", "No payload read: .svn\\prop-base stores Subversion property metadata, not the graphics named by its .svn-base filename.");
                 return;
             }
-            bool known2D = Array.IndexOf(Known2DExtensions, extension) >= 0 || Array.IndexOf(Known2DSignatures, record.Signature) >= 0;
-            if (!known2D && Array.IndexOf(SkippedUpstreamStatuses, record.UpstreamStatus) >= 0)
+            if (prepared.SkippedUpstream)
             {
                 record.Kind = extension;
                 Issue(context, record, "skipped-upstream", "No payload read: upstream status '" + record.UpstreamStatus +
                     "' identifies an already handled archive or Nitro input outside this pass; retained as inventory, not claimed rendered.");
                 return;
             }
-            string magic = ReadMagic(record.Path);
+            if (prepared.MagicError != null) throw prepared.MagicError;
+            string magic = prepared.Magic;
             record.Signature = magic;
-            bool supported = extension == ".spr" ||
-                (extension == ".pac" && magic != "NARC") ||
-                Array.IndexOf(Known2DSignatures, magic) >= 0;
-            byte[] bytes = supported ? ReadBytes(record.Path, context.MaxInputBytes) : null;
+            if (!prepared.Supported) { }
+            else if (prepared.BytesError != null) throw prepared.BytesError;
+            byte[] bytes = prepared.Supported ? prepared.Bytes : null;
 
             if (extension == ".spr")
             {

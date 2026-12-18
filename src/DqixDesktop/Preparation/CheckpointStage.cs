@@ -100,11 +100,17 @@ namespace Dqix.Preparation
             string output = AssertFreshOutput(outputDirectory, manifests);
 
             Dictionary<string, string> inputs = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (string name in new string[] { "assets.csv", "occurrences.csv", "candidates.csv", "review.csv", "summary.json", "obg-sources.csv" })
+            string[] inputNames = new string[] { "assets.csv", "occurrences.csv", "candidates.csv", "review.csv", "summary.json", "obg-sources.csv" };
+            string[] inputPaths = new string[inputNames.Length];
+            string[] inputHashes = new string[inputNames.Length];
+            for (int n = 0; n < inputNames.Length; n++)
             {
-                string path = Path.Combine(manifests, name);
-                if (File.Exists(path)) inputs[name] = DqixPreparationFiles.Hash(path, token);
+                string path = Path.Combine(manifests, inputNames[n]);
+                if (File.Exists(path)) inputPaths[n] = path;
             }
+            HashPaths(inputPaths, inputHashes, token);
+            for (int n = 0; n < inputNames.Length; n++)
+                if (inputPaths[n] != null) inputs[inputNames[n]] = inputHashes[n];
             foreach (string required in RequiredManifests)
                 if (!inputs.ContainsKey(required)) throw new InvalidDataException("Required catalog manifest missing: " + required);
 
@@ -114,19 +120,31 @@ namespace Dqix.Preparation
             if (File.Exists(mapIndex)) AssertMapIndex(mapIndex, source, token);
 
             List<KeyValuePair<string, string>> manifestList = new List<KeyValuePair<string, string>>();
-            foreach (string name in ManifestOrder)
+            string[] manifestPaths = new string[ManifestOrder.Length];
+            string[] manifestHashes = new string[ManifestOrder.Length];
+            bool[] manifestPresent = new bool[ManifestOrder.Length];
+            for (int m = 0; m < ManifestOrder.Length; m++)
             {
+                string name = ManifestOrder[m];
+                if (!inputs.ContainsKey(name)) continue;
                 string path = Path.Combine(manifests, name);
+                // The captured set is frozen. A manifest that disappears after capture must fail
+                // closed instead of being silently omitted from the checkpoint.
+                if (!File.Exists(path)) throw new InvalidDataException("Manifest disappeared during validation: " + name);
+                manifestPresent[m] = true;
+                manifestPaths[m] = path;
+            }
+            HashPaths(manifestPaths, manifestHashes, token);
+            for (int m = 0; m < ManifestOrder.Length; m++)
+            {
+                string name = ManifestOrder[m];
                 if (inputs.ContainsKey(name))
                 {
-                    // The captured set is frozen. A manifest that disappears after capture must fail
-                    // closed instead of being silently omitted from the checkpoint.
-                    if (!File.Exists(path)) throw new InvalidDataException("Manifest disappeared during validation: " + name);
-                    if (!String.Equals(DqixPreparationFiles.Hash(path, token), inputs[name], StringComparison.Ordinal))
+                    if (!String.Equals(manifestHashes[m], inputs[name], StringComparison.Ordinal))
                         throw new InvalidDataException("Manifest changed during validation.");
                     manifestList.Add(new KeyValuePair<string, string>(name, inputs[name]));
                 }
-                else if (File.Exists(path))
+                else if (File.Exists(Path.Combine(manifests, name)))
                 {
                     throw new InvalidDataException("Manifest appeared during validation: " + name);
                 }
@@ -192,9 +210,49 @@ namespace Dqix.Preparation
             public int Assets, Occurrences, NativeImages;
         }
 
+        sealed class AssetRowCheck
+        {
+            public Exception Failure;
+            public string Id, Path, PixelHash;
+            public DqixTexturePixels Pixels;
+            public int Width, Height, OccurrenceCount;
+        }
+
+        sealed class OccurrenceRowCheck
+        {
+            public Exception Failure;
+            public AssetEntry Entry;
+        }
+
+        static void HashPaths(string[] paths, string[] hashes, CancellationToken token)
+        {
+            if (paths.Length == 0) return;
+            System.Threading.Tasks.ParallelOptions options = new System.Threading.Tasks.ParallelOptions();
+            options.MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount);
+            System.Threading.Tasks.Parallel.For(0, paths.Length, options, delegate(int index)
+            {
+                token.ThrowIfCancellationRequested();
+                if (paths[index] != null) hashes[index] = DqixPreparationFiles.Hash(paths[index], token);
+            });
+        }
+
+        static string CachedFileHash(Dictionary<string, string> hashes, object gate, string path, CancellationToken token)
+        {
+            string actual;
+            lock (gate) if (hashes.TryGetValue(path, out actual)) return actual;
+            string computed = DqixPreparationFiles.Hash(path, token);
+            lock (gate)
+            {
+                if (hashes.TryGetValue(path, out actual)) return actual;
+                hashes.Add(path, computed);
+                return computed;
+            }
+        }
+
         /// <summary>
         /// The reachable part of Assert-DqixCatalogIntegrity: every canonical asset row and every
-        /// occurrence row, including the pixel identity and the native source fingerprint.
+        /// occurrence row, including the pixel identity and the native source fingerprint. The rows
+        /// are decoded and hashed in parallel; the checks and error reports still run in row order.
         /// </summary>
         static Integrity AssertCatalogIntegrity(string manifests, string source, CancellationToken token)
         {
@@ -207,71 +265,112 @@ namespace Dqix.Preparation
             Dictionary<string, int> occurrenceIndex = Index(occurrences[0]);
             Dictionary<string, AssetEntry> byId = new Dictionary<string, AssetEntry>(StringComparer.Ordinal);
             HashSet<string> pixelHashes = new HashSet<string>(StringComparer.Ordinal);
-            Dictionary<string, DqixTexturePixels> images = new Dictionary<string, DqixTexturePixels>(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, string> sourceHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            object hashGate = new object();
 
-            for (int i = 1; i < assets.Count; i++)
+            AssetRowCheck[] assetChecks = new AssetRowCheck[assetCount];
+            System.Threading.Tasks.ParallelOptions options = new System.Threading.Tasks.ParallelOptions();
+            options.MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount);
+            System.Threading.Tasks.Parallel.For(1, assets.Count, options, delegate(int i)
             {
                 token.ThrowIfCancellationRequested();
-                string[] row = assets[i];
-                string id = Cell(row, assetIndex, "AssetId");
-                string pixelHash = Cell(row, assetIndex, "PixelHash");
-                if (String.IsNullOrEmpty(id) || byId.ContainsKey(id) || pixelHash == null || !PixelHash.IsMatch(pixelHash) ||
-                    !LanguageAccepted(Cell(row, assetIndex, "Language"), Cell(row, assetIndex, "Kind")) ||
-                    Array.IndexOf(AssetKinds, Cell(row, assetIndex, "Kind")) < 0 ||
-                    String.IsNullOrEmpty(Cell(row, assetIndex, "Source")) ||
-                    String.IsNullOrEmpty(Cell(row, assetIndex, "SourcePath")) ||
-                    String.IsNullOrEmpty(Cell(row, assetIndex, "OriginalId")) ||
-                    String.IsNullOrEmpty(Cell(row, assetIndex, "Evidence")) ||
-                    String.IsNullOrEmpty(Cell(row, assetIndex, "Layout")))
-                    throw new InvalidDataException("Invalid or duplicate canonical asset/provenance.");
-
-                string path = CanonicalPath(manifests, Cell(row, assetIndex, "Path"));
-                DqixTexturePixels pixels = DqixTextureCatalog.Read(path);
-                if (!String.Equals(pixels.Hash, pixelHash, StringComparison.Ordinal) ||
-                    pixels.Width != Integer(row, assetIndex, "Width") ||
-                    pixels.Height != Integer(row, assetIndex, "Height") ||
-                    !pixelHashes.Add(pixels.Hash))
-                    throw new InvalidDataException("Canonical pixel identity/dimensions or deduplication differs.");
-                DqixTextureCatalog.Read(CanonicalPath(manifests, Cell(row, assetIndex, "ThumbnailPath")));
-                VerifySource(row, assetIndex, source, sourceHashes, token);
-                byId.Add(id, new AssetEntry
+                AssetRowCheck check = new AssetRowCheck();
+                assetChecks[i - 1] = check;
+                try
                 {
-                    Path = path,
-                    PixelHash = pixels.Hash,
-                    Width = pixels.Width,
-                    Height = pixels.Height,
-                    OccurrenceCount = Integer(row, assetIndex, "OccurrenceCount")
+                    string[] row = assets[i];
+                    string id = Cell(row, assetIndex, "AssetId");
+                    string pixelHash = Cell(row, assetIndex, "PixelHash");
+                    check.Id = id;
+                    if (String.IsNullOrEmpty(id) || pixelHash == null || !PixelHash.IsMatch(pixelHash) ||
+                        !LanguageAccepted(Cell(row, assetIndex, "Language"), Cell(row, assetIndex, "Kind")) ||
+                        Array.IndexOf(AssetKinds, Cell(row, assetIndex, "Kind")) < 0 ||
+                        String.IsNullOrEmpty(Cell(row, assetIndex, "Source")) ||
+                        String.IsNullOrEmpty(Cell(row, assetIndex, "SourcePath")) ||
+                        String.IsNullOrEmpty(Cell(row, assetIndex, "OriginalId")) ||
+                        String.IsNullOrEmpty(Cell(row, assetIndex, "Evidence")) ||
+                        String.IsNullOrEmpty(Cell(row, assetIndex, "Layout")))
+                        throw new InvalidDataException("Invalid or duplicate canonical asset/provenance.");
+                    string path = CanonicalPath(manifests, Cell(row, assetIndex, "Path"));
+                    DqixTexturePixels pixels = DqixTextureCatalog.Read(path);
+                    if (!String.Equals(pixels.Hash, pixelHash, StringComparison.Ordinal) ||
+                        pixels.Width != Integer(row, assetIndex, "Width") ||
+                        pixels.Height != Integer(row, assetIndex, "Height"))
+                        throw new InvalidDataException("Canonical pixel identity/dimensions or deduplication differs.");
+                    DqixTextureCatalog.Read(CanonicalPath(manifests, Cell(row, assetIndex, "ThumbnailPath")));
+                    VerifySource(row, assetIndex, source, sourceHashes, hashGate, token);
+                    check.Id = id;
+                    check.Path = path;
+                    check.PixelHash = pixels.Hash;
+                    check.Pixels = pixels;
+                    check.Width = pixels.Width;
+                    check.Height = pixels.Height;
+                    check.OccurrenceCount = Integer(row, assetIndex, "OccurrenceCount");
+                }
+                catch (Exception failure) { check.Failure = failure; }
+            });
+
+            for (int i = 0; i < assetChecks.Length; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                AssetRowCheck check = assetChecks[i];
+                if (check.Id != null && byId.ContainsKey(check.Id))
+                    throw new InvalidDataException("Invalid or duplicate canonical asset/provenance.");
+                if (check.Failure != null) throw check.Failure;
+                if (!pixelHashes.Add(check.PixelHash))
+                    throw new InvalidDataException("Canonical pixel identity/dimensions or deduplication differs.");
+                byId.Add(check.Id, new AssetEntry
+                {
+                    Path = check.Path,
+                    PixelHash = check.PixelHash,
+                    Width = check.Width,
+                    Height = check.Height,
+                    OccurrenceCount = check.OccurrenceCount
                 });
             }
 
-            for (int i = 1; i < occurrences.Count; i++)
+            OccurrenceRowCheck[] occurrenceChecks = new OccurrenceRowCheck[occurrenceCount];
+            System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<DqixTexturePixels>> images =
+                new System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<DqixTexturePixels>>(StringComparer.OrdinalIgnoreCase);
+            System.Threading.Tasks.Parallel.For(1, occurrences.Count, options, delegate(int i)
             {
                 token.ThrowIfCancellationRequested();
-                string[] row = occurrences[i];
-                string id = Cell(row, occurrenceIndex, "AssetId");
-                AssetEntry entry;
-                if (String.IsNullOrEmpty(id) || !byId.TryGetValue(id, out entry))
-                    throw new InvalidDataException("Occurrence has no canonical asset.");
-                if (!String.Equals(CanonicalPath(manifests, Cell(row, occurrenceIndex, "CanonicalPath")), entry.Path, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("Occurrence canonical path differs.");
-                if (String.IsNullOrEmpty(Cell(row, occurrenceIndex, "Source")) ||
-                    String.IsNullOrEmpty(Cell(row, occurrenceIndex, "OriginalId")) ||
-                    String.IsNullOrEmpty(Cell(row, occurrenceIndex, "Evidence")) ||
-                    String.IsNullOrEmpty(Cell(row, occurrenceIndex, "Layout")))
-                    throw new InvalidDataException("Occurrence lacks native provenance.");
-                string native = NativePath(source, Cell(row, occurrenceIndex, "ImagePath"));
-                VerifySource(row, occurrenceIndex, source, sourceHashes, token);
-                DqixTexturePixels pixels;
-                if (!images.TryGetValue(native, out pixels))
+                OccurrenceRowCheck check = new OccurrenceRowCheck();
+                occurrenceChecks[i - 1] = check;
+                try
                 {
-                    pixels = DqixTextureCatalog.Read(native);
-                    images.Add(native, pixels);
+                    string[] row = occurrences[i];
+                    string id = Cell(row, occurrenceIndex, "AssetId");
+                    AssetEntry entry;
+                    if (String.IsNullOrEmpty(id) || !byId.TryGetValue(id, out entry))
+                        throw new InvalidDataException("Occurrence has no canonical asset.");
+                    if (!String.Equals(CanonicalPath(manifests, Cell(row, occurrenceIndex, "CanonicalPath")), entry.Path, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("Occurrence canonical path differs.");
+                    if (String.IsNullOrEmpty(Cell(row, occurrenceIndex, "Source")) ||
+                        String.IsNullOrEmpty(Cell(row, occurrenceIndex, "OriginalId")) ||
+                        String.IsNullOrEmpty(Cell(row, occurrenceIndex, "Evidence")) ||
+                        String.IsNullOrEmpty(Cell(row, occurrenceIndex, "Layout")))
+                        throw new InvalidDataException("Occurrence lacks native provenance.");
+                    string native = NativePath(source, Cell(row, occurrenceIndex, "ImagePath"));
+                    VerifySource(row, occurrenceIndex, source, sourceHashes, hashGate, token);
+                    DqixTexturePixels pixels = images.GetOrAdd(native, delegate(string path)
+                    {
+                        return new Lazy<DqixTexturePixels>(delegate { return DqixTextureCatalog.Read(path); }, System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
+                    }).Value;
+                    if (!String.Equals(pixels.Hash, entry.PixelHash, StringComparison.Ordinal) ||
+                        pixels.Width != entry.Width || pixels.Height != entry.Height)
+                        throw new InvalidDataException("Occurrence native pixels differ from canonical asset.");
+                    check.Entry = entry;
                 }
-                if (!String.Equals(pixels.Hash, entry.PixelHash, StringComparison.Ordinal) ||
-                    pixels.Width != entry.Width || pixels.Height != entry.Height)
-                    throw new InvalidDataException("Occurrence native pixels differ from canonical asset.");
-                entry.Count++;
+                catch (Exception failure) { check.Failure = failure; }
+            });
+
+            for (int i = 0; i < occurrenceChecks.Length; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                OccurrenceRowCheck check = occurrenceChecks[i];
+                if (check.Failure != null) throw check.Failure;
+                check.Entry.Count++;
             }
 
             foreach (AssetEntry entry in byId.Values)
@@ -299,17 +398,12 @@ namespace Dqix.Preparation
             return full;
         }
 
-        static void VerifySource(string[] row, Dictionary<string, int> index, string source, Dictionary<string, string> hashes, CancellationToken token)
+        static void VerifySource(string[] row, Dictionary<string, int> index, string source, Dictionary<string, string> hashes, object gate, CancellationToken token)
         {
             string expected = Cell(row, index, "SourceSHA256");
             if (expected == null || !SourceHash.IsMatch(expected)) throw new InvalidDataException("Missing native source fingerprint.");
             string path = NativePath(source, Cell(row, index, "SourcePath"));
-            string actual;
-            if (!hashes.TryGetValue(path, out actual))
-            {
-                actual = DqixPreparationFiles.Hash(path, token);
-                hashes.Add(path, actual);
-            }
+            string actual = CachedFileHash(hashes, gate, path, token);
             if (!String.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Native source hash differs from its catalog identity.");
         }

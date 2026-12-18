@@ -47,6 +47,7 @@ namespace Dqix.Preparation
             public readonly Dictionary<string, DqixGraphics.Sprite> Sprites = new Dictionary<string, DqixGraphics.Sprite>(StringComparer.Ordinal);
             public readonly Dictionary<string, DqixGraphics.Tiles> Tiles = new Dictionary<string, DqixGraphics.Tiles>(StringComparer.Ordinal);
             public readonly Dictionary<string, DqixObg.Resource> Obgs = new Dictionary<string, DqixObg.Resource>(StringComparer.Ordinal);
+            public readonly Dictionary<string, string> Signatures = new Dictionary<string, string>(StringComparer.Ordinal);
         }
 
         public static Summary Run(string dataDirectory, string outputDirectory, Action<string> log, CancellationToken token)
@@ -80,8 +81,15 @@ namespace Dqix.Preparation
 
             Cache cache = new Cache();
             DqixRow[] rows = new DqixRow[table.Count - 1];
+            string[] readinesses = new string[table.Count - 1];
+            List<DqixRow>[] blockedReviews = new List<DqixRow>[table.Count - 1];
             int mapped = 0, blocked = 0;
-            for (int index = 1; index < table.Count; index++)
+            // Rows are independent metadata mappings. Decode, hash and build each row in parallel;
+            // the blocked-review rows are merged in row order afterwards so saved output is identical.
+            System.Threading.Tasks.ParallelOptions parallelOptions = new System.Threading.Tasks.ParallelOptions();
+            parallelOptions.MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount);
+            parallelOptions.CancellationToken = token;
+            System.Threading.Tasks.Parallel.For(1, table.Count, parallelOptions, delegate(int index)
             {
                 token.ThrowIfCancellationRequested();
                 DqixRow row = LibraryStage.RowOf(table[index], header);
@@ -113,6 +121,7 @@ namespace Dqix.Preparation
                     "EncodingVerified", false);
 
                 string readiness = "MappedReadOnly";
+                List<DqixRow> rowBlocked = new List<DqixRow>();
                 try
                 {
                     string palettePath = row.Get("PalettePath");
@@ -176,16 +185,14 @@ namespace Dqix.Preparation
                     else if (kind == "obg-tile") ObgTile(row, metadata, cache, decoded, sourceHash);
                     else if (kind == "native-tile-sheet") TileSheet(data, row, metadata, cache, decoded);
                     else throw new InvalidDataException("Unsupported native image kind.");
-                    mapped++;
                 }
                 catch (Exception failure)
                 {
                     // A blocker is data, not a crash: the row keeps its metadata, says why it stopped and
                     // adds one review row. This is how the script reports an unproven mapping.
                     readiness = "MappingBlocked";
-                    blocked++;
                     metadata["MappingBlocker"] = failure.Message;
-                    reviews.Add(Blocked(row, failure.Message));
+                    rowBlocked.Add(Blocked(row, failure.Message));
                 }
 
                 row.Add("StableSourceKey", sourceKey);
@@ -195,6 +202,13 @@ namespace Dqix.Preparation
                 row.Add("ReplacementMetadata", LibraryStage.CompressedJson(metadata));
                 row.Add("ReplacementReadiness", readiness);
                 rows[index - 1] = row;
+                readinesses[index - 1] = readiness;
+                blockedReviews[index - 1] = rowBlocked;
+            });
+            for (int index = 0; index < rows.Length; index++)
+            {
+                if (readinesses[index] == "MappingBlocked") { blocked++; if (blockedReviews[index].Count > 0) reviews.AddRange(blockedReviews[index]); }
+                else mapped++;
             }
 
             Directory.CreateDirectory(output);
@@ -258,8 +272,7 @@ namespace Dqix.Preparation
             if (inventory.ContainsKey(row.Get("OriginalId") ?? "") && palettePath == row.Get("SourcePath")) palettePath = decoded;
             string paletteExtension = Path.GetExtension(palettePath);
             if ((paletteExtension != ".nsbmd" && paletteExtension != ".nsbtx") ||
-                (DqixAssetContainers.Signature(File.ReadAllBytes(palettePath)) != "BMD0" &&
-                 DqixAssetContainers.Signature(File.ReadAllBytes(palettePath)) != "BTX0"))
+                (Signature(cache, palettePath) != "BMD0" && Signature(cache, palettePath) != "BTX0"))
             {
                 if (String.Equals(row.Get("PaletteSource"), row.Get("Source"), StringComparison.Ordinal)) palettePath = decoded;
                 else throw new InvalidDataException("Palette needs its exact decoded-resource mapping.");
@@ -283,10 +296,11 @@ namespace Dqix.Preparation
             if (!match.Success) throw new InvalidDataException("Native sprite frame/part indices missing.");
             int frame = Int(match.Groups[1].Value), part = Int(match.Groups[2].Value);
             DqixGraphics.Sprite sprite;
-            if (!cache.Sprites.TryGetValue(decoded, out sprite))
+            lock (cache.Sprites) { if (cache.Sprites.TryGetValue(decoded, out sprite)) sprite = cache.Sprites[decoded]; else sprite = null; }
+            if (sprite == null)
             {
                 sprite = DqixGraphics.ReadSprite(File.ReadAllBytes(decoded));
-                cache.Sprites[decoded] = sprite;
+                lock (cache.Sprites) { if (!cache.Sprites.ContainsKey(decoded)) cache.Sprites[decoded] = sprite; else sprite = cache.Sprites[decoded]; }
             }
             DqixGraphics.Part selected = sprite.Frames[frame].Parts[part];
             metadata["FrameIndex"] = frame;
@@ -304,10 +318,11 @@ namespace Dqix.Preparation
         static void ObgTile(DqixRow row, OrderedDictionary metadata, Cache cache, string decoded, string sourceHash)
         {
             DqixObg.Resource native;
-            if (!cache.Obgs.TryGetValue(decoded, out native))
+            lock (cache.Obgs) { cache.Obgs.TryGetValue(decoded, out native); }
+            if (native == null)
             {
                 native = DqixObg.Read(File.ReadAllBytes(decoded));
-                cache.Obgs[decoded] = native;
+                lock (cache.Obgs) { if (!cache.Obgs.ContainsKey(decoded)) cache.Obgs[decoded] = native; else native = cache.Obgs[decoded]; }
             }
             Dictionary<string, object> binding = ParseObject(row.Get("Bindings"));
             int tileIndex;
@@ -352,11 +367,12 @@ namespace Dqix.Preparation
         static void TileSheet(string data, DqixRow row, OrderedDictionary metadata, Cache cache, string decoded)
         {
             DqixGraphics.Tiles native;
-            if (!cache.Tiles.TryGetValue(decoded, out native))
+            lock (cache.Tiles) { cache.Tiles.TryGetValue(decoded, out native); }
+            if (native == null)
             {
                 byte[] bytes = File.ReadAllBytes(decoded);
                 native = DqixAssetContainers.Signature(bytes) == "RGCN" ? DqixGraphics.ReadNcgr(bytes) : DqixGraphics.ReadTiles(bytes);
-                cache.Tiles[decoded] = native;
+                lock (cache.Tiles) { if (!cache.Tiles.ContainsKey(decoded)) cache.Tiles[decoded] = native; else native = cache.Tiles[decoded]; }
             }
             metadata["PixelOffset"] = native.PixelOffset;
             metadata["PixelLength"] = native.Pixels.Length;
@@ -441,26 +457,40 @@ namespace Dqix.Preparation
             return full.Substring(root.Length + 1);
         }
 
+        static string Signature(Cache cache, string path)
+        {
+            string signature;
+            lock (cache.Signatures) { if (cache.Signatures.TryGetValue(path, out signature)) return signature; }
+            signature = DqixAssetContainers.Signature(File.ReadAllBytes(path));
+            lock (cache.Signatures) { if (cache.Signatures.TryGetValue(path, out signature)) return signature; cache.Signatures[path] = signature; return signature; }
+        }
+
         static string Hash(Cache cache, string path)
         {
             string hash;
-            if (!cache.Hashes.TryGetValue(path, out hash))
+            lock (cache.Hashes) { if (cache.Hashes.TryGetValue(path, out hash)) return hash; }
+            hash = DqixAssetContainers.Hash(File.ReadAllBytes(path));
+            lock (cache.Hashes)
             {
-                hash = DqixAssetContainers.Hash(File.ReadAllBytes(path));
+                string existing;
+                if (cache.Hashes.TryGetValue(path, out existing)) return existing;
                 cache.Hashes[path] = hash;
+                return hash;
             }
-            return hash;
         }
 
         static DqixTextureEvidence.Resource Resource(Cache cache, string path)
         {
             DqixTextureEvidence.Resource resource;
-            if (!cache.Resources.TryGetValue(path, out resource))
+            lock (cache.Resources) { if (cache.Resources.TryGetValue(path, out resource)) return resource; }
+            resource = DqixTextureEvidence.Read(path);
+            lock (cache.Resources)
             {
-                resource = DqixTextureEvidence.Read(path);
+                DqixTextureEvidence.Resource existing;
+                if (cache.Resources.TryGetValue(path, out existing)) return existing;
                 cache.Resources[path] = resource;
+                return resource;
             }
-            return resource;
         }
 
         static string[] SplitChain(string source)

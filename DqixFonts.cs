@@ -34,6 +34,7 @@ public sealed class DqixFontLibrary
     public const string ManifestSHA256 = "A63E8E0B40B58C49D2715BAEDB59D9E7E1F5FAED123D158FA9F4C390E4C7B020";
     public readonly string PackageManifestSHA256;
     private readonly string workspace, package;
+    private bool packageLinksVerified;
     private readonly DqixViewerLibrary textures;
     public readonly DqixFontManifest Manifest;
     public readonly Dictionary<string, DqixFontEntry> ById = new Dictionary<string, DqixFontEntry>(StringComparer.Ordinal);
@@ -57,7 +58,23 @@ public sealed class DqixFontLibrary
             if (part == "" || part == "." || part == ".." || part.TrimEnd(' ', '.') != part) throw new InvalidDataException("Invalid font path component.");
         string path = Path.GetFullPath(Path.Combine(package, relative));
         if (!Inside(path, package)) throw new InvalidDataException("Font path escapes its package.");
-        DqixViewerStartup.NoLinks(path); return path;
+        // Check the package root and its ancestors once, then every component under the package
+        // for each file. The former NoLinks(path) re-walked the same package/workspace/drive
+        // ancestors for all 539 entries on startup.
+        if (!packageLinksVerified) { DqixViewerStartup.NoLinks(package); packageLinksVerified = true; }
+        string rootFull = package.TrimEnd('\\');
+        for (string current = path; !String.IsNullOrEmpty(current); current = Path.GetDirectoryName(current))
+        {
+            if (String.Equals(current.TrimEnd('\\'), rootFull, StringComparison.OrdinalIgnoreCase)) break;
+            try
+            {
+                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                    DqixViewerStartup.Check(false, "Reparse-point path rejected: " + current);
+            }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
+        }
+        return path;
     }
     private static void Verify(string path, string expected)
     {

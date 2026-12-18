@@ -122,9 +122,45 @@ namespace Dqix.Preparation
             Directory.CreateDirectory(Path.Combine(output, "thumbnails"));
 
             int[] order = DqixTextureCatalog.OrderPrepared(prepared);
-            foreach (int index in order)
+            System.Threading.Tasks.ParallelOptions parallelOptions = new System.Threading.Tasks.ParallelOptions();
+            parallelOptions.MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount);
+            const int ChunkSize = 32;
+            for (int chunkStart = 0; chunkStart < order.Length; chunkStart += ChunkSize)
             {
+                int chunkEnd = Math.Min(order.Length, chunkStart + ChunkSize);
+                int chunkLength = chunkEnd - chunkStart;
+                DqixTexturePixels[] chunkPixels = new DqixTexturePixels[chunkLength];
+                Exception[] chunkDecodeErrors = new Exception[chunkLength];
+                byte[][] chunkThumbnails = new byte[chunkLength][];
+                Exception[] chunkThumbnailErrors = new Exception[chunkLength];
+                // Decode each candidate image and encode its thumbnail in parallel for a small chunk;
+                // the sequential pass below keeps the original order, ids and review rows.
+                System.Threading.Tasks.Parallel.For(chunkStart, chunkEnd, parallelOptions, delegate(int pos)
+                {
+                    token.ThrowIfCancellationRequested();
+                    int slot = pos - chunkStart;
+                    DqixTextureRecord row = prepared[order[pos]];
+                    string language = row.Language;
+                    bool spritePart = String.Equals(row.Kind, "sprite-part", StringComparison.OrdinalIgnoreCase);
+                    bool readableLanguage = String.Equals(language, "English", StringComparison.OrdinalIgnoreCase) ||
+                        String.Equals(language, "Neutral", StringComparison.OrdinalIgnoreCase);
+                    if (!readableLanguage && !spritePart) return;
+                    string image = row.ImagePath;
+                    if (!Path.IsPathRooted(image)) image = Path.Combine(Path.GetDirectoryName(manifest), image);
+                    try
+                    {
+                        DqixTexturePixels pixels = DqixTextureCatalog.Read(image);
+                        chunkPixels[slot] = pixels;
+                        try { chunkThumbnails[slot] = DqixTextureCatalog.ThumbnailBytes(pixels, 160); }
+                        catch (Exception failure) { chunkThumbnailErrors[slot] = failure; }
+                    }
+                    catch (Exception failure) { chunkDecodeErrors[slot] = failure; }
+                });
+                for (int pos = chunkStart; pos < chunkEnd; pos++)
+                {
                 token.ThrowIfCancellationRequested();
+                int slot = pos - chunkStart;
+                int index = order[pos];
                 DqixTextureRecord row = prepared[index];
                 string language = row.Language;
                 // A sprite part in French, Spanish, German or Italian is an applicable resource. The candidates
@@ -144,13 +180,13 @@ namespace Dqix.Preparation
                 string image = row.ImagePath;
                 if (!Path.IsPathRooted(image)) image = Path.Combine(Path.GetDirectoryName(manifest), image);
                 DqixTexturePixels pixels;
-                try { pixels = DqixTextureCatalog.Read(image); }
-                catch (Exception failure)
+                if (chunkDecodeErrors[slot] != null)
                 {
                     counts.InvalidImages++;
-                    Review(reviews, row, "image-read-failed", failure.Message, "");
+                    Review(reviews, row, "image-read-failed", chunkDecodeErrors[slot].Message, "");
                     continue;
                 }
+                pixels = chunkPixels[slot];
                 string hash = pixels.Hash;
                 DqixRow canonical = null;
                 List<DqixRow> samePixels;
@@ -184,13 +220,12 @@ namespace Dqix.Preparation
                     string thumbnail = "thumbnails/" + name + ".png";
                     string destination = Path.Combine(output, relative.Replace('/', '\\'));
                     string thumbnailDestination = Path.Combine(output, thumbnail.Replace('/', '\\'));
-                    DqixTexturePixels copied = null;
                     try
                     {
                         File.Copy(image, destination, true);
-                        copied = DqixTextureCatalog.Read(destination);
-                        if (!DqixTextureCatalog.Equal(pixels, copied)) throw new InvalidDataException("Copied PNG pixels do not equal the approved candidate.");
-                        DqixTextureCatalog.Thumbnail(destination, thumbnailDestination, 160);
+                        if (!FilesEqual(image, destination)) throw new InvalidDataException("Copied PNG pixels do not equal the approved candidate.");
+                        if (chunkThumbnailErrors[slot] != null) throw chunkThumbnailErrors[slot];
+                        File.WriteAllBytes(thumbnailDestination, chunkThumbnails[slot]);
                     }
                     catch (Exception failure)
                     {
@@ -202,7 +237,7 @@ namespace Dqix.Preparation
                         continue;
                     }
                     counts.VerifiedCopies++;
-                    pixelCache.Store(destination, copied);
+                    pixelCache.Store(destination, pixels);
                     DqixRow record = Provenance(row);
                     record.Add("AssetId", name);
                     record.Add("PixelHash", hash);
@@ -237,6 +272,7 @@ namespace Dqix.Preparation
                     canonical.Add("Tags", String.Join(";", kept));
                 }
                 if (development) counts.DevelopmentAliases++; else counts.RuntimeAdmitted++;
+                }
             }
 
             int fullResolutionPngs = 0;
@@ -335,6 +371,25 @@ namespace Dqix.Preparation
                 CollectorReview = upstream.Count,
                 OutputDirectory = output
             };
+        }
+
+        static bool FilesEqual(string left, string right)
+        {
+            FileInfo leftInfo = new FileInfo(left), rightInfo = new FileInfo(right);
+            if (!leftInfo.Exists || !rightInfo.Exists || leftInfo.Length != rightInfo.Length) return false;
+            using (FileStream a = new FileStream(left, FileMode.Open, FileAccess.Read, FileShare.Read, 65536))
+            using (FileStream b = new FileStream(right, FileMode.Open, FileAccess.Read, FileShare.Read, 65536))
+            {
+                byte[] leftBuffer = new byte[65536], rightBuffer = new byte[65536];
+                while (true)
+                {
+                    int leftRead = a.Read(leftBuffer, 0, leftBuffer.Length);
+                    int rightRead = b.Read(rightBuffer, 0, rightBuffer.Length);
+                    if (leftRead != rightRead) return false;
+                    if (leftRead == 0) return true;
+                    for (int i = 0; i < leftRead; i++) if (leftBuffer[i] != rightBuffer[i]) return false;
+                }
+            }
         }
 
         static string[] FullColumns()
