@@ -455,7 +455,7 @@ public static class DqixAreaScenes
     }
     public sealed class PlacementInfo
     {
-        public int Key, ResourceKey, ParentKey, Flags, GroupIndex;
+        public int Key, ResourceKey, ParentKey, Flags, GroupIndex, ScriptIndex;
         public string InstanceName, ResourceName, ModelName, Kind, Group;
         public Vector3D Position, Scale, Rotation;
         public bool RotationUnsupported, Collision, Package, HasMesh, Visible;
@@ -464,7 +464,7 @@ public static class DqixAreaScenes
     public sealed class CollisionInfo
     {
         public string Name, MemberName, Group;
-        public int PlacementKey = -1, GroupIndex;
+        public int PlacementKey = -1, GroupIndex, ScriptIndex;
         public bool DirectPlacement, Unplaced;
         public Matrix3D World = Matrix3D.Identity;
     }
@@ -688,10 +688,11 @@ public static class DqixAreaScenes
                 Need(declaredMember != null, "Missing BMBL shared texture bank: " + declared);
                 if (!String.Equals(storedBankName, declared, StringComparison.Ordinal)) evidence.AppendLine("Bank alias: " + declared + " -> " + storedBankName + ".nsbtx");
             }
-            int groupIndex = 0, nextMaterial = 0; long pixelBudget = 0; int triangleBudget = 0;
+            int groupIndex = 0, scriptIndex = 0, nextMaterial = 0; long pixelBudget = 0; int triangleBudget = 0;
             foreach (var group in groups)
             foreach (var member in amdj.Members.Values.Where(m => m.Name.EndsWith(".bmdj", StringComparison.Ordinal) && m.Name.Contains(group.Item1)))
             {
+                int thisScript = scriptIndex++;
                 token.ThrowIfCancellationRequested(); var instructions = ReadScript(member.Data);
                 var records = new Dictionary<int, ResourceRecord>(); var placements = new Dictionary<int, Placement>(); var names = new List<string>();
                 var missingModels = new Dictionary<int, string>(); var geometryFailures = new Dictionary<int, string>();
@@ -789,7 +790,7 @@ public static class DqixAreaScenes
                         Need(matching.Length <= 1, "Ambiguous scene pattern material track.");
                         if (matching.Length == 1) { state.Pattern = matching[0].Item1; state.Track = matching[0].Item2; scene.SourceFrames = Math.Max(scene.SourceFrames, state.Pattern.Frames); }
                         var pair = pairs.Single(p => p.BlockOffset == address.Block && p.ModelIndex == address.ModelInBlock && p.MaterialIndex == address.Material);
-                        state.MissingTexture = DqixTextureEvidence.DisplayName(pair.TextureNameBytes);
+                        state.MissingTexture = pair.TextureNameBytes == null ? "" : DqixTextureEvidence.DisplayName(pair.TextureNameBytes);
                         var uv = part.UV.ToList();
                         try
                         {
@@ -834,6 +835,7 @@ public static class DqixAreaScenes
                     {
                         Key = placement.Key, ResourceKey = placement.Resource, ParentKey = placement.Parent, Flags = placement.Flags,
                         InstanceName = placement.InstanceName ?? "", ResourceName = resourceName, Group = group.Item1, GroupIndex = groupIndex,
+                        ScriptIndex = thisScript,
                         Position = placement.Position, Scale = placement.Scale, Rotation = placement.Rotation,
                         Collision = collisionRecord, Package = packageRecord,
                         Kind = collisionRecord ? "collision" : packageRecord ? "package" : "model"
@@ -946,7 +948,7 @@ public static class DqixAreaScenes
                     }
                     if (targets.Count == 0)
                     {
-                        scene.Collisions.Add(new CollisionInfo { Name = record.Name, MemberName = memberName, Group = group.Item1, GroupIndex = groupIndex, Unplaced = true });
+                        scene.Collisions.Add(new CollisionInfo { Name = record.Name, MemberName = memberName, Group = group.Item1, GroupIndex = groupIndex, ScriptIndex = thisScript, Unplaced = true });
                         scene.Missing.Add(new MissingComponent { Kind = "collision-unplaced", Name = record.Name, Detail = "Collision member " + memberName + " has no 0x6F instance (by resource key or " + record.Name.Substring(0, 3) + "M-name rule); no position is guessed, so it is written unplaced at the origin.", Model = record.Name, Material = memberName, Marker = true });
                         continue;
                     }
@@ -955,7 +957,7 @@ public static class DqixAreaScenes
                         PlacementInfo pInfo;
                         if (!placementInfos.TryGetValue(target.Key, out pInfo)) continue;
                         if (pInfo.RotationUnsupported) continue;
-                        scene.Collisions.Add(new CollisionInfo { Name = record.Name, MemberName = memberName, Group = group.Item1, GroupIndex = groupIndex, PlacementKey = target.Key, DirectPlacement = direct, World = pInfo.World });
+                        scene.Collisions.Add(new CollisionInfo { Name = record.Name, MemberName = memberName, Group = group.Item1, GroupIndex = groupIndex, ScriptIndex = thisScript, PlacementKey = target.Key, DirectPlacement = direct, World = pInfo.World });
                     }
                 }
                 groupIndex++;

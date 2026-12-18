@@ -120,7 +120,7 @@ if(!$SkipRealAreas){
                 Assert 'Time states retain explicit visibility flags' (@($scene.States|Where-Object {$_.Flags -ne 15}).Count -gt 0)
                 [void]$scene.Evaluate(0,0);Assert 'F02 animated fire is visible in time state zero' ($scene.Evaluate(0,0).Contains($state.Part))
                 Assert 'F02 time state one excludes state-zero fire' (!$scene.Evaluate(1,0).Contains($state.Part))
-                Assert 'Unsupported converter geometry is explicitly reported' ($scene.Evidence.Contains('F02M0300: geometry unavailable:') -and $scene.MissingResources -eq 1)
+                Assert 'Non-finite optional normals no longer drop F02M0300 geometry' ($scene.MissingResources -eq 0 -and @($scene.States|Where-Object {$_.Part.ModelName -ceq 'F02M0300'}).Count -gt 0 -and !$scene.Evidence.Contains('F02M0300: geometry unavailable:'))
             }
             if($area -eq 'S03'){
                 $state=@($scene.States|Where-Object {$_.Track})[0]
