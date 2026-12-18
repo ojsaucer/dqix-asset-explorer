@@ -289,12 +289,14 @@ try{
     $viewer=[DqixTextureViewer]::new($library,$selectionsRoot);$viewer.SuppressErrorDialogs=$true
     $viewer.AttachMaps($startup.Maps)
     $viewer.Show()
+    Pump {$viewer.ActiveSection -eq 'All Files' -or $viewer.InspectorReady} 'startup section'
+    $viewer.NavigateTo('Textures')
     Pump {$viewer.InspectorReady} 'native inspector'
     Assert 'Model tab is lazy: no browser before explicit activation' ($null -eq $viewer.ModelBrowser)
     $viewer.OpenModels();$browser=$viewer.ModelBrowser
     # The index is built on a worker: waiting for idle workers alone can return in the gap before the
     # worker registers. Wait for the index itself, then for the workers to settle.
-    Pump {$browser.IndexReady} 'production source index'
+    Pump {$browser.IndexReady} 'production source index' 360
     Pump {!$browser.IsBusy -and $browser.ActiveWorkers -eq 0} 'production source index workers'
     Assert 'Production model index is available before individual preview certification' $browser.IndexReady
     $index=$browser.Index
@@ -360,9 +362,9 @@ try{
         $models.Add([pscustomobject]@{Role=$sample.Role;Context=$c.Id;Source=$c.Source;OriginalId=$c.OriginalId;SourceSHA256=$c.SourceSHA256;NativeSHA256=$c.NativeSHA256;Vertices=$result.Mesh.Vertices;Triangles=$result.Mesh.Triangles;RenderedTriangles=$renderedTriangles;Materials=$result.Mesh.Parts.Count;TexturedMaterials=$result.TexturedMaterials;Joints=$result.Mesh.Joints;BindResidual=$result.Mesh.BindResidual;NonplanarQuads=$result.Mesh.NonplanarQuads;ForegroundPixels=$foreground;Capture=$capture;Cache=$result.CacheDirectory;CacheKey=$result.CacheKey})
         if(!$firstContext){$firstContext=$c;$firstResult=$result}
     }
-    # The pink-path assertions below clone np028a and clear its records. If np028a ever gained a native flat
-    # material it would render its native grey instead of pink and silently invalidate those expectations.
-    Assert "Existing pink-path model has zero native flat materials [flat=$($firstResult.FlatColorMaterials)]" ($firstResult.FlatColorMaterials -eq 0 -and @($firstResult.Mesh.Parts|Where-Object HasFlatColor).Count -eq 0)
+    # The game-rule fallback assertions below clone np028a and clear its records. If np028a ever gained a
+    # native flat material it would render its native grey instead of pink and invalidate those expectations.
+    Assert "Missing-row fallback model has zero native flat materials [flat=$($firstResult.FlatColorMaterials)]" ($firstResult.FlatColorMaterials -eq 0 -and @($firstResult.Mesh.Parts|Where-Object HasFlatColor).Count -eq 0)
     # A model unwrapped from a same-container archive (.chr NARC / LZ10 member) keeps its TEX0 palette inside the
     # decoded member, so the admitted palette hash is the native member hash while the declared source hash is the
     # container's. Both must bind, because the palette's decoded bytes are independently hashed against that member.
@@ -511,7 +513,7 @@ try{
     $poisoned=CloneContext $firstContext $true
     foreach($row in (Field $poisoned 'Records')){$row.Resolve().Source='a different same-filename source'}
     $p=$resources.Load($poisoned,$false,$token,$null)
-    Assert 'Wrong occurrence source cannot bind by filename/native names alone' ($p.TexturedMaterials -eq 0)
+    Assert 'Wrong occurrence source row cannot bind a canonical asset; the exact own TEX0 still previews' ($p.TexturedMaterials -eq $firstResult.TexturedMaterials -and @($p.Mesh.Parts|Where-Object AssetId).Count -eq 0 -and $p.Provenance.Contains("Bound from the model's own TEX0"))
     $poisoned=CloneContext $firstContext $true
     foreach($row in (Field $poisoned 'Records')){
         $m=$row.Resolve().ReplacementMetadata|ConvertFrom-Json
@@ -519,7 +521,7 @@ try{
         $row.Resolve().ReplacementMetadata=$m|ConvertTo-Json -Compress -Depth 8
     }
     $p=$resources.Load($poisoned,$false,$token,$null)
-    Assert 'Wrong metadata wrapper provenance cannot bind pixels' ($p.TexturedMaterials -eq 0)
+    Assert 'Wrong metadata wrapper provenance cannot bind a canonical asset; the exact own TEX0 still previews' ($p.TexturedMaterials -eq $firstResult.TexturedMaterials -and @($p.Mesh.Parts|Where-Object AssetId).Count -eq 0 -and $p.Provenance.Contains("Bound from the model's own TEX0"))
     $poisoned=CloneContext $firstContext $true
     $records=Field $poisoned 'Records';foreach($row in @($records.ToArray())){$records.Add($row)}
     $p=$resources.Load($poisoned,$false,$token,$null)
@@ -585,10 +587,18 @@ try{
     Assert 'Only the newest selected source is displayed' ($browser.CurrentContext.Id -ceq $wolf.Id -and $browser.CurrentResult.ContextId -ceq $wolf.Id -and $browser.ProvenanceText.Contains($wolf.NativeSHA256))
     $missing=CloneContext $firstContext $false
     $untextured=$resources.Load($missing,$false,$token,$null)
-    Assert 'Missing same-source admitted binding yields explicit untextured geometry, never guessed pixels' ($untextured.Mesh.Triangles -gt 0 -and $untextured.TexturedMaterials -eq 0 -and @($untextured.Mesh.Parts|Where-Object TexturePath).Count -eq 0 -and $untextured.Provenance.Contains('visibly untextured'))
-    $originalRecords=Field $firstContext 'Records';[DqixCatalogRow[]]$savedRecords=$originalRecords.ToArray();$originalRecords.Clear()
+    Assert 'Missing admitted-binding row binds the exact own TEX0 by the game rule' ($untextured.Mesh.Triangles -gt 0 -and $untextured.TexturedMaterials -eq $untextured.Mesh.Parts.Count -and @($untextured.Mesh.Parts|Where-Object {!$_.TexturePath}).Count -eq 0 -and $untextured.Provenance.Contains("Bound from the model's own TEX0") -and @($untextured.Mesh.Parts|Where-Object AssetId).Count -eq 0)
+    # A monster whose material names carry opaque 16-byte raw bytes still binds its own TEX0 by exact raw bytes.
+    $opaque=Context ' > z017b\.mon > z017b\.cchr > decoded\.cchr > z017b\.nsbmd$' $false
+    $opaqueResult=$resources.Load($opaque,$false,$token,$null)
+    Assert 'Opaque 16-byte own TEX0 names bind by exact raw bytes' ($opaqueResult.Mesh.Triangles -gt 0 -and $opaqueResult.TexturedMaterials -eq $opaqueResult.Mesh.Parts.Count -and @($opaqueResult.Mesh.Parts|Where-Object {!$_.TexturePath}).Count -eq 0 -and $opaqueResult.Provenance.Contains("Bound from the model's own TEX0"))
+    # A real model whose texture name no bank carries and no game chain picks stays pink and is reported.
+    $exception=Context ' > T01M0001\.nsbmd > decoded\.nsbmd$' $false
+    $untextured=$resources.Load($exception,$false,$token,$null)
+    Assert 'Unresolvable texture name yields explicit untextured geometry, never guessed pixels' ($untextured.Mesh.Triangles -gt 0 -and $untextured.TexturedMaterials -eq 0 -and @($untextured.Mesh.Parts|Where-Object TexturePath).Count -eq 0 -and $untextured.Provenance.Contains('visibly untextured') -and $untextured.Provenance.Contains('Game-rule binding refused'))
+    $originalRecords=Field $exception 'Records';[DqixCatalogRow[]]$savedRecords=$originalRecords.ToArray();$originalRecords.Clear()
     try{
-        $displayed=Preview $firstContext
+        $displayed=Preview $exception
         Assert 'Actual UI labels missing original textures plainly and retains exact binding limitations in Details' ($displayed.TexturedMaterials -eq 0 -and $browser.ProvenanceText.Contains('visibly untextured') -and $browser.StatusText.Contains('Some textures unavailable') -and $browser.StatusText.Contains('no verified original texture'))
         if($browser.RendererName -eq 'software'){
             $shot=$browser.CapturePreview('missing-native-binding.png')
