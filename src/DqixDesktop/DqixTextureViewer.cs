@@ -1868,6 +1868,7 @@ public sealed class DqixTextureViewer : Form
     public DqixScriptDatPreviewPanel ScriptDatPreviewPanel { get; private set; }
     public DqixScreenLayerPreviewPanel ScreenLayerPreviewPanel { get; private set; }
     public DqixLooseBinPreviewPanel LooseBinPreviewPanel { get; private set; }
+    public DqixBcfgPreviewPanel BcfgPreviewPanel { get; private set; }
     public DqixGenericInspectorPanel GenericInspectorPanel { get; private set; }
     public DqixEventScriptPreview LastEventScriptPreview { get; private set; }
     public DqixBattleActionPreview LastBattleActionPreview { get; private set; }
@@ -2783,7 +2784,7 @@ public sealed class DqixTextureViewer : Form
         if (!String.IsNullOrEmpty(review))
             return "Textures: " + display + " is not in the canonical image library: " + review;
         string format = (row == null ? "" : row.DetectedFormat ?? "").Trim().ToUpperInvariant();
-        if (format == "BCFG") return "Textures: " + display + " is a BCFG texture-configuration member; no standalone canonical image is admitted.";
+        if (format == "BCFG") return "Textures: " + display + " is a BCFG animation-package script, not an image; use the BCFG package preview for its header and clip names.";
         if (format == "BNSC") return "Textures: " + display + " is a BNSC texture member; no canonical image matches this source in TEXTURE_LIBRARY.";
         if (format == "BNCL") return "Textures: " + display + " is a BNCL palette member; it has no standalone canonical image in TEXTURE_LIBRARY.";
         if (format == "BNCG") return "Textures: " + display + " is a BNCG texture member; no canonical image matches this source in TEXTURE_LIBRARY.";
@@ -2803,11 +2804,15 @@ public sealed class DqixTextureViewer : Form
 
     string OpenTextureRow(DqixInventoryRow row, string display)
     {
+        if (row != null && String.Equals((row.DetectedFormat ?? "").Trim(), "BCFG", StringComparison.OrdinalIgnoreCase))
+            return OpenBcfgRow(row, display);
         DqixAssociationOutcome outcome = ResolveTextureAssociation(library, row, display);
         if (!outcome.Matched)
         {
-            status.Text = outcome.Reason;
-            return outcome.Reason;
+            string fallback = OpenGenericInspectorRow(row, display);
+            string message = outcome.Reason + " Fallback: " + fallback;
+            status.Text = message;
+            return message;
         }
         DqixViewerAsset match = library.ById[outcome.Target];
         NavigateTo("Textures");
@@ -2846,8 +2851,10 @@ public sealed class DqixTextureViewer : Form
         DqixAssociationOutcome outcome = ResolveSpriteAssociation(library, row, display);
         if (!outcome.Matched)
         {
-            status.Text = outcome.Reason;
-            return outcome.Reason;
+            string fallback = OpenGenericInspectorRow(row, display);
+            string message = outcome.Reason + " Fallback: " + fallback;
+            status.Text = message;
+            return message;
         }
         DqixViewerSource match = library.FindSpriteExact(outcome.Target, outcome.Detail);
         if (match == null) match = library.FindSpriteBySource(outcome.Target);
@@ -3157,7 +3164,7 @@ public sealed class DqixTextureViewer : Form
     {
         if (NatPreviewPanel != null && BeffPreviewPanel != null && SoundDefinesPreviewPanel != null
             && ScriptDatPreviewPanel != null && ScreenLayerPreviewPanel != null && LooseBinPreviewPanel != null
-            && GenericInspectorPanel != null) return;
+            && BcfgPreviewPanel != null && GenericInspectorPanel != null) return;
         TabControl tabs = (TabControl)Controls.Find("InspectorTabs", true)[0];
         if (NatPreviewPanel == null)
         {
@@ -3207,6 +3214,14 @@ public sealed class DqixTextureViewer : Form
             tabs.TabPages.Add(tab);
             theme.Apply(tab);
         }
+        if (BcfgPreviewPanel == null)
+        {
+            BcfgPreviewPanel = new DqixBcfgPreviewPanel { Dock = DockStyle.Fill, Name = "BcfgPreviewPanel" };
+            TabPage tab = new TabPage("BCFG packages") { Name = "BcfgTab" };
+            tab.Controls.Add(BcfgPreviewPanel);
+            tabs.TabPages.Add(tab);
+            theme.Apply(tab);
+        }
         if (GenericInspectorPanel == null)
         {
             GenericInspectorPanel = new DqixGenericInspectorPanel { Dock = DockStyle.Fill, Name = "GenericInspectorPanel" };
@@ -3215,6 +3230,15 @@ public sealed class DqixTextureViewer : Form
             tabs.TabPages.Add(tab);
             theme.Apply(tab);
         }
+    }
+
+    string OpenBcfgRow(DqixInventoryRow row, string display)
+    {
+        return OpenTablePanelRow(row, display, "BCFG package", "BcfgTab",
+            delegate(string archive, string member)
+            { DqixBcfgPreview preview = BcfgPreviewPanel.ShowMember(archive, member); return "BCFG packages: " + preview.Describe(); },
+            delegate(byte[] bytes, string name)
+            { DqixBcfgPreview preview = BcfgPreviewPanel.ShowBytes(bytes, name); return "BCFG packages: " + preview.Describe(); });
     }
 
     string OpenGenericInspectorRow(DqixInventoryRow row, string display)

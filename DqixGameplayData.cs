@@ -5185,3 +5185,289 @@ public sealed class DqixLooseBinPreviewPanel : System.Windows.Forms.UserControl
         return missing;
     }
 }
+
+// Preview reader for BCFG animation-package scripts. The inventory family labels BCFG as a texture
+// member, but BCFG is the game's animation-package script (Object3D::LoadType0AnimationPackageFromBCFGScript).
+// The existing DqixBcfgReader extracts the four header words and the clip-name table. This preview
+// shows those facts and keeps the named refusal for files that do not match that header layout.
+// Timing, looping and command opcodes are not decoded.
+public sealed class DqixBcfgPreview
+{
+    public string Status = "refused";
+    public string Reason = "";
+    public string SourceName = "";
+    public string SourceSHA256 = "";
+    public string Family = "texture-member-bcfg";
+    public string Note = "";
+    public int StoredLength;
+    public uint Header0, Header1, Header2, Header3;
+    public int ClipCount;
+    public readonly List<string> ClipNames = new List<string>();
+    public readonly List<string> Columns = new List<string>();
+    public readonly List<int> ColumnWidths = new List<int>();
+    public readonly List<string[]> Rows = new List<string[]>();
+
+    public string Describe()
+    {
+        if (Status != "ok") return "BCFG package refused: " + Reason;
+        return "BCFG animation-package script: " + ClipCount + " clip name(s), header words "
+            + Header0 + "/" + Header1 + "/" + Header2 + "/" + Header3
+            + "; clip names only, timing/looping/command opcodes not decoded.";
+    }
+
+    static uint U32(byte[] b, int at)
+    {
+        return (uint)(b[at] | (b[at + 1] << 8) | (b[at + 2] << 16) | (b[at + 3] << 24));
+    }
+
+    public static DqixBcfgPreview Read(byte[] storedBytes, string name)
+    {
+        DqixBcfgPreview preview = new DqixBcfgPreview();
+        preview.SourceName = name ?? String.Empty;
+        try
+        {
+            if (storedBytes == null) throw new InvalidDataException("refused: no bytes.");
+            preview.StoredLength = storedBytes.Length;
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+                preview.SourceSHA256 = BitConverter.ToString(sha.ComputeHash(storedBytes)).Replace("-", "").ToLowerInvariant();
+            if (storedBytes.Length < 16) throw new InvalidDataException("refused: BCFG length " + storedBytes.Length + " is shorter than the 16-byte header.");
+            if (storedBytes.Length > 1048576) throw new InvalidDataException("refused: BCFG length " + storedBytes.Length + " is above the 1048576-byte preview limit.");
+            preview.Header0 = U32(storedBytes, 0);
+            preview.Header1 = U32(storedBytes, 4);
+            preview.Header2 = U32(storedBytes, 8);
+            preview.Header3 = U32(storedBytes, 12);
+            int count = (int)preview.Header3;
+            if (count <= 0 || count > 256) throw new InvalidDataException("refused: BCFG header clip count is outside the supported 1..256 range (unsupported BCFG script layout variant).");
+            int offset = DqixBcfgReader.ReadNameTableOffset(storedBytes);
+            List<string> names = DqixBcfgReader.ReadClipNames(storedBytes);
+            if (names.Count != count) throw new InvalidDataException("refused: BCFG name table at " + offset + " holds " + names.Count + " printable name(s), but header clip count is " + count + ".");
+            preview.ClipCount = count;
+            preview.ClipNames.AddRange(names);
+            preview.Columns.Add("clip_index"); preview.ColumnWidths.Add(80);
+            preview.Columns.Add("clip_name"); preview.ColumnWidths.Add(220);
+            preview.Columns.Add("script_note"); preview.ColumnWidths.Add(420);
+            for (int i = 0; i < names.Count; i++)
+                preview.Rows.Add(new string[] { i.ToString(CultureInfo.InvariantCulture), names[i], "name only; timing/loop/opcodes not decoded" });
+            preview.Note = "Header u32 words at +0/+4/+8/+12; clip names are null/0xFF-terminated ASCII at header word +4. Timing, looping and command opcodes are not decoded.";
+            preview.Status = "ok";
+        }
+        catch (Exception error)
+        {
+            preview.Status = "refused";
+            preview.Reason = error.Message;
+        }
+        return preview;
+    }
+
+    public System.Drawing.Bitmap RenderTableBitmap(int width, int height, int maxRows)
+    {
+        int w = Math.Max(240, Math.Min(2048, width)), h = Math.Max(120, Math.Min(2048, height));
+        System.Drawing.Bitmap bitmap = new System.Drawing.Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(bitmap))
+        using (System.Drawing.Font titleFont = new System.Drawing.Font("Consolas", 9f, System.Drawing.FontStyle.Bold))
+        using (System.Drawing.Font rowFont = new System.Drawing.Font("Consolas", 8f))
+        using (System.Drawing.SolidBrush back = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(24, 27, 34)))
+        using (System.Drawing.SolidBrush ink = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(225, 230, 238)))
+        using (System.Drawing.SolidBrush accent = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(140, 220, 130)))
+        using (System.Drawing.StringFormat sf = new System.Drawing.StringFormat())
+        {
+            sf.Trimming = System.Drawing.StringTrimming.EllipsisCharacter;
+            sf.FormatFlags = System.Drawing.StringFormatFlags.NoWrap;
+            g.Clear(back.Color);
+            if (Status != "ok")
+            {
+                g.DrawString("BCFG package refused: " + SourceName, titleFont, ink, new System.Drawing.RectangleF(6f, 4f, w - 12f, 18f), sf);
+                g.DrawString(Reason ?? String.Empty, rowFont, ink, new System.Drawing.RectangleF(6f, 28f, w - 12f, h - 34f), sf);
+                return bitmap;
+            }
+            g.DrawString("BCFG animation-package script (clip names only)  " + SourceName, titleFont, ink, new System.Drawing.RectangleF(6f, 4f, w - 12f, 18f), sf);
+            g.DrawString("header words: " + Header0 + " / " + Header1 + " / " + Header2 + " / " + Header3 + "   clips: " + ClipCount, rowFont, accent, new System.Drawing.RectangleF(6f, 24f, w - 12f, 14f), sf);
+            int cols = Columns.Count;
+            int[] widths = new int[cols];
+            for (int c = 0; c < cols; c++) widths[c] = c < ColumnWidths.Count ? ColumnWidths[c] : 120;
+            int x = 6;
+            for (int c = 0; c < cols; c++)
+            {
+                g.DrawString(Columns[c], titleFont, accent, new System.Drawing.RectangleF(x, 42f, widths[c] - 4f, 16f), sf);
+                x += widths[c];
+            }
+            int max = maxRows > 0 ? maxRows : Rows.Count;
+            int rowCap = Math.Max(0, (h - 82) / 14);
+            int shown = Math.Min(Math.Min(max, Rows.Count), rowCap);
+            for (int r = 0; r < shown; r++)
+            {
+                string[] row = Rows[r];
+                float y = 60f + r * 14f;
+                int cx = 6;
+                for (int c = 0; c < cols; c++)
+                {
+                    string value = c < row.Length ? row[c] : "";
+                    g.DrawString(value, rowFont, ink, new System.Drawing.RectangleF(cx, y, widths[c] - 4f, 14f), sf);
+                    cx += widths[c];
+                }
+            }
+            g.DrawString("Timing, looping and command opcodes are not decoded.", rowFont, ink, new System.Drawing.RectangleF(6f, h - 18f, w - 12f, 14f), sf);
+        }
+        return bitmap;
+    }
+
+    public DqixPreviewExport.StillResult ExportTableBitmap(string parent, string identity, string label, int width, int height, int maxRows, IEnumerable<string> protectedRoots)
+    {
+        if (String.IsNullOrEmpty(identity)) identity = String.IsNullOrEmpty(SourceName) ? "bcfg-package" : SourceName;
+        if (String.IsNullOrEmpty(label)) label = identity;
+        int w = Math.Max(240, Math.Min(2048, width));
+        int h = Math.Max(120, Math.Min(2048, height));
+        DqixPreviewExport.StillRecipe recipe = new DqixPreviewExport.StillRecipe();
+        recipe.Section = "Bcfg";
+        recipe.Identity = identity;
+        recipe.Label = label;
+        recipe.CaptureMode = "content";
+        recipe.Width = w;
+        recipe.Height = h;
+        recipe.SizeMode = "current-preview";
+        recipe.BackgroundArgb = unchecked((int)0xFF181B22);
+        recipe.PreserveAlpha = false;
+        recipe.TimingProfileVersion = "inspect-v1";
+        recipe.SamplingMode = "static";
+        if (!String.IsNullOrEmpty(SourceSHA256)) recipe.SourceHashes["bcfg-source-sha256"] = SourceSHA256;
+        recipe.Limitations.Add("BCFG header and clip-name table only; timing, looping and command opcodes are not decoded.");
+        List<string> roots = new List<string>();
+        if (protectedRoots != null) roots.AddRange(protectedRoots);
+        return DqixPreviewExport.ExportStill(recipe, delegate { return RenderTableBitmap(w, h, maxRows); }, parent, roots);
+    }
+}
+
+public sealed class DqixBcfgPreviewPanel : System.Windows.Forms.UserControl
+{
+    readonly System.Windows.Forms.ListView grid = new System.Windows.Forms.ListView
+    {
+        Dock = System.Windows.Forms.DockStyle.Fill, View = System.Windows.Forms.View.Details,
+        FullRowSelect = true, GridLines = true, Name = "BcfgPreviewGrid"
+    };
+    readonly System.Windows.Forms.Label summary = new System.Windows.Forms.Label
+    {
+        Dock = System.Windows.Forms.DockStyle.Top, Height = 28, AutoEllipsis = true, Name = "BcfgPreviewSummary"
+    };
+    readonly System.Windows.Forms.Label status = new System.Windows.Forms.Label
+    {
+        Dock = System.Windows.Forms.DockStyle.Bottom, Height = 44, AutoEllipsis = true, Name = "BcfgPreviewStatus",
+        Text = "Select a BCFG animation-package script to preview its header and clip names."
+    };
+    public const int MaxRows = 20000;
+
+    public DqixBcfgPreviewPanel()
+    {
+        Name = "DqixBcfgPreviewPanel";
+        Controls.Add(grid);
+        Controls.Add(status);
+        Controls.Add(summary);
+    }
+
+    public DqixBcfgPreview LastPreview { get; private set; }
+    public int RowCount { get { return grid.Items.Count; } }
+
+    public DqixBcfgPreview ShowBytes(byte[] storedBytes, string name)
+    {
+        DqixBcfgPreview preview = DqixBcfgPreview.Read(storedBytes, name);
+        Apply(preview);
+        return preview;
+    }
+
+    public DqixBcfgPreview ShowMember(string archivePath, string memberName)
+    {
+        DqixBcfgPreview preview;
+        try
+        {
+            if (String.IsNullOrEmpty(archivePath) || !File.Exists(archivePath))
+                preview = DqixBcfgPreview.Read(null, memberName);
+            else if (archivePath.EndsWith(".bcfg", StringComparison.OrdinalIgnoreCase))
+                preview = DqixBcfgPreview.Read(File.ReadAllBytes(archivePath), String.IsNullOrEmpty(memberName) ? Path.GetFileName(archivePath) : memberName);
+            else
+            {
+                byte[] archiveBytes = File.ReadAllBytes(archivePath);
+                string wanted = (memberName ?? String.Empty).Replace('\\', '/').Replace('!', '/').TrimStart('/');
+                string archiveName = Path.GetFileName(archivePath) ?? String.Empty;
+                string archivePrefix = archiveName.Replace('\\', '/') + "/";
+                if (wanted.StartsWith(archivePrefix, StringComparison.OrdinalIgnoreCase)) wanted = wanted.Substring(archivePrefix.Length);
+                DqixArchiveEntry found = null;
+                foreach (DqixArchiveEntry entry in DqixArchiveTree.Read(archiveBytes, archivePath))
+                {
+                    string entryPath = (entry.Path ?? String.Empty).Replace('\\', '/').Replace('!', '/').TrimStart('/');
+                    if (String.Equals(entryPath, wanted, StringComparison.OrdinalIgnoreCase)) { found = entry; break; }
+                }
+                preview = found == null
+                    ? DqixBcfgPreview.Read(null, memberName)
+                    : DqixBcfgPreview.Read(found.Data, String.IsNullOrEmpty(memberName) ? found.Path : memberName);
+            }
+        }
+        catch (Exception error)
+        {
+            preview = new DqixBcfgPreview();
+            preview.SourceName = memberName ?? String.Empty;
+            preview.Status = "refused";
+            preview.Reason = error.Message;
+        }
+        Apply(preview);
+        return preview;
+    }
+
+    void Apply(DqixBcfgPreview preview)
+    {
+        LastPreview = preview;
+        summary.Text = preview.Describe();
+        grid.BeginUpdate();
+        try
+        {
+            grid.Items.Clear();
+            grid.Columns.Clear();
+            if (preview.Status == "ok")
+            {
+                for (int c = 0; c < preview.Columns.Count; c++)
+                    grid.Columns.Add(preview.Columns[c], c < preview.ColumnWidths.Count ? preview.ColumnWidths[c] : 120);
+                int shown = Math.Min(MaxRows, preview.Rows.Count);
+                for (int r = 0; r < shown; r++)
+                {
+                    string[] row = preview.Rows[r];
+                    System.Windows.Forms.ListViewItem item = new System.Windows.Forms.ListViewItem(row.Length > 0 ? row[0] : "");
+                    for (int c = 1; c < preview.Columns.Count; c++)
+                        item.SubItems.Add(c < row.Length ? row[c] : "");
+                    grid.Items.Add(item);
+                }
+            }
+        }
+        finally { grid.EndUpdate(); }
+        status.Text = preview.Status == "ok"
+            ? "Parsed " + preview.SourceName + ": " + preview.Rows.Count + " clip row(s) rendered."
+            : "Refused " + preview.SourceName + ": " + preview.Reason;
+    }
+
+    public DqixPreviewExport.StillResult ExportDisplayed(string parent, IEnumerable<string> protectedRoots, int width, int height)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No BCFG package is displayed.");
+        int w = width > 0 ? width : 960;
+        int h = height > 0 ? height : 540;
+        return LastPreview.ExportTableBitmap(parent, LastPreview.SourceName, LastPreview.SourceName, w, h, MaxRows, protectedRoots);
+    }
+
+    public string ControlReport()
+    {
+        List<string> names = new List<string>();
+        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status })
+            if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
+        names.Sort(StringComparer.Ordinal);
+        return String.Join(",", names.ToArray()) + "; Renderer=DqixBcfgPreview.RenderTableBitmap; Reader=DqixBcfgPreview.Read; Export=DqixBcfgPreviewPanel.ExportDisplayed";
+    }
+
+    public static readonly string[] RequiredControls = new string[]
+    {
+        "BcfgPreviewGrid", "BcfgPreviewSummary", "BcfgPreviewStatus"
+    };
+
+    public static List<string> MissingControls(string report)
+    {
+        List<string> missing = new List<string>();
+        foreach (string token in RequiredControls)
+            if (String.IsNullOrEmpty(report) || report.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0) missing.Add(token);
+        return missing;
+    }
+}
