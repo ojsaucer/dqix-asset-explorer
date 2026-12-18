@@ -114,9 +114,7 @@ public static class DqixDatabaseSchema
             {
                 result.State = "migration-interrupted";
                 result.Usable = false;
-                result.Reason = "A prepared database migration was interrupted in " + scope +
-                    ". Run the database migration recovery before opening this database: DQIXAssetExplorer.exe -MigrateDatabase -Recover -Workspace \"" +
-                    Path.GetDirectoryName(scope) + "\".";
+                result.Reason = MigrationInterruptedReason(scope);
                 return result;
             }
         }
@@ -252,6 +250,14 @@ public static class DqixDatabaseSchema
         data["CreatedUtc"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
         WriteAtomic(manifest, Serialize(data));
         return manifest;
+    }
+
+    public static string MigrationInterruptedReason(string scopeDirectory)
+    {
+        string scope = Path.GetFullPath(scopeDirectory);
+        return "A prepared database migration was interrupted in " + scope +
+            ". Run the database migration recovery before opening this database: DQIXAssetExplorer.exe -MigrateDatabase -Recover -Workspace \"" +
+            Path.GetDirectoryName(scope) + "\".";
     }
 
     public static DqixDatabaseMigrationResult Migrate(string scopeDirectory, string buildDirectory, string applicationVersion)

@@ -241,6 +241,15 @@ try {
     Assert-Set $r10.Result.Processed @($modelAId, $previewAId) 'Corrupted artifact processed the wrong set.'
     $modelEntry = @($r10.Result.Plan.Process | Where-Object { $_.Identity -ceq $modelAId })
     Assert ($modelEntry.Count -eq 1 -and $modelEntry[0].Reason -ceq 'artifact-missing') 'Corrupted artifact reason was not recorded.'
+    Assert ((Test-Path -LiteralPath $objectPath -PathType Leaf) -and ((Get-FileHash -LiteralPath $objectPath -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $modelArtifact.SHA256)) 'Corrupted artifact object was not restored to its recorded hash.'
+
+    # ---- 9b. Missing artifact object: the engine notices and rebuilds it -----
+    Remove-Item -LiteralPath $objectPath -Force
+    $r10b = Invoke-Run $state $decoders $processors
+    Assert-Set $r10b.Result.Processed @($modelAId, $previewAId) 'Missing artifact processed the wrong set.'
+    $missingEntry = @($r10b.Result.Plan.Process | Where-Object { $_.Identity -ceq $modelAId })
+    Assert ($missingEntry.Count -eq 1 -and $missingEntry[0].Reason -ceq 'artifact-missing') 'Missing artifact reason was not recorded.'
+    Assert ((Test-Path -LiteralPath $objectPath -PathType Leaf) -and ((Get-FileHash -LiteralPath $objectPath -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $modelArtifact.SHA256)) 'Missing artifact object was not recreated.'
 
     # ---- 10. Interrupted run keeps the previous committed state ------------
     $beforeManifest = [IO.File]::ReadAllBytes($manifestPath)
@@ -373,6 +382,59 @@ try {
     Assert ($corruptResult.Committed -and $corruptResult.TotalRecords -eq $good.Count) 'Corrupt manifest was not rebuilt.'
     $rebuilt = Get-ManifestRecords (Join-Path $corruptRoot 'resource-manifest.json')
     Assert ($rebuilt.Count -eq $good.Count) 'Rebuilt manifest record count differs.'
+    $corruptIndexPath = Join-Path $corruptRoot 'resource-index.json'
+    $corruptManifestPath = Join-Path $corruptRoot 'resource-manifest.json'
+    $rebuiltProblem = ''
+    $rebuiltIndex = (New-DqixResourceStore -Root $corruptRoot).LoadIndex([ref]$rebuiltProblem)
+    Assert ($null -ne $rebuiltIndex -and $rebuiltProblem -ceq '' -and $rebuiltIndex.Count -eq $good.Count -and $rebuiltIndex.ManifestSHA256 -ceq (HashText ([IO.File]::ReadAllText($corruptManifestPath, [Text.Encoding]::UTF8)))) 'Rebuilt manifest did not produce a valid index.'
+    $cleanIndexBytes = [IO.File]::ReadAllBytes($corruptIndexPath)
+    $cleanManifestBytes = [IO.File]::ReadAllBytes($corruptManifestPath)
+
+    # Corrupt index next to a valid manifest: rejected, rebuilt without reprocessing resources.
+    [IO.File]::WriteAllText($corruptIndexPath, '{bad index')
+    $corruptIndexProblem = ''
+    $badIndex = (New-DqixResourceStore -Root $corruptRoot).LoadIndex([ref]$corruptIndexProblem)
+    Assert ($null -eq $badIndex -and $corruptIndexProblem.Length -gt 0) 'Corrupt index was accepted.'
+    $script:contentByIdentity = @{}
+    foreach ($d in $good) { $script:contentByIdentity[$d.Identity] = $d.ContentSHA256 }
+    $script:processed.Clear()
+    $script:processorCalls = 0
+    $indexRepair = Invoke-DqixIncrementalResourcePreparation -Store $corruptStore -Resources $good -DecoderVersions $decoders -ProcessorVersions $processors -Processor $processor
+    Assert ($indexRepair.Committed -and $indexRepair.Processed.Count -eq 0 -and $script:processorCalls -eq 0) 'Corrupt index was not recovered without reprocessing unchanged resources.'
+    Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes($corruptIndexPath)) -ceq [Convert]::ToBase64String($cleanIndexBytes)) 'Corrupt index was not rebuilt to the deterministic index.'
+
+    # Missing index next to a valid manifest: rebuilt from the manifest on the next run.
+    Remove-Item -LiteralPath $corruptIndexPath -Force
+    $missingIndexProblem = ''
+    $noIndex = (New-DqixResourceStore -Root $corruptRoot).LoadIndex([ref]$missingIndexProblem)
+    Assert ($null -eq $noIndex) 'A missing index was returned as loaded.'
+    $script:processed.Clear()
+    $script:processorCalls = 0
+    $missingIndexRun = Invoke-DqixIncrementalResourcePreparation -Store $corruptStore -Resources $good -DecoderVersions $decoders -ProcessorVersions $processors -Processor $processor
+    Assert ($missingIndexRun.Committed -and $missingIndexRun.Processed.Count -eq 0) 'Missing index reprocessed unchanged resources.'
+    Assert ((Test-Path -LiteralPath $corruptIndexPath -PathType Leaf) -and [Convert]::ToBase64String([IO.File]::ReadAllBytes($corruptIndexPath)) -ceq [Convert]::ToBase64String($cleanIndexBytes)) 'Missing index was not rebuilt to the deterministic index.'
+
+    # Missing manifest with a still-valid index: full rebuild, equal to a clean build.
+    Remove-Item -LiteralPath $corruptManifestPath -Force
+    $missingManifestPlan = $corruptStore.Plan($good, (ConvertTo-DqixResourceVersionMap $decoders), (ConvertTo-DqixResourceVersionMap $processors))
+    Assert ($missingManifestPlan.TotalExisting -eq 0 -and $missingManifestPlan.Process.Count -eq $good.Count) 'Missing manifest did not schedule every resource.'
+    $script:processed.Clear()
+    $script:processorCalls = 0
+    $missingManifestRun = Invoke-DqixIncrementalResourcePreparation -Store $corruptStore -Resources $good -DecoderVersions $decoders -ProcessorVersions $processors -Processor $processor
+    Assert ($missingManifestRun.Committed -and $missingManifestRun.Processed.Count -eq $good.Count -and $script:processorCalls -eq $good.Count) 'Missing manifest did not run a full rebuild.'
+    Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes($corruptManifestPath)) -ceq [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $freshRoot 'resource-manifest.json')))) 'Missing manifest rebuild differs from a clean full manifest.'
+    Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes($corruptIndexPath)) -ceq [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $freshRoot 'resource-index.json')))) 'Missing manifest rebuild index differs from a clean full index.'
+
+    # Corrupt manifest with an index still present: rejected and rebuilt to the clean build.
+    [IO.File]::WriteAllText($corruptManifestPath, '{bad manifest')
+    $reCorruptPlan = $corruptStore.Plan($good, (ConvertTo-DqixResourceVersionMap $decoders), (ConvertTo-DqixResourceVersionMap $processors))
+    Assert ($reCorruptPlan.ManifestInvalid -and $reCorruptPlan.Process.Count -eq $good.Count) 'Corrupt manifest next to an index did not schedule every resource.'
+    $script:processed.Clear()
+    $script:processorCalls = 0
+    $reCorruptRun = Invoke-DqixIncrementalResourcePreparation -Store $corruptStore -Resources $good -DecoderVersions $decoders -ProcessorVersions $processors -Processor $processor
+    Assert ($reCorruptRun.Committed -and $reCorruptRun.Processed.Count -eq $good.Count) 'Corrupt manifest next to an index was not rebuilt.'
+    Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes($corruptManifestPath)) -ceq [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $freshRoot 'resource-manifest.json')))) 'Corrupt manifest rebuild differs from a clean full manifest.'
+    Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes($corruptIndexPath)) -ceq [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $freshRoot 'resource-index.json')))) 'Corrupt manifest rebuild index differs from a clean full index.'
 
     # ---- 15. Crash between index and manifest writes -----------------------
     # The index carries ManifestSHA256. A stale index next to a manifest (even with the same

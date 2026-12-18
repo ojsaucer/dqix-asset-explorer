@@ -130,8 +130,27 @@ namespace Dqix.Working
         {
             string path = Path.Combine(scope, PointerName);
             if (!File.Exists(path)) return null;
-            Dictionary<string, object> pointer = new DqixJsonSerializer().DeserializeObject(File.ReadAllText(path)) as Dictionary<string, object>;
-            if (pointer == null) return null;
+            Dictionary<string, object> pointer;
+            try
+            {
+                pointer = new DqixJsonSerializer().DeserializeObject(File.ReadAllText(path)) as Dictionary<string, object>;
+            }
+            catch (Exception error)
+            {
+                // An interrupted migration can leave a partial pointer. Name the recovery command
+                // instead of a raw JSON parser error when the migration journal is still present.
+                if (File.Exists(Path.Combine(scope, DqixDatabaseSchema.MigrationJournalName)))
+                    scan.Rejected.Add(DqixDatabaseSchema.MigrationInterruptedReason(scope));
+                else
+                    scan.Rejected.Add("The pointer in " + Path.GetFileName(scope) + " cannot be read: " + error.Message);
+                return null;
+            }
+            if (pointer == null)
+            {
+                if (File.Exists(Path.Combine(scope, DqixDatabaseSchema.MigrationJournalName)))
+                    scan.Rejected.Add(DqixDatabaseSchema.MigrationInterruptedReason(scope));
+                return null;
+            }
             int schema = 1;
             object schemaValue;
             if (pointer.TryGetValue("SchemaVersion", out schemaValue) && schemaValue != null)

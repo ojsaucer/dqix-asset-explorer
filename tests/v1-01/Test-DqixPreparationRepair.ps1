@@ -84,8 +84,19 @@ $result = Repair $fixture.Root
 Write-Host $result.Text
 Assert 'a stage record for other code is not accepted' ($result.Text -notmatch 'Repair state: current')
 Assert 'the refusal names the stage key' ($result.Text -match 'stage key')
+Assert 'a stale stage record is refused as stale' ($result.Text -match 'Repair state: stale' -and $result.Text -match 'Repair action: refused')
 $receipt.StageKey = ('c' * 64)
 Write-Utf8 (Join-Path $fixture.Build 'stage-checkpoint.json') ($receipt | ConvertTo-Json -Depth 8)
+
+Write-Host '--- step 3b: a missing stage record makes the build unfinished and is refused'
+$receiptPath = Join-Path $fixture.Build 'stage-checkpoint.json'
+$receiptSaved = Join-Path $run 'stage-checkpoint.saved'
+Move-Item -LiteralPath $receiptPath -Destination $receiptSaved
+$result = Repair $fixture.Root
+Write-Host $result.Text
+Assert 'a missing stage record is not accepted' ($result.Text -notmatch 'Repair state: current' -and $result.Text -match 'Repair action: refused')
+Assert 'the refusal names the stage with no record' ($result.Text -match 'Stage checkpoint has no record|missing stage record')
+Move-Item -LiteralPath $receiptSaved -Destination $receiptPath
 
 Write-Host '--- step 4a: a build whose own manifests are gone must not read another build"s'
 $other = Join-Path $fixture.Scope 'b-otherbuild'
