@@ -165,6 +165,11 @@ try {
         Assert 'v2 pointer resolves through PowerShell reader' ((Test-Path -LiteralPath $readV2.Checkpoint) -and $readV2.DataWorkspace -eq $mig.Build -and $readV2.Checkpoint -eq $mig.Checkpoint) 'v2 pointer did not resolve'
         $repairV2 = Invoke-Cli @('-Repair', '-Workspace', $mig.Root)
         Assert 'C# locator reads v2 pointer and current manifest' ($repairV2.ExitCode -eq 0 -and $repairV2.Text -match 'Repair state: current') ("exit=$($repairV2.ExitCode) text=$($repairV2.Text)")
+        $currentSnapshot = Snapshot $mig.Scope
+        $planCurrent = Invoke-Cli @('-MigrateDatabase', '-Scope', $mig.Scope, '-Plan')
+        Assert 'migration plan on a current database reports none and changes nothing' ($planCurrent.ExitCode -eq 0 -and $planCurrent.Text -match 'migration plan: none' -and (Snapshot $mig.Scope) -ceq $currentSnapshot) ("exit=$($planCurrent.ExitCode) text=$($planCurrent.Text)")
+        $repeatMigrate = Invoke-Cli @('-MigrateDatabase', '-Scope', $mig.Scope)
+        Assert 'repeated migration is a stable no-op' ($repeatMigrate.ExitCode -eq 0 -and $repeatMigrate.Text -match 'Database migration: none' -and (Snapshot $mig.Scope) -ceq $currentSnapshot) ("exit=$($repeatMigrate.ExitCode) text=$($repeatMigrate.Text)")
 
         # F. Interrupted migration: journal + backup restore the previous pointer and remove partial state.
         $interrupted = New-Fixture $run 'interrupted' $romB
@@ -181,15 +186,27 @@ try {
         Write-Utf8 $interrupted.Pointer '{ incomplete pointer after crash'
         $interruptedCheck = [DqixDatabaseSchema]::Check($interrupted.Build, $romB)
         Assert 'interrupted migration is refused, not opened' ((-not $interruptedCheck.Usable) -and $interruptedCheck.State -eq 'migration-interrupted') ("state=$($interruptedCheck.State)")
+        $repairInterrupted = Invoke-Cli @('-Repair', '-Workspace', $interrupted.Root)
+        Assert 'C# startup repair refuses an interrupted migration' ($repairInterrupted.ExitCode -ne 0 -and $repairInterrupted.Text -match 'migration was interrupted' -and $repairInterrupted.Text -match '-MigrateDatabase -Recover') ("exit=$($repairInterrupted.ExitCode) text=$($repairInterrupted.Text)")
+        $migrateInterrupted = Invoke-Cli @('-MigrateDatabase', '-Scope', $interrupted.Scope)
+        Assert 'next migration attempt explains the interrupted recovery' ($migrateInterrupted.ExitCode -ne 0 -and $migrateInterrupted.Text -match 'migration was interrupted' -and $migrateInterrupted.Text -match '-MigrateDatabase -Recover') ("exit=$($migrateInterrupted.ExitCode) text=$($migrateInterrupted.Text)")
         $recovered = Invoke-Cli @('-MigrateDatabase', '-Recover', '-Scope', $interrupted.Scope)
         Assert 'recovery exits 0 and reports rollback' ($recovered.ExitCode -eq 0 -and $recovered.Text -match 'recovered') ("exit=$($recovered.ExitCode) text=$($recovered.Text)")
         Assert 'recovery restores the previous pointer byte for byte' ([Convert]::ToBase64String([IO.File]::ReadAllBytes($interrupted.Pointer)) -eq [Convert]::ToBase64String($originalPointerBytes)) 'pointer bytes differ after recovery'
         Assert 'recovery removes the uncommitted manifest' (!(Test-Path -LiteralPath (Join-Path $interrupted.Build 'prepared-database.json'))) 'manifest survived recovery'
         Assert-NoMigrationResidue $interrupted.Scope
+        $recoveredSnapshot = Snapshot $interrupted.Scope
+        $repeatRecover1 = Invoke-Cli @('-MigrateDatabase', '-Recover', '-Scope', $interrupted.Scope)
+        $repeatRecover2 = Invoke-Cli @('-MigrateDatabase', '-Recover', '-Scope', $interrupted.Scope)
+        Assert 'repeated recovery reports no interrupted migration' ($repeatRecover1.ExitCode -eq 0 -and $repeatRecover2.ExitCode -eq 0 -and $repeatRecover1.Text -match 'Database migration: none' -and $repeatRecover2.Text -match 'Database migration: none') ("first=$($repeatRecover1.Text) second=$($repeatRecover2.Text)")
+        Assert 'repeated recovery is stable and changes nothing' ($repeatRecover1.Text -ceq $repeatRecover2.Text -and (Snapshot $interrupted.Scope) -ceq $recoveredSnapshot) 'repeated recovery changed files or reported differently'
         $afterRecover = [DqixDatabaseSchema]::Check($interrupted.Build, $romB)
         Assert 'recovered legacy database is usable again' ($afterRecover.Usable -and $afterRecover.State -eq 'legacy') ("state=$($afterRecover.State)")
         $retry = Invoke-Cli @('-MigrateDatabase', '-Scope', $interrupted.Scope)
         Assert 'migration succeeds after recovery' ($retry.ExitCode -eq 0 -and $retry.Text -match 'schema 1 -> 2') ("exit=$($retry.ExitCode) text=$($retry.Text)")
+        $afterRetrySnapshot = Snapshot $interrupted.Scope
+        $repeatAfterRecovery = Invoke-Cli @('-MigrateDatabase', '-Scope', $interrupted.Scope)
+        Assert 'migration after recovery is repeatable and stable' ($repeatAfterRecovery.ExitCode -eq 0 -and $repeatAfterRecovery.Text -match 'Database migration: none' -and (Snapshot $interrupted.Scope) -ceq $afterRetrySnapshot) ("exit=$($repeatAfterRecovery.ExitCode) text=$($repeatAfterRecovery.Text)")
     } else {
         Write-Host 'SKIP: C# CLI migration/recovery checks (application build not present)'
     }
@@ -214,6 +231,14 @@ try {
             Copy-Item -LiteralPath (Join-Path $realScope 'rom-identity.json') -Destination (Join-Path $copyScope 'rom-identity.json')
             Copy-Item -LiteralPath (Join-Path $realBuild 'checkpoint\viewer-checkpoint.json') -Destination (Join-Path $copyBuild 'checkpoint\viewer-checkpoint.json')
             Copy-Item -LiteralPath (Join-Path $realBuild 'preparation-identity.json') -Destination (Join-Path $copyBuild 'preparation-identity.json')
+            $preservedReceipts = @()
+            foreach ($receiptName in @('stage-checkpoint.json', 'stage-maps.json', 'stage-recovery.json', 'stage-fonts.json')) {
+                $receiptSource = Join-Path $realBuild $receiptName
+                if (Test-Path -LiteralPath $receiptSource -PathType Leaf) {
+                    Copy-Item -LiteralPath $receiptSource -Destination (Join-Path $copyBuild $receiptName)
+                    $preservedReceipts += $receiptName
+                }
+            }
             $copyPointer = Join-Path $copyScope 'prepared-workspace.json'
             $pointerJson = Get-Content -LiteralPath $copyPointer -Raw -Encoding UTF8 | ConvertFrom-Json
             $pointerJson.DataWorkspace = $copyBuild
@@ -225,6 +250,12 @@ try {
             Write-Utf8 $copyCheckpoint ($checkpointJson | ConvertTo-Json -Depth 12)
             $pointerJson.CheckpointSHA256 = Hash $copyCheckpoint
             Write-Utf8 $copyPointer ($pointerJson | ConvertTo-Json -Depth 6)
+            $copyBeforeMap = @{}
+            foreach ($line in @((Snapshot $copyScope) -split "`n")) {
+                if (-not $line) { continue }
+                $parts = $line -split '\|', 3
+                $copyBeforeMap[$parts[0]] = $line
+            }
             if ($hasApp) {
                 $copyMigrate = Invoke-Cli @('-MigrateDatabase', '-Scope', $copyScope)
                 Assert 'scratch copy of real ws-a2 migrates to schema 2' ($copyMigrate.ExitCode -eq 0 -and $copyMigrate.Text -match 'schema 1 -> 2') ("exit=$($copyMigrate.ExitCode) text=$($copyMigrate.Text)")
@@ -234,6 +265,17 @@ try {
                 Assert 'scratch ws-a2 manifest records schema 2 and legacy origin' ($copyManifest.SchemaVersion -eq 2 -and $copyManifest.MigratedFrom -eq 1 -and $copyManifest.RomSHA256 -eq 'a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32') 'scratch manifest fields differ'
                 $copyRead = Read-DqixPreparedWorkspace $copyScope 'a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32'
                 Assert 'scratch ws-a2 reads through migrated v2 pointer' ($copyRead.DataWorkspace -eq $copyBuild -and (Test-Path -LiteralPath $copyRead.Checkpoint)) 'scratch read failed'
+                $copyAfterMap = @{}
+                foreach ($line in @((Snapshot $copyScope) -split "`n")) {
+                    if (-not $line) { continue }
+                    $parts = $line -split '\|', 3
+                    $copyAfterMap[$parts[0]] = $line
+                }
+                $changedPreserved = @($copyBeforeMap.Keys | Where-Object {
+                    $_ -ne 'prepared-workspace.json' -and $_ -notmatch '(^|\\)prepared-database\.json$' -and
+                    (-not $copyAfterMap.ContainsKey($_) -or $copyAfterMap[$_] -cne $copyBeforeMap[$_])
+                })
+                Assert 'scratch ws-a2 existing records and files are preserved' ($preservedReceipts.Count -ge 3 -and $changedPreserved.Count -eq 0 -and (Test-Path -LiteralPath (Join-Path $copyBuild 'prepared-database.json'))) (($preservedReceipts -join ', ') + ' changed=' + ($changedPreserved -join ', '))
                 Assert-NoMigrationResidue $copyScope
             } else {
                 Write-Host 'SKIP: C# migration of ws-a2 scratch copy (application build not present)'

@@ -138,7 +138,17 @@ Assert 'the recovery record names what it did' ($record.Action -in @('kept-commi
 Assert 'the retry leaves no transaction folder behind' (@(Get-ChildItem -LiteralPath $build -Directory -Filter '.2d.*').Count -eq 0)
 
 Write-Host '--- step 5: the run is repeatable'
+$repeat = & $dotnet $app @stageArgs 2>&1
+$repeatExit = $LASTEXITCODE
+$repeatText = ($repeat -join "`n")
+Assert 'a further run verifies the stage instead of redoing it' ($repeatExit -eq 0 -and $repeatText -match 'Reused completed stage: 2d')
+$beforeRepeat = Tree $out
+$receiptAfterRecovery = (Get-FileHash -LiteralPath $receipt -Algorithm SHA256).Hash
+$recoveryRecords = @(Get-ChildItem -LiteralPath $build -File -Filter 'recovery-*.json').Count
 & $dotnet $app @stageArgs | Out-Null
-Assert 'a further run verifies the stage instead of redoing it' ($LASTEXITCODE -eq 0)
+Assert 'a second repeat stays a reuse' ($LASTEXITCODE -eq 0)
+Assert 'a repeat leaves the output byte for byte' (SameTree $beforeRepeat (Tree $out))
+Assert 'a repeat leaves the stage record unchanged' ((Get-FileHash -LiteralPath $receipt -Algorithm SHA256).Hash -eq $receiptAfterRecovery)
+Assert 'a repeat writes no new recovery record' (@(Get-ChildItem -LiteralPath $build -File -Filter 'recovery-*.json').Count -eq $recoveryRecords)
 
 Write-Host "PASS: $($script:checks) transaction checks. Evidence: $root"

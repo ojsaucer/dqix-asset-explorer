@@ -998,6 +998,11 @@ namespace Dqix
                 }
                 if (String.IsNullOrEmpty(build))
                 {
+                    if (File.Exists(Path.Combine(scope, DqixDatabaseSchema.MigrationJournalName)))
+                    {
+                        Console.Error.WriteLine(DqixDatabaseSchema.MigrationInterruptedReason(scope));
+                        return 2;
+                    }
                     Console.Error.WriteLine("The prepared-workspace pointer in " + scope + " names no database build; nothing was changed.");
                     return 2;
                 }
