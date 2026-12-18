@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using System.Threading;
+using Dqix.Data;
 
 namespace Dqix.Preparation
 {
@@ -348,6 +349,16 @@ namespace Dqix.Preparation
         /// Writes the one record that says which build a workspace is using. It is written after the last
         /// stage record, in one step, so discovery never follows a half-written pointer.
         /// </summary>
+        static string RelativePath(string rootDirectory, string targetPath)
+        {
+            string root = Path.GetFullPath(rootDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string target = Path.GetFullPath(targetPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (!AtomicFile.Inside(target, root)) throw new InvalidOperationException("A prepared path must stay inside its managed root: " + target);
+            string relative = target.Substring(root.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (String.IsNullOrEmpty(relative)) throw new InvalidOperationException("A prepared relative path cannot be empty.");
+            return relative;
+        }
+
         public static string Activate(string scopeDirectory, string buildDirectory, string romSha256, string checkpointSha256)
         {
             string scope = AtomicFile.Resolve(scopeDirectory);
@@ -355,13 +366,35 @@ namespace Dqix.Preparation
             if (!AtomicFile.Inside(build, scope)) throw new InvalidOperationException("A build must stay inside its ROM scope: " + build);
             string checkpoint = Path.Combine(build, StageTable.CheckpointDirectory, CheckpointName);
             if (!File.Exists(checkpoint)) throw new FileNotFoundException("A complete build must have a checkpoint before it is activated.", checkpoint);
+            // Record the database schema version separately from the application version. A new
+            // preparation writes schema 2 and a portable pointer; an application-only update does
+            // not change either the manifest or the build's data/stage keys.
+            string fingerprint = "";
+            string identityPath = Path.Combine(build, "preparation-identity.json");
+            if (File.Exists(identityPath))
+            {
+                try
+                {
+                    Dictionary<string, object> identity = new DqixJsonSerializer().DeserializeObject(File.ReadAllText(identityPath), StageReceipt.MaxRecordLength) as Dictionary<string, object>;
+                    if (identity != null)
+                    {
+                        object value;
+                        if (identity.TryGetValue("DataFingerprint", out value) && value != null) fingerprint = Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
+                    }
+                }
+                catch (Exception) { }
+            }
+            DqixDatabaseSchema.WriteManifest(build, romSha256, fingerprint, Path.GetFileName(build), StageReceipt.ResolvePreparationVersion(), 0);
+            string dataRelative = RelativePath(scope, build);
+            string checkpointRelative = RelativePath(build, checkpoint);
             Dictionary<string, object> pointer = new Dictionary<string, object>(StringComparer.Ordinal);
-            pointer["SchemaVersion"] = 1;
+            pointer["SchemaVersion"] = 2;
             pointer["Kind"] = "dqix-prepared-workspace";
             pointer["RomSHA256"] = romSha256;
             pointer["Build"] = Path.GetFileName(build);
-            pointer["DataWorkspace"] = build;
-            pointer["Checkpoint"] = Path.Combine(Path.GetFileName(build), StageTable.CheckpointDirectory, CheckpointName);
+            if (!String.IsNullOrEmpty(fingerprint)) pointer["Fingerprint"] = fingerprint;
+            pointer["DataWorkspaceRelative"] = dataRelative;
+            pointer["CheckpointRelative"] = checkpointRelative;
             pointer["CheckpointSHA256"] = checkpointSha256;
             pointer["WrittenUtc"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
             string path = Path.Combine(scope, PointerName);

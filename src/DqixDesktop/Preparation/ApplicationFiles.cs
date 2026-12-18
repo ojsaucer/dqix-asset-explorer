@@ -74,6 +74,7 @@ namespace Dqix.Preparation
             "DqixMonsterRelationshipProvider.cs",
             "DqixBrowserShellModel.cs",
             "DqixPreparationCache.cs",
+            "DqixDatabaseSchema.cs",
             "DqixResearchWorkflow.cs",
             "DqixResearchSession.cs",
             "DqixResearchPanel.cs",

@@ -17,6 +17,8 @@ namespace Dqix.Working
         public string CacheDirectory;
         public string CacheState;
         public string RomSHA256;
+        public int DatabaseSchemaVersion;
+        public string DatabaseCompatibility;
         public DqixStartupCatalog Catalog;
         public DqixViewerLibrary Library;
         public DqixRow[] Maps;
@@ -87,6 +89,12 @@ namespace Dqix.Working
             AssertPreparationIdentity(place.Data, checkpointPath, romSha256);
             if (!String.IsNullOrEmpty(romSha256) && !System.Text.RegularExpressions.Regex.IsMatch(romSha256, "^[a-f0-9]{64}$"))
                 throw new InvalidDataException("The checkpoint does not carry a full ROM SHA256.");
+            // Database compatibility is checked before any catalog input is read. The application
+            // version is not part of this check: an application update opens a compatible database
+            // unchanged, while a newer or damaged schema fails safely with its reason.
+            DqixDatabaseCompatibility database = DqixDatabaseSchema.Check(place.Data, romSha256);
+            if (!database.Usable) throw new InvalidDataException(database.Reason);
+            progress("Prepared database schema " + database.SchemaVersion.ToString(CultureInfo.InvariantCulture) + " (" + database.State + ")");
 
             List<DqixStartupInput> inputs = new List<DqixStartupInput>();
             object manifestsValue;
@@ -222,6 +230,8 @@ namespace Dqix.Working
                 CacheDirectory = cache,
                 CacheState = catalog.CacheState,
                 RomSHA256 = romSha256,
+                DatabaseSchemaVersion = database.SchemaVersion,
+                DatabaseCompatibility = database.State,
                 Catalog = catalog,
                 Library = library,
                 Maps = maps,

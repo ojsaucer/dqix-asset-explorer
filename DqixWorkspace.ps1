@@ -226,6 +226,11 @@ function Read-DqixPreparedWorkspace([string]$Scope, [string]$RomSHA256) {
         throw 'Prepared workspace checkpoint changed or escapes its ROM scope.'
     }
     Assert-DqixCheckpointPathsBound $checkpoint $data ([IO.Path]::GetDirectoryName($scopePath))
+    if (!('DqixDatabaseSchema' -as [type])) {
+        Add-Type -Path (Join-Path $PSScriptRoot 'DqixDatabaseSchema.cs') -ReferencedAssemblies System.Web.Extensions, System.Core
+    }
+    $database = [DqixDatabaseSchema]::Check($data, $result.RomSHA256)
+    if (!$database.Usable) { throw $database.Reason }
     if ($result.SchemaVersion -eq 2) {
         $resolved = [ordered]@{}
         foreach ($property in $result.PSObject.Properties) { $resolved[$property.Name] = $property.Value }

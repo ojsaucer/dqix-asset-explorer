@@ -28,13 +28,18 @@ try {
     . "$PSScriptRoot\DqixFileSafety.ps1"
     $DataWorkspace = Get-DqixLocalPath $DataWorkspace
     Assert-DqixNoPendingRepair $DataWorkspace
+    if (!('DqixDatabaseSchema' -as [type])) {
+        Add-Type -Path (Join-Path $PSScriptRoot 'DqixDatabaseSchema.cs') -ReferencedAssemblies System.Web.Extensions, System.Core
+    }
+    $database = [DqixDatabaseSchema]::Check($DataWorkspace)
+    if (!$database.Usable) { throw $database.Reason }
     if($checkpoint.SchemaVersion -ne 1 -or $checkpoint.Status -ne 'validated' -or !$checkpoint.ArtifactValidated -or $checkpoint.PublicationPerformed){throw 'Viewer checkpoint is not a validated private cohort.'}
     if(!$ManifestDirectory){$ManifestDirectory=$checkpoint.ManifestDirectory}
     $manifests=(Resolve-Path -LiteralPath $ManifestDirectory).Path.TrimEnd('\')
     Assert-DqixNoPendingRepair $manifests
     if($manifests -ine [IO.Path]::GetFullPath($checkpoint.ManifestDirectory).TrimEnd('\')){throw 'ManifestDirectory differs from selected checkpoint.'}
     $helpers=@('DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs','DqixExportRules.cs','DqixTextureViewer.cs','DqixNitroCell.cs','DqixNitroCellView.cs','DqixBrowserAdapter.cs','DqixAssetCapability.cs','DqixAssetCapabilityAdapter.cs','DqixPreviewTiming.cs','DqixSavedSelections.cs','DqixViewerStartup.cs',
-        'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixAreaModelManifest.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPlayerAnimationSampler.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixFonts.cs','DqixSymbols.cs','DqixPaletteContexts.cs','DqixAssetLinks.cs','DqixDiagnostics.cs','DqixPortableProject.cs','DqixDecompReference.cs','DqixResearchStore.cs','DqixMonsterRelationshipProvider.cs','DqixBrowserShellModel.cs','DqixPreparationCache.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixResearchWindow.cs',
+        'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixAreaModelManifest.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPlayerAnimationSampler.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixFonts.cs','DqixSymbols.cs','DqixPaletteContexts.cs','DqixAssetLinks.cs','DqixDiagnostics.cs','DqixPortableProject.cs','DqixDecompReference.cs','DqixResearchStore.cs','DqixMonsterRelationshipProvider.cs','DqixBrowserShellModel.cs','DqixPreparationCache.cs','DqixDatabaseSchema.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixResearchWindow.cs',
         'DqixEquipmentInventoryModel.cs','DqixEquipmentInventoryJson.cs','DqixPlayerPreviewSession.cs','DqixPlayerCompatibilityReport.cs','DqixPlayerAnimationCapture.cs','DqixPlayerPreviewBrowser.cs','DqixPlayerPreviewRenderAdapter.cs','DqixPlayerPreviewMeshProvider.cs','DqixIndexedPlayerMeshProvider.cs','DqixPlayerModelContextResolver.cs','DqixExplicitMeshProvider.cs','DqixExplicitMeshManifest.cs','DqixAudioBrowser.cs', 'DqixAllFilesBrowser.cs','DqixResourceAccess.cs','DqixGameplayData.cs','DqixWork.cs','DqixArchiveExtraction.cs','DqixPlayerPreview.cs','DqixPlayerAssemblyEvidence.cs','DqixAssetCoverage.cs','DqixAudioInventory.cs','DqixMovieTools.cs','DqixMobiclip.cs')
     $helpers += 'DqixLzDecompressor.cs','DqixNarc.cs','DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollision.cs','DqixCollisionView.cs'
     $helpers += 'DqixDurableJson.cs'

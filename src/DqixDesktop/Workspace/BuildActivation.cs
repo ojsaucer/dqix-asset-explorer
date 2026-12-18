@@ -56,6 +56,17 @@ namespace Dqix.Working
                 result.Reason = "The build keeps its " + IncompleteMarker + " marker: its preparation did not finish.";
                 return result;
             }
+            // The database schema is independent of the application version. A legacy database
+            // without a manifest stays usable; a newer or damaged schema is refused with its reason
+            // before any checkpoint or stage output is read.
+            DqixDatabaseCompatibility database = DqixDatabaseSchema.Check(buildDirectory);
+            if (!database.Usable)
+            {
+                result.State = database.State;
+                result.Reason = database.Reason;
+                result.Problems.Add(database.Reason);
+                return result;
+            }
 
             Dictionary<string, object> run = Read(Path.Combine(buildDirectory, RunRecordName), result);
             if (run != null)
