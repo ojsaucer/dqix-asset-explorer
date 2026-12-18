@@ -46,6 +46,12 @@ Refused 'a map export into a folder that holds files' { [DqixMapGeometryExport]:
 # The area helpers must be startup-bound; an options object built by hand is refused, which is the
 # guard the headless path has to satisfy before it may write anything.
 Refused 'a map export whose area helpers are not startup-bound' { [DqixMapGeometryExport]::Export($options, 'B01M05', (Join-Path $run 'd'), $token) } 'startup-bound'
+# The assembled glTF scene export passes through the same guards, with its own file names.
+Refused 'a map scene export with no options' { [DqixMapGeometryExport]::ExportScene($null, 'B01M05', (Join-Path $run 'sa'), $token) } 'options'
+Refused 'a map scene export with no map id' { [DqixMapGeometryExport]::ExportScene($options, '', (Join-Path $run 'sb'), $token) } 'map id'
+Refused 'a map scene export with a bad map id' { [DqixMapGeometryExport]::ExportScene($options, 'B01 M05/..', (Join-Path $run 'sc'), $token) } 'map id'
+Refused 'a map scene export into a folder that holds files' { [DqixMapGeometryExport]::ExportScene($options, 'B01M05', $held, $token) } 'already holds files'
+Refused 'a map scene export whose area helpers are not startup-bound' { [DqixMapGeometryExport]::ExportScene($options, 'B01M05', (Join-Path $run 'sd'), $token) } 'startup-bound'
 
 # 2. The geometry itself needs the converter and real assets. Name the skip, never count it as a pass.
 $converter = Join-Path $PSScriptRoot 'apicula-latest-windows\apicula.exe'
@@ -54,6 +60,7 @@ if (!(Test-Path -LiteralPath $converter)) {
 } else {
     Skip 'map geometry export' 'a rom-free test has no prepared map assets; proved by -FamilyProbe map on 2026-12-10 (B01M05, B01M06, B01M07)'
 }
+Skip 'map scene export' 'the glTF scene needs the converter and real map assets; proved by tests/v1-01/Test-DqixMapSceneExport.ps1'
 
-Write-Host ("PASS: {0} map geometry guard checks." -f $checks.Count)
+Write-Host ("PASS: {0} map geometry and map scene guard checks." -f $checks.Count)
 foreach ($skip in $skips) { Write-Host ("SKIP: " + $skip) }

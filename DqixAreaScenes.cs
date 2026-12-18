@@ -428,6 +428,9 @@ public static class DqixAreaScenes
     {
         public string Path; public DqixModelTexture Texture; public List<Point> UV;
         public DqixTextureEvidence.Texture NativeTexture;
+        // The stored texture/palette names and which donor set supplied each one. The zone chain rule
+        // makes the first donor that carries a name win; this records the provenance per frame.
+        public string TextureName, PaletteName, TextureSource, PaletteSource;
     }
     public sealed class PartState
     {
@@ -439,7 +442,38 @@ public static class DqixAreaScenes
         public DqixModelMesh AnimatedMesh;
         public DqixModelPart SourcePart;
         public Matrix3D World;
+        public PlacementInfo Placement;
+        public string MissingTexture, MissingReason;
         public readonly Dictionary<string, MaterialFrame> Frames = new Dictionary<string, MaterialFrame>(StringComparer.Ordinal);
+    }
+    // Scene structure exposed for export: every BMBL group, every BMDJ placement and every declared
+    // collision instance, so a scene format can keep the same names and parent hierarchy as the
+    // preview. Positions are the decoded values; nothing is guessed.
+    public sealed class GroupInfo
+    {
+        public string Name; public Vector3D Position; public int Index;
+    }
+    public sealed class PlacementInfo
+    {
+        public int Key, ResourceKey, ParentKey, Flags, GroupIndex;
+        public string InstanceName, ResourceName, ModelName, Kind, Group;
+        public Vector3D Position, Scale, Rotation;
+        public bool RotationUnsupported, Collision, Package, HasMesh, Visible;
+        public Matrix3D World = Matrix3D.Identity;
+    }
+    public sealed class CollisionInfo
+    {
+        public string Name, MemberName, Group;
+        public int PlacementKey = -1, GroupIndex;
+        public bool DirectPlacement, Unplaced;
+        public Matrix3D World = Matrix3D.Identity;
+    }
+    public sealed class MissingComponent
+    {
+        public string Kind, Name, Detail, Model, Material, Texture;
+        public int PlacementKey = -1;
+        public bool HasWorld, Marker;
+        public Point3D WorldPosition;
     }
     public sealed class Scene : IDisposable
     {
@@ -449,6 +483,10 @@ public static class DqixAreaScenes
         public int SourceFrames = 1, Resources, Instances, CollisionResources, MissingResources, OmittedPlacements;
         public Rect3D Bounds = Rect3D.Empty;
         public readonly List<PartState> States = new List<PartState>();
+        public readonly List<GroupInfo> Groups = new List<GroupInfo>();
+        public readonly List<PlacementInfo> Placements = new List<PlacementInfo>();
+        public readonly List<CollisionInfo> Collisions = new List<CollisionInfo>();
+        public readonly List<MissingComponent> Missing = new List<MissingComponent>();
         public int PatternTracks { get { return States.Count(s => s.Track != null && s.Frames.Count > 0); } }
         public int UVTracks { get { return States.Count(s => s.UVTrack != null); } }
         public int ColorTracks { get { return States.Count(s => s.ColorTrack != null); } }
@@ -555,8 +593,9 @@ public static class DqixAreaScenes
         }
     }
     sealed class ResourceRecord { public int Key, Flags, Mask; public string Name; }
-    sealed class Placement { public int Key, Resource, Parent, Flags; public Vector3D Position, Scale, Rotation; }
-    sealed class Bank { public string Name; public DqixTextureEvidence.Resource Data; }
+    sealed class Placement { public int Key, Resource, Parent, Flags; public Vector3D Position, Scale, Rotation; public string InstanceName = ""; }
+    sealed class Bank { public string Name, Source; public int Index; public DqixTextureEvidence.Resource Data; }
+    sealed class Donor { public string Source; public DqixTextureEvidence.Resource Data; }
     static string Stem(string value)
     {
         Need(!String.IsNullOrEmpty(value) && value.IndexOfAny(new[] { '/', '\\', ':', '"' }) < 0 && !value.Contains(".."), "Invalid scene resource name.");
@@ -614,44 +653,40 @@ public static class DqixAreaScenes
                 evidence.AppendLine(archive.Path + " SHA256 " + archive.SHA256);
                 foreach (var m in archive.Members.Values) evidence.AppendLine("  " + m.Index + " @" + m.Offset + "+" + m.StoredLength + " " + m.Name + " stored=" + m.StoredHash + " decoded=" + m.NativeHash);
             }
-            var groups = new List<Tuple<string, Vector3D>>(); var bankNames = new HashSet<string>(StringComparer.Ordinal);
+            var groups = new List<Tuple<string, Vector3D>>(); var declaredBanks = new SortedSet<string>(StringComparer.Ordinal);
             foreach (var m in ambl.Members.Values.Where(m => m.Name.EndsWith(".bmbl", StringComparison.Ordinal)))
                 foreach (var i in ReadScript(m.Data))
                 {
-                    if (i.Opcode == 0x65) { Need(i.Args.Length >= 5, "BMBL scene group arguments."); groups.Add(Tuple.Create(i.Text(4), Vector(i, 1))); }
-                    if (i.Opcode == 0x6c) foreach (var a in i.Args) if (a is string && ((string)a).Length > 0) bankNames.Add(Stem((string)a));
+                    if (i.Opcode == 0x65)
+                    {
+                        Need(i.Args.Length >= 5, "BMBL scene group arguments.");
+                        Vector3D groupPosition = Vector(i, 1);
+                        groups.Add(Tuple.Create(i.Text(4), groupPosition));
+                        scene.Groups.Add(new GroupInfo { Name = i.Text(4), Position = groupPosition, Index = scene.Groups.Count });
+                    }
+                    if (i.Opcode == 0x6c) foreach (var a in i.Args) if (a is string && ((string)a).Length > 0) declaredBanks.Add(Stem((string)a));
                 }
-            // Some areas (for example B01M37) store shared NSBTX banks without enumerating them in BMBL 0x6c.
-            // Load every NSBTX member actually present in the AMBL so their textures remain available.
-            foreach (var m in ambl.Members.Values.Where(m => m.Name.EndsWith(".nsbtx", StringComparison.Ordinal)))
-                bankNames.Add(Stem(m.Name));
             Need(groups.Count > 0 && groups.Count <= 256, "No supported BMBL scene groups.");
+            // Verified zone-chain rule (docs/specs/model-texture-binding.md and DqixZoneBankIndex): the
+            // AMBL loads every .nsbtx member it stores in archive index order and prepends each to the
+            // zone chain, so the last loaded bank is the chain head. The BMDJ record mask is an
+            // animation retarget selector and never chooses texels. Only this archive's own banks are
+            // used; a declared bank the AMBL does not store blocks the area explicitly.
             var banks = new List<Bank>();
-            foreach (string name in bankNames)
+            foreach (var member in ambl.Members.Values.Where(m => m.Name.EndsWith(".nsbtx", StringComparison.Ordinal)).OrderBy(m => m.Index))
+            {
+                string bankName = System.IO.Path.GetFileNameWithoutExtension(member.Name);
+                Native(member.Data, "BTX0");
+                string bankPath = System.IO.Path.Combine(root, bankName + ".nsbtx"); File.WriteAllBytes(bankPath, member.Data);
+                banks.Add(new Bank { Name = bankName, Source = "area chain " + bankName, Index = member.Index, Data = DqixTextureEvidence.ReadRawNamesForInspection(bankPath) });
+            }
+            foreach (string declared in declaredBanks)
             {
                 string storedBankName; string bankAliasError;
-                Member member = ResolveBankMember(ambl, name, out storedBankName, out bankAliasError);
+                Member declaredMember = ResolveBankMember(ambl, declared, out storedBankName, out bankAliasError);
                 if (bankAliasError != null) throw new InvalidDataException(bankAliasError);
-                if (member == null)
-                {
-                    // A few areas declare banks that are stored in another area's AMBL (for example B01M75 -> B01M61T1).
-                    // Resolve those banks from the shared map directory instead of failing the whole scene.
-                    foreach (var candidatePath in Directory.GetFiles(map, "*.ambl"))
-                    {
-                        if (String.Equals(candidatePath, ambl.Path, StringComparison.OrdinalIgnoreCase)) continue;
-                        token.ThrowIfCancellationRequested();
-                        try
-                        {
-                            var candidate = ReadArchive(candidatePath, token);
-                            if (candidate.Members.TryGetValue(name + ".nsbtx", out member)) { storedBankName = name; break; }
-                        }
-                        catch (InvalidDataException) { }
-                    }
-                }
-                Need(member != null, "Missing BMBL shared texture bank: " + name);
-                if (!String.Equals(storedBankName, name, StringComparison.Ordinal)) evidence.AppendLine("Bank alias: " + name + " -> " + storedBankName + ".nsbtx");
-                Native(member.Data, "BTX0"); string path = System.IO.Path.Combine(root, name + ".nsbtx"); File.WriteAllBytes(path, member.Data);
-                banks.Add(new Bank { Name = name, Data = DqixTextureEvidence.ReadRawNamesForInspection(path) });
+                Need(declaredMember != null, "Missing BMBL shared texture bank: " + declared);
+                if (!String.Equals(storedBankName, declared, StringComparison.Ordinal)) evidence.AppendLine("Bank alias: " + declared + " -> " + storedBankName + ".nsbtx");
             }
             int groupIndex = 0, nextMaterial = 0; long pixelBudget = 0; int triangleBudget = 0;
             foreach (var group in groups)
@@ -659,6 +694,7 @@ public static class DqixAreaScenes
             {
                 token.ThrowIfCancellationRequested(); var instructions = ReadScript(member.Data);
                 var records = new Dictionary<int, ResourceRecord>(); var placements = new Dictionary<int, Placement>(); var names = new List<string>();
+                var missingModels = new Dictionary<int, string>(); var geometryFailures = new Dictionary<int, string>();
                 foreach (var i in instructions)
                 {
                     if (i.Opcode == 0x6c)
@@ -671,6 +707,7 @@ public static class DqixAreaScenes
                         Need(i.Args.Length == 7 || i.Args.Length == 10 || i.Args.Length == 13 || i.Args.Length == 14, "Unsupported BMDJ placement dialect.");
                         Need(!placements.ContainsKey(i.Int(0)), "Duplicate BMDJ placement key.");
                         placements.Add(i.Int(0), new Placement { Key = i.Int(0), Resource = i.Int(1), Position = Vector(i, 2), Parent = i.Int(5),
+                            InstanceName = i.Args.Length > 6 && i.Args[6] is string ? (string)i.Args[6] : "",
                             Scale = i.Args.Length > 10 ? Vector(i, 7) : new Vector3D(1, 1, 1),
                             Rotation = i.Args.Length > 7 ? Vector(i, i.Args.Length > 10 ? 10 : 7) : new Vector3D(),
                             Flags = i.Args.Length > 13 ? (i.Int(13) & 255) ^ 0x30 : 15 });
@@ -687,19 +724,12 @@ public static class DqixAreaScenes
                     token.ThrowIfCancellationRequested(); scene.Resources++;
                     if (record.Name.Length >= 4 && record.Name[3] == 'A') { scene.CollisionResources++; continue; }
                     Member model;
-                    if (!amdj.Members.TryGetValue(record.Name + ".nsbmd", out model)) { scene.MissingResources++; evidence.AppendLine("Missing model: " + record.Name); continue; }
+                    if (!amdj.Members.TryGetValue(record.Name + ".nsbmd", out model)) { scene.MissingResources++; missingModels[record.Key] = record.Name; evidence.AppendLine("Missing model: " + record.Name); continue; }
                     if (progress != null) progress("Area " + area + ": " + record.Name);
                     try
                     {
                     Native(model.Data, "BMD0"); string folder = System.IO.Path.Combine(root, "g" + groupIndex + "r" + record.Key); System.IO.Directory.CreateDirectory(folder);
                     string input = System.IO.Path.Combine(folder, "source.nsbmd"); File.WriteAllBytes(input, model.Data);
-                    var selectedBanks = new List<Bank>(banks);
-                    if (record.Mask != 0)
-                    {
-                        selectedBanks.Clear();
-                        for (int n = 0; n < 8; n++) if ((record.Mask & (1 << n)) != 0)
-                        { Need(n < names.Count, "Texture bank mask references missing BMDJ name."); var bank = banks.SingleOrDefault(b => b.Name.Contains(names[n])); Need(bank != null, "BMDJ texture bank is not loaded by AMBL."); selectedBanks.Add(bank); }
-                    }
                     var extra = new List<string>(); Member skeletal;
                     if ((record.Flags & 1) != 0 && amdj.Members.TryGetValue(record.Name + ".nsbca", out skeletal))
                     { string path = System.IO.Path.Combine(folder, "source.nsbca"); File.WriteAllBytes(path, skeletal.Data); extra.Add(path); }
@@ -710,15 +740,22 @@ public static class DqixAreaScenes
                     var pairs = DqixTextureEvidence.ReadStaticMaterialBindings(input);
                     var addresses = DqixModelResources.MaterialAddresses(model.Data, pairs);
                     var own = DqixTextureEvidence.ReadRawNamesForInspection(input);
-                    var donors = new List<DqixTextureEvidence.Resource> { own }; donors.AddRange(selectedBanks.Select(b => b.Data));
-                    var allDonors = new List<DqixTextureEvidence.Resource>(donors);
-                    foreach (var bank in banks) if (!allDonors.Contains(bank.Data)) allDonors.Add(bank.Data);
-                    foreach (var globalResource in GetGlobalBankResources(map, token)) if (!allDonors.Contains(globalResource)) allDonors.Add(globalResource);
+                    // Verified zone-chain rule (docs/specs/model-texture-binding.md): the model's own
+                    // TEX0 is the first donor, then the AMBL's stored .nsbtx members in reverse archive
+                    // index order (last loaded bank is the chain head). First donor with the stored
+                    // name wins. No bank outside this area's archive is consulted.
+                    var donors = new List<Donor>();
+                    donors.Add(new Donor { Source = "model TEX0", Data = own });
+                    for (int bi = banks.Count - 1; bi >= 0; bi--) donors.Add(new Donor { Source = banks[bi].Source, Data = banks[bi].Data });
                     List<Pattern> patterns = new List<Pattern>(); Member pattern;
                     if ((record.Flags & 8) != 0)
                     {
                         if (amdj.Members.TryGetValue(record.Name + ".nsbtp", out pattern)) patterns = ReadPatterns(pattern.Data);
-                        else evidence.AppendLine(record.Name + ": declared texture-pattern animation is missing.");
+                        else
+                        {
+                            evidence.AppendLine(record.Name + ": declared texture-pattern animation is missing.");
+                            scene.Missing.Add(new MissingComponent { Kind = "missing-pattern", Name = record.Name, Detail = "The BMDJ record declares texture-pattern animation, but the area archive stores no " + record.Name + ".nsbtp member; the rest frame is used.", Model = record.Name, Marker = false });
+                        }
                     }
                     var uvTracks = new List<MaterialTrack>(); var colorTracks = new List<MaterialTrack>();
                     foreach (var kind in new[] { Tuple.Create(4, ".nsbta"), Tuple.Create(2, ".nsbma") })
@@ -738,6 +775,7 @@ public static class DqixAreaScenes
                         var address = addresses.SingleOrDefault(a => a.Material == part.MaterialIndex && a.ConverterModelName == part.ModelName && a.ConverterMaterialName == part.MaterialName);
                         Need(address != null, "Native scene material identity mismatch.");
                         part.NativeAlpha = (int)(address.PolygonAttr >> 16 & 31); part.HasAlpha = part.NativeAlpha < 31;
+                        part.DoubleSided = (address.PolygonAttr & (1u << 6)) != 0;
                         if (address.FlatColor) { part.HasFlatColor = true; part.FlatR = address.FlatR; part.FlatG = address.FlatG; part.FlatB = address.FlatB; }
                         part.ApplyMaterial = true;
                         var state = new PartState { Part = part, Address = address, SourceUV = part.UV.ToList() }; states.Add(part, state);
@@ -751,6 +789,7 @@ public static class DqixAreaScenes
                         Need(matching.Length <= 1, "Ambiguous scene pattern material track.");
                         if (matching.Length == 1) { state.Pattern = matching[0].Item1; state.Track = matching[0].Item2; scene.SourceFrames = Math.Max(scene.SourceFrames, state.Pattern.Frames); }
                         var pair = pairs.Single(p => p.BlockOffset == address.Block && p.ModelIndex == address.ModelInBlock && p.MaterialIndex == address.Material);
+                        state.MissingTexture = DqixTextureEvidence.DisplayName(pair.TextureNameBytes);
                         var uv = part.UV.ToList();
                         try
                         {
@@ -758,30 +797,49 @@ public static class DqixAreaScenes
                             if (!address.FlatColor)
                             {
                                 Need(String.IsNullOrEmpty(pair.Reason), "Unresolved scene texture/palette pairing: " + pair.Reason);
-                                state.Rest = BuildFrame(part, uv, address, allDonors, DqixTextureEvidence.DisplayName(pair.TextureNameBytes), DqixTextureEvidence.DisplayName(pair.PaletteNameBytes), folder, "rest-" + part.MaterialIndex, ref pixelBudget, token);
+                                state.Rest = BuildFrame(part, uv, address, donors, DqixTextureEvidence.DisplayName(pair.TextureNameBytes), DqixTextureEvidence.DisplayName(pair.PaletteNameBytes), folder, "rest-" + part.MaterialIndex, ref pixelBudget, token);
                             }
                             if (state.Track != null)
                                 foreach (var key in state.Track.Keys)
                                 {
                                     string id = key.Texture + "\0" + key.Palette; if (state.Frames.ContainsKey(id)) continue;
-                                    state.Frames.Add(id, BuildFrame(part, uv, address, allDonors, key.Texture, key.Palette, folder, "pattern-" + part.MaterialIndex + "-" + state.Frames.Count, ref pixelBudget, token));
+                                    state.Frames.Add(id, BuildFrame(part, uv, address, donors, key.Texture, key.Palette, folder, "pattern-" + part.MaterialIndex + "-" + state.Frames.Count, ref pixelBudget, token));
                                 }
                         }
-                        catch (InvalidDataException error) { state.Rest = null; state.Frames.Clear(); evidence.AppendLine(record.Name + "/" + part.MaterialName + " untextured: " + error.Message); }
+                        catch (InvalidDataException error) { state.Rest = null; state.Frames.Clear(); state.MissingReason = error.Message; evidence.AppendLine(record.Name + "/" + part.MaterialName + " untextured: " + error.Message); }
                         part.UV = uv;
                     }
-                    if ((record.Flags & 16) != 0) evidence.AppendLine(record.Name + ": BCFG package/event state is not evaluated.");
+                    if ((record.Flags & 16) != 0)
+                    {
+                        evidence.AppendLine(record.Name + ": BCFG package/event state is not evaluated.");
+                        scene.Missing.Add(new MissingComponent { Kind = "package-state", Name = record.Name, Detail = "BCFG package/event state is not evaluated; the declared package resource is listed with its placement, but its event-driven contents and state are not part of this static scene.", Model = record.Name, Marker = false });
+                    }
                     if (mesh.Clips.Count > 1) evidence.AppendLine(record.Name + ": inspection uses first explicitly bound skeletal clip; event-driven clip selection is not evaluated.");
                     }
                     catch (InvalidDataException error)
                     {
-                        meshes.Remove(record.Key); scene.MissingResources++;
+                        meshes.Remove(record.Key); scene.MissingResources++; geometryFailures[record.Key] = error.Message;
                         evidence.AppendLine(record.Name + ": geometry unavailable: " + error.Message);
                     }
                 }
+                var placementInfos = new Dictionary<int, PlacementInfo>();
                 foreach (var placement in placements.Values)
                 {
-                    DqixModelMesh mesh; if (!meshes.TryGetValue(placement.Resource, out mesh)) continue;
+                    ResourceRecord placementRecord;
+                    records.TryGetValue(placement.Resource, out placementRecord);
+                    string resourceName = placementRecord == null ? "" : placementRecord.Name;
+                    bool collisionRecord = resourceName.Length >= 4 && resourceName[3] == 'A';
+                    bool packageRecord = placementRecord != null && (placementRecord.Flags & 0x10) != 0;
+                    var info = new PlacementInfo
+                    {
+                        Key = placement.Key, ResourceKey = placement.Resource, ParentKey = placement.Parent, Flags = placement.Flags,
+                        InstanceName = placement.InstanceName ?? "", ResourceName = resourceName, Group = group.Item1, GroupIndex = groupIndex,
+                        Position = placement.Position, Scale = placement.Scale, Rotation = placement.Rotation,
+                        Collision = collisionRecord, Package = packageRecord,
+                        Kind = collisionRecord ? "collision" : packageRecord ? "package" : "model"
+                    };
+                    placementInfos[placement.Key] = info;
+                    scene.Placements.Add(info);
                     var seen = new HashSet<int>(); var chain = placement; var matrix = Matrix3D.Identity; int visibility = placement.Flags;
                     while (true)
                     {
@@ -793,7 +851,47 @@ public static class DqixAreaScenes
                         if (chain.Parent < 0) { matrix.Translate(group.Item2); break; }
                         Need(placements.TryGetValue(chain.Parent, out chain), "Missing scene parent key.");
                     }
-                    if (chain.Rotation.LengthSquared > 0) { scene.OmittedPlacements++; evidence.AppendLine("Placement " + placement.Key + ": nonzero rotation unsupported."); continue; }
+                    bool rotated = chain.Rotation.LengthSquared > 0;
+                    info.Visible = !((visibility & 0x10) != 0 || (visibility & 1) == 0);
+                    if (rotated)
+                    {
+                        // Marker position uses declared translations only; the unproven rotation is not applied.
+                        double mx = group.Item2.X, my = group.Item2.Y, mz = group.Item2.Z;
+                        Placement walk = placement; var seenMarker = new HashSet<int>();
+                        while (walk != null && seenMarker.Add(walk.Key))
+                        {
+                            mx += walk.Position.X; my += walk.Position.Y; mz += walk.Position.Z;
+                            if (walk.Parent < 0) break;
+                            Placement parentPlacement; if (!placements.TryGetValue(walk.Parent, out parentPlacement)) break;
+                            walk = parentPlacement;
+                        }
+                        info.RotationUnsupported = true;
+                        info.World = matrix;
+                        scene.OmittedPlacements++;
+                        evidence.AppendLine("Placement " + placement.Key + ": nonzero rotation unsupported.");
+                        scene.Missing.Add(new MissingComponent { Kind = "unsupported-rotation", Name = String.IsNullOrEmpty(resourceName) ? ("placement_" + placement.Key) : resourceName,
+                            Detail = "Placement " + placement.Key + " has a nonzero rotation; the rotation convention is not proven, so the placement is not drawn. Marker uses declared translations only.",
+                            Model = resourceName, PlacementKey = placement.Key, HasWorld = true, WorldPosition = new Point3D(mx, my, mz), Marker = true });
+                        continue;
+                    }
+                    info.World = matrix;
+                    if (collisionRecord) continue;
+                    if (missingModels.ContainsKey(placement.Resource))
+                    {
+                        info.ModelName = resourceName;
+                        scene.Missing.Add(new MissingComponent { Kind = "missing-model", Name = resourceName, Detail = "The BMDJ record declares model " + resourceName + ", but the area archive stores no " + resourceName + ".nsbmd member.", Model = resourceName, PlacementKey = placement.Key, HasWorld = true, WorldPosition = matrix.Transform(new Point3D(0, 0, 0)), Marker = true });
+                        continue;
+                    }
+                    if (geometryFailures.ContainsKey(placement.Resource))
+                    {
+                        info.ModelName = resourceName;
+                        scene.Missing.Add(new MissingComponent { Kind = "missing-geometry", Name = resourceName, Detail = "Model " + resourceName + " could not be converted or read: " + geometryFailures[placement.Resource], Model = resourceName, PlacementKey = placement.Key, HasWorld = true, WorldPosition = matrix.Transform(new Point3D(0, 0, 0)), Marker = true });
+                        continue;
+                    }
+                    DqixModelMesh mesh;
+                    info.HasMesh = meshes.TryGetValue(placement.Resource, out mesh);
+                    if (!info.HasMesh) continue;
+                    info.ModelName = mesh.ModelName;
                     scene.Instances++;
                     foreach (var source in mesh.Parts)
                     {
@@ -801,13 +899,63 @@ public static class DqixAreaScenes
                         var part = new DqixModelPart { MaterialIndex = nextMaterial++, MaterialName = source.MaterialName, ModelName = source.ModelName,
                             Positions = source.Positions.Select(p => matrix.Transform(p)).ToList(), UV = source.UV.ToList(), Indices = source.Indices,
                             HasFlatColor = source.HasFlatColor, FlatR = source.FlatR, FlatG = source.FlatG, FlatB = source.FlatB, HasAlpha = source.HasAlpha,
-                            ApplyMaterial = true, NativeAlpha = source.NativeAlpha };
+                            ApplyMaterial = true, NativeAlpha = source.NativeAlpha, DoubleSided = source.DoubleSided };
                         foreach (var p in part.Positions) scene.Bounds.Union(p);
                         var template = states[source]; var instance = new PartState { Part = part, Flags = visibility, Rest = template.Rest, Pattern = template.Pattern, Track = template.Track,
                             UVTrack = template.UVTrack, ColorTrack = template.ColorTrack, SourceUV = template.SourceUV, Address = template.Address,
-                            AnimatedMesh = mesh.Clips.Count > 0 && DqixModelSkin.Supported(mesh) ? mesh : null, SourcePart = source, World = matrix };
+                            AnimatedMesh = mesh.Clips.Count > 0 && DqixModelSkin.Supported(mesh) ? mesh : null, SourcePart = source, World = matrix,
+                            Placement = info, MissingTexture = template.MissingTexture, MissingReason = template.MissingReason };
                         if (instance.AnimatedMesh != null) scene.SourceFrames = Math.Max(scene.SourceFrames, (int)Math.Ceiling(mesh.Clips[0].Duration * 60));
                         foreach (var f in template.Frames) instance.Frames.Add(f.Key, f.Value); scene.States.Add(instance);
+                        if (instance.Rest == null && !part.HasFlatColor)
+                            scene.Missing.Add(new MissingComponent { Kind = "missing-texture", Name = String.IsNullOrEmpty(template.MissingTexture) ? (source.ModelName + "/" + source.MaterialName) : template.MissingTexture,
+                                Detail = "Model " + source.ModelName + " material " + source.MaterialName + " has no verified texture: " + (template.MissingReason ?? "no verified source-specific texture binding."),
+                                Model = source.ModelName, Material = source.MaterialName, Texture = template.MissingTexture, PlacementKey = placement.Key, HasWorld = true, WorldPosition = matrix.Transform(new Point3D(0, 0, 0)), Marker = false });
+                    }
+                }
+                // Collision placement rule (docs/specs/map-extent.md): the .col2 mesh is local model
+                // space. Its instance is the 0x6F placement whose resource is the collision record, or
+                // the placement whose instance name equals the collision stem with index 3 changed
+                // from A to M. Unplaced collision stays explicit at the origin; no position is guessed.
+                foreach (var record in records.Values)
+                {
+                    if (record.Name.Length < 4 || record.Name[3] != 'A') continue;
+                    string memberName = record.Name + ".col2";
+                    var targets = new List<Placement>();
+                    foreach (var p in placements.Values) if (p.Resource == record.Key) targets.Add(p);
+                    bool direct = targets.Count > 0;
+                    if (!direct)
+                    {
+                        string modelStem = record.Name.Substring(0, 3) + "M" + record.Name.Substring(4);
+                        foreach (var p in placements.Values)
+                            if (!String.IsNullOrEmpty(p.InstanceName) && String.Equals(p.InstanceName, modelStem, StringComparison.OrdinalIgnoreCase)) targets.Add(p);
+                        if (targets.Count == 0)
+                            foreach (var p in placements.Values)
+                            {
+                                ResourceRecord targetRecord;
+                                if (records.TryGetValue(p.Resource, out targetRecord) && String.Equals(targetRecord.Name, modelStem, StringComparison.OrdinalIgnoreCase)) targets.Add(p);
+                            }
+                    }
+                    if (!amdj.Members.ContainsKey(memberName))
+                    {
+                        scene.MissingResources++;
+                        evidence.AppendLine("Missing collision: " + memberName);
+                        bool hasTarget = targets.Count > 0 && placementInfos.ContainsKey(targets[0].Key) && !placementInfos[targets[0].Key].RotationUnsupported;
+                        scene.Missing.Add(new MissingComponent { Kind = "missing-collision", Name = record.Name, Detail = "The BMDJ record declares collision resource " + record.Name + ", but the area archive stores no " + memberName + " member.", Model = record.Name, Material = memberName, PlacementKey = targets.Count > 0 ? targets[0].Key : -1, HasWorld = hasTarget, WorldPosition = hasTarget ? placementInfos[targets[0].Key].World.Transform(new Point3D(0, 0, 0)) : new Point3D(), Marker = true });
+                        continue;
+                    }
+                    if (targets.Count == 0)
+                    {
+                        scene.Collisions.Add(new CollisionInfo { Name = record.Name, MemberName = memberName, Group = group.Item1, GroupIndex = groupIndex, Unplaced = true });
+                        scene.Missing.Add(new MissingComponent { Kind = "collision-unplaced", Name = record.Name, Detail = "Collision member " + memberName + " has no 0x6F instance (by resource key or " + record.Name.Substring(0, 3) + "M-name rule); no position is guessed, so it is written unplaced at the origin.", Model = record.Name, Material = memberName, Marker = true });
+                        continue;
+                    }
+                    foreach (var target in targets)
+                    {
+                        PlacementInfo pInfo;
+                        if (!placementInfos.TryGetValue(target.Key, out pInfo)) continue;
+                        if (pInfo.RotationUnsupported) continue;
+                        scene.Collisions.Add(new CollisionInfo { Name = record.Name, MemberName = memberName, Group = group.Item1, GroupIndex = groupIndex, PlacementKey = target.Key, DirectPlacement = direct, World = pInfo.World });
                     }
                 }
                 groupIndex++;
@@ -820,15 +968,15 @@ public static class DqixAreaScenes
         catch { scene.Dispose(); throw; }
     }
     static MaterialFrame BuildFrame(DqixModelPart part, List<Point> uv, DqixModelResources.Addressing address,
-        List<DqixTextureEvidence.Resource> donors, string texture, string palette, string folder, string filename, ref long budget, CancellationToken token)
+        List<Donor> donors, string texture, string palette, string folder, string filename, ref long budget, CancellationToken token)
     {
-        var ts = donors.SelectMany(d => d.Textures).Where(t => DqixTextureEvidence.DisplayName(t.NameBytes) == texture).ToArray();
-        var ps = donors.SelectMany(d => d.Palettes).Where(p => DqixTextureEvidence.DisplayName(p.NameBytes) == palette).ToArray();
+        var ts = donors.SelectMany(d => d.Data.Textures.Where(t => DqixTextureEvidence.DisplayName(t.NameBytes) == texture).Select(t => Tuple.Create(d, t))).ToArray();
+        var ps = donors.SelectMany(d => d.Data.Palettes.Where(p => DqixTextureEvidence.DisplayName(p.NameBytes) == palette).Select(p => Tuple.Create(d, p))).ToArray();
         Need(ts.Length >= 1 && ps.Length >= 1, "Missing/ambiguous scene-scoped texture or palette: " + texture + "/" + palette);
         part.UV = uv.ToList();
-        using (var pixels = DqixTextureEvidence.Decode(ts[0], ps[0]))
+        using (var pixels = DqixTextureEvidence.Decode(ts[0].Item2, ps[0].Item2))
         {
-            DqixModelResources.ResolveTextureTransform(address, ts[0]);
+            DqixModelResources.ResolveTextureTransform(address, ts[0].Item2);
                 Need(part.HasTextureCoordinates, "Scene geometry has no texture coordinates.");
                 part.UV = uv.Select(p => new Point(p.X * address.UMultiplier + address.UOffset, p.Y * address.VMultiplier + address.VOffset)).ToList();
                 Need(part.UV.All(p => !Double.IsNaN(p.X) && !Double.IsInfinity(p.X) && !Double.IsNaN(p.Y) && !Double.IsInfinity(p.Y) && Math.Abs(p.X) <= 65536 && Math.Abs(p.Y) <= 65536), "Scene UV limit.");
@@ -838,7 +986,8 @@ public static class DqixAreaScenes
                 rasterTexture.RepeatS = address.RepeatS; rasterTexture.RepeatT = address.RepeatT;
                 rasterTexture.MirrorS = address.MirrorS; rasterTexture.MirrorT = address.MirrorT;
                 for (int i = 3; i < rasterTexture.Pixels.Length; i += 4) if (rasterTexture.Pixels[i] < 255) { part.HasAlpha = true; break; }
-                return new MaterialFrame { Path = path, Texture = rasterTexture, UV = part.UV.ToList(), NativeTexture = ts[0] };
+                return new MaterialFrame { Path = path, Texture = rasterTexture, UV = part.UV.ToList(), NativeTexture = ts[0].Item2,
+                    TextureName = texture, PaletteName = palette, TextureSource = ts[0].Item1.Source, PaletteSource = ps[0].Item1.Source };
         }
     }
 }
@@ -2291,6 +2440,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     readonly Forms.Label status = new Forms.Label();
     readonly Forms.Button exportButton = new Forms.Button();
     readonly Forms.Button geometryButton = new Forms.Button();
+    readonly Forms.Button sceneButton = new Forms.Button();
     // The collision layer is part of the Maps panel: a visible, labelled switch. The .col2 OBJ export
     // honours it, so an ordinary user reaches collision without a developer switch.
     readonly Forms.CheckBox collisionLayer = new Forms.CheckBox { Text = "Collision layer (.col2)", AutoSize = true, Checked = true, Name = "CollisionLayer", AccessibleName = "Include the area's .col2 collision surface in the geometry export" };
@@ -2315,6 +2465,8 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     // Writes the map's own decoded geometry (OBJ plus a JSON record) to the chosen folder. Takes the
     // map id, because the drawn image and the geometry come from the same map.
     public Func<string, string, DqixMapGeometryExport.Result> GeometryAction;
+    // Writes the assembled glTF 2.0 scene (models, textures, materials, placed collision, missing markers).
+    public Func<string, string, DqixMapGeometryExport.Result> SceneAction;
     public bool AutoSelectFrom2DMap { get { return autoSelectMap.Checked; } set { autoSelectMap.Checked = value; } }
     public event Action<bool> AutoSelectFrom2DMapChanged;
 
@@ -2339,8 +2491,11 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         exportButton.Name = "ExportMapImage"; exportButton.AccessibleName = "Export the current map image as PNG";
         toolbar.Controls.Add(exportButton);
         geometryButton.Text = "Export map geometry..."; geometryButton.AutoSize = true; geometryButton.Enabled = false;
-        geometryButton.Name = "ExportMapGeometry"; geometryButton.AccessibleName = "Export the current map's own geometry as OBJ and JSON";
+        geometryButton.Name = "ExportMapGeometry"; geometryButton.AccessibleName = "Export the current map's own geometry as OBJ, MTL, textures and JSON";
         toolbar.Controls.Add(geometryButton);
+        sceneButton.Text = "Export glTF scene..."; sceneButton.AutoSize = true; sceneButton.Enabled = false;
+        sceneButton.Name = "ExportMapScene"; sceneButton.AccessibleName = "Export the current map as an assembled glTF scene with textures, collision and missing markers";
+        toolbar.Controls.Add(sceneButton);
         collisionLayer.Margin = new Forms.Padding(8, 6, 4, 4);
         collisionLayer.CheckedChanged += delegate
         {
@@ -2362,6 +2517,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         Controls.Add(layout);
         exportButton.Click += delegate { Guard(); };
         geometryButton.Click += delegate { GuardGeometry(); };
+        sceneButton.Click += delegate { GuardScene(); };
         picker.SelectedIndexChanged += delegate
         {
             if (changingPicker) return;
@@ -2464,7 +2620,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         if (image != null) { image.Dispose(); image = null; }
         picker.SelectedIndex = -1;
         area = null; lastError = null;
-        exportButton.Enabled = false; geometryButton.Enabled = false;
+        exportButton.Enabled = false; geometryButton.Enabled = false; sceneButton.Enabled = false;
         PartCount = 0; TriangleCount = 0; MarkerCount = 0; LoadMilliseconds = 0;
         status.Text = String.IsNullOrEmpty(message) ? "No matching 3D map area." : message;
     }
@@ -2513,6 +2669,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
                         if (mine != generation) { drawn.Dispose(); return; }
                         image = drawn; canvas.Image = drawn; exportButton.Enabled = true;
                         geometryButton.Enabled = GeometryAction != null;
+                        sceneButton.Enabled = SceneAction != null;
                         PartCount = parts.Count; TriangleCount = triangles; LoadMilliseconds = milliseconds; MarkerCount = 0;
                         status.Text = mapId + ": " + parts.Count + " parts, " + triangles + " triangles, " + instances + " placed objects, "
                             + untextured + " untextured, loaded in " + milliseconds + " ms. Markers: 0 (the .bmbl script carries no decoded positions for this map).";
@@ -2634,10 +2791,45 @@ public sealed class DqixMapViewPanel : Forms.UserControl
 
     static string SuccessLine(DqixMapGeometryExport.Result written)
     {
+        string collision = written.CollisionTriangles > 0
+            ? written.CollisionParts.ToString("N0") + " placed .col2 collision part(s), " + written.CollisionTriangles.ToString("N0") + " triangles"
+            : "no collision geometry written (collision layer off or the area has no readable .col2 member)";
         return "Exported " + Path.GetFileName(written.ModelPath) + " (" + written.ModelParts.ToString("N0") + " parts, " +
             written.ModelVertices.ToString("N0") + " vertices, " + written.ModelTriangles.ToString("N0") + " triangles), " +
-            Path.GetFileName(written.CollisionPath) + " and " + Path.GetFileName(written.ReportPath) +
-            ". Model geometry only: collision is the area's .col2 file, which is not decoded yet, so the collision file is empty.";
+            Path.GetFileName(written.ModelMtlPath) + ", " + written.ImageCount.ToString("N0") + " texture image(s), " +
+            Path.GetFileName(written.CollisionPath) + " (" + collision + ") and " + Path.GetFileName(written.ReportPath) + ".";
+    }
+
+    static string SceneSuccessLine(DqixMapGeometryExport.Result written)
+    {
+        return "Exported scene " + Path.GetFileName(written.GltfPath) + " (" + written.SceneNodes.ToString("N0") + " nodes, " +
+            written.SceneMeshes.ToString("N0") + " meshes, " + written.SceneMaterials.ToString("N0") + " materials, " + written.SceneImages.ToString("N0") + " textures), " +
+            written.SceneCollisionNodes.ToString("N0") + " collision node(s), " + written.SceneMissingMarkers.ToString("N0") + " missing marker(s) in " +
+            Path.GetFileName(written.SceneReportPath) + ".";
+    }
+
+    public DqixMapGeometryExport.Result ExportSceneTo(string folder)
+    {
+        if (String.IsNullOrEmpty(area)) throw new InvalidOperationException("Pick a map first.");
+        if (SceneAction == null) throw new InvalidOperationException("Map scene export is not wired.");
+        DqixMapGeometryExport.Result written;
+        try { written = SceneAction(area, folder); }
+        catch (Exception error) { status.Text = error.Message; throw; }
+        status.Text = SceneSuccessLine(written);
+        return written;
+    }
+
+    void GuardScene()
+    {
+        if (String.IsNullOrEmpty(area)) { Forms.MessageBox.Show(this, "Pick a map first.", "Export glTF scene", Forms.MessageBoxButtons.OK, Forms.MessageBoxIcon.Warning); return; }
+        if (SceneAction == null) { Forms.MessageBox.Show(this, "Map scene export is not wired.", "Export glTF scene", Forms.MessageBoxButtons.OK, Forms.MessageBoxIcon.Warning); return; }
+        using (Forms.FolderBrowserDialog dialog = new Forms.FolderBrowserDialog())
+        {
+            dialog.Description = "Choose an empty folder for the glTF scene.";
+            if (dialog.ShowDialog(this) != Forms.DialogResult.OK) return;
+            try { ExportSceneTo(dialog.SelectedPath); }
+            catch (Exception error) { Forms.MessageBox.Show(this, error.Message, "Export glTF scene", Forms.MessageBoxButtons.OK, Forms.MessageBoxIcon.Warning); }
+        }
     }
 
     void GuardGeometry()

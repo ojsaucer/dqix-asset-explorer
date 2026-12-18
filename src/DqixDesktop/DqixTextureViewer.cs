@@ -5985,6 +5985,7 @@ public sealed class DqixTextureViewer : Form
         MapView = new DqixMapViewPanel(library.ModelOptions, mapFolder);
         MapView.ExportAction = delegate(string parent) { return ExportMapView(parent, null); };
         MapView.GeometryAction = delegate(string mapId, string parent) { return DqixMapGeometryExport.Export(library.ModelOptions, mapId, parent, CancellationToken.None, MapView.IncludeCollision); };
+        MapView.SceneAction = delegate(string mapId, string parent) { return DqixMapGeometryExport.ExportScene(library.ModelOptions, mapId, parent, CancellationToken.None, MapView.IncludeCollision); };
         autoSelect3DMap = preferences != null && preferences.MapAreaAutoSelect;
         MapBrowser.AutoSelect3DMap = autoSelect3DMap;
         MapView.AutoSelectFrom2DMap = autoSelect3DMap;

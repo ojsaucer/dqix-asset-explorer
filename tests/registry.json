@@ -429,10 +429,9 @@
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixMapGeometryContract.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
-                                       "Date":  "2026-12-10",
-                                       "DurationSeconds":  1.8
+                                       "Date":  "2026-12-18"
                                    },
-                      "Note":  "Proves the guards every map geometry export passes through: a missing options object, an empty map id, a malformed map id, a destination that already holds files, and an area helper that was not startup-bound are each refused with their own message. The geometry itself needs the pinned apicula converter and real map assets, so the suite prints a named SKIP for it and the skip is not counted as a pass. Real geometry is proved by -FamilyProbe map on 2026-12-10 (B01M05, B01M06, B01M07). 10 assertions, PASS 2026-12-10.",
+                      "Note":  "Proves the guards every map geometry and glTF map scene export passes through: a missing options object, an empty map id, a malformed map id, a destination that already holds files, and an area helper that was not startup-bound are each refused with their own message, for both Export and ExportScene. The geometry itself needs the pinned apicula converter and real map assets, so the suite prints named SKIPs for both exports and the skips are not counted as passes. Real geometry is proved by -FamilyProbe map on 2026-12-10 (B01M05, B01M06, B01M07); real scenes are proved by tests/v1-01/Test-DqixMapSceneExport.ps1. 20 assertions, PASS 2026-12-18.",
                       "Blocker":  ""
                   },
                   {
@@ -5319,6 +5318,27 @@
                                        "Date":  "2026-12-18"
                                    },
                       "Note":  "D-01 regression: a synthetic NDS image and guarded workspace prove staged members under <workspace>\\Staging\\members\\<guid> materialise, open and export. Covers a Text item (DqixTextTable and DqixTextActions export from the staged path), a package member (PAC opened in DqixPackagePanel and inner member exported), a generic row route, and that the workspace source file and ROM stay unchanged while direct workspace exports and non-stage destinations remain refused. Measured 2026-12-18: 25 checks."
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixMapSceneExport.ps1",
+                      "Area":  "maps",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "Prepared workspace with the unpacked map tree and pinned apicula converter"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\v1-01\\Test-DqixMapSceneExport.ps1 -Workspace <prepared workspace>",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-18"
+                                   },
+                      "Note":  "Assembled glTF map scene regression: exports C01M14 (town), F02 (large outdoor area with a missing converted model F02M0300) and D13M02 (missing model member D13M0203 and missing conversion D13M0202) through DqixMapGeometryExport.ExportScene. Checks glTF 2.0 structure, report-vs-glTF counts, meaningful hierarchy names, BMDJ placement translations and parent-child collision attachment, local collision mesh bounds and world placement, materials/textures/PNG files, zone-chain donor provenance, explicit missing markers, named OBJ MTL/images and placed collision OBJ, second-export refusal, and byte-identical source archives. Measured 2026-12-18 on workspace a5bbe96f.../b-251d452f2153: PASS, 43 checks; C01M14 30 nodes / 27 meshes / 147 materials / 77 images / 9 collision nodes; F02 1 missing marker; D13M02 2 missing markers."
                   }
               ],
     "Drivers":  [
@@ -5393,6 +5413,12 @@
                         "Area":  "maps",
                         "Classification":  "fresh-rom",
                         "Note":  "Placement-pass invoker for the area cast tables. Reads each table through the census by header name and writes only to -Out."
+                    },
+                    {
+                        "Name":  "tests/readers/map/Invoke-DqixMapSceneExport.ps1",
+                        "Area":  "maps",
+                        "Classification":  "real-checkpoint",
+                        "Note":  "Batch driver for assembled glTF map scene export: runs -MapScene per area into -Out and writes map-scene-export.csv with node/mesh/material/image, collision, missing-marker and omitted-rotation counts per area. Needs a prepared workspace and an exe built from a commit that contains -MapScene; writes only to -Out."
                     }
                 ],
     "AuditDate":  "2026-12-08"
