@@ -1,5 +1,10 @@
 # Windows GUI acceptance defect register: v0.8 exe e6aa2bb (V1.0, Agent 4, 2026-12-18)
 
+> Retest on integration exe `9e7e095`: see
+> `v1-0-gui-defect-register-2026-12-18-agent4-9e7e095.md`. That register is the
+> current state (D-01 still open, D-02 fixed, D-03/D-04 open, D-05 not
+> reproduced). The sections below record the e6aa2bb findings only.
+
 Scope: real Windows GUI run of the portable exe built from `e6aa2bb`
 (`DQIXAssetExplorer.exe`, 300,155,734 bytes, SHA-256
 `9dcab5ab687214849ddc79fc12d346ac3af57d2a77c64b412babb79b86bd1ac8`).
