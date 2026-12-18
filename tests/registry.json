@@ -5134,6 +5134,27 @@
                       "Note":  "Needs the Release desktop build (DQIXAssetExplorer.dll). Uses the synthetic NSBMD/NSBCA pair to check that a model is paired only when the clip's tracks bind to its nodes and pose its mesh, never by file name; ambiguous, missing and unreadable sibling models are refused and fall back to the decoded channel graph. Measured 2026-12-18: 7 checks."
                   },
                   {
+                      "Name":  "Test-DqixViewerPolish.ps1",
+                      "Area":  "shell",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixViewerPolish.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-18"
+                                   },
+                      "Note":  "Rom-free synthetic checks for the D-priority viewer polish: font glyph atlas and character/hex lookup, package member folder column and member inspection text, and the text viewer record detail pane and control report. Measured 2026-12-18: 16 checks."
+                  },
+                  {
                       "Name":  "tests/ui/Test-DqixCellPlayback.ps1",
                       "Area":  "shell",
                       "Classification":  "rom-free",

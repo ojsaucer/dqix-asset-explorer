@@ -43,6 +43,8 @@ try {
     Check 'the preview starts in Fit mode' ($player.PreviewScale -eq [DqixMoviePreviewScale]::Fit) ("mode=" + $player.PreviewScale)
     $player.PreviewScale = [DqixMoviePreviewScale]::Fill
     Check 'the preview accepts Fill mode' ($player.PreviewScale -eq [DqixMoviePreviewScale]::Fill) ("mode=" + $player.PreviewScale)
+    Check 'the preview starts without a movie and not paused' (-not $player.HasMovie -and -not $player.Paused -and $player.PositionSeconds -eq 0) ("hasMovie=" + $player.HasMovie + " paused=" + $player.Paused)
+    Check 'seeking without a movie is refused by name' ($player.Seek(1) -eq 'No movie is loaded.') ($player.Seek(1))
 }
 finally { $player.Dispose() }
 
@@ -76,6 +78,12 @@ try {
     $splitter = $page.Controls.Find('MovieStageSplitter', $true)
     $scale = $page.Controls.Find('MovieScaleMode', $true)
     Check 'the page has a stage splitter and a preview mode selector' ($splitter.Length -eq 1 -and $scale.Length -eq 1) ("splitter=" + $splitter.Length + " scale=" + $scale.Length)
+    $pauseButton = $page.Controls.Find('PauseMovie', $true)
+    $seekBar = $page.Controls.Find('MovieSeek', $true)
+    $positionLabel = $page.Controls.Find('MoviePosition', $true)
+    Check 'the page has pause, seek and position controls' ($pauseButton.Length -eq 1 -and $seekBar.Length -eq 1 -and $positionLabel.Length -eq 1) ("pause=" + $pauseButton.Length + " seek=" + $seekBar.Length + " position=" + $positionLabel.Length)
+    $missing = @([Dqix.Working.MoviesPage]::MissingControls($page.ControlReport()))
+    Check 'the movie control report lists every required control' ($missing.Count -eq 0) ($missing -join ',')
     if ($splitter.Length -eq 1) {
         $splitter = $splitter[0]
         Check 'the stage splitter has a usable minimum and leaves the list room' ($splitter.MinSize -eq 160 -and $splitter.MinExtra -eq 240) ("MinSize=" + $splitter.MinSize + " MinExtra=" + $splitter.MinExtra)

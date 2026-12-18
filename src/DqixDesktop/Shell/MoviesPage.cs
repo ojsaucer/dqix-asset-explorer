@@ -27,7 +27,11 @@ namespace Dqix.Working
         readonly Label status = new Label { Dock = DockStyle.Bottom, AutoSize = false, Height = 44, TextAlign = ContentAlignment.MiddleLeft, Name = "MovieStatus" };
         readonly DqixMoviePlayer player = new DqixMoviePlayer { Dock = DockStyle.Fill, Name = "MoviePlayer" };
         readonly Button play = new Button { Text = "Play", AutoSize = true, Enabled = false, Name = "PlayMovie" };
+        readonly Button pause = new Button { Text = "Pause", AutoSize = true, Enabled = false, Name = "PauseMovie" };
         readonly Button stop = new Button { Text = "Stop", AutoSize = true, Enabled = false, Name = "StopMovie" };
+        readonly TrackBar seekBar = new TrackBar { Minimum = 0, Maximum = 1000, TickStyle = TickStyle.None, Width = 160, Height = 24, AutoSize = false, Enabled = false, Name = "MovieSeek" };
+        readonly Label positionLabel = new Label { Text = "0.0 s / 0.0 s", AutoSize = true, Margin = new Padding(4, 8, 4, 2), Name = "MoviePosition" };
+        bool seeking;
         readonly Button export = new Button { Text = "Export MP4...", AutoSize = true, Enabled = false, Name = "ExportMovieMp4" };
         readonly Button reload = new Button { Text = "Rescan", AutoSize = true, Name = "RescanMovies" };
         readonly Label exportSizeLabel = new Label { Text = "Export", AutoSize = true, Margin = new Padding(8, 8, 2, 4) };
@@ -60,7 +64,10 @@ namespace Dqix.Working
             Dock = DockStyle.Fill;
             FlowLayoutPanel tools = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 36, WrapContents = false };
             tools.Controls.Add(play);
+            tools.Controls.Add(pause);
             tools.Controls.Add(stop);
+            tools.Controls.Add(seekBar);
+            tools.Controls.Add(positionLabel);
             tools.Controls.Add(export);
             tools.Controls.Add(exportSizeLabel);
             tools.Controls.Add(exportSizeBox);
@@ -108,13 +115,36 @@ namespace Dqix.Working
 
             list.SelectedIndexChanged += delegate { ShowSelected(); };
             play.Click += delegate { Guarded(PlaySelected); };
+            pause.Click += delegate
+            {
+                if (player.Paused) { player.Resume(); pause.Text = "Pause"; }
+                else { player.Pause(); pause.Text = "Resume"; }
+                status.Text = "Movies: " + player.StatusText;
+            };
             stop.Click += delegate { PlayStop(); };
+            seekBar.Scroll += delegate
+            {
+                if (seeking || !player.HasMovie || player.DurationSeconds <= 0) return;
+                seeking = true;
+                try { player.Seek(seekBar.Value / 1000.0 * player.DurationSeconds); }
+                catch (Exception error) { status.Text = "Movies: seek refused: " + error.Message; }
+                finally { seeking = false; }
+            };
             export.Click += delegate { Guarded(ExportSelected); };
             reload.Click += delegate { loaded = false; EnsureLoaded(); };
             frameTimer.Tick += delegate
             {
-                if (!player.Playing) { frameTimer.Stop(); stop.Enabled = false; status.Text = "Movies: playback ended. Frames shown " + player.FramesShown + "."; return; }
-                status.Text = "Movies: playing, " + player.FramesShown + " frame(s) shown.";
+                double total = player.DurationSeconds, position = player.PositionSeconds;
+                positionLabel.Text = position.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s / "
+                    + total.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s";
+                if (!seeking && total > 0)
+                {
+                    seeking = true;
+                    try { seekBar.Value = (int)Math.Max(0, Math.Min(1000, position / total * 1000)); }
+                    finally { seeking = false; }
+                }
+                if (!player.Playing) { frameTimer.Stop(); stop.Enabled = false; pause.Enabled = false; status.Text = "Movies: playback ended. Frames shown " + player.FramesShown + "."; return; }
+                status.Text = "Movies: " + (player.Paused ? "paused" : "playing") + ", " + player.FramesShown + " frame(s) shown.";
             };
             status.Text = "Movies: open this page from the navigation to scan the prepared workspace.";
         }
@@ -134,8 +164,10 @@ namespace Dqix.Working
             if (!String.IsNullOrEmpty(list.Name)) names.Add(list.Name);
             if (!String.IsNullOrEmpty(details.Name)) names.Add(details.Name);
             if (!String.IsNullOrEmpty(player.Name)) names.Add(player.Name);
-            foreach (Button button in new Button[] { play, stop, export, reload })
+            foreach (Button button in new Button[] { play, pause, stop, export, reload })
                 if (!String.IsNullOrEmpty(button.Name)) names.Add(button.Name);
+            if (!String.IsNullOrEmpty(seekBar.Name)) names.Add(seekBar.Name);
+            if (!String.IsNullOrEmpty(positionLabel.Name)) names.Add(positionLabel.Name);
             if (!String.IsNullOrEmpty(exportSizeBox.Name)) names.Add(exportSizeBox.Name);
             if (!String.IsNullOrEmpty(scaleMode.Name)) names.Add(scaleMode.Name);
             if (!String.IsNullOrEmpty(stageSplitter.Name)) names.Add(stageSplitter.Name);
@@ -146,7 +178,8 @@ namespace Dqix.Working
         }
         public static readonly string[] RequiredControls = new string[]
         {
-            "MovieList", "MovieDetails", "MoviePlayer", "PlayMovie", "StopMovie",
+            "MovieList", "MovieDetails", "MoviePlayer", "PlayMovie", "PauseMovie", "StopMovie",
+            "MovieSeek", "MoviePosition",
             "ExportMovieMp4", "MovieExportSize", "RescanMovies", "MovieScaleMode", "MovieStageSplitter", "MovieStatus"
         };
         public static List<string> MissingControls(string report)
@@ -387,6 +420,12 @@ namespace Dqix.Working
             play.Enabled = canUse && movie != null;
             export.Enabled = canUse && movie != null;
             stop.Enabled = movie != null;
+            pause.Enabled = false;
+            pause.Text = "Pause";
+            seekBar.Enabled = false;
+            seeking = true;
+            try { seekBar.Value = 0; } finally { seeking = false; }
+            positionLabel.Text = "0.0 s / 0.0 s";
             if (movie == null) { details.Text = listing == null ? (DecoderState ?? "") : listing.Detail(); return; }
             string path = movie.Path;
             try
@@ -413,6 +452,12 @@ namespace Dqix.Working
             string message = player.Play(path);
             if (!player.Playing) { status.Text = "Movies: the player refused: " + message; return; }
             stop.Enabled = true;
+            pause.Enabled = true;
+            pause.Text = "Pause";
+            seekBar.Enabled = player.DurationSeconds > 0;
+            seeking = true;
+            try { seekBar.Value = 0; } finally { seeking = false; }
+            positionLabel.Text = "0.0 s / " + player.DurationSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s";
             frameTimer.Start();
             status.Text = "Movies: playing " + Path.GetFileName(path) + ".";
         }
@@ -422,6 +467,8 @@ namespace Dqix.Working
             player.Stop();
             frameTimer.Stop();
             stop.Enabled = list.SelectedItem != null;
+            pause.Enabled = false;
+            pause.Text = "Pause";
             status.Text = "Movies: stopped after " + player.FramesShown + " frame(s).";
         }
 
