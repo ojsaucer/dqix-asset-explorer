@@ -2703,6 +2703,22 @@
                                    }
                   },
                   {
+                      "Name":  "Test-DqixDatabaseSchemaVersioning.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Database schema versioning, v1-to-v2 migration, incompatible-schema refusal, interrupted-migration recovery, and a scratch-copy migration of read-only ws-a2 metadata. Needs the built desktop DLL for the CLI migration checks."
+                  },
+                  {
                       "Name":  "Test-DqixPreparationCleanup.ps1",
                       "Area":  "workspace",
                       "Classification":  "rom-free",

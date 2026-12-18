@@ -132,9 +132,45 @@ namespace Dqix.Working
             if (!File.Exists(path)) return null;
             Dictionary<string, object> pointer = new DqixJsonSerializer().DeserializeObject(File.ReadAllText(path)) as Dictionary<string, object>;
             if (pointer == null) return null;
-            string relative = Text(pointer, "Checkpoint");
-            if (String.IsNullOrEmpty(relative)) return null;
-            string resolved = Path.IsPathRooted(relative) ? Path.GetFullPath(relative) : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path), relative));
+            int schema = 1;
+            object schemaValue;
+            if (pointer.TryGetValue("SchemaVersion", out schemaValue) && schemaValue != null)
+            {
+                if (!Int32.TryParse(Convert.ToString(schemaValue, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out schema))
+                {
+                    scan.Rejected.Add("The pointer in " + Path.GetFileName(scope) + " has no valid schema version.");
+                    return null;
+                }
+            }
+            if (schema != 1 && schema != 2)
+            {
+                scan.Rejected.Add("The pointer in " + Path.GetFileName(scope) + " uses unsupported schema " + schema.ToString(CultureInfo.InvariantCulture) + ".");
+                return null;
+            }
+            string resolved;
+            if (schema == 2)
+            {
+                string dataRelative = Text(pointer, "DataWorkspaceRelative");
+                string checkpointRelative = Text(pointer, "CheckpointRelative");
+                if (String.IsNullOrEmpty(dataRelative) || String.IsNullOrEmpty(checkpointRelative) || Path.IsPathRooted(dataRelative) || Path.IsPathRooted(checkpointRelative))
+                {
+                    scan.Rejected.Add("The pointer in " + Path.GetFileName(scope) + " does not carry safe relative paths.");
+                    return null;
+                }
+                string dataRoot = Path.GetFullPath(Path.Combine(scope, dataRelative));
+                if (!WorkspaceLocator.IsInside(dataRoot, scope))
+                {
+                    scan.Rejected.Add("The pointer in " + Path.GetFileName(scope) + " names a database outside its own ROM scope.");
+                    return null;
+                }
+                resolved = Path.GetFullPath(Path.Combine(dataRoot, checkpointRelative));
+            }
+            else
+            {
+                string relative = Text(pointer, "Checkpoint");
+                if (String.IsNullOrEmpty(relative)) return null;
+                resolved = Path.IsPathRooted(relative) ? Path.GetFullPath(relative) : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path), relative));
+            }
             // A pointer names a checkpoint inside its own ROM scope. A copied or edited pointer that
             // reaches outside it is not followed: the build here would otherwise open another build's data.
             if (!WorkspaceLocator.IsInside(resolved, scope))

@@ -388,7 +388,7 @@ namespace Dqix
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
             // blocks a headless run with no one to click it.
-            bool headless = validateOnly || selfCheck || HeadlessMode(args) || HasSwitch(args, "-StartupProbe") || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-MapScene") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-ArchiveProbe") || HasSwitch(args, "-ArchiveMember") || HasSwitch(args, "-ArchiveCensus") || HasSwitch(args, "-ActivationProbe") || HasSwitch(args, "-ApiculaProbe");
+            bool headless = validateOnly || selfCheck || HeadlessMode(args) || HasSwitch(args, "-StartupProbe") || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-MapScene") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-ArchiveProbe") || HasSwitch(args, "-ArchiveMember") || HasSwitch(args, "-ArchiveCensus") || HasSwitch(args, "-ActivationProbe") || HasSwitch(args, "-ApiculaProbe") || HasSwitch(args, "-MigrateDatabase");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -427,13 +427,14 @@ namespace Dqix
         /// <summary>The modes that are started from a shell or a build, where no person can answer a dialog.</summary>
         static bool HeadlessMode(string[] args)
         {
-            return HasSwitch(args, "-StartupProbe") || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-MapScene") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-MoviePlay") || HasSwitch(args, "-MovieBatch") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-AdoptWorkspace") || HasSwitch(args, "-CoverageProbe") || HasSwitch(args, "-FamilyProbe") || HasSwitch(args, "-ArchiveProbe") || HasSwitch(args, "-ArchiveMember") || HasSwitch(args, "-ArchiveCensus") || HasSwitch(args, "-ActivationProbe") || HasSwitch(args, "-ApiculaProbe");
+            return HasSwitch(args, "-StartupProbe") || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-MapScene") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-MoviePlay") || HasSwitch(args, "-MovieBatch") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-AdoptWorkspace") || HasSwitch(args, "-CoverageProbe") || HasSwitch(args, "-FamilyProbe") || HasSwitch(args, "-ArchiveProbe") || HasSwitch(args, "-ArchiveMember") || HasSwitch(args, "-ArchiveCensus") || HasSwitch(args, "-ActivationProbe") || HasSwitch(args, "-ApiculaProbe") || HasSwitch(args, "-MigrateDatabase");
         }
 
         /// <summary>True when the command line or the environment names a workspace folder.</summary>
         static bool WorkspaceNamed(string[] args)
         {
             if (!String.IsNullOrEmpty(Value(args, "-Workspace"))) return true;
+            if (!String.IsNullOrEmpty(Value(args, "-Scope"))) return true;
             if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable("DQIX_WORKSPACE"))) return true;
             return !String.IsNullOrEmpty(Environment.GetEnvironmentVariable("DQIX_VIEWER_WORKSPACE"));
         }
@@ -948,6 +949,66 @@ namespace Dqix
             return folder;
         }
 
+        static int MigrateDatabase(string[] args)
+        {
+            string scopeArg = Value(args, "-Scope");
+            string workspaceArg = Value(args, "-Workspace");
+            string root = !String.IsNullOrEmpty(scopeArg) ? scopeArg : workspaceArg;
+            if (String.IsNullOrEmpty(root))
+            {
+                Console.Error.WriteLine("-MigrateDatabase needs -Scope <folder> or -Workspace <folder>.");
+                return 2;
+            }
+            try
+            {
+                string scope = Path.GetFullPath(root);
+                if (!File.Exists(Path.Combine(scope, DqixDatabaseSchema.PointerName)))
+                    scope = DqixDatabaseSchema.FindScopeWithPointer(scope);
+                if (String.IsNullOrEmpty(scope) || !File.Exists(Path.Combine(scope, DqixDatabaseSchema.PointerName)))
+                {
+                    Console.Error.WriteLine("No prepared-workspace pointer was found in " + Path.GetFullPath(root) + "; nothing was changed.");
+                    return 2;
+                }
+                string build = null;
+                try { build = DqixDatabaseSchema.FindBuildForScope(scope); }
+                catch (Exception) { build = null; }
+                if (HasSwitch(args, "-Recover"))
+                {
+                    DqixDatabaseMigrationResult recovered = DqixDatabaseSchema.Recover(scope, build);
+                    Console.Out.WriteLine("Database migration: " + recovered.Action + " (" + recovered.Reason + ")");
+                    return 0;
+                }
+                if (String.IsNullOrEmpty(build))
+                {
+                    Console.Error.WriteLine("The prepared-workspace pointer in " + scope + " names no database build; nothing was changed.");
+                    return 2;
+                }
+                DqixDatabaseCompatibility before = DqixDatabaseSchema.Check(build);
+                Console.Out.WriteLine("Database schema: " + before.SchemaVersion.ToString(CultureInfo.InvariantCulture) + " (" + before.State + ")");
+                Console.Out.WriteLine("Compatibility: " + (before.Usable ? "usable" : "refused") + " - " + before.Reason);
+                if (!before.Usable)
+                {
+                    Console.Error.WriteLine(before.Reason);
+                    return 2;
+                }
+                if (HasSwitch(args, "-Plan"))
+                {
+                    Console.Out.WriteLine("Database migration plan: " + (before.State == "current" ? "none" : "migrate to schema " + DqixDatabaseSchema.CurrentSchemaVersion.ToString(CultureInfo.InvariantCulture)));
+                    return 0;
+                }
+                DqixDatabaseMigrationResult result = DqixDatabaseSchema.Migrate(scope, build, DqixDatabaseSchema.CurrentApplicationVersion());
+                Console.Out.WriteLine("Database migration: " + result.Action + " (schema " + result.FromSchema.ToString(CultureInfo.InvariantCulture) + " -> " + result.ToSchema.ToString(CultureInfo.InvariantCulture) + ")");
+                Console.Out.WriteLine("Manifest: " + result.ManifestPath);
+                Console.Out.WriteLine("Pointer schema: " + result.PointerSchema.ToString(CultureInfo.InvariantCulture));
+                return 0;
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine("Database migration refused: " + error.Message);
+                return 2;
+            }
+        }
+
         static int Run(string[] args, bool validateOnly, bool selfCheck)
         {
             // Two movie proofs that read no prepared workspace at all. They use the same DqixMoviePlayer
@@ -955,6 +1016,9 @@ namespace Dqix
             string playMovie = Value(args, "-MoviePlay");
             if (!String.IsNullOrEmpty(playMovie)) return MoviePlayProbe(args, playMovie);
             if (HasSwitch(args, "-MovieBatch")) return MovieBatchProbe(args);
+            // Explicit schema migration or recovery for a prepared database. This is the only path
+            // that writes a manifest or upgrades a pointer; startup never migrates automatically.
+            if (HasSwitch(args, "-MigrateDatabase")) return MigrateDatabase(args);
             // The build writes its own preparation manifest into the build folder. It needs no workspace,
             // and a build must never open a folder dialog or wait on a window, so it is answered first.
             string manifestOut = Value(args, "-WritePreparationManifest");

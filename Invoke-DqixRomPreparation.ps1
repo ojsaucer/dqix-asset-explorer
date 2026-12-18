@@ -17,6 +17,7 @@ $Workspace = Assert-DqixPreparationWorkspace $Workspace $RomPath
 & "$PSScriptRoot\Verify-DqixDependencies.ps1" -Workspace $PSScriptRoot
 $CancellationToken.ThrowIfCancellationRequested()
 if (!('DqixRomImport' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixRomImport.cs" }
+if (!('DqixDatabaseSchema' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixDatabaseSchema.cs" -ReferencedAssemblies System.Web.Extensions, System.Core }
 $identity = [DqixRomImport]::Read($RomPath)
 if (!$identity.Supported) { throw $identity.Reason }
 $scope = [DqixRomImport]::ResolveWorkspace($identity, $Workspace)
@@ -389,9 +390,14 @@ if ($finalPreparation.DataFingerprint -cne $fingerprint) { throw 'Preparation so
 # The same check after the last stage: activation must not publish a build that holds a folder nothing
 # accounts for, even if one appeared during the run.
 Assert-DqixBuildStageFolders -Build $data -Registry $script:DqixStageRegistry -StageKeys $stageKeyMap
-$result = [ordered]@{SchemaVersion=1;Kind='dqix-prepared-workspace';RomSHA256=$identity.SHA256;Fingerprint=$fingerprint;
-    ApplicationFingerprint=$applicationFingerprint;DataWorkspace=$data;
-    Checkpoint=$checkpoint;CheckpointSHA256=(Get-FileHash -LiteralPath $checkpoint -Algorithm SHA256).Hash}
+# Record the database schema separately from the application version. A new preparation writes
+# schema 2 and a portable pointer; application-only updates do not change either.
+$null = [DqixDatabaseSchema]::WriteManifest($data, $identity.SHA256, $fingerprint, $build, [DqixDatabaseSchema]::CurrentApplicationVersion(), 0)
+$dataRelative = Get-DqixSafeRelativePath $data $scope 'DataWorkspaceRelative'
+$checkpointRelative = Get-DqixSafeRelativePath $checkpoint $data 'CheckpointRelative'
+$result = [ordered]@{SchemaVersion=2;Kind='dqix-prepared-workspace';RomSHA256=$identity.SHA256;Fingerprint=$fingerprint;
+    ApplicationFingerprint=$applicationFingerprint;DataWorkspaceRelative=$dataRelative;
+    CheckpointRelative=$checkpointRelative;CheckpointSHA256=(Get-FileHash -LiteralPath $checkpoint -Algorithm SHA256).Hash}
 $pointer = Join-Path $scope 'prepared-workspace.json'
 if (Test-Path -LiteralPath $pointer) { $null = Read-DqixPreparedWorkspace $scope $identity.SHA256 }
 $temp = $pointer + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
