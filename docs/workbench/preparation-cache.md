@@ -4,8 +4,10 @@ The compiled helper cache used by the gate and tests (`DQIX_COMPILE_CACHE`) is
 separate from the preparation stage cache described here; see
 [helper-compile-cache.md](helper-compile-cache.md).
 
-Status: implemented and gate-verified on 2026-12-08. ROM-free acceptance:
-`Test-DqixPreparationIncremental.ps1` (436 checks). This document records the
+Status: implemented and gate-verified on 2026-12-08; stage identity and
+relative-path contracts updated 2026-12-18. ROM-free acceptance:
+`Test-DqixPreparationIncremental.ps1` (553 checks) and
+`Test-DqixPreparationContracts.ps1` (35 checks). This document records the
 dependency map, the identity model, and what is deliberately still not done.
 
 ## The defect this replaces
@@ -364,6 +366,21 @@ directories, which stays an explicit human decision.
   commit point. An index that does not match the manifest on disk is rejected
   on load and rebuilt on the next apply, so an interrupted write cannot leave a
   trusted stale index.
+- **Stages wired to the store (A2, 2026-12-18):** `DqixStageResourceSession`
+  (`src/DqixDesktop/Preparation/StageResources.cs`) connects `textures`, `2d`,
+  `candidates` (2D sprite/tile path) and `library` to `DqixResourceStore` using
+  the shared `dqix-preparation-stages.json` rows, build-relative paths and the
+  declared dependency hashes already computed by preparation identity. Each
+  stage keeps its output layout and formats, reuses valid cached resources,
+  processes only changed/missing ones, and falls back to a full stage rebuild
+  when the stage store is absent, damaged or empty. `-Force` builds fresh
+  without a stage store. Stores live at `<build>/.prepared-resources/<stage>`.
+  Not yet wired: Nitro context caching in `candidates`, and `fonts`/`symbols`
+  or non-resource stages (`maps`, `context`, `metadata`, `checkpoint`,
+  `inventory`, `recovery`), which keep stage-level receipt reuse only.
+- ROM-free wiring suites: `Test-DqixStageWiringLibrary.ps1` (22 checks),
+  `Test-DqixStageWiringTextures.ps1` (36), `Test-DqixStageWiringTwoD.ps1`
+  (18) and `Test-DqixStageWiringCandidates.ps1` (14).
 - Evidence, benchmark table and the Agent 3 interface are in
   [incremental-resource-processing-2026-12-18.md](incremental-resource-processing-2026-12-18.md).
 

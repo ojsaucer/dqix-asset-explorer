@@ -71,6 +71,16 @@ namespace Dqix.Preparation
             public int LanguageExcluded, DevelopmentOnly, InvalidImages, CopyFailures, VerifiedCopies, RuntimeAdmitted, DevelopmentAliases, NonEnglishSpriteParts;
         }
 
+        sealed class RowResult
+        {
+            public bool Failed;
+            public string Error = "";
+            public string PixelHash = "";
+            public string ThumbError = "";
+            public int Width, Height;
+            public byte[] Thumbnail;
+        }
+
         public static Summary Run(string dataDirectory, string outputDirectory, Action<string> log, CancellationToken token)
         {
             if (log == null) log = delegate(string message) { };
@@ -116,49 +126,144 @@ namespace Dqix.Preparation
                     CompressedJson(RowOf(upstream[i], reviewHeader)));
 
             DqixTextureRecord[] prepared = DqixTextureCatalog.Prepare(RowsOf(rows, header));
-            DqixTexturePixelCache pixelCache = new DqixTexturePixelCache(64L * 1024 * 1024);
             Directory.CreateDirectory(output);
             foreach (string category in Categories) Directory.CreateDirectory(Path.Combine(output, "textures\\" + category));
             Directory.CreateDirectory(Path.Combine(output, "thumbnails"));
 
             int[] order = DqixTextureCatalog.OrderPrepared(prepared);
-            System.Threading.Tasks.ParallelOptions parallelOptions = new System.Threading.Tasks.ParallelOptions();
-            parallelOptions.MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount);
-            const int ChunkSize = 32;
-            for (int chunkStart = 0; chunkStart < order.Length; chunkStart += ChunkSize)
+            using (DqixStageResourceSession session = DqixStageResourceSession.Open("library", data))
             {
-                int chunkEnd = Math.Min(order.Length, chunkStart + ChunkSize);
-                int chunkLength = chunkEnd - chunkStart;
-                DqixTexturePixels[] chunkPixels = new DqixTexturePixels[chunkLength];
-                Exception[] chunkDecodeErrors = new Exception[chunkLength];
-                byte[][] chunkThumbnails = new byte[chunkLength][];
-                Exception[] chunkThumbnailErrors = new Exception[chunkLength];
-                // Decode each candidate image and encode its thumbnail in parallel for a small chunk;
-                // the sequential pass below keeps the original order, ids and review rows.
-                System.Threading.Tasks.Parallel.For(chunkStart, chunkEnd, parallelOptions, delegate(int pos)
+                // Discovery: one resource per candidate row whose image the stage would decode. Hashing
+                // the image bytes is the input fingerprint; the row's current fields stay in assembly.
+                int[] rowDescriptor = new int[prepared.Length];
+                for (int i = 0; i < rowDescriptor.Length; i++) rowDescriptor[i] = -1;
+                List<DqixResourceDescriptor> descriptors = new List<DqixResourceDescriptor>();
+                Dictionary<string, string> fileHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                Dictionary<string, long> fileLengths = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+                HashSet<string> identities = new HashSet<string>(StringComparer.Ordinal);
+                for (int i = 0; i < prepared.Length; i++)
                 {
-                    token.ThrowIfCancellationRequested();
-                    int slot = pos - chunkStart;
-                    DqixTextureRecord row = prepared[order[pos]];
+                    DqixTextureRecord row = prepared[i];
                     string language = row.Language;
                     bool spritePart = String.Equals(row.Kind, "sprite-part", StringComparison.OrdinalIgnoreCase);
                     bool readableLanguage = String.Equals(language, "English", StringComparison.OrdinalIgnoreCase) ||
                         String.Equals(language, "Neutral", StringComparison.OrdinalIgnoreCase);
-                    if (!readableLanguage && !spritePart) return;
+                    if (!readableLanguage && !spritePart) continue;
                     string image = ResolveCandidateImage(data, manifest, row.ImagePath);
+                    string hash;
+                    long bytes;
+                    if (!fileHashes.TryGetValue(image ?? "", out hash))
+                    {
+                        if (!String.IsNullOrEmpty(image) && File.Exists(image))
+                        {
+                            hash = DqixStageResourceSession.HashFile(image);
+                            bytes = new FileInfo(image).Length;
+                        }
+                        else
+                        {
+                            hash = DqixStageResourceSession.CanonicalHash("");
+                            bytes = 0;
+                        }
+                        fileHashes[image ?? ""] = hash;
+                        fileLengths[image ?? ""] = bytes;
+                    }
+                    bytes = fileLengths[image ?? ""];
+                    string relative = session.RelativePath(image);
+                    string chain = RecordValue(row, "Source") + "|" + RecordValue(row, "OriginalId") + "|" + (row.SourcePath ?? "");
+                    DqixResourceDescriptor descriptor = session.Describe("texture", relative, chain, hash, bytes);
+                    int suffix = 0;
+                    while (!identities.Add(descriptor.Identity))
+                    {
+                        suffix++;
+                        descriptor = session.Describe("texture", relative, chain + "|" + suffix.ToString(CultureInfo.InvariantCulture), hash, bytes);
+                    }
+                    descriptors.Add(descriptor);
+                    rowDescriptor[i] = descriptors.Count - 1;
+                }
+                session.Plan(descriptors.ToArray());
+
+                RowResult[] results = new RowResult[prepared.Length];
+                List<int> misses = new List<int>();
+                for (int i = 0; i < prepared.Length; i++)
+                {
+                    if (rowDescriptor[i] < 0) continue;
+                    DqixResourceDescriptor descriptor = descriptors[rowDescriptor[i]];
+                    DqixResourceRecord cached;
+                    if (session.TryReuse(descriptor.Identity, out cached))
+                    {
+                        RowResult reused = new RowResult();
+                        if (String.Equals(cached.Status, "refused", StringComparison.Ordinal))
+                        {
+                            reused.Failed = true;
+                            reused.Error = cached.Reason ?? "";
+                        }
+                        else
+                        {
+                            reused.PixelHash = FieldOf(cached, "PixelHash");
+                            reused.Width = IntOf(FieldOf(cached, "Width"));
+                            reused.Height = IntOf(FieldOf(cached, "Height"));
+                            reused.ThumbError = FieldOf(cached, "ThumbError");
+                            if (String.IsNullOrEmpty(reused.ThumbError) && cached.Artifacts.Count > 0)
+                                reused.Thumbnail = session.ReadReusedArtifact(cached, "thumbnail.png");
+                        }
+                        results[i] = reused;
+                    }
+                    else misses.Add(i);
+                }
+                System.Threading.Tasks.ParallelOptions parallelOptions = new System.Threading.Tasks.ParallelOptions();
+                parallelOptions.MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount);
+                System.Threading.Tasks.Parallel.For(0, misses.Count, parallelOptions, delegate(int slot)
+                {
+                    token.ThrowIfCancellationRequested();
+                    int i = misses[slot];
+                    DqixTextureRecord row = prepared[i];
+                    RowResult fresh = new RowResult();
                     try
                     {
+                        string image = ResolveCandidateImage(data, manifest, row.ImagePath);
                         DqixTexturePixels pixels = DqixTextureCatalog.Read(image);
-                        chunkPixels[slot] = pixels;
-                        try { chunkThumbnails[slot] = DqixTextureCatalog.ThumbnailBytes(pixels, 160); }
-                        catch (Exception failure) { chunkThumbnailErrors[slot] = failure; }
+                        fresh.PixelHash = pixels.Hash;
+                        fresh.Width = pixels.Width;
+                        fresh.Height = pixels.Height;
+                        try { fresh.Thumbnail = DqixTextureCatalog.ThumbnailBytes(pixels, 160); }
+                        catch (Exception failure) { fresh.ThumbError = failure.Message; }
                     }
-                    catch (Exception failure) { chunkDecodeErrors[slot] = failure; }
+                    catch (Exception failure)
+                    {
+                        fresh.Failed = true;
+                        fresh.Error = failure.Message;
+                    }
+                    results[i] = fresh;
                 });
-                for (int pos = chunkStart; pos < chunkEnd; pos++)
+                for (int slot = 0; slot < misses.Count; slot++)
+                {
+                    int i = misses[slot];
+                    DqixResourceDescriptor descriptor = descriptors[rowDescriptor[i]];
+                    RowResult fresh = results[i];
+                    if (fresh.Failed)
+                    {
+                        session.RecordRefused(descriptor, fresh.Error);
+                        continue;
+                    }
+                    DqixResourceOutput outputRecord = new DqixResourceOutput();
+                    outputRecord.Fields["PixelHash"] = fresh.PixelHash;
+                    outputRecord.Fields["Width"] = fresh.Width.ToString(CultureInfo.InvariantCulture);
+                    outputRecord.Fields["Height"] = fresh.Height.ToString(CultureInfo.InvariantCulture);
+                    if (!String.IsNullOrEmpty(fresh.ThumbError)) outputRecord.Fields["ThumbError"] = fresh.ThumbError;
+                    Dictionary<string, byte[]> artifacts = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+                    if (fresh.Thumbnail != null)
+                    {
+                        artifacts["thumbnail.png"] = fresh.Thumbnail;
+                        DqixResourceArtifact artifact = new DqixResourceArtifact();
+                        artifact.Path = "thumbnail.png";
+                        outputRecord.Artifacts.Add(artifact);
+                    }
+                    session.RecordOutput(descriptor, outputRecord, artifacts);
+                }
+
+                for (int pos = 0; pos < order.Length; pos++)
                 {
                 token.ThrowIfCancellationRequested();
-                int slot = pos - chunkStart;
                 int index = order[pos];
                 DqixTextureRecord row = prepared[index];
                 string language = row.Language;
@@ -177,25 +282,17 @@ namespace Dqix.Preparation
                 }
                 if (!readableLanguage) counts.NonEnglishSpriteParts++;
                 string image = ResolveCandidateImage(data, manifest, row.ImagePath);
-                DqixTexturePixels pixels;
-                if (chunkDecodeErrors[slot] != null)
+                RowResult result = results[index];
+                if (result == null || result.Failed)
                 {
                     counts.InvalidImages++;
-                    Review(reviews, row, "image-read-failed", chunkDecodeErrors[slot].Message, "");
+                    Review(reviews, row, "image-read-failed", result == null ? "Image was not processed." : result.Error, "");
                     continue;
                 }
-                pixels = chunkPixels[slot];
-                string hash = pixels.Hash;
+                string hash = result.PixelHash;
                 DqixRow canonical = null;
                 List<DqixRow> samePixels;
-                if (groups.TryGetValue(hash, out samePixels))
-                {
-                    foreach (DqixRow candidate in samePixels)
-                    {
-                        DqixTexturePixels existing = pixelCache.Get(Path.Combine(output, candidate.Get("Path").Replace('/', '\\')));
-                        if (DqixTextureCatalog.Equal(pixels, existing)) { canonical = candidate; break; }
-                    }
-                }
+                if (groups.TryGetValue(hash, out samePixels) && samePixels.Count > 0) canonical = samePixels[0];
                 bool development = row.Development;
                 if (development && canonical == null)
                 {
@@ -222,8 +319,9 @@ namespace Dqix.Preparation
                     {
                         File.Copy(image, destination, true);
                         if (!FilesEqual(image, destination)) throw new InvalidDataException("Copied PNG pixels do not equal the approved candidate.");
-                        if (chunkThumbnailErrors[slot] != null) throw chunkThumbnailErrors[slot];
-                        File.WriteAllBytes(thumbnailDestination, chunkThumbnails[slot]);
+                        if (!String.IsNullOrEmpty(result.ThumbError)) throw new InvalidDataException(result.ThumbError);
+                        if (result.Thumbnail == null) throw new InvalidDataException("Thumbnail bytes are missing for the candidate image.");
+                        File.WriteAllBytes(thumbnailDestination, result.Thumbnail);
                     }
                     catch (Exception failure)
                     {
@@ -235,14 +333,13 @@ namespace Dqix.Preparation
                         continue;
                     }
                     counts.VerifiedCopies++;
-                    pixelCache.Store(destination, pixels);
                     DqixRow record = Provenance(row);
                     record.Add("AssetId", name);
                     record.Add("PixelHash", hash);
                     record.Add("Path", relative);
                     record.Add("ThumbnailPath", thumbnail);
-                    record.Add("Width", pixels.Width);
-                    record.Add("Height", pixels.Height);
+                    record.Add("Width", result.Width);
+                    record.Add("Height", result.Height);
                     record.Add("Category", resolvedCategory);
                     record.Add("Tags", resolvedCategory);
                     record.Add("OccurrenceCount", 0);
@@ -271,6 +368,11 @@ namespace Dqix.Preparation
                 }
                 if (development) counts.DevelopmentAliases++; else counts.RuntimeAdmitted++;
                 }
+
+                session.Commit(token);
+                if (session.Result != null)
+                    log("Library resource store: " + session.Result.Processed.Count.ToString(CultureInfo.InvariantCulture) + " processed, " +
+                        session.Result.Reused.Count.ToString(CultureInfo.InvariantCulture) + " reused");
             }
 
             int fullResolutionPngs = 0;
@@ -372,6 +474,24 @@ namespace Dqix.Preparation
                 CollectorReview = upstream.Count,
                 OutputDirectory = output
             };
+        }
+
+        static string RecordValue(DqixTextureRecord record, string name)
+        {
+            OrderedDictionary values = record.Provenance();
+            return values.Contains(name) && values[name] != null ? Convert.ToString(values[name], CultureInfo.InvariantCulture) : "";
+        }
+
+        static string FieldOf(DqixResourceRecord record, string name)
+        {
+            string value;
+            return record.Fields.TryGetValue(name, out value) ? (value ?? "") : "";
+        }
+
+        static int IntOf(string text)
+        {
+            int value;
+            return Int32.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value) ? value : 0;
         }
 
         static string ResolveCandidateImage(string data, string manifest, string image)
