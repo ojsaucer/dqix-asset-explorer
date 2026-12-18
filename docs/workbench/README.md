@@ -6,6 +6,11 @@ map is `docs/README.md`.
 
 ## Current notes
 
+- [coverage-ledger-summary.md](coverage-ledger-summary.md) — **authoritative coverage record**
+  (schema 2, 2026-12-18): one row per inventory occurrence in `coverage-ledger.csv`,
+  machine-readable `coverage-ledger-summary.json`, named timings in `coverage-timings.csv`,
+  and expected Agent 1/Agent 2 manifest paths in `manifests/README.md`. Every percentage
+  names its denominator; 104,031 is inventory accounting, not fully supported assets.
 - [next-cycle-windows-acceptance-checklist-2026-12-17-agent4.md](next-cycle-windows-acceptance-checklist-2026-12-17-agent4.md)
   — Next Development Cycle Windows usability and release acceptance checklist,
   headless baseline and coverage inventory; fresh exe and GUI pass pending.
@@ -37,9 +42,13 @@ map is `docs/README.md`.
   verification and acceptance records.
 - [clean-room-procedure-2026-12-15.md](clean-room-procedure-2026-12-15.md) — draft
   portable-exe clean-room procedure; **not run**.
-- [resource-coverage-summary.json](resource-coverage-summary.json) — machine-readable
-  resource coverage record; its provenance and known drift are recorded in
-  `docs/release/STATUS.md`.
+- Superseded coverage reports (`resource-coverage-summary.json`, `resource-coverage.csv`,
+  `resource-coverage-by-family.csv`, `whole-rom-coverage.csv`) were removed on 2026-12-18.
+  The dated markdown snapshots `per-resource-capability.md`, `whole-rom-coverage.md`,
+  `inventory-coverage-2026-12-15.md` and `viewer-coverage-audit-2026-12-16.md` keep their
+  paths as pointers only; do not cite their old numbers. Use `coverage-ledger-summary.md`
+  and `coverage-ledger-summary.json`. `viewer-coverage-matrix-2026-12-16.csv` is kept only
+  as a routing fixture for `Test-DqixAllFilesPage.ps1`.
 
 ## Dated records and historical snapshots
 

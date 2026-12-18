@@ -47,6 +47,10 @@ Directive baseline exe:
 
 ## Current technical notes
 
+- [docs/workbench/coverage-ledger-summary.md](workbench/coverage-ledger-summary.md) —
+  authoritative per-occurrence coverage summary (schema 2, 2026-12-18), with
+  `coverage-ledger.csv`, `coverage-ledger-summary.json`, `coverage-timings.csv` and
+  `manifests/README.md`; verified by `tests/coverage/Verify-DqixCoverageLedger.ps1` in CI.
 - [docs/workbench/universal-inventory-all-files-2026-12-15.md](workbench/universal-inventory-all-files-2026-12-15.md)
   — Universal Inventory and All Files workflow, receipt fields, guarantees and limits.
 - [docs/workbench/gitlab-ci-reporting-2026-12-15.md](workbench/gitlab-ci-reporting-2026-12-15.md)
