@@ -344,9 +344,9 @@ Files changed (staged individually):
 
 No ROM, assets, workspace, receipts, screenshots or exe binaries are committed.
 Checks run: `Test-DqixMetadataPaletteSignature.ps1` PASS (8 checks);
-`Test-DqixTestRegistry.ps1` PASS (3,027 checks, 265 scripts, 12 drivers, 139
-gate suites, 5 unverified). The exe was not rebuilt; `9e7e095` remains the exe
-under test.
+`Test-DqixTestRegistry.ps1` PASS after the rebase onto `9844b97`: 3,053 checks
+(268 scripts, 13 drivers, 139 gate suites, 5 unverified). The exe was not
+rebuilt; `9e7e095` remains the exe under test.
 
 ## Next action
 

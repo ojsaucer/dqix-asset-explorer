@@ -151,7 +151,8 @@ bad assets:
   `existing` local like the `Hash` and `Resource` helpers. Regression test
   `tests\v1-01\Test-DqixMetadataPaletteSignature.ps1` compiles the real
   `MetadataStage.cs` and calls the private helper: 8 checks PASS; registry
-  `Test-DqixTestRegistry.ps1` PASS (3,027 checks).
+  `Test-DqixTestRegistry.ps1` PASS after the rebase onto `9844b97`: 3,053 checks
+  (268 scripts, 13 drivers, 139 gate suites, 5 unverified).
 - Not yet verified end-to-end on the exe: that needs a new build from this
   commit (out of scope here; the exe was not built). Expected result: 21,171
   mapped read-only, 0 blocked.
