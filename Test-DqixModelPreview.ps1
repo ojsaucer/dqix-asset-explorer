@@ -300,6 +300,16 @@ try{
     Pump {!$browser.IsBusy -and $browser.ActiveWorkers -eq 0} 'production source index workers'
     Assert 'Production model index is available before individual preview certification' $browser.IndexReady
     $index=$browser.Index
+    # The saved index must be reused by a second Open with the same options; a rebuild would
+    # rewrite the .idx file and report "rebuilt" instead of "from the saved index".
+    $modelCachePath=[DqixModelIndexCache]::PathFor($library.ModelOptions)
+    Assert 'Production model index saved its cache artefact' (Test-Path -LiteralPath $modelCachePath -PathType Leaf)
+    $modelCacheHash=(Get-FileHash -LiteralPath $modelCachePath -Algorithm SHA256).Hash
+    $modelCacheTicks=[IO.File]::GetLastWriteTimeUtc($modelCachePath).Ticks
+    $cacheNote=$null; $cacheClock=[Diagnostics.Stopwatch]::StartNew()
+    $cacheIndex=[DqixModelIndexCache]::Open($resources,$library,$library.ModelOptions,$token,$null,[ref]$cacheNote)
+    $cacheClock.Stop()
+    Assert 'A second model-index Open reuses the saved index without rebuilding' ($cacheNote.FromCache -and $cacheNote.Detail -match 'from the saved index' -and $cacheIndex.Contexts.Count -eq $index.Contexts.Count -and (Get-FileHash -LiteralPath $modelCachePath -Algorithm SHA256).Hash -ceq $modelCacheHash -and [IO.File]::GetLastWriteTimeUtc($modelCachePath).Ticks -eq $modelCacheTicks)
     $index.Contexts|Select-Object Id,OriginalId,Source,IndexError,@{n='Assets';e={$_.AssetIds.Count}}|Export-Csv "$run\contexts.csv" -NoTypeInformation -Encoding UTF8
     Assert 'Indexed contexts have unique stable IDs' (@($index.Contexts|Group-Object Id|Where-Object Count -GT 1).Count -eq 0)
 
