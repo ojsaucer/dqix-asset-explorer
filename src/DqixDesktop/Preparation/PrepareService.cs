@@ -21,6 +21,7 @@ namespace Dqix.Preparation
         public string IdentityPath;
         public string RunPath;
         public bool Complete;
+        public double TotalMilliseconds;
         public List<StageOutcome> Stages = new List<StageOutcome>();
     }
 
@@ -51,6 +52,7 @@ namespace Dqix.Preparation
         public static PreparationRun Run(string sourceRoot, string romPath, string workspaceRoot, CancellationToken token, Action<string> progress)
         {
             if (progress == null) progress = delegate(string message) { };
+            Stopwatch runClock = Stopwatch.StartNew();
             // The folder is refused here, before one byte is written, with the same rule startup applies:
             // a workspace inside the program folder is never prepared and then refused on the next start.
             Dqix.Working.WorkspaceLocator.AssertPreparationWorkspace(workspaceRoot, sourceRoot, romPath);
@@ -85,11 +87,13 @@ namespace Dqix.Preparation
             using (PreparationLock held = PreparationLock.Acquire(data))
             {
                 ReportRecovery(PreparationTransaction.Recover(data, token), progress);
-                return RunStages(data, scope, identity, rom, sourceRoot, token, progress);
+                PreparationRun finished = RunStages(data, scope, identity, rom, sourceRoot, token, progress, runClock);
+                finished.TotalMilliseconds = runClock.Elapsed.TotalMilliseconds;
+                return finished;
             }
         }
 
-        static PreparationRun RunStages(string data, string scope, PreparationIdentity identity, DqixRomIdentity rom, string sourceRoot, CancellationToken token, Action<string> progress)
+        static PreparationRun RunStages(string data, string scope, PreparationIdentity identity, DqixRomIdentity rom, string sourceRoot, CancellationToken token, Action<string> progress, Stopwatch runClock)
         {
             string marker = Path.Combine(data, IncompleteMarker);
             if (!File.Exists(marker)) AtomicFile.Write(marker, IncompleteText);
@@ -132,6 +136,7 @@ namespace Dqix.Preparation
             }
 
             run.Complete = AllStagesDone(run);
+            run.TotalMilliseconds = runClock.Elapsed.TotalMilliseconds;
             run.RunPath = WriteRunRecord(data, run);
             // The activation pointer is written last, in one step, and names this build's own checkpoint.
             // Discovery reads it, so a build is either pointed at or not, never half-pointed.
@@ -475,6 +480,8 @@ namespace Dqix.Preparation
             record["Build"] = Path.GetFileName(run.BuildDirectory);
             record["DataFingerprint"] = run.DataFingerprint;
             record["Complete"] = run.Complete;
+            record["Metric"] = "load.prep_rom";
+            record["TotalMilliseconds"] = Math.Round(run.TotalMilliseconds, 0);
             record["IncompleteMarker"] = Path.Combine(run.BuildDirectory, IncompleteMarker);
             record["Stages"] = stages;
             string path = Path.Combine(data, "preparation-run.json");

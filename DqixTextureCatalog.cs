@@ -340,14 +340,14 @@ public static class DqixTextureCatalog
         return stem;
     }
 
-    public static void Thumbnail(string input, string output, int maximum)
+    static Bitmap ScaleThumbnail(Bitmap source, int maximum)
     {
-        using (Bitmap source = new Bitmap(input))
+        double scale = Math.Min(1.0, (double)maximum / Math.Max(source.Width, source.Height));
+        int width = Math.Max(1, (int)Math.Round(source.Width * scale));
+        int height = Math.Max(1, (int)Math.Round(source.Height * scale));
+        Bitmap thumbnail = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+        try
         {
-            double scale = Math.Min(1.0, (double)maximum / Math.Max(source.Width, source.Height));
-            int width = Math.Max(1, (int)Math.Round(source.Width * scale));
-            int height = Math.Max(1, (int)Math.Round(source.Height * scale));
-            using (Bitmap thumbnail = new Bitmap(width, height, PixelFormat.Format32bppArgb))
             using (Graphics graphics = Graphics.FromImage(thumbnail))
             {
                 graphics.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
@@ -355,11 +355,58 @@ public static class DqixTextureCatalog
                 graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
                 graphics.DrawImage(source, new Rectangle(0, 0, width, height),
                     0, 0, source.Width, source.Height, GraphicsUnit.Pixel);
-                // One fixed resolution: a thumbnail is a browsing derivative, and its stored
-                // resolution must not depend on the picture it came from or on this machine's screen.
-                thumbnail.SetResolution(96f, 96f);
-                thumbnail.Save(output, ImageFormat.Png);
             }
+            // One fixed resolution: a thumbnail is a browsing derivative, and its stored
+            // resolution must not depend on the picture it came from or on this machine's screen.
+            thumbnail.SetResolution(96f, 96f);
+            return thumbnail;
+        }
+        catch { thumbnail.Dispose(); throw; }
+    }
+
+    static Bitmap BitmapFromPixels(DqixTexturePixels pixels)
+    {
+        Bitmap bitmap = new Bitmap(pixels.Width, pixels.Height, PixelFormat.Format32bppArgb);
+        BitmapData data = bitmap.LockBits(new Rectangle(0, 0, pixels.Width, pixels.Height),
+            ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            int rowBytes = checked(pixels.Width * 4);
+            byte[] row = new byte[rowBytes];
+            for (int y = 0; y < pixels.Height; y++)
+            {
+                int offset = y * rowBytes;
+                for (int x = 0; x < pixels.Width; x++)
+                {
+                    int source = offset + x * 4, target = x * 4;
+                    row[target] = pixels.Rgba[source + 2];
+                    row[target + 1] = pixels.Rgba[source + 1];
+                    row[target + 2] = pixels.Rgba[source];
+                    row[target + 3] = pixels.Rgba[source + 3];
+                }
+                Marshal.Copy(row, 0, IntPtr.Add(data.Scan0, y * data.Stride), rowBytes);
+            }
+        }
+        finally { bitmap.UnlockBits(data); }
+        return bitmap;
+    }
+
+    public static void Thumbnail(string input, string output, int maximum)
+    {
+        using (Bitmap source = new Bitmap(input))
+        using (Bitmap thumbnail = ScaleThumbnail(source, maximum))
+            thumbnail.Save(output, ImageFormat.Png);
+    }
+
+    /// <summary>Same thumbnail as Thumbnail(path), made from already decoded pixels.</summary>
+    public static byte[] ThumbnailBytes(DqixTexturePixels pixels, int maximum)
+    {
+        using (Bitmap source = BitmapFromPixels(pixels))
+        using (Bitmap thumbnail = ScaleThumbnail(source, maximum))
+        using (MemoryStream stream = new MemoryStream())
+        {
+            thumbnail.Save(stream, ImageFormat.Png);
+            return stream.ToArray();
         }
     }
 }

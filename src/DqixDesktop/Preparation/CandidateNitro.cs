@@ -76,17 +76,23 @@ namespace Dqix.Preparation
             }
             contexts.Sort(delegate(ContextGroup left, ContextGroup right) { return StringComparer.CurrentCulture.Compare(left.Name, right.Name); });
 
+            // Decode every context and ask the converter for its references in parallel. The
+            // ordering, candidate sequence, review rows and log names are then built sequentially
+            // in the original context order.
             int contextCount = 0;
-            foreach (ContextGroup context in contexts)
+            PreparedContext[] prepared = new PreparedContext[contexts.Count];
+            System.Threading.Tasks.ParallelOptions parallelOptions = new System.Threading.Tasks.ParallelOptions();
+            parallelOptions.MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount);
+            parallelOptions.CancellationToken = token;
+            System.Threading.Tasks.Parallel.For(0, contexts.Count, parallelOptions, delegate(int c)
             {
                 token.ThrowIfCancellationRequested();
-                contextCount++;
-                List<Entry> textures = new List<Entry>();
-                List<Entry> palettes = new List<Entry>();
-                List<string> paths = new List<string>();
+                ContextGroup context = contexts[c];
+                PreparedContext item = new PreparedContext { Group = context, Textures = new List<Entry>(), Palettes = new List<Entry>(), Paths = new List<string>() };
+                prepared[c] = item;
                 foreach (CandidateStage.TwoFile record in context.Records)
-                    if (!paths.Contains(record.Decoded)) paths.Add(record.Decoded);
-                paths.Sort(StringComparer.CurrentCulture);
+                    if (!item.Paths.Contains(record.Decoded)) item.Paths.Add(record.Decoded);
+                item.Paths.Sort(StringComparer.CurrentCulture);
                 try
                 {
                     foreach (CandidateStage.TwoFile record in context.Records)
@@ -97,16 +103,45 @@ namespace Dqix.Preparation
                         try { resource = DqixTextureEvidence.Read(record.Decoded); }
                         catch (Exception failure) { throw new InvalidDataException(CandidateStage.PowerShellCall("Read", 1, failure)); }
                         foreach (DqixTextureEvidence.Texture texture in resource.Textures)
-                            textures.Add(new Entry { Data = texture, Record = record, Identity = DqixTextureEvidence.ContentIdentity(texture) });
+                            item.Textures.Add(new Entry { Data = texture, Record = record, Identity = DqixTextureEvidence.ContentIdentity(texture) });
                         foreach (DqixTextureEvidence.Palette palette in resource.Palettes)
                         {
                             byte[] tail = new byte[palette.Data.Length - palette.Offset];
                             Buffer.BlockCopy(palette.Data, palette.Offset, tail, 0, tail.Length);
-                            palettes.Add(new Entry { Data = palette, Record = record, Identity = Fingerprint(tail) });
+                            item.Palettes.Add(new Entry { Data = palette, Record = record, Identity = Fingerprint(tail) });
                         }
                     }
+                }
+                catch (Exception failure) { item.DecodeFailure = failure; }
+            });
+            System.Threading.Tasks.Parallel.For(0, contexts.Count, parallelOptions, delegate(int c)
+            {
+                token.ThrowIfCancellationRequested();
+                PreparedContext item = prepared[c];
+                if (item.DecodeFailure != null || item.Textures.Count == 0) return;
+                string id = "context" + (c + 1).ToString("D5", CultureInfo.InvariantCulture);
+                try { item.InfoText = ReadInfo(data, sourceRoot, output, item.Paths, id, token); }
+                catch (Exception failure)
+                {
+                    if (token.IsCancellationRequested) throw;
+                    item.InfoFailure = failure;
+                }
+            });
+
+            foreach (ContextGroup context in contexts)
+            {
+                token.ThrowIfCancellationRequested();
+                contextCount++;
+                PreparedContext item = prepared[contextCount - 1];
+                List<Entry> textures = item.Textures;
+                List<Entry> palettes = item.Palettes;
+                List<string> paths = item.Paths;
+                try
+                {
+                    if (item.DecodeFailure != null) throw item.DecodeFailure;
                     if (textures.Count == 0) continue;
-                    string text = ReadInfo(data, sourceRoot, output, paths, "context" + contextCount.ToString("D5", CultureInfo.InvariantCulture), token);
+                    if (item.InfoFailure != null) throw item.InfoFailure;
+                    string text = item.InfoText;
                     List<Reference> references = References(text);
                     Dictionary<string, List<Entry>> textureIndex = NamedIndex(textures);
                     Dictionary<string, List<Entry>> paletteIndex = NamedIndex(palettes);
@@ -210,6 +245,15 @@ namespace Dqix.Preparation
         {
             public string Name;
             public List<CandidateStage.TwoFile> Records = new List<CandidateStage.TwoFile>();
+        }
+
+        sealed class PreparedContext
+        {
+            public ContextGroup Group;
+            public List<Entry> Textures, Palettes;
+            public List<string> Paths;
+            public string InfoText;
+            public Exception DecodeFailure, InfoFailure;
         }
 
         static string TextureName(Entry entry) { return ((DqixTextureEvidence.Texture)entry.Data).Name; }

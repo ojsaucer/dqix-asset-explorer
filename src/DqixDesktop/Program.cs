@@ -21,6 +21,9 @@ namespace Dqix
     /// </summary>
     static class Program
     {
+        /// <summary>Started at process entry, so a cold-start measure includes argument parsing and workspace resolution.</summary>
+        static System.Diagnostics.Stopwatch processClock;
+
         /// <summary>
         /// Every refusal a user can cause is one plain sentence that names the path, with no stack trace.
         /// A read-only export folder, a folder already in use, a missing contract file and an unreadable
@@ -200,6 +203,7 @@ namespace Dqix
         [STAThread]
         static int Main(string[] args)
         {
+            processClock = System.Diagnostics.Stopwatch.StartNew();
             // F-09: the process exception mode cannot change once a control exists on this thread, and
             // the windowed path creates its first control before it used to set the mode. Set it here,
             // before any window code can run.
@@ -324,6 +328,7 @@ namespace Dqix
             // The catalog, on a real prepared workspace, with a real click: it prints the page, the row
             // the click chose and the hex length, and writes a picture of the panel.
             if (HasSwitch(args, "-PerformanceProbe")) return PerformanceProbe(args);
+            if (HasSwitch(args, "-StartupProbe")) return StartupProbe(args);
             if (HasSwitch(args, "-CatalogProbe")) return CatalogProbe(args);
             if (HasSwitch(args, "-ResolveProbe")) return ResolveProbe(args);
             // The gameplay tables, typed: the text panel on a real workspace, then the same rows as
@@ -381,7 +386,7 @@ namespace Dqix
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
             // blocks a headless run with no one to click it.
-            bool headless = validateOnly || selfCheck || HeadlessMode(args) || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-ArchiveProbe") || HasSwitch(args, "-ArchiveMember") || HasSwitch(args, "-ArchiveCensus") || HasSwitch(args, "-ActivationProbe") || HasSwitch(args, "-ApiculaProbe");
+            bool headless = validateOnly || selfCheck || HeadlessMode(args) || HasSwitch(args, "-StartupProbe") || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-ArchiveProbe") || HasSwitch(args, "-ArchiveMember") || HasSwitch(args, "-ArchiveCensus") || HasSwitch(args, "-ActivationProbe") || HasSwitch(args, "-ApiculaProbe");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -420,7 +425,7 @@ namespace Dqix
         /// <summary>The modes that are started from a shell or a build, where no person can answer a dialog.</summary>
         static bool HeadlessMode(string[] args)
         {
-            return HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-MoviePlay") || HasSwitch(args, "-MovieBatch") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-AdoptWorkspace") || HasSwitch(args, "-CoverageProbe") || HasSwitch(args, "-FamilyProbe") || HasSwitch(args, "-ArchiveProbe") || HasSwitch(args, "-ArchiveMember") || HasSwitch(args, "-ArchiveCensus") || HasSwitch(args, "-ActivationProbe") || HasSwitch(args, "-ApiculaProbe");
+            return HasSwitch(args, "-StartupProbe") || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-MoviePlay") || HasSwitch(args, "-MovieBatch") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-AdoptWorkspace") || HasSwitch(args, "-CoverageProbe") || HasSwitch(args, "-FamilyProbe") || HasSwitch(args, "-ArchiveProbe") || HasSwitch(args, "-ArchiveMember") || HasSwitch(args, "-ArchiveCensus") || HasSwitch(args, "-ActivationProbe") || HasSwitch(args, "-ApiculaProbe");
         }
 
         /// <summary>True when the command line or the environment names a workspace folder.</summary>
@@ -1797,6 +1802,92 @@ namespace Dqix
                 if (!done.Contains(name)) { PerfNotMeasured(name, "measurement did not run"); done.Add(name); }
         }
 
+        // Prints the named phase timings of StartupService.Open and of the catalog cache load.
+        static void PrintStartupTimings(StartupResult startup)
+        {
+            if (startup != null && startup.Timings != null)
+                foreach (KeyValuePair<string, double> pair in startup.Timings)
+                    PerfMetric("load." + pair.Key, (long)Math.Round(pair.Value));
+            foreach (KeyValuePair<string, double> pair in DqixViewerStartup.LastLoadTimings)
+                PerfMetric("load.startup.catalog_" + pair.Key, (long)Math.Round(pair.Value));
+        }
+
+        // One fresh-process startup on the real prepared workspace: process start to usable window, the
+        // same startup broken into named phases, and the first-run start screen. The window and the start
+        // screen are shown off screen and closed at once, so no dialog waits for a person.
+        static int StartupProbe(string[] args)
+        {
+            string workspace = Value(args, "-Workspace");
+            if (String.IsNullOrEmpty(workspace)) { Console.Error.WriteLine("-Workspace <folder> is required."); return 2; }
+            WorkspaceResolution resolved = Open(args, true);
+            if (!Directory.Exists(resolved.Workspace)) { Console.Error.WriteLine("No prepared workspace at " + resolved.Workspace); return 2; }
+            CheckpointLocator.Located located = CheckpointLocator.Find(resolved.Workspace);
+            if (located == null) { Console.Error.WriteLine("No checkpoint under " + resolved.Workspace); return 3; }
+
+            System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+            DqixViewerTrace.Reset();
+            StartupResult startup = StartupService.Open(resolved.Workspace, located.Checkpoint, Value(args, "-CacheDirectory"), CancellationToken.None, delegate(string message) { });
+            Perf("load.workspace_open", watch);
+            PrintStartupTimings(startup);
+            try
+            {
+                watch.Restart();
+                DqixTextureViewer viewer = new DqixTextureViewer(startup.Library, Path.Combine(resolved.Workspace, "VIEWER_USER_DATA"));
+                viewer.SuppressErrorDialogs = true;
+                Perf("load.startup.viewer_construct", watch);
+                watch.Restart();
+                if (startup.Maps != null && startup.Maps.Length > 0) viewer.AttachMaps(startup.Maps);
+                Perf("load.startup.attach_maps", watch);
+                watch.Restart();
+                string unpacked = UnpackedOf(resolved.Workspace);
+                if (unpacked != null) viewer.AttachPackages(unpacked);
+                Perf("load.startup.attach_packages", watch);
+                watch.Restart();
+                viewer.AttachGameFonts(resolved.Workspace);
+                AttachFontPackage(viewer, startup, resolved.Workspace);
+                Perf("load.startup.attach_fonts", watch);
+                watch.Restart();
+                viewer.StartPosition = FormStartPosition.Manual;
+                viewer.Location = new Point(-20000, -20000);
+                viewer.ShowInTaskbar = false;
+                viewer.Show();
+                long windowCreateMs = watch.ElapsedMilliseconds;
+                PerfMetric("load.startup.window_create", windowCreateMs);
+                watch.Restart();
+                Application.DoEvents();
+                Application.DoEvents();
+                Perf("load.startup.window_paint", watch);
+                PerfMetric("load.startup.window_show", windowCreateMs + watch.ElapsedMilliseconds);
+                PerfMetric("load.window_cold_start", processClock.ElapsedMilliseconds);
+                if (DqixViewerTrace.Enabled)
+                {
+                    List<DqixViewerTrace.Sample> samples = new List<DqixViewerTrace.Sample>(DqixViewerTrace.Snapshot());
+                    samples.Sort(delegate(DqixViewerTrace.Sample left, DqixViewerTrace.Sample right) { return right.Milliseconds.CompareTo(left.Milliseconds); });
+                    foreach (DqixViewerTrace.Sample sample in samples)
+                        if (sample.Kind == "work" || sample.Kind == "counter")
+                            Console.Out.WriteLine("TRACE|" + sample.Phase + "|" + sample.Kind + "|" + sample.Milliseconds.ToString("0.0", CultureInfo.InvariantCulture) + "|" + sample.Operations.ToString(CultureInfo.InvariantCulture) + "|" + sample.Bytes.ToString(CultureInfo.InvariantCulture));
+                }
+                viewer.Close();
+                viewer.Dispose();
+            }
+            finally { startup.Dispose(); }
+
+            watch.Restart();
+            using (RomPicker picker = new RomPicker(SourceRoot(args), ""))
+            {
+                picker.StartPosition = FormStartPosition.Manual;
+                picker.Location = new Point(-20000, -20000);
+                picker.ShowInTaskbar = false;
+                picker.Show();
+                Application.DoEvents();
+                Application.DoEvents();
+                Perf("load.start_screen", watch);
+                picker.Close();
+            }
+            Console.Out.WriteLine("PERF-END");
+            return 0;
+        }
+
         static int PerformanceProbe(string[] args)
         {
             string workspace = Value(args, "-Workspace");
@@ -1813,6 +1904,7 @@ namespace Dqix
             StartupResult warm = StartupService.Open(resolved.Workspace, located.Checkpoint, Value(args, "-CacheDirectory"), CancellationToken.None, delegate(string message) { });
             int rows = warm.Library == null ? 0 : warm.Library.Assets.Length;
             Perf("load.workspace_open", watch);
+            PrintStartupTimings(warm);
             PerfPoint("asset rows", rows.ToString(CultureInfo.InvariantCulture));
             string build = PreparedBuildOf(resolved.Workspace) ?? warm.ManifestDirectory;
 
@@ -3656,8 +3748,10 @@ namespace Dqix
             Console.Out.WriteLine("Build: " + run.BuildDirectory);
             Console.Out.WriteLine("Data fingerprint: " + run.DataFingerprint);
             Console.Out.WriteLine("Complete: " + run.Complete.ToString(CultureInfo.InvariantCulture));
+            PerfMetric("load.prep_rom", (long)Math.Round(run.TotalMilliseconds));
             foreach (StageOutcome outcome in run.Stages)
             {
+                if (outcome.Milliseconds > 0) PerfMetric("load.prep_stage." + outcome.Name, (long)Math.Round(outcome.Milliseconds));
                 Console.Out.WriteLine("  " + outcome.Name + ": " + outcome.Status +
                     (outcome.Milliseconds > 0 ? " (" + (outcome.Milliseconds / 1000).ToString("0.0", CultureInfo.InvariantCulture) + " s)" : "") +
                     (String.IsNullOrEmpty(outcome.Detail) ? "" : " - " + outcome.Detail));

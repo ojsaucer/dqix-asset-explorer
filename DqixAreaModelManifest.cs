@@ -644,8 +644,6 @@ public static class DqixAreaModelManifestBuilder
             string summary = Path.Combine(output, SummaryFile);
             string areaDir = Path.Combine(output, "areas");
             if (!File.Exists(manifest) || !File.Exists(summary) || !Directory.Exists(areaDir)) return false;
-            if (!String.Equals(HashFile(manifest), StringValue(stamp, "ManifestSHA256"), StringComparison.OrdinalIgnoreCase)) return false;
-            if (!String.Equals(HashFile(summary), StringValue(stamp, "SummarySHA256"), StringComparison.OrdinalIgnoreCase)) return false;
             Dictionary<string, object> summaryObject = ReadJsonObject(summary);
             if (summaryObject == null || IntValue(summaryObject, "SchemaVersion") != 1 || StringValue(summaryObject, "Version") != DqixAreaModelManifest.Version) return false;
             object receiptsValue;
@@ -653,6 +651,10 @@ public static class DqixAreaModelManifestBuilder
             if (receipts == null) return false;
             int stampAreas = IntValue(stamp, "Areas");
             if (stampAreas < 0 || receipts.Count != stampAreas) return false;
+            // Hash the manifest, summary and every area file in parallel; the same files and hashes
+            // are checked, only the reading overlaps instead of hashing 669 files one after another.
+            List<string> checkPaths = new List<string> { manifest, summary };
+            List<string> checkExpected = new List<string> { StringValue(stamp, "ManifestSHA256"), StringValue(stamp, "SummarySHA256") };
             foreach (KeyValuePair<string, object> receipt in receipts)
             {
                 string area = receipt.Key;
@@ -661,8 +663,19 @@ public static class DqixAreaModelManifestBuilder
                 if (expectedHash == null || expectedHash.Length != 64) return false;
                 string file = Path.Combine(areaDir, area + ".json");
                 if (!File.Exists(file)) return false;
-                if (!String.Equals(HashFile(file), expectedHash, StringComparison.OrdinalIgnoreCase)) return false;
+                checkPaths.Add(file); checkExpected.Add(expectedHash);
             }
+            string[] actualHashes = new string[checkPaths.Count];
+            Action<int> hashOne = delegate(int i) { actualHashes[i] = HashFile(checkPaths[i]); };
+            if (checkPaths.Count >= 2)
+            {
+                var options = new System.Threading.Tasks.ParallelOptions();
+                options.MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount);
+                System.Threading.Tasks.Parallel.For(0, checkPaths.Count, options, hashOne);
+            }
+            else hashOne(0);
+            for (int i = 0; i < checkPaths.Count; i++)
+                if (!String.Equals(actualHashes[i], checkExpected[i], StringComparison.OrdinalIgnoreCase)) return false;
             areas = stampAreas; supported = IntValue(stamp, "Supported"); blocked = IntValue(stamp, "Blocked");
             if (supported < 0 || blocked < 0 || supported + blocked != areas) return false;
             return true;

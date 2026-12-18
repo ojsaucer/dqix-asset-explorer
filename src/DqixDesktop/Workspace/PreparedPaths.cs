@@ -42,6 +42,16 @@ namespace Dqix.Working
 
         public static PreparedLocation Locate(string workspace, string checkpointPath)
         {
+            return Locate(workspace, checkpointPath, true);
+        }
+
+        /// <summary>
+        /// Locates the build paths. Startup passes verifyManifestHashes=false because
+        /// DqixViewerStartup.Load verifies every manifest against the same checkpoint pins in its
+        /// hash pass while holding the files open; the two checks were the same bytes hashed twice.
+        /// </summary>
+        public static PreparedLocation Locate(string workspace, string checkpointPath, bool verifyManifestHashes)
+        {
             PreparedLocation found = new PreparedLocation { Workspace = Path.GetFullPath(workspace), Checkpoint = Path.GetFullPath(checkpointPath), State = "invalid" };
             found.Build = Path.GetDirectoryName(Path.GetDirectoryName(found.Checkpoint));
             Dictionary<string, object> checkpoint;
@@ -98,6 +108,8 @@ namespace Dqix.Working
 
             // Every manifest the checkpoint names must be here and keep its recorded hash. Repair may
             // rewrite paths; it may never stand in for a missing or changed manifest.
+            List<KeyValuePair<string, string>> present = new List<KeyValuePair<string, string>>();
+            List<string> hashedNames = new List<string>();
             foreach (Dictionary<string, object> entry in Entries(checkpoint, "Manifests"))
             {
                 string name = Text(entry, "Name");
@@ -105,8 +117,28 @@ namespace Dqix.Working
                 if (String.IsNullOrEmpty(name)) continue;
                 string path = Path.Combine(found.Manifests, name);
                 if (!File.Exists(path)) { found.Problems.Add("missing manifest: " + name); continue; }
-                if (!String.IsNullOrEmpty(hash) && !String.Equals(StartupService.Identity(path).SHA256, hash.ToLowerInvariant(), StringComparison.Ordinal))
-                    found.Problems.Add("manifest hash differs: " + name);
+                if (verifyManifestHashes && !String.IsNullOrEmpty(hash))
+                {
+                    present.Add(new KeyValuePair<string, string>(name, path));
+                    hashedNames.Add(hash.ToLowerInvariant());
+                }
+            }
+            if (present.Count > 0)
+            {
+                string[] actual = new string[present.Count];
+                if (present.Count >= 2)
+                {
+                    System.Threading.Tasks.ParallelOptions options = new System.Threading.Tasks.ParallelOptions();
+                    options.MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount);
+                    System.Threading.Tasks.Parallel.For(0, present.Count, options, delegate(int i)
+                    {
+                        actual[i] = StartupService.Identity(present[i].Value).SHA256;
+                    });
+                }
+                else actual[0] = StartupService.Identity(present[0].Value).SHA256;
+                for (int i = 0; i < present.Count; i++)
+                    if (!String.Equals(actual[i], hashedNames[i], StringComparison.Ordinal))
+                        found.Problems.Add("manifest hash differs: " + present[i].Key);
             }
             if (found.Problems.Count > 0) { found.State = "damaged"; found.Reason = "A manifest is missing or does not match the checkpoint."; }
             return found;

@@ -28,6 +28,9 @@ namespace Dqix.Working
         /// <summary>The reason the font package could not be bound, or null. The window contains this
         /// failure the same way: an unverifiable package is an unavailable section, not a crash.</summary>
         public string FontError;
+        /// <summary>Named phase timings of this open, in milliseconds: startup.checkpoint, startup.catalog,
+        /// startup.library, startup.area_manifest, startup.model_options, startup.maps, startup.font_bind.</summary>
+        public Dictionary<string, double> Timings = new Dictionary<string, double>(StringComparer.Ordinal);
 
         public long AssetRows { get { return Catalog == null ? 0 : Catalog.ResolvedRows; } }
 
@@ -53,6 +56,12 @@ namespace Dqix.Working
             if (String.IsNullOrEmpty(checkpointPath)) throw new ArgumentNullException("checkpointPath");
             checkpointPath = Path.GetFullPath(checkpointPath);
             progress("Reading the prepared checkpoint");
+            Dictionary<string, double> timings = new Dictionary<string, double>(StringComparer.Ordinal);
+            System.Diagnostics.Stopwatch phaseClock = System.Diagnostics.Stopwatch.StartNew();
+            Action<string> markPhase = delegate(string name)
+            {
+                phaseClock.Stop(); timings[name] = phaseClock.Elapsed.TotalMilliseconds; phaseClock.Restart();
+            };
 
             Dictionary<string, object> checkpoint = new DqixJsonSerializer().DeserializeObject(File.ReadAllText(checkpointPath)) as Dictionary<string, object>;
             if (checkpoint == null) throw new InvalidDataException("Prepared workspace checkpoint is not a JSON object: " + checkpointPath);
@@ -60,7 +69,9 @@ namespace Dqix.Working
             // One rule for recorded paths: the recorded folder when it is there, otherwise the same folder
             // name beside this build. A moved workspace therefore opens, and a build whose manifests are
             // gone is refused instead of being read from somewhere else.
-            PreparedLocation place = PreparedLocation.Locate(data, checkpointPath);
+            // DqixViewerStartup.Load below verifies every manifest against these same checkpoint pins
+            // while it holds the files open, so the locator is asked for paths only here.
+            PreparedLocation place = PreparedLocation.Locate(data, checkpointPath, false);
             if (String.IsNullOrEmpty(place.Manifests) || place.State == "damaged")
                 throw new InvalidDataException("The prepared checkpoint does not name a readable manifest directory: " + place.Reason);
             string manifests = place.Manifests;
@@ -100,12 +111,15 @@ namespace Dqix.Working
             if (inputs.Count == 0) throw new InvalidDataException("The prepared checkpoint lists no catalog inputs.");
             inputs.Add(Identity(checkpointPath));
 
+            markPhase("startup.checkpoint");
             string cache = Path.GetFullPath(String.IsNullOrEmpty(cacheDirectory) ? Path.Combine(data, "startup-cache") : cacheDirectory);
             progress("Verifying catalog inputs");
             DqixStartupCatalog catalog = DqixViewerStartup.Load(manifests, cache, CatalogSchema, inputs.ToArray(), token, progress);
+            markPhase("startup.catalog");
 
             progress("Checking canonical associations");
             DqixViewerLibrary library = new DqixViewerLibrary(catalog, manifests, new string[0]);
+            markPhase("startup.library");
 
             // Model and preview options the launcher sets: the workspace the previews read from, the
             // folder they write caches to, and the code folder that holds the tools.
@@ -120,6 +134,7 @@ namespace Dqix.Working
             {
                 progress("Area model manifest unavailable: " + areaError.Message);
             }
+            markPhase("startup.area_manifest");
             DqixModelOptions modelOptions = new DqixModelOptions();
             modelOptions.Workspace = dataWorkspace;
             modelOptions.CodeDirectory = AppDomain.CurrentDomain.BaseDirectory;
@@ -142,19 +157,36 @@ namespace Dqix.Working
             // The launcher bound the model code by hashing the loose helper .cs files. A compiled app
             // has none, so the same guarantee is bound to the files it does have: the application
             // binary and its three companion files. A changed build still invalidates the model cache.
+            List<KeyValuePair<string, string>> hashFiles = new List<KeyValuePair<string, string>>();
             foreach (string name in new string[] { "DQIXAssetExplorer.exe", "DQIXAssetExplorer.dll", "DQIXAssetExplorer.deps.json", "DQIXAssetExplorer.runtimeconfig.json" })
             {
                 string file = Path.Combine(modelOptions.CodeDirectory, name);
-                if (!File.Exists(file)) continue;
-                modelOptions.HelperHashes.Add(name, StartupService.Identity(file).SHA256);
+                if (File.Exists(file)) hashFiles.Add(new KeyValuePair<string, string>(name, file));
             }
             // The area and model decoders also bind the loose helper sources they were built from. They
             // are part of the release, so their hashes bind the map and model previews to the same files.
             foreach (string name in DqixBundledSources.CodeFiles)
             {
                 string file = DqixBundledSources.TryCodeFile(modelOptions.CodeDirectory, name);
-                if (file != null) modelOptions.HelperHashes[name] = Identity(file).SHA256;
+                if (file != null) hashFiles.Add(new KeyValuePair<string, string>(name, file));
             }
+            string[] helperHashes = new string[hashFiles.Count];
+            Action<int> hashHelper = delegate(int i) { helperHashes[i] = Identity(hashFiles[i].Value).SHA256; };
+            if (hashFiles.Count >= 2)
+            {
+                System.Threading.Tasks.ParallelOptions helperOptions = new System.Threading.Tasks.ParallelOptions();
+                helperOptions.MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount);
+                try { System.Threading.Tasks.Parallel.For(0, hashFiles.Count, helperOptions, hashHelper); }
+                catch (AggregateException error)
+                {
+                    OperationCanceledException cancelled = error.InnerException as OperationCanceledException;
+                    if (cancelled != null) throw cancelled;
+                    if (error.InnerException != null) throw error.InnerException;
+                    throw;
+                }
+            }
+            else if (hashFiles.Count == 1) hashHelper(0);
+            for (int i = 0; i < hashFiles.Count; i++) modelOptions.HelperHashes[hashFiles[i].Key] = helperHashes[i];
             // Four bound parts, not four files: a single-file build has only the exe beside it, so its
             // module id, assembly version and runtime version bind the model code identity there.
             BindCompiledIdentity(modelOptions);
@@ -163,6 +195,7 @@ namespace Dqix.Working
             // The glTF export resolves a material's missing texels through the same library, so a saved
             // file is textured like the preview instead of only inside the window.
             DqixGltfExport.Options = modelOptions;
+            markPhase("startup.model_options");
 
             // The catalog must hold exactly the counts the validated checkpoint recorded.
             int canonical = Number(checkpoint, "CanonicalAssets");
@@ -173,11 +206,13 @@ namespace Dqix.Working
                 throw new InvalidDataException("Catalog occurrence count differs from the validated checkpoint.");
 
             DqixRow[] maps = catalog.HasTable("obg-sources.csv") ? catalog.Table("obg-sources.csv").Materialize() : new DqixRow[0];
+            markPhase("startup.maps");
 
             DqixFontLibrary fonts = null;
             string fontError = null;
             try { fonts = BindFonts(dataWorkspace, library, checkpoint, romSha256, token, progress); }
             catch (Exception error) { fontError = error.Message; progress("Fonts unavailable: " + fontError); }
+            markPhase("startup.font_bind");
 
             StartupResult result = new StartupResult
             {
@@ -191,7 +226,8 @@ namespace Dqix.Working
                 Library = library,
                 Maps = maps,
                 Fonts = fonts,
-                FontError = fontError
+                FontError = fontError,
+                Timings = timings
             };
             progress("Ready");
             return result;
@@ -225,11 +261,11 @@ namespace Dqix.Working
                 string receiptPath = Path.Combine(buildDirectory, "stage-" + name + ".json");
                 if (!File.Exists(receiptPath))
                     throw new InvalidDataException(message + " What differs: the stage keys (the " + name + " stage has no receipt).");
-                Dictionary<string, object> receipt = new DqixJsonSerializer().DeserializeObject(File.ReadAllText(receiptPath), Dqix.Preparation.StageReceipt.MaxRecordLength) as Dictionary<string, object>;
-                string receiptKey = receipt == null ? null : Text(receipt, "StageKey");
+                string receiptKey, receiptRom;
+                ReadReceiptIdentity(receiptPath, out receiptKey, out receiptRom);
                 if (!String.Equals(key, receiptKey, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException(message + " What differs: the stage keys (the " + name + " stage was not made by this preparation).");
-                if (!String.IsNullOrEmpty(recordedRom) && !String.Equals(Text(receipt, "RomSHA256"), recordedRom, StringComparison.OrdinalIgnoreCase))
+                if (!String.IsNullOrEmpty(recordedRom) && !String.Equals(receiptRom, recordedRom, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException(message + " What differs: the ROM hash (the " + name + " stage was made from another ROM).");
             }
             // The converter is a pinned file; a preparation made with another one is not this workspace.
@@ -250,6 +286,29 @@ namespace Dqix.Working
                 }
             }
         }
+        // A stage receipt lists every file the stage wrote; the textures receipt alone can pass 14 MB.
+        // Startup needs only StageKey and RomSHA256 from the top-level object, so validate the whole
+        // document with JsonDocument and read those two strings without materializing the Files list
+        // (which built millions of temporary objects on every start).
+        static void ReadReceiptIdentity(string path, out string stageKey, out string romSha256)
+        {
+            stageKey = null; romSha256 = null;
+            FileInfo info = new FileInfo(path);
+            if (info.Length > Dqix.Preparation.StageReceipt.MaxRecordLength)
+                throw new InvalidDataException("Stage receipt exceeds bound: " + path);
+            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (System.Text.Json.JsonDocument document = System.Text.Json.JsonDocument.Parse(stream))
+            {
+                System.Text.Json.JsonElement root = document.RootElement;
+                if (root.ValueKind != System.Text.Json.JsonValueKind.Object) return;
+                foreach (System.Text.Json.JsonProperty property in root.EnumerateObject())
+                {
+                    if (property.NameEquals("StageKey") && property.Value.ValueKind == System.Text.Json.JsonValueKind.String) stageKey = property.Value.GetString();
+                    else if (property.NameEquals("RomSHA256") && property.Value.ValueKind == System.Text.Json.JsonValueKind.String) romSha256 = property.Value.GetString();
+                }
+            }
+        }
+
         public static void BindCompiledIdentity(DqixModelOptions options)
         {
             System.Reflection.Assembly entry = System.Reflection.Assembly.GetEntryAssembly() ?? System.Reflection.Assembly.GetExecutingAssembly();

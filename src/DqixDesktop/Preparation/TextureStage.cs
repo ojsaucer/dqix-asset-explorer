@@ -52,8 +52,10 @@ namespace Dqix.Preparation
             public CsvReport(string path)
             {
                 bool header = !File.Exists(path) || new FileInfo(path).Length == 0;
-                writer = new StreamWriter(path, true, new UTF8Encoding(true));
-                writer.AutoFlush = true;
+                // AutoFlush made every one of the 77,000 manifest rows a separate write and flush.
+                // The stream flushes when the report closes; the bytes are unchanged.
+                writer = new StreamWriter(path, true, new UTF8Encoding(true), 65536);
+                writer.AutoFlush = false;
                 if (header) writer.WriteLine("\"Id\",\"Parent\",\"Source\",\"Path\",\"Signature\",\"Extension\",\"Bytes\",\"SHA256\",\"Status\",\"CanonicalId\",\"Detail\"");
             }
             public void Write(Record record)
@@ -102,15 +104,40 @@ namespace Dqix.Preparation
             }
             log("Inspecting " + rootFiles.Count.ToString(CultureInfo.InvariantCulture) + " source files. Originals will not be changed.");
 
+            System.Threading.Tasks.ParallelOptions parallelOptions = new System.Threading.Tasks.ParallelOptions();
+            parallelOptions.MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount);
             using (CsvReport writeManifest = new CsvReport(manifest))
             using (CsvReport writeIssues = new CsvReport(issues))
             using (new FileStream(Path.Combine(outputRoot, "export.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
-            using (SHA256 sha = SHA256.Create())
             {
+                const int BatchSize = 16;
                 while (queue.Count > 0)
                 {
                     token.ThrowIfCancellationRequested();
-                    Item item = queue.Dequeue();
+                    // Read and hash a small batch in parallel, then classify the records in
+                    // queue order. Order (ids, extraction, reports) stays exactly the same; only
+                    // the file reads and SHA-256 work overlap across threads.
+                    int take = Math.Min(BatchSize, queue.Count);
+                    Item[] batchItems = new Item[take];
+                    for (int i = 0; i < take; i++) batchItems[i] = queue.Dequeue();
+                    byte[][] batchBytes = new byte[take][];
+                    string[] batchHashes = new string[take];
+                    Exception[] batchErrors = new Exception[take];
+                    System.Threading.Tasks.Parallel.For(0, take, parallelOptions, delegate(int b)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        try
+                        {
+                            byte[] read = File.ReadAllBytes(batchItems[b].Path);
+                            batchBytes[b] = read;
+                            batchHashes[b] = Hex(SHA256.HashData(read));
+                        }
+                        catch (Exception failure) { batchErrors[b] = failure; }
+                    });
+                    for (int b = 0; b < take; b++)
+                    {
+                    token.ThrowIfCancellationRequested();
+                    Item item = batchItems[b];
                     inspected++;
                     string id = "a" + inspected.ToString("D6", CultureInfo.InvariantCulture);
                     Record record = new Record
@@ -121,9 +148,11 @@ namespace Dqix.Preparation
                     };
                     try
                     {
-                        byte[] bytes = File.ReadAllBytes(item.Path);
+                        if (batchErrors[b] != null) throw batchErrors[b];
+                        byte[] bytes = batchBytes[b];
+                        batchBytes[b] = null;
                         record.Bytes = bytes.Length;
-                        record.SHA256 = Hex(sha.ComputeHash(bytes));
+                        record.SHA256 = batchHashes[b];
                         if (bytes.Length >= 4) record.Signature = Signature(bytes);
                         string signature = record.Signature;
                         if (Array.IndexOf(NitroSignatures, signature) >= 0)
@@ -266,6 +295,7 @@ namespace Dqix.Preparation
                     if ((inspected % 500) == 0)
                         log("Inspected " + inspected.ToString(CultureInfo.InvariantCulture) + " files; " + queue.Count.ToString(CultureInfo.InvariantCulture) +
                             " queued; " + groups.Count.ToString(CultureInfo.InvariantCulture) + " Nitro groups.");
+                    }
                 }
             }
 
@@ -306,9 +336,7 @@ namespace Dqix.Preparation
 
         static string Hex(byte[] hash)
         {
-            StringBuilder builder = new StringBuilder(hash.Length * 2);
-            foreach (byte b in hash) builder.Append(b.ToString("X2", CultureInfo.InvariantCulture));
-            return builder.ToString();
+            return Convert.ToHexString(hash);
         }
 
         static bool IsInside(string path, string root)
