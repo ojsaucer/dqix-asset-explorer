@@ -5260,6 +5260,12 @@
               ],
     "Drivers":  [
                     {
+                        "Name":  "tests/agent1/Verify-DqixModelIndexCache.ps1",
+                        "Area":  "model",
+                        "Classification":  "real-checkpoint",
+                        "Note":  "Real-checkpoint verifier for the saved model index cache. Runs DqixModelIndexCache.Open twice against the accepted viewer checkpoint: the first call builds and saves the .idx file, the second must reuse it from cache without rewriting the file, with the same contexts and write time. Measured 2026-12-18: PASS, 8 checks."
+                    },
+                    {
                         "Name":  "tests/census/Invoke-DqixUniversalInventory.ps1",
                         "Area":  "coverage",
                         "Classification":  "fresh-rom",
