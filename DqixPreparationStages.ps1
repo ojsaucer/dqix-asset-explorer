@@ -233,6 +233,21 @@ function ConvertTo-DqixPreparationCanonicalHash {
     } finally { $sha.Dispose() }
 }
 
+# The build folder is named after the ROM only, exactly as PreparationIdentity.BuildFor in C#:
+# SHA256("dqix-build-1\n" + ROM SHA256), first 12 hex. A stage dependency change reuses the same
+# folder and redoes only the stages whose own key moved; it no longer strands every other stage.
+# -Force keeps an explicit fresh-build escape hatch with a random suffix.
+function Get-DqixPreparationBuildName {
+    param(
+        [Parameter(Mandatory = $true)][string]$RomSHA256,
+        [switch]$Force
+    )
+    if ($RomSHA256 -notmatch '^[a-f0-9]{64}$') { throw 'A full ROM SHA256 is required for the preparation build name.' }
+    $name = 'b-' + (ConvertTo-DqixPreparationCanonicalHash ("dqix-build-1`n" + $RomSHA256)).Substring(0, 12)
+    if ($Force) { $name += '-' + [guid]::NewGuid().ToString('N').Substring(0, 8) }
+    return $name
+}
+
 function Get-DqixPreparationIdentity {
     param(
         [Parameter(Mandatory = $true)][string]$Root,

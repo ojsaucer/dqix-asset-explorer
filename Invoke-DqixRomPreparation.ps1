@@ -21,9 +21,9 @@ if (!('DqixDatabaseSchema' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixData
 $identity = [DqixRomImport]::Read($RomPath)
 if (!$identity.Supported) { throw $identity.Reason }
 $scope = [DqixRomImport]::ResolveWorkspace($identity, $Workspace)
-# The build directory is named by the data identity only: files that cannot
-# change prepared bytes (viewer, research, launchers, docs) never rename it, so
-# a UI edit reuses every verified stage instead of starting a new preparation.
+# The build directory is named after the ROM only, the same rule the C# pipeline uses.
+# A stage dependency change keeps this folder and reuses every stage whose own key did
+# not move. -Force keeps an explicit fresh build with a random suffix.
 $preparation = Get-DqixPreparationIdentity -Root $PSScriptRoot -RomSHA256 $identity.SHA256
 $fingerprint = $preparation.DataFingerprint
 $applicationFingerprint = $preparation.ApplicationFingerprint
@@ -31,8 +31,7 @@ $script:DqixStageKeys = $preparation.StageKeys
 $script:DqixStageDependencies = $preparation.StageDependencies
 $script:DqixStageRegistry = $preparation.Registry
 $script:DqixStageDonorRoots = $scope
-$build = 'b-' + $fingerprint.Substring(0,12)
-if ($Force) { $build += '-' + [guid]::NewGuid().ToString('N').Substring(0,8) }
+$build = Get-DqixPreparationBuildName -RomSHA256 $identity.SHA256 -Force:$Force
 $data = Get-DqixLocalPath (Join-Path $scope $build)
 function Progress([string]$Text) {
     if ($ProgressState) { $ProgressState.Phase = $Text }
@@ -106,8 +105,7 @@ function Get-PreparationPlan([string]$BuildDirectory) {
             $receipt = $null
             try { $receipt = Get-Content -LiteralPath $receiptPath -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $receipt = $null }
             if ($null -ne $receipt -and $receipt.Stage -ceq $stage -and $receipt.RomSHA256 -ceq $identity.SHA256 -and
-                $receipt.Fingerprint -ceq $fingerprint -and $receipt.PSObject.Properties['StageKey'] -and
-                $receipt.StageKey -ceq (Get-StageKey $stage)) {
+                $receipt.PSObject.Properties['StageKey'] -and $receipt.StageKey -ceq (Get-StageKey $stage)) {
                 $state = 'hit'
                 $reason = 'stage receipt matches this build identity'
             } elseif ($null -ne $receipt) {
@@ -202,7 +200,7 @@ function Stage([string]$Name, [string]$Directory, [scriptblock]$Action) {
     if (Test-Path -LiteralPath $receiptPath) {
         $null = Get-DqixLocalPath $receiptPath
         $receipt = Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json
-        if ($receipt.SchemaVersion -ne 1 -or $receipt.RomSHA256 -cne $identity.SHA256 -or $receipt.Fingerprint -cne $fingerprint -or $receipt.Stage -cne $Name) { throw "Stale stage receipt: $Name" }
+        if ($receipt.SchemaVersion -ne 1 -or $receipt.RomSHA256 -cne $identity.SHA256 -or $receipt.Stage -cne $Name) { throw "Stale stage receipt: $Name" }
         if ($receipt.PSObject.Properties['StageKey'] -and $receipt.StageKey -cne $key) { throw "Stage dependency identity changed inside one build directory: $Name. Use -Force for a fresh build; existing data is retained." }
         if (@($receipt.Files).Count -eq 0) { throw "Empty stage receipt: $Name" }
         [DqixPreparationFiles]::Verify($target,$data,[string[]]@($receipt.Files | ForEach-Object {$_.Path}),[string[]]@($receipt.Files | ForEach-Object {$_.SHA256}),$CancellationToken)

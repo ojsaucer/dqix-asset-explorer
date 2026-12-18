@@ -43,6 +43,18 @@ foreach($stage in $expectedStages){Assert ($registry.Contains($stage)) "Registry
 Assert ($base.StageKeys.Count -eq $expectedStages.Count) 'Stage key count differs from the registry.'
 Assert ($base.DataFingerprint -match '^[a-f0-9]{64}$' -and $base.ApplicationFingerprint -match '^[a-f0-9]{64}$') 'Identities are not SHA256 hex.'
 Assert ($base.DataFingerprint -cne $base.ApplicationFingerprint) 'Data and application identities collapsed.'
+# The build folder is named after the ROM only, with the same rule as C#. A stage
+# dependency change keeps the folder name; only a different ROM or -Force changes it.
+$expectedBuild = 'b-' + (ConvertTo-DqixPreparationCanonicalHash ("dqix-build-1`n" + $rom)).Substring(0, 12)
+Assert ((Get-DqixPreparationBuildName -RomSHA256 $rom) -ceq $expectedBuild) 'The PowerShell build name does not match the shared ROM-only rule.'
+Assert ((Get-DqixPreparationBuildName -RomSHA256 $rom) -ceq (Get-DqixPreparationBuildName -RomSHA256 $rom)) 'The build name is not stable for one ROM.'
+$dependencyBuild = 'b-' + (ConvertTo-DqixPreparationCanonicalHash ("dqix-build-1`n" + $rom)).Substring(0, 12)
+Assert ($dependencyBuild -ceq $expectedBuild) 'A dependency identity changed the ROM-only build name.'
+Assert ((Get-DqixPreparationBuildName -RomSHA256 ('b' * 64)) -cne $expectedBuild) 'A different ROM reused the build folder name.'
+$forcedA = Get-DqixPreparationBuildName -RomSHA256 $rom -Force
+$forcedB = Get-DqixPreparationBuildName -RomSHA256 $rom -Force
+Assert ($forcedA.StartsWith($expectedBuild + '-') -and $forcedA -cne $forcedB) '-Force did not create a fresh build name.'
+Reject {Get-DqixPreparationBuildName -RomSHA256 'not-a-hash'} 'full ROM SHA256'
 # Every release file is classified exactly once, and every stage dependency is data.
 $application=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 foreach($name in @(Get-DqixPreparationApplicationFiles)){[void]$application.Add($name)}
@@ -166,6 +178,19 @@ try{
         Files=@([DqixPreparationFiles]::Capture((Join-Path $data 'unit'),$data,[Threading.CancellationToken]::None))}
     $tamperedReceipt | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $data 'stage-unit.json') -Encoding UTF8
     Reject {Stage 'unit' 'unit' $action} 'dependency identity changed'
+    # 6b. A receipt whose stage key still matches is reusable when the global data
+    # fingerprint changed: another stage's dependency moved, not this stage's.
+    $script:DqixStageKeys=[ordered]@{unit=$key}
+    $data=Join-Path $scope 'b-fingerprint';[void][IO.Directory]::CreateDirectory($data)
+    [void][IO.Directory]::CreateDirectory((Join-Path $data 'unit'))
+    [IO.File]::WriteAllText((Join-Path $data 'unit\\one.txt'),'original')
+    [ordered]@{SchemaVersion=1;Stage='unit';Directory='unit';RomSHA256=$rom;Fingerprint=('8'*64);StageKey=$key;
+        Files=@([DqixPreparationFiles]::Capture((Join-Path $data 'unit'),$data,[Threading.CancellationToken]::None))} |
+        ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $data 'stage-unit.json') -Encoding UTF8
+    $before=@($script:stageActions)
+    Stage 'unit' 'unit' $action
+    Assert ($script:stageActions -eq $before[0]) 'A matching stage key was redone because another stage changed.'
+    Assert ((Get-PreparationPlan $data)[0].State -ceq 'hit') 'Plan did not report a matching stage key as a hit.'
     # 7. Plan is read-only and deterministic.
     $planKey=('7'*64)
     $null=New-Donor 'plan' 'original' $planKey
