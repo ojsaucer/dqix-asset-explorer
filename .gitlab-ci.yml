@@ -181,7 +181,8 @@ build:desktop:
 
 # Required gate job. It uploads gate-summary.txt and the JUnit XML written from the same
 # 139 suite results, so GitLab shows one test case per suite instead of zero test cases.
-# It also runs the ROM-free coverage ledger verifier and uploads the coverage summary JSON.
+# It also runs the ROM-free coverage ledger verifier and uploads the coverage ledger artifacts
+# (CSV, summary JSON, human-readable Markdown, timings CSV and CI verification JSON).
 # The gate does not use the desktop build output: a clean CI checkout has no Release DLL, so
 # Test-DqixPreparationRecovery reports its existing skip. Start the gate as soon as validate
 # passes so build:desktop can run beside it when the runner has more than one slot.
@@ -191,13 +192,13 @@ test:rom-free-gate:
   timeout: 90m
   script:
     - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Run-DqixPipeline.ps1 -Stage test
-    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\coverage\Verify-DqixCoverageLedger.ps1
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\coverage\Verify-DqixCoverageLedger.ps1 -ReportDirectory dist/coverage
   artifacts:
     when: always
     expire_in: 3 days
     paths:
       - "$CI_PROJECT_DIR/dist/gate-summary.txt"
-      - "$CI_PROJECT_DIR/docs/workbench/coverage-ledger-summary-2026-12-17.json"
+      - "$CI_PROJECT_DIR/dist/coverage/**"
     reports:
       junit: "dist/gate-junit.xml"
   rules:

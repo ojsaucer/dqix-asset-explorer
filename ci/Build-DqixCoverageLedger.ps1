@@ -1,17 +1,26 @@
 <# .SYNOPSIS
-Builds the canonical per-resource coverage ledger and its machine-readable summary.
+Builds the canonical per-occurrence coverage ledger, summary JSON and human-readable report.
 
 .DESCRIPTION
 Reads the canonical 104,031-row universal inventory (pinned SHA-256) and the
-existing per-row and family-level evidence in the repository and under the
-acceptance evidence root. Writes one CSV row per inventory occurrence and one
-summary JSON with explicit definitions, denominators, duplicate accounting and
-source hashes. A capability with no evidence for a row is written as
-`not_measured`; it is never written as `yes` or `pass`.
+per-row and named evidence in the repository and under the acceptance evidence
+root. Writes one CSV row per inventory occurrence (duplicate occurrences kept
+independent), one machine-readable summary JSON with definitions, denominators,
+timings and source hashes, and one human-readable Markdown summary.
 
-The script does not change the inventory schema or any product code, does not
-open a viewer and does not write into a prepared workspace. It only reads the
-sources it names in the summary.
+Directive fields are separate columns: discovery, source_bytes_resolved,
+classification, routing, metadata, hex_inspection, raw_export,
+raw_export_hash_match, hash_verification, preview, preview_family_run,
+converted_export, gui_verification and failure/failure_reason.
+
+A capability with no per-row evidence for a row is written as `not_measured`;
+it is never written as `yes` or `pass`. Family-level aggregate evidence is
+recorded separately and never applied to a row. Agent 1 raw-export and Agent 2
+preview/converted-export manifests are read from the paths documented in
+docs/workbench/manifests/README.md when present.
+
+The script does not change the inventory schema or product code, does not open
+a viewer and does not write into a prepared workspace.
 
 .PARAMETER InventoryPath
 The canonical universal-inventory.json. Default points to the accepted
@@ -25,10 +34,16 @@ accepted workspace TEXTURE_2D/files.csv join table.
 Repository root. Defaults to the parent of this script's folder.
 
 .PARAMETER LedgerPath
-Output ledger CSV. Defaults to docs/workbench/coverage-ledger-2026-12-17.csv.
+Output ledger CSV. Defaults to docs/workbench/coverage-ledger.csv.
 
 .PARAMETER SummaryPath
-Output summary JSON. Defaults to docs/workbench/coverage-ledger-summary-2026-12-17.json.
+Output summary JSON. Defaults to docs/workbench/coverage-ledger-summary.json.
+
+.PARAMETER SummaryMarkdownPath
+Output human-readable summary. Defaults to docs/workbench/coverage-ledger-summary.md.
+
+.PARAMETER TimingsCsvPath
+Named timing records. Defaults to docs/workbench/coverage-timings.csv.
 #>
 [CmdletBinding()]
 param(
@@ -37,17 +52,26 @@ param(
     [string]$RepoRoot = '',
     [string]$WorkspaceFilesCsv = '',
     [string]$LedgerPath = '',
-    [string]$SummaryPath = ''
+    [string]$SummaryPath = '',
+    [string]$SummaryMarkdownPath = '',
+    [string]$TimingsCsvPath = '',
+    [string]$Agent1RawExportManifestPath = '',
+    [string]$Agent2PreviewManifestPath = '',
+    [string]$Agent2ConvertedExportManifestPath = ''
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+$script:StartedAt = Get-Date
 
 if ([string]::IsNullOrWhiteSpace($RepoRoot)) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
 $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
+$script:EvidenceRoot = $EvidenceRoot
 $Workbench = Join-Path $RepoRoot 'docs\workbench'
-if ([string]::IsNullOrWhiteSpace($LedgerPath)) { $LedgerPath = Join-Path $Workbench 'coverage-ledger-2026-12-17.csv' }
-if ([string]::IsNullOrWhiteSpace($SummaryPath)) { $SummaryPath = Join-Path $Workbench 'coverage-ledger-summary-2026-12-17.json' }
+if ([string]::IsNullOrWhiteSpace($LedgerPath)) { $LedgerPath = Join-Path $Workbench 'coverage-ledger.csv' }
+if ([string]::IsNullOrWhiteSpace($SummaryPath)) { $SummaryPath = Join-Path $Workbench 'coverage-ledger-summary.json' }
+if ([string]::IsNullOrWhiteSpace($SummaryMarkdownPath)) { $SummaryMarkdownPath = Join-Path $Workbench 'coverage-ledger-summary.md' }
+if ([string]::IsNullOrWhiteSpace($TimingsCsvPath)) { $TimingsCsvPath = Join-Path $Workbench 'coverage-timings.csv' }
 if ([string]::IsNullOrWhiteSpace($WorkspaceFilesCsv)) {
     $WorkspaceFilesCsv = Join-Path $EvidenceRoot 'ws-a2\a5bbe96f69256d97\b-0cf8eb52468f\TEXTURE_2D\files.csv'
 }
@@ -55,7 +79,61 @@ if ([string]::IsNullOrWhiteSpace($WorkspaceFilesCsv)) {
 $script:InventoryPin = '8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee'
 $script:ExpectedRows = 104031
 $script:ExpectedNonGap = 96568
-$script:SchemaVersion = 1
+$script:SchemaVersion = 2
+$script:BaselineDate = '2026-12-18'
+
+Add-Type -AssemblyName Microsoft.VisualBasic
+Add-Type -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+public static class DqixDelimitedReader {
+    public static List<Dictionary<string,string>> ReadTable(string path) {
+        var rows = new List<Dictionary<string,string>>();
+        using (var reader = new StreamReader(path, Encoding.UTF8)) {
+            string headerLine = reader.ReadLine();
+            if (headerLine == null) return rows;
+            char delimiter = headerLine.IndexOf('\t') >= 0 ? '\t' : ',';
+            string[] headers = ParseLine(headerLine, delimiter);
+            for (int i = 0; i < headers.Length; i++) {
+                headers[i] = headers[i].TrimStart('\uFEFF').Trim().ToLowerInvariant();
+            }
+            string line;
+            while ((line = reader.ReadLine()) != null) {
+                if (line.Length == 0) continue;
+                string[] fields = ParseLine(line, delimiter);
+                var obj = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < headers.Length; i++) {
+                    obj[headers[i]] = i < fields.Length ? fields[i] : "";
+                }
+                rows.Add(obj);
+            }
+        }
+        return rows;
+    }
+    public static string[] ParseLine(string line, char delimiter) {
+        var fields = new List<string>();
+        var sb = new StringBuilder();
+        bool inQuotes = false;
+        for (int i = 0; i < line.Length; i++) {
+            char c = line[i];
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < line.Length && line[i + 1] == '"') { sb.Append('"'); i++; }
+                    else { inQuotes = false; }
+                } else { sb.Append(c); }
+            } else {
+                if (c == '"') { inQuotes = true; }
+                else if (c == delimiter) { fields.Add(sb.ToString()); sb.Length = 0; }
+                else { sb.Append(c); }
+            }
+        }
+        fields.Add(sb.ToString());
+        return fields.ToArray();
+    }
+}
+"@
 
 function Fail([string]$Text) { throw ('COVERAGE LEDGER FAILED: ' + $Text) }
 function Get-Sha256([string]$Path) {
@@ -68,45 +146,17 @@ function Normalize-Text([string]$Text) {
     while ($value.Contains('  ')) { $value = $value.Replace('  ', ' ') }
     return $value
 }
-function Escape-Csv([string]$Text) {
-    if ($null -eq $Text) { return '' }
-    if ($Text -match '[",\r\n]') { return '"' + $Text.Replace('"', '""') + '"' }
-    return $Text
-}
-function Add-UniqueText($List, [string]$Text) {
-    $value = Normalize-Text $Text
-    if ([string]::IsNullOrWhiteSpace($value)) { return }
-    if (!$List.Contains($value)) { [void]$List.Add($value) }
-}
-function Get-StatusCount($Map, [string]$Key) {
-    if ($Map.ContainsKey($Key)) { return [int]$Map[$Key] }
-    return 0
-}
 function Pct([double]$Part, [double]$Whole) {
     if ($Whole -le 0) { return 0.0 }
     return [Math]::Round(100.0 * $Part / $Whole, 6)
 }
-function Read-Tsv([string]$Path) {
+function Read-Table([string]$Path) {
     if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { Fail ('source file is missing: ' + $Path) }
-    $rows = New-Object System.Collections.Generic.List[object]
-    $reader = New-Object IO.StreamReader($Path, [Text.Encoding]::UTF8)
-    try {
-        $headerLine = $reader.ReadLine()
-        if ($null -eq $headerLine) { return $rows }
-        $headers = $headerLine.TrimStart([char]0xFEFF).Split([char]9)
-        while ($null -ne ($line = $reader.ReadLine())) {
-            if ($line.Length -eq 0) { continue }
-            $parts = $line.Split([char]9)
-            $obj = @{}
-            for ($i = 0; $i -lt $headers.Count; $i++) {
-                $val = if ($i -lt $parts.Count) { $parts[$i] } else { '' }
-                if ($val.Length -ge 2 -and $val[0] -eq '"' -and $val[$val.Length - 1] -eq '"') { $val = $val.Substring(1, $val.Length - 2).Replace('""', '"') }
-                $obj[$headers[$i]] = $val
-            }
-            [void]$rows.Add($obj)
-        }
-    } finally { $reader.Close() }
-    return $rows
+    return [DqixDelimitedReader]::ReadTable($Path)
+}
+function Field($Row, [string]$Name) {
+    if ($Row.ContainsKey($Name)) { return [string]$Row[$Name] }
+    return ''
 }
 
 # ---------------------------------------------------------------- inventory
@@ -153,17 +203,19 @@ foreach ($entry in $entries) {
 # ---------------------------------------------------------------- routing table
 
 $routingPath = Join-Path $Workbench 'universal-access-routing-audit-2026-12-17.csv'
-$routingRows = @(Import-Csv -LiteralPath $routingPath -Encoding UTF8)
+$routingRows = @(Read-Table $routingPath)
 $routeByKey = @{}
 $unknownRoutes = New-Object System.Collections.Generic.List[object]
 foreach ($r in $routingRows) {
-    $key = ([string]$r.family).ToLowerInvariant() + '|' + ([string]$r.format).ToLowerInvariant()
+    $famKey = (Field $r 'family').ToLowerInvariant()
+    $fmtKey = (Field $r 'format').ToLowerInvariant()
+    $key = $famKey + '|' + $fmtKey
     $info = @{
-        outcome = ([string]$r.outcome).Trim().ToLowerInvariant()
-        viewer = Normalize-Text ([string]$r.viewer)
-        reason = Normalize-Text ([string]$r.viewer_or_reason)
-        rows = [int]$r.rows
-        placeholder = (([string]$r.viewer_or_reason).Contains('<inventory ParseMessage>'))
+        outcome = (Field $r 'outcome').Trim().ToLowerInvariant()
+        viewer = Normalize-Text (Field $r 'viewer')
+        reason = Normalize-Text (Field $r 'viewer_or_reason')
+        rows = [int](Field $r 'rows')
+        placeholder = ((Field $r 'viewer_or_reason').Contains('<inventory ParseMessage>'))
     }
     if ($key -eq 'unknown|unknown') { [void]$unknownRoutes.Add($info); continue }
     if ($routeByKey.ContainsKey($key)) { Fail ('routing table has more than one row for ' + $key) }
@@ -194,16 +246,99 @@ foreach ($p in @('data/data/bin/mapname.bin', 'data/data/pack_lv5/minimap.gp2!sh
     $looseBinPaths[$byPath[$p]] = $true
 }
 
+# ---------------------------------------------------------------- shared evidence sets
+
+$exportPass = @{}
+$exportFailed = @{}
+$exportRefusal = @{}
+$exportTokens = @{}
+$rawSucceeds = @{}
+$rawHashMatch = @{}
+$rawFailed = @{}
+$rawFailureReason = @{}
+$sourceHashVerified = @{}
+$previewPass = @{}
+$previewFailed = @{}
+$previewFailureReason = @{}
+$metadataIds = @{}
+$hexIds = @{}
+
+function Add-Token([string]$Rid, [string]$Token) {
+    if (!$script:exportTokens.ContainsKey($Rid)) { $script:exportTokens[$Rid] = New-Object 'System.Collections.Generic.HashSet[string]' }
+    [void]$script:exportTokens[$Rid].Add($Token)
+}
+function Add-FailureReason($Map, [string]$Rid, [string]$Reason, [string]$Kind) {
+    $clean = Normalize-Text $Reason
+    if ($clean.Length -eq 0) { Fail ($Kind + ' failure has no named reason for ' + $Rid) }
+    if ($Map.ContainsKey($Rid)) {
+        if ($Map[$Rid] -ne $clean -and !([string]$Map[$Rid]).Contains($clean)) { $Map[$Rid] = [string]$Map[$Rid] + ' ; ' + $clean }
+    } else { $Map[$Rid] = $clean }
+}
+function Add-RawRow([string]$Rid, [string]$SourceSha, [string]$Status, [string]$OutputSha, [string]$HashMatches, [string]$Reason, [string]$Token) {
+    if (!$script:byId.ContainsKey($Rid)) { Fail ('raw export manifest resource_id is not in the inventory: ' + $Rid) }
+    $entry = $script:byId[$Rid]
+    $invSha = [string]$entry['SHA256']
+    if ($SourceSha.Length -gt 0 -and $SourceSha.ToLowerInvariant() -ne $invSha) {
+        Fail ('raw export manifest content_sha256 does not equal the inventory SHA-256 for ' + $Rid)
+    }
+    Add-Token $Rid $Token
+    $sv = $Status.Trim().ToLowerInvariant()
+    if ($sv -eq 'pass') {
+        if ($script:rawFailed.ContainsKey($Rid)) { Fail ('raw export manifest has both pass and failure for ' + $Rid) }
+        $okHash = $false
+        if ($OutputSha.Length -eq 64) {
+            if ($OutputSha.ToLowerInvariant() -ne $invSha) { Fail ('raw export output_sha256 does not equal the inventory SHA-256 for ' + $Rid) }
+            $okHash = $true
+        }
+        if ($HashMatches.Trim().ToLowerInvariant() -eq 'true') { $okHash = $true }
+        if (!$okHash) { Fail ('raw export pass row has no matching output hash for ' + $Rid) }
+        $script:rawSucceeds[$Rid] = $true
+        $script:rawHashMatch[$Rid] = $true
+        $script:sourceHashVerified[$Rid] = $true
+    } elseif ($sv -eq 'refused' -or $sv -eq 'fail' -or $sv -eq 'error') {
+        if ($script:rawSucceeds.ContainsKey($Rid)) { Fail ('raw export manifest has both pass and failure for ' + $Rid) }
+        $script:rawFailed[$Rid] = $true
+        Add-FailureReason $script:rawFailureReason $Rid $Reason 'raw export'
+    } else {
+        Fail ('raw export manifest has unknown status ' + $Status + ' for ' + $Rid)
+    }
+}
+function Add-ExportRow([string]$Rid, [string]$Status, [string]$Reason, [string]$Token) {
+    if (!$script:byId.ContainsKey($Rid)) { Fail ('export manifest id is not in the inventory: ' + $Rid) }
+    Add-Token $Rid $Token
+    $statusValue = $Status.Trim().ToLowerInvariant()
+    if ($statusValue -eq 'pass') {
+        $script:exportPass[$Rid] = $true
+    } elseif ($statusValue -eq 'refused' -or $statusValue -eq 'fail' -or $statusValue -eq 'error') {
+        $script:exportFailed[$Rid] = $true
+        Add-FailureReason $script:exportRefusal $Rid $Reason 'converted export'
+    } else {
+        Fail ('export manifest has unknown status ' + $Status + ' for ' + $Rid)
+    }
+}
+
+$sourceRecords = New-Object System.Collections.ArrayList
+function Add-SourceRecord([string]$Path, [string]$Role, $Rows, $JoinedRows, [string]$Note) {
+    $relative = $Path
+    if ($Path.StartsWith($RepoRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+        $relative = $Path.Substring($RepoRoot.Length).TrimStart('\', '/').Replace('\', '/')
+    }
+    $record = [ordered]@{
+        Path       = $relative
+        SHA256     = Get-Sha256 $Path
+        Role       = $Role
+        Rows       = if ($null -eq $Rows) { $null } else { [int]$Rows }
+        JoinedRows = if ($null -eq $JoinedRows) { $null } else { [int]$JoinedRows }
+        Note       = $Note
+    }
+    [void]$script:sourceRecords.Add($record)
+}
+
 # ---------------------------------------------------------------- receipt evidence (old exe 915b7ac)
 
 $receiptPath = Join-Path $EvidenceRoot 'a3-acceptance-2026-12-15\acceptance-run1\allfiles-acceptance-receipt.json'
 $receipt = Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json
 $caseToRid = @{}
-$sourceHashVerified = @{}
-$rawSucceeds = @{}
-$rawHashMatch = @{}
-$metadataIds = @{}
-$hexIds = @{}
 foreach ($h in $receipt.HashComparisons) {
     $rid = [string]$h.ResourceId
     $case = [string]$h.Case
@@ -230,6 +365,7 @@ foreach ($check in $receipt.Checks) {
         $rawSucceeds[$rid] = $true
         $rawHashMatch[$rid] = $true
         $sourceHashVerified[$rid] = $true
+        Add-Token $rid 'raw-receipt'
     }
     $m = [regex]::Match($test, '^metadata: row (\S+) shows all 24 fields$')
     if ($m.Success) {
@@ -250,6 +386,8 @@ foreach ($case in $singleSucceeded.Keys) {
         $rid = $caseToRid[$case]
         $rawSucceeds[$rid] = $true
         $rawHashMatch[$rid] = $true
+        $sourceHashVerified[$rid] = $true
+        Add-Token $rid 'raw-receipt'
     }
 }
 
@@ -267,87 +405,45 @@ if (([bool]$workspaceCheck['Checked']) -ne $true -or ([int]$workspaceCheck['Mism
     Fail 'inventory WorkspaceCheck does not confirm every workspace file matched its inventory hash'
 }
 
-# ---------------------------------------------------------------- converted export manifests
-
-$exportPass = @{}
-$exportFailed = @{}
-$exportRefusal = @{}
-$exportTokens = @{}
-function Add-ExportRow([string]$Rid, [string]$Status, [string]$Reason, [string]$Token) {
-    if (!$script:byId.ContainsKey($Rid)) { Fail ('export manifest id is not in the inventory: ' + $Rid) }
-    if (!$script:exportTokens.ContainsKey($Rid)) { $script:exportTokens[$Rid] = New-Object System.Collections.Generic.HashSet[string] }
-    [void]$script:exportTokens[$Rid].Add($Token)
-    $statusValue = $Status.Trim().ToLowerInvariant()
-    if ($statusValue -eq 'pass') {
-        $script:exportPass[$Rid] = $true
-    } elseif ($statusValue -eq 'refused' -or $statusValue -eq 'fail' -or $statusValue -eq 'error') {
-        $script:exportFailed[$Rid] = $true
-        $clean = Normalize-Text $Reason
-        if ($clean.Length -gt 0) {
-            if ($script:exportRefusal.ContainsKey($Rid)) {
-                if ($script:exportRefusal[$Rid] -ne $clean) { $script:exportRefusal[$Rid] = $script:exportRefusal[$Rid] + ' ; ' + $clean }
-            } else { $script:exportRefusal[$Rid] = $clean }
-        }
-    } else {
-        Fail ('export manifest has unknown status ' + $Status + ' for ' + $Rid)
-    }
-}
-
-$sourceRecords = New-Object System.Collections.ArrayList
-function Add-SourceRecord([string]$Path, [string]$Role, $Rows, $JoinedRows, [string]$Note) {
-    $relative = $Path
-    if ($Path.StartsWith($RepoRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
-        $relative = $Path.Substring($RepoRoot.Length).TrimStart('\', '/').Replace('\', '/')
-    }
-    $record = [ordered]@{
-        Path       = $relative
-        SHA256     = Get-Sha256 $Path
-        Role       = $Role
-        Rows       = if ($null -eq $Rows) { $null } else { [int]$Rows }
-        JoinedRows = if ($null -eq $JoinedRows) { $null } else { [int]$JoinedRows }
-        Note       = $Note
-    }
-    [void]$script:sourceRecords.Add($record)
-}
+# ---------------------------------------------------------------- existing converted export manifests
 
 # texture full-row manifest
 $textureManifest = Join-Path $Workbench 'export-texture-full-manifest-2026-12-16.tsv'
-$textureRows = @(Read-Tsv $textureManifest)
+$textureRows = @(Read-Table $textureManifest)
 $textureJoined = 0
 foreach ($r in $textureRows) {
-    $path = [string]$r.identity
+    $path = Field $r 'identity'
     if (!$byPath.ContainsKey($path)) { Fail ('texture manifest identity is not in the inventory: ' + $path) }
-    Add-ExportRow $byPath[$path] ([string]$r.status) ([string]$r.reason) 'export-texture'
+    Add-ExportRow $byPath[$path] (Field $r 'status') (Field $r 'reason') 'export-texture'
     $textureJoined++
 }
 Add-SourceRecord $textureManifest 'converted-export-per-row' $textureRows.Count $textureJoined 'identity equals inventory OriginalPath; status pass/refused'
 
 # model full-row manifest
 $modelManifest = Join-Path $Workbench 'export-model-full-manifest-2026-12-16.tsv'
-$modelRows = @(Read-Tsv $modelManifest)
+$modelRows = @(Read-Table $modelManifest)
 $modelJoined = 0
 foreach ($r in $modelRows) {
-    $path = [string]$r.identity
+    $path = Field $r 'identity'
     if (!$byPath.ContainsKey($path)) { Fail ('model manifest identity is not in the inventory: ' + $path) }
-    Add-ExportRow $byPath[$path] ([string]$r.status) ([string]$r.reason) 'export-model'
+    Add-ExportRow $byPath[$path] (Field $r 'status') (Field $r 'reason') 'export-model'
     $modelJoined++
 }
 Add-SourceRecord $modelManifest 'converted-export-per-row' $modelRows.Count $modelJoined 'identity equals inventory OriginalPath; status pass/refused'
 
 # full-row manifest (sprite, collision, script, battle-action, event-script, minimap)
-# cell/animation/movie/audio rows in this older manifest are superseded by the gap-closure manifest.
 $fullRowManifest = Join-Path $Workbench 'export-full-row-manifest-2026-12-16.tsv'
-$fullRowRows = @(Read-Tsv $fullRowManifest)
+$fullRowRows = @(Read-Table $fullRowManifest)
 $fullRowJoined = 0
 $fullRowSuperseded = 0
 foreach ($r in $fullRowRows) {
-    $fam = [string]$r.family
+    $fam = Field $r 'family'
     if ($fam -eq 'cell' -or $fam -eq 'animation' -or $fam -eq 'movie' -or $fam -eq 'audio') { $fullRowSuperseded++; continue }
     if ($fam -eq 'sprite') {
-        $rid = [string]$r.identity
+        $rid = Field $r 'identity'
         if (!$byId.ContainsKey($rid)) { Fail ('full-row sprite identity is not an inventory ResourceId: ' + $rid) }
     } else {
-        $path = [string]$r.identity
+        $path = Field $r 'identity'
         if ($fam -eq 'minimap') {
             $path = $path.Replace('\', '/')
             if ($path.StartsWith('data/')) { $path = 'data/data/' + $path.Substring(5) }
@@ -356,18 +452,19 @@ foreach ($r in $fullRowRows) {
         if (!$byPath.ContainsKey($path)) { Fail ('full-row identity is not in the inventory: ' + $fam + ' ' + $path) }
         $rid = $byPath[$path]
     }
-    Add-ExportRow $rid ([string]$r.status) ([string]$r.reason) 'export-full'
+    Add-ExportRow $rid (Field $r 'status') (Field $r 'reason') 'export-full'
     $fullRowJoined++
 }
 Add-SourceRecord $fullRowManifest 'converted-export-per-row' $fullRowRows.Count $fullRowJoined ('sprite by ResourceId, others by OriginalPath (minimap identity normalized); ' + $fullRowSuperseded + ' cell/animation/movie/audio rows superseded by the gap-closure manifest')
 
 # gap-closure manifest (animation, cell, cell-animation, movie, audio)
 $gapClosureManifest = Join-Path $Workbench 'export-gap-closure-manifest-2026-12-16.tsv'
-$gapRows = @(Read-Tsv $gapClosureManifest)
+$gapRows = @(Read-Table $gapClosureManifest)
 $neededPackageIds = @{}
 foreach ($r in $gapRows) {
-    if (([string]$r.family) -eq 'cell' -or ([string]$r.family) -eq 'cell-animation') {
-        $identity = [string]$r.identity
+    $fam = Field $r 'family'
+    if ($fam -eq 'cell' -or $fam -eq 'cell-animation') {
+        $identity = Field $r 'identity'
         if (!$identity.StartsWith('UNPACKED/', [System.StringComparison]::Ordinal)) {
             $parts = $identity.Split('/')
             if ($parts.Count -ge 5 -and $parts[0] -eq 'TEXTURE_2D' -and $parts[1] -eq 'pac') { $neededPackageIds[$parts[2]] = $true }
@@ -391,9 +488,9 @@ try {
 } finally { $cellFileReader.Close() }
 $gapJoined = 0
 foreach ($r in $gapRows) {
-    $fam = [string]$r.family
+    $fam = Field $r 'family'
     if ($fam -eq 'cell' -or $fam -eq 'cell-animation') {
-        $identity = [string]$r.identity
+        $identity = Field $r 'identity'
         if ($identity.StartsWith('UNPACKED/', [System.StringComparison]::Ordinal)) {
             $path = $identity.Substring(9)
         } else {
@@ -410,17 +507,17 @@ foreach ($r in $gapRows) {
         if (!$byPath.ContainsKey($path)) { Fail ('gap-closure cell identity does not map to inventory: ' + $identity + ' -> ' + $path) }
         $rid = $byPath[$path]
     } elseif ($fam -eq 'animation') {
-        $path = [string]$r.identity
+        $path = Field $r 'identity'
         if (!$byPath.ContainsKey($path)) { Fail ('gap-closure animation identity is not in the inventory: ' + $path) }
         $rid = $byPath[$path]
     } elseif ($fam -eq 'movie' -or $fam -eq 'audio') {
-        $key = $fam + '|' + [string]$r.name
-        if (!$byFamilyName.ContainsKey($key) -or $byFamilyName[$key].Count -ne 1) { Fail ('gap-closure ' + $fam + ' name is not unique in the inventory: ' + [string]$r.name) }
+        $key = $fam + '|' + (Field $r 'name')
+        if (!$byFamilyName.ContainsKey($key) -or $byFamilyName[$key].Count -ne 1) { Fail ('gap-closure ' + $fam + ' name is not unique in the inventory: ' + (Field $r 'name')) }
         $rid = $byFamilyName[$key][0]
     } else {
         Fail ('gap-closure manifest has unexpected family: ' + $fam)
     }
-    Add-ExportRow $rid ([string]$r.status) ([string]$r.reason) 'export-gap'
+    Add-ExportRow $rid (Field $r 'status') (Field $r 'reason') 'export-gap'
     $gapJoined++
 }
 Add-SourceRecord $gapClosureManifest 'converted-export-per-row' $gapRows.Count $gapJoined 'animation by OriginalPath; cell/cell-animation joined through TEXTURE_2D/files.csv package Id -> Source; movie/audio by unique OriginalFilename'
@@ -428,38 +525,199 @@ Add-SourceRecord $WorkspaceFilesCsv 'join-table' $cellFileLineCount $null 'accep
 
 # data-table text manifest
 $dataTableManifest = Join-Path $Workbench 'export-data-table-manifest-2026-12-16.tsv'
-$dataTableRows = @(Read-Tsv $dataTableManifest)
+$dataTableRows = @(Read-Table $dataTableManifest)
 $dataTableJoined = 0
 foreach ($r in $dataTableRows) {
-    $path = [string]$r.path
+    $path = Field $r 'path'
     if (!$byPath.ContainsKey($path)) { Fail ('data-table manifest path is not in the inventory: ' + $path) }
-    Add-ExportRow $byPath[$path] ([string]$r.status) ([string]$r.reason) 'export-datatable'
+    Add-ExportRow $byPath[$path] (Field $r 'status') (Field $r 'reason') 'export-datatable'
     $dataTableJoined++
 }
 Add-SourceRecord $dataTableManifest 'converted-export-per-row' $dataTableRows.Count $dataTableJoined 'path equals inventory OriginalPath; status pass/refused'
 
 # typed numeric data-table manifest (kept separate from text)
 $typedManifest = Join-Path $Workbench 'export-typed-numeric-full-manifest-2026-12-16.tsv'
-$typedRows = @(Read-Tsv $typedManifest)
+$typedRows = @(Read-Table $typedManifest)
 $typedJoined = 0
 foreach ($r in $typedRows) {
-    $path = [string]$r.path
+    $path = Field $r 'path'
     if (!$byPath.ContainsKey($path)) { Fail ('typed numeric manifest path is not in the inventory: ' + $path) }
-    Add-ExportRow $byPath[$path] ([string]$r.status) ([string]$r.reason) 'export-typed'
+    Add-ExportRow $byPath[$path] (Field $r 'status') (Field $r 'reason') 'export-typed'
     $typedJoined++
 }
 Add-SourceRecord $typedManifest 'converted-export-per-row' $typedRows.Count $typedJoined 'path equals inventory OriginalPath; kept separate from text export; a pass here can turn a text refusal into converted-export yes'
 
 # font glyph manifest is not per inventory row
 $fontManifest = Join-Path $Workbench 'export-font-full-manifest-2026-12-16.tsv'
-$fontRows = @(Read-Tsv $fontManifest)
+$fontRows = @(Read-Table $fontManifest)
 Add-SourceRecord $fontManifest 'converted-export-glyph-level' $fontRows.Count $null '539 glyph entries (537 PNG, 2 metadata-only) at glyph level; no ResourceId or MES-row mapping, so it does not fill per-row converted export'
 
-Add-SourceRecord $routingPath 'route-table' $routingRows.Count $null '56 outcome rows across 53 family/format groups; per-row route outcome derived from case-insensitive family+format plus the unknown/unknown split: 4 pack_lv5 font-bank rows to Game fonts, 3 loose BIN rows to Loose BIN, 85 tdata CountOffset sections and 515 other rows to Generic inspector with named reasons; 7,463 unreferenced gap rows stay named no-panel'
-Add-SourceRecord $InventoryPath 'inventory' $entries.Count $entries.Count 'canonical universal-inventory.json; pinned SHA-256; 27 families; 96,568 non-gap rows'
-Add-SourceRecord $receiptPath 'acceptance-receipt-old-exe' $receipt.Checks.Count $null 'old exe 915b7ac All Files acceptance receipt; supplies per-row metadata (13), hex (11), raw export success/hash (101 distinct rows: 11 single + 100 batch, 10 rows in both), hash comparisons (11) and workspace-load timing'
+# ---------------------------------------------------------------- Agent 1 landed per-row raw-export samples
 
-# ---------------------------------------------------------------- family-level preview proof and named viewer proofs
+$samplesPath = Join-Path $Workbench 'universal-access-raw-export-samples-2026-12-17.csv'
+$sampleRows = @(Read-Table $samplesPath)
+$samplesJoined = 0
+foreach ($r in $sampleRows) {
+    $rid = Field $r 'resource_id'
+    if (!$byId.ContainsKey($rid)) { Fail ('raw-export sample resource_id is not in the inventory: ' + $rid) }
+    $entry = $byId[$rid]
+    $origPath = Field $r 'original_path'
+    if ($origPath.Length -gt 0 -and $origPath -ne [string]$entry['OriginalPath']) { Fail ('raw-export sample original_path does not match the inventory for ' + $rid) }
+    $invSha = Field $r 'inventory_sha256'
+    if ($invSha -ne [string]$entry['SHA256']) { Fail ('raw-export sample inventory_sha256 does not match the inventory for ' + $rid) }
+    $savedSha = Field $r 'saved_sha256'
+    $hashMatches = if ($savedSha.Length -eq 64 -and $savedSha -eq [string]$entry['SHA256']) { 'true' } else { 'false' }
+    Add-RawRow $rid $invSha (Field $r 'status') $savedSha $hashMatches (Field $r 'error') 'raw-agent1-samples'
+    $samplesJoined++
+}
+Add-SourceRecord $samplesPath 'raw-export-per-row-samples' $sampleRows.Count $samplesJoined '154 deterministic strata disk-export samples from Agent 1 audit; saved_sha256 equals inventory_sha256; applied to the 154 matching occurrences only'
+
+$rawFamiliesPath = Join-Path $Workbench 'universal-access-raw-export-families-2026-12-17.csv'
+$rawFamilyRows = @(Read-Table $rawFamiliesPath)
+$rawAggRows = 0; $rawAggReadHash = 0; $rawAggReadFail = 0; $rawAggSampleRows = 0; $rawAggSamplePass = 0; $rawAggSampleBytes = 0
+$rawAggByFamily = New-Object System.Collections.ArrayList
+foreach ($r in $rawFamilyRows) {
+    $rows = [int](Field $r 'rows')
+    $readHash = [int](Field $r 'read_hash_verified')
+    $readFail = [int](Field $r 'read_failures')
+    $sampleRowsCount = [int](Field $r 'sample_rows')
+    $samplePass = [int](Field $r 'sample_pass')
+    $sampleBytes = [int64](Field $r 'sample_bytes')
+    $rawAggRows += $rows
+    $rawAggReadHash += $readHash
+    $rawAggReadFail += $readFail
+    $rawAggSampleRows += $sampleRowsCount
+    $rawAggSamplePass += $samplePass
+    $rawAggSampleBytes += $sampleBytes
+    [void]$rawAggByFamily.Add([ordered]@{
+        Family = Field $r 'family'; Rows = $rows; ReadHashVerified = $readHash; ReadFailures = $readFail
+        SampleRows = $sampleRowsCount; SamplePass = $samplePass; SampleFail = [int](Field $r 'sample_fail'); SampleBytes = $sampleBytes
+    })
+}
+if ($rawAggRows -ne $script:ExpectedRows -or $rawAggReadHash -ne $script:ExpectedRows -or $rawAggReadFail -ne 0 -or $rawAggSamplePass -ne $rawAggSampleRows) {
+    Fail ('raw-export family aggregate does not match 104031 read+hash matched rows: rows=' + $rawAggRows + ' read_hash=' + $rawAggReadHash + ' failures=' + $rawAggReadFail)
+}
+Add-SourceRecord $rawFamiliesPath 'raw-export-family-aggregate' $rawFamilyRows.Count $null 'Agent 1 audit family-level aggregate: 104031/104031 rows streamed and SHA-256 matched in memory; 154/154 strata samples; 0 failures. Not applied per row because it has no per-occurrence rows.'
+
+$rawAuditDoc = Join-Path $Workbench 'universal-access-raw-export-audit-2026-12-17.md'
+$routingAuditDoc = Join-Path $Workbench 'universal-access-routing-audit-2026-12-17.md'
+$loadTimesDoc = Join-Path $Workbench 'load-times-2026-12-18.md'
+$loadMetricsDoc = Join-Path $Workbench 'load-metrics-2026-12-15.md'
+
+# ---------------------------------------------------------------- expected Agent 1 and Agent 2 manifests
+
+function Resolve-OptionalManifest([string]$ExplicitPath, [string]$LeafName, [string]$Pattern) {
+    if (-not [string]::IsNullOrWhiteSpace($ExplicitPath)) {
+        $p = if ([IO.Path]::IsPathRooted($ExplicitPath)) { $ExplicitPath } else { Join-Path $RepoRoot $ExplicitPath }
+        if (!(Test-Path -LiteralPath $p -PathType Leaf)) { Fail ('explicit manifest is missing: ' + $p) }
+        return (Resolve-Path -LiteralPath $p).Path
+    }
+    $candidates = New-Object System.Collections.Generic.List[string]
+    foreach ($dir in @('docs\workbench\manifests', 'docs\workbench')) {
+        $fullDir = Join-Path $RepoRoot $dir
+        if (!(Test-Path -LiteralPath $fullDir)) { continue }
+        $fixed = Join-Path $fullDir $LeafName
+        if (Test-Path -LiteralPath $fixed -PathType Leaf) { [void]$candidates.Add((Resolve-Path -LiteralPath $fixed).Path) }
+        $globbed = @(Get-ChildItem -LiteralPath $fullDir -Filter $Pattern -File -ErrorAction SilentlyContinue | Sort-Object Name)
+        foreach ($g in $globbed) { [void]$candidates.Add($g.FullName) }
+    }
+    $unique = @($candidates | Sort-Object -Unique)
+    if ($unique.Count -eq 0) { return '' }
+    if ($unique.Count -gt 1) { Fail ('more than one candidate manifest matches ' + $Pattern + ': ' + ($unique -join ', ')) }
+    return $unique[0]
+}
+
+$agent1ManifestPath = Resolve-OptionalManifest $Agent1RawExportManifestPath 'agent1-raw-export-manifest.csv' 'agent1-raw-export-manifest*.csv'
+$agent2PreviewPath = Resolve-OptionalManifest $Agent2PreviewManifestPath 'agent2-preview-manifest.csv' 'agent2-preview-manifest*.csv'
+$agent2ConvertedPath = Resolve-OptionalManifest $Agent2ConvertedExportManifestPath 'agent2-converted-export-manifest.csv' 'agent2-converted-export-manifest*.csv'
+
+if ($agent1ManifestPath.Length -gt 0) {
+    $rows = @(Read-Table $agent1ManifestPath)
+    $joined = 0
+    foreach ($r in $rows) {
+        $rid = Field $r 'resource_id'
+        $srcSha = Field $r 'content_sha256'
+        if ($srcSha.Length -eq 0) { $srcSha = Field $r 'source_sha256' }
+        Add-RawRow $rid $srcSha (Field $r 'status') (Field $r 'output_sha256') (Field $r 'hash_matches_source') (Field $r 'reason') 'raw-agent1-manifest'
+        $joined++
+    }
+    Add-SourceRecord $agent1ManifestPath 'raw-export-per-row-manifest' $rows.Count $joined 'Agent 1 full per-row raw-export manifest; joined by resource_id and content_sha256; applied per row'
+}
+
+if ($agent2PreviewPath.Length -gt 0) {
+    $rows = @(Read-Table $agent2PreviewPath)
+    $joined = 0
+    foreach ($r in $rows) {
+        $rid = Field $r 'resource_id'
+        if (!$byId.ContainsKey($rid)) { Fail ('Agent 2 preview manifest resource_id is not in the inventory: ' + $rid) }
+        $entry = $byId[$rid]
+        $srcSha = Field $r 'content_sha256'
+        if ($srcSha.Length -gt 0 -and $srcSha.ToLowerInvariant() -ne [string]$entry['SHA256']) { Fail ('Agent 2 preview manifest content_sha256 does not equal the inventory SHA-256 for ' + $rid) }
+        Add-Token $rid 'preview-agent2'
+        $sv = (Field $r 'status').Trim().ToLowerInvariant()
+        if ($sv -eq 'pass') {
+            if ($previewFailed.ContainsKey($rid)) { Fail ('Agent 2 preview manifest has both pass and failure for ' + $rid) }
+            $previewPass[$rid] = $true
+        } elseif ($sv -eq 'refused' -or $sv -eq 'fail' -or $sv -eq 'error') {
+            if ($previewPass.ContainsKey($rid)) { Fail ('Agent 2 preview manifest has both pass and failure for ' + $rid) }
+            $previewFailed[$rid] = $true
+            Add-FailureReason $previewFailureReason $rid (Field $r 'reason') 'preview'
+        } else {
+            Fail ('Agent 2 preview manifest has unknown status ' + (Field $r 'status') + ' for ' + $rid)
+        }
+        $joined++
+    }
+    Add-SourceRecord $agent2PreviewPath 'preview-per-row-manifest' $rows.Count $joined 'Agent 2 per-row preview manifest; joined by resource_id and content_sha256; applied per row'
+}
+
+if ($agent2ConvertedPath.Length -gt 0) {
+    $rows = @(Read-Table $agent2ConvertedPath)
+    $joined = 0
+    foreach ($r in $rows) {
+        $rid = Field $r 'resource_id'
+        if (!$byId.ContainsKey($rid)) { Fail ('Agent 2 converted-export manifest resource_id is not in the inventory: ' + $rid) }
+        $entry = $byId[$rid]
+        $srcSha = Field $r 'source_sha256'
+        if ($srcSha.Length -eq 0) { $srcSha = Field $r 'content_sha256' }
+        if ($srcSha.Length -gt 0 -and $srcSha.ToLowerInvariant() -ne [string]$entry['SHA256']) { Fail ('Agent 2 converted-export manifest source_sha256 does not equal the inventory SHA-256 for ' + $rid) }
+        Add-ExportRow $rid (Field $r 'status') (Field $r 'reason') 'export-agent2'
+        $joined++
+    }
+    Add-SourceRecord $agent2ConvertedPath 'converted-export-per-row-manifest' $rows.Count $joined 'Agent 2 per-row converted-export manifest; joined by resource_id and source_sha256; applied per row'
+}
+
+$expectedManifests = [ordered]@{
+    Agent1RawExport = [ordered]@{
+        ExpectedPath = 'docs/workbench/manifests/agent1-raw-export-manifest.csv'
+        AcceptedPattern = 'docs/workbench/**/agent1-raw-export-manifest*.csv'
+        Status = if ($agent1ManifestPath.Length -gt 0) { 'loaded' } else { 'not_found' }
+        LoadedPath = if ($agent1ManifestPath.Length -gt 0) { if ($agent1ManifestPath.StartsWith($RepoRoot, [System.StringComparison]::OrdinalIgnoreCase)) { $agent1ManifestPath.Substring($RepoRoot.Length).TrimStart('\', '/').Replace('\', '/') } else { $agent1ManifestPath } } else { '' }
+        RequiredColumns = @('resource_id','content_sha256','status','output_sha256','output_bytes','hash_matches_source','reason')
+        OptionalColumns = @('original_path','family','format','size_bytes','inventory_sha256','code_commit','exe_sha256','workspace_build','run_id','elapsed_ms')
+        AppliesTo = 'raw_export, raw_export_hash_match, hash_verification, failure/failure_reason'
+    }
+    Agent2Preview = [ordered]@{
+        ExpectedPath = 'docs/workbench/manifests/agent2-preview-manifest.csv'
+        AcceptedPattern = 'docs/workbench/**/agent2-preview-manifest*.csv'
+        Status = if ($agent2PreviewPath.Length -gt 0) { 'loaded' } else { 'not_found' }
+        LoadedPath = if ($agent2PreviewPath.Length -gt 0) { if ($agent2PreviewPath.StartsWith($RepoRoot, [System.StringComparison]::OrdinalIgnoreCase)) { $agent2PreviewPath.Substring($RepoRoot.Length).TrimStart('\', '/').Replace('\', '/') } else { $agent2PreviewPath } } else { '' }
+        RequiredColumns = @('resource_id','content_sha256','status','reason')
+        OptionalColumns = @('original_path','family','viewer_target','scope','preview_kind','output_count','output_sha256','inventory_sha256','code_commit','exe_sha256','run_id','elapsed_ms')
+        AppliesTo = 'preview, failure/failure_reason'
+    }
+    Agent2ConvertedExport = [ordered]@{
+        ExpectedPath = 'docs/workbench/manifests/agent2-converted-export-manifest.csv'
+        AcceptedPattern = 'docs/workbench/**/agent2-converted-export-manifest*.csv'
+        Status = if ($agent2ConvertedPath.Length -gt 0) { 'loaded' } else { 'not_found' }
+        LoadedPath = if ($agent2ConvertedPath.Length -gt 0) { if ($agent2ConvertedPath.StartsWith($RepoRoot, [System.StringComparison]::OrdinalIgnoreCase)) { $agent2ConvertedPath.Substring($RepoRoot.Length).TrimStart('\', '/').Replace('\', '/') } else { $agent2ConvertedPath } } else { '' }
+        RequiredColumns = @('resource_id','source_sha256','status','reason')
+        OptionalColumns = @('original_path','family','export_kind','output_count','output_bytes','output_sha256','verification_mode','inventory_sha256','code_commit','exe_sha256','run_id','elapsed_ms')
+        AppliesTo = 'converted_export, failure/failure_reason'
+    }
+    ContractDoc = 'docs/workbench/manifests/README.md'
+}
+
+# ---------------------------------------------------------------- family-level preview evidence and named per-row proof
 
 $previewFamilyExpected = [ordered]@{
     'texture'       = 1495
@@ -469,74 +727,107 @@ $previewFamilyExpected = [ordered]@{
     'cell-animation'= 108
     'movie'         = 6
 }
-$previewYes = @{}
-$viewerYes = @{}
+$previewFamilyRun = @{}
 $previewCounts = @{}
 foreach ($fam in $previewFamilyExpected.Keys) { $previewCounts[$fam] = 0 }
 foreach ($entry in $entries) {
     $cat = [string]$entry['ResourceCategory']
     if ($previewCounts.ContainsKey($cat)) {
-        $previewYes[[string]$entry['ResourceId']] = $true
+        $previewFamilyRun[[string]$entry['ResourceId']] = $true
         $previewCounts[$cat] = $previewCounts[$cat] + 1
     }
-    if ($cat -eq 'movie') { $viewerYes[[string]$entry['ResourceId']] = $true }
 }
 foreach ($fam in $previewFamilyExpected.Keys) {
     $expected = [int]$previewFamilyExpected[$fam]
     if ($previewCounts[$fam] -ne $expected) { Fail ('preview family ' + $fam + ' has ' + $previewCounts[$fam] + ' rows, expected ' + $expected) }
 }
-foreach ($rid in $fontBankPaths.Keys) { $viewerYes[$rid] = $true }
 
 # Named real rows with a headless main-window/panel proof in viewer-export-closeout-2026-12-16.md.
-$namedProofPaths = @(
+$namedPreviewPaths = @(
     'data/data/map/B01M05.amdj!B01M0500.bmdj',
     'data/data/bin/battleaction.dat!sp253.bact',
     'data/data/event/ev01130.gp2!ev01130.stb'
 )
-foreach ($p in $namedProofPaths) {
-    if (!$byPath.ContainsKey($p)) { Fail ('named viewer-proof path is not in the inventory: ' + $p) }
-    $rid = $byPath[$p]
-    $viewerYes[$rid] = $true
-    $previewYes[$rid] = $true
+$namedPreviewYes = @{}
+foreach ($p in $namedPreviewPaths) {
+    if (!$byPath.ContainsKey($p)) { Fail ('named preview-proof path is not in the inventory: ' + $p) }
+    $namedPreviewYes[$byPath[$p]] = $true
 }
 
 $evidenceDocs = @(
-    @{ Path = (Join-Path $Workbench 'release-gate-export-evidence-2026-12-16.md'); Note = 'preview family-presence measures and export totals; source for the six full-resource-family preview families' },
-    @{ Path = (Join-Path $Workbench 'viewer-export-closeout-2026-12-16.md'); Note = 'headless panel proofs and export limits' },
-    @{ Path = (Join-Path $Workbench 'all-files-broken-viewer-associations-2026-12-16.md'); Note = 'per-viewer association audit; font 25/25 OpenMes preview and four pack_lv5 font-bank host proof' },
+    @{ Path = (Join-Path $Workbench 'release-gate-export-evidence-2026-12-16.md'); Note = 'preview family-level aggregate measures and export totals; source for the six full-resource-family preview families reported as preview_family_run, not per-row preview' },
+    @{ Path = (Join-Path $Workbench 'viewer-export-closeout-2026-12-16.md'); Note = 'headless panel proofs and export limits; source for named per-row preview proofs and export timings' },
+    @{ Path = (Join-Path $Workbench 'all-files-broken-viewer-associations-2026-12-16.md'); Note = 'per-viewer association audit; font family-level preview count and four pack_lv5 font-bank host proof' },
     @{ Path = (Join-Path $Workbench 'export-full-row-verification-2026-12-16.md'); Note = 'full-row export verification record' },
     @{ Path = (Join-Path $Workbench 'named-limits-register-2026-12-16.md'); Note = 'named refusals and limits; family-level baseline totals' },
-    @{ Path = (Join-Path $Workbench 'universal-access-routing-audit-2026-12-17.md'); Note = 'current routing audit: specialized viewer, Generic inspector and named no-panel accounting; supersedes the 2026-12-16 counts' }
+    @{ Path = $routingAuditDoc; Note = 'current routing audit: specialized viewer, Generic inspector and named no-panel accounting; supersedes the 2026-12-16 counts' },
+    @{ Path = $rawAuditDoc; Note = 'Agent 1 universal raw-export audit 2026-12-17; family-level in-memory read+hash aggregate and 154 per-row disk samples' },
+    @{ Path = $loadTimesDoc; Note = 'Agent 1 2026-12-18 load metric definitions and preparation/startup measurements (load.prep_rom, load.prep_stage.*, load.workspace_open, load.startup.*)' },
+    @{ Path = $loadMetricsDoc; Note = 'fixed named load metric names and earlier measurements; definitions remain canonical' },
+    @{ Path = (Join-Path $Workbench 'manifests\README.md'); Note = 'expected Agent 1 and Agent 2 per-resource manifest paths and columns' }
 )
 foreach ($doc in $evidenceDocs) {
     Add-SourceRecord $doc.Path 'evidence-doc' $null $null $doc.Note
 }
 
+# ---------------------------------------------------------------- timings
+
+$timingRows = @(Read-Table $TimingsCsvPath)
+if ($timingRows.Count -eq 0) { Fail 'coverage-timings.csv has no rows' }
+$timingValues = New-Object System.Collections.ArrayList
+foreach ($t in $timingRows) {
+    $metric = (Field $t 'metric').Trim()
+    if ($metric.Length -eq 0) { Fail 'coverage-timings.csv row has no metric name' }
+    $status = (Field $t 'status').Trim()
+    $rawValue = (Field $t 'value_ms').Trim()
+    $valueMs = $null
+    if ($status -eq 'measured') {
+        if ($rawValue.Length -eq 0) { Fail ('measured timing has no value_ms: ' + $metric) }
+        $valueMs = [int64]$rawValue
+    } elseif ($rawValue.Length -gt 0) {
+        $valueMs = [int64]$rawValue
+    }
+    [void]$timingValues.Add([ordered]@{
+        Metric     = $metric
+        ValueMs    = $valueMs
+        Status     = $status
+        MeasuredAt = Field $t 'measured_at'
+        Source     = Field $t 'source'
+        Note       = Field $t 'note'
+    })
+}
+Add-SourceRecord $TimingsCsvPath 'timing-measurements' $timingRows.Count $null 'Named timing records for preparation (load.prep_rom, load.prep_stage.*), startup (load.workspace_open, load.startup.*, load.window_cold_start), inventory, routing, raw export, preview and export operations; every value names its measured source.'
+
+Add-SourceRecord $routingPath 'route-table' $routingRows.Count $null '56 outcome rows across 53 family/format groups; per-row route outcome derived from case-insensitive family+format plus the unknown/unknown split: 4 pack_lv5 font-bank rows to Game fonts, 3 loose BIN rows to Loose BIN, 85 tdata CountOffset sections and 515 other rows to Generic inspector with named reasons; 7,463 unreferenced gap rows stay named no-panel'
+Add-SourceRecord $InventoryPath 'inventory' $entries.Count $entries.Count 'canonical universal-inventory.json; pinned SHA-256; 27 families; 96,568 non-gap rows'
+Add-SourceRecord $receiptPath 'acceptance-receipt-old-exe' $receipt.Checks.Count $null 'old exe 915b7ac All Files acceptance receipt; supplies per-row metadata (13), hex (11), raw export success/hash (101 distinct rows: 11 single + 100 batch, 10 rows in both), hash comparisons (11) and workspace-load timing'
+
 # ---------------------------------------------------------------- per-row ledger and summary counters
 
 $capNames = @(
-    'inventory_accounted',
+    'discovery',
     'source_bytes_resolved',
-    'source_hash_verified',
-    'route_assigned',
-    'viewer_opens',
-    'metadata_inspection',
+    'classification',
+    'routing',
+    'metadata',
     'hex_inspection',
-    'raw_export_succeeds',
+    'raw_export',
     'raw_export_hash_match',
-    'specialized_preview_succeeds',
-    'converted_export_succeeds',
-    'named_refusal_present',
-    'gui_verification_status'
+    'hash_verification',
+    'preview',
+    'preview_family_run',
+    'converted_export',
+    'gui_verification',
+    'failure'
 )
 $capStatusValues = @('yes', 'no', 'not_measured', 'not_applicable', 'not_verified')
-
 $statusCode = @{ 'yes' = 0; 'no' = 1; 'not_measured' = 2; 'not_applicable' = 3; 'not_verified' = 4 }
-$capCountAll = New-Object 'int[]' (13 * 5)
-$capCountNg = New-Object 'int[]' (13 * 5)
-$capUniqueAll = New-Object 'object[]' 13
-$capUniqueNg = New-Object 'object[]' 13
-for ($i = 0; $i -lt 13; $i++) {
+$capCount = $capNames.Count
+$capCountAll = New-Object 'int[]' ($capCount * 5)
+$capCountNg = New-Object 'int[]' ($capCount * 5)
+$capUniqueAll = New-Object 'object[]' $capCount
+$capUniqueNg = New-Object 'object[]' $capCount
+for ($i = 0; $i -lt $capCount; $i++) {
     $capUniqueAll[$i] = New-Object 'System.Collections.Generic.HashSet[string]'
     $capUniqueNg[$i] = New-Object 'System.Collections.Generic.HashSet[string]'
 }
@@ -549,8 +840,8 @@ $famNgArr = New-Object 'int[]' $famCount
 $famRouteViewer = New-Object 'int[]' $famCount
 $famRouteGeneric = New-Object 'int[]' $famCount
 $famRouteNoPanel = New-Object 'int[]' $famCount
-$famCountAll = New-Object 'int[]' ($famCount * 13 * 5)
-$famCountNg = New-Object 'int[]' ($famCount * 13 * 5)
+$famCountAll = New-Object 'int[]' ($famCount * $capCount * 5)
+$famCountNg = New-Object 'int[]' ($famCount * $capCount * 5)
 $famHashes = New-Object 'object[]' $famCount
 $famNgHashes = New-Object 'object[]' $famCount
 for ($fi = 0; $fi -lt $famCount; $fi++) {
@@ -561,10 +852,13 @@ for ($fi = 0; $fi -lt $famCount; $fi++) {
 $header = @(
     'schema_version','resource_id','content_sha256','original_path','family','format','layer','size_bytes',
     'non_gap','duplicate_occurrence','duplicate_of','extraction_availability',
-    'inventory_accounted','source_bytes_resolved','source_hash_verified','route_assigned','route_outcome','route_target',
-    'viewer_opens','metadata_inspection','hex_inspection','raw_export_succeeds','raw_export_hash_match',
-    'specialized_preview_succeeds','converted_export_succeeds','named_refusal_present','named_refusal_reason',
-    'gui_verification_status','evidence_refs'
+    'discovery','source_bytes_resolved','classification','classification_status',
+    'routing','route_outcome','route_target',
+    'metadata','hex_inspection',
+    'raw_export','raw_export_hash_match','hash_verification',
+    'preview','preview_family_run','converted_export',
+    'gui_verification',
+    'failure','failure_reason','evidence_refs'
 )
 
 $ledgerFolder = Split-Path -Parent ([IO.Path]::GetFullPath($LedgerPath))
@@ -583,6 +877,8 @@ $reasonRows = 0
 $allHashes = New-Object 'System.Collections.Generic.HashSet[string]'
 $nonGapHashes = New-Object 'System.Collections.Generic.HashSet[string]'
 $sourceBytesNo = 0
+$classificationIdentified = 0; $classificationProbable = 0; $classificationUnknown = 0; $classificationGap = 0
+$rawFailedCount = 0
 
 $csvSpecials = [char[]]@(',', '"', "`r", "`n")
 try {
@@ -600,7 +896,20 @@ try {
         $dupFlag = if ($dupOf.Length -gt 0) { 1 } else { 0 }
         $extraction = [string]$entry['ExtractionAvailability']
         $fi = $famIndex[$fam]
-        $famBase = $fi * 65
+        $famBase = $fi * $capCount * 5
+
+        # classification from the canonical inventory row (per-row evidence)
+        if ($nonGap -eq 0) {
+            $classStatus = 'gap'
+            $classVal = 'not_applicable'
+            $classificationGap++
+        } else {
+            $rawIdStatus = ([string]$entry['IdentificationStatus']).Trim().ToLowerInvariant()
+            if ($rawIdStatus -eq 'identified') { $classStatus = 'identified'; $classVal = 'yes'; $classificationIdentified++ }
+            elseif ($rawIdStatus -eq 'probable') { $classStatus = 'probable'; $classVal = 'yes'; $classificationProbable++ }
+            elseif ($rawIdStatus -eq 'unknown' -or $rawIdStatus.Length -eq 0) { $classStatus = 'unknown'; $classVal = 'no'; $classificationUnknown++ }
+            else { Fail ('inventory IdentificationStatus is unexpected for ' + $rid + ': ' + $rawIdStatus) }
+        }
 
         # route outcome per row (no function calls in this loop)
         $routeReason = ''
@@ -663,25 +972,45 @@ try {
             if ($reasonText.Length -eq 0) { $reasonText = $er }
             elseif ($reasonText -ne $er -and !$reasonText.Contains($er)) { $reasonText = $reasonText + ' | ' + $er }
         }
+        if ($rawFailureReason.ContainsKey($rid)) {
+            $rr = [string]$rawFailureReason[$rid]
+            if ($reasonText.Length -eq 0) { $reasonText = $rr }
+            elseif ($reasonText -ne $rr -and !$reasonText.Contains($rr)) { $reasonText = $reasonText + ' | ' + $rr }
+        }
+        if ($previewFailureReason.ContainsKey($rid)) {
+            $pr = [string]$previewFailureReason[$rid]
+            if ($reasonText.Length -eq 0) { $reasonText = $pr }
+            elseif ($reasonText -ne $pr -and !$reasonText.Contains($pr)) { $reasonText = $reasonText + ' | ' + $pr }
+        }
 
         $srcOk = (([int64]$entry['Offset'] -ge 0) -and ([int64]$entry['CompressedSize'] -ge 0) -and ($sha.Length -eq 64))
         if (!$srcOk) { $sourceBytesNo++ }
         $srcVal = if ($srcOk) { 'yes' } else { 'no' }
-        $hashVal = if ($sourceHashVerified.ContainsKey($rid)) { 'yes' } else { 'not_measured' }
-        $viewerVal = if ($viewerYes.ContainsKey($rid)) { 'yes' } else { 'not_measured' }
+        $discVal = 'yes'
+        $classCapVal = $classVal
+        $routeVal = 'yes'
         $metaVal = if ($metadataIds.ContainsKey($rid)) { 'yes' } else { 'not_measured' }
         $hexVal = if ($hexIds.ContainsKey($rid)) { 'yes' } else { 'not_measured' }
-        $rawVal = if ($rawSucceeds.ContainsKey($rid)) { 'yes' } else { 'not_measured' }
-        $rawHashVal = if ($rawHashMatch.ContainsKey($rid)) { 'yes' } else { 'not_measured' }
-        $previewVal = if ($previewYes.ContainsKey($rid)) { 'yes' } else { 'not_measured' }
+        if ($rawSucceeds.ContainsKey($rid)) { $rawVal = 'yes' }
+        elseif ($rawFailed.ContainsKey($rid)) { $rawVal = 'no'; $rawFailedCount++ }
+        else { $rawVal = 'not_measured' }
+        if ($rawHashMatch.ContainsKey($rid)) { $rawHashVal = 'yes' }
+        elseif ($rawFailed.ContainsKey($rid)) { $rawHashVal = 'no' }
+        else { $rawHashVal = 'not_measured' }
+        $hashVal = if ($sourceHashVerified.ContainsKey($rid)) { 'yes' } else { 'not_measured' }
+        if ($previewPass.ContainsKey($rid) -or $namedPreviewYes.ContainsKey($rid)) { $previewVal = 'yes' }
+        elseif ($previewFailed.ContainsKey($rid)) { $previewVal = 'no' }
+        else { $previewVal = 'not_measured' }
+        $previewFamilyVal = if ($previewFamilyRun.ContainsKey($rid)) { 'yes' } else { 'not_measured' }
         if ($exportPass.ContainsKey($rid)) { $convVal = 'yes' }
         elseif ($exportFailed.ContainsKey($rid)) { $convVal = 'no' }
         else { $convVal = 'not_measured' }
-        $refusalVal = if ($reasonText.Length -gt 0) { 'yes' } else { 'not_applicable' }
-        $vals = @('yes', $srcVal, $hashVal, 'yes', $viewerVal, $metaVal, $hexVal, $rawVal, $rawHashVal, $previewVal, $convVal, $refusalVal, 'not_verified')
+        $guiVal = 'not_verified'
+        $failureVal = if ($reasonText.Length -gt 0) { 'yes' } else { 'not_applicable' }
+        $vals = @($discVal, $srcVal, $classCapVal, $routeVal, $metaVal, $hexVal, $rawVal, $rawHashVal, $hashVal, $previewVal, $previewFamilyVal, $convVal, $guiVal, $failureVal)
 
         # inline capability counters
-        for ($ci = 0; $ci -lt 13; $ci++) {
+        for ($ci = 0; $ci -lt $capCount; $ci++) {
             $v = $vals[$ci]
             $si = $statusCode[$v]
             $idx = $ci * 5 + $si
@@ -706,20 +1035,21 @@ try {
         $rowsWritten++
         if ($nonGap -eq 1) { $nonGapWritten++ }
 
-        # evidence refs and CSV line
+        # evidence refs
         $refsText = 'inv;route'
         if ($workspaceHashVerified.ContainsKey($rid)) { $refsText = $refsText + ';inv-ws' }
-        elseif ($sourceHashVerified.ContainsKey($rid)) { $refsText = $refsText + ';receipt-hash' }
-        if ($metadataIds.ContainsKey($rid) -or $hexIds.ContainsKey($rid) -or $rawSucceeds.ContainsKey($rid)) { $refsText = $refsText + ';receipt' }
-        if ($previewYes.ContainsKey($rid)) { $refsText = $refsText + ';preview-proof' }
-        if ($viewerYes.ContainsKey($rid)) { $refsText = $refsText + ';viewer-proof' }
+        elseif ($sourceHashVerified.ContainsKey($rid)) { $refsText = $refsText + ';hash-verified' }
+        if ($metadataIds.ContainsKey($rid) -or $hexIds.ContainsKey($rid)) { $refsText = $refsText + ';receipt' }
+        if ($rawSucceeds.ContainsKey($rid) -or $rawFailed.ContainsKey($rid)) { $refsText = $refsText + ';raw-export' }
+        if ($previewFamilyRun.ContainsKey($rid)) { $refsText = $refsText + ';preview-family' }
+        if ($namedPreviewYes.ContainsKey($rid)) { $refsText = $refsText + ';preview-proof' }
         if ($exportTokens.ContainsKey($rid)) {
             foreach ($tok in $exportTokens[$rid]) { $refsText = $refsText + ';' + $tok }
         }
         $pathEsc = if ($path.IndexOfAny($csvSpecials) -ge 0) { '"' + $path.Replace('"', '""') + '"' } else { $path }
         $targetEsc = if ($routeTarget.IndexOfAny($csvSpecials) -ge 0) { '"' + $routeTarget.Replace('"', '""') + '"' } else { $routeTarget }
         $reasonEsc = if ($reasonText.IndexOfAny($csvSpecials) -ge 0) { '"' + $reasonText.Replace('"', '""') + '"' } else { $reasonText }
-        $line = [string]$script:SchemaVersion + ',' + $rid + ',' + $sha + ',' + $pathEsc + ',' + $fam + ',' + $fmt + ',' + $layer + ',' + $size + ',' + [string]$nonGap + ',' + [string]$dupFlag + ',' + $dupOf + ',' + $extraction + ',' + $vals[0] + ',' + $vals[1] + ',' + $vals[2] + ',' + $vals[3] + ',' + $routeOutcome + ',' + $targetEsc + ',' + $vals[4] + ',' + $vals[5] + ',' + $vals[6] + ',' + $vals[7] + ',' + $vals[8] + ',' + $vals[9] + ',' + $vals[10] + ',' + $vals[11] + ',' + $reasonEsc + ',' + $vals[12] + ',' + $refsText
+        $line = [string]$script:SchemaVersion + ',' + $rid + ',' + $sha + ',' + $pathEsc + ',' + $fam + ',' + $fmt + ',' + $layer + ',' + $size + ',' + [string]$nonGap + ',' + [string]$dupFlag + ',' + $dupOf + ',' + $extraction + ',' + $vals[0] + ',' + $vals[1] + ',' + $vals[2] + ',' + $classStatus + ',' + $vals[3] + ',' + $routeOutcome + ',' + $targetEsc + ',' + $vals[4] + ',' + $vals[5] + ',' + $vals[6] + ',' + $vals[7] + ',' + $vals[8] + ',' + $vals[9] + ',' + $vals[10] + ',' + $vals[11] + ',' + $vals[12] + ',' + $vals[13] + ',' + $reasonEsc + ',' + $refsText
         $writer.WriteLine($line)
     }
 } finally {
@@ -738,26 +1068,31 @@ if ($routeViewerNonGap -ne 95922 -or $routeGenericNonGap -ne 646 -or $routeNoPan
 if ($unknownFontRows -ne 4 -or $unknownLooseRows -ne 3 -or $unknownTdataRows -ne 85 -or $unknownOtherRows -ne 515) { Fail ('unknown/unknown split ' + $unknownFontRows + '/' + $unknownLooseRows + '/' + $unknownTdataRows + '/' + $unknownOtherRows + ' does not match 4/3/85/515') }
 if ($specializedTargets.Count -ne 21 -or $genericTargets.Count -ne 1 -or $routeTargets.Count -ne 22) { Fail ('route target count specialized=' + $specializedTargets.Count + ' generic=' + $genericTargets.Count + ' total=' + $routeTargets.Count + ' does not match 21/1/22') }
 if ($sourceBytesNo -ne 0) { Fail ($sourceBytesNo.ToString() + ' rows have an unresolved source byte range') }
-if ($metadataIds.Count -ne 13 -or $hexIds.Count -ne 11 -or $rawSucceeds.Count -ne 101 -or $rawHashMatch.Count -ne 101) {
-    Fail ('receipt row sets are metadata=' + $metadataIds.Count + ' hex=' + $hexIds.Count + ' raw=' + $rawSucceeds.Count + ' rawHashMatch=' + $rawHashMatch.Count + '; expected 13/11/101/101')
+if ($metadataIds.Count -ne 13 -or $hexIds.Count -ne 11 -or $rawSucceeds.Count -lt 101 -or $rawHashMatch.Count -ne $rawSucceeds.Count) {
+    Fail ('receipt row sets are metadata=' + $metadataIds.Count + ' hex=' + $hexIds.Count + ' raw=' + $rawSucceeds.Count + ' rawHashMatch=' + $rawHashMatch.Count + '; expected metadata=13 hex=11 raw>=101 rawHashMatch=raw')
 }
+if ($classificationGap -ne 7463) { Fail ('classification gap rows ' + $classificationGap + ' did not match 7,463') }
+if ($classificationIdentified -ne [int]$inventorySummary['IdentifiedEntries']) { Fail ('classification identified ' + $classificationIdentified + ' did not match inventory IdentifiedEntries ' + $inventorySummary['IdentifiedEntries']) }
+if ($classificationProbable -ne [int]$inventorySummary['ProbableEntries']) { Fail ('classification probable ' + $classificationProbable + ' did not match inventory ProbableEntries ' + $inventorySummary['ProbableEntries']) }
+if (($classificationUnknown + $classificationGap) -ne [int]$inventorySummary['UnknownEntries']) { Fail ('classification unknown+gap ' + ($classificationUnknown + $classificationGap) + ' did not match inventory UnknownEntries ' + $inventorySummary['UnknownEntries']) }
 
 # ---------------------------------------------------------------- summary JSON
 
 $capDefinitions = @(
-    @{ Name = 'inventory_accounted'; Column = 'inventory_accounted'; Definition = 'The resource occurrence is present as one row in the canonical 104,031-row inventory.'; MeasuredRule = 'yes for every row read from universal-inventory.json SHA-256 8710c8d0...; this is accounting only, not support.' },
+    @{ Name = 'discovery'; Column = 'discovery'; Definition = 'The occurrence is discovered and present as one row in the canonical 104,031-row inventory.'; MeasuredRule = 'yes for every row read from universal-inventory.json SHA-256 8710c8d0...; accounting only, not support.' },
     @{ Name = 'source_bytes_resolved'; Column = 'source_bytes_resolved'; Definition = 'The occurrence has a concrete source byte range and a source content SHA-256 recorded in the inventory.'; MeasuredRule = 'yes when Offset >= 0, CompressedSize >= 0 and SHA256 is a 64-hex value; measured from the canonical inventory row.' },
-    @{ Name = 'source_hash_verified'; Column = 'source_hash_verified'; Definition = 'The inventory SHA-256 was confirmed by an independent re-read of the source bytes or prepared workspace file.'; MeasuredRule = 'yes for the 7,521 workspace rows confirmed by inventory WorkspaceCheck (Matched 7,521, Mismatched 0) and for rows confirmed by the old-exe acceptance receipt hash comparisons and batch disk re-read checks; other rows not_measured.' },
-    @{ Name = 'route_assigned'; Column = 'route_assigned'; Definition = 'The row has an explicit All Files router outcome: a specialized viewer target, the Generic inspector target or a named no-panel reason.'; MeasuredRule = 'yes for all 104,031 rows by joining the 53 family/format groups in universal-access-routing-audit-2026-12-17.csv (case-insensitive) and splitting unknown/unknown into 4 pack_lv5 font-bank viewer rows, 3 loose BIN viewer rows, 85 tdata CountOffset Generic inspector rows and 515 other Generic inspector rows.' },
-    @{ Name = 'viewer_opens'; Column = 'viewer_opens'; Definition = 'A recorded per-row proof shows the routed viewer opened the row.'; MeasuredRule = 'yes only for rows with explicit named per-row host proof: four pack_lv5 font-bank rows (Game fonts), six movie rows (in-app preview 6/6) and three named headless panel rows; no full-row viewer-open manifest exists, so other rows are not_measured.' },
-    @{ Name = 'metadata_inspection'; Column = 'metadata_inspection'; Definition = 'A recorded per-row proof shows All Files metadata inspection displayed the row fields.'; MeasuredRule = 'yes for 13 rows with passing metadata checks in the old-exe acceptance receipt; no full-row metadata manifest exists, so other rows are not_measured.' },
+    @{ Name = 'classification'; Column = 'classification'; Definition = 'The occurrence has a family/format classification from the canonical inventory identification status (identified or probable).'; MeasuredRule = 'yes when inventory IdentificationStatus is identified or probable; no when unknown; not_applicable for unreferenced gap rows. classification_status records identified/probable/unknown/gap per row.' },
+    @{ Name = 'routing'; Column = 'routing'; Definition = 'The row has an explicit All Files router outcome: a specialized viewer target, the Generic inspector target or a named no-panel reason.'; MeasuredRule = 'yes for all 104,031 rows by joining the 53 family/format groups in universal-access-routing-audit-2026-12-17.csv (case-insensitive) and splitting unknown/unknown into 4 pack_lv5 font-bank viewer rows, 3 loose BIN viewer rows, 85 tdata CountOffset Generic inspector rows and 515 other Generic inspector rows.' },
+    @{ Name = 'metadata'; Column = 'metadata'; Definition = 'A recorded per-row proof shows All Files metadata inspection displayed the row fields.'; MeasuredRule = 'yes for 13 rows with passing metadata checks in the old-exe acceptance receipt; no full-row metadata manifest exists, so other rows are not_measured.' },
     @{ Name = 'hex_inspection'; Column = 'hex_inspection'; Definition = 'A recorded per-row proof shows All Files hex inspection read and labeled bytes for the row.'; MeasuredRule = 'yes for 11 rows with passing hex checks in the old-exe acceptance receipt; no full-row hex manifest exists, so other rows are not_measured.' },
-    @{ Name = 'raw_export_succeeds'; Column = 'raw_export_succeeds'; Definition = 'A recorded per-row proof shows raw export wrote the original resource bytes.'; MeasuredRule = 'yes for 101 distinct rows in the old-exe acceptance receipt (11 single + 100 batch, 10 rows in both); no full-row raw-export manifest exists, so other rows are not_measured.' },
-    @{ Name = 'raw_export_hash_match'; Column = 'raw_export_hash_match'; Definition = 'A recorded per-row proof shows the exported file SHA-256 equals the inventory source SHA-256.'; MeasuredRule = 'yes for the same 101 distinct rows whose saved file was re-read and matched the inventory SHA-256; other rows not_measured.' },
-    @{ Name = 'specialized_preview_succeeds'; Column = 'specialized_preview_succeeds'; Definition = 'A recorded proof shows the specialized viewer/read path produced the row preview.'; MeasuredRule = 'yes for the six full-resource-family preview families (texture 1,495; sprite 1,526; minimap 268; font 25; cell-animation 108; movie 6 = 3,428 rows) plus three named headless panel rows; partial/sample families are not_measured per row.' },
-    @{ Name = 'converted_export_succeeds'; Column = 'converted_export_succeeds'; Definition = 'A recorded per-row converted export wrote a verified output for the row.'; MeasuredRule = 'yes when a per-row export manifest records pass; no when a manifest records refused/fail; not_measured when no per-row manifest exists. Family-level aggregate evidence for package, text, font glyphs and map is not applied to individual rows.' },
-    @{ Name = 'named_refusal_present'; Column = 'named_refusal_present'; Definition = 'A named refusal or failure reason is recorded for the row; the reason text is in named_refusal_reason.'; MeasuredRule = 'yes when a route no-panel reason or Generic inspector named reason, inventory ParseMessage on a refused row, or export manifest refusal reason is present; not_applicable when no reason is recorded.' },
-    @{ Name = 'gui_verification_status'; Column = 'gui_verification_status'; Definition = 'Separate manual/GUI acceptance state for the row; automated evidence is never a manual GUI pass.'; MeasuredRule = 'not_verified for every row because no per-row GUI verification manifest exists; manual acceptance is recorded separately.' }
+    @{ Name = 'raw_export'; Column = 'raw_export'; Definition = 'A recorded per-row proof shows raw export wrote the original resource bytes to disk.'; MeasuredRule = 'yes when a per-row raw-export record says pass with a matching saved/exported SHA-256 (old-exe receipt 101 rows plus Agent 1 154 sample rows; overlaps counted once); no when a per-row record says refused/fail; otherwise not_measured. Agent 1 family aggregate in-memory read+hash is not disk export and is not applied per row.' },
+    @{ Name = 'raw_export_hash_match'; Column = 'raw_export_hash_match'; Definition = 'A recorded per-row proof shows the exported file SHA-256 equals the inventory source SHA-256.'; MeasuredRule = 'yes for the same rows counted in raw_export because every accepted pass has a matching saved-file hash; no when raw_export is no; not_measured otherwise.' },
+    @{ Name = 'hash_verification'; Column = 'hash_verification'; Definition = 'The inventory SHA-256 was confirmed by an independent per-row re-read of source bytes, prepared workspace file or exported disk file.'; MeasuredRule = 'yes for the 7,521 workspace rows confirmed by inventory WorkspaceCheck (Matched 7,521, Mismatched 0), receipt hash comparisons and disk re-read rows, and Agent 1 154 raw-export sample disk rows; not_measured for rows with only an aggregate count or inventory-computed hash.' },
+    @{ Name = 'preview'; Column = 'preview'; Definition = 'A recorded per-row proof shows the specialized viewer/read path produced the row preview.'; MeasuredRule = 'yes only for per-row proof records: 3 named headless panel rows plus rows from an Agent 2 per-row preview manifest when present (none landed yet); no when a per-row preview record says refused/fail; otherwise not_measured. Family-level aggregate proof is kept separate in preview_family_run.' },
+    @{ Name = 'preview_family_run'; Column = 'preview_family_run'; Definition = 'Supplementary family-level aggregate evidence: the row belongs to one of six resource families with a recorded full-family preview run (texture 1,495; sprite 1,526; minimap 268; font 25; cell-animation 108; movie 6 = 3,428 rows).'; MeasuredRule = 'yes for those 3,428 rows from release-gate-export-evidence-2026-12-16.md; this is aggregate family evidence, not a per-row preview manifest, and is reported separately from preview.' },
+    @{ Name = 'converted_export'; Column = 'converted_export'; Definition = 'A recorded per-row converted export manifest wrote a verified output for the row.'; MeasuredRule = 'yes when a per-row export manifest records pass; no when a manifest records refused/fail; not_measured when no per-row manifest exists. Family-level aggregate evidence, glyph-level font manifest and map/text/package family totals are not applied to individual rows without a ResourceId join.' },
+    @{ Name = 'gui_verification'; Column = 'gui_verification'; Definition = 'Separate manual/GUI acceptance state for the row; automated evidence is never a manual GUI pass.'; MeasuredRule = 'not_verified for every row because no per-row GUI verification manifest exists; manual acceptance is recorded separately.' },
+    @{ Name = 'failure'; Column = 'failure'; Definition = 'A named refusal or failure reason is recorded for this occurrence (parse refusal, failed/refused raw/preview/converted export, no-panel route reason or Generic inspector limitation reason); the exact text is in failure_reason.'; MeasuredRule = 'yes when failure_reason is non-empty; not_applicable when no reason is recorded. The affected occurrence is this row resource_id.' }
 )
 
 function Build-CapabilityObject([int]$Index, $Def) {
@@ -781,17 +1116,23 @@ function Build-CapabilityObject([int]$Index, $Def) {
         CountsNonGapRows = $ngCounts
         YesAllRows       = $allYes
         YesNonGapRows    = $ngYes
+        NoAllRows        = [int]$script:capCountAll[$Index * 5 + 1]
+        NoNonGapRows     = [int]$script:capCountNg[$Index * 5 + 1]
+        NotMeasuredAllRows    = [int]$script:capCountAll[$Index * 5 + 2]
+        NotMeasuredNonGapRows = [int]$script:capCountNg[$Index * 5 + 2]
+        NotApplicableAllRows    = [int]$script:capCountAll[$Index * 5 + 3]
+        NotApplicableNonGapRows = [int]$script:capCountNg[$Index * 5 + 3]
+        NotVerifiedAllRows    = [int]$script:capCountAll[$Index * 5 + 4]
+        NotVerifiedNonGapRows = [int]$script:capCountNg[$Index * 5 + 4]
         PercentYesOfAllRows    = Pct $allYes $script:ExpectedRows
         PercentYesOfNonGapRows = Pct $ngYes $script:ExpectedNonGap
+        PercentDenominatorAllRows = $script:ExpectedRows
+        PercentDenominatorNonGapRows = $script:ExpectedNonGap
         UniqueContentHashesWithYesAll    = $uniqueAll
         UniqueContentHashesWithYesNonGap = $uniqueNg
         PercentUniqueContentHashesWithYesAll    = Pct $uniqueAll 55471
         PercentUniqueContentHashesWithYesNonGap = Pct $uniqueNg 55295
         Denominators     = @{ OccurrencesAll = $script:ExpectedRows; OccurrencesNonGap = $script:ExpectedNonGap; UniqueContentHashesAll = 55471; UniqueContentHashesNonGap = 55295 }
-    }
-    if ($Def.Name -eq 'gui_verification_status') {
-        $obj['PercentVerifiedOfNonGapRows'] = Pct 0 $script:ExpectedNonGap
-        $obj['PercentNotVerifiedOfNonGapRows'] = Pct ([int]$script:capCountNg[$Index * 5 + 4]) $script:ExpectedNonGap
     }
     return $obj
 }
@@ -804,12 +1145,12 @@ for ($ci = 0; $ci -lt $capDefinitions.Count; $ci++) {
 $familySummary = New-Object System.Collections.ArrayList
 for ($fi = 0; $fi -lt $famCount; $fi++) {
     $fam = $famNamesSorted[$fi]
-    $famBase = $fi * 65
+    $famBase = $fi * $capCount * 5
     $capYesAll = [ordered]@{}
     $capYesNonGap = [ordered]@{}
     $capNoNonGap = [ordered]@{}
     $capNotMeasuredNonGap = [ordered]@{}
-    for ($ci = 0; $ci -lt 13; $ci++) {
+    for ($ci = 0; $ci -lt $capCount; $ci++) {
         $cap = $capNames[$ci]
         $capYesAll[$cap] = [int]$famCountAll[$famBase + $ci * 5 + 0]
         $capYesNonGap[$cap] = [int]$famCountNg[$famBase + $ci * 5 + 0]
@@ -846,28 +1187,43 @@ foreach ($h in $hashCounts.Keys) {
     if ([int]$hashCounts[$h] -gt 1) { $duplicateGroups++; $duplicateGroupOccurrences += [int]$hashCounts[$h] }
 }
 
-# performance measurements (existing, not re-run this turn)
-$perfPath = Join-Path $EvidenceRoot 'a3-acceptance-2026-12-15\perf-suite\performance.csv'
-$perfRows = @(Import-Csv -LiteralPath $perfPath -Encoding UTF8)
-$perfValues = New-Object System.Collections.ArrayList
-foreach ($p in $perfRows) {
-    [void]$perfValues.Add([ordered]@{
-        Measure = [string]$p.Measure
-        Value   = [string]$p.Value
-        Status  = [string]$p.Status
-    })
-}
-Add-SourceRecord $perfPath 'performance-measurements-old-exe' $perfRows.Count $null '2026-12-15 named load metrics on the old exe/workspace; not re-run in this turn; routing stage has no separate timing; texture page and model first frame not measured'
-
 $ledgerHash = Get-Sha256 $LedgerPath
 $ledgerBytes = (Get-Item -LiteralPath $LedgerPath).Length
+$ledgerRel = $LedgerPath
+if ($ledgerPath.StartsWith($RepoRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+    $ledgerRel = $LedgerPath.Substring($RepoRoot.Length).TrimStart('\', '/').Replace('\', '/')
+}
+$summaryRel = $SummaryPath
+if ($SummaryPath.StartsWith($RepoRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+    $summaryRel = $SummaryPath.Substring($RepoRoot.Length).TrimStart('\', '/').Replace('\', '/')
+}
+$mdRel = $SummaryMarkdownPath
+if ($SummaryMarkdownPath.StartsWith($RepoRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+    $mdRel = $SummaryMarkdownPath.Substring($RepoRoot.Length).TrimStart('\', '/').Replace('\', '/')
+}
+
+$previousCapabilities = [ordered]@{
+    inventory_accounted = @{ YesAll = 104031; YesNonGap = 96568 }
+    source_bytes_resolved = @{ YesAll = 104031; YesNonGap = 96568 }
+    source_hash_verified = @{ YesAll = 7582; YesNonGap = 7581 }
+    route_assigned = @{ YesAll = 104031; YesNonGap = 96568 }
+    viewer_opens = @{ YesAll = 13; YesNonGap = 13 }
+    metadata_inspection = @{ YesAll = 13; YesNonGap = 12 }
+    hex_inspection = @{ YesAll = 11; YesNonGap = 10 }
+    raw_export_succeeds = @{ YesAll = 101; YesNonGap = 100 }
+    raw_export_hash_match = @{ YesAll = 101; YesNonGap = 100 }
+    specialized_preview_succeeds = @{ YesAll = 3431; YesNonGap = 3431 }
+    converted_export_succeeds = @{ YesAll = 31624; YesNonGap = 31624 }
+    named_refusal_present = @{ YesAll = 8527; YesNonGap = 1064 }
+    gui_verification_status = @{ YesAll = 0; YesNonGap = 0 }
+}
 
 $summaryObject = [ordered]@{
     SchemaVersion = $script:SchemaVersion
     Kind = 'dqix-resource-coverage-summary'
-    BaselineDate = '2026-12-17'
+    BaselineDate = $script:BaselineDate
     Ledger = [ordered]@{
-        Path = (Resolve-Path -LiteralPath $LedgerPath).Path.Substring($RepoRoot.Length).TrimStart('\', '/').Replace('\', '/')
+        Path = $ledgerRel
         SchemaVersion = $script:SchemaVersion
         RowCount = $rowsWritten
         NonGapRowCount = $nonGapWritten
@@ -887,6 +1243,10 @@ $summaryObject = [ordered]@{
         SummaryDeclaredDuplicateOccurrences = [int]$inventorySummary['DuplicateOccurrences']
         SummaryDeclaredUniqueContents = [int]$inventorySummary['UniqueContents']
         SummaryDeclaredDuplicateGroups = [int]$inventorySummary['DuplicateGroups']
+        SummaryDeclaredIdentifiedEntries = [int]$inventorySummary['IdentifiedEntries']
+        SummaryDeclaredProbableEntries = [int]$inventorySummary['ProbableEntries']
+        SummaryDeclaredUnknownEntries = [int]$inventorySummary['UnknownEntries']
+        SummaryDeclaredRefusedEntries = [int]$inventorySummary['RefusedEntries']
     }
     Denominators = [ordered]@{
         AllOccurrences = $script:ExpectedRows
@@ -894,7 +1254,7 @@ $summaryObject = [ordered]@{
         GapOccurrences = ($script:ExpectedRows - $script:ExpectedNonGap)
         UniqueContentHashesAll = $allHashes.Count
         UniqueContentHashesNonGap = $nonGapHashes.Count
-        Note = 'Percentages are reported separately for occurrences and unique content hashes. The primary coverage denominator requested for non-gap coverage is 96,568 rows; a unique-content percentage uses 55,295 distinct non-gap hashes. Duplicate occurrences are never added to unique content hashes.'
+        Note = 'Every percentage in this summary names its denominator. Primary non-gap coverage uses 96,568 occurrences; all-row percentages use 104,031 occurrences; unique-content percentages use 55,295 distinct non-gap hashes (55,471 all rows). Duplicate occurrences are never added to unique content hashes. 104,031 is inventory accounting, not fully supported assets.'
     }
     DuplicateAccounting = [ordered]@{
         OccurrencesTotal = $rowsWritten
@@ -906,7 +1266,15 @@ $summaryObject = [ordered]@{
         DuplicateRowsMarkedByDuplicateOf = $duplicateRows
         DuplicateGroups = $duplicateGroups
         OccurrencesInDuplicateGroups = $duplicateGroupOccurrences
-        Rule = 'One ledger row is one inventory occurrence, keyed by ResourceId. content_sha256 is the unique content key. Unique content hash counts are distinct SHA-256 values among matching rows; they are reported beside occurrence counts and are not added to them.'
+        Rule = 'One ledger row is one inventory occurrence, keyed by ResourceId. Duplicate occurrences are kept as independent rows. content_sha256 is the unique content key; unique content hash counts are reported beside occurrence counts and are not added to them.'
+    }
+    ClassificationAccounting = [ordered]@{
+        Identified = $classificationIdentified
+        Probable = $classificationProbable
+        UnknownNonGap = $classificationUnknown
+        Gap = $classificationGap
+        Total = ($classificationIdentified + $classificationProbable + $classificationUnknown + $classificationGap)
+        Rule = 'classification=yes for identified or probable inventory rows; no for unknown non-gap rows; not_applicable for the 7,463 unreferenced gap rows. classification_status records the per-row value.'
     }
     RouteAccounting = [ordered]@{
         SpecializedViewerAllRows = $routeViewerAll
@@ -920,67 +1288,283 @@ $summaryObject = [ordered]@{
         DistinctSpecializedViewerTargets = $specializedTargets.Count
         DistinctGenericInspectorTargets = $genericTargets.Count
         DistinctDestinationTargets = $routeTargets.Count
+        PercentSpecializedViewerOfAllRows = Pct $routeViewerAll $script:ExpectedRows
         PercentSpecializedViewerOfNonGapRows = Pct $routeViewerNonGap $script:ExpectedNonGap
+        PercentGenericInspectorOfAllRows = Pct $routeGenericAll $script:ExpectedRows
         PercentGenericInspectorOfNonGapRows = Pct $routeGenericNonGap $script:ExpectedNonGap
+        PercentNoPanelOfAllRows = Pct $routeNoPanelAll $script:ExpectedRows
         PercentNoPanelOfNonGapRows = Pct $routeNoPanelNonGap $script:ExpectedNonGap
-        Rule = 'Route assigned is yes for every row with a specialized viewer target, the Generic inspector target or a named no-panel reason. Specialized viewer and Generic inspector are counted separately and together form ViewerTargets (HasViewer=true). Routing is not viewer-open or preview proof.'
+        Rule = 'Routing=yes for every row with a specialized viewer target, the Generic inspector target or a named no-panel reason. Specialized viewer and Generic inspector are counted separately and together form ViewerTargets (HasViewer=true). Routing is not viewer-open or preview proof.'
     }
     Capabilities = @($capabilities.ToArray())
     FamilySummary = @($familySummary.ToArray())
     Sources = @($sourceRecords.ToArray())
+    ExpectedManifests = $expectedManifests
+    ExternalAggregateEvidence = [ordered]@{
+        Agent1RawAudit = [ordered]@{
+            FamilyAggregatePath = 'docs/workbench/universal-access-raw-export-families-2026-12-17.csv'
+            TotalRows = $rawAggRows
+            ReadHashVerified = $rawAggReadHash
+            ReadFailures = $rawAggReadFail
+            SampleRows = $rawAggSampleRows
+            SamplePass = $rawAggSamplePass
+            SampleBytes = $rawAggSampleBytes
+            TotalBytesStreamed = 547648458
+            AppliedPerRow = $false
+            ClaimBoundary = 'Agent 1 audit read and hashed all 104,031 rows in memory with 0 failures; only 154 strata samples and 646 non-gap fallback rows were written to disk. The family aggregate has no per-occurrence rows and is not applied to the per-row ledger. Per-row disk raw-export evidence comes from the 154-row samples CSV and old receipt; the full per-row manifest is expected at docs/workbench/manifests/agent1-raw-export-manifest.csv.'
+            ByFamily = @($rawAggByFamily.ToArray())
+        }
+        NamedFamilyLevelPreview = [ordered]@{
+            Families = @('texture','sprite','minimap','font','cell-animation','movie')
+            Rows = 3428
+            AppliedColumn = 'preview_family_run'
+            NotAppliedColumn = 'preview'
+            Note = 'Family-level aggregate evidence is stored in preview_family_run and is never counted as per-row preview. Per-row preview becomes yes only from a named per-row proof or Agent 2 per-row preview manifest at docs/workbench/manifests/agent2-preview-manifest.csv.'
+        }
+    }
     MissingEvidence = @(
-        [ordered]@{ Capability = 'source_hash_verified'; Status = 'partial per-row evidence'; Detail = '7,521 workspace rows have inventory WorkspaceCheck match; receipt adds sampled re-reads. The remaining on-demand rows have an inventory-computed SHA-256 but no recorded independent re-read; they are not_measured.' },
-        [ordered]@{ Capability = 'viewer_opens'; Status = 'no per-row manifest'; Detail = 'Only 13 rows have named per-row host proof (4 pack_lv5 font banks, 6 movie rows, 3 headless panel rows). Family-level preview measures are not a per-row viewer-open manifest.' },
-        [ordered]@{ Capability = 'metadata_inspection'; Status = 'sample only'; Detail = '13 rows from the old-exe acceptance receipt; no full-row metadata inspection manifest.' },
-        [ordered]@{ Capability = 'hex_inspection'; Status = 'sample only'; Detail = '11 rows from the old-exe acceptance receipt; no full-row hex inspection manifest.' },
-        [ordered]@{ Capability = 'raw_export_succeeds'; Status = 'sample only'; Detail = '101 distinct rows from the old-exe acceptance receipt (11 single + 100 batch, 10 rows in both); no full-row raw export manifest for 96,568 non-gap rows.' },
-        [ordered]@{ Capability = 'raw_export_hash_match'; Status = 'sample only'; Detail = 'Same 101 distinct rows; no full-row raw export hash manifest.' },
-        [ordered]@{ Capability = 'specialized_preview_succeeds'; Status = 'family-level full proof for 6 families + 3 named rows'; Detail = 'Texture, sprite, minimap, font, cell-animation and movie are full-resource-family; partial/headless/sample families have no per-row preview manifest; 9 families have no preview evidence.' },
-        [ordered]@{ Capability = 'converted_export_succeeds'; Status = 'partial per-row manifests'; Detail = 'Per-row manifests cover 31,727 rows across 14 families; the family-level aggregate of 18 families / 89,653 rows also includes package, text, font glyph-level and map evidence without per-row ResourceId joins, so those rows stay not_measured per row.' },
-        [ordered]@{ Capability = 'gui_verification_status'; Status = 'no per-row GUI evidence'; Detail = 'No per-row GUI acceptance manifest exists. Old-exe manual acceptance covers the Movies cycle only; manual and automated states stay separate.' },
-        [ordered]@{ Capability = 'All Files route per-row manifest'; Status = 'derived from table'; Detail = 'The routing audit CSV is 56 family/format outcome rows (53 groups), not a 104,031-row outcome file. Agent 1 should emit a per-row route manifest to replace the derived join.' }
+        [ordered]@{ Capability = 'raw_export'; Status = 'partial per-row evidence'; Detail = 'Per-row disk raw-export evidence: old-exe receipt 101 distinct rows plus Agent 1 154 sample rows (overlaps counted once). Agent 1 says all 104,031 rows read+hashed in memory, but no full per-row disk-export manifest has landed; the expected path is docs/workbench/manifests/agent1-raw-export-manifest.csv. Non-gap target is 96,568 rows.' },
+        [ordered]@{ Capability = 'hash_verification'; Status = 'partial per-row evidence'; Detail = 'Independent per-row hash verification covers workspace rows (7,521 WorkspaceCheck matched), receipt re-reads and Agent 1 154 sample rows. Agent 1 104,031-row in-memory read+hash family aggregate is recorded separately and not applied per row until the per-row manifest lands.' },
+        [ordered]@{ Capability = 'metadata'; Status = 'sample only'; Detail = '13 rows from the old-exe acceptance receipt; no full-row metadata inspection manifest. Agent 1 audit reports 646 generic rows metadata-checked individually, but no per-row manifest file is committed.' },
+        [ordered]@{ Capability = 'hex_inspection'; Status = 'sample only'; Detail = '11 rows from the old-exe acceptance receipt; no full-row hex inspection manifest. Agent 1 audit reports 646 generic rows hex-read individually, but no per-row manifest file is committed.' },
+        [ordered]@{ Capability = 'preview'; Status = 'no per-row manifest'; Detail = 'Only 3 named headless panel rows have per-row preview proof. Family-level full-family proof for 6 families / 3,428 rows is kept in preview_family_run and not applied to preview. Agent 2 per-row preview manifest not landed; expected path docs/workbench/manifests/agent2-preview-manifest.csv.' },
+        [ordered]@{ Capability = 'converted_export'; Status = 'partial per-row manifests'; Detail = 'Per-row manifests cover 31,727 rows across 14 families; font 539 glyph entries have no ResourceId/MES-row join; family-level aggregate totals are not applied per row. Agent 2 per-row converted-export manifest not landed; expected path docs/workbench/manifests/agent2-converted-export-manifest.csv.' },
+        [ordered]@{ Capability = 'gui_verification'; Status = 'no per-row GUI evidence'; Detail = 'No per-row GUI acceptance manifest exists. Old-exe manual acceptance covers the Movies cycle only; manual and automated states stay separate.' },
+        [ordered]@{ Capability = 'routing per-row manifest'; Status = 'derived from table'; Detail = 'The routing audit CSV is 56 family/format outcome rows (53 groups), not a 104,031-row outcome file. Per-row route values are derived by family/format join and the documented unknown/unknown split.' }
     )
     PerformanceMeasurements = [ordered]@{
-        Source = 'a3-acceptance-2026-12-15/perf-suite/performance.csv (2026-12-15; old exe/workspace; not re-run in this turn)'
+        Source = 'docs/workbench/coverage-timings.csv (named load.* metrics) and old-exe All Files receipt load timing'
+        CanonicalTimingsPath = 'docs/workbench/coverage-timings.csv'
+        Measures = @($timingValues.ToArray())
         ReceiptLoad = [ordered]@{ WallMs = [int]$receipt.Load.WallMs; PageLoadMs = [int]$receipt.Load.PageLoadMs; UiTicks = [int]$receipt.Load.UiTicks; UiMaxGapMs = [double]$receipt.Load.UiMaxGapMs; Source = 'allfiles-acceptance-receipt.json old exe 915b7ac' }
-        Measures = @($perfValues.ToArray())
-        Gaps = @('No separate routing-stage timing exists.', 'Preview measurements cover map_2d 3 ms, model 46 ms, movie 5 ms and audio 18 ms; texture_page and model_preview_first_frame are not measured.', 'No full-row raw-export or full-row preview wall time is recorded in this baseline.')
+        Gaps = @('load.model_preview_first_frame, load.texture_page and load.area_3d need a real window or a valid area path and are not measured.', 'load.startup.catalog_cache_build is only measured when the catalog cache is missing.', 'No separate wall time for the 646 generic-row disk exports; the all-row in-memory read+hash and 154 sample disk exports have measured timings.', 'No full-row preview timing exists for texture-member/data-table/package beyond the recorded family export totals.')
+        Rule = 'Timing values are measurements, not coverage evidence. Every metric keeps its load.* name and names the measured source in the timings CSV.'
+    }
+    HistoricalComparison = [ordered]@{
+        PreviousReport = [ordered]@{
+            Date = '2026-12-17'
+            Path = 'docs/workbench/coverage-ledger-summary-2026-12-17.json'
+            LedgerPath = 'docs/workbench/coverage-ledger-2026-12-17.csv'
+            LedgerSHA256 = 'f1ee54a6e7bee6b590aa08f6c0b8156b375271f5cd09e19397bd81b4610b7880'
+            SchemaVersion = 1
+            Capabilities = $previousCapabilities
+        }
+        ChangesInThisReport = @(
+            'Schema version 2 keeps one record per occurrence with directive fields: discovery, source_bytes_resolved, classification, routing, metadata, hex_inspection, raw_export, raw_export_hash_match, hash_verification, preview, preview_family_run, converted_export, gui_verification, failure/failure_reason.',
+            'classification is now an explicit per-row field from inventory IdentificationStatus (identified 34,650; probable 60,807; unknown non-gap 1,111; gap 7,463).',
+            'preview is now per-row evidence only (3 named headless proof rows). Old family-level aggregate (6 families / 3,428 rows) is kept in preview_family_run and is not a per-row preview percentage.',
+            'raw_export, raw_export_hash_match and hash_verification now include Agent 1 landed 154 per-row raw-export sample rows in addition to the old receipt 101 rows; overlaps counted once.',
+            'metadata and hex_inspection keep the sampled receipt evidence only; Agent 1 aggregate counts without per-row manifest rows are not applied.',
+            'Named timing records are committed in docs/workbench/coverage-timings.csv for preparation, startup, inventory, routing, preview and export operations.',
+            'Canonical output paths are stable: docs/workbench/coverage-ledger.csv, docs/workbench/coverage-ledger-summary.json and docs/workbench/coverage-ledger-summary.md.',
+            'Stale earlier coverage reports (resource-coverage-summary.json, resource-coverage.csv, resource-coverage-by-family.csv, whole-rom-coverage report content, per-resource-capability and inventory-coverage-2026-12-15 bodies, viewer-coverage-audit body) were removed or replaced by superseded pointers.'
+        )
     }
     ManualVsAutomated = [ordered]@{
-        AutomatedEvidence = 'Old-exe All Files receipt 670/670 checks (exe 915b7ac); budgeted per-row row sets; export manifests recorded 2026-12-16; clean-room headless 14/14 on fresh 8250392 exe (2026-12-16/17) is acceptance evidence outside this per-row ledger.'
+        AutomatedEvidence = 'Old-exe All Files receipt 670/670 checks (exe 915b7ac); per-row converted-export manifests recorded 2026-12-16; Agent 1 2026-12-17 raw-export samples and family aggregate; clean-room headless runs are acceptance evidence outside this per-row ledger.'
         ManualEvidence = 'Per-row GUI status is not_verified for every row. No GUI screen was viewed for this baseline. Owner acceptance exists only for the old Movies cycle and is not per-row.'
         Rule = 'Manual and automated acceptance states stay separate. A synthetic test, a sample, a family-level probe or an automated headless proof is not a manual GUI pass.'
     }
     HandoffRequired = [ordered]@{
         Agent1 = @(
+            'Write the full per-row raw-export manifest to docs/workbench/manifests/agent1-raw-export-manifest.csv with columns: resource_id, content_sha256, original_path, family, format, size_bytes, status (pass/refused/fail), output_sha256, output_bytes, hash_matches_source, reason, inventory_sha256, code_commit, exe_sha256, workspace_build, run_id, elapsed_ms. Raw copy must be byte-identical; no re-encode.',
             'Per-row route manifest for all 104,031 rows: schema_version, resource_id, content_sha256, original_path, family, format, route_outcome (viewer/generic-inspector/no-panel), route_target, reason, main_window_hosted (true/false/unknown), inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms.',
-            'Per-row raw export manifest for every attempted row (target: all 96,568 non-gap rows): resource_id, content_sha256, original_path, status (pass/refused/fail), output_sha256, output_bytes, hash_matches_source (true/false), reason, inventory_sha256, code_commit, exe_sha256, workspace_build, run_id, elapsed_ms. Raw copy must be byte-identical; no re-encode.',
-            'Per-row metadata and hex inspection manifest for the same walk: resource_id, content_sha256, status, fields_shown or bytes_read, first64_sha256, reason, code_commit, run_id.',
+            'Per-row metadata and hex inspection manifest for every attempted row: resource_id, content_sha256, status, fields_shown or bytes_read, first64_sha256, reason, code_commit, run_id.',
             'Per-row viewer-open manifest for routed rows: resource_id, content_sha256, viewer_target, status (opens/refused/fail), reason, gui_or_headless, code_commit, run_id.'
         )
         Agent2 = @(
-            'Per-row preview manifest: schema_version, resource_id, content_sha256, original_path, family, viewer_target, scope (full_row/sample), status (pass/refused/fail), preview_kind, output_count, output_sha256, reason, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms.',
-            'Per-row converted export manifest: schema_version, resource_id, source_sha256, original_path, family, export_kind, status (pass/refused/fail), output_count, output_bytes, output_sha256, verification_mode, reason, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms. Existing manifests need resource_id and source_sha256 added; never join by leaf name alone.',
+            'Write the per-row preview manifest to docs/workbench/manifests/agent2-preview-manifest.csv with columns: schema_version, resource_id, content_sha256, original_path, family, viewer_target, scope (full_row/sample), status (pass/refused/fail), preview_kind, output_count, output_sha256, reason, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms.',
+            'Write the per-row converted-export manifest to docs/workbench/manifests/agent2-converted-export-manifest.csv with columns: schema_version, resource_id, source_sha256, original_path, family, export_kind, status (pass/refused/fail), output_count, output_bytes, output_sha256, verification_mode, reason, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms.',
             'If font glyph export or map/text/package family evidence is to count per row, emit a join table from each output or member to inventory resource_id and content_sha256; otherwise those rows stay not_measured in the per-row ledger.',
             'Preview and export refused rows must carry the exact reason string and status refused; skips and not-attempted rows must not be marked pass; sample runs must say scope=sample.'
         )
         Both = @(
             'Use the canonical inventory SHA-256 8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee and ResourceId + content_sha256 as the join key.',
             'Record code commit, exe SHA-256, workspace build and run id on every manifest; do not change the inventory schema.',
-            'Do not add synthetic tests, samples or family-level probes as per-row yes; per-row evidence needs one record per attempted ResourceId.'
+            'Do not add synthetic tests, samples or family-level probes as per-row yes; per-row evidence needs one record per attempted ResourceId. The ledger generator reads the fixed manifest paths first and fails on more than one matching candidate.'
         )
+    }
+}
+
+# ---------------------------------------------------------------- human-readable summary
+
+function Build-MarkdownSummary($S) {
+    $sb = New-Object System.Text.StringBuilder
+    function Add-Line([string]$Text) { [void]$sb.AppendLine($Text) }
+    Add-Line ('# Canonical Resource Coverage Ledger - ' + $S.BaselineDate)
+    Add-Line ''
+    Add-Line 'Generated by `ci/Build-DqixCoverageLedger.ps1` from the pinned canonical inventory and recorded per-row evidence. Do not edit this file by hand; rerun the generator.'
+    Add-Line ''
+    Add-Line '## Canonical outputs'
+    Add-Line ''
+    Add-Line '| File | Role |'
+    Add-Line '| --- | --- |'
+    Add-Line ('| `' + $S.Ledger.Path + '` | One row per inventory occurrence, duplicate occurrences independent; schema version ' + $S.Ledger.SchemaVersion + '; ' + $S.Ledger.RowCount + ' data rows; ' + $S.Ledger.Bytes + ' bytes; SHA-256 `' + $S.Ledger.SHA256 + '`. |')
+    Add-Line '| `docs/workbench/coverage-ledger-summary.json` | Machine-readable summary: definitions, denominators, counts, sources, expected manifests, timings and historical comparison. |'
+    Add-Line '| `docs/workbench/coverage-ledger-summary.md` | This human-readable summary. |'
+    Add-Line '| `docs/workbench/coverage-timings.csv` | Named `load.*` timing measurements with sources. |'
+    Add-Line '| `docs/workbench/manifests/README.md` | Expected Agent 1 raw-export and Agent 2 preview/converted-export manifest paths and columns. |'
+    Add-Line ''
+    Add-Line '## Denominators'
+    Add-Line ''
+    Add-Line ('- All inventory occurrences: **' + $S.Denominators.AllOccurrences + '**. This is inventory accounting, not fully supported assets.')
+    Add-Line ('- Non-gap occurrences: **' + $S.Denominators.NonGapOccurrences + '** (' + $S.Denominators.AllOccurrences + ' minus ' + $S.Denominators.GapOccurrences + ' `unreferenced` gap occurrences). Every non-gap percentage names this denominator.')
+    Add-Line ('- Unique content hashes: **' + $S.Denominators.UniqueContentHashesAll + '** all rows, **' + $S.Denominators.UniqueContentHashesNonGap + '** non-gap. Duplicate occurrences are not added to unique content hashes.')
+    Add-Line '- A capability with no per-row evidence for a case is `not_measured`; it is never `yes` or `pass`.'
+    Add-Line ''
+    Add-Line '## Coverage by directive field'
+    Add-Line ''
+    Add-Line '| Field | yes all / 104,031 | yes non-gap / 96,568 | % of all 104,031 | % of non-gap 96,568 | no non-gap | not_measured non-gap | not_applicable non-gap | not_verified non-gap | unique non-gap yes / 55,295 | % unique non-gap / 55,295 |'
+    Add-Line '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |'
+    foreach ($c in $S.Capabilities) {
+        Add-Line ('| `' + $c.Name + '` | ' + $c.YesAllRows + ' | ' + $c.YesNonGapRows + ' | ' + ('{0:F6}' -f $c.PercentYesOfAllRows) + '% | ' + ('{0:F6}' -f $c.PercentYesOfNonGapRows) + '% | ' + $c.NoNonGapRows + ' | ' + $c.NotMeasuredNonGapRows + ' | ' + $c.NotApplicableNonGapRows + ' | ' + $c.NotVerifiedNonGapRows + ' | ' + $c.UniqueContentHashesWithYesNonGap + ' | ' + ('{0:F6}' -f $c.PercentUniqueContentHashesWithYesNonGap) + '% |')
+    }
+    Add-Line ''
+    Add-Line '`preview_family_run` is supplementary family-level aggregate evidence (six full-family preview runs, 3,428 rows). It is not a per-row preview manifest and is not counted in `preview`. `raw_export_hash_match` is the hash-match subset of `raw_export`; `hash_verification` also includes workspace and receipt hash checks.'
+    Add-Line ''
+    Add-Line '## Definitions'
+    Add-Line ''
+    Add-Line '| Field | Definition | Measured rule |'
+    Add-Line '| --- | --- | --- |'
+    foreach ($c in $S.Capabilities) {
+        Add-Line ('| `' + $c.Name + '` | ' + ([string]$c.Definition).Replace('|', '/') + ' | ' + ([string]$c.MeasuredRule).Replace('|', '/') + ' |')
+    }
+    Add-Line ''
+    Add-Line '## Duplicate, gap and classification accounting'
+    Add-Line ''
+    Add-Line ('- Occurrences: ' + $S.DuplicateAccounting.OccurrencesTotal + '; non-gap: ' + $S.DuplicateAccounting.NonGapOccurrences + '; gap: ' + $S.DuplicateAccounting.GapOccurrences + '.')
+    Add-Line ('- Unique content hashes all rows: ' + $S.DuplicateAccounting.UniqueContentHashesAll + '; non-gap: ' + $S.DuplicateAccounting.UniqueContentHashesNonGap + '.')
+    Add-Line ('- Duplicate occurrences (`duplicate_of` non-empty): ' + $S.DuplicateAccounting.DuplicateOccurrences + '; duplicate groups: ' + $S.DuplicateAccounting.DuplicateGroups + '; occurrences in duplicate groups: ' + $S.DuplicateAccounting.OccurrencesInDuplicateGroups + '.')
+    Add-Line ('- Classification: identified ' + $S.ClassificationAccounting.Identified + '; probable ' + $S.ClassificationAccounting.Probable + '; unknown non-gap ' + $S.ClassificationAccounting.UnknownNonGap + '; gap ' + $S.ClassificationAccounting.Gap + '; total ' + $S.ClassificationAccounting.Total + '.')
+    Add-Line ''
+    Add-Line '## Route accounting'
+    Add-Line ''
+    Add-Line ('- Specialized viewer rows: ' + $S.RouteAccounting.SpecializedViewerAllRows + ' all rows, ' + $S.RouteAccounting.SpecializedViewerNonGapRows + ' non-gap (' + ('{0:F6}' -f $S.RouteAccounting.PercentSpecializedViewerOfNonGapRows) + '% of 96,568).')
+    Add-Line ('- Generic inspector rows: ' + $S.RouteAccounting.GenericInspectorAllRows + ' all rows, ' + $S.RouteAccounting.GenericInspectorNonGapRows + ' non-gap (' + ('{0:F6}' -f $S.RouteAccounting.PercentGenericInspectorOfNonGapRows) + '% of 96,568).')
+    Add-Line ('- Viewer targets together: ' + $S.RouteAccounting.ViewerTargetsAllRows + ' all rows, ' + $S.RouteAccounting.ViewerTargetsNonGapRows + ' non-gap.')
+    Add-Line ('- Named no-panel rows: ' + $S.RouteAccounting.NamedNoPanelAllRows + ' all rows, all unreferenced gaps; ' + $S.RouteAccounting.NamedNoPanelNonGapRows + ' non-gap.')
+    Add-Line ('- Distinct destination targets: ' + $S.RouteAccounting.DistinctSpecializedViewerTargets + ' specialized viewer + ' + $S.RouteAccounting.DistinctGenericInspectorTargets + ' Generic inspector = ' + $S.RouteAccounting.DistinctDestinationTargets + '.')
+    Add-Line ''
+    Add-Line '## Family summary'
+    Add-Line ''
+    Add-Line '| Family | Rows | Non-gap | Unique hashes non-gap | Viewer | Generic | No-panel | raw_export yes | hash_verification yes | converted_export yes | preview yes | failure yes |'
+    Add-Line '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |'
+    foreach ($f in $S.FamilySummary) {
+        Add-Line ('| ' + $f.Family + ' | ' + $f.Rows + ' | ' + $f.NonGapRows + ' | ' + $f.UniqueContentHashesNonGap + ' | ' + $f.RouteViewerRows + ' | ' + $f.RouteGenericInspectorRows + ' | ' + $f.RouteNoPanelRows + ' | ' + $f.YesNonGapRows['raw_export'] + ' | ' + $f.YesNonGapRows['hash_verification'] + ' | ' + $f.YesNonGapRows['converted_export'] + ' | ' + $f.YesNonGapRows['preview'] + ' | ' + $f.YesNonGapRows['failure'] + ' |')
+    }
+    Add-Line ''
+    Add-Line '## Evidence manifests and aggregate evidence'
+    Add-Line ''
+    Add-Line ('Agent 1 raw-export manifest: expected at `' + $S.ExpectedManifests.Agent1RawExport.ExpectedPath + '` (status: ' + $S.ExpectedManifests.Agent1RawExport.Status + ').')
+    Add-Line ('Agent 2 preview manifest: expected at `' + $S.ExpectedManifests.Agent2Preview.ExpectedPath + '` (status: ' + $S.ExpectedManifests.Agent2Preview.Status + ').')
+    Add-Line ('Agent 2 converted-export manifest: expected at `' + $S.ExpectedManifests.Agent2ConvertedExport.ExpectedPath + '` (status: ' + $S.ExpectedManifests.Agent2ConvertedExport.Status + ').')
+    Add-Line ''
+    Add-Line ('Agent 1 family aggregate recorded 104,031 rows read and SHA-256 matched in memory (' + $S.ExternalAggregateEvidence.Agent1RawAudit.ReadFailures + ' failures), 154/154 strata disk samples and 16,616,117 sample bytes. It has no per-occurrence rows and is not applied to the per-row ledger. Per-row disk evidence is the 154-row sample CSV plus the old-exe receipt.')
+    Add-Line ''
+    Add-Line '## Performance measurements (named metrics)'
+    Add-Line ''
+    Add-Line '| Metric | Value (ms) | Status | Measured | Source / note |'
+    Add-Line '| --- | ---: | --- | --- | --- |'
+    foreach ($m in $S.PerformanceMeasurements.Measures) {
+        $v = if ($null -eq $m.ValueMs) { '' } else { [string]$m.ValueMs }
+        Add-Line ('| `' + $m.Metric + '` | ' + $v + ' | ' + $m.Status + ' | ' + $m.MeasuredAt + ' | ' + ([string]$m.Note).Replace('|', '/') + ' (' + $m.Source + ') |')
+    }
+    Add-Line ''
+    Add-Line ('Old-exe All Files receipt load: WallMs ' + $S.PerformanceMeasurements.ReceiptLoad.WallMs + ', PageLoadMs ' + $S.PerformanceMeasurements.ReceiptLoad.PageLoadMs + ', UiTicks ' + $S.PerformanceMeasurements.ReceiptLoad.UiTicks + ', UiMaxGapMs ' + $S.PerformanceMeasurements.ReceiptLoad.UiMaxGapMs + '.')
+    Add-Line ''
+    Add-Line '## Historical comparison with the previous report (2026-12-17 schema 1)'
+    Add-Line ''
+    Add-Line '| Previous capability | yes all rows | yes non-gap rows | Current field or mapping | Current yes all | Current yes non-gap |'
+    Add-Line '| --- | ---: | ---: | --- | ---: | ---: |'
+    $capMap = @{}
+    foreach ($c in $S.Capabilities) { $capMap[$c.Name] = $c }
+    $prevRows = @(
+        @('inventory_accounted', 'discovery'),
+        @('source_bytes_resolved', 'source_bytes_resolved'),
+        @('source_hash_verified', 'hash_verification'),
+        @('route_assigned', 'routing'),
+        @('metadata_inspection', 'metadata'),
+        @('hex_inspection', 'hex_inspection'),
+        @('raw_export_succeeds', 'raw_export'),
+        @('raw_export_hash_match', 'raw_export_hash_match'),
+        @('specialized_preview_succeeds', 'preview + preview_family_run (method changed: per-row preview separated)'),
+        @('converted_export_succeeds', 'converted_export'),
+        @('named_refusal_present', 'failure'),
+        @('gui_verification_status', 'gui_verification')
+    )
+    foreach ($pr in $prevRows) {
+        $pname = $pr[0]; $cname = $pr[1]
+        $pv = $S.HistoricalComparison.PreviousReport.Capabilities[$pname]
+        $curAll = ''; $curNg = ''
+        if ($capMap.ContainsKey($cname)) { $curAll = [string]$capMap[$cname].YesAllRows; $curNg = [string]$capMap[$cname].YesNonGapRows }
+        Add-Line ('| `' + $pname + '` | ' + $pv.YesAll + ' | ' + $pv.YesNonGap + ' | ' + $cname + ' | ' + $curAll + ' | ' + $curNg + ' |')
+    }
+    Add-Line '| `viewer_opens` | 13 | 13 | no separate field in schema 2; per-row preview proof is in `preview` and viewer evidence is listed in HandoffRequired | | |'
+    Add-Line ''
+    Add-Line 'Changes in this report:'
+    Add-Line ''
+    foreach ($ch in $S.HistoricalComparison.ChangesInThisReport) { Add-Line ('- ' + $ch) }
+    Add-Line ''
+    Add-Line '## Limits and missing evidence'
+    Add-Line ''
+    foreach ($mi in $S.MissingEvidence) { Add-Line ('- `' + $mi.Capability + '` (' + $mi.Status + '): ' + $mi.Detail) }
+    Add-Line ''
+    Add-Line '## Sources'
+    Add-Line ''
+    Add-Line '| Source | Role | Rows | Joined | SHA-256 | Note |'
+    Add-Line '| --- | --- | ---: | ---: | --- | --- |'
+    foreach ($src in $S.Sources) {
+        $rowsVal = if ($null -eq $src.Rows) { '' } else { [string]$src.Rows }
+        $joinedVal = if ($null -eq $src.JoinedRows) { '' } else { [string]$src.JoinedRows }
+        Add-Line ('| `' + $src.Path + '` | ' + $src.Role + ' | ' + $rowsVal + ' | ' + $joinedVal + ' | `' + $src.SHA256 + '` | ' + ([string]$src.Note).Replace('|', '/') + ' |')
+    }
+    Add-Line ''
+    Add-Line '## Reproduce'
+    Add-Line ''
+    Add-Line '```powershell'
+    Add-Line 'powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Build-DqixCoverageLedger.ps1'
+    Add-Line 'powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\coverage\Verify-DqixCoverageLedger.ps1'
+    Add-Line '```'
+    Add-Line ''
+    Add-Line 'In CI the verifier runs without the external inventory, recomputes every count and percentage from the committed 104,031-row ledger CSV, and writes the CI coverage artifact directory.'
+    Add-Line ''
+    return $sb.ToString()
+}
+
+$markdownText = Build-MarkdownSummary $summaryObject
+$mdFolder = Split-Path -Parent ([IO.Path]::GetFullPath($SummaryMarkdownPath))
+if (!(Test-Path -LiteralPath $mdFolder)) { [void][IO.Directory]::CreateDirectory($mdFolder) }
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[IO.File]::WriteAllText($SummaryMarkdownPath, $markdownText, $utf8NoBom)
+$mdHash = Get-Sha256 $SummaryMarkdownPath
+$mdBytes = (Get-Item -LiteralPath $SummaryMarkdownPath).Length
+
+# Insert the Markdown summary block after Ledger so it is part of the JSON manifest.
+$finalSummary = [ordered]@{}
+foreach ($key in $summaryObject.Keys) {
+    $finalSummary[$key] = $summaryObject[$key]
+    if ($key -eq 'Ledger') {
+        $finalSummary['SummaryMarkdown'] = [ordered]@{
+            Path = $mdRel
+            Bytes = $mdBytes
+            SHA256 = $mdHash
+            Generator = 'ci/Build-DqixCoverageLedger.ps1'
+        }
     }
 }
 
 $summaryFolder = Split-Path -Parent ([IO.Path]::GetFullPath($SummaryPath))
 if (!(Test-Path -LiteralPath $summaryFolder)) { [void][IO.Directory]::CreateDirectory($summaryFolder) }
-$summaryJson = $summaryObject | ConvertTo-Json -Depth 12
-$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$summaryJson = $finalSummary | ConvertTo-Json -Depth 12
 [IO.File]::WriteAllText($SummaryPath, $summaryJson + "`r`n", $utf8NoBom)
 
+$elapsed = [int64]((Get-Date) - $script:StartedAt).TotalMilliseconds
 Write-Host ('PASS coverage ledger rows=' + $rowsWritten + ' non_gap=' + $nonGapWritten + ' ledger_bytes=' + $ledgerBytes + ' ledger_sha256=' + $ledgerHash)
+Write-Host ('PASS summary_json=' + $SummaryPath + ' summary_markdown=' + $SummaryMarkdownPath + ' markdown_sha256=' + $mdHash)
 Write-Host ('PASS duplicate accounting occurrences=' + $rowsWritten + ' unique_hashes=' + $allHashes.Count + ' duplicate_occurrences=' + ($rowsWritten - $allHashes.Count) + ' duplicate_groups=' + $duplicateGroups)
 Write-Host ('PASS route accounting specialized_viewer=' + $routeViewerAll + ' generic_inspector=' + $routeGenericAll + ' no_panel=' + $routeNoPanelAll + ' non_gap_specialized_viewer=' + $routeViewerNonGap + ' non_gap_generic_inspector=' + $routeGenericNonGap + ' non_gap_no_panel=' + $routeNoPanelNonGap + ' targets=' + $routeTargets.Count)
+Write-Host ('PASS classification identified=' + $classificationIdentified + ' probable=' + $classificationProbable + ' unknown_nongap=' + $classificationUnknown + ' gap=' + $classificationGap)
 foreach ($cap in $capabilities) {
     Write-Host ('CAP ' + $cap.Name + ' yes_nongap=' + $cap.YesNonGapRows + ' / ' + $script:ExpectedNonGap + ' = ' + $cap.PercentYesOfNonGapRows + '% (all rows ' + $cap.YesAllRows + ' / ' + $script:ExpectedRows + ' = ' + $cap.PercentYesOfAllRows + '%)')
 }
+Write-Host ('PASS coverage ledger build elapsed_ms=' + $elapsed)
