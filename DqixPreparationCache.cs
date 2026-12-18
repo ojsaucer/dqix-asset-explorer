@@ -16,8 +16,10 @@ using System.Threading;
 // SHA-256, independent decoder and processor versions, dependencies and artifact
 // hashes. A run reprocesses only resources whose content, decoder version,
 // processor version, dependency state or artifact bytes changed. Unchanged records
-// are kept as they are. New objects are written before the manifest is replaced in
-// one atomic step, so an interrupted run leaves the previous committed state.
+// are kept as they are. New objects are written before the index and manifest are
+// replaced, index first and manifest last. The index stores the SHA-256 of the
+// manifest it was built from, so an interrupted run never leaves a trusted index
+// that disagrees with the manifest: the next load rejects it and rebuilds it.
 
 public class DqixPreparationStageReceipt
 {
@@ -389,6 +391,7 @@ public sealed class DqixResourceRunResult
 
 public sealed class DqixResourceIndex
 {
+    public string ManifestSHA256 = "";
     public int Count = 0;
     public SortedDictionary<string, int> Kinds = new SortedDictionary<string, int>(StringComparer.Ordinal);
     public SortedDictionary<string, List<string>> Content = new SortedDictionary<string, List<string>>(StringComparer.Ordinal);
@@ -633,7 +636,9 @@ public sealed class DqixResourceStore
 
             string manifestText = SerializeManifest(newRecords);
             string manifestPath = Path.Combine(root, ManifestFileName);
-            AtomicWriteText(manifestPath, manifestText);
+            string indexPath = Path.Combine(root, IndexFileName);
+            // The index records the hash of the manifest it was built from. The old index is checked
+            // against the manifest still on disk before either file is replaced.
             string oldIndexProblem;
             DqixResourceIndex oldIndex = LoadIndex(out oldIndexProblem);
             DqixResourceIndex index;
@@ -641,9 +646,13 @@ public sealed class DqixResourceStore
                 index = BuildIndex(newRecords);
             else
                 index = UpdateIndex(oldIndex, oldRecords, plan.Remove, processedRecords, newRecords);
+            index.ManifestSHA256 = HashText(manifestText);
             string indexText = SerializeIndex(index);
-            string indexPath = Path.Combine(root, IndexFileName);
+            // Write the index first and the manifest last. The manifest is the single commit point.
+            // If the process stops between these two writes, the index hash does not match the
+            // manifest on disk, so the next load rejects the index and rebuilds it.
             AtomicWriteText(indexPath, indexText);
+            AtomicWriteText(manifestPath, manifestText);
 
             result.Reused.AddRange(plan.Reuse);
             result.Removed.AddRange(plan.Remove);
@@ -713,12 +722,26 @@ public sealed class DqixResourceStore
             if (DqixResourceJson.Long(root, "SchemaVersion") != SchemaVersion) throw new FormatException("Unsupported resource index schema.");
             if (DqixResourceJson.Text(root, "Kind") != "dqix-resource-index") throw new FormatException("Not a resource index.");
             DqixResourceIndex index = new DqixResourceIndex();
+            index.ManifestSHA256 = DqixResourceJson.Text(root, "ManifestSHA256");
             index.Count = (int)DqixResourceJson.Long(root, "Count");
             ReadIntMap(root, "Kinds", index.Kinds);
             ReadListMap(root, "Content", index.Content);
             ReadListMap(root, "Dependencies", index.Dependencies);
             ReadListMap(root, "Dependents", index.Dependents);
             ReadListMap(root, "Artifacts", index.Artifacts);
+            string manifestPath = Path.Combine(Root, ManifestFileName);
+            if (!File.Exists(manifestPath))
+            {
+                problem = "Resource index has no manifest on disk.";
+                return null;
+            }
+            string manifestHash = HashFile(manifestPath);
+            if (index.ManifestSHA256.Length != 64 ||
+                !string.Equals(index.ManifestSHA256, manifestHash, StringComparison.OrdinalIgnoreCase))
+            {
+                problem = "Resource index does not match the manifest on disk.";
+                return null;
+            }
             return index;
         }
         catch (Exception error)
@@ -1014,6 +1037,7 @@ public sealed class DqixResourceStore
     {
         StringBuilder sb = new StringBuilder();
         sb.Append("{\n  \"SchemaVersion\": 1,\n  \"Kind\": \"dqix-resource-index\",\n");
+        sb.Append("  \"ManifestSHA256\": ").Append(DqixResourceJson.Quote(index.ManifestSHA256)).Append(",\n");
         sb.Append("  \"Count\": ").Append(index.Count.ToString(CultureInfo.InvariantCulture)).Append(",\n");
         sb.Append("  \"Kinds\": "); AppendIntMap(sb, index.Kinds); sb.Append(",\n");
         sb.Append("  \"Content\": "); AppendListMap(sb, index.Content); sb.Append(",\n");
