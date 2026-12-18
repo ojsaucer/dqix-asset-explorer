@@ -6,8 +6,8 @@ identified in Agent 1's audit (`docs/workbench/preparation-cache-audit-2026-12-1
 
 ## Scope and constraints kept
 
-- Branch: `work/agent2-incremental`, based on `gitlab-dqix/release/v1.0-integration` at
-  `2fda87e3fd6de895650cb346d5c6b6cee5cf3426`.
+- Branch: `work/agent2-index-consistency`, based on `gitlab-dqix/release/v1.0-integration` at
+  `7172809e6df5078df7d4514299e856f581670c50`. The original incremental engine was merged as `1d0d8c4`.
 - No executable was built. No ROM preparation was run. The prepared workspace
   `C:/Users/johnn/Desktop/dqix modding/DQIX_DATA/a5bbe96f69256d97` was read only.
 - No new release-allowlisted file was added. The work stays in `DqixPreparationCache.cs` and
@@ -26,7 +26,7 @@ identified in Agent 1's audit (`docs/workbench/preparation-cache-audit-2026-12-1
 | `DqixPreparationCache.cs` | Fixed the standalone receipt cache model and added the resource-level incremental engine (`DqixResourceStore`, `DqixResourceDescriptor`, `DqixResourceRecord`, `DqixResourcePlan`, `DqixResourceIndex`, `DqixIncrementalResourceIdentity`, strict JSON reader/writer). |
 | `DqixPreparationCache.ps1` | Added `New-DqixResourceStore`, `New-DqixResourceDescriptor`, `Get-DqixResourcePlan`, `Invoke-DqixIncrementalResourcePreparation`, `Get-DqixResourceDecoderVersions`, `Get-DqixResourceProcessorVersions`; updated `Test-DqixPreparationReceipt`. |
 | `Test-DqixPreparationCache.ps1` | Added coverage for current-context rejection, sidecar hash corruption, `CreatedAt` round-trip and `ResultHash` output verification (29 checks). |
-| `Test-DqixResourceIncremental.ps1` | New ROM-free regression suite (113 checks). Registered in `tests/registry.json` and added to `Test-DqixPublicReadiness.ps1` gate list. |
+| `Test-DqixResourceIncremental.ps1` | New ROM-free regression suite (135 checks), including interrupted index/manifest writes. Registered in `tests/registry.json` and added to `Test-DqixPublicReadiness.ps1` gate list. |
 | `tests/workbench/Measure-DqixResourceIncremental.ps1` | Benchmark driver for before/after processing measurements. |
 | `docs/workbench/incremental-resource-processing-2026-12-18/benchmark.json` | Measured benchmark output. |
 
@@ -60,9 +60,9 @@ A resource record has:
 The store keeps two deterministic files with no timestamps:
 
 - `resource-manifest.json` (`Kind: dqix-resource-manifest`, `SchemaVersion: 1`): records sorted by identity.
-- `resource-index.json` (`Kind: dqix-resource-index`, `SchemaVersion: 1`): `Count`, `Kinds`,
-  `Content` (content hash to identities, so duplicates are visible), `Dependencies`, `Dependents`
-  (reverse edges) and `Artifacts` (artifact hash to identities).
+- `resource-index.json` (`Kind: dqix-resource-index`, `SchemaVersion: 1`): `ManifestSHA256` (hash of the
+  manifest it was built from), `Count`, `Kinds`, `Content` (content hash to identities, so duplicates are
+  visible), `Dependencies`, `Dependents` (reverse edges) and `Artifacts` (artifact hash to identities).
 
 ### Invalidation rules
 
@@ -90,6 +90,10 @@ equal to a clean full build in the tests.
 - New artifacts are written to a staging folder, hashed, and moved into the content-addressed `objects/`
   folder before the manifest is replaced.
 - `resource-manifest.json` and `resource-index.json` are written with temp-file, flush and one-step replace.
+  The index is written first and the manifest last; the manifest is the single commit point. The index records
+  `ManifestSHA256`. A crash between the two writes leaves the index hash unequal to the manifest on disk with
+  either write order, so the next `LoadIndex` rejects the index and the next `Apply` rebuilds it, even when the
+  record count did not change. A legacy index without the hash field is also rejected and rebuilt.
   An exception from the processor deletes the staging folder and leaves the previous manifest and index bytes
   unchanged.
 - A leftover `.staging-*` folder from an interrupted process is removed on the next run.
@@ -114,12 +118,12 @@ All run with `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File <scri
 | Suite | Result |
 |---|---|
 | `Test-DqixPreparationCache.ps1` | PASS, 29 checks |
-| `Test-DqixResourceIncremental.ps1` | PASS, 113 checks (13 s) |
+| `Test-DqixResourceIncremental.ps1` | PASS, 135 checks |
 | `Test-DqixPreparationIncremental.ps1` | PASS, 450 checks |
 | `Test-DqixRelocationSimulation.ps1` | PASS, 26 checks |
 | `Test-DqixPreparationContracts.ps1` | PASS, 24 checks |
 | `CompileAll2.ps1` (all root helpers compiled together) | PASS, `compile ok` |
-| `Test-DqixTestRegistry.ps1` | PASS, 3,080 checks (271 scripts, 13 drivers, 140 gate suites, 5 unverified) |
+| `Test-DqixTestRegistry.ps1` | PASS, 3,086 checks (272 scripts, 13 drivers, 140 gate suites, 5 unverified) |
 
 The new suite covers: full run, no change, one texture change, duplicate content / duplicate resource
 identity, nested archive member identities, `sheet` preview dependent on a texture, texture decoder change,
@@ -129,7 +133,9 @@ interrupted run keeping the previous manifest and index, stale staging cleanup, 
 viewer-only edit leaving versions unchanged, texture decoder edit changing only the texture decoder version,
 texture processor edit changing only the texture processor version, fail-closed validation (duplicate identity,
 missing version, self-dependency, invalid hash, escaping artifact path, unknown status, refused resource with
-artifacts), corrupt manifest rebuild and concurrent-run refusal.
+artifacts), corrupt manifest rebuild, crash between index and manifest writes (stale index next to a newer
+manifest with the same record count, index ahead of the manifest, legacy index without a manifest hash) with
+index rebuilt identical to a clean full run, and concurrent-run refusal.
 
 ## Benchmarks
 
@@ -211,3 +217,9 @@ migration system. The interface offered is:
   and reuses the committed result on later runs; the test covers both the first removal and a stable rerun.
 - `DqixPreparationCache.IsValidReceipt` accepted a changed context, `IsCorrupt` compared no hash, and
   `ReadReceipt` used substring checks; all three are corrected and tested.
+- Master review found that a crash between the manifest write and the index write could leave a stale index
+  when the record count did not change, because the index was only rebuilt on a count mismatch or manifest
+  error. Fixed by writing the index first, making the manifest the commit point, and storing
+  `ManifestSHA256` in the index. `LoadIndex` rejects an index that does not match the manifest on disk, and
+  `Apply` rebuilds it. The new crash test covers both write orders and the legacy index, and compares the
+  rebuilt manifest and index bytes with a clean full store.

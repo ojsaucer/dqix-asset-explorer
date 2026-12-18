@@ -357,8 +357,13 @@ directories, which stays an explicit human decision.
   a strict JSON parser and rejects a mismatched `CacheKey`, and `OutputPath`
   verification checks `ResultHash`.
 - ROM-free tests: `Test-DqixPreparationCache.ps1` (29 checks) and
-  `Test-DqixResourceIncremental.ps1` (113 checks, added to the gate).
+  `Test-DqixResourceIncremental.ps1` (135 checks, added to the gate).
   Benchmark driver: `tests/workbench/Measure-DqixResourceIncremental.ps1`.
+- `resource-index.json` records the hash of the manifest it was built from
+  (`ManifestSHA256`). The index is written before the manifest, which is the
+  commit point. An index that does not match the manifest on disk is rejected
+  on load and rebuilt on the next apply, so an interrupted write cannot leave a
+  trusted stale index.
 - Evidence, benchmark table and the Agent 3 interface are in
   [incremental-resource-processing-2026-12-18.md](incremental-resource-processing-2026-12-18.md).
 
