@@ -292,7 +292,8 @@ Stage 'recovery' 'TEXTURE_WRAPPED' {
             [IO.File]::WriteAllBytes($path, $Bytes)
             $records.Add([pscustomobject]@{
                 Key = 'WRAPPED:' + [DqixAssetContainers]::Hash([Text.Encoding]::UTF8.GetBytes($Source))
-                Source = $Source; Path = $Root.Path; Decoded = $path; Parent = $Context
+                Source = $Source; Path = (ConvertTo-DqixBuildRelativePath $data $Root.Path)
+                Decoded = (ConvertTo-DqixBuildRelativePath $data $path); Parent = $Context
                 Status = 'recovered-nitro'; Canonical = ''; Context = $Context; IsNitro = $true
                 WrapperChain = $Chain; RootOriginalId = 'TEXTURE_EXPORT:' + $Root.Id
                 DecodedSHA256 = [DqixAssetContainers]::Hash($Bytes)
@@ -316,7 +317,8 @@ Stage 'recovery' 'TEXTURE_WRAPPED' {
         if ($row.Status -ne 'unresolved') { continue }
         # Every unresolved row is examined, not one archive: the manifest must cover the whole ROM, and
         # the byte test below is what decides whether a row is a wrapper at all.
-        $bytes = [IO.File]::ReadAllBytes($row.Path)
+        $rowPath = Resolve-DqixBuildPath $data $row.Path
+        $bytes = [IO.File]::ReadAllBytes($rowPath)
         # A sprite header can overlap the LZ10 header, so validate the whole SPR before ruling it out.
         $validSprite = $false
         if ($bytes.Length -ge 4 -and $bytes[0] -eq 16 -and $bytes[1] -eq 0 -and $bytes[2] -in @(3,4) -and $bytes[3] -eq 0) {
@@ -325,9 +327,9 @@ Stage 'recovery' 'TEXTURE_WRAPPED' {
         if ($bytes.Length -ge 4 -and $bytes[0] -eq 16 -and !$validSprite) {
             # One wrapper that does not decode is a review item, not the end of the whole stage.
             $examined++
-            try { Find-WrappedNitro $bytes $row $row.Source '' ('TEXTURE_EXPORT:' + $row.Parent) 0 }
+            try { Find-WrappedNitro $bytes ([pscustomobject]@{ Id = $row.Id; Path = $rowPath }) $row.Source '' ('TEXTURE_EXPORT:' + $row.Parent) 0 }
             catch {
-                $reviews.Add([pscustomobject]@{ Source = $row.Source; SourcePath = $row.Path
+                $reviews.Add([pscustomobject]@{ Source = $row.Source; SourcePath = (ConvertTo-DqixBuildRelativePath $data $rowPath)
                     OriginalId = 'TEXTURE_EXPORT:' + $row.Id; Reason = 'Wrapper recovery failed: ' + $_.Exception.Message })
             }
         }
@@ -360,6 +362,7 @@ Stage 'library' 'TEXTURE_LIBRARY' {
     Write-Host ('Model occurrence rows: ' + $modelRows.Count)
 }
 Stage 'checkpoint' 'checkpoint' { & "$PSScriptRoot\New-DqixRomCheckpoint.ps1" -ManifestDirectory (Join-Path $data 'TEXTURE_LIBRARY') -OutputDirectory (Join-Path $data 'checkpoint') -SourceRoot $data -RomSHA256 $identity.SHA256 -IncludeResourcePackages -CancellationToken $CancellationToken }
+Stage 'inventory' 'UNIVERSAL_INVENTORY' { & "$PSScriptRoot\Export-DqixUniversalInventory.ps1" -RomPath $RomPath -Workspace $data -OutputDirectory (Join-Path $data 'UNIVERSAL_INVENTORY') -CancellationToken $CancellationToken }
 Progress 'Validating the actual launcher in a fresh process'
 $checkpoint = Join-Path $data 'checkpoint\viewer-checkpoint.json'
 $start = [Diagnostics.ProcessStartInfo]::new()

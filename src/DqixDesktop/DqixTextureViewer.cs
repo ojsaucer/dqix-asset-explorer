@@ -259,7 +259,20 @@ public sealed class DqixViewerLibrary
     public string FullPath(string path)
     {
         if (String.IsNullOrEmpty(path)) throw new InvalidDataException("Manifest path is empty.");
-        return System.IO.Path.GetFullPath(System.IO.Path.IsPathRooted(path) ? path : System.IO.Path.Combine(ManifestDirectory, path));
+        string build = System.IO.Path.GetDirectoryName(ManifestDirectory.TrimEnd('\\', '/'));
+        if (System.IO.Path.IsPathRooted(path))
+        {
+            string mapped = String.IsNullOrEmpty(build) ? path : Dqix.Preparation.PreparationPaths.Resolve(build, path);
+            return System.IO.Path.GetFullPath(mapped);
+        }
+        // A library path (textures/..., thumbnails/...) is relative to the manifest folder; a
+        // candidate path written by preparation is relative to the build folder that holds it.
+        if (!String.IsNullOrEmpty(build))
+        {
+            string underBuild = System.IO.Path.GetFullPath(System.IO.Path.Combine(build, path.Replace('/', '\\')));
+            if (System.IO.File.Exists(underBuild) || System.IO.Directory.Exists(underBuild)) return underBuild;
+        }
+        return System.IO.Path.GetFullPath(System.IO.Path.Combine(ManifestDirectory, path.Replace('/', '\\')));
     }
 
     // Canonical review documents are the association join for inventory rows that are not admitted
@@ -9414,10 +9427,12 @@ public sealed class DqixTextureViewer : Form
             if (String.IsNullOrEmpty(path)) continue;
             string fullPath;
             try { fullPath = library.FullPath(path); } catch (Exception) { fullPath = path; }
+            string sourcePath = DqixViewerLibrary.Field(occurrence, "SourcePath");
+            if (!String.IsNullOrEmpty(sourcePath)) { try { sourcePath = library.FullPath(sourcePath); } catch (Exception) { } }
             DqixTexturePalette palette = DqixTexturePaletteReader.Read(fullPath,
                 DqixViewerLibrary.Field(occurrence, "Palette"), DqixViewerLibrary.Field(occurrence, "PaletteSource"),
                 DqixViewerLibrary.Field(occurrence, "Kind"), DqixViewerLibrary.Field(occurrence, "Layout"),
-                DqixViewerLibrary.Field(occurrence, "Bindings"), DqixViewerLibrary.Field(occurrence, "SourcePath"), item.Name);
+                DqixViewerLibrary.Field(occurrence, "Bindings"), sourcePath, item.Name);
             if (palette.Available) return palette;
             if (firstUnavailable == null) firstUnavailable = palette;
         }

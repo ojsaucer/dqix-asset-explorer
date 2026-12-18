@@ -89,4 +89,24 @@ try{
     Reject {ResourceChild 'synthetic-resource-cancel' '-Command "Start-Sleep -Seconds 30"'} 'cancel'
     Assert ($clock.Elapsed.TotalSeconds -lt 10) 'Resource child did not stop promptly after cancellation.'
 }finally{$cancel.Dispose();$CancellationToken=[Threading.CancellationToken]::None}
+Write-Host 'step: relative preparation paths and old absolute read fallback'
+. "$PSScriptRoot\DqixPreparationStages.ps1"
+$pathRoot=Join-Path $run 'new\b-new';$oldBuild='C:\oldspot\b-old'
+$oldTexture=$oldBuild+'\TEXTURE_2D\png\a.png'
+Assert ((ConvertTo-DqixBuildRelativePath $pathRoot $oldTexture) -ceq 'TEXTURE_2D\png\a.png') 'Old absolute stage path did not convert to a build-relative path.'
+Assert ((Resolve-DqixBuildPath $pathRoot $oldTexture) -ceq (Join-Path $pathRoot 'TEXTURE_2D\png\a.png')) 'Old absolute stage path did not map to the active build.'
+Assert ((Resolve-DqixBuildPath $pathRoot 'TEXTURE_2D/png/a.png') -ceq (Join-Path $pathRoot 'TEXTURE_2D\png\a.png')) 'Relative stage path did not resolve against the active build.'
+$outsidePath='C:\elsewhere\input.bin'
+Assert ((ConvertTo-DqixBuildRelativePath $pathRoot $outsidePath) -ceq $outsidePath) 'A path outside any build was rewritten.'
+Assert ((Resolve-DqixBuildPath $pathRoot $outsidePath) -ceq $outsidePath) 'A path outside any build was rebound.'
+if (!('Dqix.Preparation.PreparationPaths' -as [type])) {
+    Add-Type -Path (Join-Path $PSScriptRoot 'src\DqixDesktop\Preparation\PreparationPaths.cs')
+}
+$cRoot=Join-Path $run 'csharp\b-new'
+Assert ([Dqix.Preparation.PreparationPaths]::Relative($cRoot,$oldTexture) -ceq 'TEXTURE_2D\png\a.png') 'C# Relative did not move an old build path to a relative path.'
+Assert ([Dqix.Preparation.PreparationPaths]::Resolve($cRoot,$oldTexture) -ceq (Join-Path $cRoot 'TEXTURE_2D\png\a.png')) 'C# Resolve did not map an old absolute path to the active build.'
+Assert ([Dqix.Preparation.PreparationPaths]::Resolve($cRoot,'TEXTURE_2D\png\a.png') -ceq (Join-Path $cRoot 'TEXTURE_2D\png\a.png')) 'C# Resolve did not resolve a relative path against the build.'
+Assert ([Dqix.Preparation.PreparationPaths]::Relative($cRoot,(Join-Path $cRoot 'UNPACKED\data\x.bin')) -ceq 'UNPACKED\data\x.bin') 'C# Relative changed an active-build path differently.'
+Assert ([Dqix.Preparation.PreparationPaths]::Resolve($cRoot,$outsidePath) -ceq $outsidePath) 'C# Resolve rebound a path outside any build.'
+Assert ([Dqix.Preparation.PreparationPaths]::SanitizeText($cRoot,($cRoot+'\TEXTURE_2D\png\a.png failed')) -ceq 'TEXTURE_2D\png\a.png failed') 'C# SanitizeText left the build root in a log line.'
 Write-Output "PASS: $checks preparation stage/context contracts. Synthetic fixtures retained: $run"

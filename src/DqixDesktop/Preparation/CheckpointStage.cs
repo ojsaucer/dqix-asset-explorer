@@ -158,8 +158,8 @@ namespace Dqix.Preparation
             checkpoint.Add(Pair("CoverageAudited", false));
             checkpoint.Add(Pair("FullyExported", false));
             checkpoint.Add(Pair("PublicationPerformed", false));
-            checkpoint.Add(Pair("ManifestDirectory", manifests));
-            checkpoint.Add(Pair("DataWorkspace", source));
+            checkpoint.Add(Pair("ManifestDirectory", PreparationPaths.Relative(data, manifests)));
+            checkpoint.Add(Pair("DataWorkspace", PreparationPaths.Relative(data, source)));
             checkpoint.Add(Pair("RomSHA256", romSha256));
             checkpoint.Add(Pair("CanonicalAssets", integrity.Assets));
             checkpoint.Add(Pair("Occurrences", integrity.Occurrences));
@@ -392,7 +392,7 @@ namespace Dqix.Preparation
         static string NativePath(string source, string path)
         {
             if (String.IsNullOrEmpty(path)) throw new InvalidDataException("Missing native input: ");
-            string full = DqixPreparationFiles.LocalPath(path);
+            string full = PreparationPaths.Resolve(source, path);
             if (!Inside(full, source)) throw new InvalidDataException("Native input escapes source root.");
             if (!File.Exists(full)) throw new InvalidDataException("Missing native input: " + full);
             return full;
@@ -442,7 +442,7 @@ namespace Dqix.Preparation
                     string pathRoot = Path.GetPathRoot(mapPath);
                     if (!SafeRelativePath(mapPath.Substring(pathRoot.Length)))
                         throw new InvalidDataException("Legacy OBG SourcePath contains unsafe path segments.");
-                    path = DqixPreparationFiles.LocalPath(mapPath);
+                    path = PreparationPaths.Resolve(source, mapPath);
                     if (!Inside(path, source)) throw new InvalidDataException("Legacy absolute OBG source escapes the prepared data workspace.");
                     ManagedRelativePath(path, source, "Legacy OBG SourcePath");
                 }

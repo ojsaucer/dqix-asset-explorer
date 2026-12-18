@@ -55,10 +55,14 @@ $script:DqixLegacySources = [ordered]@{
 
 function Get-DqixLegacyStageSources {
     param([Parameter(Mandatory = $true)][string]$Stage)
-    # A stage with no retired sources must return an empty list. Indexing a missing key returns $null,
-    # and @($null) is one blank name, which then fails the release classification.
+    # Stage scripts are live inputs declared by dqix-preparation-stages.json and hashed there. Only a
+    # script that is no longer present keeps the fixed retired value.
     if (!$script:DqixLegacySources.stages.Contains($Stage)) { return @() }
-    return @($script:DqixLegacySources.stages[$Stage])
+    $missing = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($name in @($script:DqixLegacySources.stages[$Stage])) {
+        if (!(Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf)) { $missing.Add($name) }
+    }
+    return $missing.ToArray()
 }
 
 function Get-DqixLegacySourceNames {
@@ -76,87 +80,32 @@ function Get-DqixLegacySourceNames {
 }
 
 function Get-DqixPreparationRegistry {
-    # Shared by every stage: this registry declares each stage's invocation. The retired scripts are
-    # declared in $script:DqixLegacySources instead, so removing one from the release does not change
-    # any stage key.
-    $declared = @()
+    # One authoritative table shared with the C# pipeline: dqix-preparation-stages.json. Same
+    # names, order, folders, files, bodies, scripts and tools in both implementations.
+    $tablePath = Join-Path $PSScriptRoot 'dqix-preparation-stages.json'
+    if (!(Test-Path -LiteralPath $tablePath -PathType Leaf)) { throw "Shared preparation stage table is missing: $tablePath" }
+    $table = Get-Content -LiteralPath $tablePath -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($table.SchemaVersion -ne 1) { throw 'Unsupported shared preparation stage table schema.' }
     $stages = [ordered]@{}
-    $stages['extraction'] = [pscustomobject]@{
-        Directory = 'UNPACKED'
-        Upstream  = @()
-        Files     = @($declared + @('DqixRomImport.cs'))
+    foreach ($row in @($table.Stages)) {
+        $name = [string]$row.Name
+        if ([string]::IsNullOrWhiteSpace($name) -or [string]::IsNullOrWhiteSpace([string]$row.Directory)) {
+            throw 'Shared preparation stage table has an unnamed stage.'
+        }
+        if ($stages.Contains($name)) { throw "Shared preparation stage table repeats stage: $name" }
+        $stages[$name] = [pscustomobject]@{
+            Directory = [string]$row.Directory
+            Upstream  = @($row.Upstream | ForEach-Object { [string]$_ })
+            Files     = @($row.Files | ForEach-Object { [string]$_ })
+            Bodies    = @($row.Bodies | ForEach-Object { [string]$_ })
+            Scripts   = @($row.Scripts | ForEach-Object { [string]$_ })
+            Tools     = @($row.Tools | ForEach-Object { [string]$_ })
+        }
     }
-    $stages['fonts'] = [pscustomobject]@{
-        Directory = 'FONT_MASK_LIBRARY'
-        Upstream  = @('extraction')
-        Files     = @($declared + @('DqixFontMaskExtractor.cs', 'DqixFonts.cs'))
-    }
-    $stages['symbols'] = [pscustomobject]@{
-        Directory = 'SYMBOL_LIBRARY_ROM'
-        Upstream  = @('extraction')
-        Files     = @($declared + @('DqixRomSymbolExtractor.cs', 'DqixSymbols.cs', 'DqixGraphics.cs',
-            'DqixAssetContainers.cs', 'DqixGpcVerifier.cs', 'DqixNarc.cs', 'DqixGp2Extractor.cs',
-            'DqixLzDecompressor.cs', 'DqixArchiveExtraction.cs'))
-    }
-    $stages['textures'] = [pscustomobject]@{
-        Directory = 'TEXTURE_EXPORT'
-        Upstream  = @('extraction')
-        Files     = @($declared + @('DqixRomImport.cs', 'DqixArchiveExtraction.cs',
-            'DqixAssetContainers.cs', 'DqixGpcVerifier.cs', 'DqixNarc.cs', 'DqixGp2Extractor.cs', 'DqixLzDecompressor.cs'))
-    }
-    $stages['2d'] = [pscustomobject]@{
-        Directory = 'TEXTURE_2D'
-        Upstream  = @('textures')
-        Files     = @($declared + @('DqixGraphics.cs'))
-    }
-    $stages['maps'] = [pscustomobject]@{
-        Directory = 'TEXTURE_MAPS'
-        Upstream  = @('2d')
-        Files     = @($declared + @())
-    }
-    # A prepared workspace needs the wrapper recovery manifest: it is what tells the metadata stage
-    # which stored members are models. Without it the workspace holds zero .nsbmd occurrence rows and
-    # the Models page lists nothing. The stage runs shipped code only, so no script must be published.
-    $stages['recovery'] = [pscustomobject]@{
-        Directory = 'TEXTURE_WRAPPED'
-        Upstream  = @('extraction')
-        Files     = @($declared + @('DqixAssetContainers.cs', 'DqixGraphics.cs', 'DqixNarc.cs'))
-    }
-    $stages['candidates'] = [pscustomobject]@{
-        Directory = 'TEXTURE_CANDIDATES'
-        Upstream  = @('2d')
-        Files     = @($declared + @('DqixGraphics.cs', 'DqixTextureEvidence.cs',
-            'dqix-sprite-layout-evidence.json'))
-    }
-    $stages['context'] = [pscustomobject]@{
-        Directory = 'TEXTURE_CONTEXT'
-        Upstream  = @('candidates')
-        Files     = @($declared + @('dqix-context-rules.json', 'dqix-language-evidence.json'))
-    }
-    $stages['metadata'] = [pscustomobject]@{
-        Directory = 'TEXTURE_METADATA'
-        Upstream  = @('textures', '2d', 'context', 'recovery')
-        Files     = @($declared + @('DqixAssetContainers.cs', 'DqixGraphics.cs', 'DqixTextureEvidence.cs',
-            'DqixRawMaterialContext.cs', 'dqix-asset-links.json'))
-    }
-    $stages['library'] = [pscustomobject]@{
-        Directory = 'TEXTURE_LIBRARY'
-        Upstream  = @('metadata', 'maps')
-        Files     = @($declared + @('DqixTextureCatalog.cs', 'dqix-language-evidence.json',
-            'dqix-sprite-layout-evidence.json'))
-    }
-    $stages['checkpoint'] = [pscustomobject]@{
-        Directory = 'checkpoint'
-        Upstream  = @('library', 'fonts', 'symbols')
-        Files     = @($declared + @('DqixGraphics.cs', 'DqixTextureCatalog.cs',
-            'DqixPreparationFiles.cs'))
-    }
-    $stages['inventory'] = [pscustomobject]@{
-        Directory = 'UNIVERSAL_INVENTORY'
-        Upstream  = @('extraction')
-        Files     = @($declared + @('DqixUniversalInventory.cs', 'DqixCensusRules.cs', 'DqixRomImport.cs',
-            'DqixLzDecompressor.cs', 'DqixNarc.cs', 'DqixGpcVerifier.cs', 'DqixGraphics.cs',
-            'DqixAssetContainers.cs', 'DqixGp2Extractor.cs'))
+    foreach ($stage in $stages.Keys) {
+        foreach ($upstream in @($stages[$stage].Upstream)) {
+            if (!$stages.Contains($upstream)) { throw "Shared preparation stage $stage names a missing upstream stage: $upstream" }
+        }
     }
     return $stages
 }
@@ -213,11 +162,21 @@ function Get-DqixPreparationHashes {
         return $cached.Value[$rootPath]
     }
     $spec = Get-DqixPreparationSpec -Root $rootPath
+    $registry = Get-DqixPreparationRegistry
+    # Hash only the inputs a stage actually depends on: declared files, C# bodies, stage scripts and
+    # pinned tools. Application-only release files no longer make the build path rehash everything.
+    $needed = New-Object 'System.Collections.Generic.List[string]'
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach ($stage in $registry.Keys) {
+        foreach ($name in @(@($registry[$stage].Files) + @($registry[$stage].Bodies) + @($registry[$stage].Scripts) + @($registry[$stage].Tools))) {
+            if (![string]::IsNullOrWhiteSpace([string]$name) -and $seen.Add([string]$name)) { $needed.Add([string]$name) }
+        }
+    }
+    if (![string]::IsNullOrWhiteSpace($spec.ToolPath) -and $seen.Add($spec.ToolPath)) { $needed.Add($spec.ToolPath) }
     $hashes = [ordered]@{}
-    foreach ($relative in @(@($spec.Files) + @($spec.ToolPath))) {
-        if ($hashes.Contains($relative)) { continue }
-        $path = Join-Path $rootPath $relative
-        if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Release allowlisted file is missing: $relative" }
+    foreach ($relative in $needed.ToArray()) {
+        $path = Join-Path $rootPath ($relative -replace '/', '\')
+        if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Preparation stage input is missing: $relative" }
         $hashes[$relative] = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
     }
     if ($null -eq $cached) { $script:DqixPreparationHashMap = @{} } elseif ($null -eq $cached.Value) { $script:DqixPreparationHashMap = @{} }
@@ -246,6 +205,39 @@ function Get-DqixPreparationBuildName {
     $name = 'b-' + (ConvertTo-DqixPreparationCanonicalHash ("dqix-build-1`n" + $RomSHA256)).Substring(0, 12)
     if ($Force) { $name += '-' + [guid]::NewGuid().ToString('N').Substring(0, 8) }
     return $name
+}
+
+# Shared path rule for stage outputs: new files record paths relative to the build folder, and
+# readers accept relative paths, active-build absolute paths and paths from an older build.
+$script:DqixStagePathAnchors = @('UNPACKED', 'FONT_MASK_LIBRARY', 'SYMBOL_LIBRARY_ROM', 'TEXTURE_EXPORT',
+    'TEXTURE_2D', 'TEXTURE_MAPS', 'TEXTURE_WRAPPED', 'TEXTURE_CANDIDATES', 'TEXTURE_CONTEXT',
+    'TEXTURE_METADATA', 'TEXTURE_LIBRARY', 'TEXTURE_EFFECTS', 'checkpoint', 'UNIVERSAL_INVENTORY')
+function ConvertTo-DqixBuildRelativePath {
+    param([string]$Root, [string]$Path)
+    if ([string]::IsNullOrEmpty($Path)) { return '' }
+    if (![IO.Path]::IsPathRooted($Path)) { return $Path }
+    $full = [IO.Path]::GetFullPath($Path)
+    $tree = [IO.Path]::GetFullPath($Root).TrimEnd('\')
+    if ($full -ieq $tree) { return '.' }
+    if ($full.StartsWith($tree + '\', [StringComparison]::OrdinalIgnoreCase)) { return $full.Substring($tree.Length + 1) }
+    $parts = $full.Replace('\', '/').Split([char[]]@('/'), [StringSplitOptions]::RemoveEmptyEntries)
+    for ($start = 0; $start -lt $parts.Length; $start++) {
+        if ($script:DqixStagePathAnchors -contains $parts[$start]) {
+            return ($parts[$start..($parts.Length - 1)] -join '\')
+        }
+    }
+    return $Path
+}
+function Resolve-DqixBuildPath {
+    param([string]$Root, [string]$Path)
+    if ([string]::IsNullOrEmpty($Path)) { return '' }
+    $tree = [IO.Path]::GetFullPath($Root).TrimEnd('\')
+    if (![IO.Path]::IsPathRooted($Path)) { return [IO.Path]::GetFullPath((Join-Path $tree ($Path -replace '/', '\'))) }
+    $full = [IO.Path]::GetFullPath($Path)
+    if ($full -ieq $tree -or $full.StartsWith($tree + '\', [StringComparison]::OrdinalIgnoreCase)) { return $full }
+    $relative = ConvertTo-DqixBuildRelativePath $tree $full
+    if ($relative -match '^[A-Za-z]:' -or [IO.Path]::IsPathRooted($relative)) { return $full }
+    return [IO.Path]::GetFullPath((Join-Path $tree ($relative -replace '/', '\')))
 }
 
 function Get-DqixPreparationIdentity {
@@ -288,6 +280,21 @@ function Get-DqixPreparationIdentity {
             $dependencies.Add([pscustomobject]@{ Path = $name; SHA256 = [string]$Hashes[$name] })
             if ($dataSeen.Add($name)) { $dataFiles.Add($name) }
         }
+        foreach ($name in @($registry[$stage].Bodies)) {
+            if (!$Hashes.Contains($name) -or [string]::IsNullOrWhiteSpace([string]$Hashes[$name])) { throw "Stage $stage body has no verified hash: $name" }
+            $dependencies.Add([pscustomobject]@{ Path = $name; SHA256 = [string]$Hashes[$name] })
+            if ($dataSeen.Add($name)) { $dataFiles.Add($name) }
+        }
+        foreach ($name in @($registry[$stage].Scripts)) {
+            if (!$Hashes.Contains($name) -or [string]::IsNullOrWhiteSpace([string]$Hashes[$name])) { throw "Stage $stage script has no verified hash: $name" }
+            $dependencies.Add([pscustomobject]@{ Path = $name; SHA256 = [string]$Hashes[$name] })
+            if ($dataSeen.Add($name)) { $dataFiles.Add($name) }
+        }
+        foreach ($name in @($registry[$stage].Tools)) {
+            if (!$Hashes.Contains($name) -or [string]::IsNullOrWhiteSpace([string]$Hashes[$name])) { throw "Stage $stage tool has no verified hash: $name" }
+            $dependencies.Add([pscustomobject]@{ Path = $name; SHA256 = [string]$Hashes[$name] })
+            if ($dataSeen.Add($name)) { $dataFiles.Add($name) }
+        }
         foreach ($name in @(Get-DqixLegacyStageSources $stage)) {
             $dependencies.Add([pscustomobject]@{ Path = $name; SHA256 = [string]$script:DqixLegacySourceValue })
             if ($dataSeen.Add($name)) { $dataFiles.Add($name) }
@@ -298,7 +305,7 @@ function Get-DqixPreparationIdentity {
     foreach ($name in @(Get-DqixLegacySourceNames)) { [void]$legacyNames.Add($name) }
     $dataLines = New-Object 'System.Collections.Generic.List[string]'
     foreach ($name in @($dataFiles.ToArray() | Sort-Object)) {
-        $value = if ($legacyNames.Contains($name)) { [string]$script:DqixLegacySourceValue } else { [string]$Hashes[$name] }
+        $value = if ($Hashes.Contains($name)) { [string]$Hashes[$name] } elseif ($legacyNames.Contains($name)) { [string]$script:DqixLegacySourceValue } else { throw "Stage input has no verified hash: $name" }
         $dataLines.Add($name + ':' + $value)
     }
     # The ROM identity is part of the data identity so that a stage key can never
@@ -306,7 +313,7 @@ function Get-DqixPreparationIdentity {
     $dataFingerprint = ConvertTo-DqixPreparationCanonicalHash ("dqix-data-fingerprint-2`n" + $RomSHA256 + "`n" + ($dataLines.ToArray() -join "`n"))
     $applicationLines = New-Object 'System.Collections.Generic.List[string]'
     foreach ($name in @(@($spec.Files) + @($script:DqixLegacySources.application) | Sort-Object)) {
-        $value = if ($legacyNames.Contains($name)) { [string]$script:DqixLegacySourceValue } else { [string]$Hashes[$name] }
+        $value = if ($legacyNames.Contains($name)) { [string]$script:DqixLegacySourceValue } elseif ($Hashes.Contains($name)) { [string]$Hashes[$name] } else { 'application-only-untracked' }
         $applicationLines.Add($name + ':' + $value)
     }
     $applicationLines.Add('tool:' + [string]$Hashes[$spec.ToolPath])

@@ -281,16 +281,13 @@ namespace Dqix.Preparation
                     transaction.KeepPrevious();
                     targetIsOurs = true;
                 }
-                if (stage.Name == "extraction")
-                {
-                    int files = DqixRomImport.ExtractRom(rom, rom.Path, data, token, progress);
-                    summary = files.ToString(CultureInfo.InvariantCulture) + " files written.";
-                }
-                else if (stage.Name == "fonts") summary = ResourceStages.RunFonts(data, logger, token) + ".";
-                else if (stage.Name == "symbols") summary = ResourceStages.RunSymbols(data, logger, token) + ".";
+                if (stage.Name == "extraction") summary = ExtractionStage.Run(rom, data, logger, token);
+                else if (stage.Name == "fonts") summary = FontsStage.Run(data, logger, token) + ".";
+                else if (stage.Name == "symbols") summary = SymbolsStage.Run(data, logger, token) + ".";
                 else if (stage.Name == "textures") summary = TextureStage.Run(data, logger, token) + ".";
                 else if (stage.Name == "2d") summary = TwoDStage.Run(data, staging, target, logger, token) + ".";
                 else if (stage.Name == "maps") summary = MapStage.Run(data, staging, logger, token);
+                else if (stage.Name == "recovery") summary = RecoveryStage.Run(data, logger, token) + ".";
                 else if (stage.Name == "context")
                 {
                     ContextStage.Summary result = ContextStage.Run(data, sourceRoot, staging, Path.Combine(data, "TEXTURE_CANDIDATES"), logger, token);
@@ -434,6 +431,8 @@ namespace Dqix.Preparation
                 List<object> dependencies = new List<object>();
                 List<string> declared = new List<string>(stage.Files);
                 declared.AddRange(stage.Bodies);
+                declared.AddRange(stage.Scripts);
+                declared.AddRange(stage.Tools);
                 foreach (string name in declared)
                 {
                     Dictionary<string, object> dependency = new Dictionary<string, object>(StringComparer.Ordinal);

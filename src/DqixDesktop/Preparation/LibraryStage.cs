@@ -145,8 +145,7 @@ namespace Dqix.Preparation
                     bool readableLanguage = String.Equals(language, "English", StringComparison.OrdinalIgnoreCase) ||
                         String.Equals(language, "Neutral", StringComparison.OrdinalIgnoreCase);
                     if (!readableLanguage && !spritePart) return;
-                    string image = row.ImagePath;
-                    if (!Path.IsPathRooted(image)) image = Path.Combine(Path.GetDirectoryName(manifest), image);
+                    string image = ResolveCandidateImage(data, manifest, row.ImagePath);
                     try
                     {
                         DqixTexturePixels pixels = DqixTextureCatalog.Read(image);
@@ -177,8 +176,7 @@ namespace Dqix.Preparation
                     continue;
                 }
                 if (!readableLanguage) counts.NonEnglishSpriteParts++;
-                string image = row.ImagePath;
-                if (!Path.IsPathRooted(image)) image = Path.Combine(Path.GetDirectoryName(manifest), image);
+                string image = ResolveCandidateImage(data, manifest, row.ImagePath);
                 DqixTexturePixels pixels;
                 if (chunkDecodeErrors[slot] != null)
                 {
@@ -281,6 +279,9 @@ namespace Dqix.Preparation
                 throw new InvalidDataException("Full-resolution PNG count does not match verified canonical assets: " +
                     fullResolutionPngs.ToString(CultureInfo.InvariantCulture) + " / " + assets.Count.ToString(CultureInfo.InvariantCulture));
 
+            RelativizePaths(assets, data);
+            RelativizePaths(occurrences, data);
+            RelativizePaths(reviews, data);
             string[] assetColumns = Columns(AssetExtras);
             string[] occurrenceColumns = Columns(OccurrenceExtras);
             string[] reviewColumns = Columns(ReviewExtras);
@@ -371,6 +372,24 @@ namespace Dqix.Preparation
                 CollectorReview = upstream.Count,
                 OutputDirectory = output
             };
+        }
+
+        static string ResolveCandidateImage(string data, string manifest, string image)
+        {
+            if (String.IsNullOrEmpty(image)) return image;
+            if (Path.IsPathRooted(image)) return PreparationPaths.Resolve(data, image);
+            string underBuild = PreparationPaths.Resolve(data, image);
+            if (File.Exists(underBuild)) return underBuild;
+            string underManifest = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(manifest), image.Replace('/', '\\')));
+            return File.Exists(underManifest) ? underManifest : underBuild;
+        }
+
+        static void RelativizePaths(List<DqixRow> rows, string data)
+        {
+            foreach (DqixRow row in rows)
+                foreach (string name in new string[] { "ImagePath", "SourcePath", "PalettePath", "DecodedSourcePath" })
+                    if (row.Has(name) && !String.IsNullOrEmpty(row.Get(name)))
+                        row[name] = PreparationPaths.Relative(data, row.Get(name));
         }
 
         static bool FilesEqual(string left, string right)

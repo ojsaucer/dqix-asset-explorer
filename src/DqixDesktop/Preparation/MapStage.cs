@@ -101,13 +101,14 @@ namespace Dqix.Preparation
                 if (String.IsNullOrWhiteSpace(row.Id)) throw new InvalidDataException("Map source row has no inventory id: " + row.Source);
                 if (!sourceKeys.Add(row.Source) || !idKeys.Add(row.Id))
                     throw new InvalidDataException("Map inventory contains duplicate Source or Id identities.");
+                // New 2D manifests store build-relative paths; old manifests store absolute paths.
+                // Resolve both against the active build so a copied workspace reads its own files.
+                if (!Path.IsPathRooted(row.Path)) row.Path = PreparationPaths.Resolve(data, row.Path);
                 if (!Path.IsPathRooted(row.Path)) throw new InvalidDataException("Map source path is not rooted: " + row.Source);
-                // Only fully qualified local drive paths: a drive-relative or root-relative
-                // spelling depends on the process folder and is not the recorded contract.
                 if (!DrivePath.IsMatch(row.Path)) throw new InvalidDataException("Map source path must be a fully qualified local drive path.");
                 string pathRoot = Path.GetPathRoot(row.Path);
                 if (!SafeRelativePath(row.Path.Substring(pathRoot.Length))) throw new InvalidDataException("Map source path contains unsafe path segments.");
-                string sourcePath = DqixPreparationFiles.LocalPath(row.Path);
+                string sourcePath = PreparationPaths.Resolve(data, row.Path);
                 if (!Inside(sourcePath, data)) throw new InvalidDataException("Map source escapes the prepared data workspace: " + row.Source);
                 if (!File.Exists(sourcePath)) throw new InvalidDataException("Map source file missing: " + sourcePath);
                 row.SourcePath = ManagedRelativePath(sourcePath, data, "Map SourcePath");

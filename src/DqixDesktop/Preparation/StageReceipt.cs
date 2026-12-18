@@ -192,6 +192,8 @@ namespace Dqix.Preparation
             foreach (string upstream in stage.Upstream) receipt.UpstreamKeys[upstream] = identity.StageKeys[upstream];
             List<string> declared = new List<string>(stage.Files);
             declared.AddRange(stage.Bodies);
+            declared.AddRange(stage.Scripts);
+            declared.AddRange(stage.Tools);
             foreach (string name in declared)
             {
                 string hash;

@@ -22,6 +22,14 @@ $rom=('a'*64)
 $spec=Get-DqixPreparationSpec -Root $PSScriptRoot
 $hashes=[ordered]@{}
 foreach($name in @(@($spec.Files)+@($spec.ToolPath))){if(!$hashes.Contains($name)){$hashes[$name]=ConvertTo-DqixPreparationCanonicalHash ('synthetic:'+$name)}}
+$registry=Get-DqixPreparationRegistry
+foreach($stage in $registry.Keys){
+    foreach($name in @(@($registry[$stage].Files)+@($registry[$stage].Bodies)+@($registry[$stage].Scripts)+@($registry[$stage].Tools))){
+        if(!$hashes.Contains($name)){$hashes[$name]=ConvertTo-DqixPreparationCanonicalHash ('synthetic:'+$name)}
+    }
+}
+$stageScriptNames=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+foreach($stage in $registry.Keys){foreach($name in @($registry[$stage].Scripts)){[void]$stageScriptNames.Add($name)}}
 function Copy-Hashes($Source){
     $copy=[ordered]@{}
     foreach($name in $Source.Keys){$copy[$name]=$Source[$name]}
@@ -36,7 +44,6 @@ function WithChange([string[]]$Names){
     return $copy
 }
 $base=Identity $hashes $rom
-$registry=Get-DqixPreparationRegistry
 $expectedStages=@('extraction','recovery','fonts','symbols','textures','2d','maps','candidates','context','metadata','library','checkpoint','inventory')
 Assert (@($registry.Keys).Count -eq $expectedStages.Count) 'Registry stage count changed without updating this acceptance matrix.'
 foreach($stage in $expectedStages){Assert ($registry.Contains($stage)) "Registry lost stage $stage"}
@@ -63,7 +70,7 @@ foreach($name in @($base.DataFiles)){[void]$data.Add($name)}
 foreach($name in $spec.Files){Assert ($application.Contains($name) -xor $data.Contains($name)) "Release file is not classified exactly once: $name"}
 foreach($name in $data){Assert (!$application.Contains($name)) "Data file is also application-only: $name"}
 $legacyNames=@(Get-DqixLegacySourceNames)
-foreach($name in $base.DataFiles){Assert (($spec.Files -ccontains $name) -or ($legacyNames -ccontains $name)) "Data file is neither release-allowlisted nor a retired script: $name"}
+foreach($name in $base.DataFiles){Assert (($spec.Files -ccontains $name) -or ($legacyNames -ccontains $name) -or $stageScriptNames.Contains($name) -or $name.Contains('/') -or $name -eq $spec.ToolPath) "Data file is neither release-allowlisted nor a declared stage input: $name"}
 foreach($stage in $registry.Keys){
     foreach($dependency in @($base.StageDependencies[$stage])){Assert ($data.Contains($dependency.Path)) "Stage $stage dependency is not a data file: $($dependency.Path)"}
 }
@@ -82,11 +89,30 @@ foreach($changed in @(@('DqixTextureViewer.cs'),@('README.md'),@('DqixResearchPa
 $extractionChange=Identity (WithChange @('DqixRomImport.cs')) $rom
 Assert ($extractionChange.DataFingerprint -cne $base.DataFingerprint) 'Extraction decoder change did not change the build identity.'
 foreach($stage in $expectedStages){Assert ($extractionChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Extraction decoder change did not invalidate dependent stage $stage"}
-# A retired script is not hashed: it is recorded with one fixed value, so a build keeps the
-# fingerprints and stage keys it had when the release still shipped it.
-Assert (@($base.StageDependencies['2d'] | Where-Object { $_.Path -eq 'Export-Dqix2D.ps1' -and $_.SHA256 -ceq 'legacy-script-not-shipped' }).Count -eq 1) 'The retired 2D script is not recorded with the fixed value.'
-Assert ($base.DataFiles -ccontains 'Export-Dqix2D.ps1') 'The retired 2D script is not a data file.'
-Assert (!($spec.Files -ccontains 'Export-Dqix2D.ps1')) 'The retired 2D script is still release-allowlisted.'
+# Stage scripts are hashed inputs, not retired fixed values: editing the 2D script invalidates
+# the 2D stage and its dependents and nothing upstream.
+$scriptHash=ConvertTo-DqixPreparationCanonicalHash ('synthetic:Export-Dqix2D.ps1')
+Assert (@($base.StageDependencies['2d'] | Where-Object { $_.Path -eq 'Export-Dqix2D.ps1' -and $_.SHA256 -ceq $scriptHash }).Count -eq 1) 'The 2D stage script is not hashed.'
+Assert ($base.DataFiles -ccontains 'Export-Dqix2D.ps1') 'The 2D stage script is not a data file.'
+Assert (!($spec.Files -ccontains 'Export-Dqix2D.ps1')) 'The development stage script is still release-allowlisted.'
+$scriptChange=Identity (WithChange @('Export-Dqix2D.ps1')) $rom
+foreach($stage in @('extraction','fonts','symbols','textures')){Assert ($scriptChange.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "2D script change invalidated upstream stage $stage"}
+foreach($stage in @('2d','maps','candidates','context','metadata','library','checkpoint')){Assert ($scriptChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "2D script change left stage $stage reusable"}
+# The candidates stage depends on the pinned apicula.exe tool and nothing upstream.
+$toolChange=Identity (WithChange @($spec.ToolPath)) $rom
+foreach($stage in @('extraction','fonts','symbols','textures','2d','maps','recovery','inventory')){Assert ($toolChange.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Converter change invalidated upstream stage $stage"}
+foreach($stage in @('candidates','context','metadata','library','checkpoint')){Assert ($toolChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Converter change left stage $stage reusable"}
+# Recovery reads TEXTURE_EXPORT: changing the stage body invalidates recovery and downstream.
+$recoveryChange=Identity (WithChange @('src/DqixDesktop/Preparation/RecoveryStage.cs')) $rom
+foreach($stage in @('extraction','fonts','symbols','textures','2d','candidates')){Assert ($recoveryChange.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Recovery change invalidated upstream stage $stage"}
+foreach($stage in @('recovery','metadata','library','checkpoint')){Assert ($recoveryChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Recovery change left stage $stage reusable"}
+Assert ($registry['recovery'].Upstream -contains 'textures') 'Recovery must read TEXTURE_EXPORT through the textures stage.'
+Assert ($registry['recovery'].Upstream -notcontains 'extraction') 'Recovery still declares extraction as its upstream instead of textures.'
+Assert ($registry['metadata'].Upstream -contains 'recovery') 'Metadata must depend on recovery.'
+# PowerShell hashes only stage inputs, not every release file.
+$actual=Get-DqixPreparationHashes -Root $PSScriptRoot -Fresh
+Assert (!$actual.Contains('README.md') -and !$actual.Contains('DqixTextureViewer.cs')) 'Preparation hashes still include application-only release files.'
+Assert ($actual.Contains('DqixPreparationStages.ps1') -and $actual.Contains('Export-Dqix2D.ps1') -and $actual.Contains('src/DqixDesktop/Preparation/TwoDStage.cs') -and $actual.Contains($spec.ToolPath)) 'Preparation hashes omit a declared stage input.'
 # Evidence-only decoder input: candidates and its dependents, nothing upstream.
 $evidenceChange=Identity (WithChange @('dqix-sprite-layout-evidence.json')) $rom
 foreach($stage in @('extraction','fonts','symbols','textures','2d')){Assert ($evidenceChange.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Sprite-layout evidence change invalidated upstream stage $stage"}

@@ -1504,6 +1504,8 @@ namespace Dqix
                     string data = checkpoint != null && checkpoint.TryGetValue("DataWorkspace", out recorded) && recorded != null ? Convert.ToString(recorded, CultureInfo.InvariantCulture) : null;
                     if (!String.IsNullOrEmpty(data))
                     {
+                        string checkpointBuild = Path.GetDirectoryName(Path.GetDirectoryName(located.Checkpoint));
+                        data = Dqix.Preparation.PreparationPaths.Resolve(checkpointBuild, data);
                         string named = Path.Combine(data, "UNPACKED");
                         if (Directory.Exists(named)) return named;
                     }
@@ -3773,7 +3775,9 @@ namespace Dqix
             Dictionary<string, object> checkpoint = new Dqix.Data.DqixJsonSerializer().DeserializeObject(File.ReadAllText(located.Checkpoint)) as Dictionary<string, object>;
             object recorded;
             string build = checkpoint != null && checkpoint.TryGetValue("DataWorkspace", out recorded) && recorded != null ? Convert.ToString(recorded, CultureInfo.InvariantCulture) : null;
-            if (String.IsNullOrEmpty(build) || !Directory.Exists(build)) build = Path.GetDirectoryName(Path.GetDirectoryName(located.Checkpoint));
+            string checkpointBuild = Path.GetDirectoryName(Path.GetDirectoryName(located.Checkpoint));
+            if (!String.IsNullOrEmpty(build)) build = Dqix.Preparation.PreparationPaths.Resolve(checkpointBuild, build);
+            if (String.IsNullOrEmpty(build) || !Directory.Exists(build)) build = checkpointBuild;
             ProtectExports(resolved.Workspace, AppDomain.CurrentDomain.BaseDirectory, args, build);
             DqixModelOptions options = ModelOptionsFor(build, AppDomain.CurrentDomain.BaseDirectory);
             bool includeCollision = !HasSwitch(args, "-NoCollision");
@@ -3806,7 +3810,9 @@ namespace Dqix
             Dictionary<string, object> checkpoint = new Dqix.Data.DqixJsonSerializer().DeserializeObject(File.ReadAllText(located.Checkpoint)) as Dictionary<string, object>;
             object recorded;
             string build = checkpoint != null && checkpoint.TryGetValue("DataWorkspace", out recorded) && recorded != null ? Convert.ToString(recorded, CultureInfo.InvariantCulture) : null;
-            if (String.IsNullOrEmpty(build) || !Directory.Exists(build)) build = Path.GetDirectoryName(Path.GetDirectoryName(located.Checkpoint));
+            string checkpointBuild = Path.GetDirectoryName(Path.GetDirectoryName(located.Checkpoint));
+            if (!String.IsNullOrEmpty(build)) build = Dqix.Preparation.PreparationPaths.Resolve(checkpointBuild, build);
+            if (String.IsNullOrEmpty(build) || !Directory.Exists(build)) build = checkpointBuild;
             ProtectExports(resolved.Workspace, AppDomain.CurrentDomain.BaseDirectory, args, build);
             DqixModelOptions options = ModelOptionsFor(build, AppDomain.CurrentDomain.BaseDirectory);
             DqixMapGeometryExport.Result result;

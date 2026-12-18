@@ -129,10 +129,24 @@ namespace Dqix.Preparation
             {
                 foreach (string body in stage.Bodies)
                 {
-                    string path = Path.Combine(root, body);
+                    string path = Path.Combine(root, body.Replace('/', '\\'));
                     if (!File.Exists(path))
                         throw new FileNotFoundException("Stage " + stage.Name + " declares a body that is missing; the identity cannot be computed.", path);
                     if (!hashes.ContainsKey(body)) hashes[body] = HashFile(path);
+                }
+                foreach (string script in stage.Scripts)
+                {
+                    string path = Path.Combine(root, script);
+                    if (!File.Exists(path))
+                        throw new FileNotFoundException("Stage " + stage.Name + " declares a script that is missing; the identity cannot be computed.", path);
+                    if (!hashes.ContainsKey(script)) hashes[script] = HashFile(path);
+                }
+                foreach (string tool in stage.Tools)
+                {
+                    string path = Path.Combine(root, tool.Replace('/', '\\'));
+                    if (!File.Exists(path))
+                        throw new FileNotFoundException("Stage " + stage.Name + " declares a tool that is missing; the identity cannot be computed.", path);
+                    if (!hashes.ContainsKey(tool)) hashes[tool] = HashFile(path);
                 }
             }
 
@@ -153,17 +167,23 @@ namespace Dqix.Preparation
                     own.Add(new KeyValuePair<string, string>(name, hashes[name]));
                     if (seen.Add(name)) dataNames.Add(name);
                 }
-                foreach (string name in LegacySources.ForStage(stage.Name))
-                {
-                    if (!hashes.ContainsKey(name)) throw new InvalidDataException("Stage " + stage.Name + " declares an unknown retired source: " + name);
-                    own.Add(new KeyValuePair<string, string>(name, hashes[name]));
-                    if (seen.Add(name)) dataNames.Add(name);
-                }
                 foreach (string body in stage.Bodies)
                 {
                     if (!hashes.ContainsKey(body)) throw new InvalidDataException("Stage " + stage.Name + " body has no verified hash: " + body);
                     own.Add(new KeyValuePair<string, string>(body, hashes[body]));
                     if (seen.Add(body)) dataNames.Add(body);
+                }
+                foreach (string script in stage.Scripts)
+                {
+                    if (!hashes.ContainsKey(script)) throw new InvalidDataException("Stage " + stage.Name + " script has no verified hash: " + script);
+                    own.Add(new KeyValuePair<string, string>(script, hashes[script]));
+                    if (seen.Add(script)) dataNames.Add(script);
+                }
+                foreach (string tool in stage.Tools)
+                {
+                    if (!hashes.ContainsKey(tool)) throw new InvalidDataException("Stage " + stage.Name + " tool has no verified hash: " + tool);
+                    own.Add(new KeyValuePair<string, string>(tool, hashes[tool]));
+                    if (seen.Add(tool)) dataNames.Add(tool);
                 }
                 dependencies[stage.Name] = own;
             }
@@ -251,16 +271,10 @@ namespace Dqix.Preparation
                 // computed from less than the files that produce this stage's bytes.
                 List<string> declared = new List<string>(stage.Files);
                 declared.AddRange(stage.Bodies);
+                declared.AddRange(stage.Scripts);
+                declared.AddRange(stage.Tools);
                 foreach (string name in declared)
                     if (!hashes.ContainsKey(name)) throw new InvalidDataException("The preparation manifest omits stage " + stage.Name + " dependency: " + name);
-                // The retired scripts carry one fixed value in both places, so a build keeps the keys it
-                // had when the release still shipped them.
-                foreach (string name in LegacySources.ForStage(stage.Name))
-                {
-                    hashes[name] = LegacySources.RecordedValue;
-                    identity.DependencyHashes[name] = LegacySources.RecordedValue;
-                    pairs.Add(new KeyValuePair<string, string>(name, LegacySources.RecordedValue));
-                }
                 dependencies[stage.Name] = pairs;
             }
 

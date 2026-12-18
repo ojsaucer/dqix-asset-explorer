@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 
 namespace Dqix.Preparation
@@ -17,54 +18,106 @@ namespace Dqix.Preparation
         /// other. The names are the same in the source tree and in a shipped build's manifest.
         /// </summary>
         public string[] Bodies;
+        /// <summary>The development preparation scripts that produce this stage in the PowerShell path.</summary>
+        public string[] Scripts;
+        /// <summary>External tools the stage runs; the candidates stage pins apicula.exe.</summary>
+        public string[] Tools;
     }
 
     /// <summary>
-    /// The stage table, copied from Get-DqixPreparationRegistry in DqixPreparationStages.ps1.
-    /// Same names, same order, same output folders, same declared dependencies. The PowerShell sources
-    /// the release no longer ships are not listed here: LegacySources records their names in the
-    /// identity, so the stage keys of an existing build do not change.
+    /// The one authoritative stage table, read from dqix-preparation-stages.json by both this C#
+    /// pipeline and the PowerShell registry. Same names, same order, same output folders, same
+    /// declared dependencies. A shipped build carries the JSON inside itself.
     /// </summary>
     public static class StageTable
     {
         /// <summary>Where the checkpoint stage writes its checkpoint and catalog manifests.</summary>
         public const string CheckpointDirectory = "checkpoint";
 
+        const string FileName = "dqix-preparation-stages.json";
+        const string ResourceName = "DQIXAssetExplorer.Contract.dqix-preparation-stages.json";
+        static StageDefinition[] cached;
+
         public static StageDefinition[] All()
         {
-            return new StageDefinition[]
+            if (cached != null) return Clone(cached);
+            string text = Dqix.Working.DqixBundledSources.ReadText(ResourceName);
+            string origin = "the embedded stage table";
+            if (String.IsNullOrEmpty(text))
             {
-                Stage("extraction", "UNPACKED", new string[0], Bodies("PrepareService.cs"),
-                    "DqixRomImport.cs"),
-                Stage("fonts", "FONT_MASK_LIBRARY", Up("extraction"), Bodies("ResourceStages.cs"),
-                    "DqixFontMaskExtractor.cs", "DqixFonts.cs"),
-                Stage("symbols", "SYMBOL_LIBRARY_ROM", Up("extraction"), Bodies("ResourceStages.cs"),
-                    "DqixRomSymbolExtractor.cs", "DqixSymbols.cs", "DqixGraphics.cs",
-                    "DqixAssetContainers.cs", "DqixGpcVerifier.cs", "DqixNarc.cs", "DqixGp2Extractor.cs",
-                    "DqixLzDecompressor.cs", "DqixArchiveExtraction.cs"),
-                Stage("textures", "TEXTURE_EXPORT", Up("extraction"), Bodies("TextureStage.cs"),
-                    "DqixRomImport.cs", "DqixArchiveExtraction.cs", "DqixAssetContainers.cs",
-                    "DqixGpcVerifier.cs", "DqixNarc.cs", "DqixGp2Extractor.cs", "DqixLzDecompressor.cs"),
-                Stage("2d", "TEXTURE_2D", Up("textures"), Bodies("TwoDStage.cs"),
-                    "DqixGraphics.cs"),
-                StageFiles("maps", "TEXTURE_MAPS", Up("2d"), Bodies("MapStage.cs")),
-                Stage("candidates", "TEXTURE_CANDIDATES", Up("2d"), Bodies("CandidateStage.cs", "CandidateNitro.cs"),
-                    "DqixGraphics.cs", "DqixTextureEvidence.cs",
-                    "dqix-sprite-layout-evidence.json"),
-                Stage("context", "TEXTURE_CONTEXT", Up("candidates"), Bodies("ContextStage.cs"),
-                    "dqix-context-rules.json", "dqix-language-evidence.json"),
-                Stage("metadata", "TEXTURE_METADATA", Up("textures", "2d", "context"), Bodies("MetadataStage.cs"),
-                    "DqixAssetContainers.cs", "DqixGraphics.cs", "DqixTextureEvidence.cs",
-                    "DqixRawMaterialContext.cs", "dqix-asset-links.json"),
-                Stage("library", "TEXTURE_LIBRARY", Up("metadata", "maps"), Bodies("LibraryStage.cs", "LibraryText.cs"),
-                    "DqixTextureCatalog.cs", "dqix-language-evidence.json",
-                    "dqix-sprite-layout-evidence.json"),
-                Stage("checkpoint", CheckpointDirectory, Up("library", "fonts", "symbols"), Bodies("CheckpointStage.cs"),
-                    "DqixGraphics.cs", "DqixTextureCatalog.cs", "DqixPreparationFiles.cs"),
-                Stage("inventory", "UNIVERSAL_INVENTORY", Up("extraction"), Bodies("InventoryStage.cs"),
-                    "DqixUniversalInventory.cs", "DqixCensusRules.cs", "DqixRomImport.cs", "DqixLzDecompressor.cs",
-                    "DqixNarc.cs", "DqixGpcVerifier.cs", "DqixGraphics.cs", "DqixAssetContainers.cs", "DqixGp2Extractor.cs"),
-            };
+                string file = FindFile();
+                if (file == null) throw new FileNotFoundException("The shared preparation stage table is missing: " + FileName);
+                text = File.ReadAllText(file);
+                origin = file;
+            }
+            Dictionary<string, object> root = new Dqix.Data.DqixJsonSerializer().DeserializeObject(text) as Dictionary<string, object>;
+            if (root == null) throw new InvalidDataException("The shared preparation stage table is not a JSON object: " + origin);
+            object version;
+            if (!root.TryGetValue("SchemaVersion", out version) || Convert.ToInt32(version, CultureInfo.InvariantCulture) != 1)
+                throw new InvalidDataException("Unsupported preparation stage table schema: " + origin);
+            object stagesValue;
+            if (!root.TryGetValue("Stages", out stagesValue) || stagesValue == null || stagesValue is string)
+                throw new InvalidDataException("The preparation stage table names no stages: " + origin);
+            List<StageDefinition> stages = new List<StageDefinition>();
+            System.Collections.IEnumerable items = stagesValue as System.Collections.IEnumerable;
+            if (items != null)
+            {
+                foreach (object item in items)
+                {
+                    Dictionary<string, object> row = item as Dictionary<string, object>;
+                    if (row == null) continue;
+                    StageDefinition stage = new StageDefinition
+                    {
+                        Name = Text(row, "Name"),
+                        Directory = Text(row, "Directory"),
+                        Upstream = List(row, "Upstream"),
+                        Files = List(row, "Files"),
+                        Bodies = List(row, "Bodies"),
+                        Scripts = List(row, "Scripts"),
+                        Tools = List(row, "Tools")
+                    };
+                    if (String.IsNullOrEmpty(stage.Name) || String.IsNullOrEmpty(stage.Directory))
+                        throw new InvalidDataException("The preparation stage table has an unnamed stage.");
+                    foreach (string upstream in stage.Upstream)
+                        if (upstream == stage.Name) throw new InvalidDataException("The preparation stage table makes a stage its own upstream: " + stage.Name);
+                    stages.Add(stage);
+                }
+            }
+            StageDefinition[] result = stages.ToArray();
+            if (result.Length == 0) throw new InvalidDataException("The preparation stage table names no stages: " + origin);
+            cached = result;
+            return Clone(cached);
+        }
+
+        static StageDefinition[] Clone(StageDefinition[] stages)
+        {
+            StageDefinition[] copy = new StageDefinition[stages.Length];
+            for (int i = 0; i < stages.Length; i++)
+            {
+                StageDefinition s = stages[i];
+                copy[i] = new StageDefinition
+                {
+                    Name = s.Name, Directory = s.Directory,
+                    Upstream = (string[])s.Upstream.Clone(), Files = (string[])s.Files.Clone(),
+                    Bodies = (string[])s.Bodies.Clone(), Scripts = (string[])s.Scripts.Clone(), Tools = (string[])s.Tools.Clone()
+                };
+            }
+            return copy;
+        }
+
+        static string FindFile()
+        {
+            string beside = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, FileName);
+            if (File.Exists(beside)) return beside;
+            string current = Environment.CurrentDirectory;
+            for (int depth = 0; depth < 8 && !String.IsNullOrEmpty(current); depth++)
+            {
+                string file = Path.Combine(current, FileName);
+                if (File.Exists(file)) return file;
+                DirectoryInfo parent = Directory.GetParent(current);
+                current = parent == null ? null : parent.FullName;
+            }
+            return null;
         }
 
         /// <summary>
@@ -79,8 +132,12 @@ namespace Dqix.Preparation
             return recorded;
         }
 
-        /// <summary>Stage names that this build can produce in C#. The rest still need their script.</summary>
-        public static readonly string[] Implemented = new string[] { "extraction", "fonts", "symbols", "textures", "2d", "maps", "candidates", "context", "metadata", "library", "checkpoint", "inventory" };
+        /// <summary>Stage names that this build can produce in C#.</summary>
+        public static readonly string[] Implemented = new string[]
+        {
+            "extraction", "fonts", "symbols", "textures", "2d", "maps", "recovery", "candidates",
+            "context", "metadata", "library", "checkpoint", "inventory"
+        };
 
         public static bool IsImplemented(string stage)
         {
@@ -88,17 +145,25 @@ namespace Dqix.Preparation
             return false;
         }
 
-        static string[] Up(params string[] names) { return names; }
-
-        static StageDefinition Stage(string name, string directory, string[] upstream, string[] bodies, params string[] files)
+        static string Text(Dictionary<string, object> row, string name)
         {
-            return new StageDefinition { Name = name, Directory = directory, Upstream = upstream, Files = files, Bodies = bodies };
+            object value;
+            return row.TryGetValue(name, out value) && value != null ? Convert.ToString(value, CultureInfo.InvariantCulture) : null;
         }
 
-        /// <summary>A stage whose only files are its body: the shape a stage with no root dependency has.</summary>
-        static StageDefinition StageFiles(string name, string directory, string[] upstream, string[] bodies)
+        static string[] List(Dictionary<string, object> row, string name)
         {
-            return new StageDefinition { Name = name, Directory = directory, Upstream = upstream, Files = new string[0], Bodies = bodies };
+            object value;
+            if (!row.TryGetValue(name, out value) || value == null || value is string) return new string[0];
+            System.Collections.IEnumerable items = value as System.Collections.IEnumerable;
+            if (items == null) return new string[0];
+            List<string> list = new List<string>();
+            foreach (object item in items)
+            {
+                string text = Convert.ToString(item, CultureInfo.InvariantCulture);
+                if (!String.IsNullOrEmpty(text)) list.Add(text);
+            }
+            return list.ToArray();
         }
     }
 }

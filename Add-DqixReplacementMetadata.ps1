@@ -65,14 +65,29 @@ foreach ($path in $AdditionalResourcesPaths) {
 $hashes=@{}; $resources=@{}; $sprites=@{}; $tiles=@{}
 $reviews=[Collections.Generic.List[object]]::new()
 foreach ($review in (Import-Csv -LiteralPath "$inputRoot\review.csv")) { $reviews.Add($review) }
-function Relative([string]$Path) {
+function ResolvePath([string]$Path) {
+    if ([string]::IsNullOrEmpty($Path)) { return $Path }
+    if (![IO.Path]::IsPathRooted($Path)) { return [IO.Path]::GetFullPath((Join-Path $root ($Path -replace '/', '\'))) }
     $full=[IO.Path]::GetFullPath($Path)
+    if ($full.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase) -or $full -ieq $root) { return $full }
+    $parts=$full.Replace('\','/').Split([char[]]@('/'),[StringSplitOptions]::RemoveEmptyEntries)
+    $anchors=@('UNPACKED','FONT_MASK_LIBRARY','SYMBOL_LIBRARY_ROM','TEXTURE_EXPORT','TEXTURE_2D','TEXTURE_MAPS','TEXTURE_WRAPPED','TEXTURE_CANDIDATES','TEXTURE_CONTEXT','TEXTURE_METADATA','TEXTURE_LIBRARY','checkpoint','UNIVERSAL_INVENTORY')
+    for ($start=0; $start -lt $parts.Length; $start++) {
+        if ($anchors -contains $parts[$start]) {
+            return [IO.Path]::GetFullPath((Join-Path $root ($parts[$start..($parts.Length-1)] -join '\')))
+        }
+    }
+    return $full
+}
+function Relative([string]$Path) {
+    $full=ResolvePath $Path
     if (!$full.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase)) {
         throw "Source lies outside the portable workspace root: $full"
     }
     return $full.Substring($root.Length+1)
 }
 function FileHash([string]$Path) {
+    $Path=ResolvePath $Path
     if (!$hashes.ContainsKey($Path)) { $hashes[$Path]=[DqixAssetContainers]::Hash([IO.File]::ReadAllBytes($Path)) }
     return $hashes[$Path]
 }
@@ -80,8 +95,11 @@ $mapped=0; $blocked=0
 foreach ($row in $rows) {
     $CancellationToken.ThrowIfCancellationRequested()
     $sourceKey=[DqixAssetContainers]::Hash([Text.Encoding]::UTF8.GetBytes($row.Source))
-    $relative=Relative $row.SourcePath
-    $sourceHash=FileHash $row.SourcePath
+    $sourcePath=ResolvePath $row.SourcePath
+    $imagePath=ResolvePath $row.ImagePath
+    $paletteSourcePath=if ($row.PalettePath) { ResolvePath $row.PalettePath } else { '' }
+    $relative=Relative $sourcePath
+    $sourceHash=FileHash $sourcePath
     $chain=@($row.Source -split ' > ')
     $metadata=[ordered]@{
         SchemaVersion=1; Source=$row.Source; SourceSHA256=$sourceHash; Kind=$row.Kind
@@ -90,25 +108,25 @@ foreach ($row in $rows) {
             ($row.Source+'|'+$row.SourceTexture+'|'+$row.Palette+'|'+$row.Kind+'|'+$row.Layout)))
         SharedPaletteMustNotBeGloballyReplaced=$true
         PaletteSource=$row.PaletteSource; PaletteRelativePath=''; PaletteSHA256=''
-        ApprovedImageRelativePath=Relative $row.ImagePath
+        ApprovedImageRelativePath=Relative $imagePath
         NativeLayout=$row.Layout; Bindings=($row.Bindings -replace [regex]::Escape($root+'\'),''); EncodingVerified=$false
     }
     $readiness='MappedReadOnly'
     try {
-        if ($row.PalettePath) {
-            $metadata.PaletteRelativePath=Relative $row.PalettePath
-            $metadata.PaletteSHA256=FileHash $row.PalettePath
+        if ($paletteSourcePath) {
+            $metadata.PaletteRelativePath=Relative $paletteSourcePath
+            $metadata.PaletteSHA256=FileHash $paletteSourcePath
         }
-        $decoded=$row.SourcePath
+        $decoded=$sourcePath
         $originId=$row.OriginalId
         if ($originId.Contains(':alias:')) {
             $originId=$originId.Substring($originId.IndexOf(':alias:')+7)
             if (!$inventory.ContainsKey($originId)) { throw 'Archive alias canonical member metadata unavailable.' }
-            $decoded=$inventory[$originId].Path
+            $decoded=ResolvePath $inventory[$originId].Path
             $metadata.ArchiveAliasOf=$inventory[$originId].Source
         }
-        if ($row.PSObject.Properties['DecodedSourcePath'] -and $row.DecodedSourcePath) { $decoded=$row.DecodedSourcePath }
-        elseif ($extra.ContainsKey($row.OriginalId)) { $decoded=$extra[$row.OriginalId].Decoded }
+        if ($row.PSObject.Properties['DecodedSourcePath'] -and $row.DecodedSourcePath) { $decoded=ResolvePath $row.DecodedSourcePath }
+        elseif ($extra.ContainsKey($row.OriginalId)) { $decoded=ResolvePath $extra[$row.OriginalId].Decoded }
         elseif ($inventory.ContainsKey($originId) -and $originId.StartsWith('TEXTURE_EXPORT:')) {
             $record=$inventory[$originId]
             if ($record.Status -eq 'unresolved' -and $record.Extension -in @('.nsbmd','.nsbtx','.nsbtp')) {
@@ -157,14 +175,15 @@ foreach ($row in $rows) {
             $metadata.Width=$texture.Width; $metadata.Height=$texture.Height
             $metadata.ColorZeroTransparent=(($texture.Params -band (1 -shl 29)) -ne 0)
             if ($texture.Format -ne 7) {
-                $palettePath=$row.PalettePath
-                if ($bySourcePath.ContainsKey($palettePath)) {
-                    $pr=$bySourcePath[$palettePath]
+                $palettePath=$paletteSourcePath
+                if ($bySourcePath.ContainsKey($row.PalettePath)) {
+                    $bySourcePathKey=$row.PalettePath
+                    $pr=$bySourcePath[$bySourcePathKey]
                     if ($pr.PSObject.Properties['Extension'] -and $pr.Extension -in @('.nsbmd','.nsbtx') -and $pr.Status -eq 'unresolved') {
                         $palettePath="$root\TEXTURE_COMPRESSED\$($pr.Parent)\input\$($pr.Id)$($pr.Extension)"
                     }
                 }
-                if ($inventory.ContainsKey(($row.OriginalId)) -and $palettePath -eq $row.SourcePath) { $palettePath=$decoded }
+                if ($inventory.ContainsKey(($row.OriginalId)) -and $palettePath -eq $sourcePath) { $palettePath=$decoded }
                 # Palette source may itself be a decoded compressed Nitro resource.
                 if ([IO.Path]::GetExtension($palettePath) -notin @('.nsbmd','.nsbtx') -or
                     [DqixAssetContainers]::Signature([IO.File]::ReadAllBytes($palettePath)) -notin @('BMD0','BTX0')) {
@@ -202,7 +221,7 @@ foreach ($row in $rows) {
             $tileIndex=0
             if(![int]::TryParse([string]$binding.TileIndex,[ref]$tileIndex)){throw 'OBG native tile index must be an integer.'}
             if($binding.SchemaVersion -ne 1 -or $binding.Kind -cne 'obg-native-tile' -or
-                $binding.SourceSHA256 -ine $sourceHash -or $row.PalettePath -ine $decoded -or
+                $binding.SourceSHA256 -ine $sourceHash -or $paletteSourcePath -ine $decoded -or
                 $row.Palette -cne 'embedded:0' -or $binding.TileIndex -lt 0 -or $binding.TileIndex -ge $native.TileCount){
                 throw 'OBG native tile binding differs from verified source.'
             }
@@ -211,7 +230,7 @@ foreach ($row in $rows) {
             if($row.SourceTexture -cne $expectedName -or $row.Layout -cne $expectedLayout){
                 throw 'OBG native tile binding differs from candidate name/layout.'
             }
-            [DqixObg]::VerifyTileImage($native,$tileIndex,$row.ImagePath)
+            [DqixObg]::VerifyTileImage($native,$tileIndex,$imagePath)
             $metadata.TileIndex=$tileIndex
             $metadata.PixelOffset=40+32*$metadata.TileIndex; $metadata.PixelLength=32
             $metadata.Width=8; $metadata.Height=8; $metadata.Bits=4
@@ -249,7 +268,7 @@ foreach ($row in $rows) {
                 }
                 $resolvedBanks=[DqixGraphics]::ResolveTileBanks($native,$screens.ToArray())
                 if (($resolvedBanks -join ',') -cne ($binding.TileBanks -join ',')) { throw 'Native tile bank-map differs from verified screen references.' }
-                $palette=[DqixGraphics]::ReadPalette([IO.File]::ReadAllBytes($row.PalettePath))
+                $palette=[DqixGraphics]::ReadPalette([IO.File]::ReadAllBytes($palettePath))
                 $image=[DqixGraphics]::RenderTiles($native,$palette,$resolvedBanks)
                 $image.Dispose()
                 $metadata.TilePaletteBanks=$resolvedBanks
