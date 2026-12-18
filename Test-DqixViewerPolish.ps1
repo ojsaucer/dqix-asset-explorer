@@ -6,6 +6,7 @@ param([string]$TestRoot)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Run with Windows PowerShell -STA.' }
+Add-Type -AssemblyName System.Windows.Forms
 if (!$TestRoot) { $TestRoot = Join-Path ([IO.Path]::GetTempPath()) ('dqix-viewer-polish-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)) }
 $run = [IO.Path]::GetFullPath($TestRoot)
 [void][IO.Directory]::CreateDirectory($run)
@@ -52,8 +53,10 @@ try {
         Assert 'Font panel loads the synthetic bank' ($fontPanel.BankCount -eq 1 -and $fontPanel.GlyphCount -eq 2)
         $fontPanel.SetLookup('A')
         Assert 'Font lookup names the glyph for a character' ($fontPanel.LookupInfoText -match 'Glyph 0' -and $fontPanel.LookupInfoText -match 'ASCII')
+        Assert 'Font lookup names the atlas cell for the glyph' ($fontPanel.LookupInfoText -match 'atlas cell column 1, row 1')
         $fontPanel.SetLookup('0x42')
         Assert 'Font lookup accepts a hex key' ($fontPanel.LookupInfoText -match 'Glyph 1' -and $fontPanel.LookupInfoText -match 'key 42')
+        Assert 'Hex key lookup reports its own atlas cell' ($fontPanel.LookupInfoText -match 'atlas cell column 2, row 1')
         $fontPanel.SetLookup('Z')
         Assert 'Font lookup reports a missing glyph' ($fontPanel.LookupInfoText -match 'No glyph')
         $fontPanel.SetAtlas($true)
@@ -73,17 +76,78 @@ try {
         $details = $packagePanel.MemberDetailsText
         Assert 'Member inspection names the path, folder, sizes and offset' ($details -match 'Path: unit\.nsbmd' -and $details -match 'Folder: \(root\)' -and $details -match 'Stored: \d+ byte\(s\) at offset \d+' -and $details -match 'decoded: \d+ byte\(s\)')
         Assert 'Member inspection shows the first bytes' ($details -match 'First bytes: 42 4d 44 30')
+        Assert 'Member inspection keeps a printable type stamp' ($details -match 'Compression / stamp: BMD0')
         $packagePanel.SelectMember('unit.nsbca')
         Assert 'Selecting another member updates the inspection' ($packagePanel.MemberDetailsText -match 'Path: unit\.nsbca' -and $packagePanel.MemberDetailsText -match 'First bytes: 42 43 41 30')
+        Assert 'A binary first word is shown as stored, not control characters' ([DqixContainerView]::DisplayStamp([string]([char]4) + [char]0 + [char]0 + [char]0) -eq 'stored' -and [DqixContainerView]::DisplayStamp('BCA0') -eq 'BCA0')
     } finally { $packagePanel.Dispose() }
+    # The root viewer attaches its member-open handler, and a nested container member reopens in the panel.
+    $fixtureRoot = Join-Path $run 'fixture'
+    [void][IO.Directory]::CreateDirectory($fixtureRoot)
+    $png = Join-Path $fixtureRoot 'fixture-native.png'
+    $image = New-Object Drawing.Bitmap 3, 1, ([Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    try {
+        $image.SetPixel(0, 0, [Drawing.Color]::FromArgb(0, 0, 0, 0))
+        $image.SetPixel(1, 0, [Drawing.Color]::FromArgb(255, 17, 99, 231))
+        $image.SetPixel(2, 0, [Drawing.Color]::FromArgb(255, 1, 2, 3))
+        $image.Save($png, [Drawing.Imaging.ImageFormat]::Png)
+    } finally { $image.Dispose() }
+    $pixel = [DqixTextureCatalog]::Read($png)
+    $asset = [pscustomobject]@{ AssetId = 'viewer-fixture'; Path = 'fixture-native.png'; ThumbnailPath = 'fixture-native.png'; SourceTexture = 'viewer-fixture'; Width = '3'; Height = '1'; Category = 'UI'; PixelHash = $pixel.Hash; OccurrenceCount = '1' }
+    $occurrence = [pscustomobject]@{ AssetId = 'viewer-fixture'; CanonicalPath = 'fixture-native.png'; Source = 'fixture'; SourcePath = 'fixture-native.png'; SourceSHA256 = $pixel.Hash; Kind = 'tile'; SourceTexture = 'viewer-fixture'; Width = '3'; Height = '1'; PixelHash = $pixel.Hash }
+    $library = [DqixViewerLibrary]::new([Management.Automation.PSObject[]]@($asset), [Management.Automation.PSObject[]]@($occurrence), $fixtureRoot, [string[]]@())
+    $viewer = [DqixTextureViewer]::new($library, (Join-Path $run 'selections'))
+    try {
+        $viewer.SuppressErrorDialogs = $true
+        $viewer.AttachPackages($packageDir)
+        Assert 'The root viewer wires the package member-open handler' ($viewer.PackageView.MemberOpenHandler -ne $null)
+        $nestedBytes = [IO.File]::ReadAllBytes((Join-Path $packageDir 'pack.narc'))
+        $opened = $viewer.PackageView.MemberOpenHandler.Invoke(0, 'nested.narc', $nestedBytes)
+        Assert 'A nested container member opens in the package panel from the handler' ($opened -match 'NARC container' -and $viewer.PackageView.MemberCount -eq 4 -and $viewer.PackageView.SelectedContainer.Kind -eq 'NARC')
+    } finally { $viewer.Dispose() }
 
-    # 3. Text: the record detail pane and control report.
+    # 3. Text: the record detail pane, search/filter composition, readable detail and control report.
+    $textDir = Join-Path $run 'text-fixture'
+    [void][IO.Directory]::CreateDirectory($textDir)
+    $body = [Text.Encoding]::ASCII.GetBytes("Hello`0World`0")
+    $tableBytes = New-Object byte[] (0x20 + $body.Length)
+    Put-U32 $tableBytes 0 1; Put-U32 $tableBytes 4 0x20; Put-U32 $tableBytes 8 $body.Length; Put-U32 $tableBytes 12 2
+    Put-U16 $tableBytes 0x10 1; $tableBytes[0x12] = 1; $tableBytes[0x13] = 0; Put-U32 $tableBytes 0x14 0
+    $body.CopyTo($tableBytes, 0x20)
+    [IO.File]::WriteAllBytes((Join-Path $textDir 'str_fixture.bin'), $tableBytes)
     $textPanel = [DqixTextBrowser]::new()
     try {
-        $detail = $textPanel.Controls.Find('TextRecordDetail', $true)
-        Assert 'Text viewer has a record detail pane' ($detail.Length -eq 1 -and $detail[0].Multiline -and $detail[0].ReadOnly)
-        $missing = @([DqixTextBrowser]::MissingTextControls($textPanel.TextControlReport()))
-        Assert 'Text control report lists every required control' ($missing.Count -eq 0)
+        $form = New-Object Windows.Forms.Form
+        $form.Controls.Add($textPanel)
+        $null = $form.Handle
+        try {
+            $textPanel.LoadFromDirectory($textDir)
+            $textPanel.SelectTable('str_fixture.bin')
+            $detail = $textPanel.Controls.Find('TextRecordDetail', $true)[0]
+            $filter = $textPanel.Controls.Find('TextFilter', $true)[0]
+            $sort = $textPanel.Controls.Find('TextSort', $true)[0]
+            $records = $textPanel.Controls.Find('TextRecords', $true)[0]
+            Assert 'Text viewer has a record detail pane' ($detail.Multiline -and $detail.ReadOnly)
+            $missing = @([DqixTextBrowser]::MissingTextControls($textPanel.TextControlReport()))
+            Assert 'Text control report lists every required control' ($missing.Count -eq 0)
+            $records.SelectedIndex = 0
+            Assert 'Record detail shows the table, evidence and readable text' (($textPanel.RecordDetailText -match 'Table: str_fixture\.bin') -and ($textPanel.RecordDetailText -match 'Evidence: string start; ASCII \(proven\)') -and ($textPanel.RecordDetailText -match '(?s)Text:\r?\nHello') -and $textPanel.ShownCount -eq 1)
+            $filter.SelectedIndex = 2
+            Assert 'Plain strings filter hides instruction rows' ($textPanel.ShownCount -eq 0)
+            $filter.SelectedIndex = 1
+            Assert 'Switching to instruction only after a filter restores matching rows' ($textPanel.ShownCount -eq 1)
+            $textPanel.SearchText = 'Hello'
+            Assert 'Search finds the known string' ($textPanel.ShownCount -eq 1)
+            $filter.SelectedIndex = 2
+            Assert 'Search obeys the active plain-strings filter' ($textPanel.ShownCount -eq 0)
+            $filter.SelectedIndex = 0
+            Assert 'Switching back to all rows restores the search hit' ($textPanel.ShownCount -eq 1)
+            $sort.SelectedIndex = 2
+            Assert 'Sorting keeps the search hit visible' ($textPanel.ShownCount -eq 1)
+            $sort.SelectedIndex = 0
+            $textPanel.SearchText = ''
+            Assert 'Clearing search restores the selected table' ($textPanel.SelectedTableName -eq 'str_fixture.bin' -and $textPanel.ShownCount -eq 1)
+        } finally { $form.Dispose() }
     } finally { $textPanel.Dispose() }
 
     Write-Output ('PASS: ' + $checks.Count + ' viewer polish checks passed, 0 failed.')

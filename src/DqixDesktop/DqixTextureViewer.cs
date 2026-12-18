@@ -10973,6 +10973,9 @@ public sealed class DqixTextBrowser : UserControl
     private readonly List<Row> allRows = new List<Row>();
     private readonly List<Row> MenuOrderRows = new List<Row>();
     private readonly List<Row> blobRows = new List<Row>();
+    // The rows the current table or search produced before filter and sort are applied, so a filter
+    // change can widen again and search, filter and sort compose instead of rebuilding each other.
+    private readonly List<Row> viewRows = new List<Row>();
     private readonly List<Row> shown = new List<Row>();
     private readonly Dictionary<string, DqixTextTable> parsed = new Dictionary<string, DqixTextTable>(StringComparer.OrdinalIgnoreCase);
     private int refused;
@@ -11054,7 +11057,7 @@ public sealed class DqixTextBrowser : UserControl
     // is counted as refused, never shown as an empty one.
     public void LoadFromDirectory(string root)
     {
-        tables.Items.Clear(); records.Items.Clear(); allRows.Clear(); MenuOrderRows.Clear(); blobRows.Clear(); shown.Clear(); parsed.Clear(); refused = 0;
+        tables.Items.Clear(); records.Items.Clear(); allRows.Clear(); MenuOrderRows.Clear(); blobRows.Clear(); viewRows.Clear(); shown.Clear(); parsed.Clear(); refused = 0;
         loadedRoot = root;
         if (String.IsNullOrEmpty(root) || !Directory.Exists(root))
         {
@@ -11142,7 +11145,7 @@ public sealed class DqixTextBrowser : UserControl
     public void LoadFromDirectoryAsync(string root)
     {
         if (loader.IsBusy) throw new InvalidOperationException("A text load is already running.");
-        tables.Items.Clear(); records.Items.Clear(); allRows.Clear(); MenuOrderRows.Clear(); blobRows.Clear(); shown.Clear(); parsed.Clear(); refused = 0;
+        tables.Items.Clear(); records.Items.Clear(); allRows.Clear(); MenuOrderRows.Clear(); blobRows.Clear(); viewRows.Clear(); shown.Clear(); parsed.Clear(); refused = 0;
         loadedRoot = root;
         if (String.IsNullOrEmpty(root) || !Directory.Exists(root))
         {
@@ -11293,11 +11296,11 @@ public sealed class DqixTextBrowser : UserControl
     readonly ComboBox filter = new ComboBox(), sort = new ComboBox(), language = new ComboBox();
     readonly Label fieldInfo = new Label();
 
-    // Sort and filter act on the rows already on screen, so they never re-read a table.
+    // Filter and sort rebuild from viewRows (the current table or the current search hits), so a
+    // filter can widen again and search, filter and sort compose without re-reading a table.
     void RefreshView()
     {
-        List<Row> rows = new List<Row>();
-        foreach (object item in records.Items) if (item is Row) rows.Add((Row)item);
+        List<Row> rows = new List<Row>(viewRows);
         int mode = sort == null ? 0 : sort.SelectedIndex;
         if (mode == 1) rows.Sort(delegate(Row a, Row b) { return String.Compare(a.TableName, b.TableName, StringComparison.OrdinalIgnoreCase); });
         else if (mode == 2) rows.Sort(delegate(Row a, Row b) { return String.Compare(a.Text, b.Text, StringComparison.OrdinalIgnoreCase); });
@@ -11368,21 +11371,21 @@ public sealed class DqixTextBrowser : UserControl
     void ShowTable()
     {
         TableItem item = tables.SelectedItem as TableItem;
-        records.BeginUpdate(); records.Items.Clear();
+        viewRows.Clear();
         // A packaged table is already parsed; list its strings and name its block encoding.
         if (item != null && item.Member != null)
         {
             string key = item.Label;
             if (memberRows.ContainsKey(key))
             {
-                foreach (Row row in memberRows[key]) records.Items.Add(row);
+                foreach (Row row in memberRows[key]) viewRows.Add(row);
                 DqixTextTable parsedMember = memberParsed.ContainsKey(key) ? memberParsed[key] : null;
-                status.Text = key + ": " + records.Items.Count + " string(s), " + (parsedMember == null ? 0 : parsedMember.RecordCount)
+                status.Text = key + ": " + viewRows.Count + " string(s), " + (parsedMember == null ? 0 : parsedMember.RecordCount)
                     + " record(s), " + (parsedMember == null ? "unknown" : parsedMember.EncodingName)
                     + " block; menu order is Script::ExecuteSingleInstruction 0x020307D0 with Script::GetDataString 0x02030A84.";
             }
             else status.Text = key + ": not parsed.";
-            records.EndUpdate(); RefreshView();
+            RefreshView();
             return;
         }
         if (item != null)
@@ -11392,32 +11395,35 @@ public sealed class DqixTextBrowser : UserControl
             {
                 Row row = chosen[i];
                 if (!String.Equals(row.TablePath, item.Path, StringComparison.OrdinalIgnoreCase)) continue;
-                records.Items.Add(row);
+                viewRows.Add(row);
             }
             DqixTextTable table = parsed.ContainsKey(item.Path) ? parsed[item.Path] : null;
-            status.Text = item.Label + ": " + records.Items.Count + " string(s), " + (table == null ? 0 : table.RecordCount) + " record(s), "
+            status.Text = item.Label + ": " + viewRows.Count + " string(s), " + (table == null ? 0 : table.RecordCount) + " record(s), "
                 + (table == null ? "unknown" : table.EncodingName) + " block; menu order is Script::ExecuteSingleInstruction 0x020307D0 with Script::GetDataString 0x02030A84.";
         }
-        records.EndUpdate(); RefreshView();
+        RefreshView();
     }
 
     // Search across every loaded table, not only the visible one; an empty query restores the table.
+    // The hits become viewRows and then pass through the current filter and sort, so search, filter
+    // and sort compose instead of the search dropping them.
     public void ApplySearch()
     {
         string query = search.Text == null ? String.Empty : search.Text.Trim();
         if (query.Length == 0) { ShowTable(); return; }
-        shown.Clear();
-        records.BeginUpdate(); records.Items.Clear();
+        viewRows.Clear();
         foreach (Row row in allRows)
         {
             if (row.Text.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0
                 && row.TableName.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0) continue;
-            shown.Add(row); records.Items.Add(row);
-            if (shown.Count >= 2000) break;
+            viewRows.Add(row);
+            if (viewRows.Count >= 2000) break;
         }
-        records.EndUpdate();
-        status.Text = "Text search: " + shown.Count + " string(s) across " + tables.Items.Count + " table(s)"
-            + (shown.Count >= 2000 ? " (first 2000 shown)" : String.Empty) + ".";
+        int hits = viewRows.Count;
+        RefreshView();
+        status.Text = "Text search: " + hits + " string(s) across " + tables.Items.Count + " table(s)"
+            + (hits >= 2000 ? " (first 2000 shown)" : String.Empty)
+            + (shown.Count < hits ? ", " + shown.Count + " shown after filter" : String.Empty) + ".";
     }
 
     public string SelectedTableName
@@ -11713,6 +11719,16 @@ public sealed class DqixContainerView
     {
         if (member == null) return String.Empty;
         return member.Named ? member.Name : "#" + member.Index.ToString(CultureInfo.InvariantCulture);
+    }
+
+    // A member's first four bytes are a readable type stamp for model/character/archive data, but
+    // some stored members (for example a NARC bcfg record) start with binary values. Show "stored"
+    // for those instead of control characters in the member list and details pane.
+    public static string DisplayStamp(string signature)
+    {
+        if (String.IsNullOrEmpty(signature)) return "stored";
+        foreach (char c in signature) if (c < 32 || c > 126) return "stored";
+        return signature.Trim().Length == 0 ? "stored" : signature;
     }
 
     public string Describe()
@@ -12490,7 +12506,7 @@ public sealed class DqixPackagePanel : UserControl
                 row.SubItems.Add(FolderOf(DqixContainerView.MemberName(member)));
                 row.SubItems.Add(member.Length.ToString(CultureInfo.InvariantCulture));
                 row.SubItems.Add((member.Data == null ? 0 : member.Data.Length).ToString(CultureInfo.InvariantCulture));
-                string stamp = String.IsNullOrEmpty(member.Signature) ? "stored" : member.Signature;
+                string stamp = DqixContainerView.DisplayStamp(member.Signature);
                 row.SubItems.Add(member.Decoded ? "LZ10 decoded / " + stamp : stamp);
                 row.SubItems.Add(member.Offset.ToString(CultureInfo.InvariantCulture));
                 row.Tag = member;
@@ -12531,7 +12547,7 @@ public sealed class DqixPackagePanel : UserControl
             memberDetails.Text = "Path: " + DqixContainerView.MemberName(archive) + Environment.NewLine
                 + "Folder: " + FolderOf(DqixContainerView.MemberName(archive)) + " | member #" + archive.Index + " of " + members.Items.Count + Environment.NewLine
                 + "Stored: " + archive.Length + " byte(s) at offset " + archive.Offset + " | decoded: " + (archive.Data == null ? 0 : archive.Data.Length) + " byte(s)" + Environment.NewLine
-                + "Compression / stamp: " + (String.IsNullOrEmpty(archive.Signature) ? "stored" : archive.Signature) + (archive.Decoded ? " (LZ10 decoded)" : "") + Environment.NewLine
+                + "Compression / stamp: " + DqixContainerView.DisplayStamp(archive.Signature) + (archive.Decoded ? " (LZ10 decoded)" : "") + Environment.NewLine
                 + "First bytes: " + HexPreview(archive.Data, 32);
             return;
         }
@@ -12687,13 +12703,39 @@ public sealed class DqixPackagePanel : UserControl
         return output;
     }
 
+    // A nested NARC/PAC/GPC1 member opens in this panel even when the host has not supplied a
+    // member-open handler, so container hierarchy navigation does not depend on the host route.
+    private bool TryOpenNestedContainer(DqixContainerView currentContainer, string name, byte[] data, out string message)
+    {
+        message = null;
+        if (currentContainer != null && currentContainer.Kind == "count+offset") return false;
+        if (data == null || data.Length == 0) return false;
+        string kind = DqixContainerReader.SniffKindWithPath(name ?? String.Empty, data, data.Length);
+        if (kind != "NARC" && kind != "PAC" && kind != "CountOffset" && kind != "prefixed-GPC1" && kind != "GPC1") return false;
+        try
+        {
+            string summary = OpenContainerBytes(name, data, null);
+            message = "Packages: " + name + " - " + summary;
+            status.Text = message;
+            return true;
+        }
+        catch (InvalidDataException) { return false; }
+    }
+
     public string OpenMemberAt(int index)
     {
         if (container != null)
         {
             DqixArchiveMember member = container.MemberAt(index);
-            if (MemberOpenHandler == null) throw new InvalidOperationException("No member viewer is attached.");
-            string message = MemberOpenHandler(member.Index, DqixContainerView.MemberName(member), member.Data ?? new byte[0]);
+            string memberName = DqixContainerView.MemberName(member);
+            byte[] data = member.Data ?? new byte[0];
+            if (MemberOpenHandler == null)
+            {
+                string nested;
+                if (TryOpenNestedContainer(container, memberName, data, out nested)) return nested;
+                throw new InvalidOperationException("No member viewer is attached.");
+            }
+            string message = MemberOpenHandler(member.Index, memberName, data);
             status.Text = message;
             return message;
         }
@@ -12701,8 +12743,14 @@ public sealed class DqixPackagePanel : UserControl
         {
             if (index < 0 || index >= current.Members.Count) throw new ArgumentOutOfRangeException("index");
             DqixGpcVerifier.Member member = current.Members[index];
-            if (MemberOpenHandler == null) throw new InvalidOperationException("No member viewer is attached.");
-            string message = MemberOpenHandler(index, member.Name, member.Data ?? new byte[0]);
+            byte[] data = member.Data ?? new byte[0];
+            if (MemberOpenHandler == null)
+            {
+                string nested;
+                if (TryOpenNestedContainer(null, member.Name, data, out nested)) return nested;
+                throw new InvalidOperationException("No member viewer is attached.");
+            }
+            string message = MemberOpenHandler(index, member.Name, data);
             status.Text = message;
             return message;
         }
@@ -12894,7 +12942,7 @@ public sealed class DqixGameFontPanel : UserControl
         if (String.IsNullOrEmpty(query)) { lookupInfo.Text = "Lookup a character or hex key."; return; }
         DqixGameFontGlyph glyph = LookupGlyph(query);
         lookupInfo.Text = glyph == null ? "No glyph for \"" + query + "\"."
-            : "Glyph " + glyph.Index + ": key " + glyph.KeyHex + " \"" + glyph.Key + "\", " + glyph.Width + "x" + glyph.Height
+            : "Glyph " + glyph.Index + " (atlas cell column " + (glyph.Index % 16 + 1) + ", row " + (glyph.Index / 16 + 1) + "): key " + glyph.KeyHex + " \"" + glyph.Key + "\", " + glyph.Width + "x" + glyph.Height
                 + " at bit " + glyph.BitOffset + (glyph.IsAscii ? ", ASCII" : ", tag");
     }
 

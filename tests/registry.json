@@ -5151,7 +5151,28 @@
                                        "Result":  "PASS",
                                        "Date":  "2026-12-18"
                                    },
-                      "Note":  "Rom-free synthetic checks for the D-priority viewer polish: font glyph atlas and character/hex lookup, package member folder column and member inspection text, and the text viewer record detail pane and control report. Measured 2026-12-18: 16 checks."
+                      "Note":  "Rom-free synthetic checks for the D-priority viewer polish: font glyph atlas, character/hex lookup with atlas cell names, package member folder column, member inspection and root viewer nested-container open handler, binary stamp display, and the text viewer readable record detail, search/filter/sort composition and control report. Measured 2026-12-18: 30 checks."
+                  },
+                  {
+                      "Name":  "Test-DqixMoviePlayerState.ps1",
+                      "Area":  "video",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixMoviePlayerState.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-18"
+                                   },
+                      "Note":  "Rom-free synthetic checks for the movie preview state with a stub decoder and synthetic MODS container: pause freezes the frame, frame count and position; resume presents the very next frame; seek while paused stays paused on the covering frame slot and shows only one frame; fractional seek snaps to the frame that covers the requested time; and a seek to the duration ends cleanly without an FFmpeg no-frames error. Measured 2026-12-18: 12 checks."
                   },
                   {
                       "Name":  "tests/ui/Test-DqixCellPlayback.ps1",
