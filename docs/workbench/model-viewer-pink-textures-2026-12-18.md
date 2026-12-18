@@ -116,6 +116,8 @@ from their own TEX0.
 The 4 flat-only models and 155 no-material models are not pink and have no
 texture reference to bind (node trees or flat material colours).
 
+Jay ruled on 2026-12-18 that these 183 pink materials / 117 models stay documented exceptions; no binding rule is relaxed (no single bank copy outside the proved area chain, no guessed ASCII names).
+
 ## Reference repositories (no new decoder written)
 
 All fixes use existing product decoders (`DqixNsbmd`, `DqixNsbtx`,
