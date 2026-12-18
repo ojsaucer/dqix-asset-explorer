@@ -1,0 +1,163 @@
+{
+    "SchemaVersion":  1,
+    "Kind":  "dqix-resource-incremental-benchmark",
+    "Date":  "2026-12-18",
+    "Source":  "synthetic resource store; deterministic 1024-byte artifact per resource",
+    "ResourceCountRequested":  600,
+    "Textures":  360,
+    "Models":  120,
+    "Previews":  120,
+    "Archives":  12,
+    "ExtraArchiveMembers":  10,
+    "ObjectCount":  618,
+    "ViewerEditChangedVersions":  false,
+    "Scenarios":  [
+                      {
+                          "Scenario":  "initial-full",
+                          "Change":  "no existing store; clean full preparation",
+                          "TotalResources":  613,
+                          "BeforeProcessed":  613,
+                          "BeforeMilliseconds":  13558.7,
+                          "BeforeApplyMilliseconds":  12636.9,
+                          "AfterProcessed":  613,
+                          "AfterReused":  0,
+                          "AfterRemoved":  0,
+                          "AfterMilliseconds":  19381.9,
+                          "AfterApplyMilliseconds":  18520.4,
+                          "Reasons":  {
+                                          "new":  613
+                                      },
+                          "ManifestMatchesCleanFull":  true,
+                          "IndexMatchesCleanFull":  true
+                      },
+                      {
+                          "Scenario":  "no-change",
+                          "Change":  "no resource, decoder or processor change",
+                          "TotalResources":  613,
+                          "BeforeProcessed":  613,
+                          "BeforeMilliseconds":  13920.9,
+                          "BeforeApplyMilliseconds":  12919.4,
+                          "AfterProcessed":  0,
+                          "AfterReused":  613,
+                          "AfterRemoved":  0,
+                          "AfterMilliseconds":  11944.7,
+                          "AfterApplyMilliseconds":  11938.5,
+                          "Reasons":  {
+
+                                      },
+                          "ManifestMatchesCleanFull":  true,
+                          "IndexMatchesCleanFull":  true
+                      },
+                      {
+                          "Scenario":  "one-texture",
+                          "Change":  "one texture content changed",
+                          "TotalResources":  613,
+                          "BeforeProcessed":  613,
+                          "BeforeMilliseconds":  15084,
+                          "BeforeApplyMilliseconds":  13963.8,
+                          "AfterProcessed":  2,
+                          "AfterReused":  611,
+                          "AfterRemoved":  0,
+                          "AfterMilliseconds":  1116.2,
+                          "AfterApplyMilliseconds":  1092.3,
+                          "Reasons":  {
+                                          "dependency-changed":  1,
+                                          "content-changed":  1
+                                      },
+                          "ManifestMatchesCleanFull":  true,
+                          "IndexMatchesCleanFull":  true
+                      },
+                      {
+                          "Scenario":  "texture-decoder",
+                          "Change":  "texture decoder version changed",
+                          "TotalResources":  613,
+                          "BeforeProcessed":  613,
+                          "BeforeMilliseconds":  17107.6,
+                          "BeforeApplyMilliseconds":  16001.7,
+                          "AfterProcessed":  361,
+                          "AfterReused":  252,
+                          "AfterRemoved":  0,
+                          "AfterMilliseconds":  7833,
+                          "AfterApplyMilliseconds":  7028.9,
+                          "Reasons":  {
+                                          "dependency-changed":  1,
+                                          "decoder-changed":  360
+                                      },
+                          "ManifestMatchesCleanFull":  true,
+                          "IndexMatchesCleanFull":  true
+                      },
+                      {
+                          "Scenario":  "one-model",
+                          "Change":  "one model content changed",
+                          "TotalResources":  613,
+                          "BeforeProcessed":  613,
+                          "BeforeMilliseconds":  17666.7,
+                          "BeforeApplyMilliseconds":  16509.8,
+                          "AfterProcessed":  2,
+                          "AfterReused":  611,
+                          "AfterRemoved":  0,
+                          "AfterMilliseconds":  906.6,
+                          "AfterApplyMilliseconds":  897.2,
+                          "Reasons":  {
+                                          "content-changed":  1,
+                                          "dependency-changed":  1
+                                      },
+                          "ManifestMatchesCleanFull":  true,
+                          "IndexMatchesCleanFull":  true
+                      },
+                      {
+                          "Scenario":  "new-archive",
+                          "Change":  "new archive and ten descendants added",
+                          "TotalResources":  624,
+                          "BeforeProcessed":  624,
+                          "BeforeMilliseconds":  15741.5,
+                          "BeforeApplyMilliseconds":  14806.9,
+                          "AfterProcessed":  11,
+                          "AfterReused":  613,
+                          "AfterRemoved":  0,
+                          "AfterMilliseconds":  1391.5,
+                          "AfterApplyMilliseconds":  1363.3,
+                          "Reasons":  {
+                                          "new":  11
+                                      },
+                          "ManifestMatchesCleanFull":  true,
+                          "IndexMatchesCleanFull":  true
+                      },
+                      {
+                          "Scenario":  "unrelated-viewer",
+                          "Change":  "viewer-only edit; no resource version changed",
+                          "TotalResources":  624,
+                          "BeforeProcessed":  624,
+                          "BeforeMilliseconds":  15460.2,
+                          "BeforeApplyMilliseconds":  14710.2,
+                          "AfterProcessed":  0,
+                          "AfterReused":  624,
+                          "AfterRemoved":  0,
+                          "AfterMilliseconds":  1514.3,
+                          "AfterApplyMilliseconds":  1507.2,
+                          "Reasons":  {
+
+                                      },
+                          "ManifestMatchesCleanFull":  true,
+                          "IndexMatchesCleanFull":  true
+                      },
+                      {
+                          "Scenario":  "no-change-repeat",
+                          "Change":  "no resource, decoder or processor change after warm-up",
+                          "TotalResources":  624,
+                          "BeforeProcessed":  624,
+                          "BeforeMilliseconds":  16615.8,
+                          "BeforeApplyMilliseconds":  15511.9,
+                          "AfterProcessed":  0,
+                          "AfterReused":  624,
+                          "AfterRemoved":  0,
+                          "AfterMilliseconds":  991.9,
+                          "AfterApplyMilliseconds":  983.7,
+                          "Reasons":  {
+
+                                      },
+                          "ManifestMatchesCleanFull":  true,
+                          "IndexMatchesCleanFull":  true
+                      }
+                  ]
+}
