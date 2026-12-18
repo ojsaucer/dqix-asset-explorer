@@ -1,0 +1,514 @@
+{
+    "Tool":  "Verify-DqixUniversalRawExport.ps1",
+    "StartedUtc":  "2026-12-18T03:41:25.4572534Z",
+    "FinishedUtc":  "2026-12-18T04:15:28.4422907Z",
+    "Inventory":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\a2-reconciliation-2026-12-15\\inv-run1\\universal-inventory.json",
+    "InventoryBytes":  71842366,
+    "InventorySHA256":  "8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee",
+    "ExpectedInventorySHA256":  "8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee",
+    "InventoryLoadMs":  4534,
+    "Rom":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\rom\\dqix.nds",
+    "RomBytes":  268435456,
+    "RomSHA256":  "a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32",
+    "ExpectedRomSHA256":  "a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32",
+    "Workspace":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f",
+    "ManifestPath":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\agent1-raw-export-2026-12-18\\universal-raw-export-manifest-2026-12-18.csv",
+    "ManifestSHA256":  "5a8cd6251967de7a7269d6b6aa1b6e307def60694465ac782526c594680b5534",
+    "ManifestFileBytes":  25223860,
+    "ManifestRows":  96568,
+    "FailuresPath":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\agent1-raw-export-2026-12-18\\universal-raw-export-failures-2026-12-18.csv",
+    "FailuresSHA256":  "f539ef8729c26843ebc4073b0c1209741d440973d347922941a29d82a401d4f4",
+    "FailureRows":  0,
+    "FamiliesPath":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\agent1-raw-export-2026-12-18\\universal-raw-export-families-2026-12-18.csv",
+    "FamiliesSHA256":  "903fce5846d91abb5871ec5c59d7a0d93b96694dbde92ce1accad02f1b579e6f",
+    "Staging":  "temporary folder outside the workspace; exported files were hashed from disk and removed after each check",
+    "Totals":  {
+                   "InventoryRows":  104031,
+                   "NonGapDenominator":  96568,
+                   "GapRows":  7463,
+                   "Attempted":  96568,
+                   "Passed":  96568,
+                   "Failed":  0,
+                   "Refused":  0,
+                   "Skipped":  0,
+                   "TotalBytesExported":  535450876,
+                   "TotalBytesReadBack":  535450876,
+                   "NonGapPassPercent":  100
+               },
+    "Breakdowns":  {
+                       "NestedRows":  89044,
+                       "NestedPassed":  89044,
+                       "DuplicateRows":  41273,
+                       "DuplicatePassed":  41273,
+                       "UnknownNonGapRows":  1111,
+                       "UnknownNonGapPassed":  1111,
+                       "RefusedNonGapRows":  296,
+                       "RefusedNonGapPassed":  296,
+                       "WrapperOnlyNonGapRows":  504,
+                       "WrapperOnlyNonGapPassed":  504,
+                       "GenericInspectorRows":  646,
+                       "GenericInspectorPassed":  646,
+                       "GenericInspectorHexOk":  646,
+                       "GenericInspectorHexFailed":  0,
+                       "SpecializedViewerRows":  95922,
+                       "NamedNoPanelRows":  7463,
+                       "NonGapNamedNoPanelRows":  0,
+                       "EmptyRouteOutcomes":  0,
+                       "NonGapEmptyRouteOutcomes":  0
+                   },
+    "PathStyleContainers":  {
+                                "Count":  12,
+                                "Passed":  12,
+                                "Rows":  [
+                                             "fat:5473!1|G:/XENLON/build/map/src/d/d04/d04m02/effect/2mse/D04M02E1.chr|PASS",
+                                             "fat:5669!1|G:/XENLON/build/map/src/f/f17/f17m00/effect/2mse/F17E1.chr|PASS",
+                                             "fat:5672!1|G:/XENLON/build/map/src/f/f18/f18m00/effect/2mse/F18E1.chr|PASS",
+                                             "fat:5675!1|G:/XENLON/build/map/src/f/f19/f19m00/effect/2mse/F19E1.chr|PASS",
+                                             "fat:5678!1|G:/XENLON/build/map/src/f/f20/f20m00/effect/2mse/F20M00E1.chr|PASS",
+                                             "fat:5711!1|G:/XENLON/build/map/src/f/f39/f39m00/effect/2mse/F39E1.chr|PASS",
+                                             "fat:5730!1|G:/XENLON/build/map/src/f/f48/f48m00/effect/2mse/F48E1.chr|PASS",
+                                             "fat:5791!1|G:/XENLON/build/map/src/h/h12/h12m01/effect/2mse/H12E1.chr|PASS",
+                                             "fat:5957!1|G:/XENLON/build/map/src/m/m09/m09m15/effect/2mse/M09M15E1.chr|PASS",
+                                             "fat:6013!1|G:/XENLON/build/map/src/m/m12/m12m10/effect/2mse/M12M10E1.chr|PASS",
+                                             "fat:6262!1|G:/XENLON/build/map/src/x/x03/x03m09/effect/2mse/X03M09E1.chr|PASS",
+                                             "fat:6339!1|G:/XENLON/build/map/src/x/x05/x05m13/effect/2mse/X05M13E1.chr|PASS"
+                                         ],
+                                "Exports":  [
+                                                {
+                                                    "ResourceId":  "fat:5473!1",
+                                                    "MemberName":  "G:/XENLON/build/map/src/d/d04/d04m02/effect/2mse/D04M02E1.chr",
+                                                    "Result":  "PASS",
+                                                    "Error":  ""
+                                                },
+                                                {
+                                                    "ResourceId":  "fat:5669!1",
+                                                    "MemberName":  "G:/XENLON/build/map/src/f/f17/f17m00/effect/2mse/F17E1.chr",
+                                                    "Result":  "PASS",
+                                                    "Error":  ""
+                                                },
+                                                {
+                                                    "ResourceId":  "fat:5672!1",
+                                                    "MemberName":  "G:/XENLON/build/map/src/f/f18/f18m00/effect/2mse/F18E1.chr",
+                                                    "Result":  "PASS",
+                                                    "Error":  ""
+                                                },
+                                                {
+                                                    "ResourceId":  "fat:5675!1",
+                                                    "MemberName":  "G:/XENLON/build/map/src/f/f19/f19m00/effect/2mse/F19E1.chr",
+                                                    "Result":  "PASS",
+                                                    "Error":  ""
+                                                },
+                                                {
+                                                    "ResourceId":  "fat:5678!1",
+                                                    "MemberName":  "G:/XENLON/build/map/src/f/f20/f20m00/effect/2mse/F20M00E1.chr",
+                                                    "Result":  "PASS",
+                                                    "Error":  ""
+                                                },
+                                                {
+                                                    "ResourceId":  "fat:5711!1",
+                                                    "MemberName":  "G:/XENLON/build/map/src/f/f39/f39m00/effect/2mse/F39E1.chr",
+                                                    "Result":  "PASS",
+                                                    "Error":  ""
+                                                },
+                                                {
+                                                    "ResourceId":  "fat:5730!1",
+                                                    "MemberName":  "G:/XENLON/build/map/src/f/f48/f48m00/effect/2mse/F48E1.chr",
+                                                    "Result":  "PASS",
+                                                    "Error":  ""
+                                                },
+                                                {
+                                                    "ResourceId":  "fat:5791!1",
+                                                    "MemberName":  "G:/XENLON/build/map/src/h/h12/h12m01/effect/2mse/H12E1.chr",
+                                                    "Result":  "PASS",
+                                                    "Error":  ""
+                                                },
+                                                {
+                                                    "ResourceId":  "fat:5957!1",
+                                                    "MemberName":  "G:/XENLON/build/map/src/m/m09/m09m15/effect/2mse/M09M15E1.chr",
+                                                    "Result":  "PASS",
+                                                    "Error":  ""
+                                                },
+                                                {
+                                                    "ResourceId":  "fat:6013!1",
+                                                    "MemberName":  "G:/XENLON/build/map/src/m/m12/m12m10/effect/2mse/M12M10E1.chr",
+                                                    "Result":  "PASS",
+                                                    "Error":  ""
+                                                },
+                                                {
+                                                    "ResourceId":  "fat:6262!1",
+                                                    "MemberName":  "G:/XENLON/build/map/src/x/x03/x03m09/effect/2mse/X03M09E1.chr",
+                                                    "Result":  "PASS",
+                                                    "Error":  ""
+                                                },
+                                                {
+                                                    "ResourceId":  "fat:6339!1",
+                                                    "MemberName":  "G:/XENLON/build/map/src/x/x05/x05m13/effect/2mse/X05M13E1.chr",
+                                                    "Result":  "PASS",
+                                                    "Error":  ""
+                                                }
+                                            ]
+                            },
+    "EmptyGpc2":  {
+                      "Count":  2,
+                      "RawExported":  2,
+                      "VerifierAccepted":  2,
+                      "PackageNamedRefusalKept":  2,
+                      "Rows":  [
+                                   "fat:6638|28|178144beb120492c9f47f4dbf955f3b0ca325c2f096463a23deef9d26560aaf5|PASS",
+                                   "fat:7487|28|178144beb120492c9f47f4dbf955f3b0ca325c2f096463a23deef9d26560aaf5|PASS"
+                               ],
+                      "Checks":  [
+                                     {
+                                         "ResourceId":  "fat:6638",
+                                         "Result":  "PASS",
+                                         "Error":  ""
+                                     },
+                                     {
+                                         "ResourceId":  "fat:7487",
+                                         "Result":  "PASS",
+                                         "Error":  ""
+                                     }
+                                 ]
+                  },
+    "Families":  [
+                     {
+                         "Family":  "animation",
+                         "InventoryRows":  15065,
+                         "GapRows":  0,
+                         "ManifestRows":  15065,
+                         "Passed":  15065,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  32641847,
+                         "InventoryBytes":  32641847
+                     },
+                     {
+                         "Family":  "audio",
+                         "InventoryRows":  3,
+                         "GapRows":  0,
+                         "ManifestRows":  3,
+                         "Passed":  3,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  69182400,
+                         "InventoryBytes":  69182400
+                     },
+                     {
+                         "Family":  "battle-action",
+                         "InventoryRows":  1011,
+                         "GapRows":  0,
+                         "ManifestRows":  1011,
+                         "Passed":  1011,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  1158336,
+                         "InventoryBytes":  1158336
+                     },
+                     {
+                         "Family":  "cell",
+                         "InventoryRows":  138,
+                         "GapRows":  0,
+                         "ManifestRows":  138,
+                         "Passed":  138,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  58204,
+                         "InventoryBytes":  58204
+                     },
+                     {
+                         "Family":  "cell-animation",
+                         "InventoryRows":  108,
+                         "GapRows":  0,
+                         "ManifestRows":  108,
+                         "Passed":  108,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  17238,
+                         "InventoryBytes":  17238
+                     },
+                     {
+                         "Family":  "code",
+                         "InventoryRows":  42,
+                         "GapRows":  0,
+                         "ManifestRows":  42,
+                         "Passed":  42,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  2268081,
+                         "InventoryBytes":  2268081
+                     },
+                     {
+                         "Family":  "collision",
+                         "InventoryRows":  1178,
+                         "GapRows":  0,
+                         "ManifestRows":  1178,
+                         "Passed":  1178,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  2749192,
+                         "InventoryBytes":  2749192
+                     },
+                     {
+                         "Family":  "data-table",
+                         "InventoryRows":  303,
+                         "GapRows":  0,
+                         "ManifestRows":  303,
+                         "Passed":  303,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  3943149,
+                         "InventoryBytes":  3943149
+                     },
+                     {
+                         "Family":  "effect-table",
+                         "InventoryRows":  107,
+                         "GapRows":  0,
+                         "ManifestRows":  107,
+                         "Passed":  107,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  49248,
+                         "InventoryBytes":  49248
+                     },
+                     {
+                         "Family":  "event-script",
+                         "InventoryRows":  736,
+                         "GapRows":  0,
+                         "ManifestRows":  736,
+                         "Passed":  736,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  13148024,
+                         "InventoryBytes":  13148024
+                     },
+                     {
+                         "Family":  "font",
+                         "InventoryRows":  25,
+                         "GapRows":  0,
+                         "ManifestRows":  25,
+                         "Passed":  25,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  104700,
+                         "InventoryBytes":  104700
+                     },
+                     {
+                         "Family":  "map",
+                         "InventoryRows":  667,
+                         "GapRows":  0,
+                         "ManifestRows":  667,
+                         "Passed":  667,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  195691,
+                         "InventoryBytes":  195691
+                     },
+                     {
+                         "Family":  "minimap",
+                         "InventoryRows":  268,
+                         "GapRows":  0,
+                         "ManifestRows":  268,
+                         "Passed":  268,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  3414816,
+                         "InventoryBytes":  3414816
+                     },
+                     {
+                         "Family":  "minimap-manifest",
+                         "InventoryRows":  3,
+                         "GapRows":  0,
+                         "ManifestRows":  3,
+                         "Passed":  3,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  147245,
+                         "InventoryBytes":  147245
+                     },
+                     {
+                         "Family":  "model",
+                         "InventoryRows":  8822,
+                         "GapRows":  0,
+                         "ManifestRows":  8822,
+                         "Passed":  8822,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  54721179,
+                         "InventoryBytes":  54721179
+                     },
+                     {
+                         "Family":  "movie",
+                         "InventoryRows":  6,
+                         "GapRows":  0,
+                         "ManifestRows":  6,
+                         "Passed":  6,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  10960996,
+                         "InventoryBytes":  10960996
+                     },
+                     {
+                         "Family":  "package",
+                         "InventoryRows":  8193,
+                         "GapRows":  0,
+                         "ManifestRows":  8193,
+                         "Passed":  8193,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  207163024,
+                         "InventoryBytes":  207163024
+                     },
+                     {
+                         "Family":  "rom-region",
+                         "InventoryRows":  1,
+                         "GapRows":  0,
+                         "ManifestRows":  1,
+                         "Passed":  1,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  2112,
+                         "InventoryBytes":  2112
+                     },
+                     {
+                         "Family":  "screen-layer",
+                         "InventoryRows":  38,
+                         "GapRows":  0,
+                         "ManifestRows":  38,
+                         "Passed":  38,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  80844,
+                         "InventoryBytes":  80844
+                     },
+                     {
+                         "Family":  "script",
+                         "InventoryRows":  1068,
+                         "GapRows":  0,
+                         "ManifestRows":  1068,
+                         "Passed":  1068,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  299601,
+                         "InventoryBytes":  299601
+                     },
+                     {
+                         "Family":  "sound-defines",
+                         "InventoryRows":  4,
+                         "GapRows":  0,
+                         "ManifestRows":  4,
+                         "Passed":  4,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  115511,
+                         "InventoryBytes":  115511
+                     },
+                     {
+                         "Family":  "sprite",
+                         "InventoryRows":  1526,
+                         "GapRows":  0,
+                         "ManifestRows":  1526,
+                         "Passed":  1526,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  5992160,
+                         "InventoryBytes":  5992160
+                     },
+                     {
+                         "Family":  "text",
+                         "InventoryRows":  49041,
+                         "GapRows":  0,
+                         "ManifestRows":  49041,
+                         "Passed":  49041,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  88028692,
+                         "InventoryBytes":  88028692
+                     },
+                     {
+                         "Family":  "texture",
+                         "InventoryRows":  1495,
+                         "GapRows":  0,
+                         "ManifestRows":  1495,
+                         "Passed":  1495,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  28376209,
+                         "InventoryBytes":  28376209
+                     },
+                     {
+                         "Family":  "texture-member",
+                         "InventoryRows":  5609,
+                         "GapRows":  0,
+                         "ManifestRows":  5609,
+                         "Passed":  5609,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  10336466,
+                         "InventoryBytes":  10336466
+                     },
+                     {
+                         "Family":  "unknown",
+                         "InventoryRows":  1111,
+                         "GapRows":  0,
+                         "ManifestRows":  1111,
+                         "Passed":  1111,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  295911,
+                         "InventoryBytes":  295911
+                     },
+                     {
+                         "Family":  "unreferenced",
+                         "InventoryRows":  7463,
+                         "GapRows":  7463,
+                         "ManifestRows":  0,
+                         "Passed":  0,
+                         "Failed":  0,
+                         "Refused":  0,
+                         "Bytes":  0,
+                         "InventoryBytes":  0
+                     }
+                 ],
+    "FirstFailures":  [
+
+                      ],
+    "TimingMs":  {
+                     "InventoryHashAndLoad":  4534,
+                     "RawExportSweep":  2029541,
+                     "PathStyleContainerCheck":  2465,
+                     "EmptyGpc2Check":  145,
+                     "Total":  2040555
+                 },
+    "Checks":  {
+                   "inventory_rows_canonical":  true,
+                   "non_gap_denominator_canonical":  true,
+                   "gap_rows_expected":  true,
+                   "all_non_gap_attempted":  true,
+                   "no_skipped_items":  true,
+                   "all_non_gap_passed":  true,
+                   "zero_failed":  true,
+                   "zero_refused":  true,
+                   "manifest_rows_equal_non_gap":  true,
+                   "manifest_rows_equal_results":  true,
+                   "failure_rows_equal_failed_refused":  true,
+                   "nested_descendants_exported":  true,
+                   "duplicate_occurrences_exported":  true,
+                   "unknown_non_gap_exported":  true,
+                   "refused_non_gap_exported":  true,
+                   "wrapper_only_non_gap_exported":  true,
+                   "generic_inspector_extraction":  true,
+                   "generic_inspector_hex":  true,
+                   "no_empty_route_outcomes":  true,
+                   "path_style_containers_found":  true,
+                   "path_style_containers_exported":  true,
+                   "empty_gpc2_found":  true,
+                   "empty_gpc2_raw_exported":  true,
+                   "empty_gpc2_verifier_accepted":  true,
+                   "empty_gpc2_package_named_refusal_kept":  true,
+                   "bytes_exported_equal_inventory":  true
+               },
+    "PassedAllChecks":  true,
+    "Problems":  [
+
+                 ]
+}
