@@ -187,21 +187,43 @@ try {
     $cleanRunC = Run-Stage $cleanC
     Assert (Same-Tree $tree4 (Tree $cleanRunC.Out $cleanC)) 'Incremental output after a new row differs from a clean full rebuild.'
 
+    # 4b. Resource dependency: a palette change reprocesses only its directory group.
+    $depFiles = @{}
+    foreach ($key in $newFiles.Keys) { $depFiles[$key] = $newFiles[$key] }
+    $depPalette = [byte[]]([byte[]]$depFiles['UNPACKED\data\dirB\art.pal']).Clone()
+    W16 $depPalette 14 0x7fe0
+    $depFiles['UNPACKED\data\dirB\art.pal'] = $depPalette
+    Write-Build $buildA $newRows $depFiles
+    $r4b = Run-Stage $buildA
+    Assert ($r4b.Processed -eq 1 -and $r4b.Reused -eq 2) "Dependency change processed wrong resources: $($r4b.Processed)/$($r4b.Reused)"
+    $tree4b = Tree $r4b.Out $buildA
+    Assert (-not (Same-Tree $tree4 $tree4b)) 'Palette change did not change the dependent group output.'
+    $cleanD = Join-Path $run 'cleanD'
+    Write-Build $cleanD $newRows $depFiles
+    $cleanRunD = Run-Stage $cleanD
+    Assert (Same-Tree $tree4b (Tree $cleanRunD.Out $cleanD)) 'Dependency-change incremental output differs from a clean full rebuild.'
+
     # 5. Viewer/GUI-only hash change: zero resources processed.
     $viewerChanged = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([StringComparer]::Ordinal)
     $viewerChanged['DqixTextureViewer.cs'] = ('d' * 64)
     [Dqix.Preparation.DqixStageResourceSession]::UseDependencyHashes($viewerChanged, $repo)
     try { $r5 = Run-Stage $buildA } finally { [Dqix.Preparation.DqixStageResourceSession]::ClearDependencyHashes() }
     Assert ($r5.Processed -eq 0 -and $r5.Reused -eq 3) "Viewer-only change processed resources: $($r5.Processed)/$($r5.Reused)"
-    Assert (Same-Tree $tree4 (Tree $r5.Out $buildA)) 'Viewer-only change changed the stage output.'
+    Assert (Same-Tree $tree4b (Tree $r5.Out $buildA)) 'Viewer-only change changed the stage output.'
 
-    # 6. Decoder version change: every resource processed, output unchanged.
+    # 6. Decoder version change: every resource processed, output unchanged, manifest version replaced.
+    $manifestPath = Join-Path $buildA '.prepared-resources\2d\resource-manifest.json'
+    $beforeDecode = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $beforeVersions = @($beforeDecode.Records | ForEach-Object { $_.DecoderVersion } | Sort-Object -Unique)
     $decoderChanged = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([StringComparer]::Ordinal)
     $decoderChanged['DqixGraphics.cs'] = ('f' * 64)
     [Dqix.Preparation.DqixStageResourceSession]::UseDependencyHashes($decoderChanged, $repo)
     try { $r6 = Run-Stage $buildA } finally { [Dqix.Preparation.DqixStageResourceSession]::ClearDependencyHashes() }
     Assert ($r6.Processed -eq 3 -and $r6.Reused -eq 0) "Decoder change processed wrong resources: $($r6.Processed)/$($r6.Reused)"
-    Assert (Same-Tree $tree4 (Tree $r6.Out $buildA)) 'Decoder change changed the stage output.'
+    Assert (Same-Tree $tree4b (Tree $r6.Out $buildA)) 'Decoder change changed the stage output.'
+    $afterDecode = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $afterVersions = @($afterDecode.Records | ForEach-Object { $_.DecoderVersion } | Sort-Object -Unique)
+    Assert ($beforeVersions.Count -eq 1 -and $afterVersions.Count -eq 1 -and $afterVersions[0] -cne $beforeVersions[0]) 'Decoder change did not replace every cached decoder version.'
 
     # 7. Processor version change: every resource processed.
     $processorChanged = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([StringComparer]::Ordinal)
@@ -215,7 +237,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $storeRoot 'resource-manifest.json'), '{bad manifest', (New-Object Text.UTF8Encoding($false)))
     $r8 = Run-Stage $buildA
     Assert ($r8.Processed -eq 3 -and $r8.Reused -eq 0) "Damaged store did not fall back to processing every resource: $($r8.Processed)/$($r8.Reused)"
-    Assert (Same-Tree $tree4 (Tree $r8.Out $buildA)) 'Damaged-store fallback changed the stage output.'
+    Assert (Same-Tree $tree4b (Tree $r8.Out $buildA)) 'Damaged-store fallback changed the stage output.'
     Assert (Test-Path -LiteralPath (Join-Path $storeRoot 'resource-manifest.json') -PathType Leaf) 'Damaged-store run did not repair the manifest.'
 
     Write-Output "PASS: $checks 2d stage resource wiring checks."

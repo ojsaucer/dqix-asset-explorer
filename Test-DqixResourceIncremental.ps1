@@ -538,6 +538,72 @@ try {
         Reject { Invoke-Run $state $decoders $processors } 'Another incremental resource run'
     } finally { $lockStream.Dispose() }
 
+    # ---- 17. Archive/model decoders and a shared dependency graph ----------
+    # Independent store so the earlier scenarios stay untouched. One shared texture feeds two
+    # different model previews; each archive has a member that depends on it.
+    $matrixRoot = Join-Path $run 'matrix'
+    $matrixStore = New-DqixResourceStore -Root $matrixRoot
+    $matrixDecoders = @{ archive = 'a-d1'; texture = 't-d1'; model = 'm-d1'; preview = 'p-d1' }
+    $matrixProcessors = @{ archive = 'a-p1'; texture = 't-p1'; model = 'm-p1'; preview = 'p-p1' }
+    $sharedTexId = [DqixIncrementalResourceIdentity]::Build('texture', 'data/shared.narc', 'member[0000]')
+    $archAId = [DqixIncrementalResourceIdentity]::Build('archive', 'data/a.narc', '')
+    $archBId = [DqixIncrementalResourceIdentity]::Build('archive', 'data/b.narc', '')
+    $memberAId = [DqixIncrementalResourceIdentity]::Build('texture', 'data/a.narc', 'member[0001]')
+    $memberBId = [DqixIncrementalResourceIdentity]::Build('texture', 'data/b.narc', 'member[0001]')
+    $matrixModel1Id = [DqixIncrementalResourceIdentity]::Build('model', 'data/m1.nsbm', '')
+    $matrixModel2Id = [DqixIncrementalResourceIdentity]::Build('model', 'data/m2.nsbm', '')
+    $matrixModel3Id = [DqixIncrementalResourceIdentity]::Build('model', 'data/m3.nsbm', '')
+    $matrixPrev1Id = [DqixIncrementalResourceIdentity]::Build('preview', 'data/m1.nsbm', 'preview')
+    $matrixPrev2Id = [DqixIncrementalResourceIdentity]::Build('preview', 'data/m2.nsbm', 'preview')
+    $matrixPrev3Id = [DqixIncrementalResourceIdentity]::Build('preview', 'data/m3.nsbm', 'preview')
+    $matrixState = @{ shared = 'shared-v1'; archA = 'arch-a-v1'; archB = 'arch-b-v1'; memberA = 'member-a-v1'; memberB = 'member-b-v1';
+        m1 = 'm1-v1'; m2 = 'm2-v1'; m3 = 'm3-v1'; p1 = 'p1-v1'; p2 = 'p2-v1'; p3 = 'p3-v1' }
+    function Get-MatrixDescriptors([hashtable]$Values) {
+        $list = New-Object 'System.Collections.Generic.List[DqixResourceDescriptor]'
+        [void]$list.Add((New-DqixResourceDescriptor -Kind 'texture' -SourcePath 'data/shared.narc' -ContainerChain 'member[0000]' -ContentSHA256 (HashText $Values['shared']) -Bytes $Values['shared'].Length))
+        [void]$list.Add((New-DqixResourceDescriptor -Kind 'archive' -SourcePath 'data/a.narc' -ContentSHA256 (HashText $Values['archA']) -Bytes $Values['archA'].Length))
+        [void]$list.Add((New-DqixResourceDescriptor -Kind 'archive' -SourcePath 'data/b.narc' -ContentSHA256 (HashText $Values['archB']) -Bytes $Values['archB'].Length))
+        [void]$list.Add((New-DqixResourceDescriptor -Kind 'texture' -SourcePath 'data/a.narc' -ContainerChain 'member[0001]' -ContentSHA256 (HashText $Values['memberA']) -Bytes $Values['memberA'].Length -DependsOn @($archAId)))
+        [void]$list.Add((New-DqixResourceDescriptor -Kind 'texture' -SourcePath 'data/b.narc' -ContainerChain 'member[0001]' -ContentSHA256 (HashText $Values['memberB']) -Bytes $Values['memberB'].Length -DependsOn @($archBId)))
+        [void]$list.Add((New-DqixResourceDescriptor -Kind 'model' -SourcePath 'data/m1.nsbm' -ContentSHA256 (HashText $Values['m1']) -Bytes $Values['m1'].Length))
+        [void]$list.Add((New-DqixResourceDescriptor -Kind 'model' -SourcePath 'data/m2.nsbm' -ContentSHA256 (HashText $Values['m2']) -Bytes $Values['m2'].Length))
+        [void]$list.Add((New-DqixResourceDescriptor -Kind 'model' -SourcePath 'data/m3.nsbm' -ContentSHA256 (HashText $Values['m3']) -Bytes $Values['m3'].Length))
+        [void]$list.Add((New-DqixResourceDescriptor -Kind 'preview' -SourcePath 'data/m1.nsbm' -ContainerChain 'preview' -ContentSHA256 (HashText $Values['p1']) -Bytes $Values['p1'].Length -DependsOn @($matrixModel1Id, $sharedTexId)))
+        [void]$list.Add((New-DqixResourceDescriptor -Kind 'preview' -SourcePath 'data/m2.nsbm' -ContainerChain 'preview' -ContentSHA256 (HashText $Values['p2']) -Bytes $Values['p2'].Length -DependsOn @($matrixModel2Id, $sharedTexId)))
+        [void]$list.Add((New-DqixResourceDescriptor -Kind 'preview' -SourcePath 'data/m3.nsbm' -ContainerChain 'preview' -ContentSHA256 (HashText $Values['p3']) -Bytes $Values['p3'].Length -DependsOn @($matrixModel3Id)))
+        return $list.ToArray()
+    }
+    function Invoke-MatrixRun([string]$Root, [object[]]$Descriptors, [hashtable]$Dec, [hashtable]$Proc) {
+        $target = if ($Root -ceq $matrixRoot) { $matrixStore } else { New-DqixResourceStore -Root $Root }
+        $script:contentByIdentity = @{}
+        foreach ($d in $Descriptors) { $script:contentByIdentity[$d.Identity] = $d.ContentSHA256 }
+        $script:processed.Clear()
+        $script:processorCalls = 0
+        $result = Invoke-DqixIncrementalResourcePreparation -Store $target -Resources $Descriptors -DecoderVersions $Dec -ProcessorVersions $Proc -Processor $processor
+        return [pscustomobject]@{ Result = $result; Processed = @($script:processed) }
+    }
+    $matrix0 = Invoke-MatrixRun $matrixRoot (Get-MatrixDescriptors $matrixState) $matrixDecoders $matrixProcessors
+    Assert ($matrix0.Result.Committed -and $matrix0.Result.Processed.Count -eq 11) 'Shared-dependency fixture did not process every resource.'
+    $matrixIndex = Get-Index (Join-Path $matrixRoot 'resource-index.json')
+    Assert (@($matrixIndex.Dependents.$sharedTexId).Count -eq 2) 'Shared texture does not list both dependent previews.'
+    # Archive decoder change: archives and their dependent members, nothing else.
+    $matrixDecoders['archive'] = 'a-d2'
+    $matrix1 = Invoke-MatrixRun $matrixRoot (Get-MatrixDescriptors $matrixState) $matrixDecoders $matrixProcessors
+    Assert-Set $matrix1.Processed @($archAId, $archBId, $memberAId, $memberBId) 'Archive decoder change processed the wrong set.'
+    # Model decoder change: models and their dependent previews, nothing else.
+    $matrixDecoders['model'] = 'm-d2'
+    $matrix2 = Invoke-MatrixRun $matrixRoot (Get-MatrixDescriptors $matrixState) $matrixDecoders $matrixProcessors
+    Assert-Set $matrix2.Processed @($matrixModel1Id, $matrixModel2Id, $matrixModel3Id, $matrixPrev1Id, $matrixPrev2Id, $matrixPrev3Id) 'Model decoder change processed the wrong set.'
+    # Shared texture content change: the shared texture and both previews that use it; the third
+    # model's preview and all models and archives stay cached.
+    $matrixState['shared'] = 'shared-v2'
+    $matrix3 = Invoke-MatrixRun $matrixRoot (Get-MatrixDescriptors $matrixState) $matrixDecoders $matrixProcessors
+    Assert-Set $matrix3.Processed @($sharedTexId, $matrixPrev1Id, $matrixPrev2Id) 'Shared texture change processed the wrong set.'
+    $matrixCleanRoot = Join-Path $run 'matrix-clean'
+    $null = Invoke-MatrixRun $matrixCleanRoot (Get-MatrixDescriptors $matrixState) $matrixDecoders $matrixProcessors
+    Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $matrixRoot 'resource-manifest.json'))) -ceq [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $matrixCleanRoot 'resource-manifest.json')))) 'Incremental manifest differs from a clean full manifest after shared change.'
+    Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $matrixRoot 'resource-index.json'))) -ceq [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $matrixCleanRoot 'resource-index.json')))) 'Incremental index differs from a clean full index after shared change.'
+
     Write-Output "PASS: $checks resource-level incremental processing checks."
 } finally {
     if (Test-Path -LiteralPath $run) { Remove-Item -LiteralPath $run -Recurse -Force -ErrorAction SilentlyContinue }

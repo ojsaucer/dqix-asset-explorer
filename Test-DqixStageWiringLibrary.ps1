@@ -254,6 +254,74 @@ try {
     $records = $store.LoadRecords([ref]$problem)
     Assert ($problem -ceq '' -and $records.Count -eq 3) 'Removed resource record was not dropped from the manifest.'
 
+    # 5b. Decoder changes outside the library stage declaration do not move library versions.
+    $unrelatedDecoder = Clone-HashMap $baselineHashes
+    $unrelatedDecoder['DqixGraphics.cs'] = ('2' * 64)
+    $unrelatedDecoder['DqixArchiveExtraction.cs'] = ('3' * 64)
+    $out5b = Join-Path $run 'out-5b'
+    $r5b = Invoke-LibraryRun $build $out5b $unrelatedDecoder
+    Assert ($r5b.Processed -eq 0 -and $r5b.Reused -eq 3) "Unrelated decoder hash changed library resource processing: $($r5b.Processed)/$($r5b.Reused)"
+    Assert-SameTree $out8 $out5b 'Unrelated-decoder incremental output differs.'
+
+    # 9. Shared image used by two candidate rows: both rows have one content hash and two identities.
+    $sharedBuild = Join-Path $run 'shared'
+    New-Fixture $sharedBuild
+    New-Png (Join-Path $sharedBuild 'TEXTURE_METADATA\native-shared.png') ([Drawing.Color]::Aqua)
+    $sharedRowsPath = Join-Path $sharedBuild 'TEXTURE_METADATA\candidates.csv'
+    $sharedRows = @(Import-Csv -LiteralPath $sharedRowsPath)
+    $sharedRows += New-CandidateRow 's1' 'TEXTURE_METADATA\native-shared.png' 'English' 'sprite-part'
+    $sharedRows += New-CandidateRow 's2' 'TEXTURE_METADATA\native-shared.png' 'French' 'sprite-part'
+    $sharedRows | Export-Csv -LiteralPath $sharedRowsPath -NoTypeInformation -Encoding UTF8
+    $sharedOut1 = Join-Path $run 'shared-out-1'
+    $shared1 = Invoke-LibraryRun $sharedBuild $sharedOut1 $baselineHashes
+    Assert ($shared1.Processed -eq 5 -and $shared1.Reused -eq 0) "Shared-image fresh run processed wrong counts: $($shared1.Processed)/$($shared1.Reused)"
+    $sharedHash = (Get-FileHash -LiteralPath (Join-Path $sharedBuild 'TEXTURE_METADATA\native-shared.png') -Algorithm SHA256).Hash.ToLowerInvariant()
+    $sharedStore = New-Object DqixResourceStore -ArgumentList (Join-Path $sharedBuild '.prepared-resources\library')
+    $sharedProblem = ''
+    $sharedIndex = $sharedStore.LoadIndex([ref]$sharedProblem)
+    Assert ($null -ne $sharedIndex -and $sharedProblem -ceq '') 'Shared-image store index did not load.'
+    Assert (@($sharedIndex.Content.$sharedHash).Count -eq 2) 'Shared image content hash does not map to both row identities.'
+    New-Png (Join-Path $sharedBuild 'TEXTURE_METADATA\native-shared.png') ([Drawing.Color]::Orange)
+    $sharedOut2 = Join-Path $run 'shared-out-2'
+    $shared2 = Invoke-LibraryRun $sharedBuild $sharedOut2 $baselineHashes
+    Assert ($shared2.Processed -eq 2 -and $shared2.Reused -eq 3) "Shared-image change processed wrong counts: $($shared2.Processed)/$($shared2.Reused)"
+    $sharedClean = Join-Path $run 'shared-clean'
+    Copy-Fixture $sharedBuild $sharedClean
+    $sharedCleanOut = Join-Path $run 'shared-clean-out'
+    $null = Invoke-LibraryRun $sharedClean $sharedCleanOut $baselineHashes
+    Assert-SameTree $sharedOut2 $sharedCleanOut 'Shared-image incremental output differs from clean full rebuild.'
+
+    # 10. Metadata-only row change: decodes reused, fresh metadata, byte-identical to clean full.
+    $metaRows = @(Import-Csv -LiteralPath $sharedRowsPath)
+    $metaEdited = @($metaRows | Where-Object { $_.OriginalId -ceq 'fixture:a' })[0]
+    $metaEdited.SourceTexture = 'renamed-source'
+    $metaRows | Export-Csv -LiteralPath $sharedRowsPath -NoTypeInformation -Encoding UTF8
+    $metaOut = Join-Path $run 'shared-meta-out'
+    $metaRun = Invoke-LibraryRun $sharedBuild $metaOut $baselineHashes
+    Assert ($metaRun.Processed -eq 0 -and $metaRun.Reused -eq 5) "Metadata-only change processed resources: $($metaRun.Processed)/$($metaRun.Reused)"
+    $metaClean = Join-Path $run 'shared-meta-clean'
+    Copy-Fixture $sharedBuild $metaClean
+    $metaCleanOut = Join-Path $run 'shared-meta-clean-out'
+    $null = Invoke-LibraryRun $metaClean $metaCleanOut $baselineHashes
+    Assert-SameTree $metaOut $metaCleanOut 'Metadata-only incremental output differs from clean full rebuild (stale metadata).'
+
+    # 11. Metadata changes a row's language/kind so it is excluded: no decoding, stale record removed.
+    $excludeRows = @(Import-Csv -LiteralPath $sharedRowsPath)
+    $excludedRow = @($excludeRows | Where-Object { $_.OriginalId -ceq 'fixture:a' })[0]
+    $excludedRow.Language = 'French'
+    $excludedRow.Kind = 'sprite-frame'
+    $excludeRows | Export-Csv -LiteralPath $sharedRowsPath -NoTypeInformation -Encoding UTF8
+    $excludeOut = Join-Path $run 'shared-exclude-out'
+    $excludeRun = Invoke-LibraryRun $sharedBuild $excludeOut $baselineHashes
+    Assert ($excludeRun.Processed -eq 0 -and $excludeRun.Reused -eq 4) "Metadata exclusion processed resources: $($excludeRun.Processed)/$($excludeRun.Reused)"
+    $excludeRecords = $sharedStore.LoadRecords([ref]$sharedProblem)
+    Assert ($sharedProblem -ceq '' -and $excludeRecords.Count -eq 4) 'Metadata exclusion left a stale resource record.'
+    $excludeClean = Join-Path $run 'shared-exclude-clean'
+    Copy-Fixture $sharedBuild $excludeClean
+    $excludeCleanOut = Join-Path $run 'shared-exclude-clean-out'
+    $null = Invoke-LibraryRun $excludeClean $excludeCleanOut $baselineHashes
+    Assert-SameTree $excludeOut $excludeCleanOut 'Metadata-exclusion incremental output differs from clean full rebuild.'
+
     Write-Output "PASS: $checks library stage resource wiring checks."
 } finally {
     if (Test-Path -LiteralPath $run) { Remove-Item -LiteralPath $run -Recurse -Force -ErrorAction SilentlyContinue }

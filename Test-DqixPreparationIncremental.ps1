@@ -102,6 +102,24 @@ foreach($stage in @('2d','maps','candidates','context','metadata','library','che
 $toolChange=Identity (WithChange @($spec.ToolPath)) $rom
 foreach($stage in @('extraction','fonts','symbols','textures','2d','maps','recovery','inventory')){Assert ($toolChange.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Converter change invalidated upstream stage $stage"}
 foreach($stage in @('candidates','context','metadata','library','checkpoint')){Assert ($toolChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Converter change left stage $stage reusable"}
+# Texture decoder: DqixGraphics.cs is declared by 2d, candidates and later stages, not by
+# extraction, fonts or textures; its dependents move through their upstream keys.
+$graphicsChange=Identity (WithChange @('DqixGraphics.cs')) $rom
+foreach($stage in @('extraction','fonts','textures')){Assert ($graphicsChange.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Texture decoder change invalidated upstream stage $stage"}
+foreach($stage in @('symbols','2d','maps','candidates','context','recovery','metadata','library','checkpoint','inventory')){Assert ($graphicsChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Texture decoder change left stage $stage reusable"}
+# Archive decoder: DqixNarc.cs is declared by textures/symbols/recovery/inventory and moves every
+# stage downstream of textures; extraction and fonts do not declare it.
+$archiveChange=Identity (WithChange @('DqixNarc.cs')) $rom
+foreach($stage in @('extraction','fonts')){Assert ($archiveChange.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Archive decoder change invalidated upstream stage $stage"}
+foreach($stage in @('symbols','textures','2d','maps','candidates','context','recovery','metadata','library','checkpoint','inventory')){Assert ($archiveChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Archive decoder change left stage $stage reusable"}
+# Model/Nitro decoder body: CandidateNitro.cs belongs to candidates and moves its dependents only.
+$nitroChange=Identity (WithChange @('src/DqixDesktop/Preparation/CandidateNitro.cs')) $rom
+foreach($stage in @('extraction','fonts','symbols','textures','2d','maps','recovery','inventory')){Assert ($nitroChange.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Nitro decoder change invalidated upstream stage $stage"}
+foreach($stage in @('candidates','context','metadata','library','checkpoint')){Assert ($nitroChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Nitro decoder change left stage $stage reusable"}
+# Metadata processing: MetadataStage.cs moves metadata and its dependents only.
+$metadataChange=Identity (WithChange @('src/DqixDesktop/Preparation/MetadataStage.cs')) $rom
+foreach($stage in @('extraction','fonts','symbols','textures','2d','maps','recovery','candidates','context','inventory')){Assert ($metadataChange.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Metadata body change invalidated upstream stage $stage"}
+foreach($stage in @('metadata','library','checkpoint')){Assert ($metadataChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Metadata body change left stage $stage reusable"}
 # Recovery reads TEXTURE_EXPORT: changing the stage body invalidates recovery and downstream.
 $recoveryChange=Identity (WithChange @('src/DqixDesktop/Preparation/RecoveryStage.cs')) $rom
 foreach($stage in @('extraction','fonts','symbols','textures','2d','candidates')){Assert ($recoveryChange.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Recovery change invalidated upstream stage $stage"}

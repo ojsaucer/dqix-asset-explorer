@@ -6,7 +6,7 @@ separate from the preparation stage cache described here; see
 
 Status: implemented and gate-verified on 2026-12-08; stage identity and
 relative-path contracts updated 2026-12-18. ROM-free acceptance:
-`Test-DqixPreparationIncremental.ps1` (553 checks) and
+`Test-DqixPreparationIncremental.ps1` (631 checks) and
 `Test-DqixPreparationContracts.ps1` (35 checks). This document records the
 dependency map, the identity model, and what is deliberately still not done.
 
@@ -359,7 +359,7 @@ directories, which stays an explicit human decision.
   a strict JSON parser and rejects a mismatched `CacheKey`, and `OutputPath`
   verification checks `ResultHash`.
 - ROM-free tests: `Test-DqixPreparationCache.ps1` (29 checks) and
-  `Test-DqixResourceIncremental.ps1` (135 checks, added to the gate).
+  `Test-DqixResourceIncremental.ps1` (161 checks after the 2026-12-18 validation additions, added to the gate).
   Benchmark driver: `tests/workbench/Measure-DqixResourceIncremental.ps1`.
 - `resource-index.json` records the hash of the manifest it was built from
   (`ManifestSHA256`). The index is written before the manifest, which is the

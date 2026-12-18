@@ -282,6 +282,16 @@ try {
     Assert ($counts.Processed -eq $rootCount) 'Decoder change did not process every root.'
     Assert-SameTree $firstTree (Get-Tree (Join-Path $buildA 'TEXTURE_EXPORT')) 'Decoder-change output differs.'
 
+    # ---- 4b. Archive decoder change: declared archive reader moves the textures decoder version ----
+    $archiveDecoder = 'DqixArchiveExtraction.cs'
+    Assert (@($stageRow.Files) -contains $archiveDecoder) 'Archive decoder is not a declared textures dependency.'
+    Use-Map @{ $archiveDecoder = (HashText 'archive-decoder-edit') }
+    Remove-Item -LiteralPath (Join-Path $buildA 'TEXTURE_EXPORT') -Recurse -Force
+    Invoke-Textures $buildA | Out-Null
+    $counts = Get-StoreCounts
+    Assert ($counts.Processed -eq $rootCount) 'Archive decoder change did not process every textures-stage root.'
+    Assert-SameTree $firstTree (Get-Tree (Join-Path $buildA 'TEXTURE_EXPORT')) 'Archive-decoder-change output differs.'
+
     # ---- 5. Processor change: every root processed ------------------------
     $processorFile = [string]@($stageRow.Bodies)[0]
     Use-Map @{ $processorFile = (HashText 'processor-edit') }
