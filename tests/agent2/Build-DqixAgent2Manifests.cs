@@ -22,7 +22,7 @@ namespace Dqix.Agent2
         }
         sealed class ExportInfo
         {
-            public string Status = "refused", Reason = "", Kind = "", OutputSHA = "", Verification = "", RunID = "";
+            public string Status = "refused", Reason = "", Kind = "", OutputSHA = "", Verification = "", RunID = "existing-2026-12-16";
             public int Outputs;
             public long Bytes, Ms;
             public string Source;
@@ -193,6 +193,62 @@ namespace Dqix.Agent2
                 return "Unknown entry: no specialized viewer can be chosen for it; generic inspector shows metadata, bounded hex and raw export.";
             }
             return "not measured: no per-row " + fam + " converted export evidence in this pass.";
+        }
+
+        static string CheckManifest(string path, Dictionary<string, Dqix.Working.DqixInventoryRow> byId, string inventorySha, bool export)
+        {
+            if (!File.Exists(path)) throw new InvalidDataException("missing manifest: " + path);
+            List<Dictionary<string, string>> rows = ReadTables(path);
+            if (rows.Count != 104031) throw new InvalidDataException(path + " rows = " + rows.Count + ", expected 104031");
+            string[] required = export
+                ? new string[] { "resource_id", "source_sha256", "status", "reason", "original_path", "family", "export_kind", "output_count", "output_bytes", "output_sha256", "verification_mode", "inventory_sha256", "code_commit", "exe_sha256", "run_id", "elapsed_ms" }
+                : new string[] { "resource_id", "content_sha256", "status", "reason", "original_path", "family", "viewer_target", "scope", "preview_kind", "output_count", "output_sha256", "inventory_sha256", "code_commit", "exe_sha256", "run_id", "elapsed_ms" };
+            foreach (string col in required)
+                if (!rows[0].ContainsKey(col)) throw new InvalidDataException(path + " missing column " + col);
+            HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+            int pass = 0, refused = 0, fail = 0;
+            foreach (Dictionary<string, string> row in rows)
+            {
+                string rid = F(row, "resource_id");
+                Dqix.Working.DqixInventoryRow entry;
+                if (!byId.TryGetValue(rid, out entry)) throw new InvalidDataException(path + " resource_id not in inventory: " + rid);
+                if (!seen.Add(rid)) throw new InvalidDataException(path + " duplicate resource_id: " + rid);
+                string sha = export ? F(row, "source_sha256") : F(row, "content_sha256");
+                if (!String.Equals(sha, entry.SHA256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException(path + " SHA-256 mismatch for " + rid);
+                if (F(row, "original_path") != entry.OriginalPath) throw new InvalidDataException(path + " original_path mismatch for " + rid);
+                if (F(row, "family") != entry.ResourceCategory) throw new InvalidDataException(path + " family mismatch for " + rid);
+                if (F(row, "inventory_sha256") != inventorySha) throw new InvalidDataException(path + " inventory_sha256 mismatch for " + rid);
+                if (F(row, "code_commit").Length < 7) throw new InvalidDataException(path + " code_commit empty for " + rid);
+                if (F(row, "run_id").Length == 0) throw new InvalidDataException(path + " run_id empty for " + rid);
+                string status = F(row, "status").Trim().ToLowerInvariant();
+                if (status == "pass")
+                {
+                    pass++;
+                    if (export && F(row, "output_sha256").Length != 64) throw new InvalidDataException(path + " pass row has no output_sha256: " + rid);
+                    if (export && F(row, "verification_mode").Length == 0) throw new InvalidDataException(path + " pass row has no verification_mode: " + rid);
+                }
+                else if (status == "refused" || status == "fail")
+                {
+                    if (status == "refused") refused++; else fail++;
+                    if (F(row, "reason").Trim().Length == 0) throw new InvalidDataException(path + " " + status + " row has no reason: " + rid);
+                }
+                else throw new InvalidDataException(path + " unknown status " + status + " for " + rid);
+            }
+            if (seen.Count != 104031) throw new InvalidDataException(path + " unique resource_id count = " + seen.Count + ", expected 104031");
+            return "PASS " + Path.GetFileName(path) + " rows=104031 pass=" + pass + " refused=" + refused + " fail=" + fail;
+        }
+
+        public static string Validate(string inventoryPath, string manifestDir, string inventorySha)
+        {
+            Dqix.Working.DqixUniversalInventory inventory = Dqix.Working.DqixUniversalInventoryJson.Load(inventoryPath);
+            if (inventory.Entries.Count != 104031) throw new InvalidDataException("inventory rows = " + inventory.Entries.Count + ", expected 104031");
+            Dictionary<string, Dqix.Working.DqixInventoryRow> byId = new Dictionary<string, Dqix.Working.DqixInventoryRow>(StringComparer.Ordinal);
+            foreach (Dqix.Working.DqixInventoryRow row in inventory.Entries) byId[row.ResourceId] = row;
+            string a = CheckManifest(Path.Combine(manifestDir, "agent2-preview-manifest.csv"), byId, inventorySha, false);
+            string b = CheckManifest(Path.Combine(manifestDir, "agent2-converted-export-manifest.csv"), byId, inventorySha, true);
+            Console.WriteLine(a);
+            Console.WriteLine(b);
+            return a + " | " + b;
         }
 
         public static string Build(string inventoryPath, string probeDir, string workspaceFilesCsv, string repoRoot, string outPreview, string outExport, string codeCommit, string runId)
