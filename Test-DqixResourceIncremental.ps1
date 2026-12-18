@@ -374,7 +374,103 @@ try {
     $rebuilt = Get-ManifestRecords (Join-Path $corruptRoot 'resource-manifest.json')
     Assert ($rebuilt.Count -eq $good.Count) 'Rebuilt manifest record count differs.'
 
-    # ---- 15. Concurrent run is refused -------------------------------------
+    # ---- 15. Crash between index and manifest writes -----------------------
+    # The index carries ManifestSHA256. A stale index next to a manifest (even with the same
+    # record count) is rejected on load and rebuilt by the next apply, and the result equals
+    # a clean full rebuild.
+    $crashDecoders = @{ texture = 'd-crash-t1'; preview = 'd-crash-p1' }
+    $crashProcessors = @{ texture = 'p-crash-t1'; preview = 'p-crash-p1' }
+    $crashTexId = [DqixIncrementalResourceIdentity]::Build('texture', 'data/crash-t.bin', '')
+    $crashPrevId = [DqixIncrementalResourceIdentity]::Build('preview', 'data/crash-p.bin', 'preview')
+    function Get-CrashDescriptors([string]$TexValue, [string]$PrevValue) {
+        $list = New-Object 'System.Collections.Generic.List[DqixResourceDescriptor]'
+        [void]$list.Add((New-DqixResourceDescriptor -Kind 'texture' -SourcePath 'data/crash-t.bin' -ContentSHA256 (HashText $TexValue) -Bytes $TexValue.Length))
+        [void]$list.Add((New-DqixResourceDescriptor -Kind 'preview' -SourcePath 'data/crash-p.bin' -ContainerChain 'preview' -ContentSHA256 (HashText $PrevValue) -Bytes $PrevValue.Length -DependsOn @($crashTexId)))
+        return $list.ToArray()
+    }
+    $crashProcessor = {
+        param($input)
+        $d = $input.Resource
+        $out = New-Object DqixResourceOutput
+        $artifact = New-Object DqixResourceArtifact
+        $artifact.Path = 'artifact.bin'
+        [IO.File]::WriteAllText((Join-Path $input.OutputDirectory 'artifact.bin'), ($d.Kind + '|' + $d.ContentSHA256))
+        $out.Artifacts.Add($artifact)
+        return $out
+    }
+    function Invoke-CrashRun([string]$Root, [object[]]$Descriptors) {
+        $s = New-DqixResourceStore -Root $Root
+        return Invoke-DqixIncrementalResourcePreparation -Store $s -Resources $Descriptors -DecoderVersions $crashDecoders -ProcessorVersions $crashProcessors -Processor $crashProcessor
+    }
+    function Hash-FileText([string]$Path) {
+        return HashText ([IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8))
+    }
+    $crashV1 = Get-CrashDescriptors 'crash-tex-v1' 'crash-prev-v1'
+    $crashV2 = Get-CrashDescriptors 'crash-tex-v2' 'crash-prev-v1'
+    $cleanRootV1 = Join-Path $run 'crash-clean-v1'
+    $cleanRootV2 = Join-Path $run 'crash-clean-v2'
+    $cleanResV1 = Invoke-CrashRun $cleanRootV1 $crashV1
+    $cleanResV2 = Invoke-CrashRun $cleanRootV2 $crashV2
+    Assert ($cleanResV1.TotalRecords -eq 2 -and $cleanResV2.TotalRecords -eq 2) 'Crash fixture did not keep the same record count.'
+    $manifest1Bytes = [IO.File]::ReadAllBytes((Join-Path $cleanRootV1 'resource-manifest.json'))
+    $index1Bytes = [IO.File]::ReadAllBytes((Join-Path $cleanRootV1 'resource-index.json'))
+    $manifest2Bytes = [IO.File]::ReadAllBytes((Join-Path $cleanRootV2 'resource-manifest.json'))
+    $index2Bytes = [IO.File]::ReadAllBytes((Join-Path $cleanRootV2 'resource-index.json'))
+    Assert ([Convert]::ToBase64String($manifest1Bytes) -cne [Convert]::ToBase64String($manifest2Bytes)) 'Crash fixture manifests did not differ.'
+    Assert ([Convert]::ToBase64String($index1Bytes) -cne [Convert]::ToBase64String($index2Bytes)) 'Crash fixture indexes did not differ.'
+    $manifest2Hash = Hash-FileText (Join-Path $cleanRootV2 'resource-manifest.json')
+    $cleanIndex2 = Get-Index (Join-Path $cleanRootV2 'resource-index.json')
+    Assert ($cleanIndex2.ManifestSHA256 -ceq $manifest2Hash) 'Index does not record the manifest hash it was built from.'
+    Assert ($cleanIndex2.Count -eq 2) 'Crash fixture index count differs.'
+
+    # Crash shape A: stale index next to the newer manifest, same record count.
+    $staleRoot = Join-Path $run 'crash-stale-index'
+    Copy-Item -LiteralPath $cleanRootV2 -Destination $staleRoot -Recurse
+    Copy-Item -LiteralPath (Join-Path $cleanRootV1 'resource-index.json') -Destination (Join-Path $staleRoot 'resource-index.json') -Force
+    $staleStore = New-DqixResourceStore -Root $staleRoot
+    $staleProblem = ''
+    $staleLoaded = $staleStore.LoadIndex([ref]$staleProblem)
+    Assert ($null -eq $staleLoaded) 'Stale index next to a newer manifest was accepted.'
+    Assert ($staleProblem -match 'does not match the manifest') 'Stale index was not rejected for a manifest hash mismatch.'
+    $staleRun = Invoke-CrashRun $staleRoot $crashV2
+    Assert ($staleRun.Committed) 'Run after stale index did not commit.'
+    Assert ($staleRun.Processed.Count -eq 0) 'Stale index run reprocessed unchanged resources.'
+    Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $staleRoot 'resource-manifest.json'))) -ceq [Convert]::ToBase64String($manifest2Bytes)) 'Stale index run changed the manifest.'
+    Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $staleRoot 'resource-index.json'))) -ceq [Convert]::ToBase64String($index2Bytes)) 'Stale index was not rebuilt to the clean full index.'
+    $repairedProblem = ''
+    $repairedIndex = (New-DqixResourceStore -Root $staleRoot).LoadIndex([ref]$repairedProblem)
+    Assert ($null -ne $repairedIndex -and $repairedProblem -ceq '') "Rebuilt index did not load clean: $repairedProblem"
+    Assert ($repairedIndex.ManifestSHA256 -ceq $manifest2Hash) 'Rebuilt index does not name the current manifest.'
+
+    # Crash shape B: new index written before the older manifest was committed.
+    $earlyRoot = Join-Path $run 'crash-early-index'
+    Copy-Item -LiteralPath $cleanRootV1 -Destination $earlyRoot -Recurse
+    Copy-Item -LiteralPath (Join-Path $cleanRootV2 'resource-index.json') -Destination (Join-Path $earlyRoot 'resource-index.json') -Force
+    $earlyStore = New-DqixResourceStore -Root $earlyRoot
+    $earlyProblem = ''
+    $earlyLoaded = $earlyStore.LoadIndex([ref]$earlyProblem)
+    Assert ($null -eq $earlyLoaded) 'Index ahead of the manifest on disk was accepted.'
+    Assert ($earlyProblem -match 'does not match the manifest') 'Index ahead of the manifest was not rejected for a manifest hash mismatch.'
+    $earlyRun = Invoke-CrashRun $earlyRoot $crashV2
+    Assert ($earlyRun.Committed) 'Run after uncommitted index did not commit.'
+    Assert ($earlyRun.Processed.Count -eq 2) 'Run after uncommitted index did not process the changed resources.'
+    Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $earlyRoot 'resource-manifest.json'))) -ceq [Convert]::ToBase64String($manifest2Bytes)) 'Run after uncommitted index differs from the clean full manifest.'
+    Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $earlyRoot 'resource-index.json'))) -ceq [Convert]::ToBase64String($index2Bytes)) 'Run after uncommitted index differs from the clean full index.'
+
+    # Legacy index without a manifest hash is not trusted.
+    $legacyRoot = Join-Path $run 'crash-legacy-index'
+    Copy-Item -LiteralPath $cleanRootV2 -Destination $legacyRoot -Recurse
+    $legacyText = [Text.Encoding]::UTF8.GetString($index2Bytes)
+    $legacyText = [Text.RegularExpressions.Regex]::Replace($legacyText, '(?m)^\s*"ManifestSHA256":[^\r\n]*\r?\n', '')
+    [IO.File]::WriteAllText((Join-Path $legacyRoot 'resource-index.json'), $legacyText, (New-Object Text.UTF8Encoding($false)))
+    $legacyProblem = ''
+    $legacyLoaded = (New-DqixResourceStore -Root $legacyRoot).LoadIndex([ref]$legacyProblem)
+    Assert ($null -eq $legacyLoaded) 'Legacy index without a manifest hash was accepted.'
+    $legacyRun = Invoke-CrashRun $legacyRoot $crashV2
+    Assert ($legacyRun.Processed.Count -eq 0) 'Legacy index run reprocessed unchanged resources.'
+    Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $legacyRoot 'resource-index.json'))) -ceq [Convert]::ToBase64String($index2Bytes)) 'Legacy index was not rebuilt to the clean full index.'
+
+    # ---- 16. Concurrent run is refused -------------------------------------
     $lockStream = [IO.File]::Open((Join-Path $storeRoot '.resource.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
     try {
         Reject { Invoke-Run $state $decoders $processors } 'Another incremental resource run'
