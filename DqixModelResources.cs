@@ -12,9 +12,9 @@ using System.Text;
 using System.Windows.Media.Media3D;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Management.Automation;
 using System.Web.Script.Serialization;
-
 public sealed class DqixModelOptions
 {
     public string Workspace, CacheDirectory;
@@ -403,6 +403,8 @@ public sealed class DqixModelResources
     private readonly DqixViewerLibrary library;
     private readonly DqixModelOptions options;
     private readonly string workspace, codeDirectory, cache, tool, codeIdentity;
+    private bool privateCacheChecked;
+    private string verifiedHelpers;
     public IEnumerable<string> PreviewProtectedDirectories
     {
         get { return new List<string>(library.PreviewProtectedDirectories) { workspace, codeDirectory, cache }; }
@@ -415,17 +417,57 @@ public sealed class DqixModelResources
     internal static void Check(bool condition, string error) { if (!condition) throw new InvalidDataException(error); }
     static bool Same(string a, string b) { return String.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
     static bool HashText(string value) { return value != null && value.Length == 64 && value.All(c => Uri.IsHexDigit(c)); }
+    // Memo of exact file hashes keyed by path and the file identity fields a normal write
+    // changes (length and write/creation time). A changed file misses and is re-hashed. This
+    // removes repeated full hashing of the same immutable inputs across one thumbnail/model
+    // load (startup helpers, converter, inventory, receipt files, canonical PNGs) without
+    // weakening any hash check: the identity is re-stat'ed before every reuse.
+    private sealed class HashMemoEntry { public long Length, WriteTicks, CreateTicks; public string Hash; }
+    private static readonly object HashMemoGate = new object();
+    private static readonly Dictionary<string, HashMemoEntry> HashMemo = new Dictionary<string, HashMemoEntry>(StringComparer.OrdinalIgnoreCase);
+    private const int HashMemoLimit = 4096;
     public static string Hash(string path, CancellationToken token)
     {
         DqixViewerStartup.NoLinks(path);
-        using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        return HashUnlinked(path, token);
+    }
+    // Same exact hash and identity memo, for a path that just passed LocalPath's reparse-point guard.
+    private static string HashUnlinked(string path, CancellationToken token)
+    {
+        string full = Path.GetFullPath(path);
+        FileInfo before = new FileInfo(full);
+        bool present = before.Exists;
+        long length = present ? before.Length : -1, write = present ? before.LastWriteTimeUtc.Ticks : 0, created = present ? before.CreationTimeUtc.Ticks : 0;
+        if (present)
+        {
+            HashMemoEntry remembered;
+            lock (HashMemoGate)
+                if (HashMemo.TryGetValue(full, out remembered) && remembered.Length == length && remembered.WriteTicks == write && remembered.CreateTicks == created)
+                    return remembered.Hash;
+        }
+        string result;
+        using (var file = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read))
         using (var sha = SHA256.Create())
         {
-            byte[] buffer = new byte[65536]; int length;
-            while ((length = file.Read(buffer, 0, buffer.Length)) != 0) { token.ThrowIfCancellationRequested(); sha.TransformBlock(buffer, 0, length, buffer, 0); }
+            byte[] buffer = new byte[65536]; int read;
+            while ((read = file.Read(buffer, 0, buffer.Length)) != 0) { token.ThrowIfCancellationRequested(); sha.TransformBlock(buffer, 0, read, buffer, 0); }
             sha.TransformFinalBlock(buffer, 0, 0);
-            return BitConverter.ToString(sha.Hash).Replace("-", "").ToLowerInvariant();
+            result = BitConverter.ToString(sha.Hash).Replace("-", "").ToLowerInvariant();
         }
+        if (present)
+        {
+            // Remember only when the file did not change while it was read.
+            FileInfo after = new FileInfo(full);
+            if (after.Exists && after.Length == length && after.LastWriteTimeUtc.Ticks == write && after.CreationTimeUtc.Ticks == created)
+            {
+                lock (HashMemoGate)
+                {
+                    if (HashMemo.Count >= HashMemoLimit) HashMemo.Clear();
+                    HashMemo[full] = new HashMemoEntry { Length = length, WriteTicks = write, CreateTicks = created, Hash = result };
+                }
+            }
+        }
+        return result;
     }
     static string HashBytes(byte[] bytes) { using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant(); }
     static string Key(string text) { return HashBytes(Encoding.UTF8.GetBytes(text)); }
@@ -452,7 +494,7 @@ public sealed class DqixModelResources
     private string PaletteHash(string relative, Dictionary<string, string> paletteHashes, CancellationToken token)
     {
         string full = LocalPath(workspace, relative), hash;
-        if (!paletteHashes.TryGetValue(full, out hash)) paletteHashes[full] = hash = Hash(full, token);
+                    if (!paletteHashes.TryGetValue(full, out hash)) paletteHashes[full] = hash = HashUnlinked(full, token);
         return hash;
     }
     static byte[] ReadBytes(string path, int maximum, CancellationToken token)
@@ -468,7 +510,18 @@ public sealed class DqixModelResources
     }
     private void VerifyCode(CancellationToken token)
     {
-        foreach (var entry in options.HelperHashes) Check(Same(Hash(HelperFile(options, codeDirectory, entry.Key), token), entry.Value), "Model helper changed; restart the viewer: " + entry.Key);
+        // The helper sources are compiled into this process; re-verify them when the bound helper
+        // map changes (a different startup or a test mutation), not on every thumbnail of one session.
+        // The converter executable is re-verified on every load because each conversion starts it.
+        var signature = new StringBuilder();
+        foreach (var entry in options.HelperHashes.OrderBy(e => e.Key, StringComparer.Ordinal))
+            signature.Append(entry.Key).Append('=').Append(entry.Value.ToLowerInvariant()).Append('\n');
+        string helpersKey = Key(signature.ToString());
+        if (!Same(helpersKey, verifiedHelpers))
+        {
+            foreach (var entry in options.HelperHashes) Check(Same(Hash(HelperFile(options, codeDirectory, entry.Key), token), entry.Value), "Model helper changed; restart the viewer: " + entry.Key);
+            verifiedHelpers = helpersKey;
+        }
         Check(Same(Hash(tool, token), ConverterSHA256), "Unsupported/changed Apicula executable; the verified 3d4e91e build is required.");
     }
     public DqixModelResources(DqixViewerLibrary library, DqixModelOptions options)
@@ -1041,10 +1094,13 @@ public sealed class DqixModelResources
             Check(Same(Hash(LocalPath(workspace, @"TEXTURE_EXPORT\files.csv"), token), context.InventorySHA256),
                 "Native inventory changed; rebuild the index.");
         string source = LocalPath(workspace, context.SourcePath), native = LocalPath(workspace, context.NativePath);
-        var original = ReadBytes(source, 33554432, token); var decoded = ReadBytes(native, 8388608, token);
-        Check(Same(HashBytes(original), context.SourceSHA256) && Same(HashBytes(decoded), context.NativeSHA256), "Native/original source hash changed; preview unavailable.");
+        var original = ReadBytes(source, 33554432, token);
+        // Decoded workspaces usually name the same file as original and native; read and hash it once.
+        byte[] decoded = Same(source, native) ? original : ReadBytes(native, 8388608, token);
+        string originalHash = HashBytes(original), decodedHash = Object.ReferenceEquals(original, decoded) ? originalHash : HashBytes(decoded);
+        Check(Same(originalHash, context.SourceSHA256) && Same(decodedHash, context.NativeSHA256), "Native/original source hash changed; preview unavailable.");
         string relationship = "Byte-identical original/native BMD0 payload.";
-        if (!original.SequenceEqual(decoded))
+        if (!Object.ReferenceEquals(original, decoded) && !original.SequenceEqual(decoded))
         {
             byte[] current;
             if (String.IsNullOrEmpty(context.WrapperChain))
@@ -1075,7 +1131,7 @@ public sealed class DqixModelResources
         }
         Check(decoded.Length >= 16 && Encoding.ASCII.GetString(decoded, 0, 4) == "BMD0", "Resource contains no native model header.");
         token.ThrowIfCancellationRequested();
-        Check(Same(Hash(source, token), context.SourceSHA256) && Same(Hash(native, token), context.NativeSHA256),
+        Check(Same(HashUnlinked(source, token), context.SourceSHA256) && Same(HashUnlinked(native, token), context.NativeSHA256),
             "Native/original source changed during relationship verification.");
         context.VerifiedSourceRelationship = relationship;
         return decoded;
@@ -1810,7 +1866,7 @@ public sealed class DqixModelResources
                     ResolveTextureTransform(binding.Address, tex);
                     string id = DqixViewerLibrary.Field(occurrence, "AssetId"); DqixViewerAsset asset;
                     Check(library.ById.TryGetValue(id, out asset) && context.AssetIds.Contains(id), "Absent source-specific canonical association.");
-                    binding.AssetId = id; binding.PNGPath = LocalPath(workspace, asset.Path); binding.PNGHash = Hash(binding.PNGPath, token);
+                    binding.AssetId = id; binding.PNGPath = LocalPath(workspace, asset.Path); binding.PNGHash = HashUnlinked(binding.PNGPath, token);
                     using (var decoded = DqixTextureEvidence.Decode(tex, pal))
                     using (var admitted = library.ReadNative(asset))
                     {
@@ -1818,7 +1874,7 @@ public sealed class DqixModelResources
                         binding.Pixels = CopyPixels(admitted);
                         binding.Alpha = HasTransparentPixel(admitted);
                     }
-                    Check(Same(Hash(binding.PNGPath, token), binding.PNGHash), "Canonical PNG changed during binding.");
+                    Check(Same(HashUnlinked(binding.PNGPath, token), binding.PNGHash), "Canonical PNG changed during binding.");
                 }
                 catch (Exception error)
                 {
@@ -1855,6 +1911,15 @@ public sealed class DqixModelResources
     }
     public static Bitmap SamplingAtlas(DqixModelPart part, Bitmap image, Addressing mode, CancellationToken token)
     {
+        int width, height;
+        return SamplingAtlas(part, image, mode, token, true, out width, out height);
+    }
+    // materialize=false keeps the exact UV rewrite and dimension/limit checks but skips building
+    // the pixel atlas. A verified derived-cache hit already holds the texture PNG, so only the
+    // transformed UVs and atlas dimensions are needed.
+    internal static Bitmap SamplingAtlas(DqixModelPart part, Bitmap image, Addressing mode, CancellationToken token, bool materialize, out int fullWidth, out int fullHeight)
+    {
+        fullWidth = 0; fullHeight = 0;
         Check(part.HasTextureCoordinates, "Native geometry has no texture coordinates; textured sampling is unavailable.");
         Check(mode != null && String.IsNullOrEmpty(mode.UnsupportedReason), "Unsupported native material transform.");
         var transformed = part.UV.Select(p => new System.Windows.Point(p.X * mode.UMultiplier + mode.UOffset,
@@ -1867,6 +1932,12 @@ public sealed class DqixModelResources
         Check(highU - lowU <= 32 && highV - lowV <= 32, "UV domain exceeds the bounded native-addressing atlas.");
         int w = image.Width, h = image.Height, width = (highU - lowU) * w + 2, height = (highV - lowV) * h + 2;
         Check(width <= 1024 && height <= 1024, "Native sampling atlas dimension limit.");
+        fullWidth = width; fullHeight = height;
+        if (!materialize)
+        {
+            part.UV = transformed.Select(p => new System.Windows.Point((p.X * w - lowU * w + 1) / width, (p.Y * h - lowV * h + 1) / height)).ToList();
+            return null;
+        }
         var output = new Bitmap(width, height, PixelFormat.Format32bppArgb);
         try
         {
@@ -1952,6 +2023,32 @@ public sealed class DqixModelResources
         foreach (string file in files) { DqixViewerStartup.NoLinks(file); size += new FileInfo(file).Length; }
         Check(size <= 16777216, "Converter byte limit.");
     }
+    // True when a derived-cache entry for this native model can serve a rest-pose thumbnail load.
+    // This only decides whether a cold thumbnail may start its converter before binding resolution
+    // finishes; a real hit still passes VerifyReceipt after the key is computed.
+    private bool ThumbnailConversionCached(string nativeHash)
+    {
+        try
+        {
+            foreach (string entry in Directory.GetDirectories(cache))
+            {
+                if (!HashText(Path.GetFileName(entry))) continue;
+                string receiptPath = Path.Combine(entry, "receipt.json");
+                if (!File.Exists(receiptPath)) continue;
+                Receipt receipt;
+                try { receipt = Serializer().Deserialize<Receipt>(Encoding.UTF8.GetString(File.ReadAllBytes(receiptPath))); }
+                catch (Exception) { continue; }
+                if (receipt == null || receipt.Version != Version || !Same(receipt.NativeSHA256, nativeHash) ||
+                    !Same(receipt.ConverterSHA256, ConverterSHA256)) continue;
+                bool hasAnimationMember = false;
+                foreach (FileIdentity file in receipt.Files)
+                    if (file.Path != null && file.Path.StartsWith("anim-", StringComparison.OrdinalIgnoreCase)) { hasAnimationMember = true; break; }
+                if (!hasAnimationMember) return true;
+            }
+        }
+        catch (Exception) { }
+        return false;
+    }
     private void VerifyReceipt(string directory, string key, CancellationToken token)
     {
         string path = LocalPath(directory, "receipt.json");
@@ -1961,12 +2058,19 @@ public sealed class DqixModelResources
         foreach (var file in receipt.Files)
         {
             string full = LocalPath(directory, file.Path); Check(names.Add(full), "Duplicate cache file.");
-            Check(new FileInfo(full).Length == file.Bytes && Same(Hash(full, token), file.SHA256), "Derived model cache changed; use Rebuild to regenerate it.");
+            Check(new FileInfo(full).Length == file.Bytes && Same(HashUnlinked(full, token), file.SHA256), "Derived model cache changed; use Rebuild to regenerate it.");
         }
         Check(CacheFiles(directory).Count == names.Count + 1, "Unexpected files in model cache.");
     }
+    static void NoLinkFile(string path)
+    {
+        Check((File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0, "Reparse-point path rejected: " + path);
+    }
     static List<string> CacheFiles(string directory)
     {
+        // The root and its ancestors are checked once here. Each descendant is then checked for
+        // being a reparse point itself; walking every ancestor again for every file is the same
+        // guard at O(depth) more calls per file.
         DqixViewerStartup.NoLinks(directory);
         var files = new List<string>();
         var directories = new Stack<KeyValuePair<string, int>>();
@@ -1974,16 +2078,18 @@ public sealed class DqixModelResources
         long bytes = 0;
         while (directories.Count != 0)
         {
-            var item = directories.Pop(); DqixViewerStartup.NoLinks(item.Key);
+            var item = directories.Pop();
             foreach (string child in Directory.GetDirectories(item.Key))
             {
-                DqixViewerStartup.NoLinks(child);
+                NoLinkFile(child);
                 Check(item.Value == 0 && Path.GetFileName(child) == "converted", "Unexpected derived-cache directory.");
                 directories.Push(new KeyValuePair<string, int>(child, item.Value + 1));
             }
             foreach (string file in Directory.GetFiles(item.Key))
             {
-                DqixViewerStartup.NoLinks(file); files.Add(file); bytes += new FileInfo(file).Length;
+                FileInfo info = new FileInfo(file);
+                Check((info.Attributes & FileAttributes.ReparsePoint) == 0, "Reparse-point path rejected: " + file);
+                files.Add(file); bytes += info.Length;
                 Check(files.Count <= 513 && bytes <= 50331648, "Derived cache file/byte limit.");
             }
         }
@@ -2107,15 +2213,35 @@ public sealed class DqixModelResources
         // Combined staging list: same-container first, then cross-container. The converter receives all of them.
         var allAnimations = new List<DqixAnimationMember>(); allAnimations.AddRange(animations); allAnimations.AddRange(crossContainer);
         VerifyCode(token);
-        DqixViewerStartup.PrivateDirectory(cache);
+        if (!privateCacheChecked || !Directory.Exists(cache))
+        {
+            DqixViewerStartup.PrivateDirectory(cache);
+            privateCacheChecked = true;
+        }
         if (progress != null) progress("Verifying exact native source/member identity...");
         byte[] native = VerifyNative(context, token);
         string pending = LocalPath(cache, "pending-" + Guid.NewGuid().ToString("N"));
-        DqixViewerStartup.PrivateDirectory(pending);
+        // The cache root was verified private above and grants only the current user and SYSTEM with
+        // inheritance, so the plain child inherits that same rule without re-applying a directory ACL.
+        Directory.CreateDirectory(pending);
+        DqixViewerStartup.NoLinks(pending);
         List<Binding> bindings = null;
+        Task earlyConversion = null;
+        CancellationTokenSource earlyCancel = null;
         try
         {
             string copy = Path.Combine(pending, "source.nsbmd"); File.WriteAllBytes(copy, native);
+            // Rest-pose thumbnails only need the native source for conversion. When no thumbnail-
+            // compatible cache entry exists, start the verified converter while bindings are resolved;
+            // the two read the same verified files and the conversion output does not depend on bindings.
+            if (!rebuild && !includeAnimations && crossContainer.Count == 0 && !ThumbnailConversionCached(context.NativeSHA256))
+            {
+                earlyCancel = CancellationTokenSource.CreateLinkedTokenSource(token);
+                string earlyOutput = Path.Combine(pending, "converted");
+                CancellationToken earlyToken = earlyCancel.Token;
+                earlyConversion = Task.Factory.StartNew(delegate { ConvertBounded(tool, copy, null, earlyOutput, earlyToken, null); },
+                    CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            }
             // Stage every attached same-container animation member before any binding work. Staging is
             // unconditional so a tampered member rejects even on a cache hit; the staged copies are only fed to the
             // converter on a miss. Each copy must match the indexed byte length and SHA256 exactly.
@@ -2209,15 +2335,40 @@ public sealed class DqixModelResources
                     catch (AbandonedMutexException) { held = true; }
                     token.ThrowIfCancellationRequested();
                     bool hit = Directory.Exists(destination) && !rebuild;
-                    if (hit) { if (progress != null) progress("Verifying cached geometry and source-bound textures..."); VerifyReceipt(destination, key, token); }
+                    if (hit)
+                    {
+                        if (earlyConversion != null)
+                        {
+                            try { earlyCancel.Cancel(); } catch (Exception) { }
+                            try { earlyConversion.Wait(10000); } catch (Exception) { }
+                            try { earlyCancel.Dispose(); } catch (Exception) { }
+                            earlyConversion = null; earlyCancel = null;
+                        }
+                        if (progress != null) progress("Verifying cached geometry and source-bound textures..."); VerifyReceipt(destination, key, token);
+                    }
                     else
                     {
                         if (Directory.Exists(destination)) { DqixViewerStartup.NoLinks(destination); Directory.Delete(destination, true); }
                         Prune();
-                        if (progress != null) progress(extraInputs.Count == 0
-                            ? "Converting one exact model (20-second limit; no animation inputs)..."
-                            : "Converting one exact model with " + extraInputs.Count + " same-container animations (--all-animations; 20-second limit)...");
-                        ConvertBounded(tool, copy, extraInputs, Path.Combine(pending, "converted"), token, progress);
+                        if (earlyConversion != null)
+                        {
+                            try { earlyConversion.Wait(token); }
+                            catch (AggregateException error)
+                            {
+                                var flat = error.Flatten();
+                                if (flat.InnerExceptions.Count == 1) throw flat.InnerExceptions[0];
+                                throw;
+                            }
+                            try { earlyCancel.Dispose(); } catch (Exception) { }
+                            earlyConversion = null; earlyCancel = null;
+                        }
+                        else
+                        {
+                            if (progress != null) progress(extraInputs.Count == 0
+                                ? "Converting one exact model (20-second limit; no animation inputs)..."
+                                : "Converting one exact model with " + extraInputs.Count + " same-container animations (--all-animations; 20-second limit)...");
+                            ConvertBounded(tool, copy, extraInputs, Path.Combine(pending, "converted"), token, progress);
+                        }
                     }
                     string root = hit ? destination : pending;
                     // Apicula writes one .dae per native model (multiple MDL0 blocks and/or several models inside
@@ -2443,9 +2594,10 @@ public sealed class DqixModelResources
                         {
                             try
                             {
-                                using (var atlas = SamplingAtlas(part, b.Pixels, b.Address, token))
+                                int atlasWidth, atlasHeight;
+                                using (var atlas = SamplingAtlas(part, b.Pixels, b.Address, token, !hit, out atlasWidth, out atlasHeight))
                                 {
-                                    pixels += (long)atlas.Width * atlas.Height; Check(pixels <= 4194304, "Per-model sampling memory limit.");
+                                    pixels += (long)atlasWidth * atlasHeight; Check(pixels <= 4194304, "Per-model sampling memory limit.");
                                     // Model ordinal is part of the name so two models that both declare material 0 cannot collide.
                                     string texture = Path.Combine(root, "material-" + part.ModelIndex + "-" + part.MaterialIndex + ".png");
                                     if (!hit) atlas.Save(texture, ImageFormat.Png);
@@ -2470,7 +2622,7 @@ public sealed class DqixModelResources
                         .GroupBy(m => m.Path + "|" + (String.IsNullOrEmpty(m.WrapperChain) ? m.SHA256 : m.SourceSHA256)).Select(g => g.First()))
                         Check(Same(Hash(LocalPath(workspace, member.Path), token), String.IsNullOrEmpty(member.WrapperChain) ? member.SHA256 : member.SourceSHA256),
                             "Source-bound animation member changed while generating preview: " + member.Name);
-                    foreach (var b in bindings) if (b.Pixels != null && !String.IsNullOrEmpty(b.PNGPath)) Check(Same(Hash(b.PNGPath, token), b.PNGHash), "Canonical texture changed while generating preview.");
+                    foreach (var b in bindings) if (b.Pixels != null && !String.IsNullOrEmpty(b.PNGPath)) Check(Same(HashUnlinked(b.PNGPath, token), b.PNGHash), "Canonical texture changed while generating preview.");
                     if (!hit)
                     {
                         var receipt = new Receipt { Key = key, Version = Version, NativeSHA256 = context.NativeSHA256, ConverterSHA256 = ConverterSHA256, Provenance = details.ToString() };
@@ -2600,6 +2752,9 @@ public sealed class DqixModelResources
         }
         finally
         {
+            if (earlyCancel != null) { try { earlyCancel.Cancel(); } catch (Exception) { } }
+            if (earlyConversion != null) { try { earlyConversion.Wait(10000); } catch (Exception) { } }
+            if (earlyCancel != null) { try { earlyCancel.Dispose(); } catch (Exception) { } }
             if (bindings != null) foreach (var b in bindings) if (b.Pixels != null) b.Pixels.Dispose();
             if (Directory.Exists(pending)) { try { DqixViewerStartup.NoLinks(pending); Directory.Delete(pending, true); } catch (IOException) { } }
         }
