@@ -33,6 +33,13 @@ try {
         $required.Add("frame preview redraws after resize at $label")
     }
     $required.Add('frame change after resize redraws the preview')
+    $required.Add('animation transport controls are present')
+    $required.Add('animation transport starts enabled for a multi-frame clip')
+    $required.Add('play advances frames and pause holds the frame')
+    $required.Add('step forward and back move one frame')
+    $required.Add('timeline scrubbing selects the frame')
+    $required.Add('loop wraps from the last frame to the first')
+    $required.Add('loop off stops playback at the last frame')
     $required.Add('Animations layout holds at 150% display scale simulation')
     $missing = @($required | Where-Object {
         $name = $_

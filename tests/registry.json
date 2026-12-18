@@ -5110,7 +5110,28 @@
                                        "Result":  "PASS",
                                        "Date":  "2026-12-18"
                                    },
-                      "Note":  "Needs the Release desktop build (DQIXAssetExplorer.dll). Runs the real Animations page off screen with a synthetic .nsbca clip and checks page/tab fill, split panes and preview fill at 1920x1080, 1366x768, 1350x850 and 980x650 plus a 150% display scale simulation, and preview redraw after resize and frame change. Measured 2026-12-18: 26 checks."
+                      "Note":  "Needs the Release desktop build (DQIXAssetExplorer.dll). Runs the real Animations page off screen with a synthetic .nsbca clip and checks page/tab fill, split panes and preview fill at 1920x1080, 1366x768, 1350x850 and 980x650 plus a 150% display scale simulation, preview redraw after resize and frame change, and play/pause, frame stepping, timeline scrubbing and loop on/off. Measured 2026-12-18: 33 checks."
+                  },
+                  {
+                      "Name":  "tests/ui/Test-DqixAnimationPairing.ps1",
+                      "Area":  "shell",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\ui\\Test-DqixAnimationPairing.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-18"
+                                   },
+                      "Note":  "Needs the Release desktop build (DQIXAssetExplorer.dll). Uses the synthetic NSBMD/NSBCA pair to check that a model is paired only when the clip's tracks bind to its nodes and pose its mesh, never by file name; ambiguous, missing and unreadable sibling models are refused and fall back to the decoded channel graph. Measured 2026-12-18: 7 checks."
                   },
                   {
                       "Name":  "tests/ui/Test-DqixCellPlayback.ps1",
