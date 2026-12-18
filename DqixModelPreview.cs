@@ -2231,32 +2231,27 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                 };
 
-                Dictionary<int, DqixModelTexture> textures = new Dictionary<int, DqixModelTexture>();
-
+                                Dictionary<int, DqixModelTexture> textures = new Dictionary<int, DqixModelTexture>();
+                Dictionary<string, DqixModelTexture> texturesByPath = new Dictionary<string, DqixModelTexture>(StringComparer.OrdinalIgnoreCase);
                 foreach (var part in result.Mesh.Parts)
-
                 {
-
                     token.ThrowIfCancellationRequested();
-
                     if (part == null || !part.HasTextureCoordinates || part.TexturePath == null) continue;
-
                     try
-
                     {
-
-                        if (!String.IsNullOrEmpty(part.TextureSHA256) &&
-
-                            !String.Equals(DqixModelResources.Hash(part.TexturePath, token), part.TextureSHA256, StringComparison.OrdinalIgnoreCase))
-
-                            continue;
-
-                        textures[part.MaterialIndex] = DqixModelTexture.FromFile(part.TexturePath);
-
+                        string textureKey = part.TexturePath + "\n" + (part.TextureSHA256 ?? "");
+                        DqixModelTexture decoded;
+                        if (!texturesByPath.TryGetValue(textureKey, out decoded))
+                        {
+                            if (!String.IsNullOrEmpty(part.TextureSHA256) &&
+                                !String.Equals(DqixModelResources.Hash(part.TexturePath, token), part.TextureSHA256, StringComparison.OrdinalIgnoreCase))
+                                continue;
+                            decoded = DqixModelTexture.FromFile(part.TexturePath);
+                            texturesByPath[textureKey] = decoded;
+                        }
+                        textures[part.MaterialIndex] = decoded;
                     }
-
                     catch (Exception) { }
-
                 }
 
                 DqixModelFrame frame = new DqixModelFrame(maxWidth, maxHeight,

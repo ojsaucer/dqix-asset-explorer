@@ -47,6 +47,41 @@ try{
     Assert 'Grid and list sizes stay separate rows/tiles (44 vs tile area)' ([DqixModelThumbnailRecipe]::ListWidth -eq 44 -and [DqixThumbnailList]::RowHeight -eq 52)
     $print=[DqixModelThumbnailRecipe]::Fingerprint('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-1',44,44)
     Assert 'Fingerprint carries recipe versions and dimensions' ($print.Contains('dqix-model-thumb-1') -and $print.Contains('44x44'))
+    # --- Thumbnail-path speed guards: file-hash memo and UV-only atlas pass ---
+    $token=[Threading.CancellationToken]::None
+    $memoFile=Join-Path $run 'hash-memo.bin'
+    [IO.File]::WriteAllText($memoFile,'same-length-A')
+    $memo1=[DqixModelResources]::Hash($memoFile,$token)
+    $memo2=[DqixModelResources]::Hash($memoFile,$token)
+    Assert 'Repeated unchanged file hash uses the exact memoized hash' ($memo1 -eq $memo2 -and $memo1 -ceq (Get-FileHash -LiteralPath $memoFile -Algorithm SHA256).Hash.ToLowerInvariant())
+    [IO.File]::WriteAllText($memoFile,'same-length-B')
+    $memo3=[DqixModelResources]::Hash($memoFile,$token)
+    Assert 'Hash memo invalidates when same-length file content changes' ($memo3 -ne $memo1 -and $memo3 -ceq (Get-FileHash -LiteralPath $memoFile -Algorithm SHA256).Hash.ToLowerInvariant())
+    $atlasSource=New-Object Drawing.Bitmap(4,4,[Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $atlas=New-Object Drawing.Bitmap(4,4)
+    try{
+        for($y=0;$y -lt 4;$y++){for($x=0;$x -lt 4;$x++){$atlasSource.SetPixel($x,$y,[Drawing.Color]::FromArgb(255,($x*40),($y*60),($x+$y)*20))}}
+        $mode=[DqixModelResources+Addressing]::new()
+        $parts=@()
+        for($n=0;$n -lt 2;$n++){
+            $part=[DqixModelPart]::new()
+            foreach($uv in @(@(0.25,0.25),@(1.5,0.75),@(0.75,1.25))){
+                $part.Positions.Add((New-Object Windows.Media.Media3D.Point3D(0,0,0)))
+                $part.UV.Add((New-Object Windows.Point($uv[0],$uv[1])))
+            }
+            $part.Indices.Add(0);$part.Indices.Add(1);$part.Indices.Add(2)
+            $parts+=$part
+        }
+        $atlas=[DqixModelResources]::SamplingAtlas($parts[0],$atlasSource,$mode,$token)
+        $noMat=@([DqixModelResources].GetMethods([Reflection.BindingFlags]'Static,Public,NonPublic')|Where-Object {$_.Name -eq 'SamplingAtlas' -and $_.GetParameters().Count -eq 7})[0]
+        $atlasArgs=[object[]]@($parts[1].PSObject.BaseObject,$atlasSource.PSObject.BaseObject,$mode.PSObject.BaseObject,$token,$false,0,0)
+        $atlasNone=$noMat.Invoke($null,$atlasArgs)
+        $sameUv=$true
+        for($i=0;$i -lt $parts[0].UV.Count;$i++){
+            if([Math]::Abs($parts[0].UV[$i].X-$parts[1].UV[$i].X) -gt 1e-12 -or [Math]::Abs($parts[0].UV[$i].Y-$parts[1].UV[$i].Y) -gt 1e-12){$sameUv=$false}
+        }
+        Assert 'Cache-hit atlas skips pixels but rewrites identical UVs and dimensions' ($atlasNone -eq $null -and $atlas -ne $null -and $atlasArgs[5] -eq $atlas.Width -and $atlasArgs[6] -eq $atlas.Height -and $atlas.Width -gt 4 -and $sameUv)
+    }finally{$atlasSource.Dispose();if($atlas){$atlas.Dispose()}}
 
     # --- ROM-scoped disk cache with separate failure sentinels ---
     $cache=[DqixModelThumbnailCache]::new((Join-Path $run 'model-cache'))
