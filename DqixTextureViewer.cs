@@ -1246,6 +1246,350 @@ public sealed class DqixTileGallery : ScrollableControl
     }
 }
 
+public sealed class DqixPaletteEntry
+{
+    public int Index, Rgb555, R, G, B;
+    public string Hex = "";
+    public bool Used;
+}
+
+public sealed class DqixTexturePalette
+{
+    public bool Available;
+    public string Kind = "", PaletteName = "", Source = "", SourcePath = "";
+    public string Encoding = "RGB555 -> RGB888", Note = "";
+    public int Bits, UsedCount;
+    public readonly List<DqixPaletteEntry> Entries = new List<DqixPaletteEntry>();
+    public string Describe()
+    {
+        StringBuilder text = new StringBuilder();
+        if (!Available)
+        {
+            text.Append("Palette unavailable: ").Append(String.IsNullOrEmpty(Note) ? "no palette data was read for this texture." : Note);
+            return text.ToString();
+        }
+        text.Append("Palette: ").Append(String.IsNullOrEmpty(PaletteName) ? "(unnamed)" : PaletteName);
+        text.Append(" | ").Append(Kind);
+        if (Bits > 0) text.Append(" | ").Append(Bits).Append("-bit indices");
+        text.Append(" | ").Append(Entries.Count).Append(" entries, ").Append(UsedCount).Append(" used by this texture");
+        text.Append(" | ").Append(Encoding);
+        if (!String.IsNullOrEmpty(Source)) text.Append(" | Source: ").Append(Source);
+        if (!String.IsNullOrEmpty(SourcePath)) text.Append(" | File: ").Append(SourcePath);
+        if (!String.IsNullOrEmpty(Note)) text.AppendLine().Append(Note);
+        return text.ToString();
+    }
+}
+
+// Read-only palette inspection for the selected canonical texture. Colours come only from the
+// texture's recorded source palette (SPR embedded palette, PALT/BNCL tile palette, or TEX0
+// palette in an NSBMD/NSBTX); nothing is guessed and nothing is written back.
+public static class DqixTexturePaletteReader
+{
+    public static DqixTexturePalette Read(string palettePath, string paletteName, string paletteSource, string kind,
+        string layout, string bindings, string pixelSourcePath, string sourceTexture)
+    {
+        DqixTexturePalette palette = new DqixTexturePalette();
+        palette.Kind = kind ?? "";
+        palette.PaletteName = paletteName ?? "";
+        palette.Source = paletteSource ?? "";
+        palette.SourcePath = palettePath ?? "";
+        try
+        {
+            if (String.IsNullOrEmpty(palettePath))
+            {
+                palette.Note = "The catalog records no palette source for this texture.";
+                return palette;
+            }
+            if (!File.Exists(palettePath))
+            {
+                palette.Note = "The recorded palette source file is missing: " + palettePath;
+                return palette;
+            }
+            string extension = Path.GetExtension(palettePath) ?? "";
+            if (String.Equals(extension, ".spr", StringComparison.OrdinalIgnoreCase)) ReadSprite(palette, palettePath, layout);
+            else if (String.Equals(extension, ".bncl", StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(extension, ".palt", StringComparison.OrdinalIgnoreCase))
+                ReadPalt(palette, palettePath, paletteName, layout, bindings, pixelSourcePath);
+            else if (String.Equals(extension, ".nsbmd", StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(extension, ".nsbtx", StringComparison.OrdinalIgnoreCase))
+                ReadTex0(palette, palettePath, paletteName, layout, sourceTexture);
+            else
+                palette.Note = "Palette source format is not supported by the read-only palette inspector: " + extension;
+        }
+        catch (Exception error)
+        {
+            palette.Entries.Clear(); palette.UsedCount = 0; palette.Available = false;
+            palette.Note = "The palette could not be read: " + error.Message;
+        }
+        return palette;
+    }
+    static DqixPaletteEntry Entry(int index, int color555, bool used)
+    {
+        int r = color555 & 31, g = (color555 >> 5) & 31, b = (color555 >> 10) & 31;
+        r = (r << 3) | (r >> 2); g = (g << 3) | (g >> 2); b = (b << 3) | (b >> 2);
+        DqixPaletteEntry entry = new DqixPaletteEntry();
+        entry.Index = index; entry.Rgb555 = color555 & 0x7FFF; entry.R = r; entry.G = g; entry.B = b;
+        entry.Hex = r.ToString("X2", CultureInfo.InvariantCulture) + g.ToString("X2", CultureInfo.InvariantCulture) + b.ToString("X2", CultureInfo.InvariantCulture);
+        entry.Used = used;
+        return entry;
+    }
+    static void Fill(DqixTexturePalette palette, ushort[] colors, List<int> indices, HashSet<int> used)
+    {
+        palette.Available = true;
+        palette.Entries.Clear(); palette.UsedCount = 0;
+        foreach (int index in indices)
+        {
+            if (index < 0 || index >= colors.Length) continue;
+            bool inUse = used != null && used.Contains(index);
+            palette.Entries.Add(Entry(index, colors[index], inUse));
+            if (inUse) palette.UsedCount++;
+        }
+    }
+    static List<int> ParseTileBanks(string bindings)
+    {
+        if (String.IsNullOrEmpty(bindings)) return null;
+        int key = bindings.IndexOf("\"TileBanks\"", StringComparison.Ordinal);
+        if (key < 0) return null;
+        int open = bindings.IndexOf('[', key), close = open < 0 ? -1 : bindings.IndexOf(']', open + 1);
+        if (open < 0 || close < 0) return null;
+        List<int> result = new List<int>();
+        foreach (string cell in bindings.Substring(open + 1, close - open - 1).Split(','))
+        {
+            int value;
+            if (Int32.TryParse(cell.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value)) result.Add(value);
+        }
+        return result.Count > 0 ? result : null;
+    }
+    static void ReadSprite(DqixTexturePalette palette, string path, string layout)
+    {
+        DqixGraphics.Sprite sprite = DqixGraphics.ReadSprite(File.ReadAllBytes(path));
+        palette.Kind = "SPR embedded palette";
+        palette.Bits = sprite.Bits;
+        int limit = sprite.Bits == 8 ? sprite.Palette.Length : Math.Min(16, sprite.Palette.Length);
+        HashSet<int> used = new HashSet<int>();
+        bool pixelUsed = false;
+        Match frameMatch = Regex.Match(layout ?? "", @"(?:^|;\s*)frame=(\d+)(?:;|$)");
+        Match partMatch = Regex.Match(layout ?? "", @"(?:^|;\s*)part=(\d+)(?:;|$)");
+        if (frameMatch.Success && partMatch.Success)
+        {
+            int frameIndex = Int32.Parse(frameMatch.Groups[1].Value, CultureInfo.InvariantCulture);
+            int partIndex = Int32.Parse(partMatch.Groups[1].Value, CultureInfo.InvariantCulture);
+            if (frameIndex >= 0 && frameIndex < sprite.Frames.Count && partIndex >= 0 && partIndex < sprite.Frames[frameIndex].Parts.Count)
+            {
+                DqixGraphics.Part part = sprite.Frames[frameIndex].Parts[partIndex];
+                int count = part.Width * part.Height;
+                if (count > 0 && part.Pixels != null && part.Pixels.Length * (sprite.Bits == 8 ? 1 : 2) >= count)
+                {
+                    for (int n = 0; n < count; n++)
+                    {
+                        int index = sprite.Bits == 8 ? part.Pixels[n] : (part.Pixels[n / 2] >> ((n & 1) * 4)) & 15;
+                        if (index < limit) used.Add(index);
+                    }
+                    pixelUsed = true;
+                }
+            }
+        }
+        List<int> indices = new List<int>();
+        for (int i = 0; i < limit; i++) indices.Add(i);
+        Fill(palette, sprite.Palette, indices, pixelUsed ? used : null);
+        palette.Encoding = "SPR embedded RGB555 -> RGB888";
+        palette.Note = "Index 0 is the transparent key in the SPR renderer." +
+            (pixelUsed ? " Used marks follow this part's pixels." : " The part pixels could not be matched to the layout; Used marks are not available.");
+    }
+    static void ReadPalt(DqixTexturePalette palette, string path, string paletteName, string layout, string bindings, string pixelSourcePath)
+    {
+        ushort[] colors = DqixGraphics.ReadPalette(File.ReadAllBytes(path));
+        palette.Kind = "PALT palette";
+        int bits = 4;
+        Match bitsMatch = Regex.Match(layout ?? "", @"(?:^|;\s*)bits=(\d+)(?:;|$)");
+        if (bitsMatch.Success) bits = Int32.Parse(bitsMatch.Groups[1].Value, CultureInfo.InvariantCulture);
+        palette.Bits = bits;
+        int bankSize = bits == 8 ? 256 : 16;
+        List<int> tileBanks = ParseTileBanks(bindings);
+        SortedSet<int> banks = new SortedSet<int>();
+        if (tileBanks != null) foreach (int value in tileBanks) if (value >= 0) banks.Add(value);
+        if (banks.Count == 0)
+        {
+            Match bankMatch = Regex.Match(paletteName ?? "", @"^bank:(\d+)$");
+            if (bankMatch.Success) banks.Add(Int32.Parse(bankMatch.Groups[1].Value, CultureInfo.InvariantCulture));
+        }
+        List<int> indices = new List<int>();
+        if (banks.Count > 0)
+        {
+            foreach (int bank in banks)
+                for (int offset = 0; offset < bankSize; offset++)
+                {
+                    int index = bank * bankSize + offset;
+                    if (index < colors.Length) indices.Add(index);
+                }
+        }
+        else
+        {
+            for (int i = 0; i < colors.Length; i++) indices.Add(i);
+        }
+        HashSet<int> used = new HashSet<int>();
+        bool pixelUsed = false;
+        try
+        {
+            if (!String.IsNullOrEmpty(pixelSourcePath) && File.Exists(pixelSourcePath))
+            {
+                DqixGraphics.Tiles tiles = DqixGraphics.ReadTiles(File.ReadAllBytes(pixelSourcePath));
+                if (tiles.Count > 0 && tiles.Pixels != null && tiles.Pixels.Length >= tiles.Count * (tiles.Bits == 8 ? 64 : 32))
+                {
+                    int tileSize = tiles.Bits == 8 ? 64 : 32;
+                    int tileBankSize = tiles.Bits == 8 ? 256 : 16;
+                    for (int tile = 0; tile < tiles.Count; tile++)
+                    {
+                        int bank = 0;
+                        if (tileBanks != null && tile < tileBanks.Count) bank = tileBanks[tile];
+                        else if (banks.Count == 1) { foreach (int value in banks) bank = value; }
+                        if (bank < 0) continue;
+                        int start = tile * tileSize;
+                        for (int n = 0; n < 64; n++)
+                        {
+                            int index = tiles.Bits == 8 ? tiles.Pixels[start + n] : (tiles.Pixels[start + n / 2] >> ((n & 1) * 4)) & 15;
+                            int paletteIndex = bank * tileBankSize + index;
+                            if (paletteIndex >= 0 && paletteIndex < colors.Length) used.Add(paletteIndex);
+                        }
+                    }
+                    pixelUsed = true;
+                }
+            }
+        }
+        catch (Exception) { used.Clear(); pixelUsed = false; }
+        Fill(palette, colors, indices, pixelUsed ? used : null);
+        palette.Encoding = "PALT RGB555 -> RGB888";
+        StringBuilder note = new StringBuilder();
+        if (banks.Count > 0)
+        {
+            note.Append("Palette banks used: ");
+            bool first = true;
+            foreach (int bank in banks) { if (!first) note.Append(", "); note.Append(bank); first = false; }
+            note.Append('.');
+        }
+        else note.Append("Palette banks are not recorded for this texture; all entries are listed.");
+        note.Append(pixelUsed ? " Used marks follow the texture's tile pixels." : " Tile pixels could not be read; Used marks are not available.");
+        palette.Note = note.ToString();
+    }
+    static void ReadTex0(DqixTexturePalette palette, string path, string paletteName, string layout, string sourceTexture)
+    {
+        DqixTextureEvidence.Resource resource = DqixTextureEvidence.Read(path);
+        DqixTextureEvidence.Palette selected = null;
+        foreach (DqixTextureEvidence.Palette candidate in resource.Palettes)
+            if (String.Equals(candidate.Name, paletteName, StringComparison.Ordinal)) { selected = candidate; break; }
+        if (selected == null && resource.Palettes.Count == 1) selected = resource.Palettes[0];
+        if (selected == null)
+        {
+            palette.Note = "Palette '" + (paletteName ?? "") + "' was not found in " + Path.GetFileName(path) + ".";
+            return;
+        }
+        palette.PaletteName = selected.Name;
+        palette.Kind = "TEX0 palette";
+        DqixTextureEvidence.Texture texture = null;
+        if (!String.IsNullOrEmpty(sourceTexture))
+            foreach (DqixTextureEvidence.Texture candidate in resource.Textures)
+                if (String.Equals(candidate.Name, sourceTexture, StringComparison.Ordinal)) { texture = candidate; break; }
+        if (texture == null && resource.Textures.Count == 1) texture = resource.Textures[0];
+        if (texture == null)
+        {
+            Match dims = Regex.Match(layout ?? "", @"native\s+(\d+)x(\d+);\s*DS format\s+(\d+)");
+            if (dims.Success)
+            {
+                int width = Int32.Parse(dims.Groups[1].Value, CultureInfo.InvariantCulture);
+                int height = Int32.Parse(dims.Groups[2].Value, CultureInfo.InvariantCulture);
+                int format = Int32.Parse(dims.Groups[3].Value, CultureInfo.InvariantCulture);
+                foreach (DqixTextureEvidence.Texture candidate in resource.Textures)
+                    if (candidate.Width == width && candidate.Height == height && candidate.Format == format) { texture = candidate; break; }
+            }
+        }
+        int available = Math.Min(256, Math.Max(0, (selected.Data.Length - selected.Offset) / 2));
+        if (available <= 0)
+        {
+            palette.Note = "The TEX0 palette entry has no readable colour data.";
+            return;
+        }
+        ushort[] colors = new ushort[available];
+        for (int i = 0; i < available; i++)
+            colors[i] = (ushort)(selected.Data[selected.Offset + i * 2] | (selected.Data[selected.Offset + i * 2 + 1] << 8));
+        int formatCode = texture == null ? 0 : texture.Format;
+        int limit = available;
+        if (formatCode == 1) limit = Math.Min(32, available);
+        else if (formatCode == 2) limit = Math.Min(4, available);
+        else if (formatCode == 3) limit = Math.Min(16, available);
+        else if (formatCode == 6) limit = Math.Min(8, available);
+        if (formatCode == 7)
+        {
+            palette.Available = false;
+            palette.Note = "Direct-colour texture (DS format 7): it uses no palette entries.";
+            return;
+        }
+        if (formatCode == 1) palette.Bits = 5;
+        else if (formatCode == 2) palette.Bits = 2;
+        else if (formatCode == 3) palette.Bits = 4;
+        else if (formatCode == 4 || formatCode == 5) palette.Bits = 8;
+        else if (formatCode == 6) palette.Bits = 3;
+        HashSet<int> used = new HashSet<int>();
+        bool pixelUsed = false;
+        if (texture != null)
+        {
+            int width = texture.Width, height = texture.Height, count = width * height;
+            if (formatCode == 5)
+            {
+                for (int n = 0; n < count; n++)
+                {
+                    int x = n % width, y = n / width;
+                    int block = (y / 4) * (width / 4) + x / 4;
+                    int shift = 2 * (4 * (y & 3) + (x & 3));
+                    int texel = (int)(((uint)(texture.Data[block * 4] | (texture.Data[block * 4 + 1] << 8) |
+                        (texture.Data[block * 4 + 2] << 16) | (texture.Data[block * 4 + 3] << 24))) >> shift) & 3;
+                    int extra = texture.Extra[block * 2] | (texture.Extra[block * 2 + 1] << 8);
+                    int mode = extra >> 14, baseColor = (extra & 16383) * 2;
+                    if (texel == 3 && mode < 2) continue;
+                    if (mode == 1 && texel == 2 || mode == 3 && texel >= 2)
+                    {
+                        if (baseColor < limit) used.Add(baseColor);
+                        if (baseColor + 1 < limit) used.Add(baseColor + 1);
+                    }
+                    else
+                    {
+                        int index = baseColor + texel;
+                        if (index < limit) used.Add(index);
+                    }
+                }
+            }
+            else
+            {
+                for (int n = 0; n < count; n++)
+                {
+                    int index = 0;
+                    if (formatCode == 1) index = texture.Data[n] & 31;
+                    else if (formatCode == 2) index = (texture.Data[n / 4] >> ((n & 3) * 2)) & 3;
+                    else if (formatCode == 3) index = (texture.Data[n / 2] >> ((n & 1) * 4)) & 15;
+                    else if (formatCode == 4) index = texture.Data[n];
+                    else if (formatCode == 6) index = texture.Data[n] & 7;
+                    else continue;
+                    if (index < limit) used.Add(index);
+                }
+            }
+            pixelUsed = true;
+        }
+        List<int> indices = new List<int>();
+        for (int i = 0; i < limit; i++) indices.Add(i);
+        Fill(palette, colors, indices, pixelUsed ? used : null);
+        palette.Encoding = "TEX0 RGB555 -> RGB888";
+        StringBuilder note = new StringBuilder();
+        if (texture == null)
+            note.Append("Texture entry '").Append(sourceTexture ?? "").Append("' was not matched in ").Append(Path.GetFileName(path)).Append("; the palette is shown without per-pixel Used marks.");
+        else
+        {
+            note.Append("Matched texture '").Append(texture.Name).Append("' (DS format ").Append(formatCode).Append(").");
+            if ((formatCode == 2 || formatCode == 3 || formatCode == 4) && (texture.Params & (1u << 29)) != 0)
+                note.Append(" Index 0 is transparent (zero-transparent flag).");
+        }
+        palette.Note = note.ToString();
+    }
+}
+
 public sealed class DqixTextureViewer : Form
 {
     private sealed class ResultGrid : DataGridView
@@ -1302,6 +1646,12 @@ public sealed class DqixTextureViewer : Form
     private readonly Label status = new Label(), nativeStatus = new Label(), spriteStatus = new Label();
     private readonly Label mapping = new Label(), selectionStatus = new Label(), animationDetails = new Label(), previewSpeed = new Label();
     private readonly TextBox provenance = new TextBox();
+    private readonly Label paletteSummary = new Label();
+    private readonly DataGridView paletteGrid = new DataGridView();
+    private readonly List<Bitmap> paletteSwatches = new List<Bitmap>();
+    private CheckBox checkerboardToggle;
+    private DqixTexturePalette currentPalette;
+    public DqixTexturePalette CurrentPalette { get { return currentPalette; } }
     private readonly DqixPixelCanvas nativeCanvas = new DqixPixelCanvas(), spriteCanvas = new DqixPixelCanvas();
     private readonly ComboBox spriteSource = new ComboBox(), clip = new ComboBox();
     private readonly NumericUpDown frame = new NumericUpDown(), speed = new NumericUpDown();
@@ -1348,6 +1698,7 @@ public sealed class DqixTextureViewer : Form
         public Point NativeScroll, SpriteScroll;
         public Size SpriteSize;
         public DqixViewerAsset Asset;
+        public DqixTexturePalette Palette;
         public DqixViewerSource Sprite;
         public DqixSpritePreviewDocument Document;
         public List<DqixViewerAsset> Matches;
@@ -1668,6 +2019,7 @@ public sealed class DqixTextureViewer : Form
         state.NativeImage = nativeCanvas.TakeImage(); state.SpriteImage = spriteCanvas.TakeImage();
         state.Frame = (int)frame.Value; state.Clip = clip.Text; state.ClipStep = clipStep; state.Speed = speed.Value; state.Advanced = advancedAnimation.Visible;
         state.Provenance = provenance.Text; state.NativeStatus = nativeStatus.Text; state.SpriteStatus = spriteStatus.Text;
+        state.Palette = currentPalette;
         state.Status = status.Text;
         state.Mapping = mapping.Text; state.AnimationDetails = animationDetails.Text;
         state.Row = grid.SelectedRows.Count == 0 ? -1 : grid.SelectedRows[0].Index;
@@ -1723,6 +2075,7 @@ public sealed class DqixTextureViewer : Form
             speed.Value = Math.Max(speed.Minimum, Math.Min(speed.Maximum, state.Speed)); advancedAnimation.Visible = state.Advanced;
             advancedToggle.Text = state.Advanced ? "Hide advanced" : "Advanced...";
             provenance.Text = state.Provenance; nativeStatus.Text = state.NativeStatus; spriteStatus.Text = state.SpriteStatus;
+            ShowPalette(state.Palette);
             LastError = state.Error;
             mapping.Text = state.Mapping; animationDetails.Text = state.AnimationDetails;
             selectSpriteParts.Enabled = document != null;
@@ -1899,13 +2252,14 @@ public sealed class DqixTextureViewer : Form
         names.Sort(StringComparer.Ordinal);
         return String.Join(",", names.ToArray()) +
             "; FrameScrub=" + (frame != null) + " Play=" + (play != null) + " Speed=" + (speed != null) +
-            " Background=" + (previewAppearance != null) + " Pan=drag-and-scrollbars Wheel=ctrl-wheel" +
-            " Palette=absent(reason: the catalog carries no per-texture palette set to select from)";
+            " Background=" + (previewAppearance != null) + " CheckerboardToggle=" + (checkerboardToggle != null) +
+            " Pan=drag-and-scrollbars Wheel=ctrl-wheel" +
+            " Palette=palette-entries(selected texture; read-only; source palette file or named reason)";
     }
     public static readonly string[] RequiredTextureControls = new string[]
     {
-        "TextureZoom", "TextureFit", "TextureOneToOne", "TexturePadding",
-        "FrameScrub=True", "Play=True", "Speed=True", "Background=True"
+        "TextureZoom", "TextureZoomIn", "TextureZoomOut", "TextureFit", "TextureOneToOne", "TexturePadding",
+        "FrameScrub=True", "Play=True", "Speed=True", "Background=True", "CheckerboardToggle=True", "Palette=palette-entries"
     };
     public static List<string> MissingTextureControls(string report)
     {
@@ -3056,6 +3410,28 @@ public sealed class DqixTextureViewer : Form
         provenance.AccessibleName = "Asset details";
         provenanceTab.Controls.Add(provenance);
         tabs.TabPages.Add(nativeTab); tabs.TabPages.Add(spriteTab); tabs.TabPages.Add(provenanceTab);
+        TabPage paletteTab = new TabPage("Palette") { Name = "PaletteTab" };
+        paletteSummary.Name = "PaletteSummary"; paletteSummary.AutoSize = true; ConfigureLabel(paletteSummary);
+        paletteGrid.Name = "PaletteGrid"; paletteGrid.Dock = DockStyle.Fill; paletteGrid.ReadOnly = true;
+        paletteGrid.AllowUserToAddRows = false; paletteGrid.AllowUserToDeleteRows = false;
+        paletteGrid.AllowUserToResizeRows = false; paletteGrid.RowHeadersVisible = false;
+        paletteGrid.MultiSelect = false; paletteGrid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+        paletteGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+        paletteGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "PaletteIndex", HeaderText = "Index", ReadOnly = true, FillWeight = 30 });
+        paletteGrid.Columns.Add(new DataGridViewImageColumn { Name = "PaletteSwatch", HeaderText = "Colour", ReadOnly = true, FillWeight = 40, ImageLayout = DataGridViewImageCellLayout.Normal });
+        paletteGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "PaletteRgb555", HeaderText = "RGB555", ReadOnly = true, FillWeight = 50 });
+        paletteGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "PaletteRgb", HeaderText = "RGB888", ReadOnly = true, FillWeight = 70 });
+        paletteGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "PaletteHex", HeaderText = "Hex", ReadOnly = true, FillWeight = 60 });
+        paletteGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "PaletteUsed", HeaderText = "Used", ReadOnly = true, FillWeight = 40 });
+        TableLayoutPanel paletteLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        paletteLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        paletteLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        paletteLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        paletteLayout.Controls.Add(paletteSummary, 0, 0);
+        paletteLayout.Controls.Add(paletteGrid, 0, 1);
+        paletteTab.AccessibleName = "Texture palette";
+        paletteTab.Controls.Add(paletteLayout);
+        tabs.TabPages.Add(paletteTab);
         TabPage modelTab = new TabPage("3D models") { Name = "ModelTab" };
         modelTab.Controls.Add(new Label { Dock = DockStyle.Fill, Text = "Open this tab to discover source-bound individual models. No model scan or conversion runs during startup.\r\nModels whose source container also holds NSBCA animation members can play those same-container clips in the preview: sampled at the source rate with smooth SRT interpolation by default (stepped mode optional) and approximate timing, not certified game-time assignment.\r\nDerived static approximations are not native picks or replacement/export assets.", Padding = new Padding(12) });
         tabs.TabPages.Add(modelTab);
@@ -3269,7 +3645,16 @@ public sealed class DqixTextureViewer : Form
             }
             nativeGrid.Invalidate(); assembledGrid.Invalidate();
         };
+        checkerboardToggle = new CheckBox { Name = "TransparencyCheckerboard", Text = "Checkerboard", AutoSize = true,
+            Margin = new Padding(6, 4, 3, 0), Checked = true, AccessibleName = "Transparency checkerboard",
+            AccessibleDescription = "Display only: show a checkerboard behind transparent pixels in 2D previews and thumbnails; PNG pixels and exports do not change." };
+        checkerboardToggle.CheckedChanged += delegate {
+            if (checkerboardToggle.Checked) previewAppearance.Background = DqixPreviewBackground.Checkerboard;
+            else if (previewAppearance.Background == DqixPreviewBackground.Checkerboard) previewAppearance.Background = DqixPreviewBackground.Gray;
+        };
+        previewAppearance.Changed += delegate { checkerboardToggle.Checked = previewAppearance.Background == DqixPreviewBackground.Checkerboard; };
         headingTools.Controls.Add(background);
+        background.Parent.Controls.Add(checkerboardToggle);
         darkModeToggle.Checked = theme.IsDark;
         darkModeToggle.CheckedChanged += delegate { if (!applyingTheme) SetDarkMode(darkModeToggle.Checked); };
         headingTools.Controls.Add(darkModeToggle);
@@ -3586,6 +3971,12 @@ public sealed class DqixTextureViewer : Form
         foreach (int value in new int[] { 1, 2, 4, 8 }) zoom.Items.Add(value);
         zoom.SelectedIndex = 0; zoom.SelectedIndexChanged += delegate { canvas.Zoom = (int)zoom.SelectedItem; };
         controls.Controls.Add(zoom);
+        Button zoomOut = new Button { Text = "-", Name = "TextureZoomOut", AutoSize = true, AccessibleName = "Zoom out" };
+        zoomOut.Click += delegate { canvas.Zoom = Math.Max(1, canvas.Zoom / 2); zoom.SelectedIndex = Array.IndexOf(new int[] { 1, 2, 4, 8 }, canvas.Zoom); };
+        controls.Controls.Add(zoomOut);
+        Button zoomIn = new Button { Text = "+", Name = "TextureZoomIn", AutoSize = true, AccessibleName = "Zoom in" };
+        zoomIn.Click += delegate { canvas.Zoom = Math.Min(8, canvas.Zoom * 2); zoom.SelectedIndex = Array.IndexOf(new int[] { 1, 2, 4, 8 }, canvas.Zoom); };
+        controls.Controls.Add(zoomIn);
         Button fit = new Button { Text = "Fit", Name = "TextureFit", AutoSize = true, AccessibleName = "Fit the preview to the pane" };
         fit.Click += delegate { canvas.Fit(); zoom.SelectedIndex = Array.IndexOf(new int[] { 1, 2, 4, 8 }, canvas.Zoom); };
         controls.Controls.Add(fit);
@@ -4160,7 +4551,7 @@ public sealed class DqixTextureViewer : Form
         exportAnimatedSprite.Enabled = false;
         if (resetText)
         {
-            nativeStatus.Text = "No matching images. Change the search or filters."; spriteStatus.Text = ""; mapping.Text = ""; animationDetails.Text = ""; provenance.Text = ""; UpdatePlayback();
+            nativeStatus.Text = "No matching images. Change the search or filters."; spriteStatus.Text = ""; mapping.Text = ""; animationDetails.Text = ""; provenance.Text = ""; ShowPalette(null); UpdatePlayback();
         }
         }
     }
@@ -4278,6 +4669,56 @@ public sealed class DqixTextureViewer : Form
         selection.Replace(ids); RenderPage();
         status.Text = "Loaded \"" + name + "\": " + selection.Count + " unique native PNGs selected.";
     }
+    private DqixTexturePalette ReadPaletteFor(DqixViewerAsset item)
+    {
+        if (item == null) return null;
+        DqixTexturePalette firstUnavailable = null;
+        foreach (PSObject occurrence in item.Occurrences)
+        {
+            string path = DqixViewerLibrary.Field(occurrence, "PalettePath");
+            if (String.IsNullOrEmpty(path)) continue;
+            string fullPath;
+            try { fullPath = library.FullPath(path); } catch (Exception) { fullPath = path; }
+            DqixTexturePalette palette = DqixTexturePaletteReader.Read(fullPath,
+                DqixViewerLibrary.Field(occurrence, "Palette"), DqixViewerLibrary.Field(occurrence, "PaletteSource"),
+                DqixViewerLibrary.Field(occurrence, "Kind"), DqixViewerLibrary.Field(occurrence, "Layout"),
+                DqixViewerLibrary.Field(occurrence, "Bindings"), DqixViewerLibrary.Field(occurrence, "SourcePath"), item.Name);
+            if (palette.Available) return palette;
+            if (firstUnavailable == null) firstUnavailable = palette;
+        }
+        if (firstUnavailable != null) return firstUnavailable;
+        DqixTexturePalette missing = new DqixTexturePalette();
+        missing.Note = "The catalog records no palette source for this texture.";
+        return missing;
+    }
+    private void ShowPalette(DqixTexturePalette palette)
+    {
+        currentPalette = palette;
+        if (paletteGrid.Rows.Count > 0) paletteGrid.Rows.Clear();
+        foreach (Bitmap swatch in paletteSwatches) swatch.Dispose();
+        paletteSwatches.Clear();
+        if (palette == null)
+        {
+            paletteSummary.Text = "Palette unavailable: no native original image is selected.";
+            return;
+        }
+        paletteSummary.Text = palette.Describe();
+        if (!palette.Available) return;
+        foreach (DqixPaletteEntry entry in palette.Entries)
+        {
+            Bitmap swatch = new Bitmap(16, 16, PixelFormat.Format32bppArgb);
+            using (Graphics graphics = Graphics.FromImage(swatch))
+            {
+                using (Brush brush = new SolidBrush(Color.FromArgb(entry.R, entry.G, entry.B))) graphics.FillRectangle(brush, 1, 1, 14, 14);
+                graphics.DrawRectangle(Pens.Black, 0, 0, 15, 15);
+            }
+            paletteSwatches.Add(swatch);
+            int row = paletteGrid.Rows.Add(entry.Index.ToString(CultureInfo.InvariantCulture), swatch,
+                entry.Rgb555.ToString("X4", CultureInfo.InvariantCulture),
+                entry.R + "," + entry.G + "," + entry.B, "#" + entry.Hex, entry.Used ? "Yes" : "No");
+            paletteGrid.Rows[row].Cells["PaletteSwatch"].ToolTipText = "#" + entry.Hex;
+        }
+    }
     public void Inspect(DqixViewerAsset item)
     {
         using (DqixViewerTrace.Begin("inspection.native"))
@@ -4317,6 +4758,7 @@ public sealed class DqixTextureViewer : Form
         }
         catch { }
         provenance.Text = text.ToString();
+        ShowPalette(ReadPaletteFor(item));
         spriteSource.Items.Clear();
         HashSet<string> keys = new HashSet<string>(StringComparer.Ordinal);
         foreach (PSObject occurrence in item.Occurrences)
@@ -4785,6 +5227,9 @@ public sealed class DqixTextureViewer : Form
             if (ModelBrowser != null) { ModelBrowser.Dispose(); ModelBrowser = null; }
             if (thumbnailCloseTimer != null) { thumbnailCloseTimer.Dispose(); thumbnailCloseTimer = null; }
             foreach (SectionState state in sectionStates) state.Dispose();
+            if (paletteGrid.Rows.Count > 0) paletteGrid.Rows.Clear();
+            foreach (Bitmap swatch in paletteSwatches) swatch.Dispose();
+            paletteSwatches.Clear();
             animation.Dispose(); debounce.Dispose();
             foreach (Bitmap bitmap in pageThumbnails) bitmap.Dispose();
             pageThumbnails.Clear();
