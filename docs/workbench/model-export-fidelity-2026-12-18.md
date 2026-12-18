@@ -1,5 +1,7 @@
 # Model export fidelity evidence (2026-12-18)
 
+> Follow-up: the glTF geometry parity defect recorded below was fixed on branch `work/agent1-gltf-geometry`; see `docs/workbench/model-gltf-geometry-parity-2026-12-18.md`.
+
 Branch: `work/agent1`. Canonical base: `8859a5e4a67528529e542826899d4a671d9e8714` (`gitlab-dqix/release/v1.0-integration`, fetched and checked with `git ls-remote`; `1ac2645d5f3423e8c9b94c4bee9aec4e31eeab25` is an ancestor of it).
 Scope: portable textured OBJ bundles, validated glTF textures/materials, production binding reuse, named exceptions, Blender validation against the app preview, regression tests.
 Constraints kept: `v0.8` untouched; no exe build; raw export path untouched; no guessed texture associations; binding rules shared with Agent 2/3 not relaxed.
