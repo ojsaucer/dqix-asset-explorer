@@ -126,6 +126,9 @@ $staticSingular='1 0 0 0 0 1 0 0 0 0 0 0 0 0 0 1'
 $m=Read 'singular-static-surface' ((Fixture $square).Replace("<matrix>$identity</matrix>","<matrix>$staticSingular</matrix>"))
 Assert 'Singular static transform can retain a valid surface' ($m.Triangles -eq 2 -and $m.Bounds.SizeX -eq 2 -and $m.Bounds.SizeY -eq 2)
 Render $m 'singular-static-surface'
+$normalFixture=(Fixture $square).Replace('<vertices id="vertices"><input semantic="POSITION" source="#positions"/><input semantic="TEXCOORD" source="#uv"/></vertices>','<source id="normals"><float_array id="na" count="12">0 1 0 NaN NaN NaN 0 1 0 0 1 0</float_array><technique_common><accessor source="#na" count="4" stride="3"/></technique_common></source><vertices id="vertices"><input semantic="POSITION" source="#positions"/><input semantic="TEXCOORD" source="#uv"/><input semantic="NORMAL" source="#normals"/></vertices>')
+$m=Read 'nan-normals-dropped' $normalFixture
+Assert 'Non-finite optional normals are dropped without rejecting geometry' ($m.Triangles -eq 2 -and $m.SourceNormals.Count -eq 0 -and @($m.Parts|Where-Object {$_.Normals.Count -ne 0}).Count -eq 0)
 $homogeneous='0.00001 0 0 0 0 0.00001 0 0 0 0 0.00001 0 0 0 0 2'
 $reciprocal='100000 0 0 0 0 100000 0 0 0 0 100000 0 0 0 0 0.5'
 $m=Read 'homogeneous-neutral-bind' (Fixture $square $homogeneous $reciprocal)

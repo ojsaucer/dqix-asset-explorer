@@ -168,7 +168,7 @@ public static class DqixModelGeometry
             Check(Int32.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out n) && n >= 0 && n <= 1000000, "Invalid bounded COLLADA index/count.");
             return n;
         }
-        double[] Numbers(string text)
+        double[] Numbers(string text, bool allowNonFinite = false)
         {
             token.ThrowIfCancellationRequested();
             var words = text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
@@ -178,8 +178,10 @@ public static class DqixModelGeometry
             {
                 if ((i & 1023) == 0) token.ThrowIfCancellationRequested();
                 double v;
-                Check(Double.TryParse(words[i], NumberStyles.Float, CultureInfo.InvariantCulture, out v) &&
-                    !Double.IsNaN(v) && !Double.IsInfinity(v) && Math.Abs(v) < 1e8, "Invalid finite COLLADA number.");
+                bool finite = Double.TryParse(words[i], NumberStyles.Float, CultureInfo.InvariantCulture, out v) &&
+                    !Double.IsNaN(v) && !Double.IsInfinity(v) && Math.Abs(v) < 1e8;
+                if (!finite && allowNonFinite) { numbers[i] = Double.NaN; continue; }
+                Check(finite, "Invalid finite COLLADA number.");
                 numbers[i] = v;
             }
             return numbers;
@@ -238,12 +240,12 @@ public static class DqixModelGeometry
             return new[] { m.M11 - 1, m.M12, m.M13, m.M14, m.M21, m.M22 - 1, m.M23, m.M24,
                 m.M31, m.M32, m.M33 - 1, m.M34, m.OffsetX, m.OffsetY, m.OffsetZ, m.M44 - 1 }.Max(v => Math.Abs(v));
         }
-        double[] Source(XElement source, int stride)
+        double[] Source(XElement source, int stride, bool allowNonFinite = false)
         {
             Check(source != null && source.Name == N + "source", "Missing numeric geometry source.");
             var array = source.Element(N + "float_array");
             Check(array != null, "Non-numeric geometry source.");
-            var data = Numbers(array.Value);
+            var data = Numbers(array.Value, allowNonFinite);
             Check(I(A(array, "count")) == data.Length, "Array count mismatch.");
             var common = source.Element(N + "technique_common");
             Check(common != null, "Missing source accessor.");
@@ -359,15 +361,21 @@ public static class DqixModelGeometry
             var inputs = vertices.Elements(N + "input").ToArray();
             Check(inputs.Length >= 1 && inputs.Length <= 4, "Unsupported shared vertex attribute count.");
             var attributes = new Dictionary<string, double[]>(StringComparer.Ordinal);
+            var seenSemantics = new HashSet<string>(StringComparer.Ordinal);
             foreach (var input in inputs)
             {
                 string semantic = A(input, "semantic");
                 Check(new[] { "POSITION", "TEXCOORD", "NORMAL", "COLOR" }.Contains(semantic),
                     "Unsupported shared vertex attribute: " + semantic);
-                Check(!attributes.ContainsKey(semantic), "Ambiguous duplicate shared vertex attribute: " + semantic);
+                Check(seenSemantics.Add(semantic), "Ambiguous duplicate shared vertex attribute: " + semantic);
                 Check(input.Attribute("offset") == null && (input.Attribute("set") == null || A(input, "set") == "0"),
                     "Unsupported shared vertex attribute index/set.");
-                attributes.Add(semantic, Source(resolve(A(input, "source")), semantic == "TEXCOORD" ? 2 : 3));
+                var parsed = Source(resolve(A(input, "source")), semantic == "TEXCOORD" ? 2 : 3, semantic == "NORMAL");
+                // Apicula emits NaN normals for degenerate faces. Normals are optional; drop the
+                // whole optional normal set when any value is non-finite instead of rejecting valid
+                // positions/UVs. Positions, UVs, colors and all other numeric arrays stay strict.
+                if (semantic == "NORMAL" && parsed.Any(v => Double.IsNaN(v) || Double.IsInfinity(v))) continue;
+                attributes.Add(semantic, parsed);
             }
             Check(attributes.ContainsKey("POSITION"), "Missing shared POSITION attribute.");
             var positions = attributes["POSITION"];

@@ -749,7 +749,7 @@
                                        "Result":  "PASS",
                                        "Date":  "2026-12-14"
                                    },
-                      "Note":  "The real-area checks of Test-DqixAreaScenes.ps1: they read F02, S03 and B01M05 from the unpacked map tree, so they need a prepared workspace and are not rom-free. With no workspace it prints NOT RUN and exits 2. Run 2026-12-14 on the accepted clean reference a5bbe96f69256d97/b-0cf8eb52468f (clean, prepared 2026-12-14): PASS, 56 checks, exit 0. Command above names that build; the signed run replaced -Workspace with a byte copy of its UNPACKED, because the path guard rejects junctions. Three UI checks were skipped with -SkipUI, and a skip is not a pass."
+                      "Note":  "The real-area checks of Test-DqixAreaScenes.ps1: they read F02, S03 and B01M05 from the unpacked map tree, so they need a prepared workspace and are not rom-free. With no workspace it prints NOT RUN and exits 2. Run 2026-12-18 on workspace a5bbe96f.../b-251d452f2153: PASS, 56 checks, exit 0; F02M0300 now exports after non-finite optional normals are dropped. Three UI checks were skipped with -SkipUI, and a skip is not a pass."
 
                   },
                   {
@@ -5359,7 +5359,7 @@
                                        "Result":  "PASS",
                                        "Date":  "2026-12-18"
                                    },
-                      "Note":  "Assembled glTF map scene regression: exports C01M14 (town), F02 (large outdoor area with a missing converted model F02M0300) and D13M02 (missing model member D13M0203 and missing conversion D13M0202) through DqixMapGeometryExport.ExportScene. Checks glTF 2.0 structure, report-vs-glTF counts, meaningful hierarchy names, BMDJ placement translations and parent-child collision attachment, local collision mesh bounds and world placement, materials/textures/PNG files, zone-chain donor provenance, explicit missing markers, named OBJ MTL/images and placed collision OBJ, second-export refusal, and byte-identical source archives. Measured 2026-12-18 on workspace a5bbe96f.../b-251d452f2153: PASS, 43 checks; C01M14 30 nodes / 27 meshes / 147 materials / 77 images / 9 collision nodes; F02 1 missing marker; D13M02 2 missing markers."
+                      "Note":  "Assembled glTF map scene regression: exports C01M14 (town), F02 (large outdoor area whose converter model F02M0300 has non-finite optional normals), D13M02 (missing model member D13M0203 plus textureless flat-colour model D13M0202), and Z05M01 (18 BMDJ scripts whose local placement keys repeat per script) through DqixMapGeometryExport.ExportScene. Checks glTF 2.0 structure, report-vs-glTF counts, meaningful hierarchy names, BMDJ placement translations and parent-child collision attachment, local collision mesh bounds and world placement, materials/textures/PNG files, zone-chain donor provenance, explicit missing markers, named OBJ MTL/images and placed collision OBJ, second-export refusal, script-scoped placement hierarchy validity, and byte-identical source archives. Measured 2026-12-18 on workspace a5bbe96f.../b-251d452f2153: PASS, 50 checks; C01M14 30 nodes / 27 meshes / 147 materials / 77 images / 9 collision nodes; F02 31 nodes / 28 meshes / 305 materials / 46 images / 304 model parts / 0 missing markers; D13M02 23 nodes / 18 meshes / 56 materials / 41 images / 54 model parts / 1 missing marker; Z05M01 53 nodes / 33 meshes / 67 materials / 15 images / 18 model meshes + 15 collision meshes / 0 missing markers."
                   }
               ],
     "Drivers":  [
@@ -5439,7 +5439,7 @@
                         "Name":  "tests/readers/map/Invoke-DqixMapSceneExport.ps1",
                         "Area":  "maps",
                         "Classification":  "real-checkpoint",
-                        "Note":  "Batch driver for assembled glTF map scene export: runs -MapScene per area into -Out and writes map-scene-export.csv with node/mesh/material/image, collision, missing-marker and omitted-rotation counts per area. Needs a prepared workspace and an exe built from a commit that contains -MapScene; writes only to -Out."
+                        "Note":  "Batch driver for assembled glTF map scene export: runs -Exe -MapScene or -InProcess DqixMapGeometryExport.ExportScene per area into -Out, supports -AllManifest, -ShardIndex/-ShardCount, -Resume and -MergeOnly, and writes per-area results plus deterministic map-scene-export.csv and map-scene-export-summary.json (SHA-256 digests, counts, missing names, failure causes). Needs a prepared workspace; writes only to -Out."
                     }
                 ],
     "AuditDate":  "2026-12-08"

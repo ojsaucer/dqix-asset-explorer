@@ -170,8 +170,9 @@ public static class DqixMapGeometryExport
                 foreach (DqixModelPart part in candidate)
                     if (part != null && part.Positions != null && part.Positions.Count > 0 && part.Indices != null && part.Indices.Count >= 3) { placed = candidate; result.TimeOfDay = timeOfDay; break; }
             }
-            if (placed == null)
-                throw new InvalidDataException("The map decoded no visible model geometry in any day phase (" + scene.States.Count + " state(s), inst=" + scene.Instances + ").");
+                        if (placed == null)
+                throw new InvalidDataException("The map decoded no visible model geometry in any day phase (" + scene.States.Count +
+                    " state(s), inst=" + scene.Instances + ", flags=" + String.Join(",", scene.States.Take(4).Select(s => s.Flags.ToString(CultureInfo.InvariantCulture))) + ").");
             SceneWriter writer = new SceneWriter(scene, mapId, destination, includeCollision, token, result, placed);
             writer.Write();
         }
@@ -210,9 +211,9 @@ public static class DqixMapGeometryExport
         readonly List<string> textures = new List<string>();
         readonly Dictionary<string, int> textureByKey = new Dictionary<string, int>(StringComparer.Ordinal);
         readonly Dictionary<DqixModelPart, DqixAreaScenes.PartState> stateByPart = new Dictionary<DqixModelPart, DqixAreaScenes.PartState>();
-        readonly Dictionary<int, int> placementNodeByKey = new Dictionary<int, int>();
-        readonly Dictionary<int, List<DqixAreaScenes.PartState>> visibleByPlacement = new Dictionary<int, List<DqixAreaScenes.PartState>>();
-        readonly Dictionary<int, int> meshByResource = new Dictionary<int, int>();
+        readonly Dictionary<long, int> placementNodeByScope = new Dictionary<long, int>();
+        readonly Dictionary<DqixAreaScenes.PlacementInfo, List<DqixAreaScenes.PartState>> visibleByPlacement = new Dictionary<DqixAreaScenes.PlacementInfo, List<DqixAreaScenes.PartState>>();
+        readonly Dictionary<long, int> meshByResource = new Dictionary<long, int>();
         readonly Dictionary<string, int> collisionMeshByMember = new Dictionary<string, int>(StringComparer.Ordinal);
         readonly List<MissingEntry> missingEntries = new List<MissingEntry>();
         readonly List<string> reportCollisions = new List<string>();
@@ -227,6 +228,8 @@ public static class DqixMapGeometryExport
             this.gltfName = mapId + ".gltf"; this.binName = mapId + ".bin";
         }
 
+        static long ScopeKey(int scriptIndex, int key) { return ((long)scriptIndex << 32) | (uint)key; }
+
         public void Write()
         {
             foreach (var state in scene.States) if (state.Part != null && !stateByPart.ContainsKey(state.Part)) stateByPart[state.Part] = state;
@@ -235,7 +238,7 @@ public static class DqixMapGeometryExport
                 DqixAreaScenes.PartState state;
                 if (part == null || !stateByPart.TryGetValue(part, out state) || state.Placement == null) continue;
                 List<DqixAreaScenes.PartState> list;
-                if (!visibleByPlacement.TryGetValue(state.Placement.Key, out list)) { list = new List<DqixAreaScenes.PartState>(); visibleByPlacement[state.Placement.Key] = list; }
+                if (!visibleByPlacement.TryGetValue(state.Placement, out list)) { list = new List<DqixAreaScenes.PartState>(); visibleByPlacement[state.Placement] = list; }
                 list.Add(state);
             }
             bool anyModel = false;
@@ -272,28 +275,28 @@ public static class DqixMapGeometryExport
             {
                 string baseName = String.IsNullOrEmpty(p.ResourceName) ? (String.IsNullOrEmpty(p.InstanceName) ? "resource_" + p.ResourceKey : p.InstanceName) : p.ResourceName;
                 GltfNode pn = new GltfNode { Name = "p" + p.Key.ToString(CultureInfo.InvariantCulture) + "_" + Safe(baseName), Translation = new Point3D(p.Position.X, p.Position.Y, p.Position.Z), Scale = p.Scale, HasScale = !(p.Scale.X == 1 && p.Scale.Y == 1 && p.Scale.Z == 1) };
-                bool vis = p.Visible && visibleByPlacement.ContainsKey(p.Key);
+                bool vis = p.Visible && visibleByPlacement.ContainsKey(p);
                 pn.Extras = "{\"kind\":\"placement\",\"key\":" + p.Key.ToString(CultureInfo.InvariantCulture) + ",\"resourceKey\":" + p.ResourceKey.ToString(CultureInfo.InvariantCulture) + ",\"parentKey\":" + p.ParentKey.ToString(CultureInfo.InvariantCulture) + ",\"instanceName\":\"" + Escape(p.InstanceName ?? "") + "\",\"resourceName\":\"" + Escape(p.ResourceName ?? "") + "\",\"placementKind\":\"" + p.Kind + "\",\"flags\":" + p.Flags.ToString(CultureInfo.InvariantCulture) + ",\"visibleAtTimeOfDay\":" + (vis ? "true" : "false") + ",\"rotationUnsupported\":" + (p.RotationUnsupported ? "true" : "false") + "}";
-                placementNodeByKey[p.Key] = AddNode(pn);
+                placementNodeByScope[ScopeKey(p.ScriptIndex, p.Key)] = AddNode(pn);
             }
             foreach (var p in scene.Placements)
             {
-                int idx = placementNodeByKey[p.Key]; int parentNode;
-                if (p.ParentKey >= 0 && placementNodeByKey.TryGetValue(p.ParentKey, out parentNode)) { }
+                int idx = placementNodeByScope[ScopeKey(p.ScriptIndex, p.Key)]; int parentNode;
+                if (p.ParentKey >= 0 && placementNodeByScope.TryGetValue(ScopeKey(p.ScriptIndex, p.ParentKey), out parentNode)) { }
                 else if (!groupNode.TryGetValue(p.GroupIndex, out parentNode)) parentNode = rootIndex;
                 nodes[parentNode].Children.Add(idx);
             }
             foreach (var p in scene.Placements)
             {
                 List<DqixAreaScenes.PartState> states;
-                if (!visibleByPlacement.TryGetValue(p.Key, out states) || states.Count == 0) continue;
-                int meshIndex;
-                if (!meshByResource.TryGetValue(p.ResourceKey, out meshIndex))
+                if (!visibleByPlacement.TryGetValue(p, out states) || states.Count == 0) continue;
+                int meshIndex; long resourceScope = ScopeKey(p.ScriptIndex, p.ResourceKey);
+                if (!meshByResource.TryGetValue(resourceScope, out meshIndex))
                 {
                     meshIndex = BuildModelMesh(p.ResourceKey, states);
-                    meshByResource[p.ResourceKey] = meshIndex;
+                    meshByResource[resourceScope] = meshIndex;
                 }
-                if (meshIndex >= 0) nodes[placementNodeByKey[p.Key]].Mesh = meshIndex;
+                if (meshIndex >= 0) nodes[placementNodeByScope[ScopeKey(p.ScriptIndex, p.Key)]].Mesh = meshIndex;
             }
             foreach (var m in scene.Missing) AddMissing(m.Kind, m.Name, m.Detail, m.Model, m.Material, m.Texture, m.PlacementKey, m.HasWorld ? m.WorldPosition : new Point3D(0, 0, 0), m.Marker);
 
@@ -336,7 +339,7 @@ public static class DqixMapGeometryExport
                     }
                     int tris = AccumulateCollision(collision, info.World, ref anyCollision, ref cMinX, ref cMinY, ref cMinZ, ref cMaxX, ref cMaxY, ref cMaxZ);
                     if (cmesh < 0) continue;
-                    int pnode;
+                    int pnode; long cScope = ScopeKey(info.ScriptIndex, info.PlacementKey);
                     if (info.Unplaced)
                     {
                         GltfNode un = new GltfNode { Name = "collision_unplaced_" + Safe(info.Name), Mesh = cmesh, Extras = "{\"kind\":\"collisionUnplaced\",\"resource\":\"" + Escape(info.Name) + "\",\"member\":\"" + Escape(info.MemberName) + "\",\"group\":\"" + Escape(info.Group ?? "") + "\",\"note\":\"no 0x6F instance; written at origin without a guessed position\"}" };
@@ -344,14 +347,14 @@ public static class DqixMapGeometryExport
                     }
                     else if (info.DirectPlacement)
                     {
-                        if (placementNodeByKey.TryGetValue(info.PlacementKey, out pnode)) nodes[pnode].Mesh = cmesh;
+                        if (placementNodeByScope.TryGetValue(cScope, out pnode)) nodes[pnode].Mesh = cmesh;
                         else
                         {
                             GltfNode cn = new GltfNode { Name = "collision_" + Safe(info.Name), Mesh = cmesh };
                             int ci = AddNode(cn); nodes[collisionGroup].Children.Add(ci);
                         }
                     }
-                    else if (placementNodeByKey.TryGetValue(info.PlacementKey, out pnode))
+                    else if (placementNodeByScope.TryGetValue(cScope, out pnode))
                     {
                         GltfNode cn = new GltfNode { Name = "collision_" + Safe(info.Name), Mesh = cmesh, Extras = "{\"kind\":\"collisionInstance\",\"resource\":\"" + Escape(info.Name) + "\",\"member\":\"" + Escape(info.MemberName) + "\",\"parentKey\":" + info.PlacementKey.ToString(CultureInfo.InvariantCulture) + ",\"rule\":\"M-stem instance name\"}" };
                         int ci = AddNode(cn); nodes[pnode].Children.Add(ci);

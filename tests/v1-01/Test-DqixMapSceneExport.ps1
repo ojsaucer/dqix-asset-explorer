@@ -4,7 +4,9 @@ Exports assembled map scenes (glTF 2.0 + textures + collision + missing markers)
 .DESCRIPTION
 Real-checkpoint test. Needs a prepared workspace with the unpacked map tree and the pinned apicula
 converter (passed through -Workspace or DQIX_WORKSPACE). It receives C01M14 (town), F02 (interior
-with a missing converted model), and D13M02 (missing model member), checks the glTF hierarchy and
+with a converter model whose optional normals are non-finite), D13M02 (missing model member
+plus a textureless flat-colour model), and Z05M01 (18 BMDJ scripts whose local placement keys
+repeat per script), checks the glTF hierarchy and
 local transforms against the encoded placement values, checks textures/materials resolve, checks
 collision nodes are placed by the hierarchy, checks explicit missing markers, checks the improved
 OBJ bundle (MTL + textures + placed collision), and checks source archive hashes are unchanged.
@@ -57,6 +59,36 @@ function ReadAccessorMinMax($Gltf, [int]$Accessor, [byte[]]$Bin) {
     }
     return [pscustomobject]@{ MinX = $minX; MinY = $minY; MinZ = $minZ; MaxX = $maxX; MaxY = $maxY; MaxZ = $maxZ }
 }
+function Get-GltfHierarchyProblems($Gltf) {
+    $problems = New-Object System.Collections.Generic.List[string]
+    $nodes = @($Gltf.nodes); $parent = @{}
+    for ($i = 0; $i -lt $nodes.Count; $i++) {
+        $cp = $nodes[$i].PSObject.Properties['children']
+        if ($null -eq $cp -or $null -eq $cp.Value) { continue }
+        $seen = @{}
+        foreach ($cValue in @($cp.Value)) {
+            $c = [int]$cValue
+            if ($c -lt 0 -or $c -ge $nodes.Count) { $problems.Add("node $i bad child $c"); continue }
+            if ($seen.ContainsKey($c)) { $problems.Add("node $i duplicate child $c") }
+            $seen[$c] = $true
+            if ($parent.ContainsKey($c)) { $problems.Add("child $c parented by " + $parent[$c] + " and $i") } else { $parent[$c] = $i }
+            if ($c -eq $i) { $problems.Add("node $i is its own child") }
+        }
+    }
+    $roots = @($Gltf.scenes[[int]$Gltf.scene].nodes)
+    if ($roots.Count -ne 1) { $problems.Add("scene roots " + $roots.Count) }
+    $reach = @{}; $stack = New-Object System.Collections.Generic.List[int]
+    foreach ($r in $roots) { $stack.Add([int]$r) }
+    while ($stack.Count -gt 0) {
+        $n = $stack[$stack.Count - 1]; $stack.RemoveAt($stack.Count - 1)
+        if ($reach.ContainsKey($n)) { $problems.Add("cycle or repeat at node $n"); continue }
+        $reach[$n] = $true
+        $cp = $nodes[$n].PSObject.Properties['children']
+        if ($null -ne $cp -and $null -ne $cp.Value) { foreach ($c in @($cp.Value)) { $stack.Add([int]$c) } }
+    }
+    if ($reach.Count -ne $nodes.Count) { $problems.Add("reachable " + $reach.Count + "/" + $nodes.Count) }
+    return @($problems)
+}
 function Parse-ObjObjects([string]$Path) {
     $objects = @{}; $current = $null; $vertices = New-Object System.Collections.Generic.List[object]
     foreach ($line in [IO.File]::ReadLines($Path)) {
@@ -98,7 +130,7 @@ foreach ($name in @('DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollisio
     $options.HelperHashes.Add($name, (Get-FileHash -LiteralPath (Join-Path $repo $name)).Hash)
 }
 $protected = @{}
-foreach ($area in @('C01M14', 'F02', 'D13M02')) {
+foreach ($area in @('C01M14', 'F02', 'D13M02', 'Z05M01')) {
     foreach ($ext in @('amdj', 'ambl')) {
         $path = Join-Path $MapTree ($area + '.' + $ext)
         $protected[$path] = (Get-FileHash -LiteralPath $path).Hash
@@ -194,20 +226,17 @@ try {
     Assert 'OBJ collision box sits at the C01M14D1 prop position' ((Near $minX -0.8115234375) -and (Near $maxX (-0.8115234375 + 0.875)) -and (Near $minY 0.0998535156) -and (Near $maxY (0.0998535156 + 1.882)) -and (Near $minZ -10.4499511719) -and (Near $maxZ -10.4499511719))
     Assert 'OBJ collision report bounds are placed-world bounds' ((Near ([double]$mapReport.Collision.Bounds.MinX) -20.1377 0.002) -and (Near ([double]$mapReport.Collision.Bounds.MaxY) 3.5488 0.002))
 
-    # --- F02: interior with an explicitly named missing converted model marker ---
+    # --- F02: interior whose converter model has non-finite optional normals ---
     $destF = Join-Path $outRoot 'F02'
     $rf = [DqixMapGeometryExport]::ExportScene($options, 'F02', $destF, $token, $true)
     $gltfF = Get-Content -LiteralPath (Join-Path $destF 'F02.gltf') -Raw | ConvertFrom-Json
     $reportF = Get-Content -LiteralPath (Join-Path $destF 'F02.scene.json') -Raw | ConvertFrom-Json
-    $missingF = @($reportF.Missing | Where-Object { $_.Kind -ceq 'missing-geometry' -and $_.Name -ceq 'F02M0300' })
-    Assert 'F02 names its missing-conversion model F02M0300 with a marker' ($missingF.Count -eq 1 -and [bool]$missingF[0].Marker -and [int]$missingF[0].PlacementKey -eq 14 -and [int]$reportF.Counts.MissingMarkers -eq 1)
-    $missingGroup = @($gltfF.nodes | Where-Object { $null -ne $_.extras -and $_.extras.PSObject.Properties['kind'] -and $_.extras.kind -ceq 'missingGroup' })[0]
-    $marker = ChildNode $gltfF $missingGroup 'MISSING_missing-geometry_F02M0300_p14'
-    Assert 'F02 missing marker node is a magenta mesh under Missing' ($null -ne $missingGroup -and $null -ne $marker -and $null -ne $marker.mesh -and $gltfF.materials[[int]$gltfF.meshes[[int]$marker.mesh].primitives[0].material].name -ceq 'missing_marker' -and @($marker.scale).Count -eq 3 -and $marker.scale[0] -gt 0)
-    Assert 'F02 model counts unchanged and collision placed' ([int]$reportF.Counts.ModelParts -eq 296 -and [int]$reportF.Counts.ModelVertices -eq 132446 -and [int]$reportF.Counts.ModelTriangles -eq 5015 -and [int]$reportF.Counts.CollisionNodes -eq 1 -and [int]$reportF.Counts.CollisionTriangles -eq 850)
+    $p14F = NodeByExtras $gltfF 'placement' 14
+    Assert 'F02 exports F02M0300 geometry after dropping non-finite optional normals' ($null -ne $p14F -and $p14F.name -ceq 'p14_F02M0300' -and $null -ne $p14F.PSObject.Properties['mesh'] -and $gltfF.meshes[[int]$p14F.mesh].name -ceq 'model_F02M0300' -and @($gltfF.meshes[[int]$p14F.mesh].primitives).Count -eq 8 -and [int]$reportF.Counts.MissingComponents -eq 0 -and [int]$reportF.Counts.MissingMarkers -eq 0 -and @($reportF.Missing).Count -eq 0)
+    Assert 'F02 model counts include F02M0300 and collision is placed' ([int]$reportF.Counts.Nodes -eq 31 -and [int]$reportF.Counts.Meshes -eq 28 -and [int]$reportF.Counts.Materials -eq 305 -and [int]$reportF.Counts.Images -eq 46 -and [int]$reportF.Counts.ModelParts -eq 304 -and [int]$reportF.Counts.ModelVertices -eq 133670 -and [int]$reportF.Counts.ModelTriangles -eq 5096 -and [int]$reportF.Counts.CollisionNodes -eq 1 -and [int]$reportF.Counts.CollisionTriangles -eq 850)
     Assert 'F02 texture provenance only uses area chain F02M00T1 or own TEX0' (@($reportF.TextureSources | Where-Object { $_.TextureSource -notmatch '^(model TEX0|area chain F02M00T1)$' -or $_.PaletteSource -notmatch '^(model TEX0|area chain F02M00T1)$' }).Count -eq 0)
 
-    # --- D13M02: missing model member + missing conversion + packages ---
+    # --- D13M02: missing model member + textureless flat-colour model + packages ---
     $destD = Join-Path $outRoot 'D13M02'
     $rd = [DqixMapGeometryExport]::ExportScene($options, 'D13M02', $destD, $token, $true)
     $gltfD = Get-Content -LiteralPath (Join-Path $destD 'D13M02.gltf') -Raw | ConvertFrom-Json
@@ -216,10 +245,42 @@ try {
     $missingGeo = @($reportD.Missing | Where-Object { $_.Kind -ceq 'missing-geometry' -and $_.Name -ceq 'D13M0202' })
     $markerModel = @($gltfD.nodes | Where-Object { $_.name -ceq 'MISSING_missing-model_D13M0203_p15' })
     $markerGeo = @($gltfD.nodes | Where-Object { $_.name -ceq 'MISSING_missing-geometry_D13M0202_p14' })
+    $p14 = NodeByExtras $gltfD 'placement' 14
     $p15 = NodeByExtras $gltfD 'placement' 15
-    Assert 'D13M02 names missing model and missing geometry with markers' ($missingModel.Count -eq 1 -and $missingGeo.Count -eq 1 -and $markerModel.Count -eq 1 -and $markerGeo.Count -eq 1 -and [int]$reportD.Counts.MissingMarkers -eq 2)
+    Assert 'D13M02 names missing model with one marker and no missing geometry' ($missingModel.Count -eq 1 -and $missingGeo.Count -eq 0 -and $markerModel.Count -eq 1 -and $markerGeo.Count -eq 0 -and [int]$reportD.Counts.MissingMarkers -eq 1)
+    Assert 'D13M02 textureless flat-colour model D13M0202 exports its geometry' ($null -ne $p14 -and $p14.name -ceq 'p14_D13M0202' -and $null -ne $p14.PSObject.Properties['mesh'] -and $gltfD.meshes[[int]$p14.mesh].name -ceq 'model_D13M0202' -and @($gltfD.meshes[[int]$p14.mesh].primitives).Count -eq 3)
+    $flatMat = $gltfD.materials[[int]$gltfD.meshes[[int]$p14.mesh].primitives[0].material]
+    Assert 'D13M0202 textureless material uses its native flat colour, not a missing marker' ($null -eq $flatMat.pbrMetallicRoughness.PSObject.Properties['baseColorTexture'] -and (Near $flatMat.pbrMetallicRoughness.baseColorFactor[0] 0.709804 0.0001) -and (Near $flatMat.pbrMetallicRoughness.baseColorFactor[1] 0.709804 0.0001) -and (Near $flatMat.pbrMetallicRoughness.baseColorFactor[2] 0.709804 0.0001))
+    Assert 'D13M02 model counts include the flat-colour model' ([int]$reportD.Counts.ModelParts -eq 54 -and [int]$reportD.Counts.ModelVertices -eq 74525 -and [int]$reportD.Counts.ModelTriangles -eq 1397 -and [int]$reportD.Counts.Nodes -eq 23 -and [int]$reportD.Counts.Meshes -eq 18 -and [int]$reportD.Counts.Materials -eq 56 -and [int]$reportD.Counts.Images -eq 41)
     Assert 'D13M02 missing-model placement stays as an empty node, not a guessed mesh' ($null -ne $p15 -and $p15.name -ceq 'p15_D13M0203' -and $null -eq $p15.PSObject.Properties['mesh'] -and @($reportD.Missing | Where-Object { $_.Kind -ceq 'package-state' -and !$_.Marker }).Count -eq 4)
     Assert 'D13M02 collision is placed by direct 0x6F keys' ([int]$reportD.Counts.CollisionNodes -eq 4 -and [int]$reportD.Counts.CollisionTriangles -eq 257 -and @($reportD.Collisions | Where-Object { !$_.DirectPlacement -or $_.Unplaced }).Count -eq 0)
+
+    # --- Z05M01: 18 BMDJ scripts share local placement keys 0 and 1 ---
+    $destZ = Join-Path $outRoot 'Z05M01'
+    $rz = [DqixMapGeometryExport]::ExportScene($options, 'Z05M01', $destZ, $token, $true)
+    $gltfZ = Get-Content -LiteralPath (Join-Path $destZ 'Z05M01.gltf') -Raw | ConvertFrom-Json
+    $reportZ = Get-Content -LiteralPath (Join-Path $destZ 'Z05M01.scene.json') -Raw | ConvertFrom-Json
+    $zProblems = @(Get-GltfHierarchyProblems $gltfZ)
+    Assert 'Z05M01 glTF hierarchy has one parent per child, no duplicates or cycles' ($zProblems.Count -eq 0 -and $gltfZ.nodes[0].name -ceq 'area_Z05M01' -and @($gltfZ.scenes[0].nodes)[0] -eq 0)
+    Assert 'Z05M01 scene counts separate 18 model meshes and 15 collision meshes' ([int]$reportZ.Counts.Nodes -eq 53 -and [int]$reportZ.Counts.Meshes -eq 33 -and [int]$reportZ.Counts.Materials -eq 67 -and [int]$reportZ.Counts.Images -eq 15 -and [int]$reportZ.Counts.ModelParts -eq 66 -and [int]$reportZ.Counts.ModelVertices -eq 7709 -and [int]$reportZ.Counts.ModelTriangles -eq 1018 -and [int]$reportZ.Counts.CollisionNodes -eq 15 -and [int]$reportZ.Counts.CollisionTriangles -eq 252 -and [int]$reportZ.Counts.Nodes -eq @($gltfZ.nodes).Count -and [int]$reportZ.Counts.Meshes -eq @($gltfZ.meshes).Count)
+    $modelNodesZ = @($gltfZ.nodes | Where-Object { $null -ne $_.extras -and $_.extras.PSObject.Properties['kind'] -and $_.extras.kind -ceq 'placement' -and $_.extras.resourceName.Length -ge 4 -and $_.extras.resourceName[3] -ne 'A' })
+    $collNodesZ = @($gltfZ.nodes | Where-Object { $null -ne $_.extras -and $_.extras.PSObject.Properties['kind'] -and $_.extras.kind -ceq 'placement' -and $_.extras.resourceName.Length -ge 4 -and $_.extras.resourceName[3] -eq 'A' })
+    $modelMeshesOk = @($modelNodesZ | Where-Object { $null -eq $_.mesh -or $gltfZ.meshes[[int]$_.mesh].name -cne ('model_' + $_.extras.resourceName) }).Count -eq 0
+    $collMeshesOk = @($collNodesZ | Where-Object { $null -eq $_.mesh -or $gltfZ.meshes[[int]$_.mesh].name -cne ('collision_' + $_.extras.resourceName + '.col2') }).Count -eq 0
+    Assert 'Z05M01 every script keeps its own model and collision placement mesh' ($modelNodesZ.Count -eq 18 -and $collNodesZ.Count -eq 15 -and $modelMeshesOk -and $collMeshesOk)
+    $zNodes = @($gltfZ.nodes)
+    $p0First = @($zNodes | Where-Object { $_.name -ceq 'p0_Z05MD01A' })[0]
+    $p1First = @($zNodes | Where-Object { $_.name -ceq 'p1_Z05AD01A' })[0]
+    $p0Last = @($zNodes | Where-Object { $_.name -ceq 'p0_Z05MW04A' })[0]
+    $p1Last = @($zNodes | Where-Object { $_.name -ceq 'p1_Z05AW04A' })[0]
+    $p1FirstIndex = [array]::IndexOf($zNodes, $p1First); $p1LastIndex = [array]::IndexOf($zNodes, $p1Last)
+    $p1FirstParent = @($zNodes | Where-Object { $cp = $_.PSObject.Properties['children']; $null -ne $cp -and $null -ne $cp.Value -and @($cp.Value) -contains $p1FirstIndex })
+    $p1LastParent = @($zNodes | Where-Object { $cp = $_.PSObject.Properties['children']; $null -ne $cp -and $null -ne $cp.Value -and @($cp.Value) -contains $p1LastIndex })
+    $p0WithChildren = @($modelNodesZ | Where-Object { $cp = $_.PSObject.Properties['children']; $null -ne $cp -and $null -ne $cp.Value -and @($cp.Value).Count -gt 0 })
+    $collNoChildren = @($collNodesZ | Where-Object { $cp = $_.PSObject.Properties['children']; $null -ne $cp -and $null -ne $cp.Value -and @($cp.Value).Count -gt 0 }).Count -eq 0
+    $p0FirstChildren = @($p0First.children); $p0LastChildren = @($p0Last.children)
+    Assert 'Z05M01 parent key 0 resolves inside its own script group' ($null -ne $p0First -and $null -ne $p1First -and $null -ne $p0Last -and $null -ne $p1Last -and $p0FirstChildren.Count -eq 1 -and $p0FirstChildren[0] -eq $p1FirstIndex -and $p0LastChildren.Count -eq 1 -and $p0LastChildren[0] -eq $p1LastIndex -and $p1FirstParent.Count -eq 1 -and $p1FirstParent[0].name -ceq 'p0_Z05MD01A' -and $p1LastParent.Count -eq 1 -and $p1LastParent[0].name -ceq 'p0_Z05MW04A' -and $p0WithChildren.Count -eq 15 -and $collNoChildren)
+    Assert 'Z05M01 reports its single missing texture without a marker' (@($reportZ.Missing).Count -eq 1 -and $reportZ.Missing[0].Kind -ceq 'missing-texture' -and $reportZ.Missing[0].Name -ceq 'z01ds02' -and [int]$reportZ.Counts.MissingMarkers -eq 0)
 
     # --- Source archives unchanged ---
     $unchanged = $true
