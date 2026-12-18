@@ -7096,18 +7096,11 @@ public static class DqixNsbmdExport
                         matrixCache[slot] = vertexMatrix;
                     }
                     float[] scale = v < shape.VertexScales.Count ? shape.VertexScales[v] : null;
-                    double[] m = vertexMatrix;
-                    double m0 = m[0], m1 = m[1], m2 = m[2], m3 = m[3], m4 = m[4], m5 = m[5], m6 = m[6], m7 = m[7], m8 = m[8];
-                    if (scale != null && (scale[0] != 1 || scale[1] != 1 || scale[2] != 1))
-                    {
-                        m0 *= scale[0]; m3 *= scale[0]; m6 *= scale[0];
-                        m1 *= scale[1]; m4 *= scale[1]; m7 *= scale[1];
-                        m2 *= scale[2]; m5 *= scale[2]; m8 *= scale[2];
-                    }
+                    double[] m = ScalePreviewMatrix(vertexMatrix, scale);
                     float[] position = shape.Positions[v];
-                    obj.Append("v ").Append(Num(m0 * position[0] + m1 * position[1] + m2 * position[2] + m[9])).Append(' ')
-                        .Append(Num(m3 * position[0] + m4 * position[1] + m5 * position[2] + m[10])).Append(' ')
-                        .Append(Num(m6 * position[0] + m7 * position[1] + m8 * position[2] + m[11])).Append("\r\n");
+                    obj.Append("v ").Append(Num(m[0] * position[0] + m[1] * position[1] + m[2] * position[2] + m[9])).Append(' ')
+                        .Append(Num(m[3] * position[0] + m[4] * position[1] + m[5] * position[2] + m[10])).Append(' ')
+                        .Append(Num(m[6] * position[0] + m[7] * position[1] + m[8] * position[2] + m[11])).Append("\r\n");
                 }
                 List<System.Windows.Point> uvs = null;
                 if (state != null && state.Status == "textured") state.UVs.TryGetValue(shape.Index, out uvs);
@@ -7124,17 +7117,10 @@ public static class DqixNsbmdExport
                         int slot = v < shape.VertexSlots.Count ? shape.VertexSlots[v] : -1;
                         double[] vm = matrixCache.ContainsKey(slot) ? matrixCache[slot] : matrix;
                         float[] scale = v < shape.VertexScales.Count ? shape.VertexScales[v] : null;
-                        double[] nm = vm;
-                        double n0 = nm[0], n1 = nm[1], n2 = nm[2], n3 = nm[3], n4 = nm[4], n5 = nm[5], n6 = nm[6], n7 = nm[7], n8 = nm[8];
-                        if (scale != null && (scale[0] != 1 || scale[1] != 1 || scale[2] != 1))
-                        {
-                            n0 *= scale[0]; n3 *= scale[0]; n6 *= scale[0];
-                            n1 *= scale[1]; n4 *= scale[1]; n7 *= scale[1];
-                            n2 *= scale[2]; n5 *= scale[2]; n8 *= scale[2];
-                        }
-                        double nx = n0 * normal[0] + n1 * normal[1] + n2 * normal[2];
-                        double ny = n3 * normal[0] + n4 * normal[1] + n5 * normal[2];
-                        double nz = n6 * normal[0] + n7 * normal[1] + n8 * normal[2];
+                        double[] nm = ScalePreviewMatrix(vm, scale);
+                        double nx = nm[0] * normal[0] + nm[1] * normal[1] + nm[2] * normal[2];
+                        double ny = nm[3] * normal[0] + nm[4] * normal[1] + nm[5] * normal[2];
+                        double nz = nm[6] * normal[0] + nm[7] * normal[1] + nm[8] * normal[2];
                         double length = Math.Sqrt(nx * nx + ny * ny + nz * nz);
                         if (length > 1e-12) { nx /= length; ny /= length; nz /= length; } else { nx = 0; ny = 1; nz = 0; }
                         obj.Append("vn ").Append(Num(nx)).Append(' ').Append(Num(ny)).Append(' ').Append(Num(nz)).Append("\r\n");
@@ -7179,7 +7165,7 @@ public static class DqixNsbmdExport
         }
     }
 
-    static double[][] RestWorld(DqixNsbmdModel model)
+    internal static double[][] RestWorld(DqixNsbmdModel model)
     {
         int count = model.Nodes.Count;
         var world = new double[count][];
@@ -7220,7 +7206,7 @@ public static class DqixNsbmdExport
         return world;
     }
 
-    static double[] ShapeMatrix(DqixNsbmdModel model, double[][] world, DqixNsbmdShape shape, List<string> warnings)
+    internal static double[] ShapeMatrix(DqixNsbmdModel model, double[][] world, DqixNsbmdShape shape, List<string> warnings)
     {
         DqixNsbmdSkin skin = null;
         foreach (DqixNsbmdSkin candidate in model.Skins) if (candidate.MeshIndex == shape.Index) { skin = candidate; break; }
@@ -7233,7 +7219,7 @@ public static class DqixNsbmdExport
     // The preview geometry comes from the converter's COLLADA output: a render-script scale (x32)
     // scales the vertex positions, while the node hierarchy translation stays in node units. Keep
     // that exact rest-space contract for the OBJ without changing the shared pose expression.
-    static double[] EvaluatePreviewSkin(DqixNsbmdModel model, DqixSkinExpression expression, double[][] world)
+    internal static double[] EvaluatePreviewSkin(DqixNsbmdModel model, DqixSkinExpression expression, double[][] world)
     {
         if (expression == null) return null;
         var bone = expression as DqixSkinBone;
@@ -7268,6 +7254,19 @@ public static class DqixNsbmdExport
             return result;
         }
         return expression.Evaluate(model, world);
+    }
+
+    // GPU MTX_SCALE multiplies the columns of the current 3x3 linear block after the slot matrix;
+    // the translation stays as the slot matrix wrote it. OBJ and glTF share this exact rule.
+    internal static double[] ScalePreviewMatrix(double[] matrix, float[] scale)
+    {
+        if (matrix == null) return null;
+        if (scale == null || (scale[0] == 1 && scale[1] == 1 && scale[2] == 1)) return matrix;
+        double[] result = (double[])matrix.Clone();
+        result[0] *= scale[0]; result[3] *= scale[0]; result[6] *= scale[0];
+        result[1] *= scale[1]; result[4] *= scale[1]; result[7] *= scale[1];
+        result[2] *= scale[2]; result[5] *= scale[2]; result[8] *= scale[2];
+        return result;
     }
 
     static void WriteManifest(string path, string sourcePath, string stem, string libraryRoot, DqixNsbmdModel model,
@@ -9369,10 +9368,13 @@ public static class DqixTextRecords
 
 // glTF 2.0 export for a rigged NSBMD model and an optional NSBCA clip. Nodes carry the rest
 // transforms the file declares, the skin carries one inverse bind matrix per node (the inverse of
-// that node's rest world matrix), JOINTS_0/WEIGHTS_0 come from the shape's own skin blend
-// expression, and the animation samplers are the clip's per-frame samples with the clip's own frame
-// rate. A channel the reader could not decode, or one whose target leaves the node list, is counted
-// and left out: nothing is invented to fill a gap.
+// that node's rest world matrix), and POSITION/NORMAL are baked in the same preview rest-pose
+// space as the OBJ export: render-script skin expressions, preview scale, per-vertex GPU
+// MTX_RESTORE slots and MTX_SCALE vectors. JOINTS_0/WEIGHTS_0 come from each vertex's effective
+// expression (its restored slot when present, otherwise the shape's skin blend), so rest-pose
+// skinning is identity and the geometry matches the app preview. Animation samplers stay the
+// clip's per-frame samples with the clip's own frame rate. A channel the reader could not decode,
+// or one whose target leaves the node list, is counted and left out: nothing is invented to fill a gap.
 // VIS-04: same-container material animation. A model's NSBTA (BTA0/UV SRT tracks) and NSBTP
 // (BTP0/pattern frames) live in the archive the model came from, so a clip binds when it sits in the
 // model's own folder: that is the container the game loads the model from, the same membership rule the
@@ -9954,6 +9956,7 @@ public static class DqixGltfExport
     {
         readonly DqixNsbmdModel model;
         readonly double[][] world;
+        readonly double[][] previewWorld;
         readonly IList<DqixModelExportTexture> bindings;
         readonly int targetModel;
         readonly List<byte[]> blobs = new List<byte[]>();
@@ -10009,6 +10012,7 @@ public static class DqixGltfExport
                 int p = model.Nodes[i].Parent;
                 world[i] = p >= 0 && p < model.Nodes.Count && world[p] != null ? Multiply(world[p], local) : local;
             }
+            previewWorld = DqixNsbmdExport.RestWorld(model);
         }
 
         static double[] Local(DqixNsbmdNode node)
@@ -10174,9 +10178,10 @@ public static class DqixGltfExport
                 token.ThrowIfCancellationRequested();
                 DqixNsbmdShape shape = model.Shapes[s];
                 if (shape.Positions.Count == 0 || shape.Triangles.Count < 3) continue;
-                Dictionary<int, double> weights = WeightsFor(s);
+                DqixSkinExpression baseExpression = SkinExpressionFor(s);
+                Dictionary<int, double> weights = WeightsForExpression(baseExpression);
                 if (weights.Count == 0) throw new InvalidDataException("Shape " + s + " has no usable skin blend, so JOINTS_0 cannot be written.");
-                meshes.Add(MeshJson(shape, weights, s));
+                meshes.Add(MeshJson(shape, baseExpression, weights, s));
                 meshByShape[s] = meshes.Count - 1;
                 vertices += shape.Positions.Count;
                 triangles += shape.Triangles.Count / 3;
@@ -10237,15 +10242,20 @@ public static class DqixGltfExport
             return errors;
         }
 
-        Dictionary<int, double> WeightsFor(int shapeIndex)
+        DqixSkinExpression SkinExpressionFor(int shapeIndex)
         {
             DqixNsbmdSkin skin = null;
             foreach (DqixNsbmdSkin candidate in model.Skins)
                 if (candidate.MeshIndex == shapeIndex) { skin = candidate; break; }
             if (skin == null) foreach (DqixNsbmdSkin candidate in model.Skins) if (candidate != null) { skin = candidate; break; }
+            return skin != null ? skin.Expression : null;
+        }
+
+        Dictionary<int, double> WeightsForExpression(DqixSkinExpression expression)
+        {
             Dictionary<int, double> result = new Dictionary<int, double>();
-            if (skin == null || skin.Expression == null) return result;
-            Collect(skin.Expression, 1.0, result);
+            if (expression == null) return result;
+            Collect(expression, 1.0, result);
             if (result.Count == 0) return result;
             List<KeyValuePair<int, double>> ordered = new List<KeyValuePair<int, double>>(result);
             ordered.Sort(delegate(KeyValuePair<int, double> a, KeyValuePair<int, double> b) { return b.Value.CompareTo(a.Value); });
@@ -10329,32 +10339,84 @@ public static class DqixGltfExport
             return new double[] { x / length, y / length, z / length, w / length };
         }
 
-        string MeshJson(DqixNsbmdShape shape, Dictionary<int, double> weights, int shapeIndex)
+        string MeshJson(DqixNsbmdShape shape, DqixSkinExpression baseExpression, Dictionary<int, double> baseWeights, int shapeIndex)
         {
             List<float[]> positions = shape.Positions;
             int count = positions.Count;
             double[] min = new double[] { double.MaxValue, double.MaxValue, double.MaxValue };
             double[] max = new double[] { double.MinValue, double.MinValue, double.MinValue };
             byte[] positionBlob = new byte[count * 12];
+            byte[] normalBlob = shape.Normals.Count == count ? new byte[count * 12] : null;
+            byte[] jointBlob = new byte[count * 8];
+            byte[] weightBlob = new byte[count * 16];
+            double[] shapeMatrix = DqixNsbmdExport.ShapeMatrix(model, previewWorld, shape, Warnings);
+            var matrixCache = new Dictionary<int, double[]> { { -1, shapeMatrix } };
+            var weightCache = new Dictionary<int, Dictionary<int, double>> { { -1, baseWeights } };
             for (int i = 0; i < count; i++)
             {
-                float[] p = positions[i];
-                for (int c = 0; c < 3; c++)
+                int slot = i < shape.VertexSlots.Count ? shape.VertexSlots[i] : -1;
+                double[] vertexMatrix;
+                Dictionary<int, double> weights;
+                if (!matrixCache.TryGetValue(slot, out vertexMatrix))
                 {
-                    Array.Copy(BitConverter.GetBytes(p[c]), 0, positionBlob, i * 12 + c * 4, 4);
-                    min[c] = Math.Min(min[c], p[c]); max[c] = Math.Max(max[c], p[c]);
+                    DqixSkinExpression restored = null;
+                    if (slot >= 0) shape.Restored.TryGetValue(slot, out restored);
+                    double[] restoredMatrix = restored != null ? DqixNsbmdExport.EvaluatePreviewSkin(model, restored, previewWorld) : null;
+                    Dictionary<int, double> restoredWeights = restoredMatrix != null ? WeightsForExpression(restored) : null;
+                    if (restoredMatrix == null || restoredWeights == null || restoredWeights.Count == 0)
+                    {
+                        if (slot >= 0) Warnings.Add("Shape " + shape.Index + " restored matrix slot " + slot + " has no skin expression; used the shape matrix.");
+                        vertexMatrix = shapeMatrix;
+                        weights = baseWeights;
+                    }
+                    else
+                    {
+                        vertexMatrix = restoredMatrix;
+                        weights = restoredWeights;
+                    }
+                    matrixCache[slot] = vertexMatrix;
+                    weightCache[slot] = weights;
+                }
+                else weights = weightCache[slot];
+                float[] scale = i < shape.VertexScales.Count ? shape.VertexScales[i] : null;
+                double[] m = DqixNsbmdExport.ScalePreviewMatrix(vertexMatrix, scale);
+                float[] p = positions[i];
+                double px = m[0] * p[0] + m[1] * p[1] + m[2] * p[2] + m[9];
+                double py = m[3] * p[0] + m[4] * p[1] + m[5] * p[2] + m[10];
+                double pz = m[6] * p[0] + m[7] * p[1] + m[8] * p[2] + m[11];
+                Array.Copy(BitConverter.GetBytes((float)px), 0, positionBlob, i * 12, 4);
+                Array.Copy(BitConverter.GetBytes((float)py), 0, positionBlob, i * 12 + 4, 4);
+                Array.Copy(BitConverter.GetBytes((float)pz), 0, positionBlob, i * 12 + 8, 4);
+                min[0] = Math.Min(min[0], px); min[1] = Math.Min(min[1], py); min[2] = Math.Min(min[2], pz);
+                max[0] = Math.Max(max[0], px); max[1] = Math.Max(max[1], py); max[2] = Math.Max(max[2], pz);
+                if (normalBlob != null)
+                {
+                    float[] normal = shape.Normals[i];
+                    double nx = m[0] * normal[0] + m[1] * normal[1] + m[2] * normal[2];
+                    double ny = m[3] * normal[0] + m[4] * normal[1] + m[5] * normal[2];
+                    double nz = m[6] * normal[0] + m[7] * normal[1] + m[8] * normal[2];
+                    double length = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+                    if (length > 1e-12) { nx /= length; ny /= length; nz /= length; } else { nx = 0; ny = 1; nz = 0; }
+                    Array.Copy(BitConverter.GetBytes((float)nx), 0, normalBlob, i * 12, 4);
+                    Array.Copy(BitConverter.GetBytes((float)ny), 0, normalBlob, i * 12 + 4, 4);
+                    Array.Copy(BitConverter.GetBytes((float)nz), 0, normalBlob, i * 12 + 8, 4);
+                }
+                List<int> joints = new List<int>(weights.Keys);
+                joints.Sort();
+                for (int c = 0; c < 4; c++)
+                {
+                    int joint = c < joints.Count ? joints[c] : 0;
+                    double weight = c < joints.Count ? weights[joints[c]] : 0;
+                    Need(joint >= 0 && joint < model.Nodes.Count, "Joint index " + joint + " is outside the node list.");
+                    Array.Copy(BitConverter.GetBytes((ushort)joint), 0, jointBlob, i * 8 + c * 2, 2);
+                    Array.Copy(BitConverter.GetBytes((float)weight), 0, weightBlob, i * 16 + c * 4, 4);
                 }
             }
             int positionAccessor = AddAccessor("VEC3", count, 5126, false, "\"min\":[" + F((float)min[0]) + "," + F((float)min[1]) + "," + F((float)min[2])
                 + "],\"max\":[" + F((float)max[0]) + "," + F((float)max[1]) + "," + F((float)max[2]) + "]", positionBlob, "positions");
             string attributes = "\"POSITION\":" + positionAccessor;
-            if (shape.Normals.Count == count)
-            {
-                byte[] normals = new byte[count * 12];
-                for (int i = 0; i < count; i++)
-                    for (int c = 0; c < 3; c++) Array.Copy(BitConverter.GetBytes(shape.Normals[i][c]), 0, normals, i * 12 + c * 4, 4);
-                attributes += ",\"NORMAL\":" + AddAccessor("VEC3", count, 5126, true, "", normals, "normals");
-            }
+            if (normalBlob != null)
+                attributes += ",\"NORMAL\":" + AddAccessor("VEC3", count, 5126, true, "", normalBlob, "normals");
             int material = MaterialFor(shape);
             if (material >= 0)
             {
@@ -10369,21 +10431,6 @@ public static class DqixGltfExport
                     Array.Copy(BitConverter.GetBytes(uvValues[i][1]), 0, uvs, i * 8 + 4, 4);
                 }
                 attributes += ",\"TEXCOORD_0\":" + AddAccessor("VEC2", count, 5126, true, "", uvs, "texture coordinates");
-            }
-            List<int> joints = new List<int>(weights.Keys);
-            joints.Sort();
-            byte[] jointBlob = new byte[count * 8];
-            byte[] weightBlob = new byte[count * 16];
-            for (int i = 0; i < count; i++)
-            {
-                for (int c = 0; c < 4; c++)
-                {
-                    int joint = c < joints.Count ? joints[c] : 0;
-                    double weight = c < joints.Count ? weights[joints[c]] : 0;
-                    Need(joint >= 0 && joint < model.Nodes.Count, "Joint index " + joint + " is outside the node list.");
-                    Array.Copy(BitConverter.GetBytes((ushort)joint), 0, jointBlob, i * 8 + c * 2, 2);
-                    Array.Copy(BitConverter.GetBytes((float)weight), 0, weightBlob, i * 16 + c * 4, 4);
-                }
             }
             attributes += ",\"JOINTS_0\":" + AddAccessor("VEC4", count, 5123, false, "", jointBlob, "joint indices");
             attributes += ",\"WEIGHTS_0\":" + AddAccessor("VEC4", count, 5126, false, "", weightBlob, "skin weights");

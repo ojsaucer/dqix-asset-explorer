@@ -29,6 +29,34 @@ function Assert([string]$Name, [bool]$Value) {
     $script:checks++
     Write-Host "PASS: $Name"
 }
+function Read-GltfFloats([object]$Json, [byte[]]$Bin, [int]$AccessorIndex, [int]$Components) {
+    $accessor = $Json.accessors[$AccessorIndex]
+    $view = $Json.bufferViews[$accessor.bufferView]
+    $viewOffset = if ($view.PSObject.Properties['byteOffset']) { [int]$view.byteOffset } else { 0 }
+    $accessorOffset = if ($accessor.PSObject.Properties['byteOffset']) { [int]$accessor.byteOffset } else { 0 }
+    $base = $viewOffset + $accessorOffset
+    $rows = [Collections.Generic.List[object]]::new()
+    for ($i = 0; $i -lt [int]$accessor.count; $i++) {
+        $row = [double[]]::new($Components)
+        for ($c = 0; $c -lt $Components; $c++) { $row[$c] = [BitConverter]::ToSingle($Bin, $base + ($i * $Components + $c) * 4) }
+        $rows.Add($row)
+    }
+    return ,$rows
+}
+function Read-GltfUShorts([object]$Json, [byte[]]$Bin, [int]$AccessorIndex, [int]$Components) {
+    $accessor = $Json.accessors[$AccessorIndex]
+    $view = $Json.bufferViews[$accessor.bufferView]
+    $viewOffset = if ($view.PSObject.Properties['byteOffset']) { [int]$view.byteOffset } else { 0 }
+    $accessorOffset = if ($accessor.PSObject.Properties['byteOffset']) { [int]$accessor.byteOffset } else { 0 }
+    $base = $viewOffset + $accessorOffset
+    $rows = [Collections.Generic.List[object]]::new()
+    for ($i = 0; $i -lt [int]$accessor.count; $i++) {
+        $row = [int[]]::new($Components)
+        for ($c = 0; $c -lt $Components; $c++) { $row[$c] = [BitConverter]::ToUInt16($Bin, $base + ($i * $Components + $c) * 2) }
+        $rows.Add($row)
+    }
+    return ,$rows
+}
 if ($null -eq ('DqixGltfExport' -as [type])) { . (Join-Path $PSScriptRoot 'CompileAll2.ps1') }
 
 function U8([byte[]]$B, [int]$O, [int]$V) { $B[$O] = [byte]$V }
@@ -169,6 +197,147 @@ function New-Model([string]$TextureName) {
     U8 $bmd 0x1DC 0x05
     U8 $bmd 0x1DD 0
     U8 $bmd 0x1DE 0x01
+    return ,$bmd
+}
+
+# A rigged transform fixture: two nodes with rest TRS, a render-script x32 scale on bone 0, and a
+# shape whose last two vertices use GPU MTX_RESTORE slot 1 plus MTX_SCALE (2,2,2). It exercises
+# preview-space positions/normals and per-vertex JOINTS_0/WEIGHTS_0 without a ROM.
+function New-TransformModel() {
+    $bmd = New-Object byte[] 0x360
+    Ascii $bmd 0 'BMD0'
+    U16 $bmd 4 0xFEFF
+    U16 $bmd 6 2
+    U32 $bmd 8 0x360
+    U16 $bmd 0x0C 0x10
+    U16 $bmd 0x0E 1
+    U32 $bmd 0x10 0x14
+    Ascii $bmd 0x14 'MDL0'
+    U32 $bmd 0x18 0x34C
+    $bmd[0x1C] = 0; $bmd[0x1D] = 1
+    U16 $bmd 0x1E 0x28
+    U16 $bmd 0x20 8
+    U16 $bmd 0x22 0x10
+    U32 $bmd 0x24 0x17F
+    U32 $bmd 0x28 0x00010045
+    U16 $bmd 0x2C 4
+    U16 $bmd 0x2E 8
+    U32 $bmd 0x30 0x30
+    Ascii $bmd 0x34 'transform'
+    $model = 0x44
+    U32 $bmd ($model + 0x00) 0x310
+    U32 $bmd ($model + 0x04) 0x300           # render script at 0x344
+    U32 $bmd ($model + 0x08) 0x200           # material list at 0x244
+    U32 $bmd ($model + 0x0C) 0x100           # shape dictionary at 0x144
+    U32 $bmd ($model + 0x10) 0
+    $bmd[$model + 0x17] = 2
+    $bmd[$model + 0x18] = 1
+    $bmd[$model + 0x19] = 1
+    U32 $bmd ($model + 0x1C) 0x20000         # UpScale = 32
+    U32 $bmd ($model + 0x20) 0x80            # DownScale = 1/32
+    U16 $bmd ($model + 0x24) 4
+    U16 $bmd ($model + 0x26) 1
+    U16 $bmd ($model + 0x28) 2
+    U16 $bmd ($model + 0x2A) 1
+    # Node dictionary at 0x84: two entries, data at 0xC4 and 0xF0.
+    $nodes = 0x84
+    $bmd[$nodes] = 0; $bmd[$nodes + 1] = 2
+    U16 $bmd ($nodes + 2) 0x40
+    U16 $bmd ($nodes + 4) 8
+    U16 $bmd ($nodes + 6) 0x10
+    U32 $bmd ($nodes + 8) 0x17F
+    U32 $bmd ($nodes + 0x0C) 0x00010045
+    U16 $bmd ($nodes + 0x14) 4
+    U16 $bmd ($nodes + 0x16) 8
+    U32 $bmd ($nodes + 0x18) 0x40
+    U32 $bmd ($nodes + 0x1C) 0x6C
+    Ascii $bmd ($nodes + 0x20) 'root'
+    Ascii $bmd ($nodes + 0x30) 'child'
+    # Node 0: translation (1,2,3), identity rotation, scale (2,3,4).
+    $n0 = 0xC4
+    U16 $bmd $n0 0
+    U16 $bmd ($n0 + 2) 0x1000
+    U32 $bmd ($n0 + 4) 4096; U32 $bmd ($n0 + 8) 8192; U32 $bmd ($n0 + 12) 12288
+    $rest = @(0, 0, 0, 4096, 0, 0, 0, 4096)
+    for ($k = 0; $k -lt 8; $k++) { U16 $bmd ($n0 + 16 + $k * 2) $rest[$k] }
+    U32 $bmd ($n0 + 32) 8192; U32 $bmd ($n0 + 36) 12288; U32 $bmd ($n0 + 40) 16384
+    # Node 1: translation (-1,0,0), identity rotation, scale (1,1,1).
+    $n1 = 0xF0
+    U16 $bmd $n1 0
+    U16 $bmd ($n1 + 2) 0x1000
+    U32 $bmd ($n1 + 4) 4294963200; U32 $bmd ($n1 + 8) 0; U32 $bmd ($n1 + 12) 0
+    for ($k = 0; $k -lt 8; $k++) { U16 $bmd ($n1 + 16 + $k * 2) $rest[$k] }
+    U32 $bmd ($n1 + 32) 4096; U32 $bmd ($n1 + 36) 4096; U32 $bmd ($n1 + 40) 4096
+    # Shape dictionary at 0x144, shape record at 0x16C, commands at 0x17C (88 bytes).
+    $shapes = 0x144
+    $bmd[$shapes] = 0; $bmd[$shapes + 1] = 1
+    U16 $bmd ($shapes + 2) 0x28
+    U16 $bmd ($shapes + 4) 8
+    U16 $bmd ($shapes + 6) 0x10
+    U32 $bmd ($shapes + 8) 0x17F
+    U32 $bmd ($shapes + 0x0C) 0x00010045
+    U16 $bmd ($shapes + 0x10) 4
+    U16 $bmd ($shapes + 0x12) 8
+    U32 $bmd ($shapes + 0x14) 0x28
+    Ascii $bmd ($shapes + 0x18) 'body'
+    $shape = 0x16C
+    U16 $bmd ($shape + 0x02) 0x10
+    U32 $bmd ($shape + 0x08) 0x10
+    U32 $bmd ($shape + 0x0C) 88
+    # Word A: BEGIN triangles, uv0, normal (1,1,0), vertex0 (0,0,0).
+    $c = 0x17C
+    U8 $bmd $c 0x40; U8 $bmd ($c + 1) 0x22; U8 $bmd ($c + 2) 0x21; U8 $bmd ($c + 3) 0x23
+    U32 $bmd ($c + 4) 0; U32 $bmd ($c + 8) 0; U32 $bmd ($c + 12) 0x0007FDFF
+    U32 $bmd ($c + 16) 0; U32 $bmd ($c + 20) 0
+    # Word B: uv1, vertex1 (1,0,0), MTX_RESTORE slot 1, MTX_SCALE (2,2,2).
+    $c = 0x194
+    U8 $bmd $c 0x22; U8 $bmd ($c + 1) 0x23; U8 $bmd ($c + 2) 0x14; U8 $bmd ($c + 3) 0x1B
+    U32 $bmd ($c + 4) 16; U32 $bmd ($c + 8) 0x1000; U32 $bmd ($c + 12) 0
+    U32 $bmd ($c + 16) 1; U32 $bmd ($c + 20) 8192; U32 $bmd ($c + 24) 8192; U32 $bmd ($c + 28) 8192
+    # Word C: uv2, vertex2 (0,1,0), uv3, vertex3 (1,1,0).
+    $c = 0x1B4
+    U8 $bmd $c 0x22; U8 $bmd ($c + 1) 0x23; U8 $bmd ($c + 2) 0x22; U8 $bmd ($c + 3) 0x23
+    U32 $bmd ($c + 4) 0x00100000; U32 $bmd ($c + 8) 0x10000000; U32 $bmd ($c + 12) 0
+    U32 $bmd ($c + 16) 0x00100010; U32 $bmd ($c + 20) 0x10001000; U32 $bmd ($c + 24) 0
+    # Word D: END.
+    $c = 0x1D0
+    U8 $bmd $c 0x41; U8 $bmd ($c + 1) 0; U8 $bmd ($c + 2) 0; U8 $bmd ($c + 3) 0
+    # Material list at 0x244, material record at 0x270, pairing at 0x29C.
+    $list = 0x244
+    U16 $bmd $list 0x58
+    U16 $bmd ($list + 2) 0
+    $materials = $list + 4
+    $bmd[$materials] = 0; $bmd[$materials + 1] = 1
+    U16 $bmd ($materials + 2) 0x28
+    U16 $bmd ($materials + 4) 8
+    U16 $bmd ($materials + 6) 0x10
+    U32 $bmd ($materials + 8) 0x17F
+    U32 $bmd ($materials + 0x0C) 0x00010045
+    U16 $bmd ($materials + 0x10) 4
+    U16 $bmd ($materials + 0x12) 8
+    U32 $bmd ($materials + 0x14) 0x2C
+    Ascii $bmd ($materials + 0x18) 'skin'
+    $material = $list + 0x2C
+    U16 $bmd ($material + 0x02) 0x2C
+    U32 $bmd ($material + 0x04) 0x7FFF7FFF
+    U32 $bmd ($material + 0x0C) 0x001F0000
+    U32 $bmd ($material + 0x18) 4294967295
+    U16 $bmd ($material + 0x1E) 0x1FCE
+    U32 $bmd ($material + 0x24) 0x1000
+    U32 $bmd ($material + 0x28) 0x1000
+    $pairing = $list + 0x58
+    $bmd[$pairing] = 0; $bmd[$pairing + 1] = 1
+    U16 $bmd ($pairing + 0x0C) 0
+    U16 $bmd ($pairing + 0x10) 4
+    U16 $bmd ($pairing + 0x14) 0x6F
+    U8 $bmd ($pairing + 0x16) 1
+    Ascii $bmd ($pairing + 0x18) 'fixture'
+    # Render script: material 0, load bone 0, scale x32, draw shape 0, end.
+    U8 $bmd 0x344 0x04; U8 $bmd 0x345 0
+    U8 $bmd 0x346 0x03; U8 $bmd 0x347 0
+    U8 $bmd 0x348 0x0B
+    U8 $bmd 0x349 0x05; U8 $bmd 0x34A 0
+    U8 $bmd 0x34B 0x01
     return ,$bmd
 }
 
@@ -408,6 +577,70 @@ try {
     Assert 'An unusual texture name is written under a safe filename the MTL uses' ($oddSummary -match '1 texture PNG' -and $oddFile -and $oddFile -notmatch '[?*<>|":]' -and (Test-Path -LiteralPath (Join-Path $oddObjDir $oddFile)) -and $oddMtl.Contains('map_Kd ' + $oddFile))
     $oddAlphaLine = $oddMtl.Contains('map_d fixture__.png')
     Assert 'An alpha atlas is referenced by map_d exactly when the export records alpha' ($oddAlphaLine -eq [bool]$oddBundle.materials[0].alpha)
+
+    # Preview-space glTF geometry: node rest transforms, render-script x32 scale, and per-vertex GPU
+    # MTX_RESTORE/MTX_SCALE must bake into POSITION/NORMAL and select each vertex's own weights.
+    $transformPath = Join-Path $run 'transform.nsbmd'
+    [IO.File]::WriteAllBytes($transformPath, (New-TransformModel))
+    $transformModel = [DqixNsbmd]::Read([IO.File]::ReadAllBytes($transformPath), 'transform.nsbmd')
+    Assert 'The transform fixture reads two nodes, one shape, one restored slot and the scaled skin' ($transformModel.Nodes.Count -eq 2 -and $transformModel.Shapes.Count -eq 1 -and $transformModel.Shapes[0].RestoreSlots.Count -eq 1 -and $transformModel.Skins.Count -eq 1 -and $transformModel.Skins[0].Expression -is [DqixSkinScaled])
+    [DqixGltfExport]::Options = New-Object DqixModelOptions
+    [DqixGltfExport]::Options.Workspace = $workspace
+    $transformGltfDir = Join-Path $run 'transform-gltf'
+    $transformResult = [DqixGltfExport]::Export($transformPath, $null, $transformGltfDir)
+    $transformJson = Get-Content -LiteralPath $transformResult.GltfPath -Raw | ConvertFrom-Json
+    $transformBin = [IO.File]::ReadAllBytes($transformResult.BinPath)
+    $prim = @($transformJson.meshes[0].primitives)[0]
+    $positions = Read-GltfFloats $transformJson $transformBin ([int]$prim.attributes.POSITION) 3
+    $normals = Read-GltfFloats $transformJson $transformBin ([int]$prim.attributes.NORMAL) 3
+    $joints = Read-GltfUShorts $transformJson $transformBin ([int]$prim.attributes.JOINTS_0) 4
+    $weights = Read-GltfFloats $transformJson $transformBin ([int]$prim.attributes.WEIGHTS_0) 4
+    $expectedPos = @(@(1, 2, 3), @(65, 2, 3), @(-1, 2, 0), @(1, 2, 0))
+    $posOk = $positions.Count -eq 4
+    if ($posOk) {
+        for ($i = 0; $i -lt 4; $i++) { for ($c = 0; $c -lt 3; $c++) { if ([Math]::Abs($positions[$i][$c] - $expectedPos[$i][$c]) -gt 1e-4) { $posOk = $false } } }
+    }
+    Assert 'glTF positions bake node rest transforms, render-script x32 scale and GPU restore/scale' $posOk
+    $normalOk = $normals.Count -eq 4
+    if ($normalOk) {
+        for ($i = 0; $i -lt 4; $i++) {
+            $want = if ($i -lt 2) { @(0.554700196, 0.832050294, 0) } else { @(0.707106781, 0.707106781, 0) }
+            for ($c = 0; $c -lt 3; $c++) { if ([Math]::Abs($normals[$i][$c] - $want[$c]) -gt 1e-4) { $normalOk = $false } }
+        }
+    }
+    Assert 'glTF normals use the same preview matrix and are normalized' $normalOk
+    $weightOk = $joints.Count -eq 4 -and $weights.Count -eq 4
+    if ($weightOk) {
+        for ($i = 0; $i -lt 4; $i++) {
+            $wantJoint = if ($i -lt 2) { 0 } else { 1 }
+            if ($joints[$i][0] -ne $wantJoint -or [Math]::Abs($weights[$i][0] - 1.0) -gt 1e-5 -or [Math]::Abs($weights[$i][1]) -gt 1e-5) { $weightOk = $false }
+        }
+    }
+    Assert 'glTF JOINTS_0/WEIGHTS_0 use each vertex restored slot expression' $weightOk
+    Assert 'glTF keeps the two-joint skeleton and node rest transforms' (@($transformJson.skins[0].joints).Count -eq 2 -and [double]$transformJson.nodes[0].translation[0] -eq 1 -and [double]$transformJson.nodes[0].scale[1] -eq 3 -and [double]$transformJson.nodes[1].translation[0] -eq -1)
+    $transformObjDir = Join-Path $run 'transform-obj'
+    $null = [DqixNsbmdExport]::Export($transformPath, $transformObjDir, $workspace)
+    $transformObj = [IO.File]::ReadAllText((Join-Path $transformObjDir 'transform.obj'))
+    $objVerts = [Collections.Generic.List[object]]::new(); $objNormals = [Collections.Generic.List[object]]::new()
+    foreach ($line in ($transformObj -split "`r?`n")) {
+        if ($line.StartsWith('v ')) {
+            $vals = @(); foreach ($p in ($line.Substring(2).Trim() -split '\s+')) { $vals += [double]::Parse($p, [Globalization.CultureInfo]::InvariantCulture) }
+            $objVerts.Add($vals)
+        } elseif ($line.StartsWith('vn ')) {
+            $vals = @(); foreach ($p in ($line.Substring(3).Trim() -split '\s+')) { $vals += [double]::Parse($p, [Globalization.CultureInfo]::InvariantCulture) }
+            $objNormals.Add($vals)
+        }
+    }
+    $objOk = $objVerts.Count -eq 4 -and $objNormals.Count -eq 4
+    if ($objOk) {
+        for ($i = 0; $i -lt 4; $i++) {
+            for ($c = 0; $c -lt 3; $c++) {
+                if ([Math]::Abs($objVerts[$i][$c] - $positions[$i][$c]) -gt 1e-3) { $objOk = $false }
+                if ([Math]::Abs($objNormals[$i][$c] - $normals[$i][$c]) -gt 1e-3) { $objOk = $false }
+            }
+        }
+    }
+    Assert 'The glTF preview-space positions and normals match the OBJ bundle' $objOk
 
     # VIS-01: the zone chain decides the texels. The AMBL stores two banks, both carry the name
     # "shared" with different texels, and the BMDJ record's mask names the first bank. If the mask
