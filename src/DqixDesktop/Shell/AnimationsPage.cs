@@ -278,7 +278,11 @@ namespace Dqix.Working
             BorderStyle = BorderStyle.FixedSingle, Name = "AnimationFramePreview"
         };
         readonly NumericUpDown frameNumber = new NumericUpDown { Minimum = 0, Maximum = 0, Width = 64, Name = "AnimationFrameNumber", Enabled = false };
-        readonly Label previewStatus = new Label { AutoSize = true, Name = "AnimationPreviewStatus", Margin = new Padding(8, 6, 2, 2), Text = "Select a clip to preview its frame." };
+        readonly Label previewStatus = new Label
+        {
+            AutoSize = false, AutoEllipsis = true, Height = 20, Width = 240,
+            Name = "AnimationPreviewStatus", Margin = new Padding(8, 4, 2, 2), Text = "Select a clip to preview its frame."
+        };
         readonly Label status = new Label { Dock = DockStyle.Bottom, AutoSize = false, Height = 44, TextAlign = ContentAlignment.MiddleLeft };
         readonly Button export = new Button { Text = "Export clip JSON...", AutoSize = true, Enabled = false, Name = "ExportAnimationClip" };
         readonly Button reload = new Button { Text = "Rescan", AutoSize = true, Name = "RescanAnimations" };
@@ -306,9 +310,15 @@ namespace Dqix.Working
             }
         }
 
+        int lastArrangedDistance = -1;
+
         public AnimationsPage()
         {
             Name = "AnimationsPage";
+            // A UserControl keeps the 150x150 default unless it fills its tab, so the page stayed in
+            // one corner of the Animations tab and the preview never got usable width or height.
+            Dock = DockStyle.Fill;
+            AutoScroll = false;
             filter.Items.Add("(all kinds)");
             filter.Items.Add("nsbca - skeletal");
             filter.Items.Add("nsbta - UV translation");
@@ -324,12 +334,17 @@ namespace Dqix.Working
             tools.Controls.Add(export);
             tools.Margin = new Padding(6);
 
-            SplitContainer split = new DqixThemedSplit { Dock = DockStyle.Fill, Orientation = Orientation.Vertical };
+            SplitContainer split = new DqixThemedSplit { Dock = DockStyle.Fill, Orientation = Orientation.Vertical, Name = "AnimationsSplit", SplitterWidth = 6 };
             split.Panel1.Controls.Add(list);
-            TableLayoutPanel previewHost = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
-            previewHost.RowStyles.Add(new RowStyle(SizeType.Absolute, 200));
+            TableLayoutPanel previewHost = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Name = "AnimationPreviewHost" };
+            // The single column is a percentage so a long status line cannot make the preview wider
+            // than the pane; the preview takes the height the page has left and the details box keeps
+            // a bounded bottom row.
+            previewHost.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             previewHost.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            previewHost.RowStyles.Add(new RowStyle(SizeType.Absolute, 150));
             TableLayoutPanel previewBox = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+            previewBox.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             previewBox.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             previewBox.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             FlowLayoutPanel frameRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
@@ -338,17 +353,22 @@ namespace Dqix.Working
             frameRow.Controls.Add(previewStatus);
             previewBox.Controls.Add(frameRow, 0, 0);
             previewBox.Controls.Add(framePreview, 0, 1);
+            // The status label ellipsizes into the width the frame row has, instead of forcing the
+            // table column wider than its parent at small window sizes.
+            previewBox.SizeChanged += delegate
+            {
+                int room = previewBox.ClientSize.Width - 160;
+                previewStatus.Width = Math.Max(40, room);
+            };
             previewHost.Controls.Add(previewBox, 0, 0);
             previewHost.Controls.Add(details, 0, 1);
             split.Panel2.Controls.Add(previewHost);
             // A splitter distance larger than the control throws during layout, so it is set when the
-            // page really has a width.
-            split.SizeChanged += delegate
-            {
-                try { if (split.Width > 700) split.SplitterDistance = Math.Min(520, split.Width - 200); }
-                catch (InvalidOperationException) { }
-                catch (ArgumentException) { }
-            };
+            // page really has a width. Floors keep both panes readable and the distance is clamped to
+            // the space that exists at every window size, not only above 700 px.
+            EventHandler arrangeSplit = delegate { ArrangeAnimationSplit(split); };
+            split.SizeChanged += arrangeSplit;
+            split.HandleCreated += arrangeSplit;
             Controls.Add(split);
             Controls.Add(tools);
             Controls.Add(status);
@@ -358,6 +378,39 @@ namespace Dqix.Working
             export.Click += delegate { Guarded(ExportSelected); };
             reload.Click += delegate { loaded = false; EnsureLoaded(); };
             status.Text = "Animations: open this page from the navigation to scan the prepared workspace.";
+        }
+
+        void ArrangeAnimationSplit(SplitContainer split)
+        {
+            if (split == null || split.IsDisposed) return;
+            int width = split.Width;
+            if (width <= 0) return;
+            const int firstMin = 180, secondMin = 240;
+            int bar = Math.Max(1, split.SplitterWidth);
+            try
+            {
+                if (width < firstMin + secondMin + bar)
+                {
+                    // Too narrow for both floors: let the split use the space it has instead of
+                    // refusing the layout from a floor larger than the control.
+                    if (split.Panel1MinSize != 0) split.Panel1MinSize = 0;
+                    if (split.Panel2MinSize != 0) split.Panel2MinSize = 0;
+                    return;
+                }
+                if (split.Panel1MinSize != firstMin) split.Panel1MinSize = firstMin;
+                if (split.Panel2MinSize != secondMin) split.Panel2MinSize = secondMin;
+                int max = width - secondMin - bar;
+                // While the list is still where this code put it, keep the list at its share of the
+                // window; a distance the user dragged is kept and only clamped to the floors.
+                bool movedByUser = lastArrangedDistance >= 0 && split.SplitterDistance != lastArrangedDistance;
+                int desired = movedByUser ? split.SplitterDistance : Math.Min(520, Math.Max(220, (int)(width * 0.4)));
+                if (desired < firstMin) desired = firstMin;
+                if (desired > max) desired = max;
+                if (split.SplitterDistance != desired) split.SplitterDistance = desired;
+                lastArrangedDistance = split.SplitterDistance;
+            }
+            catch (InvalidOperationException) { }
+            catch (ArgumentException) { }
         }
 
         // The controls this page offers, named so a headless run can prove the set.
