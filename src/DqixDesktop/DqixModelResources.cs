@@ -1,5 +1,4 @@
 using System;
-using Dqix.Data;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -14,6 +13,8 @@ using System.Windows.Media.Media3D;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Management.Automation;
+using System.Web.Script.Serialization;
 public sealed class DqixModelOptions
 {
     public string Workspace, CacheDirectory;
@@ -424,11 +425,11 @@ public sealed class DqixModelResources
     {
         get { return new List<string>(library.PreviewProtectedDirectories) { workspace, codeDirectory, cache }; }
     }
-    // DqixJsonSerializer caches reflection metadata internally; one sequential instance per thread is safe and avoids
+    // JavaScriptSerializer caches reflection metadata internally; one sequential instance per thread is safe and avoids
     // rebuilding that metadata for every metadata/JSON field read. Thread-static keeps it non-concurrent (the class is
     // not documented thread-safe).
-    [ThreadStatic] private static DqixJsonSerializer serializer;
-    private static DqixJsonSerializer Serializer() { return serializer ?? (serializer = new DqixJsonSerializer { MaxJsonLength = 4194304, RecursionLimit = 32 }); }
+    [ThreadStatic] private static JavaScriptSerializer serializer;
+    private static JavaScriptSerializer Serializer() { return serializer ?? (serializer = new JavaScriptSerializer { MaxJsonLength = 4194304, RecursionLimit = 32 }); }
     internal static void Check(bool condition, string error) { if (!condition) throw new InvalidDataException(error); }
     static bool Same(string a, string b) { return String.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
     static bool HashText(string value) { return value != null && value.Length == 64 && value.All(c => Uri.IsHexDigit(c)); }
@@ -1888,12 +1889,12 @@ public sealed class DqixModelResources
             catch (Exception error) { if (error is OperationCanceledException) throw; resource = null; }
         }
         var gameRuleCache = new GameRuleCache();
-        var rows = new List<KeyValuePair<DqixRow, Metadata>>();
+        var rows = new List<KeyValuePair<PSObject, Metadata>>();
         foreach (var row in context.Records)
         {
             token.ThrowIfCancellationRequested();
             var full = row.Resolve();
-            try { rows.Add(new KeyValuePair<DqixRow, Metadata>(full, Serializer().Deserialize<Metadata>(DqixViewerLibrary.Field(full, "ReplacementMetadata")))); }
+            try { rows.Add(new KeyValuePair<PSObject, Metadata>(full, Serializer().Deserialize<Metadata>(DqixViewerLibrary.Field(full, "ReplacementMetadata")))); }
             catch (Exception error) { if (error is OperationCanceledException) throw; }
         }
         try
@@ -4100,6 +4101,13 @@ public sealed class DqixNsbmdShape
     public readonly List<float[]> Colors = new List<float[]>();
     public readonly List<int> Triangles = new List<int>();
     public int PrimitiveCount;
+    // GPU MTX_RESTORE/MTX_SCALE inside a shape can switch a primitive to another render
+    // matrix-stack slot. The slot expression is snapshotted by the render script draw, and the
+    // per-vertex scales are applied after the slot matrix to match the preview geometry.
+    public readonly HashSet<int> RestoreSlots = new HashSet<int>();
+    public readonly Dictionary<int, DqixSkinExpression> Restored = new Dictionary<int, DqixSkinExpression>();
+    public readonly List<int> VertexSlots = new List<int>();
+    public readonly List<float[]> VertexScales = new List<float[]>();
 }
 
 // The render script's matrix algebra, kept as an expression so the pose can rebuild it from the
@@ -6091,18 +6099,35 @@ public static class DqixNsbmd
                 }
                 if ((node.Flags & 2) == 0)
                 {
-                    float m0 = Fix(S16(b, at + 2), 0, 12);
                     if ((node.Flags & 8) != 0)
                     {
-                        // Compact rotation: three fx16 values (a, b, c) encode a Y-axis rotation
-                        // with rows (a, 0, -c), (0, 1, 0), (c, 0, b).
-                        float second = Fix(S16(b, cursor), 0, 12);
-                        float third = Fix(S16(b, cursor + 2), 0, 12);
-                        node.Rotation = new float[] { m0, 0, -third, 0, 1, 0, third, 0, second };
+                        // Pivot rotation: bits 4-7 select one of nine sparse matrices, bits 8-10
+                        // negate its 1, c and d entries, and two fx16 values give a and b.
+                        int select = (node.Flags >> 4) & 15;
+                        int neg = (node.Flags >> 8) & 15;
+                        Need(select <= 8, "Pivot rotation form " + select + " at node " + i + " is unsupported.");
+                        float a = Fix(S16(b, cursor), 0, 12);
+                        float pv = Fix(S16(b, cursor + 2), 0, 12);
+                        float o = (neg & 1) == 0 ? 1f : -1f;
+                        float c = (neg & 2) == 0 ? pv : -pv;
+                        float d = (neg & 4) == 0 ? a : -a;
+                        switch (select)
+                        {
+                            case 0: node.Rotation = new float[] { o, 0, 0, 0, a, c, 0, pv, d }; break;
+                            case 1: node.Rotation = new float[] { 0, a, c, o, 0, 0, 0, pv, d }; break;
+                            case 2: node.Rotation = new float[] { 0, a, c, 0, pv, d, o, 0, 0 }; break;
+                            case 3: node.Rotation = new float[] { 0, o, 0, a, 0, c, pv, 0, d }; break;
+                            case 4: node.Rotation = new float[] { a, 0, c, 0, o, 0, pv, 0, d }; break;
+                            case 5: node.Rotation = new float[] { a, 0, c, pv, 0, d, 0, o, 0 }; break;
+                            case 6: node.Rotation = new float[] { 0, 0, o, a, c, 0, pv, d, 0 }; break;
+                            case 7: node.Rotation = new float[] { a, c, 0, 0, 0, o, pv, d, 0 }; break;
+                            default: node.Rotation = new float[] { a, c, 0, pv, d, 0, 0, 0, o }; break;
+                        }
                         cursor += 4;
                     }
                     else
                     {
+                        float m0 = Fix(S16(b, at + 2), 0, 12);
                         float[] rest = new float[8];
                         for (int k = 0; k < 8; k++) rest[k] = Fix(S16(b, cursor + k * 2), 0, 12);
                         // m0..m8 are stored column-major; export them row-major.
@@ -6128,6 +6153,9 @@ public static class DqixNsbmd
             ReadRenderCommands(b, m, m + renderCommands, limit, model);
             List<int> binds = new List<int>();
             foreach (DqixNsbmdSkin skin in model.Skins) skin.CollectBinds(binds);
+            foreach (DqixNsbmdShape restoredShape in model.Shapes)
+                foreach (DqixSkinExpression restored in restoredShape.Restored.Values)
+                    if (restored != null) restored.CollectBinds(binds);
             foreach (int index in binds) EnsureInverseBind(b, m, model, index);
             int skinned = 0;
             foreach (DqixNsbmdShape shape in model.Shapes) if (model.Skins.Exists(delegate(DqixNsbmdSkin skin) { return skin.MeshIndex == shape.Index; })) skinned++;
@@ -6187,6 +6215,8 @@ public static class DqixNsbmd
         float[] normal = null;
         float[] uv = null;
         float[] colour = null;
+        int gpuSlot = -1;
+        float[] gpuScale = new float[] { 1, 1, 1 };
         List<int> run = new List<int>();
         int primitive = -1;
         int highest = 0;
@@ -6202,6 +6232,21 @@ public static class DqixNsbmd
                 Need(position + count * 4 <= end, "Shape command 0x" + opcode.ToString("X2") + " at " + position + " needs " + count + " parameter(s) past the list end " + end + ".");
                 switch (opcode)
                 {
+                    case 0x14:
+                    {
+                        gpuSlot = (int)(U32(b, position) & 31);
+                        shape.RestoreSlots.Add(gpuSlot);
+                        gpuScale = new float[] { 1, 1, 1 };
+                        break;
+                    }
+                    case 0x1B:
+                    {
+                        gpuScale = new float[] {
+                            gpuScale[0] * Fix32((int)U32(b, position)),
+                            gpuScale[1] * Fix32((int)U32(b, position + 4)),
+                            gpuScale[2] * Fix32((int)U32(b, position + 8)) };
+                        break;
+                    }
                     case 0x40:
                         primitive = (int)(U32(b, position) & 3);
                         break;
@@ -6263,6 +6308,8 @@ public static class DqixNsbmd
                     shape.Normals.Add(normal == null ? new float[] { 0, 1, 0 } : normal);
                     shape.Texcoords.Add(uv == null ? new float[] { 0, 0 } : uv);
                     shape.Colors.Add(colour == null ? new float[] { 1, 1, 1 } : colour);
+                    shape.VertexSlots.Add(gpuSlot);
+                    shape.VertexScales.Add(new float[] { gpuScale[0], gpuScale[1], gpuScale[2] });
                     run.Add(highest++);
                 }
                 position += count * 4;
@@ -6272,8 +6319,8 @@ public static class DqixNsbmd
         Need(shape.Positions.Count == highest, "Shape vertex bookkeeping is inconsistent (" + shape.Positions.Count + " stored, " + highest + " emitted).");
     }
 
-    static float Fix9(int value) { return Fix(value, 0, 9); }
-    static float Fix10(int value) { return Fix(value, 3, 6); }
+    static float Fix9(int value) { int v = value & 1023; if ((v & 512) != 0) v -= 1024; return Fix(v, 0, 9); }
+    static float Fix10(int value) { int v = value & 1023; if ((v & 512) != 0) v -= 1024; return Fix(v, 3, 6); }
 
     // The four primitive types and their index patterns, as the GPU builds them. A strip swaps the
     // winding of every odd triangle, and a quad strip advances by two vertices per quad.
@@ -6409,6 +6456,12 @@ public static class DqixNsbmd
             {
                 int shape = U8(b, cursor); cursor += 1;
                 if (shape < model.Shapes.Count && material >= 0 && material < model.Materials.Count) model.Shapes[shape].MaterialIndex = material;
+                if (shape < model.Shapes.Count)
+                {
+                    DqixNsbmdShape drawn = model.Shapes[shape];
+                    foreach (int slot in drawn.RestoreSlots)
+                        drawn.Restored[slot] = slot >= 0 && slot < stack.Length && stack[slot] != null ? stack[slot].Expression : null;
+                }
                 if (current != null && shape < model.Shapes.Count)
                 {
                     DqixNsbmdSkin skin = current.Copy(); skin.MeshIndex = shape; model.Skins.Add(skin);
@@ -7026,10 +7079,37 @@ public static class DqixNsbmdExport
                 MaterialState state = shape.MaterialIndex >= 0 && shape.MaterialIndex < states.Count ? states[shape.MaterialIndex] : null;
                 if (state != null) obj.Append("usemtl ").Append(state.ObjName).Append("\r\n");
                 double[] matrix = ShapeMatrix(model, world, shape, warnings);
-                foreach (float[] position in shape.Positions)
-                    obj.Append("v ").Append(Num(matrix[0] * position[0] + matrix[1] * position[1] + matrix[2] * position[2] + matrix[9])).Append(' ')
-                        .Append(Num(matrix[3] * position[0] + matrix[4] * position[1] + matrix[5] * position[2] + matrix[10])).Append(' ')
-                        .Append(Num(matrix[6] * position[0] + matrix[7] * position[1] + matrix[8] * position[2] + matrix[11])).Append("\r\n");
+                var matrixCache = new Dictionary<int, double[]> { { -1, matrix } };
+                for (int v = 0; v < shape.Positions.Count; v++)
+                {
+                    int slot = v < shape.VertexSlots.Count ? shape.VertexSlots[v] : -1;
+                    double[] vertexMatrix;
+                    if (!matrixCache.TryGetValue(slot, out vertexMatrix))
+                    {
+                        DqixSkinExpression restored = null;
+                        if (slot >= 0 && !shape.Restored.TryGetValue(slot, out restored)) restored = null;
+                        vertexMatrix = restored != null ? EvaluatePreviewSkin(model, restored, world) : null;
+                        if (vertexMatrix == null)
+                        {
+                            if (slot >= 0) warnings.Add("Shape " + shape.Index + " restored matrix slot " + slot + " has no skin expression; used the shape matrix.");
+                            vertexMatrix = matrix;
+                        }
+                        matrixCache[slot] = vertexMatrix;
+                    }
+                    float[] scale = v < shape.VertexScales.Count ? shape.VertexScales[v] : null;
+                    double[] m = vertexMatrix;
+                    double m0 = m[0], m1 = m[1], m2 = m[2], m3 = m[3], m4 = m[4], m5 = m[5], m6 = m[6], m7 = m[7], m8 = m[8];
+                    if (scale != null && (scale[0] != 1 || scale[1] != 1 || scale[2] != 1))
+                    {
+                        m0 *= scale[0]; m3 *= scale[0]; m6 *= scale[0];
+                        m1 *= scale[1]; m4 *= scale[1]; m7 *= scale[1];
+                        m2 *= scale[2]; m5 *= scale[2]; m8 *= scale[2];
+                    }
+                    float[] position = shape.Positions[v];
+                    obj.Append("v ").Append(Num(m0 * position[0] + m1 * position[1] + m2 * position[2] + m[9])).Append(' ')
+                        .Append(Num(m3 * position[0] + m4 * position[1] + m5 * position[2] + m[10])).Append(' ')
+                        .Append(Num(m6 * position[0] + m7 * position[1] + m8 * position[2] + m[11])).Append("\r\n");
+                }
                 List<System.Windows.Point> uvs = null;
                 if (state != null && state.Status == "textured") state.UVs.TryGetValue(shape.Index, out uvs);
                 bool useUv = uvs != null && uvs.Count == shape.Positions.Count;
@@ -7039,11 +7119,23 @@ public static class DqixNsbmdExport
                 bool useNormal = shape.Normals.Count == shape.Positions.Count;
                 if (useNormal)
                 {
-                    foreach (float[] normal in shape.Normals)
+                    for (int v = 0; v < shape.Normals.Count; v++)
                     {
-                        double nx = matrix[0] * normal[0] + matrix[1] * normal[1] + matrix[2] * normal[2];
-                        double ny = matrix[3] * normal[0] + matrix[4] * normal[1] + matrix[5] * normal[2];
-                        double nz = matrix[6] * normal[0] + matrix[7] * normal[1] + matrix[8] * normal[2];
+                        float[] normal = shape.Normals[v];
+                        int slot = v < shape.VertexSlots.Count ? shape.VertexSlots[v] : -1;
+                        double[] vm = matrixCache.ContainsKey(slot) ? matrixCache[slot] : matrix;
+                        float[] scale = v < shape.VertexScales.Count ? shape.VertexScales[v] : null;
+                        double[] nm = vm;
+                        double n0 = nm[0], n1 = nm[1], n2 = nm[2], n3 = nm[3], n4 = nm[4], n5 = nm[5], n6 = nm[6], n7 = nm[7], n8 = nm[8];
+                        if (scale != null && (scale[0] != 1 || scale[1] != 1 || scale[2] != 1))
+                        {
+                            n0 *= scale[0]; n3 *= scale[0]; n6 *= scale[0];
+                            n1 *= scale[1]; n4 *= scale[1]; n7 *= scale[1];
+                            n2 *= scale[2]; n5 *= scale[2]; n8 *= scale[2];
+                        }
+                        double nx = n0 * normal[0] + n1 * normal[1] + n2 * normal[2];
+                        double ny = n3 * normal[0] + n4 * normal[1] + n5 * normal[2];
+                        double nz = n6 * normal[0] + n7 * normal[1] + n8 * normal[2];
                         double length = Math.Sqrt(nx * nx + ny * ny + nz * nz);
                         if (length > 1e-12) { nx /= length; ny /= length; nz /= length; } else { nx = 0; ny = 1; nz = 0; }
                         obj.Append("vn ").Append(Num(nx)).Append(' ').Append(Num(ny)).Append(' ').Append(Num(nz)).Append("\r\n");
