@@ -16,6 +16,8 @@ using System.IO;
 
 using System.Linq;
 
+using System.Text;
+
 using System.Threading;
 
 using System.Windows;
@@ -66,6 +68,15 @@ public sealed class DqixModelBrowser : Forms.UserControl
     readonly Forms.CheckBox lightingToggle = new Forms.CheckBox();
     readonly Forms.CheckBox wireframeToggle = new Forms.CheckBox();
     readonly Forms.CheckBox skeletonToggle = new Forms.CheckBox();
+    readonly Forms.CheckBox texturesToggle = new Forms.CheckBox();
+    readonly Forms.CheckBox boundsToggle = new Forms.CheckBox();
+    readonly Forms.ListBox partList = new Forms.ListBox();
+    readonly Forms.TextBox meshInfo = new Forms.TextBox();
+    readonly Forms.TrackBar lightAngle = new Forms.TrackBar();
+    readonly Forms.Label lightAngleLabel = new Forms.Label();
+    readonly Forms.Label stateLabel = new Forms.Label();
+    bool changingPart, settingLightAngle;
+    double lightAngleDegrees;
     // A middle-button drag, or a Shift plus left-button drag, moves the model in the view plane
     // instead of orbiting it.
     bool panning;
@@ -597,25 +608,195 @@ public sealed class DqixModelBrowser : Forms.UserControl
         set
         {
             if (skeletonToggle.Checked != value) skeletonToggle.Checked = value;
-            BuildSkeletonOverlay();
+            BuildOverlay(CurrentResult);
             Rerender();
         }
     }
 
-    void BuildSkeletonOverlay()
+    // Texture/material display toggle. Off draws flat colours only; the verified associations are
+    // unchanged and the export still uses them.
+    public bool Textures
+    {
+        get { return raster.DrawTextured; }
+        set { raster.DrawTextured = value; if (texturesToggle.Checked != value) texturesToggle.Checked = value; Rerender(); }
+    }
+    // Bounding-box overlay, drawn from the mesh's own bounds.
+    public bool ShowBounds
+    {
+        get { return boundsToggle.Checked; }
+        set { if (boundsToggle.Checked != value) boundsToggle.Checked = value; BuildOverlay(CurrentResult); Rerender(); }
+    }
+    // Light direction around the model, in degrees. 0 is the original (-1,-2,-3) direction.
+    public double LightAngle
+    {
+        get { return lightAngleDegrees; }
+        set
+        {
+            lightAngleDegrees = ((value % 360) + 360) % 360;
+            double radians = lightAngleDegrees * Math.PI / 180.0;
+            double x = -1, z = -3;
+            raster.LightDirection = new Vector3D(x * Math.Cos(radians) - z * Math.Sin(radians), -2, x * Math.Sin(radians) + z * Math.Cos(radians));
+            int rounded = (int)Math.Round(lightAngleDegrees);
+            settingLightAngle = true;
+            try { if (lightAngle.Value != rounded) lightAngle.Value = rounded; }
+            finally { settingLightAngle = false; }
+            lightAngleLabel.Text = "Light " + rounded.ToString(CultureInfo.InvariantCulture) + " deg";
+            Rerender();
+        }
+    }
+    int selectedPartIndex = -1;
+    public int SelectedPartIndex { get { return selectedPartIndex; } private set { selectedPartIndex = value; } }
+    public void SelectPart(int index)
+    {
+        if (CurrentResult == null || CurrentResult.Mesh == null || index < 0 || index >= CurrentResult.Mesh.Parts.Count)
+        {
+            SelectedPartIndex = -1;
+            raster.HighlightPart = -1;
+        }
+        else
+        {
+            SelectedPartIndex = index;
+            raster.HighlightPart = index;
+            if (partList.SelectedIndex != index) { changingPart = true; try { partList.SelectedIndex = index; } finally { changingPart = false; } }
+        }
+        if (meshInfo != null && CurrentResult != null && CurrentResult.Mesh != null)
+            meshInfo.Text = BuildInspectionText(CurrentResult, SelectedPartIndex);
+        Rerender();
+    }
+    void BuildOverlay(DqixModelResult result)
     {
         raster.OverlayLines.Clear();
-        if (!skeletonToggle.Checked || CurrentResult == null || CurrentResult.Mesh == null) return;
-        DqixModelMesh mesh = CurrentResult.Mesh;
-        if (mesh.BindPositions == null || mesh.JointParent == null) return;
-        int count = Math.Min(mesh.BindPositions.Length, mesh.JointParent.Length);
-        for (int joint = 0; joint < count; joint++)
+        raster.BoundsLines.Clear();
+        if (result == null || result.Mesh == null) return;
+        DqixModelMesh mesh = result.Mesh;
+        if (skeletonToggle.Checked && mesh.BindPositions != null && mesh.JointParent != null)
         {
-            int parent = mesh.JointParent[joint];
-            if (parent < 0 || parent >= count || parent == joint) continue;
-            if (mesh.BindPositions[joint] == null || mesh.BindPositions[parent] == null) continue;
-            raster.OverlayLines.Add(new Point3D[] { mesh.BindPositions[parent], mesh.BindPositions[joint] });
+            int count = Math.Min(mesh.BindPositions.Length, mesh.JointParent.Length);
+            for (int joint = 0; joint < count; joint++)
+            {
+                int parent = mesh.JointParent[joint];
+                if (parent < 0 || parent >= count || parent == joint) continue;
+                if (mesh.BindPositions[joint] == null || mesh.BindPositions[parent] == null) continue;
+                raster.OverlayLines.Add(new Point3D[] { mesh.BindPositions[parent], mesh.BindPositions[joint] });
+            }
         }
+        if (boundsToggle.Checked)
+        {
+            Rect3D b = mesh.Bounds;
+            if (!b.IsEmpty && b.SizeX > 0 && b.SizeY > 0 && b.SizeZ > 0)
+            {
+                Point3D[] corners = new Point3D[8];
+                for (int i = 0; i < 8; i++)
+                    corners[i] = new Point3D(b.X + ((i & 1) != 0 ? b.SizeX : 0), b.Y + ((i & 2) != 0 ? b.SizeY : 0), b.Z + ((i & 4) != 0 ? b.SizeZ : 0));
+                int[,] edges = new int[,] { {0,1},{2,3},{4,5},{6,7},{0,2},{1,3},{4,6},{5,7},{0,4},{1,5},{2,6},{3,7} };
+                for (int e = 0; e < edges.GetLength(0); e++)
+                    raster.BoundsLines.Add(new Point3D[] { corners[edges[e, 0]], corners[edges[e, 1]] });
+            }
+        }
+    }
+    static string BoundsReportFor(DqixModelResult result)
+    {
+        if (result == null || result.Mesh == null) return "No model loaded.";
+        Rect3D b = result.Mesh.Bounds;
+        if (b.IsEmpty) return "Bounds: empty (no vertices).";
+        return "Bounds min (" + b.X.ToString("0.###", CultureInfo.InvariantCulture) + ", " + b.Y.ToString("0.###", CultureInfo.InvariantCulture) + ", " + b.Z.ToString("0.###", CultureInfo.InvariantCulture)
+            + ") max (" + (b.X + b.SizeX).ToString("0.###", CultureInfo.InvariantCulture) + ", " + (b.Y + b.SizeY).ToString("0.###", CultureInfo.InvariantCulture) + ", " + (b.Z + b.SizeZ).ToString("0.###", CultureInfo.InvariantCulture)
+            + ") size " + b.SizeX.ToString("0.###", CultureInfo.InvariantCulture) + " x " + b.SizeY.ToString("0.###", CultureInfo.InvariantCulture) + " x " + b.SizeZ.ToString("0.###", CultureInfo.InvariantCulture) + " units";
+    }
+    public string BoundsReport() { return BoundsReportFor(CurrentResult); }
+    static string MeshReportFor(DqixModelResult result)
+    {
+        if (result == null || result.Mesh == null) return "No model loaded.";
+        DqixModelMesh mesh = result.Mesh;
+        StringBuilder text = new StringBuilder();
+        text.AppendLine("Model: " + (mesh.ModelName ?? "(unnamed)"));
+        text.AppendLine("Parts: " + mesh.Parts.Count + " | Triangles: " + mesh.Triangles + " | Vertices: " + mesh.Vertices + " | Joints: " + mesh.Joints);
+        text.AppendLine(BoundsReportFor(result));
+        for (int i = 0; i < mesh.Parts.Count; i++)
+        {
+            DqixModelPart part = mesh.Parts[i];
+            text.AppendLine("Part " + i + ": material " + (part.MaterialName ?? "(none)") + " index " + part.MaterialIndex
+                + " | " + (part.Indices.Count / 3) + " tri | " + (part.HasTextureCoordinates ? "UV" : "no UV")
+                + " | " + (part.HasFlatColor ? "flat RGB " + part.FlatR + "," + part.FlatG + "," + part.FlatB : "no flat colour")
+                + " | " + (part.HasAlpha ? "alpha" : "opaque") + (part.DoubleSided ? " | double-sided" : ""));
+        }
+        return text.ToString();
+    }
+    public string MeshReport() { return MeshReportFor(CurrentResult); }
+    static string MaterialReportFor(DqixModelResult result)
+    {
+        if (result == null || result.Mesh == null) return "No model loaded.";
+        DqixModelMesh mesh = result.Mesh;
+        StringBuilder text = new StringBuilder();
+        text.AppendLine("Materials: " + mesh.MaterialNames.Count + " declared; " + mesh.Parts.Count + " part(s)");
+        for (int i = 0; i < mesh.Parts.Count; i++)
+        {
+            DqixModelPart part = mesh.Parts[i];
+            text.AppendLine("Part " + i + " material " + (part.MaterialName ?? "(none)") + " (#" + part.MaterialIndex + ")");
+            text.AppendLine("  disposition: " + (part.Disposition ?? "(none)") + " | reason: " + (part.Reason ?? "(none)"));
+            if (part.TexturePath != null)
+            {
+                text.AppendLine("  texture: " + Path.GetFileName(part.TexturePath));
+                text.AppendLine("  texture SHA-256: " + (part.TextureSHA256 ?? "(none)"));
+                text.AppendLine("  texture path: " + part.TexturePath);
+                try
+                {
+                    if (File.Exists(part.TexturePath))
+                    {
+                        using (Bitmap image = new Bitmap(part.TexturePath))
+                            text.AppendLine("  texture size: " + image.Width + " x " + image.Height + " px");
+                    }
+                }
+                catch (Exception error) { text.AppendLine("  texture size unavailable: " + error.Message); }
+            }
+            else text.AppendLine("  texture: none");
+            if (part.PatternTexture != null) text.AppendLine("  pattern texture: " + part.PatternTexture);
+            if (part.AssetId != null) text.AppendLine("  asset id: " + part.AssetId);
+        }
+        return text.ToString();
+    }
+    public string MaterialReport() { return MaterialReportFor(CurrentResult); }
+    static string SelectedPartReportFor(DqixModelResult result, int index)
+    {
+        if (result == null || result.Mesh == null) return "No model loaded.";
+        if (index < 0 || index >= result.Mesh.Parts.Count) return "No part selected.";
+        DqixModelPart part = result.Mesh.Parts[index];
+        return "Part " + index + " material " + (part.MaterialName ?? "(none)") + " (#" + part.MaterialIndex + ")"
+            + " | " + (part.Indices.Count / 3) + " tri | " + (part.HasTextureCoordinates ? "UV" : "no UV")
+            + " | " + (part.Disposition ?? "(none)")
+            + (part.TexturePath == null ? " | no texture" : " | texture " + Path.GetFileName(part.TexturePath) + " SHA-256 " + (part.TextureSHA256 ?? "(none)"));
+    }
+    public string SelectedPartReport() { return SelectedPartReportFor(CurrentResult, SelectedPartIndex); }
+    static string BuildInspectionText(DqixModelResult result, int selected)
+    {
+        StringBuilder text = new StringBuilder();
+        text.Append(MeshReportFor(result));
+        text.AppendLine();
+        text.Append(MaterialReportFor(result));
+        if (selected >= 0) { text.AppendLine(); text.AppendLine("Selected: " + SelectedPartReportFor(result, selected)); }
+        return text.ToString();
+    }
+    void PopulateInspection(DqixModelResult result)
+    {
+        changingPart = true;
+        try
+        {
+            partList.BeginUpdate();
+            partList.Items.Clear();
+            if (result != null && result.Mesh != null)
+                for (int i = 0; i < result.Mesh.Parts.Count; i++)
+                {
+                    DqixModelPart part = result.Mesh.Parts[i];
+                    partList.Items.Add("Part " + i + " - " + (part.MaterialName ?? "(none)") + " - " + (part.Indices.Count / 3) + " tri");
+                }
+            partList.EndUpdate();
+            SelectedPartIndex = partList.Items.Count > 0 ? 0 : -1;
+            raster.HighlightPart = SelectedPartIndex;
+            if (partList.Items.Count > 0) partList.SelectedIndex = 0;
+        }
+        finally { changingPart = false; }
+        BuildOverlay(result);
+        meshInfo.Text = result == null || result.Mesh == null ? "No model loaded." : BuildInspectionText(result, SelectedPartIndex);
     }
 
     // Moves the camera centre in the view plane. dx and dy are pixels of drag.
@@ -646,12 +827,21 @@ public sealed class DqixModelBrowser : Forms.UserControl
         return "orbit=drag pan=middle-or-shift-drag zoom=wheel-and-buttons" +
             " fit=" + (Controls.Find("FitModel", true).Length > 0) +
             " reset=" + (Controls.Find("ResetModel", true).Length > 0) +
-            " lighting=" + Lighting + " wireframe=" + Wireframe + " skeleton=" + Skeleton;
+            " lighting=" + Lighting + " wireframe=" + Wireframe + " skeleton=" + Skeleton +
+            " textures=" + Textures + " bounds=" + ShowBounds + " light-angle=" + ((int)Math.Round(LightAngle)).ToString(CultureInfo.InvariantCulture) +
+            " mesh-selection=" + (Controls.Find("ModelParts", true).Length > 0) +
+            " hierarchy=" + (Controls.Find("ModelInspectionText", true).Length > 0) +
+            " material-inspection=" + (Controls.Find("ModelInspectionText", true).Length > 0) +
+            " bounds-info=" + (BoundsReport().Length > 0) +
+            " loading-state=" + (Controls.Find("ModelState", true).Length > 0) +
+            " error-state=" + (Controls.Find("ModelState", true).Length > 0);
     }
 
     public static readonly string[] RequiredControls = new string[]
     {
-        "orbit", "pan", "zoom", "fit", "reset", "lighting", "wireframe", "skeleton"
+        "orbit", "pan", "zoom", "fit", "reset", "lighting", "wireframe", "skeleton",
+        "textures", "bounds", "light-angle", "mesh-selection", "hierarchy", "material-inspection",
+        "bounds-info", "loading-state", "error-state"
     };
 
     public static System.Collections.Generic.List<string> MissingControls(string report)
@@ -690,8 +880,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         // The controls live in a scrollable lower panel. The stage above them takes every pixel
         // that is left, so the viewport grows with the window instead of collapsing to a strip.
-        var layout = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Top, AutoSize = true, ColumnCount = 1, RowCount = 5 };
+        var layout = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Top, AutoSize = true, ColumnCount = 1, RowCount = 6 };
         layout.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
+        layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
         layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
         layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
         layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
@@ -935,6 +1126,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
         canvas.Dock = Forms.DockStyle.Fill; canvas.BackColor = System.Drawing.Color.FromArgb(28, 32, 42);
         var stage = new Forms.Panel { Dock = Forms.DockStyle.Fill, Name = "ModelStage", AutoScroll = false, BackColor = System.Drawing.Color.FromArgb(28, 32, 42) };
         stage.Controls.Add(canvas);
+        stateLabel.Dock = Forms.DockStyle.Fill; stateLabel.Name = "ModelState"; stateLabel.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
+        stateLabel.BackColor = System.Drawing.Color.FromArgb(28, 32, 42); stateLabel.ForeColor = System.Drawing.Color.White;
+        stateLabel.Font = new System.Drawing.Font("Segoe UI", 11f); stateLabel.Visible = false;
+        stage.Controls.Add(stateLabel);
 
         var tools = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, WrapContents = true };
 
@@ -963,6 +1158,14 @@ public sealed class DqixModelBrowser : Forms.UserControl
         AddViewToggle(tools, wireframeToggle, "Wireframe", "ModelWireframe", delegate { Wireframe = wireframeToggle.Checked; });
 
         AddViewToggle(tools, skeletonToggle, "Skeleton", "ModelSkeleton", delegate { Skeleton = skeletonToggle.Checked; });
+        texturesToggle.Checked = raster.DrawTextured;
+        AddViewToggle(tools, texturesToggle, "Textures", "ModelTextures", delegate { Textures = texturesToggle.Checked; });
+        boundsToggle.Checked = false;
+        AddViewToggle(tools, boundsToggle, "Bounds", "ModelBounds", delegate { ShowBounds = boundsToggle.Checked; });
+        lightAngleLabel.Text = "Light 0 deg"; lightAngleLabel.Name = "ModelLightAngleLabel"; lightAngleLabel.AutoSize = true; lightAngleLabel.Margin = new Forms.Padding(6, 8, 2, 3);
+        lightAngle.Minimum = 0; lightAngle.Maximum = 360; lightAngle.TickFrequency = 45; lightAngle.Value = 0; lightAngle.Width = 120; lightAngle.Name = "ModelLightAngle"; lightAngle.AccessibleName = "Light angle";
+        lightAngle.ValueChanged += delegate { if (changing || settingLightAngle) return; LightAngle = lightAngle.Value; };
+        tools.Controls.Add(lightAngleLabel); tools.Controls.Add(lightAngle);
 
         tools.Controls.Add(Button("Rotate left", "RotateModel", delegate { Orbit(-0.3, 0); }));
 
@@ -996,6 +1199,16 @@ public sealed class DqixModelBrowser : Forms.UserControl
         status.Margin = new Forms.Padding(6, 4, 6, 4); SetStatus("Indexing is on demand. Derived 3D previews are never native picks or replacement/export assets.");
 
         layout.Controls.Add(tools, 0, 2); layout.Controls.Add(status, 0, 3);
+        var meshPanel = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1, Name = "ModelInspection", Height = 150 };
+        meshPanel.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Absolute, 260));
+        meshPanel.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
+        meshPanel.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Absolute, 150));
+        partList.Dock = Forms.DockStyle.Fill; partList.Name = "ModelParts"; partList.IntegralHeight = false; partList.AccessibleName = "Mesh parts";
+        partList.SelectedIndexChanged += delegate { if (changingPart || disposed) return; SelectPart(partList.SelectedIndex); };
+        meshInfo.Dock = Forms.DockStyle.Fill; meshInfo.Multiline = true; meshInfo.ReadOnly = true; meshInfo.ScrollBars = Forms.ScrollBars.Both; meshInfo.WordWrap = false;
+        meshInfo.Name = "ModelInspectionText"; meshInfo.Font = new Font(System.Drawing.FontFamily.GenericMonospace, 8); meshInfo.Text = "No model loaded.";
+        meshPanel.Controls.Add(partList, 0, 0); meshPanel.Controls.Add(meshInfo, 1, 0);
+        layout.Controls.Add(meshPanel, 0, 4);
 
         provenance.Multiline = true; provenance.ReadOnly = true; provenance.ScrollBars = Forms.ScrollBars.Both; provenance.WordWrap = false;
 
@@ -1007,7 +1220,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         details.Controls.Add(provenance); details.Controls.Add(detailTools);
 
-        layout.Controls.Add(details, 0, 4);
+        layout.Controls.Add(details, 0, 5);
 
         var controls = new Forms.Panel { Dock = Forms.DockStyle.Fill, Name = "ModelControls", AutoScroll = true };
         controls.Controls.Add(layout);
@@ -1140,6 +1353,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
 
         CurrentResult = null; CurrentContext = null; provenance.Clear();
+        if (partList != null) { changingPart = true; try { partList.Items.Clear(); } finally { changingPart = false; } }
+        if (meshInfo != null) meshInfo.Text = "No model loaded.";
+        if (stateLabel != null) stateLabel.Visible = false;
+        raster.OverlayLines.Clear(); raster.BoundsLines.Clear(); raster.HighlightPart = -1; SelectedPartIndex = -1;
 
         if (viewport != null) viewport.Children.Clear();
 
@@ -2201,6 +2418,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         lastTextureError = null;
 
         SetStatus("Loading - checking one model file and its original textures...");
+        if (stateLabel != null) { stateLabel.Text = "Loading model..."; stateLabel.Visible = true; stateLabel.BringToFront(); }
 
         Interlocked.Increment(ref activeWorkers);
 
@@ -2250,7 +2468,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                     }
 
-                    catch (Exception error) { ClearScene(); LastError = error.Message; SetStatus("Preview unavailable: " + error.Message); selected.LastDisposition = "Unavailable renderer"; }
+                    catch (Exception error) { ClearScene(); LastError = error.Message; SetStatus("Preview unavailable: " + error.Message); if (stateLabel != null) { stateLabel.Text = "Preview unavailable: " + error.Message; stateLabel.Visible = true; stateLabel.BringToFront(); } selected.LastDisposition = "Unavailable renderer"; }
 
                     IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true;
                     { Action loadedHandler = ModelLoaded; if (loadedHandler != null) loadedHandler(); }
@@ -2259,7 +2477,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             }
 
-            catch (OperationCanceledException) { Ui(request, delegate { IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true; SetStatus("Model preview cancelled."); }); }
+            catch (OperationCanceledException) { Ui(request, delegate { IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true; if (stateLabel != null) stateLabel.Visible = false; SetStatus("Model preview cancelled."); }); }
 
             catch (Exception error)
 
@@ -2270,6 +2488,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 {
 
                     ClearScene(); selected.LastDisposition = "Unavailable: " + error.Message; LastError = error.Message;
+                    if (stateLabel != null) { stateLabel.Text = "Preview unavailable: " + error.Message; stateLabel.Visible = true; stateLabel.BringToFront(); }
 
                     SetStatus("Preview unavailable — " + error.Message);
 
@@ -2646,6 +2865,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
         radius = Math.Max(0.01, new Vector3D(bounds.SizeX, bounds.SizeY, bounds.SizeZ).Length / 2);
 
         LastRenderedTriangles = result.Mesh.Triangles;
+        PopulateInspection(result);
+        if (stateLabel != null) stateLabel.Visible = false;
 
         if (legacyWpf) { PresentLegacy(result); return; }
 

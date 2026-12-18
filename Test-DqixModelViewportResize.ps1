@@ -34,7 +34,23 @@ using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 public static class DqixViewportProbe {
+    public static string Hash(Bitmap bitmap) {
+        using (SHA256 sha = SHA256.Create()) {
+            Rectangle rect = new Rectangle(0, 0, bitmap.Width, bitmap.Height);
+            BitmapData data = bitmap.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try {
+                byte[] row = new byte[data.Stride];
+                for (int y = 0; y < bitmap.Height; y++) {
+                    Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), row, 0, data.Stride);
+                    sha.TransformBlock(row, 0, data.Stride, null, 0);
+                }
+            } finally { bitmap.UnlockBits(data); }
+            sha.TransformFinalBlock(new byte[0], 0, 0);
+            return BitConverter.ToString(sha.Hash).Replace("-", "");
+        }
+    }
     public static int[] Bounds(Bitmap bitmap, int backgroundArgb) {
         Rectangle rect = new Rectangle(0, 0, bitmap.Width, bitmap.Height);
         BitmapData data = bitmap.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
@@ -74,7 +90,15 @@ try {
     $form=[Windows.Forms.Form]::new();$form.Width=920;$form.Height=560;$form.Controls.Add($browser);$form.Show();Pump
 
     # Synthetic 12-triangle cube: no model parser, ROM or prepared asset is involved.
-    $part=[DqixModelPart]::new();$part.MaterialIndex=0;$part.HasFlatColor=$true;$part.FlatR=240;$part.FlatG=120;$part.FlatB=40
+    $texPath=Join-Path $run 'synthetic-texture.png'
+    $tex=[Drawing.Bitmap]::new(2,2)
+    try {
+        $tex.SetPixel(0,0,[Drawing.Color]::FromArgb(255,0,0));$tex.SetPixel(1,0,[Drawing.Color]::FromArgb(0,255,0))
+        $tex.SetPixel(0,1,[Drawing.Color]::FromArgb(0,0,255));$tex.SetPixel(1,1,[Drawing.Color]::FromArgb(255,255,0))
+        $tex.Save($texPath,[Drawing.Imaging.ImageFormat]::Png)
+    } finally { $tex.Dispose() }
+    $part=[DqixModelPart]::new();$part.MaterialIndex=0;$part.MaterialName='synthetic';$part.HasFlatColor=$true;$part.FlatR=240;$part.FlatG=120;$part.FlatB=40
+    $part.Disposition='synthetic-texture';$part.Reason='Synthetic test texture.'
     $points=@(
         [Windows.Media.Media3D.Point3D]::new(-1,-1,-1),[Windows.Media.Media3D.Point3D]::new(1,-1,-1),
         [Windows.Media.Media3D.Point3D]::new(1,1,-1),[Windows.Media.Media3D.Point3D]::new(-1,1,-1),
@@ -82,6 +106,8 @@ try {
         [Windows.Media.Media3D.Point3D]::new(1,1,1),[Windows.Media.Media3D.Point3D]::new(-1,1,1))
     foreach($point in $points){$part.Positions.Add($point)}
     foreach($index in @(0,1,2,0,2,3,4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7)){$part.Indices.Add($index)}
+    foreach($uv in @(@(0,0),@(1,0),@(1,1),@(0,1),@(0,0),@(1,0),@(1,1),@(0,1))){$part.UV.Add([Windows.Point]::new($uv[0],$uv[1]))}
+    $part.TexturePath=$texPath;$part.TextureSHA256=(Get-FileHash -LiteralPath $texPath -Algorithm SHA256).Hash.ToLowerInvariant()
     $mesh=[DqixModelMesh]::new();$mesh.ModelName='synthetic-cube';$mesh.Parts.Add($part);$mesh.Bounds=[Windows.Media.Media3D.Rect3D]::new(-1,-1,-1,2,2,2)
     $result=[DqixModelResult]::new();$result.Mesh=$mesh;$result.ContextId='synthetic:viewport';$result.CacheKey='synthetic:viewport'
     $browser.GetType().GetProperty('CurrentResult',[Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($browser,$result)
@@ -181,6 +207,40 @@ try {
     Assert 'Repeated resize keeps the image at the final viewport size' ($surface.Image.Width -eq 420 -and $surface.Image.Height -eq 500)
     Assert 'Repeated resize does not leak GDI objects' (($gdiAfter - $gdiBefore) -le 6)
     Assert 'Repeated resize preserves the selected model' ([object]::ReferenceEquals($browser.CurrentResult,$result) -and $browser.SceneTriangleCount -eq 12)
+
+    # Model viewer inspection: control report, textures, bounds, light angle, part selection.
+    $report=$browser.ControlReport()
+    Assert 'Model control report lists every required control' (@([DqixModelBrowser]::MissingControls($report)).Count -eq 0)
+    Assert 'Model inspection reports mesh, material and bounds' ($browser.MeshReport().Contains('Part 0') -and $browser.MaterialReport().Contains('synthetic-texture.png') -and $browser.BoundsReport().Contains('size 2 x 2 x 2'))
+    Assert 'Model state label exists and is hidden after a successful present' ($browser.Controls.Find('ModelState',$true).Length -eq 1 -and -not $browser.Controls.Find('ModelState',$true)[0].Visible)
+    $browser.SelectPart(0)
+    Assert 'Selecting a part highlights it and reports its material' ($browser.SelectedPartIndex -eq 0 -and $browser.SelectedPartReport().Contains('Part 0') -and $browser.SelectedPartReport().Contains('synthetic-texture.png'))
+    $texturedHash=[DqixViewportProbe]::Hash($surface.Image)
+    $browser.Textures=$false; Pump
+    $flatHash=[DqixViewportProbe]::Hash($surface.Image)
+    $browser.Textures=$true; Pump
+    Assert 'Texture toggle changes the rendered frame and restores it' ($texturedHash -ne $flatHash -and [DqixViewportProbe]::Hash($surface.Image) -eq $texturedHash)
+    $browser.ShowBounds=$true; Pump
+    $boundsHash=[DqixViewportProbe]::Hash($surface.Image)
+    $raster=Field $browser 'raster'
+    Assert 'Bounds toggle draws the twelve bounding-box edges' ($raster.BoundsLines.Count -eq 12 -and $boundsHash -ne $texturedHash)
+    $browser.ShowBounds=$false; Pump
+    $browser.Lighting=$true; $browser.LightAngle=0; Pump
+    $light0=[DqixViewportProbe]::Hash($surface.Image)
+    $browser.LightAngle=90; Pump
+    Assert 'Light angle changes the light direction and the lit frame' ($browser.LightAngle -eq 90 -and [DqixViewportProbe]::Hash($surface.Image) -ne $light0)
+    $browser.Lighting=$false; $browser.LightAngle=0; Pump
+    $second=[DqixModelPart]::new();$second.MaterialIndex=1;$second.MaterialName='second';$second.HasFlatColor=$true;$second.FlatR=40;$second.FlatG=200;$second.FlatB=240
+    foreach($p in @([Windows.Media.Media3D.Point3D]::new(0.5,-0.5,0.5),[Windows.Media.Media3D.Point3D]::new(1.5,-0.5,0.5),[Windows.Media.Media3D.Point3D]::new(1,0.5,0.5))){$second.Positions.Add($p)}
+    foreach($i in @(0,1,2)){$second.Indices.Add($i)}
+    $mesh.Parts.Add($second)
+    InvokePrivate $browser 'Present' @($result)|Out-Null
+    Pump
+    $partList=Field $browser 'partList'
+    Assert 'Mesh selection lists both parts' ($partList.Items.Count -eq 2 -and $browser.SelectedPartIndex -eq 0)
+    $selected0=[DqixViewportProbe]::Hash($surface.Image)
+    $browser.SelectPart(1); Pump
+    Assert 'Selecting the second part changes the highlight and report' ($browser.SelectedPartIndex -eq 1 -and $browser.SelectedPartReport().Contains('second') -and [DqixViewportProbe]::Hash($surface.Image) -ne $selected0)
 
     # Scene-thumbnail cache path budget. The owner prepared-workspace layout produced a
     # 143-char cache root, a 229-char PNG and a 266-char old-style temporary name.
