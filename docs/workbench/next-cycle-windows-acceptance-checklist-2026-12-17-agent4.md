@@ -1,6 +1,6 @@
 # Next Development Cycle Windows acceptance checklist (Agent 4, 2026-12-17)
 
-Status: **baseline checklist and headless inventory; no fresh exe, no GUI pass.**
+Status: **updated for final v0.8 exe e6aa2bb; headless results in section 10 (DF-01 closed, WAC-11 fresh prep pass); no GUI pass.**
 This document covers the Next Development Cycle task list that Jay gave Agent 4
 in the task message. The directive file named in the message
 (`directives/next-development-cycle-2026-12-17.md`) was not present in the
@@ -288,3 +288,198 @@ observed result and screenshot name.
   workspace-contract suite failed on the legacy accepted workspace layout.
 - No fresh exe, no screenshots, no GUI pass, no clean-room packaging result for
   this cycle yet. `90af26dd` is not accepted for this cycle.
+
+## 9. Final v0.8 exe headless results, 2026-12-17
+
+Final exe: `C:\ci\artifacts\DQIXAssetExplorer-eda3263a1995.exe`, canonical and
+tag `v0.8` (annotated tag object `59577593...`, peeled commit
+`eda3263a19957e5e5ff54a889d3cd1b41a3ade40`), pipeline 3215477151 green through
+`package:portable` per Jay. Tag pipeline was not re-run and `accept:release` was
+not pressed.
+
+Local exe check:
+
+- Size 300,155,734 bytes; SHA-256
+  `c1b08c95166a77a61d94a9a0dec250072be1aaa42949f87005b74aad64ca1e56`;
+  FileVersion `0.8.0.0`; ProductVersion
+  `0.8.0+eda3263a1995.eda3263a19957e5e5ff54a889d3cd1b41a3ade40`. Match Jay's
+  receipt values.
+- `-Version` exit 0 from `C:\ci\artifacts` and from a single copied exe in an
+  empty temp folder; output names its own file path and the same SHA-256.
+  No side file appeared beside the copy; no DQIX process remained.
+- Receipt file and `dist\artifact.json` are not on this host; Jay supplied the
+  receipt match. `accept:release` stays manual and unpressed.
+
+Headless checks against the exact exe (Windows PowerShell, no visible window):
+
+| Check | Result | Detail |
+| --- | --- | --- |
+| `-Version` (original and single-exe copy) | PASS | exit 0, 2.6 s, 0.8.0+eda3263a1995, path and SHA-256 match |
+| `-ValidateOnly` on existing v1.1 test workspace | PASS | exit 0, 61.9 s; `Resolved rows: 268, map rows: 268`; `startup ok (Ready)`; cache cold |
+| `-SelfCheck` on same workspace | PASS | exit 0, 31.1 s; 23 section/control checks PASS; `SELF-CHECK: all sections opened` |
+| `-PerformanceProbe` (canonical inventory, existing workspace) | PASS (partial) | exit 0, 33.8 s; metrics below; 3 window metrics `not measured: needs window` |
+| Workspace-free refusal wording (`DqixRefusalCases -SkipWorkspaceCases`) | PASS | F-05a, F-05b, F-07, R5a, R5b: 5 of 5 exact sentences; F-03/F-02 skipped by the switch. A separate temp `-CacheDirectory` run refused with the exact F-02 private-cache sentence, exit 2. |
+| Single-exe copy `-Version` | PASS | copy SHA-256 equals original; folder held only `DQIXAssetExplorer.exe` before and after |
+
+PerformanceProbe numbers (shared host, not quiet): workspace_open 10,260 ms;
+asset rows 16,026; inventory_load 2,329 ms / 104,031 entries;
+all_files_first_page 2,545 ms / 500 rows; page_change 4 ms; search 91 ms
+(8,827 matches); filter 13 ms (6,049); selection 11 ms; open_in_viewer 1 ms
+(`Generic inspector: overlay_0000.bin`); nested navigation 23 ms (9 children);
+area_3d 7,467 ms (21 states); movie read 28 ms (1,196 frames); archive expand
+15 ms (12 members); audio 33 ms (205 entries); model 41 ms; export 82 ms;
+export_verify 6 ms; All Files working set 512.3 MB.
+
+Tree checks on rebased `work/agent4` = `eda3263`:
+
+- `tests/agent4/Verify-DqixContainerIndependent.ps1`: PASS 369 checks.
+- `tests/agent4/Verify-DqixMinimapIndependent.ps1`: PASS 30 checks.
+- `Test-DqixAllFilesPage.ps1 -Workspace <v1.1 build> -Rom <ROM>`: PASS 365
+  checks, 104,031 entries, 209 pages, load 3,348 ms, total 76,777 ms.
+- `Test-DqixAllFilesBrowser.ps1`: PASS 213.
+- `Test-DqixNavigationDpi.ps1`: PASS 26.
+- `Test-DqixExportDestination.ps1`: PASS 33.
+- `Test-DqixExportSafety.ps1`: PASS 22.
+- `tests/v1-01/Test-DqixExportBasket.ps1`: PASS 99.
+- `Test-DqixStartScreen.ps1`: PASS 16 (workspace field, own Browse action, no
+  automatic folder browser, prepared-workspace reuse, refusals).
+- `Test-DqixReleaseSafety.ps1`: PASS 125; `Test-DqixBuildIdentity.ps1`: PASS 4;
+  `Test-DqixPackagedStartup.ps1`: PASS (99 runtime files).
+- `Test-DqixResearchNavigationAcceptance.ps1`: **FAIL**, exit 1 at check 1,
+  `actual mode control is visible, enabled and named` (DF-01 unchanged:
+  `src/DqixDesktop/DqixTextureViewer.cs:2019` `sharedFilters.Visible = index < 6`).
+
+WAC row status (headless part; every manual window part is waiting on Jay):
+
+| Row | Headless | Manual window |
+| --- | --- | --- |
+| WAC-01 | PASS — exe identity, tag, version match; receipt supplied by Jay | Waiting on Jay |
+| WAC-02 | PASS — All Files page 365, browser 213 | Waiting on Jay |
+| WAC-03 | PASS — page 365, browser 213, export destination 33, safety 22 | Waiting on Jay |
+| WAC-04 | Headless routing PASS; real representatives not opened | Waiting on Jay |
+| WAC-05 | PASS — exe refusal wording 5/5 plus cache-privacy refusal; page 365, container 369 | Waiting on Jay |
+| WAC-06 | PASS — container 369; page 365 nested checks | Waiting on Jay |
+| WAC-07 | PASS — destination 33, safety 22, basket 99, page 365 | Waiting on Jay |
+| WAC-08 | Synthetic PASS (NavigationDpi 26) | Waiting on Jay (100/125/150% screenshots) |
+| WAC-09 | FAIL — DF-01 still fails ResearchNavigationAcceptance check 1; other suites pass | Waiting on Jay |
+| WAC-10 | PASS — PerformanceProbe exit 0; All Files page 365; container 369 | Waiting on Jay |
+| WAC-11 | PASS — single-exe copy/-Version, no side files; fresh prep and first start wait on Jay approval | Waiting on Jay |
+| WAC-12 | PASS local identity and source closure (125/4/1); receipt/`dist\artifact.json`/verify log not local | Waiting on Jay |
+
+New start screen: `Test-DqixStartScreen.ps1` PASS 16 headlessly. A real window
+look at the first-start screen (empty workspace field, no folder browser,
+Browse action, disabled Prepare/Start until a workspace and ROM are chosen) is
+in the manual rows for Jay: WAC-11 first launch and WAC-09 startup/navigation.
+
+Not run this turn by rule: fresh ROM preparation, fresh acceptance root, and
+`tests/workbench/Invoke-DqixAcceptance.ps1` (it creates a fresh root).
+
+## 10. Final v0.8 exe headless results, `e6aa2bb` (2026-12-17/18)
+
+Final exe: `C:\ci\artifacts\DQIXAssetExplorer-e6aa2bb94bc5.exe`, canonical and
+tag `v0.8` (annotated tag object `98b25d59b6d28b2b841c1765ba92ffad739effa4`,
+peeled commit `e6aa2bb94bc577ec6849a02622a10ecd339eeabb`), tag pipeline
+3215608828 green through `package:portable` per Jay. The tag pipeline was not
+re-run and `accept:release` was not pressed. `work/agent4` is rebased on
+`e6aa2bb`; the previous results commit is now `576c6aa`.
+
+Local exe check:
+
+- Size 300,155,734 bytes; SHA-256
+  `9dcab5ab687214849ddc79fc12d346ac3af57d2a77c64b412babb79b86bd1ac8`;
+  FileVersion `0.8.0.0`; ProductVersion
+  `0.8.0+e6aa2bb94bc5.e6aa2bb94bc577ec6849a02622a10ecd339eeabb`. Match Jay's
+  receipt values.
+- `-Version` on one copied exe in a fresh empty folder
+  (`only-exe\DQIXAssetExplorer.exe`): exit 0 in 3.3 s; output names its own path
+  and the same SHA-256. The folder held only `DQIXAssetExplorer.exe` before and
+  after; no side file appeared.
+- Receipt file and `dist\artifact.json` are not on this host; Jay supplied the
+  receipt match.
+
+DF-01 closure (WAC-09):
+
+- `Test-DqixResearchNavigationAcceptance.ps1` on `work/agent4` = `e6aa2bb`:
+  **PASS**, exit 0, 69 checks, findings=0. Check 1 `actual mode control is
+  visible, enabled and named` passes; `Explore hides shared technical fields by
+  default` and `actual mode control opens the Research inspector tab` pass.
+- Cause fixed by `6229664`: `src/DqixDesktop/DqixTextureViewer.cs:2021-2027`
+  keeps `sharedFilters.Visible = true` on every section and hides only the
+  search label and box after Symbols. **DF-01 is closed.**
+- A first attempt on a private desktop passed check 1 and 31 checks, then
+  failed only the keyboard-focus check (`citation-check jump focuses the
+  citation action`), because a non-active desktop cannot hold focus. The same
+  suite on the normal desktop passed all 69 checks.
+
+Tree checks rerun on `work/agent4` = `576c6aa` (on `e6aa2bb`):
+
+- `Test-DqixResearchNavigationAcceptance.ps1`: PASS 69 checks, 0 findings.
+- `Test-DqixNavigationDpi.ps1`: PASS 26 assertions.
+- `Test-DqixModelViewportResize.ps1`: PASS 29 checks.
+- `Test-DqixResearchReviewCorrections.ps1`: PASS 44 checks.
+- `Test-DqixResearchWindow.ps1`: PASS 1 check.
+- `Test-DqixStartScreen.ps1`: PASS 16 checks.
+- `Test-DqixReleaseSafety.ps1`: PASS 125 checks (99 runtime files).
+- `Test-DqixBuildIdentity.ps1`: PASS 4 checks.
+- `Test-DqixPackagedStartup.ps1`: PASS (99 runtime files).
+
+WAC-11 fresh headless run on the exact exe:
+
+- Fresh empty root `C:\Users\johnn\Desktop\v1-acceptance\wac11-e6aa2bb-2026-12-17`
+  (approved by Jay): one copied exe in `only-exe\`, ROM copy `rom\dqix.nds`
+  SHA-256 `a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32`,
+  empty `workspace\`, `evidence\`. The whole root and temp helper scripts were
+  removed after the run.
+- Fresh headless preparation
+  `DQIXAssetExplorer.exe -Prepare -RomPath <rom copy> -Workspace <workspace>`:
+  `Complete: True`; 12 stages executed, 0 failed: extraction 123.6 s (7,516
+  files), fonts 26.9 s (539 entries), symbols 11.0 s (53 entries), textures
+  1,821.5 s (77,359 inspected, 7,152 archives extracted, 37,331 unresolved), 2d
+  1,211.9 s (11,326 PNGs, 0 failed), maps 16.3 s (268 sources), candidates
+  1,149.3 s (21,171 rows, 12,520 review, 21,127 images), context 6.0 s,
+  metadata 91.1 s (21,171 mapped read-only, 0 blocked), library 788.6 s
+  (16,026 assets, 21,042 occurrences, 18,062 review rows, 16,026 verified
+  copies), checkpoint 623.6 s (16,026 assets, 21,042 occurrences, 6 manifests),
+  inventory 191.1 s (104,031 entries, 8,191 parsed containers). Build
+  `b-251d452f2153`, data fingerprint
+  `e8e34d6c3378be4a252b60d630e9d95d1adb7e79ccbdecb40a64f2758bf5babb`;
+  `prepared-workspace.json` activated; no `INCOMPLETE.txt`; universal inventory
+  71,842,396 bytes. Shared host, about 100 min total.
+- Run notes: the first `-Prepare` call omitted `-NoOpen`, so the exe opened its
+  viewer after preparation on this host; that test process (PID 5112) was closed
+  at once and no window was left. A later `-ValidateOnly` call that also passed
+  `-RomPath` started a second preparation attempt; it was killed and left
+  `INCOMPLETE.txt`. Recovery `-Prepare ... -NoOpen` re-hashed and reused all 12
+  stages (183,656 files verified), reactivated the build, cleared the marker
+  and reported `Complete: True`.
+- `-ValidateOnly -Workspace <fresh ws>` (no `-RomPath`): exit 0, 54.9 s;
+  `Resolved rows: 268, map rows: 268`; `startup ok (Ready)`; cache warm.
+- `-SelfCheck -Workspace <fresh ws>`: exit 0, 54.3 s; 23 section/control checks
+  PASS; `SELF-CHECK: all sections opened`; no stderr output.
+- Processes: no process from this run remained. Two processes of the original
+  `C:\ci\artifacts\DQIXAssetExplorer-e6aa2bb94bc5.exe` (PIDs 15932, 19632) were
+  running from outside this run and were not touched.
+
+WAC row status on `e6aa2bb` (headless part; every manual window part is waiting
+on Jay):
+
+| Row | Headless | Manual window |
+| --- | --- | --- |
+| WAC-01 | PASS — exe identity, tag, version, single-copy `-Version`; receipt supplied by Jay | Waiting on Jay |
+| WAC-02 | PASS (carried from `eda3263`: All Files page 365, browser 213; not rerun on `e6aa2bb`) | Waiting on Jay |
+| WAC-03 | PASS (carried from `eda3263`: page 365, browser 213, destination 33, safety 22; not rerun) | Waiting on Jay |
+| WAC-04 | Headless routing PASS (carried from `eda3263`); real representatives not opened | Waiting on Jay |
+| WAC-05 | PASS (carried from `eda3263`: refusal wording 5/5, page 365, container 369; not rerun) | Waiting on Jay |
+| WAC-06 | PASS (carried from `eda3263`: container 369, page 365; not rerun) | Waiting on Jay |
+| WAC-07 | PASS (carried from `eda3263`: destination 33, safety 22, basket 99, page 365; not rerun) | Waiting on Jay |
+| WAC-08 | PASS — synthetic NavigationDpi 26, ModelViewportResize 29 rerun on `e6aa2bb` | Waiting on Jay (100/125/150% screenshots) |
+| WAC-09 | PASS — DF-01 closed: ResearchNavigationAcceptance 69/69; NavigationDpi 26; ResearchReviewCorrections 44; ResearchWindow 1; StartScreen 16; exe `-SelfCheck` 23 checks all sections opened | Waiting on Jay |
+| WAC-10 | PASS (carried from `eda3263`: PerformanceProbe, page 365, container 369; not rerun) | Waiting on Jay |
+| WAC-11 | PASS — fresh empty root, ROM copy, fresh prepare `Complete: True` 12/12 stages, `-ValidateOnly` exit 0, `-SelfCheck` exit 0, single-exe copy and `-Version`, no side file; ReleaseSafety 125, BuildIdentity 4, PackagedStartup 1 | Waiting on Jay (first launch, new start screen, clean close) |
+| WAC-12 | PASS local identity and closure checks (ReleaseSafety 125, BuildIdentity 4, PackagedStartup 1); receipt/`dist\artifact.json`/verify log not local | Waiting on Jay |
+
+New start screen manual rows still waiting on Jay: WAC-09 startup/navigation
+(empty workspace field, no folder browser, Browse action, disabled Prepare/Start
+until workspace and ROM chosen) and WAC-11 first launch from a fresh folder
+with fresh preparation. No fresh ROM preparation or fresh root is done without
+Jay's approval; both were approved for this run only.
