@@ -11,54 +11,14 @@ $helpers += @('DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs')
 $helpers += @('DqixPlayerAnimationSampler.cs','DqixPaletteContexts.cs','DqixAssetLinks.cs','DqixDiagnostics.cs','DqixDecompReference.cs','DqixMonsterRelationshipProvider.cs','DqixPreparationCache.cs','DqixPreparationFiles.cs','DqixAudioInventory.cs','DqixPlayerAssemblyEvidence.cs','DqixPlayerPreview.cs','DqixAssetCoverage.cs','DqixEquipmentInventoryModel.cs','DqixEquipmentInventoryJson.cs','DqixPlayerPreviewSession.cs','DqixPlayerCompatibilityReport.cs','DqixPlayerAnimationCapture.cs','DqixPlayerPreviewBrowser.cs','DqixPlayerPreviewRenderAdapter.cs','DqixPlayerPreviewMeshProvider.cs','DqixIndexedPlayerMeshProvider.cs','DqixPlayerModelContextResolver.cs','DqixExplicitMeshProvider.cs','DqixExplicitMeshManifest.cs','DqixAudioBrowser.cs','DqixResearchWindow.cs')
 $helpers += @('DqixAllFilesBrowser.cs','DqixWork.cs')
 $hashes=@{}
-foreach($name in $helpers){$hashes[$name]=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name)).Hash}
-$wpf=Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'WPF'
+$helperSha=[Security.Cryptography.SHA256]::Create()
+try{foreach($name in $helpers){$hashes[$name]=[BitConverter]::ToString($helperSha.ComputeHash([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $name)))).Replace('-','')}}finally{$helperSha.Dispose()}
 $startup=$null
 if($NativeSmoke){
     $checkpoint=Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\obg-recovery-20261013\integration-v3\checkpoint\viewer-checkpoint.json'
     $startup=& "$PSScriptRoot\Initialize-DqixViewerStartup.ps1" -CheckpointPath $checkpoint -CacheDirectory (Join-Path $PSScriptRoot 'VIEWER_USER_DATA\startup-cache') -ProgressState ([hashtable]::Synchronized(@{Phase='';Notice=''})) -CancellationToken ([Threading.CancellationToken]::None)
 }else{
-    $helperPaths=@($helpers|ForEach-Object {Join-Path $PSScriptRoot $_})
-    $refs=@('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','System.Xaml',
-        (Join-Path $wpf 'WindowsBase.dll'),(Join-Path $wpf 'PresentationCore.dll'),(Join-Path $wpf 'PresentationFramework.dll'),(Join-Path $wpf 'WindowsFormsIntegration.dll'),[Management.Automation.PSObject].Assembly.Location)
-    $cacheDirectory=$env:DQIX_COMPILE_CACHE
-    if(![String]::IsNullOrWhiteSpace($cacheDirectory)){
-        $fingerprint=(@($hashes.Keys|Sort-Object|ForEach-Object {$_+'='+$hashes[$_]}) -join "`n")
-        $sha=[Security.Cryptography.SHA256]::Create()
-        $key=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($fingerprint+"`n"+($refs -join "`n"))))).Replace('-','').ToLowerInvariant()
-        $sha.Dispose()
-        [void][IO.Directory]::CreateDirectory($cacheDirectory)
-        $dll=Join-Path $cacheDirectory ('dqix-helpers-'+$key+'.dll')
-        $cacheWaitMs=180000
-        if($env:DQIX_COMPILE_CACHE_WAIT_MS -match '^\d+$'){$cacheWaitMs=[Math]::Min(3600000,[int]$env:DQIX_COMPILE_CACHE_WAIT_MS)}
-        if(!(Test-Path -LiteralPath $dll -PathType Leaf)){
-            $mutex=New-Object Threading.Mutex($false, ('Local\DqixCompileHelpers_'+$key.Substring(0,24)))
-            $owned=$false
-            try{
-                try{$owned=$mutex.WaitOne($cacheWaitMs)}catch [Threading.AbandonedMutexException]{$owned=$true}
-                if($owned -and !(Test-Path -LiteralPath $dll -PathType Leaf)){
-                    $tempDll=Join-Path $cacheDirectory ('dqix-helpers-'+$key+'.'+$PID+'.'+[guid]::NewGuid().ToString('N')+'.tmp.dll')
-                    try{
-                        Add-Type -Path $helperPaths -ReferencedAssemblies $refs -OutputAssembly $tempDll -OutputType Library -ErrorAction Stop
-                        try{[IO.File]::Move($tempDll,$dll)}catch{if(!(Test-Path -LiteralPath $dll -PathType Leaf)){throw}}
-                    }finally{
-                        if(Test-Path -LiteralPath $tempDll){Remove-Item -LiteralPath $tempDll -Force -ErrorAction SilentlyContinue}
-                    }
-                }
-            }finally{
-                if($owned){try{$mutex.ReleaseMutex()}catch{}}
-                $mutex.Dispose()
-            }
-        }
-        if(Test-Path -LiteralPath $dll -PathType Leaf){
-            foreach($ref in $refs){ if(![IO.Path]::IsPathRooted($ref)){ Add-Type -AssemblyName $ref -ErrorAction SilentlyContinue } }
-            Add-Type -Path $dll -ErrorAction Stop
-        }else{
-            Add-Type -Path $helperPaths -ReferencedAssemblies $refs
-        }
-    }else{
-        Add-Type -Path $helperPaths -ReferencedAssemblies $refs
-    }
+    if (!('DqixModelBrowser' -as [type])) { & "$PSScriptRoot\CompileAll2.ps1" 6>$null }
 }
 $checks=[Collections.Generic.List[object]]::new()
 function Assert([string]$Name,[bool]$Condition){
@@ -1073,7 +1033,8 @@ try{
     Assert 'A map archive names its geometry block as uninterpreted but exportable' (($mapEntries | Where-Object { $_.Path -like '*.bmbl' }).Description -match 'BMBL map block: layout not interpreted')
     Assert 'A map archive reports the texture count of its sibling NSBTX row' (($mapEntries | Where-Object { $_.Path -like '*.nsbtx' }).Description -match 'BTX0: 1 texture')
 
-    foreach($name in $helpers){Assert "Helper unchanged during tests: $name" ((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name)).Hash -eq $hashes[$name])}
+    $helperSha=[Security.Cryptography.SHA256]::Create()
+    try{foreach($name in $helpers){$after=[BitConverter]::ToString($helperSha.ComputeHash([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $name)))).Replace('-','');Assert "Helper unchanged during tests: $name" ($after -ceq $hashes[$name])}}finally{$helperSha.Dispose()}
     [pscustomobject]@{Status='passed';Checks=$checks.Count;Tests=$checks;HelperHashes=$hashes;NativeSmoke=[bool]$NativeSmoke;Qualification='Hidden real model browser and production worker rejection paths. Optional native smoke checks source-bound loading and scene construction, not screen rendering fidelity.'}|
         ConvertTo-Json -Depth 6|Set-Content -LiteralPath (Join-Path $run 'completion.json') -Encoding UTF8
     Write-Output "PASS: $($checks.Count) checks. Receipt: $(Join-Path $run 'completion.json')"
