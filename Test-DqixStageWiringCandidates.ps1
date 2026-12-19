@@ -42,7 +42,8 @@ namespace Dqix.Working
     {
         public static string Workspace = null;
         public static string ApiculaSHA256 = "";
-        public static string FindConverter(string a, string b) { return null; }
+        public static string ConverterPath = null;
+        public static string FindConverter(string a, string b) { return ConverterPath; }
     }
 }
 '@ | Set-Content -LiteralPath $shim -Encoding UTF8
@@ -117,6 +118,34 @@ namespace Dqix.Working
     function Write-Text([string]$Path, [string]$Text) {
         [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Path)) | Out-Null
         [IO.File]::WriteAllText($Path, $Text, (New-Object Text.UTF8Encoding($true)))
+    }
+    # Minimal BTX0: one 8x8 format-7 (direct colour) texture named texa and one palette entry.
+    function Make-Btx0 {
+        $tex = New-Object byte[] 288
+        Magic $tex 'TEX0'; W32 $tex 4 288
+        W16 $tex 14 60; W32 $tex 20 144; W16 $tex 48 1; W32 $tex 52 104; W32 $tex 56 272
+        $tex[60] = 0; $tex[61] = 1; W16 $tex 76 8
+        W32 $tex 80 (7 -shl 26); W32 $tex 84 (8 -bor (8 -shl 11))
+        [Text.Encoding]::ASCII.GetBytes('texa').CopyTo($tex, 88)
+        $tex[104] = 0; $tex[105] = 1; W16 $tex 120 4; W16 $tex 124 0
+        [Text.Encoding]::ASCII.GetBytes('pala').CopyTo($tex, 128)
+        for ($i = 0; $i -lt 64; $i++) { W16 $tex (144 + $i * 2) 0xfc00 }
+        W16 $tex 272 0x7fff; W16 $tex 274 0x001f
+        $file = New-Object byte[] 308
+        Magic $file 'BTX0'; W16 $file 4 0xfeff; W16 $file 6 0x0100; W32 $file 8 308; W16 $file 12 16; W16 $file 14 1
+        W32 $file 16 20
+        [Array]::Copy($tex, 0, $file, 20, 288)
+        return ,$file
+    }
+    function New-NitroFixture([string]$Build) {
+        [void][IO.Directory]::CreateDirectory((Join-Path $Build 'UNPACKED\data\data\ani'))
+        [IO.File]::WriteAllBytes((Join-Path $Build 'UNPACKED\data\data\ani\model.nsbtx'), (Make-Btx0))
+        $exportDir = Join-Path $Build 'TEXTURE_EXPORT'
+        Write-Text (Join-Path $exportDir 'files.csv') ((Csv-Line @('Id','Parent','Source','Path','Signature','Extension','Bytes','SHA256','Status','CanonicalId','Detail')) +
+            (Csv-Line @('n0000001','','data\ani\model.nsbtx','UNPACKED\data\data\ani\model.nsbtx','BTX0','.nsbtx','308','','exported','','')))
+        $two = Join-Path $Build 'TEXTURE_2D'
+        Write-Text (Join-Path $two 'files.csv') (Csv-Line @('Id','OriginalId','Parent','Source','Path','UpstreamStatus','Member','Group','Depth','Signature','Family','Kind','Status','Detail'))
+        Write-Text (Join-Path $two 'images.csv') (Csv-Line @('Id','OriginalId','Source','InputPath','Path','Kind','Frame','PaletteBank','Width','Height','PaletteId','PaletteSource','TilesId','TilesSource','Pairing'))
     }
     function New-Fixture([string]$Build, [byte[]]$SpriteBytes, [bool]$WithSecondSprite, [byte[]]$SecondSpriteBytes) {
         $data = Join-Path $Build 'UNPACKED\data\data\ani'
@@ -374,6 +403,83 @@ namespace Dqix.Working
     $pngCleanLogs = New-Object 'System.Collections.Generic.List[string]'
     [void](Invoke-Stage $pngClean $stageRoot $pngCleanOut $pngCleanLogs)
     Assert (Same-Tree $pngTree (Get-Tree $pngCleanOut)) 'Rendered tile PNG incremental output differs from a clean full rebuild.'
+
+
+    # 10. Nitro output paths are workspace-relative: Bindings and review text name the file
+    # inside the build, never the absolute build folder, so two build folders agree.
+    [Dqix.Preparation.DqixStageResourceSession]::UseDependencyHashes((Hashes), $PSScriptRoot)
+    $fakeExe = Join-Path $run 'fake-apicula.exe'
+    $fakeSource = @'
+using System;
+using System.Threading;
+public static class FakeApicula
+{
+    public static int Main(string[] args)
+    {
+        if (Environment.GetEnvironmentVariable("DQIX_FAKE_APICULA") == "hang") { Thread.Sleep(600000); return 0; }
+        if (args.Length < 2) return 3;
+        Console.WriteLine("Model z041:");
+        Console.WriteLine("  Found In: " + args[1]);
+        Console.WriteLine("    Material 0:");
+        Console.WriteLine("      Texture: texa (format 7)");
+        Console.WriteLine("Model z042:");
+        Console.WriteLine("  Found In: " + args[1]);
+        Console.WriteLine("    Material 0:");
+        Console.WriteLine("      Texture: missingtex (format 7)");
+        return 0;
+    }
+}
+'@
+    Add-Type -TypeDefinition $fakeSource -OutputAssembly $fakeExe -OutputType ConsoleApplication -ErrorAction Stop
+    [Dqix.Working.DqixRuntimeLayout]::ConverterPath = $fakeExe
+    [Dqix.Working.DqixRuntimeLayout]::ApiculaSHA256 = (Get-FileHash -LiteralPath $fakeExe -Algorithm SHA256).Hash
+    $nitroA = Join-Path $run 'nitro-a'
+    [void][IO.Directory]::CreateDirectory($nitroA)
+    New-NitroFixture $nitroA
+    $nitroOutA = Join-Path $nitroA 'TEXTURE_CANDIDATES'
+    $nitroLogs = New-Object 'System.Collections.Generic.List[string]'
+    $nitroSummary = Invoke-Stage $nitroA $stageRoot $nitroOutA $nitroLogs
+    Assert ($nitroSummary.NitroContexts -eq 1 -and $nitroSummary.CandidateOccurrences -ge 1) ("Nitro fixture produced wrong counts: contexts=$($nitroSummary.NitroContexts) rows=$($nitroSummary.CandidateOccurrences): " + [IO.File]::ReadAllText((Join-Path $nitroOutA 'review.csv')))
+    $bindingsText = [IO.File]::ReadAllText((Join-Path $nitroOutA 'candidates.csv'))
+    Assert ($bindingsText -match 'UNPACKED\\data\\data\\ani\\model\.nsbtx #material:0') 'Nitro candidate Bindings are not the workspace-relative source path.'
+    Assert ($bindingsText.IndexOf($nitroA, [StringComparison]::OrdinalIgnoreCase) -lt 0) 'Nitro candidate Bindings carry the absolute workspace path.'
+    $reviewText = [IO.File]::ReadAllText((Join-Path $nitroOutA 'review.csv'))
+    Assert ($reviewText -match "missingtex' in UNPACKED\\data\\data\\ani\\model\.nsbtx\.") 'Nitro review text is not the workspace-relative source path.'
+    Assert ($reviewText.IndexOf($nitroA, [StringComparison]::OrdinalIgnoreCase) -lt 0) 'Nitro review text carries the absolute workspace path.'
+    $nitroB = Join-Path $run 'nitro-b'
+    [void][IO.Directory]::CreateDirectory($nitroB)
+    New-NitroFixture $nitroB
+    $nitroOutB = Join-Path $nitroB 'TEXTURE_CANDIDATES'
+    $nitroLogsB = New-Object 'System.Collections.Generic.List[string]'
+    [void](Invoke-Stage $nitroB $stageRoot $nitroOutB $nitroLogsB)
+    Assert ((Get-FileHash -LiteralPath (Join-Path $nitroOutA 'candidates.csv') -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath (Join-Path $nitroOutB 'candidates.csv') -Algorithm SHA256).Hash) 'Two build folders under different paths give different candidate rows.'
+    Assert ((Get-FileHash -LiteralPath (Join-Path $nitroOutA 'review.csv') -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath (Join-Path $nitroOutB 'review.csv') -Algorithm SHA256).Hash) 'Two build folders under different paths give different review rows.'
+    # 11. A slow Nitro context must stop the stage with a clear error. It must not be recorded
+    # as a normal review row while its candidates are silently left out.
+    $nitroType = [Dqix.Preparation.CandidateStage].Assembly.GetType('Dqix.Preparation.CandidateNitro', $false)
+    $timeoutField = if ($null -ne $nitroType) { $nitroType.GetField('InfoTimeoutSeconds', [Reflection.BindingFlags]'NonPublic,Static') } else { $null }
+    $attemptsField = if ($null -ne $nitroType) { $nitroType.GetField('InfoAttempts', [Reflection.BindingFlags]'NonPublic,Static') } else { $null }
+    if ($null -ne $timeoutField) { $timeoutField.SetValue($null, [int]1) }
+    if ($null -ne $attemptsField) { $attemptsField.SetValue($null, [int]2) }
+    $env:DQIX_FAKE_APICULA = 'hang'
+    $hangBuild = Join-Path $run 'nitro-hang'
+    $hangOut = Join-Path $hangBuild 'TEXTURE_CANDIDATES'
+    $hangThrew = $false
+    $hangMessage = ''
+    try {
+        [void][IO.Directory]::CreateDirectory($hangBuild)
+        New-NitroFixture $hangBuild
+        $hangLogs = New-Object 'System.Collections.Generic.List[string]'
+        try { [void](Invoke-Stage $hangBuild $stageRoot $hangOut $hangLogs) }
+        catch { $hangThrew = $true; $hangMessage = $_.Exception.ToString() }
+    } finally {
+        Remove-Item Env:DQIX_FAKE_APICULA -ErrorAction SilentlyContinue
+        if ($null -ne $timeoutField) { $timeoutField.SetValue($null, [int]180) }
+        if ($null -ne $attemptsField) { $attemptsField.SetValue($null, [int]2) }
+    }
+    Assert $hangThrew 'A timed-out Nitro context was recorded in review rows and the stage continued with its candidates left out.'
+    Assert ($hangMessage -match 'timed out' -and $hangMessage -match 'stopped') "The Nitro timeout error is not clear that the stage stopped: $hangMessage"
+    Assert (-not (Test-Path -LiteralPath (Join-Path $hangOut 'candidates.csv'))) 'The stage wrote candidate rows after a Nitro timeout.'
 
     Write-Output "PASS: $checks stage wiring candidates checks."
 } finally {

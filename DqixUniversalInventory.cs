@@ -1000,7 +1000,8 @@ public static class DqixUniversalInventory
 
         Dictionary<string, object> workspace = new Dictionary<string, object>(StringComparer.Ordinal);
         workspace["Checked"] = c.Workspace.Checked;
-        workspace["Workspace"] = c.Workspace.Checked ? c.Workspace.Root : "";
+        // A stable marker, not the host path: two builds under different folders must write equal output.
+        workspace["Workspace"] = c.Workspace.Checked ? "." : "";
         workspace["FilesInWorkspaceUnpacked"] = c.Workspace.Files.Count;
         workspace["MappedFiles"] = c.Workspace.Expected.Count;
         workspace["Matched"] = c.Workspace.Matched;

@@ -3405,7 +3405,7 @@
                                        "Date":  "2026-12-18",
                                        "DurationSeconds":  9
                                    },
-                      "Note":  "ROM-free 2d stage resource wiring: synthetic sprite and tile fixtures; fresh, no-change 0 processed, one group changed, new row, viewer-only, decoder change, processor change, damaged store fallback, and byte-identical clean full parity. Measured 2026-12-18: PASS, 22 checks (validation case addition for palette dependency and decoder manifest version)."
+                      "Note":  "ROM-free 2d stage resource wiring: synthetic sprite, tile, PAC fixtures; fresh, no-change 0 processed, one group changed, new row, viewer-only, decoder change, processor change, damaged store fallback, byte-identical clean full parity, staged output without the random staging folder name in reports, workspace-relative Group/Path values, and equal reports from two build folders at different paths. Measured 2026-12-19: PASS, 46 checks (validation fix additions for staging folder name and absolute workspace paths)."
                   },
                   {
                       "Name":  "Test-DqixStageWiringCandidates.ps1",
@@ -3427,7 +3427,7 @@
                                        "Date":  "2026-12-18",
                                        "DurationSeconds":  7
                                    },
-                      "Note":  "ROM-free candidates stage resource wiring (2D sprite and tile path): fresh, no-change 0 processed, one sprite changed, new source, GUI-only, decoder hash change, processor hash change, damaged manifest fallback, and byte-identical clean full parity. Nitro context caching remains a documented gap. Measured 2026-12-18: PASS, 21 checks (validation case additions for palette dependency, Nitro converter hash and rendered tile PNG content)."
+                      "Note":  "ROM-free candidates stage resource wiring (2D sprite and tile path): fresh, no-change 0 processed, one sprite changed, new source, GUI-only, decoder hash change, processor hash change, damaged manifest fallback, byte-identical clean full parity, synthetic BTX0 Nitro fixture with a fake converter proving workspace-relative Bindings and review text and equal rows from two build folders, and a hanging converter proving a timeout stops the stage instead of dropping the context into review rows. Nitro context caching remains a documented gap. Measured 2026-12-19: PASS, 31 checks (validation fix additions for Nitro timeout and absolute paths)."
                   },
                   {
                       "Name":  "Test-DqixResourcePackages.ps1",
@@ -3446,8 +3446,9 @@
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixResourcePackages.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
-                                       "Date":  "2026-12-08"
-                                   }
+                                       "Date":  "2026-12-19"
+                                   },
+                      "Note":  "Resource package binding and confirmation over synthetic font and symbol packages: deterministic checkpoint receipt pins that ignore timing fields, whole-file receipt pins from older checkpoints still accepted, and substitution, tamper and cancellation refusals. Measured 2026-12-19: PASS, 17 checks (validation fix addition for timing-bearing stage receipts)."
                   },
                   {
                       "Name":  "Test-DqixReviewedAdmissionIntegration.ps1",
@@ -5423,7 +5424,7 @@
                                        "Result":  "PASS",
                                        "Date":  "2026-12-15"
                                    },
-                      "Note":  "Builds a tiny synthetic NDS image in a temp folder and proves the universal inventory: contract fields per entry, stable IDs, duplicate links with every container occurrence expanded, nested and refused containers, unknown retention, workspace match/mismatch/missing/unmapped status, byte partition and byte-identical repeated output. Measured 2026-12-15: 832 checks, 28 entries."
+                      "Note":  "Builds a tiny synthetic NDS image in a temp folder and proves the universal inventory: contract fields per entry, stable IDs, duplicate links with every container occurrence expanded, nested and refused containers, unknown retention, workspace match/mismatch/missing/unmapped status, byte partition, byte-identical repeated output, and equal inventory and summary bytes from two workspace folders at different paths with the Workspace field stored as the stable relative marker. Measured 2026-12-19: 1016 checks, 34 entries."
                   },
                   {
                       "Name":  "Test-DqixUniversalInventoryReal.ps1",

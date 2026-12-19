@@ -159,7 +159,8 @@ namespace Dqix.Preparation
                 {
                     input.ResolvedPath = PreparationPaths.Resolve(context.Data, input.Path);
                     string directory = Path.GetDirectoryName(input.ResolvedPath) ?? "";
-                    input.GroupKey = "dir:" + directory.ToLowerInvariant();
+                    // Group names are recorded in files.csv, so they use the workspace-relative folder.
+                    input.GroupKey = "dir:" + PreparationPaths.Relative(context.Data, directory).ToLowerInvariant();
                     input.GroupDirectory = directory;
                 }
                 catch (Exception exception)
@@ -480,7 +481,7 @@ namespace Dqix.Preparation
                     if (input.ResolveError == null)
                     {
                         string path = PreparationPaths.Resolve(c.Data, input.Path);
-                        string group = "dir:" + (Path.GetDirectoryName(path) ?? "").ToLowerInvariant();
+                        string group = "dir:" + PreparationPaths.Relative(dataRoot, Path.GetDirectoryName(path) ?? "").ToLowerInvariant();
                         Record record = NewRecord(c, path, input.Source, input.OriginalId, input.Upstream, "", group, Path.GetFileName(path), 0, input.Declared);
                         c.Queue.Enqueue(record);
                         resolved.Add(true);
@@ -1272,7 +1273,7 @@ namespace Dqix.Preparation
                         case "OriginalId": values.Add(issue.OriginalId); break;
                         case "Parent": values.Add(issue.Parent); break;
                         case "Source": values.Add(issue.Source); break;
-                        case "Path": values.Add(PreparationPaths.Relative(context.Data, issue.Path)); break;
+                        case "Path": values.Add(ReportPath(context, issue.Path)); break;
                         case "Kind": values.Add(issue.Kind); break;
                         case "Status": values.Add(issue.Status); break;
                         case "Detail": values.Add(issue.Detail); break;
@@ -1295,7 +1296,7 @@ namespace Dqix.Preparation
                     case "OriginalId": values.Add(record.OriginalId); break;
                     case "Parent": values.Add(record.Parent); break;
                     case "Source": values.Add(record.Source); break;
-                    case "Path": values.Add(PreparationPaths.Relative(context.Data, record.Path)); break;
+                    case "Path": values.Add(ReportPath(context, record.Path)); break;
                     case "UpstreamStatus": values.Add(record.UpstreamStatus); break;
                     case "Member": values.Add(record.Member); break;
                     case "Group": values.Add(record.Group); break;
@@ -1309,6 +1310,20 @@ namespace Dqix.Preparation
                 }
             }
             return RowLine(values);
+        }
+
+        /// <summary>
+        /// A path written to a report: the staged working folder is replaced by the folder the stage
+        /// will occupy, so no random staging name is persisted, then made build-relative.
+        /// </summary>
+        static string ReportPath(Context context, string path)
+        {
+            string text = path ?? "";
+            if (!String.IsNullOrEmpty(context.Output) && !String.IsNullOrEmpty(context.DeclaredOutput) &&
+                (String.Equals(text, context.Output, StringComparison.OrdinalIgnoreCase) ||
+                 text.StartsWith(context.Output + "\\", StringComparison.OrdinalIgnoreCase)))
+                text = Path.Combine(context.DeclaredOutput, text.Substring(context.Output.Length).TrimStart('\\'));
+            return PreparationPaths.Relative(context.Data, text);
         }
 
         static string HeaderLine(string[] columns) { return RowLine(new List<string>(columns)); }

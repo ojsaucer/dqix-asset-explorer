@@ -15,13 +15,35 @@ foreach($spec in @(@('fonts','FONT_MASK_LIBRARY'),@('symbols','SYMBOL_LIBRARY_RO
     Json (Join-Path $target 'manifest.json') @{Sources=@(@{Path='UNPACKED\'+$spec[0]+'.bin';SHA256=(Get-FileHash -LiteralPath $native -Algorithm SHA256).Hash})}
     [IO.File]::WriteAllText((Join-Path $target 'image.fixture'),'synthetic; not game pixels')
     $files=@([DqixPreparationFiles]::Capture($target,$run,$none))
-    Json (Join-Path $run ('stage-'+$spec[0]+'.json')) @{SchemaVersion=1;Stage=$spec[0];RomSHA256=$rom;Fingerprint=$fingerprint;Files=$files}
+    Json (Join-Path $run ('stage-'+$spec[0]+'.json')) @{SchemaVersion=1;Stage=$spec[0];RomSHA256=$rom;Fingerprint=$fingerprint;ActionMilliseconds=12.5;TotalMilliseconds=34.5;Files=$files}
 }
-Json (Join-Path $run 'stage-extraction.json') @{SchemaVersion=1;Stage='extraction';RomSHA256=$rom;Fingerprint=$fingerprint;Files=@([DqixPreparationFiles]::Capture((Join-Path $run 'UNPACKED'),$run,$none))}
+Json (Join-Path $run 'stage-extraction.json') @{SchemaVersion=1;Stage='extraction';RomSHA256=$rom;Fingerprint=$fingerprint;ActionMilliseconds=56.5;TotalMilliseconds=78.5;Files=@([DqixPreparationFiles]::Capture((Join-Path $run 'UNPACKED'),$run,$none))}
 $binding=New-DqixResourcePackageBinding $run $rom
 Check ($binding.Packages.Count-eq 2) 'Checkpoint binding includes both source stages'
 Confirm-DqixResourcePackages $run $rom $binding
 Check $true 'Relative package receipts and sources verify'
+# A stage receipt differs between two identical runs only in its timing fields. The checkpoint
+# pin must hash the stage inputs and outputs, so the same stage gives the same pin.
+$timed=$run+'-timed'
+Copy-Item -LiteralPath $run -Destination $timed -Recurse
+foreach($name in @('stage-fonts.json','stage-symbols.json','stage-extraction.json')){
+    $path=Join-Path $timed $name
+    $raw=[IO.File]::ReadAllText($path)
+    $raw=[regex]::Replace($raw,'("ActionMilliseconds"\s*:\s*)[0-9.]+','${1}987654.321')
+    $raw=[regex]::Replace($raw,'("TotalMilliseconds"\s*:\s*)[0-9.]+','${1}1234567.89')
+    [IO.File]::WriteAllText($path,$raw)
+}
+$timedBinding=New-DqixResourcePackageBinding $timed $rom
+Check ($timedBinding.Packages[0].ReceiptSHA256 -ceq $binding.Packages[0].ReceiptSHA256 -and $timedBinding.Packages[1].ReceiptSHA256 -ceq $binding.Packages[1].ReceiptSHA256) 'Timing-only receipt changes keep the same checkpoint receipt pins'
+Check ($timedBinding.ExtractionReceiptSHA256 -ceq $binding.ExtractionReceiptSHA256) 'Timing-only extraction receipt changes keep the same checkpoint pin'
+Confirm-DqixResourcePackages $timed $rom $timedBinding
+Check $true 'A checkpoint bound to timing-different receipts verifies'
+$legacy=$binding|ConvertTo-Json -Depth 12|ConvertFrom-Json
+$legacy.Packages[0].ReceiptSHA256=(Get-FileHash -LiteralPath (Join-Path $run 'stage-fonts.json') -Algorithm SHA256).Hash
+$legacy.Packages[1].ReceiptSHA256=(Get-FileHash -LiteralPath (Join-Path $run 'stage-symbols.json') -Algorithm SHA256).Hash
+$legacy.ExtractionReceiptSHA256=(Get-FileHash -LiteralPath (Join-Path $run 'stage-extraction.json') -Algorithm SHA256).Hash
+Confirm-DqixResourcePackages $run $rom $legacy
+Check $true 'A checkpoint with the whole-file receipt hash (older record) still verifies'
 Reject {Confirm-DqixResourcePackages $run ('c'*64) $binding} 'Different ROM identity refused'
 $copy=$binding|ConvertTo-Json -Depth 12|ConvertFrom-Json;$copy.ExtractionReceiptSHA256='0'*64
 Reject {Confirm-DqixResourcePackages $run $rom $copy} 'Original extraction receipt substitution refused'
