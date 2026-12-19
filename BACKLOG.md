@@ -6,6 +6,12 @@
 Open work that no agent has closed. One item per entry, with the owner and what would prove it done.
 This file is a record, not a plan: an item leaves only when its proof exists.
 
+## Open at 2026-12-19, release head `ea59b806`
+
+- **Validation defects (open, not merged).** Real-ROM incremental validation on `9decc2c` reports NOT EQUAL. The report is `docs/workbench/incremental-real-rom-validation-2026-12-18/clean-build-equivalence.md`, on branch `work/agent1-real-rom-validation` until merged. Four validation defects are being fixed on branch `work/agent2-validation-fixes`; the fixes are not merged and not claimed to pass yet.
+- **Release build, receipt and clean room for `ea59b806` (held).** Latest built exe is still `6b50b5e` from 2026-12-15. No exe build, release receipt or clean-room run has been done for current head `ea59b806`; these wait until Master says the fixes and cleanup branches are merged. Nothing is Certified; `accept:release` was not run.
+- **ROM-free gate (verified on `7be7888`, merged in `ea59b806`).** PASS all 144 suites, 0 failures, 15 skip reports from 13 suites, exit 0; 468.6 s wall on the quiet PC against the 540.6 s local baseline. Skips are not passes.
+
 ## Movies (Agent 2, resource engineering)
 
 1. **Sound path: refused by design, so it is a limit, not a feature gap.** `DqixModsMovie` counts each

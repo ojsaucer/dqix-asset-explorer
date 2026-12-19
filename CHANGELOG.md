@@ -5,6 +5,15 @@
 
 Newest first. Each entry names the branch, the change and the proof that exists for it.
 
+## 2026-12-19, release head `ea59b806` (records update)
+
+**Gate speedup is merged; records list the current head and the open validation defects.**
+
+- Current canonical head: `ea59b80682db6335af3a5a6fc3f5f820b04f1f09`, the merge of `work/agent-gate-turnaround` (`7be7888e0871086014d4051859af7a1d2c551429`, from `9decc2ce5ac3f5bfef3777fcf60f4b350bb50a06`). Product version text stays `0.8.0`.
+- ROM-free gate on the quiet PC from `7be7888`: PASS all 144 suites, 0 failures, 15 skip reports from 13 suites, exit 0; gate total 467,402 ms, external wall 468.6 s, against the earlier local baseline of 540.6 s. Skips are not passes.
+- Latest built exe is still `6b50b5e` from 2026-12-15 (299,869,014 bytes, SHA-256 `009f95a55c901a6b5fd9c25a4d461cc0be4fe11d8faa5ee0663def7130ca7c76`, pipeline `3205338495`). No newer exe was built for `ea59b806`.
+- Open: real-ROM incremental validation on `9decc2c` reports NOT EQUAL (`docs/workbench/incremental-real-rom-validation-2026-12-18/clean-build-equivalence.md` on branch `work/agent1-real-rom-validation` until merged). Four validation defects are being fixed on branch `work/agent2-validation-fixes`; not merged and not claimed to pass yet. Nothing is Certified; `accept:release` was not run.
+
 ## 2026-12-14, second pass, branch `feat/movies-a2`
 
 **Movies: the player is proved on all six, and the batch and its cancel are measured.**

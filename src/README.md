@@ -1,15 +1,21 @@
-# src/ boundary scaffolding
+# src/ desktop application source
 
-These directories define the proposed boundaries-first layout. They are
-intentionally empty scaffolding: no source files have been moved yet.
+`src/` holds the current C# desktop application. It is no longer empty
+scaffolding. The layout is:
 
-Mechanical moves into these boundaries require an integrator to update, at
-minimum:
+- `DqixDesktop/` - the main desktop project (`DqixDesktop.csproj`, 60 `.cs`
+  files): the viewer and pages, the preparation stages under `Preparation/`,
+  the startup and workspace code under `Workspace/`, and the shell code under
+  `Shell/`. See `DqixDesktop/README.md` for build and publish details.
+- `DqixLauncher/` - the small launcher project (`DqixLauncher.csproj`,
+  `Program.cs`).
 
-- source lists / build manifests
-- file hashes / checksums
-- tests and test expectations
-- release allowlists
+Build with `Publish-DqixSingleFile.ps1` (or `dotnet build` on
+`src/DqixDesktop/DqixDesktop.csproj`). The runtime helper sources at the repo
+root (`*.cs`, compiled by `CompileAll2.ps1`) stay at the root; `src/` is the
+compiled desktop project, not the whole source tree.
 
-Do not move files into these directories without coordinating those updates.
-Until then, treat this tree as documentation of the intended module boundaries.
+When moving or adding source files, update the build files, helper lists,
+hash/identity checks, tests and the release allowlist (`dqix-release-files.json`
+and `DqixPreparationStages.ps1`). New runtime files must also be registered in
+`CompileAll2.ps1` and the startup fingerprint.

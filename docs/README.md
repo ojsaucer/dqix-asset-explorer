@@ -9,7 +9,8 @@ report, desktop All Files/batch fixes and 31 `.dat` map-code links on top of
 `4aeaaaf`, which includes the loader-linked 3D map selector, F1 apicula fix,
 receipt/JUnit/CI changes and All Files work). Latest portable exe:
 `DQIXAssetExplorer-6b50b5e5dd60.exe` from pipeline `3205338495` (2026-12-15),
-gate PASS 139 suites. On 2026-12-15 19:52 (America/Denver) Jay ran this exact
+gate PASS 139 suites on 2026-12-15; the ROM-free gate on canonical head
+`ea59b806` now runs 144 suites (PASS on 2026-12-19, see `docs/release/STATUS.md`). On 2026-12-15 19:52 (America/Denver) Jay ran this exact
 exe himself on his own PC and reported "it works correctly", then confirmed
 all four checked items: All Files shows the missing-inventory message and
 "Build inventory..." button on a workspace with no inventory; batch extract
