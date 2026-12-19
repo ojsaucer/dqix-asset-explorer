@@ -12,7 +12,7 @@ $helpers += @('DqixPlayerAnimationSampler.cs','DqixPaletteContexts.cs','DqixAsse
 $helpers += @('DqixAllFilesBrowser.cs','DqixWork.cs')
 $hashes=@{}
 $helperSha=[Security.Cryptography.SHA256]::Create()
-try{foreach($name in $helpers){$hashes[$name]=[BitConverter]::ToString($helperSha.ComputeHash([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $name)))).Replace('-','')}}finally{$helperSha.Dispose()}
+try{foreach($name in $helpers){$hashes[$name]=[BitConverter]::ToString($helperSha.ComputeHash([IO.File]::ReadAllBytes(($(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $name) }))))).Replace('-','')}}finally{$helperSha.Dispose()}
 $startup=$null
 if($NativeSmoke){
     $checkpoint=Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\obg-recovery-20261013\integration-v3\checkpoint\viewer-checkpoint.json'
@@ -1034,7 +1034,7 @@ try{
     Assert 'A map archive reports the texture count of its sibling NSBTX row' (($mapEntries | Where-Object { $_.Path -like '*.nsbtx' }).Description -match 'BTX0: 1 texture')
 
     $helperSha=[Security.Cryptography.SHA256]::Create()
-    try{foreach($name in $helpers){$after=[BitConverter]::ToString($helperSha.ComputeHash([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $name)))).Replace('-','');Assert "Helper unchanged during tests: $name" ($after -ceq $hashes[$name])}}finally{$helperSha.Dispose()}
+    try{foreach($name in $helpers){$after=[BitConverter]::ToString($helperSha.ComputeHash([IO.File]::ReadAllBytes(($(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $name) }))))).Replace('-','');Assert "Helper unchanged during tests: $name" ($after -ceq $hashes[$name])}}finally{$helperSha.Dispose()}
     [pscustomobject]@{Status='passed';Checks=$checks.Count;Tests=$checks;HelperHashes=$hashes;NativeSmoke=[bool]$NativeSmoke;Qualification='Hidden real model browser and production worker rejection paths. Optional native smoke checks source-bound loading and scene construction, not screen rendering fidelity.'}|
         ConvertTo-Json -Depth 6|Set-Content -LiteralPath (Join-Path $run 'completion.json') -Encoding UTF8
     Write-Output "PASS: $($checks.Count) checks. Receipt: $(Join-Path $run 'completion.json')"

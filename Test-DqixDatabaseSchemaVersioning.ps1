@@ -6,7 +6,7 @@
 param(
     [string]$App = (Join-Path $PSScriptRoot 'src\DqixDesktop\bin\Release\net10.0-windows\win-x64\DQIXAssetExplorer.dll'),
     [string]$Dotnet = (Join-Path $env:LOCALAPPDATA 'dotnet10\dotnet.exe'),
-    [string]$WsA2Root = 'C:\Users\johnn\Desktop\v1-acceptance\ws-a2'
+    [string]$WsA2Root = (Join-Path $env:TEMP 'v1-acceptance\ws-a2')
 )
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath $Dotnet)) { $Dotnet = 'dotnet' }

@@ -61,7 +61,7 @@ if(!$SkipRealAreas){
     Write-Host "Scene scratch: $scratchRoot"
     $options=[DqixModelOptions]::new();$options.Workspace=$mapWorkspace;$options.CodeDirectory=$PSScriptRoot;$options.CacheDirectory=Join-Path $scratchRoot 'cache'
     foreach($name in @('DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollision.cs','DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixExportRules.cs','DqixModelGeometry.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs')){
-        $options.HelperHashes.Add($name,(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name)).Hash)
+        $options.HelperHashes.Add($name,(Get-FileHash -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $name) }))).Hash)
     }
     $areas=[DqixAreaScenes]::Discover($mapWorkspace)
     Assert 'F02 and S03 are independently discoverable' ($areas.Contains('F02') -and $areas.Contains('S03'))

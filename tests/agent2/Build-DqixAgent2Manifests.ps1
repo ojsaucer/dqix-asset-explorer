@@ -10,7 +10,7 @@ evidence get a named refusal. Reads only; no ROM asset is stored in the reposito
 param(
     [Parameter(Mandatory = $true)][string]$Inventory,
     [Parameter(Mandatory = $true)][string]$ProbeDir,
-    [string]$WorkspaceFilesCsv = 'C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f\TEXTURE_2D\files.csv',
+    [string]$WorkspaceFilesCsv = (Join-Path $env:TEMP 'v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f\TEXTURE_2D\files.csv'),
     [string]$OutDir = '',
     [string]$CodeCommit = '',
     [string]$RunId = 'agent2-real-rom-2026-12-18'

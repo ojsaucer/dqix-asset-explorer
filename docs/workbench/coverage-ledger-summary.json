@@ -18,7 +18,7 @@
                             "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                         },
     "Inventory":  {
-                      "Path":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\a2-reconciliation-2026-12-15\\inv-run1\\universal-inventory.json",
+                      "Path":  "%USERPROFILE%\\Desktop\\v1-acceptance\\a2-reconciliation-2026-12-15\\inv-run1\\universal-inventory.json",
                       "SHA256":  "8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee",
                       "Bytes":  71842366,
                       "RowCount":  104031,
@@ -2761,7 +2761,7 @@
                         "Note":  "animation by OriginalPath; cell/cell-animation joined through TEXTURE_2D/files.csv package Id -\u003e Source; movie/audio by unique OriginalFilename"
                     },
                     {
-                        "Path":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f\\TEXTURE_2D\\files.csv",
+                        "Path":  "%USERPROFILE%\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f\\TEXTURE_2D\\files.csv",
                         "SHA256":  "139c1d4558f37185acd1fd71afd7ef24fe3bce6efa9a0e083c04cb628c80f317",
                         "Role":  "join-table",
                         "Rows":  81110,
@@ -2929,7 +2929,7 @@
                         "Note":  "56 outcome rows across 53 family/format groups; per-row route outcome derived from case-insensitive family+format plus the unknown/unknown split: 4 pack_lv5 font-bank rows to Game fonts, 3 loose BIN rows to Loose BIN, 85 tdata CountOffset sections and 515 other rows to Generic inspector with named reasons; 7,463 unreferenced gap rows stay named no-panel"
                     },
                     {
-                        "Path":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\a2-reconciliation-2026-12-15\\inv-run1\\universal-inventory.json",
+                        "Path":  "%USERPROFILE%\\Desktop\\v1-acceptance\\a2-reconciliation-2026-12-15\\inv-run1\\universal-inventory.json",
                         "SHA256":  "8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee",
                         "Role":  "inventory",
                         "Rows":  104031,
@@ -2937,7 +2937,7 @@
                         "Note":  "canonical universal-inventory.json; pinned SHA-256; 27 families; 96,568 non-gap rows"
                     },
                     {
-                        "Path":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\a3-acceptance-2026-12-15\\acceptance-run1\\allfiles-acceptance-receipt.json",
+                        "Path":  "%USERPROFILE%\\Desktop\\v1-acceptance\\a3-acceptance-2026-12-15\\acceptance-run1\\allfiles-acceptance-receipt.json",
                         "SHA256":  "fe2c1f532e1cbd49e4cba9390149ff8992475c1720c63b667d88957869f19bc7",
                         "Role":  "acceptance-receipt-old-exe",
                         "Rows":  670,
@@ -3680,7 +3680,7 @@
                                                          "ValueMs":  24152,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Old exe/workspace baseline; cold cache catalog build; not re-run"
                                                      },
                                                      {
@@ -3688,7 +3688,7 @@
                                                          "ValueMs":  47307,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Old exe/workspace baseline; build universal inventory from ROM; not re-run"
                                                      },
                                                      {
@@ -3696,7 +3696,7 @@
                                                          "ValueMs":  3908,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Old exe/workspace baseline; parse and load universal-inventory.json; not re-run; routing audit separately measured 5606"
                                                      },
                                                      {
@@ -3704,7 +3704,7 @@
                                                          "ValueMs":  3636,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Old exe/workspace baseline; load inventory and show first page of 500 rows; not re-run"
                                                      },
                                                      {
@@ -3712,7 +3712,7 @@
                                                          "ValueMs":  9,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Old exe/workspace baseline; not re-run"
                                                      },
                                                      {
@@ -3720,7 +3720,7 @@
                                                          "ValueMs":  138,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Old exe/workspace baseline; not re-run"
                                                      },
                                                      {
@@ -3728,7 +3728,7 @@
                                                          "ValueMs":  24,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Old exe/workspace baseline; not re-run"
                                                      },
                                                      {
@@ -3736,7 +3736,7 @@
                                                          "ValueMs":  47,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Old exe/workspace baseline; not re-run"
                                                      },
                                                      {
@@ -3744,7 +3744,7 @@
                                                          "ValueMs":  27,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Old exe/workspace baseline; not re-run"
                                                      },
                                                      {
@@ -3752,7 +3752,7 @@
                                                          "ValueMs":  62,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Old exe/workspace baseline; raw single export; not re-run"
                                                      },
                                                      {
@@ -3760,7 +3760,7 @@
                                                          "ValueMs":  2300,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Old exe/workspace baseline; raw batch export; not re-run"
                                                      },
                                                      {
@@ -3768,7 +3768,7 @@
                                                          "ValueMs":  82,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Old exe/workspace baseline; raw export hash verification; not re-run"
                                                      },
                                                      {
@@ -3776,7 +3776,7 @@
                                                          "ValueMs":  3,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Preview: read and decode first 2D map OBG; not re-run"
                                                      },
                                                      {
@@ -3784,7 +3784,7 @@
                                                          "ValueMs":  46,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Preview: model load/convert; not re-run"
                                                      },
                                                      {
@@ -3792,7 +3792,7 @@
                                                          "ValueMs":  5,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Preview: movie; not re-run"
                                                      },
                                                      {
@@ -3800,7 +3800,7 @@
                                                          "ValueMs":  18,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Preview: audio; not re-run"
                                                      },
                                                      {
@@ -3808,7 +3808,7 @@
                                                          "ValueMs":  15,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Preview/container expand; not re-run"
                                                      },
                                                      {
@@ -3816,7 +3816,7 @@
                                                          "ValueMs":  102,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Converted export one model to glTF; not re-run"
                                                      },
                                                      {
@@ -3824,7 +3824,7 @@
                                                          "ValueMs":  12,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Converted export verification; not re-run"
                                                      },
                                                      {
@@ -3848,7 +3848,7 @@
                                                          "ValueMs":  null,
                                                          "Status":  "not_measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Reparse-point path rejected in probe; not measured"
                                                      },
                                                      {

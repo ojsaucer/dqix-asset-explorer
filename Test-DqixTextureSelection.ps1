@@ -15,7 +15,8 @@ if (-not $TestRoot) { $TestRoot = Join-Path $PSScriptRoot 'TEST_SELECTION' }
 Add-Type -AssemblyName System.Drawing
 if (-not ('DqixTextureExport' -as [type])) {
     if ('DqixTextureCatalog' -as [type]) { throw 'Run selection tests in a fresh PowerShell process (catalog and export are compiled together).' }
-    Add-Type -Path "$PSScriptRoot\DqixExportRules.cs", "$PSScriptRoot\DqixTextureCatalog.cs", "$PSScriptRoot\DqixTextureExport.cs" -ReferencedAssemblies @('System.Drawing', [System.Management.Automation.PSObject].Assembly.Location)
+    . "$PSScriptRoot\DqixHostCompile.ps1"
+    Add-DqixHostCoreTypes -Root $PSScriptRoot -Paths @((Join-Path $PSScriptRoot 'DqixExportRules.cs'),(Join-Path $PSScriptRoot 'src\DqixDesktop\DqixTextureCatalog.cs'),(Join-Path $PSScriptRoot 'src\DqixDesktop\DqixTextureExport.cs'))
 }
 $run = Join-Path ([IO.Path]::GetFullPath($TestRoot)) ('run_' + [Guid]::NewGuid().ToString('N'))
 $manifest = Join-Path $run 'library\manifests'

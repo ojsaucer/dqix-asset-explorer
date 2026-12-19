@@ -40,7 +40,7 @@ $protected=@{}
 foreach($folder in @($SymbolPackageRelative,'VIEWER_USER_DATA','FONT_MASK_LIBRARY')){
     foreach($file in Get-ChildItem -LiteralPath (Join-Path $root $folder) -File -Recurse){$protected[$file.FullName]=(Get-FileHash -LiteralPath $file.FullName).Hash}
 }
-foreach($file in @('Open-DqixTextureViewer.cmd','Start-DqixTextureViewer.ps1')){$protected[(Join-Path $root $file)]=(Get-FileHash -LiteralPath (Join-Path $root $file)).Hash}
+foreach($file in @('Open-DqixTextureViewer.cmd','Start-DqixTextureViewer.ps1')){$protected[($(if (Test-Path -LiteralPath (Join-Path $root $file) -PathType Leaf) { Join-Path $root $file } else { Join-Path $root ('src\DqixDesktop\' + $file) }))]=(Get-FileHash -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $root $file) -PathType Leaf) { Join-Path $root $file } else { Join-Path $root ('src\DqixDesktop\' + $file) }))).Hash}
 $viewer=$null;$textures=$null;$copyBrowser=$null;$symbolPixels=0;$spritePixels=0;$transparent=0
 try {
     $startup=& "$PSScriptRoot\Initialize-DqixViewerStartup.ps1" -CheckpointPath $CheckpointPath -CacheDirectory "$run\startup-cache" -ProgressState ([hashtable]::Synchronized(@{Phase='';Notice=''})) -CancellationToken ([Threading.CancellationToken]::None)
@@ -179,7 +179,7 @@ try {
     $viewer.NavigateTo('Symbols')
     Check 'Symbols auto-preview and custom picks survive SPR export/section navigation' ($browser.CurrentContextId -eq 'main-topmenu-vocation-cursor42-loaded' -and $browser.SelectionCount -eq 1 -and $null -ne $browser.Canvas.Image)
     foreach($path in $protected.Keys){if((Get-FileHash -LiteralPath $path).Hash -ine $protected[$path]){throw "Protected input changed: $path"}}
-    $hashes=@{};foreach($name in @('DqixSymbols.cs','DqixTextureViewer.cs','DqixNitroCell.cs','DqixNitroCellView.cs','DqixTextureExport.cs','Test-DqixCurrentAssembledPng.ps1','DQIX-VIEWER-README.md')){$hashes[$name]=(Get-FileHash -LiteralPath (Join-Path $root $name)).Hash}
+    $hashes=@{};foreach($name in @('DqixSymbols.cs','DqixTextureViewer.cs','DqixNitroCell.cs','DqixNitroCellView.cs','DqixTextureExport.cs','Test-DqixCurrentAssembledPng.ps1','DQIX-VIEWER-README.md')){$hashes[$name]=(Get-FileHash -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf) { Join-Path $root $name } else { Join-Path $root ('src\DqixDesktop\' + $name) }))).Hash}
     $map=ConvertTo-DqixProtectedInputMap $root $protected
     $validation=Confirm-DqixSerializedProtectedInputs $root $map $protected
     $receipt=@{Status='passed-current-native-assembled-png-exports';Assertions=$checks.Count;Checks=$checks.ToArray();SymbolContextsExported=21;SymbolPixelComparisons=$symbolPixels;SymbolTransparentPixels=$transparent;RealSpriteFramesExported=3;IndependentRawSpritePixelComparisons=$spritePixels;Exports=$exports.ToArray();CodeHashes=$hashes;ProtectedInputs=$map;ProtectedValidation=$validation;PackageRelative=$SymbolPackageRelative;ManifestSHA256=$SymbolManifestSHA256;VisibleUiLaunched=$false;OwnerRestarted=$false;PaletteAdmissionsChanged=$false;NativeTracingPerformed=$false}

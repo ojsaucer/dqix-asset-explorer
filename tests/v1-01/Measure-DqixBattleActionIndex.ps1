@@ -11,7 +11,7 @@ The script reader is reused from Measure-DqixScriptOpcodeCensus.ps1 by pulling i
 function text out of that file, not by keeping a copy.
 #>
 param(
-    [string]$Root = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED'
+    [string]$Root = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED')
 )
 $ErrorActionPreference = 'Stop'
 $repo = Join-Path $PSScriptRoot '..\..'

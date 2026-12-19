@@ -69,7 +69,7 @@ $summary.ArtifactValidated=$true
 $summary|ConvertTo-Json -Depth 10|Set-Content -LiteralPath "$manifests\summary.json" -Encoding UTF8
 $fingerprints=@()
 foreach($name in $helpers){
-    $path=Join-Path $PSScriptRoot $name
+    $path=$(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $name) })
     $fingerprints+=@{RelativePath=$name;SHA256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash}
 }
 $manifestHashes=@()

@@ -11,7 +11,7 @@
 #   source   - named only by the decompiled opcode table in DQIX-SCENE-AREA-RESEARCH.md (0x72)
 # A number with no entry here is unnamed.
 param(
-    [string]$Root = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED\data\data'
+    [string]$Root = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED\data\data')
 )
 $ErrorActionPreference = 'Stop'
 $repo = Join-Path $PSScriptRoot '..\..'

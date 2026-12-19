@@ -43,7 +43,8 @@ if (!('DqixDurableJson' -as [type])) { $citationCheckDependencyFiles += 'DqixDur
 if (!('DqixResearchStore' -as [type])) { $citationCheckDependencyFiles += 'DqixResearchStore.cs','DqixExportRules.cs' }
 if (!('DqixCitationCheck' -as [type])) { $citationCheckDependencyFiles += 'DqixCitationCheck.cs' }
 if ($citationCheckDependencyFiles.Count -gt 0) {
-    Add-Type -Path @($citationCheckDependencyFiles | ForEach-Object { Join-Path $citationCheckRoot $_ }) -ReferencedAssemblies @('System.Core', 'System.Web.Extensions', 'System.Runtime.Serialization', 'System.Xml')
+    . "$citationCheckRoot\DqixHostCompile.ps1"
+    Add-DqixHostCoreTypes -Root $citationCheckRoot -Paths @($citationCheckDependencyFiles | ForEach-Object { $(if (Test-Path -LiteralPath (Join-Path $citationCheckRoot $_) -PathType Leaf) { Join-Path $citationCheckRoot $_ } else { Join-Path $citationCheckRoot ('src\DqixDesktop\' + $_) }) })
 }
 
 function Invoke-DqixCitationCheck {

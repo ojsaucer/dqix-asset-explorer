@@ -9,7 +9,7 @@ the file or whose text is not valid Shift-JIS. Every stop is printed with its
 offset, so the rule is either shown to fit or shown to fail at a byte.
 #>
 param(
-    [string]$Root = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED'
+    [string]$Root = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED')
 )
 $ErrorActionPreference = 'Stop'
 $path = Join-Path $Root 'data\data\bin\mapname.bin'

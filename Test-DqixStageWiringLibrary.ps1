@@ -75,6 +75,7 @@ function New-HashMap {
     $map = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([StringComparer]::Ordinal)
     foreach ($name in $names) {
         $file = Join-Path $repo ($name -replace '/', '\')
+        if (!(Test-Path -LiteralPath $file -PathType Leaf) -and (@('DqixModelResources.cs','DqixResearchStore.cs','DqixTextureCatalog.cs','DqixTextureExport.cs','DqixTextureViewer.cs','DqixViewerStartup.cs') -ccontains $name)) { $file = Join-Path $repo ('src\DqixDesktop\' + $name) }
         if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Declared library dependency missing: $name" }
         $map[$name] = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
     }

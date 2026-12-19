@@ -209,7 +209,8 @@ function Wait-NoRepairWindow([int]$ProcessId,[int]$TimeoutMs=30000){
 function Initialize-RepairPanelTypes {
     if('DqixResearchWindow' -as [type]){return}
     $files=@('DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixExportRules.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixBrowserAdapter.cs','DqixAssetCapability.cs','DqixAssetCapabilityAdapter.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixResearchWindow.cs')
-    Add-Type -Path @($files|ForEach-Object{Join-Path $PSScriptRoot $_}) -ReferencedAssemblies @('System.Core','System.Drawing','System.Windows.Forms','System.Web.Extensions','System.Runtime.Serialization','System.Xml')
+    . "$PSScriptRoot\DqixHostCompile.ps1"
+    Add-DqixHostCoreTypes -Root $PSScriptRoot -Paths @($files|ForEach-Object{$(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $_) -PathType Leaf) { Join-Path $PSScriptRoot $_ } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $_) })})
 }
 
 $run=Join-Path $env:TEMP ('opencode\dqix-source-repair-ui-'+[guid]::NewGuid().ToString('N').Substring(0,12))

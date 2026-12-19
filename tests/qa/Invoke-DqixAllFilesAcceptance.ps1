@@ -890,7 +890,7 @@ try {
     Assert 'The ROM file hash is unchanged after all extraction and error checks' ($romAfter -eq $romHash)
     Assert 'The inventory file hash is unchanged after all checks' ($invAfter -eq $invHash)
     Assert 'The workspace still holds no extracted file from this run' (-not (Test-Path -LiteralPath (Join-Path $Workspace ([Dqix.Working.DqixAllFilesStore]::SafeFileName($flat)))))
-    $acceptedUnpacked = 'C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f\UNPACKED'
+    $acceptedUnpacked = (Join-Path $env:TEMP 'v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f\UNPACKED')
     if (Test-Path -LiteralPath $acceptedUnpacked -PathType Container) {
         $acceptedCount = @([IO.Directory]::GetFiles($acceptedUnpacked, '*', [IO.SearchOption]::AllDirectories)).Count
         Assert 'The accepted workspace UNPACKED file count is still 7521' ($acceptedCount -eq 7521)

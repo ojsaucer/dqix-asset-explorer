@@ -53,7 +53,7 @@ $env:DQIX_FFMPEG = $stub
 
 $movie = Join-Path $run 'movie.mods'
 if (-not $MoviePath) {
-    $found = @(Get-ChildItem -Path 'C:\Users\johnn\Desktop\v1-acceptance\ws-clean' -Filter 'TD_nouhin_DS_form.mods' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1)
+    $found = @(Get-ChildItem -Path (Join-Path $env:TEMP 'v1-acceptance\ws-clean') -Filter 'TD_nouhin_DS_form.mods' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1)
     if ($found.Count -eq 0) { Write-Host 'no prepared workspace has the test movie; pass -Movie'; exit 1 }
     $MoviePath = $found[0].FullName
 }

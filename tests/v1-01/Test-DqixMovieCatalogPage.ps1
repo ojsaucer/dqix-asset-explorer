@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
-    [string]$Build = 'C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f',
-    [string]$WorkspaceRoot = 'C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97'
+    [string]$Build = (Join-Path $env:TEMP 'v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f'),
+    [string]$WorkspaceRoot = (Join-Path $env:TEMP 'v1-acceptance\ws-a2\a5bbe96f69256d97')
 )
 # Proves the Movies page lists movies from the build catalog, not from a folder walk.
 #

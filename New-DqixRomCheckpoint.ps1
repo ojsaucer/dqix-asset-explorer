@@ -31,7 +31,8 @@ if ($RomSHA256 -and $RomSHA256 -notmatch '^[a-fA-F0-9]{64}$') { throw 'Invalid R
 $output = Assert-DqixFreshOutput $OutputDirectory @($manifests)
 Add-Type -AssemblyName System.Drawing
 if (!('DqixTextureCatalog' -as [type])) {
-    Add-Type -Path "$PSScriptRoot\DqixTextureCatalog.cs" -ReferencedAssemblies @('System.Drawing',[Management.Automation.PSObject].Assembly.Location)
+    . "$PSScriptRoot\DqixHostCompile.ps1"
+    Add-DqixHostCoreTypes -Root $PSScriptRoot -Paths @((Join-Path $PSScriptRoot 'src\DqixDesktop\DqixTextureCatalog.cs'))
 }
 $inputs = @{}
 foreach ($name in @('assets.csv','occurrences.csv','candidates.csv','review.csv','summary.json','obg-sources.csv')) {

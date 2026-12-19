@@ -14,8 +14,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $run = Join-Path $EvidenceRoot ('run_' + [Guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $run
-Add-Type -Path @("$PSScriptRoot\DqixGraphics.cs","$PSScriptRoot\DqixNarc.cs", "$PSScriptRoot\DqixTextureCatalog.cs",
-    "$PSScriptRoot\DqixSpritePreview.cs") -ReferencedAssemblies @('System.Drawing', 'System.Management.Automation')
+. "$PSScriptRoot\DqixHostCompile.ps1"
+Add-DqixHostCoreTypes -Root $PSScriptRoot -Paths @((Join-Path $PSScriptRoot 'DqixGraphics.cs'),(Join-Path $PSScriptRoot 'DqixNarc.cs'),(Join-Path $PSScriptRoot 'src\DqixDesktop\DqixTextureCatalog.cs'),(Join-Path $PSScriptRoot 'DqixSpritePreview.cs'))
 . "$PSScriptRoot\DqixGraphicsAdmission.ps1"
 $checks = [Collections.Generic.List[object]]::new()
 function Assert([bool]$Condition, [string]$Name) {

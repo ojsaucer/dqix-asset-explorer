@@ -13,7 +13,7 @@ The probe also checks whether the .bmdj header word at +0x0C equals its pool's
 NUL count, as it does for .bmbl.
 #>
 param(
-    [string]$Root = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED',
+    [string]$Root = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED'),
     [string]$ShowMap = 'B01M05',
     [int]$Show = 6
 )

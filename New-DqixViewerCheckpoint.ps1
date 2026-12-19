@@ -32,7 +32,8 @@ foreach($inputRoot in @($manifests,$baseline)){
 }
 Add-Type -AssemblyName System.Drawing
 if(!('DqixTextureCatalog' -as [type])){
-    Add-Type -Path "$PSScriptRoot\DqixTextureCatalog.cs" -ReferencedAssemblies @('System.Drawing',[Management.Automation.PSObject].Assembly.Location)
+    . "$PSScriptRoot\DqixHostCompile.ps1"
+    Add-DqixHostCoreTypes -Root $PSScriptRoot -Paths @((Join-Path $PSScriptRoot 'src\DqixDesktop\DqixTextureCatalog.cs'))
 }
 function Image-Path([string]$Root,[string]$Relative){
     if(!$Relative -or [IO.Path]::IsPathRooted($Relative)){throw 'Canonical manifest paths must be relative.'}
@@ -125,7 +126,7 @@ if($AdditiveBaselineCheckpointPath){
 }
 foreach($root in @($manifests,$baseline)){
     foreach($name in @('assets.csv','occurrences.csv','candidates.csv','review.csv','summary.json')){
-        $path=Join-Path $root $name
+        $path=$(if (Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf) { Join-Path $root $name } else { Join-Path $root ('src\DqixDesktop\' + $name) })
         $inputs[$path]=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
     }
 }

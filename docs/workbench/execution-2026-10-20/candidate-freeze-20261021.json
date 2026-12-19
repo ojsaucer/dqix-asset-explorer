@@ -9,8 +9,8 @@
     "ReferenceRomSHA256":  "a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32",
     "ReferenceRomBytes":  268435456,
     "Gate":  "46/46 PASS",
-    "GateLog":  "C:\\Users\\johnn\\AppData\\Local\\Temp\\opencode\\workbench-candidate-freeze.log",
-    "CleanRoomLog":  "C:\\Users\\johnn\\AppData\\Local\\Temp\\opencode\\candidate-cleanroom-20261021-191428.log",
+    "GateLog":  "%USERPROFILE%\\AppData\\Local\\Temp\\opencode\\workbench-candidate-freeze.log",
+    "CleanRoomLog":  "%USERPROFILE%\\AppData\\Local\\Temp\\opencode\\candidate-cleanroom-20261021-191428.log",
     "RunRoot":  "C:\\q\\cand-20261021-191428",
     "AppDirectory":  "C:\\q\\cand-20261021-191428\\app",
     "AppManifestSHA256":  "B1A3CD7D2F7F37D5D67D307E145906FC417F67E7FA1ACD418C5815F71C7BC7F3",
@@ -38,14 +38,14 @@
                "Result":  "Pass",
                "Checks":  45,
                "Evidence":  "C:\\q\\r2-20261021-195545\\output\\evidence.json",
-               "Log":  "C:\\Users\\johnn\\AppData\\Local\\Temp\\opencode\\r2-candidate-20261021-195545.log"
+               "Log":  "%USERPROFILE%\\AppData\\Local\\Temp\\opencode\\r2-candidate-20261021-195545.log"
            },
     "Q2":  {
                "Result":  "Pass",
                "Checks":  44,
                "Evidence":  "C:\\q\\q2-20261021-195815\\q2-evidence.json",
-               "PreMoveLog":  "C:\\Users\\johnn\\AppData\\Local\\Temp\\opencode\\q2-candidate-resume6-20261021-200616.log",
-               "PostMoveLog":  "C:\\Users\\johnn\\AppData\\Local\\Temp\\opencode\\q2-post3-20261021-200616.log",
+               "PreMoveLog":  "%USERPROFILE%\\AppData\\Local\\Temp\\opencode\\q2-candidate-resume6-20261021-200616.log",
+               "PostMoveLog":  "%USERPROFILE%\\AppData\\Local\\Temp\\opencode\\q2-post3-20261021-200616.log",
                "Note":  "Internal-NTFS disposable relocation; old test-owned root unavailable; default flat launch, saved selection and research reopen passed. Derived copied cache lacked its private ACL, was preserved aside, and the default launcher recreated it; an NTFS move preserves ACLs."
            },
     "F2":  {
@@ -54,7 +54,7 @@
 
                                 ],
                "Evidence":  "C:\\q\\f2-20261021-201426\\output\\performance.json",
-               "Log":  "C:\\Users\\johnn\\AppData\\Local\\Temp\\opencode\\f2-candidate-20261021-201426.log",
+               "Log":  "%USERPROFILE%\\AppData\\Local\\Temp\\opencode\\f2-candidate-20261021-201426.log",
                "WarmSearchMaxMs":  272.3,
                "NativePreviewMaxMs":  46.4,
                "MapPreviewMaxMs":  93.2,
@@ -75,7 +75,7 @@
                       "Result":  "Pass",
                       "Checks":  45,
                       "Evidence":  "C:\\q\\r2-archive-20261021-202054\\output\\evidence.json",
-                      "Log":  "C:\\Users\\johnn\\AppData\\Local\\Temp\\opencode\\r2-archive-20261021-202054.log",
+                      "Log":  "%USERPROFILE%\\AppData\\Local\\Temp\\opencode\\r2-archive-20261021-202054.log",
                       "ExtractedApp":  "C:\\q\\candidate-archive-check"
                   },
     "ValidatedAt":  "2026-10-22T02:21:25.0146242Z",

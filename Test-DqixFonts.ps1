@@ -25,7 +25,7 @@ try {
     if($OwnedUi -or $HiddenControls){
         $startup=& "$PSScriptRoot\Initialize-DqixViewerStartup.ps1" -CheckpointPath "$PSScriptRoot\TEXTURE_LIBRARY_V2.work\obg-recovery-20261013\integration-v3\checkpoint\viewer-checkpoint.json" -CacheDirectory "$run\startup-cache" -ProgressState ([hashtable]::Synchronized(@{Phase='';Notice=''})) -CancellationToken ([Threading.CancellationToken]::None)
         $library=$startup.Library
-    }else{Add-Type -Path @($helpers|ForEach-Object {Join-Path $PSScriptRoot $_}) -ReferencedAssemblies $refs}
+    }else{. "$PSScriptRoot\DqixHostCompile.ps1"; Add-DqixHostAppTypes -Root $PSScriptRoot -Paths @($helpers|ForEach-Object {$(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $_) -PathType Leaf) { Join-Path $PSScriptRoot $_ } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $_) })}) -References $refs}
     $fonts=[DqixFontLibrary]::new($PSScriptRoot,$library)
     Assert 'Sealed persistent package is independent of session paths' ((Get-Content "$PSScriptRoot\FONT_MASK_LIBRARY\manifest.json" -Raw) -notmatch '\\.copilot|session-state')
     Assert '539 separate identities, 537 masks, two metadata-only, 127 spacing records' ($fonts.ById.Count -eq 539 -and @($fonts.Manifest.Entries|Where-Object MetadataOnly).Count -eq 2 -and @(Get-ChildItem "$PSScriptRoot\FONT_MASK_LIBRARY\masks" -File *.png).Count -eq 537 -and $fonts.Manifest.Spacing.Count -eq 127)

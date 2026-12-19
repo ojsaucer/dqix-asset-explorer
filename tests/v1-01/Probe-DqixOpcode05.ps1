@@ -17,7 +17,7 @@ the shape can be compared across file families. No slot is named unless one of
 the tests holds for every record.
 #>
 param(
-    [string]$Root = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED\data\data',
+    [string]$Root = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED\data\data'),
     [int]$Show = 12
 )
 $ErrorActionPreference = 'Stop'

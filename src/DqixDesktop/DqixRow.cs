@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Dynamic;
 using System.Globalization;
 using System.Reflection;
 
@@ -11,7 +12,7 @@ namespace Dqix.Data
     /// the decoders never see a PowerShell object, and the same member names are used.
     /// Insertion order is kept, because the catalog writes a row in header order.
     /// </summary>
-    public sealed class DqixRow : IEnumerable<KeyValuePair<string, object>>
+    public sealed partial class DqixRow : DynamicObject, IEnumerable<KeyValuePair<string, object>>
     {
         readonly List<string> order = new List<string>();
         readonly Dictionary<string, object> values = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -25,6 +26,20 @@ namespace Dqix.Data
         }
 
         public int Count { get { return values.Count; } }
+
+        // The PowerShell host used PSObject rows before the port. Dynamic member access keeps the
+        // same `$row.Name` reads and writes in scripts while the compiled app keeps the value bag.
+        public override bool TryGetMember(GetMemberBinder binder, out object result)
+        {
+            result = Value(binder.Name);
+            return true;
+        }
+
+        public override bool TrySetMember(SetMemberBinder binder, object value)
+        {
+            Add(binder.Name, value);
+            return true;
+        }
 
         public string[] Names
         {

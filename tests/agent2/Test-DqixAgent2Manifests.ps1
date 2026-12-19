@@ -8,7 +8,7 @@ inventory SHA-256. Read-only; exits non-zero on any mismatch.
 #>
 [CmdletBinding()]
 param(
-    [string]$Inventory = 'C:\Users\johnn\Desktop\v1-acceptance\a2-reconciliation-2026-12-15\inv-run1\universal-inventory.json',
+    [string]$Inventory = (Join-Path $env:TEMP 'v1-acceptance\a2-reconciliation-2026-12-15\inv-run1\universal-inventory.json'),
     [string]$ManifestDir = '',
     [string]$InventorySha = '8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee'
 )

@@ -9,8 +9,9 @@ $helpers=@('DqixGraphics.cs','DqixNarc.cs','DqixTextureCatalog.cs','DqixSpritePr
 $wpf=Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'WPF'
 $refs=@('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','System.Xaml',(Join-Path $wpf 'WindowsBase.dll'),(Join-Path $wpf 'PresentationCore.dll'),(Join-Path $wpf 'PresentationFramework.dll'),(Join-Path $wpf 'WindowsFormsIntegration.dll'),[Management.Automation.PSObject].Assembly.Location)
 $assembly=Join-Path $run 'helpers.dll'
-$helpers | ForEach-Object { Get-FileHash (Join-Path $PSScriptRoot $_) } | Select-Object Path,Hash | ConvertTo-Json | Set-Content (Join-Path $run 'source-hashes.json')
-Add-Type -Path @($helpers | ForEach-Object { Join-Path $PSScriptRoot $_ }) -ReferencedAssemblies $refs -OutputAssembly $assembly
+$helpers | ForEach-Object { Get-FileHash ($(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $_) -PathType Leaf) { Join-Path $PSScriptRoot $_ } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $_) })) } | Select-Object Path,Hash | ConvertTo-Json | Set-Content (Join-Path $run 'source-hashes.json')
+. "$PSScriptRoot\DqixHostCompile.ps1"
+Add-DqixHostAppTypes -Root $PSScriptRoot -Paths @($helpers | ForEach-Object { $(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $_) -PathType Leaf) { Join-Path $PSScriptRoot $_ } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $_) }) }) -References $refs -OutputAssembly $assembly
 Add-Type -Path $assembly
 Add-Type -ReferencedAssemblies @('System.Drawing','System.Windows.Forms','System.Core',$assembly) -TypeDefinition @'
 using System;
@@ -126,7 +127,7 @@ try {
     # The model resources require a converter file. This suite drives thumbnails only, so it names a
     # placeholder; no conversion runs and VerifyCode (which hashes the real build) is never reached.
     $placeholderTool=Join-Path $run 'apicula.exe';[IO.File]::WriteAllText($placeholderTool,'placeholder');$options.ConverterPath=$placeholderTool
-    foreach($name in @('DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixLzDecompressor.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixAreaModelManifest.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs')) { $options.HelperHashes.Add($name,(Get-FileHash (Join-Path $PSScriptRoot $name)).Hash) }
+    foreach($name in @('DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixLzDecompressor.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixAreaModelManifest.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs')) { $options.HelperHashes.Add($name,(Get-FileHash ($(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $name) }))).Hash) }
     $browser=[DqixModelBrowser]::new($library,$options);$browser.SetGridLayout($true)
     $list=[ShutdownFixture]::Field($browser,'listThumbs');$grid=[ShutdownFixture]::Field($browser,'gridThumbs');$cache=[ShutdownFixture]::Field($browser,'thumbCache')
     $cache.PutMemory('retained',[Drawing.Bitmap]::new(2,2))

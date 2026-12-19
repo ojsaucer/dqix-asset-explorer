@@ -1,24 +1,17 @@
 <#
 .SYNOPSIS
-Compares the loose helper copies the release ships with the copies the desktop build compiles.
+Verifies the collapsed single-source helper layout and its recorded evidence.
 .DESCRIPTION
-Five helpers exist twice: the loose root `<name>.cs` that the release ships and `src/DqixDesktop/<name>.cs`
-that DqixDesktop.csproj compiles. They cannot be the same text, because the port replaces
-`PSObject` with `DqixRow`, `JavaScriptSerializer` with `DqixJsonSerializer` and `LanguagePrimitives`
-conversions with invariant text, and it drops the PowerShell launcher strings. They must not drift
-in any other way.
+The six helpers that used to exist as loose root files and under src\DqixDesktop now have one
+source copy under src\DqixDesktop. The release bundle and the desktop project both bind that
+copy (under the same flat file name). This suite fails if a root copy reappears, if a source
+copy disappears, or if the recorded source hash differs from tests\workbench\helper-port-drift.json.
 
-This suite removes the documented substitutions, drops `using` lines, line endings and byte-order
-marks from both sides, diffs the result and compares that diff with the reviewed record in
-`tests/workbench/helper-port-drift.json`. The record pins the differing lines and their SHA256 per
-pair, so a change on one side alone fails here, and a change that keeps both sides in step still
-needs the record updated by hand in the same commit.
+The record keeps the reviewed pre-collapse drift entries as HistoricDrift and adds the
+collapse evidence (removed root SHA256 at ea59b806, current source SHA256, bytes and lines).
 
   powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixHelperDrift.ps1
   powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixHelperDrift.ps1 -EmitBaseline
-
--EmitBaseline prints the current record to stdout and writes nothing. Use it only after reading the
-diff it stands for.
 #>
 [CmdletBinding()]
 param(
@@ -27,100 +20,118 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$pairs = @('DqixModelResources.cs', 'DqixTextureCatalog.cs', 'DqixTextureExport.cs', 'DqixTextureViewer.cs', 'DqixViewerStartup.cs')
+$pairs = @('DqixModelResources.cs', 'DqixResearchStore.cs', 'DqixTextureCatalog.cs', 'DqixTextureExport.cs', 'DqixTextureViewer.cs', 'DqixViewerStartup.cs')
 $baselinePath = Join-Path $PSScriptRoot 'tests\workbench\helper-port-drift.json'
+$baseCommit = 'ea59b806'
 $checks = 0
 function Assert([bool]$Ok, [string]$Message) { if (-not $Ok) { throw "FAIL: $Message" }; $script:checks++ }
-
-# Both sides are put in one normalized form, so only differences the port does not document remain.
-function ConvertTo-PortNormalForm([string]$Path, [string]$Out) {
-    $text = [IO.File]::ReadAllText($Path)
-    if ($text.Length -gt 0 -and $text[0] -eq [char]0xFEFF) { $text = $text.Substring(1) }
-    $text = $text.Replace("`r`n", "`n")
-    $text = $text.Replace('DqixJsonSerializer', 'JavaScriptSerializer')
-    $text = $text.Replace('DqixRow', 'PSObject')
-    $text = $text.Replace('LanguagePrimitives.ConvertTo<string>', 'XCONV')
-    $lines = $text.Split("`n") | Where-Object { $_ -notmatch '^\s*using ' }
-    [IO.File]::WriteAllText($Out, ($lines -join "`n"), (New-Object System.Text.UTF8Encoding($false)))
+function Get-FileSha256([string]$Path) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($Path))).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+}
+function Get-RemovedRootSha256([string]$Name, [string]$Temp) {
+    $out = Join-Path $Temp ('root-' + $Name)
+    $err = $out + '.err'
+    $args = '--no-pager show ' + $baseCommit + ':' + $Name
+    $p = Start-Process -FilePath 'git' -ArgumentList $args -WorkingDirectory $PSScriptRoot -RedirectStandardOutput $out -RedirectStandardError $err -NoNewWindow -Wait -PassThru
+    if ($p.ExitCode -ne 0) { return '' }
+    return Get-FileSha256 $out
 }
 
-function Get-PortComparison([string]$Root, [string]$Pair, [string]$Temp) {
-    $loose = Join-Path $Root $Pair
-    $port = Join-Path $Root ('src\DqixDesktop\' + $Pair)
-    if (!(Test-Path -LiteralPath $loose -PathType Leaf)) { throw "The release copy is missing: $Pair" }
-    if (!(Test-Path -LiteralPath $port -PathType Leaf)) { throw "The compiled copy is missing: src\DqixDesktop\$Pair" }
-    $left = Join-Path $Temp ('loose-' + $Pair)
-    $right = Join-Path $Temp ('port-' + $Pair)
-    $diffFile = Join-Path $Temp ('diff-' + $Pair + '.txt')
-    $errorFile = Join-Path $Temp ('diff-' + $Pair + '.err.txt')
-    ConvertTo-PortNormalForm $loose $left
-    ConvertTo-PortNormalForm $port $right
-    # Read git's raw UTF-8 output directly. Piping a native command through PowerShell 5.1
-    # decodes it with the console code page, so the same diff hashed differently on a
-    # CP437 console and on the UTF-8 gate console.
-    $gitArgs = '--no-pager diff --no-index --unified=0 -- "' + $left + '" "' + $right + '"'
-    $process = Start-Process -FilePath 'git' -ArgumentList $gitArgs -RedirectStandardOutput $diffFile -RedirectStandardError $errorFile -NoNewWindow -Wait -PassThru
-    if ($process.ExitCode -gt 1) {
-        $detail = [IO.File]::ReadAllText($errorFile, [Text.Encoding]::UTF8)
-        throw ("git diff failed for {0} (exit {1}): {2}" -f $Pair, $process.ExitCode, $detail.Trim())
-    }
-    $text = [IO.File]::ReadAllText($diffFile, [Text.Encoding]::UTF8)
-    $changed = @($text -split "`n" | Where-Object { $_ -match '^[-+](?:[^-+]|$)' })
-    $hunks = @($text -split "`n" | Where-Object { $_ -match '^@@' }).Count
-    $sha = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(
-        [Text.Encoding]::UTF8.GetBytes(($changed -join "`n")))).Replace('-', '').ToLowerInvariant()
-    $lines = @($text -split "`n" | Where-Object { $_ -match '^[-+](?:[^-+]|$)' -or $_ -match '^@@' } |
-        ForEach-Object { $_ -replace '^(---|\+\+\+) [ab]/.*$', '' })
-    return [pscustomobject]@{ File = $Pair; ChangedLines = $changed.Count; Hunks = $hunks; DiffSHA256 = $sha; Diff = $lines }
-}
-
-$temp = Join-Path $env:TEMP ('dqix-helper-drift-' + [Guid]::NewGuid().ToString('N'))
+$temp = Join-Path $env:TEMP ('dqix-helper-collapse-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $temp | Out-Null
 try {
-    # The record must cover the release-shipped helpers that the desktop build compiles, no more.
     $shipped = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'dqix-release-files.json') -Raw | ConvertFrom-Json
     $files = @($shipped.Files)
-    foreach ($pair in $pairs) { Assert ($files -ccontains $pair) "$pair is compared but the release does not ship it" }
+    foreach ($pair in $pairs) { Assert ($files -ccontains $pair) "$pair is verified but the release does not ship it" }
 
     $current = @()
-    foreach ($pair in $pairs) { $current += Get-PortComparison $PSScriptRoot $pair $temp }
+    foreach ($pair in $pairs) {
+        $rootPath = Join-Path $PSScriptRoot $pair
+        $sourcePath = Join-Path $PSScriptRoot ('src\DqixDesktop\' + $pair)
+        $rootPresent = Test-Path -LiteralPath $rootPath -PathType Leaf
+        $sourcePresent = Test-Path -LiteralPath $sourcePath -PathType Leaf
+        $bytes = 0; $lines = 0; $sourceSha = ''
+        if ($sourcePresent) {
+            $bytes = (Get-Item -LiteralPath $sourcePath).Length
+            $lines = @([IO.File]::ReadAllLines($sourcePath)).Count
+            $sourceSha = Get-FileSha256 $sourcePath
+        }
+        $current += [pscustomobject]@{
+            File = $pair
+            RootPresent = $rootPresent
+            SourcePath = 'src\DqixDesktop\' + $pair
+            SourceSHA256 = $sourceSha
+            SourceBytes = $bytes
+            SourceLines = $lines
+            RemovedRootSHA256 = (Get-RemovedRootSha256 $pair $temp)
+        }
+    }
+
+    $previous = $null
+    if (Test-Path -LiteralPath $baselinePath -PathType Leaf) {
+        $previous = Get-Content -LiteralPath $baselinePath -Raw | ConvertFrom-Json
+    }
+    $historic = @()
+    if ($null -ne $previous -and $previous.PSObject.Properties['HistoricDrift']) { $historic = @($previous.HistoricDrift) }
+    elseif ($null -ne $previous -and $previous.PSObject.Properties['Pairs']) {
+        $historic = @($previous.Pairs | ForEach-Object {
+            [ordered]@{ File = $_.File; ChangedLines = $_.ChangedLines; Hunks = $_.Hunks; DiffSHA256 = $_.DiffSHA256 }
+        })
+    }
 
     if ($EmitBaseline) {
-        $record = @($current | ForEach-Object { [ordered]@{ File = $_.File; ChangedLines = $_.ChangedLines; Hunks = $_.Hunks; DiffSHA256 = $_.DiffSHA256 } })
-        [pscustomobject]@{ Generated = (Get-Date -Format 'yyyy-MM-dd'); Pairs = $record } | ConvertTo-Json -Depth 5
+        $record = @($current | ForEach-Object {
+            [ordered]@{
+                File = $_.File
+                RootPresent = $_.RootPresent
+                SourcePath = $_.SourcePath
+                SourceSHA256 = $_.SourceSHA256
+                SourceBytes = $_.SourceBytes
+                SourceLines = $_.SourceLines
+                RemovedRootSHA256 = $_.RemovedRootSHA256
+            }
+        })
+        [pscustomobject]@{
+            Generated = (Get-Date -Format 'yyyy-MM-dd')
+            Mode = 'single-source'
+            BaseCommit = $baseCommit
+            Evidence = 'Loose root copies removed; src\DqixDesktop copies are the single source for DqixDesktop.csproj, the PowerShell host compile and the flat-name release bundle. SourceSHA256 and RemovedRootSHA256 are SHA256 bytes; HistoricDrift keeps the reviewed pre-collapse diff record.'
+            Pairs = $record
+            HistoricDrift = $historic
+        } | ConvertTo-Json -Depth 8
         return
     }
 
-    Assert (Test-Path -LiteralPath $baselinePath -PathType Leaf) 'the reviewed drift record is missing: tests\workbench\helper-port-drift.json'
+    Assert (Test-Path -LiteralPath $baselinePath -PathType Leaf) 'the collapse evidence record is missing: tests\workbench\helper-port-drift.json'
     $baseline = Get-Content -LiteralPath $baselinePath -Raw | ConvertFrom-Json
+    Assert ($baseline.Mode -ceq 'single-source') 'the baseline does not record single-source mode'
+    Assert ($baseline.BaseCommit -ceq $baseCommit) 'the baseline does not record the pre-collapse base commit'
+    Assert ($baseline.Evidence -match 'Loose root copies removed') 'the baseline lacks collapse evidence text'
     $reviewed = @($baseline.Pairs)
-    Assert ($reviewed.Count -eq $pairs.Count) "the record covers $($reviewed.Count) pair(s), the suite compares $($pairs.Count)"
-    foreach ($pair in $pairs) {
-        $seen = @($reviewed | Where-Object { $_.File -ceq $pair })
-        Assert ($seen.Count -eq 1) "the record must name $pair exactly once"
+    Assert ($reviewed.Count -eq $pairs.Count) "the record covers $($reviewed.Count) file(s), the suite verifies $($pairs.Count)"
+    $historic = @($baseline.HistoricDrift)
+    Assert ($historic.Count -ge 5) 'the pre-collapse drift record is not retained'
+    foreach ($entry in $historic) {
+        Assert ($entry.File -and $entry.DiffSHA256 -match '^[a-f0-9]{64}$' -and $entry.Hunks -ge 0) "historic drift entry is incomplete: $($entry.File)"
     }
-
-    foreach ($result in $current) {
-        $record = @($reviewed | Where-Object { $_.File -ceq $result.File })[0]
-        if ($result.DiffSHA256 -cne [string]$record.DiffSHA256 -or $result.ChangedLines -ne [int]$record.ChangedLines -or $result.Hunks -ne [int]$record.Hunks) {
-            Write-Host ("Changes between the shipped and the compiled copy of {0}:" -f $result.File)
-            foreach ($line in $result.Diff) { Write-Host ('  ' + $line) }
-            throw (("FAIL: {0} drifted: the difference between the shipped and the compiled copy is not the reviewed difference " +
-                '(now {1} differing line(s) in {2} hunk(s), reviewed {3} in {4}). Keep the two copies in step, then refresh ' +
-                'tests\workbench\helper-port-drift.json with -EmitBaseline in the same commit.') -f `
-                $result.File, $result.ChangedLines, $result.Hunks, $record.ChangedLines, $record.Hunks)
-        }
-        Write-Host ("PASS: {0} matches its reviewed diff ({1} differing line(s) in {2} hunk(s), {3})." -f `
-            $result.File, $result.ChangedLines, $result.Hunks, $result.DiffSHA256.Substring(0, 16))
+    foreach ($pair in $pairs) {
+        $result = @($current | Where-Object { $_.File -ceq $pair })[0]
+        $record = @($reviewed | Where-Object { $_.File -ceq $pair })[0]
+        Assert ($null -ne $record) "the record does not cover $pair"
+        Assert (!$result.RootPresent) "a loose root copy exists for $pair; the single source is $($result.SourcePath)"
+        Assert ($result.SourceSHA256 -match '^[a-f0-9]{64}$') "the single source is missing: $($result.SourcePath)"
+        Assert ($record.SourcePath -ceq $result.SourcePath) "the recorded source path differs for $pair"
+        Assert ($record.SourceSHA256 -ceq $result.SourceSHA256) "the single source changed for $pair; update the record with -EmitBaseline after review"
+        Assert ([int]$record.SourceBytes -eq $result.SourceBytes -and [int]$record.SourceLines -eq $result.SourceLines) "the recorded size differs for $pair"
+        Assert ($record.RemovedRootSHA256 -match '^[a-f0-9]{64}$') "the removed root evidence is missing for $pair"
+        Write-Host ("PASS: {0} has one source at {1} ({2} bytes, {3} lines, sha256 {4}); root removed." -f `
+            $pair, $result.SourcePath, $result.SourceBytes, $result.SourceLines, $result.SourceSHA256.Substring(0, 16))
         $checks++
     }
 
-    # One pair needs no substitution at all: it must be identical after normalization.
-    $strict = @($current | Where-Object { $_.File -ceq 'DqixModelResources.cs' })[0]
-    Assert ($strict.ChangedLines -eq 0) 'DqixModelResources.cs differs from its compiled copy after the documented substitutions'
-
-    Write-Host ("PASS: {0} helper pair(s) compared with the compiled copies; {1} check(s). Record generated {2}." -f `
-        $pairs.Count, $checks, $baseline.Generated)
+    Write-Host ("PASS: {0} helper file(s) verified as single-source; {1} check(s). Record generated {2}." -f $pairs.Count, $checks, $baseline.Generated)
 }
 finally {
     Remove-Item -Recurse -Force $temp -ErrorAction SilentlyContinue

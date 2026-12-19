@@ -14,7 +14,7 @@ Every string is a .chr path in at least one form, so the test is whether the
 operand pattern is shared while the opcode number and the other slots differ.
 #>
 param(
-    [string]$Root = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED\data\data'
+    [string]$Root = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED\data\data')
 )
 $ErrorActionPreference = 'Stop'
 $repo = Join-Path $PSScriptRoot '..\..'

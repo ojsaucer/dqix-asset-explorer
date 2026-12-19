@@ -12,23 +12,14 @@ function Reject([scriptblock]$Action,[string]$Pattern){
     $message='';try{& $Action | Out-Null}catch{$message=$_.Exception.ToString()}
     Assert ($message -match $Pattern) "Expected rejection '$Pattern'; got '$message'."
 }
-# Two files with one name are two files that will be edited apart: DqixTextureViewer.cs sat in both places,
-# the build compiled only src\DqixDesktop, and a whole day of texture-export fixes did nothing. Each allowed
-# pair below is a host binding, and a new pair fails the build.
-$hostBoundPairs=@{
-    'DqixTextureViewer.cs'  = 'root copy binds PSObject for the PowerShell host; src copy binds DqixRow for the app'
-    'DqixModelResources.cs' = 'same split: PSObject host against the app host'
-    'DqixResearchStore.cs'  = 'same split: PSObject host against the app host'
-    'DqixTextureCatalog.cs' = 'same split: PSObject host against the app host'
-    'DqixTextureExport.cs'  = 'same split: PSObject host against the app host'
-    'DqixViewerStartup.cs'  = 'same split: PSObject host against the app host'
-}
+# Paired helpers live only under src\DqixDesktop. The release ships them under their flat names from
+# that single source; a reappearing root copy or a missing source copy fails here.
+$pairedSources=@('DqixModelResources.cs','DqixResearchStore.cs','DqixTextureCatalog.cs','DqixTextureExport.cs','DqixTextureViewer.cs','DqixViewerStartup.cs')
 $rootNames=@(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.cs' -File | ForEach-Object { $_.Name })
-$srcNames=@(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src\DqixDesktop') -Filter '*.cs' -File | ForEach-Object { $_.Name })
-$duplicated=@($rootNames | Where-Object { $srcNames -ccontains $_ })
-$unexplained=@($duplicated | Where-Object { !$hostBoundPairs.ContainsKey($_) })
-Assert ($unexplained.Count -eq 0) ('A source file exists at the root and under src\DqixDesktop with no recorded reason: ' + ($unexplained -join ', '))
-foreach($name in $duplicated){Assert ($hostBoundPairs.ContainsKey($name)) "Paired source without a reason: $name"}
+foreach($name in $pairedSources){
+    Assert (!(Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf)) "Root copy of paired source exists: $name"
+    Assert (Test-Path -LiteralPath (Join-Path $PSScriptRoot ('src\DqixDesktop\' + $name)) -PathType Leaf) "Single source copy is missing: src\DqixDesktop\$name"
+}
 $existing=Join-Path $run 'existing';[void][IO.Directory]::CreateDirectory($existing)
 $sentinel=Join-Path $existing 'keep.txt';[IO.File]::WriteAllText($sentinel,'keep')
 Reject {& "$PSScriptRoot\Build-DqixRelease.ps1" -OutputPath $existing -SourceOnly} 'fresh'
@@ -46,11 +37,12 @@ $spec=Get-Content -LiteralPath "$PSScriptRoot\dqix-release-files.json" -Raw | Co
 # helper cannot slip out of the bundle unseen.
 $analysisOnly=@('DqixAdditiveCohort.cs','DqixContactSheet.cs','DqixContextRefinement20261012.cs','DqixCoverage.cs','DqixSymbolNativeAudit.cs','DqixTextureGapAnalysis.cs','DqixTextureRoundTrip.cs')
 $rootCs=@(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.cs' -File | ForEach-Object { $_.Name })
+$sourceCs=@($rootCs + $pairedSources)
 $shippedCs=@($spec.Files | Where-Object { $_ -like '*.cs' })
 $testOnly=@($rootCs | Where-Object { $_ -like 'Test-*.cs' })
-$unaccounted=@($rootCs | Where-Object { $shippedCs -notcontains $_ -and $testOnly -notcontains $_ -and $analysisOnly -notcontains $_ })
-Assert ($unaccounted.Count -eq 0) ('A root .cs is neither in dqix-release-files.json nor named as analysis-only: ' + ($unaccounted -join ', '))
-Assert (($shippedCs.Count + $testOnly.Count + $analysisOnly.Count) -eq $rootCs.Count) ('The release set and its exclusions do not add up: ' + $shippedCs.Count + ' shipped + ' + $testOnly.Count + ' test-only + ' + $analysisOnly.Count + ' analysis-only != ' + $rootCs.Count + ' root .cs')
+$unaccounted=@($sourceCs | Where-Object { $shippedCs -notcontains $_ -and $testOnly -notcontains $_ -and $analysisOnly -notcontains $_ })
+Assert ($unaccounted.Count -eq 0) ('A source .cs is neither in dqix-release-files.json nor named as analysis-only: ' + ($unaccounted -join ', '))
+Assert (($shippedCs.Count + $testOnly.Count + $analysisOnly.Count) -eq $sourceCs.Count) ('The release set and its exclusions do not add up: ' + $shippedCs.Count + ' shipped + ' + $testOnly.Count + ' test-only + ' + $analysisOnly.Count + ' analysis-only != ' + $sourceCs.Count + ' source .cs')
 $files=@(Get-ChildItem -LiteralPath $bundle.OutputDirectory -Recurse -File)
 Assert ($files.Count -eq @($spec.Files).Count+1) 'Public bundle has unexpected files.'
 Assert (@(Get-ChildItem -LiteralPath $bundle.OutputDirectory -Directory).Count -eq 0) 'Source-only bundle copied a private/tool directory.'

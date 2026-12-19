@@ -492,6 +492,10 @@ public sealed class DqixModelResources
     public static string HelperFile(DqixModelOptions options, string codeDirectory, string name)
     {
         if (File.Exists(Path.Combine(Path.GetFullPath(codeDirectory), name))) return LocalPath(codeDirectory, name);
+        // Source-tree runs bind the desktop project's single source under src\\DqixDesktop; a release
+        // bundle or build output keeps the same loose name beside the executable and takes the branch above.
+        string ported = Path.Combine("src", "DqixDesktop", name);
+        if (File.Exists(Path.Combine(Path.GetFullPath(codeDirectory), ported))) return LocalPath(codeDirectory, ported);
         if (options != null && !String.IsNullOrEmpty(options.CodeFolder) && File.Exists(Path.Combine(Path.GetFullPath(options.CodeFolder), name)))
             return LocalPath(options.CodeFolder, name);
         return LocalPath(codeDirectory, name);

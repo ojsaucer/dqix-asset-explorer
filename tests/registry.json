@@ -745,7 +745,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAreaScenesReal.ps1 -Workspace C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f -SkipUI \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAreaScenesReal.ps1 -Workspace %USERPROFILE%\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f -SkipUI \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-14"
                                    },
@@ -4823,7 +4823,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\v1-01\\Test-DqixMovieCatalogPage.ps1 -Build C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\v1-01\\Test-DqixMovieCatalogPage.ps1 -Build %USERPROFILE%\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-14"
                                    },
@@ -4934,7 +4934,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\v1-01\\Test-DqixMovieExport.ps1 -Ffmpeg C:\\Users\\johnn\\Desktop\\dqix-wt-shell\\tools\\ffmpeg\\ffmpeg.exe",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\v1-01\\Test-DqixMovieExport.ps1 -Ffmpeg %USERPROFILE%\\Desktop\\dqix-wt-shell\\tools\\ffmpeg\\ffmpeg.exe",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-14"
                                    },

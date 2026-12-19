@@ -3,7 +3,7 @@
 #   2. Opcode 0x6c in BMBL and 0x73 in BMDJ: does a 0x6c name resolve to a stored .nsbtx member of the
 #      same archive, and what shape do the 0x73 arguments have?
 param(
-    [string]$Root = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED\data\data'
+    [string]$Root = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED\data\data')
 )
 $ErrorActionPreference = 'Stop'
 $repo = Join-Path $PSScriptRoot '..\..'

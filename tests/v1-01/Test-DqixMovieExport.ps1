@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$Build = 'C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f',
+    [string]$Build = (Join-Path $env:TEMP 'v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f'),
     [string]$Ffmpeg = ''
 )
 # Proves the exported MP4 decodes to the same picture the preview paints, and proves the export

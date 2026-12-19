@@ -8,7 +8,7 @@ of 19999 and above, reports which map carries which id, and prints the opcode th
 carried it, so a join is either shown or not.
 #>
 param(
-    [string]$Root = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED',
+    [string]$Root = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED'),
     [int]$Show = 12
 )
 $ErrorActionPreference = 'Stop'

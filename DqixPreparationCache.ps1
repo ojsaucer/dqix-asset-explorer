@@ -75,7 +75,7 @@ function Get-DqixResourceFileVersion {
     param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string[]]$Files)
     $lines = New-Object 'System.Collections.Generic.List[string]'
     foreach ($name in @($Files | Sort-Object)) {
-        $path = Join-Path $Root $name
+        $path = $(if (Test-Path -LiteralPath (Join-Path $Root $name) -PathType Leaf) { Join-Path $Root $name } else { Join-Path $Root ('src\DqixDesktop\' + $name) })
         if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Resource decoder or processor file is missing: $name" }
         $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
         $lines.Add($name + ':' + $hash)

@@ -29,7 +29,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 if (-not ('DqixTextureCatalog' -as [type])) {
-    Add-Type -Path (Join-Path $PSScriptRoot 'DqixTextureCatalog.cs') -ReferencedAssemblies @('System.Drawing', [System.Management.Automation.PSObject].Assembly.Location)
+    . "$PSScriptRoot\DqixHostCompile.ps1"; Add-DqixHostCoreTypes -Root $PSScriptRoot -Paths @((Join-Path $PSScriptRoot 'src\DqixDesktop\DqixTextureCatalog.cs'))
 }
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $output) { throw "Output must be a fresh directory: $output" }
@@ -193,8 +193,28 @@ $summary = [ordered]@{
 foreach ($category in $categories) { $summary.Categories[$category] = @($assets | Where-Object { $_.Category -ceq $category }).Count }
 Write-Json (Join-Path $output 'summary.json') $summary
 $bundle = [DqixTextureCatalog]::Gallery([System.Management.Automation.PSObject[]]$assets.ToArray(), [System.Management.Automation.PSObject[]]$occurrences.ToArray(), [System.Management.Automation.PSObject[]]$reviews.ToArray())
+function ConvertTo-GalleryJsonValue($value) {
+    if ($null -eq $value) { return $null }
+    if ($value -is [Dqix.Data.DqixRow]) {
+        $row = [ordered]@{}
+        foreach ($pair in $value) { $row[$pair.Key] = ConvertTo-GalleryJsonValue $pair.Value }
+        return $row
+    }
+    if ($value -is [string] -or $value -is [byte[]] -or $value -is [ValueType]) { return $value }
+    if ($value -is [System.Collections.IDictionary]) {
+        $copy = [ordered]@{}
+        foreach ($entry in $value.GetEnumerator()) { $copy[[string]$entry.Key] = ConvertTo-GalleryJsonValue $entry.Value }
+        return $copy
+    }
+    if ($value -is [System.Collections.IEnumerable]) {
+        $items = New-Object System.Collections.ArrayList
+        foreach ($item in $value) { [void]$items.Add((ConvertTo-GalleryJsonValue $item)) }
+        return ,$items.ToArray()
+    }
+    return $value
+}
 function Script-Json($value) {
-    $json = ConvertTo-Json -InputObject $value -Depth 30 -Compress
+    $json = ConvertTo-Json -InputObject (ConvertTo-GalleryJsonValue $value) -Depth 30 -Compress
     return $json.Replace('&','\u0026').Replace('<','\u003c').Replace('>','\u003e').Replace([string][char]0x2028,'\u2028').Replace([string][char]0x2029,'\u2029')
 }
 $catalog = Script-Json $bundle.Index

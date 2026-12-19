@@ -14,7 +14,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repo = $PSScriptRoot
-if (-not $WorkspacePath) { $WorkspacePath = 'C:\Users\johnn\Desktop\dqix-ws-nops2' }
+if (-not $WorkspacePath) { $WorkspacePath = (Join-Path $env:TEMP 'dqix-ws-nops2') }
 $appExe = Join-Path $repo 'src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.exe'
 $appDll = Join-Path $repo 'src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.dll'
 $dotnetHost = Join-Path $env:LOCALAPPDATA 'dotnet10\dotnet.exe'

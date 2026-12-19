@@ -22,7 +22,7 @@ four narrow tests used to name a group:
   - 0x05: argument types, float range and integer count.
 #>
 param(
-    [string]$Root = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED\data\data',
+    [string]$Root = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED\data\data'),
     [int]$Show = 8
 )
 $ErrorActionPreference = 'Stop'

@@ -16,7 +16,7 @@ param(
     [string]$Sheet = '',
     [switch]$All,
     [string]$OutDir = '',
-    [string]$Root = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED\data\data\ani'
+    [string]$Root = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED\data\data\ani')
 )
 $ErrorActionPreference = 'Stop'
 

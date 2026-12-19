@@ -295,7 +295,7 @@ try {
         'DqixArchiveExtraction.cs', 'DqixGraphics.cs', 'DqixTextureEvidence.cs', 'DqixModelGeometry.cs', 'DqixModelResources.cs',
         'DqixModelPreview.cs', 'DqixModelRaster.cs', 'DqixFonts.cs', 'DqixFontMaskExtractor.cs', 'DqixSymbols.cs',
         'DqixRomSymbolExtractor.cs', 'DqixTextureViewer.cs')
-    foreach ($name in $rootFiles) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $srcRoot $name) }
+    foreach ($name in $rootFiles) { Copy-Item -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $name) })) -Destination (Join-Path $srcRoot $name) }
     $prepDir = Join-Path $srcRoot 'src\DqixDesktop\Preparation'
     [void][IO.Directory]::CreateDirectory($prepDir)
     foreach ($name in @('TextureStage.cs', 'TwoDStage.cs', 'CandidateStage.cs', 'CandidateNitro.cs', 'FontsStage.cs', 'SymbolsStage.cs')) {

@@ -11,11 +11,11 @@
 #   link-transitions.csv from tests/readers/placement/Invoke-DqixAreaScriptInventory.ps1
 [CmdletBinding()]
 param(
-    [string]$RomPath = 'C:/Users/johnn/Desktop/v1-acceptance/rom/dqix.nds',
+    [string]$RomPath = (Join-Path $env:TEMP 'v1-acceptance\rom\dqix.nds'),
     [string]$Census = (Join-Path $env:TEMP 'a03-census-v4\census.csv'),
-    [string]$CastPlacements = 'C:/Users/johnn/AppData/Local/Temp/a03-npc/cast-out/cast-placements.csv',
-    [string]$LinkTransitions = 'C:/Users/johnn/AppData/Local/Temp/a03-npc/driver-out4/link-transitions.csv',
-    [string]$LinkRegions = 'C:/Users/johnn/AppData/Local/Temp/a03-npc/driver-out4/link-regions.csv',
+    [string]$CastPlacements = (Join-Path $env:TEMP 'a03-npc\cast-out\cast-placements.csv'),
+    [string]$LinkTransitions = (Join-Path $env:TEMP 'a03-npc\driver-out4\link-transitions.csv'),
+    [string]$LinkRegions = (Join-Path $env:TEMP 'a03-npc\driver-out4\link-regions.csv'),
     [string]$Areas = 'C01,C01M14,C01M15,M01,M02,C02',
     [string]$Out = (Join-Path $env:TEMP 'a03-extent'),
     [switch]$Dump

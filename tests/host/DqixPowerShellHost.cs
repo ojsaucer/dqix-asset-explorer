@@ -1,0 +1,18 @@
+﻿using System;
+namespace System.Text.Json.Serialization { [AttributeUsage(AttributeTargets.Property|AttributeTargets.Field)] public sealed class JsonIgnoreAttribute : Attribute { } }
+namespace System.Text.Json { public sealed class JsonSerializerOptions { public bool WriteIndented {get;set;} public int MaxDepth {get;set;} } public static class JsonSerializer { public static string Serialize(object v, JsonSerializerOptions o=null){ return new System.Web.Script.Serialization.JavaScriptSerializer{MaxJsonLength=int.MaxValue}.Serialize(v); } } public enum JsonValueKind { Undefined, Object, Array, String, Number, True, False, Null } public struct JsonElement { readonly object value; public JsonElement(object v){ value=v; } public JsonValueKind ValueKind { get { if (value == null) return JsonValueKind.Null; if (value is string) return JsonValueKind.String; if (value is bool) return (bool)value ? JsonValueKind.True : JsonValueKind.False; if (value is System.Collections.IDictionary) return JsonValueKind.Object; if (value is System.Collections.IEnumerable) return JsonValueKind.Array; return JsonValueKind.Number; } } public string GetString(){ return value == null ? null : Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture); } public JsonProperty[] EnumerateObject(){ var list = new System.Collections.Generic.List<JsonProperty>(); var d = value as System.Collections.IDictionary; if (d != null) foreach (System.Collections.DictionaryEntry e in d) list.Add(new JsonProperty(Convert.ToString(e.Key), new JsonElement(e.Value))); return list.ToArray(); } } public struct JsonProperty { public string Name; public JsonElement Value; public JsonProperty(string n, JsonElement v){ Name=n; Value=v; } public bool NameEquals(string n){ return Name == n; } } public sealed class JsonDocument : IDisposable { readonly JsonElement root; JsonDocument(object v){ root = new JsonElement(v); } public JsonElement RootElement { get { return root; } } public static JsonDocument Parse(System.IO.Stream s){ using (var r = new System.IO.StreamReader(s, System.Text.Encoding.UTF8, true, 4096, true)){ var text = r.ReadToEnd(); var o = new System.Web.Script.Serialization.JavaScriptSerializer{MaxJsonLength=int.MaxValue}.DeserializeObject(text); return new JsonDocument(o); } } public void Dispose(){} } }
+namespace Dqix.Data {
+  public sealed class DqixJsonSerializer {
+    public int MaxJsonLength { get; set; }
+    public int RecursionLimit { get; set; }
+    readonly System.Web.Script.Serialization.JavaScriptSerializer inner = new System.Web.Script.Serialization.JavaScriptSerializer();
+    public string Serialize(object v){ inner.MaxJsonLength=MaxJsonLength>0?MaxJsonLength:2097152; return inner.Serialize(v); }
+    public T Deserialize<T>(string s){ inner.MaxJsonLength=MaxJsonLength>0?MaxJsonLength:2097152; return inner.Deserialize<T>(s); }
+    public object DeserializeObject(string s){ inner.MaxJsonLength=MaxJsonLength>0?MaxJsonLength:2097152; return inner.DeserializeObject(s); } public object Deserialize(string s, Type t){ inner.MaxJsonLength=MaxJsonLength>0?MaxJsonLength:2097152; return inner.Deserialize(s,t); } public object DeserializeObject(string s, int m){ inner.MaxJsonLength=m>0?m:2097152; return inner.DeserializeObject(s); }
+  }
+}
+namespace Dqix.Preparation { public static class StageReceipt { public const int MaxRecordLength = 256 * 1024 * 1024; }
+  public static class PrepareService {
+    public static string RunSingleStage(string a,string b,string c,string d,Action<string> e,System.Threading.CancellationToken f,string g){ throw new NotSupportedException("host compile stub"); }
+  }
+}

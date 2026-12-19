@@ -62,7 +62,7 @@ namespace Dqix.Working
         'DqixPreparationFiles.cs',
         'src\DqixDesktop\Preparation\CandidateStage.cs',
         'src\DqixDesktop\Preparation\CandidateNitro.cs'
-    ) | ForEach-Object { Join-Path $PSScriptRoot $_ }
+    ) | ForEach-Object { $(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $_) -PathType Leaf) { Join-Path $PSScriptRoot $_ } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $_) }) }
     Add-Type -Path (@($shim) + $sources) -ReferencedAssemblies @('System.Drawing', 'System.Core', 'System.Web.Extensions') -ErrorAction Stop
 
     function W16([byte[]]$bytes, [int]$offset, [int]$value) {

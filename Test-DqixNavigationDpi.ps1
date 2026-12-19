@@ -80,7 +80,7 @@ try{
     Assert 'First Textures visit after All Files renders rows and painted thumbnails' ($viewer.ActiveSection -eq 'Textures' -and $textures.Rows.Count -gt 0 -and $painted -gt 0)
     $viewer.NavigateTo('All Files');[Windows.Forms.Application]::DoEvents()
     $shell=Field $viewer 'navigationLayout';$navigation=Field $viewer 'navigation'
-    Assert 'Default 100% layout keeps the established 150 px section column' ([int]$shell.ColumnStyles[0].Width -eq 150)
+    Assert 'Default 100% layout keeps the 150 px label column plus scrollbar allowance' ([int]$shell.ColumnStyles[0].Width -eq 175 -and [int](Field $viewer 'navWidthPreference') -eq 150)
     Assert 'Default 100% layout keeps the 132 x 56 section buttons' ((Control 'SectionTextures').Width -eq 132 -and (Control 'SectionTextures').Height -eq 56)
     $accessible=$true
     foreach($name in @('Textures','Sprites','Maps','Models','Fonts','Symbols')){
@@ -133,7 +133,7 @@ try{
     # The Text surface: a section that exists, and a panel that reads a table, lists its strings
     # with encoding evidence, searches them and exports CSV without a workspace of real data.
     $viewerTabs=[Windows.Forms.TabControl](Control 'InspectorTabs')
-    Assert 'The heading offers a Text button and the window has a Text tab' ((Control 'OpenText') -ne $null -and $viewerTabs.TabPages['TextTab'] -ne $null)
+    Assert 'The navigation offers a Text section and the window has a Text tab' ((Control 'SectionText') -ne $null -and $viewerTabs.TabPages['TextTab'] -ne $null)
     $textRoot="$run\text-fixture"
     [void][IO.Directory]::CreateDirectory($textRoot)
     foreach($pair in @(@('str_en.bin','Hello from the fixture'),@('str_de.bin','Willkommen im Fixture'))){
@@ -174,7 +174,7 @@ try{
 
     [ordered]@{Status='passed';Assertions=$checks.Count;ArtifactDirectory=$run;
         Scope='Owned WinForms window with a generated 3x1 PNG fixture. Font-size changes and Form.Scale are synthetic layout simulations, not a physical per-monitor DPI transition or owner DPI acceptance.';
-        SourceSHA256=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'DqixTextureViewer.cs') -Algorithm SHA256).Hash;
+        SourceSHA256=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'src\DqixDesktop\DqixTextureViewer.cs') -Algorithm SHA256).Hash;
         TestSHA256=(Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash;
         Checks=$checks.ToArray()}|ConvertTo-Json -Depth 8|Set-Content (Join-Path $run 'summary.json') -Encoding UTF8
     Write-Output "$($checks.Count) navigation-DPI assertions passed: $run"

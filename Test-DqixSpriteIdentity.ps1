@@ -17,7 +17,8 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 if (-not ('DqixSpriteIdentity' -as [type])) {
     if ('DqixTextureCatalog' -as [type]) { throw 'Run sprite identity tests in a fresh PowerShell process (catalog and export are compiled together).' }
-    Add-Type -Path "$PSScriptRoot\DqixExportRules.cs", "$PSScriptRoot\DqixTextureCatalog.cs", "$PSScriptRoot\DqixTextureExport.cs" -ReferencedAssemblies @('System.Drawing', [System.Management.Automation.PSObject].Assembly.Location)
+    . "$PSScriptRoot\DqixHostCompile.ps1"
+    Add-DqixHostCoreTypes -Root $PSScriptRoot -Paths @((Join-Path $PSScriptRoot 'DqixExportRules.cs'),(Join-Path $PSScriptRoot 'src\DqixDesktop\DqixTextureCatalog.cs'),(Join-Path $PSScriptRoot 'src\DqixDesktop\DqixTextureExport.cs'))
 }
 $checks = New-Object 'System.Collections.Generic.List[object]'
 function Assert([string]$name, [bool]$condition) {

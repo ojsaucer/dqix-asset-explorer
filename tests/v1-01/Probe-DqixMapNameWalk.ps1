@@ -9,7 +9,7 @@ must end exactly at the file length. A stop prints the offset, the values read t
 and the bytes left, so a failure names its byte.
 #>
 param(
-    [string]$Root = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED',
+    [string]$Root = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED'),
     [int]$Show = 10
 )
 $ErrorActionPreference = 'Stop'

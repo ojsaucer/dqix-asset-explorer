@@ -5,8 +5,8 @@
 #   powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File tests\agent1\Verify-DqixContainerWave1.ps1
 [CmdletBinding()]
 param(
-    [string]$Unpacked = 'C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f\UNPACKED',
-    [string]$Inventory = 'C:\Users\johnn\Desktop\v1-acceptance\a2-reconciliation-2026-12-15\inv-run1\universal-inventory.json'
+    [string]$Unpacked = (Join-Path $env:TEMP 'v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f\UNPACKED'),
+    [string]$Inventory = (Join-Path $env:TEMP 'v1-acceptance\a2-reconciliation-2026-12-15\inv-run1\universal-inventory.json')
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'

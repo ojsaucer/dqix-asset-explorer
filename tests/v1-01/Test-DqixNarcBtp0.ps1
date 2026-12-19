@@ -5,7 +5,7 @@
 #
 # Registry: master-owned. Suggested classification: real-checkpoint, Gate: false.
 param(
-    [string]$Unpacked = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED'
+    [string]$Unpacked = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED')
 )
 $ErrorActionPreference = 'Stop'
 $checks = 0; $failed = 0

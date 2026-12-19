@@ -1,7 +1,8 @@
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Research control tests require -STA.'}
 $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-$files=@('DqixDurableJson.cs','DqixPortableProject.cs','DqixExportRules.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixBrowserAdapter.cs','DqixAssetCapability.cs','DqixAssetCapabilityAdapter.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixResearchWindow.cs') | ForEach-Object {Join-Path $repo $_}
-Add-Type -Path $files -ReferencedAssemblies @('System.Core','System.Drawing','System.Windows.Forms','System.Web.Extensions','System.Runtime.Serialization','System.Xml')
+$files=@('DqixDurableJson.cs','DqixPortableProject.cs','DqixExportRules.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixBrowserAdapter.cs','DqixAssetCapability.cs','DqixAssetCapabilityAdapter.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixResearchWindow.cs') | ForEach-Object {$(if (Test-Path -LiteralPath (Join-Path $repo $_) -PathType Leaf) { Join-Path $repo $_ } else { Join-Path $repo ('src\DqixDesktop\' + $_) })}
+. "$repo\DqixHostCompile.ps1"
+Add-DqixHostCoreTypes -Root $repo -Paths $files -References @('System.Windows.Forms')
 function ResearchControl($Panel,[string]$Name){$found=$Panel.Controls.Find($Name,$true);if($found.Length -ne 1){throw "Missing/ambiguous actual control: $Name"};return $found[0]}
 function ClickResearch($Panel,[string]$Name){
     $button=ResearchControl $Panel $Name

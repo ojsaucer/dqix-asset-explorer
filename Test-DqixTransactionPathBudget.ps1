@@ -9,7 +9,8 @@ $run=Join-Path $env:LOCALAPPDATA ('Temp\opencode\pb-'+[guid]::NewGuid().ToString
 $checks=0
 function Check([bool]$Ok,[string]$Name){if(!$Ok){throw "FAIL: $Name"};$script:checks++;Write-Host "PASS: $Name"}
 $helpers=@('DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixExportRules.cs','DqixResearchWorkflow.cs')
-Add-Type -Path @($helpers|ForEach-Object{Join-Path $PSScriptRoot $_}) -ReferencedAssemblies @('System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml')
+. "$PSScriptRoot\DqixHostCompile.ps1"
+Add-DqixHostCoreTypes -Root $PSScriptRoot -Paths @($helpers|ForEach-Object{$(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $_) -PathType Leaf) { Join-Path $PSScriptRoot $_ } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $_) })})
 $validator=[Action[string]]{param($json) $obj=[DqixDurableJson]::Parse($json); [void][DqixDurableJson]::Version($obj,'synthetic research') }
 $index=0
 function New-Target([int]$Pad){

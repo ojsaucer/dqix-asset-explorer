@@ -6,8 +6,9 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run in a fresh PowerShell STA process.'}
 $repo=$PSScriptRoot
-$dependencyFiles=@('DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixExportRules.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs') | ForEach-Object { Join-Path $repo $_ }
-Add-Type -Path $dependencyFiles -ReferencedAssemblies @('System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml')
+$dependencyFiles=@('DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixExportRules.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs') | ForEach-Object { $(if (Test-Path -LiteralPath (Join-Path $repo $_) -PathType Leaf) { Join-Path $repo $_ } else { Join-Path $repo ('src\DqixDesktop\' + $_) }) }
+. "$repo\DqixHostCompile.ps1"
+Add-DqixHostCoreTypes -Root $repo -Paths $dependencyFiles
 . "$repo\tests\workbench\ResearchFixture.ps1"
 . "$repo\New-DqixSecondPersonReviewPacket.ps1"
 $tmp=Join-Path $env:LOCALAPPDATA ('Temp\opencode\spr-'+[guid]::NewGuid().ToString('N').Substring(0,12))

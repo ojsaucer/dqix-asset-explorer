@@ -7,7 +7,7 @@ Uses the proved rule: u16 id, u16 8, u16 text length, text. Writes every record
 id and text, one per line, to the path given by -Out.
 #>
 param(
-    [string]$Root = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED',
+    [string]$Root = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED'),
     [string]$Out = 'artifacts\mapname.txt',
     [int]$Limit = 20
 )

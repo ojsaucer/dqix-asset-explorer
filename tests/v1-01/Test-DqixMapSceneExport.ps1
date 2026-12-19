@@ -127,7 +127,7 @@ $options.Workspace = $mapWorkspace; $options.CodeDirectory = (Resolve-Path (Join
 $options.CacheDirectory = Join-Path $scratch 'cache'
 $repo = $options.CodeDirectory
 foreach ($name in @('DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollision.cs','DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixExportRules.cs','DqixModelGeometry.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs')) {
-    $options.HelperHashes.Add($name, (Get-FileHash -LiteralPath (Join-Path $repo $name)).Hash)
+    $options.HelperHashes.Add($name, (Get-FileHash -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $repo $name) -PathType Leaf) { Join-Path $repo $name } else { Join-Path $repo ('src\DqixDesktop\' + $name) }))).Hash)
 }
 $protected = @{}
 foreach ($area in @('C01M14', 'F02', 'D13M02', 'Z05M01')) {

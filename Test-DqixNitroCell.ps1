@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$Workspace = 'C:\Users\johnn\Desktop\v1-acceptance\ws4'
+    [string]$Workspace = (Join-Path $env:TEMP 'v1-acceptance\ws4')
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'

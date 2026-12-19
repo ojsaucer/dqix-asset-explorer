@@ -14,7 +14,7 @@ Each unresolved 0x03 name is tested against all four. A hit is named; a miss is
 reported and, when no index holds any of them, the set is closed as unresolved.
 #>
 param(
-    [string]$Root = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED\data\data',
+    [string]$Root = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED\data\data'),
     [int]$Show = 20
 )
 $ErrorActionPreference = 'Stop'

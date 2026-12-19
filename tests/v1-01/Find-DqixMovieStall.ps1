@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $stackTool = Join-Path $env:USERPROFILE '.dotnet\tools\dotnet-stack.exe'
 $dumpTool = Join-Path $env:USERPROFILE '.dotnet\tools\dotnet-dump.exe'
-$movie = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED\data\data\movie\TD_nouhin_DS_form.mods'
+$movie = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED\data\data\movie\TD_nouhin_DS_form.mods')
 $run = Join-Path $env:TEMP 'v1-01\stall'
 if (-not (Test-Path (Join-Path $run 'download\DQIXAssetExplorer.exe'))) {
     New-Item -ItemType Directory -Force -Path (Join-Path $run 'download'), (Join-Path $run 'ws') | Out-Null

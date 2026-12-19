@@ -77,7 +77,7 @@ $absent = RunApp @('-AdoptWorkspace', '-Workspace', $missingFolder)
 Check 'adopt of a missing folder is refused' ($absent.Code -eq 2 -and -not (Test-Path $missingFolder)) ('exit ' + $absent.Code)
 
 # The real prepared workspace is read, never adopted by a test.
-$real = 'C:\Users\johnn\Desktop\dqix-ws-nops2'
+$real = (Join-Path $env:TEMP 'dqix-ws-nops2')
 Check 'the real prepared workspace was not adopted' (-not (Test-Path (Join-Path $real 'workspace.json'))) 'workspace.json is there'
 
 Write-Host ("checks " + $checks + " failed " + $failed)

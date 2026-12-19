@@ -60,7 +60,7 @@ function Get-DqixLegacyStageSources {
     if (!$script:DqixLegacySources.stages.Contains($Stage)) { return @() }
     $missing = New-Object 'System.Collections.Generic.List[string]'
     foreach ($name in @($script:DqixLegacySources.stages[$Stage])) {
-        if (!(Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf)) { $missing.Add($name) }
+        if (!(Test-Path -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $name) })) -PathType Leaf)) { $missing.Add($name) }
     }
     return $missing.ToArray()
 }
@@ -176,6 +176,10 @@ function Get-DqixPreparationHashes {
     $hashes = [ordered]@{}
     foreach ($relative in $needed.ToArray()) {
         $path = Join-Path $rootPath ($relative -replace '/', '\')
+        if (!(Test-Path -LiteralPath $path -PathType Leaf) -and $relative -notmatch '[\\/]') {
+            $ported = Join-Path $rootPath ('src\DqixDesktop\' + $relative)
+            if (Test-Path -LiteralPath $ported -PathType Leaf) { $path = $ported }
+        }
         if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Preparation stage input is missing: $relative" }
         $hashes[$relative] = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
     }
@@ -255,7 +259,12 @@ function Get-DqixPreparationIdentity {
     $application = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
     foreach ($name in @(Get-DqixPreparationApplicationFiles)) {
         if (-not $application.Add($name)) { throw "Application-only classification repeats: $name" }
-        if (!(Test-Path -LiteralPath (Join-Path $rootPath $name) -PathType Leaf)) { throw "Application-only entry is not a shippable file: $name" }
+        $applicationPath = Join-Path $rootPath $name
+        if (!(Test-Path -LiteralPath $applicationPath -PathType Leaf)) {
+            $ported = Join-Path $rootPath ('src\DqixDesktop\' + $name)
+            if (Test-Path -LiteralPath $ported -PathType Leaf) { $applicationPath = $ported }
+        }
+        if (!(Test-Path -LiteralPath $applicationPath -PathType Leaf)) { throw "Application-only entry is not a shippable file: $name" }
     }
     $allowlisted = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
     foreach ($name in $spec.Files) { [void]$allowlisted.Add($name) }

@@ -2,7 +2,7 @@
 param()
 $ErrorActionPreference='Stop'
 $root=$PSScriptRoot
-$files=@('DqixViewerStartup.cs','DqixModelGeometry.cs','DqixModelRaster.cs','DqixEquipmentInventoryModel.cs','DqixPlayerPreview.cs','DqixPlayerPreviewSession.cs','DqixPlayerPreviewRenderAdapter.cs')|%{Join-Path $root $_}
+$files=@('DqixViewerStartup.cs','DqixRow.cs','DqixModelGeometry.cs','DqixModelRaster.cs','DqixEquipmentInventoryModel.cs','DqixPlayerPreview.cs','DqixPlayerPreviewSession.cs','DqixPlayerPreviewRenderAdapter.cs')|%{$(if (Test-Path -LiteralPath (Join-Path $root $_) -PathType Leaf) { Join-Path $root $_ } else { Join-Path $root ('src\DqixDesktop\' + $_) })}
 $stub=Join-Path $env:TEMP ('DqixModelResourcesStub-'+[Guid]::NewGuid().ToString('N')+'.cs')
 'public class DqixTextureEvidence { public class Texture { public int Width,Height,OriginalWidth,OriginalHeight,Params; } } public class DqixModelResources { public class Addressing { public bool TransformResolved; public int Width,Height,Flags; public double ScaleX,ScaleY,TranslateX,TranslateY,Rotation,UMultiplier,VMultiplier,UOffset,VOffset; } public static void ResolveTextureTransform(Addressing a, DqixTextureEvidence.Texture t) { } public static string Hash(string p, System.Threading.CancellationToken t) { return ""; } }'|Set-Content $stub -Encoding ASCII
 try { Add-Type -Path ($files+$stub) -ReferencedAssemblies @('System.Drawing','System.Core','System.Xml','System.Xml.Linq','WindowsBase','PresentationCore') } finally { Remove-Item $stub -Force -ErrorAction SilentlyContinue }
