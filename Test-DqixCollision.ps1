@@ -1,7 +1,7 @@
 # Area collision (.col2): the proven record layout, the cell grid, and the wireframe view.
 # Real files only: the two worked examples, then every .col2 in the prepared workspace.
 param(
-    [string]$Workspace = 'C:\Users\johnn\Desktop\v1-acceptance\ws4'
+    [string]$Workspace = (Join-Path $env:TEMP 'v1-acceptance\ws4')
 )
 $ErrorActionPreference = 'Stop'
 # Every .col2 is LZ10-wrapped, so the reader uses the repository's decompressor; the view names the

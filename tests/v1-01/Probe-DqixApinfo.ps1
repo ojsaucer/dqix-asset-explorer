@@ -9,7 +9,7 @@ arguments that are dotted addresses or 16-byte hex values, so the one 0x67 row c
 be placed next to the rows that surround it.
 #>
 param(
-    [string]$Root = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED'
+    [string]$Root = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED')
 )
 $ErrorActionPreference = 'Stop'
 $repo = Join-Path $PSScriptRoot '..\..'

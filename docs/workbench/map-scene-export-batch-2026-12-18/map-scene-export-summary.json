@@ -47,7 +47,7 @@
                       ],
     "DeterministicDigestSHA256":  "5da1a15d6cf90e6c9559eb459a6b62eda86bdc6542a80966cb136c36f47e097e",
     "CsvSHA256":  "de93e3cad62911a16bce390cd0f8e044cab2e78b3577037855e67046e39d4228",
-    "ManifestPath":  "C:/Users/johnn/Desktop/v1-acceptance/v10-fresh-9e7e095-2026-12-18/workspace/a5bbe96f69256d97/b-251d452f2153/AREA_MODEL_MANIFEST/dqix-area-model-manifest.json",
+    "ManifestPath":  "%USERPROFILE%/Desktop/v1-acceptance/v10-fresh-9e7e095-2026-12-18/workspace/a5bbe96f69256d97/b-251d452f2153/AREA_MODEL_MANIFEST/dqix-area-model-manifest.json",
     "ManifestSHA256":  "dfc3bcfd256ec4b055d95eac8ee565af1298226eae9c7c45e3eb369f6c2b68ad",
     "TotalModelParts":  28513,
     "TotalModelVertices":  24866810,

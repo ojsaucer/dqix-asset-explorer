@@ -7,8 +7,8 @@
 #
 # The model can come from tests/qa/synthetic, so the export checks need no ROM and no workspace:
 #   powershell -NoProfile -File tests/qa/Check-DqixKnownDefects.ps1 `
-#     -Exe C:\Users\johnn\Desktop\v1-acceptance\builds\DQIXAssetExplorer-437244b-437244b\DQIXAssetExplorer.exe `
-#     -Workspace C:\Users\johnn\AppData\Local\v1-acceptance\ws-clean -Model tests\qa\synthetic\unit.nsbmd
+#     -Exe %TEMP%\builds\DQIXAssetExplorer-437244b-437244b\DQIXAssetExplorer.exe `
+#     -Workspace %TEMP%\v1-acceptance\ws-clean -Model tests\qa\synthetic\unit.nsbmd
 param(
     [Parameter(Mandatory = $true)][string]$Exe,
     [Parameter(Mandatory = $true)][string]$Workspace,

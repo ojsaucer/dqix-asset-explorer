@@ -3,7 +3,7 @@
 # file the app and its child create is checked against the workspace.
 param(
     [string]$Launcher = (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'artifacts\DQIXAssetExplorer.exe'),
-    [string]$Archive = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED\data\data\chara_sub\s224a.chr'
+    [string]$Archive = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED\data\data\chara_sub\s224a.chr')
 )
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path $Launcher)) { throw "No one-file launcher: $Launcher" }

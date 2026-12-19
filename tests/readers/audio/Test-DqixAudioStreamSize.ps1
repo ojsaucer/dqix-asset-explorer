@@ -8,7 +8,7 @@
 # Read-only over the workspace; writes only under -TestRoot. Needs Windows PowerShell -STA.
 [CmdletBinding()]
 param(
-    [string]$Workspace = 'C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f',
+    [string]$Workspace = (Join-Path $env:TEMP 'v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f'),
     [string]$TestRoot,
     [string]$Root
 )

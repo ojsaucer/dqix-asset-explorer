@@ -3,7 +3,7 @@
 #
 #   powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\v1-01\Test-DqixArchiveReaders.ps1
 param(
-    [string]$Unpacked = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED',
+    [string]$Unpacked = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED'),
     [string]$Dotnet = (Join-Path $env:LOCALAPPDATA 'dotnet10\dotnet.exe')
 )
 $ErrorActionPreference = 'Stop'

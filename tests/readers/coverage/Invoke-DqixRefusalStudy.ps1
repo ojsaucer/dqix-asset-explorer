@@ -17,7 +17,7 @@
 # Exit 0 only when every refused row has a class and the classes sum to the refused count.
 [CmdletBinding()]
 param(
-    [string]$RomPath = 'C:/Users/johnn/Desktop/v1-acceptance/rom/dqix.nds',
+    [string]$RomPath = (Join-Path $env:TEMP 'v1-acceptance\rom\dqix.nds'),
     [string]$Census = (Join-Path $env:TEMP 'a03-census-v4\census.csv'),
     [string]$Out = (Join-Path $env:TEMP 'a03-refusals')
 )

@@ -11,7 +11,7 @@ UTF-8 text, JSON and CSV. Then it reads every .bin under the workspace and print
 classified.
 #>
 [CmdletBinding()]
-param([string]$Workspace = 'C:\Users\johnn\Desktop\v1-acceptance\ws4')
+param([string]$Workspace = (Join-Path $env:TEMP 'v1-acceptance\ws4'))
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ($null -eq ('DqixTextTable' -as [type])) { . (Join-Path $PSScriptRoot 'CompileAll2.ps1') }

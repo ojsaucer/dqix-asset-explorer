@@ -3,12 +3,12 @@
     "reportId":  "g2-real-prepared-checkpoint-texture-library",
     "status":  "measured-scope-not-full-catalog",
     "checkpoint":  {
-                       "path":  "C:\\Users\\johnn\\Desktop\\dqix modding\\DQIX_DATA\\a5bbe96f69256d97\\b-b174f8608d15\\checkpoint\\viewer-checkpoint.json",
+                       "path":  "%USERPROFILE%\\Desktop\\dqix modding\\DQIX_DATA\\a5bbe96f69256d97\\b-b174f8608d15\\checkpoint\\viewer-checkpoint.json",
                        "sha256":  "9993be771e40a4f750610382ce07bb08c5f792326908f1bdae0929b6561c2e73",
                        "status":  "validated",
                        "romSha256":  "a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32",
-                       "dataWorkspace":  "C:\\Users\\johnn\\Desktop\\dqix modding\\DQIX_DATA\\a5bbe96f69256d97\\b-b174f8608d15",
-                       "manifestDirectory":  "C:\\Users\\johnn\\Desktop\\dqix modding\\DQIX_DATA\\a5bbe96f69256d97\\b-b174f8608d15\\TEXTURE_LIBRARY"
+                       "dataWorkspace":  "%USERPROFILE%\\Desktop\\dqix modding\\DQIX_DATA\\a5bbe96f69256d97\\b-b174f8608d15",
+                       "manifestDirectory":  "%USERPROFILE%\\Desktop\\dqix modding\\DQIX_DATA\\a5bbe96f69256d97\\b-b174f8608d15\\TEXTURE_LIBRARY"
                    },
     "inputHashes":  {
                         "assetsCsv":  "d4291581c113ad9c15dbad68acbb97affb3a80c7cb247f442d115ddf074d01c6",

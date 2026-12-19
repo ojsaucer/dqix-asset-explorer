@@ -3,7 +3,7 @@
 # It writes only to -Out. No ROM or prepared-workspace write, no new decoder.
 [CmdletBinding()]
 param(
-    [string]$Rom = 'C:\Users\johnn\Desktop\dqix modding\Dragon Quest IX - Sentinels of the Starry Skies (USA) (En,Fr,Es).nds',
+    [string]$Rom = (Join-Path $env:TEMP 'dqix modding\Dragon Quest IX - Sentinels of the Starry Skies (USA) (En,Fr,Es).nds'),
     [string]$Census = (Join-Path $env:TEMP 'a03-census-v3\census.csv'),
     [string]$Out = (Join-Path $env:TEMP 'a03-effects')
 )

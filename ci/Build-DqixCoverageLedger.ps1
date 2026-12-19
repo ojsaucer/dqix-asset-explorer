@@ -47,8 +47,8 @@ Named timing records. Defaults to docs/workbench/coverage-timings.csv.
 #>
 [CmdletBinding()]
 param(
-    [string]$InventoryPath = 'C:\Users\johnn\Desktop\v1-acceptance\a2-reconciliation-2026-12-15\inv-run1\universal-inventory.json',
-    [string]$EvidenceRoot = 'C:\Users\johnn\Desktop\v1-acceptance',
+    [string]$InventoryPath = (Join-Path $env:TEMP 'v1-acceptance\a2-reconciliation-2026-12-15\inv-run1\universal-inventory.json'),
+    [string]$EvidenceRoot = (Join-Path $env:TEMP 'v1-acceptance'),
     [string]$RepoRoot = '',
     [string]$WorkspaceFilesCsv = '',
     [string]$LedgerPath = '',

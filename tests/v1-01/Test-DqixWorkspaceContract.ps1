@@ -7,7 +7,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-if (-not $WorkspacePath) { $WorkspacePath = 'C:\Users\johnn\Desktop\dqix-ws-nops2' }
+if (-not $WorkspacePath) { $WorkspacePath = (Join-Path $env:TEMP 'dqix-ws-nops2') }
 $sha16 = 'a5bbe96f69256d97'
 $sha64 = 'a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32'
 $id = [Guid]::NewGuid().ToString('N').Substring(0, 8)

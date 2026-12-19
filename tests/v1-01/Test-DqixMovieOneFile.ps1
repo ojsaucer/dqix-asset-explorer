@@ -10,7 +10,7 @@ Set-Location $root
 if (-not (Test-Path $Launcher)) { Write-Host ('no launcher: ' + $Launcher); exit 1 }
 $movie = $MoviePath
 if (-not $movie) {
-    $found = @(Get-ChildItem -Path 'C:\Users\johnn\Desktop\v1-acceptance\ws-clean' -Filter 'TD_nouhin_DS_form.mods' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1)
+    $found = @(Get-ChildItem -Path (Join-Path $env:TEMP 'v1-acceptance\ws-clean') -Filter 'TD_nouhin_DS_form.mods' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1)
     if ($found.Count -eq 0) { Write-Host 'no prepared workspace has the test movie; pass -MoviePath'; exit 1 }
     $movie = $found[0].FullName
 }

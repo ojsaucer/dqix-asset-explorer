@@ -12,7 +12,8 @@ New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
     $root=Join-Path $tmp 'portable'
     New-Item -ItemType Directory -Path $root | Out-Null
-    $err=[DqixDiagnostics]::NewError('startup-script','Failed at C:\Users\johnn\secret\file.txt')
+    $secretFile = Join-Path $env:TEMP 'secret\file.txt'
+    $err=[DqixDiagnostics]::NewError('startup-script',('Failed at ' + $secretFile))
     [DqixDiagnostics]::AddNested($err,'dependency-check','missing tool','C:\tools\apicula.exe')
     $log=[DqixDiagnostics]::WriteLog($root,$err)
     if (-not (Test-Path (Join-Path $root $log))) { throw 'log not written' }

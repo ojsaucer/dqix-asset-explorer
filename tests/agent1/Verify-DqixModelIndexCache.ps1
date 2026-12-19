@@ -14,7 +14,7 @@ nothing else in the workspace is changed. The temporary startup cache is removed
 #>
 [CmdletBinding()]
 param(
-    [string]$Checkpoint = 'C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f\checkpoint\viewer-checkpoint.json',
+    [string]$Checkpoint = (Join-Path $env:TEMP 'v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f\checkpoint\viewer-checkpoint.json'),
     [string]$OutSummary = ''
 )
 Set-StrictMode -Version Latest

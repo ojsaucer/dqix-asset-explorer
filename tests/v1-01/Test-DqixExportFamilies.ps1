@@ -2,10 +2,10 @@
 # junction in the destination path is refused before the family reads or writes anything, and a
 # normal new folder is accepted. One real family export runs to show the accepted path writes.
 param(
-    [string]$Workspace = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658',
+    [string]$Workspace = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658'),
     [string]$App = (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.dll'),
     [string]$Dotnet = (Join-Path $env:LOCALAPPDATA 'dotnet10\dotnet.exe'),
-    [string]$ModelArchive = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED\data\data\effect\ev999990400.chr',
+    [string]$ModelArchive = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED\data\data\effect\ev999990400.chr'),
     [int]$ModelIndex = 3
 )
 $ErrorActionPreference = 'Stop'

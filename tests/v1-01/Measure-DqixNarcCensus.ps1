@@ -8,7 +8,7 @@
 #
 # A member's identity is its index. The name is carried beside it, and is null when the NARC ships none.
 param(
-    [string]$Root = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED',
+    [string]$Root = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED'),
     [int]$MaxDepth = 4,
     [string]$DumpBtp0 = '',
     [string]$FindStamps = '',

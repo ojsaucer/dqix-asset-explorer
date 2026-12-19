@@ -2,7 +2,7 @@
 # UNPACKED tree whose bytes name a container, plus a `.dat` with the PAC record shape, is read once.
 # A refusal is a failure: the reader must read or name why, not skip. Real tree, no writes.
 param(
-    [string]$Unpacked = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED',
+    [string]$Unpacked = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED'),
     [string]$App = (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.dll'),
     [string]$Dotnet = (Join-Path $env:LOCALAPPDATA 'dotnet10\dotnet.exe'),
     [int]$MinimumContainers = 5000

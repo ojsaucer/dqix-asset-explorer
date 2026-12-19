@@ -7,7 +7,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-if (-not $WorkspacePath) { $WorkspacePath = 'C:\Users\johnn\Desktop\dqix-ws-nops2' }
+if (-not $WorkspacePath) { $WorkspacePath = (Join-Path $env:TEMP 'dqix-ws-nops2') }
 $id = [Guid]::NewGuid().ToString('N').Substring(0, 8)
 $run = Join-Path (Join-Path $env:TEMP 'v1-01') ('rt-' + $id)
 New-Item -ItemType Directory -Path $run -Force | Out-Null

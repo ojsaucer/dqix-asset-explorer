@@ -19,7 +19,7 @@ are identical. A second grouping uses slot 0 alone, and prints which slots vary
 inside the group.
 #>
 param(
-    [string]$Root = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED',
+    [string]$Root = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED'),
     [int]$Show = 10
 )
 $ErrorActionPreference = 'Stop'

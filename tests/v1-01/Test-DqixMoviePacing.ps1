@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$Build = 'C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f'
+    [string]$Build = (Join-Path $env:TEMP 'v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f')
 )
 # Proves the movie player paces frames by the rate on each catalog row, not by a fixed global rate
 # and not at the decoder's free-run speed.

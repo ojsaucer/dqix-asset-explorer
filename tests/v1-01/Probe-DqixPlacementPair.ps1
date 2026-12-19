@@ -14,7 +14,7 @@ instructions are collected with their positions and arguments. The probe counts:
 Two members are printed in full, with 0x73 and 0x74 side by side.
 #>
 param(
-    [string]$Root = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED',
+    [string]$Root = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED'),
     [int]$Show = 2,
     [string]$ShowMap = ''
 )

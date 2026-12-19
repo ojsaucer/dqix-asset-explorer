@@ -15,7 +15,7 @@ This probe prints the header of one .bmbl, then for every .bmbl in map\*.ambl:
 Instruction bytes are found with the census reader, so nothing in the stream is counted as header.
 #>
 param(
-    [string]$Root = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED',
+    [string]$Root = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED'),
     [string]$Map = 'B01M05',
     [int]$Show = 20
 )

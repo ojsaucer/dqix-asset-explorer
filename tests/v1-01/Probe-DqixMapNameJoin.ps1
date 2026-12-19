@@ -9,7 +9,7 @@ as a script and its string and integer arguments are collected. Two joins are tr
 a mapname text that appears in one map, and a mapname id that appears as an integer.
 #>
 param(
-    [string]$Root = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED',
+    [string]$Root = (Join-Path $env:TEMP 'dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED'),
     [int]$Show = 6
 )
 $ErrorActionPreference = 'Stop'
