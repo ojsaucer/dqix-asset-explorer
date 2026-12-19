@@ -1,0 +1,20 @@
+evidence: /tmp/dqix-db-recovery-acc55e8c
+--- pointer
+{"SchemaVersion":2,"Kind":"dqix-prepared-workspace","RomSHA256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","Fingerprint":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","DataWorkspaceRelative":"b-testbuild","CheckpointRelative":"checkpoint\\viewer-checkpoint.json","CheckpointSHA256":"db21d75e14d35fc49637bf4d33c5dd545989fff7734639eb76eaadbece360809"}
+--- actual checkpoint sha256
+92a08d09756408c63e06748b085fa6a7f0319fbcf3fd433cb6650049119f5561
+--- repair receipt
+{
+  "SchemaVersion": 1,
+  "RepairedAt": "2026-12-19T21:09:08.6435559Z",
+  "Build": "C:\\Users\\johnn\\AppData\\Local\\Temp\\dqix-db-recovery-acc55e8c\\moved workspace with spaces\\aaaaaaaaaaaaaaaa\\b-testbuild",
+  "Checkpoint": "C:\\Users\\johnn\\AppData\\Local\\Temp\\dqix-db-recovery-acc55e8c\\moved workspace with spaces\\aaaaaaaaaaaaaaaa\\b-testbuild\\checkpoint\\viewer-checkpoint.json",
+  "CheckpointSHA256Before": "db21d75e14d35fc49637bf4d33c5dd545989fff7734639eb76eaadbece360809",
+  "CheckpointSHA256After": "92a08d09756408c63e06748b085fa6a7f0319fbcf3fd433cb6650049119f5561",
+  "RecordedManifestsBefore": "C:\\Users\\johnn\\AppData\\Local\\Temp\\dqix-db-recovery-acc55e8c\\migration root\\aaaaaaaaaaaaaaaa\\b-testbuild\\TEXTURE_LIBRARY",
+  "RecordedDataBefore": "C:\\Users\\johnn\\AppData\\Local\\Temp\\dqix-db-recovery-acc55e8c\\migration root\\aaaaaaaaaaaaaaaa\\b-testbuild",
+  "ManifestsNow": "C:\\Users\\johnn\\AppData\\Local\\Temp\\dqix-db-recovery-acc55e8c\\moved workspace with spaces\\aaaaaaaaaaaaaaaa\\b-testbuild\\TEXTURE_LIBRARY",
+  "DataNow": "C:\\Users\\johnn\\AppData\\Local\\Temp\\dqix-db-recovery-acc55e8c\\moved workspace with spaces\\aaaaaaaaaaaaaaaa\\b-testbuild",
+  "ManifestsChecked": 2,
+  "StageOutputsTouched": 0
+}

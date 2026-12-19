@@ -1,0 +1,10 @@
+step: stage verification
+Preparing: unit
+Hashing completed stage: unit
+Completed stage: unit (0.1s total; 0.0s action)
+Verified completed stage: unit
+step: context classification
+step: native receipt guards
+step: resource children
+step: relative preparation paths and old absolute read fallback
+PASS: 35 preparation stage/context contracts. Synthetic fixtures retained: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-prep-contracts-3a8d714e0f5a40eb8ca642a6bb9c6d66

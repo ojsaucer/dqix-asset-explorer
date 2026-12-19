@@ -1,0 +1,75 @@
+=== FIRST exit=0
+Preparing: 2d
+Transaction 707d520e75db opened for stage 2d (staged)
+DQIX 2D: inventorying 1 inputs; output C:\Users\johnn\AppData\Local\Temp\dqix-probe-13b355d4\build\.2d.staging-fa07c79c51574ae4bff900372c6b33aa
+2d resource store: 1 processed, 0 reused
+DQIX 2D: finished 1 files, 0 PNGs, 1 failed, 0 unresolved (including 0 upstream and 0 metadata skips); Complete=false
+Hashing completed stage: 2d
+Completed stage: 2d (0.3s)
+STAGE 2d executed: 1 files, 0 PNGs, 1 failed, 0 unresolved.
+STAGE 2d executed
+receipt exists: True; output exists: True
+=== CORRUPT-RECEIPT exit=11
+DQIX Asset Explorer startup error
+version: 0.8.0+uncommitted.ae68e88419366ae45f12beba0aedfd0b84049fa0
+arguments: -Stage 2d -Build C:\Users\johnn\AppData\Local\Temp\dqix-probe-13b355d4\build -SourceRoot C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity -RomSHA256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+when: 2026-12-19T21:01:44.2739417Z
+System.Text.Json.JsonReaderException: 'b' is an invalid start of a property name. Expected a '"'. LineNumber: 0 | BytePositionInLine: 1.
+   at System.Text.Json.ThrowHelper.ThrowJsonReaderException(Utf8JsonReader& json, ExceptionResource resource, Byte nextByte, ReadOnlySpan`1 bytes)
+   at System.Text.Json.Utf8JsonReader.ReadSingleSegment()
+   at System.Text.Json.Utf8JsonReader.Read()
+   at System.Text.Json.JsonDocument.Parse(ReadOnlySpan`1 utf8JsonSpan, JsonReaderOptions readerOptions, MetadataDb& database, StackRowStack& stack)
+   at System.Text.Json.JsonDocument.Parse(ReadOnlyMemory`1 utf8Json, JsonReaderOptions readerOptions, Byte[] extraRentedArrayPoolBytes, PooledByteBufferWriter extraPooledByteBufferWriter, Boolean allowDuplicateProperties)
+   at System.Text.Json.JsonDocument.Parse(Stream utf8Json, JsonDocumentOptions options)
+   at Dqix.Preparation.StageReceipt.Read(String path) in C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\src\DqixDesktop\Preparation\StageReceipt.cs:line 99
+   at Dqix.Preparation.PrepareService.RunStage(String data, PreparationIdentity identity, StageDefinition stage, DqixRomIdentity rom, String romPath, String sourceRoot, CancellationToken token, Action`1 progress, StageOutcome outcome) in C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\src\DqixDesktop\Preparation\PrepareService.cs:line 230
+   at Dqix.Preparation.PrepareService.RunSingleStage(String buildDirectory, String sourceRoot, String romSha256, String stageName, Action`1 progress, CancellationToken token, String romPath) in C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\src\DqixDesktop\Preparation\PrepareService.cs:line 207
+   at Dqix.Program.StageByName(String stageName, String[] args) in C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\src\DqixDesktop\Program.cs:line 4199
+   at Dqix.Program.MainCore(String[] args) in C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\src\DqixDesktop\Program.cs:line 333
+   at Dqix.Program.Main(String[] args) in C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\src\DqixDesktop\Program.cs:line 229
+receipt after corrupt run still corrupt: True
+=== MISSING-RECEIPT-WITH-OUTPUT exit=0
+Preparing: 2d
+Transaction 6729d5534545 opened for stage 2d (staged)
+DQIX 2D: inventorying 1 inputs; output C:\Users\johnn\AppData\Local\Temp\dqix-probe-13b355d4\build\.2d.staging-851e4aaae0e5452286bbafdb504722ca
+2d resource store: 0 processed, 1 reused
+DQIX 2D: finished 1 files, 0 PNGs, 1 failed, 0 unresolved (including 0 upstream and 0 metadata skips); Complete=false
+Hashing completed stage: 2d
+Completed stage: 2d (0.4s)
+STAGE 2d executed: 1 files, 0 PNGs, 1 failed, 0 unresolved.
+STAGE 2d executed
+receipt after missing run mode=executed
+=== OTHER-ROM-RECEIPT exit=2
+Cannot read the file or folder named on the command line. Its contents are not readable as a prepared workspace or checkpoint. Prepare the workspace again, or choose a different one.
+=== TRUNCATED-RECEIPT exit=11
+DQIX Asset Explorer startup error
+version: 0.8.0+uncommitted.ae68e88419366ae45f12beba0aedfd0b84049fa0
+arguments: -Stage 2d -Build C:\Users\johnn\AppData\Local\Temp\dqix-probe-13b355d4\build -SourceRoot C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity -RomSHA256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+when: 2026-12-19T21:01:46.2234225Z
+System.Text.Json.JsonReaderException: Expected end of string, but instead reached end of data. LineNumber: 2 | BytePositionInLine: 14.
+   at System.Text.Json.ThrowHelper.ThrowJsonReaderException(Utf8JsonReader& json, ExceptionResource resource, Byte nextByte, ReadOnlySpan`1 bytes)
+   at System.Text.Json.Utf8JsonReader.ConsumeString()
+   at System.Text.Json.Utf8JsonReader.ConsumeValue(Byte marker)
+   at System.Text.Json.Utf8JsonReader.ReadSingleSegment()
+   at System.Text.Json.Utf8JsonReader.Read()
+   at System.Text.Json.JsonDocument.Parse(ReadOnlySpan`1 utf8JsonSpan, JsonReaderOptions readerOptions, MetadataDb& database, StackRowStack& stack)
+   at System.Text.Json.JsonDocument.Parse(ReadOnlyMemory`1 utf8Json, JsonReaderOptions readerOptions, Byte[] extraRentedArrayPoolBytes, PooledByteBufferWriter extraPooledByteBufferWriter, Boolean allowDuplicateProperties)
+   at System.Text.Json.JsonDocument.Parse(Stream utf8Json, JsonDocumentOptions options)
+   at Dqix.Preparation.StageReceipt.Read(String path) in C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\src\DqixDesktop\Preparation\StageReceipt.cs:line 99
+   at Dqix.Preparation.PrepareService.RunStage(String data, PreparationIdentity identity, StageDefinition stage, DqixRomIdentity rom, String romPath, String sourceRoot, CancellationToken token, Action`1 progress, StageOutcome outcome) in C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\src\DqixDesktop\Preparation\PrepareService.cs:line 230
+   at Dqix.Preparation.PrepareService.RunSingleStage(String buildDirectory, String sourceRoot, String romSha256, String stageName, Action`1 progress, CancellationToken token, String romPath) in C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\src\DqixDesktop\Preparation\PrepareService.cs:line 207
+   at Dqix.Program.StageByName(String stageName, String[] args) in C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\src\DqixDesktop\Program.cs:line 4199
+   at Dqix.Program.MainCore(String[] args) in C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\src\DqixDesktop\Program.cs:line 333
+   at Dqix.Program.Main(String[] args) in C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\src\DqixDesktop\Program.cs:line 229
+=== TAMPERED-OUTPUT-VALID-RECEIPT exit=0
+Stage record does not match its output (size changed TEXTURE_2D\files.csv); redoing 2d
+Preparing: 2d
+Transaction a7433a0d7499 opened for stage 2d (staged)
+DQIX 2D: inventorying 1 inputs; output C:\Users\johnn\AppData\Local\Temp\dqix-probe-13b355d4\build\.2d.staging-19dbbca41d3b431e9120f84ec2405cda
+2d resource store: 0 processed, 1 reused
+DQIX 2D: finished 1 files, 0 PNGs, 1 failed, 0 unresolved (including 0 upstream and 0 metadata skips); Complete=false
+Hashing completed stage: 2d
+Completed stage: 2d (0.3s)
+STAGE 2d executed: 1 files, 0 PNGs, 1 failed, 0 unresolved.
+STAGE 2d executed
+EVIDENCE=C:\Users\johnn\AppData\Local\Temp\dqix-probe-13b355d4

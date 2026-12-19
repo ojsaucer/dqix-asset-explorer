@@ -1,0 +1,18 @@
+PASS: Checkpoint binding includes both source stages
+PASS: Relative package receipts and sources verify
+PASS: Timing-only receipt changes keep the same checkpoint receipt pins
+PASS: Timing-only extraction receipt changes keep the same checkpoint pin
+PASS: A checkpoint bound to timing-different receipts verifies
+PASS: A checkpoint with the whole-file receipt hash (older record) still verifies
+PASS: Different ROM identity refused
+PASS: Original extraction receipt substitution refused
+PASS: Package path substitution refused
+PASS: Duplicate package kind refused
+PASS: Different manifest pin refused
+PASS: Receipt edits invalidate the checkpoint binding
+PASS: Changed native font source refused
+PASS: Self-consistent regenerated package cannot replace original extraction identity
+PASS: Unreceipted package file refused
+PASS: Verification observes cancellation
+PASS: Resource binding survives relocation without rewriting hashes
+PASS: 17 resource binding checks. Evidence: C:\Users\johnn\AppData\Local\Temp\opencode\rp-f39b26c8-moved

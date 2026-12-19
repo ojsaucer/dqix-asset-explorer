@@ -1,0 +1,18 @@
+Reusing verified stage: unit from b-donor-match
+Reused verified stage: unit from b-donor-match (0.2s)
+Verified completed stage: unit
+Preparing: unit
+Hashing completed stage: unit
+Completed stage: unit (0.0s total; 0.0s action)
+Reusing verified stage: unit from b-donor-corrupt
+Stage reuse rejected: unit (Exception calling "Verify" with "5" argument(s): "Stage output changed; use -Force for a fresh build. Existing data is retained.")
+Preparing: unit
+Hashing completed stage: unit
+Completed stage: unit (0.0s total; 0.0s action)
+Reusing verified stage: unit from b-donor-leak
+Stage reuse rejected: unit (Reused stage output records its previous workspace location: unit\one.txt)
+Preparing: unit
+Hashing completed stage: unit
+Completed stage: unit (0.0s total; 0.0s action)
+Verified completed stage: unit
+PASS: 631 preparation identity, invalidation and reuse checks. Synthetic fixtures retained: C:\Users\johnn\AppData\Local\Temp\dqix-incremental-4a051bddf8584023aef87607ae41a356

@@ -1,0 +1,1 @@
+PASS: 127 resource access checks. Synthetic package kinds covered: FAT, region, gap, NARC, GPC1, GPC2, prefixed, PAC, count+offset, LZ10 wrapper, 8300-member NARC and a 67174460-byte NARC over 64 MiB.

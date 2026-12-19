@@ -1,0 +1,22 @@
+section: listing
+section: refusals
+case: no flags at all
+case: opt-in without build
+case: opt-in and build without confirmation
+case: confirmation that differs
+case: confirmation with different case
+case: active build
+case: traversal
+case: nested traversal
+case: absolute path
+case: non-hex name
+case: short hex name
+case: scope name instead of a build
+case: build that does not exist
+section: stray build
+section: reparse inside build
+section: junctioned scope
+section: confirmed removal
+section: post-removal
+section: static
+PASS: 71 preparation cleanup guard and refusal checks. Synthetic fixtures retained: C:\Users\johnn\AppData\Local\Temp\dqix-cleanup-347ceb83bd7e4163aa5405a05897b282

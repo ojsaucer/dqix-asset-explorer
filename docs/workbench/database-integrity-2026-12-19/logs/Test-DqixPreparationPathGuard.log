@@ -1,0 +1,29 @@
+--- step 1: a build reached through a junction is refused before anything is written
+
+Stage refused: 2d: Stage 2d refused: Reparse-point path rejected (junction, symbolic link or mount point): C:\Users\johnn\AppData\Local\Temp\v1-01\jn-7b283183\build-link
+PASS: a junctioned build path is refused
+PASS: the refusal names the reparse point
+PASS: the refused run wrote no journal
+PASS: the refusal prints one line and no stack trace
+PASS: the refused run wrote no stage output
+--- step 2: a redirected parent folder is refused too
+
+Stage refused: 2d: Stage 2d refused: Reparse-point path rejected (junction, symbolic link or mount point): C:\Users\johnn\AppData\Local\Temp\v1-01\jn-7b283183\parent-link
+PASS: a build under a redirected parent folder is refused
+PASS: the parent refusal names the reparse point
+PASS: nothing was written below the redirected parent
+--- step 3: a junction where a stage output belongs is refused, and the target is untouched
+Preparing: 2d
+
+PASS: a junctioned stage output is refused
+PASS: the refusal names the reparse point at the stage output
+PASS: the folder the link pointed at was not written
+PASS: the file beside the link survived byte for byte
+PASS: no journal was left by the refused run
+PASS: the stage-output refusal prints one line and no stack trace
+--- step 4: the same build with a real folder is prepared normally
+PASS: a normal build prepares
+PASS: the stage output is a real folder
+PASS: the output is not a reparse point
+PASS: the outside folder is still untouched
+PASS: 18 path-guard checks. Evidence: C:\Users\johnn\AppData\Local\Temp\v1-01\jn-7b283183

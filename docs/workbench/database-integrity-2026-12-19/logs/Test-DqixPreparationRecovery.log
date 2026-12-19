@@ -1,0 +1,30 @@
+PASS: the shipped identity computes the 2d stage key
+PASS: the identity names a 64-hex 2d stage key
+Recovered the interrupted 2d attempt: restored-previous - The unfinished attempt was dropped and the output from before it is back in place.
+Recovery record: C:\Users\johnn\AppData\Local\Temp\dqix-prep-recovery-16292fc0\build\recovery-cccccccccccccccccccccccccccccccc.json
+Reused completed stage: 2d (stage key 879a6314afd9940c)
+STAGE 2d verified: Reused: stage key 879a6314afd9940c matched, 1 file(s) hashed again.
+STAGE 2d verified
+
+
+PASS: the interrupted run names the restored previous output
+PASS: the previous output is back in place byte for byte
+PASS: the restored stage receipt is kept unchanged
+PASS: the restored stage is reused instead of re-executed
+PASS: the stage run exits 0
+PASS: recovery leaves no staging folder
+PASS: recovery leaves no previous folder
+PASS: recovery leaves no journal
+PASS: recovery leaves no partial marker
+PASS: recovery writes its own record
+PASS: the recovery record names restored-previous
+PASS: the inventory stage writes its stage receipt
+PASS: the inventory stage wrote stage-inventory.json
+PASS: the receipt records the ROM SHA-256
+PASS: the receipt records the preparation version
+PASS: the receipt records the inventory SHA-256
+PASS: the receipt records the inventory schema version
+PASS: the receipt records the inventory entry count
+PASS: the receipt records the inventory generation duration
+PASS: the receipt records the inventory summary location and hash
+PASS: 22 preparation recovery and receipt checks.

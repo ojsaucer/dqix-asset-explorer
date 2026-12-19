@@ -1,0 +1,54 @@
+PASS: schema helper is application-only
+PASS: schema helper is not a data file
+PASS: schema helper is in no stage dependency list
+PASS: legacy database is readable schema 1
+PASS: legacy check creates no manifest and writes nothing
+PASS: legacy pointer still resolves
+PASS: manifest records current schema 2
+PASS: manifest separates application and database versions
+PASS: new application version keeps database current
+PASS: newer schema is incompatible
+PASS: PowerShell startup refuses newer schema with reason
+PASS: C# discovery refuses incompatible schema
+PASS: migration refuses incompatible schema
+PASS: incompatible refusal writes nothing
+PASS: migration plan exits 0 and names schema 2
+PASS: migration plan creates no manifest
+PASS: migration exits 0 and reports schema 1 -> 2
+PASS: pointer upgraded to schema 2 relative paths
+PASS: manifest upgraded with legacy origin
+PASS: checkpoint bytes are preserved
+PASS: stage output bytes are preserved
+PASS: no migration journal, backup or temp residue
+PASS: migrated database is current schema 2
+PASS: v2 pointer resolves through PowerShell reader
+PASS: C# locator reads v2 pointer and current manifest
+PASS: migration plan on a current database reports none and changes nothing
+PASS: repeated migration is a stable no-op
+PASS: interrupted migration is refused, not opened
+PASS: C# startup repair refuses an interrupted migration
+PASS: next migration attempt explains the interrupted recovery
+PASS: recovery exits 0 and reports rollback
+PASS: recovery restores the previous pointer byte for byte
+PASS: recovery removes the uncommitted manifest
+PASS: no migration journal, backup or temp residue
+PASS: repeated recovery reports no interrupted migration
+PASS: repeated recovery is stable and changes nothing
+PASS: recovered legacy database is usable again
+PASS: migration succeeds after recovery
+PASS: migration after recovery is repeatable and stable
+SKIP: ws-a2 root not found at C:\Users\johnn\AppData\Local\Temp\v1-acceptance\ws-a2
+PASS: tampered PointerName journal is refused with a reason
+PASS: tampered PointerName leaves outside files untouched
+PASS: tampered PointerName leaves scope state unchanged
+PASS: tampered PointerBackup journal is refused with a reason
+PASS: tampered PointerBackup leaves outside files untouched
+PASS: tampered PointerBackup leaves scope state unchanged
+PASS: tampered ManifestBackup journal is refused with a reason
+PASS: tampered ManifestBackup leaves outside files untouched
+PASS: tampered ManifestBackup leaves scope state unchanged
+PASS: tampered ManifestName journal is refused with a reason
+PASS: tampered ManifestName leaves outside files untouched
+PASS: tampered ManifestName leaves scope state unchanged
+
+PASS: 51 database schema/versioning checks. Evidence: C:\Users\johnn\AppData\Local\Temp\dqix-db-versioning\d620363f

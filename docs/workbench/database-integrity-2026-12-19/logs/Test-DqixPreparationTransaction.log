@@ -1,0 +1,43 @@
+--- step 1: the stage runs once and records itself
+PASS: the first run writes the stage output
+PASS: the first run writes the stage record
+PASS: the first run leaves no journal
+PASS: the output tree is not empty
+--- step 2: make the record disagree, so the next run must redo the stage
+--- step 3: kill the stage process after it has written into its temporary folder
+PASS: the stage had written files into its temporary folder before the kill
+PASS: a killed run leaves the previous output byte for byte
+PASS: a killed run leaves the stage record unchanged
+PASS: a killed run leaves a journal naming the stage
+PASS: the journal names stage 2d
+PASS: a killed run is marked as unfinished
+--- step 4: the next run recovers the interrupted attempt, then redoes the stage
+Recovered the interrupted 2d attempt: kept-previous-in-place - The older output was never moved aside, so it is still here and is kept; the unfinished attempt was dropped.
+Recovery record: C:\Users\johnn\AppData\Local\Temp\v1-01\tx-073ed8b7\build\recovery-2873a572ffd74785a78671c3f77bb0ab.json
+Stage record does not match its output (size changed TEXTURE_2D\files.csv); redoing 2d
+Preparing: 2d
+Transaction 94180ebd8442 opened for stage 2d (staged)
+DQIX 2D: inventorying 120 inputs; output C:\Users\johnn\AppData\Local\Temp\v1-01\tx-073ed8b7\build\.2d.staging-8bd16ce66406431e8ae09bd788d3f4d5
+2d resource store: 0 processed, 1 reused
+DQIX 2D: finished 120 files, 119 PNGs, 0 failed, 120 unresolved (including 0 upstream and 0 metadata skips); Complete=false
+Hashing completed stage: 2d
+Completed stage: 2d (1.2s)
+STAGE 2d executed: 120 files, 119 PNGs, 0 failed, 120 unresolved.
+STAGE 2d executed
+PASS: the retry reports the recovery it made
+PASS: the retry restores the recorded output
+PASS: the retry records the stage as executed
+PASS: the recovery leaves no journal
+PASS: the recovery leaves no partial marker
+PASS: the recovery leaves no staging folder
+PASS: the recovery writes its own record
+recovery record: action=kept-previous-in-place stage=2d
+PASS: the recovery record names what it did
+PASS: the retry leaves no transaction folder behind
+--- step 5: the run is repeatable
+PASS: a further run verifies the stage instead of redoing it
+PASS: a second repeat stays a reuse
+PASS: a repeat leaves the output byte for byte
+PASS: a repeat leaves the stage record unchanged
+PASS: a repeat writes no new recovery record
+PASS: 24 transaction checks. Evidence: C:\Users\johnn\AppData\Local\Temp\v1-01\tx-073ed8b7

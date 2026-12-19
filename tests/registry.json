@@ -2740,6 +2740,22 @@
                       "Note":  "Area manifest relocation reuse, path-independent deterministic manifest, legacy absolute-path slice reader, and generation-log determinism."
                   },
                   {
+                      "Name":  "tests/v1-01/Test-DqixDatabaseRecovery.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Synthetic database-integrity regression: interrupted stage transactions, tampered and missing cache records, incomplete builds, migration and workspace move, and fresh-generation fallback. No ROM and no full preparation. Needs the built desktop DLL for the CLI checks."
+                  },
+                  {
                       "Name":  "Test-DqixPreparationCleanup.ps1",
                       "Area":  "workspace",
                       "Classification":  "rom-free",
