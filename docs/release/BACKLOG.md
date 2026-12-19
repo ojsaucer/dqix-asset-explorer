@@ -6,6 +6,14 @@ The one backlog for the release branch. An item leaves this file when a commit a
 
 Owner key: A1 integration, A2 readers, A3 window, A4 QA.
 
+## Status at 2026-12-19 (source head `ea59b806`)
+
+- Current canonical head: `ea59b80682db6335af3a5a6fc3f5f820b04f1f09`, the merge of `work/agent-gate-turnaround` (`7be7888e0871086014d4051859af7a1d2c551429`, from `9decc2ce5ac3f5bfef3777fcf60f4b350bb50a06`) into canonical. Product version text stays `0.8.0`.
+- ROM-free gate on the quiet PC from `7be7888`: PASS all 144 suites, 0 failures, 15 skip reports from 13 suites, exit 0; gate total 467,402 ms, external wall 468.6 s, against the earlier local baseline of 540.6 s. Skips are not passes.
+- Latest built exe is still the 2026-12-15 build at `6b50b5e` (299,869,014 bytes, SHA-256 `009f95a55c901a6b5fd9c25a4d461cc0be4fe11d8faa5ee0663def7130ca7c76`, pipeline `3205338495`). No newer exe was built for `ea59b806`.
+- Open: real-ROM incremental validation on `9decc2c` reports NOT EQUAL. The report is `docs/workbench/incremental-real-rom-validation-2026-12-18/clean-build-equivalence.md`, on branch `work/agent1-real-rom-validation` until merged. Four validation defects are being fixed on branch `work/agent2-validation-fixes`; not merged and not claimed to pass yet.
+- Held: exe build, release receipt and clean-room run for current head `ea59b806`, until Master says the fixes and cleanup branches are merged. Nothing is Certified; `accept:release` was not run. Old text below keeps its dates and numbers.
+
 ## Current status, 2026-12-15 (source/artifact head `6b50b5e`; baseline artifact `915b7ac8`)
 
 - Phase 1 Universal Resource Access is merged: the universal resource inventory (`d61e9d4` via `eb7d8f8`), the `inventory` stage writing `universal-inventory.json`, and the All Files page (`2cfa730` via `8a5c6f4`). `Test-DqixAllFilesPage.ps1` is in the ROM-free gate at 139 suites and uses a synthetic fixture; real-workspace counts are not part of the gate.
