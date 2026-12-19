@@ -333,6 +333,7 @@ public static class DqixAreaModelManifestBuilder
     public const string ManifestFile = "dqix-area-model-manifest.json";
     public const string SummaryFile = "dqix-area-model-manifest-summary.json";
     public const string SourceStampFile = "dqix-area-model-manifest-source.json";
+    public const string RelativeMapRoot = "UNPACKED/data/data/map";
 
     public sealed class EnsureResult
     {
@@ -349,7 +350,7 @@ public static class DqixAreaModelManifestBuilder
     }
     sealed class SourceSnapshot
     {
-        public string MapRoot, Stamp;
+        public string MapRoot, MapRootRelative, Stamp, LegacyStamp;
         public List<MapFileInfo> Amdj = new List<MapFileInfo>();
         public List<MapFileInfo> Ambl = new List<MapFileInfo>();
         public List<MapFileInfo> All = new List<MapFileInfo>();
@@ -591,7 +592,7 @@ public static class DqixAreaModelManifestBuilder
 
     static SourceSnapshot BuildSnapshot(string mapRoot)
     {
-        SourceSnapshot snapshot = new SourceSnapshot { MapRoot = mapRoot };
+        SourceSnapshot snapshot = new SourceSnapshot { MapRoot = mapRoot, MapRootRelative = RelativeMapRoot };
         snapshot.Amdj = ScanMapFiles(mapRoot, ".amdj");
         snapshot.Ambl = ScanMapFiles(mapRoot, ".ambl");
         if (snapshot.Amdj.Count <= 0 || snapshot.Amdj.Count > 2000) throw new InvalidDataException("Area discovery bounds.");
@@ -599,12 +600,15 @@ public static class DqixAreaModelManifestBuilder
         snapshot.All.AddRange(snapshot.Ambl);
         snapshot.All.Sort(delegate(MapFileInfo left, MapFileInfo right) { return StringComparer.Ordinal.Compare(left.Name, right.Name); });
         StringBuilder text = new StringBuilder();
+        StringBuilder legacy = new StringBuilder();
         foreach (MapFileInfo file in snapshot.All)
         {
             snapshot.TotalBytes += file.Length;
-            text.Append(file.Name).Append('|').Append(file.Length.ToString(CultureInfo.InvariantCulture)).Append('|').Append(file.Ticks.ToString(CultureInfo.InvariantCulture)).Append('\n');
+            text.Append(file.Name).Append('|').Append(file.Length.ToString(CultureInfo.InvariantCulture)).Append('|').Append(HashFile(file.Path)).Append('\n');
+            legacy.Append(file.Name).Append('|').Append(file.Length.ToString(CultureInfo.InvariantCulture)).Append('|').Append(file.Ticks.ToString(CultureInfo.InvariantCulture)).Append('\n');
         }
         snapshot.Stamp = HashText(text.ToString());
+        snapshot.LegacyStamp = HashText(legacy.ToString());
         return snapshot;
     }
 
@@ -637,8 +641,15 @@ public static class DqixAreaModelManifestBuilder
             if (!File.Exists(stampPath)) return false;
             Dictionary<string, object> stamp = ReadJsonObject(stampPath);
             if (stamp == null || IntValue(stamp, "SchemaVersion") != 1 || StringValue(stamp, "Version") != DqixAreaModelManifest.Version) return false;
-            if (!String.Equals(StringValue(stamp, "MapRoot"), snapshot.MapRoot, StringComparison.OrdinalIgnoreCase)) return false;
-            if (!String.Equals(StringValue(stamp, "Stamp"), snapshot.Stamp, StringComparison.Ordinal)) return false;
+            string storedMapRoot = StringValue(stamp, "MapRoot");
+            string storedStamp = StringValue(stamp, "Stamp");
+            bool relativeRoot = !String.IsNullOrEmpty(storedMapRoot) && !Path.IsPathRooted(storedMapRoot) &&
+                String.Equals(storedMapRoot.Replace((char)92, '/').TrimEnd('/'), snapshot.MapRootRelative, StringComparison.OrdinalIgnoreCase);
+            bool legacyAbsoluteRoot = !String.IsNullOrEmpty(storedMapRoot) && Path.IsPathRooted(storedMapRoot) &&
+                String.Equals(Path.GetFullPath(storedMapRoot), snapshot.MapRoot, StringComparison.OrdinalIgnoreCase);
+            if (!relativeRoot && !legacyAbsoluteRoot) return false;
+            if (!String.Equals(storedStamp, snapshot.Stamp, StringComparison.Ordinal) &&
+                !(legacyAbsoluteRoot && String.Equals(storedStamp, snapshot.LegacyStamp, StringComparison.Ordinal))) return false;
             if (IntValue(stamp, "AmdjCount") != snapshot.Amdj.Count || IntValue(stamp, "AmblCount") != snapshot.Ambl.Count) return false;
             string manifest = Path.Combine(output, ManifestFile);
             string summary = Path.Combine(output, SummaryFile);
@@ -871,7 +882,7 @@ public static class DqixAreaModelManifestBuilder
         json.BeginObject()
             .PropInt("SchemaVersion", 1)
             .PropString("Version", DqixAreaModelManifest.Version)
-            .PropString("MapRoot", snapshot.MapRoot)
+            .PropString("MapRoot", snapshot.MapRootRelative)
             .PropInt("AmdjCount", snapshot.Amdj.Count)
             .PropInt("AmblCount", snapshot.Ambl.Count)
             .PropInt("FileCount", snapshot.All.Count)
@@ -882,9 +893,14 @@ public static class DqixAreaModelManifestBuilder
             .PropInt("Areas", totals.AreasSurveyed)
             .PropInt("Supported", totals.SupportedAreas)
             .PropInt("Blocked", totals.BlockedAreas)
-            .PropString("BuiltAtUtc", DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture))
             .EndObject();
         return json;
+    }
+
+    static string RelativeMapFile(string path)
+    {
+        if (String.IsNullOrEmpty(path)) return path ?? "";
+        return RelativeMapRoot + "/" + Path.GetFileName(path);
     }
 
     static void WriteSources(JsonText json, SourceSnapshot snapshot, List<SharedAmblPair> sharedPairs)
@@ -898,7 +914,7 @@ public static class DqixAreaModelManifestBuilder
         List<string> unpairedAmbl = new List<string>();
         foreach (MapFileInfo file in snapshot.Ambl) { string name = Path.GetFileNameWithoutExtension(file.Path); if (!amdj.Contains(name)) unpairedAmbl.Add(name); }
         json.BeginObject()
-            .PropString("MapRoot", snapshot.MapRoot)
+            .PropString("MapRoot", snapshot.MapRootRelative)
             .PropInt("AmdjCount", snapshot.Amdj.Count)
             .PropInt("AmblCount", snapshot.Ambl.Count)
             .PropInt("PairedCount", snapshot.Amdj.Count - unpairedAmdj.Count)
@@ -906,7 +922,7 @@ public static class DqixAreaModelManifestBuilder
             .PropStringArray("UnpairedAmbl", unpairedAmbl)
             .Prop("SharedAmblPairs").BeginArray();
         foreach (SharedAmblPair pair in sharedPairs)
-            json.BeginObject().PropString("Area", pair.Area).PropString("AmblPath", pair.AmblPath).PropString("AmblSHA256", pair.AmblSHA256).EndObject();
+            json.BeginObject().PropString("Area", pair.Area).PropString("AmblPath", RelativeMapFile(pair.AmblPath)).PropString("AmblSHA256", pair.AmblSHA256).EndObject();
         json.EndArray().EndObject();
     }
 
@@ -937,8 +953,8 @@ public static class DqixAreaModelManifestBuilder
     {
         json.BeginObject()
             .PropString("Area", entry.Area)
-            .PropString("AmblPath", entry.AmblPath)
-            .PropString("AmdjPath", entry.AmdjPath)
+            .PropString("AmblPath", RelativeMapFile(entry.AmblPath))
+            .PropString("AmdjPath", RelativeMapFile(entry.AmdjPath))
             .PropString("AmblSHA256", entry.AmblSHA256)
             .PropString("AmdjSHA256", entry.AmdjSHA256)
             .PropBool("Supported", entry.Supported);

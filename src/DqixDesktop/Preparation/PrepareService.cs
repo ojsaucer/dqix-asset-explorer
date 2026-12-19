@@ -87,13 +87,13 @@ namespace Dqix.Preparation
             using (PreparationLock held = PreparationLock.Acquire(data))
             {
                 ReportRecovery(PreparationTransaction.Recover(data, token), progress);
-                PreparationRun finished = RunStages(data, scope, identity, rom, sourceRoot, token, progress, runClock);
+                PreparationRun finished = RunStages(data, scope, workspaceRoot, identity, rom, sourceRoot, token, progress, runClock);
                 finished.TotalMilliseconds = runClock.Elapsed.TotalMilliseconds;
                 return finished;
             }
         }
 
-        static PreparationRun RunStages(string data, string scope, PreparationIdentity identity, DqixRomIdentity rom, string sourceRoot, CancellationToken token, Action<string> progress, Stopwatch runClock)
+        static PreparationRun RunStages(string data, string scope, string workspaceRoot, PreparationIdentity identity, DqixRomIdentity rom, string sourceRoot, CancellationToken token, Action<string> progress, Stopwatch runClock)
         {
             // The resource stores of the resource-producing stages use the same declared dependency
             // hashes this build already computed; nothing is rehashed per stage.
@@ -125,7 +125,7 @@ namespace Dqix.Preparation
                     outcome.Detail = "Not run by this build; the script produces this stage.";
                     continue;
                 }
-                outcome.Status = RunStage(data, identity, stage, rom, rom.Path, sourceRoot, token, progress, outcome);
+                outcome.Status = RunStage(data, identity, stage, rom, rom.Path, sourceRoot, workspaceRoot, token, progress, outcome);
             }
 
             try
@@ -204,7 +204,7 @@ namespace Dqix.Preparation
                 ReportRecovery(recovered, progress);
                 DqixStageResourceSession.UseDependencyHashes(identity.DependencyHashes, sourceRoot);
                 StageOutcome outcome = new StageOutcome { Name = stageName };
-                outcome.Status = RunStage(data, identity, stage, null, romPath, sourceRoot, token, progress, outcome);
+                outcome.Status = RunStage(data, identity, stage, null, romPath, sourceRoot, null, token, progress, outcome);
                 progress("STAGE " + stageName + " " + outcome.Status + ": " + outcome.Detail);
                 return outcome.Status;
             }
@@ -221,7 +221,7 @@ namespace Dqix.Preparation
             catch (IOException error) { throw new PreparationRefusedException("Stage " + stageName + " refused: " + error.Message, error); }
         }
 
-        static string RunStage(string data, PreparationIdentity identity, StageDefinition stage, DqixRomIdentity rom, string romPath, string sourceRoot, CancellationToken token, Action<string> progress, StageOutcome outcome)
+        static string RunStage(string data, PreparationIdentity identity, StageDefinition stage, DqixRomIdentity rom, string romPath, string sourceRoot, string workspaceRoot, CancellationToken token, Action<string> progress, StageOutcome outcome)
         {
             string receiptPath = StageReceipt.PathFor(data, stage.Name);
             string target = Path.Combine(data, stage.Directory);
@@ -386,7 +386,8 @@ namespace Dqix.Preparation
                 progress("Stage " + stage.Name + " completed, but its transaction record could not be closed: " + error.Message);
             }
             // The script keeps a child-console log for these two stages; keep the same file names.
-            if (stageLog.Count > 0) AtomicFile.Write(Path.Combine(data, stage.Name + "-generation.log"), String.Join("\r\n", stageLog) + "\r\n");
+            if (stageLog.Count > 0) AtomicFile.Write(Path.Combine(data, stage.Name + "-generation.log"),
+                PreparationPaths.FormatGenerationLog(workspaceRoot, data, stage.Name, stageLog));
             outcome.Milliseconds = clock.Elapsed.TotalMilliseconds;
             outcome.Detail = summary;
             progress("Completed stage: " + stage.Name + " (" + clock.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + "s)");

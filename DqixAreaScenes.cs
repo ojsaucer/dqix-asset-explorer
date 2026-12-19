@@ -1423,6 +1423,17 @@ public static class DqixAreaAssociationReader
                 " The viewer could not build a usable manifest automatically. Check the workspace map data and reopen the viewer. Expected manifest folder: \"" + root + "\".";
         }
     }
+    static bool ManifestMapPathMatches(string stored, string resolved)
+    {
+        if (String.IsNullOrEmpty(stored) || String.IsNullOrEmpty(resolved)) return false;
+        if (Path.IsPathRooted(stored))
+            return String.Equals(Path.GetFullPath(stored), Path.GetFullPath(resolved), StringComparison.OrdinalIgnoreCase);
+        string relative = stored.Replace((char)92, '/').TrimStart('/');
+        if (relative.IndexOf("..", StringComparison.Ordinal) >= 0) return false;
+        if (!relative.StartsWith("UNPACKED/data/data/map/", StringComparison.OrdinalIgnoreCase)) return false;
+        string full = Path.GetFullPath(resolved).Replace((char)92, '/');
+        return full.EndsWith("/" + relative, StringComparison.OrdinalIgnoreCase);
+    }
     public static Dictionary<string, object> Area(string workspace, string output, string area, CancellationToken token)
     {
         if (String.IsNullOrEmpty(area) || !System.Text.RegularExpressions.Regex.IsMatch(area, "^[A-Za-z0-9_]+$"))
@@ -1446,7 +1457,7 @@ public static class DqixAreaAssociationReader
         if (entry.TryGetValue("AmblSHA256", out amblHash) && amblHash != null)
         {
             string ambl = DqixAreaScenes.ResolveAmblPath(map, area, token);
-            if (ambl == null || !ambl.Equals(Text(entry, "AmblPath"), StringComparison.OrdinalIgnoreCase))
+            if (ambl == null || !ManifestMapPathMatches(Text(entry, "AmblPath"), ambl))
                 throw new InvalidDataException("AMBL companion selection differs from the area manifest.");
             if (DqixModelResources.Hash(ambl, token) != Text(entry, "AmblSHA256")) throw new InvalidDataException("AMBL changed since the area manifest was generated.");
         }

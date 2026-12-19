@@ -25,6 +25,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $unpacked=(Resolve-Path -LiteralPath $UnpackedDirectory).Path.TrimEnd('\')
 $mapRoot=Join-Path $unpacked 'data\data\map'
+$mapRootRelative='UNPACKED/data/data/map'
+function ConvertTo-ManifestMapPath([string]$Path){ if(!$Path){return ''}; return $mapRootRelative+'/'+[IO.Path]::GetFileName($Path) }
 if(!(Test-Path -LiteralPath $mapRoot -PathType Container)){throw 'Unpacked map directory is missing.'}
 $output=[IO.Path]::GetFullPath($OutputDirectory)
 if($output.StartsWith($unpacked+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Manifest output cannot be inside the unpacked original inputs.'}
@@ -85,7 +87,7 @@ function Convert-ManifestArea($area,$amblPath,$ambl,$amdjPath,$amdj,$result){
         if($m.Name.EndsWith('.bmdj',[StringComparison]::Ordinal)){$scriptCount++}
     }
     return [ordered]@{
-        Area=$area;AmblPath=$amblPath;AmdjPath=$amdjPath
+        Area=$area;AmblPath=(ConvertTo-ManifestMapPath $amblPath);AmdjPath=(ConvertTo-ManifestMapPath $amdjPath)
         AmblSHA256=$(if($ambl){$ambl.SHA256}else{$null});AmdjSHA256=$amdj.SHA256
         Supported=$result.Supported
         Groups=@($result.Groups|ForEach-Object{[ordered]@{Name=$_.Name;X=$_.X;Y=$_.Y;Z=$_.Z;Scripts=@($_.Scripts)}})
@@ -133,7 +135,7 @@ foreach($area in $amdjNames){
     catch{
         $reason='AMDJ unavailable: '+$_.Exception.Message
         $blockedNames.Add($area)
-        $areasList.Add([ordered]@{Area=$area;AmblPath=$amblPath;AmdjPath=$amdjPath;AmblSHA256=$null;AmdjSHA256=$null;Supported=$false;
+        $areasList.Add([ordered]@{Area=$area;AmblPath=(ConvertTo-ManifestMapPath $amblPath);AmdjPath=(ConvertTo-ManifestMapPath $amdjPath);AmblSHA256=$null;AmdjSHA256=$null;Supported=$false;
             Groups=@();Banks=@();Scripts=@();Declarations=@();Unattached=@();Blockers=@($reason);Counts=$null})
         continue
     }
@@ -145,7 +147,7 @@ foreach($area in $amdjNames){
         $amblPath=$resolved
         try{$ambl=[DqixAreaScenes]::ReadArchive($amblPath,$token);$receipts.Add([pscustomobject]@{Path=$ambl.Path;SHA256=$ambl.SHA256})}
         catch{$amblReason='AMBL companion archive unavailable: '+$_.Exception.Message}
-        if($ambl -and $amblPath -cne $directAmblPath){$sharedAmblPairs.Add([ordered]@{Area=$area;AmblPath=$amblPath;AmblSHA256=$ambl.SHA256})}
+        if($ambl -and $amblPath -cne $directAmblPath){$sharedAmblPairs.Add([ordered]@{Area=$area;AmblPath=(ConvertTo-ManifestMapPath $amblPath);AmblSHA256=$ambl.SHA256})}
     }elseif(!$amblReason){$amblReason='No .ambl companion archive; BMBL groups cannot select BMDJ scripts.'}
     if($null -eq $ambl){$ambl=[DqixAreaScenes+Archive]::new()}
     $result=[DqixAreaModelManifest]::Analyze($ambl,$amdj,$token)
@@ -229,7 +231,7 @@ $manifest=[ordered]@{
     Version=[DqixAreaModelManifest]::Version
     DecompCommit='0b28ea8118a11dec15116562829e2c09aa3bcc5f'
     AssociationBasis=[DqixAreaModelManifest]::AssociationBasis
-    Sources=[ordered]@{MapRoot=$mapRoot;AmdjCount=$allAmdj.Count;AmblCount=$allAmbl.Count;PairedCount=($allAmdj.Count-$unpairedAmdj.Count);UnpairedAmdj=@($unpairedAmdj);UnpairedAmbl=@($unpairedAmbl);SharedAmblPairs=@($sharedAmblPairs)}
+    Sources=[ordered]@{MapRoot=$mapRootRelative;AmdjCount=$allAmdj.Count;AmblCount=$allAmbl.Count;PairedCount=($allAmdj.Count-$unpairedAmdj.Count);UnpairedAmdj=@($unpairedAmdj);UnpairedAmbl=@($unpairedAmbl);SharedAmblPairs=@($sharedAmblPairs)}
     Totals=[ordered]@{
         AreasSurveyed=$areasList.Count;SupportedAreas=$supportedAreas;BlockedAreas=($areasList.Count-$supportedAreas)
         Declarations=$declarations;DeclaredModels=$models;DeclaredPackages=$packages;DeclaredCollisions=$collisions
