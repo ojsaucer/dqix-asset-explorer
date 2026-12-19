@@ -1,7 +1,7 @@
 PASS: the shipped identity computes the 2d stage key
 PASS: the identity names a 64-hex 2d stage key
 Recovered the interrupted 2d attempt: restored-previous - The unfinished attempt was dropped and the output from before it is back in place.
-Recovery record: C:\Users\johnn\AppData\Local\Temp\dqix-prep-recovery-16292fc0\build\recovery-cccccccccccccccccccccccccccccccc.json
+Recovery record: C:\Users\johnn\AppData\Local\Temp\dqix-prep-recovery-2427d907\build\recovery-cccccccccccccccccccccccccccccccc.json
 Reused completed stage: 2d (stage key 879a6314afd9940c)
 STAGE 2d verified: Reused: stage key 879a6314afd9940c matched, 1 file(s) hashed again.
 STAGE 2d verified

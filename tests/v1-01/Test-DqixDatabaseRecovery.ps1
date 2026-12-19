@@ -243,6 +243,23 @@ try {
     Assert 'a missing stage receipt with an existing output is redone' ($r.Exit -eq 0 -and $r.Text -match 'Completed stage: 2d')
     Assert 'the redone stage writes an executed receipt and keeps the output clean' ((Test-Path -LiteralPath $cacheReceipt -PathType Leaf) -and ((Get-Content -LiteralPath $cacheReceipt -Raw | ConvertFrom-Json).Mode -eq 'executed') -and (Tree $cacheOut) -ceq $cacheClean)
     Assert-NoTransactionResidue $buildG
+    # D1 regression: a corrupt receipt is a damaged cache entry and the stage is redone cleanly.
+    Write-Utf8 $cacheReceipt '{bad'
+    $r = Stage $buildG '2d'
+    Assert 'a corrupt stage receipt is detected and the stage is redone' ($r.Exit -eq 0 -and $r.Text -match 'Stage record cannot be read' -and $r.Text -match 'Completed stage: 2d') $r.Text
+    Assert 'the redo replaces the corrupt receipt with an executed receipt and clean output' ((Get-Content -LiteralPath $cacheReceipt -Raw | ConvertFrom-Json).Mode -eq 'executed' -and (Tree $cacheOut) -ceq $cacheClean)
+    Assert-NoTransactionResidue $buildG
+    $validReceipt = [IO.File]::ReadAllText($cacheReceipt)
+    Write-Utf8 $cacheReceipt $validReceipt.Substring(0, 20)
+    $r = Stage $buildG '2d'
+    Assert 'a truncated stage receipt is detected and the stage is redone' ($r.Exit -eq 0 -and $r.Text -match 'Stage record cannot be read' -and $r.Text -match 'Completed stage: 2d') $r.Text
+    Assert 'the redo after a truncated receipt restores clean output and a valid receipt' ((Get-Content -LiteralPath $cacheReceipt -Raw | ConvertFrom-Json).Mode -eq 'executed' -and (Tree $cacheOut) -ceq $cacheClean)
+    Assert-NoTransactionResidue $buildG
+    Write-Utf8 $cacheReceipt '{}'
+    $r = Stage $buildG '2d'
+    Assert 'an incomplete stage receipt is treated as unusable and redone' ($r.Exit -eq 0 -and $r.Text -match 'Stage record is incomplete; redoing 2d' -and $r.Text -match 'Completed stage: 2d') $r.Text
+    Assert 'the redo after an incomplete receipt restores clean output and a valid receipt' ((Get-Content -LiteralPath $cacheReceipt -Raw | ConvertFrom-Json).Mode -eq 'executed' -and (Tree $cacheOut) -ceq $cacheClean)
+    Assert-NoTransactionResidue $buildG
 
     # Complete synthetic prepared build for activation, repair and migration checks.
     $identityRun = Invoke-Cli @('-Identity', '-Workspace', $run, '-SourceRoot', $repo, '-RomSHA256', $rom)
@@ -305,7 +322,7 @@ try {
     Write-Utf8 $receiptPath '{ broken receipt'
     $before = Snapshot $incompleteScope
     $r = Invoke-Cli @('-Repair', '-Workspace', $incompleteRoot)
-    Assert 'a build with a corrupt stage receipt is not accepted' ($r.Text -notmatch 'Repair state: current' -and $r.Text -match 'cannot be read|damaged|refused') $r.Text
+    Assert 'a build with a corrupt stage receipt is not accepted' ($r.Text -notmatch 'Repair state: current' -and $r.Text -notmatch 'Repair state: stale' -and $r.Text -match 'cannot be read|damaged') $r.Text
     Assert 'a corrupt stage receipt is not silently rewritten' ((Snapshot $incompleteScope) -ceq $before)
     [IO.File]::WriteAllBytes($receiptPath, $savedReceipt)
 
@@ -366,12 +383,12 @@ try {
     $reopened = Get-Content -LiteralPath $newCheckpoint -Raw -Encoding UTF8 | ConvertFrom-Json
     Assert 'after the move the checkpoint names its new build' ($reopened.DataWorkspace -eq $newBuild -and $reopened.ManifestDirectory -eq (Join-Path $newBuild 'TEXTURE_LIBRARY'))
     $pointerMoved = Get-Content -LiteralPath (Join-Path $newScope 'prepared-workspace.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-    # Defect D2 (recorded, not fixed): repair rewrites the checkpoint but not the pointer CheckpointSHA256.
-    # Discovery rejects that pointer and reopens through the build scan; this check does not lock in the mismatch.
+    # D2 regression: repair updates the schema-2 pointer hash so discovery accepts the pointer again.
     Assert 'the moved pointer stays portable schema 2 with relative paths' ($pointerMoved.SchemaVersion -eq 2 -and $pointerMoved.DataWorkspaceRelative -eq 'b-testbuild' -and $pointerMoved.CheckpointRelative -eq 'checkpoint\viewer-checkpoint.json')
+    Assert 'the moved pointer matches the repaired checkpoint hash' ($pointerMoved.CheckpointSHA256 -ieq (Hash $newCheckpoint))
     $afterRepair = Snapshot $newScope
     $r = Invoke-Cli @('-Repair', '-Workspace', $newRoot)
-    Assert 'a second repair of the moved workspace is an idempotent no-op' ($r.Exit -eq 0 -and $r.Text -match 'Repair action: none' -and (Snapshot $newScope) -ceq $afterRepair) $r.Text
+    Assert 'a second repair of the moved workspace reports current and is an idempotent no-op' ($r.Exit -eq 0 -and $r.Text -match 'Repair state: current' -and $r.Text -match 'Repair action: none' -and (Snapshot $newScope) -ceq $afterRepair) $r.Text
     $r = Invoke-Cli @('-MigrateDatabase', '-Scope', $newScope)
     Assert 'the moved migrated database still reports migration none' ($r.Exit -eq 0 -and $r.Text -match 'Database migration: none') $r.Text
 

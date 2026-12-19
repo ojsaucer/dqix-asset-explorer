@@ -2,7 +2,7 @@
 first exit 0; second exit 1
 PASS: exactly one preparation runs to the end
 loser said: 
-Stage refused: 2d: Another preparation is using this build; wait for it to finish or start it on a separate workspace. Build: C:\Users\johnn\AppData\Local\Temp\v1-01\lk-c53af475\build (The process cannot access the file 'C:\Users\johnn\AppData\Local\Temp\v1-01\lk-c53af475\build\.preparation.lock' because it is being used by another process.)
+Stage refused: 2d: Another preparation is using this build; wait for it to finish or start it on a separate workspace. Build: C:\Users\johnn\AppData\Local\Temp\v1-01\lk-3531d4ff\build (The process cannot access the file 'C:\Users\johnn\AppData\Local\Temp\v1-01\lk-3531d4ff\build\.preparation.lock' because it is being used by another process.)
 
 PASS: the other is refused by name, not left to write
 --- step 2: the build is intact and its record matches
@@ -14,4 +14,4 @@ PASS: the recorded paths name this build, not a temporary folder
 --- step 3: the winner verified the stage on a later run
 PASS: a later run exits cleanly
 PASS: a later run verifies the stage instead of redoing it
-PASS: 9 lock checks. Evidence: C:\Users\johnn\AppData\Local\Temp\v1-01\lk-c53af475
+PASS: 9 lock checks. Evidence: C:\Users\johnn\AppData\Local\Temp\v1-01\lk-3531d4ff

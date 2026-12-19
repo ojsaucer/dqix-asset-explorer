@@ -68,9 +68,51 @@ namespace Dqix.Working
             result.Action = "rewritten";
             result.Manifests = CountManifests(checkpoint);
             result.CheckpointSHA256 = StartupService.Identity(found.Checkpoint).SHA256;
+            UpdatePointer(found, result.CheckpointSHA256);
             result.Reason = "Two recorded paths now point at this build. Manifests were hashed first; no stage output was touched.";
             result.ReceiptPath = WriteReceipt(found, before, result);
             return result;
+        }
+
+        /// <summary>
+        /// A schema-2 activation pointer pins the checkpoint hash. The repair rewrite changes that hash,
+        /// so a pointer that names this checkpoint is written again with the new hash. A pointer that is
+        /// absent, malformed, of another schema or names another build is left alone for discovery or the
+        /// migration command to handle; this method never creates or redirects a pointer.
+        /// </summary>
+        static void UpdatePointer(PreparedLocation found, string checkpointSha256)
+        {
+            if (String.IsNullOrEmpty(found.Build) || String.IsNullOrEmpty(found.Checkpoint)) return;
+            string build = Path.GetFullPath(found.Build).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string scope = Path.GetDirectoryName(build);
+            if (String.IsNullOrEmpty(scope)) return;
+            string pointerPath = Path.Combine(scope, CheckpointLocator.PointerName);
+            if (!File.Exists(pointerPath)) return;
+            Dictionary<string, object> pointer;
+            try { pointer = new DqixJsonSerializer().DeserializeObject(File.ReadAllText(pointerPath)) as Dictionary<string, object>; }
+            catch (Exception) { return; }
+            if (pointer == null) return;
+            object schemaValue;
+            int schema;
+            if (!pointer.TryGetValue("SchemaVersion", out schemaValue) || schemaValue == null ||
+                !Int32.TryParse(Convert.ToString(schemaValue, CultureInfo.InvariantCulture), System.Globalization.NumberStyles.Integer, CultureInfo.InvariantCulture, out schema) || schema != 2) return;
+            string dataRelative = PointerText(pointer, "DataWorkspaceRelative");
+            string checkpointRelative = PointerText(pointer, "CheckpointRelative");
+            if (String.IsNullOrEmpty(dataRelative) || String.IsNullOrEmpty(checkpointRelative) || Path.IsPathRooted(dataRelative) || Path.IsPathRooted(checkpointRelative)) return;
+            string dataRoot = Path.GetFullPath(Path.Combine(scope, dataRelative.Replace('/', '\\')));
+            if (!WorkspaceLocator.IsInside(dataRoot, scope)) return;
+            string resolved = Path.GetFullPath(Path.Combine(dataRoot, checkpointRelative.Replace('/', '\\')));
+            if (!String.Equals(resolved, Path.GetFullPath(found.Checkpoint), StringComparison.OrdinalIgnoreCase)) return;
+            string recorded = PointerText(pointer, "CheckpointSHA256");
+            if (String.Equals(recorded, checkpointSha256, StringComparison.OrdinalIgnoreCase)) return;
+            pointer["CheckpointSHA256"] = checkpointSha256;
+            Dqix.Preparation.AtomicFile.Write(pointerPath, JsonSerializer.Serialize(pointer, new JsonSerializerOptions { WriteIndented = true }));
+        }
+
+        static string PointerText(Dictionary<string, object> row, string name)
+        {
+            object value;
+            return row.TryGetValue(name, out value) && value != null ? Convert.ToString(value, CultureInfo.InvariantCulture) : null;
         }
 
         /// <summary>

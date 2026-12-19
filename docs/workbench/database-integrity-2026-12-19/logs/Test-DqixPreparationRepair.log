@@ -2,8 +2,8 @@
 Repair state: current
 Repair action: none
 Reason: The build is valid; nothing was written.
-Checkpoint: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-28432369\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\viewer-checkpoint.json
-Manifest directory: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-28432369\aaaaaaaaaaaaaaaa\b-testbuild\TEXTURE_LIBRARY
+Checkpoint: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-80f1b8c5\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\viewer-checkpoint.json
+Manifest directory: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-80f1b8c5\aaaaaaaaaaaaaaaa\b-testbuild\TEXTURE_LIBRARY
 PASS: a finished build repairs as current
 PASS: a finished build needs no action
 PASS: nothing was written
@@ -17,8 +17,8 @@ PASS: the refusal names the incomplete marker
 Repair state: stale
 Repair action: refused
 Reason: The build's stage record does not match its preparation identity: This build finished under older code: stage key differs: checkpoint. Its files are read as they are on disk, and every file the library reads is checked again.
-Checkpoint: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-28432369\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\viewer-checkpoint.json
-Manifest directory: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-28432369\aaaaaaaaaaaaaaaa\b-testbuild\TEXTURE_LIBRARY
+Checkpoint: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-80f1b8c5\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\viewer-checkpoint.json
+Manifest directory: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-80f1b8c5\aaaaaaaaaaaaaaaa\b-testbuild\TEXTURE_LIBRARY
 PASS: a stage record for other code is not accepted
 PASS: the refusal names the stage key
 PASS: a stale stage record is refused as stale
@@ -32,7 +32,7 @@ PASS: the refusal names the stage with no record
 Repair state: damaged
 Repair action: refused
 Reason: The manifest folder the checkpoint names is not there, and it is not beside the build either.
-Checkpoint: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-28432369\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\viewer-checkpoint.json
+Checkpoint: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-80f1b8c5\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\viewer-checkpoint.json
 PASS: a build whose own manifests are gone is not accepted
 PASS: the refusal says the recorded folder is not here and not beside the build
 PASS: the other build"s manifests were not used
@@ -40,10 +40,10 @@ PASS: the other build"s manifests were not used
 Repair state: relocated
 Repair action: rewritten
 Reason: Two recorded paths now point at this build. Manifests were hashed first; no stage output was touched.
-Checkpoint: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-28432369\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\viewer-checkpoint.json
-Manifest directory: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-28432369\aaaaaaaaaaaaaaaa\b-testbuild\TEXTURE_LIBRARY
+Checkpoint: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-80f1b8c5\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\viewer-checkpoint.json
+Manifest directory: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-80f1b8c5\aaaaaaaaaaaaaaaa\b-testbuild\TEXTURE_LIBRARY
 Manifests checked: 2
-Receipt: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-28432369\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\repair.receipt.json
+Receipt: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-80f1b8c5\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\repair.receipt.json
 PASS: the build is repaired onto its own manifests
 PASS: the repaired checkpoint names the build"s own folder
 PASS: the build"s own manifests were not changed
@@ -52,24 +52,24 @@ PASS: the other build"s manifests were not changed either
 Repair state: damaged
 Repair action: refused
 Reason: A manifest is missing or does not match the checkpoint. (missing manifest: occurrences.csv)
-Checkpoint: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-28432369\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\viewer-checkpoint.json
-Manifest directory: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-28432369\aaaaaaaaaaaaaaaa\b-testbuild\TEXTURE_LIBRARY
+Checkpoint: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-80f1b8c5\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\viewer-checkpoint.json
+Manifest directory: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-80f1b8c5\aaaaaaaaaaaaaaaa\b-testbuild\TEXTURE_LIBRARY
 PASS: a missing manifest is refused
 PASS: the refusal names the missing manifest
 --- step 6: a corrupted checkpoint is refused
 Repair state: invalid
 Repair action: refused
 Reason: The prepared checkpoint cannot be read: 't' is an invalid start of a property name. Expected a '"'. LineNumber: 0 | BytePositionInLine: 2.
-Checkpoint: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-28432369\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\viewer-checkpoint.json
+Checkpoint: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-80f1b8c5\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\viewer-checkpoint.json
 PASS: a corrupted checkpoint is refused
 --- step 7: a moved build repairs with its own data
 Repair state: relocated
 Repair action: rewritten
 Reason: Two recorded paths now point at this build. Manifests were hashed first; no stage output was touched.
-Checkpoint: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-28432369\moved root with spaces\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\viewer-checkpoint.json
-Manifest directory: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-28432369\moved root with spaces\aaaaaaaaaaaaaaaa\b-testbuild\TEXTURE_LIBRARY
+Checkpoint: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-80f1b8c5\moved root with spaces\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\viewer-checkpoint.json
+Manifest directory: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-80f1b8c5\moved root with spaces\aaaaaaaaaaaaaaaa\b-testbuild\TEXTURE_LIBRARY
 Manifests checked: 2
-Receipt: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-28432369\moved root with spaces\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\repair.receipt.json
+Receipt: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-80f1b8c5\moved root with spaces\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\repair.receipt.json
 PASS: a moved build is repaired
 PASS: the repair receipt is written
 PASS: the checkpoint now names this build
@@ -83,7 +83,7 @@ PASS: a pointer through a junction is refused
 --- step 9: a checkpoint reached through a junction is not read
 Repair state: invalid
 Repair action: refused
-Reason: No prepared checkpoint was found under this data workspace. Checkpoint C:\Users\johnn\AppData\Local\Temp\v1-01\rp-28432369\moved root with spaces\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\viewer-checkpoint.json is refused: Reparse-point path rejected (junction, symbolic link or mount point): C:\Users\johnn\AppData\Local\Temp\v1-01\rp-28432369\moved root with spaces\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint
+Reason: No prepared checkpoint was found under this data workspace. Checkpoint C:\Users\johnn\AppData\Local\Temp\v1-01\rp-80f1b8c5\moved root with spaces\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\viewer-checkpoint.json is refused: Reparse-point path rejected (junction, symbolic link or mount point): C:\Users\johnn\AppData\Local\Temp\v1-01\rp-80f1b8c5\moved root with spaces\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint
 PASS: a junctioned checkpoint is refused
 PASS: the build is valid again after the link is removed
-PASS: 28 relocation and repair checks. Evidence: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-28432369
+PASS: 28 relocation and repair checks. Evidence: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-80f1b8c5

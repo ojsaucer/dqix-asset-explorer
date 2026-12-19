@@ -46,6 +46,18 @@ PASS: a missing stage receipt with an existing output is redone
 PASS: the redone stage writes an executed receipt and keeps the output clean
 PASS: cache has no transaction residue
 PASS: cache has no staging or previous folders
+PASS: a corrupt stage receipt is detected and the stage is redone
+PASS: the redo replaces the corrupt receipt with an executed receipt and clean output
+PASS: cache has no transaction residue
+PASS: cache has no staging or previous folders
+PASS: a truncated stage receipt is detected and the stage is redone
+PASS: the redo after a truncated receipt restores clean output and a valid receipt
+PASS: cache has no transaction residue
+PASS: cache has no staging or previous folders
+PASS: an incomplete stage receipt is treated as unusable and redone
+PASS: the redo after an incomplete receipt restores clean output and a valid receipt
+PASS: cache has no transaction residue
+PASS: cache has no staging or previous folders
 PASS: the shipped identity computes the stage keys
 PASS: the identity names the checkpoint stage key
 PASS: a complete synthetic build repairs as current
@@ -67,7 +79,8 @@ PASS: a repeated migration is a no-op
 PASS: a moved schema-2 workspace is repaired or already current
 PASS: after the move the checkpoint names its new build
 PASS: the moved pointer stays portable schema 2 with relative paths
-PASS: a second repair of the moved workspace is an idempotent no-op
+PASS: the moved pointer matches the repaired checkpoint hash
+PASS: a second repair of the moved workspace reports current and is an idempotent no-op
 PASS: the moved migrated database still reports migration none
 PASS: fresh-generation activation probe exits 0
 PASS: the fresh generation B can become the active pointer
@@ -76,4 +89,4 @@ PASS: the activation pointer names build B in schema 2
 PASS: an incomplete fresh build is never reported as current
 PASS: refusing an incomplete fresh build changes no byte
 
-PASS: 74 database recovery regression checks. Evidence: C:\Users\johnn\AppData\Local\Temp\dqix-db-recovery-e82c7adb
+PASS: 87 database recovery regression checks. Evidence: C:\Users\johnn\AppData\Local\Temp\dqix-db-recovery-2a9b996e

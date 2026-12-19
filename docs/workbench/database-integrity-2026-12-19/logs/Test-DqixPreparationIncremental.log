@@ -1,5 +1,5 @@
 Reusing verified stage: unit from b-donor-match
-Reused verified stage: unit from b-donor-match (0.2s)
+Reused verified stage: unit from b-donor-match (0.4s)
 Verified completed stage: unit
 Preparing: unit
 Hashing completed stage: unit
@@ -13,6 +13,6 @@ Reusing verified stage: unit from b-donor-leak
 Stage reuse rejected: unit (Reused stage output records its previous workspace location: unit\one.txt)
 Preparing: unit
 Hashing completed stage: unit
-Completed stage: unit (0.0s total; 0.0s action)
+Completed stage: unit (0.1s total; 0.0s action)
 Verified completed stage: unit
-PASS: 631 preparation identity, invalidation and reuse checks. Synthetic fixtures retained: C:\Users\johnn\AppData\Local\Temp\dqix-incremental-4a051bddf8584023aef87607ae41a356
+PASS: 631 preparation identity, invalidation and reuse checks. Synthetic fixtures retained: C:\Users\johnn\AppData\Local\Temp\dqix-incremental-f136e600a0aa47e0a185783d5f612ef3

@@ -68,7 +68,9 @@ namespace Dqix.Working
                 return result;
             }
 
-            Dictionary<string, object> run = Read(Path.Combine(buildDirectory, RunRecordName), result);
+            bool unreadable;
+            Dictionary<string, object> run = Read(Path.Combine(buildDirectory, RunRecordName), result, out unreadable);
+            if (unreadable) return result;
             if (run != null)
             {
                 object complete;
@@ -80,7 +82,8 @@ namespace Dqix.Working
                 }
             }
 
-            Dictionary<string, object> identity = Read(Path.Combine(buildDirectory, IdentityName), result);
+            Dictionary<string, object> identity = Read(Path.Combine(buildDirectory, IdentityName), result, out unreadable);
+            if (unreadable) return result;
             if (identity == null)
             {
                 // Nothing recorded either way. An unfinished attempt would have left a marker or a record.
@@ -103,7 +106,10 @@ namespace Dqix.Working
                     result.Problems.Add("missing stage record: " + name);
                     return result;
                 }
-                Dictionary<string, object> receipt = Read(receiptPath, result);
+                // A record that cannot be parsed is damage, not an older-code stage key: returning here
+                // keeps the build unusable, so no discovery path can present it as complete.
+                Dictionary<string, object> receipt = Read(receiptPath, result, out unreadable);
+                if (unreadable) return result;
                 if (receipt == null) continue;
                 string recorded = Text(stage, "StageKey"), found = Text(receipt, "StageKey");
                 if (!String.IsNullOrEmpty(recorded) && !String.IsNullOrEmpty(found) && !String.Equals(recorded, found, StringComparison.Ordinal))
@@ -145,18 +151,22 @@ namespace Dqix.Working
             return folder;
         }
 
-        static Dictionary<string, object> Read(string path, BuildActivation result)
+        static Dictionary<string, object> Read(string path, BuildActivation result, out bool unreadable)
         {
+            unreadable = false;
             if (!File.Exists(path)) return null;
             try
             {
                 // A stage record is a record this build wrote itself, and the texture stage's is more
                 // than ten megabytes: the default two megabyte bound refused a build that was complete.
                 // The bound still exists, at 64 MB, so a runaway record is refused and named.
-                return new DqixJsonSerializer().DeserializeObject(File.ReadAllText(path), RecordMaxLength) as Dictionary<string, object>;
+                Dictionary<string, object> parsed = new DqixJsonSerializer().DeserializeObject(File.ReadAllText(path), RecordMaxLength) as Dictionary<string, object>;
+                if (parsed == null) throw new InvalidDataException(Path.GetFileName(path) + " is not a JSON object.");
+                return parsed;
             }
             catch (Exception error)
             {
+                unreadable = true;
                 result.State = "damaged";
                 result.Reason = Path.GetFileName(path) + " cannot be read: " + error.Message;
                 result.Problems.Add(result.Reason);

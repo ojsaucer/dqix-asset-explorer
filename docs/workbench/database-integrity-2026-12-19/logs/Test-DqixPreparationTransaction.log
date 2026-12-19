@@ -13,15 +13,15 @@ PASS: the journal names stage 2d
 PASS: a killed run is marked as unfinished
 --- step 4: the next run recovers the interrupted attempt, then redoes the stage
 Recovered the interrupted 2d attempt: kept-previous-in-place - The older output was never moved aside, so it is still here and is kept; the unfinished attempt was dropped.
-Recovery record: C:\Users\johnn\AppData\Local\Temp\v1-01\tx-073ed8b7\build\recovery-2873a572ffd74785a78671c3f77bb0ab.json
+Recovery record: C:\Users\johnn\AppData\Local\Temp\v1-01\tx-ed5c5662\build\recovery-e419c3a20c12471bb9ecff46d91fbbe1.json
 Stage record does not match its output (size changed TEXTURE_2D\files.csv); redoing 2d
 Preparing: 2d
-Transaction 94180ebd8442 opened for stage 2d (staged)
-DQIX 2D: inventorying 120 inputs; output C:\Users\johnn\AppData\Local\Temp\v1-01\tx-073ed8b7\build\.2d.staging-8bd16ce66406431e8ae09bd788d3f4d5
+Transaction e1afeed0b499 opened for stage 2d (staged)
+DQIX 2D: inventorying 120 inputs; output C:\Users\johnn\AppData\Local\Temp\v1-01\tx-ed5c5662\build\.2d.staging-ea3504f1c60242e8883451ffe72cf46d
 2d resource store: 0 processed, 1 reused
 DQIX 2D: finished 120 files, 119 PNGs, 0 failed, 120 unresolved (including 0 upstream and 0 metadata skips); Complete=false
 Hashing completed stage: 2d
-Completed stage: 2d (1.2s)
+Completed stage: 2d (2.7s)
 STAGE 2d executed: 120 files, 119 PNGs, 0 failed, 120 unresolved.
 STAGE 2d executed
 PASS: the retry reports the recovery it made
@@ -40,4 +40,4 @@ PASS: a second repeat stays a reuse
 PASS: a repeat leaves the output byte for byte
 PASS: a repeat leaves the stage record unchanged
 PASS: a repeat writes no new recovery record
-PASS: 24 transaction checks. Evidence: C:\Users\johnn\AppData\Local\Temp\v1-01\tx-073ed8b7
+PASS: 24 transaction checks. Evidence: C:\Users\johnn\AppData\Local\Temp\v1-01\tx-ed5c5662
