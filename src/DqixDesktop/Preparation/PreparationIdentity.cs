@@ -271,12 +271,16 @@ namespace Dqix.Preparation
                     string name = entry.Files[index];
                     string hash = entry.FileHashes[index];
                     if (String.IsNullOrEmpty(name) || String.IsNullOrEmpty(hash)) throw new InvalidDataException("The preparation manifest has an empty file entry for stage " + stage.Name);
+                    // The manifest records the true source-root path of a moved helper
+                    // (src/DqixDesktop/...); the stage table and the source-tree identity keep the
+                    // declared flat name, so both sides use one key and prepared builds keep their keys.
+                    string key = DeclaredName(name);
                     string existing;
-                    if (hashes.TryGetValue(name, out existing) && !String.Equals(existing, hash, StringComparison.Ordinal))
+                    if (hashes.TryGetValue(key, out existing) && !String.Equals(existing, hash, StringComparison.Ordinal))
                         throw new InvalidDataException("The preparation manifest gives two hashes for " + name + ".");
-                    hashes[name] = hash;
-                    identity.DependencyHashes[name] = hash;
-                    pairs.Add(new KeyValuePair<string, string>(name, hash));
+                    hashes[key] = hash;
+                    identity.DependencyHashes[key] = hash;
+                    pairs.Add(new KeyValuePair<string, string>(key, hash));
                 }
                 // Every file the stage table declares must be in the manifest, or the stage key would be
                 // computed from less than the files that produce this stage's bytes.
@@ -298,6 +302,21 @@ namespace Dqix.Preparation
             identity.DataFingerprint = CanonicalHash(DataPrefix + "\n" + romSha256 + "\n" + String.Join("\n", lines));
             identity.StageKeys = StageKeyBuilder.Compute(stages, dependencies, romSha256);
             return identity;
+        }
+
+        /// <summary>
+        /// Maps a manifest file path back to the name the stage table declares. Only a flat declared
+        /// name found under src\DqixDesktop by the single-source fallback has that form.
+        /// </summary>
+        static string DeclaredName(string path)
+        {
+            const string ported = "src/DqixDesktop/";
+            if (path.StartsWith(ported, StringComparison.Ordinal))
+            {
+                string leaf = path.Substring(ported.Length);
+                if (leaf.Length > 0 && leaf.IndexOf('/') < 0) return leaf;
+            }
+            return path;
         }
 
         static List<KeyValuePair<string, string>> SortByPath(List<KeyValuePair<string, string>> pairs)

@@ -50,6 +50,39 @@ function SameKeys($Left, $Right) {
 $rom = 'a' * 64
 $stages = @('extraction', 'fonts', 'symbols', 'textures', '2d', 'maps', 'recovery', 'candidates', 'context', 'metadata', 'library', 'checkpoint', 'inventory')
 
+Write-Host '--- step 0: the build writes a complete manifest from the sources'
+$manifestOut = Join-Path $env:TEMP ('v1-01\man-ok-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+[void][IO.Directory]::CreateDirectory($manifestOut)
+$writeOut = & $dotnet $app -WritePreparationManifest $manifestOut -SourceRoot $repo 2>&1
+$writeExit = $LASTEXITCODE
+Assert 'the manifest write exits 0' ($writeExit -eq 0)
+$manifestFile = Join-Path $manifestOut 'dqix-preparation-manifest.json'
+Assert 'the manifest file is written' (Test-Path -LiteralPath $manifestFile -PathType Leaf)
+$manifestText = Get-Content -LiteralPath $manifestFile -Raw
+$built = $manifestText | ConvertFrom-Json
+Assert 'the manifest names every stage' (@($built.Stages).Count -eq $stages.Count)
+$hostPath = [regex]::Match($manifestText, '[A-Za-z]:[\\/]').Success -or ($manifestText.IndexOf($repo, [StringComparison]::OrdinalIgnoreCase) -ge 0)
+Assert 'the manifest records no absolute host path' (-not $hostPath)
+$manifestProblems = New-Object 'System.Collections.Generic.List[string]'
+$seenMoved = $false
+foreach ($stage in $built.Stages) {
+    Assert ("stage $($stage.Name) lists files and hashes in pairs") (@($stage.Files).Count -eq @($stage.FileHashes).Count -and @($stage.Files).Count -gt 0)
+    Assert ("stage $($stage.Name) has a 64-hex implementation hash") ($stage.ImplementationSHA256 -match '^[a-f0-9]{64}$')
+    for ($i = 0; $i -lt @($stage.Files).Count; $i++) {
+        $name = [string]$stage.Files[$i]
+        $hash = [string]$stage.FileHashes[$i]
+        if ($name -match '^[A-Za-z]:' -or $name -match '^\\\\' -or $name -match '(^|[\\/])\.\.([\\/]|$)') { $manifestProblems.Add($stage.Name + ': not relative: ' + $name) }
+        $flat = Join-Path $repo $name.Replace('/', '\')
+        $ported = Join-Path (Join-Path $repo 'src\DqixDesktop') $name.Replace('/', '\')
+        $actual = if (Test-Path -LiteralPath $flat -PathType Leaf) { $flat } elseif (Test-Path -LiteralPath $ported -PathType Leaf) { $ported } else { $null }
+        if ($null -eq $actual) { $manifestProblems.Add($stage.Name + ': file missing under source root: ' + $name); continue }
+        if ((Get-FileHash -LiteralPath $actual -Algorithm SHA256).Hash -ne $hash) { $manifestProblems.Add($stage.Name + ': hash differs: ' + $name) }
+        if ($name -eq 'src/DqixDesktop/DqixTextureCatalog.cs') { $seenMoved = $true }
+    }
+}
+Assert 'every manifest file resolves under the source root with its recorded hash' ($manifestProblems.Count -eq 0)
+Assert 'a helper that moved under src/DqixDesktop is recorded at its true relative path' $seenMoved
+
 Write-Host '--- step 1: the two identity paths agree today'
 $sourceBefore = IdentitySource
 $manifestBefore = IdentityManifest

@@ -80,6 +80,48 @@ Add-Type -AssemblyName System.Drawing
 if (!('DqixGraphics' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixGraphics.cs","$PSScriptRoot\DqixNarc.cs" -ReferencedAssemblies System.Drawing }
 if (!('DqixTextureEvidence' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixTextureEvidence.cs" -ReferencedAssemblies System.Drawing }
 $output = [IO.Path]::GetFullPath($OutputPath)
+$data = [IO.Path]::GetFullPath($Workspace)
+# Same rule as PreparationPaths: report paths are relative to the build folder, with read fallback
+# for old absolute paths and paths written under another build folder.
+function Get-DqixPreparationRelativePath([string]$Root, [string]$Path) {
+    if ([string]::IsNullOrEmpty($Path)) { return $Path }
+    if (-not [IO.Path]::IsPathRooted($Path)) { return $Path }
+    $full = [IO.Path]::GetFullPath($Path)
+    $tree = [IO.Path]::GetFullPath($Root).TrimEnd([char[]]@('\','/'))
+    if ([string]::Equals($full, $tree, [StringComparison]::OrdinalIgnoreCase)) { return '.' }
+    if ($full.StartsWith($tree + '\', [StringComparison]::OrdinalIgnoreCase)) { return $full.Substring($tree.Length + 1) }
+    $anchors = @('UNPACKED','FONT_MASK_LIBRARY','SYMBOL_LIBRARY_ROM','TEXTURE_EXPORT','TEXTURE_2D','TEXTURE_MAPS','TEXTURE_WRAPPED','TEXTURE_CANDIDATES','TEXTURE_CONTEXT','TEXTURE_METADATA','TEXTURE_LIBRARY','TEXTURE_EFFECTS','checkpoint','UNIVERSAL_INVENTORY')
+    $parts = @($full.Replace('\','/').Split([char[]]@('/'), [StringSplitOptions]::RemoveEmptyEntries))
+    for ($start = 0; $start -lt $parts.Count; $start++) {
+        foreach ($anchor in $anchors) {
+            if ([string]::Equals($parts[$start], $anchor, [StringComparison]::OrdinalIgnoreCase)) {
+                return ($parts[$start..($parts.Count - 1)] -join '\')
+            }
+        }
+    }
+    return $Path
+}
+function Resolve-DqixPreparationPath([string]$Root, [string]$Path) {
+    if ([string]::IsNullOrEmpty($Path)) { return $Path }
+    $tree = [IO.Path]::GetFullPath($Root).TrimEnd([char[]]@('\','/'))
+    if (-not [IO.Path]::IsPathRooted($Path)) {
+        return [IO.Path]::GetFullPath((Join-Path $tree $Path.Replace('/','\')))
+    }
+    $full = [IO.Path]::GetFullPath($Path)
+    if ([string]::Equals($full, $tree, [StringComparison]::OrdinalIgnoreCase)) { return $full }
+    if ($full.StartsWith($tree + '\', [StringComparison]::OrdinalIgnoreCase)) { return $full }
+    $relative = Get-DqixPreparationRelativePath $tree $full
+    if (-not [IO.Path]::IsPathRooted($relative) -and $relative -ne $full) {
+        return [IO.Path]::GetFullPath((Join-Path $tree $relative.Replace('/','\')))
+    }
+    return $full
+}
+function ConvertTo-DqixSanitizedText([string]$Root, [string]$Text) {
+    if ([string]::IsNullOrEmpty($Text)) { return $Text }
+    $tree = [IO.Path]::GetFullPath($Root).TrimEnd([char[]]@('\','/'))
+    $forward = $tree.Replace('\','/')
+    return $Text.Replace($tree + '\', '').Replace($tree + '/', '').Replace($forward + '/', '').Replace($tree, '.')
+}
 if (Test-Path -LiteralPath $output) { throw "Choose a new candidate directory: $output" }
 [IO.Directory]::CreateDirectory("$output\images") | Out-Null
 [IO.Directory]::CreateDirectory("$output\logs") | Out-Null
@@ -176,7 +218,7 @@ function Read-InfoBatch([string[]]$Paths, [string]$Id) {
         }
         $text = $stdout.Result
         $errors = $stderr.Result
-        [IO.File]::WriteAllText("$output\logs\$Id.txt", $text + "`r`n" + $errors)
+        [IO.File]::WriteAllText("$output\logs\$Id.txt", (ConvertTo-DqixSanitizedText $data ($text + "`r`n" + $errors)))
         if ($process.ExitCode -ne 0 -or $errors -match '\[ERROR\]') { throw "Nitro metadata errors; see logs\$Id.txt" }
         return $text
     }
@@ -274,14 +316,15 @@ try {
         if ($export -eq 'TEXTURE_EFFECTS' -and !(Test-Path -LiteralPath "$Workspace\$export\files.csv")) { continue }
         foreach ($row in (Import-Csv -LiteralPath "$Workspace\$export\files.csv")) {
             $key = $export + ':' + $row.Id
+            $resolvedInput = Resolve-DqixPreparationPath $data $row.Path
             $record = [pscustomobject]@{
-                Key = $key; Source = $row.Source; Path = $row.Path; Decoded = $row.Path
+                Key = $key; Source = $row.Source; Path = $resolvedInput; Decoded = $resolvedInput
                 Parent = $export + ':' + $row.Parent; Status = $row.Status
                 Canonical = $export + ':' + $row.CanonicalId; Context = $export + ':' + $row.Parent
             }
             if ($export -eq 'TEXTURE_EFFECTS') { $record.Source = 'data\effect\' + $row.Source }
             $sources[$key] = $record
-            $byPath[$row.Path] = $record
+            $byPath[$resolvedInput] = $record
             $allRecords.Add($record)
             if ($AdditionalResourcesOnly -or $FailedSpritesOnly -or $TwoDimensionalOnly) { continue }
             if ($row.Extension -notin @('.nsbmd', '.nsbtx', '.nsbtp') -or $row.Source -match '[\\/]\.svn[\\/]') { continue }
@@ -299,6 +342,7 @@ try {
     if ($AdditionalResourcesPath) {
         foreach ($row in (Import-Csv -LiteralPath $AdditionalResourcesPath)) {
             if ($SourceArchives.Count -gt 0 -and ($row.Source -split ' > ')[0] -cnotin $SourceArchives) { continue }
+            $row.Decoded = Resolve-DqixPreparationPath $data ([string]$row.Decoded)
             if (!(Test-Path -LiteralPath $row.Decoded)) { throw "Recovered decoded source unavailable: $($row.Decoded)" }
             if ($sources.ContainsKey($row.Key)) { throw "Duplicate recovered source identity: $($row.Key)" }
             $row.IsNitro=$true
@@ -378,13 +422,14 @@ try {
             $paletteIndex = Get-NamedEntryIndex $palettes
             $pairs = @{}
             foreach ($reference in $references) {
+                $storedSource = Get-DqixPreparationRelativePath $data $reference.SourcePath
                 if ($StaticMaterialBindingsOnly) {
                     $ts = @(Resolve-StaticNamed $textures $reference.Texture $reference.SourcePath)
                 }
                 else { $ts = @(Resolve-Named $textures $reference.Texture $reference.SourcePath $textureIndex) }
                 if ($ts.Count -eq 0) {
                     $textureLabel = if ($StaticMaterialBindingsOnly) { [Convert]::ToBase64String($reference.Texture) } else { $reference.Texture }
-                    Add-Review $context.Group[0] "Missing or ambiguous referenced texture '$textureLabel' in $($reference.SourcePath)."
+                    Add-Review $context.Group[0] "Missing or ambiguous referenced texture '$textureLabel' in $storedSource."
                     continue
                 }
                 $ps = @()
@@ -397,7 +442,7 @@ try {
                     if ($ps.Count -eq 0) {
                         $paletteLabel = if ($StaticMaterialBindingsOnly) { [Convert]::ToBase64String($reference.Palette) } else { $reference.Palette }
                         if ($StaticMaterialBindingsOnly) {
-                            Add-Review $ts[0].Record "Missing or ambiguous referenced palette '$paletteLabel' in $($reference.SourcePath); external context is not admitted by the static self-contained pilot."
+                            Add-Review $ts[0].Record "Missing or ambiguous referenced palette '$paletteLabel' in $storedSource; external context is not admitted by the static self-contained pilot."
                         }
                         else { Add-Review $ts[0].Record "Missing or ambiguous referenced palette '$paletteLabel'." }
                         continue
@@ -415,7 +460,7 @@ try {
                             Bindings = [Collections.Generic.List[string]]::new()
                         }
                     }
-                    $pairs[$pairKey].Bindings.Add($reference.SourcePath + ' #' + $reference.Binding)
+                    $pairs[$pairKey].Bindings.Add($storedSource + ' #' + $reference.Binding)
                     $t.Used = $true
                 }
             }
@@ -454,8 +499,9 @@ try {
     $spriteBySource = @{}
     $ambiguousSpriteSources = @{}
     foreach ($row in (Import-Csv -LiteralPath "$twoRoot\files.csv")) {
+        $resolvedTwo = Resolve-DqixPreparationPath $data $row.Path
         $record = [pscustomobject]@{
-            Key = $twoNamespace + ':' + $row.Id; Source = $row.Source; Path = $row.Path; Kind = $row.Kind
+            Key = $twoNamespace + ':' + $row.Id; Source = $row.Source; Path = $resolvedTwo; Kind = $row.Kind
         }
         $twoFiles[$row.Id] = $record
         if ($row.Kind -eq 'SPR') {
@@ -468,7 +514,11 @@ try {
             $failedSpriteRecords.Add([pscustomobject]@{ Name=$row.Id; Group=@($row) })
         }
     }
-    $images = @(Import-Csv -LiteralPath "$twoRoot\images.csv")
+    $images = @(Import-Csv -LiteralPath "$twoRoot\images.csv" | ForEach-Object {
+        $image = $_.PSObject.Copy()
+        $image.Path = Resolve-DqixPreparationPath $data ([string]$image.Path)
+        $image
+    })
     $spriteRecords = @($images | Where-Object Kind -eq 'sprite-frame' | Group-Object Id | Sort-Object Name)
     if ($FailedSpritesOnly) { $spriteRecords=@($failedSpriteRecords.ToArray()) }
     elseif (!$AdditionalResourcesOnly -and $SourceArchives.Count -eq 0) { $spriteRecords+=@($failedSpriteRecords.ToArray()) }
@@ -621,10 +671,23 @@ try {
             $candidates.Add($alias)
         }
     }
-    $candidateColumns = @('ImagePath','Source','SourcePath','SourceTexture','Palette','Evidence','Kind','Category','Language','OriginalId','Layout','PaletteSource','PalettePath','Bindings')
-    if ($candidates.Count -gt 0) { $candidates | Export-Csv -LiteralPath "$output\candidates.csv" -NoTypeInformation -Encoding UTF8 }
+    $candidateColumns = @('ImagePath','Source','SourcePath','SourceTexture','Palette','Evidence','Kind','Category','Language','OriginalId','Layout','PaletteSource','PalettePath','Bindings','DecodedSourcePath','WrapperChain')
+    $candidateRows = @(foreach ($candidate in $candidates) {
+        $row = $candidate.PSObject.Copy()
+        $row.ImagePath = Get-DqixPreparationRelativePath $data ([string]$row.ImagePath)
+        $row.SourcePath = Get-DqixPreparationRelativePath $data ([string]$row.SourcePath)
+        $row.PalettePath = Get-DqixPreparationRelativePath $data ([string]$row.PalettePath)
+        $row.DecodedSourcePath = Get-DqixPreparationRelativePath $data ([string]$row.DecodedSourcePath)
+        $row
+    })
+    if ($candidateRows.Count -gt 0) { $candidateRows | Export-Csv -LiteralPath "$output\candidates.csv" -NoTypeInformation -Encoding UTF8 }
     else { ('"' + ($candidateColumns -join '","') + '"') | Set-Content -LiteralPath "$output\candidates.csv" -Encoding UTF8 }
-    if ($review.Count -gt 0) { $review | Export-Csv -LiteralPath "$output\review.csv" -NoTypeInformation -Encoding UTF8 }
+    $reviewRows = @(foreach ($entry in $review) {
+        $row = $entry.PSObject.Copy()
+        $row.SourcePath = Get-DqixPreparationRelativePath $data ([string]$row.SourcePath)
+        $row
+    })
+    if ($reviewRows.Count -gt 0) { $reviewRows | Export-Csv -LiteralPath "$output\review.csv" -NoTypeInformation -Encoding UTF8 }
     else { '"Source","SourcePath","OriginalId","Reason"' | Set-Content -LiteralPath "$output\review.csv" -Encoding UTF8 }
     $summary = [ordered]@{
         CandidateOccurrences = $candidates.Count; ReviewItems = $review.Count; NitroContexts = $contexts.Count

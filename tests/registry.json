@@ -232,7 +232,7 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "Agent 01 suite: proves the preparation identity (stage keys and fingerprint) changes only when a declared dependency changes, and is stable across a rebuild.",
+                      "Note":  "Agent 01 suite: proves the preparation identity (stage keys and fingerprint) changes only when a declared dependency changes, and is stable across a rebuild. Step 0 also proves -WritePreparationManifest writes a complete manifest from the sources, with src/DqixDesktop helpers recorded at their true relative paths. Measured 2026-12-19: PASS, 48 checks (validation follow-up manifest regression).",
                       "Blocker":  ""
                   },
                   {
@@ -3484,8 +3484,9 @@
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixRomCheckpoint.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
-                                       "Date":  "2026-12-08"
-                                   }
+                                       "Date":  "2026-12-19"
+                                   },
+                      "Note":  "Measured 2026-12-19: PASS, 53 checks. Checkpoint records workspace-relative ManifestDirectory and DataWorkspace, the same relative fields CheckpointStage writes."
                   },
                   {
                       "Name":  "Test-DqixRomSymbols.ps1",

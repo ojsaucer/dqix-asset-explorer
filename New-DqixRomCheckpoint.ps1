@@ -19,6 +19,17 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# Same rule as PreparationPaths: record the build-relative manifest folder and data workspace,
+# the same relative fields CheckpointStage writes. No absolute host path reaches the checkpoint.
+function Get-DqixPreparationRelativePath([string]$Root, [string]$Path) {
+    if ([string]::IsNullOrEmpty($Path)) { return $Path }
+    if (-not [IO.Path]::IsPathRooted($Path)) { return $Path }
+    $full = [IO.Path]::GetFullPath($Path)
+    $tree = [IO.Path]::GetFullPath($Root).TrimEnd([char[]]@('\','/'))
+    if ([string]::Equals($full, $tree, [StringComparison]::OrdinalIgnoreCase)) { return '.' }
+    if ($full.StartsWith($tree + '\', [StringComparison]::OrdinalIgnoreCase)) { return $full.Substring($tree.Length + 1) }
+    return $Path
+}
 . "$PSScriptRoot\DqixFileSafety.ps1"
 . "$PSScriptRoot\DqixWorkspace.ps1"
 . "$PSScriptRoot\DqixCatalogIntegrity.ps1"
@@ -116,8 +127,8 @@ $checkpoint = [ordered]@{
     CoverageAudited = $false
     FullyExported = $false
     PublicationPerformed = $false
-    ManifestDirectory = $manifests
-    DataWorkspace = $source
+    ManifestDirectory = Get-DqixPreparationRelativePath $source $manifests
+    DataWorkspace = Get-DqixPreparationRelativePath $source $source
     RomSHA256 = $RomSHA256
     CanonicalAssets = $integrity.Assets
     Occurrences = $integrity.Occurrences

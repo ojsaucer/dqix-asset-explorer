@@ -524,18 +524,23 @@ else {
         if ((Get-FileHash -LiteralPath $scriptTree[$key].FullName -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $csharpTree[$key].FullName -Algorithm SHA256).Hash) { $hashMismatch.Add($key) }
     }
     Assert 'C# 2d writes the same SHA256 for every PNG and PAC file' ($hashMismatch.Count -eq 0)
-    function Read-Normalized([string]$path, [string]$root) {
+    $scriptJson = Get-Content -LiteralPath (Join-Path (Join-Path $build 'TEXTURE_2D') 'summary.json') -Raw | ConvertFrom-Json
+    $csharpJson = Get-Content -LiteralPath (Join-Path $csharpOutput 'summary.json') -Raw | ConvertFrom-Json
+    # Reports name paths relative to the build folder; mask each run's output folder (relative today,
+    # absolute from an older prepared workspace) before comparing the report text.
+    function Read-Normalized([string]$path, [string]$output) {
         $text = Get-Content -LiteralPath $path -Raw
-        return $text.Replace($root.Replace('\', '\\'), 'ROOT').Replace($root, 'ROOT').Replace($root.Replace('\', '/'), 'ROOT')
+        return $text.Replace($output.Replace('\', '\\'), 'ROOT').Replace($output, 'ROOT').Replace($output.Replace('\', '/'), 'ROOT')
     }
     foreach ($report in $reports) {
-        $left = Read-Normalized (Join-Path (Join-Path $build 'TEXTURE_2D') $report) (Join-Path $build 'TEXTURE_2D')
-        $right = Read-Normalized (Join-Path $csharpOutput $report) $csharpOutput
+        $left = Read-Normalized (Join-Path (Join-Path $build 'TEXTURE_2D') $report) ([string]$scriptJson.OutputDirectory)
+        $right = Read-Normalized (Join-Path $csharpOutput $report) ([string]$csharpJson.OutputDirectory)
         Assert "C# 2d writes the same $report as the script" ($left -ceq $right)
     }
-    # summary.json must name the folder the stage wrote, not a temporary one.
-    $csharpJson = Get-Content -LiteralPath (Join-Path $csharpOutput 'summary.json') -Raw | ConvertFrom-Json
-    Assert 'C# 2d summary names the folder that holds it' ($csharpJson.OutputDirectory -eq $csharpOutput)
+    # summary.json must name the declared output folder relative to the build, not a temporary one.
+    $expectedRelative = $csharpOutput.Substring($PSScriptRoot.TrimEnd('\').Length + 1)
+    Assert 'C# 2d summary names the declared output folder relative to the build' ($csharpJson.OutputDirectory -eq $expectedRelative -and
+        (Split-Path -Leaf $csharpJson.OutputDirectory) -eq 'csharp-2d' -and $csharpJson.OutputDirectory -notmatch '^[A-Za-z]:')
     # The second run must fail with the stage's own refusal, so its error output is expected here.
     $previous = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
