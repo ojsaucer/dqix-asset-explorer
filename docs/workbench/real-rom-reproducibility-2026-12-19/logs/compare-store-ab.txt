@@ -1,0 +1,9 @@
+BEGIN stage=2d
+stage=2d recordsA=14844 recordsB=14844 recordDiffs=0 manifestEqual=True indexEqual=True objectsEqual=True artifactsA=25440 artifactsB=25440 problemA= problemB= manifestShaA=628739a61d182a61683b9b9e77024f5cbe98d7d4fc0fc7943a1aa51974ad6251 manifestShaB=628739a61d182a61683b9b9e77024f5cbe98d7d4fc0fc7943a1aa51974ad6251 => EQUAL
+BEGIN stage=candidates
+stage=candidates recordsA=1997 recordsB=1997 recordDiffs=0 manifestEqual=True indexEqual=True objectsEqual=True artifactsA=9563 artifactsB=9563 problemA= problemB= manifestShaA=d2d7b7dd4802513b33aeb8acc7b6f429e809cd82a56167073367fecc7a05aabe manifestShaB=d2d7b7dd4802513b33aeb8acc7b6f429e809cd82a56167073367fecc7a05aabe => EQUAL
+BEGIN stage=library
+stage=library recordsA=21042 recordsB=21042 recordDiffs=0 manifestEqual=True indexEqual=True objectsEqual=True artifactsA=16018 artifactsB=16018 problemA= problemB= manifestShaA=fed579835d25d06da6e7a8b8c214c2faac6a69e65e67f6786e4fed5777c6a4e3 manifestShaB=fed579835d25d06da6e7a8b8c214c2faac6a69e65e67f6786e4fed5777c6a4e3 => EQUAL
+BEGIN stage=textures
+stage=textures recordsA=7481 recordsB=7481 recordDiffs=0 manifestEqual=True indexEqual=True objectsEqual=True artifactsA=54666 artifactsB=54666 problemA= problemB= manifestShaA=03dd68690a09d57893352c9223fd40834acfd2b55cc9c7b3e9f929759b92dcde manifestShaB=03dd68690a09d57893352c9223fd40834acfd2b55cc9c7b3e9f929759b92dcde => EQUAL
+STORE_COMPARE_COMPLETE stages=4 failures=0

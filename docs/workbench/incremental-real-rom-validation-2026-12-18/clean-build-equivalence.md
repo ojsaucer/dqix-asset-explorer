@@ -1,6 +1,8 @@
 # Clean-build equivalence and real-ROM incremental validation
 
 > **2026-12-19 update:** Quiet-PC validation on the merged head `3923e2ed` is recorded in [`../quiet-pc-validation-2026-12-19.md`](../quiet-pc-validation-2026-12-19.md). That record replaces the loaded timings in this document (quiet baseline preparation 6,046.193 s vs 10,265 s wall loaded here). The candidates log-split defect from absolute path length remains open. This 18 Dec document is kept as the historical record.
+>
+> **2026-12-19 reproducibility update (head `6e984b0`):** Real-ROM reproducibility and clean-build equivalence is recorded in [`../real-rom-reproducibility-2026-12-19/clean-build-equivalence.md`](../real-rom-reproducibility-2026-12-19/clean-build-equivalence.md). At `6e984b0`, all 13 stage receipts and all 4 resource stores are EQUAL between two sequential clean preparations at different workspace path lengths. Non-stage `AREA_MODEL_MANIFEST` files and top-level generation logs still differ by workspace path (recorded defects, not fixed). This 18 Dec document remains the historical record.
 
 **Verdict: clean-build equivalence is NOT EQUAL.**
 

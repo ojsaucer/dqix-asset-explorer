@@ -1,0 +1,51 @@
+REUSE_LINES
+  extraction: verified - Reused: stage key 388ec81341f34608 matched, 7521 file(s) hashed again.
+  fonts: verified - Reused: stage key caf6afcff09862b6 matched, 540 file(s) hashed again.
+  symbols: verified - Reused: stage key 6c9aec104cf174f8 matched, 120 file(s) hashed again.
+  textures: verified - Reused: stage key 42625990739c23c0 matched, 77036 file(s) hashed again.
+  2d: verified - Reused: stage key 37538d886366624c matched, 13337 file(s) hashed again.
+  maps: verified - Reused: stage key 7e2e08de90cf0c8d matched, 2 file(s) hashed again.
+  recovery: verified - Reused: stage key a9d403ccda2497c7 matched, 3 file(s) hashed again.
+  candidates: verified - Reused: stage key 27ddc3a36a265ea8 matched, 23560 file(s) hashed again.
+  context: verified - Reused: stage key bb75f6ec1412630c matched, 3 file(s) hashed again.
+  metadata: verified - Reused: stage key 0c39641612bf626f matched, 3 file(s) hashed again.
+  library: verified - Reused: stage key c773f20f878e833c matched, 32263 file(s) hashed again.
+  checkpoint: verified - Reused: stage key eef51d58b0163c7f matched, 1 file(s) hashed again.
+  inventory: verified - Reused: stage key 42215b3add85901f matched, 2 file(s) hashed again.
+RECEIPT_DIFF
+SAME stage-2d.json
+SAME stage-candidates.json
+SAME stage-checkpoint.json
+SAME stage-context.json
+SAME stage-extraction.json
+SAME stage-fonts.json
+SAME stage-inventory.json
+SAME stage-library.json
+SAME stage-maps.json
+SAME stage-metadata.json
+SAME stage-recovery.json
+SAME stage-symbols.json
+SAME stage-textures.json
+IDENTITY_DB
+SAME preparation-identity.json
+SAME prepared-database.json
+DIFF preparation-run.json
+STORE_SHA
+sha256sum: /c/Users/johnn/Desktop/v1-acceptance/agent1-real-rom-2026-12-19/repro-6e984b0/ws-a/a5bbe96f69256d97/b-251d452f2153/.prepared-resources/2d/resource-manifest.json: No such file or directory
+/c/Users/johnn/Desktop/v1-acceptance/agent1-real-rom-2026-12-19/repro-6e984b0/ws-a/a5bbe96f69256d97/b-251d452f2153/.prepared-resources/2d/resource-manifest.json: FAILED open or read
+sha256sum: /c/Users/johnn/Desktop/v1-acceptance/agent1-real-rom-2026-12-19/repro-6e984b0/ws-a/a5bbe96f69256d97/b-251d452f2153/.prepared-resources/candidates/resource-manifest.json: No such file or directory
+/c/Users/johnn/Desktop/v1-acceptance/agent1-real-rom-2026-12-19/repro-6e984b0/ws-a/a5bbe96f69256d97/b-251d452f2153/.prepared-resources/candidates/resource-manifest.json: FAILED open or read
+sha256sum: /c/Users/johnn/Desktop/v1-acceptance/agent1-real-rom-2026-12-19/repro-6e984b0/ws-a/a5bbe96f69256d97/b-251d452f2153/.prepared-resources/library/resource-manifest.json: No such file or directory
+/c/Users/johnn/Desktop/v1-acceptance/agent1-real-rom-2026-12-19/repro-6e984b0/ws-a/a5bbe96f69256d97/b-251d452f2153/.prepared-resources/library/resource-manifest.json: FAILED open or read
+sha256sum: /c/Users/johnn/Desktop/v1-acceptance/agent1-real-rom-2026-12-19/repro-6e984b0/ws-a/a5bbe96f69256d97/b-251d452f2153/.prepared-resources/textures/resource-manifest.json: No such file or directory
+/c/Users/johnn/Desktop/v1-acceptance/agent1-real-rom-2026-12-19/repro-6e984b0/ws-a/a5bbe96f69256d97/b-251d452f2153/.prepared-resources/textures/resource-manifest.json: FAILED open or read
+sha256sum: /c/Users/johnn/Desktop/v1-acceptance/agent1-real-rom-2026-12-19/repro-6e984b0/ws-a/a5bbe96f69256d97/b-251d452f2153/.prepared-resources/2d/resource-index.json: No such file or directory
+/c/Users/johnn/Desktop/v1-acceptance/agent1-real-rom-2026-12-19/repro-6e984b0/ws-a/a5bbe96f69256d97/b-251d452f2153/.prepared-resources/2d/resource-index.json: FAILED open or read
+sha256sum: /c/Users/johnn/Desktop/v1-acceptance/agent1-real-rom-2026-12-19/repro-6e984b0/ws-a/a5bbe96f69256d97/b-251d452f2153/.prepared-resources/candidates/resource-index.json: No such file or directory
+/c/Users/johnn/Desktop/v1-acceptance/agent1-real-rom-2026-12-19/repro-6e984b0/ws-a/a5bbe96f69256d97/b-251d452f2153/.prepared-resources/candidates/resource-index.json: FAILED open or read
+sha256sum: /c/Users/johnn/Desktop/v1-acceptance/agent1-real-rom-2026-12-19/repro-6e984b0/ws-a/a5bbe96f69256d97/b-251d452f2153/.prepared-resources/library/resource-index.json: No such file or directory
+/c/Users/johnn/Desktop/v1-acceptance/agent1-real-rom-2026-12-19/repro-6e984b0/ws-a/a5bbe96f69256d97/b-251d452f2153/.prepared-resources/library/resource-index.json: FAILED open or read
+sha256sum: /c/Users/johnn/Desktop/v1-acceptance/agent1-real-rom-2026-12-19/repro-6e984b0/ws-a/a5bbe96f69256d97/b-251d452f2153/.prepared-resources/textures/resource-index.json: No such file or directory
+/c/Users/johnn/Desktop/v1-acceptance/agent1-real-rom-2026-12-19/repro-6e984b0/ws-a/a5bbe96f69256d97/b-251d452f2153/.prepared-resources/textures/resource-index.json: FAILED open or read
+sha256sum: WARNING: 8 listed files could not be read
+INCOMPLETE

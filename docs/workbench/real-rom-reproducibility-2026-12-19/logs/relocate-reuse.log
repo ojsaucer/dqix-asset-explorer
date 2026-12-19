@@ -1,0 +1,39 @@
+ROM: C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds
+Source root: C:\Users\johnn\Desktop\dqix-wt\master
+Workspace: C:\Users\johnn\Desktop\v1-acceptance\agent1-real-rom-2026-12-19\repro-6e984b0\ws-a-relocated-longer-name
+Reading preparation identity
+Build folder: b-251d452f2153
+Reused completed stage: extraction (stage key 388ec81341f34608)
+Reused completed stage: fonts (stage key caf6afcff09862b6)
+Reused completed stage: symbols (stage key 6c9aec104cf174f8)
+Reused completed stage: textures (stage key 42625990739c23c0)
+Reused completed stage: 2d (stage key 37538d886366624c)
+Reused completed stage: maps (stage key 7e2e08de90cf0c8d)
+Reused completed stage: recovery (stage key a9d403ccda2497c7)
+Reused completed stage: candidates (stage key 27ddc3a36a265ea8)
+Reused completed stage: context (stage key bb75f6ec1412630c)
+Reused completed stage: metadata (stage key 0c39641612bf626f)
+Reused completed stage: library (stage key c773f20f878e833c)
+Reused completed stage: checkpoint (stage key eef51d58b0163c7f)
+Reused completed stage: inventory (stage key 42215b3add85901f)
+Building area model manifest for 669 map archives from C:\Users\johnn\Desktop\v1-acceptance\agent1-real-rom-2026-12-19\repro-6e984b0\ws-a-relocated-longer-name\a5bbe96f69256d97\b-251d452f2153\UNPACKED\data\data\map
+Area model manifest: Built area manifest for 669 areas (661 supported, 8 blocked) in 30.6s.
+Activated build b-251d452f2153 at C:\Users\johnn\Desktop\v1-acceptance\agent1-real-rom-2026-12-19\repro-6e984b0\ws-a-relocated-longer-name\a5bbe96f69256d97\prepared-workspace.json
+Build: C:\Users\johnn\Desktop\v1-acceptance\agent1-real-rom-2026-12-19\repro-6e984b0\ws-a-relocated-longer-name\a5bbe96f69256d97\b-251d452f2153
+Data fingerprint: 7f50431cd17bd2f817ea7b429a59759f05c4529bbb89293aa712d662aef42d04
+Complete: True
+PERF|load.prep_rom|455313
+  extraction: verified - Reused: stage key 388ec81341f34608 matched, 7521 file(s) hashed again.
+  fonts: verified - Reused: stage key caf6afcff09862b6 matched, 540 file(s) hashed again.
+  symbols: verified - Reused: stage key 6c9aec104cf174f8 matched, 120 file(s) hashed again.
+  textures: verified - Reused: stage key 42625990739c23c0 matched, 77036 file(s) hashed again.
+  2d: verified - Reused: stage key 37538d886366624c matched, 13337 file(s) hashed again.
+  maps: verified - Reused: stage key 7e2e08de90cf0c8d matched, 2 file(s) hashed again.
+  recovery: verified - Reused: stage key a9d403ccda2497c7 matched, 3 file(s) hashed again.
+  candidates: verified - Reused: stage key 27ddc3a36a265ea8 matched, 23560 file(s) hashed again.
+  context: verified - Reused: stage key bb75f6ec1412630c matched, 3 file(s) hashed again.
+  metadata: verified - Reused: stage key 0c39641612bf626f matched, 3 file(s) hashed again.
+  library: verified - Reused: stage key c773f20f878e833c matched, 32263 file(s) hashed again.
+  checkpoint: verified - Reused: stage key eef51d58b0163c7f matched, 1 file(s) hashed again.
+  inventory: verified - Reused: stage key 42215b3add85901f matched, 2 file(s) hashed again.
+Run record: C:\Users\johnn\Desktop\v1-acceptance\agent1-real-rom-2026-12-19\repro-6e984b0\ws-a-relocated-longer-name\a5bbe96f69256d97\b-251d452f2153\preparation-run.json

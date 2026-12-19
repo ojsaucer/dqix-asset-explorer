@@ -1,0 +1,53 @@
+NITRO EVIDENCE at 6e984b0 (relocated A and fresh B)
+== ws-a-relocated-longer-name
+review_rows=12520
+context_inspection_failed_all=11162
+nitro_metadata_errors=4
+timeout_rows=0
+nitro_rows:
+952:"data\pack_lv5\enemy.gp2 > z038a.mon > z038a.cchr > decoded.cchr > z038a.nsbmd","TEXTURE_EXPORT\assets\a070916\files\z038a.nsbmd","TEXTURE_EXPORT:a074414","
+953:"data\pack_lv5\enemy.gp2 > z038a_f.mon > z038a_f.cchr > decoded.cchr > z038a_f.nsbmd","TEXTURE_EXPORT\assets\a070918\files\z038a_f.nsbmd","TEXTURE_EXPORT:a0
+954:"data\pack_lv5\enemy.gp2 > z038c.mon > z038c.cchr > decoded.cchr > z038c.nsbmd","TEXTURE_EXPORT\assets\a070922\files\z038c.nsbmd","TEXTURE_EXPORT:a074484","
+955:"data\pack_lv5\enemy.gp2 > z038c_f.mon > z038c_f.cchr > decoded.cchr > z038c_f.nsbmd","TEXTURE_EXPORT\assets\a070924\files\z038c_f.nsbmd","TEXTURE_EXPORT:a0
+context02262:30:[ERROR] error on model z038a: unknown render command opcode: 0x48
+context02263:30:[ERROR] error on model z038a_f: unknown render command opcode: 0x48
+context02266:30:[ERROR] error on model z038c: unknown render command opcode: 0x48
+context02267:30:[ERROR] error on model z038c_f: unknown render command opcode: 0x48
+  ﻿{
+      "CandidateOccurrences":  21171,
+      "ReviewItems":  12520,
+      "NitroContexts":  3216,
+      "Sample":  false,
+      "Images":  21127,
+      "CompleteGameCoverageClaimed":  false,
+      "SourceArchives":  [
+  
+                         ]
+  }
+
+== ws-b-fresh-clean
+review_rows=12520
+context_inspection_failed_all=11162
+nitro_metadata_errors=4
+timeout_rows=0
+nitro_rows:
+952:"data\pack_lv5\enemy.gp2 > z038a.mon > z038a.cchr > decoded.cchr > z038a.nsbmd","TEXTURE_EXPORT\assets\a070916\files\z038a.nsbmd","TEXTURE_EXPORT:a074414","
+953:"data\pack_lv5\enemy.gp2 > z038a_f.mon > z038a_f.cchr > decoded.cchr > z038a_f.nsbmd","TEXTURE_EXPORT\assets\a070918\files\z038a_f.nsbmd","TEXTURE_EXPORT:a0
+954:"data\pack_lv5\enemy.gp2 > z038c.mon > z038c.cchr > decoded.cchr > z038c.nsbmd","TEXTURE_EXPORT\assets\a070922\files\z038c.nsbmd","TEXTURE_EXPORT:a074484","
+955:"data\pack_lv5\enemy.gp2 > z038c_f.mon > z038c_f.cchr > decoded.cchr > z038c_f.nsbmd","TEXTURE_EXPORT\assets\a070924\files\z038c_f.nsbmd","TEXTURE_EXPORT:a0
+context02262:30:[ERROR] error on model z038a: unknown render command opcode: 0x48
+context02263:30:[ERROR] error on model z038a_f: unknown render command opcode: 0x48
+context02266:30:[ERROR] error on model z038c: unknown render command opcode: 0x48
+context02267:30:[ERROR] error on model z038c_f: unknown render command opcode: 0x48
+  ﻿{
+      "CandidateOccurrences":  21171,
+      "ReviewItems":  12520,
+      "NitroContexts":  3216,
+      "Sample":  false,
+      "Images":  21127,
+      "CompleteGameCoverageClaimed":  false,
+      "SourceArchives":  [
+  
+                         ]
+  }
+

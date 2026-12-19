@@ -1,0 +1,10 @@
+UTC=2026-12-19T17:42:53Z
+C_FREE_GB=38.11
+BUSY name=infatica_agent id=21852 cpu4s=4.98 cpu_total=88483.3
+BUSY name=explorer id=13384 cpu4s=3.69 cpu_total=396037
+BUSY name=Freebuff id=22452 cpu4s=0.92 cpu_total=15930.7
+BUSY name=EoAExperiences id=18372 cpu4s=0.84 cpu_total=35910.5
+TOOL name=bun id=8892
+TOOL name=node id=24404
+TOOL name=powershell id=11496
+TOOL name=powershell id=30672

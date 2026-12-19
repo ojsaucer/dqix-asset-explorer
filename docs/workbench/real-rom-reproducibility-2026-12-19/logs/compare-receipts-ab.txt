@@ -1,0 +1,26 @@
+﻿extraction keyEq=True depEq=True filesA=7521 filesB=7521 missing=0 extra=0 hashDiff=0 bytesDiff=0 totalMsA=144437 totalMsB=103961 actionMsA=128314 actionMsB=92964
+  EQUAL
+fonts keyEq=True depEq=True filesA=540 filesB=540 missing=0 extra=0 hashDiff=0 bytesDiff=0 totalMsA=35619 totalMsB=23436 actionMsA=34895 actionMsB=23037
+  EQUAL
+symbols keyEq=True depEq=True filesA=120 filesB=120 missing=0 extra=0 hashDiff=0 bytesDiff=0 totalMsA=20426 totalMsB=11278 actionMsA=20212 actionMsB=11189
+  EQUAL
+textures keyEq=True depEq=True filesA=77036 filesB=77036 missing=0 extra=0 hashDiff=0 bytesDiff=0 totalMsA=2928751 totalMsB=2775255 actionMsA=2794771 actionMsB=2622516
+  EQUAL
+2d keyEq=True depEq=True filesA=13337 filesB=13337 missing=0 extra=0 hashDiff=0 bytesDiff=0 totalMsA=1101136 totalMsB=1568436 actionMsA=1074761 actionMsB=1489364
+  EQUAL
+maps keyEq=True depEq=True filesA=2 filesB=2 missing=0 extra=0 hashDiff=0 bytesDiff=0 totalMsA=2784 totalMsB=9881 actionMsA=2759 actionMsB=9859
+  EQUAL
+recovery keyEq=True depEq=True filesA=3 filesB=3 missing=0 extra=0 hashDiff=0 bytesDiff=0 totalMsA=14066 totalMsB=385175 actionMsA=14042 actionMsB=385147
+  EQUAL
+candidates keyEq=True depEq=True filesA=23560 filesB=23560 missing=0 extra=0 hashDiff=0 bytesDiff=0 totalMsA=615676 totalMsB=708416 actionMsA=587080 actionMsB=687779
+  EQUAL
+context keyEq=True depEq=True filesA=3 filesB=3 missing=0 extra=0 hashDiff=0 bytesDiff=0 totalMsA=2889 totalMsB=1870 actionMsA=2752 actionMsB=1763
+  EQUAL
+metadata keyEq=True depEq=True filesA=3 filesB=3 missing=0 extra=0 hashDiff=0 bytesDiff=0 totalMsA=25662 totalMsB=19807 actionMsA=24923 actionMsB=19438
+  EQUAL
+library keyEq=True depEq=True filesA=32263 filesB=32263 missing=0 extra=0 hashDiff=0 bytesDiff=0 totalMsA=1234751 totalMsB=963850 actionMsA=1202106 actionMsB=935730
+  EQUAL
+checkpoint keyEq=True depEq=True filesA=1 filesB=1 missing=0 extra=0 hashDiff=0 bytesDiff=0 totalMsA=102100 totalMsB=59803 actionMsA=102083 actionMsB=59789
+  EQUAL
+inventory keyEq=True depEq=True filesA=2 filesB=2 missing=0 extra=0 hashDiff=0 bytesDiff=0 totalMsA=91125 totalMsB=75662 actionMsA=90753 actionMsB=75181
+  EQUAL

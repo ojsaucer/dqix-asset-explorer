@@ -1,0 +1,16 @@
+UTC=2026-12-19T15:55:39Z
+C_FREE_GB=41.27
+BUSY name=infatica_agent id=21852 cpu4s=5.03 cpu_total=83080.1
+BUSY name=explorer id=13384 cpu4s=3.58 cpu_total=376097.7
+BUSY name=Freebuff id=32732 cpu4s=1.08 cpu_total=14377.1
+BUSY name=Freebuff id=22452 cpu4s=1.02 cpu_total=14282.2
+BUSY name=EoAExperiences id=18372 cpu4s=0.98 cpu_total=34871.4
+BUSY name=ProcessLasso id=13324 cpu4s=0.44 cpu_total=23741.3
+TOOL name=bun id=8892
+TOOL name=node id=24404
+TOOL name=powershell id=488
+TOOL name=powershell id=11008
+TOOL name=powershell id=22436
+TOOL name=powershell id=24136
+TOOL name=powershell id=30672
+TOOL name=VBCSCompiler id=17864
