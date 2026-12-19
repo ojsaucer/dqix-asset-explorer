@@ -17,10 +17,9 @@ $helpers += @('DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs')
 $helpers += @('DqixPlayerAnimationSampler.cs','DqixPaletteContexts.cs','DqixAssetLinks.cs','DqixDiagnostics.cs','DqixDecompReference.cs','DqixMonsterRelationshipProvider.cs','DqixPreparationCache.cs','DqixPreparationFiles.cs','DqixAudioInventory.cs','DqixPlayerAssemblyEvidence.cs','DqixPlayerPreview.cs','DqixAssetCoverage.cs','DqixEquipmentInventoryModel.cs','DqixEquipmentInventoryJson.cs','DqixPlayerPreviewSession.cs','DqixPlayerCompatibilityReport.cs','DqixPlayerAnimationCapture.cs','DqixPlayerPreviewBrowser.cs','DqixPlayerPreviewRenderAdapter.cs','DqixPlayerPreviewMeshProvider.cs','DqixIndexedPlayerMeshProvider.cs','DqixPlayerModelContextResolver.cs','DqixExplicitMeshProvider.cs','DqixExplicitMeshManifest.cs','DqixAudioBrowser.cs','DqixResearchWindow.cs')
 $helpers += @('DqixAllFilesBrowser.cs','DqixWork.cs')
 $hashes=@{}
-foreach($name in $helpers){$hashes[$name]=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name)).Hash}
-$wpf=Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'WPF'
-Add-Type -Path @($helpers|ForEach-Object {Join-Path $PSScriptRoot $_}) -ReferencedAssemblies @('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','System.Xaml',
-    (Join-Path $wpf 'WindowsBase.dll'),(Join-Path $wpf 'PresentationCore.dll'),(Join-Path $wpf 'PresentationFramework.dll'),(Join-Path $wpf 'WindowsFormsIntegration.dll'),[Management.Automation.PSObject].Assembly.Location)
+$helperSha=[Security.Cryptography.SHA256]::Create()
+try{foreach($name in $helpers){$hashes[$name]=[BitConverter]::ToString($helperSha.ComputeHash([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $name)))).Replace('-','')}}finally{$helperSha.Dispose()}
+if (!('DqixModelThumbnailRecipe' -as [type])) { & "$PSScriptRoot\CompileAll2.ps1" 6>$null }
 $checks=[Collections.Generic.List[object]]::new()
 function Assert([string]$Name,[bool]$Condition){
     if(!$Condition){throw "FAIL: $Name"}
@@ -308,7 +307,8 @@ public static class ThumbProbe {
         $browser.Suspend()
         Assert 'Suspended sections hold no workers' ($browser.ActiveWorkers -eq 0 -and !$browser.IsBusy)
     }finally{if($browser -and !$browser.IsDisposed){$browser.Dispose()}}
-    foreach($name in $helpers){Assert "Helper unchanged during tests: $name" ((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name)).Hash -eq $hashes[$name])}
+    $helperSha=[Security.Cryptography.SHA256]::Create()
+    try{foreach($name in $helpers){$after=[BitConverter]::ToString($helperSha.ComputeHash([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $name)))).Replace('-','');Assert "Helper unchanged during tests: $name" ($after -ceq $hashes[$name])}}finally{$helperSha.Dispose()}
     [pscustomobject]@{Status='passed';Checks=$checks.Count;Tests=$checks;HelperHashes=$hashes;Qualification='M2 fixture coverage: recipe keys, failure sentinels, bounded/cancellable work, list/grid parity, shared appearance, item states. No ROM conversion runs.'}|
         ConvertTo-Json -Depth 6|Set-Content -LiteralPath (Join-Path $run 'completion.json') -Encoding UTF8
     Write-Output "PASS: $($checks.Count) checks. Receipt: $(Join-Path $run 'completion.json')"

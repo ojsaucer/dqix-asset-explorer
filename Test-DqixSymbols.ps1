@@ -166,9 +166,13 @@ try{
     $output=$library.Export($picks,"$run\exports",$false)
     $export=Get-Content "$output\symbol-export.json" -Raw|ConvertFrom-Json
     Assert 'Export all 53 synthetic identities, explicit contexts and fixture disclaimers' ($export.Entries.Count -eq 53 -and $export.SyntheticFixture -and !$export.NativeReplacementReady -and !(Test-Path "$output\INCOMPLETE.txt"))
-    foreach($item in $export.Entries){
-        Assert "$($item.Entry.Id) exact PNG byte export" ((Get-FileHash (Join-Path $output $item.OutputPng)).Hash -eq $item.Entry.Contexts[0].SHA256)
-    }
+    $exportSha=[Security.Cryptography.SHA256]::Create()
+    try{
+        foreach($item in $export.Entries){
+            $exportHash=[BitConverter]::ToString($exportSha.ComputeHash([IO.File]::ReadAllBytes((Join-Path $output $item.OutputPng)))).Replace('-','')
+            Assert "$($item.Entry.Id) exact PNG byte export" ($exportHash -eq $item.Entry.Contexts[0].SHA256)
+        }
+    }finally{$exportSha.Dispose()}
     $browser=[DqixSymbolBrowser]::new($run,'package',$seal.ManifestSHA256,$null)
     $browser.SelectEntry('obj_bt3:20')
     Assert 'No context auto-selected and no grayscale fallback' ($null -eq $browser.CurrentContextId -and $null -eq $browser.Canvas.Image)

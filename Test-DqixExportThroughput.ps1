@@ -90,22 +90,28 @@ $rowsSecond = @(Import-Csv (Join-Path $second.Result.OutputDirectory 'assets.csv
 Assert 'export names are deterministic across runs' ((@($rowsFirst | Select-Object -ExpandProperty Path) -join '|') -ceq (@($rowsSecond | Select-Object -ExpandProperty Path) -join '|'))
 $mismatch = New-Object 'System.Collections.Generic.List[string]'
 $firstHashes = @{}
-foreach ($row in $rowsFirst) {
-    $expected = $nativeBytes[$row.AssetId]
-    $actual = (Get-FileHash -LiteralPath (Join-Path $first.Result.OutputDirectory $row.CanonicalPath)).Hash
-    $firstHashes[$row.AssetId] = $actual
-    if ($actual -cne $expected) { $mismatch.Add($row.AssetId) }
-}
+$exportSha = [Security.Cryptography.SHA256]::Create()
+try {
+    foreach ($row in $rowsFirst) {
+        $expected = $nativeBytes[$row.AssetId]
+        $actual = [BitConverter]::ToString($exportSha.ComputeHash([IO.File]::ReadAllBytes((Join-Path $first.Result.OutputDirectory $row.CanonicalPath)))).Replace('-','')
+        $firstHashes[$row.AssetId] = $actual
+        if ($actual -cne $expected) { $mismatch.Add($row.AssetId) }
+    }
+} finally { $exportSha.Dispose() }
 Assert 'every exported PNG is byte-identical to its native source' ($mismatch.Count -eq 0)
 $rowsSecondById = @{}
 foreach ($row in $rowsSecond) { $rowsSecondById[$row.AssetId] = $row }
 $mirrorMismatch = New-Object 'System.Collections.Generic.List[string]'
-foreach ($row in $rowsFirst) {
-    $mirror = $rowsSecondById[$row.AssetId]
-    $left = $firstHashes[$row.AssetId]
-    $right = (Get-FileHash -LiteralPath (Join-Path $second.Result.OutputDirectory $mirror.CanonicalPath)).Hash
-    if ($left -cne $right) { $mirrorMismatch.Add($row.AssetId) }
-}
+$exportSha = [Security.Cryptography.SHA256]::Create()
+try {
+    foreach ($row in $rowsFirst) {
+        $mirror = $rowsSecondById[$row.AssetId]
+        $left = $firstHashes[$row.AssetId]
+        $right = [BitConverter]::ToString($exportSha.ComputeHash([IO.File]::ReadAllBytes((Join-Path $second.Result.OutputDirectory $mirror.CanonicalPath)))).Replace('-','')
+        if ($left -cne $right) { $mirrorMismatch.Add($row.AssetId) }
+    }
+} finally { $exportSha.Dispose() }
 Assert 'the second run reproduces the first byte for byte' ($mirrorMismatch.Count -eq 0)
 $proofFirst = Get-Content (Join-Path $first.Result.OutputDirectory 'verification.json') -Raw | ConvertFrom-Json
 $proofSecond = Get-Content (Join-Path $second.Result.OutputDirectory 'verification.json') -Raw | ConvertFrom-Json
