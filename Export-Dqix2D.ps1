@@ -55,10 +55,32 @@ if (-not ('DqixGraphics' -as [type])) {
 
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $output) { throw "Output must be a fresh directory: $output" }
+# Same rule as PreparationPaths: report paths are relative to the build folder. The script writes
+# straight to the declared output, so no staging folder or GUID reaches a report.
+function Get-DqixPreparationRelativePath([string]$Root, [string]$Path) {
+    if ([string]::IsNullOrEmpty($Path)) { return $Path }
+    if (-not [IO.Path]::IsPathRooted($Path)) { return $Path }
+    $full = [IO.Path]::GetFullPath($Path)
+    $tree = [IO.Path]::GetFullPath($Root).TrimEnd([char[]]@('\','/'))
+    if ([string]::Equals($full, $tree, [StringComparison]::OrdinalIgnoreCase)) { return '.' }
+    if ($full.StartsWith($tree + '\', [StringComparison]::OrdinalIgnoreCase)) { return $full.Substring($tree.Length + 1) }
+    $anchors = @('UNPACKED','FONT_MASK_LIBRARY','SYMBOL_LIBRARY_ROM','TEXTURE_EXPORT','TEXTURE_2D','TEXTURE_MAPS','TEXTURE_WRAPPED','TEXTURE_CANDIDATES','TEXTURE_CONTEXT','TEXTURE_METADATA','TEXTURE_LIBRARY','TEXTURE_EFFECTS','checkpoint','UNIVERSAL_INVENTORY')
+    $parts = @($full.Replace('\','/').Split([char[]]@('/'), [StringSplitOptions]::RemoveEmptyEntries))
+    for ($start = 0; $start -lt $parts.Count; $start++) {
+        foreach ($anchor in $anchors) {
+            if ([string]::Equals($parts[$start], $anchor, [StringComparison]::OrdinalIgnoreCase)) {
+                return ($parts[$start..($parts.Count - 1)] -join '\')
+            }
+        }
+    }
+    return $Path
+}
 $inputRows = @()
 if ($PSCmdlet.ParameterSetName -eq 'Manifest') {
     $manifest = (Resolve-Path -LiteralPath $ManifestPath).Path
     $basePath = Split-Path -Parent $manifest
+    $dataRoot = Split-Path -Parent $basePath
+    if ([string]::IsNullOrEmpty($dataRoot)) { $dataRoot = $basePath }
     $inputRows = @(Import-Csv -LiteralPath $manifest)
     if ($inputRows.Count -gt 0) {
         foreach ($column in @('Path', 'Source', 'Id', 'Status')) {
@@ -71,6 +93,8 @@ if ($PSCmdlet.ParameterSetName -eq 'Manifest') {
 else {
     $basePath = (Resolve-Path -LiteralPath $InputDirectory).Path
     if (-not (Test-Path -LiteralPath $basePath -PathType Container)) { throw 'InputDirectory is not a directory.' }
+    $dataRoot = Split-Path -Parent $basePath
+    if ([string]::IsNullOrEmpty($dataRoot)) { $dataRoot = $basePath }
     if ($output.StartsWith($basePath.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
         throw 'OutputDirectory must not be inside InputDirectory.'
     }
@@ -160,7 +184,20 @@ function Choose-Pair($record, $candidates, [string]$kind) {
 function Write-Report([string]$name, $rows, [string[]]$columns) {
     $path = Join-Path $output $name
     $items = @($rows)
-    if ($items.Count -gt 0) { $items | Select-Object $columns | Export-Csv -LiteralPath $path -NoTypeInformation -Encoding UTF8 }
+    if ($items.Count -gt 0) {
+        $projected = @(foreach ($item in $items) {
+            $fields = [ordered]@{}
+            foreach ($column in $columns) {
+                $value = if ($item.PSObject.Properties[$column]) { $item.$column } else { '' }
+                if ($column -eq 'Path' -or $column -eq 'InputPath') {
+                    $value = Get-DqixPreparationRelativePath $dataRoot ([string]$value)
+                }
+                $fields[$column] = $value
+            }
+            [pscustomobject]$fields
+        })
+        $projected | Export-Csv -LiteralPath $path -NoTypeInformation -Encoding UTF8
+    }
     else { ('"' + ($columns -join '","') + '"') | Set-Content -LiteralPath $path -Encoding UTF8 }
 }
 
@@ -169,9 +206,14 @@ foreach ($row in $inputRows) {
     $CancellationToken.ThrowIfCancellationRequested()
     $path = [string]$row.Path
     try {
-        if (-not [IO.Path]::IsPathRooted($path)) { $path = Join-Path $basePath $path }
+        if (-not [IO.Path]::IsPathRooted($path)) {
+            $fromBase = Join-Path $basePath $path
+            if (Test-Path -LiteralPath $fromBase) { $path = $fromBase }
+            elseif ($path -match '^(UNPACKED|FONT_MASK_LIBRARY|SYMBOL_LIBRARY_ROM|TEXTURE_EXPORT|TEXTURE_2D|TEXTURE_MAPS|TEXTURE_WRAPPED|TEXTURE_CANDIDATES|TEXTURE_CONTEXT|TEXTURE_METADATA|TEXTURE_LIBRARY|TEXTURE_EFFECTS|checkpoint|UNIVERSAL_INVENTORY)([\\/]|$)' -or (Test-Path -LiteralPath (Join-Path $dataRoot $path))) { $path = Join-Path $dataRoot $path }
+            else { $path = $fromBase }
+        }
         $path = [IO.Path]::GetFullPath($path)
-        $group = 'dir:' + [IO.Path]::GetDirectoryName($path).ToLowerInvariant()
+        $group = 'dir:' + (Get-DqixPreparationRelativePath $dataRoot ([IO.Path]::GetDirectoryName($path))).ToLowerInvariant()
         $signature = if ($row.PSObject.Properties.Name -contains 'Signature') { [string]$row.Signature } else { '' }
         $record = New-Record $path ([string]$row.Source) ([string]$row.Id) ([string]$row.Status) '' $group ([IO.Path]::GetFileName($path)) 0 $signature
         $queue.Enqueue($record)
@@ -342,7 +384,7 @@ $summary = [ordered]@{
     Unresolved = @($issues | Where-Object Status -ne 'failed').Count
     SkippedUpstream = @($files | Where-Object Status -eq 'skipped-upstream').Count
     SkippedMetadata = @($files | Where-Object Status -eq 'skipped-metadata').Count
-    OutputDirectory = $output
+            OutputDirectory = Get-DqixPreparationRelativePath $dataRoot $output
     Limitations = @(
         'SPR animation metadata is not decoded; local version-3 4bpp and version-4 8bpp static frames are supported.',
         'Nitro NCGR/NCLR raw textures and NSCR layers are supported; NCER/NANR cells, animations, VRAM transfers and tdata PAC are not composed.',

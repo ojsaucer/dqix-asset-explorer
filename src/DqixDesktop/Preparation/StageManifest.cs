@@ -120,13 +120,17 @@ namespace Dqix.Preparation
                 List<string> parts = new List<string>();
                 foreach (string name in declared)
                 {
-                    string file = Locate(codeFolder, preparationFolder, name.Replace('/', '\\'));
+                    string file = Locate(codeFolder, preparationFolder, name);
                     // A manifest that skipped a missing file would give this stage a key that ignores it,
                     // so a shipped build could reuse output that file changes.
                     if (file == null)
-                        throw new FileNotFoundException("The preparation manifest cannot be written: stage " + stage.Name + " depends on a file that is missing.", name);
+                        throw new FileNotFoundException("The preparation manifest cannot be written: stage " + stage.Name + " depends on a file that is missing.", Path.GetFileName(name));
                     string hash = PreparationIdentityCalculator.HashFile(file);
-                    entry.Files.Add(name);
+                    // The manifest records the true path under the source root, so a helper that moved
+                    // to src\DqixDesktop is named where it now lives. Stage keys still use the stage
+                    // table's declared names (see PreparationIdentity), so a prepared build keeps its keys.
+                    string recorded = RecordedName(codeFolder, file, name);
+                    entry.Files.Add(recorded);
                     entry.FileHashes.Add(hash);
                     parts.Add(name + ":" + hash);
                 }
@@ -139,17 +143,38 @@ namespace Dqix.Preparation
             return manifest;
         }
 
-        /// <summary>Finds a declared file: at its recorded path under the source root, else beside the build.</summary>
+        /// <summary>
+        /// Finds a declared file: at its recorded path under the source root, else under src\DqixDesktop
+        /// for a ported helper that has one source there, else beside the build.
+        /// </summary>
         static string Locate(string codeFolder, string preparationFolder, string name)
         {
-            string file = Path.Combine(codeFolder, name);
+            string recorded = name.Replace('/', '\\');
+            string file = Path.Combine(codeFolder, recorded);
             if (File.Exists(file)) return file;
+            // Same fallback as PreparationIdentity.SourceFile: paired helpers live only under
+            // src\DqixDesktop after the single-source collapse.
+            if (name.IndexOf('/') < 0 && name.IndexOf('\\') < 0)
+            {
+                string ported = Path.Combine(Path.Combine(Path.Combine(codeFolder, "src"), "DqixDesktop"), name);
+                if (File.Exists(ported)) return ported;
+            }
             if (!String.IsNullOrEmpty(preparationFolder))
             {
                 string beside = Path.Combine(preparationFolder, Path.GetFileName(name));
                 if (File.Exists(beside)) return beside;
             }
             return null;
+        }
+
+        /// <summary>The path the manifest records for a found file: its true source-root-relative path.</summary>
+        static string RecordedName(string codeFolder, string file, string declared)
+        {
+            string root = Path.GetFullPath(codeFolder).TrimEnd('\\', '/') + "\\";
+            string full = Path.GetFullPath(file);
+            if (full.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                return full.Substring(root.Length).Replace('\\', '/');
+            return declared;
         }
 
         /// <summary>

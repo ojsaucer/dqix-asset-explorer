@@ -71,7 +71,7 @@ $mapIndex=Join-Path $library 'obg-sources.csv'
 function Write-Maps { $mapRows | Export-Csv -LiteralPath $mapIndex -NoTypeInformation }
 Write-Maps
 $mapped=Checkpoint
-Assert ($mapped.DataWorkspace -eq $run -and $mapped.Inputs.ContainsKey('obg-sources.csv')) 'Map receipt is not bound to the data root.'
+Assert ($mapped.DataWorkspace -eq '.' -and $mapped.ManifestDirectory -eq 'library' -and $mapped.Inputs.ContainsKey('obg-sources.csv')) 'Map receipt is not bound to the relative data root.'
 Reject {& "$PSScriptRoot\New-DqixRomCheckpoint.ps1" -ManifestDirectory $library -OutputDirectory (Join-Path $run 'implicit-map-root')} 'explicit prepared data SourceRoot'
 $mapRows | Select-Object -First 267 | Export-Csv -LiteralPath $mapIndex -NoTypeInformation
 Reject {Checkpoint} '268-source'
