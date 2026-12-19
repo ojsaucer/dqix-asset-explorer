@@ -173,7 +173,7 @@ if (!$MergeOnly) {
         $options = [DqixModelOptions]::new()
         $options.Workspace = $buildDir; $options.CodeDirectory = $repo; $options.CacheDirectory = Join-Path $scratch 'cache'
         foreach ($name in @('DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollision.cs','DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixExportRules.cs','DqixModelGeometry.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs')) {
-            $options.HelperHashes.Add($name, (Get-FileHash -LiteralPath (Join-Path $repo $name)).Hash)
+            $options.HelperHashes.Add($name, (Get-FileHash -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $repo $name) -PathType Leaf) { Join-Path $repo $name } else { Join-Path $repo ('src\DqixDesktop\' + $name) }))).Hash)
         }
         $token = [Threading.CancellationToken]::None
     }

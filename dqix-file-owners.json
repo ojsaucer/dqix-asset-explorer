@@ -43,6 +43,7 @@
                   "Clear-DqixPreparationBuilds.ps1":  "A1",
                   "Compare-DqixPlayerSkeletons.ps1":  "A3",
                   "CompileAll2.ps1":  "A1",
+                  "DqixHostCompile.ps1":  "A4",
                   "Complete-DqixSymbolBattleHandoff.ps1":  "A2",
                   "Continue-DqixPrivateValidation.ps1":  "A1",
                   "Correct-DqixSymbolDiagnosticProtectedInputRecord.ps1":  "A2",

@@ -115,7 +115,7 @@ $sourceNames=@('DqixGraphics.cs','DqixNarc.cs','DqixTextureCatalog.cs','DqixView
 $sourceNames += @('DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs')
 if($snapshotState){$sourceNames=@($snapshotState.Files|Where-Object {$_.Path.StartsWith('code\',[StringComparison]::OrdinalIgnoreCase)}|ForEach-Object {$_.Path.Substring(5)})}
 $sourceHashes=@{}
-foreach($name in $sourceNames){$sourceHashes[$name]=Hash (Join-Path $codeDirectory $name)}
+foreach($name in $sourceNames){$sourceHashes[$name]=Hash ($(if (Test-Path -LiteralPath (Join-Path $codeDirectory $name) -PathType Leaf) { Join-Path $codeDirectory $name } else { Join-Path $codeDirectory ('src\DqixDesktop\' + $name) }))}
 $sourceHashes['Invoke-DqixMonsterAnimationSweep.ps1']=Hash $PSCommandPath
 $checkpointHash=Hash $CheckpointPath
 $inventoryHash=Hash (Join-Path $workspace 'TEXTURE_EXPORT\files.csv')
@@ -131,7 +131,7 @@ if(Test-Path -LiteralPath $bindingPath){
         Qualification='Loader/rasterizer sample coverage, not exhaustive keyframe, visual correctness, game-action timing or hardware fidelity.'})
 }
 function CheckProfile{
-    foreach($name in $sourceHashes.Keys){if((Hash (Join-Path $codeDirectory $name)) -cne $sourceHashes[$name]){throw "Sweep profile changed: $name"}}
+    foreach($name in $sourceHashes.Keys){if((Hash ($(if (Test-Path -LiteralPath (Join-Path $codeDirectory $name) -PathType Leaf) { Join-Path $codeDirectory $name } else { Join-Path $codeDirectory ('src\DqixDesktop\' + $name) }))) -cne $sourceHashes[$name]){throw "Sweep profile changed: $name"}}
     if($snapshotState){$null=Read-DqixValidationSnapshot $ValidationSnapshot $SnapshotSHA256 $workspace ([Threading.CancellationToken]::None)}
     if((Hash $CheckpointPath) -cne $checkpointHash -or (Hash (Join-Path $workspace 'TEXTURE_EXPORT\files.csv')) -cne $inventoryHash){throw 'Sweep input profile changed.'}
 }

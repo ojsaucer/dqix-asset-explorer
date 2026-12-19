@@ -18,7 +18,7 @@ $helpers += @('DqixPlayerAnimationSampler.cs','DqixPaletteContexts.cs','DqixAsse
 $helpers += @('DqixAllFilesBrowser.cs','DqixWork.cs')
 $hashes=@{}
 $helperSha=[Security.Cryptography.SHA256]::Create()
-try{foreach($name in $helpers){$hashes[$name]=[BitConverter]::ToString($helperSha.ComputeHash([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $name)))).Replace('-','')}}finally{$helperSha.Dispose()}
+try{foreach($name in $helpers){$hashes[$name]=[BitConverter]::ToString($helperSha.ComputeHash([IO.File]::ReadAllBytes(($(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $name) }))))).Replace('-','')}}finally{$helperSha.Dispose()}
 if (!('DqixModelThumbnailRecipe' -as [type])) { & "$PSScriptRoot\CompileAll2.ps1" 6>$null }
 $checks=[Collections.Generic.List[object]]::new()
 function Assert([string]$Name,[bool]$Condition){
@@ -308,7 +308,7 @@ public static class ThumbProbe {
         Assert 'Suspended sections hold no workers' ($browser.ActiveWorkers -eq 0 -and !$browser.IsBusy)
     }finally{if($browser -and !$browser.IsDisposed){$browser.Dispose()}}
     $helperSha=[Security.Cryptography.SHA256]::Create()
-    try{foreach($name in $helpers){$after=[BitConverter]::ToString($helperSha.ComputeHash([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $name)))).Replace('-','');Assert "Helper unchanged during tests: $name" ($after -ceq $hashes[$name])}}finally{$helperSha.Dispose()}
+    try{foreach($name in $helpers){$after=[BitConverter]::ToString($helperSha.ComputeHash([IO.File]::ReadAllBytes(($(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $name) }))))).Replace('-','');Assert "Helper unchanged during tests: $name" ($after -ceq $hashes[$name])}}finally{$helperSha.Dispose()}
     [pscustomobject]@{Status='passed';Checks=$checks.Count;Tests=$checks;HelperHashes=$hashes;Qualification='M2 fixture coverage: recipe keys, failure sentinels, bounded/cancellable work, list/grid parity, shared appearance, item states. No ROM conversion runs.'}|
         ConvertTo-Json -Depth 6|Set-Content -LiteralPath (Join-Path $run 'completion.json') -Encoding UTF8
     Write-Output "PASS: $($checks.Count) checks. Receipt: $(Join-Path $run 'completion.json')"

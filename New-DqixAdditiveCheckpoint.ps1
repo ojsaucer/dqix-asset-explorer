@@ -49,7 +49,8 @@ foreach($name in @('DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVer
     'DqixAdditiveCohort.cs','Add-DqixReplacementMetadata.ps1','Add-DqixVerifiedRawMetadata.ps1','Merge-DqixPrivateCohort.ps1',
     'Merge-DqixAdditiveCohort.ps1','New-DqixViewerCheckpoint.ps1','New-DqixAdditiveCheckpoint.ps1',
     'DqixModelGeometry.cs','DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollision.cs','DqixModelPreview.cs','DqixFonts.cs','Initialize-DqixViewerStartup.ps1')){
-    $helpers+=@{RelativePath=$name;SHA256=(Get-FileHash -LiteralPath "$PSScriptRoot\$name").Hash}
+    $helperPath=$(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $name) })
+    $helpers+=@{RelativePath=$name;SHA256=(Get-FileHash -LiteralPath $helperPath).Hash}
 }
 [IO.Directory]::CreateDirectory($OutputDirectory)|Out-Null
 $checkpoint=[ordered]@{

@@ -49,8 +49,8 @@ try{
         'DqixAssetCoverage.cs','DqixAllFilesBrowser.cs','DqixWork.cs')
     $framework=[Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
     $wpf=Join-Path $framework 'WPF'
-    Add-Type -Path @($helpers|ForEach-Object {Join-Path $PSScriptRoot $_}) -ReferencedAssemblies @('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','System.Xaml',
-        (Join-Path $wpf 'WindowsBase.dll'),(Join-Path $wpf 'PresentationCore.dll'),(Join-Path $wpf 'PresentationFramework.dll'),(Join-Path $wpf 'WindowsFormsIntegration.dll'),[Management.Automation.PSObject].Assembly.Location)
+    . "$PSScriptRoot\DqixHostCompile.ps1"
+    Add-DqixHostAppTypes -Root $PSScriptRoot -Paths @($helpers|ForEach-Object {$(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $_) -PathType Leaf) { Join-Path $PSScriptRoot $_ } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $_) })}) -References @((Join-Path $wpf 'WindowsBase.dll'),(Join-Path $wpf 'PresentationCore.dll'),(Join-Path $wpf 'PresentationFramework.dll'),(Join-Path $wpf 'WindowsFormsIntegration.dll'))
     $zone=[DqixModelResources+DqixZoneObjectResources]
     # Exact ROM table order (data_020e6f48), terminator included: 0x1->slot0 nsbca,
     # 0x2->slot1 nsbma, 0x4->slot3 nsbta, 0x8->slot2 nsbtp, 0x10->slot-1 bcfg.

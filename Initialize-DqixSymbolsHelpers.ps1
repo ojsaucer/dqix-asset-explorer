@@ -15,8 +15,9 @@ function Get-DqixSymbolsHelperFingerprint([string[]]$Paths){
 $helpers=@('DqixMovieTools.cs','DqixMobiclip.cs','DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs','DqixExportRules.cs','DqixTextureViewer.cs','DqixNitroCell.cs','DqixNitroCellView.cs','DqixAllFilesBrowser.cs','DqixResourceAccess.cs','DqixWork.cs','DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixBrowserAdapter.cs','DqixAssetCapability.cs','DqixAssetCapabilityAdapter.cs','DqixPreviewTiming.cs','DqixSavedSelections.cs','DqixViewerStartup.cs',
      'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixNarc.cs','DqixLzDecompressor.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixAreaModelManifest.cs','DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollision.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPlayerAnimationSampler.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixFonts.cs','DqixSymbols.cs','DqixPaletteContexts.cs','DqixAssetLinks.cs',
      'DqixEquipmentInventoryModel.cs','DqixEquipmentInventoryJson.cs','DqixPlayerPreviewSession.cs','DqixPlayerCompatibilityReport.cs','DqixPlayerAnimationCapture.cs','DqixPlayerPreviewBrowser.cs','DqixPlayerPreviewRenderAdapter.cs','DqixPlayerPreviewMeshProvider.cs','DqixIndexedPlayerMeshProvider.cs','DqixPlayerModelContextResolver.cs','DqixExplicitMeshProvider.cs','DqixExplicitMeshManifest.cs','DqixAudioBrowser.cs','DqixAudioInventory.cs','DqixPlayerPreview.cs','DqixPlayerAssemblyEvidence.cs','DqixAssetCoverage.cs')
-$helpers += @('DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs')
-$helperPaths=@($helpers|ForEach-Object {Join-Path $PSScriptRoot $_})+@($AdditionalHelperPaths)
+$helpers += @('DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs','DqixGameplayData.cs','DqixPreparationFiles.cs','DqixDecompReference.cs','DqixMonsterRelationshipProvider.cs','DqixPreparationCache.cs','DqixDatabaseSchema.cs','DqixResearchWindow.cs','DqixMovieResource.cs','DqixCollisionView.cs')
+$helperPaths=@($helpers|ForEach-Object {$(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $_) -PathType Leaf) { Join-Path $PSScriptRoot $_ } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $_) })})+@($AdditionalHelperPaths)
+$helperPaths += @('DqixUniversalInventory.cs','DqixCensusRules.cs','src\DqixDesktop\DqixRow.cs','src\DqixDesktop\Shell\DqixShellLayout.cs','src\DqixDesktop\Shell\DqixThemedSplit.cs','src\DqixDesktop\Shell\DqixThemedTabs.cs','src\DqixDesktop\Shell\DqixWindowTheme.cs','src\DqixDesktop\Shell\DqixMenuTheme.cs','src\DqixDesktop\Shell\AllFilesPage.cs','src\DqixDesktop\Shell\AnimationsPage.cs','src\DqixDesktop\Shell\MoviesPage.cs','src\DqixDesktop\Shell\MovieListing.cs','src\DqixDesktop\Workspace\RuntimeLayout.cs','src\DqixDesktop\Workspace\BundledSources.cs','src\DqixDesktop\Workspace\WorkspaceLocator.cs','src\DqixDesktop\Workspace\WorkspaceContract.cs','src\DqixDesktop\Workspace\SourceRepairDialog.cs','src\DqixDesktop\Workspace\WorkspaceRepair.cs','src\DqixDesktop\Workspace\PreparedPaths.cs','src\DqixDesktop\Workspace\PreparedWorkspaceStatus.cs','src\DqixDesktop\Workspace\StartupService.cs','src\DqixDesktop\Workspace\BuildActivation.cs','src\DqixDesktop\Workspace\SectionCheck.cs','src\DqixDesktop\Workspace\CheckpointLocator.cs','src\DqixDesktop\Preparation\PreparationPaths.cs','src\DqixDesktop\Preparation\AtomicFile.cs','tests\host\DqixPowerShellHost.cs','tests\host\DqixRowPowerShell.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
 $fingerprint=Get-DqixSymbolsHelperFingerprint $helperPaths
 if('DqixSymbolLibrary' -as [type]){
     $loaded=Get-Variable -Name DqixSymbolsHelperFingerprint -Scope Global -ErrorAction SilentlyContinue
@@ -24,7 +25,7 @@ if('DqixSymbolLibrary' -as [type]){
     return
 }
 $framework=[Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
-$refs=@('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','System.Xaml',
+$refs=@('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','System.Xaml','Accessibility',
     (Join-Path $framework 'WPF\WindowsBase.dll'),(Join-Path $framework 'WPF\PresentationCore.dll'),
     (Join-Path $framework 'WPF\PresentationFramework.dll'),(Join-Path $framework 'WPF\WindowsFormsIntegration.dll'),[Management.Automation.PSObject].Assembly.Location)
 $cacheDirectory=$env:DQIX_COMPILE_CACHE
@@ -50,7 +51,7 @@ if(![String]::IsNullOrWhiteSpace($cacheDirectory)){
                 $oldTemp=$env:TEMP;$oldTmp=$env:TMP
                 try{
                     $env:TEMP=$compiler;$env:TMP=$compiler
-                    Add-Type -Path $uniqueHelperPaths -ReferencedAssemblies $refs -OutputAssembly $tempDll -OutputType Library -ErrorAction Stop
+                    Add-Type -Path $uniqueHelperPaths -ReferencedAssemblies $refs -OutputAssembly $tempDll -OutputType Library -IgnoreWarnings -ErrorAction Stop
                     try{[IO.File]::Move($tempDll,$dll)}catch{if(!(Test-Path -LiteralPath $dll -PathType Leaf)){throw}}
                 }finally{
                     $env:TEMP=$oldTemp;$env:TMP=$oldTmp
@@ -75,7 +76,7 @@ if(!$loadedFromCache){
     $oldTemp=$env:TEMP;$oldTmp=$env:TMP
     try{
         $env:TEMP=$compiler;$env:TMP=$compiler
-        Add-Type -Path $helperPaths -ReferencedAssemblies $refs
+        Add-Type -Path $helperPaths -ReferencedAssemblies $refs -IgnoreWarnings
     }finally{
         $env:TEMP=$oldTemp;$env:TMP=$oldTmp
         Remove-Item -LiteralPath $compiler -Recurse -Force

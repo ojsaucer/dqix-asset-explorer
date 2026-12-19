@@ -166,7 +166,7 @@ try{
     $placeholderTool=Join-Path $run 'apicula.exe';[IO.File]::WriteAllText($placeholderTool,'placeholder')
     $modelOptions.ConverterPath=$placeholderTool
     foreach($helper in @('DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollision.cs','DqixModelResources.cs','DqixAreaModelManifest.cs','DqixModelGeometry.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs')){
-        $modelOptions.HelperHashes.Add($helper,(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $helper) -Algorithm SHA256).Hash)
+        $modelOptions.HelperHashes.Add($helper,(Get-FileHash -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $helper) -PathType Leaf) { Join-Path $PSScriptRoot $helper } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $helper) })) -Algorithm SHA256).Hash)
     }
     $modelBrowser=[DqixModelBrowser]::new($library,$modelOptions)
     $modelBrowser.DarkMode=$true

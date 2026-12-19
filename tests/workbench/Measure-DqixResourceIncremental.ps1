@@ -157,7 +157,7 @@ try {
         'DqixArchiveExtraction.cs', 'DqixGraphics.cs', 'DqixTextureEvidence.cs', 'DqixModelGeometry.cs', 'DqixModelResources.cs',
         'DqixModelPreview.cs', 'DqixModelRaster.cs', 'DqixFonts.cs', 'DqixFontMaskExtractor.cs', 'DqixSymbols.cs',
         'DqixRomSymbolExtractor.cs', 'DqixTextureViewer.cs')
-    foreach ($file in $rootFiles) { Copy-Item -LiteralPath (Join-Path $repo $file) -Destination (Join-Path $srcRoot $file) }
+    foreach ($file in $rootFiles) { Copy-Item -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $repo $file) -PathType Leaf) { Join-Path $repo $file } else { Join-Path $repo ('src\DqixDesktop\' + $file) })) -Destination (Join-Path $srcRoot $file) }
     $prepDir = Join-Path $srcRoot 'src\DqixDesktop\Preparation'
     [void][IO.Directory]::CreateDirectory($prepDir)
     foreach ($file in @('TextureStage.cs', 'TwoDStage.cs', 'CandidateStage.cs', 'CandidateNitro.cs', 'FontsStage.cs', 'SymbolsStage.cs')) {

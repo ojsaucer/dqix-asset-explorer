@@ -87,11 +87,12 @@ public class DqixModelResources
 
 $files = @(
     'DqixViewerStartup.cs',
+    'DqixRow.cs',
     'DqixEquipmentInventoryModel.cs', 'DqixEquipmentInventoryJson.cs',
     'DqixPlayerPreview.cs', 'DqixPlayerPreviewSession.cs',
     'DqixPlayerPreviewRenderAdapter.cs', 'DqixPlayerPreviewMeshProvider.cs',
     'DqixPlayerPreviewBrowser.cs', 'DqixModelGeometry.cs', 'DqixModelRaster.cs'
-) | ForEach-Object { Join-Path $root $_ }
+) | ForEach-Object { $(if (Test-Path -LiteralPath (Join-Path $root $_) -PathType Leaf) { Join-Path $root $_ } else { Join-Path $root ('src\DqixDesktop\' + $_) }) }
 
 $workspace = Join-Path ([IO.Path]::GetTempPath()) ('dqix-player-preview-integrated-' + [guid]::NewGuid().ToString('N'))
 try {

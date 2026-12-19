@@ -25,11 +25,9 @@ if($VerifiedRawMaterialContexts){
     return
 }
 Add-Type -AssemblyName System.Drawing
-foreach ($helper in @('DqixAssetContainers','DqixGraphics','DqixTextureEvidence')) {
-    if (!($helper -as [type])) {
-        if ($helper -eq 'DqixAssetContainers') { Add-Type -Path "$PSScriptRoot\$helper.cs" }
-        else { Add-Type -Path "$PSScriptRoot\$helper.cs" -ReferencedAssemblies System.Drawing }
-    }
+if (!('DqixTextureEvidence' -as [type]) -or !('DqixAssetContainers' -as [type])) {
+    . "$PSScriptRoot\DqixHostCompile.ps1"
+    Add-DqixHostAppTypes -Root $PSScriptRoot -Paths @()
 }
 if (!$Workspace) { $Workspace = $PSScriptRoot }
 $root=[IO.Path]::GetFullPath($Workspace).TrimEnd('\')

@@ -18,7 +18,8 @@ $wpf = Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirect
 $refs = @('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','System.Xaml',
     (Join-Path $wpf 'WindowsBase.dll'),(Join-Path $wpf 'PresentationCore.dll'),(Join-Path $wpf 'PresentationFramework.dll'),(Join-Path $wpf 'WindowsFormsIntegration.dll'),[Management.Automation.PSObject].Assembly.Location)
 $assembly = Join-Path $run 'current-helpers.dll'
-Add-Type -Path @($helpers | ForEach-Object { Join-Path $PSScriptRoot $_ }) -ReferencedAssemblies $refs -OutputAssembly $assembly
+. "$PSScriptRoot\DqixHostCompile.ps1"
+Add-DqixHostAppTypes -Root $PSScriptRoot -Paths @($helpers | ForEach-Object { $(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $_) -PathType Leaf) { Join-Path $PSScriptRoot $_ } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $_) }) }) -References $refs -OutputAssembly $assembly
 Add-Type -Path $assembly
 Add-Type -ReferencedAssemblies @('System.Drawing','System.Windows.Forms','System.Core',$assembly) -TypeDefinition @'
 using System;
@@ -89,7 +90,7 @@ try {
     $options = [DqixModelOptions]::new(); $options.Workspace = $run; $options.CacheDirectory = Join-Path $run 'synthetic-model-cache'
     $placeholderTool = Join-Path $run 'apicula.exe'; [IO.File]::WriteAllText($placeholderTool, 'placeholder'); $options.ConverterPath = $placeholderTool
     foreach ($name in @('DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixLzDecompressor.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixAreaModelManifest.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs')) {
-        $options.HelperHashes.Add($name, (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name)).Hash)
+        $options.HelperHashes.Add($name, (Get-FileHash -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $name) }))).Hash)
     }
     $browser = [DqixModelBrowser]::new($library, $options)
     $browser.SetGridLayout($true) # Exercises actual grid-store creation with no model index.

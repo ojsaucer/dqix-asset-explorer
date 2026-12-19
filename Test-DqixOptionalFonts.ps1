@@ -24,7 +24,8 @@ $refs=@('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extens
     (Join-Path $framework 'WPF\WindowsBase.dll'),(Join-Path $framework 'WPF\PresentationCore.dll'),(Join-Path $framework 'WPF\PresentationFramework.dll'),(Join-Path $framework 'WPF\WindowsFormsIntegration.dll'),[Management.Automation.PSObject].Assembly.Location)
 $browser=$null;$library=$null
 try {
-    Add-Type -Path @($helpers|ForEach-Object {Join-Path $PSScriptRoot $_}) -ReferencedAssemblies $refs
+    . "$PSScriptRoot\DqixHostCompile.ps1"
+    Add-DqixHostAppTypes -Root $PSScriptRoot -Paths @($helpers|ForEach-Object {$(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $_) -PathType Leaf) { Join-Path $PSScriptRoot $_ } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $_) })}) -References $refs
     function Control([string]$Name){return $browser.Controls.Find($Name,$true)[0]}
 
     # 1. The public bundle legitimately has no optional font package. The real browser must construct,

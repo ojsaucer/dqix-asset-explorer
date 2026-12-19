@@ -27,7 +27,7 @@ function Rejected([string]$message) {
     -CandidatePath "$run\metadata\candidates.csv" -ReviewPath "$run\metadata\review.csv" -OutputDirectory "$run\library"
 $inputs = @()
 foreach ($path in @("$run\metadata\candidates.csv", "$run\metadata\review.csv",
-    "$PSScriptRoot\Test-CuratedDqixLibrary.ps1", "$PSScriptRoot\DqixTextureCatalog.cs")) {
+    "$PSScriptRoot\Test-CuratedDqixLibrary.ps1", "$PSScriptRoot\src\DqixDesktop\DqixTextureCatalog.cs")) {
     $inputs += @{ Path = $path; Hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash }
 }
 @{ Inputs = $inputs; Recovery = '' } | ConvertTo-Json -Depth 5 |

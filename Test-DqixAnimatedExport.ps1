@@ -9,11 +9,11 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $helpers = @('DqixViewerStartup.cs','DqixPreviewExport.cs','DqixExportRules.cs','DqixAnimatedExport.cs')
 foreach ($name in $helpers) {
-    $path = Join-Path $root $name
+    $path = $(if (Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf) { Join-Path $root $name } else { Join-Path $root ('src\DqixDesktop\' + $name) })
     if (!(Test-Path -LiteralPath $path)) { throw "Missing helper: $name" }
 }
 $refs = @('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Xml','System.Xml.Linq','System.Xaml','WindowsBase','PresentationCore','PresentationFramework','System.Configuration')
-Add-Type -Path @($helpers | ForEach-Object { Join-Path $root $_ }) -ReferencedAssemblies $refs
+. "$root\CompileAll2.ps1"
 $scratch = Join-Path $env:TEMP ('dqix-animated-export-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $scratch | Out-Null
 $dest = Join-Path $scratch 'out'

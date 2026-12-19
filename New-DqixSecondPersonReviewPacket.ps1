@@ -54,7 +54,8 @@ if (!('DqixDurableJson' -as [type])) { $reviewPacketDependencyFiles += 'DqixDura
 if (!('DqixPortableProject' -as [type])) { $reviewPacketDependencyFiles += 'DqixPortableProject.cs' }
 if (!('DqixResearchStore' -as [type])) { $reviewPacketDependencyFiles += @('DqixResearchStore.cs','DqixExportRules.cs', 'DqixResearchWorkflow.cs') }
 if ($reviewPacketDependencyFiles.Count -gt 0) {
-    Add-Type -Path @($reviewPacketDependencyFiles | ForEach-Object { Join-Path $reviewPacketRoot $_ }) -ReferencedAssemblies @('System.Core', 'System.Web.Extensions', 'System.Runtime.Serialization', 'System.Xml')
+    . "$reviewPacketRoot\DqixHostCompile.ps1"
+    Add-DqixHostCoreTypes -Root $reviewPacketRoot -Paths @($reviewPacketDependencyFiles | ForEach-Object { $(if (Test-Path -LiteralPath (Join-Path $reviewPacketRoot $_) -PathType Leaf) { Join-Path $reviewPacketRoot $_ } else { Join-Path $reviewPacketRoot ('src\DqixDesktop\' + $_) }) })
 }
 
 function Get-DqixReviewPacketInputPaths {

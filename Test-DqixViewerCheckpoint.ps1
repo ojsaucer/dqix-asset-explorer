@@ -7,7 +7,8 @@ if(Test-Path -LiteralPath $root){throw 'Test output must be fresh.'}
 foreach($name in @('base','next','images')){[IO.Directory]::CreateDirectory((Join-Path $root $name))|Out-Null}
 Add-Type -AssemblyName System.Drawing
 if(!('DqixTextureCatalog' -as [type])){
-    Add-Type -Path "$PSScriptRoot\DqixTextureCatalog.cs" -ReferencedAssemblies @('System.Drawing',[Management.Automation.PSObject].Assembly.Location)
+    . "$PSScriptRoot\DqixHostCompile.ps1"
+    Add-DqixHostCoreTypes -Root $PSScriptRoot -Paths @((Join-Path $PSScriptRoot 'src\DqixDesktop\DqixTextureCatalog.cs'))
 }
 $imagePath=Join-Path $root 'images\native.png'
 $bitmap=[Drawing.Bitmap]::new(2,2)

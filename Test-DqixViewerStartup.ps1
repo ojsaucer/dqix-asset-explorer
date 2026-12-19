@@ -11,7 +11,7 @@ $run=Join-Path $PSScriptRoot ('TEST_STARTUP\run_'+[Guid]::NewGuid().ToString('N'
 $env:TEMP=Join-Path $run 'compiler-work';$env:TMP=$env:TEMP
 [void][IO.Directory]::CreateDirectory($env:TEMP)
 $loaderAssembly=Join-Path $run 'Loader.dll'
-Add-Type -Path (Join-Path $PSScriptRoot 'DqixViewerStartup.cs') -OutputAssembly $loaderAssembly -ReferencedAssemblies @('System.Core',[Management.Automation.PSObject].Assembly.Location)
+Add-Type -Path @((Join-Path $PSScriptRoot 'src\DqixDesktop\DqixRow.cs'),(Join-Path $PSScriptRoot 'tests\host\DqixRowPowerShell.cs'),(Join-Path $PSScriptRoot 'src\DqixDesktop\DqixViewerStartup.cs')) -OutputAssembly $loaderAssembly -ReferencedAssemblies @('System.Core',[Management.Automation.PSObject].Assembly.Location)
 [void][Reflection.Assembly]::LoadFrom($loaderAssembly)
 $code=@'
 using System;

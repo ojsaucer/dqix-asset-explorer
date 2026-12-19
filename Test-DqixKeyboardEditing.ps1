@@ -152,7 +152,7 @@ try{
 
     [ordered]@{Status='passed';Assertions=$checks.Count;ArtifactDirectory=$run;
         Scope='Owned WinForms window with a generated 3x1 PNG fixture; ProcessCmdKey invoked with the focused control HWND; no OS keyboard injection, real font package, ROM or user project';
-        SourceSHA256=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'DqixTextureViewer.cs') -Algorithm SHA256).Hash;
+        SourceSHA256=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'src\DqixDesktop\DqixTextureViewer.cs') -Algorithm SHA256).Hash;
         TestSHA256=(Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash;
         Checks=$checks.ToArray()}|ConvertTo-Json -Depth 8|Set-Content (Join-Path $run 'summary.json') -Encoding UTF8
     Write-Output "$($checks.Count) keyboard-editing assertions passed: $run"

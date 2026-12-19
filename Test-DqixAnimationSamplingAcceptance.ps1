@@ -65,11 +65,8 @@ function Get-GifGraphicControlExtensions([byte[]]$Bytes) {
 
 $helpers = @('DqixViewerStartup.cs', 'DqixPreviewExport.cs','DqixExportRules.cs', 'DqixAnimatedExport.cs',
     'DqixPlayerAnimationCapture.cs', 'DqixPreviewTiming.cs')
-foreach ($name in $helpers) { Assert-Check (Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf) "Missing helper: $name" }
-$refs = @('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions',
-    'System.Xml','System.Xml.Linq','System.Xaml','WindowsBase','PresentationCore',
-    'PresentationFramework','System.Configuration')
-Add-Type -Path @($helpers | ForEach-Object { Join-Path $root $_ }) -ReferencedAssemblies $refs
+foreach ($name in $helpers) { Assert-Check (Test-Path -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf) { Join-Path $root $name } else { Join-Path $root ('src\DqixDesktop\' + $name) })) -PathType Leaf) "Missing helper: $name" }
+& "$PSScriptRoot\CompileAll2.ps1"
 
 $scratch = Join-Path ([IO.Path]::GetTempPath()) ('dqix-animation-sampling-' + [Guid]::NewGuid().ToString('N'))
 $dest = Join-Path $scratch 'out'

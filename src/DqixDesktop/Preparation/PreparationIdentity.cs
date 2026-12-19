@@ -57,6 +57,16 @@ namespace Dqix.Preparation
             public override int GetHashCode(string value) { return value == null ? 0 : value.Replace("-", "").ToLowerInvariant().GetHashCode(); }
         }
 
+        // Ported helpers have one source under src/DqixDesktop. A release bundle keeps the loose
+        // flat copy and takes the first path; a source tree falls through to the ported file.
+        static string SourceFile(string root, string name)
+        {
+            string flat = Path.Combine(root, name);
+            if (File.Exists(flat) || name.IndexOf('/') >= 0 || name.IndexOf('\\') >= 0) return flat;
+            string ported = Path.Combine(root, "src", "DqixDesktop", name);
+            return File.Exists(ported) ? ported : flat;
+        }
+
         public static PreparationIdentity Compute(string sourceRoot, string romSha256)
         {
             if (romSha256 == null || romSha256.Length != 64) throw new ArgumentException("A full ROM SHA256 is required for the preparation identity.");
@@ -90,7 +100,8 @@ namespace Dqix.Preparation
             foreach (string name in application)
             {
                 if (!allow.Contains(name)) throw new InvalidDataException("Application-only entry is not release-allowlisted: " + name);
-                if (!File.Exists(Path.Combine(root, name))) throw new FileNotFoundException("Application-only entry is not a shippable file.", Path.Combine(root, name));
+                string applicationPath = SourceFile(root, name);
+                if (!File.Exists(applicationPath)) throw new FileNotFoundException("Application-only entry is not a shippable file.", applicationPath);
             }
 
             StageDefinition[] stages = StageTable.All();
@@ -112,7 +123,7 @@ namespace Dqix.Preparation
             }
             foreach (string name in allowlisted)
             {
-                string path = Path.Combine(root, name);
+                string path = SourceFile(root, name);
                 if (!File.Exists(path)) throw new FileNotFoundException("Release allowlisted file is missing.", path);
                 hashes[name] = HashFile(path);
             }
