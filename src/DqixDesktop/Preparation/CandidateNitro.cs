@@ -309,25 +309,17 @@ namespace Dqix.Preparation
             return matches;
         }
 
+        // A fixed number of paths per converter call keeps the log part boundaries the same in
+        // every workspace. ReadInfoBatch keeps the absolute 29,000-character command-line guard.
+        const int InfoPathsPerBatch = 64;
+
         static List<List<string>> SplitInfoPaths(List<string> paths)
         {
             List<List<string>> batches = new List<List<string>>();
-            List<string> batch = new List<string>();
-            int length = 5;
             foreach (string path in paths)
-            {
-                int size = path.Length + 3;
-                if (size + 5 > 29000) throw new InvalidDataException("One Nitro source path exceeds the safe command-line length.");
-                if (length + size > 29000)
-                {
-                    batches.Add(batch);
-                    batch = new List<string>();
-                    length = 5;
-                }
-                batch.Add(path);
-                length += size;
-            }
-            if (batch.Count > 0) batches.Add(batch);
+                if (path.Length + 3 + 5 > 29000) throw new InvalidDataException("One Nitro source path exceeds the safe command-line length.");
+            for (int start = 0; start < paths.Count; start += InfoPathsPerBatch)
+                batches.Add(paths.GetRange(start, Math.Min(InfoPathsPerBatch, paths.Count - start)));
             return batches;
         }
 

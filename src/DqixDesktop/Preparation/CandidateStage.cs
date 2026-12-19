@@ -338,7 +338,7 @@ namespace Dqix.Preparation
                     else
                     {
                         outcome = ProcessSpriteGroup(work.Record, approvals, token);
-                        RecordOutcome(session, work.Descriptor, outcome);
+                        RecordOutcome(session, data, work.Descriptor, outcome);
                     }
                     EmitOutcome(outcome, candidates, ref sequence, output, review);
                 }
@@ -354,7 +354,7 @@ namespace Dqix.Preparation
                     else
                     {
                         outcome = ProcessTileGroup(data, work.Group, work.Record, twoFiles, screens, token);
-                        RecordOutcome(session, work.Descriptor, outcome);
+                        RecordOutcome(session, data, work.Descriptor, outcome);
                     }
                     EmitOutcome(outcome, candidates, ref sequence, output, review);
                 }
@@ -645,7 +645,9 @@ namespace Dqix.Preparation
         static string B64(string value) { return Convert.ToBase64String(Encoding.UTF8.GetBytes(value ?? "")); }
         static string UnB64(string value) { return Encoding.UTF8.GetString(Convert.FromBase64String(value ?? "")); }
 
-        static string EncodeOutcome(Outcome outcome)
+        // Stored paths are build-relative so the candidates store manifest and index do not depend
+        // on the workspace location. DecodeOutcome and the CSV writers accept both forms.
+        static string EncodeOutcome(Outcome outcome, string data)
         {
             StringBuilder text = new StringBuilder();
             foreach (OutcomeImage image in outcome.Images)
@@ -653,11 +655,11 @@ namespace Dqix.Preparation
                 text.Append("I|").Append(image.ArtifactName)
                     .Append('|').Append(B64(image.SourceTexture)).Append('|').Append(B64(image.Palette)).Append('|').Append(B64(image.Evidence))
                     .Append('|').Append(B64(image.Kind)).Append('|').Append(B64(image.Layout)).Append('|').Append(B64(image.PaletteSource))
-                    .Append('|').Append(B64(image.PalettePath)).Append('|').Append(B64(image.Bindings)).Append('|').Append(B64(image.OriginalId))
-                    .Append('|').Append(B64(image.SourcePath)).Append('|').Append(B64(image.Source)).Append('|').Append(B64(image.DecodedSourcePath)).Append('\n');
+                    .Append('|').Append(B64(PreparationPaths.Relative(data, image.PalettePath))).Append('|').Append(B64(image.Bindings)).Append('|').Append(B64(image.OriginalId))
+                    .Append('|').Append(B64(PreparationPaths.Relative(data, image.SourcePath))).Append('|').Append(B64(image.Source)).Append('|').Append(B64(PreparationPaths.Relative(data, image.DecodedSourcePath))).Append('\n');
             }
             foreach (ReviewRow row in outcome.Reviews)
-                text.Append("R|").Append(B64(row.Source)).Append('|').Append(B64(row.SourcePath)).Append('|').Append(B64(row.OriginalId)).Append('|').Append(B64(row.Reason)).Append('\n');
+                text.Append("R|").Append(B64(row.Source)).Append('|').Append(B64(PreparationPaths.Relative(data, row.SourcePath))).Append('|').Append(B64(row.OriginalId)).Append('|').Append(B64(row.Reason)).Append('\n');
             return text.ToString();
         }
 
@@ -701,13 +703,13 @@ namespace Dqix.Preparation
             return outcome;
         }
 
-        static void RecordOutcome(DqixStageResourceSession session, DqixResourceDescriptor descriptor, Outcome outcome)
+        static void RecordOutcome(DqixStageResourceSession session, string data, DqixResourceDescriptor descriptor, Outcome outcome)
         {
             Dictionary<string, byte[]> artifacts = new Dictionary<string, byte[]>(StringComparer.Ordinal);
             foreach (OutcomeImage image in outcome.Images) artifacts[image.ArtifactName] = image.Data;
             DqixResourceOutput output = new DqixResourceOutput();
             output.Status = "ok";
-            output.Fields["Outcome"] = EncodeOutcome(outcome);
+            output.Fields["Outcome"] = EncodeOutcome(outcome, data);
             session.RecordOutput(descriptor, output, artifacts);
         }
 
