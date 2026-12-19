@@ -338,6 +338,17 @@ try {
     $h2 = (Get-FileHash -LiteralPath $p2 -Algorithm SHA256).Hash
     Assert ($h1 -eq $h2) 'Repeated generation gave a different inventory file.'
     Assert ((Get-FileHash -LiteralPath $s1 -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $s2 -Algorithm SHA256).Hash) 'Repeated generation gave a different summary file.'
+    # The same ROM and workspace contents under another build path must give the same summary:
+    # no absolute workspace path may be recorded in the inventory output.
+    $wsCopy = Join-Path $tmp 'workspace-copy'
+    Copy-Item -LiteralPath $ws -Destination $wsCopy -Recurse
+    $out3 = Join-Path $tmp 'out3'
+    $p3 = [DqixUniversalInventory]::Run($romPath, $wsCopy, $out3)
+    $s3 = Join-Path $out3 'universal-inventory-summary.json'
+    Assert ((Get-FileHash -LiteralPath $p3 -Algorithm SHA256).Hash -eq $h1) 'Two build folders under different paths gave a different inventory file.'
+    Assert ((Get-FileHash -LiteralPath $s3 -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $s1 -Algorithm SHA256).Hash) 'Two build folders under different paths gave a different summary file.'
+    $summaryText = [IO.File]::ReadAllText($s1)
+    Assert ($summaryText.IndexOf($tmp, [StringComparison]::OrdinalIgnoreCase) -lt 0) 'The inventory summary contains the absolute workspace path.'
     Assert ((Get-FileHash -LiteralPath $romPath -Algorithm SHA256).Hash -eq $romHashBefore) 'The ROM fixture changed.'
     Assert ([IO.File]::ReadAllBytes((Join-Path $unpacked 'data\extra.txt')).Length -eq 5) 'The workspace fixture changed.'
 
@@ -359,6 +370,7 @@ try {
     Assert ($sum.BytePartition.OverlapBytes -eq 0) 'Byte partition reported overlap.'
     Assert ($sum.Invariants.UniqueIds -eq $true -and $sum.Invariants.ParentsValid -eq $true -and $sum.Invariants.ChildCountsValid -eq $true -and $sum.Invariants.DuplicateLinksValid -eq $true -and $sum.Invariants.ByteCoverageComplete -eq $true -and $sum.Invariants.CountsReconcile -eq $true) 'An inventory invariant is false.'
     Assert ($sum.WorkspaceCheck.Checked -eq $true) 'Workspace check did not run.'
+    Assert ($sum.WorkspaceCheck.Workspace -ceq '.') "Workspace check path is not a stable relative form: $($sum.WorkspaceCheck.Workspace)"
     Assert ($sum.WorkspaceCheck.FilesInWorkspaceUnpacked -eq 15) 'Unexpected workspace file count.'
     Assert ($sum.WorkspaceCheck.MappedFiles -eq 15) 'Unexpected mapped file count.'
     Assert ($sum.WorkspaceCheck.Matched -eq 13) 'Unexpected workspace matched count.'

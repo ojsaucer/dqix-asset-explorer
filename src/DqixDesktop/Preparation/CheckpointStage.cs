@@ -513,7 +513,7 @@ namespace Dqix.Preparation
                 package.Add(Pair("Directory", spec[1]));
                 package.Add(Pair("ManifestSHA256", DqixPreparationFiles.Hash(manifestPath, token)));
                 package.Add(Pair("Receipt", receiptName));
-                package.Add(Pair("ReceiptSHA256", DqixPreparationFiles.Hash(receiptPath, token)));
+                package.Add(Pair("ReceiptSHA256", DqixPreparationFiles.ReceiptPin(receiptPath, token)));
                 packages.Add(package);
             }
             string extractionPath = DqixPreparationFiles.LocalPath(Path.Combine(root, "stage-extraction.json"));
@@ -523,7 +523,7 @@ namespace Dqix.Preparation
             binding.Add(Pair("RomSHA256", romSha256));
             binding.Add(Pair("Fingerprint", fingerprint));
             binding.Add(Pair("Packages", packages));
-            binding.Add(Pair("ExtractionReceiptSHA256", DqixPreparationFiles.Hash(extractionPath, token)));
+            binding.Add(Pair("ExtractionReceiptSHA256", DqixPreparationFiles.ReceiptPin(extractionPath, token)));
             ConfirmResourcePackages(root, romSha256, binding, token);
             return binding;
         }
@@ -544,7 +544,7 @@ namespace Dqix.Preparation
             string extractionPath = DqixPreparationFiles.LocalPath(Path.Combine(root, "stage-extraction.json"));
             string extractionPin = Text(binding, "ExtractionReceiptSHA256");
             if (extractionPin == null || !SourceHash.IsMatch(extractionPin) ||
-                !String.Equals(DqixPreparationFiles.Hash(extractionPath, token), extractionPin, StringComparison.OrdinalIgnoreCase))
+                !DqixPreparationFiles.ReceiptPinMatches(extractionPath, extractionPin, token))
                 throw new InvalidDataException("Extraction receipt differs from resource checkpoint pin.");
             Dictionary<string, object> extraction = ReadObject(extractionPath);
             if (Number(extraction, "SchemaVersion") != 1 || !String.Equals(Value(extraction, "Stage"), "extraction", StringComparison.Ordinal) ||
@@ -580,7 +580,7 @@ namespace Dqix.Preparation
                     receiptPin == null || !SourceHash.IsMatch(receiptPin))
                     throw new InvalidDataException("Invalid resource package identity/pin.");
                 string receiptPath = DqixPreparationFiles.LocalPath(Path.Combine(root, Text(package, "Receipt")));
-                if (!String.Equals(DqixPreparationFiles.Hash(receiptPath, token), receiptPin, StringComparison.OrdinalIgnoreCase))
+                if (!DqixPreparationFiles.ReceiptPinMatches(receiptPath, receiptPin, token))
                     throw new InvalidDataException("Resource stage receipt hash changed.");
                 Dictionary<string, object> receipt = ReadObject(receiptPath);
                 List<object> files = ArrayField(receipt, "Files");
@@ -624,11 +624,11 @@ namespace Dqix.Preparation
                     if (!String.Equals(DqixPreparationFiles.Hash(sourcePath, token), hash, StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException("ROM resource source hash changed.");
                 }
-                if (!String.Equals(DqixPreparationFiles.Hash(receiptPath, token), receiptPin, StringComparison.OrdinalIgnoreCase) ||
+                if (!DqixPreparationFiles.ReceiptPinMatches(receiptPath, receiptPin, token) ||
                     !String.Equals(DqixPreparationFiles.Hash(manifestPath, token), manifestPin, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Resource binding changed during verification.");
             }
-            if (!String.Equals(DqixPreparationFiles.Hash(extractionPath, token), extractionPin, StringComparison.OrdinalIgnoreCase))
+            if (!DqixPreparationFiles.ReceiptPinMatches(extractionPath, extractionPin, token))
                 throw new InvalidDataException("Extraction receipt changed during resource verification.");
         }
 

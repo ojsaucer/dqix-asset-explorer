@@ -365,7 +365,7 @@ namespace Dqix.Working
             progress("Binding the sealed font package");
             string receiptPath = Path.Combine(dataWorkspace, receiptName);
             if (!File.Exists(receiptPath)) throw new FileNotFoundException("The font stage receipt named by the checkpoint is missing.", receiptPath);
-            if (!String.Equals(Identity(receiptPath).SHA256, receiptHash.ToLowerInvariant(), StringComparison.OrdinalIgnoreCase))
+            if (!DqixPreparationFiles.ReceiptPinMatches(receiptPath, receiptHash, token))
                 throw new InvalidDataException("The font stage receipt differs from its checkpoint pin.");
             string package = Path.Combine(dataWorkspace, "FONT_MASK_LIBRARY");
             string manifest = Path.Combine(package, "manifest.json");

@@ -13,11 +13,11 @@ function New-DqixResourcePackageBinding {
         if(!$fingerprint){$fingerprint=$receipt.Fingerprint}
         if($receipt.Fingerprint -cne $fingerprint){throw 'Resource stages have different application fingerprints.'}
         $packages+= [pscustomobject]@{Kind=$spec[0];Directory=$spec[1];ManifestSHA256=(Get-FileHash -LiteralPath (Get-DqixLocalPath (Join-Path $root ($spec[1]+'\manifest.json'))) -Algorithm SHA256).Hash;
-            Receipt=$receiptName;ReceiptSHA256=(Get-FileHash -LiteralPath $receiptPath -Algorithm SHA256).Hash}
+            Receipt=$receiptName;ReceiptSHA256=[DqixPreparationFiles]::ReceiptPin($receiptPath,$CancellationToken)}
     }
     $extractionPath=Get-DqixLocalPath (Join-Path $root 'stage-extraction.json')
     $binding=[pscustomobject]@{SchemaVersion=1;Kind='dqix-rom-resource-packages';RomSHA256=$RomSHA256;Fingerprint=$fingerprint;Packages=$packages;
-        ExtractionReceiptSHA256=[DqixPreparationFiles]::Hash($extractionPath,$CancellationToken)}
+        ExtractionReceiptSHA256=[DqixPreparationFiles]::ReceiptPin($extractionPath,$CancellationToken)}
     Confirm-DqixResourcePackages $root $RomSHA256 $binding $CancellationToken
     return $binding
 }
@@ -28,7 +28,7 @@ function Confirm-DqixResourcePackages {
         $Binding.RomSHA256-cne $RomSHA256 -or $Binding.Fingerprint -notmatch '^[a-fA-F0-9]{64}$' -or @($Binding.Packages).Count-ne 2){throw 'Invalid ROM resource package binding.'}
     $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $extractionPath=Get-DqixLocalPath (Join-Path $root 'stage-extraction.json')
-    if($Binding.ExtractionReceiptSHA256 -notmatch '^[a-fA-F0-9]{64}$' -or [DqixPreparationFiles]::Hash($extractionPath,$CancellationToken)-ine $Binding.ExtractionReceiptSHA256){throw 'Extraction receipt differs from resource checkpoint pin.'}
+    if($Binding.ExtractionReceiptSHA256 -notmatch '^[a-fA-F0-9]{64}$' -or ![DqixPreparationFiles]::ReceiptPinMatches($extractionPath,$Binding.ExtractionReceiptSHA256,$CancellationToken)){throw 'Extraction receipt differs from resource checkpoint pin.'}
     $extraction=Get-Content -LiteralPath $extractionPath -Raw -Encoding UTF8|ConvertFrom-Json
     if($extraction.SchemaVersion-ne 1 -or $extraction.Stage-cne 'extraction' -or $extraction.RomSHA256-cne $RomSHA256 -or $extraction.Fingerprint-cne $Binding.Fingerprint){throw 'Resource extraction receipt identity differs.'}
     $originals=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -43,7 +43,7 @@ function Confirm-DqixResourcePackages {
         if(!$seen.Add($package.Kind) -or $package.Directory-cne $directory -or $package.Receipt-cne ('stage-'+$package.Kind+'.json') -or
             $package.ManifestSHA256 -notmatch '^[a-fA-F0-9]{64}$' -or $package.ReceiptSHA256 -notmatch '^[a-fA-F0-9]{64}$'){throw 'Invalid resource package identity/pin.'}
         $receiptPath=Get-DqixLocalPath (Join-Path $root $package.Receipt)
-        if([DqixPreparationFiles]::Hash($receiptPath,$CancellationToken)-ine $package.ReceiptSHA256){throw 'Resource stage receipt hash changed.'}
+        if(![DqixPreparationFiles]::ReceiptPinMatches($receiptPath,$package.ReceiptSHA256,$CancellationToken)){throw 'Resource stage receipt hash changed.'}
         $receipt=Get-Content -LiteralPath $receiptPath -Raw -Encoding UTF8|ConvertFrom-Json
         if($receipt.SchemaVersion-ne 1 -or $receipt.Stage-cne $package.Kind -or $receipt.RomSHA256-cne $RomSHA256 -or $receipt.Fingerprint-cne $Binding.Fingerprint -or @($receipt.Files).Count-eq 0){throw 'Resource stage receipt identity differs from checkpoint.'}
         $target=Get-DqixLocalPath (Join-Path $root $directory)
@@ -60,7 +60,7 @@ function Confirm-DqixResourcePackages {
             if($source.Path.StartsWith('UNPACKED\',[StringComparison]::Ordinal) -and (!$originals.ContainsKey($source.Path) -or $originals[$source.Path]-ine $source.SHA256)){throw 'Resource source differs from original ROM extraction receipt.'}
             if([DqixPreparationFiles]::Hash($sourcePath,$CancellationToken)-ine $source.SHA256){throw 'ROM resource source hash changed.'}
         }
-        if([DqixPreparationFiles]::Hash($receiptPath,$CancellationToken)-ine $package.ReceiptSHA256 -or [DqixPreparationFiles]::Hash($manifestPath,$CancellationToken)-ine $package.ManifestSHA256){throw 'Resource binding changed during verification.'}
+        if(![DqixPreparationFiles]::ReceiptPinMatches($receiptPath,$package.ReceiptSHA256,$CancellationToken) -or [DqixPreparationFiles]::Hash($manifestPath,$CancellationToken)-ine $package.ManifestSHA256){throw 'Resource binding changed during verification.'}
     }
-    if([DqixPreparationFiles]::Hash($extractionPath,$CancellationToken)-ine $Binding.ExtractionReceiptSHA256){throw 'Extraction receipt changed during resource verification.'}
+    if(![DqixPreparationFiles]::ReceiptPinMatches($extractionPath,$Binding.ExtractionReceiptSHA256,$CancellationToken)){throw 'Extraction receipt changed during resource verification.'}
 }

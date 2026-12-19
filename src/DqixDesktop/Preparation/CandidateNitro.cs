@@ -148,10 +148,12 @@ namespace Dqix.Preparation
                     Dictionary<string, Pair> pairs = new Dictionary<string, Pair>(StringComparer.Ordinal);
                     foreach (Reference reference in references)
                     {
+                        // Outputs store workspace-relative paths: the converter echoes the absolute path it was handed.
+                        string storedSource = PreparationPaths.Relative(data, reference.SourcePath);
                         List<Entry> matched = ResolveNamed(textures, reference.Texture, reference.SourcePath, textureIndex);
                         if (matched.Count == 0)
                         {
-                            review.Add(CandidateStage.ReviewOf(context.Records[0], "Missing or ambiguous referenced texture '" + reference.Texture + "' in " + reference.SourcePath + "."));
+                            review.Add(CandidateStage.ReviewOf(context.Records[0], "Missing or ambiguous referenced texture '" + reference.Texture + "' in " + storedSource + "."));
                             continue;
                         }
                         List<Entry> paletteMatches = new List<Entry>();
@@ -185,7 +187,7 @@ namespace Dqix.Preparation
                                 pair = new Pair { Texture = texture, Palette = palette, Evidence = reference.Kind + "-named-reference" };
                                 pairs[pairKey] = pair;
                             }
-                            pair.Bindings.Add(reference.SourcePath + " #" + reference.Binding);
+                            pair.Bindings.Add(storedSource + " #" + reference.Binding);
                             texture.Used = true;
                         }
                     }
@@ -230,6 +232,11 @@ namespace Dqix.Preparation
                             review.Add(CandidateStage.ReviewOf(texture.Record, "Texture decode rejected: " + failure.Message));
                         }
                     }
+                }
+                catch (NitroTimeoutException)
+                {
+                    // A timeout is not a property of the context: stop the stage instead of dropping it.
+                    throw;
                 }
                 catch (Exception failure)
                 {
@@ -364,27 +371,43 @@ namespace Dqix.Preparation
             return tool;
         }
 
+        /// <summary>Wall-clock bound for one converter run. A test may lower it.</summary>
+        internal static int InfoTimeoutSeconds = 180;
+        /// <summary>How many times a converter batch may run before a timeout stops the stage.</summary>
+        internal static int InfoAttempts = 2;
+
+        /// <summary>
+        /// A converter run did not finish inside the bound. The stage must stop on this: a slow
+        /// context is finished or the run fails, and it is never dropped into a review row.
+        /// </summary>
+        public sealed class NitroTimeoutException : Exception
+        {
+            public NitroTimeoutException(string message) : base(message) { }
+        }
+
         static string ReadInfoBatch(string data, string sourceRoot, string output, List<string> paths, string id, CancellationToken token)
         {
-            ProcessStartInfo start = new ProcessStartInfo();
-            start.FileName = ResolveConverter(data, sourceRoot);
-            StringBuilder arguments = new StringBuilder("info ");
-            for (int i = 0; i < paths.Count; i++)
+            int attempts = InfoAttempts < 1 ? 1 : InfoAttempts;
+            for (int attempt = 1; attempt <= attempts; attempt++)
             {
-                if (i > 0) arguments.Append(' ');
-                arguments.Append('"').Append(paths[i]).Append('"');
-            }
-            start.Arguments = arguments.ToString();
-            if (start.Arguments.Length > 29000) throw new InvalidDataException("Nitro context exceeds safe command-line length; needs smaller reference scope.");
-            start.UseShellExecute = false;
-            start.CreateNoWindow = true;
-            start.RedirectStandardOutput = true;
-            start.RedirectStandardError = true;
-            using (Process process = new Process())
-            {
-                process.StartInfo = start;
-                try
+                token.ThrowIfCancellationRequested();
+                ProcessStartInfo start = new ProcessStartInfo();
+                start.FileName = ResolveConverter(data, sourceRoot);
+                StringBuilder arguments = new StringBuilder("info ");
+                for (int i = 0; i < paths.Count; i++)
                 {
+                    if (i > 0) arguments.Append(' ');
+                    arguments.Append('"').Append(paths[i]).Append('"');
+                }
+                start.Arguments = arguments.ToString();
+                if (start.Arguments.Length > 29000) throw new InvalidDataException("Nitro context exceeds safe command-line length; needs smaller reference scope.");
+                start.UseShellExecute = false;
+                start.CreateNoWindow = true;
+                start.RedirectStandardOutput = true;
+                start.RedirectStandardError = true;
+                using (Process process = new Process())
+                {
+                    process.StartInfo = start;
                     bool started;
                     try { started = process.Start(); }
                     catch (Exception) { throw new InvalidDataException(MissingToolMessage); }
@@ -392,10 +415,18 @@ namespace Dqix.Preparation
                     System.Threading.Tasks.Task<string> stdout = process.StandardOutput.ReadToEndAsync();
                     System.Threading.Tasks.Task<string> stderr = process.StandardError.ReadToEndAsync();
                     Stopwatch clock = Stopwatch.StartNew();
+                    bool timedOut = false;
                     while (!process.WaitForExit(100))
                     {
                         if (token.IsCancellationRequested) { process.Kill(); process.WaitForExit(); token.ThrowIfCancellationRequested(); }
-                        if (clock.Elapsed.TotalSeconds > 60) { process.Kill(); process.WaitForExit(); throw new InvalidDataException("Nitro metadata inspection timed out."); }
+                        if (clock.Elapsed.TotalSeconds > InfoTimeoutSeconds) { timedOut = true; process.Kill(); process.WaitForExit(); break; }
+                    }
+                    if (timedOut)
+                    {
+                        if (attempt < attempts) continue;
+                        throw new NitroTimeoutException("Nitro metadata inspection timed out after " + CandidateStage.Text(InfoTimeoutSeconds) +
+                            " seconds for " + id + " (apicula info), attempt " + CandidateStage.Text(attempt) + " of " + CandidateStage.Text(attempts) +
+                            ". The candidates stage stopped so no Nitro context is dropped.");
                     }
                     string text = stdout.Result;
                     string errors = stderr.Result;
@@ -404,8 +435,8 @@ namespace Dqix.Preparation
                     if (process.ExitCode != 0 || errors.Contains("[ERROR]")) throw new InvalidDataException("Nitro metadata errors; see logs\\" + id + ".txt");
                     return text;
                 }
-                finally { process.Dispose(); }
             }
+            throw new NitroTimeoutException("Nitro metadata inspection timed out for " + id + ". The candidates stage stopped so no Nitro context is dropped.");
         }
 
         /// <summary>Port of Get-References: the tool's text report becomes texture/palette references.</summary>

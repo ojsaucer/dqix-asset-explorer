@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 // Native .NET file walking avoids a PowerShell provider invocation for every
@@ -35,6 +37,29 @@ public static class DqixPreparationFiles
     static string Root(string path) { return LocalPath(path).TrimEnd('\\') + "\\"; }
     static bool Inside(string path, string root) { return path.StartsWith(root, StringComparison.OrdinalIgnoreCase); }
     [ThreadStatic] static byte[] hashBuffer;
+    // A stage receipt records how long the stage took, so its whole-file hash changes between two
+    // identical runs. A checkpoint pin hashes the receipt with its timing fields masked out: the
+    // stage identity, dependencies and output file hashes stay covered, timings do not.
+    static readonly Regex ReceiptTiming = new Regex(
+        "\"(ActionMilliseconds|TotalMilliseconds|InventoryGenerationMilliseconds)\"\\s*:\\s*[^,\\r\\n}]*", RegexOptions.CultureInvariant);
+
+    public static string ReceiptPin(string path, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        string text = File.ReadAllText(LocalPath(path));
+        text = ReceiptTiming.Replace(text, "\"$1\":0");
+        using (var sha = SHA256.Create())
+            return BitConverter.ToString(sha.ComputeHash(new UTF8Encoding(false).GetBytes(text))).Replace("-", "");
+    }
+
+    /// <summary>Accepts the deterministic pin, and the whole-file receipt hash of older checkpoints.</summary>
+    public static bool ReceiptPinMatches(string path, string pin, CancellationToken token)
+    {
+        if (String.IsNullOrEmpty(pin)) return false;
+        if (String.Equals(ReceiptPin(path, token), pin, StringComparison.OrdinalIgnoreCase)) return true;
+        return String.Equals(Hash(path, token), pin, StringComparison.OrdinalIgnoreCase);
+    }
+
     public static string Hash(string path, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();

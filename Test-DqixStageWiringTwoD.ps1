@@ -69,6 +69,14 @@ function Make-Screen([int]$entry = 0) {
     Magic $bytes 'SCRN'; W16 $bytes 4 1; W16 $bytes 6 1; W32 $bytes 12 2; W16 $bytes 16 $entry
     return ,$bytes
 }
+function Make-Pac([string]$name, [byte[]]$data) {
+    $step = (80 + $data.Length + 15) -band -16
+    $bytes = New-Object byte[] ($step + 80)
+    [Text.Encoding]::ASCII.GetBytes($name).CopyTo($bytes, 0)
+    W32 $bytes 64 80; W32 $bytes 68 $data.Length; W32 $bytes 72 $step
+    $data.CopyTo($bytes, 80)
+    return ,$bytes
+}
 function Write-Build([string]$Root, [object[]]$Rows, [hashtable]$Files) {
     [void][IO.Directory]::CreateDirectory((Join-Path $Root 'TEXTURE_EXPORT'))
     foreach ($name in $Files.Keys) {
@@ -239,6 +247,53 @@ try {
     Assert ($r8.Processed -eq 3 -and $r8.Reused -eq 0) "Damaged store did not fall back to processing every resource: $($r8.Processed)/$($r8.Reused)"
     Assert (Same-Tree $tree4b (Tree $r8.Out $buildA)) 'Damaged-store fallback changed the stage output.'
     Assert (Test-Path -LiteralPath (Join-Path $storeRoot 'resource-manifest.json') -PathType Leaf) 'Damaged-store run did not repair the manifest.'
+
+    # 9. 2d output paths are deterministic: no random staging folder name and no absolute
+    # workspace path, including for PAC members that are processed in a temporary folder.
+    $pacFiles = @{
+        'UNPACKED\data\dirP\bundle.pac' = (Make-Pac 'inner.spr' (Make-Sprite 1 0x44))
+        'UNPACKED\data\dirQ\sprite.spr' = (Make-Sprite 1 0x55)
+    }
+    $pacRows = @(
+        [pscustomobject]@{ Path = 'UNPACKED\data\dirP\bundle.pac'; Source = 'dirP\bundle.pac'; Id = 'p1'; Status = 'unresolved'; Signature = '' },
+        [pscustomobject]@{ Path = 'UNPACKED\data\dirQ\sprite.spr'; Source = 'dirQ\sprite.spr'; Id = 'p2'; Status = 'unresolved'; Signature = '' }
+    )
+    $stagingBuild = Join-Path $run 'stage-build'
+    Write-Build $stagingBuild $pacRows $pacFiles
+    $stagingDir = Join-Path $stagingBuild '.2d.staging-deadbeefdeadbeefdeadbeefdeadbeef'
+    $declaredDir = Join-Path $stagingBuild 'TEXTURE_2D'
+    $stagingLog = New-Object 'System.Collections.Generic.List[string]'
+    $stagingSummary = [Dqix.Preparation.TwoDStage]::RunManifest((Join-Path $stagingBuild 'TEXTURE_EXPORT\files.csv'), $stagingDir, $declaredDir,
+        16, 512, [Action[string]]{ param($message) $stagingLog.Add($message) }, [Threading.CancellationToken]::None)
+    Assert ($stagingSummary.PngCount -ge 2 -and $stagingSummary.Failed -eq 0) ("Staged PAC fixture produced wrong counts: PNG=$($stagingSummary.PngCount) failed=$($stagingSummary.Failed): " + (Get-Content -LiteralPath (Join-Path $stagingDir 'failed.csv') -Raw))
+    $reportNames = @('files.csv', 'images.csv', 'failed.csv', 'unresolved.csv', 'summary.json')
+    foreach ($name in $reportNames) {
+        $path = Join-Path $stagingDir $name
+        Assert (Test-Path -LiteralPath $path -PathType Leaf) "Staged run did not write $name."
+        $text = [IO.File]::ReadAllText($path)
+        Assert ($text.IndexOf('.2d.staging-', [StringComparison]::OrdinalIgnoreCase) -lt 0) "$name contains the random staging folder name."
+        Assert ($text.IndexOf($run, [StringComparison]::OrdinalIgnoreCase) -lt 0) "$name contains the absolute workspace path."
+    }
+    $stagedFiles = @(Import-Csv -LiteralPath (Join-Path $stagingDir 'files.csv'))
+    $pacChildren = @($stagedFiles | Where-Object { $_.Member -eq 'inner.spr' })
+    Assert ($pacChildren.Count -ge 1 -and @($pacChildren | Where-Object { $_.Path -like 'TEXTURE_2D\pac\*' }).Count -eq $pacChildren.Count) 'PAC member rows do not name the final output folder.'
+    $rootRow = @($stagedFiles | Where-Object { $_.OriginalId -eq 'p1' })[0]
+    Assert ($rootRow.Group -ceq 'dir:unpacked\data\dirp') "Root row group is not workspace-relative: $($rootRow.Group)"
+    $stagedSummary = Get-Content -LiteralPath (Join-Path $stagingDir 'summary.json') -Raw | ConvertFrom-Json
+    Assert ($stagedSummary.OutputDirectory -ceq 'TEXTURE_2D') "Summary output directory is not workspace-relative: $($stagedSummary.OutputDirectory)"
+
+    # 10. Two build folders at different paths give equal 2d reports for the same input.
+    $portX = Join-Path $run 'port-x'
+    $portY = Join-Path $run 'port-y'
+    Write-Build $portX $pacRows $pacFiles
+    Write-Build $portY $pacRows $pacFiles
+    $runX = Run-Stage $portX
+    $runY = Run-Stage $portY
+    foreach ($name in $reportNames) {
+        $hashX = (Get-FileHash -LiteralPath (Join-Path $runX.Out $name) -Algorithm SHA256).Hash
+        $hashY = (Get-FileHash -LiteralPath (Join-Path $runY.Out $name) -Algorithm SHA256).Hash
+        Assert ($hashX -eq $hashY) "2d $name differs between two build folders at different paths."
+    }
 
     Write-Output "PASS: $checks 2d stage resource wiring checks."
 }
