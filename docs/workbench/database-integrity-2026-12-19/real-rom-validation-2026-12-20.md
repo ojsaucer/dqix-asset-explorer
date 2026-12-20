@@ -88,3 +88,20 @@ Checks after `bdef739`:
 - Font mask export without `DQIX_COMPILE_CACHE`: PASS, exit 0, 539 entries, 537 PNGs, 127 spacing records (`logs/real-rom-fix-font-nocache.log`). Defect 3 is fixed.
 
 Measured real-ROM fact to keep (from the first turn, head `82848a1`): in workspace `C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\ws-real`, build `a5bbe96f69256d97\b-251d452f2153`, the `textures` stage did not finish in 52 minutes 37 seconds (started 2026-12-20T01:29:58Z, stopped manually at 2026-12-20T02:22:35Z; the stage was still in `Inspecting 7481 source files.`).
+
+## Launcher fixes found while verifying defect 2 (`97fb552`, `eab0e16`, `b66b526`)
+
+Running `Test-DqixPreparedResourceIntegration.ps1` with the compile cache after `bdef739` exposed three more pre-existing viewer launcher faults; all are application/script-only (no preparation stage key changes):
+- `97fb552`: the viewer startup helper closure must equal `CompileAll2.ps1` exactly, so `DqixPreparationFiles.cs` also joins `$helpers` and its bound hash list. The drift check now has no exception. The non-cache and failed-cache paths compile to a temporary assembly like the symbols helper.
+- `eab0e16`: checkpoints store `DataWorkspace` and `ManifestDirectory` relative to the build folder. `Start-DqixTextureViewer.ps1` and `Initialize-DqixViewerStartup.ps1` now resolve relative values from the checkpoint build folder.
+- `b66b526`: bound startup inputs use the resolved path for files under `src/DqixDesktop` (for example `DqixTextureCatalog.cs`), not `PSScriptRoot\name`.
+
+Verification at `b66b526`:
+- `Test-DqixViewerStartup.ps1`: PASS, 60 assertions (`logs/real-rom-fix-viewer-startup-b66b526.log`).
+- Direct launcher `-ValidateOnly` on the synthetic real-resource workspace: exit 0, `CanonicalAssets 1`, `FontEntries 539`, `SymbolEntries 53` (`logs/real-rom-launcher-direct.log`).
+- `Test-DqixPreparedResourceIntegration.ps1` with `DQIX_COMPILE_CACHE`: PASS, exit 0, all five checks (`logs/real-rom-step4-integration-b66b526.log`):
+  - Actual packaged launcher validates resource counts.
+  - Packaged initializer and actual Fonts/Symbols controls pass (8 actual-control checks).
+  - ValidateOnly refuses a conflicting symbol override.
+  - Actual launcher fails closed after native font source tampering.
+  - `packaged-resource integration; synthetic catalog/ROM identity, real resource bytes.` Evidence path `integration-test-fix4`.

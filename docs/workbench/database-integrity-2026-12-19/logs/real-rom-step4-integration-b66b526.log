@@ -1,0 +1,5 @@
+PASS: Actual packaged launcher validates resource counts
+PASS: Packaged initializer and actual Fonts/Symbols controls pass
+PASS: ValidateOnly refuses a conflicting symbol override
+PASS: Actual launcher fails closed after native font source tampering
+PASS: packaged-resource integration; synthetic catalog/ROM identity, real resource bytes. Evidence: C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\integration-test-fix4
