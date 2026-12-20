@@ -1,5 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Dqix.Preparation
 {
@@ -78,6 +82,56 @@ namespace Dqix.Preparation
             string forward = tree.Replace('\\', '/');
             string result = text.Replace(tree + "\\", "").Replace(tree + "/", "").Replace(forward + "/", "").Replace(tree, ".");
             return result;
+        }
+
+        static string StableStagingId(string stage)
+        {
+            using (SHA256 sha = SHA256.Create())
+            {
+                byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes("dqix-preparation-staging:" + (stage ?? "")));
+                return BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant().Substring(0, 32);
+            }
+        }
+
+        static string StripAbsoluteRoot(string text, string root)
+        {
+            if (String.IsNullOrEmpty(text) || String.IsNullOrEmpty(root)) return text;
+            string full = Trim(root);
+            if (full.Length == 0) return text;
+            string escaped = Regex.Escape(full);
+            string forward = Regex.Escape(full.Replace((char)92, '/'));
+            string result = Regex.Replace(text, "(?:" + escaped + "|" + forward + ")[" + (char)92 + "/]", "", RegexOptions.IgnoreCase);
+            return Regex.Replace(result, "(?:" + escaped + "|" + forward + ")", ".", RegexOptions.IgnoreCase);
+        }
+
+        /// <summary>
+        /// Makes a generation log line independent of the workspace location and replaces the
+        /// random temporary staging suffix with a stable stage-specific id. The same message from
+        /// two workspaces at different paths then produces the same bytes.
+        /// </summary>
+        public static string SanitizeGenerationLogLine(string message, string workspaceRoot, string buildRoot, string stage)
+        {
+            if (String.IsNullOrEmpty(message)) return message ?? "";
+            string result = StripAbsoluteRoot(message, workspaceRoot);
+            result = StripAbsoluteRoot(result, buildRoot);
+            result = Regex.Replace(result, @"\.([A-Za-z0-9_]+)\.staging-[0-9a-fA-F]{32}",
+                delegate(Match match)
+                {
+                    string name = match.Groups[1].Value;
+                    return "." + name + ".staging-" + StableStagingId(name);
+                });
+            return result;
+        }
+
+        /// <summary>Formats one top-level generation log with workspace-relative paths and stable staging ids.</summary>
+        public static string FormatGenerationLog(string workspaceRoot, string buildRoot, string stage, IEnumerable<string> messages)
+        {
+            if (messages == null) return "";
+            List<string> lines = new List<string>();
+            foreach (string message in messages)
+                lines.Add(SanitizeGenerationLogLine(message, workspaceRoot, buildRoot, stage));
+            if (lines.Count == 0) return "";
+            return String.Join("\r\n", lines.ToArray()) + "\r\n";
         }
     }
 }

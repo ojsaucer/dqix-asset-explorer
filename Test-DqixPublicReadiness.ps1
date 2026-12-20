@@ -74,6 +74,7 @@ $suites=@(
     @{File='Test-DqixLzDecompressor.ps1';Args=@()},
     @{File='Test-DqixManagedImport.ps1';Args=@()},
     @{File='Test-DqixPreparationContracts.ps1';Args=@()},
+    @{File='Test-DqixReproducibility.ps1';Args=@()},
     @{File='Test-DqixPreparationIncremental.ps1';Args=@()},
     @{File='Test-DqixResourceIncremental.ps1';Args=@()},
     @{File='Test-DqixStageWiringLibrary.ps1';Args=@()},
