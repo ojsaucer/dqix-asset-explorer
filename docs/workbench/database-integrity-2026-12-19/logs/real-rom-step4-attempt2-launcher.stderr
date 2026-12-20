@@ -1,0 +1,17 @@
+C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\repo\Start-DqixTextureViewer.ps1 : DQIX viewer failed 
+at catalog-initialization.
+The running command stopped because the preference variable "ErrorActionPreference" or common parameter is set to 
+Stop: c:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\repo\src\DqixDesktop\Shell\MoviesPage.cs(352) : 
+The type or namespace name 'DqixMovieResource' could not be found (are you missing a using directive or an assembly 
+reference?)
+c:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\repo\src\DqixDesktop\Shell\MoviesPage.cs(351) : 
+c:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\repo\src\DqixDesktop\Shell\MoviesPage.cs(352) : >>>    
+     static int MatchMovie(DqixMovieResource movie, string wanted, bool byPath)
+c:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\repo\src\DqixDesktop\Shell\MoviesPage.cs(353) :        
+ {
+Data workspace: C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\integration-test\launcher-state
+Local log: C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\integration-test\launcher-state\diagnostics\
+diagnostic-0a6aa198-5725-4d7e-bdeb-9972d993a896.json
+    + CategoryInfo          : NotSpecified: (:) [Write-Error], WriteErrorException
+    + FullyQualifiedErrorId : Microsoft.PowerShell.Commands.WriteErrorException,Start-DqixTextureViewer.ps1
+ 

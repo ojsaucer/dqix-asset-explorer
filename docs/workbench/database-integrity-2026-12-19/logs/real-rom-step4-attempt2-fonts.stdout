@@ -1,0 +1,13 @@
+Extracting font masks from ROM...
+FONT_MASK_LIBRARY created successfully at C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\integration-test\data\FONT_MASK_LIBRARY
+  Entries: 539 (PNG: 537, Metadata: 2)
+  Spacing: 127
+  PNG files: 537
+  Manifest SHA256: 401C1F5D609001236AFD7F89F98B7B6B82327F53F39F6F6B5A8B7D728740C982
+{
+    "SchemaVersion":  2,
+    "ManifestSHA256":  "401C1F5D609001236AFD7F89F98B7B6B82327F53F39F6F6B5A8B7D728740C982",
+    "Entries":  539,
+    "PNGs":  537,
+    "Spacing":  127
+}
