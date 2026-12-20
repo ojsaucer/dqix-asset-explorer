@@ -1,0 +1,6 @@
+PASS: Supported target lengths write and retain their data
+PASS: An over-budget target is refused with one actionable reason
+PASS: The refusal states that no transaction was started
+PASS: The refusal happens at or before the previously unguarded boundary
+PASS: No write left a transient stage or previous artifact behind
+PASS: 5 durable path-budget checks. Evidence: C:\Users\johnn\AppData\Local\Temp\opencode\pb-a6826d

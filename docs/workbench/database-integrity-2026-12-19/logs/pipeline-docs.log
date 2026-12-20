@@ -1,0 +1,6 @@
+stage docs | C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity
+-- docs: every tracked markdown file has a first heading and is not empty
+PASS 426 tracked markdown files are present and not empty; this is the docs-only light check
+   note: 1 file(s) have no "# " heading in the first 20 lines; this does not fail the stage:
+     docs/workbench/ASSET-COVERAGE-PLAYER-PREVIEW-CONTRACT.md
+STAGE docs: PASS (1 check(s))

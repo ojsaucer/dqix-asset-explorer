@@ -1,0 +1,8 @@
+Cannot use C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\DQIX_DATA. The path goes through a link (a junction or a symbolic link), and a link is not allowed here. Choose the real folder it points to, then run again.
+FAIL: the C# checkpoint stage exits cleanly
+At C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\Test-DqixCheckpointStage.ps1:19 char:28
++     if (-not $Condition) { throw "FAIL: $Name" }
++                            ~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : OperationStopped: (FAIL: the C# ch...e exits cleanly:String) [], RuntimeException
+    + FullyQualifiedErrorId : FAIL: the C# checkpoint stage exits cleanly
+ 

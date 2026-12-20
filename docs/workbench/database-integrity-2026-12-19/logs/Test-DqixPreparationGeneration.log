@@ -1,0 +1,20 @@
+activated A: prepared-workspace.json
+pointer names A: True
+failed activation: FileNotFoundException: A complete build must have a checkpoint before it is activated.
+pointer still names A: True
+pointer unchanged: True
+activated B: b-bbbbbbbbbbbb -> prepared-workspace.json
+pointer names B: True
+A still exists: True
+PASS: the activation probe exits 0
+PASS: the first build is activated
+PASS: a build without a checkpoint is refused
+PASS: the refused attempt leaves the pointer on A
+PASS: the refused attempt leaves the pointer bytes unchanged
+PASS: the second build is activated after its checkpoint appears
+PASS: the first generation still exists
+PASS: the pointer file is present
+PASS: the final pointer names B
+PASS: the final pointer does not replace A on disk
+
+PASS: 10 generation activation checks. Evidence: C:\Users\johnn\AppData\Local\Temp\v1-01\gen-131b8a65

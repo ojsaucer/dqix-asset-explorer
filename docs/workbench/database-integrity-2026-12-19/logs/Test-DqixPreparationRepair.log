@@ -1,0 +1,89 @@
+--- step 1: a finished build is reported as current and left alone
+Repair state: current
+Repair action: none
+Reason: The build is valid; nothing was written.
+Checkpoint: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-a48674d2\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\viewer-checkpoint.json
+Manifest directory: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-a48674d2\aaaaaaaaaaaaaaaa\b-testbuild\TEXTURE_LIBRARY
+PASS: a finished build repairs as current
+PASS: a finished build needs no action
+PASS: nothing was written
+--- step 2: a build that did not finish is refused, not opened
+Repair state: invalid
+Repair action: refused
+Reason: No prepared checkpoint was found under this data workspace. Build b-testbuild is incomplete: The build keeps its INCOMPLETE.txt marker: its preparation did not finish.
+PASS: an unfinished build is not accepted
+PASS: the refusal names the incomplete marker
+--- step 3: a stage record for different code is refused
+Repair state: stale
+Repair action: refused
+Reason: The build's stage record does not match its preparation identity: This build finished under older code: stage key differs: checkpoint. Its files are read as they are on disk, and every file the library reads is checked again.
+Checkpoint: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-a48674d2\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\viewer-checkpoint.json
+Manifest directory: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-a48674d2\aaaaaaaaaaaaaaaa\b-testbuild\TEXTURE_LIBRARY
+PASS: a stage record for other code is not accepted
+PASS: the refusal names the stage key
+PASS: a stale stage record is refused as stale
+--- step 3b: a missing stage record makes the build unfinished and is refused
+Repair state: invalid
+Repair action: refused
+Reason: No prepared checkpoint was found under this data workspace. Build b-testbuild is incomplete: Stage checkpoint has no record, so the build did not finish it.
+PASS: a missing stage record is not accepted
+PASS: the refusal names the stage with no record
+--- step 4a: a build whose own manifests are gone must not read another build"s
+Repair state: damaged
+Repair action: refused
+Reason: The manifest folder the checkpoint names is not there, and it is not beside the build either.
+Checkpoint: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-a48674d2\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\viewer-checkpoint.json
+PASS: a build whose own manifests are gone is not accepted
+PASS: the refusal says the recorded folder is not here and not beside the build
+PASS: the other build"s manifests were not used
+--- step 4b: a recorded path outside the build resolves to the build"s own folder
+Repair state: relocated
+Repair action: rewritten
+Reason: Two recorded paths now point at this build. Manifests were hashed first; no stage output was touched.
+Checkpoint: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-a48674d2\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\viewer-checkpoint.json
+Manifest directory: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-a48674d2\aaaaaaaaaaaaaaaa\b-testbuild\TEXTURE_LIBRARY
+Manifests checked: 2
+Receipt: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-a48674d2\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\repair.receipt.json
+PASS: the build is repaired onto its own manifests
+PASS: the repaired checkpoint names the build"s own folder
+PASS: the build"s own manifests were not changed
+PASS: the other build"s manifests were not changed either
+--- step 5: a missing manifest is refused
+Repair state: damaged
+Repair action: refused
+Reason: A manifest is missing or does not match the checkpoint. (missing manifest: occurrences.csv)
+Checkpoint: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-a48674d2\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\viewer-checkpoint.json
+Manifest directory: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-a48674d2\aaaaaaaaaaaaaaaa\b-testbuild\TEXTURE_LIBRARY
+PASS: a missing manifest is refused
+PASS: the refusal names the missing manifest
+--- step 6: a corrupted checkpoint is refused
+Repair state: invalid
+Repair action: refused
+Reason: The prepared checkpoint cannot be read: 't' is an invalid start of a property name. Expected a '"'. LineNumber: 0 | BytePositionInLine: 2.
+Checkpoint: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-a48674d2\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\viewer-checkpoint.json
+PASS: a corrupted checkpoint is refused
+--- step 7: a moved build repairs with its own data
+Repair state: relocated
+Repair action: rewritten
+Reason: Two recorded paths now point at this build. Manifests were hashed first; no stage output was touched.
+Checkpoint: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-a48674d2\moved root with spaces\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\viewer-checkpoint.json
+Manifest directory: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-a48674d2\moved root with spaces\aaaaaaaaaaaaaaaa\b-testbuild\TEXTURE_LIBRARY
+Manifests checked: 2
+Receipt: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-a48674d2\moved root with spaces\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\repair.receipt.json
+PASS: a moved build is repaired
+PASS: the repair receipt is written
+PASS: the checkpoint now names this build
+PASS: a second repair reports the build as current
+PASS: the repaired build is still the one under this root
+--- step 8: a pointer that reaches its checkpoint through a junction is not followed
+Repair state: invalid
+Repair action: refused
+Reason: No prepared checkpoint was found under this data workspace. The pointer in moved root with spaces names a checkpoint outside its own ROM scope.
+PASS: a pointer through a junction is refused
+--- step 9: a checkpoint reached through a junction is not read
+Repair state: invalid
+Repair action: refused
+Reason: No prepared checkpoint was found under this data workspace. Checkpoint C:\Users\johnn\AppData\Local\Temp\v1-01\rp-a48674d2\moved root with spaces\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint\viewer-checkpoint.json is refused: Reparse-point path rejected (junction, symbolic link or mount point): C:\Users\johnn\AppData\Local\Temp\v1-01\rp-a48674d2\moved root with spaces\aaaaaaaaaaaaaaaa\b-testbuild\checkpoint
+PASS: a junctioned checkpoint is refused
+PASS: the build is valid again after the link is removed
+PASS: 28 relocation and repair checks. Evidence: C:\Users\johnn\AppData\Local\Temp\v1-01\rp-a48674d2

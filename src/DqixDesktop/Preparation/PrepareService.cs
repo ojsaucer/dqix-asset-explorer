@@ -227,33 +227,59 @@ namespace Dqix.Preparation
             string target = Path.Combine(data, stage.Directory);
             if (File.Exists(receiptPath))
             {
-                StageReceipt.Receipt existing = StageReceipt.Read(receiptPath);
-                if (existing.Stage != stage.Name || existing.RomSHA256 != identity.RomSHA256)
-                    throw new InvalidDataException("Stale stage receipt: " + stage.Name + " (recorded for another stage or ROM)");
-                if (existing.Files.Count == 0) throw new InvalidDataException("Empty stage receipt: " + stage.Name);
-                // Per-stage identity, not one build-wide fingerprint: this stage is reused only when its
-                // own implementation and its own upstream keys are unchanged. A GUI-only change moves no
-                // stage key, so nothing is rebuilt. A changed stage names itself here, and every stage
-                // downstream of it moves too because its key includes the upstream key.
-                string recordedKey = existing.StageKey ?? "";
-                string wantedKey = identity.StageKeys[stage.Name];
-                if (!String.Equals(recordedKey, wantedKey, StringComparison.Ordinal))
+                StageReceipt.Receipt existing = null;
+                try
                 {
-                    progress("Stage " + stage.Name + " is stale: its stage key changed (" + Short(recordedKey) + " -> " + Short(wantedKey) + "); redoing it");
+                    existing = StageReceipt.Read(receiptPath);
                 }
-                else
+                catch (Exception error)
                 {
-                    // The record is only a record: every file it names is hashed again. A record that
-                    // does not match its own output is redone, never trusted.
-                    string problem = StageReceipt.Verify(data, existing, token);
-                    if (problem == null)
+                    if (!(error is JsonException || error is InvalidDataException || error is IOException)) throw;
+                    // A damaged cache record does not fail the stage: it is simply not reusable. The stage
+                    // is redone below, and a clean record replaces this one only after the output is complete.
+                    progress("Stage record cannot be read (" + error.Message + "); redoing " + stage.Name);
+                }
+                if (existing != null)
+                {
+                    if (String.IsNullOrEmpty(existing.Stage) || String.IsNullOrEmpty(existing.RomSHA256))
                     {
-                        outcome.Detail = "Reused: stage key " + Short(wantedKey) + " matched, " +
-                            existing.Files.Count.ToString(CultureInfo.InvariantCulture) + " file(s) hashed again.";
-                        progress("Reused completed stage: " + stage.Name + " (stage key " + Short(wantedKey) + ")");
-                        return "verified";
+                        progress("Stage record is incomplete; redoing " + stage.Name);
                     }
-                    progress("Stage record does not match its output (" + problem + "); redoing " + stage.Name);
+                    else if (existing.Stage != stage.Name || existing.RomSHA256 != identity.RomSHA256)
+                    {
+                        throw new InvalidDataException("Stale stage receipt: " + stage.Name + " (recorded for another stage or ROM)");
+                    }
+                    else if (existing.Files.Count == 0)
+                    {
+                        progress("Stage record lists no files; redoing " + stage.Name);
+                    }
+                    else
+                    {
+                        // Per-stage identity, not one build-wide fingerprint: this stage is reused only when its
+                        // own implementation and its own upstream keys are unchanged. A GUI-only change moves no
+                        // stage key, so nothing is rebuilt. A changed stage names itself here, and every stage
+                        // downstream of it moves too because its key includes the upstream key.
+                        string recordedKey = existing.StageKey ?? "";
+                        string wantedKey = identity.StageKeys[stage.Name];
+                        if (!String.Equals(recordedKey, wantedKey, StringComparison.Ordinal))
+                        {
+                            progress("Stage " + stage.Name + " is stale: its stage key changed (" + Short(recordedKey) + " -> " + Short(wantedKey) + "); redoing it");
+                        }
+                        else
+                        {
+                            // The record is only a record: every file it names is hashed again. A record that
+                            // does not match its own output is redone, never trusted.
+                            string problem = StageReceipt.Verify(data, existing, token);
+                            if (problem == null)
+                            {
+                                outcome.Detail = "Reused: stage key " + Short(wantedKey) + " matched, " +
+                                    existing.Files.Count.ToString(CultureInfo.InvariantCulture) + " file(s) hashed again.";
+                                progress("Reused completed stage: " + stage.Name + " (stage key " + Short(wantedKey) + ")");
+                                return "verified";
+                            }
+                            progress("Stage record does not match its output (" + problem + "); redoing " + stage.Name);
+                        }
+                    }
                 }
             }
             // An output folder with no record is the remains of an attempt that never finished. It is kept
