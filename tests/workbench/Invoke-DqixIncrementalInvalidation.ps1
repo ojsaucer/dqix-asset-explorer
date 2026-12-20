@@ -1031,11 +1031,11 @@ function Add-ValidityMarker([string]$Path) {
 }
 function Get-MutationPlan([string]$Key, [string]$BaselineBuild) {
     switch ($Key) {
-        'one-texture' { $t = Get-2DTarget $BaselineBuild; return [pscustomobject]@{ Relative = $t.Relative; Summary = ('append marker to ' + $t.Relative + ' (row ' + $t.Row + ')'); Apply = { param($build) Add-ValidityMarker (Join-Path $build $t.Relative) } } }
-        'one-model' { $t = Get-ModelTarget $BaselineBuild; return [pscustomobject]@{ Relative = $t.Relative; Summary = ('append marker to ' + $t.Relative + ' (row ' + $t.Row + ')'); Apply = { param($build) Add-ValidityMarker (Join-Path $build $t.Relative) } } }
-        'one-archive-member' { $t = Get-ArchiveTarget $BaselineBuild; return [pscustomobject]@{ Relative = $t.Relative; Summary = ('flip last byte of NARC member ' + $t.Member + ' at offset ' + $t.Offset + ' in ' + $t.Relative); Apply = { param($build) $p = Join-Path $build $t.Relative; $b = [IO.File]::ReadAllBytes($p); $b[$t.Offset] = $b[$t.Offset] -bxor 0xFF; [IO.File]::WriteAllBytes($p, $b) } } }
-        'shared-dependency' { $t = Get-LibrarySharedTarget $BaselineBuild; return [pscustomobject]@{ Relative = $t.Relative; Summary = ('append marker to shared library image ' + $t.Relative + ' referenced by ' + $t.Rows + ' eligible rows'); Apply = { param($build) Add-ValidityMarker (Join-Path $build $t.Relative) } } }
-        'new-resource' { $t = Get-NewArchiveTarget $BaselineBuild; return [pscustomobject]@{ Relative = $t.NewRelative; SourceRelative = $t.SourceRelative; Summary = ('add ' + $t.NewRelative + ' as a byte copy of ' + $t.SourceRelative); Apply = { param($build) $dest = Join-Path $build $t.NewRelative; $dir = Split-Path -Parent $dest; if ($dir) { [void][IO.Directory]::CreateDirectory($dir) }; Copy-Item -LiteralPath (Join-Path $build $t.SourceRelative) -Destination $dest -Force } } }
+        'one-texture' { $t = Get-2DTarget $BaselineBuild; return [pscustomobject]@{ Target = $t; Relative = $t.Relative; Summary = ('append marker to ' + $t.Relative + ' (row ' + $t.Row + ')'); Apply = { param($build, $t) Add-ValidityMarker (Join-Path $build $t.Relative) } } }
+        'one-model' { $t = Get-ModelTarget $BaselineBuild; return [pscustomobject]@{ Target = $t; Relative = $t.Relative; Summary = ('append marker to ' + $t.Relative + ' (row ' + $t.Row + ')'); Apply = { param($build, $t) Add-ValidityMarker (Join-Path $build $t.Relative) } } }
+        'one-archive-member' { $t = Get-ArchiveTarget $BaselineBuild; return [pscustomobject]@{ Target = $t; Relative = $t.Relative; Summary = ('flip last byte of NARC member ' + $t.Member + ' at offset ' + $t.Offset + ' in ' + $t.Relative); Apply = { param($build, $t) $p = Join-Path $build $t.Relative; $b = [IO.File]::ReadAllBytes($p); $b[$t.Offset] = $b[$t.Offset] -bxor 0xFF; [IO.File]::WriteAllBytes($p, $b) } } }
+        'shared-dependency' { $t = Get-LibrarySharedTarget $BaselineBuild; return [pscustomobject]@{ Target = $t; Relative = $t.Relative; Summary = ('append marker to shared library image ' + $t.Relative + ' referenced by ' + $t.Rows + ' eligible rows'); Apply = { param($build, $t) Add-ValidityMarker (Join-Path $build $t.Relative) } } }
+        'new-resource' { $t = Get-NewArchiveTarget $BaselineBuild; return [pscustomobject]@{ Target = $t; Relative = $t.NewRelative; SourceRelative = $t.SourceRelative; Summary = ('add ' + $t.NewRelative + ' as a byte copy of ' + $t.SourceRelative); Apply = { param($build, $t) $dest = Join-Path $build $t.NewRelative; $dir = Split-Path -Parent $dest; if ($dir) { [void][IO.Directory]::CreateDirectory($dir) }; Copy-Item -LiteralPath (Join-Path $build $t.SourceRelative) -Destination $dest -Force } } }
         default { throw ('No stage mutation plan for scenario ' + $Key) }
     }
 }
@@ -1133,8 +1133,8 @@ function Invoke-RealMode([object[]]$Selected) {
                 Seed-StageBuild $baselineBuild $incBuild $definition.Stage $true
                 Seed-StageBuild $baselineBuild $cleanBuild $definition.Stage $false
                 $mutation = Get-MutationPlan $definition.Key $baselineBuild
-                & $mutation.Apply $incBuild
-                & $mutation.Apply $cleanBuild
+                & $mutation.Apply $incBuild $mutation.Target
+                & $mutation.Apply $cleanBuild $mutation.Target
                 $beforeSnapshot = Get-StoreSnapshot $incBuild
                 $incRun = Invoke-App $exe ('-Stage ' + $definition.Stage + ' -Build ' + (Quote-Arg $incBuild) + ' -RomPath ' + (Quote-Arg $RomPath) + ' -SourceRoot ' + (Quote-Arg $SourceRoot)) $runLog $ScenarioTimeoutMinutes
                 if ($incRun.ExitCode -ne 0) { throw ('Incremental stage failed (exit ' + $incRun.ExitCode + '); see ' + $runLog) }
