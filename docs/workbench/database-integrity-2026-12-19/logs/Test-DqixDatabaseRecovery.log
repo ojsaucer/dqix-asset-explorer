@@ -89,4 +89,4 @@ PASS: the activation pointer names build B in schema 2
 PASS: an incomplete fresh build is never reported as current
 PASS: refusing an incomplete fresh build changes no byte
 
-PASS: 87 database recovery regression checks. Evidence: C:\Users\johnn\AppData\Local\Temp\dqix-db-recovery-2a9b996e
+PASS: 87 database recovery regression checks. Evidence: C:\Users\johnn\AppData\Local\Temp\dqix-db-recovery-2186eaa9

@@ -2,10 +2,10 @@
 
 ## Base and new test
 
-- Base commit: `ae68e88419366ae45f12beba0aedfd0b84049fa0`.
-- First evidence commit: `4dd1a85` (suite, registry entry, report files). Follow-up commit adds the approved D1/D2 fixes, updated regression checks, and refreshed logs.
+- Original base commit: `ae68e88419366ae45f12beba0aedfd0b84049fa0`. Rebase base: `fe7589dc053b8e5af7705a96be97c463a84ae4`, which contains Master's `03359b9` merge of `work/repro-defect-fixes`.
+- Rebased commits: `a3a72ce` (suite, registry entry, report files) and `c4294d2` (approved D1/D2 fixes, updated regression checks, refreshed logs, at the rebased head).
 - New suite: `tests/v1-01/Test-DqixDatabaseRecovery.ps1` (synthetic, ROM-free, no full preparation, temp folder under `%TEMP%`).
-- Registered in `tests/registry.json` as `tests/v1-01/Test-DqixDatabaseRecovery.ps1`, `Area: workspace`, `Classification: rom-free`, `Gate: false`. Registry check passes (3152 / 3152 checks, 277 scripts, 144 gate suites).
+- Registered in `tests/registry.json` as `tests/v1-01/Test-DqixDatabaseRecovery.ps1`, `Area: workspace`, `Classification: rom-free`, `Gate: false`. Registry check at the rebased head passes (3167 / 3167 checks, 278 scripts, 145 gate suites).
 - Result after fixes: PASS, exit 0, 87 / 87 checks (`logs/Test-DqixDatabaseRecovery.log`).
 - Default `-App` looks for the win-x64 Release DLL first, then the non-RID Release DLL; `-Dotnet` defaults to `%LOCALAPPDATA%\dotnet10\dotnet.exe`. The suite prints SKIP only if no built DLL exists.
 
@@ -45,7 +45,7 @@
 - Preparation lock and concurrent lock checks: 9 / 9 (`Test-DqixPreparationLock.log`), 25 / 25 (`Test-DqixLockConcurrency.log`).
 - Resource packages, incremental resources, access: 17 / 17, 161 / 161, 127 / 127 (`Test-DqixResourcePackages.log`, `Test-DqixResourceIncremental.log`, `Test-DqixResourceAccess.log`).
 - Portable project storage: 209 / 209 (`Test-DqixPortableProject.log`).
-- ROM-free gate: PASS, exit 0, 144 / 144 suites (135 ran, 9 skipped with exit 0; 12 suites report 14 skipped checks; 0 failures; 605587 ms), `logs/Test-DqixPublicReadiness.log`.
+- ROM-free gate at rebased `c4294d2`: PASS, exit 0, 145 / 145 suites (136 ran, 9 skipped with exit 0; 12 suites report 14 skipped checks; 0 failures; 499644 ms), `logs/Test-DqixPublicReadiness.log`.
 
 ## Gaps and not-run items
 

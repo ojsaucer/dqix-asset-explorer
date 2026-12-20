@@ -1,8 +1,8 @@
-GATE-START|JAY|2026-12-19T14:37:44.4626326-07:00|144
+GATE-START|JAY|2026-12-19T17:30:03.9367479-07:00|145
 GATE-METRIC|workers|4
 Running Test-DqixKeyboardEditing.ps1
-22 keyboard-editing assertions passed: C:\Users\johnn\AppData\Local\Temp\opencode\kd-32d00e\run_d5d9ce3588184e06b6bc15de43b58cbf
-GATE-SUITE|Test-DqixKeyboardEditing.ps1|ran|43614|0|0
+22 keyboard-editing assertions passed: C:\Users\johnn\AppData\Local\Temp\opencode\kd-1f801f\run_db15484210fc45cfadf0b61df7e2c646
+GATE-SUITE|Test-DqixKeyboardEditing.ps1|ran|22515|0|0
 Running Test-DqixResearchGuidance.ps1
 PASS: Guided help is a visible, enabled, tabbable action
 PASS: Guided help exposes an explanatory accessible name and no-mutation description
@@ -79,8 +79,8 @@ PASS: required action/field keeps nonzero layout: ReviewRationale
 PASS: required review action is reachable in a visible viewport with help open
 PASS: guided help hide action remains reachable at minimum size
 PASS: hiding help at minimum size retains its text for the next open
-PASS: 75 synthetic research guidance checks. Evidence: C:\Users\johnn\AppData\Local\Temp\opencode\rg-f54530
-GATE-SUITE|Test-DqixResearchGuidance.ps1|ran|12596|0|0
+PASS: 75 synthetic research guidance checks. Evidence: C:\Users\johnn\AppData\Local\Temp\opencode\rg-bbe810
+GATE-SUITE|Test-DqixResearchGuidance.ps1|ran|8769|0|0
 Running Test-DqixPreparationCleanup.ps1
 section: listing
 section: refusals
@@ -103,53 +103,53 @@ section: junctioned scope
 section: confirmed removal
 section: post-removal
 section: static
-PASS: 71 preparation cleanup guard and refusal checks. Synthetic fixtures retained: C:\Users\johnn\AppData\Local\Temp\dqix-cleanup-9b43213e55214b85be50c1635d692f74
-GATE-SUITE|Test-DqixPreparationCleanup.ps1|ran|23026|0|0
+PASS: 71 preparation cleanup guard and refusal checks. Synthetic fixtures retained: C:\Users\johnn\AppData\Local\Temp\dqix-cleanup-d8dde7c77a314b388c59e669f108fa06
+GATE-SUITE|Test-DqixPreparationCleanup.ps1|ran|33032|0|0
 Running Test-DqixRomCheckpoint.ps1
-Wrote checkpoint: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-checkpoint-tests-03868ef98eff4c8d95703f91819bd4e5\checkpoint-14dbf45b8fd44b758077ae286e64ee5f\viewer-checkpoint.json (assets=1, occurrences=1)
-Wrote checkpoint: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-checkpoint-tests-03868ef98eff4c8d95703f91819bd4e5\checkpoint-a48994f69b0f403cbefeeabf5d997341\viewer-checkpoint.json (assets=1, occurrences=1)
-Wrote checkpoint: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-checkpoint-tests-03868ef98eff4c8d95703f91819bd4e5\checkpoint-8953d73cdcad48938b907465e0be3f01\viewer-checkpoint.json (assets=1, occurrences=1)
-Wrote checkpoint: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-checkpoint-tests-03868ef98eff4c8d95703f91819bd4e5\checkpoint-d6f07e5e92df4aa6aafac4b851a0e3ff\viewer-checkpoint.json (assets=1, occurrences=1)
-Wrote checkpoint: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-checkpoint-tests-03868ef98eff4c8d95703f91819bd4e5\checkpoint-778b02f4d8964428956a40770dafc356\viewer-checkpoint.json (assets=1, occurrences=1)
-Wrote checkpoint: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-checkpoint-tests-03868ef98eff4c8d95703f91819bd4e5\checkpoint-69c3175e7f164afc955c37c80667a831\viewer-checkpoint.json (assets=1, occurrences=1)
-PASS: 53 checkpoint integrity checks. Synthetic fixtures retained: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-checkpoint-tests-03868ef98eff4c8d95703f91819bd4e5
-GATE-SUITE|Test-DqixRomCheckpoint.ps1|ran|61686|0|0
+Wrote checkpoint: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-checkpoint-tests-2a198814bee94b7986004b9fee4e4de9\checkpoint-9bb968d448744c4298e43a45adc2743d\viewer-checkpoint.json (assets=1, occurrences=1)
+Wrote checkpoint: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-checkpoint-tests-2a198814bee94b7986004b9fee4e4de9\checkpoint-5aa8ac93d4374c118eb62f32922b084b\viewer-checkpoint.json (assets=1, occurrences=1)
+Wrote checkpoint: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-checkpoint-tests-2a198814bee94b7986004b9fee4e4de9\checkpoint-646292f994dd43d0ab1f09b9e3b0ae10\viewer-checkpoint.json (assets=1, occurrences=1)
+Wrote checkpoint: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-checkpoint-tests-2a198814bee94b7986004b9fee4e4de9\checkpoint-ad3ea39363ec47968e6b215e770ce8c6\viewer-checkpoint.json (assets=1, occurrences=1)
+Wrote checkpoint: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-checkpoint-tests-2a198814bee94b7986004b9fee4e4de9\checkpoint-1d614096f5e64b7cbd8127f3718aebb0\viewer-checkpoint.json (assets=1, occurrences=1)
+Wrote checkpoint: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-checkpoint-tests-2a198814bee94b7986004b9fee4e4de9\checkpoint-17f7c6ca16ef4047af6894e49f7ec988\viewer-checkpoint.json (assets=1, occurrences=1)
+PASS: 53 checkpoint integrity checks. Synthetic fixtures retained: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-checkpoint-tests-2a198814bee94b7986004b9fee4e4de9
+GATE-SUITE|Test-DqixRomCheckpoint.ps1|ran|56195|0|0
 Running Test-DqixSymbols.ps1
 
 Status Checks Run                                                                                                      
 ------ ------ ---                                                                                                      
-passed    206 C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_SYMBOLS\test-03826af978874a6b98ffd...
-GATE-SUITE|Test-DqixSymbols.ps1|ran|85189|0|0
+passed    206 C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_SYMBOLS\test-d8c77fb327c1488e90924...
+GATE-SUITE|Test-DqixSymbols.ps1|ran|76180|0|0
 Running Test-DqixExportThroughput.ps1
-Measured: fixture build 7.88 s, export 1 14.46 s, export 2 15.07 s.
-11 throughput assertions passed; 56.5 ms per asset. Receipt: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_THROUGHPUT\run-a9227b2e81c44f3a8f53b2c3e81d3f77\receipt.json
-GATE-SUITE|Test-DqixExportThroughput.ps1|ran|45413|0|0
+Measured: fixture build 7.49 s, export 1 16.31 s, export 2 14.70 s.
+11 throughput assertions passed; 63.7 ms per asset. Receipt: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_THROUGHPUT\run-c096a1cf1e264c8fa0d377b79267fe88\receipt.json
+GATE-SUITE|Test-DqixExportThroughput.ps1|ran|45627|0|0
 Running Test-DqixBundleReadiness.ps1
-[1/9] the bundle is intact and self-consistent passed in 0.9s
-[2/9] every extracted file is accounted for passed in 0.4s
+[1/9] the bundle is intact and self-consistent passed in 1.4s
+[2/9] every extracted file is accounted for passed in 0.7s
 [3/9] every container member is accounted for passed in 0.5s
 [4/9] the sound archives are inventoried passed in 4.2s
-[5/9] the model and texture set is inventoried passed in 1s
-[6/9] the map inventory matches its inputs passed in 0.4s
+[5/9] the model and texture set is inventoried passed in 1.6s
+[6/9] the map inventory matches its inputs passed in 0.3s
 [7/9] the identity rows match the library and the pass passed in 0.3s
 [8/9] the extension breakdown reconciles passed in 0.4s
-[9/9] the unknown queue joins its receipts passed in 0.4s
-[1/9] the bundle is intact and self-consistent passed in 0.5s
-17 readiness assertions passed; synthetic bundles under C:\Users\johnn\AppData\Local\Temp\dqix-readiness-6ba1e220dbd84e2c9e1fb612c42045be.
-GATE-SUITE|Test-DqixBundleReadiness.ps1|ran|15071|0|0
+[9/9] the unknown queue joins its receipts passed in 0.3s
+[1/9] the bundle is intact and self-consistent passed in 0.2s
+17 readiness assertions passed; synthetic bundles under C:\Users\johnn\AppData\Local\Temp\dqix-readiness-eb2f0adfa51147ab9303c22cff13969e.
+GATE-SUITE|Test-DqixBundleReadiness.ps1|ran|13998|0|0
 Running Test-DqixViewerCheckpoint.ps1
 
 Status Assertions NotRun Output                                                                                        
 ------ ---------- ------ ------                                                                                        
-passed         60 {}     C:\Users\johnn\AppData\Local\Temp\opencode\dqix-viewer-checkpoint-test-4a833e7acff14a06a435...
-GATE-SUITE|Test-DqixViewerCheckpoint.ps1|ran|66393|0|0
+passed         60 {}     C:\Users\johnn\AppData\Local\Temp\opencode\dqix-viewer-checkpoint-test-ae07b7de670146d7b19a...
+GATE-SUITE|Test-DqixViewerCheckpoint.ps1|ran|56600|0|0
 Running Test-DqixNavigationDpi.ps1
-26 navigation-DPI assertions passed: C:\Users\johnn\AppData\Local\Temp\opencode\kd-f1b01f\run_45f40874f01e485a8b7bd2750a43cbb8
-GATE-SUITE|Test-DqixNavigationDpi.ps1|ran|130533|0|0
+26 navigation-DPI assertions passed: C:\Users\johnn\AppData\Local\Temp\opencode\kd-dfd3eb\run_7823a415387f419d9ea2e15bb486e4ed
+GATE-SUITE|Test-DqixNavigationDpi.ps1|ran|110373|0|0
 Running Test-DqixAllFilesBrowser.ps1
 compile ok
-213 all-files assertions passed. Artifacts: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_ALL_FILES\run-3d884fe5f2fd4608bfb3dc788641bdf1
-GATE-SUITE|Test-DqixAllFilesBrowser.ps1|ran|48740|0|0
+213 all-files assertions passed. Artifacts: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_ALL_FILES\run-9e7311edd92542968ca445186ee39676
+GATE-SUITE|Test-DqixAllFilesBrowser.ps1|ran|42182|0|0
 Running Test-DqixModelViewportResize.ps1
 PASS: Synthetic model presents through the software renderer
 PASS: Viewport image matches the selected surface size
@@ -190,28 +190,28 @@ PASS: Thumbnail cache hash matches the written PNG
 PASS: Over-budget thumbnail cache path reports the MAX_PATH cause
 PASS: Thumbnail failure text names stage, path length and root GDI+ exception
 Checks: 38
-GATE-SUITE|Test-DqixModelViewportResize.ps1|ran|40724|0|0
+GATE-SUITE|Test-DqixModelViewportResize.ps1|ran|37339|0|0
 Running Test-DqixMapAreaAutoSelect.ps1
-25 map-area auto-select assertions passed: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_MAP_AREA_AUTO_SELECT\run_efebae620c52486f9b34bb7e8877ea8f
-GATE-SUITE|Test-DqixMapAreaAutoSelect.ps1|ran|67374|0|0
+25 map-area auto-select assertions passed: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_MAP_AREA_AUTO_SELECT\run_2192715feb3b484cacc8e399d760eddf
+GATE-SUITE|Test-DqixMapAreaAutoSelect.ps1|ran|51543|0|0
 Running Test-DqixModelAutoLoad.ps1
-PASS: 259 checks. Receipt: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEXTURE_LIBRARY_V2.work\model-auto-load\run_a7861683cd0a4cfa9e2dc2d40662e709\completion.json
-GATE-SUITE|Test-DqixModelAutoLoad.ps1|ran|42384|0|0
+PASS: 259 checks. Receipt: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEXTURE_LIBRARY_V2.work\model-auto-load\run_c052909ed5484254a84d3fe22a0ac012\completion.json
+GATE-SUITE|Test-DqixModelAutoLoad.ps1|ran|34208|0|0
 Running Test-DqixReleaseSafety.ps1
 Verified 101 required runtime files and notices (source-only=True).
 Verified 101 required runtime files and notices (source-only=True).
-PASS: 132 release/path/discovery checks. Synthetic fixtures retained: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-release-safety-07cc1852a66f45cbb1dd1bb89a1b395d
-GATE-SUITE|Test-DqixReleaseSafety.ps1|ran|33364|0|0
+PASS: 132 release/path/discovery checks. Synthetic fixtures retained: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-release-safety-83613017e8d04e36a2a6f6b046a4dd87
+GATE-SUITE|Test-DqixReleaseSafety.ps1|ran|20632|0|0
 Running Test-DqixEndToEndWorkflow.ps1
-PASS: 45 actual research control workflow checks. Evidence: C:\Users\johnn\AppData\Local\Temp\opencode\research-controls-4c5fdb3ca7ef
-GATE-SUITE|Test-DqixEndToEndWorkflow.ps1|ran|34392|0|0
+PASS: 45 actual research control workflow checks. Evidence: C:\Users\johnn\AppData\Local\Temp\opencode\research-controls-e18a4100ddbd
+GATE-SUITE|Test-DqixEndToEndWorkflow.ps1|ran|27021|0|0
 Running Test-DqixModelThumbnails.ps1
-PASS: 150 checks. Receipt: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEXTURE_LIBRARY_V2.work\model-thumbnails\run_e85d80b2cfef4d11894008d616e4f563\completion.json
-GATE-SUITE|Test-DqixModelThumbnails.ps1|ran|28647|0|0
+PASS: 150 checks. Receipt: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEXTURE_LIBRARY_V2.work\model-thumbnails\run_b0dba6c981574d7b87b16a2c3cdcb8bc\completion.json
+GATE-SUITE|Test-DqixModelThumbnails.ps1|ran|20750|0|0
 Running Test-DqixPreviewBackground.ps1
 SKIP Preview background font export: font mask bank in C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\UNPACKED\data\data\pack_lv5 is not in this checkout. The four font-mask export cases did not run.
-104 preview background assertions passed: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_PREVIEW_BACKGROUND\run-35934376330245b686d4f3d3a26e74c1
-GATE-SUITE|Test-DqixPreviewBackground.ps1|skipped|26901|1|0
+104 preview background assertions passed: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_PREVIEW_BACKGROUND\run-c06f9690d89743cba749ec75caaffb70
+GATE-SUITE|Test-DqixPreviewBackground.ps1|skipped|20085|1|0
 Running Test-DqixViewerResearchSelection.ps1
 compile ok
 PASS: actual main-form inspection reaches research before opening a project
@@ -274,20 +274,20 @@ PASS: closing research leaves normal asset browsing available
 PASS: closing the project reports no project and disables the source controls
 PASS: the research panel remains usable after session close/reopen
 PASS: the reopened project reports its no-source status
-PASS: 60 main-viewer research selection checks. Synthetic evidence: C:\Users\johnn\AppData\Local\Temp\opencode\vrs-3bc525148d99
-GATE-SUITE|Test-DqixViewerResearchSelection.ps1|ran|45442|0|0
+PASS: 60 main-viewer research selection checks. Synthetic evidence: C:\Users\johnn\AppData\Local\Temp\opencode\vrs-c3d2e4552ca5
+GATE-SUITE|Test-DqixViewerResearchSelection.ps1|ran|34199|0|0
 Running Test-DqixTextureLibrary.ps1
-PASS: 136 assertions. Artifacts: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_LIBRARY\run_13920264222440f78dc7ed05d4ca0f7b
-GATE-SUITE|Test-DqixTextureLibrary.ps1|ran|32564|0|0
+PASS: 136 assertions. Artifacts: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_LIBRARY\run_2d97b2e7175b486087f0ec6eb097d16c
+GATE-SUITE|Test-DqixTextureLibrary.ps1|ran|27436|0|0
 Running Test-DqixPackagedStartup.ps1
 Verified 101 required runtime files and notices (source-only=True).
 Verified 101 required runtime files and notices (source-only=True).
 Verified 101 required runtime files and notices (source-only=True).
 PASS: packaged startup dependency closure verified
-GATE-SUITE|Test-DqixPackagedStartup.ps1|ran|13603|0|0
+GATE-SUITE|Test-DqixPackagedStartup.ps1|ran|14246|0|0
 Running Test-DqixAllFilesPage.ps1
 compile ok
-Mode: synthetic gate fixture; inventory C:\Users\johnn\AppData\Local\Temp\dqix-all-files-page-d436211d9b694579a607d3a977c2210a\workspace\UNIVERSAL_INVENTORY\universal-inventory.json; workspace C:\Users\johnn\AppData\Local\Temp\dqix-all-files-page-d436211d9b694579a607d3a977c2210a\workspace; ROM C:\Users\johnn\AppData\Local\Temp\dqix-all-files-page-d436211d9b694579a607d3a977c2210a\fixture.nds
+Mode: synthetic gate fixture; inventory C:\Users\johnn\AppData\Local\Temp\dqix-all-files-page-ae51d18f347f4bb4b5dd4b5e06d19d21\workspace\UNIVERSAL_INVENTORY\universal-inventory.json; workspace C:\Users\johnn\AppData\Local\Temp\dqix-all-files-page-ae51d18f347f4bb4b5dd4b5e06d19d21\workspace; ROM C:\Users\johnn\AppData\Local\Temp\dqix-all-files-page-ae51d18f347f4bb4b5dd4b5e06d19d21\fixture.nds
 Inventory scanned independently: 34 entries, unknown 10, wrapper-only 1, refused 1, CountOffset containers 2 with 4 children.
 Exception calling "Load" with "1" argument(s): "The JSON is not a universal resource inventory (Kind: wrong)." The JSON is not a universal resource inventory (Kind: wrong).
 Exception calling "Load" with "1" argument(s): "Inventory JSON lacks SchemaVersion." Inventory JSON lacks SchemaVersion.
@@ -298,11 +298,11 @@ EVIDENCE container: id=fat:0 path=data/inner.narc size=293 sha256=D9025C5146F958
 SYNTHETIC-PROOF: viewer coverage routing checked 53 matrix rows across 27 families and 28 inventory families through DqixAllFilesRoute; proves routing only, not viewer loading.
 PASS: 360 checks. Mode: synthetic gate fixture.
 Counts: total=34 unknown=10 wrapper-only=1 refused=1; category(model)=6 format(NARC)=5 ext(.nsbmd)=3 container(ROM)=18 status(unknown)=10 extraction(workspace)=13 search(nsbmd)=3 combined(model+.nsbmd)=3; CountOffset containers=2 children=4.
-Measurements: load=131ms pageCount=1 pageRows=500 totalElapsed=13613ms.
-GATE-SUITE|Test-DqixAllFilesPage.ps1|ran|41033|0|0
+Measurements: load=123ms pageCount=1 pageRows=500 totalElapsed=8476ms.
+GATE-SUITE|Test-DqixAllFilesPage.ps1|ran|30109|0|0
 Running Test-DqixDurableJson.ps1
-PASS: 177 durable JSON checks. Synthetic evidence: C:\Users\johnn\AppData\Local\Temp\opencode\sj-d15780cf8b9a
-GATE-SUITE|Test-DqixDurableJson.ps1|ran|25811|0|0
+PASS: 177 durable JSON checks. Synthetic evidence: C:\Users\johnn\AppData\Local\Temp\opencode\sj-1e0eba12e479
+GATE-SUITE|Test-DqixDurableJson.ps1|ran|20213|0|0
 Running Test-DqixSecondPersonReviewPacket.ps1
 PASS: owner project is created under a real live lease
 PASS: fixture claim is persisted through the production store API
@@ -375,14 +375,14 @@ PASS: invalid packet id refusal writes nothing
 PASS: readiness accepts explicit input paths
 PASS: readiness names the explicit missing input path
 PASS: pilot manifest, reference index and guide remain unchanged after every refusal
-PASS: 71 second-person review packet checks. Synthetic evidence: C:\Users\johnn\AppData\Local\Temp\opencode\spr-ab6c18461a20
-GATE-SUITE|Test-DqixSecondPersonReviewPacket.ps1|ran|27485|0|0
+PASS: 71 second-person review packet checks. Synthetic evidence: C:\Users\johnn\AppData\Local\Temp\opencode\spr-9869e38a5738
+GATE-SUITE|Test-DqixSecondPersonReviewPacket.ps1|ran|18292|0|0
 Running Test-DqixResourceAccess.ps1
 PASS: 127 resource access checks. Synthetic package kinds covered: FAT, region, gap, NARC, GPC1, GPC2, prefixed, PAC, count+offset, LZ10 wrapper, 8300-member NARC and a 67174460-byte NARC over 64 MiB.
-GATE-SUITE|Test-DqixResourceAccess.ps1|ran|27095|0|0
+GATE-SUITE|Test-DqixResourceAccess.ps1|ran|16559|0|0
 Running Test-DqixProjectReconnect.ps1
-PASS: 87 project source/reconnect checks. Synthetic evidence: C:\Users\johnn\AppData\Local\Temp\opencode\psrc-00a1ed08ce31
-GATE-SUITE|Test-DqixProjectReconnect.ps1|ran|25339|0|0
+PASS: 87 project source/reconnect checks. Synthetic evidence: C:\Users\johnn\AppData\Local\Temp\opencode\psrc-1de6711b9988
+GATE-SUITE|Test-DqixProjectReconnect.ps1|ran|15000|0|0
 Running Test-DqixFontMasks.ps1
 PASS: Parse actual fi records
 PASS: MSB-first cross-byte sheet crop
@@ -400,11 +400,11 @@ PASS: Incomplete package refused
 PASS: Changed native source refused
 PASS: Changed manifest rejected on read
 PASS: Existing output refused
-PASS: 16 font decoder/package checks. Evidence: C:\Users\johnn\AppData\Local\Temp\opencode\fm-694e5566
-GATE-SUITE|Test-DqixFontMasks.ps1|ran|27175|0|0
+PASS: 16 font decoder/package checks. Evidence: C:\Users\johnn\AppData\Local\Temp\opencode\fm-f81b4f6d
+GATE-SUITE|Test-DqixFontMasks.ps1|ran|16367|0|0
 Running Test-DqixDarkMode.ps1
-33 dark-mode assertions passed: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_DARK_MODE\run_a561c16ca52043be88ba515b9e37d5a0
-GATE-SUITE|Test-DqixDarkMode.ps1|ran|29758|0|0
+33 dark-mode assertions passed: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_DARK_MODE\run_4438fbdb410b40d78ca2959d89cd8a06
+GATE-SUITE|Test-DqixDarkMode.ps1|ran|22721|0|0
 Running Test-DqixRomSymbols.ps1
 PASS: Truncated NCER rejected
 PASS: Escaping package path rejected
@@ -416,11 +416,11 @@ PASS: Flips, nibble order, RGB555 and transparent zero
 PASS: Independent destination-first pixel verification
 PASS: Wrong pixel rejected independently
 PASS: Out-of-range tile selector rejected
-PASS: 10 ROM symbol checks. Evidence: C:\Users\johnn\AppData\Local\Temp\opencode\rs-0d56578a
-GATE-SUITE|Test-DqixRomSymbols.ps1|ran|26498|0|0
+PASS: 10 ROM symbol checks. Evidence: C:\Users\johnn\AppData\Local\Temp\opencode\rs-346973f1
+GATE-SUITE|Test-DqixRomSymbols.ps1|ran|18977|0|0
 Running Test-DqixSchemaMigration.ps1
-PASS: 151 research schema migration checks. Evidence: C:\Users\johnn\AppData\Local\Temp\opencode\research-schema-migration-e8aeef4fed44
-GATE-SUITE|Test-DqixSchemaMigration.ps1|ran|23398|0|0
+PASS: 151 research schema migration checks. Evidence: C:\Users\johnn\AppData\Local\Temp\opencode\research-schema-migration-2cf1e70b2e4f
+GATE-SUITE|Test-DqixSchemaMigration.ps1|ran|19500|0|0
 Running Test-DqixSymbolNativeAudit.ps1
 PASS: BL uses PC plus eight
 PASS: BL signed negative displacement
@@ -429,30 +429,30 @@ PASS: Negative PC-relative literal offset
 PASS: Non-branch cannot establish a native call
 PASS: Non-load cannot establish a resource literal
 SKIP this machine has no ROM at C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\Dragon Quest IX - Sentinels of the Starry Skies (USA) (En,Fr,Es).nds. The native certificate cases mutate a copy of the real ROM, so the three tamper refusals did not run. The six synthetic branch, literal and refusal checks above did run, and no file was copied.
-GATE-SUITE|Test-DqixSymbolNativeAudit.ps1|ran|28556|1|0
+GATE-SUITE|Test-DqixSymbolNativeAudit.ps1|ran|20173|1|0
 Running Test-DqixExternalDriveSimulation.ps1
 Verified 101 required runtime files and notices (source-only=True).
 Verified 101 required runtime files and notices (source-only=True).
 Verified 101 required runtime files and notices (source-only=True).
 ReadOnly root writable check: True
 PASS: 7 checks (external-drive simulation)
-GATE-SUITE|Test-DqixExternalDriveSimulation.ps1|ran|22339|0|0
+GATE-SUITE|Test-DqixExternalDriveSimulation.ps1|ran|16898|0|0
 Running Test-DqixLockConcurrency.ps1
-PASS: 25 simultaneous lock checks. Synthetic evidence: C:\Users\johnn\AppData\Local\Temp\opencode\sl-22e2a62c8cfd
-GATE-SUITE|Test-DqixLockConcurrency.ps1|ran|23874|0|0
+PASS: 25 simultaneous lock checks. Synthetic evidence: C:\Users\johnn\AppData\Local\Temp\opencode\sl-4aa08c0d5ed3
+GATE-SUITE|Test-DqixLockConcurrency.ps1|ran|19157|0|0
 Running Test-DqixExportDestination.ps1
 compile ok
-PASS: Text table export wrote once and refused the second export (Exception calling "Export" with "2" argument(s): "Export refused: "C:\Users\johnn\AppData\Local\Temp\dqix-export-destination-2d70a7b93f7a473c8ab575b93f8b5ca8\out-text" already holds files; choose an empty folder." Export refused: "C:\Users\johnn\AppData\Local\Temp\dqix-export-destination-2d70a7b93f7a473c8ab575b93f8b5ca8\out-text" already holds files; choose an empty folder.).
-PASS: Raw file export wrote once and refused the second export (Exception calling "CopyVerified" with "2" argument(s): "Export refused: "C:\Users\johnn\AppData\Local\Temp\dqix-export-destination-2d70a7b93f7a473c8ab575b93f8b5ca8\out-raw\raw-source.bin" already holds raw-source.bin; choose a new name." Export refused: "C:\Users\johnn\AppData\Local\Temp\dqix-export-destination-2d70a7b93f7a473c8ab575b93f8b5ca8\out-raw\raw-source.bin" already holds raw-source.bin; choose a new name.).
-PASS: Research JSON export wrote once and refused the second export (Exception calling "ExportJson" with "2" argument(s): "Export refused: "C:\Users\johnn\AppData\Local\Temp\dqix-export-destination-2d70a7b93f7a473c8ab575b93f8b5ca8\out-research\research.json" already holds research.json; choose a new name." Export refused: "C:\Users\johnn\AppData\Local\Temp\dqix-export-destination-2d70a7b93f7a473c8ab575b93f8b5ca8\out-research\research.json" already holds research.json; choose a new name.).
+PASS: Text table export wrote once and refused the second export (Exception calling "Export" with "2" argument(s): "Export refused: "C:\Users\johnn\AppData\Local\Temp\dqix-export-destination-be08bafdd7b7405b8dce666b2b391e11\out-text" already holds files; choose an empty folder." Export refused: "C:\Users\johnn\AppData\Local\Temp\dqix-export-destination-be08bafdd7b7405b8dce666b2b391e11\out-text" already holds files; choose an empty folder.).
+PASS: Raw file export wrote once and refused the second export (Exception calling "CopyVerified" with "2" argument(s): "Export refused: "C:\Users\johnn\AppData\Local\Temp\dqix-export-destination-be08bafdd7b7405b8dce666b2b391e11\out-raw\raw-source.bin" already holds raw-source.bin; choose a new name." Export refused: "C:\Users\johnn\AppData\Local\Temp\dqix-export-destination-be08bafdd7b7405b8dce666b2b391e11\out-raw\raw-source.bin" already holds raw-source.bin; choose a new name.).
+PASS: Research JSON export wrote once and refused the second export (Exception calling "ExportJson" with "2" argument(s): "Export refused: "C:\Users\johnn\AppData\Local\Temp\dqix-export-destination-be08bafdd7b7405b8dce666b2b391e11\out-research\research.json" already holds research.json; choose a new name." Export refused: "C:\Users\johnn\AppData\Local\Temp\dqix-export-destination-be08bafdd7b7405b8dce666b2b391e11\out-research\research.json" already holds research.json; choose a new name.).
 PASS: 33 export destination checks; 3 exporter(s) ran twice into one destination.
-GATE-SUITE|Test-DqixExportDestination.ps1|ran|7737|0|0
+GATE-SUITE|Test-DqixExportDestination.ps1|ran|3898|0|0
 Running Test-DqixOptionalFonts.ps1
-21 optional-font assertions passed; 2 skipped because private FONT_MASK_LIBRARY is absent from this bundle: C:\Users\johnn\AppData\Local\Temp\opencode\fs-14fc5b
-GATE-SUITE|Test-DqixOptionalFonts.ps1|skipped|25662|1|0
+21 optional-font assertions passed; 2 skipped because private FONT_MASK_LIBRARY is absent from this bundle: C:\Users\johnn\AppData\Local\Temp\opencode\fs-a5d303
+GATE-SUITE|Test-DqixOptionalFonts.ps1|skipped|22151|1|0
 Running Test-DqixSpriteIdentity.ps1
 34 sprite identity assertions passed.
-GATE-SUITE|Test-DqixSpriteIdentity.ps1|ran|5659|0|0
+GATE-SUITE|Test-DqixSpriteIdentity.ps1|ran|5414|0|0
 Running Test-DqixViewerShellBinding.ps1
 compile ok
 PASS: mode control exposes its accessible name
@@ -520,20 +520,20 @@ PASS: the shared shell reports Ready after the final refresh
 PASS: draft check enters Research through the real control
 PASS: entering Research keeps the unsaved research draft text
 PASS: returning to Explore keeps the unsaved research draft text
-PASS: 65 main-form shell binding checks. Synthetic evidence: C:\Users\johnn\AppData\Local\Temp\opencode\vsb-746cf608907f
-GATE-SUITE|Test-DqixViewerShellBinding.ps1|ran|46918|0|0
+PASS: 65 main-form shell binding checks. Synthetic evidence: C:\Users\johnn\AppData\Local\Temp\opencode\vsb-823d7cb16e89
+GATE-SUITE|Test-DqixViewerShellBinding.ps1|ran|41439|0|0
 Running Test-DqixModelValidation.ps1
-PASS: 19 checks. Receipt: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEXTURE_LIBRARY_V2.work\completion-pass-20261014-models\validation-fixtures\run_56ba900b850847dfb8acbcb5ef9a138c\completion.json
-GATE-SUITE|Test-DqixModelValidation.ps1|ran|16049|0|0
+PASS: 19 checks. Receipt: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEXTURE_LIBRARY_V2.work\completion-pass-20261014-models\validation-fixtures\run_5d52bbd857834165a81131fae490b9a8\completion.json
+GATE-SUITE|Test-DqixModelValidation.ps1|ran|13329|0|0
 Running Test-DqixExternalPathBundle.ps1
 Verified 101 required runtime files and notices (source-only=True).
 Verified 101 required runtime files and notices (source-only=True).
 Verified 101 required runtime files and notices (source-only=True).
 PASS: external path bundle dependency closure verified
-GATE-SUITE|Test-DqixExternalPathBundle.ps1|ran|15055|0|0
+GATE-SUITE|Test-DqixExternalPathBundle.ps1|ran|14225|0|0
 Running Test-DqixTextureGapAnalysis.ps1
-48 assertions passed. Evidence: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEXTURE_LIBRARY_V2.work\gap-analysis-tests-74aeb9f7f33b4d518cf1c17079ddd0bb
-GATE-SUITE|Test-DqixTextureGapAnalysis.ps1|ran|11470|0|0
+48 assertions passed. Evidence: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEXTURE_LIBRARY_V2.work\gap-analysis-tests-18efb86aba5f4660990295bff9e8dd20
+GATE-SUITE|Test-DqixTextureGapAnalysis.ps1|ran|11122|0|0
 Running Test-DqixResearchReviewCorrections.ps1
 compile ok
 PASS: new draft permits citation with explicit matching texture/function choices
@@ -580,8 +580,8 @@ PASS: synthetic project closes successfully
 PASS: project close clears stale match rows and summary
 PASS: project reopen clears stale match rows and summary
 PASS: reopened original retains its own saved proposals
-PASS: 44 synthetic research review correction checks. Evidence: C:\Users\johnn\AppData\Local\Temp\opencode\research-review-2189360604e6
-GATE-SUITE|Test-DqixResearchReviewCorrections.ps1|ran|19666|0|0
+PASS: 44 synthetic research review correction checks. Evidence: C:\Users\johnn\AppData\Local\Temp\opencode\research-review-a641d14cc816
+GATE-SUITE|Test-DqixResearchReviewCorrections.ps1|ran|16423|0|0
 Running Test-DqixHelperDrift.ps1
 PASS: DqixModelResources.cs has one source at src\DqixDesktop\DqixModelResources.cs (645217 bytes, 10749 lines, sha256 973cf1bd77613920); root removed.
 PASS: DqixResearchStore.cs has one source at src\DqixDesktop\DqixResearchStore.cs (45922 bytes, 369 lines, sha256 1dd98564a42d2800); root removed.
@@ -590,41 +590,41 @@ PASS: DqixTextureExport.cs has one source at src\DqixDesktop\DqixTextureExport.c
 PASS: DqixTextureViewer.cs has one source at src\DqixDesktop\DqixTextureViewer.cs (758199 bytes, 13001 lines, sha256 b49ef1b790660852); root removed.
 PASS: DqixViewerStartup.cs has one source at src\DqixDesktop\DqixViewerStartup.cs (41659 bytes, 746 lines, sha256 f71b1d1212fd5ae8); root removed.
 PASS: 6 helper file(s) verified as single-source; 65 check(s). Record generated 2026-12-18.
-GATE-SUITE|Test-DqixHelperDrift.ps1|ran|9379|0|0
+GATE-SUITE|Test-DqixHelperDrift.ps1|ran|9449|0|0
 Running Test-DqixGameplayData.ps1
 compile ok
 PASS: 38 gameplay-data checks (typed records, CSV and JSON, round trip, refusals).
-GATE-SUITE|Test-DqixGameplayData.ps1|ran|5389|0|0
+GATE-SUITE|Test-DqixGameplayData.ps1|ran|4316|0|0
 Running Test-DqixFontSealedExport.ps1
 compile ok
 SKIP this checkout has no ROM-prepared font data (C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\FONT_MASK_LIBRARY; C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\UNPACKED\data\data\pack_lv5\fi_s7.bin). The package and the banks it reads are built from the ROM and are not committed, so the pin, the entry counts, the three-bank export and the wrong-pin refusal did not run.
-GATE-SUITE|Test-DqixFontSealedExport.ps1|skipped|3012|1|0
+GATE-SUITE|Test-DqixFontSealedExport.ps1|skipped|3003|1|0
 Running Test-DqixSdatSampleDecode.ps1
 compile ok
 PASS: 14 SDAT sample checks (one SWAR, PCM16 44,100 Hz, 1,000 frames decoded, WAV written, bad entry refused).
-GATE-SUITE|Test-DqixSdatSampleDecode.ps1|ran|4319|0|0
+GATE-SUITE|Test-DqixSdatSampleDecode.ps1|ran|4312|0|0
 Running Test-DqixSseqRender.ps1
 compile ok
 PASS: 40 synthetic SSEQ render checks (tracks, notes, call/return, jump loop, tempo, instrument switch, unsupported program counted, preview and export caps).
-GATE-SUITE|Test-DqixSseqRender.ps1|ran|6583|0|0
+GATE-SUITE|Test-DqixSseqRender.ps1|ran|6505|0|0
 Running Test-DqixMapGeometryContract.ps1
 compile ok
 PASS: 20 map geometry and map scene guard checks.
 SKIP: map geometry export: a rom-free test has no prepared map assets; proved by -FamilyProbe map on 2026-12-10 (B01M05, B01M06, B01M07)
 SKIP: map scene export: the glTF scene needs the converter and real map assets; proved by tests/v1-01/Test-DqixMapSceneExport.ps1
-GATE-SUITE|Test-DqixMapGeometryContract.ps1|ran|4572|2|0
+GATE-SUITE|Test-DqixMapGeometryContract.ps1|ran|3729|2|0
 Running Test-DqixNsbcaClipExport.ps1
 compile ok
 PASS: 27 BCA0 clip checks (frames, channels, values, undecoded, JSON export).
-GATE-SUITE|Test-DqixNsbcaClipExport.ps1|ran|4517|0|0
+GATE-SUITE|Test-DqixNsbcaClipExport.ps1|ran|4375|0|0
 Running Test-DqixPackageMemberExtract.ps1
 compile ok
 PASS: 15 package checks (member listing, member bytes, extraction, refusals).
-GATE-SUITE|Test-DqixPackageMemberExtract.ps1|ran|4233|0|0
+GATE-SUITE|Test-DqixPackageMemberExtract.ps1|ran|4217|0|0
 Running Test-DqixWorkers.ps1
 compile ok
 PASS: 32 worker checks (walk, async load, cancel, clean export).
-GATE-SUITE|Test-DqixWorkers.ps1|ran|12487|0|0
+GATE-SUITE|Test-DqixWorkers.ps1|ran|8932|0|0
 Running Test-DqixGltfExternalTexture.ps1
 compile ok
 PASS: The fixture reads a shape with four texcoords and material 0 bound
@@ -669,25 +669,25 @@ PASS: The frame table says the UV transform stays raw
 PASS: A pattern key the model carries writes its pattern image
 PASS: A pattern key the model does not carry writes no image
 PASS: glTF external texture resolution and zone-chain selection; 41 check(s).
-GATE-SUITE|Test-DqixGltfExternalTexture.ps1|ran|11624|0|0
+GATE-SUITE|Test-DqixGltfExternalTexture.ps1|ran|9753|0|0
 Running Test-DqixLzDecompressor.ps1
 PASS: 48 managed LZ10/LZ11 checks.
-GATE-SUITE|Test-DqixLzDecompressor.ps1|ran|4243|0|0
+GATE-SUITE|Test-DqixLzDecompressor.ps1|ran|2447|0|0
 Running Test-DqixManagedImport.ps1
 ROM: SYNTHETIC (YDQE) SHA256=01e67fd2889f8cb4dca427e76b6d0e76edd898fbc76768d5011994e68db818e2
-Workspace: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-managed-import-e71e746d9bf14f00876d3b262a9b3afb\multiple-roms\01e67fd2889f8cb4
+Workspace: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-managed-import-195c2e94a2b44b99ab300c75367f7ef6\multiple-roms\01e67fd2889f8cb4
 Extracted 0 / 1 files...
 WalkFnt found 1 named files; FAT has 1 files.
 Extracted 1 files.
-Extracted 1 files to C:\Users\johnn\AppData\Local\Temp\opencode\dqix-managed-import-e71e746d9bf14f00876d3b262a9b3afb\multiple-roms\01e67fd2889f8cb4\UNPACKED
+Extracted 1 files to C:\Users\johnn\AppData\Local\Temp\opencode\dqix-managed-import-195c2e94a2b44b99ab300c75367f7ef6\multiple-roms\01e67fd2889f8cb4\UNPACKED
 ROM: SYNTHETIC (YDQE) SHA256=1b6f1a42d0758f6f5704bac891f3793b39b60d4713300c869f4018d31927558f
-Workspace: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-managed-import-e71e746d9bf14f00876d3b262a9b3afb\multiple-roms\1b6f1a42d0758f6f
+Workspace: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-managed-import-195c2e94a2b44b99ab300c75367f7ef6\multiple-roms\1b6f1a42d0758f6f
 Extracted 0 / 1 files...
 WalkFnt found 1 named files; FAT has 1 files.
 Extracted 1 files.
-Extracted 1 files to C:\Users\johnn\AppData\Local\Temp\opencode\dqix-managed-import-e71e746d9bf14f00876d3b262a9b3afb\multiple-roms\1b6f1a42d0758f6f\UNPACKED
-PASS: 14 managed archive/ROM import checks. Synthetic fixtures retained: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-managed-import-e71e746d9bf14f00876d3b262a9b3afb
-GATE-SUITE|Test-DqixManagedImport.ps1|ran|7011|0|0
+Extracted 1 files to C:\Users\johnn\AppData\Local\Temp\opencode\dqix-managed-import-195c2e94a2b44b99ab300c75367f7ef6\multiple-roms\1b6f1a42d0758f6f\UNPACKED
+PASS: 14 managed archive/ROM import checks. Synthetic fixtures retained: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-managed-import-195c2e94a2b44b99ab300c75367f7ef6
+GATE-SUITE|Test-DqixManagedImport.ps1|ran|5899|0|0
 Running Test-DqixPreparationContracts.ps1
 step: stage verification
 Preparing: unit
@@ -698,11 +698,28 @@ step: context classification
 step: native receipt guards
 step: resource children
 step: relative preparation paths and old absolute read fallback
-PASS: 35 preparation stage/context contracts. Synthetic fixtures retained: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-prep-contracts-fe758db2031643b7adbe8b73a9458c5e
-GATE-SUITE|Test-DqixPreparationContracts.ps1|ran|10493|0|0
+PASS: 35 preparation stage/context contracts. Synthetic fixtures retained: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-prep-contracts-4cf78214f6eb49dfb6d2286ac9e4e332
+GATE-SUITE|Test-DqixPreparationContracts.ps1|ran|10470|0|0
+Running Test-DqixReproducibility.ps1
+PASS: Builder writes the complete manifest at the workspace path
+PASS: Manifest stores workspace-relative map paths and no wall-clock stamp
+PASS: Reader verifies a relative-path slice and its receipt
+PASS: Relocated workspace reuses the manifest without rewriting bytes or mtimes
+PASS: Reader accepts the reused manifest after relocation
+PASS: Fresh preparations at different path lengths produce byte-identical manifests
+PASS: Reader still accepts an older manifest slice with absolute map paths
+PASS: Generation log 2d is workspace-relative and deterministic
+PASS: Generation log maps is workspace-relative and deterministic
+PASS: Generation log candidates is workspace-relative and deterministic
+PASS: Generation log context is workspace-relative and deterministic
+PASS: Generation log library is workspace-relative and deterministic
+PASS: Generation log checkpoint is workspace-relative and deterministic
+PASS: Stage-specific stable staging ids differ between stages
+PASS: 14 reproducibility regression checks (manifest relocation reuse, deterministic manifest, legacy absolute reader, generation log determinism).
+GATE-SUITE|Test-DqixReproducibility.ps1|ran|6822|0|0
 Running Test-DqixPreparationIncremental.ps1
 Reusing verified stage: unit from b-donor-match
-Reused verified stage: unit from b-donor-match (0.9s)
+Reused verified stage: unit from b-donor-match (0.7s)
 Verified completed stage: unit
 Preparing: unit
 Hashing completed stage: unit
@@ -711,35 +728,35 @@ Reusing verified stage: unit from b-donor-corrupt
 Stage reuse rejected: unit (Exception calling "Verify" with "5" argument(s): "Stage output changed; use -Force for a fresh build. Existing data is retained.")
 Preparing: unit
 Hashing completed stage: unit
-Completed stage: unit (0.1s total; 0.0s action)
+Completed stage: unit (0.0s total; 0.0s action)
 Reusing verified stage: unit from b-donor-leak
 Stage reuse rejected: unit (Reused stage output records its previous workspace location: unit\one.txt)
 Preparing: unit
 Hashing completed stage: unit
 Completed stage: unit (0.0s total; 0.0s action)
 Verified completed stage: unit
-PASS: 631 preparation identity, invalidation and reuse checks. Synthetic fixtures retained: C:\Users\johnn\AppData\Local\Temp\dqix-incremental-f8f5f4d2c4474a36a92beaafe13e9488
-GATE-SUITE|Test-DqixPreparationIncremental.ps1|ran|30009|0|0
+PASS: 631 preparation identity, invalidation and reuse checks. Synthetic fixtures retained: C:\Users\johnn\AppData\Local\Temp\dqix-incremental-61f02e76fed641619457ee9051fe95cc
+GATE-SUITE|Test-DqixPreparationIncremental.ps1|ran|26779|0|0
 Running Test-DqixResourceIncremental.ps1
 PASS: 161 resource-level incremental processing checks.
-GATE-SUITE|Test-DqixResourceIncremental.ps1|ran|19805|0|0
+GATE-SUITE|Test-DqixResourceIncremental.ps1|ran|17678|0|0
 Running Test-DqixStageWiringLibrary.ps1
 PASS: 34 library stage resource wiring checks.
-GATE-SUITE|Test-DqixStageWiringLibrary.ps1|ran|25271|0|0
+GATE-SUITE|Test-DqixStageWiringLibrary.ps1|ran|22901|0|0
 Running Test-DqixStageWiringTextures.ps1
 PASS: 39 texture stage resource wiring checks.
-GATE-SUITE|Test-DqixStageWiringTextures.ps1|ran|27911|0|0
+GATE-SUITE|Test-DqixStageWiringTextures.ps1|ran|22701|0|0
 Running Test-DqixStageWiringTwoD.ps1
 PASS: 46 2d stage resource wiring checks.
-GATE-SUITE|Test-DqixStageWiringTwoD.ps1|ran|27587|0|0
+GATE-SUITE|Test-DqixStageWiringTwoD.ps1|ran|21524|0|0
 Running Test-DqixStageWiringCandidates.ps1
 PASS: 31 stage wiring candidates checks.
-GATE-SUITE|Test-DqixStageWiringCandidates.ps1|ran|24241|0|0
+GATE-SUITE|Test-DqixStageWiringCandidates.ps1|ran|20487|0|0
 Running Test-DqixPreparationRecovery.ps1
 PASS: the shipped identity computes the 2d stage key
 PASS: the identity names a 64-hex 2d stage key
 Recovered the interrupted 2d attempt: restored-previous - The unfinished attempt was dropped and the output from before it is back in place.
-Recovery record: C:\Users\johnn\AppData\Local\Temp\dqix-prep-recovery-e0a75b7c\build\recovery-cccccccccccccccccccccccccccccccc.json
+Recovery record: C:\Users\johnn\AppData\Local\Temp\dqix-prep-recovery-ba09b696\build\recovery-cccccccccccccccccccccccccccccccc.json
 Reused completed stage: 2d (stage key 879a6314afd9940c)
 STAGE 2d verified: Reused: stage key 879a6314afd9940c matched, 1 file(s) hashed again.
 STAGE 2d verified
@@ -766,14 +783,14 @@ PASS: the receipt records the inventory entry count
 PASS: the receipt records the inventory generation duration
 PASS: the receipt records the inventory summary location and hash
 PASS: 22 preparation recovery and receipt checks.
-GATE-SUITE|Test-DqixPreparationRecovery.ps1|ran|10498|0|0
+GATE-SUITE|Test-DqixPreparationRecovery.ps1|ran|7320|0|0
 Running Test-DqixGp2Extractor.ps1
-5 GP2 extractor assertions passed. Report: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEXTURE_LIBRARY_V2.work\gpc-extractor-test-49906896d5d64707a114e5382063bccd\summary.json
-GATE-SUITE|Test-DqixGp2Extractor.ps1|ran|8205|0|0
+5 GP2 extractor assertions passed. Report: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEXTURE_LIBRARY_V2.work\gpc-extractor-test-ca2e72a90b7147c4bde200d45adcbef6\summary.json
+GATE-SUITE|Test-DqixGp2Extractor.ps1|ran|3727|0|0
 Running Test-DqixGpcVerifier.ps1
 SKIP GPC verifier real files: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\UNPACKED\data\data\effect\ev99_liner.gp1 is not in this checkout. The packed GP1, real GPC2 and corruption cases did not run; the synthetic decoders did.
-17 GPC verifier assertions passed. Report: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEXTURE_LIBRARY_V2.work\gpc-verifier-test-7e6cd5d20a8e401b9c44951070d15081\summary.json
-GATE-SUITE|Test-DqixGpcVerifier.ps1|skipped|4576|1|0
+17 GPC verifier assertions passed. Report: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEXTURE_LIBRARY_V2.work\gpc-verifier-test-6e1cd694f7b24863bab7056126022e1f\summary.json
+GATE-SUITE|Test-DqixGpcVerifier.ps1|skipped|4833|1|0
 Running Test-DqixAudioBrowser.ps1
 compile ok
 PASS: Audio surface recognizes native metadata and bounded WAV rows
@@ -816,50 +833,50 @@ PASS: An SDAT counts its file kinds from the FAT and lists an SSBR by size and g
 PASS: The panel lists an SSBR, names the gap, refuses a WAV and exports its stored bytes
 PASS: A loose .ssbr file is listed by size with the same named gap
 PASS: Decoding without a selected sound refuses instead of guessing
-GATE-SUITE|Test-DqixAudioBrowser.ps1|ran|18792|0|0
+GATE-SUITE|Test-DqixAudioBrowser.ps1|ran|18962|0|0
 Running Test-DqixAudioWavPlayback.ps1
 2
 2
 2
 PASS: play, pause, resume and stop behave the same for a decoded sample, a decoded stream and a rendered sequence.
 Dqix audio WAV playback test passed.
-GATE-SUITE|Test-DqixAudioWavPlayback.ps1|ran|10454|0|0
+GATE-SUITE|Test-DqixAudioWavPlayback.ps1|ran|7144|0|0
 Running Test-DqixCoverageBaseline.ps1
 
 Status Assertions Output                                                                                               
 ------ ---------- ------                                                                                               
 passed          7 C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEXTURE_LIBRARY_V2.work\baseline-te...
-GATE-SUITE|Test-DqixCoverageBaseline.ps1|ran|4092|0|0
+GATE-SUITE|Test-DqixCoverageBaseline.ps1|ran|4685|0|0
 Running Test-DqixAssetCoverageContracts.ps1
 Asset coverage contract test passed.
-GATE-SUITE|Test-DqixAssetCoverageContracts.ps1|ran|6683|0|0
+GATE-SUITE|Test-DqixAssetCoverageContracts.ps1|ran|6241|0|0
 Running Test-DqixBrowserShellModel.ps1
 2
 PASS: 22 checks
-GATE-SUITE|Test-DqixBrowserShellModel.ps1|ran|4061|0|0
+GATE-SUITE|Test-DqixBrowserShellModel.ps1|ran|5127|0|0
 Running Test-DqixPlayerAnimationSampler.ps1
 PASS: deterministic normalized player animation sampler
-GATE-SUITE|Test-DqixPlayerAnimationSampler.ps1|ran|2929|0|0
+GATE-SUITE|Test-DqixPlayerAnimationSampler.ps1|ran|2630|0|0
 Running Test-DqixAssetCapabilityAdapter.ps1
 Asset capability adapter test passed.
-GATE-SUITE|Test-DqixAssetCapabilityAdapter.ps1|ran|2321|0|0
+GATE-SUITE|Test-DqixAssetCapabilityAdapter.ps1|ran|3104|0|0
 Running Test-DqixAssetCapabilityShellBinding.ps1
 Asset capability shell binding test passed.
-GATE-SUITE|Test-DqixAssetCapabilityShellBinding.ps1|ran|2701|0|0
+GATE-SUITE|Test-DqixAssetCapabilityShellBinding.ps1|ran|3678|0|0
 Running Test-DqixAssetCoverageMatrix.ps1
-Updated coverage matrix: C:\Users\johnn\AppData\Local\Temp\dqix-coverage-matrix-34543a725e694896b41ea98b90744045\matrix.json
+Updated coverage matrix: C:\Users\johnn\AppData\Local\Temp\dqix-coverage-matrix-6df792e446ba478797b6f1a609d1d142\matrix.json
 Asset coverage matrix test passed.
-GATE-SUITE|Test-DqixAssetCoverageMatrix.ps1|ran|2212|0|0
+GATE-SUITE|Test-DqixAssetCoverageMatrix.ps1|ran|1972|0|0
 Running Test-DqixGraphicsAdmission.ps1
-17 graphics-admission assertions passed. Artifacts: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_2D\admission_5720245ac5924b1b8aa2ce63fa283682
-GATE-SUITE|Test-DqixGraphicsAdmission.ps1|ran|4480|0|0
+17 graphics-admission assertions passed. Artifacts: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_2D\admission_69d62553de664570b17d1544ff2e05c9
+GATE-SUITE|Test-DqixGraphicsAdmission.ps1|ran|4715|0|0
 Running Test-DqixAssetCoverageSchemas.ps1
 Asset coverage schema test passed.
-GATE-SUITE|Test-DqixAssetCoverageSchemas.ps1|ran|7605|0|0
+GATE-SUITE|Test-DqixAssetCoverageSchemas.ps1|ran|6584|0|0
 Running Test-DqixCandidateContext.ps1
 27 context classification assertions passed.
 3 editable-context rule assertions passed.
-GATE-SUITE|Test-DqixCandidateContext.ps1|ran|1870|0|0
+GATE-SUITE|Test-DqixCandidateContext.ps1|ran|2065|0|0
 Running Test-DqixCandidatePerformanceContract.ps1
 PASS: performance harness parses without errors
 PASS: distinct external sibling roots accepted without creating them
@@ -911,54 +928,54 @@ PASS: model-preview failure persists active-phase and worker CPU/GC diagnostics
 PASS: failure aggregation reads failed worker evidence rather than only successful in-memory samples
 PASS: legacy wrapper rejects fewer than three warm samples before invoking worker
 PASS: production aggregation/failure path invokes the exercised all-worker and persistence helpers
-PASS: 50 ROM-free performance helper checks; no cohort performance measured. Evidence: C:\Users\johnn\AppData\Local\Temp\opencode\performance-contract-3843e0fceea041dc92570a04ca38da25
-GATE-SUITE|Test-DqixCandidatePerformanceContract.ps1|ran|14080|0|0
+PASS: 50 ROM-free performance helper checks; no cohort performance measured. Evidence: C:\Users\johnn\AppData\Local\Temp\opencode\performance-contract-ccdec17917534420b30c6a4526da656b
+GATE-SUITE|Test-DqixCandidatePerformanceContract.ps1|ran|7381|0|0
 Running Test-DqixDecompReference.ps1
 DqixDecompReference test passed. Legacy checks: 30; reviewed generator checks: 105; total: 135.
-GATE-SUITE|Test-DqixDecompReference.ps1|ran|11991|0|0
+GATE-SUITE|Test-DqixDecompReference.ps1|ran|7801|0|0
 Running Test-DqixDecompUpstreamFormats.ps1
 PASS: 8 checks
-GATE-SUITE|Test-DqixDecompUpstreamFormats.ps1|ran|8283|0|0
+GATE-SUITE|Test-DqixDecompUpstreamFormats.ps1|ran|4577|0|0
 Running Test-DqixDependenciesDefaults.ps1
 PASS: default-source-only-from-unrelated-cwd
 PASS: explicit-source-only
 PASS: explicit-missing-workspace-refused
-PASS: 3 dependency-default checks; evidence=C:\Users\johnn\AppData\Local\Temp\opencode\dependency-default-f9120aa5d6394de38f16433bbbfa32cc
-GATE-SUITE|Test-DqixDependenciesDefaults.ps1|ran|16493|0|0
+PASS: 3 dependency-default checks; evidence=C:\Users\johnn\AppData\Local\Temp\opencode\dependency-default-17eaa07a248c46c8ac4f3a8852e81406
+GATE-SUITE|Test-DqixDependenciesDefaults.ps1|ran|16381|0|0
 Running Test-DqixDiagnostics.ps1
-Diagnostics test passed. Log: diagnostics/diagnostic-ddfa71ef-5564-4c17-97c9-7157aab8db4d.json
-GATE-SUITE|Test-DqixDiagnostics.ps1|ran|3686|0|0
+Diagnostics test passed. Log: diagnostics/diagnostic-54a2533b-0ccf-4227-89a1-8fe4fa3b5e28.json
+GATE-SUITE|Test-DqixDiagnostics.ps1|ran|3736|0|0
 Running Test-DqixEquipmentInventoryJson.ps1
 Equipment inventory JSON test passed.
-GATE-SUITE|Test-DqixEquipmentInventoryJson.ps1|ran|3728|0|0
+GATE-SUITE|Test-DqixEquipmentInventoryJson.ps1|ran|2965|0|0
 Running Test-DqixEquipmentInventoryModel.ps1
 Equipment inventory model test passed.
-GATE-SUITE|Test-DqixEquipmentInventoryModel.ps1|ran|4005|0|0
+GATE-SUITE|Test-DqixEquipmentInventoryModel.ps1|ran|3684|0|0
 Running Test-DqixExplicitMeshProvider.ps1
 Explicit mesh provider test passed.
-GATE-SUITE|Test-DqixExplicitMeshProvider.ps1|ran|8020|0|0
+GATE-SUITE|Test-DqixExplicitMeshProvider.ps1|ran|6731|0|0
 Running Test-DqixLanguageEvidence.ps1
-9 language-evidence assertions passed. Artifacts: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_LANGUAGE_EVIDENCE\d84221301f8e49739544f97059eae62d
-GATE-SUITE|Test-DqixLanguageEvidence.ps1|ran|5395|0|0
+9 language-evidence assertions passed. Artifacts: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_LANGUAGE_EVIDENCE\015e371a48d34da7874ffeb2bad940f0
+GATE-SUITE|Test-DqixLanguageEvidence.ps1|ran|4085|0|0
 Running Test-DqixLibraryPipeline.ps1
 Running stage: fixture
 Resuming after verified stage: fixture
 WARNING: Preserved incomplete stage as C:\Users\johnn\Desktop\dqix 
-modding\.worktrees\a3-db-integrity\TEST_LIBRARY_PIPELINE\96f8ed9131964271b45d60bfe9a3cce2\interrupted.interrupted-63933
-3135541276699
+modding\.worktrees\a3-db-integrity\TEST_LIBRARY_PIPELINE\f2c710d8db7a4595bdf1ad77c79aea1a\interrupted.interrupted-63933
+3237943407411
 Running stage: interrupted
 Running stage: failed
-6 pipeline checkpoint assertions passed. Artifacts: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_LIBRARY_PIPELINE\96f8ed9131964271b45d60bfe9a3cce2
-GATE-SUITE|Test-DqixLibraryPipeline.ps1|ran|5438|0|0
+6 pipeline checkpoint assertions passed. Artifacts: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_LIBRARY_PIPELINE\f2c710d8db7a4595bdf1ad77c79aea1a
+GATE-SUITE|Test-DqixLibraryPipeline.ps1|ran|2647|0|0
 Running Test-DqixMonsterAnimationSweep.ps1
-PASS: 23 sweep checks. Output: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEXTURE_LIBRARY_V2.work\monster-animation-sweep-tests\run_3d53bc570d9a44828687fbac4adef23a
-GATE-SUITE|Test-DqixMonsterAnimationSweep.ps1|ran|13998|0|0
+PASS: 23 sweep checks. Output: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEXTURE_LIBRARY_V2.work\monster-animation-sweep-tests\run_ebbe8378c0324f8bb718df7d225a1dea
+GATE-SUITE|Test-DqixMonsterAnimationSweep.ps1|ran|14948|0|0
 Running Test-DqixMonsterNamingPilot.ps1
-39 monster naming pilot checks passed. Synthetic fixtures retained: C:\Users\johnn\AppData\Local\Temp\opencode\monster-pilot-synthetic-18acb8ecfb214d319db31eae612900a5
-GATE-SUITE|Test-DqixMonsterNamingPilot.ps1|ran|10546|0|0
+39 monster naming pilot checks passed. Synthetic fixtures retained: C:\Users\johnn\AppData\Local\Temp\opencode\monster-pilot-synthetic-a38309ca860940afab561415cb4f58b2
+GATE-SUITE|Test-DqixMonsterNamingPilot.ps1|ran|9032|0|0
 Running Test-DqixMonsterRelationshipProvider.ps1
 PASS: 42 checks
-GATE-SUITE|Test-DqixMonsterRelationshipProvider.ps1|ran|4227|0|0
+GATE-SUITE|Test-DqixMonsterRelationshipProvider.ps1|ran|6263|0|0
 Running Test-DqixObg.ps1
 SKIP Obg research corpus validation: proof CSV is not accessible at C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\regional-map-evidence\obg-source-layout-proof.csv. The synthetic OBG checks did run.
 
@@ -970,10 +987,10 @@ CorpusSourcesRead      : 0
 ResearchPreviewsEqual  : 0
 ResearchPixelsCompared : 0
 TotalAssertions        : 1220
-GATE-SUITE|Test-DqixObg.ps1|ran|9386|1|0
+GATE-SUITE|Test-DqixObg.ps1|ran|10348|1|0
 Running Test-DqixOverlayEvidence.ps1
 SKIP Overlay evidence: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\UNPACKED\y9.bin is not in this checkout. The real overlay and runtime-evidence cases did not run.
-GATE-SUITE|Test-DqixOverlayEvidence.ps1|skipped|2378|1|0
+GATE-SUITE|Test-DqixOverlayEvidence.ps1|skipped|2059|1|0
 Running Test-DqixPlayerAnimationCapture.ps1
 PASS: valid evidence accepted
 PASS: valid evidence hash format retained
@@ -981,64 +998,64 @@ PASS: reversed normalized range rejected
 PASS: matching capture result accepted
 PASS: GIF frame count mismatch rejected
 PASS: 5 player animation capture contract checks
-GATE-SUITE|Test-DqixPlayerAnimationCapture.ps1|ran|3888|0|0
+GATE-SUITE|Test-DqixPlayerAnimationCapture.ps1|ran|5426|0|0
 Running Test-DqixPlayerCompatibilityReport.ps1
 DqixPlayerCompatibilityReport tests passed.
-GATE-SUITE|Test-DqixPlayerCompatibilityReport.ps1|ran|2604|0|0
+GATE-SUITE|Test-DqixPlayerCompatibilityReport.ps1|ran|2876|0|0
 Running Test-DqixPlayerModelContextResolver.ps1
 Player model context resolver test passed.
-GATE-SUITE|Test-DqixPlayerModelContextResolver.ps1|ran|2978|0|0
+GATE-SUITE|Test-DqixPlayerModelContextResolver.ps1|ran|3487|0|0
 Running Test-DqixPlayerPreviewComposition.ps1
 Player preview composition test passed.
-GATE-SUITE|Test-DqixPlayerPreviewComposition.ps1|ran|3463|0|0
+GATE-SUITE|Test-DqixPlayerPreviewComposition.ps1|ran|2808|0|0
 Running Test-DqixPlayerPreviewIntegratedContract.ps1
 PASS: 15 integrated Player Preview contract checks
-GATE-SUITE|Test-DqixPlayerPreviewIntegratedContract.ps1|ran|8841|0|0
+GATE-SUITE|Test-DqixPlayerPreviewIntegratedContract.ps1|ran|8156|0|0
 Running Test-DqixPlayerPreviewRealSample.ps1
 compile ok
 SKIP the real player-model sample bundle is not in this checkout (C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\DQIX_DATA\evidence\player-model-samples-full-v2\manifest.json). It is built from the ROM and is not committed, so the real Rusty Sword render cases did not run.
-GATE-SUITE|Test-DqixPlayerPreviewRealSample.ps1|skipped|4732|1|0
+GATE-SUITE|Test-DqixPlayerPreviewRealSample.ps1|skipped|2590|1|0
 Running Test-DqixPlayerPreviewRenderAdapter.ps1
 Player preview render adapter test passed.
-GATE-SUITE|Test-DqixPlayerPreviewRenderAdapter.ps1|ran|6243|0|0
+GATE-SUITE|Test-DqixPlayerPreviewRenderAdapter.ps1|ran|6307|0|0
 Running Test-DqixPlayerPreviewRenderService.ps1
 True
 Player preview render service test passed.
-GATE-SUITE|Test-DqixPlayerPreviewRenderService.ps1|ran|7406|0|0
+GATE-SUITE|Test-DqixPlayerPreviewRenderService.ps1|ran|5669|0|0
 Running Test-DqixPlayerPreviewSamplesWorkspace.ps1
 PASS: player preview sample workspace fail-closed checks
-GATE-SUITE|Test-DqixPlayerPreviewSamplesWorkspace.ps1|ran|4020|0|0
+GATE-SUITE|Test-DqixPlayerPreviewSamplesWorkspace.ps1|ran|3184|0|0
 Running Test-DqixPlayerPreviewSession.ps1
 Player preview session test passed.
-GATE-SUITE|Test-DqixPlayerPreviewSession.ps1|ran|3583|0|0
+GATE-SUITE|Test-DqixPlayerPreviewSession.ps1|ran|2959|0|0
 Running Test-DqixPlayerPreviewUiContract.ps1
 PASS: 19 Player Preview UI contract checks
-GATE-SUITE|Test-DqixPlayerPreviewUiContract.ps1|ran|5209|0|0
+GATE-SUITE|Test-DqixPlayerPreviewUiContract.ps1|ran|4438|0|0
 Running Test-DqixPlayerPreviewWorkspaceInventory.ps1
 compile ok
 SKIP the equipment inventory index is not in this checkout (C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\DQIX_DATA\evidence\index\equipment-inventory-index.json). It is built from the ROM and is not committed, so the inventory panel cases did not run.
-GATE-SUITE|Test-DqixPlayerPreviewWorkspaceInventory.ps1|skipped|3419|1|0
+GATE-SUITE|Test-DqixPlayerPreviewWorkspaceInventory.ps1|skipped|2856|1|0
 Running Test-DqixPreparationCache.ps1
 PASS: 29 checks
-GATE-SUITE|Test-DqixPreparationCache.ps1|ran|4943|0|0
+GATE-SUITE|Test-DqixPreparationCache.ps1|ran|5677|0|0
 Running Test-DqixRelocationSimulation.ps1
 PASS: 26 checks
-GATE-SUITE|Test-DqixRelocationSimulation.ps1|ran|13433|0|0
+GATE-SUITE|Test-DqixRelocationSimulation.ps1|ran|13552|0|0
 Running Test-DqixRepairRestorePathLength.ps1
-PASS: restore boundary 216/253/261; byte-exact original, retained backup, no temporary residue. Evidence: C:\Users\johnn\AppData\Local\Temp\opencode\restore-boundary-7e10cc6a
-GATE-SUITE|Test-DqixRepairRestorePathLength.ps1|ran|7008|0|0
+PASS: restore boundary 216/253/261; byte-exact original, retained backup, no temporary residue. Evidence: C:\Users\johnn\AppData\Local\Temp\opencode\restore-boundary-ef1abda9
+GATE-SUITE|Test-DqixRepairRestorePathLength.ps1|ran|3770|0|0
 Running Test-DqixResearchStore.ps1
-PASS: 136 research schema/import checks. Evidence: C:\Users\johnn\AppData\Local\Temp\opencode\research-store-4a6bad462283
-GATE-SUITE|Test-DqixResearchStore.ps1|ran|11899|0|0
+PASS: 136 research schema/import checks. Evidence: C:\Users\johnn\AppData\Local\Temp\opencode\research-store-c1954d3fc1bb
+GATE-SUITE|Test-DqixResearchStore.ps1|ran|8475|0|0
 Running Test-DqixResearchWindow.ps1
 PASS: research host actual New / dirty-editor Cancel / Discard close releases lease
-GATE-SUITE|Test-DqixResearchWindow.ps1|ran|11537|0|0
+GATE-SUITE|Test-DqixResearchWindow.ps1|ran|11168|0|0
 Running Test-DqixResearchWorkflow.ps1
 PASS: 18 research workflow checks
-GATE-SUITE|Test-DqixResearchWorkflow.ps1|ran|6638|0|0
+GATE-SUITE|Test-DqixResearchWorkflow.ps1|ran|7015|0|0
 Running Test-DqixSkeletonAttachmentPromotion.ps1
 PASS: skeleton attachment promotion is fail-closed.
-GATE-SUITE|Test-DqixSkeletonAttachmentPromotion.ps1|ran|1991|0|0
+GATE-SUITE|Test-DqixSkeletonAttachmentPromotion.ps1|ran|2131|0|0
 Running Test-DqixRawNitroNames.ps1
 {
     "Assertions":  29,
@@ -1047,30 +1064,30 @@ Running Test-DqixRawNitroNames.ps1
     "Textures":  0,
     "Palettes":  0,
     "DefaultStrictPreserved":  true,
-    "EvidenceDirectory":  "C:\\Users\\johnn\\Desktop\\dqix modding\\.worktrees\\a3-db-integrity\\TEXTURE_LIBRARY_V2.work\\raw-nitro-name-tests-cae46536450b446297a447331455ac46"
+    "EvidenceDirectory":  "C:\\Users\\johnn\\Desktop\\dqix modding\\.worktrees\\a3-db-integrity\\TEXTURE_LIBRARY_V2.work\\raw-nitro-name-tests-8ed8ef4805554f43b69aff142de945ca"
 }
-GATE-SUITE|Test-DqixRawNitroNames.ps1|ran|11191|0|0
+GATE-SUITE|Test-DqixRawNitroNames.ps1|ran|14879|0|0
 Running Test-DqixTextureCoverage.ps1
 SKIP Texture coverage: fixture missing: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEXTURE_EFFECTS\assets\a000005\files\ev999993200.nsbmd. Prepared build(s) present: . That model is absent from every local build, so this suite cannot run until the fixture is obtained. Rebuild TEXTURE_EFFECTS from another build with Export-DqixTextures.ps1 -InputPath <build>\UNPACKED\data\data\effect -FileFilter 'ev99*' -SkipConversions.
 SKIPPED: Test-DqixTextureCoverage.ps1 (missing ev999993200.nsbmd in TEXTURE_EFFECTS).
-GATE-SUITE|Test-DqixTextureCoverage.ps1|skipped|10072|2|0
+GATE-SUITE|Test-DqixTextureCoverage.ps1|skipped|16541|2|0
 Running Test-DqixTextureEvidence.ps1
 SKIP Texture evidence: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\UNPACKED\data\data\ani\arrow0.spr is not in this checkout. The native SPR and wide-SPR cases did not run.
-GATE-SUITE|Test-DqixTextureEvidence.ps1|skipped|1584|1|0
+GATE-SUITE|Test-DqixTextureEvidence.ps1|skipped|2668|1|0
 Running Test-DqixTransactionPathBudget.ps1
 PASS: Supported target lengths write and retain their data
 PASS: An over-budget target is refused with one actionable reason
 PASS: The refusal states that no transaction was started
 PASS: The refusal happens at or before the previously unguarded boundary
 PASS: No write left a transient stage or previous artifact behind
-PASS: 5 durable path-budget checks. Evidence: C:\Users\johnn\AppData\Local\Temp\opencode\pb-f41b42
-GATE-SUITE|Test-DqixTransactionPathBudget.ps1|ran|9686|0|0
+PASS: 5 durable path-budget checks. Evidence: C:\Users\johnn\AppData\Local\Temp\opencode\pb-fd750a
+GATE-SUITE|Test-DqixTransactionPathBudget.ps1|ran|10442|0|0
 Running Test-DqixVerifiedLeaf.ps1
-70 verified-leaf assertions passed. Evidence: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEXTURE_LIBRARY_V2.work\verified-leaf-tests-04ec8f858a1342b69d36b4f7a64874d3
-GATE-SUITE|Test-DqixVerifiedLeaf.ps1|ran|13509|0|0
+70 verified-leaf assertions passed. Evidence: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEXTURE_LIBRARY_V2.work\verified-leaf-tests-fd66bbbf79944e34b635fd27f6ea2136
+GATE-SUITE|Test-DqixVerifiedLeaf.ps1|ran|11456|0|0
 Running Test-DqixWorkbenchIntegration.ps1
 PASS: 10 checks
-GATE-SUITE|Test-DqixWorkbenchIntegration.ps1|ran|15818|0|0
+GATE-SUITE|Test-DqixWorkbenchIntegration.ps1|ran|17983|0|0
 Running Test-DqixNarc.ps1
 PASS: a valid NARC reads without a refusal
 PASS: a valid NARC reports both members, never a short list
@@ -1088,10 +1105,10 @@ PASS: a nested NARC reads at both levels
 PASS: the nested member keeps its own count and length
 PASS: ancestry joins the container and the member
 PASS: 15 NARC contract checks (members, ancestry, byte-exact export, refusals).
-GATE-SUITE|Test-DqixNarc.ps1|ran|4704|0|0
+GATE-SUITE|Test-DqixNarc.ps1|ran|3877|0|0
 Running Test-DqixTextureExportIdentity.ps1
-32 identity export assertions passed. Artifacts: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_IDENTITY\run-0797aaf00b1d4c04b5ef050610efd294
-GATE-SUITE|Test-DqixTextureExportIdentity.ps1|ran|8874|0|0
+32 identity export assertions passed. Artifacts: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_IDENTITY\run-a8940249f58f46cd84cd3c380f748e38
+GATE-SUITE|Test-DqixTextureExportIdentity.ps1|ran|9278|0|0
 Running Test-DqixOwnerBundle.ps1
 Bundle: 9 files listed, 9 verified, 0.0 MB.
 ROM SHA256: summary=ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB receipt=ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB agree=True
@@ -1099,78 +1116,78 @@ Bundle: 9 files listed, 9 verified, 0.0 MB.
 ROM SHA256: summary=ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB receipt=ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB agree=True
 Bundle: 9 files listed, 8 verified, 0.0 MB.
 ROM SHA256: summary=ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB receipt=ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB agree=True
-27 bundle intake assertions passed; synthetic fixtures under C:\Users\johnn\AppData\Local\Temp\dqix-bundle-638e156af7c74925b733bb3d0d1019d0.
-GATE-SUITE|Test-DqixOwnerBundle.ps1|ran|11405|0|0
+27 bundle intake assertions passed; synthetic fixtures under C:\Users\johnn\AppData\Local\Temp\dqix-bundle-f2cd50078bca448c9417bc72d70a16aa.
+GATE-SUITE|Test-DqixOwnerBundle.ps1|ran|13123|0|0
 Running Test-DqixOwnerBundleCollection.ps1
-28 bundle collection assertions passed; document block ran verbatim. Artifacts: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_BUNDLE_COLLECTION\run-2e1761ef27204d6eb885a37f510af742
-GATE-SUITE|Test-DqixOwnerBundleCollection.ps1|ran|13904|0|0
+28 bundle collection assertions passed; document block ran verbatim. Artifacts: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_BUNDLE_COLLECTION\run-d9bd5b0faa48438fab029b14a11ef67b
+GATE-SUITE|Test-DqixOwnerBundleCollection.ps1|ran|16349|0|0
 Running Test-DqixRomInventoryReconciliation.ps1
-13 inventory reconciliation assertions passed; synthetic fixtures under C:\Users\johnn\AppData\Local\Temp\dqix-reconcile-54729513b0fd42f0b0504fbc6aabf43e.
-GATE-SUITE|Test-DqixRomInventoryReconciliation.ps1|ran|5260|0|0
+13 inventory reconciliation assertions passed; synthetic fixtures under C:\Users\johnn\AppData\Local\Temp\dqix-reconcile-9709b1d853824d748c9963e7c9913d0a.
+GATE-SUITE|Test-DqixRomInventoryReconciliation.ps1|ran|6682|0|0
 Running Test-DqixArchiveMemberReconciliation.ps1
-12 member reconciliation assertions passed; synthetic fixtures under C:\Users\johnn\AppData\Local\Temp\dqix-members-dffd5fdde7564eb8b4a32378f9d01335.
-GATE-SUITE|Test-DqixArchiveMemberReconciliation.ps1|ran|8201|0|0
+12 member reconciliation assertions passed; synthetic fixtures under C:\Users\johnn\AppData\Local\Temp\dqix-members-4bb3156ded0d48f8accaf3df0e5eb433.
+GATE-SUITE|Test-DqixArchiveMemberReconciliation.ps1|ran|3911|0|0
 Running Test-DqixSoundInventoryEvidence.ps1
-19 sound inventory assertions passed; synthetic fixtures under C:\Users\johnn\AppData\Local\Temp\dqix-sound-42bf599c715047e58f89cb1d37c8f5a1.
-GATE-SUITE|Test-DqixSoundInventoryEvidence.ps1|ran|13772|0|0
+19 sound inventory assertions passed; synthetic fixtures under C:\Users\johnn\AppData\Local\Temp\dqix-sound-98d8783c31c04b0dafb4af1d995bc5ca.
+GATE-SUITE|Test-DqixSoundInventoryEvidence.ps1|ran|8587|0|0
 Running Test-DqixModelInventoryEvidence.ps1
-17 model inventory assertions passed; synthetic fixtures under C:\Users\johnn\AppData\Local\Temp\dqix-models-b897d992a17f48bab77f43bfdc8eb2d7.
-GATE-SUITE|Test-DqixModelInventoryEvidence.ps1|ran|5669|0|0
+17 model inventory assertions passed; synthetic fixtures under C:\Users\johnn\AppData\Local\Temp\dqix-models-064d19b995644cbf8e473a89922e38cd.
+GATE-SUITE|Test-DqixModelInventoryEvidence.ps1|ran|5298|0|0
 Running Test-DqixAreaResourceInventory.ps1
-18 area inventory assertions passed; synthetic fixtures under C:\Users\johnn\AppData\Local\Temp\dqix-areas-31c9eb06430e478ab161eb276bbd8143.
-GATE-SUITE|Test-DqixAreaResourceInventory.ps1|ran|4910|0|0
+18 area inventory assertions passed; synthetic fixtures under C:\Users\johnn\AppData\Local\Temp\dqix-areas-31e14e2a888a44f0a6d17fc06eae1dbf.
+GATE-SUITE|Test-DqixAreaResourceInventory.ps1|ran|7152|0|0
 Running Test-DqixGraphicsFidelityInventory.ps1
-23 graphics inventory assertions passed; synthetic fixtures under C:\Users\johnn\AppData\Local\Temp\dqix-graphics-faa7c417731841b4a401f2662d03624b.
-GATE-SUITE|Test-DqixGraphicsFidelityInventory.ps1|ran|6696|0|0
+23 graphics inventory assertions passed; synthetic fixtures under C:\Users\johnn\AppData\Local\Temp\dqix-graphics-c0878f0abb494c90a1e230d5da7652a9.
+GATE-SUITE|Test-DqixGraphicsFidelityInventory.ps1|ran|5578|0|0
 Running Test-DqixExtensionBreakdown.ps1
-21 extension breakdown assertions passed; synthetic fixtures under C:\Users\johnn\AppData\Local\Temp\dqix-ext-e9d47c764c61463bb0769049da6da517.
-GATE-SUITE|Test-DqixExtensionBreakdown.ps1|ran|7348|0|0
+21 extension breakdown assertions passed; synthetic fixtures under C:\Users\johnn\AppData\Local\Temp\dqix-ext-6e38b119c45845f79dfc2f6afb3b1166.
+GATE-SUITE|Test-DqixExtensionBreakdown.ps1|ran|5008|0|0
 Running Test-DqixUnknownQueue.ps1
-20 unknown queue assertions passed; synthetic receipts under C:\Users\johnn\AppData\Local\Temp\dqix-queue-a35d868fcba74b37b6eb87b331e16192.
-GATE-SUITE|Test-DqixUnknownQueue.ps1|ran|4748|0|0
+20 unknown queue assertions passed; synthetic receipts under C:\Users\johnn\AppData\Local\Temp\dqix-queue-9ab1f48d31a0493ea264ed4a5c4b679a.
+GATE-SUITE|Test-DqixUnknownQueue.ps1|ran|2985|0|0
 Running Test-DqixValidationProcess.ps1
-PASS: 8 validation process/stream checks. Synthetic fixtures retained: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-process-tests-924b5c36433340178cf9d843076ffef1
-GATE-SUITE|Test-DqixValidationProcess.ps1|ran|9698|0|0
+PASS: 8 validation process/stream checks. Synthetic fixtures retained: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-process-tests-9e639bcb86db4c7780be2e5e23c8d878
+GATE-SUITE|Test-DqixValidationProcess.ps1|ran|9639|0|0
 Running Test-DqixFileOwnership.ps1
 Owners: A1=140 A2=55 A3=92 A4=1
 PASS: 312 ownership checks; 288 production files, one owner each; 6 paired sources with one owner per pair
-GATE-SUITE|Test-DqixFileOwnership.ps1|ran|4611|0|0
+GATE-SUITE|Test-DqixFileOwnership.ps1|ran|3015|0|0
 Running Test-DqixBuildIdentity.ps1
 PASS: 4 build identity checks; an unrecorded folder and a foreign stage key are both refused by name, and an accounted folder is accepted
-GATE-SUITE|Test-DqixBuildIdentity.ps1|ran|3391|0|0
+GATE-SUITE|Test-DqixBuildIdentity.ps1|ran|4124|0|0
 Running Test-DqixRowOwnership.ps1
 PASS: 8 row ownership checks; the row handler leaves hit mode before it reads the opened package's member list, both getters refuse, and the page names a hit as another package's member
-GATE-SUITE|Test-DqixRowOwnership.ps1|ran|2134|0|0
+GATE-SUITE|Test-DqixRowOwnership.ps1|ran|1715|0|0
 Running Test-DqixPreviewExportGuards.ps1
 compile ok
-PASS: 8 PNG/GIF protected-path checks. Synthetic fixtures retained: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-preview-guards-7afbd792fae74939b22d9c68dc70b2b1
-GATE-SUITE|Test-DqixPreviewExportGuards.ps1|ran|5932|0|0
+PASS: 8 PNG/GIF protected-path checks. Synthetic fixtures retained: C:\Users\johnn\AppData\Local\Temp\opencode\dqix-preview-guards-ddab74089a1b4641a37597080cd50659
+GATE-SUITE|Test-DqixPreviewExportGuards.ps1|ran|3304|0|0
 Running Test-DqixPreviewExport.ps1
 compile ok
 PASS: DqixPreviewExport smoke test (4x4)
-GATE-SUITE|Test-DqixPreviewExport.ps1|ran|3744|0|0
+GATE-SUITE|Test-DqixPreviewExport.ps1|ran|3628|0|0
 Running Test-DqixAnimatedExport.ps1
 compile ok
 PASS: DqixAnimatedExport smoke test (3 frames, 3 decoded)
-GATE-SUITE|Test-DqixAnimatedExport.ps1|ran|4121|0|0
+GATE-SUITE|Test-DqixAnimatedExport.ps1|ran|3647|0|0
 Running Test-DqixViewerStartup.ps1
-59 startup assertions passed: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_STARTUP\run_c97f8af7ce6e4b069feb5201b5d09713
-GATE-SUITE|Test-DqixViewerStartup.ps1|ran|7560|0|0
+59 startup assertions passed: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_STARTUP\run_909f19ac4e6645dc9c863410124d40bd
+GATE-SUITE|Test-DqixViewerStartup.ps1|ran|9056|0|0
 Running Test-DqixProtectedInputs.ps1
 
 Status Assertions ReportRelative                                                                          ReportSHA256 
 ------ ---------- --------------                                                                          ------------ 
-passed         13 TEST_SYMBOLS\protected-input-paths-e50d614c51fc4730bf78ed07834afff3\report.private.json 82762150CC...
-GATE-SUITE|Test-DqixProtectedInputs.ps1|ran|5563|0|0
+passed         13 TEST_SYMBOLS\protected-input-paths-eef4fe3edca5497590ab07800a1e1427\report.private.json 82762150CC...
+GATE-SUITE|Test-DqixProtectedInputs.ps1|ran|2862|0|0
 Running Test-DqixPreviewTiming.ps1
 93 preview-timing assertions passed.
-GATE-SUITE|Test-DqixPreviewTiming.ps1|ran|3823|0|0
+GATE-SUITE|Test-DqixPreviewTiming.ps1|ran|5729|0|0
 Running Test-DqixModelGeometryPreview.ps1
-PASS: 44 checks. Output: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEXTURE_LIBRARY_V2.work\model-geometry-preview\run_f503e466f9da4a369221e66b2500be4b
-GATE-SUITE|Test-DqixModelGeometryPreview.ps1|ran|9926|0|0
+PASS: 44 checks. Output: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEXTURE_LIBRARY_V2.work\model-geometry-preview\run_b0a60fab1dd049089fe67af8d59e884c
+GATE-SUITE|Test-DqixModelGeometryPreview.ps1|ran|9693|0|0
 Running Test-DqixValidationSnapshot.ps1
-PASS: 10 snapshot checks. Output: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEXTURE_LIBRARY_V2.work\validation-snapshot-tests\run_17b24ace81e343829534150350b9271b
-GATE-SUITE|Test-DqixValidationSnapshot.ps1|ran|9204|0|0
+PASS: 10 snapshot checks. Output: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEXTURE_LIBRARY_V2.work\validation-snapshot-tests\run_7cf452de51ce47a19b49390704bd257f
+GATE-SUITE|Test-DqixValidationSnapshot.ps1|ran|8833|0|0
 Running Test-DqixTextureRoundTrip.ps1
 
 
@@ -1179,8 +1196,8 @@ Assertions : 105
 Proofs     : 24
 Negatives  : 11
 Report     : C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEST_TEXTURE_ROUNDTRIP\roundtrip-tests\run-
-             efb3292695164bcc97df9f25d61738c9\report.json
-GATE-SUITE|Test-DqixTextureRoundTrip.ps1|ran|13627|0|0
+             d8513fbb5a214e2d914823eec4451bda\report.json
+GATE-SUITE|Test-DqixTextureRoundTrip.ps1|ran|10257|0|0
 Running Test-DqixAreaScenes.ps1
 PASS: Area helpers compile and expose format version
 PASS: Truncated scene header rejects
@@ -1194,7 +1211,7 @@ PASS: Reserved script parameter tag rejects
 PASS: Out-of-range scene string rejects
 PASS: Unterminated scene string rejects
 PASS: 11 area scene checks
-GATE-SUITE|Test-DqixAreaScenes.ps1|ran|4777|0|0
+GATE-SUITE|Test-DqixAreaScenes.ps1|ran|5656|0|0
 Running Test-DqixResourcePackages.ps1
 PASS: Checkpoint binding includes both source stages
 PASS: Relative package receipts and sources verify
@@ -1213,21 +1230,21 @@ PASS: Self-consistent regenerated package cannot replace original extraction ide
 PASS: Unreceipted package file refused
 PASS: Verification observes cancellation
 PASS: Resource binding survives relocation without rewriting hashes
-PASS: 17 resource binding checks. Evidence: C:\Users\johnn\AppData\Local\Temp\opencode\rp-1bed6f5e-moved
-GATE-SUITE|Test-DqixResourcePackages.ps1|ran|11346|0|0
+PASS: 17 resource binding checks. Evidence: C:\Users\johnn\AppData\Local\Temp\opencode\rp-d515a49c-moved
+GATE-SUITE|Test-DqixResourcePackages.ps1|ran|8351|0|0
 Running Test-DqixUniversalInventory.ps1
 PASS: 1016 universal inventory checks. Synthetic entries: 34; members: 16; unknown non-gap: 10; gaps: 1; inventory sha256: BCBA1407949696896C87C9B36FB048F55BD80E90EACC11829285107D896F969F.
-GATE-SUITE|Test-DqixUniversalInventory.ps1|ran|16808|0|0
+GATE-SUITE|Test-DqixUniversalInventory.ps1|ran|11627|0|0
 Running tests/audio/Test-DqixSoundEffectAudit.ps1
 PASS: 13 sound-effect binding checks, no ROM
-GATE-SUITE|tests/audio/Test-DqixSoundEffectAudit.ps1|ran|7101|0|0
+GATE-SUITE|tests/audio/Test-DqixSoundEffectAudit.ps1|ran|6538|0|0
 Running Test-DqixTestRegistry.ps1
-PASS: 3152 test registry checks (277 scripts, 13 drivers, 144 gate suites, 5 unverified).
-GATE-SUITE|Test-DqixTestRegistry.ps1|ran|5672|0|0
+PASS: 3167 test registry checks (278 scripts, 13 drivers, 145 gate suites, 5 unverified).
+GATE-SUITE|Test-DqixTestRegistry.ps1|ran|5500|0|0
 SKIPS: 14 skip report(s) from 12 suite(s). A skip is not a verified case:
   Test-DqixPreviewBackground.ps1: SKIP Preview background font export: font mask bank in C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\UNPACKED\data\data\pack_lv5 is not in this checkout. The four font-mask export cases did not run.
   Test-DqixSymbolNativeAudit.ps1: SKIP this machine has no ROM at C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\Dragon Quest IX - Sentinels of the Starry Skies (USA) (En,Fr,Es).nds. The native certificate cases mutate a copy of the real ROM, so the three tamper refusals did not run. The six synthetic branch, literal and refusal checks above did run, and no file was copied.
-  Test-DqixOptionalFonts.ps1: 21 optional-font assertions passed; 2 skipped because private FONT_MASK_LIBRARY is absent from this bundle: C:\Users\johnn\AppData\Local\Temp\opencode\fs-14fc5b
+  Test-DqixOptionalFonts.ps1: 21 optional-font assertions passed; 2 skipped because private FONT_MASK_LIBRARY is absent from this bundle: C:\Users\johnn\AppData\Local\Temp\opencode\fs-a5d303
   Test-DqixFontSealedExport.ps1: SKIP this checkout has no ROM-prepared font data (C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\FONT_MASK_LIBRARY; C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\UNPACKED\data\data\pack_lv5\fi_s7.bin). The package and the banks it reads are built from the ROM and are not committed, so the pin, the entry counts, the three-bank export and the wrong-pin refusal did not run.
   Test-DqixMapGeometryContract.ps1: SKIP: map geometry export: a rom-free test has no prepared map assets; proved by -FamilyProbe map on 2026-12-10 (B01M05, B01M06, B01M07)
   Test-DqixMapGeometryContract.ps1: SKIP: map scene export: the glTF scene needs the converter and real map assets; proved by tests/v1-01/Test-DqixMapSceneExport.ps1
@@ -1239,12 +1256,12 @@ SKIPS: 14 skip report(s) from 12 suite(s). A skip is not a verified case:
   Test-DqixTextureCoverage.ps1: SKIP Texture coverage: fixture missing: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\TEXTURE_EFFECTS\assets\a000005\files\ev999993200.nsbmd. Prepared build(s) present: . That model is absent from every local build, so this suite cannot run until the fixture is obtained. Rebuild TEXTURE_EFFECTS from another build with Export-DqixTextures.ps1 -InputPath <build>\UNPACKED\data\data\effect -FileFilter 'ev99*' -SkipConversions.
   Test-DqixTextureCoverage.ps1: SKIPPED: Test-DqixTextureCoverage.ps1 (missing ev999993200.nsbmd in TEXTURE_EFFECTS).
   Test-DqixTextureEvidence.ps1: SKIP Texture evidence: C:\Users\johnn\Desktop\dqix modding\.worktrees\a3-db-integrity\UNPACKED\data\data\ani\arrow0.spr is not in this checkout. The native SPR and wide-SPR cases did not run.
-PASS: all 144 ROM-free readiness suites with 14 skip report(s). Local-ROM clean-room validation remains a separate mandatory binary release gate.
-GATE-METRIC|setup|365
-GATE-METRIC|process_wait|2223325
-GATE-METRIC|output_scan|4586
-GATE-METRIC|suite_run|2230276
-GATE-METRIC|summary|30
-GATE-METRIC|total|605587
-GATE-END|2026-12-19T14:47:49.7403088-07:00|605587|JAY
+PASS: all 145 ROM-free readiness suites with 14 skip report(s). Local-ROM clean-room validation remains a separate mandatory binary release gate.
+GATE-METRIC|setup|188
+GATE-METRIC|process_wait|1886840
+GATE-METRIC|output_scan|2772
+GATE-METRIC|suite_run|1894136
+GATE-METRIC|summary|26
+GATE-METRIC|total|499644
+GATE-END|2026-12-19T17:38:23.4173008-07:00|499644|JAY
 GATE_EXIT=0

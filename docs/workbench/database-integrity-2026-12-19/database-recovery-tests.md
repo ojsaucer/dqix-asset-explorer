@@ -2,9 +2,10 @@
 
 ## Scope and base
 
-- Base commit: `ae68e88419366ae45f12beba0aedfd0b84049fa0` (`release/v1.0-integration` local, `origin`, and `gitlab-dqix` at fetch time).
+- Original base commit: `ae68e88419366ae45f12beba0aedfd0b84049fa0` (`release/v1.0-integration` local, `origin`, and `gitlab-dqix` at first fetch).
+- Rebase base: `fe7589dc053b8e5af7705a96be97c463a84ae4` (`release/v1.0-integration`, both remotes), which contains Master's `03359b9` merge of `work/repro-defect-fixes`. The branch was rebased onto it; Master's area manifest and generation-log changes stay as canonical wrote them. This branch carries only the D1/D2 source fixes, tests, and evidence.
 - Work branch: `work/a3-database-integrity` in worktree `.worktrees/a3-db-integrity`.
-- First evidence commit: `4dd1a85` (tests and report only). Follow-up commit adds the approved fixes for D1 and D2 plus regression checks.
+- Rebased commits: `a3a72ce` (tests and report only) and `c4294d2` (approved fixes for D1 and D2 plus regression checks).
 - Build: `dotnet build src/DqixDesktop/DqixDesktop.csproj -c Release -r win-x64` and `-c Release` (non-RID) completed with 0 errors and 12 warnings each (`logs/build-win-x64.log`, `logs/build-nonrid.log`).
 - No ROM, no full ROM preparation, and no write to the real prepared workspace `C:\Users\johnn\Desktop\v1-acceptance\ws-a2` were used. The real workspace was only read and copied to scratch via the schema-versioning suite.
 - All logs are in `docs/workbench/database-integrity-2026-12-19/logs/`.
@@ -52,8 +53,8 @@
 | `tests/v1-01/Test-DqixPreparationLock.ps1` | PASS, exit 0 | 9 / 9 | `Test-DqixPreparationLock.log` |
 | `tests/Test-DqixStageTransaction.ps1` (temp junction to ws-a2, removed) | PASS, exit 0 | 18 assertions / 18 (120 inputs) | `Test-DqixStageTransaction.log` |
 | `tests/v1-01/Test-DqixDatabaseRecovery.ps1` (new, after fixes) | PASS, exit 0 | 87 / 87 | `Test-DqixDatabaseRecovery.log` |
-| `Test-DqixPublicReadiness.ps1` (ROM-free gate) | PASS, exit 0 | 144 / 144 suites: 135 ran, 9 skipped with exit 0; 12 suites report 14 skipped checks; 0 failures; 605587 ms | `Test-DqixPublicReadiness.log` |
-| `Test-DqixTestRegistry.ps1` (after new entry + suite) | PASS, exit 0 | 3152 / 3152 (277 scripts, 144 gate suites) | `Test-DqixTestRegistry.log` |
+| `Test-DqixPublicReadiness.ps1` (ROM-free gate at rebased `c4294d2`) | PASS, exit 0 | 145 / 145 suites: 136 ran, 9 skipped with exit 0; 12 suites report 14 skipped checks; 0 failures; 499644 ms | `Test-DqixPublicReadiness.log` |
+| `Test-DqixTestRegistry.ps1` (after new entry + suite, at rebased `c4294d2`) | PASS, exit 0 | 3167 / 3167 (278 scripts, 145 gate suites) | `Test-DqixTestRegistry.log` |
 
 ## Tests not run, failed runs, and retired suites
 

@@ -59,4 +59,4 @@ PASS: tampered ManifestName journal is refused with a reason
 PASS: tampered ManifestName leaves outside files untouched
 PASS: tampered ManifestName leaves scope state unchanged
 
-PASS: 60 database schema/versioning checks. Evidence: C:\Users\johnn\AppData\Local\Temp\dqix-db-versioning\7234bf8f
+PASS: 60 database schema/versioning checks. Evidence: C:\Users\johnn\AppData\Local\Temp\dqix-db-versioning\32b392a6
