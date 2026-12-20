@@ -182,10 +182,19 @@ $CheckpointPath = Get-DqixLocalPath $CheckpointPath
 Assert-DqixNoPendingRepair ([IO.Path]::GetDirectoryName($CheckpointPath))
 $selectedCheckpoint = Get-Content -LiteralPath $CheckpointPath -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($romHash -and (!$selectedCheckpoint.PSObject.Properties['RomSHA256'] -or $selectedCheckpoint.RomSHA256 -cne $romHash)) { throw 'Selected checkpoint does not belong to the supplied ROM.' }
+$checkpointBuild = Split-Path -Parent (Split-Path -Parent $CheckpointPath)
 $dataWorkspace = $PSScriptRoot
-if ($selectedCheckpoint.PSObject.Properties['DataWorkspace']) { $dataWorkspace = Get-DqixLocalPath $selectedCheckpoint.DataWorkspace }
+if ($selectedCheckpoint.PSObject.Properties['DataWorkspace'] -and $selectedCheckpoint.DataWorkspace) {
+    $recordedDataWorkspace = [string]$selectedCheckpoint.DataWorkspace
+    if (![IO.Path]::IsPathRooted($recordedDataWorkspace)) { $recordedDataWorkspace = Join-Path $checkpointBuild $recordedDataWorkspace }
+    $dataWorkspace = Get-DqixLocalPath $recordedDataWorkspace
+}
 Assert-DqixNoPendingRepair $dataWorkspace
-if ($selectedCheckpoint.PSObject.Properties['ManifestDirectory']) { Assert-DqixNoPendingRepair $selectedCheckpoint.ManifestDirectory }
+if ($selectedCheckpoint.PSObject.Properties['ManifestDirectory'] -and $selectedCheckpoint.ManifestDirectory) {
+    $recordedManifestDirectory = [string]$selectedCheckpoint.ManifestDirectory
+    if (![IO.Path]::IsPathRooted($recordedManifestDirectory)) { $recordedManifestDirectory = Join-Path $checkpointBuild $recordedManifestDirectory }
+    Assert-DqixNoPendingRepair $recordedManifestDirectory
+}
 if(!$SavedSelectionDirectory){$SavedSelectionDirectory=Join-Path $dataWorkspace 'VIEWER_USER_DATA\selections'}
 if(!$CacheDirectory){$CacheDirectory=Join-Path $dataWorkspace 'VIEWER_USER_DATA\startup-cache'}
 Add-Type -AssemblyName System.Windows.Forms

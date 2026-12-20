@@ -20,9 +20,12 @@ try {
     $checkpointHash=(Get-FileHash -LiteralPath $checkpointFile -Algorithm SHA256).Hash
     $checkpoint=Get-Content -LiteralPath $checkpointFile -Raw -Encoding UTF8|ConvertFrom-Json
     if((Get-FileHash -LiteralPath $checkpointFile -Algorithm SHA256).Hash -cne $checkpointHash){throw 'Checkpoint changed while reading.'}
-    if ($checkpoint.PSObject.Properties['DataWorkspace']) {
-        if ($DataWorkspace -and [IO.Path]::GetFullPath($DataWorkspace) -ine [IO.Path]::GetFullPath($checkpoint.DataWorkspace)) { throw 'DataWorkspace differs from selected checkpoint.' }
-        $DataWorkspace = $checkpoint.DataWorkspace
+    $checkpointBuild = Split-Path -Parent (Split-Path -Parent $checkpointFile)
+    if ($checkpoint.PSObject.Properties['DataWorkspace'] -and $checkpoint.DataWorkspace) {
+        $recordedDataWorkspace = [string]$checkpoint.DataWorkspace
+        if (![IO.Path]::IsPathRooted($recordedDataWorkspace)) { $recordedDataWorkspace = Join-Path $checkpointBuild $recordedDataWorkspace }
+        if ($DataWorkspace -and [IO.Path]::GetFullPath($DataWorkspace) -ine [IO.Path]::GetFullPath($recordedDataWorkspace)) { throw 'DataWorkspace differs from selected checkpoint.' }
+        $DataWorkspace = $recordedDataWorkspace
     }
     if (!$DataWorkspace) { $DataWorkspace = $PSScriptRoot }
     . "$PSScriptRoot\DqixFileSafety.ps1"
@@ -35,9 +38,13 @@ try {
     if (!$database.Usable) { throw $database.Reason }
     if($checkpoint.SchemaVersion -ne 1 -or $checkpoint.Status -ne 'validated' -or !$checkpoint.ArtifactValidated -or $checkpoint.PublicationPerformed){throw 'Viewer checkpoint is not a validated private cohort.'}
     if(!$ManifestDirectory){$ManifestDirectory=$checkpoint.ManifestDirectory}
+    if(![IO.Path]::IsPathRooted($ManifestDirectory)){ $ManifestDirectory = Join-Path $checkpointBuild $ManifestDirectory }
+    $recordedManifestDirectory = [string]$checkpoint.ManifestDirectory
+    if(!$recordedManifestDirectory){ throw 'Checkpoint names no manifest directory.' }
+    if(![IO.Path]::IsPathRooted($recordedManifestDirectory)){ $recordedManifestDirectory = Join-Path $checkpointBuild $recordedManifestDirectory }
     $manifests=(Resolve-Path -LiteralPath $ManifestDirectory).Path.TrimEnd('\')
     Assert-DqixNoPendingRepair $manifests
-    if($manifests -ine [IO.Path]::GetFullPath($checkpoint.ManifestDirectory).TrimEnd('\')){throw 'ManifestDirectory differs from selected checkpoint.'}
+    if($manifests -ine [IO.Path]::GetFullPath($recordedManifestDirectory).TrimEnd('\')){throw 'ManifestDirectory differs from selected checkpoint.'}
     $helpers=@('DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs','DqixExportRules.cs','DqixTextureViewer.cs','DqixNitroCell.cs','DqixNitroCellView.cs','DqixBrowserAdapter.cs','DqixAssetCapability.cs','DqixAssetCapabilityAdapter.cs','DqixPreviewTiming.cs','DqixSavedSelections.cs','DqixViewerStartup.cs',
         'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixAreaModelManifest.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPlayerAnimationSampler.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixFonts.cs','DqixSymbols.cs','DqixPaletteContexts.cs','DqixAssetLinks.cs','DqixDiagnostics.cs','DqixPortableProject.cs','DqixDecompReference.cs','DqixResearchStore.cs','DqixMonsterRelationshipProvider.cs','DqixBrowserShellModel.cs','DqixPreparationCache.cs','DqixDatabaseSchema.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixResearchWindow.cs',
         'DqixEquipmentInventoryModel.cs','DqixEquipmentInventoryJson.cs','DqixPlayerPreviewSession.cs','DqixPlayerCompatibilityReport.cs','DqixPlayerAnimationCapture.cs','DqixPlayerPreviewBrowser.cs','DqixPlayerPreviewRenderAdapter.cs','DqixPlayerPreviewMeshProvider.cs','DqixIndexedPlayerMeshProvider.cs','DqixPlayerModelContextResolver.cs','DqixExplicitMeshProvider.cs','DqixExplicitMeshManifest.cs','DqixAudioBrowser.cs', 'DqixAllFilesBrowser.cs','DqixResourceAccess.cs','DqixGameplayData.cs','DqixWork.cs','DqixArchiveExtraction.cs','DqixPlayerPreview.cs','DqixPlayerAssemblyEvidence.cs','DqixAssetCoverage.cs','DqixAudioInventory.cs','DqixMovieTools.cs','DqixMovieResource.cs','DqixMobiclip.cs')
