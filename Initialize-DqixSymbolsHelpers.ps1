@@ -76,14 +76,16 @@ if(!$loadedFromCache){
     $oldTemp=$env:TEMP;$oldTmp=$env:TMP
     try{
         $env:TEMP=$compiler;$env:TMP=$compiler
-        # DqixFileSafety loads DqixPreparationFiles.cs before this script runs in the font exporter;
-        # compiling it a second time in the same session makes Add-Type reject the duplicate type.
-        $compilePaths=@($helperPaths)
-        if('DqixPreparationFiles' -as [type]){$compilePaths=@($helperPaths|Where-Object{[IO.Path]::GetFileName($_) -ine 'DqixPreparationFiles.cs'})}
-        Add-Type -Path $compilePaths -ReferencedAssemblies $refs -IgnoreWarnings
+        # DqixFileSafety can load DqixPreparationFiles.cs before this script runs. Compile the helper
+        # closure to a separate assembly, as the cache path does, so Add-Type does not reject the
+        # already loaded type and the closure still resolves it.
+        $tempDll=Join-Path $compiler 'dqix-symbols-nocache.dll'
+        Add-Type -Path $helperPaths -ReferencedAssemblies $refs -OutputAssembly $tempDll -OutputType Library -IgnoreWarnings -ErrorAction Stop
+        foreach($ref in $refs){ if(![IO.Path]::IsPathRooted($ref)){ Add-Type -AssemblyName $ref -ErrorAction SilentlyContinue } }
+        Add-Type -Path $tempDll -ErrorAction Stop
     }finally{
         $env:TEMP=$oldTemp;$env:TMP=$oldTmp
-        Remove-Item -LiteralPath $compiler -Recurse -Force
+        Remove-Item -LiteralPath $compiler -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 if((Get-DqixSymbolsHelperFingerprint $helperPaths) -cne $fingerprint){throw 'Symbols helpers changed during compilation; use a fresh process.'}

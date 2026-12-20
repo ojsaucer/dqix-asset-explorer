@@ -72,6 +72,18 @@ namespace Dqix
                 sentence = "Cannot write to " + path + ". It already holds files. Choose an empty folder, then run again.";
             else if ((error.Message ?? "").IndexOf("Reparse-point path rejected", StringComparison.Ordinal) >= 0)
                 sentence = "Cannot use " + path + ". The path goes through a link (a junction or a symbolic link), and a link is not allowed here. Choose the real folder it points to, then run again.";
+            else if (error is InvalidDataException)
+            {
+                // A preparation or catalog check raised this program's own reason. Keep that reason
+                // when it is a real explanation; a framework-style message keeps the generic sentence.
+                string detail = error.Message ?? String.Empty;
+                bool explained = detail.Length > 0
+                    && !detail.StartsWith("Could not find ", StringComparison.OrdinalIgnoreCase)
+                    && !detail.StartsWith("The system cannot find ", StringComparison.OrdinalIgnoreCase);
+                sentence = explained
+                    ? detail
+                    : "Cannot read " + path + ". Its contents are not readable as a prepared workspace or checkpoint. Prepare the workspace again, or choose a different one.";
+            }
             else
                 sentence = "Cannot read " + path + ". Its contents are not readable as a prepared workspace or checkpoint. Prepare the workspace again, or choose a different one.";
             return sentence;

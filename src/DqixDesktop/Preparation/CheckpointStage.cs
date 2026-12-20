@@ -112,7 +112,7 @@ namespace Dqix.Preparation
             for (int n = 0; n < inputNames.Length; n++)
                 if (inputPaths[n] != null) inputs[inputNames[n]] = inputHashes[n];
             foreach (string required in RequiredManifests)
-                if (!inputs.ContainsKey(required)) throw new FileNotFoundException("Required catalog manifest missing: " + required);
+                if (!inputs.ContainsKey(required)) throw new InvalidDataException("Required catalog manifest missing: " + required);
 
             Integrity integrity = AssertCatalogIntegrity(manifests, source, token);
 
