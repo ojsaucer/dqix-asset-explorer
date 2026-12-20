@@ -1,4 +1,4 @@
-# Real-ROM validation (2026-12-20, partial: turn limit reached)
+# Real-ROM validation (2026-12-20, partial: in progress)
 
 Canonical head: `82848a152f965d3632ff768aeaf823f0c4bae3cd` (`release/v1.0-integration`, `origin` and `gitlab-dqix`).
 Validation root: `C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\`.
@@ -40,12 +40,33 @@ Workspace: `C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\ws-r
 - Evidence: `logs/real-rom-run2-middle.log` (46 lines; texture progress lines stayed buffered), `logs/real-rom-run2-manual-stop.txt`, `logs/real-rom-run2-middle-snapshot.txt`.
 - Not run: middle stage interruption (the planned `Preparing: recovery` kill), late stage interruption (checkpoint), final run to completion, and all stages after textures on this workspace.
 
+### Run 3 — restart to pick up step 1 stage keys (stopped at textures)
+
+- Start 2026-12-20T02:34:23Z (exe built before the `bdef739` rebuild; log `logs/real-rom-run3-resume.log`). Recovery: `Recovered the interrupted textures attempt: dropped-unfinished` for transaction `71633b0cab8a4dd580faf644bde1cfd8`.
+- Fonts redid (`Completed stage: fonts (63.5s)`), symbols redid (`Completed stage: symbols (35.4s)`); stage keys changed again after the remaining defect 2/3 work, so the run was stopped at 2026-12-20T02:43:01Z, about 7 minutes into textures, to restart with the final head and build. State left a direct textures transaction `f25c31ba464344eeb1b00cc12871450e`.
+- Evidence: `logs/real-rom-run3-resume.log`, validation root `logs/run3-stage-times.txt`, `evidence/run3-restart-stop.txt`.
+
+### Run 4 — restart at `bdef739` (interrupted when the computer went offline during textures)
+
+- Start 2026-12-20T02:46:07Z with the Release win-x64 exe built at `bdef739`. Recovery: `Recovered the interrupted textures attempt: dropped-unfinished` for transaction `f25c31ba464344eeb1b00cc12871450e` (`recovery-f25c31ba464344eeb1b00cc12871450e.json`).
+- Extraction reused (stage key `388ec81341f34608`). Fonts stale `cc069be62ac84b5a -> 12c679ae96e6d9b8`: `Completed stage: fonts (48.0s)`. Symbols stale `19b015f9469df434 -> 725fa4c34a463e39`: `Completed stage: symbols (22.6s)`.
+- Textures started at 2026-12-20T02:47:47Z (direct transaction `76e1e31e9d8f4daeb8a88bdb3e7e1a20`). It was still in `Inspecting 7481 source files. Originals will not be changed.` at 2026-12-20T03:41:20Z (53 min 33 s, PID 24912, CPU about 1437 s). The computer went offline before 2026-12-20T03:46:02Z; on return the process was gone with no exit file and no `Completed stage: textures` line.
+- State left: `.textures.partial`, journal `Stage: textures` transaction `76e1e31e9d8f4daeb8a88bdb3e7e1a20`, `TEXTURE_EXPORT` folders empty, 3 stage receipts (extraction, fonts, symbols), `INCOMPLETE.txt`. Textures had run at least 53 min 33 s and up to about 58 min without finishing, longer than the earlier full clean runs on this machine (textures took 2929.0 s and 2775.5 s in `docs/workbench/real-rom-reproducibility-2026-12-19/logs/clean-a.log` and `clean-b.log`, and 1863–3103 s in `docs/workbench/quiet-pc-validation-2026-12-19.md`). The stage logs progress only after all source resources are processed and committed, so no progress line appeared before the interruption.
+- Evidence: `logs/real-rom-run4-prepare-inprogress.log` (27 lines), validation root `logs/run4-prepare.log`, `logs/run4-stage-times.txt`.
+
+### Run 5 — resume after the offline interruption (in progress)
+
+- Start 2026-12-20T18:59:22Z with the same Release win-x64 exe built at `bdef739`. Recovery: `Recovered the interrupted textures attempt: dropped-unfinished` for transaction `76e1e31e9d8f4daeb8a88bdb3e7e1a20` at 2026-12-20T18:59:33Z (`recovery-76e1e31e9d8f4daeb8a88bdb3e7e1a20.json`).
+- Extraction reused (stage key `388ec81341f34608`), fonts reused (stage key `12c679ae96e6d9b8`), symbols reused (stage key `725fa4c34a463e39`).
+- Textures started at 2026-12-20T19:00:02Z (direct transaction `85cae63cbc5a4fee834de09ac8cdf037`), `Inspecting 7481 source files. Originals will not be changed.` Stage wall time not yet known.
+- Evidence: `logs/real-rom-run5-prepare-inprogress.log`, validation root `logs/run5-prepare.log`, `logs/run5-stage-times.txt`.
+
 ## 3. Recovery / repair checks on real workspaces (partial)
 
 - Repair on the real prepared build copy (`repo\DQIX_DATA`, a real build finished under the older `3923e2e` code): `-Repair -Workspace` exited 1, `Repair state: stale`, `Repair action: refused`, reason `The build's stage record does not match its preparation identity: This build finished under older code: stage key differs: candidates.` No files were rewritten. This shows repair fails closed on a stale real build, but it is not recovery cooking on the new `ws-real` workspace. Log: `logs/real-rom-step3-repair-real-copy.log`.
 - Repair on the interrupted `ws-real`: `-Repair -Workspace` exited 1, `Repair state: invalid`, `Repair action: refused`, reason `No prepared checkpoint was found under this data workspace.` No files were rewritten. Log: `logs/real-rom-step3-repair-ws-real.log`.
 - Recovery after the early extraction interruption did run and pass (run 2 above: `dropped-unfinished`, clean redo of extraction, fonts and symbols).
-- Not run: recovery cooking on a completed real `ws-real` workspace (corrupt-receipt redo and repair after move) because the full preparation did not finish.
+- Not run: recovery cooking on a completed real `ws-real` workspace (corrupt-receipt redo and repair after move) because the full preparation did not finish. Recovery of direct textures attempts as `dropped-unfinished` passed twice after an interruption (run 2 for extraction, runs 3, 4 and 5 for textures).
 
 ## 4. Test-DqixPreparedResourceIntegration.ps1 against the real workspace
 

@@ -1,0 +1,13 @@
+ROM: C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds
+Source root: C:\Users\johnn\Desktop\dqix-wt\master
+Workspace: C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\ws-real
+Reading preparation identity
+Recovered the interrupted textures attempt: dropped-unfinished - The unfinished attempt was dropped; it had no earlier output, so the stage has none.
+Recovery record: C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\ws-real\a5bbe96f69256d97\b-251d452f2153\recovery-76e1e31e9d8f4daeb8a88bdb3e7e1a20.json
+Build folder: b-251d452f2153
+Reused completed stage: extraction (stage key 388ec81341f34608)
+Reused completed stage: fonts (stage key 12c679ae96e6d9b8)
+Reused completed stage: symbols (stage key 725fa4c34a463e39)
+Preparing: textures
+Transaction 85cae63cbc5a opened for stage textures (direct)
+Inspecting 7481 source files. Originals will not be changed.
