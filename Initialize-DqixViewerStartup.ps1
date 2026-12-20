@@ -157,7 +157,8 @@ try {
         $inputs.Add($item)
     }
     foreach($name in $bound){
-        $item=[DqixStartupInput]::new();$item.Path=Join-Path $PSScriptRoot $name;$item.SHA256=$hashes[$name];$inputs.Add($item)
+        $boundPath=$(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $name) })
+        $item=[DqixStartupInput]::new();$item.Path=$boundPath;$item.SHA256=$hashes[$name];$inputs.Add($item)
     }
     $item=[DqixStartupInput]::new();$item.Path=$checkpointFile;$item.SHA256=$checkpointHash;$inputs.Add($item)
     $callback=[Action[string]]{
