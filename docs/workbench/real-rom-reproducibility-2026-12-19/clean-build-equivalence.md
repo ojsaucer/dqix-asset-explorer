@@ -1,6 +1,105 @@
-# Real-ROM reproducibility and clean-build equivalence on `6e984b0` (2026-12-19)
+# Real-ROM reproducibility and clean-build equivalence: baseline `6e984b0` and fixes `bb6e7c5` (2026-12-19)
 
-**Status: stage outputs and resource stores are EQUAL. The whole build folder is NOT byte-equal (693 changed files in non-stage generated files), and relocation is not byte-stable for `AREA_MODEL_MANIFEST`.** All 13 stage receipts, all 4 resource stores and every other stage output match between relocated A and fresh B. Two non-stage path-dependent findings are recorded, not fixed: `AREA_MODEL_MANIFEST` (672 files, regenerated at the new path on relocation) and top-level `*-generation.log` files (6 files, original workspace path and random staging ID).
+**Status at `bb6e7c5` (fix head): DEF-REPRO-1 and DEF-REPRO-2 are FIXED and verified on real-ROM data.** Relocated A and fresh B have **672/672 byte-identical `AREA_MODEL_MANIFEST` files**, **6/6 byte-identical fixed generation logs** (12/12 top-level logs byte-equal), **13/13 EQUAL stage receipts** (154,391 output files per side), **4/4 EQUAL resource stores** (45,364 records and 105,687 objects per side), and **260,776/260,791 files byte-equal** (0 missing, 0 extra; the only 15 changed files are expected volatile run metadata: 13 stage receipt timings, `preparation-run.json` and `prepared-database.json`, so the whole-tree SHA differs only by those 15 files). Relocation of fresh A (4 -> 46 char path) verified all 13 stages, regenerated 0 resources, logged `Reused existing area manifest`, and left **672/672 manifest files and 12/12 generation logs byte- and mtime-equal**.
+
+**Historical baseline at `6e984b0` (before fix):** stage outputs and resource stores were EQUAL, but the whole build folder was NOT byte-equal (693 changed files in non-stage generated files), and relocation rewrote `AREA_MODEL_MANIFEST`. The baseline sections below are retained as the `6e984b0` record; the defects they recorded are fixed at `bb6e7c5`.
+
+## Fix verification at `bb6e7c5` (DEF-REPRO-1 and DEF-REPRO-2)
+
+This section is the real-ROM verification of the two fixes. It uses the same ROM, Release build settings and quiet-PC rules as the baseline below. All measurements in this section are from work commit `bb6e7c5` (source root `C:/Users/johnn/Desktop/dqix-wt/master`, clean at run time); the baseline sections after it are from `6e984b0` and are kept as history.
+
+- Fix head: `bb6e7c5` (`work/repro-defect-fixes`); merge into `release/v1.0-integration` with `--no-ff` is recorded under Integration below.
+- Release app folder: `src/DqixDesktop/bin/Release/net10.0-windows/win-x64`.
+- App DLL: `DQIXAssetExplorer.dll`, SHA-256 `7af345d1c4e2aeaf0cb717ee2fab09f82f4de1060afab411a75dbd85639e858a`.
+- Preparation version in every identity file: `0.8.0+uncommitted.bb6e7c506387a45aa2197f3024dec002dacbb3bc`.
+- ROM: `dqix.nds`, USA `YDQE`, SHA-256 `a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32`.
+- Validation root: `C:\Users\johnn\Desktop\v1-acceptance\agent1-real-rom-2026-12-19\repro-bb6e7c5`.
+- Build folder in every workspace: `a5bbe96f69256d97\b-251d452f2153`.
+- Path lengths at the same parent: `ws-a` = 4 chars, `ws-a-relocated-longer-name-for-repro-fix-proof` = 46 chars, `ws-b-fresh-clean` = 16 chars.
+- No v0.8 tag or exe was touched. No caching architecture outside the two defects was changed.
+
+### Fix runs at `bb6e7c5`
+
+| Run | Head | Workspace (path length) | Start UTC | End UTC | Wall s | Exit | Preparation total ms | Complete |
+|---|---|---|---:|---:|---:|---:|---:|---|
+| A fresh clean | `bb6e7c5` | `ws-a` (4) | 2026-12-19T21:10:24Z | 2026-12-19T22:33:29Z | 4,985 | 0 | 4,983,365 | true |
+| Relocation reuse | `bb6e7c5` | `ws-a-relocated-longer-name-for-repro-fix-proof` (46) | 2026-12-19T22:34:21Z | 2026-12-19T22:36:45Z | 144 | 0 | 143,205 | true |
+| B fresh clean | `bb6e7c5` | `ws-b-fresh-clean` (16) | 2026-12-19T22:37:46Z | 2026-12-19T23:44:49Z | 4,024 | 0 | 4,023,031 | true |
+
+All three ran one at a time with `-NoOpen`. Quiet-PC probes are saved as `logs/load-clean-a-before.txt`, `logs/load-relocated-before.txt` and `logs/load-clean-b-before.txt`. Run logs and metadata are `logs/clean-a.log`, `logs/relocate-reuse.log`, `logs/clean-b.log` and their `.meta` files. Run A executed all 13 stages from empty; run B executed all 13 stages from empty with `0 reused` in all four store lines; relocation verified all 13 stages and regenerated 0 resources. Wall time differs between A and B and is not an equality claim.
+
+| Stage | A executed s | B executed s | Detail (both) |
+|---|---:|---:|---|
+| extraction | 91.1 | 63.2 | 7,516 files written |
+| fonts | 28.6 | 17.0 | 539 entries, 537 PNG masks |
+| symbols | 12.9 | 8.8 | 53 entries, 53 candidate contexts |
+| textures | 2,685.0 | 1,848.7 | 7,481 processed, 0 reused |
+| 2d | 739.3 | 659.9 | 14,844 processed, 0 reused |
+| maps | 2.4 | 2.4 | 268 sources |
+| recovery | 12.0 | 11.5 | 0 recovered, 344 review items, 4,658 wrapper sources |
+| candidates | 455.2 | 419.0 | 1,997 processed, 0 reused |
+| context | 1.8 | 1.7 | 21,171 rows, 12,520 review, 0 carried failures |
+| metadata | 10.3 | 8.4 | 21,171 rows, 21,171 mapped, 0 blocked |
+| library | 811.0 | 846.8 | 21,042 processed, 0 reused |
+| checkpoint | 43.4 | 45.1 | 16,026 assets, 21,042 occurrences, 6 manifests |
+| inventory | 63.5 | 63.6 | 104,031 entries, 8,191 parsed containers |
+
+### Relocation reuse at `bb6e7c5`
+
+`ws-a` was moved to `ws-a-relocated-longer-name-for-repro-fix-proof` (4 -> 46 chars, same drive) and `-Prepare -NoOpen` ran at `bb6e7c5`. Evidence: `logs/relocate-reuse.log`, `logs/relocation-verify.txt`, `logs/relocate-reuse.log.meta`, `logs/pre-relocation/`, `logs/relocation-manifest-compare.txt`, `logs/relocation-logs-compare.txt`, `logs/relocation-verify.txt`.
+
+- **All 13 stages verified and reused; 0 executed; 0 resources regenerated.** No `resource store: ... processed` line exists in the relocation log.
+- **Manifest reuse without rewrite:** the relocation log records `Area model manifest: Reused existing area manifest for 669 areas (661 supported, 8 blocked).` All **672/672** `AREA_MODEL_MANIFEST` files have **0 changed bytes/hashes and 0 changed modification-time ticks** between the pre-move snapshot and the post-move snapshot (`logs/relocation-manifest-compare.txt`, `VERDICT=EQUAL`).
+- **Generation logs not rewritten:** all **12/12** top-level `*-generation.log` files (the 6 fixed logs plus 6 other logs) have 0 changed bytes/hashes and 0 changed mtime ticks pre-move vs post-move (`logs/relocation-logs-compare.txt`, `VERDICT=EQUAL`).
+- **Receipts and persistent records:** **13/13** `stage-*.json` receipts are byte-equal before and after the move; `preparation-identity.json` and `prepared-database.json` are byte-equal; `preparation-run.json` changes as expected (run record). **8/8** store manifest/index SHA-256 values are unchanged (`logs/relocation-store-post.txt`). No `INCOMPLETE.txt` remains.
+
+### Relocated A vs fresh B at `bb6e7c5`
+
+Build folders compared: relocated A `ws-a-relocated-longer-name-for-repro-fix-proof\a5bbe96f69256d97\b-251d452f2153` and fresh B `ws-b-fresh-clean\a5bbe96f69256d97\b-251d452f2153`.
+
+**DEF-REPRO-1 manifest result:** **672/672 `AREA_MODEL_MANIFEST` files are byte-identical** between relocated A and fresh B (669 area slices + `dqix-area-model-manifest.json` + `dqix-area-model-manifest-summary.json` + `dqix-area-model-manifest-source.json`); 0 missing, 0 extra, 0 byte/hash differences (`logs/compare-derived-ab.txt`, `VERDICT=EQUAL`). Both source files have `MapRoot = UNPACKED/data/data/map`, `Areas = 669`, `Supported = 661`, `Blocked = 8`, and identical content-derived `Stamp = 25d7e2555b4a8611d40bb1462e39807b1e6a001c810bb5f24f204372c340cac5`. **0/672** manifest files contain the workspace path or `C:\Users`; **0/672** contain `BuiltAtUtc`; **0/669** area slices have a non-relative `AmblPath`/`AmdjPath`.
+
+**DEF-REPRO-2 generation-log result:** the six fixed top-level logs **6/6 are byte-identical** between relocated A and fresh B, with identical stable staging IDs:
+
+| Log | A bytes = B bytes | Stable staging ID (A = B) |
+|---|---:|---|
+| `2d-generation.log` | 306 | `2bcb2237040d53a1bb5682207f71cd95` |
+| `maps-generation.log` | 252 | `7f9a716d151d32104c5bab775283611a` |
+| `candidates-generation.log` | 1,860 | `583200c2833db7eaf0544d12d169c6d3` |
+| `context-generation.log` | 125 | `03b2dbe22ca26b810c4f079f31f66be6` |
+| `library-generation.log` | 202 | `e206bd1bec7411b364dd0299cb5fc2fb` |
+| `checkpoint-generation.log` | 163 | `9676362b397cc3898b5ef55300bbac21` |
+
+**0/6** fixed logs contain `C:\Users`, `C:\Windows`, or either workspace folder name. Paths inside logs are workspace-relative, for example `DQIX maps: wrote 268 sources to .\a5bbe96f69256d97\b-251d452f2153\.maps.staging-7f9a716d151d32104c5bab775283611a`. All **12/12** top-level `*-generation.log` files are byte-equal between A and B (`logs/compare-derived-ab.txt`). Both new runs used the same random-stage transaction for real staging directories; only the log text uses the deterministic stage ID.
+
+**Stage receipts and dependencies:** **13/13 stages EQUAL** (`keyEq=True`, `depEq=True`, 0 missing, 0 extra, 0 hash differences, 0 byte differences; **154,391/154,391** recorded output files per side). Output: `logs/compare-receipts-ab.txt`. Stage keys are the same 13 keys as the baseline (`388ec81341f34608`, `caf6afcff09862b6`, `6c9aec104cf174f8`, `42625990739c23c0`, `37538d886366624c`, `7e2e08de90cf0c8d`, `a9d403ccda2497c7`, `27ddc3a36a265ea8`, `bb75f6ec1412630c`, `0c39641612bf626f`, `c773f20f878e833c`, `eef51d58b0163c7f`, `42215b3add85901f`).
+
+**Resource stores:** 4/4 stages EQUAL: `2d` 14,844 records / 25,440 objects; `candidates` 1,997 / 9,563; `library` 21,042 / 16,018; `textures` 7,481 / 54,666. Every record field is equal, manifest and index hashes are equal, and every object file was re-hashed and is equal; 45,364 records and 105,687 objects per side; `STORE_COMPARE_COMPLETE stages=4 failures=0` (`logs/compare-store-ab.txt`).
+
+**Whole build-folder tree:** 260,791 files per side; missing=0, extra=0, changed=15: the 13 `stage-*.json` receipts, `preparation-run.json`, and `prepared-database.json`. **260,776/260,791 files are byte-equal.** The 15 changed files are the expected volatile receipt timings, run record, and database `CreatedUtc`; there is no manifest, generation-log, store, identity, or stage-output difference. Whole-tree SHA-256 differs only because of those 15 files (`logs/compare-tree-ab.txt`).
+
+### Fix tests and gate at `bb6e7c5`
+
+- New `Test-DqixReproducibility.ps1`: 14 checks pass. It covers manifest relative paths/no timestamp, relocation reuse with unchanged bytes and mtimes, two fresh synthetic workspaces at different path lengths with byte-identical manifests, reader acceptance of old absolute-path slices, and byte-identical generation logs for all six stages with stable staging IDs.
+- Updated `Test-DqixAreaModelManifest.ps1`: 48 synthetic checks pass; new assertions cover workspace-relative generator paths and content-based rebuild detection.
+- `Test-DqixPreparationContracts.ps1`: 35 checks pass.
+- `Test-DqixTestRegistry.ps1`: passes with **145 scripts, 13 drivers, 145 gate suites, 5 unverified**.
+- `ci/Run-DqixPipeline.ps1` pin `ExpectedSuiteCount = 145`; new suite registered in `Test-DqixPublicReadiness.ps1` and `tests/registry.json`.
+
+### What changed at `bb6e7c5`
+
+- `DqixAreaModelManifest.cs`: map paths in manifest/source/summary and all area/shared slices are stored as `UNPACKED/data/data/map/<file>`; `ExistingMatches` accepts relative `MapRoot` with the new content hash or an old absolute `MapRoot` with the legacy mtime hash; `BuiltAtUtc` is removed; `Stamp` is a content hash over map file names, lengths and SHA-256 values; `LegacyStamp` keeps compatibility.
+- `DqixAreaScenes.cs`: the reader validates relative `AmblPath` against the active map root and still accepts old rooted absolute paths.
+- `Get-DqixAreaModelManifest.ps1`: reference generator writes the same relative paths.
+- `src/DqixDesktop/Preparation/PreparationPaths.cs` and `PrepareService.cs`: generation-log lines strip the workspace root, then replace `.<stage>.staging-<32hex>` with a stable stage-specific SHA-256-derived 32-hex ID; real staging folders stay random. No lifetime or cache-key behavior changed.
+- `PreparationPaths.cs` line endings were normalized to LF in the docs commit; this does not change compiled code.
+
+### Fix provenance, limits and gate
+
+- **Measured at `bb6e7c5`:** fresh A, relocation reuse, fresh B, manifest/log comparison, 13-stage receipt compare, 4-stage store rehash, whole-tree compare; all used the same Release DLL SHA-256, ROM hash, settings and quiet-PC rules. Logs and outputs are in the validation root's `logs/` and are referenced above.
+- **Not run at `bb6e7c5`:** no full clean-room gate (`Test-DqixCleanRoom.ps1`); no real-checkpoint PowerShell parity suites; no real-ROM manifest generated at `6e984b0` was moved and read with the new reader (unit test covers legacy absolute paths); no separate re-count of Nitro review rows on the new workspace (the candidate stage log shows 21,171 rows, 12,520 review, 21,127 images and stage outputs are receipt-equal). Wall times are single quiet-PC runs and are not an equality claim.
+- **Merge:** `work/repro-defect-fixes` is merged into `release/v1.0-integration` with `--no-ff`; the merge commit SHA and pushed heads are recorded in the post-gate docs commit.
+- **ROM-free gate at merged head:** Pending at the docs commit; the 145-suite gate result and merged-head SHA are recorded in the post-gate docs commit.
 
 This record covers Jay's directive "Agent 1 - Real-ROM reproducibility and clean-build equivalence" on canonical head `6e984b0`. Two fresh clean full preparations ran one at a time on the quiet PC at this head, in workspaces of different path lengths. The first workspace was then moved to a longer path and reopened.
 
@@ -15,7 +114,7 @@ This record covers Jay's directive "Agent 1 - Real-ROM reproducibility and clean
 - Path lengths at the same parent: `ws-a` = 4 chars, `ws-a-relocated-longer-name` = 26 chars, `ws-b-fresh-clean` = 16 chars.
 - No product source or cache code was changed in this validation. No v0.8 tag or exe was touched. No defect fix was merged.
 
-## Runs and preparation results
+## Baseline runs and preparation results at `6e984b0`
 
 All commands use `-Prepare <rom> -Workspace <folder> -SourceRoot C:/Users/johnn/Desktop/dqix-wt/master -NoOpen` from the Release app folder. Runs were sequential and each was alone on the PC; load checks are saved in `logs/load-clean-a-before.txt`, `logs/load-relocated-before.txt`, `logs/load-clean-b-before.txt`. No preparation, build or gate process ran in any check; only normal desktop apps and idle tool processes were listed. The only preparation in flight at any time was the current run. Run A attempt 0 failed before start because `ws-a` did not exist; the folder was created and attempt 1 ran with the log kept as `clean-a.log`.
 
@@ -196,21 +295,24 @@ The four failed contexts each contain one source record. They are recorded once 
 | Do not modify caching architecture; record defect and ask before fixing; do not touch v0.8 | MET | No product edits, no fix merge; defects recorded below for Jay; v0.8 untouched |
 | Commit docs/CSVs to `release/v1.0-integration`, push `origin` and `gitlab-dqix`, ROM-free gate green | MET | Docs and CSVs committed on `release/v1.0-integration`; pushed to both remotes; ROM-free gate PASS (exit 0, 144 suites, 14 skip reports from 12 suites; see gate evidence above and `logs/gate-romfree.log`) |
 
-## Defects (recorded, not fixed; ask Jay before any fix)
 
-### DEF-REPRO-1: `AREA_MODEL_MANIFEST` is path-dependent and is rebuilt on workspace relocation
+## Defects
 
-- **Observed at `6e984b0`:** fresh A and fresh B differ in all 672 files of `AREA_MODEL_MANIFEST` (669 `areas/*.json`, top manifest, source stamp, summary). 670 files equal after replacing only the workspace folder name; `source.json` and `summary.json` also carry `BuiltAtUtc` and derived hashes. After moving `ws-a` to `ws-a-relocated-longer-name`, the reuse run at 17:43:12Z-17:50:49Z rewrote this directory (mtime 17:50:27Z-17:50:48Z) with the new absolute path and `BuiltAtUtc` 17:50:48Z, although all 13 stages were verified and reused.
-- **Cause:** `DqixAreaModelManifestBuilder.Ensure` is called after the stage loop on every preparation (`src/DqixDesktop/Preparation/PrepareService.cs:133`; also `StartupService.cs:138`). `ExistingMatches` compares the stored absolute `MapRoot` (`DqixAreaModelManifest.cs:640`) with the current absolute map root, so a path change invalidates the existing manifest; rebuild writes absolute `MapRoot` and area paths (lines 874, 901) and `BuiltAtUtc` (line 885). The directory is outside every stage receipt and outside `.prepared-resources`, so receipt/store comparisons do not see it.
-- **Impact:** two clean builds at different paths do not produce byte-identical build folders, and relocation changes persistent generated metadata and its derived hashes. Stage resource outputs and stores are unaffected. This defect is not fixed and no merge is made.
-- **Proposed fix for review:** make the area manifest cache key and output path-independent (workspace-relative paths in all fields; compare relative snapshot names/sizes/hashes; omit or isolate `BuiltAtUtc` from deterministic output), and decide whether a relocated build should reuse an unchanged manifest. Do not change caching behavior until Jay approves.
+### DEF-REPRO-1: `AREA_MODEL_MANIFEST` path dependence and rebuild on relocation — FIXED in `bb6e7c5`
 
-### DEF-REPRO-2: top-level `*-generation.log` files contain absolute workspace paths and random staging IDs
+- **Observed at `6e984b0` (historical):** fresh A and fresh B differed in all 672 files of `AREA_MODEL_MANIFEST` (669 `areas/*.json`, top manifest, source stamp, summary). 670 files were equal after replacing only the workspace folder name; `source.json` and `summary.json` also carried `BuiltAtUtc` and derived hashes. After moving `ws-a` to `ws-a-relocated-longer-name`, the reuse run at 17:43:12Z-17:50:49Z rewrote this directory (mtime 17:50:27Z-17:50:48Z) with the new absolute path and `BuiltAtUtc` 17:50:48Z, although all 13 stages were verified and reused.
+- **Cause at `6e984b0`:** `Ensure` compared the stored absolute `MapRoot` with the current absolute map root, so a path change invalidated the existing manifest; rebuild wrote absolute `MapRoot` and area paths plus `BuiltAtUtc`. The directory is outside every stage receipt and outside `.prepared-resources`.
+- **Fix at `bb6e7c5`:** manifest map paths are stored as workspace/build-relative `UNPACKED/data/data/map/<file>`; `BuiltAtUtc` is removed from the source stamp; `Stamp` is a content hash over map names, lengths and SHA-256 values (with `LegacyStamp` for old manifests); `ExistingMatches` accepts a relative `MapRoot` with the content stamp or an old absolute `MapRoot` at the same path with the legacy stamp; the area reader accepts both relative and old rooted absolute `AmblPath` values.
+- **Verified on real ROM at `bb6e7c5`:** **672/672** manifest files are byte-identical between relocated A and fresh B, with identical content-derived `Stamp`; **672/672** files have 0 mtime and 0 byte changes after moving fresh A to a 46-char path; the relocation log reports `Reused existing area manifest`; **0/672** files contain absolute workspace paths or `BuiltAtUtc`; **0/669** area slices have non-relative map paths. Synthetic test `Test-DqixReproducibility.ps1` also proves old absolute-path slices remain readable. Evidence: `logs/compare-derived-ab.txt`, `logs/relocation-manifest-compare.txt`, `logs/relocate-reuse.log`.
+- **Limit:** no real-ROM manifest generated at `6e984b0` was moved and read with the new reader; backward compatibility is covered by the synthetic legacy-absolute-slice test plus the reader code path. No caching architecture outside the manifest key and fields was changed.
 
-- **Observed at `6e984b0`:** six of the twelve top-level build-folder logs (`2d`, `candidates`, `checkpoint`, `context`, `library`, `maps`) differ between A and B only by the absolute workspace path (`ws-a` original path in A after relocation; `ws-b-fresh-clean` in B) and a random 32-hex staging directory ID. After masking those two items all six logs are byte-equal. Reuse did not rewrite these logs.
-- **Classification:** path-dependent diagnostic-log defect; these logs are outside stage receipts and outside persistent output (not resource outputs and not cache inputs).
-- **Proposed fix for review:** sanitize the build root and staging IDs when writing the generation logs, or move them to a declared diagnostic location excluded from deterministic output. Not fixed; no merge.
+### DEF-REPRO-2: top-level `*-generation.log` files contain absolute workspace paths and random staging IDs — FIXED in `bb6e7c5`
+
+- **Observed at `6e984b0` (historical):** six of the twelve top-level build-folder logs (`2d`, `candidates`, `checkpoint`, `context`, `library`, `maps`) differed between A and B only by the absolute workspace path (`ws-a` original path in A after relocation; `ws-b-fresh-clean` in B) and a random 32-hex staging directory ID. After masking those two items all six logs were byte-equal. Reuse did not rewrite these logs.
+- **Fix at `bb6e7c5`:** `PreparationPaths.FormatGenerationLog` sanitizes each stage log line written by `PrepareService`: it strips the workspace root (backslash or forward-slash form) and replaces `.<stage>.staging-<32hex>` with a stable stage-specific SHA-256-derived 32-hex ID. Real transaction staging folders keep their random names, so recovery and locking are unchanged.
+- **Verified on real ROM at `bb6e7c5`:** **6/6** fixed generation logs are byte-identical between relocated A and fresh B with identical stable IDs; **12/12** top-level logs are byte-identical; **0/6** fixed logs contain `C:\Users`, `C:\Windows`, or either workspace folder name; **12/12** logs are byte- and mtime-equal pre-move vs post-move. Evidence: `logs/compare-derived-ab.txt`, `logs/relocation-logs-compare.txt`.
+- **Limit:** generation logs are still diagnostic files outside stage receipts and stores. Their paths are workspace-relative and include the build folder segment, for example `.\a5bbe96f69256d97\b-251d452f2153\.maps.staging-7f9a716d151d32104c5bab775283611a`.
 
 ### Explained non-defect differences
 
-`stage-*.json` timing fields, `preparation-run.json` timing/status/path, `prepared-database.json` `CreatedUtc` and the 6 unchanged generation logs are expected volatile run metadata or equal files; they are classified in `clean-build-differences.csv`.
+`stage-*.json` timing fields, `preparation-run.json` timing/status/path, `prepared-database.json` `CreatedUtc` and the 6 unchanged generation logs are expected volatile run metadata or equal files; they are classified in `clean-build-differences.csv`. At `bb6e7c5` the only A/B tree differences are those 15 files (13 receipt timing records, `preparation-run.json`, and `prepared-database.json` `CreatedUtc`), not the 693 files seen at `6e984b0`.
