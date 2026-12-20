@@ -1,0 +1,27 @@
+ROM: C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds
+Source root: C:\Users\johnn\Desktop\dqix-wt\master
+Workspace: C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\ws-real
+Reading preparation identity
+Recovered the interrupted textures attempt: dropped-unfinished - The unfinished attempt was dropped; it had no earlier output, so the stage has none.
+Recovery record: C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\ws-real\a5bbe96f69256d97\b-251d452f2153\recovery-f25c31ba464344eeb1b00cc12871450e.json
+Build folder: b-251d452f2153
+Reused completed stage: extraction (stage key 388ec81341f34608)
+Stage fonts is stale: its stage key changed (cc069be62ac84b5a -> 12c679ae96e6d9b8); redoing it
+Preparing: fonts
+Transaction ff89cc459033 opened for stage fonts (direct)
+Extracting font masks from ROM
+Writing FONT_MASK_LIBRARY: 539 entries
+Verifying every font mask against its package entry
+FONT_MASK_LIBRARY: entries 539 (PNG 537, metadata 2), spacing 127, manifest 401c1f5d609001236afd7f89f98b7b6b82327f53f39f6f6b5a8b7d728740c982
+Hashing completed stage: fonts
+Completed stage: fonts (48.0s)
+Stage symbols is stale: its stage key changed (19b015f9469df434 -> 725fa4c34a463e39); redoing it
+Preparing: symbols
+Transaction be8ac50abde3 opened for stage symbols (direct)
+Building candidate-only symbol package from the unpacked ROM
+SYMBOL_LIBRARY_ROM: 53 entries, 53 candidate contexts, manifest F273203DDA68E6A2315254CADAC58FA2CF81057771A3048D90E06BDD689C247F
+Hashing completed stage: symbols
+Completed stage: symbols (22.6s)
+Preparing: textures
+Transaction 76e1e31e9d8f opened for stage textures (direct)
+Inspecting 7481 source files. Originals will not be changed.

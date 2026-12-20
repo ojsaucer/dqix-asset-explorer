@@ -1,0 +1,8 @@
+﻿2026-12-20T02:46:12.0099690Z monitor start build=C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\ws-real\a5bbe96f69256d97\b-251d452f2153
+2026-12-20T02:46:12.1506989Z stage-start textures transaction=f25c31ba464344eeb1b00cc12871450e mode=direct started=2026-12-20T02:36:02.6908098Z
+2026-12-20T02:46:13.0721461Z receipt stage-extraction.json mtime=2026-12-20T01:28:23.3674035Z elapsedMs=
+2026-12-20T02:46:13.1195387Z receipt stage-fonts.json mtime=2026-12-20T02:35:25.5597122Z elapsedMs=
+2026-12-20T02:46:13.1473255Z receipt stage-symbols.json mtime=2026-12-20T02:36:02.3159864Z elapsedMs=
+2026-12-20T02:46:37.7225724Z stage-start fonts transaction=ff89cc4590334ec082d11d50e887cc11 mode=direct started=2026-12-20T02:46:36.9575273Z
+2026-12-20T02:47:26.7863818Z stage-start symbols transaction=be8ac50abde34a9a9a9af556a56d2ae6 mode=direct started=2026-12-20T02:47:24.9116956Z
+2026-12-20T02:47:49.2324968Z stage-start textures transaction=76e1e31e9d8f4daeb8a88bdb3e7e1a20 mode=direct started=2026-12-20T02:47:47.4645460Z
