@@ -1,0 +1,73 @@
+ROM: C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds
+Source root: C:\Users\johnn\Desktop\dqix-wt\master
+Workspace: C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\ws-real
+Reading preparation identity
+Build folder: b-251d452f2153
+Stage record cannot be read (Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed. LineNumber: 0 | BytePositionInLine: 32.); redoing extraction
+Preparing: extraction
+Transaction 364c8126b28b opened for stage extraction (direct)
+Extracted 0 / 7516 files...
+Extracted 500 / 7516 files...
+Extracted 1000 / 7516 files...
+Extracted 1500 / 7516 files...
+Extracted 2000 / 7516 files...
+Extracted 2500 / 7516 files...
+Extracted 3000 / 7516 files...
+Extracted 3500 / 7516 files...
+Extracted 4000 / 7516 files...
+Extracted 4500 / 7516 files...
+Extracted 5000 / 7516 files...
+Extracted 5500 / 7516 files...
+Extracted 6000 / 7516 files...
+Extracted 6500 / 7516 files...
+Extracted 7000 / 7516 files...
+Extracted 7500 / 7516 files...
+WalkFnt found 7481 named files; FAT has 7516 files.
+Extracted 7516 files.
+Hashing completed stage: extraction
+Completed stage: extraction (56.5s)
+Reused completed stage: fonts (stage key 12c679ae96e6d9b8)
+Reused completed stage: symbols (stage key 725fa4c34a463e39)
+Reused completed stage: textures (stage key 42625990739c23c0)
+Reused completed stage: 2d (stage key 37538d886366624c)
+Reused completed stage: maps (stage key 7e2e08de90cf0c8d)
+Reused completed stage: recovery (stage key a9d403ccda2497c7)
+Reused completed stage: candidates (stage key 27ddc3a36a265ea8)
+Reused completed stage: context (stage key bb75f6ec1412630c)
+Reused completed stage: metadata (stage key 0c39641612bf626f)
+Reused completed stage: library (stage key c773f20f878e833c)
+Preparing: checkpoint
+Transaction 84a76c683f84 opened for stage checkpoint (staged)
+Wrote checkpoint: C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\ws-real\a5bbe96f69256d97\b-251d452f2153\.checkpoint.staging-88bfb04344054addb477dd1d35cbd882\viewer-checkpoint.json (assets=16026, occurrences=21042)
+Hashing completed stage: checkpoint
+Completed stage: checkpoint (42.9s)
+Preparing: inventory
+Transaction 9a98f985b101 opened for stage inventory (staged)
+Building universal inventory from the ROM
+Universal inventory: 104031 entries, 8191 parsed containers, schema 1, sha256 ab4dd40e4c4405748c48c24ccfacb5984f2221f1d8dbf71173bb7b161d85cce2
+Hashing completed stage: inventory
+Completed stage: inventory (18.7s)
+Building area model manifest for 669 map archives from C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\ws-real\a5bbe96f69256d97\b-251d452f2153\UNPACKED\data\data\map
+Area model manifest: Built area manifest for 669 areas (661 supported, 8 blocked) in 15.8s.
+Activated build b-251d452f2153 at C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\ws-real\a5bbe96f69256d97\prepared-workspace.json
+Build: C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\ws-real\a5bbe96f69256d97\b-251d452f2153
+Data fingerprint: ad154d298842eb21675efc305ab35f77da968a99bef3b7e5b86d90b2ab2e45ce
+Complete: True
+PERF|load.prep_rom|222474
+PERF|load.prep_stage.extraction|56457
+  extraction: executed (56.5 s) - 7516 files written.
+  fonts: verified - Reused: stage key 12c679ae96e6d9b8 matched, 540 file(s) hashed again.
+  symbols: verified - Reused: stage key 725fa4c34a463e39 matched, 120 file(s) hashed again.
+  textures: verified - Reused: stage key 42625990739c23c0 matched, 77036 file(s) hashed again.
+  2d: verified - Reused: stage key 37538d886366624c matched, 13337 file(s) hashed again.
+  maps: verified - Reused: stage key 7e2e08de90cf0c8d matched, 2 file(s) hashed again.
+  recovery: verified - Reused: stage key a9d403ccda2497c7 matched, 3 file(s) hashed again.
+  candidates: verified - Reused: stage key 27ddc3a36a265ea8 matched, 23560 file(s) hashed again.
+  context: verified - Reused: stage key bb75f6ec1412630c matched, 3 file(s) hashed again.
+  metadata: verified - Reused: stage key 0c39641612bf626f matched, 3 file(s) hashed again.
+  library: verified - Reused: stage key c773f20f878e833c matched, 32263 file(s) hashed again.
+PERF|load.prep_stage.checkpoint|42890
+  checkpoint: executed (42.9 s) - 16026 assets, 21042 occurrences, 6 manifests.
+PERF|load.prep_stage.inventory|18726
+  inventory: executed (18.7 s) - 104031 entries, 8191 parsed containers.
+Run record: C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\ws-real\a5bbe96f69256d97\b-251d452f2153\preparation-run.json

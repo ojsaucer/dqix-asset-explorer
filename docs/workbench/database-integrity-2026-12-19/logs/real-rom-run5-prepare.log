@@ -172,3 +172,72 @@ Completed stage: textures (2626.5s)
 Preparing: 2d
 Transaction 7866b572af2d opened for stage 2d (staged)
 DQIX 2D: inventorying 77359 inputs; output C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\ws-real\a5bbe96f69256d97\b-251d452f2153\.2d.staging-340952edaff84d9a8b84e74c5e4167fb
+2d resource store: 14844 processed, 0 reused
+DQIX 2D: finished 79365 files, 11326 PNGs, 0 failed, 77765 unresolved (including 20220 upstream and 139 metadata skips); Complete=false
+Hashing completed stage: 2d
+Completed stage: 2d (782.3s)
+Preparing: maps
+Transaction b3bfd7859fcd opened for stage maps (staged)
+DQIX maps: inventorying 268 minimap OBG sources; output C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\ws-real\a5bbe96f69256d97\b-251d452f2153\.maps.staging-ea13c913e44f44048190af182f4f0779
+DQIX maps: wrote 268 sources to C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\ws-real\a5bbe96f69256d97\b-251d452f2153\.maps.staging-ea13c913e44f44048190af182f4f0779
+Hashing completed stage: maps
+Completed stage: maps (2.2s)
+Preparing: recovery
+Transaction 50c2c821d8d8 opened for stage recovery (direct)
+Wrapper recovery: examined 4658; recovered 0; unresolved 344
+Hashing completed stage: recovery
+Completed stage: recovery (11.0s)
+Preparing: candidates
+Transaction d82c50bad6a3 opened for stage candidates (staged)
+Inspected 100/3216 Nitro contexts; 158 candidates.
+Inspected 200/3216 Nitro contexts; 376 candidates.
+Inspected 300/3216 Nitro contexts; 597 candidates.
+Inspected 400/3216 Nitro contexts; 1055 candidates.
+Inspected 500/3216 Nitro contexts; 1276 candidates.
+Inspected 600/3216 Nitro contexts; 1495 candidates.
+Inspected 700/3216 Nitro contexts; 1743 candidates.
+Inspected 800/3216 Nitro contexts; 2120 candidates.
+Inspected 900/3216 Nitro contexts; 2551 candidates.
+Inspected 1000/3216 Nitro contexts; 2967 candidates.
+Inspected 1100/3216 Nitro contexts; 3274 candidates.
+Inspected 1200/3216 Nitro contexts; 3584 candidates.
+Inspected 1300/3216 Nitro contexts; 3991 candidates.
+Inspected 1400/3216 Nitro contexts; 4273 candidates.
+Inspected 1500/3216 Nitro contexts; 4723 candidates.
+Inspected 1600/3216 Nitro contexts; 4940 candidates.
+Inspected 1700/3216 Nitro contexts; 5165 candidates.
+Inspected 1800/3216 Nitro contexts; 5413 candidates.
+Inspected 2000/3216 Nitro contexts; 7881 candidates.
+Inspected 2100/3216 Nitro contexts; 8135 candidates.
+Inspected 2200/3216 Nitro contexts; 8353 candidates.
+Inspected 2300/3216 Nitro contexts; 8608 candidates.
+Inspected 2400/3216 Nitro contexts; 8854 candidates.
+Inspected 2500/3216 Nitro contexts; 9100 candidates.
+Inspected 2600/3216 Nitro contexts; 9248 candidates.
+Inspected 2700/3216 Nitro contexts; 9248 candidates.
+Inspected 2800/3216 Nitro contexts; 9248 candidates.
+Inspected 2900/3216 Nitro contexts; 9248 candidates.
+Inspected 3000/3216 Nitro contexts; 9248 candidates.
+Inspected 3100/3216 Nitro contexts; 9248 candidates.
+Inspected 3200/3216 Nitro contexts; 9248 candidates.
+Candidates resource store: 1997 processed, 0 reused
+DQIX candidates: 21171 rows, 12520 review, 21127 images; C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\ws-real\a5bbe96f69256d97\b-251d452f2153\.candidates.staging-6d797bdd70244aedbfe7e4816054f593
+Hashing completed stage: candidates
+Completed stage: candidates (409.0s)
+Preparing: context
+Transaction 9f4a69c294f4 opened for stage context (staged)
+DQIX context: 21171 rows, 12520 review; C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\ws-real\a5bbe96f69256d97\b-251d452f2153\.context.staging-ec27ca7eac46468985eb0cfd439951ae
+Hashing completed stage: context
+Completed stage: context (1.8s)
+Preparing: metadata
+Transaction 63e2e96a5644 opened for stage metadata (staged)
+Hashing completed stage: metadata
+Completed stage: metadata (9.2s)
+Preparing: library
+Transaction 39dc107af30f opened for stage library (staged)
+Library resource store: 21042 processed, 0 reused
+DQIX library: 16026 assets, 21042 occurrences, 18062 review rows; C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\ws-real\a5bbe96f69256d97\b-251d452f2153\.library.staging-327c4d16c42a4425aad9c6f8de9e8f64
+Hashing completed stage: library
+Completed stage: library (790.2s)
+Preparing: checkpoint
+Transaction fa0d182eced8 opened for stage checkpoint (staged)
