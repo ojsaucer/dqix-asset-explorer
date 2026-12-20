@@ -5570,6 +5570,12 @@
               ],
     "Drivers":  [
                     {
+                        "Name":  "tests/workbench/Invoke-DqixIncrementalInvalidation.ps1",
+                        "Area":  "validation",
+                        "Classification":  "fresh-rom",
+                        "Note":  "Incremental invalidation and determinism matrix driver (2026-12-19) for the ten scenarios in docs/workbench/incremental-invalidation-2026-12-19/invalidation-verification.md. -Fixture runs ROM-free mechanics checks of stage keys and the C# resource store; -Execute runs real-ROM scenarios one preparation at a time on seeded stage builds (2, 3, 4, 8, 9) or full -Prepare copies of a baseline workspace with clean comparators (1, 5, 6, 7, 10), writing results and logs under the evidence folder. Never runs without -Execute or -Fixture."
+                    },
+                    {
                         "Name":  "tests/agent1/Verify-DqixModelIndexCache.ps1",
                         "Area":  "model",
                         "Classification":  "real-checkpoint",

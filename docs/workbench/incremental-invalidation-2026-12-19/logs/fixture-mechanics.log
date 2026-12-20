@@ -1,0 +1,16 @@
+DQIX incremental invalidation fixture mechanics (2026-12-19)
+Source root: C:\Users\johnn\Desktop\dqix-wt\incremental-invalidation
+Head: fe7589d
+Checks: 208
+Scenarios: 10 of 10 exercised at fixture level (not real-ROM results)
+
+PASS scenario  1 no-change            resources: 0 processed, 3 reused of 3
+PASS scenario  2 one-texture          resources: 1 processed, 2 reused of 3; clean store equal
+PASS scenario  3 one-model            tracked 2D resources: 0 processed, 2 reused of 2; changed model context is not a store record (not tracked)
+PASS scenario  4 one-archive-member   resources: 1 processed, 2 reused of 3; clean store equal
+PASS scenario  5 texture-decoder      stage keys: 10 redone, 3 reused; 2d: 3 processed, 0 reused of 3; textures control: 0 processed, 2 reused; clean store equal
+PASS scenario  6 model-decoder        stage keys: 5 redone, 8 reused; candidates: 2 processed, 0 reused of 2 (stage-scoped over-invalidation); 2d control: 0 processed, 1 reused; clean store equal
+PASS scenario  7 metadata-decoder     stage keys: 3 redone, 10 reused; wired stores: textures/2d/candidates/library 0 processed, 1 reused each
+PASS scenario  8 shared-dependency    resources: 2 processed, 2 reused of 4; only the two rows sharing the image invalidated; clean store equal
+PASS scenario  9 new-resource         resources: 1 processed (new), 3 reused of 4; 0 invalidated; clean store equal
+PASS scenario 10 viewer-only          stage keys: 0 redone, 13 reused; data fingerprint unchanged; application fingerprint changed; wired stores: 0 processed, 1 reused each

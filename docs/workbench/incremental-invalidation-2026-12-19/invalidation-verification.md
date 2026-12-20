@@ -1,0 +1,187 @@
+# Incremental invalidation and determinism verification (2026-12-19)
+
+Canonical head: `fe7589d` on `release/v1.0-integration`. Work branch: `work/incremental-invalidation`.
+Deliverables in this folder:
+
+- `resource-invalidation-matrix.csv`: one row per scenario. Known expectations are filled
+  (`ExpectedStagesRerun`, `ExpectedStagesReused`, `ExpectedDenominator`, `ExpectedResourceOutcome`,
+  `CleanComparator`); measured columns (`MeasuredDenominator`, `ResourcesProcessed`, `ResourcesReused`,
+  `ResourcesInvalidated`, `ResourcesAdded`, `StagesReran`, `StagesReused`, `ElapsedSeconds`, `CleanBuildMatch`)
+  are empty until the real-ROM run supplies them. Every row currently says `not run`.
+- `invalidation-verification.md`: this document.
+- `logs/fixture-mechanics.log`: ROM-free mechanics evidence from this turn.
+- `logs/real/`: created by the driver when `-Execute` runs (logs and per-scenario JSON).
+
+Driver: `tests/workbench/Invoke-DqixIncrementalInvalidation.ps1` (registered under `Drivers` in
+`tests/registry.json`; not a gate suite).
+
+## Status this turn
+
+This turn defines the ten scenarios, writes the driver, sets up the matrix, and runs only ROM-free
+mechanics checks. No real-ROM preparation was run: the PC is busy with another agent and only one full
+preparation may run at a time. All ten real-ROM scenarios are recorded as `not run` in the CSV with that
+reason. The fixture mechanics log is not a real-ROM result.
+
+## What is measured and how
+
+- **Stage key / stage rerun.** Each of the 13 stages has a key derived from the ROM SHA-256, its declared
+  data/tool files, its C# bodies and scripts, and its upstream stage keys (`dqix-preparation-stages.json`,
+  `DqixPreparationStages.ps1`, `src/DqixDesktop/Preparation/PreparationIdentity.cs`). A full `-Prepare`
+  run records `executed`, `verified` or `reused` per stage in `preparation-run.json`; `executed` means the
+  stage ran. Stage-only runs (`-Stage <stage>`) work on a seeded build folder and always run the named
+  stage; "stages rerun" is that one stage, and all other stages are untouched by construction.
+- **Resources processed / reused / invalidated / added.** The denominator is the resources in the four
+  wired resource stores: `textures`, `2d`, `candidates` and `library`, each under
+  `<build>/.prepared-resources/<stage>/resource-manifest.json`. Prior head `6e984b0` counts were
+  7,481 + 14,844 + 1,997 + 21,042 = 45,364; the driver records the actual `fe7589d` counts as the
+  measured denominator. Per stage, the stage's generation log line
+  `<Stage> resource store: N processed, M reused` supplies processed and reused. The driver also diffs
+  the baseline store records against the after-run records by identity and compressed record content:
+  `added` = identities only after; `invalidated` = identities whose record changed; when a stage reports
+  more processed resources than added identities, `invalidated` is `processed - added`. Resource
+  records contain content SHA-256, bytes, decoder version, processor version, dependencies, artifacts
+  and fields, so a changed record means the cached output was not reused.
+- **Elapsed time.** Wall-clock seconds of the scenario's incremental invocation (the `-Stage` or `-Prepare`
+  process, measured by the driver). The clean comparator time is in that scenario's log; if the CSV has
+  no comparator column, it is recorded in `Notes` / the per-scenario JSON.
+- **Clean-build match.** The driver compares the incremental build with a clean build of the same
+  inputs:
+  - Stage-only scenarios 2, 3, 4, 8, 9: a fresh seeded build folder with the same inputs and mutation,
+    no resource store, no target-stage output and no stage receipt. Compare target stage receipt
+    (stage, directory, ROM, stage key, dependency hashes, upstream keys, output file list with sizes
+    and SHA-256), resource store manifest/index bytes (SHA-256) and object file names (rehashed with
+    `-RehashStoreObjects`). Support logs present in both builds are also compared.
+  - Full scenarios 5, 6, 7: a fresh empty workspace, full `-Prepare` with the same ROM and the same
+    edited private source copy. Compare all 13 stage receipts on the same projection, every resource
+    store manifest/index/objects, the support logs (`2d-generation.log`, `maps-generation.log`,
+    `candidates-generation.log`, `context-generation.log`, `library-generation.log`,
+    `checkpoint-generation.log`) and `AREA_MODEL_MANIFEST` files.
+  - Scenarios 1 and 10: the baseline clean build (scenario 10 uses the same prepared-data inputs because
+    the viewer-only edit changes no data file or stage key; the driver compares all 13 stage receipts
+    and stores). `comparison` ignores only volatile timing fields because the receipt projection selects
+    stage key, dependencies, upstream keys and output file hashes, not timestamps. Known volatile files
+    not compared: stage receipt timing fields, `preparation-run.json` total time, and
+    `prepared-database.json` `CreatedUtc` (also inside `AREA_MODEL_MANIFEST` if that database file is
+    tracked there, the run must show the exact difference and it is recorded as a defect, not waived).
+- **Clean-build non-equality.** Any receipt/store/support difference sets `CleanBuildMatch=false` and
+  records the problem list in the JSON/log. A scenario that cannot run (for example no shared library
+  image referenced by at least 2 eligible rows) is recorded `not run` with the reason, never passed.
+
+## Scenario definitions and what must hold
+
+Resource counts in this table are expected counts from the prior head; the run replaces them with the
+`fe7589d` measured values. Every count names its denominator: the four-store total of 45,364 resources
+for full-preparation scenarios, or the named stage store for stage-level scenarios.
+
+| # | Key | Change injected | Expected stages rerun | Expected stages reused | Expected resource outcome (denominator) | Clean comparator |
+|---|---|---|---|---|---|---|
+| 1 | `no-change` | None: rerun `-Prepare` on the completed baseline workspace | none (0 of 13) | all 13 | 0 processed, 45,364 reused, 0 invalidated, 0 added (45,364 four-store records) | baseline clean build |
+| 2 | `one-texture` | Append marker to one source file of one `2d` directory group (first resolvable row of `TEXTURE_EXPORT/files.csv`; row and path logged) | `2d` | not run by stage-only invocation | 1 processed, 14,843 reused, 1 invalidated, 0 added (14,844 `2d` group resources) | fresh seeded `-Stage 2d` |
+| 3 | `one-model` | Append marker to one decoded `.nsbmd` source referenced by `TEXTURE_EXPORT/files.csv` (first existing decoded file; path logged) | `candidates` | not run by stage-only invocation | 0 tracked processed, 1,997 reused, 0 tracked invalidated, 0 added (1,997 `candidates` 2D resources). Nitro model contexts regenerate but have no per-resource record in the store: not tracked, stated as a limitation and checked by clean comparison | fresh seeded `-Stage candidates` |
+| 4 | `one-archive-member` | Flip one byte of the last member of one NARC archive in `UNPACKED/data` (first archive resource of the `textures` store with valid NARC structure; path, member and offset logged) | `textures` | not run by stage-only invocation | 1 processed, 7,480 reused, 1 invalidated, 0 added (7,481 `textures` root resources) | fresh seeded `-Stage textures` |
+| 5 | `texture-decoder` | Append a comment to `DqixGraphics.cs` in a private source copy; full `-Prepare` on a copy of the baseline workspace | `symbols`, `2d`, `maps`, `recovery`, `candidates`, `context`, `metadata`, `library`, `checkpoint`, `inventory` (10) | `extraction`, `fonts`, `textures` (3) | `2d` 14,844 processed + `candidates` 1,997 processed; `library` 0 processed / 21,042 reused; `textures` 0 processed / 7,481 reused; total 16,841 processed, 28,523 reused, 16,841 invalidated, 0 added (45,364). `candidates` reprocessing is stage-scoped processor-version over-invalidation: record as observed current behavior | fresh empty workspace, full `-Prepare`, same edited source |
+| 6 | `model-decoder` | Append a comment to `src/DqixDesktop/Preparation/CandidateNitro.cs` in a private source copy; full `-Prepare` on a baseline copy | `candidates`, `context`, `metadata`, `library`, `checkpoint` (5) | `extraction`, `fonts`, `symbols`, `textures`, `2d`, `maps`, `recovery`, `inventory` (8) | `candidates` 1,997 processed; `textures` 0/7,481 reused; `2d` 0/14,844 reused; `library` 0/21,042 reused; total 1,997 processed, 43,367 reused, 1,997 invalidated, 0 added (45,364). Reprocessing all 2D candidate resources for a Nitro-only body change is stage-scoped processor-version over-invalidation: record as observed current behavior | fresh empty workspace, full `-Prepare`, same edited source |
+| 7 | `metadata-decoder` | Append a comment to `DqixRawMaterialContext.cs` in a private source copy; full `-Prepare` on a baseline copy | `metadata`, `library`, `checkpoint` (3) | the other 10 | 0 processed, 45,364 reused, 0 invalidated, 0 added (45,364). `metadata` is not wired to the resource store; `library` reruns its full stage with unchanged store versions and reuses all 21,042 rows | fresh empty workspace, full `-Prepare`, same edited source |
+| 8 | `shared-dependency` | Append marker to the candidate image referenced by the most eligible rows of `TEXTURE_METADATA/candidates.csv` (English/Neutral language or `sprite-part` kind; at least 2 rows required; path and row count logged) | `library` | not run by stage-only invocation | N processed (every eligible row that references the changed image), `library` 21,042-N reused, N invalidated, 0 added (21,042 `library` row resources); if no image has >=2 eligible rows the scenario records `not run` with that reason | fresh seeded `-Stage library` |
+| 9 | `new-resource` | Add `UNPACKED/data/<archive folder>/zzzz_invalidation_new_archive.nsarc` as a byte copy of the first baseline NARC archive under `UNPACKED/data` | `textures` | not run by stage-only invocation | 1 processed (the new archive), 7,481 reused, 0 invalidated, 1 added (7,482 `textures` root resources after the addition) | fresh seeded `-Stage textures` |
+| 10 | `viewer-only` | Append a comment to `src/DqixDesktop/DqixTextureViewer.cs` in a private source copy; full `-Prepare` on a baseline copy | none (0 of 13) | all 13 | 0 processed, 45,364 reused, 0 invalidated, 0 added (45,364). Application fingerprint changes; data fingerprint and all 13 stage keys stay equal | baseline clean build (same prepared-data inputs; data fingerprint equality asserted) |
+
+### Why stage-level scenarios use seeded builds
+
+A real ROM and source tree cannot change one texture, one model, one archive member or a shared image
+by editing the ROM. In this pipeline, resource contents under a build folder come from the ROM and the
+declared stage files; the stage keys cover source/tool changes and upstream keys, not workspace bytes.
+The documented validation method from `quiet-pc-validation-2026-12-19.md` is therefore used: seed a
+build folder with the baseline stage inputs and that stage's resource store, apply one mutation to both
+the incremental seed and a clean seed, run `-Stage <stage>` on both, and compare. This proves the
+resource-level invalidation rule and clean parity. It does not claim that a plain full `-Prepare` rerun
+detects hand-edited workspace bytes; that is recorded as a known scope limit. Scenarios 5, 6, 7 and 10
+exercise the full `-Prepare` path because source edits move declared stage keys or the application
+fingerprint.
+
+## Expected ordering and deterministic expectations
+
+1. Scenario 1 with no change: all 13 stages `verified`/`reused`, zero resource logs for processing,
+   0 processed / 45,364 reused; this must be the cheapest full run and must match the baseline.
+2. Scenario 10 viewer-only: same zero-rerun outcome, application fingerprint changed, data fingerprint
+   and stage keys unchanged.
+3. Stage-level scenarios 2, 9, 4, 8, 3 (one stage run each): exactly the expected changed set; every
+   unchanged resource record stays byte-identical in the store.
+4. Full decoder scenarios 7, 6, 5: stage rerun sets are the declared closures above; metadata decoder
+   moves no wired resource version; the model decoder only moves `candidates` versions; the texture
+   decoder moves both `2d` and `candidates` versions. Any extra processed resource or extra rerun stage
+   is a defect to record, not a pass.
+
+## ROM-free mechanics evidence (this turn)
+
+Run:
+
+```
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\workbench\Invoke-DqixIncrementalInvalidation.ps1 -Fixture
+```
+
+The fixture mode loads the real shared stage table and identity function, the real
+`DqixPreparationCache.cs` resource store and `StageResources.cs` stage session against a temp fixture
+workspace, and checks (208 checks in the recorded run):
+
+- all ten scenario stage-key effects (including data-only changes not moving keys, viewer-only changing
+  only the application fingerprint, metadata decoder moving only `metadata`/`library`/`checkpoint`, and
+  the shared stage-table dependency moving all 13 keys);
+- resource-store mechanics for no change (0 processed / 3 reused), one texture (1 processed / 2 reused,
+  clean store equal), one model (0 tracked processed / 2 reused), one archive/member (1/2, clean equal),
+  texture decoder (3 processed / 0 reused for `2d`, 0/2 reused for `textures` control, clean equal),
+  model decoder (candidates 2/0 processed for a stage-scoped processor change, `2d` control 0/1, clean
+  equal), metadata decoder (0 processed / 1 reused for each of the four wired stores), shared dependency
+  (2 processed / 2 reused, only the two rows sharing the image, clean equal), new resource (1 processed
+  / 3 reused of 4, clean equal) and viewer-only (0 processed / 1 reused for each wired store).
+
+The log is `logs/fixture-mechanics.log`. These are fixture mechanics checks, not real-ROM results.
+
+## Real-ROM run sequence (still to do, in order)
+
+All runs need the quiet PC and only one full preparation at a time. Run from the worktree with the
+Release executable at `src\DqixDesktop\bin\Release\net10.0-windows\win-x64` (or pass `-AppPath`) and ROM
+`C:/Users/johnn/Desktop/v1-acceptance/rom/dqix.nds` (SHA-256
+`a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32`, confirm before running).
+
+1. Fresh baseline clean full preparation into a new workspace folder:
+   `Invoke-DqixIncrementalInvalidation.ps1 -Execute -PrepareBaseline -RomPath <rom> -WorkspaceRoot <new-root> -SourceRoot <release-src>`.
+   Confirm the baseline counts (expected 7,481 / 14,844 / 1,997 / 21,042 = 45,364; confirm at
+   `fe7589d`) and save `preparation-run.json` + logs.
+2. Scenario 1 `no-change`: full `-Prepare` on a copy of the baseline workspace (expect 0 stages rerun,
+   0 processed / 45,364 reused, clean baseline match).
+3. Scenario 10 `viewer-only`: full `-Prepare` on a baseline copy with private `DqixTextureViewer.cs`
+   edit (expect 0 stages rerun, 0 processed / 45,364 reused, data/stage keys unchanged).
+4. Scenario 9 `new-resource`: stage-only `textures` seeded build with copied archive (expect 1
+   processed / 7,481 reused / 1 added, clean comparator match).
+5. Scenario 4 `one-archive-member`: stage-only `textures`, one NARC member byte flipped (expect 1
+   processed / 7,480 reused, clean comparator match).
+6. Scenario 2 `one-texture`: stage-only `2d`, one group input edited (expect 1 processed / 14,843
+   reused, clean comparator match).
+7. Scenario 8 `shared-dependency`: stage-only `library`, most-referenced eligible image edited (expect
+   N processed / 21,042-N reused, N>=2, clean comparator match; record `not run` with reason if no
+   shared image qualifies).
+8. Scenario 3 `one-model`: stage-only `candidates`, one decoded `.nsbmd` edited (expect 0 tracked
+   processed / 1,997 reused; Nitro contexts untracked; clean comparator match).
+9. Scenario 7 `metadata-decoder`: full `-Prepare` with private `DqixRawMaterialContext.cs` edit and
+   fresh clean workspace comparator (expect `metadata`/`library`/`checkpoint` rerun, 0 processed /
+   45,364 reused).
+10. Scenario 6 `model-decoder`: full `-Prepare` with private `CandidateNitro.cs` edit and fresh clean
+    comparator (expect `candidates`/`context`/`metadata`/`library`/`checkpoint` rerun; 1,997 processed /
+    43,367 reused; clean match).
+11. Scenario 5 `texture-decoder`: full `-Prepare` with private `DqixGraphics.cs` edit and fresh clean
+    comparator (expect ten stages rerun, `2d`+`candidates` resources processed = 16,841, library/textures
+    reused = 28,523; clean match).
+
+Each scenario command is:
+`Invoke-DqixIncrementalInvalidation.ps1 -Execute -Scenario <key> -RomPath <rom> -WorkspaceRoot <root> -BaselineWorkspace <baseline-ws>/ -SourceRoot <src> -RehashStoreObjects -UpdateMatrix` (keep one `-WorkspaceRoot` across the run; run only one scenario at a time; confirm the machine is quiet before starting). A scenario that fails its comparison or exits non-zero is recorded `fail` or `not run` with the log path; it is not skipped and not waived.
+
+## What will be verified against this document
+
+- Each CSV row gets measured denominator, processed, reused, invalidated, added, stages reran/reused,
+  elapsed seconds and clean-build match from `logs/real/<nn>-<key>.json`.
+- Any mismatch between the expected stage/rerun/resource sets above and the real-ROM result is recorded
+  under Defects in the final report; stage-scoped over-invalidation already identified (scenarios 5 and
+  6) is reported as current behavior unless the run shows a different set.
+- The ROM-free gate (145 suites, `ExpectedSuiteCount = 145`) must be green before any merge; this
+  branch stays unmerged until real-ROM results are in and the gate is green.

@@ -120,6 +120,26 @@ foreach($stage in @('candidates','context','metadata','library','checkpoint')){A
 $metadataChange=Identity (WithChange @('src/DqixDesktop/Preparation/MetadataStage.cs')) $rom
 foreach($stage in @('extraction','fonts','symbols','textures','2d','maps','recovery','candidates','context','inventory')){Assert ($metadataChange.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Metadata body change invalidated upstream stage $stage"}
 foreach($stage in @('metadata','library','checkpoint')){Assert ($metadataChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Metadata body change left stage $stage reusable"}
+# Invalidation matrix (2026-12-19): the ten real-ROM scenarios. Data-content changes (one texture,
+# one model, one archive/member, shared library image, new resource) are workspace inputs and
+# move no stage key; a repeated identity with unchanged source hashes proves no key moves.
+$dataOnly=Identity (Copy-Hashes $hashes) $rom
+foreach($stage in $expectedStages){Assert ($dataOnly.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "A workspace data-content change moved the $stage key"}
+Assert ($dataOnly.DataFingerprint -ceq $base.DataFingerprint) 'A workspace data-content change moved the data fingerprint.'
+# Metadata decoder (scenario 7): DqixRawMaterialContext.cs belongs to metadata and its dependents.
+$metadataDecoder=Identity (WithChange @('DqixRawMaterialContext.cs')) $rom
+Assert ($metadataDecoder.DataFingerprint -cne $base.DataFingerprint) 'Metadata decoder change did not move the data identity.'
+foreach($stage in @('extraction','fonts','symbols','textures','2d','maps','recovery','candidates','context','inventory')){Assert ($metadataDecoder.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Metadata decoder change invalidated stage $stage"}
+foreach($stage in @('metadata','library','checkpoint')){Assert ($metadataDecoder.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Metadata decoder change left stage $stage reusable"}
+# Viewer-only setting (scenario 10): the application fingerprint moves and nothing prepared does.
+$viewerOnly=Identity (WithChange @('DqixTextureViewer.cs')) $rom
+Assert ($viewerOnly.ApplicationFingerprint -cne $base.ApplicationFingerprint) 'Viewer-only change did not move the application identity.'
+Assert ($viewerOnly.DataFingerprint -ceq $base.DataFingerprint) 'Viewer-only change moved the data identity.'
+foreach($stage in $expectedStages){Assert ($viewerOnly.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Viewer-only change invalidated stage $stage"}
+# Shared stage-table dependency: every stage declares dqix-preparation-stages.json, so a change to
+# the shared table invalidates all thirteen stage keys.
+$sharedTable=Identity (WithChange @('dqix-preparation-stages.json')) $rom
+foreach($stage in $expectedStages){Assert ($sharedTable.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Shared stage-table change left stage $stage reusable"}
 # Recovery reads TEXTURE_EXPORT: changing the stage body invalidates recovery and downstream.
 $recoveryChange=Identity (WithChange @('src/DqixDesktop/Preparation/RecoveryStage.cs')) $rom
 foreach($stage in @('extraction','fonts','symbols','textures','2d','candidates')){Assert ($recoveryChange.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Recovery change invalidated upstream stage $stage"}
