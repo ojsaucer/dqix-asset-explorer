@@ -76,7 +76,11 @@ if(!$loadedFromCache){
     $oldTemp=$env:TEMP;$oldTmp=$env:TMP
     try{
         $env:TEMP=$compiler;$env:TMP=$compiler
-        Add-Type -Path $helperPaths -ReferencedAssemblies $refs -IgnoreWarnings
+        # DqixFileSafety loads DqixPreparationFiles.cs before this script runs in the font exporter;
+        # compiling it a second time in the same session makes Add-Type reject the duplicate type.
+        $compilePaths=@($helperPaths)
+        if('DqixPreparationFiles' -as [type]){$compilePaths=@($helperPaths|Where-Object{[IO.Path]::GetFileName($_) -ine 'DqixPreparationFiles.cs'})}
+        Add-Type -Path $compilePaths -ReferencedAssemblies $refs -IgnoreWarnings
     }finally{
         $env:TEMP=$oldTemp;$env:TMP=$oldTmp
         Remove-Item -LiteralPath $compiler -Recurse -Force

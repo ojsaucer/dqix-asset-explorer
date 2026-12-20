@@ -214,5 +214,24 @@ $cacheAssignments=@($initializer.FindAll({param($node) $node -is [Management.Aut
 if($cacheAssignments.Count -ne 0){throw 'Initialize-DqixViewerStartup.ps1 overwrites its CacheDirectory parameter (PowerShell variable names are case-insensitive).'}
 $compileAssignments=@($initializer.FindAll({param($node) $node -is [Management.Automation.Language.AssignmentStatementAst] -and $node.Left -is [Management.Automation.Language.VariableExpressionAst] -and $node.Left.VariablePath.UserPath -ieq 'compileCacheDirectory'},$true))
 if($compileAssignments.Count -lt 1){throw 'Initialize-DqixViewerStartup.ps1 no longer keeps the compile cache in its own variable.'}
-[ordered]@{Status='passed';Assertions=[StartupRegression]::Passed.Count+2;Checks=[StartupRegression]::Passed;ReparseRejected=$true;Events=[StartupRegression]::Events;Artifacts=$run}|ConvertTo-Json -Depth 8|Set-Content "$run\summary.json" -Encoding UTF8
-Write-Output "$([StartupRegression]::Passed.Count+2) startup assertions passed: $run"
+function Get-DqixDeclaredHelpers([string]$ScriptPath){
+    $helperTokens=$null;$helperErrors=$null
+    $tree=[Management.Automation.Language.Parser]::ParseFile($ScriptPath,[ref]$helperTokens,[ref]$helperErrors)
+    if($helperErrors.Count -ne 0){throw ('Helper list parse error in '+$ScriptPath+': '+$helperErrors[0].Message)}
+    $names=New-Object System.Collections.Generic.List[string]
+    $assignments=$tree.FindAll({param($node) $node -is [Management.Automation.Language.AssignmentStatementAst] -and $node.Left -is [Management.Automation.Language.VariableExpressionAst] -and $node.Left.VariablePath.UserPath -ieq 'helpers'},$true)
+    foreach($assignment in $assignments){
+        $literals=$assignment.Right.FindAll({param($node) $node -is [Management.Automation.Language.StringConstantExpressionAst]},$true)
+        foreach($literal in $literals){ if($literal.Value -match '\.cs$' -and -not $names.Contains($literal.Value)){ $names.Add($literal.Value) } }
+    }
+    return [string[]]$names.ToArray()
+}
+$compileHelpers=Get-DqixDeclaredHelpers (Join-Path $PSScriptRoot 'CompileAll2.ps1')
+$startupHelpers=Get-DqixDeclaredHelpers (Join-Path $PSScriptRoot 'Initialize-DqixViewerStartup.ps1')
+$preloadedHelpers=@('DqixPreparationFiles.cs')
+$missingStartup=@($compileHelpers|Where-Object{$startupHelpers -notcontains $_ -and $preloadedHelpers -notcontains $_})
+if($missingStartup.Count -ne 0){throw ('Initialize-DqixViewerStartup.ps1 helper list is missing CompileAll2.ps1 helpers: '+($missingStartup -join ', '))}
+$extraStartup=@($startupHelpers|Where-Object{$compileHelpers -notcontains $_})
+if($extraStartup.Count -ne 0){throw ('Initialize-DqixViewerStartup.ps1 helper list has helpers absent from CompileAll2.ps1: '+($extraStartup -join ', '))}
+[ordered]@{Status='passed';Assertions=[StartupRegression]::Passed.Count+3;Checks=[StartupRegression]::Passed;ReparseRejected=$true;Events=[StartupRegression]::Events;Artifacts=$run}|ConvertTo-Json -Depth 8|Set-Content "$run\summary.json" -Encoding UTF8
+Write-Output "$([StartupRegression]::Passed.Count+3) startup assertions passed: $run"
