@@ -1,0 +1,38 @@
+== run1 early interruption snapshot ==
+Sun Dec 20 01:19:33 UTC 2026
+-- log tail
+Extracted 5000 / 7516 files...
+Extracted 5500 / 7516 files...
+Extracted 6000 / 7516 files...
+Extracted 6500 / 7516 files...
+Extracted 7000 / 7516 files...
+Extracted 7500 / 7516 files...
+-- build top
+total 31
+drwxr-xr-x 1 johnn 197609     0 Dec 19 18:18 .
+drwxr-xr-x 1 johnn 197609     0 Dec 19 18:18 ..
+-rw-r--r-- 1 johnn 197609     6 Dec 19 18:18 .extraction.partial
+-rw-r--r-- 1 johnn 197609     0 Dec 19 18:18 .preparation.lock
+-rw-r--r-- 1 johnn 197609    75 Dec 19 18:18 INCOMPLETE.txt
+-rw-r--r-- 1 johnn 197609 22890 Dec 19 18:18 preparation-identity.json
+-rw-r--r-- 1 johnn 197609   320 Dec 19 18:18 preparation-transaction.json
+-- markers/staging
+-rw-r--r-- 1 johnn 197609  6 Dec 19 18:18 /c/Users/johnn/Desktop/v1-acceptance/agent3-real-rom-2026-12-19/ws-real/a5bbe96f69256d97/b-251d452f2153/.extraction.partial
+-rw-r--r-- 1 johnn 197609  0 Dec 19 18:18 /c/Users/johnn/Desktop/v1-acceptance/agent3-real-rom-2026-12-19/ws-real/a5bbe96f69256d97/b-251d452f2153/.preparation.lock
+-rw-r--r-- 1 johnn 197609 75 Dec 19 18:18 /c/Users/johnn/Desktop/v1-acceptance/agent3-real-rom-2026-12-19/ws-real/a5bbe96f69256d97/b-251d452f2153/INCOMPLETE.txt
+-- journal
+{
+  "SchemaVersion": 1,
+  "Kind": "dqix-preparation-transaction",
+  "TransactionId": "747b0e9dc36a45fb9f206c779b550ba4",
+  "Stage": "extraction",
+  "Directory": "UNPACKED",
+  "Mode": "direct",
+  "HadPrevious": false,
+  "ReceiptBefore": null,
+  "Staging": null,
+  "StartedUtc": "2026-12-20T01:18:46.0116845Z"
+}-- stage receipts
+none
+-- tree file count
+5

@@ -1,0 +1,8 @@
+FAIL: the failure names the missing catalog manifest
+At C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\repo\Test-DqixCheckpointStage.ps1:19 char:28
++     if (-not $Condition) { throw "FAIL: $Name" }
++                            ~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : OperationStopped: (FAIL: the failu...atalog manifest:String) [], RuntimeException
+    + FullyQualifiedErrorId : FAIL: the failure names the missing catalog manifest
+ 
+exit=1
