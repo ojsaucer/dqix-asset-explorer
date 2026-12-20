@@ -54,11 +54,12 @@ Workspace: `C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\ws-r
 - State left: `.textures.partial`, journal `Stage: textures` transaction `76e1e31e9d8f4daeb8a88bdb3e7e1a20`, `TEXTURE_EXPORT` folders empty, 3 stage receipts (extraction, fonts, symbols), `INCOMPLETE.txt`. Textures had run at least 53 min 33 s and up to about 58 min without finishing, longer than the earlier full clean runs on this machine (textures took 2929.0 s and 2775.5 s in `docs/workbench/real-rom-reproducibility-2026-12-19/logs/clean-a.log` and `clean-b.log`, and 1863–3103 s in `docs/workbench/quiet-pc-validation-2026-12-19.md`). The stage logs progress only after all source resources are processed and committed, so no progress line appeared before the interruption.
 - Evidence: `logs/real-rom-run4-prepare-inprogress.log` (27 lines), validation root `logs/run4-prepare.log`, `logs/run4-stage-times.txt`.
 
-### Run 5 — resume after the offline interruption (in progress)
+### Run 5 — resume after the offline interruption (in progress at the turn limit)
 
 - Start 2026-12-20T18:59:22Z with the same Release win-x64 exe built at `bdef739`. Recovery: `Recovered the interrupted textures attempt: dropped-unfinished` for transaction `76e1e31e9d8f4daeb8a88bdb3e7e1a20` at 2026-12-20T18:59:33Z (`recovery-76e1e31e9d8f4daeb8a88bdb3e7e1a20.json`).
 - Extraction reused (stage key `388ec81341f34608`), fonts reused (stage key `12c679ae96e6d9b8`), symbols reused (stage key `725fa4c34a463e39`).
-- Textures started at 2026-12-20T19:00:02Z (direct transaction `85cae63cbc5a4fee834de09ac8cdf037`), `Inspecting 7481 source files. Originals will not be changed.` Stage wall time not yet known.
+- Textures started at 2026-12-20T19:00:02Z (direct transaction `85cae63cbc5a4fee834de09ac8cdf037`). Output: `TEXTURE_EXPORT: 77359 inspected, 7152 archives extracted, 570 duplicate archives, 37331 unresolved, 0 failed, 3891 Nitro groups held for the texture stages`; `Textures resource store: 7481 processed, 0 reused`. `Completed stage: textures (2626.5s)` at 2026-12-20T19:43:48Z (43 min 46.5 s); receipt `stage-textures.json` exists.
+- 2d started at 2026-12-20T19:43:48Z (staged transaction `7866b572af2d46f5b30f5f92aa3d9fb2`, `.2d.staging-340952edaff84d9a8b84e74c5e4167fb`), log line `DQIX 2D: inventorying 77359 inputs`. It was still running when the turn limit was reached; the preparation was left running, not killed.
 - Evidence: `logs/real-rom-run5-prepare-inprogress.log`, validation root `logs/run5-prepare.log`, `logs/run5-stage-times.txt`.
 
 ## 3. Recovery / repair checks on real workspaces (partial)
@@ -84,9 +85,9 @@ Not run. The 120-minute turn limit and the textures stage time (more than 52 min
 
 | Item | Reason |
 | --- | --- |
-| Middle-stage (recovery) and late-stage (checkpoint) interruption at planned points | Textures did not finish before the 120-minute turn limit. |
-| Final recovery run to completion on `ws-real` (reuse, checkpoint, inventory, activation) | Same reason; `ws-real` remains incomplete with a textures direct transaction. |
-| Recovery cooking on the completed `ws-real` (corrupt-receipt redo, move/repair) | No completed `ws-real`; only fail-closed repair checks on the stale real copy and the incomplete workspace ran. |
+| Middle-stage (recovery) and late-stage (checkpoint) interruption at planned points | Textures finished in run 5 at 2626.5 s; the turn limit was reached with 2d running. |
+| Final recovery run to completion on `ws-real` (reuse, checkpoint, inventory, activation) | Same reason; `ws-real` is incomplete with 2d running (staged transaction `7866b572af2d46f5b30f5f92aa3d9fb2`). |
+| Recovery cooking on the completed `ws-real` (corrupt-receipt redo, move/repair) | No completed `ws-real` yet; only fail-closed repair checks on the stale real copy and the incomplete workspace ran. |
 | `Test-DqixPreparedResourceIntegration.ps1` full PASS and UI child | Blocked by the missing `DqixMovieResource.cs` entry in `Initialize-DqixViewerStartup.ps1`; the UI child and later checks were not reached. |
 | Timed real full-ROM rebuild from scratch | 120-minute turn limit. |
 
