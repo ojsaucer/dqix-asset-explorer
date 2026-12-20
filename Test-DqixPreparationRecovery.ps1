@@ -177,6 +177,14 @@ try {
     Assert 'the receipt records the inventory entry count' ([int]$inventoryReceipt.InventoryEntryCount -gt 0 -and [int]$inventoryReceipt.InventoryEntryCount -eq [int]((Get-Content -LiteralPath $inventorySummary -Raw | ConvertFrom-Json).Summary.TotalEntries))
     Assert 'the receipt records the inventory generation duration' ([double]$inventoryReceipt.InventoryGenerationMilliseconds -ge 0 -and [double]$inventoryReceipt.TotalMilliseconds -gt 0)
     Assert 'the receipt records the inventory summary location and hash' ([string]$inventoryReceipt.InventorySummaryPath -eq 'UNIVERSAL_INVENTORY/universal-inventory-summary.json' -and (Test-Path -LiteralPath $inventorySummary -PathType Leaf) -and [string]$inventoryReceipt.InventorySummarySHA256 -eq (Get-FileHash -LiteralPath $inventorySummary -Algorithm SHA256).Hash.ToLowerInvariant())
+    # A truncated stage receipt is not reused: the next run reports it, redoes the stage and keeps the output.
+    $savedInventoryHash = (Get-FileHash -LiteralPath $inventoryFile -Algorithm SHA256).Hash
+    [IO.File]::WriteAllText($inventoryReceiptPath, '{"Stage":"inventory"', (New-Object Text.UTF8Encoding($false)))
+    $redone = Invoke-App @('-Stage', 'inventory', '-Build', $receiptBuild, '-RomPath', $romPath, '-RomSHA256', $romHash, '-SourceRoot', $repo)
+    Assert 'a truncated receipt makes the stage redo instead of reuse' ($redone.Exit -eq 0 -and $redone.Text -match 'Stage record cannot be read' -and $redone.Text -match 'redoing inventory') ("exit " + $redone.Exit + ': ' + $redone.Text)
+    $redoneReceipt = Get-Content -LiteralPath $inventoryReceiptPath -Raw | ConvertFrom-Json
+    Assert 'the truncated-receipt redo writes a fresh executed receipt' ($redoneReceipt.Stage -eq 'inventory' -and $redoneReceipt.Mode -eq 'executed')
+    Assert 'the truncated-receipt redo keeps the inventory output byte for byte' ((Get-FileHash -LiteralPath $inventoryFile -Algorithm SHA256).Hash -eq $savedInventoryHash)
     Write-Host ("PASS: $($script:checks) preparation recovery and receipt checks.")
 }
 finally {

@@ -547,9 +547,37 @@ namespace Dqix.Preparation
                 !DqixPreparationFiles.ReceiptPinMatches(extractionPath, extractionPin, token))
                 throw new InvalidDataException("Extraction receipt differs from resource checkpoint pin.");
             Dictionary<string, object> extraction = ReadObject(extractionPath);
+            string extractionFingerprint = Value(extraction, "Fingerprint");
             if (Number(extraction, "SchemaVersion") != 1 || !String.Equals(Value(extraction, "Stage"), "extraction", StringComparison.Ordinal) ||
                 !String.Equals(Value(extraction, "RomSHA256"), romSha256, StringComparison.Ordinal) ||
-                !String.Equals(Value(extraction, "Fingerprint"), fingerprint, StringComparison.Ordinal))
+                extractionFingerprint == null || !SourceHash.IsMatch(extractionFingerprint))
+                throw new InvalidDataException("Resource extraction receipt identity differs.");
+            Dictionary<string, object> fontsReceipt = ReadObject(DqixPreparationFiles.LocalPath(Path.Combine(root, "stage-fonts.json")));
+            Dictionary<string, object> symbolsReceipt = ReadObject(DqixPreparationFiles.LocalPath(Path.Combine(root, "stage-symbols.json")));
+            bool stageKeysPresent = extraction.ContainsKey("StageKey") || extraction.ContainsKey("UpstreamKeys") ||
+                fontsReceipt.ContainsKey("StageKey") || fontsReceipt.ContainsKey("UpstreamKeys") ||
+                symbolsReceipt.ContainsKey("StageKey") || symbolsReceipt.ContainsKey("UpstreamKeys");
+            if (stageKeysPresent)
+            {
+                string extractionStageKey = Value(extraction, "StageKey");
+                if (extractionStageKey == null || !SourceHash.IsMatch(extractionStageKey))
+                    throw new InvalidDataException("Resource extraction receipt stage key is invalid.");
+                foreach (Dictionary<string, object> receipt in new Dictionary<string, object>[] { fontsReceipt, symbolsReceipt })
+                {
+                    if (receipt.ContainsKey("StageKey"))
+                    {
+                        string ownKey = Value(receipt, "StageKey");
+                        if (ownKey == null || !SourceHash.IsMatch(ownKey))
+                            throw new InvalidDataException("Resource extraction receipt stage key differs from the resource stages.");
+                    }
+                    object upstreamValue;
+                    Dictionary<string, object> upstream = receipt.TryGetValue("UpstreamKeys", out upstreamValue) ? upstreamValue as Dictionary<string, object> : null;
+                    string upstreamKey = upstream != null ? Value(upstream, "extraction") : null;
+                    if (upstreamKey == null || !SourceHash.IsMatch(upstreamKey) || !String.Equals(upstreamKey, extractionStageKey, StringComparison.Ordinal))
+                        throw new InvalidDataException("Resource extraction receipt stage key differs from the resource stages.");
+                }
+            }
+            else if (!String.Equals(extractionFingerprint, fingerprint, StringComparison.Ordinal))
                 throw new InvalidDataException("Resource extraction receipt identity differs.");
             Dictionary<string, string> originals = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (object item in ArrayField(extraction, "Files"))

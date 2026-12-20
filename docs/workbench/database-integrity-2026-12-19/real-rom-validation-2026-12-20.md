@@ -117,14 +117,13 @@ Not run. No fresh scope was created; `ws-real` remains the build from runs 1-6. 
 | --- | --- |
 | Middle-stage (recovery) and late-stage (checkpoint) interruption at planned points | Preparation completed without a planned kill at those points: run 5 was left running across the turn boundary and reached checkpoint; run 6 completed after the corrupt-receipt recovery check. |
 | Timed real full-ROM rebuild from scratch (fresh scope) | Not run; the existing `ws-real` build was reused and finished. |
-| Defect 4 fix and its regression test | Product code was not edited this turn. The checkpoint refusal was worked around by redoing the reused extraction receipt (run 6). |
 
 ## Defects and environment findings (all pre-existing at canonical `82848a1`, none caused by D1/D2)
 
 1. **Missing-manifest refusal loses its detail** - `Test-DqixCheckpointStage.ps1` fails assertion 13 of 18. `CheckpointStage.Run` throws `InvalidDataException` with `Required catalog manifest missing: assets.csv`; `Program.RefusalSentence` turns any `InvalidDataException` (other than two special phrases) into the generic `Cannot read ...` sentence. Direct canonical DLL probe confirms exit 2 with the generic sentence. Fix direction: keep the detail for `InvalidDataException` raised by the preparation stages, or use `FileNotFoundException` with the same message; do not weaken the test.
 2. **Viewer startup helper list is missing `DqixMovieResource.cs`** - `Initialize-DqixViewerStartup.ps1` compiles `MoviesPage.cs` without `DqixMovieResource.cs`, so the runtime launcher and `Test-DqixPreparedResourceIntegration.ps1` fail at catalog initialization (`DqixMovieResource` not found). `CompileAll2.ps1` and `Initialize-DqixSymbolsHelpers.ps1` list the file. Fix direction: add it to the viewer startup helper list (and its bound hash list) in a reviewed code change.
 3. **Compile-cache prerequisite for font helpers** - Without `DQIX_COMPILE_CACHE`, `Export-DqixFontMasks.ps1` fails with `The type name 'DqixPreparationFiles' already exists` because `Initialize-DqixSymbolsHelpers.ps1` compiles `DqixPreparationFiles.cs` after `DqixFileSafety.ps1` already loaded it. Setting the cache (as the gate does) avoids this; the integration test does not set it itself.
-4. **Checkpoint refuses a reused extraction receipt after a whole-code data fingerprint change (found in run 5, not fixed)** - `CheckpointStage.NewResourcePackageBinding` takes `Fingerprint` from the fonts/symbols receipts and `ConfirmResourcePackages` requires the extraction receipt `Fingerprint` to equal it. In `ws-real`, `stage-extraction.json` was written at `82848a1` with `Fingerprint` `7f50431cd17bd2f817ea7b429a59759f05c4529bbb89293aa712d662aef42d04`, while fonts and symbols were redone at `4585a7b` with `Fingerprint` `ad154d298842eb21675efc305ab35f77da968a99bef3b7e5b86d90b2ab2e45ce`. Extraction's stage key (`388ec81341f34608...`) did not change, so preparation correctly reused it; checkpoint then failed with exit 2 and `Resource extraction receipt identity differs.` This is pre-existing at `bdef739` and appears when a build reuses a receipt from before a data-fingerprint change. Fix direction: bind the extraction receipt by its verified stage key (or rewrite the receipt fingerprint on reuse) rather than comparing a whole-preparation fingerprint across receipts. Workaround used for validation: corrupting `stage-extraction.json` forced a redo of extraction at the current fingerprint (run 6), after which checkpoint passed. Product code was not changed this turn.
+4. **Checkpoint refuses a reused extraction receipt after a whole-code data fingerprint change (found in run 5; fixed 2026-12-20, see below)** - `CheckpointStage.NewResourcePackageBinding` takes `Fingerprint` from the fonts/symbols receipts and `ConfirmResourcePackages` requires the extraction receipt `Fingerprint` to equal it. In `ws-real`, `stage-extraction.json` was written at `82848a1` with `Fingerprint` `7f50431cd17bd2f817ea7b429a59759f05c4529bbb89293aa712d662aef42d04`, while fonts and symbols were redone at `4585a7b` with `Fingerprint` `ad154d298842eb21675efc305ab35f77da968a99bef3b7e5b86d90b2ab2e45ce`. Extraction's stage key (`388ec81341f34608...`) did not change, so preparation correctly reused it; checkpoint then failed with exit 2 and `Resource extraction receipt identity differs.` This is pre-existing at `bdef739` and appears when a build reuses a receipt from before a data-fingerprint change. Workaround used for validation: corrupting `stage-extraction.json` forced a redo of extraction at the current fingerprint (run 6), after which checkpoint passed. Fixed in the Defect 4 fix section below.
 
 ## Step 1 fixes (2026-12-20, after the first 120-minute turn)
 
@@ -156,3 +155,49 @@ Verification at `b66b526`:
   - ValidateOnly refuses a conflicting symbol override.
   - Actual launcher fails closed after native font source tampering.
   - `packaged-resource integration; synthetic catalog/ROM identity, real resource bytes.` Evidence path `integration-test-fix4`.
+
+## Defect 4 fix (2026-12-20)
+
+- **Pre-fix reproduction (ROM-free):**
+  - New case in `Test-DqixResourcePackages.ps1` (stored extraction receipt with older fingerprint `4…`, matching stage key `1…`, fonts/symbols receipts with current fingerprint `b…` and `UpstreamKeys.extraction = 1…`) failed against the old script at `DqixResourcePackages.ps1:33` with `Resource extraction receipt identity differs.`.
+  - New case in `Test-DqixCheckpointStage.ps1` against the pre-fix non-RID DLL (`8309afd521a3c6228a4134a9606b1663a1e257fd44076882a32a7142e36cb444`) failed on the older-fingerprint reuse with `Resource extraction receipt identity differs.`.
+- **Narrow fix:** only the extraction identity check in `ConfirmResourcePackages` (`src/DqixDesktop/Preparation/CheckpointStage.cs`) and its script mirror `Confirm-DqixResourcePackages` (`DqixResourcePackages.ps1`) changed; no binding or checkpoint fields were added and checkpoint bytes/parity are unchanged.
+  - Extraction receipt schema/stage/ROM and 64-hex fingerprint format, the extraction receipt pin, the ROM hash, the extraction file list, and original hashes against package manifests remain enforced.
+  - Fonts and symbols receipts must still match the binding fingerprint, manifest pin, file list, and source hashes.
+  - When any of the extraction, fonts, or symbols receipts declares `StageKey` or `UpstreamKeys`, the extraction receipt must declare a valid 64-hex `StageKey`, each package receipt must carry a valid `StageKey` if declared, and both package receipts must name that same valid extraction stage key in `UpstreamKeys.extraction`. A missing, malformed, or changed key refuses with `Resource extraction receipt stage key differs from the resource stages.` (or `...is invalid.`), regardless of fingerprint equality.
+  - Receipts without any stage-key fields (legacy/simple fixtures) keep the original exact extraction-fingerprint equality check.
+- **Regression tests added:**
+  - `Test-DqixResourcePackages.ps1`: older-fingerprint reuse with matching stage keys passes; changed extraction stage key refused with an older fingerprint; changed stage key refused even with equal fingerprints; missing upstream key refused; truncated extraction receipt refused. Result: PASS, 22 checks, exit 0.
+  - `Test-DqixCheckpointStage.ps1`: synthetic fixture receipts now carry `StageKey` and `UpstreamKeys.extraction`; added older-fingerprint reuse pass, changed-stage-key refusal (message names the extraction stage key, leaves no staging folder), and truncated `stage-checkpoint.json` redo assertions. Result on the validation `repo` worktree with the fixed test DLL: PASS, exit 0, 26 assertions; real prepared-build parity checkpoint bytes identical.
+  - `Test-DqixPreparationRecovery.ps1`: truncated `stage-inventory.json` makes the next run redo inventory, write an executed receipt, and keep inventory output byte for byte. Result: PASS, 25 checks, exit 0.
+- **ROM-free / checkpoint suites run this turn (test-only DLL built with `-p:UseAppHost=false`; 0 exe files in its output folder; DLL SHA-256 `57849aed85e138bf96c4d1a37fbb158c0b7f1de44bf5b2de9cbc0c14950192ba`):**
+  - `Test-DqixResourcePackages.ps1`: PASS, 22 checks, exit 0.
+  - `Test-DqixCheckpointStage.ps1` (real-checkpoint, validation `repo` prepared build): PASS, 26 assertions, exit 0.
+  - `Test-DqixRomCheckpoint.ps1`: PASS, 53 checks, exit 0.
+  - `Test-DqixViewerCheckpoint.ps1`: PASS, 60 assertions, exit 0.
+  - `Test-DqixTransactionPathBudget.ps1`: PASS, 5 checks, exit 0.
+  - `Test-DqixPreparationRecovery.ps1` (`DQIX_V1_APP` = test DLL): PASS, 25 checks, exit 0.
+  - `Test-DqixPreparationIncremental.ps1`: PASS, 631 checks, exit 0.
+  - `Test-DqixBuildIdentity.ps1`: PASS, 4 checks, exit 0.
+  - `Test-DqixTestRegistry.ps1`: PASS, 3167 checks (278 scripts, 13 drivers, 145 gate suites, 5 unverified), exit 0.
+  - `Test-DqixStageTransaction.ps1`: SKIP, exit 0, `SKIP: the prepared build has only 0 copyable 2D rows.` The prepared copy's `TEXTURE_EXPORT\files.csv` uses relative `UNPACKED\...` paths and the test filters them with `Test-Path` from the repo directory. `tests/v1-01/Test-DqixPreparationTransaction.ps1` (same row filter) and `tests/v1-01/Test-DqixPreparationIdentity.ps1` (runs `dotnet build -c Release -t:Rebuild`, which would build a new exe) were not run.
+  - Full 145-suite gate was not run in this turn.
+- **Short real-data reuse test on completed `ws-real`:**
+  - Backed up the completed state to `evidence\defect4-reuse-backup`; swapped in the saved `82848a1` extraction receipt (`evidence\real-rom-stage-extraction-82848a1.json`, SHA-256 `f52a1d45575edfeb93a90c0b4a714f7f65e0e4784085bbab18cb0157b69d895d`, fingerprint `7f5043…`, stage key `388ec8…`), while fonts and symbols receipts stayed at fingerprint `ad154d…`.
+  - Ran `dotnet.exe DQIXAssetExplorer.dll -Prepare <rom> -Workspace <ws-real> -SourceRoot C:\Users\johnn\Desktop\dqix-wt\master -NoOpen` with the test DLL (no exe built/overwritten). A first foreground attempt was cut by the tool's time limit after it had verified extraction through recovery; the workspace was left incomplete with no staging folder, and the background rerun recovered and completed. Run duration 201,044 ms (`PERF|load.prep_rom|201044`; `preparation-run.json` total 200,957 ms), under the 10-minute limit. Log: `logs/real-rom-defect4-reuse.log`.
+  - Exact log lines:
+    - `Reused completed stage: extraction (stage key 388ec81341f34608)`
+    - `Reused completed stage: fonts (stage key 12c679ae96e6d9b8)`
+    - `Reused completed stage: symbols (stage key 725fa4c34a463e39)`
+    - `Stage checkpoint is stale: its stage key changed (2a694871b95a6f4f -> 90b94779757bbf66); redoing it`
+    - `Preparing: checkpoint`
+    - `Wrote checkpoint: ...\checkpoint\viewer-checkpoint.json (assets=16026, occurrences=21042)`
+    - `Completed stage: checkpoint (47.9s)`
+    - `Data fingerprint: cbd933b01a0b09a50d23a05f64b120f1cef32d3abf62088d50697b1cf8c01695`
+    - `Complete: True`
+    - `PERF|load.prep_rom|201044`
+    - `  extraction: verified - Reused: stage key 388ec81341f34608 matched, 7521 file(s) hashed again.`
+    - `  checkpoint: executed (47.9 s) - 16026 assets, 21042 occurrences, 6 manifests.`
+    - `  inventory: verified - Reused: stage key 42215b3add85901f matched, 2 file(s) hashed again.`
+  - Post-run state: extraction receipt SHA-256 unchanged (`f52a1d45…`, fingerprint still `7f5043…`), `INCOMPLETE.txt` absent, no staging folder or transaction journal left, `stage-checkpoint.json` `Mode: executed` with stage key `90b94779757bbf66…`. The new checkpoint's `ResourcePackages.Fingerprint` is `ad154d…` (from fonts/symbols receipts) and `Confirm-DqixResourcePackages` with the fixed script passes on the real checkpoint. Backup of the pre-test completed state remains in `evidence\defect4-reuse-backup`.
+  - This run used the pre-existing ROM and completed workspace; no timed fresh rebuild or middle/late-stage interruption runs were started.

@@ -44,6 +44,41 @@ $legacy.Packages[1].ReceiptSHA256=(Get-FileHash -LiteralPath (Join-Path $run 'st
 $legacy.ExtractionReceiptSHA256=(Get-FileHash -LiteralPath (Join-Path $run 'stage-extraction.json') -Algorithm SHA256).Hash
 Confirm-DqixResourcePackages $run $rom $legacy
 Check $true 'A checkpoint with the whole-file receipt hash (older record) still verifies'
+# Defect 4: a reused extraction receipt can carry the fingerprint from the code that wrote it
+# while fonts and symbols were redone under the current data fingerprint. The extraction receipt
+# is still bound by its verified stage key: both resource receipts name that extraction stage key.
+$reuse=$run+'-reuse';Copy-Item -LiteralPath $run -Destination $reuse -Recurse
+$extractionKey='1'*64;$fontKey='2'*64;$symbolKey='3'*64;$olderFingerprint='4'*64
+$extractionReuse=Get-Content -LiteralPath (Join-Path $reuse 'stage-extraction.json') -Raw|ConvertFrom-Json
+$extractionReuse|Add-Member -NotePropertyName StageKey -NotePropertyValue $extractionKey -Force
+$extractionReuse|Add-Member -NotePropertyName UpstreamKeys -NotePropertyValue ([pscustomobject]@{}) -Force
+$extractionReuse.Fingerprint=$olderFingerprint
+Json (Join-Path $reuse 'stage-extraction.json') $extractionReuse
+foreach($spec in @(@('fonts',$fontKey),@('symbols',$symbolKey))){
+    $path=Join-Path $reuse ('stage-'+$spec[0]+'.json')
+    $receipt=Get-Content -LiteralPath $path -Raw|ConvertFrom-Json
+    $receipt|Add-Member -NotePropertyName StageKey -NotePropertyValue $spec[1] -Force
+    $receipt|Add-Member -NotePropertyName UpstreamKeys -NotePropertyValue ([pscustomobject]@{ extraction = $extractionKey }) -Force
+    Json $path $receipt
+}
+$reuseBinding=New-DqixResourcePackageBinding $reuse $rom
+Confirm-DqixResourcePackages $reuse $rom $reuseBinding
+Check ($reuseBinding.Fingerprint -ceq $fingerprint) 'Reused extraction receipt with an older fingerprint passes by matching stage key'
+$wrongKey=$run+'-wrong-key';Copy-Item -LiteralPath $reuse -Destination $wrongKey -Recurse
+$wrong=Get-Content -LiteralPath (Join-Path $wrongKey 'stage-extraction.json') -Raw|ConvertFrom-Json;$wrong.StageKey='5'*64
+Json (Join-Path $wrongKey 'stage-extraction.json') $wrong
+Reject {New-DqixResourcePackageBinding $wrongKey $rom} 'A reused extraction receipt whose stage key changed is refused'
+$wrongEqual=$run+'-wrong-key-equal';Copy-Item -LiteralPath $reuse -Destination $wrongEqual -Recurse
+$wrong=Get-Content -LiteralPath (Join-Path $wrongEqual 'stage-extraction.json') -Raw|ConvertFrom-Json;$wrong.Fingerprint=$fingerprint;$wrong.StageKey='5'*64
+Json (Join-Path $wrongEqual 'stage-extraction.json') $wrong
+Reject {New-DqixResourcePackageBinding $wrongEqual $rom} 'A changed extraction stage key is refused even when fingerprints match'
+$missingKey=$run+'-missing-key';Copy-Item -LiteralPath $reuse -Destination $missingKey -Recurse
+$path=Join-Path $missingKey 'stage-symbols.json';$receipt=Get-Content -LiteralPath $path -Raw|ConvertFrom-Json
+$receipt|Add-Member -NotePropertyName UpstreamKeys -NotePropertyValue ([pscustomobject]@{}) -Force;Json $path $receipt
+Reject {New-DqixResourcePackageBinding $missingKey $rom} 'An older fingerprint without a matching stage key in both resource receipts is refused'
+$truncated=$run+'-truncated';Copy-Item -LiteralPath $reuse -Destination $truncated -Recurse
+[IO.File]::WriteAllText((Join-Path $truncated 'stage-extraction.json'),'{"Stage":"extraction","corrupt":')
+Reject {New-DqixResourcePackageBinding $truncated $rom} 'A truncated extraction receipt is refused'
 Reject {Confirm-DqixResourcePackages $run ('c'*64) $binding} 'Different ROM identity refused'
 $copy=$binding|ConvertTo-Json -Depth 12|ConvertFrom-Json;$copy.ExtractionReceiptSHA256='0'*64
 Reject {Confirm-DqixResourcePackages $run $rom $copy} 'Original extraction receipt substitution refused'

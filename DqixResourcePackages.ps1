@@ -30,7 +30,26 @@ function Confirm-DqixResourcePackages {
     $extractionPath=Get-DqixLocalPath (Join-Path $root 'stage-extraction.json')
     if($Binding.ExtractionReceiptSHA256 -notmatch '^[a-fA-F0-9]{64}$' -or ![DqixPreparationFiles]::ReceiptPinMatches($extractionPath,$Binding.ExtractionReceiptSHA256,$CancellationToken)){throw 'Extraction receipt differs from resource checkpoint pin.'}
     $extraction=Get-Content -LiteralPath $extractionPath -Raw -Encoding UTF8|ConvertFrom-Json
-    if($extraction.SchemaVersion-ne 1 -or $extraction.Stage-cne 'extraction' -or $extraction.RomSHA256-cne $RomSHA256 -or $extraction.Fingerprint-cne $Binding.Fingerprint){throw 'Resource extraction receipt identity differs.'}
+    if($extraction.SchemaVersion-ne 1 -or $extraction.Stage-cne 'extraction' -or $extraction.RomSHA256-cne $RomSHA256 -or
+        [string]$extraction.Fingerprint -notmatch '^[a-fA-F0-9]{64}$'){throw 'Resource extraction receipt identity differs.'}
+    $resourceReceipts=@()
+    $stageKeysPresent=(@($extraction.PSObject.Properties.Name) -contains 'StageKey') -or (@($extraction.PSObject.Properties.Name) -contains 'UpstreamKeys')
+    foreach($kind in @('fonts','symbols')){
+        $receipt=Get-Content -LiteralPath (Get-DqixLocalPath (Join-Path $root ('stage-'+$kind+'.json'))) -Raw -Encoding UTF8|ConvertFrom-Json
+        if((@($receipt.PSObject.Properties.Name) -contains 'StageKey') -or (@($receipt.PSObject.Properties.Name) -contains 'UpstreamKeys')){$stageKeysPresent=$true}
+        $resourceReceipts+=[pscustomobject]@{Kind=$kind;Receipt=$receipt}
+    }
+    if($stageKeysPresent){
+        $extractionStageKey=[string]$extraction.StageKey
+        if($extractionStageKey -notmatch '^[a-fA-F0-9]{64}$'){throw 'Resource extraction receipt stage key is invalid.'}
+        foreach($item in $resourceReceipts){
+            $receipt=$item.Receipt
+            if((@($receipt.PSObject.Properties.Name) -contains 'StageKey') -and ([string]$receipt.StageKey -notmatch '^[a-fA-F0-9]{64}$')){throw 'Resource extraction receipt stage key differs from the resource stages.'}
+            $upstreamKey=$null
+            if((@($receipt.PSObject.Properties.Name) -contains 'UpstreamKeys') -and $null -ne $receipt.UpstreamKeys -and (@($receipt.UpstreamKeys.PSObject.Properties.Name) -contains 'extraction')){$upstreamKey=[string]$receipt.UpstreamKeys.extraction}
+            if($null -eq $upstreamKey -or $upstreamKey -notmatch '^[a-fA-F0-9]{64}$' -or $upstreamKey -cne $extractionStageKey){throw 'Resource extraction receipt stage key differs from the resource stages.'}
+        }
+    }elseif($extraction.Fingerprint -cne $Binding.Fingerprint){throw 'Resource extraction receipt identity differs.'}
     $originals=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach($file in $extraction.Files){
         $CancellationToken.ThrowIfCancellationRequested()

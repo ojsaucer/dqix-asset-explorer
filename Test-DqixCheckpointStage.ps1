@@ -84,6 +84,8 @@ try {
     # The resource package records the stage reads: two packages bound to one extraction receipt.
     $rom = 'a' * 64
     $fingerprint = 'b' * 64
+    $extractionKey = 'c' * 64
+    $resourceKeys = @{ fonts = ('d' * 64); symbols = ('e' * 64) }
     $unpacked = Join-Path $stageBuild 'UNPACKED'
     [void][IO.Directory]::CreateDirectory($unpacked)
     $native = Join-Path $unpacked 'fixture.bin'
@@ -97,10 +99,12 @@ try {
             ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $packageManifest -Encoding UTF8
         $manifestSHA = (Get-FileHash -LiteralPath $packageManifest -Algorithm SHA256).Hash.ToUpperInvariant()
         [pscustomobject]@{ SchemaVersion = 1; Stage = $spec[0]; RomSHA256 = $rom; Fingerprint = $fingerprint;
+            StageKey = $resourceKeys[$spec[0]]; UpstreamKeys = [pscustomobject]@{ extraction = $extractionKey };
             Files = @([pscustomobject]@{ Path = $spec[1] + '\manifest.json'; SHA256 = $manifestSHA; Bytes = (Get-Item -LiteralPath $packageManifest).Length }) } |
             ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $stageBuild ('stage-' + $spec[0] + '.json')) -Encoding UTF8
     }
     [pscustomobject]@{ SchemaVersion = 1; Stage = 'extraction'; RomSHA256 = $rom; Fingerprint = $fingerprint;
+        StageKey = $extractionKey; UpstreamKeys = [pscustomobject]@{};
         Files = @([pscustomobject]@{ Path = 'UNPACKED\fixture.bin'; SHA256 = $nativeSHA; Bytes = (Get-Item -LiteralPath $native).Length }) } |
         ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $stageBuild 'stage-extraction.json') -Encoding UTF8
     # The source root is this repository: it holds the application manifest the identity is built from.
@@ -117,6 +121,48 @@ try {
     $firstHash = (Get-FileHash -LiteralPath $checkpointPath -Algorithm SHA256).Hash
     $second = & $dotnetHost $appDll @stageArgs
     Assert 'the second stage run reuses the verified record' ($LASTEXITCODE -eq 0 -and (@($second) -join "`n") -match 'STAGECHECKPOINT verified' -and
+        ((Get-FileHash -LiteralPath $checkpointPath -Algorithm SHA256).Hash -eq $firstHash))
+    # Defect 4: a reused extraction receipt written under an older data fingerprint is accepted
+    # when its stage key still matches both resource stage receipts.
+    $extractionReceiptPath = Join-Path $stageBuild 'stage-extraction.json'
+    $originalExtractionBytes = [IO.File]::ReadAllBytes($extractionReceiptPath)
+    $older = Get-Content -LiteralPath $extractionReceiptPath -Raw | ConvertFrom-Json
+    $older.Fingerprint = '9' * 64
+    [IO.File]::WriteAllText($extractionReceiptPath, ($older | ConvertTo-Json -Depth 5) + "`r`n", (New-Object Text.UTF8Encoding($false)))
+    Add-Content -LiteralPath $checkpointPath -Value 'tampered-old-fingerprint'
+    $olderRun = & $dotnetHost $appDll @stageArgs *>&1
+    $olderExit = $LASTEXITCODE
+    Assert 'a reused extraction receipt with an older fingerprint passes' ($olderExit -eq 0 -and ((@($olderRun) -join "`n") -match 'STAGECHECKPOINT executed') -and
+        (Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json).Mode -eq 'executed')
+    $olderCheckpoint = Get-Content -LiteralPath $checkpointPath -Raw | ConvertFrom-Json
+    Assert 'the older-fingerprint checkpoint binds the current resource fingerprint' ($olderCheckpoint.ResourcePackages.Fingerprint -ceq $fingerprint -and @($olderCheckpoint.ResourcePackages.Packages).Count -eq 2)
+    [IO.File]::WriteAllBytes($extractionReceiptPath, $originalExtractionBytes)
+    Add-Content -LiteralPath $checkpointPath -Value 'tampered-restore'
+    & $dotnetHost $appDll @stageArgs | Out-Null
+    Assert 'restoring the extraction receipt restores the original checkpoint bytes' ($LASTEXITCODE -eq 0 -and ((Get-FileHash -LiteralPath $checkpointPath -Algorithm SHA256).Hash -eq $firstHash))
+    # A changed extraction stage key is refused even when the fingerprint matches no current receipt.
+    $wrong = Get-Content -LiteralPath $extractionReceiptPath -Raw | ConvertFrom-Json
+    $wrong.Fingerprint = '9' * 64
+    $wrong.StageKey = 'f' * 64
+    [IO.File]::WriteAllText($extractionReceiptPath, ($wrong | ConvertTo-Json -Depth 5) + "`r`n", (New-Object Text.UTF8Encoding($false)))
+    Add-Content -LiteralPath $checkpointPath -Value 'tampered-wrong-key'
+    $ErrorActionPreference = 'Continue'
+    $wrongRun = & $dotnetHost $appDll @stageArgs *>&1
+    $wrongExit = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    Assert 'a changed extraction stage key still refuses' ($wrongExit -ne 0 -and ((@($wrongRun) -join "`n") -match 'Resource extraction receipt stage key differs'))
+    Assert 'the stage-key refusal leaves no temporary folder' (@(Get-ChildItem -LiteralPath $stageBuild -Directory -Filter '.checkpoint.staging-*').Count -eq 0)
+    [IO.File]::WriteAllBytes($extractionReceiptPath, $originalExtractionBytes)
+    Add-Content -LiteralPath $checkpointPath -Value 'tampered-after-key'
+    & $dotnetHost $appDll @stageArgs | Out-Null
+    Assert 'the checkpoint is restored after the stage-key refusal' ($LASTEXITCODE -eq 0 -and ((Get-FileHash -LiteralPath $checkpointPath -Algorithm SHA256).Hash -eq $firstHash))
+    # A truncated stage receipt is not reused: the stage redoes and restores the recorded output.
+    [IO.File]::WriteAllText($receiptPath, '{"Stage":"checkpoint"', (New-Object Text.UTF8Encoding($false)))
+    $truncatedRun = & $dotnetHost $appDll @stageArgs *>&1
+    $truncatedExit = $LASTEXITCODE
+    Assert 'a truncated stage receipt redoes the stage' ($truncatedExit -eq 0 -and ((@($truncatedRun) -join "`n") -match 'Stage record cannot be read') -and ((@($truncatedRun) -join "`n") -match 'redoing checkpoint'))
+    Assert 'the truncated-receipt redo restores the recorded output' ((Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json).Mode -eq 'executed' -and
+        (Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json).Stage -ceq 'checkpoint' -and
         ((Get-FileHash -LiteralPath $checkpointPath -Algorithm SHA256).Hash -eq $firstHash))
     Add-Content -LiteralPath $checkpointPath -Value 'tampered'
     & $dotnetHost $appDll @stageArgs | Out-Null
