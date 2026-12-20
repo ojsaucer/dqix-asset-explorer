@@ -1,0 +1,14 @@
+{
+    "ScenarioKey":  "viewer-only",
+    "MeasuredDenominator":  "45364",
+    "ResourcesProcessed":  "0",
+    "ResourcesReused":  "45364",
+    "ResourcesInvalidated":  "0",
+    "ResourcesAdded":  "0",
+    "StagesReran":  "",
+    "StagesReused":  "extraction;fonts;symbols;textures;2d;maps;recovery;candidates;context;metadata;library;checkpoint;inventory",
+    "ElapsedSeconds":  "516.4",
+    "CleanBuildMatch":  "True",
+    "Result":  "pass",
+    "Notes":  "clean comparison equal against baseline (quiet PC): 13/13 stage receipts, 4/4 store manifests and indexes SHA-256 equal, 105687 object files rehashed with SHA-256 and equal, 6/6 support logs and 672 AREA_MODEL_MANIFEST files equal; counts textures=7481 2d=14844 candidates=1997 library=21042; elapsed is preparation-run TotalMilliseconds"
+}

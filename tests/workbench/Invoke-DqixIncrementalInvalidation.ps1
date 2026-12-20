@@ -796,21 +796,22 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
+using System.Threading.Tasks;
 public static class DqixFastObjectHash {
     public static string[] Hashes(string dir) {
         if (!Directory.Exists(dir)) return new string[0];
         string[] files = Directory.GetFiles(dir);
-        var list = new List<string>(files.Length);
-        using (SHA256 sha = SHA256.Create()) {
-            foreach (string file in files) {
-                using (FileStream stream = File.OpenRead(file)) {
+        var list = new string[files.Length];
+        Parallel.For(0, files.Length, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i => {
+            using (SHA256 sha = SHA256.Create()) {
+                using (FileStream stream = File.OpenRead(files[i])) {
                     byte[] hash = sha.ComputeHash(stream);
-                    list.Add(Path.GetFileName(file) + "=" + BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant());
+                    list[i] = Path.GetFileName(files[i]) + "=" + BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
                 }
             }
-        }
-        list.Sort(StringComparer.Ordinal);
-        return list.ToArray();
+        });
+        Array.Sort(list, StringComparer.Ordinal);
+        return list;
     }
 }
 "@
@@ -826,12 +827,18 @@ public static class DqixFastObjectHash {
 function Compare-Builds([string]$IncBuild, [string]$CleanBuild, [string[]]$Stages, [string]$Label) {
     $problems = New-Object 'System.Collections.Generic.List[string]'
     foreach ($stage in $Stages) {
-        $incReceipt = Get-ReceiptProjection (Get-StageReceiptPath $IncBuild $stage)
-        $cleanReceipt = Get-ReceiptProjection (Get-StageReceiptPath $CleanBuild $stage)
-        if ($null -eq $incReceipt -and $null -eq $cleanReceipt) { continue }
-        if ($null -eq $incReceipt) { $problems.Add($Label + ': stage ' + $stage + ' receipt missing on incremental side'); continue }
-        if ($null -eq $cleanReceipt) { $problems.Add($Label + ': stage ' + $stage + ' receipt missing on clean side'); continue }
-        if ($incReceipt -cne $cleanReceipt) { $problems.Add($Label + ': stage ' + $stage + ' receipt differs from clean build') }
+        $incPath = Get-StageReceiptPath $IncBuild $stage
+        $cleanPath = Get-StageReceiptPath $CleanBuild $stage
+        $incExists = Test-Path -LiteralPath $incPath -PathType Leaf
+        $cleanExists = Test-Path -LiteralPath $cleanPath -PathType Leaf
+        if (-not $incExists -and -not $cleanExists) { continue }
+        if (-not $incExists) { $problems.Add($Label + ': stage ' + $stage + ' receipt missing on incremental side'); continue }
+        if (-not $cleanExists) { $problems.Add($Label + ': stage ' + $stage + ' receipt missing on clean side'); continue }
+        if ((Get-FileHash -LiteralPath $incPath -Algorithm SHA256).Hash -cne (Get-FileHash -LiteralPath $cleanPath -Algorithm SHA256).Hash) {
+            $incReceipt = Get-ReceiptProjection $incPath
+            $cleanReceipt = Get-ReceiptProjection $cleanPath
+            if ($incReceipt -cne $cleanReceipt) { $problems.Add($Label + ': stage ' + $stage + ' receipt differs from clean build') }
+        }
         $incStore = Get-StoreDigest $IncBuild $stage
         $cleanStore = Get-StoreDigest $CleanBuild $stage
         if ($incStore -cne $cleanStore) {
