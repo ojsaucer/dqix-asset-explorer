@@ -1,0 +1,6 @@
+Repair state: stale
+Repair action: refused
+Reason: The build's stage record does not match its preparation identity: This build finished under older code: stage key differs: candidates. Its files are read as they are on disk, and every file the library reads is checked again.
+Checkpoint: C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\repo\DQIX_DATA\a5bbe96f69256d97\b-251d452f2153\checkpoint\viewer-checkpoint.json
+Manifest directory: C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\repo\DQIX_DATA\a5bbe96f69256d97\b-251d452f2153\TEXTURE_LIBRARY
+exit=1

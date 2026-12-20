@@ -1,0 +1,10 @@
+Integration child failed: launcher; see 
+C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\integration-test\launcher.stderr
+At C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\repo\Test-DqixPreparedResourceIntegration.ps1:66 
+char:31
++ ... tCode-ne 0){throw "Integration child failed: $name; see $root\$name.s ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : OperationStopped: (Integration chi...launcher.stderr:String) [], RuntimeException
+    + FullyQualifiedErrorId : Integration child failed: launcher; see C:\Users\johnn\Desktop\v1-acceptance\agent3-real 
+   -rom-2026-12-19\integration-test\launcher.stderr
+ 

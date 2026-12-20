@@ -1,0 +1,88 @@
+manual stop utc: 2026-12-20T02:22:35Z
+reason: 120-minute turn limit reached before textures stage finished
+
+
+Id        : 16044
+CPU       : 1750.265625
+StartTime : 12/19/2026 6:25:53 PM
+
+
+
+stopped pid 16044
+-- build top:
+-rw-r--r-- 1 johnn 197609       6 Dec 19 18:29 .textures.partial
+drwxr-xr-x 1 johnn 197609       0 Dec 19 18:28 FONT_MASK_LIBRARY
+-rw-r--r-- 1 johnn 197609      75 Dec 19 18:18 INCOMPLETE.txt
+drwxr-xr-x 1 johnn 197609       0 Dec 19 18:29 SYMBOL_LIBRARY_ROM
+drwxr-xr-x 1 johnn 197609       0 Dec 19 18:29 TEXTURE_EXPORT
+drwxr-xr-x 1 johnn 197609       0 Dec 19 18:26 UNPACKED
+-rw-r--r-- 1 johnn 197609     584 Dec 19 18:28 extraction-generation.log
+-rw-r--r-- 1 johnn 197609     267 Dec 19 18:29 fonts-generation.log
+-rw-r--r-- 1 johnn 197609   22890 Dec 19 18:26 preparation-identity.json
+-rw-r--r-- 1 johnn 197609     324 Dec 19 18:29 preparation-transaction.json
+-rw-r--r-- 1 johnn 197609     335 Dec 19 18:26 recovery-747b0e9dc36a45fb9f206c779b550ba4.json
+-rw-r--r-- 1 johnn 197609 1361397 Dec 19 18:28 stage-extraction.json
+-rw-r--r-- 1 johnn 197609   96510 Dec 19 18:29 stage-fonts.json
+-rw-r--r-- 1 johnn 197609   25389 Dec 19 18:29 stage-symbols.json
+-rw-r--r-- 1 johnn 197609     192 Dec 19 18:29 symbols-generation.log
+-- journal:
+{
+  "SchemaVersion": 1,
+  "Kind": "dqix-preparation-transaction",
+  "TransactionId": "71633b0cab8a4dd580faf644bde1cfd8",
+  "Stage": "textures",
+  "Directory": "TEXTURE_EXPORT",
+  "Mode": "direct",
+  "HadPrevious": false,
+  "ReceiptBefore": null,
+  "Staging": null,
+  "StartedUtc": "2026-12-20T01:29:58.8638187Z"
+}
+-- log:
+ROM: C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds
+Source root: C:\Users\johnn\Desktop\dqix-wt\master
+Workspace: C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\ws-real
+Reading preparation identity
+Recovered the interrupted extraction attempt: dropped-unfinished - The unfinished attempt was dropped; it had no earlier output, so the stage has none.
+Recovery record: C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\ws-real\a5bbe96f69256d97\b-251d452f2153\recovery-747b0e9dc36a45fb9f206c779b550ba4.json
+Build folder: b-251d452f2153
+Preparing: extraction
+Transaction fd20ea4bb631 opened for stage extraction (direct)
+Extracted 0 / 7516 files...
+Extracted 500 / 7516 files...
+Extracted 1000 / 7516 files...
+Extracted 1500 / 7516 files...
+Extracted 2000 / 7516 files...
+Extracted 2500 / 7516 files...
+Extracted 3000 / 7516 files...
+Extracted 3500 / 7516 files...
+Extracted 4000 / 7516 files...
+Extracted 4500 / 7516 files...
+Extracted 5000 / 7516 files...
+Extracted 5500 / 7516 files...
+Extracted 6000 / 7516 files...
+Extracted 6500 / 7516 files...
+Extracted 7000 / 7516 files...
+Extracted 7500 / 7516 files...
+WalkFnt found 7481 named files; FAT has 7516 files.
+Extracted 7516 files.
+Hashing completed stage: extraction
+Completed stage: extraction (141.7s)
+Preparing: fonts
+Transaction fe7df07aef61 opened for stage fonts (direct)
+Extracting font masks from ROM
+Writing FONT_MASK_LIBRARY: 539 entries
+Verifying every font mask against its package entry
+FONT_MASK_LIBRARY: entries 539 (PNG 537, metadata 2), spacing 127, manifest 401c1f5d609001236afd7f89f98b7b6b82327f53f39f6f6b5a8b7d728740c982
+Hashing completed stage: fonts
+Completed stage: fonts (62.9s)
+Preparing: symbols
+Transaction cb3064bd954e opened for stage symbols (direct)
+Building candidate-only symbol package from the unpacked ROM
+SYMBOL_LIBRARY_ROM: 53 entries, 53 candidate contexts, manifest F273203DDA68E6A2315254CADAC58FA2CF81057771A3048D90E06BDD689C247F
+Hashing completed stage: symbols
+Completed stage: symbols (32.5s)
+Preparing: textures
+Transaction 71633b0cab8a opened for stage textures (direct)
+Inspecting 7481 source files. Originals will not be changed.
+-- err:

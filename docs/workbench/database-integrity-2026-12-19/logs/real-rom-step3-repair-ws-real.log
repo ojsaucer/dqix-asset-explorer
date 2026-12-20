@@ -1,0 +1,4 @@
+Repair state: invalid
+Repair action: refused
+Reason: No prepared checkpoint was found under this data workspace.
+exit=1

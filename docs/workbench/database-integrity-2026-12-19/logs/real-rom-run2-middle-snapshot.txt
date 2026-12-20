@@ -1,0 +1,56 @@
+﻿run stem: C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\logs\run2-middle
+start utc: 2026-12-20T01:25:54.1106654Z
+end utc: 2026-12-20T02:22:38.0245740Z
+target line: Preparing: recovery delay ms: 3000 matched: False killed: False exited early: True exit code: 
+build: C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\ws-real\a5bbe96f69256d97\b-251d452f2153
+-- build top:
+.prepared-resources 1 2026-12-20T01:56:00.7753057Z
+FONT_MASK_LIBRARY 1 2026-12-20T01:28:45.3863885Z
+SYMBOL_LIBRARY_ROM 1 2026-12-20T01:29:58.4275452Z
+TEXTURE_EXPORT 1 2026-12-20T01:29:58.9897156Z
+UNPACKED 1 2026-12-20T01:26:54.2867003Z
+.preparation.lock 0 2026-12-20T01:18:45.7020502Z
+.textures.partial 6 2026-12-20T01:29:58.9174978Z
+extraction-generation.log 584 2026-12-20T01:28:23.4739463Z
+fonts-generation.log 267 2026-12-20T01:29:26.3521275Z
+INCOMPLETE.txt 75 2026-12-20T01:18:45.7517467Z
+preparation-identity.json 22890 2026-12-20T01:26:01.7730401Z
+preparation-transaction.json 324 2026-12-20T01:29:58.8749994Z
+recovery-747b0e9dc36a45fb9f206c779b550ba4.json 335 2026-12-20T01:26:01.6991196Z
+stage-extraction.json 1361397 2026-12-20T01:28:23.3674035Z
+stage-fonts.json 96510 2026-12-20T01:29:26.3253707Z
+stage-symbols.json 25389 2026-12-20T01:29:58.8190464Z
+symbols-generation.log 192 2026-12-20T01:29:58.8487416Z
+-- journal:
+{
+  "SchemaVersion": 1,
+  "Kind": "dqix-preparation-transaction",
+  "TransactionId": "71633b0cab8a4dd580faf644bde1cfd8",
+  "Stage": "textures",
+  "Directory": "TEXTURE_EXPORT",
+  "Mode": "direct",
+  "HadPrevious": false,
+  "ReceiptBefore": null,
+  "Staging": null,
+  "StartedUtc": "2026-12-20T01:29:58.8638187Z"
+}
+-- dot entries: .prepared-resources, .preparation.lock, .textures.partial
+-- receipt files: stage-extraction.json, stage-fonts.json, stage-symbols.json
+-- recovery records: recovery-747b0e9dc36a45fb9f206c779b550ba4.json
+-- log tail:
+Extracting font masks from ROM
+Writing FONT_MASK_LIBRARY: 539 entries
+Verifying every font mask against its package entry
+FONT_MASK_LIBRARY: entries 539 (PNG 537, metadata 2), spacing 127, manifest 401c1f5d609001236afd7f89f98b7b6b82327f53f39f6f6b5a8b7d728740c982
+Hashing completed stage: fonts
+Completed stage: fonts (62.9s)
+Preparing: symbols
+Transaction cb3064bd954e opened for stage symbols (direct)
+Building candidate-only symbol package from the unpacked ROM
+SYMBOL_LIBRARY_ROM: 53 entries, 53 candidate contexts, manifest F273203DDA68E6A2315254CADAC58FA2CF81057771A3048D90E06BDD689C247F
+Hashing completed stage: symbols
+Completed stage: symbols (32.5s)
+Preparing: textures
+Transaction 71633b0cab8a opened for stage textures (direct)
+Inspecting 7481 source files. Originals will not be changed.
+-- err tail:

@@ -1,4 +1,4 @@
-# Real-ROM validation (2026-12-20, in progress)
+# Real-ROM validation (2026-12-20, partial: turn limit reached)
 
 Canonical head: `82848a152f965d3632ff768aeaf823f0c4bae3cd` (`release/v1.0-integration`, `origin` and `gitlab-dqix`).
 Validation root: `C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\`.
@@ -6,41 +6,71 @@ ROM: `C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds`, SHA-256 `a5bbe96f69256
 App builds from the clean canonical worktree `C:\Users\johnn\Desktop\dqix-wt\master` at `82848a1`:
 - `src\DqixDesktop\bin\Release\net10.0-windows\win-x64\DQIXAssetExplorer.dll` SHA-256 `30d4504fdcffcc86caa6f0ba373cac63d58e1785da830ea437cdb75b5f7e9155`.
 - `src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.dll` SHA-256 `e75bb31ab3e41c848a68cb29f67d95ff16a2d09a1c93d4499e0b6a9d5a1a02fc`.
-- Both Release builds: 0 errors, 12 warnings.
+- Both Release builds: 0 errors, 12 warnings (win-x64 and non-RID).
 One full preparation ran at a time. The Master's `repro-bb6e7c5` and `ws-a*` reproducibility workspaces were not used or moved.
 
 ## 1. Test-DqixCheckpointStage.ps1 on a real prepared build copy
 
-The test hardcodes `DQIX_DATA` under its `$PSScriptRoot`; a junction was refused by the product path guard in the earlier attempt. Fix: a clean detached worktree of `82848a1` was made inside the validation root (`repo\`), and a real copy of a real prepared build was placed under `repo\DQIX_DATA\a5bbe96f69256d97\b-251d452f2153\`.
+Fix for the earlier junction refusal: a clean detached worktree of `82848a1` was made inside the validation root (`repo\`), and a real copy of a real prepared build was placed under `repo\DQIX_DATA\a5bbe96f69256d97\b-251d452f2153\`.
 - Source build copy: `agent1-real-rom-2026-12-19\real-3923e2e\ws-clean\a5bbe96f69256d97\b-251d452f2153` (real ROM prepared build; checkpoint relative format). Copied with robocopy `/E /MT:24`; 260,791 of 260,791 files at source and 260,791 at destination; copy exit 0 (`logs/real-rom-copy-prepared-build.log`). No link in the path.
 - Command: `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\repo\Test-DqixCheckpointStage.ps1`.
 - Result: FAIL, exit 1. 12 of 18 assertions passed, 1 failed, 5 not reached. Log: `logs/real-rom-Test-DqixCheckpointStage.log`.
-- Passed before the failure: C# stage exits cleanly; C# writes the same checkpoint bytes as the existing real checkpoint; same asset and occurrence counts; same manifests and 2 resource packages; parity leaves no incomplete marker; synthetic build first run executes, writes checkpoint and record, is validated and bound to both packages; second run reuses the verified record; a tampered record redoes the stage; the redone stage restores the recorded output; a broken input fails the stage.
-- Failed assertion: `the failure names the missing catalog manifest` (assertion 13 of 18). The stage refused with exit 2, but the output was the generic refusal sentence, not `Required catalog manifest missing: assets.csv`.
-- Root cause (pre-existing at canonical `82848a1`, not caused by D1/D2): `CheckpointStage.Run` throws `InvalidDataException("Required catalog manifest missing: " + required)`; `Program.RefusalSentence` maps `InvalidDataException` to the generic sentence `Cannot read <path>. Its contents are not readable as a prepared workspace or checkpoint...`. Reproduced directly with the canonical non-RID DLL on an empty `TEXTURE_LIBRARY`: exit 2 and the generic sentence (`logs/real-rom-probe-missing-manifest.log`). The registry records this suite's last PASS as 2026-12-10.
-- Not reached (5 assertions): failed run leaves previous output untouched; failed run leaves no temporary folder; unterminated map index fails; failure names the 268-source OBG check; map refusal leaves previous output untouched.
+- Passed (12): C# stage exits cleanly; C# writes the same checkpoint bytes as the existing real checkpoint; same asset and occurrence counts; same manifests and 2 resource packages; parity leaves no incomplete marker; synthetic build first run executes, writes checkpoint and record, is validated and bound to both packages; second run reuses the verified record; a tampered record redoes the stage; the redone stage restores the recorded output; a broken input fails the stage.
+- Failed assertion 13: `the failure names the missing catalog manifest`. The stage refused with exit 2, but the output was the generic refusal sentence, not `Required catalog manifest missing: assets.csv`.
+- Cause (pre-existing at canonical `82848a1`, not caused by D1/D2): `CheckpointStage.Run` throws `InvalidDataException("Required catalog manifest missing: " + required)`; `Program.RefusalSentence` maps `InvalidDataException` to `Cannot read <path>. Its contents are not readable as a prepared workspace or checkpoint...`. Reproduced directly with the canonical non-RID DLL on an empty `TEXTURE_LIBRARY`: exit 2 and the generic sentence (`logs/real-rom-probe-missing-manifest.log`). The registry records the last PASS for this suite as 2026-12-10.
+- Not reached (5): failed run leaves previous output untouched; failed run leaves no temporary folder; unterminated map index fails; failure names the 268-source OBG check; map refusal leaves previous output untouched.
 
-## 2. Interrupted real full preparation
+## 2. Interrupted real full preparation (partial)
 
 Workspace: `C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-19\ws-real` (build scope `a5bbe96f69256d97`, build `b-251d452f2153`). Command for each run: Release win-x64 `DQIXAssetExplorer.exe -Prepare "C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds" -Workspace "<ws-real>" -SourceRoot "C:\Users\johnn\Desktop\dqix-wt\master" -NoOpen`.
 
 ### Run 1 — early stage: extraction (killed)
 
-- Start 2026-12-20T01:18:12Z; killed 2026-12-20T01:18:55Z during extraction (log reached `Extracted 7500 / 7516 files...`; extraction checks every FAT entry before writing).
-- Kept: `preparation-identity.json`, `INCOMPLETE.txt`, `.preparation.lock`, scope `rom-identity.json`. No stage output or stage receipt existed before; no `UNPACKED` folder was written; tree had 5 files.
+- Start 2026-12-20T01:18:12Z; killed 2026-12-20T01:18:55Z during extraction. The log reached `Extracted 7500 / 7516 files...`; extraction checks every FAT entry before it writes files, so no output folder was written.
+- Kept: `preparation-identity.json`, `INCOMPLETE.txt`, `.preparation.lock`, scope `rom-identity.json`; 5 files in the scope/build area. No stage receipt existed.
 - Unfinished state left: `preparation-transaction.json` with `Stage: extraction`, `Directory: UNPACKED`, `Mode: direct`, `HadPrevious: false`, `TransactionId: 747b0e9dc36a45fb9f206c779b550ba4`; marker `.extraction.partial`.
 - Evidence: `logs/real-rom-run1-early.log`, `logs/real-rom-run1-early-snapshot.txt`.
-- Run 2 recovery line: `Recovered the interrupted extraction attempt: dropped-unfinished - The unfinished attempt was dropped; it had no earlier output, so the stage has none.` Then extraction ran again: `Completed stage: extraction (141.7s)`, fonts 62.9 s, symbols 32.5 s.
 
-### Run 2 — middle stage (recovery): in progress
+### Run 2 — recovery from the early interruption, then stopped at the textures stage
 
-See the live log `logs/real-rom-run2-middle.log`; result to be recorded when the run ends.
+- Start 2026-12-20T01:25:54Z. Recovery line: `Recovered the interrupted extraction attempt: dropped-unfinished - The unfinished attempt was dropped; it had no earlier output, so the stage has none.`
+- Extraction redid cleanly: `Completed stage: extraction (141.7s)`; fonts `Completed stage: fonts (62.9s)`; symbols `Completed stage: symbols (32.5s)`. Stage receipts `stage-extraction.json`, `stage-fonts.json`, `stage-symbols.json` exist; recovery record `recovery-747b0e9dc36a45fb9f206c779b550ba4.json` exists.
+- Textures started at 2026-12-20T01:29:58Z (direct transaction `71633b0cab8a4dd580faf644bde1cfd8`, stage `textures`, directory `TEXTURE_EXPORT`). It printed `Inspecting 7481 source files. Originals will not be changed.` and stayed in that stage for 52 min 37 s (CPU 1750 s; `TEXTURE_EXPORT\assets`, `logs`, `textures` still empty). No error was logged.
+- The run was stopped manually at 2026-12-20T02:22:35Z because the 120-minute turn limit expired; the driver target `Preparing: recovery` was not reached. State left: `.textures.partial`, journal `Stage: textures`, `INCOMPLETE.txt`, TEXTURE_EXPORT folders empty, 3 stage receipts (extraction, fonts, symbols). The next run should recover this direct attempt as `dropped-unfinished`; that was not run.
+- Evidence: `logs/real-rom-run2-middle.log` (46 lines; texture progress lines stayed buffered), `logs/real-rom-run2-manual-stop.txt`, `logs/real-rom-run2-middle-snapshot.txt`.
+- Not run: middle stage interruption (the planned `Preparing: recovery` kill), late stage interruption (checkpoint), final run to completion, and all stages after textures on this workspace.
+
+## 3. Recovery / repair checks on real workspaces (partial)
+
+- Repair on the real prepared build copy (`repo\DQIX_DATA`, a real build finished under the older `3923e2e` code): `-Repair -Workspace` exited 1, `Repair state: stale`, `Repair action: refused`, reason `The build's stage record does not match its preparation identity: This build finished under older code: stage key differs: candidates.` No files were rewritten. This shows repair fails closed on a stale real build, but it is not recovery cooking on the new `ws-real` workspace. Log: `logs/real-rom-step3-repair-real-copy.log`.
+- Repair on the interrupted `ws-real`: `-Repair -Workspace` exited 1, `Repair state: invalid`, `Repair action: refused`, reason `No prepared checkpoint was found under this data workspace.` No files were rewritten. Log: `logs/real-rom-step3-repair-ws-real.log`.
+- Recovery after the early extraction interruption did run and pass (run 2 above: `dropped-unfinished`, clean redo of extraction, fonts and symbols).
+- Not run: recovery cooking on a completed real `ws-real` workspace (corrupt-receipt redo and repair after move) because the full preparation did not finish.
 
 ## 4. Test-DqixPreparedResourceIntegration.ps1 against the real workspace
 
 Run from the validation-root `repo\` worktree at `82848a1` (AppDirectory `...\repo`; TestRoot `...\integration-test`, fresh). RomRoot was the real workspace UNPACKED folder: `...\ws-real\a5bbe96f69256d97\b-251d452f2153\UNPACKED` (extraction stage complete and verified; 7,516 ROM files). This probe copies only real ROM resource files from RomRoot into a fresh synthetic workspace; it does not need later preparation stages.
-- Attempt 1: FAIL, exit 1, at the `fonts` child: `Add-Type : Cannot add type. The type name 'DqixPreparationFiles' already exists` (`logs/real-rom-step4-attempt1-fonts.stderr`). The child was started without `DQIX_COMPILE_CACHE`; when that variable is empty, `Initialize-DqixSymbolsHelpers.ps1` compiles the helper sources after `DqixFileSafety.ps1` already compiled `DqixPreparationFiles.cs`, and Add-Type rejects the duplicate type. The test does not set this variable itself; it inherits it from the caller. This is an environment prerequisite, not a ROM finding.
-- Attempt 2 (same command, with `DQIX_COMPILE_CACHE` set to a fresh validation temp folder `C:\Users\johnn\AppData\Local\Temp\dqix-agent3-cache`): FAIL, exit 1, at the `launcher` child. Children `fonts`, `symbols`, `library` and `checkpoint` all exited 0. Fonts package: 539 entries, 537 PNGs, 127 spacing records (`logs/real-rom-step4-attempt2-fonts.stdout`); symbols package: 53 entries, 53 candidate contexts (`logs/real-rom-step4-attempt2-symbols.stdout`).
-- Launcher failure: `Initialize-DqixViewerStartup.ps1` compiles the viewer helper set; `src\DqixDesktop\Shell\MoviesPage.cs(352)` uses `DqixMovieResource`, but `DqixMovieResource.cs` is not in the viewer startup helper list. Error: `The type or namespace name 'DqixMovieResource' could not be found`. The file exists at the repo root and is listed in `CompileAll2.ps1` and `Initialize-DqixSymbolsHelpers.ps1`, but not in `Initialize-DqixViewerStartup.ps1`. It came from commit `0ae02cd` / `7272508` on the movie feature branch merged before `82848a1`. This is a pre-existing defect at canonical `82848a1`, not caused by D1/D2. Log: `logs/real-rom-step4-attempt2-launcher.stderr`.
-- Not reached: launcher `-ValidateOnly` resource-count check and bundle check, UI child (`-ProbeUI`), symbol override refusal, tampered native font source refusal, and final `PASS` line. The test reported 0 main checks passed and exited 1.
-- Evidence kept under validation root: `evidence\step4-attempt*.log/.err`, `evidence\step4-attempt2-*.stdout`, `evidence\step4-attempt2-launcher.stderr`; generated synthetic workspace `integration-test\` (not committed).
+- Attempt 1: FAIL, exit 1, at the `fonts` child: `Add-Type : Cannot add type. The type name 'DqixPreparationFiles' already exists` (`logs/real-rom-step4-attempt1-fonts.stderr`). The child ran without `DQIX_COMPILE_CACHE`. With that variable empty, `Initialize-DqixSymbolsHelpers.ps1` compiles helper sources after `DqixFileSafety.ps1` already compiled `DqixPreparationFiles.cs`, and Add-Type rejects the duplicate type. The test does not set the variable itself; it inherits it from the caller. This is an environment prerequisite, not a ROM finding.
+- Attempt 2 (same command with `DQIX_COMPILE_CACHE` set to a fresh validation temp folder `C:\Users\johnn\AppData\Local\Temp\dqix-agent3-cache`): FAIL, exit 1, at the `launcher` child. Children `fonts`, `symbols`, `library`, `checkpoint` exited 0. Font package: 539 entries, 537 PNGs, 127 spacing records (`logs/real-rom-step4-attempt2-fonts.stdout`); symbol package: 53 entries, 53 candidate contexts (`logs/real-rom-step4-attempt2-symbols.stdout`). Generated files exist under `integration-test\data` (`FONT_MASK_LIBRARY\manifest.json`, `SYMBOL_LIBRARY_ROM\manifest.json`, `checkpoint\viewer-checkpoint.json`).
+- Launcher failure: `Initialize-DqixViewerStartup.ps1` compiles the viewer helpers; `src\DqixDesktop\Shell\MoviesPage.cs(352)` uses `DqixMovieResource`, but `DqixMovieResource.cs` is not in the viewer startup helper list. Error: `The type or namespace name 'DqixMovieResource' could not be found`. The file exists at the repo root and is listed in `CompileAll2.ps1` and `Initialize-DqixSymbolsHelpers.ps1`, but not in `Initialize-DqixViewerStartup.ps1`. It came from commits `7272508` / `0ae02cd` on the movie feature line merged before `82848a1`. This is a pre-existing defect at canonical `82848a1`, not caused by D1/D2. Log: `logs/real-rom-step4-attempt2-launcher.stderr`.
+- Not reached: launcher `-ValidateOnly` resource-count check and bundle check, UI child (`-ProbeUI`), symbol override refusal, tampered native font source refusal, and final `PASS` line. The test reported no PASS line and exited 1 (0 of 4 unconditional main checks; the repo worktree has no `release-manifest.json`). Evidence: `logs/real-rom-step4-*`, validation root `evidence\`, generated `integration-test\` (not committed).
+
+## 5. Timed real full-ROM rebuild from scratch
+
+Not run. The 120-minute turn limit and the textures stage time (more than 52 minutes on `ws-real` before the limit) left no time. The workspace `ws-real` is still the build from runs 1-2; no fresh scope was created.
+
+## Not run (with reason)
+
+| Item | Reason |
+| --- | --- |
+| Middle-stage (recovery) and late-stage (checkpoint) interruption at planned points | Textures did not finish before the 120-minute turn limit. |
+| Final recovery run to completion on `ws-real` (reuse, checkpoint, inventory, activation) | Same reason; `ws-real` remains incomplete with a textures direct transaction. |
+| Recovery cooking on the completed `ws-real` (corrupt-receipt redo, move/repair) | No completed `ws-real`; only fail-closed repair checks on the stale real copy and the incomplete workspace ran. |
+| `Test-DqixPreparedResourceIntegration.ps1` full PASS and UI child | Blocked by the missing `DqixMovieResource.cs` entry in `Initialize-DqixViewerStartup.ps1`; the UI child and later checks were not reached. |
+| Timed real full-ROM rebuild from scratch | 120-minute turn limit. |
+
+## Defects and environment findings (all pre-existing at canonical `82848a1`, none caused by D1/D2)
+
+1. **Missing-manifest refusal loses its detail** - `Test-DqixCheckpointStage.ps1` fails assertion 13 of 18. `CheckpointStage.Run` throws `InvalidDataException` with `Required catalog manifest missing: assets.csv`; `Program.RefusalSentence` turns any `InvalidDataException` (other than two special phrases) into the generic `Cannot read ...` sentence. Direct canonical DLL probe confirms exit 2 with the generic sentence. Fix direction: keep the detail for `InvalidDataException` raised by the preparation stages, or use `FileNotFoundException` with the same message; do not weaken the test.
+2. **Viewer startup helper list is missing `DqixMovieResource.cs`** - `Initialize-DqixViewerStartup.ps1` compiles `MoviesPage.cs` without `DqixMovieResource.cs`, so the runtime launcher and `Test-DqixPreparedResourceIntegration.ps1` fail at catalog initialization (`DqixMovieResource` not found). `CompileAll2.ps1` and `Initialize-DqixSymbolsHelpers.ps1` list the file. Fix direction: add it to the viewer startup helper list (and its bound hash list) in a reviewed code change.
+3. **Compile-cache prerequisite for font helpers** - Without `DQIX_COMPILE_CACHE`, `Export-DqixFontMasks.ps1` fails with `The type name 'DqixPreparationFiles' already exists` because `Initialize-DqixSymbolsHelpers.ps1` compiles `DqixPreparationFiles.cs` after `DqixFileSafety.ps1` already loaded it. Setting the cache (as the gate does) avoids this; the integration test does not set it itself.
