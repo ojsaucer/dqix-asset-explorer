@@ -228,8 +228,7 @@ function Get-DqixDeclaredHelpers([string]$ScriptPath){
 }
 $compileHelpers=Get-DqixDeclaredHelpers (Join-Path $PSScriptRoot 'CompileAll2.ps1')
 $startupHelpers=Get-DqixDeclaredHelpers (Join-Path $PSScriptRoot 'Initialize-DqixViewerStartup.ps1')
-$preloadedHelpers=@('DqixPreparationFiles.cs')
-$missingStartup=@($compileHelpers|Where-Object{$startupHelpers -notcontains $_ -and $preloadedHelpers -notcontains $_})
+$missingStartup=@($compileHelpers|Where-Object{$startupHelpers -notcontains $_})
 if($missingStartup.Count -ne 0){throw ('Initialize-DqixViewerStartup.ps1 helper list is missing CompileAll2.ps1 helpers: '+($missingStartup -join ', '))}
 $extraStartup=@($startupHelpers|Where-Object{$compileHelpers -notcontains $_})
 if($extraStartup.Count -ne 0){throw ('Initialize-DqixViewerStartup.ps1 helper list has helpers absent from CompileAll2.ps1: '+($extraStartup -join ', '))}

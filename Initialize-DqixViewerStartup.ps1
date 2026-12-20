@@ -43,7 +43,7 @@ try {
         'DqixEquipmentInventoryModel.cs','DqixEquipmentInventoryJson.cs','DqixPlayerPreviewSession.cs','DqixPlayerCompatibilityReport.cs','DqixPlayerAnimationCapture.cs','DqixPlayerPreviewBrowser.cs','DqixPlayerPreviewRenderAdapter.cs','DqixPlayerPreviewMeshProvider.cs','DqixIndexedPlayerMeshProvider.cs','DqixPlayerModelContextResolver.cs','DqixExplicitMeshProvider.cs','DqixExplicitMeshManifest.cs','DqixAudioBrowser.cs', 'DqixAllFilesBrowser.cs','DqixResourceAccess.cs','DqixGameplayData.cs','DqixWork.cs','DqixArchiveExtraction.cs','DqixPlayerPreview.cs','DqixPlayerAssemblyEvidence.cs','DqixAssetCoverage.cs','DqixAudioInventory.cs','DqixMovieTools.cs','DqixMovieResource.cs','DqixMobiclip.cs')
     $helpers += 'DqixLzDecompressor.cs','DqixNarc.cs','DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollision.cs','DqixCollisionView.cs'
     $helpers += 'DqixDurableJson.cs'
-    $helpers += @('DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs')
+    $helpers += @('DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs','DqixPreparationFiles.cs')
     $helpers += @('DqixUniversalInventory.cs','DqixCensusRules.cs')
     $bound=@($helpers)+@('Start-DqixTextureViewer.ps1','Initialize-DqixViewerStartup.ps1','DqixFileSafety.ps1','DqixPreparationFiles.cs','DqixWorkspace.ps1','DqixGraphicsAdmission.ps1','dqix-sprite-layout-evidence.json','dqix-language-evidence.json')
     $bound += 'dqix-monster-naming-pilot-sources.json'
@@ -62,6 +62,16 @@ try {
     $helperPaths += @('src\DqixDesktop\DqixRow.cs','src\DqixDesktop\Shell\DqixShellLayout.cs','src\DqixDesktop\Shell\DqixThemedSplit.cs','src\DqixDesktop\Shell\DqixThemedTabs.cs','src\DqixDesktop\Shell\DqixWindowTheme.cs','src\DqixDesktop\Shell\DqixMenuTheme.cs','src\DqixDesktop\Shell\AllFilesPage.cs','src\DqixDesktop\Shell\AnimationsPage.cs','src\DqixDesktop\Shell\MoviesPage.cs','src\DqixDesktop\Shell\MovieListing.cs','src\DqixDesktop\Workspace\RuntimeLayout.cs','src\DqixDesktop\Workspace\BundledSources.cs','src\DqixDesktop\Workspace\WorkspaceLocator.cs','src\DqixDesktop\Workspace\WorkspaceContract.cs','src\DqixDesktop\Workspace\SourceRepairDialog.cs','src\DqixDesktop\Workspace\WorkspaceRepair.cs','src\DqixDesktop\Workspace\PreparedPaths.cs','src\DqixDesktop\Workspace\PreparedWorkspaceStatus.cs','src\DqixDesktop\Workspace\StartupService.cs','src\DqixDesktop\Workspace\BuildActivation.cs','src\DqixDesktop\Workspace\SectionCheck.cs','src\DqixDesktop\Workspace\CheckpointLocator.cs','src\DqixDesktop\Preparation\PreparationPaths.cs','src\DqixDesktop\Preparation\AtomicFile.cs','tests\host\DqixPowerShellHost.cs','tests\host\DqixRowPowerShell.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
     $refs=@('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','System.Xaml','Accessibility',
         (Join-Path $wpf 'WindowsBase.dll'),(Join-Path $wpf 'PresentationCore.dll'),(Join-Path $wpf 'PresentationFramework.dll'),(Join-Path $wpf 'WindowsFormsIntegration.dll'),[Management.Automation.PSObject].Assembly.Location)
+    function Compile-DqixViewerHelperAssembly {
+        $tempDll=Join-Path ([IO.Path]::GetTempPath()) ('dqix-viewer-'+[guid]::NewGuid().ToString('N')+'.dll')
+        try{
+            Add-Type -Path $helperPaths -ReferencedAssemblies $refs -OutputAssembly $tempDll -OutputType Library -IgnoreWarnings -ErrorAction Stop
+            foreach($ref in $refs){ if(![IO.Path]::IsPathRooted($ref)){ Add-Type -AssemblyName $ref -ErrorAction SilentlyContinue } }
+            Add-Type -Path $tempDll -ErrorAction Stop
+        }finally{
+            Remove-Item -LiteralPath $tempDll -Force -ErrorAction SilentlyContinue
+        }
+    }
     $compileCacheDirectory=$env:DQIX_COMPILE_CACHE
     if(![String]::IsNullOrWhiteSpace($compileCacheDirectory)){
         $fingerprint=(@($hashes.Keys|Sort-Object|ForEach-Object {$_+'='+$hashes[$_]}) -join "`n")
@@ -96,10 +106,10 @@ try {
             foreach($ref in $refs){ if(![IO.Path]::IsPathRooted($ref)){ Add-Type -AssemblyName $ref -ErrorAction SilentlyContinue } }
             Add-Type -Path $dll -ErrorAction Stop
         }else{
-            Add-Type -Path $helperPaths -ReferencedAssemblies $refs -IgnoreWarnings
+            Compile-DqixViewerHelperAssembly
         }
     }else{
-        Add-Type -Path $helperPaths -ReferencedAssemblies $refs -IgnoreWarnings
+        Compile-DqixViewerHelperAssembly
     }
     $CancellationToken.ThrowIfCancellationRequested()
     $resourcePackages=$null;$fontPin=$null;$symbolPackage=$null;$symbolPin=$null;$fontEntries=0;$symbolEntries=0
