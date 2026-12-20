@@ -1,0 +1,38 @@
+ROM: C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds
+Source root: C:\Users\johnn\Desktop\dqix-wt\incremental-invalidation
+Workspace: J:\dqix-invalidation-2026-12-20\scenarios\01-no-change\inc\ws
+Reading preparation identity
+Build folder: b-251d452f2153
+Reused completed stage: extraction (stage key 388ec81341f34608)
+Reused completed stage: fonts (stage key 12c679ae96e6d9b8)
+Reused completed stage: symbols (stage key 725fa4c34a463e39)
+Reused completed stage: textures (stage key 42625990739c23c0)
+Reused completed stage: 2d (stage key 37538d886366624c)
+Reused completed stage: maps (stage key 7e2e08de90cf0c8d)
+Reused completed stage: recovery (stage key a9d403ccda2497c7)
+Reused completed stage: candidates (stage key 27ddc3a36a265ea8)
+Reused completed stage: context (stage key bb75f6ec1412630c)
+Reused completed stage: metadata (stage key 0c39641612bf626f)
+Reused completed stage: library (stage key c773f20f878e833c)
+Reused completed stage: checkpoint (stage key 90b94779757bbf66)
+Reused completed stage: inventory (stage key 42215b3add85901f)
+Area model manifest: Reused existing area manifest for 669 areas (661 supported, 8 blocked).
+Activated build b-251d452f2153 at J:\dqix-invalidation-2026-12-20\scenarios\01-no-change\inc\ws\a5bbe96f69256d97\prepared-workspace.json
+Build: J:\dqix-invalidation-2026-12-20\scenarios\01-no-change\inc\ws\a5bbe96f69256d97\b-251d452f2153
+Data fingerprint: cbd933b01a0b09a50d23a05f64b120f1cef32d3abf62088d50697b1cf8c01695
+Complete: True
+PERF|load.prep_rom|447349
+  extraction: verified - Reused: stage key 388ec81341f34608 matched, 7521 file(s) hashed again.
+  fonts: verified - Reused: stage key 12c679ae96e6d9b8 matched, 540 file(s) hashed again.
+  symbols: verified - Reused: stage key 725fa4c34a463e39 matched, 120 file(s) hashed again.
+  textures: verified - Reused: stage key 42625990739c23c0 matched, 77036 file(s) hashed again.
+  2d: verified - Reused: stage key 37538d886366624c matched, 13337 file(s) hashed again.
+  maps: verified - Reused: stage key 7e2e08de90cf0c8d matched, 2 file(s) hashed again.
+  recovery: verified - Reused: stage key a9d403ccda2497c7 matched, 3 file(s) hashed again.
+  candidates: verified - Reused: stage key 27ddc3a36a265ea8 matched, 23560 file(s) hashed again.
+  context: verified - Reused: stage key bb75f6ec1412630c matched, 3 file(s) hashed again.
+  metadata: verified - Reused: stage key 0c39641612bf626f matched, 3 file(s) hashed again.
+  library: verified - Reused: stage key c773f20f878e833c matched, 32263 file(s) hashed again.
+  checkpoint: verified - Reused: stage key 90b94779757bbf66 matched, 1 file(s) hashed again.
+  inventory: verified - Reused: stage key 42215b3add85901f matched, 2 file(s) hashed again.
+Run record: J:\dqix-invalidation-2026-12-20\scenarios\01-no-change\inc\ws\a5bbe96f69256d97\b-251d452f2153\preparation-run.json

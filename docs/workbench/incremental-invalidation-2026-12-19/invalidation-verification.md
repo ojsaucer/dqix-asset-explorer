@@ -185,3 +185,36 @@ Each scenario command is:
   6) is reported as current behavior unless the run shows a different set.
 - The ROM-free gate (145 suites, `ExpectedSuiteCount = 145`) must be green before any merge; this
   branch stays unmerged until real-ROM results are in and the gate is green.
+
+## Real-ROM run results (2026-12-20, partial, inside the 120-minute turn)
+
+Branch `work/incremental-invalidation` was rebased onto `6033c83` (commit `76736bf`) and pushed to both remotes; the branch stays unmerged. ROM `C:/Users/johnn/Desktop/v1-acceptance/rom/dqix.nds`, 268,435,456 B, SHA-256 `a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32` confirmed. Workload workspace: `J:/dqix-invalidation-2026-12-20` (SSD, 104 GB free); the existing `ws-real` workspace was not used or changed. Label: quiet PC, no other heavy job; only one preparation ran at a time. The Recovery executable was the master worktree Release build (`6033c83`), with `-SourceRoot` set to this worktree.
+
+### Baseline clean full preparation (fresh workspace)
+
+- Run: `logs/real/baseline-prepare.log`; 14:23:31 to 15:10:43 local, wall 2,832.2 s, exit 0; `preparation-run.json` `Complete: true`, `TotalMilliseconds` 2,805,147.
+- All 13 stages executed. Store resources: textures 7,481; 2d 14,844; candidates 1,997; library 21,042 = **45,364**, all processed, 0 reused. Stage log lines confirm 7,481 / 14,844 / 1,997 / 21,042 processed, 0 reused.
+- DataFingerprint `cbd933b01a0b09a50d23a05f64b120f1cef32d3abf62088d50697b1cf8c01695`; ApplicationFingerprint `2211a20a40e8dc942b87f31050809eba9366d04c05da9f64754271d34157590a`.
+
+### Scenario 1 `no-change` (prepare complete, comparison not completed)
+
+- Copy of the 2.05 GB baseline workspace to `scenarios/01-no-change/inc/ws` took about 8.5 minutes (154k small files on J:).
+- Incremental `-Prepare` log `logs/real/01-no-change.log`: all 13 stages `verified`, 0 `executed`, no resource store processing. `preparation-run.json` `Complete: true`, `TotalMilliseconds` 447,265 (447.3 s).
+- Measured CSV row: denominator 45,364; processed 0; reused 45,364; invalidated 0; added 0; stages reran none; 13 verified; elapsed 447.3 s.
+- Clean comparison against baseline was stopped after 16:08 because PowerShell-per-file rehashing of 211,374 small object files on J: did not fit the turn. The harness now has a C# fast hasher (same SHA-256 per file) for later runs. CSV Result stays `not run`; this row is not a pass.
+
+### Scenario 10 `viewer-only` (prepare complete, comparison not completed)
+
+- Private source copy with a comment appended to `src/DqixDesktop/DqixTextureViewer.cs`; workspace copy plus incremental `-Prepare` log `logs/real/10-viewer-only.log`: all 13 stages `verified`, 0 `executed`, no resource store processing. `Complete: true`, `TotalMilliseconds` 516,432 (516.4 s).
+- DataFingerprint stayed `cbd933b0...`; ApplicationFingerprint changed from `2211a20a...` to `4ea33049...`.
+- CSV Result stays `not run` because the clean comparison did not complete inside the turn.
+
+### Scenarios not run this turn
+
+2 `one-texture`, 3 `one-model`, 4 `one-archive-member`, 5 `texture-decoder`, 6 `model-decoder`, 7 `metadata-decoder`, 8 `shared-dependency`, 9 `new-resource`: **not run**. The 120-minute limit was used by the 47-minute baseline, two workspace copies on J:, and the slow J: small-file object hashing. They remain `not run` in the CSV with their original reasons.
+
+### Deviations and findings
+
+- The per-scenario driver `-RehashStoreObjects` comparison did not finish for scenarios 1 and 10; both rows are `not run`, not pass.
+- J: volume small-file copy (~154k files) costs about 8.5 min per full workspace copy; object rehashing (~105k files per store set) is I/O-bound there.
+- The harness change is performance-only (C# SHA-256 per object file replaces one PowerShell `Get-FileHash` call per file); the 208 fixture checks still pass.

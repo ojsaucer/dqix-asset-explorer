@@ -789,9 +789,37 @@ function Get-StoreDigest([string]$Build, [string]$Stage) {
     $indexHash = if (Test-Path -LiteralPath $index -PathType Leaf) { (Get-FileHash -LiteralPath $index -Algorithm SHA256).Hash.ToLowerInvariant() } else { 'missing' }
     $names = @()
     if (Test-Path -LiteralPath $objects -PathType Container) {
-        $files = @(Get-ChildItem -LiteralPath $objects -File -Force -ErrorAction SilentlyContinue | Sort-Object Name)
-        if ($RehashStoreObjects) { $names = @($files | ForEach-Object { $_.Name + '=' + (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }) }
-        else { $names = @($files | ForEach-Object { $_.Name }) }
+        if ($RehashStoreObjects) {
+            if (-not ('DqixFastObjectHash' -as [type])) {
+                Add-Type -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Security.Cryptography;
+public static class DqixFastObjectHash {
+    public static string[] Hashes(string dir) {
+        if (!Directory.Exists(dir)) return new string[0];
+        string[] files = Directory.GetFiles(dir);
+        var list = new List<string>(files.Length);
+        using (SHA256 sha = SHA256.Create()) {
+            foreach (string file in files) {
+                using (FileStream stream = File.OpenRead(file)) {
+                    byte[] hash = sha.ComputeHash(stream);
+                    list.Add(Path.GetFileName(file) + "=" + BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant());
+                }
+            }
+        }
+        list.Sort(StringComparer.Ordinal);
+        return list.ToArray();
+    }
+}
+"@
+            }
+            $names = @([DqixFastObjectHash]::Hashes($objects))
+        } else {
+            $files = @(Get-ChildItem -LiteralPath $objects -File -Force -ErrorAction SilentlyContinue | Sort-Object Name)
+            $names = @($files | ForEach-Object { $_.Name })
+        }
     }
     return ('manifest=' + $manifestHash + ';index=' + $indexHash + ';objects=' + ($names -join ','))
 }
