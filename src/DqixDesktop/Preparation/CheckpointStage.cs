@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -487,11 +488,28 @@ namespace Dqix.Preparation
 
         // ---- resource package binding (port of New-DqixResourcePackageBinding) ----
 
+        // Canonical text shared with Get-DqixResourcePackageFingerprint in DqixResourcePackages.ps1.
+        // It binds each package manifest digest, each stage receipt pin (which covers the stage
+        // identity, dependencies and output file hashes), and the extraction receipt pin. Global
+        // build labels from the receipts are not part of this digest.
+        static string BindingFingerprint(string romSha256, string extractionPin, Dictionary<string, string> packageLines)
+        {
+            string text = "dqix-resource-packages-1\n" + romSha256.ToLowerInvariant() + "\n" + extractionPin.ToLowerInvariant() + "\n" +
+                packageLines["fonts"] + "\n" + packageLines["symbols"];
+            using (SHA256 sha = SHA256.Create())
+            {
+                byte[] hash = sha.ComputeHash(new UTF8Encoding(false).GetBytes(text));
+                StringBuilder builder = new StringBuilder(hash.Length * 2);
+                foreach (byte value in hash) builder.Append(value.ToString("x2", CultureInfo.InvariantCulture));
+                return builder.ToString();
+            }
+        }
+
         static List<KeyValuePair<string, object>> NewResourcePackageBinding(string dataWorkspace, string romSha256, CancellationToken token)
         {
             string root = DqixPreparationFiles.LocalPath(dataWorkspace);
             List<object> packages = new List<object>();
-            string fingerprint = null;
+            Dictionary<string, string> packageLines = new Dictionary<string, string>(StringComparer.Ordinal);
             string[][] specs = new string[][]
             {
                 new string[] { "fonts", "FONT_MASK_LIBRARY" },
@@ -502,28 +520,28 @@ namespace Dqix.Preparation
                 token.ThrowIfCancellationRequested();
                 string receiptName = "stage-" + spec[0] + ".json";
                 string receiptPath = DqixPreparationFiles.LocalPath(Path.Combine(root, receiptName));
-                Dictionary<string, object> receipt = ReadObject(receiptPath);
-                string receiptFingerprint = Value(receipt, "Fingerprint");
-                if (fingerprint == null) fingerprint = receiptFingerprint;
-                if (!String.Equals(receiptFingerprint, fingerprint, StringComparison.Ordinal))
-                    throw new InvalidDataException("Resource stages have different application fingerprints.");
                 string manifestPath = DqixPreparationFiles.LocalPath(Path.Combine(root, spec[1] + "\\manifest.json"));
+                string manifestHash = DqixPreparationFiles.Hash(manifestPath, token);
+                string receiptPin = DqixPreparationFiles.ReceiptPin(receiptPath, token);
+                packageLines[spec[0]] = spec[0] + ":" + spec[1] + ":" + manifestHash.ToLowerInvariant() + ":" + receiptPin.ToLowerInvariant();
                 List<KeyValuePair<string, object>> package = new List<KeyValuePair<string, object>>();
                 package.Add(Pair("Kind", spec[0]));
                 package.Add(Pair("Directory", spec[1]));
-                package.Add(Pair("ManifestSHA256", DqixPreparationFiles.Hash(manifestPath, token)));
+                package.Add(Pair("ManifestSHA256", manifestHash));
                 package.Add(Pair("Receipt", receiptName));
-                package.Add(Pair("ReceiptSHA256", DqixPreparationFiles.ReceiptPin(receiptPath, token)));
+                package.Add(Pair("ReceiptSHA256", receiptPin));
                 packages.Add(package);
             }
             string extractionPath = DqixPreparationFiles.LocalPath(Path.Combine(root, "stage-extraction.json"));
+            string extractionPin = DqixPreparationFiles.ReceiptPin(extractionPath, token);
+            string fingerprint = BindingFingerprint(romSha256, extractionPin, packageLines);
             List<KeyValuePair<string, object>> binding = new List<KeyValuePair<string, object>>();
             binding.Add(Pair("SchemaVersion", 1));
             binding.Add(Pair("Kind", "dqix-rom-resource-packages"));
             binding.Add(Pair("RomSHA256", romSha256));
             binding.Add(Pair("Fingerprint", fingerprint));
             binding.Add(Pair("Packages", packages));
-            binding.Add(Pair("ExtractionReceiptSHA256", DqixPreparationFiles.ReceiptPin(extractionPath, token)));
+            binding.Add(Pair("ExtractionReceiptSHA256", extractionPin));
             ConfirmResourcePackages(root, romSha256, binding, token);
             return binding;
         }
@@ -554,31 +572,20 @@ namespace Dqix.Preparation
                 throw new InvalidDataException("Resource extraction receipt identity differs.");
             Dictionary<string, object> fontsReceipt = ReadObject(DqixPreparationFiles.LocalPath(Path.Combine(root, "stage-fonts.json")));
             Dictionary<string, object> symbolsReceipt = ReadObject(DqixPreparationFiles.LocalPath(Path.Combine(root, "stage-symbols.json")));
-            bool stageKeysPresent = extraction.ContainsKey("StageKey") || extraction.ContainsKey("UpstreamKeys") ||
-                fontsReceipt.ContainsKey("StageKey") || fontsReceipt.ContainsKey("UpstreamKeys") ||
-                symbolsReceipt.ContainsKey("StageKey") || symbolsReceipt.ContainsKey("UpstreamKeys");
-            if (stageKeysPresent)
+            string extractionStageKey = Value(extraction, "StageKey");
+            if (extractionStageKey == null || !SourceHash.IsMatch(extractionStageKey))
+                throw new InvalidDataException("Resource extraction receipt stage key is invalid.");
+            foreach (Dictionary<string, object> receipt in new Dictionary<string, object>[] { fontsReceipt, symbolsReceipt })
             {
-                string extractionStageKey = Value(extraction, "StageKey");
-                if (extractionStageKey == null || !SourceHash.IsMatch(extractionStageKey))
-                    throw new InvalidDataException("Resource extraction receipt stage key is invalid.");
-                foreach (Dictionary<string, object> receipt in new Dictionary<string, object>[] { fontsReceipt, symbolsReceipt })
-                {
-                    if (receipt.ContainsKey("StageKey"))
-                    {
-                        string ownKey = Value(receipt, "StageKey");
-                        if (ownKey == null || !SourceHash.IsMatch(ownKey))
-                            throw new InvalidDataException("Resource extraction receipt stage key differs from the resource stages.");
-                    }
-                    object upstreamValue;
-                    Dictionary<string, object> upstream = receipt.TryGetValue("UpstreamKeys", out upstreamValue) ? upstreamValue as Dictionary<string, object> : null;
-                    string upstreamKey = upstream != null ? Value(upstream, "extraction") : null;
-                    if (upstreamKey == null || !SourceHash.IsMatch(upstreamKey) || !String.Equals(upstreamKey, extractionStageKey, StringComparison.Ordinal))
-                        throw new InvalidDataException("Resource extraction receipt stage key differs from the resource stages.");
-                }
+                string ownKey = Value(receipt, "StageKey");
+                if (ownKey == null || !SourceHash.IsMatch(ownKey))
+                    throw new InvalidDataException("Resource stage key is invalid.");
+                object upstreamValue;
+                Dictionary<string, object> upstream = receipt.TryGetValue("UpstreamKeys", out upstreamValue) ? upstreamValue as Dictionary<string, object> : null;
+                string upstreamKey = upstream != null ? Value(upstream, "extraction") : null;
+                if (upstreamKey == null || !SourceHash.IsMatch(upstreamKey) || !String.Equals(upstreamKey, extractionStageKey, StringComparison.Ordinal))
+                    throw new InvalidDataException("Resource extraction receipt stage key differs from the resource stages.");
             }
-            else if (!String.Equals(extractionFingerprint, fingerprint, StringComparison.Ordinal))
-                throw new InvalidDataException("Resource extraction receipt identity differs.");
             Dictionary<string, string> originals = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (object item in ArrayField(extraction, "Files"))
             {
@@ -591,6 +598,7 @@ namespace Dqix.Preparation
                     throw new InvalidDataException("Invalid/duplicate extraction source record.");
                 originals.Add(path, hash);
             }
+            Dictionary<string, string> packageLines = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (object item in packages)
             {
                 token.ThrowIfCancellationRequested();
@@ -612,9 +620,10 @@ namespace Dqix.Preparation
                     throw new InvalidDataException("Resource stage receipt hash changed.");
                 Dictionary<string, object> receipt = ReadObject(receiptPath);
                 List<object> files = ArrayField(receipt, "Files");
+                string receiptFingerprint = Value(receipt, "Fingerprint");
                 if (Number(receipt, "SchemaVersion") != 1 || !String.Equals(Value(receipt, "Stage"), kind, StringComparison.Ordinal) ||
                     !String.Equals(Value(receipt, "RomSHA256"), romSha256, StringComparison.Ordinal) ||
-                    !String.Equals(Value(receipt, "Fingerprint"), fingerprint, StringComparison.Ordinal) || files.Count == 0)
+                    receiptFingerprint == null || !SourceHash.IsMatch(receiptFingerprint) || files.Count == 0)
                     throw new InvalidDataException("Resource stage receipt identity differs from checkpoint.");
                 string target = DqixPreparationFiles.LocalPath(Path.Combine(root, directory));
                 if (File.Exists(Path.Combine(target, "INCOMPLETE.txt"))) throw new InvalidDataException("Resource package is incomplete.");
@@ -629,7 +638,8 @@ namespace Dqix.Preparation
                 }
                 DqixPreparationFiles.Verify(target, root, paths, hashes, token);
                 string manifestPath = DqixPreparationFiles.LocalPath(Path.Combine(target, "manifest.json"));
-                if (!String.Equals(DqixPreparationFiles.Hash(manifestPath, token), manifestPin, StringComparison.OrdinalIgnoreCase))
+                string manifestHash = DqixPreparationFiles.Hash(manifestPath, token);
+                if (!String.Equals(manifestHash, manifestPin, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Resource manifest differs from checkpoint pin.");
                 Dictionary<string, object> manifest = ReadObject(manifestPath);
                 List<object> sources = ArrayField(manifest, "Sources");
@@ -655,9 +665,22 @@ namespace Dqix.Preparation
                 if (!DqixPreparationFiles.ReceiptPinMatches(receiptPath, receiptPin, token) ||
                     !String.Equals(DqixPreparationFiles.Hash(manifestPath, token), manifestPin, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Resource binding changed during verification.");
+                string canonicalReceiptPin = DqixPreparationFiles.ReceiptPin(receiptPath, token);
+                packageLines[kind] = kind + ":" + directory + ":" + manifestHash.ToLowerInvariant() + ":" + canonicalReceiptPin.ToLowerInvariant();
             }
             if (!DqixPreparationFiles.ReceiptPinMatches(extractionPath, extractionPin, token))
                 throw new InvalidDataException("Extraction receipt changed during resource verification.");
+            string canonicalExtractionPin = DqixPreparationFiles.ReceiptPin(extractionPath, token);
+            string expectedFingerprint = BindingFingerprint(romSha256, canonicalExtractionPin, packageLines);
+            if (!String.Equals(fingerprint, expectedFingerprint, StringComparison.Ordinal))
+            {
+                // Older checkpoints bound the shared receipt Fingerprint label instead of the output
+                // digest. Accept them only while both resource receipts still name that same label;
+                // all stage keys, receipt pins, manifests, sources and outputs above are verified.
+                if (!String.Equals(Value(fontsReceipt, "Fingerprint"), fingerprint, StringComparison.Ordinal) ||
+                    !String.Equals(Value(symbolsReceipt, "Fingerprint"), fingerprint, StringComparison.Ordinal))
+                    throw new InvalidDataException("Resource package binding fingerprint differs.");
+            }
         }
 
         // ---- path guards, kept as guards ----

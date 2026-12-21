@@ -5,7 +5,7 @@ $ErrorActionPreference='Stop'
 . "$PSScriptRoot\DqixResourcePackages.ps1"
 $run=Join-Path $env:LOCALAPPDATA ('Temp\opencode\rp-'+[guid]::NewGuid().ToString('N').Substring(0,8))
 [void][IO.Directory]::CreateDirectory((Join-Path $run 'UNPACKED'))
-$rom='a'*64;$fingerprint='b'*64;$none=[Threading.CancellationToken]::None;$script:checks=0
+$rom='a'*64;$fingerprint='b'*64;$extractionKey='1'*64;$fontKey='2'*64;$symbolKey='3'*64;$none=[Threading.CancellationToken]::None;$script:checks=0
 function Check([bool]$ok,[string]$why){if(!$ok){throw "FAIL: $why"};$script:checks++;Write-Host "PASS: $why"}
 function Reject([scriptblock]$action,[string]$why){$rejected=$false;try{& $action}catch{$rejected=$true};Check $rejected $why}
 function Json([string]$path,$value){$value|ConvertTo-Json -Depth 12|Set-Content -LiteralPath $path -Encoding UTF8}
@@ -15,9 +15,10 @@ foreach($spec in @(@('fonts','FONT_MASK_LIBRARY'),@('symbols','SYMBOL_LIBRARY_RO
     Json (Join-Path $target 'manifest.json') @{Sources=@(@{Path='UNPACKED\'+$spec[0]+'.bin';SHA256=(Get-FileHash -LiteralPath $native -Algorithm SHA256).Hash})}
     [IO.File]::WriteAllText((Join-Path $target 'image.fixture'),'synthetic; not game pixels')
     $files=@([DqixPreparationFiles]::Capture($target,$run,$none))
-    Json (Join-Path $run ('stage-'+$spec[0]+'.json')) @{SchemaVersion=1;Stage=$spec[0];RomSHA256=$rom;PreparationVersion='1.0.0+fixture';Fingerprint=$fingerprint;ActionMilliseconds=12.5;TotalMilliseconds=34.5;Files=$files}
+    $ownKey=if($spec[0]-ceq 'fonts'){$fontKey}else{$symbolKey}
+    Json (Join-Path $run ('stage-'+$spec[0]+'.json')) @{SchemaVersion=1;Stage=$spec[0];RomSHA256=$rom;PreparationVersion='1.0.0+fixture';Fingerprint=$fingerprint;ApplicationFingerprint=('d'*64);StageKey=$ownKey;UpstreamKeys=@{extraction=$extractionKey};ActionMilliseconds=12.5;TotalMilliseconds=34.5;Files=$files}
 }
-Json (Join-Path $run 'stage-extraction.json') @{SchemaVersion=1;Stage='extraction';RomSHA256=$rom;PreparationVersion='1.0.0+fixture';Fingerprint=$fingerprint;ActionMilliseconds=56.5;TotalMilliseconds=78.5;Files=@([DqixPreparationFiles]::Capture((Join-Path $run 'UNPACKED'),$run,$none))}
+Json (Join-Path $run 'stage-extraction.json') @{SchemaVersion=1;Stage='extraction';RomSHA256=$rom;PreparationVersion='1.0.0+fixture';Fingerprint=$fingerprint;ApplicationFingerprint=('d'*64);StageKey=$extractionKey;UpstreamKeys=@{};ActionMilliseconds=56.5;TotalMilliseconds=78.5;Files=@([DqixPreparationFiles]::Capture((Join-Path $run 'UNPACKED'),$run,$none))}
 $binding=New-DqixResourcePackageBinding $run $rom
 Check ($binding.Packages.Count-eq 2) 'Checkpoint binding includes both source stages'
 Confirm-DqixResourcePackages $run $rom $binding
@@ -53,6 +54,28 @@ Check ($versionedBinding.ExtractionReceiptSHA256 -ceq $binding.ExtractionReceipt
 Check (($versionedBinding|ConvertTo-Json -Depth 12 -Compress) -ceq ($binding|ConvertTo-Json -Depth 12 -Compress)) 'Version-only receipt changes keep identical checkpoint binding bytes'
 Confirm-DqixResourcePackages $versioned $rom $versionedBinding
 Check $true 'A checkpoint bound to a version-different receipt verifies'
+# Global build labels on reused receipts may differ from fresh receipts; outputs still bind.
+$global=$run+'-global'
+Copy-Item -LiteralPath $run -Destination $global -Recurse
+$labels=@{
+    'stage-fonts.json'=@(('6'*64),('a'*64))
+    'stage-symbols.json'=@(('7'*64),('b'*64))
+    'stage-extraction.json'=@(('8'*64),('c'*64))
+}
+foreach($name in $labels.Keys){
+    $path=Join-Path $global $name
+    $raw=[IO.File]::ReadAllText($path)
+    $raw=[regex]::Replace($raw,'("Fingerprint"\s*:\s*)"[^"]*"',('${1}"'+$labels[$name][0]+'"'))
+    $raw=[regex]::Replace($raw,'("ApplicationFingerprint"\s*:\s*)"[^"]*"',('${1}"'+$labels[$name][1]+'"'))
+    [IO.File]::WriteAllText($path,$raw)
+}
+$globalBinding=New-DqixResourcePackageBinding $global $rom
+Check ($globalBinding.Packages[0].ReceiptSHA256 -ceq $binding.Packages[0].ReceiptSHA256 -and $globalBinding.Packages[1].ReceiptSHA256 -ceq $binding.Packages[1].ReceiptSHA256) 'Global-fingerprint-only receipt changes keep the same checkpoint receipt pins'
+Check ($globalBinding.ExtractionReceiptSHA256 -ceq $binding.ExtractionReceiptSHA256) 'Global-fingerprint-only extraction receipt change keeps the same checkpoint pin'
+Check (($globalBinding|ConvertTo-Json -Depth 12 -Compress) -ceq ($binding|ConvertTo-Json -Depth 12 -Compress)) 'Global-fingerprint-only receipt changes keep identical checkpoint binding bytes'
+Check ($globalBinding.Fingerprint -cne $fingerprint) 'The checkpoint binding fingerprint is derived from outputs, not the receipt global label'
+Confirm-DqixResourcePackages $global $rom $globalBinding
+Check $true 'Reused receipts with old global fingerprints pass when outputs are unchanged'
 # Pins written by the previous release masked only timings; they must stay readable.
 $oldPin={param([string]$path)
     $raw=[IO.File]::ReadAllText($path)
@@ -85,6 +108,9 @@ $changedBinding=New-DqixResourcePackageBinding $changed $rom
 Confirm-DqixResourcePackages $changed $rom $changedBinding
 Check ($changedBinding.Packages[0].ReceiptSHA256 -cne $binding.Packages[0].ReceiptSHA256) 'One changed stage output changes the checkpoint receipt pin'
 Check (($changedBinding|ConvertTo-Json -Depth 12 -Compress) -cne ($binding|ConvertTo-Json -Depth 12 -Compress)) 'One changed stage output changes the checkpoint binding bytes'
+$stale=$run+'-stale-output';Copy-Item -LiteralPath $run -Destination $stale -Recurse
+[IO.File]::AppendAllText((Join-Path $stale 'FONT_MASK_LIBRARY\image.fixture'),'changed without receipt')
+Reject {New-DqixResourcePackageBinding $stale $rom} 'One changed stage output with a stale receipt is refused'
 $legacy=$binding|ConvertTo-Json -Depth 12|ConvertFrom-Json
 $legacy.Packages[0].ReceiptSHA256=(Get-FileHash -LiteralPath (Join-Path $run 'stage-fonts.json') -Algorithm SHA256).Hash
 $legacy.Packages[1].ReceiptSHA256=(Get-FileHash -LiteralPath (Join-Path $run 'stage-symbols.json') -Algorithm SHA256).Hash
@@ -96,21 +122,13 @@ Check $true 'A checkpoint with the whole-file receipt hash (older record) still 
 # is still bound by its verified stage key: both resource receipts name that extraction stage key.
 $reuse=$run+'-reuse';Copy-Item -LiteralPath $run -Destination $reuse -Recurse
 $extractionKey='1'*64;$fontKey='2'*64;$symbolKey='3'*64;$olderFingerprint='4'*64
-$extractionReuse=Get-Content -LiteralPath (Join-Path $reuse 'stage-extraction.json') -Raw|ConvertFrom-Json
-$extractionReuse|Add-Member -NotePropertyName StageKey -NotePropertyValue $extractionKey -Force
-$extractionReuse|Add-Member -NotePropertyName UpstreamKeys -NotePropertyValue ([pscustomobject]@{}) -Force
-$extractionReuse.Fingerprint=$olderFingerprint
-Json (Join-Path $reuse 'stage-extraction.json') $extractionReuse
-foreach($spec in @(@('fonts',$fontKey),@('symbols',$symbolKey))){
-    $path=Join-Path $reuse ('stage-'+$spec[0]+'.json')
-    $receipt=Get-Content -LiteralPath $path -Raw|ConvertFrom-Json
-    $receipt|Add-Member -NotePropertyName StageKey -NotePropertyValue $spec[1] -Force
-    $receipt|Add-Member -NotePropertyName UpstreamKeys -NotePropertyValue ([pscustomobject]@{ extraction = $extractionKey }) -Force
-    Json $path $receipt
-}
+$extractionReusePath=Join-Path $reuse 'stage-extraction.json'
+$extractionReuseRaw=[IO.File]::ReadAllText($extractionReusePath)
+$extractionReuseRaw=[regex]::Replace($extractionReuseRaw,'("Fingerprint"\s*:\s*)"[^"]*"',('${1}"'+$olderFingerprint+'"'))
+[IO.File]::WriteAllText($extractionReusePath,$extractionReuseRaw)
 $reuseBinding=New-DqixResourcePackageBinding $reuse $rom
 Confirm-DqixResourcePackages $reuse $rom $reuseBinding
-Check ($reuseBinding.Fingerprint -ceq $fingerprint) 'Reused extraction receipt with an older fingerprint passes by matching stage key'
+Check ($reuseBinding.Fingerprint -ceq $binding.Fingerprint -and $reuseBinding.Fingerprint -cne $fingerprint) 'Reused extraction receipt with an older fingerprint passes by matching stage key'
 $wrongKey=$run+'-wrong-key';Copy-Item -LiteralPath $reuse -Destination $wrongKey -Recurse
 $wrong=Get-Content -LiteralPath (Join-Path $wrongKey 'stage-extraction.json') -Raw|ConvertFrom-Json;$wrong.StageKey='5'*64
 Json (Join-Path $wrongKey 'stage-extraction.json') $wrong
@@ -126,7 +144,12 @@ Reject {New-DqixResourcePackageBinding $missingKey $rom} 'An older fingerprint w
 $truncated=$run+'-truncated';Copy-Item -LiteralPath $reuse -Destination $truncated -Recurse
 [IO.File]::WriteAllText((Join-Path $truncated 'stage-extraction.json'),'{"Stage":"extraction","corrupt":')
 Reject {New-DqixResourcePackageBinding $truncated $rom} 'A truncated extraction receipt is refused'
+$missingStage=$run+'-missing-stage';Copy-Item -LiteralPath $run -Destination $missingStage -Recurse
+Remove-Item -LiteralPath (Join-Path $missingStage 'stage-symbols.json') -Force
+Reject {New-DqixResourcePackageBinding $missingStage $rom} 'A missing stage receipt is refused'
 Reject {Confirm-DqixResourcePackages $run ('c'*64) $binding} 'Different ROM identity refused'
+$copy=$binding|ConvertTo-Json -Depth 12|ConvertFrom-Json;$copy.Fingerprint='f'*64
+Reject {Confirm-DqixResourcePackages $run $rom $copy} 'Changed binding fingerprint refused'
 $copy=$binding|ConvertTo-Json -Depth 12|ConvertFrom-Json;$copy.ExtractionReceiptSHA256='0'*64
 Reject {Confirm-DqixResourcePackages $run $rom $copy} 'Original extraction receipt substitution refused'
 $copy=$binding|ConvertTo-Json -Depth 12|ConvertFrom-Json;$copy.Packages[0].Directory='..\FONT_MASK_LIBRARY'

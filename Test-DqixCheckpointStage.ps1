@@ -105,12 +105,12 @@ try {
         [pscustomobject]@{ SchemaVersion = 1; Kind = $spec[0]; Sources = @([pscustomobject]@{ Path = 'UNPACKED\fixture.bin'; SHA256 = $nativeSHA }) } |
             ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $packageManifest -Encoding UTF8
         $manifestSHA = (Get-FileHash -LiteralPath $packageManifest -Algorithm SHA256).Hash.ToUpperInvariant()
-        [pscustomobject]@{ SchemaVersion = 1; Stage = $spec[0]; RomSHA256 = $rom; PreparationVersion = '1.0.0+fixture'; Fingerprint = $fingerprint;
+        [pscustomobject]@{ SchemaVersion = 1; Stage = $spec[0]; RomSHA256 = $rom; PreparationVersion = '1.0.0+fixture'; Fingerprint = $fingerprint; ApplicationFingerprint = ('f' * 64);
             StageKey = $resourceKeys[$spec[0]]; UpstreamKeys = [pscustomobject]@{ extraction = $extractionKey }; ActionMilliseconds = 12.5; TotalMilliseconds = 34.5;
             Files = @([pscustomobject]@{ Path = $spec[1] + '\manifest.json'; SHA256 = $manifestSHA; Bytes = (Get-Item -LiteralPath $packageManifest).Length }) } |
             ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $stageBuild ('stage-' + $spec[0] + '.json')) -Encoding UTF8
     }
-    [pscustomobject]@{ SchemaVersion = 1; Stage = 'extraction'; RomSHA256 = $rom; PreparationVersion = '1.0.0+fixture'; Fingerprint = $fingerprint;
+    [pscustomobject]@{ SchemaVersion = 1; Stage = 'extraction'; RomSHA256 = $rom; PreparationVersion = '1.0.0+fixture'; Fingerprint = $fingerprint; ApplicationFingerprint = ('f' * 64);
         StageKey = $extractionKey; UpstreamKeys = [pscustomobject]@{}; ActionMilliseconds = 56.5; TotalMilliseconds = 78.5;
         Files = @([pscustomobject]@{ Path = 'UNPACKED\fixture.bin'; SHA256 = $nativeSHA; Bytes = (Get-Item -LiteralPath $native).Length }) } |
         ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $stageBuild 'stage-extraction.json') -Encoding UTF8
@@ -143,11 +143,15 @@ try {
     $raw = [regex]::Replace($raw, '("PreparationVersion"\s*:\s*)"[^"]*"', '${1}"9.9.9+another-version"')
     $raw = [regex]::Replace($raw, '("ActionMilliseconds"\s*:\s*)[0-9.]+', '${1}424242.5')
     $raw = [regex]::Replace($raw, '("TotalMilliseconds"\s*:\s*)[0-9.]+', '${1}848484.5')
+    $otherFingerprint = '9' * 64
+    $otherApplication = '8' * 64
+    $raw = [regex]::Replace($raw, '("Fingerprint"\s*:\s*)"[^"]*"', ('${1}"' + $otherFingerprint + '"'))
+    $raw = [regex]::Replace($raw, '("ApplicationFingerprint"\s*:\s*)"[^"]*"', ('${1}"' + $otherApplication + '"'))
     [IO.File]::WriteAllText($fontsReceiptPath, $raw, (New-Object Text.UTF8Encoding($false)))
     Remove-Item -LiteralPath $checkpointPath -Force
     $versionRun = & $dotnetHost $appDll @stageArgs *>&1
-    Assert 'a changed receipt timestamp and version alone still passes' ($LASTEXITCODE -eq 0 -and ((@($versionRun) -join "`n") -match 'STAGECHECKPOINT executed'))
-    Assert 'a changed receipt timestamp and version alone keeps identical viewer-checkpoint.json bytes' ((Get-FileHash -LiteralPath $checkpointPath -Algorithm SHA256).Hash -eq $firstHash)
+    Assert 'a changed receipt timestamp, version and global fingerprints alone still passes' ($LASTEXITCODE -eq 0 -and ((@($versionRun) -join "`n") -match 'STAGECHECKPOINT executed'))
+    Assert 'a changed receipt timestamp, version and global fingerprints alone keeps identical viewer-checkpoint.json bytes' ((Get-FileHash -LiteralPath $checkpointPath -Algorithm SHA256).Hash -eq $firstHash)
     [IO.File]::WriteAllBytes($fontsReceiptPath, $originalFontsBytes)
     # Changing one resource stage output must change the checkpoint bytes.
     $manifestPath = Join-Path $stageBuild 'FONT_MASK_LIBRARY\manifest.json'
@@ -166,6 +170,28 @@ try {
     [IO.File]::WriteAllBytes($fontsReceiptPath, $originalFontsBytes)
     [IO.File]::WriteAllBytes($checkpointPath, $originalCheckpointBytes)
     [IO.File]::WriteAllBytes($receiptPath, $originalCheckpointReceiptBytes)
+    # A changed stage output with the old receipt must fail the checkpoint.
+    [IO.File]::AppendAllText($manifestPath, 'stale-output', (New-Object Text.UTF8Encoding($false)))
+    Add-Content -LiteralPath $checkpointPath -Value 'tampered-stale-output'
+    $ErrorActionPreference = 'Continue'
+    $staleRun = & $dotnetHost $appDll @stageArgs *>&1
+    $staleExit = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    Assert 'a changed resource stage output with a stale receipt fails the checkpoint' ($staleExit -ne 0)
+    [IO.File]::WriteAllBytes($manifestPath, $originalManifestBytes)
+    [IO.File]::WriteAllBytes($checkpointPath, $originalCheckpointBytes)
+    # A missing resource stage receipt must fail the checkpoint.
+    $symbolsReceiptPath = Join-Path $stageBuild 'stage-symbols.json'
+    $originalSymbolsBytes = [IO.File]::ReadAllBytes($symbolsReceiptPath)
+    Remove-Item -LiteralPath $symbolsReceiptPath -Force
+    Add-Content -LiteralPath $checkpointPath -Value 'tampered-missing-stage'
+    $ErrorActionPreference = 'Continue'
+    $missingRun = & $dotnetHost $appDll @stageArgs *>&1
+    $missingExit = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    Assert 'a missing resource stage receipt fails the checkpoint' ($missingExit -ne 0)
+    [IO.File]::WriteAllBytes($symbolsReceiptPath, $originalSymbolsBytes)
+    [IO.File]::WriteAllBytes($checkpointPath, $originalCheckpointBytes)
     # Defect 4: a reused extraction receipt written under an older data fingerprint is accepted
     # when its stage key still matches both resource stage receipts.
     $extractionReceiptPath = Join-Path $stageBuild 'stage-extraction.json'
@@ -179,7 +205,7 @@ try {
     Assert 'a reused extraction receipt with an older fingerprint passes' ($olderExit -eq 0 -and ((@($olderRun) -join "`n") -match 'STAGECHECKPOINT executed') -and
         (Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json).Mode -eq 'executed')
     $olderCheckpoint = Get-Content -LiteralPath $checkpointPath -Raw | ConvertFrom-Json
-    Assert 'the older-fingerprint checkpoint binds the current resource fingerprint' ($olderCheckpoint.ResourcePackages.Fingerprint -ceq $fingerprint -and @($olderCheckpoint.ResourcePackages.Packages).Count -eq 2)
+    Assert 'the older-fingerprint checkpoint keeps the same output-derived resource fingerprint' ($olderCheckpoint.ResourcePackages.Fingerprint -ceq $first.ResourcePackages.Fingerprint -and $olderCheckpoint.ResourcePackages.Fingerprint -cne $fingerprint -and @($olderCheckpoint.ResourcePackages.Packages).Count -eq 2)
     [IO.File]::WriteAllBytes($extractionReceiptPath, $originalExtractionBytes)
     Add-Content -LiteralPath $checkpointPath -Value 'tampered-restore'
     & $dotnetHost $appDll @stageArgs | Out-Null

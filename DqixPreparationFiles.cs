@@ -37,16 +37,19 @@ public static class DqixPreparationFiles
     static string Root(string path) { return LocalPath(path).TrimEnd('\\') + "\\"; }
     static bool Inside(string path, string root) { return path.StartsWith(root, StringComparison.OrdinalIgnoreCase); }
     [ThreadStatic] static byte[] hashBuffer;
-    // A stage receipt records how long the stage took and which preparation version wrote it, so
-    // its whole-file hash changes between identical runs or builds. A checkpoint pin hashes the
-    // receipt with its timing fields and its creation-version field masked out: the stage identity,
-    // dependencies and output file hashes stay covered. PreparationVersion stays in the receipt for
-    // diagnosis, but it is excluded from the checkpoint binding because it is a creation label, not
-    // a stage output; a version or timestamp change alone must not change a checkpoint.
+    // A stage receipt records how long the stage took, which preparation version wrote it and the
+    // global build fingerprints of the source tree that wrote it, so its whole-file hash changes
+    // between identical runs or builds. A checkpoint pin hashes the receipt with those fields masked
+    // out: the stage identity, dependencies and output file hashes stay covered. PreparationVersion,
+    // Fingerprint and ApplicationFingerprint stay in the receipt for diagnosis, but they are labels
+    // about the build that made the receipt, not stage outputs; a version, timestamp or global build
+    // label change alone must not change a checkpoint or make a reused unchanged stage fail.
     static readonly Regex ReceiptTiming = new Regex(
         "\"(ActionMilliseconds|TotalMilliseconds|InventoryGenerationMilliseconds)\"\\s*:\\s*[^,\\r\\n}]*", RegexOptions.CultureInvariant);
     static readonly Regex ReceiptCreationVersion = new Regex(
         "\"PreparationVersion\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*\"", RegexOptions.CultureInvariant);
+    static readonly Regex ReceiptBuildLabels = new Regex(
+        "\"(ApplicationFingerprint|Fingerprint)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*\"", RegexOptions.CultureInvariant);
 
     static string ReceiptHashText(string text)
     {
@@ -60,11 +63,22 @@ public static class DqixPreparationFiles
         string text = File.ReadAllText(LocalPath(path));
         text = ReceiptTiming.Replace(text, "\"$1\":0");
         text = ReceiptCreationVersion.Replace(text, "\"PreparationVersion\":\"\"");
+        text = ReceiptBuildLabels.Replace(text, "\"$1\":\"\"");
         return ReceiptHashText(text);
     }
 
-    // Pins written before PreparationVersion was excluded masked only the timing fields. Keep
-    // accepting those pins so existing workspaces stay readable without a rewrite.
+    // Pins written before the global build labels were excluded masked only the timing fields and
+    // PreparationVersion. Keep accepting those pins and the timing-only pins of even older
+    // checkpoints so existing workspaces stay readable without a rewrite.
+    static string ReceiptPinBeforeBuildLabels(string path, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        string text = File.ReadAllText(LocalPath(path));
+        text = ReceiptTiming.Replace(text, "\"$1\":0");
+        text = ReceiptCreationVersion.Replace(text, "\"PreparationVersion\":\"\"");
+        return ReceiptHashText(text);
+    }
+
     static string ReceiptPinTimingOnly(string path, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -73,11 +87,12 @@ public static class DqixPreparationFiles
         return ReceiptHashText(text);
     }
 
-    /// <summary>Accepts the current pin, the timing-only pin of earlier checkpoints, and the whole-file receipt hash of older checkpoints.</summary>
+    /// <summary>Accepts the current pin, the earlier version-only pin, the timing-only pin, and the whole-file receipt hash.</summary>
     public static bool ReceiptPinMatches(string path, string pin, CancellationToken token)
     {
         if (String.IsNullOrEmpty(pin)) return false;
         if (String.Equals(ReceiptPin(path, token), pin, StringComparison.OrdinalIgnoreCase)) return true;
+        if (String.Equals(ReceiptPinBeforeBuildLabels(path, token), pin, StringComparison.OrdinalIgnoreCase)) return true;
         if (String.Equals(ReceiptPinTimingOnly(path, token), pin, StringComparison.OrdinalIgnoreCase)) return true;
         return String.Equals(Hash(path, token), pin, StringComparison.OrdinalIgnoreCase);
     }
