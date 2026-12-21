@@ -1,0 +1,39 @@
+Preparing: candidates
+Transaction 8bc7f92662f2 opened for stage candidates (staged)
+Inspected 100/3216 Nitro contexts; 153 candidates.
+Inspected 200/3216 Nitro contexts; 371 candidates.
+Inspected 300/3216 Nitro contexts; 592 candidates.
+Inspected 400/3216 Nitro contexts; 1050 candidates.
+Inspected 500/3216 Nitro contexts; 1271 candidates.
+Inspected 600/3216 Nitro contexts; 1490 candidates.
+Inspected 700/3216 Nitro contexts; 1738 candidates.
+Inspected 800/3216 Nitro contexts; 2115 candidates.
+Inspected 900/3216 Nitro contexts; 2546 candidates.
+Inspected 1000/3216 Nitro contexts; 2962 candidates.
+Inspected 1100/3216 Nitro contexts; 3269 candidates.
+Inspected 1200/3216 Nitro contexts; 3579 candidates.
+Inspected 1300/3216 Nitro contexts; 3986 candidates.
+Inspected 1400/3216 Nitro contexts; 4268 candidates.
+Inspected 1500/3216 Nitro contexts; 4718 candidates.
+Inspected 1600/3216 Nitro contexts; 4935 candidates.
+Inspected 1700/3216 Nitro contexts; 5160 candidates.
+Inspected 1800/3216 Nitro contexts; 5408 candidates.
+Inspected 2000/3216 Nitro contexts; 7876 candidates.
+Inspected 2100/3216 Nitro contexts; 8130 candidates.
+Inspected 2200/3216 Nitro contexts; 8348 candidates.
+Inspected 2300/3216 Nitro contexts; 8603 candidates.
+Inspected 2400/3216 Nitro contexts; 8849 candidates.
+Inspected 2500/3216 Nitro contexts; 9095 candidates.
+Inspected 2600/3216 Nitro contexts; 9243 candidates.
+Inspected 2700/3216 Nitro contexts; 9243 candidates.
+Inspected 2800/3216 Nitro contexts; 9243 candidates.
+Inspected 2900/3216 Nitro contexts; 9243 candidates.
+Inspected 3000/3216 Nitro contexts; 9243 candidates.
+Inspected 3100/3216 Nitro contexts; 9243 candidates.
+Inspected 3200/3216 Nitro contexts; 9243 candidates.
+Candidates resource store: 0 processed, 1997 reused
+DQIX candidates: 21166 rows, 12525 review, 21122 images; J:\dqix-invalidation-2026-12-20-fixed\scenarios\03-one-model\inc-build\.candidates.staging-c37f102701d74217970ce5b06edf390a
+Hashing completed stage: candidates
+Completed stage: candidates (639.2s)
+STAGE candidates executed: 21166 rows, 12525 review, 21122 images across 3216 Nitro contexts.
+STAGE candidates executed

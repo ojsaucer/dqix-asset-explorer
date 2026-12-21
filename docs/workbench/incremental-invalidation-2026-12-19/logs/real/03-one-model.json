@@ -1,0 +1,15 @@
+{
+    "ScenarioKey":  "one-model",
+    "MeasuredDenominator":  "1997",
+    "ResourcesProcessed":  "0",
+    "ResourcesReused":  "1997",
+    "ResourcesInvalidated":  "0",
+    "ResourcesAdded":  "0",
+    "StagesReran":  "candidates",
+    "StagesReused":  "",
+    "ElapsedSeconds":  "653",
+    "CleanBuildMatch":  "True",
+    "Result":  "pass",
+    "Notes":  "append marker to TEXTURE_EXPORT\\assets\\a001449\\files\\kanoke.nsbmd (row a008181); clean comparator 745.6 s, C:\\Users\\johnn\\Desktop\\dqix-wt\\incremental-invalidation\\docs\\workbench\\incremental-invalidation-2026-12-19\\logs\\real\\03-one-model.log.clean.log",
+    "Evidence":  "C:\\Users\\johnn\\Desktop\\dqix-wt\\incremental-invalidation\\docs\\workbench\\incremental-invalidation-2026-12-19\\logs\\real\\03-one-model.log"
+}

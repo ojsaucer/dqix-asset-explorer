@@ -339,3 +339,7 @@ Rerun in fresh scenario folder `J:/dqix-invalidation-2026-12-20-fixed/scenarios/
 ### Scenario 8 shared-dependency (2026-12-20)
 
 Stage-only run in `J:/dqix-invalidation-2026-12-20-fixed/scenarios/08-shared-dependency` with the `273cf23` build. Target: shared library image `TEXTURE_CANDIDATES\images\i0001692.png`, referenced by 3 eligible rows. Result: PASS, `CleanBuildMatch=True`; denominator 21,042; 3 processed; 21,039 reused; 3 invalidated; 0 added; elapsed 530.8 s; clean comparator 700.2 s. Incremental `library-generation.log` line 1 is `Library resource store: 3 processed, 21039 reused`; clean line 1 is `Library resource store: 21042 processed, 0 reused`; all other generation-log bytes match, and store and receipt compare equal. Matrix row 8: `pass`. Rows 3, 7, 6, 5 remain `not run`; the turn ended before their 60-minute start threshold.
+
+### Scenario 3 one-model (2026-12-20)
+
+Stage-only run in `J:/dqix-invalidation-2026-12-20-fixed/scenarios/03-one-model` with the `273cf23` build. Target: append marker to `TEXTURE_EXPORT\assets\a001449\files\kanoke.nsbmd` (row a008181). Result: PASS, `CleanBuildMatch=True`; denominator 1,997; 0 processed; 1,997 reused; 0 invalidated; 0 added; elapsed 653.0 s; clean comparator 745.6 s. The model input is not a declared candidates resource-store record, so the candidates store stays fully reused while model contexts regenerate. Stage receipt, store and all non-statistics support-log bytes match. Matrix row 3: `pass`.
