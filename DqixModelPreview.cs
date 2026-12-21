@@ -38,6 +38,75 @@ using Color = System.Windows.Media.Color;
 
 
 
+// Catalog-derived model groups for the Models-tab Filter by control. Categories come from the
+// catalog's Category/SourceContextCategory fields and the same source rules used to infer them;
+// event models use the existing catalog event_lv5 and btarc CHR source families. A model with no
+// admitted catalog row and no source-rule match appears under Unclassified.
+public static class DqixModelCatalogGroups
+{
+    public const string All = "All";
+    public const string Effects = "Effects";
+    public const string Characters = "Characters";
+    public const string Monsters = "Monsters";
+    public const string Event = "Event";
+    public const string Maps = "Maps / environments";
+    public const string UI = "UI";
+    public const string Items = "Items & equipment";
+    public const string Unclassified = "Unclassified";
+    public static readonly string[] Names = { All, Effects, Characters, Monsters, Event, Maps, UI, Items, Unclassified };
+    static readonly System.Text.RegularExpressions.Regex EventSource = new System.Text.RegularExpressions.Regex(
+        @"^data/(?:event_lv5/|bin/btarc\.nsarc\s*>\s*.*\.chr)",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    static string ForCategory(string category)
+    {
+        if (String.Equals(category, "Effects", StringComparison.OrdinalIgnoreCase)) return Effects;
+        if (String.Equals(category, "Characters", StringComparison.OrdinalIgnoreCase)) return Characters;
+        if (String.Equals(category, "Monsters", StringComparison.OrdinalIgnoreCase)) return Monsters;
+        if (String.Equals(category, "Environments", StringComparison.OrdinalIgnoreCase)) return Maps;
+        if (String.Equals(category, "UI", StringComparison.OrdinalIgnoreCase)) return UI;
+        if (String.Equals(category, "Items_Equipment", StringComparison.OrdinalIgnoreCase)) return Items;
+        return Unclassified;
+    }
+    static bool IsEventFamily(DqixCatalogRow row)
+    {
+        if (row == null) return false;
+        string sub = row.Field("SourceContextSubcategory");
+        if (String.IsNullOrEmpty(sub)) sub = row.Field("Subcategory");
+        return String.Equals(sub, "Event-lv5 CHR model resource family", StringComparison.OrdinalIgnoreCase) ||
+            String.Equals(sub, "Battle-archive CHR model resources", StringComparison.OrdinalIgnoreCase);
+    }
+    public static string GroupOf(DqixModelContext context)
+    {
+        if (context == null) return Unclassified;
+        if (!String.IsNullOrEmpty(context.CatalogGroup)) return context.CatalogGroup;
+        string group = null;
+        if (context.Records != null)
+        {
+            foreach (DqixCatalogRow row in context.Records)
+            {
+                if (IsEventFamily(row)) { group = Event; break; }
+                if (group != null && group != Unclassified) continue;
+                string category = ForCategory(row.Field("Category"));
+                if (category == Unclassified) category = ForCategory(row.Field("SourceContextCategory"));
+                if (category != Unclassified) group = category;
+            }
+        }
+        if (group == null || group == Unclassified)
+        {
+            string source = (context.Source ?? "").Replace('\\', '/');
+            if (EventSource.IsMatch(source)) group = Event;
+            else
+            {
+                string hint = DqixTextureCatalog.CategoryHintFromSource(context.Source);
+                group = ForCategory(hint);
+            }
+        }
+        context.CatalogGroup = group ?? Unclassified;
+        return context.CatalogGroup;
+    }
+}
+
 // Constructed only when the user opens the 3D tab. WPF is created only for a verified model.
 
 public sealed class DqixModelBrowser : Forms.UserControl
@@ -63,6 +132,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
     readonly Forms.TextBox query = new Forms.TextBox(), provenance = new Forms.TextBox();
 
     readonly Forms.CheckBox selectedOnly = new Forms.CheckBox();
+    readonly Forms.ComboBox groupFilter = new Forms.ComboBox();
+    readonly Forms.CheckBox animationsPanelToggle = new Forms.CheckBox();
 
     readonly Forms.CheckBox dsScreenToggle = new Forms.CheckBox();
     readonly Forms.CheckBox lightingToggle = new Forms.CheckBox();
@@ -127,7 +198,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     readonly Forms.Button attachLibraryButton = new Forms.Button();
 
-    readonly Forms.TableLayoutPanel animationStrip = new Forms.TableLayoutPanel();
+    readonly Forms.FlowLayoutPanel animationStrip = new Forms.FlowLayoutPanel();
 
     readonly Forms.TableLayoutPanel advancedAnimationPanel = new Forms.TableLayoutPanel();
 
@@ -185,6 +256,27 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     readonly List<DqixThumbnailStore> thumbnailStores = new List<DqixThumbnailStore>();
 
+    // Background thumbnail prewarm: one below-normal-priority worker, one bounded job snapshot
+    // (current page first, then remaining filtered rows, then every other indexed model). It is
+    // separate from the visible DqixThumbnailStore queue so scrolling and selection keep priority.
+    sealed class PrewarmJob
+    {
+        public DqixModelIndex Index;
+        public DqixModelContext[] Page;
+        public HashSet<string> PageIds;
+        public string Text, Group, AssetId;
+        public bool SelectedOnly;
+        public int Width, Height;
+        public DqixThumbnailStore Target;
+        public CancellationTokenSource Cancellation;
+    }
+    readonly object prewarmGate = new object();
+    PrewarmJob prewarmActive, prewarmPending;
+    Thread prewarmThread;
+    bool prewarmWorkerActive;
+    int prewarmExamined, prewarmGenerated, prewarmTotal, prewarmSkipped;
+    internal Func<string, int, int, CancellationToken, Bitmap> prewarmRenderer;
+
     void TrackThumbnailStore(DqixThumbnailStore store)
 
     {
@@ -203,9 +295,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     bool schedulingPaused, shutdownStarted;
 
-    public void PauseScheduling() { schedulingPaused = true; searchTimer.Stop(); }
+    public void PauseScheduling() { schedulingPaused = true; searchTimer.Stop(); StopPrewarmWorker(); }
 
-    public void ResumeScheduling() { if (!shutdownStarted) schedulingPaused = false; }
+    public void ResumeScheduling() { if (!shutdownStarted) { schedulingPaused = false; EnsurePrewarm(); } }
 
     // Reversible close preflight: cancel old thumbnail pumps, but retain the preview,
 
@@ -241,7 +333,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
-    public bool IsQuiescent { get { return ActiveWorkers == 0; } }
+    public bool IsQuiescent { get { return ActiveWorkers == 0 && !PrewarmRunning; } }
 
     public void BeginShutdown()
 
@@ -414,6 +506,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
     // the browser can reload the animations that belong to the model the user is looking at.
 
     public event Action SelectionChanged;
+
+    // Raised when the optional bottom animations panel checkbox changes.
+    public event Action AnimationsPanelChanged;
 
     // Raised on the UI thread when a model and its clip have finished loading, so a view that
 
@@ -652,12 +747,19 @@ public sealed class DqixModelBrowser : Forms.UserControl
         {
             SelectedPartIndex = -1;
             raster.HighlightPart = -1;
+            index = -1;
         }
         else
         {
             SelectedPartIndex = index;
             raster.HighlightPart = index;
-            if (partList.SelectedIndex != index) { changingPart = true; try { partList.SelectedIndex = index; } finally { changingPart = false; } }
+        }
+        int listIndex = index + 1;
+        if (partList != null && (partList.Items.Count == 0 || partList.SelectedIndex != listIndex))
+        {
+            changingPart = true;
+            try { if (partList.Items.Count > 0) partList.SelectedIndex = Math.Min(listIndex, partList.Items.Count - 1); else partList.SelectedIndex = -1; }
+            finally { changingPart = false; }
         }
         if (meshInfo != null && CurrentResult != null && CurrentResult.Mesh != null)
             meshInfo.Text = BuildInspectionText(CurrentResult, SelectedPartIndex);
@@ -783,6 +885,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         {
             partList.BeginUpdate();
             partList.Items.Clear();
+            partList.Items.Add("No selection");
             if (result != null && result.Mesh != null)
                 for (int i = 0; i < result.Mesh.Parts.Count; i++)
                 {
@@ -790,9 +893,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
                     partList.Items.Add("Part " + i + " - " + (part.MaterialName ?? "(none)") + " - " + (part.Indices.Count / 3) + " tri");
                 }
             partList.EndUpdate();
-            SelectedPartIndex = partList.Items.Count > 0 ? 0 : -1;
-            raster.HighlightPart = SelectedPartIndex;
-            if (partList.Items.Count > 0) partList.SelectedIndex = 0;
+            SelectedPartIndex = -1;
+            raster.HighlightPart = -1;
+            partList.SelectedIndex = 0;
         }
         finally { changingPart = false; }
         BuildOverlay(result);
@@ -889,39 +992,54 @@ public sealed class DqixModelBrowser : Forms.UserControl
         layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
         layout.RowStyles.Add(detailRow);
 
-        var filters = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, WrapContents = true };
+        var filters = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, WrapContents = true, Name = "ModelFilters" };
 
-        filters.Controls.Add(new Forms.Label { Text = "Model source", AutoSize = true, Margin = new Forms.Padding(3, 7, 3, 3) });
+        filters.Controls.Add(new Forms.Label { Text = "Source", AutoSize = true, Margin = new Forms.Padding(2, 6, 2, 2) });
 
-        query.Width = 220; query.Name = "ModelSearch"; filters.Controls.Add(query);
+        query.Width = 110; query.Name = "ModelSearch"; filters.Controls.Add(query);
 
-        selectedOnly.Text = "Models using the inspected image"; selectedOnly.Checked = true; selectedOnly.AutoSize = true; selectedOnly.Name = "SelectedModelContexts"; filters.Controls.Add(selectedOnly);
+        filters.Controls.Add(new Forms.Label { Text = "Filter by", AutoSize = true, Margin = new Forms.Padding(5, 6, 2, 2) });
 
-        var all = Button("All model files", "AllModels", delegate { selectedOnly.Checked = false; }); filters.Controls.Add(all);
+        groupFilter.Name = "ModelGroupFilter"; groupFilter.DropDownStyle = Forms.ComboBoxStyle.DropDownList; groupFilter.Width = 120;
+        groupFilter.AccessibleName = "Filter by model group";
+        groupFilter.AccessibleDescription = "All, or a catalog category group; Event uses the catalog event_lv5 and btarc CHR source families. Models with no catalog category appear under Unclassified.";
+        foreach (string groupName in DqixModelCatalogGroups.Names) groupFilter.Items.Add(groupName);
+        groupFilter.SelectedIndex = 0;
+        filters.Controls.Add(groupFilter);
 
-        var refresh = Button("Refresh model list", "RefreshModels", delegate { StartIndex(); }); filters.Controls.Add(refresh);
+        animationsPanelToggle.Text = "Animations panel"; animationsPanelToggle.Name = "ModelAnimationsPanel"; animationsPanelToggle.Checked = false;
+        animationsPanelToggle.AutoSize = true; animationsPanelToggle.AccessibleName = "Show animations panel";
+        animationsPanelToggle.AccessibleDescription = "Shows or hides the optional model animations panel at the bottom of the Models tab.";
+        animationsPanelToggle.CheckedChanged += delegate { if (disposed) return; Action changed = AnimationsPanelChanged; if (changed != null) changed(); };
+        filters.Controls.Add(animationsPanelToggle);
+
+        selectedOnly.Text = "Selected image only"; selectedOnly.AccessibleName = "Models using the inspected image"; selectedOnly.Checked = true; selectedOnly.AutoSize = true; selectedOnly.Name = "SelectedModelContexts"; filters.Controls.Add(selectedOnly);
+
+        var all = Button("All models", "AllModels", delegate { selectedOnly.Checked = false; }); all.AccessibleName = "All model files"; filters.Controls.Add(all);
+
+        var refresh = Button("Refresh", "RefreshModels", delegate { StartIndex(); }); refresh.AccessibleName = "Refresh model list"; filters.Controls.Add(refresh);
 
         // A saved index is an artefact, so this action throws it away and builds a new one now.
 
         filters.Controls.Add(Button("Rebuild index", "RebuildModelIndex", delegate { RebuildIndex(); }));
 
-        filters.Controls.Add(Button("Areas / scenes...", "BrowseAreaScenes", delegate {
+        var areas = Button("Areas...", "BrowseAreaScenes", delegate {
 
             try { var browser = CreateAreaBrowser(); browser.Show(FindForm()); }
 
             catch (Exception error) { SetStatus("Area preview unavailable: " + error.Message); }
 
-        }));
+        }); areas.AccessibleName = "Areas and scenes"; filters.Controls.Add(areas);
 
-        var monsterBox = new Forms.TextBox { Width = 110, Name = "MonsterModelName", AccessibleName = "Monster model name" };
+        var monsterBox = new Forms.TextBox { Width = 90, Name = "MonsterModelName", AccessibleName = "Monster model name" };
 
         monsterBox.AccessibleDescription = "Bestiary modelName stem (ASCII letters/digits/underscore); resolves to data/pack_lv5/enemy.gp2 > <name>.mon. Numeric monster ids are not mapped.";
 
-        filters.Controls.Add(new Forms.Label { Text = "Monster", AutoSize = true, Margin = new Forms.Padding(6, 7, 3, 3) });
+        filters.Controls.Add(new Forms.Label { Text = "Monster", AutoSize = true, Margin = new Forms.Padding(5, 6, 2, 2) });
 
         filters.Controls.Add(monsterBox);
 
-        filters.Controls.Add(Button("Find monster model", "FindMonsterModel", delegate {
+        var findMonster = Button("Find", "FindMonsterModel", delegate {
 
             try
 
@@ -945,23 +1063,18 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             catch (Exception ex) { SetStatus("Monster lookup rejected: " + ex.Message); }
 
-        }));
+        }); findMonster.AccessibleName = "Find monster model"; filters.Controls.Add(findMonster);
 
         layout.Controls.Add(filters, 0, 0);
 
-        animationStrip.Dock = Forms.DockStyle.Fill; animationStrip.AutoSize = true; animationStrip.ColumnCount = 1; animationStrip.RowCount = 2;
+        animationStrip.Dock = Forms.DockStyle.Fill; animationStrip.AutoSize = true; animationStrip.AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink;
+        animationStrip.FlowDirection = Forms.FlowDirection.TopDown; animationStrip.WrapContents = false;
 
-        animationStrip.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
-
-        animationStrip.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-
-        animationStrip.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-
-        var animationTools = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, WrapContents = true };
+        var animationTools = new Forms.FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Forms.Padding(0) };
 
         animationTools.Controls.Add(new Forms.Label { Text = "Animation", AutoSize = true, Margin = new Forms.Padding(3, 7, 3, 3) });
 
-        clipBox.Width = 260; clipBox.DropDownStyle = Forms.ComboBoxStyle.DropDownList; clipBox.Name = "AnimationClip"; clipBox.AccessibleName = "Animation clip";
+        clipBox.Width = 160; clipBox.DropDownStyle = Forms.ComboBoxStyle.DropDownList; clipBox.Name = "AnimationClip"; clipBox.AccessibleName = "Animation clip";
 
         clipBox.AccessibleDescription = "Source-bound NSBCA clips, including nested monster idle and battle-motion archives; smooth SRT sampling (stepped mode optional). Rest is the default.";
 
@@ -969,19 +1082,20 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         playAnimation.Text = "Play"; playAnimation.Name = "PlayAnimation"; playAnimation.AutoSize = true; animationTools.Controls.Add(playAnimation);
 
-        slowerAnimation.Text = "Slower"; slowerAnimation.Name = "SlowerAnimation"; slowerAnimation.AutoSize = true; animationTools.Controls.Add(slowerAnimation);
+        slowerAnimation.Text = "0.5x"; slowerAnimation.Name = "SlowerAnimation"; slowerAnimation.AccessibleName = "Slower animation"; slowerAnimation.AutoSize = true; slowerAnimation.Margin = new Forms.Padding(1, 3, 1, 3); animationTools.Controls.Add(slowerAnimation);
 
-        normalAnimation.Text = "Normal"; normalAnimation.Name = "NormalAnimation"; normalAnimation.AutoSize = true; animationTools.Controls.Add(normalAnimation);
+        normalAnimation.Text = "1x"; normalAnimation.Name = "NormalAnimation"; normalAnimation.AccessibleName = "Normal animation speed"; normalAnimation.AutoSize = true; normalAnimation.Margin = new Forms.Padding(1, 3, 1, 3); animationTools.Controls.Add(normalAnimation);
 
-        fasterAnimation.Text = "Faster"; fasterAnimation.Name = "FasterAnimation"; fasterAnimation.AutoSize = true; animationTools.Controls.Add(fasterAnimation);
+        fasterAnimation.Text = "2x"; fasterAnimation.Name = "FasterAnimation"; fasterAnimation.AccessibleName = "Faster animation"; fasterAnimation.AutoSize = true; fasterAnimation.Margin = new Forms.Padding(1, 3, 1, 3); animationTools.Controls.Add(fasterAnimation);
 
         animationSpeed.AutoSize = true; animationSpeed.Margin = new Forms.Padding(4, 8, 4, 4); animationSpeed.Name = "AnimationSpeed"; animationSpeed.Text = "1x"; animationTools.Controls.Add(animationSpeed);
 
-        advancedAnimationToggle.Text = "Advanced..."; advancedAnimationToggle.Name = "AdvancedAnimation"; advancedAnimationToggle.AutoSize = true; animationTools.Controls.Add(advancedAnimationToggle);
+        playAnimation.AutoSizeMode = slowerAnimation.AutoSizeMode = normalAnimation.AutoSizeMode = fasterAnimation.AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink;
+        advancedAnimationToggle.Text = "Advanced..."; advancedAnimationToggle.Name = "AdvancedAnimation"; advancedAnimationToggle.AutoSize = true; advancedAnimationToggle.AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink; animationTools.Controls.Add(advancedAnimationToggle);
 
-        animationStrip.Controls.Add(animationTools, 0, 0);
+        animationStrip.Controls.Add(animationTools);
 
-        advancedAnimationPanel.Dock = Forms.DockStyle.Fill; advancedAnimationPanel.AutoSize = true; advancedAnimationPanel.Visible = false;
+        advancedAnimationPanel.AutoSize = true; advancedAnimationPanel.AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink; advancedAnimationPanel.Visible = false; advancedAnimationPanel.Margin = new Forms.Padding(0);
 
         advancedAnimationPanel.Name = "AnimationAdvancedPanel"; advancedAnimationPanel.ColumnCount = 1; advancedAnimationPanel.RowCount = 2;
 
@@ -1052,8 +1166,17 @@ public sealed class DqixModelBrowser : Forms.UserControl
         animationDetails.AutoSize = true; animationDetails.MaximumSize = new System.Drawing.Size(950, 0); animationDetails.Name = "AnimationDetails";
 
         advancedAnimationPanel.Controls.Add(animationDetails, 0, 1);
-
-        animationStrip.Controls.Add(advancedAnimationPanel, 0, 1);
+        animationStrip.SizeChanged += delegate
+        {
+            int width = Math.Max(120, animationStrip.ClientSize.Width);
+            if (animationTools.Width != width) animationTools.Width = width;
+            if (advancedAnimationPanel.Width != width) advancedAnimationPanel.Width = width;
+        };
+        advancedAnimationPanel.SizeChanged += delegate
+        {
+            int width = Math.Max(120, advancedAnimationPanel.ClientSize.Width);
+            if (advancedAnimationTools.Width != width) advancedAnimationTools.Width = width;
+        };
 
         animationStrip.Enabled = false;
 
@@ -1131,11 +1254,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
         stateLabel.Font = new System.Drawing.Font("Segoe UI", 11f); stateLabel.Visible = false;
         stage.Controls.Add(stateLabel);
 
-        var tools = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, WrapContents = true };
+        var tools = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, WrapContents = true, Name = "ModelTools" };
 
-        load.Text = "Retry model"; load.Name = "LoadModel"; load.AutoSize = true; load.Enabled = false; load.Click += delegate { StartPreview(false); };
+        load.Text = "Retry"; load.Name = "LoadModel"; load.AccessibleName = "Retry model"; load.AutoSize = true; load.AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink; cancel.AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink; rebuild.AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink; load.Enabled = false; load.Click += delegate { StartPreview(false); };
 
-        rebuild.Text = "Rebuild derived cache"; rebuild.Name = "RebuildModel"; rebuild.AutoSize = true; rebuild.Enabled = false; rebuild.Click += delegate { StartPreview(true); };
+        rebuild.Text = "Rebuild cache"; rebuild.Name = "RebuildModel"; rebuild.AccessibleName = "Rebuild derived cache"; rebuild.AutoSize = true; rebuild.Enabled = false; rebuild.Click += delegate { StartPreview(true); };
 
         cancel.Text = "Cancel"; cancel.Name = "CancelModel"; cancel.AutoSize = true; cancel.Enabled = false; cancel.Click += delegate { CancelPending(); };
 
@@ -1145,7 +1268,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         tools.Controls.Add(Button("Reset", "ResetModel", delegate { ResetCamera(); }));
 
-        dsScreenToggle.Text = "DS screen (256x192)"; dsScreenToggle.Name = "DsScreenToggle"; dsScreenToggle.AccessibleName = "Authentic DS screen";
+        dsScreenToggle.Text = "DS screen"; dsScreenToggle.Name = "DsScreenToggle"; dsScreenToggle.AccessibleName = "Authentic DS screen (256x192)";
 
         dsScreenToggle.Checked = dsScreen; dsScreenToggle.AutoSize = true;
 
@@ -1163,15 +1286,15 @@ public sealed class DqixModelBrowser : Forms.UserControl
         boundsToggle.Checked = false;
         AddViewToggle(tools, boundsToggle, "Bounds", "ModelBounds", delegate { ShowBounds = boundsToggle.Checked; });
         lightAngleLabel.Text = "Light 0 deg"; lightAngleLabel.Name = "ModelLightAngleLabel"; lightAngleLabel.AutoSize = true; lightAngleLabel.Margin = new Forms.Padding(6, 8, 2, 3);
-        lightAngle.Minimum = 0; lightAngle.Maximum = 360; lightAngle.TickFrequency = 45; lightAngle.Value = 0; lightAngle.Width = 120; lightAngle.Name = "ModelLightAngle"; lightAngle.AccessibleName = "Light angle";
+        lightAngle.Minimum = 0; lightAngle.Maximum = 360; lightAngle.TickFrequency = 45; lightAngle.Value = 0; lightAngle.Width = 100; lightAngle.Name = "ModelLightAngle"; lightAngle.AccessibleName = "Light angle";
         lightAngle.ValueChanged += delegate { if (changing || settingLightAngle) return; LightAngle = lightAngle.Value; };
         tools.Controls.Add(lightAngleLabel); tools.Controls.Add(lightAngle);
 
-        tools.Controls.Add(Button("Rotate left", "RotateModel", delegate { Orbit(-0.3, 0); }));
+        var rotate = Button("Rotate", "RotateModel", delegate { Orbit(-0.3, 0); }); rotate.AccessibleName = "Rotate left"; tools.Controls.Add(rotate);
 
-        tools.Controls.Add(Button("+", "ZoomModelIn", delegate { Zoom(0.85); }));
+        var zoomIn = Button("+", "ZoomModelIn", delegate { Zoom(0.85); }); zoomIn.AccessibleName = "Zoom in"; tools.Controls.Add(zoomIn);
 
-        tools.Controls.Add(Button("-", "ZoomModelOut", delegate { Zoom(1.15); }));
+        var zoomOut = Button("-", "ZoomModelOut", delegate { Zoom(1.15); }); zoomOut.AccessibleName = "Zoom out"; tools.Controls.Add(zoomOut);
 
         var exportPreview = Button("Export preview...", "ExportModelPreview", delegate {
 
@@ -1181,9 +1304,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         });
 
-        tools.Controls.Add(exportPreview);
+        exportPreview.AccessibleName = "Export preview as PNG"; tools.Controls.Add(exportPreview);
 
-        var exportAnimated = Button("Export animated GIF...", "ExportAnimatedGif", delegate {
+        var exportAnimated = Button("Export GIF...", "ExportAnimatedGif", delegate {
 
             using (var dialog = new Forms.FolderBrowserDialog { Description = "Choose a destination for the animated export." })
 
@@ -1191,20 +1314,20 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         });
 
-        tools.Controls.Add(exportAnimated);
+        exportAnimated.AccessibleName = "Export animated GIF"; tools.Controls.Add(exportAnimated);
 
         // The status line gets its own row. A flow break put it after the buttons, where a narrow
         // window painted it over them instead of under them.
-        status.AutoSize = true; status.Name = "ModelStatus"; status.MaximumSize = new System.Drawing.Size(950, 0);
+        status.AutoSize = true; status.AutoEllipsis = true; status.Name = "ModelStatus"; status.MaximumSize = new System.Drawing.Size(600, 0);
         status.Margin = new Forms.Padding(6, 4, 6, 4); SetStatus("Indexing is on demand. Derived 3D previews are never native picks or replacement/export assets.");
 
         layout.Controls.Add(tools, 0, 2); layout.Controls.Add(status, 0, 3);
-        var meshPanel = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1, Name = "ModelInspection", Height = 150 };
-        meshPanel.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Absolute, 260));
+        var meshPanel = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1, Name = "ModelInspection", Height = 100 };
+        meshPanel.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Absolute, 210));
         meshPanel.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
-        meshPanel.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Absolute, 150));
+        meshPanel.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Absolute, 100));
         partList.Dock = Forms.DockStyle.Fill; partList.Name = "ModelParts"; partList.IntegralHeight = false; partList.AccessibleName = "Mesh parts";
-        partList.SelectedIndexChanged += delegate { if (changingPart || disposed) return; SelectPart(partList.SelectedIndex); };
+        partList.SelectedIndexChanged += delegate { if (changingPart || disposed) return; SelectPart(partList.SelectedIndex - 1); };
         meshInfo.Dock = Forms.DockStyle.Fill; meshInfo.Multiline = true; meshInfo.ReadOnly = true; meshInfo.ScrollBars = Forms.ScrollBars.Both; meshInfo.WordWrap = false;
         meshInfo.Name = "ModelInspectionText"; meshInfo.Font = new Font(System.Drawing.FontFamily.GenericMonospace, 8); meshInfo.Text = "No model loaded.";
         meshPanel.Controls.Add(partList, 0, 0); meshPanel.Controls.Add(meshInfo, 1, 0);
@@ -1224,6 +1347,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         var controls = new Forms.Panel { Dock = Forms.DockStyle.Fill, Name = "ModelControls", AutoScroll = true };
         controls.Controls.Add(layout);
+        controls.SizeChanged += delegate
+        {
+            int width = Math.Max(220, controls.ClientSize.Width - 24);
+            if (status.MaximumSize.Width != width) status.MaximumSize = new System.Drawing.Size(width, 0);
+        };
         var stageSplit = new Forms.SplitContainer { Dock = Forms.DockStyle.Fill, Orientation = Forms.Orientation.Horizontal, Name = "ModelStageSplit", SplitterWidth = 6, Panel1MinSize = 120, Panel2MinSize = 120 };
         stageSplit.Panel1.AutoScroll = false;
         stageSplit.Panel2.AutoScroll = false;
@@ -1240,7 +1368,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
             {
                 if (!stageSplitSized)
                 {
-                    stageSplit.SplitterDistance = Math.Max(stageSplit.Panel1MinSize, Math.Min(maximum, (int)(stageSplit.Height * 0.62)));
+                    stageSplit.SplitterDistance = Math.Max(stageSplit.Panel1MinSize, Math.Min(maximum, (int)(stageSplit.Height * 0.41)));
                     stageSplitSized = true;
                 }
                 else if (stageSplit.SplitterDistance < stageSplit.Panel1MinSize) stageSplit.SplitterDistance = stageSplit.Panel1MinSize;
@@ -1249,7 +1377,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
             catch (InvalidOperationException) { }
             catch (ArgumentOutOfRangeException) { }
         };
-        var split = new Forms.SplitContainer { Width = 900, Dock = Forms.DockStyle.Fill, SplitterDistance = 300 };
+        var split = new Forms.SplitContainer { Width = 900, Dock = Forms.DockStyle.Fill, SplitterDistance = 260 };
         split.Panel1.Controls.Add(choices); split.Panel1.Controls.Add(modelGrid); split.Panel2.Controls.Add(stageSplit); Controls.Add(split);
 
         searchTimer.Interval = 200; searchTimer.Tick += delegate { searchTimer.Stop(); Filter(); };
@@ -1265,6 +1393,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
         };
 
         selectedOnly.CheckedChanged += delegate { if (changing) return; if (!indexing) CancelPending(); Filter(); };
+
+        groupFilter.SelectedIndexChanged += delegate { if (changing || disposed) return; if (!indexing) CancelPending(); Filter(); };
 
         choices.SelectedIndexChanged += delegate
 
@@ -1306,7 +1436,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     {
 
-        var button = new Forms.Button { Text = text, Name = name, AutoSize = true }; button.Click += action; return button;
+        var button = new Forms.Button { Text = text, Name = name, AutoSize = true, AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink, Margin = new Forms.Padding(1, 2, 1, 2) }; button.Click += action; return button;
 
     }
 
@@ -1353,7 +1483,17 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
 
         CurrentResult = null; CurrentContext = null; provenance.Clear();
-        if (partList != null) { changingPart = true; try { partList.Items.Clear(); } finally { changingPart = false; } }
+        if (partList != null)
+        {
+            changingPart = true;
+            try
+            {
+                partList.Items.Clear();
+                partList.Items.Add("No selection");
+                partList.SelectedIndex = 0;
+            }
+            finally { changingPart = false; }
+        }
         if (meshInfo != null) meshInfo.Text = "No model loaded.";
         if (stateLabel != null) stateLabel.Visible = false;
         raster.OverlayLines.Clear(); raster.BoundsLines.Clear(); raster.HighlightPart = -1; SelectedPartIndex = -1;
@@ -1369,6 +1509,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
 
         version++;
+        StopPrewarmWorker();
 
         if (cancellation != null) { try { cancellation.Cancel(); } catch (ObjectDisposedException) { } cancellation = null; }
 
@@ -1394,6 +1535,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         if (gridThumbs != null) gridThumbs.ClearQueued();
 
+        StopPrewarmWorker();
         if (IsBusy) CancelPending();
 
     }
@@ -1412,6 +1554,24 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     public void UseSelectedTextureOnly(bool value) { selectedOnly.Checked = value; }
 
+    public string GroupFilter
+    {
+        get { return groupFilter.SelectedItem == null ? DqixModelCatalogGroups.All : Convert.ToString(groupFilter.SelectedItem, CultureInfo.InvariantCulture); }
+        set
+        {
+            string target = value ?? DqixModelCatalogGroups.All;
+            int index = Array.FindIndex(DqixModelCatalogGroups.Names, n => String.Equals(n, target, StringComparison.OrdinalIgnoreCase));
+            if (index < 0) throw new ArgumentException("Unknown model filter group: " + target, "value");
+            if (groupFilter.SelectedIndex != index) groupFilter.SelectedIndex = index;
+        }
+    }
+
+    public bool ShowAnimationsPanel
+    {
+        get { return animationsPanelToggle.Checked; }
+        set { if (animationsPanelToggle.Checked != value) animationsPanelToggle.Checked = value; }
+    }
+
     public void Activate(string selectedAsset)
 
     {
@@ -1423,6 +1583,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (index == null && !IsBusy) StartIndex();
 
         else if (index != null && !IsBusy && CurrentResult == null) PreviewSelection();
+
+        EnsurePrewarm();
 
     }
 
@@ -1542,14 +1704,18 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (keepId == null) keepId = pendingGridSelect;
 
         filterVersion++;
+        StopPrewarmWorker();
 
         int generation = filterVersion;
 
         string text = query.Text.Trim();
+        string group = GroupFilter;
 
         Stopwatch filterClock = Stopwatch.StartNew();
 
         var filtered = index == null ? new List<DqixModelContext>() : index.Contexts.Where(context =>
+
+            (group == DqixModelCatalogGroups.All || String.Equals(DqixModelCatalogGroups.GroupOf(context), group, StringComparison.Ordinal)) &&
 
             (!selectedOnly.Checked || SelectedAssetId != null && context.AssetIds.Contains(SelectedAssetId)) &&
 
@@ -1659,7 +1825,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         if (PageChanged != null) PageChanged();
 
-        if (!indexing) PreviewSelection();
+        if (!indexing)
+        {
+            PreviewSelection();
+            if (active && index != null) RestartPrewarm();
+        }
 
     }
 
@@ -1738,6 +1908,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
         }
 
         if (keep != null) pendingGridSelect = keep.Id;
+
+        if (active) RestartPrewarm();
 
     }
 
@@ -2067,7 +2239,182 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     // disk cache keyed by exact dependencies plus recipe versions and dimensions.
 
+    // ---- Background thumbnail prewarm (one below-normal worker; current page first) ----
+    public bool PrewarmRunning { get { lock (prewarmGate) return prewarmWorkerActive; } }
+    public int PrewarmExamined { get { return Volatile.Read(ref prewarmExamined); } }
+    public int PrewarmGenerated { get { return Volatile.Read(ref prewarmGenerated); } }
+    public int PrewarmSkipped { get { return Volatile.Read(ref prewarmSkipped); } }
+    public int PrewarmTotal { get { return Volatile.Read(ref prewarmTotal); } }
+
+    PrewarmJob SnapshotPrewarmJob()
+    {
+        DqixThumbnailStore target = modelGridLayout ? gridThumbs : listThumbs;
+        if (index == null || target == null) return null;
+        DqixModelContext[] page = choices.Items.OfType<DqixModelContext>().ToArray();
+        return new PrewarmJob
+        {
+            Index = index, Page = page,
+            PageIds = new HashSet<string>(page.Select(c => c.Id), StringComparer.Ordinal),
+            Text = query.Text.Trim(), Group = GroupFilter, SelectedOnly = selectedOnly.Checked, AssetId = SelectedAssetId,
+            Width = target.ThumbnailWidth, Height = target.ThumbnailHeight, Target = target, Cancellation = new CancellationTokenSource()
+        };
+    }
+
+    static bool PrewarmMatches(PrewarmJob job, DqixModelContext context)
+    {
+        if (context == null || !String.IsNullOrEmpty(context.IndexError)) return false;
+        if (job.Group != DqixModelCatalogGroups.All && !String.Equals(DqixModelCatalogGroups.GroupOf(context), job.Group, StringComparison.Ordinal)) return false;
+        if (job.SelectedOnly && (job.AssetId == null || !context.AssetIds.Contains(job.AssetId))) return false;
+        if (job.Text != "" && context.Source.IndexOf(job.Text, StringComparison.OrdinalIgnoreCase) < 0 && context.OriginalId.IndexOf(job.Text, StringComparison.OrdinalIgnoreCase) < 0) return false;
+        return true;
+    }
+
+    static bool PrewarmEligible(PrewarmJob job, DqixModelContext context)
+    {
+        if (!PrewarmMatches(job, context)) return false;
+        DqixThumbnailStore target = job.Target;
+        return target != null && target.Get(context.Id) == null && !target.IsPending(context.Id) && !target.IsFailed(context.Id);
+    }
+
+    void EnsurePrewarm()
+    {
+        if (disposed || shutdownStarted || schedulingPaused || !active) return;
+        PrewarmJob job = SnapshotPrewarmJob();
+        if (job == null || (prewarmRenderer == null && resources == null)) return;
+        bool any = false;
+        foreach (DqixModelContext context in job.Index.Contexts)
+            if (PrewarmEligible(job, context)) { any = true; break; }
+        if (!any) { job.Cancellation.Dispose(); return; }
+        PrewarmJob replaced = null;
+        lock (prewarmGate)
+        {
+            if (disposed || shutdownStarted || schedulingPaused) { job.Cancellation.Dispose(); return; }
+            if (prewarmWorkerActive)
+            {
+                replaced = prewarmPending;
+                prewarmPending = job;
+            }
+            else
+            {
+                prewarmPending = job;
+                prewarmWorkerActive = true;
+                Thread thread = new Thread(PrewarmLoop);
+                thread.Name = "DqixModelThumbnailPrewarm";
+                thread.IsBackground = true;
+                thread.Priority = ThreadPriority.BelowNormal;
+                prewarmThread = thread;
+                thread.Start();
+            }
+        }
+        if (replaced != null) { try { replaced.Cancellation.Cancel(); } catch (ObjectDisposedException) { } replaced.Cancellation.Dispose(); }
+    }
+
+    void StopPrewarmWorker()
+    {
+        PrewarmJob activeJob, pendingJob;
+        lock (prewarmGate)
+        {
+            activeJob = prewarmActive;
+            pendingJob = prewarmPending;
+            prewarmPending = null;
+        }
+        if (pendingJob != null) { try { pendingJob.Cancellation.Cancel(); } catch (ObjectDisposedException) { } pendingJob.Cancellation.Dispose(); }
+        if (activeJob != null) { try { activeJob.Cancellation.Cancel(); } catch (ObjectDisposedException) { } }
+    }
+
+    public void RestartPrewarm()
+    {
+        if (disposed || shutdownStarted || schedulingPaused || !active) return;
+        StopPrewarmWorker();
+        EnsurePrewarm();
+    }
+
+    void PrewarmLoop()
+    {
+        try
+        {
+            while (true)
+            {
+                PrewarmJob job;
+                lock (prewarmGate)
+                {
+                    if (disposed || shutdownStarted || schedulingPaused) { prewarmPending = null; prewarmWorkerActive = false; return; }
+                    job = prewarmPending;
+                    prewarmPending = null;
+                    if (job == null) { prewarmWorkerActive = false; return; }
+                    prewarmActive = job;
+                }
+                try { RunPrewarmJob(job); }
+                catch (OperationCanceledException) { }
+                catch (Exception error) { Trace.TraceError("Model thumbnail prewarm: " + error.Message); }
+                finally
+                {
+                    lock (prewarmGate) { if (ReferenceEquals(prewarmActive, job)) prewarmActive = null; }
+                    job.Cancellation.Dispose();
+                }
+            }
+        }
+        catch (Exception error)
+        {
+            Trace.TraceError("Model thumbnail prewarm worker: " + error.Message);
+            lock (prewarmGate) { prewarmWorkerActive = false; prewarmPending = null; prewarmActive = null; }
+        }
+    }
+
+    void RunPrewarmJob(PrewarmJob job)
+    {
+        CancellationToken token = job.Cancellation.Token;
+        int total = 0;
+        foreach (DqixModelContext context in job.Index.Contexts)
+            if (PrewarmEligible(job, context)) total++;
+        Interlocked.Exchange(ref prewarmTotal, total);
+        Interlocked.Exchange(ref prewarmExamined, 0);
+        Interlocked.Exchange(ref prewarmGenerated, 0);
+        Interlocked.Exchange(ref prewarmSkipped, 0);
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        List<DqixModelContext> ordered = new List<DqixModelContext>(job.Index.Contexts.Count);
+        foreach (DqixModelContext context in job.Page)
+            if (context != null && visited.Add(context.Id)) ordered.Add(context);
+        foreach (DqixModelContext context in job.Index.Contexts)
+            if (context != null && !visited.Contains(context.Id) && PrewarmMatches(job, context) && visited.Add(context.Id)) ordered.Add(context);
+        foreach (DqixModelContext context in job.Index.Contexts)
+            if (context != null && !visited.Contains(context.Id) && visited.Add(context.Id)) ordered.Add(context);
+        foreach (DqixModelContext context in ordered)
+        {
+            token.ThrowIfCancellationRequested();
+            while (!disposed && !shutdownStarted && !schedulingPaused &&
+                (IsBusy || Interlocked.CompareExchange(ref activeWorkers, 0, 0) > 0))
+            {
+                token.ThrowIfCancellationRequested();
+                Thread.Sleep(15);
+            }
+            if (disposed || shutdownStarted || schedulingPaused) throw new OperationCanceledException("Prewarm stopped.");
+            if (!PrewarmEligible(job, context)) continue;
+            Interlocked.Increment(ref prewarmExamined);
+            Bitmap bitmap;
+            Func<string, int, int, CancellationToken, Bitmap> renderer = prewarmRenderer;
+            if (renderer != null) bitmap = renderer(context.Id, job.Width, job.Height, token);
+            else bitmap = RenderModelThumbnailCore(context, job.Width, job.Height, filterVersion, false, token);
+            if (bitmap == null) { Interlocked.Increment(ref prewarmSkipped); continue; }
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                if (job.Target.AdoptReady(context.Id, bitmap)) Interlocked.Increment(ref prewarmGenerated);
+                else Interlocked.Increment(ref prewarmSkipped);
+            }
+            finally { bitmap.Dispose(); }
+        }
+    }
+
     private Bitmap RenderModelThumbnail(DqixModelContext context, int maxWidth, int maxHeight, int generation, CancellationToken token)
+
+    {
+
+        return RenderModelThumbnailCore(context, maxWidth, maxHeight, generation, true, token);
+
+    }
+
+    private Bitmap RenderModelThumbnailCore(DqixModelContext context, int maxWidth, int maxHeight, int generation, bool pageBound, CancellationToken token)
 
     {
 
@@ -2077,7 +2424,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         if (!String.IsNullOrEmpty(context.IndexError)) return null;
 
-        if (disposed || generation != filterVersion) throw new OperationCanceledException("Thumbnail page changed.");
+        if (disposed || (pageBound && generation != filterVersion)) throw new OperationCanceledException("Thumbnail page changed.");
 
         maxWidth = Math.Max(1, Math.Min(256, maxWidth));
 
@@ -2183,13 +2530,13 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             // The result below is discarded when this request went stale mid-load.
 
-            if (disposed || generation != filterVersion) throw new OperationCanceledException("Thumbnail page changed.");
+            if (disposed || (pageBound && generation != filterVersion)) throw new OperationCanceledException("Thumbnail page changed.");
 
             DqixModelResult result = resources.LoadThumbnail(context, token, null);
 
             token.ThrowIfCancellationRequested();
 
-            if (disposed || generation != filterVersion) throw new OperationCanceledException("Thumbnail page changed.");
+            if (disposed || (pageBound && generation != filterVersion)) throw new OperationCanceledException("Thumbnail page changed.");
 
             // Isolated worker result: the live CurrentResult mesh and its pose buffers
 
@@ -2340,7 +2687,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         changing = true;
 
-        try { selectedOnly.Checked = false; query.Clear(); searchTimer.Stop(); }
+        try { selectedOnly.Checked = false; groupFilter.SelectedIndex = 0; query.Clear(); searchTimer.Stop(); }
 
         finally { changing = false; }
 
@@ -2466,13 +2813,14 @@ public sealed class DqixModelBrowser : Forms.UserControl
                     catch (Exception error) { ClearScene(); LastError = error.Message; SetStatus("Preview unavailable: " + error.Message); if (stateLabel != null) { stateLabel.Text = "Preview unavailable: " + error.Message; stateLabel.Visible = true; stateLabel.BringToFront(); } selected.LastDisposition = "Unavailable renderer"; }
 
                     IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true;
+                    EnsurePrewarm();
                     { Action loadedHandler = ModelLoaded; if (loadedHandler != null) loadedHandler(); }
 
                 });
 
             }
 
-            catch (OperationCanceledException) { Ui(request, delegate { IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true; if (stateLabel != null) stateLabel.Visible = false; SetStatus("Model preview cancelled."); }); }
+            catch (OperationCanceledException) { Ui(request, delegate { IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true; if (stateLabel != null) stateLabel.Visible = false; SetStatus("Model preview cancelled."); EnsurePrewarm(); }); }
 
             catch (Exception error)
 
@@ -2492,6 +2840,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
                         "Native identity: " + selected.NativeSHA256 + Environment.NewLine + error.Message + Environment.NewLine + DqixModelResources.Limitations;
 
                     IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true;
+                    EnsurePrewarm();
 
                 });
 
@@ -4178,13 +4527,28 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
+    void SetAdvancedAnimationVisible(bool visible)
+    {
+        advancedAnimationPanel.Visible = visible;
+        if (visible)
+        {
+            if (advancedAnimationPanel.Parent != animationStrip)
+            {
+                advancedAnimationPanel.Width = Math.Max(120, animationStrip.ClientSize.Width);
+                animationStrip.Controls.Add(advancedAnimationPanel);
+                animationStrip.Controls.SetChildIndex(advancedAnimationPanel, animationStrip.Controls.Count - 1);
+            }
+        }
+        else if (advancedAnimationPanel.Parent == animationStrip) animationStrip.Controls.Remove(advancedAnimationPanel);
+        advancedAnimationToggle.Text = visible ? "Hide advanced" : "Advanced...";
+        animationStrip.PerformLayout();
+    }
+
     void ToggleAdvancedAnimation()
 
     {
 
-        advancedAnimationPanel.Visible = !advancedAnimationPanel.Visible;
-
-        advancedAnimationToggle.Text = advancedAnimationPanel.Visible ? "Hide advanced" : "Advanced...";
+        SetAdvancedAnimationVisible(!advancedAnimationPanel.Visible);
 
     }
 
@@ -4488,9 +4852,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         finally { changingClip = false; }
 
-        advancedAnimationPanel.Visible = false;
-
-        advancedAnimationToggle.Text = "Advanced...";
+        SetAdvancedAnimationVisible(false);
 
         animationSpeedFactor = 1.0;
 
@@ -4530,9 +4892,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         finally { changingClip = false; }
 
-        advancedAnimationPanel.Visible = false;
-
-        advancedAnimationToggle.Text = "Advanced...";
+        SetAdvancedAnimationVisible(false);
 
         animationSpeedFactor = 1.0;
 

@@ -988,6 +988,18 @@ try{
     Assert 'Clip export reports itself unavailable when no exporter is wired in' ($null -eq $bareClipPanel.ExportSelectedClipTo((Join-Path $run 'native\clips\bare.json')) -and $bareClipPanel.StatusText -match 'unavailable')
     $bareClipPanel.Load([Collections.Generic.List[DqixAnimationMember]]::new())
     Assert 'A model with no attached clips says so instead of showing an empty list' ($bareClipPanel.ClipCount -eq 0 -and $bareClipPanel.StatusText -match 'no attached clips')
+    # Optional animations panel: compact two-column layout keeps every visible control inside the
+    # panel at its minimum and maximum docked heights, so nothing is cut off at the bottom.
+    $clipPanel.Width=700
+    $clipPanel.Visible=$true
+    $clipPanel.Height=180; $clipPanel.PerformLayout()
+    Assert 'Clip panel minimum height keeps every visible control reachable' ($clipPanel.ControlsFit() -and $clipPanel.Height -ge 180)
+    $clipPanel.Height=240; $clipPanel.PerformLayout()
+    Assert 'Clip panel capped height keeps every visible control reachable' ($clipPanel.ControlsFit() -and $clipPanel.Height -eq 240)
+    $clipNames=@('ClipSummary','ModelClips','ExportClip','ClipStatus','PoseText','PoseControls','PoseMesh')
+    $clipFound=$true
+    foreach($clipName in $clipNames){if($clipPanel.Controls.Find($clipName,$true).Length -ne 1){$clipFound=$false}}
+    Assert 'Clip panel keeps named, reachable animation and pose controls' ($clipFound -and $clipPanel.Controls.Find('ModelClipPanel',$false).Length -eq 0)
 
     # The application adapter the viewer wires into the All Files panel.
     $clipDirectory = Join-Path $run 'clips'

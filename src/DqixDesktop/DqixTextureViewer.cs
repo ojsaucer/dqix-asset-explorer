@@ -1099,6 +1099,21 @@ public sealed class DqixThumbnailStore : IDisposable
         }
     }
     public int QueuedCount { get { lock (gate) return queue.Count; } }
+    // Adopts a background-prewarmed bitmap that is already fitted to this store's thumbnail
+    // size. Visible and pending work is never replaced, and a failed entry stays failed.
+    public bool AdoptReady(string key, Bitmap thumbnail)
+    {
+        if (String.IsNullOrEmpty(key) || thumbnail == null) return false;
+        bool added = false;
+        lock (gate)
+        {
+            if (disposed || paused || ready.ContainsKey(key) || pending.Contains(key) || failed.Contains(key)) return false;
+            ready[key] = new Bitmap(thumbnail);
+            added = true;
+        }
+        if (added) InvalidateOwner();
+        return added;
+    }
     // Drops queued-but-unstarted work (filter/search/layout churn). The in-flight factory, if
     // any, still runs to its keyed completion; generation guards in the owning browser keep
     // that completion off a page the user has already left. Ready bitmaps and sticky failures
@@ -4456,6 +4471,7 @@ public sealed class DqixTextureViewer : Form
             { return DqixModelPoseActions.RenderBitmap(member, ModelClipPanel.ModelPath, frame, width, height); };
             tab.Controls.Add(ModelClipPanel);
             ModelBrowser.SelectionChanged += delegate { RefreshModelClips(); };
+            ModelBrowser.AnimationsPanelChanged += delegate { RefreshModelClips(); };
             // The glTF control depends on the loaded model, so it refreshes when a load finishes,
             // not only on a section switch or after an export.
             ModelBrowser.ModelLoaded += delegate { UpdateGltfExportState(); };
@@ -4470,7 +4486,7 @@ public sealed class DqixTextureViewer : Form
         if (ModelClipPanel == null || tab == null) return;
         int height = tab.ClientSize.Height;
         if (height <= 0) height = 455;
-        ModelClipPanel.Height = Math.Max(150, Math.Min(240, height / 2));
+        ModelClipPanel.Height = Math.Max(180, Math.Min(240, height / 2));
     }
     // The clip panel follows the model browser: the selected context supplies the model file the pose
     // is built on and the animations attached to it, so a clip and a frame can be tried on the model
@@ -4489,7 +4505,14 @@ public sealed class DqixTextureViewer : Form
             clips.AddRange(context.PatternAnimations);
         }
         ModelClipPanel.Load(clips);
-        ModelClipPanel.Visible = clips.Count > 0;
+        // Optional panel: hidden until the Models-tab checkbox asks for it.
+        ModelClipPanel.Visible = ModelBrowser.ShowAnimationsPanel;
+        TabPage tab = ModelClipPanel.Parent as TabPage;
+        if (tab != null)
+        {
+            CapClipPanel(tab);
+            if (ModelClipPanel.Visible) tab.PerformLayout();
+        }
     }
     // BackgroundWorker clears IsBusy before delivering its UI completion event.
     // Keep the operation busy until evidence publication/citation copying finishes.
