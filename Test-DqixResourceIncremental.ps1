@@ -168,11 +168,19 @@ try {
     Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes($indexPath)) -ceq [Convert]::ToBase64String($indexBytes1)) 'No-change run changed index bytes.'
 
     # ---- 3. One texture changes: that texture and its dependent preview ----
+    # texFoo0 and texBar0 share one artifact object in the first run. Changing texFoo0 must keep
+    # that object on disk because texBar0 still references it.
+    $sharedObjectHash = [string]@($records1[$texFoo0Id].Artifacts)[0].SHA256
+    $sharedObjectPath = Join-Path (Join-Path $storeRoot 'objects') $sharedObjectHash
+    Assert (Test-Path -LiteralPath $sharedObjectPath -PathType Leaf) 'Shared artifact object was not written.'
     $state['texFoo0'] = 'tex-foo0-v2'
     $r3 = Invoke-Run $state $decoders $processors
     Assert-Set $r3.Result.Processed @($texFoo0Id, $sheetFoo0Id) 'One texture change processed the wrong set.'
     Assert ($r3.Calls -eq 2) 'One texture change called the processor more than twice.'
     $records3 = Get-ManifestRecords $manifestPath
+    Assert (Test-Path -LiteralPath $sharedObjectPath -PathType Leaf) 'Shared artifact object was removed while a second record still references it.'
+    Assert ($sharedObjectHash -ceq [string]@($records3[$texBar0Id].Artifacts)[0].SHA256) 'Unchanged record no longer references the shared object.'
+    Assert ([string]@($records3[$texFoo0Id].Artifacts)[0].SHA256 -cne $sharedObjectHash) 'Invalidated record still references the old object.'
     Assert (($records3[$texBar0Id] | ConvertTo-Json -Depth 10 -Compress) -ceq ($records1[$texBar0Id] | ConvertTo-Json -Depth 10 -Compress)) 'Unchanged duplicate record was rewritten.'
     Assert (($records3[$modelAId] | ConvertTo-Json -Depth 10 -Compress) -ceq ($records1[$modelAId] | ConvertTo-Json -Depth 10 -Compress)) 'Unchanged model record was rewritten.'
     $index3 = Get-Index $indexPath
@@ -190,10 +198,15 @@ try {
     Assert ($records4[$texFoo0Id].DecoderVersion -ceq 'd-texture-2') 'New texture decoder version was not recorded.'
 
     # ---- 5. One model changes: model and its dependent preview -------------
+    $modelAOldHash = [string]@($records4[$modelAId].Artifacts)[0].SHA256
+    $modelAOldPath = Join-Path (Join-Path $storeRoot 'objects') $modelAOldHash
     $state['modelA'] = 'model-a-v2'
     $r5 = Invoke-Run $state $decoders $processors
     Assert-Set $r5.Result.Processed @($modelAId, $previewAId) 'One model change processed the wrong set.'
     $records5 = Get-ManifestRecords $manifestPath
+    $modelANewHash = [string]@($records5[$modelAId].Artifacts)[0].SHA256
+    Assert (-not (Test-Path -LiteralPath $modelAOldPath -PathType Leaf)) 'Invalidated record left its old unreferenced object in the store.'
+    Assert (Test-Path -LiteralPath (Join-Path (Join-Path $storeRoot 'objects') $modelANewHash) -PathType Leaf) 'Invalidated record did not keep its new object.'
     Assert (($records5[$modelBId] | ConvertTo-Json -Depth 10 -Compress) -ceq ($records4[$modelBId] | ConvertTo-Json -Depth 10 -Compress)) 'Model change rewrote the unrelated model record.'
     Assert (($records5[$previewBId] | ConvertTo-Json -Depth 10 -Compress) -ceq ($records4[$previewBId] | ConvertTo-Json -Depth 10 -Compress)) 'Model change rewrote the unrelated preview record.'
 
@@ -254,6 +267,10 @@ try {
     # ---- 10. Interrupted run keeps the previous committed state ------------
     $beforeManifest = [IO.File]::ReadAllBytes($manifestPath)
     $beforeIndex = [IO.File]::ReadAllBytes($indexPath)
+    $committedBefore10 = Get-ManifestRecords $manifestPath
+    $modelACommittedHash = [string]@($committedBefore10[$modelAId].Artifacts)[0].SHA256
+    $modelACommittedPath = Join-Path (Join-Path $storeRoot 'objects') $modelACommittedHash
+    Assert (Test-Path -LiteralPath $modelACommittedPath -PathType Leaf) 'Committed model object was missing before the interrupted run.'
     $state['modelA'] = 'model-a-v3'
     $state['modelB'] = 'model-b-v3'
     $state['omit'] = @('texBar0')
@@ -262,6 +279,7 @@ try {
     $script:failOnIdentity = ''
     Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes($manifestPath)) -ceq [Convert]::ToBase64String($beforeManifest)) 'Interrupted run changed the committed manifest.'
     Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes($indexPath)) -ceq [Convert]::ToBase64String($beforeIndex)) 'Interrupted run changed the committed index.'
+    Assert (Test-Path -LiteralPath $modelACommittedPath -PathType Leaf) 'Interrupted run removed an object still referenced by the committed manifest.'
     $leftovers = @(Get-ChildItem -LiteralPath $storeRoot -Directory -Filter '.staging-*' -ErrorAction SilentlyContinue)
     Assert ($leftovers.Count -eq 0) 'Interrupted run left a staging directory.'
     $stale = Join-Path $storeRoot '.staging-dead'
@@ -270,6 +288,10 @@ try {
     Assert ($r11.Result.Committed) 'Run after an interrupted run did not commit.'
     Assert (-not (Test-Path -LiteralPath $stale)) 'A stale staging directory was not cleaned.'
     Assert-Set $r11.Result.Processed @($modelAId, $modelBId, $previewAId, $previewBId) 'Run after interruption processed the wrong set.'
+    Assert (-not (Test-Path -LiteralPath $modelACommittedPath -PathType Leaf)) 'Recovered run left the old committed object behind after it became unreferenced.'
+    $records11 = Get-ManifestRecords $manifestPath
+    $modelARecoveredHash = [string]@($records11[$modelAId].Artifacts)[0].SHA256
+    Assert (Test-Path -LiteralPath (Join-Path (Join-Path $storeRoot 'objects') $modelARecoveredHash) -PathType Leaf) 'Recovered run did not keep the new model object.'
 
     # ---- 11. Reproducibility: incremental equals a clean full run ----------
     $incrementalManifest = [IO.File]::ReadAllBytes($manifestPath)
@@ -287,6 +309,9 @@ try {
     $freshIndex = [IO.File]::ReadAllBytes((Join-Path $freshRoot 'resource-index.json'))
     Assert ([Convert]::ToBase64String($incrementalManifest) -ceq [Convert]::ToBase64String($freshManifest)) 'Incremental manifest differs from a clean full manifest.'
     Assert ([Convert]::ToBase64String($incrementalIndex) -ceq [Convert]::ToBase64String($freshIndex)) 'Incremental index differs from a clean full index.'
+    $incrementalObjects = @(Get-ChildItem -LiteralPath (Join-Path $storeRoot 'objects') -File | ForEach-Object { $_.Name } | Sort-Object)
+    $freshObjects = @(Get-ChildItem -LiteralPath (Join-Path $freshRoot 'objects') -File | ForEach-Object { $_.Name } | Sort-Object)
+    Assert (($incrementalObjects -join '|') -ceq ($freshObjects -join '|')) 'Incremental object set differs from a clean full build.'
 
     # ---- 12. Decoder and processor versions are independent ----------------
     $srcRoot = Join-Path $run 'src'
@@ -603,6 +628,59 @@ try {
     $null = Invoke-MatrixRun $matrixCleanRoot (Get-MatrixDescriptors $matrixState) $matrixDecoders $matrixProcessors
     Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $matrixRoot 'resource-manifest.json'))) -ceq [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $matrixCleanRoot 'resource-manifest.json')))) 'Incremental manifest differs from a clean full manifest after shared change.'
     Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $matrixRoot 'resource-index.json'))) -ceq [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $matrixCleanRoot 'resource-index.json')))) 'Incremental index differs from a clean full index after shared change.'
+
+    # ---- 18. A store from before the fix with an existing orphan ----------------
+    # The fix cleans all unreferenced object files after a successful manifest commit. If a
+    # run does not commit, the pre-fix orphan is tolerated unchanged with the old manifest.
+    $orphanRoot = Join-Path $run 'pre-fix-orphan'
+    $orphanStore = New-DqixResourceStore -Root $orphanRoot
+    $orphanDecoders = @{ texture = 'd-orphan-t1' }
+    $orphanProcessors = @{ texture = 'p-orphan-t1' }
+    $orphanProcessor = {
+        param($input)
+        $d = $input.Resource
+        $out = New-Object DqixResourceOutput
+        $artifact = New-Object DqixResourceArtifact
+        $artifact.Path = 'artifact.bin'
+        [IO.File]::WriteAllText((Join-Path $input.OutputDirectory 'artifact.bin'), ('orphan|' + $d.ContentSHA256))
+        $out.Artifacts.Add($artifact)
+        return $out
+    }
+    function Get-OrphanDescriptor([string]$Value) {
+        return New-DqixResourceDescriptor -Kind 'texture' -SourcePath 'data/orphan.bin' -ContentSHA256 (HashText $Value) -Bytes $Value.Length
+    }
+    $orphanV1 = Get-OrphanDescriptor 'orphan-v1'
+    $orphanV2 = Get-OrphanDescriptor 'orphan-v2'
+    $orphanV3 = Get-OrphanDescriptor 'orphan-v3'
+    $null = Invoke-DqixIncrementalResourcePreparation -Store $orphanStore -Resources @($orphanV1) -DecoderVersions $orphanDecoders -ProcessorVersions $orphanProcessors -Processor $orphanProcessor
+    $orphanV1Bytes = 'orphan|' + (HashText 'orphan-v1')
+    $orphanV1Hash = HashText $orphanV1Bytes
+    $orphanV1Path = Join-Path (Join-Path $orphanRoot 'objects') $orphanV1Hash
+    Assert (Test-Path -LiteralPath $orphanV1Path -PathType Leaf) 'Pre-fix fixture did not write the v1 object.'
+    $null = Invoke-DqixIncrementalResourcePreparation -Store $orphanStore -Resources @($orphanV2) -DecoderVersions $orphanDecoders -ProcessorVersions $orphanProcessors -Processor $orphanProcessor
+    Assert (-not (Test-Path -LiteralPath $orphanV1Path -PathType Leaf)) 'Invalidated record left the v1 object before the pre-fix simulation.'
+    # Recreate the old object file exactly as a store written before the fix would hold it: the
+    # committed manifest is v2 and does not reference this v1 object.
+    [IO.File]::WriteAllText($orphanV1Path, $orphanV1Bytes, (New-Object Text.UTF8Encoding($false)))
+    $orphanManifestText = [IO.File]::ReadAllText((Join-Path $orphanRoot 'resource-manifest.json'), [Text.Encoding]::UTF8)
+    Assert (([regex]::Matches($orphanManifestText, [regex]::Escape($orphanV1Hash))).Count -eq 0) 'Pre-fix orphan is unexpectedly referenced by the manifest.'
+    $orphanManifestBytes = [IO.File]::ReadAllBytes((Join-Path $orphanRoot 'resource-manifest.json'))
+    $orphanIndexBytes = [IO.File]::ReadAllBytes((Join-Path $orphanRoot 'resource-index.json'))
+    $orphanV2Hash = [string]@((Get-ManifestRecords (Join-Path $orphanRoot 'resource-manifest.json'))[$orphanV2.Identity].Artifacts)[0].SHA256
+    $orphanV2Path = Join-Path (Join-Path $orphanRoot 'objects') $orphanV2Hash
+    $orphanFail = { param($input) throw 'synthetic failure before commit' }
+    Reject { Invoke-DqixIncrementalResourcePreparation -Store $orphanStore -Resources @($orphanV3) -DecoderVersions $orphanDecoders -ProcessorVersions $orphanProcessors -Processor $orphanFail } 'Resource processing failed'
+    Assert (Test-Path -LiteralPath $orphanV1Path -PathType Leaf) 'A run that did not commit removed the pre-fix orphan.'
+    Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $orphanRoot 'resource-manifest.json'))) -ceq [Convert]::ToBase64String($orphanManifestBytes)) 'Uncommitted run changed the manifest next to a pre-fix orphan.'
+    Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $orphanRoot 'resource-index.json'))) -ceq [Convert]::ToBase64String($orphanIndexBytes)) 'Uncommitted run changed the index next to a pre-fix orphan.'
+    $orphanRun = Invoke-DqixIncrementalResourcePreparation -Store $orphanStore -Resources @($orphanV2) -DecoderVersions $orphanDecoders -ProcessorVersions $orphanProcessors -Processor $orphanProcessor
+    Assert ($orphanRun.Committed -and $orphanRun.Processed.Count -eq 0) 'Run after a pre-fix orphan did not reuse the unchanged v2 record.'
+    Assert (-not (Test-Path -LiteralPath $orphanV1Path -PathType Leaf)) 'A committed run did not clean the pre-fix orphan.'
+    Assert (Test-Path -LiteralPath $orphanV2Path -PathType Leaf) 'A committed run removed the referenced v2 object.'
+    $orphanObjects = @(Get-ChildItem -LiteralPath (Join-Path $orphanRoot 'objects') -File | ForEach-Object { $_.Name } | Sort-Object)
+    Assert (($orphanObjects -join '|') -ceq $orphanV2Hash) 'Store after pre-fix orphan cleanup has an unexpected object set.'
+    Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $orphanRoot 'resource-manifest.json'))) -ceq [Convert]::ToBase64String($orphanManifestBytes)) 'Pre-fix orphan cleanup changed manifest bytes.'
+    Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $orphanRoot 'resource-index.json'))) -ceq [Convert]::ToBase64String($orphanIndexBytes)) 'Pre-fix orphan cleanup changed index bytes.'
 
     Write-Output "PASS: $checks resource-level incremental processing checks."
 } finally {

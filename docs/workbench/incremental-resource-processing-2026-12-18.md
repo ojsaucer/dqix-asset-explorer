@@ -118,7 +118,11 @@ equal to a clean full build in the tests.
 
 - A per-store lock (`.resource.lock`, shared mode `None`) refuses a second concurrent run.
 - New artifacts are written to a staging folder, hashed, and moved into the content-addressed `objects/`
-  folder before the manifest is replaced.
+  folder before the manifest is replaced. After the manifest commit succeeds, the store removes its own
+  `objects/<sha256>` files that no record in the new manifest references; before the commit it deletes
+  nothing, so a failed or interrupted run leaves the old manifest and its objects valid. A pre-existing
+  unreferenced object is cleaned on the next successful apply and left unchanged when that apply does
+  not commit.
 - `resource-manifest.json` and `resource-index.json` are written with temp-file, flush and one-step replace.
   The index is written first and the manifest last; the manifest is the single commit point. The index records
   `ManifestSHA256`. A crash between the two writes leaves the index hash unequal to the manifest on disk with

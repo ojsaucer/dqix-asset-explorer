@@ -1,0 +1,11 @@
+ROM-free resource store orphan reproduction
+store root: C:\Users\johnn\AppData\Local\Temp\dqix-orphan-repro-e4a2395460fa41aca53b2478605fbf45\incremental
+v1 object: c49e897d1493dcf27d32435081af7c5539c2d75f6a14e5aa1b236a79a152c251
+v2 object: 4a20c5fad02a2120ae816f95e2ecf5514989d49918099157e99466b68877dacd
+v2 object exists: True
+old v1 object exists after reprocess: False
+references to old v1 object in committed manifest: 0
+incremental objects count: 1
+clean build objects count: 1
+incremental-only objects: 
+ORPHAN_REPRODUCED: False

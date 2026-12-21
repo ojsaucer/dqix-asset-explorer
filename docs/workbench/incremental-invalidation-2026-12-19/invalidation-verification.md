@@ -270,3 +270,31 @@ Quiet PC; baseline unchanged at 45,364 resources (textures 7,481; 2d 14,844; can
 ### Not run this turn
 
 8 `shared-dependency`, 3 `one-model`, 7 `metadata-decoder`, 6 `model-decoder`, 5 `texture-decoder`. No further scenario was started because less than the measured ~45-47 minute floor remained after scenario 2 (and scenario 4 and 2 both failed their clean comparisons). They remain `not run` in the CSV.
+
+## Orphan object defect fix (2026-12-20, ROM-free)
+
+The scenario 4 and 2 clean comparisons exposed one product defect: when a resource record was invalidated and reprocessed, `DqixResourceStore` wrote the new object but left the old unreferenced object file in `objects/`.
+
+### Pre-fix reproduction
+
+`docs/workbench/incremental-invalidation-2026-12-19/repro-orphan.ps1` builds a one-resource store, reprocesses content v1 to v2, and compares with a clean build. Pre-fix output (`logs/pre-fix-orphan-repro.log`): old v1 object `c49e897d...` stayed on disk with 0 manifest references; incremental objects 2 vs clean 1; `ORPHAN_REPRODUCED: True`.
+
+### Fix
+
+`DqixPreparationCache.cs` (`DqixResourceStore.Apply`) now calls `PruneUnreferencedObjects` only after `resource-manifest.json` has been atomically replaced. It builds the referenced SHA-256 set from all records in the new manifest and deletes only top-level `objects/<64 lowercase hex>` files that are not referenced. No manifest or index bytes, record fields or schema changed. No object is deleted before the manifest commit; if the run fails or is interrupted before the commit, the old manifest and its objects stay valid and any pre-existing or newly written unreferenced object is tolerated until the next successful commit. If a run stops during cleanup, the manifest is already committed and the next successful commit removes the remaining unreferenced objects. Post-fix reproduction (`logs/post-fix-orphan-repro.log`): old v1 object absent, incremental objects 1 vs clean 1, `ORPHAN_REPRODUCED: False`.
+
+### Regression tests and suite results
+
+`Test-DqixResourceIncremental.ps1` adds coverage for: an invalidated record leaves no orphan; a shared object referenced by a second record is kept; an interrupted reprocess keeps the committed manifest/index and referenced objects, then recovers and removes the old object after the next commit; a pre-fix store with an existing unreferenced object keeps it unchanged when a run does not commit and removes it on the next successful commit without changing manifest/index bytes; and the incremental object set equals the clean full build's object set. The pre-fix store behavior is **cleaned** after a successful commit and **tolerated** unchanged before a commit; both are safe because no manifest record references the orphan, and every referenced object is checked by the store before reuse.
+
+| Suite | Result | Time |
+|---|---|---|
+| `Test-DqixPreparationCache.ps1` | PASS, 29 checks | 2 s |
+| `Test-DqixResourceIncremental.ps1` | PASS, 185 checks | 6 s |
+| `Test-DqixStageWiringTextures.ps1` | PASS, 39 checks | 8 s |
+| `Test-DqixStageWiringTwoD.ps1` | PASS, 46 checks | 7 s |
+| `Test-DqixStageWiringCandidates.ps1` | PASS, 31 checks | 9 s |
+| `Test-DqixStageWiringLibrary.ps1` | PASS, 34 checks | 8 s |
+| `Test-DqixTestRegistry.ps1` | PASS, 3,175 checks (278 scripts, 14 drivers, 145 gate suites, 5 unverified) | 5 s |
+
+Scenario 4 was not re-run this turn: the fix is in C# compiled into `DQIXAssetExplorer.exe`, and this turn forbids building the exe. Scenario 4 with a fresh workspace and an exe built from this branch is the next run; row 4 stays `not run`.

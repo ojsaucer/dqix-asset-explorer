@@ -366,6 +366,12 @@ directories, which stays an explicit human decision.
   commit point. An index that does not match the manifest on disk is rejected
   on load and rebuilt on the next apply, so an interrupted write cannot leave a
   trusted stale index.
+- After the manifest commit succeeds, the store removes its own
+  `objects/<sha256>` files that no record in the new manifest references. It
+  deletes nothing before the commit, so a failed or interrupted run keeps the
+  committed manifest and all its objects valid. A pre-existing unreferenced
+  object is cleaned by the next successful apply and tolerated unchanged when
+  that apply does not commit.
 - **Stages wired to the store (A2, 2026-12-18):** `DqixStageResourceSession`
   (`src/DqixDesktop/Preparation/StageResources.cs`) connects `textures`, `2d`,
   `candidates` (2D sprite/tile path) and `library` to `DqixResourceStore` using

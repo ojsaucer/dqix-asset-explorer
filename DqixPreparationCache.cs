@@ -19,7 +19,10 @@ using System.Threading;
 // are kept as they are. New objects are written before the index and manifest are
 // replaced, index first and manifest last. The index stores the SHA-256 of the
 // manifest it was built from, so an interrupted run never leaves a trusted index
-// that disagrees with the manifest: the next load rejects it and rebuilds it.
+// that disagrees with the manifest: the next load rejects it and rebuilds it. After
+// the manifest commit succeeds, the store removes its own content-addressed object
+// files that no record in the new manifest references; before the commit it never
+// deletes an object, so a failed or interrupted run leaves the old manifest valid.
 
 public class DqixPreparationStageReceipt
 {
@@ -653,6 +656,12 @@ public sealed class DqixResourceStore
             // manifest on disk, so the next load rejects the index and rebuilds it.
             AtomicWriteText(indexPath, indexText);
             AtomicWriteText(manifestPath, manifestText);
+            // The manifest above is the commit point. Only after it is replaced can an object that
+            // the new manifest does not reference be removed safely: before this line the old
+            // manifest may still be the committed one and may still need the object. A run that
+            // stops before the commit leaves every object in place. A run that stops during this
+            // cleanup leaves only unreferenced objects, which the next committed run removes.
+            PruneUnreferencedObjects(root, newRecords);
 
             result.Reused.AddRange(plan.Reuse);
             result.Removed.AddRange(plan.Remove);
@@ -1105,6 +1114,33 @@ public sealed class DqixResourceStore
             }
             target[pair.Key] = values;
         }
+    }
+
+    static void PruneUnreferencedObjects(string root, Dictionary<string, DqixResourceRecord> records)
+    {
+        string objects = Path.Combine(root, ObjectsFolder);
+        if (!Directory.Exists(objects)) return;
+        HashSet<string> referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (DqixResourceRecord record in records.Values)
+            foreach (DqixResourceArtifact artifact in record.Artifacts)
+                if (!String.IsNullOrEmpty(artifact.SHA256)) referenced.Add(artifact.SHA256);
+        foreach (string file in Directory.GetFiles(objects))
+        {
+            string name = Path.GetFileName(file);
+            if (!IsObjectFileName(name)) continue;
+            if (referenced.Contains(name)) continue;
+            File.Delete(file);
+        }
+    }
+
+    // The store writes object files as objects/<lowercase SHA-256>. Only files with that exact
+    // name shape are store-owned objects; anything else in the folder is left alone.
+    static bool IsObjectFileName(string name)
+    {
+        if (String.IsNullOrEmpty(name) || name.Length != 64) return false;
+        foreach (char c in name)
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+        return true;
     }
 
     static void CleanStaging(string root)
