@@ -1,7 +1,7 @@
 DQIX incremental invalidation fixture mechanics (2026-12-19)
 Source root: C:\Users\johnn\Desktop\dqix-wt\incremental-invalidation
-Head: a7cb53a
-Checks: 208
+Head: dcc1d6d
+Checks: 216
 Scenarios: 10 of 10 exercised at fixture level (not real-ROM results)
 
 PASS scenario  1 no-change            resources: 0 processed, 3 reused of 3

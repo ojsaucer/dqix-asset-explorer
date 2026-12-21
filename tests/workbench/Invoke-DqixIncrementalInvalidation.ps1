@@ -188,6 +188,32 @@ function Write-Utf8([string]$Path, [string]$Text) {
     [IO.File]::WriteAllText($Path, $Text, (New-Object Text.UTF8Encoding($false)))
 }
 
+# A stage generation log can also be a support log. Its resource-store statistics line reports
+# what this run reused or processed, so it must differ between an incremental run and a clean run.
+# Only that exact line is excluded from the support-log byte comparison; every other byte stays.
+function Test-ResourceStoreStatisticsLine([string]$Line) {
+    return $Line -cmatch '^(?:Textures|2d|Candidates|Library) resource store: [0-9]+ processed, [0-9]+ reused(?:, [0-9]+ invalidated)?(?:, [0-9]+ added)?(?:, [0-9]+(?:\.[0-9]+)? (?:ms|s|seconds?))?$'
+}
+function Get-SupportLogComparable([string]$Path) {
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    $kept = New-Object 'System.Collections.Generic.List[byte]'
+    $start = 0
+    $length = $bytes.Length
+    for ($i = 0; $i -le $length; $i++) {
+        if ($i -ne $length -and $bytes[$i] -ne 10) { continue }
+        if ($i -eq $length -and $start -eq $length) { break }
+        $end = $i
+        if ($end -gt $start -and $bytes[$end - 1] -eq 13) { $end-- }
+        $line = [Text.Encoding]::UTF8.GetString($bytes, $start, $end - $start)
+        if (-not (Test-ResourceStoreStatisticsLine $line)) {
+            $stop = if ($i -lt $length) { $i + 1 } else { $length }
+            for ($j = $start; $j -lt $stop; $j++) { $kept.Add($bytes[$j]) }
+        }
+        $start = $i + 1
+    }
+    return [Convert]::ToBase64String($kept.ToArray())
+}
+
 # ---------------------------------------------------------------------------
 # ROM-free fixture mechanics: stage keys from the shared table + real resource store
 # ---------------------------------------------------------------------------
@@ -622,6 +648,22 @@ function Invoke-FixtureMode {
         }
         Add-FixtureScenario 10 'viewer-only' 'stage keys: 0 redone, 13 reused; data fingerprint unchanged; application fingerprint changed; wired stores: 0 processed, 1 reused each'
 
+        # ---- Harness support-log comparison: exclude exactly the resource-store statistics line ----
+        Assert-Fixture (Test-ResourceStoreStatisticsLine '2d resource store: 1 processed, 14843 reused') 'statistics matcher missed the 2d store line'
+        Assert-Fixture (Test-ResourceStoreStatisticsLine 'Textures resource store: 1 processed, 7480 reused') 'statistics matcher missed the textures store line'
+        Assert-Fixture (Test-ResourceStoreStatisticsLine 'Candidates resource store: 0 processed, 1997 reused') 'statistics matcher missed the candidates store line'
+        Assert-Fixture (Test-ResourceStoreStatisticsLine 'Library resource store: 140 processed, 20902 reused, 140 invalidated, 0 added, 12.5 s') 'statistics matcher missed the extended store line'
+        Assert-Fixture (-not (Test-ResourceStoreStatisticsLine '2d resource store: 1 processed, 14843 reused extra')) 'statistics matcher accepted a line with trailing text'
+        Assert-Fixture (-not (Test-ResourceStoreStatisticsLine '2d generation header')) 'statistics matcher accepted a non-statistics line'
+        $statA = Join-Path $fixtureBase 'support-log-a.log'
+        $statB = Join-Path $fixtureBase 'support-log-b.log'
+        $statC = Join-Path $fixtureBase 'support-log-c.log'
+        Write-Utf8 $statA "header`n2d resource store: 1 processed, 2 reused`ntail`n"
+        Write-Utf8 $statB "header`n2d resource store: 3 processed, 0 reused`ntail`n"
+        Write-Utf8 $statC "header`n2d resource store: 1 processed, 2 reused`nchanged tail`n"
+        Assert-Fixture ((Get-SupportLogComparable $statA) -ceq (Get-SupportLogComparable $statB)) 'support-log comparison kept the run-specific statistics line'
+        Assert-Fixture ((Get-SupportLogComparable $statA) -cne (Get-SupportLogComparable $statC)) 'support-log comparison ignored a non-statistics line change'
+
         $summary = @(
             'DQIX incremental invalidation fixture mechanics (2026-12-19)',
             ('Source root: ' + $repo),
@@ -849,7 +891,7 @@ function Compare-Builds([string]$IncBuild, [string]$CleanBuild, [string[]]$Stage
         $incLog = Join-Path $IncBuild $support
         $cleanLog = Join-Path $CleanBuild $support
         if ((Test-Path -LiteralPath $incLog -PathType Leaf) -and (Test-Path -LiteralPath $cleanLog -PathType Leaf)) {
-            if ((Get-FileHash -LiteralPath $incLog -Algorithm SHA256).Hash -cne (Get-FileHash -LiteralPath $cleanLog -Algorithm SHA256).Hash) {
+            if ((Get-SupportLogComparable $incLog) -cne (Get-SupportLogComparable $cleanLog)) {
                 $problems.Add($Label + ': support log differs: ' + $support)
             }
         }
