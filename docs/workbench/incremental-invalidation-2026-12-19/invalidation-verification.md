@@ -298,3 +298,24 @@ The scenario 4 and 2 clean comparisons exposed one product defect: when a resour
 | `Test-DqixTestRegistry.ps1` | PASS, 3,175 checks (278 scripts, 14 drivers, 145 gate suites, 5 unverified) | 5 s |
 
 Scenario 4 was not re-run this turn: the fix is in C# compiled into `DQIXAssetExplorer.exe`, and this turn forbids building the exe. Scenario 4 with a fresh workspace and an exe built from this branch is the next run; row 4 stays `not run`.
+
+## Test build and real-application verification (2026-12-20, after fix `273cf23`)
+
+Jay approved a test build. This is a test build only: no portable package, no release tag, no version text change. Source tree is `work/incremental-invalidation` at commit `273cf233f1291660a45aa430e189640302f37331` (`273cf23`), clean working tree at build time.
+
+- Build command: `C:\Users\johnn\AppData\Local\dotnet10\dotnet.exe build src/DqixDesktop/DqixDesktop.csproj -c Release -r win-x64 -p:SourceCommit=273cf233f1291660a45aa430e189640302f37331 --nologo`
+- Build result: exit 0, 0 errors, 12 warnings, 20.35 s (22 s wall); log `logs/real/build-273cf23.log`.
+- Built Release app folder: `C:\Users\johnn\Desktop\dqix-wt\incremental-invalidation\src\DqixDesktop\bin\Release\net10.0-windows\win-x64`.
+- Exe: `C:\Users\johnn\Desktop\dqix-wt\incremental-invalidation\src\DqixDesktop\bin\Release\net10.0-windows\win-x64\DQIXAssetExplorer.exe`; 162,816 bytes; SHA-256 `2c09b231aef3923125a0a4df98315cfe8fec6a36391845110127eeb894afc2c1`.
+- App DLL: same folder `DQIXAssetExplorer.dll`; SHA-256 `cd8107d9625931c06fd07df200dd98a8aaf4307d188fc8a500e69206cf859364`.
+- Build id from `-Version`: `0.8.0+273cf233f1291660a45aa430e189640302f37331.273cf233f1291660a45aa430e189640302f37331` (report `logs/real/build-273cf23-version.txt`). Preparation manifest beside exe: 13 stages.
+- Copy for Jay: `C:\ci\artifacts\DQIXAssetExplorer-273cf233f129` (full Release app folder; exe SHA-256 matches the build above). No single-file portable package was produced.
+- Fresh scenario workspace root: `J:/dqix-invalidation-2026-12-20-fixed`; baseline reference remains `J:/dqix-invalidation-2026-12-20/baseline/ws`.
+
+### Scenario 4 `one-archive-member` after fix (PASS)
+
+- Fresh workspace root `J:/dqix-invalidation-2026-12-20-fixed`; seeded builds under `scenarios/04-one-archive-member`; mutation flipped the last byte of NARC member 0 at offset 5963 in `UNPACKED\data\data\bin\actdef.nsarc`.
+- Incremental `-Stage textures`: `Textures resource store: 1 processed, 7480 reused`; stage 890.7 s; driver-measured invocation 893 s. Incremental `objects` folder: 54,666 files; the old orphan object `c58d6e...` from the pre-fix run is absent.
+- Clean comparator: full seeded `-Stage textures`; stage 1370.3 s; driver comparator 1,372.2 s.
+- Measured row: denominator 7,481; processed 1; reused 7,480; invalidated 1; added 0; stages reran `textures`; CleanBuildMatch **True**; Result **pass**.
+- Pre-fix logs preserved as `logs/real/*-pre-fix.*`; new evidence `logs/real/04-one-archive-member.log`, `.log.clean.log`, `.json`, `driver-04-console.log`.

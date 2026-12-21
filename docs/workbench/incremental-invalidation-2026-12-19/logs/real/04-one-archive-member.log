@@ -1,5 +1,5 @@
 Preparing: textures
-Transaction 05a47e51111a opened for stage textures (direct)
+Transaction 76ef438ce997 opened for stage textures (direct)
 Inspecting 7481 source files. Originals will not be changed.
 Inspected 500 files; 7091 queued; 0 Nitro groups.
 Inspected 1000 files; 6591 queued; 0 Nitro groups.
@@ -158,6 +158,6 @@ Inspected 77000 files; 359 queued; 3853 Nitro groups.
 TEXTURE_EXPORT: 77359 inspected, 7152 archives extracted, 570 duplicate archives, 37331 unresolved, 0 failed, 3891 Nitro groups held for the texture stages
 Textures resource store: 1 processed, 7480 reused
 Hashing completed stage: textures
-Completed stage: textures (983.0s)
+Completed stage: textures (890.7s)
 STAGE textures executed: 77359 files inspected, 7152 archives extracted, 37331 unresolved.
 STAGE textures executed

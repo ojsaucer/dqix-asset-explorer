@@ -1,0 +1,3 @@
+DQIX Asset Explorer 0.8.0+273cf233f1291660a45aa430e189640302f37331.273cf233f1291660a45aa430e189640302f37331
+path: C:\Users\johnn\AppData\Local\dotnet10\dotnet.exe
+sha256: 64a0b49be5cce1c90c1d980fc195eb851be503fc6c66a314df5ccfd06308b0cd

@@ -1,5 +1,5 @@
 --- scenario 4 one-archive-member: One archive or member changed
-scenario 4 one-archive-member: fail; processed 1, reused 7480, invalidated 1, added 0, elapsed 988.1 s, clean-match False
+scenario 4 one-archive-member: pass; processed 1, reused 7480, invalidated 1, added 0, elapsed 893 s, clean-match True
 
 
 ScenarioKey          : one-archive-member
@@ -10,11 +10,11 @@ ResourcesInvalidated : 1
 ResourcesAdded       : 0
 StagesReran          : textures
 StagesReused         : 
-ElapsedSeconds       : 988.1
-CleanBuildMatch      : False
-Result               : fail
+ElapsedSeconds       : 893
+CleanBuildMatch      : True
+Result               : pass
 Notes                : flip last byte of NARC member 0 at offset 5963 in UNPACKED\data\data\bin\actdef.nsarc; clean 
-                       comparator 1392.1 s, C:\Users\johnn\Desktop\dqix-wt\incremental-invalidation\docs\workbench\incr
+                       comparator 1372.2 s, C:\Users\johnn\Desktop\dqix-wt\incremental-invalidation\docs\workbench\incr
                        emental-invalidation-2026-12-19\logs\real\04-one-archive-member.log.clean.log
 Evidence             : C:\Users\johnn\Desktop\dqix-wt\incremental-invalidation\docs\workbench\incremental-invalidation-
                        2026-12-19\logs\real\04-one-archive-member.log
