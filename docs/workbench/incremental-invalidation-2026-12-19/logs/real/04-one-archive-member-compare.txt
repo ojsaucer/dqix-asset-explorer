@@ -1,0 +1,11 @@
+Scenario 4 one-archive-member clean comparison (2026-12-20, quiet PC)
+Incremental build: 1 processed, 7480 reused; stage 983.0 s; invocation 988.1 s.
+Clean comparator: 7481 processed, 0 reused; stage 1392.1 s; log 04-one-archive-member.log.clean.log.
+Stage receipts: projection equal except TotalMilliseconds (982751.873 vs 1389906.1412, volatile timing).
+textures resource-manifest.json SHA-256 equal (69415ba977b2...), size 56605807 both.
+textures resource-index.json SHA-256 equal (0298edbe94c2...), size 9195902 both.
+textures objects: incremental 54667 files, clean 54666 files. Incremental-only object:
+  c58d6e4f0591b5cb086e060aed80bd3865b56a74efdd126b8f663d2e48253b29
+  references in resource-manifest.json: 0
+Clean-only objects: none.
+Result: CleanBuildMatch False; row stays not run. Defect: invalidated store record leaves its old object file in the store (orphan), so the incremental store is not byte-identical to a clean build.
