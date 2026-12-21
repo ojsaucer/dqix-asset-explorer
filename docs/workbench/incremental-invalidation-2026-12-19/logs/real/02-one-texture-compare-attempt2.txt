@@ -1,0 +1,12 @@
+--- Scenario 2 one-texture attempt 2 (harness fix) post-fix generation logs ---
+INCREMENTAL:
+DQIX 2D: inventorying 77359 inputs; output .\.2d.staging-2bcb2237040d53a1bb5682207f71cd95
+2d resource store: 1 processed, 14843 reused
+DQIX 2D: finished 79365 files, 11326 PNGs, 0 failed, 77765 unresolved (including 20220 upstream and 139 metadata skips); Complete=false
+CLEAN:
+DQIX 2D: inventorying 77359 inputs; output .\.2d.staging-2bcb2237040d53a1bb5682207f71cd95
+2d resource store: 14844 processed, 0 reused
+DQIX 2D: finished 79365 files, 11326 PNGs, 0 failed, 77765 unresolved (including 20220 upstream and 139 metadata skips); Complete=false
+
+--- Comparison ---
+CleanBuildMatch=True
