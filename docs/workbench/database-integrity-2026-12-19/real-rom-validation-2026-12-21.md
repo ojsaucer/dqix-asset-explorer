@@ -19,30 +19,34 @@ Workspace: `J:\dqix-agent3-2026-12-21\fresh\ws` (new, empty; build `a5bbe96f6925
 - DataFingerprint `4ea706b318720f5981d3b730dff5640d60145c3c6535ae3e328664a4728252bb`; ApplicationFingerprint `9e01ab487b27ba9497b7b4b8ce8e356fecb1fbbd6974828b312a19da2397582a`; PreparationVersion `0.8.0+3420903b...`. Build directory has 13 `stage-*.json` receipts, `checkpoint\viewer-checkpoint.json`, `prepared-workspace.json`; no `INCOMPLETE.txt`.
 - Output lines: `TEXTURE_EXPORT: 77359 inspected, 7152 archives extracted, 570 duplicate archives, 37331 unresolved, 0 failed, 3891 Nitro groups held for the texture stages`; `DQIX 2D: finished 79365 files, 11326 PNGs, 0 failed, 77765 unresolved (including 20220 upstream and 139 metadata skips); Complete=false`; `DQIX candidates: 21171 rows, 12520 review, 21127 images`; `Wrote checkpoint: ... (assets=16026, occurrences=21042)`; `Universal inventory: 104031 entries, 8191 parsed containers, schema 1, sha256 ab4dd40e4c4405748c48c24ccfacb5984f2221f1d8dbf71173bb7b161d85cce2`; `Area model manifest: Built area manifest for 669 areas (661 supported, 8 blocked) in 14.9s.`; `Activated build b-251d452f2153`; `Complete: True`.
 - The wrapper did not record the process exit code (`exit=` empty in `fresh-prepare.exit`), so exit 0 is not claimed from the wrapper. The run log ends with `Complete: True`, the run record says `Complete: true`, and `-Repair` on this workspace reported `current`/`none`, exit 0.
-- Slow-run note: this fresh run is much slower than the earlier `3420903` baseline (wall 2,238 s; textures 1,063.5 s; 2d 381.4 s; recovery 8.5 s; library 469.6 s; inventory 17.0 s) and slower than run 5 on `ws-real` (wall 2,832 s). No stage error occurred. `J:` had about 40 GB free at the start (98% used) versus 104 GB free for the earlier baseline; the idle viewer window above was also open for part of this run. These are recorded as measurement conditions, not proven causes.
+- Slow-run note: this fresh run is much slower than the earlier `3420903` baseline (wall 2,238 s; textures 1,063.5 s; 2d 381.4 s; recovery 8.5 s; library 469.6 s; inventory 17.0 s) and slower than run 5 on `ws-real` (wall 2,832 s). No stage error occurred.
+- Attribution of the slow fresh run (plain statement, no product change made):
+  - **Environment factors present:** an older idle viewer process (`C:\ci\artifacts\DQIXAssetExplorer-273cf233f129\DQIXAssetExplorer.exe`, PID 22036, about 3% of one core and about 1 GB RAM) was open at the start and gone before the end; `J:` had about 40 GB free (98% used at the start) versus 104 GB free for the earlier `3420903` baseline; this turn's PC was also shared with the desktop GUI agent, which may run ROM-free suites (no specific contention was measured).
+  - **What the environment can plausibly explain:** some I/O and CPU slowdown from a nearly full `J:` and a small background process. The idle viewer's 3% of one core cannot by itself explain a 2.2x wall increase, and no lock or process contention was measured.
+  - **What is unexplained:** the size and stage pattern of the excess. Compared with the baseline, textures is +936 s, 2d +562 s, recovery +364 s, library +166 s, inventory +54 s, candidates +124 s. The 372.1 s recovery stage versus 11.0 s on the resume (same code and workspace size) is not explained by the recorded factors. The resume run of the same day is much closer to baseline (textures 1,553.0 s, 2d 486.6 s, recovery 11.0 s, library 512.3 s, inventory 50.0 s), so the fresh-run excess is at least partly run-to-run/machine variability that these records do not isolate. This is recorded as a measurement observation only; no product code was tuned or changed.
 
 ### Timing table
 
 CSV: `docs/workbench/database-integrity-2026-12-19/preparation-stage-timings-2026-12-21.csv`.
 
-| Stage | Fresh 2026-12-21 s | Run 5 `ws-real` s | Baseline `3420903` s |
-|---|---:|---:|---:|
-| extraction | 22.8 | reused | 17.3 |
-| fonts | 10.4 | reused | 7.2 |
-| symbols | 2.9 | reused | 2.2 |
-| textures | 1,999.6 | 2,626.5 | 1,063.5 |
-| 2d | 943.3 | 782.3 | 381.4 |
-| maps | 7.1 | 2.2 | 0.8 |
-| recovery | 372.1 | 11.0 | 8.5 |
-| candidates | 346.6 | 409.0 | 222.9 |
-| context | 2.0 | 1.8 | 1.4 |
-| metadata | 19.5 | 9.2 | 7.6 |
-| library | 635.9 | 790.2 | 469.6 |
-| checkpoint | 38.8 | 42.9 | 25.3 |
-| inventory | 71.0 | 18.7 | 17.0 |
-| **Wall total** | **4,494.0** | **2,832** | **2,238** |
+| Stage | Fresh 2026-12-21 s | Interruption-1 resume 2026-12-21 s | Run 5 `ws-real` s | Baseline `3420903` s |
+|---|---:|---:|---:|---:|
+| extraction | 22.8 | verified reused (0) | reused | 17.3 |
+| fonts | 10.4 | verified reused (0) | reused | 7.2 |
+| symbols | 2.9 | verified reused (0) | reused | 2.2 |
+| textures | 1,999.6 | 1,553.0 (redone) | 2,626.5 | 1,063.5 |
+| 2d | 943.3 | 486.6 | 782.3 | 381.4 |
+| maps | 7.1 | 1.3 | 2.2 | 0.8 |
+| recovery | 372.1 | 11.0 | 11.0 | 8.5 |
+| candidates | 346.6 | 266.1 | 409.0 | 222.9 |
+| context | 2.0 | 1.7 | 1.8 | 1.4 |
+| metadata | 19.5 | 8.4 | 9.2 | 7.6 |
+| library | 635.9 | 512.3 | 790.2 | 469.6 |
+| checkpoint | 38.8 | 29.6 | 42.9 | 25.3 |
+| inventory | 71.0 | 50.0 | 18.7 | 17.0 |
+| **Wall total** | **4,494.0** | **2,937.0** | **2,832** | **2,238** |
 
-## 2. Planned interruption run — stopped after 3 stages, in textures (partial; resume not run this turn)
+## 2. Planned interruption run 1 — stopped after 3 stages, in textures (resumed and completed)
 
 Workspace: `J:\dqix-agent3-2026-12-21\interrupt\ws` (own new empty workspace; build `a5bbe96f69256d97\b-251d452f2153`). Same exe and command.
 
@@ -50,7 +54,12 @@ Workspace: `J:\dqix-agent3-2026-12-21\interrupt\ws` (own new empty workspace; bu
 - `textures` started: `Transaction f9cd49e96469 opened for stage textures (direct)`; journal `StartedUtc` 2026-12-21T20:31:02.1624230Z; log printed `Inspecting 7481 source files. Originals will not be changed.`.
 - Killed with `Stop-Process -Id 4288 -Force` at 2026-12-21T20:33:14.51Z, 132.3 s into textures (about 174 s after start). The test monitor script did not fire its automatic stop; the manual kill produced the same interrupted state. Kill record: `logs\interrupt-prefix.kill.txt`.
 - State left, as expected for an interrupted direct stage: `preparation-transaction.json` (`Stage: textures`, `Directory: TEXTURE_EXPORT`, `Mode: direct`, `TransactionId: f9cd49e964694d8fbdbebda45c43930c`, `HadPrevious: false`), `.textures.partial`, `INCOMPLETE.txt`, `TEXTURE_EXPORT` with empty `assets`, `logs`, `textures` folders, and no `stage-textures.json`.
-- **Not run:** the resume of this workspace. The timed fresh rebuild took 74.9 min of the 120-minute turn, so the resume (about 55–60 min expected) was not started. Next turn: run `dotnet.exe DQIXAssetExplorer.dll -Prepare <rom> -Workspace J:\dqix-agent3-2026-12-21\interrupt\ws -SourceRoot C:\Users\johnn\Desktop\dqix-wt\master -NoOpen`; expect `Recovered the interrupted textures attempt: dropped-unfinished` for transaction `f9cd49e964694d8fbdbebda45c43930c`, extraction/fonts/symbols verified reused, textures redone once, remaining stages executed, `Complete: True`; then record elapsed and rerun/reused sets. A separate interruption at another stage was not run.
+- **Resume (2026-12-21T20:39:25Z to 2026-12-21T21:28:22Z, wall 2,937.0 s, `PERF|load.prep_rom|2935679`, run record `TotalMilliseconds` 2,935,587, exit 0, `Complete: True`):**
+  - Recovery line: `Recovered the interrupted textures attempt: dropped-unfinished - The unfinished attempt was dropped; it had no earlier output, so the stage has none.` Recovery record `recovery-f9cd49e964694d8fbdbebda45c43930c.json`: `TransactionId f9cd49e964694d8fbdbebda45c43930c`, `Stage textures`, `Action dropped-unfinished`, `RecoveredUtc 2026-12-21T20:39:28.5130444Z`. The old journal, `.textures.partial` marker and transaction are gone.
+  - Reused and verified (0 ms in the run record): extraction `388ec81341f34608` (7,521 files hashed again), fonts `12c679ae96e6d9b8` (540), symbols `725fa4c34a463e39` (120). They were not redone.
+  - Redone/executed: textures `1553.0 s` (`7481 processed, 0 reused`; new transaction `a631bddcc569`), 2d `486.6 s` (`14844 processed, 0 reused`), maps `1.3 s`, recovery `11.0 s`, candidates `266.1 s` (`1997 processed, 0 reused`), context `1.7 s`, metadata `8.4 s`, library `512.3 s` (`21042 processed, 0 reused`), checkpoint `29.6 s` (`16026 assets, 21042 occurrences, 6 manifests`), inventory `50.0 s` (`104031 entries, 8191 parsed containers`).
+  - Final lines: `Activated build b-251d452f2153`, `Data fingerprint: 4ea706b318720f5981d3b730dff5640d60145c3c6535ae3e328664a4728252bb` (same as the fresh run), `Complete: True`. All 13 `stage-*.json` receipts exist; `INCOMPLETE.txt` is gone; no partial marker or transaction journal remains. Log `real-rom-2026-12-21-interrupt-resume.log`, run record copy `evidence\interrupt-resume-preparation-run.json`, recovery record copy `evidence\interrupt-resume-recovery-f9cd49e96469.json`.
+  - This run was faster than the fresh run: textures 1,553.0 s versus 1,999.6 s, 2d 486.6 s versus 943.3 s, recovery 11.0 s versus 372.1 s, inventory 50.0 s versus 71.0 s.
 
 ## 3. Recovery behaviour recheck on the merged head (short checks)
 
@@ -66,5 +75,5 @@ Real checks on the completed fresh workspace with `dotnet.exe DQIXAssetExplorer.
 
 ## Remaining and defects
 
-- Remaining: resume the interrupted workspace (see section 2); then run the remaining recovery checks if more are needed and record per-stage reuse/redo timing for the complete resume. A full interruption run at a second stage was not started.
-- Defects: no product defect observed in the timed fresh rebuild or recovery checks on `a40158a`. Measurement caveats: fresh wall 4,494.0 s is slower than earlier runs; `recovery` 372.1 s versus 8.5 s in the `3420903` baseline; wrapper exit code not captured; test monitor script did not auto-kill (manual stop used).
+- Remaining: second planned interruption run at a different stage (started 2026-12-21 in its own fresh workspace; see section 3 below). The first interruption run is complete.
+- Defects: no product defect observed in the timed fresh rebuild, the interruption-1 resume, or recovery checks on `a40158a`. Measurement caveats: fresh wall 4,494.0 s is slower than earlier runs; `recovery` 372.1 s versus 11.0 s on the resume; the fresh wrapper did not capture its exit code (the resume wrapper did, exit 0); the first test monitor script did not auto-kill (manual stop used); the second monitor waits on the `.2d.partial` marker.

@@ -1,0 +1,9 @@
+{
+  "SchemaVersion": 1,
+  "Kind": "dqix-preparation-recovery",
+  "TransactionId": "f9cd49e964694d8fbdbebda45c43930c",
+  "Stage": "textures",
+  "Action": "dropped-unfinished",
+  "Detail": "The unfinished attempt was dropped; it had no earlier output, so the stage has none.",
+  "RecoveredUtc": "2026-12-21T20:39:28.5130444Z"
+}
