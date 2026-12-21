@@ -1,0 +1,15 @@
+{
+    "ScenarioKey":  "texture-decoder",
+    "MeasuredDenominator":  "",
+    "ResourcesProcessed":  "",
+    "ResourcesReused":  "",
+    "ResourcesInvalidated":  "",
+    "ResourcesAdded":  "",
+    "StagesReran":  "",
+    "StagesReused":  "",
+    "ElapsedSeconds":  "",
+    "CleanBuildMatch":  "",
+    "Result":  "not run",
+    "Notes":  "Incremental preparation failed (exit 2); see C:\\Users\\johnn\\Desktop\\dqix-wt\\incremental-invalidation\\docs\\workbench\\incremental-invalidation-2026-12-19\\logs\\real\\05-texture-decoder.log",
+    "Evidence":  "C:\\Users\\johnn\\Desktop\\dqix-wt\\incremental-invalidation\\docs\\workbench\\incremental-invalidation-2026-12-19\\logs\\real\\05-texture-decoder.log"
+}
