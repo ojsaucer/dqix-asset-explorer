@@ -1,0 +1,43 @@
+--- Scenario 7 metadata-decoder comparison evidence (2026-12-20) ---
+Driver result: fail; CleanBuildMatch=False; only problem: stage checkpoint receipt differs from clean build.
+Incremental elapsed 962.2 s; 0 processed, 45364 reused, 0 invalidated, 0 added; 13 stage receipts compared via projection.
+
+viewer-checkpoint.json SHA-256:
+  inc:   160e15db24e9adf75786d51283ccb77641624712f3e97722d30906e7e1a406d9
+  clean: 514588b73c506a1c45fd66ff6aa7f32479a450dcb8ae3738b6e3013e513bb979
+
+Different fields in viewer-checkpoint.json:
+--- J:/dqix-invalidation-2026-12-20-fixed/scenarios/07-metadata-decoder/inc/ws/a5bbe96f69256d97/b-251d452f2153/checkpoint/viewer-checkpoint.json	2026-12-20 23:41:34.246316900 -0700
++++ J:/dqix-invalidation-2026-12-20-fixed/scenarios/07-metadata-decoder/clean/ws/a5bbe96f69256d97/b-251d452f2153/checkpoint/viewer-checkpoint.json	2026-12-21 00:25:46.008641300 -0700
+@@ -50,23 +50,23 @@
+                              "SchemaVersion":  1,
+                              "Kind":  "dqix-rom-resource-packages",
+                              "RomSHA256":  "a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32",
+-                             "Fingerprint":  "cbd933b01a0b09a50d23a05f64b120f1cef32d3abf62088d50697b1cf8c01695",
++                             "Fingerprint":  "d733ba3ebce4cff6389210ca6aa61a9fc80fb0e872945f3eb3ef9414cde8878a",
+                              "Packages":  [
+                                               {
+                                                   "Kind":  "fonts",
+                                                   "Directory":  "FONT_MASK_LIBRARY",
+                                                   "ManifestSHA256":  "401C1F5D609001236AFD7F89F98B7B6B82327F53F39F6F6B5A8B7D728740C982",
+                                                   "Receipt":  "stage-fonts.json",
+-                                                  "ReceiptSHA256":  "1C8496B44061506011046279D7B717425CA3C878BCB1E781E1DD44012D430967"
++                                                  "ReceiptSHA256":  "6DA4BD801F60C7ADBA22BE126AF5FB38B97A432CA1EA4873F82EFE54178367BF"
+                                               },
+                                               {
+                                                   "Kind":  "symbols",
+                                                   "Directory":  "SYMBOL_LIBRARY_ROM",
+                                                   "ManifestSHA256":  "F273203DDA68E6A2315254CADAC58FA2CF81057771A3048D90E06BDD689C247F",
+                                                   "Receipt":  "stage-symbols.json",
+-                                                  "ReceiptSHA256":  "053D2873FB7E4E8C05A4886099D914114065C712C34C21073C3F2D0CAE8C9710"
++                                                  "ReceiptSHA256":  "BC3F04988674EEE5A2212371F71B61806ECC4E88CCC45E36D446A9CBEA064318"
+                                               }
+                                           ],
+-                             "ExtractionReceiptSHA256":  "0273F3CE6D1CA32FA4D600ECB7056BD83B9BEB09CEBAC8FC709EB27156949CD1"
++                             "ExtractionReceiptSHA256":  "9BFB164C244CE2E4BFBF881584A81564C8A6925BD4C8BF78231D1D7D28093ABA"
+                          }
+ }
+
+Why: checkpoint embeds SHA-256 of stage-fonts.json, stage-symbols.json, stage-extraction.json and the fonts receipt Fingerprint.
+Incremental build reuses receipts from the copied baseline workspace (PreparationVersion uncommitted.4585a...); and every fresh run writes different timing fields.
+Clean build writes fresh 273cf23 receipts with new timings, so the embedded hashes and ResourcePackages.Fingerprint differ.

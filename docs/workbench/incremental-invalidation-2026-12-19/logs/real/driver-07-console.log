@@ -1,0 +1,21 @@
+--- scenario 7 metadata-decoder: Metadata decoder change
+scenario 7 metadata-decoder: fail; processed 0, reused 45364, invalidated 0, added 0, elapsed 962.2 s, clean-match False
+
+
+ScenarioKey          : metadata-decoder
+MeasuredDenominator  : 45364
+ResourcesProcessed   : 0
+ResourcesReused      : 45364
+ResourcesInvalidated : 0
+ResourcesAdded       : 0
+StagesReran          : metadata;library;checkpoint
+StagesReused         : extraction;fonts;symbols;textures;2d;maps;recovery;candidates;context;inventory
+ElapsedSeconds       : 962.2
+CleanBuildMatch      : False
+Result               : fail
+Notes                : scenario 7: stage checkpoint receipt differs from clean build
+Evidence             : C:\Users\johnn\Desktop\dqix-wt\incremental-invalidation\docs\workbench\incremental-invalidation-
+                       2026-12-19\logs\real\07-metadata-decoder.log
+
+
+
