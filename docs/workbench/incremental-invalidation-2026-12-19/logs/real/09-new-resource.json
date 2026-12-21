@@ -1,0 +1,15 @@
+{
+    "ScenarioKey":  "new-resource",
+    "MeasuredDenominator":  "7482",
+    "ResourcesProcessed":  "1",
+    "ResourcesReused":  "7481",
+    "ResourcesInvalidated":  "0",
+    "ResourcesAdded":  "1",
+    "StagesReran":  "textures",
+    "StagesReused":  "",
+    "ElapsedSeconds":  "932.9",
+    "CleanBuildMatch":  "True",
+    "Result":  "pass",
+    "Notes":  "add UNPACKED\\data\\data\\bin\\zzzz_invalidation_new_archive.nsarc as a byte copy of UNPACKED\\data\\data\\bin\\actdef.nsarc; clean comparator 1420.7 s, C:\\Users\\johnn\\Desktop\\dqix-wt\\incremental-invalidation\\docs\\workbench\\incremental-invalidation-2026-12-19\\logs\\real\\09-new-resource.log.clean.log",
+    "Evidence":  "C:\\Users\\johnn\\Desktop\\dqix-wt\\incremental-invalidation\\docs\\workbench\\incremental-invalidation-2026-12-19\\logs\\real\\09-new-resource.log"
+}

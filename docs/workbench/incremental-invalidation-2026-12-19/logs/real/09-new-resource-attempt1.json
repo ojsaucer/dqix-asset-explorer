@@ -1,0 +1,15 @@
+{
+    "ScenarioKey":  "new-resource",
+    "MeasuredDenominator":  "",
+    "ResourcesProcessed":  "",
+    "ResourcesReused":  "",
+    "ResourcesInvalidated":  "",
+    "ResourcesAdded":  "",
+    "StagesReran":  "",
+    "StagesReused":  "",
+    "ElapsedSeconds":  "",
+    "CleanBuildMatch":  "",
+    "Result":  "not run",
+    "Notes":  "The variable \u0027$t\u0027 cannot be retrieved because it has not been set.",
+    "Evidence":  "C:\\Users\\johnn\\Desktop\\dqix-wt\\incremental-invalidation\\docs\\workbench\\incremental-invalidation-2026-12-19\\logs\\real\\09-new-resource.log"
+}

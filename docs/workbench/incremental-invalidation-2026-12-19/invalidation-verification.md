@@ -218,3 +218,25 @@ Branch `work/incremental-invalidation` was rebased onto `6033c83` (commit `76736
 - The per-scenario driver `-RehashStoreObjects` comparison did not finish for scenarios 1 and 10; both rows are `not run`, not pass.
 - J: volume small-file copy (~154k files) costs about 8.5 min per full workspace copy; object rehashing (~105k files per store set) is I/O-bound there.
 - The harness change is performance-only (C# SHA-256 per object file replaces one PowerShell `Get-FileHash` call per file); the 208 fixture checks still pass.
+
+## Real-ROM results continuation (2026-12-20 later turn)
+
+Quiet PC; baseline from the earlier turn unchanged at 45,364 resources (textures 7,481; 2d 14,844; candidates 1,997; library 21,042). Workspaces remain under `J:/dqix-invalidation-2026-12-20`. Harness only changed (parallel C# SHA-256 object hashing; raw-hash shortcut for byte-identical stage receipts; explicit mutation target parameter). Fixture still passes 208 checks.
+
+### Clean comparisons for scenarios 1 and 10 (now pass)
+
+`logs/real/compare-01-10.log`:
+
+- Scenario 1 `no-change`: pass. Denominator 45,364; processed 0; reused 45,364; invalidated 0; added 0; stages reran none; 13/13 verified; elapsed 447.3 s. Compared equal to baseline: 13/13 stage receipts, 4/4 store manifests and indexes (SHA-256), 105,687 object files per build rehashed with SHA-256, 6/6 support logs, 672 `AREA_MODEL_MANIFEST` files.
+- Scenario 10 `viewer-only`: pass with the same 45,364 denominator and compared counts (105,687 object files per build, 672 area files). Elapsed 516.4 s; data fingerprint equal `cbd933b0...`; application fingerprint changed `2211a20a...` to `4ea33049...`.
+
+### Scenario 9 `new-resource` (pass)
+
+- Seeded stage builds for `textures`: incremental seed copied the baseline `UNPACKED` and `textures` store; clean seed copied `UNPACKED` only. Mutation: added `UNPACKED\data\data\bin\zzzz_invalidation_new_archive.nsarc` as a byte copy of `UNPACKED\data\data\bin\actdef.nsarc` to both seeds.
+- Incremental `-Stage textures`: `Textures resource store: 1 processed, 7481 reused`; stage 930.5 s; driver-measured invocation 932.9 s. Clean comparator ran full seeded textures: 1,420.7 s; log `logs/real/09-new-resource.log.clean.log`.
+- Measured row: denominator 7,482 (baseline 7,481 + 1); processed 1; reused 7,481; invalidated 0; added 1; stages reran `textures`; clean-build match True. Receipts, store manifest/index, object hashes and support log equal to the clean comparator.
+- First attempt failed before any stage ran because the harness mutation scriptblock did not receive its target variable; the row stayed `not run`, the attempt folder is preserved as `scenarios/09-new-resource-attempt1-driver-error`, and the fix is commit `8f6245b`.
+
+### Not run in this turn
+
+4 `one-archive-member`, 2 `one-texture`, 8 `shared-dependency`, 3 `one-model`, 7 `metadata-decoder`, 6 `model-decoder`, 5 `texture-decoder`. Scenario 4 uses the same textures stage and measured about 46-48 minutes for scenario 9, which did not fit the remaining turn time, so it was not started. All remain `not run` in the CSV.
