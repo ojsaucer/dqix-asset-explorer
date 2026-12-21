@@ -1,0 +1,12 @@
+Scenario 2 one-texture clean comparison (2026-12-20, quiet PC)
+Mutation: append marker to UNPACKED\data\data\ani\al_qu.spr (row a000001).
+Incremental build: 2d resource store 1 processed, 14843 reused; stage 1013.4 s; invocation 1016 s.
+Clean comparator: 2d resource store 14844 processed, 0 reused; stage 1067.2 s; log 02-one-texture.log.clean.log.
+Stage receipt projection equal except TotalMilliseconds (1013253.4868 vs 1066787.2136, volatile timing).
+2d resource-manifest.json SHA-256 equal (34754dbdc6ac...); resource-index.json SHA-256 equal (ab2c3b807798...).
+2d-generation.log differs only in the store line (1 processed, 14843 reused vs 14844 processed, 0 reused).
+2d objects: incremental 25441 files, clean 25440 files. Incremental-only object:
+  417798cdfcbb4322b3cfe9095826e0b8f9db78ad0455c91e3dd85d17160123b2
+  references in resource-manifest.json: 0
+Clean-only objects: none.
+Result: CleanBuildMatch False; row stays not run. Defect: invalidated store record leaves its old object file in the store (orphan), matching scenario 4.

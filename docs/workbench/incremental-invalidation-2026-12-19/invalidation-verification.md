@@ -240,3 +240,33 @@ Quiet PC; baseline from the earlier turn unchanged at 45,364 resources (textures
 ### Not run in this turn
 
 4 `one-archive-member`, 2 `one-texture`, 8 `shared-dependency`, 3 `one-model`, 7 `metadata-decoder`, 6 `model-decoder`, 5 `texture-decoder`. Scenario 4 uses the same textures stage and measured about 46-48 minutes for scenario 9, which did not fit the remaining turn time, so it was not started. All remain `not run` in the CSV.
+
+## Real-ROM results continuation 2 (2026-12-20 late turn)
+
+Quiet PC; baseline unchanged at 45,364 resources (textures 7,481; 2d 14,844; candidates 1,997; library 21,042). Harness fix from the prior turn `46e9eea` (NARC helper returns `$null` for non-NARC files; fixture 208 PASS) was the starting point. Product code untouched; branch unmerged.
+
+### Scenario 4 `one-archive-member` (measured, clean comparison FAILED, row `not run`)
+
+- First attempt failed before any stage ran (`The property 'Offset' cannot be found on this object`) because the NARC helper returned -1 for non-NARC files; fixed in `46e9eea`; failed attempt folder preserved as `scenarios/04-one-archive-member-attempt1-driver-error` with `logs/real/04-one-archive-member-attempt1.json` and `driver-04-console-attempt1.log`.
+- Fresh run: seeded `textures` stage builds; mutation flipped the last byte of NARC member 0 at offset 5963 in `UNPACKED\data\data\bin\actdef.nsarc` (in both seeds).
+- Incremental `-Stage textures`: `Textures resource store: 1 processed, 7480 reused`; stage 983.0 s; invocation 988.1 s. Clean comparator ran full seeded textures: stage 1392.1 s (`logs/real/04-one-archive-member.log.clean.log`).
+- Measured outcome: denominator 7,481; processed 1; reused 7,480; invalidated 1; added 0; stages reran `textures`; CleanBuildMatch **False**.
+- Exact comparison (`logs/real/04-one-archive-member-compare.txt`): stage receipt projection equal except `TotalMilliseconds`; `resource-manifest.json` and `resource-index.json` SHA-256 byte-equal; 7,481 output resource records equal. The `objects` directory has **54,667 files incremental vs 54,666 clean**; the incremental-only file is `c58d6e4f0591b5cb086e060aed80bd3865b56a74efdd126b8f663d2e48253b29` with 0 references in the manifest. No clean-only objects. **Defect:** when a record is invalidated, the store writes the new object but leaves the old object file as an unreferenced orphan, so the incremental store is not byte-identical to a clean build.
+- Row 4 recorded `not run` (not a pass) with measured values, False match, defect note and evidence; commit `5c759f4`, pushed to both remotes.
+
+### Scenario 2 `one-texture` (measured, clean comparison FAILED, row `not run`)
+
+- Original harness wrote no first attempt; scenario 2 ran once with seeded `2d` stage builds. Mutation appended a marker to `UNPACKED\data\data\ani\al_qu.spr` (row a000001 of `TEXTURE_EXPORT/files.csv`). Seeding copies UNPACKED + TEXTURE_EXPORT (77,359 small files on J:) took about 5 minutes per seed.
+- Incremental `-Stage 2d`: `2d resource store: 1 processed, 14843 reused`; stage 1013.4 s; invocation 1016.0 s. Clean comparator: `14844 processed, 0 reused`; stage 1067.2 s (`logs/real/02-one-texture.log.clean.log`).
+- Measured outcome: denominator 14,844; processed 1; reused 14,843; invalidated 1; added 0; stages reran `2d`; CleanBuildMatch **False**.
+- Exact comparison (`logs/real/02-one-texture-compare.txt`): stage receipt projection equal except `TotalMilliseconds`; manifest SHA-256 equal `34754dbd...`; index SHA-256 equal `ab2c3b80...`; `2d-generation.log` differs only in the store processed/reused line. The `objects` directory has **25,441 files incremental vs 25,440 clean**; incremental-only file `417798cdfcbb4322b3cfe9095826e0b8f9db78ad0455c91e3dd85d17160123b2` has 0 references in the manifest. Same **orphan-object defect** as scenario 4.
+- Row 2 recorded `not run` (not a pass) with measured values, False match, defect note and evidence.
+
+### Timing measured this turn
+
+- Scenario 4: total turn use about 47 minutes (startup/seed/compare overhead ~4 min, incremental 988 s, clean comparator 1392 s, post-compare ~4 min).
+- Scenario 2: total about 47 minutes (started 18:27:09, finished 19:12:48; seed ~8 min, incremental 1016 s, clean comparator 1069 s, post-compare ~3 min). Cold J: 2d inventory of 77,359 inputs dominates.
+
+### Not run this turn
+
+8 `shared-dependency`, 3 `one-model`, 7 `metadata-decoder`, 6 `model-decoder`, 5 `texture-decoder`. No further scenario was started because less than the measured ~45-47 minute floor remained after scenario 2 (and scenario 4 and 2 both failed their clean comparisons). They remain `not run` in the CSV.
