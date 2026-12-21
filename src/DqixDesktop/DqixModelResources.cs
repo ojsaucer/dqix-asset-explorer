@@ -123,6 +123,9 @@ public sealed class DqixModelContext
     public bool Loose;
     public string VerifiedSourceRelationship { get; internal set; }
     public string IndexError, LastDisposition = "Indexed; geometry not yet verified";
+    // Cached catalog-group name for the Models filter; computed from catalog records or the
+    // catalog's existing source rules, never from a new filename guess.
+    public string CatalogGroup;
     public readonly List<DqixAnimationMember> Animations = new List<DqixAnimationMember>();          // BCA0 skeletal clips
     public readonly List<DqixAnimationMember> MaterialAnimations = new List<DqixAnimationMember>();   // BTA0 material/UV SRT
     public readonly List<DqixAnimationMember> ColourAnimations = new List<DqixAnimationMember>();     // BMA0 colour/material
@@ -7504,49 +7507,141 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
     public DqixModelClipPanel()
     {
         Dock = System.Windows.Forms.DockStyle.Bottom;
-        Height = 150;
+        Name = "ModelClipPanel";
+        AccessibleName = "Model animations";
+        Height = 220;
+        MinimumSize = new System.Drawing.Size(0, 180);
+        AutoScroll = false;
+
+        summary.Dock = System.Windows.Forms.DockStyle.Fill;
+        summary.AutoSize = true;
+        summary.AutoEllipsis = true;
+        summary.Name = "ClipSummary";
+        summary.Text = "Select a clip to see its decoded channels.";
+
         clips.Dock = System.Windows.Forms.DockStyle.Fill;
         clips.IntegralHeight = false;
-        summary.Dock = System.Windows.Forms.DockStyle.Top;
-        summary.Height = 32;
-        summary.Text = "Select a clip to see its decoded channels.";
+        clips.Name = "ModelClips";
+        clips.AccessibleName = "Model clips";
+
         export.Text = "Export clip JSON";
-        export.Dock = System.Windows.Forms.DockStyle.Bottom;
-        export.Height = 28;
+        export.Name = "ExportClip";
+        export.AccessibleName = "Export clip JSON";
+        export.Dock = System.Windows.Forms.DockStyle.Fill;
+        export.Margin = new System.Windows.Forms.Padding(3);
+        export.AutoSize = true;
         export.Click += delegate { ExportSelectedClip(); };
-        status.Dock = System.Windows.Forms.DockStyle.Bottom;
-        status.Height = 22;
+
+        status.Dock = System.Windows.Forms.DockStyle.Fill;
+        status.AutoSize = true;
+        status.AutoEllipsis = true;
+        status.Name = "ClipStatus";
+        status.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
         status.Text = "No model clips loaded.";
+
         frameSpinner.Minimum = 0; frameSpinner.Maximum = 0; frameSpinner.Width = 64;
         frameSpinner.Name = "PoseFrame";
+        frameSpinner.Margin = new System.Windows.Forms.Padding(3, 4, 3, 3);
         frameSpinner.ValueChanged += delegate { RefreshPose(); };
-        exportPose.Text = "Export posed skeleton";
+        exportPose.Text = "Export pose";
         exportPose.AutoSize = true; exportPose.Name = "ExportPose";
+        exportPose.AccessibleName = "Export posed skeleton";
+        exportPose.Margin = new System.Windows.Forms.Padding(3);
         exportPose.Click += delegate { ExportSelectedPose(); };
-        pose.Dock = System.Windows.Forms.DockStyle.Bottom;
-        pose.Height = 46;
+        pose.Dock = System.Windows.Forms.DockStyle.Fill;
+        pose.AutoSize = true;
+        pose.AutoEllipsis = true;
+        pose.Name = "PoseText";
+        pose.UseMnemonic = false;
+        pose.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
         pose.Text = "Select a skeletal clip and a frame to pose it on the model.";
         System.Windows.Forms.FlowLayoutPanel poseRow = new System.Windows.Forms.FlowLayoutPanel();
-        poseRow.Dock = System.Windows.Forms.DockStyle.Bottom;
-        poseRow.Height = 30;
+        poseRow.Dock = System.Windows.Forms.DockStyle.Fill;
+        poseRow.Name = "PoseControls";
+        poseRow.WrapContents = false;
         poseRow.Controls.Add(new System.Windows.Forms.Label { Text = "Frame", AutoSize = true, Margin = new System.Windows.Forms.Padding(3, 8, 3, 3) });
         poseRow.Controls.Add(frameSpinner);
         poseRow.Controls.Add(exportPose);
-        poseImage.Dock = System.Windows.Forms.DockStyle.Bottom;
-        poseImage.Height = 150;
+        poseImage.Dock = System.Windows.Forms.DockStyle.Fill;
         poseImage.BackColor = System.Drawing.Color.FromArgb(28, 32, 42);
         poseImage.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
         poseImage.SizeMode = System.Windows.Forms.PictureBoxSizeMode.Zoom;
         poseImage.Name = "PoseMesh";
         poseImage.Visible = false;
-        Height = 360;
-        Controls.Add(clips);
-        Controls.Add(summary);
-        Controls.Add(pose);
-        Controls.Add(poseRow);
-        Controls.Add(export);
-        Controls.Add(poseImage);
-        Controls.Add(status);
+
+        // Two columns use the full panel width instead of stacking every child vertically:
+        // clips and clip export on the left; frame selector, posed mesh and pose line on the
+        // right; the summary and status share the full width above and below.
+        System.Windows.Forms.TableLayoutPanel root = new System.Windows.Forms.TableLayoutPanel
+        {
+            Dock = System.Windows.Forms.DockStyle.Fill,
+            Name = "ClipPanelLayout",
+            ColumnCount = 2,
+            RowCount = 3,
+            Padding = new System.Windows.Forms.Padding(4),
+            AutoScroll = false
+        };
+        root.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 50));
+        root.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 50));
+        root.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.AutoSize));
+        root.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100));
+        root.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.AutoSize));
+        root.Controls.Add(summary, 0, 0);
+        root.SetColumnSpan(summary, 2);
+
+        System.Windows.Forms.TableLayoutPanel left = new System.Windows.Forms.TableLayoutPanel
+        {
+            Dock = System.Windows.Forms.DockStyle.Fill,
+            Name = "ClipListLayout",
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = new System.Windows.Forms.Padding(0, 0, 3, 0)
+        };
+        left.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100));
+        left.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100));
+        left.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.AutoSize));
+        left.Controls.Add(clips, 0, 0);
+        left.Controls.Add(export, 0, 1);
+        root.Controls.Add(left, 0, 1);
+
+        System.Windows.Forms.TableLayoutPanel right = new System.Windows.Forms.TableLayoutPanel
+        {
+            Dock = System.Windows.Forms.DockStyle.Fill,
+            Name = "ClipPoseLayout",
+            ColumnCount = 1,
+            RowCount = 3,
+            Margin = new System.Windows.Forms.Padding(3, 0, 0, 0)
+        };
+        right.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100));
+        right.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.AutoSize));
+        right.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100));
+        right.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.AutoSize));
+        right.Controls.Add(poseRow, 0, 0);
+        right.Controls.Add(poseImage, 0, 1);
+        right.Controls.Add(pose, 0, 2);
+        root.Controls.Add(right, 1, 1);
+
+        root.Controls.Add(status, 0, 2);
+        root.SetColumnSpan(status, 2);
+        Controls.Add(root);
+    }
+
+    // True when every visible child lies within its parent's client rectangle, so the panel
+    // has no clipped button or field at its current size.
+    public bool ControlsFit()
+    {
+        PerformLayout();
+        return VisibleControlsFit(this);
+    }
+    static bool VisibleControlsFit(System.Windows.Forms.Control parent)
+    {
+        foreach (System.Windows.Forms.Control child in parent.Controls)
+        {
+            if (!child.Visible) continue;
+            if (child.Left < 0 || child.Top < 0 || child.Right > parent.ClientSize.Width || child.Bottom > parent.ClientSize.Height) return false;
+            if (!VisibleControlsFit(child)) return false;
+        }
+        return true;
     }
 
     public string StatusText { get { return status.Text; } }

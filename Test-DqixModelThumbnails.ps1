@@ -117,6 +117,22 @@ try{
     # Factories must be CLR delegates: PowerShell scriptblocks have no runspace on pool
     # threads, while production callers pass compiled C# delegates.
     Add-Type -TypeDefinition @'
+public static class PrewarmProbe {
+    public static readonly object Gate = new object();
+    public static readonly System.Collections.Generic.List<string> Order = new System.Collections.Generic.List<string>();
+    public static int DelayMs;
+    public static System.Threading.ThreadPriority PrioritySeen;
+    public static System.Func<string, int, int, System.Threading.CancellationToken, System.Drawing.Bitmap> Renderer() { return Render; }
+    static System.Drawing.Bitmap Render(string id, int width, int height, System.Threading.CancellationToken token) {
+        PrioritySeen = System.Threading.Thread.CurrentThread.Priority;
+        if (DelayMs > 0) { var clock = System.Diagnostics.Stopwatch.StartNew(); while (clock.ElapsedMilliseconds < DelayMs) { token.ThrowIfCancellationRequested(); System.Threading.Thread.SpinWait(500); } }
+        token.ThrowIfCancellationRequested();
+        lock (Gate) { Order.Add(id); }
+        return new System.Drawing.Bitmap(8, 8);
+    }
+    public static string[] Snapshot() { lock (Gate) { return Order.ToArray(); } }
+    public static void Reset() { lock (Gate) { Order.Clear(); } DelayMs = 0; }
+}
 public static class ThumbProbe {
     public static int Calls;
     public static System.Threading.ManualResetEvent Gate = new System.Threading.ManualResetEvent(false);
@@ -304,8 +320,102 @@ public static class ThumbProbe {
         $browser.SelectContext('page-204')
         Assert 'Direct context navigation opens its containing page' ($browser.PageIndex -eq 2 -and $choices.SelectedItem.Id -eq 'page-204')
         Assert 'Previous page works after direct context navigation' ($browser.ChangePage(-1) -and $browser.PageIndex -eq 1)
+
+        # --- Catalog-derived Filter by groups (records, event family, source rules) ---
+        $recordsField=[DqixModelContext].GetField('Records',[Reflection.BindingFlags]'Instance,NonPublic,Public')
+        $catCtx=[DqixModelContext]::new();$catCtx.Id='cat';$catCtx.Source='data/unknown/cat.bin'
+        $catRow=[Dqix.Data.DqixRow]::new();$catRow.Add('Category','UI')
+        $recordsField.GetValue($catCtx).Add([DqixCatalogRow]::new($catRow))
+        Assert 'Filter group uses catalog Category before path guesses' ([DqixModelCatalogGroups]::GroupOf($catCtx) -eq 'UI')
+        $evtCtx=[DqixModelContext]::new();$evtCtx.Id='evt';$evtCtx.Source='data/unknown/evt.bin'
+        $evtRow=[Dqix.Data.DqixRow]::new();$evtRow.Add('Category','Characters');$evtRow.Add('SourceContextSubcategory','Battle-archive CHR model resources')
+        $recordsField.GetValue($evtCtx).Add([DqixCatalogRow]::new($evtRow))
+        Assert 'Filter group maps catalog event CHR families to Event' ([DqixModelCatalogGroups]::GroupOf($evtCtx) -eq 'Event')
+        $srcCtx=[DqixModelContext]::new();$srcCtx.Id='src';$srcCtx.Source='data/status/menu.bin'
+        Assert 'Models without catalog rows use existing catalog source rules' ([DqixModelCatalogGroups]::GroupOf($srcCtx) -eq 'UI')
+        Assert 'Models with no admitted category are Unclassified, never guessed' (([DqixModelContext]::new()).Source -eq $null -and [DqixModelCatalogGroups]::GroupOf([DqixModelContext]::new()) -eq 'Unclassified')
+
+        $index.Contexts.Clear()
+        for($i=0;$i -lt 130;$i++){
+            $context=[DqixModelContext]::new()
+            $context.Id=('pw-{0:d3}' -f $i);$context.OriginalId=$context.Id
+            if($i -lt 100){$context.Source="data/effect/page-$i.nsbmd"}elseif($i -lt 115){$context.Source="data/enemy/page-$i.nsbmd"}else{$context.Source="data/chara/page-$i.nsbmd"}
+            $index.Contexts.Add($context)
+        }
+        $bad=[DqixModelContext]::new();$bad.Id='pw-bad';$bad.OriginalId='pw-bad';$bad.Source='data/effect/bad.nsbmd';$bad.IndexError='fixture rejection'
+        $index.Contexts.Insert(5,$bad)
+        $type.GetField('active',$flags).SetValue($browser,$false)
+        $browser.UseSelectedTextureOnly($false)
+        $null=$filter.Invoke($browser,[object[]]@($null))
+        Assert 'All group shows the whole current page' ($browser.GroupFilter -eq 'All' -and $browser.MatchingContextCount -eq 131 -and $browser.VisibleContextCount -eq 100)
+        $browser.GroupFilter='Characters'
+        Assert 'Filter by Characters uses catalog source categories' ($browser.GroupFilter -eq 'Characters' -and $browser.MatchingContextCount -eq 15 -and $browser.VisibleContextCount -eq 15)
+        $browser.GroupFilter='Monsters'
+        Assert 'Filter by Monsters uses catalog source categories' ($browser.GroupFilter -eq 'Monsters' -and $browser.MatchingContextCount -eq 15)
+        $browser.GroupFilter='Unclassified'
+        Assert 'Filter by Unclassified shows models with no matched category' ($browser.GroupFilter -eq 'Unclassified' -and $browser.MatchingContextCount -eq 0)
+        $browser.GroupFilter='All'
+
+        # --- Background prewarm: current page first, then remaining index contexts ---
+        [PrewarmProbe]::Reset();[PrewarmProbe]::DelayMs=1
+        $type.GetField('prewarmRenderer',$flags).SetValue($browser,[PrewarmProbe]::Renderer())
+        $null=$filter.Invoke($browser,[object[]]@($null))
+        $type.GetField('active',$flags).SetValue($browser,$true)
+        $browser.RestartPrewarm()
+        Pump { (-not $browser.PrewarmRunning) -and $browser.PrewarmGenerated -eq 130 } 'background prewarm completed'
+        $order=[PrewarmProbe]::Snapshot()
+        $firstPage=[string[]]@(0..99 | ForEach-Object { 'pw-{0:d3}' -f $_ })
+        Assert 'Prewarm loads every current-page thumbnail before off-page thumbnails' ($order.Length -eq 130 -and (($order[0..99] -join ',') -eq ($firstPage -join ',')) -and $order[100] -eq 'pw-100' -and $order[129] -eq 'pw-129')
+        Assert 'Prewarm skips rejected contexts and reports its counters' ($browser.PrewarmTotal -eq 130 -and $browser.PrewarmExamined -eq 130 -and $browser.PrewarmGenerated -eq 130 -and $browser.PrewarmSkipped -eq 0 -and ($order -notcontains 'pw-bad'))
+        Assert 'Prewarm runs below normal priority' ([PrewarmProbe]::PrioritySeen -eq [Threading.ThreadPriority]::BelowNormal)
+        $listThumbs=$type.GetField('listThumbs',$flags).GetValue($browser)
+        Assert 'Prewarm adopts generated thumbnails into the visible thumbnail store' ($listThumbs.Get('pw-000') -ne $null -and $listThumbs.Get('pw-129') -ne $null)
+
+        # --- Suspend cancels a slow prewarm without waiting for all rows ---
+        $type.GetField('active',$flags).SetValue($browser,$false)
+        $browser.SetGridLayout($true)
+        [PrewarmProbe]::Reset();[PrewarmProbe]::DelayMs=12
+        $type.GetField('active',$flags).SetValue($browser,$true)
+        $browser.RestartPrewarm()
+        Pump { $browser.PrewarmRunning -and $browser.PrewarmExamined -ge 1 } 'slow prewarm started'
         $browser.Suspend()
-        Assert 'Suspended sections hold no workers' ($browser.ActiveWorkers -eq 0 -and !$browser.IsBusy)
+        Pump { -not $browser.PrewarmRunning } 'slow prewarm stopped'
+        Assert 'Suspend stops background prewarm promptly' ((-not $browser.PrewarmRunning) -and $browser.PrewarmGenerated -lt 130 -and $browser.ActiveWorkers -eq 0 -and (-not $browser.IsBusy))
+
+        # --- UI responsiveness measurement while low-priority prewarm spins on CPU ---
+        $index.Contexts.Clear()
+        for($i=0;$i -lt 60;$i++){
+            $context=[DqixModelContext]::new();$context.Id=('slow-{0:d2}' -f $i);$context.OriginalId=$context.Id;$context.Source="data/effect/slow-$i.nsbmd";$index.Contexts.Add($context)
+        }
+        $type.GetField('active',$flags).SetValue($browser,$false)
+        $browser.SetGridLayout($false)
+        $browser.UseSelectedTextureOnly($false)
+        $null=$filter.Invoke($browser,[object[]]@($null))
+        function MeasureUi([int]$Iterations){
+            $scroll=New-Object 'System.Collections.Generic.List[double]'
+            $select=New-Object 'System.Collections.Generic.List[double]'
+            $clock=[Diagnostics.Stopwatch]::new()
+            for($j=0;$j -lt $Iterations;$j++){
+                $clock.Restart();$choices.TopIndex=($j % 10);[Windows.Forms.Application]::DoEvents();$scroll.Add($clock.Elapsed.TotalMilliseconds)
+                $clock.Restart();$choices.SelectedIndex=($j % 5);[Windows.Forms.Application]::DoEvents();$select.Add($clock.Elapsed.TotalMilliseconds)
+            }
+            [pscustomobject]@{ScrollMax=($scroll|Measure-Object -Maximum).Maximum;SelectMax=($select|Measure-Object -Maximum).Maximum;ScrollMedian=($scroll|Sort-Object)[[int]($Iterations/2)];SelectMedian=($select|Sort-Object)[[int]($Iterations/2)]}
+        }
+        $baseline=MeasureUi 80
+        [PrewarmProbe]::Reset();[PrewarmProbe]::DelayMs=2
+        $type.GetField('prewarmRenderer',$flags).SetValue($browser,[PrewarmProbe]::Renderer())
+        $type.GetField('active',$flags).SetValue($browser,$true)
+        $browser.RestartPrewarm()
+        Pump { $browser.PrewarmRunning -and $browser.PrewarmExamined -ge 1 } 'responsive prewarm started'
+        $type.GetField('active',$flags).SetValue($browser,$false)
+        $during=MeasureUi 80
+        $generatedDuring=$browser.PrewarmGenerated
+        $browser.Suspend(); Pump { -not $browser.PrewarmRunning } 'responsive prewarm cleanup'
+        Write-Host ("Prewarm UI latency (80 scroll + 80 select, synthetic CPU-bound worker): idle scroll max {0:N1}ms median {1:N1}ms, select max {2:N1}ms median {3:N1}ms; prefetch scroll max {4:N1}ms median {5:N1}ms, select max {6:N1}ms median {7:N1}ms; background generated {8}/60" -f $baseline.ScrollMax,$baseline.ScrollMedian,$baseline.SelectMax,$baseline.SelectMedian,$during.ScrollMax,$during.ScrollMedian,$during.SelectMax,$during.SelectMedian,$generatedDuring)
+        Assert 'Background prewarm does not block the UI thread for scrolling or selection' ($generatedDuring -ge 1 -and $during.ScrollMax -lt 150 -and $during.SelectMax -lt 150 -and ($during.ScrollMax - $baseline.ScrollMax) -lt 100 -and ($during.SelectMax - $baseline.SelectMax) -lt 100)
+
+        $browser.Suspend()
+        Assert 'Suspended sections hold no workers' ($browser.ActiveWorkers -eq 0 -and !$browser.IsBusy -and (-not $browser.PrewarmRunning))
     }finally{if($browser -and !$browser.IsDisposed){$browser.Dispose()}}
     $helperSha=[Security.Cryptography.SHA256]::Create()
     try{foreach($name in $helpers){$after=[BitConverter]::ToString($helperSha.ComputeHash([IO.File]::ReadAllBytes(($(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $name) }))))).Replace('-','');Assert "Helper unchanged during tests: $name" ($after -ceq $hashes[$name])}}finally{$helperSha.Dispose()}

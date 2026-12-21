@@ -237,10 +237,68 @@ try {
     InvokePrivate $browser 'Present' @($result)|Out-Null
     Pump
     $partList=Field $browser 'partList'
-    Assert 'Mesh selection lists both parts' ($partList.Items.Count -eq 2 -and $browser.SelectedPartIndex -eq 0)
-    $selected0=[DqixViewportProbe]::Hash($surface.Image)
+    $rasterField=Field $browser 'raster'
+    Assert 'Mesh selection defaults to No selection and keeps Wireframe off' ($partList.Items.Count -eq 3 -and $partList.Items[0] -eq 'No selection' -and $partList.SelectedIndex -eq 0 -and $browser.SelectedPartIndex -eq -1 -and $rasterField.HighlightPart -eq -1 -and -not $browser.Wireframe)
+    $noPart=[DqixViewportProbe]::Hash($surface.Image)
+    $browser.SelectPart(0); Pump
+    Assert 'Selecting the first part adds its outline and report' ($partList.SelectedIndex -eq 1 -and $browser.SelectedPartIndex -eq 0 -and $browser.SelectedPartReport().Contains('Part 0') -and [DqixViewportProbe]::Hash($surface.Image) -ne $noPart)
+    $browser.SelectPart(-1); Pump
+    Assert 'Choosing No selection returns the frame without a part outline' ($partList.SelectedIndex -eq 0 -and $browser.SelectedPartIndex -eq -1 -and $rasterField.HighlightPart -eq -1 -and [DqixViewportProbe]::Hash($surface.Image) -eq $noPart)
     $browser.SelectPart(1); Pump
-    Assert 'Selecting the second part changes the highlight and report' ($browser.SelectedPartIndex -eq 1 -and $browser.SelectedPartReport().Contains('second') -and [DqixViewportProbe]::Hash($surface.Image) -ne $selected0)
+    Assert 'Selecting the second part changes the highlight and report' ($browser.SelectedPartIndex -eq 1 -and $browser.SelectedPartReport().Contains('second') -and [DqixViewportProbe]::Hash($surface.Image) -ne $noPart)
+    InvokePrivate $browser 'Present' @($result)|Out-Null; Pump
+    Assert 'Switching model resets part selection to No selection' ($browser.SelectedPartIndex -eq -1 -and $rasterField.HighlightPart -eq -1 -and $partList.SelectedIndex -eq 0 -and $partList.Items[0] -eq 'No selection')
+    $wireOff=[DqixViewportProbe]::Hash($surface.Image)
+    $browser.Wireframe=$true; Pump
+    Assert 'Wireframe lines appear only when the Wireframe option is on' ($browser.Wireframe -and [DqixViewportProbe]::Hash($surface.Image) -ne $wireOff)
+    $browser.Wireframe=$false; Pump
+
+    # Model filter groups use catalog/source categories, and the animations panel is opt-in.
+    $combo=$browser.Controls.Find('ModelGroupFilter',$true)[0]
+    Assert 'Filter by control lists every model group with All first' ($combo.Items.Count -eq [DqixModelCatalogGroups]::Names.Length -and [string]$combo.Items[0] -eq 'All' -and [string]$combo.Items[1] -eq 'Effects' -and [string]$combo.Items[2] -eq 'Characters')
+    $animBox=$browser.Controls.Find('ModelAnimationsPanel',$true)[0]
+    Assert 'Animations panel is hidden by default via an unchecked checkbox' ((-not $animBox.Checked) -and (-not $browser.ShowAnimationsPanel))
+    $script:animChanges=0
+    $animHandler=[Action]{ $script:animChanges++ }
+    $browser.add_AnimationsPanelChanged($animHandler)
+    $animBox.Checked=$true; Pump
+    Assert 'Animations checkbox shows the panel and raises its change event' ($browser.ShowAnimationsPanel -and $script:animChanges -eq 1)
+    $animBox.Checked=$false; Pump
+    Assert 'Animations checkbox hides the panel again' ((-not $browser.ShowAnimationsPanel) -and $script:animChanges -eq 2)
+    $browser.remove_AnimationsPanelChanged($animHandler)
+    InvokePrivate $browser 'ToggleAdvancedAnimation' @()|Out-Null; Pump
+    $advancedPanels=$browser.Controls.Find('AnimationAdvancedPanel',$true)
+    Assert 'Advanced animation controls expand when requested' ($advancedPanels.Length -eq 1 -and $advancedPanels[0].Visible)
+    InvokePrivate $browser 'ToggleAdvancedAnimation' @()|Out-Null; Pump
+    Assert 'Collapsed advanced animation controls do not reserve blank space' (@($browser.Controls.Find('AnimationAdvancedPanel',$true)).Count -eq 0)
+    foreach($pair in @(@('data/event_lv5/chr/boss.chr','Event'),@('data/bin/btarc.nsarc > sub/model.chr','Event'),@('data/enemy/e001.gp2 > body.nsbmd','Monsters'),@('data/tmap/map01/map.nsbmd','Maps / environments'),@('data/effect/ef01.nsbmd','Effects'),@('opened/loose.bin','Unclassified'))){
+        $ctx=[DqixModelContext]::new();$ctx.Source=$pair[0]
+        Assert "Catalog group for $($pair[0]) is $($pair[1])" ([DqixModelCatalogGroups]::GroupOf($ctx) -eq $pair[1])
+    }
+
+    # Compact preview controls: at Jay's logical 900x567 window the default controls fit without
+    # a vertical scrollbar, and every preview button stays fully visible and readable.
+    $form.ClientSize=[Drawing.Size]::new(900,567); Pump
+    $controls=$browser.Controls.Find('ModelControls',$true)[0]
+    $controls.AutoScrollPosition=[Drawing.Point]::new(0,0); Pump
+    $layoutPanel=$controls.Controls[0]
+    $filtersPanel=$browser.Controls.Find('ModelFilters',$true)[0]
+    $toolsPanel=$browser.Controls.Find('ModelTools',$true)[0]
+    Write-Host ("Layout measurement 900x567: controls client {0}x{1}, layout {2}x{3}, filters {4}, tools {5}, scrollvisible {6}" -f $controls.ClientSize.Width,$controls.ClientSize.Height,$layoutPanel.Width,$layoutPanel.Height,$filtersPanel.Height,$toolsPanel.Height,$controls.VerticalScroll.Visible)
+    Assert 'Preview controls fit without a vertical scrollbar at 900x567' (-not $controls.VerticalScroll.Visible)
+    $tools=$browser.Controls.Find('ModelTools',$true)[0]
+    $toolsReadable=$true
+    foreach($tool in $tools.Controls){
+        $inside=$controls.RectangleToClient($tools.RectangleToScreen($tool.Bounds))
+        if($inside.Left -lt 0 -or $inside.Top -lt 0 -or $inside.Right -gt $controls.ClientSize.Width -or $inside.Bottom -gt $controls.ClientSize.Height){$toolsReadable=$false}
+        if($tool -is [Windows.Forms.Button]){
+            $preferred=$tool.GetPreferredSize([Drawing.Size]::Empty)
+            if($tool.Height -lt $preferred.Height -or $tool.Width -lt $preferred.Width){$toolsReadable=$false}
+            $textSize=[Windows.Forms.TextRenderer]::MeasureText($tool.Text,$tool.Font)
+            if($tool.ClientSize.Height -lt $textSize.Height -or $tool.ClientSize.Width -lt $textSize.Width){$toolsReadable=$false}
+        }
+    }
+    Assert 'Every 3D preview button is inside the visible controls panel and readable' $toolsReadable
 
     # Scene-thumbnail cache path budget. The owner prepared-workspace layout produced a
     # 143-char cache root, a 229-char PNG and a 266-char old-style temporary name.

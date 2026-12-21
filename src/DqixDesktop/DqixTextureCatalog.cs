@@ -137,6 +137,17 @@ public static class DqixTextureCatalog
         return result;
     }
 
+    // The catalog's existing path rules, exposed for model filtering so a model without an
+    // admitted catalog row still uses the same source-folder categories instead of a new guess.
+    public static string CategoryHintFromSource(string source)
+    {
+        if (String.IsNullOrEmpty(source)) return "Unclassified";
+        string path = source.Replace('\\', '/');
+        for (int i = 0; i < CategoryPatterns.Length; i++)
+            if (CategoryPatterns[i].IsMatch(path)) return InferredCategories[i];
+        return "Unclassified";
+    }
+
     public static int[] OrderPrepared(DqixTextureRecord[] records)
     {
         string[] keys = new string[records.Length];
