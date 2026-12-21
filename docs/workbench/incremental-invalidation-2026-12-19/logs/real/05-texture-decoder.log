@@ -7,7 +7,7 @@ Reused completed stage: extraction (stage key 388ec81341f34608)
 Reused completed stage: fonts (stage key 12c679ae96e6d9b8)
 Stage symbols is stale: its stage key changed (725fa4c34a463e39 -> 1770b9aa2c686e1e); redoing it
 Preparing: symbols
-Transaction 03a2b33c4617 opened for stage symbols (direct)
+Transaction c0e87f758145 opened for stage symbols (direct)
 Building candidate-only symbol package from the unpacked ROM
 SYMBOL_LIBRARY_ROM: 53 entries, 53 candidate contexts, manifest F273203DDA68E6A2315254CADAC58FA2CF81057771A3048D90E06BDD689C247F
 Hashing completed stage: symbols
@@ -15,28 +15,28 @@ Completed stage: symbols (2.5s)
 Reused completed stage: textures (stage key 42625990739c23c0)
 Stage 2d is stale: its stage key changed (37538d886366624c -> db7e0dad5afca1e1); redoing it
 Preparing: 2d
-Transaction 0a17f0ba6050 opened for stage 2d (staged)
-DQIX 2D: inventorying 77359 inputs; output J:\dqix-invalidation-2026-12-20-fixed\scenarios\05-texture-decoder\inc\ws\a5bbe96f69256d97\b-251d452f2153\.2d.staging-da806fea798a4dfb95b664884ea6164d
+Transaction 19d5753e791e opened for stage 2d (staged)
+DQIX 2D: inventorying 77359 inputs; output J:\dqix-invalidation-2026-12-20-fixed\scenarios\05-texture-decoder\inc\ws\a5bbe96f69256d97\b-251d452f2153\.2d.staging-5b33591f89334fcfbf951bd267fa828c
 2d resource store: 14844 processed, 0 reused
 DQIX 2D: finished 79365 files, 11326 PNGs, 0 failed, 77765 unresolved (including 20220 upstream and 139 metadata skips); Complete=false
 Hashing completed stage: 2d
-Completed stage: 2d (556.7s)
+Completed stage: 2d (571.9s)
 Stage maps is stale: its stage key changed (7e2e08de90cf0c8d -> 0d5ee765ff0b0450); redoing it
 Preparing: maps
-Transaction 5b9e6ce8fd0b opened for stage maps (staged)
-DQIX maps: inventorying 268 minimap OBG sources; output J:\dqix-invalidation-2026-12-20-fixed\scenarios\05-texture-decoder\inc\ws\a5bbe96f69256d97\b-251d452f2153\.maps.staging-547b5284d9ba4475a268c92bba316b93
-DQIX maps: wrote 268 sources to J:\dqix-invalidation-2026-12-20-fixed\scenarios\05-texture-decoder\inc\ws\a5bbe96f69256d97\b-251d452f2153\.maps.staging-547b5284d9ba4475a268c92bba316b93
+Transaction 1c1f3a3228e1 opened for stage maps (staged)
+DQIX maps: inventorying 268 minimap OBG sources; output J:\dqix-invalidation-2026-12-20-fixed\scenarios\05-texture-decoder\inc\ws\a5bbe96f69256d97\b-251d452f2153\.maps.staging-efbdc59379524255939ac328a88889e5
+DQIX maps: wrote 268 sources to J:\dqix-invalidation-2026-12-20-fixed\scenarios\05-texture-decoder\inc\ws\a5bbe96f69256d97\b-251d452f2153\.maps.staging-efbdc59379524255939ac328a88889e5
 Hashing completed stage: maps
-Completed stage: maps (0.8s)
+Completed stage: maps (1.1s)
 Stage recovery is stale: its stage key changed (a9d403ccda2497c7 -> 73866e48c62ce481); redoing it
 Preparing: recovery
-Transaction 9e5ca553541f opened for stage recovery (direct)
+Transaction 0060fa8768c1 opened for stage recovery (direct)
 Wrapper recovery: examined 4658; recovered 0; unresolved 344
 Hashing completed stage: recovery
-Completed stage: recovery (8.8s)
+Completed stage: recovery (10.3s)
 Stage candidates is stale: its stage key changed (27ddc3a36a265ea8 -> b3a9688f6a5d18a8); redoing it
 Preparing: candidates
-Transaction d8451ae1a2d2 opened for stage candidates (staged)
+Transaction 589b9f2ced6e opened for stage candidates (staged)
 Inspected 100/3216 Nitro contexts; 158 candidates.
 Inspected 200/3216 Nitro contexts; 376 candidates.
 Inspected 300/3216 Nitro contexts; 597 candidates.
@@ -69,29 +69,67 @@ Inspected 3000/3216 Nitro contexts; 9248 candidates.
 Inspected 3100/3216 Nitro contexts; 9248 candidates.
 Inspected 3200/3216 Nitro contexts; 9248 candidates.
 Candidates resource store: 1997 processed, 0 reused
-DQIX candidates: 21171 rows, 12520 review, 21127 images; J:\dqix-invalidation-2026-12-20-fixed\scenarios\05-texture-decoder\inc\ws\a5bbe96f69256d97\b-251d452f2153\.candidates.staging-1d60f99b0d9f4165a485fd99a06f1b00
+DQIX candidates: 21171 rows, 12520 review, 21127 images; J:\dqix-invalidation-2026-12-20-fixed\scenarios\05-texture-decoder\inc\ws\a5bbe96f69256d97\b-251d452f2153\.candidates.staging-ad89e48166154635ab41ba291a3e78ea
 Hashing completed stage: candidates
-Completed stage: candidates (297.3s)
+Completed stage: candidates (312.6s)
 Stage context is stale: its stage key changed (bb75f6ec1412630c -> b961ae2d2a5f9695); redoing it
 Preparing: context
-Transaction edce18fc402a opened for stage context (staged)
-DQIX context: 21171 rows, 12520 review; J:\dqix-invalidation-2026-12-20-fixed\scenarios\05-texture-decoder\inc\ws\a5bbe96f69256d97\b-251d452f2153\.context.staging-1e3a61e9e6e843b0889a2e495dcfebf5
+Transaction 7d32ca20c4de opened for stage context (staged)
+DQIX context: 21171 rows, 12520 review; J:\dqix-invalidation-2026-12-20-fixed\scenarios\05-texture-decoder\inc\ws\a5bbe96f69256d97\b-251d452f2153\.context.staging-357a7f43ae8e499b8c5e6cee291061a2
 Hashing completed stage: context
-Completed stage: context (1.4s)
+Completed stage: context (1.5s)
 Stage metadata is stale: its stage key changed (0c39641612bf626f -> a0bf9175a3648166); redoing it
 Preparing: metadata
-Transaction bb52d2be9a63 opened for stage metadata (staged)
+Transaction 5b94582feaf0 opened for stage metadata (staged)
 Hashing completed stage: metadata
-Completed stage: metadata (14.9s)
+Completed stage: metadata (8.2s)
 Stage library is stale: its stage key changed (c773f20f878e833c -> 5d59f8f00a2a5ea9); redoing it
 Preparing: library
-Transaction 92a89f7384ab opened for stage library (staged)
+Transaction da505aa2a81d opened for stage library (staged)
 Library resource store: 0 processed, 21042 reused
-DQIX library: 16026 assets, 21042 occurrences, 18062 review rows; J:\dqix-invalidation-2026-12-20-fixed\scenarios\05-texture-decoder\inc\ws\a5bbe96f69256d97\b-251d452f2153\.library.staging-a4ce729e8c214bd282a78a865fff21a7
+DQIX library: 16026 assets, 21042 occurrences, 18062 review rows; J:\dqix-invalidation-2026-12-20-fixed\scenarios\05-texture-decoder\inc\ws\a5bbe96f69256d97\b-251d452f2153\.library.staging-eb212404e1fd4996b0d780714b824031
 Hashing completed stage: library
-Completed stage: library (379.5s)
-Stage checkpoint is stale: its stage key changed (64310eb3e7d70112 -> 56d90c6ad63cb05a); redoing it
+Completed stage: library (375.3s)
+Stage checkpoint is stale: its stage key changed (59963b81bf708284 -> 1b5380b141afef53); redoing it
 Preparing: checkpoint
-Transaction 6b88c8e66b05 opened for stage checkpoint (staged)
-
-Resource stages have different application fingerprints.
+Transaction d3dbe3c7ae8a opened for stage checkpoint (staged)
+Wrote checkpoint: J:\dqix-invalidation-2026-12-20-fixed\scenarios\05-texture-decoder\inc\ws\a5bbe96f69256d97\b-251d452f2153\.checkpoint.staging-3d8d3450fe5044c2996d231e98c0006e\viewer-checkpoint.json (assets=16026, occurrences=21042)
+Hashing completed stage: checkpoint
+Completed stage: checkpoint (29.3s)
+Stage inventory is stale: its stage key changed (42215b3add85901f -> 23e7609f8d1d6de6); redoing it
+Preparing: inventory
+Transaction c6979e8ffda7 opened for stage inventory (staged)
+Building universal inventory from the ROM
+Universal inventory: 104031 entries, 8191 parsed containers, schema 1, sha256 ab4dd40e4c4405748c48c24ccfacb5984f2221f1d8dbf71173bb7b161d85cce2
+Hashing completed stage: inventory
+Completed stage: inventory (48.2s)
+Area model manifest: Reused existing area manifest for 669 areas (661 supported, 8 blocked).
+Activated build b-251d452f2153 at J:\dqix-invalidation-2026-12-20-fixed\scenarios\05-texture-decoder\inc\ws\a5bbe96f69256d97\prepared-workspace.json
+Build: J:\dqix-invalidation-2026-12-20-fixed\scenarios\05-texture-decoder\inc\ws\a5bbe96f69256d97\b-251d452f2153
+Data fingerprint: f9a7b7e97db05fa8aab371cdb902090fe84974a42bf4d1e82940688d0d210c32
+Complete: True
+PERF|load.prep_rom|1594899
+  extraction: verified - Reused: stage key 388ec81341f34608 matched, 7521 file(s) hashed again.
+  fonts: verified - Reused: stage key 12c679ae96e6d9b8 matched, 540 file(s) hashed again.
+PERF|load.prep_stage.symbols|2541
+  symbols: executed (2.5 s) - 53 entries, 53 candidate contexts.
+  textures: verified - Reused: stage key 42625990739c23c0 matched, 77036 file(s) hashed again.
+PERF|load.prep_stage.2d|571892
+  2d: executed (571.9 s) - 79365 files, 11326 PNGs, 0 failed, 77765 unresolved.
+PERF|load.prep_stage.maps|1098
+  maps: executed (1.1 s) - 268 sources.
+PERF|load.prep_stage.recovery|10336
+  recovery: executed (10.3 s) - 0 recovered Nitro resources, 344 review items, 4658 wrapper sources examined.
+PERF|load.prep_stage.candidates|312612
+  candidates: executed (312.6 s) - 21171 rows, 12520 review, 21127 images across 3216 Nitro contexts.
+PERF|load.prep_stage.context|1516
+  context: executed (1.5 s) - 21171 rows, 12520 review, 0 carried failures.
+PERF|load.prep_stage.metadata|8177
+  metadata: executed (8.2 s) - 21171 rows, 21171 mapped read-only, 0 blocked.
+PERF|load.prep_stage.library|375282
+  library: executed (375.3 s) - 16026 assets, 21042 occurrences, 18062 review rows, 16026 verified copies.
+PERF|load.prep_stage.checkpoint|29263
+  checkpoint: executed (29.3 s) - 16026 assets, 21042 occurrences, 6 manifests.
+PERF|load.prep_stage.inventory|48183
+  inventory: executed (48.2 s) - 104031 entries, 8191 parsed containers.
+Run record: J:\dqix-invalidation-2026-12-20-fixed\scenarios\05-texture-decoder\inc\ws\a5bbe96f69256d97\b-251d452f2153\preparation-run.json

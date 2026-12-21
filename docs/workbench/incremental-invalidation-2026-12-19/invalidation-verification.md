@@ -406,3 +406,17 @@ New aligned baseline (fresh workspace; earlier `baseline/ws` preserved):
 - `checkpoint/viewer-checkpoint.json` SHA-256 `7e27461e70643aabc53246319b5f90ae39d283f93f862bb6aded211266c167d3`; `ResourcePackages.Fingerprint` `300fb3bffd40907fca5bc117fd8db6cdf839bb3b54824cc2d297680a1989541d`; fonts receipt pin `292DCCEA...`, symbols receipt pin `A0AD3666...`, extraction receipt pin `61B263C0...`. `Confirm-DqixResourcePackages` verified the new baseline binding.
 
 Scenarios 5, 7 and 6 were not rerun in this turn. The baseline rebuild finished at 04:21, about 48 minutes into the turn, which left less than the 90-minute minimum allowed for starting a scenario because the baseline time counts toward it. Rows 5, 6 and 7 stay `not run`; next turn starts scenario 5 in a fresh folder with this exe and `J:/dqix-invalidation-2026-12-20-fixed/baseline-3420903/ws`, then 7 and 6. True matrix remains rows 1, 2, 3, 4, 8, 9 and 10 `pass`; 5, 6 and 7 `not run`. Rows 2 and 4 are not invalidated and need no rerun.
+
+## Scenario 5 texture-decoder pass with the checkpoint binding fix (2026-12-21 continued)
+
+Scenario 5 ran in a fresh folder with the `3420903` exe (`fb1c75ab...`) and `-BaselineWorkspace J:/dqix-invalidation-2026-12-20-fixed/baseline-3420903/ws`. The failed `c573f54` attempt folder was preserved by renaming it to `J:/dqix-invalidation-2026-12-20-fixed/scenarios/05-texture-decoder-c573f54-attempt1-fail`; its failure log remains in git history before this commit.
+
+- Result: **pass**, `CleanBuildMatch=True`, notes `clean comparison equal`; no checkpoint binding failure.
+- Stage reuse: `extraction;fonts;textures` reused. Stages reran: `symbols;2d;maps;recovery;candidates;context;metadata;library;checkpoint;inventory`.
+- Resources: 16,841 processed, 28,523 reused, 16,841 invalidated, 0 added; all four stores equal to the clean comparator. Processed: 2d 14,844, candidates 1,997; textures and library reused.
+- Incremental preparation `TotalMilliseconds` 1,594,838 (1,594.8 s); clean comparator preparation `TotalMilliseconds` 2,244,073 (2,244.1 s). The incremental run was **649.2 s (10.8 min) faster**, 28.9% less preparation time, 1.41x speedup over the clean comparator.
+- Incremental and clean `checkpoint/viewer-checkpoint.json` SHA-256 both `262d489942fcb54ba35e746a726391c615703cb57ec856c3ba3ee0913399ce58`.
+- Evidence: `logs/real/05-texture-decoder.log`, `05-texture-decoder.log.clean.log`, `05-texture-decoder.json`, `driver-05-console-3420903.log`; scenario folder `J:/dqix-invalidation-2026-12-20-fixed/scenarios/05-texture-decoder` kept.
+- Row 5 is recorded `pass` in `resource-invalidation-matrix.csv`. True matrix is now rows 1, 2, 3, 4, 5, 8, 9 and 10 `pass`; rows 6 and 7 `not run`.
+
+Scenarios 7 and 6 were not started this turn. Scenario 5 finished at 05:45, about 82 minutes into the turn, which left less than the 90-minute minimum needed to start another scenario. Next turns run scenario 7 in a fresh folder with the same exe and baseline, then scenario 6.
