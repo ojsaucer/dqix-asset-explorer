@@ -1,5 +1,7 @@
 # Incremental invalidation and determinism verification (2026-12-19)
 
+> **Final status (2026-12-21):** all 10 matrix rows pass with `CleanBuildMatch=True`; the branch is merged into `release/v1.0-integration` at `092541206808b2bae489f68944558ce581dc1503`, and the 145-suite ROM-free gate passed there. The earlier dated sections below are kept as history; the final merge and gate record is at the end of this document.
+
 Canonical head: `fe7589d` on `release/v1.0-integration`. Work branch: `work/incremental-invalidation`.
 Deliverables in this folder:
 
@@ -484,3 +486,37 @@ git switch release/v1.0-integration && git merge --ff-only work/incremental-inva
 ```
 
 - After the merge, run `git push gitlab-dqix release/v1.0-integration` (and `git push origin release/v1.0-integration` if that remote holds the release branch). No merge or push to the release branch was done here.
+
+## Merge and ROM-free gate result (2026-12-21)
+
+### Merge
+
+- `work/incremental-invalidation` (`092541206808b2bae489f68944558ce581dc1503`) was merged into `release/v1.0-integration` with `git merge --ff-only` from base `6033c832292861d44fe50fbaaf189dcdbc7dd2b4`. The release branch had no commits outside the branch, so this is a fast-forward with **no merge commit and no squash**. The merge added 26 commits and changed 89 files.
+- Both remotes were pushed before the gate: `gitlab-dqix` and `origin` `release/v1.0-integration` both moved from `6033c83` to `0925412`. GitLab is the main remote; GitHub is the mirror.
+- The merge-tree check (`git merge-tree --write-tree release/v1.0-integration work/incremental-invalidation`) exited 0 with no conflicts.
+
+### Registry and gate
+
+- The new harness driver `tests/workbench/Invoke-DqixIncrementalInvalidation.ps1` is already registered once in `tests/registry.json` under `Drivers` with classification `fresh-rom`; it is not a gate suite and no new `Test-Dqix*.ps1` script was added. Gate count stays **145**; `Test-DqixPublicReadiness.ps1` and `ci/Run-DqixPipeline.ps1` already pin 145.
+- Gate run on merged head `092541206808b2bae489f68944558ce581dc1503` (tree `72af76ff01ea0fe4beaba6cd06594b970aa95fb4`), in the `incremental-invalidation` worktree whose tree is identical to the release head, using its existing Release build (`3420903` code tree, exe SHA-256 `fb1c75ab5656250fe99d981dc03016d67b744eea4fda52c73279dc6f927d8e51`). No exe was built in this job.
+- Command: `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixPublicReadiness.ps1`.
+- Result: **PASS**, exit 0: `PASS: all 145 ROM-free readiness suites with 14 skip report(s). Local-ROM clean-room validation remains a separate mandatory binary release gate.`
+  - Suites: **145 total: 136 ran, 9 skipped, 0 failed**.
+  - Duration: **304,711 ms** (304.7 s; wall 15:23:57Z to 15:29:02Z on 2026-12-21).
+  - Skips: the same 9 suites that need ROM-built or private fixtures absent from this checkout (`Test-DqixPreviewBackground.ps1`, `Test-DqixOptionalFonts.ps1`, `Test-DqixFontSealedExport.ps1`, `Test-DqixGpcVerifier.ps1`, `Test-DqixOverlayEvidence.ps1`, `Test-DqixPlayerPreviewRealSample.ps1`, `Test-DqixPlayerPreviewWorkspaceInventory.ps1`, `Test-DqixTextureCoverage.ps1`, `Test-DqixTextureEvidence.ps1`). Skips are not passes.
+  - Registry suite: `PASS: 3175 test registry checks (278 scripts, 14 drivers, 145 gate suites, 5 unverified).`
+  - Log: `C:\Users\johnn\Desktop\v1-acceptance\gate-incremental-0925412-2026-12-21\gate-romfree.log`.
+- Changed gate suites ran and passed: `Test-DqixPreparationIncremental.ps1` (15,209 ms), `Test-DqixResourceIncremental.ps1` (10,355 ms), `Test-DqixResourcePackages.ps1` (8,245 ms) and `Test-DqixTestRegistry.ps1` (3,681 ms), plus `Test-DqixReproducibility.ps1` (3,685 ms).
+- `Test-DqixCheckpointStage.ps1` is classified `real-checkpoint` (`Gate: false`), so the 145-suite ROM-free gate does not run it. It was run separately on the same merged head and existing build: exit 0, **29 assertions passed**, parity block skipped because that worktree has no prepared build under `DQIX_DATA` (log `C:\Users\johnn\Desktop\v1-acceptance\gate-incremental-0925412-2026-12-21\checkpoint-stage.log`).
+
+### Comparison and check review
+
+- The checkpoint pin masks only timing fields, `PreparationVersion`, `Fingerprint` and `ApplicationFingerprint`. Stage identity (`StageKey`), upstream keys, declared dependency hashes and output file paths/sizes/SHA-256 values stay covered. Legacy pin forms stay readable without accepting a changed stage key or changed output.
+- `Confirm-DqixResourcePackages` still checks both resource stage keys against the extraction stage key, every output file hash through `Verify`, every manifest and source hash, and the canonical output-derived binding fingerprint. The old fingerprint-label fallback requires both resource receipts to name that same label. Tests in `Test-DqixResourcePackages.ps1` and `Test-DqixCheckpointStage.ps1` cover changed output with a stale receipt (refused), changed extraction stage key (refused), missing resource stage receipt (refused), and timestamp/version/global-label-only changes (accepted with identical checkpoint bytes).
+- `PruneUnreferencedObjects` runs only after the manifest atomic commit succeeds and while the store lock is held. It scans only `<store>\objects`, touches only files whose names are exactly 64 lowercase hex characters, and deletes only files not referenced by any artifact SHA-256 in the new manifest. Tests in `Test-DqixResourceIncremental.ps1` cover a shared object kept while another record still references it, cleanup after a successful commit, and no deletion when a run does not commit or is interrupted.
+- The support-log comparison helper in the harness removes only a whole line that matches the anchored resource-store statistics shape and keeps every other byte. Fixture checks cover all four stage statistics lines, reject trailing text and non-statistics lines, and require any non-statistics line change to compare different.
+- Exe provenance in the matrix evidence: rows 5, 6 and 7 ran with `3420903` against `J:/dqix-invalidation-2026-12-20-fixed/baseline-3420903/ws`; rows 2, 3, 4 and 8 ran with `273cf23`; rows 1, 9 and 10 ran with `6033c83`. All 10 rows are `pass` with `CleanBuildMatch=True` as recorded above.
+
+### CI
+
+- GitLab CI pipeline status could not be checked from this machine: the GitLab project is private and no API token or `glab` client is available here. The push to `gitlab-dqix` succeeded; the local 145-suite gate result above is the gate result recorded for this merge.
