@@ -947,8 +947,8 @@ function Get-ModelTarget([string]$BaselineBuild) {
     throw 'No resolvable .nsbmd model source row found in TEXTURE_EXPORT/files.csv.'
 }
 function Get-NarcMemberOffset([byte[]]$Bytes) {
-    if ($Bytes.Length -lt 0x20) { return -1 }
-    if ([Text.Encoding]::ASCII.GetString($Bytes, 0, 4) -cne 'NARC') { return -1 }
+    if ($Bytes.Length -lt 0x20) { return $null }
+    if ([Text.Encoding]::ASCII.GetString($Bytes, 0, 4) -cne 'NARC') { return $null }
     $gmif = -1; $btaf = -1
     $offset = 0x10
     while ($offset + 12 -le $Bytes.Length) {
@@ -959,15 +959,15 @@ function Get-NarcMemberOffset([byte[]]$Bytes) {
         elseif ($magic -ceq 'GMIF') { $gmif = $offset; break }
         $offset += $size
     }
-    if ($btaf -lt 0 -or $gmif -lt 0) { return -1 }
+    if ($btaf -lt 0 -or $gmif -lt 0) { return $null }
     $count = [int][BitConverter]::ToUInt16($Bytes, $btaf + 8)
-    if ($count -le 0) { return -1 }
+    if ($count -le 0) { return $null }
     $last = $count - 1
     $start = [BitConverter]::ToUInt32($Bytes, $btaf + 12 + 8 * $last)
     $end = [BitConverter]::ToUInt32($Bytes, $btaf + 16 + 8 * $last)
-    if ($end -le $start) { return -1 }
+    if ($end -le $start) { return $null }
     $memberOffset = $gmif + 8 + [int]($end - 1)
-    if ($memberOffset -lt 0 -or $memberOffset -ge $Bytes.Length) { return -1 }
+    if ($memberOffset -lt 0 -or $memberOffset -ge $Bytes.Length) { return $null }
     return [pscustomobject]@{ Offset = $memberOffset; Member = $last; Start = $start; End = $end }
 }
 function Get-ArchiveTarget([string]$BaselineBuild) {
@@ -977,7 +977,7 @@ function Get-ArchiveTarget([string]$BaselineBuild) {
         if (-not $file -or -not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
         $bytes = [IO.File]::ReadAllBytes($file)
         $member = Get-NarcMemberOffset $bytes
-        if ($null -eq $member) { continue }
+        if ($null -eq $member -or $member -isnot [pscustomobject]) { continue }
         $relative = $file.Substring([IO.Path]::GetFullPath($BaselineBuild).TrimEnd('\').Length).TrimStart('\')
         return [pscustomobject]@{ Relative = $relative; Offset = $member.Offset; Member = $member.Member; Identity = [string]$record.Identity; Kind = 'NARC member byte' }
     }
