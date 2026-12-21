@@ -420,3 +420,17 @@ Scenario 5 ran in a fresh folder with the `3420903` exe (`fb1c75ab...`) and `-Ba
 - Row 5 is recorded `pass` in `resource-invalidation-matrix.csv`. True matrix is now rows 1, 2, 3, 4, 5, 8, 9 and 10 `pass`; rows 6 and 7 `not run`.
 
 Scenarios 7 and 6 were not started this turn. Scenario 5 finished at 05:45, about 82 minutes into the turn, which left less than the 90-minute minimum needed to start another scenario. Next turns run scenario 7 in a fresh folder with the same exe and baseline, then scenario 6.
+
+## Scenario 7 metadata-decoder pass with the checkpoint binding fix (2026-12-21 continued)
+
+Scenario 7 ran in a fresh folder with the `3420903` exe (`fb1c75ab...`) and `-BaselineWorkspace J:/dqix-invalidation-2026-12-20-fixed/baseline-3420903/ws`. The earlier failed `273cf23` attempt folder was preserved by renaming it to `J:/dqix-invalidation-2026-12-20-fixed/scenarios/07-metadata-decoder-273cf23-attempt1-fail`; its failure logs remain in git history before this commit.
+
+- Result: **pass**, `CleanBuildMatch=True`, notes `clean comparison equal`.
+- Stages reran: `metadata;library;checkpoint`. Stages reused: `extraction;fonts;symbols;textures;2d;maps;recovery;candidates;context;inventory`.
+- Resources: 0 processed, 45,364 reused, 0 invalidated, 0 added; 0 processed in library, 21,042 reused. All outputs equal to the clean comparator.
+- Incremental preparation `TotalMilliseconds` 690,520 (690.5 s); clean comparator preparation `TotalMilliseconds` 2,328,744 (2,328.7 s). The incremental run was **1,638.2 s (27.3 min) faster**, 70.3% less preparation time, 3.37x speedup over the clean comparator.
+- Incremental and clean `checkpoint/viewer-checkpoint.json` SHA-256 both `7e27461e70643aabc53246319b5f90ae39d283f93f862bb6aded211266c167d3`, equal to the baseline checkpoint.
+- Evidence: `logs/real/07-metadata-decoder.log`, `07-metadata-decoder.log.clean.log`, `07-metadata-decoder.json`, `driver-07-console-3420903.log`; scenario folder `J:/dqix-invalidation-2026-12-20-fixed/scenarios/07-metadata-decoder` kept.
+- Row 7 is recorded `pass` in `resource-invalidation-matrix.csv`. True matrix is now rows 1, 2, 3, 4, 5, 7, 8, 9 and 10 `pass`; row 6 `not run`.
+
+Scenario 6 was not started this turn. Scenario 7 finished at 06:56, about 69 minutes into the turn, which left less than the 90-minute minimum needed to start another scenario. The next turn runs scenario 6 in a fresh folder with the same exe and baseline; the full 10-row matrix and merge-readiness note follow after row 6 is recorded.

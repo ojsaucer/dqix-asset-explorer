@@ -4,7 +4,7 @@ Workspace: J:\dqix-invalidation-2026-12-20-fixed\scenarios\07-metadata-decoder\c
 Reading preparation identity
 Build folder: b-251d452f2153
 Preparing: extraction
-Transaction a98baaafea84 opened for stage extraction (direct)
+Transaction 5e6a4171a8cc opened for stage extraction (direct)
 Extracted 0 / 7516 files...
 Extracted 500 / 7516 files...
 Extracted 1000 / 7516 files...
@@ -24,23 +24,23 @@ Extracted 7500 / 7516 files...
 WalkFnt found 7481 named files; FAT has 7516 files.
 Extracted 7516 files.
 Hashing completed stage: extraction
-Completed stage: extraction (25.6s)
+Completed stage: extraction (18.9s)
 Preparing: fonts
-Transaction 7440710617d1 opened for stage fonts (direct)
+Transaction 55a92e681a4f opened for stage fonts (direct)
 Extracting font masks from ROM
 Writing FONT_MASK_LIBRARY: 539 entries
 Verifying every font mask against its package entry
 FONT_MASK_LIBRARY: entries 539 (PNG 537, metadata 2), spacing 127, manifest 401c1f5d609001236afd7f89f98b7b6b82327f53f39f6f6b5a8b7d728740c982
 Hashing completed stage: fonts
-Completed stage: fonts (11.0s)
+Completed stage: fonts (6.3s)
 Preparing: symbols
-Transaction 158bdeccccd2 opened for stage symbols (direct)
+Transaction 877f1ceca065 opened for stage symbols (direct)
 Building candidate-only symbol package from the unpacked ROM
 SYMBOL_LIBRARY_ROM: 53 entries, 53 candidate contexts, manifest F273203DDA68E6A2315254CADAC58FA2CF81057771A3048D90E06BDD689C247F
 Hashing completed stage: symbols
-Completed stage: symbols (3.7s)
+Completed stage: symbols (2.1s)
 Preparing: textures
-Transaction a392ce08061d opened for stage textures (direct)
+Transaction 4e14c4368fad opened for stage textures (direct)
 Inspecting 7481 source files. Originals will not be changed.
 Inspected 500 files; 7091 queued; 0 Nitro groups.
 Inspected 1000 files; 6591 queued; 0 Nitro groups.
@@ -199,27 +199,27 @@ Inspected 77000 files; 359 queued; 3853 Nitro groups.
 TEXTURE_EXPORT: 77359 inspected, 7152 archives extracted, 570 duplicate archives, 37331 unresolved, 0 failed, 3891 Nitro groups held for the texture stages
 Textures resource store: 7481 processed, 0 reused
 Hashing completed stage: textures
-Completed stage: textures (1354.0s)
+Completed stage: textures (1100.8s)
 Preparing: 2d
-Transaction 357a97126fbb opened for stage 2d (staged)
-DQIX 2D: inventorying 77359 inputs; output J:\dqix-invalidation-2026-12-20-fixed\scenarios\07-metadata-decoder\clean\ws\a5bbe96f69256d97\b-251d452f2153\.2d.staging-ad134d7d77ca45c4a18b7fc54b1524f1
+Transaction aaf6ca779214 opened for stage 2d (staged)
+DQIX 2D: inventorying 77359 inputs; output J:\dqix-invalidation-2026-12-20-fixed\scenarios\07-metadata-decoder\clean\ws\a5bbe96f69256d97\b-251d452f2153\.2d.staging-1a2cda4c1cb642ee9a56225633cb3b56
 2d resource store: 14844 processed, 0 reused
 DQIX 2D: finished 79365 files, 11326 PNGs, 0 failed, 77765 unresolved (including 20220 upstream and 139 metadata skips); Complete=false
 Hashing completed stage: 2d
-Completed stage: 2d (397.5s)
+Completed stage: 2d (410.0s)
 Preparing: maps
-Transaction 1151b6f8492f opened for stage maps (staged)
-DQIX maps: inventorying 268 minimap OBG sources; output J:\dqix-invalidation-2026-12-20-fixed\scenarios\07-metadata-decoder\clean\ws\a5bbe96f69256d97\b-251d452f2153\.maps.staging-27b24d6b0e7e4ea7923320516d411015
-DQIX maps: wrote 268 sources to J:\dqix-invalidation-2026-12-20-fixed\scenarios\07-metadata-decoder\clean\ws\a5bbe96f69256d97\b-251d452f2153\.maps.staging-27b24d6b0e7e4ea7923320516d411015
+Transaction 03dce887e300 opened for stage maps (staged)
+DQIX maps: inventorying 268 minimap OBG sources; output J:\dqix-invalidation-2026-12-20-fixed\scenarios\07-metadata-decoder\clean\ws\a5bbe96f69256d97\b-251d452f2153\.maps.staging-091f7613dcc542c6b2c7f62a091c74d8
+DQIX maps: wrote 268 sources to J:\dqix-invalidation-2026-12-20-fixed\scenarios\07-metadata-decoder\clean\ws\a5bbe96f69256d97\b-251d452f2153\.maps.staging-091f7613dcc542c6b2c7f62a091c74d8
 Hashing completed stage: maps
-Completed stage: maps (1.2s)
+Completed stage: maps (1.1s)
 Preparing: recovery
-Transaction ef1b62c76078 opened for stage recovery (direct)
+Transaction 5a288c2440bb opened for stage recovery (direct)
 Wrapper recovery: examined 4658; recovered 0; unresolved 344
 Hashing completed stage: recovery
-Completed stage: recovery (8.3s)
+Completed stage: recovery (10.9s)
 Preparing: candidates
-Transaction dd55e8da0782 opened for stage candidates (staged)
+Transaction 60fdf6b66894 opened for stage candidates (staged)
 Inspected 100/3216 Nitro contexts; 158 candidates.
 Inspected 200/3216 Nitro contexts; 376 candidates.
 Inspected 300/3216 Nitro contexts; 597 candidates.
@@ -252,66 +252,66 @@ Inspected 3000/3216 Nitro contexts; 9248 candidates.
 Inspected 3100/3216 Nitro contexts; 9248 candidates.
 Inspected 3200/3216 Nitro contexts; 9248 candidates.
 Candidates resource store: 1997 processed, 0 reused
-DQIX candidates: 21171 rows, 12520 review, 21127 images; J:\dqix-invalidation-2026-12-20-fixed\scenarios\07-metadata-decoder\clean\ws\a5bbe96f69256d97\b-251d452f2153\.candidates.staging-9be069287d3944459c2c9c80fccc7e28
+DQIX candidates: 21171 rows, 12520 review, 21127 images; J:\dqix-invalidation-2026-12-20-fixed\scenarios\07-metadata-decoder\clean\ws\a5bbe96f69256d97\b-251d452f2153\.candidates.staging-871742c6c5fa4f67a1c4033b0ca4103f
 Hashing completed stage: candidates
-Completed stage: candidates (252.0s)
+Completed stage: candidates (234.6s)
 Preparing: context
-Transaction 052ea9dbf5a7 opened for stage context (staged)
-DQIX context: 21171 rows, 12520 review; J:\dqix-invalidation-2026-12-20-fixed\scenarios\07-metadata-decoder\clean\ws\a5bbe96f69256d97\b-251d452f2153\.context.staging-afb615805b18421ea382a67f7ceb6a12
+Transaction f01ef1add4cb opened for stage context (staged)
+DQIX context: 21171 rows, 12520 review; J:\dqix-invalidation-2026-12-20-fixed\scenarios\07-metadata-decoder\clean\ws\a5bbe96f69256d97\b-251d452f2153\.context.staging-9cc30dae7ad542138867781ed181ad91
 Hashing completed stage: context
-Completed stage: context (1.4s)
+Completed stage: context (1.3s)
 Preparing: metadata
-Transaction b018d5cd5c32 opened for stage metadata (staged)
+Transaction 1450f6c3991f opened for stage metadata (staged)
 Hashing completed stage: metadata
-Completed stage: metadata (7.9s)
+Completed stage: metadata (7.7s)
 Preparing: library
-Transaction 1cbea82e9f96 opened for stage library (staged)
+Transaction ee7adc2ba4d2 opened for stage library (staged)
 Library resource store: 21042 processed, 0 reused
-DQIX library: 16026 assets, 21042 occurrences, 18062 review rows; J:\dqix-invalidation-2026-12-20-fixed\scenarios\07-metadata-decoder\clean\ws\a5bbe96f69256d97\b-251d452f2153\.library.staging-a9c2c48125e34b44bc17bfb5c82718d8
+DQIX library: 16026 assets, 21042 occurrences, 18062 review rows; J:\dqix-invalidation-2026-12-20-fixed\scenarios\07-metadata-decoder\clean\ws\a5bbe96f69256d97\b-251d452f2153\.library.staging-3ff4a3899ed84a1495fe0e424784e253
 Hashing completed stage: library
-Completed stage: library (480.4s)
+Completed stage: library (472.8s)
 Preparing: checkpoint
-Transaction 87f46dccb494 opened for stage checkpoint (staged)
-Wrote checkpoint: J:\dqix-invalidation-2026-12-20-fixed\scenarios\07-metadata-decoder\clean\ws\a5bbe96f69256d97\b-251d452f2153\.checkpoint.staging-31baee87a16944ada7b0acee95e32a8b\viewer-checkpoint.json (assets=16026, occurrences=21042)
+Transaction 2c0c71680ec6 opened for stage checkpoint (staged)
+Wrote checkpoint: J:\dqix-invalidation-2026-12-20-fixed\scenarios\07-metadata-decoder\clean\ws\a5bbe96f69256d97\b-251d452f2153\.checkpoint.staging-cc324edf484c438f806ecda5204ff4ba\viewer-checkpoint.json (assets=16026, occurrences=21042)
 Hashing completed stage: checkpoint
-Completed stage: checkpoint (29.6s)
+Completed stage: checkpoint (29.0s)
 Preparing: inventory
-Transaction e2e88e6f2e61 opened for stage inventory (staged)
+Transaction 1c81c17149b4 opened for stage inventory (staged)
 Building universal inventory from the ROM
 Universal inventory: 104031 entries, 8191 parsed containers, schema 1, sha256 ab4dd40e4c4405748c48c24ccfacb5984f2221f1d8dbf71173bb7b161d85cce2
 Hashing completed stage: inventory
-Completed stage: inventory (14.8s)
+Completed stage: inventory (17.3s)
 Building area model manifest for 669 map archives from J:\dqix-invalidation-2026-12-20-fixed\scenarios\07-metadata-decoder\clean\ws\a5bbe96f69256d97\b-251d452f2153\UNPACKED\data\data\map
-Area model manifest: Built area manifest for 669 areas (661 supported, 8 blocked) in 11.7s.
+Area model manifest: Built area manifest for 669 areas (661 supported, 8 blocked) in 10.8s.
 Activated build b-251d452f2153 at J:\dqix-invalidation-2026-12-20-fixed\scenarios\07-metadata-decoder\clean\ws\a5bbe96f69256d97\prepared-workspace.json
 Build: J:\dqix-invalidation-2026-12-20-fixed\scenarios\07-metadata-decoder\clean\ws\a5bbe96f69256d97\b-251d452f2153
-Data fingerprint: d733ba3ebce4cff6389210ca6aa61a9fc80fb0e872945f3eb3ef9414cde8878a
+Data fingerprint: 1d08585065effed41ceb1027ee7f9a4bfad13d6078deed5aebced5a53c8d9a82
 Complete: True
-PERF|load.prep_rom|2606122
-PERF|load.prep_stage.extraction|25648
-  extraction: executed (25.6 s) - 7516 files written.
-PERF|load.prep_stage.fonts|10967
-  fonts: executed (11.0 s) - 539 entries, 537 PNG masks.
-PERF|load.prep_stage.symbols|3657
-  symbols: executed (3.7 s) - 53 entries, 53 candidate contexts.
-PERF|load.prep_stage.textures|1354040
-  textures: executed (1354.0 s) - 77359 files inspected, 7152 archives extracted, 37331 unresolved.
-PERF|load.prep_stage.2d|397541
-  2d: executed (397.5 s) - 79365 files, 11326 PNGs, 0 failed, 77765 unresolved.
-PERF|load.prep_stage.maps|1232
-  maps: executed (1.2 s) - 268 sources.
-PERF|load.prep_stage.recovery|8303
-  recovery: executed (8.3 s) - 0 recovered Nitro resources, 344 review items, 4658 wrapper sources examined.
-PERF|load.prep_stage.candidates|252038
-  candidates: executed (252.0 s) - 21171 rows, 12520 review, 21127 images across 3216 Nitro contexts.
-PERF|load.prep_stage.context|1391
-  context: executed (1.4 s) - 21171 rows, 12520 review, 0 carried failures.
-PERF|load.prep_stage.metadata|7932
-  metadata: executed (7.9 s) - 21171 rows, 21171 mapped read-only, 0 blocked.
-PERF|load.prep_stage.library|480389
-  library: executed (480.4 s) - 16026 assets, 21042 occurrences, 18062 review rows, 16026 verified copies.
-PERF|load.prep_stage.checkpoint|29598
-  checkpoint: executed (29.6 s) - 16026 assets, 21042 occurrences, 6 manifests.
-PERF|load.prep_stage.inventory|14802
-  inventory: executed (14.8 s) - 104031 entries, 8191 parsed containers.
+PERF|load.prep_rom|2328788
+PERF|load.prep_stage.extraction|18936
+  extraction: executed (18.9 s) - 7516 files written.
+PERF|load.prep_stage.fonts|6256
+  fonts: executed (6.3 s) - 539 entries, 537 PNG masks.
+PERF|load.prep_stage.symbols|2066
+  symbols: executed (2.1 s) - 53 entries, 53 candidate contexts.
+PERF|load.prep_stage.textures|1100846
+  textures: executed (1100.8 s) - 77359 files inspected, 7152 archives extracted, 37331 unresolved.
+PERF|load.prep_stage.2d|410046
+  2d: executed (410.0 s) - 79365 files, 11326 PNGs, 0 failed, 77765 unresolved.
+PERF|load.prep_stage.maps|1057
+  maps: executed (1.1 s) - 268 sources.
+PERF|load.prep_stage.recovery|10860
+  recovery: executed (10.9 s) - 0 recovered Nitro resources, 344 review items, 4658 wrapper sources examined.
+PERF|load.prep_stage.candidates|234649
+  candidates: executed (234.6 s) - 21171 rows, 12520 review, 21127 images across 3216 Nitro contexts.
+PERF|load.prep_stage.context|1312
+  context: executed (1.3 s) - 21171 rows, 12520 review, 0 carried failures.
+PERF|load.prep_stage.metadata|7703
+  metadata: executed (7.7 s) - 21171 rows, 21171 mapped read-only, 0 blocked.
+PERF|load.prep_stage.library|472807
+  library: executed (472.8 s) - 16026 assets, 21042 occurrences, 18062 review rows, 16026 verified copies.
+PERF|load.prep_stage.checkpoint|28972
+  checkpoint: executed (29.0 s) - 16026 assets, 21042 occurrences, 6 manifests.
+PERF|load.prep_stage.inventory|17256
+  inventory: executed (17.3 s) - 104031 entries, 8191 parsed containers.
 Run record: J:\dqix-invalidation-2026-12-20-fixed\scenarios\07-metadata-decoder\clean\ws\a5bbe96f69256d97\b-251d452f2153\preparation-run.json

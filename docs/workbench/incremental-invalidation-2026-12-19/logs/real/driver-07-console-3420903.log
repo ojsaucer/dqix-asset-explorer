@@ -1,0 +1,3 @@
+--- scenario 7 metadata-decoder: Metadata decoder change
+scenario 7 metadata-decoder: pass; processed 0, reused 45364, invalidated 0, added 0, elapsed 691.3 s, clean-match True
+DRIVER_EXIT=0 END Mon Dec 21 06:56:02 MST 2026
