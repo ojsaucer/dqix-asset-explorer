@@ -434,3 +434,53 @@ Scenario 7 ran in a fresh folder with the `3420903` exe (`fb1c75ab...`) and `-Ba
 - Row 7 is recorded `pass` in `resource-invalidation-matrix.csv`. True matrix is now rows 1, 2, 3, 4, 5, 7, 8, 9 and 10 `pass`; row 6 `not run`.
 
 Scenario 6 was not started this turn. Scenario 7 finished at 06:56, about 69 minutes into the turn, which left less than the 90-minute minimum needed to start another scenario. The next turn runs scenario 6 in a fresh folder with the same exe and baseline; the full 10-row matrix and merge-readiness note follow after row 6 is recorded.
+
+## Scenario 6 model-decoder pass with the checkpoint binding fix (2026-12-21 continued)
+
+Scenario 6 ran in a fresh folder with the `3420903` exe (`fb1c75ab...`) and `-BaselineWorkspace J:/dqix-invalidation-2026-12-20-fixed/baseline-3420903/ws`. The earlier failed `273cf23` attempt folder was preserved by renaming it to `J:/dqix-invalidation-2026-12-20-fixed/scenarios/06-model-decoder-273cf23-attempt1-fail`; its failure logs remain in git history before this commit.
+
+- Result: **pass**, `CleanBuildMatch=True`, notes `clean comparison equal`.
+- Stages reran: `candidates;context;metadata;library;checkpoint`. Stages reused: `extraction;fonts;symbols;textures;2d;maps;recovery;inventory`.
+- Resources: 1,997 processed, 43,367 reused, 1,997 invalidated, 0 added. Candidates 1,997 processed; library 0 processed, 21,042 reused. All outputs equal to the clean comparator.
+- Incremental preparation `TotalMilliseconds` 1,039,187 (1,039.2 s); clean comparator preparation `TotalMilliseconds` 2,410,848 (2,410.8 s). The incremental run was **1,371.7 s (22.9 min) faster**, 56.9% less preparation time, 2.32x speedup over the clean comparator.
+- Incremental and clean `checkpoint/viewer-checkpoint.json` SHA-256 both `7e27461e70643aabc53246319b5f90ae39d283f93f862bb6aded211266c167d3`, equal to the baseline checkpoint.
+- Evidence: `logs/real/06-model-decoder.log`, `06-model-decoder.log.clean.log`, `06-model-decoder.json`, `driver-06-console-3420903.log`; scenario folder `J:/dqix-invalidation-2026-12-20-fixed/scenarios/06-model-decoder` kept.
+- Row 6 is recorded `pass` in `resource-invalidation-matrix.csv`. All 10 rows are now `pass` with `CleanBuildMatch=True` and `not run` is absent.
+
+## Full 10-row invalidation matrix
+
+Times are preparation run totals in seconds. For rows 5, 6 and 7 both columns are `preparation-run.json` `TotalMilliseconds`; their recorded driver invocation `ElapsedSeconds` in the CSV are 1595.5, 1040 and 691.3 s. Clean comparator types differ by scenario definition: rows 1 and 10 compare with the full clean baseline; rows 2, 3, 4, 8 and 9 compare with a fresh seeded stage-only clean build; rows 5, 6 and 7 compare with a fresh full `-Prepare` clean build using the same edited source.
+
+| # | Scenario | Exe | Incremental s | Clean s | Difference s | CleanBuildMatch | Result |
+|---|---|---|---:|---:|---:|---|---|
+| 1 | `no-change` | `6033c83` | 447.3 | 2,805.1 | 2,357.8 | True | pass |
+| 2 | `one-texture` | `273cf23` | 1,001.1 | 1,076.4 | 75.3 | True | pass |
+| 3 | `one-model` | `273cf23` | 653.0 | 745.6 | 92.6 | True | pass |
+| 4 | `one-archive-member` | `273cf23` | 893.0 | 1,372.2 | 479.2 | True | pass |
+| 5 | `texture-decoder` | `3420903` | 1,594.8 | 2,244.1 | 649.2 | True | pass |
+| 6 | `model-decoder` | `3420903` | 1,039.2 | 2,410.8 | 1,371.7 | True | pass |
+| 7 | `metadata-decoder` | `3420903` | 690.5 | 2,328.7 | 1,638.2 | True | pass |
+| 8 | `shared-dependency` | `273cf23` | 530.8 | 700.2 | 169.4 | True | pass |
+| 9 | `new-resource` | `6033c83` | 932.9 | 1,420.7 | 487.8 | True | pass |
+| 10 | `viewer-only` | `6033c83` | 516.4 | 2,805.1 | 2,288.7 | True | pass |
+
+Evidence and exe records:
+
+- Rows 5, 6 and 7 ran on the `3420903` Release exe, SHA-256 `fb1c75ab5656250fe99d981dc03016d67b744eea4fda52c73279dc6f927d8e51`, with baseline `J:/dqix-invalidation-2026-12-20-fixed/baseline-3420903/ws`. Evidence is kept at `logs/real/05-texture-decoder.*`, `06-model-decoder.*`, `07-metadata-decoder.*` and their `driver-*-console-3420903.log` files; the `3420903` baseline evidence is `baseline-prepare-3420903.log` and the checkpoint binding fix section above.
+- Rows 2, 3, 4 and 8 ran on the `273cf23` test-build exe, SHA-256 `2c09b231aef3923125a0a4df98315cfe8fec6a36391845110127eeb894afc2c1`; their evidence logs are `logs/real/02-one-texture.*`, `03-one-model.*`, `04-one-archive-member.*` and `08-shared-dependency.*`.
+- Rows 1, 9 and 10 ran on the master worktree Release build at `6033c83`; the row 1 and 10 clean comparator is the existing full clean baseline `logs/real/baseline-prepare.log` (`TotalMilliseconds` 2,805,147; baseline receipts created at `uncommitted.4585a`), and row 9 compares with its fresh seeded textures stage (`09-new-resource.log.clean.log`, 1,420.7 s). Their evidence logs are `logs/real/01-no-change.*`, `09-new-resource.*` and `10-viewer-only.*` plus `compare-01-10.log`.
+- Rows 2 and 4 were not invalidated by the later checkpoint changes: those changes touch code declared only for the `checkpoint` stage, while rows 2 and 4 are stage-only `2d` and `textures` runs that do not run the checkpoint. Rows 3 and 8 are likewise stage-only runs and their recorded exe remains `273cf23`.
+
+## Merge readiness of `work/incremental-invalidation`
+
+- Target: local `release/v1.0-integration` head `6033c832292861d44fe50fbaaf189dcdbc7dd2b4`. Merge base is `6033c832292861d44fe50fbaaf189dcdbc7dd2b4`; the release branch has no commits outside this branch, so the target has not diverged.
+- Commits in the branch not in release: **26** including this documentation commit. The branch contains the harness and matrix (`76736bf`), orphan-object fix (`273cf23`), checkpoint receipt-pin fixes (`c573f54`) and output-derived resource-package binding fix (`3420903`), plus the evidence, tests and documentation commits through this commit.
+- Files touched versus `6033c83`: **89** files. Production code and harness: `DqixPreparationCache.cs`, `DqixPreparationFiles.cs`, `DqixResourcePackages.ps1`, `src/DqixDesktop/Preparation/CheckpointStage.cs`, `tests/workbench/Invoke-DqixIncrementalInvalidation.ps1`; tests/registry: `Test-DqixCheckpointStage.ps1`, `Test-DqixPreparationIncremental.ps1`, `Test-DqixResourceIncremental.ps1`, `Test-DqixResourcePackages.ps1`, `tests/registry.json`; docs: `invalidation-verification.md`, `resource-invalidation-matrix.csv`, `repro-orphan.ps1`, `preparation-cache.md`, `incremental-resource-processing-2026-12-18.md`; evidence logs under `docs/workbench/incremental-invalidation-2026-12-19/logs/` (74 files including fixtures and real-ROM logs). Exact list: `git diff --name-only release/v1.0-integration...HEAD`.
+- Conflict risk: **none detected**. `git merge-tree --write-tree --messages release/v1.0-integration HEAD` exits 0 with no conflict messages, and the target is an ancestor of the branch head. No merge was done in this work.
+- Recommended exact merge command (after both remotes have the final branch commit):
+
+```powershell
+git switch release/v1.0-integration && git merge --ff-only work/incremental-invalidation
+```
+
+- After the merge, run `git push gitlab-dqix release/v1.0-integration` (and `git push origin release/v1.0-integration` if that remote holds the release branch). No merge or push to the release branch was done here.

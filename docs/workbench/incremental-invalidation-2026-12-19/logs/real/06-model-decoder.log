@@ -12,7 +12,7 @@ Reused completed stage: maps (stage key 7e2e08de90cf0c8d)
 Reused completed stage: recovery (stage key a9d403ccda2497c7)
 Stage candidates is stale: its stage key changed (27ddc3a36a265ea8 -> d8e78a75fb11da7a); redoing it
 Preparing: candidates
-Transaction f76174927efb opened for stage candidates (staged)
+Transaction 8f935272f5a2 opened for stage candidates (staged)
 Inspected 100/3216 Nitro contexts; 158 candidates.
 Inspected 200/3216 Nitro contexts; 376 candidates.
 Inspected 300/3216 Nitro contexts; 597 candidates.
@@ -45,40 +45,40 @@ Inspected 3000/3216 Nitro contexts; 9248 candidates.
 Inspected 3100/3216 Nitro contexts; 9248 candidates.
 Inspected 3200/3216 Nitro contexts; 9248 candidates.
 Candidates resource store: 1997 processed, 0 reused
-DQIX candidates: 21171 rows, 12520 review, 21127 images; J:\dqix-invalidation-2026-12-20-fixed\scenarios\06-model-decoder\inc\ws\a5bbe96f69256d97\b-251d452f2153\.candidates.staging-8ca1db8f9a514c00af70bb5437dd291b
+DQIX candidates: 21171 rows, 12520 review, 21127 images; J:\dqix-invalidation-2026-12-20-fixed\scenarios\06-model-decoder\inc\ws\a5bbe96f69256d97\b-251d452f2153\.candidates.staging-e14c213f0d8b4b8796240c465c3e90ca
 Hashing completed stage: candidates
-Completed stage: candidates (315.4s)
+Completed stage: candidates (319.4s)
 Stage context is stale: its stage key changed (bb75f6ec1412630c -> dabd4e1301cec847); redoing it
 Preparing: context
-Transaction 51de778b52f9 opened for stage context (staged)
-DQIX context: 21171 rows, 12520 review; J:\dqix-invalidation-2026-12-20-fixed\scenarios\06-model-decoder\inc\ws\a5bbe96f69256d97\b-251d452f2153\.context.staging-cd96c6c0bf9e429686f4bd184dca270f
+Transaction 6008cc9bda01 opened for stage context (staged)
+DQIX context: 21171 rows, 12520 review; J:\dqix-invalidation-2026-12-20-fixed\scenarios\06-model-decoder\inc\ws\a5bbe96f69256d97\b-251d452f2153\.context.staging-577e3d3315894dabacc862db5f47de3f
 Hashing completed stage: context
-Completed stage: context (1.4s)
+Completed stage: context (1.5s)
 Stage metadata is stale: its stage key changed (0c39641612bf626f -> 067f3612ca45acde); redoing it
 Preparing: metadata
-Transaction 487a6eb73f78 opened for stage metadata (staged)
+Transaction f50e882e0690 opened for stage metadata (staged)
 Hashing completed stage: metadata
 Completed stage: metadata (8.0s)
 Stage library is stale: its stage key changed (c773f20f878e833c -> e8fa7e4e68d51007); redoing it
 Preparing: library
-Transaction fbab74f403d3 opened for stage library (staged)
+Transaction 4672c9e01d42 opened for stage library (staged)
 Library resource store: 0 processed, 21042 reused
-DQIX library: 16026 assets, 21042 occurrences, 18062 review rows; J:\dqix-invalidation-2026-12-20-fixed\scenarios\06-model-decoder\inc\ws\a5bbe96f69256d97\b-251d452f2153\.library.staging-dfffb8fe0c4340019058f940ec885268
+DQIX library: 16026 assets, 21042 occurrences, 18062 review rows; J:\dqix-invalidation-2026-12-20-fixed\scenarios\06-model-decoder\inc\ws\a5bbe96f69256d97\b-251d452f2153\.library.staging-0bb183431e4c443780faf7b835996312
 Hashing completed stage: library
-Completed stage: library (375.3s)
-Stage checkpoint is stale: its stage key changed (90b94779757bbf66 -> c3a2b4ec87bc4ccf); redoing it
+Completed stage: library (383.1s)
+Stage checkpoint is stale: its stage key changed (59963b81bf708284 -> 3aca24c7ae82156e); redoing it
 Preparing: checkpoint
-Transaction 100e558ef78b opened for stage checkpoint (staged)
-Wrote checkpoint: J:\dqix-invalidation-2026-12-20-fixed\scenarios\06-model-decoder\inc\ws\a5bbe96f69256d97\b-251d452f2153\.checkpoint.staging-c9723e88180c43d9a6b73cb13ca720c3\viewer-checkpoint.json (assets=16026, occurrences=21042)
+Transaction c982060cef95 opened for stage checkpoint (staged)
+Wrote checkpoint: J:\dqix-invalidation-2026-12-20-fixed\scenarios\06-model-decoder\inc\ws\a5bbe96f69256d97\b-251d452f2153\.checkpoint.staging-3a7e90ec4cf74fbdb047a2b48773705c\viewer-checkpoint.json (assets=16026, occurrences=21042)
 Hashing completed stage: checkpoint
-Completed stage: checkpoint (29.8s)
+Completed stage: checkpoint (36.2s)
 Reused completed stage: inventory (stage key 42215b3add85901f)
 Area model manifest: Reused existing area manifest for 669 areas (661 supported, 8 blocked).
 Activated build b-251d452f2153 at J:\dqix-invalidation-2026-12-20-fixed\scenarios\06-model-decoder\inc\ws\a5bbe96f69256d97\prepared-workspace.json
 Build: J:\dqix-invalidation-2026-12-20-fixed\scenarios\06-model-decoder\inc\ws\a5bbe96f69256d97\b-251d452f2153
-Data fingerprint: 4123fee15bf72ae31719043fdfdf0d5b6c03ee169a9332b4221ec16481154860
+Data fingerprint: 42c828eadf2fd368b5593786ed124e6bb9eaa215d5345333500e2d6470095a35
 Complete: True
-PERF|load.prep_rom|1014653
+PERF|load.prep_rom|1039260
   extraction: verified - Reused: stage key 388ec81341f34608 matched, 7521 file(s) hashed again.
   fonts: verified - Reused: stage key 12c679ae96e6d9b8 matched, 540 file(s) hashed again.
   symbols: verified - Reused: stage key 725fa4c34a463e39 matched, 120 file(s) hashed again.
@@ -86,15 +86,15 @@ PERF|load.prep_rom|1014653
   2d: verified - Reused: stage key 37538d886366624c matched, 13337 file(s) hashed again.
   maps: verified - Reused: stage key 7e2e08de90cf0c8d matched, 2 file(s) hashed again.
   recovery: verified - Reused: stage key a9d403ccda2497c7 matched, 3 file(s) hashed again.
-PERF|load.prep_stage.candidates|315366
-  candidates: executed (315.4 s) - 21171 rows, 12520 review, 21127 images across 3216 Nitro contexts.
-PERF|load.prep_stage.context|1417
-  context: executed (1.4 s) - 21171 rows, 12520 review, 0 carried failures.
-PERF|load.prep_stage.metadata|8013
+PERF|load.prep_stage.candidates|319372
+  candidates: executed (319.4 s) - 21171 rows, 12520 review, 21127 images across 3216 Nitro contexts.
+PERF|load.prep_stage.context|1546
+  context: executed (1.5 s) - 21171 rows, 12520 review, 0 carried failures.
+PERF|load.prep_stage.metadata|8003
   metadata: executed (8.0 s) - 21171 rows, 21171 mapped read-only, 0 blocked.
-PERF|load.prep_stage.library|375302
-  library: executed (375.3 s) - 16026 assets, 21042 occurrences, 18062 review rows, 16026 verified copies.
-PERF|load.prep_stage.checkpoint|29838
-  checkpoint: executed (29.8 s) - 16026 assets, 21042 occurrences, 6 manifests.
+PERF|load.prep_stage.library|383087
+  library: executed (383.1 s) - 16026 assets, 21042 occurrences, 18062 review rows, 16026 verified copies.
+PERF|load.prep_stage.checkpoint|36223
+  checkpoint: executed (36.2 s) - 16026 assets, 21042 occurrences, 6 manifests.
   inventory: verified - Reused: stage key 42215b3add85901f matched, 2 file(s) hashed again.
 Run record: J:\dqix-invalidation-2026-12-20-fixed\scenarios\06-model-decoder\inc\ws\a5bbe96f69256d97\b-251d452f2153\preparation-run.json

@@ -1,0 +1,3 @@
+--- scenario 6 model-decoder: Model decoder change
+scenario 6 model-decoder: pass; processed 1997, reused 43367, invalidated 1997, added 0, elapsed 1040 s, clean-match True
+DRIVER_EXIT=0 END Mon Dec 21 08:14:20 MST 2026
