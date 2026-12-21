@@ -37,26 +37,48 @@ public static class DqixPreparationFiles
     static string Root(string path) { return LocalPath(path).TrimEnd('\\') + "\\"; }
     static bool Inside(string path, string root) { return path.StartsWith(root, StringComparison.OrdinalIgnoreCase); }
     [ThreadStatic] static byte[] hashBuffer;
-    // A stage receipt records how long the stage took, so its whole-file hash changes between two
-    // identical runs. A checkpoint pin hashes the receipt with its timing fields masked out: the
-    // stage identity, dependencies and output file hashes stay covered, timings do not.
+    // A stage receipt records how long the stage took and which preparation version wrote it, so
+    // its whole-file hash changes between identical runs or builds. A checkpoint pin hashes the
+    // receipt with its timing fields and its creation-version field masked out: the stage identity,
+    // dependencies and output file hashes stay covered. PreparationVersion stays in the receipt for
+    // diagnosis, but it is excluded from the checkpoint binding because it is a creation label, not
+    // a stage output; a version or timestamp change alone must not change a checkpoint.
     static readonly Regex ReceiptTiming = new Regex(
         "\"(ActionMilliseconds|TotalMilliseconds|InventoryGenerationMilliseconds)\"\\s*:\\s*[^,\\r\\n}]*", RegexOptions.CultureInvariant);
+    static readonly Regex ReceiptCreationVersion = new Regex(
+        "\"PreparationVersion\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*\"", RegexOptions.CultureInvariant);
+
+    static string ReceiptHashText(string text)
+    {
+        using (var sha = SHA256.Create())
+            return BitConverter.ToString(sha.ComputeHash(new UTF8Encoding(false).GetBytes(text))).Replace("-", "");
+    }
 
     public static string ReceiptPin(string path, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         string text = File.ReadAllText(LocalPath(path));
         text = ReceiptTiming.Replace(text, "\"$1\":0");
-        using (var sha = SHA256.Create())
-            return BitConverter.ToString(sha.ComputeHash(new UTF8Encoding(false).GetBytes(text))).Replace("-", "");
+        text = ReceiptCreationVersion.Replace(text, "\"PreparationVersion\":\"\"");
+        return ReceiptHashText(text);
     }
 
-    /// <summary>Accepts the deterministic pin, and the whole-file receipt hash of older checkpoints.</summary>
+    // Pins written before PreparationVersion was excluded masked only the timing fields. Keep
+    // accepting those pins so existing workspaces stay readable without a rewrite.
+    static string ReceiptPinTimingOnly(string path, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        string text = File.ReadAllText(LocalPath(path));
+        text = ReceiptTiming.Replace(text, "\"$1\":0");
+        return ReceiptHashText(text);
+    }
+
+    /// <summary>Accepts the current pin, the timing-only pin of earlier checkpoints, and the whole-file receipt hash of older checkpoints.</summary>
     public static bool ReceiptPinMatches(string path, string pin, CancellationToken token)
     {
         if (String.IsNullOrEmpty(pin)) return false;
         if (String.Equals(ReceiptPin(path, token), pin, StringComparison.OrdinalIgnoreCase)) return true;
+        if (String.Equals(ReceiptPinTimingOnly(path, token), pin, StringComparison.OrdinalIgnoreCase)) return true;
         return String.Equals(Hash(path, token), pin, StringComparison.OrdinalIgnoreCase);
     }
 

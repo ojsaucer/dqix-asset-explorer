@@ -15,9 +15,9 @@ foreach($spec in @(@('fonts','FONT_MASK_LIBRARY'),@('symbols','SYMBOL_LIBRARY_RO
     Json (Join-Path $target 'manifest.json') @{Sources=@(@{Path='UNPACKED\'+$spec[0]+'.bin';SHA256=(Get-FileHash -LiteralPath $native -Algorithm SHA256).Hash})}
     [IO.File]::WriteAllText((Join-Path $target 'image.fixture'),'synthetic; not game pixels')
     $files=@([DqixPreparationFiles]::Capture($target,$run,$none))
-    Json (Join-Path $run ('stage-'+$spec[0]+'.json')) @{SchemaVersion=1;Stage=$spec[0];RomSHA256=$rom;Fingerprint=$fingerprint;ActionMilliseconds=12.5;TotalMilliseconds=34.5;Files=$files}
+    Json (Join-Path $run ('stage-'+$spec[0]+'.json')) @{SchemaVersion=1;Stage=$spec[0];RomSHA256=$rom;PreparationVersion='1.0.0+fixture';Fingerprint=$fingerprint;ActionMilliseconds=12.5;TotalMilliseconds=34.5;Files=$files}
 }
-Json (Join-Path $run 'stage-extraction.json') @{SchemaVersion=1;Stage='extraction';RomSHA256=$rom;Fingerprint=$fingerprint;ActionMilliseconds=56.5;TotalMilliseconds=78.5;Files=@([DqixPreparationFiles]::Capture((Join-Path $run 'UNPACKED'),$run,$none))}
+Json (Join-Path $run 'stage-extraction.json') @{SchemaVersion=1;Stage='extraction';RomSHA256=$rom;PreparationVersion='1.0.0+fixture';Fingerprint=$fingerprint;ActionMilliseconds=56.5;TotalMilliseconds=78.5;Files=@([DqixPreparationFiles]::Capture((Join-Path $run 'UNPACKED'),$run,$none))}
 $binding=New-DqixResourcePackageBinding $run $rom
 Check ($binding.Packages.Count-eq 2) 'Checkpoint binding includes both source stages'
 Confirm-DqixResourcePackages $run $rom $binding
@@ -38,6 +38,53 @@ Check ($timedBinding.Packages[0].ReceiptSHA256 -ceq $binding.Packages[0].Receipt
 Check ($timedBinding.ExtractionReceiptSHA256 -ceq $binding.ExtractionReceiptSHA256) 'Timing-only extraction receipt changes keep the same checkpoint pin'
 Confirm-DqixResourcePackages $timed $rom $timedBinding
 Check $true 'A checkpoint bound to timing-different receipts verifies'
+# A creation-version change alone must not change the checkpoint binding or its receipt pins.
+$versioned=$run+'-versioned'
+Copy-Item -LiteralPath $run -Destination $versioned -Recurse
+foreach($name in @('stage-fonts.json','stage-symbols.json','stage-extraction.json')){
+    $path=Join-Path $versioned $name
+    $raw=[IO.File]::ReadAllText($path)
+    $raw=[regex]::Replace($raw,'("PreparationVersion"\s*:\s*)"[^"]*"','${1}"9.9.9+another-version"')
+    [IO.File]::WriteAllText($path,$raw)
+}
+$versionedBinding=New-DqixResourcePackageBinding $versioned $rom
+Check ($versionedBinding.Packages[0].ReceiptSHA256 -ceq $binding.Packages[0].ReceiptSHA256 -and $versionedBinding.Packages[1].ReceiptSHA256 -ceq $binding.Packages[1].ReceiptSHA256) 'Version-only receipt changes keep the same checkpoint receipt pins'
+Check ($versionedBinding.ExtractionReceiptSHA256 -ceq $binding.ExtractionReceiptSHA256) 'Version-only extraction receipt change keeps the same checkpoint pin'
+Check (($versionedBinding|ConvertTo-Json -Depth 12 -Compress) -ceq ($binding|ConvertTo-Json -Depth 12 -Compress)) 'Version-only receipt changes keep identical checkpoint binding bytes'
+Confirm-DqixResourcePackages $versioned $rom $versionedBinding
+Check $true 'A checkpoint bound to a version-different receipt verifies'
+# Pins written by the previous release masked only timings; they must stay readable.
+$oldPin={param([string]$path)
+    $raw=[IO.File]::ReadAllText($path)
+    $raw=[regex]::Replace($raw,'"ActionMilliseconds"\s*:\s*[^,\r\n}]*','"ActionMilliseconds":0')
+    $raw=[regex]::Replace($raw,'"TotalMilliseconds"\s*:\s*[^,\r\n}]*','"TotalMilliseconds":0')
+    $raw=[regex]::Replace($raw,'"InventoryGenerationMilliseconds"\s*:\s*[^,\r\n}]*','"InventoryGenerationMilliseconds":0')
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try { ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($raw)))).Replace('-','') } finally { $sha.Dispose() }
+}
+$legacyTiming=$binding|ConvertTo-Json -Depth 12|ConvertFrom-Json
+$legacyTiming.Packages[0].ReceiptSHA256=& $oldPin (Join-Path $run 'stage-fonts.json')
+$legacyTiming.Packages[1].ReceiptSHA256=& $oldPin (Join-Path $run 'stage-symbols.json')
+$legacyTiming.ExtractionReceiptSHA256=& $oldPin (Join-Path $run 'stage-extraction.json')
+Confirm-DqixResourcePackages $run $rom $legacyTiming
+Check $true 'A checkpoint with timing-only receipt pins from the previous release still verifies'
+Check ($legacyTiming.Packages[0].ReceiptSHA256 -cne $binding.Packages[0].ReceiptSHA256) 'The previous timing-only pin differs from the version-masked pin'
+# Changing one stage output must change the receipt pin and the binding bytes.
+$changed=$run+'-output'
+Copy-Item -LiteralPath $run -Destination $changed -Recurse
+$changedFixture=Join-Path $changed 'FONT_MASK_LIBRARY\image.fixture'
+[IO.File]::AppendAllText($changedFixture,'changed')
+$changedReceiptPath=Join-Path $changed 'stage-fonts.json'
+$changedReceipt=Get-Content -LiteralPath $changedReceiptPath -Raw | ConvertFrom-Json
+$changedEntry=@($changedReceipt.Files | Where-Object { $_.Path -eq 'FONT_MASK_LIBRARY\image.fixture' })[0]
+if($null -eq $changedEntry){throw 'FAIL: fixture receipt has no image.fixture record'}
+$changedEntry.SHA256=(Get-FileHash -LiteralPath $changedFixture -Algorithm SHA256).Hash.ToUpperInvariant()
+$changedEntry.Bytes=(Get-Item -LiteralPath $changedFixture).Length
+Json $changedReceiptPath $changedReceipt
+$changedBinding=New-DqixResourcePackageBinding $changed $rom
+Confirm-DqixResourcePackages $changed $rom $changedBinding
+Check ($changedBinding.Packages[0].ReceiptSHA256 -cne $binding.Packages[0].ReceiptSHA256) 'One changed stage output changes the checkpoint receipt pin'
+Check (($changedBinding|ConvertTo-Json -Depth 12 -Compress) -cne ($binding|ConvertTo-Json -Depth 12 -Compress)) 'One changed stage output changes the checkpoint binding bytes'
 $legacy=$binding|ConvertTo-Json -Depth 12|ConvertFrom-Json
 $legacy.Packages[0].ReceiptSHA256=(Get-FileHash -LiteralPath (Join-Path $run 'stage-fonts.json') -Algorithm SHA256).Hash
 $legacy.Packages[1].ReceiptSHA256=(Get-FileHash -LiteralPath (Join-Path $run 'stage-symbols.json') -Algorithm SHA256).Hash

@@ -20,6 +20,8 @@ function Assert([string]$Name, [bool]$Condition) {
     $script:checks++
 }
 $appDll = Join-Path $PSScriptRoot 'src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.dll'
+$runtimeAppDll = Join-Path $PSScriptRoot 'src\DqixDesktop\bin\Release\net10.0-windows\win-x64\DQIXAssetExplorer.dll'
+if (-not (Test-Path -LiteralPath $appDll -PathType Leaf) -and (Test-Path -LiteralPath $runtimeAppDll -PathType Leaf)) { $appDll = $runtimeAppDll }
 $dotnetHost = Join-Path $env:LOCALAPPDATA 'dotnet10\dotnet.exe'
 $preparedBuilds = @(Get-ChildItem -Path (Join-Path $PSScriptRoot 'DQIX_DATA\*\*\TEXTURE_LIBRARY\assets.csv') -File -ErrorAction SilentlyContinue |
     Where-Object {
@@ -29,16 +31,18 @@ $preparedBuilds = @(Get-ChildItem -Path (Join-Path $PSScriptRoot 'DQIX_DATA\*\*\
         (Test-Path -LiteralPath (Join-Path $_.Directory.FullName 'obg-sources.csv') -PathType Leaf) -and
         (Test-Path -LiteralPath (Join-Path $build 'stage-fonts.json') -PathType Leaf)
     } | Sort-Object FullName)
-if (-not (Test-Path -LiteralPath $appDll -PathType Leaf) -or -not (Test-Path -LiteralPath $dotnetHost -PathType Leaf) -or $preparedBuilds.Count -eq 0) {
-    Write-Host 'SKIP: the C# checkpoint stage needs the desktop build and a prepared build with a script checkpoint.'
+if (-not (Test-Path -LiteralPath $appDll -PathType Leaf) -or -not (Test-Path -LiteralPath $dotnetHost -PathType Leaf)) {
+    Write-Host 'SKIP: the C# checkpoint stage needs the desktop build and the dotnet host.'
     return
 }
-$build = $preparedBuilds[0].Directory.Parent.FullName
+$hasPreparedBuild = $preparedBuilds.Count -gt 0
+$build = if ($hasPreparedBuild) { $preparedBuilds[0].Directory.Parent.FullName } else { '' }
 $root = Join-Path $env:TEMP ('opencode\dqix-checkpoint-' + [guid]::NewGuid().ToString('N'))
 if (Test-Path -LiteralPath $root) { throw 'Test root must be fresh.' }
 [void][IO.Directory]::CreateDirectory($root)
 $previous = $ErrorActionPreference
 try {
+  if ($hasPreparedBuild) {
     # Parity: the same prepared build, the same ROM hash, a fresh output folder.
     $referencePath = Join-Path $build 'checkpoint\viewer-checkpoint.json'
     $reference = Get-Content -LiteralPath $referencePath -Raw | ConvertFrom-Json
@@ -66,6 +70,9 @@ try {
     Assert 'the ported record names the same manifests and two resource packages' (@($ported.Manifests).Count -eq @($reference.Manifests).Count -and
         @($ported.ResourcePackages.Packages).Count -eq 2)
     Assert 'the parity run leaves no incomplete marker' (-not (Test-Path -LiteralPath (Join-Path $parityOutput 'INCOMPLETE.txt')))
+  } else {
+    Write-Host 'SKIP parity: no prepared build under DQIX_DATA; running synthetic checkpoint stage checks only.'
+  }
 
     # Synthetic prepared build: one catalog asset, two resource packages, no map index.
     $stageBuild = Join-Path $root 'build'
@@ -98,13 +105,13 @@ try {
         [pscustomobject]@{ SchemaVersion = 1; Kind = $spec[0]; Sources = @([pscustomobject]@{ Path = 'UNPACKED\fixture.bin'; SHA256 = $nativeSHA }) } |
             ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $packageManifest -Encoding UTF8
         $manifestSHA = (Get-FileHash -LiteralPath $packageManifest -Algorithm SHA256).Hash.ToUpperInvariant()
-        [pscustomobject]@{ SchemaVersion = 1; Stage = $spec[0]; RomSHA256 = $rom; Fingerprint = $fingerprint;
-            StageKey = $resourceKeys[$spec[0]]; UpstreamKeys = [pscustomobject]@{ extraction = $extractionKey };
+        [pscustomobject]@{ SchemaVersion = 1; Stage = $spec[0]; RomSHA256 = $rom; PreparationVersion = '1.0.0+fixture'; Fingerprint = $fingerprint;
+            StageKey = $resourceKeys[$spec[0]]; UpstreamKeys = [pscustomobject]@{ extraction = $extractionKey }; ActionMilliseconds = 12.5; TotalMilliseconds = 34.5;
             Files = @([pscustomobject]@{ Path = $spec[1] + '\manifest.json'; SHA256 = $manifestSHA; Bytes = (Get-Item -LiteralPath $packageManifest).Length }) } |
             ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $stageBuild ('stage-' + $spec[0] + '.json')) -Encoding UTF8
     }
-    [pscustomobject]@{ SchemaVersion = 1; Stage = 'extraction'; RomSHA256 = $rom; Fingerprint = $fingerprint;
-        StageKey = $extractionKey; UpstreamKeys = [pscustomobject]@{};
+    [pscustomobject]@{ SchemaVersion = 1; Stage = 'extraction'; RomSHA256 = $rom; PreparationVersion = '1.0.0+fixture'; Fingerprint = $fingerprint;
+        StageKey = $extractionKey; UpstreamKeys = [pscustomobject]@{}; ActionMilliseconds = 56.5; TotalMilliseconds = 78.5;
         Files = @([pscustomobject]@{ Path = 'UNPACKED\fixture.bin'; SHA256 = $nativeSHA; Bytes = (Get-Item -LiteralPath $native).Length }) } |
         ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $stageBuild 'stage-extraction.json') -Encoding UTF8
     # The source root is this repository: it holds the application manifest the identity is built from.
@@ -122,6 +129,43 @@ try {
     $second = & $dotnetHost $appDll @stageArgs
     Assert 'the second stage run reuses the verified record' ($LASTEXITCODE -eq 0 -and (@($second) -join "`n") -match 'STAGECHECKPOINT verified' -and
         ((Get-FileHash -LiteralPath $checkpointPath -Algorithm SHA256).Hash -eq $firstHash))
+    # Reproducibility: a fresh checkpoint execution on the same inputs must write identical bytes.
+    $originalCheckpointBytes = [IO.File]::ReadAllBytes($checkpointPath)
+    $originalCheckpointReceiptBytes = [IO.File]::ReadAllBytes($receiptPath)
+    Remove-Item -LiteralPath $checkpointPath -Force
+    $repeat = & $dotnetHost $appDll @stageArgs *>&1
+    Assert 'a fresh checkpoint execution on unchanged inputs executes' ($LASTEXITCODE -eq 0 -and ((@($repeat) -join "`n") -match 'STAGECHECKPOINT executed'))
+    Assert 'two checkpoint executions on the same inputs give identical viewer-checkpoint.json bytes' ((Get-FileHash -LiteralPath $checkpointPath -Algorithm SHA256).Hash -eq $firstHash)
+    # A receipt timestamp or creation-version change alone must not change the checkpoint bytes.
+    $fontsReceiptPath = Join-Path $stageBuild 'stage-fonts.json'
+    $originalFontsBytes = [IO.File]::ReadAllBytes($fontsReceiptPath)
+    $raw = [IO.File]::ReadAllText($fontsReceiptPath)
+    $raw = [regex]::Replace($raw, '("PreparationVersion"\s*:\s*)"[^"]*"', '${1}"9.9.9+another-version"')
+    $raw = [regex]::Replace($raw, '("ActionMilliseconds"\s*:\s*)[0-9.]+', '${1}424242.5')
+    $raw = [regex]::Replace($raw, '("TotalMilliseconds"\s*:\s*)[0-9.]+', '${1}848484.5')
+    [IO.File]::WriteAllText($fontsReceiptPath, $raw, (New-Object Text.UTF8Encoding($false)))
+    Remove-Item -LiteralPath $checkpointPath -Force
+    $versionRun = & $dotnetHost $appDll @stageArgs *>&1
+    Assert 'a changed receipt timestamp and version alone still passes' ($LASTEXITCODE -eq 0 -and ((@($versionRun) -join "`n") -match 'STAGECHECKPOINT executed'))
+    Assert 'a changed receipt timestamp and version alone keeps identical viewer-checkpoint.json bytes' ((Get-FileHash -LiteralPath $checkpointPath -Algorithm SHA256).Hash -eq $firstHash)
+    [IO.File]::WriteAllBytes($fontsReceiptPath, $originalFontsBytes)
+    # Changing one resource stage output must change the checkpoint bytes.
+    $manifestPath = Join-Path $stageBuild 'FONT_MASK_LIBRARY\manifest.json'
+    $originalManifestBytes = [IO.File]::ReadAllBytes($manifestPath)
+    [IO.File]::AppendAllText($manifestPath, "`r`n", (New-Object Text.UTF8Encoding($false)))
+    $changedReceipt = Get-Content -LiteralPath $fontsReceiptPath -Raw | ConvertFrom-Json
+    $manifestEntry = @($changedReceipt.Files | Where-Object { $_.Path -eq 'FONT_MASK_LIBRARY\manifest.json' })[0]
+    $manifestEntry.SHA256 = (Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash.ToUpperInvariant()
+    $manifestEntry.Bytes = (Get-Item -LiteralPath $manifestPath).Length
+    [IO.File]::WriteAllText($fontsReceiptPath, (($changedReceipt | ConvertTo-Json -Depth 6) + "`r`n"), (New-Object Text.UTF8Encoding($false)))
+    Remove-Item -LiteralPath $checkpointPath -Force
+    $changedRun = & $dotnetHost $appDll @stageArgs *>&1
+    Assert 'a changed resource stage output still passes' ($LASTEXITCODE -eq 0 -and ((@($changedRun) -join "`n") -match 'STAGECHECKPOINT executed'))
+    Assert 'changing one resource stage output changes viewer-checkpoint.json bytes' ((Get-FileHash -LiteralPath $checkpointPath -Algorithm SHA256).Hash -ne $firstHash)
+    [IO.File]::WriteAllBytes($manifestPath, $originalManifestBytes)
+    [IO.File]::WriteAllBytes($fontsReceiptPath, $originalFontsBytes)
+    [IO.File]::WriteAllBytes($checkpointPath, $originalCheckpointBytes)
+    [IO.File]::WriteAllBytes($receiptPath, $originalCheckpointReceiptBytes)
     # Defect 4: a reused extraction receipt written under an older data fingerprint is accepted
     # when its stage key still matches both resource stage receipts.
     $extractionReceiptPath = Join-Path $stageBuild 'stage-extraction.json'
