@@ -1,0 +1,20 @@
+--- Scenario 6 model-decoder comparison evidence (2026-12-20) ---
+Driver result: fail; CleanBuildMatch=False; only problem: stage checkpoint receipt differs from clean build.
+Incremental elapsed 1015.4 s; 1997 processed, 43367 reused, 1997 invalidated, 0 added; 13 stage receipts compared via projection.
+Stages reran: candidates;context;metadata;library;checkpoint. Stages reused: extraction;fonts;symbols;textures;2d;maps;recovery;inventory.
+
+viewer-checkpoint.json SHA-256:
+  inc:   160e15db24e9adf75786d51283ccb77641624712f3e97722d30906e7e1a406d9
+  clean: e4b19baa1db49ff5a01ad592aaed5075242b1468d2e3facb0e69d8ea389fa9ae
+
+Different fields in viewer-checkpoint.json:
+-                             "Fingerprint":  "cbd933b01a0b09a50d23a05f64b120f1cef32d3abf62088d50697b1cf8c01695",
++                             "Fingerprint":  "4123fee15bf72ae31719043fdfdf0d5b6c03ee169a9332b4221ec16481154860",
+-                                                  "ReceiptSHA256":  "1C8496B44061506011046279D7B717425CA3C878BCB1E781E1DD44012D430967"
++                                                  "ReceiptSHA256":  "50A31631267BEFEC6B0CD4D403CDDC445E06E7A33ADF547E2803F8C9B85AB25A"
+-                                                  "ReceiptSHA256":  "053D2873FB7E4E8C05A4886099D914114065C712C34C21073C3F2D0CAE8C9710"
++                                                  "ReceiptSHA256":  "B8DA648314AFA2A7647327289B74C0B76D24498EFD73D09838885923FD5E3EE6"
+-                             "ExtractionReceiptSHA256":  "0273F3CE6D1CA32FA4D600ECB7056BD83B9BEB09CEBAC8FC709EB27156949CD1"
++                             "ExtractionReceiptSHA256":  "B67CC949A48D1D732ADACDEF6EC3A9FDF9D7249D2191B8A04BDEF9E7AB11D133"
+
+Same cause as scenario 7: checkpoint embeds SHA-256 of stage-fonts.json, stage-symbols.json, stage-extraction.json and fonts receipt Fingerprint from copied baseline receipts vs fresh 273cf23 clean receipts with new timings.
