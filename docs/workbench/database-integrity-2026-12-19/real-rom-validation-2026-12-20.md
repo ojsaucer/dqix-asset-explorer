@@ -102,7 +102,9 @@ Run from the validation-root `repo\` worktree at `82848a1` (AppDirectory `...\re
 
 ## 5. Timed real full-ROM rebuild from scratch
 
-Not run. No fresh scope was created; `ws-real` remains the build from runs 1-6. Run 5 measured the full stage chain on that build: textures 2626.5 s, 2d 782.3 s, candidates 409.0 s, library 790.2 s, checkpoint 42.9 s, inventory 18.7 s, and the small stages (maps, recovery, context, metadata, fonts, symbols) each under 65 s.
+Not run in this validation. No fresh scope was created in that turn; `ws-real` remains the build from runs 1-6. Run 5 measured the full stage chain on that build: textures 2626.5 s, 2d 782.3 s, candidates 409.0 s, library 790.2 s, checkpoint 42.9 s, inventory 18.7 s, and the small stages (maps, recovery, context, metadata, fonts, symbols) each under 65 s.
+
+Follow-up 2026-12-21 on merged head `a40158a`: a timed fresh rebuild in a new empty workspace ran and completed (`Complete: true`, wall 4494.0 s); see `real-rom-validation-2026-12-21.md` and the timing table `preparation-stage-timings-2026-12-21.csv`.
 
 ## 6. ROM-free gate (run after preparation completed)
 

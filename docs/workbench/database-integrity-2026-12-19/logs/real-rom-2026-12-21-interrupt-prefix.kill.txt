@@ -1,0 +1,1 @@
+killed=true pid=4288 exit=blank wallMs=174000 startUtc=2026-12-21T20:30:20Z killUtc=2026-12-21T20:33:14.5106782Z texturesTransactionStartedUtc=2026-12-21T20:31:02.1624230Z secondsInTextures=132.3 note=manual Stop-Process after monitor script did not fire

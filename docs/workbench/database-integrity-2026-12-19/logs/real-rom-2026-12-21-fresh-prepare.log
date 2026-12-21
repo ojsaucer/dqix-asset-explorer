@@ -1,0 +1,317 @@
+ROM: C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds
+Source root: C:\Users\johnn\Desktop\dqix-wt\master
+Workspace: J:\dqix-agent3-2026-12-21\fresh\ws
+Reading preparation identity
+Build folder: b-251d452f2153
+Preparing: extraction
+Transaction 20b0a3ac333a opened for stage extraction (direct)
+Extracted 0 / 7516 files...
+Extracted 500 / 7516 files...
+Extracted 1000 / 7516 files...
+Extracted 1500 / 7516 files...
+Extracted 2000 / 7516 files...
+Extracted 2500 / 7516 files...
+Extracted 3000 / 7516 files...
+Extracted 3500 / 7516 files...
+Extracted 4000 / 7516 files...
+Extracted 4500 / 7516 files...
+Extracted 5000 / 7516 files...
+Extracted 5500 / 7516 files...
+Extracted 6000 / 7516 files...
+Extracted 6500 / 7516 files...
+Extracted 7000 / 7516 files...
+Extracted 7500 / 7516 files...
+WalkFnt found 7481 named files; FAT has 7516 files.
+Extracted 7516 files.
+Hashing completed stage: extraction
+Completed stage: extraction (22.8s)
+Preparing: fonts
+Transaction 3c66e4dc2d26 opened for stage fonts (direct)
+Extracting font masks from ROM
+Writing FONT_MASK_LIBRARY: 539 entries
+Verifying every font mask against its package entry
+FONT_MASK_LIBRARY: entries 539 (PNG 537, metadata 2), spacing 127, manifest 401c1f5d609001236afd7f89f98b7b6b82327f53f39f6f6b5a8b7d728740c982
+Hashing completed stage: fonts
+Completed stage: fonts (10.4s)
+Preparing: symbols
+Transaction c1d14104701b opened for stage symbols (direct)
+Building candidate-only symbol package from the unpacked ROM
+SYMBOL_LIBRARY_ROM: 53 entries, 53 candidate contexts, manifest F273203DDA68E6A2315254CADAC58FA2CF81057771A3048D90E06BDD689C247F
+Hashing completed stage: symbols
+Completed stage: symbols (2.9s)
+Preparing: textures
+Transaction 795d2d524084 opened for stage textures (direct)
+Inspecting 7481 source files. Originals will not be changed.
+Inspected 500 files; 7091 queued; 0 Nitro groups.
+Inspected 1000 files; 6591 queued; 0 Nitro groups.
+Inspected 1500 files; 6932 queued; 0 Nitro groups.
+Inspected 2000 files; 7716 queued; 0 Nitro groups.
+Inspected 2500 files; 9008 queued; 0 Nitro groups.
+Inspected 3000 files; 10753 queued; 0 Nitro groups.
+Inspected 3500 files; 12449 queued; 0 Nitro groups.
+Inspected 4000 files; 15141 queued; 0 Nitro groups.
+Inspected 4500 files; 17663 queued; 0 Nitro groups.
+Inspected 5000 files; 20745 queued; 0 Nitro groups.
+Inspected 5500 files; 23528 queued; 0 Nitro groups.
+Inspected 6000 files; 27026 queued; 0 Nitro groups.
+Inspected 6500 files; 37379 queued; 0 Nitro groups.
+Inspected 7000 files; 42984 queued; 0 Nitro groups.
+Inspected 7500 files; 53778 queued; 0 Nitro groups.
+Inspected 8000 files; 53390 queued; 0 Nitro groups.
+Inspected 8500 files; 52898 queued; 1 Nitro groups.
+Inspected 9000 files; 52398 queued; 28 Nitro groups.
+Inspected 9500 files; 51898 queued; 139 Nitro groups.
+Inspected 10000 files; 51398 queued; 314 Nitro groups.
+Inspected 10500 files; 50898 queued; 476 Nitro groups.
+Inspected 11000 files; 50398 queued; 588 Nitro groups.
+Inspected 11500 files; 49898 queued; 704 Nitro groups.
+Inspected 12000 files; 49398 queued; 810 Nitro groups.
+Inspected 12500 files; 48898 queued; 919 Nitro groups.
+Inspected 13000 files; 48398 queued; 1030 Nitro groups.
+Inspected 13500 files; 47898 queued; 1144 Nitro groups.
+Inspected 14000 files; 47398 queued; 1253 Nitro groups.
+Inspected 14500 files; 46898 queued; 1365 Nitro groups.
+Inspected 15000 files; 46402 queued; 1476 Nitro groups.
+Inspected 15500 files; 45902 queued; 1589 Nitro groups.
+Inspected 16000 files; 45402 queued; 1707 Nitro groups.
+Inspected 16500 files; 44902 queued; 1822 Nitro groups.
+Inspected 17000 files; 44402 queued; 1858 Nitro groups.
+Inspected 17500 files; 43902 queued; 1859 Nitro groups.
+Inspected 18000 files; 43402 queued; 1859 Nitro groups.
+Inspected 18500 files; 42902 queued; 1859 Nitro groups.
+Inspected 19000 files; 42402 queued; 1859 Nitro groups.
+Inspected 19500 files; 41902 queued; 1859 Nitro groups.
+Inspected 20000 files; 41402 queued; 1859 Nitro groups.
+Inspected 20500 files; 40902 queued; 1866 Nitro groups.
+Inspected 21000 files; 40402 queued; 1873 Nitro groups.
+Inspected 21500 files; 39902 queued; 1879 Nitro groups.
+Inspected 22000 files; 39402 queued; 1880 Nitro groups.
+Inspected 22500 files; 38902 queued; 1885 Nitro groups.
+Inspected 23000 files; 38402 queued; 1890 Nitro groups.
+Inspected 23500 files; 37902 queued; 1892 Nitro groups.
+Inspected 24000 files; 37402 queued; 1895 Nitro groups.
+Inspected 24500 files; 36902 queued; 1895 Nitro groups.
+Inspected 25000 files; 36402 queued; 1895 Nitro groups.
+Inspected 25500 files; 36019 queued; 1895 Nitro groups.
+Inspected 26000 files; 35931 queued; 1895 Nitro groups.
+Inspected 26500 files; 35829 queued; 1895 Nitro groups.
+Inspected 27000 files; 35636 queued; 1895 Nitro groups.
+Inspected 27500 files; 35437 queued; 1895 Nitro groups.
+Inspected 28000 files; 35228 queued; 1897 Nitro groups.
+Inspected 28500 files; 35002 queued; 1898 Nitro groups.
+Inspected 29000 files; 34803 queued; 1898 Nitro groups.
+Inspected 29500 files; 34573 queued; 1899 Nitro groups.
+Inspected 30000 files; 34461 queued; 1899 Nitro groups.
+Inspected 30500 files; 34359 queued; 1899 Nitro groups.
+Inspected 31000 files; 34186 queued; 1899 Nitro groups.
+Inspected 31500 files; 33970 queued; 1901 Nitro groups.
+Inspected 32000 files; 33783 queued; 1905 Nitro groups.
+Inspected 32500 files; 33573 queued; 1907 Nitro groups.
+Inspected 33000 files; 33382 queued; 1910 Nitro groups.
+Inspected 33500 files; 33182 queued; 1910 Nitro groups.
+Inspected 34000 files; 32960 queued; 1910 Nitro groups.
+Inspected 34500 files; 32771 queued; 1911 Nitro groups.
+Inspected 35000 files; 32595 queued; 1913 Nitro groups.
+Inspected 35500 files; 32376 queued; 1913 Nitro groups.
+Inspected 36000 files; 32129 queued; 1913 Nitro groups.
+Inspected 36500 files; 31662 queued; 1913 Nitro groups.
+Inspected 37000 files; 31716 queued; 1914 Nitro groups.
+Inspected 37500 files; 31216 queued; 1914 Nitro groups.
+Inspected 38000 files; 30716 queued; 1914 Nitro groups.
+Inspected 38500 files; 30216 queued; 1915 Nitro groups.
+Inspected 39000 files; 29716 queued; 1915 Nitro groups.
+Inspected 39500 files; 29222 queued; 1915 Nitro groups.
+Inspected 40000 files; 29648 queued; 1915 Nitro groups.
+Inspected 40500 files; 29747 queued; 1915 Nitro groups.
+Inspected 41000 files; 29289 queued; 1915 Nitro groups.
+Inspected 41500 files; 28898 queued; 1915 Nitro groups.
+Inspected 42000 files; 28398 queued; 1915 Nitro groups.
+Inspected 42500 files; 27898 queued; 1915 Nitro groups.
+Inspected 43000 files; 27398 queued; 1915 Nitro groups.
+Inspected 43500 files; 26898 queued; 1915 Nitro groups.
+Inspected 44000 files; 26398 queued; 1915 Nitro groups.
+Inspected 44500 files; 25898 queued; 1915 Nitro groups.
+Inspected 45000 files; 25398 queued; 1915 Nitro groups.
+Inspected 45500 files; 24898 queued; 1915 Nitro groups.
+Inspected 46000 files; 24398 queued; 1915 Nitro groups.
+Inspected 46500 files; 23898 queued; 1915 Nitro groups.
+Inspected 47000 files; 23398 queued; 1915 Nitro groups.
+Inspected 47500 files; 22898 queued; 1915 Nitro groups.
+Inspected 48000 files; 22398 queued; 1915 Nitro groups.
+Inspected 48500 files; 21898 queued; 1915 Nitro groups.
+Inspected 49000 files; 21398 queued; 1915 Nitro groups.
+Inspected 49500 files; 20898 queued; 1915 Nitro groups.
+Inspected 50000 files; 20398 queued; 1915 Nitro groups.
+Inspected 50500 files; 19898 queued; 1915 Nitro groups.
+Inspected 51000 files; 19398 queued; 1915 Nitro groups.
+Inspected 51500 files; 18898 queued; 1915 Nitro groups.
+Inspected 52000 files; 18398 queued; 1915 Nitro groups.
+Inspected 52500 files; 17898 queued; 1915 Nitro groups.
+Inspected 53000 files; 17398 queued; 1915 Nitro groups.
+Inspected 53500 files; 16898 queued; 1915 Nitro groups.
+Inspected 54000 files; 16398 queued; 1915 Nitro groups.
+Inspected 54500 files; 15898 queued; 1915 Nitro groups.
+Inspected 55000 files; 15398 queued; 1915 Nitro groups.
+Inspected 55500 files; 14898 queued; 1915 Nitro groups.
+Inspected 56000 files; 14398 queued; 1915 Nitro groups.
+Inspected 56500 files; 13898 queued; 1915 Nitro groups.
+Inspected 57000 files; 13398 queued; 1915 Nitro groups.
+Inspected 57500 files; 12898 queued; 1915 Nitro groups.
+Inspected 58000 files; 12398 queued; 1915 Nitro groups.
+Inspected 58500 files; 11898 queued; 1915 Nitro groups.
+Inspected 59000 files; 11398 queued; 1915 Nitro groups.
+Inspected 59500 files; 10898 queued; 1915 Nitro groups.
+Inspected 60000 files; 10398 queued; 1915 Nitro groups.
+Inspected 60500 files; 9898 queued; 1915 Nitro groups.
+Inspected 61000 files; 9398 queued; 1915 Nitro groups.
+Inspected 61500 files; 8918 queued; 1943 Nitro groups.
+Inspected 62000 files; 8418 queued; 2017 Nitro groups.
+Inspected 62500 files; 7918 queued; 2135 Nitro groups.
+Inspected 63000 files; 7418 queued; 2289 Nitro groups.
+Inspected 63500 files; 6918 queued; 2389 Nitro groups.
+Inspected 64000 files; 6419 queued; 2517 Nitro groups.
+Inspected 64500 files; 5919 queued; 2595 Nitro groups.
+Inspected 65000 files; 5424 queued; 2655 Nitro groups.
+Inspected 65500 files; 4926 queued; 2777 Nitro groups.
+Inspected 66000 files; 4426 queued; 2872 Nitro groups.
+Inspected 66500 files; 3928 queued; 2959 Nitro groups.
+Inspected 67000 files; 3428 queued; 3046 Nitro groups.
+Inspected 67500 files; 2928 queued; 3142 Nitro groups.
+Inspected 68000 files; 2429 queued; 3237 Nitro groups.
+Inspected 68500 files; 1930 queued; 3262 Nitro groups.
+Inspected 69000 files; 1595 queued; 3264 Nitro groups.
+Inspected 69500 files; 1395 queued; 3264 Nitro groups.
+Inspected 70000 files; 1195 queued; 3264 Nitro groups.
+Inspected 70500 files; 1266 queued; 3280 Nitro groups.
+Inspected 71000 files; 4080 queued; 3280 Nitro groups.
+Inspected 71500 files; 5859 queued; 3297 Nitro groups.
+Inspected 72000 files; 5359 queued; 3350 Nitro groups.
+Inspected 72500 files; 4859 queued; 3403 Nitro groups.
+Inspected 73000 files; 4359 queued; 3452 Nitro groups.
+Inspected 73500 files; 3859 queued; 3506 Nitro groups.
+Inspected 74000 files; 3359 queued; 3558 Nitro groups.
+Inspected 74500 files; 2859 queued; 3606 Nitro groups.
+Inspected 75000 files; 2359 queued; 3653 Nitro groups.
+Inspected 75500 files; 1859 queued; 3699 Nitro groups.
+Inspected 76000 files; 1359 queued; 3750 Nitro groups.
+Inspected 76500 files; 859 queued; 3800 Nitro groups.
+Inspected 77000 files; 359 queued; 3853 Nitro groups.
+TEXTURE_EXPORT: 77359 inspected, 7152 archives extracted, 570 duplicate archives, 37331 unresolved, 0 failed, 3891 Nitro groups held for the texture stages
+Textures resource store: 7481 processed, 0 reused
+Hashing completed stage: textures
+Completed stage: textures (1999.6s)
+Preparing: 2d
+Transaction 2ed0196a25e5 opened for stage 2d (staged)
+DQIX 2D: inventorying 77359 inputs; output J:\dqix-agent3-2026-12-21\fresh\ws\a5bbe96f69256d97\b-251d452f2153\.2d.staging-d6b66d32577344d6830b542a969057e3
+2d resource store: 14844 processed, 0 reused
+DQIX 2D: finished 79365 files, 11326 PNGs, 0 failed, 77765 unresolved (including 20220 upstream and 139 metadata skips); Complete=false
+Hashing completed stage: 2d
+Completed stage: 2d (943.3s)
+Preparing: maps
+Transaction c4fb77d593ab opened for stage maps (staged)
+DQIX maps: inventorying 268 minimap OBG sources; output J:\dqix-agent3-2026-12-21\fresh\ws\a5bbe96f69256d97\b-251d452f2153\.maps.staging-207aa3e112bb47fe9d1bfb7996e672ef
+DQIX maps: wrote 268 sources to J:\dqix-agent3-2026-12-21\fresh\ws\a5bbe96f69256d97\b-251d452f2153\.maps.staging-207aa3e112bb47fe9d1bfb7996e672ef
+Hashing completed stage: maps
+Completed stage: maps (7.1s)
+Preparing: recovery
+Transaction e94643f87757 opened for stage recovery (direct)
+Wrapper recovery: examined 4658; recovered 0; unresolved 344
+Hashing completed stage: recovery
+Completed stage: recovery (372.1s)
+Preparing: candidates
+Transaction f5adea36cead opened for stage candidates (staged)
+Inspected 100/3216 Nitro contexts; 158 candidates.
+Inspected 200/3216 Nitro contexts; 376 candidates.
+Inspected 300/3216 Nitro contexts; 597 candidates.
+Inspected 400/3216 Nitro contexts; 1055 candidates.
+Inspected 500/3216 Nitro contexts; 1276 candidates.
+Inspected 600/3216 Nitro contexts; 1495 candidates.
+Inspected 700/3216 Nitro contexts; 1743 candidates.
+Inspected 800/3216 Nitro contexts; 2120 candidates.
+Inspected 900/3216 Nitro contexts; 2551 candidates.
+Inspected 1000/3216 Nitro contexts; 2967 candidates.
+Inspected 1100/3216 Nitro contexts; 3274 candidates.
+Inspected 1200/3216 Nitro contexts; 3584 candidates.
+Inspected 1300/3216 Nitro contexts; 3991 candidates.
+Inspected 1400/3216 Nitro contexts; 4273 candidates.
+Inspected 1500/3216 Nitro contexts; 4723 candidates.
+Inspected 1600/3216 Nitro contexts; 4940 candidates.
+Inspected 1700/3216 Nitro contexts; 5165 candidates.
+Inspected 1800/3216 Nitro contexts; 5413 candidates.
+Inspected 2000/3216 Nitro contexts; 7881 candidates.
+Inspected 2100/3216 Nitro contexts; 8135 candidates.
+Inspected 2200/3216 Nitro contexts; 8353 candidates.
+Inspected 2300/3216 Nitro contexts; 8608 candidates.
+Inspected 2400/3216 Nitro contexts; 8854 candidates.
+Inspected 2500/3216 Nitro contexts; 9100 candidates.
+Inspected 2600/3216 Nitro contexts; 9248 candidates.
+Inspected 2700/3216 Nitro contexts; 9248 candidates.
+Inspected 2800/3216 Nitro contexts; 9248 candidates.
+Inspected 2900/3216 Nitro contexts; 9248 candidates.
+Inspected 3000/3216 Nitro contexts; 9248 candidates.
+Inspected 3100/3216 Nitro contexts; 9248 candidates.
+Inspected 3200/3216 Nitro contexts; 9248 candidates.
+Candidates resource store: 1997 processed, 0 reused
+DQIX candidates: 21171 rows, 12520 review, 21127 images; J:\dqix-agent3-2026-12-21\fresh\ws\a5bbe96f69256d97\b-251d452f2153\.candidates.staging-20a7af82c8524fa9bc041edd0019301d
+Hashing completed stage: candidates
+Completed stage: candidates (346.6s)
+Preparing: context
+Transaction b15e62d592a0 opened for stage context (staged)
+DQIX context: 21171 rows, 12520 review; J:\dqix-agent3-2026-12-21\fresh\ws\a5bbe96f69256d97\b-251d452f2153\.context.staging-4aed84410d3e49e6986043331a9ceba4
+Hashing completed stage: context
+Completed stage: context (2.0s)
+Preparing: metadata
+Transaction 63b5455cd7b4 opened for stage metadata (staged)
+Hashing completed stage: metadata
+Completed stage: metadata (19.5s)
+Preparing: library
+Transaction 4f25b6bee6e5 opened for stage library (staged)
+Library resource store: 21042 processed, 0 reused
+DQIX library: 16026 assets, 21042 occurrences, 18062 review rows; J:\dqix-agent3-2026-12-21\fresh\ws\a5bbe96f69256d97\b-251d452f2153\.library.staging-75b4989d869c40d399e35b8ed3a00e98
+Hashing completed stage: library
+Completed stage: library (635.9s)
+Preparing: checkpoint
+Transaction 81366632227d opened for stage checkpoint (staged)
+Wrote checkpoint: J:\dqix-agent3-2026-12-21\fresh\ws\a5bbe96f69256d97\b-251d452f2153\.checkpoint.staging-4c68cc0206364b4fa815b95e40df995a\viewer-checkpoint.json (assets=16026, occurrences=21042)
+Hashing completed stage: checkpoint
+Completed stage: checkpoint (38.8s)
+Preparing: inventory
+Transaction 0c71c68ac653 opened for stage inventory (staged)
+Building universal inventory from the ROM
+Universal inventory: 104031 entries, 8191 parsed containers, schema 1, sha256 ab4dd40e4c4405748c48c24ccfacb5984f2221f1d8dbf71173bb7b161d85cce2
+Hashing completed stage: inventory
+Completed stage: inventory (71.0s)
+Building area model manifest for 669 map archives from J:\dqix-agent3-2026-12-21\fresh\ws\a5bbe96f69256d97\b-251d452f2153\UNPACKED\data\data\map
+Area model manifest: Built area manifest for 669 areas (661 supported, 8 blocked) in 14.9s.
+Activated build b-251d452f2153 at J:\dqix-agent3-2026-12-21\fresh\ws\a5bbe96f69256d97\prepared-workspace.json
+Build: J:\dqix-agent3-2026-12-21\fresh\ws\a5bbe96f69256d97\b-251d452f2153
+Data fingerprint: 4ea706b318720f5981d3b730dff5640d60145c3c6535ae3e328664a4728252bb
+Complete: True
+PERF|load.prep_rom|4492446
+PERF|load.prep_stage.extraction|22815
+  extraction: executed (22.8 s) - 7516 files written.
+PERF|load.prep_stage.fonts|10363
+  fonts: executed (10.4 s) - 539 entries, 537 PNG masks.
+PERF|load.prep_stage.symbols|2911
+  symbols: executed (2.9 s) - 53 entries, 53 candidate contexts.
+PERF|load.prep_stage.textures|1999593
+  textures: executed (1999.6 s) - 77359 files inspected, 7152 archives extracted, 37331 unresolved.
+PERF|load.prep_stage.2d|943324
+  2d: executed (943.3 s) - 79365 files, 11326 PNGs, 0 failed, 77765 unresolved.
+PERF|load.prep_stage.maps|7095
+  maps: executed (7.1 s) - 268 sources.
+PERF|load.prep_stage.recovery|372076
+  recovery: executed (372.1 s) - 0 recovered Nitro resources, 344 review items, 4658 wrapper sources examined.
+PERF|load.prep_stage.candidates|346633
+  candidates: executed (346.6 s) - 21171 rows, 12520 review, 21127 images across 3216 Nitro contexts.
+PERF|load.prep_stage.context|2001
+  context: executed (2.0 s) - 21171 rows, 12520 review, 0 carried failures.
+PERF|load.prep_stage.metadata|19490
+  metadata: executed (19.5 s) - 21171 rows, 21171 mapped read-only, 0 blocked.
+PERF|load.prep_stage.library|635947
+  library: executed (635.9 s) - 16026 assets, 21042 occurrences, 18062 review rows, 16026 verified copies.
+PERF|load.prep_stage.checkpoint|38825
+  checkpoint: executed (38.8 s) - 16026 assets, 21042 occurrences, 6 manifests.
+PERF|load.prep_stage.inventory|71028
+  inventory: executed (71.0 s) - 104031 entries, 8191 parsed containers.
+Run record: J:\dqix-agent3-2026-12-21\fresh\ws\a5bbe96f69256d97\b-251d452f2153\preparation-run.json

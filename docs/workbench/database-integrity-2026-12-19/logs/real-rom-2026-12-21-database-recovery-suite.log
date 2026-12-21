@@ -1,0 +1,93 @@
+--- section: interrupted stage transactions
+PASS: the baseline 2d stage exits 0
+PASS: the baseline 2d stage writes output and receipt
+PASS: kept-committed recovery exits 0
+PASS: kept-committed recovery is reported
+PASS: kept-committed recovery keeps the finished output byte for byte
+PASS: kept-committed recovery reuses the stage
+PASS: kept-committed recovery record names its action
+PASS: tx-2d has no transaction residue
+PASS: tx-2d has no staging or previous folders
+PASS: kept-previous-in-place recovery exits 0
+PASS: kept-previous-in-place recovery is reported
+PASS: kept-previous-in-place recovery record names its action
+PASS: the stage is redone after a missing receipt and restores the clean output
+PASS: tx-2d has no transaction residue
+PASS: tx-2d has no staging or previous folders
+PASS: dropped-unfinished recovery exits 0
+PASS: dropped-unfinished recovery is reported
+PASS: dropped-unfinished recovery record names its action
+PASS: dropped-unfinished removes the junk and writes a clean stage
+PASS: tx-drop has no transaction residue
+PASS: tx-drop has no staging or previous folders
+PASS: the baseline direct recovery stage exits 0
+PASS: restored-previous recovery exits 0
+PASS: restored-previous recovery is reported for the direct stage
+PASS: restored-previous output is back byte for byte
+PASS: restored-previous keeps the matching receipt and reuses the stage
+PASS: restored-previous recovery record names its action
+PASS: tx-recovery has no transaction residue
+PASS: tx-recovery has no staging or previous folders
+PASS: ambiguous recovery is refused
+PASS: ambiguous recovery changes no byte and keeps the journal
+PASS: an escaping journal path is refused
+PASS: an escaping journal path changes no byte
+PASS: an unsupported journal kind is refused
+PASS: an unsupported journal kind changes no byte
+PASS: an orphan partial marker without a journal is cleaned and the stage runs
+PASS: the orphan staging folder and marker are gone
+--- section: corrupt cache entries and missing records
+PASS: the cache baseline 2d stage exits 0
+PASS: a tampered output with a valid receipt is detected and redone
+PASS: the redone stage restores the recorded output and receipt
+PASS: cache has no transaction residue
+PASS: cache has no staging or previous folders
+PASS: a missing stage receipt with an existing output is redone
+PASS: the redone stage writes an executed receipt and keeps the output clean
+PASS: cache has no transaction residue
+PASS: cache has no staging or previous folders
+PASS: a corrupt stage receipt is detected and the stage is redone
+PASS: the redo replaces the corrupt receipt with an executed receipt and clean output
+PASS: cache has no transaction residue
+PASS: cache has no staging or previous folders
+PASS: a truncated stage receipt is detected and the stage is redone
+PASS: the redo after a truncated receipt restores clean output and a valid receipt
+PASS: cache has no transaction residue
+PASS: cache has no staging or previous folders
+PASS: an incomplete stage receipt is treated as unusable and redone
+PASS: the redo after an incomplete receipt restores clean output and a valid receipt
+PASS: cache has no transaction residue
+PASS: cache has no staging or previous folders
+PASS: the shipped identity computes the stage keys
+PASS: the identity names the checkpoint stage key
+PASS: a complete synthetic build repairs as current
+PASS: a build with a missing stage receipt is not accepted
+PASS: a missing stage receipt is not silently rewritten
+PASS: a build with a corrupt stage receipt is not accepted
+PASS: a corrupt stage receipt is not silently rewritten
+PASS: a build with a corrupt checkpoint is refused
+PASS: a build with a missing manifest is refused and named
+PASS: a build with INCOMPLETE.txt is not accepted
+PASS: an incomplete build is not silently rewritten
+PASS: the build is current again after the damage is removed
+--- section: migration, workspace move and fresh generation
+PASS: a legacy synthetic database migrates 1 -> 2
+PASS: the migrated pointer is portable schema 2
+PASS: the migrated manifest records schema 2 and legacy origin
+PASS: migration preserves the checkpoint byte for byte
+PASS: a repeated migration is a no-op
+PASS: a moved schema-2 workspace is repaired or already current
+PASS: after the move the checkpoint names its new build
+PASS: the moved pointer stays portable schema 2 with relative paths
+PASS: the moved pointer matches the repaired checkpoint hash
+PASS: a second repair of the moved workspace reports current and is an idempotent no-op
+PASS: the moved migrated database still reports migration none
+PASS: fresh-generation activation probe exits 0
+PASS: the fresh generation B can become the active pointer
+PASS: the older generation A is not deleted by activation
+PASS: the activation pointer names build B in schema 2
+PASS: an incomplete fresh build is never reported as current
+PASS: refusing an incomplete fresh build changes no byte
+
+PASS: 87 database recovery regression checks. Evidence: C:\Users\johnn\AppData\Local\Temp\dqix-db-recovery-d343c53a
+EXIT=0

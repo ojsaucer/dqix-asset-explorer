@@ -1,0 +1,8 @@
+Repair state: relocated
+Repair action: rewritten
+Reason: Two recorded paths now point at this build. Manifests were hashed first; no stage output was touched.
+Checkpoint: J:\dqix-agent3-2026-12-21\fresh\ws\a5bbe96f69256d97\b-251d452f2153\checkpoint\viewer-checkpoint.json
+Manifest directory: J:\dqix-agent3-2026-12-21\fresh\ws\a5bbe96f69256d97\b-251d452f2153\TEXTURE_LIBRARY
+Manifests checked: 6
+Receipt: J:\dqix-agent3-2026-12-21\fresh\ws\a5bbe96f69256d97\b-251d452f2153\checkpoint\repair.receipt.json
+EXIT=0
