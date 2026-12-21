@@ -1,0 +1,15 @@
+{
+    "ScenarioKey":  "shared-dependency",
+    "MeasuredDenominator":  "21042",
+    "ResourcesProcessed":  "3",
+    "ResourcesReused":  "21039",
+    "ResourcesInvalidated":  "3",
+    "ResourcesAdded":  "0",
+    "StagesReran":  "library",
+    "StagesReused":  "",
+    "ElapsedSeconds":  "530.8",
+    "CleanBuildMatch":  "True",
+    "Result":  "pass",
+    "Notes":  "append marker to shared library image TEXTURE_CANDIDATES\\images\\i0001692.png referenced by 3 eligible rows; clean comparator 700.2 s, C:\\Users\\johnn\\Desktop\\dqix-wt\\incremental-invalidation\\docs\\workbench\\incremental-invalidation-2026-12-19\\logs\\real\\08-shared-dependency.log.clean.log",
+    "Evidence":  "C:\\Users\\johnn\\Desktop\\dqix-wt\\incremental-invalidation\\docs\\workbench\\incremental-invalidation-2026-12-19\\logs\\real\\08-shared-dependency.log"
+}

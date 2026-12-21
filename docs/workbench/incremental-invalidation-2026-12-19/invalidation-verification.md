@@ -335,3 +335,7 @@ Jay approved a test build. This is a test build only: no portable package, no re
 ### Scenario 2 one-texture rerun after harness fix (2026-12-20)
 
 Rerun in fresh scenario folder `J:/dqix-invalidation-2026-12-20-fixed/scenarios/02-one-texture` (attempt 1 preserved as `02-one-texture-attempt1-harness-log`; attempt 1 logs preserved as `*-attempt1-harness.*`). Result: PASS, `CleanBuildMatch=True`; denominator 14,844; 1 processed; 14,843 reused; 1 invalidated; 0 added; elapsed 1,001.1 s; clean comparator 1,076.4 s. Incremental `2d-generation.log` line 2 is `2d resource store: 1 processed, 14843 reused`; clean line 2 is `2d resource store: 14844 processed, 0 reused`; all other generation-log bytes match, and the store manifest/index/objects and stage receipt compare equal. Matrix row 2: `pass`.
+
+### Scenario 8 shared-dependency (2026-12-20)
+
+Stage-only run in `J:/dqix-invalidation-2026-12-20-fixed/scenarios/08-shared-dependency` with the `273cf23` build. Target: shared library image `TEXTURE_CANDIDATES\images\i0001692.png`, referenced by 3 eligible rows. Result: PASS, `CleanBuildMatch=True`; denominator 21,042; 3 processed; 21,039 reused; 3 invalidated; 0 added; elapsed 530.8 s; clean comparator 700.2 s. Incremental `library-generation.log` line 1 is `Library resource store: 3 processed, 21039 reused`; clean line 1 is `Library resource store: 21042 processed, 0 reused`; all other generation-log bytes match, and store and receipt compare equal. Matrix row 8: `pass`. Rows 3, 7, 6, 5 remain `not run`; the turn ended before their 60-minute start threshold.

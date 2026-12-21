@@ -1,0 +1,8 @@
+Preparing: library
+Transaction 8bd4d3d12bc4 opened for stage library (staged)
+Library resource store: 21042 processed, 0 reused
+DQIX library: 16026 assets, 21042 occurrences, 18062 review rows; J:\dqix-invalidation-2026-12-20-fixed\scenarios\08-shared-dependency\clean-build\.library.staging-35aeceb9ae554eb88a81c08b3c0c0165
+Hashing completed stage: library
+Completed stage: library (698.0s)
+STAGE library executed: 16026 assets, 21042 occurrences, 18062 review rows, 16026 verified copies.
+STAGE library executed

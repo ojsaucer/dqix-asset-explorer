@@ -1,0 +1,10 @@
+--- Scenario 8 shared-dependency post-fix generation logs ---
+INCREMENTAL:
+Library resource store: 3 processed, 21039 reused
+DQIX library: 16026 assets, 21042 occurrences, 18062 review rows; .\.library.staging-e206bd1bec7411b364dd0299cb5fc2fb
+CLEAN:
+Library resource store: 21042 processed, 0 reused
+DQIX library: 16026 assets, 21042 occurrences, 18062 review rows; .\.library.staging-e206bd1bec7411b364dd0299cb5fc2fb
+
+--- Comparison ---
+CleanBuildMatch=True
