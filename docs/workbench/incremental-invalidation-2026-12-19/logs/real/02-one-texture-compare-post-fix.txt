@@ -1,0 +1,12 @@
+Scenario 2 one-texture clean comparison after fix 273cf23 (2026-12-20)
+Mutation: append marker to UNPACKED\data\data\ani\al_qu.spr (row a000001).
+Incremental build: 2d resource store 1 processed, 14843 reused; stage 976.3 s; invocation 978.6 s.
+Clean comparator: 2d resource store 14844 processed, 0 reused; stage 956.0 s; comparator 958 s.
+Manifest SHA-256 equal both: 34754dbdc6acb5f73d1119fa409dde52ce5381677ffa33951a1838b60b6986d0.
+Index SHA-256 equal both: ab2c3b807798c68a65ee0e55b2a97cd6cf6ab9d5bbac265226037957acda8ca1.
+Objects: 25440 incremental, 25440 clean; object name sets equal (no incremental-only or clean-only objects).
+Old pre-fix orphan 417798cdfcbb4322b3cfe9095826e0b8f9db78ad0455c91e3dd85d17160123b2 absent.
+Stage-2d receipt projection equal except TotalMilliseconds (976176.2291 vs 955959.0289).
+Support log 2d-generation.log differs only at line 2: incremental "2d resource store: 1 processed, 14843 reused" vs clean "2d resource store: 14844 processed, 0 reused".
+Compare-Builds returned Equal False because it hashes 2d-generation.log as a support log and does not ignore that expected store statistics line.
+Result: CleanBuildMatch False; row stays not run (measured store bytes match). Harness comparison defect recorded; no product code change.

@@ -1,0 +1,9 @@
+Preparing: 2d
+Transaction 89df7daaa6ec opened for stage 2d (staged)
+DQIX 2D: inventorying 77359 inputs; output J:\dqix-invalidation-2026-12-20-fixed\scenarios\02-one-texture\inc-build\.2d.staging-80bc2f42779b4bc09104f5951c6ab9a9
+2d resource store: 1 processed, 14843 reused
+DQIX 2D: finished 79365 files, 11326 PNGs, 0 failed, 77765 unresolved (including 20220 upstream and 139 metadata skips); Complete=false
+Hashing completed stage: 2d
+Completed stage: 2d (976.3s)
+STAGE 2d executed: 79365 files, 11326 PNGs, 0 failed, 77765 unresolved.
+STAGE 2d executed

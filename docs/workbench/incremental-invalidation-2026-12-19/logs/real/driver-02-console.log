@@ -1,0 +1,23 @@
+--- scenario 2 one-texture: One texture changed
+scenario 2 one-texture: fail; processed 1, reused 14843, invalidated 1, added 0, elapsed 978.6 s, clean-match False
+
+
+ScenarioKey          : one-texture
+MeasuredDenominator  : 14844
+ResourcesProcessed   : 1
+ResourcesReused      : 14843
+ResourcesInvalidated : 1
+ResourcesAdded       : 0
+StagesReran          : 2d
+StagesReused         : 
+ElapsedSeconds       : 978.6
+CleanBuildMatch      : False
+Result               : fail
+Notes                : append marker to UNPACKED\data\data\ani\al_qu.spr (row a000001); clean comparator 958 s, C:\User
+                       s\johnn\Desktop\dqix-wt\incremental-invalidation\docs\workbench\incremental-invalidation-2026-12
+                       -19\logs\real\02-one-texture.log.clean.log
+Evidence             : C:\Users\johnn\Desktop\dqix-wt\incremental-invalidation\docs\workbench\incremental-invalidation-
+                       2026-12-19\logs\real\02-one-texture.log
+
+
+

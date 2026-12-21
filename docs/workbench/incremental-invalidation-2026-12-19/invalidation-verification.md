@@ -319,3 +319,11 @@ Jay approved a test build. This is a test build only: no portable package, no re
 - Clean comparator: full seeded `-Stage textures`; stage 1370.3 s; driver comparator 1,372.2 s.
 - Measured row: denominator 7,481; processed 1; reused 7,480; invalidated 1; added 0; stages reran `textures`; CleanBuildMatch **True**; Result **pass**.
 - Pre-fix logs preserved as `logs/real/*-pre-fix.*`; new evidence `logs/real/04-one-archive-member.log`, `.log.clean.log`, `.json`, `driver-04-console.log`.
+
+### Scenario 2 `one-texture` after fix (store parity equal, harness comparison still False; row `not run`)
+
+- Ran on the same fresh workspace root and test build `273cf23`; seeded builds under `scenarios/02-one-texture`; mutation appended a marker to `UNPACKED\data\data\ani\al_qu.spr` (row a000001).
+- Incremental `-Stage 2d`: `2d resource store: 1 processed, 14843 reused`; stage 976.3 s; invocation 978.6 s. Incremental `objects`: 25,440 files; old pre-fix orphan `417798...` absent.
+- Clean comparator: `2d resource store: 14844 processed, 0 reused`; stage 956.0 s; driver comparator 958 s.
+- Measured row: denominator 14,844; processed 1; reused 14,843; invalidated 1; added 0; stages reran `2d`; CleanBuildMatch **False**; Result **not run**.
+- Exact comparison (`logs/real/02-one-texture-compare-post-fix.txt`): manifest SHA-256 equal `34754dbd...`; index SHA-256 equal `ab2c3b80...`; objects 25,440 = 25,440 with equal object name sets; stage-2d receipt projection equal except `TotalMilliseconds`. The only difference `Compare-Builds` reports is support log `2d-generation.log`, which differs in the expected store statistics line (`1 processed, 14843 reused` vs `14844 processed, 0 reused`). The harness includes the target stage's generation log in the raw support-log hash comparison, so scenario 2 cannot match even though every store byte set matches. Recorded as a harness comparison defect; row 2 stays `not run`.
