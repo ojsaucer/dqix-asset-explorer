@@ -1,0 +1,122 @@
+ROM: C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds
+Source root: C:\Users\johnn\Desktop\dqix-wt\master
+Workspace: J:\dqix-agent3-2026-12-21\interrupt2\ws
+Reading preparation identity
+Recovered the interrupted 2d attempt: dropped-unfinished - The unfinished attempt was dropped; it had no earlier output, so the stage has none.
+Recovery record: J:\dqix-agent3-2026-12-21\interrupt2\ws\a5bbe96f69256d97\b-251d452f2153\recovery-61af1ed89fca4341898893ffd059ac6c.json
+Build folder: b-251d452f2153
+Reused completed stage: extraction (stage key 388ec81341f34608)
+Reused completed stage: fonts (stage key 12c679ae96e6d9b8)
+Reused completed stage: symbols (stage key 725fa4c34a463e39)
+Reused completed stage: textures (stage key 42625990739c23c0)
+Preparing: 2d
+Transaction 0a2ee6cedc17 opened for stage 2d (staged)
+DQIX 2D: inventorying 77359 inputs; output J:\dqix-agent3-2026-12-21\interrupt2\ws\a5bbe96f69256d97\b-251d452f2153\.2d.staging-4a9605550c684eb7b3af4d7c8ba032a4
+2d resource store: 14844 processed, 0 reused
+DQIX 2D: finished 79365 files, 11326 PNGs, 0 failed, 77765 unresolved (including 20220 upstream and 139 metadata skips); Complete=false
+Hashing completed stage: 2d
+Completed stage: 2d (552.8s)
+Preparing: maps
+Transaction c09cd8d73f2f opened for stage maps (staged)
+DQIX maps: inventorying 268 minimap OBG sources; output J:\dqix-agent3-2026-12-21\interrupt2\ws\a5bbe96f69256d97\b-251d452f2153\.maps.staging-1ace112ecda44a239f42570f3e71b6a8
+DQIX maps: wrote 268 sources to J:\dqix-agent3-2026-12-21\interrupt2\ws\a5bbe96f69256d97\b-251d452f2153\.maps.staging-1ace112ecda44a239f42570f3e71b6a8
+Hashing completed stage: maps
+Completed stage: maps (5.9s)
+Preparing: recovery
+Transaction 140f626b65f9 opened for stage recovery (direct)
+Wrapper recovery: examined 4658; recovered 0; unresolved 344
+Hashing completed stage: recovery
+Completed stage: recovery (429.9s)
+Preparing: candidates
+Transaction 9cc8b139c7f4 opened for stage candidates (staged)
+Inspected 100/3216 Nitro contexts; 158 candidates.
+Inspected 200/3216 Nitro contexts; 376 candidates.
+Inspected 300/3216 Nitro contexts; 597 candidates.
+Inspected 400/3216 Nitro contexts; 1055 candidates.
+Inspected 500/3216 Nitro contexts; 1276 candidates.
+Inspected 600/3216 Nitro contexts; 1495 candidates.
+Inspected 700/3216 Nitro contexts; 1743 candidates.
+Inspected 800/3216 Nitro contexts; 2120 candidates.
+Inspected 900/3216 Nitro contexts; 2551 candidates.
+Inspected 1000/3216 Nitro contexts; 2967 candidates.
+Inspected 1100/3216 Nitro contexts; 3274 candidates.
+Inspected 1200/3216 Nitro contexts; 3584 candidates.
+Inspected 1300/3216 Nitro contexts; 3991 candidates.
+Inspected 1400/3216 Nitro contexts; 4273 candidates.
+Inspected 1500/3216 Nitro contexts; 4723 candidates.
+Inspected 1600/3216 Nitro contexts; 4940 candidates.
+Inspected 1700/3216 Nitro contexts; 5165 candidates.
+Inspected 1800/3216 Nitro contexts; 5413 candidates.
+Inspected 2000/3216 Nitro contexts; 7881 candidates.
+Inspected 2100/3216 Nitro contexts; 8135 candidates.
+Inspected 2200/3216 Nitro contexts; 8353 candidates.
+Inspected 2300/3216 Nitro contexts; 8608 candidates.
+Inspected 2400/3216 Nitro contexts; 8854 candidates.
+Inspected 2500/3216 Nitro contexts; 9100 candidates.
+Inspected 2600/3216 Nitro contexts; 9248 candidates.
+Inspected 2700/3216 Nitro contexts; 9248 candidates.
+Inspected 2800/3216 Nitro contexts; 9248 candidates.
+Inspected 2900/3216 Nitro contexts; 9248 candidates.
+Inspected 3000/3216 Nitro contexts; 9248 candidates.
+Inspected 3100/3216 Nitro contexts; 9248 candidates.
+Inspected 3200/3216 Nitro contexts; 9248 candidates.
+Candidates resource store: 1997 processed, 0 reused
+DQIX candidates: 21171 rows, 12520 review, 21127 images; J:\dqix-agent3-2026-12-21\interrupt2\ws\a5bbe96f69256d97\b-251d452f2153\.candidates.staging-5bf6176d6f12481d9d142c94f6746de9
+Hashing completed stage: candidates
+Completed stage: candidates (477.6s)
+Preparing: context
+Transaction 77392a3b4d68 opened for stage context (staged)
+DQIX context: 21171 rows, 12520 review; J:\dqix-agent3-2026-12-21\interrupt2\ws\a5bbe96f69256d97\b-251d452f2153\.context.staging-86d5e4de8bd1435bb0b350062e3b64d7
+Hashing completed stage: context
+Completed stage: context (2.0s)
+Preparing: metadata
+Transaction 8c3f320c5bb1 opened for stage metadata (staged)
+Hashing completed stage: metadata
+Completed stage: metadata (18.4s)
+Preparing: library
+Transaction f61a087063f3 opened for stage library (staged)
+Library resource store: 21042 processed, 0 reused
+DQIX library: 16026 assets, 21042 occurrences, 18062 review rows; J:\dqix-agent3-2026-12-21\interrupt2\ws\a5bbe96f69256d97\b-251d452f2153\.library.staging-5d4860601fea41d9bdc9392b8ba00725
+Hashing completed stage: library
+Completed stage: library (529.5s)
+Preparing: checkpoint
+Transaction 91f800000460 opened for stage checkpoint (staged)
+Wrote checkpoint: J:\dqix-agent3-2026-12-21\interrupt2\ws\a5bbe96f69256d97\b-251d452f2153\.checkpoint.staging-578262823f4044959510ba0f068e5d18\viewer-checkpoint.json (assets=16026, occurrences=21042)
+Hashing completed stage: checkpoint
+Completed stage: checkpoint (34.2s)
+Preparing: inventory
+Transaction 7ee354636758 opened for stage inventory (staged)
+Building universal inventory from the ROM
+Universal inventory: 104031 entries, 8191 parsed containers, schema 1, sha256 ab4dd40e4c4405748c48c24ccfacb5984f2221f1d8dbf71173bb7b161d85cce2
+Hashing completed stage: inventory
+Completed stage: inventory (57.1s)
+Building area model manifest for 669 map archives from J:\dqix-agent3-2026-12-21\interrupt2\ws\a5bbe96f69256d97\b-251d452f2153\UNPACKED\data\data\map
+Area model manifest: Built area manifest for 669 areas (661 supported, 8 blocked) in 10.6s.
+Activated build b-251d452f2153 at J:\dqix-agent3-2026-12-21\interrupt2\ws\a5bbe96f69256d97\prepared-workspace.json
+Build: J:\dqix-agent3-2026-12-21\interrupt2\ws\a5bbe96f69256d97\b-251d452f2153
+Data fingerprint: 4ea706b318720f5981d3b730dff5640d60145c3c6535ae3e328664a4728252bb
+Complete: True
+PERF|load.prep_rom|2136311
+  extraction: verified - Reused: stage key 388ec81341f34608 matched, 7521 file(s) hashed again.
+  fonts: verified - Reused: stage key 12c679ae96e6d9b8 matched, 540 file(s) hashed again.
+  symbols: verified - Reused: stage key 725fa4c34a463e39 matched, 120 file(s) hashed again.
+  textures: verified - Reused: stage key 42625990739c23c0 matched, 77036 file(s) hashed again.
+PERF|load.prep_stage.2d|552830
+  2d: executed (552.8 s) - 79365 files, 11326 PNGs, 0 failed, 77765 unresolved.
+PERF|load.prep_stage.maps|5899
+  maps: executed (5.9 s) - 268 sources.
+PERF|load.prep_stage.recovery|429906
+  recovery: executed (429.9 s) - 0 recovered Nitro resources, 344 review items, 4658 wrapper sources examined.
+PERF|load.prep_stage.candidates|477597
+  candidates: executed (477.6 s) - 21171 rows, 12520 review, 21127 images across 3216 Nitro contexts.
+PERF|load.prep_stage.context|1978
+  context: executed (2.0 s) - 21171 rows, 12520 review, 0 carried failures.
+PERF|load.prep_stage.metadata|18375
+  metadata: executed (18.4 s) - 21171 rows, 21171 mapped read-only, 0 blocked.
+PERF|load.prep_stage.library|529547
+  library: executed (529.5 s) - 16026 assets, 21042 occurrences, 18062 review rows, 16026 verified copies.
+PERF|load.prep_stage.checkpoint|34154
+  checkpoint: executed (34.2 s) - 16026 assets, 21042 occurrences, 6 manifests.
+PERF|load.prep_stage.inventory|57079
+  inventory: executed (57.1 s) - 104031 entries, 8191 parsed containers.
+Run record: J:\dqix-agent3-2026-12-21\interrupt2\ws\a5bbe96f69256d97\b-251d452f2153\preparation-run.json

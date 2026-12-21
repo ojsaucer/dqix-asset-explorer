@@ -1,0 +1,9 @@
+{
+  "SchemaVersion": 1,
+  "Kind": "dqix-preparation-recovery",
+  "TransactionId": "61af1ed89fca4341898893ffd059ac6c",
+  "Stage": "2d",
+  "Action": "dropped-unfinished",
+  "Detail": "The unfinished attempt was dropped; it had no earlier output, so the stage has none.",
+  "RecoveredUtc": "2026-12-21T21:58:31.9298160Z"
+}

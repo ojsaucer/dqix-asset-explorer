@@ -1,0 +1,12 @@
+{
+  "SchemaVersion": 1,
+  "Kind": "dqix-preparation-transaction",
+  "TransactionId": "61af1ed89fca4341898893ffd059ac6c",
+  "Stage": "2d",
+  "Directory": "TEXTURE_2D",
+  "Mode": "staged",
+  "HadPrevious": false,
+  "ReceiptBefore": null,
+  "Staging": ".2d.staging-c24936d2eb1a404a8443c6e8eea10c5c",
+  "StartedUtc": "2026-12-21T21:56:52.3275857Z"
+}

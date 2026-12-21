@@ -61,6 +61,18 @@ Workspace: `J:\dqix-agent3-2026-12-21\interrupt\ws` (own new empty workspace; bu
   - Final lines: `Activated build b-251d452f2153`, `Data fingerprint: 4ea706b318720f5981d3b730dff5640d60145c3c6535ae3e328664a4728252bb` (same as the fresh run), `Complete: True`. All 13 `stage-*.json` receipts exist; `INCOMPLETE.txt` is gone; no partial marker or transaction journal remains. Log `real-rom-2026-12-21-interrupt-resume.log`, run record copy `evidence\interrupt-resume-preparation-run.json`, recovery record copy `evidence\interrupt-resume-recovery-f9cd49e96469.json`.
   - This run was faster than the fresh run: textures 1,553.0 s versus 1,999.6 s, 2d 486.6 s versus 943.3 s, recovery 11.0 s versus 372.1 s, inventory 50.0 s versus 71.0 s.
 
+## 2b. Planned interruption run 2 — stopped in 2d (resumed and completed)
+
+Workspace: `J:\dqix-agent3-2026-12-21\interrupt2\ws` (own new empty workspace; build `a5bbe96f69256d97\b-251d452f2153`). Same exe (`fb1c75ab...`), same command.
+
+- **Prefix run:** start 2026-12-21T21:30:01.858Z. Completed `extraction (21.4s)`, `fonts (9.1s)`, `symbols (2.3s)`, `textures (1572.5s)`. Four stage receipts existed before `2d`. `2d` started as transaction `61af1ed89fca4341898893ffd059ac6c` at 21:56:52.328Z (`Mode: staged`, staging `.2d.staging-c24936d2eb1a404a8443c6e8eea10c5c`). The test monitor killed PID 12804 at 2026-12-21T21:57:38.048Z, **45.4 s into 2d** (wall 1,656,293 ms, exit -1). State left: `.2d.partial`, staging folder, `preparation-transaction.json` for stage `2d`, `INCOMPLETE.txt`, no `stage-2d.json`. Kill record `real-rom-2026-12-21-interrupt2-prefix.kill.txt`.
+- **Resume:** start 2026-12-21T21:58:28.6248610Z, end 2026-12-21T22:34:06.6519921Z, wall 2138030 ms (2,138.0 s), exit 0, `Complete: True`, `PERF|load.prep_rom|2136311`, run record `TotalMilliseconds` 2,136,265.
+  - Recovery line: `Recovered the interrupted 2d attempt: dropped-unfinished - The unfinished attempt was dropped; it had no earlier output, so the stage has none.` Recovery record `recovery-61af1ed89fca4341898893ffd059ac6c.json`: `TransactionId 61af1ed89fca4341898893ffd059ac6c`, `Stage 2d`, `Action dropped-unfinished`, `RecoveredUtc 2026-12-21T21:58:31.9298160Z`. Old staging folder, journal and partial marker are gone.
+  - Reused and verified (0 ms in the run record): extraction `388ec81341f34608`, fonts `12c679ae96e6d9b8`, symbols `725fa4c34a463e39`, textures `42625990739c23c0`. None of these ran again.
+  - Executed after the interruption: 2d `552.8 s` (new transaction `0a2ee6cedc17`), maps `5.9 s`, recovery `429.9 s`, candidates `477.6 s`, context `2.0 s`, metadata `18.4 s`, library `529.5 s`, checkpoint `34.2 s`, inventory `57.1 s`.
+  - Final lines: ``Activated build b-251d452f2153`, `Data fingerprint: 4ea706b318720f5981d3b730dff5640d60145c3c6535ae3e328664a4728252bb` (same as fresh run), `Complete: True`.`. All 13 `stage-*.json` receipts exist; `INCOMPLETE.txt` is gone; no partial marker or transaction journal remains. Logs `real-rom-2026-12-21-interrupt2-prefix.log`, `real-rom-2026-12-21-interrupt2-resume.log`.
+- Note: `recovery` again took much longer than its baseline value (429.9 s versus 11.0 s on resume 1 and 8.5 s in the baseline), while 2d and the small stages were fast. This supports the recorded run-to-run stage variability; no product change was made.
+
 ## 3. Recovery behaviour recheck on the merged head (short checks)
 
 ROM-free suites with the existing `3420903` win-x64 DLL:
@@ -75,5 +87,6 @@ Real checks on the completed fresh workspace with `dotnet.exe DQIXAssetExplorer.
 
 ## Remaining and defects
 
-- Remaining: second planned interruption run at a different stage (started 2026-12-21 in its own fresh workspace; see section 3 below). The first interruption run is complete.
+- Remaining: none for this brief. Both planned interruption runs are complete: interruption 1 stopped in textures (section 2) and interruption 2 stopped in 2d (section 2b).
+- Defect note: no product defect; the variable slow recovery stage (11.0 s on resume 1, 429.9 s on resume 2) and the slow fresh run are recorded measurement observations only.
 - Defects: no product defect observed in the timed fresh rebuild, the interruption-1 resume, or recovery checks on `a40158a`. Measurement caveats: fresh wall 4,494.0 s is slower than earlier runs; `recovery` 372.1 s versus 11.0 s on the resume; the fresh wrapper did not capture its exit code (the resume wrapper did, exit 0); the first test monitor script did not auto-kill (manual stop used); the second monitor waits on the `.2d.partial` marker.

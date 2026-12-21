@@ -1,0 +1,1 @@
+killed=true pid=12804 exit=-1 wallMs=1656293 startUtc=2026-12-21T21:30:01.8582723Z killUtc=2026-12-21T21:57:38.0483278Z stage=2d stageSeenUtc=2026-12-21T21:56:52.6222062Z secondsInStage=45.4 marker=J:\dqix-agent3-2026-12-21\interrupt2\ws\a5bbe96f69256d97\b-251d452f2153\.2d.partial
