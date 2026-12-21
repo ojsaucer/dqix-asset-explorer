@@ -312,6 +312,7 @@ Jay approved a test build. This is a test build only: no portable package, no re
 - App DLL: same folder `DQIXAssetExplorer.dll`; SHA-256 `cd8107d9625931c06fd07df200dd98a8aaf4307d188fc8a500e69206cf859364`.
 - Build id from `-Version`: `0.8.0+273cf233f1291660a45aa430e189640302f37331.273cf233f1291660a45aa430e189640302f37331` (report `logs/real/build-273cf23-version.txt`). Preparation manifest beside exe: 13 stages.
 - Copy for Jay: `C:\ci\artifacts\DQIXAssetExplorer-273cf233f129` (full Release app folder; exe SHA-256 matches the build above). No single-file portable package was produced.
+- Manual visual check note (2026-12-21): Jay's pass of the Models tab at 1350 x 850 at 150% scaling was on this `273cf23` build only. This build predates and does not contain the `c009dd3` Models tab changes (`work/agent1-models-gui`); those changes are not visually checked yet. A test build of merged head `2e562b0` is at `C:\ci\artifacts\DQIXAssetExplorer-2e562b04a5c1`. See `docs/workbench/models-tab-gui-2026-12-21.md`.
 - Fresh scenario workspace root: `J:/dqix-invalidation-2026-12-20-fixed`; baseline reference remains `J:/dqix-invalidation-2026-12-20/baseline/ws`.
 
 ### Scenario 4 `one-archive-member` after fix (PASS)

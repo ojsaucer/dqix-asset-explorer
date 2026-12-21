@@ -65,3 +65,12 @@ Jay's manual check on `6b50b5e5dd60` (2026-12-15 19:52) covers the missing-inven
 - Accepted workspace `ws-a2\...\b-0cf8eb52468f` was not modified; its checkpoint remains 4,465 B SHA-256 `2de507798c25c1546bee28d3951e73db5a3a891522a09ed14053fe29ef2f3483`.
 - Earlier clean-room root `cleanroom-2026-12-16-agent4` was not modified.
 - Skips are not passes.
+
+## Models tab check, 2026-12-21 (Jay's 1350 x 850 at 150% scaling)
+
+- Jay said "passes" for the Models tab at 1350 x 850 at 150% scaling on his screen.
+- Build under test: `C:\ci\artifacts\DQIXAssetExplorer-273cf233f129\DQIXAssetExplorer.exe` (commit `273cf233f1291660a45aa430e189640302f37331`, 2026-12-20; exe 162,816 bytes, SHA-256 `2c09b231aef3923125a0a4df98315cfe8fec6a36391845110127eeb894afc2c1`).
+- Scope: this pass applies to the `273cf23` build only. The `c009dd3` Models tab changes (`work/agent1-models-gui`: Filter by group, thumbnail prewarm, "No selection" part default, optional animations panel, compact 3D controls) are not in that build and are **not visually checked yet**.
+- `Test-DqixModelPreview.ps1` is classified `real-checkpoint`; it was not run (the branch worktree lacked its prepared checkpoint) and is not a pass. The 145-suite ROM-free gate on merged head `2e562b0` passed (145 total, 136 ran, 9 skipped, 0 failed).
+- Test build for the visual check: `C:\ci\artifacts\DQIXAssetExplorer-2e562b04a5c1` (merged head `2e562b04a5c19eb2012b43912ffe6b450ad5932f`), exe 162,816 bytes, SHA-256 `3fbab1e1acabd10b0d81d645e0cefec964496bca9deae1fb0a19edd2aa2946c6`; details in [models-tab-gui-2026-12-21.md](models-tab-gui-2026-12-21.md).
+- Nothing here is Certified; `accept:release` was not run.
