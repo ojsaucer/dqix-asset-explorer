@@ -1,0 +1,578 @@
+family,format,kind,reason,rows
+code,overlay,preview,No viewer for code entries yet.,35
+texture-member,BNCG,preview,"BNCG is a container member with no standalone canonical image in TEXTURE_LIBRARY; no product per-row preview or converted export exists, and the generic inspector fallback opens metadata, bounded hex and raw export.",408
+texture-member,BNCL,preview,"BNCL is a container member with no standalone canonical image in TEXTURE_LIBRARY; no product per-row preview or converted export exists, and the generic inspector fallback opens metadata, bounded hex and raw export.",370
+texture-member,BNSC,preview,"BNSC is a container member with no standalone canonical image in TEXTURE_LIBRARY; no product per-row preview or converted export exists, and the generic inspector fallback opens metadata, bounded hex and raw export.",690
+texture-member,NCGR,preview,"NCGR is a container member with no standalone canonical image in TEXTURE_LIBRARY; no product per-row preview or converted export exists, and the generic inspector fallback opens metadata, bounded hex and raw export.",224
+texture-member,NCLR,preview,"NCLR is a container member with no standalone canonical image in TEXTURE_LIBRARY; no product per-row preview or converted export exists, and the generic inspector fallback opens metadata, bounded hex and raw export.",139
+model,BMD0,preview,not measured: model first-frame preview is not claimed by the glTF export; no GUI/exe build was run.,8822
+cell,RECN,preview,"ShowCell refused: Object 3 is a affine object, which is not drawn. ",4
+cell,RECN,preview,"ShowCell refused: Object 2 is a affine object, which is not drawn. ",1
+cell,RECN,preview,"Exception calling ""ExportCellFrame"" with ""6"" argument(s): ""No cell frame is displayed: Static cell 0 has no objects, so the cell is empty (no NANR sequence in this package; no timing is claimed).""",5
+unknown,unknown,preview,"Unknown entry: no specialized viewer can be chosen for it; generic inspector shows metadata, bounded hex and raw export.",515
+text,NAT,preview,not a text table: record count 3940363 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 4083723 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 3182603 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 4304907 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 4026379 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 9981982 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 10608670 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 9629726 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 10334238 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 9232414 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 9310233 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 10252313 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 9482265 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 11096089 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 9740313 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 13500522 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 14565482 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 9924714 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 9666666 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 11702378 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 9314632 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 9834824 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 9044296 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 9105736 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 9613640 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 6205476 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 5935140 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 6799396 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 5816356 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 6488100 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 33157187 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 34918467 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 41214019 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 44732483 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 33607747 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 7565359 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 5992495 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 8073263 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 7295023 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 10092591 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 2392091 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1966107 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 2207771 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1826843 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 2912283 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 30240832 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 26402880 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 41009216 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 27906112 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 44023872 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1232923 is outside 1..65536.,2
+text,NAT,preview,not a text table: record count 1101851 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1122331 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1265691 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1490974 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1249310 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1077278 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1257502 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1339422 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 3715108 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 4325412 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 3543076 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 3768356 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 4030500 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 47886389 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 54272053 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 44273717 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 47403061 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 47484981 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 34201654 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 30081078 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 31113270 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 31604790 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 35512374 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 2072591 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1839119 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 2138127 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1835023 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 2113551 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 3530764 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 5050380 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 3362828 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 4288524 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 3473420 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1028113 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1101841 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1146897 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 966673 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1048593 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 19025988 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 18792516 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 20766788 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 17850436 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 19370052 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 13602836 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 9838612 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 7434260 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 8282132 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 15126548 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 42041429 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 46567509 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 41394261 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 47874133 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 38096981 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 24092713 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 23871529 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 30117929 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 25686057 is outside 1..65536.,2
+text,NAT,preview,not a text table: record count 23896105 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 23339049 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 29282345 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 24264745 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 23658537 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 29462569 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 24498217 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 23494697 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 25509929 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 28102697 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 27021353 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 26898473 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 24563753 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 23289897 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 29298729 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 26189865 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 28114985 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 24305705 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 22720553 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 29478953 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1404960 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1400864 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1175584 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1560608 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1347616 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 6135857 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 6631473 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 6922289 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 5922865 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 5926961 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1323037 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1396765 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1007645 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1220637 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1703965 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 5275714 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 5251138 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 4591682 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 4423746 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 5230658 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1617929 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1302537 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1425417 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1536009 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 1462281 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 266244 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 286724 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 262148 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 274436 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 307204 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 64389449 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 67932489 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 75145545 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 56947017 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 65102153 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 2945031 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 2768903 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 3092487 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 3325959 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 2502663 is outside 1..65536.,1
+package,GPC1,preview,Expected a GPC1/GPC2 container.,2
+map,BMBL,preview,not measured: map preview/export has no per-row harness manifest in this pass.,667
+text,DQIX-text-table,preview,Text string block offset 517 is outside the file.,636
+text,DQIX-text-table,preview,Text string block offset 773 is outside the file.,16
+text,DQIX-text-table,preview,Text string block offset 261 is outside the file.,5
+animation,BTP0,preview,"Exception calling ""Render"" with ""4"" argument(s): ""BTP0: no pattern tracks.""",5
+texture-member,BCFG,preview,refused: BCFG header clip count is outside the supported 1..256 range (unsupported BCFG script layout variant).,126
+animation,BTA0,preview,"Exception calling ""Render"" with ""4"" argument(s): ""BTA0: frame count.""",14
+movie,MODS,preview,not measured: movie in-app preview has no per-row harness output in this pass; MP4 export is recorded separately.,6
+text,DQIX-text-table,preview,not a text table: record count 202113042 is outside 1..65536.,502
+text,DQIX-text-table,preview,not a text table: record count 168427533 is outside 1..65536.,1
+unknown,unknown,preview,not measured: Game font bank preview/export has no per-row manifest in this pass.,4
+text,DQIX-text-table,preview,not a text table: record count 134742024 is outside 1..65536.,1
+minimap-manifest,MBK,preview,No viewer for minimap-manifest entries yet.,2
+minimap-manifest,MAP,preview,No viewer for minimap-manifest entries yet.,1
+data-table,NAT,preview,"head count/text-size split does not apply and no stride 2..64 closes (7,105-7,339 B; refused-families-2026-12-11)",5
+data-table,NAT,preview,"combined itemdt layout not proved: head low12=1423; DQIX-3DS d2198899ca8f5469e8d72eabc90b93c63cb3de6d tools/dqixitem.py parse_items reads records at 0x20, Dragon-Quest-IX-Modern 052943b8ee519cea23e8d48d0baac214b489c8f3 runtime/mapmarks.c icon_of reads records at 0x0C; references disagree and no field map is proved",5
+data-table,NAT,preview,"equipment names block holds 180 names for 183 entries: 64N+100+L closes, but names are not applied",1
+data-table,NAT,preview,"itemdt_def layout raw: 64N+100 closes (N=245, 15,780 B) but the words at +4 are not item ids and no field map is proved",1
+text,NAT,preview,not a text table: record count 2383976 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 2285672 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 2535528 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 3240040 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 2912360 is outside 1..65536.,1
+data-table,NAT,preview,"head count/text-size split does not apply; text starts 32,301 of 32,588 B (refused-families-2026-12-11)",1
+data-table,NAT,preview,"head count 27/text size 0 does not close at stride 2..64; text starts 164, count 20 vs 10 not proved",1
+package,GPC2,preview,A package with no members is not a package.,2
+text,NAT,preview,not a text table: record count 34431039 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 19480639 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 21852223 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 17084479 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 21467199 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 16379967 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 20410431 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 21225535 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 31797311 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 19365951 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 31080511 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 19636287 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 16609343 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 20353087 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 21585983 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 18292799 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 15020095 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 18538559 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 28131391 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 17506367 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 24027199 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 21221439 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 23670847 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 28905535 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 21192767 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 34771007 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 18927679 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 17002559 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 20635711 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 19574847 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 15921215 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 19906623 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 19304511 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 31019071 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 18395199 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 34336831 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 19398719 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 21770303 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 17010751 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 21368895 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 4358157 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 9220109 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 10375181 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 3973133 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 9162765 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 7999501 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 7667725 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 3993613 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 4653069 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 8339469 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 8908813 is outside 1..65536.,2
+text,NAT,preview,not a text table: record count 12455949 is outside 1..65536.,2
+text,NAT,preview,not a text table: record count 4931597 is outside 1..65536.,2
+text,NAT,preview,not a text table: record count 6389773 is outside 1..65536.,2
+text,NAT,preview,not a text table: record count 8888333 is outside 1..65536.,2
+text,NAT,preview,not a text table: record count 6385677 is outside 1..65536.,9
+text,NAT,preview,not a text table: record count 8884237 is outside 1..65536.,9
+text,NAT,preview,not a text table: record count 12451853 is outside 1..65536.,9
+text,NAT,preview,not a text table: record count 4927501 is outside 1..65536.,9
+text,NAT,preview,not a text table: record count 8904717 is outside 1..65536.,9
+text,NAT,preview,not a text table: record count 348173 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 401421 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 483341 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 389133 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 315405 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 5357581 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 8482829 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 9166861 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 8048653 is outside 1..65536.,1
+text,NAT,preview,not a text table: record count 4583437 is outside 1..65536.,1
+audio,SDAT,preview,not measured: audio playback was not measured per row in this pass; one complete sequence per archive is recorded as WAV export.,3
+sound-defines,SADL,preview,refused: no #def header.,1
+unknown,unknown,preview,"No viewer for treasure-map tdata CountOffset section (.bin member of tdata_*.pac) yet; the 17 sections are mixed tables, not one confirmed viewer format.",85
+text,DQIX-text-table,preview,Text table declares 3152 string(s) but its block holds 1286.,1
+code,NDS-header,preview,No viewer for code entries yet.,1
+code,FNT-table,preview,No viewer for code entries yet.,1
+code,FAT-table,preview,No viewer for code entries yet.,1
+code,ARM9-image,preview,No viewer for code entries yet.,1
+code,ARM7-image,preview,No viewer for code entries yet.,1
+code,overlay-table,preview,No viewer for code entries yet.,2
+rom-region,banner,preview,No viewer for rom-region entries yet.,1
+code,overlay,converted,No viewer for code entries yet.,35
+package,PAC,converted,not measured: package member extraction writes raw member files and no per-package converted export manifest exists in this pass; package preview passed.,466
+texture-member,BNCG,converted,"BNCG is a container member with no standalone canonical image in TEXTURE_LIBRARY; no product per-row preview or converted export exists, and the generic inspector fallback opens metadata, bounded hex and raw export.",408
+texture-member,BNCL,converted,"BNCL is a container member with no standalone canonical image in TEXTURE_LIBRARY; no product per-row preview or converted export exists, and the generic inspector fallback opens metadata, bounded hex and raw export.",370
+texture-member,BNSC,converted,"BNSC is a container member with no standalone canonical image in TEXTURE_LIBRARY; no product per-row preview or converted export exists, and the generic inspector fallback opens metadata, bounded hex and raw export.",690
+package,GPC2,converted,not measured: package member extraction writes raw member files and no per-package converted export manifest exists in this pass; package preview passed.,1669
+package,NARC,converted,not measured: package member extraction writes raw member files and no per-package converted export manifest exists in this pass; package preview passed.,6049
+texture-member,NCGR,converted,"NCGR is a container member with no standalone canonical image in TEXTURE_LIBRARY; no product per-row preview or converted export exists, and the generic inspector fallback opens metadata, bounded hex and raw export.",224
+texture-member,NCLR,converted,"NCLR is a container member with no standalone canonical image in TEXTURE_LIBRARY; no product per-row preview or converted export exists, and the generic inspector fallback opens metadata, bounded hex and raw export.",139
+cell,RECN,converted,"ShowCell refused: Object 3 is a affine object, which is not drawn. ",4
+cell,RECN,converted,"ShowCell refused: Object 2 is a affine object, which is not drawn. ",1
+cell,RECN,converted,"Exception calling ""ExportCellFrame"" with ""6"" argument(s): ""No cell frame is displayed: Static cell 0 has no objects, so the cell is empty (no NANR sequence in this package; no timing is claimed).""",5
+unknown,unknown,converted,"Unknown entry: no specialized viewer can be chosen for it; generic inspector shows metadata, bounded hex and raw export.",515
+text,NAT,converted,not a text table: record count 3940363 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 4083723 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 3182603 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 4304907 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 4026379 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 9981982 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 10608670 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 9629726 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 10334238 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 9232414 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 9310233 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 10252313 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 9482265 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 11096089 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 9740313 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 13500522 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 14565482 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 9924714 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 9666666 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 11702378 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 9314632 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 9834824 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 9044296 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 9105736 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 9613640 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 6205476 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 5935140 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 6799396 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 5816356 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 6488100 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 33157187 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 34918467 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 41214019 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 44732483 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 33607747 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 7565359 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 5992495 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 8073263 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 7295023 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 10092591 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 2392091 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1966107 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 2207771 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1826843 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 2912283 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 30240832 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 26402880 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 41009216 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 27906112 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 44023872 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1232923 is outside 1..65536.,2
+text,NAT,converted,not a text table: record count 1101851 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1122331 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1265691 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1490974 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1249310 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1077278 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1257502 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1339422 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 3715108 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 4325412 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 3543076 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 3768356 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 4030500 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 47886389 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 54272053 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 44273717 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 47403061 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 47484981 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 34201654 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 30081078 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 31113270 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 31604790 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 35512374 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 2072591 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1839119 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 2138127 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1835023 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 2113551 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 3530764 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 5050380 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 3362828 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 4288524 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 3473420 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1028113 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1101841 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1146897 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 966673 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1048593 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 19025988 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 18792516 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 20766788 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 17850436 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 19370052 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 13602836 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 9838612 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 7434260 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 8282132 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 15126548 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 42041429 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 46567509 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 41394261 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 47874133 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 38096981 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 24092713 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 23871529 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 30117929 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 25686057 is outside 1..65536.,2
+text,NAT,converted,not a text table: record count 23896105 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 23339049 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 29282345 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 24264745 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 23658537 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 29462569 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 24498217 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 23494697 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 25509929 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 28102697 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 27021353 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 26898473 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 24563753 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 23289897 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 29298729 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 26189865 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 28114985 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 24305705 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 22720553 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 29478953 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1404960 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1400864 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1175584 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1560608 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1347616 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 6135857 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 6631473 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 6922289 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 5922865 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 5926961 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1323037 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1396765 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1007645 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1220637 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1703965 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 5275714 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 5251138 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 4591682 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 4423746 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 5230658 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1617929 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1302537 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1425417 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1536009 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 1462281 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 266244 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 286724 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 262148 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 274436 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 307204 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 64389449 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 67932489 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 75145545 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 56947017 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 65102153 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 2945031 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 2768903 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 3092487 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 3325959 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 2502663 is outside 1..65536.,1
+model,BMD0,converted,member s043??01.nsbmd not found in data\data\chara_sub\s043f01.chr,1
+package,GPC1,converted,Expected a GPC1/GPC2 container.,2
+map,BMBL,converted,not measured: map preview/export has no per-row harness manifest in this pass.,667
+text,DQIX-text-table,converted,Text string block offset 517 is outside the file.,636
+text,DQIX-text-table,converted,Text string block offset 773 is outside the file.,16
+text,DQIX-text-table,converted,Text string block offset 261 is outside the file.,5
+animation,BTP0,converted,"Exception calling ""Render"" with ""4"" argument(s): ""BTP0: no pattern tracks.""",5
+texture-member,BCFG,converted,refused: BCFG header clip count is outside the supported 1..256 range (unsupported BCFG script layout variant).,126
+animation,BTA0,converted,"Exception calling ""Render"" with ""4"" argument(s): ""BTA0: frame count.""",14
+text,DQIX-text-table,converted,not a text table: record count 202113042 is outside 1..65536.,502
+font,MES,converted,not measured: font converted export manifest is glyph-level and is not mapped to this MES occurrence row in this pass.,25
+text,DQIX-text-table,converted,not a text table: record count 168427533 is outside 1..65536.,1
+unknown,unknown,converted,not measured: Game font bank preview/export has no per-row manifest in this pass.,4
+text,DQIX-text-table,converted,not a text table: record count 134742024 is outside 1..65536.,1
+minimap-manifest,MBK,converted,No viewer for minimap-manifest entries yet.,2
+minimap-manifest,MAP,converted,No viewer for minimap-manifest entries yet.,1
+data-table,NAT,converted,"head count/text-size split does not apply and no stride 2..64 closes (7,105-7,339 B; refused-families-2026-12-11)",5
+data-table,NAT,converted,"combined itemdt layout not proved: head low12=1423; DQIX-3DS d2198899ca8f5469e8d72eabc90b93c63cb3de6d tools/dqixitem.py parse_items reads records at 0x20, Dragon-Quest-IX-Modern 052943b8ee519cea23e8d48d0baac214b489c8f3 runtime/mapmarks.c icon_of reads records at 0x0C; references disagree and no field map is proved",5
+data-table,NAT,converted,"equipment names block holds 180 names for 183 entries: 64N+100+L closes, but names are not applied",1
+data-table,NAT,converted,"itemdt_def layout raw: 64N+100 closes (N=245, 15,780 B) but the words at +4 are not item ids and no field map is proved",1
+text,NAT,converted,not a text table: record count 2383976 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 2285672 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 2535528 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 3240040 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 2912360 is outside 1..65536.,1
+data-table,NAT,converted,"head count/text-size split does not apply; text starts 32,301 of 32,588 B (refused-families-2026-12-11)",1
+data-table,NAT,converted,"head count 27/text size 0 does not close at stride 2..64; text starts 164, count 20 vs 10 not proved",1
+package,GPC2,converted,A package with no members is not a package.,2
+text,NAT,converted,not a text table: record count 34431039 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 19480639 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 21852223 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 17084479 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 21467199 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 16379967 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 20410431 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 21225535 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 31797311 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 19365951 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 31080511 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 19636287 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 16609343 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 20353087 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 21585983 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 18292799 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 15020095 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 18538559 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 28131391 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 17506367 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 24027199 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 21221439 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 23670847 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 28905535 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 21192767 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 34771007 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 18927679 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 17002559 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 20635711 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 19574847 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 15921215 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 19906623 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 19304511 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 31019071 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 18395199 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 34336831 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 19398719 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 21770303 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 17010751 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 21368895 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 4358157 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 9220109 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 10375181 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 3973133 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 9162765 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 7999501 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 7667725 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 3993613 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 4653069 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 8339469 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 8908813 is outside 1..65536.,2
+text,NAT,converted,not a text table: record count 12455949 is outside 1..65536.,2
+text,NAT,converted,not a text table: record count 4931597 is outside 1..65536.,2
+text,NAT,converted,not a text table: record count 6389773 is outside 1..65536.,2
+text,NAT,converted,not a text table: record count 8888333 is outside 1..65536.,2
+text,NAT,converted,not a text table: record count 6385677 is outside 1..65536.,9
+text,NAT,converted,not a text table: record count 8884237 is outside 1..65536.,9
+text,NAT,converted,not a text table: record count 12451853 is outside 1..65536.,9
+text,NAT,converted,not a text table: record count 4927501 is outside 1..65536.,9
+text,NAT,converted,not a text table: record count 8904717 is outside 1..65536.,9
+text,NAT,converted,not a text table: record count 348173 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 401421 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 483341 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 389133 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 315405 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 5357581 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 8482829 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 9166861 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 8048653 is outside 1..65536.,1
+text,NAT,converted,not a text table: record count 4583437 is outside 1..65536.,1
+sound-defines,SADL,converted,refused: no #def header.,1
+package,CountOffset,converted,not measured: package member extraction writes raw member files and no per-package converted export manifest exists in this pass; package preview passed.,5
+unknown,unknown,converted,"No viewer for treasure-map tdata CountOffset section (.bin member of tdata_*.pac) yet; the 17 sections are mixed tables, not one confirmed viewer format.",85
+text,DQIX-text-table,converted,Text table declares 3152 string(s) but its block holds 1286.,1
+code,NDS-header,converted,No viewer for code entries yet.,1
+code,FNT-table,converted,No viewer for code entries yet.,1
+code,FAT-table,converted,No viewer for code entries yet.,1
+code,ARM9-image,converted,No viewer for code entries yet.,1
+code,ARM7-image,converted,No viewer for code entries yet.,1
+code,overlay-table,converted,No viewer for code entries yet.,2
+rom-region,banner,converted,No viewer for rom-region entries yet.,1
