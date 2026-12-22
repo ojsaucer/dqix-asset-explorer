@@ -247,6 +247,9 @@ public static class DqixModelThumbnailFraming
         camera.Fit(aspect);
         double minDistance = radius * 1.05;
         double distance = Math.Max(camera.Distance, minDistance);
+        double bestDistance = distance;
+        double bestError = double.MaxValue;
+        bool converged = false;
         for (int iteration = 0; iteration < 20; iteration++)
         {
             Recenter(points, ref center, distance, right, up, forward, aspect, tanHalf);
@@ -259,11 +262,31 @@ public static class DqixModelThumbnailFraming
                 if (Math.Abs(ndcY) > extentY) extentY = Math.Abs(ndcY);
             }
             double extent = Math.Max(extentX, extentY) / target;
-            if (extent <= 0 || Math.Abs(extent - 1.0) <= 0.0005) break;
-            double nextDistance = Math.Max(minDistance, distance * extent);
-            if (Math.Abs(nextDistance - distance) <= distance * 0.00005) break;
+            if (!(extent > 0) || Double.IsNaN(extent) || Double.IsInfinity(extent)) break;
+            double error = Math.Abs(extent - 1.0);
+            if (error < bestError) { bestError = error; bestDistance = distance; }
+            if (error <= 0.0005) { converged = true; break; }
+            double nextDistance = distance * extent;
+            // Never clamp the distance down to minDistance: that throws the projected outline to
+            // a huge extent and starts a two-cycle. A mesh that needs the camera inside or at its
+            // bounding sphere is not converging, so the bounds fit below keeps it visible.
+            if (!(nextDistance >= minDistance) || Double.IsNaN(nextDistance) || Double.IsInfinity(nextDistance)) break;
+            if (Math.Abs(nextDistance - distance) <= distance * 0.00005) { converged = true; break; }
             distance = nextDistance;
         }
+        if (!converged)
+        {
+            // Thin and wide outlines can make the distance iteration oscillate. A plain bounding
+            // sphere fit always frames the whole mesh, so the thumbnail cannot go blank here.
+            Point3D boundsCenter;
+            double boundsRadius;
+            DqixModelCameraBounds.Fit(mesh, out boundsCenter, out boundsRadius);
+            camera.Center = boundsCenter;
+            camera.Radius = boundsRadius;
+            camera.Fit(aspect);
+            return camera;
+        }
+        distance = bestDistance;
         Recenter(points, ref center, distance, right, up, forward, aspect, tanHalf);
         double finalRadius = 1e-6;
         foreach (Point3D point in points)
