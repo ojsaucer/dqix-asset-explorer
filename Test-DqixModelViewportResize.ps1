@@ -407,6 +407,135 @@ try {
         }
     }
     Assert 'Every 3D preview button is inside the visible controls panel and readable' $toolsReadable
+    # Jay 2026-12-22 report 1: at 1350x850 with 150% font scaling the Advanced panel must span
+    # the animation strip and open fully. The strip used to shrink the panel to its preferred
+    # width, which wrapped the fields into a tall narrow column and let the strip/viewport clip it.
+    $scaleForm=[Windows.Forms.Form]::new()
+    $scaleForm.AutoScaleMode=[Windows.Forms.AutoScaleMode]::Font
+    $scaleForm.Font=[Drawing.Font]::new('Segoe UI',[single]13.5)
+    $scaleBrowser=$null
+    try {
+        $scaleBrowser=[DqixModelBrowser]::new($library,$options)
+        $scaleBrowser.DsScreen=$false
+        $scaleBrowser.UseSharedSearch()
+        $scaleForm.Controls.Add($scaleBrowser);$scaleForm.Show();Pump
+        $scaleForm.ClientSize=[Drawing.Size]::new(1350,850);Pump
+        $scaleControls=$scaleBrowser.Controls.Find('ModelControls',$true)[0]
+        $scaleControls.AutoScrollPosition=[Drawing.Point]::new(0,0);Pump
+        $scaleLayout=$scaleControls.Controls[0]
+        InvokePrivate $scaleBrowser 'ToggleAdvancedAnimation' @()|Out-Null; Pump
+        $scalePanel=$scaleBrowser.Controls.Find('AnimationAdvancedPanel',$true)[0]
+        $scaleStrip=$scaleLayout.GetControlFromPosition(0,1)
+        $scaleTools=$scalePanel.Controls[0]
+        $scaleDetails=$scalePanel.Controls[1]
+        $scaleDetails.Text="Clip 'chr_0000_0000': 3 frames, 0.2 s, 1 joint track(s). Smooth-sampled at inspection rate 15/s (source 30/s, user 1x, Normal = half source speed); approximate timing, not certified game-time assignment."
+        $scaleSample=$scaleBrowser.Controls.Find('AnimationSampleRate',$true)[0]
+        $scaleSample.Text="Source rate 30/s; inspection 15/s"
+        Pump
+        $scaleLayout.PerformLayout();$scaleStrip.PerformLayout();$scalePanel.PerformLayout();$scaleControls.AutoScrollPosition=[Drawing.Point]::new(0,0);Pump
+        Write-Host ("Layout measurement 1350x850@150%: controls client {0}x{1}, layout {2}x{3}, strip {4}x{5}, advanced panel {6}x{7}, advanced tools {8}x{9}, sample {10}, details {11}, vscroll {12}" -f $scaleControls.ClientSize.Width,$scaleControls.ClientSize.Height,$scaleLayout.Width,$scaleLayout.Height,$scaleStrip.Width,$scaleStrip.Height,$scalePanel.Width,$scalePanel.Height,$scaleTools.Width,$scaleTools.Height,$scaleSample.Text,$scaleDetails.Size,$scaleControls.VerticalScroll.Visible)
+        Assert 'Advanced panel spans the animation strip at 1350x850@150%' ($scalePanel.Visible -and $scaleStrip.ClientSize.Width -gt 500 -and [Math]::Abs($scalePanel.Width - $scaleStrip.ClientSize.Width) -le 1)
+        $panelInControls=$scaleControls.RectangleToClient($scalePanel.RectangleToScreen([Drawing.Rectangle]::new(0,0,$scalePanel.Width,$scalePanel.Height)))
+        Assert 'Advanced panel opens fully inside the controls viewport at 1350x850@150%' ($panelInControls.Left -ge 0 -and $panelInControls.Top -ge 0 -and $panelInControls.Right -le $scaleControls.ClientSize.Width -and $panelInControls.Bottom -le $scaleControls.ClientSize.Height -and $panelInControls.Height -ge 150)
+        $advancedOk=$true;$advancedCount=0
+        foreach($field in $scaleTools.Controls){
+            $advancedCount++
+            $fieldScreen=$field.RectangleToScreen([Drawing.Rectangle]::new(0,0,$field.Width,$field.Height))
+            $fieldInControls=$scaleControls.RectangleToClient($fieldScreen)
+            if(!$field.Visible -or $fieldInControls.Left -lt 0 -or $fieldInControls.Top -lt 0 -or $fieldInControls.Right -gt $scaleControls.ClientSize.Width -or $fieldInControls.Bottom -gt $scaleControls.ClientSize.Height){$advancedOk=$false}
+            $parent=$field.Parent
+            while($parent -ne $null -and $parent -ne $scaleBrowser){
+                $relative=$parent.RectangleToClient($fieldScreen)
+                if($relative.Left -lt 0 -or $relative.Top -lt 0 -or $relative.Right -gt $parent.ClientSize.Width -or $relative.Bottom -gt $parent.ClientSize.Height){$advancedOk=$false}
+                $parent=$parent.Parent
+            }
+            if($field -is [Windows.Forms.Label] -or $field -is [Windows.Forms.Button] -or $field -is [Windows.Forms.CheckBox]){
+                $needed=[Windows.Forms.TextRenderer]::MeasureText($field.Text,$field.Font)
+                if($field.ClientSize.Height -lt $needed.Height -or $field.ClientSize.Width -lt $needed.Width){$advancedOk=$false}
+            }
+        }
+        $detailsScreen=$scaleDetails.RectangleToScreen([Drawing.Rectangle]::new(0,0,$scaleDetails.Width,$scaleDetails.Height))
+        $detailsInControls=$scaleControls.RectangleToClient($detailsScreen)
+        $detailsMeasured=[Windows.Forms.TextRenderer]::MeasureText($scaleDetails.Text,$scaleDetails.Font,[Drawing.Size]::new([Math]::Max(10,$scaleDetails.ClientSize.Width),0),[Windows.Forms.TextFormatFlags]::WordBreak)
+        Assert 'Every Advanced field and the details text stay visible, unclipped and readable at 1350x850@150%' ($advancedCount -ge 10 -and $advancedOk -and $detailsInControls.Left -ge 0 -and $detailsInControls.Top -ge 0 -and $detailsInControls.Right -le $scaleControls.ClientSize.Width -and $detailsInControls.Bottom -le $scaleControls.ClientSize.Height -and $scaleDetails.ClientSize.Height -ge $detailsMeasured.Height - 1)
+    } finally {
+        if($scaleBrowser){try{$scaleBrowser.BeginShutdown();[void]$scaleBrowser.WaitForShutdown(10000);$scaleBrowser.Dispose()}catch{}}
+        try{$scaleForm.Close();$scaleForm.Dispose()}catch{}
+    }
+    # Jay 2026-12-22 report 2: the file path label under a thumbnail must keep the whole path or
+    # a fully visible ellipsis, with the text descenders inside the tile. Check 112x132 at 150%
+    # font scaling and a smaller tile with the default font.
+    function Test-ThumbCaption([Drawing.Font]$Font,[int]$TileW,[int]$TileH,[string]$Title){
+        $gallery=[DqixTileGallery]::new()
+        $gallery.Font=$Font
+        $gallery.TileWidth=$TileW;$gallery.TileHeight=$TileH;$gallery.ShowSubtitles=$false
+        $tile=[DqixTileItem]::new();$tile.Title=$Title
+        $gallery.Items.Add($tile)
+        $line=[Math]::Max(18,[Windows.Forms.TextRenderer]::MeasureText('Agjpqy',$Font).Height+1)
+        $captionTop=$TileH-5-$line
+        $bmp=[Drawing.Bitmap]::new($TileW,$TileH)
+        $g=[Drawing.Graphics]::FromImage($bmp)
+        try {
+            InvokePrivate $gallery 'Draw' @($g,0,$tile,[Drawing.Rectangle]::new(0,0,$TileW,$TileH),$false)|Out-Null
+            $minY=$TileH;$maxY=-1;$minX=$TileW;$maxX=-1;$count=0
+            for($y=$captionTop;$y -lt $TileH-1;$y++){for($x=1;$x -lt $TileW-1;$x++){
+                $p=$bmp.GetPixel($x,$y)
+                if($p.R -gt 180 -and $p.G -gt 180 -and $p.B -gt 180){$count++;if($y -lt $minY){$minY=$y};if($y -gt $maxY){$maxY=$y};if($x -lt $minX){$minX=$x};if($x -gt $maxX){$maxX=$x}}
+            }}
+            $area=$gallery.ImageArea
+            return [pscustomobject]@{Count=$count;MinX=$minX;MaxX=$maxX;MinY=$minY;MaxY=$maxY;Line=$line;CaptionTop=$captionTop;CaptionBottom=$TileH-5;AreaHeight=$area.Height;TileW=$TileW;TileH=$TileH}
+        } finally { $g.Dispose();$bmp.Dispose();$gallery.Dispose() }
+    }
+    $bigFont=[Drawing.Font]::new('Segoe UI',[single]13.5)
+    $smallFont=[Drawing.Font]::new('Segoe UI',[single]9)
+    try {
+        $longPath='data/enemy/e001.gp2 > body/model/gjpqy_body.nsbmd'
+        $big=Test-ThumbCaption $bigFont 112 132 $longPath
+        $small=Test-ThumbCaption $smallFont 112 132 $longPath
+        $smallTile=Test-ThumbCaption $smallFont 84 104 $longPath
+        $shortPath=Test-ThumbCaption $smallFont 112 132 'body.nsbmd'
+        Write-Host ("Caption measurement 1350x850@150%: tile 112x132 font {0}pt line {1}, areaH {2}, caption top {3}..{4}, text y {5}..{6} x {7}..{8} pixels {9}" -f $bigFont.SizeInPoints,$big.Line,$big.AreaHeight,$big.CaptionTop,$big.CaptionBottom,$big.MinY,$big.MaxY,$big.MinX,$big.MaxX,$big.Count)
+        Write-Host ("Caption measurement smaller: tile 84x104 font {0}pt line {1}, areaH {2}, caption top {3}..{4}, text y {5}..{6} x {7}..{8} pixels {9}" -f $smallFont.SizeInPoints,$smallTile.Line,$smallTile.AreaHeight,$smallTile.CaptionTop,$smallTile.CaptionBottom,$smallTile.MinY,$smallTile.MaxY,$smallTile.MinX,$smallTile.MaxX,$smallTile.Count)
+        Assert 'Thumbnail caption descenders stay inside the tile at 1350x850@150%' ($big.Count -gt 10 -and $big.MinY -ge $big.CaptionTop -and $big.MaxY -lt ($big.CaptionBottom - 1) -and $big.MinX -ge 0 -and $big.MaxX -le ($big.TileW - 5))
+        Assert 'Thumbnail caption fits the whole or ellipsized path at smaller tile sizes and default font' ($small.Count -gt 10 -and $small.MinY -ge $small.CaptionTop -and $small.MaxY -lt ($small.CaptionBottom - 1) -and $small.MaxX -le ($small.TileW - 5) -and $smallTile.Count -gt 10 -and $smallTile.MinY -ge $smallTile.CaptionTop -and $smallTile.MaxY -lt ($smallTile.CaptionBottom - 1) -and $smallTile.MaxX -le ($smallTile.TileW - 5) -and $shortPath.Count -gt 10 -and $shortPath.MaxY -lt ($shortPath.CaptionBottom - 1) -and $small.AreaHeight -gt 20 -and $smallTile.AreaHeight -gt 20)
+    } finally { $bigFont.Dispose();$smallFont.Dispose() }
+    # Jay 2026-12-22 report 3: thumbnails frame the model from its bind-pose outline projected on
+    # screen, filling the image area with about a 5% margin instead of the old bounding-sphere fit.
+    $slabPart=[DqixModelPart]::new();$slabPart.MaterialIndex=0;$slabPart.MaterialName='slab';$slabPart.HasFlatColor=$true;$slabPart.FlatR=220;$slabPart.FlatG=140;$slabPart.FlatB=60;$slabPart.DoubleSided=$true
+    foreach($p in @(@(-4,-1,-0.1),@(4,-1,-0.1),@(4,1,-0.1),@(-4,1,-0.1),@(-4,-1,0.1),@(4,-1,0.1),@(4,1,0.1),@(-4,1,0.1))){$slabPart.Positions.Add([Windows.Media.Media3D.Point3D]::new($p[0],$p[1],$p[2]))}
+    foreach($i in @(0,1,2,0,2,3,4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7)){$slabPart.Indices.Add($i)}
+    $slabMesh=[DqixModelMesh]::new();$slabMesh.ModelName='synthetic-slab';$slabMesh.Parts.Add($slabPart);$slabMesh.Bounds=[Windows.Media.Media3D.Rect3D]::new(-4,-1,-0.1,8,2,0.2)
+    function Measure-ThumbBounds($Camera,[int]$W,[int]$H){
+        $opts=[DqixModelBrowser]::ThumbnailRasterOptions()
+        $frame=[DqixModelFrame]::new($W,$H,$opts.BackgroundR,$opts.BackgroundG,$opts.BackgroundB)
+        [void][DqixModelRasterizer]::Render($frame,$Camera,$slabMesh.Parts,$noTexture,$opts,[Threading.CancellationToken]::None)
+        $minX=$W;$minY=$H;$maxX=-1;$maxY=-1;$count=0
+        for($y=0;$y -lt $H;$y++){for($x=0;$x -lt $W;$x++){
+            $i=($y*$W+$x)*4
+            if($frame.Pixels[$i] -ne $opts.BackgroundB -or $frame.Pixels[$i+1] -ne $opts.BackgroundG -or $frame.Pixels[$i+2] -ne $opts.BackgroundR){
+                $count++;if($x -lt $minX){$minX=$x};if($x -gt $maxX){$maxX=$x};if($y -lt $minY){$minY=$y};if($y -gt $maxY){$maxY=$y}
+            }
+        }}
+        return [pscustomobject]@{MinX=$minX;MinY=$minY;MaxX=$maxX;MaxY=$maxY;Count=$count}
+    }
+    $oldCam=[DqixModelCamera]::new();$oldBounds=$slabMesh.Bounds
+    $oldCam.Center=[Windows.Media.Media3D.Point3D]::new($oldBounds.X+$oldBounds.SizeX/2,$oldBounds.Y+$oldBounds.SizeY/2,$oldBounds.Z+$oldBounds.SizeZ/2)
+    $oldCam.Radius=[Math]::Max(0.01,[Windows.Media.Media3D.Vector3D]::new($oldBounds.SizeX,$oldBounds.SizeY,$oldBounds.SizeZ).Length/2)
+    $oldCam.Yaw=[DqixModelThumbnailRecipe]::CanonicalYaw;$oldCam.Pitch=[DqixModelThumbnailRecipe]::CanonicalPitch;$oldCam.Fit(1.0)
+    $oldBox=Measure-ThumbBounds $oldCam 102 102
+    $newCam=[DqixModelThumbnailFraming]::Frame($slabMesh,[DqixModelThumbnailRecipe]::CanonicalYaw,[DqixModelThumbnailRecipe]::CanonicalPitch,102,102)
+    $newBox=Measure-ThumbBounds $newCam 102 102
+    $listCam=[DqixModelThumbnailFraming]::Frame($slabMesh,[DqixModelThumbnailRecipe]::CanonicalYaw,[DqixModelThumbnailRecipe]::CanonicalPitch,44,44)
+    $listBox=Measure-ThumbBounds $listCam 44 44
+    $wideCam=[DqixModelThumbnailFraming]::Frame($slabMesh,[DqixModelThumbnailRecipe]::CanonicalYaw,[DqixModelThumbnailRecipe]::CanonicalPitch,102,82)
+    $wideBox=Measure-ThumbBounds $wideCam 102 82
+    $oldW=$oldBox.MaxX-$oldBox.MinX+1;$newW=$newBox.MaxX-$newBox.MinX+1
+    $tightTolerance=[Math]::Max(2,[Math]::Ceiling(102*0.03))
+    $left=$newBox.MinX;$right=101-$newBox.MaxX;$top=$newBox.MinY;$bottom=101-$newBox.MaxY
+    $verticalTight=($newBox.MaxY-$newBox.MinY) -ge ($newBox.MaxX-$newBox.MinX)
+    Write-Host ("Thumbnail framing measurement 102x102: old box {0} px wide, new box x {1}..{2} y {3}..{4} margins L{5} R{6} T{7} B{8}; list 44x44 margins L{9} R{10} T{11} B{12}; wide 102x82 margins L{13} R{14} T{15} B{16}" -f $oldW,$newBox.MinX,$newBox.MaxX,$newBox.MinY,$newBox.MaxY,$left,$right,$top,$bottom,$listBox.MinX,(43-$listBox.MaxX),$listBox.MinY,(43-$listBox.MaxY),$wideBox.MinX,(101-$wideBox.MaxX),$wideBox.MinY,(81-$wideBox.MaxY))
+    Assert 'Thumbnail framing fills the 102x102 tile from the projected outline with about 5% margin' ($newBox.Count -gt 100 -and $newW -gt ($oldW+3) -and $left -ge 3 -and $right -ge 3 -and $top -ge 3 -and $bottom -ge 3 -and (($verticalTight -and [Math]::Abs($top-5) -le $tightTolerance -and [Math]::Abs($bottom-5) -le $tightTolerance) -or ((-not $verticalTight) -and [Math]::Abs($left-5) -le $tightTolerance -and [Math]::Abs($right-5) -le $tightTolerance)))
+    Assert 'Thumbnail framing keeps the 5% margin on the 44x44 list image and 102x82 tile area' ($listBox.Count -gt 20 -and $listBox.MinX -ge 1 -and (43-$listBox.MaxX) -ge 1 -and $listBox.MinY -ge 1 -and (43-$listBox.MaxY) -ge 1 -and ([Math]::Min($listBox.MinX,(43-$listBox.MaxX)) -le 3) -and $wideBox.Count -gt 100 -and $wideBox.MinX -ge 3 -and (101-$wideBox.MaxX) -ge 3 -and $wideBox.MinY -ge 2 -and (81-$wideBox.MaxY) -ge 2)
 
     # Animation controls: no-clip models say so plainly; clips list, play, pause, stop, scrub and reset to bind pose.
     InvokePrivate $browser 'PrepareAnimation' @()|Out-Null; Pump

@@ -208,7 +208,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     readonly Forms.FlowLayoutPanel animationStrip = new Forms.FlowLayoutPanel();
 
-    readonly Forms.TableLayoutPanel advancedAnimationPanel = new Forms.TableLayoutPanel();
+    readonly Forms.FlowLayoutPanel advancedAnimationPanel = new Forms.FlowLayoutPanel();
+
+    readonly Forms.FlowLayoutPanel advancedAnimationTools = new Forms.FlowLayoutPanel();
+
+    bool layingOutAdvancedAnimation;
 
     readonly Forms.Timer animationTimer = new Forms.Timer();
 
@@ -1348,15 +1352,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         advancedAnimationPanel.AutoSize = true; advancedAnimationPanel.AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink; advancedAnimationPanel.Visible = false; advancedAnimationPanel.Margin = new Forms.Padding(0);
 
-        advancedAnimationPanel.Name = "AnimationAdvancedPanel"; advancedAnimationPanel.ColumnCount = 1; advancedAnimationPanel.RowCount = 2;
+        advancedAnimationPanel.Name = "AnimationAdvancedPanel";
 
-        advancedAnimationPanel.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
+        advancedAnimationPanel.FlowDirection = Forms.FlowDirection.TopDown; advancedAnimationPanel.WrapContents = false;
 
-        advancedAnimationPanel.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-
-        advancedAnimationPanel.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-
-        var advancedAnimationTools = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true };
+        advancedAnimationTools.AutoSize = true; advancedAnimationTools.WrapContents = true; advancedAnimationTools.Margin = new Forms.Padding(3);
 
         advancedAnimationTools.Controls.Add(new Forms.Label { Text = "Source frame (starts at 0)", AutoSize = true, Margin = new Forms.Padding(3, 7, 3, 3) });
 
@@ -1412,22 +1412,19 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         advancedAnimationTools.Controls.Add(attachLibraryButton);
 
-        advancedAnimationPanel.Controls.Add(advancedAnimationTools, 0, 0);
+        advancedAnimationPanel.Controls.Add(advancedAnimationTools);
 
         animationDetails.AutoSize = true; animationDetails.MaximumSize = new System.Drawing.Size(950, 0); animationDetails.Name = "AnimationDetails";
 
-        advancedAnimationPanel.Controls.Add(animationDetails, 0, 1);
+        advancedAnimationPanel.Controls.Add(animationDetails);
         animationStrip.SizeChanged += delegate
         {
             int width = Math.Max(120, animationStrip.ClientSize.Width);
             if (animationTools.Width != width) animationTools.Width = width;
-            if (advancedAnimationPanel.Width != width) advancedAnimationPanel.Width = width;
+            LayoutAdvancedAnimationPanel();
         };
-        advancedAnimationPanel.SizeChanged += delegate
-        {
-            int width = Math.Max(120, advancedAnimationPanel.ClientSize.Width);
-            if (advancedAnimationTools.Width != width) advancedAnimationTools.Width = width;
-        };
+        advancedAnimationPanel.SizeChanged += delegate { LayoutAdvancedAnimationPanel(); };
+        animationDetails.SizeChanged += delegate { LayoutAdvancedAnimationPanel(); };
 
         animationStrip.Enabled = true;
 
@@ -2773,11 +2770,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             fingerprint = DqixModelThumbnailRecipe.Fingerprint(context.Id, context.SourceSHA256, context.NativeSHA256, inventory,
 
-                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-1", maxWidth, maxHeight);
+                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-2", maxWidth, maxHeight);
 
             key = DqixModelThumbnailRecipe.Key(context.Id, context.SourceSHA256, context.NativeSHA256, inventory,
 
-                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-1", maxWidth, maxHeight);
+                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-2", maxWidth, maxHeight);
 
         }
 
@@ -2883,17 +2880,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             }
 
-                var bounds = result.Mesh.Bounds;
+                DqixModelCamera camera = DqixModelThumbnailFraming.Frame(result.Mesh,
 
-                Point3D center = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
-
-                double radius = Math.Max(0.01, new Vector3D(bounds.SizeX, bounds.SizeY, bounds.SizeZ).Length / 2);
-
-                DqixModelCamera camera = new DqixModelCamera { Center = center, Radius = radius,
-
-                    Yaw = DqixModelThumbnailRecipe.CanonicalYaw, Pitch = DqixModelThumbnailRecipe.CanonicalPitch };
-
-                camera.Fit(maxWidth / (double)Math.Max(1, maxHeight));
+                    DqixModelThumbnailRecipe.CanonicalYaw, DqixModelThumbnailRecipe.CanonicalPitch, maxWidth, maxHeight);
 
                 DqixModelRasterOptions rasterOptions = ThumbnailRasterOptions();
 
@@ -4920,6 +4909,34 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
+    // The Advanced tab has to fit the strip width: the stack of advanced fields wraps to the
+    // width, and the details text wraps to the same width. A FlowLayoutPanel grows its height
+    // with the wrapped children once its width is fixed, so the strip height tracks them.
+    void LayoutAdvancedAnimationPanel()
+    {
+        if (disposed || IsDisposed || layingOutAdvancedAnimation) return;
+        if (advancedAnimationPanel.Parent != animationStrip) return;
+        layingOutAdvancedAnimation = true;
+        try
+        {
+            int width = Math.Max(120, animationStrip.ClientSize.Width);
+            int inner = Math.Max(80, width - advancedAnimationPanel.Margin.Horizontal - advancedAnimationPanel.Padding.Horizontal);
+            System.Drawing.Size forced = new System.Drawing.Size(inner, 0);
+            if (advancedAnimationPanel.MinimumSize != forced) advancedAnimationPanel.MinimumSize = forced;
+            if (advancedAnimationPanel.MaximumSize != forced) advancedAnimationPanel.MaximumSize = forced;
+            int toolsWidth = Math.Max(80, inner - advancedAnimationTools.Margin.Horizontal);
+            if (advancedAnimationTools.Width != toolsWidth) advancedAnimationTools.Width = toolsWidth;
+            int detailsWidth = Math.Max(80, inner - animationDetails.Margin.Horizontal);
+            System.Drawing.Size detailsMax = new System.Drawing.Size(detailsWidth, 0);
+            if (animationDetails.MaximumSize != detailsMax) animationDetails.MaximumSize = detailsMax;
+            advancedAnimationPanel.PerformLayout();
+            animationStrip.PerformLayout();
+            Forms.Control parent = animationStrip.Parent;
+            if (parent != null) parent.PerformLayout();
+        }
+        finally { layingOutAdvancedAnimation = false; }
+    }
+
     void SetAdvancedAnimationVisible(bool visible)
     {
         advancedAnimationPanel.Visible = visible;
@@ -4927,14 +4944,15 @@ public sealed class DqixModelBrowser : Forms.UserControl
         {
             if (advancedAnimationPanel.Parent != animationStrip)
             {
-                advancedAnimationPanel.Width = Math.Max(120, animationStrip.ClientSize.Width);
                 animationStrip.Controls.Add(advancedAnimationPanel);
                 animationStrip.Controls.SetChildIndex(advancedAnimationPanel, animationStrip.Controls.Count - 1);
             }
+            LayoutAdvancedAnimationPanel();
         }
         else if (advancedAnimationPanel.Parent == animationStrip) animationStrip.Controls.Remove(advancedAnimationPanel);
         advancedAnimationToggle.Text = visible ? "Hide" : "Advanced";
         animationStrip.PerformLayout();
+        if (animationStrip.Parent != null) animationStrip.Parent.PerformLayout();
     }
 
     void ToggleAdvancedAnimation()
@@ -5135,6 +5153,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             animationDetails.Text = ""; animationSampleRate.Text = "";
 
+            LayoutAdvancedAnimationPanel();
+
             return;
 
         }
@@ -5158,6 +5178,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
         animationSampleRate.Text = "Source rate " + NumberText(sourceRate) + "/s; inspection " +
 
             NumberText(DqixPreviewTiming.ModelEffectiveRate(sourceRate, animationSpeedFactor)) + "/s";
+
+        LayoutAdvancedAnimationPanel();
 
     }
 
