@@ -44,6 +44,25 @@ try{
     $panel.ClearSelection('No matching 3D map area for this 2D map.')
     Assert 'Clearing an empty map panel keeps its plain message' ($panel.StatusLine -ceq 'No matching 3D map area for this 2D map.' -and $panel.ObjectTree.Nodes.Count -eq 0)
 } finally { $panel.Dispose() }
+$sceneRaster=[DqixAreaScenes]::SceneRasterOptions($false)
+Assert 'Map scene raster options use the main preview face rule' ((-not $sceneRaster.TwoSided) -and $sceneRaster.HonorDoubleSided -and $sceneRaster.Supersample -eq 1)
+$cullCamera=[DqixModelCamera]::new();$cullCamera.Center=[Windows.Media.Media3D.Point3D]::new(0,0,0);$cullCamera.Radius=1;$cullCamera.Distance=5;$cullCamera.Yaw=0;$cullCamera.Pitch=0
+$cullPart=[DqixModelPart]::new();$cullPart.MaterialIndex=0;$cullPart.MaterialName='backface';$cullPart.HasFlatColor=$true;$cullPart.FlatR=10;$cullPart.FlatG=200;$cullPart.FlatB=20
+foreach($p in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0),[Windows.Media.Media3D.Point3D]::new(1,-1,0),[Windows.Media.Media3D.Point3D]::new(0,1,0))){$cullPart.Positions.Add($p)}
+foreach($i in @(0,2,1)){$cullPart.Indices.Add($i)}
+$cullMesh=[DqixModelMesh]::new();$cullMesh.Parts.Add($cullPart)
+$cullTexture=[Func[DqixModelPart,DqixModelTexture]]{param($x) return $null}
+$cullFrame=[DqixModelFrame]::new(64,64,28,32,42)
+[void][DqixModelRasterizer]::Render($cullFrame,$cullCamera,$cullMesh.Parts,$cullTexture,$sceneRaster,[Threading.CancellationToken]::None)
+$cullPixels=0
+for($i=0;$i -lt $cullFrame.Pixels.Length;$i+=4){if($cullFrame.Pixels[$i] -ne 42 -or $cullFrame.Pixels[$i+1] -ne 32 -or $cullFrame.Pixels[$i+2] -ne 28){$cullPixels++}}
+Assert 'Map scene raster options cull single-sided back faces' ($cullPixels -eq 0)
+$cullPart.DoubleSided=$true
+$doubleFrame=[DqixModelFrame]::new(64,64,28,32,42)
+[void][DqixModelRasterizer]::Render($doubleFrame,$cullCamera,$cullMesh.Parts,$cullTexture,$sceneRaster,[Threading.CancellationToken]::None)
+$doublePixels=0
+for($i=0;$i -lt $doubleFrame.Pixels.Length;$i+=4){if($doubleFrame.Pixels[$i] -ne 42 -or $doubleFrame.Pixels[$i+1] -ne 32 -or $doubleFrame.Pixels[$i+2] -ne 28){$doublePixels++}}
+Assert 'Map scene raster options keep both faces of a double-sided part' ($doublePixels -gt 100)
 if(!$SkipRealAreas){
     # Map data comes from a prepared workspace, which already holds the unpacked tree the application
     # reads. The repository root stays a fallback for a tree someone unpacked there by hand. Nothing
