@@ -271,11 +271,12 @@ try {
     Assert 'Wireframe lines appear only when the Wireframe option is on' ($browser.Wireframe -and [DqixViewportProbe]::Hash($surface.Image) -ne $wireOff)
     $browser.Wireframe=$false; Pump
 
-    # Preview accuracy: textures-off uses a neutral material colour (not pink), missing verified texture
-    # stays pink, flat-colour parts keep their native colour, double-sided parts keep both faces and
-    # alpha surfaces are blended back-to-front.
+    # Preview accuracy: textures-off keeps the pink fallback, missing verified texture stays pink,
+    # flat-colour parts keep their native colour, single-sided parts cull back faces and double-sided
+    # parts keep both faces, NativeAlpha below 31 gives preview opacity only with resolved material
+    # evidence, and alpha surfaces are blended back-to-front.
     $rasterCamera=[DqixModelCamera]::new();$rasterCamera.Center=[Windows.Media.Media3D.Point3D]::new(0,0,0);$rasterCamera.Radius=1;$rasterCamera.Distance=5;$rasterCamera.Yaw=0;$rasterCamera.Pitch=0
-    $triOnly=[DqixModelPart]::new();$triOnly.MaterialIndex=0;$triOnly.MaterialName='textured-only';$triOnly.TexturePath='synthetic-texture.png'
+    $triOnly=[DqixModelPart]::new();$triOnly.MaterialIndex=0;$triOnly.MaterialName='textured-only';$triOnly.TexturePath='synthetic-texture.png';$triOnly.NativeAlpha=16
     foreach($p in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0),[Windows.Media.Media3D.Point3D]::new(1,-1,0),[Windows.Media.Media3D.Point3D]::new(0,1,0))){$triOnly.Positions.Add($p)}
     foreach($i in @(0,1,2)){$triOnly.Indices.Add($i)}
     foreach($uv in @(@(0,0),@(1,0),@(0.5,1))){$triOnly.UV.Add([Windows.Point]::new($uv[0],$uv[1]))}
@@ -284,14 +285,14 @@ try {
     $offOptions=[DqixModelRasterOptions]::new();$offOptions.DrawTextured=$false
     $offFrame=[DqixModelFrame]::new(64,64,28,32,42)
     [void][DqixModelRasterizer]::Render($offFrame,$rasterCamera,$rasterMesh.Parts,$noTexture,$offOptions,[Threading.CancellationToken]::None)
-    $pink=0;$grey=0;$other=0
-    for($i=0;$i -lt $offFrame.Pixels.Length;$i+=4){$b=$offFrame.Pixels[$i];$g=$offFrame.Pixels[$i+1];$r=$offFrame.Pixels[$i+2];if($r -eq 28 -and $g -eq 32 -and $b -eq 42){continue};if($r -eq 230 -and $g -eq 65 -and $b -eq 175){$pink++}elseif($r -eq 168 -and $g -eq 172 -and $b -eq 180){$grey++}else{$other++}}
-    Assert 'Textures-off renders textured parts neutral grey without pink fallback' ($pink -eq 0 -and $grey -gt 100 -and $other -eq 0)
+    $pink=0;$other=0
+    for($i=0;$i -lt $offFrame.Pixels.Length;$i+=4){$b=$offFrame.Pixels[$i];$g=$offFrame.Pixels[$i+1];$r=$offFrame.Pixels[$i+2];if($r -eq 28 -and $g -eq 32 -and $b -eq 42){continue};if($r -eq 230 -and $g -eq 65 -and $b -eq 175){$pink++}else{$other++}}
+    Assert 'Textures-off keeps the opaque pink fallback for textured parts' ($pink -gt 100 -and $other -eq 0)
     $onFrame=[DqixModelFrame]::new(64,64,28,32,42)
     [void][DqixModelRasterizer]::Render($onFrame,$rasterCamera,$rasterMesh.Parts,$noTexture,[DqixModelRasterOptions]::new(),[Threading.CancellationToken]::None)
     $pink=0
     for($i=0;$i -lt $onFrame.Pixels.Length;$i+=4){if($onFrame.Pixels[$i+2] -eq 230 -and $onFrame.Pixels[$i+1] -eq 65 -and $onFrame.Pixels[$i] -eq 175){$pink++}}
-    Assert 'Missing verified texture still uses the pink exception colour' ($pink -gt 100)
+    Assert 'Missing verified texture stays opaque pink even with NativeAlpha below 31' ($pink -gt 100)
     $flatTri=[DqixModelPart]::new();$flatTri.MaterialIndex=1;$flatTri.MaterialName='flat-grey';$flatTri.HasFlatColor=$true;$flatTri.FlatR=181;$flatTri.FlatG=181;$flatTri.FlatB=181
     foreach($p in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0),[Windows.Media.Media3D.Point3D]::new(1,-1,0),[Windows.Media.Media3D.Point3D]::new(0,1,0))){$flatTri.Positions.Add($p)}
     foreach($i in @(0,1,2)){$flatTri.Indices.Add($i)}
@@ -316,6 +317,26 @@ try {
     $doublePixels=0
     for($i=0;$i -lt $doubleFrame.Pixels.Length;$i+=4){if($doubleFrame.Pixels[$i] -ne 42 -or $doubleFrame.Pixels[$i+1] -ne 32 -or $doubleFrame.Pixels[$i+2] -ne 28){$doublePixels++}}
     Assert 'Single-sided part culls back faces and double-sided part renders both faces' ($cullPixels -eq 0 -and $doublePixels -gt 100)
+    Assert 'Main preview raster options cull single-sided faces and honor double-sided parts' ((-not $rasterField.TwoSided) -and $rasterField.HonorDoubleSided)
+    $thumbOptions=[DqixModelBrowser]::ThumbnailRasterOptions()
+    Assert 'Thumbnail raster options use the same face rule as the main preview' ((-not $thumbOptions.TwoSided) -and $thumbOptions.HonorDoubleSided -and $thumbOptions.Sampling -eq [DqixModelSampling]::Nearest)
+    # NativeAlpha (native 5-bit material alpha, 0..31) drives preview opacity only for parts that draw
+    # a resolved texture or their flat colour. 31 and out-of-range values stay opaque; 0..30 blends.
+    function NativeCenter([int]$Alpha){
+        $p=[DqixModelPart]::new();$p.MaterialIndex=5;$p.MaterialName='native-alpha';$p.HasFlatColor=$true;$p.FlatR=0;$p.FlatG=0;$p.FlatB=255;$p.NativeAlpha=$Alpha
+        foreach($q in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0),[Windows.Media.Media3D.Point3D]::new(1,-1,0),[Windows.Media.Media3D.Point3D]::new(0,1,0))){$p.Positions.Add($q)}
+        foreach($i in @(0,1,2)){$p.Indices.Add($i)}
+        $m=[DqixModelMesh]::new();$m.Parts.Add($p)
+        $f=[DqixModelFrame]::new(64,64,28,32,42)
+        [void][DqixModelRasterizer]::Render($f,$rasterCamera,$m.Parts,$noTexture,[DqixModelRasterOptions]::new(),[Threading.CancellationToken]::None)
+        $c=((32*64)+32)*4
+        return @([int]$f.Pixels[$c+2],[int]$f.Pixels[$c+1],[int]$f.Pixels[$c])
+    }
+    $nativeOpaque=NativeCenter 31;$nativeHalf=NativeCenter 16;$nativeZero=NativeCenter 0;$nativeHigh=NativeCenter 99;$nativeLow=NativeCenter (-5)
+    Assert 'NativeAlpha 31 keeps an opaque flat part fully opaque' ($nativeOpaque[0] -eq 0 -and $nativeOpaque[1] -eq 0 -and $nativeOpaque[2] -eq 255)
+    Assert 'NativeAlpha 16 blends the preview part over the background' ($nativeHalf[2] -lt 200 -and $nativeHalf[2] -gt 100 -and $nativeHalf[0] -lt 28 -and $nativeHalf[0] -gt 0)
+    Assert 'NativeAlpha 0 makes the preview part fully transparent' ($nativeZero[0] -eq 28 -and $nativeZero[1] -eq 32 -and $nativeZero[2] -eq 42)
+    Assert 'NativeAlpha outside 0..31 is skipped and the part stays opaque' ($nativeHigh[0] -eq 0 -and $nativeHigh[1] -eq 0 -and $nativeHigh[2] -eq 255 -and $nativeLow[0] -eq 0 -and $nativeLow[1] -eq 0 -and $nativeLow[2] -eq 255)
     $alphaNear=[DqixModelPart]::new();$alphaNear.MaterialIndex=3;$alphaNear.MaterialName='alpha-near';$alphaNear.HasFlatColor=$true;$alphaNear.FlatR=0;$alphaNear.FlatG=0;$alphaNear.FlatB=255;$alphaNear.HasAlpha=$true;$alphaNear.ApplyMaterial=$true;$alphaNear.NativeAlpha=16
     foreach($p in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0.5),[Windows.Media.Media3D.Point3D]::new(1,-1,0.5),[Windows.Media.Media3D.Point3D]::new(0,1,0.5))){$alphaNear.Positions.Add($p)}
     foreach($i in @(0,1,2)){$alphaNear.Indices.Add($i)}

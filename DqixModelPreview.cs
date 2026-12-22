@@ -2717,6 +2717,19 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
+    // Thumbnail raster options use the same face rule as the main preview: single-sided parts cull
+    // back faces and double-sided parts render both faces. Explicit so tests can check the rule.
+    public static DqixModelRasterOptions ThumbnailRasterOptions()
+    {
+        return new DqixModelRasterOptions
+        {
+            Sampling = DqixModelSampling.Nearest, TwoSided = false, HonorDoubleSided = true, Supersample = 1,
+            BackgroundR = DqixModelThumbnailRecipe.NeutralR,
+            BackgroundG = DqixModelThumbnailRecipe.NeutralG,
+            BackgroundB = DqixModelThumbnailRecipe.NeutralB
+        };
+    }
+
     private Bitmap RenderModelThumbnailCore(DqixModelContext context, int maxWidth, int maxHeight, int generation, bool pageBound, CancellationToken token)
 
     {
@@ -2867,19 +2880,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                 camera.Fit(maxWidth / (double)Math.Max(1, maxHeight));
 
-                DqixModelRasterOptions rasterOptions = new DqixModelRasterOptions
-
-                {
-
-                    Sampling = DqixModelSampling.Nearest, TwoSided = true, Supersample = 1,
-
-                    BackgroundR = DqixModelThumbnailRecipe.NeutralR,
-
-                    BackgroundG = DqixModelThumbnailRecipe.NeutralG,
-
-                    BackgroundB = DqixModelThumbnailRecipe.NeutralB
-
-                };
+                DqixModelRasterOptions rasterOptions = ThumbnailRasterOptions();
 
                 Dictionary<int, DqixModelTexture> textures = new Dictionary<int, DqixModelTexture>();
                 Dictionary<string, DqixModelTexture> texturesByPath = new Dictionary<string, DqixModelTexture>(StringComparer.OrdinalIgnoreCase);

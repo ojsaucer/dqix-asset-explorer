@@ -29,9 +29,10 @@ public enum DqixModelSampling
 public sealed class DqixModelRasterOptions
 {
     public DqixModelSampling Sampling = DqixModelSampling.Nearest;
-    // True forces both faces for every part (legacy/thumbnail/map behaviour). When false and
-    // HonorDoubleSided is true, each part's native DoubleSided flag decides; single-sided parts
-    // are then back-face culled like the DS hardware.
+    // True forces both faces for every part (legacy behaviour). When false and HonorDoubleSided is
+    // true, each part's native DoubleSided flag decides: single-sided parts are then back-face
+    // culled like the DS hardware and double-sided parts render both faces. The main preview, map
+    // scenes and thumbnails set TwoSided = false and HonorDoubleSided = true explicitly.
     public bool TwoSided = true;
     public bool HonorDoubleSided;
     // Matches the retained WPF scene: AmbientLight(150,150,150) + white DirectionalLight(-1,-2,-3).
@@ -210,7 +211,7 @@ public static class DqixModelRasterizer
         public int PartIndex, T;
         public DqixModelPart Part;
         public DqixModelTexture Texture;
-        public bool Suppressed, Highlight, TwoSided;
+        public bool Highlight, TwoSided;
         public double Depth;
     }
 
@@ -220,6 +221,23 @@ public static class DqixModelRasterizer
         // a positive cross-product Z component. This matches the parsed COLLADA winding and the DS front face.
         double bx = b.X - a.X, by = b.Y - a.Y, cx = c.X - a.X, cy = c.Y - a.Y;
         return bx * cy - by * cx > 1e-12;
+    }
+
+    // NativeAlpha is the native 5-bit polygon alpha attribute (0..31, 31 = opaque) recorded from the
+    // material's polygon attributes. It is coarse per-material opacity evidence only: it carries no
+    // per-texel alpha (that stays with HasAlpha and the texture), no alpha blend-mode or colour-key
+    // rule, and parts without a resolved material binding keep the default 31. Limits of the preview
+    // opacity rule:
+    //  - only a value inside 0..31 counts as evidence; any other value is skipped and the part stays
+    //    opaque, the same as NativeAlpha 31;
+    //  - 0..30 scales pixel alpha linearly (a * NativeAlpha / 31), so 31 never makes an opaque part
+    //    see-through;
+    //  - the rule applies only when the part draws a resolved texture or its flat colour, so the
+    //    missing-texture pink marker and the textures-off pink view keep full opacity;
+    //  - a part whose NativeAlpha is below 31 blends in the alpha pass, back-to-front.
+    static bool NativeOpacityEvidence(DqixModelPart part)
+    {
+        return part != null && part.NativeAlpha >= 0 && part.NativeAlpha < 31;
     }
 
     static int RenderCore(DqixModelFrame frame, DqixModelCamera camera, IList<DqixModelPart> parts,
@@ -251,13 +269,18 @@ public static class DqixModelRasterizer
             for (int partIndex = 0; partIndex < parts.Count; partIndex++)
             {
                 DqixModelPart part = parts[partIndex];
-                if (part == null || part.HasAlpha != collectAlpha) continue;
+                if (part == null) continue;
                 if (part.Indices == null || part.Positions == null) continue;
                 bool highlight = options.HighlightPart >= 0 && partIndex == options.HighlightPart;
                 bool textured = options.DrawTextured && part.HasTextureCoordinates && part.TexturePath != null;
-                bool suppressed = !options.DrawTextured && part.HasTextureCoordinates && part.TexturePath != null;
                 DqixModelTexture texture = null;
                 if (textured) texture = textures(part);
+                // Preview opacity from NativeAlpha (see NativeOpacityEvidence) applies only when the part
+                // draws its resolved texture or its flat colour. The missing-texture pink marker stays
+                // opaque. Such a part blends in the alpha pass instead of writing opaque depth.
+                bool nativeOpacity = NativeOpacityEvidence(part) && (texture != null || part.HasFlatColor);
+                bool alphaPart = part.HasAlpha || nativeOpacity;
+                if (alphaPart != collectAlpha) continue;
                 bool twoSided = options.TwoSided || (options.HonorDoubleSided && part.DoubleSided);
                 bool opaque = !part.HasAlpha;
                 for (int t = 0; t + 2 < part.Indices.Count; t += 3)
@@ -274,10 +297,10 @@ public static class DqixModelRasterizer
                     if (collectAlpha)
                     {
                         alpha.Add(new AlphaTriangle { PartIndex = partIndex, Part = part, T = t, Texture = texture,
-                            Suppressed = suppressed, Highlight = highlight, TwoSided = twoSided, Depth = (a.Z + b.Z + c.Z) / 3.0 });
+                            Highlight = highlight, TwoSided = twoSided, Depth = (a.Z + b.Z + c.Z) / 3.0 });
                         continue;
                     }
-                    DrawTriangle(frame, part, i0, i1, i2, a, b, c, texture, opaque, suppressed, highlight, twoSided,
+                    DrawTriangle(frame, part, i0, i1, i2, a, b, c, texture, opaque, highlight, twoSided,
                         light, options, near, tanHalf, aspect, token);
                 }
             }
@@ -299,7 +322,7 @@ public static class DqixModelRasterizer
             var a = View(part.Positions[i0], textured ? part.UV[i0] : default(WpfPoint), eye, right, up, forward);
             var b = View(part.Positions[i1], textured ? part.UV[i1] : default(WpfPoint), eye, right, up, forward);
             var c = View(part.Positions[i2], textured ? part.UV[i2] : default(WpfPoint), eye, right, up, forward);
-            DrawTriangle(frame, part, i0, i1, i2, a, b, c, entry.Texture, false, entry.Suppressed, entry.Highlight, entry.TwoSided,
+            DrawTriangle(frame, part, i0, i1, i2, a, b, c, entry.Texture, false, entry.Highlight, entry.TwoSided,
                 light, options, near, tanHalf, aspect, token);
         }
         // Overlay lines last, so a skeleton is never hidden by a triangle it belongs to. The depth test
@@ -326,7 +349,7 @@ public static class DqixModelRasterizer
     }
 
     static void DrawTriangle(DqixModelFrame frame, DqixModelPart part, int i0, int i1, int i2,
-        ViewVertex a, ViewVertex b, ViewVertex c, DqixModelTexture texture, bool opaque, bool suppressed,
+        ViewVertex a, ViewVertex b, ViewVertex c, DqixModelTexture texture, bool opaque,
         bool highlight, bool twoSided, Vector3D light, DqixModelRasterOptions options,
         double near, double tanHalf, double aspect, CancellationToken token)
     {
@@ -349,7 +372,7 @@ public static class DqixModelRasterizer
                 Project(clipped[k], tanHalf, aspect, frame.Width, frame.Height),
                 texture, shade, opaque, options.Sampling == DqixModelSampling.Bilinear, token,
                  part.HasFlatColor, part.FlatR, part.FlatG, part.FlatB, part,
-                 highlight, options.HighlightR, options.HighlightG, options.HighlightB, suppressed);
+                 highlight, options.HighlightR, options.HighlightG, options.HighlightB);
         if (highlight)
             for (int k = 0; k < clipped.Count; k++)
                 Segment(frame, Project(clipped[k], tanHalf, aspect, frame.Width, frame.Height),
@@ -479,7 +502,7 @@ public static class DqixModelRasterizer
     static void Raster(DqixModelFrame frame, ScreenVertex v0, ScreenVertex v1, ScreenVertex v2,
         DqixModelTexture texture, double shade, bool writeDepth, bool bilinear, CancellationToken token,
         bool flatColor, int flatR, int flatG, int flatB, DqixModelPart material,
-        bool highlight, int highlightR, int highlightG, int highlightB, bool suppressedTexture)
+        bool highlight, int highlightR, int highlightG, int highlightB)
     {
         double area = (v1.X - v0.X) * (v2.Y - v0.Y) - (v1.Y - v0.Y) * (v2.X - v0.X);
         if (Math.Abs(area) < 1e-12) return;
@@ -520,7 +543,6 @@ public static class DqixModelRasterizer
                     Sample(texture, u, v, bilinear, out r, out g, out b, out a);
                 }
                 else if (flatColor) { r = flatR; g = flatG; b = flatB; a = 255; }
-                else if (suppressedTexture) { r = 168; g = 172; b = 180; a = 255; }
                 else { r = 230; g = 65; b = 175; a = 255; }
 
                 if (material.ApplyMaterial)
@@ -532,6 +554,14 @@ public static class DqixModelRasterizer
                     {
                         r = r * material.AmbientR / 255; g = g * material.AmbientG / 255; b = b * material.AmbientB / 255;
                     }
+                }
+                else if (texture != null || flatColor)
+                {
+                    // Preview opacity from the material's native 5-bit polygon alpha (31 = opaque).
+                    // Only 0..31 is native evidence; any other value is skipped and the part stays
+                    // opaque (see NativeOpacityEvidence).
+                    int nativeAlpha = material.NativeAlpha;
+                    if (nativeAlpha >= 0 && nativeAlpha < 31) a = a * nativeAlpha / 31;
                 }
 
                 if (a <= 0) continue;

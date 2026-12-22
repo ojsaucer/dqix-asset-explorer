@@ -23,7 +23,9 @@ public sealed class DqixModelPart
     public bool HasAlpha;
     // A textureless material resolved to its native diffuse colour (a flat base colour): FlatR/FlatG/FlatB are the
     // DS RGB555 diffuse channels already expanded to 8-bit. NativeAlpha and DoubleSided record the native polygon
-    // attributes for display/evidence only; no DS lighting/alpha/culling equivalence is claimed.
+    // attributes. Preview opacity and face culling use them as coarse display evidence only (31 = opaque; a part
+    // with NativeAlpha below 31 blends; single-sided parts cull back faces); no full DS lighting/blend-mode
+    // equivalence is claimed.
     public bool HasFlatColor;
     public int FlatR, FlatG, FlatB;
     public int NativeAlpha = 31;
