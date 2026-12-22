@@ -4837,7 +4837,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
 
-        if (mesh == null || mesh.Clips.Count == 0) return "";
+        if (mesh == null) return "";
+
+        if (mesh.Clips.Count == 0) return CurrentResult.UnavailableAnimations > 0 ? " " + CurrentResult.UnavailableAnimations + " staged clip(s) unavailable (converter emitted no clip)." : "";
 
         string binding = crossContainerAttached ? "mixed-source (cross-container tentative)" :
 
@@ -4846,6 +4848,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
         string text = " " + mesh.Clips.Count + " " + binding + " clips (" + (smoothMotion ? "smooth" : "stepped") +
 
             " at inspection rate, Normal = half source speed; " + DqixPreviewTiming.ProfileVersion + " approximate timing).";
+
+        if (CurrentResult.UnavailableAnimations > 0) text += " " + CurrentResult.UnavailableAnimations + " staged clip(s) unavailable (converter emitted no clip).";
 
         if (!Poseable(mesh)) return text + " Pose playback is unavailable for this scene; showing the rest pose.";
 
@@ -4999,7 +5003,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         double rate = DqixModelSkin.SampleRate(clip);
 
-        if (frames <= 1 || rate == 0) { UpdateAnimationControls(); SetStatus(statusBase); return; }
+        // Single-frame and still clips are accepted: Play holds frame 0 instead of refusing.
 
         lastQuantizedFrame = CurrentFrame(mesh);
 
@@ -5208,7 +5212,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         clipBox.Visible = hasClips;
         noClipsLabel.Visible = !hasClips;
 
-        noClipsLabel.Text = mesh == null ? "No animation clips loaded." : "No animation clips for this model.";
+        noClipsLabel.Text = mesh == null ? "No animation clips loaded." : CurrentResult.UnavailableAnimations > 0 ? "No playable clips; " + CurrentResult.UnavailableAnimations + " staged clip(s) unavailable (converter emitted no clip)." : "No animation clips for this model.";
 
         clipBox.Enabled = hasClips;
 

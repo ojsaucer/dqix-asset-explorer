@@ -599,6 +599,27 @@ try {
     $scrub.Value=2; Pump
     $resetButton.PerformClick(); Pump
     Assert 'Reset to bind pose clears the clip and returns to frame zero' ($clipCombo.SelectedIndex -eq 0 -and $browser.AnimationFrame -eq 0 -and (-not $browser.IsAnimating) -and (-not $playButton.Enabled) -and (-not $resetButton.Enabled) -and $noClips.Visible -eq $false)
+    # Single-frame clips and unavailable staged clips (audit defect 2).
+    $singleClip=[DqixModelClip]::new();$singleClip.Name='stand';$singleClip.Duration=0
+    $singleTrack=[DqixModelJointTrack]::new();$singleTrack.Joint=0;$singleTrack.Times=[double[]]@(0);$singleTrack.Frames=[Windows.Media.Media3D.Matrix3D[]]@([Windows.Media.Media3D.Matrix3D]::Identity)
+    $singleClip.Tracks.Add($singleTrack);$animMesh.Clips.Add($singleClip)
+    InvokePrivate $browser 'PrepareAnimation' @()|Out-Null; Pump
+    $singleSelected=$browser.SelectClip('stand')
+    Assert 'Single-frame clip is listed and selectable' ($singleSelected -and $clipCombo.Items.Count -eq 3 -and $clipCombo.SelectedIndex -eq 2 -and $playButton.Enabled -and $browser.AnimationFrame -eq 0)
+    $browser.PlayAnimation('stand'); Pump
+    Assert 'Single-frame clip Play is accepted and holds frame zero' ($browser.IsAnimating -and $browser.StatusText.Contains("Playing 'stand'") -and $browser.AnimationFrame -eq 0)
+    $browser.PauseAnimation(); Pump
+    Assert 'Single-frame clip pauses cleanly' ((-not $browser.IsAnimating) -and $playButton.Text -eq 'Play')
+    $animResult.UnavailableAnimations=1
+    [void]$browser.SelectClip('stand'); Pump
+    Assert 'Unavailable staged clips are reported without guessing a clip row' ($browser.StatusText.Contains('1 staged clip(s) unavailable') -and $browser.Clips.Count -eq 2 -and $browser.StatusText -notmatch 'guessed')
+    $animResult.UnavailableAnimations=0
+    $noPlayableMesh=[DqixModelMesh]::new();$noPlayableMesh.ModelName='no-playable'
+    $noPlayableResult=[DqixModelResult]::new();$noPlayableResult.Mesh=$noPlayableMesh;$noPlayableResult.ContextId='synthetic:no-playable';$noPlayableResult.CacheKey='synthetic:no-playable';$noPlayableResult.UnavailableAnimations=1
+    $browser.GetType().GetProperty('CurrentResult',[Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($browser,$noPlayableResult)
+    InvokePrivate $browser 'Present' @($noPlayableResult)|Out-Null
+    InvokePrivate $browser 'PrepareAnimation' @()|Out-Null; Pump
+    Assert 'Model with no emitted clips says staged clips are unavailable' ($noClips.Visible -and $noClips.Text.Contains('1 staged clip(s) unavailable'))
 
     # Empty geometry must show a clear status instead of a silent blank or stale frame.
     $emptyMesh=[DqixModelMesh]::new();$emptyMesh.ModelName='empty-model';$emptyMesh.Bounds=[Windows.Media.Media3D.Rect3D]::Empty

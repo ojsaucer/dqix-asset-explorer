@@ -308,7 +308,10 @@ public sealed class DqixModelResult
     // part and is counted by FlatColorMaterials, never here, so existing coverage assertions stay truthful.
     public int TexturedMaterials;
     public int FlatColorMaterials;
-    public int AttachedAnimations;
+        public int AttachedAnimations;
+    // Staged same-container BCA inputs for which the converter emitted no clip (for example a
+    // single-frame BCA apicula cannot represent). The model still loads; no clip is guessed.
+    public int UnavailableAnimations;
     public string AnimationDisposition;
     // Phase 2: cross-container (tentative) members attached, if any. Null/empty when none.
     public List<DqixAnimationMember> CrossContainerAnimations;
@@ -332,7 +335,7 @@ public sealed class DqixModelExportTexture : IDisposable
 
 public sealed class DqixModelResources
 {
-    public const string Version = "dqix-model-cache-11-native-texture-sampling";
+    public const string Version = "dqix-model-cache-12-partial-single-frame-clips";
     public const string ConverterSHA256 = "b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8";
     public const string Limitations = "STATIC/REST DEFAULT with same-container skeletal clips and same-container material (BTA0) UV SRT / pattern (BTP0) frame animation: bind-neutral rest pose, geometric normals, diffuse lighting, two-sided surfaces. " +
         "Attached clips are same-container evidence only (including compressed character/battle-motion archives within one monster .mon package; apicula --all-animations for skeletal; native decode for material/pattern), sampled at source rate with smooth SRT interpolation by default for skeletal (stepped mode optional), not certified game-time assignment. " +
@@ -2072,6 +2075,15 @@ public sealed class DqixModelResources
         int period = mirror ? dimension * 2 : dimension, n = ((value % period) + period) % period;
         return n < dimension ? n : period - 1 - n;
     }
+    // The converter may legitimately emit fewer clips than staged (apicula refuses single-frame
+    // BCA start_frame/end_frame). Emitted clips stay bound through the proved staging chain; a
+    // converter that claims more clips than staged inputs is still refused.
+    internal static int CheckAnimationAttachment(int emitted, int staged)
+    {
+        Check(emitted >= 0 && emitted <= staged,
+            "Unavailable: converter attached more animations (" + emitted + ") than the " + staged + " staged same-container inputs.");
+        return staged - emitted;
+    }
     const string AtlasDomainLimit = "UV domain exceeds the bounded native-addressing atlas.";
     const string AtlasDimensionLimit = "Native sampling atlas dimension limit.";
     // Native texture sampling fallback: when the bounded sampling atlas cannot hold the transformed
@@ -2686,10 +2698,10 @@ public sealed class DqixModelResources
                     }
                     if (extraInputs.Count > 0)
                         foreach (var parsed in meshes)
-                            Check(parsed.Clips.Count == extraInputs.Count,
-                                "Unavailable: converter did not attach the staged same-container animations (" + parsed.Clips.Count + " of " + extraInputs.Count + ").");
+                            CheckAnimationAttachment(parsed.Clips.Count, extraInputs.Count);
                     bool clipMismatch;
                     var mesh = Merge(meshes, nativeNames, out clipMismatch, token);
+                    int unavailableClips = Math.Max(0, extraInputs.Count - mesh.Clips.Count);
                     var details = new StringBuilder().AppendLine(Limitations).AppendLine()
                         .Append("Context: ").AppendLine(context.Id).Append("Source: ").AppendLine(context.Source)
                         .Append("Original: ").AppendLine(context.SourcePath).Append("Original SHA256: ").AppendLine(context.SourceSHA256)
@@ -2722,6 +2734,9 @@ public sealed class DqixModelResources
                                 .Append(clip.Duration.ToString("R", CultureInfo.InvariantCulture)).Append(" s, ").Append(clip.Tracks.Count)
                                 .AppendLine(" joint tracks; sampled at source rate (smooth SRT interpolation by default, stepped optional).");
                         }
+                        if (unavailableClips > 0)
+                            details.Append("Unavailable staged animations: ").Append(unavailableClips)
+                                .AppendLine(" member(s) produced no converter clip (single-frame or zero-length BCA); no clip name, pose, or binding was guessed.");
                     }
                     else if (context.WithheldAnimations > 0)
                     {
@@ -2933,6 +2948,7 @@ public sealed class DqixModelResources
                         ? (String.IsNullOrEmpty(context.AnimationBinding) ? "same-container-source-bound: " : "same-mon-package-source-bound: ") + allAnimations.Count + " skeletal, " + context.MaterialAnimations.Count + " material, " + context.ColourAnimations.Count + " colour, " + context.PatternAnimations.Count + " pattern"
                         : context.WithheldAnimations > 0 ? "withheld: container holds " + context.WithheldModels + " models" : "none";
                     if (clipMismatch) animationDisposition += "; animation merge mismatch";
+                    if (unavailableClips > 0) animationDisposition += "; " + unavailableClips + " staged clip(s) unavailable (converter emitted no clip)";
                     Directory.SetLastWriteTimeUtc(destination, DateTime.UtcNow);
                     token.ThrowIfCancellationRequested();
                     // TexturedMaterials counts texture-bound parts only; FlatColorMaterials counts textureless parts
@@ -2943,7 +2959,7 @@ public sealed class DqixModelResources
                         : textured + flatCount == mesh.Parts.Count ? "Verified textured and native flat material colour (no texture) static approximation"
                         : "Geometry with explicit untextured materials";
                     return new DqixModelResult { Mesh = mesh, ContextId = context.Id, CacheKey = key, CacheDirectory = destination, CacheHit = hit,
-                        AttachedAnimations = extraInputs.Count, AnimationDisposition = animationDisposition,
+                        AttachedAnimations = extraInputs.Count, UnavailableAnimations = unavailableClips, AnimationDisposition = animationDisposition,
                         CrossContainerAnimations = crossContainer.Count > 0 ? crossContainer : null,
                         TexturedMaterials = textured, FlatColorMaterials = flatCount, Provenance = details.ToString(), Disposition = disposition };
                 }
