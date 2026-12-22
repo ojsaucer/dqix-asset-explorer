@@ -262,7 +262,7 @@ if($Worker){
                 $textures=[Collections.Generic.Dictionary[string,DqixModelTexture]]::new([StringComparer]::OrdinalIgnoreCase)
                 foreach($part in $mesh.Parts){if($part.TexturePath -and !$textures.ContainsKey($part.TexturePath)){$textures.Add($part.TexturePath,[DqixModelTexture]::FromFile($part.TexturePath))}}
                 $lookup=[Func[DqixModelPart,DqixModelTexture]]{param($part) if($part.TexturePath){return $textures[$part.TexturePath]};return $null}
-                $raster=[DqixModelRasterOptions]::new()
+                $raster=[DqixModelRasterOptions]::new();$raster.TwoSided=$false;$raster.HonorDoubleSided=$true
                 $frameFolder=Join-Path $OutputDirectory ('frames\'+$context.Id);[void][IO.Directory]::CreateDirectory($frameFolder)
                 function Frame([string]$name){
                     $target=[DqixModelFrame]::new(256,192,28,32,42)

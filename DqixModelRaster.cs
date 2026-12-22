@@ -1211,7 +1211,10 @@ public static class DqixModelMaterialCapture
             return texture;
         };
         DqixModelFrame target = new DqixModelFrame(width, height);
-        submitted = DqixModelRasterizer.Render(target, camera, mesh.Parts, textures, new DqixModelRasterOptions(), CancellationToken.None);
+        // Same face rule as the model preview and player preview: single-sided parts cull back
+        // faces, double-sided parts draw both faces.
+        DqixModelRasterOptions options = new DqixModelRasterOptions { TwoSided = false, HonorDoubleSided = true };
+        submitted = DqixModelRasterizer.Render(target, camera, mesh.Parts, textures, options, CancellationToken.None);
         return target;
     }
 

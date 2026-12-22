@@ -320,6 +320,18 @@ try {
     Assert 'Main preview raster options cull single-sided faces and honor double-sided parts' ((-not $rasterField.TwoSided) -and $rasterField.HonorDoubleSided)
     $thumbOptions=[DqixModelBrowser]::ThumbnailRasterOptions()
     Assert 'Thumbnail raster options use the same face rule as the main preview' ((-not $thumbOptions.TwoSided) -and $thumbOptions.HonorDoubleSided -and $thumbOptions.Sampling -eq [DqixModelSampling]::Nearest)
+    # Material capture uses the same face rule as the main preview.
+    $backTri.DoubleSided=$false
+    $mcMesh=[DqixModelMesh]::new();$mcMesh.Parts.Add($backTri);$mcMesh.Bounds=[Windows.Media.Media3D.Rect3D]::new(-1,-1,0,2,2,0.1)
+    $mcSubmitted=0
+    $mcSingle=[DqixModelMaterialCapture]::Render($mcMesh,0,$null,64,64,[ref]$mcSubmitted)
+    $mcSinglePixels=0
+    for($i=3;$i -lt $mcSingle.Pixels.Length;$i+=4){if($mcSingle.Pixels[$i] -ne 0){$mcSinglePixels++}}
+    $backTri.DoubleSided=$true
+    $mcDouble=[DqixModelMaterialCapture]::Render($mcMesh,0,$null,64,64,[ref]$mcSubmitted)
+    $mcDoublePixels=0
+    for($i=3;$i -lt $mcDouble.Pixels.Length;$i+=4){if($mcDouble.Pixels[$i] -ne 0){$mcDoublePixels++}}
+    Assert 'Material capture culls single-sided back faces and keeps double-sided faces' ($mcSinglePixels -eq 0 -and $mcDoublePixels -gt 100)
     # NativeAlpha (native 5-bit material alpha, 0..31) drives preview opacity only for parts that draw
     # a resolved texture or their flat colour. 31 and out-of-range values stay opaque; 0..30 blends.
     function NativeCenter([int]$Alpha){

@@ -48,7 +48,15 @@ public static class DqixPlayerPreviewRenderAdapter
         double distanceFactor = sessionCamera == null ? 1.0 : Math.Max(0.1, Math.Min(20.0, sessionCamera.Distance));
         camera.Distance = Math.Max(camera.Radius * 1.1, Math.Min(camera.Radius * 20, camera.Distance * distanceFactor));
         DqixModelFrame frame = new DqixModelFrame(width, height, 28, 32, 42);
-        DqixModelRasterOptions options = new DqixModelRasterOptions { Sampling = DqixModelSampling.Nearest, Supersample = 1 };
+        // Same face rule as the model preview: single-sided parts cull back faces, double-sided
+        // parts draw both faces.
+        DqixModelRasterOptions options = new DqixModelRasterOptions
+        {
+            Sampling = DqixModelSampling.Nearest,
+            Supersample = 1,
+            TwoSided = false,
+            HonorDoubleSided = true
+        };
         DqixModelRasterizer.Render(frame, camera, parts, delegate(DqixModelPart part)
         {
             if (String.IsNullOrEmpty(part.TexturePath)) return null;
@@ -75,7 +83,8 @@ public static class DqixPlayerPreviewRenderAdapter
             FlatR = source.FlatR,
             FlatG = source.FlatG,
             FlatB = source.FlatB,
-            DoubleSided = source.DoubleSided
+            DoubleSided = source.DoubleSided,
+            NativeAlpha = source.NativeAlpha
         };
         double sx = binding.ScaleX == 0 ? 1 : binding.ScaleX;
         double sy = binding.ScaleY == 0 ? 1 : binding.ScaleY;
