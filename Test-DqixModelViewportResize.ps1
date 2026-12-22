@@ -557,6 +557,37 @@ try {
     $superPixels=Count-ThinPixels $listOptions
     Assert 'List thumbnail raster options supersample the 44x44 image and leave grid tiles at 1x' ($listOptions.Supersample -eq 6 -and $gridOptions.Supersample -eq 1 -and $pointPixels -eq 0 -and $superPixels -gt 0)
 
+    # Jay 2026-12-22 audit defect 5: tiny extents must not use a 0.01 camera floor, and
+    # far outlier vertices must not shrink the visible mesh below one pixel.
+    $tinyPart=[DqixModelPart]::new();$tinyPart.MaterialIndex=0;$tinyPart.MaterialName='tiny';$tinyPart.HasFlatColor=$true;$tinyPart.FlatR=220;$tinyPart.FlatG=140;$tinyPart.FlatB=60;$tinyPart.DoubleSided=$true
+    foreach($p in @(@(0,0,1.5),@(0.00000565,0,1.5),@(0.00000565,0.00000565,1.5),@(0,0.00000565,1.5))){$tinyPart.Positions.Add([Windows.Media.Media3D.Point3D]::new($p[0],$p[1],$p[2]))}
+    foreach($i in @(0,1,2,0,2,3)){$tinyPart.Indices.Add($i)}
+    $tinyMesh=[DqixModelMesh]::new();$tinyMesh.ModelName='synthetic-tiny';$tinyMesh.Parts.Add($tinyPart);$tinyMesh.Bounds=[Windows.Media.Media3D.Rect3D]::new(0,0,1.5,0.00000565,0.00000565,0)
+    $tinyCenter=[Windows.Media.Media3D.Point3D]::new(0,0,0);$tinyRadius=0.0
+    [DqixModelCameraBounds]::Fit($tinyMesh,[ref]$tinyCenter,[ref]$tinyRadius)
+    $tinyCamera=[DqixModelCamera]::new();$tinyCamera.Center=$tinyCenter;$tinyCamera.Radius=$tinyRadius;$tinyCamera.Yaw=0.5;$tinyCamera.Pitch=0.15;$tinyCamera.Fit(256.0/192)
+    $tinyFrame=[DqixModelFrame]::new(256,192,28,32,42)
+    [void][DqixModelRasterizer]::Render($tinyFrame,$tinyCamera,$tinyMesh.Parts,$noTexture,[DqixModelRasterOptions]::new(),[Threading.CancellationToken]::None)
+    $tinyPixels=0;for($i=0;$i -lt $tinyFrame.Pixels.Length;$i+=4){if($tinyFrame.Pixels[$i] -ne 42 -or $tinyFrame.Pixels[$i+1] -ne 32 -or $tinyFrame.Pixels[$i+2] -ne 28){$tinyPixels++}}
+    $tinyListCam=[DqixModelThumbnailFraming]::Frame($tinyMesh,[DqixModelThumbnailRecipe]::CanonicalYaw,[DqixModelThumbnailRecipe]::CanonicalPitch,44,44)
+    $tinyListFrame=[DqixModelFrame]::new(44,44,$listOptions.BackgroundR,$listOptions.BackgroundG,$listOptions.BackgroundB)
+    [void][DqixModelRasterizer]::Render($tinyListFrame,$tinyListCam,$tinyMesh.Parts,$noTexture,$listOptions,[Threading.CancellationToken]::None)
+    $tinyListPixels=0;for($i=0;$i -lt $tinyListFrame.Pixels.Length;$i+=4){if($tinyListFrame.Pixels[$i] -ne $listOptions.BackgroundB -or $tinyListFrame.Pixels[$i+1] -ne $listOptions.BackgroundG -or $tinyListFrame.Pixels[$i+2] -ne $listOptions.BackgroundR){$tinyListPixels++}}
+    Assert 'Tiny geometry keeps its real camera radius and renders in full and list views' ($tinyRadius -lt 0.01 -and $tinyRadius -gt 0.000001 -and $tinyPixels -gt 0 -and $tinyListPixels -gt 0)
+    $outlierPart=[DqixModelPart]::new();$outlierPart.MaterialIndex=0;$outlierPart.MaterialName='outlier';$outlierPart.HasFlatColor=$true;$outlierPart.FlatR=220;$outlierPart.FlatG=140;$outlierPart.FlatB=60;$outlierPart.DoubleSided=$true
+    foreach($p in @(@(-1,-1,0),@(1,-1,0),@(1,1,0),@(-1,1,0))){$outlierPart.Positions.Add([Windows.Media.Media3D.Point3D]::new($p[0],$p[1],$p[2]))}
+    foreach($gy in @(-0.75,-0.5,-0.25,0,0.25,0.5,0.75)){foreach($gx in @(-0.75,-0.5,-0.25,0,0.25,0.5)){$outlierPart.Positions.Add([Windows.Media.Media3D.Point3D]::new($gx,$gy,0))}}
+    foreach($p in @(@(65000,65000,65000),@(65002,65000,65000),@(65002,65002,65000),@(65000,65002,65000))){$outlierPart.Positions.Add([Windows.Media.Media3D.Point3D]::new($p[0],$p[1],$p[2]))}
+    foreach($i in @(0,1,2,0,2,3,46,47,48,46,48,49)){$outlierPart.Indices.Add($i)}
+    $outlierMesh=[DqixModelMesh]::new();$outlierMesh.ModelName='synthetic-outlier';$outlierMesh.Parts.Add($outlierPart);$outlierMesh.Bounds=[Windows.Media.Media3D.Rect3D]::new(-1,-1,0,65003,65003,65000)
+    $outlierCenter=[Windows.Media.Media3D.Point3D]::new(0,0,0);$outlierRadius=0.0
+    [DqixModelCameraBounds]::Fit($outlierMesh,[ref]$outlierCenter,[ref]$outlierRadius)
+    $outlierCamera=[DqixModelCamera]::new();$outlierCamera.Center=$outlierCenter;$outlierCamera.Radius=$outlierRadius;$outlierCamera.Yaw=0.5;$outlierCamera.Pitch=0.15;$outlierCamera.Fit(256.0/192)
+    $outlierFrame=[DqixModelFrame]::new(256,192,28,32,42)
+    [void][DqixModelRasterizer]::Render($outlierFrame,$outlierCamera,$outlierMesh.Parts,$noTexture,[DqixModelRasterOptions]::new(),[Threading.CancellationToken]::None)
+    $outlierPixels=0;for($i=0;$i -lt $outlierFrame.Pixels.Length;$i+=4){if($outlierFrame.Pixels[$i] -ne 42 -or $outlierFrame.Pixels[$i+1] -ne 32 -or $outlierFrame.Pixels[$i+2] -ne 28){$outlierPixels++}}
+    Assert 'Outlier vertices are ignored by camera bounds and the regular mesh renders' ([Math]::Abs($outlierCenter.X) -lt 0.01 -and [Math]::Abs($outlierCenter.Y) -lt 0.01 -and $outlierRadius -lt 10 -and $outlierRadius -gt 1 -and $outlierPixels -gt 0)
+
     # Animation controls: no-clip models say so plainly; clips list, play, pause, stop, scrub and reset to bind pose.
     InvokePrivate $browser 'PrepareAnimation' @()|Out-Null; Pump
     $noClips=$browser.Controls.Find('AnimationNoClips',$true)[0]

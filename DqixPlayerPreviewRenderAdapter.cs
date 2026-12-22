@@ -38,8 +38,7 @@ public static class DqixPlayerPreviewRenderAdapter
         }
         if (parts.Count == 0 || bounds.IsEmpty) throw new InvalidOperationException("Accepted player parts contain no geometry.");
         DqixModelCamera camera = new DqixModelCamera();
-        camera.Center = new Point3D(bounds.X + bounds.SizeX / 2.0, bounds.Y + bounds.SizeY / 2.0, bounds.Z + bounds.SizeZ / 2.0);
-        camera.Radius = Math.Max(1e-6, Math.Sqrt(bounds.SizeX * bounds.SizeX + bounds.SizeY * bounds.SizeY + bounds.SizeZ * bounds.SizeZ) / 2.0);
+        DqixModelCameraBounds.Fit(parts, out camera.Center, out camera.Radius);
         // Player-preview camera distance is a normalized viewer factor, matching
         // the model preview's multiplicative zoom controls. Convert it to the
         // current model radius before applying the bounded world-space clamp.

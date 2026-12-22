@@ -3545,11 +3545,13 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     {
 
-        var bounds = result.Mesh.Bounds;
+        Point3D framedCenter; double framedRadius;
 
-        center = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
+        DqixModelCameraBounds.Fit(result.Mesh, out framedCenter, out framedRadius);
 
-        radius = Math.Max(0.01, new Vector3D(bounds.SizeX, bounds.SizeY, bounds.SizeZ).Length / 2);
+        center = framedCenter;
+
+        radius = framedRadius;
 
         LastRenderedTriangles = result.Mesh.Triangles;
         PopulateInspection(result);
