@@ -13,6 +13,7 @@ param([string]$TestRoot)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Run this test with Windows PowerShell -STA.' }
+Add-Type -AssemblyName System.Windows.Forms
 if (!$TestRoot) { $TestRoot = Join-Path $env:LOCALAPPDATA ('Temp\opencode\gameplay-' + [Guid]::NewGuid().ToString('N').Substring(0, 6)) }
 $run = [IO.Path]::GetFullPath($TestRoot)
 [void][IO.Directory]::CreateDirectory($run)
@@ -127,4 +128,34 @@ Assert 'the schema note lists every field' ((($note -split "`n") | Where-Object 
 Assert 'the schema note says unknown is not guessed' ($note -match 'unknown and typed raw')
 Refused 'an export into an existing folder is refused' { [DqixGameplayData]::Export($rows, $export, 'gameplay') }
 
-Write-Host ("PASS: {0} gameplay-data checks (typed records, CSV and JSON, round trip, refusals)." -f $checks.Count)
+# Grid export follows the family filter and the search box, so the CSV holds only the rows on screen.
+$grid = [DqixGameplayGrid]::new()
+$hostForm = New-Object Windows.Forms.Form
+try {
+    $hostForm.Controls.Add($grid)
+    $null = $hostForm.Handle
+    $loaded = New-Object 'System.Collections.Generic.List[DqixGameplayRow]'
+    foreach ($row in $rows) { $loaded.Add($row) }
+    foreach ($row in $noWalkRows) { $loaded.Add($row) }
+    $grid.ShowRows($loaded, 0)
+    Assert 'the grid shows every loaded row with no filter' ($grid.RowCount -eq $loaded.Count -and $grid.ShownRows().Count -eq $loaded.Count)
+    $familyBox = $grid.Controls.Find('GameplayFamily', $true)[0]
+    $familyBox.SelectedItem = 'probe/str_nowalk.bin'
+    Assert 'the family filter limits the shown rows' ($grid.RowCount -eq $noWalkRows.Count -and $grid.ShownRows().Count -eq $noWalkRows.Count)
+    $searchBox = $grid.Controls.Find('GameplaySearch', $true)[0]
+    $searchBox.Text = 'Raw'
+    Assert 'the search box limits the shown rows further' ($grid.ShownRows().Count -eq 1 -and $grid.ShownRows()[0].Text -eq 'Raw')
+    $gridOut = Join-Path $run 'grid-export'
+    $grid.ExportAsync($gridOut, 'filtered')
+    $gridWatch = [Diagnostics.Stopwatch]::StartNew()
+    while ($grid.Worker.IsBusy -and $gridWatch.ElapsedMilliseconds -lt 10000) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 20 }
+    Assert 'the grid export finishes without a worker failure' (-not $grid.Worker.IsBusy -and $null -eq $grid.Worker.Failure)
+    $gridLines = @([IO.File]::ReadAllLines((Join-Path $gridOut 'filtered.csv')) | Where-Object { $_.Length -gt 0 })
+    Assert 'the grid export writes only the filtered row plus its header' ($gridLines.Count -eq 2 -and $gridLines[1] -match ',Raw,' -and $gridLines[1] -notmatch 'probe/str_probe\.bin')
+    Refused 'a grid export with no shown rows is refused before the worker starts' {
+        $searchBox.Text = 'no-row-matches-this'
+        $grid.ExportAsync((Join-Path $run 'grid-empty'), 'none')
+    } 'No gameplay rows are shown'
+} finally { $hostForm.Dispose() }
+
+Write-Host ("PASS: {0} gameplay-data checks (typed records, CSV and JSON, round trip, refusals, filtered grid export)." -f $checks.Count)

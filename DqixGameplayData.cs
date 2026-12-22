@@ -83,7 +83,8 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
             {
                 dialog.Description = "Choose an empty folder for the CSV and JSON rows";
                 if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return;
-                ExportAsync(dialog.SelectedPath, "gameplay-rows");
+                try { ExportAsync(dialog.SelectedPath, "gameplay-rows"); }
+                catch (Exception error) { summary.Text = "Gameplay export refused: " + error.Message; }
             }
         };
         heading.Controls.Add(exportCsv);
@@ -220,12 +221,14 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
     }
 
     // Writes the rows that are shown. A cancel removes the folder it made, so no half-written export
-    // is left behind.
+    // is left behind. The family filter and the search box decide what is shown, and the export
+    // follows them instead of writing rows the user cannot see.
     public void ExportAsync(string folder, string stem)
     {
         if (worker.IsBusy) throw new InvalidOperationException("Gameplay work is already running.");
-        List<DqixGameplayRow> rows = loaded;
-        if (rows.Count == 0) throw new InvalidOperationException("Load gameplay rows before exporting them.");
+        List<DqixGameplayRow> rows = ShownRows();
+        if (loaded.Count == 0) throw new InvalidOperationException("Load gameplay rows before exporting them.");
+        if (rows.Count == 0) throw new InvalidOperationException("No gameplay rows are shown with the current family filter and search. Clear them before exporting.");
         cancelButton.Enabled = true;
         summary.Text = "Exporting " + rows.Count + " row(s) on a worker; Cancel removes the folder.";
         worker.Start("Gameplay export", delegate(CancellationToken token)
@@ -240,25 +243,37 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
     // unknown. A cap keeps the control honest on a workspace with thousands of rows.
     // Family filter and search act on the loaded rows; the grid is rebuilt from the same list, so the
     // two cannot disagree about what is shown.
-    void ApplyView()
+    // The rows the family filter, the search box and the row cap leave on screen. The grid and the
+    // export both read this one list, so they cannot disagree about what is shown.
+    public List<DqixGameplayRow> ShownRows()
     {
         string chosen = family.SelectedItem as string ?? "All families";
         string query = search.Text == null ? String.Empty : search.Text.Trim();
-        grid.SuspendLayout();
-        grid.Rows.Clear();
-        int shown = 0;
+        List<DqixGameplayRow> rows = new List<DqixGameplayRow>();
         foreach (DqixGameplayRow row in loaded)
         {
             if (chosen != "All families" && !String.Equals(row.Table, chosen, StringComparison.OrdinalIgnoreCase)) continue;
             if (query.Length > 0 && (row.Text ?? String.Empty).IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0
                 && (row.Table ?? String.Empty).IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0) continue;
+            rows.Add(row);
+            if (rows.Count >= viewCap) break;
+        }
+        return rows;
+    }
+
+    void ApplyView()
+    {
+        string chosen = family.SelectedItem as string ?? "All families";
+        List<DqixGameplayRow> rows = ShownRows();
+        grid.SuspendLayout();
+        grid.Rows.Clear();
+        foreach (DqixGameplayRow row in rows)
+        {
             string meaning = String.IsNullOrEmpty(row.ParameterMeaning) ? "names not proved" : row.ParameterMeaning;
             grid.Rows.Add(row.Table, row.Instruction, row.Opcode, row.Parameter, meaning, row.ByteOffset, row.StringIndex, row.TextEncoding, row.Text, row.Evidence);
-            shown++;
-            if (shown >= viewCap) break;
         }
         grid.ResumeLayout();
-        summary.Text = "Gameplay rows: " + shown + " of " + loaded.Count + " loaded" +
+        summary.Text = "Gameplay rows: " + rows.Count + " of " + loaded.Count + " loaded" +
             (chosen == "All families" ? String.Empty : ", family " + chosen) + ".";
     }
 
