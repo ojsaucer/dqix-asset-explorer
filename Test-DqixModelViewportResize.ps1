@@ -407,6 +407,61 @@ try {
         }
     }
     Assert 'Every 3D preview button is inside the visible controls panel and readable' $toolsReadable
+    # Jay 2026-12-22 report 1: at 1350x850 with 150% font scaling the Advanced panel must span
+    # the animation strip and open fully. The strip used to shrink the panel to its preferred
+    # width, which wrapped the fields into a tall narrow column and let the strip/viewport clip it.
+    $scaleForm=[Windows.Forms.Form]::new()
+    $scaleForm.AutoScaleMode=[Windows.Forms.AutoScaleMode]::Font
+    $scaleForm.Font=[Drawing.Font]::new('Segoe UI',[single]13.5)
+    $scaleBrowser=$null
+    try {
+        $scaleBrowser=[DqixModelBrowser]::new($library,$options)
+        $scaleBrowser.DsScreen=$false
+        $scaleBrowser.UseSharedSearch()
+        $scaleForm.Controls.Add($scaleBrowser);$scaleForm.Show();Pump
+        $scaleForm.ClientSize=[Drawing.Size]::new(1350,850);Pump
+        $scaleControls=$scaleBrowser.Controls.Find('ModelControls',$true)[0]
+        $scaleControls.AutoScrollPosition=[Drawing.Point]::new(0,0);Pump
+        $scaleLayout=$scaleControls.Controls[0]
+        InvokePrivate $scaleBrowser 'ToggleAdvancedAnimation' @()|Out-Null; Pump
+        $scalePanel=$scaleBrowser.Controls.Find('AnimationAdvancedPanel',$true)[0]
+        $scaleStrip=$scaleLayout.GetControlFromPosition(0,1)
+        $scaleTools=$scalePanel.Controls[0]
+        $scaleDetails=$scalePanel.Controls[1]
+        $scaleDetails.Text="Clip 'chr_0000_0000': 3 frames, 0.2 s, 1 joint track(s). Smooth-sampled at inspection rate 15/s (source 30/s, user 1x, Normal = half source speed); approximate timing, not certified game-time assignment."
+        $scaleSample=$scaleBrowser.Controls.Find('AnimationSampleRate',$true)[0]
+        $scaleSample.Text="Source rate 30/s; inspection 15/s"
+        Pump
+        $scaleLayout.PerformLayout();$scaleStrip.PerformLayout();$scalePanel.PerformLayout();$scaleControls.AutoScrollPosition=[Drawing.Point]::new(0,0);Pump
+        Write-Host ("Layout measurement 1350x850@150%: controls client {0}x{1}, layout {2}x{3}, strip {4}x{5}, advanced panel {6}x{7}, advanced tools {8}x{9}, sample {10}, details {11}, vscroll {12}" -f $scaleControls.ClientSize.Width,$scaleControls.ClientSize.Height,$scaleLayout.Width,$scaleLayout.Height,$scaleStrip.Width,$scaleStrip.Height,$scalePanel.Width,$scalePanel.Height,$scaleTools.Width,$scaleTools.Height,$scaleSample.Text,$scaleDetails.Size,$scaleControls.VerticalScroll.Visible)
+        Assert 'Advanced panel spans the animation strip at 1350x850@150%' ($scalePanel.Visible -and $scaleStrip.ClientSize.Width -gt 500 -and [Math]::Abs($scalePanel.Width - $scaleStrip.ClientSize.Width) -le 1)
+        $panelInControls=$scaleControls.RectangleToClient($scalePanel.RectangleToScreen([Drawing.Rectangle]::new(0,0,$scalePanel.Width,$scalePanel.Height)))
+        Assert 'Advanced panel opens fully inside the controls viewport at 1350x850@150%' ($panelInControls.Left -ge 0 -and $panelInControls.Top -ge 0 -and $panelInControls.Right -le $scaleControls.ClientSize.Width -and $panelInControls.Bottom -le $scaleControls.ClientSize.Height -and $panelInControls.Height -ge 150)
+        $advancedOk=$true;$advancedCount=0
+        foreach($field in $scaleTools.Controls){
+            $advancedCount++
+            $fieldScreen=$field.RectangleToScreen([Drawing.Rectangle]::new(0,0,$field.Width,$field.Height))
+            $fieldInControls=$scaleControls.RectangleToClient($fieldScreen)
+            if(!$field.Visible -or $fieldInControls.Left -lt 0 -or $fieldInControls.Top -lt 0 -or $fieldInControls.Right -gt $scaleControls.ClientSize.Width -or $fieldInControls.Bottom -gt $scaleControls.ClientSize.Height){$advancedOk=$false}
+            $parent=$field.Parent
+            while($parent -ne $null -and $parent -ne $scaleBrowser){
+                $relative=$parent.RectangleToClient($fieldScreen)
+                if($relative.Left -lt 0 -or $relative.Top -lt 0 -or $relative.Right -gt $parent.ClientSize.Width -or $relative.Bottom -gt $parent.ClientSize.Height){$advancedOk=$false}
+                $parent=$parent.Parent
+            }
+            if($field -is [Windows.Forms.Label] -or $field -is [Windows.Forms.Button] -or $field -is [Windows.Forms.CheckBox]){
+                $needed=[Windows.Forms.TextRenderer]::MeasureText($field.Text,$field.Font)
+                if($field.ClientSize.Height -lt $needed.Height -or $field.ClientSize.Width -lt $needed.Width){$advancedOk=$false}
+            }
+        }
+        $detailsScreen=$scaleDetails.RectangleToScreen([Drawing.Rectangle]::new(0,0,$scaleDetails.Width,$scaleDetails.Height))
+        $detailsInControls=$scaleControls.RectangleToClient($detailsScreen)
+        $detailsMeasured=[Windows.Forms.TextRenderer]::MeasureText($scaleDetails.Text,$scaleDetails.Font,[Drawing.Size]::new([Math]::Max(10,$scaleDetails.ClientSize.Width),0),[Windows.Forms.TextFormatFlags]::WordBreak)
+        Assert 'Every Advanced field and the details text stay visible, unclipped and readable at 1350x850@150%' ($advancedCount -ge 10 -and $advancedOk -and $detailsInControls.Left -ge 0 -and $detailsInControls.Top -ge 0 -and $detailsInControls.Right -le $scaleControls.ClientSize.Width -and $detailsInControls.Bottom -le $scaleControls.ClientSize.Height -and $scaleDetails.ClientSize.Height -ge $detailsMeasured.Height - 1)
+    } finally {
+        if($scaleBrowser){try{$scaleBrowser.BeginShutdown();[void]$scaleBrowser.WaitForShutdown(10000);$scaleBrowser.Dispose()}catch{}}
+        try{$scaleForm.Close();$scaleForm.Dispose()}catch{}
+    }
 
     # Animation controls: no-clip models say so plainly; clips list, play, pause, stop, scrub and reset to bind pose.
     InvokePrivate $browser 'PrepareAnimation' @()|Out-Null; Pump
