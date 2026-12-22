@@ -74,3 +74,24 @@ Jay's manual check on `6b50b5e5dd60` (2026-12-15 19:52) covers the missing-inven
 - `Test-DqixModelPreview.ps1` is classified `real-checkpoint`; it was not run (the branch worktree lacked its prepared checkpoint) and is not a pass. The 145-suite ROM-free gate on merged head `2e562b0` passed (145 total, 136 ran, 9 skipped, 0 failed).
 - Test build for the visual check: `C:\ci\artifacts\DQIXAssetExplorer-2e562b04a5c1` (merged head `2e562b04a5c19eb2012b43912ffe6b450ad5932f`), exe 162,816 bytes, SHA-256 `3fbab1e1acabd10b0d81d645e0cefec964496bca9deae1fb0a19edd2aa2946c6`; details in [models-tab-gui-2026-12-21.md](models-tab-gui-2026-12-21.md).
 - Nothing here is Certified; `accept:release` was not run.
+
+## Agent 3 screen check: Text, Gameplay and Movies, 2026-12-21 19:24 (Jay's 1350 x 850 at 150% scaling)
+
+- Jay approved use of his screen for the Agent 3 screen check of Text, Gameplay and Movies.
+  Jay opened the test exe himself and said "pass". The agent did not open the app window.
+- Build under test: `C:\ci\artifacts\DQIXAssetExplorer-a74b67ceea55\DQIXAssetExplorer.exe`,
+  branch `work/q3-viewer-usability` at `a74b67ceea558d23c75e8975e719032e21a68fb9`, exe 162,816 bytes,
+  SHA-256 `469620835c626844c15f9b90b3710d94027c9b79154d2444643e71143250794a`,
+  DLL 145,856,512 bytes, SHA-256 `14ed0dcd2deb1407b550018cc58cc722ab4afa7d1f07b411a8a1ab585931a71d`.
+- Version string: `DQIX Asset Explorer 0.8.0+a74b67ceea558d23c75e8975e719032e21a68fb9.a74b67ceea558d23c75e8975e719032e21a68fb9`.
+  Screen scale: 1350 x 850 at 150%.
+- Scope: this pass applies to the `a74b67c` test build only and covers the Agent 3 screen check
+  of Text, Gameplay and Movies on it. The branch was not merged into
+  `release/v1.0-integration`; no pass is recorded on the release head for these changes.
+- Branch checks run on `a74b67c` before the screen check (quick suites only, not the 145-suite gate):
+  `Test-DqixViewerPolish.ps1` PASS 43 checks, `Test-DqixGameplayData.ps1` PASS 45 checks,
+  `Test-DqixPackageFontViews.ps1` PASS 28 assertions (real font section ran, drawn
+  `2010/04/08 22:40:19`), `Test-DqixHelperDrift.ps1` PASS 65 checks.
+- Open audit items M-2 to M-6 and L-1 to L-3 from
+  `viewer-usability-audit-2026-12-22-agent3.md` (on the branch) stay open unless Jay decides.
+- Nothing here is Certified; `accept:release` was not run.
