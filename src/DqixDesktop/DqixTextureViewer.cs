@@ -2193,7 +2193,7 @@ public sealed class DqixTextureViewer : Form
     }
     private readonly List<NavEntry> navEntries = new List<NavEntry>();
     private readonly List<Label> navHeaders = new List<Label>();
-    private Button exportGltf;
+    private Button exportGltf, exportObj, exportGlb;
     private Button playerPreviewSectionButton;
     private Button audioSectionButton;
     public DqixTextBrowser TextBrowser { get; private set; }
@@ -2231,7 +2231,7 @@ public sealed class DqixTextureViewer : Form
     private ToolStripProgressBar progressMirror;
     private ToolStripButton inspectorButton, previewButton;
     private ToolStripDropDownButton exportMenuButton;
-    private ToolStripMenuItem gridMenuItem, themeMenuItem, detailsMenuItem, inspectorMenuItem, navMenuItem, previewMenuItem, exportGltfMenuItem, exportSelectedMenuItem, exportPreviewMenuItem;
+    private ToolStripMenuItem gridMenuItem, themeMenuItem, detailsMenuItem, inspectorMenuItem, navMenuItem, previewMenuItem, exportGltfMenuItem, exportObjMenuItem, exportGlbMenuItem, exportSelectedMenuItem, exportPreviewMenuItem;
     private ComboBox previewBackground;
     private Label previewBackgroundLabel;
     private TabPage researchTab;
@@ -2458,7 +2458,7 @@ public sealed class DqixTextureViewer : Form
                  // A page of the image grid and the glTF button of a model page are the only two that
                  // make sense outside the image families; everything else in this row is image-only.
                  foreach (Control child in sharedActions.Controls)
-                     child.Visible = imageActions || child == previous || child == next || child == exportGltf;
+                     child.Visible = imageActions || child == previous || child == next || child == exportGltf || child == exportObj || child == exportGlb;
                  // Picking the images a sprite uses only means something on the sprite family.
                  selectSpriteParts.Visible = index == 1;
              }
@@ -7397,6 +7397,12 @@ public sealed class DqixTextureViewer : Form
         exportGltf = new Button { Text = "Export glTF...", AutoSize = true, Name = "ExportGltf", AccessibleName = "Export rigged glTF", Enabled = false };
         exportGltf.Click += delegate { Guard(delegate { RunGltfExport(); }); };
         controls.Controls.Add(exportGltf);
+        exportObj = new Button { Text = "Export OBJ...", AutoSize = true, Name = "ExportObj", AccessibleName = "Export textured OBJ bundle", Enabled = false };
+        exportObj.Click += delegate { Guard(delegate { RunObjExport(); }); };
+        controls.Controls.Add(exportObj);
+        exportGlb = new Button { Text = "Export GLB...", AutoSize = true, Name = "ExportGlb", AccessibleName = "Export binary glTF", Enabled = false };
+        exportGlb.Click += delegate { Guard(delegate { RunGlbExport(); }); };
+        controls.Controls.Add(exportGlb);
         controls.Controls.Add(export); controls.Controls.Add(cancelExport); controls.Controls.Add(exportPreview); ConfigureLabel(selectionStatus); controls.Controls.Add(selectionStatus);
         controls.SetFlowBreak(selectionStatus, true);
         AddLabel(controls, "Saved selection"); savedGroup.Width = 160; savedGroup.Name = "SavedSelection"; controls.Controls.Add(savedGroup);
@@ -8105,6 +8111,8 @@ public sealed class DqixTextureViewer : Form
         file.DropDownItems.Add(MenuItem("Export selected PNGs...", delegate { Guard(ChooseExportFolder); }));
         file.DropDownItems.Add(MenuItem("Export current preview...", delegate { Guard(RunExportPreview); }));
         file.DropDownItems.Add(MenuItem("Export model as glTF...", delegate { Guard(RunGltfExport); }));
+        file.DropDownItems.Add(MenuItem("Export model as GLB...", delegate { Guard(RunGlbExport); }));
+        file.DropDownItems.Add(MenuItem("Export model as OBJ...", delegate { Guard(RunObjExport); }));
         file.DropDownItems.Add(new ToolStripSeparator());
         file.DropDownItems.Add(MenuItem("Source and workspace repair...", delegate { Guard(OpenSourceRepairDialog); }));
         file.DropDownItems.Add(new ToolStripSeparator());
@@ -8274,6 +8282,11 @@ public sealed class DqixTextureViewer : Form
         exportMenuButton.DropDownItems.Add(exportPreviewMenuItem);
         exportGltfMenuItem = MenuItem("Model as glTF...", delegate { Guard(RunGltfExport); });
         exportMenuButton.DropDownItems.Add(exportGltfMenuItem);
+        exportGlbMenuItem = MenuItem("Model as GLB...", delegate { Guard(RunGlbExport); });
+        exportMenuButton.DropDownItems.Add(exportGlbMenuItem);
+        exportObjMenuItem = MenuItem("Model as OBJ...", delegate { Guard(RunObjExport); });
+        exportMenuButton.DropDownItems.Add(exportObjMenuItem);
+        exportGltfMenuItem.Enabled = false; exportGlbMenuItem.Enabled = false; exportObjMenuItem.Enabled = false;
         strip.Items.Add(exportMenuButton);
         strip.Items.Add(new ToolStripButton("Refresh", null, delegate { Guard(RefreshMatches); }) { Name = "ToolbarRefresh", DisplayStyle = ToolStripItemDisplayStyle.Text,
             ToolTipText = "Run the search and filters again for the section on screen." });
@@ -10131,27 +10144,37 @@ public sealed class DqixTextureViewer : Form
     {
         using (Bitmap bitmap = new Bitmap(Width, Height)) { DrawToBitmap(bitmap, new Rectangle(0, 0, Width, Height)); bitmap.Save(path, ImageFormat.Png); }
     }
-     // The glTF control follows the Models section and the loaded model: enabled only when a rigged
-    // model with a skin is on screen, so a click can never export nothing.
+     // The glTF/GLB/OBJ controls follow the Models section and the loaded model: enabled only when a
+    // rigged model is on screen, so a click can never export nothing.
     void UpdateGltfExportState()
     {
         if (exportGltf == null) return;
-        exportGltf.Enabled = activeSection == 3 && ModelBrowser != null && ModelBrowser.CanExportGltf;
-        if (exportGltfMenuItem != null) exportGltfMenuItem.Enabled = exportGltf.Enabled;
-        exportGltf.AccessibleDescription = exportGltf.Enabled ? "Writes the loaded model and clip as glTF 2.0."
-            : (ModelBrowser == null ? "Models are unavailable." : (ModelBrowser.GltfUnavailableReason ?? "The selected model is not rigged."));
+        bool ready = activeSection == 3 && ModelBrowser != null && ModelBrowser.CanExportGltf;
+        exportGltf.Enabled = ready;
+        if (exportObj != null) exportObj.Enabled = ready;
+        if (exportGlb != null) exportGlb.Enabled = ready;
+        if (exportGltfMenuItem != null) exportGltfMenuItem.Enabled = ready;
+        if (exportObjMenuItem != null) exportObjMenuItem.Enabled = ready;
+        if (exportGlbMenuItem != null) exportGlbMenuItem.Enabled = ready;
+        string why = ModelBrowser == null ? "Models are unavailable." : (ModelBrowser.GltfUnavailableReason ?? "The selected model is not rigged.");
+        exportGltf.AccessibleDescription = ready ? "Writes the loaded model and clip as glTF 2.0." : why;
+        if (exportObj != null) exportObj.AccessibleDescription = ready ? "Writes the loaded model as a textured OBJ bundle with its MTL and PNG textures." : why;
+        if (exportGlb != null) exportGlb.AccessibleDescription = ready ? "Writes the loaded model as one self-contained binary glTF 2.0 file." : why;
     }
 
     // Same destination rule as every other export: a folder the user chooses, validated by the
     // exporter itself (it refuses a folder that already holds files and never overwrites a file).
+    bool ModelExportReady()
+    {
+        if (ModelBrowser != null && ModelBrowser.CanExportGltf) return true;
+        status.Text = ModelBrowser == null ? "Models are unavailable." : (ModelBrowser.GltfUnavailableReason ?? "The selected model is not rigged.");
+        UpdateGltfExportState();
+        return false;
+    }
+
     void RunGltfExport()
     {
-        if (ModelBrowser == null || !ModelBrowser.CanExportGltf)
-        {
-            status.Text = ModelBrowser == null ? "Models are unavailable." : (ModelBrowser.GltfUnavailableReason ?? "The selected model is not rigged.");
-            UpdateGltfExportState();
-            return;
-        }
+        if (!ModelExportReady()) return;
         using (FolderBrowserDialog dialog = new FolderBrowserDialog())
         {
             dialog.Description = "Choose an empty folder for the glTF file and its binary buffer";
@@ -10162,6 +10185,37 @@ public sealed class DqixTextureViewer : Form
             string name = Path.GetFileName(result.GltfPath);
             status.Text = name + ": " + result.Nodes + " node(s), " + result.Joints + " joint(s), " + result.AnimationChannels
                 + " animation channel(s)" + (result.SkippedChannels > 0 ? ", " + result.SkippedChannels + " skipped as unsupported" : String.Empty) + ".";
+        }
+        UpdateGltfExportState();
+    }
+
+    void RunGlbExport()
+    {
+        if (!ModelExportReady()) return;
+        using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+        {
+            dialog.Description = "Choose an empty folder for the single-file GLB model";
+            dialog.SelectedPath = DqixExportFolder.Start(null, library);
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            if (!DqixExportFolder.ConfirmEmpty(this, dialog.SelectedPath, "The GLB export")) return;
+            DqixGltfExport.Result result = ModelBrowser.ExportGlb(dialog.SelectedPath);
+            string name = Path.GetFileName(result.GlbPath);
+            status.Text = name + ": " + result.Nodes + " node(s), " + result.Joints + " joint(s), " + result.Images + " image(s), "
+                + result.AnimationChannels + " animation channel(s)" + (result.SkippedChannels > 0 ? ", " + result.SkippedChannels + " skipped as unsupported" : String.Empty) + ".";
+        }
+        UpdateGltfExportState();
+    }
+
+    void RunObjExport()
+    {
+        if (!ModelExportReady()) return;
+        using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+        {
+            dialog.Description = "Choose an empty folder for the OBJ, MTL, texture PNGs and manifest";
+            dialog.SelectedPath = DqixExportFolder.Start(null, library);
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            if (!DqixExportFolder.ConfirmEmpty(this, dialog.SelectedPath, "The OBJ export")) return;
+            status.Text = ModelBrowser.ExportObj(dialog.SelectedPath);
         }
         UpdateGltfExportState();
     }

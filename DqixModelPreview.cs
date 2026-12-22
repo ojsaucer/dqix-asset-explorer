@@ -3743,27 +3743,52 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     // The clip is the one chosen in the clip list; the rest pose exports the skin and nodes alone.
 
+    string SelectedClipPath()
+    {
+        if (clipIndex >= 0 && CurrentContext != null && clipIndex < CurrentContext.Animations.Count)
+            return CurrentContext.Animations[clipIndex].Path;
+        return null;
+    }
+
     public DqixGltfExport.Result ExportGltf(string destinationDirectory)
 
     {
 
         if (!CanExportGltf) throw new InvalidOperationException(GltfUnavailableReason ?? "Export glTF is not available.");
-
-        string clipPath = null;
-
-        if (clipIndex >= 0 && CurrentContext != null && clipIndex < CurrentContext.Animations.Count)
-
-            clipPath = CurrentContext.Animations[clipIndex].Path;
-
         DqixGltfExport.Result result = null;
         IList<DqixModelExportTexture> bindings = resources.ResolveExportBindings(CurrentContext, CancellationToken.None);
-        try { result = DqixGltfExport.Export(CurrentContext.NativePath, clipPath, destinationDirectory, bindings); }
+        try { result = DqixGltfExport.Export(CurrentContext.NativePath, SelectedClipPath(), destinationDirectory, bindings); }
         finally { foreach (DqixModelExportTexture binding in bindings) binding.Dispose(); }
 
         SetStatus(result.Summary);
 
         return result;
 
+    }
+
+    // Self-contained binary glTF 2.0 with the same clip selection and production texture bindings.
+    public DqixGltfExport.Result ExportGlb(string destinationDirectory)
+    {
+        if (!CanExportGltf) throw new InvalidOperationException(GltfUnavailableReason ?? "Export GLB is not available.");
+        DqixGltfExport.Result result = null;
+        IList<DqixModelExportTexture> bindings = resources.ResolveExportBindings(CurrentContext, CancellationToken.None);
+        try { result = DqixGltfExport.ExportGlb(CurrentContext.NativePath, SelectedClipPath(), destinationDirectory, bindings); }
+        finally { foreach (DqixModelExportTexture binding in bindings) binding.Dispose(); }
+        SetStatus(result.Summary);
+        return result;
+    }
+
+    // Textured OBJ bundle (.obj, .mtl, PNG textures, manifest and skeleton sidecar) using the exact
+    // production bindings the preview resolved, so the saved materials match the on-screen model.
+    public string ExportObj(string destinationDirectory)
+    {
+        if (!CanExportGltf) throw new InvalidOperationException(GltfUnavailableReason ?? "Export OBJ is not available.");
+        string summary = null;
+        IList<DqixModelExportTexture> bindings = resources.ResolveExportBindings(CurrentContext, CancellationToken.None);
+        try { summary = DqixNsbmdExport.Export(CurrentContext.NativePath, destinationDirectory, null, bindings, CancellationToken.None); }
+        finally { foreach (DqixModelExportTexture binding in bindings) binding.Dispose(); }
+        SetStatus(summary);
+        return summary;
     }
 
 

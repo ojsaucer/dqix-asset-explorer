@@ -1,0 +1,648 @@
+{
+    "workspace":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f",
+    "blender":  "Blender 5.3.1",
+    "exportedAt":  "2026-12-22T02:04:57.3789507Z",
+    "models":  [
+                   {
+                       "name":  "T00GDS01",
+                       "source":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f\\TEXTURE_EXPORT\\assets\\a001449\\files\\T00GDS01.nsbmd",
+                       "sourceBytes":  2848,
+                       "sourceSha256":  "1406f2a23577c68536f319f15bee49b8e8ee409412e18cd39afa055fbadf0a82",
+                       "clip":  null,
+                       "clipSha256":  null,
+                       "obj":  {
+                                   "summary":  "exported T00GDS01.obj: 10 triangle(s), 1 material(s), 1 texture PNG(s), 1 skeleton node(s).",
+                                   "files":  [
+                                                 {
+                                                     "name":  "T00GDS01.bundle.json",
+                                                     "bytes":  1186,
+                                                     "sha256":  "f30580b305bd94fa0a8b9821cc0fad13f26fd55048d678bf000dc52a2b43a700"
+                                                 },
+                                                 {
+                                                     "name":  "T00GDS01.mtl",
+                                                     "bytes":  195,
+                                                     "sha256":  "105de965c0d6c08533bef9620baac8c23437f20c4b54f53d7d7dbf722bcfca13"
+                                                 },
+                                                 {
+                                                     "name":  "T00GDS01.obj",
+                                                     "bytes":  1824,
+                                                     "sha256":  "177bdf5bf7cfb994baf72a92032291c6c92587d06efcaee730490e146e73bc8a"
+                                                 },
+                                                 {
+                                                     "name":  "T00GDS01.png",
+                                                     "bytes":  1387,
+                                                     "sha256":  "02ec69ef7db88d8a3d6868e739d30a7a021b383ceabb8334bd7ec32ba5290abb"
+                                                 },
+                                                 {
+                                                     "name":  "T00GDS01.skeleton.json",
+                                                     "bytes":  140,
+                                                     "sha256":  "cb51187694dcc579e8b669de104d535a93426702797848fafe0c92c435b787c1"
+                                                 }
+                                             ]
+                               },
+                       "gltf":  {
+                                    "summary":  "glTF 2.0: 2 node(s), 1 mesh(es), 1 skin(s), 1 joint(s), 18 vertex(es), 10 triangle(s), 0 animation(s) with 0 channel(s), 1 image(s) and 1 material(s), 1 of 1 mesh(es) textured, 0 untextured, 2185 byte(s) of JSON and 1192 byte(s) of binary.",
+                                    "nodes":  2,
+                                    "meshes":  1,
+                                    "skins":  1,
+                                    "joints":  1,
+                                    "vertices":  18,
+                                    "triangles":  10,
+                                    "images":  1,
+                                    "materials":  1,
+                                    "texturedMeshes":  1,
+                                    "untexturedMeshes":  0,
+                                    "animations":  0,
+                                    "animationChannels":  0,
+                                    "skippedChannels":  0,
+                                    "files":  [
+                                                  {
+                                                      "name":  "T00GDS01.bin",
+                                                      "bytes":  1192,
+                                                      "sha256":  "204c12418f51399ba2b2ec02aae94690d98cffc06cb9397b4348afb7bef8d680"
+                                                  },
+                                                  {
+                                                      "name":  "T00GDS01.bundle.json",
+                                                      "bytes":  770,
+                                                      "sha256":  "589f6f7adde2458fbca636dec7ae7bb38c5858f9f1b0b706310cc9934dd48fec"
+                                                  },
+                                                  {
+                                                      "name":  "T00GDS01.gltf",
+                                                      "bytes":  2185,
+                                                      "sha256":  "a305a6dc8a2e66be2be1e9aa7bf4fa5389b21e162c9287161378ffff6c6f45bb"
+                                                  }
+                                              ]
+                                },
+                       "glb":  {
+                                   "summary":  "GLB 2.0: 2 node(s), 1 mesh(es), 1 skin(s), 1 joint(s), 18 vertex(es), 10 triangle(s), 0 animation(s) with 0 channel(s), 1 image(s) and 1 material(s), 1 of 1 mesh(es) textured, 0 untextured, 4848 byte(s) of GLB.",
+                                   "nodes":  2,
+                                   "meshes":  1,
+                                   "skins":  1,
+                                   "joints":  1,
+                                   "vertices":  18,
+                                   "triangles":  10,
+                                   "images":  1,
+                                   "materials":  1,
+                                   "texturedMeshes":  1,
+                                   "untexturedMeshes":  0,
+                                   "animations":  0,
+                                   "animationChannels":  0,
+                                   "skippedChannels":  0,
+                                   "glbPath":  "C:\\Users\\johnn\\Desktop\\dqix-wt\\q1-model\\TEXTURE_LIBRARY_V2.work\\q1-export\\samples\\T00GDS01-glb\\T00GDS01.glb",
+                                   "glbBytes":  4848,
+                                   "files":  [
+                                                 {
+                                                     "name":  "T00GDS01.bundle.json",
+                                                     "bytes":  646,
+                                                     "sha256":  "42b0ad4deb2e9514255fa42c7c8458a160fd5dd9ccd5bff0727f6298373c85dc"
+                                                 },
+                                                 {
+                                                     "name":  "T00GDS01.glb",
+                                                     "bytes":  4848,
+                                                     "sha256":  "88848dc89a4d885f00237789ac0b20e126f6ad3435516cfcbcca5d6abeaf818b"
+                                                 }
+                                             ]
+                               }
+                   },
+                   {
+                       "name":  "ev155000800",
+                       "source":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f\\TEXTURE_EXPORT\\assets\\a003034\\files\\ev155000800.nsbmd",
+                       "sourceBytes":  23700,
+                       "sourceSha256":  "b37e9fb35acd4e80838b0e0e49b3fc6342e9edcf28c50921f8ce20ea169644b4",
+                       "clip":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f\\TEXTURE_EXPORT\\assets\\a003034\\files\\ev155000800.nsbca",
+                       "clipSha256":  "47bf901cc60395e2e1137856d4f5e71e01734b27f0cdd8bf023da7c52e819b8a",
+                       "obj":  {
+                                   "summary":  "exported ev155000800.obj: 1321 triangle(s), 28 material(s), 7 texture PNG(s), 23 skeleton node(s).",
+                                   "files":  [
+                                                 {
+                                                     "name":  "ev155000800.bundle.json",
+                                                     "bytes":  17401,
+                                                     "sha256":  "a98609f2f817d74812858ce59a63afcc4024a23b9bd241886e343c789751be93"
+                                                 },
+                                                 {
+                                                     "name":  "ev155000800.mtl",
+                                                     "bytes":  6314,
+                                                     "sha256":  "328e06291dd265c86cb0e6c877c8b1f1374c8b8b0de28a83c9739f21268185a1"
+                                                 },
+                                                 {
+                                                     "name":  "ev155000800.obj",
+                                                     "bytes":  168602,
+                                                     "sha256":  "f21667f31a0c89d2089d8ee41aa53a2cf5928da8a4ade09ff9cb6fbb4ec1a4cd"
+                                                 },
+                                                 {
+                                                     "name":  "ev155000800.skeleton.json",
+                                                     "bytes":  2960,
+                                                     "sha256":  "9ba83fc4ba18699a3b30734be616c2fa8e46bf2542e83de99afdc7780a8886bc"
+                                                 },
+                                                 {
+                                                     "name":  "ev155000800_1.png",
+                                                     "bytes":  265,
+                                                     "sha256":  "26ead4df8ed8b9660faeeaf50b9f2c651db443d46eb0fd40f8f9029ce0f2e50c"
+                                                 },
+                                                 {
+                                                     "name":  "ev155000800_2.png",
+                                                     "bytes":  265,
+                                                     "sha256":  "1c21cbced6b4ad1ab6a20d382a561c41e167eee0fbb39baae70cccc754745be9"
+                                                 },
+                                                 {
+                                                     "name":  "ev155000800_3.png",
+                                                     "bytes":  267,
+                                                     "sha256":  "cfdb29fa97b0dcf9279c8c316169f7462e6e21ae94f52a6d6ba526f4b8427957"
+                                                 },
+                                                 {
+                                                     "name":  "ev155000800_4.png",
+                                                     "bytes":  265,
+                                                     "sha256":  "b34dc4c163956896482720479fc949aa26c4d1965aaf8e0b59189b943bd1d549"
+                                                 },
+                                                 {
+                                                     "name":  "ev155000800_5.png",
+                                                     "bytes":  266,
+                                                     "sha256":  "42e13703991e0ff9f3c956aa2a7ea8d27bfe1cdd7b1e42af803b05ac56dd1390"
+                                                 },
+                                                 {
+                                                     "name":  "ev155000800_6.png",
+                                                     "bytes":  265,
+                                                     "sha256":  "83796c0fccc674fefacccb6dc0f4ea38d0c507fc34910de7ae73efda5487b4f6"
+                                                 },
+                                                 {
+                                                     "name":  "ev155000800_7.png",
+                                                     "bytes":  265,
+                                                     "sha256":  "c2ffb889afa735af0a4c990bf6c90db04aa6804c5b7ea94fda75273bdee9f968"
+                                                 }
+                                             ]
+                               },
+                       "gltf":  {
+                                    "summary":  "glTF 2.0: 51 node(s), 28 mesh(es), 1 skin(s), 23 joint(s), 1669 vertex(es), 1321 triangle(s), 1 animation(s) with 29 channel(s), 7 image(s) and 28 material(s), 28 of 28 mesh(es) textured, 0 untextured, 56335 byte(s) of JSON and 128092 byte(s) of binary.",
+                                    "nodes":  51,
+                                    "meshes":  28,
+                                    "skins":  1,
+                                    "joints":  23,
+                                    "vertices":  1669,
+                                    "triangles":  1321,
+                                    "images":  7,
+                                    "materials":  28,
+                                    "texturedMeshes":  28,
+                                    "untexturedMeshes":  0,
+                                    "animations":  1,
+                                    "animationChannels":  29,
+                                    "skippedChannels":  0,
+                                    "files":  [
+                                                  {
+                                                      "name":  "ev155000800.bin",
+                                                      "bytes":  128092,
+                                                      "sha256":  "e2e6d5b5058aba8291c902b63f6d4e66d5c9be13c1b69455648278e530cca9be"
+                                                  },
+                                                  {
+                                                      "name":  "ev155000800.bundle.json",
+                                                      "bytes":  6560,
+                                                      "sha256":  "3703045ff4423a34c91949a1774eb2cbb023ad32b4e8c9aaba0eb92b60b93c2b"
+                                                  },
+                                                  {
+                                                      "name":  "ev155000800.gltf",
+                                                      "bytes":  56335,
+                                                      "sha256":  "470b030ee02833e701aa387ffb1e0f53cd4790216a87289fc66f7cd031af5f5d"
+                                                  }
+                                              ]
+                                },
+                       "glb":  {
+                                   "summary":  "GLB 2.0: 51 node(s), 28 mesh(es), 1 skin(s), 23 joint(s), 1669 vertex(es), 1321 triangle(s), 1 animation(s) with 29 channel(s), 7 image(s) and 28 material(s), 28 of 28 mesh(es) textured, 0 untextured, 186828 byte(s) of GLB.",
+                                   "nodes":  51,
+                                   "meshes":  28,
+                                   "skins":  1,
+                                   "joints":  23,
+                                   "vertices":  1669,
+                                   "triangles":  1321,
+                                   "images":  7,
+                                   "materials":  28,
+                                   "texturedMeshes":  28,
+                                   "untexturedMeshes":  0,
+                                   "animations":  1,
+                                   "animationChannels":  29,
+                                   "skippedChannels":  0,
+                                   "glbPath":  "C:\\Users\\johnn\\Desktop\\dqix-wt\\q1-model\\TEXTURE_LIBRARY_V2.work\\q1-export\\samples\\ev155000800-glb\\ev155000800.glb",
+                                   "glbBytes":  186828,
+                                   "files":  [
+                                                 {
+                                                     "name":  "ev155000800.bundle.json",
+                                                     "bytes":  6326,
+                                                     "sha256":  "197bc89f2801b2f1fdf98fe8faf5efe462a3ce898d130945ba05f8e3f7efbb91"
+                                                 },
+                                                 {
+                                                     "name":  "ev155000800.glb",
+                                                     "bytes":  186828,
+                                                     "sha256":  "21bf16f06b49e8a140a99224e0cc5890de1d9a6d529ba8c8b17b47527dfdb31f"
+                                                 }
+                                             ]
+                               }
+                   },
+                   {
+                       "name":  "s106",
+                       "source":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f\\TEXTURE_EXPORT\\assets\\a002036\\files\\s106.nsbmd",
+                       "sourceBytes":  13504,
+                       "sourceSha256":  "24de1cbf23a6fe0c822978f0745a016a5ea15d4148d890ef703294c87db32663",
+                       "clip":  null,
+                       "clipSha256":  null,
+                       "obj":  {
+                                   "summary":  "exported s106.obj: 236 triangle(s), 2 material(s), 2 texture PNG(s), 1 skeleton node(s).",
+                                   "files":  [
+                                                 {
+                                                     "name":  "s106.bundle.json",
+                                                     "bytes":  1842,
+                                                     "sha256":  "b1e1ce6980f8f7116696301b9bd4d4422e147e2a73cc3994239dcf37953d9f08"
+                                                 },
+                                                 {
+                                                     "name":  "s106.mtl",
+                                                     "bytes":  388,
+                                                     "sha256":  "dc42c1eff7f926b6d4ca70cc3f69948485c6ab43ae77876242ddc535d0ec003c"
+                                                 },
+                                                 {
+                                                     "name":  "s106.obj",
+                                                     "bytes":  33414,
+                                                     "sha256":  "198ad905162bc0967e1cb9f4bd3f2329d149797945abf7d5a4c7af80636eb1f0"
+                                                 },
+                                                 {
+                                                     "name":  "s106.skeleton.json",
+                                                     "bytes":  135,
+                                                     "sha256":  "63ad3784f90c302bd4f2a4cde274fc2a60c9e42990e64f7fdf31433f0a0485dc"
+                                                 },
+                                                 {
+                                                     "name":  "s106_00.png",
+                                                     "bytes":  3457,
+                                                     "sha256":  "dd5c207c0962a54410f30c761584a6c6badbe94822ca8b947ec6898939dbb21e"
+                                                 },
+                                                 {
+                                                     "name":  "s106_01.png",
+                                                     "bytes":  3548,
+                                                     "sha256":  "5a91cfa404605e828de529ec7bafd680d309e1721ffbc86eb2bfdff9321eef82"
+                                                 }
+                                             ]
+                               },
+                       "gltf":  {
+                                    "summary":  "glTF 2.0: 3 node(s), 2 mesh(es), 1 skin(s), 1 joint(s), 356 vertex(es), 236 triangle(s), 0 animation(s) with 0 channel(s), 2 image(s) and 2 material(s), 2 of 2 mesh(es) textured, 0 untextured, 3712 byte(s) of JSON and 22832 byte(s) of binary.",
+                                    "nodes":  3,
+                                    "meshes":  2,
+                                    "skins":  1,
+                                    "joints":  1,
+                                    "vertices":  356,
+                                    "triangles":  236,
+                                    "images":  2,
+                                    "materials":  2,
+                                    "texturedMeshes":  2,
+                                    "untexturedMeshes":  0,
+                                    "animations":  0,
+                                    "animationChannels":  0,
+                                    "skippedChannels":  0,
+                                    "files":  [
+                                                  {
+                                                      "name":  "s106.bin",
+                                                      "bytes":  22832,
+                                                      "sha256":  "be5a3aa08e52ee9e436f0f89f83643cf741c113baf3121e6985999ba72a4e522"
+                                                  },
+                                                  {
+                                                      "name":  "s106.bundle.json",
+                                                      "bytes":  1097,
+                                                      "sha256":  "1ad581e33ed3da75f1ee7acef330bacc5ca03fc2842a6da12fd3186feaae6749"
+                                                  },
+                                                  {
+                                                      "name":  "s106.gltf",
+                                                      "bytes":  3712,
+                                                      "sha256":  "b29751bb294eb46af5f08038426ca6d1cfd975419bd13d11e3cc6effdb32ed16"
+                                                  }
+                                              ]
+                                },
+                       "glb":  {
+                                   "summary":  "GLB 2.0: 3 node(s), 2 mesh(es), 1 skin(s), 1 joint(s), 356 vertex(es), 236 triangle(s), 0 animation(s) with 0 channel(s), 2 image(s) and 2 material(s), 2 of 2 mesh(es) textured, 0 untextured, 33724 byte(s) of GLB.",
+                                   "nodes":  3,
+                                   "meshes":  2,
+                                   "skins":  1,
+                                   "joints":  1,
+                                   "vertices":  356,
+                                   "triangles":  236,
+                                   "images":  2,
+                                   "materials":  2,
+                                   "texturedMeshes":  2,
+                                   "untexturedMeshes":  0,
+                                   "animations":  0,
+                                   "animationChannels":  0,
+                                   "skippedChannels":  0,
+                                   "glbPath":  "C:\\Users\\johnn\\Desktop\\dqix-wt\\q1-model\\TEXTURE_LIBRARY_V2.work\\q1-export\\samples\\s106-glb\\s106.glb",
+                                   "glbBytes":  33724,
+                                   "files":  [
+                                                 {
+                                                     "name":  "s106.bundle.json",
+                                                     "bytes":  967,
+                                                     "sha256":  "e933409fe7fb1ce553794762047532a0b079b0f26a2fc511c4f33abb1c4c90e3"
+                                                 },
+                                                 {
+                                                     "name":  "s106.glb",
+                                                     "bytes":  33724,
+                                                     "sha256":  "2b8f8714c87228a51b3eea5422d8f22d279a0ff1d75e561105d4f1de6bb9bb42"
+                                                 }
+                                             ]
+                               }
+                   },
+                   {
+                       "name":  "eb0000",
+                       "source":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f\\TEXTURE_EXPORT\\assets\\a007990\\files\\eb0000.nsbmd",
+                       "sourceBytes":  3676,
+                       "sourceSha256":  "7d3a1803ee289d6f964a637e318a04eb4d21f7c7676a5ee87d91a50ea65ad28d",
+                       "clip":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f\\TEXTURE_EXPORT\\assets\\a007990\\files\\eb0000.nsbca",
+                       "clipSha256":  "eda23be4cb740fcc3b3cde0a4b8362ec6954ab7a520b537fc89302e8ea8ffdb0",
+                       "obj":  {
+                                   "summary":  "exported eb0000.obj: 24 triangle(s), 3 material(s), 2 texture PNG(s), 4 skeleton node(s).",
+                                   "files":  [
+                                                 {
+                                                     "name":  "eb0000.bundle.json",
+                                                     "bytes":  2440,
+                                                     "sha256":  "afc6a4056edbf862a561a9edf4262fe6ed58d434046769bf1887c4573cc976a5"
+                                                 },
+                                                 {
+                                                     "name":  "eb0000.mtl",
+                                                     "bytes":  656,
+                                                     "sha256":  "db22e04cb54ecc5c14df7217cbd2c580f5bfacb5af4fcba7074039e93c1a26c8"
+                                                 },
+                                                 {
+                                                     "name":  "eb0000.obj",
+                                                     "bytes":  4702,
+                                                     "sha256":  "a5e5c2f9b95e5df7271709fbdbd2e8c4929b728aef5a8f906c1f0a07229f0acf"
+                                                 },
+                                                 {
+                                                     "name":  "eb0000.skeleton.json",
+                                                     "bytes":  510,
+                                                     "sha256":  "69199ec57a89754d72ff2efd60a6fd4d0837dd9d1aaff0fb2b06ca1e0519f428"
+                                                 },
+                                                 {
+                                                     "name":  "eb0000_3.png",
+                                                     "bytes":  735,
+                                                     "sha256":  "bd033d7e161a348f49d4e143410cf984800b5fe9eaa3f0af21fe244c6655d51f"
+                                                 },
+                                                 {
+                                                     "name":  "eb0000_4.png",
+                                                     "bytes":  618,
+                                                     "sha256":  "df1c3d32b950c665342d4afb1f086cf195bf2a9e0f862892ba43e8be1e7f40f0"
+                                                 }
+                                             ]
+                               },
+                       "gltf":  {
+                                    "summary":  "glTF 2.0: 7 node(s), 3 mesh(es), 1 skin(s), 4 joint(s), 48 vertex(es), 24 triangle(s), 1 animation(s) with 4 channel(s), 2 image(s) and 3 material(s), 3 of 3 mesh(es) textured, 0 untextured, 7283 byte(s) of JSON and 3936 byte(s) of binary.",
+                                    "nodes":  7,
+                                    "meshes":  3,
+                                    "skins":  1,
+                                    "joints":  4,
+                                    "vertices":  48,
+                                    "triangles":  24,
+                                    "images":  2,
+                                    "materials":  3,
+                                    "texturedMeshes":  3,
+                                    "untexturedMeshes":  0,
+                                    "animations":  1,
+                                    "animationChannels":  4,
+                                    "skippedChannels":  0,
+                                    "files":  [
+                                                  {
+                                                      "name":  "eb0000.bin",
+                                                      "bytes":  3936,
+                                                      "sha256":  "16cff5fcf5cb2ff78fceea3076cd29fe3add17d57775ba56136eaa6a9e3afafd"
+                                                  },
+                                                  {
+                                                      "name":  "eb0000.bundle.json",
+                                                      "bytes":  1283,
+                                                      "sha256":  "a170919c71579bd1a366b65b0c76f5db3b026121294a7feeaa68958a1bd863e6"
+                                                  },
+                                                  {
+                                                      "name":  "eb0000.gltf",
+                                                      "bytes":  7283,
+                                                      "sha256":  "3c2349025fb45e4de3ed14fd95bfba13a86c69db60f9a14114d4647ba54c36b8"
+                                                  }
+                                              ]
+                                },
+                       "glb":  {
+                                   "summary":  "GLB 2.0: 7 node(s), 3 mesh(es), 1 skin(s), 4 joint(s), 48 vertex(es), 24 triangle(s), 1 animation(s) with 4 channel(s), 2 image(s) and 3 material(s), 3 of 3 mesh(es) textured, 0 untextured, 12736 byte(s) of GLB.",
+                                   "nodes":  7,
+                                   "meshes":  3,
+                                   "skins":  1,
+                                   "joints":  4,
+                                   "vertices":  48,
+                                   "triangles":  24,
+                                   "images":  2,
+                                   "materials":  3,
+                                   "texturedMeshes":  3,
+                                   "untexturedMeshes":  0,
+                                   "animations":  1,
+                                   "animationChannels":  4,
+                                   "skippedChannels":  0,
+                                   "glbPath":  "C:\\Users\\johnn\\Desktop\\dqix-wt\\q1-model\\TEXTURE_LIBRARY_V2.work\\q1-export\\samples\\eb0000-glb\\eb0000.glb",
+                                   "glbBytes":  12736,
+                                   "files":  [
+                                                 {
+                                                     "name":  "eb0000.bundle.json",
+                                                     "bytes":  1149,
+                                                     "sha256":  "3d260b5097f5002ed8e21ccdefaf60c4a47c17c8c3023af004927898c213138e"
+                                                 },
+                                                 {
+                                                     "name":  "eb0000.glb",
+                                                     "bytes":  12736,
+                                                     "sha256":  "fa15ed202b117ce915791e1b4f3c56ccf33c2274e5ff9854c735fbb9c59f5fd3"
+                                                 }
+                                             ]
+                               }
+                   },
+                   {
+                       "name":  "B01M1601",
+                       "source":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f\\TEXTURE_EXPORT\\assets\\a025530\\decoded.nsbmd",
+                       "sourceBytes":  884,
+                       "sourceSha256":  "be62568f2d6dbc59c253c264a7ffd9202865ba979c09b7930a7b8b65fb2373d1",
+                       "clip":  null,
+                       "clipSha256":  null,
+                       "obj":  {
+                                   "summary":  "exported decoded.obj: 16 triangle(s), 1 material(s), 0 texture PNG(s), 1 skeleton node(s).",
+                                   "files":  [
+                                                 {
+                                                     "name":  "decoded.bundle.json",
+                                                     "bytes":  1046,
+                                                     "sha256":  "4fbf420a1e7e814c3833a464bb5e77c4f2df6fb1a25717bf06e6f49c1499213f"
+                                                 },
+                                                 {
+                                                     "name":  "decoded.mtl",
+                                                     "bytes":  327,
+                                                     "sha256":  "e07b1a4bbeaaa220c4d245c4aaa1e0069f697d55b64ff5a02e5d7a1d0402bbd1"
+                                                 },
+                                                 {
+                                                     "name":  "decoded.obj",
+                                                     "bytes":  1658,
+                                                     "sha256":  "1c9d6d541adf670f4721464f4199d2fbfd31fb897a94444c9868c50a158f2fd0"
+                                                 },
+                                                 {
+                                                     "name":  "decoded.skeleton.json",
+                                                     "bytes":  142,
+                                                     "sha256":  "469726d447ede71e5bb44acec2bb07e07f059de46c2cf81eeb2fec92298ea2bd"
+                                                 }
+                                             ]
+                               },
+                       "gltf":  {
+                                    "summary":  "glTF 2.0: 2 node(s), 1 mesh(es), 1 skin(s), 1 joint(s), 32 vertex(es), 16 triangle(s), 0 animation(s) with 0 channel(s), 0 image(s) and 1 material(s), 0 of 1 mesh(es) textured, 1 untextured, 1909 byte(s) of JSON and 1792 byte(s) of binary.",
+                                    "nodes":  2,
+                                    "meshes":  1,
+                                    "skins":  1,
+                                    "joints":  1,
+                                    "vertices":  32,
+                                    "triangles":  16,
+                                    "images":  0,
+                                    "materials":  1,
+                                    "texturedMeshes":  0,
+                                    "untexturedMeshes":  1,
+                                    "animations":  0,
+                                    "animationChannels":  0,
+                                    "skippedChannels":  0,
+                                    "files":  [
+                                                  {
+                                                      "name":  "decoded.bin",
+                                                      "bytes":  1792,
+                                                      "sha256":  "ae04e5a0174bc82cdc4156676cdc3bb8a1d6e45eb40a91a041a077a4a0d4c040"
+                                                  },
+                                                  {
+                                                      "name":  "decoded.bundle.json",
+                                                      "bytes":  708,
+                                                      "sha256":  "4ede1c8d8318d8dec7d6f48d02899a99f89e77f4681ba1b94e94dec79c6b0415"
+                                                  },
+                                                  {
+                                                      "name":  "decoded.gltf",
+                                                      "bytes":  1909,
+                                                      "sha256":  "5e675816950fd32aeab863a19236868ddc5a78f9a22ee0b870a1f72a78705d52"
+                                                  }
+                                              ]
+                                },
+                       "glb":  {
+                                   "summary":  "GLB 2.0: 2 node(s), 1 mesh(es), 1 skin(s), 1 joint(s), 32 vertex(es), 16 triangle(s), 0 animation(s) with 0 channel(s), 0 image(s) and 1 material(s), 0 of 1 mesh(es) textured, 1 untextured, 3712 byte(s) of GLB.",
+                                   "nodes":  2,
+                                   "meshes":  1,
+                                   "skins":  1,
+                                   "joints":  1,
+                                   "vertices":  32,
+                                   "triangles":  16,
+                                   "images":  0,
+                                   "materials":  1,
+                                   "texturedMeshes":  0,
+                                   "untexturedMeshes":  1,
+                                   "animations":  0,
+                                   "animationChannels":  0,
+                                   "skippedChannels":  0,
+                                   "glbPath":  "C:\\Users\\johnn\\Desktop\\dqix-wt\\q1-model\\TEXTURE_LIBRARY_V2.work\\q1-export\\samples\\B01M1601-glb\\decoded.glb",
+                                   "glbBytes":  3712,
+                                   "files":  [
+                                                 {
+                                                     "name":  "decoded.bundle.json",
+                                                     "bytes":  597,
+                                                     "sha256":  "d0500be40e41cb92ef6f7dcbcfc278aa3ed6d8eff2c865bde2e16398c39ed1ee"
+                                                 },
+                                                 {
+                                                     "name":  "decoded.glb",
+                                                     "bytes":  3712,
+                                                     "sha256":  "f576979a5f49ff6906693c0d9cd805352e19ddc9a4af209ee73eea3bf0761f00"
+                                                 }
+                                             ]
+                               }
+                   },
+                   {
+                       "name":  "S04M0003",
+                       "source":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f\\TEXTURE_EXPORT\\assets\\a033751\\decoded.nsbmd",
+                       "sourceBytes":  4732,
+                       "sourceSha256":  "1d679074c14becd28725ddc33a0b6c41201bb15be804888a6a8be2050d8460e3",
+                       "clip":  null,
+                       "clipSha256":  null,
+                       "obj":  {
+                                   "summary":  "exported decoded.obj: 104 triangle(s), 3 material(s), 1 texture PNG(s), 1 skeleton node(s).",
+                                   "files":  [
+                                                 {
+                                                     "name":  "decoded.bundle.json",
+                                                     "bytes":  2346,
+                                                     "sha256":  "ac5147524dacd7744e629abad719a3e47438b471bf5d9ad96b59d5fe3304c922"
+                                                 },
+                                                 {
+                                                     "name":  "decoded.mtl",
+                                                     "bytes":  894,
+                                                     "sha256":  "ceacd2ba13ee05301e9ec00b74e0a67f11456ec510d4560e39342d65cc1b674a"
+                                                 },
+                                                 {
+                                                     "name":  "decoded.obj",
+                                                     "bytes":  14046,
+                                                     "sha256":  "fbf91278f6891e5d13bc9822dc362880a7f12e5bcea347573b44350462fe0999"
+                                                 },
+                                                 {
+                                                     "name":  "decoded.skeleton.json",
+                                                     "bytes":  142,
+                                                     "sha256":  "fdb426085296eb4ae5bb155a906f813e034c744ad6977b4b42d893ed13d53802"
+                                                 },
+                                                 {
+                                                     "name":  "s04m00tre02.png",
+                                                     "bytes":  4321,
+                                                     "sha256":  "58c7d2d225d133aa7d6f8c266ff5231f77f499f6d2e6fa80833f5c5abeeb1b1b"
+                                                 }
+                                             ]
+                               },
+                       "gltf":  {
+                                    "summary":  "glTF 2.0: 4 node(s), 3 mesh(es), 1 skin(s), 1 joint(s), 208 vertex(es), 104 triangle(s), 0 animation(s) with 0 channel(s), 1 image(s) and 3 material(s), 1 of 3 mesh(es) textured, 2 untextured, 5026 byte(s) of JSON and 11616 byte(s) of binary.",
+                                    "nodes":  4,
+                                    "meshes":  3,
+                                    "skins":  1,
+                                    "joints":  1,
+                                    "vertices":  208,
+                                    "triangles":  104,
+                                    "images":  1,
+                                    "materials":  3,
+                                    "texturedMeshes":  1,
+                                    "untexturedMeshes":  2,
+                                    "animations":  0,
+                                    "animationChannels":  0,
+                                    "skippedChannels":  0,
+                                    "files":  [
+                                                  {
+                                                      "name":  "decoded.bin",
+                                                      "bytes":  11616,
+                                                      "sha256":  "80cac007d01237bd6e410a3d6cc50d0b35e5fbef58e45e2303da46282cbd5209"
+                                                  },
+                                                  {
+                                                      "name":  "decoded.bundle.json",
+                                                      "bytes":  1385,
+                                                      "sha256":  "b328eec52bacb83b0551745cc9e6520c6ae11b5d744f580910030d173efaf8ce"
+                                                  },
+                                                  {
+                                                      "name":  "decoded.gltf",
+                                                      "bytes":  5026,
+                                                      "sha256":  "acc03a8ec7cb5fb3c81b542928c3c9ff00030603ff056da911b2d4b739e9830d"
+                                                  }
+                                              ]
+                                },
+                       "glb":  {
+                                   "summary":  "GLB 2.0: 4 node(s), 3 mesh(es), 1 skin(s), 1 joint(s), 208 vertex(es), 104 triangle(s), 0 animation(s) with 0 channel(s), 1 image(s) and 3 material(s), 1 of 3 mesh(es) textured, 2 untextured, 21052 byte(s) of GLB.",
+                                   "nodes":  4,
+                                   "meshes":  3,
+                                   "skins":  1,
+                                   "joints":  1,
+                                   "vertices":  208,
+                                   "triangles":  104,
+                                   "images":  1,
+                                   "materials":  3,
+                                   "texturedMeshes":  1,
+                                   "untexturedMeshes":  2,
+                                   "animations":  0,
+                                   "animationChannels":  0,
+                                   "skippedChannels":  0,
+                                   "glbPath":  "C:\\Users\\johnn\\Desktop\\dqix-wt\\q1-model\\TEXTURE_LIBRARY_V2.work\\q1-export\\samples\\S04M0003-glb\\decoded.glb",
+                                   "glbBytes":  21052,
+                                   "files":  [
+                                                 {
+                                                     "name":  "decoded.bundle.json",
+                                                     "bytes":  1259,
+                                                     "sha256":  "80625147bd28859ce5483709e95ce37c7ef9c5942712997fe83395e65a12825b"
+                                                 },
+                                                 {
+                                                     "name":  "decoded.glb",
+                                                     "bytes":  21052,
+                                                     "sha256":  "c2bc9cacd9c8c7e0436a6b7571729c8af808b4ef3b453b2ebbcbb856192363fd"
+                                                 }
+                                             ]
+                               }
+                   }
+               ]
+}
