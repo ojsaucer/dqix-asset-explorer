@@ -71,6 +71,10 @@ try {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'tests\qa\synthetic\pack.narc') -Destination (Join-Path $packageDir 'pack.narc')
     $packagePanel = [DqixPackagePanel]::new($packageDir)
     try {
+        # The panel reads the package on a worker (aa79e18); pump the window messages until the
+        # member list arrives, as the message loop does at run time.
+        $packageWatch = [Diagnostics.Stopwatch]::StartNew()
+        while ($packagePanel.MemberCount -lt 4 -and $packageWatch.ElapsedMilliseconds -lt 5000) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 20 }
         Assert 'Package panel lists the synthetic NARC' ($packagePanel.PackageCount -eq 1 -and $packagePanel.MemberCount -eq 4)
         $packagePanel.SelectMember('unit.nsbmd')
         $details = $packagePanel.MemberDetailsText
