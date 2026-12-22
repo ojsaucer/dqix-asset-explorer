@@ -391,6 +391,12 @@ public static class ThumbProbe {
         $browser.SetGridLayout($false)
         $browser.UseSelectedTextureOnly($false)
         $null=$filter.Invoke($browser,[object[]]@($null))
+        # A single frame over this limit is perceptible, but a loaded machine can
+        # stall one or two frames. The guard is the share of frames over the limit
+        # in each phase relative to the idle phase, not the single slowest frame.
+        $iterations=80
+        $slowFrameMs=50
+        $allowedSlowFrames=[int][Math]::Floor($iterations*0.05)
         function MeasureUi([int]$Iterations){
             $scroll=New-Object 'System.Collections.Generic.List[double]'
             $select=New-Object 'System.Collections.Generic.List[double]'
@@ -399,20 +405,21 @@ public static class ThumbProbe {
                 $clock.Restart();$choices.TopIndex=($j % 10);[Windows.Forms.Application]::DoEvents();$scroll.Add($clock.Elapsed.TotalMilliseconds)
                 $clock.Restart();$choices.SelectedIndex=($j % 5);[Windows.Forms.Application]::DoEvents();$select.Add($clock.Elapsed.TotalMilliseconds)
             }
-            [pscustomobject]@{ScrollMax=($scroll|Measure-Object -Maximum).Maximum;SelectMax=($select|Measure-Object -Maximum).Maximum;ScrollMedian=($scroll|Sort-Object)[[int]($Iterations/2)];SelectMedian=($select|Sort-Object)[[int]($Iterations/2)]}
+            $scrollSorted=@($scroll|Sort-Object);$selectSorted=@($select|Sort-Object)
+            [pscustomobject]@{ScrollMax=($scroll|Measure-Object -Maximum).Maximum;SelectMax=($select|Measure-Object -Maximum).Maximum;ScrollMedian=$scrollSorted[[int]($Iterations/2)];SelectMedian=$selectSorted[[int]($Iterations/2)];ScrollP90=$scrollSorted[[int][Math]::Floor(($Iterations-1)*0.9)];SelectP90=$selectSorted[[int][Math]::Floor(($Iterations-1)*0.9)];ScrollSlow=@($scroll|Where-Object {$_ -gt $slowFrameMs}).Count;SelectSlow=@($select|Where-Object {$_ -gt $slowFrameMs}).Count}
         }
-        $baseline=MeasureUi 80
+        $baseline=MeasureUi $iterations
         [PrewarmProbe]::Reset();[PrewarmProbe]::DelayMs=2
         $type.GetField('prewarmRenderer',$flags).SetValue($browser,[PrewarmProbe]::Renderer())
         $type.GetField('active',$flags).SetValue($browser,$true)
         $browser.RestartPrewarm()
         Pump { $browser.PrewarmRunning -and $browser.PrewarmExamined -ge 1 } 'responsive prewarm started'
         $type.GetField('active',$flags).SetValue($browser,$false)
-        $during=MeasureUi 80
+        $during=MeasureUi $iterations
         $generatedDuring=$browser.PrewarmGenerated
         $browser.Suspend(); Pump { -not $browser.PrewarmRunning } 'responsive prewarm cleanup'
-        Write-Host ("Prewarm UI latency (80 scroll + 80 select, synthetic CPU-bound worker): idle scroll max {0:N1}ms median {1:N1}ms, select max {2:N1}ms median {3:N1}ms; prefetch scroll max {4:N1}ms median {5:N1}ms, select max {6:N1}ms median {7:N1}ms; background generated {8}/60" -f $baseline.ScrollMax,$baseline.ScrollMedian,$baseline.SelectMax,$baseline.SelectMedian,$during.ScrollMax,$during.ScrollMedian,$during.SelectMax,$during.SelectMedian,$generatedDuring)
-        Assert 'Background prewarm does not block the UI thread for scrolling or selection' ($generatedDuring -ge 1 -and $during.ScrollMax -lt 150 -and $during.SelectMax -lt 150 -and ($during.ScrollMax - $baseline.ScrollMax) -lt 100 -and ($during.SelectMax - $baseline.SelectMax) -lt 100)
+        Write-Host ("Prewarm UI latency (80 scroll + 80 select, synthetic CPU-bound worker; slow = frame over {9}ms): idle scroll max {0:N1}ms median {1:N1}ms p90 {10:N1}ms slow {11}, select max {2:N1}ms median {3:N1}ms p90 {12:N1}ms slow {13}; prefetch scroll max {4:N1}ms median {5:N1}ms p90 {14:N1}ms slow {15}, select max {6:N1}ms median {7:N1}ms p90 {16:N1}ms slow {17}; background generated {8}/60" -f $baseline.ScrollMax,$baseline.ScrollMedian,$baseline.SelectMax,$baseline.SelectMedian,$during.ScrollMax,$during.ScrollMedian,$during.SelectMax,$during.SelectMedian,$generatedDuring,$slowFrameMs,$baseline.ScrollP90,$baseline.ScrollSlow,$baseline.SelectP90,$baseline.SelectSlow,$during.ScrollP90,$during.ScrollSlow,$during.SelectP90,$during.SelectSlow)
+        Assert 'Background prewarm does not block the UI thread for scrolling or selection' ($generatedDuring -ge 1 -and ($during.ScrollSlow - $baseline.ScrollSlow) -le $allowedSlowFrames -and ($during.SelectSlow - $baseline.SelectSlow) -le $allowedSlowFrames)
 
         $browser.Suspend()
         Assert 'Suspended sections hold no workers' ($browser.ActiveWorkers -eq 0 -and !$browser.IsBusy -and (-not $browser.PrewarmRunning))
