@@ -62,6 +62,10 @@ try{
     Assert 'The remembered choice is applied when the viewer opens' ($toggle.Checked -and $viewer.BackColor -eq [Drawing.Color]::FromArgb(32,34,40))
     $search=$viewer.Controls.Find('Search',$true)[0]
     Assert 'Dark mode recolors the shared chrome' ($search.BackColor -eq [Drawing.Color]::FromArgb(38,41,47))
+    $exportButtons=@('ExportGltf','ExportObj','ExportGlb') | ForEach-Object { $viewer.Controls.Find($_,$true)[0] }
+    Assert 'The model viewer offers glTF, OBJ and GLB export buttons, disabled until a model is ready' (@($exportButtons | Where-Object { $null -eq $_ -or $_.Enabled }).Count -eq 0 -and $exportButtons[0].Text -eq 'Export glTF...' -and $exportButtons[1].Text -eq 'Export OBJ...' -and $exportButtons[2].Text -eq 'Export GLB...')
+    $exportMenuItems=@('exportGltfMenuItem','exportGlbMenuItem','exportObjMenuItem') | ForEach-Object { $viewer.GetType().GetField($_,[Reflection.BindingFlags]'Instance,NonPublic').GetValue($viewer) }
+    Assert 'The viewer export menus list glTF, GLB and OBJ and start disabled' (@($exportMenuItems | Where-Object { $null -eq $_ -or $_.Enabled }).Count -eq 0 -and $exportMenuItems[0].Text -eq 'Model as glTF...' -and $exportMenuItems[1].Text -eq 'Model as GLB...' -and $exportMenuItems[2].Text -eq 'Model as OBJ...')
     foreach($name in @('Textures','SpriteResults')){
         Assert "Dark mode recolors the $name results grid without touching its thumbnail column" (
             $viewer.Controls.Find($name,$true)[0].DefaultCellStyle.BackColor -eq [Drawing.Color]::FromArgb(38,41,47) -and

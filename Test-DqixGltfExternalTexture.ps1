@@ -57,6 +57,21 @@ function Read-GltfUShorts([object]$Json, [byte[]]$Bin, [int]$AccessorIndex, [int
     }
     return ,$rows
 }
+function Read-GlbChunks([string]$Path) {
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    if ($bytes.Length -lt 28) { throw "GLB is too short: $Path" }
+    $jsonLength = [int][BitConverter]::ToUInt32($bytes, 12)
+    $binHeader = 20 + $jsonLength
+    $binLength = [int][BitConverter]::ToUInt32($bytes, $binHeader)
+    $bin = New-Object byte[] $binLength
+    [Array]::Copy($bytes, $binHeader + 8, $bin, 0, $binLength)
+    return [pscustomobject]@{
+        Bytes = $bytes; Magic = [Text.Encoding]::ASCII.GetString($bytes, 0, 4); Version = [int][BitConverter]::ToUInt32($bytes, 4)
+        DeclaredLength = [int][BitConverter]::ToUInt32($bytes, 8); JsonLength = $jsonLength
+        JsonType = [int][BitConverter]::ToUInt32($bytes, 16); JsonText = [Text.Encoding]::UTF8.GetString($bytes, 20, $jsonLength).TrimEnd([char]' ')
+        BinHeader = $binHeader; BinLength = $binLength; BinType = [int][BitConverter]::ToUInt32($bytes, $binHeader + 4); Bin = $bin
+    }
+}
 if ($null -eq ('DqixGltfExport' -as [type])) { . (Join-Path $PSScriptRoot 'CompileAll2.ps1') }
 
 function U8([byte[]]$B, [int]$O, [int]$V) { $B[$O] = [byte]$V }
@@ -712,6 +727,82 @@ try {
     $patternJson = Get-Content -LiteralPath $patternPath -Raw
     Assert 'A pattern key the model carries writes its pattern image' ($written -eq 1 -and (Test-Path (Join-Path $imageDir 'pattern_fixture.png')))
     Assert 'A pattern key the model does not carry writes no image' ($patternJson -match '"texture": "MISSING", "palette": "MISSING", "resolved": false')
+
+    # OBJ/MTL material linkage: every usemtl names a declared MTL material, and every map file exists.
+    $objUsemtl = @([regex]::Matches($objText, '(?m)^usemtl (.+)$') | ForEach-Object { $_.Groups[1].Value.Trim() })
+    $mtlNewmtl = @([regex]::Matches($mtlText, '(?m)^newmtl (.+)$') | ForEach-Object { $_.Groups[1].Value.Trim() })
+    $linkedOk = $objUsemtl.Count -gt 0
+    foreach ($name in $objUsemtl) { if ($mtlNewmtl -notcontains $name) { $linkedOk = $false } }
+    $mapOk = $true
+    foreach ($map in [regex]::Matches($mtlText, '(?m)^map_[A-Za-z]+ (.+)$')) {
+        if (!(Test-Path -LiteralPath (Join-Path $objDir $map.Groups[1].Value.Trim()) -PathType Leaf)) { $mapOk = $false }
+    }
+    Assert 'Every OBJ usemtl names a declared MTL material and every map file exists' ($linkedOk -and $mapOk -and $mtlNewmtl.Count -gt 0)
+    Assert 'The OBJ texture PNG and the glTF image carry identical bytes' ((Get-FileHash -LiteralPath (Join-Path $objDir 'fixture.png') -Algorithm SHA256).Hash -ceq (Get-FileHash -LiteralPath (Join-Path $run 'with\images\fixture.png') -Algorithm SHA256).Hash)
+
+    # GLB: one self-contained binary glTF with the same JSON, buffer, images and material contract.
+    [DqixGltfExport]::Options = New-Object DqixModelOptions
+    [DqixGltfExport]::Options.Workspace = $workspace
+    $glbDir = Join-Path $run 'glb-with'
+    $glbResult = [DqixGltfExport]::ExportGlb($modelPath, $null, $glbDir)
+    $glbPath = Join-Path $glbDir 'fixture.glb'
+    Assert 'GLB export writes one .glb with no external buffer or image files' ((Test-Path -LiteralPath $glbPath) -and -not (Test-Path -LiteralPath (Join-Path $glbDir 'fixture.bin')) -and -not (Test-Path -LiteralPath (Join-Path $glbDir 'images')) -and $glbResult.Images -eq 1 -and $glbResult.TexturedMeshes -eq 1 -and $glbResult.GlbBytes -gt 0)
+    $glb = Read-GlbChunks $glbPath
+    Assert 'The GLB header is glTF version 2 with the declared total length' ($glb.Magic -ceq 'glTF' -and $glb.Version -eq 2 -and $glb.DeclaredLength -eq $glb.Bytes.Length -and ($glb.JsonLength % 4) -eq 0 -and ($glb.BinLength % 4) -eq 0 -and $glb.JsonType -eq 0x4E4F534A -and $glb.BinType -eq 0x004E4942 -and $glb.BinHeader + 8 + $glb.BinLength -eq $glb.Bytes.Length)
+    $glbJson = $glb.JsonText | ConvertFrom-Json
+    Assert 'The GLB JSON parses as glTF 2.0 with matching nodes, meshes, skins and materials' ($glbJson.asset.version -eq '2.0' -and @($glbJson.nodes).Count -eq $bound.Nodes -and @($glbJson.meshes).Count -eq $bound.Meshes -and @($glbJson.skins).Count -eq 1 -and @($glbJson.materials).Count -eq $glbResult.Materials -and $glbResult.Materials -eq $bound.Materials)
+    $glbPrimitive = @($glbJson.meshes[0].primitives)[0]
+    Assert 'The GLB primitive keeps its material, UVs, positions, skin joints and weights' ($null -ne $glbPrimitive.material -and $null -ne $glbPrimitive.attributes.TEXCOORD_0 -and $null -ne $glbPrimitive.attributes.POSITION -and $null -ne $glbPrimitive.attributes.JOINTS_0 -and $null -ne $glbPrimitive.attributes.WEIGHTS_0 -and $null -ne $glbJson.materials[$glbPrimitive.material].pbrMetallicRoughness.baseColorTexture)
+    Assert 'The GLB buffer has no external URI and its byte length fits the BIN chunk' (@($glbJson.buffers).Count -eq 1 -and $null -eq $glbJson.buffers[0].PSObject.Properties['uri'] -and [int]$glbJson.buffers[0].byteLength -lt $glb.BinLength -and [int]$glbJson.buffers[0].byteLength -gt 0)
+    Assert 'The GLB image is embedded as PNG in the BIN chunk and has no URI' (@($glbJson.images).Count -eq 1 -and $null -eq $glbJson.images[0].PSObject.Properties['uri'] -and $glbJson.images[0].mimeType -ceq 'image/png' -and [int]$glbJson.images[0].bufferView -ge 0 -and [int]$glbJson.images[0].bufferView -lt @($glbJson.bufferViews).Count)
+    $glbImageView = $glbJson.bufferViews[[int]$glbJson.images[0].bufferView]
+    $glbPng = New-Object byte[] ([int]$glbImageView.byteLength)
+    [Array]::Copy($glb.Bin, [int]$glbImageView.byteOffset, $glbPng, 0, [int]$glbImageView.byteLength)
+    Assert 'The embedded PNG has the PNG signature and matches the exported glTF image hash' ($glbPng.Length -gt 8 -and [BitConverter]::ToString($glbPng[0..7]) -eq '89-50-4E-47-0D-0A-1A-0A' -and [DqixNsbmdExport]::Sha256Bytes($glbPng) -ceq (Get-FileHash -LiteralPath (Join-Path $run 'with\images\fixture.png') -Algorithm SHA256).Hash.ToLowerInvariant())
+    $gltfBin = [IO.File]::ReadAllBytes((Join-Path $run 'with\fixture.bin'))
+    $glbBaseOk = $glb.Bin.Length -ge $gltfBin.Length
+    if ($glbBaseOk) { for ($i = 0; $i -lt $gltfBin.Length; $i++) { if ($glb.Bin[$i] -ne $gltfBin[$i]) { $glbBaseOk = $false; break } } }
+    Assert 'The GLB BIN chunk starts with the exact accessor buffer of the glTF export' $glbBaseOk
+    $glbBundlePath = [IO.Path]::ChangeExtension($glbPath, '.bundle.json')
+    $glbBundle = Get-Content -LiteralPath $glbBundlePath -Raw | ConvertFrom-Json
+    Assert 'The GLB bundle manifest names the GLB, pins its hash and records the embedded image hash' ($glbBundle.format -ceq 'dqix-glb-bundle/1' -and $glbBundle.glb -ceq 'fixture.glb' -and $glbBundle.glbSha256 -ceq (Get-FileHash -LiteralPath $glbPath -Algorithm SHA256).Hash.ToLowerInvariant() -and @($glbBundle.images).Count -eq 1 -and $glbBundle.images[0].embedded -eq $true -and $glbBundle.images[0].sha256 -ceq [DqixNsbmdExport]::Sha256Bytes($glbPng) -and @($glbBundle.materials).Count -eq $glbJson.materials.Count)
+    Assert 'A second GLB export refuses the folder that already holds the files' $(try { [void][DqixGltfExport]::ExportGlb($modelPath, $null, $glbDir); $false } catch { $true })
+
+    # Untextured control: no image, but the model material is still written with its name and native colour.
+    [DqixGltfExport]::Options = $null
+    $controlGlbDir = Join-Path $run 'glb-control'
+    $controlGlbResult = [DqixGltfExport]::ExportGlb($modelPath, $null, $controlGlbDir)
+    $controlGlb = Read-GlbChunks (Join-Path $controlGlbDir 'fixture.glb')
+    $controlGlbJson = $controlGlb.JsonText | ConvertFrom-Json
+    $controlGlbPrimitive = @($controlGlbJson.meshes[0].primitives)[0]
+    Assert 'An untextured GLB control writes no image and no textured mesh' ($controlGlbResult.Images -eq 0 -and $controlGlbResult.TexturedMeshes -eq 0 -and $null -eq $controlGlbJson.PSObject.Properties['images'])
+    Assert 'An untextured GLB keeps the material, its name and a native base colour without a texture' (@($controlGlbJson.materials).Count -eq 1 -and $controlGlbJson.materials[0].name -ceq 'skin' -and $null -ne $controlGlbPrimitive.material -and $null -eq $controlGlbJson.materials[0].pbrMetallicRoughness.PSObject.Properties['baseColorTexture'] -and $controlGlbJson.materials[0].pbrMetallicRoughness.baseColorFactor.Count -eq 4 -and $controlGlbJson.materials[0].extras.status -ceq 'untextured' -and $controlGlbJson.materials[0].extras.reason)
+
+    # Flat-colour production binding: the material keeps the exact native RGB as baseColorFactor.
+    $flat = New-Object DqixModelExportTexture
+    $flat.Model = 0; $flat.Material = 0; $flat.MaterialName = 'skin'; $flat.TextureName = 'fixture'
+    $flat.FlatColor = $true; $flat.FlatR = 255; $flat.FlatG = 128; $flat.FlatB = 0; $flat.NativeAlpha = 31; $flat.DoubleSided = $false
+    $flat.Reason = 'native flat material colour (no texture)'
+    $flatBindings = [DqixModelExportTexture[]]@($flat)
+    $flatMethod = [DqixGltfExport].GetMethods() | Where-Object { $_.Name -eq 'ExportGlb' -and $_.GetParameters().Count -eq 4 }
+    $flatResult = $flatMethod.Invoke($null, [object[]]@([string]$modelPath, $null, [string](Join-Path $run 'glb-flat'), $flatBindings))
+    $flatGlb = Read-GlbChunks (Join-Path $run 'glb-flat\fixture.glb')
+    $flatJson = $flatGlb.JsonText | ConvertFrom-Json
+    $flatFactor = @($flatJson.materials[0].pbrMetallicRoughness.baseColorFactor)
+    Assert 'A flat-colour GLB binding writes the native RGB as baseColorFactor and no texture' ($flatResult.Images -eq 0 -and $flatResult.TexturedMeshes -eq 0 -and $flatFactor.Count -eq 4 -and [Math]::Abs([double]$flatFactor[0] - 1.0) -lt 1e-5 -and [Math]::Abs([double]$flatFactor[1] - (128.0 / 255.0)) -lt 1e-5 -and [Math]::Abs([double]$flatFactor[2]) -lt 1e-6 -and [Math]::Abs([double]$flatFactor[3] - 1.0) -lt 1e-5 -and $flatJson.materials[0].extras.reason -ceq 'native flat material colour (no texture)')
+
+    # GLB geometry parity: the transform fixture's baked preview-space accessors match its glTF buffer.
+    [DqixGltfExport]::Options = New-Object DqixModelOptions
+    [DqixGltfExport]::Options.Workspace = $workspace
+    $transformGlbDir = Join-Path $run 'transform-glb'
+    $transformGlbResult = [DqixGltfExport]::ExportGlb($transformPath, $null, $transformGlbDir)
+    $transformGlb = Read-GlbChunks (Join-Path $transformGlbDir 'transform.glb')
+    $transformGlbJson = $transformGlb.JsonText | ConvertFrom-Json
+    $transformPrim = @($transformGlbJson.meshes[0].primitives)[0]
+    $transformGlbPositions = Read-GltfFloats $transformGlbJson $transformGlb.Bin ([int]$transformPrim.attributes.POSITION) 3
+    $samePos = $transformGlbPositions.Count -eq 4
+    if ($samePos) { for ($i = 0; $i -lt 4; $i++) { for ($c = 0; $c -lt 3; $c++) { if ([Math]::Abs($transformGlbPositions[$i][$c] - $expectedPos[$i][$c]) -gt 1e-4) { $samePos = $false } } } }
+    Assert 'The transform GLB carries the same preview-space positions and two-joint skin as the glTF export' ($samePos -and @($transformGlbJson.skins[0].joints).Count -eq 2 -and $transformGlbResult.Images -eq 1 -and $transformGlbResult.TexturedMeshes -eq 1)
 
     Write-Host "PASS: glTF external texture resolution and zone-chain selection; $checks check(s)."
 }

@@ -1,0 +1,885 @@
+{
+  "blenderVersion": "5.3.1",
+  "samplesDir": "C:\\Users\\johnn\\Desktop\\dqix-wt\\q1-model\\TEXTURE_LIBRARY_V2.work\\q1-export\\samples",
+  "models": [
+    {
+      "name": "T00GDS01",
+      "checks": [
+        {
+          "name": "OBJ manifest records source hash, geometry and material states",
+          "ok": true,
+          "detail": "triangles=10 materials=1 textured=1 flat=0"
+        },
+        {
+          "name": "OBJ PNG textures exist and match manifest hashes",
+          "ok": true,
+          "detail": "files=1 textured_materials=1"
+        },
+        {
+          "name": "OBJ/MTL link every usemtl to a declared material and every map file exists",
+          "ok": true,
+          "detail": "usemtl=1 newmtl=1 maps=1"
+        },
+        {
+          "name": "Blender imports the OBJ with all model materials",
+          "ok": true,
+          "detail": "mesh_objects=1 materials=['T00GDS4'] expected=['T00GDS4']"
+        },
+        {
+          "name": "Blender OBJ geometry matches the manifest triangle count and has finite bounds",
+          "ok": true,
+          "detail": "triangles=10 vertices=18 bounds=[-0.39697265625, -0.3388671875, -2.558376088757086e-08]..[0.39697265625, 0.3388672173023224, 0.4089355766773224]"
+        },
+        {
+          "name": "Blender loads every OBJ texture and binds textured materials to images",
+          "ok": true,
+          "detail": "textured_materials=1 textured_bound=True images=1 loaded=1 unresolved=[] untextured_without_image=True"
+        },
+        {
+          "name": "glTF 2.0 JSON references external images/BIN and keeps every material",
+          "ok": true,
+          "detail": "nodes=2 meshes=1 materials=1 images=1"
+        },
+        {
+          "name": "Blender imports glTF with expected geometry, skin and bounds",
+          "ok": true,
+          "detail": "triangles=10 vertices=18 mesh_objects=1 armatures=1 actions=0"
+        },
+        {
+          "name": "Blender resolves every glTF image and preserves textured/untextured materials",
+          "ok": true,
+          "detail": "images=1 loaded=1 unresolved=[] materials=1 textured_bound=True untextured_without_image=True"
+        },
+        {
+          "name": "GLB manifest records the file hash and embedded images",
+          "ok": true,
+          "detail": "glb=4848 bytes images=1"
+        },
+        {
+          "name": "Blender imports the isolated GLB with expected geometry, skin and finite bounds",
+          "ok": true,
+          "detail": "triangles=10 vertices=18 mesh_objects=1 armatures=1 actions=0"
+        },
+        {
+          "name": "Blender resolves every embedded GLB image and preserves textured/untextured materials",
+          "ok": true,
+          "detail": "images=1 loaded=1 unresolved=[] materials=1 textured_bound=True untextured_without_image=True"
+        },
+        {
+          "name": "The isolated GLB imports to the same geometry and bounds as the glTF bundle",
+          "ok": true,
+          "detail": "gltf triangles=10 vertices=18 bounds=[-0.39697265625, -0.3388671875, 0.0]..[0.39697265625, 0.3388671875, 0.408935546875] | glb triangles=10 vertices=18 bounds=[-0.39697265625, -0.3388671875, 0.0]..[0.39697265625, 0.3388671875, 0.408935546875]"
+        }
+      ],
+      "obj": {
+        "objects": 1,
+        "meshObjects": 1,
+        "armatures": 0,
+        "vertices": 18,
+        "triangles": 10,
+        "materials": 1,
+        "images": 1,
+        "loadedImages": 1,
+        "unresolvedImages": [],
+        "actions": 0,
+        "finite": true,
+        "empty": false,
+        "min": [
+          -0.39697265625,
+          -0.3388671875,
+          -2.558376088757086e-08
+        ],
+        "max": [
+          0.39697265625,
+          0.3388672173023224,
+          0.4089355766773224
+        ]
+      },
+      "gltf": {
+        "objects": 3,
+        "meshObjects": 1,
+        "armatures": 1,
+        "vertices": 18,
+        "triangles": 10,
+        "materials": 1,
+        "images": 1,
+        "loadedImages": 1,
+        "unresolvedImages": [],
+        "actions": 0,
+        "finite": true,
+        "empty": false,
+        "min": [
+          -0.39697265625,
+          -0.3388671875,
+          0.0
+        ],
+        "max": [
+          0.39697265625,
+          0.3388671875,
+          0.408935546875
+        ]
+      },
+      "glb": {
+        "objects": 3,
+        "meshObjects": 1,
+        "armatures": 1,
+        "vertices": 18,
+        "triangles": 10,
+        "materials": 1,
+        "images": 1,
+        "loadedImages": 1,
+        "unresolvedImages": [],
+        "actions": 0,
+        "finite": true,
+        "empty": false,
+        "min": [
+          -0.39697265625,
+          -0.3388671875,
+          0.0
+        ],
+        "max": [
+          0.39697265625,
+          0.3388671875,
+          0.408935546875
+        ]
+      },
+      "ok": true
+    },
+    {
+      "name": "ev155000800",
+      "checks": [
+        {
+          "name": "OBJ manifest records source hash, geometry and material states",
+          "ok": true,
+          "detail": "triangles=1321 materials=28 textured=28 flat=0"
+        },
+        {
+          "name": "OBJ PNG textures exist and match manifest hashes",
+          "ok": true,
+          "detail": "files=7 textured_materials=28"
+        },
+        {
+          "name": "OBJ/MTL link every usemtl to a declared material and every map file exists",
+          "ok": true,
+          "detail": "usemtl=28 newmtl=28 maps=56"
+        },
+        {
+          "name": "Blender imports the OBJ with all model materials",
+          "ok": true,
+          "detail": "mesh_objects=28 materials=['Material280', 'Material290', 'Material291', 'Material292', 'Material293', 'Material294', 'Material295', 'Material303', 'Material304', 'Material305', 'Material306', 'Material307', 'Material308', 'Material309', 'Material310', 'Material311', 'Material312', 'Material313', 'Material314', 'Material315', 'Material324', 'x1', 'x2', 'x3', 'x4', 'x5', 'x6', 'x7'] expected=['Material280', 'Material290', 'Material291', 'Material292', 'Material293', 'Material294', 'Material295', 'Material303', 'Material304', 'Material305', 'Material306', 'Material307', 'Material308', 'Material309', 'Material310', 'Material311', 'Material312', 'Material313', 'Material314', 'Material315', 'Material324', 'x1', 'x2', 'x3', 'x4', 'x5', 'x6', 'x7']"
+        },
+        {
+          "name": "Blender OBJ geometry matches the manifest triangle count and has finite bounds",
+          "ok": true,
+          "detail": "triangles=1321 vertices=1669 bounds=[-70.604736328125, -70.2291259765625, 1.684812307357788]..[70.78045654296875, 70.76388549804688, 57.098876953125]"
+        },
+        {
+          "name": "Blender loads every OBJ texture and binds textured materials to images",
+          "ok": true,
+          "detail": "textured_materials=28 textured_bound=True images=7 loaded=7 unresolved=[] untextured_without_image=True"
+        },
+        {
+          "name": "glTF 2.0 JSON references external images/BIN and keeps every material",
+          "ok": true,
+          "detail": "nodes=51 meshes=28 materials=28 images=7"
+        },
+        {
+          "name": "Blender imports glTF with expected geometry, skin and bounds",
+          "ok": true,
+          "detail": "triangles=1321 vertices=1669 mesh_objects=28 armatures=1 actions=1"
+        },
+        {
+          "name": "Blender resolves every glTF image and preserves textured/untextured materials",
+          "ok": true,
+          "detail": "images=7 loaded=7 unresolved=[] materials=28 textured_bound=True untextured_without_image=True"
+        },
+        {
+          "name": "Blender imports the glTF animation track",
+          "ok": true,
+          "detail": "actions=1 expected_animations=1"
+        },
+        {
+          "name": "GLB manifest records the file hash and embedded images",
+          "ok": true,
+          "detail": "glb=186828 bytes images=7"
+        },
+        {
+          "name": "Blender imports the isolated GLB with expected geometry, skin and finite bounds",
+          "ok": true,
+          "detail": "triangles=1321 vertices=1669 mesh_objects=28 armatures=1 actions=1"
+        },
+        {
+          "name": "Blender resolves every embedded GLB image and preserves textured/untextured materials",
+          "ok": true,
+          "detail": "images=7 loaded=7 unresolved=[] materials=28 textured_bound=True untextured_without_image=True"
+        },
+        {
+          "name": "Blender imports the GLB animation track",
+          "ok": true,
+          "detail": "actions=1 expected_animations=1"
+        },
+        {
+          "name": "The isolated GLB imports to the same geometry and bounds as the glTF bundle",
+          "ok": true,
+          "detail": "gltf triangles=1321 vertices=1669 bounds=[-141.75936889648438, -141.00807189941406, 0.109375]..[134.17247009277344, 134.17247009277344, 112.927001953125] | glb triangles=1321 vertices=1669 bounds=[-141.75936889648438, -141.00807189941406, 0.109375]..[134.17247009277344, 134.17247009277344, 112.927001953125]"
+        }
+      ],
+      "obj": {
+        "objects": 28,
+        "meshObjects": 28,
+        "armatures": 0,
+        "vertices": 1669,
+        "triangles": 1321,
+        "materials": 28,
+        "images": 7,
+        "loadedImages": 7,
+        "unresolvedImages": [],
+        "actions": 0,
+        "finite": true,
+        "empty": false,
+        "min": [
+          -70.604736328125,
+          -70.2291259765625,
+          1.684812307357788
+        ],
+        "max": [
+          70.78045654296875,
+          70.76388549804688,
+          57.098876953125
+        ]
+      },
+      "gltf": {
+        "objects": 30,
+        "meshObjects": 28,
+        "armatures": 1,
+        "vertices": 1669,
+        "triangles": 1321,
+        "materials": 28,
+        "images": 7,
+        "loadedImages": 7,
+        "unresolvedImages": [],
+        "actions": 1,
+        "finite": true,
+        "empty": false,
+        "min": [
+          -141.75936889648438,
+          -141.00807189941406,
+          0.109375
+        ],
+        "max": [
+          134.17247009277344,
+          134.17247009277344,
+          112.927001953125
+        ]
+      },
+      "glb": {
+        "objects": 30,
+        "meshObjects": 28,
+        "armatures": 1,
+        "vertices": 1669,
+        "triangles": 1321,
+        "materials": 28,
+        "images": 7,
+        "loadedImages": 7,
+        "unresolvedImages": [],
+        "actions": 1,
+        "finite": true,
+        "empty": false,
+        "min": [
+          -141.75936889648438,
+          -141.00807189941406,
+          0.109375
+        ],
+        "max": [
+          134.17247009277344,
+          134.17247009277344,
+          112.927001953125
+        ]
+      },
+      "ok": true
+    },
+    {
+      "name": "s106",
+      "checks": [
+        {
+          "name": "OBJ manifest records source hash, geometry and material states",
+          "ok": true,
+          "detail": "triangles=236 materials=2 textured=2 flat=0"
+        },
+        {
+          "name": "OBJ PNG textures exist and match manifest hashes",
+          "ok": true,
+          "detail": "files=2 textured_materials=2"
+        },
+        {
+          "name": "OBJ/MTL link every usemtl to a declared material and every map file exists",
+          "ok": true,
+          "detail": "usemtl=2 newmtl=2 maps=2"
+        },
+        {
+          "name": "Blender imports the OBJ with all model materials",
+          "ok": true,
+          "detail": "mesh_objects=2 materials=['s106_00', 's106_01'] expected=['s106_00', 's106_01']"
+        },
+        {
+          "name": "Blender OBJ geometry matches the manifest triangle count and has finite bounds",
+          "ok": true,
+          "detail": "triangles=236 vertices=356 bounds=[-11.4140625, -41.203121185302734, -139.4765625]..[11.4140625, 41.179691314697266, 122.453125]"
+        },
+        {
+          "name": "Blender loads every OBJ texture and binds textured materials to images",
+          "ok": true,
+          "detail": "textured_materials=2 textured_bound=True images=2 loaded=2 unresolved=[] untextured_without_image=True"
+        },
+        {
+          "name": "glTF 2.0 JSON references external images/BIN and keeps every material",
+          "ok": true,
+          "detail": "nodes=3 meshes=2 materials=2 images=2"
+        },
+        {
+          "name": "Blender imports glTF with expected geometry, skin and bounds",
+          "ok": true,
+          "detail": "triangles=236 vertices=356 mesh_objects=2 armatures=1 actions=0"
+        },
+        {
+          "name": "Blender resolves every glTF image and preserves textured/untextured materials",
+          "ok": true,
+          "detail": "images=2 loaded=2 unresolved=[] materials=2 textured_bound=True untextured_without_image=True"
+        },
+        {
+          "name": "GLB manifest records the file hash and embedded images",
+          "ok": true,
+          "detail": "glb=33724 bytes images=2"
+        },
+        {
+          "name": "Blender imports the isolated GLB with expected geometry, skin and finite bounds",
+          "ok": true,
+          "detail": "triangles=236 vertices=356 mesh_objects=2 armatures=1 actions=0"
+        },
+        {
+          "name": "Blender resolves every embedded GLB image and preserves textured/untextured materials",
+          "ok": true,
+          "detail": "images=2 loaded=2 unresolved=[] materials=2 textured_bound=True untextured_without_image=True"
+        },
+        {
+          "name": "The isolated GLB imports to the same geometry and bounds as the glTF bundle",
+          "ok": true,
+          "detail": "gltf triangles=236 vertices=356 bounds=[-11.4140625, -41.203125, -139.4765625]..[11.4140625, 41.1796875, 122.453125] | glb triangles=236 vertices=356 bounds=[-11.4140625, -41.203125, -139.4765625]..[11.4140625, 41.1796875, 122.453125]"
+        }
+      ],
+      "obj": {
+        "objects": 2,
+        "meshObjects": 2,
+        "armatures": 0,
+        "vertices": 356,
+        "triangles": 236,
+        "materials": 2,
+        "images": 2,
+        "loadedImages": 2,
+        "unresolvedImages": [],
+        "actions": 0,
+        "finite": true,
+        "empty": false,
+        "min": [
+          -11.4140625,
+          -41.203121185302734,
+          -139.4765625
+        ],
+        "max": [
+          11.4140625,
+          41.179691314697266,
+          122.453125
+        ]
+      },
+      "gltf": {
+        "objects": 4,
+        "meshObjects": 2,
+        "armatures": 1,
+        "vertices": 356,
+        "triangles": 236,
+        "materials": 2,
+        "images": 2,
+        "loadedImages": 2,
+        "unresolvedImages": [],
+        "actions": 0,
+        "finite": true,
+        "empty": false,
+        "min": [
+          -11.4140625,
+          -41.203125,
+          -139.4765625
+        ],
+        "max": [
+          11.4140625,
+          41.1796875,
+          122.453125
+        ]
+      },
+      "glb": {
+        "objects": 4,
+        "meshObjects": 2,
+        "armatures": 1,
+        "vertices": 356,
+        "triangles": 236,
+        "materials": 2,
+        "images": 2,
+        "loadedImages": 2,
+        "unresolvedImages": [],
+        "actions": 0,
+        "finite": true,
+        "empty": false,
+        "min": [
+          -11.4140625,
+          -41.203125,
+          -139.4765625
+        ],
+        "max": [
+          11.4140625,
+          41.1796875,
+          122.453125
+        ]
+      },
+      "ok": true
+    },
+    {
+      "name": "eb0000",
+      "checks": [
+        {
+          "name": "OBJ manifest records source hash, geometry and material states",
+          "ok": true,
+          "detail": "triangles=24 materials=3 textured=3 flat=0"
+        },
+        {
+          "name": "OBJ PNG textures exist and match manifest hashes",
+          "ok": true,
+          "detail": "files=2 textured_materials=3"
+        },
+        {
+          "name": "OBJ/MTL link every usemtl to a declared material and every map file exists",
+          "ok": true,
+          "detail": "usemtl=3 newmtl=3 maps=6"
+        },
+        {
+          "name": "Blender imports the OBJ with all model materials",
+          "ok": true,
+          "detail": "mesh_objects=3 materials=['Material3162', 'Material3166', 'Material3167'] expected=['Material3162', 'Material3166', 'Material3167']"
+        },
+        {
+          "name": "Blender OBJ geometry matches the manifest triangle count and has finite bounds",
+          "ok": true,
+          "detail": "triangles=24 vertices=48 bounds=[-16.773305892944336, -1.7649003267288208, -15.489587783813477]..[14.889657020568848, -1.5358448028564453, 14.271717071533203]"
+        },
+        {
+          "name": "Blender loads every OBJ texture and binds textured materials to images",
+          "ok": true,
+          "detail": "textured_materials=3 textured_bound=True images=2 loaded=2 unresolved=[] untextured_without_image=True"
+        },
+        {
+          "name": "glTF 2.0 JSON references external images/BIN and keeps every material",
+          "ok": true,
+          "detail": "nodes=7 meshes=3 materials=3 images=2"
+        },
+        {
+          "name": "Blender imports glTF with expected geometry, skin and bounds",
+          "ok": true,
+          "detail": "triangles=24 vertices=48 mesh_objects=3 armatures=1 actions=1"
+        },
+        {
+          "name": "Blender resolves every glTF image and preserves textured/untextured materials",
+          "ok": true,
+          "detail": "images=2 loaded=2 unresolved=[] materials=3 textured_bound=True untextured_without_image=True"
+        },
+        {
+          "name": "Blender imports the glTF animation track",
+          "ok": true,
+          "detail": "actions=1 expected_animations=1"
+        },
+        {
+          "name": "GLB manifest records the file hash and embedded images",
+          "ok": true,
+          "detail": "glb=12736 bytes images=2"
+        },
+        {
+          "name": "Blender imports the isolated GLB with expected geometry, skin and finite bounds",
+          "ok": true,
+          "detail": "triangles=24 vertices=48 mesh_objects=3 armatures=1 actions=1"
+        },
+        {
+          "name": "Blender resolves every embedded GLB image and preserves textured/untextured materials",
+          "ok": true,
+          "detail": "images=2 loaded=2 unresolved=[] materials=3 textured_bound=True untextured_without_image=True"
+        },
+        {
+          "name": "Blender imports the GLB animation track",
+          "ok": true,
+          "detail": "actions=1 expected_animations=1"
+        },
+        {
+          "name": "The isolated GLB imports to the same geometry and bounds as the glTF bundle",
+          "ok": true,
+          "detail": "gltf triangles=24 vertices=48 bounds=[-14.552734375, -1.53125, -13.438963890075684]..[12.91845703125, -1.33251953125, 12.38232421875] | glb triangles=24 vertices=48 bounds=[-14.552734375, -1.53125, -13.438963890075684]..[12.91845703125, -1.33251953125, 12.38232421875]"
+        }
+      ],
+      "obj": {
+        "objects": 3,
+        "meshObjects": 3,
+        "armatures": 0,
+        "vertices": 48,
+        "triangles": 24,
+        "materials": 3,
+        "images": 2,
+        "loadedImages": 2,
+        "unresolvedImages": [],
+        "actions": 0,
+        "finite": true,
+        "empty": false,
+        "min": [
+          -16.773305892944336,
+          -1.7649003267288208,
+          -15.489587783813477
+        ],
+        "max": [
+          14.889657020568848,
+          -1.5358448028564453,
+          14.271717071533203
+        ]
+      },
+      "gltf": {
+        "objects": 5,
+        "meshObjects": 3,
+        "armatures": 1,
+        "vertices": 48,
+        "triangles": 24,
+        "materials": 3,
+        "images": 2,
+        "loadedImages": 2,
+        "unresolvedImages": [],
+        "actions": 1,
+        "finite": true,
+        "empty": false,
+        "min": [
+          -14.552734375,
+          -1.53125,
+          -13.438963890075684
+        ],
+        "max": [
+          12.91845703125,
+          -1.33251953125,
+          12.38232421875
+        ]
+      },
+      "glb": {
+        "objects": 5,
+        "meshObjects": 3,
+        "armatures": 1,
+        "vertices": 48,
+        "triangles": 24,
+        "materials": 3,
+        "images": 2,
+        "loadedImages": 2,
+        "unresolvedImages": [],
+        "actions": 1,
+        "finite": true,
+        "empty": false,
+        "min": [
+          -14.552734375,
+          -1.53125,
+          -13.438963890075684
+        ],
+        "max": [
+          12.91845703125,
+          -1.33251953125,
+          12.38232421875
+        ]
+      },
+      "ok": true
+    },
+    {
+      "name": "B01M1601",
+      "checks": [
+        {
+          "name": "OBJ manifest records source hash, geometry and material states",
+          "ok": true,
+          "detail": "triangles=16 materials=1 textured=0 flat=0"
+        },
+        {
+          "name": "OBJ PNG textures exist and match manifest hashes",
+          "ok": true,
+          "detail": "files=0 textured_materials=0"
+        },
+        {
+          "name": "OBJ/MTL link every usemtl to a declared material and every map file exists",
+          "ok": true,
+          "detail": "usemtl=1 newmtl=1 maps=0"
+        },
+        {
+          "name": "Blender imports the OBJ with all model materials",
+          "ok": true,
+          "detail": "mesh_objects=1 materials=['Mat_f01sta01_'] expected=['Mat_f01sta01_']"
+        },
+        {
+          "name": "Blender OBJ geometry matches the manifest triangle count and has finite bounds",
+          "ok": true,
+          "detail": "triangles=16 vertices=32 bounds=[-103.63671875, -103.63671875, 0.9999921917915344]..[103.63671875, 103.63671875, 27.00000762939453]"
+        },
+        {
+          "name": "Blender loads every OBJ texture and binds textured materials to images",
+          "ok": true,
+          "detail": "textured_materials=0 textured_bound=True images=0 loaded=0 unresolved=[] untextured_without_image=True"
+        },
+        {
+          "name": "glTF 2.0 JSON references external images/BIN and keeps every material",
+          "ok": true,
+          "detail": "nodes=2 meshes=1 materials=1 images=0"
+        },
+        {
+          "name": "Blender imports glTF with expected geometry, skin and bounds",
+          "ok": true,
+          "detail": "triangles=16 vertices=32 mesh_objects=1 armatures=1 actions=0"
+        },
+        {
+          "name": "Blender resolves every glTF image and preserves textured/untextured materials",
+          "ok": true,
+          "detail": "images=0 loaded=0 unresolved=[] materials=1 textured_bound=True untextured_without_image=True"
+        },
+        {
+          "name": "GLB manifest records the file hash and embedded images",
+          "ok": true,
+          "detail": "glb=3712 bytes images=0"
+        },
+        {
+          "name": "Blender imports the isolated GLB with expected geometry, skin and finite bounds",
+          "ok": true,
+          "detail": "triangles=16 vertices=32 mesh_objects=1 armatures=1 actions=0"
+        },
+        {
+          "name": "Blender resolves every embedded GLB image and preserves textured/untextured materials",
+          "ok": true,
+          "detail": "images=0 loaded=0 unresolved=[] materials=1 textured_bound=True untextured_without_image=True"
+        },
+        {
+          "name": "The isolated GLB imports to the same geometry and bounds as the glTF bundle",
+          "ok": true,
+          "detail": "gltf triangles=16 vertices=32 bounds=[-103.63671875, -103.63671875, 1.0]..[103.63671875, 103.63671875, 27.0] | glb triangles=16 vertices=32 bounds=[-103.63671875, -103.63671875, 1.0]..[103.63671875, 103.63671875, 27.0]"
+        }
+      ],
+      "obj": {
+        "objects": 1,
+        "meshObjects": 1,
+        "armatures": 0,
+        "vertices": 32,
+        "triangles": 16,
+        "materials": 1,
+        "images": 0,
+        "loadedImages": 0,
+        "unresolvedImages": [],
+        "actions": 0,
+        "finite": true,
+        "empty": false,
+        "min": [
+          -103.63671875,
+          -103.63671875,
+          0.9999921917915344
+        ],
+        "max": [
+          103.63671875,
+          103.63671875,
+          27.00000762939453
+        ]
+      },
+      "gltf": {
+        "objects": 3,
+        "meshObjects": 1,
+        "armatures": 1,
+        "vertices": 32,
+        "triangles": 16,
+        "materials": 1,
+        "images": 0,
+        "loadedImages": 0,
+        "unresolvedImages": [],
+        "actions": 0,
+        "finite": true,
+        "empty": false,
+        "min": [
+          -103.63671875,
+          -103.63671875,
+          1.0
+        ],
+        "max": [
+          103.63671875,
+          103.63671875,
+          27.0
+        ]
+      },
+      "glb": {
+        "objects": 3,
+        "meshObjects": 1,
+        "armatures": 1,
+        "vertices": 32,
+        "triangles": 16,
+        "materials": 1,
+        "images": 0,
+        "loadedImages": 0,
+        "unresolvedImages": [],
+        "actions": 0,
+        "finite": true,
+        "empty": false,
+        "min": [
+          -103.63671875,
+          -103.63671875,
+          1.0
+        ],
+        "max": [
+          103.63671875,
+          103.63671875,
+          27.0
+        ]
+      },
+      "ok": true
+    },
+    {
+      "name": "S04M0003",
+      "checks": [
+        {
+          "name": "OBJ manifest records source hash, geometry and material states",
+          "ok": true,
+          "detail": "triangles=104 materials=3 textured=1 flat=0"
+        },
+        {
+          "name": "OBJ PNG textures exist and match manifest hashes",
+          "ok": true,
+          "detail": "files=1 textured_materials=1"
+        },
+        {
+          "name": "OBJ/MTL link every usemtl to a declared material and every map file exists",
+          "ok": true,
+          "detail": "usemtl=3 newmtl=3 maps=2"
+        },
+        {
+          "name": "Blender imports the OBJ with all model materials",
+          "ok": true,
+          "detail": "mesh_objects=3 materials=['Mat_s04m00lef01-', 'Mat_s04m00lef02-', 'Mat_s04m00tre02-'] expected=['Mat_s04m00lef01-', 'Mat_s04m00lef02-', 'Mat_s04m00tre02-']"
+        },
+        {
+          "name": "Blender OBJ geometry matches the manifest triangle count and has finite bounds",
+          "ok": true,
+          "detail": "triangles=104 vertices=208 bounds=[-9.283203125, 5.663574695587158, 5.999999523162842]..[-2.2451171875, 10.959473609924316, 12.533202171325684]"
+        },
+        {
+          "name": "Blender loads every OBJ texture and binds textured materials to images",
+          "ok": true,
+          "detail": "textured_materials=1 textured_bound=True images=1 loaded=1 unresolved=[] untextured_without_image=True"
+        },
+        {
+          "name": "glTF 2.0 JSON references external images/BIN and keeps every material",
+          "ok": true,
+          "detail": "nodes=4 meshes=3 materials=3 images=1"
+        },
+        {
+          "name": "Blender imports glTF with expected geometry, skin and bounds",
+          "ok": true,
+          "detail": "triangles=104 vertices=208 mesh_objects=3 armatures=1 actions=0"
+        },
+        {
+          "name": "Blender resolves every glTF image and preserves textured/untextured materials",
+          "ok": true,
+          "detail": "images=1 loaded=1 unresolved=[] materials=3 textured_bound=True untextured_without_image=True"
+        },
+        {
+          "name": "GLB manifest records the file hash and embedded images",
+          "ok": true,
+          "detail": "glb=21052 bytes images=1"
+        },
+        {
+          "name": "Blender imports the isolated GLB with expected geometry, skin and finite bounds",
+          "ok": true,
+          "detail": "triangles=104 vertices=208 mesh_objects=3 armatures=1 actions=0"
+        },
+        {
+          "name": "Blender resolves every embedded GLB image and preserves textured/untextured materials",
+          "ok": true,
+          "detail": "images=1 loaded=1 unresolved=[] materials=3 textured_bound=True untextured_without_image=True"
+        },
+        {
+          "name": "The isolated GLB imports to the same geometry and bounds as the glTF bundle",
+          "ok": true,
+          "detail": "gltf triangles=104 vertices=208 bounds=[-9.283203125, 5.66357421875, 6.0]..[-2.2451171875, 10.95947265625, 12.533203125] | glb triangles=104 vertices=208 bounds=[-9.283203125, 5.66357421875, 6.0]..[-2.2451171875, 10.95947265625, 12.533203125]"
+        }
+      ],
+      "obj": {
+        "objects": 3,
+        "meshObjects": 3,
+        "armatures": 0,
+        "vertices": 208,
+        "triangles": 104,
+        "materials": 3,
+        "images": 1,
+        "loadedImages": 1,
+        "unresolvedImages": [],
+        "actions": 0,
+        "finite": true,
+        "empty": false,
+        "min": [
+          -9.283203125,
+          5.663574695587158,
+          5.999999523162842
+        ],
+        "max": [
+          -2.2451171875,
+          10.959473609924316,
+          12.533202171325684
+        ]
+      },
+      "gltf": {
+        "objects": 5,
+        "meshObjects": 3,
+        "armatures": 1,
+        "vertices": 208,
+        "triangles": 104,
+        "materials": 3,
+        "images": 1,
+        "loadedImages": 1,
+        "unresolvedImages": [],
+        "actions": 0,
+        "finite": true,
+        "empty": false,
+        "min": [
+          -9.283203125,
+          5.66357421875,
+          6.0
+        ],
+        "max": [
+          -2.2451171875,
+          10.95947265625,
+          12.533203125
+        ]
+      },
+      "glb": {
+        "objects": 5,
+        "meshObjects": 3,
+        "armatures": 1,
+        "vertices": 208,
+        "triangles": 104,
+        "materials": 3,
+        "images": 1,
+        "loadedImages": 1,
+        "unresolvedImages": [],
+        "actions": 0,
+        "finite": true,
+        "empty": false,
+        "min": [
+          -9.283203125,
+          5.66357421875,
+          6.0
+        ],
+        "max": [
+          -2.2451171875,
+          10.95947265625,
+          12.533203125
+        ]
+      },
+      "ok": true
+    }
+  ],
+  "ok": true
+}

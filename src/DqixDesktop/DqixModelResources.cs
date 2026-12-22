@@ -7437,7 +7437,9 @@ public static class DqixNsbmdExport
         }
     }
 
-    public static void WritePng(string path, byte[] rgba, int width, int height)
+    // Encodes one RGBA image to PNG bytes. The external-file glTF/OBJ bundles and the embedded GLB
+    // images all use this one encoder, so the same texels produce the same PNG payload.
+    public static byte[] PngBytes(byte[] rgba, int width, int height)
     {
         Need(rgba != null && width > 0 && height > 0 && rgba.Length == width * height * 4, "Texture image " + width + "x" + height + " does not match its " + (rgba == null ? 0 : rgba.Length) + " RGBA bytes.");
         using (Bitmap bitmap = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
@@ -7449,8 +7451,17 @@ public static class DqixNsbmdExport
                     Color colour = Color.FromArgb(rgba[at + 3], rgba[at], rgba[at + 1], rgba[at + 2]);
                     bitmap.SetPixel(x, y, colour);
                 }
-            bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+            using (System.IO.MemoryStream stream = new System.IO.MemoryStream())
+            {
+                bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
+                return stream.ToArray();
+            }
         }
+    }
+
+    public static void WritePng(string path, byte[] rgba, int width, int height)
+    {
+        File.WriteAllBytes(path, PngBytes(rgba, width, height));
     }
 
     // The OBJ format has no skeleton, so the node list is written beside it: name, parent index and
@@ -9716,12 +9727,12 @@ public static class DqixGltfExport
 
     public sealed class Result
     {
-        public string GltfPath, BinPath, Summary, ManifestPath;
+        public string GltfPath, BinPath, GlbPath, Summary, ManifestPath;
         public int Nodes, Meshes, Skins, Joints, Shapes, Vertices, Triangles, AnimationChannels, SkippedChannels, Animations, Frames, SubstitutedIbms;
         public int Images, Materials, TexturedMeshes, UntexturedMeshes;
         public int ValidatedImages, ValidatedMaterials, ValidatedTextures;
         public bool Meshless;
-        public long GltfBytes, BinBytes;
+        public long GltfBytes, BinBytes, GlbBytes;
         public readonly List<MaterialOutcome> MaterialOutcomes = new List<MaterialOutcome>();
         public readonly List<string> Warnings = new List<string>();
         public string MaterialClipPath;
@@ -9751,36 +9762,56 @@ public static class DqixGltfExport
     public static string Summary(Result result)
     {
         if (result == null) return "no glTF export";
-        return "glTF 2.0: " + result.Nodes + " node(s), " + result.Meshes + " mesh(es), " + result.Skins + " skin(s), "
+        return (String.IsNullOrEmpty(result.GlbPath) ? "glTF 2.0: " : "GLB 2.0: ") + result.Nodes + " node(s), " + result.Meshes + " mesh(es), " + result.Skins + " skin(s), "
             + result.Joints + " joint(s), " + result.Vertices + " vertex(es), " + result.Triangles + " triangle(s), "
             + result.Animations + " animation(s) with " + result.AnimationChannels + " channel(s)"
             + (result.SkippedChannels > 0 ? " (" + result.SkippedChannels + " channel(s) skipped as undecodable or off-skeleton)" : String.Empty)
             + (result.SubstitutedIbms > 0 ? " (" + result.SubstitutedIbms + " singular rest matrix took the identity)" : String.Empty)
             + ", " + result.Images + " image(s) and " + result.Materials + " material(s), "
-            + result.TexturedMeshes + " of " + result.Meshes + " mesh(es) textured"
-            + ", " + result.GltfBytes + " byte(s) of JSON and " + result.BinBytes + " byte(s) of binary."
+            + result.TexturedMeshes + " of " + result.Meshes + " mesh(es) textured, " + result.UntexturedMeshes + " untextured"
+            + (String.IsNullOrEmpty(result.GlbPath)
+                ? ", " + result.GltfBytes + " byte(s) of JSON and " + result.BinBytes + " byte(s) of binary."
+                : ", " + result.GlbBytes + " byte(s) of GLB.")
             + (result.Meshless ? " The model holds no mesh; the file exports its node tree only." : String.Empty);
     }
 
     public static Result Export(string modelPath, string clipPath, string destinationDirectory)
     {
-        return Export(modelPath, clipPath, destinationDirectory, null, System.Threading.CancellationToken.None);
+        return ExportCore(modelPath, clipPath, destinationDirectory, null, null, System.Threading.CancellationToken.None, false);
     }
 
     // GUI export path: the caller supplies the exact production bindings the preview resolved for its
     // admitted context, so the exported textures and native UV transforms are the preview's own.
     public static Result Export(string modelPath, string clipPath, string destinationDirectory, IList<DqixModelExportTexture> suppliedBindings)
     {
-        return ExportCore(modelPath, clipPath, destinationDirectory, suppliedBindings, null, System.Threading.CancellationToken.None);
+        return ExportCore(modelPath, clipPath, destinationDirectory, suppliedBindings, null, System.Threading.CancellationToken.None, false);
     }
 
     public static Result Export(string modelPath, string clipPath, string destinationDirectory, Action<string> progress, System.Threading.CancellationToken token)
     {
-        return ExportCore(modelPath, clipPath, destinationDirectory, null, progress, token);
+        return ExportCore(modelPath, clipPath, destinationDirectory, null, progress, token, false);
+    }
+
+    // Self-contained binary glTF 2.0: one .glb file holds the JSON document, the binary buffer and
+    // every PNG image, plus a small manifest beside it. Material assignments, UVs, node hierarchy,
+    // skin, weights and animations are the same build as the external-file glTF export.
+    public static Result ExportGlb(string modelPath, string clipPath, string destinationDirectory)
+    {
+        return ExportCore(modelPath, clipPath, destinationDirectory, null, null, System.Threading.CancellationToken.None, true);
+    }
+
+    public static Result ExportGlb(string modelPath, string clipPath, string destinationDirectory, IList<DqixModelExportTexture> suppliedBindings)
+    {
+        return ExportCore(modelPath, clipPath, destinationDirectory, suppliedBindings, null, System.Threading.CancellationToken.None, true);
+    }
+
+    public static Result ExportGlb(string modelPath, string clipPath, string destinationDirectory, Action<string> progress, System.Threading.CancellationToken token)
+    {
+        return ExportCore(modelPath, clipPath, destinationDirectory, null, progress, token, true);
     }
 
     static Result ExportCore(string modelPath, string clipPath, string destinationDirectory,
-        IList<DqixModelExportTexture> suppliedBindings, Action<string> progress, System.Threading.CancellationToken token)
+        IList<DqixModelExportTexture> suppliedBindings, Action<string> progress, System.Threading.CancellationToken token, bool glb)
     {
         DqixNsbtxLibrary.Progress = progress;
         DqixNsbtxLibrary.Token = token;
@@ -9830,7 +9861,7 @@ public static class DqixGltfExport
             List<string> errors = builder.Validate();
             if (errors.Count > 0) throw new InvalidDataException("glTF validation failed: " + String.Join("; ", errors.ToArray()));
             Directory.CreateDirectory(full);
-            if (builder.Images.Count > 0)
+            if (!glb && builder.Images.Count > 0)
             {
                 string imageDirectory = Path.Combine(full, "images");
                 Directory.CreateDirectory(imageDirectory);
@@ -9849,6 +9880,16 @@ public static class DqixGltfExport
                     Need(new FileInfo(imagePath).Length > 8, "glTF image " + image.Uri + " is empty.");
                 }
             }
+            if (glb && builder.Images.Count > 0)
+            {
+                foreach (ImageFile image in builder.Images)
+                {
+                    byte[] png = DqixNsbmdExport.PngBytes(image.Rgba, image.Width, image.Height);
+                    Need(png.Length > 8 && png[0] == 0x89 && png[1] == 0x50 && png[2] == 0x4E && png[3] == 0x47
+                        && png[4] == 0x0D && png[5] == 0x0A && png[6] == 0x1A && png[7] == 0x0A,
+                        "GLB image " + image.Name + " has no PNG signature.");
+                }
+            }
             result.Images = builder.Images.Count;
             result.Materials = builder.MaterialCount;
             result.TexturedMeshes = builder.TexturedMeshes;
@@ -9857,18 +9898,35 @@ public static class DqixGltfExport
             if (compatibilityFallback)
                 result.Warnings.Add("Production material-binding evidence was unavailable (" + compatibilityReason + "); the existing ReadWithTextures rule supplied the bindings.");
             string stem = SafeStem(Path.GetFileNameWithoutExtension(modelPath));
-            string gltfPath = Path.Combine(full, stem + ".gltf");
-            string binPath = Path.Combine(full, stem + ".bin");
-            byte[] binary = builder.Buffer();
-            File.WriteAllBytes(binPath, binary);
-            string json = builder.Json(Path.GetFileName(binPath), binary.Length);
-            File.WriteAllText(gltfPath, json, new UTF8Encoding(false));
-            result.GltfPath = gltfPath; result.BinPath = binPath;
-            result.GltfBytes = new FileInfo(gltfPath).Length; result.BinBytes = binary.Length;
-            result.ValidatedImages = builder.Images.Count;
-            result.ValidatedMaterials = builder.MaterialCount;
-            result.ValidatedTextures = builder.TextureCount;
-            result.ManifestPath = WriteManifest(full, stem, modelPath, native, gltfPath, binPath, builder.Images, result.MaterialOutcomes, result.Warnings);
+            if (!glb)
+            {
+                string gltfPath = Path.Combine(full, stem + ".gltf");
+                string binPath = Path.Combine(full, stem + ".bin");
+                byte[] binary = builder.Buffer();
+                File.WriteAllBytes(binPath, binary);
+                string json = builder.Json(Path.GetFileName(binPath), binary.Length);
+                File.WriteAllText(gltfPath, json, new UTF8Encoding(false));
+                result.GltfPath = gltfPath; result.BinPath = binPath;
+                result.GltfBytes = new FileInfo(gltfPath).Length; result.BinBytes = binary.Length;
+                result.ValidatedImages = builder.Images.Count;
+                result.ValidatedMaterials = builder.MaterialCount;
+                result.ValidatedTextures = builder.TextureCount;
+                result.ManifestPath = WriteManifest(full, stem, modelPath, native, gltfPath, binPath, builder.Images, result.MaterialOutcomes, result.Warnings);
+            }
+            else
+            {
+                string glbPath = Path.Combine(full, stem + ".glb");
+                byte[] glbBytes = builder.Glb();
+                Need(glbBytes.Length >= 20 && glbBytes[0] == (byte)'g' && glbBytes[1] == (byte)'l' && glbBytes[2] == (byte)'T' && glbBytes[3] == (byte)'F',
+                    "GLB output has no glTF header.");
+                File.WriteAllBytes(glbPath, glbBytes);
+                result.GlbPath = glbPath;
+                result.GlbBytes = glbBytes.Length;
+                result.ValidatedImages = builder.Images.Count;
+                result.ValidatedMaterials = builder.MaterialCount;
+                result.ValidatedTextures = builder.TextureCount;
+                result.ManifestPath = WriteGlbManifest(full, stem, modelPath, native, glbPath, builder.Images, result.MaterialOutcomes, result.Warnings);
+            }
             result.Summary = Summary(result);
 
             DqixMaterialAnimation.Clip materialAnimation = DqixMaterialAnimation.Scan(modelPath, model);
@@ -10001,6 +10059,46 @@ public static class DqixGltfExport
         return path;
     }
 
+    static string WriteGlbManifest(string full, string stem, string modelPath, byte[] native,
+        string glbPath, IList<ImageFile> images, IList<MaterialOutcome> outcomes, IList<string> warnings)
+    {
+        string path = Path.Combine(full, stem + ".bundle.json");
+        StringBuilder json = new StringBuilder();
+        json.Append("{\n  \"format\": \"dqix-glb-bundle/1\",\n");
+        json.Append("  \"source\": \"").Append(Escape(Path.GetFileName(modelPath))).Append("\",\n");
+        json.Append("  \"sourceSha256\": \"").Append(Sha256(native)).Append("\",\n");
+        json.Append("  \"glb\": \"").Append(Escape(Path.GetFileName(glbPath))).Append("\",\n");
+        json.Append("  \"glbSha256\": \"").Append(Sha256File(glbPath)).Append("\",\n");
+        json.Append("  \"images\": [\n");
+        for (int i = 0; i < images.Count; i++)
+        {
+            if (i > 0) json.Append(",\n");
+            ImageFile image = images[i];
+            byte[] png = DqixNsbmdExport.PngBytes(image.Rgba, image.Width, image.Height);
+            json.Append("    {\"name\": \"").Append(Escape(image.Name))
+                .Append("\", \"embedded\": true, \"width\": ").Append(image.Width).Append(", \"height\": ").Append(image.Height)
+                .Append(", \"sha256\": \"").Append(Sha256(png)).Append("\", \"bytes\": ").Append(png.Length).Append("}");
+        }
+        json.Append("\n  ],\n  \"materials\": [\n");
+        for (int i = 0; i < outcomes.Count; i++)
+        {
+            if (i > 0) json.Append(",\n");
+            MaterialOutcome o = outcomes[i];
+            json.Append("    {\"index\": ").Append(o.MaterialIndex)
+                .Append(", \"name\": \"").Append(Escape(o.Material ?? "")).Append("\"")
+                .Append(", \"textureName\": \"").Append(Escape(o.TextureName ?? "")).Append("\"")
+                .Append(", \"status\": \"").Append(o.Textured ? "textured" : "untextured").Append("\"")
+                .Append(", \"reason\": \"").Append(Escape(o.Reason ?? "")).Append("\"")
+                .Append(", \"provenance\": \"").Append(Escape(o.Provenance ?? "")).Append("\"")
+                .Append(", \"width\": ").Append(o.Width).Append(", \"height\": ").Append(o.Height).Append("}");
+        }
+        json.Append("\n  ],\n  \"warnings\": [");
+        for (int i = 0; i < warnings.Count; i++) { if (i > 0) json.Append(", "); json.Append("\"").Append(Escape(warnings[i])).Append("\""); }
+        json.Append("]\n}\n");
+        File.WriteAllText(path, json.ToString(), new UTF8Encoding(false));
+        return path;
+    }
+
     static string Sha256(byte[] bytes)
     {
         using (var sha = SHA256.Create())
@@ -10070,6 +10168,7 @@ public static class DqixGltfExport
         readonly List<int> materialTextureIndices = new List<int>();
         readonly List<MaterialOutcome> outcomes = new List<MaterialOutcome>();
         readonly Dictionary<int, int> materialCache = new Dictionary<int, int>();
+        readonly HashSet<int> materialHasTexture = new HashSet<int>();
         readonly Dictionary<string, int> imageCache = new Dictionary<string, int>(StringComparer.Ordinal);
         readonly HashSet<string> usedImageStems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<int, MaterialTexture> textures = new Dictionary<int, MaterialTexture>();
@@ -10279,7 +10378,11 @@ public static class DqixGltfExport
                 if (shape.Positions.Count == 0 || shape.Triangles.Count < 3) continue;
                 DqixSkinExpression baseExpression = SkinExpressionFor(s);
                 Dictionary<int, double> weights = WeightsForExpression(baseExpression);
-                if (weights.Count == 0) throw new InvalidDataException("Shape " + s + " has no usable skin blend, so JOINTS_0 cannot be written.");
+                // A model without an SBC skin (or with an empty blend expression) is rigid: bind its
+                // vertices to the root joint, which is what the preview renders, instead of refusing
+                // the whole export. A model with no nodes at all still cannot produce a valid skin.
+                if (weights.Count == 0 && model.Nodes.Count > 0) weights[0] = 1.0;
+                if (weights.Count == 0) throw new InvalidDataException("Shape " + s + " has no usable skin blend or root node, so JOINTS_0 cannot be written.");
                 meshes.Add(MeshJson(shape, baseExpression, weights, s));
                 meshByShape[s] = meshes.Count - 1;
                 vertices += shape.Positions.Count;
@@ -10337,7 +10440,7 @@ public static class DqixGltfExport
             for (int i = 0; i < textureSources.Count; i++)
                 if (textureSources[i] < 0 || textureSources[i] >= Images.Count) errors.Add("texture " + i + " references a missing image");
             for (int i = 0; i < materialTextureIndices.Count; i++)
-                if (materialTextureIndices[i] < 0 || materialTextureIndices[i] >= TextureCount) errors.Add("material " + i + " references a missing texture");
+                if (materialTextureIndices[i] >= TextureCount) errors.Add("material " + i + " references a missing texture");
             return errors;
         }
 
@@ -10516,8 +10619,9 @@ public static class DqixGltfExport
             string attributes = "\"POSITION\":" + positionAccessor;
             if (normalBlob != null)
                 attributes += ",\"NORMAL\":" + AddAccessor("VEC3", count, 5126, true, "", normalBlob, "normals");
-            int material = MaterialFor(shape);
-            if (material >= 0)
+            bool textured;
+            int material = MaterialFor(shape, out textured);
+            if (textured)
             {
                 MaterialTexture prepared = textures[shape.MaterialIndex];
                 List<float[]> uvValues = prepared.UVs[shape.Index];
@@ -10543,7 +10647,7 @@ public static class DqixGltfExport
                 Array.Copy(BitConverter.GetBytes((uint)index), 0, indexBlob, i * 4, 4);
             }
             int indexAccessor = AddAccessor("SCALAR", target, 5125, false, "", indexBlob, "indices");
-            if (material >= 0) TexturedMeshes++; else UntexturedMeshes++;
+            if (textured) TexturedMeshes++; else UntexturedMeshes++;
             StringBuilder json = new StringBuilder();
             json.Append("{\"name\":\"").Append(Escape(String.IsNullOrEmpty(shape.Name) ? "shape" + shapeIndex.ToString(Inv) : shape.Name)).Append('"');
             json.Append(",\"primitives\":[{\"attributes\":{").Append(attributes).Append("},\"indices\":").Append(indexAccessor);
@@ -10566,57 +10670,94 @@ public static class DqixGltfExport
             return -1;
         }
 
-        int MaterialFor(DqixNsbmdShape shape)
+        int MaterialFor(DqixNsbmdShape shape, out bool textured)
         {
+            textured = false;
             int index = shape.MaterialIndex;
             if (index < 0 || index >= model.Materials.Count) return -1;
-            if (shape.Texcoords.Count != shape.Positions.Count) return -1;
-            MaterialTexture prepared;
-            if (!textures.TryGetValue(index, out prepared)) return -1;
-            if (!prepared.UVs.ContainsKey(shape.Index)) return -1;
             int cached;
-            if (materialCache.TryGetValue(index, out cached)) return cached;
+            if (materialCache.TryGetValue(index, out cached)) { textured = materialHasTexture.Contains(index); return cached; }
+            MaterialTexture prepared = null;
+            bool hasTexture = shape.Texcoords.Count == shape.Positions.Count && textures.TryGetValue(index, out prepared) && prepared.UVs.ContainsKey(shape.Index);
             DqixNsbmdMaterial material = model.Materials[index];
-            string textureName = !String.IsNullOrEmpty(material.TextureName) ? material.TextureName : (prepared.Binding != null ? prepared.Binding.TextureName : "");
-            string baseStem = SafeStem(textureName);
-            string cacheKey = baseStem + "|" + prepared.AtlasHash;
-            int image;
-            if (!imageCache.TryGetValue(cacheKey, out image))
+            if (hasTexture)
             {
-                image = Images.Count;
-                string stem = baseStem; int suffix = 2;
-                while (usedImageStems.Contains(stem)) stem = baseStem + "_" + suffix++;
-                usedImageStems.Add(stem);
-                Images.Add(new ImageFile
+                string textureName = !String.IsNullOrEmpty(material.TextureName) ? material.TextureName : (prepared.Binding != null ? prepared.Binding.TextureName : "");
+                string baseStem = SafeStem(textureName);
+                string cacheKey = baseStem + "|" + prepared.AtlasHash;
+                int image;
+                if (!imageCache.TryGetValue(cacheKey, out image))
                 {
-                    Name = stem,
-                    Uri = "images/" + stem + ".png",
-                    Rgba = prepared.Rgba,
-                    Width = prepared.Width,
-                    Height = prepared.Height,
-                    ExternalBank = prepared.Binding != null && !prepared.Binding.NativeTexture ? prepared.Provenance : null
-                });
-                imageCache.Add(cacheKey, image);
-                texturesJson.Add("{\"sampler\":0,\"source\":" + image.ToString(Inv) + "}");
-                textureSources.Add(image);
-                if (!String.IsNullOrEmpty(Images[image].ExternalBank)) ExternalTextures++;
+                    image = Images.Count;
+                    string stem = baseStem; int suffix = 2;
+                    while (usedImageStems.Contains(stem)) stem = baseStem + "_" + suffix++;
+                    usedImageStems.Add(stem);
+                    Images.Add(new ImageFile
+                    {
+                        Name = stem,
+                        Uri = "images/" + stem + ".png",
+                        Rgba = prepared.Rgba,
+                        Width = prepared.Width,
+                        Height = prepared.Height,
+                        ExternalBank = prepared.Binding != null && !prepared.Binding.NativeTexture ? prepared.Provenance : null
+                    });
+                    imageCache.Add(cacheKey, image);
+                    texturesJson.Add("{\"sampler\":0,\"source\":" + image.ToString(Inv) + "}");
+                    textureSources.Add(image);
+                    if (!String.IsNullOrEmpty(Images[image].ExternalBank)) ExternalTextures++;
+                }
+                StringBuilder text = new StringBuilder();
+                text.Append("{\"name\":\"").Append(Escape(String.IsNullOrEmpty(material.Name) ? "material" + index.ToString(Inv) : material.Name)).Append('"');
+                text.Append(",\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":").Append(image.ToString(Inv)).Append("},\"metallicFactor\":0,\"roughnessFactor\":1}");
+                text.Append(",\"doubleSided\":true");
+                if (prepared.Alpha) text.Append(",\"alphaMode\":\"BLEND\"");
+                text.Append(",\"extras\":{\"textureName\":\"").Append(Escape(textureName))
+                    .Append("\",\"provenance\":\"").Append(Escape(prepared.Provenance))
+                    .Append("\",\"textureContentSha256\":\"").Append(Escape(prepared.ContentSha))
+                    .Append("\",\"nativeAlpha\":").Append(prepared.Binding != null ? prepared.Binding.NativeAlpha : 31)
+                    .Append(",\"nativeDoubleSided\":").Append(prepared.Binding != null && prepared.Binding.DoubleSided ? "true" : "false")
+                    .Append("}}");
+                int written = materialsJson.Count;
+                materialsJson.Add(text.ToString());
+                materialTextureIndices.Add(image);
+                materialCache.Add(index, written);
+                materialHasTexture.Add(index);
+                textured = true;
+                return written;
             }
-            StringBuilder text = new StringBuilder();
-            text.Append("{\"name\":\"").Append(Escape(String.IsNullOrEmpty(material.Name) ? "material" + index.ToString(Inv) : material.Name)).Append('"');
-            text.Append(",\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":").Append(image.ToString(Inv)).Append("},\"metallicFactor\":0,\"roughnessFactor\":1}");
-            text.Append(",\"doubleSided\":true");
-            if (prepared.Alpha) text.Append(",\"alphaMode\":\"BLEND\"");
-            text.Append(",\"extras\":{\"textureName\":\"").Append(Escape(textureName))
-                .Append("\",\"provenance\":\"").Append(Escape(prepared.Provenance))
-                .Append("\",\"textureContentSha256\":\"").Append(Escape(prepared.ContentSha))
-                .Append("\",\"nativeAlpha\":").Append(prepared.Binding != null ? prepared.Binding.NativeAlpha : 31)
-                .Append(",\"nativeDoubleSided\":").Append(prepared.Binding != null && prepared.Binding.DoubleSided ? "true" : "false")
+            // Untextured and flat-colour materials keep their name and native diffuse colour instead
+            // of being dropped. No texture is substituted for a refusal.
+            DqixModelExportTexture binding = null;
+            foreach (var candidate in bindings)
+                if (candidate.Model == targetModel && candidate.Material == index) { binding = candidate; break; }
+            MaterialOutcome outcome = index < outcomes.Count ? outcomes[index] : null;
+            double red, green, blue;
+            if (binding != null && binding.FlatColor)
+            {
+                red = binding.FlatR / 255.0; green = binding.FlatG / 255.0; blue = binding.FlatB / 255.0;
+            }
+            else
+            {
+                red = Channel(material.DiffuseAmbient, 0); green = Channel(material.DiffuseAmbient, 5); blue = Channel(material.DiffuseAmbient, 10);
+            }
+            int nativeAlpha = binding != null ? binding.NativeAlpha : (int)((material.PolygonAttr >> 16) & 31);
+            bool nativeDoubleSided = binding != null ? binding.DoubleSided : (material.PolygonAttr & (1u << 6)) != 0;
+            StringBuilder fallback = new StringBuilder();
+            fallback.Append("{\"name\":\"").Append(Escape(String.IsNullOrEmpty(material.Name) ? "material" + index.ToString(Inv) : material.Name)).Append('"');
+            fallback.Append(",\"pbrMetallicRoughness\":{\"baseColorFactor\":[").Append(D(red)).Append(',').Append(D(green)).Append(',').Append(D(blue)).Append(",1],\"metallicFactor\":0,\"roughnessFactor\":1}");
+            fallback.Append(",\"doubleSided\":true");
+            fallback.Append(",\"extras\":{\"textureName\":\"").Append(Escape(material.TextureName ?? ""))
+                .Append("\",\"provenance\":\"").Append(Escape(binding != null ? (binding.Provenance ?? "") : ""))
+                .Append("\",\"textureContentSha256\":\"").Append(Escape(binding != null ? (binding.ContentSHA256 ?? "") : ""))
+                .Append("\",\"status\":\"untextured\",\"reason\":\"").Append(Escape(outcome != null ? (outcome.Reason ?? "") : ""))
+                .Append("\",\"nativeAlpha\":").Append(nativeAlpha)
+                .Append(",\"nativeDoubleSided\":").Append(nativeDoubleSided ? "true" : "false")
                 .Append("}}");
-            int written = materialsJson.Count;
-            materialsJson.Add(text.ToString());
-            materialTextureIndices.Add(image);
-            materialCache.Add(index, written);
-            return written;
+            int fallbackIndex = materialsJson.Count;
+            materialsJson.Add(fallback.ToString());
+            materialTextureIndices.Add(-1);
+            materialCache.Add(index, fallbackIndex);
+            return fallbackIndex;
         }
 
         string AnimationJson(DqixNsbcaAnimation animation, int index)
@@ -10732,6 +10873,58 @@ public static class DqixGltfExport
 
         public string Json(string binName, int binLength)
         {
+            List<string> imageEntries = new List<string>();
+            for (int i = 0; i < Images.Count; i++)
+                imageEntries.Add("{\"name\":\"" + Escape(Images[i].Name) + "\",\"uri\":\"" + Escape(Images[i].Uri) + "\"}");
+            return JsonCore(binName, binLength, bufferViews, imageEntries);
+        }
+
+        // One binary glTF 2.0 file: JSON chunk, BIN chunk. The buffer holds every accessor blob and
+        // then each PNG at a 4-byte aligned offset; images target those buffer views directly.
+        public byte[] Glb()
+        {
+            byte[] baseBuffer = Buffer();
+            using (MemoryStream bin = new MemoryStream())
+            {
+                bin.Write(baseBuffer, 0, baseBuffer.Length);
+                List<string> views = new List<string>(bufferViews);
+                List<string> imageEntries = new List<string>();
+                for (int i = 0; i < Images.Count; i++)
+                {
+                    while ((bin.Length & 3) != 0) bin.WriteByte(0);
+                    int at = (int)bin.Length;
+                    byte[] png = DqixNsbmdExport.PngBytes(Images[i].Rgba, Images[i].Width, Images[i].Height);
+                    bin.Write(png, 0, png.Length);
+                    views.Add("{\"buffer\":0,\"byteOffset\":" + at.ToString(Inv) + ",\"byteLength\":" + png.Length.ToString(Inv)
+                        + ",\"name\":\"image " + i.ToString(Inv) + "\"}");
+                    imageEntries.Add("{\"name\":\"" + Escape(Images[i].Name) + "\",\"mimeType\":\"image/png\",\"bufferView\":" + (views.Count - 1).ToString(Inv) + "}");
+                }
+                byte[] unpadded = bin.ToArray();
+                int paddedLength = (unpadded.Length + 3) & ~3;
+                byte[] binChunk = new byte[paddedLength];
+                Array.Copy(unpadded, 0, binChunk, 0, unpadded.Length);
+                string jsonText = JsonCore(null, unpadded.Length, views, imageEntries);
+                byte[] jsonBytes = new UTF8Encoding(false).GetBytes(jsonText);
+                int jsonPadded = (jsonBytes.Length + 3) & ~3;
+                int total = 12 + 8 + jsonPadded + 8 + binChunk.Length;
+                byte[] glb = new byte[total];
+                System.Buffer.BlockCopy(BitConverter.GetBytes((uint)0x46546C67), 0, glb, 0, 4);
+                System.Buffer.BlockCopy(BitConverter.GetBytes((uint)2), 0, glb, 4, 4);
+                System.Buffer.BlockCopy(BitConverter.GetBytes((uint)total), 0, glb, 8, 4);
+                System.Buffer.BlockCopy(BitConverter.GetBytes((uint)jsonPadded), 0, glb, 12, 4);
+                System.Buffer.BlockCopy(BitConverter.GetBytes((uint)0x4E4F534A), 0, glb, 16, 4);
+                Array.Copy(jsonBytes, 0, glb, 20, jsonBytes.Length);
+                for (int i = 20 + jsonBytes.Length; i < 20 + jsonPadded; i++) glb[i] = 0x20;
+                int binHeader = 20 + jsonPadded;
+                System.Buffer.BlockCopy(BitConverter.GetBytes((uint)binChunk.Length), 0, glb, binHeader, 4);
+                System.Buffer.BlockCopy(BitConverter.GetBytes((uint)0x004E4942), 0, glb, binHeader + 4, 4);
+                Array.Copy(binChunk, 0, glb, binHeader + 8, binChunk.Length);
+                return glb;
+            }
+        }
+
+        string JsonCore(string binUri, int binLength, IList<string> views, IList<string> imageEntries)
+        {
             StringBuilder json = new StringBuilder();
             json.Append("{\"asset\":{\"version\":\"2.0\",\"generator\":\"DQIX asset explorer, native NSBMD/NSBCA reader\"");
             if (meshes.Count == 0) json.Append(",\"extras\":{\"meshless\":true,\"note\":\"This model holds no mesh; the file exports its node tree only.\"}");
@@ -10766,16 +10959,12 @@ public static class DqixGltfExport
             {
                 json.Append(",\"textures\":[").Append(String.Join(",", texturesJson.ToArray())).Append(']');
                 json.Append(",\"samplers\":[{\"magFilter\":9729,\"minFilter\":9987,\"wrapS\":10497,\"wrapT\":10497}]");
-                StringBuilder list = new StringBuilder();
-                for (int i = 0; i < Images.Count; i++)
-                {
-                    if (i > 0) list.Append(',');
-                    list.Append("{\"name\":\"").Append(Escape(Images[i].Name)).Append("\",\"uri\":\"").Append(Escape(Images[i].Uri)).Append("\"}");
-                }
-                json.Append(",\"images\":[").Append(list.ToString()).Append(']');
+                json.Append(",\"images\":[").Append(String.Join(",", new List<string>(imageEntries).ToArray())).Append(']');
             }
-            json.Append(",\"buffers\":[{\"uri\":\"").Append(Escape(binName)).Append("\",\"byteLength\":").Append(binLength.ToString(Inv)).Append("}]");
-            json.Append(",\"bufferViews\":[").Append(String.Join(",", bufferViews.ToArray())).Append(']');
+            json.Append(",\"buffers\":[{");
+            if (!String.IsNullOrEmpty(binUri)) json.Append("\"uri\":\"").Append(Escape(binUri)).Append("\",");
+            json.Append("\"byteLength\":").Append(binLength.ToString(Inv)).Append("}]");
+            json.Append(",\"bufferViews\":[").Append(String.Join(",", new List<string>(views).ToArray())).Append(']');
             json.Append(",\"accessors\":[").Append(String.Join(",", accessors.ToArray())).Append("]}");
             return json.ToString();
         }
@@ -10787,6 +10976,8 @@ public static class DqixGltfExport
             return text.ToString();
         }
         static string F(float value) { return ((double)value).ToString("R", Inv); }
+        static string D(double value) { return value.ToString("R", Inv); }
+        static double Channel(uint value, int shift) { return ((value >> shift) & 31) / 31.0; }
         static string Escape(string value)
         {
             if (value == null) return String.Empty;

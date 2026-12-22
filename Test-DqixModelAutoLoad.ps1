@@ -573,6 +573,30 @@ try{
     Assert 'Export writes an OBJ with four vertices, two faces and the material library' ((($objText -split "`n" | Where-Object { $_ -match '^v ' }).Count -eq 4) -and (($objText -split "`n" | Where-Object { $_ -match '^f ' }).Count -eq 2) -and $objText.Contains('mtllib fixture.mtl'))
     Assert 'Export writes the MTL and the skeleton sidecar' ((Test-Path -LiteralPath (Join-Path $objDirectory 'fixture.mtl')) -and (Test-Path -LiteralPath (Join-Path $objDirectory 'fixture.skeleton.json')))
     Assert 'Export reports what it wrote' ($exported -match '2 triangle\(s\)' -and $exported -match '1 skeleton node')
+    # Models-tab GUI wrappers: ExportObj and ExportGlb resolve bindings and write files from the presented model.
+    $wrapperBrowser=[DqixModelBrowser]::new($library,$options)
+    try{
+        $wrapperBrowser.UseSelectedTextureOnly($false)
+        $looseHash=(Get-FileHash -LiteralPath $modelPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        $looseContext=[DqixModelContext]::new()
+        $looseContext.Id='loose-fixture';$looseContext.Source=$modelPath;$looseContext.OriginalId='loose-fixture'
+        $looseContext.NativePath=$modelPath;$looseContext.SourceSHA256=$looseHash;$looseContext.NativeSHA256=$looseHash;$looseContext.Loose=$true
+        $looseResult=[DqixModelResult]::new();$looseResult.Mesh=[DqixModelMesh]::new()
+        $wrapperBrowser.GetType().GetProperty('CurrentContext',[Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($wrapperBrowser,$looseContext)
+        $wrapperBrowser.GetType().GetProperty('CurrentResult',[Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($wrapperBrowser,$looseResult)
+        $wrapperObjDirectory=Join-Path $run 'native\obj-gui'
+        $wrapperObjSummary=$wrapperBrowser.ExportObj($wrapperObjDirectory)
+        Assert 'Model preview OBJ export writes .obj, .mtl and manifest from the presented model' ((Test-Path -LiteralPath (Join-Path $wrapperObjDirectory 'fixture.obj')) -and (Test-Path -LiteralPath (Join-Path $wrapperObjDirectory 'fixture.mtl')) -and (Test-Path -LiteralPath (Join-Path $wrapperObjDirectory 'fixture.bundle.json')) -and $wrapperObjSummary.Contains('exported fixture.obj') -and $wrapperBrowser.StatusText -ceq $wrapperObjSummary)
+        $wrapperGlbDirectory=Join-Path $run 'native\glb-gui'
+        $wrapperGlb=$wrapperBrowser.ExportGlb($wrapperGlbDirectory)
+        Assert 'Model preview GLB export writes a self-contained .glb and reports its summary' ((Test-Path -LiteralPath (Join-Path $wrapperGlbDirectory 'fixture.glb')) -and $wrapperGlb.GlbBytes -gt 0 -and $wrapperGlb.Summary.Contains('GLB') -and $wrapperBrowser.StatusText -ceq $wrapperGlb.Summary)
+    }finally{$wrapperBrowser.Dispose()}
+    $emptyBrowser=[DqixModelBrowser]::new($library,$options)
+    try{
+        $refused=$false;$reason=''
+        try{[void]$emptyBrowser.ExportGlb((Join-Path $run 'native\glb-empty'))}catch{$refused=$true;$reason=$_.Exception.Message}
+        Assert 'Model preview export refuses an unknown model with a clear reason' ($refused -and $reason -match 'Load a model before exporting')
+    }finally{$emptyBrowser.Dispose()}
     Assert 'A truncated model refuses with its offset' $(try { [void][DqixNsbmd]::Read([byte[]]($bmd[0..200]), 'x'); $false } catch { $true })
     $badStamp = [byte[]]$bmd.Clone(); $badStamp[0] = [byte][char]'X'
     Assert 'A container with the wrong signature refuses' $(try { [void][DqixNsbmd]::Read($badStamp, 'x'); $false } catch { $true })
