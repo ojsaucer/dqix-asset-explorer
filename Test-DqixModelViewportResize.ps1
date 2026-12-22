@@ -97,7 +97,7 @@ try {
         $tex.SetPixel(0,1,[Drawing.Color]::FromArgb(0,0,255));$tex.SetPixel(1,1,[Drawing.Color]::FromArgb(255,255,0))
         $tex.Save($texPath,[Drawing.Imaging.ImageFormat]::Png)
     } finally { $tex.Dispose() }
-    $part=[DqixModelPart]::new();$part.MaterialIndex=0;$part.MaterialName='synthetic';$part.HasFlatColor=$true;$part.FlatR=240;$part.FlatG=120;$part.FlatB=40
+    $part=[DqixModelPart]::new();$part.MaterialIndex=0;$part.MaterialName='synthetic';$part.HasFlatColor=$true;$part.FlatR=240;$part.FlatG=120;$part.FlatB=40;$part.DoubleSided=$true
     $part.Disposition='synthetic-texture';$part.Reason='Synthetic test texture.'
     $points=@(
         [Windows.Media.Media3D.Point3D]::new(-1,-1,-1),[Windows.Media.Media3D.Point3D]::new(1,-1,-1),
@@ -236,22 +236,97 @@ try {
     $mesh.Parts.Add($second)
     InvokePrivate $browser 'Present' @($result)|Out-Null
     Pump
-    $partList=Field $browser 'partList'
+    $partTree=Field $browser 'partTree'
     $rasterField=Field $browser 'raster'
-    Assert 'Mesh selection defaults to No selection and keeps Wireframe off' ($partList.Items.Count -eq 3 -and $partList.Items[0] -eq 'No selection' -and $partList.SelectedIndex -eq 0 -and $browser.SelectedPartIndex -eq -1 -and $rasterField.HighlightPart -eq -1 -and -not $browser.Wireframe)
+    function TreeNodeByName($nodes,[string]$Name){foreach($n in $nodes){if($n.Name -eq $Name){return $n};$found=TreeNodeByName $n.Nodes $Name;if($found){return $found}};return $null}
+    Assert 'Hierarchy defaults to No selection and keeps Wireframe off' ($partTree.Nodes.Count -eq 2 -and $partTree.Nodes[0].Text -eq 'No selection' -and $partTree.Nodes[0].IsSelected -and $browser.SelectedPartIndex -eq -1 -and $rasterField.HighlightPart -eq -1 -and -not $browser.Wireframe)
+    $rootNode=$partTree.Nodes[1]
+    $groupParts=TreeNodeByName $partTree.Nodes 'group:parts'
+    Assert 'Tree groups model, parts and nodes in stable order' ($rootNode.Text -eq 'Model: synthetic-cube' -and $rootNode.Nodes.Count -eq 2 -and $rootNode.Nodes[0].Name -eq 'group:parts' -and $rootNode.Nodes[1].Name -eq 'group:nodes' -and $groupParts.Nodes.Count -eq 2 -and $groupParts.Nodes[0].Name -eq 'part:0' -and $groupParts.Nodes[1].Name -eq 'part:1' -and $groupParts.Nodes[0].Text.Contains('synthetic') -and $groupParts.Nodes[1].Text.Contains('second'))
     $noPart=[DqixViewportProbe]::Hash($surface.Image)
-    $browser.SelectPart(0); Pump
-    Assert 'Selecting the first part adds its outline and report' ($partList.SelectedIndex -eq 1 -and $browser.SelectedPartIndex -eq 0 -and $browser.SelectedPartReport().Contains('Part 0') -and [DqixViewportProbe]::Hash($surface.Image) -ne $noPart)
-    $browser.SelectPart(-1); Pump
-    Assert 'Choosing No selection returns the frame without a part outline' ($partList.SelectedIndex -eq 0 -and $browser.SelectedPartIndex -eq -1 -and $rasterField.HighlightPart -eq -1 -and [DqixViewportProbe]::Hash($surface.Image) -eq $noPart)
+    $partTree.SelectedNode=$groupParts.Nodes[0]; Pump
+    Assert 'Selecting a part row highlights that part in the view' ($browser.SelectedPartIndex -eq 0 -and $browser.SelectedJointIndex -eq -1 -and $browser.SelectedPartReport().Contains('Part 0') -and $rasterField.HighlightPart -eq 0 -and [DqixViewportProbe]::Hash($surface.Image) -ne $noPart)
+    $partTree.SelectedNode=$partTree.Nodes[0]; Pump
+    Assert 'Choosing No selection returns the frame without a part outline' ($partTree.SelectedNode.Name -eq 'none' -and $browser.SelectedPartIndex -eq -1 -and $rasterField.HighlightPart -eq -1 -and [DqixViewportProbe]::Hash($surface.Image) -eq $noPart)
     $browser.SelectPart(1); Pump
-    Assert 'Selecting the second part changes the highlight and report' ($browser.SelectedPartIndex -eq 1 -and $browser.SelectedPartReport().Contains('second') -and [DqixViewportProbe]::Hash($surface.Image) -ne $noPart)
+    Assert 'Selecting a part programmatically selects its tree row' ($partTree.SelectedNode.Name -eq 'part:1' -and $browser.SelectedPartIndex -eq 1 -and $browser.SelectedPartReport().Contains('second') -and [DqixViewportProbe]::Hash($surface.Image) -ne $noPart)
+    $viewWidth=$surface.ClientSize.Width;$viewHeight=$surface.ClientSize.Height
+    $hit=$browser.HitPartAt([int]($viewWidth/2),[int]($viewHeight/2))
+    Assert 'Viewport ray pick hits a visible synthetic part' ($hit -eq 0 -or $hit -eq 1)
+    $browser.SelectPartAt([int]($viewWidth/2),[int]($viewHeight/2)); Pump
+    Assert 'Clicking the view selects the matching tree row and highlight' ($browser.SelectedPartIndex -eq $hit -and $rasterField.HighlightPart -eq $hit -and $partTree.SelectedNode.Name -eq ('part:'+$hit))
+    Assert 'Empty viewport pick reports no hit' ($browser.HitPartAt(1,1) -eq -1)
+    $groupParts.Collapse(); Pump
+    Assert 'Collapsing a parent group hides its children' ((-not $groupParts.IsExpanded) -and $groupParts.Nodes.Count -eq 2)
     InvokePrivate $browser 'Present' @($result)|Out-Null; Pump
-    Assert 'Switching model resets part selection to No selection' ($browser.SelectedPartIndex -eq -1 -and $rasterField.HighlightPart -eq -1 -and $partList.SelectedIndex -eq 0 -and $partList.Items[0] -eq 'No selection')
+    $groupParts2=TreeNodeByName $partTree.Nodes 'group:parts'
+    $rootNode2=$partTree.Nodes[1]
+    Assert 'Rebuilding the tree keeps the collapsed group state and stable order' ($groupParts2 -ne $null -and (-not $groupParts2.IsExpanded) -and $rootNode2.Nodes[0].Name -eq 'group:parts' -and $rootNode2.Nodes[1].Name -eq 'group:nodes' -and $browser.SelectedPartIndex -eq -1)
+    $groupParts2.Expand(); Pump
+    InvokePrivate $browser 'Present' @($result)|Out-Null; Pump
+    $groupParts3=TreeNodeByName $partTree.Nodes 'group:parts'
+    Assert 'Expanding a group persists across reopen too' ($groupParts3 -ne $null -and $groupParts3.IsExpanded -and $groupParts3.Nodes.Count -eq 2)
     $wireOff=[DqixViewportProbe]::Hash($surface.Image)
     $browser.Wireframe=$true; Pump
     Assert 'Wireframe lines appear only when the Wireframe option is on' ($browser.Wireframe -and [DqixViewportProbe]::Hash($surface.Image) -ne $wireOff)
     $browser.Wireframe=$false; Pump
+
+    # Preview accuracy: textures-off uses a neutral material colour (not pink), missing verified texture
+    # stays pink, flat-colour parts keep their native colour, double-sided parts keep both faces and
+    # alpha surfaces are blended back-to-front.
+    $rasterCamera=[DqixModelCamera]::new();$rasterCamera.Center=[Windows.Media.Media3D.Point3D]::new(0,0,0);$rasterCamera.Radius=1;$rasterCamera.Distance=5;$rasterCamera.Yaw=0;$rasterCamera.Pitch=0
+    $triOnly=[DqixModelPart]::new();$triOnly.MaterialIndex=0;$triOnly.MaterialName='textured-only';$triOnly.TexturePath='synthetic-texture.png'
+    foreach($p in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0),[Windows.Media.Media3D.Point3D]::new(1,-1,0),[Windows.Media.Media3D.Point3D]::new(0,1,0))){$triOnly.Positions.Add($p)}
+    foreach($i in @(0,1,2)){$triOnly.Indices.Add($i)}
+    foreach($uv in @(@(0,0),@(1,0),@(0.5,1))){$triOnly.UV.Add([Windows.Point]::new($uv[0],$uv[1]))}
+    $rasterMesh=[DqixModelMesh]::new();$rasterMesh.Parts.Add($triOnly)
+    $noTexture=[Func[DqixModelPart,DqixModelTexture]]{param($x) return $null}
+    $offOptions=[DqixModelRasterOptions]::new();$offOptions.DrawTextured=$false
+    $offFrame=[DqixModelFrame]::new(64,64,28,32,42)
+    [void][DqixModelRasterizer]::Render($offFrame,$rasterCamera,$rasterMesh.Parts,$noTexture,$offOptions,[Threading.CancellationToken]::None)
+    $pink=0;$grey=0;$other=0
+    for($i=0;$i -lt $offFrame.Pixels.Length;$i+=4){$b=$offFrame.Pixels[$i];$g=$offFrame.Pixels[$i+1];$r=$offFrame.Pixels[$i+2];if($r -eq 28 -and $g -eq 32 -and $b -eq 42){continue};if($r -eq 230 -and $g -eq 65 -and $b -eq 175){$pink++}elseif($r -eq 168 -and $g -eq 172 -and $b -eq 180){$grey++}else{$other++}}
+    Assert 'Textures-off renders textured parts neutral grey without pink fallback' ($pink -eq 0 -and $grey -gt 100 -and $other -eq 0)
+    $onFrame=[DqixModelFrame]::new(64,64,28,32,42)
+    [void][DqixModelRasterizer]::Render($onFrame,$rasterCamera,$rasterMesh.Parts,$noTexture,[DqixModelRasterOptions]::new(),[Threading.CancellationToken]::None)
+    $pink=0
+    for($i=0;$i -lt $onFrame.Pixels.Length;$i+=4){if($onFrame.Pixels[$i+2] -eq 230 -and $onFrame.Pixels[$i+1] -eq 65 -and $onFrame.Pixels[$i] -eq 175){$pink++}}
+    Assert 'Missing verified texture still uses the pink exception colour' ($pink -gt 100)
+    $flatTri=[DqixModelPart]::new();$flatTri.MaterialIndex=1;$flatTri.MaterialName='flat-grey';$flatTri.HasFlatColor=$true;$flatTri.FlatR=181;$flatTri.FlatG=181;$flatTri.FlatB=181
+    foreach($p in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0),[Windows.Media.Media3D.Point3D]::new(1,-1,0),[Windows.Media.Media3D.Point3D]::new(0,1,0))){$flatTri.Positions.Add($p)}
+    foreach($i in @(0,1,2)){$flatTri.Indices.Add($i)}
+    $flatMesh=[DqixModelMesh]::new();$flatMesh.Parts.Add($flatTri)
+    $flatFrame=[DqixModelFrame]::new(64,64,28,32,42)
+    [void][DqixModelRasterizer]::Render($flatFrame,$rasterCamera,$flatMesh.Parts,$noTexture,[DqixModelRasterOptions]::new(),[Threading.CancellationToken]::None)
+    $nativeGrey=0;$pink=0
+    for($i=0;$i -lt $flatFrame.Pixels.Length;$i+=4){if($flatFrame.Pixels[$i+2] -eq 181 -and $flatFrame.Pixels[$i+1] -eq 181 -and $flatFrame.Pixels[$i] -eq 181){$nativeGrey++};if($flatFrame.Pixels[$i+2] -eq 230 -and $flatFrame.Pixels[$i+1] -eq 65 -and $flatFrame.Pixels[$i] -eq 175){$pink++}}
+    Assert 'Flat-colour part renders its native colour with no pink fallback' ($nativeGrey -gt 100 -and $pink -eq 0)
+    $backTri=[DqixModelPart]::new();$backTri.MaterialIndex=2;$backTri.MaterialName='backface';$backTri.HasFlatColor=$true;$backTri.FlatR=10;$backTri.FlatG=200;$backTri.FlatB=20
+    foreach($p in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0),[Windows.Media.Media3D.Point3D]::new(1,-1,0),[Windows.Media.Media3D.Point3D]::new(0,1,0))){$backTri.Positions.Add($p)}
+    foreach($i in @(0,2,1)){$backTri.Indices.Add($i)}
+    $backMesh=[DqixModelMesh]::new();$backMesh.Parts.Add($backTri)
+    $cullOptions=[DqixModelRasterOptions]::new();$cullOptions.TwoSided=$false;$cullOptions.HonorDoubleSided=$true
+    $cullFrame=[DqixModelFrame]::new(64,64,28,32,42)
+    [void][DqixModelRasterizer]::Render($cullFrame,$rasterCamera,$backMesh.Parts,$noTexture,$cullOptions,[Threading.CancellationToken]::None)
+    $cullPixels=0
+    for($i=0;$i -lt $cullFrame.Pixels.Length;$i+=4){if($cullFrame.Pixels[$i] -ne 42 -or $cullFrame.Pixels[$i+1] -ne 32 -or $cullFrame.Pixels[$i+2] -ne 28){$cullPixels++}}
+    $backTri.DoubleSided=$true
+    $doubleFrame=[DqixModelFrame]::new(64,64,28,32,42)
+    [void][DqixModelRasterizer]::Render($doubleFrame,$rasterCamera,$backMesh.Parts,$noTexture,$cullOptions,[Threading.CancellationToken]::None)
+    $doublePixels=0
+    for($i=0;$i -lt $doubleFrame.Pixels.Length;$i+=4){if($doubleFrame.Pixels[$i] -ne 42 -or $doubleFrame.Pixels[$i+1] -ne 32 -or $doubleFrame.Pixels[$i+2] -ne 28){$doublePixels++}}
+    Assert 'Single-sided part culls back faces and double-sided part renders both faces' ($cullPixels -eq 0 -and $doublePixels -gt 100)
+    $alphaNear=[DqixModelPart]::new();$alphaNear.MaterialIndex=3;$alphaNear.MaterialName='alpha-near';$alphaNear.HasFlatColor=$true;$alphaNear.FlatR=0;$alphaNear.FlatG=0;$alphaNear.FlatB=255;$alphaNear.HasAlpha=$true;$alphaNear.ApplyMaterial=$true;$alphaNear.NativeAlpha=16
+    foreach($p in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0.5),[Windows.Media.Media3D.Point3D]::new(1,-1,0.5),[Windows.Media.Media3D.Point3D]::new(0,1,0.5))){$alphaNear.Positions.Add($p)}
+    foreach($i in @(0,1,2)){$alphaNear.Indices.Add($i)}
+    $alphaFar=[DqixModelPart]::new();$alphaFar.MaterialIndex=4;$alphaFar.MaterialName='alpha-far';$alphaFar.HasFlatColor=$true;$alphaFar.FlatR=255;$alphaFar.FlatG=0;$alphaFar.FlatB=0;$alphaFar.HasAlpha=$true;$alphaFar.ApplyMaterial=$true;$alphaFar.NativeAlpha=16
+    foreach($p in @([Windows.Media.Media3D.Point3D]::new(-1,-1,-0.5),[Windows.Media.Media3D.Point3D]::new(1,-1,-0.5),[Windows.Media.Media3D.Point3D]::new(0,1,-0.5))){$alphaFar.Positions.Add($p)}
+    foreach($i in @(0,1,2)){$alphaFar.Indices.Add($i)}
+    $alphaMesh=[DqixModelMesh]::new();$alphaMesh.Parts.Add($alphaNear);$alphaMesh.Parts.Add($alphaFar)
+    $alphaFrame=[DqixModelFrame]::new(64,64,28,32,42)
+    [void][DqixModelRasterizer]::Render($alphaFrame,$rasterCamera,$alphaMesh.Parts,$noTexture,[DqixModelRasterOptions]::new(),[Threading.CancellationToken]::None)
+    $center=((32*64)+32)*4
+    Assert 'Alpha surfaces blend back-to-front regardless of part order' ($alphaFrame.Pixels[$center+2] -lt $alphaFrame.Pixels[$center])
 
     # Model filter groups use catalog/source categories, and the animations panel is opt-in.
     $combo=$browser.Controls.Find('ModelGroupFilter',$true)[0]
@@ -299,6 +374,82 @@ try {
         }
     }
     Assert 'Every 3D preview button is inside the visible controls panel and readable' $toolsReadable
+
+    # Animation controls: no-clip models say so plainly; clips list, play, pause, stop, scrub and reset to bind pose.
+    InvokePrivate $browser 'PrepareAnimation' @()|Out-Null; Pump
+    $noClips=$browser.Controls.Find('AnimationNoClips',$true)[0]
+    $clipCombo=$browser.Controls.Find('AnimationClip',$true)[0]
+    $playButton=$browser.Controls.Find('PlayAnimation',$true)[0]
+    $stopButton=$browser.Controls.Find('StopAnimation',$true)[0]
+    $resetButton=$browser.Controls.Find('ResetBindPose',$true)[0]
+    $scrub=$browser.Controls.Find('AnimationScrub',$true)[0]
+    Assert 'No-clip model states plainly that there are no animation clips' ($noClips.Visible -and $noClips.Text -eq 'No animation clips for this model.' -and (-not $clipCombo.Visible) -and (-not $playButton.Enabled) -and (-not $stopButton.Enabled) -and (-not $resetButton.Enabled) -and (-not $scrub.Enabled))
+    Assert 'Animation strip stays enabled instead of looking broken when there are no clips' ($browser.Controls.Find('AnimationAdvancedPanel',$true).Length -eq 0 -and $playButton.Enabled -eq $false)
+
+    $animPart=[DqixModelPart]::new();$animPart.MaterialIndex=0;$animPart.MaterialName='animated';$animPart.HasFlatColor=$true;$animPart.FlatR=200;$animPart.FlatG=120;$animPart.FlatB=80;$animPart.DoubleSided=$true
+    foreach($p in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0),[Windows.Media.Media3D.Point3D]::new(1,-1,0),[Windows.Media.Media3D.Point3D]::new(0,1,0))){$animPart.Positions.Add($p)}
+    foreach($i in @(0,1,2)){$animPart.Indices.Add($i)}
+    $animMesh=[DqixModelMesh]::new();$animMesh.ModelName='synthetic-anim';$animMesh.Parts.Add($animPart)
+    $animMesh.Bounds=[Windows.Media.Media3D.Rect3D]::new(-1,-1,0,2,2,0.1)
+    $animMesh.JointNames.Add('root');$animMesh.Joints=1
+    $animMesh.JointParent=[int[]]@(-1)
+    $bindPoints=[Collections.Generic.List[Windows.Media.Media3D.Point3D]]::new()
+    foreach($p in $animPart.Positions){$bindPoints.Add($p)}
+    $animMesh.BindPositions=$bindPoints.ToArray()
+    $identity=[Windows.Media.Media3D.Matrix3D]::Identity
+    $animMesh.JointRestLocal=[Windows.Media.Media3D.Matrix3D[]]@($identity)
+    $animMesh.JointStaticAbove=[Windows.Media.Media3D.Matrix3D[]]@($identity)
+    $animMesh.JointInverseBind=[Windows.Media.Media3D.Matrix3D[]]@($identity)
+    $animMesh.InfluenceCount=[int[]]@(1,1,1)
+    $animMesh.InfluenceJoint=New-Object 'int[]' 15
+    $animMesh.InfluenceWeight=[double[]]@(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0)
+    $animClip=[DqixModelClip]::new();$animClip.Name='test-clip';$animClip.Duration=0.2
+    $animTrack=[DqixModelJointTrack]::new();$animTrack.Joint=0;$animTrack.Times=[double[]]@(0,0.1,0.2)
+    $m0=[Windows.Media.Media3D.Matrix3D]::Identity
+    $m1=[Windows.Media.Media3D.Matrix3D]::Identity;$m1.OffsetX=0.25
+    $m2=[Windows.Media.Media3D.Matrix3D]::Identity;$m2.OffsetX=0.5
+    $animTrack.Frames=[Windows.Media.Media3D.Matrix3D[]]@($m0,$m1,$m2)
+    $animClip.Tracks.Add($animTrack);$animMesh.Clips.Add($animClip)
+    $animResult=[DqixModelResult]::new();$animResult.Mesh=$animMesh;$animResult.ContextId='synthetic:anim';$animResult.CacheKey='synthetic:anim'
+    $browser.GetType().GetProperty('CurrentResult',[Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($browser,$animResult)
+    InvokePrivate $browser 'Present' @($animResult)|Out-Null
+    InvokePrivate $browser 'PrepareAnimation' @()|Out-Null; Pump
+    $partTree=Field $browser 'partTree'
+    $groupNodes=TreeNodeByName $partTree.Nodes 'group:nodes'
+    Assert 'Animation clip is listed and the control strip is ready to use' ($clipCombo.Visible -and $clipCombo.Items.Count -eq 2 -and (-not $noClips.Visible) -and $browser.Clips.Count -eq 1 -and $groupNodes.Nodes.Count -eq 1 -and $groupNodes.Nodes[0].Name -eq 'node:0' -and $groupNodes.Nodes[0].Text -eq 'Node 0: root')
+    $noJoint=[DqixViewportProbe]::Hash($surface.Image)
+    $groupNodes.Expand(); Pump
+    $partTree.SelectedNode=$groupNodes.Nodes[0]; Pump
+    Assert 'Selecting a skeleton node row marks that node and reports its parent' ($browser.SelectedJointIndex -eq 0 -and $browser.SelectedPartIndex -eq -1 -and $browser.SelectedJointReport().Contains('Node 0 (root)') -and $browser.SelectedJointReport().Contains('parent -1') -and (Field $browser 'raster').MarkerLines.Count -eq 3 -and [DqixViewportProbe]::Hash($surface.Image) -ne $noJoint)
+    $browser.SelectJoint(-1); Pump
+    Assert 'Clearing node selection removes the node marker' ($browser.SelectedJointIndex -eq -1 -and (Field $browser 'raster').MarkerLines.Count -eq 0)
+    $clipSelected=$browser.SelectClip('test-clip')
+    Assert 'Clip selection enables transport, scrub and bind-pose controls' ($clipSelected -and $clipCombo.SelectedIndex -eq 1 -and $playButton.Enabled -and $stopButton.Enabled -and $resetButton.Enabled -and $scrub.Enabled -and $scrub.Maximum -eq 2 -and $scrub.Value -eq 0 -and $browser.AnimationFrame -eq 0)
+    $browser.PlayAnimation('test-clip'); Pump
+    Assert 'Play starts playback and shows Pause' ($browser.IsAnimating -and $playButton.Text -eq 'Pause')
+    $browser.PauseAnimation(); Pump
+    Assert 'Pause stops playback and restores the Play label' ((-not $browser.IsAnimating) -and $playButton.Text -eq 'Play')
+    $scrub.Value=1; Pump
+    Assert 'Moving the scrub bar seeks to that source frame and pauses' ($browser.AnimationFrame -eq 1 -and [Math]::Abs($browser.AnimationTime-0.1) -lt 1e-9 -and (-not $browser.IsAnimating))
+    $scrub.Value=2; Pump
+    $browser.StopAnimation(); Pump
+    Assert 'Stop returns to the first frame while keeping the clip selected' ($browser.AnimationFrame -eq 0 -and $browser.IsAnimating -eq $false -and $clipCombo.SelectedIndex -eq 1 -and $scrub.Value -eq 0)
+    $scrub.Value=2; Pump
+    $resetButton.PerformClick(); Pump
+    Assert 'Reset to bind pose clears the clip and returns to frame zero' ($clipCombo.SelectedIndex -eq 0 -and $browser.AnimationFrame -eq 0 -and (-not $browser.IsAnimating) -and (-not $playButton.Enabled) -and (-not $resetButton.Enabled) -and $noClips.Visible -eq $false)
+
+    # Empty geometry must show a clear status instead of a silent blank or stale frame.
+    $emptyMesh=[DqixModelMesh]::new();$emptyMesh.ModelName='empty-model';$emptyMesh.Bounds=[Windows.Media.Media3D.Rect3D]::Empty
+    $emptyResult=[DqixModelResult]::new();$emptyResult.Mesh=$emptyMesh;$emptyResult.ContextId='synthetic:empty';$emptyResult.CacheKey='synthetic:empty'
+    $browser.GetType().GetProperty('CurrentResult',[Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($browser,$emptyResult)
+    InvokePrivate $browser 'Present' @($emptyResult)|Out-Null
+    InvokePrivate $browser 'PrepareAnimation' @()|Out-Null; Pump
+    $stateControl=$browser.Controls.Find('ModelState',$true)[0]
+    Assert 'Empty model shows drawable-geometry status rather than a silent blank frame' ($stateControl.Visible -and $stateControl.Text.Contains('No drawable geometry') -and $surface.Image -ne $null)
+    $browser.GetType().GetProperty('CurrentResult',[Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($browser,$result)
+    InvokePrivate $browser 'Present' @($result)|Out-Null
+    InvokePrivate $browser 'PrepareAnimation' @()|Out-Null; Pump
+    Assert 'Successful present hides the status overlay again' (-not $stateControl.Visible)
 
     # Scene-thumbnail cache path budget. The owner prepared-workspace layout produced a
     # 143-char cache root, a 229-char PNG and a 266-char old-style temporary name.
