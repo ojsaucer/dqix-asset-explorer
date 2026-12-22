@@ -45,6 +45,7 @@ foreach($name in @('DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVer
 try{
     $browser=[DqixModelBrowser]::new($library,$options)
     $null=$browser.Handle
+    $state=$browser.Controls.Find('ModelState',$true)[0]
     $browser.UseSelectedTextureOnly($false)
     $index=[DqixModelIndex]::new()
     foreach($id in @('a','b')){
@@ -62,8 +63,10 @@ try{
     Assert 'Inactive filtering selects first row without loading' ($choices.SelectedIndex -eq 0 -and !$browser.IsBusy -and $browser.ActiveWorkers -eq 0)
     $browser.Activate($null)
     Assert 'Activation immediately attempts first selected row without button click' $browser.IsBusy
+    Assert 'Loading shows a clear status in the viewport while the worker runs' ($state.Visible -and $state.Text.Contains('Loading model') -and $state.Text.Contains('fixture-a'))
     Pump {!$browser.IsBusy -and $browser.ActiveWorkers -eq 0}
     Assert 'Initial automatic attempt reports source rejection explicitly' ($browser.LastError -eq 'Expected fixture rejection a' -and $browser.StatusText.Contains('Preview unavailable'))
+    Assert 'Rejected model replaces the loading status with the plain error overlay' ($state.Visible -and $state.Text.Contains('Preview unavailable: Expected fixture rejection a'))
     $generation=$browser.Generation
     $choices.SelectedIndex=1
     Assert 'User row selection immediately starts exactly one request' ($browser.IsBusy -and $browser.Generation -eq $generation+1)
@@ -84,10 +87,13 @@ try{
     Pump {$browser.ActiveWorkers -eq 0}
     Assert 'Cancel stops without automatic retry or stale scene' (!$browser.IsBusy -and !$browser.CurrentResult -and !$browser.ProvenanceText -and $browser.Generation -gt $generation)
     Assert 'Cancel restores explicit retry and rebuild controls' ($retry.Enabled -and $type.GetField('rebuild',$flags).GetValue($browser).Enabled)
+    Assert 'Cancel hides the loading overlay instead of leaving a stuck status' (-not $state.Visible)
     $generation=$browser.Generation
     $retry.PerformClick()
     Assert 'Retry control restarts selected model' ($browser.IsBusy -and $browser.Generation -eq $generation+1)
+    Assert 'Retry shows the loading status again' ($state.Visible -and $state.Text.Contains('Loading model'))
     Pump {!$browser.IsBusy -and $browser.ActiveWorkers -eq 0}
+    Assert 'Retry failure reaches the error overlay' ($state.Visible -and $state.Text.Contains('Preview unavailable: Expected fixture rejection a'))
     $browser.SetSharedQuery('fixture-b')
     Assert 'Filtering immediately loads its first selected match' ($browser.IsBusy -and $choices.Items.Count -eq 1 -and $choices.SelectedItem.Id -eq 'b')
     Pump {!$browser.IsBusy -and $browser.ActiveWorkers -eq 0}
@@ -101,7 +107,7 @@ try{
     Pump {!$browser.IsBusy -and $browser.ActiveWorkers -eq 0}
     $browser.SetSharedQuery('no-matching-model')
     Pump {$browser.ActiveWorkers -eq 0}
-    Assert 'Empty filter clears preview without a load or error' ($choices.Items.Count -eq 0 -and !$browser.IsBusy -and !$browser.CurrentResult -and !$browser.LastError -and !$retry.Enabled)
+    Assert 'Empty filter clears preview without a load or error' ($choices.Items.Count -eq 0 -and !$browser.IsBusy -and !$browser.CurrentResult -and !$browser.LastError -and !$retry.Enabled -and -not $state.Visible)
     $browser.SetSharedQuery('fixture-a')
     $browser.Suspend()
     Pump {$browser.ActiveWorkers -eq 0}
@@ -116,6 +122,16 @@ try{
     $browser.Dispose()
     Pump {$browser.ActiveWorkers -eq 0}
     Assert 'Disposal cancels and drains pending work' (!$browser.IsBusy -and $browser.ActiveWorkers -eq 0)
+    $queuedBrowser=[DqixModelBrowser]::new($library,$options)
+    $queuedType=$queuedBrowser.GetType()
+    $script:queuedFlag=$false
+    $queuedType.GetMethod('Ui',$flags).Invoke($queuedBrowser,[object[]]@(0,[Action]{$script:queuedFlag=$true}))|Out-Null
+    Assert 'Completion queued before the window handle exists waits instead of being lost' (-not $script:queuedFlag)
+    $null=$queuedBrowser.Handle
+    Pump {$script:queuedFlag}
+    Assert 'Queued completion runs when the window handle is created' $script:queuedFlag
+    $queuedBrowser.Dispose()
+    Pump {$queuedBrowser.ActiveWorkers -eq 0}
     if($NativeSmoke){
         $resources=[DqixModelResources]::new($library,$options)
         $nativeIndex=$resources.BuildIndex([Threading.CancellationToken]::None,$null)

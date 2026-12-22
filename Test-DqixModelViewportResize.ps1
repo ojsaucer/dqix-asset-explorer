@@ -97,7 +97,7 @@ try {
         $tex.SetPixel(0,1,[Drawing.Color]::FromArgb(0,0,255));$tex.SetPixel(1,1,[Drawing.Color]::FromArgb(255,255,0))
         $tex.Save($texPath,[Drawing.Imaging.ImageFormat]::Png)
     } finally { $tex.Dispose() }
-    $part=[DqixModelPart]::new();$part.MaterialIndex=0;$part.MaterialName='synthetic';$part.HasFlatColor=$true;$part.FlatR=240;$part.FlatG=120;$part.FlatB=40
+    $part=[DqixModelPart]::new();$part.MaterialIndex=0;$part.MaterialName='synthetic';$part.HasFlatColor=$true;$part.FlatR=240;$part.FlatG=120;$part.FlatB=40;$part.DoubleSided=$true
     $part.Disposition='synthetic-texture';$part.Reason='Synthetic test texture.'
     $points=@(
         [Windows.Media.Media3D.Point3D]::new(-1,-1,-1),[Windows.Media.Media3D.Point3D]::new(1,-1,-1),
@@ -236,22 +236,174 @@ try {
     $mesh.Parts.Add($second)
     InvokePrivate $browser 'Present' @($result)|Out-Null
     Pump
-    $partList=Field $browser 'partList'
+    $partTree=Field $browser 'partTree'
     $rasterField=Field $browser 'raster'
-    Assert 'Mesh selection defaults to No selection and keeps Wireframe off' ($partList.Items.Count -eq 3 -and $partList.Items[0] -eq 'No selection' -and $partList.SelectedIndex -eq 0 -and $browser.SelectedPartIndex -eq -1 -and $rasterField.HighlightPart -eq -1 -and -not $browser.Wireframe)
+    function TreeNodeByName($nodes,[string]$Name){foreach($n in $nodes){if($n.Name -eq $Name){return $n};$found=TreeNodeByName $n.Nodes $Name;if($found){return $found}};return $null}
+    Assert 'Hierarchy defaults to No selection and keeps Wireframe off' ($partTree.Nodes.Count -eq 2 -and $partTree.Nodes[0].Text -eq 'No selection' -and $partTree.Nodes[0].IsSelected -and $browser.SelectedPartIndex -eq -1 -and $rasterField.HighlightPart -eq -1 -and -not $browser.Wireframe)
+    $rootNode=$partTree.Nodes[1]
+    $groupParts=TreeNodeByName $partTree.Nodes 'group:parts'
+    Assert 'Tree groups model, parts and nodes in stable order' ($rootNode.Text -eq 'Model: synthetic-cube' -and $rootNode.Nodes.Count -eq 2 -and $rootNode.Nodes[0].Name -eq 'group:parts' -and $rootNode.Nodes[1].Name -eq 'group:nodes' -and $groupParts.Nodes.Count -eq 2 -and $groupParts.Nodes[0].Name -eq 'part:0' -and $groupParts.Nodes[1].Name -eq 'part:1' -and $groupParts.Nodes[0].Text.Contains('synthetic') -and $groupParts.Nodes[1].Text.Contains('second'))
     $noPart=[DqixViewportProbe]::Hash($surface.Image)
-    $browser.SelectPart(0); Pump
-    Assert 'Selecting the first part adds its outline and report' ($partList.SelectedIndex -eq 1 -and $browser.SelectedPartIndex -eq 0 -and $browser.SelectedPartReport().Contains('Part 0') -and [DqixViewportProbe]::Hash($surface.Image) -ne $noPart)
-    $browser.SelectPart(-1); Pump
-    Assert 'Choosing No selection returns the frame without a part outline' ($partList.SelectedIndex -eq 0 -and $browser.SelectedPartIndex -eq -1 -and $rasterField.HighlightPart -eq -1 -and [DqixViewportProbe]::Hash($surface.Image) -eq $noPart)
+    $partTree.SelectedNode=$groupParts.Nodes[0]; Pump
+    Assert 'Selecting a part row highlights that part in the view' ($browser.SelectedPartIndex -eq 0 -and $browser.SelectedJointIndex -eq -1 -and $browser.SelectedPartReport().Contains('Part 0') -and $rasterField.HighlightPart -eq 0 -and [DqixViewportProbe]::Hash($surface.Image) -ne $noPart)
+    $partTree.SelectedNode=$partTree.Nodes[0]; Pump
+    Assert 'Choosing No selection returns the frame without a part outline' ($partTree.SelectedNode.Name -eq 'none' -and $browser.SelectedPartIndex -eq -1 -and $rasterField.HighlightPart -eq -1 -and [DqixViewportProbe]::Hash($surface.Image) -eq $noPart)
     $browser.SelectPart(1); Pump
-    Assert 'Selecting the second part changes the highlight and report' ($browser.SelectedPartIndex -eq 1 -and $browser.SelectedPartReport().Contains('second') -and [DqixViewportProbe]::Hash($surface.Image) -ne $noPart)
+    Assert 'Selecting a part programmatically selects its tree row' ($partTree.SelectedNode.Name -eq 'part:1' -and $browser.SelectedPartIndex -eq 1 -and $browser.SelectedPartReport().Contains('second') -and [DqixViewportProbe]::Hash($surface.Image) -ne $noPart)
+    $viewWidth=$surface.ClientSize.Width;$viewHeight=$surface.ClientSize.Height
+    $hit=$browser.HitPartAt([int]($viewWidth/2),[int]($viewHeight/2))
+    Assert 'Viewport ray pick hits a visible synthetic part' ($hit -eq 0 -or $hit -eq 1)
+    $browser.SelectPartAt([int]($viewWidth/2),[int]($viewHeight/2)); Pump
+    Assert 'Clicking the view selects the matching tree row and highlight' ($browser.SelectedPartIndex -eq $hit -and $rasterField.HighlightPart -eq $hit -and $partTree.SelectedNode.Name -eq ('part:'+$hit))
+    Assert 'Empty viewport pick reports no hit' ($browser.HitPartAt(1,1) -eq -1)
+    $groupParts.Collapse(); Pump
+    Assert 'Collapsing a parent group hides its children' ((-not $groupParts.IsExpanded) -and $groupParts.Nodes.Count -eq 2)
     InvokePrivate $browser 'Present' @($result)|Out-Null; Pump
-    Assert 'Switching model resets part selection to No selection' ($browser.SelectedPartIndex -eq -1 -and $rasterField.HighlightPart -eq -1 -and $partList.SelectedIndex -eq 0 -and $partList.Items[0] -eq 'No selection')
+    $groupParts2=TreeNodeByName $partTree.Nodes 'group:parts'
+    $rootNode2=$partTree.Nodes[1]
+    Assert 'Rebuilding the tree keeps the collapsed group state and stable order' ($groupParts2 -ne $null -and (-not $groupParts2.IsExpanded) -and $rootNode2.Nodes[0].Name -eq 'group:parts' -and $rootNode2.Nodes[1].Name -eq 'group:nodes' -and $browser.SelectedPartIndex -eq -1)
+    $groupParts2.Expand(); Pump
+    InvokePrivate $browser 'Present' @($result)|Out-Null; Pump
+    $groupParts3=TreeNodeByName $partTree.Nodes 'group:parts'
+    Assert 'Expanding a group persists across reopen too' ($groupParts3 -ne $null -and $groupParts3.IsExpanded -and $groupParts3.Nodes.Count -eq 2)
     $wireOff=[DqixViewportProbe]::Hash($surface.Image)
     $browser.Wireframe=$true; Pump
     Assert 'Wireframe lines appear only when the Wireframe option is on' ($browser.Wireframe -and [DqixViewportProbe]::Hash($surface.Image) -ne $wireOff)
     $browser.Wireframe=$false; Pump
+
+    # Preview accuracy: textures-off keeps the pink fallback, missing verified texture stays pink,
+    # flat-colour parts keep their native colour, single-sided parts cull back faces and double-sided
+    # parts keep both faces, NativeAlpha below 31 gives preview opacity only with resolved material
+    # evidence, and alpha surfaces are blended back-to-front.
+    $rasterCamera=[DqixModelCamera]::new();$rasterCamera.Center=[Windows.Media.Media3D.Point3D]::new(0,0,0);$rasterCamera.Radius=1;$rasterCamera.Distance=5;$rasterCamera.Yaw=0;$rasterCamera.Pitch=0
+    $triOnly=[DqixModelPart]::new();$triOnly.MaterialIndex=0;$triOnly.MaterialName='textured-only';$triOnly.TexturePath='synthetic-texture.png';$triOnly.NativeAlpha=16
+    foreach($p in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0),[Windows.Media.Media3D.Point3D]::new(1,-1,0),[Windows.Media.Media3D.Point3D]::new(0,1,0))){$triOnly.Positions.Add($p)}
+    foreach($i in @(0,1,2)){$triOnly.Indices.Add($i)}
+    foreach($uv in @(@(0,0),@(1,0),@(0.5,1))){$triOnly.UV.Add([Windows.Point]::new($uv[0],$uv[1]))}
+    $rasterMesh=[DqixModelMesh]::new();$rasterMesh.Parts.Add($triOnly)
+    $noTexture=[Func[DqixModelPart,DqixModelTexture]]{param($x) return $null}
+    $offOptions=[DqixModelRasterOptions]::new();$offOptions.DrawTextured=$false
+    $offFrame=[DqixModelFrame]::new(64,64,28,32,42)
+    [void][DqixModelRasterizer]::Render($offFrame,$rasterCamera,$rasterMesh.Parts,$noTexture,$offOptions,[Threading.CancellationToken]::None)
+    $pink=0;$other=0
+    for($i=0;$i -lt $offFrame.Pixels.Length;$i+=4){$b=$offFrame.Pixels[$i];$g=$offFrame.Pixels[$i+1];$r=$offFrame.Pixels[$i+2];if($r -eq 28 -and $g -eq 32 -and $b -eq 42){continue};if($r -eq 230 -and $g -eq 65 -and $b -eq 175){$pink++}else{$other++}}
+    Assert 'Textures-off keeps the opaque pink fallback for textured parts' ($pink -gt 100 -and $other -eq 0)
+    $onFrame=[DqixModelFrame]::new(64,64,28,32,42)
+    [void][DqixModelRasterizer]::Render($onFrame,$rasterCamera,$rasterMesh.Parts,$noTexture,[DqixModelRasterOptions]::new(),[Threading.CancellationToken]::None)
+    $pink=0
+    for($i=0;$i -lt $onFrame.Pixels.Length;$i+=4){if($onFrame.Pixels[$i+2] -eq 230 -and $onFrame.Pixels[$i+1] -eq 65 -and $onFrame.Pixels[$i] -eq 175){$pink++}}
+    Assert 'Missing verified texture stays opaque pink even with NativeAlpha below 31' ($pink -gt 100)
+    $flatTri=[DqixModelPart]::new();$flatTri.MaterialIndex=1;$flatTri.MaterialName='flat-grey';$flatTri.HasFlatColor=$true;$flatTri.FlatR=181;$flatTri.FlatG=181;$flatTri.FlatB=181
+    foreach($p in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0),[Windows.Media.Media3D.Point3D]::new(1,-1,0),[Windows.Media.Media3D.Point3D]::new(0,1,0))){$flatTri.Positions.Add($p)}
+    foreach($i in @(0,1,2)){$flatTri.Indices.Add($i)}
+    $flatMesh=[DqixModelMesh]::new();$flatMesh.Parts.Add($flatTri)
+    $flatFrame=[DqixModelFrame]::new(64,64,28,32,42)
+    [void][DqixModelRasterizer]::Render($flatFrame,$rasterCamera,$flatMesh.Parts,$noTexture,[DqixModelRasterOptions]::new(),[Threading.CancellationToken]::None)
+    $nativeGrey=0;$pink=0
+    for($i=0;$i -lt $flatFrame.Pixels.Length;$i+=4){if($flatFrame.Pixels[$i+2] -eq 181 -and $flatFrame.Pixels[$i+1] -eq 181 -and $flatFrame.Pixels[$i] -eq 181){$nativeGrey++};if($flatFrame.Pixels[$i+2] -eq 230 -and $flatFrame.Pixels[$i+1] -eq 65 -and $flatFrame.Pixels[$i] -eq 175){$pink++}}
+    Assert 'Flat-colour part renders its native colour with no pink fallback' ($nativeGrey -gt 100 -and $pink -eq 0)
+    $backTri=[DqixModelPart]::new();$backTri.MaterialIndex=2;$backTri.MaterialName='backface';$backTri.HasFlatColor=$true;$backTri.FlatR=10;$backTri.FlatG=200;$backTri.FlatB=20
+    foreach($p in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0),[Windows.Media.Media3D.Point3D]::new(1,-1,0),[Windows.Media.Media3D.Point3D]::new(0,1,0))){$backTri.Positions.Add($p)}
+    foreach($i in @(0,2,1)){$backTri.Indices.Add($i)}
+    $backMesh=[DqixModelMesh]::new();$backMesh.Parts.Add($backTri)
+    $cullOptions=[DqixModelRasterOptions]::new();$cullOptions.TwoSided=$false;$cullOptions.HonorDoubleSided=$true
+    $cullFrame=[DqixModelFrame]::new(64,64,28,32,42)
+    [void][DqixModelRasterizer]::Render($cullFrame,$rasterCamera,$backMesh.Parts,$noTexture,$cullOptions,[Threading.CancellationToken]::None)
+    $cullPixels=0
+    for($i=0;$i -lt $cullFrame.Pixels.Length;$i+=4){if($cullFrame.Pixels[$i] -ne 42 -or $cullFrame.Pixels[$i+1] -ne 32 -or $cullFrame.Pixels[$i+2] -ne 28){$cullPixels++}}
+    $backTri.DoubleSided=$true
+    $doubleFrame=[DqixModelFrame]::new(64,64,28,32,42)
+    [void][DqixModelRasterizer]::Render($doubleFrame,$rasterCamera,$backMesh.Parts,$noTexture,$cullOptions,[Threading.CancellationToken]::None)
+    $doublePixels=0
+    for($i=0;$i -lt $doubleFrame.Pixels.Length;$i+=4){if($doubleFrame.Pixels[$i] -ne 42 -or $doubleFrame.Pixels[$i+1] -ne 32 -or $doubleFrame.Pixels[$i+2] -ne 28){$doublePixels++}}
+    Assert 'Single-sided part culls back faces and double-sided part renders both faces' ($cullPixels -eq 0 -and $doublePixels -gt 100)
+    # Single-sided culling stays the rule, but a model with zero visible pixels is drawn two-sided
+    # instead of vanishing (rest-view fallback).
+    $backTri.DoubleSided=$false
+    $fallbackOptions=[DqixModelRasterOptions]::new();$fallbackOptions.TwoSided=$false;$fallbackOptions.HonorDoubleSided=$true;$fallbackOptions.FallbackTwoSidedWhenBlank=$true
+    $fallbackFrame=[DqixModelFrame]::new(64,64,28,32,42)
+    [void][DqixModelRasterizer]::Render($fallbackFrame,$rasterCamera,$backMesh.Parts,$noTexture,$fallbackOptions,[Threading.CancellationToken]::None)
+    $fallbackPixels=0
+    for($i=0;$i -lt $fallbackFrame.Pixels.Length;$i+=4){if($fallbackFrame.Pixels[$i] -ne 42 -or $fallbackFrame.Pixels[$i+1] -ne 32 -or $fallbackFrame.Pixels[$i+2] -ne 28){$fallbackPixels++}}
+    Assert 'Single-sided back-facing model renders two-sided when culling would leave zero pixels' ($fallbackPixels -gt 100)
+    Assert 'Main preview raster options cull single-sided faces, honor double-sided parts and enable the blank fallback' ((-not $rasterField.TwoSided) -and $rasterField.HonorDoubleSided -and $rasterField.FallbackTwoSidedWhenBlank)
+    $thumbOptions=[DqixModelBrowser]::ThumbnailRasterOptions()
+    Assert 'Thumbnail raster options use the same face rule as the main preview and keep culling without the rest-view fallback' ((-not $thumbOptions.TwoSided) -and $thumbOptions.HonorDoubleSided -and (-not $thumbOptions.FallbackTwoSidedWhenBlank) -and $thumbOptions.Sampling -eq [DqixModelSampling]::Nearest)
+    # Material capture uses the same face rule as the main preview, including the blank fallback.
+    $backTri.DoubleSided=$false
+    $mcMesh=[DqixModelMesh]::new();$mcMesh.Parts.Add($backTri);$mcMesh.Bounds=[Windows.Media.Media3D.Rect3D]::new(-1,-1,0,2,2,0.1)
+    $mcSubmitted=0
+    $mcSingle=[DqixModelMaterialCapture]::Render($mcMesh,0,$null,64,64,[ref]$mcSubmitted)
+    $mcSinglePixels=0
+    for($i=3;$i -lt $mcSingle.Pixels.Length;$i+=4){if($mcSingle.Pixels[$i] -ne 0){$mcSinglePixels++}}
+    $backTri.DoubleSided=$true
+    $mcDouble=[DqixModelMaterialCapture]::Render($mcMesh,0,$null,64,64,[ref]$mcSubmitted)
+    $mcDoublePixels=0
+    for($i=3;$i -lt $mcDouble.Pixels.Length;$i+=4){if($mcDouble.Pixels[$i] -ne 0){$mcDoublePixels++}}
+    Assert 'Material capture renders a culled single-sided model two-sided and keeps double-sided faces' ($mcSinglePixels -gt 100 -and $mcDoublePixels -gt 100)
+    # NativeAlpha (native 5-bit material alpha, 0..31) is preview opacity only with real alpha
+    # evidence. 0 is always opaque; 1..30 blends only when the texture has alpha texels below 255
+    # or the part has proven HasAlpha evidence. Without evidence the part stays opaque.
+    function NativeCenter([int]$Alpha,[bool]$Evidence=$false){
+        $p=[DqixModelPart]::new();$p.MaterialIndex=5;$p.MaterialName='native-alpha';$p.HasFlatColor=$true;$p.FlatR=0;$p.FlatG=0;$p.FlatB=255;$p.NativeAlpha=$Alpha;$p.HasAlpha=$Evidence
+        foreach($q in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0),[Windows.Media.Media3D.Point3D]::new(1,-1,0),[Windows.Media.Media3D.Point3D]::new(0,1,0))){$p.Positions.Add($q)}
+        foreach($i in @(0,1,2)){$p.Indices.Add($i)}
+        $m=[DqixModelMesh]::new();$m.Parts.Add($p)
+        $f=[DqixModelFrame]::new(64,64,28,32,42)
+        [void][DqixModelRasterizer]::Render($f,$rasterCamera,$m.Parts,$noTexture,[DqixModelRasterOptions]::new(),[Threading.CancellationToken]::None)
+        $c=((32*64)+32)*4
+        return @([int]$f.Pixels[$c+2],[int]$f.Pixels[$c+1],[int]$f.Pixels[$c])
+    }
+    $nativeOpaque=NativeCenter 31;$nativeHalf=NativeCenter 16 $true;$nativeNoEvidence=NativeCenter 16 $false;$nativeZero=NativeCenter 0 $false;$nativeZeroEvidence=NativeCenter 0 $true;$nativeHigh=NativeCenter 99;$nativeLow=NativeCenter (-5)
+    Assert 'NativeAlpha 31 keeps an opaque flat part fully opaque' ($nativeOpaque[0] -eq 0 -and $nativeOpaque[1] -eq 0 -and $nativeOpaque[2] -eq 255)
+    Assert 'NativeAlpha 16 blends only with proven alpha evidence' ($nativeHalf[2] -lt 200 -and $nativeHalf[2] -gt 100 -and $nativeHalf[0] -lt 28 -and $nativeHalf[0] -gt 0)
+    Assert 'NativeAlpha 16 without alpha evidence stays opaque' ($nativeNoEvidence[0] -eq 0 -and $nativeNoEvidence[1] -eq 0 -and $nativeNoEvidence[2] -eq 255)
+    Assert 'NativeAlpha 0 stays opaque with and without alpha evidence' ($nativeZero[0] -eq 0 -and $nativeZero[1] -eq 0 -and $nativeZero[2] -eq 255 -and $nativeZeroEvidence[0] -eq 0 -and $nativeZeroEvidence[1] -eq 0 -and $nativeZeroEvidence[2] -eq 255)
+    Assert 'NativeAlpha outside 0..31 is skipped and the part stays opaque' ($nativeHigh[0] -eq 0 -and $nativeHigh[1] -eq 0 -and $nativeHigh[2] -eq 255 -and $nativeLow[0] -eq 0 -and $nativeLow[1] -eq 0 -and $nativeLow[2] -eq 255)
+    # Textured parts: texture alpha evidence allows NativeAlpha 16 to blend, NativeAlpha 0 never
+    # blanks, and a model that would be fully transparent retries opaque.
+    $alphaPng=Join-Path $env:TEMP ('dqix-alpha-'+[Guid]::NewGuid().ToString('N')+'.png')
+    $lowAlphaPng=Join-Path $env:TEMP ('dqix-lowalpha-'+[Guid]::NewGuid().ToString('N')+'.png')
+    try {
+        $alphaBitmap=[Drawing.Bitmap]::new(4,4,[Drawing.Imaging.PixelFormat]::Format32bppArgb)
+        $ag=[Drawing.Graphics]::FromImage($alphaBitmap);$ag.Clear([Drawing.Color]::FromArgb(255,0,0,255));$ag.Dispose();$alphaBitmap.SetPixel(0,0,[Drawing.Color]::FromArgb(0,0,0,255));$alphaBitmap.Save($alphaPng,[Drawing.Imaging.ImageFormat]::Png);$alphaBitmap.Dispose()
+        $lowBitmap=[Drawing.Bitmap]::new(2,2,[Drawing.Imaging.PixelFormat]::Format32bppArgb)
+        $lg=[Drawing.Graphics]::FromImage($lowBitmap);$lg.Clear([Drawing.Color]::FromArgb(8,0,0,255));$lg.Dispose();$lowBitmap.Save($lowAlphaPng,[Drawing.Imaging.ImageFormat]::Png);$lowBitmap.Dispose()
+        $alphaTexture=[DqixModelTexture]::FromFile($alphaPng)
+        $lowTexture=[DqixModelTexture]::FromFile($lowAlphaPng)
+        Assert 'Bound texture alpha below 255 is detected as real alpha evidence' ($alphaTexture.HasAlphaEvidence -and $lowTexture.HasAlphaEvidence)
+        function TexturedNativePart([int]$Alpha,[DqixModelTexture]$Texture){
+            $p=[DqixModelPart]::new();$p.MaterialIndex=6;$p.MaterialName='textured-native';$p.TexturePath='synthetic.png';$p.NativeAlpha=$Alpha
+            foreach($q in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0),[Windows.Media.Media3D.Point3D]::new(1,-1,0),[Windows.Media.Media3D.Point3D]::new(0,1,0))){$p.Positions.Add($q)}
+            foreach($i in @(0,1,2)){$p.Indices.Add($i)}
+            foreach($uv in @(@(0.1,0.1),@(0.9,0.1),@(0.5,0.9))){$p.UV.Add([Windows.Point]::new($uv[0],$uv[1]))}
+            $m=[DqixModelMesh]::new();$m.Parts.Add($p)
+            $f=[DqixModelFrame]::new(64,64,28,32,42)
+            $fn=[Func[DqixModelPart,DqixModelTexture]]{param($x) return $Texture}
+            [void][DqixModelRasterizer]::Render($f,$rasterCamera,$m.Parts,$fn,[DqixModelRasterOptions]::new(),[Threading.CancellationToken]::None)
+            $c=((32*64)+32)*4
+            return @([int]$f.Pixels[$c+2],[int]$f.Pixels[$c+1],[int]$f.Pixels[$c])
+        }
+        $texturedHalf=TexturedNativePart 16 $alphaTexture
+        $texturedZero=TexturedNativePart 0 $alphaTexture
+        Assert 'Textured NativeAlpha 16 blends over the background when the texture has alpha texels below 255' ($texturedHalf[2] -lt 200 -and $texturedHalf[2] -gt 100 -and $texturedHalf[0] -gt 0)
+        Assert 'Textured NativeAlpha 0 keeps the part visible and opaque instead of blank' ($texturedZero[0] -eq 0 -and $texturedZero[1] -eq 0 -and $texturedZero[2] -eq 255)
+        $lowFallback=TexturedNativePart 1 $lowTexture
+        Assert 'A model that would render fully transparent falls back to opaque instead of blank' (-not ($lowFallback[0] -eq 28 -and $lowFallback[1] -eq 32 -and $lowFallback[2] -eq 42) -and $lowFallback[2] -lt 100)
+    } finally {
+        Remove-Item -LiteralPath $alphaPng,$lowAlphaPng -Force -ErrorAction SilentlyContinue
+    }
+    $alphaNear=[DqixModelPart]::new();$alphaNear.MaterialIndex=3;$alphaNear.MaterialName='alpha-near';$alphaNear.HasFlatColor=$true;$alphaNear.FlatR=0;$alphaNear.FlatG=0;$alphaNear.FlatB=255;$alphaNear.HasAlpha=$true;$alphaNear.ApplyMaterial=$true;$alphaNear.NativeAlpha=16
+    foreach($p in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0.5),[Windows.Media.Media3D.Point3D]::new(1,-1,0.5),[Windows.Media.Media3D.Point3D]::new(0,1,0.5))){$alphaNear.Positions.Add($p)}
+    foreach($i in @(0,1,2)){$alphaNear.Indices.Add($i)}
+    $alphaFar=[DqixModelPart]::new();$alphaFar.MaterialIndex=4;$alphaFar.MaterialName='alpha-far';$alphaFar.HasFlatColor=$true;$alphaFar.FlatR=255;$alphaFar.FlatG=0;$alphaFar.FlatB=0;$alphaFar.HasAlpha=$true;$alphaFar.ApplyMaterial=$true;$alphaFar.NativeAlpha=16
+    foreach($p in @([Windows.Media.Media3D.Point3D]::new(-1,-1,-0.5),[Windows.Media.Media3D.Point3D]::new(1,-1,-0.5),[Windows.Media.Media3D.Point3D]::new(0,1,-0.5))){$alphaFar.Positions.Add($p)}
+    foreach($i in @(0,1,2)){$alphaFar.Indices.Add($i)}
+    $alphaMesh=[DqixModelMesh]::new();$alphaMesh.Parts.Add($alphaNear);$alphaMesh.Parts.Add($alphaFar)
+    $alphaFrame=[DqixModelFrame]::new(64,64,28,32,42)
+    [void][DqixModelRasterizer]::Render($alphaFrame,$rasterCamera,$alphaMesh.Parts,$noTexture,[DqixModelRasterOptions]::new(),[Threading.CancellationToken]::None)
+    $center=((32*64)+32)*4
+    Assert 'Alpha surfaces blend back-to-front regardless of part order' ($alphaFrame.Pixels[$center+2] -lt $alphaFrame.Pixels[$center])
 
     # Model filter groups use catalog/source categories, and the animations panel is opt-in.
     $combo=$browser.Controls.Find('ModelGroupFilter',$true)[0]
@@ -299,6 +451,283 @@ try {
         }
     }
     Assert 'Every 3D preview button is inside the visible controls panel and readable' $toolsReadable
+    # Jay 2026-12-22 report 1: at 1350x850 with 150% font scaling the Advanced panel must span
+    # the animation strip and open fully. The strip used to shrink the panel to its preferred
+    # width, which wrapped the fields into a tall narrow column and let the strip/viewport clip it.
+    $scaleForm=[Windows.Forms.Form]::new()
+    $scaleForm.AutoScaleMode=[Windows.Forms.AutoScaleMode]::Font
+    $scaleForm.Font=[Drawing.Font]::new('Segoe UI',[single]13.5)
+    $scaleBrowser=$null
+    try {
+        $scaleBrowser=[DqixModelBrowser]::new($library,$options)
+        $scaleBrowser.DsScreen=$false
+        $scaleBrowser.UseSharedSearch()
+        $scaleForm.Controls.Add($scaleBrowser);$scaleForm.Show();Pump
+        $scaleForm.ClientSize=[Drawing.Size]::new(1350,850);Pump
+        $scaleControls=$scaleBrowser.Controls.Find('ModelControls',$true)[0]
+        $scaleControls.AutoScrollPosition=[Drawing.Point]::new(0,0);Pump
+        $scaleLayout=$scaleControls.Controls[0]
+        InvokePrivate $scaleBrowser 'ToggleAdvancedAnimation' @()|Out-Null; Pump
+        $scalePanel=$scaleBrowser.Controls.Find('AnimationAdvancedPanel',$true)[0]
+        $scaleStrip=$scaleLayout.GetControlFromPosition(0,1)
+        $scaleTools=$scalePanel.Controls[0]
+        $scaleDetails=$scalePanel.Controls[1]
+        $scaleDetails.Text="Clip 'chr_0000_0000': 3 frames, 0.2 s, 1 joint track(s). Smooth-sampled at inspection rate 15/s (source 30/s, user 1x, Normal = half source speed); approximate timing, not certified game-time assignment."
+        $scaleSample=$scaleBrowser.Controls.Find('AnimationSampleRate',$true)[0]
+        $scaleSample.Text="Source rate 30/s; inspection 15/s"
+        Pump
+        $scaleLayout.PerformLayout();$scaleStrip.PerformLayout();$scalePanel.PerformLayout();$scaleControls.AutoScrollPosition=[Drawing.Point]::new(0,0);Pump
+        Write-Host ("Layout measurement 1350x850@150%: controls client {0}x{1}, layout {2}x{3}, strip {4}x{5}, advanced panel {6}x{7}, advanced tools {8}x{9}, sample {10}, details {11}, vscroll {12}" -f $scaleControls.ClientSize.Width,$scaleControls.ClientSize.Height,$scaleLayout.Width,$scaleLayout.Height,$scaleStrip.Width,$scaleStrip.Height,$scalePanel.Width,$scalePanel.Height,$scaleTools.Width,$scaleTools.Height,$scaleSample.Text,$scaleDetails.Size,$scaleControls.VerticalScroll.Visible)
+        Assert 'Advanced panel spans the animation strip at 1350x850@150%' ($scalePanel.Visible -and $scaleStrip.ClientSize.Width -gt 500 -and [Math]::Abs($scalePanel.Width - $scaleStrip.ClientSize.Width) -le 1)
+        $panelInControls=$scaleControls.RectangleToClient($scalePanel.RectangleToScreen([Drawing.Rectangle]::new(0,0,$scalePanel.Width,$scalePanel.Height)))
+        Assert 'Advanced panel opens fully inside the controls viewport at 1350x850@150%' ($panelInControls.Left -ge 0 -and $panelInControls.Top -ge 0 -and $panelInControls.Right -le $scaleControls.ClientSize.Width -and $panelInControls.Bottom -le $scaleControls.ClientSize.Height -and $panelInControls.Height -ge 150)
+        $advancedOk=$true;$advancedCount=0
+        foreach($field in $scaleTools.Controls){
+            $advancedCount++
+            $fieldScreen=$field.RectangleToScreen([Drawing.Rectangle]::new(0,0,$field.Width,$field.Height))
+            $fieldInControls=$scaleControls.RectangleToClient($fieldScreen)
+            if(!$field.Visible -or $fieldInControls.Left -lt 0 -or $fieldInControls.Top -lt 0 -or $fieldInControls.Right -gt $scaleControls.ClientSize.Width -or $fieldInControls.Bottom -gt $scaleControls.ClientSize.Height){$advancedOk=$false}
+            $parent=$field.Parent
+            while($parent -ne $null -and $parent -ne $scaleBrowser){
+                $relative=$parent.RectangleToClient($fieldScreen)
+                if($relative.Left -lt 0 -or $relative.Top -lt 0 -or $relative.Right -gt $parent.ClientSize.Width -or $relative.Bottom -gt $parent.ClientSize.Height){$advancedOk=$false}
+                $parent=$parent.Parent
+            }
+            if($field -is [Windows.Forms.Label] -or $field -is [Windows.Forms.Button] -or $field -is [Windows.Forms.CheckBox]){
+                $needed=[Windows.Forms.TextRenderer]::MeasureText($field.Text,$field.Font)
+                if($field.ClientSize.Height -lt $needed.Height -or $field.ClientSize.Width -lt $needed.Width){$advancedOk=$false}
+            }
+        }
+        $detailsScreen=$scaleDetails.RectangleToScreen([Drawing.Rectangle]::new(0,0,$scaleDetails.Width,$scaleDetails.Height))
+        $detailsInControls=$scaleControls.RectangleToClient($detailsScreen)
+        $detailsMeasured=[Windows.Forms.TextRenderer]::MeasureText($scaleDetails.Text,$scaleDetails.Font,[Drawing.Size]::new([Math]::Max(10,$scaleDetails.ClientSize.Width),0),[Windows.Forms.TextFormatFlags]::WordBreak)
+        Assert 'Every Advanced field and the details text stay visible, unclipped and readable at 1350x850@150%' ($advancedCount -ge 10 -and $advancedOk -and $detailsInControls.Left -ge 0 -and $detailsInControls.Top -ge 0 -and $detailsInControls.Right -le $scaleControls.ClientSize.Width -and $detailsInControls.Bottom -le $scaleControls.ClientSize.Height -and $scaleDetails.ClientSize.Height -ge $detailsMeasured.Height - 1)
+    } finally {
+        if($scaleBrowser){try{$scaleBrowser.BeginShutdown();[void]$scaleBrowser.WaitForShutdown(10000);$scaleBrowser.Dispose()}catch{}}
+        try{$scaleForm.Close();$scaleForm.Dispose()}catch{}
+    }
+    # Jay 2026-12-22 report 2: the file path label under a thumbnail must keep the whole path or
+    # a fully visible ellipsis, with the text descenders inside the tile. Check 112x132 at 150%
+    # font scaling and a smaller tile with the default font.
+    function Test-ThumbCaption([Drawing.Font]$Font,[int]$TileW,[int]$TileH,[string]$Title){
+        $gallery=[DqixTileGallery]::new()
+        $gallery.Font=$Font
+        $gallery.TileWidth=$TileW;$gallery.TileHeight=$TileH;$gallery.ShowSubtitles=$false
+        $tile=[DqixTileItem]::new();$tile.Title=$Title
+        $gallery.Items.Add($tile)
+        $line=[Math]::Max(18,[Windows.Forms.TextRenderer]::MeasureText('Agjpqy',$Font).Height+1)
+        $captionTop=$TileH-5-$line
+        $bmp=[Drawing.Bitmap]::new($TileW,$TileH)
+        $g=[Drawing.Graphics]::FromImage($bmp)
+        try {
+            InvokePrivate $gallery 'Draw' @($g,0,$tile,[Drawing.Rectangle]::new(0,0,$TileW,$TileH),$false)|Out-Null
+            $minY=$TileH;$maxY=-1;$minX=$TileW;$maxX=-1;$count=0
+            for($y=$captionTop;$y -lt $TileH-1;$y++){for($x=1;$x -lt $TileW-1;$x++){
+                $p=$bmp.GetPixel($x,$y)
+                if($p.R -gt 180 -and $p.G -gt 180 -and $p.B -gt 180){$count++;if($y -lt $minY){$minY=$y};if($y -gt $maxY){$maxY=$y};if($x -lt $minX){$minX=$x};if($x -gt $maxX){$maxX=$x}}
+            }}
+            $area=$gallery.ImageArea
+            return [pscustomobject]@{Count=$count;MinX=$minX;MaxX=$maxX;MinY=$minY;MaxY=$maxY;Line=$line;CaptionTop=$captionTop;CaptionBottom=$TileH-5;AreaHeight=$area.Height;TileW=$TileW;TileH=$TileH}
+        } finally { $g.Dispose();$bmp.Dispose();$gallery.Dispose() }
+    }
+    $bigFont=[Drawing.Font]::new('Segoe UI',[single]13.5)
+    $smallFont=[Drawing.Font]::new('Segoe UI',[single]9)
+    try {
+        $longPath='data/enemy/e001.gp2 > body/model/gjpqy_body.nsbmd'
+        $big=Test-ThumbCaption $bigFont 112 132 $longPath
+        $small=Test-ThumbCaption $smallFont 112 132 $longPath
+        $smallTile=Test-ThumbCaption $smallFont 84 104 $longPath
+        $shortPath=Test-ThumbCaption $smallFont 112 132 'body.nsbmd'
+        Write-Host ("Caption measurement 1350x850@150%: tile 112x132 font {0}pt line {1}, areaH {2}, caption top {3}..{4}, text y {5}..{6} x {7}..{8} pixels {9}" -f $bigFont.SizeInPoints,$big.Line,$big.AreaHeight,$big.CaptionTop,$big.CaptionBottom,$big.MinY,$big.MaxY,$big.MinX,$big.MaxX,$big.Count)
+        Write-Host ("Caption measurement smaller: tile 84x104 font {0}pt line {1}, areaH {2}, caption top {3}..{4}, text y {5}..{6} x {7}..{8} pixels {9}" -f $smallFont.SizeInPoints,$smallTile.Line,$smallTile.AreaHeight,$smallTile.CaptionTop,$smallTile.CaptionBottom,$smallTile.MinY,$smallTile.MaxY,$smallTile.MinX,$smallTile.MaxX,$smallTile.Count)
+        Assert 'Thumbnail caption descenders stay inside the tile at 1350x850@150%' ($big.Count -gt 10 -and $big.MinY -ge $big.CaptionTop -and $big.MaxY -lt ($big.CaptionBottom - 1) -and $big.MinX -ge 0 -and $big.MaxX -le ($big.TileW - 5))
+        Assert 'Thumbnail caption fits the whole or ellipsized path at smaller tile sizes and default font' ($small.Count -gt 10 -and $small.MinY -ge $small.CaptionTop -and $small.MaxY -lt ($small.CaptionBottom - 1) -and $small.MaxX -le ($small.TileW - 5) -and $smallTile.Count -gt 10 -and $smallTile.MinY -ge $smallTile.CaptionTop -and $smallTile.MaxY -lt ($smallTile.CaptionBottom - 1) -and $smallTile.MaxX -le ($smallTile.TileW - 5) -and $shortPath.Count -gt 10 -and $shortPath.MaxY -lt ($shortPath.CaptionBottom - 1) -and $small.AreaHeight -gt 20 -and $smallTile.AreaHeight -gt 20)
+    } finally { $bigFont.Dispose();$smallFont.Dispose() }
+    # Jay 2026-12-22 report 3: thumbnails frame the model from its bind-pose outline projected on
+    # screen, filling the image area with about a 5% margin instead of the old bounding-sphere fit.
+    $slabPart=[DqixModelPart]::new();$slabPart.MaterialIndex=0;$slabPart.MaterialName='slab';$slabPart.HasFlatColor=$true;$slabPart.FlatR=220;$slabPart.FlatG=140;$slabPart.FlatB=60;$slabPart.DoubleSided=$true
+    foreach($p in @(@(-4,-1,-0.1),@(4,-1,-0.1),@(4,1,-0.1),@(-4,1,-0.1),@(-4,-1,0.1),@(4,-1,0.1),@(4,1,0.1),@(-4,1,0.1))){$slabPart.Positions.Add([Windows.Media.Media3D.Point3D]::new($p[0],$p[1],$p[2]))}
+    foreach($i in @(0,1,2,0,2,3,4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7)){$slabPart.Indices.Add($i)}
+    $slabMesh=[DqixModelMesh]::new();$slabMesh.ModelName='synthetic-slab';$slabMesh.Parts.Add($slabPart);$slabMesh.Bounds=[Windows.Media.Media3D.Rect3D]::new(-4,-1,-0.1,8,2,0.2)
+    function Measure-ThumbBounds($Camera,[int]$W,[int]$H){
+        $opts=[DqixModelBrowser]::ThumbnailRasterOptions()
+        $frame=[DqixModelFrame]::new($W,$H,$opts.BackgroundR,$opts.BackgroundG,$opts.BackgroundB)
+        [void][DqixModelRasterizer]::Render($frame,$Camera,$slabMesh.Parts,$noTexture,$opts,[Threading.CancellationToken]::None)
+        $minX=$W;$minY=$H;$maxX=-1;$maxY=-1;$count=0
+        for($y=0;$y -lt $H;$y++){for($x=0;$x -lt $W;$x++){
+            $i=($y*$W+$x)*4
+            if($frame.Pixels[$i] -ne $opts.BackgroundB -or $frame.Pixels[$i+1] -ne $opts.BackgroundG -or $frame.Pixels[$i+2] -ne $opts.BackgroundR){
+                $count++;if($x -lt $minX){$minX=$x};if($x -gt $maxX){$maxX=$x};if($y -lt $minY){$minY=$y};if($y -gt $maxY){$maxY=$y}
+            }
+        }}
+        return [pscustomobject]@{MinX=$minX;MinY=$minY;MaxX=$maxX;MaxY=$maxY;Count=$count}
+    }
+    $oldCam=[DqixModelCamera]::new();$oldBounds=$slabMesh.Bounds
+    $oldCam.Center=[Windows.Media.Media3D.Point3D]::new($oldBounds.X+$oldBounds.SizeX/2,$oldBounds.Y+$oldBounds.SizeY/2,$oldBounds.Z+$oldBounds.SizeZ/2)
+    $oldCam.Radius=[Math]::Max(0.01,[Windows.Media.Media3D.Vector3D]::new($oldBounds.SizeX,$oldBounds.SizeY,$oldBounds.SizeZ).Length/2)
+    $oldCam.Yaw=[DqixModelThumbnailRecipe]::CanonicalYaw;$oldCam.Pitch=[DqixModelThumbnailRecipe]::CanonicalPitch;$oldCam.Fit(1.0)
+    $oldBox=Measure-ThumbBounds $oldCam 102 102
+    $newCam=[DqixModelThumbnailFraming]::Frame($slabMesh,[DqixModelThumbnailRecipe]::CanonicalYaw,[DqixModelThumbnailRecipe]::CanonicalPitch,102,102)
+    $newBox=Measure-ThumbBounds $newCam 102 102
+    $listCam=[DqixModelThumbnailFraming]::Frame($slabMesh,[DqixModelThumbnailRecipe]::CanonicalYaw,[DqixModelThumbnailRecipe]::CanonicalPitch,44,44)
+    $listBox=Measure-ThumbBounds $listCam 44 44
+    $wideCam=[DqixModelThumbnailFraming]::Frame($slabMesh,[DqixModelThumbnailRecipe]::CanonicalYaw,[DqixModelThumbnailRecipe]::CanonicalPitch,102,82)
+    $wideBox=Measure-ThumbBounds $wideCam 102 82
+    $oldW=$oldBox.MaxX-$oldBox.MinX+1;$newW=$newBox.MaxX-$newBox.MinX+1
+    $tightTolerance=[Math]::Max(2,[Math]::Ceiling(102*0.03))
+    $left=$newBox.MinX;$right=101-$newBox.MaxX;$top=$newBox.MinY;$bottom=101-$newBox.MaxY
+    $verticalTight=($newBox.MaxY-$newBox.MinY) -ge ($newBox.MaxX-$newBox.MinX)
+    Write-Host ("Thumbnail framing measurement 102x102: old box {0} px wide, new box x {1}..{2} y {3}..{4} margins L{5} R{6} T{7} B{8}; list 44x44 margins L{9} R{10} T{11} B{12}; wide 102x82 margins L{13} R{14} T{15} B{16}" -f $oldW,$newBox.MinX,$newBox.MaxX,$newBox.MinY,$newBox.MaxY,$left,$right,$top,$bottom,$listBox.MinX,(43-$listBox.MaxX),$listBox.MinY,(43-$listBox.MaxY),$wideBox.MinX,(101-$wideBox.MaxX),$wideBox.MinY,(81-$wideBox.MaxY))
+    Assert 'Thumbnail framing fills the 102x102 tile from the projected outline with about 5% margin' ($newBox.Count -gt 100 -and $newW -gt ($oldW+3) -and $left -ge 3 -and $right -ge 3 -and $top -ge 3 -and $bottom -ge 3 -and (($verticalTight -and [Math]::Abs($top-5) -le $tightTolerance -and [Math]::Abs($bottom-5) -le $tightTolerance) -or ((-not $verticalTight) -and [Math]::Abs($left-5) -le $tightTolerance -and [Math]::Abs($right-5) -le $tightTolerance)))
+    Assert 'Thumbnail framing keeps the 5% margin on the 44x44 list image and 102x82 tile area' ($listBox.Count -gt 20 -and $listBox.MinX -ge 1 -and (43-$listBox.MaxX) -ge 1 -and $listBox.MinY -ge 1 -and (43-$listBox.MaxY) -ge 1 -and ([Math]::Min($listBox.MinX,(43-$listBox.MaxX)) -le 3) -and $wideBox.Count -gt 100 -and $wideBox.MinX -ge 3 -and (101-$wideBox.MaxX) -ge 3 -and $wideBox.MinY -ge 2 -and (81-$wideBox.MaxY) -ge 2)
+    # Jay 2026-12-22 audit defect 3: the 44x44 list image supersamples thin or large models
+    # instead of point-sampling past them and leaving a blank thumbnail.
+    $thinPart=[DqixModelPart]::new();$thinPart.MaterialIndex=0;$thinPart.MaterialName='thin';$thinPart.HasFlatColor=$true;$thinPart.FlatR=220;$thinPart.FlatG=140;$thinPart.FlatB=60;$thinPart.DoubleSided=$true
+    foreach($p in @(@(-6,-500,0),@(6,-500,0),@(6,500,0),@(-6,500,0))){$thinPart.Positions.Add([Windows.Media.Media3D.Point3D]::new($p[0],$p[1],$p[2]))}
+    foreach($i in @(0,1,2,0,2,3)){$thinPart.Indices.Add($i)}
+    $thinMesh=[DqixModelMesh]::new();$thinMesh.ModelName='synthetic-thin';$thinMesh.Parts.Add($thinPart);$thinMesh.Bounds=[Windows.Media.Media3D.Rect3D]::new(-6,-500,0,12,1000,0)
+    $thinCam=[DqixModelThumbnailFraming]::Frame($thinMesh,[DqixModelThumbnailRecipe]::CanonicalYaw,[DqixModelThumbnailRecipe]::CanonicalPitch,44,44)
+    $listOptions=[DqixModelBrowser]::ThumbnailRasterOptions(44,44)
+    $gridOptions=[DqixModelBrowser]::ThumbnailRasterOptions(102,102)
+    function Count-ThinPixels($Options){
+        $frame=[DqixModelFrame]::new(44,44,$Options.BackgroundR,$Options.BackgroundG,$Options.BackgroundB)
+        [void][DqixModelRasterizer]::Render($frame,$thinCam,$thinMesh.Parts,$noTexture,$Options,[Threading.CancellationToken]::None)
+        $count=0
+        for($i=0;$i -lt $frame.Pixels.Length;$i+=4){if($frame.Pixels[$i] -ne $Options.BackgroundB -or $frame.Pixels[$i+1] -ne $Options.BackgroundG -or $frame.Pixels[$i+2] -ne $Options.BackgroundR){$count++}}
+        return $count
+    }
+    $pointOptions=[DqixModelBrowser]::ThumbnailRasterOptions(44,44);$pointOptions.Supersample=1
+    $pointPixels=Count-ThinPixels $pointOptions
+    $superPixels=Count-ThinPixels $listOptions
+    Assert 'List thumbnail raster options supersample the 44x44 image and leave grid tiles at 1x' ($listOptions.Supersample -eq 6 -and $gridOptions.Supersample -eq 1 -and $pointPixels -eq 0 -and $superPixels -gt 0)
+
+    # Jay 2026-12-22 audit defect 5: tiny extents must not use a 0.01 camera floor, and
+    # far outlier vertices must not shrink the visible mesh below one pixel.
+    $tinyPart=[DqixModelPart]::new();$tinyPart.MaterialIndex=0;$tinyPart.MaterialName='tiny';$tinyPart.HasFlatColor=$true;$tinyPart.FlatR=220;$tinyPart.FlatG=140;$tinyPart.FlatB=60;$tinyPart.DoubleSided=$true
+    foreach($p in @(@(0,0,1.5),@(0.00000565,0,1.5),@(0.00000565,0.00000565,1.5),@(0,0.00000565,1.5))){$tinyPart.Positions.Add([Windows.Media.Media3D.Point3D]::new($p[0],$p[1],$p[2]))}
+    foreach($i in @(0,1,2,0,2,3)){$tinyPart.Indices.Add($i)}
+    $tinyMesh=[DqixModelMesh]::new();$tinyMesh.ModelName='synthetic-tiny';$tinyMesh.Parts.Add($tinyPart);$tinyMesh.Bounds=[Windows.Media.Media3D.Rect3D]::new(0,0,1.5,0.00000565,0.00000565,0)
+    $tinyCenter=[Windows.Media.Media3D.Point3D]::new(0,0,0);$tinyRadius=0.0
+    [DqixModelCameraBounds]::Fit($tinyMesh,[ref]$tinyCenter,[ref]$tinyRadius)
+    $tinyCamera=[DqixModelCamera]::new();$tinyCamera.Center=$tinyCenter;$tinyCamera.Radius=$tinyRadius;$tinyCamera.Yaw=0.5;$tinyCamera.Pitch=0.15;$tinyCamera.Fit(256.0/192)
+    $tinyFrame=[DqixModelFrame]::new(256,192,28,32,42)
+    [void][DqixModelRasterizer]::Render($tinyFrame,$tinyCamera,$tinyMesh.Parts,$noTexture,[DqixModelRasterOptions]::new(),[Threading.CancellationToken]::None)
+    $tinyPixels=0;for($i=0;$i -lt $tinyFrame.Pixels.Length;$i+=4){if($tinyFrame.Pixels[$i] -ne 42 -or $tinyFrame.Pixels[$i+1] -ne 32 -or $tinyFrame.Pixels[$i+2] -ne 28){$tinyPixels++}}
+    $tinyListCam=[DqixModelThumbnailFraming]::Frame($tinyMesh,[DqixModelThumbnailRecipe]::CanonicalYaw,[DqixModelThumbnailRecipe]::CanonicalPitch,44,44)
+    $tinyListFrame=[DqixModelFrame]::new(44,44,$listOptions.BackgroundR,$listOptions.BackgroundG,$listOptions.BackgroundB)
+    [void][DqixModelRasterizer]::Render($tinyListFrame,$tinyListCam,$tinyMesh.Parts,$noTexture,$listOptions,[Threading.CancellationToken]::None)
+    $tinyListPixels=0;for($i=0;$i -lt $tinyListFrame.Pixels.Length;$i+=4){if($tinyListFrame.Pixels[$i] -ne $listOptions.BackgroundB -or $tinyListFrame.Pixels[$i+1] -ne $listOptions.BackgroundG -or $tinyListFrame.Pixels[$i+2] -ne $listOptions.BackgroundR){$tinyListPixels++}}
+    Assert 'Tiny geometry keeps its real camera radius and renders in full and list views' ($tinyRadius -lt 0.01 -and $tinyRadius -gt 0.000001 -and $tinyPixels -gt 0 -and $tinyListPixels -gt 0)
+    $outlierPart=[DqixModelPart]::new();$outlierPart.MaterialIndex=0;$outlierPart.MaterialName='outlier';$outlierPart.HasFlatColor=$true;$outlierPart.FlatR=220;$outlierPart.FlatG=140;$outlierPart.FlatB=60;$outlierPart.DoubleSided=$true
+    foreach($p in @(@(-1,-1,0),@(1,-1,0),@(1,1,0),@(-1,1,0))){$outlierPart.Positions.Add([Windows.Media.Media3D.Point3D]::new($p[0],$p[1],$p[2]))}
+    foreach($gy in @(-0.75,-0.5,-0.25,0,0.25,0.5,0.75)){foreach($gx in @(-0.75,-0.5,-0.25,0,0.25,0.5)){$outlierPart.Positions.Add([Windows.Media.Media3D.Point3D]::new($gx,$gy,0))}}
+    foreach($p in @(@(65000,65000,65000),@(65002,65000,65000),@(65002,65002,65000),@(65000,65002,65000))){$outlierPart.Positions.Add([Windows.Media.Media3D.Point3D]::new($p[0],$p[1],$p[2]))}
+    foreach($i in @(0,1,2,0,2,3,46,47,48,46,48,49)){$outlierPart.Indices.Add($i)}
+    $outlierMesh=[DqixModelMesh]::new();$outlierMesh.ModelName='synthetic-outlier';$outlierMesh.Parts.Add($outlierPart);$outlierMesh.Bounds=[Windows.Media.Media3D.Rect3D]::new(-1,-1,0,65003,65003,65000)
+    $outlierCenter=[Windows.Media.Media3D.Point3D]::new(0,0,0);$outlierRadius=0.0
+    [DqixModelCameraBounds]::Fit($outlierMesh,[ref]$outlierCenter,[ref]$outlierRadius)
+    $outlierCamera=[DqixModelCamera]::new();$outlierCamera.Center=$outlierCenter;$outlierCamera.Radius=$outlierRadius;$outlierCamera.Yaw=0.5;$outlierCamera.Pitch=0.15;$outlierCamera.Fit(256.0/192)
+    $outlierFrame=[DqixModelFrame]::new(256,192,28,32,42)
+    [void][DqixModelRasterizer]::Render($outlierFrame,$outlierCamera,$outlierMesh.Parts,$noTexture,[DqixModelRasterOptions]::new(),[Threading.CancellationToken]::None)
+    $outlierPixels=0;for($i=0;$i -lt $outlierFrame.Pixels.Length;$i+=4){if($outlierFrame.Pixels[$i] -ne 42 -or $outlierFrame.Pixels[$i+1] -ne 32 -or $outlierFrame.Pixels[$i+2] -ne 28){$outlierPixels++}}
+    Assert 'Outlier vertices are ignored by camera bounds and the regular mesh renders' ([Math]::Abs($outlierCenter.X) -lt 0.01 -and [Math]::Abs($outlierCenter.Y) -lt 0.01 -and $outlierRadius -lt 10 -and $outlierRadius -gt 1 -and $outlierPixels -gt 0)
+
+    # Animation controls: no-clip models say so plainly; clips list, play, pause, stop, scrub and reset to bind pose.
+    InvokePrivate $browser 'PrepareAnimation' @()|Out-Null; Pump
+    $noClips=$browser.Controls.Find('AnimationNoClips',$true)[0]
+    $clipCombo=$browser.Controls.Find('AnimationClip',$true)[0]
+    $playButton=$browser.Controls.Find('PlayAnimation',$true)[0]
+    $stopButton=$browser.Controls.Find('StopAnimation',$true)[0]
+    $resetButton=$browser.Controls.Find('ResetBindPose',$true)[0]
+    $scrub=$browser.Controls.Find('AnimationScrub',$true)[0]
+    Assert 'No-clip model states plainly that there are no animation clips' ($noClips.Visible -and $noClips.Text -eq 'No animation clips for this model.' -and (-not $clipCombo.Visible) -and (-not $playButton.Enabled) -and (-not $stopButton.Enabled) -and (-not $resetButton.Enabled) -and (-not $scrub.Enabled))
+    Assert 'Animation strip stays enabled instead of looking broken when there are no clips' ($browser.Controls.Find('AnimationAdvancedPanel',$true).Length -eq 0 -and $playButton.Enabled -eq $false)
+
+    $animPart=[DqixModelPart]::new();$animPart.MaterialIndex=0;$animPart.MaterialName='animated';$animPart.HasFlatColor=$true;$animPart.FlatR=200;$animPart.FlatG=120;$animPart.FlatB=80;$animPart.DoubleSided=$true
+    foreach($p in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0),[Windows.Media.Media3D.Point3D]::new(1,-1,0),[Windows.Media.Media3D.Point3D]::new(0,1,0))){$animPart.Positions.Add($p)}
+    foreach($i in @(0,1,2)){$animPart.Indices.Add($i)}
+    $animMesh=[DqixModelMesh]::new();$animMesh.ModelName='synthetic-anim';$animMesh.Parts.Add($animPart)
+    $animMesh.Bounds=[Windows.Media.Media3D.Rect3D]::new(-1,-1,0,2,2,0.1)
+    $animMesh.JointNames.Add('root');$animMesh.Joints=1
+    $animMesh.JointParent=[int[]]@(-1)
+    $bindPoints=[Collections.Generic.List[Windows.Media.Media3D.Point3D]]::new()
+    foreach($p in $animPart.Positions){$bindPoints.Add($p)}
+    $animMesh.BindPositions=$bindPoints.ToArray()
+    $identity=[Windows.Media.Media3D.Matrix3D]::Identity
+    $animMesh.JointRestLocal=[Windows.Media.Media3D.Matrix3D[]]@($identity)
+    $animMesh.JointStaticAbove=[Windows.Media.Media3D.Matrix3D[]]@($identity)
+    $animMesh.JointInverseBind=[Windows.Media.Media3D.Matrix3D[]]@($identity)
+    $animMesh.InfluenceCount=[int[]]@(1,1,1)
+    $animMesh.InfluenceJoint=New-Object 'int[]' 15
+    $animMesh.InfluenceWeight=[double[]]@(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0)
+    $animClip=[DqixModelClip]::new();$animClip.Name='test-clip';$animClip.Duration=0.2
+    $animTrack=[DqixModelJointTrack]::new();$animTrack.Joint=0;$animTrack.Times=[double[]]@(0,0.1,0.2)
+    $m0=[Windows.Media.Media3D.Matrix3D]::Identity
+    $m1=[Windows.Media.Media3D.Matrix3D]::Identity;$m1.OffsetX=0.25
+    $m2=[Windows.Media.Media3D.Matrix3D]::Identity;$m2.OffsetX=0.5
+    $animTrack.Frames=[Windows.Media.Media3D.Matrix3D[]]@($m0,$m1,$m2)
+    $animClip.Tracks.Add($animTrack);$animMesh.Clips.Add($animClip)
+    $animResult=[DqixModelResult]::new();$animResult.Mesh=$animMesh;$animResult.ContextId='synthetic:anim';$animResult.CacheKey='synthetic:anim'
+    $browser.GetType().GetProperty('CurrentResult',[Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($browser,$animResult)
+    InvokePrivate $browser 'Present' @($animResult)|Out-Null
+    InvokePrivate $browser 'PrepareAnimation' @()|Out-Null; Pump
+    $partTree=Field $browser 'partTree'
+    $groupNodes=TreeNodeByName $partTree.Nodes 'group:nodes'
+    Assert 'Animation clip is listed and the control strip is ready to use' ($clipCombo.Visible -and $clipCombo.Items.Count -eq 2 -and (-not $noClips.Visible) -and $browser.Clips.Count -eq 1 -and $groupNodes.Nodes.Count -eq 1 -and $groupNodes.Nodes[0].Name -eq 'node:0' -and $groupNodes.Nodes[0].Text -eq 'Node 0: root')
+    $noJoint=[DqixViewportProbe]::Hash($surface.Image)
+    $groupNodes.Expand(); Pump
+    $partTree.SelectedNode=$groupNodes.Nodes[0]; Pump
+    Assert 'Selecting a skeleton node row marks that node and reports its parent' ($browser.SelectedJointIndex -eq 0 -and $browser.SelectedPartIndex -eq -1 -and $browser.SelectedJointReport().Contains('Node 0 (root)') -and $browser.SelectedJointReport().Contains('parent -1') -and (Field $browser 'raster').MarkerLines.Count -eq 3 -and [DqixViewportProbe]::Hash($surface.Image) -ne $noJoint)
+    $browser.SelectJoint(-1); Pump
+    Assert 'Clearing node selection removes the node marker' ($browser.SelectedJointIndex -eq -1 -and (Field $browser 'raster').MarkerLines.Count -eq 0)
+    $clipSelected=$browser.SelectClip('test-clip')
+    Assert 'Clip selection enables transport, scrub and bind-pose controls' ($clipSelected -and $clipCombo.SelectedIndex -eq 1 -and $playButton.Enabled -and $stopButton.Enabled -and $resetButton.Enabled -and $scrub.Enabled -and $scrub.Maximum -eq 2 -and $scrub.Value -eq 0 -and $browser.AnimationFrame -eq 0)
+    $browser.PlayAnimation('test-clip'); Pump
+    Assert 'Play starts playback and shows Pause' ($browser.IsAnimating -and $playButton.Text -eq 'Pause')
+    $browser.PauseAnimation(); Pump
+    Assert 'Pause stops playback and restores the Play label' ((-not $browser.IsAnimating) -and $playButton.Text -eq 'Play')
+    $scrub.Value=1; Pump
+    Assert 'Moving the scrub bar seeks to that source frame and pauses' ($browser.AnimationFrame -eq 1 -and [Math]::Abs($browser.AnimationTime-0.1) -lt 1e-9 -and (-not $browser.IsAnimating))
+    $scrub.Value=2; Pump
+    $browser.StopAnimation(); Pump
+    Assert 'Stop returns to the first frame while keeping the clip selected' ($browser.AnimationFrame -eq 0 -and $browser.IsAnimating -eq $false -and $clipCombo.SelectedIndex -eq 1 -and $scrub.Value -eq 0)
+    $scrub.Value=2; Pump
+    $resetButton.PerformClick(); Pump
+    Assert 'Reset to bind pose clears the clip and returns to frame zero' ($clipCombo.SelectedIndex -eq 0 -and $browser.AnimationFrame -eq 0 -and (-not $browser.IsAnimating) -and (-not $playButton.Enabled) -and (-not $resetButton.Enabled) -and $noClips.Visible -eq $false)
+    # Single-frame clips and unavailable staged clips (audit defect 2).
+    $singleClip=[DqixModelClip]::new();$singleClip.Name='stand';$singleClip.Duration=0
+    $singleTrack=[DqixModelJointTrack]::new();$singleTrack.Joint=0;$singleTrack.Times=[double[]]@(0);$singleTrack.Frames=[Windows.Media.Media3D.Matrix3D[]]@([Windows.Media.Media3D.Matrix3D]::Identity)
+    $singleClip.Tracks.Add($singleTrack);$animMesh.Clips.Add($singleClip)
+    InvokePrivate $browser 'PrepareAnimation' @()|Out-Null; Pump
+    $singleSelected=$browser.SelectClip('stand')
+    Assert 'Single-frame clip is listed and selectable' ($singleSelected -and $clipCombo.Items.Count -eq 3 -and $clipCombo.SelectedIndex -eq 2 -and $playButton.Enabled -and $browser.AnimationFrame -eq 0)
+    $browser.PlayAnimation('stand'); Pump
+    Assert 'Single-frame clip Play is accepted and holds frame zero' ($browser.IsAnimating -and $browser.StatusText.Contains("Playing 'stand'") -and $browser.AnimationFrame -eq 0)
+    $browser.PauseAnimation(); Pump
+    Assert 'Single-frame clip pauses cleanly' ((-not $browser.IsAnimating) -and $playButton.Text -eq 'Play')
+    $animResult.UnavailableAnimations=1
+    [void]$browser.SelectClip('stand'); Pump
+    Assert 'Unavailable staged clips are reported without guessing a clip row' ($browser.StatusText.Contains('1 staged clip(s) unavailable') -and $browser.Clips.Count -eq 2 -and $browser.StatusText -notmatch 'guessed')
+    $animResult.UnavailableAnimations=0
+    $noPlayableMesh=[DqixModelMesh]::new();$noPlayableMesh.ModelName='no-playable'
+    $noPlayableResult=[DqixModelResult]::new();$noPlayableResult.Mesh=$noPlayableMesh;$noPlayableResult.ContextId='synthetic:no-playable';$noPlayableResult.CacheKey='synthetic:no-playable';$noPlayableResult.UnavailableAnimations=1
+    $browser.GetType().GetProperty('CurrentResult',[Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($browser,$noPlayableResult)
+    InvokePrivate $browser 'Present' @($noPlayableResult)|Out-Null
+    InvokePrivate $browser 'PrepareAnimation' @()|Out-Null; Pump
+    Assert 'Model with no emitted clips says staged clips are unavailable' ($noClips.Visible -and $noClips.Text.Contains('1 staged clip(s) unavailable'))
+
+    # Empty geometry must show a clear status instead of a silent blank or stale frame.
+    $emptyMesh=[DqixModelMesh]::new();$emptyMesh.ModelName='empty-model';$emptyMesh.Bounds=[Windows.Media.Media3D.Rect3D]::Empty
+    $emptyResult=[DqixModelResult]::new();$emptyResult.Mesh=$emptyMesh;$emptyResult.ContextId='synthetic:empty';$emptyResult.CacheKey='synthetic:empty'
+    $browser.GetType().GetProperty('CurrentResult',[Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($browser,$emptyResult)
+    InvokePrivate $browser 'Present' @($emptyResult)|Out-Null
+    InvokePrivate $browser 'PrepareAnimation' @()|Out-Null; Pump
+    $stateControl=$browser.Controls.Find('ModelState',$true)[0]
+    Assert 'Empty model shows drawable-geometry status rather than a silent blank frame' ($stateControl.Visible -and $stateControl.Text.Contains('No drawable geometry') -and $surface.Image -ne $null)
+    $browser.GetType().GetProperty('CurrentResult',[Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($browser,$result)
+    InvokePrivate $browser 'Present' @($result)|Out-Null
+    InvokePrivate $browser 'PrepareAnimation' @()|Out-Null; Pump
+    Assert 'Successful present hides the status overlay again' (-not $stateControl.Visible)
 
     # Scene-thumbnail cache path budget. The owner prepared-workspace layout produced a
     # 143-char cache root, a 229-char PNG and a 266-char old-style temporary name.

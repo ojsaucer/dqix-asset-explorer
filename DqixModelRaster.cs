@@ -29,7 +29,14 @@ public enum DqixModelSampling
 public sealed class DqixModelRasterOptions
 {
     public DqixModelSampling Sampling = DqixModelSampling.Nearest;
+    // True forces both faces for every part (legacy behaviour). When false and HonorDoubleSided is
+    // true, each part's native DoubleSided flag decides: single-sided parts are then back-face
+    // culled like the DS hardware and double-sided parts render both faces. The main preview, map
+    // scenes and thumbnails set TwoSided = false and HonorDoubleSided = true explicitly.
     public bool TwoSided = true;
+    public bool HonorDoubleSided;
+    // Model rest views set this so a single-sided model that culls to zero pixels is drawn two-sided
+    // instead of vanishing. Map scenes and thumbnails keep single-sided culling.
     // Matches the retained WPF scene: AmbientLight(150,150,150) + white DirectionalLight(-1,-2,-3).
     public double Ambient = 150.0 / 255.0;
     public Vector3D LightDirection = new Vector3D(-1, -2, -3);
@@ -37,7 +44,8 @@ public sealed class DqixModelRasterOptions
     public bool DrawTextured = true;
     // Edge anti-aliasing by supersampling: the scene is rasterised at Supersample x in each axis and
     // box-downsampled. 1 disables it. The DS anti-aliases opaque polygon edges only (never texture
-    // interiors), so this is a display refinement, not texture filtering. Clamped to 1..4 at render.
+    // interiors), so this is a display refinement, not texture filtering. Clamped to 1..8 at render
+    // (and reduced further if the enlarged frame would exceed the bounded frame size).
     public int Supersample = 1;
     // Off keeps the unlit look the preview shipped with; on shades every triangle with the retained
     // ambient and directional light, using the model's own normals.
@@ -45,6 +53,7 @@ public sealed class DqixModelRasterOptions
     // Draws triangle edges instead of filled triangles. Texture work is skipped, so the result is
     // geometry only, as the control says.
     public bool Wireframe;
+    public bool FallbackTwoSidedWhenBlank;
     // Index into the parts list passed to Render (before the alpha sort) to highlight, or -1.
     public int HighlightPart = -1;
     public int HighlightR = 255, HighlightG = 230, HighlightB = 90;
@@ -58,6 +67,9 @@ public sealed class DqixModelRasterOptions
     // Bounding-box edges, drawn after the skeleton overlay in their own colour.
     public List<Point3D[]> BoundsLines = new List<Point3D[]>();
     public int BoundsR = 90, BoundsG = 200, BoundsB = 255;
+    // Selected skeleton-node marker drawn after the other overlays, in its own colour.
+    public List<Point3D[]> MarkerLines = new List<Point3D[]>();
+    public int MarkerR = 255, MarkerG = 230, MarkerB = 90;
 }
 
 // Orbit camera with the exact parameterisation used by the retained WPF presenter, so camera
@@ -101,6 +113,228 @@ public sealed class DqixModelCamera
     public double Far { get { return Math.Max(Near * 2, Radius * FarFactor); } }
 }
 
+// Camera framing bounds that ignore extreme outlier vertices. Normal meshes keep the same
+// center and radius as before. A small set of vertices far outside the axis median band (the
+// z017b case: 4 vertices about 65,000 units away from a 10-unit monster) must not shrink the
+// visible mesh below one pixel. The check only changes the camera, never vertex or asset data.
+public static class DqixModelCameraBounds
+{
+    public const double OutlierMads = 64.0;
+    const double MinRadius = 1e-6;
+    static double Axis(Point3D p, int axis) { return axis == 0 ? p.X : axis == 1 ? p.Y : p.Z; }
+    public static List<Point3D> WithoutOutliers(List<Point3D> points)
+    {
+        if (points == null || points.Count < 5) return points;
+        double[] low = new double[3], high = new double[3];
+        for (int axis = 0; axis < 3; axis++)
+        {
+            var vals = new double[points.Count];
+            for (int i = 0; i < points.Count; i++) vals[i] = Axis(points[i], axis);
+            Array.Sort(vals);
+            double med = vals[(vals.Length - 1) / 2];
+            var dev = new double[vals.Length];
+            for (int i = 0; i < vals.Length; i++) dev[i] = Math.Abs(vals[i] - med);
+            Array.Sort(dev);
+            double mad = dev[(dev.Length - 1) / 2];
+            if (mad > 0) { low[axis] = med - OutlierMads * mad; high[axis] = med + OutlierMads * mad; }
+            else { low[axis] = vals[0]; high[axis] = vals[vals.Length - 1]; }
+        }
+        var kept = new List<Point3D>(points.Count);
+        foreach (Point3D p in points)
+        {
+            bool ok = true;
+            for (int axis = 0; axis < 3; axis++) { double v = Axis(p, axis); if (v < low[axis] || v > high[axis]) { ok = false; break; } }
+            if (ok) kept.Add(p);
+        }
+        // Only a small tail may be treated as outliers (at most 10% of the points); otherwise
+        // keep the real bounds so a normal sparse mesh is never cropped.
+        int minimumKept = (9 * points.Count + 9) / 10;
+        return kept.Count < minimumKept || kept.Count == points.Count ? points : kept;
+    }
+    static void FitPoints(List<Point3D> points, out Point3D center, out double radius)
+    {
+        List<Point3D> kept = WithoutOutliers(points);
+        if (kept == null || kept.Count == 0) { center = new Point3D(0, 0, 0); radius = MinRadius; return; }
+        double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
+        double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
+        foreach (Point3D p in kept)
+        {
+            if (p.X < minX) minX = p.X; if (p.X > maxX) maxX = p.X;
+            if (p.Y < minY) minY = p.Y; if (p.Y > maxY) maxY = p.Y;
+            if (p.Z < minZ) minZ = p.Z; if (p.Z > maxZ) maxZ = p.Z;
+        }
+        center = new Point3D((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5);
+        double dx = maxX - minX, dy = maxY - minY, dz = maxZ - minZ;
+        radius = Math.Sqrt(dx * dx + dy * dy + dz * dz) * 0.5;
+        if (!(radius >= MinRadius) || Double.IsNaN(radius) || Double.IsInfinity(radius)) radius = MinRadius;
+    }
+    public static void Fit(IList<DqixModelPart> parts, out Point3D center, out double radius)
+    {
+        var points = new List<Point3D>();
+        if (parts != null) foreach (DqixModelPart part in parts)
+            if (part != null && part.Positions != null) foreach (Point3D p in part.Positions) points.Add(p);
+        if (points.Count == 0) { center = new Point3D(0, 0, 0); radius = MinRadius; return; }
+        FitPoints(points, out center, out radius);
+    }
+    public static void Fit(DqixModelMesh mesh, out Point3D center, out double radius)
+    {
+        var points = new List<Point3D>();
+        if (mesh != null && mesh.Parts != null) foreach (DqixModelPart part in mesh.Parts)
+            if (part != null && part.Positions != null) foreach (Point3D p in part.Positions) points.Add(p);
+        if (points.Count == 0)
+        {
+            if (mesh != null && !mesh.Bounds.IsEmpty)
+            {
+                Rect3D b = mesh.Bounds;
+                center = new Point3D(b.X + b.SizeX * 0.5, b.Y + b.SizeY * 0.5, b.Z + b.SizeZ * 0.5);
+                radius = Math.Sqrt(b.SizeX * b.SizeX + b.SizeY * b.SizeY + b.SizeZ * b.SizeZ) * 0.5;
+                if (!(radius >= MinRadius) || Double.IsNaN(radius) || Double.IsInfinity(radius)) radius = MinRadius;
+                return;
+            }
+            center = new Point3D(0, 0, 0); radius = MinRadius; return;
+        }
+        FitPoints(points, out center, out radius);
+    }
+}
+
+// Frames a thumbnail camera from the mesh's bind-pose outline as projected on screen. The
+// canonical view angle is kept; only the distance and look-at point move so the projected
+// outline is centered and fills the frame with a small margin (about 5% on each side).
+public static class DqixModelThumbnailFraming
+{
+    public const double MarginFraction = 0.05;
+
+    public static DqixModelCamera Frame(DqixModelMesh mesh, double yaw, double pitch, int width, int height)
+    {
+        int frameWidth = Math.Max(1, width), frameHeight = Math.Max(1, height);
+        DqixModelCamera camera = new DqixModelCamera { Yaw = yaw, Pitch = pitch };
+        double aspect = frameWidth / (double)frameHeight;
+        double tanHalf = Math.Tan(camera.FieldOfView * Math.PI / 180.0 / 2.0);
+        double margin = Math.Max(0.0, Math.Min(0.45, MarginFraction));
+        double target = 1.0 - 2.0 * margin;
+        List<Point3D> points = BindPosePoints(mesh);
+        if (points.Count == 0)
+        {
+            camera.Center = new Point3D(0, 0, 0);
+            camera.Radius = 1.0;
+            camera.Fit(aspect);
+            return camera;
+        }
+        points = DqixModelCameraBounds.WithoutOutliers(points);
+        double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
+        double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
+        foreach (Point3D point in points)
+        {
+            if (point.X < minX) minX = point.X; if (point.X > maxX) maxX = point.X;
+            if (point.Y < minY) minY = point.Y; if (point.Y > maxY) maxY = point.Y;
+            if (point.Z < minZ) minZ = point.Z; if (point.Z > maxZ) maxZ = point.Z;
+        }
+        Point3D center = new Point3D((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5);
+        double radius = 0;
+        foreach (Point3D point in points)
+        {
+            double dx = point.X - center.X, dy = point.Y - center.Y, dz = point.Z - center.Z;
+            double d = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            if (d > radius) radius = d;
+        }
+        if (!(radius >= 1e-6)) radius = 1e-6;
+        Vector3D forward = new Vector3D(-Math.Sin(yaw) * Math.Cos(pitch), -Math.Sin(pitch), -Math.Cos(yaw) * Math.Cos(pitch));
+        if (forward.LengthSquared < 1e-18) forward = new Vector3D(0, 0, -1); else forward.Normalize();
+        Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
+        if (right.LengthSquared < 1e-18) right = new Vector3D(1, 0, 0); else right.Normalize();
+        Vector3D up = Vector3D.CrossProduct(right, forward); up.Normalize();
+        camera.Center = center; camera.Radius = radius;
+        camera.Fit(aspect);
+        double minDistance = radius * 1.05;
+        double distance = Math.Max(camera.Distance, minDistance);
+        for (int iteration = 0; iteration < 20; iteration++)
+        {
+            Recenter(points, ref center, distance, right, up, forward, aspect, tanHalf);
+            double extentX = 0, extentY = 0;
+            foreach (Point3D point in points)
+            {
+                double ndcX, ndcY;
+                ProjectNdc(point, center, right, up, forward, distance, aspect, tanHalf, out ndcX, out ndcY);
+                if (Math.Abs(ndcX) > extentX) extentX = Math.Abs(ndcX);
+                if (Math.Abs(ndcY) > extentY) extentY = Math.Abs(ndcY);
+            }
+            double extent = Math.Max(extentX, extentY) / target;
+            if (extent <= 0 || Math.Abs(extent - 1.0) <= 0.0005) break;
+            double nextDistance = Math.Max(minDistance, distance * extent);
+            if (Math.Abs(nextDistance - distance) <= distance * 0.00005) break;
+            distance = nextDistance;
+        }
+        Recenter(points, ref center, distance, right, up, forward, aspect, tanHalf);
+        double finalRadius = 1e-6;
+        foreach (Point3D point in points)
+        {
+            double dx = point.X - center.X, dy = point.Y - center.Y, dz = point.Z - center.Z;
+            double d = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            if (d > finalRadius) finalRadius = d;
+        }
+        camera.Center = center;
+        camera.Distance = distance;
+        camera.Radius = finalRadius;
+        return camera;
+    }
+
+    static List<Point3D> BindPosePoints(DqixModelMesh mesh)
+    {
+        List<Point3D> points = new List<Point3D>();
+        if (mesh == null || mesh.Parts == null) return points;
+        foreach (DqixModelPart part in mesh.Parts)
+        {
+            if (part == null || part.Positions == null || part.Positions.Count == 0) continue;
+            if (part.Indices != null && part.Indices.Count > 0)
+            {
+                bool[] used = new bool[part.Positions.Count];
+                foreach (int index in part.Indices)
+                    if (index >= 0 && index < used.Length) used[index] = true;
+                for (int i = 0; i < used.Length; i++)
+                    if (used[i]) points.Add(part.Positions[i]);
+            }
+            else
+            {
+                foreach (Point3D point in part.Positions) points.Add(point);
+            }
+        }
+        return points;
+    }
+
+    static void Recenter(List<Point3D> points, ref Point3D center, double distance, Vector3D right, Vector3D up,
+        Vector3D forward, double aspect, double tanHalf)
+    {
+        for (int pass = 0; pass < 2; pass++)
+        {
+            double minX = double.MaxValue, maxX = double.MinValue, minY = double.MaxValue, maxY = double.MinValue;
+            foreach (Point3D point in points)
+            {
+                double ndcX, ndcY;
+                ProjectNdc(point, center, right, up, forward, distance, aspect, tanHalf, out ndcX, out ndcY);
+                if (ndcX < minX) minX = ndcX; if (ndcX > maxX) maxX = ndcX;
+                if (ndcY < minY) minY = ndcY; if (ndcY > maxY) maxY = ndcY;
+            }
+            double shiftRight = (minX + maxX) * 0.5 * aspect * tanHalf * distance;
+            double shiftUp = (minY + maxY) * 0.5 * tanHalf * distance;
+            if (Math.Abs(shiftRight) < 1e-12 && Math.Abs(shiftUp) < 1e-12) return;
+            center = new Point3D(
+                center.X + right.X * shiftRight + up.X * shiftUp,
+                center.Y + right.Y * shiftRight + up.Y * shiftUp,
+                center.Z + right.Z * shiftRight + up.Z * shiftUp);
+        }
+    }
+
+    static void ProjectNdc(Point3D point, Point3D center, Vector3D right, Vector3D up, Vector3D forward,
+        double distance, double aspect, double tanHalf, out double ndcX, out double ndcY)
+    {
+        double qx = point.X - center.X, qy = point.Y - center.Y, qz = point.Z - center.Z;
+        double depth = qx * forward.X + qy * forward.Y + qz * forward.Z + distance;
+        if (depth < 1e-9) depth = 1e-9;
+        ndcX = (qx * right.X + qy * right.Y + qz * right.Z) / (aspect * tanHalf * depth);
+        ndcY = (qx * up.X + qy * up.Y + qz * up.Z) / (tanHalf * depth);
+    }
+}
+
 // An exact BGRA copy of one verified atlas PNG. Loading never resamples: it is a byte-for-byte
 // format normalisation only.
 public sealed class DqixModelTexture
@@ -108,9 +342,34 @@ public sealed class DqixModelTexture
     public int Width { get; private set; }
     public int Height { get; private set; }
     public byte[] Pixels { get; private set; }
+    bool? alphaEvidence;
+    // True when at least one texel has alpha below 255 (the same evidence the loader records in
+    // DqixModelPart.HasAlpha). NativeAlpha is used as preview opacity only with this evidence.
+    public bool HasAlphaEvidence
+    {
+        get
+        {
+            if (!alphaEvidence.HasValue)
+            {
+                bool found = false;
+                byte[] pixels = Pixels;
+                if (pixels != null) for (int i = 3; i < pixels.Length; i += 4) if (pixels[i] < 255) { found = true; break; }
+                alphaEvidence = found;
+            }
+            return alphaEvidence.Value;
+        }
+    }
     // Area materials retain native addressing instead of expanding potentially huge
     // repeated terrain atlases. Existing model atlases keep the clamp defaults.
     public bool RepeatS, RepeatT, MirrorS, MirrorT;
+    // Apply the part's native sampling addressing when the part uses the original texture with
+    // native UVs instead of an expanded clamp atlas.
+    public void ApplyAddressing(DqixModelPart part)
+    {
+        if (part == null) return;
+        RepeatS = part.TextureRepeatS; RepeatT = part.TextureRepeatT;
+        MirrorS = part.TextureMirrorS; MirrorT = part.TextureMirrorT;
+    }
     DqixModelTexture() { }
     public static DqixModelTexture FromFile(string path)
     {
@@ -138,12 +397,15 @@ public sealed class DqixModelFrame
 {
     public readonly int Width, Height;
     public readonly byte[] Pixels;
+    public readonly int BackgroundR, BackgroundG, BackgroundB;
     public bool TransparentOutput;
+    // True when rasterized geometry changed at least one pixel from the background (overlay lines do not set it).
+    public bool HasVisibleGeometry;
     readonly float[] depth;
     public DqixModelFrame(int width, int height, int r, int g, int b)
     {
         if (width <= 0 || height <= 0 || width > 4096 || height > 4096) throw new ArgumentOutOfRangeException("width", "Frame dimensions outside bounded support.");
-        Width = width; Height = height;
+        Width = width; Height = height; BackgroundR = r; BackgroundG = g; BackgroundB = b;
         Pixels = new byte[width * height * 4];
         depth = new float[width * height];
         for (int i = 0; i < Pixels.Length; i += 4)
@@ -181,27 +443,108 @@ public static class DqixModelRasterizer
     struct ViewVertex { public double X, Y, Z, U, V; }
     struct ScreenVertex { public double X, Y, InvZ, U, V; }
 
+    static void ResetFrame(DqixModelFrame frame, DqixModelRasterOptions options)
+    {
+        byte[] pixels = frame.Pixels;
+        if (frame.TransparentOutput) Array.Clear(pixels, 0, pixels.Length);
+        else for (int i = 0; i < pixels.Length; i += 4)
+        {
+            pixels[i] = (byte)options.BackgroundB; pixels[i + 1] = (byte)options.BackgroundG;
+            pixels[i + 2] = (byte)options.BackgroundR; pixels[i + 3] = 255;
+        }
+        Array.Clear(frame.Depth, 0, frame.Depth.Length);
+        frame.HasVisibleGeometry = false;
+    }
+
     // Returns the number of source triangles submitted (equal to mesh.Triangles), so callers can
     // assert the renderer received the whole parsed mesh exactly like the WPF scene check did.
+    // Two model-level fallbacks stop a model from vanishing: first disable NativeAlpha when it
+    // leaves the frame with no visible geometry, then (for rest views that opt in) draw both faces
+    // when single-sided culling leaves no visible geometry. Culling stays the rule otherwise.
     public static int Render(DqixModelFrame frame, DqixModelCamera camera, IList<DqixModelPart> parts,
         Func<DqixModelPart, DqixModelTexture> textures, DqixModelRasterOptions options, CancellationToken token)
     {
         if (frame == null || camera == null || parts == null) throw new ArgumentNullException("frame");
         if (options == null) options = new DqixModelRasterOptions();
-        int supersample = options.Supersample < 1 ? 1 : (options.Supersample > 4 ? 4 : options.Supersample);
-        if (supersample == 1) return RenderCore(frame, camera, parts, textures, options, token);
-        // Supersample: rasterise into a larger frame with identical aspect, then box-downsample.
-        var high = new DqixModelFrame(frame.Width * supersample, frame.Height * supersample,
-            options.BackgroundR, options.BackgroundG, options.BackgroundB);
-        int submitted = RenderCore(high, camera, parts, textures, options, token);
-        Downsample(high, frame, supersample);
+        int supersample = options.Supersample < 1 ? 1 : (options.Supersample > 8 ? 8 : options.Supersample);
+        while (supersample > 1 && (frame.Width * supersample > 4096 || frame.Height * supersample > 4096)) supersample--;
+        bool usedNative;
+        int submitted = RenderAttempt(frame, camera, parts, textures, options, supersample, false, false, out usedNative, token);
+        if (frame.HasVisibleGeometry) return submitted;
+        if (usedNative)
+        {
+            submitted = RenderAttempt(frame, camera, parts, textures, options, supersample, false, true, out usedNative, token);
+            if (frame.HasVisibleGeometry) return submitted;
+        }
+        if (options.FallbackTwoSidedWhenBlank && !options.TwoSided)
+        {
+            submitted = RenderAttempt(frame, camera, parts, textures, options, supersample, true, false, out usedNative, token);
+            if (frame.HasVisibleGeometry) return submitted;
+            if (usedNative)
+                submitted = RenderAttempt(frame, camera, parts, textures, options, supersample, true, true, out usedNative, token);
+        }
         return submitted;
     }
 
+    static int RenderAttempt(DqixModelFrame frame, DqixModelCamera camera, IList<DqixModelPart> parts,
+        Func<DqixModelPart, DqixModelTexture> textures, DqixModelRasterOptions options, int supersample,
+        bool forceTwoSided, bool disableNativeOpacity, out bool usedNativeOpacity, CancellationToken token)
+    {
+        if (supersample <= 1)
+        {
+            ResetFrame(frame, options);
+            return RenderCore(frame, camera, parts, textures, options, forceTwoSided, disableNativeOpacity, out usedNativeOpacity, token);
+        }
+        // Supersample: rasterise into a larger frame with identical aspect, then box-downsample.
+        var high = new DqixModelFrame(frame.Width * supersample, frame.Height * supersample,
+            options.BackgroundR, options.BackgroundG, options.BackgroundB);
+        int submitted = RenderCore(high, camera, parts, textures, options, forceTwoSided, disableNativeOpacity, out usedNativeOpacity, token);
+        Downsample(high, frame, supersample);
+        frame.HasVisibleGeometry = high.HasVisibleGeometry;
+        return submitted;
+    }
+
+    sealed class AlphaTriangle
+    {
+        public int PartIndex, T;
+        public DqixModelPart Part;
+        public DqixModelTexture Texture;
+        public bool Highlight, TwoSided, NativeOpacity;
+        public double Depth;
+    }
+
+    static bool FrontFacing(ViewVertex a, ViewVertex b, ViewVertex c)
+    {
+        // View space: camera sits at the origin looking along +Z, so a counter-clockwise front face has
+        // a positive cross-product Z component. This matches the parsed COLLADA winding and the DS front face.
+        double bx = b.X - a.X, by = b.Y - a.Y, cx = c.X - a.X, cy = c.Y - a.Y;
+        return bx * cy - by * cx > 1e-12;
+    }
+
+    // NativeAlpha is the native 5-bit polygon alpha attribute (0..31, 31 = opaque) recorded from the
+    // material's polygon attributes. NativeAlpha alone is not evidence of transparency:
+    //  - NativeAlpha 0 is treated as opaque; a zero must never make a model vanish;
+    //  - values 1..30 scale pixel alpha (a * NativeAlpha / 31) only when the material has real alpha
+    //    evidence: its bound texture has alpha with at least one texel below 255, or the loader
+    //    recorded another proven alpha flag (HasAlpha). Without that evidence the part stays opaque;
+    //  - out-of-range values are skipped and the part stays opaque, like 31;
+    //  - the rule applies only when the part draws a resolved texture or its flat colour, so the
+    //    missing-texture pink marker and the textures-off pink view keep full opacity;
+    //  - a part whose NativeAlpha applies blends in the alpha pass, back-to-front;
+    //  - if all parts would still render fully transparent, Render retries the model with NativeAlpha
+    //    disabled so the model renders instead of coming out blank.
+    static bool NativeOpacityEvidence(DqixModelPart part, DqixModelTexture texture)
+    {
+        if (part == null || part.NativeAlpha <= 0 || part.NativeAlpha >= 31) return false;
+        return part.HasAlpha || (texture != null && texture.HasAlphaEvidence);
+    }
+
     static int RenderCore(DqixModelFrame frame, DqixModelCamera camera, IList<DqixModelPart> parts,
-        Func<DqixModelPart, DqixModelTexture> textures, DqixModelRasterOptions options, CancellationToken token)
+        Func<DqixModelPart, DqixModelTexture> textures, DqixModelRasterOptions options,
+        bool forceTwoSided, bool disableNativeOpacity, out bool usedNativeOpacity, CancellationToken token)
     {
         if (textures == null) textures = delegate { return null; };
+        usedNativeOpacity = false;
 
         Point3D eye = camera.Position;
         Vector3D forward = camera.Center - eye;
@@ -217,87 +560,126 @@ public static class DqixModelRasterizer
         double near = camera.Near;
 
         int submitted = 0;
-        var ordered = new List<KeyValuePair<int, DqixModelPart>>();
-        for (int index = 0; index < parts.Count; index++) if (parts[index] != null && !parts[index].HasAlpha) ordered.Add(new KeyValuePair<int, DqixModelPart>(index, parts[index]));
-        for (int index = 0; index < parts.Count; index++) if (parts[index] != null && parts[index].HasAlpha) ordered.Add(new KeyValuePair<int, DqixModelPart>(index, parts[index]));
-        foreach (var entry in ordered)
+        var alpha = new List<AlphaTriangle>();
+        // Pass 0 draws every opaque part. Pass 1 collects alpha triangles from all parts so they can
+        // be drawn globally back-to-front without writing depth; this keeps transparent surfaces
+        // layered correctly over each other and over opaque geometry.
+        for (int pass = 0; pass < 2; pass++)
         {
-            int partIndex = entry.Key;
-            DqixModelPart part = entry.Value;
-            if (part == null || part.Indices == null || part.Positions == null) continue;
-            bool highlight = options.HighlightPart >= 0 && partIndex == options.HighlightPart;
-            DqixModelTexture texture = null;
-            bool textured = options.DrawTextured && part.HasTextureCoordinates && part.TexturePath != null;
-            if (textured) texture = textures(part);
-            bool opaque = !part.HasAlpha;
-            for (int t = 0; t + 2 < part.Indices.Count; t += 3)
+            bool collectAlpha = pass == 1;
+            for (int partIndex = 0; partIndex < parts.Count; partIndex++)
             {
-                token.ThrowIfCancellationRequested();
-                int i0 = part.Indices[t], i1 = part.Indices[t + 1], i2 = part.Indices[t + 2];
-                submitted++;
-                if (i0 < 0 || i1 < 0 || i2 < 0 || i0 >= part.Positions.Count || i1 >= part.Positions.Count || i2 >= part.Positions.Count) continue;
-
-                var a = View(part.Positions[i0], textured ? part.UV[i0] : default(WpfPoint), eye, right, up, forward);
-                var b = View(part.Positions[i1], textured ? part.UV[i1] : default(WpfPoint), eye, right, up, forward);
-                var c = View(part.Positions[i2], textured ? part.UV[i2] : default(WpfPoint), eye, right, up, forward);
-
-                // Unlit by default, to keep the in-game appearance; Lighting shades with the normals.
-                double shade = options.Lighting ? Shade(part, i0, i1, i2, light, options) : 1.0;
-
-                var clipped = ClipNear(new[] { a, b, c }, near);
-                if (options.Wireframe)
+                DqixModelPart part = parts[partIndex];
+                if (part == null) continue;
+                if (part.Indices == null || part.Positions == null) continue;
+                bool highlight = options.HighlightPart >= 0 && partIndex == options.HighlightPart;
+                bool textured = options.DrawTextured && part.HasTextureCoordinates && part.TexturePath != null;
+                DqixModelTexture texture = null;
+                if (textured) texture = textures(part);
+                // Preview opacity from NativeAlpha (see NativeOpacityEvidence) applies only with real
+                // alpha evidence and when the part draws its resolved texture or its flat colour. The
+                // missing-texture pink marker stays opaque. Such a part blends in the alpha pass.
+                bool nativeOpacity = !disableNativeOpacity && NativeOpacityEvidence(part, texture) && (texture != null || part.HasFlatColor);
+                if (nativeOpacity) usedNativeOpacity = true;
+                bool alphaPart = part.HasAlpha || nativeOpacity;
+                if (alphaPart != collectAlpha) continue;
+                bool twoSided = forceTwoSided || options.TwoSided || (options.HonorDoubleSided && part.DoubleSided);
+                bool opaque = !part.HasAlpha;
+                for (int t = 0; t + 2 < part.Indices.Count; t += 3)
                 {
-                    int wr = highlight ? options.HighlightR : (part.HasFlatColor ? ClampByte(part.FlatR) : 200);
-                    int wg = highlight ? options.HighlightG : (part.HasFlatColor ? ClampByte(part.FlatG) : 200);
-                    int wb = highlight ? options.HighlightB : (part.HasFlatColor ? ClampByte(part.FlatB) : 200);
-                    for (int k = 0; k < clipped.Count; k++)
-                        Segment(frame, Project(clipped[k], tanHalf, aspect, frame.Width, frame.Height),
-                            Project(clipped[(k + 1) % clipped.Count], tanHalf, aspect, frame.Width, frame.Height), wr, wg, wb);
-                    continue;
+                    token.ThrowIfCancellationRequested();
+                    int i0 = part.Indices[t], i1 = part.Indices[t + 1], i2 = part.Indices[t + 2];
+                    submitted++;
+                    if (i0 < 0 || i1 < 0 || i2 < 0 || i0 >= part.Positions.Count || i1 >= part.Positions.Count || i2 >= part.Positions.Count) continue;
+
+                    var a = View(part.Positions[i0], textured ? part.UV[i0] : default(WpfPoint), eye, right, up, forward);
+                    var b = View(part.Positions[i1], textured ? part.UV[i1] : default(WpfPoint), eye, right, up, forward);
+                    var c = View(part.Positions[i2], textured ? part.UV[i2] : default(WpfPoint), eye, right, up, forward);
+                    if (!options.Wireframe && !twoSided && !FrontFacing(a, b, c)) continue;
+                    if (collectAlpha)
+                    {
+                        alpha.Add(new AlphaTriangle { PartIndex = partIndex, Part = part, T = t, Texture = texture,
+                            Highlight = highlight, TwoSided = twoSided, NativeOpacity = nativeOpacity, Depth = (a.Z + b.Z + c.Z) / 3.0 });
+                        continue;
+                    }
+                    DrawTriangle(frame, part, i0, i1, i2, a, b, c, texture, opaque, highlight, twoSided, nativeOpacity,
+                        light, options, near, tanHalf, aspect, token);
                 }
-                for (int k = 2; k < clipped.Count; k++)
-                    Raster(frame, Project(clipped[0], tanHalf, aspect, frame.Width, frame.Height),
-                        Project(clipped[k - 1], tanHalf, aspect, frame.Width, frame.Height),
-                        Project(clipped[k], tanHalf, aspect, frame.Width, frame.Height),
-                        texture, shade, opaque, options.Sampling == DqixModelSampling.Bilinear, token,
-                         part.HasFlatColor, part.FlatR, part.FlatG, part.FlatB, part,
-                         highlight, options.HighlightR, options.HighlightG, options.HighlightB);
-                if (highlight)
-                    for (int k = 0; k < clipped.Count; k++)
-                        Segment(frame, Project(clipped[k], tanHalf, aspect, frame.Width, frame.Height),
-                            Project(clipped[(k + 1) % clipped.Count], tanHalf, aspect, frame.Width, frame.Height),
-                            options.HighlightR, options.HighlightG, options.HighlightB);
             }
+        }
+        alpha.Sort(delegate(AlphaTriangle x, AlphaTriangle y)
+        {
+            int byDepth = y.Depth.CompareTo(x.Depth);
+            if (byDepth != 0) return byDepth;
+            int byPart = x.PartIndex.CompareTo(y.PartIndex);
+            return byPart != 0 ? byPart : x.T.CompareTo(y.T);
+        });
+        foreach (var entry in alpha)
+        {
+            token.ThrowIfCancellationRequested();
+            DqixModelPart part = entry.Part;
+            int t = entry.T;
+            int i0 = part.Indices[t], i1 = part.Indices[t + 1], i2 = part.Indices[t + 2];
+            bool textured = entry.Texture != null;
+            var a = View(part.Positions[i0], textured ? part.UV[i0] : default(WpfPoint), eye, right, up, forward);
+            var b = View(part.Positions[i1], textured ? part.UV[i1] : default(WpfPoint), eye, right, up, forward);
+            var c = View(part.Positions[i2], textured ? part.UV[i2] : default(WpfPoint), eye, right, up, forward);
+            DrawTriangle(frame, part, i0, i1, i2, a, b, c, entry.Texture, false, entry.Highlight, entry.TwoSided, entry.NativeOpacity,
+                light, options, near, tanHalf, aspect, token);
         }
         // Overlay lines last, so a skeleton is never hidden by a triangle it belongs to. The depth test
         // is skipped on purpose: a bone inside the body must still be visible.
-        if (options.OverlayLines != null && options.OverlayLines.Count > 0)
-        {
-            foreach (Point3D[] pair in options.OverlayLines)
-            {
-                if (pair == null || pair.Length < 2 || pair[0] == null || pair[1] == null) continue;
-                ViewVertex start = View(pair[0], default(WpfPoint), eye, right, up, forward);
-                ViewVertex end = View(pair[1], default(WpfPoint), eye, right, up, forward);
-                if (start.Z < near || end.Z < near) continue;
-                Segment(frame, Project(start, tanHalf, aspect, frame.Width, frame.Height),
-                    Project(end, tanHalf, aspect, frame.Width, frame.Height),
-                    options.OverlayR, options.OverlayG, options.OverlayB);
-            }
-        }
-        if (options.BoundsLines != null && options.BoundsLines.Count > 0)
-        {
-            foreach (Point3D[] pair in options.BoundsLines)
-            {
-                if (pair == null || pair.Length < 2 || pair[0] == null || pair[1] == null) continue;
-                ViewVertex start = View(pair[0], default(WpfPoint), eye, right, up, forward);
-                ViewVertex end = View(pair[1], default(WpfPoint), eye, right, up, forward);
-                if (start.Z < near || end.Z < near) continue;
-                Segment(frame, Project(start, tanHalf, aspect, frame.Width, frame.Height),
-                    Project(end, tanHalf, aspect, frame.Width, frame.Height),
-                    options.BoundsR, options.BoundsG, options.BoundsB);
-            }
-        }
+        DrawLinePairs(frame, options.OverlayLines, options.OverlayR, options.OverlayG, options.OverlayB, eye, right, up, forward, near, tanHalf, aspect);
+        DrawLinePairs(frame, options.BoundsLines, options.BoundsR, options.BoundsG, options.BoundsB, eye, right, up, forward, near, tanHalf, aspect);
+        DrawLinePairs(frame, options.MarkerLines, options.MarkerR, options.MarkerG, options.MarkerB, eye, right, up, forward, near, tanHalf, aspect);
         return submitted;
+    }
+
+    static void DrawLinePairs(DqixModelFrame frame, List<Point3D[]> lines, int r, int g, int b,
+        Point3D eye, Vector3D right, Vector3D up, Vector3D forward, double near, double tanHalf, double aspect)
+    {
+        if (lines == null || lines.Count == 0) return;
+        foreach (Point3D[] pair in lines)
+        {
+            if (pair == null || pair.Length < 2 || pair[0] == null || pair[1] == null) continue;
+            ViewVertex start = View(pair[0], default(WpfPoint), eye, right, up, forward);
+            ViewVertex end = View(pair[1], default(WpfPoint), eye, right, up, forward);
+            if (start.Z < near || end.Z < near) continue;
+            Segment(frame, Project(start, tanHalf, aspect, frame.Width, frame.Height),
+                Project(end, tanHalf, aspect, frame.Width, frame.Height), r, g, b);
+        }
+    }
+
+    static void DrawTriangle(DqixModelFrame frame, DqixModelPart part, int i0, int i1, int i2,
+        ViewVertex a, ViewVertex b, ViewVertex c, DqixModelTexture texture, bool opaque,
+        bool highlight, bool twoSided, bool nativeOpacity, Vector3D light, DqixModelRasterOptions options,
+        double near, double tanHalf, double aspect, CancellationToken token)
+    {
+        // Unlit by default, to keep the in-game appearance; Lighting shades with the normals.
+        double shade = options.Lighting ? Shade(part, i0, i1, i2, light, twoSided, options) : 1.0;
+        var clipped = ClipNear(new[] { a, b, c }, near);
+        if (options.Wireframe)
+        {
+            int wr = highlight ? options.HighlightR : (part.HasFlatColor ? ClampByte(part.FlatR) : 200);
+            int wg = highlight ? options.HighlightG : (part.HasFlatColor ? ClampByte(part.FlatG) : 200);
+            int wb = highlight ? options.HighlightB : (part.HasFlatColor ? ClampByte(part.FlatB) : 200);
+            for (int k = 0; k < clipped.Count; k++)
+                Segment(frame, Project(clipped[k], tanHalf, aspect, frame.Width, frame.Height),
+                    Project(clipped[(k + 1) % clipped.Count], tanHalf, aspect, frame.Width, frame.Height), wr, wg, wb);
+            return;
+        }
+        for (int k = 2; k < clipped.Count; k++)
+            Raster(frame, Project(clipped[0], tanHalf, aspect, frame.Width, frame.Height),
+                Project(clipped[k - 1], tanHalf, aspect, frame.Width, frame.Height),
+                Project(clipped[k], tanHalf, aspect, frame.Width, frame.Height),
+                texture, shade, opaque, nativeOpacity, options.Sampling == DqixModelSampling.Bilinear, token,
+                 part.HasFlatColor, part.FlatR, part.FlatG, part.FlatB, part,
+                 highlight, options.HighlightR, options.HighlightG, options.HighlightB);
+        if (highlight)
+            for (int k = 0; k < clipped.Count; k++)
+                Segment(frame, Project(clipped[k], tanHalf, aspect, frame.Width, frame.Height),
+                    Project(clipped[(k + 1) % clipped.Count], tanHalf, aspect, frame.Width, frame.Height),
+                    options.HighlightR, options.HighlightG, options.HighlightB);
     }
 
     // Box-downsamples a supersampled BGRA frame into the target BGRA frame. Both are opaque.
@@ -370,7 +752,7 @@ public static class DqixModelRasterizer
         return new ScreenVertex { X = (ndcX * 0.5 + 0.5) * width, Y = (0.5 - ndcY * 0.5) * height, InvZ = 1.0 / v.Z, U = v.U, V = v.V };
     }
 
-    static double Shade(DqixModelPart part, int i0, int i1, int i2, Vector3D light, DqixModelRasterOptions options)
+    static double Shade(DqixModelPart part, int i0, int i1, int i2, Vector3D light, bool twoSided, DqixModelRasterOptions options)
     {
         Vector3D n = new Vector3D();
         bool haveNormals = part != null && part.Normals != null && part.Normals.Count == part.Positions.Count
@@ -387,7 +769,7 @@ public static class DqixModelRasterizer
         if (n.LengthSquared < 1e-18) return options.Ambient;
         n.Normalize();
         double nd = Vector3D.DotProduct(n, light);
-        if (options.TwoSided && nd < 0) nd = -nd;
+        if (twoSided && nd < 0) nd = -nd;
         if (nd < 0) nd = 0;
         double fill = 0;
         if (options.Fill > 0 && options.FillDirection.LengthSquared > 1e-18)
@@ -420,7 +802,7 @@ public static class DqixModelRasterizer
     }
 
     static void Raster(DqixModelFrame frame, ScreenVertex v0, ScreenVertex v1, ScreenVertex v2,
-        DqixModelTexture texture, double shade, bool writeDepth, bool bilinear, CancellationToken token,
+        DqixModelTexture texture, double shade, bool writeDepth, bool nativeOpacity, bool bilinear, CancellationToken token,
         bool flatColor, int flatR, int flatG, int flatB, DqixModelPart material,
         bool highlight, int highlightR, int highlightG, int highlightB)
     {
@@ -467,13 +849,19 @@ public static class DqixModelRasterizer
 
                 if (material.ApplyMaterial)
                 {
-                    a = a * Math.Max(0, Math.Min(31, material.NativeAlpha)) / 31;
+                    if (nativeOpacity) a = a * Math.Max(1, Math.Min(30, material.NativeAlpha)) / 31;
                     r = r * material.MaterialR / 255; g = g * material.MaterialG / 255; b = b * material.MaterialB / 255;
                     // Ambient tints the diffuse; specular is added like emission (view-independent approximation).
                     if (material.ApplyAmbient)
                     {
                         r = r * material.AmbientR / 255; g = g * material.AmbientG / 255; b = b * material.AmbientB / 255;
                     }
+                }
+                else if (nativeOpacity)
+                {
+                    // Preview opacity from the material's native 5-bit polygon alpha (1..30), used only
+                    // with real alpha evidence. NativeAlpha 0 and parts without evidence stay opaque.
+                    a = a * material.NativeAlpha / 31;
                 }
 
                 if (a <= 0) continue;
@@ -489,6 +877,19 @@ public static class DqixModelRasterizer
                     r = Math.Min(255, r + material.EmissionR + specR); g = Math.Min(255, g + material.EmissionG + specG); b = Math.Min(255, b + material.EmissionB + specB);
                 }
                 int offset = index * 4;
+                if (!frame.HasVisibleGeometry)
+                {
+                    if (frame.TransparentOutput) frame.HasVisibleGeometry = true;
+                    else if (a >= 255) frame.HasVisibleGeometry = r != frame.BackgroundR || g != frame.BackgroundG || b != frame.BackgroundB;
+                    else
+                    {
+                        int inverseAlpha = 255 - a;
+                        int outB = (b * a + pixels[offset] * inverseAlpha + 127) / 255;
+                        int outG = (g * a + pixels[offset + 1] * inverseAlpha + 127) / 255;
+                        int outR = (r * a + pixels[offset + 2] * inverseAlpha + 127) / 255;
+                        frame.HasVisibleGeometry = outB != frame.BackgroundB || outG != frame.BackgroundG || outR != frame.BackgroundR;
+                    }
+                }
                 if (a >= 255)
                 {
                     pixels[offset] = (byte)b; pixels[offset + 1] = (byte)g; pixels[offset + 2] = (byte)r; pixels[offset + 3] = 255;
@@ -559,6 +960,57 @@ public static class DqixModelRasterizer
         }
         if (value < 0) return 0;
         return value >= dimension ? dimension - 1 : value;
+    }
+}
+
+// CPU geometry picker shared by the model preview: casts a ray from the current orbit camera
+// through a normalised device coordinate and returns the nearest hit part index (or -1).
+public static class DqixModelPicker
+{
+    public static int Pick(IList<DqixModelPart> parts, DqixModelCamera camera, double ndcX, double ndcY, double aspect, bool forceTwoSided)
+    {
+        if (parts == null || camera == null) return -1;
+        if (aspect <= 0 || Double.IsNaN(aspect) || Double.IsInfinity(aspect)) aspect = 1;
+        Point3D eye = camera.Position;
+        Vector3D forward = camera.Center - eye;
+        if (forward.LengthSquared < 1e-18) forward = new Vector3D(0, 0, 1); else forward.Normalize();
+        Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
+        if (right.LengthSquared < 1e-18) right = new Vector3D(1, 0, 0); else right.Normalize();
+        Vector3D up = Vector3D.CrossProduct(right, forward); up.Normalize();
+        double tanHalf = Math.Tan(camera.FieldOfView * Math.PI / 180.0 / 2.0);
+        Vector3D direction = forward + right * (ndcX * aspect * tanHalf) + up * (ndcY * tanHalf);
+        if (direction.LengthSquared < 1e-18) return -1;
+        direction.Normalize();
+        double near = camera.Near, best = Double.MaxValue;
+        int bestPart = -1;
+        for (int index = 0; index < parts.Count; index++)
+        {
+            DqixModelPart part = parts[index];
+            if (part == null || part.Indices == null || part.Positions == null) continue;
+            bool twoSided = forceTwoSided || part.DoubleSided;
+            for (int t = 0; t + 2 < part.Indices.Count; t += 3)
+            {
+                int i0 = part.Indices[t], i1 = part.Indices[t + 1], i2 = part.Indices[t + 2];
+                if (i0 < 0 || i1 < 0 || i2 < 0 || i0 >= part.Positions.Count || i1 >= part.Positions.Count || i2 >= part.Positions.Count) continue;
+                Point3D p0 = part.Positions[i0], p1 = part.Positions[i1], p2 = part.Positions[i2];
+                Vector3D edge1 = p1 - p0, edge2 = p2 - p0;
+                Vector3D normal = Vector3D.CrossProduct(edge1, edge2);
+                if (!twoSided && Vector3D.DotProduct(normal, direction) >= 0) continue;
+                Vector3D pvec = Vector3D.CrossProduct(direction, edge2);
+                double det = Vector3D.DotProduct(edge1, pvec);
+                if (Math.Abs(det) < 1e-12) continue;
+                double inv = 1.0 / det;
+                Vector3D tvec = eye - p0;
+                double u = Vector3D.DotProduct(tvec, pvec) * inv;
+                if (u < 0 || u > 1) continue;
+                Vector3D qvec = Vector3D.CrossProduct(tvec, edge1);
+                double v = Vector3D.DotProduct(direction, qvec) * inv;
+                if (v < 0 || u + v > 1) continue;
+                double distance = Vector3D.DotProduct(edge2, qvec) * inv;
+                if (distance > near && distance < best) { best = distance; bestPart = index; }
+            }
+        }
+        return bestPart;
     }
 }
 
@@ -1055,13 +1507,7 @@ public static class DqixModelMaterialCapture
         if (mesh == null || mesh.Parts.Count == 0) return null;
         DqixModelSkin.ApplyMaterialAnimation(mesh, Math.Max(0, frame));
         DqixModelCamera camera = new DqixModelCamera();
-        if (!mesh.Bounds.IsEmpty)
-        {
-            camera.Center = new Point3D(
-                mesh.Bounds.X + mesh.Bounds.SizeX / 2, mesh.Bounds.Y + mesh.Bounds.SizeY / 2, mesh.Bounds.Z + mesh.Bounds.SizeZ / 2);
-            camera.Radius = Math.Max(1e-4, Math.Sqrt(
-                mesh.Bounds.SizeX * mesh.Bounds.SizeX + mesh.Bounds.SizeY * mesh.Bounds.SizeY + mesh.Bounds.SizeZ * mesh.Bounds.SizeZ) / 2);
-        }
+        DqixModelCameraBounds.Fit(mesh, out camera.Center, out camera.Radius);
         camera.Reset((double)width / Math.Max(1, height));
         Func<DqixModelPart, DqixModelTexture> textures = delegate (DqixModelPart part)
         {
@@ -1072,7 +1518,10 @@ public static class DqixModelMaterialCapture
             return texture;
         };
         DqixModelFrame target = new DqixModelFrame(width, height);
-        submitted = DqixModelRasterizer.Render(target, camera, mesh.Parts, textures, new DqixModelRasterOptions(), CancellationToken.None);
+        // Same face rule as the model preview and player preview: single-sided parts cull back
+        // faces, double-sided parts draw both faces; a blank model falls back to two-sided.
+        DqixModelRasterOptions options = new DqixModelRasterOptions { TwoSided = false, HonorDoubleSided = true, FallbackTwoSidedWhenBlank = true };
+        submitted = DqixModelRasterizer.Render(target, camera, mesh.Parts, textures, options, CancellationToken.None);
         return target;
     }
 

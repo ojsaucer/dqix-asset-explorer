@@ -18,6 +18,12 @@ using Forms = System.Windows.Forms;
 public static class DqixAreaScenes
 {
     public const string Version = "dqix-area-scene-1";
+    // Map scene raster options use the same face rule as the main preview: single-sided parts cull
+    // back faces and double-sided parts render both faces. Explicit so tests can check the rule.
+    public static DqixModelRasterOptions SceneRasterOptions(bool supersample)
+    {
+        return new DqixModelRasterOptions { TwoSided = false, HonorDoubleSided = true, Supersample = supersample ? 2 : 1 };
+    }
     public sealed class Instruction
     {
         public int Opcode;
@@ -1790,7 +1796,7 @@ public sealed class DqixAreaBrowser : Forms.Form
     readonly Forms.Timer timer = new Forms.Timer();
     readonly System.Diagnostics.Stopwatch clock = new System.Diagnostics.Stopwatch();
     readonly DqixAreaCamera camera = new DqixAreaCamera();
-    readonly DqixModelRasterOptions raster = new DqixModelRasterOptions();
+    readonly DqixModelRasterOptions raster = DqixAreaScenes.SceneRasterOptions(false);
     CancellationTokenSource pending;
     readonly object completionGate = new object();
     sealed class UiPost { public Action Apply, Discard; public bool Taken; }
@@ -2330,7 +2336,7 @@ public sealed class DqixAreaBrowser : Forms.Form
     {
         lock (source)
         {
-            var raster = new DqixModelRasterOptions();
+            var raster = DqixAreaScenes.SceneRasterOptions(false);
             var image = new DqixModelFrame(width, height, raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
             DqixModelRasterizer.Render(image, view, source.EvaluateAt(timeState, frame), source.Texture, raster, token); return image.ToBitmap();
         }
@@ -3168,7 +3174,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
             Bitmap bitmap = null; string failure = null; int triangles = 0, parts = 0, untextured = 0;
             try
             {
-                DqixModelRasterOptions raster = new DqixModelRasterOptions { Supersample = supersample ? 2 : 1 };
+                DqixModelRasterOptions raster = DqixAreaScenes.SceneRasterOptions(supersample);
                 DqixModelFrame frame = new DqixModelFrame(width, height, 28, 32, 42);
                 lock (source)
                 {

@@ -1230,14 +1230,25 @@ public static class DqixThumbnailList
             graphics.DrawImage(image, new Rectangle(x, y, width, height), 0, 0, image.Width, image.Height, GraphicsUnit.Pixel);
         }
         Rectangle text = new Rectangle(area.Right + 6, bounds.Top + 4, Math.Max(10, bounds.Right - area.Right - 9), Math.Max(14, bounds.Height - 8));
-        int line = Math.Max(14, text.Height / 2);
+        int line = Math.Max(14, TextRenderer.MeasureText("Agjpqy", e.Font).Height + 1);
         Color titleColor = selected ? SystemColors.HighlightText : darkRow ? Color.FromArgb(230, 232, 236) : SystemColors.ControlText;
-        TextRenderer.DrawText(graphics, title ?? "", e.Font, new Rectangle(text.X, text.Y, text.Width, line), titleColor, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         string second = !String.IsNullOrEmpty(subtitle) ? subtitle : error != null ? error : pending ? "preview loading..." : "";
         Color secondColor = selected ? SystemColors.HighlightText : error != null ? (darkRow ? Color.FromArgb(240, 130, 120) : Color.Firebrick) : darkRow ? Color.FromArgb(170, 175, 185) : SystemColors.GrayText;
-        if (second.Length > 0)
-            TextRenderer.DrawText(graphics, second, e.Font, new Rectangle(text.X, text.Y + line, text.Width, line),
+        if (second.Length > 0 && line * 2 <= text.Height)
+        {
+            int bothTop = text.Y + (text.Height - line * 2) / 2;
+            TextRenderer.DrawText(graphics, title ?? "", e.Font, new Rectangle(text.X, bothTop, text.Width, line), titleColor, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(graphics, second, e.Font, new Rectangle(text.X, bothTop + line, text.Width, line),
                 secondColor, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+        else
+        {
+            // The row height is shared and fixed. When two lines of this font do not fit, keep the
+            // path line whole and vertically centered; never clip its descenders.
+            int titleLine = Math.Min(line, text.Height);
+            int titleTop = text.Y + (text.Height - titleLine) / 2;
+            TextRenderer.DrawText(graphics, title ?? "", e.Font, new Rectangle(text.X, titleTop, text.Width, titleLine), titleColor, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
     }
 }
 
@@ -1279,7 +1290,16 @@ public sealed class DqixTileGallery : ScrollableControl
     // The exact rectangle Draw() reserves for a tile image (5px margins plus the caption or
     // caption/subtitle lines), so a backing thumbnail store can be sized to it and never resample
     // twice.
-    public Size ImageArea { get { return new Size(Math.Max(1, tileWidth - 10), Math.Max(1, tileHeight - (showSubtitles ? 48 : 30))); } }
+    private int CaptionLineHeight { get { return Math.Max(18, TextRenderer.MeasureText("Agjpqy", Font).Height + 1); } }
+    private int CaptionBlockHeight(int line) { return showSubtitles ? line * 2 + 2 : line; }
+    public Size ImageArea
+    {
+        get
+        {
+            int line = CaptionLineHeight;
+            return new Size(Math.Max(1, tileWidth - 10), Math.Max(1, tileHeight - 12 - CaptionBlockHeight(line)));
+        }
+    }
     public IList<DqixTileItem> Items { get { return items; } }
     // UI-thread shutdown boundary, including galleries fed by a different list owner
     // (maps/fonts/symbols). Detach references only; the stores still own these bitmaps.
@@ -1415,7 +1435,8 @@ public sealed class DqixTileGallery : ScrollableControl
     private void Draw(Graphics graphics, int index, DqixTileItem item, Rectangle bounds, bool isSelected)
     {
         using (Brush back = new SolidBrush(isSelected ? Color.FromArgb(64, 96, 140) : Color.FromArgb(30, 33, 39))) graphics.FillRectangle(back, bounds);
-        Rectangle area = new Rectangle(bounds.X + 5, bounds.Y + 5, bounds.Width - 10, bounds.Height - (showSubtitles ? 48 : 30));
+        int captionLine = CaptionLineHeight;
+        Rectangle area = new Rectangle(bounds.X + 5, bounds.Y + 5, bounds.Width - 10, Math.Max(1, bounds.Height - 12 - CaptionBlockHeight(captionLine)));
         if (appearance != null) appearance.PaintBackground(graphics, area, area);
         if (item.Image != null)
         {
@@ -1430,13 +1451,15 @@ public sealed class DqixTileGallery : ScrollableControl
         if (showChecks && item.ShowCheck) ControlPaint.DrawCheckBox(graphics, CheckBoxBounds(bounds), item.Checked ? ButtonState.Checked : ButtonState.Normal);
         string caption = item.Image != null || item.Error != null ? item.Title : item.Title + " ...";
         bool classLine = showSubtitles && !String.IsNullOrEmpty(item.Subtitle);
-        TextRenderer.DrawText(graphics, caption ?? "", Font, new Rectangle(bounds.X + 4, bounds.Bottom - (classLine ? 41 : 23), bounds.Width - 8, 18),
+        int captionBottom = bounds.Bottom - 5;
+        int captionTop = classLine ? captionBottom - captionLine * 2 - 2 : captionBottom - captionLine;
+        TextRenderer.DrawText(graphics, caption ?? "", Font, new Rectangle(bounds.X + 4, captionTop, bounds.Width - 8, captionLine),
             isSelected ? Color.White : Color.Gainsboro, TextFormatFlags.EndEllipsis | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
         if (classLine)
-            TextRenderer.DrawText(graphics, item.Subtitle, Font, new Rectangle(bounds.X + 4, bounds.Bottom - 21, bounds.Width - 8, 16),
+            TextRenderer.DrawText(graphics, item.Subtitle, Font, new Rectangle(bounds.X + 4, captionBottom - captionLine, bounds.Width - 8, captionLine),
                 isSelected ? Color.White : Color.FromArgb(168, 174, 184), TextFormatFlags.EndEllipsis | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
         if (item.Error != null)
-            TextRenderer.DrawText(graphics, "unavailable", Font, new Rectangle(bounds.X + 4, bounds.Y + area.Height / 2, bounds.Width - 8, 16),
+            TextRenderer.DrawText(graphics, "unavailable", Font, new Rectangle(bounds.X + 4, bounds.Y + area.Height / 2, bounds.Width - 8, captionLine),
                 Color.Salmon, TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
     }
     protected override void OnMouseDown(MouseEventArgs e)

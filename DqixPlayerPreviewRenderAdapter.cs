@@ -38,8 +38,7 @@ public static class DqixPlayerPreviewRenderAdapter
         }
         if (parts.Count == 0 || bounds.IsEmpty) throw new InvalidOperationException("Accepted player parts contain no geometry.");
         DqixModelCamera camera = new DqixModelCamera();
-        camera.Center = new Point3D(bounds.X + bounds.SizeX / 2.0, bounds.Y + bounds.SizeY / 2.0, bounds.Z + bounds.SizeZ / 2.0);
-        camera.Radius = Math.Max(1e-6, Math.Sqrt(bounds.SizeX * bounds.SizeX + bounds.SizeY * bounds.SizeY + bounds.SizeZ * bounds.SizeZ) / 2.0);
+        DqixModelCameraBounds.Fit(parts, out camera.Center, out camera.Radius);
         // Player-preview camera distance is a normalized viewer factor, matching
         // the model preview's multiplicative zoom controls. Convert it to the
         // current model radius before applying the bounded world-space clamp.
@@ -48,11 +47,20 @@ public static class DqixPlayerPreviewRenderAdapter
         double distanceFactor = sessionCamera == null ? 1.0 : Math.Max(0.1, Math.Min(20.0, sessionCamera.Distance));
         camera.Distance = Math.Max(camera.Radius * 1.1, Math.Min(camera.Radius * 20, camera.Distance * distanceFactor));
         DqixModelFrame frame = new DqixModelFrame(width, height, 28, 32, 42);
-        DqixModelRasterOptions options = new DqixModelRasterOptions { Sampling = DqixModelSampling.Nearest, Supersample = 1 };
+        // Same face rule as the model preview: single-sided parts cull back faces, double-sided
+        // parts draw both faces.
+        DqixModelRasterOptions options = new DqixModelRasterOptions
+        {
+            Sampling = DqixModelSampling.Nearest,
+            Supersample = 1,
+            TwoSided = false,
+            HonorDoubleSided = true,
+            FallbackTwoSidedWhenBlank = true
+        };
         DqixModelRasterizer.Render(frame, camera, parts, delegate(DqixModelPart part)
         {
             if (String.IsNullOrEmpty(part.TexturePath)) return null;
-            try { return DqixModelTexture.FromFile(part.TexturePath); } catch (Exception) { return null; }
+            try { DqixModelTexture texture = DqixModelTexture.FromFile(part.TexturePath); texture.ApplyAddressing(part); return texture; } catch (Exception) { return null; }
         }, options, token);
         return frame.ToBitmap();
     }
@@ -75,7 +83,12 @@ public static class DqixPlayerPreviewRenderAdapter
             FlatR = source.FlatR,
             FlatG = source.FlatG,
             FlatB = source.FlatB,
-            DoubleSided = source.DoubleSided
+            DoubleSided = source.DoubleSided,
+            NativeAlpha = source.NativeAlpha,
+            TextureRepeatS = source.TextureRepeatS,
+            TextureRepeatT = source.TextureRepeatT,
+            TextureMirrorS = source.TextureMirrorS,
+            TextureMirrorT = source.TextureMirrorT
         };
         double sx = binding.ScaleX == 0 ? 1 : binding.ScaleX;
         double sy = binding.ScaleY == 0 ? 1 : binding.ScaleY;

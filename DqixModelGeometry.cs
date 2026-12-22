@@ -23,11 +23,16 @@ public sealed class DqixModelPart
     public bool HasAlpha;
     // A textureless material resolved to its native diffuse colour (a flat base colour): FlatR/FlatG/FlatB are the
     // DS RGB555 diffuse channels already expanded to 8-bit. NativeAlpha and DoubleSided record the native polygon
-    // attributes for display/evidence only; no DS lighting/alpha/culling equivalence is claimed.
+    // attributes. Preview opacity and face culling use them as coarse display evidence only (31 = opaque; a part
+    // with NativeAlpha below 31 blends; single-sided parts cull back faces); no full DS lighting/blend-mode
+    // equivalence is claimed.
     public bool HasFlatColor;
     public int FlatR, FlatG, FlatB;
     public int NativeAlpha = 31;
     public bool DoubleSided;
+    // Native texture addressing for parts sampled from the original native texture instead of an
+    // expanded atlas. The preview rasterizer applies these flags directly through DqixModelTexture.
+    public bool TextureRepeatS, TextureRepeatT, TextureMirrorS, TextureMirrorT;
     // Opt-in area material animation. Defaults preserve the existing model renderer.
     public bool ApplyMaterial;
     public bool ApplyAmbient = false;
@@ -76,6 +81,8 @@ public sealed class DqixModelMesh
     public List<object> NativeResources = new List<object>();
     public Matrix3D InstanceWorld;
     public Point3D[] BindPositions;
+    // Native joint names in ordinal order (empty when the source has no skin).
+    public List<string> JointNames = new List<string>();
     public int[] JointParent;
     public Matrix3D[] JointRestLocal;
     public Matrix3D[] JointStaticAbove;
@@ -431,6 +438,8 @@ public static class DqixModelGeometry
                 var inverse = Source(resolve(A(jointInputs.Single(e => A(e, "semantic") == "INV_BIND_MATRIX"), "source")), 16);
                 Check(inverse.Length == names.Length * 16, "Inverse-bind count mismatch.");
                 jointNames = names;
+                result.JointNames.Clear();
+                result.JointNames.AddRange(names);
                 jointNodes = new XElement[names.Length];
                 result.JointParent = new int[names.Length];
                 result.JointRestLocal = new Matrix3D[names.Length];

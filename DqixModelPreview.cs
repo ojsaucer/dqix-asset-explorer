@@ -141,7 +141,13 @@ public sealed class DqixModelBrowser : Forms.UserControl
     readonly Forms.CheckBox skeletonToggle = new Forms.CheckBox();
     readonly Forms.CheckBox texturesToggle = new Forms.CheckBox();
     readonly Forms.CheckBox boundsToggle = new Forms.CheckBox();
-    readonly Forms.ListBox partList = new Forms.ListBox();
+    readonly Forms.TreeView partTree = new Forms.TreeView();
+    sealed class ModelTreeTag { public int Part = -1, Joint = -1; public bool Group; }
+    static readonly object treeStateGate = new object();
+    static readonly Dictionary<string, Dictionary<string, bool>> treeExpansion = new Dictionary<string, Dictionary<string, bool>>(StringComparer.Ordinal);
+    string treeStateKey = "";
+    readonly Forms.TrackBar animationScrub = new Forms.TrackBar();
+    readonly Forms.Label noClipsLabel = new Forms.Label();
     readonly Forms.TextBox meshInfo = new Forms.TextBox();
     readonly Forms.TrackBar lightAngle = new Forms.TrackBar();
     readonly Forms.Label lightAngleLabel = new Forms.Label();
@@ -151,6 +157,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
     // A middle-button drag, or a Shift plus left-button drag, moves the model in the view plane
     // instead of orbiting it.
     bool panning;
+    double mouseDownX, mouseDownY;
+    bool mouseMoved;
 
     readonly Forms.Label status = new Forms.Label();
 
@@ -176,7 +184,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     readonly Forms.ComboBox clipBox = new Forms.ComboBox();
 
-    readonly Forms.Button playAnimation = new Forms.Button(), slowerAnimation = new Forms.Button(), normalAnimation = new Forms.Button(), fasterAnimation = new Forms.Button(), advancedAnimationToggle = new Forms.Button();
+    readonly Forms.Button playAnimation = new Forms.Button(), stopAnimation = new Forms.Button(), resetBindPose = new Forms.Button(), slowerAnimation = new Forms.Button(), normalAnimation = new Forms.Button(), fasterAnimation = new Forms.Button(), advancedAnimationToggle = new Forms.Button();
 
     readonly Forms.NumericUpDown animationFrame = new Forms.NumericUpDown();
 
@@ -200,7 +208,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     readonly Forms.FlowLayoutPanel animationStrip = new Forms.FlowLayoutPanel();
 
-    readonly Forms.TableLayoutPanel advancedAnimationPanel = new Forms.TableLayoutPanel();
+    readonly Forms.FlowLayoutPanel advancedAnimationPanel = new Forms.FlowLayoutPanel();
+
+    readonly Forms.FlowLayoutPanel advancedAnimationTools = new Forms.FlowLayoutPanel();
+
+    bool layingOutAdvancedAnimation;
 
     readonly Forms.Timer animationTimer = new Forms.Timer();
 
@@ -235,6 +247,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     CancellationTokenSource cancellation;
 
     int version, activeWorkers;
+    readonly List<KeyValuePair<int, Action>> pendingUi = new List<KeyValuePair<int, Action>>();
 
     bool changing, disposed, indexing, active;
 
@@ -473,7 +486,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
-    readonly DqixModelRasterOptions raster = new DqixModelRasterOptions();
+    readonly DqixModelRasterOptions raster = new DqixModelRasterOptions { TwoSided = false, HonorDoubleSided = true, FallbackTwoSidedWhenBlank = true };
 
     readonly Dictionary<string, DqixModelTexture> textureByPath = new Dictionary<string, DqixModelTexture>(StringComparer.OrdinalIgnoreCase);
 
@@ -739,8 +752,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
             Rerender();
         }
     }
-    int selectedPartIndex = -1;
+    int selectedPartIndex = -1, selectedJointIndex = -1;
     public int SelectedPartIndex { get { return selectedPartIndex; } private set { selectedPartIndex = value; } }
+    public int SelectedJointIndex { get { return selectedJointIndex; } }
     public void SelectPart(int index)
     {
         if (CurrentResult == null || CurrentResult.Mesh == null || index < 0 || index >= CurrentResult.Mesh.Parts.Count)
@@ -754,21 +768,117 @@ public sealed class DqixModelBrowser : Forms.UserControl
             SelectedPartIndex = index;
             raster.HighlightPart = index;
         }
-        int listIndex = index + 1;
-        if (partList != null && (partList.Items.Count == 0 || partList.SelectedIndex != listIndex))
-        {
-            changingPart = true;
-            try { if (partList.Items.Count > 0) partList.SelectedIndex = Math.Min(listIndex, partList.Items.Count - 1); else partList.SelectedIndex = -1; }
-            finally { changingPart = false; }
-        }
+        selectedJointIndex = -1;
+        SyncTreeSelection(index >= 0 ? "part:" + index : "none");
         if (meshInfo != null && CurrentResult != null && CurrentResult.Mesh != null)
-            meshInfo.Text = BuildInspectionText(CurrentResult, SelectedPartIndex);
+            meshInfo.Text = BuildInspectionText(CurrentResult, SelectedPartIndex, selectedJointIndex);
+        BuildOverlay(CurrentResult);
         Rerender();
+    }
+    public void SelectJoint(int index)
+    {
+        var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
+        if (mesh == null || mesh.BindPositions == null || index < 0 || index >= mesh.BindPositions.Length || mesh.BindPositions[index] == null)
+        {
+            selectedJointIndex = -1;
+            index = -1;
+        }
+        else selectedJointIndex = index;
+        SelectedPartIndex = -1;
+        raster.HighlightPart = -1;
+        SyncTreeSelection(index >= 0 ? "node:" + index : "none");
+        if (meshInfo != null && mesh != null)
+            meshInfo.Text = BuildInspectionText(CurrentResult, SelectedPartIndex, selectedJointIndex);
+        BuildOverlay(CurrentResult);
+        Rerender();
+    }
+    static string SelectedJointReportFor(DqixModelResult result, int index)
+    {
+        if (result == null || result.Mesh == null) return "No model loaded.";
+        DqixModelMesh mesh = result.Mesh;
+        if (index < 0 || mesh.BindPositions == null || index >= mesh.BindPositions.Length || mesh.BindPositions[index] == null) return "No node selected.";
+        string name = mesh.JointNames != null && index < mesh.JointNames.Count ? mesh.JointNames[index] : "";
+        int parent = mesh.JointParent != null && index < mesh.JointParent.Length ? mesh.JointParent[index] : -1;
+        Point3D p = mesh.BindPositions[index];
+        return "Node " + index + (String.IsNullOrEmpty(name) ? "" : " (" + name + ")") + " parent " + parent
+            + " at (" + p.X.ToString("0.###", CultureInfo.InvariantCulture) + ", " + p.Y.ToString("0.###", CultureInfo.InvariantCulture) + ", " + p.Z.ToString("0.###", CultureInfo.InvariantCulture) + ")";
+    }
+    public string SelectedJointReport() { return SelectedJointReportFor(CurrentResult, selectedJointIndex); }
+    void TreeSelectionChanged()
+    {
+        if (changingPart || disposed) return;
+        Forms.TreeNode node = partTree.SelectedNode;
+        ModelTreeTag tag = node == null ? null : node.Tag as ModelTreeTag;
+        if (tag != null && tag.Joint >= 0) { SelectJoint(tag.Joint); return; }
+        if (tag != null && tag.Part >= 0) { SelectPart(tag.Part); return; }
+        // No selection row or a group row: clear the highlight without moving the selected row.
+        SelectedPartIndex = -1;
+        raster.HighlightPart = -1;
+        selectedJointIndex = -1;
+        if (meshInfo != null && CurrentResult != null && CurrentResult.Mesh != null)
+            meshInfo.Text = BuildInspectionText(CurrentResult, -1, -1);
+        BuildOverlay(CurrentResult);
+        Rerender();
+    }
+    void SyncTreeSelection(string name)
+    {
+        if (partTree == null || partTree.IsDisposed) return;
+        Forms.TreeNode node = FindTreeNode(partTree.Nodes, name);
+        if (node == null || ReferenceEquals(partTree.SelectedNode, node)) return;
+        changingPart = true;
+        try { partTree.SelectedNode = node; }
+        finally { changingPart = false; }
+    }
+    static Forms.TreeNode FindTreeNode(Forms.TreeNodeCollection nodes, string name)
+    {
+        if (nodes == null || String.IsNullOrEmpty(name)) return null;
+        foreach (Forms.TreeNode node in nodes)
+        {
+            if (node.Name == name) return node;
+            Forms.TreeNode found = FindTreeNode(node.Nodes, name);
+            if (found != null) return found;
+        }
+        return null;
+    }
+    public void SelectPartAt(int x, int y) { int hit = HitPartAt(x, y); if (hit >= 0) SelectPart(hit); else SelectPart(-1); }
+    public int HitPartAt(int x, int y)
+    {
+        if (CurrentResult == null || CurrentResult.Mesh == null || legacyWpf || surface == null) return -1;
+        int width = surface.ClientSize.Width, height = surface.ClientSize.Height;
+        if (width <= 0 || height <= 0) return -1;
+        double nx, ny, aspect;
+        if (dsScreen)
+        {
+            int fitScale = Math.Min(width / ScreenWidth, height / ScreenHeight);
+            int drawWidth, drawHeight;
+            if (fitScale >= 1) { drawWidth = ScreenWidth * fitScale; drawHeight = ScreenHeight * fitScale; }
+            else
+            {
+                double fit = Math.Min(width / (double)ScreenWidth, height / (double)ScreenHeight);
+                drawWidth = Math.Max(1, Math.Min(width, (int)Math.Floor(ScreenWidth * fit)));
+                drawHeight = Math.Max(1, Math.Min(height, (int)Math.Floor(ScreenHeight * fit)));
+            }
+            int left = (width - drawWidth) / 2, top = (height - drawHeight) / 2;
+            if (x < left || y < top || x >= left + drawWidth || y >= top + drawHeight) return -1;
+            nx = (x - left) / (double)drawWidth;
+            ny = (y - top) / (double)drawHeight;
+            aspect = ScreenWidth / (double)ScreenHeight;
+        }
+        else
+        {
+            if (x < 0 || y < 0 || x >= width || y >= height) return -1;
+            nx = x / (double)width; ny = y / (double)height;
+            aspect = width / (double)Math.Max(1, height);
+        }
+        double ndcX = nx * 2.0 - 1.0;
+        double ndcY = 1.0 - ny * 2.0;
+        return DqixModelPicker.Pick(CurrentResult.Mesh.Parts, BuildCamera(), ndcX, ndcY, aspect, raster.TwoSided);
     }
     void BuildOverlay(DqixModelResult result)
     {
         raster.OverlayLines.Clear();
         raster.BoundsLines.Clear();
+        raster.MarkerLines.Clear();
         if (result == null || result.Mesh == null) return;
         DqixModelMesh mesh = result.Mesh;
         if (skeletonToggle.Checked && mesh.BindPositions != null && mesh.JointParent != null)
@@ -794,6 +904,14 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 for (int e = 0; e < edges.GetLength(0); e++)
                     raster.BoundsLines.Add(new Point3D[] { corners[edges[e, 0]], corners[edges[e, 1]] });
             }
+        }
+        if (selectedJointIndex >= 0 && mesh.BindPositions != null && selectedJointIndex < mesh.BindPositions.Length && mesh.BindPositions[selectedJointIndex] != null)
+        {
+            Point3D p = mesh.BindPositions[selectedJointIndex];
+            double length = Math.Max(radius > 0 ? radius : 1.0, 0.01) * 0.09;
+            raster.MarkerLines.Add(new Point3D[] { new Point3D(p.X - length, p.Y, p.Z), new Point3D(p.X + length, p.Y, p.Z) });
+            raster.MarkerLines.Add(new Point3D[] { new Point3D(p.X, p.Y - length, p.Z), new Point3D(p.X, p.Y + length, p.Z) });
+            raster.MarkerLines.Add(new Point3D[] { new Point3D(p.X, p.Y, p.Z - length), new Point3D(p.X, p.Y, p.Z + length) });
         }
     }
     static string BoundsReportFor(DqixModelResult result)
@@ -871,35 +989,159 @@ public sealed class DqixModelBrowser : Forms.UserControl
     public string SelectedPartReport() { return SelectedPartReportFor(CurrentResult, SelectedPartIndex); }
     static string BuildInspectionText(DqixModelResult result, int selected)
     {
+        return BuildInspectionText(result, selected, -1);
+    }
+    static string BuildInspectionText(DqixModelResult result, int selected, int selectedJoint)
+    {
         StringBuilder text = new StringBuilder();
         text.Append(MeshReportFor(result));
         text.AppendLine();
         text.Append(MaterialReportFor(result));
         if (selected >= 0) { text.AppendLine(); text.AppendLine("Selected: " + SelectedPartReportFor(result, selected)); }
+        if (selectedJoint >= 0) { text.AppendLine(); text.AppendLine("Selected: " + SelectedJointReportFor(result, selectedJoint)); }
         return text.ToString();
     }
     void PopulateInspection(DqixModelResult result)
     {
+        PopulateTree(result);
+        SelectedPartIndex = -1;
+        selectedJointIndex = -1;
+        raster.HighlightPart = -1;
+        BuildOverlay(result);
+        meshInfo.Text = result == null || result.Mesh == null ? "No model loaded." : BuildInspectionText(result, SelectedPartIndex, selectedJointIndex);
+    }
+    string CurrentTreeKey(DqixModelResult result)
+    {
+        if (CurrentContext != null && !String.IsNullOrEmpty(CurrentContext.Id)) return CurrentContext.Id;
+        DqixModelContext selected = choices.SelectedItem as DqixModelContext;
+        if (selected != null && !String.IsNullOrEmpty(selected.Id)) return selected.Id;
+        if (result != null && result.Mesh != null) return (result.Mesh.ModelName ?? "") + "|" + result.Mesh.Parts.Count + "|" + result.Mesh.Joints;
+        return "";
+    }
+    void PopulateTree(DqixModelResult result)
+    {
+        treeStateKey = CurrentTreeKey(result);
         changingPart = true;
         try
         {
-            partList.BeginUpdate();
-            partList.Items.Clear();
-            partList.Items.Add("No selection");
+            partTree.BeginUpdate();
+            partTree.Nodes.Clear();
+            var noSelection = new Forms.TreeNode("No selection") { Name = "none", Tag = new ModelTreeTag() };
+            partTree.Nodes.Add(noSelection);
             if (result != null && result.Mesh != null)
-                for (int i = 0; i < result.Mesh.Parts.Count; i++)
+            {
+                DqixModelMesh mesh = result.Mesh;
+                var root = new Forms.TreeNode("Model: " + (mesh.ModelName ?? "(unnamed)")) { Name = "root", Tag = new ModelTreeTag { Group = true } };
+                var parts = new Forms.TreeNode("Parts (" + mesh.Parts.Count + ")") { Name = "group:parts", Tag = new ModelTreeTag { Group = true } };
+                root.Nodes.Add(parts);
+                // Deterministic part ordering: source part ordinal. Group by model only when the
+                // resource really contains more than one model, preserving first-seen model order.
+                var modelNames = new List<string>();
+                foreach (var part in mesh.Parts)
                 {
-                    DqixModelPart part = result.Mesh.Parts[i];
-                    partList.Items.Add("Part " + i + " - " + (part.MaterialName ?? "(none)") + " - " + (part.Indices.Count / 3) + " tri");
+                    string model = part == null ? "" : (part.ModelName ?? "");
+                    if (!modelNames.Contains(model)) modelNames.Add(model);
                 }
-            partList.EndUpdate();
-            SelectedPartIndex = -1;
-            raster.HighlightPart = -1;
-            partList.SelectedIndex = 0;
+                bool grouped = modelNames.Count > 1;
+                var modelGroups = new Dictionary<string, Forms.TreeNode>(StringComparer.Ordinal);
+                if (grouped)
+                {
+                    for (int m = 0; m < modelNames.Count; m++)
+                    {
+                        string label = String.IsNullOrEmpty(modelNames[m]) ? "(unnamed)" : modelNames[m];
+                        var group = new Forms.TreeNode("Model " + label) { Name = "group:model:" + m, Tag = new ModelTreeTag { Group = true } };
+                        parts.Nodes.Add(group);
+                        modelGroups[modelNames[m]] = group;
+                    }
+                }
+                for (int i = 0; i < mesh.Parts.Count; i++)
+                {
+                    DqixModelPart part = mesh.Parts[i];
+                    if (part == null) continue;
+                    string label = "Part " + i + ": " + (part.MaterialName ?? "(none)") + " - " + (part.Indices == null ? 0 : part.Indices.Count / 3) + " tri"
+                        + (part.HasAlpha ? " [alpha]" : "") + (part.DoubleSided ? " [double-sided]" : "");
+                    var leaf = new Forms.TreeNode(label) { Name = "part:" + i, Tag = new ModelTreeTag { Part = i } };
+                    string model = part.ModelName ?? "";
+                    if (grouped && modelGroups.ContainsKey(model)) modelGroups[model].Nodes.Add(leaf); else parts.Nodes.Add(leaf);
+                }
+                // Skeleton nodes in parent-before-child order; names come from the verified skin.
+                int jointCount = mesh.JointParent == null ? 0 : mesh.JointParent.Length;
+                var nodes = new Forms.TreeNode("Nodes (" + jointCount + ")") { Name = "group:nodes", Tag = new ModelTreeTag { Group = true } };
+                root.Nodes.Add(nodes);
+                if (jointCount > 0)
+                {
+                    var jointNodes = new Forms.TreeNode[jointCount];
+                    for (int j = 0; j < jointCount; j++)
+                    {
+                        string name = mesh.JointNames != null && j < mesh.JointNames.Count ? mesh.JointNames[j] : "";
+                        string label = "Node " + j + (String.IsNullOrEmpty(name) ? "" : ": " + name);
+                        jointNodes[j] = new Forms.TreeNode(label) { Name = "node:" + j, Tag = new ModelTreeTag { Joint = j } };
+                    }
+                    var attached = new bool[jointCount];
+                    for (int j = 0; j < jointCount; j++)
+                    {
+                        int parent = mesh.JointParent[j];
+                        if (parent >= 0 && parent < jointCount && parent != j && !CreatesJointCycle(mesh.JointParent, j, parent))
+                        {
+                            jointNodes[parent].Nodes.Add(jointNodes[j]);
+                            attached[j] = true;
+                        }
+                    }
+                    for (int j = 0; j < jointCount; j++) if (!attached[j]) nodes.Nodes.Add(jointNodes[j]);
+                }
+                partTree.Nodes.Add(root);
+                ApplyTreeExpansionTree(root);
+            }
+            partTree.SelectedNode = noSelection;
+            partTree.EndUpdate();
         }
         finally { changingPart = false; }
-        BuildOverlay(result);
-        meshInfo.Text = result == null || result.Mesh == null ? "No model loaded." : BuildInspectionText(result, SelectedPartIndex);
+    }
+    static bool CreatesJointCycle(int[] parents, int child, int parent)
+    {
+        int guard = 0, cursor = parent;
+        while (cursor >= 0 && cursor < parents.Length && guard++ <= parents.Length)
+        {
+            if (cursor == child) return true;
+            cursor = parents[cursor];
+        }
+        return guard > parents.Length;
+    }
+    void ApplyTreeExpansionTree(Forms.TreeNode node)
+    {
+        if (node == null) return;
+        ApplyTreeExpansion(node, node.Name != "group:nodes");
+        foreach (Forms.TreeNode child in node.Nodes) ApplyTreeExpansionTree(child);
+    }
+    void ApplyTreeExpansion(Forms.TreeNode node, bool defaultExpanded)
+    {
+        if (node == null || node.Nodes.Count == 0) return;
+        bool expanded = defaultExpanded;
+        if (node.Name != null && treeStateKey.Length > 0)
+        {
+            lock (treeStateGate)
+            {
+                Dictionary<string, bool> state;
+                bool saved;
+                if (treeExpansion.TryGetValue(treeStateKey, out state) && state != null && state.TryGetValue(node.Name, out saved)) expanded = saved;
+            }
+        }
+        if (expanded) node.Expand(); else node.Collapse();
+    }
+    void RememberTreeExpansion(Forms.TreeNode node, bool expanded)
+    {
+        if (node == null || node.Name == null || node.Nodes.Count == 0 || treeStateKey.Length == 0) return;
+        lock (treeStateGate)
+        {
+            Dictionary<string, bool> state;
+            if (!treeExpansion.TryGetValue(treeStateKey, out state)) treeExpansion[treeStateKey] = state = new Dictionary<string, bool>(StringComparer.Ordinal);
+            state[node.Name] = expanded;
+            if (treeExpansion.Count > 64)
+            {
+                var first = treeExpansion.Keys.FirstOrDefault(k => k != treeStateKey);
+                if (first != null) treeExpansion.Remove(first);
+            }
+        }
     }
 
     // Moves the camera centre in the view plane. dx and dy are pixels of drag.
@@ -974,6 +1216,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
         raster.Sampling = DefaultSampling;
 
         raster.Supersample = DefaultSupersample;
+
+        raster.HonorDoubleSided = true; raster.TwoSided = false;
 
         resources = new DqixModelResources(library, options);
 
@@ -1072,15 +1316,23 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         var animationTools = new Forms.FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Forms.Padding(0) };
 
-        animationTools.Controls.Add(new Forms.Label { Text = "Animation", AutoSize = true, Margin = new Forms.Padding(3, 7, 3, 3) });
+        animationTools.Controls.Add(new Forms.Label { Text = "Anim", AutoSize = true, AccessibleName = "Animation", Margin = new Forms.Padding(3, 7, 3, 3) });
 
-        clipBox.Width = 160; clipBox.DropDownStyle = Forms.ComboBoxStyle.DropDownList; clipBox.Name = "AnimationClip"; clipBox.AccessibleName = "Animation clip";
+        clipBox.Width = 100; clipBox.DropDownWidth = 280; clipBox.DropDownStyle = Forms.ComboBoxStyle.DropDownList; clipBox.Name = "AnimationClip"; clipBox.AccessibleName = "Animation clip";
 
         clipBox.AccessibleDescription = "Source-bound NSBCA clips, including nested monster idle and battle-motion archives; smooth SRT sampling (stepped mode optional). Rest is the default.";
 
         animationTools.Controls.Add(clipBox);
 
+        noClipsLabel.Text = "No animation clips loaded."; noClipsLabel.Name = "AnimationNoClips"; noClipsLabel.AutoSize = true;
+
+        noClipsLabel.ForeColor = System.Drawing.Color.FromArgb(210, 214, 222); noClipsLabel.Margin = new Forms.Padding(3, 7, 3, 3); noClipsLabel.Visible = false;
+
+        animationTools.Controls.Add(noClipsLabel);
+
         playAnimation.Text = "Play"; playAnimation.Name = "PlayAnimation"; playAnimation.AutoSize = true; animationTools.Controls.Add(playAnimation);
+        stopAnimation.Text = "Stop"; stopAnimation.Name = "StopAnimation"; stopAnimation.AccessibleName = "Stop animation at the first frame"; stopAnimation.AutoSize = true; stopAnimation.AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink; stopAnimation.Margin = new Forms.Padding(1, 3, 1, 3); animationTools.Controls.Add(stopAnimation);
+        resetBindPose.Text = "Rest pose"; resetBindPose.Name = "ResetBindPose"; resetBindPose.AccessibleName = "Reset to bind pose"; resetBindPose.AutoSize = true; resetBindPose.AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink; resetBindPose.Margin = new Forms.Padding(1, 3, 1, 3); animationTools.Controls.Add(resetBindPose);
 
         slowerAnimation.Text = "0.5x"; slowerAnimation.Name = "SlowerAnimation"; slowerAnimation.AccessibleName = "Slower animation"; slowerAnimation.AutoSize = true; slowerAnimation.Margin = new Forms.Padding(1, 3, 1, 3); animationTools.Controls.Add(slowerAnimation);
 
@@ -1091,21 +1343,20 @@ public sealed class DqixModelBrowser : Forms.UserControl
         animationSpeed.AutoSize = true; animationSpeed.Margin = new Forms.Padding(4, 8, 4, 4); animationSpeed.Name = "AnimationSpeed"; animationSpeed.Text = "1x"; animationTools.Controls.Add(animationSpeed);
 
         playAnimation.AutoSizeMode = slowerAnimation.AutoSizeMode = normalAnimation.AutoSizeMode = fasterAnimation.AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink;
-        advancedAnimationToggle.Text = "Advanced..."; advancedAnimationToggle.Name = "AdvancedAnimation"; advancedAnimationToggle.AutoSize = true; advancedAnimationToggle.AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink; animationTools.Controls.Add(advancedAnimationToggle);
+        advancedAnimationToggle.Text = "Advanced"; advancedAnimationToggle.Name = "AdvancedAnimation"; advancedAnimationToggle.AutoSize = true; advancedAnimationToggle.AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink; animationTools.Controls.Add(advancedAnimationToggle);
+
+        animationScrub.Minimum = 0; animationScrub.Maximum = 0; animationScrub.TickFrequency = 1; animationScrub.SmallChange = 1; animationScrub.LargeChange = 1;
+        animationScrub.AutoSize = false; animationScrub.Width = 80; animationScrub.Height = 24; animationScrub.Name = "AnimationScrub"; animationScrub.AccessibleName = "Scrub animation frame"; animationScrub.Margin = new Forms.Padding(3, 2, 3, 2); animationTools.Controls.Add(animationScrub);
 
         animationStrip.Controls.Add(animationTools);
 
         advancedAnimationPanel.AutoSize = true; advancedAnimationPanel.AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink; advancedAnimationPanel.Visible = false; advancedAnimationPanel.Margin = new Forms.Padding(0);
 
-        advancedAnimationPanel.Name = "AnimationAdvancedPanel"; advancedAnimationPanel.ColumnCount = 1; advancedAnimationPanel.RowCount = 2;
+        advancedAnimationPanel.Name = "AnimationAdvancedPanel";
 
-        advancedAnimationPanel.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
+        advancedAnimationPanel.FlowDirection = Forms.FlowDirection.TopDown; advancedAnimationPanel.WrapContents = false;
 
-        advancedAnimationPanel.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-
-        advancedAnimationPanel.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-
-        var advancedAnimationTools = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true };
+        advancedAnimationTools.AutoSize = true; advancedAnimationTools.WrapContents = true; advancedAnimationTools.Margin = new Forms.Padding(3);
 
         advancedAnimationTools.Controls.Add(new Forms.Label { Text = "Source frame (starts at 0)", AutoSize = true, Margin = new Forms.Padding(3, 7, 3, 3) });
 
@@ -1161,24 +1412,21 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         advancedAnimationTools.Controls.Add(attachLibraryButton);
 
-        advancedAnimationPanel.Controls.Add(advancedAnimationTools, 0, 0);
+        advancedAnimationPanel.Controls.Add(advancedAnimationTools);
 
         animationDetails.AutoSize = true; animationDetails.MaximumSize = new System.Drawing.Size(950, 0); animationDetails.Name = "AnimationDetails";
 
-        advancedAnimationPanel.Controls.Add(animationDetails, 0, 1);
+        advancedAnimationPanel.Controls.Add(animationDetails);
         animationStrip.SizeChanged += delegate
         {
             int width = Math.Max(120, animationStrip.ClientSize.Width);
             if (animationTools.Width != width) animationTools.Width = width;
-            if (advancedAnimationPanel.Width != width) advancedAnimationPanel.Width = width;
+            LayoutAdvancedAnimationPanel();
         };
-        advancedAnimationPanel.SizeChanged += delegate
-        {
-            int width = Math.Max(120, advancedAnimationPanel.ClientSize.Width);
-            if (advancedAnimationTools.Width != width) advancedAnimationTools.Width = width;
-        };
+        advancedAnimationPanel.SizeChanged += delegate { LayoutAdvancedAnimationPanel(); };
+        animationDetails.SizeChanged += delegate { LayoutAdvancedAnimationPanel(); };
 
-        animationStrip.Enabled = false;
+        animationStrip.Enabled = true;
 
         layout.Controls.Add(animationStrip, 0, 1);
 
@@ -1286,7 +1534,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         boundsToggle.Checked = false;
         AddViewToggle(tools, boundsToggle, "Bounds", "ModelBounds", delegate { ShowBounds = boundsToggle.Checked; });
         lightAngleLabel.Text = "Light 0 deg"; lightAngleLabel.Name = "ModelLightAngleLabel"; lightAngleLabel.AutoSize = true; lightAngleLabel.Margin = new Forms.Padding(6, 8, 2, 3);
-        lightAngle.Minimum = 0; lightAngle.Maximum = 360; lightAngle.TickFrequency = 45; lightAngle.Value = 0; lightAngle.Width = 100; lightAngle.Name = "ModelLightAngle"; lightAngle.AccessibleName = "Light angle";
+        lightAngle.Minimum = 0; lightAngle.Maximum = 360; lightAngle.TickFrequency = 45; lightAngle.Value = 0; lightAngle.AutoSize = false; lightAngle.Width = 100; lightAngle.Height = 24; lightAngle.Name = "ModelLightAngle"; lightAngle.AccessibleName = "Light angle";
         lightAngle.ValueChanged += delegate { if (changing || settingLightAngle) return; LightAngle = lightAngle.Value; };
         tools.Controls.Add(lightAngleLabel); tools.Controls.Add(lightAngle);
 
@@ -1318,19 +1566,23 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         // The status line gets its own row. A flow break put it after the buttons, where a narrow
         // window painted it over them instead of under them.
-        status.AutoSize = true; status.AutoEllipsis = true; status.Name = "ModelStatus"; status.MaximumSize = new System.Drawing.Size(600, 0);
+        status.AutoSize = false; status.AutoEllipsis = true; status.Name = "ModelStatus"; status.Height = 22; status.Dock = Forms.DockStyle.Fill; status.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
         status.Margin = new Forms.Padding(6, 4, 6, 4); SetStatus("Indexing is on demand. Derived 3D previews are never native picks or replacement/export assets.");
 
         layout.Controls.Add(tools, 0, 2); layout.Controls.Add(status, 0, 3);
-        var meshPanel = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1, Name = "ModelInspection", Height = 100 };
+        var meshPanel = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1, Name = "ModelInspection", Height = 92 };
         meshPanel.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Absolute, 210));
         meshPanel.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
-        meshPanel.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Absolute, 100));
-        partList.Dock = Forms.DockStyle.Fill; partList.Name = "ModelParts"; partList.IntegralHeight = false; partList.AccessibleName = "Mesh parts";
-        partList.SelectedIndexChanged += delegate { if (changingPart || disposed) return; SelectPart(partList.SelectedIndex - 1); };
+        meshPanel.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Absolute, 92));
+        partTree.Dock = Forms.DockStyle.Fill; partTree.Name = "ModelParts"; partTree.AccessibleName = "Model hierarchy: parts and skeleton nodes";
+        partTree.AccessibleDescription = "Parts and skeleton nodes in stable order. Select a row to highlight it in the view, or click the model to select its row.";
+        partTree.HideSelection = false; partTree.ShowLines = true; partTree.ShowRootLines = true;
+        partTree.AfterSelect += delegate { TreeSelectionChanged(); };
+        partTree.AfterExpand += delegate(object sender, Forms.TreeViewEventArgs e) { if (changingPart || disposed) return; RememberTreeExpansion(e.Node, true); };
+        partTree.AfterCollapse += delegate(object sender, Forms.TreeViewEventArgs e) { if (changingPart || disposed) return; RememberTreeExpansion(e.Node, false); };
         meshInfo.Dock = Forms.DockStyle.Fill; meshInfo.Multiline = true; meshInfo.ReadOnly = true; meshInfo.ScrollBars = Forms.ScrollBars.Both; meshInfo.WordWrap = false;
         meshInfo.Name = "ModelInspectionText"; meshInfo.Font = new Font(System.Drawing.FontFamily.GenericMonospace, 8); meshInfo.Text = "No model loaded.";
-        meshPanel.Controls.Add(partList, 0, 0); meshPanel.Controls.Add(meshInfo, 1, 0);
+        meshPanel.Controls.Add(partTree, 0, 0); meshPanel.Controls.Add(meshInfo, 1, 0);
         layout.Controls.Add(meshPanel, 0, 4);
 
         provenance.Multiline = true; provenance.ReadOnly = true; provenance.ScrollBars = Forms.ScrollBars.Both; provenance.WordWrap = false;
@@ -1347,36 +1599,51 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         var controls = new Forms.Panel { Dock = Forms.DockStyle.Fill, Name = "ModelControls", AutoScroll = true };
         controls.Controls.Add(layout);
-        controls.SizeChanged += delegate
-        {
-            int width = Math.Max(220, controls.ClientSize.Width - 24);
-            if (status.MaximumSize.Width != width) status.MaximumSize = new System.Drawing.Size(width, 0);
-        };
         var stageSplit = new Forms.SplitContainer { Dock = Forms.DockStyle.Fill, Orientation = Forms.Orientation.Horizontal, Name = "ModelStageSplit", SplitterWidth = 6, Panel1MinSize = 120, Panel2MinSize = 120 };
         stageSplit.Panel1.AutoScroll = false;
         stageSplit.Panel2.AutoScroll = false;
         stageSplit.Panel1.Controls.Add(stage);
         stageSplit.Panel2.Controls.Add(controls);
         bool stageSplitSized = false;
-        stageSplit.SizeChanged += delegate
+        int stageSplitLastSet = -1;
+        Action fitStageSplit = delegate
         {
             if (stageSplit.Height <= 0) return;
             int minimum = stageSplit.Panel1MinSize + stageSplit.SplitterWidth + stageSplit.Panel2MinSize;
             if (stageSplit.Height <= minimum) return;
             int maximum = stageSplit.Height - stageSplit.Panel2MinSize - stageSplit.SplitterWidth;
+            // Keep the controls free of a vertical scrollbar at the default window size: the stage
+            // gives up height (down to Panel1MinSize) before the controls start to scroll.
+            int controlsNeeded = Math.Max(1, layout.Height);
+            int fitMaximum = Math.Max(stageSplit.Panel1MinSize, stageSplit.Height - stageSplit.SplitterWidth - controlsNeeded);
+            int preferred = Math.Max(stageSplit.Panel1MinSize, Math.Min(maximum, (int)(stageSplit.Height * 0.41)));
             try
             {
+                int distance = stageSplit.SplitterDistance;
                 if (!stageSplitSized)
                 {
-                    stageSplit.SplitterDistance = Math.Max(stageSplit.Panel1MinSize, Math.Min(maximum, (int)(stageSplit.Height * 0.41)));
                     stageSplitSized = true;
+                    distance = preferred;
                 }
-                else if (stageSplit.SplitterDistance < stageSplit.Panel1MinSize) stageSplit.SplitterDistance = stageSplit.Panel1MinSize;
-                else if (stageSplit.SplitterDistance > maximum) stageSplit.SplitterDistance = maximum;
+                else if (stageSplitLastSet >= 0 && distance != stageSplitLastSet)
+                {
+                    // The user moved the splitter; keep that choice when it still fits.
+                    distance = Math.Max(stageSplit.Panel1MinSize, Math.Min(maximum, distance));
+                }
+                else
+                {
+                    distance = preferred;
+                }
+                if (distance > fitMaximum) distance = fitMaximum;
+                if (stageSplit.SplitterDistance != distance) stageSplit.SplitterDistance = distance;
+                stageSplitLastSet = stageSplit.SplitterDistance;
             }
             catch (InvalidOperationException) { }
             catch (ArgumentOutOfRangeException) { }
         };
+        stageSplit.SizeChanged += delegate { fitStageSplit(); };
+        layout.SizeChanged += delegate { fitStageSplit(); };
+        controls.SizeChanged += delegate { fitStageSplit(); };
         var split = new Forms.SplitContainer { Width = 900, Dock = Forms.DockStyle.Fill, SplitterDistance = 260 };
         split.Panel1.Controls.Add(choices); split.Panel1.Controls.Add(modelGrid); split.Panel2.Controls.Add(stageSplit); Controls.Add(split);
 
@@ -1418,6 +1685,12 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         playAnimation.Click += delegate { GuardAnimation(delegate { if (animating) PauseAnimation(); else StartAnimation(); }); };
 
+        stopAnimation.Click += delegate { GuardAnimation(delegate { StopAnimation(); }); };
+
+        resetBindPose.Click += delegate { GuardAnimation(delegate { ResetBindPose(); }); };
+
+        animationScrub.ValueChanged += delegate { if (changingClip || disposed) return; GuardAnimation(delegate { ShowAnimationFrame(animationScrub.Value); }); };
+
         slowerAnimation.Click += delegate { GuardAnimation(delegate { SetAnimationSpeed(animationSpeedFactor * 0.5); }); };
 
         normalAnimation.Click += delegate { GuardAnimation(delegate { SetAnimationSpeed(1.0); }); };
@@ -1429,6 +1702,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
         animationFrame.ValueChanged += delegate { if (changingClip || disposed) return; GuardAnimation(delegate { ShowAnimationFrame((int)animationFrame.Value); }); };
 
         animationTimer.Interval = DqixPreviewTiming.DisplayIntervalMilliseconds; animationTimer.Tick += delegate { GuardAnimation(AdvanceAnimation); };
+
+        UpdateAnimationControls();
 
     }
 
@@ -1470,11 +1745,45 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     {
 
-        if (disposed || IsDisposed || !IsHandleCreated) return;
+        if (disposed || IsDisposed) return;
+
+        if (!IsHandleCreated)
+        {
+            // Keep the completion so a slow load cannot be lost while the control is being parented.
+            lock (pendingUi) pendingUi.Add(new KeyValuePair<int, Action>(request, action));
+            return;
+        }
 
         try { BeginInvoke(new Action(delegate { if (!disposed && !IsDisposed && request == version) action(); })); }
 
-        catch (InvalidOperationException) { }
+        catch (InvalidOperationException)
+        {
+            lock (pendingUi) pendingUi.Add(new KeyValuePair<int, Action>(request, action));
+        }
+
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+
+    {
+
+        base.OnHandleCreated(e);
+
+        KeyValuePair<int, Action>[] queued;
+
+        lock (pendingUi) { if (pendingUi.Count == 0) return; queued = pendingUi.ToArray(); pendingUi.Clear(); }
+
+        foreach (var item in queued)
+
+        {
+
+            int request = item.Key; Action action = item.Value;
+
+            try { BeginInvoke(new Action(delegate { if (!disposed && !IsDisposed && request == version) action(); })); }
+
+            catch (InvalidOperationException) { }
+
+        }
 
     }
 
@@ -1483,20 +1792,26 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
 
         CurrentResult = null; CurrentContext = null; provenance.Clear();
-        if (partList != null)
+        if (partTree != null)
         {
             changingPart = true;
             try
             {
-                partList.Items.Clear();
-                partList.Items.Add("No selection");
-                partList.SelectedIndex = 0;
+                partTree.Nodes.Clear();
+                var none = new Forms.TreeNode("No selection") { Name = "none", Tag = new ModelTreeTag() };
+                partTree.Nodes.Add(none);
+                partTree.SelectedNode = none;
             }
             finally { changingPart = false; }
         }
         if (meshInfo != null) meshInfo.Text = "No model loaded.";
         if (stateLabel != null) stateLabel.Visible = false;
-        raster.OverlayLines.Clear(); raster.BoundsLines.Clear(); raster.HighlightPart = -1; SelectedPartIndex = -1;
+        raster.OverlayLines.Clear(); raster.BoundsLines.Clear(); raster.MarkerLines.Clear(); raster.HighlightPart = -1; SelectedPartIndex = -1; selectedJointIndex = -1;
+        if (surface != null)
+        {
+            Bitmap previous = surfaceBitmap; surfaceBitmap = null; surface.Image = null;
+            if (previous != null) previous.Dispose();
+        }
 
         if (viewport != null) viewport.Children.Clear();
 
@@ -2414,6 +2729,29 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
+    // Thumbnail raster options use the same face rule as the main preview: single-sided parts cull
+    // back faces and double-sided parts render both faces. Explicit so tests can check the rule.
+    public static DqixModelRasterOptions ThumbnailRasterOptions()
+    {
+        return ThumbnailRasterOptions(256, 256);
+    }
+
+    // The 44x44 list image point-samples a small raster; thin or large models can fall between
+    // samples and come out blank. Render that small image at 6x (264x264, about the same
+    // resolution as the 256x192 full preview) and box-downsample it instead. Larger grid tiles
+    // keep their existing 1x cost.
+    public static DqixModelRasterOptions ThumbnailRasterOptions(int maxWidth, int maxHeight)
+    {
+        return new DqixModelRasterOptions
+        {
+            Sampling = DqixModelSampling.Nearest, TwoSided = false, HonorDoubleSided = true,
+            Supersample = maxWidth <= 64 && maxHeight <= 64 ? 6 : 1,
+            BackgroundR = DqixModelThumbnailRecipe.NeutralR,
+            BackgroundG = DqixModelThumbnailRecipe.NeutralG,
+            BackgroundB = DqixModelThumbnailRecipe.NeutralB
+        };
+    }
+
     private Bitmap RenderModelThumbnailCore(DqixModelContext context, int maxWidth, int maxHeight, int generation, bool pageBound, CancellationToken token)
 
     {
@@ -2442,11 +2780,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             fingerprint = DqixModelThumbnailRecipe.Fingerprint(context.Id, context.SourceSHA256, context.NativeSHA256, inventory,
 
-                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-1", maxWidth, maxHeight);
+                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-4", maxWidth, maxHeight);
 
             key = DqixModelThumbnailRecipe.Key(context.Id, context.SourceSHA256, context.NativeSHA256, inventory,
 
-                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-1", maxWidth, maxHeight);
+                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-4", maxWidth, maxHeight);
 
         }
 
@@ -2552,31 +2890,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             }
 
-                var bounds = result.Mesh.Bounds;
+                DqixModelCamera camera = DqixModelThumbnailFraming.Frame(result.Mesh,
 
-                Point3D center = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
+                    DqixModelThumbnailRecipe.CanonicalYaw, DqixModelThumbnailRecipe.CanonicalPitch, maxWidth, maxHeight);
 
-                double radius = Math.Max(0.01, new Vector3D(bounds.SizeX, bounds.SizeY, bounds.SizeZ).Length / 2);
-
-                DqixModelCamera camera = new DqixModelCamera { Center = center, Radius = radius,
-
-                    Yaw = DqixModelThumbnailRecipe.CanonicalYaw, Pitch = DqixModelThumbnailRecipe.CanonicalPitch };
-
-                camera.Fit(maxWidth / (double)Math.Max(1, maxHeight));
-
-                DqixModelRasterOptions rasterOptions = new DqixModelRasterOptions
-
-                {
-
-                    Sampling = DqixModelSampling.Nearest, TwoSided = true, Supersample = 1,
-
-                    BackgroundR = DqixModelThumbnailRecipe.NeutralR,
-
-                    BackgroundG = DqixModelThumbnailRecipe.NeutralG,
-
-                    BackgroundB = DqixModelThumbnailRecipe.NeutralB
-
-                };
+                DqixModelRasterOptions rasterOptions = ThumbnailRasterOptions(maxWidth, maxHeight);
 
                 Dictionary<int, DqixModelTexture> textures = new Dictionary<int, DqixModelTexture>();
                 Dictionary<string, DqixModelTexture> texturesByPath = new Dictionary<string, DqixModelTexture>(StringComparer.OrdinalIgnoreCase);
@@ -2594,6 +2912,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
                                 !String.Equals(DqixModelResources.Hash(part.TexturePath, token), part.TextureSHA256, StringComparison.OrdinalIgnoreCase))
                                 continue;
                             decoded = DqixModelTexture.FromFile(part.TexturePath);
+
+                            decoded.ApplyAddressing(part);
                             texturesByPath[textureKey] = decoded;
                         }
                         textures[part.MaterialIndex] = decoded;
@@ -2760,7 +3080,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         lastTextureError = null;
 
         SetStatus("Loading - checking one model file and its original textures...");
-        if (stateLabel != null) { stateLabel.Text = "Loading model..."; stateLabel.Visible = true; stateLabel.BringToFront(); }
+        if (stateLabel != null) { stateLabel.Text = "Loading model..." + (String.IsNullOrEmpty(selected.Source) ? "" : "\n" + selected.Source); stateLabel.Visible = true; stateLabel.BringToFront(); }
 
         Interlocked.Increment(ref activeWorkers);
 
@@ -2798,6 +3118,13 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                         provenance.Text = result.Provenance; LastError = lastTextureError;
 
+                         bool emptyGeometry = result.Mesh.Parts == null || result.Mesh.Parts.Count == 0 || result.Mesh.Triangles == 0;
+                         if (emptyGeometry)
+                             SetStatus("Preview empty - this model has no drawable triangles. " +
+                                 (lastTextureError == null ? "" : "Texture load: " + lastTextureError + " ") +
+                                 (String.IsNullOrEmpty(selected.AnimationIndexWarning) ? "" : selected.AnimationIndexWarning + " ") +
+                                 "Inspection lists its materials and limits; exports use original data. See Details.");
+                         else
                          SetStatus((result.TexturedMaterials + result.FlatColorMaterials < result.Mesh.Parts.Count ? "Some textures unavailable - pink surfaces have no verified original texture. " : "Preview only - ") +
 
                              (lastTextureError == null ? "" : "Texture load: " + lastTextureError + " ") +
@@ -2900,6 +3227,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             dragging = true;
 
+            mouseDownX = e.X; mouseDownY = e.Y; mouseMoved = false;
+
             panning = e.Button == Forms.MouseButtons.Middle ||
                 (e.Button == Forms.MouseButtons.Left && (Forms.Control.ModifierKeys & Forms.Keys.Shift) == Forms.Keys.Shift);
 
@@ -2907,13 +3236,25 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         };
 
-        surface.MouseUp += delegate { dragging = false; panning = false; surface.Capture = false; };
+        surface.MouseUp += delegate(object sender, Forms.MouseEventArgs e)
+
+        {
+
+            bool click = dragging && !mouseMoved && !panning && e.Button == Forms.MouseButtons.Left;
+
+            dragging = false; panning = false; surface.Capture = false;
+
+            if (click) { try { SelectPartAt(e.X, e.Y); } catch (Exception error) { LastError = error.Message; } }
+
+        };
 
         surface.MouseMove += delegate(object sender, Forms.MouseEventArgs e)
 
         {
 
             if (!dragging) return;
+
+            if (Math.Abs(e.X - mouseDownX) + Math.Abs(e.Y - mouseDownY) > 3) mouseMoved = true;
 
             double dx = e.X - lastMouse.X, dy = e.Y - lastMouse.Y;
 
@@ -2982,7 +3323,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         DqixModelTexture texture;
 
-        if (textureByPath.TryGetValue(part.TexturePath, out texture)) return texture;
+        if (textureByPath.TryGetValue(part.TexturePath, out texture)) { texture.ApplyAddressing(part); return texture; }
 
         for (int attempt = 0; attempt < 3; attempt++)
 
@@ -3017,6 +3358,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 }
 
                 texture = DqixModelTexture.FromFile(part.TexturePath);
+
+                texture.ApplyAddressing(part);
 
                 textureByPath[part.TexturePath] = texture;
 
@@ -3202,15 +3545,22 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     {
 
-        var bounds = result.Mesh.Bounds;
+        Point3D framedCenter; double framedRadius;
 
-        center = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
+        DqixModelCameraBounds.Fit(result.Mesh, out framedCenter, out framedRadius);
 
-        radius = Math.Max(0.01, new Vector3D(bounds.SizeX, bounds.SizeY, bounds.SizeZ).Length / 2);
+        center = framedCenter;
+
+        radius = framedRadius;
 
         LastRenderedTriangles = result.Mesh.Triangles;
         PopulateInspection(result);
-        if (stateLabel != null) stateLabel.Visible = false;
+        bool empty = result.Mesh.Parts == null || result.Mesh.Parts.Count == 0 || result.Mesh.Triangles == 0;
+        if (stateLabel != null)
+        {
+            stateLabel.Visible = empty;
+            if (empty) { stateLabel.Text = "No drawable geometry in this model."; stateLabel.BringToFront(); }
+        }
 
         if (legacyWpf) { PresentLegacy(result); return; }
 
@@ -3287,7 +3637,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             var material = new EmissiveMaterial(brush);
 
-            group.Children.Add(new GeometryModel3D(mesh, material) { BackMaterial = material });
+            group.Children.Add(new GeometryModel3D(mesh, material) { BackMaterial = part.DoubleSided ? material : null });
 
         }
 
@@ -4141,6 +4491,29 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
+    // Stop playback and return to the first frame of the selected clip (keeps the clip selected).
+    public void StopAnimation()
+    {
+        FreezePlaybackTime();
+        StopAnimationTimer();
+        var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
+        if (mesh == null || clipIndex < 0 || clipIndex >= mesh.Clips.Count)
+        {
+            UpdateAnimationControls(); SetStatus(statusBase); return;
+        }
+        clipTime = 0; lastQuantizedFrame = 0;
+        if (Poseable(mesh)) { ApplyPose(clipIndex, 0); lastQuantizedFrame = CurrentFrame(mesh); }
+        else { RestoreRestPose(mesh); RenderPose(); }
+        SyncFrameStepper(0, DqixModelSkin.Frames(mesh.Clips[clipIndex]));
+        UpdateAnimationControls();
+        SetStatus(statusBase);
+    }
+
+    // Return to the bind/rest pose and clear the selected clip.
+    public void ResetBindPose() { ClearClip(); }
+
+    public void ScrubAnimation(int frame) { ShowAnimationFrame(frame); }
+
     public void ShowAnimationFrame(int frame)
 
     {
@@ -4476,7 +4849,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
 
-        if (mesh == null || mesh.Clips.Count == 0) return "";
+        if (mesh == null) return "";
+
+        if (mesh.Clips.Count == 0) return CurrentResult.UnavailableAnimations > 0 ? " " + CurrentResult.UnavailableAnimations + " staged clip(s) unavailable (converter emitted no clip)." : "";
 
         string binding = crossContainerAttached ? "mixed-source (cross-container tentative)" :
 
@@ -4485,6 +4860,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
         string text = " " + mesh.Clips.Count + " " + binding + " clips (" + (smoothMotion ? "smooth" : "stepped") +
 
             " at inspection rate, Normal = half source speed; " + DqixPreviewTiming.ProfileVersion + " approximate timing).";
+
+        if (CurrentResult.UnavailableAnimations > 0) text += " " + CurrentResult.UnavailableAnimations + " staged clip(s) unavailable (converter emitted no clip).";
 
         if (!Poseable(mesh)) return text + " Pose playback is unavailable for this scene; showing the rest pose.";
 
@@ -4552,6 +4929,34 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
+    // The Advanced tab has to fit the strip width: the stack of advanced fields wraps to the
+    // width, and the details text wraps to the same width. A FlowLayoutPanel grows its height
+    // with the wrapped children once its width is fixed, so the strip height tracks them.
+    void LayoutAdvancedAnimationPanel()
+    {
+        if (disposed || IsDisposed || layingOutAdvancedAnimation) return;
+        if (advancedAnimationPanel.Parent != animationStrip) return;
+        layingOutAdvancedAnimation = true;
+        try
+        {
+            int width = Math.Max(120, animationStrip.ClientSize.Width);
+            int inner = Math.Max(80, width - advancedAnimationPanel.Margin.Horizontal - advancedAnimationPanel.Padding.Horizontal);
+            System.Drawing.Size forced = new System.Drawing.Size(inner, 0);
+            if (advancedAnimationPanel.MinimumSize != forced) advancedAnimationPanel.MinimumSize = forced;
+            if (advancedAnimationPanel.MaximumSize != forced) advancedAnimationPanel.MaximumSize = forced;
+            int toolsWidth = Math.Max(80, inner - advancedAnimationTools.Margin.Horizontal);
+            if (advancedAnimationTools.Width != toolsWidth) advancedAnimationTools.Width = toolsWidth;
+            int detailsWidth = Math.Max(80, inner - animationDetails.Margin.Horizontal);
+            System.Drawing.Size detailsMax = new System.Drawing.Size(detailsWidth, 0);
+            if (animationDetails.MaximumSize != detailsMax) animationDetails.MaximumSize = detailsMax;
+            advancedAnimationPanel.PerformLayout();
+            animationStrip.PerformLayout();
+            Forms.Control parent = animationStrip.Parent;
+            if (parent != null) parent.PerformLayout();
+        }
+        finally { layingOutAdvancedAnimation = false; }
+    }
+
     void SetAdvancedAnimationVisible(bool visible)
     {
         advancedAnimationPanel.Visible = visible;
@@ -4559,14 +4964,15 @@ public sealed class DqixModelBrowser : Forms.UserControl
         {
             if (advancedAnimationPanel.Parent != animationStrip)
             {
-                advancedAnimationPanel.Width = Math.Max(120, animationStrip.ClientSize.Width);
                 animationStrip.Controls.Add(advancedAnimationPanel);
                 animationStrip.Controls.SetChildIndex(advancedAnimationPanel, animationStrip.Controls.Count - 1);
             }
+            LayoutAdvancedAnimationPanel();
         }
         else if (advancedAnimationPanel.Parent == animationStrip) animationStrip.Controls.Remove(advancedAnimationPanel);
-        advancedAnimationToggle.Text = visible ? "Hide advanced" : "Advanced...";
+        advancedAnimationToggle.Text = visible ? "Hide" : "Advanced";
         animationStrip.PerformLayout();
+        if (animationStrip.Parent != null) animationStrip.Parent.PerformLayout();
     }
 
     void ToggleAdvancedAnimation()
@@ -4609,7 +5015,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         double rate = DqixModelSkin.SampleRate(clip);
 
-        if (frames <= 1 || rate == 0) { UpdateAnimationControls(); SetStatus(statusBase); return; }
+        // Single-frame and still clips are accepted: Play holds frame 0 instead of refusing.
 
         lastQuantizedFrame = CurrentFrame(mesh);
 
@@ -4745,6 +5151,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             if (animationFrame.Value != frame) animationFrame.Value = frame;
 
+            animationScrub.Maximum = frames > 0 ? frames - 1 : 0;
+
+            if (animationScrub.Value != frame) animationScrub.Value = frame;
+
         }
 
         finally { changingClip = false; }
@@ -4762,6 +5172,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
         {
 
             animationDetails.Text = ""; animationSampleRate.Text = "";
+
+            LayoutAdvancedAnimationPanel();
 
             return;
 
@@ -4787,6 +5199,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             NumberText(DqixPreviewTiming.ModelEffectiveRate(sourceRate, animationSpeedFactor)) + "/s";
 
+        LayoutAdvancedAnimationPanel();
+
     }
 
     void UpdateAnimationControls()
@@ -4801,21 +5215,45 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         bool poseable = hasClips && Poseable(mesh);
 
-        animationStrip.Enabled = hasClips;
+        bool clipSelected = poseable && clipIndex >= 0;
+
+        bool hasMaterialAnimation = mesh != null && (mesh.MaterialTracks.Count > 0 || mesh.PatternClips.Count > 0);
+
+        animationStrip.Enabled = true;
+
+        clipBox.Visible = hasClips;
+        noClipsLabel.Visible = !hasClips;
+
+        noClipsLabel.Text = mesh == null ? "No animation clips loaded." : CurrentResult.UnavailableAnimations > 0 ? "No playable clips; " + CurrentResult.UnavailableAnimations + " staged clip(s) unavailable (converter emitted no clip)." : "No animation clips for this model.";
 
         clipBox.Enabled = hasClips;
 
-        playAnimation.Enabled = poseable;
+        playAnimation.Enabled = clipSelected;
+
+        stopAnimation.Enabled = clipSelected;
+
+        resetBindPose.Enabled = hasClips && clipIndex >= 0;
+
+        animationScrub.Enabled = clipSelected;
+
+        advancedAnimationToggle.Enabled = hasClips || hasMaterialAnimation;
+
+        if (!clipSelected)
+        {
+            changingClip = true;
+            try { animationScrub.Minimum = 0; animationScrub.Maximum = 0; animationScrub.Value = 0; }
+            finally { changingClip = false; }
+        }
 
         playAnimation.Text = animating ? "Pause" : "Play";
 
-        slowerAnimation.Enabled = poseable && animationSpeedFactor > MinAnimationSpeed;
+        slowerAnimation.Enabled = clipSelected && animationSpeedFactor > MinAnimationSpeed;
 
-        fasterAnimation.Enabled = poseable && animationSpeedFactor < MaxAnimationSpeed;
+        fasterAnimation.Enabled = clipSelected && animationSpeedFactor < MaxAnimationSpeed;
 
-        normalAnimation.Enabled = poseable;
+        normalAnimation.Enabled = clipSelected;
 
-        animationFrame.Enabled = poseable && clipIndex >= 0;
+        animationFrame.Enabled = clipSelected;
 
         animationSpeed.Text = NumberText(animationSpeedFactor) + "x";
 
@@ -4856,6 +5294,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
             clipBox.EndUpdate();
 
             animationFrame.Minimum = 0; animationFrame.Maximum = 0; animationFrame.Value = 0;
+
+            animationScrub.Minimum = 0; animationScrub.Maximum = 0; animationScrub.Value = 0;
 
             // Phase 2: populate the cross-container library list (pure animation libraries only).
 
@@ -4912,6 +5352,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
             clipBox.EndUpdate();
 
             animationFrame.Minimum = 0; animationFrame.Maximum = 0; animationFrame.Value = 0;
+
+            animationScrub.Minimum = 0; animationScrub.Maximum = 0; animationScrub.Value = 0;
 
         }
 
