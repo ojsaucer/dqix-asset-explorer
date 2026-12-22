@@ -110,6 +110,90 @@ public sealed class DqixModelCamera
     public double Far { get { return Math.Max(Near * 2, Radius * FarFactor); } }
 }
 
+// Camera framing bounds that ignore extreme outlier vertices. Normal meshes keep the same
+// center and radius as before. A small set of vertices far outside the axis median band (the
+// z017b case: 4 vertices about 65,000 units away from a 10-unit monster) must not shrink the
+// visible mesh below one pixel. The check only changes the camera, never vertex or asset data.
+public static class DqixModelCameraBounds
+{
+    public const double OutlierMads = 64.0;
+    const double MinRadius = 1e-6;
+    static double Axis(Point3D p, int axis) { return axis == 0 ? p.X : axis == 1 ? p.Y : p.Z; }
+    public static List<Point3D> WithoutOutliers(List<Point3D> points)
+    {
+        if (points == null || points.Count < 5) return points;
+        double[] low = new double[3], high = new double[3];
+        for (int axis = 0; axis < 3; axis++)
+        {
+            var vals = new double[points.Count];
+            for (int i = 0; i < points.Count; i++) vals[i] = Axis(points[i], axis);
+            Array.Sort(vals);
+            double med = vals[(vals.Length - 1) / 2];
+            var dev = new double[vals.Length];
+            for (int i = 0; i < vals.Length; i++) dev[i] = Math.Abs(vals[i] - med);
+            Array.Sort(dev);
+            double mad = dev[(dev.Length - 1) / 2];
+            if (mad > 0) { low[axis] = med - OutlierMads * mad; high[axis] = med + OutlierMads * mad; }
+            else { low[axis] = vals[0]; high[axis] = vals[vals.Length - 1]; }
+        }
+        var kept = new List<Point3D>(points.Count);
+        foreach (Point3D p in points)
+        {
+            bool ok = true;
+            for (int axis = 0; axis < 3; axis++) { double v = Axis(p, axis); if (v < low[axis] || v > high[axis]) { ok = false; break; } }
+            if (ok) kept.Add(p);
+        }
+        // Only a small tail may be treated as outliers (at most 10% of the points); otherwise
+        // keep the real bounds so a normal sparse mesh is never cropped.
+        int minimumKept = (9 * points.Count + 9) / 10;
+        return kept.Count < minimumKept || kept.Count == points.Count ? points : kept;
+    }
+    static void FitPoints(List<Point3D> points, out Point3D center, out double radius)
+    {
+        List<Point3D> kept = WithoutOutliers(points);
+        if (kept == null || kept.Count == 0) { center = new Point3D(0, 0, 0); radius = MinRadius; return; }
+        double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
+        double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
+        foreach (Point3D p in kept)
+        {
+            if (p.X < minX) minX = p.X; if (p.X > maxX) maxX = p.X;
+            if (p.Y < minY) minY = p.Y; if (p.Y > maxY) maxY = p.Y;
+            if (p.Z < minZ) minZ = p.Z; if (p.Z > maxZ) maxZ = p.Z;
+        }
+        center = new Point3D((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5);
+        double dx = maxX - minX, dy = maxY - minY, dz = maxZ - minZ;
+        radius = Math.Sqrt(dx * dx + dy * dy + dz * dz) * 0.5;
+        if (!(radius >= MinRadius) || Double.IsNaN(radius) || Double.IsInfinity(radius)) radius = MinRadius;
+    }
+    public static void Fit(IList<DqixModelPart> parts, out Point3D center, out double radius)
+    {
+        var points = new List<Point3D>();
+        if (parts != null) foreach (DqixModelPart part in parts)
+            if (part != null && part.Positions != null) foreach (Point3D p in part.Positions) points.Add(p);
+        if (points.Count == 0) { center = new Point3D(0, 0, 0); radius = MinRadius; return; }
+        FitPoints(points, out center, out radius);
+    }
+    public static void Fit(DqixModelMesh mesh, out Point3D center, out double radius)
+    {
+        var points = new List<Point3D>();
+        if (mesh != null && mesh.Parts != null) foreach (DqixModelPart part in mesh.Parts)
+            if (part != null && part.Positions != null) foreach (Point3D p in part.Positions) points.Add(p);
+        if (points.Count == 0)
+        {
+            if (mesh != null && !mesh.Bounds.IsEmpty)
+            {
+                Rect3D b = mesh.Bounds;
+                center = new Point3D(b.X + b.SizeX * 0.5, b.Y + b.SizeY * 0.5, b.Z + b.SizeZ * 0.5);
+                radius = Math.Sqrt(b.SizeX * b.SizeX + b.SizeY * b.SizeY + b.SizeZ * b.SizeZ) * 0.5;
+                if (!(radius >= MinRadius) || Double.IsNaN(radius) || Double.IsInfinity(radius)) radius = MinRadius;
+                return;
+            }
+            center = new Point3D(0, 0, 0); radius = MinRadius; return;
+        }
+        FitPoints(points, out center, out radius);
+    }
+}
+
 // Frames a thumbnail camera from the mesh's bind-pose outline as projected on screen. The
 // canonical view angle is kept; only the distance and look-at point move so the projected
 // outline is centered and fills the frame with a small margin (about 5% on each side).
@@ -133,6 +217,7 @@ public static class DqixModelThumbnailFraming
             camera.Fit(aspect);
             return camera;
         }
+        points = DqixModelCameraBounds.WithoutOutliers(points);
         double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
         double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
         foreach (Point3D point in points)
@@ -142,13 +227,14 @@ public static class DqixModelThumbnailFraming
             if (point.Z < minZ) minZ = point.Z; if (point.Z > maxZ) maxZ = point.Z;
         }
         Point3D center = new Point3D((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5);
-        double radius = 0.01;
+        double radius = 0;
         foreach (Point3D point in points)
         {
             double dx = point.X - center.X, dy = point.Y - center.Y, dz = point.Z - center.Z;
             double d = Math.Sqrt(dx * dx + dy * dy + dz * dz);
             if (d > radius) radius = d;
         }
+        if (!(radius >= 1e-6)) radius = 1e-6;
         Vector3D forward = new Vector3D(-Math.Sin(yaw) * Math.Cos(pitch), -Math.Sin(pitch), -Math.Cos(yaw) * Math.Cos(pitch));
         if (forward.LengthSquared < 1e-18) forward = new Vector3D(0, 0, -1); else forward.Normalize();
         Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
@@ -176,7 +262,7 @@ public static class DqixModelThumbnailFraming
             distance = nextDistance;
         }
         Recenter(points, ref center, distance, right, up, forward, aspect, tanHalf);
-        double finalRadius = 0.01;
+        double finalRadius = 1e-6;
         foreach (Point3D point in points)
         {
             double dx = point.X - center.X, dy = point.Y - center.Y, dz = point.Z - center.Z;
@@ -1340,13 +1426,7 @@ public static class DqixModelMaterialCapture
         if (mesh == null || mesh.Parts.Count == 0) return null;
         DqixModelSkin.ApplyMaterialAnimation(mesh, Math.Max(0, frame));
         DqixModelCamera camera = new DqixModelCamera();
-        if (!mesh.Bounds.IsEmpty)
-        {
-            camera.Center = new Point3D(
-                mesh.Bounds.X + mesh.Bounds.SizeX / 2, mesh.Bounds.Y + mesh.Bounds.SizeY / 2, mesh.Bounds.Z + mesh.Bounds.SizeZ / 2);
-            camera.Radius = Math.Max(1e-4, Math.Sqrt(
-                mesh.Bounds.SizeX * mesh.Bounds.SizeX + mesh.Bounds.SizeY * mesh.Bounds.SizeY + mesh.Bounds.SizeZ * mesh.Bounds.SizeZ) / 2);
-        }
+        DqixModelCameraBounds.Fit(mesh, out camera.Center, out camera.Radius);
         camera.Reset((double)width / Math.Max(1, height));
         Func<DqixModelPart, DqixModelTexture> textures = delegate (DqixModelPart part)
         {
