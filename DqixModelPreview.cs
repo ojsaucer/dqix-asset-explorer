@@ -2737,14 +2737,15 @@ public sealed class DqixModelBrowser : Forms.UserControl
     }
 
     // The 44x44 list image point-samples a small raster; thin or large models can fall between
-    // samples and come out blank. Render that small image at 4x and box-downsample it instead.
-    // Larger grid tiles keep their existing 1x cost.
+    // samples and come out blank. Render that small image at 6x (264x264, about the same
+    // resolution as the 256x192 full preview) and box-downsample it instead. Larger grid tiles
+    // keep their existing 1x cost.
     public static DqixModelRasterOptions ThumbnailRasterOptions(int maxWidth, int maxHeight)
     {
         return new DqixModelRasterOptions
         {
             Sampling = DqixModelSampling.Nearest, TwoSided = false, HonorDoubleSided = true,
-            Supersample = maxWidth <= 64 && maxHeight <= 64 ? 4 : 1,
+            Supersample = maxWidth <= 64 && maxHeight <= 64 ? 6 : 1,
             BackgroundR = DqixModelThumbnailRecipe.NeutralR,
             BackgroundG = DqixModelThumbnailRecipe.NeutralG,
             BackgroundB = DqixModelThumbnailRecipe.NeutralB

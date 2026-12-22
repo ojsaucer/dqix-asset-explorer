@@ -42,7 +42,8 @@ public sealed class DqixModelRasterOptions
     public bool DrawTextured = true;
     // Edge anti-aliasing by supersampling: the scene is rasterised at Supersample x in each axis and
     // box-downsampled. 1 disables it. The DS anti-aliases opaque polygon edges only (never texture
-    // interiors), so this is a display refinement, not texture filtering. Clamped to 1..4 at render.
+    // interiors), so this is a display refinement, not texture filtering. Clamped to 1..8 at render
+    // (and reduced further if the enlarged frame would exceed the bounded frame size).
     public int Supersample = 1;
     // Off keeps the unlit look the preview shipped with; on shades every triangle with the retained
     // ambient and directional light, using the model's own normals.
@@ -340,7 +341,8 @@ public static class DqixModelRasterizer
     {
         if (frame == null || camera == null || parts == null) throw new ArgumentNullException("frame");
         if (options == null) options = new DqixModelRasterOptions();
-        int supersample = options.Supersample < 1 ? 1 : (options.Supersample > 4 ? 4 : options.Supersample);
+        int supersample = options.Supersample < 1 ? 1 : (options.Supersample > 8 ? 8 : options.Supersample);
+        while (supersample > 1 && (frame.Width * supersample > 4096 || frame.Height * supersample > 4096)) supersample--;
         if (supersample == 1) return RenderCore(frame, camera, parts, textures, options, token);
         // Supersample: rasterise into a larger frame with identical aspect, then box-downsample.
         var high = new DqixModelFrame(frame.Width * supersample, frame.Height * supersample,

@@ -555,7 +555,7 @@ try {
     $pointOptions=[DqixModelBrowser]::ThumbnailRasterOptions(44,44);$pointOptions.Supersample=1
     $pointPixels=Count-ThinPixels $pointOptions
     $superPixels=Count-ThinPixels $listOptions
-    Assert 'List thumbnail raster options supersample the 44x44 image and leave grid tiles at 1x' ($listOptions.Supersample -eq 4 -and $gridOptions.Supersample -eq 1 -and $pointPixels -eq 0 -and $superPixels -gt 0)
+    Assert 'List thumbnail raster options supersample the 44x44 image and leave grid tiles at 1x' ($listOptions.Supersample -eq 6 -and $gridOptions.Supersample -eq 1 -and $pointPixels -eq 0 -and $superPixels -gt 0)
 
     # Animation controls: no-clip models say so plainly; clips list, play, pause, stop, scrub and reset to bind pose.
     InvokePrivate $browser 'PrepareAnimation' @()|Out-Null; Pump
