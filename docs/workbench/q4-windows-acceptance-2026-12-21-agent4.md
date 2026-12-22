@@ -60,9 +60,7 @@ Top-level of the copy after the runs (source timestamps in brackets):
 - `AREA_MODEL_MANIFEST\*` (4 files, 19:01) - rebuilt. Source files were dated Dec 15.
   `StartupService.Open` calls `DqixAreaModelManifestBuilder.Ensure(dataWorkspace, ...)`
   at `src/DqixDesktop/Workspace/StartupService.cs:138`, so `-ValidateOnly` writes this.
-- `catalog-members-2.tsv` (170 B, 19:01) - **source was 12,083,517 B** (header: 6,880
-  members, 86,597 packages?). The new file has the SHA-256 of an empty string as
-  package fingerprint and 0 packages / 0 members / 0 failures. Writer:
+- `catalog-members-2.tsv` (170 B, 19:01) - **source was 12,083,517 B** (header fields: package count 6,880, 86,597 members, 1,288 failures). The new file has the SHA-256 of an empty string as package fingerprint and 0 packages / 0 members / 0 failures. Writer:
   `DqixMemberIndex.Save` (`DqixAllFilesBrowser.cs:1456`, text at 3704).
 
 Meaning: the app is not read-only against a workspace. It writes its cache, the area
