@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -492,6 +493,28 @@ public static class DqixAreaScenes
         public int ColorTracks { get { return States.Count(s => s.ColorTrack != null); } }
         public int SkeletalInstances { get { return States.Count(s => s.AnimatedMesh != null); } }
         public int UntexturedParts { get { return States.Count(s => s.Rest == null && !s.Part.HasFlatColor); } }
+        // First native day phase that draws any model geometry, or -1 when every state is hidden in all four
+        // phases. The preview and the export both use this so they never pick different phase-0 contents.
+        public int FirstVisibleTimeOfDay()
+        {
+            for (int phase = 0; phase < 4; phase++)
+                foreach (var state in States)
+                    if ((state.Flags & 0x10) == 0 && (state.Flags & (1 << phase)) != 0 && state.Part != null && state.Part.Positions != null &&
+                        state.Part.Positions.Count > 0 && state.Part.Indices != null && state.Part.Indices.Count >= 3) return phase;
+            return -1;
+        }
+        // Bounds of every placed part of one placement in current part coordinates. Used by the Maps panel
+        // to frame and box the selected object. Returns Rect3D.Empty when the placement has no model geometry
+        // (collision placement, missing model, hidden or omitted).
+        public Rect3D BoundsOfPlacement(PlacementInfo placement)
+        {
+            Rect3D bounds = Rect3D.Empty;
+            if (placement == null) return bounds;
+            foreach (var state in States)
+                if (state.Placement == placement && state.Part != null && state.Part.Positions != null)
+                    foreach (Point3D p in state.Part.Positions) bounds.Union(p);
+            return bounds;
+        }
         public List<DqixModelPart> Evaluate(int timeOfDay, int frame)
         { return EvaluateAt(timeOfDay, frame); }
         public List<DqixModelPart> EvaluateAt(int timeOfDay, long frame)
@@ -797,8 +820,13 @@ public static class DqixAreaScenes
                             Need(String.IsNullOrEmpty(address.UnsupportedReason), address.UnsupportedReason);
                             if (!address.FlatColor)
                             {
-                                Need(String.IsNullOrEmpty(pair.Reason), "Unresolved scene texture/palette pairing: " + pair.Reason);
-                                state.Rest = BuildFrame(part, uv, address, donors, DqixTextureEvidence.DisplayName(pair.TextureNameBytes), DqixTextureEvidence.DisplayName(pair.PaletteNameBytes), folder, "rest-" + part.MaterialIndex, ref pixelBudget, token);
+                                // A material with no palette-list entry is valid only for a direct-colour (format 7)
+                                // texture; BuildFrame enforces that exact format check and names the refusal otherwise.
+                                Need(String.IsNullOrEmpty(pair.Reason) || pair.Reason == "material-has-no-palette-list-reference", "Unresolved scene texture/palette pairing: " + pair.Reason);
+                                // A missing palette-list reference is an empty palette name, not a display name:
+                                // DisplayName requires the exact 16-byte raw field and must not be called on null.
+                                string restPalette = pair.PaletteNameBytes == null ? "" : DqixTextureEvidence.DisplayName(pair.PaletteNameBytes);
+                                state.Rest = BuildFrame(part, uv, address, donors, DqixTextureEvidence.DisplayName(pair.TextureNameBytes), restPalette, folder, "rest-" + part.MaterialIndex, ref pixelBudget, token);
                             }
                             if (state.Track != null)
                                 foreach (var key in state.Track.Keys)
@@ -969,14 +997,32 @@ public static class DqixAreaScenes
         }
         catch { scene.Dispose(); throw; }
     }
+    // A scene material with no palette-list entry is valid only when the donor texture is a DS direct-colour
+    // (format 7) texture, whose texels hold the colour. Same rule as the model viewer's DirectColourTexture;
+    // no palette is invented for any other format.
+    public static bool DirectColourSceneTexture(string paletteName, int textureFormat)
+    {
+        return String.IsNullOrEmpty(paletteName) && textureFormat == 7;
+    }
     static MaterialFrame BuildFrame(DqixModelPart part, List<Point> uv, DqixModelResources.Addressing address,
         List<Donor> donors, string texture, string palette, string folder, string filename, ref long budget, CancellationToken token)
     {
         var ts = donors.SelectMany(d => d.Data.Textures.Where(t => DqixTextureEvidence.DisplayName(t.NameBytes) == texture).Select(t => Tuple.Create(d, t))).ToArray();
-        var ps = donors.SelectMany(d => d.Data.Palettes.Where(p => DqixTextureEvidence.DisplayName(p.NameBytes) == palette).Select(p => Tuple.Create(d, p))).ToArray();
-        Need(ts.Length >= 1 && ps.Length >= 1, "Missing/ambiguous scene-scoped texture or palette: " + texture + "/" + palette);
+        Need(ts.Length >= 1, "Missing/ambiguous scene-scoped texture or palette: texture " + texture + " is not in the model TEX0 or any area texture bank (" + donors.Count + " donor(s) searched).");
+        DqixTextureEvidence.Palette donorPalette = null; string paletteSource;
+        if (String.IsNullOrEmpty(palette))
+        {
+            Need(DirectColourSceneTexture(palette, ts[0].Item2.Format), "Missing/ambiguous scene-scoped texture or palette: material names no palette and texture " + texture + " is format " + ts[0].Item2.Format + ", not direct colour (format 7).");
+            paletteSource = "direct colour (format 7)";
+        }
+        else
+        {
+            var ps = donors.SelectMany(d => d.Data.Palettes.Where(p => DqixTextureEvidence.DisplayName(p.NameBytes) == palette).Select(p => Tuple.Create(d, p))).ToArray();
+            Need(ps.Length >= 1, "Missing/ambiguous scene-scoped texture or palette: palette " + palette + " for texture " + texture + " is not in the model TEX0 or any area texture bank (" + donors.Count + " donor(s) searched).");
+            donorPalette = ps[0].Item2; paletteSource = ps[0].Item1.Source;
+        }
         part.UV = uv.ToList();
-        using (var pixels = DqixTextureEvidence.Decode(ts[0].Item2, ps[0].Item2))
+        using (var pixels = DqixTextureEvidence.Decode(ts[0].Item2, donorPalette))
         {
             DqixModelResources.ResolveTextureTransform(address, ts[0].Item2);
                 Need(part.HasTextureCoordinates, "Scene geometry has no texture coordinates.");
@@ -989,7 +1035,7 @@ public static class DqixAreaScenes
                 rasterTexture.MirrorS = address.MirrorS; rasterTexture.MirrorT = address.MirrorT;
                 for (int i = 3; i < rasterTexture.Pixels.Length; i += 4) if (rasterTexture.Pixels[i] < 255) { part.HasAlpha = true; break; }
                 return new MaterialFrame { Path = path, Texture = rasterTexture, UV = part.UV.ToList(), NativeTexture = ts[0].Item2,
-                    TextureName = texture, PaletteName = palette, TextureSource = ts[0].Item1.Source, PaletteSource = ps[0].Item1.Source };
+                    TextureName = texture, PaletteName = palette, TextureSource = ts[0].Item1.Source, PaletteSource = paletteSource };
         }
     }
 }
@@ -2454,16 +2500,43 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     readonly Forms.Button exportButton = new Forms.Button();
     readonly Forms.Button geometryButton = new Forms.Button();
     readonly Forms.Button sceneButton = new Forms.Button();
+    readonly Forms.ComboBox time = new Forms.ComboBox();
+    readonly Forms.TreeView objects = new Forms.TreeView();
+    readonly Forms.Button fitButton = new Forms.Button();
+    readonly Forms.Button focusButton = new Forms.Button();
+    readonly Forms.SplitContainer body = new Forms.SplitContainer();
+    readonly Forms.Timer settle = new Forms.Timer();
+    readonly DqixModelCamera camera = new DqixModelCamera();
+    readonly Dictionary<string, DqixAreaScenes.Scene> resident = new Dictionary<string, DqixAreaScenes.Scene>(StringComparer.Ordinal);
+    readonly List<string> recent = new List<string>();
+    readonly Dictionary<string, string> residentKeys = new Dictionary<string, string>(StringComparer.Ordinal);
+    readonly Dictionary<long, Forms.TreeNode> placementNodes = new Dictionary<long, Forms.TreeNode>();
+    readonly Dictionary<DqixAreaScenes.MissingComponent, Forms.TreeNode> missingNodes = new Dictionary<DqixAreaScenes.MissingComponent, Forms.TreeNode>();
     // The collision layer is part of the Maps panel: a visible, labelled switch. The .col2 OBJ export
     // honours it, so an ordinary user reaches collision without a developer switch.
     readonly Forms.CheckBox collisionLayer = new Forms.CheckBox { Text = "Collision layer (.col2)", AutoSize = true, Checked = true, Name = "CollisionLayer", AccessibleName = "Include the area's .col2 collision surface in the geometry export" };
-    CancellationTokenSource cancel;
-    int generation;
+    CancellationTokenSource cancel, renderCancel;
+    int generation, renderGeneration;
+    bool changingTime, changingTreeSelection, orbiting, panning, interacting;
+    System.Drawing.Point dragAt;
     Bitmap image;
     string area;
-    string lastError;
+    string lastError, statusBase, renderSummary;
+    DqixAreaScenes.Scene scene;
     public int PartCount, TriangleCount, MarkerCount;
     public long LoadMilliseconds;
+    public int MissingCount;
+    public int SceneLoadCount { get; private set; }
+    public int RenderCount { get; private set; }
+    public string LastLoadSource { get; private set; }
+    public DqixAreaScenes.PlacementInfo SelectedPlacement { get; private set; }
+    public DqixAreaScenes.MissingComponent SelectedMissing { get; private set; }
+    public Forms.TreeView ObjectTree { get { return objects; } }
+    public double ViewYaw { get { return camera.Yaw; } }
+    public double ViewPitch { get { return camera.Pitch; } }
+    public double ViewDistance { get { return camera.Distance; } }
+    public Point3D ViewCenter { get { return camera.Center; } }
+    public int SelectedTimeOfDay { get { return Math.Max(0, time.SelectedIndex); } }
     /// <summary>True while the labelled collision switch in the toolbar is on.</summary>
     public bool IncludeCollision { get { return collisionLayer.Checked; } }
     public DqixCollision SelectedCollision { get; private set; }
@@ -2509,6 +2582,16 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         sceneButton.Text = "Export glTF scene..."; sceneButton.AutoSize = true; sceneButton.Enabled = false;
         sceneButton.Name = "ExportMapScene"; sceneButton.AccessibleName = "Export the current map as an assembled glTF scene with textures, collision and missing markers";
         toolbar.Controls.Add(sceneButton);
+        time.Name = "MapTimeOfDay"; time.DropDownStyle = Forms.ComboBoxStyle.DropDownList; time.Width = 96; time.Enabled = false;
+        time.AccessibleName = "Day phase";
+        time.AccessibleDescription = "Choose which of the four native day phases the map view shows.";
+        toolbar.Controls.Add(time);
+        fitButton.Text = "Fit"; fitButton.AutoSize = true; fitButton.Name = "FitMapView"; fitButton.Enabled = false;
+        fitButton.AccessibleName = "Fit the whole map in the view";
+        toolbar.Controls.Add(fitButton);
+        focusButton.Text = "Focus selected"; focusButton.AutoSize = true; focusButton.Name = "FocusMapObject"; focusButton.Enabled = false;
+        focusButton.AccessibleName = "Frame the selected object in the view";
+        toolbar.Controls.Add(focusButton);
         collisionLayer.Margin = new Forms.Padding(8, 6, 4, 4);
         collisionLayer.CheckedChanged += delegate
         {
@@ -2521,16 +2604,58 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         canvas.Dock = Forms.DockStyle.Fill; canvas.SizeMode = Forms.PictureBoxSizeMode.Zoom;
         canvas.BackColor = System.Drawing.Color.FromArgb(28, 32, 42); canvas.Name = "MapCanvas";
         canvas.AccessibleName = "Map view";
+        canvas.AccessibleDescription = "Left drag orbits, right drag pans, wheel zooms, double click fits the whole map.";
         status.AutoSize = true; status.Name = "MapViewStatus"; status.AutoEllipsis = true;
         status.Text = options == null ? "No prepared workspace: the map view needs a prepared ROM workspace." :
-            "Pick a map id to load it. Geometry export writes the placed models and, while the collision layer is on, the area's .col2 surface.";
+            "Pick a map id to load it. Left drag orbits, right drag pans, wheel zooms, double click fits. Geometry export writes the placed models and, while the collision layer is on, the area's .col2 surface.";
         viewHost.Controls.Add(canvas);
         viewHost.Controls.Add(collisionView);
-        layout.Controls.Add(toolbar, 0, 0); layout.Controls.Add(viewHost, 0, 1); layout.Controls.Add(status, 0, 2);
+        objects.Name = "MapObjects"; objects.Dock = Forms.DockStyle.Fill; objects.HideSelection = false;
+        objects.AccessibleName = "Scene objects";
+        objects.AccessibleDescription = "Scene hierarchy: BMBL groups, placed objects with their parent chain, and missing or incomplete parts.";
+        body.Dock = Forms.DockStyle.Fill; body.Orientation = Forms.Orientation.Vertical;
+        body.FixedPanel = Forms.FixedPanel.Panel1;
+        // Give the split explicit bounds before a minimum size is set: a fresh SplitContainer starts at
+        // SplitterDistance 50, and a larger Panel1MinSize would throw until the control is laid out.
+        body.Size = new System.Drawing.Size(800, 400); body.SplitterDistance = 200;
+        body.Panel1MinSize = 140; body.Panel2MinSize = 200;
+        body.Panel1.Controls.Add(objects); body.Panel2.Controls.Add(viewHost);
+        HandleCreated += delegate
+        {
+            try { body.SplitterDistance = Math.Max(body.Panel1MinSize, Math.Min(260, Math.Max(170, body.Width / 4))); } catch (ArgumentException) { } catch (InvalidOperationException) { }
+        };
+        layout.Controls.Add(toolbar, 0, 0); layout.Controls.Add(body, 0, 1); layout.Controls.Add(status, 0, 2);
         Controls.Add(layout);
         exportButton.Click += delegate { Guard(); };
         geometryButton.Click += delegate { GuardGeometry(); };
         sceneButton.Click += delegate { GuardScene(); };
+        fitButton.Click += delegate { FitView(); };
+        focusButton.Click += delegate { FocusSelected(); };
+        settle.Interval = 160;
+        settle.Tick += delegate { settle.Stop(); if (scene != null) RequestRender(false); };
+        time.SelectedIndexChanged += delegate { if (changingTime || scene == null) return; RequestRender(false); UpdateStatus(); };
+        objects.AfterSelect += delegate(object sender, Forms.TreeViewEventArgs e) { if (!changingTreeSelection) ApplyNodeSelection(e.Node); };
+        canvas.MouseDown += delegate(object sender, Forms.MouseEventArgs e)
+        {
+            if (scene == null) return;
+            canvas.Focus();
+            if (e.Button == Forms.MouseButtons.Left) { orbiting = true; dragAt = e.Location; canvas.Capture = true; }
+            else if (e.Button == Forms.MouseButtons.Right) { panning = true; dragAt = e.Location; canvas.Capture = true; }
+        };
+        canvas.MouseUp += delegate { orbiting = false; panning = false; canvas.Capture = false; };
+        canvas.MouseMove += delegate(object sender, Forms.MouseEventArgs e)
+        {
+            if (scene == null) return;
+            int dx = e.X - dragAt.X, dy = e.Y - dragAt.Y;
+            if (dx == 0 && dy == 0) return;
+            dragAt = e.Location;
+            if (orbiting) OrbitView(dx * 0.01, dy * 0.01);
+            else if (panning) PanView(dx, dy);
+        };
+        canvas.MouseWheel += delegate(object sender, Forms.MouseEventArgs e) { if (scene != null) ZoomView(e.Delta > 0 ? 0.85 : 1.0 / 0.85); };
+        canvas.DoubleClick += delegate { FitView(); };
+        canvas.Resize += delegate { if (scene != null) RequestRender(false); };
+        canvas.MouseCaptureChanged += delegate { if (!canvas.Capture) { orbiting = false; panning = false; } };
         picker.SelectedIndexChanged += delegate
         {
             if (changingPicker) return;
@@ -2626,15 +2751,20 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     // linked 3D area; no exception is raised and the previous map is not left looking current.
     public void ClearSelection(string message)
     {
-        if (cancel != null) { try { cancel.Cancel(); } catch (ObjectDisposedException) { } }
+        if (cancel != null) { try { cancel.Cancel(); } catch (ObjectDisposedException) { } cancel = null; }
+        CancelRender();
         generation++;
         ClearCollisionSelection();
         canvas.Image = null;
         if (image != null) { image.Dispose(); image = null; }
         picker.SelectedIndex = -1;
-        area = null; lastError = null;
-        exportButton.Enabled = false; geometryButton.Enabled = false; sceneButton.Enabled = false;
-        PartCount = 0; TriangleCount = 0; MarkerCount = 0; LoadMilliseconds = 0;
+        area = null; lastError = null; scene = null; statusBase = null; renderSummary = null;
+        SelectedPlacement = null; SelectedMissing = null;
+        changingTreeSelection = true; try { objects.Nodes.Clear(); } finally { changingTreeSelection = false; }
+        placementNodes.Clear(); missingNodes.Clear();
+        changingTime = true; try { time.Items.Clear(); time.SelectedIndex = -1; time.Enabled = false; } finally { changingTime = false; }
+        exportButton.Enabled = false; geometryButton.Enabled = false; sceneButton.Enabled = false; fitButton.Enabled = false; focusButton.Enabled = false;
+        PartCount = 0; TriangleCount = 0; MarkerCount = 0; MissingCount = 0; LoadMilliseconds = 0;
         status.Text = String.IsNullOrEmpty(message) ? "No matching 3D map area." : message;
     }
 
@@ -2642,52 +2772,49 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     {
         if (options == null) throw new InvalidOperationException("No prepared workspace.");
         ClearCollisionSelection();
-        area = mapId;
-        if (cancel != null) { try { cancel.Cancel(); } catch (ObjectDisposedException) { } }
-        cancel = new CancellationTokenSource();
-        CancellationToken token = cancel.Token;
-        int mine = ++generation;
-        image = null; canvas.Image = null; exportButton.Enabled = false; lastError = null;
+        if (cancel != null) { try { cancel.Cancel(); } catch (ObjectDisposedException) { } cancel = null; }
+        CancelRender();
+        area = mapId; int mine = ++generation;
+        lastError = null; statusBase = null; renderSummary = null; LastLoadSource = "loaded";
+        canvas.Image = null; if (image != null) { image.Dispose(); image = null; }
+        scene = null; SelectedPlacement = null; SelectedMissing = null;
+        exportButton.Enabled = false; geometryButton.Enabled = false; sceneButton.Enabled = false; fitButton.Enabled = false; focusButton.Enabled = false;
+        changingTime = true; try { time.Items.Clear(); time.SelectedIndex = -1; time.Enabled = false; } finally { changingTime = false; }
+        changingTreeSelection = true; try { objects.Nodes.Clear(); } finally { changingTreeSelection = false; }
+        placementNodes.Clear(); missingNodes.Clear();
         status.Text = "Loading " + mapId + " ...";
+        // A recently loaded area is kept resident, so switching back does not decode and convert it again.
+        string key = null; DqixAreaScenes.Scene cached = null;
+        try
+        {
+            key = Fingerprint(mapId);
+            if (!resident.TryGetValue(mapId, out cached) || residentKeys[mapId] != key) cached = null;
+        }
+        catch { cached = null; }
+        if (cached != null)
+        {
+            LastLoadSource = "cache";
+            Present(mine, cached, 0);
+            return;
+        }
+        cancel = new CancellationTokenSource();
+        CancellationToken token = cancel.Token; var source = cancel;
         Thread worker = new Thread(delegate()
         {
             try
             {
                 System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
-                using (DqixAreaScenes.Scene scene = DqixAreaScenes.Load(options, mapId, token, null))
+                DqixAreaScenes.Scene loaded = DqixAreaScenes.Load(options, mapId, token, null);
+                watch.Stop();
+                long milliseconds = watch.ElapsedMilliseconds;
+                Post(delegate
                 {
-                    watch.Stop();
-                    if (mine != generation) return;
-                    List<DqixModelPart> parts = scene.Evaluate(0, 0);
-                    Rect3D bounds = scene.Bounds;
-                    DqixModelCamera camera = new DqixModelCamera();
-                    camera.Center = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
-                    double radius = Math.Sqrt(bounds.SizeX * bounds.SizeX + bounds.SizeY * bounds.SizeY + bounds.SizeZ * bounds.SizeZ) / 2;
-                    if (!(radius > 0)) radius = 1;
-                    camera.Radius = radius; camera.Distance = radius * 2.4; camera.Yaw = 0.6; camera.Pitch = 0.9;
-                    DqixModelFrame frame = new DqixModelFrame(768, 768, 28, 32, 42);
-                    DqixModelRasterOptions raster = new DqixModelRasterOptions { Supersample = 2 };
-                    DqixAreaScenes.Scene captured = scene;
-                    int triangles = DqixModelRasterizer.Render(frame, camera, parts, delegate(DqixModelPart part) { return captured.Texture(part); }, raster, token);
-                    Bitmap drawn = ToBitmap(frame);
-                    int instances = scene.Instances, untextured = scene.UntexturedParts;
-                    long milliseconds = watch.ElapsedMilliseconds;
-                    if (mine != generation) { drawn.Dispose(); return; }
-                    // Publish the drawn map where it is finished. A completion posted to a window that has
-                    // no handle yet is dropped, and Ready then never arrives even though the map is drawn.
-                    // The post below still does its own job: show the picture and write the status line.
-                    image = drawn;
-                    Post(delegate
-                    {
-                        if (mine != generation) { drawn.Dispose(); return; }
-                        image = drawn; canvas.Image = drawn; exportButton.Enabled = true;
-                        geometryButton.Enabled = GeometryAction != null;
-                        sceneButton.Enabled = SceneAction != null;
-                        PartCount = parts.Count; TriangleCount = triangles; LoadMilliseconds = milliseconds; MarkerCount = 0;
-                        status.Text = mapId + ": " + parts.Count + " parts, " + triangles + " triangles, " + instances + " placed objects, "
-                            + untextured + " untextured, loaded in " + milliseconds + " ms. Markers: 0 (the .bmbl script carries no decoded positions for this map).";
-                    });
-                }
+                    if (mine != generation) { loaded.Dispose(); return; }
+                    cancel = null; source.Dispose();
+                    SceneLoadCount++;
+                    Remember(mapId, key, loaded);
+                    Present(mine, loaded, milliseconds);
+                }, delegate { loaded.Dispose(); source.Dispose(); });
             }
             catch (OperationCanceledException) { }
             catch (Exception error)
@@ -2696,11 +2823,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
                 // Published where it happens, for the same reason the picture is: a caller waiting for a
                 // picture can then end its wait at once and report this sentence instead of a timeout.
                 lastError = error.Message;
-                Post(delegate
-                {
-                    if (mine != generation) return;
-                    status.Text = mapId + ": " + error.Message;
-                });
+                Post(delegate { if (mine == generation) status.Text = mapId + ": " + error.Message; }, delegate { });
             }
         });
         worker.IsBackground = true;
@@ -2708,13 +2831,401 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         worker.Start();
     }
 
-    // A window that has no handle yet cannot take a posted callback, and BeginInvoke would throw on the
-    // drawing thread. Nothing is lost: the map itself is already published in image.
-    void Post(Forms.MethodInvoker action)
+    // Runs the callback on the UI thread when a handle exists. A control with no handle yet runs it
+    // directly, so a headless caller that pumps no message loop still gets the result.
+    void Post(Action apply, Action discard)
     {
-        if (IsDisposed || !IsHandleCreated) return;
-        try { BeginInvoke(action); }
-        catch (InvalidOperationException) { }
+        if (IsDisposed) { discard(); return; }
+        if (!IsHandleCreated) { apply(); return; }
+        try { BeginInvoke(new Action(delegate { if (IsDisposed) discard(); else apply(); })); }
+        catch (InvalidOperationException) { discard(); }
+    }
+
+    string Fingerprint(string mapId)
+    {
+        string map = DqixAreaScenes.MapFolder(options.Workspace);
+        string recipe = "area-thumb-hd-2\n" + mapId + "\n" + String.Join("\n", options.HelperHashes.OrderBy(h => h.Key).Select(h => h.Key + h.Value)) + "\n" +
+            DqixModelResources.Hash(DqixAreaScenes.ResolveAmblPath(map, mapId, CancellationToken.None), CancellationToken.None) + "\n" +
+            DqixModelResources.Hash(DqixModelResources.LocalPath(map, mapId + ".amdj"), CancellationToken.None);
+        return DqixAssetContainers.Hash(Encoding.UTF8.GetBytes(recipe));
+    }
+
+    void Remember(string mapId, string key, DqixAreaScenes.Scene loaded)
+    {
+        DqixAreaScenes.Scene old;
+        if (resident.TryGetValue(mapId, out old) && old != loaded) Retire(old);
+        resident[mapId] = loaded; residentKeys[mapId] = key ?? "";
+        recent.Remove(mapId); recent.Add(mapId);
+        while (recent.Count > 3)
+        {
+            string victim = recent[0]; recent.RemoveAt(0);
+            if (victim == mapId) continue;
+            DqixAreaScenes.Scene evicted;
+            if (resident.TryGetValue(victim, out evicted)) { resident.Remove(victim); residentKeys.Remove(victim); Retire(evicted); }
+        }
+    }
+
+    static void Retire(DqixAreaScenes.Scene old)
+    {
+        if (old == null) return;
+        System.Threading.Tasks.Task.Factory.StartNew(delegate { try { old.Dispose(); } catch (IOException) { } catch (UnauthorizedAccessException) { } });
+    }
+
+    void Present(int mine, DqixAreaScenes.Scene ready, long milliseconds)
+    {
+        if (mine != generation) return;
+        scene = ready;
+        recent.Remove(ready.Area); recent.Add(ready.Area);
+        LoadMilliseconds = milliseconds;
+        PartCount = 0; TriangleCount = 0; RenderSummaryReset();
+        MarkerCount = ready.Missing.Count(m => m.Marker); MissingCount = ready.Missing.Count;
+        int phase = ready.FirstVisibleTimeOfDay(); if (phase < 0) phase = 0;
+        changingTime = true;
+        try
+        {
+            time.Items.Clear();
+            for (int i = 0; i < 4; i++) time.Items.Add("Day phase " + i);
+            time.SelectedIndex = phase; time.Enabled = true;
+        }
+        finally { changingTime = false; }
+        BuildTree(ready);
+        fitButton.Enabled = true; focusButton.Enabled = false;
+        SelectedPlacement = null; SelectedMissing = null;
+        Rect3D bounds = ready.Bounds;
+        camera.Center = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
+        double radius = Math.Sqrt(bounds.SizeX * bounds.SizeX + bounds.SizeY * bounds.SizeY + bounds.SizeZ * bounds.SizeZ) / 2;
+        camera.Radius = radius > 0.0001 ? radius : 1; camera.Yaw = 0.55; camera.Pitch = 0.55;
+        camera.Fit(Aspect());
+        statusBase = DescribeScene(ready, phase, milliseconds);
+        UpdateStatus();
+        RequestRender(false);
+    }
+
+    void RenderSummaryReset() { renderSummary = null; }
+
+    static string DescribeScene(DqixAreaScenes.Scene ready, int phase, long milliseconds)
+    {
+        string text = ready.Area + ": " + ready.Instances + " placed objects, " + ready.Placements.Count + " placements, " + ready.Resources + " resources";
+        int markers = ready.Missing.Count(m => m.Marker);
+        if (ready.Missing.Count > 0) text += ", " + ready.Missing.Count + " missing or incomplete (" + markers + " marker" + (markers == 1 ? "" : "s") + ")";
+        else text += ", no missing parts";
+        if (phase < 0) text += "; no visible model geometry in any day phase";
+        else if (phase != 0) text += "; day phase " + phase + " is the first phase with visible geometry";
+        text += milliseconds > 0 ? "; loaded in " + milliseconds + " ms" : "; loaded from cache";
+        return text + ".";
+    }
+
+    void UpdateStatus()
+    {
+        if (statusBase == null) return;
+        string text = statusBase;
+        if (renderSummary != null) text += " " + renderSummary;
+        if (scene != null) text += " Day phase " + SelectedTimeOfDay + ".";
+        if (SelectedPlacement != null) text += " Selected: " + PlacementDetail(SelectedPlacement);
+        else if (SelectedMissing != null) text += " Selected: " + MissingDetail(SelectedMissing);
+        status.Text = text;
+    }
+
+    static string PlacementDetail(DqixAreaScenes.PlacementInfo p)
+    {
+        Point3D origin = p.World.Transform(new Point3D(0, 0, 0));
+        string name = !String.IsNullOrEmpty(p.ResourceName) ? p.ResourceName : (!String.IsNullOrEmpty(p.InstanceName) ? p.InstanceName : "resource_" + p.ResourceKey);
+        return name + " (" + p.Kind + ", group " + p.Group + ", script " + p.ScriptIndex + " key " + p.Key + ", parent " + p.ParentKey
+            + ", origin " + origin.X.ToString("0.00", CultureInfo.InvariantCulture) + ", " + origin.Y.ToString("0.00", CultureInfo.InvariantCulture)
+            + ", " + origin.Z.ToString("0.00", CultureInfo.InvariantCulture) + ").";
+    }
+
+    static string MissingDetail(DqixAreaScenes.MissingComponent m)
+    {
+        string text = m.Kind + " " + m.Name;
+        if (m.HasWorld) text += " at " + m.WorldPosition.X.ToString("0.00", CultureInfo.InvariantCulture) + ", " + m.WorldPosition.Y.ToString("0.00", CultureInfo.InvariantCulture) + ", " + m.WorldPosition.Z.ToString("0.00", CultureInfo.InvariantCulture);
+        if (!String.IsNullOrEmpty(m.Detail)) text += ": " + m.Detail;
+        return text + ".";
+    }
+
+    static long ScopeKey(int scriptIndex, int key) { return ((long)scriptIndex << 32) | (uint)key; }
+
+    static string PlacementLabel(DqixAreaScenes.PlacementInfo p)
+    {
+        string name = !String.IsNullOrEmpty(p.ResourceName) ? p.ResourceName : (!String.IsNullOrEmpty(p.InstanceName) ? p.InstanceName : "resource_" + p.ResourceKey);
+        string label = name + " [p" + p.Key + "]";
+        if (p.Kind != "model") label += " (" + p.Kind + ")";
+        if (p.RotationUnsupported) label += " (rotation unsupported)";
+        else if ((p.Flags & 0x10) != 0 || (p.Flags & 0x0F) == 0) label += " (hidden in every phase)";
+        return label;
+    }
+
+    static string MissingLabel(DqixAreaScenes.MissingComponent m)
+    {
+        return m.Kind + ": " + m.Name + (m.Marker ? " (marker)" : "");
+    }
+
+    void BuildTree(DqixAreaScenes.Scene ready)
+    {
+        changingTreeSelection = true;
+        objects.BeginUpdate();
+        try
+        {
+            objects.Nodes.Clear(); placementNodes.Clear(); missingNodes.Clear();
+            var groupNodes = new Dictionary<int, Forms.TreeNode>();
+            foreach (var g in ready.Groups)
+            {
+                Forms.TreeNode node = new Forms.TreeNode("group " + g.Name); node.Tag = g;
+                objects.Nodes.Add(node); groupNodes[g.Index] = node;
+            }
+            // All placement nodes are created first, then attached, so a parent that appears later in the
+            // accepted placement list still owns its children. Parent lookup is scoped to the BMDJ script.
+            foreach (var p in ready.Placements)
+            {
+                Forms.TreeNode node = new Forms.TreeNode(PlacementLabel(p)); node.Tag = p;
+                placementNodes[ScopeKey(p.ScriptIndex, p.Key)] = node;
+            }
+            foreach (var p in ready.Placements)
+            {
+                Forms.TreeNode node = placementNodes[ScopeKey(p.ScriptIndex, p.Key)];
+                Forms.TreeNode parent = null;
+                if (p.ParentKey >= 0) placementNodes.TryGetValue(ScopeKey(p.ScriptIndex, p.ParentKey), out parent);
+                if (parent == null) groupNodes.TryGetValue(p.GroupIndex, out parent);
+                if (parent == null) objects.Nodes.Add(node); else parent.Nodes.Add(node);
+            }
+            if (ready.Missing.Count > 0)
+            {
+                Forms.TreeNode missRoot = new Forms.TreeNode("Missing or incomplete (" + ready.Missing.Count + ")");
+                objects.Nodes.Add(missRoot);
+                foreach (var m in ready.Missing)
+                {
+                    Forms.TreeNode node = new Forms.TreeNode(MissingLabel(m)); node.Tag = m;
+                    missingNodes[m] = node; missRoot.Nodes.Add(node);
+                }
+            }
+        }
+        finally { objects.EndUpdate(); changingTreeSelection = false; }
+    }
+
+    void ApplyNodeSelection(Forms.TreeNode node)
+    {
+        Forms.TreeNode current = node ?? objects.SelectedNode;
+        ApplySelection(current == null ? null : current.Tag as DqixAreaScenes.PlacementInfo,
+            current == null ? null : current.Tag as DqixAreaScenes.MissingComponent);
+    }
+
+    void ApplySelection(DqixAreaScenes.PlacementInfo placement, DqixAreaScenes.MissingComponent missing)
+    {
+        SelectedPlacement = placement; SelectedMissing = missing;
+        focusButton.Enabled = placement != null || missing != null;
+        UpdateStatus();
+        if (scene != null) RequestRender(false);
+    }
+
+    // Selects one accepted BMDJ placement by its script index and local key; the tree and the 3D view follow.
+    public bool SelectPlacement(int scriptIndex, int key)
+    {
+        if (scene == null) return false;
+        DqixAreaScenes.PlacementInfo found = null;
+        foreach (var p in scene.Placements) if (p.ScriptIndex == scriptIndex && p.Key == key) { found = p; break; }
+        if (found == null) return false;
+        Forms.TreeNode node;
+        if (placementNodes.TryGetValue(ScopeKey(scriptIndex, key), out node))
+        {
+            changingTreeSelection = true;
+            try { objects.SelectedNode = node; if (objects.IsHandleCreated) node.EnsureVisible(); }
+            finally { changingTreeSelection = false; }
+        }
+        ApplySelection(found, null);
+        return true;
+    }
+
+    // Selects a named missing or incomplete entry so its marker position can be framed and inspected.
+    public bool SelectMissing(string kind, string name)
+    {
+        if (scene == null) return false;
+        foreach (var m in scene.Missing)
+            if (m.Kind == kind && m.Name == name)
+            {
+                Forms.TreeNode node;
+                if (missingNodes.TryGetValue(m, out node))
+                {
+                    changingTreeSelection = true;
+                    try { objects.SelectedNode = node; if (objects.IsHandleCreated) node.EnsureVisible(); }
+                    finally { changingTreeSelection = false; }
+                }
+                ApplySelection(null, m);
+                return true;
+            }
+        return false;
+    }
+
+    // Chooses one of the four native day phases. Returns false without a loaded scene or for a value outside 0..3.
+    public bool SetTimeOfDay(int value)
+    {
+        if (scene == null || value < 0 || value > 3) return false;
+        if (value == time.SelectedIndex) return true;
+        changingTime = true;
+        try { time.SelectedIndex = value; } finally { changingTime = false; }
+        RequestRender(false); UpdateStatus(); return true;
+    }
+
+    public void FitView()
+    {
+        if (scene == null) return;
+        Rect3D bounds = scene.Bounds;
+        camera.Center = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
+        double radius = Math.Sqrt(bounds.SizeX * bounds.SizeX + bounds.SizeY * bounds.SizeY + bounds.SizeZ * bounds.SizeZ) / 2;
+        camera.Radius = radius > 0.0001 ? radius : 1;
+        camera.Yaw = 0.55; camera.Pitch = 0.55;
+        camera.Fit(Aspect());
+        RequestRender(false);
+    }
+
+    public void OrbitView(double horizontal, double vertical)
+    {
+        camera.Orbit(horizontal, vertical);
+        Interact();
+    }
+
+    public void ZoomView(double factor)
+    {
+        camera.Zoom(factor);
+        Interact();
+    }
+
+    public void PanView(double dxPixels, double dyPixels)
+    {
+        Vector3D forward = camera.Center - camera.Position;
+        if (forward.LengthSquared < 1e-12) forward = new Vector3D(0, 0, -1);
+        forward.Normalize();
+        Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
+        if (right.LengthSquared < 1e-12) right = new Vector3D(1, 0, 0);
+        right.Normalize();
+        Vector3D up = Vector3D.CrossProduct(right, forward); up.Normalize();
+        double scale = camera.Distance * 2 * Math.Tan(camera.FieldOfView * Math.PI / 360.0) / Math.Max(1, PixelHeight());
+        camera.Center = camera.Center - right * (dxPixels * scale) + up * (dyPixels * scale);
+        Interact();
+    }
+
+    // Frames the selected object: its part bounds when it draws geometry, else its explicit origin cross.
+    public bool FocusSelected()
+    {
+        if (scene == null) return false;
+        DqixAreaScenes.PlacementInfo placement = SelectedPlacement; DqixAreaScenes.MissingComponent missing = SelectedMissing;
+        if (placement == null && missing == null) return false;
+        Rect3D bounds = placement != null ? scene.BoundsOfPlacement(placement) : Rect3D.Empty;
+        if (!bounds.IsEmpty)
+        {
+            camera.Center = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
+            double radius = Math.Sqrt(bounds.SizeX * bounds.SizeX + bounds.SizeY * bounds.SizeY + bounds.SizeZ * bounds.SizeZ) / 2;
+            camera.Radius = radius > 0.05 ? radius : 0.5;
+        }
+        else
+        {
+            camera.Center = placement != null ? placement.World.Transform(new Point3D(0, 0, 0)) : missing.WorldPosition;
+            camera.Radius = Math.Max(0.25, camera.Radius * 0.25);
+        }
+        camera.Fit(Aspect());
+        RequestRender(false);
+        return true;
+    }
+
+    void Interact()
+    {
+        if (scene == null) return;
+        interacting = true;
+        settle.Stop(); settle.Start();
+        RequestRender(true);
+    }
+
+    int PixelWidth() { return canvas.Width > 0 ? Math.Min(1280, Math.Max(64, canvas.Width)) : 768; }
+    int PixelHeight() { return canvas.Height > 0 ? Math.Min(960, Math.Max(64, canvas.Height)) : 768; }
+    double Aspect() { return Math.Max(0.1, PixelWidth() / (double)Math.Max(1, PixelHeight())); }
+
+    void CancelRender()
+    {
+        renderGeneration++;
+        if (renderCancel != null)
+        {
+            CancellationTokenSource old = renderCancel; renderCancel = null;
+            try { old.Cancel(); } catch (ObjectDisposedException) { }
+        }
+    }
+
+    void RequestRender(bool fast)
+    {
+        if (scene == null) return;
+        CancelRender();
+        interacting = fast;
+        DqixAreaScenes.Scene source = scene;
+        int phase = SelectedTimeOfDay;
+        DqixAreaScenes.PlacementInfo placement = SelectedPlacement;
+        DqixAreaScenes.MissingComponent missing = SelectedMissing;
+        DqixModelCamera view = new DqixModelCamera { Center = camera.Center, Radius = camera.Radius, Distance = camera.Distance,
+            Yaw = camera.Yaw, Pitch = camera.Pitch, FieldOfView = camera.FieldOfView, NearFactor = camera.NearFactor, FarFactor = camera.FarFactor };
+        int width = PixelWidth(), height = PixelHeight();
+        bool supersample = !fast && width * height <= 420000;
+        int request = ++renderGeneration;
+        CancellationTokenSource cts = new CancellationTokenSource(); renderCancel = cts; CancellationToken token = cts.Token;
+        System.Threading.Tasks.Task.Factory.StartNew(delegate
+        {
+            Bitmap bitmap = null; string failure = null; int triangles = 0, parts = 0, untextured = 0;
+            try
+            {
+                DqixModelRasterOptions raster = new DqixModelRasterOptions { Supersample = supersample ? 2 : 1 };
+                DqixModelFrame frame = new DqixModelFrame(width, height, 28, 32, 42);
+                lock (source)
+                {
+                    List<DqixModelPart> evaluated = source.Evaluate(phase, 0);
+                    parts = evaluated.Count; untextured = source.UntexturedParts;
+                    AddSelectionOverlay(raster, source, placement, missing, view);
+                    triangles = DqixModelRasterizer.Render(frame, view, evaluated, delegate(DqixModelPart part) { return source.Texture(part); }, raster, token);
+                }
+                bitmap = ToBitmap(frame);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error) { failure = error.Message; }
+            Bitmap drawn = bitmap; string renderFailure = failure; int tri = triangles, pc = parts, un = untextured;
+            Post(delegate
+            {
+                if (renderCancel == cts) renderCancel = null;
+                if (request != renderGeneration || source != scene) { if (drawn != null) drawn.Dispose(); cts.Dispose(); return; }
+                if (renderFailure != null) { status.Text = source.Area + ": render failed: " + renderFailure; cts.Dispose(); return; }
+                if (drawn == null) { cts.Dispose(); return; }
+                Bitmap old = image; image = drawn; canvas.Image = drawn; if (old != null && old != drawn) old.Dispose();
+                exportButton.Enabled = true;
+                geometryButton.Enabled = GeometryAction != null;
+                sceneButton.Enabled = SceneAction != null;
+                PartCount = pc; TriangleCount = tri; RenderCount++;
+                renderSummary = pc + " parts, " + tri + " triangles, " + un + " untextured.";
+                UpdateStatus();
+                cts.Dispose();
+            }, delegate { if (drawn != null) drawn.Dispose(); cts.Dispose(); });
+        });
+    }
+
+    static void AddSelectionOverlay(DqixModelRasterOptions raster, DqixAreaScenes.Scene source, DqixAreaScenes.PlacementInfo placement,
+        DqixAreaScenes.MissingComponent missing, DqixModelCamera view)
+    {
+        if (placement != null)
+        {
+            Rect3D bounds = source.BoundsOfPlacement(placement);
+            if (!bounds.IsEmpty)
+            {
+                double x0 = bounds.X, y0 = bounds.Y, z0 = bounds.Z, x1 = bounds.X + bounds.SizeX, y1 = bounds.Y + bounds.SizeY, z1 = bounds.Z + bounds.SizeZ;
+                Point3D[] corners = { new Point3D(x0, y0, z0), new Point3D(x1, y0, z0), new Point3D(x1, y1, z0), new Point3D(x0, y1, z0),
+                    new Point3D(x0, y0, z1), new Point3D(x1, y0, z1), new Point3D(x1, y1, z1), new Point3D(x0, y1, z1) };
+                int[,] edges = { { 0, 1 }, { 1, 2 }, { 2, 3 }, { 3, 0 }, { 4, 5 }, { 5, 6 }, { 6, 7 }, { 7, 4 }, { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 } };
+                for (int i = 0; i < 12; i++) raster.BoundsLines.Add(new[] { corners[edges[i, 0]], corners[edges[i, 1]] });
+                return;
+            }
+            AddCross(raster.OverlayLines, placement.World.Transform(new Point3D(0, 0, 0)), Math.Max(0.3, view.Radius * 0.05));
+        }
+        else if (missing != null && missing.HasWorld)
+            AddCross(raster.OverlayLines, missing.WorldPosition, Math.Max(0.3, view.Radius * 0.05));
+    }
+
+    static void AddCross(List<Point3D[]> lines, Point3D p, double size)
+    {
+        lines.Add(new[] { new Point3D(p.X - size, p.Y, p.Z), new Point3D(p.X + size, p.Y, p.Z) });
+        lines.Add(new[] { new Point3D(p.X, p.Y - size, p.Z), new Point3D(p.X, p.Y + size, p.Z) });
+        lines.Add(new[] { new Point3D(p.X, p.Y, p.Z - size), new Point3D(p.X, p.Y, p.Z + size) });
     }
 
     static Bitmap ToBitmap(DqixModelFrame frame)
@@ -2830,6 +3341,21 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         catch (Exception error) { status.Text = error.Message; throw; }
         status.Text = SceneSuccessLine(written);
         return written;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            if (cancel != null) { try { cancel.Cancel(); } catch (ObjectDisposedException) { } cancel = null; }
+            CancelRender();
+            settle.Stop(); settle.Dispose();
+            if (image != null) { image.Dispose(); image = null; }
+            foreach (var s in resident.Values) { try { s.Dispose(); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+            resident.Clear(); residentKeys.Clear(); recent.Clear();
+            scene = null;
+        }
+        base.Dispose(disposing);
     }
 
     void GuardScene()

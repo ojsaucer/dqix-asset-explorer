@@ -26,6 +26,24 @@ $bad=[byte[]]$scriptBytes.Clone();$bad[20]=255
 Reject 'Out-of-range scene string rejects' {[DqixAreaScenes]::ReadScript($bad)}
 $bad=[byte[]]$scriptBytes.Clone();$bad[24]=65;$bad[25]=65;$bad[26]=65;$bad[27]=65
 Reject 'Unterminated scene string rejects' {[DqixAreaScenes]::ReadScript($bad)}
+Assert 'Direct-colour scene rule accepts a palette-less format 7 texture' ([DqixAreaScenes]::DirectColourSceneTexture('',7))
+Assert 'Direct-colour scene rule refuses a palette-less non-format-7 texture' (-not [DqixAreaScenes]::DirectColourSceneTexture('',3) -and -not [DqixAreaScenes]::DirectColourSceneTexture($null,4))
+Assert 'Direct-colour scene rule refuses a format 7 texture that names a palette' (-not [DqixAreaScenes]::DirectColourSceneTexture('pal',7))
+$panel=[DqixMapViewPanel]::new($null,$null)
+try{
+    $tree=$panel.Controls.Find('MapObjects',$true);$phaseControl=$panel.Controls.Find('MapTimeOfDay',$true);$fit=$panel.Controls.Find('FitMapView',$true);$focus=$panel.Controls.Find('FocusMapObject',$true)
+    Assert 'Map panel exposes an object tree, day phase selector, fit and focus controls' ($tree.Length -eq 1 -and $phaseControl.Length -eq 1 -and $fit.Length -eq 1 -and $focus.Length -eq 1 -and !$phaseControl[0].Enabled -and !$fit[0].Enabled -and !$focus[0].Enabled)
+    $yaw=$panel.ViewYaw;$pitch=$panel.ViewPitch;$panel.OrbitView(0.4,0.2)
+    Assert 'Map camera orbit changes yaw and pitch' ([Math]::Abs($panel.ViewYaw-$yaw) -gt 0.3 -and [Math]::Abs($panel.ViewPitch-$pitch) -gt 0.1)
+    $distance=$panel.ViewDistance;$panel.ZoomView(0.5)
+    Assert 'Map camera zoom stays inside the radius bounds' ($panel.ViewDistance -lt $distance -and $panel.ViewDistance -ge 1.1)
+    $centre=$panel.ViewCenter;$panel.PanView(40,20)
+    Assert 'Map camera pan moves the focus point' (([Math]::Abs($panel.ViewCenter.X-$centre.X)+[Math]::Abs($panel.ViewCenter.Y-$centre.Y)+[Math]::Abs($panel.ViewCenter.Z-$centre.Z)) -gt 0.01)
+    $panel.FitView()
+    Assert 'Map panel commands are safe with no map loaded' (-not $panel.SelectPlacement(0,0) -and -not $panel.FocusSelected() -and -not $panel.SetTimeOfDay(1) -and -not $panel.Ready)
+    $panel.ClearSelection('No matching 3D map area for this 2D map.')
+    Assert 'Clearing an empty map panel keeps its plain message' ($panel.StatusLine -ceq 'No matching 3D map area for this 2D map.' -and $panel.ObjectTree.Nodes.Count -eq 0)
+} finally { $panel.Dispose() }
 if(!$SkipRealAreas){
     # Map data comes from a prepared workspace, which already holds the unpacked tree the application
     # reads. The repository root stays a fallback for a tree someone unpacked there by hand. Nothing
@@ -85,7 +103,7 @@ if(!$SkipRealAreas){
     $track=$patterns[0].Tracks[0]
     Assert 'F02 pattern preserves irregular source key boundaries' ($track.Sample(4).Texture -ceq 'f02fir01' -and $track.Sample(5).Texture -ceq 'f02fir02' -and $track.Sample(10).Texture -ceq 'f02fir02' -and $track.Sample(11).Texture -ceq 'f02fir03')
     Assert 'Pattern changes palettes with textures' ($track.Sample(29).Palette -ceq 'f02fir06_pl')
-    $protected=@{};foreach($a in @('F02','S03','B01M05')){foreach($ext in @('amdj','ambl')){$p=Join-Path $MapTree "$a.$ext";$protected[$p]=(Get-FileHash -LiteralPath $p).Hash}}
+    $protected=@{};foreach($a in @('F02','S03','B01M05','H05','X01M05')){foreach($ext in @('amdj','ambl')){$p=Join-Path $MapTree "$a.$ext";$protected[$p]=(Get-FileHash -LiteralPath $p).Hash}}
     $cancelled=[Threading.CancellationTokenSource]::new();$cancelled.Cancel()
     try{Reject 'Cancelled area load stops' {[DqixAreaScenes]::Load($options,'F02',$cancelled.Token,$null)}}finally{$cancelled.Dispose()}
     foreach($area in @('F02','S03','B01M05')){
@@ -138,6 +156,17 @@ if(!$SkipRealAreas){
         }finally{if($scene){$scene.Dispose()}}
         Assert "$area scratch is cleaned after disposal" (!(Test-Path -LiteralPath $scratch))
     }
+    $direct=$null
+    try{
+        $direct=[DqixAreaScenes]::Load($options,'H05',$token,$null)
+        $states=@($direct.States|Where-Object {$_.MissingTexture -ceq 'h05m01gds09'})
+        Assert 'H05 palette-less direct-colour scene texture binds' ($states.Count -gt 0 -and @($states|Where-Object {$_.Rest -ne $null -and $_.Rest.TextureName -ceq 'h05m01gds09' -and $_.Rest.PaletteSource -ceq 'direct colour (format 7)'}).Count -eq $states.Count -and !$direct.Evidence.Contains('H05M0100/Mat_h05m01gds09_ untextured:'))
+        Assert 'H05 reports no missing texture for the direct-colour material' (@($direct.Missing|Where-Object {$_.Kind -eq 'missing-texture'}).Count -eq 0)
+        $meshPlacement=@($direct.Placements|Where-Object {$_.HasMesh})[0]
+        $placementBounds=$direct.BoundsOfPlacement($meshPlacement)
+        Assert 'Placement bounds cover the placed object' (!$placementBounds.IsEmpty -and ($placementBounds.SizeX+$placementBounds.SizeY+$placementBounds.SizeZ) -gt 0)
+        Assert 'First visible day phase resolves for the area' ($direct.FirstVisibleTimeOfDay() -ge 0 -and $direct.FirstVisibleTimeOfDay() -le 3)
+    } finally { if($direct){$direct.Dispose()} }
     foreach($p in $protected.Keys){Assert 'Original area archive remains unchanged' ((Get-FileHash -LiteralPath $p).Hash -ceq $protected[$p])}
     if(!$SkipUI){
         function Pump([scriptblock]$Ready){$clock=[Diagnostics.Stopwatch]::StartNew();while(!(& $Ready)){[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 15;if($clock.Elapsed.TotalSeconds -gt 90){throw 'Area UI timeout'}}}
@@ -155,6 +184,47 @@ if(!$SkipRealAreas){
         try{$browser.Show();[Windows.Forms.Application]::DoEvents();$browser.LoadArea('S03');$browser.Close()}finally{$browser.Dispose()}
         Pump {@(Get-ChildItem -LiteralPath $options.CacheDirectory -Directory -Filter 'area-*').Count -eq 0}
         Assert 'Closing during asynchronous area load leaves no scene scratch' (@(Get-ChildItem -LiteralPath $options.CacheDirectory -Directory -Filter 'area-*').Count -eq 0)
+        $mapHost=[Windows.Forms.Form]::new();$mapHost.Width=1000;$mapHost.Height=700
+        $mapPanel=[DqixMapViewPanel]::new($options,[DqixAreaScenes]::MapFolder($mapWorkspace))
+        $mapHost.Controls.Add($mapPanel);$mapHost.Show();[Windows.Forms.Application]::DoEvents()
+        try{
+            Assert 'Map panel lists the workspace areas and starts F02' ($mapPanel.HasMap('F02') -and $mapPanel.SelectMap('F02'))
+            Pump {$mapPanel.Ready -or $mapPanel.Failed}
+            Assert 'Map panel draws F02 with counts in a valid day phase' ($mapPanel.Ready -and !$mapPanel.Failed -and $mapPanel.CurrentMap -ceq 'F02' -and $mapPanel.PartCount -gt 0 -and $mapPanel.TriangleCount -gt 0 -and $mapPanel.SceneLoadCount -eq 1 -and $mapPanel.SelectedTimeOfDay -ge 0 -and $mapPanel.SelectedTimeOfDay -le 3)
+            Assert 'Map panel scene tree holds the BMBL group and its placements' ($mapPanel.ObjectTree.Nodes.Count -ge 1 -and @($mapPanel.ObjectTree.Nodes|Where-Object {$_.Text -ceq 'group F02M0000'}).Count -eq 1 -and @($mapPanel.ObjectTree.Nodes[0].Nodes).Count -gt 0)
+            function TreeNodes($nodes){foreach($n in $nodes){$n;TreeNodes $n.Nodes}}
+            $nodes=@(TreeNodes $mapPanel.ObjectTree.Nodes)
+            $node=$nodes|Where-Object {$_.Tag -is [DqixAreaScenes+PlacementInfo] -and $_.Tag.HasMesh}|Select-Object -First 1
+            $pick=$node.Tag
+            Assert 'Selecting a placement updates the selection and status' ($mapPanel.SelectPlacement($pick.ScriptIndex,$pick.Key) -and $mapPanel.SelectedPlacement.Key -eq $pick.Key -and $mapPanel.StatusLine -match 'Selected: ' -and $mapPanel.StatusLine -match ('key ' + $pick.Key))
+            $renders=$mapPanel.RenderCount;$focusOk=$mapPanel.FocusSelected()
+            Pump {$mapPanel.RenderCount -gt $renders}
+            Assert 'Focusing a selected placement frames its bounds' ($focusOk -and ($mapPanel.ViewCenter.X -ne 0 -or $mapPanel.ViewCenter.Z -ne 0) -and $mapPanel.ViewDistance -gt 0)
+            $yaw=$mapPanel.ViewYaw;$renders=$mapPanel.RenderCount;$mapPanel.OrbitView(0.3,-0.1)
+            Pump {$mapPanel.RenderCount -gt $renders}
+            Assert 'Orbiting the map view changes the camera yaw' ([Math]::Abs($mapPanel.ViewYaw-$yaw) -gt 0.1)
+            $distance=$mapPanel.ViewDistance;$renders=$mapPanel.RenderCount;$mapPanel.ZoomView(0.8)
+            Pump {$mapPanel.RenderCount -gt $renders}
+            Assert 'Zooming the map view changes the camera distance' ($mapPanel.ViewDistance -lt $distance)
+            $centre=$mapPanel.ViewCenter;$renders=$mapPanel.RenderCount;$mapPanel.PanView(25,10)
+            Pump {$mapPanel.RenderCount -gt $renders}
+            Assert 'Panning the map view moves the camera centre' ([Math]::Abs($mapPanel.ViewCenter.X-$centre.X) -gt 0.001)
+            $renders=$mapPanel.RenderCount;$mapPanel.FitView();Pump {$mapPanel.RenderCount -gt $renders}
+            Assert 'Fit restores the scene frame orientation' ([Math]::Abs($mapPanel.ViewYaw-0.55) -lt 0.001 -and $mapPanel.ViewDistance -gt 0)
+            $phase=$mapPanel.SelectedTimeOfDay;$renders=$mapPanel.RenderCount;$nextPhase=($phase+1)%4
+            Assert 'Changing the day phase updates the selector' ($mapPanel.SetTimeOfDay($nextPhase) -and $mapPanel.SelectedTimeOfDay -eq $nextPhase)
+            Pump {$mapPanel.RenderCount -gt $renders}
+            Assert 'Day phase change re-renders the scene' ($mapPanel.RenderCount -gt $renders)
+            Assert 'Map panel switches to Z05M01' ($mapPanel.SelectMap('Z05M01'))
+            Pump {$mapPanel.CurrentMap -ceq 'Z05M01' -and ($mapPanel.Ready -or $mapPanel.Failed)}
+            Assert 'Map panel selects its missing texture entry' ($mapPanel.Ready -and !$mapPanel.Failed -and $mapPanel.MissingCount -eq 1 -and $mapPanel.SelectMissing('missing-texture','z01ds02') -and $mapPanel.StatusLine -match 'Selected: missing-texture z01ds02')
+            $loads=$mapPanel.SceneLoadCount
+            Assert 'Switching back to F02 reuses the resident scene' ($mapPanel.SelectMap('F02') -and $mapPanel.LastLoadSource -ceq 'cache' -and $mapPanel.SceneLoadCount -eq $loads)
+            Pump {$mapPanel.Ready}
+            Assert 'Cached F02 becomes ready without a new load' ($mapPanel.Ready -and $mapPanel.CurrentMap -ceq 'F02' -and $mapPanel.SceneLoadCount -eq $loads)
+        } finally { $mapHost.Close();$mapPanel.Dispose();$mapHost.Dispose() }
+        Pump {@(Get-ChildItem -LiteralPath $options.CacheDirectory -Directory -Filter 'area-*').Count -eq 0}
+        Assert 'Closing the map panel releases its resident scene scratch' (@(Get-ChildItem -LiteralPath $options.CacheDirectory -Directory -Filter 'area-*').Count -eq 0)
     }
     if(Test-Path -LiteralPath $scratchRoot){Remove-Item -LiteralPath $scratchRoot -Recurse -Force -ErrorAction SilentlyContinue}
     Write-Host "Captures/evidence: $output"

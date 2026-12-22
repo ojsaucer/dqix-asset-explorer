@@ -5,8 +5,8 @@ Exports assembled map scenes (glTF 2.0 + textures + collision + missing markers)
 Real-checkpoint test. Needs a prepared workspace with the unpacked map tree and the pinned apicula
 converter (passed through -Workspace or DQIX_WORKSPACE). It receives C01M14 (town), F02 (interior
 with a converter model whose optional normals are non-finite), D13M02 (missing model member
-plus a textureless flat-colour model), and Z05M01 (18 BMDJ scripts whose local placement keys
-repeat per script), checks the glTF hierarchy and
+plus a textureless flat-colour model), Z05M01 (18 BMDJ scripts whose local placement keys
+repeat per script), and H05/X01M05 (palette-less direct-colour format 7 scene textures), checks the glTF hierarchy and
 local transforms against the encoded placement values, checks textures/materials resolve, checks
 collision nodes are placed by the hierarchy, checks explicit missing markers, checks the improved
 OBJ bundle (MTL + textures + placed collision), and checks source archive hashes are unchanged.
@@ -130,7 +130,7 @@ foreach ($name in @('DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollisio
     $options.HelperHashes.Add($name, (Get-FileHash -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $repo $name) -PathType Leaf) { Join-Path $repo $name } else { Join-Path $repo ('src\DqixDesktop\' + $name) }))).Hash)
 }
 $protected = @{}
-foreach ($area in @('C01M14', 'F02', 'D13M02', 'Z05M01')) {
+foreach ($area in @('C01M14', 'F02', 'D13M02', 'Z05M01', 'H05', 'X01M05')) {
     foreach ($ext in @('amdj', 'ambl')) {
         $path = Join-Path $MapTree ($area + '.' + $ext)
         $protected[$path] = (Get-FileHash -LiteralPath $path).Hash
@@ -281,6 +281,23 @@ try {
     $p0FirstChildren = @($p0First.children); $p0LastChildren = @($p0Last.children)
     Assert 'Z05M01 parent key 0 resolves inside its own script group' ($null -ne $p0First -and $null -ne $p1First -and $null -ne $p0Last -and $null -ne $p1Last -and $p0FirstChildren.Count -eq 1 -and $p0FirstChildren[0] -eq $p1FirstIndex -and $p0LastChildren.Count -eq 1 -and $p0LastChildren[0] -eq $p1LastIndex -and $p1FirstParent.Count -eq 1 -and $p1FirstParent[0].name -ceq 'p0_Z05MD01A' -and $p1LastParent.Count -eq 1 -and $p1LastParent[0].name -ceq 'p0_Z05MW04A' -and $p0WithChildren.Count -eq 15 -and $collNoChildren)
     Assert 'Z05M01 reports its single missing texture without a marker' (@($reportZ.Missing).Count -eq 1 -and $reportZ.Missing[0].Kind -ceq 'missing-texture' -and $reportZ.Missing[0].Name -ceq 'z01ds02' -and [int]$reportZ.Counts.MissingMarkers -eq 0)
+
+    # --- H05 and X01M05: palette-less direct-colour (format 7) scene textures ---
+    foreach ($directCase in @(@('H05', 'H05M0100', 'Mat_h05m01gds09_', 'h05m01gds09'), @('X01M05', 'X01M0500', 'Mat_x01m05flw01_', 'x01m05flw01'))) {
+        $directArea = $directCase[0]; $directModel = $directCase[1]; $directMaterial = $directCase[2]; $directTexture = $directCase[3]
+        $directDest = Join-Path $outRoot $directArea
+        $directResult = [DqixMapGeometryExport]::ExportScene($options, $directArea, $directDest, $token, $true)
+        $directGltf = Get-Content -LiteralPath (Join-Path $directDest ($directArea + '.gltf')) -Raw | ConvertFrom-Json
+        $directReport = Get-Content -LiteralPath (Join-Path $directDest ($directArea + '.scene.json')) -Raw | ConvertFrom-Json
+        $directSources = @($directReport.TextureSources | Where-Object { $_.Model -ceq $directModel -and $_.Material -ceq $directMaterial -and $_.Texture -ceq $directTexture })
+        Assert "$directArea direct-colour scene texture binds with no palette" ($directSources.Count -eq 1 -and $directSources[0].Palette -ceq '' -and $directSources[0].PaletteSource -ceq 'direct colour (format 7)' -and $directSources[0].TextureSource -cmatch '^area chain ')
+        Assert "$directArea reports no missing texture entry" (@($directReport.Missing | Where-Object { $_.Kind -ceq 'missing-texture' }).Count -eq 0 -and [int]$directReport.Counts.Images -gt 0)
+        $directGltfMaterial = @($directGltf.materials | Where-Object { $_.name -ceq ($directModel + '_' + $directMaterial) })
+        Assert "$directArea glTF material carries the direct-colour texture" ($directGltfMaterial.Count -eq 1 -and $null -ne $directGltfMaterial[0].pbrMetallicRoughness.PSObject.Properties['baseColorTexture'])
+        $directImage = Join-Path $directDest ('images\\' + $directModel + '_' + $directMaterial + '.png')
+        $directPng = @(Get-ChildItem -LiteralPath (Join-Path $directDest 'images') -Filter '*.png')
+        Assert "$directArea writes its direct-colour PNG image" ((Test-Path -LiteralPath $directImage -PathType Leaf) -and $directPng.Count -eq [int]$directReport.Counts.Images)
+    }
 
     # --- Source archives unchanged ---
     $unchanged = $true
