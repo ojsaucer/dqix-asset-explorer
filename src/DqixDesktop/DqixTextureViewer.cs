@@ -2687,13 +2687,7 @@ public sealed class DqixTextureViewer : Form
         }
         if (keyData == (Keys.Control | Keys.F))
         {
-            TextBoxBase target = search;
-            if (activeSection == 8 && AllFilesBrowser != null)
-            {
-                Control[] boxes = AllFilesBrowser.Controls.Find("AllFilesSearch", true);
-                if (boxes.Length == 1 && boxes[0] is TextBoxBase) target = (TextBoxBase)boxes[0];
-            }
-            target.Focus(); target.SelectAll(); return true;
+            FocusSearchForActiveSection(); return true;
         }
         if (keyData == Keys.Escape && !(DeepActiveControl(this) is TextBoxBase))
         {
@@ -2711,6 +2705,21 @@ public sealed class DqixTextureViewer : Form
             return true;
         }
         return base.ProcessCmdKey(ref msg, keyData);
+    }
+    // Ctrl+F focuses the search box the section on screen actually shows. All Files and Text each
+    // own a box; the shared box is used only on the sections that show it. Returns true when a
+    // visible search box was found and the focus was requested.
+    public bool FocusSearchForActiveSection()
+    {
+        if (activeSection == 8 && AllFilesBrowser != null)
+        {
+            Control[] boxes = AllFilesBrowser.Controls.Find("AllFilesSearch", true);
+            if (boxes.Length == 1 && boxes[0] is TextBoxBase) { TextBoxBase box = (TextBoxBase)boxes[0]; box.Focus(); box.SelectAll(); return true; }
+            return false;
+        }
+        if (activeSection == 9 && TextBrowser != null) return TextBrowser.FocusSearch();
+        if (search != null && search.Visible) { search.Focus(); search.SelectAll(); return true; }
+        return false;
     }
     // Resolve the control that owns the key message, then require an editable TextBoxBase.
     // Read-only details panes (for example the provenance view) keep their native behavior.
@@ -11105,9 +11114,9 @@ public sealed class DqixTextBrowser : UserControl
         cancelLoad.Enabled = false; cancelLoad.Click += delegate { CancelLoad(); };
         actions.Controls.Add(cancelLoad);
         Button exportText = new Button { Text = "Export UTF-8 + JSON...", AutoSize = true, Name = "ExportTextTable" };
-        exportText.Click += delegate { ExportSelectedTable(); };
+        exportText.Click += delegate { GuardedExport(delegate { ExportSelectedTable(); }); };
         Button exportCsv = new Button { Text = "Export records CSV...", AutoSize = true, Name = "ExportTextCsv" };
-        exportCsv.Click += delegate { ExportSelectedCsv(); };
+        exportCsv.Click += delegate { GuardedExport(delegate { ExportSelectedCsv(); }); };
         actions.Controls.Add(searchLabel); actions.Controls.Add(search); actions.Controls.Add(exportText); actions.Controls.Add(exportCsv);
         // Sort, filter, language and the field line. They act on what is on screen, so a table, a
         // search and a filter compose instead of each one rebuilding the others.
@@ -11144,6 +11153,23 @@ public sealed class DqixTextBrowser : UserControl
     public int ShownCount { get { return shown.Count; } }
     public string StatusText { get { return status.Text; } }
     public string SearchText { get { return search.Text; } set { search.Text = value ?? String.Empty; ApplySearch(); } }
+
+    // Ctrl+F lands on this panel's search box when the Text section holds focus. Returns true when
+    // the box is visible and the focus was requested.
+    public bool FocusSearch()
+    {
+        if (search == null || !search.Visible) return false;
+        search.Focus();
+        search.SelectAll();
+        return true;
+    }
+
+    // Export failures stay in the status line under the records instead of escaping the click.
+    void GuardedExport(Action action)
+    {
+        try { action(); }
+        catch (Exception error) { status.Text = "Text export refused: " + error.Message; }
+    }
 
     // Every str_*.bin / .mes table under the workspace is a row here. A table that does not parse
     // is counted as refused, never shown as an empty one.
@@ -11201,10 +11227,7 @@ public sealed class DqixTextBrowser : UserControl
         }
         if (tables.Items.Count > 0) tables.SelectedIndex = 0;
         Loaded = true;
-        status.Text = "Text: " + tables.Items.Count + " table(s), " + allRows.Count + " menu-order string(s),"
-            + " " + blobRows.Count + " in file order"
-            + (refused > 0 ? ", " + refused + " refused" : String.Empty)
-            + ". Menu order is Script::ExecuteSingleInstruction 0x020307D0 with Script::GetDataString 0x02030A84.";
+        status.Text = ScanSummary(tables.Items.Count, allRows.Count, blobRows.Count, refused, root);
     }
 
     private readonly DqixWorker loader = new DqixWorker();
@@ -11223,8 +11246,16 @@ public sealed class DqixTextBrowser : UserControl
         catch (InvalidOperationException) { }
     }
 
-    private static string ScanSummary(int tableCount, int menuCount, int blobCount, int refusedCount)
+    private static string ScanSummary(int tableCount, int menuCount, int blobCount, int refusedCount, string root)
     {
+        // An empty scan says what was looked for and where, instead of a row of zero counts.
+        if (tableCount == 0)
+        {
+            string where = String.IsNullOrEmpty(root) ? "this workspace" : "\"" + root + "\"";
+            if (refusedCount == 0)
+                return "Text: no str_*.bin or *.mes text tables were found under " + where + ".";
+            return "Text: no readable text table under " + where + "; " + refusedCount + " candidate file(s) were refused (they do not parse as a text table).";
+        }
         return "Text: " + tableCount + " table(s), " + menuCount + " menu-order string(s),"
             + " " + blobCount + " in file order"
             + (refusedCount > 0 ? ", " + refusedCount + " refused" : String.Empty)
@@ -11316,7 +11347,7 @@ public sealed class DqixTextBrowser : UserControl
                 allRows.AddRange(readAll); MenuOrderRows.AddRange(readMenu); blobRows.AddRange(readBlob);
                 refused = refusedTables;
                 if (tables.Items.Count > 0) tables.SelectedIndex = 0;
-                status.Text = ScanSummary(readCount, menuCount, blobCount, refusedTables);
+                status.Text = ScanSummary(readCount, menuCount, blobCount, refusedTables, root);
                 Loaded = true;
                 cancelLoad.Enabled = false;
             };
@@ -11546,10 +11577,26 @@ public sealed class DqixTextBrowser : UserControl
     public string ExportTableTo(string destination)
     {
         string path = SelectedTablePath;
-        if (path == null) throw new InvalidOperationException("Select a text table first.");
-        string result = DqixTextActions.Export(path, destination);
+        DqixTextTable table = SelectedTable();
+        if (path == null && table == null) throw new InvalidOperationException("Select a text table first.");
+        // A loose table is re-read from its file. A package member has no file path (its key is
+        // "package!member"), so the table already parsed for display is the export source.
+        string result = table != null && (path == null || !File.Exists(path))
+            ? DqixTextActions.ExportTable(table, TableExportStem(path), destination)
+            : DqixTextActions.Export(path, destination);
         status.Text = result;
         return result;
+    }
+
+    // The member's own file name without its extension names the exported files, the same way a
+    // loose table's file name does.
+    static string TableExportStem(string key)
+    {
+        string leaf = key ?? String.Empty;
+        int at = leaf.LastIndexOf('!');
+        if (at >= 0) leaf = leaf.Substring(at + 1);
+        string stem = Path.GetFileNameWithoutExtension(leaf);
+        return String.IsNullOrEmpty(stem) ? "table" : stem;
     }
 
     public string ExportSelectedCsv()

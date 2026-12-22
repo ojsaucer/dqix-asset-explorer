@@ -8960,8 +8960,24 @@ public static class DqixTextActions
         string full = Path.GetFullPath(destination);
         DqixExportRules.RequireNewFolder(full);
         DqixTextTable table = DqixTextTable.Read(File.ReadAllBytes(path), path);
+        return WriteTable(table, Path.GetFileNameWithoutExtension(path), full);
+    }
+
+    // The same export from a table already parsed in memory. A package member has no file path of
+    // its own, so the caller supplies the output stem; the destination rules are identical.
+    public static string ExportTable(DqixTextTable table, string stem, string destination)
+    {
+        Need(table != null, "A parsed text table is required.");
+        Need(!String.IsNullOrEmpty(stem), "An export file stem is required.");
+        Need(!String.IsNullOrEmpty(destination), "A destination directory is required.");
+        string full = Path.GetFullPath(destination);
+        DqixExportRules.RequireNewFolder(full);
+        return WriteTable(table, stem, full);
+    }
+
+    static string WriteTable(DqixTextTable table, string stem, string full)
+    {
         Directory.CreateDirectory(full);
-        string stem = Path.GetFileNameWithoutExtension(path);
         StringBuilder text = new StringBuilder();
         foreach (DqixTextTable.TextSlot slot in table.MenuOrder)
             text.Append("#").Append(slot.Instruction).Append(" opcode ").Append(slot.Opcode).Append(" p").Append(slot.Parameter)

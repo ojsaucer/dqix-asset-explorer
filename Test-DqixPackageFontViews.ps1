@@ -11,6 +11,13 @@ param([string]$TestRoot)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Run this test with Windows PowerShell -STA.' }
+Add-Type -AssemblyName System.Windows.Forms
+# The package panel reads a package on a worker (aa79e18). Pump window messages until the chosen
+# package and its member list arrive, as the message loop does at run time.
+function Wait-Package([DqixPackagePanel]$Panel, [int]$TimeoutMs = 30000) {
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    while (($null -eq $Panel.SelectedPackage -or $Panel.MemberCount -eq 0) -and $watch.ElapsedMilliseconds -lt $TimeoutMs) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 20 }
+}
 if (!$TestRoot) { $TestRoot = Join-Path $env:LOCALAPPDATA ('Temp\opencode\views-' + [Guid]::NewGuid().ToString('N').Substring(0, 6)) }
 $run = [IO.Path]::GetFullPath($TestRoot)
 [void][IO.Directory]::CreateDirectory($run)
@@ -32,6 +39,7 @@ if (!(Test-Path -LiteralPath $pack)) { throw 'The prepared workspace pack_lv5 fo
 $panel = [DqixPackagePanel]::new($unpacked)
 Assert 'The package panel lists the packages under the workspace' ($panel.PackageCount -ge 10)
 $panel.SelectPackage('font_lv5.gp2')
+Wait-Package $panel
 Assert 'Opening font_lv5.gp2 names a GPC2 package' ($panel.SelectedPackage.Signature -eq 'GPC2')
 Assert 'The member list has one row for its one member' ($panel.MemberCount -eq 1)
 Assert 'The first member is f8.mes' ($panel.SelectedPackage.Members[0].Name -eq 'f8.mes')
@@ -64,6 +72,7 @@ $panel.Dispose()
 # 2. A larger real package, to show stored versus decoded across many members.
 $big = [DqixPackagePanel]::new($pack)
 $big.SelectPackage('path.gp2')
+Wait-Package $big
 Assert 'path.gp2 lists all of its members' ($big.MemberCount -eq $big.SelectedPackage.MemberCount -and $big.MemberCount -gt 100)
 Assert 'path.gp2 decodes to more bytes than it stores' ($big.SelectedPackage.DecodedBytes -gt $big.SelectedPackage.StoredBytes)
 $big.Dispose()
