@@ -462,6 +462,43 @@ try {
         if($scaleBrowser){try{$scaleBrowser.BeginShutdown();[void]$scaleBrowser.WaitForShutdown(10000);$scaleBrowser.Dispose()}catch{}}
         try{$scaleForm.Close();$scaleForm.Dispose()}catch{}
     }
+    # Jay 2026-12-22 report 2: the file path label under a thumbnail must keep the whole path or
+    # a fully visible ellipsis, with the text descenders inside the tile. Check 112x132 at 150%
+    # font scaling and a smaller tile with the default font.
+    function Test-ThumbCaption([Drawing.Font]$Font,[int]$TileW,[int]$TileH,[string]$Title){
+        $gallery=[DqixTileGallery]::new()
+        $gallery.Font=$Font
+        $gallery.TileWidth=$TileW;$gallery.TileHeight=$TileH;$gallery.ShowSubtitles=$false
+        $tile=[DqixTileItem]::new();$tile.Title=$Title
+        $gallery.Items.Add($tile)
+        $line=[Math]::Max(18,[Windows.Forms.TextRenderer]::MeasureText('Agjpqy',$Font).Height+1)
+        $captionTop=$TileH-5-$line
+        $bmp=[Drawing.Bitmap]::new($TileW,$TileH)
+        $g=[Drawing.Graphics]::FromImage($bmp)
+        try {
+            InvokePrivate $gallery 'Draw' @($g,0,$tile,[Drawing.Rectangle]::new(0,0,$TileW,$TileH),$false)|Out-Null
+            $minY=$TileH;$maxY=-1;$minX=$TileW;$maxX=-1;$count=0
+            for($y=$captionTop;$y -lt $TileH-1;$y++){for($x=1;$x -lt $TileW-1;$x++){
+                $p=$bmp.GetPixel($x,$y)
+                if($p.R -gt 180 -and $p.G -gt 180 -and $p.B -gt 180){$count++;if($y -lt $minY){$minY=$y};if($y -gt $maxY){$maxY=$y};if($x -lt $minX){$minX=$x};if($x -gt $maxX){$maxX=$x}}
+            }}
+            $area=$gallery.ImageArea
+            return [pscustomobject]@{Count=$count;MinX=$minX;MaxX=$maxX;MinY=$minY;MaxY=$maxY;Line=$line;CaptionTop=$captionTop;CaptionBottom=$TileH-5;AreaHeight=$area.Height;TileW=$TileW;TileH=$TileH}
+        } finally { $g.Dispose();$bmp.Dispose();$gallery.Dispose() }
+    }
+    $bigFont=[Drawing.Font]::new('Segoe UI',[single]13.5)
+    $smallFont=[Drawing.Font]::new('Segoe UI',[single]9)
+    try {
+        $longPath='data/enemy/e001.gp2 > body/model/gjpqy_body.nsbmd'
+        $big=Test-ThumbCaption $bigFont 112 132 $longPath
+        $small=Test-ThumbCaption $smallFont 112 132 $longPath
+        $smallTile=Test-ThumbCaption $smallFont 84 104 $longPath
+        $shortPath=Test-ThumbCaption $smallFont 112 132 'body.nsbmd'
+        Write-Host ("Caption measurement 1350x850@150%: tile 112x132 font {0}pt line {1}, areaH {2}, caption top {3}..{4}, text y {5}..{6} x {7}..{8} pixels {9}" -f $bigFont.SizeInPoints,$big.Line,$big.AreaHeight,$big.CaptionTop,$big.CaptionBottom,$big.MinY,$big.MaxY,$big.MinX,$big.MaxX,$big.Count)
+        Write-Host ("Caption measurement smaller: tile 84x104 font {0}pt line {1}, areaH {2}, caption top {3}..{4}, text y {5}..{6} x {7}..{8} pixels {9}" -f $smallFont.SizeInPoints,$smallTile.Line,$smallTile.AreaHeight,$smallTile.CaptionTop,$smallTile.CaptionBottom,$smallTile.MinY,$smallTile.MaxY,$smallTile.MinX,$smallTile.MaxX,$smallTile.Count)
+        Assert 'Thumbnail caption descenders stay inside the tile at 1350x850@150%' ($big.Count -gt 10 -and $big.MinY -ge $big.CaptionTop -and $big.MaxY -lt ($big.CaptionBottom - 1) -and $big.MinX -ge 0 -and $big.MaxX -le ($big.TileW - 5))
+        Assert 'Thumbnail caption fits the whole or ellipsized path at smaller tile sizes and default font' ($small.Count -gt 10 -and $small.MinY -ge $small.CaptionTop -and $small.MaxY -lt ($small.CaptionBottom - 1) -and $small.MaxX -le ($small.TileW - 5) -and $smallTile.Count -gt 10 -and $smallTile.MinY -ge $smallTile.CaptionTop -and $smallTile.MaxY -lt ($smallTile.CaptionBottom - 1) -and $smallTile.MaxX -le ($smallTile.TileW - 5) -and $shortPath.Count -gt 10 -and $shortPath.MaxY -lt ($shortPath.CaptionBottom - 1) -and $small.AreaHeight -gt 20 -and $smallTile.AreaHeight -gt 20)
+    } finally { $bigFont.Dispose();$smallFont.Dispose() }
 
     # Animation controls: no-clip models say so plainly; clips list, play, pause, stop, scrub and reset to bind pose.
     InvokePrivate $browser 'PrepareAnimation' @()|Out-Null; Pump
