@@ -109,6 +109,142 @@ public sealed class DqixModelCamera
     public double Far { get { return Math.Max(Near * 2, Radius * FarFactor); } }
 }
 
+// Frames a thumbnail camera from the mesh's bind-pose outline as projected on screen. The
+// canonical view angle is kept; only the distance and look-at point move so the projected
+// outline is centered and fills the frame with a small margin (about 5% on each side).
+public static class DqixModelThumbnailFraming
+{
+    public const double MarginFraction = 0.05;
+
+    public static DqixModelCamera Frame(DqixModelMesh mesh, double yaw, double pitch, int width, int height)
+    {
+        int frameWidth = Math.Max(1, width), frameHeight = Math.Max(1, height);
+        DqixModelCamera camera = new DqixModelCamera { Yaw = yaw, Pitch = pitch };
+        double aspect = frameWidth / (double)frameHeight;
+        double tanHalf = Math.Tan(camera.FieldOfView * Math.PI / 180.0 / 2.0);
+        double margin = Math.Max(0.0, Math.Min(0.45, MarginFraction));
+        double target = 1.0 - 2.0 * margin;
+        List<Point3D> points = BindPosePoints(mesh);
+        if (points.Count == 0)
+        {
+            camera.Center = new Point3D(0, 0, 0);
+            camera.Radius = 1.0;
+            camera.Fit(aspect);
+            return camera;
+        }
+        double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
+        double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
+        foreach (Point3D point in points)
+        {
+            if (point.X < minX) minX = point.X; if (point.X > maxX) maxX = point.X;
+            if (point.Y < minY) minY = point.Y; if (point.Y > maxY) maxY = point.Y;
+            if (point.Z < minZ) minZ = point.Z; if (point.Z > maxZ) maxZ = point.Z;
+        }
+        Point3D center = new Point3D((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5);
+        double radius = 0.01;
+        foreach (Point3D point in points)
+        {
+            double dx = point.X - center.X, dy = point.Y - center.Y, dz = point.Z - center.Z;
+            double d = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            if (d > radius) radius = d;
+        }
+        Vector3D forward = new Vector3D(-Math.Sin(yaw) * Math.Cos(pitch), -Math.Sin(pitch), -Math.Cos(yaw) * Math.Cos(pitch));
+        if (forward.LengthSquared < 1e-18) forward = new Vector3D(0, 0, -1); else forward.Normalize();
+        Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
+        if (right.LengthSquared < 1e-18) right = new Vector3D(1, 0, 0); else right.Normalize();
+        Vector3D up = Vector3D.CrossProduct(right, forward); up.Normalize();
+        camera.Center = center; camera.Radius = radius;
+        camera.Fit(aspect);
+        double minDistance = radius * 1.05;
+        double distance = Math.Max(camera.Distance, minDistance);
+        for (int iteration = 0; iteration < 20; iteration++)
+        {
+            Recenter(points, ref center, distance, right, up, forward, aspect, tanHalf);
+            double extentX = 0, extentY = 0;
+            foreach (Point3D point in points)
+            {
+                double ndcX, ndcY;
+                ProjectNdc(point, center, right, up, forward, distance, aspect, tanHalf, out ndcX, out ndcY);
+                if (Math.Abs(ndcX) > extentX) extentX = Math.Abs(ndcX);
+                if (Math.Abs(ndcY) > extentY) extentY = Math.Abs(ndcY);
+            }
+            double extent = Math.Max(extentX, extentY) / target;
+            if (extent <= 0 || Math.Abs(extent - 1.0) <= 0.0005) break;
+            double nextDistance = Math.Max(minDistance, distance * extent);
+            if (Math.Abs(nextDistance - distance) <= distance * 0.00005) break;
+            distance = nextDistance;
+        }
+        Recenter(points, ref center, distance, right, up, forward, aspect, tanHalf);
+        double finalRadius = 0.01;
+        foreach (Point3D point in points)
+        {
+            double dx = point.X - center.X, dy = point.Y - center.Y, dz = point.Z - center.Z;
+            double d = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            if (d > finalRadius) finalRadius = d;
+        }
+        camera.Center = center;
+        camera.Distance = distance;
+        camera.Radius = finalRadius;
+        return camera;
+    }
+
+    static List<Point3D> BindPosePoints(DqixModelMesh mesh)
+    {
+        List<Point3D> points = new List<Point3D>();
+        if (mesh == null || mesh.Parts == null) return points;
+        foreach (DqixModelPart part in mesh.Parts)
+        {
+            if (part == null || part.Positions == null || part.Positions.Count == 0) continue;
+            if (part.Indices != null && part.Indices.Count > 0)
+            {
+                bool[] used = new bool[part.Positions.Count];
+                foreach (int index in part.Indices)
+                    if (index >= 0 && index < used.Length) used[index] = true;
+                for (int i = 0; i < used.Length; i++)
+                    if (used[i]) points.Add(part.Positions[i]);
+            }
+            else
+            {
+                foreach (Point3D point in part.Positions) points.Add(point);
+            }
+        }
+        return points;
+    }
+
+    static void Recenter(List<Point3D> points, ref Point3D center, double distance, Vector3D right, Vector3D up,
+        Vector3D forward, double aspect, double tanHalf)
+    {
+        for (int pass = 0; pass < 2; pass++)
+        {
+            double minX = double.MaxValue, maxX = double.MinValue, minY = double.MaxValue, maxY = double.MinValue;
+            foreach (Point3D point in points)
+            {
+                double ndcX, ndcY;
+                ProjectNdc(point, center, right, up, forward, distance, aspect, tanHalf, out ndcX, out ndcY);
+                if (ndcX < minX) minX = ndcX; if (ndcX > maxX) maxX = ndcX;
+                if (ndcY < minY) minY = ndcY; if (ndcY > maxY) maxY = ndcY;
+            }
+            double shiftRight = (minX + maxX) * 0.5 * aspect * tanHalf * distance;
+            double shiftUp = (minY + maxY) * 0.5 * tanHalf * distance;
+            if (Math.Abs(shiftRight) < 1e-12 && Math.Abs(shiftUp) < 1e-12) return;
+            center = new Point3D(
+                center.X + right.X * shiftRight + up.X * shiftUp,
+                center.Y + right.Y * shiftRight + up.Y * shiftUp,
+                center.Z + right.Z * shiftRight + up.Z * shiftUp);
+        }
+    }
+
+    static void ProjectNdc(Point3D point, Point3D center, Vector3D right, Vector3D up, Vector3D forward,
+        double distance, double aspect, double tanHalf, out double ndcX, out double ndcY)
+    {
+        double qx = point.X - center.X, qy = point.Y - center.Y, qz = point.Z - center.Z;
+        double depth = qx * forward.X + qy * forward.Y + qz * forward.Z + distance;
+        if (depth < 1e-9) depth = 1e-9;
+        ndcX = (qx * right.X + qy * right.Y + qz * right.Z) / (aspect * tanHalf * depth);
+        ndcY = (qx * up.X + qy * up.Y + qz * up.Z) / (tanHalf * depth);
+    }
+}
+
 // An exact BGRA copy of one verified atlas PNG. Loading never resamples: it is a byte-for-byte
 // format normalisation only.
 public sealed class DqixModelTexture

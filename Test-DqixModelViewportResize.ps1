@@ -499,6 +499,43 @@ try {
         Assert 'Thumbnail caption descenders stay inside the tile at 1350x850@150%' ($big.Count -gt 10 -and $big.MinY -ge $big.CaptionTop -and $big.MaxY -lt ($big.CaptionBottom - 1) -and $big.MinX -ge 0 -and $big.MaxX -le ($big.TileW - 5))
         Assert 'Thumbnail caption fits the whole or ellipsized path at smaller tile sizes and default font' ($small.Count -gt 10 -and $small.MinY -ge $small.CaptionTop -and $small.MaxY -lt ($small.CaptionBottom - 1) -and $small.MaxX -le ($small.TileW - 5) -and $smallTile.Count -gt 10 -and $smallTile.MinY -ge $smallTile.CaptionTop -and $smallTile.MaxY -lt ($smallTile.CaptionBottom - 1) -and $smallTile.MaxX -le ($smallTile.TileW - 5) -and $shortPath.Count -gt 10 -and $shortPath.MaxY -lt ($shortPath.CaptionBottom - 1) -and $small.AreaHeight -gt 20 -and $smallTile.AreaHeight -gt 20)
     } finally { $bigFont.Dispose();$smallFont.Dispose() }
+    # Jay 2026-12-22 report 3: thumbnails frame the model from its bind-pose outline projected on
+    # screen, filling the image area with about a 5% margin instead of the old bounding-sphere fit.
+    $slabPart=[DqixModelPart]::new();$slabPart.MaterialIndex=0;$slabPart.MaterialName='slab';$slabPart.HasFlatColor=$true;$slabPart.FlatR=220;$slabPart.FlatG=140;$slabPart.FlatB=60;$slabPart.DoubleSided=$true
+    foreach($p in @(@(-4,-1,-0.1),@(4,-1,-0.1),@(4,1,-0.1),@(-4,1,-0.1),@(-4,-1,0.1),@(4,-1,0.1),@(4,1,0.1),@(-4,1,0.1))){$slabPart.Positions.Add([Windows.Media.Media3D.Point3D]::new($p[0],$p[1],$p[2]))}
+    foreach($i in @(0,1,2,0,2,3,4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7)){$slabPart.Indices.Add($i)}
+    $slabMesh=[DqixModelMesh]::new();$slabMesh.ModelName='synthetic-slab';$slabMesh.Parts.Add($slabPart);$slabMesh.Bounds=[Windows.Media.Media3D.Rect3D]::new(-4,-1,-0.1,8,2,0.2)
+    function Measure-ThumbBounds($Camera,[int]$W,[int]$H){
+        $opts=[DqixModelBrowser]::ThumbnailRasterOptions()
+        $frame=[DqixModelFrame]::new($W,$H,$opts.BackgroundR,$opts.BackgroundG,$opts.BackgroundB)
+        [void][DqixModelRasterizer]::Render($frame,$Camera,$slabMesh.Parts,$noTexture,$opts,[Threading.CancellationToken]::None)
+        $minX=$W;$minY=$H;$maxX=-1;$maxY=-1;$count=0
+        for($y=0;$y -lt $H;$y++){for($x=0;$x -lt $W;$x++){
+            $i=($y*$W+$x)*4
+            if($frame.Pixels[$i] -ne $opts.BackgroundB -or $frame.Pixels[$i+1] -ne $opts.BackgroundG -or $frame.Pixels[$i+2] -ne $opts.BackgroundR){
+                $count++;if($x -lt $minX){$minX=$x};if($x -gt $maxX){$maxX=$x};if($y -lt $minY){$minY=$y};if($y -gt $maxY){$maxY=$y}
+            }
+        }}
+        return [pscustomobject]@{MinX=$minX;MinY=$minY;MaxX=$maxX;MaxY=$maxY;Count=$count}
+    }
+    $oldCam=[DqixModelCamera]::new();$oldBounds=$slabMesh.Bounds
+    $oldCam.Center=[Windows.Media.Media3D.Point3D]::new($oldBounds.X+$oldBounds.SizeX/2,$oldBounds.Y+$oldBounds.SizeY/2,$oldBounds.Z+$oldBounds.SizeZ/2)
+    $oldCam.Radius=[Math]::Max(0.01,[Windows.Media.Media3D.Vector3D]::new($oldBounds.SizeX,$oldBounds.SizeY,$oldBounds.SizeZ).Length/2)
+    $oldCam.Yaw=[DqixModelThumbnailRecipe]::CanonicalYaw;$oldCam.Pitch=[DqixModelThumbnailRecipe]::CanonicalPitch;$oldCam.Fit(1.0)
+    $oldBox=Measure-ThumbBounds $oldCam 102 102
+    $newCam=[DqixModelThumbnailFraming]::Frame($slabMesh,[DqixModelThumbnailRecipe]::CanonicalYaw,[DqixModelThumbnailRecipe]::CanonicalPitch,102,102)
+    $newBox=Measure-ThumbBounds $newCam 102 102
+    $listCam=[DqixModelThumbnailFraming]::Frame($slabMesh,[DqixModelThumbnailRecipe]::CanonicalYaw,[DqixModelThumbnailRecipe]::CanonicalPitch,44,44)
+    $listBox=Measure-ThumbBounds $listCam 44 44
+    $wideCam=[DqixModelThumbnailFraming]::Frame($slabMesh,[DqixModelThumbnailRecipe]::CanonicalYaw,[DqixModelThumbnailRecipe]::CanonicalPitch,102,82)
+    $wideBox=Measure-ThumbBounds $wideCam 102 82
+    $oldW=$oldBox.MaxX-$oldBox.MinX+1;$newW=$newBox.MaxX-$newBox.MinX+1
+    $tightTolerance=[Math]::Max(2,[Math]::Ceiling(102*0.03))
+    $left=$newBox.MinX;$right=101-$newBox.MaxX;$top=$newBox.MinY;$bottom=101-$newBox.MaxY
+    $verticalTight=($newBox.MaxY-$newBox.MinY) -ge ($newBox.MaxX-$newBox.MinX)
+    Write-Host ("Thumbnail framing measurement 102x102: old box {0} px wide, new box x {1}..{2} y {3}..{4} margins L{5} R{6} T{7} B{8}; list 44x44 margins L{9} R{10} T{11} B{12}; wide 102x82 margins L{13} R{14} T{15} B{16}" -f $oldW,$newBox.MinX,$newBox.MaxX,$newBox.MinY,$newBox.MaxY,$left,$right,$top,$bottom,$listBox.MinX,(43-$listBox.MaxX),$listBox.MinY,(43-$listBox.MaxY),$wideBox.MinX,(101-$wideBox.MaxX),$wideBox.MinY,(81-$wideBox.MaxY))
+    Assert 'Thumbnail framing fills the 102x102 tile from the projected outline with about 5% margin' ($newBox.Count -gt 100 -and $newW -gt ($oldW+3) -and $left -ge 3 -and $right -ge 3 -and $top -ge 3 -and $bottom -ge 3 -and (($verticalTight -and [Math]::Abs($top-5) -le $tightTolerance -and [Math]::Abs($bottom-5) -le $tightTolerance) -or ((-not $verticalTight) -and [Math]::Abs($left-5) -le $tightTolerance -and [Math]::Abs($right-5) -le $tightTolerance)))
+    Assert 'Thumbnail framing keeps the 5% margin on the 44x44 list image and 102x82 tile area' ($listBox.Count -gt 20 -and $listBox.MinX -ge 1 -and (43-$listBox.MaxX) -ge 1 -and $listBox.MinY -ge 1 -and (43-$listBox.MaxY) -ge 1 -and ([Math]::Min($listBox.MinX,(43-$listBox.MaxX)) -le 3) -and $wideBox.Count -gt 100 -and $wideBox.MinX -ge 3 -and (101-$wideBox.MaxX) -ge 3 -and $wideBox.MinY -ge 2 -and (81-$wideBox.MaxY) -ge 2)
 
     # Animation controls: no-clip models say so plainly; clips list, play, pause, stop, scrub and reset to bind pose.
     InvokePrivate $browser 'PrepareAnimation' @()|Out-Null; Pump

@@ -2770,11 +2770,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             fingerprint = DqixModelThumbnailRecipe.Fingerprint(context.Id, context.SourceSHA256, context.NativeSHA256, inventory,
 
-                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-1", maxWidth, maxHeight);
+                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-2", maxWidth, maxHeight);
 
             key = DqixModelThumbnailRecipe.Key(context.Id, context.SourceSHA256, context.NativeSHA256, inventory,
 
-                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-1", maxWidth, maxHeight);
+                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-2", maxWidth, maxHeight);
 
         }
 
@@ -2880,17 +2880,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             }
 
-                var bounds = result.Mesh.Bounds;
+                DqixModelCamera camera = DqixModelThumbnailFraming.Frame(result.Mesh,
 
-                Point3D center = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
-
-                double radius = Math.Max(0.01, new Vector3D(bounds.SizeX, bounds.SizeY, bounds.SizeZ).Length / 2);
-
-                DqixModelCamera camera = new DqixModelCamera { Center = center, Radius = radius,
-
-                    Yaw = DqixModelThumbnailRecipe.CanonicalYaw, Pitch = DqixModelThumbnailRecipe.CanonicalPitch };
-
-                camera.Fit(maxWidth / (double)Math.Max(1, maxHeight));
+                    DqixModelThumbnailRecipe.CanonicalYaw, DqixModelThumbnailRecipe.CanonicalPitch, maxWidth, maxHeight);
 
                 DqixModelRasterOptions rasterOptions = ThumbnailRasterOptions();
 
