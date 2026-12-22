@@ -255,6 +255,14 @@ public sealed class DqixModelTexture
     // Area materials retain native addressing instead of expanding potentially huge
     // repeated terrain atlases. Existing model atlases keep the clamp defaults.
     public bool RepeatS, RepeatT, MirrorS, MirrorT;
+    // Apply the part's native sampling addressing when the part uses the original texture with
+    // native UVs instead of an expanded clamp atlas.
+    public void ApplyAddressing(DqixModelPart part)
+    {
+        if (part == null) return;
+        RepeatS = part.TextureRepeatS; RepeatT = part.TextureRepeatT;
+        MirrorS = part.TextureMirrorS; MirrorT = part.TextureMirrorT;
+    }
     DqixModelTexture() { }
     public static DqixModelTexture FromFile(string path)
     {

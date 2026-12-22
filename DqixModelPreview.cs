@@ -2770,11 +2770,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             fingerprint = DqixModelThumbnailRecipe.Fingerprint(context.Id, context.SourceSHA256, context.NativeSHA256, inventory,
 
-                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-2", maxWidth, maxHeight);
+                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-3", maxWidth, maxHeight);
 
             key = DqixModelThumbnailRecipe.Key(context.Id, context.SourceSHA256, context.NativeSHA256, inventory,
 
-                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-2", maxWidth, maxHeight);
+                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-3", maxWidth, maxHeight);
 
         }
 
@@ -2902,6 +2902,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
                                 !String.Equals(DqixModelResources.Hash(part.TexturePath, token), part.TextureSHA256, StringComparison.OrdinalIgnoreCase))
                                 continue;
                             decoded = DqixModelTexture.FromFile(part.TexturePath);
+
+                            decoded.ApplyAddressing(part);
                             texturesByPath[textureKey] = decoded;
                         }
                         textures[part.MaterialIndex] = decoded;
@@ -3311,7 +3313,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         DqixModelTexture texture;
 
-        if (textureByPath.TryGetValue(part.TexturePath, out texture)) return texture;
+        if (textureByPath.TryGetValue(part.TexturePath, out texture)) { texture.ApplyAddressing(part); return texture; }
 
         for (int attempt = 0; attempt < 3; attempt++)
 
@@ -3346,6 +3348,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 }
 
                 texture = DqixModelTexture.FromFile(part.TexturePath);
+
+                texture.ApplyAddressing(part);
 
                 textureByPath[part.TexturePath] = texture;
 

@@ -60,7 +60,7 @@ public static class DqixPlayerPreviewRenderAdapter
         DqixModelRasterizer.Render(frame, camera, parts, delegate(DqixModelPart part)
         {
             if (String.IsNullOrEmpty(part.TexturePath)) return null;
-            try { return DqixModelTexture.FromFile(part.TexturePath); } catch (Exception) { return null; }
+            try { DqixModelTexture texture = DqixModelTexture.FromFile(part.TexturePath); texture.ApplyAddressing(part); return texture; } catch (Exception) { return null; }
         }, options, token);
         return frame.ToBitmap();
     }
@@ -84,7 +84,11 @@ public static class DqixPlayerPreviewRenderAdapter
             FlatG = source.FlatG,
             FlatB = source.FlatB,
             DoubleSided = source.DoubleSided,
-            NativeAlpha = source.NativeAlpha
+            NativeAlpha = source.NativeAlpha,
+            TextureRepeatS = source.TextureRepeatS,
+            TextureRepeatT = source.TextureRepeatT,
+            TextureMirrorS = source.TextureMirrorS,
+            TextureMirrorT = source.TextureMirrorT
         };
         double sx = binding.ScaleX == 0 ? 1 : binding.ScaleX;
         double sy = binding.ScaleY == 0 ? 1 : binding.ScaleY;
