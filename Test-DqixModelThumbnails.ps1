@@ -465,6 +465,38 @@ public static class ThumbProbe {
         $browser.Suspend()
         Assert 'Suspended sections hold no workers' ($browser.ActiveWorkers -eq 0 -and !$browser.IsBusy -and (-not $browser.PrewarmRunning))
     }finally{if($browser -and !$browser.IsDisposed){$browser.Dispose()}}
+    # Jay 2026-12-22 audit defect 4: the thumbnail framing fit loop must not oscillate to a
+    # far-away distance on thin or wide outlines. These two synthetic fixtures copy the shape
+    # ratios of the old blank cases: two small cards separated along the view depth (thin) and a
+    # long thin ribbon seen end-on (wide). Both keep single-sided thumbnail culling.
+    $noThumbTexture=[Func[DqixModelPart,DqixModelTexture]]{param($part) return $null}
+    function Measure-FramedThumbnail($Mesh){
+        $options=[DqixModelBrowser]::ThumbnailRasterOptions(44,44)
+        $camera=[DqixModelThumbnailFraming]::Frame($Mesh,[DqixModelThumbnailRecipe]::CanonicalYaw,[DqixModelThumbnailRecipe]::CanonicalPitch,44,44)
+        $frame=[DqixModelFrame]::new(44,44,$options.BackgroundR,$options.BackgroundG,$options.BackgroundB)
+        [void][DqixModelRasterizer]::Render($frame,$camera,$Mesh.Parts,$noThumbTexture,$options,[Threading.CancellationToken]::None)
+        $count=0
+        for($i=0;$i -lt $frame.Pixels.Length;$i+=4){if($frame.Pixels[$i] -ne $options.BackgroundB -or $frame.Pixels[$i+1] -ne $options.BackgroundG -or $frame.Pixels[$i+2] -ne $options.BackgroundR){$count++}}
+        $boundsCenter=[Windows.Media.Media3D.Point3D]::new(0,0,0);$boundsRadius=0.0
+        [DqixModelCameraBounds]::Fit($Mesh,[ref]$boundsCenter,[ref]$boundsRadius)
+        $boundsCamera=[DqixModelCamera]::new();$boundsCamera.Center=$boundsCenter;$boundsCamera.Radius=$boundsRadius
+        $boundsCamera.Yaw=[DqixModelThumbnailRecipe]::CanonicalYaw;$boundsCamera.Pitch=[DqixModelThumbnailRecipe]::CanonicalPitch;$boundsCamera.Fit(1.0)
+        return [pscustomobject]@{Pixels=$count;Distance=$camera.Distance;BoundsDistance=$boundsCamera.Distance;BoundsRadius=$boundsRadius;Options=$options}
+    }
+    $thinFramePart=[DqixModelPart]::new();$thinFramePart.MaterialIndex=0;$thinFramePart.MaterialName='thin-cards';$thinFramePart.HasFlatColor=$true;$thinFramePart.FlatR=220;$thinFramePart.FlatG=140;$thinFramePart.FlatB=60;$thinFramePart.DoubleSided=$true
+    foreach($p in @(@(-0.5085449,1.6943359,-6.1569824),@(-0.5085449,0.8894043,-6.1569824),@(0.44604492,0.8894043,-6.1569824),@(0.44604492,1.6943359,-6.1569824),@(-0.26245117,1.5285645,-6.2026367),@(-0.26245117,0.9157715,-6.2026367),@(0.20776367,0.9157715,-6.2026367),@(0.20776367,1.5285645,-6.2026367),@(3.7023926,1.6943359,-0.41088867),@(3.7023926,0.8894043,-0.41088867),@(4.6569824,0.8894043,-0.41088867),@(4.6569824,1.6943359,-0.41088867),@(3.9487305,1.5285645,-0.45629883),@(3.9487305,0.9157715,-0.45629883),@(4.4189453,0.9157715,-0.45629883),@(4.4189453,1.5285645,-0.45629883))){$thinFramePart.Positions.Add([Windows.Media.Media3D.Point3D]::new($p[0],$p[1],$p[2]))}
+    foreach($i in @(0,1,2,0,2,3,8,9,10,8,10,11,4,5,6,4,6,7,12,13,14,12,14,15)){$thinFramePart.Indices.Add($i)}
+    $thinFrameMesh=[DqixModelMesh]::new();$thinFrameMesh.ModelName='synthetic-thin-cards';$thinFrameMesh.Parts.Add($thinFramePart)
+    $wideFramePart=[DqixModelPart]::new();$wideFramePart.MaterialIndex=0;$wideFramePart.MaterialName='wide-ribbon';$wideFramePart.HasFlatColor=$true;$wideFramePart.FlatR=220;$wideFramePart.FlatG=140;$wideFramePart.FlatB=60;$wideFramePart.DoubleSided=$true
+    foreach($p in @(@(11.847656,0,15.261719),@(3.850586,0,4.953125),@(9.981445,0.4951172,13.65625),@(3.4628906,0.4951172,5.2539063),@(11.055664,0,15.856445),@(3.0683594,0,5.5595703),@(12.928711,-0.4951172,17.456055),@(3.4628906,-0.4951172,5.2539063),@(11.847656,0,15.261719),@(3.850586,0,4.953125),@(-5.381836,0.4951172,-6.1484375),@(3.4628906,0.4951172,5.2539063),@(-4.9941406,0,-6.4492188),@(3.850586,0,4.953125),@(-5.381836,-0.4951172,-6.1484375),@(3.4628906,-0.4951172,5.2539063),@(-5.776367,0,-5.8427734),@(3.0683594,0,5.5595703),@(-5.381836,0.4951172,-6.1484375),@(3.4628906,0.4951172,5.2539063),@(11.847656,0,15.261719),@(9.981445,0.4951172,13.65625),@(12.928711,-0.4951172,17.456055),@(11.055664,0,15.856445),@(-5.381836,-0.4951172,-6.1484375),@(-5.776367,0,-5.8427734),@(-5.381836,0.4951172,-6.1484375),@(-4.9941406,0,-6.4492188))){$wideFramePart.Positions.Add([Windows.Media.Media3D.Point3D]::new($p[0],$p[1],$p[2]))}
+    foreach($i in @(0,1,3,0,3,2,2,3,5,2,5,4,4,5,7,4,7,6,6,7,9,6,9,8,10,11,13,10,13,12,12,13,15,12,15,14,14,15,17,14,17,16,16,17,19,16,19,18,20,21,22,21,23,22,24,25,26,24,26,27)){$wideFramePart.Indices.Add($i)}
+    $wideFrameMesh=[DqixModelMesh]::new();$wideFrameMesh.ModelName='synthetic-wide-ribbon';$wideFrameMesh.Parts.Add($wideFramePart)
+    $thinFrame=Measure-FramedThumbnail $thinFrameMesh
+    $wideFrame=Measure-FramedThumbnail $wideFrameMesh
+    Write-Host ("Thumbnail framing regression 44x44: thin cards distance {0:N3} (bounds {1:N3}, radius {2:N3}) pixels {3}; wide ribbon distance {4:N3} (bounds {5:N3}, radius {6:N3}) pixels {7}" -f $thinFrame.Distance,$thinFrame.BoundsDistance,$thinFrame.BoundsRadius,$thinFrame.Pixels,$wideFrame.Distance,$wideFrame.BoundsDistance,$wideFrame.BoundsRadius,$wideFrame.Pixels)
+    Assert 'Thin mesh thumbnail stays visible and uses the bounds fit instead of oscillating' ($thinFrame.Pixels -gt 0 -and $thinFrame.Options.Supersample -ge 1 -and [Math]::Abs($thinFrame.Distance-$thinFrame.BoundsDistance) -le [Math]::Max(1e-6,$thinFrame.BoundsDistance*1e-6) -and $thinFrame.Distance -gt $thinFrame.BoundsRadius*1.05)
+    Assert 'Wide mesh thumbnail stays visible and uses the bounds fit instead of oscillating' ($wideFrame.Pixels -gt 0 -and [Math]::Abs($wideFrame.Distance-$wideFrame.BoundsDistance) -le [Math]::Max(1e-6,$wideFrame.BoundsDistance*1e-6) -and $wideFrame.Distance -gt $wideFrame.BoundsRadius*1.05)
+    Assert 'List thumbnails keep single-sided culling without the rest-view two-sided fallback' ((-not $thinFrame.Options.TwoSided) -and $thinFrame.Options.HonorDoubleSided -and (-not $thinFrame.Options.FallbackTwoSidedWhenBlank) -and (-not $wideFrame.Options.FallbackTwoSidedWhenBlank))
     $helperSha=[Security.Cryptography.SHA256]::Create()
     try{foreach($name in $helpers){$after=[BitConverter]::ToString($helperSha.ComputeHash([IO.File]::ReadAllBytes(($(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $name) }))))).Replace('-','');Assert "Helper unchanged during tests: $name" ($after -ceq $hashes[$name])}}finally{$helperSha.Dispose()}
     [pscustomobject]@{Status='passed';Checks=$checks.Count;Tests=$checks;HelperHashes=$hashes;Qualification='M2 fixture coverage: recipe keys, failure sentinels, bounded/cancellable work, list/grid parity, shared appearance, item states. No ROM conversion runs.'}|
