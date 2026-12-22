@@ -31,18 +31,25 @@ foreach($i in @(0,2,1)){$backPart.Indices.Add($i)}
 $backPart.DoubleSided=$false
 $single=RenderInput $backPart
 $singleCount=ForegroundCount $single
-Assert 'Single-sided back-facing part is culled in player preview' ($singleCount -eq 0)
+Assert 'Single-sided back-facing part alone renders two-sided instead of vanishing in player preview' ($singleCount -gt 100)
 $single.Dispose()
 $backPart.DoubleSided=$true
 $double=RenderInput $backPart
 $doubleCount=ForegroundCount $double
 Assert 'Double-sided back-facing part keeps both faces in player preview' ($doubleCount -gt 100)
 $double.Dispose()
-$alphaPart=[DqixModelPart]::new();$alphaPart.MaterialIndex=0;$alphaPart.MaterialName='alpha';$alphaPart.HasFlatColor=$true;$alphaPart.FlatR=0;$alphaPart.FlatG=0;$alphaPart.FlatB=255;$alphaPart.NativeAlpha=16
+$alphaPart=[DqixModelPart]::new();$alphaPart.MaterialIndex=0;$alphaPart.MaterialName='alpha';$alphaPart.HasFlatColor=$true;$alphaPart.FlatR=0;$alphaPart.FlatG=0;$alphaPart.FlatB=255;$alphaPart.NativeAlpha=16;$alphaPart.HasAlpha=$true
 foreach($q in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0),[Windows.Media.Media3D.Point3D]::new(1,-1,0),[Windows.Media.Media3D.Point3D]::new(0,1,0))){$alphaPart.Positions.Add($q)}
 foreach($i in @(0,1,2)){$alphaPart.Indices.Add($i)}
 $alphaBmp=RenderInput $alphaPart
 $center=$alphaBmp.GetPixel(32,32)
-Assert 'Player preview clone keeps NativeAlpha opacity' ($center.B -lt 200 -and $center.B -gt 80 -and $center.R -gt 0)
+Assert 'Player preview clone keeps NativeAlpha opacity with alpha evidence' ($center.B -lt 200 -and $center.B -gt 80 -and $center.R -gt 0)
 $alphaBmp.Dispose()
+$zeroPart=[DqixModelPart]::new();$zeroPart.MaterialIndex=0;$zeroPart.MaterialName='zero';$zeroPart.HasFlatColor=$true;$zeroPart.FlatR=0;$zeroPart.FlatG=0;$zeroPart.FlatB=255;$zeroPart.NativeAlpha=0
+foreach($q in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0),[Windows.Media.Media3D.Point3D]::new(1,-1,0),[Windows.Media.Media3D.Point3D]::new(0,1,0))){$zeroPart.Positions.Add($q)}
+foreach($i in @(0,1,2)){$zeroPart.Indices.Add($i)}
+$zeroBmp=RenderInput $zeroPart
+$zeroCenter=$zeroBmp.GetPixel(32,32)
+Assert 'Player preview keeps a NativeAlpha 0 part visible instead of blank' ($zeroCenter.B -eq 255 -and $zeroCenter.R -eq 0 -and (ForegroundCount $zeroBmp) -gt 100)
+$zeroBmp.Dispose()
 Write-Host 'Player preview render adapter test passed.'

@@ -317,10 +317,19 @@ try {
     $doublePixels=0
     for($i=0;$i -lt $doubleFrame.Pixels.Length;$i+=4){if($doubleFrame.Pixels[$i] -ne 42 -or $doubleFrame.Pixels[$i+1] -ne 32 -or $doubleFrame.Pixels[$i+2] -ne 28){$doublePixels++}}
     Assert 'Single-sided part culls back faces and double-sided part renders both faces' ($cullPixels -eq 0 -and $doublePixels -gt 100)
-    Assert 'Main preview raster options cull single-sided faces and honor double-sided parts' ((-not $rasterField.TwoSided) -and $rasterField.HonorDoubleSided)
+    # Single-sided culling stays the rule, but a model with zero visible pixels is drawn two-sided
+    # instead of vanishing (rest-view fallback).
+    $backTri.DoubleSided=$false
+    $fallbackOptions=[DqixModelRasterOptions]::new();$fallbackOptions.TwoSided=$false;$fallbackOptions.HonorDoubleSided=$true;$fallbackOptions.FallbackTwoSidedWhenBlank=$true
+    $fallbackFrame=[DqixModelFrame]::new(64,64,28,32,42)
+    [void][DqixModelRasterizer]::Render($fallbackFrame,$rasterCamera,$backMesh.Parts,$noTexture,$fallbackOptions,[Threading.CancellationToken]::None)
+    $fallbackPixels=0
+    for($i=0;$i -lt $fallbackFrame.Pixels.Length;$i+=4){if($fallbackFrame.Pixels[$i] -ne 42 -or $fallbackFrame.Pixels[$i+1] -ne 32 -or $fallbackFrame.Pixels[$i+2] -ne 28){$fallbackPixels++}}
+    Assert 'Single-sided back-facing model renders two-sided when culling would leave zero pixels' ($fallbackPixels -gt 100)
+    Assert 'Main preview raster options cull single-sided faces, honor double-sided parts and enable the blank fallback' ((-not $rasterField.TwoSided) -and $rasterField.HonorDoubleSided -and $rasterField.FallbackTwoSidedWhenBlank)
     $thumbOptions=[DqixModelBrowser]::ThumbnailRasterOptions()
-    Assert 'Thumbnail raster options use the same face rule as the main preview' ((-not $thumbOptions.TwoSided) -and $thumbOptions.HonorDoubleSided -and $thumbOptions.Sampling -eq [DqixModelSampling]::Nearest)
-    # Material capture uses the same face rule as the main preview.
+    Assert 'Thumbnail raster options use the same face rule as the main preview and keep culling without the rest-view fallback' ((-not $thumbOptions.TwoSided) -and $thumbOptions.HonorDoubleSided -and (-not $thumbOptions.FallbackTwoSidedWhenBlank) -and $thumbOptions.Sampling -eq [DqixModelSampling]::Nearest)
+    # Material capture uses the same face rule as the main preview, including the blank fallback.
     $backTri.DoubleSided=$false
     $mcMesh=[DqixModelMesh]::new();$mcMesh.Parts.Add($backTri);$mcMesh.Bounds=[Windows.Media.Media3D.Rect3D]::new(-1,-1,0,2,2,0.1)
     $mcSubmitted=0
@@ -331,11 +340,12 @@ try {
     $mcDouble=[DqixModelMaterialCapture]::Render($mcMesh,0,$null,64,64,[ref]$mcSubmitted)
     $mcDoublePixels=0
     for($i=3;$i -lt $mcDouble.Pixels.Length;$i+=4){if($mcDouble.Pixels[$i] -ne 0){$mcDoublePixels++}}
-    Assert 'Material capture culls single-sided back faces and keeps double-sided faces' ($mcSinglePixels -eq 0 -and $mcDoublePixels -gt 100)
-    # NativeAlpha (native 5-bit material alpha, 0..31) drives preview opacity only for parts that draw
-    # a resolved texture or their flat colour. 31 and out-of-range values stay opaque; 0..30 blends.
-    function NativeCenter([int]$Alpha){
-        $p=[DqixModelPart]::new();$p.MaterialIndex=5;$p.MaterialName='native-alpha';$p.HasFlatColor=$true;$p.FlatR=0;$p.FlatG=0;$p.FlatB=255;$p.NativeAlpha=$Alpha
+    Assert 'Material capture renders a culled single-sided model two-sided and keeps double-sided faces' ($mcSinglePixels -gt 100 -and $mcDoublePixels -gt 100)
+    # NativeAlpha (native 5-bit material alpha, 0..31) is preview opacity only with real alpha
+    # evidence. 0 is always opaque; 1..30 blends only when the texture has alpha texels below 255
+    # or the part has proven HasAlpha evidence. Without evidence the part stays opaque.
+    function NativeCenter([int]$Alpha,[bool]$Evidence=$false){
+        $p=[DqixModelPart]::new();$p.MaterialIndex=5;$p.MaterialName='native-alpha';$p.HasFlatColor=$true;$p.FlatR=0;$p.FlatG=0;$p.FlatB=255;$p.NativeAlpha=$Alpha;$p.HasAlpha=$Evidence
         foreach($q in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0),[Windows.Media.Media3D.Point3D]::new(1,-1,0),[Windows.Media.Media3D.Point3D]::new(0,1,0))){$p.Positions.Add($q)}
         foreach($i in @(0,1,2)){$p.Indices.Add($i)}
         $m=[DqixModelMesh]::new();$m.Parts.Add($p)
@@ -344,11 +354,45 @@ try {
         $c=((32*64)+32)*4
         return @([int]$f.Pixels[$c+2],[int]$f.Pixels[$c+1],[int]$f.Pixels[$c])
     }
-    $nativeOpaque=NativeCenter 31;$nativeHalf=NativeCenter 16;$nativeZero=NativeCenter 0;$nativeHigh=NativeCenter 99;$nativeLow=NativeCenter (-5)
+    $nativeOpaque=NativeCenter 31;$nativeHalf=NativeCenter 16 $true;$nativeNoEvidence=NativeCenter 16 $false;$nativeZero=NativeCenter 0 $false;$nativeZeroEvidence=NativeCenter 0 $true;$nativeHigh=NativeCenter 99;$nativeLow=NativeCenter (-5)
     Assert 'NativeAlpha 31 keeps an opaque flat part fully opaque' ($nativeOpaque[0] -eq 0 -and $nativeOpaque[1] -eq 0 -and $nativeOpaque[2] -eq 255)
-    Assert 'NativeAlpha 16 blends the preview part over the background' ($nativeHalf[2] -lt 200 -and $nativeHalf[2] -gt 100 -and $nativeHalf[0] -lt 28 -and $nativeHalf[0] -gt 0)
-    Assert 'NativeAlpha 0 makes the preview part fully transparent' ($nativeZero[0] -eq 28 -and $nativeZero[1] -eq 32 -and $nativeZero[2] -eq 42)
+    Assert 'NativeAlpha 16 blends only with proven alpha evidence' ($nativeHalf[2] -lt 200 -and $nativeHalf[2] -gt 100 -and $nativeHalf[0] -lt 28 -and $nativeHalf[0] -gt 0)
+    Assert 'NativeAlpha 16 without alpha evidence stays opaque' ($nativeNoEvidence[0] -eq 0 -and $nativeNoEvidence[1] -eq 0 -and $nativeNoEvidence[2] -eq 255)
+    Assert 'NativeAlpha 0 stays opaque with and without alpha evidence' ($nativeZero[0] -eq 0 -and $nativeZero[1] -eq 0 -and $nativeZero[2] -eq 255 -and $nativeZeroEvidence[0] -eq 0 -and $nativeZeroEvidence[1] -eq 0 -and $nativeZeroEvidence[2] -eq 255)
     Assert 'NativeAlpha outside 0..31 is skipped and the part stays opaque' ($nativeHigh[0] -eq 0 -and $nativeHigh[1] -eq 0 -and $nativeHigh[2] -eq 255 -and $nativeLow[0] -eq 0 -and $nativeLow[1] -eq 0 -and $nativeLow[2] -eq 255)
+    # Textured parts: texture alpha evidence allows NativeAlpha 16 to blend, NativeAlpha 0 never
+    # blanks, and a model that would be fully transparent retries opaque.
+    $alphaPng=Join-Path $env:TEMP ('dqix-alpha-'+[Guid]::NewGuid().ToString('N')+'.png')
+    $lowAlphaPng=Join-Path $env:TEMP ('dqix-lowalpha-'+[Guid]::NewGuid().ToString('N')+'.png')
+    try {
+        $alphaBitmap=[Drawing.Bitmap]::new(4,4,[Drawing.Imaging.PixelFormat]::Format32bppArgb)
+        $ag=[Drawing.Graphics]::FromImage($alphaBitmap);$ag.Clear([Drawing.Color]::FromArgb(255,0,0,255));$ag.Dispose();$alphaBitmap.SetPixel(0,0,[Drawing.Color]::FromArgb(0,0,0,255));$alphaBitmap.Save($alphaPng,[Drawing.Imaging.ImageFormat]::Png);$alphaBitmap.Dispose()
+        $lowBitmap=[Drawing.Bitmap]::new(2,2,[Drawing.Imaging.PixelFormat]::Format32bppArgb)
+        $lg=[Drawing.Graphics]::FromImage($lowBitmap);$lg.Clear([Drawing.Color]::FromArgb(8,0,0,255));$lg.Dispose();$lowBitmap.Save($lowAlphaPng,[Drawing.Imaging.ImageFormat]::Png);$lowBitmap.Dispose()
+        $alphaTexture=[DqixModelTexture]::FromFile($alphaPng)
+        $lowTexture=[DqixModelTexture]::FromFile($lowAlphaPng)
+        Assert 'Bound texture alpha below 255 is detected as real alpha evidence' ($alphaTexture.HasAlphaEvidence -and $lowTexture.HasAlphaEvidence)
+        function TexturedNativePart([int]$Alpha,[DqixModelTexture]$Texture){
+            $p=[DqixModelPart]::new();$p.MaterialIndex=6;$p.MaterialName='textured-native';$p.TexturePath='synthetic.png';$p.NativeAlpha=$Alpha
+            foreach($q in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0),[Windows.Media.Media3D.Point3D]::new(1,-1,0),[Windows.Media.Media3D.Point3D]::new(0,1,0))){$p.Positions.Add($q)}
+            foreach($i in @(0,1,2)){$p.Indices.Add($i)}
+            foreach($uv in @(@(0.1,0.1),@(0.9,0.1),@(0.5,0.9))){$p.UV.Add([Windows.Point]::new($uv[0],$uv[1]))}
+            $m=[DqixModelMesh]::new();$m.Parts.Add($p)
+            $f=[DqixModelFrame]::new(64,64,28,32,42)
+            $fn=[Func[DqixModelPart,DqixModelTexture]]{param($x) return $Texture}
+            [void][DqixModelRasterizer]::Render($f,$rasterCamera,$m.Parts,$fn,[DqixModelRasterOptions]::new(),[Threading.CancellationToken]::None)
+            $c=((32*64)+32)*4
+            return @([int]$f.Pixels[$c+2],[int]$f.Pixels[$c+1],[int]$f.Pixels[$c])
+        }
+        $texturedHalf=TexturedNativePart 16 $alphaTexture
+        $texturedZero=TexturedNativePart 0 $alphaTexture
+        Assert 'Textured NativeAlpha 16 blends over the background when the texture has alpha texels below 255' ($texturedHalf[2] -lt 200 -and $texturedHalf[2] -gt 100 -and $texturedHalf[0] -gt 0)
+        Assert 'Textured NativeAlpha 0 keeps the part visible and opaque instead of blank' ($texturedZero[0] -eq 0 -and $texturedZero[1] -eq 0 -and $texturedZero[2] -eq 255)
+        $lowFallback=TexturedNativePart 1 $lowTexture
+        Assert 'A model that would render fully transparent falls back to opaque instead of blank' (-not ($lowFallback[0] -eq 28 -and $lowFallback[1] -eq 32 -and $lowFallback[2] -eq 42) -and $lowFallback[2] -lt 100)
+    } finally {
+        Remove-Item -LiteralPath $alphaPng,$lowAlphaPng -Force -ErrorAction SilentlyContinue
+    }
     $alphaNear=[DqixModelPart]::new();$alphaNear.MaterialIndex=3;$alphaNear.MaterialName='alpha-near';$alphaNear.HasFlatColor=$true;$alphaNear.FlatR=0;$alphaNear.FlatG=0;$alphaNear.FlatB=255;$alphaNear.HasAlpha=$true;$alphaNear.ApplyMaterial=$true;$alphaNear.NativeAlpha=16
     foreach($p in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0.5),[Windows.Media.Media3D.Point3D]::new(1,-1,0.5),[Windows.Media.Media3D.Point3D]::new(0,1,0.5))){$alphaNear.Positions.Add($p)}
     foreach($i in @(0,1,2)){$alphaNear.Indices.Add($i)}
