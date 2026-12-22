@@ -38,13 +38,13 @@ $flags=[Reflection.BindingFlags]'Instance,NonPublic'
 try{
     # --- Versioned recipe keys (section 3) ---
     $sha=('a'*64)
-    $keyA=[DqixModelThumbnailRecipe]::Key('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-3',44,44)
-    $keyB=[DqixModelThumbnailRecipe]::Key('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-3',44,44)
-    $keyC=[DqixModelThumbnailRecipe]::Key('ctx',$sha,$sha,'inv-changed',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-3',44,44)
+    $keyA=[DqixModelThumbnailRecipe]::Key('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-4',44,44)
+    $keyB=[DqixModelThumbnailRecipe]::Key('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-4',44,44)
+    $keyC=[DqixModelThumbnailRecipe]::Key('ctx',$sha,$sha,'inv-changed',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-4',44,44)
     Assert 'Thumbnail keys are deterministic 64-hex' ($keyA -eq $keyB -and $keyA.Length -eq 64 -and $keyA -match '^[0-9a-f]{64}$')
     Assert 'Thumbnail keys change with dependency fingerprints' ($keyA -ne $keyC)
     Assert 'Grid and list sizes stay separate rows/tiles (44 vs tile area)' ([DqixModelThumbnailRecipe]::ListWidth -eq 44 -and [DqixThumbnailList]::RowHeight -eq 52)
-    $print=[DqixModelThumbnailRecipe]::Fingerprint('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-3',44,44)
+    $print=[DqixModelThumbnailRecipe]::Fingerprint('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-4',44,44)
     Assert 'Fingerprint carries recipe versions and dimensions' ($print.Contains('dqix-model-thumb-1') -and $print.Contains('44x44'))
     # --- Thumbnail-path speed guards: file-hash memo and UV-only atlas pass ---
     $token=[Threading.CancellationToken]::None
@@ -333,8 +333,8 @@ public static class ThumbProbe {
         $out=$render.Invoke($browser,[object[]]@($broken,44,44,$gen,[Threading.CancellationToken]::None))
         Assert 'Broken sources render nothing displayable' ($out -eq $null)
         $thumbCache=$type.GetField('thumbCache',$flags).GetValue($browser)
-        $brokenPrint=[DqixModelThumbnailRecipe]::Fingerprint('broken',$broken.SourceSHA256,$broken.NativeSHA256,'',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-3',44,44)
-        $brokenKey=[DqixModelThumbnailRecipe]::Key('broken',$broken.SourceSHA256,$broken.NativeSHA256,'',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-3',44,44)
+        $brokenPrint=[DqixModelThumbnailRecipe]::Fingerprint('broken',$broken.SourceSHA256,$broken.NativeSHA256,'',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-4',44,44)
+        $brokenKey=[DqixModelThumbnailRecipe]::Key('broken',$broken.SourceSHA256,$broken.NativeSHA256,'',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-4',44,44)
         Assert 'Broken sources leave a retry-on-change sentinel' ($thumbCache -ne $null -and $thumbCache.IsFailed($brokenKey,$brokenPrint))
         $staleCancelled=$false
         try{$null=$render.Invoke($browser,[object[]]@($broken,44,44,($gen+9999),[Threading.CancellationToken]::None))}catch{

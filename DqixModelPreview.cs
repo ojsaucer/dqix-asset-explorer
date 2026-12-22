@@ -2733,9 +2733,18 @@ public sealed class DqixModelBrowser : Forms.UserControl
     // back faces and double-sided parts render both faces. Explicit so tests can check the rule.
     public static DqixModelRasterOptions ThumbnailRasterOptions()
     {
+        return ThumbnailRasterOptions(256, 256);
+    }
+
+    // The 44x44 list image point-samples a small raster; thin or large models can fall between
+    // samples and come out blank. Render that small image at 4x and box-downsample it instead.
+    // Larger grid tiles keep their existing 1x cost.
+    public static DqixModelRasterOptions ThumbnailRasterOptions(int maxWidth, int maxHeight)
+    {
         return new DqixModelRasterOptions
         {
-            Sampling = DqixModelSampling.Nearest, TwoSided = false, HonorDoubleSided = true, Supersample = 1,
+            Sampling = DqixModelSampling.Nearest, TwoSided = false, HonorDoubleSided = true,
+            Supersample = maxWidth <= 64 && maxHeight <= 64 ? 4 : 1,
             BackgroundR = DqixModelThumbnailRecipe.NeutralR,
             BackgroundG = DqixModelThumbnailRecipe.NeutralG,
             BackgroundB = DqixModelThumbnailRecipe.NeutralB
@@ -2770,11 +2779,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             fingerprint = DqixModelThumbnailRecipe.Fingerprint(context.Id, context.SourceSHA256, context.NativeSHA256, inventory,
 
-                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-3", maxWidth, maxHeight);
+                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-4", maxWidth, maxHeight);
 
             key = DqixModelThumbnailRecipe.Key(context.Id, context.SourceSHA256, context.NativeSHA256, inventory,
 
-                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-3", maxWidth, maxHeight);
+                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-4", maxWidth, maxHeight);
 
         }
 
@@ -2884,7 +2893,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                     DqixModelThumbnailRecipe.CanonicalYaw, DqixModelThumbnailRecipe.CanonicalPitch, maxWidth, maxHeight);
 
-                DqixModelRasterOptions rasterOptions = ThumbnailRasterOptions();
+                DqixModelRasterOptions rasterOptions = ThumbnailRasterOptions(maxWidth, maxHeight);
 
                 Dictionary<int, DqixModelTexture> textures = new Dictionary<int, DqixModelTexture>();
                 Dictionary<string, DqixModelTexture> texturesByPath = new Dictionary<string, DqixModelTexture>(StringComparer.OrdinalIgnoreCase);

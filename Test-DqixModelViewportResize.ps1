@@ -536,6 +536,26 @@ try {
     Write-Host ("Thumbnail framing measurement 102x102: old box {0} px wide, new box x {1}..{2} y {3}..{4} margins L{5} R{6} T{7} B{8}; list 44x44 margins L{9} R{10} T{11} B{12}; wide 102x82 margins L{13} R{14} T{15} B{16}" -f $oldW,$newBox.MinX,$newBox.MaxX,$newBox.MinY,$newBox.MaxY,$left,$right,$top,$bottom,$listBox.MinX,(43-$listBox.MaxX),$listBox.MinY,(43-$listBox.MaxY),$wideBox.MinX,(101-$wideBox.MaxX),$wideBox.MinY,(81-$wideBox.MaxY))
     Assert 'Thumbnail framing fills the 102x102 tile from the projected outline with about 5% margin' ($newBox.Count -gt 100 -and $newW -gt ($oldW+3) -and $left -ge 3 -and $right -ge 3 -and $top -ge 3 -and $bottom -ge 3 -and (($verticalTight -and [Math]::Abs($top-5) -le $tightTolerance -and [Math]::Abs($bottom-5) -le $tightTolerance) -or ((-not $verticalTight) -and [Math]::Abs($left-5) -le $tightTolerance -and [Math]::Abs($right-5) -le $tightTolerance)))
     Assert 'Thumbnail framing keeps the 5% margin on the 44x44 list image and 102x82 tile area' ($listBox.Count -gt 20 -and $listBox.MinX -ge 1 -and (43-$listBox.MaxX) -ge 1 -and $listBox.MinY -ge 1 -and (43-$listBox.MaxY) -ge 1 -and ([Math]::Min($listBox.MinX,(43-$listBox.MaxX)) -le 3) -and $wideBox.Count -gt 100 -and $wideBox.MinX -ge 3 -and (101-$wideBox.MaxX) -ge 3 -and $wideBox.MinY -ge 2 -and (81-$wideBox.MaxY) -ge 2)
+    # Jay 2026-12-22 audit defect 3: the 44x44 list image supersamples thin or large models
+    # instead of point-sampling past them and leaving a blank thumbnail.
+    $thinPart=[DqixModelPart]::new();$thinPart.MaterialIndex=0;$thinPart.MaterialName='thin';$thinPart.HasFlatColor=$true;$thinPart.FlatR=220;$thinPart.FlatG=140;$thinPart.FlatB=60;$thinPart.DoubleSided=$true
+    foreach($p in @(@(-6,-500,0),@(6,-500,0),@(6,500,0),@(-6,500,0))){$thinPart.Positions.Add([Windows.Media.Media3D.Point3D]::new($p[0],$p[1],$p[2]))}
+    foreach($i in @(0,1,2,0,2,3)){$thinPart.Indices.Add($i)}
+    $thinMesh=[DqixModelMesh]::new();$thinMesh.ModelName='synthetic-thin';$thinMesh.Parts.Add($thinPart);$thinMesh.Bounds=[Windows.Media.Media3D.Rect3D]::new(-6,-500,0,12,1000,0)
+    $thinCam=[DqixModelThumbnailFraming]::Frame($thinMesh,[DqixModelThumbnailRecipe]::CanonicalYaw,[DqixModelThumbnailRecipe]::CanonicalPitch,44,44)
+    $listOptions=[DqixModelBrowser]::ThumbnailRasterOptions(44,44)
+    $gridOptions=[DqixModelBrowser]::ThumbnailRasterOptions(102,102)
+    function Count-ThinPixels($Options){
+        $frame=[DqixModelFrame]::new(44,44,$Options.BackgroundR,$Options.BackgroundG,$Options.BackgroundB)
+        [void][DqixModelRasterizer]::Render($frame,$thinCam,$thinMesh.Parts,$noTexture,$Options,[Threading.CancellationToken]::None)
+        $count=0
+        for($i=0;$i -lt $frame.Pixels.Length;$i+=4){if($frame.Pixels[$i] -ne $Options.BackgroundB -or $frame.Pixels[$i+1] -ne $Options.BackgroundG -or $frame.Pixels[$i+2] -ne $Options.BackgroundR){$count++}}
+        return $count
+    }
+    $pointOptions=[DqixModelBrowser]::ThumbnailRasterOptions(44,44);$pointOptions.Supersample=1
+    $pointPixels=Count-ThinPixels $pointOptions
+    $superPixels=Count-ThinPixels $listOptions
+    Assert 'List thumbnail raster options supersample the 44x44 image and leave grid tiles at 1x' ($listOptions.Supersample -eq 4 -and $gridOptions.Supersample -eq 1 -and $pointPixels -eq 0 -and $superPixels -gt 0)
 
     # Animation controls: no-clip models say so plainly; clips list, play, pause, stop, scrub and reset to bind pose.
     InvokePrivate $browser 'PrepareAnimation' @()|Out-Null; Pump
