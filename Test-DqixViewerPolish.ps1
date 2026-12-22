@@ -108,6 +108,30 @@ try {
         $nestedBytes = [IO.File]::ReadAllBytes((Join-Path $packageDir 'pack.narc'))
         $opened = $viewer.PackageView.MemberOpenHandler.Invoke(0, 'nested.narc', $nestedBytes)
         Assert 'A nested container member opens in the package panel from the handler' ($opened -match 'NARC container' -and $viewer.PackageView.MemberCount -eq 4 -and $viewer.PackageView.SelectedContainer.Kind -eq 'NARC')
+
+        # Ctrl+F targets the search box the section on screen shows, not a hidden shared box.
+        $viewer.ShowInTaskbar = $false
+        $viewer.StartPosition = [Windows.Forms.FormStartPosition]::Manual
+        $viewer.Location = New-Object Drawing.Point(-32000, -32000)
+        $viewer.Show()
+        [Windows.Forms.Application]::DoEvents()
+        try {
+            $viewer.NavigateTo('Text'); [Windows.Forms.Application]::DoEvents()
+            Assert 'Ctrl+F on the Text section finds its own search box' ($viewer.FocusSearchForActiveSection() -and $viewer.TextBrowser.Controls.Find('TextSearch', $true)[0].Focused)
+            # PowerShell cannot pass a by-ref Message through reflection, so a tiny helper presses the key.
+            if ($null -eq ('Q3KeyProbe' -as [type])) {
+                Add-Type -TypeDefinition 'public static class Q3KeyProbe { public static bool Press(System.Windows.Forms.Form form, System.Windows.Forms.Keys key) { System.Windows.Forms.Message m = new System.Windows.Forms.Message(); System.Reflection.MethodInfo method = typeof(System.Windows.Forms.Form).GetMethod("ProcessCmdKey", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic); return (bool)method.Invoke(form, new object[] { m, key }); } }' -ReferencedAssemblies System.Windows.Forms
+            }
+            $viewer.NavigateTo('Textures'); [Windows.Forms.Application]::DoEvents()
+            $handled = [Q3KeyProbe]::Press($viewer, ([Windows.Forms.Keys]::Control -bor [Windows.Forms.Keys]::F))
+            $viewer.NavigateTo('Text'); [Windows.Forms.Application]::DoEvents()
+            $null = [Q3KeyProbe]::Press($viewer, ([Windows.Forms.Keys]::Control -bor [Windows.Forms.Keys]::F))
+            Assert 'The Ctrl+F key message reaches the Text search box' ($handled -eq $true -and $viewer.TextBrowser.Controls.Find('TextSearch', $true)[0].Focused)
+            $viewer.NavigateTo('Audio'); [Windows.Forms.Application]::DoEvents()
+            Assert 'Ctrl+F reports no search box on a section without one' (-not $viewer.FocusSearchForActiveSection())
+            $viewer.NavigateTo('Textures'); [Windows.Forms.Application]::DoEvents()
+            Assert 'Ctrl+F on Textures focuses the shared search box' ($viewer.FocusSearchForActiveSection() -and $viewer.Controls.Find('Search', $true)[0].Focused)
+        } finally { $viewer.Close() }
     } finally { $viewer.Dispose() }
 
     # 3. Text: the record detail pane, search/filter composition, readable detail and control report.
@@ -151,8 +175,67 @@ try {
             $sort.SelectedIndex = 0
             $textPanel.SearchText = ''
             Assert 'Clearing search restores the selected table' ($textPanel.SelectedTableName -eq 'str_fixture.bin' -and $textPanel.ShownCount -eq 1)
+
+            # Loose table export still writes UTF-8, JSON and CSV.
+            $looseOut = Join-Path $run 'text-loose-export'
+            $looseResult = $textPanel.ExportTableTo($looseOut)
+            Assert 'A loose text table export writes its three files' ($looseResult -match 'UTF-8 text, JSON and CSV' -and (Test-Path -LiteralPath (Join-Path $looseOut 'str_fixture.txt')) -and (Test-Path -LiteralPath (Join-Path $looseOut 'str_fixture.json')) -and (Test-Path -LiteralPath (Join-Path $looseOut 'str_fixture.csv')))
+            Assert 'A loose text table export keeps the readable string' ((Get-Content -LiteralPath (Join-Path $looseOut 'str_fixture.json') -Raw) -match 'Hello')
+
+            # A packaged table has no file path of its own; the export uses the parsed table. The
+            # package is a real NARC so the real archive reader serves the worker thread.
+            $memberBody = [Text.Encoding]::ASCII.GetBytes("Pack`0Text`0")
+            $memberTable = New-Object byte[] (0x20 + $memberBody.Length)
+            Put-U32 $memberTable 0 1; Put-U32 $memberTable 4 0x20; Put-U32 $memberTable 8 $memberBody.Length; Put-U32 $memberTable 12 2
+            Put-U16 $memberTable 0x10 1; $memberTable[0x12] = 1; $memberTable[0x13] = 0; Put-U32 $memberTable 0x14 0
+            $memberBody.CopyTo($memberTable, 0x20)
+            $name = 'str_member.bin'
+            $nameTable = [Collections.Generic.List[byte]]::new()
+            $nameTable.Add([byte]$name.Length); foreach ($c in $name.ToCharArray()) { $nameTable.Add([byte][char]$c) }
+            $nameTable.Add(0); while (($nameTable.Count % 4) -ne 0) { $nameTable.Add(0) }
+            $btaf = 12 + 8; $btnf = 16 + $nameTable.Count
+            $narc = New-Object byte[] (16 + $btaf + $btnf + 8 + $memberTable.Length)
+            [Text.Encoding]::ASCII.GetBytes('NARC').CopyTo($narc, 0); Put-U16 $narc 4 0xFFFE; Put-U16 $narc 6 0x100; Put-U32 $narc 8 $narc.Length; Put-U16 $narc 0x0C 16; Put-U16 $narc 0x0E 3
+            [Text.Encoding]::ASCII.GetBytes('BTAF').CopyTo($narc, 16); Put-U32 $narc 20 $btaf; Put-U16 $narc 24 1; Put-U32 $narc 28 0; Put-U32 $narc 32 $memberTable.Length
+            $nameBlock = 16 + $btaf
+            [Text.Encoding]::ASCII.GetBytes('BTNF').CopyTo($narc, $nameBlock); Put-U32 $narc ($nameBlock + 4) $btnf; Put-U32 $narc ($nameBlock + 8) 8; Put-U16 $narc ($nameBlock + 14) 1
+            [Array]::Copy($nameTable.ToArray(), 0, $narc, $nameBlock + 16, $nameTable.Count)
+            $streamAt = $nameBlock + $btnf
+            [Text.Encoding]::ASCII.GetBytes('GMIF').CopyTo($narc, $streamAt); Put-U32 $narc ($streamAt + 4) (8 + $memberTable.Length)
+            $memberTable.CopyTo($narc, $streamAt + 8)
+            $memberPackage = Join-Path $textDir 'memberpack.narc'
+            [IO.File]::WriteAllBytes($memberPackage, $narc)
+            Assert 'The member package lists the text member' ((@([DqixArchiveMemberActions]::Members($memberPackage) | ForEach-Object { $_.Path }) -contains 'str_member.bin'))
+            $member = [DqixCatalogMember]::new()
+            $member.PackageRelative = 'memberpack.narc'; $member.PackageFullPath = $memberPackage; $member.MemberPath = 'str_member.bin'; $member.Family = 'text'
+            $members = New-Object 'System.Collections.Generic.List[DqixCatalogMember]'
+            $members.Add($member)
+            $readerType = [Func[string, System.Collections.Generic.List[DqixArchiveMemberView]]]
+            $reader = [Delegate]::CreateDelegate($readerType, [DqixArchiveMemberActions].GetMethod('Members'))
+            $textPanel.LoadTextMembers($members, $reader)
+            $memberWatch = [Diagnostics.Stopwatch]::StartNew()
+            while ($textPanel.MemberTableCount -eq 0 -and $memberWatch.ElapsedMilliseconds -lt 5000) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 20 }
+            Assert 'A packaged text member is parsed and listed' ($textPanel.MemberTableCount -eq 1)
+            $textPanel.SelectTable($textPanel.MemberTableName(0))
+            Assert 'The packaged table shows its own string' ($textPanel.SelectedTableName -match 'str_member\.bin' -and $textPanel.ShownCount -ge 1)
+            $packOut = Join-Path $run 'text-packaged-export'
+            $packResult = $textPanel.ExportTableTo($packOut)
+            Assert 'A packaged text table export writes UTF-8, JSON and CSV' ($packResult -match 'UTF-8 text, JSON and CSV' -and (Test-Path -LiteralPath (Join-Path $packOut 'str_member.txt')) -and (Test-Path -LiteralPath (Join-Path $packOut 'str_member.json')) -and (Test-Path -LiteralPath (Join-Path $packOut 'str_member.csv')))
+            Assert 'The packaged export carries the member text, not an error' ((Get-Content -LiteralPath (Join-Path $packOut 'str_member.txt') -Raw) -match 'Pack' -and (Get-Content -LiteralPath (Join-Path $packOut 'str_member.json') -Raw) -match 'Text')
         } finally { $form.Dispose() }
     } finally { $textPanel.Dispose() }
+
+    # 3b. Text empty states name what was looked for and where.
+    $emptyTextDir = Join-Path $run 'text-empty'
+    [void][IO.Directory]::CreateDirectory($emptyTextDir)
+    $emptyPanel = [DqixTextBrowser]::new()
+    try {
+        $emptyPanel.LoadFromDirectory($emptyTextDir)
+        Assert 'An empty Text scan says no tables were found and names the folder' ($emptyPanel.StatusText -match 'no str_\*\.bin or \*\.mes text tables were found' -and $emptyPanel.StatusText -match 'text-empty')
+        [IO.File]::WriteAllText((Join-Path $emptyTextDir 'str_bad.bin'), 'not a table')
+        $emptyPanel.LoadFromDirectory($emptyTextDir)
+        Assert 'A scan with only refused candidates says they were refused' ($emptyPanel.StatusText -match 'no readable text table' -and $emptyPanel.StatusText -match '1 candidate file\(s\) were refused')
+    } finally { $emptyPanel.Dispose() }
 
     Write-Output ('PASS: ' + $checks.Count + ' viewer polish checks passed, 0 failed.')
     exit 0
