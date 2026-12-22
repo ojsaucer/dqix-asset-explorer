@@ -54,7 +54,8 @@ public static class DqixPlayerPreviewRenderAdapter
             Sampling = DqixModelSampling.Nearest,
             Supersample = 1,
             TwoSided = false,
-            HonorDoubleSided = true
+            HonorDoubleSided = true,
+            FallbackTwoSidedWhenBlank = true
         };
         DqixModelRasterizer.Render(frame, camera, parts, delegate(DqixModelPart part)
         {
