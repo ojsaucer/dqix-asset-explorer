@@ -482,7 +482,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
-    readonly DqixModelRasterOptions raster = new DqixModelRasterOptions();
+    readonly DqixModelRasterOptions raster = new DqixModelRasterOptions { TwoSided = false, HonorDoubleSided = true };
 
     readonly Dictionary<string, DqixModelTexture> textureByPath = new Dictionary<string, DqixModelTexture>(StringComparer.OrdinalIgnoreCase);
 
@@ -1342,7 +1342,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         advancedAnimationToggle.Text = "Advanced"; advancedAnimationToggle.Name = "AdvancedAnimation"; advancedAnimationToggle.AutoSize = true; advancedAnimationToggle.AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink; animationTools.Controls.Add(advancedAnimationToggle);
 
         animationScrub.Minimum = 0; animationScrub.Maximum = 0; animationScrub.TickFrequency = 1; animationScrub.SmallChange = 1; animationScrub.LargeChange = 1;
-        animationScrub.Width = 80; animationScrub.Height = 24; animationScrub.Name = "AnimationScrub"; animationScrub.AccessibleName = "Scrub animation frame"; animationScrub.Margin = new Forms.Padding(3, 2, 3, 2); animationTools.Controls.Add(animationScrub);
+        animationScrub.AutoSize = false; animationScrub.Width = 80; animationScrub.Height = 24; animationScrub.Name = "AnimationScrub"; animationScrub.AccessibleName = "Scrub animation frame"; animationScrub.Margin = new Forms.Padding(3, 2, 3, 2); animationTools.Controls.Add(animationScrub);
 
         animationStrip.Controls.Add(animationTools);
 
@@ -1537,7 +1537,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         boundsToggle.Checked = false;
         AddViewToggle(tools, boundsToggle, "Bounds", "ModelBounds", delegate { ShowBounds = boundsToggle.Checked; });
         lightAngleLabel.Text = "Light 0 deg"; lightAngleLabel.Name = "ModelLightAngleLabel"; lightAngleLabel.AutoSize = true; lightAngleLabel.Margin = new Forms.Padding(6, 8, 2, 3);
-        lightAngle.Minimum = 0; lightAngle.Maximum = 360; lightAngle.TickFrequency = 45; lightAngle.Value = 0; lightAngle.Width = 100; lightAngle.Name = "ModelLightAngle"; lightAngle.AccessibleName = "Light angle";
+        lightAngle.Minimum = 0; lightAngle.Maximum = 360; lightAngle.TickFrequency = 45; lightAngle.Value = 0; lightAngle.AutoSize = false; lightAngle.Width = 100; lightAngle.Height = 24; lightAngle.Name = "ModelLightAngle"; lightAngle.AccessibleName = "Light angle";
         lightAngle.ValueChanged += delegate { if (changing || settingLightAngle) return; LightAngle = lightAngle.Value; };
         tools.Controls.Add(lightAngleLabel); tools.Controls.Add(lightAngle);
 
@@ -1569,7 +1569,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         // The status line gets its own row. A flow break put it after the buttons, where a narrow
         // window painted it over them instead of under them.
-        status.AutoSize = true; status.AutoEllipsis = true; status.Name = "ModelStatus"; status.MaximumSize = new System.Drawing.Size(600, 0);
+        status.AutoSize = false; status.AutoEllipsis = true; status.Name = "ModelStatus"; status.Height = 22; status.Dock = Forms.DockStyle.Fill; status.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
         status.Margin = new Forms.Padding(6, 4, 6, 4); SetStatus("Indexing is on demand. Derived 3D previews are never native picks or replacement/export assets.");
 
         layout.Controls.Add(tools, 0, 2); layout.Controls.Add(status, 0, 3);
@@ -1602,36 +1602,51 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         var controls = new Forms.Panel { Dock = Forms.DockStyle.Fill, Name = "ModelControls", AutoScroll = true };
         controls.Controls.Add(layout);
-        controls.SizeChanged += delegate
-        {
-            int width = Math.Max(220, controls.ClientSize.Width - 24);
-            if (status.MaximumSize.Width != width) status.MaximumSize = new System.Drawing.Size(width, 0);
-        };
         var stageSplit = new Forms.SplitContainer { Dock = Forms.DockStyle.Fill, Orientation = Forms.Orientation.Horizontal, Name = "ModelStageSplit", SplitterWidth = 6, Panel1MinSize = 120, Panel2MinSize = 120 };
         stageSplit.Panel1.AutoScroll = false;
         stageSplit.Panel2.AutoScroll = false;
         stageSplit.Panel1.Controls.Add(stage);
         stageSplit.Panel2.Controls.Add(controls);
         bool stageSplitSized = false;
-        stageSplit.SizeChanged += delegate
+        int stageSplitLastSet = -1;
+        Action fitStageSplit = delegate
         {
             if (stageSplit.Height <= 0) return;
             int minimum = stageSplit.Panel1MinSize + stageSplit.SplitterWidth + stageSplit.Panel2MinSize;
             if (stageSplit.Height <= minimum) return;
             int maximum = stageSplit.Height - stageSplit.Panel2MinSize - stageSplit.SplitterWidth;
+            // Keep the controls free of a vertical scrollbar at the default window size: the stage
+            // gives up height (down to Panel1MinSize) before the controls start to scroll.
+            int controlsNeeded = Math.Max(1, layout.Height);
+            int fitMaximum = Math.Max(stageSplit.Panel1MinSize, stageSplit.Height - stageSplit.SplitterWidth - controlsNeeded);
+            int preferred = Math.Max(stageSplit.Panel1MinSize, Math.Min(maximum, (int)(stageSplit.Height * 0.41)));
             try
             {
+                int distance = stageSplit.SplitterDistance;
                 if (!stageSplitSized)
                 {
-                    stageSplit.SplitterDistance = Math.Max(stageSplit.Panel1MinSize, Math.Min(maximum, (int)(stageSplit.Height * 0.41)));
                     stageSplitSized = true;
+                    distance = preferred;
                 }
-                else if (stageSplit.SplitterDistance < stageSplit.Panel1MinSize) stageSplit.SplitterDistance = stageSplit.Panel1MinSize;
-                else if (stageSplit.SplitterDistance > maximum) stageSplit.SplitterDistance = maximum;
+                else if (stageSplitLastSet >= 0 && distance != stageSplitLastSet)
+                {
+                    // The user moved the splitter; keep that choice when it still fits.
+                    distance = Math.Max(stageSplit.Panel1MinSize, Math.Min(maximum, distance));
+                }
+                else
+                {
+                    distance = preferred;
+                }
+                if (distance > fitMaximum) distance = fitMaximum;
+                if (stageSplit.SplitterDistance != distance) stageSplit.SplitterDistance = distance;
+                stageSplitLastSet = stageSplit.SplitterDistance;
             }
             catch (InvalidOperationException) { }
             catch (ArgumentOutOfRangeException) { }
         };
+        stageSplit.SizeChanged += delegate { fitStageSplit(); };
+        layout.SizeChanged += delegate { fitStageSplit(); };
+        controls.SizeChanged += delegate { fitStageSplit(); };
         var split = new Forms.SplitContainer { Width = 900, Dock = Forms.DockStyle.Fill, SplitterDistance = 260 };
         split.Panel1.Controls.Add(choices); split.Panel1.Controls.Add(modelGrid); split.Panel2.Controls.Add(stageSplit); Controls.Add(split);
 
