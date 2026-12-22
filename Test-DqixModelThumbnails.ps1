@@ -38,13 +38,13 @@ $flags=[Reflection.BindingFlags]'Instance,NonPublic'
 try{
     # --- Versioned recipe keys (section 3) ---
     $sha=('a'*64)
-    $keyA=[DqixModelThumbnailRecipe]::Key('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-2',44,44)
-    $keyB=[DqixModelThumbnailRecipe]::Key('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-2',44,44)
-    $keyC=[DqixModelThumbnailRecipe]::Key('ctx',$sha,$sha,'inv-changed',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-2',44,44)
+    $keyA=[DqixModelThumbnailRecipe]::Key('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-4',44,44)
+    $keyB=[DqixModelThumbnailRecipe]::Key('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-4',44,44)
+    $keyC=[DqixModelThumbnailRecipe]::Key('ctx',$sha,$sha,'inv-changed',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-4',44,44)
     Assert 'Thumbnail keys are deterministic 64-hex' ($keyA -eq $keyB -and $keyA.Length -eq 64 -and $keyA -match '^[0-9a-f]{64}$')
     Assert 'Thumbnail keys change with dependency fingerprints' ($keyA -ne $keyC)
     Assert 'Grid and list sizes stay separate rows/tiles (44 vs tile area)' ([DqixModelThumbnailRecipe]::ListWidth -eq 44 -and [DqixThumbnailList]::RowHeight -eq 52)
-    $print=[DqixModelThumbnailRecipe]::Fingerprint('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-2',44,44)
+    $print=[DqixModelThumbnailRecipe]::Fingerprint('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-4',44,44)
     Assert 'Fingerprint carries recipe versions and dimensions' ($print.Contains('dqix-model-thumb-1') -and $print.Contains('44x44'))
     # --- Thumbnail-path speed guards: file-hash memo and UV-only atlas pass ---
     $token=[Threading.CancellationToken]::None
@@ -82,6 +82,54 @@ try{
         Assert 'Cache-hit atlas skips pixels but rewrites identical UVs and dimensions' ($atlasNone -eq $null -and $atlas -ne $null -and $atlasArgs[5] -eq $atlas.Width -and $atlasArgs[6] -eq $atlas.Height -and $atlas.Width -gt 4 -and $sameUv)
     }finally{$atlasSource.Dispose();if($atlas){$atlas.Dispose()}}
 
+    # --- Native texture addressing fallback when the bounded atlas refuses (audit defect 1) ---
+    $nativeSource=New-Object Drawing.Bitmap(4,4,[Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $nativeFile=Join-Path $run 'native-fallback.png'
+    try{
+        for($y=0;$y -lt 4;$y++){for($x=0;$x -lt 4;$x++){$nativeSource.SetPixel($x,$y,[Drawing.Color]::FromArgb(255,200,40,60))}}
+        $nativeSource.Save($nativeFile,[Drawing.Imaging.ImageFormat]::Png)
+        $widePart=[DqixModelPart]::new();$widePart.MaterialIndex=0;$widePart.MaterialName='wide-native'
+        foreach($p in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0),[Windows.Media.Media3D.Point3D]::new(1,-1,0),[Windows.Media.Media3D.Point3D]::new(0,1,0))){$widePart.Positions.Add($p)}
+        foreach($uv in @(@(0.1,0.1),@(33.1,0.1),@(0.1,1.1))){$widePart.UV.Add((New-Object Windows.Point($uv[0],$uv[1])))}
+        $widePart.Indices.Add(0);$widePart.Indices.Add(1);$widePart.Indices.Add(2)
+        $mode=[DqixModelResources+Addressing]::new()
+        $mode.Parameters=[uint32](([uint32]1 -shl 16) -bor ([uint32]1 -shl 17) -bor ([uint32]1 -shl 18) -bor ([uint32]1 -shl 19))
+        $atlasRefused=$false
+        try{[void][DqixModelResources]::SamplingAtlas($widePart,$nativeSource,$mode,$token)}catch [IO.InvalidDataException]{$atlasRefused=$true}
+        $sampleMethod=@([DqixModelResources].GetMethods([Reflection.BindingFlags]'Static,Public,NonPublic')|Where-Object{$_.Name -eq 'PreviewTextureSampling'})[0]
+        $sampleArgs=[object[]]@($widePart.PSObject.BaseObject,$nativeSource.PSObject.BaseObject,$mode.PSObject.BaseObject,$token,$false,0,0,$false)
+        $sampleResult=$sampleMethod.Invoke($null,$sampleArgs)
+        Assert 'Atlas domain limit falls back to native texture addressing and transformed UVs' ($atlasRefused -and $sampleResult -eq $null -and $sampleArgs[7] -eq $true -and $sampleArgs[5] -eq 4 -and $sampleArgs[6] -eq 4 -and [Math]::Abs($widePart.UV[1].X-33.1) -lt 1e-9 -and $widePart.TextureRepeatS -and $widePart.TextureRepeatT -and $widePart.TextureMirrorS -and $widePart.TextureMirrorT)
+        # A 512px texture with a 2-tile span passes the 32-tile check but exceeds the 1024px atlas cap.
+        $wideImage=New-Object Drawing.Bitmap(512,1,[Drawing.Imaging.PixelFormat]::Format32bppArgb)
+        try{
+            $wideImage.SetPixel(0,0,[Drawing.Color]::FromArgb(255,200,40,60))
+            $dimPart=[DqixModelPart]::new();$dimPart.MaterialIndex=1
+            foreach($p in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0),[Windows.Media.Media3D.Point3D]::new(1,-1,0),[Windows.Media.Media3D.Point3D]::new(0,1,0))){$dimPart.Positions.Add($p)}
+            foreach($uv in @(@(0.1,0.1),@(2.1,0.1),@(0.1,1.1))){$dimPart.UV.Add((New-Object Windows.Point($uv[0],$uv[1])))}
+            $dimPart.Indices.Add(0);$dimPart.Indices.Add(1);$dimPart.Indices.Add(2)
+            $dimMode=[DqixModelResources+Addressing]::new();$dimMode.Parameters=[uint32]([uint32]1 -shl 16)
+            $dimArgs=[object[]]@($dimPart.PSObject.BaseObject,$wideImage.PSObject.BaseObject,$dimMode.PSObject.BaseObject,$token,$false,0,0,$false)
+            $dimResult=$sampleMethod.Invoke($null,$dimArgs)
+            Assert 'Atlas dimension limit falls back to native texture addressing' ($dimResult -eq $null -and $dimArgs[7] -eq $true -and [Math]::Abs($dimPart.UV[1].X-2.1) -lt 1e-9 -and $dimPart.TextureRepeatS -and (-not $dimPart.TextureMirrorS))
+            $badMode=[DqixModelResources+Addressing]::new();$badMode.UnsupportedReason='fixture unsupported transform'
+            $badThrew=$false
+            try{$badArgs=[object[]]@($dimPart.PSObject.BaseObject,$wideImage.PSObject.BaseObject,$badMode.PSObject.BaseObject,$token,$false,0,0,$false);[void]$sampleMethod.Invoke($null,$badArgs)}catch{$badThrew=$_.Exception.ToString().Contains('Unsupported native material transform.')}
+            Assert 'Unsupported native transforms still refuse instead of using the fallback' $badThrew
+        }finally{$wideImage.Dispose()}
+        # The rasterizer samples the native texture through the existing wrap/mirror/clamp flags.
+        $widePart.TexturePath=$nativeFile
+        $nativeTexture=[DqixModelTexture]::FromFile($nativeFile)
+        $nativeTexture.ApplyAddressing($widePart)
+        $rasterCamera=[DqixModelCamera]::new();$rasterCamera.Center=[Windows.Media.Media3D.Point3D]::new(0,0,0);$rasterCamera.Radius=[Math]::Sqrt(5)/2;$rasterCamera.Reset(1.0)
+        $rasterFrame=[DqixModelFrame]::new(64,64,28,32,42)
+        $wideMesh=[DqixModelMesh]::new();$wideMesh.Parts.Add($widePart)
+        $textureLookup=[Func[DqixModelPart,DqixModelTexture]]{param($part) return $nativeTexture}
+        [void][DqixModelRasterizer]::Render($rasterFrame,$rasterCamera,$wideMesh.Parts,$textureLookup,[DqixModelRasterOptions]::new(),$token)
+        $nativePixels=0;$pinkPixels=0
+        for($i=0;$i -lt $rasterFrame.Pixels.Length;$i+=4){$bp=[int]$rasterFrame.Pixels[$i];$gp=[int]$rasterFrame.Pixels[$i+1];$rp=[int]$rasterFrame.Pixels[$i+2];if($rp -ne 28 -or $gp -ne 32 -or $bp -ne 42){$nativePixels++};if($rp -eq 230 -and $gp -eq 65 -and $bp -eq 175){$pinkPixels++}}
+        Assert 'Native-addressed fallback renders real texture pixels, never pink fallback' ($nativePixels -gt 100 -and $pinkPixels -eq 0)
+    }finally{$nativeSource.Dispose()}
     # --- ROM-scoped disk cache with separate failure sentinels ---
     $cache=[DqixModelThumbnailCache]::new((Join-Path $run 'model-cache'))
     Assert 'Cache rejects non-hex keys' ($cache.DiskPath('zzz') -eq $null -and $cache.DiskPath('') -eq $null)
@@ -285,8 +333,8 @@ public static class ThumbProbe {
         $out=$render.Invoke($browser,[object[]]@($broken,44,44,$gen,[Threading.CancellationToken]::None))
         Assert 'Broken sources render nothing displayable' ($out -eq $null)
         $thumbCache=$type.GetField('thumbCache',$flags).GetValue($browser)
-        $brokenPrint=[DqixModelThumbnailRecipe]::Fingerprint('broken',$broken.SourceSHA256,$broken.NativeSHA256,'',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-2',44,44)
-        $brokenKey=[DqixModelThumbnailRecipe]::Key('broken',$broken.SourceSHA256,$broken.NativeSHA256,'',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-2',44,44)
+        $brokenPrint=[DqixModelThumbnailRecipe]::Fingerprint('broken',$broken.SourceSHA256,$broken.NativeSHA256,'',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-4',44,44)
+        $brokenKey=[DqixModelThumbnailRecipe]::Key('broken',$broken.SourceSHA256,$broken.NativeSHA256,'',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-4',44,44)
         Assert 'Broken sources leave a retry-on-change sentinel' ($thumbCache -ne $null -and $thumbCache.IsFailed($brokenKey,$brokenPrint))
         $staleCancelled=$false
         try{$null=$render.Invoke($browser,[object[]]@($broken,44,44,($gen+9999),[Threading.CancellationToken]::None))}catch{

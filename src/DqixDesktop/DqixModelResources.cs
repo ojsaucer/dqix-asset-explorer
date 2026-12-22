@@ -308,7 +308,10 @@ public sealed class DqixModelResult
     // part and is counted by FlatColorMaterials, never here, so existing coverage assertions stay truthful.
     public int TexturedMaterials;
     public int FlatColorMaterials;
-    public int AttachedAnimations;
+        public int AttachedAnimations;
+    // Staged same-container BCA inputs for which the converter emitted no clip (for example a
+    // single-frame BCA apicula cannot represent). The model still loads; no clip is guessed.
+    public int UnavailableAnimations;
     public string AnimationDisposition;
     // Phase 2: cross-container (tentative) members attached, if any. Null/empty when none.
     public List<DqixAnimationMember> CrossContainerAnimations;
@@ -332,7 +335,7 @@ public sealed class DqixModelExportTexture : IDisposable
 
 public sealed class DqixModelResources
 {
-    public const string Version = "dqix-model-cache-10-nested-mon-battle-animations";
+    public const string Version = "dqix-model-cache-12-partial-single-frame-clips";
     public const string ConverterSHA256 = "b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8";
     public const string Limitations = "STATIC/REST DEFAULT with same-container skeletal clips and same-container material (BTA0) UV SRT / pattern (BTP0) frame animation: bind-neutral rest pose, geometric normals, diffuse lighting, two-sided surfaces. " +
         "Attached clips are same-container evidence only (including compressed character/battle-motion archives within one monster .mon package; apicula --all-animations for skeletal; native decode for material/pattern), sampled at source rate with smooth SRT interpolation by default for skeletal (stepped mode optional), not certified game-time assignment. " +
@@ -2072,6 +2075,51 @@ public sealed class DqixModelResources
         int period = mirror ? dimension * 2 : dimension, n = ((value % period) + period) % period;
         return n < dimension ? n : period - 1 - n;
     }
+    // The converter may legitimately emit fewer clips than staged (apicula refuses single-frame
+    // BCA start_frame/end_frame). Emitted clips stay bound through the proved staging chain; a
+    // converter that claims more clips than staged inputs is still refused.
+    internal static int CheckAnimationAttachment(int emitted, int staged)
+    {
+        Check(emitted >= 0 && emitted <= staged,
+            "Unavailable: converter attached more animations (" + emitted + ") than the " + staged + " staged same-container inputs.");
+        return staged - emitted;
+    }
+    const string AtlasDomainLimit = "UV domain exceeds the bounded native-addressing atlas.";
+    const string AtlasDimensionLimit = "Native sampling atlas dimension limit.";
+    // Native texture sampling fallback: when the bounded sampling atlas cannot hold the transformed
+    // UV domain, keep the native texture pixels and transformed native UVs and let the rasterizer apply
+    // the same wrap/mirror/clamp flags that SamplingAtlas already used. Binding proof and the
+    // missing-texture pink rule do not change.
+    internal static Bitmap NativeSampling(DqixModelPart part, Bitmap image, Addressing mode)
+    {
+        Check(part.HasTextureCoordinates, "Native geometry has no texture coordinates; textured sampling is unavailable.");
+        Check(mode != null && String.IsNullOrEmpty(mode.UnsupportedReason), "Unsupported native material transform.");
+        var transformed = part.UV.Select(p => new System.Windows.Point(p.X * mode.UMultiplier + mode.UOffset,
+            p.Y * mode.VMultiplier + mode.VOffset)).ToList();
+        Check(transformed.All(p => !Double.IsNaN(p.X) && !Double.IsInfinity(p.X) && !Double.IsNaN(p.Y) &&
+            !Double.IsInfinity(p.Y) && Math.Abs(p.X) <= 65536 && Math.Abs(p.Y) <= 65536), "Nonfinite/excessive transformed UV.");
+        part.UV = transformed;
+        part.TextureRepeatS = mode.RepeatS; part.TextureRepeatT = mode.RepeatT;
+        part.TextureMirrorS = mode.MirrorS; part.TextureMirrorT = mode.MirrorT;
+        return image;
+    }
+    // Try the bounded atlas first; only the two atlas-capacity limits fall back to native texture
+    // addressing. Other atlas failures (missing UVs, unsupported transform, bad numbers) still refuse.
+    internal static Bitmap PreviewTextureSampling(DqixModelPart part, Bitmap image, Addressing mode, CancellationToken token,
+        bool materialize, out int fullWidth, out int fullHeight, out bool nativeSampling)
+    {
+        nativeSampling = false;
+        part.TextureRepeatS = part.TextureRepeatT = part.TextureMirrorS = part.TextureMirrorT = false;
+        try { return SamplingAtlas(part, image, mode, token, materialize, out fullWidth, out fullHeight); }
+        catch (InvalidDataException error)
+        {
+            if (error.Message != AtlasDomainLimit && error.Message != AtlasDimensionLimit) throw;
+            NativeSampling(part, image, mode);
+            fullWidth = image.Width; fullHeight = image.Height;
+            nativeSampling = true;
+            return null;
+        }
+    }
     public static Bitmap SamplingAtlas(DqixModelPart part, Bitmap image, Addressing mode, CancellationToken token)
     {
         int width, height;
@@ -2092,9 +2140,9 @@ public sealed class DqixModelResources
         var used = part.Indices.Select(i => transformed[i]).ToArray();
         int lowU = (int)Math.Floor(Math.Min(0, used.Min(p => p.X))), highU = (int)Math.Ceiling(Math.Max(1, used.Max(p => p.X)));
         int lowV = (int)Math.Floor(Math.Min(0, used.Min(p => p.Y))), highV = (int)Math.Ceiling(Math.Max(1, used.Max(p => p.Y)));
-        Check(highU - lowU <= 32 && highV - lowV <= 32, "UV domain exceeds the bounded native-addressing atlas.");
+        Check(highU - lowU <= 32 && highV - lowV <= 32, AtlasDomainLimit);
         int w = image.Width, h = image.Height, width = (highU - lowU) * w + 2, height = (highV - lowV) * h + 2;
-        Check(width <= 1024 && height <= 1024, "Native sampling atlas dimension limit.");
+        Check(width <= 1024 && height <= 1024, AtlasDimensionLimit);
         fullWidth = width; fullHeight = height;
         if (!materialize)
         {
@@ -2650,10 +2698,10 @@ public sealed class DqixModelResources
                     }
                     if (extraInputs.Count > 0)
                         foreach (var parsed in meshes)
-                            Check(parsed.Clips.Count == extraInputs.Count,
-                                "Unavailable: converter did not attach the staged same-container animations (" + parsed.Clips.Count + " of " + extraInputs.Count + ").");
+                            CheckAnimationAttachment(parsed.Clips.Count, extraInputs.Count);
                     bool clipMismatch;
                     var mesh = Merge(meshes, nativeNames, out clipMismatch, token);
+                    int unavailableClips = Math.Max(0, extraInputs.Count - mesh.Clips.Count);
                     var details = new StringBuilder().AppendLine(Limitations).AppendLine()
                         .Append("Context: ").AppendLine(context.Id).Append("Source: ").AppendLine(context.Source)
                         .Append("Original: ").AppendLine(context.SourcePath).Append("Original SHA256: ").AppendLine(context.SourceSHA256)
@@ -2686,6 +2734,9 @@ public sealed class DqixModelResources
                                 .Append(clip.Duration.ToString("R", CultureInfo.InvariantCulture)).Append(" s, ").Append(clip.Tracks.Count)
                                 .AppendLine(" joint tracks; sampled at source rate (smooth SRT interpolation by default, stepped optional).");
                         }
+                        if (unavailableClips > 0)
+                            details.Append("Unavailable staged animations: ").Append(unavailableClips)
+                                .AppendLine(" member(s) produced no converter clip (single-frame or zero-length BCA); no clip name, pose, or binding was guessed.");
                     }
                     else if (context.WithheldAnimations > 0)
                     {
@@ -2758,15 +2809,16 @@ public sealed class DqixModelResources
                             try
                             {
                                 int atlasWidth, atlasHeight;
-                                using (var atlas = SamplingAtlas(part, b.Pixels, b.Address, token, !hit, out atlasWidth, out atlasHeight))
+                                bool nativeSampling;
+                                using (var atlas = PreviewTextureSampling(part, b.Pixels, b.Address, token, !hit, out atlasWidth, out atlasHeight, out nativeSampling))
                                 {
                                     pixels += (long)atlasWidth * atlasHeight; Check(pixels <= 4194304, "Per-model sampling memory limit.");
                                     // Model ordinal is part of the name so two models that both declare material 0 cannot collide.
                                     string texture = Path.Combine(root, "material-" + part.ModelIndex + "-" + part.MaterialIndex + ".png");
-                                    if (!hit) atlas.Save(texture, ImageFormat.Png);
+                                    if (!hit) { if (nativeSampling) b.Pixels.Save(texture, ImageFormat.Png); else atlas.Save(texture, ImageFormat.Png); }
                                     part.TextureSHA256 = Hash(texture, token); part.TexturePath = texture; part.BaseTexturePath = texture; part.BaseTextureSHA256 = part.TextureSHA256; part.AssetId = b.AssetId; part.HasAlpha = b.Alpha; part.NativeAlpha = b.NativeAlpha; part.DoubleSided = b.DoubleSided;
                                     part.Disposition = (String.IsNullOrEmpty(b.TextureOrigin) ? "Verified native " : "Source-bound native ") +
-                                        b.Address.S + " S / " + b.Address.T + " T"; textured++;
+                                        b.Address.S + " S / " + b.Address.T + " T" + (nativeSampling ? "; native texture addressing" : ""); textured++;
                                     details.Append("Model ").Append(part.ModelIndex).Append(" material ").Append(part.MaterialIndex).Append(" ").Append(part.MaterialName).Append(": ").AppendLine(part.Disposition)
                                         .Append("  Native parameter @").Append(b.Address.Offset + 20).Append(" = 0x").Append(b.Address.Parameters.ToString("X8"))
                                         .Append("; texture bytes ").Append(b.TextureName).Append("; palette bytes ").AppendLine(b.PaletteName)
@@ -2896,6 +2948,7 @@ public sealed class DqixModelResources
                         ? (String.IsNullOrEmpty(context.AnimationBinding) ? "same-container-source-bound: " : "same-mon-package-source-bound: ") + allAnimations.Count + " skeletal, " + context.MaterialAnimations.Count + " material, " + context.ColourAnimations.Count + " colour, " + context.PatternAnimations.Count + " pattern"
                         : context.WithheldAnimations > 0 ? "withheld: container holds " + context.WithheldModels + " models" : "none";
                     if (clipMismatch) animationDisposition += "; animation merge mismatch";
+                    if (unavailableClips > 0) animationDisposition += "; " + unavailableClips + " staged clip(s) unavailable (converter emitted no clip)";
                     Directory.SetLastWriteTimeUtc(destination, DateTime.UtcNow);
                     token.ThrowIfCancellationRequested();
                     // TexturedMaterials counts texture-bound parts only; FlatColorMaterials counts textureless parts
@@ -2906,7 +2959,7 @@ public sealed class DqixModelResources
                         : textured + flatCount == mesh.Parts.Count ? "Verified textured and native flat material colour (no texture) static approximation"
                         : "Geometry with explicit untextured materials";
                     return new DqixModelResult { Mesh = mesh, ContextId = context.Id, CacheKey = key, CacheDirectory = destination, CacheHit = hit,
-                        AttachedAnimations = extraInputs.Count, AnimationDisposition = animationDisposition,
+                        AttachedAnimations = extraInputs.Count, UnavailableAnimations = unavailableClips, AnimationDisposition = animationDisposition,
                         CrossContainerAnimations = crossContainer.Count > 0 ? crossContainer : null,
                         TexturedMaterials = textured, FlatColorMaterials = flatCount, Provenance = details.ToString(), Disposition = disposition };
                 }

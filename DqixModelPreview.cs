@@ -2733,9 +2733,19 @@ public sealed class DqixModelBrowser : Forms.UserControl
     // back faces and double-sided parts render both faces. Explicit so tests can check the rule.
     public static DqixModelRasterOptions ThumbnailRasterOptions()
     {
+        return ThumbnailRasterOptions(256, 256);
+    }
+
+    // The 44x44 list image point-samples a small raster; thin or large models can fall between
+    // samples and come out blank. Render that small image at 6x (264x264, about the same
+    // resolution as the 256x192 full preview) and box-downsample it instead. Larger grid tiles
+    // keep their existing 1x cost.
+    public static DqixModelRasterOptions ThumbnailRasterOptions(int maxWidth, int maxHeight)
+    {
         return new DqixModelRasterOptions
         {
-            Sampling = DqixModelSampling.Nearest, TwoSided = false, HonorDoubleSided = true, Supersample = 1,
+            Sampling = DqixModelSampling.Nearest, TwoSided = false, HonorDoubleSided = true,
+            Supersample = maxWidth <= 64 && maxHeight <= 64 ? 6 : 1,
             BackgroundR = DqixModelThumbnailRecipe.NeutralR,
             BackgroundG = DqixModelThumbnailRecipe.NeutralG,
             BackgroundB = DqixModelThumbnailRecipe.NeutralB
@@ -2770,11 +2780,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             fingerprint = DqixModelThumbnailRecipe.Fingerprint(context.Id, context.SourceSHA256, context.NativeSHA256, inventory,
 
-                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-2", maxWidth, maxHeight);
+                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-4", maxWidth, maxHeight);
 
             key = DqixModelThumbnailRecipe.Key(context.Id, context.SourceSHA256, context.NativeSHA256, inventory,
 
-                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-2", maxWidth, maxHeight);
+                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-4", maxWidth, maxHeight);
 
         }
 
@@ -2884,7 +2894,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                     DqixModelThumbnailRecipe.CanonicalYaw, DqixModelThumbnailRecipe.CanonicalPitch, maxWidth, maxHeight);
 
-                DqixModelRasterOptions rasterOptions = ThumbnailRasterOptions();
+                DqixModelRasterOptions rasterOptions = ThumbnailRasterOptions(maxWidth, maxHeight);
 
                 Dictionary<int, DqixModelTexture> textures = new Dictionary<int, DqixModelTexture>();
                 Dictionary<string, DqixModelTexture> texturesByPath = new Dictionary<string, DqixModelTexture>(StringComparer.OrdinalIgnoreCase);
@@ -2902,6 +2912,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
                                 !String.Equals(DqixModelResources.Hash(part.TexturePath, token), part.TextureSHA256, StringComparison.OrdinalIgnoreCase))
                                 continue;
                             decoded = DqixModelTexture.FromFile(part.TexturePath);
+
+                            decoded.ApplyAddressing(part);
                             texturesByPath[textureKey] = decoded;
                         }
                         textures[part.MaterialIndex] = decoded;
@@ -3311,7 +3323,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         DqixModelTexture texture;
 
-        if (textureByPath.TryGetValue(part.TexturePath, out texture)) return texture;
+        if (textureByPath.TryGetValue(part.TexturePath, out texture)) { texture.ApplyAddressing(part); return texture; }
 
         for (int attempt = 0; attempt < 3; attempt++)
 
@@ -3346,6 +3358,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 }
 
                 texture = DqixModelTexture.FromFile(part.TexturePath);
+
+                texture.ApplyAddressing(part);
 
                 textureByPath[part.TexturePath] = texture;
 
@@ -4833,7 +4847,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
 
-        if (mesh == null || mesh.Clips.Count == 0) return "";
+        if (mesh == null) return "";
+
+        if (mesh.Clips.Count == 0) return CurrentResult.UnavailableAnimations > 0 ? " " + CurrentResult.UnavailableAnimations + " staged clip(s) unavailable (converter emitted no clip)." : "";
 
         string binding = crossContainerAttached ? "mixed-source (cross-container tentative)" :
 
@@ -4842,6 +4858,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
         string text = " " + mesh.Clips.Count + " " + binding + " clips (" + (smoothMotion ? "smooth" : "stepped") +
 
             " at inspection rate, Normal = half source speed; " + DqixPreviewTiming.ProfileVersion + " approximate timing).";
+
+        if (CurrentResult.UnavailableAnimations > 0) text += " " + CurrentResult.UnavailableAnimations + " staged clip(s) unavailable (converter emitted no clip).";
 
         if (!Poseable(mesh)) return text + " Pose playback is unavailable for this scene; showing the rest pose.";
 
@@ -4995,7 +5013,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         double rate = DqixModelSkin.SampleRate(clip);
 
-        if (frames <= 1 || rate == 0) { UpdateAnimationControls(); SetStatus(statusBase); return; }
+        // Single-frame and still clips are accepted: Play holds frame 0 instead of refusing.
 
         lastQuantizedFrame = CurrentFrame(mesh);
 
@@ -5204,7 +5222,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         clipBox.Visible = hasClips;
         noClipsLabel.Visible = !hasClips;
 
-        noClipsLabel.Text = mesh == null ? "No animation clips loaded." : "No animation clips for this model.";
+        noClipsLabel.Text = mesh == null ? "No animation clips loaded." : CurrentResult.UnavailableAnimations > 0 ? "No playable clips; " + CurrentResult.UnavailableAnimations + " staged clip(s) unavailable (converter emitted no clip)." : "No animation clips for this model.";
 
         clipBox.Enabled = hasClips;
 

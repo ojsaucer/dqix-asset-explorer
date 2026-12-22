@@ -118,6 +118,28 @@ $parent='1 0 0 3 0 1 0 4 0 0 1 5 0 0 0 1'
 $inverseParent='1 0 0 -3 0 1 0 -4 0 0 1 -5 0 0 0 1'
 $m=Read 'static-parent' (Fixture $square $identity $inverseParent $parent)
 Assert 'Parent transforms are read directly from ancestry' ($m.JointStaticAbove[0].OffsetX -eq 3 -and $m.JointStaticAbove[0].OffsetY -eq 4 -and $m.JointStaticAbove[0].OffsetZ -eq 5)
+# Single-frame clips are accepted: one sample at time zero parses, poses, and carries no rate.
+$singleLibrary=@"
+<library_animations><animation id="anim0">
+<source id="time"><float_array id="ta" count="1">0</float_array><technique_common><accessor source="#ta" count="1" stride="1"/></technique_common></source>
+<source id="out"><float_array id="oa" count="16">1 0 0 0.25 0 1 0 0 0 0 1 0 0 0 0 1</float_array><technique_common><accessor source="#oa" count="1" stride="16"/></technique_common></source>
+<source id="interp"><Name_array id="ia2" count="1">LINEAR</Name_array></source>
+<sampler id="samp"><input semantic="INPUT" source="#time"/><input semantic="OUTPUT" source="#out"/><input semantic="INTERPOLATION" source="#interp"/></sampler>
+<channel source="#samp" target="joint/transform"/>
+</animation></library_animations>
+<library_animation_clips><animation_clip name="stand" start="0" end="0"><instance_animation url="#anim0"/></animation_clip></library_animation_clips>
+"@
+$singleDae=(Fixture $square $identity $identity).Replace('<library_visual_scenes>',$singleLibrary+'<library_visual_scenes>')
+$singleMesh=Read 'single-frame-clip' $singleDae
+Assert 'Single-frame COLLADA clip parses as one frame at zero rate' ($singleMesh.Clips.Count -eq 1 -and $singleMesh.Clips[0].Name -ceq 'stand' -and [DqixModelSkin]::Frames($singleMesh.Clips[0]) -eq 1 -and [DqixModelSkin]::SampleRate($singleMesh.Clips[0]) -eq 0)
+[DqixModelSkin]::Pose($singleMesh,0,0)
+Assert 'Single-frame clip poses the skeleton without a sample rate' ($singleMesh.Parts[0].Positions[0].X -gt 0.2)
+$attachMethod=@([DqixModelResources].GetMethods([Reflection.BindingFlags]'Static,Public,NonPublic')|Where-Object{$_.Name -eq 'CheckAnimationAttachment'})[0]
+$attachMissing=$attachMethod.Invoke($null,[object[]]@(0,1))
+$attachPartial=$attachMethod.Invoke($null,[object[]]@(3,4))
+$attachRefused=$false
+try{[void]$attachMethod.Invoke($null,[object[]]@(5,4))}catch{$attachRefused=$_.Exception.ToString().Contains('more animations')}
+Assert 'Fewer emitted clips than staged are accepted and counted unavailable' ($attachMissing -eq 1 -and $attachPartial -eq 1 -and $attachRefused)
 [DqixModelSkin]::Pose($m,-1,0)
 Assert 'Static parent neutral bind poses correctly' ($m.Parts[0].Positions[1].X -eq 2 -and $m.Parts[0].Positions[1].Z -eq 0)
 $singular='0 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1'

@@ -30,6 +30,9 @@ public sealed class DqixModelPart
     public int FlatR, FlatG, FlatB;
     public int NativeAlpha = 31;
     public bool DoubleSided;
+    // Native texture addressing for parts sampled from the original native texture instead of an
+    // expanded atlas. The preview rasterizer applies these flags directly through DqixModelTexture.
+    public bool TextureRepeatS, TextureRepeatT, TextureMirrorS, TextureMirrorT;
     // Opt-in area material animation. Defaults preserve the existing model renderer.
     public bool ApplyMaterial;
     public bool ApplyAmbient = false;
