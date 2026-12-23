@@ -2314,6 +2314,27 @@
                                    }
                   },
                   {
+                      "Name":  "Test-DqixTestOutputHygiene.ps1",
+                      "Area":  "release",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixTestOutputHygiene.ps1 < /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-23",
+                                       "DurationSeconds":  60
+                                   }
+                  },
+                  {
                       "Name":  "Test-DqixPackagedStartup.ps1",
                       "Area":  "release",
                       "Classification":  "rom-free",

@@ -3,7 +3,9 @@ param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $workspace=(Split-Path -Parent $PSScriptRoot)
-$OutputDirectory=Join-Path $workspace ('TEXTURE_LIBRARY_V2.work\monster-animation-sweep-tests\run_'+[guid]::NewGuid().ToString('N'))
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$OutputDirectory=New-DqixTestRun 'masweep'
+trap { $failure=$_; Clear-DqixTestRun -Path $OutputDirectory -Quiet; throw $failure }
 foreach($name in @('','items','frames')){[void][IO.Directory]::CreateDirectory((Join-Path $OutputDirectory $name))}
 $tokens=$null;$parseErrors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'Invoke-DqixMonsterAnimationSweep.ps1'),[ref]$tokens,[ref]$parseErrors)
@@ -82,3 +84,4 @@ Assert 'Parser limits remain distinct from bad poses' ((Category 'DAE exceeds ei
 Assert 'Timeouts remain distinct from unsupported geometry' ((Category 'Model time budget exceeded.' 'load') -ceq 'budget-exceeded')
 $checks|Export-Csv (Join-Path $OutputDirectory 'checks.csv') -NoTypeInformation
 Write-Output "PASS: $($checks.Count) sweep checks. Output: $OutputDirectory"
+Clear-DqixTestRun -Path $OutputDirectory -Quiet

@@ -2,7 +2,9 @@
 param([string]$SnapshotManifest)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-$run=Join-Path $PSScriptRoot ('TEXTURE_LIBRARY_V2.work\validation-snapshot-tests\run_'+[guid]::NewGuid().ToString('N'))
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$run=New-DqixTestRun 'vsnap'
+trap { $failure=$_; Clear-DqixTestRun -Path $run -Quiet; throw $failure }
 $root=Join-Path $run 'snapshot';$code=Join-Path $root 'code';$inputs=Join-Path $root 'inputs'
 foreach($path in @($run,$root,$code,$inputs)){[void][IO.Directory]::CreateDirectory($path)}
 $checks=[Collections.Generic.List[object]]::new()
@@ -89,3 +91,4 @@ if($SnapshotManifest){
 }
 $checks|Export-Csv (Join-Path $run 'checks.csv') -NoTypeInformation
 Write-Output "PASS: $($checks.Count) snapshot checks. Output: $run"
+Clear-DqixTestRun -Path $run -Quiet

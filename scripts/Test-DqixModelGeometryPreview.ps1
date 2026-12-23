@@ -3,7 +3,9 @@ param([string]$RetainedQueue,[string]$CheckpointPath)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if('DqixModelGeometry' -as [type]){throw 'Run in a fresh Windows PowerShell process.'}
-$run=Join-Path $PSScriptRoot ('TEXTURE_LIBRARY_V2.work\model-geometry-preview\run_'+[guid]::NewGuid().ToString('N'))
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$run=New-DqixTestRun 'mgp'
+trap { $failure=$_; Clear-DqixTestRun -Path $run -Quiet; throw $failure }
 [void][IO.Directory]::CreateDirectory($run)
 $startup=$null
 if($CheckpointPath){
@@ -201,3 +203,4 @@ if($startup){
 $checks|Export-Csv (Join-Path $run 'checks.csv') -NoTypeInformation
 [pscustomobject]@{Checks=$checks.Count;Retained=$retained.Count;ParserVersion=[DqixModelGeometry]::Version;OutputDirectory=$run}|ConvertTo-Json|Set-Content (Join-Path $run 'receipt.json')
 Write-Output "PASS: $($checks.Count) checks. Output: $run"
+Clear-DqixTestRun -Path $run -Quiet

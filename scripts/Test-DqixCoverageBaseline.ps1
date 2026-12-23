@@ -1,8 +1,11 @@
 param([string]$OutputDirectory)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-if(!$OutputDirectory){$OutputDirectory=Join-Path $PSScriptRoot ('TEXTURE_LIBRARY_V2.work\baseline-test-'+[guid]::NewGuid().ToString('N'))}
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$ownTestRoot=$false
+if(!$OutputDirectory){$OutputDirectory=New-DqixTestRun 'cb' -PathOnly;$ownTestRoot=$true}
 $root=[IO.Path]::GetFullPath($OutputDirectory)
+trap { $failure=$_; if($ownTestRoot){Clear-DqixTestRun -Path $root -Quiet}; throw $failure }
 if(Test-Path -LiteralPath $root){throw 'Test output must be fresh.'}
 foreach($name in @('manifests','originals','images')){[IO.Directory]::CreateDirectory((Join-Path $root $name))|Out-Null}
 [IO.File]::WriteAllText((Join-Path $root 'originals\source.bin'),'original')
@@ -35,3 +38,4 @@ Reject {& "$PSScriptRoot\Snapshot-DqixCoverageBaseline.ps1" -BaselineDirectory $
 $report=[pscustomobject]@{Status='passed';Assertions=$script:checks;Output=$root}
 $report|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $root 'test-report.json') -Encoding UTF8
 $report
+if($ownTestRoot){Clear-DqixTestRun -Path $root -Quiet}

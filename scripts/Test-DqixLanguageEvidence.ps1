@@ -3,10 +3,13 @@ param(
     [string]$ArtifactDirectory
 )
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
-if(!$ArtifactDirectory){$ArtifactDirectory=(Join-Path $PSScriptRoot 'TEST_LANGUAGE_EVIDENCE')}
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$ownTestRoot=$false
+if(!$ArtifactDirectory){$ArtifactDirectory=Get-DqixTestRoot 'le';$ownTestRoot=$true}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $run = Join-Path $ArtifactDirectory ([Guid]::NewGuid().ToString('N'))
+trap { $failure=$_; if($ownTestRoot){Clear-DqixTestRun -Path $ArtifactDirectory -Quiet}; throw $failure }
 [IO.Directory]::CreateDirectory("$run\input") | Out-Null
 # The context script carries today's known 2D failures from TEXTURE_2D\files.csv. This suite is
 # synthetic, so it hands the script an empty table of its own instead of the developer's prepared tree.
@@ -79,3 +82,4 @@ $actual = Import-Csv -LiteralPath "$run\unapproved-book\candidates.csv"
 Assert 'Unreviewed UI asset remains language-unknown despite runtime category context' ($actual.Language -eq 'Unknown')
 $results | Export-Csv -LiteralPath "$run\assertions.csv" -NoTypeInformation -Encoding UTF8
 Write-Host "$($results.Count) language-evidence assertions passed. Artifacts: $run"
+if($ownTestRoot){Clear-DqixTestRun -Path $ArtifactDirectory -Quiet}

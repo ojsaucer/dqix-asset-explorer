@@ -8,7 +8,8 @@ param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\DqixProtectedInputs.ps1"
-$run=Join-Path $PSScriptRoot ('TEST_SYMBOLS\protected-input-paths-'+[guid]::NewGuid().ToString('N'))
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$run=New-DqixTestRun 'prot'
 $workspace=Join-Path $run 'workspace'
 $external=Join-Path $run 'workspace-other'
 [void][IO.Directory]::CreateDirectory($workspace)
@@ -44,7 +45,8 @@ try {
     [IO.File]::AppendAllText($outside,' changed')
     Reject {Confirm-DqixSerializedProtectedInputs $workspace $readback $expected} 'Changed external bytes are rejected after serialization.'
     [IO.File]::WriteAllText("$run\report.private.json",(@{Status='passed';Assertions=$checks;Scope='protected-input-path-serialization-only';HelperSHA256=(Get-FileHash "$PSScriptRoot\DqixProtectedInputs.ps1").Hash}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
-    [pscustomobject]@{Status='passed';Assertions=$checks;ReportRelative=$run.Substring($PSScriptRoot.Length+1)+'\report.private.json';ReportSHA256=(Get-FileHash "$run\report.private.json").Hash}
+    [pscustomobject]@{Status='passed';Assertions=$checks;ReportPath=($run+'\report.private.json');ReportSHA256=(Get-FileHash "$run\report.private.json").Hash}
 }finally{
     foreach($path in @($workspace,$external,"$run\roundtrip.json")){if(Test-Path -LiteralPath $path){Remove-Item -LiteralPath $path -Recurse -Force}}
+    Clear-DqixTestRun -Path $run -Quiet
 }

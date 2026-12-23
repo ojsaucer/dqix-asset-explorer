@@ -11,7 +11,9 @@ param(
     [string]$CandidatePath
 )
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
-if(!$ArtifactDirectory){$ArtifactDirectory=(Join-Path $PSScriptRoot ('COVERAGE_TEST_' + [DateTime]::UtcNow.ToString('yyyyMMdd_HHmmss')))}
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$ownTestRoot=$false
+if(!$ArtifactDirectory){$ArtifactDirectory=New-DqixTestRun 'tc' -PathOnly;$ownTestRoot=$true}
 if(!$LibraryDirectory){$LibraryDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY')}
 if(!$CandidatePath){$CandidatePath=(Join-Path $PSScriptRoot 'TEXTURE_CONTEXT_FINAL\candidates.csv')}
 Set-StrictMode -Version Latest
@@ -32,6 +34,7 @@ if (!(Test-Path -LiteralPath $sharedLeafFixture)) {
     exit 0
 }
 $artifact = [IO.Path]::GetFullPath($ArtifactDirectory)
+trap { $failure=$_; if($ownTestRoot){Clear-DqixTestRun -Path $artifact -Quiet}; throw $failure }
 if (Test-Path -LiteralPath $artifact) { throw "Artifact directory must be fresh: $artifact" }
 $fixture = Join-Path $artifact 'fixture'
 $data = Join-Path $fixture 'UNPACKED\data'
@@ -420,3 +423,4 @@ if ($AuditWorkspace) {
 [pscustomobject]@{Checks=$script:checks;Passed=$true;Artifacts=$artifact;ActualAudit=[bool]$AuditWorkspace} |
     ConvertTo-Json | Set-Content (Join-Path $artifact 'test-results.json') -Encoding UTF8
 Write-Output "PASS: $script:checks checks; artifacts: $artifact"
+if($ownTestRoot){Clear-DqixTestRun -Path $artifact -Quiet}

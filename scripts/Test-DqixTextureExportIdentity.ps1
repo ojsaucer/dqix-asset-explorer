@@ -17,7 +17,9 @@ TEST_IDENTITY\run-<guid>.
 param([string]$TestRoot)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-if (-not $TestRoot) { $TestRoot = Join-Path $PSScriptRoot 'TEST_IDENTITY' }
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$ownTestRoot=$false
+if (-not $TestRoot) { $TestRoot = Get-DqixTestRoot 'tei'; $ownTestRoot = $true }
 Add-Type -AssemblyName System.Drawing
 if (-not ('DqixTextureExport' -as [type])) {
     if ('DqixTextureCatalog' -as [type]) { throw 'Run identity tests in a fresh PowerShell process (catalog and export are compiled together).' }
@@ -25,6 +27,7 @@ if (-not ('DqixTextureExport' -as [type])) {
     Add-DqixHostCoreTypes -Root (Split-Path -Parent $PSScriptRoot) -Paths @((Join-Path $PSScriptRoot '..\src\DqixDesktop\Export\DqixExportRules.cs'),(Join-Path $PSScriptRoot '..\src\DqixDesktop\DqixTextureCatalog.cs'),(Join-Path $PSScriptRoot '..\src\DqixDesktop\DqixTextureExport.cs'))
 }
 $run = Join-Path ([IO.Path]::GetFullPath($TestRoot)) ('run-' + [Guid]::NewGuid().ToString('N'))
+trap { $failure=$_; if($ownTestRoot){Clear-DqixTestRun -Path $TestRoot -Quiet}; throw $failure }
 $checks = New-Object 'System.Collections.Generic.List[object]'
 function Assert([string]$name, [bool]$condition) {
     if (-not $condition) { throw "FAIL: $name (artifacts: $run)" }
@@ -178,3 +181,4 @@ $staleRefused = $false
 try { [void][DqixTextureExport]::Export($staleAssets, $occurrencesA, $staleManifest, @('tex:one'), (Join-Path $run 'export-stale'), $null, $null) } catch { $staleRefused = $_.Exception.Message -match 'Stale decoded pixel hash' }
 Assert 'a stale pixel hash refuses the identity export' $staleRefused
 Write-Host "$($checks.Count) identity export assertions passed. Artifacts: $run"
+if($ownTestRoot){Clear-DqixTestRun -Path $TestRoot -Quiet}

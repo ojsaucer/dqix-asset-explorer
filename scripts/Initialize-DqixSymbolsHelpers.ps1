@@ -145,7 +145,7 @@ if(![String]::IsNullOrWhiteSpace($cacheDirectory)){
             try{$owned=$mutex.WaitOne($cacheWaitMs)}catch [Threading.AbandonedMutexException]{$owned=$true}
             if($owned -and !(Test-Path -LiteralPath $dll -PathType Leaf)){
                 $tempDll=Join-Path $cacheDirectory ('dqix-symbols-'+$key+'.'+$PID+'.'+[guid]::NewGuid().ToString('N')+'.tmp.dll')
-                $compiler=Join-Path $PSScriptRoot ('SYMBOL_BUILD_WORK\compiler-'+[guid]::NewGuid().ToString('N'))
+                $compiler=Join-Path ([IO.Path]::GetTempPath()) ('dqix-sc-'+[guid]::NewGuid().ToString('N').Substring(0,8))
                 [void][IO.Directory]::CreateDirectory($compiler)
                 $oldTemp=$env:TEMP;$oldTmp=$env:TMP
                 try{
@@ -170,7 +170,7 @@ if(![String]::IsNullOrWhiteSpace($cacheDirectory)){
     }
 }
 if(!$loadedFromCache){
-    $compiler=Join-Path $PSScriptRoot ('SYMBOL_BUILD_WORK\compiler-'+[guid]::NewGuid().ToString('N'))
+    $compiler=Join-Path ([IO.Path]::GetTempPath()) ('dqix-sc-'+[guid]::NewGuid().ToString('N').Substring(0,8))
     [void][IO.Directory]::CreateDirectory($compiler)
     $oldTemp=$env:TEMP;$oldTmp=$env:TMP
     try{

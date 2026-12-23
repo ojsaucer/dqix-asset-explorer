@@ -12,7 +12,9 @@ param([string]$TestRoot)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run this test with powershell -STA.'}
-if(!$TestRoot){$TestRoot=Join-Path $PSScriptRoot 'TEST_MAP_AREA_AUTO_SELECT'}
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$ownTestRoot=$false
+if(!$TestRoot){$TestRoot=Get-DqixTestRoot 'ma';$ownTestRoot=$true}
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 if (!('DqixTextureViewer' -as [type])) { & "$PSScriptRoot\CompileAll2.ps1" 6>$null }
@@ -164,4 +166,5 @@ try{
     if($null -ne $faultViewer){$faultViewer.Dispose()}
     if($null -ne $mapView){$mapView.Dispose()}
     if($null -ne $viewer){$viewer.Dispose()}
+    if($ownTestRoot){Clear-DqixTestRun -Path $TestRoot -Quiet}
 }

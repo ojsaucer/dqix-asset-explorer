@@ -14,7 +14,9 @@ param(
     [string]$GalleryBenchmarkLibrary
 )
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
-if(!$TestRoot){$TestRoot=(Join-Path $PSScriptRoot 'TEST_LIBRARY')}
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$ownTestRoot=$false
+if(!$TestRoot){$TestRoot=Get-DqixTestRoot 'tl';$ownTestRoot=$true}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
@@ -23,6 +25,7 @@ if (-not ('DqixTextureCatalog' -as [type])) {
     Add-DqixHostCoreTypes -Root (Split-Path -Parent $PSScriptRoot) -Paths @((Join-Path $PSScriptRoot '..\src\DqixDesktop\DqixTextureCatalog.cs'))
 }
 $run = Join-Path ([IO.Path]::GetFullPath($TestRoot)) ('run_' + [Guid]::NewGuid().ToString('N'))
+trap { $failure=$_; if($ownTestRoot){Clear-DqixTestRun -Path $TestRoot -Quiet}; throw $failure }
 $fixtures = Join-Path $run 'fixtures'
 [IO.Directory]::CreateDirectory($fixtures) | Out-Null
 $results = New-Object 'System.Collections.Generic.List[object]'
@@ -386,3 +389,4 @@ if ($GalleryBenchmarkLibrary) {
 }
 $results | Export-Csv -LiteralPath (Join-Path $run 'assertions.csv') -NoTypeInformation -Encoding UTF8
 Write-Output ("PASS: {0} assertions. Artifacts: {1}" -f $results.Count, $run)
+if($ownTestRoot){Clear-DqixTestRun -Path $TestRoot -Quiet}

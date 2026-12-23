@@ -4,12 +4,15 @@ param(
     [switch]$SevenCurrentSources
 )
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
-if(!$OutputDirectory){$OutputDirectory=(Join-Path $PSScriptRoot ('TEXTURE_LIBRARY_V2.work\raw-nitro-name-tests-' + [guid]::NewGuid().ToString('N')))}
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$ownTestRoot=$false
+if(!$OutputDirectory){$OutputDirectory=New-DqixTestRun 'rn' -PathOnly;$ownTestRoot=$true}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $root) { throw 'Test evidence must be fresh.' }
-if (!$root.StartsWith($PSScriptRoot + '\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Evidence must stay inside workspace.' }
+if (!$root.StartsWith((Get-DqixTestOutputRoot) + '\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Evidence must stay inside the test output root.' }
+trap { $failure=$_; if($ownTestRoot){Clear-DqixTestRun -Path $root -Quiet}; throw $failure }
 [IO.Directory]::CreateDirectory($root) | Out-Null
 Add-Type -Path @("$PSScriptRoot\..\src\DqixDesktop\Containers\DqixLzDecompressor.cs","$PSScriptRoot\..\src\DqixDesktop\Export\DqixExportRules.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixGp2Extractor.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixGpcVerifier.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixAssetContainers.cs","$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixGraphics.cs",
     "$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixTextureEvidence.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixGpcVerifier.cs",
@@ -168,3 +171,4 @@ $paletteTotal=if($real.Count){[int]($real|Measure-Object Palettes -Sum).Sum}else
 [ordered]@{Assertions=$script:assertions;NegativeCases=$negative.Count;RealCases=$real.Count;Textures=$textureTotal;Palettes=$paletteTotal;DefaultStrictPreserved=$true;EvidenceDirectory=$root} |
     ConvertTo-Json | Set-Content "$root\summary.json" -Encoding UTF8
 Get-Content "$root\summary.json" -Raw
+if($ownTestRoot){Clear-DqixTestRun -Path $root -Quiet}

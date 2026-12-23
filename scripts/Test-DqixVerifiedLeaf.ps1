@@ -5,16 +5,22 @@ Synthetic bounded verified-leaf tests. Does not run or modify coverage regressio
 [CmdletBinding()]
 param([string]$OutputDirectory)
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
-if(!$OutputDirectory){$OutputDirectory=(Join-Path $PSScriptRoot ('TEXTURE_LIBRARY_V2.work\verified-leaf-tests-'+[guid]::NewGuid().ToString('N')))}
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$ownTestRoot=$false
+if(!$OutputDirectory){$OutputDirectory=New-DqixTestRun 'vl' -PathOnly;$ownTestRoot=$true}
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if (('DqixCoverage' -as [type]) -or ('DqixGpcVerifier' -as [type])) {
-    & (Join-Path $PSHOME 'powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass `
-        -File $PSCommandPath -OutputDirectory $OutputDirectory
-    if ($LASTEXITCODE -ne 0) { throw "Isolated verified-leaf tests failed ($LASTEXITCODE)." }
+    try {
+        & (Join-Path $PSHOME 'powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass `
+            -File $PSCommandPath -OutputDirectory $OutputDirectory
+        $isolatedExit = $LASTEXITCODE
+    } finally { if($ownTestRoot){Clear-DqixTestRun -Path $OutputDirectory -Quiet} }
+    if ($isolatedExit -ne 0) { throw "Isolated verified-leaf tests failed ($isolatedExit)." }
     return
 }
 $root=[IO.Path]::GetFullPath($OutputDirectory)
+trap { $failure=$_; if($ownTestRoot){Clear-DqixTestRun -Path $OutputDirectory -Quiet}; throw $failure }
 if(Test-Path -LiteralPath $root){throw 'Test evidence must be fresh.'}
 [IO.Directory]::CreateDirectory($root)|Out-Null
 Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Analysis\DqixCoverage.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixNarc.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixGpcVerifier.cs","$PSScriptRoot\..\src\DqixDesktop\Export\DqixExportRules.cs"
@@ -177,3 +183,4 @@ $proofs.ToArray()|ConvertTo-Json -Depth 16|Set-Content "$root\proofs.json" -Enco
 $negatives.ToArray()|ConvertTo-Json -Depth 5|Set-Content "$root\negative-tests.json" -Encoding UTF8
 @{Assertions=$script:checks;Status='passed';PositiveProofs=$proofs.Count;NegativeCases=$negatives.Count}|ConvertTo-Json|Set-Content "$root\summary.json" -Encoding UTF8
 Write-Host "$script:checks verified-leaf assertions passed. Evidence: $root"
+if($ownTestRoot){Clear-DqixTestRun -Path $OutputDirectory -Quiet}

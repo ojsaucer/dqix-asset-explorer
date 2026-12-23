@@ -6,7 +6,10 @@ param([string]$TestRoot)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run with Windows PowerShell -STA.'}
-if(!$TestRoot){$TestRoot=Join-Path $PSScriptRoot 'TEST_ALL_FILES'}
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$ownTestRoot=$false
+if(!$TestRoot){$TestRoot=Get-DqixTestRoot 'af';$ownTestRoot=$true}
+trap { $failure=$_; if($ownTestRoot){Clear-DqixTestRun -Path $TestRoot -Quiet}; throw $failure }
 $run=Join-Path $TestRoot ('run-'+[guid]::NewGuid().ToString('N'))
 $root=Join-Path $run 'workspace'
 $exports=Join-Path $run 'exports'
@@ -621,3 +624,4 @@ Assert 'A packed file longer than its declared size is refused' ([DqixStructureC
 $compressedFlag=$lz.Clone(); $compressedFlag[4]=0xFF
 Assert 'A packed file whose first group is compressed keeps the wrapper verdict' ([DqixStructureCheck]::Check('texture','x.nsbtx',$compressedFlag,17269).StartsWith('wrapped: LZ10 wrapper'))
 Write-Host "$($checks.Count) all-files assertions passed. Artifacts: $run"
+if($ownTestRoot){Clear-DqixTestRun -Path $TestRoot -Quiet}
