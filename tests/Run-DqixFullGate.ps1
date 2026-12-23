@@ -38,10 +38,16 @@ foreach ($m in $found) {
     $argText = $m.Groups[2].Value.Trim()
     $argList = @()
     if ($argText) { $argList = @($argText -split ',' | ForEach-Object { $_.Trim().Trim("'") } | Where-Object { $_ }) }
+    $file = $m.Groups[1].Value
+    # Same lookup as Test-DqixPublicReadiness.ps1: an explicit tests/ or scripts/ path as written,
+    # then a flat name at the repository root (held root scripts), then under scripts\.
+    $path = if ($file -match '^(tests|scripts)/') { Join-Path $Root $file }
+        elseif (Test-Path -LiteralPath (Join-Path $Root $file) -PathType Leaf) { Join-Path $Root $file }
+        else { Join-Path $Root ('scripts\' + $file) }
     [void]$suites.Add([pscustomobject]@{
-        File = $m.Groups[1].Value
+        File = $file
         Args = $argList
-        Path = (Join-Path $Root $(if ($m.Groups[1].Value -match '^tests/') { $m.Groups[1].Value } else { 'scripts\' + $m.Groups[1].Value }))
+        Path = $path
     })
 }
 if ($Only.Count -gt 0) {
