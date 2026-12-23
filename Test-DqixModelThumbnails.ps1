@@ -38,14 +38,15 @@ $flags=[Reflection.BindingFlags]'Instance,NonPublic'
 try{
     # --- Versioned recipe keys (section 3) ---
     $sha=('a'*64)
-    $keyA=[DqixModelThumbnailRecipe]::Key('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-4',44,44)
-    $keyB=[DqixModelThumbnailRecipe]::Key('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-4',44,44)
-    $keyC=[DqixModelThumbnailRecipe]::Key('ctx',$sha,$sha,'inv-changed',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-4',44,44)
+    $keyA=[DqixModelThumbnailRecipe]::Key('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,[DqixModelBrowser]::ThumbnailRasterVersion,44,44)
+    $keyB=[DqixModelThumbnailRecipe]::Key('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,[DqixModelBrowser]::ThumbnailRasterVersion,44,44)
+    $keyC=[DqixModelThumbnailRecipe]::Key('ctx',$sha,$sha,'inv-changed',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,[DqixModelBrowser]::ThumbnailRasterVersion,44,44)
     Assert 'Thumbnail keys are deterministic 64-hex' ($keyA -eq $keyB -and $keyA.Length -eq 64 -and $keyA -match '^[0-9a-f]{64}$')
     Assert 'Thumbnail keys change with dependency fingerprints' ($keyA -ne $keyC)
     Assert 'Grid and list sizes stay separate rows/tiles (44 vs tile area)' ([DqixModelThumbnailRecipe]::ListWidth -eq 44 -and [DqixThumbnailList]::RowHeight -eq 52)
-    $print=[DqixModelThumbnailRecipe]::Fingerprint('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-4',44,44)
+    $print=[DqixModelThumbnailRecipe]::Fingerprint('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,[DqixModelBrowser]::ThumbnailRasterVersion,44,44)
     Assert 'Fingerprint carries recipe versions and dimensions' ($print.Contains('dqix-model-thumb-1') -and $print.Contains('44x44'))
+    Assert 'Thumbnail raster version is bumped for the blank-only fallbacks' ([DqixModelBrowser]::ThumbnailRasterVersion -eq 'dqix-model-raster-5' -and $print.Contains('dqix-model-raster-5'))
     # --- Thumbnail-path speed guards: file-hash memo and UV-only atlas pass ---
     $token=[Threading.CancellationToken]::None
     $memoFile=Join-Path $run 'hash-memo.bin'
@@ -333,8 +334,8 @@ public static class ThumbProbe {
         $out=$render.Invoke($browser,[object[]]@($broken,44,44,$gen,[Threading.CancellationToken]::None))
         Assert 'Broken sources render nothing displayable' ($out -eq $null)
         $thumbCache=$type.GetField('thumbCache',$flags).GetValue($browser)
-        $brokenPrint=[DqixModelThumbnailRecipe]::Fingerprint('broken',$broken.SourceSHA256,$broken.NativeSHA256,'',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-4',44,44)
-        $brokenKey=[DqixModelThumbnailRecipe]::Key('broken',$broken.SourceSHA256,$broken.NativeSHA256,'',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-4',44,44)
+        $brokenPrint=[DqixModelThumbnailRecipe]::Fingerprint('broken',$broken.SourceSHA256,$broken.NativeSHA256,'',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,[DqixModelBrowser]::ThumbnailRasterVersion,44,44)
+        $brokenKey=[DqixModelThumbnailRecipe]::Key('broken',$broken.SourceSHA256,$broken.NativeSHA256,'',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,[DqixModelBrowser]::ThumbnailRasterVersion,44,44)
         Assert 'Broken sources leave a retry-on-change sentinel' ($thumbCache -ne $null -and $thumbCache.IsFailed($brokenKey,$brokenPrint))
         $staleCancelled=$false
         try{$null=$render.Invoke($browser,[object[]]@($broken,44,44,($gen+9999),[Threading.CancellationToken]::None))}catch{
@@ -475,7 +476,8 @@ public static class ThumbProbe {
     # Jay 2026-12-22 audit defect 4: the thumbnail framing fit loop must not oscillate to a
     # far-away distance on thin or wide outlines. These two synthetic fixtures copy the shape
     # ratios of the old blank cases: two small cards separated along the view depth (thin) and a
-    # long thin ribbon seen end-on (wide). Both keep single-sided thumbnail culling.
+    # long thin ribbon seen end-on (wide). Both keep single-sided thumbnail culling and enable the
+    # blank-only fallbacks.
     $noThumbTexture=[Func[DqixModelPart,DqixModelTexture]]{param($part) return $null}
     function Measure-FramedThumbnail($Mesh){
         $options=[DqixModelBrowser]::ThumbnailRasterOptions(44,44)
@@ -503,7 +505,7 @@ public static class ThumbProbe {
     Write-Host ("Thumbnail framing regression 44x44: thin cards distance {0:N3} (bounds {1:N3}, radius {2:N3}) pixels {3}; wide ribbon distance {4:N3} (bounds {5:N3}, radius {6:N3}) pixels {7}" -f $thinFrame.Distance,$thinFrame.BoundsDistance,$thinFrame.BoundsRadius,$thinFrame.Pixels,$wideFrame.Distance,$wideFrame.BoundsDistance,$wideFrame.BoundsRadius,$wideFrame.Pixels)
     Assert 'Thin mesh thumbnail stays visible and uses the bounds fit instead of oscillating' ($thinFrame.Pixels -gt 0 -and $thinFrame.Options.Supersample -ge 1 -and [Math]::Abs($thinFrame.Distance-$thinFrame.BoundsDistance) -le [Math]::Max(1e-6,$thinFrame.BoundsDistance*1e-6) -and $thinFrame.Distance -gt $thinFrame.BoundsRadius*1.05)
     Assert 'Wide mesh thumbnail stays visible and uses the bounds fit instead of oscillating' ($wideFrame.Pixels -gt 0 -and [Math]::Abs($wideFrame.Distance-$wideFrame.BoundsDistance) -le [Math]::Max(1e-6,$wideFrame.BoundsDistance*1e-6) -and $wideFrame.Distance -gt $wideFrame.BoundsRadius*1.05)
-    Assert 'List thumbnails keep single-sided culling without the rest-view two-sided fallback' ((-not $thinFrame.Options.TwoSided) -and $thinFrame.Options.HonorDoubleSided -and (-not $thinFrame.Options.FallbackTwoSidedWhenBlank) -and (-not $wideFrame.Options.FallbackTwoSidedWhenBlank))
+    Assert 'List thumbnails keep single-sided culling and enable both blank-only fallbacks' ((-not $thinFrame.Options.TwoSided) -and $thinFrame.Options.HonorDoubleSided -and $thinFrame.Options.FallbackTwoSidedWhenBlank -and $thinFrame.Options.FallbackIgnoreAlphaWhenBlank -and (-not $wideFrame.Options.TwoSided) -and $wideFrame.Options.FallbackTwoSidedWhenBlank -and $wideFrame.Options.FallbackIgnoreAlphaWhenBlank)
     $helperSha=[Security.Cryptography.SHA256]::Create()
     try{foreach($name in $helpers){$after=[BitConverter]::ToString($helperSha.ComputeHash([IO.File]::ReadAllBytes(($(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $name) }))))).Replace('-','');Assert "Helper unchanged during tests: $name" ($after -ceq $hashes[$name])}}finally{$helperSha.Dispose()}
     [pscustomobject]@{Status='passed';Checks=$checks.Count;Tests=$checks;HelperHashes=$hashes;Qualification='M2 fixture coverage: recipe keys, failure sentinels, bounded/cancellable work, list/grid parity, shared appearance, item states. No ROM conversion runs.'}|

@@ -447,6 +447,10 @@ public sealed class DqixModelResources
     private static readonly object HashMemoGate = new object();
     private static readonly Dictionary<string, HashMemoEntry> HashMemo = new Dictionary<string, HashMemoEntry>(StringComparer.OrdinalIgnoreCase);
     private const int HashMemoLimit = 4096;
+    // A derived cache entry holds the converter output plus one PNG for each distinct pattern
+    // frame key. et1350.nsbtp has 588 keys across 9 tracks, so the old 512-file receipt limit
+    // (513 with receipt.json) refused a valid model. Keep a bounded but sufficient limit.
+    private const int MaxCacheFiles = 2048;
     public static string Hash(string path, CancellationToken token)
     {
         DqixViewerStartup.NoLinks(path);
@@ -2264,7 +2268,7 @@ public sealed class DqixModelResources
     {
         string path = LocalPath(directory, "receipt.json");
         var receipt = Serializer().Deserialize<Receipt>(Encoding.UTF8.GetString(ReadBytes(path, 262144, token)));
-        Check(receipt != null && receipt.Key == key && receipt.Version == Version && receipt.ConverterSHA256 == ConverterSHA256 && receipt.Files.Count <= 512, "Cache receipt identity/version mismatch.");
+        Check(receipt != null && receipt.Key == key && receipt.Version == Version && receipt.ConverterSHA256 == ConverterSHA256 && receipt.Files.Count <= MaxCacheFiles, "Cache receipt identity/version mismatch.");
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in receipt.Files)
         {
@@ -2301,7 +2305,7 @@ public sealed class DqixModelResources
                 FileInfo info = new FileInfo(file);
                 Check((info.Attributes & FileAttributes.ReparsePoint) == 0, "Reparse-point path rejected: " + file);
                 files.Add(file); bytes += info.Length;
-                Check(files.Count <= 513 && bytes <= 50331648, "Derived cache file/byte limit.");
+                Check(files.Count <= MaxCacheFiles + 1 && bytes <= 50331648, "Derived cache file/byte limit.");
             }
         }
         return files;
