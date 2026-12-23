@@ -511,6 +511,7 @@ public sealed class DqixAllFilesBrowser : UserControl
     private readonly Button extractSelected = new Button();
     private readonly ListBox memberRows = new ListBox();
     private readonly Button exportMember = new Button();
+    private readonly Button exportMemberPng = new Button();
     private readonly List<DqixArchiveMemberView> archiveMembers = new List<DqixArchiveMemberView>();
     // Movie preview and MP4 export go through the external FFmpeg binary; see DqixMovieTools.
     private readonly Button playMovie = new Button();
@@ -639,6 +640,8 @@ public sealed class DqixAllFilesBrowser : UserControl
         actions.Controls.Add(cancelLoad);
         exportMember.Text = "Export member"; exportMember.AutoSize = true; exportMember.Name = "ExportArchiveMember";
         exportMember.Click += delegate { ExportSelectedArchiveMember(null); };
+        exportMemberPng.Text = "Export member PNG..."; exportMemberPng.AutoSize = true; exportMemberPng.Name = "ExportArchiveMemberPng";
+        exportMemberPng.Click += delegate { ExportSelectedArchiveMemberPng(null); };
         // Whole-package export (and the movie/text/raw routes) had no button: ExportSelectedArchive
         // existed but nothing on screen called it. This is the control for that path.
         Button exportArchive = new Button();
@@ -674,7 +677,7 @@ public sealed class DqixAllFilesBrowser : UserControl
         actions.Controls.Add(playMovie); actions.Controls.Add(exportMp4); actions.Controls.Add(cancelMovie);
         moviePlayer.Dock = DockStyle.Fill;
         layout.Controls.Add(moviePlayer, 0, 3);
-        actions.Controls.Add(export); actions.Controls.Add(extractSelected); actions.Controls.Add(exportMember); actions.Controls.Add(exportArchive); actions.Controls.Add(exportClip); actions.Controls.Add(loadCatalog);
+        actions.Controls.Add(export); actions.Controls.Add(extractSelected); actions.Controls.Add(exportMember); actions.Controls.Add(exportMemberPng); actions.Controls.Add(exportArchive); actions.Controls.Add(exportClip); actions.Controls.Add(loadCatalog);
         layout.Controls.Add(actions, 0, 4);
         // The text table page. It takes no height until the selected file is a table, so the hex view
         // and the catalog keep their room.
@@ -784,7 +787,7 @@ public sealed class DqixAllFilesBrowser : UserControl
             " FamilyFilter=" + (familyFilter != null) + " Paging=" + (pageNext != null) +
             " RawHex=" + (hex != null) + " ByteRange=" + (goToOffset != null) +
             " ExtractSelected=" + (extractSelected != null) + " ExportRaw=" + (export != null) +
-            " ExportMember=" + (exportMember != null) +
+            " ExportMember=" + (exportMember != null) + " ExportMemberPng=" + (exportMemberPng != null) +
             " MoviePlay=" + (playMovie != null) + " MovieExport=" + (exportMp4 != null) +
             " MovieSeek=absent(reason: DqixMoviePlayer exposes no position and no volume)";
     }
@@ -792,7 +795,7 @@ public sealed class DqixAllFilesBrowser : UserControl
     public static readonly string[] RequiredArchiveControls = new string[]
     {
         "AncestryPath=", "MemberRows=", "Search=", "FamilyFilter=", "Paging=", "RawHex=", "ByteRange=",
-        "ExtractSelected=", "ExportRaw=", "ExportMember=", "MoviePlay=", "MovieExport="
+                    "ExtractSelected=", "ExportRaw=", "ExportMember=", "ExportMemberPng=", "MoviePlay=", "MovieExport="
     };
 
     public static List<string> MissingArchiveControls(string report)
@@ -1155,6 +1158,45 @@ public sealed class DqixAllFilesBrowser : UserControl
         status.Text = member.Path + " - exported " + member.Description + " SHA256 " + hash + ".";
         return hash;
     }
+    // Exports the selected texture-member row as a PNG made from the same binding and renderer as
+    // the preview panel. The raw member export above is unchanged; a refusal names its reason.
+    public string ExportSelectedArchiveMemberPng(string destinationPath)
+    {
+        if (memberRowsShownHits)
+        {
+            status.Text = "Export refused: the member list shows search hits, so a row is not a member of the opened package. Choose the hit to open its package, then export its member.";
+            return null;
+        }
+        int index = MemberRowIndex;
+        if (index < 0 || index >= archiveMembers.Count) { status.Text = "Select a package member before exporting."; return null; }
+        DqixArchiveMemberView member = archiveMembers[index];
+        if (currentIndex < 0 || currentIndex >= entries.Count) { status.Text = "Select a file before exporting."; return null; }
+        if (String.IsNullOrEmpty(destinationPath))
+        {
+            using (SaveFileDialog dialog = new SaveFileDialog())
+            {
+                dialog.Title = "Export one package member as PNG";
+                dialog.Filter = "PNG image (*.png)|*.png";
+                dialog.FileName = DqixTextureMember.SafeStem(member.Path) + ".png";
+                if (dialog.ShowDialog(this) != DialogResult.OK) return null;
+                destinationPath = dialog.FileName;
+            }
+        }
+        List<DqixTextureMemberSource> sources = new List<DqixTextureMemberSource>();
+        foreach (DqixArchiveMemberView source in archiveMembers)
+            if (source != null && source.Data != null) sources.Add(new DqixTextureMemberSource(source.Path, source.Data));
+        DqixTextureMemberPreview preview = DqixTextureMember.Read(member.Data, member.Path, sources);
+        try
+        {
+            if (!preview.Ok) { status.Text = member.Path + " - PNG export refused: " + preview.Describe(); return null; }
+            string hash = DqixTextureMember.ExportPng(preview, destinationPath);
+            status.Text = member.Path + " - exported PNG " + preview.Width + "x" + preview.Height + " SHA256 " + hash + ".";
+            return hash;
+        }
+        catch (Exception error) { status.Text = member.Path + " - PNG export refused: " + error.Message; return null; }
+        finally { preview.Dispose(); }
+    }
+
     public string ExportSelectedArchive()
     {
         if (currentIndex < 0 || currentIndex >= entries.Count)

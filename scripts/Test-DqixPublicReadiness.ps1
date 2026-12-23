@@ -41,6 +41,7 @@ $suites=@(
     @{File='Test-DqixViewerResearchSelection.ps1';Args=@()},
     @{File='Test-DqixTextureLibrary.ps1';Args=@()},
     @{File='Test-DqixPackagedStartup.ps1';Args=@()},
+    @{File='Test-DqixTextureMemberExport.ps1';Args=@()},
     @{File='Test-DqixAllFilesPage.ps1';Args=@()},
     @{File='Test-DqixDurableJson.ps1';Args=@()},
     @{File='Test-DqixSecondPersonReviewPacket.ps1';Args=@()},

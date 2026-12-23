@@ -5350,6 +5350,121 @@ public sealed class DqixBcfgPreview
         if (protectedRoots != null) roots.AddRange(protectedRoots);
         return DqixPreviewExport.ExportStill(recipe, delegate { return RenderTableBitmap(w, h, maxRows); }, parent, roots);
     }
+
+    static string BcfgHashFile(string path)
+    {
+        using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+            return BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(path))).Replace("-", "").ToLowerInvariant();
+    }
+
+    static string CsvCell(string value)
+    {
+        string text = value ?? "";
+        if (text.IndexOfAny(new char[] { ',', '"', '\r', '\n' }) < 0) return text;
+        return "\"" + text.Replace("\"", "\"\"") + "\"";
+    }
+
+    static string JsonText(string value)
+    {
+        StringBuilder text = new StringBuilder(value == null ? "" : value);
+        text.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t");
+        return "\"" + text.ToString() + "\"";
+    }
+
+    // Common-format text export of the clip list this existing parser already decoded. Only the
+    // header words and clip names are written; timing, looping and opcodes stay undecoded.
+    public string ExportClipList(string destinationPath, string format)
+    {
+        if (Status != "ok") throw new InvalidDataException(Describe());
+        string kind = String.IsNullOrEmpty(format) ? "csv" : format.Trim().TrimStart('.').ToLowerInvariant();
+        if (kind == "tsv") kind = "txt";
+        if (kind != "csv" && kind != "json" && kind != "txt") throw new ArgumentException("Unsupported BCFG clip-list format: " + format);
+        string path = DqixExportRules.RequireNewFile(destinationPath, "BCFG clip export file name");
+        string parent = Path.GetDirectoryName(path);
+        if (!String.IsNullOrEmpty(parent) && !Directory.Exists(parent)) Directory.CreateDirectory(parent);
+        string text;
+        if (kind == "csv")
+        {
+            StringBuilder csv = new StringBuilder();
+            csv.Append("clip_index,clip_name,script_note,source_name,source_sha256,header0,header1,header2,header3,limitation\r\n");
+            foreach (string[] row in Rows)
+            {
+                string clipIndex = row.Length > 0 ? row[0] : "";
+                string clipName = row.Length > 1 ? row[1] : "";
+                string note = row.Length > 2 ? row[2] : "";
+                csv.Append(CsvCell(clipIndex)).Append(',').Append(CsvCell(clipName)).Append(',').Append(CsvCell(note)).Append(',')
+                    .Append(CsvCell(SourceName)).Append(',').Append(CsvCell(SourceSHA256)).Append(',')
+                    .Append(Header0.ToString(CultureInfo.InvariantCulture)).Append(',').Append(Header1.ToString(CultureInfo.InvariantCulture)).Append(',')
+                    .Append(Header2.ToString(CultureInfo.InvariantCulture)).Append(',').Append(Header3.ToString(CultureInfo.InvariantCulture)).Append(',')
+                    .Append(CsvCell("BCFG header and clip-name table only; timing, looping and command opcodes are not decoded.")).Append("\r\n");
+            }
+            text = csv.ToString();
+        }
+        else if (kind == "json")
+        {
+            StringBuilder json = new StringBuilder();
+            json.Append("{\"SchemaVersion\":1,\"Kind\":\"dqix-bcfg-clip-list\",\"SourceName\":").Append(JsonText(SourceName))
+                .Append(",\"SourceSHA256\":").Append(JsonText(SourceSHA256))
+                .Append(",\"StoredLength\":").Append(StoredLength.ToString(CultureInfo.InvariantCulture))
+                .Append(",\"Header\":[").Append(Header0.ToString(CultureInfo.InvariantCulture)).Append(',')
+                .Append(Header1.ToString(CultureInfo.InvariantCulture)).Append(',').Append(Header2.ToString(CultureInfo.InvariantCulture)).Append(',')
+                .Append(Header3.ToString(CultureInfo.InvariantCulture)).Append("],\"ClipCount\":")
+                .Append(ClipCount.ToString(CultureInfo.InvariantCulture)).Append(",\"Clips\":[");
+            for (int i = 0; i < ClipNames.Count; i++)
+            {
+                if (i > 0) json.Append(',');
+                json.Append("{\"clip_index\":").Append(i.ToString(CultureInfo.InvariantCulture)).Append(",\"clip_name\":")
+                    .Append(JsonText(ClipNames[i])).Append("}");
+            }
+            json.Append("],\"Limitation\":\"BCFG header and clip-name table only; timing, looping and command opcodes are not decoded.\"}");
+            text = json.ToString();
+        }
+        else
+        {
+            StringBuilder txt = new StringBuilder();
+            txt.Append("source=").Append(SourceName ?? "").Append("\n");
+            txt.Append("sha256=").Append(SourceSHA256).Append("\n");
+            txt.Append("header=").Append(Header0.ToString(CultureInfo.InvariantCulture)).Append("/")
+                .Append(Header1.ToString(CultureInfo.InvariantCulture)).Append("/")
+                .Append(Header2.ToString(CultureInfo.InvariantCulture)).Append("/")
+                .Append(Header3.ToString(CultureInfo.InvariantCulture)).Append("\n");
+            txt.Append("clip_count=").Append(ClipCount.ToString(CultureInfo.InvariantCulture)).Append("\n");
+            txt.Append("limitation=BCFG header and clip-name table only; timing, looping and command opcodes are not decoded.\n");
+            for (int i = 0; i < ClipNames.Count; i++)
+                txt.Append(i.ToString(CultureInfo.InvariantCulture)).Append("\t").Append(ClipNames[i]).Append("\n");
+            text = txt.ToString();
+        }
+        File.WriteAllText(path, text, new UTF8Encoding(false));
+        return BcfgHashFile(path);
+    }
+
+    public string ExportPng(string destinationPath)
+    {
+        if (Status != "ok") throw new InvalidDataException(Describe());
+        string path = DqixExportRules.RequireNewFile(destinationPath, "BCFG PNG export file name");
+        string parent = Path.GetDirectoryName(path);
+        if (!String.IsNullOrEmpty(parent) && !Directory.Exists(parent)) Directory.CreateDirectory(parent);
+        using (System.Drawing.Bitmap bitmap = RenderTableBitmap(960, 540, DqixBcfgPreviewPanel.MaxRows))
+        {
+            string rgba = DqixTextureExport.NativeRgbaHash(bitmap);
+            bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+            try
+            {
+                using (System.Drawing.Bitmap reloaded = new System.Drawing.Bitmap(path))
+                {
+                    if (reloaded.Width != bitmap.Width || reloaded.Height != bitmap.Height ||
+                        !String.Equals(DqixTextureExport.NativeRgbaHash(reloaded), rgba, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("Exported BCFG PNG pixels differ from the table preview.");
+                }
+            }
+            catch
+            {
+                try { if (File.Exists(path)) File.Delete(path); } catch { }
+                throw;
+            }
+        }
+        return BcfgHashFile(path);
+    }
 }
 
 public sealed class DqixBcfgPreviewPanel : System.Windows.Forms.UserControl
@@ -5368,15 +5483,58 @@ public sealed class DqixBcfgPreviewPanel : System.Windows.Forms.UserControl
         Dock = System.Windows.Forms.DockStyle.Bottom, Height = 44, AutoEllipsis = true, Name = "BcfgPreviewStatus",
         Text = "Select a BCFG animation-package script to preview its header and clip names."
     };
+    readonly System.Windows.Forms.Button exportPng = new System.Windows.Forms.Button
+    {
+        Name = "ExportBcfgPng", Text = "Export PNG...", AutoSize = true, Enabled = false
+    };
+    readonly System.Windows.Forms.Button exportClips = new System.Windows.Forms.Button
+    {
+        Name = "ExportBcfgClipList", Text = "Export clip list...", AutoSize = true, Enabled = false
+    };
     public const int MaxRows = 20000;
 
     public DqixBcfgPreviewPanel()
     {
         Name = "DqixBcfgPreviewPanel";
+        System.Windows.Forms.FlowLayoutPanel tools = new System.Windows.Forms.FlowLayoutPanel
+        {
+            Dock = System.Windows.Forms.DockStyle.Top, AutoSize = true, WrapContents = false
+        };
+        tools.Controls.Add(exportPng);
+        tools.Controls.Add(exportClips);
         Controls.Add(grid);
         Controls.Add(status);
+        Controls.Add(tools);
         Controls.Add(summary);
+        exportPng.Click += delegate
+        {
+            if (LastPreview == null || LastPreview.Status != "ok") return;
+            using (System.Windows.Forms.SaveFileDialog dialog = new System.Windows.Forms.SaveFileDialog())
+            {
+                dialog.Title = "Export BCFG table preview as PNG";
+                dialog.Filter = "PNG image (*.png)|*.png";
+                dialog.FileName = DqixTextureMember.SafeStem(LastPreview.SourceName) + ".png";
+                if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return;
+                try { ExportDisplayedPng(dialog.FileName); }
+                catch (Exception error) { status.Text = "BCFG PNG export refused: " + error.Message; }
+            }
+        };
+        exportClips.Click += delegate
+        {
+            if (LastPreview == null || LastPreview.Status != "ok") return;
+            using (System.Windows.Forms.SaveFileDialog dialog = new System.Windows.Forms.SaveFileDialog())
+            {
+                dialog.Title = "Export BCFG clip list (CSV, JSON or TXT)";
+                dialog.Filter = "CSV clip list (*.csv)|*.csv|JSON clip list (*.json)|*.json|Text clip list (*.txt)|*.txt";
+                dialog.FileName = DqixTextureMember.SafeStem(LastPreview.SourceName) + "-clips.csv";
+                if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return;
+                try { ExportDisplayedClipList(dialog.FileName); }
+                catch (Exception error) { status.Text = "BCFG clip export refused: " + error.Message; }
+            }
+        };
     }
+
+    public bool CanExport { get { return LastPreview != null && LastPreview.Status == "ok"; } }
 
     public DqixBcfgPreview LastPreview { get; private set; }
     public int RowCount { get { return grid.Items.Count; } }
@@ -5454,6 +5612,26 @@ public sealed class DqixBcfgPreviewPanel : System.Windows.Forms.UserControl
         status.Text = preview.Status == "ok"
             ? "Parsed " + preview.SourceName + ": " + preview.Rows.Count + " clip row(s) rendered."
             : "Refused " + preview.SourceName + ": " + preview.Reason;
+        exportPng.Enabled = preview.Status == "ok";
+        exportClips.Enabled = preview.Status == "ok";
+    }
+
+    public string ExportDisplayedPng(string destinationPath)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No BCFG package is displayed.");
+        string hash = LastPreview.ExportPng(destinationPath);
+        status.Text = "Exported " + Path.GetFileName(destinationPath) + " (PNG SHA256 " + hash + ").";
+        return hash;
+    }
+
+    public string ExportDisplayedClipList(string destinationPath)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No BCFG package is displayed.");
+        string format = Path.GetExtension(destinationPath ?? "").TrimStart('.').ToLowerInvariant();
+        if (format != "csv" && format != "json" && format != "txt") format = "csv";
+        string hash = LastPreview.ExportClipList(destinationPath, format);
+        status.Text = "Exported " + Path.GetFileName(destinationPath) + " clip list (SHA256 " + hash + ").";
+        return hash;
     }
 
     public DqixPreviewExport.StillResult ExportDisplayed(string parent, IEnumerable<string> protectedRoots, int width, int height)
@@ -5467,7 +5645,7 @@ public sealed class DqixBcfgPreviewPanel : System.Windows.Forms.UserControl
     public string ControlReport()
     {
         List<string> names = new List<string>();
-        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status })
+        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status, exportPng, exportClips })
             if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
         names.Sort(StringComparer.Ordinal);
         return String.Join(",", names.ToArray()) + "; Renderer=DqixBcfgPreview.RenderTableBitmap; Reader=DqixBcfgPreview.Read; Export=DqixBcfgPreviewPanel.ExportDisplayed";
@@ -5475,7 +5653,738 @@ public sealed class DqixBcfgPreviewPanel : System.Windows.Forms.UserControl
 
     public static readonly string[] RequiredControls = new string[]
     {
-        "BcfgPreviewGrid", "BcfgPreviewSummary", "BcfgPreviewStatus"
+        "BcfgPreviewGrid", "BcfgPreviewSummary", "BcfgPreviewStatus", "ExportBcfgPng", "ExportBcfgClipList"
+    };
+
+    public static List<string> MissingControls(string report)
+    {
+        List<string> missing = new List<string>();
+        foreach (string token in RequiredControls)
+            if (String.IsNullOrEmpty(report) || report.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0) missing.Add(token);
+        return missing;
+    }
+}
+
+// One same-container member offered to the texture-member pairing rule. The name is the member
+// path or file name; only the leaf name is used for the exact-basename rule.
+public sealed class DqixTextureMemberSource
+{
+    public string Name = "";
+    public byte[] Data = new byte[0];
+    public DqixTextureMemberSource() { }
+    public DqixTextureMemberSource(string name, byte[] data)
+    {
+        Name = name ?? "";
+        Data = data ?? new byte[0];
+    }
+}
+
+// Preview and export result for one texture-member occurrence. The bitmap is the exact image the
+// preview panel shows and the PNG exporter writes; RgbaSHA256 hashes its 32bpp ARGB pixels.
+public sealed class DqixTextureMemberPreview : IDisposable
+{
+    public string Status = "refused";
+    public string Reason = "";
+    public string Kind = "";
+    public string SourceName = "";
+    public string SourceSHA256 = "";
+    public string RgbaSHA256 = "";
+    public string TilesName = "";
+    public string PaletteName = "";
+    public string Pairing = "";
+    public string Layout = "";
+    public string Bank = "";
+    public int Width, Height, Bits, TileCount, PaletteColors, PaletteBanks;
+    public System.Drawing.Bitmap Bitmap;
+
+    public bool Ok { get { return Status == "ok" && Bitmap != null; } }
+
+    public string Describe()
+    {
+        if (Status != "ok")
+            return (String.IsNullOrEmpty(Kind) ? "Texture member" : Kind) + " refused: " + Reason;
+        if (Layout == "palette-swatch")
+            return Kind + " palette swatch " + Width + "x" + Height + ", " + PaletteColors
+                + " color(s), " + PaletteBanks + " bank(s); colors shown directly from the member.";
+        if (Layout == "bcfg-table")
+            return "BCFG table preview " + Width + "x" + Height + ", " + TileCount + " clip row(s); partial clip list only, not animation playback.";
+        string text = Kind + " " + Layout + " " + Width + "x" + Height + ", " + Bits + "bpp";
+        if (Layout == "screen")
+            text += ", tiles " + TilesName + " (" + Pairing + "), palette " + PaletteName + ", per-entry banks";
+        else
+            text += ", " + TileCount + " tile(s), palette " + PaletteName + " (" + Pairing + "), bank " + Bank;
+        return text + "; exported pixels are the preview pixels.";
+    }
+
+    public void Dispose()
+    {
+        if (Bitmap != null) { Bitmap.Dispose(); Bitmap = null; }
+    }
+}
+
+// Texture-member image binding and PNG export. The decode and rendering calls are the existing
+// DqixGraphics readers/renderers; this class only pairs a palette within the same container, refuses
+// missing or ambiguous pairs and multi-bank tile sheets, and writes the preview bitmap as PNG.
+public static class DqixTextureMember
+{
+    public const int MaxMemberBytes = 16 * 1024 * 1024;
+    static readonly string[] ImageExtensions = new string[] { ".bncg", ".bncl", ".bnsc", ".ncgr", ".nclr" };
+
+    public static bool IsImageMember(string name)
+    {
+        return Array.IndexOf(ImageExtensions, ExtensionOf(name)) >= 0;
+    }
+
+    public static bool IsTextureMember(string name)
+    {
+        string extension = ExtensionOf(name);
+        return extension == ".bcfg" || extension == ".cchr" || IsImageMember(name);
+    }
+
+    public static string ExtensionOf(string name)
+    {
+        string leaf = LeafOf(name);
+        int dot = leaf.LastIndexOf('.');
+        return dot < 0 ? "" : leaf.Substring(dot).ToLowerInvariant();
+    }
+
+    public static string LeafOf(string name)
+    {
+        string path = (name ?? "").Replace('\\', '/').Replace('!', '/');
+        int slash = path.LastIndexOf('/');
+        return slash < 0 ? path : path.Substring(slash + 1);
+    }
+
+    // Safe Windows file stem for a dialog default name. Inventory filenames can hold '?' for
+    // non-ASCII member bytes, and SaveFileDialog rejects those; directories are already chosen by
+    // the caller, so only the leaf stem is sanitised and the output format extension stays fixed.
+    public static string SafeStem(string name)
+    {
+        string leaf = LeafOf(name);
+        int dot = leaf.LastIndexOf('.');
+        string stem = dot > 0 ? leaf.Substring(0, dot) : leaf;
+        char[] invalid = Path.GetInvalidFileNameChars();
+        StringBuilder text = new StringBuilder(stem.Length);
+        foreach (char c in stem)
+        {
+            bool bad = c < 32 || c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|';
+            if (!bad) foreach (char blocked in invalid) if (c == blocked) { bad = true; break; }
+            text.Append(bad ? '_' : c);
+        }
+        string clean = text.ToString().Trim().TrimEnd('.');
+        if (clean.Length == 0) return "member";
+        string upper = clean.ToUpperInvariant();
+        string[] reserved = new string[] { "CON", "PRN", "AUX", "NUL" };
+        if (Array.IndexOf(reserved, upper) >= 0) return "_" + clean;
+        if (upper.Length == 4 && (upper.StartsWith("COM") || upper.StartsWith("LPT")) && upper[3] >= '0' && upper[3] <= '9') return "_" + clean;
+        return clean;
+    }
+
+    static string StemOf(string name)
+    {
+        string leaf = LeafOf(name);
+        int dot = leaf.LastIndexOf('.');
+        return dot < 0 ? leaf : leaf.Substring(0, dot);
+    }
+
+    static string HashBytes(byte[] bytes)
+    {
+        if (bytes == null) bytes = new byte[0];
+        using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+            return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
+    }
+
+    static string HashFile(string path)
+    {
+        return HashBytes(File.ReadAllBytes(path));
+    }
+
+    public static DqixTextureMemberPreview Refuse(string name, string reason)
+    {
+        DqixTextureMemberPreview preview = new DqixTextureMemberPreview();
+        preview.SourceName = name ?? "";
+        preview.Kind = ExtensionOf(name).TrimStart('.').ToUpperInvariant();
+        preview.Status = "refused";
+        preview.Reason = reason ?? "";
+        return preview;
+    }
+
+    sealed class PairChoice
+    {
+        public DqixTextureMemberSource Source;
+        public string Method;
+    }
+
+    sealed class pairChoiceHolder
+    {
+        public DqixTextureMemberSource Source;
+        public ScreenEvidence Evidence;
+    }
+
+    static PairChoice ChoosePair(DqixTextureMemberSource target, List<DqixTextureMemberSource> pool, string wantedExtension, string kind)
+    {
+        List<DqixTextureMemberSource> candidates = new List<DqixTextureMemberSource>();
+        foreach (DqixTextureMemberSource candidate in pool)
+            if (candidate != null && ExtensionOf(candidate.Name) == wantedExtension) candidates.Add(candidate);
+        string stem = StemOf(target.Name);
+        List<DqixTextureMemberSource> exact = new List<DqixTextureMemberSource>();
+        foreach (DqixTextureMemberSource candidate in candidates)
+            if (String.Equals(StemOf(candidate.Name), stem, StringComparison.OrdinalIgnoreCase)) exact.Add(candidate);
+        if (exact.Count == 1) return new PairChoice { Source = exact[0], Method = "exact-basename" };
+        if (exact.Count == 0 && candidates.Count == 1) return new PairChoice { Source = candidates[0], Method = "unique-in-group" };
+        List<string> ids = new List<string>();
+        foreach (DqixTextureMemberSource candidate in candidates) ids.Add(candidate.Name);
+        throw new InvalidDataException("Missing or ambiguous " + kind + " pairing for " + LeafOf(target.Name)
+            + ". Candidates: [" + String.Join("; ", ids.ToArray()) + "]");
+    }
+
+    static void ValidateNativeTiles(DqixGraphics.Tiles tiles, string format)
+    {
+        if (tiles == null) throw new InvalidDataException(format + " decode produced no tile sheet.");
+        if (tiles.Linear) throw new InvalidDataException(format + " uses a linear tile layout; native tiled layout is not proved.");
+        if (tiles.VramTransfer) throw new InvalidDataException(format + " uses a VRAM-transfer tile layout; no runtime mapping is decoded.");
+        if (tiles.DisplayDimensions) throw new InvalidDataException(format + " has no explicit native tile dimensions; no guessed grid is allowed.");
+        if (tiles.Bits != 4 && tiles.Bits != 8) throw new InvalidDataException(format + " bit depth " + tiles.Bits + " is unsupported.");
+        if (tiles.Width <= 0 || tiles.Height <= 0 || tiles.Count <= 0 || tiles.Count != tiles.Width * tiles.Height)
+            throw new InvalidDataException(format + " tile count does not match an explicit native tile grid.");
+    }
+
+    sealed class ScreenEvidence
+    {
+        public List<DqixGraphics.Screen> Screens = new List<DqixGraphics.Screen>();
+        public List<string> Names = new List<string>();
+    }
+
+    // Finds sibling BNSC screens whose own pairing rule binds them to this exact BNCG target and
+    // this exact BNCL palette. A screen whose tileset or palette pairing is ambiguous is not evidence.
+    static ScreenEvidence BoundScreens(DqixTextureMemberSource target, List<DqixTextureMemberSource> pool, DqixTextureMemberSource palette)
+    {
+        ScreenEvidence evidence = new ScreenEvidence();
+        if (target == null || palette == null) return evidence;
+        List<DqixTextureMemberSource> all = new List<DqixTextureMemberSource>(pool);
+        all.Add(target);
+        foreach (DqixTextureMemberSource source in pool)
+        {
+            if (source == null || ExtensionOf(source.Name) != ".bnsc") continue;
+            try
+            {
+                PairChoice tilesPair = ChoosePair(source, all, ".bncg", "tileset");
+                if (!ReferenceEquals(tilesPair.Source, target)) continue;
+                PairChoice palettePair = ChoosePair(source, all, ".bncl", "palette");
+                if (!ReferenceEquals(palettePair.Source, palette)) continue;
+                DqixGraphics.Screen screen = DqixGraphics.ReadScreen(source.Data);
+                evidence.Screens.Add(screen);
+                evidence.Names.Add(source.Name);
+            }
+            catch (Exception) { }
+        }
+        return evidence;
+    }
+
+    static System.Drawing.Bitmap Swatch(ushort[] colors)
+    {
+        if (colors == null || colors.Length == 0) throw new InvalidDataException("Palette holds no colors.");
+        int columns = Math.Min(16, colors.Length);
+        int rows = (colors.Length + columns - 1) / columns;
+        const int cell = 16;
+        int width = columns * cell, height = rows * cell;
+        System.Drawing.Bitmap bitmap = new System.Drawing.Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(bitmap))
+        {
+            g.Clear(System.Drawing.Color.FromArgb(255, 24, 27, 34));
+            using (System.Drawing.SolidBrush brush = new System.Drawing.SolidBrush(System.Drawing.Color.White))
+            {
+                for (int i = 0; i < colors.Length; i++)
+                {
+                    int argb = DqixGraphics.Color555(colors[i]);
+                    brush.Color = System.Drawing.Color.FromArgb((argb >> 16) & 255, (argb >> 8) & 255, argb & 255);
+                    g.FillRectangle(brush, (i % columns) * cell, (i / columns) * cell, cell, cell);
+                }
+            }
+        }
+        return bitmap;
+    }
+
+    static DqixTextureMemberPreview ReadTileSheet(DqixTextureMemberSource target, List<DqixTextureMemberSource> pool, string format)
+    {
+        DqixTextureMemberPreview preview = new DqixTextureMemberPreview();
+        preview.SourceName = target.Name;
+        preview.Kind = format;
+        preview.SourceSHA256 = HashBytes(target.Data);
+        System.Drawing.Bitmap bitmap = null;
+        try
+        {
+            DqixGraphics.Tiles tiles;
+            try { tiles = format == "BNCG" ? DqixGraphics.ReadTiles(target.Data) : DqixGraphics.ReadNcgr(target.Data); }
+            catch (Exception error) { throw new InvalidDataException(format + " decode refused: " + error.Message); }
+            ValidateNativeTiles(tiles, format);
+            string paletteExtension = format == "BNCG" ? ".bncl" : ".nclr";
+            string paletteKind = format == "BNCG" ? "BNCL" : "NCLR";
+            PairChoice pair = null;
+            string pairError = null;
+            try { pair = ChoosePair(target, pool, paletteExtension, "palette"); }
+            catch (InvalidDataException error) { if (format != "BNCG") throw; pairError = error.Message; }
+            ScreenEvidence evidence = new ScreenEvidence();
+            if (format == "BNCG" && pair == null)
+            {
+                // An ambiguous palette name can still be resolved when exactly one candidate is
+                // bound by sibling screens whose own tileset/palette pairing is unambiguous.
+                List<pairChoiceHolder> matched = new List<pairChoiceHolder>();
+                foreach (DqixTextureMemberSource candidate in pool)
+                {
+                    if (candidate == null || ExtensionOf(candidate.Name) != ".bncl") continue;
+                    ScreenEvidence found = BoundScreens(target, pool, candidate);
+                    if (found.Screens.Count > 0)
+                        matched.Add(new pairChoiceHolder { Source = candidate, Evidence = found });
+                }
+                if (matched.Count == 1)
+                {
+                    pair = new PairChoice { Source = matched[0].Source, Method = "screen-evidence" };
+                    evidence = matched[0].Evidence;
+                }
+                else
+                {
+                    string suffix = matched.Count > 1 ? " Screen evidence binds more than one palette candidate." : " No sibling screen evidence resolves the palette.";
+                    throw new InvalidDataException(pairError + suffix);
+                }
+            }
+            preview.PaletteName = pair.Source.Name;
+            preview.Pairing = pair.Method;
+            preview.TilesName = target.Name;
+            preview.Layout = "tile-sheet";
+            preview.Bits = tiles.Bits;
+            preview.TileCount = tiles.Count;
+            int bank;
+            if (format == "BNCG")
+            {
+                ushort[] palette;
+                try { palette = DqixGraphics.ReadPalette(pair.Source.Data); }
+                catch (Exception error) { throw new InvalidDataException(paletteKind + " decode refused: " + error.Message); }
+                preview.PaletteColors = palette.Length;
+                int banks;
+                if (tiles.Bits == 4)
+                {
+                    if (palette.Length % 16 != 0)
+                        throw new InvalidDataException("PALT color count " + palette.Length + " is not a whole number of 16-color banks.");
+                    banks = palette.Length / 16;
+                    preview.PaletteBanks = banks;
+                    if (banks < 1) throw new InvalidDataException("PALT holds no complete 16-color bank.");
+                }
+                else
+                {
+                    if (palette.Length < 256)
+                        throw new InvalidDataException("PALT holds " + palette.Length + " colors; 8bpp needs 256.");
+                    banks = 1;
+                    preview.PaletteBanks = 1;
+                }
+                if (banks > 1 && evidence.Screens.Count == 0)
+                    evidence = BoundScreens(target, pool, pair.Source);
+                if (evidence.Screens.Count > 0)
+                {
+                    int[] tileBanks;
+                    try { tileBanks = DqixGraphics.ResolveTileBanks(tiles, evidence.Screens.ToArray()); }
+                    catch (Exception error)
+                    {
+                        throw new InvalidDataException("Ambiguous palette bank binding: " + pair.Source.Name + " holds " + banks
+                            + " banks for " + LeafOf(target.Name) + "; screen evidence refused: " + error.Message);
+                    }
+                    bitmap = DqixGraphics.RenderTiles(tiles, palette, tileBanks);
+                    preview.Bank = "per-tile-from-screens";
+                    preview.Pairing = pair.Method + "; banks=screen-evidence(" + evidence.Screens.Count + ")";
+                }
+                else
+                {
+                    if (banks != 1)
+                        throw new InvalidDataException("Ambiguous palette bank binding: " + pair.Source.Name + " holds " + banks
+                            + " banks; no single bank is proved for " + LeafOf(target.Name) + ".");
+                    bank = 0;
+                    bitmap = DqixGraphics.RenderTiles(tiles, palette, bank);
+                    preview.Bank = bank.ToString(CultureInfo.InvariantCulture);
+                }
+            }
+            else
+            {
+                DqixGraphics.NitroPalette palette;
+                try { palette = DqixGraphics.ReadNclr(pair.Source.Data); }
+                catch (Exception error) { throw new InvalidDataException(paletteKind + " decode refused: " + error.Message); }
+                if (palette.Bits != tiles.Bits)
+                    throw new InvalidDataException("NCGR/NCLR bit-depth mismatch: tile sheet is " + tiles.Bits + "bpp, palette is " + palette.Bits + "bpp.");
+                int banks = palette.Banks == null ? 0 : palette.Banks.Length;
+                preview.PaletteBanks = banks;
+                preview.PaletteColors = tiles.Bits == 4 ? banks * 16 : banks * 256;
+                if (banks < 1) throw new InvalidDataException("NCLR holds no palette bank.");
+                if (banks != 1)
+                    throw new InvalidDataException("Ambiguous palette bank binding: " + pair.Source.Name + " holds " + banks
+                        + " banks; no single bank is proved for " + LeafOf(target.Name) + ".");
+                bank = palette.Banks[0];
+                bitmap = DqixGraphics.RenderTiles(tiles, palette, bank);
+                preview.Bank = bank.ToString(CultureInfo.InvariantCulture);
+            }
+            preview.Width = bitmap.Width; preview.Height = bitmap.Height;
+            preview.RgbaSHA256 = DqixTextureExport.NativeRgbaHash(bitmap);
+            preview.Bitmap = bitmap;
+            preview.Status = "ok";
+            bitmap = null;
+            return preview;
+        }
+        catch (Exception error)
+        {
+            if (bitmap != null) bitmap.Dispose();
+            preview.Status = "refused";
+            preview.Reason = error.Message;
+            return preview;
+        }
+        finally { if (bitmap != null) bitmap.Dispose(); }
+    }
+
+    static DqixTextureMemberPreview ReadScreen(DqixTextureMemberSource target, List<DqixTextureMemberSource> pool)
+    {
+        DqixTextureMemberPreview preview = new DqixTextureMemberPreview();
+        preview.SourceName = target.Name;
+        preview.Kind = "BNSC";
+        preview.SourceSHA256 = HashBytes(target.Data);
+        System.Drawing.Bitmap bitmap = null;
+        try
+        {
+            DqixGraphics.Screen screen;
+            try { screen = DqixGraphics.ReadScreen(target.Data); }
+            catch (Exception error) { throw new InvalidDataException("BNSC decode refused: " + error.Message); }
+            PairChoice tilesPair = ChoosePair(target, pool, ".bncg", "tileset");
+            PairChoice palettePair = ChoosePair(target, pool, ".bncl", "palette");
+            DqixGraphics.Tiles tiles;
+            try { tiles = DqixGraphics.ReadTiles(tilesPair.Source.Data); }
+            catch (Exception error) { throw new InvalidDataException("BNCG decode refused: " + error.Message); }
+            ValidateNativeTiles(tiles, "BNCG");
+            ushort[] palette;
+            try { palette = DqixGraphics.ReadPalette(palettePair.Source.Data); }
+            catch (Exception error) { throw new InvalidDataException("BNCL decode refused: " + error.Message); }
+            if (tiles.Bits == 4)
+            {
+                if (palette.Length % 16 != 0)
+                    throw new InvalidDataException("PALT color count " + palette.Length + " is not a whole number of 16-color banks.");
+                preview.PaletteBanks = palette.Length / 16;
+            }
+            else
+            {
+                if (palette.Length < 256)
+                    throw new InvalidDataException("PALT holds " + palette.Length + " colors; 8bpp needs 256.");
+                preview.PaletteBanks = 1;
+            }
+            preview.PaletteColors = palette.Length;
+            for (int index = 0; index < screen.Entries.Length; index++)
+            {
+                int entry = screen.Entries[index];
+                int tile = entry & 1023;
+                if (tile >= tiles.Count) throw new InvalidDataException("SCRN tile index " + tile + " exceeds BNCG tile count " + tiles.Count + ".");
+                int bank = tiles.Bits == 4 ? (entry >> 12) & 15 : 0;
+                int paletteBase = tiles.Bits == 4 ? bank * 16 : 0;
+                int required = tiles.Bits == 4 ? 16 : 256;
+                if (paletteBase + required > palette.Length)
+                    throw new InvalidDataException("SCRN references palette bank " + bank + " but PALT holds " + palette.Length + " color(s).");
+            }
+            bitmap = DqixGraphics.RenderScreen(tiles, palette, screen);
+            preview.TilesName = tilesPair.Source.Name;
+            preview.PaletteName = palettePair.Source.Name;
+            preview.Pairing = "tiles=" + tilesPair.Method + "; palette=" + palettePair.Method;
+            preview.Layout = "screen";
+            preview.Bank = "per-entry";
+            preview.Bits = tiles.Bits;
+            preview.TileCount = tiles.Count;
+            preview.Width = bitmap.Width; preview.Height = bitmap.Height;
+            preview.RgbaSHA256 = DqixTextureExport.NativeRgbaHash(bitmap);
+            preview.Bitmap = bitmap;
+            preview.Status = "ok";
+            bitmap = null;
+            return preview;
+        }
+        catch (Exception error)
+        {
+            if (bitmap != null) bitmap.Dispose();
+            preview.Status = "refused";
+            preview.Reason = error.Message;
+            return preview;
+        }
+        finally { if (bitmap != null) bitmap.Dispose(); }
+    }
+
+    static DqixTextureMemberPreview ReadPaletteMember(DqixTextureMemberSource target, string format)
+    {
+        DqixTextureMemberPreview preview = new DqixTextureMemberPreview();
+        preview.SourceName = target.Name;
+        preview.Kind = format;
+        preview.SourceSHA256 = HashBytes(target.Data);
+        System.Drawing.Bitmap bitmap = null;
+        try
+        {
+            ushort[] colors;
+            if (format == "BNCL")
+            {
+                try { colors = DqixGraphics.ReadPalette(target.Data); }
+                catch (Exception error) { throw new InvalidDataException("BNCL decode refused: " + error.Message); }
+                preview.PaletteColors = colors.Length;
+                preview.PaletteBanks = colors.Length % 16 == 0 ? colors.Length / 16 : 0;
+                preview.Bits = colors.Length == 16 ? 4 : (colors.Length == 256 ? 8 : 0);
+                preview.Bank = "all";
+            }
+            else
+            {
+                DqixGraphics.NitroPalette palette;
+                try { palette = DqixGraphics.ReadNclr(target.Data); }
+                catch (Exception error) { throw new InvalidDataException("NCLR decode refused: " + error.Message); }
+                preview.Bits = palette.Bits;
+                preview.PaletteBanks = palette.Banks == null ? 0 : palette.Banks.Length;
+                List<ushort> all = new List<ushort>();
+                if (palette.Colors != null)
+                    foreach (ushort[] bank in palette.Colors) if (bank != null) all.AddRange(bank);
+                colors = all.ToArray();
+                preview.PaletteColors = colors.Length;
+                preview.Bank = "all-banks";
+            }
+            bitmap = Swatch(colors);
+            preview.Layout = "palette-swatch";
+            preview.Width = bitmap.Width; preview.Height = bitmap.Height;
+            preview.RgbaSHA256 = DqixTextureExport.NativeRgbaHash(bitmap);
+            preview.Bitmap = bitmap;
+            preview.Status = "ok";
+            bitmap = null;
+            return preview;
+        }
+        catch (Exception error)
+        {
+            if (bitmap != null) bitmap.Dispose();
+            preview.Status = "refused";
+            preview.Reason = error.Message;
+            return preview;
+        }
+        finally { if (bitmap != null) bitmap.Dispose(); }
+    }
+
+    public static DqixTextureMemberPreview Read(byte[] storedBytes, string memberName, IEnumerable<DqixTextureMemberSource> siblings)
+    {
+        return Read(new DqixTextureMemberSource(memberName, storedBytes), siblings);
+    }
+
+    static DqixTextureMemberPreview ReadBcfg(DqixTextureMemberSource target)
+    {
+        DqixBcfgPreview bcfg = DqixBcfgPreview.Read(target.Data, target.Name);
+        if (bcfg.Status != "ok") return Refuse(target.Name, bcfg.Reason);
+        DqixTextureMemberPreview preview = new DqixTextureMemberPreview();
+        preview.SourceName = target.Name;
+        preview.Kind = "BCFG";
+        preview.SourceSHA256 = HashBytes(target.Data);
+        preview.Layout = "bcfg-table";
+        preview.Pairing = "existing-bcfg-parser";
+        preview.TileCount = bcfg.Rows.Count;
+        preview.Width = 960; preview.Height = 540;
+        System.Drawing.Bitmap bitmap = bcfg.RenderTableBitmap(960, 540, DqixBcfgPreviewPanel.MaxRows);
+        preview.RgbaSHA256 = DqixTextureExport.NativeRgbaHash(bitmap);
+        preview.Bitmap = bitmap;
+        preview.Status = "ok";
+        return preview;
+    }
+
+    public static DqixTextureMemberPreview Read(DqixTextureMemberSource target, IEnumerable<DqixTextureMemberSource> siblings)
+    {
+        if (target == null) return Refuse("", "no member source.");
+        string extension = ExtensionOf(target.Name);
+        if (!IsImageMember(target.Name))
+        {
+            if (extension == ".bcfg")
+            {
+                if (target.Data == null || target.Data.Length == 0) return Refuse(target.Name, "Member holds no bytes.");
+                if (target.Data.Length > MaxMemberBytes) return Refuse(target.Name, "Member length " + target.Data.Length + " exceeds the " + MaxMemberBytes + "-byte texture-member limit.");
+                return ReadBcfg(target);
+            }
+            if (extension == ".cchr") return Refuse(target.Name, "CCHR has no product texture decoder; no standalone image is read.");
+            return Refuse(target.Name, "Not a texture image member format: " + (extension.Length == 0 ? "(none)" : extension));
+        }
+        if (target.Data == null || target.Data.Length == 0) return Refuse(target.Name, "Member holds no bytes.");
+        if (target.Data.Length > MaxMemberBytes) return Refuse(target.Name, "Member length " + target.Data.Length + " exceeds the " + MaxMemberBytes + "-byte texture-member limit.");
+        List<DqixTextureMemberSource> pool = new List<DqixTextureMemberSource>();
+        if (siblings != null)
+        {
+            foreach (DqixTextureMemberSource sibling in siblings)
+            {
+                if (sibling == null || sibling.Data == null) continue;
+                if (ReferenceEquals(sibling, target)) continue;
+                if (String.Equals((sibling.Name ?? "").Replace('\\', '/'), (target.Name ?? "").Replace('\\', '/'), StringComparison.OrdinalIgnoreCase)) continue;
+                pool.Add(sibling);
+            }
+        }
+        if (extension == ".bncg" || extension == ".ncgr") return ReadTileSheet(target, pool, extension == ".bncg" ? "BNCG" : "NCGR");
+        if (extension == ".bnsc") return ReadScreen(target, pool);
+        if (extension == ".bncl") return ReadPaletteMember(target, "BNCL");
+        return ReadPaletteMember(target, "NCLR");
+    }
+
+    // Writes the exact preview bitmap as PNG, reloads it and refuses if any 32bpp ARGB pixel differs.
+    // Returns the SHA-256 of the written PNG file.
+    public static string ExportPng(DqixTextureMemberPreview preview, string destinationPath)
+    {
+        if (preview == null) throw new ArgumentNullException("preview");
+        if (!preview.Ok) throw new InvalidDataException((String.IsNullOrEmpty(preview.Kind) ? "Texture member" : preview.Kind) + " refused: " + preview.Reason);
+        string path = DqixExportRules.RequireNewFile(destinationPath, "PNG export file name");
+        string parent = Path.GetDirectoryName(path);
+        if (!String.IsNullOrEmpty(parent) && !Directory.Exists(parent)) Directory.CreateDirectory(parent);
+        preview.Bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+        try
+        {
+            using (System.Drawing.Bitmap reloaded = new System.Drawing.Bitmap(path))
+            {
+                if (reloaded.Width != preview.Bitmap.Width || reloaded.Height != preview.Bitmap.Height ||
+                    !String.Equals(DqixTextureExport.NativeRgbaHash(reloaded), preview.RgbaSHA256, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Exported PNG pixels differ from the preview pixels.");
+            }
+        }
+        catch
+        {
+            try { if (File.Exists(path)) File.Delete(path); } catch { }
+            throw;
+        }
+        return HashFile(path);
+    }
+}
+
+// Preview panel for one texture-member occurrence. The PictureBox shows the exact bitmap the
+// exporter writes; a refused member keeps its named reason visible and cannot export.
+public sealed class DqixTextureMemberPreviewPanel : System.Windows.Forms.UserControl
+{
+    readonly System.Windows.Forms.PictureBox picture = new System.Windows.Forms.PictureBox
+    {
+        Name = "TextureMemberPreviewPicture", Dock = System.Windows.Forms.DockStyle.Fill,
+        SizeMode = System.Windows.Forms.PictureBoxSizeMode.Zoom,
+        BackColor = System.Drawing.Color.FromArgb(24, 27, 34)
+    };
+    readonly System.Windows.Forms.Label summary = new System.Windows.Forms.Label
+    {
+        Dock = System.Windows.Forms.DockStyle.Top, Height = 44, AutoEllipsis = true, Name = "TextureMemberSummary"
+    };
+    readonly System.Windows.Forms.Label status = new System.Windows.Forms.Label
+    {
+        Dock = System.Windows.Forms.DockStyle.Bottom, Height = 44, AutoEllipsis = true, Name = "TextureMemberStatus",
+        Text = "Open a texture member to preview its pixels."
+    };
+    readonly System.Windows.Forms.Button exportPng = new System.Windows.Forms.Button
+    {
+        Name = "ExportTextureMemberPng", Text = "Export PNG...", AutoSize = true, Enabled = false
+    };
+
+    public DqixTextureMemberPreviewPanel()
+    {
+        Name = "DqixTextureMemberPreviewPanel";
+        System.Windows.Forms.FlowLayoutPanel header = new System.Windows.Forms.FlowLayoutPanel
+        {
+            Dock = System.Windows.Forms.DockStyle.Top, AutoSize = true, WrapContents = false
+        };
+        header.Controls.Add(exportPng);
+        header.Controls.Add(summary);
+        Controls.Add(picture);
+        Controls.Add(header);
+        Controls.Add(status);
+        exportPng.Click += delegate
+        {
+            if (LastPreview == null || !LastPreview.Ok) return;
+            using (System.Windows.Forms.SaveFileDialog dialog = new System.Windows.Forms.SaveFileDialog())
+            {
+                dialog.Title = "Export texture member as PNG";
+                dialog.Filter = "PNG image (*.png)|*.png";
+                dialog.FileName = DqixTextureMember.SafeStem(LastPreview.SourceName) + ".png";
+                if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return;
+                try { ExportDisplayedPng(dialog.FileName); }
+                catch (Exception error) { status.Text = "PNG export refused: " + error.Message; }
+            }
+        };
+    }
+
+    public DqixTextureMemberPreview LastPreview { get; private set; }
+
+    public DqixTextureMemberPreview ShowPreview(DqixTextureMemberPreview preview)
+    {
+        if (LastPreview != null) LastPreview.Dispose();
+        LastPreview = preview;
+        picture.Image = null;
+        if (preview != null && preview.Ok)
+        {
+            picture.Image = preview.Bitmap;
+            summary.Text = preview.Describe();
+            status.Text = "Previewed " + preview.SourceName + ": " + preview.Describe();
+            exportPng.Enabled = true;
+        }
+        else
+        {
+            string name = preview == null ? "" : preview.SourceName;
+            string reason = preview == null ? "no preview produced." : preview.Describe();
+            summary.Text = reason;
+            status.Text = "Refused " + name + ": " + reason;
+            exportPng.Enabled = false;
+        }
+        return preview;
+    }
+
+    public DqixTextureMemberPreview ShowBytes(byte[] storedBytes, string name)
+    {
+        return ShowPreview(DqixTextureMember.Read(storedBytes, name, null));
+    }
+
+    public DqixTextureMemberPreview ShowMember(string archivePath, string memberName)
+    {
+        DqixTextureMemberPreview preview;
+        try
+        {
+            if (String.IsNullOrEmpty(archivePath) || !File.Exists(archivePath))
+                preview = DqixTextureMember.Refuse(memberName, "archive is missing: " + archivePath);
+            else if (DqixTextureMember.IsImageMember(archivePath))
+            {
+                preview = DqixTextureMember.Read(File.ReadAllBytes(archivePath),
+                    String.IsNullOrEmpty(memberName) ? Path.GetFileName(archivePath) : memberName, null);
+            }
+            else
+            {
+                List<DqixArchiveEntry> entries = DqixArchiveTree.Read(File.ReadAllBytes(archivePath), archivePath);
+                string wanted = (memberName ?? "").Replace('\\', '/').Replace('!', '/').TrimStart('/');
+                string archiveName = (Path.GetFileName(archivePath) ?? "").Replace('\\', '/') + "/";
+                if (wanted.StartsWith(archiveName, StringComparison.OrdinalIgnoreCase)) wanted = wanted.Substring(archiveName.Length);
+                DqixArchiveEntry found = null;
+                foreach (DqixArchiveEntry entry in entries)
+                    if (String.Equals((entry.Path ?? "").Replace('\\', '/').Replace('!', '/').TrimStart('/'), wanted, StringComparison.OrdinalIgnoreCase)) { found = entry; break; }
+                if (found == null)
+                    preview = DqixTextureMember.Refuse(memberName, "member not found in " + Path.GetFileName(archivePath) + ": " + memberName);
+                else
+                {
+                    List<DqixTextureMemberSource> sources = new List<DqixTextureMemberSource>();
+                    foreach (DqixArchiveEntry entry in entries)
+                        sources.Add(new DqixTextureMemberSource(entry.Path, entry.Data));
+                    preview = DqixTextureMember.Read(found.Data, String.IsNullOrEmpty(memberName) ? found.Path : memberName, sources);
+                }
+            }
+        }
+        catch (Exception error)
+        {
+            preview = DqixTextureMember.Refuse(memberName, error.Message);
+        }
+        return ShowPreview(preview);
+    }
+
+    public string ExportDisplayedPng(string destinationPath)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No texture member is displayed.");
+        string hash = DqixTextureMember.ExportPng(LastPreview, destinationPath);
+        status.Text = "Exported " + Path.GetFileName(destinationPath) + " (" + LastPreview.Width + "x" + LastPreview.Height + ", PNG SHA256 " + hash + ").";
+        return hash;
+    }
+
+    public string ControlReport()
+    {
+        List<string> names = new List<string>();
+        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { picture, summary, status, exportPng })
+            if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
+        names.Sort(StringComparer.Ordinal);
+        return String.Join(",", names.ToArray()) + "; Renderer=DqixGraphics; Reader=DqixGraphics; Export=DqixTextureMember.ExportPng";
+    }
+
+    public static readonly string[] RequiredControls = new string[]
+    {
+        "TextureMemberPreviewPicture", "TextureMemberSummary", "TextureMemberStatus", "ExportTextureMemberPng"
     };
 
     public static List<string> MissingControls(string report)
