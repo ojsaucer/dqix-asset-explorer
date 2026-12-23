@@ -51,7 +51,9 @@ $script:Pin = @{
     ApiculaSha256      = 'b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8'
     FfmpegPath         = 'tools/ffmpeg/ffmpeg.exe'
     FfmpegSha256       = '6e1e81c2a3968d6bc365a6ee2acd00578e8882751bd25b68ddbf13062b15d15d'
-    # 147: Test-DqixDataTableExport.ps1 joined the ROM-free gate on 2026-12-23 with the
+    # 148: Test-DqixPackageExport.ps1 came from the package export merge ae6012a; it joined the
+    # ROM-free gate on 2026-12-23 with Agent 2's package common-format ZIP export.
+    # The previous 147: Test-DqixDataTableExport.ps1 joined the ROM-free gate on 2026-12-23 with the
     # data-table common-format CSV/JSON export. The gate list already carried 146 suites while
     # this pin read 145; this change sets the pin to the real count (146 prior + 1 new).
     # The previous 145: Test-DqixReproducibility.ps1 joined the ROM-free gate on 2026-12-19 with the
@@ -66,7 +68,7 @@ $script:Pin = @{
     # the map auto-select merge added Test-DqixMapAreaAutoSelect.ps1 (136). The earlier 135 pin came
     # when Test-DqixPreparationRecovery.ps1 was added on 2026-12-15, and 134 from splitting
     # area-scenes on 2026-12-14. Every change to this number needs a reason written here.
-    ExpectedSuiteCount = 147
+    ExpectedSuiteCount = 148
     MaxTrackedBytes    = 52428800
 }
 $script:CurrentStage = $Stage
