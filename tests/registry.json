@@ -1,4 +1,4 @@
-{
+﻿{
     "SchemaVersion":  1,
     "Kind":  "dqix-test-registry",
     "Generated":  "2026-12-08",
@@ -93,7 +93,7 @@
                                        "Result":  "PASS",
                                        "Date":  "2026-12-10"
                                    },
-                      "Note":  "Compares the five loose helpers the release ships (root .cs) with the copies DqixDesktop.csproj compiles (src/DqixDesktop). It removes the documented port substitutions, using lines, line endings and BOMs from both sides, diffs them and compares that diff with tests/workbench/helper-port-drift.json, which pins the differing lines and their SHA256 per pair. A change on one side alone fails, including a comment edit that keeps the line count. Measured 2026-12-10: 0, 18, 16, 242 and 22 differing lines in 0, 3, 2, 15 and 7 hunks; 18 checks. Sabotage check: altering one comment line in src/DqixDesktop/DqixTextureExport.cs failed the suite; restoring the file passed it."
+                      "Note":  "Refers to the single-source helpers under src/DqixDesktop that DqixDesktop.csproj compiles and the release ships. It removes the documented port substitutions, using lines, line endings and BOMs from both sides, diffs them and compares that diff with tests/workbench/helper-port-drift.json, which pins the differing lines and their SHA256 per pair. A change on one side alone fails, including a comment edit that keeps the line count. Measured 2026-12-10: 0, 18, 16, 242 and 22 differing lines in 0, 3, 2, 15 and 7 hunks; 18 checks. Sabotage check: altering one comment line in src/DqixDesktop/DqixTextureExport.cs failed the suite; restoring the file passed it."
                   },
                   {
                       "Name":  "Test-DqixGltfExternalTexture.ps1",
@@ -3082,7 +3082,7 @@
                                        "Date":  "2026-12-12",
                                        "DurationSeconds":  3
                                    },
-                      "Note":  "Phase 0 ownership check: every production file carries exactly one owner from the per-file map dqix-file-owners.json, no map entry is stale, both copies of a paired source carry one owner, and a second copy of a component that is not a named pair fails the suite. 334 checks, PASS 2026-12-12."
+                      "Note":  "Phase 0 ownership check: every production file carries exactly one owner from the per-file map data/dqix-file-owners.json, no map entry is stale, both copies of a paired source carry one owner, and a second copy of a component that is not a named pair fails the suite. 334 checks, PASS 2026-12-12."
                   },
                   {
                       "Name":  "Test-DqixBuildIdentity.ps1",
@@ -3147,7 +3147,7 @@
                                        "Date":  "2026-12-11",
                                        "DurationSeconds":  6
                                    },
-                      "Note":  "Refuses an existing output folder, a junction, and a clean-room run over an existing workspace. Builds a synthetic source bundle and checks that it holds the JSON files plus one, that it copies no private directory, and that every root .cs the desktop project compiles is either shipped or named as a test-only or analysis-only helper, with both counts asserted. 113 checks, measured 2026-12-11 from the source tree."
+                      "Note":  "Refuses an existing output folder, a junction, and a clean-room run over an existing workspace. Builds a synthetic source bundle and checks that it holds the JSON files plus one, that it copies no private directory, and that every moved helper .cs the desktop project compiles is either shipped or named as a test-only or analysis-only helper, with both counts asserted. 113 checks, measured 2026-12-11 from the source tree."
                   },
                   {
                       "Name":  "Test-DqixRelocationSimulation.ps1",

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Synthetic relocation/reconnect tests for hash-bound prepared workspaces.
 .DESCRIPTION
@@ -254,7 +254,7 @@ try {
     $resource = Join-Path $scopeC 'b-relocation-build\synthetic-resource.txt'
     [IO.File]::WriteAllText($resource, 'synthetic relocation evidence, not game data')
     $resourceHash = (Get-FileHash -LiteralPath $resource -Algorithm SHA256).Hash
-    Write-Utf8 (Join-Path $bundle 'dqix-sprite-layout-evidence.json') (@{
+    Write-Utf8 (Join-Path $bundle 'data\dqix-sprite-layout-evidence.json') (@{
         SchemaVersion = 1
         RuntimeResources = @(@{ RelativePath = 'synthetic-resource.txt'; SHA256 = $resourceHash })
         Approvals = @(@{ Source = 'synthetic'; SourceSHA256 = $resourceHash; PixelOrder = 'row-major'; Evidence = 'test fixture' })

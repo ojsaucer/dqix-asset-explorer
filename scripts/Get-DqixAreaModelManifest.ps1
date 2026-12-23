@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Builds the read-only area-model <-> map-file association manifest from BMDJ declarations.
 .DESCRIPTION
@@ -33,7 +33,7 @@ if($output.StartsWith($unpacked+'\',[StringComparison]::OrdinalIgnoreCase)){thro
 if(Test-Path -LiteralPath $output){throw 'Use a fresh manifest output directory.'}
 [void][IO.Directory]::CreateDirectory($output)
 [IO.File]::WriteAllText((Join-Path $output 'INCOMPLETE.txt'),'Manifest build incomplete; do not consume.')
-& "$PSScriptRoot\Initialize-DqixSymbolsHelpers.ps1" -AdditionalHelperPaths @("$PSScriptRoot\..\DqixAreaModelManifest.cs")
+& "$PSScriptRoot\Initialize-DqixSymbolsHelpers.ps1" -AdditionalHelperPaths @("$PSScriptRoot\..\src\DqixDesktop\Maps\DqixAreaModelManifest.cs")
 
 function Get-ManifestIdentity($identity){
     if($null -eq $identity){return $null}

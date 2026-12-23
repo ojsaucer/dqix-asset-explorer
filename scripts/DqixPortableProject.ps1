@@ -1,9 +1,9 @@
-<#
+﻿<#
 .SYNOPSIS
 Portable project helpers (Wave 2 P1).
 #>
 if (!('DqixPortableProject' -as [type])) {
-    Add-Type -Path @((Join-Path $PSScriptRoot '..\DqixDurableJson.cs'),(Join-Path $PSScriptRoot '..\DqixPortableProject.cs')) -ReferencedAssemblies @('System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml')
+    Add-Type -Path @((Join-Path $PSScriptRoot '..\src\DqixDesktop\Core\DqixDurableJson.cs'),(Join-Path $PSScriptRoot '..\src\DqixDesktop\Core\DqixPortableProject.cs')) -ReferencedAssemblies @('System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml')
 }
 $projectVersion=[DqixPortableProject].GetField('ImplementationVersion')
 $durableType='DqixDurableJson' -as [type]

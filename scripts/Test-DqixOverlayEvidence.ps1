@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$ArtifactDirectory
 )
@@ -13,7 +13,7 @@ if (!(Test-Path -LiteralPath $romTable)) {
     Write-Output ('SKIP Overlay evidence: ' + $romTable + ' is not in this checkout. The real overlay and runtime-evidence cases did not run.')
     return
 }
-Add-Type -Path "$PSScriptRoot\..\DqixOverlayEvidence.cs"
+Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Data\DqixOverlayEvidence.cs"
 $run = Join-Path $ArtifactDirectory ([Guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($run) | Out-Null
 $results = [Collections.Generic.List[object]]::new()

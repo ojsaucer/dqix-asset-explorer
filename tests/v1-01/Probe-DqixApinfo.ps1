@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Shows what bin\apinfo.bin holds around the one 0x67 row.
 
@@ -16,7 +16,7 @@ $repo = Join-Path $PSScriptRoot '..\..'
 Push-Location $repo
 try {
     . .\scripts\CompileAll2.ps1 | Out-Null
-    if (-not ('DqixLzDecompressor' -as [type])) { Add-Type -Path (Join-Path $repo 'DqixLzDecompressor.cs') }
+    if (-not ('DqixLzDecompressor' -as [type])) { Add-Type -Path (Join-Path $repo 'src\DqixDesktop\Containers\DqixLzDecompressor.cs') }
 } finally { Pop-Location }
 
 $census = Get-Content (Join-Path $PSScriptRoot 'Measure-DqixScriptOpcodeCensus.ps1') -Raw

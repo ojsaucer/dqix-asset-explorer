@@ -20,7 +20,7 @@ param(
 if(!$Workspace){$Workspace = (Split-Path -Parent $PSScriptRoot)}
 if($UnpackedDirectory -and !$RomRoot){$RomRoot=$UnpackedDirectory}
 if(!$RomRoot){$RomRoot=(Join-Path $Workspace 'UNPACKED')}
-if(!$OutputPath){$OutputPath=(Join-Path $Workspace 'dqix-runtime-resource-evidence.json')}
+if(!$OutputPath){$OutputPath=(Join-Path $Workspace 'data\dqix-runtime-resource-evidence.json')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $unpacked = (Resolve-Path -LiteralPath $RomRoot).Path.TrimEnd('\')
@@ -29,7 +29,7 @@ if (Test-Path -LiteralPath $output) { throw 'Runtime evidence output must be a f
 if ($output.StartsWith($unpacked+'\',[StringComparison]::OrdinalIgnoreCase)) {
     throw 'Runtime evidence output cannot be inside the unpacked original inputs.'
 }
-if (!('DqixOverlayEvidence' -as [type])) { Add-Type -Path "$PSScriptRoot\..\DqixOverlayEvidence.cs" }
+if (!('DqixOverlayEvidence' -as [type])) { Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Data\DqixOverlayEvidence.cs" }
 $tablePath = "$unpacked\y9.bin"
 $tableHash = (Get-FileHash -LiteralPath $tablePath -Algorithm SHA256).Hash
 $table = [IO.File]::ReadAllBytes($tablePath)

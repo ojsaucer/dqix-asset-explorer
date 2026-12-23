@@ -15,14 +15,14 @@ param([string]$RomRoot,[string]$Workspace,[string]$OutputPath)
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
 if(!$RomRoot){$RomRoot=(Join-Path $PSScriptRoot 'UNPACKED\data')}
 if(!$Workspace){$Workspace = (Split-Path -Parent $PSScriptRoot)}
-if(!$OutputPath){$OutputPath=(Join-Path $Workspace 'dqix-sprite-layout-evidence.json')}
+if(!$OutputPath){$OutputPath=(Join-Path $Workspace 'data\dqix-sprite-layout-evidence.json')}
 $unpackedRoot=(Split-Path -Parent $RomRoot)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if (Test-Path -LiteralPath $OutputPath) { throw 'Sprite-layout evidence output must be fresh.' }
-Add-Type -Path "$PSScriptRoot\..\DqixOverlayEvidence.cs"
+Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Data\DqixOverlayEvidence.cs"
 Add-Type -AssemblyName System.Drawing
-Add-Type -Path "$PSScriptRoot\..\DqixGraphics.cs","$PSScriptRoot\..\DqixNarc.cs" -ReferencedAssemblies System.Drawing
+Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixGraphics.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixNarc.cs" -ReferencedAssemblies System.Drawing
 $runtime=[Collections.Generic.List[object]]::new()
 function Runtime-Bytes([string]$Relative,[string]$Expected) {
     $path=Join-Path $unpackedRoot $Relative

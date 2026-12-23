@@ -22,10 +22,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $PSScriptRoot
 Add-Type -Path @(
-    (Join-Path $here 'DqixExportRules.cs'),
-    (Join-Path $here 'DqixGpcVerifier.cs'),
-    (Join-Path $here 'DqixLzDecompressor.cs'),
-    (Join-Path $here 'DqixScriptStrings.cs')
+    (Join-Path $here 'src\DqixDesktop\Export\DqixExportRules.cs'),
+    (Join-Path $here 'src\DqixDesktop\Containers\DqixGpcVerifier.cs'),
+    (Join-Path $here 'src\DqixDesktop\Containers\DqixLzDecompressor.cs'),
+    (Join-Path $here 'src\DqixDesktop\Data\DqixScriptStrings.cs')
 ) -ReferencedAssemblies @('System.dll', 'System.Core.dll') -ErrorAction Stop
 
 $summary = [DqixScriptStrings]::Write($UnpackedRoot, $OutputPath)

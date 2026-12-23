@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$Build = (Join-Path $env:TEMP 'v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f'),
     [string]$WorkspaceRoot = (Join-Path $env:TEMP 'v1-acceptance\ws-a2\a5bbe96f69256d97')

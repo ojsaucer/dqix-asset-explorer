@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Walks mapname.bin with one record rule and reports whether it ends on the last byte.
 

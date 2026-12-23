@@ -1,8 +1,8 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-Add-Type -Path @('DqixRomImport.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixExportRules.cs','DqixGp2Extractor.cs','DqixArchiveExtraction.cs' | ForEach-Object { $(if (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) $_) -PathType Leaf) { Join-Path (Split-Path -Parent $PSScriptRoot) $_ } else { Join-Path $PSScriptRoot $_ }) })
+Add-Type -Path @('DqixRomImport.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixExportRules.cs','DqixGp2Extractor.cs','DqixArchiveExtraction.cs' | ForEach-Object { $(if (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) $_) -PathType Leaf) { Join-Path (Split-Path -Parent $PSScriptRoot) $_ } elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot $_) -PathType Leaf) { Join-Path $PSScriptRoot $_ } else { $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'src\DqixDesktop') -Recurse -File -Filter $_ -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'data') -File -Filter $_ -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $PSScriptRoot $_ } }) })
 $run=Join-Path $env:TEMP ('opencode\dqix-managed-import-'+[guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($run)
 $checks=0

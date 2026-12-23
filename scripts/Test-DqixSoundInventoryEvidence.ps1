@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Inventories the sound archives a bundle declares and, when present, parses them.
 .DESCRIPTION
@@ -25,7 +25,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms
 if (-not ('DqixAudioInventoryScanner' -as [type])) {
-    Add-Type -Path "$PSScriptRoot\..\DqixAudioInventory.cs","$PSScriptRoot\..\DqixExportRules.cs" -ReferencedAssemblies @('System.Drawing', 'System.Windows.Forms')
+    Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Media\DqixAudioInventory.cs","$PSScriptRoot\..\src\DqixDesktop\Export\DqixExportRules.cs" -ReferencedAssemblies @('System.Drawing', 'System.Windows.Forms')
 }
 $checks = New-Object 'System.Collections.Generic.List[object]'
 function Assert([string]$name, [bool]$condition, [string]$detail) {

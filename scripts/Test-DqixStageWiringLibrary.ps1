@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -7,9 +7,9 @@ Add-Type -AssemblyName System.Drawing
 
 $repo = Split-Path -Parent $PSScriptRoot
 $sources = @(
-    (Join-Path $repo 'DqixPreparationCache.cs'),
-    (Join-Path $repo 'DqixPreparationFiles.cs'),
-    (Join-Path $repo 'DqixExportRules.cs'),
+    (Join-Path $repo 'src\DqixDesktop\Preparation\DqixPreparationCache.cs'),
+    (Join-Path $repo 'src\DqixDesktop\Preparation\DqixPreparationFiles.cs'),
+    (Join-Path $repo 'src\DqixDesktop\Export\DqixExportRules.cs'),
     (Join-Path $repo 'src\DqixDesktop\DqixRow.cs'),
     (Join-Path $repo 'src\DqixDesktop\DqixTextureCatalog.cs'),
     (Join-Path $repo 'src\DqixDesktop\Preparation\PreparationPaths.cs'),
@@ -68,14 +68,17 @@ function Assert([bool]$Ok, [string]$Message) {
 }
 
 function New-HashMap {
-    $table = Get-Content -LiteralPath (Join-Path $repo 'dqix-preparation-stages.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $table = Get-Content -LiteralPath (Join-Path $repo 'data\dqix-preparation-stages.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     $row = @($table.Stages | Where-Object { $_.Name -ceq 'library' })[0]
     if ($null -eq $row) { throw 'library stage row missing from the stage table.' }
     $names = @(@($row.Files) + @($row.Bodies) + @($row.Scripts) + @($row.Tools))
     $map = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([StringComparer]::Ordinal)
     foreach ($name in $names) {
         $file = Join-Path $repo ($name -replace '/', '\')
-        if (!(Test-Path -LiteralPath $file -PathType Leaf) -and (@('DqixModelResources.cs','DqixResearchStore.cs','DqixTextureCatalog.cs','DqixTextureExport.cs','DqixTextureViewer.cs','DqixViewerStartup.cs') -ccontains $name)) { $file = Join-Path $repo ('src\DqixDesktop\' + $name) }
+        if (!(Test-Path -LiteralPath $file -PathType Leaf) -and $name -notmatch '[\\\\/]') {
+            $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path $repo 'src\DqixDesktop') -Recurse -File -Filter $name -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\\\/](bin|obj)[\\\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path $repo 'data') -File -Filter $name -ErrorAction SilentlyContinue)
+            if ($dqixHit.Count -gt 0) { $file = $dqixHit[0].FullName }
+        }
         if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Declared library dependency missing: $name" }
         $map[$name] = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
     }

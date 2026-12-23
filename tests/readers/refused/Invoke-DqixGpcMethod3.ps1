@@ -1,4 +1,4 @@
-# Read-only proof of the GPC2 method that iteminfo_en.gp2 uses. It compiles the product decoder
+﻿# Read-only proof of the GPC2 method that iteminfo_en.gp2 uses. It compiles the product decoder
 # (DqixGpcVerifier and the export rules it calls) and the proof, then runs it. The ROM is opened
 # read-only.
 [CmdletBinding()]
@@ -10,8 +10,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 Add-Type -Path @(
-    (Join-Path $root 'DqixExportRules.cs'),
-    (Join-Path $root 'DqixGpcVerifier.cs'),
+    (Join-Path $root 'src\DqixDesktop\Export\DqixExportRules.cs'),
+    (Join-Path $root 'src\DqixDesktop\Containers\DqixGpcVerifier.cs'),
     (Join-Path $PSScriptRoot 'DqixGpcMethod3.cs')
 ) -ReferencedAssemblies @('System.Core', 'System.Web.Extensions') -ErrorAction Stop
 $code = [DqixGpcMethod3]::Main(@($RomPath, $Census, $Out))

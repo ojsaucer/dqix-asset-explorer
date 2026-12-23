@@ -1,4 +1,4 @@
-# Area collision (.col2): the proven record layout, the cell grid, and the wireframe view.
+﻿# Area collision (.col2): the proven record layout, the cell grid, and the wireframe view.
 # Real files only: the two worked examples, then every .col2 in the prepared workspace.
 param(
     [string]$Workspace = (Join-Path $env:TEMP 'v1-acceptance\ws4')
@@ -6,7 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 # Every .col2 is LZ10-wrapped, so the reader uses the repository's decompressor; the view names the
 # reader's type, so all three files compile in one pass.
-Add-Type -Path @((Join-Path $PSScriptRoot '..\DqixLzDecompressor.cs'), (Join-Path $PSScriptRoot '..\DqixCollision.cs'), (Join-Path $PSScriptRoot '..\DqixCollisionView.cs')) -ReferencedAssemblies @('System.Drawing', 'System.Windows.Forms')
+Add-Type -Path @((Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixLzDecompressor.cs'), (Join-Path $PSScriptRoot '..\src\DqixDesktop\Maps\DqixCollision.cs'), (Join-Path $PSScriptRoot '..\src\DqixDesktop\Maps\DqixCollisionView.cs')) -ReferencedAssemblies @('System.Drawing', 'System.Windows.Forms')
 
 $script:checks = 0
 function Assert([bool]$condition, [string]$message) {

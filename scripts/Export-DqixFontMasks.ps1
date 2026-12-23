@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Builds the FONT_MASK_LIBRARY package from the unpacked ROM.
 .DESCRIPTION
@@ -38,7 +38,7 @@ if ($missing.Count -gt 0) { throw "Missing font source files: $($missing -join '
 
 # Reuse the fingerprinted helper closure; DqixFileSafety has already loaded the
 # separate preparation-path type, so do not compile it into a second assembly.
-& "$PSScriptRoot\Initialize-DqixSymbolsHelpers.ps1" -AdditionalHelperPaths "$PSScriptRoot\..\DqixFontMaskExtractor.cs"
+& "$PSScriptRoot\Initialize-DqixSymbolsHelpers.ps1" -AdditionalHelperPaths "$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixFontMaskExtractor.cs"
 
 $outputFull = [IO.Path]::GetFullPath($OutputPath)
 if (Test-Path -LiteralPath $outputFull) { throw 'Font mask output must be a fresh directory.' }

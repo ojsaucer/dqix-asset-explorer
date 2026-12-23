@@ -55,8 +55,8 @@ try {
     [void][IO.Directory]::CreateDirectory((Join-Path $stageBuild 'TEXTURE_CANDIDATES'))
     [void][IO.Directory]::CreateDirectory($stageSource)
     # The stage computes its identity from the application manifest and needs the pinned tool.
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\dqix-release-files.json') -Destination $stageSource
-    $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\dqix-release-files.json') -Raw | ConvertFrom-Json
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\data\dqix-release-files.json') -Destination $stageSource
+    $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\data\dqix-release-files.json') -Raw | ConvertFrom-Json
     foreach ($name in $manifest.Files) {
         $from = Join-Path (Split-Path -Parent $PSScriptRoot) $name
         if (Test-Path -LiteralPath $from -PathType Leaf) {
@@ -66,7 +66,8 @@ try {
         }
     }
     foreach ($name in @('dqix-context-rules.json', 'dqix-language-evidence.json')) {
-        Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) $name) -Destination (Join-Path $stageSource $name) -Force
+        [void][IO.Directory]::CreateDirectory((Join-Path $stageSource 'data'))
+        Copy-Item -LiteralPath (Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'data') $name) -Destination (Join-Path (Join-Path $stageSource 'data') $name) -Force
     }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\apicula-latest-windows') -Destination $stageSource -Recurse
     # One plain row keeps the stage away from the reviewed language evidence, so the four paths test

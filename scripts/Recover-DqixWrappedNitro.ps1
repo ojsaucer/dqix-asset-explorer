@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Discovers Nitro resources behind LZ10 and nested NARC independent of filenames.
 #>
@@ -10,9 +10,9 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-if (!('DqixAssetContainers' -as [type])) { Add-Type -Path "$PSScriptRoot\..\DqixAssetContainers.cs" }
+if (!('DqixAssetContainers' -as [type])) { Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Containers\DqixAssetContainers.cs" }
 Add-Type -AssemblyName System.Drawing
-if (!('DqixGraphics' -as [type])) { Add-Type -Path "$PSScriptRoot\..\DqixGraphics.cs","$PSScriptRoot\..\DqixNarc.cs" -ReferencedAssemblies System.Drawing }
+if (!('DqixGraphics' -as [type])) { Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixGraphics.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixNarc.cs" -ReferencedAssemblies System.Drawing }
 $output=[IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $output) { throw "Choose a fresh recovery directory: $output" }
 [IO.Directory]::CreateDirectory("$output\decoded") | Out-Null

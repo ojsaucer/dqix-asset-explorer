@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Candidate-specific research acceptance harness using packaged files only.
 .DESCRIPTION
@@ -147,12 +147,12 @@ $evidence = [ordered]@{
     }
     PackageFiles = [ordered]@{
         ReleaseManifest = Hash (Join-Path $app 'release-manifest.json')
-        Viewer = Hash (Join-Path $app 'DqixTextureViewer.cs')
-        ResearchPanel = Hash (Join-Path $app 'DqixResearchPanel.cs')
-        ResearchStore = Hash (Join-Path $app 'DqixResearchStore.cs')
-        MonsterNamingPilot = Hash (Join-Path $app 'DqixMonsterNamingPilot.cs')
-        ViewerStartup = Hash (Join-Path $app 'DqixViewerStartup.cs')
-        TextureEvidence = Hash (Join-Path $app 'DqixTextureEvidence.cs')
+        Viewer = Hash (Join-Path $app 'src\DqixDesktop\DqixTextureViewer.cs')
+        ResearchPanel = Hash (Join-Path $app 'src\DqixDesktop\Research\DqixResearchPanel.cs')
+        ResearchStore = Hash (Join-Path $app 'src\DqixDesktop\DqixResearchStore.cs')
+        MonsterNamingPilot = Hash (Join-Path $app 'src\DqixDesktop\Models\DqixMonsterNamingPilot.cs')
+        ViewerStartup = Hash (Join-Path $app 'src\DqixDesktop\DqixViewerStartup.cs')
+        TextureEvidence = Hash (Join-Path $app 'src\DqixDesktop\Graphics\DqixTextureEvidence.cs')
         Startup = Hash (Join-Path $app 'Initialize-DqixViewerStartup.ps1')
         Launcher = Hash (Join-Path $app 'Start-DqixTextureViewer.ps1')
     }

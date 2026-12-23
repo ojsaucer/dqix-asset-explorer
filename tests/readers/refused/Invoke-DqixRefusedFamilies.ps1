@@ -1,4 +1,4 @@
-# Read-only pass over the refused data-table families. It ranks them by occurrences in the census,
+﻿# Read-only pass over the refused data-table families. It ranks them by occurrences in the census,
 # reads the four proved families from the retail ROM and writes CSV/JSON. Nothing is written to the
 # ROM or a prepared workspace.
 [CmdletBinding()]
@@ -9,8 +9,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -Path @(
-    (Join-Path $PSScriptRoot '..\..\..\DqixExportRules.cs'),
-    (Join-Path $PSScriptRoot '..\..\..\DqixGpcVerifier.cs'),
+    (Join-Path $PSScriptRoot '..\..\..\src\DqixDesktop\Export\DqixExportRules.cs'),
+    (Join-Path $PSScriptRoot '..\..\..\src\DqixDesktop\Containers\DqixGpcVerifier.cs'),
     (Join-Path $PSScriptRoot 'DqixRefusedFamilies.cs')
 ) -ReferencedAssemblies @('System.Core', 'System.Web.Extensions') -ErrorAction Stop
 $romPath = (Resolve-Path $Rom).Path

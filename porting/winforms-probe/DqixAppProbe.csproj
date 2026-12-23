@@ -1,4 +1,4 @@
-<!--
+﻿<!--
   Second compatibility probe: the application helper set only (the 58 .cs files that
   CompileAll2.ps1 compiles), with WPF and System.Management referenced the way a normal
   project would, so the remaining errors are real porting blockers and not missing
@@ -18,8 +18,8 @@
     <NoWarn>CS0169;CS0414;CS0649;CS8981</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\..\*.cs"
-             Exclude="..\..\Test-*.cs;..\..\DqixTextureGapAnalysis.cs;..\..\DqixCoverage.cs" />
+    <Compile Include="..\..\src\DqixDesktop\**\*.cs"
+             Exclude="..\..\src\DqixDesktop\bin\**;..\..\src\DqixDesktop\obj\**;..\..\src\DqixDesktop\Tests\**" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="System.Management" />

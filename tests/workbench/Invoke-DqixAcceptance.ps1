@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Runs the headless half of the V1.0 standalone Windows acceptance plan (A4-01..A4-38).
 

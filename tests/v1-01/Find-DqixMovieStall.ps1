@@ -1,4 +1,4 @@
-# Diagnosis helper, not a gate suite: runs the movie probe from the one file until the window stalls,
+﻿# Diagnosis helper, not a gate suite: runs the movie probe from the one file until the window stalls,
 # then records the managed stack of every thread of the application process and a full dump.
 param(
     [string]$Launcher = (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'artifacts\DQIXAssetExplorer.exe'),

@@ -1,4 +1,4 @@
-# Opcode coverage: how many scripts each opcode appears in, and which opcodes carry a name.
+﻿# Opcode coverage: how many scripts each opcode appears in, and which opcodes carry a name.
 #
 # The census counts instructions. This script counts scripts. For every script it keeps the set of
 # opcodes it uses, so an opcode's coverage is the number of scripts that contain it at least once.
@@ -18,7 +18,7 @@ $repo = Join-Path $PSScriptRoot '..\..'
 Push-Location $repo
 try {
     . .\scripts\CompileAll2.ps1 | Out-Null
-    if (-not ('DqixLzDecompressor' -as [type])) { Add-Type -Path (Join-Path $repo 'DqixLzDecompressor.cs') }
+    if (-not ('DqixLzDecompressor' -as [type])) { Add-Type -Path (Join-Path $repo 'src\DqixDesktop\Containers\DqixLzDecompressor.cs') }
     if (-not ('NarcReader' -as [type])) {
         $text = Get-Content (Join-Path $PSScriptRoot 'Measure-DqixNarcCensus.ps1') -Raw
         $match = [regex]::Match($text, "(?s)Add-Type -TypeDefinition @'\r?\n(.*?)\r?\n'@")

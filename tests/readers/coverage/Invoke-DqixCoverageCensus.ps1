@@ -1,4 +1,4 @@
-# Unified coverage census: the eight populations, kept apart, with the reconciliation rule.
+﻿# Unified coverage census: the eight populations, kept apart, with the reconciliation rule.
 #
 # Read-only. It reads the direct ROM census and the release allowlist, and it reads a prepared
 # workspace only when one is named. It never prepares, extracts or writes into a workspace.
@@ -17,7 +17,7 @@
 [CmdletBinding()]
 param(
     [string]$Census = (Join-Path $env:TEMP 'a03-census-v4\census.csv'),
-    [string]$ReleaseAllowlist = 'dqix-release-files.json',
+    [string]$ReleaseAllowlist = 'data\dqix-release-files.json',
     [string]$WorkspaceRoot = '',
     [string]$Out = (Join-Path $env:TEMP 'a03-coverage')
 )

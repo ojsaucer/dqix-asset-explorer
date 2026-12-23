@@ -1,11 +1,11 @@
-# Dependencies and distribution
+﻿# Dependencies and distribution
 
 The application uses Windows PowerShell 5.1, .NET Framework, Windows Forms, and
 WPF supplied by Windows. No SDK, Python, network service, or ROM upload is needed.
 
 ## Public runtime
 
-`dqix-release-files.json` is the explicit runtime file allowlist. The verifier
+`data/dqix-release-files.json` is the explicit runtime file allowlist. The verifier
 requires every listed file and license notice; missing files are fatal.
 
 | Tool | Version | License | SHA256 |

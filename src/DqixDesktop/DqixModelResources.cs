@@ -506,6 +506,20 @@ public sealed class DqixModelResources
         // bundle or build output keeps the same loose name beside the executable and takes the branch above.
         string ported = Path.Combine("src", "DqixDesktop", name);
         if (File.Exists(Path.Combine(Path.GetFullPath(codeDirectory), ported))) return LocalPath(codeDirectory, ported);
+        string sourceRoot = Path.Combine(Path.GetFullPath(codeDirectory), "src", "DqixDesktop");
+        if (Directory.Exists(sourceRoot))
+        {
+            string basePath = Path.GetFullPath(codeDirectory).TrimEnd('\\');
+            foreach (string candidate in Directory.GetFiles(sourceRoot, name, SearchOption.AllDirectories))
+            {
+                string relativeCandidate = candidate.Substring(basePath.Length + 1);
+                string[] segments = relativeCandidate.Split('\\', '/');
+                bool ignored = false;
+                foreach (string segment in segments)
+                    if (String.Equals(segment, "bin", StringComparison.OrdinalIgnoreCase) || String.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase)) { ignored = true; break; }
+                if (!ignored) return LocalPath(codeDirectory, relativeCandidate);
+            }
+        }
         if (options != null && !String.IsNullOrEmpty(options.CodeFolder) && File.Exists(Path.Combine(Path.GetFullPath(options.CodeFolder), name)))
             return LocalPath(options.CodeFolder, name);
         return LocalPath(codeDirectory, name);

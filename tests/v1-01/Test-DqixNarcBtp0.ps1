@@ -1,4 +1,4 @@
-# NARC read path, checked on retail files: a .chr archive and a NARC inside a NARC.
+﻿# NARC read path, checked on retail files: a .chr archive and a NARC inside a NARC.
 #
 # This is the first suite that reads a BTP0 member the way the app will read it: through a NARC, with
 # the member's own name, and with the ancestry kept. It needs a prepared workspace.

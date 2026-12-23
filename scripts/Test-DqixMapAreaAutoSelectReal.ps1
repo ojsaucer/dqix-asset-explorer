@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Checks the opt-in "Auto-select 3D map" option against real prepared game data.
 .DESCRIPTION

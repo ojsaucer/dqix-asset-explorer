@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -36,7 +36,7 @@ namespace Dqix.Working
 {
     public static class DqixBundledSources
     {
-        public static string ContractFile(string root, string name) { return Path.Combine(root, name); }
+        public static string ContractFile(string root, string name) { string moved = Path.Combine(root, "data", name); return File.Exists(moved) ? moved : Path.Combine(root, name); }
     }
     public static class DqixRuntimeLayout
     {
@@ -62,7 +62,7 @@ namespace Dqix.Working
         'DqixPreparationFiles.cs',
         'src\DqixDesktop\Preparation\CandidateStage.cs',
         'src\DqixDesktop\Preparation\CandidateNitro.cs'
-    ) | ForEach-Object { $(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot ('..\' + $_)) -PathType Leaf) { Join-Path $PSScriptRoot ('..\' + $_) } elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot $_) -PathType Leaf) { Join-Path $PSScriptRoot $_ } else { Join-Path $PSScriptRoot ('..\src\DqixDesktop\' + $_) }) }
+    ) | ForEach-Object { $(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot ('..\' + $_)) -PathType Leaf) { Join-Path $PSScriptRoot ('..\' + $_) } elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot $_) -PathType Leaf) { Join-Path $PSScriptRoot $_ } else { $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'src\DqixDesktop') -Recurse -File -Filter $_ -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'data') -File -Filter $_ -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $PSScriptRoot ('..\src\DqixDesktop\' + $_) } ) }) }
     Add-Type -Path (@($shim) + $sources) -ReferencedAssemblies @('System.Drawing', 'System.Core', 'System.Web.Extensions') -ErrorAction Stop
 
     function W16([byte[]]$bytes, [int]$offset, [int]$value) {
@@ -210,7 +210,8 @@ namespace Dqix.Working
 
     $stageRoot = Join-Path $run 'stage-source'
     [void][IO.Directory]::CreateDirectory($stageRoot)
-    [IO.File]::WriteAllText((Join-Path $stageRoot 'dqix-sprite-layout-evidence.json'), '{"SchemaVersion":1,"RuntimeResources":[],"Approvals":[]}')
+    [void][IO.Directory]::CreateDirectory((Join-Path $stageRoot 'data'))
+    [IO.File]::WriteAllText((Join-Path $stageRoot 'data\dqix-sprite-layout-evidence.json'), '{"SchemaVersion":1,"RuntimeResources":[],"Approvals":[]}')
 
     # Dependency hashes for the candidates stage entry in dqix-preparation-stages.json.
     $declared = @(

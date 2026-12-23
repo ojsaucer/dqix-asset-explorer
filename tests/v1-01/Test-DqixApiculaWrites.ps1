@@ -1,4 +1,4 @@
-# INF-02 subprocess proof: a real Apicula conversion through the one-file app, with private empty
+﻿# INF-02 subprocess proof: a real Apicula conversion through the one-file app, with private empty
 # TEMP, TMP and LOCALAPPDATA. The model is extracted from a retail NARC by the app itself. Every
 # file the app and its child create is checked against the workspace.
 param(

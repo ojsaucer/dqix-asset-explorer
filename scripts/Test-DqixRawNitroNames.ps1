@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$OutputDirectory,
     [switch]$SevenCurrentSources
@@ -11,9 +11,9 @@ $root = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $root) { throw 'Test evidence must be fresh.' }
 if (!$root.StartsWith($PSScriptRoot + '\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Evidence must stay inside workspace.' }
 [IO.Directory]::CreateDirectory($root) | Out-Null
-Add-Type -Path @("$PSScriptRoot\..\DqixLzDecompressor.cs","$PSScriptRoot\..\DqixExportRules.cs","$PSScriptRoot\..\DqixGp2Extractor.cs","$PSScriptRoot\..\DqixGpcVerifier.cs","$PSScriptRoot\..\DqixAssetContainers.cs","$PSScriptRoot\..\DqixGraphics.cs",
-    "$PSScriptRoot\..\DqixTextureEvidence.cs","$PSScriptRoot\..\DqixGpcVerifier.cs",
-    "$PSScriptRoot\..\DqixCoverage.cs","$PSScriptRoot\..\DqixNarc.cs","$PSScriptRoot\..\DqixTextureGapAnalysis.cs") `
+Add-Type -Path @("$PSScriptRoot\..\src\DqixDesktop\Containers\DqixLzDecompressor.cs","$PSScriptRoot\..\src\DqixDesktop\Export\DqixExportRules.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixGp2Extractor.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixGpcVerifier.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixAssetContainers.cs","$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixGraphics.cs",
+    "$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixTextureEvidence.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixGpcVerifier.cs",
+    "$PSScriptRoot\..\src\DqixDesktop\Analysis\DqixCoverage.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixNarc.cs","$PSScriptRoot\..\src\DqixDesktop\Analysis\DqixTextureGapAnalysis.cs") `
     -ReferencedAssemblies @('System.Drawing','System.Core','System.Web.Extensions')
 $script:assertions = 0
 function Assert([bool]$Ok,[string]$Message) {

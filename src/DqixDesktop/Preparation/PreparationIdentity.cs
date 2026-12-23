@@ -61,17 +61,50 @@ namespace Dqix.Preparation
         // flat copy and takes the first path; a source tree falls through to the ported file.
         static string SourceFile(string root, string name)
         {
-            string flat = Path.Combine(root, name);
-            if (File.Exists(flat) || name.IndexOf('/') >= 0 || name.IndexOf('\\') >= 0) return flat;
+            string clean = name.Replace('/', '\\');
+            string direct = Path.Combine(root, clean);
+            if (File.Exists(direct)) return direct;
+            if (name.IndexOf('/') >= 0 || name.IndexOf('\\') >= 0) return direct;
             string ported = Path.Combine(root, "src", "DqixDesktop", name);
-            return File.Exists(ported) ? ported : flat;
+            if (File.Exists(ported)) return ported;
+            string data = Path.Combine(root, "data", name);
+            if (File.Exists(data)) return data;
+            string desktop = Path.Combine(root, "src", "DqixDesktop");
+            if (Directory.Exists(desktop))
+            {
+                string[] found = Directory.GetFiles(desktop, name, SearchOption.AllDirectories);
+                foreach (string candidate in found)
+                {
+                    string relative = candidate.Substring(desktop.Length + 1).Replace('\\', '/');
+                    if (relative.IndexOf("/bin/", StringComparison.OrdinalIgnoreCase) >= 0 || relative.StartsWith("bin/", StringComparison.OrdinalIgnoreCase)
+                        || relative.IndexOf("/obj/", StringComparison.OrdinalIgnoreCase) >= 0 || relative.StartsWith("obj/", StringComparison.OrdinalIgnoreCase)) continue;
+                    return candidate;
+                }
+            }
+            return direct;
+        }
+
+        /// <summary>Maps a real source path back to the flat declared name. Stage keys keep that name.</summary>
+        public static string DeclaredName(string path)
+        {
+            string normalized = (path ?? "").Replace('\\', '/');
+            if (normalized.StartsWith("src/DqixDesktop/", StringComparison.Ordinal))
+            {
+                string leaf = normalized.Substring("src/DqixDesktop/".Length);
+                int slash = leaf.LastIndexOf('/');
+                if (leaf.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || normalized.IndexOf("/Launchers/", StringComparison.Ordinal) >= 0)
+                    return slash >= 0 ? leaf.Substring(slash + 1) : leaf;
+            }
+            if (normalized.StartsWith("data/", StringComparison.Ordinal) && normalized.IndexOf('/', 5) < 0)
+                return normalized.Substring(5);
+            return path;
         }
 
         public static PreparationIdentity Compute(string sourceRoot, string romSha256)
         {
             if (romSha256 == null || romSha256.Length != 64) throw new ArgumentException("A full ROM SHA256 is required for the preparation identity.");
             string root = Path.GetFullPath(sourceRoot);
-            string specPath = Path.Combine(root, "dqix-release-files.json");
+            string specPath = Path.Combine(root, "data", "dqix-release-files.json"); if (!File.Exists(specPath)) specPath = Path.Combine(root, "dqix-release-files.json");
             // A shipped build has no source tree beside it. Its own preparation manifest names the real C#
             // stage files and their hashes, so the build folder alone can compute the stage keys.
             if (!File.Exists(specPath)) return FromShippedManifest(romSha256);
@@ -84,7 +117,7 @@ namespace Dqix.Preparation
                 foreach (object item in AsList(filesValue))
                 {
                     string name = Convert.ToString(item, CultureInfo.InvariantCulture);
-                    if (!String.IsNullOrEmpty(name)) allowlisted.Add(name);
+                    if (!String.IsNullOrEmpty(name)) allowlisted.Add(DeclaredName(name));
                 }
             string toolPath = null;
             object toolValue;
@@ -274,7 +307,12 @@ namespace Dqix.Preparation
                     // The manifest records the true source-root path of a moved helper
                     // (src/DqixDesktop/...); the stage table and the source-tree identity keep the
                     // declared flat name, so both sides use one key and prepared builds keep their keys.
-                    string key = DeclaredName(name);
+                    string key = name;
+                    string leaf = name.Replace('\\', '/');
+                    int slash = leaf.LastIndexOf('/');
+                    if (slash >= 0) leaf = leaf.Substring(slash + 1);
+                    if (Array.IndexOf(stage.Files, leaf) >= 0 && Array.IndexOf(stage.Bodies, name) < 0
+                        && Array.IndexOf(stage.Scripts, name) < 0 && Array.IndexOf(stage.Tools, name) < 0) key = leaf;
                     string existing;
                     if (hashes.TryGetValue(key, out existing) && !String.Equals(existing, hash, StringComparison.Ordinal))
                         throw new InvalidDataException("The preparation manifest gives two hashes for " + name + ".");
@@ -302,21 +340,6 @@ namespace Dqix.Preparation
             identity.DataFingerprint = CanonicalHash(DataPrefix + "\n" + romSha256 + "\n" + String.Join("\n", lines));
             identity.StageKeys = StageKeyBuilder.Compute(stages, dependencies, romSha256);
             return identity;
-        }
-
-        /// <summary>
-        /// Maps a manifest file path back to the name the stage table declares. Only a flat declared
-        /// name found under src\DqixDesktop by the single-source fallback has that form.
-        /// </summary>
-        static string DeclaredName(string path)
-        {
-            const string ported = "src/DqixDesktop/";
-            if (path.StartsWith(ported, StringComparison.Ordinal))
-            {
-                string leaf = path.Substring(ported.Length);
-                if (leaf.Length > 0 && leaf.IndexOf('/') < 0) return leaf;
-            }
-            return path;
         }
 
         static List<KeyValuePair<string, string>> SortByPath(List<KeyValuePair<string, string>> pairs)

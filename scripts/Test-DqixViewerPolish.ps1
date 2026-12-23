@@ -1,4 +1,4 @@
-# Synthetic checks for the D-priority viewer polish: font glyph atlas and character lookup,
+﻿# Synthetic checks for the D-priority viewer polish: font glyph atlas and character lookup,
 # package member hierarchy and inspection, and the text viewer record detail pane. No ROM,
 # prepared workspace or real game data is used.
 [CmdletBinding()]

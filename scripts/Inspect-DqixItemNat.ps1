@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$ArchivePath,
     [string]$MemberName='itemdt_en.nat',
@@ -6,7 +6,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
-Add-Type -Path @((Join-Path $root 'DqixGpcVerifier.cs'),(Join-Path $root 'DqixExportRules.cs')) -ReferencedAssemblies @('System.Core')
+Add-Type -Path @((Join-Path $root 'src\DqixDesktop\Containers\DqixGpcVerifier.cs'),(Join-Path $root 'src\DqixDesktop\Export\DqixExportRules.cs')) -ReferencedAssemblies @('System.Core')
 
 if(!(Test-Path -LiteralPath $ArchivePath -PathType Leaf)){throw "Archive not found: $ArchivePath"}
 $archive=[DqixGpcVerifier]::Read([IO.File]::ReadAllBytes($ArchivePath))

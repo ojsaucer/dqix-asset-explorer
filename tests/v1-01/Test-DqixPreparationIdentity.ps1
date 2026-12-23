@@ -1,4 +1,4 @@
-# V1.0 task 01 proof: a GUI-only change moves no stage key, and a missing dependency fails closed.
+﻿# V1.0 task 01 proof: a GUI-only change moves no stage key, and a missing dependency fails closed.
 param(
     [string]$SourceRoot = $env:DQIX_V1_SOURCE,
     [string]$App = $env:DQIX_V1_APP
@@ -9,7 +9,7 @@ if (-not $App) { $App = Join-Path $repo 'src\DqixDesktop\bin\Release\net10.0-win
 if (-not (Test-Path -LiteralPath $App -PathType Leaf)) { throw "The application is not built: $App. Build it, or set DQIX_V1_APP." }
 $dotnet = if ($env:DQIX_DOTNET) { $env:DQIX_DOTNET } elseif (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'dotnet10\dotnet.exe')) { Join-Path $env:LOCALAPPDATA 'dotnet10\dotnet.exe' } else { 'dotnet' }
 $app = $App
-$guiFile = 'DqixAllFilesBrowser.cs'
+$guiFile = 'src\DqixDesktop\Shell\DqixAllFilesBrowser.cs'
 $script:checks = 0
 function Assert([string]$Name, [bool]$Ok) {
     if (-not $Ok) { throw "FAIL: $Name" }
@@ -93,7 +93,7 @@ Assert 'the source tree and the shipped manifest give the same stage keys' (Same
 Assert 'the source tree and the shipped manifest give the same data fingerprint' ((Field $sourceBefore 'DataFingerprint') -eq (Field $manifestBefore 'DataFingerprint'))
 
 Write-Host ('--- step 2: change a GUI-only file (' + $guiFile + ') and rebuild')
-$manifestPath = Join-Path $repo 'src\DqixDesktop\bin\Release\net10.0-windows\dqix-preparation-manifest.json'
+$manifestPath = Join-Path (Split-Path -Parent $app) 'dqix-preparation-manifest.json'
 $manifestStagesBefore = (Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json).Stages | ConvertTo-Json -Depth 8
 Add-Content -LiteralPath (Join-Path $repo $guiFile) -Value '// v1-01 promotion evidence: a GUI-only line, added and removed by the proof run.'
 $build = @($stages | ForEach-Object { $_ })
@@ -135,7 +135,7 @@ Assert 'the refusal names the missing dependency' ((($failed -join "`n")) -match
 Assert 'no manifest was written' (-not (Test-Path -LiteralPath (Join-Path $outDir 'dqix-preparation-manifest.json')))
 
 Write-Host '--- step 5: a missing release dependency fails the identity'
-$data = Join-Path $repo 'dqix-context-rules.json'
+$data = Join-Path $repo 'data\dqix-context-rules.json'
 Rename-Item -LiteralPath $data -NewName 'dqix-context-rules.json.out-of-the-way'
 $ErrorActionPreference = 'Continue'
 $failed = & $dotnet $app -Identity -SourceRoot $repo -RomSHA256 $rom 2>&1

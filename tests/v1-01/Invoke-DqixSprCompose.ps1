@@ -1,4 +1,4 @@
-# Compose a .spr frame into a PNG.
+﻿# Compose a .spr frame into a PNG.
 #
 # Layout from the DQIX wiki, Sprites.md (confirmed on 1,314 of 1,316 sheets):
 #   u16 frame count, u16 version (3)

@@ -1,4 +1,4 @@
-param([string]$ManifestDirectory,[string]$BaselineManifestDirectory,[string]$OutputDirectory,[string]$BaselineCheckpointPath,[string]$ExpectedMapIndexSHA256)
+﻿param([string]$ManifestDirectory,[string]$BaselineManifestDirectory,[string]$OutputDirectory,[string]$BaselineCheckpointPath,[string]$ExpectedMapIndexSHA256)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if(Test-Path -LiteralPath $OutputDirectory){throw 'Additive checkpoint must be fresh.'}
@@ -49,7 +49,7 @@ foreach($name in @('DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVer
     'DqixAdditiveCohort.cs','Add-DqixReplacementMetadata.ps1','Add-DqixVerifiedRawMetadata.ps1','Merge-DqixPrivateCohort.ps1',
     'Merge-DqixAdditiveCohort.ps1','New-DqixViewerCheckpoint.ps1','New-DqixAdditiveCheckpoint.ps1',
     'DqixModelGeometry.cs','DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollision.cs','DqixModelPreview.cs','DqixFonts.cs','Initialize-DqixViewerStartup.ps1')){
-    $helperPath=$(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot ('..\' + $name)) -PathType Leaf) { Join-Path $PSScriptRoot ('..\' + $name) } elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { Join-Path $PSScriptRoot ('..\src\DqixDesktop\' + $name) })
+    $helperPath=$(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot ('..\' + $name)) -PathType Leaf) { Join-Path $PSScriptRoot ('..\' + $name) } elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'src\DqixDesktop') -Recurse -File -Filter $name -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'data') -File -Filter $name -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $PSScriptRoot ('..\src\DqixDesktop\' + $name) } ) })
     $helpers+=@{RelativePath=$name;SHA256=(Get-FileHash -LiteralPath $helperPath).Hash}
 }
 [IO.Directory]::CreateDirectory($OutputDirectory)|Out-Null

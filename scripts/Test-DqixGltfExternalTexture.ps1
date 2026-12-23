@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Proves the glTF writer takes a material's missing texels from the build's archives, by unique exact name.
 .DESCRIPTION

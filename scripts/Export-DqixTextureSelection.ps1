@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Exports selected unique textures as verified, byte-exact PNG copies.
 .DESCRIPTION
@@ -26,7 +26,7 @@ if (-not ('DqixTextureExport' -as [type])) {
     if ('DqixTextureCatalog' -as [type]) {
         $references += [DqixTextureCatalog].Assembly.Location
         if (-not $references[-1]) { throw 'Catalog was compiled in memory. Load catalog and export together in a fresh PowerShell process.' }
-        Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\DqixTextureExport.cs","$PSScriptRoot\..\DqixExportRules.cs" -ReferencedAssemblies $references
+        Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\DqixTextureExport.cs","$PSScriptRoot\..\src\DqixDesktop\Export\DqixExportRules.cs" -ReferencedAssemblies $references
     } else {
         Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\DqixTextureCatalog.cs", "$PSScriptRoot\..\src\DqixDesktop\DqixTextureExport.cs" -ReferencedAssemblies $references
     }

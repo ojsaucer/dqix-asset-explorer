@@ -1,11 +1,11 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string[]]$ManifestPath,
     [Parameter(Mandatory=$true)][string]$OutputPath
 )
 $ErrorActionPreference='Continue'
 $root=Split-Path -Parent $PSScriptRoot
-Add-Type -Path @((Join-Path $root 'src\DqixDesktop\DqixViewerStartup.cs'),(Join-Path $root 'DqixModelGeometry.cs')) -ReferencedAssemblies @('System.Core','System.Xml','System.Xml.Linq','WindowsBase','PresentationCore')
+Add-Type -Path @((Join-Path $root 'src\DqixDesktop\DqixViewerStartup.cs'),(Join-Path $root 'src\DqixDesktop\Models\DqixModelGeometry.cs')) -ReferencedAssemblies @('System.Core','System.Xml','System.Xml.Linq','WindowsBase','PresentationCore')
 $rows=[Collections.Generic.List[object]]::new()
 $manifestPaths=@();foreach($value in $ManifestPath){$manifestPaths+=($value -split ',')|?{$_ -and (Test-Path -LiteralPath $_ -PathType Leaf)}}
 if($manifestPaths.Count -eq 0){throw 'No valid manifests were supplied.'}

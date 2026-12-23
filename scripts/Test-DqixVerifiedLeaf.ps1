@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Synthetic bounded verified-leaf tests. Does not run or modify coverage regressions.
 #>
@@ -17,7 +17,7 @@ if (('DqixCoverage' -as [type]) -or ('DqixGpcVerifier' -as [type])) {
 $root=[IO.Path]::GetFullPath($OutputDirectory)
 if(Test-Path -LiteralPath $root){throw 'Test evidence must be fresh.'}
 [IO.Directory]::CreateDirectory($root)|Out-Null
-Add-Type -Path "$PSScriptRoot\..\DqixCoverage.cs","$PSScriptRoot\..\DqixNarc.cs","$PSScriptRoot\..\DqixGpcVerifier.cs","$PSScriptRoot\..\DqixExportRules.cs"
+Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Analysis\DqixCoverage.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixNarc.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixGpcVerifier.cs","$PSScriptRoot\..\src\DqixDesktop\Export\DqixExportRules.cs"
 $script:checks=0
 $proofs=[Collections.Generic.List[object]]::new()
 $negatives=[Collections.Generic.List[object]]::new()
@@ -149,7 +149,7 @@ $cycle=NewCase 'cyclic-ancestry' @('root.pac','root.pac > tile.bin') @((Pac @('t
 $cycle.Rows[0].Ancestor=$cycle.Leaf.LedgerSource;$cycle.Rows|Export-Csv $cycle.Ledger -NoTypeInformation -Encoding UTF8
 Reject 'cyclic ledger ancestry' { Resolver $cycle } 'ancestry exceeds bound or cycles'
 $outside=NewCase 'outside-root' @('root.pac','root.pac > tile.bin') @((Pac @('tile.bin') @(,$char)),$char) @('root','0')
-$outside.Rows[0].Path="$PSScriptRoot\..\DqixCoverage.cs";$outside.Rows|Export-Csv $outside.Ledger -NoTypeInformation -Encoding UTF8
+$outside.Rows[0].Path="$PSScriptRoot\..\src\DqixDesktop\Analysis\DqixCoverage.cs";$outside.Rows|Export-Csv $outside.Ledger -NoTypeInformation -Encoding UTF8
 Reject 'outside original root' { $rr=Resolver $outside;$rr.Resolve($outside.Leaf.LedgerKey,$outside.Leaf.SHA256,'0') } 'Original root path missing/outside workspace'
 $badRoot=NewCase 'changed-root' @('root.pac','root.pac > tile.bin') @((Pac @('tile.bin') @(,$char)),$char) @('root','0')
 [IO.File]::WriteAllBytes($badRoot.Path,[byte[]]@(1,2,3))

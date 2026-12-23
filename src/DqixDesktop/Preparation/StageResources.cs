@@ -299,7 +299,8 @@ namespace Dqix.Preparation
             foreach (string candidate in SourceRootCandidates()) if (!candidates.Contains(candidate)) candidates.Add(candidate);
             foreach (string candidate in candidates)
             {
-                string table = Path.Combine(candidate, "dqix-preparation-stages.json");
+                string table = Path.Combine(candidate, "data", "dqix-preparation-stages.json");
+                if (!File.Exists(table)) table = Path.Combine(candidate, "dqix-preparation-stages.json");
                 if (!File.Exists(table)) continue;
                 Dictionary<string, object> parsed;
                 try { parsed = DqixResourceJson.Parse(File.ReadAllText(table, Encoding.UTF8)) as Dictionary<string, object>; }
@@ -325,6 +326,20 @@ namespace Dqix.Preparation
                         continue;
                     }
                     string file = Path.Combine(candidate, name.Replace('/', '\\'));
+                    if (!File.Exists(file) && name.IndexOf('/') < 0 && name.IndexOf('\\') < 0)
+                    {
+                        string desktop = Path.Combine(candidate, "src", "DqixDesktop");
+                        if (Directory.Exists(desktop))
+                        {
+                            string[] found = Directory.GetFiles(desktop, name, SearchOption.AllDirectories);
+                            if (found.Length > 0) file = found[0];
+                        }
+                        if (!File.Exists(file))
+                        {
+                            string data = Path.Combine(candidate, "data", name);
+                            if (File.Exists(data)) file = data;
+                        }
+                    }
                     if (!File.Exists(file)) { complete = false; break; }
                     try { computed[name] = HashFile(file); } catch { complete = false; break; }
                 }

@@ -268,7 +268,7 @@ if ($collectionReady) {
     $manifests = $checkpoint.ManifestDirectory
     foreach ($name in @('assets.csv', 'occurrences.csv', 'candidates.csv', 'review.csv')) { Remember "$manifests\$name" }
     . "$PSScriptRoot\DqixGraphicsAdmission.ps1"
-    $approvals = Read-DqixSpriteLayoutEvidence "$PSScriptRoot\..\dqix-sprite-layout-evidence.json" $PSScriptRoot $true
+    $approvals = Read-DqixSpriteLayoutEvidence "$PSScriptRoot\..\data\dqix-sprite-layout-evidence.json" $PSScriptRoot $true
     $keys = @($approvals.Values | ForEach-Object { $_.Source + [char]0 + $_.SourceSHA256.ToLowerInvariant() })
     $library = [DqixViewerLibrary]::new(
         @(Import-Csv -LiteralPath "$manifests\assets.csv"),

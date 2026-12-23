@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Exercises a pinned candidate through actual hidden startup and all viewer sections.
 .DESCRIPTION
@@ -26,7 +26,7 @@ $protected=@{}
 foreach($folder in @('VIEWER_USER_DATA','SYMBOL_LIBRARY_MAIN_CONTEXT_RESOLVER_20261014_D','FONT_MASK_LIBRARY')){
     foreach($file in Get-ChildItem -LiteralPath (Join-Path $root $folder) -File -Recurse){$protected[$file.FullName]=(Get-FileHash -LiteralPath $file.FullName).Hash}
 }
-foreach($name in @('Open-DqixTextureViewer.cmd','Start-DqixTextureViewer.ps1','DqixSymbols.cs','DqixFonts.cs','DqixExportRules.cs','DqixTextureViewer.cs','DqixNitroCell.cs','DqixNitroCellView.cs','DqixModelPreview.cs')){$protected[($(if (Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf) { Join-Path $root $name } else { Join-Path $root ('src\DqixDesktop\' + $name) }))]=(Get-FileHash -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf) { Join-Path $root $name } else { Join-Path $root ('src\DqixDesktop\' + $name) }))).Hash}
+foreach($name in @('Open-DqixTextureViewer.cmd','Start-DqixTextureViewer.ps1','DqixSymbols.cs','DqixFonts.cs','DqixExportRules.cs','DqixTextureViewer.cs','DqixNitroCell.cs','DqixNitroCellView.cs','DqixModelPreview.cs')){$protected[($(if (Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf) { Join-Path $root $name } else { $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path ($root) 'src\DqixDesktop') -Recurse -File -Filter $name -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path ($root) 'data') -File -Filter $name -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $root ('src\DqixDesktop\' + $name) } ) }))]=(Get-FileHash -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf) { Join-Path $root $name } else { $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path ($root) 'src\DqixDesktop') -Recurse -File -Filter $name -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path ($root) 'data') -File -Filter $name -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $root ('src\DqixDesktop\' + $name) } ) }))).Hash}
 $protected[[IO.Path]::GetFullPath($CheckpointPath)]=(Get-FileHash -LiteralPath $CheckpointPath).Hash
 $textures=$null;$viewer=$null
 try {

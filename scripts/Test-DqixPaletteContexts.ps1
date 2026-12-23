@@ -13,8 +13,8 @@ if(![IO.Path]::GetFullPath($output).StartsWith($Workspace.TrimEnd('\')+'\',[Stri
 }
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Web.Extensions
-Add-Type -Path @((Join-Path $Workspace 'DqixGraphics.cs'),(Join-Path $Workspace 'DqixGpcVerifier.cs'),(Join-Path $Workspace 'DqixExportRules.cs'),
-    (Join-Path $Workspace 'DqixRuntimeResourceRoles.cs'),(Join-Path $Workspace 'DqixPaletteContexts.cs')) -ReferencedAssemblies System.Drawing
+Add-Type -Path @((Join-Path $Workspace 'src\DqixDesktop\Graphics\DqixGraphics.cs'),(Join-Path $Workspace 'src\DqixDesktop\Containers\DqixGpcVerifier.cs'),(Join-Path $Workspace 'src\DqixDesktop\Export\DqixExportRules.cs'),
+    (Join-Path $Workspace 'src\DqixDesktop\Data\DqixRuntimeResourceRoles.cs'),(Join-Path $Workspace 'src\DqixDesktop\Graphics\DqixPaletteContexts.cs')) -ReferencedAssemblies System.Drawing
 [void][IO.Directory]::CreateDirectory($output)
 $script:assertions=0;$script:negativeTests=0;$script:actualPixelChecks=0
 $protected=@{}

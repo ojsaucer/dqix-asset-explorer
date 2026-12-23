@@ -1,11 +1,11 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 Add-Type -Path @(
-    (Join-Path $root 'DqixAssetCapability.cs'),
-    (Join-Path $root 'DqixBrowserAdapter.cs'),
-    (Join-Path $root 'DqixBrowserShellModel.cs')
+    (Join-Path $root 'src\DqixDesktop\Core\DqixAssetCapability.cs'),
+    (Join-Path $root 'src\DqixDesktop\Shell\DqixBrowserAdapter.cs'),
+    (Join-Path $root 'src\DqixDesktop\Shell\DqixBrowserShellModel.cs')
 ) -ReferencedAssemblies @('System.Drawing','System.Core','System.Web.Extensions')
 $descriptor=[DqixBrowserItemDescriptor]::new()
 $descriptor.Identity='asset-1'; $descriptor.Label='Synthetic'; $descriptor.State=[DqixBrowserItemState]::Unavailable

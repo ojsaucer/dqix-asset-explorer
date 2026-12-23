@@ -56,7 +56,7 @@ foreach($relative in @('data\data\pack_lv5\fi_s7.bin','data\data\pack_lv5\fi_me.
     $target=Join-Path $data ('UNPACKED\'+$relative);[void][IO.Directory]::CreateDirectory((Split-Path $target -Parent));Copy-Item -LiteralPath (Join-Path $RomRoot $relative) -Destination $target
 }
 # Copy the initializer's hash-bound native runtime evidence, not private packages.
-$evidence=Get-Content -LiteralPath (Join-Path $AppDirectory 'dqix-sprite-layout-evidence.json') -Raw|ConvertFrom-Json
+$evidence=Get-Content -LiteralPath (Join-Path $AppDirectory 'data\dqix-sprite-layout-evidence.json') -Raw|ConvertFrom-Json
 foreach($resource in $evidence.RuntimeResources){
     if(!$resource.RelativePath.StartsWith('UNPACKED\',[StringComparison]::Ordinal)){throw 'Unexpected runtime source root.'}
     $target=Join-Path $data $resource.RelativePath;[void][IO.Directory]::CreateDirectory((Split-Path $target -Parent))

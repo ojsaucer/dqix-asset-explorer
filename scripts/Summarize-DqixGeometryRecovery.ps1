@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$Workspace,
     [Parameter(Mandatory=$true)][string]$BeforeQueue,
@@ -17,7 +17,7 @@ if(Test-Path $OutputDirectory){throw 'Summary output must be fresh.'}
 function Hash($p){(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()}
 $before=@{};foreach($r in (Import-Csv $BeforeQueue)){$before[$r.ContextId]=$r}
 $after=@(Import-Csv $AfterQueue);$test=Get-Content $TestReceipt -Raw|ConvertFrom-Json
-$parser=Join-Path $Workspace 'DqixModelGeometry.cs'
+$parser=Join-Path $Workspace 'src\DqixDesktop\Models\DqixModelGeometry.cs'
 if((Hash $parser) -ne $test.ParserSHA256 -or $test.Checks -ne $test.Passed -or !$test.InputsUnchanged){throw 'Test receipt does not bind current parser or all passing checks.'}
 $transitions=@(foreach($r in $after){
     $old=$before[$r.ContextId]

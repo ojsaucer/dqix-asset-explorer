@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param([string]$SnapshotManifest)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -67,7 +67,7 @@ if($SnapshotManifest){
         [void][IO.Directory]::CreateDirectory((Join-Path $folder 'apicula-latest-windows'))
         [IO.File]::Copy((Join-Path $actual.CodeDirectory 'apicula-latest-windows\apicula.exe'),(Join-Path $folder 'apicula-latest-windows\apicula.exe'))
         [IO.File]::Copy((Join-Path $actual.CodeDirectory 'DqixModelResources.cs'),(Join-Path $folder 'DqixModelResources.cs'))
-        [IO.File]::Copy((Join-Path $actual.CodeDirectory 'DqixExportRules.cs'),(Join-Path $folder 'DqixExportRules.cs'))
+        [IO.File]::Copy((Join-Path $actual.CodeDirectory 'src\DqixDesktop\Export\DqixExportRules.cs'),(Join-Path $folder 'src\DqixDesktop\Export\DqixExportRules.cs'))
     }
     Text (Join-Path $run 'DqixA.cs') 'public class DqixA {}'
     $library=[DqixViewerLibrary]::new([Management.Automation.PSObject[]]@(),[Management.Automation.PSObject[]]@(),$run,[string[]]@())

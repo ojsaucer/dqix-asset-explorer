@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$PackageRelative='SYMBOL_LIBRARY_DIAGNOSTIC_20261014_H',
     [Parameter(Mandatory=$true)][string]$ManifestSHA256,
@@ -144,7 +144,7 @@ try {
     $browser.SetSharedQuery('none-match-diagnostic')
     Reject 'Empty filter cannot export stale diagnostic image' {$browser.ExportCurrentPng("$run\exports")}
     $validation=Confirm-DqixSerializedProtectedInputs $root $map $protected
-    $hashes=@{};foreach($name in @('DqixSymbols.cs','Build-DqixSymbolDiagnostics.ps1','Test-DqixSymbolDiagnostics.ps1','DqixTextureExport.cs','DqixTextureViewer.cs')){$hashes[$name]=(Get-FileHash ($(if (Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf) { Join-Path $root $name } else { Join-Path $root ('src\DqixDesktop\' + $name) }))).Hash}
+    $hashes=@{};foreach($name in @('DqixSymbols.cs','Build-DqixSymbolDiagnostics.ps1','Test-DqixSymbolDiagnostics.ps1','DqixTextureExport.cs','DqixTextureViewer.cs')){$hashes[$name]=(Get-FileHash ($(if (Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf) { Join-Path $root $name } else { $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path ($root) 'src\DqixDesktop') -Recurse -File -Filter $name -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path ($root) 'data') -File -Filter $name -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $root ('src\DqixDesktop\' + $name) } ) }))).Hash}
     $receipt=@{Status='passed-source-bound-native-diagnostic-preview-and-export';PackageRelative=$PackageRelative;ManifestSHA256=$ManifestSHA256;ProtectedInputRecordRelative=$RecordRelative;ProtectedInputRecordSHA256=(Get-FileHash -LiteralPath (Join-Path $root $RecordRelative) -Algorithm SHA256).Hash;Assertions=$checks.Count;Checks=$checks.ToArray();CanonicalIdentitiesNavigated=$navigation;ProvenRgbaComparisons=$provenPixels;DiagnosticRgbaComparisons=$pixels;DiagnosticTransparentPixels=$transparent;DiagnosticOpaquePixels=$opaque;CurrentExports=$outputs.ToArray();CapturedTintBatchExport=$out.Substring($root.Length+1);ProtectedInputs=$map;ProtectedValidation=$validation;CodeHashes=$hashes;VisibleUiLaunched=$false;OwnerRestarted=$false;LauncherChanged=$false;NativePaletteProofAdded=$false}
     [IO.File]::WriteAllText("$run\completion.private.json",($receipt|ConvertTo-Json -Depth 25),[Text.UTF8Encoding]::new($false))
     [pscustomobject]@{Status=$receipt.Status;Assertions=$checks.Count;CompletionRelative=$run.Substring($root.Length+1)+'\completion.private.json';CompletionSHA256=(Get-FileHash "$run\completion.private.json").Hash}

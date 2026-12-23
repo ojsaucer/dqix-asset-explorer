@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$CheckpointPath,
     [Parameter(Mandatory=$true)][string]$OutputPath

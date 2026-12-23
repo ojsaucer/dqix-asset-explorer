@@ -1,4 +1,4 @@
-# Read-only typed export for itemplace2 and itemdrop2. It compiles the frozen GPC member decoder,
+﻿# Read-only typed export for itemplace2 and itemdrop2. It compiles the frozen GPC member decoder,
 # the item-name id column reader and the exporter, then runs it. It writes only to -Out; the ROM is
 # opened read-only.
 [CmdletBinding()]
@@ -10,8 +10,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 Add-Type -Path @(
-    (Join-Path $root 'DqixExportRules.cs'),
-    (Join-Path $root 'DqixGpcVerifier.cs'),
+    (Join-Path $root 'src\DqixDesktop\Export\DqixExportRules.cs'),
+    (Join-Path $root 'src\DqixDesktop\Containers\DqixGpcVerifier.cs'),
     (Join-Path $root 'tests\readers\refused\DqixRefusedFamilies.cs'),
     (Join-Path $root 'tests\readers\refused\DqixItemIds.cs'),
     (Join-Path $PSScriptRoot 'DqixItemSideExport.cs')

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Bounded contract test for the Player Preview browser, inventory model, and session.
 
@@ -23,7 +23,7 @@ $contractFiles = @(
     'DqixPlayerPreview.cs',
     'DqixPlayerPreviewSession.cs',
     'DqixPlayerPreviewBrowser.cs'
-) | ForEach-Object { Join-Path $root $_ }
+) | ForEach-Object { $n=$_; $dqixHit=@(Get-ChildItem -LiteralPath (Join-Path $root 'src\DqixDesktop') -Recurse -File -Filter $n -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $root $n } }
 
 $shim = Join-Path $env:TEMP ('DqixPlayerPreviewUiContract-' + [Guid]::NewGuid().ToString('N') + '.cs')
 @'

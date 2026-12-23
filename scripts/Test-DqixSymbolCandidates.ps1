@@ -124,7 +124,7 @@ try{
 
 # 6: the single default launcher pins the successor candidate package, and this superseded package is
 # pinned nowhere. The successor's own test pins its coordinates exactly.
-$defaultVbs=Join-Path $root 'Open-DqixTextureViewer.vbs'
+$defaultVbs=Join-Path $root 'src\DqixDesktop\Launchers\Open-DqixTextureViewer.vbs'
 Check 'default launcher script exists' (Test-Path -LiteralPath $defaultVbs)
 $vbsText=[IO.File]::ReadAllText($defaultVbs)
 $pinnedPackage=[regex]::Match($vbsText,'-SymbolPackageRelative ""([^""]+)""').Groups[1].Value

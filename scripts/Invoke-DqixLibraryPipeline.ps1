@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Resumably builds and validates a new library without overwriting any release.
 .DESCRIPTION
@@ -57,7 +57,7 @@ try {
         'Test-CuratedDqixLibrary.ps1','Audit-DqixTextureCoverage.ps1','DqixCoverage.cs','DqixNarc.cs','DqixGpcVerifier.cs','DqixExportRules.cs',
         'DqixTextureRoundTrip.cs','dqix-decomp-leads.json','dqix-asset-links.json',
         'Invoke-DqixLibraryPipeline.ps1','TEXTURE_EXPORT\files.csv','TEXTURE_2D\files.csv')) {
-        $path=$(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot ('..\' + $name)) -PathType Leaf) { Join-Path $PSScriptRoot ('..\' + $name) } elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { Join-Path $PSScriptRoot ('..\src\DqixDesktop\' + $name) })
+        $path=$(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot ('..\' + $name)) -PathType Leaf) { Join-Path $PSScriptRoot ('..\' + $name) } elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'src\DqixDesktop') -Recurse -File -Filter $name -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'data') -File -Filter $name -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $PSScriptRoot ('..\src\DqixDesktop\' + $name) } ) })
         if (Test-Path -LiteralPath $path -PathType Leaf) { $inputs.Add($path) }
     }
     $fingerprints=[ordered]@{ SchemaVersion=1; Baseline=$baseline; Supplemental=$supplement; Recovery=$recovery;

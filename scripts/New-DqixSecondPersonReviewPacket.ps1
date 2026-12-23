@@ -55,7 +55,7 @@ if (!('DqixPortableProject' -as [type])) { $reviewPacketDependencyFiles += 'Dqix
 if (!('DqixResearchStore' -as [type])) { $reviewPacketDependencyFiles += @('DqixResearchStore.cs','DqixExportRules.cs', 'DqixResearchWorkflow.cs') }
 if ($reviewPacketDependencyFiles.Count -gt 0) {
     . "$PSScriptRoot\DqixHostCompile.ps1"
-    Add-DqixHostCoreTypes -Root $reviewPacketRoot -Paths @($reviewPacketDependencyFiles | ForEach-Object { $(if (Test-Path -LiteralPath (Join-Path $reviewPacketRoot $_) -PathType Leaf) { Join-Path $reviewPacketRoot $_ } else { Join-Path $reviewPacketRoot ('src\DqixDesktop\' + $_) }) })
+    Add-DqixHostCoreTypes -Root $reviewPacketRoot -Paths @($reviewPacketDependencyFiles | ForEach-Object { $(if (Test-Path -LiteralPath (Join-Path $reviewPacketRoot $_) -PathType Leaf) { Join-Path $reviewPacketRoot $_ } else { $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path ($reviewPacketRoot) 'src\DqixDesktop') -Recurse -File -Filter $_ -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path ($reviewPacketRoot) 'data') -File -Filter $_ -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $reviewPacketRoot ('src\DqixDesktop\' + $_) } ) }) })
 }
 
 function Get-DqixReviewPacketInputPaths {
@@ -65,7 +65,7 @@ function Get-DqixReviewPacketInputPaths {
         [string]$ReferenceIndexPath,
         [string]$ReviewGuidePath
     )
-    $manifest = if ([String]::IsNullOrWhiteSpace($ManifestPath)) { Join-Path $reviewPacketRoot 'dqix-monster-naming-pilot-sources.json' } else { [IO.Path]::GetFullPath($ManifestPath) }
+    $manifest = if ([String]::IsNullOrWhiteSpace($ManifestPath)) { Join-Path $reviewPacketRoot 'data\dqix-monster-naming-pilot-sources.json' } else { [IO.Path]::GetFullPath($ManifestPath) }
     $index = if ([String]::IsNullOrWhiteSpace($ReferenceIndexPath)) { Join-Path $reviewPacketRoot 'data\reference-index\reference-index.json' } else { [IO.Path]::GetFullPath($ReferenceIndexPath) }
     $guide = if ([String]::IsNullOrWhiteSpace($ReviewGuidePath)) { Join-Path $reviewPacketRoot 'docs\workbench\second-person-review-packet.md' } else { [IO.Path]::GetFullPath($ReviewGuidePath) }
     return [pscustomobject]@{ Manifest = $manifest; ReferenceIndex = $index; ReviewGuide = $guide }

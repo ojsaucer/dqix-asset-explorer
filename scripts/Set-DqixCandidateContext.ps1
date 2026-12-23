@@ -14,8 +14,8 @@ param(
     [string]$Workspace
 )
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
-if(!$RulesPath){$RulesPath=(Join-Path $PSScriptRoot '..\dqix-context-rules.json')}
-if(!$LanguageEvidencePath){$LanguageEvidencePath=(Join-Path $PSScriptRoot '..\dqix-language-evidence.json')}
+if(!$RulesPath){$RulesPath=(Join-Path $PSScriptRoot '..\data\dqix-context-rules.json')}
+if(!$LanguageEvidencePath){$LanguageEvidencePath=(Join-Path $PSScriptRoot '..\data\dqix-language-evidence.json')}
 if(!$Workspace){$Workspace = (Split-Path -Parent $PSScriptRoot)}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'

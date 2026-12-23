@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Integrates explicitly reviewed OBG tile candidates into a fresh private cohort.
 .DESCRIPTION
@@ -54,7 +54,7 @@ foreach($source in $sources){
     $source.Disposition=if($source.Language -in @('Neutral','English')){'native-tiles-reviewed'}else{'inspection-only-language-excluded'}
 }
 [IO.Directory]::CreateDirectory($output)|Out-Null
-$policy=Get-Content "$PSScriptRoot\..\dqix-language-evidence.json" -Raw|ConvertFrom-Json
+$policy=Get-Content "$PSScriptRoot\..\data\dqix-language-evidence.json" -Raw|ConvertFrom-Json
 $existing=@{};foreach($a in $policy.Approvals){$existing[$a.Source]=$true}
 $approvals=@(foreach($decision in $review.Sources){
     if($decision.Language -notin @('Neutral','English')){continue}
@@ -68,7 +68,7 @@ function RunStage([string]$Script,[string[]]$Arguments){
     & (Join-Path $PSHOME 'powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot $Script) @Arguments
     if($LASTEXITCODE -ne 0){throw "OBG stage failed: $Script ($LASTEXITCODE)"}
 }
-RunStage 'Set-DqixCandidateContext.ps1' @('-CandidateDirectory',$inputRoot,'-OutputDirectory',"$output\context",'-LanguageEvidencePath',"$output\language-evidence.json",'-RulesPath',"$PSScriptRoot\..\dqix-context-rules.json")
+RunStage 'Set-DqixCandidateContext.ps1' @('-CandidateDirectory',$inputRoot,'-OutputDirectory',"$output\context",'-LanguageEvidencePath',"$output\language-evidence.json",'-RulesPath',"$PSScriptRoot\..\data\dqix-context-rules.json")
 RunStage 'Add-DqixReplacementMetadata.ps1' @('-CandidateDirectory',"$output\context",'-OutputDirectory',"$output\metadata")
 $rows=@(Import-Csv "$output\metadata\candidates.csv")
 $approved=[Collections.Generic.List[object]]::new()

@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $failed = 0
 $checks = 0
@@ -9,7 +9,7 @@ function Check([bool]$condition, [string]$message) {
     else { $script:failed++; Write-Output ("FAIL: " + $message) }
 }
 
-Add-Type -Path (Join-Path $root 'DqixNarc.cs')
+Add-Type -Path (Join-Path $root 'src\DqixDesktop\Containers\DqixNarc.cs')
 
 # Builds a NARC from one or two member byte arrays in memory, so the suite needs no ROM and no fixture.
 function New-NarcFrom([byte[]]$first, [byte[]]$second) {

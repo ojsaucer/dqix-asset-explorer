@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Tries the simplest record rule for mapname.bin and reports how far it walks.
 

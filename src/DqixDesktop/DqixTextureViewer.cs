@@ -4664,7 +4664,7 @@ public sealed class DqixTextureViewer : Form
         }
         var inputs = new DqixMonsterNamingPilot.Inputs {
             DataWorkspace = library.ModelOptions.Workspace,
-            SourceIndexPath = Path.Combine(code,"dqix-monster-naming-pilot-sources.json"),
+            SourceIndexPath = Path.Combine(Path.Combine(code,"data"),"dqix-monster-naming-pilot-sources.json"),
             Region = "USA", Language = "en", MonsterId = 2
         };
         var oldObservation = monsterPilotResult;

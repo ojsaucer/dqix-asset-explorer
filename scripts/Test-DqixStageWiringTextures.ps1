@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -128,23 +128,23 @@ function New-PackedGp1([byte[]]$decoded) {
 
 try {
     Add-Type -Path @(
-        (Join-Path $PSScriptRoot '..\DqixPreparationCache.cs'),
+        (Join-Path $PSScriptRoot '..\src\DqixDesktop\Preparation\DqixPreparationCache.cs'),
         (Join-Path $PSScriptRoot '..\src\DqixDesktop\Preparation\PreparationPaths.cs'),
         (Join-Path $PSScriptRoot '..\src\DqixDesktop\Preparation\StageResources.cs'),
         (Join-Path $PSScriptRoot '..\src\DqixDesktop\Preparation\TextureStage.cs'),
-        (Join-Path $PSScriptRoot '..\DqixLzDecompressor.cs'),
-        (Join-Path $PSScriptRoot '..\DqixExportRules.cs'),
-        (Join-Path $PSScriptRoot '..\DqixGpcVerifier.cs'),
-        (Join-Path $PSScriptRoot '..\DqixAssetContainers.cs'),
-        (Join-Path $PSScriptRoot '..\DqixNarc.cs'),
-        (Join-Path $PSScriptRoot '..\DqixGp2Extractor.cs'),
-        (Join-Path $PSScriptRoot '..\DqixArchiveExtraction.cs')
+        (Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixLzDecompressor.cs'),
+        (Join-Path $PSScriptRoot '..\src\DqixDesktop\Export\DqixExportRules.cs'),
+        (Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixGpcVerifier.cs'),
+        (Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixAssetContainers.cs'),
+        (Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixNarc.cs'),
+        (Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixGp2Extractor.cs'),
+        (Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixArchiveExtraction.cs')
     ) -ReferencedAssemblies @('System.Core', 'System.Web.Extensions', 'System.Drawing') -ErrorAction Stop
 } catch {
     throw ("Texture stage wiring compile failed: " + $_.Exception.ToString())
 }
 
-$tablePath = Join-Path $PSScriptRoot '..\dqix-preparation-stages.json'
+$tablePath = Join-Path $PSScriptRoot '..\data\dqix-preparation-stages.json'
 $table = Get-Content -LiteralPath $tablePath -Raw -Encoding UTF8 | ConvertFrom-Json
 $stageRow = @($table.Stages | Where-Object { $_.Name -ceq 'textures' })[0]
 $stageNames = @(@($stageRow.Files) + @($stageRow.Bodies) + @($stageRow.Scripts) + @($stageRow.Tools))

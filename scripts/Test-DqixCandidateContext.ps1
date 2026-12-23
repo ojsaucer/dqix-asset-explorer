@@ -1,4 +1,4 @@
-Set-StrictMode -Version Latest
+﻿Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $tokens = $null; $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile(
@@ -47,7 +47,7 @@ $result = Get-DqixContext 'data\ani\unknown.spr' 'Unclassified'
 if ($result.ClassificationConfidence -ne 'Unclassified') { throw 'Unknown category given false confidence.' }
 $assertions++
 Write-Host "$assertions context classification assertions passed."
-$rules=Get-Content -LiteralPath "$PSScriptRoot\..\dqix-context-rules.json" -Raw|ConvertFrom-Json
+$rules=Get-Content -LiteralPath "$PSScriptRoot\..\data\dqix-context-rules.json" -Raw|ConvertFrom-Json
 if ($rules.SchemaVersion -ne 1) { throw 'Rule schema mismatch.' }
 foreach ($rule in $rules.Rules) { $null=[regex]::new($rule.Pattern) }
 $enemy=@($rules.Rules|Where-Object { 'data\pack_lv5\enemy.gp2 > b003a.mon > member[0000]' -match $_.Pattern })

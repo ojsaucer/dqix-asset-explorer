@@ -32,8 +32,8 @@ if ($LASTEXITCODE -ne 0) { throw 'The publish step failed.' }
 
 # Everything the application manifest names, so the identity check finds its own files beside
 # the exe. Missing entries fail the build instead of producing a bundle that cannot prepare.
-$manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\dqix-release-files.json') -Raw | ConvertFrom-Json
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\dqix-release-files.json') -Destination $folder -Force
+$manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\data\dqix-release-files.json') -Raw | ConvertFrom-Json
+[void][IO.Directory]::CreateDirectory((Join-Path $folder 'data')); Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\data\dqix-release-files.json') -Destination (Join-Path $folder 'data\dqix-release-files.json') -Force
 $missing = @()
 foreach ($entry in $manifest.Files) {
     $from = Join-Path (Split-Path -Parent $PSScriptRoot) $entry

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Tests the second block of mons_dmy.bin: an index into the first block, or a value per second monster.
 

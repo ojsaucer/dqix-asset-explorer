@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$InputDirectory,
     [string]$OutputDirectory,
@@ -10,8 +10,8 @@ if(!$OutputDirectory){$OutputDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY
 if(!$EvidenceDirectory){$EvidenceDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\evidence')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-Add-Type -Path @("$PSScriptRoot\..\DqixLzDecompressor.cs","$PSScriptRoot\..\DqixExportRules.cs","$PSScriptRoot\..\DqixGp2Extractor.cs","$PSScriptRoot\..\DqixGpcVerifier.cs","$PSScriptRoot\..\DqixAssetContainers.cs","$PSScriptRoot\..\DqixContextRefinement20261012.cs")
-Add-Type -Path "$PSScriptRoot\..\DqixGraphics.cs","$PSScriptRoot\..\DqixNarc.cs" -ReferencedAssemblies System.Drawing
+Add-Type -Path @("$PSScriptRoot\..\src\DqixDesktop\Containers\DqixLzDecompressor.cs","$PSScriptRoot\..\src\DqixDesktop\Export\DqixExportRules.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixGp2Extractor.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixGpcVerifier.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixAssetContainers.cs","$PSScriptRoot\..\src\DqixDesktop\Analysis\DqixContextRefinement20261012.cs")
+Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixGraphics.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixNarc.cs" -ReferencedAssemblies System.Drawing
 $inputRoot=(Resolve-Path -LiteralPath $InputDirectory).Path
 $outputRoot=(Resolve-Path -LiteralPath $OutputDirectory).Path
 $summary=Get-Content -LiteralPath "$outputRoot\summary.json" -Raw | ConvertFrom-Json
@@ -143,7 +143,7 @@ $bytes[8]=$bytes[8] -bxor 1
 $rejected=$false
 try { $null=[DqixContextRefinement20261012]::ReadCast($bytes) } catch { $rejected=$true }
 Assert-Check $rejected 'Malformed NARC size rejected'
-$rules=Get-Content "$PSScriptRoot\..\dqix-context-refinement-20261012.json" -Raw|ConvertFrom-Json
+$rules=Get-Content "$PSScriptRoot\..\data\dqix-context-refinement-20261012.json" -Raw|ConvertFrom-Json
 $numbered=$rules.Rules | Where-Object Id -eq 'numbered-directional-character-sprites'
 foreach ($source in 'data\ani\n001a_en.spr','data\ani\notn001a.spr','data\menu\n001a.spr','data\ani\n001a.spr > unknown') {
     Assert-Check ($source -notmatch $numbered.Pattern) 'Numbered source rule rejects unrelated family' $source

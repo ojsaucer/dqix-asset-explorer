@@ -1,4 +1,4 @@
-# Preparation cache identity model.
+﻿# Preparation cache identity model.
 #
 # One registry declares, for every preparation stage, the output directory, the
 # upstream stages whose receipts it consumes, and the exact source files whose
@@ -60,7 +60,7 @@ function Get-DqixLegacyStageSources {
     if (!$script:DqixLegacySources.stages.Contains($Stage)) { return @() }
     $missing = New-Object 'System.Collections.Generic.List[string]'
     foreach ($name in @($script:DqixLegacySources.stages[$Stage])) {
-        if (!(Test-Path -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot ('..\' + $name)) -PathType Leaf) { Join-Path $PSScriptRoot ('..\' + $name) } elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { Join-Path $PSScriptRoot ('..\src\DqixDesktop\' + $name) })) -PathType Leaf)) { $missing.Add($name) }
+        if (!(Test-Path -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot ('..\' + $name)) -PathType Leaf) { Join-Path $PSScriptRoot ('..\' + $name) } elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'src\DqixDesktop') -Recurse -File -Filter $name -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'data') -File -Filter $name -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $PSScriptRoot ('..\src\DqixDesktop\' + $name) } ) })) -PathType Leaf)) { $missing.Add($name) }
     }
     return $missing.ToArray()
 }
@@ -82,7 +82,7 @@ function Get-DqixLegacySourceNames {
 function Get-DqixPreparationRegistry {
     # One authoritative table shared with the C# pipeline: dqix-preparation-stages.json. Same
     # names, order, folders, files, bodies, scripts and tools in both implementations.
-    $tablePath = Join-Path $PSScriptRoot '..\dqix-preparation-stages.json'
+    $tablePath = Join-Path $PSScriptRoot '..\data\dqix-preparation-stages.json'
     if (!(Test-Path -LiteralPath $tablePath -PathType Leaf)) { throw "Shared preparation stage table is missing: $tablePath" }
     $table = Get-Content -LiteralPath $tablePath -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($table.SchemaVersion -ne 1) { throw 'Unsupported shared preparation stage table schema.' }
@@ -138,15 +138,44 @@ function Get-DqixPreparationApplicationFiles {
     )
 }
 
+function ConvertTo-DqixDeclaredName {
+    param([string]$Name)
+    $n = ($Name -replace '\\','/')
+    if ($n -match '^src/DqixDesktop/(.+/)?([^/]+[.]cs)$') { return $Matches[2] }
+    if ($n -match '^src/DqixDesktop/Launchers/([^/]+)$') { return $Matches[1] }
+    if ($n -match '^data/([^/]+)$') { return $Matches[1] }
+    return $Name
+}
+
+function Resolve-DqixSourcePath {
+    param([string]$Root, [string]$Name)
+    $rootPath = [IO.Path]::GetFullPath($Root)
+    $direct = Join-Path $rootPath ($Name -replace '/', '\\')
+    if (Test-Path -LiteralPath $direct -PathType Leaf) { return $direct }
+    if ($Name -notmatch '[\\/]') {
+        $desktop = Join-Path $rootPath 'src\DqixDesktop'
+        if (Test-Path -LiteralPath $desktop -PathType Container) {
+            $found = @(Get-ChildItem -LiteralPath $desktop -Recurse -File -Filter $Name | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1)
+            if ($found.Count -gt 0) { return $found[0].FullName }
+        }
+        $candidate = Join-Path (Join-Path $rootPath 'data') $Name
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    }
+    return $null
+}
+
 function Get-DqixPreparationSpec {
     param([Parameter(Mandatory = $true)][string]$Root)
-    $path = Join-Path $Root 'dqix-release-files.json'
+    $path = Join-Path (Join-Path $Root 'data') 'dqix-release-files.json'
+    if (!(Test-Path -LiteralPath $path -PathType Leaf)) { $path = Join-Path $Root 'data\dqix-release-files.json' }
     $spec = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
     $files = New-Object 'System.Collections.Generic.List[string]'
     $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
     foreach ($entry in @($spec.Files)) {
         if ([string]::IsNullOrWhiteSpace($entry)) { throw 'Release allowlist contains an empty file name.' }
-        if ($seen.Add($entry)) { $files.Add($entry) }
+        if ($null -eq (Resolve-DqixSourcePath -Root $Root -Name ([string]$entry))) { throw "Release allowlisted file is missing: $entry" }
+        $declared = ConvertTo-DqixDeclaredName ([string]$entry)
+        if ($seen.Add($declared)) { $files.Add($declared) }
     }
     [pscustomobject]@{ Files = $files.ToArray(); ToolPath = [string]$spec.Tool.Path; Root = [IO.Path]::GetFullPath($Root) }
 }
@@ -175,12 +204,8 @@ function Get-DqixPreparationHashes {
     if (![string]::IsNullOrWhiteSpace($spec.ToolPath) -and $seen.Add($spec.ToolPath)) { $needed.Add($spec.ToolPath) }
     $hashes = [ordered]@{}
     foreach ($relative in $needed.ToArray()) {
-        $path = Join-Path $rootPath ($relative -replace '/', '\')
-        if (!(Test-Path -LiteralPath $path -PathType Leaf) -and $relative -notmatch '[\\/]') {
-            $ported = Join-Path $rootPath ('src\DqixDesktop\' + $relative)
-            if (Test-Path -LiteralPath $ported -PathType Leaf) { $path = $ported }
-        }
-        if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Preparation stage input is missing: $relative" }
+        $path = Resolve-DqixSourcePath -Root $rootPath -Name $relative
+        if ($null -eq $path -or !(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Preparation stage input is missing: $relative" }
         $hashes[$relative] = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
     }
     if ($null -eq $cached) { $script:DqixPreparationHashMap = @{} } elseif ($null -eq $cached.Value) { $script:DqixPreparationHashMap = @{} }
@@ -259,12 +284,8 @@ function Get-DqixPreparationIdentity {
     $application = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
     foreach ($name in @(Get-DqixPreparationApplicationFiles)) {
         if (-not $application.Add($name)) { throw "Application-only classification repeats: $name" }
-        $applicationPath = Join-Path $rootPath $name
-        if (!(Test-Path -LiteralPath $applicationPath -PathType Leaf)) {
-            $ported = Join-Path $rootPath ('src\DqixDesktop\' + $name)
-            if (Test-Path -LiteralPath $ported -PathType Leaf) { $applicationPath = $ported }
-        }
-        if (!(Test-Path -LiteralPath $applicationPath -PathType Leaf)) { throw "Application-only entry is not a shippable file: $name" }
+        $applicationPath = Resolve-DqixSourcePath -Root $rootPath -Name $name
+        if ($null -eq $applicationPath) { throw "Application-only entry is not a shippable file: $name" }
     }
     $allowlisted = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
     foreach ($name in $spec.Files) { [void]$allowlisted.Add($name) }

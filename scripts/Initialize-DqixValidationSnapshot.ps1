@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$SnapshotManifest,
     [Parameter(Mandatory=$true)][string]$SnapshotSHA256,
@@ -66,7 +66,7 @@ Add-Type -Path @($state.Manifest.Helpers|ForEach-Object {Join-Path $state.CodeDi
     (Join-Path $wpf 'WindowsBase.dll'),(Join-Path $wpf 'PresentationCore.dll'),(Join-Path $wpf 'PresentationFramework.dll'),(Join-Path $wpf 'WindowsFormsIntegration.dll'),[Management.Automation.PSObject].Assembly.Location)
 if(![DqixModelOptions].GetField('CodeDirectory')){throw 'Snapshot loader does not support isolated code verification.'}
 . (Join-Path $state.CodeDirectory 'DqixGraphicsAdmission.ps1')
-$approvals=Read-DqixSpriteLayoutEvidence (Join-Path $state.CodeDirectory 'dqix-sprite-layout-evidence.json') $Workspace $true
+$approvals=Read-DqixSpriteLayoutEvidence (Join-Path $state.CodeDirectory 'data\dqix-sprite-layout-evidence.json') $Workspace $true
 $keys=[string[]]@($approvals.Values|ForEach-Object {$_.Source+[char]0+$_.SourceSHA256.ToLowerInvariant()})
 $inputs=[Collections.Generic.List[DqixStartupInput]]::new()
 foreach($entry in $state.Manifest.Files){

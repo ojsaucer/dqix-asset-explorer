@@ -31,8 +31,8 @@ if (Test-Path -LiteralPath $output) { throw 'Monster-model evidence output must 
 if ($output.StartsWith($unpacked+'\',[StringComparison]::OrdinalIgnoreCase)) {
     throw 'Monster-model evidence output cannot be inside the unpacked original inputs.'
 }
-if (!('DqixOverlayEvidence' -as [type])) { Add-Type -Path "$PSScriptRoot\..\DqixOverlayEvidence.cs" }
-if (!('DqixAssetContainers' -as [type])) { Add-Type -Path @("$PSScriptRoot\..\DqixLzDecompressor.cs","$PSScriptRoot\..\DqixExportRules.cs","$PSScriptRoot\..\DqixGp2Extractor.cs","$PSScriptRoot\..\DqixGpcVerifier.cs","$PSScriptRoot\..\DqixAssetContainers.cs") }
+if (!('DqixOverlayEvidence' -as [type])) { Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Data\DqixOverlayEvidence.cs" }
+if (!('DqixAssetContainers' -as [type])) { Add-Type -Path @("$PSScriptRoot\..\src\DqixDesktop\Containers\DqixLzDecompressor.cs","$PSScriptRoot\..\src\DqixDesktop\Export\DqixExportRules.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixGp2Extractor.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixGpcVerifier.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixAssetContainers.cs") }
 
 function Resolve-DqixMonsterModel {
     <#

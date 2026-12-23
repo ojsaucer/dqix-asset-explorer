@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$RomPath,
     [string]$Workspace,
@@ -16,8 +16,8 @@ $RomPath = Get-DqixLocalPath $RomPath
 $Workspace = Assert-DqixPreparationWorkspace $Workspace $RomPath
 & "$PSScriptRoot\Verify-DqixDependencies.ps1" -Workspace (Split-Path -Parent $PSScriptRoot)
 $CancellationToken.ThrowIfCancellationRequested()
-if (!('DqixRomImport' -as [type])) { Add-Type -Path "$PSScriptRoot\..\DqixRomImport.cs" }
-if (!('DqixDatabaseSchema' -as [type])) { Add-Type -Path "$PSScriptRoot\..\DqixDatabaseSchema.cs" -ReferencedAssemblies System.Web.Extensions, System.Core }
+if (!('DqixRomImport' -as [type])) { Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Containers\DqixRomImport.cs" }
+if (!('DqixDatabaseSchema' -as [type])) { Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Data\DqixDatabaseSchema.cs" -ReferencedAssemblies System.Web.Extensions, System.Core }
 $identity = [DqixRomImport]::Read($RomPath)
 if (!$identity.Supported) { throw $identity.Reason }
 $scope = [DqixRomImport]::ResolveWorkspace($identity, $Workspace)
@@ -274,7 +274,7 @@ Stage 'recovery' 'TEXTURE_WRAPPED' {
     # One compile call: DqixGraphics needs NarcReader from DqixNarc.cs, and a type added in one call is not
     # visible to the next.
     if (!('DqixAssetContainers' -as [type]) -or !('DqixGraphics' -as [type])) {
-        Add-Type -Path @('DqixAssetContainers.cs','DqixNarc.cs','DqixGpcVerifier.cs','DqixExportRules.cs','DqixGp2Extractor.cs','DqixLzDecompressor.cs','DqixGraphics.cs' | ForEach-Object { $(if (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) $_) -PathType Leaf) { Join-Path (Split-Path -Parent $PSScriptRoot) $_ } else { Join-Path $PSScriptRoot $_ }) }) -ReferencedAssemblies System.Drawing, System.Core
+        Add-Type -Path @('DqixAssetContainers.cs','DqixNarc.cs','DqixGpcVerifier.cs','DqixExportRules.cs','DqixGp2Extractor.cs','DqixLzDecompressor.cs','DqixGraphics.cs' | ForEach-Object { $(if (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) $_) -PathType Leaf) { Join-Path (Split-Path -Parent $PSScriptRoot) $_ } elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot $_) -PathType Leaf) { Join-Path $PSScriptRoot $_ } else { $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'src\DqixDesktop') -Recurse -File -Filter $_ -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'data') -File -Filter $_ -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $PSScriptRoot $_ } }) }) -ReferencedAssemblies System.Drawing, System.Core
     }
     $wrappedRoot = Join-Path $data 'TEXTURE_WRAPPED'
     [IO.Directory]::CreateDirectory((Join-Path $wrappedRoot 'decoded')) | Out-Null

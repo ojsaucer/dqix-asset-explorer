@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Integrated contract test for the bounded Player Preview surface.
 
@@ -92,7 +92,7 @@ $files = @(
     'DqixPlayerPreview.cs', 'DqixPlayerPreviewSession.cs',
     'DqixPlayerPreviewRenderAdapter.cs', 'DqixPlayerPreviewMeshProvider.cs',
     'DqixPlayerPreviewBrowser.cs', 'DqixModelGeometry.cs', 'DqixModelRaster.cs'
-) | ForEach-Object { $(if (Test-Path -LiteralPath (Join-Path $root $_) -PathType Leaf) { Join-Path $root $_ } else { Join-Path $root ('src\DqixDesktop\' + $_) }) }
+) | ForEach-Object { $(if (Test-Path -LiteralPath (Join-Path $root $_) -PathType Leaf) { Join-Path $root $_ } else { $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path ($root) 'src\DqixDesktop') -Recurse -File -Filter $_ -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path ($root) 'data') -File -Filter $_ -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $root ('src\DqixDesktop\' + $_) } ) }) }
 
 $workspace = Join-Path ([IO.Path]::GetTempPath()) ('dqix-player-preview-integrated-' + [guid]::NewGuid().ToString('N'))
 try {

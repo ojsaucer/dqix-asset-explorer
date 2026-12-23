@@ -1,4 +1,4 @@
-# Independent Agent 4 review check for NARC, PAC, CountOffset and GPC1 container viewing,
+﻿# Independent Agent 4 review check for NARC, PAC, CountOffset and GPC1 container viewing,
 # All Files routes and the Packages panel scan cache.
 # Read-only on the accepted workspace and canonical universal inventory.
 # Writes only temporary extracts under -TestRoot. Needs Windows PowerShell -STA.

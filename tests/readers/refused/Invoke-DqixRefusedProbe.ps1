@@ -1,4 +1,4 @@
-# Read-only probe. Compiles the frozen refused-family reader and the probe, then prints the measured
+﻿# Read-only probe. Compiles the frozen refused-family reader and the probe, then prints the measured
 # facts for the families named on the command line. Writes only to -Out.
 [CmdletBinding()]
 param(
@@ -9,8 +9,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -Path @(
-    (Join-Path $PSScriptRoot '..\..\..\DqixExportRules.cs'),
-    (Join-Path $PSScriptRoot '..\..\..\DqixGpcVerifier.cs'),
+    (Join-Path $PSScriptRoot '..\..\..\src\DqixDesktop\Export\DqixExportRules.cs'),
+    (Join-Path $PSScriptRoot '..\..\..\src\DqixDesktop\Containers\DqixGpcVerifier.cs'),
     (Join-Path $PSScriptRoot 'DqixRefusedFamilies.cs'),
     (Join-Path $PSScriptRoot 'DqixRefusedProbe.cs')
 ) -ReferencedAssemblies @('System.Core', 'System.Web.Extensions') -ErrorAction Stop

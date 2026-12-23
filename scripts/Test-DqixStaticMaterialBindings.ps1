@@ -1,11 +1,11 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param([Parameter(Mandatory=$true)][string]$OutputDirectory)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath($OutputDirectory)
 if(Test-Path $root){throw 'Fresh test directory required.'}
 $null=[IO.Directory]::CreateDirectory($root)
-Add-Type -Path "$PSScriptRoot\..\DqixTextureEvidence.cs" -ReferencedAssemblies System.Drawing
+Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixTextureEvidence.cs" -ReferencedAssemblies System.Drawing
 $script:assertions=0
 function Assert([bool]$Ok,[string]$Message){if(!$Ok){throw $Message};$script:assertions++}
 function U16([byte[]]$B,[int]$O,[int]$V){[Buffer]::BlockCopy([BitConverter]::GetBytes([uint16]$V),0,$B,$O,2)}

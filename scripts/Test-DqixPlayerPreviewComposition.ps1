@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Player preview composition test: evidence -> compatible parts -> preview config -> scene.
 #>
@@ -8,8 +8,8 @@ $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 function Assert([string]$Name,[bool]$Condition){ if(!$Condition){ throw "FAIL: $Name" } }
 $files=@('DqixPlayerAssemblyEvidence.cs','DqixPlayerPreview.cs','DqixAssetCapability.cs')
-foreach ($f in $files){ if(!(Test-Path -LiteralPath (Join-Path $root $f))){ throw "Missing $f" } }
-Add-Type -Path ($files | ForEach-Object { Join-Path $root $_ }) -ReferencedAssemblies @('System.Core')
+foreach ($f in $files){ if(!(Test-Path -LiteralPath (Join-Path $root $f)) -and @(Get-ChildItem -LiteralPath (Join-Path $root 'src\DqixDesktop') -Recurse -File -Filter $f -ErrorAction SilentlyContinue).Count -eq 0){ throw "Missing $f" } }
+Add-Type -Path ($files | ForEach-Object { $n=$_; $dqixHit=@(Get-ChildItem -LiteralPath (Join-Path $root 'src\DqixDesktop') -Recurse -File -Filter $n -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $root $n } }) -ReferencedAssemblies @('System.Core')
 
 $ev=[DqixPlayerAssemblyEvidence]::new()
 $ev.ManifestId='m1'; $ev.Provenance='test'; $ev.Confidence='high'

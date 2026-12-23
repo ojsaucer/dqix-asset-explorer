@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -9,7 +9,7 @@ $ErrorActionPreference = 'Stop'
 # reads the page source and fails when any of those three guards is removed.
 $checks = 0
 function Assert([bool]$Ok, [string]$Message) { if (!$Ok) { throw $Message }; $script:checks++ }
-$source = Join-Path $PSScriptRoot '..\DqixAllFilesBrowser.cs'
+$source = Join-Path $PSScriptRoot '..\src\DqixDesktop\Shell\DqixAllFilesBrowser.cs'
 Assert (Test-Path -LiteralPath $source -PathType Leaf) "The All Files page source is missing: $source"
 $text = [IO.File]::ReadAllText($source)
 Assert ($text -match 'memberRowsShownHits') 'The All Files page no longer separates search hits from the opened package''s rows.'

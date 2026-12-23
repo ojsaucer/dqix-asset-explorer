@@ -1,4 +1,4 @@
-# Independent Agent 4 review check for the loose unresolved BIN wave.
+﻿# Independent Agent 4 review check for the loose unresolved BIN wave.
 # Read-only over the accepted workspace, canonical inventory, run3 inventory and reviewed tree.
 # Checks the 253-row census, raw decodes for the 3 proved layouts, all 250 event-localization
 # placeholder refusals, Claimed gating, panel controls and PNG export. Writes only under -TestRoot.

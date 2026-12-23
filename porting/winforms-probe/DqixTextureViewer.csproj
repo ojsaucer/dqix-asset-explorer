@@ -1,4 +1,4 @@
-<!--
+﻿<!--
   Compatibility probe only. This is not the product project.
   It asks one question: do the existing viewer and decoder sources compile as ordinary
   C# files in a normal Windows Forms project, with no Add-Type and no PowerShell?
@@ -19,6 +19,6 @@
     <NoWarn>CS0169;CS0414;CS0649;CS8981</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\..\*.cs" />
+    <Compile Include="..\..\src\DqixDesktop\**\*.cs" Exclude="..\..\src\DqixDesktop\bin\**;..\..\src\DqixDesktop\obj\**" />
   </ItemGroup>
 </Project>

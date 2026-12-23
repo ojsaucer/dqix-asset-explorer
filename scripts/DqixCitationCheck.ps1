@@ -44,7 +44,7 @@ if (!('DqixResearchStore' -as [type])) { $citationCheckDependencyFiles += 'DqixR
 if (!('DqixCitationCheck' -as [type])) { $citationCheckDependencyFiles += 'DqixCitationCheck.cs' }
 if ($citationCheckDependencyFiles.Count -gt 0) {
     . "$PSScriptRoot\DqixHostCompile.ps1"
-    Add-DqixHostCoreTypes -Root $citationCheckRoot -Paths @($citationCheckDependencyFiles | ForEach-Object { $(if (Test-Path -LiteralPath (Join-Path $citationCheckRoot $_) -PathType Leaf) { Join-Path $citationCheckRoot $_ } else { Join-Path $citationCheckRoot ('src\DqixDesktop\' + $_) }) })
+    Add-DqixHostCoreTypes -Root $citationCheckRoot -Paths @($citationCheckDependencyFiles | ForEach-Object { $(if (Test-Path -LiteralPath (Join-Path $citationCheckRoot $_) -PathType Leaf) { Join-Path $citationCheckRoot $_ } else { $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path ($citationCheckRoot) 'src\DqixDesktop') -Recurse -File -Filter $_ -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path ($citationCheckRoot) 'data') -File -Filter $_ -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $citationCheckRoot ('src\DqixDesktop\' + $_) } ) }) })
 }
 
 function Invoke-DqixCitationCheck {

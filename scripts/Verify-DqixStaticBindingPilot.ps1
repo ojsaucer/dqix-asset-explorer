@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$EvidenceDirectory,
     [Parameter(Mandatory=$true)][string]$CandidateDirectory,
@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath($OutputDirectory)
 if(Test-Path $root){throw 'Fresh proof directory required.'}
 $null=[IO.Directory]::CreateDirectory($root)
-Add-Type -Path "$PSScriptRoot\..\DqixTextureEvidence.cs" -ReferencedAssemblies System.Drawing
+Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixTextureEvidence.cs" -ReferencedAssemblies System.Drawing
 $resources=@(Import-Csv (Join-Path $EvidenceDirectory 'resources.csv'))
 $targets=@(Import-Csv (Join-Path $EvidenceDirectory 'targets.csv'))
 $nativeBefore=@(Import-Csv (Join-Path $EvidenceDirectory 'native-before.csv'))

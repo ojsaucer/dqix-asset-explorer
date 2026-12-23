@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Tests whether 0x74 is the other half of the 0x73 placement pair in .bmbl.
 
@@ -23,7 +23,7 @@ $repo = Join-Path $PSScriptRoot '..\..'
 Push-Location $repo
 try {
     . .\scripts\CompileAll2.ps1 | Out-Null
-    if (-not ('DqixLzDecompressor' -as [type])) { Add-Type -Path (Join-Path $repo 'DqixLzDecompressor.cs') }
+    if (-not ('DqixLzDecompressor' -as [type])) { Add-Type -Path (Join-Path $repo 'src\DqixDesktop\Containers\DqixLzDecompressor.cs') }
     if (-not ('NarcReader' -as [type])) {
         $narcText = Get-Content (Join-Path $PSScriptRoot 'Measure-DqixNarcCensus.ps1') -Raw
         $narcMatch = [regex]::Match($narcText, "(?s)Add-Type -TypeDefinition @'\r?\n(.*?)\r?\n'@")

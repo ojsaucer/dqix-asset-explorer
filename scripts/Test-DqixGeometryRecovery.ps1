@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$Workspace,
     [Parameter(Mandatory=$true)][string]$BeforeQueue,
@@ -59,14 +59,14 @@ function Fixture([double[]]$coordinates,[double[]]$joint=$identity,[double[]]$in
 <scene><instance_visual_scene url="#scene"/></scene></COLLADA>
 "@
 }
-$sourcePath=Join-Path $Workspace 'DqixModelGeometry.cs';$startupPath=Join-Path $Workspace 'DqixViewerStartup.cs'
+$sourcePath=Join-Path $Workspace 'src\DqixDesktop\Models\DqixModelGeometry.cs';$startupPath=Join-Path $Workspace 'DqixViewerStartup.cs'
 foreach($p in @($sourcePath,$startupPath,$BeforeQueue,$AfterQueue,$SharedAttributeCohort)){Protect $p}
 $source=[IO.File]::ReadAllText($sourcePath);$startup=[IO.File]::ReadAllText($startupPath)
 $start=$startup.IndexOf('    public static void NoLinks(string path)');$end=$startup.IndexOf('    public static void PrivateDirectory(string path)',$start)
 $guard='public static class DqixViewerStartup { static void Check(bool c,string s) {if(!c)throw new System.IO.InvalidDataException(s);}'+$startup.Substring($start,$end-$start)+'}'
 Add-Type -TypeDefinition ($source+$guard) -ReferencedAssemblies @('System.Core','System.Xml','System.Xml.Linq','WindowsBase','PresentationCore')
-Add-Type -Path (Join-Path $Workspace 'Test-DqixNativeGeometryEvidence.cs') -ReferencedAssemblies @('System.Core')
-Add-Type -Path (Join-Path $Workspace 'Test-DqixQuadEvidence.cs') -ReferencedAssemblies @('System.Core','System.Xml','System.Xml.Linq','WindowsBase','PresentationCore')
+Add-Type -Path (Join-Path $Workspace 'src\DqixDesktop\Tests\Test-DqixNativeGeometryEvidence.cs') -ReferencedAssemblies @('System.Core')
+Add-Type -Path (Join-Path $Workspace 'src\DqixDesktop\Tests\Test-DqixQuadEvidence.cs') -ReferencedAssemblies @('System.Core','System.Xml','System.Xml.Linq','WindowsBase','PresentationCore')
 $before=@{};foreach($r in (Import-Csv $BeforeQueue)){$before[$r.ContextId]=$r}
 $after=@(Import-Csv $AfterQueue)
 Assert 'Exact retained 555-context queue identity' ($before.Count -eq 555 -and $after.Count -eq 555 -and @($after|Where-Object {!$before.ContainsKey($_.ContextId)}).Count -eq 0)

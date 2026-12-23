@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Dumps the first 320 bytes of mapname.bin as hex and Shift-JIS text.
 #>

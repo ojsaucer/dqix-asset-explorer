@@ -14,8 +14,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $paths = @(
-    (Join-Path $root 'DqixExportRules.cs'),
-    (Join-Path $root 'DqixAudioInventory.cs'),
+    (Join-Path $root 'src\DqixDesktop\Export\DqixExportRules.cs'),
+    (Join-Path $root 'src\DqixDesktop\Media\DqixAudioInventory.cs'),
     (Join-Path $PSScriptRoot 'DqixSoundEffectAudit.cs')
 )
 Add-Type -Path $paths -ReferencedAssemblies @('System.Core', 'System.Web.Extensions') -ErrorAction Stop

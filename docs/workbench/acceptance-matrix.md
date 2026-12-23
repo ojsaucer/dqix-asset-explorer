@@ -1,4 +1,4 @@
-# Acceptance matrix (Wave 4 Q1)
+﻿# Acceptance matrix (Wave 4 Q1)
 
 Status: partially verified, updated 2026-10-20. G1 and the packaged-startup part of G0
 are evidenced; G2–G4 remain open. The R3 public fresh-user package acceptance passes
@@ -155,6 +155,7 @@ package. Packaged `-ValidateOnly` against the real fresh map checkpoint exited 0
 earlier existing-workspace check. R3 default discovery with external prepared data still
 correctly requires relocation.
 
-Release flatness: the bundle is intentionally directory-free. The reviewed monster-pilot
-manifest ships as top-level `dqix-monster-naming-pilot-sources.json`; the release verifier
-and `Test-DqixExternalPathBundle.ps1` reject nested paths and extra directories.
+Release layout: the bundle mirrors repository-relative paths, including `data/` and
+`src/DqixDesktop/`. The reviewed monster-pilot manifest ships as
+`data/dqix-monster-naming-pilot-sources.json`; the release verifier and
+`Test-DqixExternalPathBundle.ps1` reject files or directories not named by the release manifest.

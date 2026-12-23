@@ -1,11 +1,11 @@
-<#
+﻿<#
 .SYNOPSIS
 PowerShell helpers for DQIX research persistence and exchange.
 #>
 if (!('DqixResearchStore' -as [type])) {
     # One model assembly regardless of which research wrapper is imported first.
     . "$PSScriptRoot\DqixHostCompile.ps1"
-    Add-DqixHostCoreTypes -Root (Split-Path -Parent $PSScriptRoot) -Paths @((Join-Path $PSScriptRoot '..\src\DqixDesktop\DqixResearchStore.cs'),(Join-Path $PSScriptRoot '..\DqixExportRules.cs'),(Join-Path $PSScriptRoot '..\DqixResearchWorkflow.cs'))
+    Add-DqixHostCoreTypes -Root (Split-Path -Parent $PSScriptRoot) -Paths @((Join-Path $PSScriptRoot '..\src\DqixDesktop\DqixResearchStore.cs'),(Join-Path $PSScriptRoot '..\src\DqixDesktop\Export\DqixExportRules.cs'),(Join-Path $PSScriptRoot '..\src\DqixDesktop\Research\DqixResearchWorkflow.cs'))
 }
 $version=[DqixResearchStore].GetField('ImplementationVersion')
 if (!$version -or $version.GetRawConstantValue() -cne 'dqix-research-2') { throw 'Stale research models loaded; use a fresh PowerShell process.' }

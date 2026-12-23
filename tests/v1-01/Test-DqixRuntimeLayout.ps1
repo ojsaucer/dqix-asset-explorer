@@ -1,4 +1,4 @@
-# V1.0 Phase A proof: tools and temporary work live inside the workspace.
+﻿# V1.0 Phase A proof: tools and temporary work live inside the workspace.
 # The runtime type is compiled as it ships. Every staging case is a real folder on disk: success,
 # cancel, and the sweep that a crashed run leaves for the next start. The converter rule is proved
 # with real files in the three places it searches.
@@ -119,7 +119,7 @@ Set-Content -LiteralPath $movie -Value 'ffmpeg' -Encoding ASCII
 Assert 'the movie converter is found in Runtime\tools' (([Dqix.Working.DqixRuntimeLayout]::FindMovieConverter($ws, $run)) -eq $movie)
 
 # ---- 8. The compiled tree no longer writes to TEMP or AppData ----
-$files = Get-ChildItem -LiteralPath $repo -Filter *.cs -File | Where-Object {
+$files = Get-ChildItem -LiteralPath (Join-Path $repo 'src\DqixDesktop') -Filter *.cs -Recurse -File | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' -and
     $_.Name -notin @('DqixModelResources.cs', 'DqixTextureCatalog.cs', 'DqixTextureExport.cs', 'DqixTextureViewer.cs', 'DqixViewerStartup.cs', 'DqixResearchStore.cs') -and $_.Name -notlike 'Test-*'
 }
 $tempHits = @($files | Select-String -Pattern 'Path\.GetTempPath|LocalApplicationData' -List)

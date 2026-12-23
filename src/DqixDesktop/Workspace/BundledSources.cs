@@ -89,7 +89,34 @@ namespace Dqix.Working
 
         static string Resolve(string first, string second, string name, string kind)
         {
-            string beside = String.IsNullOrEmpty(first) ? null : Path.Combine(first, name);
+            string beside = null;
+            if (!String.IsNullOrEmpty(first))
+            {
+                string moved = Path.Combine(first, "data", name);
+                if (File.Exists(moved)) beside = moved;
+                else
+                {
+                    string legacy = Path.Combine(first, name);
+                    if (File.Exists(legacy)) beside = legacy;
+                    else
+                    {
+                        string desktop = Path.Combine(first, "src", "DqixDesktop");
+                        if (Directory.Exists(desktop) && name.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+                        {
+                            string[] found = Directory.GetFiles(desktop, name, SearchOption.AllDirectories);
+                            foreach (string candidate in found)
+                            {
+                                string relative = candidate.Substring(desktop.Length + 1).Replace('\\', '/');
+                                if (relative.IndexOf("/bin/", StringComparison.OrdinalIgnoreCase) >= 0 || relative.StartsWith("bin/", StringComparison.OrdinalIgnoreCase)
+                                    || relative.IndexOf("/obj/", StringComparison.OrdinalIgnoreCase) >= 0 || relative.StartsWith("obj/", StringComparison.OrdinalIgnoreCase)) continue;
+                                beside = candidate;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (beside == null) beside = Path.Combine(first, name);
+            }
             if (beside != null && File.Exists(beside)) return beside;
             string extracted = String.IsNullOrEmpty(second) ? null : Path.Combine(second, name);
             if (extracted != null && File.Exists(extracted)) return extracted;

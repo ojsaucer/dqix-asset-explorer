@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Builds the universal inventory stage (UNIVERSAL_INVENTORY) from the ROM.
 .DESCRIPTION
@@ -33,7 +33,8 @@ if (!('DqixUniversalInventory' -as [type])) {
         @{ Type = 'DqixCensusRules'; File = 'DqixCensusRules.cs' },
         @{ Type = 'DqixUniversalInventory'; File = 'DqixUniversalInventory.cs' }
     )
-    $missing = @($helpers | Where-Object { !($_.Type -as [type]) } | ForEach-Object { Join-Path (Split-Path -Parent $PSScriptRoot) $_.File })
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    $missing = @($helpers | Where-Object { !($_.Type -as [type]) } | ForEach-Object { $fileName = $_.File; $hit = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'src\DqixDesktop') -Recurse -File -Filter $fileName -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1); if ($hit.Count -gt 0) { $hit[0].FullName } else { Join-Path $repoRoot $fileName } })
     if ($missing.Count -gt 0) { Add-Type -Path $missing -ReferencedAssemblies System.Drawing, System.Core }
 }
 $CancellationToken.ThrowIfCancellationRequested()

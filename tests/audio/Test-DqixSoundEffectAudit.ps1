@@ -1,4 +1,4 @@
-# ROM-free suite for the sound-effect audit. It builds a synthetic SSAR in memory: four records,
+﻿# ROM-free suite for the sound-effect audit. It builds a synthetic SSAR in memory: four records,
 # two used and two holes, and checks that the audit binds the used records with their bank and that
 # the reader refuses a file that is not an SSAR. No ROM and no workspace are needed.
 $ErrorActionPreference = 'Stop'
@@ -24,8 +24,8 @@ function Record([long]$relative, [int]$bank, [byte]$volume) {
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Add-Type -Path @(
-    (Join-Path $root 'DqixExportRules.cs'),
-    (Join-Path $root 'DqixAudioInventory.cs'),
+    (Join-Path $root 'src\DqixDesktop\Export\DqixExportRules.cs'),
+    (Join-Path $root 'src\DqixDesktop\Media\DqixAudioInventory.cs'),
     (Join-Path $PSScriptRoot 'DqixSoundEffectAudit.cs')
 ) -ReferencedAssemblies @('System.Core', 'System.Web.Extensions') -ErrorAction Stop
 

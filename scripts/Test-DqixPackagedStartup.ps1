@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Packaged startup smoke test (R01).
 #>
@@ -17,13 +17,13 @@ try {
     if (@(Get-ChildItem -LiteralPath $out -Filter '*.ps1' -File).Count -ne 0) { throw 'the source bundle still ships a script' }
     & "$PSScriptRoot\Verify-DqixDependencies.ps1" -Workspace $out -SourceOnly
     # Verify all allowlisted files present.
-    $spec=Get-Content -LiteralPath "$PSScriptRoot\..\dqix-release-files.json" -Raw | ConvertFrom-Json
+    $spec=Get-Content -LiteralPath "$PSScriptRoot\..\data\dqix-release-files.json" -Raw | ConvertFrom-Json
     foreach ($name in $spec.Files) {
         if (!(Test-Path -LiteralPath (Join-Path $out $name))) { throw "Missing in bundle: $name" }
     }
     # Verify new modules present.
     foreach ($n in @('DqixDiagnostics.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixExportRules.cs','DqixResearchSession.cs','DqixCitationCheck.cs','DqixResearchPanel.cs')) {
-        if (!(Test-Path -LiteralPath (Join-Path $out $n))) { throw "Missing new module: $n" }
+        if (@(Get-ChildItem -LiteralPath $out -Recurse -File -Filter $n).Count -eq 0) { throw "Missing new module: $n" }
     }
     Write-Host "PASS: packaged startup dependency closure verified"
 } finally {

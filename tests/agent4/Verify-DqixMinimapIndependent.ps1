@@ -1,4 +1,4 @@
-# Independent Agent 4 review check for the minimap-manifest MBK/MAP rows.
+﻿# Independent Agent 4 review check for the minimap-manifest MBK/MAP rows.
 # Read-only on the accepted workspace, canonical universal inventory, and reviewed tree.
 # Checks the three census rows, the Generic inspector route with its named reason, and the doc's byte/name claims.
 # Needs Windows PowerShell -STA.

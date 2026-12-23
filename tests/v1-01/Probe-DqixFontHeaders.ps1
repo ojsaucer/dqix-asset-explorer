@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Reads the pack_lv5 font bank headers and checks the rules the shipped reader uses.
 

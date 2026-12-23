@@ -1,4 +1,4 @@
-# DQIX modding workspace -- default-deny version control.
+﻿# DQIX modding workspace -- default-deny version control.
 #
 # The workspace is ~53 GB / ~695k files, almost all of it derived output:
 # startup caches, test receipts, extracted libraries and the game ROM itself.
@@ -37,6 +37,9 @@
 /tools/dotnet/*
 !/tools/dotnet/LICENSE.txt
 !/tools/dotnet/ThirdPartyNotices.txt
+!/tools/nitropaint/
+/tools/nitropaint/*
+!/tools/nitropaint/nitropaint.ini
 !/THIRD-PARTY-NOTICES.txt
 !/.github/
 /.github/*

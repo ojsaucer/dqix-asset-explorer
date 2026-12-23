@@ -1,4 +1,4 @@
-<# Bounded first-slice tests. No ROM preparation. Scratch packages contain only
+﻿<# Bounded first-slice tests. No ROM preparation. Scratch packages contain only
    authored code and synthetic data. -CheckpointPath opts into existing-data
    validation; -Gui additionally opens and closes only this test's own window. #>
 [CmdletBinding()]
@@ -120,7 +120,7 @@ try {
     $env:DQIX_WORKSPACE=''; $env:DQIX_VIEWER_WORKSPACE=''
     $flat=Join-Path $run 'flat app'; [void][IO.Directory]::CreateDirectory($flat)
     $spec='{"Files":["Start-DqixTextureViewer.ps1"],"Tool":{"Path":"tools/apicula.exe"}}'
-    [IO.File]::WriteAllText((Join-Path $flat 'dqix-release-files.json'),$spec)
+    [IO.File]::WriteAllText((Join-Path $flat 'data\dqix-release-files.json'),$spec)
     $layout=Resolve-DqixWorkspace '' $flat
     Check ($layout.Workspace -eq (Join-Path $flat 'DQIX_DATA')) 'flat default stays inside movable folder'
     Check (!(Test-Path -LiteralPath $layout.Workspace)) 'resolution does not create or migrate data'
@@ -130,9 +130,9 @@ try {
     Reject { Assert-DqixPreparationWorkspace $run '' $flat } 'code ancestor rejected as data'
     Reject { Assert-DqixPreparationWorkspace (Join-Path $flat 'tools') '' $flat } 'arbitrary code child rejected'
     Reject { Assert-DqixPreparationWorkspace $layout.Workspace (Join-Path $layout.Workspace 'input.nds') $flat } 'ROM inside managed data rejected'
-    [IO.File]::WriteAllText((Join-Path $flat 'dqix-release-files.json'),'{"Files":["DQIX_DATA/input.cs"],"Tool":{"Path":"tools/apicula.exe"}}')
+    [IO.File]::WriteAllText((Join-Path $flat 'data\dqix-release-files.json'),'{"Files":["DQIX_DATA/input.cs"],"Tool":{"Path":"tools/apicula.exe"}}')
     Reject { Assert-DqixPreparationWorkspace $layout.Workspace '' $flat } 'reserved data cannot contain an allowlisted application input'
-    [IO.File]::WriteAllText((Join-Path $flat 'dqix-release-files.json'),$spec)
+    [IO.File]::WriteAllText((Join-Path $flat 'data\dqix-release-files.json'),$spec)
     $env:DQIX_VIEWER_WORKSPACE=Join-Path $run 'legacy override'
     Check ((Resolve-DqixWorkspace '' $flat).Source -eq 'DQIX_VIEWER_WORKSPACE') 'legacy environment override retained'
     $env:DQIX_WORKSPACE=Join-Path $run 'primary override'
@@ -141,7 +141,7 @@ try {
     $env:DQIX_WORKSPACE=''; $env:DQIX_VIEWER_WORKSPACE=''
     $portable=Join-Path $run 'portable'; $app=Join-Path $portable 'app'
     [void][IO.Directory]::CreateDirectory($app)
-    [IO.File]::WriteAllText((Join-Path $app 'dqix-release-files.json'),$spec)
+    [IO.File]::WriteAllText((Join-Path $app 'data\dqix-release-files.json'),$spec)
     Check ((Resolve-DqixWorkspace '' $app).Workspace -eq (Join-Path $app 'DQIX_DATA')) 'app folder name alone cannot claim its parent'
     [IO.File]::WriteAllText((Join-Path $portable 'dqix-portable.json'),'{"schemaVersion":1,"applicationDirectory":"app"}')
     $layout=Resolve-DqixWorkspace '' $app
@@ -163,7 +163,7 @@ try {
     $resource=Join-Path $data 'synthetic-resource.txt'; [IO.File]::WriteAllText($resource,'synthetic evidence, not game data')
     $hash=(Get-FileHash -LiteralPath $resource -Algorithm SHA256).Hash
     @{SchemaVersion=1;RuntimeResources=@(@{RelativePath='synthetic-resource.txt';SHA256=$hash});Approvals=@(@{Source='synthetic';SourceSHA256=$hash;PixelOrder='row-major';Evidence='test fixture'})} |
-        ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $bundle 'dqix-sprite-layout-evidence.json') -Encoding UTF8
+        ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $bundle 'data\dqix-sprite-layout-evidence.json') -Encoding UTF8
     [pscustomobject]@{AssetId='synthetic:one';SourceTexture='Synthetic';PixelHash=$hash;Path='synthetic.png';Category='test';Width=1;Height=1;OccurrenceCount=0} |
         Export-Csv -LiteralPath (Join-Path $manifests 'assets.csv') -NoTypeInformation -Encoding UTF8
     [IO.File]::WriteAllText((Join-Path $manifests 'occurrences.csv'),"AssetId,CanonicalPath`r`n")
@@ -180,7 +180,7 @@ try {
     Check ($result.Stderr -match 'Sprite-layout runtime evidence resource is missing' -and $result.Stderr -match 'synthetic-resource\.txt') 'missing runtime evidence cause survives startup boundary'
     [IO.File]::WriteAllText($resource,'synthetic evidence, not game data')
     # Remove only a file created in our own scratch package to test dependency failure.
-    Remove-Item -LiteralPath (Join-Path $bundle 'DqixResearchPanel.cs')
+    Remove-Item -LiteralPath (Join-Path $bundle 'src\DqixDesktop\Research\DqixResearchPanel.cs')
     $summary=Join-Path $run 'failure-summary.txt'
     $result=Child (Join-Path $bundle 'Start-DqixTextureViewer.ps1') ('-CheckpointPath "'+$cp+'" -ValidateOnly -FailureSummaryPath "'+$summary+'"') 'missing-helper'
     Check ($result.ExitCode -ne 0) 'missing packaged helper fails in fresh process'

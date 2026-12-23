@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$Build = (Join-Path $env:TEMP 'v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f')
 )
@@ -122,7 +122,7 @@ public static class PaceStubFfmpeg
         finally { try { $player.Stop() } catch { }; try { $player.Dispose() } catch { } }
     }
 
-    $source = [IO.File]::ReadAllText((Join-Path $root 'DqixMovieTools.cs'))
+    $source = [IO.File]::ReadAllText((Join-Path $root 'src\DqixDesktop\Media\DqixMovieTools.cs'))
     Check 'the player computes the frame slot from the movie rate, not a fixed interval' ($source.Contains('FrameDelayFor') -and $source.Contains('(double)System.Diagnostics.Stopwatch.Frequency / fps')) 'DqixMovieTools.cs does not pace by fps'
     Check 'the repaint timer is rounded up so it never fires faster than the frame rate' ($source.Contains('(int)Math.Ceiling(FrameDelayFor(fps))')) 'timer interval is not rounded up from the frame delay'
 }

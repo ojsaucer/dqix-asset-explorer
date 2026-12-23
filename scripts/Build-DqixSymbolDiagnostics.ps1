@@ -28,7 +28,9 @@ foreach($file in Get-ChildItem -LiteralPath (Join-Path $root $SourcePackageRelat
     $protected[$file.FullName]=(Get-FileHash -LiteralPath $file.FullName).Hash
 }
 foreach($name in @('Open-DqixTextureViewer.cmd','Start-DqixTextureViewer.ps1')){
-    $path=Join-Path $root $name;$protected[$path]=(Get-FileHash -LiteralPath $path).Hash
+    $path=Join-Path $root $name;
+    if(!(Test-Path -LiteralPath $path)){ $cand=Join-Path (Join-Path (Join-Path $root 'src\DqixDesktop') 'Launchers') $name; if(Test-Path -LiteralPath $cand){ $path=$cand } }
+    $protected[$path]=(Get-FileHash -LiteralPath $path).Hash
 }
 # Include frozen proof receipts' original absolute inputs, including external decomp paths.
 foreach($receipt in @(

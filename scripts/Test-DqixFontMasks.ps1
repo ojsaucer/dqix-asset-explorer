@@ -1,11 +1,11 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param([string]$TestRoot, [string]$RomRoot, [string]$ReferencePackage)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if (!$TestRoot) { $TestRoot=Join-Path $env:LOCALAPPDATA ('Temp\opencode\fm-'+[guid]::NewGuid().ToString('N').Substring(0,8)) }
 if (Test-Path -LiteralPath $TestRoot) { throw 'Test root must be fresh.' }
 [void][IO.Directory]::CreateDirectory($TestRoot)
-& "$PSScriptRoot\Initialize-DqixSymbolsHelpers.ps1" -AdditionalHelperPaths "$PSScriptRoot\..\DqixFontMaskExtractor.cs"
+& "$PSScriptRoot\Initialize-DqixSymbolsHelpers.ps1" -AdditionalHelperPaths "$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixFontMaskExtractor.cs"
 $script:checks=0
 function Check([bool]$ok,[string]$why) { if(!$ok){throw "FAIL: $why"}; $script:checks++; Write-Host "PASS: $why" }
 function Reject([scriptblock]$action,[string]$why) { $rejected=$false;try{& $action}catch{$rejected=$true};Check $rejected $why }

@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$InputDirectory,
     [string]$OutputDirectory,
@@ -10,14 +10,14 @@ param(
 if(!$InputDirectory){$InputDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\runtime-icon-audit-input')}
 if(!$OutputDirectory){$OutputDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\manifests')}
 if(!$EvidenceDirectory){$EvidenceDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\evidence')}
-if(!$RulesPath){$RulesPath=(Join-Path $PSScriptRoot '..\dqix-context-refinement-20261012.json')}
+if(!$RulesPath){$RulesPath=(Join-Path $PSScriptRoot '..\data\dqix-context-refinement-20261012.json')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 function Assert-Time { if ([datetime]::UtcNow -ge $DeadlineUtc.ToUniversalTime()) { throw 'Context refinement deadline reached; inputs remain unchanged.' } }
 Assert-Time
 if (Test-Path -LiteralPath $OutputDirectory) { throw 'Choose a fresh manifest output directory.' }
-Add-Type -Path @("$PSScriptRoot\..\DqixAssetContainers.cs","$PSScriptRoot\..\DqixContextRefinement20261012.cs")
-Add-Type -Path "$PSScriptRoot\..\DqixGraphics.cs","$PSScriptRoot\..\DqixNarc.cs" -ReferencedAssemblies System.Drawing
+Add-Type -Path @("$PSScriptRoot\..\src\DqixDesktop\Containers\DqixAssetContainers.cs","$PSScriptRoot\..\src\DqixDesktop\Analysis\DqixContextRefinement20261012.cs")
+Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixGraphics.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixNarc.cs" -ReferencedAssemblies System.Drawing
 $inputRoot=(Resolve-Path -LiteralPath $InputDirectory).Path
 $outputRoot=[IO.Path]::GetFullPath($OutputDirectory)
 $config=Get-Content -LiteralPath $RulesPath -Raw | ConvertFrom-Json

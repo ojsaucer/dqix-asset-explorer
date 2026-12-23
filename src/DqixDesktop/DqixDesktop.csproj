@@ -1,11 +1,10 @@
-<!--
+﻿<!--
   Port of the DQIX Asset Explorer sources to a normal Windows Forms application.
 
-  The sources under src/DqixDesktop are the single authoritative source for the ported helpers
-  (DqixModelResources.cs, DqixResearchStore.cs, DqixTextureCatalog.cs, DqixTextureExport.cs,
-  DqixTextureViewer.cs, DqixViewerStartup.cs). The root C# tree holds the remaining helpers and is
-  compiled directly (linked below). The PowerShell host compiles the same ported sources with a
-  small adapter under tests/host.
+  The sources under src/DqixDesktop are the single authoritative source for all helpers. Files are
+  grouped by job under Core, Containers, Data, Graphics, Models, Maps, Media, Player, Research,
+  Shell, Symbols, Preparation, Export, Analysis, Workspace and Tests. The PowerShell host compiles
+  the same sources with a small adapter under tests/host.
 
   Declared target is .NET 10 LTS. The .NET 5 build is compatibility evidence only:
   dotnet build -c Release -p:TargetFramework=net5.0-windows
@@ -46,17 +45,20 @@
     <!-- The three reviewed data files the preparation stages read. They are embedded, so a single file
          carries them, and copied beside the executable, so a source-tree build reads them where it always
          did. A publish does not copy them: the first run writes them into <workspace>\Runtime\contract. -->
-    <None Include="..\..\dqix-context-rules.json;..\..\dqix-language-evidence.json;..\..\dqix-sprite-layout-evidence.json"
-          Link="%(Filename)%(Extension)"
+    <None Include="..\..\data\dqix-context-rules.json;..\..\data\dqix-language-evidence.json;..\..\data\dqix-sprite-layout-evidence.json"
+          Link="data\%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest" />
-    <EmbeddedResource Include="..\..\dqix-context-rules.json;..\..\dqix-language-evidence.json;..\..\dqix-sprite-layout-evidence.json"
+    <EmbeddedResource Include="..\..\data\dqix-context-rules.json;..\..\data\dqix-language-evidence.json;..\..\data\dqix-sprite-layout-evidence.json"
           LogicalName="DQIXAssetExplorer.Contract.%(Filename)%(Extension)" />
     <!-- The one authoritative preparation stage table, shared by PowerShell and C#. -->
-    <None Include="..\..\dqix-preparation-stages.json"
-          Link="%(Filename)%(Extension)"
+    <None Include="..\..\data\dqix-preparation-stages.json"
+          Link="data\%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest" />
-    <EmbeddedResource Include="..\..\dqix-preparation-stages.json"
+    <EmbeddedResource Include="..\..\data\dqix-preparation-stages.json"
           LogicalName="DQIXAssetExplorer.Contract.dqix-preparation-stages.json" />
+    <None Include="..\..\data\dqix-asset-links.json;..\..\data\dqix-decomp-leads.json;..\..\data\dqix-monster-naming-pilot-sources.json;..\..\data\dqix-runtime-resource-evidence.json;..\..\data\texture-export-status.json"
+          Link="data\%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
     <!-- The preparation manifest is what a shipped build computes its stage keys from. The build writes
          it after compile, so a publish names the file from the build output in DqixPreparationManifest.
          A build without it embeds nothing, and a shipped exe then refuses preparation by name instead of
@@ -100,7 +102,7 @@
     <!-- The area and model decoders bind the loose helper sources at startup, so the files must ship
          beside the executable exactly as the release bundle ships them. Without them the Maps panel
          refuses to draw ("Area helpers must be startup-bound"). The guard is unchanged. -->
-    <None Include="..\..\DqixAreaScenes.cs;..\..\DqixMapGeometryExport.cs;..\..\DqixExportRules.cs;..\..\DqixModelGeometry.cs;..\..\DqixModelRaster.cs;..\..\DqixAssetContainers.cs;..\..\DqixGpcVerifier.cs;..\..\DqixRawMaterialContext.cs"
+    <None Include="Maps\DqixAreaScenes.cs;Maps\DqixMapGeometryExport.cs;Export\DqixExportRules.cs;Models\DqixModelGeometry.cs;Models\DqixModelRaster.cs;Containers\DqixAssetContainers.cs;Containers\DqixGpcVerifier.cs;Graphics\DqixRawMaterialContext.cs"
           Link="%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest" />
     <None Include="DqixModelResources.cs"
@@ -109,7 +111,7 @@
     <!-- The same nine files travel inside the exe. A single file has no loose sources to hash, so the
          first run writes these into <workspace>\Runtime\code and the model code identity binds them
          there instead of being quietly weaker. -->
-    <EmbeddedResource Include="..\..\DqixAreaScenes.cs;..\..\DqixMapGeometryExport.cs;..\..\DqixExportRules.cs;..\..\DqixModelGeometry.cs;..\..\DqixModelRaster.cs;..\..\DqixAssetContainers.cs;..\..\DqixGpcVerifier.cs;..\..\DqixRawMaterialContext.cs"
+    <EmbeddedResource Include="Maps\DqixAreaScenes.cs;Maps\DqixMapGeometryExport.cs;Export\DqixExportRules.cs;Models\DqixModelGeometry.cs;Models\DqixModelRaster.cs;Containers\DqixAssetContainers.cs;Containers\DqixGpcVerifier.cs;Graphics\DqixRawMaterialContext.cs"
           LogicalName="DQIXAssetExplorer.Code.%(Filename)%(Extension)" />
     <EmbeddedResource Include="DqixModelResources.cs"
           LogicalName="DQIXAssetExplorer.Code.DqixModelResources.cs" />
@@ -120,11 +122,23 @@
     <PackageReference Include="System.Text.Encoding.CodePages" Version="5.0.0" />
   </ItemGroup>
   <ItemGroup>
-    <!-- The authoritative root helpers except the root test-only helpers. The ported helpers are
-         compiled from the local src/DqixDesktop copies above. -->
-    <Compile Include="..\..\*.cs"
-             Exclude="..\..\DqixModelResources.cs;..\..\DqixTextureCatalog.cs;..\..\DqixTextureExport.cs;..\..\DqixTextureViewer.cs;..\..\DqixViewerStartup.cs;..\..\DqixResearchStore.cs;..\..\Test-*.cs"
-             Link="Root\%(Filename)%(Extension)" />
+    <!-- The job folders that hold the helpers moved out of the repository root. Test-only helpers
+         live in Tests and are not compiled into the application. -->
+    <Compile Include="Core\*.cs" />
+    <Compile Include="Containers\*.cs" />
+    <Compile Include="Data\*.cs" />
+    <Compile Include="Graphics\*.cs" />
+    <Compile Include="Models\*.cs" />
+    <Compile Include="Maps\*.cs" />
+    <Compile Include="Media\*.cs" />
+    <Compile Include="Player\*.cs" />
+    <Compile Include="Research\*.cs" />
+    <Compile Include="Shell\*.cs" />
+    <Compile Include="Symbols\*.cs" />
+    <Compile Include="Preparation\*.cs" />
+    <Compile Include="Export\*.cs" />
+    <Compile Include="Analysis\*.cs" />
+    <Compile Include="Workspace\*.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- The five host-bound port files, plus the .NET-side shims and the entry point. -->
@@ -139,9 +153,6 @@
     <Compile Include="DqixJsonSerializer.cs" />
     <Compile Include="DqixPackageJson.cs" />
     <Compile Include="Program.cs" />
-    <Compile Include="Preparation\*.cs" />
-    <Compile Include="Workspace\*.cs" />
-    <Compile Include="Shell\*.cs" />
   </ItemGroup>
   <!-- A published app without its FFmpeg would fall back to whatever converter PATH offers, which is
        the failure this bundle exists to avoid. A one-file publish carries no fallback at all: the movie

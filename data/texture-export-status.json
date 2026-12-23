@@ -176,7 +176,7 @@
                                  "UnclassifiedCurrentImages":  63
                              },
     "NativeDesktopViewer":  {
-                                "Launcher":  "Open-DqixTextureViewer.cmd",
+                                "Launcher":  "src/DqixDesktop/Launchers/Open-DqixTextureViewer.cmd",
                                 "Script":  "Start-DqixTextureViewer.ps1",
                                 "Documentation":  "DQIX-VIEWER-README.md",
                                 "ManifestDirectory":  "TEXTURE_LIBRARY_V2.work\\obg-recovery-20261013\\integration-v3\\cohort\\manifests",

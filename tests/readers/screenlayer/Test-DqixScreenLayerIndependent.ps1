@@ -1,4 +1,4 @@
-# Independent Agent 4 review check for the LI5 screen-layer reader and panel.
+﻿# Independent Agent 4 review check for the LI5 screen-layer reader and panel.
 # Read-only over the accepted workspace and canonical inventory. Resolves all 38
 # screen-layer occurrences, decodes the header, layer records, middle records,
 # name slots and tail independently, then compares every output row with

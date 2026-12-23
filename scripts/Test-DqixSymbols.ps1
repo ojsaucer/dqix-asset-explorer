@@ -83,7 +83,7 @@ function Get-DqixSymbolsFixtureCacheKey([string]$Workspace,$Manifest,[string]$Ma
             $hash=([DqixSymbolLibrary]::Hash((Join-Path $PSScriptRoot $script))).ToLowerInvariant()
             $staticLines.Add('script|'+$script+'|'+$hash)
         }
-        foreach($source in @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.cs' -File|Sort-Object Name)){
+        foreach($source in @(Get-ChildItem -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'src\DqixDesktop') -Recurse -Filter '*.cs' -File | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object Name)){
             $hash=([DqixSymbolLibrary]::Hash($source.FullName)).ToLowerInvariant()
             $staticLines.Add('helper|'+$source.Name+'|'+$hash)
         }

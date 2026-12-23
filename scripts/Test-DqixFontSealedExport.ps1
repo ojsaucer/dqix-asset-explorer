@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Checks the sealed font package binds with its reviewed pin and exports real glyph masks.
 .DESCRIPTION

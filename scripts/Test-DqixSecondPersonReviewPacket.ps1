@@ -1,4 +1,4 @@
-<# Synthetic second-person review packet builder + reviewer round-trip mechanics.
+﻿<# Synthetic second-person review packet builder + reviewer round-trip mechanics.
 No ROM preparation/extraction; no real research workflow. A human second-person
 review is NOT executed here and is never claimed. #>
 [CmdletBinding()]param()
@@ -6,7 +6,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run in a fresh PowerShell STA process.'}
 $repo=Split-Path -Parent $PSScriptRoot
-$dependencyFiles=@('DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixExportRules.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs') | ForEach-Object { $(if (Test-Path -LiteralPath (Join-Path $repo $_) -PathType Leaf) { Join-Path $repo $_ } else { Join-Path $repo ('src\DqixDesktop\' + $_) }) }
+$dependencyFiles=@('DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixExportRules.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs') | ForEach-Object { $(if (Test-Path -LiteralPath (Join-Path $repo $_) -PathType Leaf) { Join-Path $repo $_ } else { $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path ($repo) 'src\DqixDesktop') -Recurse -File -Filter $_ -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path ($repo) 'data') -File -Filter $_ -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $repo ('src\DqixDesktop\' + $_) } ) }) }
 . "$PSScriptRoot\DqixHostCompile.ps1"
 Add-DqixHostCoreTypes -Root $repo -Paths $dependencyFiles
 . "$repo\tests\workbench\ResearchFixture.ps1"
@@ -79,7 +79,7 @@ try{
     $readiness=Get-DqixReviewPacketReadiness -ProjectDirectory $projectA -OutputDirectory $packetDir
     Check ($readiness.Ready) ('readiness reports ready for the closed saved owner project: '+$readiness.Reason)
     $projectDigestBefore=TestTreeDigest $projectA
-    $inputPaths=@((Join-Path $repo 'dqix-monster-naming-pilot-sources.json'),(Join-Path $repo 'data\reference-index\reference-index.json'),(Join-Path $repo 'docs\workbench\second-person-review-packet.md'))
+    $inputPaths=@((Join-Path $repo 'data\dqix-monster-naming-pilot-sources.json'),(Join-Path $repo 'data\reference-index\reference-index.json'),(Join-Path $repo 'docs\workbench\second-person-review-packet.md'))
     $inputHashesBefore=@($inputPaths | ForEach-Object {FileSha $_})
     $result=New-DqixSecondPersonReviewPacket -ProjectDirectory $projectA -OutputDirectory $packetDir
     Check ($result.PacketId -ceq ('review-'+$result.ProjectId)) 'packet id defaults to review-<projectId>'

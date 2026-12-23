@@ -131,4 +131,4 @@ The window keeps answering while they run.
 
 `scripts/Build-DqixSingleFile.ps1` publishes the viewer as one executable. It keeps its
 temporary folders inside the workspace. Its files must be listed in
-`dqix-release-files.json`, and `scripts/Test-DqixSingleFile.ps1` checks the bundle.
+`data/dqix-release-files.json`, and `scripts/Test-DqixSingleFile.ps1` checks the bundle.

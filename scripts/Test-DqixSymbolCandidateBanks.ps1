@@ -231,7 +231,7 @@ try{
 }
 
 # 7: the single default launcher pins exactly this package, and the separate candidate launcher is gone
-$defaultVbs=Join-Path $root 'Open-DqixTextureViewer.vbs'
+$defaultVbs=Join-Path $root 'src\DqixDesktop\Launchers\Open-DqixTextureViewer.vbs'
 Check 'default launcher script exists' (Test-Path -LiteralPath $defaultVbs)
 $vbsText=[IO.File]::ReadAllText($defaultVbs)
 Check 'default launcher pins the candidate bank package' ($vbsText.Contains('"'+$PackageRelative+'"'))
@@ -243,7 +243,7 @@ $vbsBytes=[IO.File]::ReadAllBytes($defaultVbs)
 $plainAscii=$true
 foreach($octet in $vbsBytes){if($octet -gt 127){$plainAscii=$false;break}}
 Check 'default launcher is plain ASCII' $plainAscii
-Check 'default launcher shortcut starts the shared launcher' (([IO.File]::ReadAllText((Join-Path $root 'Open-DqixTextureViewer.cmd'))).Contains('Open-DqixTextureViewer.vbs'))
+Check 'default launcher shortcut starts the shared launcher' (([IO.File]::ReadAllText((Join-Path $root 'src\DqixDesktop\Launchers\Open-DqixTextureViewer.cmd'))).Contains('Open-DqixTextureViewer.vbs'))
 Check 'the separate candidate launcher and shortcut are gone' (-not (Test-Path -LiteralPath (Join-Path $root 'Open-DqixTextureViewer-Candidates.vbs')) -and -not (Test-Path -LiteralPath (Join-Path $root 'Open-DqixTextureViewer-Candidates.cmd')))
 Check 'the earlier single-bank candidate package is pinned nowhere' (-not $vbsText.Contains('SYMBOL_LIBRARY_CANDIDATE_20261016_I'))
 

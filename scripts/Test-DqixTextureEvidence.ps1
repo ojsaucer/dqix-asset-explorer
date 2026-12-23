@@ -1,4 +1,4 @@
-param()
+﻿param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 # The sprite and wide-SPR cases at the end read the ROM tree under UNPACKED, which a clean checkout does
@@ -9,8 +9,8 @@ if (!(Test-Path -LiteralPath $romSprite)) {
     return
 }
 Add-Type -AssemblyName System.Drawing
-if (!('DqixGraphics' -as [type])) { Add-Type -Path "$PSScriptRoot\..\DqixGraphics.cs","$PSScriptRoot\..\DqixNarc.cs" -ReferencedAssemblies System.Drawing }
-if (!('DqixTextureEvidence' -as [type])) { Add-Type -Path "$PSScriptRoot\..\DqixTextureEvidence.cs" -ReferencedAssemblies System.Drawing }
+if (!('DqixGraphics' -as [type])) { Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixGraphics.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixNarc.cs" -ReferencedAssemblies System.Drawing }
+if (!('DqixTextureEvidence' -as [type])) { Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixTextureEvidence.cs" -ReferencedAssemblies System.Drawing }
 $script:assertions = 0
 function Assert([bool]$Condition, [string]$Message) {
     if (!$Condition) { throw "Assertion failed: $Message" }

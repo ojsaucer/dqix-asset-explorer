@@ -1,4 +1,4 @@
-<# .SYNOPSIS
+﻿<# .SYNOPSIS
 Read-only original-ROM replay of bounded static symbol palette-chain anchors.
 Does not activate/admit contexts, modify packages, require private proof inputs or
 claim live runtime verification. Output is local metadata, never ROM/code dumps.
@@ -10,7 +10,7 @@ $ErrorActionPreference='Stop'
 . "$PSScriptRoot\DqixWorkspace.ps1"
 $rom=Get-DqixLocalPath $RomPath
 $output=Assert-DqixFreshOutput $OutputRoot @($PSScriptRoot,(Split-Path $rom -Parent))
-& "$PSScriptRoot\Initialize-DqixSymbolsHelpers.ps1" -AdditionalHelperPaths @("$PSScriptRoot\..\DqixRomSymbolExtractor.cs","$PSScriptRoot\..\DqixSymbolNativeAudit.cs")
+& "$PSScriptRoot\Initialize-DqixSymbolsHelpers.ps1" -AdditionalHelperPaths @("$PSScriptRoot\..\src\DqixDesktop\Symbols\DqixRomSymbolExtractor.cs","$PSScriptRoot\..\src\DqixDesktop\Analysis\DqixSymbolNativeAudit.cs")
 $report=[DqixSymbolNativeAudit]::Audit($rom)
 $matches=@()
 if($CheckpointPath){
