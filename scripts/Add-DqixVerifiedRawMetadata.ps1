@@ -4,7 +4,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if(Test-Path -LiteralPath $OutputDirectory){throw 'Verified raw metadata output must be fresh.'}
 Add-Type -AssemblyName System.Drawing
-Add-Type -Path @("$Workspace\DqixAssetContainers.cs","$Workspace\DqixGpcVerifier.cs","$Workspace\DqixExportRules.cs","$Workspace\DqixRawMaterialContext.cs","$Workspace\DqixTextureEvidence.cs","$Workspace\DqixTextureCatalog.cs") -ReferencedAssemblies @('System.Drawing','System.Core','System.Web.Extensions',[Management.Automation.PSObject].Assembly.Location)
+Add-Type -Path @("$Workspace\src\DqixDesktop\Containers\DqixAssetContainers.cs","$Workspace\src\DqixDesktop\Containers\DqixGpcVerifier.cs","$Workspace\src\DqixDesktop\Export\DqixExportRules.cs","$Workspace\src\DqixDesktop\Graphics\DqixRawMaterialContext.cs","$Workspace\src\DqixDesktop\Graphics\DqixTextureEvidence.cs","$Workspace\DqixTextureCatalog.cs") -ReferencedAssemblies @('System.Drawing','System.Core','System.Web.Extensions',[Management.Automation.PSObject].Assembly.Location)
 $serializer=New-Object Web.Script.Serialization.JavaScriptSerializer
 $serializer.MaxJsonLength=16777216
 $rows=@(Import-Csv -LiteralPath "$CandidateDirectory\candidates.csv")

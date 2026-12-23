@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Synthetic portable-map relocation acceptance for the public source index.
 .DESCRIPTION
@@ -33,7 +33,7 @@ function Write-Utf8([string]$Path, [string]$Text) {
 function Hash([string]$Path) { return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
 function Verify-StageReceipts([string]$Data) {
     if (!('DqixPreparationFiles' -as [type])) {
-        Add-Type -Path (Join-Path $PSScriptRoot '..\DqixPreparationFiles.cs')
+        Add-Type -Path (Join-Path $PSScriptRoot '..\src\DqixDesktop\Preparation\DqixPreparationFiles.cs')
     }
     foreach ($stage in @('maps', 'library', 'checkpoint')) {
         $directory = switch ($stage) { 'maps' { 'TEXTURE_MAPS' } 'library' { 'TEXTURE_LIBRARY' } 'checkpoint' { 'checkpoint' } }
@@ -209,7 +209,7 @@ try {
     $resource = Join-Path $fixture.Data 'synthetic-resource.txt'
     [IO.File]::WriteAllText($resource, 'synthetic map acceptance evidence, not game data')
     $resourceHash = Hash $resource
-    Write-Utf8 (Join-Path $bundle 'dqix-sprite-layout-evidence.json') (@{
+    Write-Utf8 (Join-Path $bundle 'data\dqix-sprite-layout-evidence.json') (@{
         SchemaVersion = 1
         RuntimeResources = @(@{ RelativePath = 'synthetic-resource.txt'; SHA256 = $resourceHash })
         Approvals = @(@{ Source = 'synthetic'; SourceSHA256 = $resourceHash; PixelOrder = 'row-major'; Evidence = 'test fixture' })

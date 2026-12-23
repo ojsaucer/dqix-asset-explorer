@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Inventories the 3D model and texture set a bundle records, and checks it.
 .DESCRIPTION
@@ -28,7 +28,7 @@ Without -BundlePath it runs the same code on synthetic bundles (gated). With
 param([string]$BundlePath, [string]$ReceiptPath)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-if (-not ('DqixLzDecompressor' -as [type])) { Add-Type -Path "$PSScriptRoot\..\DqixLzDecompressor.cs" }
+if (-not ('DqixLzDecompressor' -as [type])) { Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Containers\DqixLzDecompressor.cs" }
 $checks = New-Object 'System.Collections.Generic.List[object]'
 function Assert([string]$name, [bool]$condition, [string]$detail) {
     if (-not $condition) { throw "FAIL: $name $(if ($detail) { '(' + $detail + ')' })" }

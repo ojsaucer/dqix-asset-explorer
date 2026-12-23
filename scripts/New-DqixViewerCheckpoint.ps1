@@ -47,7 +47,7 @@ $mapIndexAtStart=Test-Path -LiteralPath $mapIndex
 if($mapIndexAtStart){
     if(!$explicitSourceRoot){throw 'Map rows require an explicit prepared data SourceRoot.'}
     $inputs[$mapIndex]=(Get-FileHash -LiteralPath $mapIndex -Algorithm SHA256).Hash
-    if(!('DqixObg' -as [type])){Add-Type -Path "$PSScriptRoot\..\DqixGraphics.cs","$PSScriptRoot\..\DqixNarc.cs" -ReferencedAssemblies System.Drawing}
+    if(!('DqixObg' -as [type])){Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixGraphics.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixNarc.cs" -ReferencedAssemblies System.Drawing}
     $maps=@(Import-Csv -LiteralPath $mapIndex)
     if($maps.Count -ne 268){throw 'OBG index must contain 268-source inventory rows.'}
     $mapKeys=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
@@ -126,7 +126,7 @@ if($AdditiveBaselineCheckpointPath){
 }
 foreach($root in @($manifests,$baseline)){
     foreach($name in @('assets.csv','occurrences.csv','candidates.csv','review.csv','summary.json')){
-        $path=$(if (Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf) { Join-Path $root $name } else { Join-Path $root ('src\DqixDesktop\' + $name) })
+        $path=$(if (Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf) { Join-Path $root $name } else { $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path ($root) 'src\DqixDesktop') -Recurse -File -Filter $name -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path ($root) 'data') -File -Filter $name -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $root ('src\DqixDesktop\' + $name) } ) })
         $inputs[$path]=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
     }
 }

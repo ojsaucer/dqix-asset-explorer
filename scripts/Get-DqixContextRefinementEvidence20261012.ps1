@@ -14,7 +14,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (Test-Path -LiteralPath $OutputPath) { throw 'Evidence output must be fresh.' }
 if (!('DqixContextRefinement20261012' -as [type])) {
-    Add-Type -Path @("$PSScriptRoot\..\DqixAssetContainers.cs", "$PSScriptRoot\..\DqixContextRefinement20261012.cs")
+    Add-Type -Path @("$PSScriptRoot\..\src\DqixDesktop\Containers\DqixAssetContainers.cs", "$PSScriptRoot\..\src\DqixDesktop\Analysis\DqixContextRefinement20261012.cs")
 }
 $unpacked = (Resolve-Path -LiteralPath $RomRoot).Path
 $records = [Collections.Generic.List[object]]::new()

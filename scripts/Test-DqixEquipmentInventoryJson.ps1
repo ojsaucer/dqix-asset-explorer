@@ -1,8 +1,8 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
-Add-Type -Path @((Join-Path $root 'DqixEquipmentInventoryModel.cs'),(Join-Path $root 'DqixEquipmentInventoryJson.cs')) -ReferencedAssemblies @('System.Core','System.Web.Extensions')
+Add-Type -Path @((Join-Path $root 'src\DqixDesktop\Player\DqixEquipmentInventoryModel.cs'),(Join-Path $root 'src\DqixDesktop\Player\DqixEquipmentInventoryJson.cs')) -ReferencedAssemblies @('System.Core','System.Web.Extensions')
 $tmp=Join-Path $env:TEMP ('dqix-index-'+[Guid]::NewGuid().ToString('N')); New-Item $tmp -ItemType Directory|Out-Null
 try {
   $path=Join-Path $tmp 'index.json'

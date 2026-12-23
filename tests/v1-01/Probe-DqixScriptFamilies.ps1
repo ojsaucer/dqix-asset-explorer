@@ -1,4 +1,4 @@
-# Two probes:
+﻿# Two probes:
 #   1. The three .npc members the census refused: show the first 16 bytes of each member as stored.
 #   2. Opcode 0x6c in BMBL and 0x73 in BMDJ: does a 0x6c name resolve to a stored .nsbtx member of the
 #      same archive, and what shape do the 0x73 arguments have?
@@ -10,7 +10,7 @@ $repo = Join-Path $PSScriptRoot '..\..'
 Push-Location $repo
 try {
     . .\scripts\CompileAll2.ps1 | Out-Null
-    if (-not ('DqixLzDecompressor' -as [type])) { Add-Type -Path (Join-Path $repo 'DqixLzDecompressor.cs') }
+    if (-not ('DqixLzDecompressor' -as [type])) { Add-Type -Path (Join-Path $repo 'src\DqixDesktop\Containers\DqixLzDecompressor.cs') }
     if (-not ('NarcReader' -as [type])) {
         # The NARC reader is the census script's own inline type; reuse that text, not a copy.
         $text = Get-Content (Join-Path $PSScriptRoot 'Measure-DqixNarcCensus.ps1') -Raw

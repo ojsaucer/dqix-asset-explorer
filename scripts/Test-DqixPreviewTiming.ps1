@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Synthetic-clock tests for the shared inspection-timing profile (inspect-v2).
 .DESCRIPTION
@@ -17,7 +17,7 @@ game timing.
 param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-Add-Type -Path (Join-Path $PSScriptRoot '..\DqixPreviewTiming.cs')
+Add-Type -Path (Join-Path $PSScriptRoot '..\src\DqixDesktop\Export\DqixPreviewTiming.cs')
 $checks = [Collections.Generic.List[object]]::new()
 function Assert([bool]$Condition, [string]$Name) {
     if (!$Condition) { throw "Preview timing regression: $Name" }

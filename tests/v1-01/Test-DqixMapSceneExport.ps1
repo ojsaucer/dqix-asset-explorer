@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Exports assembled map scenes (glTF 2.0 + textures + collision + missing markers) and checks them against the scene report.
 .DESCRIPTION
@@ -127,7 +127,7 @@ $options.Workspace = $mapWorkspace; $options.CodeDirectory = (Resolve-Path (Join
 $options.CacheDirectory = Join-Path $scratch 'cache'
 $repo = $options.CodeDirectory
 foreach ($name in @('DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollision.cs','DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixExportRules.cs','DqixModelGeometry.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs')) {
-    $options.HelperHashes.Add($name, (Get-FileHash -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $repo $name) -PathType Leaf) { Join-Path $repo $name } else { Join-Path $repo ('src\DqixDesktop\' + $name) }))).Hash)
+    $options.HelperHashes.Add($name, (Get-FileHash -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $repo $name) -PathType Leaf) { Join-Path $repo $name } else { $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path ($repo) 'src\DqixDesktop') -Recurse -File -Filter $name -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path ($repo) 'data') -File -Filter $name -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $repo ('src\DqixDesktop\' + $name) } ) }))).Hash)
 }
 $protected = @{}
 foreach ($area in @('C01M14', 'F02', 'D13M02', 'Z05M01', 'H05', 'X01M05')) {

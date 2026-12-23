@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Prints full battleaction.dat records and maps their names to actspl member indices.
 #>

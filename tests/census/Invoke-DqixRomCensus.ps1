@@ -1,4 +1,4 @@
-# Read-only resource census for one NDS ROM. Writes census.csv and census-summary.json to -Out.
+﻿# Read-only resource census for one NDS ROM. Writes census.csv and census-summary.json to -Out.
 # It never writes to the ROM, to a prepared workspace, or to the application's own folders.
 [CmdletBinding()]
 param(
@@ -14,8 +14,8 @@ $outPath = (Resolve-Path -LiteralPath $Out).Path
 
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Add-Type -Path @(
-    (Join-Path $root 'DqixLzDecompressor.cs'),
-    (Join-Path $root 'DqixCensusRules.cs'),
+    (Join-Path $root 'src\DqixDesktop\Containers\DqixLzDecompressor.cs'),
+    (Join-Path $root 'src\DqixDesktop\Data\DqixCensusRules.cs'),
     (Join-Path $PSScriptRoot 'DqixRomCensus.cs')
 ) -ReferencedAssemblies @('System.Core', 'System.Web.Extensions') -ErrorAction Stop
 

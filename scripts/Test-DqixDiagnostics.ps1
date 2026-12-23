@@ -1,11 +1,11 @@
-<#
+﻿<#
 .SYNOPSIS
 Synthetic diagnostics test (Wave 1 R1).
 #>
 [CmdletBinding()]
 param()
 $ErrorActionPreference='Stop'
-$src=Join-Path $PSScriptRoot '..\DqixDiagnostics.cs'
+$src=Join-Path $PSScriptRoot '..\src\DqixDesktop\Core\DqixDiagnostics.cs'
 Add-Type -Path $src -ReferencedAssemblies @('System.Web.Extensions','System.Core')
 $tmp=Join-Path $env:TEMP ("dqixdiag_"+[Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tmp | Out-Null

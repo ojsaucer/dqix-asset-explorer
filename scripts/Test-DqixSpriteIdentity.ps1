@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Pins how sprite preview identities are built and resolved.
 .DESCRIPTION
@@ -18,7 +18,7 @@ Add-Type -AssemblyName System.Drawing
 if (-not ('DqixSpriteIdentity' -as [type])) {
     if ('DqixTextureCatalog' -as [type]) { throw 'Run sprite identity tests in a fresh PowerShell process (catalog and export are compiled together).' }
     . "$PSScriptRoot\DqixHostCompile.ps1"
-    Add-DqixHostCoreTypes -Root (Split-Path -Parent $PSScriptRoot) -Paths @((Join-Path $PSScriptRoot '..\DqixExportRules.cs'),(Join-Path $PSScriptRoot '..\src\DqixDesktop\DqixTextureCatalog.cs'),(Join-Path $PSScriptRoot '..\src\DqixDesktop\DqixTextureExport.cs'))
+    Add-DqixHostCoreTypes -Root (Split-Path -Parent $PSScriptRoot) -Paths @((Join-Path $PSScriptRoot '..\src\DqixDesktop\Export\DqixExportRules.cs'),(Join-Path $PSScriptRoot '..\src\DqixDesktop\DqixTextureCatalog.cs'),(Join-Path $PSScriptRoot '..\src\DqixDesktop\DqixTextureExport.cs'))
 }
 $checks = New-Object 'System.Collections.Generic.List[object]'
 function Assert([string]$name, [bool]$condition) {

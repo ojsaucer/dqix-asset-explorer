@@ -1,4 +1,4 @@
-# Independent Agent 4 review check for the script DAT param reader and panel.
+﻿# Independent Agent 4 review check for the script DAT param reader and panel.
 # Read-only over the accepted workspace and canonical inventory; extracts param.pac
 # with its own BTAF/BTNF reader, decodes every 24-byte row independently, and compares
 # the full output with DqixScriptDatPreview and DqixScriptDatPreviewPanel.

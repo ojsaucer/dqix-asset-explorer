@@ -238,7 +238,7 @@ namespace Dqix.Working
             if (!String.IsNullOrEmpty(romPath) && IsInside(Path.GetFullPath(romPath), data))
                 throw new InvalidOperationException("The ROM input must be outside the managed data workspace.");
 
-            string specPath = Path.Combine(code, "dqix-release-files.json");
+            string specPath = Path.Combine(code, "data", "dqix-release-files.json"); if (!File.Exists(specPath)) specPath = Path.Combine(code, "dqix-release-files.json");
             if (File.Exists(specPath))
             {
                 Dictionary<string, object> spec = new DqixJsonSerializer().DeserializeObject(File.ReadAllText(specPath)) as Dictionary<string, object>;

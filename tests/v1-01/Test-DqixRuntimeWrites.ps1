@@ -1,4 +1,4 @@
-# INF-02 runtime write audit. The one-file download runs a real movie export (so the FFmpeg child
+﻿# INF-02 runtime write audit. The one-file download runs a real movie export (so the FFmpeg child
 # runs too) with private, empty TEMP and LOCALAPPDATA. Watchers and before/after snapshots cover the
 # download folder, the install folder, the current directory, the private folders, the roaming
 # profile and the user profile. Every path the run creates is printed.

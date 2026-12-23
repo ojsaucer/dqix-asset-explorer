@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$Workspace = (Join-Path $env:TEMP 'v1-acceptance\ws4')
 )
@@ -9,7 +9,7 @@ Add-Type -AssemblyName System.Windows.Forms
 # DqixGraphics supplies the NCGR tiles and NCLR palette the cell raster draws from; the view is the
 # control the panel will host. DqixGraphics reads a NARC-stamped member through DqixNarc, so that
 # helper is compiled in the same assembly.
-Add-Type -Path @("$PSScriptRoot\..\DqixGraphics.cs", "$PSScriptRoot\..\DqixNarc.cs", "$PSScriptRoot\..\DqixLzDecompressor.cs", "$PSScriptRoot\..\DqixNitroCell.cs", "$PSScriptRoot\..\DqixNitroCellView.cs") -ReferencedAssemblies System.Drawing, System.Windows.Forms
+Add-Type -Path @("$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixGraphics.cs", "$PSScriptRoot\..\src\DqixDesktop\Containers\DqixNarc.cs", "$PSScriptRoot\..\src\DqixDesktop\Containers\DqixLzDecompressor.cs", "$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixNitroCell.cs", "$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixNitroCellView.cs") -ReferencedAssemblies System.Drawing, System.Windows.Forms
 
 $script:checks = 0
 function Assert([bool]$Ok, [string]$Message) {

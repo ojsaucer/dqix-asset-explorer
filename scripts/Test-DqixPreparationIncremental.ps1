@@ -6,7 +6,7 @@ $ErrorActionPreference='Stop'
 $ConfirmPreference='None'
 . "$PSScriptRoot\DqixWorkspace.ps1"
 . "$PSScriptRoot\DqixPreparationStages.ps1"
-if (!('DqixPreparationFiles' -as [type])) { Add-Type -Path "$PSScriptRoot\..\DqixPreparationFiles.cs" }
+if (!('DqixPreparationFiles' -as [type])) { Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Preparation\DqixPreparationFiles.cs" }
 $checks=0
 function Assert([bool]$Ok,[string]$Message){if(!$Ok){throw "FAIL: $Message"};$script:checks++}
 function Reject([scriptblock]$Action,[string]$Pattern){$message='';try{& $Action|Out-Null}catch{$message=$_.Exception.ToString()};Assert ($message -match $Pattern) "Expected '$Pattern', got '$message'."}

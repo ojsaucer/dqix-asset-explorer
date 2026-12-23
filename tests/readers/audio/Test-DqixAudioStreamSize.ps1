@@ -1,4 +1,4 @@
-# Focused real-data check for the SDAT stream size defect:
+﻿# Focused real-data check for the SDAT stream size defect:
 # DqixAudioInventory.ReadStream used to set stream.Size = 0, so the native export path
 # wrote 0 bytes. This test reads the real bgm.sdat from the accepted workspace and
 # checks that each STRM has its FAT size, that SelectedNativeBytes/ExportSelectedNativeTo

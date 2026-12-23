@@ -115,7 +115,7 @@ $sourceNames=@('DqixGraphics.cs','DqixNarc.cs','DqixTextureCatalog.cs','DqixView
 $sourceNames += @('DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs')
 if($snapshotState){$sourceNames=@($snapshotState.Files|Where-Object {$_.Path.StartsWith('code\',[StringComparison]::OrdinalIgnoreCase)}|ForEach-Object {$_.Path.Substring(5)})}
 $sourceHashes=@{}
-foreach($name in $sourceNames){$sourceHashes[$name]=Hash ($(if (Test-Path -LiteralPath (Join-Path $codeDirectory $name) -PathType Leaf) { Join-Path $codeDirectory $name } else { Join-Path $codeDirectory ('src\DqixDesktop\' + $name) }))}
+foreach($name in $sourceNames){$sourceHashes[$name]=Hash ($(if (Test-Path -LiteralPath (Join-Path $codeDirectory $name) -PathType Leaf) { Join-Path $codeDirectory $name } else { $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path ($codeDirectory) 'src\DqixDesktop') -Recurse -File -Filter $name -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path ($codeDirectory) 'data') -File -Filter $name -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $codeDirectory ('src\DqixDesktop\' + $name) } ) }))}
 $sourceHashes['Invoke-DqixMonsterAnimationSweep.ps1']=Hash $PSCommandPath
 $checkpointHash=Hash $CheckpointPath
 $inventoryHash=Hash (Join-Path $workspace 'TEXTURE_EXPORT\files.csv')
@@ -131,7 +131,7 @@ if(Test-Path -LiteralPath $bindingPath){
         Qualification='Loader/rasterizer sample coverage, not exhaustive keyframe, visual correctness, game-action timing or hardware fidelity.'})
 }
 function CheckProfile{
-    foreach($name in $sourceHashes.Keys){if((Hash ($(if (Test-Path -LiteralPath (Join-Path $codeDirectory $name) -PathType Leaf) { Join-Path $codeDirectory $name } else { Join-Path $codeDirectory ('src\DqixDesktop\' + $name) }))) -cne $sourceHashes[$name]){throw "Sweep profile changed: $name"}}
+    foreach($name in $sourceHashes.Keys){if((Hash ($(if (Test-Path -LiteralPath (Join-Path $codeDirectory $name) -PathType Leaf) { Join-Path $codeDirectory $name } else { $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path ($codeDirectory) 'src\DqixDesktop') -Recurse -File -Filter $name -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path ($codeDirectory) 'data') -File -Filter $name -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $codeDirectory ('src\DqixDesktop\' + $name) } ) }))) -cne $sourceHashes[$name]){throw "Sweep profile changed: $name"}}
     if($snapshotState){$null=Read-DqixValidationSnapshot $ValidationSnapshot $SnapshotSHA256 $workspace ([Threading.CancellationToken]::None)}
     if((Hash $CheckpointPath) -cne $checkpointHash -or (Hash (Join-Path $workspace 'TEXTURE_EXPORT\files.csv')) -cne $inventoryHash){throw 'Sweep input profile changed.'}
 }
@@ -208,7 +208,7 @@ if($Worker){
             $startup=& (Join-Path $codeDirectory 'Initialize-DqixViewerStartup.ps1') -CheckpointPath $CheckpointPath -CacheDirectory $StartupCacheDirectory -ProgressState ([hashtable]::Synchronized(@{Phase='';Notice=''})) -CancellationToken ([Threading.CancellationToken]::None)
         }
         $wpf=Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'WPF'
-        Add-Type -Path (Join-Path $codeDirectory 'Test-DqixMonsterSweepChecks.cs') -ReferencedAssemblies @('System.Core','System.Runtime.Serialization',(Join-Path $wpf 'WindowsBase.dll'),(Join-Path $wpf 'PresentationCore.dll'))
+        Add-Type -Path (Join-Path $codeDirectory 'src\DqixDesktop\Tests\Test-DqixMonsterSweepChecks.cs') -ReferencedAssemblies @('System.Core','System.Runtime.Serialization',(Join-Path $wpf 'WindowsBase.dll'),(Join-Path $wpf 'PresentationCore.dll'))
         CheckProfile
         $library=$startup.Library;$options=$library.ModelOptions;$options.CacheDirectory=Join-Path $OutputDirectory 'model-cache'
         [DqixViewerStartup]::PrivateDirectory($options.CacheDirectory)

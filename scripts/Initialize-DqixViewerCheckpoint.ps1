@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Creates a fresh private viewer cohort including the owner's reviewed book icon.
 .DESCRIPTION
@@ -20,8 +20,8 @@ $output=[IO.Path]::GetFullPath($OutputDirectory).TrimEnd('\')
 if(Test-Path -LiteralPath $output){throw 'Viewer checkpoint output must be fresh.'}
 if($output.StartsWith($base+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Viewer checkpoint cannot be inside its input.'}
 $inputs=@("$base\assets.csv","$base\occurrences.csv","$base\candidates.csv","$base\review.csv",
-    "$PSScriptRoot\..\dqix-language-evidence.json","$PSScriptRoot\..\dqix-context-rules.json",
-    "$PSScriptRoot\..\dqix-sprite-layout-evidence.json")
+    "$PSScriptRoot\..\data\dqix-language-evidence.json","$PSScriptRoot\..\data\dqix-context-rules.json",
+    "$PSScriptRoot\..\data\dqix-sprite-layout-evidence.json")
 $helpers=@('Get-DqixTextureCandidates.ps1','Set-DqixCandidateContext.ps1','Add-DqixReplacementMetadata.ps1',
     'Merge-DqixPrivateCohort.ps1','DqixGraphics.cs','DqixNarc.cs','DqixGraphicsAdmission.ps1','DqixTextureCatalog.cs',
     'Build-DqixTextureLibrary.ps1','Initialize-DqixViewerCheckpoint.ps1')
@@ -37,7 +37,7 @@ if($book.Count -ne 8 -or @($book|Where-Object {$_.Source -cne $source -or $_.Lan
     throw 'Reviewed book did not produce exactly eight source-bound mapped native parts.'
 }
 & "$PSScriptRoot\Merge-DqixPrivateCohort.ps1" -BaseManifestDirectory $base -CandidateDirectory "$output\book-metadata" `
-    -OutputDirectory "$output\cohort" -ReviewedLanguageEvidencePath "$PSScriptRoot\..\dqix-language-evidence.json"|Out-Null
+    -OutputDirectory "$output\cohort" -ReviewedLanguageEvidencePath "$PSScriptRoot\..\data\dqix-language-evidence.json"|Out-Null
 $manifests="$output\cohort\manifests"
 $assets=@(Import-Csv -LiteralPath "$manifests\assets.csv")
 $occurrences=@(Import-Csv -LiteralPath "$manifests\occurrences.csv")
@@ -69,7 +69,7 @@ $summary.ArtifactValidated=$true
 $summary|ConvertTo-Json -Depth 10|Set-Content -LiteralPath "$manifests\summary.json" -Encoding UTF8
 $fingerprints=@()
 foreach($name in $helpers){
-    $path=$(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot ('..\' + $name)) -PathType Leaf) { Join-Path $PSScriptRoot ('..\' + $name) } elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { Join-Path $PSScriptRoot ('..\src\DqixDesktop\' + $name) })
+    $path=$(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot ('..\' + $name)) -PathType Leaf) { Join-Path $PSScriptRoot ('..\' + $name) } elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'src\DqixDesktop') -Recurse -File -Filter $name -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'data') -File -Filter $name -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $PSScriptRoot ('..\src\DqixDesktop\' + $name) } ) })
     $fingerprints+=@{RelativePath=$name;SHA256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash}
 }
 $manifestHashes=@()

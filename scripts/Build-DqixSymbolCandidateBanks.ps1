@@ -53,7 +53,9 @@ foreach($file in Get-ChildItem -LiteralPath (Join-Path $root $SourcePackageRelat
     $protected[$file.FullName]=(Get-FileHash -LiteralPath $file.FullName).Hash
 }
 foreach($name in @('Open-DqixTextureViewer.cmd','Start-DqixTextureViewer.ps1')){
-    $path=Join-Path $root $name;if(Test-Path -LiteralPath $path){$protected[$path]=(Get-FileHash -LiteralPath $path).Hash}
+    $path=Join-Path $root $name;
+    if(!(Test-Path -LiteralPath $path)){ $cand=Join-Path (Join-Path (Join-Path $root 'src\DqixDesktop') 'Launchers') $name; if(Test-Path -LiteralPath $cand){ $path=$cand } }
+    if(Test-Path -LiteralPath $path){$protected[$path]=(Get-FileHash -LiteralPath $path).Hash}
 }
 foreach($receipt in @(
     'TEXTURE_LIBRARY_V2.work\battle-palettes-20261014\proof-v1\subset-proof.private\protected-hashes.private.csv',

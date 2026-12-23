@@ -13,7 +13,7 @@ if(!$OutputPath){$OutputPath=(Join-Path $Workspace 'TEXTURE_LIBRARY_V2.work\cont
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (Test-Path -LiteralPath $OutputPath) { throw 'Runtime evidence output must be fresh.' }
-if (!('DqixOverlayEvidence' -as [type])) { Add-Type -Path "$PSScriptRoot\..\DqixOverlayEvidence.cs" }
+if (!('DqixOverlayEvidence' -as [type])) { Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Data\DqixOverlayEvidence.cs" }
 $root = (Resolve-Path -LiteralPath $RomRoot).Path.TrimEnd('\')
 $header = [IO.File]::ReadAllBytes("$root\header.bin")
 $arm = [IO.File]::ReadAllBytes("$root\arm9.bin")

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Offline decomp reference importer and reviewed index generator (Wave 2, task I1; R06 fix).
 
@@ -8,7 +8,7 @@ scripts, or executes commands supplied by imported metadata. Checkouts are
 validated by reading commit identifiers only.
 
 Reviewed path (exact-only, generates format-2 indexes):
-  New-DqixDecompReferenceIndex -ManifestPath .\dqix-monster-naming-pilot-sources.json `
+  New-DqixDecompReferenceIndex -ManifestPath .\data\dqix-monster-naming-pilot-sources.json `
       -CheckoutPath ..\dqix-decomp -OutputPath .\data\reference-index\reference-index.json
   Reads a reviewed source manifest (SchemaVersion/Repository/Commit/Region/
   License/References), requires the checkout commit to match the manifest commit,
@@ -28,19 +28,19 @@ Integration instructions:
 1. Ensure DqixDecompReference.cs is beside this module (same directory).
 2. Compile on first use:
    if (!('DqixDecompReference' -as [type])) {
-       Add-Type -Path "$PSScriptRoot\..\DqixDecompReference.cs" -ReferencedAssemblies @('System.Web.Extensions','System.Core')
+       Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Core\DqixDecompReference.cs" -ReferencedAssemblies @('System.Web.Extensions','System.Core')
    }
 3. Generate the reviewed index from the pilot manifest and pinned checkout (read-only).
 4. To validate a checkout commit, call Test-DqixDecompCommit. It throws on mismatch.
 
 .EXAMPLE
-New-DqixDecompReferenceIndex -ManifestPath .\dqix-monster-naming-pilot-sources.json -CheckoutPath ..\dqix-decomp -OutputPath .\data\reference-index\reference-index.json
+New-DqixDecompReferenceIndex -ManifestPath .\data\dqix-monster-naming-pilot-sources.json -CheckoutPath ..\dqix-decomp -OutputPath .\data\reference-index\reference-index.json
 
 .EXAMPLE
 Import-DqixDecompReference -ConfigPath .\config.json -OutputPath .\index.json -Commit 9d6df1df52c08f9e07cf39deb357c38e1c7e0037
 #>
 if (!('DqixDecompReference' -as [type])) {
-    $source = Join-Path $PSScriptRoot '..\DqixDecompReference.cs'
+    $source = Join-Path $PSScriptRoot '..\src\DqixDesktop\Core\DqixDecompReference.cs'
     if (!(Test-Path -LiteralPath $source)) { throw "Missing DqixDecompReference.cs: $source" }
     Add-Type -Path $source -ReferencedAssemblies @('System.Web.Extensions','System.Core')
 }

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Pins texture export semantics when the same assets are driven by shared identity
 instead of by catalog row position.
@@ -22,7 +22,7 @@ Add-Type -AssemblyName System.Drawing
 if (-not ('DqixTextureExport' -as [type])) {
     if ('DqixTextureCatalog' -as [type]) { throw 'Run identity tests in a fresh PowerShell process (catalog and export are compiled together).' }
     . "$PSScriptRoot\DqixHostCompile.ps1"
-    Add-DqixHostCoreTypes -Root (Split-Path -Parent $PSScriptRoot) -Paths @((Join-Path $PSScriptRoot '..\DqixExportRules.cs'),(Join-Path $PSScriptRoot '..\src\DqixDesktop\DqixTextureCatalog.cs'),(Join-Path $PSScriptRoot '..\src\DqixDesktop\DqixTextureExport.cs'))
+    Add-DqixHostCoreTypes -Root (Split-Path -Parent $PSScriptRoot) -Paths @((Join-Path $PSScriptRoot '..\src\DqixDesktop\Export\DqixExportRules.cs'),(Join-Path $PSScriptRoot '..\src\DqixDesktop\DqixTextureCatalog.cs'),(Join-Path $PSScriptRoot '..\src\DqixDesktop\DqixTextureExport.cs'))
 }
 $run = Join-Path ([IO.Path]::GetFullPath($TestRoot)) ('run-' + [Guid]::NewGuid().ToString('N'))
 $checks = New-Object 'System.Collections.Generic.List[object]'

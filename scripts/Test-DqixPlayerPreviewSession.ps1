@@ -1,7 +1,7 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 $ErrorActionPreference='Stop'
-Add-Type -Path @((Join-Path $PSScriptRoot '..\DqixEquipmentInventoryModel.cs'),(Join-Path $PSScriptRoot '..\DqixPlayerPreviewSession.cs'),(Join-Path $PSScriptRoot '..\DqixPlayerPreview.cs')) -ReferencedAssemblies @('System.Core')
+Add-Type -Path @((Join-Path $PSScriptRoot '..\src\DqixDesktop\Player\DqixEquipmentInventoryModel.cs'),(Join-Path $PSScriptRoot '..\src\DqixDesktop\Player\DqixPlayerPreviewSession.cs'),(Join-Path $PSScriptRoot '..\src\DqixDesktop\Player\DqixPlayerPreview.cs')) -ReferencedAssemblies @('System.Core')
 function Assert([string]$Name,[bool]$Ok){if(!$Ok){throw "FAIL: $Name"}}
 $s=[DqixPlayerPreviewSession]::new()
 $s.Camera.Orbit(30,100); $s.Camera.Zoom(-5)

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Extracts an NDS ROM into a managed, ROM-hash-scoped workspace using DqixRomImport.
 .PARAMETER RomPath
@@ -19,7 +19,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $refs = @('System.Drawing','System.Core')
 $helpers = @('DqixRomImport.cs')
-if (!('DqixRomImport' -as [type])) { Add-Type -Path @($helpers | ForEach-Object { Join-Path $root $_ }) -ReferencedAssemblies $refs }
+if (!('DqixRomImport' -as [type])) { Add-Type -Path @($helpers | ForEach-Object { $n=$_; $dqixHit=@(Get-ChildItem -LiteralPath (Join-Path $root 'src\DqixDesktop') -Recurse -File -Filter $n -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $root $n } }) -ReferencedAssemblies $refs }
 $identity = [DqixRomImport]::Read($RomPath)
 if (-not $identity.Supported) { throw $identity.Reason }
 $ws = if ($DataWorkspace) { [IO.Path]::GetFullPath($DataWorkspace) } else { [DqixRomImport]::ResolveWorkspace($identity, $Workspace) }

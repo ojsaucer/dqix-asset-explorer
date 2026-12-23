@@ -266,7 +266,7 @@ try{
     $checkpoint=Get-Content -LiteralPath $CheckpointPath -Raw|ConvertFrom-Json
     Remember ([IO.Path]::GetFullPath($CheckpointPath))
     foreach($m in $checkpoint.Manifests){Remember (Join-Path $checkpoint.ManifestDirectory $m.Name)}
-    foreach($p in @('texture-export-status.json','dqix-language-evidence.json','dqix-sprite-layout-evidence.json')){Remember (Join-Path (Split-Path -Parent $PSScriptRoot) $p)}
+    foreach($p in @('texture-export-status.json','dqix-language-evidence.json','dqix-sprite-layout-evidence.json')){Remember (Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'data') $p)}
     foreach($p in @(Get-ChildItem "$PSScriptRoot\..\VIEWER_USER_DATA\selections" -File -Recurse -ErrorAction SilentlyContinue)){Remember $p.FullName}
     $startup=& "$PSScriptRoot\Initialize-DqixViewerStartup.ps1" -CheckpointPath $CheckpointPath -CacheDirectory "$run\startup-cache" -ProgressState ([hashtable]::Synchronized(@{Phase='';Notice=''})) -CancellationToken $token
     # The model cache and the saved-selection store are both guarded against escaping the checkpoint

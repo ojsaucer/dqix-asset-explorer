@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Integrates hash-bound native reviews and verified static PAC targets into a fresh private cohort.
 .DESCRIPTION
@@ -56,7 +56,7 @@ if(!('DqixTextureCatalog' -as [type])){
     . "$PSScriptRoot\DqixHostCompile.ps1"
     Add-DqixHostCoreTypes -Root (Split-Path -Parent $PSScriptRoot) -Paths @((Join-Path $PSScriptRoot '..\src\DqixDesktop\DqixTextureCatalog.cs'))
 }
-$policy=Get-Content -LiteralPath "$PSScriptRoot\..\dqix-language-evidence.json" -Raw|ConvertFrom-Json
+$policy=Get-Content -LiteralPath "$PSScriptRoot\..\data\dqix-language-evidence.json" -Raw|ConvertFrom-Json
 $proposal=Get-Content -LiteralPath "$review\proposed-language-evidence.json" -Raw|ConvertFrom-Json
 $verification=Get-Content -LiteralPath "$review\verification.json" -Raw|ConvertFrom-Json
 $decisions=@(Import-Csv -LiteralPath "$review\candidate-review.csv")
@@ -167,7 +167,7 @@ Empty-Review "$output\binding-input\review.csv"
 & "$PSScriptRoot\Merge-DqixPrivateCohort.ps1" -BaseManifestDirectory "$output\language-cohort\manifests" -CandidateDirectory "$output\binding-metadata" -OutputDirectory "$output\cohort" -ReviewedLanguageEvidencePath "$output\language-evidence.json"|Out-Null
 [ordered]@{Reviewed=$decisions.Count;LanguageAdmissions=$selected.Count;BindingAdmissions=$newPilot.Count
     ExistingPilotTargetsNotDuplicated=$excluded.Count;Withheld=$verification.WithheldCount
-    ExplicitNonEnglishNotReprocessed=84;OriginalPolicySHA256=(Get-FileHash "$PSScriptRoot\..\dqix-language-evidence.json" -Algorithm SHA256).Hash
+    ExplicitNonEnglishNotReprocessed=84;OriginalPolicySHA256=(Get-FileHash "$PSScriptRoot\..\data\dqix-language-evidence.json" -Algorithm SHA256).Hash
     ManifestDirectory="$output\cohort\manifests";PolicyPath="$output\language-evidence.json"
     FullyExported=$false;PublicationPerformed=$false}|ConvertTo-Json -Depth 5|Set-Content -LiteralPath "$output\integration.json" -Encoding UTF8
 Get-Content -LiteralPath "$output\cohort\merge.json" -Raw

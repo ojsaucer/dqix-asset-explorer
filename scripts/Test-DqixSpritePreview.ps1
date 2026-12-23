@@ -15,7 +15,7 @@ $ErrorActionPreference = 'Stop'
 $run = Join-Path $EvidenceRoot ('run_' + [Guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $run
 . "$PSScriptRoot\DqixHostCompile.ps1"
-Add-DqixHostCoreTypes -Root (Split-Path -Parent $PSScriptRoot) -Paths @((Join-Path $PSScriptRoot '..\DqixGraphics.cs'),(Join-Path $PSScriptRoot '..\DqixNarc.cs'),(Join-Path $PSScriptRoot '..\src\DqixDesktop\DqixTextureCatalog.cs'),(Join-Path $PSScriptRoot '..\DqixSpritePreview.cs'))
+Add-DqixHostCoreTypes -Root (Split-Path -Parent $PSScriptRoot) -Paths @((Join-Path $PSScriptRoot '..\src\DqixDesktop\Graphics\DqixGraphics.cs'),(Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixNarc.cs'),(Join-Path $PSScriptRoot '..\src\DqixDesktop\DqixTextureCatalog.cs'),(Join-Path $PSScriptRoot '..\src\DqixDesktop\Graphics\DqixSpritePreview.cs'))
 . "$PSScriptRoot\DqixGraphicsAdmission.ps1"
 $checks = [Collections.Generic.List[object]]::new()
 function Assert([bool]$Condition, [string]$Name) {
@@ -170,7 +170,7 @@ $referencePaths = @(
     (Join-Path $decomp 'src\Combat\Main\UpdateTableEntryValue0204792c.cpp'),
     (Join-Path $decomp 'src\Combat\Main\SubmitTransformedGxCommands_02047448.cpp'),
     (Join-Path $decomp 'src\Combat\Overlay_17\0218b688.cpp'),
-    (Join-Path $PSScriptRoot '..\dqix-sprite-layout-evidence.json')
+    (Join-Path $PSScriptRoot '..\data\dqix-sprite-layout-evidence.json')
 )
 $presentReferencePaths = @($referencePaths | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
 $missingReferencePaths = @($referencePaths | Where-Object { !(Test-Path -LiteralPath $_ -PathType Leaf) })
@@ -180,7 +180,7 @@ $presentReferencePaths | ForEach-Object {
 foreach ($missingReference in $missingReferencePaths) {
     Write-Host "NOT RUN: reference hash unavailable (prepared research input not in repo or workspace): $missingReference"
 }
-$evidencePath = Join-Path $PSScriptRoot '..\dqix-sprite-layout-evidence.json'
+$evidencePath = Join-Path $PSScriptRoot '..\data\dqix-sprite-layout-evidence.json'
 $layoutEvidence = Get-Content -LiteralPath $evidencePath -Raw | ConvertFrom-Json
 $requiredReal = [Collections.Generic.List[string]]::new()
 $requiredReal.Add((Join-Path $Workspace 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\evidence\source-context-evidence.csv'))

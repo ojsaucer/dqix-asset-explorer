@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Exercises the display-theme toggle, its remembered preference store and its isolation guarantees.
 .DESCRIPTION
@@ -170,7 +170,7 @@ try{
     $placeholderTool=Join-Path $run 'apicula.exe';[IO.File]::WriteAllText($placeholderTool,'placeholder')
     $modelOptions.ConverterPath=$placeholderTool
     foreach($helper in @('DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollision.cs','DqixModelResources.cs','DqixAreaModelManifest.cs','DqixModelGeometry.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs')){
-        $modelOptions.HelperHashes.Add($helper,(Get-FileHash -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot ('..\' + $helper)) -PathType Leaf) { Join-Path $PSScriptRoot ('..\' + $helper) } elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot $helper) -PathType Leaf) { Join-Path $PSScriptRoot $helper } else { Join-Path $PSScriptRoot ('..\src\DqixDesktop\' + $helper) })) -Algorithm SHA256).Hash)
+        $modelOptions.HelperHashes.Add($helper,(Get-FileHash -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot ('..\' + $helper)) -PathType Leaf) { Join-Path $PSScriptRoot ('..\' + $helper) } elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot $helper) -PathType Leaf) { Join-Path $PSScriptRoot $helper } else { $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'src\DqixDesktop') -Recurse -File -Filter $helper -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'data') -File -Filter $helper -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $PSScriptRoot ('..\src\DqixDesktop\' + $helper) } ) })) -Algorithm SHA256).Hash)
     }
     $modelBrowser=[DqixModelBrowser]::new($library,$modelOptions)
     $modelBrowser.DarkMode=$true

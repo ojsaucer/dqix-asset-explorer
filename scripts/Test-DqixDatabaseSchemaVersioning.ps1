@@ -1,4 +1,4 @@
-# Database schema versioning, migration and recovery proofs.
+﻿# Database schema versioning, migration and recovery proofs.
 # ROM-free: synthetic metadata fixtures prove legacy readability, schema-2 manifests, application
 # version independence, incompatible-schema refusal, v1 -> v2 migration, interrupted-migration
 # rollback and v2 pointer discovery. The real ws-a2 workspace is read only and never modified;
@@ -93,7 +93,7 @@ try {
     . "$PSScriptRoot\DqixWorkspace.ps1"
     . "$PSScriptRoot\DqixPreparationStages.ps1"
     if (!('DqixDatabaseSchema' -as [type])) {
-        Add-Type -Path (Join-Path $PSScriptRoot '..\DqixDatabaseSchema.cs') -ReferencedAssemblies System.Web.Extensions, System.Core
+        Add-Type -Path (Join-Path $PSScriptRoot '..\src\DqixDesktop\Data\DqixDatabaseSchema.cs') -ReferencedAssemblies System.Web.Extensions, System.Core
     }
 
     # A. Application-only classification: the schema helper is not a stage dependency, so editing it

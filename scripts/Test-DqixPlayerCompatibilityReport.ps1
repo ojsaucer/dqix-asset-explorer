@@ -1,6 +1,6 @@
 ﻿$ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
-Add-Type -TypeDefinition (Get-Content -Raw (Join-Path $root 'DqixPlayerCompatibilityReport.cs')) -Language CSharp
+Add-Type -TypeDefinition (Get-Content -Raw (Join-Path $root 'src\DqixDesktop\Player\DqixPlayerCompatibilityReport.cs')) -Language CSharp
 
 function Assert([bool] $condition, [string] $message) {
     if (-not $condition) { throw $message }

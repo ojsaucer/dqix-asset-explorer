@@ -1,11 +1,11 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param([string]$ArtifactDirectory)
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
 if(!$ArtifactDirectory){$ArtifactDirectory=(Join-Path $PSScriptRoot 'TEST_2D')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Drawing
-Add-Type -Path "$PSScriptRoot\..\DqixGraphics.cs","$PSScriptRoot\..\DqixNarc.cs" -ReferencedAssemblies System.Drawing
+Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixGraphics.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixNarc.cs" -ReferencedAssemblies System.Drawing
 . "$PSScriptRoot\DqixGraphicsAdmission.ps1"
 $run=Join-Path $ArtifactDirectory ('admission_'+[Guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($run)|Out-Null

@@ -11,7 +11,7 @@ $ErrorActionPreference='Stop'
 # With powershell.exe -File, script-root defaults can bind before PSScriptRoot is populated,
 # so resolve the default in the body, never against the working directory.
 if ([string]::IsNullOrWhiteSpace($RomPath)) { $RomPath = Join-Path $PSScriptRoot 'Dragon Quest IX - Sentinels of the Starry Skies (USA) (En,Fr,Es).nds' }
-& "$PSScriptRoot\Initialize-DqixSymbolsHelpers.ps1" -AdditionalHelperPaths @("$PSScriptRoot\..\DqixRomSymbolExtractor.cs","$PSScriptRoot\..\DqixSymbolNativeAudit.cs")
+& "$PSScriptRoot\Initialize-DqixSymbolsHelpers.ps1" -AdditionalHelperPaths @("$PSScriptRoot\..\src\DqixDesktop\Symbols\DqixRomSymbolExtractor.cs","$PSScriptRoot\..\src\DqixDesktop\Analysis\DqixSymbolNativeAudit.cs")
 $script:checks=0
 function Check([bool]$ok,[string]$why){if(!$ok){throw "FAIL: $why"};$script:checks++;Write-Host "PASS: $why"}
 function Reject([scriptblock]$action,[string]$why){$rejected=$false;try{& $action}catch{$rejected=$true};Check $rejected $why}

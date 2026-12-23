@@ -1335,7 +1335,7 @@ try {
     Assert 'Coverage audit matrix has family/format rows' ($coverageRows.Count -gt 0)
     $inventoryFamilies = New-Object 'System.Collections.Generic.SortedSet[string]' ([StringComparer]::Ordinal)
     foreach ($proof in [DqixCensusRules]::Proofs()) { [void]$inventoryFamilies.Add([string]$proof.Family) }
-    $inventorySource = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\DqixUniversalInventory.cs'))
+    $inventorySource = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\src\DqixDesktop\Data\DqixUniversalInventory.cs'))
     foreach ($match in [regex]::Matches($inventorySource, 'ResourceCategory\s*=\s*"([^"]+)"')) {
         [void]$inventoryFamilies.Add($match.Groups[1].Value)
     }

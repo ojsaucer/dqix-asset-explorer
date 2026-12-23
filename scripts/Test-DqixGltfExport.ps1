@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Exports one real rigged model as glTF 2.0 and asserts its structure.
 .DESCRIPTION

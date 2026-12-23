@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Acceptance checks for animation-sampling plumbing.
 
@@ -65,7 +65,7 @@ function Get-GifGraphicControlExtensions([byte[]]$Bytes) {
 
 $helpers = @('DqixViewerStartup.cs', 'DqixPreviewExport.cs','DqixExportRules.cs', 'DqixAnimatedExport.cs',
     'DqixPlayerAnimationCapture.cs', 'DqixPreviewTiming.cs')
-foreach ($name in $helpers) { Assert-Check (Test-Path -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf) { Join-Path $root $name } else { Join-Path $root ('src\DqixDesktop\' + $name) })) -PathType Leaf) "Missing helper: $name" }
+foreach ($name in $helpers) { Assert-Check (Test-Path -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf) { Join-Path $root $name } else { $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path ($root) 'src\DqixDesktop') -Recurse -File -Filter $name -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path ($root) 'data') -File -Filter $name -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $root ('src\DqixDesktop\' + $name) } ) })) -PathType Leaf) "Missing helper: $name" }
 & "$PSScriptRoot\CompileAll2.ps1"
 
 $scratch = Join-Path ([IO.Path]::GetTempPath()) ('dqix-animation-sampling-' + [Guid]::NewGuid().ToString('N'))

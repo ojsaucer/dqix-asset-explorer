@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Tests whether the three refused .dat files are Level-5 PAC containers.
 #>

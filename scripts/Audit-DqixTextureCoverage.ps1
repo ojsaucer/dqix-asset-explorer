@@ -44,7 +44,7 @@ if(!$CandidatePath){$CandidatePath=(Join-Path $PSScriptRoot 'TEXTURE_CONTEXT_FIN
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (-not ('DqixCoverage' -as [type])) {
-    Add-Type -Path @((Join-Path $PSScriptRoot '..\DqixCoverage.cs'),(Join-Path $PSScriptRoot '..\DqixNarc.cs'),(Join-Path $PSScriptRoot '..\DqixGpcVerifier.cs'),(Join-Path $PSScriptRoot '..\DqixExportRules.cs'))
+    Add-Type -Path @((Join-Path $PSScriptRoot '..\src\DqixDesktop\Analysis\DqixCoverage.cs'),(Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixNarc.cs'),(Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixGpcVerifier.cs'),(Join-Path $PSScriptRoot '..\src\DqixDesktop\Export\DqixExportRules.cs'))
 }
 $token = [Threading.CancellationToken]::None
 if ($CancelAfterSeconds -gt 0) {

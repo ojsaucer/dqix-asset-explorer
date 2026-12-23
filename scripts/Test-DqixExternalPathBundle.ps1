@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 External-drive path with spaces and non-ASCII bundle smoke test.
 #>
@@ -25,21 +25,30 @@ try {
     & "$PSScriptRoot\Verify-DqixDependencies.ps1" -Workspace $out -SourceOnly
 
     # 4. Verify all allowlisted files present.
-    $spec = Get-Content -LiteralPath "$PSScriptRoot\..\dqix-release-files.json" -Raw | ConvertFrom-Json
+    $spec = Get-Content -LiteralPath "$PSScriptRoot\..\data\dqix-release-files.json" -Raw | ConvertFrom-Json
     foreach ($name in $spec.Files) {
         if (!(Test-Path -LiteralPath (Join-Path $out $name))) { throw "Missing in bundle: $name" }
     }
 
-    # 5. Verify no game data in bundle: only allowlisted files (+ manifest), no dirs.
+    # 5. Verify no game data in bundle: only allowlisted files (+ manifest) and their directories.
     $allowed = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($n in $spec.Files) { [void]$allowed.Add($n) }
     [void]$allowed.Add('release-manifest.json')
+    $allowedDirs = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($n in $allowed) {
+        $d = [IO.Path]::GetDirectoryName(($n -replace '/', '\\'))
+        while ($d) { [void]$allowedDirs.Add($d); $d = [IO.Path]::GetDirectoryName($d) }
+    }
     $files = @(Get-ChildItem -LiteralPath $out -Recurse -File)
     foreach ($f in $files) {
-        if (!$allowed.Contains($f.Name)) { throw "Unexpected/game data file in bundle: $($f.FullName.Substring($out.Length + 1))" }
+        $relative = ($f.FullName.Substring($out.Length + 1) -replace '\\', '/')
+        if (!$allowed.Contains($relative)) { throw "Unexpected/game data file in bundle: $relative" }
     }
     $dirs = @(Get-ChildItem -LiteralPath $out -Recurse -Directory)
-    if ($dirs.Count -ne 0) { throw "Unexpected directories in source-only bundle: $($dirs.Count)" }
+    foreach ($d in $dirs) {
+        $relativeDir = $d.FullName.Substring($out.Length + 1)
+        if (!$allowedDirs.Contains($relativeDir)) { throw "Unexpected directory in source-only bundle: $relativeDir" }
+    }
     if ($files.Count -ne @($spec.Files).Count + 1) { throw "Unexpected bundle file count: $($files.Count)" }
 
     Write-Host "PASS: external path bundle dependency closure verified"

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Focused synthetic gap inventory tests; fixtures stay in a fresh owned work folder.
 .DESCRIPTION
@@ -90,8 +90,8 @@ function Pac([byte[]]$Bytes) {
     }
     return ,$b
 }
-Add-Type -Path @("$PSScriptRoot\..\DqixLzDecompressor.cs","$PSScriptRoot\..\DqixExportRules.cs","$PSScriptRoot\..\DqixGp2Extractor.cs","$PSScriptRoot\..\DqixGpcVerifier.cs","$PSScriptRoot\..\DqixAssetContainers.cs","$PSScriptRoot\..\DqixGraphics.cs",
-    "$PSScriptRoot\..\DqixTextureEvidence.cs","$PSScriptRoot\..\DqixGpcVerifier.cs","$PSScriptRoot\..\DqixCoverage.cs","$PSScriptRoot\..\DqixNarc.cs","$PSScriptRoot\..\DqixTextureGapAnalysis.cs") `
+Add-Type -Path @("$PSScriptRoot\..\src\DqixDesktop\Containers\DqixLzDecompressor.cs","$PSScriptRoot\..\src\DqixDesktop\Export\DqixExportRules.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixGp2Extractor.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixGpcVerifier.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixAssetContainers.cs","$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixGraphics.cs",
+    "$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixTextureEvidence.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixGpcVerifier.cs","$PSScriptRoot\..\src\DqixDesktop\Analysis\DqixCoverage.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixNarc.cs","$PSScriptRoot\..\src\DqixDesktop\Analysis\DqixTextureGapAnalysis.cs") `
     -ReferencedAssemblies @('System.Drawing','System.Core','System.Web.Extensions')
 $ledger=[Collections.Generic.List[object]]::new()
 function Ledger([string]$Source, [string]$Name, [byte[]]$Bytes, [string]$Header, [string]$Format='', [string[]]$Aliases=@()) {
@@ -127,7 +127,7 @@ $null=Ledger 'unbound.char' 'unbound.char' $char 'CHAR'
 $null=Ledger 'bad-hash.spr' 'bad-hash.spr' $sprite '....' 'SPR'
 $ledger[$ledger.Count-1].SHA256=('0'*64)
 $null=Ledger 'outside.spr' 'outside.spr' $sprite '....' 'SPR'
-$ledger[$ledger.Count-1].Path="$PSScriptRoot\..\DqixGraphics.cs"
+$ledger[$ledger.Count-1].Path="$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixGraphics.cs"
 $null=Ledger 'missing.spr' 'missing.spr' $sprite '....' 'SPR'
 Remove-Item -LiteralPath $ledger[$ledger.Count-1].Path
 $null=Ledger 'invalid.spr' 'invalid.spr' ([byte[]]@(1,0,3,0)) '....' 'SPR'

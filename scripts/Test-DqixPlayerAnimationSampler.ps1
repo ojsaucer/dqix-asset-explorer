@@ -1,8 +1,8 @@
-[CmdletBinding()] param()
+﻿[CmdletBinding()] param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$samplerSource = Get-Content -LiteralPath (Join-Path $root 'DqixPlayerAnimationSampler.cs') -Raw
+$samplerSource = Get-Content -LiteralPath (Join-Path $root 'src\DqixDesktop\Player\DqixPlayerAnimationSampler.cs') -Raw
 $modelStub = 'public sealed class DqixModelClip { public string Name; public double Duration; }'
 Add-Type -TypeDefinition ($samplerSource + "`r`n" + $modelStub) -ReferencedAssemblies @('System.Drawing','System.Core')
 $clip = [DqixModelClip]::new(); $clip.Name = 'stand'; $clip.Duration = 2.0

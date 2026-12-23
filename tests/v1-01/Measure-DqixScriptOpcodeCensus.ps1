@@ -1,4 +1,4 @@
-# Opcode census over every generic script the workspace holds.
+﻿# Opcode census over every generic script the workspace holds.
 #
 # The bound is taken from the file, not from a fixed number: a declared count is accepted when
 # count * 4 (the smallest possible instruction) fits between offset 16 and the end of the file.
@@ -18,7 +18,7 @@ $repo = Join-Path $PSScriptRoot '..\..'
 Push-Location $repo
 try {
     . .\scripts\CompileAll2.ps1 | Out-Null
-    if (-not ('DqixLzDecompressor' -as [type])) { Add-Type -Path (Join-Path $repo 'DqixLzDecompressor.cs') }
+    if (-not ('DqixLzDecompressor' -as [type])) { Add-Type -Path (Join-Path $repo 'src\DqixDesktop\Containers\DqixLzDecompressor.cs') }
     if (-not ('NarcReader' -as [type])) {
         # The NARC reader is the census script's own inline type; reuse that text, not a copy.
         $text = Get-Content (Join-Path $PSScriptRoot 'Measure-DqixNarcCensus.ps1') -Raw

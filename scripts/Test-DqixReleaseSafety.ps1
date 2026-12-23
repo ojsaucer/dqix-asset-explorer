@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -19,7 +19,7 @@ $pairedSources=@('DqixModelResources.cs','DqixResearchStore.cs','DqixTextureCata
 $rootNames=@(Get-ChildItem -LiteralPath $codeRoot -Filter '*.cs' -File | ForEach-Object { $_.Name })
 foreach($name in $pairedSources){
     Assert (!(Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf)) "Root copy of paired source exists: $name"
-    Assert (Test-Path -LiteralPath (Join-Path $PSScriptRoot ('..\src\DqixDesktop\' + $name)) -PathType Leaf) "Single source copy is missing: src\DqixDesktop\$name"
+    Assert (Test-Path -LiteralPath ($( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'src\DqixDesktop') -Recurse -File -Filter $name -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'data') -File -Filter $name -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $PSScriptRoot ('..\src\DqixDesktop\' + $name) } )) -PathType Leaf) "Single source copy is missing: src\DqixDesktop\$name"
 }
 $existing=Join-Path $run 'existing';[void][IO.Directory]::CreateDirectory($existing)
 $sentinel=Join-Path $existing 'keep.txt';[IO.File]::WriteAllText($sentinel,'keep')
@@ -32,21 +32,26 @@ $source=Join-Path $run 'protected';[void][IO.Directory]::CreateDirectory($source
 $alias=Join-Path $run 'alias';$null=New-Item -ItemType Junction -Path $alias -Target $source
 Reject {Assert-DqixFreshOutput (Join-Path $alias 'output')} 'Reparse'
 $bundle=& "$PSScriptRoot\Build-DqixRelease.ps1" -OutputPath (Join-Path $run 'bundle') -SourceOnly -Zip
-$spec=Get-Content -LiteralPath "$PSScriptRoot\..\dqix-release-files.json" -Raw | ConvertFrom-Json
+$spec=Get-Content -LiteralPath "$PSScriptRoot\..\data\dqix-release-files.json" -Raw | ConvertFrom-Json
 # The desktop project compiles every root .cs. Each one must ship, or be named here as an analysis
 # helper that only its own Measure-/Test- script runs. The counts are checked on both sides, so a new
 # helper cannot slip out of the bundle unseen.
-$analysisOnly=@('DqixAdditiveCohort.cs','DqixContactSheet.cs','DqixContextRefinement20261012.cs','DqixCoverage.cs','DqixSymbolNativeAudit.cs','DqixTextureGapAnalysis.cs','DqixTextureRoundTrip.cs')
-$rootCs=@(Get-ChildItem -LiteralPath $codeRoot -Filter '*.cs' -File | ForEach-Object { $_.Name })
-$sourceCs=@($rootCs + $pairedSources)
+$analysisOnly=@('src/DqixDesktop/Analysis/DqixAdditiveCohort.cs','src/DqixDesktop/Analysis/DqixContactSheet.cs','src/DqixDesktop/Analysis/DqixContextRefinement20261012.cs','src/DqixDesktop/Analysis/DqixCoverage.cs','src/DqixDesktop/Analysis/DqixSymbolNativeAudit.cs','src/DqixDesktop/Analysis/DqixTextureGapAnalysis.cs','src/DqixDesktop/Analysis/DqixTextureRoundTrip.cs')
+$srcRoot=Join-Path $codeRoot 'src\DqixDesktop'
+$allSrcCs=@(Get-ChildItem -LiteralPath $srcRoot -Recurse -File -Filter '*.cs' | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | ForEach-Object { 'src/DqixDesktop/' + $_.FullName.Substring($srcRoot.Length+1).Replace('\','/') })
+$applicationSources=@('src/DqixDesktop/DqixJsonSerializer.cs','src/DqixDesktop/DqixPackageJson.cs','src/DqixDesktop/DqixRow.cs','src/DqixDesktop/Program.cs','src/DqixDesktop/SystemWebScriptSerialization.cs',
+    'src/DqixDesktop/Preparation/ApplicationFiles.cs','src/DqixDesktop/Preparation/AtomicFile.cs','src/DqixDesktop/Preparation/CandidateNitro.cs','src/DqixDesktop/Preparation/CandidateStage.cs','src/DqixDesktop/Preparation/CheckpointStage.cs','src/DqixDesktop/Preparation/ContextStage.cs','src/DqixDesktop/Preparation/ExtractionStage.cs','src/DqixDesktop/Preparation/FontsStage.cs','src/DqixDesktop/Preparation/InventoryStage.cs','src/DqixDesktop/Preparation/LegacySources.cs','src/DqixDesktop/Preparation/LibraryStage.cs','src/DqixDesktop/Preparation/LibraryText.cs','src/DqixDesktop/Preparation/MapStage.cs','src/DqixDesktop/Preparation/MetadataStage.cs','src/DqixDesktop/Preparation/PreparationIdentity.cs','src/DqixDesktop/Preparation/PreparationPaths.cs','src/DqixDesktop/Preparation/PreparationRefusal.cs','src/DqixDesktop/Preparation/PreparationTransaction.cs','src/DqixDesktop/Preparation/PrepareService.cs','src/DqixDesktop/Preparation/RecoveryStage.cs','src/DqixDesktop/Preparation/RomPicker.cs','src/DqixDesktop/Preparation/StageManifest.cs','src/DqixDesktop/Preparation/StageReceipt.cs','src/DqixDesktop/Preparation/StageResources.cs','src/DqixDesktop/Preparation/StageTable.cs','src/DqixDesktop/Preparation/SymbolsStage.cs','src/DqixDesktop/Preparation/TextureStage.cs','src/DqixDesktop/Preparation/TwoDStage.cs',
+    'src/DqixDesktop/Shell/AllFilesPage.cs','src/DqixDesktop/Shell/AnimationsPage.cs','src/DqixDesktop/Shell/DqixMenuTheme.cs','src/DqixDesktop/Shell/DqixShellLayout.cs','src/DqixDesktop/Shell/DqixThemedSplit.cs','src/DqixDesktop/Shell/DqixThemedTabs.cs','src/DqixDesktop/Shell/DqixWindowTheme.cs','src/DqixDesktop/Shell/MovieListing.cs','src/DqixDesktop/Shell/MoviesPage.cs',
+    'src/DqixDesktop/Workspace/BuildActivation.cs','src/DqixDesktop/Workspace/BundledSources.cs','src/DqixDesktop/Workspace/CheckpointLocator.cs','src/DqixDesktop/Workspace/PreparedPaths.cs','src/DqixDesktop/Workspace/PreparedWorkspaceStatus.cs','src/DqixDesktop/Workspace/RuntimeLayout.cs','src/DqixDesktop/Workspace/SectionCheck.cs','src/DqixDesktop/Workspace/SourceRepairDialog.cs','src/DqixDesktop/Workspace/StartupService.cs','src/DqixDesktop/Workspace/WorkspaceContract.cs','src/DqixDesktop/Workspace/WorkspaceLocator.cs','src/DqixDesktop/Workspace/WorkspaceRepair.cs')
+$sourceCs=@($allSrcCs | Where-Object { $applicationSources -notcontains $_ })
 $shippedCs=@($spec.Files | Where-Object { $_ -like '*.cs' })
-$testOnly=@($rootCs | Where-Object { $_ -like 'Test-*.cs' })
+$testOnly=@($sourceCs | Where-Object { $_ -like '*/Tests/Test-*.cs' })
 $unaccounted=@($sourceCs | Where-Object { $shippedCs -notcontains $_ -and $testOnly -notcontains $_ -and $analysisOnly -notcontains $_ })
 Assert ($unaccounted.Count -eq 0) ('A source .cs is neither in dqix-release-files.json nor named as analysis-only: ' + ($unaccounted -join ', '))
 Assert (($shippedCs.Count + $testOnly.Count + $analysisOnly.Count) -eq $sourceCs.Count) ('The release set and its exclusions do not add up: ' + $shippedCs.Count + ' shipped + ' + $testOnly.Count + ' test-only + ' + $analysisOnly.Count + ' analysis-only != ' + $sourceCs.Count + ' source .cs')
 $files=@(Get-ChildItem -LiteralPath $bundle.OutputDirectory -Recurse -File)
 Assert ($files.Count -eq @($spec.Files).Count+1) 'Public bundle has unexpected files.'
-Assert (@(Get-ChildItem -LiteralPath $bundle.OutputDirectory -Directory).Count -eq 0) 'Source-only bundle copied a private/tool directory.'
+Assert (@(Get-ChildItem -LiteralPath $bundle.OutputDirectory -Directory -Recurse | Where-Object { $_.Name -in @('tools','apicula-latest-windows','bin','obj','TEXTURE_LIBRARY','TEXTURE_EXPORT') }).Count -eq 0) 'Source-only bundle copied a private/tool directory.'
 Assert (Test-Path -LiteralPath $bundle.ZipPath -PathType Leaf) 'Release zip missing.'
 $release=Get-Content -LiteralPath (Join-Path $bundle.OutputDirectory 'release-manifest.json') -Raw | ConvertFrom-Json
 foreach($file in $release.Files){

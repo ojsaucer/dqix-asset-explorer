@@ -1,4 +1,4 @@
-# Inventory application-managed writes in the compiled C# set, with the destination expression.
+﻿# Inventory application-managed writes in the compiled C# set, with the destination expression.
 # Scans the files DqixDesktop.csproj compiles: root *.cs minus the PowerShell-bound six and Test-*.cs,
 # plus src/DqixDesktop/{,Preparation,Workspace,Shell}/*.cs.
 # Prints CSV: file,line,kind,call,destination,class
@@ -8,9 +8,9 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $exclude = @('DqixModelResources.cs','DqixTextureCatalog.cs','DqixTextureExport.cs','DqixTextureViewer.cs','DqixViewerStartup.cs','DqixResearchStore.cs')
 $files = New-Object System.Collections.ArrayList
 Get-ChildItem -LiteralPath $root -Filter *.cs -File | Where-Object { $exclude -notcontains $_.Name -and $_.Name -notlike 'Test-*' } | ForEach-Object { [void]$files.Add($_.FullName) }
-foreach ($sub in @('', 'Preparation', 'Workspace', 'Shell')) {
-    $folder = Join-Path $root ('src/DqixDesktop/' + $sub)
-    if (Test-Path -LiteralPath $folder) { Get-ChildItem -LiteralPath $folder -Filter *.cs -File | ForEach-Object { [void]$files.Add($_.FullName) } }
+$srcRoot = Join-Path $root 'src/DqixDesktop'
+if (Test-Path -LiteralPath $srcRoot) {
+    Get-ChildItem -LiteralPath $srcRoot -Recurse -Filter *.cs -File | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' -and $exclude -notcontains $_.Name -and $_.Name -notlike 'Test-*' } | ForEach-Object { [void]$files.Add($_.FullName) }
 }
 
 $rules = @(

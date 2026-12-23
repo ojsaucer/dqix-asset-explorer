@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Exports DQIX SPR, CHAR/PALT/SCRN and Nintendo NCGR/NCLR/NSCR graphics to a fresh directory.
 .DESCRIPTION
@@ -50,7 +50,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 if (-not ('DqixGraphics' -as [type])) {
-    Add-Type -Path (Join-Path $PSScriptRoot '..\DqixGraphics.cs'),(Join-Path $PSScriptRoot '..\DqixNarc.cs') -ReferencedAssemblies System.Drawing
+    Add-Type -Path (Join-Path $PSScriptRoot '..\src\DqixDesktop\Graphics\DqixGraphics.cs'),(Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixNarc.cs') -ReferencedAssemblies System.Drawing
 }
 
 $output = [IO.Path]::GetFullPath($OutputDirectory)

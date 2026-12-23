@@ -20,7 +20,7 @@ function Reject($name,[scriptblock]$action,$pattern){
     Assert ($name+' ['+$message+']') ($message -match $pattern)
 }
 $wpf=Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'WPF'
-Add-Type -Path (Join-Path $workspace 'Test-DqixMonsterSweepChecks.cs') -ReferencedAssemblies @('System.Core',(Join-Path $wpf 'WindowsBase.dll'),(Join-Path $wpf 'PresentationCore.dll'))
+Add-Type -Path (Join-Path $workspace 'src\DqixDesktop\Tests\Test-DqixMonsterSweepChecks.cs') -ReferencedAssemblies @('System.Core',(Join-Path $wpf 'WindowsBase.dll'),(Join-Path $wpf 'PresentationCore.dll'))
 $positions=[Collections.Generic.List[Windows.Media.Media3D.Point3D]]::new()
 foreach($point in @(@(0,0,0),@(1,0,0),@(0,1,0),@(999,999,999))){$positions.Add([Windows.Media.Media3D.Point3D]::new($point[0],$point[1],$point[2]))}
 $indices=[Collections.Generic.List[int]]::new();foreach($i in @(0,1,2)){$indices.Add($i)}

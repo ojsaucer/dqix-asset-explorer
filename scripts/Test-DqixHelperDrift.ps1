@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Verifies the collapsed single-source helper layout and its recorded evidence.
 .DESCRIPTION
@@ -42,14 +42,14 @@ function Get-RemovedRootSha256([string]$Name, [string]$Temp) {
 $temp = Join-Path $env:TEMP ('dqix-helper-collapse-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $temp | Out-Null
 try {
-    $shipped = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\dqix-release-files.json') -Raw | ConvertFrom-Json
+    $shipped = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\data\dqix-release-files.json') -Raw | ConvertFrom-Json
     $files = @($shipped.Files)
-    foreach ($pair in $pairs) { Assert ($files -ccontains $pair) "$pair is verified but the release does not ship it" }
+    foreach ($pair in $pairs) { Assert ($files -ccontains ('src/DqixDesktop/' + $pair)) "$pair is verified but the release does not ship it" }
 
     $current = @()
     foreach ($pair in $pairs) {
         $rootPath = Join-Path $PSScriptRoot $pair
-        $sourcePath = Join-Path $PSScriptRoot ('..\src\DqixDesktop\' + $pair)
+        $sourcePath = $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'src\DqixDesktop') -Recurse -File -Filter $pair -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'data') -File -Filter $pair -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $PSScriptRoot ('..\src\DqixDesktop\' + $pair) } )
         $rootPresent = Test-Path -LiteralPath $rootPath -PathType Leaf
         $sourcePresent = Test-Path -LiteralPath $sourcePath -PathType Leaf
         $bytes = 0; $lines = 0; $sourceSha = ''

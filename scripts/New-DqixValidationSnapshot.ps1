@@ -74,7 +74,7 @@ for($attempt=1;$attempt -le 3;$attempt++){
     $names=@($helpers)+@('Initialize-DqixViewerStartup.ps1','Start-DqixTextureViewer.ps1','DqixFileSafety.ps1','DqixWorkspace.ps1','DqixPreparationFiles.cs','DqixGraphicsAdmission.ps1','dqix-language-evidence.json','dqix-sprite-layout-evidence.json',
         'Initialize-DqixValidationSnapshot.ps1','New-DqixValidationSnapshot.ps1','Invoke-DqixMonsterAnimationSweep.ps1','Test-DqixMonsterSweepChecks.cs','Test-DqixMonsterAnimationSweep.ps1','Test-DqixValidationSnapshot.ps1',
         'apicula-latest-windows\apicula.exe')
-    if(Test-Path -LiteralPath (Join-Path $Workspace 'dqix-asset-links.json')){$names+='dqix-asset-links.json'}
+    if(Test-Path -LiteralPath (Join-Path $Workspace 'data\dqix-asset-links.json')){$names+='dqix-asset-links.json'}
     $names=@($names|Sort-Object -Unique)
     $before=@{};foreach($name in $names){$before[$name]=Hash (Join-Path $Workspace $name)}
     if($before['Initialize-DqixViewerStartup.ps1'] -cne $initializerHash){$captureLog.Add([pscustomobject]@{Attempt=$attempt;Changed=@('helper-list')});continue}

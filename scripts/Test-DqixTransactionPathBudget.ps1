@@ -1,4 +1,4 @@
-# Boundary regression for the durable writer's path budget.
+﻿# Boundary regression for the durable writer's path budget.
 # Synthetic only: no ROM, prepared workspace, existing cache or user project.
 [CmdletBinding()]
 param()
@@ -10,7 +10,7 @@ $checks=0
 function Check([bool]$Ok,[string]$Name){if(!$Ok){throw "FAIL: $Name"};$script:checks++;Write-Host "PASS: $Name"}
 $helpers=@('DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixExportRules.cs','DqixResearchWorkflow.cs')
 . "$PSScriptRoot\DqixHostCompile.ps1"
-Add-DqixHostCoreTypes -Root (Split-Path -Parent $PSScriptRoot) -Paths @($helpers|ForEach-Object{$(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot ('..\' + $_)) -PathType Leaf) { Join-Path $PSScriptRoot ('..\' + $_) } elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot $_) -PathType Leaf) { Join-Path $PSScriptRoot $_ } else { Join-Path $PSScriptRoot ('..\src\DqixDesktop\' + $_) })})
+Add-DqixHostCoreTypes -Root (Split-Path -Parent $PSScriptRoot) -Paths @($helpers|ForEach-Object{$(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot ('..\' + $_)) -PathType Leaf) { Join-Path $PSScriptRoot ('..\' + $_) } elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot $_) -PathType Leaf) { Join-Path $PSScriptRoot $_ } else { $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'src\DqixDesktop') -Recurse -File -Filter $_ -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'data') -File -Filter $_ -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $PSScriptRoot ('..\src\DqixDesktop\' + $_) } ) })})
 $validator=[Action[string]]{param($json) $obj=[DqixDurableJson]::Parse($json); [void][DqixDurableJson]::Version($obj,'synthetic research') }
 $index=0
 function New-Target([int]$Pad){

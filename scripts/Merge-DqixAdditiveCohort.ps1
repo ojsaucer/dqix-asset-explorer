@@ -1,4 +1,4 @@
-param([string]$BaseManifestDirectory,[string]$CandidateDirectory,[string]$OutputDirectory,[string]$ReviewedLanguageEvidencePath)
+﻿param([string]$BaseManifestDirectory,[string]$CandidateDirectory,[string]$OutputDirectory,[string]$ReviewedLanguageEvidencePath)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if(Test-Path -LiteralPath $OutputDirectory){throw 'Streaming additive output must be fresh.'}
@@ -14,7 +14,7 @@ $inputs=@("$base\assets.csv","$base\occurrences.csv","$base\candidates.csv","$ba
     "$inputRoot\candidates.csv",$ReviewedLanguageEvidencePath)
 $hashes=@{};foreach($p in $inputs){$hashes[$p]=(Get-FileHash -LiteralPath $p).Hash}
 Add-Type -Path @("$PSScriptRoot\..\src\DqixDesktop\DqixTextureCatalog.cs","$PSScriptRoot\..\src\DqixDesktop\DqixViewerStartup.cs",
-    "$PSScriptRoot\..\DqixAssetContainers.cs","$PSScriptRoot\..\DqixAdditiveCohort.cs") -ReferencedAssemblies @('System.Drawing','System.Core',[Management.Automation.PSObject].Assembly.Location)
+    "$PSScriptRoot\..\src\DqixDesktop\Containers\DqixAssetContainers.cs","$PSScriptRoot\..\src\DqixDesktop\Analysis\DqixAdditiveCohort.cs") -ReferencedAssemblies @('System.Drawing','System.Core',[Management.Automation.PSObject].Assembly.Location)
 foreach($row in $rows){
     $approval=@($language.Approvals|Where-Object Source -CEQ $row.Source)
     $m=$row.ReplacementMetadata|ConvertFrom-Json

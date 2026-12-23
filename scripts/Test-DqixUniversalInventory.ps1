@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -13,16 +13,16 @@ function Assert([bool]$Ok, [string]$Message) {
 # extraction status and byte-identical output. No ROM or prepared workspace is touched.
 Add-Type -AssemblyName System.Drawing
 Add-Type -Path @(
-    (Join-Path $PSScriptRoot '..\DqixLzDecompressor.cs'),
-    (Join-Path $PSScriptRoot '..\DqixExportRules.cs'),
-    (Join-Path $PSScriptRoot '..\DqixGp2Extractor.cs'),
-    (Join-Path $PSScriptRoot '..\DqixGpcVerifier.cs'),
-    (Join-Path $PSScriptRoot '..\DqixAssetContainers.cs'),
-    (Join-Path $PSScriptRoot '..\DqixNarc.cs'),
-    (Join-Path $PSScriptRoot '..\DqixGraphics.cs'),
-    (Join-Path $PSScriptRoot '..\DqixRomImport.cs'),
-    (Join-Path $PSScriptRoot '..\DqixCensusRules.cs'),
-    (Join-Path $PSScriptRoot '..\DqixUniversalInventory.cs'),
+    (Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixLzDecompressor.cs'),
+    (Join-Path $PSScriptRoot '..\src\DqixDesktop\Export\DqixExportRules.cs'),
+    (Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixGp2Extractor.cs'),
+    (Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixGpcVerifier.cs'),
+    (Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixAssetContainers.cs'),
+    (Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixNarc.cs'),
+    (Join-Path $PSScriptRoot '..\src\DqixDesktop\Graphics\DqixGraphics.cs'),
+    (Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixRomImport.cs'),
+    (Join-Path $PSScriptRoot '..\src\DqixDesktop\Data\DqixCensusRules.cs'),
+    (Join-Path $PSScriptRoot '..\src\DqixDesktop\Data\DqixUniversalInventory.cs'),
     (Join-Path $PSScriptRoot '..\src\DqixDesktop\Preparation\InventoryStage.cs')
 ) -ReferencedAssemblies @('System.Core', 'System.Web.Extensions', 'System.Drawing') -ErrorAction Stop
 

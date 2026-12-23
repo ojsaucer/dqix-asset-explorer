@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Writes the first mapname.bin records to a UTF-8 file so the Shift-JIS text can be read.
 

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Stages an allowlisted public bundle: authored code, notices, and optional Apicula.
 .DESCRIPTION
@@ -22,7 +22,7 @@ if ($Zip) {
     if (Test-Path -LiteralPath $zipPath) { throw 'Zip output must be fresh; existing archives are retained.' }
 }
 & "$PSScriptRoot\Verify-DqixDependencies.ps1" -Workspace $repoRoot -SourceOnly:$SourceOnly
-$spec = Get-Content -LiteralPath (Join-Path $repoRoot 'dqix-release-files.json') -Raw | ConvertFrom-Json
+$spec = Get-Content -LiteralPath (Join-Path $repoRoot 'data\dqix-release-files.json') -Raw | ConvertFrom-Json
 $staging = Assert-DqixFreshOutput ($output + '.staging-' + [guid]::NewGuid().ToString('N')) $protected
 [void][IO.Directory]::CreateDirectory($staging)
 Set-Content -LiteralPath (Join-Path $staging 'INCOMPLETE.txt') -Value 'Bundle is incomplete until runtime verification succeeds.' -Encoding UTF8
@@ -31,8 +31,8 @@ foreach ($name in $spec.Files) {
     $target = Get-DqixLocalPath (Join-Path $staging $name)
     if (!(Test-DqixInside $target $staging)) { throw "Release file escapes staging: $name" }
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
-    $source = Join-Path $repoRoot $name
-    if (!(Test-Path -LiteralPath $source -PathType Leaf) -and ($paired -ccontains $name)) { $source = Join-Path $PSScriptRoot ('..\src\DqixDesktop\' + $name) }
+    $source = Join-Path $repoRoot ($name -replace '/', '\')
+    if (!(Test-Path -LiteralPath $source -PathType Leaf) -and ($paired -ccontains $name)) { $source = $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'src\DqixDesktop') -Recurse -File -Filter $name -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'data') -File -Filter $name -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $PSScriptRoot ('..\src\DqixDesktop\' + $name) } ) }
     [IO.File]::Copy($source, $target, $false)
 }
 if (!$SourceOnly) {

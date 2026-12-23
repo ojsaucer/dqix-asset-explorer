@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Smoke-tests the shared M4 animated export service (DqixAnimatedExport).
 #>
@@ -9,7 +9,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $helpers = @('DqixViewerStartup.cs','DqixPreviewExport.cs','DqixExportRules.cs','DqixAnimatedExport.cs')
 foreach ($name in $helpers) {
-    $path = $(if (Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf) { Join-Path $root $name } else { Join-Path $root ('src\DqixDesktop\' + $name) })
+    $path = $(if (Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf) { Join-Path $root $name } else { $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path ($root) 'src\DqixDesktop') -Recurse -File -Filter $name -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path ($root) 'data') -File -Filter $name -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $root ('src\DqixDesktop\' + $name) } ) })
     if (!(Test-Path -LiteralPath $path)) { throw "Missing helper: $name" }
 }
 $refs = @('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Xml','System.Xml.Linq','System.Xaml','WindowsBase','PresentationCore','PresentationFramework','System.Configuration')

@@ -15,7 +15,7 @@ param()
 $ErrorActionPreference='Stop'
 function Assert([string]$Name,[bool]$Condition){ if(!$Condition){ throw "FAIL: $Name" } }
 $root=Split-Path -Parent $PSScriptRoot
-Add-Type -Path @((Join-Path $root 'DqixAudioInventory.cs'),(Join-Path $root 'DqixExportRules.cs')) -ReferencedAssemblies @('System.Core')
+Add-Type -Path @((Join-Path $root 'src\DqixDesktop\Media\DqixAudioInventory.cs'),(Join-Path $root 'src\DqixDesktop\Export\DqixExportRules.cs')) -ReferencedAssemblies @('System.Core')
 
 $wav=New-Object byte[] 48
 [Text.Encoding]::ASCII.GetBytes('RIFF').CopyTo($wav,0)

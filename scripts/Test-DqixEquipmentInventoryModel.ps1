@@ -1,7 +1,7 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 $ErrorActionPreference='Stop'
-Add-Type -Path (Join-Path $PSScriptRoot '..\DqixEquipmentInventoryModel.cs') -ReferencedAssemblies @('System.Core')
+Add-Type -Path (Join-Path $PSScriptRoot '..\src\DqixDesktop\Player\DqixEquipmentInventoryModel.cs') -ReferencedAssemblies @('System.Core')
 function Assert([string]$Name,[bool]$Ok){if(!$Ok){throw "FAIL: $Name"}}
 $model=[DqixEquipmentInventoryModel]::new()
 $model.Add([DqixEquipmentInventoryRow]@{RowId='weapon';DisplayName='Rusty Sword';Slot='weapon';SlotStatus='proven';ThreeDStatus='3d-compatible';Compatibility='yes';ResourcePath='p_w024.nsbmd'})

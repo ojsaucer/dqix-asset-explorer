@@ -152,12 +152,22 @@ namespace Dqix.Preparation
             string recorded = name.Replace('/', '\\');
             string file = Path.Combine(codeFolder, recorded);
             if (File.Exists(file)) return file;
-            // Same fallback as PreparationIdentity.SourceFile: paired helpers live only under
-            // src\DqixDesktop after the single-source collapse.
             if (name.IndexOf('/') < 0 && name.IndexOf('\\') < 0)
             {
-                string ported = Path.Combine(Path.Combine(Path.Combine(codeFolder, "src"), "DqixDesktop"), name);
-                if (File.Exists(ported)) return ported;
+                string data = Path.Combine(codeFolder, "data", name);
+                if (File.Exists(data)) return data;
+                string desktop = Path.Combine(Path.Combine(codeFolder, "src"), "DqixDesktop");
+                if (Directory.Exists(desktop))
+                {
+                    string[] found = Directory.GetFiles(desktop, name, SearchOption.AllDirectories);
+                    foreach (string candidate in found)
+                    {
+                        string relative = candidate.Substring(desktop.Length + 1).Replace('\\', '/');
+                        if (relative.IndexOf("/bin/", StringComparison.OrdinalIgnoreCase) >= 0 || relative.StartsWith("bin/", StringComparison.OrdinalIgnoreCase)
+                            || relative.IndexOf("/obj/", StringComparison.OrdinalIgnoreCase) >= 0 || relative.StartsWith("obj/", StringComparison.OrdinalIgnoreCase)) continue;
+                        return candidate;
+                    }
+                }
             }
             if (!String.IsNullOrEmpty(preparationFolder))
             {

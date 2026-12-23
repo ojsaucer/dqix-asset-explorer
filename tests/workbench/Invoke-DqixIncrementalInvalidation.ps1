@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Driver/harness for the incremental invalidation and determinism matrix (2026-12-19).
 
@@ -218,7 +218,7 @@ function Get-SupportLogComparable([string]$Path) {
 # ROM-free fixture mechanics: stage keys from the shared table + real resource store
 # ---------------------------------------------------------------------------
 function Get-FixtureStageRows {
-    $tablePath = Join-Path $repo 'dqix-preparation-stages.json'
+    $tablePath = Join-Path $repo 'data\dqix-preparation-stages.json'
     $table = Get-Content -LiteralPath $tablePath -Raw -Encoding UTF8 | ConvertFrom-Json
     return @($table.Stages)
 }
@@ -231,7 +231,7 @@ function Get-FixtureDependencyMap([object[]]$StageRows, [hashtable]$Overrides) {
             if (-not [string]::IsNullOrWhiteSpace($text) -and -not $map.ContainsKey($text)) { $map[$text] = Hash-Text ('fixture:' + $text) }
         }
     }
-    $specPath = Join-Path $repo 'dqix-release-files.json'
+    $specPath = Join-Path $repo 'data\dqix-release-files.json'
     $spec = Get-Content -LiteralPath $specPath -Raw -Encoding UTF8 | ConvertFrom-Json
     foreach ($name in @(@($spec.Files) + @([string]$spec.Tool.Path))) {
         $text = [string]$name
@@ -351,7 +351,7 @@ function Invoke-FixtureMode {
     }
 
     # Load the real resource store + stage session implementation if not already loaded.
-    Add-Type -Path @((Join-Path $repo 'DqixPreparationCache.cs'), (Join-Path $repo 'src\DqixDesktop\Preparation\PreparationPaths.cs'), (Join-Path $repo 'src\DqixDesktop\Preparation\StageResources.cs')) -ReferencedAssemblies @('System.Core', 'System') -ErrorAction Stop
+    Add-Type -Path @((Join-Path $repo 'src\DqixDesktop\Preparation\DqixPreparationCache.cs'), (Join-Path $repo 'src\DqixDesktop\Preparation\PreparationPaths.cs'), (Join-Path $repo 'src\DqixDesktop\Preparation\StageResources.cs')) -ReferencedAssemblies @('System.Core', 'System') -ErrorAction Stop
     . (Join-Path $repo 'scripts\DqixWorkspace.ps1')
     . (Join-Path $repo 'scripts\DqixPreparationStages.ps1')
 
@@ -914,17 +914,17 @@ function Compare-Builds([string]$IncBuild, [string]$CleanBuild, [string[]]$Stage
 function Find-SourceFile([string]$Root, [string]$Name) {
     $flat = Join-Path $Root ($Name -replace '/', '\')
     if ($Name -notmatch '[\\/]' -and -not (Test-Path -LiteralPath $flat -PathType Leaf)) {
-        $ported = Join-Path $Root ('src\DqixDesktop\' + $Name)
+        $ported = $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path ($Root) 'src\DqixDesktop') -Recurse -File -Filter $Name -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path ($Root) 'data') -File -Filter $Name -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $Root ('src\DqixDesktop\' + $Name) } )
         if (Test-Path -LiteralPath $ported -PathType Leaf) { return $ported }
     }
     return $flat
 }
 function New-SourceCopy([string]$Root, [string]$Destination, [string]$EditName) {
     [void][IO.Directory]::CreateDirectory($Destination)
-    $spec = Get-Content -LiteralPath (Join-Path $Root 'dqix-release-files.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $spec = Get-Content -LiteralPath (Join-Path $Root 'data\dqix-release-files.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     $names = New-Object 'System.Collections.Generic.List[string]'
     foreach ($name in @(@($spec.Files) + @([string]$spec.Tool.Path))) { if ($name -and -not $names.Contains([string]$name)) { $names.Add([string]$name) } }
-    $table = Get-Content -LiteralPath (Join-Path $Root 'dqix-preparation-stages.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $table = Get-Content -LiteralPath (Join-Path $Root 'data\dqix-preparation-stages.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     foreach ($row in @($table.Stages)) {
         foreach ($name in @(@($row.Files) + @($row.Bodies) + @($row.Scripts) + @($row.Tools))) { if ($name -and -not $names.Contains([string]$name)) { $names.Add([string]$name) } }
     }

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Looks for the record shape of battleaction.dat and compares it with actspl.nsarc.
 

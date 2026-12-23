@@ -21,13 +21,18 @@ only authored source, docs, contract tests, and reviewed metadata.
 - `scripts/` — PowerShell application and tests: preparation pipeline, launchers,
   builders, and the test suite (`Test-Dqix*.ps1`). `tests/registry.json` lists every
   registered test script. `tests/Run-DqixFullGate.ps1` runs the readiness gate.
-- Root `*.cs` — helpers compiled at runtime with `Add-Type` for .NET Framework:
-  the viewer form, model parsing/rasterizing, catalogs, research store, and
-  symbol/palette evidence code. These stay at the root because the desktop project
-  and release manifest read them from there. Root `README.md`, `DEPENDENCIES.md`,
-  `LICENSE`, `THIRD-PARTY-NOTICES.txt`, data JSON files, and the `Open-DqixTextureViewer`
-  launchers also stay at the root by release contract. Six scripts edited by other open branches remain at the root, with six small
-  forwarders beside them for the files those held scripts call by sibling path.
+- `src/DqixDesktop/` — C# helper sources grouped by job (`Core`, `Containers`, `Data`,
+  `Graphics`, `Models`, `Maps`, `Media`, `Player`, `Research`, `Shell`, `Symbols`,
+  `Preparation`, `Export`, `Analysis`, `Workspace`, `Tests`). The viewer cmd/vbs
+  launchers live in `src/DqixDesktop/Launchers/`. `DqixDesktop.csproj` compiles the
+  job folders and the host-bound files at that level; the release manifest lists
+  true repository-relative paths.
+- `data/` — reviewed, redistributable reference metadata and manifests, including
+  `dqix-release-files.json` and `dqix-file-owners.json`.
+- Root — only keeper files (`README.md`, `LICENSE`, `DEPENDENCIES.md`, `AGENTS.md`,
+  `THIRD-PARTY-NOTICES.txt`, `.gitattributes`, `.gitignore`, `.gitlab-ci.yml`), the
+  top-level folders, six held PowerShell scripts, and six small forwarders for them.
+  The held scripts must not be edited here; their owning branches update their paths.
 - `docs/` — documentation map at `docs/README.md`; user notes in `docs/user/`;
   specs index at `docs/specs/README.md`; workbench index at `docs/workbench/README.md`.
   Current release truth is the GitLab releases page and `docs/release/STATUS.md` with
@@ -55,7 +60,7 @@ powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Clear-Dqi
 ```
 
 Use Windows PowerShell 5.1 (`powershell.exe`), not `pwsh`. Build bundles with
-`scripts/Build-DqixRelease.ps1`; the public allowlist is `dqix-release-files.json`.
+`scripts/Build-DqixRelease.ps1`; the public allowlist is `data/dqix-release-files.json`.
 
 ## Verification
 
@@ -91,7 +96,7 @@ delete existing run directories or use `-Force` to make a check pass.
   separate export baskets intact. Do not weaken a guard to simplify a change.
 - Do not rewrite whole modules, add dependencies, or change durable schemas
   without a reviewed design. New runtime files must be registered in
-  `CompileAll2.ps1`, the startup fingerprint, and `dqix-release-files.json`.
+  `CompileAll2.ps1`, the startup fingerprint, and `data/dqix-release-files.json`.
 - Preparation cache identity lives in `scripts/DqixPreparationStages.ps1`. Every
   release-allowlisted file must be classified there exactly once: as a declared
   dependency of one or more stages, or as application-only. Adding a

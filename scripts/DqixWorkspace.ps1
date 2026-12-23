@@ -1,4 +1,4 @@
-. "$PSScriptRoot\DqixFileSafety.ps1"
+﻿. "$PSScriptRoot\DqixFileSafety.ps1"
 # A flat bundle/check-out owns only the reserved DQIX_DATA child. An explicitly
 # marked portable root may instead contain app/ and data/ siblings. No migration
 # or directory creation occurs during resolution.
@@ -84,7 +84,7 @@ function Assert-DqixPreparationWorkspace([string]$Workspace, [string]$RomPath, [
         throw 'The ROM input must be outside the managed data workspace.'
     }
     # Protect every shipped input even if a future allowlist adds a reserved path.
-    $specPath = Join-Path $code 'dqix-release-files.json'
+    $specPath = Join-Path $code 'data\dqix-release-files.json'
     $spec = Get-Content -LiteralPath $specPath -Raw -Encoding UTF8 | ConvertFrom-Json
     foreach ($relative in @($spec.Files) + @($spec.Tool.Path)) {
         $inputPath = Get-DqixLocalPath (Join-Path $code $relative)
@@ -227,7 +227,7 @@ function Read-DqixPreparedWorkspace([string]$Scope, [string]$RomSHA256) {
     }
     Assert-DqixCheckpointPathsBound $checkpoint $data ([IO.Path]::GetDirectoryName($scopePath))
     if (!('DqixDatabaseSchema' -as [type])) {
-        Add-Type -Path (Join-Path $PSScriptRoot '..\DqixDatabaseSchema.cs') -ReferencedAssemblies System.Web.Extensions, System.Core
+        Add-Type -Path (Join-Path $PSScriptRoot '..\src\DqixDesktop\Data\DqixDatabaseSchema.cs') -ReferencedAssemblies System.Web.Extensions, System.Core
     }
     $database = [DqixDatabaseSchema]::Check($data, $result.RomSHA256)
     if (!$database.Usable) { throw $database.Reason }

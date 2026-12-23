@@ -1,4 +1,4 @@
-# GitLab CI for the DQIX Asset Explorer.
+﻿# GitLab CI for the DQIX Asset Explorer.
 #
 # The first pipeline on this project ran no job; the reason is written beside the
 # `workflow:` block below. Everything here is still a plan rather than a result: no job has
@@ -147,8 +147,10 @@ validate:repository:
         - "ci/**/*"
         - "*.ps1"
         - "scripts/**/*.ps1"
-        - "*.cs"
-        - "*.json"
+        - "data/**/*"
+        - "tools/**/*.ini"
+        - "src/**/*.cmd"
+        - "src/**/*.vbs"
         - ".gitlab-ci.yml"
 
 # Required pre-merge desktop build gate. It runs the exact command
@@ -177,8 +179,10 @@ build:desktop:
         - "ci/**/*"
         - "*.ps1"
         - "scripts/**/*.ps1"
-        - "*.cs"
-        - "*.json"
+        - "data/**/*"
+        - "tools/**/*.ini"
+        - "src/**/*.cmd"
+        - "src/**/*.vbs"
         - ".gitlab-ci.yml"
 
 # Required gate job. It uploads gate-summary.txt and the JUnit XML written from the same
@@ -214,8 +218,10 @@ test:rom-free-gate:
         - "ci/**/*"
         - "*.ps1"
         - "scripts/**/*.ps1"
-        - "*.cs"
-        - "*.json"
+        - "data/**/*"
+        - "tools/**/*.ini"
+        - "src/**/*.cmd"
+        - "src/**/*.vbs"
         - ".gitlab-ci.yml"
 
 package:portable:

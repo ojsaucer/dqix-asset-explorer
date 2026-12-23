@@ -107,12 +107,16 @@ namespace Dqix.Preparation
 
         static string FindFile()
         {
-            string beside = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, FileName);
+            string beside = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data", FileName);
+            if (File.Exists(beside)) return beside;
+            beside = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, FileName);
             if (File.Exists(beside)) return beside;
             string current = Environment.CurrentDirectory;
             for (int depth = 0; depth < 8 && !String.IsNullOrEmpty(current); depth++)
             {
-                string file = Path.Combine(current, FileName);
+                string file = Path.Combine(current, "data", FileName);
+                if (File.Exists(file)) return file;
+                file = Path.Combine(current, FileName);
                 if (File.Exists(file)) return file;
                 DirectoryInfo parent = Directory.GetParent(current);
                 current = parent == null ? null : parent.FullName;

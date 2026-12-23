@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Dependency-free coverage regression tests using synthetic artifacts, optionally
 followed by a real workspace audit. Fixtures/reports persist in a fresh directory.

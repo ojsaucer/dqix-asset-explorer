@@ -47,14 +47,14 @@ if (-not ('DqixTextureGapAnalysis' -as [type]) -and
 }
 if (-not ('DqixTextureGapAnalysis' -as [type])) {
     Add-Type -Path @(
-        (Join-Path $PSScriptRoot '..\DqixAssetContainers.cs'),
-        (Join-Path $PSScriptRoot '..\DqixGraphics.cs'),
-        (Join-Path $PSScriptRoot '..\DqixTextureEvidence.cs'),
-        (Join-Path $PSScriptRoot '..\DqixGpcVerifier.cs'),
-        (Join-Path $PSScriptRoot '..\DqixExportRules.cs'),
-        (Join-Path $PSScriptRoot '..\DqixCoverage.cs'),
-        (Join-Path $PSScriptRoot '..\DqixNarc.cs'),
-        (Join-Path $PSScriptRoot '..\DqixTextureGapAnalysis.cs')
+        (Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixAssetContainers.cs'),
+        (Join-Path $PSScriptRoot '..\src\DqixDesktop\Graphics\DqixGraphics.cs'),
+        (Join-Path $PSScriptRoot '..\src\DqixDesktop\Graphics\DqixTextureEvidence.cs'),
+        (Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixGpcVerifier.cs'),
+        (Join-Path $PSScriptRoot '..\src\DqixDesktop\Export\DqixExportRules.cs'),
+        (Join-Path $PSScriptRoot '..\src\DqixDesktop\Analysis\DqixCoverage.cs'),
+        (Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixNarc.cs'),
+        (Join-Path $PSScriptRoot '..\src\DqixDesktop\Analysis\DqixTextureGapAnalysis.cs')
     ) -ReferencedAssemblies @('System.Drawing','System.Core','System.Web.Extensions')
 }
 [DqixTextureGapAnalysis]::Run(

@@ -1,4 +1,4 @@
-# Per-family export guard: every family enters its export through the same destination rule. A
+﻿# Per-family export guard: every family enters its export through the same destination rule. A
 # junction in the destination path is refused before the family reads or writes anything, and a
 # normal new folder is accepted. One real family export runs to show the accepted path writes.
 param(

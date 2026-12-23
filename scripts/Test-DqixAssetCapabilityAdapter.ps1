@@ -1,10 +1,10 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 Add-Type -Path @(
-    (Join-Path $root 'DqixAssetCapability.cs'),
-    (Join-Path $root 'DqixAssetCapabilityAdapter.cs')
+    (Join-Path $root 'src\DqixDesktop\Core\DqixAssetCapability.cs'),
+    (Join-Path $root 'src\DqixDesktop\Core\DqixAssetCapabilityAdapter.cs')
 )
 function Assert([string]$Name,[bool]$Condition){ if(!$Condition){ throw "FAIL: $Name" } }
 

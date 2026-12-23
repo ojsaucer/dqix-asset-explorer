@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Read-only numeric-monster naming investigation. No extraction/preparation or viewer startup.
 .DESCRIPTION
@@ -22,7 +22,7 @@ if (-not ('DqixMonsterNamingPilot' -as [type])) {
     $helpers = @('DqixGpcVerifier.cs','DqixExportRules.cs','DqixGp2Extractor.cs','DqixAssetContainers.cs',
         'DqixTextureEvidence.cs','DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs')
     # Isolated compile list only. Existing hosts must include these in their own single compilation.
-    Add-Type -Path @($helpers | ForEach-Object { $(if (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) $_) -PathType Leaf) { Join-Path (Split-Path -Parent $PSScriptRoot) $_ } else { Join-Path $PSScriptRoot $_ }) }) `
+    Add-Type -Path @($helpers | ForEach-Object { $(if (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) $_) -PathType Leaf) { Join-Path (Split-Path -Parent $PSScriptRoot) $_ } elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot $_) -PathType Leaf) { Join-Path $PSScriptRoot $_ } else { $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'src\DqixDesktop') -Recurse -File -Filter $_ -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'data') -File -Filter $_ -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $PSScriptRoot $_ } }) }) `
         -ReferencedAssemblies @('System.Drawing','System.Web.Extensions')
 }
 
@@ -53,7 +53,7 @@ function Resolve-DqixMonsterPilotCsv {
 
 if ($MyInvocation.InvocationName -eq '.') { return }
 if (-not $DataWorkspace) { throw 'Specify -DataWorkspace explicitly. No preparation is started.' }
-if (-not $SourceIndexPath) { $SourceIndexPath = Join-Path $PSScriptRoot '..\dqix-monster-naming-pilot-sources.json' }
+if (-not $SourceIndexPath) { $SourceIndexPath = Join-Path $PSScriptRoot '..\data\dqix-monster-naming-pilot-sources.json' }
 $token = [Threading.CancellationToken]::None
 if ($ValidateSourceCheckout) { [DqixMonsterNamingPilot]::ValidateSourceFiles($SourceIndexPath,$ValidateSourceCheckout,$token) }
 $inputs = [DqixMonsterNamingPilot+Inputs]::new()

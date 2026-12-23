@@ -1,9 +1,9 @@
-<#
+﻿<#
 .SYNOPSIS
 Monster/bestiary relationship provider helpers (Wave 3 L1).
 #>
 if (!('DqixMonsterRelationshipProvider' -as [type])) {
-    Add-Type -Path (Join-Path $PSScriptRoot '..\DqixMonsterRelationshipProvider.cs') -ReferencedAssemblies @('System.Core','System.Web.Extensions')
+    Add-Type -Path (Join-Path $PSScriptRoot '..\src\DqixDesktop\Models\DqixMonsterRelationshipProvider.cs') -ReferencedAssemblies @('System.Core','System.Web.Extensions')
 }
 
 function ConvertTo-DqixMonsterRecord {

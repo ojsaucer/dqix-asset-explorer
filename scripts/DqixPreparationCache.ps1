@@ -1,9 +1,9 @@
-<#
+﻿<#
 .SYNOPSIS
 Preparation cache helpers (Wave 4 F1) and resource-level incremental processing.
 #>
 if (!('DqixPreparationCache' -as [type])) {
-    Add-Type -Path (Join-Path $PSScriptRoot '..\DqixPreparationCache.cs') -ReferencedAssemblies @('System.Core','System')
+    Add-Type -Path (Join-Path $PSScriptRoot '..\src\DqixDesktop\Preparation\DqixPreparationCache.cs') -ReferencedAssemblies @('System.Core','System')
 }
 
 function New-DqixPreparationCache {
@@ -75,7 +75,7 @@ function Get-DqixResourceFileVersion {
     param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string[]]$Files)
     $lines = New-Object 'System.Collections.Generic.List[string]'
     foreach ($name in @($Files | Sort-Object)) {
-        $path = $(if (Test-Path -LiteralPath (Join-Path $Root $name) -PathType Leaf) { Join-Path $Root $name } else { Join-Path $Root ('src\DqixDesktop\' + $name) })
+        $path = $(if (Test-Path -LiteralPath (Join-Path $Root $name) -PathType Leaf) { Join-Path $Root $name } else { $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path ($Root) 'src\DqixDesktop') -Recurse -File -Filter $name -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path ($Root) 'data') -File -Filter $name -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $Root ('src\DqixDesktop\' + $name) } ) })
         if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Resource decoder or processor file is missing: $name" }
         $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
         $lines.Add($name + ':' + $hash)

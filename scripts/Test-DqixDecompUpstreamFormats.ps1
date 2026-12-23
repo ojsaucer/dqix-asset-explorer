@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Synthetic upstream format parser test (R06).
 #>
@@ -6,7 +6,7 @@ Synthetic upstream format parser test (R06).
 param()
 $ErrorActionPreference='Stop'
 if (!('DqixDecompReference' -as [type])) {
-    Add-Type -Path (Join-Path $PSScriptRoot '..\DqixDecompReference.cs') -ReferencedAssemblies @('System.Core','System.Web.Extensions')
+    Add-Type -Path (Join-Path $PSScriptRoot '..\src\DqixDesktop\Core\DqixDecompReference.cs') -ReferencedAssemblies @('System.Core','System.Web.Extensions')
 }
 
 $checks=0

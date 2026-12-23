@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [int]$ResourceCount = 600,
     [int]$ExtraMembers = 10,
@@ -8,7 +8,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (!('DqixStageResourceSession' -as [type])) {
-    Add-Type -Path @((Join-Path $repo 'DqixPreparationCache.cs'), (Join-Path $repo 'src\DqixDesktop\Preparation\PreparationPaths.cs'), (Join-Path $repo 'src\DqixDesktop\Preparation\StageResources.cs')) -ReferencedAssemblies @('System.Core', 'System')
+    Add-Type -Path @((Join-Path $repo 'src\DqixDesktop\Preparation\DqixPreparationCache.cs'), (Join-Path $repo 'src\DqixDesktop\Preparation\PreparationPaths.cs'), (Join-Path $repo 'src\DqixDesktop\Preparation\StageResources.cs')) -ReferencedAssemblies @('System.Core', 'System')
 }
 . (Join-Path $repo 'scripts\DqixPreparationCache.ps1')
 
@@ -157,7 +157,7 @@ try {
         'DqixArchiveExtraction.cs', 'DqixGraphics.cs', 'DqixTextureEvidence.cs', 'DqixModelGeometry.cs', 'DqixModelResources.cs',
         'DqixModelPreview.cs', 'DqixModelRaster.cs', 'DqixFonts.cs', 'DqixFontMaskExtractor.cs', 'DqixSymbols.cs',
         'DqixRomSymbolExtractor.cs', 'DqixTextureViewer.cs')
-    foreach ($file in $rootFiles) { Copy-Item -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $repo $file) -PathType Leaf) { Join-Path $repo $file } else { Join-Path $repo ('src\DqixDesktop\' + $file) })) -Destination (Join-Path $srcRoot $file) }
+    foreach ($file in $rootFiles) { Copy-Item -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $repo $file) -PathType Leaf) { Join-Path $repo $file } else { $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path ($repo) 'src\DqixDesktop') -Recurse -File -Filter $file -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path ($repo) 'data') -File -Filter $file -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $repo ('src\DqixDesktop\' + $file) } ) })) -Destination (Join-Path $srcRoot $file) }
     $prepDir = Join-Path $srcRoot 'src\DqixDesktop\Preparation'
     [void][IO.Directory]::CreateDirectory($prepDir)
     foreach ($file in @('TextureStage.cs', 'TwoDStage.cs', 'CandidateStage.cs', 'CandidateNitro.cs', 'FontsStage.cs', 'SymbolsStage.cs')) {
@@ -176,7 +176,7 @@ try {
     Measure-Scenario 'no-change-repeat' 'no resource, decoder or processor change after warm-up' $overrides $addedMembers $decoders $processors
 
     # ---- wired stages: the resource-store session used by each wired stage ----
-    $stageTable = Get-Content -LiteralPath (Join-Path $repo 'dqix-preparation-stages.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $stageTable = Get-Content -LiteralPath (Join-Path $repo 'data\dqix-preparation-stages.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     function Get-StageNames([string]$Stage) {
         $row = @($stageTable.Stages | Where-Object { $_.Name -ceq $Stage })[0]
         if ($null -eq $row) { throw "Stage table row missing: $Stage" }

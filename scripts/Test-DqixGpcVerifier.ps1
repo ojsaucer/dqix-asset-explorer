@@ -1,8 +1,8 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-Add-Type -Path "$PSScriptRoot\..\DqixGpcVerifier.cs","$PSScriptRoot\..\DqixExportRules.cs"
+Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Containers\DqixGpcVerifier.cs","$PSScriptRoot\..\src\DqixDesktop\Export\DqixExportRules.cs"
 $checks=0
 function Assert([bool]$condition,[string]$name){if(!$condition){throw "FAIL: $name"};$script:checks++}
 function Reject([byte[]]$bytes,[string]$name,[bool]$archive=$false){

@@ -1,4 +1,4 @@
-# Independent Agent 4 review check for the BEFF effect-table reader and panel.
+﻿# Independent Agent 4 review check for the BEFF effect-table reader and panel.
 # Read-only on the accepted workspace and canonical universal inventory.
 # Writes only temporary extracts under -TestRoot. Needs Windows PowerShell -STA.
 [CmdletBinding()]

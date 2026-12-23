@@ -3,7 +3,7 @@ param([string]$Workspace)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if(!$Workspace){$Workspace = (Split-Path -Parent $PSScriptRoot)}
-Add-Type -Path (Join-Path $Workspace 'DqixContactSheet.cs') -ReferencedAssemblies System.Drawing
+Add-Type -Path (Join-Path $Workspace 'src\DqixDesktop\Analysis\DqixContactSheet.cs') -ReferencedAssemblies System.Drawing
 $proof=Join-Path $Workspace 'TEXTURE_LIBRARY_V2.work\ui-symbol-recovery-20261014'
 $run=Join-Path $Workspace ('TEXTURE_LIBRARY_V2.work\symbol-palettes-20261014\contact-'+[guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($run)|Out-Null
@@ -79,6 +79,6 @@ $rejected=$false
 try{[DqixContactSheet]::Write($fixtures.ToArray(),(Join-Path $run 'invalid.png'),'Invalid',2,0)|Out-Null}catch{$rejected=$_.Exception.ToString() -match 'Invalid contact-sheet limits'}
 Assert 'Zero display zoom rejects explicitly' $rejected
 foreach($name in @('wide.png','small.png')){Remove-Item -LiteralPath (Join-Path $run $name)}
-[pscustomobject]@{Status='passed';Checks=$checks;Output=$output;SourceHashes=$hashes;HelperSHA256=(Get-FileHash -LiteralPath (Join-Path $Workspace 'DqixContactSheet.cs')).Hash;Qualification='Presentation only; original source PNGs unchanged. No palette or new native-color claim.'}|
+[pscustomobject]@{Status='passed';Checks=$checks;Output=$output;SourceHashes=$hashes;HelperSHA256=(Get-FileHash -LiteralPath (Join-Path $Workspace 'src\DqixDesktop\Analysis\DqixContactSheet.cs')).Hash;Qualification='Presentation only; original source PNGs unchanged. No palette or new native-color claim.'}|
     ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $run 'completion.json') -Encoding UTF8
 Write-Output "PASS: $checks checks. Corrected sheet: $output"

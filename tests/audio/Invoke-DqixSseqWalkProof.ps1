@@ -1,4 +1,4 @@
-# ROM-reading proof for the SE walk rule. It reads the two retail sound archives from an unpacked
+﻿# ROM-reading proof for the SE walk rule. It reads the two retail sound archives from an unpacked
 # build, walks every used record twice (entry-bounded and shared-area), and compares the note counts,
 # ticks and durations with the certified 2026-12-11 table (1,900 records, 6,188,127 ms).
 #
@@ -15,8 +15,8 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if ([string]::IsNullOrEmpty($Certified)) { $Certified = Join-Path $root 'docs\workbench\sound-effects-2026-12-11.csv' }
 if ([string]::IsNullOrEmpty($Out)) { $Out = Join-Path $env:TEMP 'dqix-sseq-walk' }
 Add-Type -Path @(
-    (Join-Path $root 'DqixExportRules.cs'),
-    (Join-Path $root 'DqixAudioInventory.cs')
+    (Join-Path $root 'src\DqixDesktop\Export\DqixExportRules.cs'),
+    (Join-Path $root 'src\DqixDesktop\Media\DqixAudioInventory.cs')
 ) -ReferencedAssemblies @('System.Core', 'System.Web.Extensions') -ErrorAction Stop
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 

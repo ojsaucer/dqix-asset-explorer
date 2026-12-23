@@ -1,6 +1,6 @@
-# Shared local-path guards for producers and release tooling. Never deletes inputs.
+﻿# Shared local-path guards for producers and release tooling. Never deletes inputs.
 if (!('DqixPreparationFiles' -as [type])) {
-    Add-Type -Path "$PSScriptRoot\..\DqixPreparationFiles.cs" -ReferencedAssemblies System.Core
+    Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Preparation\DqixPreparationFiles.cs" -ReferencedAssemblies System.Core
 }
 if ([DqixPreparationFiles]::Version -cne 'dqix-preparation-files-1') { throw 'Start in a fresh PowerShell process to load current path guards.' }
 function Get-DqixLocalPath([string]$Path) {

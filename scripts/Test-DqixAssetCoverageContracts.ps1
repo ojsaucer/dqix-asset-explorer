@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Synthetic asset coverage contract test.
 #>
@@ -9,7 +9,7 @@ $root=Split-Path -Parent $PSScriptRoot
 $fixtures=Join-Path $root 'tests\workbench\contracts\fixtures'
 function Assert([string]$Name,[bool]$Condition){ if(!$Condition){ throw "FAIL: $Name" } }
 $files=@('DqixAssetCapability.cs','DqixAudioInventory.cs','DqixExportRules.cs','DqixPlayerAssemblyEvidence.cs','DqixPlayerPreview.cs','DqixAssetCoverage.cs')
-Add-Type -Path ($files | ForEach-Object { Join-Path $root $_ }) -ReferencedAssemblies @('System.Core')
+Add-Type -Path ($files | ForEach-Object { $n=$_; $dqixHit=@(Get-ChildItem -LiteralPath (Join-Path $root 'src\DqixDesktop') -Recurse -File -Filter $n -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $root $n } }) -ReferencedAssemblies @('System.Core')
 
 # Asset capability fixture
 $c=Get-Content (Join-Path $fixtures 'asset-capability-minimal.json') -Raw | ConvertFrom-Json

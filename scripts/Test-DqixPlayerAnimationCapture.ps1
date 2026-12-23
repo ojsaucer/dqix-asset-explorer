@@ -1,10 +1,10 @@
-[CmdletBinding()] param()
+﻿[CmdletBinding()] param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $script:checks = 0
 function Check([bool]$Value, [string]$Name) { if (!$Value) { throw "FAIL: $Name" }; $script:checks++; Write-Host "PASS: $Name" }
 
-$source = Join-Path $PSScriptRoot '..\DqixPlayerAnimationCapture.cs'
+$source = Join-Path $PSScriptRoot '..\src\DqixDesktop\Player\DqixPlayerAnimationCapture.cs'
 Add-Type -Path $source
 $hash = ('ab' * 32)
 $e = New-Object DqixPlayerAnimationEvidence

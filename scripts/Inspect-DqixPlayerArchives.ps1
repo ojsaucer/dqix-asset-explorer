@@ -1,11 +1,11 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string[]]$ArchivePath,
     [Parameter(Mandatory=$true)][string]$OutputPath
 )
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
-Add-Type -Path @((Join-Path $root 'DqixGpcVerifier.cs'),(Join-Path $root 'DqixExportRules.cs')) -ReferencedAssemblies @('System.Core')
+Add-Type -Path @((Join-Path $root 'src\DqixDesktop\Containers\DqixGpcVerifier.cs'),(Join-Path $root 'src\DqixDesktop\Export\DqixExportRules.cs')) -ReferencedAssemblies @('System.Core')
 
 function NativeSignature([byte[]]$Bytes) {
     if($null -eq $Bytes -or $Bytes.Length -lt 4){ return '' }

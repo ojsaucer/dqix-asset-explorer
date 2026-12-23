@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Exercises the "Auto-select 3D map" option, its persisted view preference and the 3D map panel switch.
 .DESCRIPTION

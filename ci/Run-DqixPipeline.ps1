@@ -1,4 +1,4 @@
-<# .SYNOPSIS
+﻿<# .SYNOPSIS
 Runs the DQIX pipeline stages on this machine, the same way .gitlab-ci.yml runs them on GitLab.
 
 .DESCRIPTION
@@ -190,7 +190,7 @@ function Invoke-ValidateStage {
 
     Write-Step 'validate: required files'
     $required = @(
-        'AGENTS.md', 'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'dqix-release-files.json',
+        'AGENTS.md', 'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'data/dqix-release-files.json',
         'tests/registry.json', 'scripts/Test-DqixPublicReadiness.ps1', 'scripts/Test-DqixTestRegistry.ps1',
         'scripts/Publish-DqixSingleFile.ps1', 'scripts/Verify-DqixDependencies.ps1', '.gitattributes'
     )

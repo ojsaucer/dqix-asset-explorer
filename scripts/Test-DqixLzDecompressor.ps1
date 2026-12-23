@@ -1,8 +1,8 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-Add-Type -Path "$PSScriptRoot\..\DqixLzDecompressor.cs"
+Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Containers\DqixLzDecompressor.cs"
 $checks=0
 function Assert([bool]$Ok,[string]$Message){if(!$Ok){throw $Message};$script:checks++}
 function Decode([byte[]]$Bytes,[int]$Length){

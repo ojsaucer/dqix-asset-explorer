@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Runs dependency-free pixel, parser, provenance and sample tests under TEST_2D.
 .DESCRIPTION
@@ -15,7 +15,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 if (-not ('DqixGraphics' -as [type])) {
-    Add-Type -Path (Join-Path $PSScriptRoot '..\DqixGraphics.cs'),(Join-Path $PSScriptRoot '..\DqixNarc.cs') -ReferencedAssemblies System.Drawing
+    Add-Type -Path (Join-Path $PSScriptRoot '..\src\DqixDesktop\Graphics\DqixGraphics.cs'),(Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixNarc.cs') -ReferencedAssemblies System.Drawing
 }
 $run = Join-Path (Join-Path $PSScriptRoot 'TEST_2D') ('run_' + [Guid]::NewGuid().ToString('N'))
 $fixtures = Join-Path $run 'fixtures'

@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -19,14 +19,14 @@ function Refused([string]$Message, [scriptblock]$Action, [string]$Pattern) {
 }
 Add-Type -AssemblyName System.Drawing
 Add-Type -Path @(
-    (Join-Path $PSScriptRoot '..\DqixLzDecompressor.cs'),
-    (Join-Path $PSScriptRoot '..\DqixGraphics.cs'),
-    (Join-Path $PSScriptRoot '..\DqixExportRules.cs'),
-    (Join-Path $PSScriptRoot '..\DqixGpcVerifier.cs'),
-    (Join-Path $PSScriptRoot '..\DqixNarc.cs'),
-    (Join-Path $PSScriptRoot '..\DqixAssetContainers.cs'),
-    (Join-Path $PSScriptRoot '..\DqixGp2Extractor.cs'),
-    (Join-Path $PSScriptRoot '..\DqixResourceAccess.cs')
+    (Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixLzDecompressor.cs'),
+    (Join-Path $PSScriptRoot '..\src\DqixDesktop\Graphics\DqixGraphics.cs'),
+    (Join-Path $PSScriptRoot '..\src\DqixDesktop\Export\DqixExportRules.cs'),
+    (Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixGpcVerifier.cs'),
+    (Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixNarc.cs'),
+    (Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixAssetContainers.cs'),
+    (Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixGp2Extractor.cs'),
+    (Join-Path $PSScriptRoot '..\src\DqixDesktop\Core\DqixResourceAccess.cs')
 ) -ReferencedAssemblies @('System.Core', 'System.Drawing') -ErrorAction Stop
 
 function New-List { return ,(New-Object 'System.Collections.Generic.List[byte]') }

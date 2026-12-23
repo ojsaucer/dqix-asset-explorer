@@ -1,4 +1,4 @@
-# Read-only universal resource inventory for one NDS ROM.
+﻿# Read-only universal resource inventory for one NDS ROM.
 # Writes universal-inventory.json and universal-inventory-summary.json to -Out.
 # It never writes to the ROM, to a prepared workspace, or to the application's own folders.
 [CmdletBinding()]
@@ -31,16 +31,16 @@ if ($romPath.StartsWith($outPath.TrimEnd('\', '/') + [IO.Path]::DirectorySeparat
 
 Add-Type -AssemblyName System.Drawing
 Add-Type -Path @(
-    (Join-Path $root 'DqixLzDecompressor.cs'),
-    (Join-Path $root 'DqixExportRules.cs'),
-    (Join-Path $root 'DqixGp2Extractor.cs'),
-    (Join-Path $root 'DqixGpcVerifier.cs'),
-    (Join-Path $root 'DqixAssetContainers.cs'),
-    (Join-Path $root 'DqixNarc.cs'),
-    (Join-Path $root 'DqixGraphics.cs'),
-    (Join-Path $root 'DqixRomImport.cs'),
-    (Join-Path $root 'DqixCensusRules.cs'),
-    (Join-Path $root 'DqixUniversalInventory.cs')
+    (Join-Path $root 'src\DqixDesktop\Containers\DqixLzDecompressor.cs'),
+    (Join-Path $root 'src\DqixDesktop\Export\DqixExportRules.cs'),
+    (Join-Path $root 'src\DqixDesktop\Containers\DqixGp2Extractor.cs'),
+    (Join-Path $root 'src\DqixDesktop\Containers\DqixGpcVerifier.cs'),
+    (Join-Path $root 'src\DqixDesktop\Containers\DqixAssetContainers.cs'),
+    (Join-Path $root 'src\DqixDesktop\Containers\DqixNarc.cs'),
+    (Join-Path $root 'src\DqixDesktop\Graphics\DqixGraphics.cs'),
+    (Join-Path $root 'src\DqixDesktop\Containers\DqixRomImport.cs'),
+    (Join-Path $root 'src\DqixDesktop\Data\DqixCensusRules.cs'),
+    (Join-Path $root 'src\DqixDesktop\Data\DqixUniversalInventory.cs')
 ) -ReferencedAssemblies @('System.Core', 'System.Web.Extensions', 'System.Drawing') -ErrorAction Stop
 
 $started = Get-Date

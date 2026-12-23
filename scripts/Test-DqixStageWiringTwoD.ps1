@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -9,12 +9,12 @@ Set-Location $repo
 Add-Type -AssemblyName System.Drawing
 if (-not ('DqixGraphics' -as [type])) {
     Add-Type -Path @(
-        (Join-Path $repo 'DqixPreparationCache.cs'),
+        (Join-Path $repo 'src\DqixDesktop\Preparation\DqixPreparationCache.cs'),
         (Join-Path $repo 'src\DqixDesktop\Preparation\PreparationPaths.cs'),
         (Join-Path $repo 'src\DqixDesktop\Preparation\StageResources.cs'),
         (Join-Path $repo 'src\DqixDesktop\Preparation\TwoDStage.cs'),
-        (Join-Path $repo 'DqixGraphics.cs'),
-        (Join-Path $repo 'DqixNarc.cs')
+        (Join-Path $repo 'src\DqixDesktop\Graphics\DqixGraphics.cs'),
+        (Join-Path $repo 'src\DqixDesktop\Containers\DqixNarc.cs')
     ) -ReferencedAssemblies System.Drawing -ErrorAction Stop
 }
 $checks = 0
