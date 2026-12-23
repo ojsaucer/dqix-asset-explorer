@@ -1048,6 +1048,7 @@ namespace Dqix.Working
         readonly Button extractSelected = new Button { Name = "ExtractSelectedFiles", Text = "Extract selected...", AutoSize = true, Enabled = false };
         readonly Button exportTexturePng = new Button { Name = "ExportTextureMemberPng", Text = "Export PNG...", AutoSize = true, Enabled = false };
         readonly Button exportTextureClips = new Button { Name = "ExportTextureMemberClips", Text = "Export clips...", AutoSize = true, Enabled = false };
+        readonly Button exportPackageZip = new Button { Name = "ExportPackageZip", Text = "Export ZIP...", AutoSize = true, Enabled = false };
         readonly Button buildInventory = new Button { Name = "AllFilesBuildInventory", Text = "Build inventory...", AutoSize = true, Visible = false };
         readonly ProgressBar extractProgress = new ProgressBar { Name = "AllFilesExtractProgress", Width = 120, Height = 16, Style = ProgressBarStyle.Continuous, Visible = false, Margin = new Padding(4, 5, 4, 0) };
         readonly Button cancelExtract = new Button { Name = "AllFilesCancelExtract", Text = "Cancel", AutoSize = true, Visible = false };
@@ -1121,6 +1122,7 @@ namespace Dqix.Working
             navBar.Controls.Add(extractSelected);
             navBar.Controls.Add(exportTexturePng);
             navBar.Controls.Add(exportTextureClips);
+            navBar.Controls.Add(exportPackageZip);
             navBar.Controls.Add(buildInventory);
             navBar.Controls.Add(extractProgress);
             navBar.Controls.Add(cancelExtract);
@@ -1176,6 +1178,7 @@ namespace Dqix.Working
             extractSelected.Click += delegate { PromptExtractSelected(); };
             exportTexturePng.Click += delegate { PromptExportTexturePng(); };
             exportTextureClips.Click += delegate { PromptExportTextureClips(); };
+            exportPackageZip.Click += delegate { PromptExportPackageZip(); };
             buildInventory.Click += delegate { StartBuildInventory(); };
             cancelExtract.Click += delegate { CancelExtractBatch(); };
             showBytes.Click += delegate { ShowSelectedRange(); };
@@ -1210,7 +1213,7 @@ namespace Dqix.Working
             foreach (Control control in new Control[] { tools, searchBox, categoryFilter, formatFilter, extensionFilter, containerFilter,
                 statusFilter, extractionFilter, unknownsOnly, resetFilters, sortOrder, navBar, breadcrumbs, list, details, offsetBox, lengthBox,
                 showBytes, hexBox, pageFirst, pagePrevious, pageNext, pageLast, pageLabel, openChildren, openViewer, extractSelected,
-                exportTexturePng, exportTextureClips, buildInventory, extractProgress, cancelExtract, status, split })
+                exportTexturePng, exportTextureClips, exportPackageZip, buildInventory, extractProgress, cancelExtract, status, split })
                 if (control != null && !String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
             names.Sort(StringComparer.Ordinal);
             return String.Join(",", names.ToArray()) + "; RowsPerPage=" + PageSize.ToString(CultureInfo.InvariantCulture)
@@ -1222,7 +1225,7 @@ namespace Dqix.Working
             "AllFilesSearch", "AllFilesCategoryFilter", "AllFilesFormatFilter", "AllFilesExtensionFilter",
             "AllFilesContainerFilter", "AllFilesStatusFilter", "AllFilesExtractionFilter", "AllFilesUnknownsOnly",
             "AllFilesResetFilters", "AllFilesSortOrder", "AllFilesList", "AllFilesDetails", "AllFileOffset", "AllFileLength",
-            "ShowByteRange", "AllFileHex", "AllFilesOpenChildren", "OpenInViewer", "ExtractSelectedFiles", "ExportTextureMemberPng", "ExportTextureMemberClips",
+            "ShowByteRange", "AllFileHex", "AllFilesOpenChildren", "OpenInViewer", "ExtractSelectedFiles", "ExportTextureMemberPng", "ExportTextureMemberClips", "ExportPackageZip",
             "AllFilesBreadcrumbs", "AllFilesPageFirst", "AllFilesPagePrev", "AllFilesPageNext", "AllFilesPageLast",
             "AllFilesPageLabel", "AllFilesStatus", "AllFilesSplit", "AllFilesBuildInventory", "AllFilesExtractProgress",
             "AllFilesCancelExtract"
@@ -1787,6 +1790,7 @@ namespace Dqix.Working
             extractSelected.Enabled = !extracting && (hasRow || list.SelectedItems.Count > 0);
             exportTexturePng.Enabled = !extracting && hasRow && DqixTextureMember.IsTextureMember(currentRow.OriginalFilename);
             exportTextureClips.Enabled = !extracting && hasRow && String.Equals(DqixTextureMember.ExtensionOf(currentRow.OriginalFilename), ".bcfg", StringComparison.OrdinalIgnoreCase);
+            exportPackageZip.Enabled = !extracting && hasRow && IsPackageRow(currentRow);
             pageLabel.AccessibleName = "Page " + (pageIndex + 1).ToString(CultureInfo.InvariantCulture) + " of " + pages.ToString(CultureInfo.InvariantCulture);
         }
 
@@ -2187,6 +2191,52 @@ namespace Dqix.Working
             return hash;
         }
 
+        public bool IsPackageRow(DqixInventoryRow row)
+        {
+            return row != null && DqixPackageZip.IsPackageRow(row.ResourceCategory, row.DetectedFormat);
+        }
+
+        byte[] ReadPackageBytes(DqixResourceSession session, DqixInventoryRow row)
+        {
+            if (row == null) throw new ArgumentNullException("row");
+            long size = session.Size(row.ResourceId);
+            if (size > DqixPackageZip.MaxPackageBytes)
+                throw new InvalidDataException("Package length " + size + " exceeds the " + DqixPackageZip.MaxPackageBytes + "-byte package limit.");
+            List<byte> bytes = new List<byte>((int)size);
+            long offset = 0;
+            while (offset < size)
+            {
+                int wanted = (int)Math.Min((long)DqixResourceAccess.MaxRangeBytes, size - offset);
+                byte[] chunk = session.ReadRange(row.ResourceId, offset, wanted);
+                if (chunk.Length == 0) break;
+                bytes.AddRange(chunk);
+                offset += chunk.Length;
+            }
+            if (bytes.Count != size) throw new InvalidDataException("Read " + bytes.Count + " of " + size + " bytes for " + row.ResourceId + ".");
+            return bytes.ToArray();
+        }
+
+        public string ExportPackageZip(DqixInventoryRow row, string destinationPath)
+        {
+            if (row == null) throw new ArgumentNullException("row");
+            if (!IsPackageRow(row))
+                throw new InvalidDataException("Package ZIP export supports NARC, PAC, GPC1, GPC2 and CountOffset package rows; this row is " + row.DetectedFormat + ".");
+            DqixResourceSession session = EnsureSession();
+            byte[] bytes = ReadPackageBytes(session, row);
+            DqixPackageZipSource source = new DqixPackageZipSource();
+            source.ResourceId = row.ResourceId;
+            source.OriginalPath = row.OriginalPath;
+            source.Format = row.DetectedFormat;
+            source.Layer = row.Layer;
+            source.Offset = row.Offset;
+            source.SizeBytes = row.Size;
+            source.ExpectedSha256 = row.SHA256;
+            DqixPackageZipResult result = DqixPackageZip.ReadAndWrite(bytes, MemberPathForRow(row), row.OriginalPath, source, destinationPath);
+            lastOpenMessage = "Package ZIP: " + result.Describe();
+            status.Text = "All Files: exported package ZIP " + Path.GetFileName(destinationPath) + " for " + row.ResourceId + " (" + result.MemberCount + " member file(s), SHA256 " + result.ZipSHA256 + ").";
+            return result.ZipSHA256;
+        }
+
         public DqixExtractionResult ExtractSelected(string destinationFolder)
         {
             List<DqixInventoryRow> rows = SelectedRows();
@@ -2360,6 +2410,22 @@ namespace Dqix.Working
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 try { ExportTextureClips(row, dialog.FileName); }
                 catch (Exception error) { status.Text = "All Files: clip export refused: " + error.Message; }
+            }
+        }
+
+        void PromptExportPackageZip()
+        {
+            DqixInventoryRow row = currentRow;
+            if (row == null) { status.Text = "All Files: select a package row before exporting a ZIP."; return; }
+            if (!IsPackageRow(row)) { status.Text = "All Files: the selected row is not a package (NARC, PAC, GPC1, GPC2 or CountOffset)."; return; }
+            using (SaveFileDialog dialog = new SaveFileDialog())
+            {
+                dialog.Title = "Export package as ZIP (members and manifest)";
+                dialog.Filter = "ZIP archive (*.zip)|*.zip";
+                dialog.FileName = DqixPackageZip.SafeStem(MemberPathForRow(row)) + ".zip";
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                try { ExportPackageZip(row, dialog.FileName); }
+                catch (Exception error) { status.Text = "All Files: package ZIP export refused: " + error.Message; }
             }
         }
 

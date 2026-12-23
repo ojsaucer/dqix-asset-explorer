@@ -366,6 +366,25 @@ if (Test-Path -LiteralPath $soundCommonManifestPath -PathType Leaf) {
     Add-SourceRecord $soundCommonManifestPath 'converted-export-per-row' $soundCommonRows.Count $soundCommonJoined 'identity equals inventory OriginalPath; status pass/refused; BEFF effect-table CSV/JSON/raw and SADL sound-defines CSV/JSON/raw proof checked with independent Python readers'
 }
 
+# Package common-format proof manifest (ZIP of member files plus manifest.json per package row).
+$commonPackage = @{}
+$packageCommonManifestPath = Join-Path $Workbench 'export-package-common-format-manifest-2026-12-23.tsv'
+if (Test-Path -LiteralPath $packageCommonManifestPath -PathType Leaf) {
+    $packageCommonRows = @(Read-Table $packageCommonManifestPath)
+    $packageCommonJoined = 0
+    foreach ($r in $packageCommonRows) {
+        $rid = (Field $r 'resource_id').Trim()
+        $st = (Field $r 'status').Trim().ToLowerInvariant()
+        if ($rid.Length -eq 0) { Fail 'package common-format manifest row has an empty resource_id' }
+        if (!$byId.ContainsKey($rid)) { Fail ('package common-format manifest resource_id is not in the inventory: ' + $rid) }
+        if ($st -ne 'pass' -and $st -ne 'refused') { Fail ('package common-format manifest status is not pass/refused: ' + $st + ' for ' + $rid) }
+        $proofOk = $st -eq 'pass' -and (Field $r 'zip_reader') -eq 'pass' -and (Field $r 'sevenzip_test') -eq 'pass' -and (Field $r 'child_hashes') -eq 'pass' -and ((Field $r 'zip_sha256') -match '^[0-9a-f]{64}$')
+        $commonPackage[$rid] = if ($proofOk) { 'yes' } else { 'no' }
+        $packageCommonJoined++
+    }
+    Add-SourceRecord $packageCommonManifestPath 'converted-export-per-row' $packageCommonRows.Count $packageCommonJoined 'identity equals inventory ResourceId; status pass/refused; package ZIP of member files plus manifest.json; pass requires zip_reader, sevenzip_test, child_hashes all pass and a 64-hex zip_sha256; zero-member GPC2 rows refused with offset, header bytes and format id'
+}
+
 # ---------------------------------------------------------------- receipt evidence (old exe 915b7ac)
 
 $receiptPath = Join-Path $EvidenceRoot 'a3-acceptance-2026-12-15\acceptance-run1\allfiles-acceptance-receipt.json'
@@ -966,7 +985,7 @@ $commonStatusIndex = @{ 'yes' = 0; 'no' = 1; 'not_run' = 2; 'not_applicable' = 3
 $commonCountAll = New-Object 'int[]' 4
 $commonCountNonGap = New-Object 'int[]' 4
 $commonFamCount = New-Object 'int[]' ($famCount * 4)
-$commonPkgRows = 0; $commonPkgPreviewYes = 0; $commonPkgYes = 0
+$commonPkgRows = 0; $commonPkgPreviewYes = 0; $commonPkgYes = 0; $commonPkgPreviewWithoutExport = 0
 
 $header = @(
     'schema_version','resource_id','content_sha256','original_path','family','format','layer','size_bytes',
@@ -1126,6 +1145,7 @@ try {
         else { $convVal = 'not_measured' }
         if ($fam -eq 'unreferenced') { $commonVal = 'not_applicable' }
         elseif ($fam -eq 'map' -or $fam -eq 'font') { $commonVal = 'not_run' }
+        elseif ($commonPackage.ContainsKey($rid)) { $commonVal = [string]$commonPackage[$rid] }
         elseif ($commonSound.ContainsKey($rid)) { $commonVal = [string]$commonSound[$rid] }
         elseif ($commonConverted.ContainsKey($rid)) { $commonVal = [string]$commonConverted[$rid] }
         else { $commonVal = 'no' }
@@ -1135,7 +1155,7 @@ try {
         if ($nonGap -eq 1) { $commonCountNonGap[$commonCode] = $commonCountNonGap[$commonCode] + 1 }
         if ($fam -eq 'package') {
             $commonPkgRows++
-            if ($previewVal -eq 'yes') { $commonPkgPreviewYes++ }
+            if ($previewVal -eq 'yes') { $commonPkgPreviewYes++; if ($commonVal -ne 'yes') { $commonPkgPreviewWithoutExport++ } }
             if ($commonVal -eq 'yes') { $commonPkgYes++ }
         }
         $guiVal = 'not_verified'
@@ -1451,7 +1471,7 @@ $summaryObject = [ordered]@{
         Values = @('yes','no','not_run','not_applicable')
         CountsAllRows = [ordered]@{ yes = [int]$commonCountAll[0]; no = [int]$commonCountAll[1]; not_run = [int]$commonCountAll[2]; not_applicable = [int]$commonCountAll[3]; sum = [int]($commonCountAll[0] + $commonCountAll[1] + $commonCountAll[2] + $commonCountAll[3]) }
         CountsNonGapRows = [ordered]@{ yes = [int]$commonCountNonGap[0]; no = [int]$commonCountNonGap[1]; not_run = [int]$commonCountNonGap[2]; not_applicable = [int]$commonCountNonGap[3]; sum = [int]($commonCountNonGap[0] + $commonCountNonGap[1] + $commonCountNonGap[2] + $commonCountNonGap[3]) }
-        Package = [ordered]@{ Rows = [int]$commonPkgRows; PreviewYes = [int]$commonPkgPreviewYes; ConvertedExportYes = [int]$commonPkgYes }
+        Package = [ordered]@{ Rows = [int]$commonPkgRows; PreviewYes = [int]$commonPkgPreviewYes; ConvertedExportYes = [int]$commonPkgYes; PreviewPassingWithoutConvertedExport = [int]$commonPkgPreviewWithoutExport }
         Families = $commonFamilySummary
         Measurement = @('docs/workbench/converted-export-measurement-2026-12-23.md','docs/workbench/converted-export-measurement-2026-12-23.csv','tests/coverage/Measure-DqixConvertedExport.ps1')
     }
@@ -1633,8 +1653,8 @@ function Build-MarkdownSummary($S) {
     Add-Line ('| not_applicable | ' + $S.ConvertedExportCommonFormat.CountsAllRows.not_applicable + ' |')
     Add-Line ('| sum | ' + $S.ConvertedExportCommonFormat.CountsAllRows.sum + ' |')
     Add-Line ''
-    Add-Line ('- Package rows: ' + $S.ConvertedExportCommonFormat.Package.Rows + ' ledger rows, ' + $S.ConvertedExportCommonFormat.Package.PreviewYes + ' passed preview. Package rows with a converted export in a common file format: ' + $S.ConvertedExportCommonFormat.Package.ConvertedExportYes + ' of ' + $S.ConvertedExportCommonFormat.Package.PreviewYes + ' preview-passing rows (' + $S.ConvertedExportCommonFormat.Package.ConvertedExportYes + ' of ' + $S.ConvertedExportCommonFormat.Package.Rows + ' total). Archive export today writes raw member bytes only.')
-    Add-Line '- Families with no converted export yet: battle-action, code, collision, effect-table, event-script, minimap-manifest, package, rom-region, screen-layer, script, sound-defines, texture-member, unknown. map (glTF/OBJ exporter in code) and font (glyph PNG export, not row-mapped) are not_run per row; unreferenced gaps are not_applicable.'
+    Add-Line ('- Package rows: ' + $S.ConvertedExportCommonFormat.Package.Rows + ' ledger rows, ' + $S.ConvertedExportCommonFormat.Package.PreviewYes + ' passed preview. Package rows with a converted export in a common file format: ' + $S.ConvertedExportCommonFormat.Package.ConvertedExportYes + ' of ' + $S.ConvertedExportCommonFormat.Package.Rows + ' total rows (' + $S.ConvertedExportCommonFormat.Package.ConvertedExportYes + ' pass; ' + ($S.ConvertedExportCommonFormat.Package.Rows - $S.ConvertedExportCommonFormat.Package.ConvertedExportYes) + ' zero-member GPC2 rows refused by name; ' + $S.ConvertedExportCommonFormat.Package.PreviewPassingWithoutConvertedExport + ' preview-passing rows without a converted export). Package ZIP export writes member files plus manifest.json; raw package copy stays separate.')
+    Add-Line '- Families with no converted export yet: battle-action, code, collision, effect-table, event-script, minimap-manifest, rom-region, screen-layer, script, sound-defines, texture-member, unknown. map (glTF/OBJ exporter in code) and font (glyph PNG export, not row-mapped) are not_run per row; unreferenced gaps are not_applicable.'
     Add-Line '- Full per-family measurement: docs/workbench/converted-export-measurement-2026-12-23.md and .csv (tests/coverage/Measure-DqixConvertedExport.ps1).'
     Add-Line ''
     Add-Line '## Evidence manifests and aggregate evidence'
