@@ -1,0 +1,21 @@
+DQIX Asset Explorer self-test
+Time: 2026-12-23 00:56:22
+Workspace: C:\Users\johnn\Desktop\v1-acceptance\v10-fresh-9e7e095-2026-12-18\workspace
+Checkpoint: C:\Users\johnn\Desktop\v1-acceptance\v10-fresh-9e7e095-2026-12-18\workspace\a5bbe96f69256d97\b-251d452f2153\checkpoint\viewer-checkpoint.json
+
+PARTIAL RUN - window and layout steps only
+Steps not run: Texture list, Texture preview, Texture zoom, Selection change, Cell view, Maps (derived preview), Audio, All Files, Models (texture binding), Map geometry export, Workspace Textures, Workspace Sprites, Workspace Maps, Workspace Models, Workspace Fonts, Workspace Symbols, Workspace Audio, Workspace Player Preview, Workspace All Files, Workspace Text, Workspace Research, Library sections, Workspace repair, First launch
+
+Panel                    Result  Detail
+Window layout           PASS    map view 320 px tall, inspector 1316 px wide; picture: C:/Users/johnn/AppData/Local/Temp/q3f-gate-honesty/selftest-before/shots\10-window-layout.png
+Window 1920x1080        PASS    light and dark at 1920x1080; the menu keeps the theme; no clipping found; pictures: 21-window-1920-light.png, 22-window-1920-dark.png, 22b-window-1920-dark-menu.png
+Window 1366x768         PASS    1366x768; no clipping found; picture: 23-window-1366-light.png
+Window 150% scale       PASS    1280x720 scaled by 1.5 (a 1080p screen at 150%); no clipping found; picture: 24-window-dpi150.png
+Layout after restart    FAIL    saved by the close path at 1500x900 with the list at 700 px on Textures, then a second process opened the workspace: exit 0, window 1500x900, section not restored, list width 700 not restored (asked 700, the split held 700 at save), search 'en_f000' not restored, asset 'sg12_en_f000_part00_81818c2f4549065e' not restored; saved file 348 bytes, section Textures, list 700; picture: restart/probe-1500x900.png
+
+Skipped steps
+(none)
+
+Pictures: C:\Users\johnn\AppData\Local\Temp\q3f-gate-honesty\selftest-before\shots
+Rows: 284, map rows: 268
+Result: PARTIAL - 4 passed, 1 failed, 0 skipped; window and layout steps only; not run: Texture list, Texture preview, Texture zoom, Selection change, Cell view, Maps (derived preview), Audio, All Files, Models (texture binding), Map geometry export, Workspace Textures, Workspace Sprites, Workspace Maps, Workspace Models, Workspace Fonts, Workspace Symbols, Workspace Audio, Workspace Player Preview, Workspace All Files, Workspace Text, Workspace Research, Library sections, Workspace repair, First launch

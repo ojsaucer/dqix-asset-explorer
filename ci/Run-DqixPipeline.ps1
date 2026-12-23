@@ -376,7 +376,7 @@ function Invoke-TestStage {
     $textLines = @(($text -split "`r?`n"))
     $gateWall = 0.0
     if ($text -match '(?m)^GATE-END\|[^|\r\n]*\|(\d+)\|') { $gateWall = [double]$Matches[1] }
-    $passSummary = $text -match 'PASS: all (\d+) ROM-free readiness suites with (\d+) skip report'
+    $passSummary = $text -match 'PASS: all (\d+) ROM-free readiness suites.*with (\d+) skip report'
     if ($passSummary) { $passSuites = [int]$Matches[1]; $passSkips = [int]$Matches[2] } else { $passSuites = 0; $passSkips = 0 }
     $suiteLines = @($textLines | Where-Object { $_ -match '^GATE-SUITE\|' })
     $failedSuiteCount = 0

@@ -1,0 +1,27 @@
+﻿FULL GATE start of 3 suites at 2026-12-23 01:04:39
+GATE-BUILD start sdk=10.0.405 dotnet=C:\Users\johnn\AppData\Local\dotnet10\dotnet.exe
+GATE-BUILD done net10.0-windows ms=8641
+GATE-BUILD done win-x64 ms=8309
+GATE-BUILD file src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.dll sha256=00d27dfed30c bytes=6734848
+GATE-BUILD file src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.exe sha256=8f12bb35e9c8 bytes=162816
+GATE-BUILD file src\DqixDesktop\bin\Release\net10.0-windows\win-x64\DQIXAssetExplorer.dll sha256=4d6b957048c4 bytes=6734336
+GATE-BUILD file src\DqixDesktop\bin\Release\net10.0-windows\win-x64\DQIXAssetExplorer.exe sha256=8f12bb35e9c8 bytes=162816
+START Test-DqixSymbolNativeAudit.ps1 01:04:57
+END Test-DqixSymbolNativeAudit.ps1 exit 0 skip 01:05:13
+  PARTIAL PASS PASS: BL uses PC plus eight
+  PARTIAL PASS PASS: BL signed negative displacement
+  PARTIAL PASS PASS: Positive PC-relative literal offset
+  PARTIAL PASS PASS: Negative PC-relative literal offset
+  PARTIAL PASS PASS: Non-branch cannot establish a native call
+  PARTIAL PASS PASS: Non-load cannot establish a resource literal
+  SKIP SKIP this machine has no ROM at C:\Users\johnn\Desktop\dqix-wt\q3f-gate-honesty\scripts\Dragon Quest IX - Sentinels of the Starry Skies (USA) (En,Fr,Es).nds. The native certificate cases mutate a copy of the real ROM, so the three tamper refusals did not run. The six synthetic branch, literal and refusal checks above did run, and no file was copied.
+START Test-DqixMapGeometryContract.ps1 01:05:13
+END Test-DqixMapGeometryContract.ps1 exit 0 skip 01:05:28
+  PARTIAL PASS PASS: 20 map geometry and map scene guard checks.
+  SKIP SKIP: map geometry export: a rom-free test has no prepared map assets; proved by -FamilyProbe map on 2026-12-10 (B01M05, B01M06, B01M07)
+  SKIP SKIP: map scene export: the glTF scene needs the converter and real map assets; proved by tests/v1-01/Test-DqixMapSceneExport.ps1
+START Test-DqixObg.ps1 01:05:28
+END Test-DqixObg.ps1 exit 0 skip 01:05:34
+  PARTIAL PASS Passed                 : True
+  SKIP SKIP Obg research corpus validation: proof CSV is not accessible at C:\Users\johnn\Desktop\dqix-wt\q3f-gate-honesty\scripts\regional-map-evidence\obg-source-layout-proof.csv. The synthetic OBG checks did run.
+SLICE SUMMARY suites=3 pass=0 fail=0 skip=3 no-code=0

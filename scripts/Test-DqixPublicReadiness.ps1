@@ -225,13 +225,13 @@ function Read-SuiteResult($job) {
     $stdoutText = $job.Stdout.Result
     $stderrText = $job.Stderr.Result
     $suiteSkips = 0
-    $passLines = 0
+    $passLines = New-Object System.Collections.ArrayList
     $skipLines = New-Object System.Collections.ArrayList
     foreach ($text in @($stdoutText, $stderrText)) {
         if (![string]::IsNullOrWhiteSpace($text)) {
             foreach ($line in ($text -split "`r?`n")) {
-                if ($line -match '^PASS') { $passLines++ }
-                $reported = $line -match '^(SKIPPED:|SKIP:|SKIP )' -or $line -match '^WARNING:.*\bskip'
+                if ($line -match '^\s*PASS') { [void]$passLines.Add($line.Trim()) }
+                $reported = $line -match '^\s*(SKIPPED:|SKIP:|SKIP\b)' -or $line -match '^\s*WARNING:.*\bskip'
                 if (!$reported -and $line -match '(\d+) skipped') { $reported = [int]$Matches[1] -gt 0 }
                 if ($reported) {
                     $suiteSkips++
@@ -241,7 +241,9 @@ function Read-SuiteResult($job) {
         }
     }
     $scanMilliseconds = $scanClock.Elapsed.TotalMilliseconds
-    $label = if ($suiteSkips -gt 0 -and $passLines -eq 0) { 'skipped' } else { 'ran' }
+    # Any skip line makes the suite skipped, even when other checks in it passed. A partial
+    # pass is not a pass; the checks it did run stay in PassLines for the log and JUnit.
+    $label = if ($suiteSkips -gt 0) { 'skipped' } else { 'ran' }
     return [pscustomobject]@{
         Index = $job.Index
         File = $job.File
@@ -251,6 +253,7 @@ function Read-SuiteResult($job) {
         ScanMilliseconds = [int][Math]::Round($scanMilliseconds)
         SkipReports = $suiteSkips
         SkipLines = @($skipLines)
+        PassLines = @($passLines)
         ExitCode = [int]$job.Process.ExitCode
         Stdout = $stdoutText
         Stderr = $stderrText
@@ -316,6 +319,11 @@ function Write-JunitReport([string]$Path, $SuiteResults, [double]$WallMillisecon
                 $writer.WriteString((@($item.SkipLines) -join "`n"))
                 $writer.WriteEndElement()
             }
+            if (@($item.PassLines).Count -gt 0 -and $item.Status -eq 'skipped') {
+                $writer.WriteStartElement('system-out')
+                $writer.WriteString((@($item.PassLines) -join "`n"))
+                $writer.WriteEndElement()
+            }
             $writer.WriteEndElement()
         }
         $writer.WriteEndElement()
@@ -323,6 +331,46 @@ function Write-JunitReport([string]$Path, $SuiteResults, [double]$WallMillisecon
         $writer.WriteEndDocument()
     } finally { $writer.Dispose() }
 }
+# The desktop app is rebuilt before any suite runs, so a stale DLL or EXE can never decide a
+# gate result. Both output folders are built: suites read the plain Release folder and the
+# win-x64 one. A build failure stops the gate; there is no pass without current bytes.
+function Invoke-DqixGateBuild {
+    $project = Join-Path $repoRoot 'src\DqixDesktop\DqixDesktop.csproj'
+    if (!(Test-Path -LiteralPath $project -PathType Leaf)) {
+        Write-Output ('GATE-BUILD|skipped|no desktop project under ' + $repoRoot)
+        return
+    }
+    $dotnet = if ($env:DQIX_DOTNET) { $env:DQIX_DOTNET }
+        elseif (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'dotnet10\dotnet.exe')) { Join-Path $env:LOCALAPPDATA 'dotnet10\dotnet.exe' }
+        else { $command = Get-Command 'dotnet' -ErrorAction SilentlyContinue; if ($command) { $command.Source } else { $null } }
+    if (!$dotnet) { throw 'gate build: no dotnet SDK found. Install .NET SDK 10.0.405 or set DQIX_DOTNET.' }
+    $sdk = (& $dotnet --version 2>&1) -join ' '
+    if ($LASTEXITCODE -ne 0) { throw ('gate build: dotnet --version failed: ' + $sdk) }
+    Write-Output ('GATE-BUILD|start|sdk=' + $sdk.Trim() + '|dotnet=' + $dotnet)
+    foreach ($rid in @('', 'win-x64')) {
+        $buildArgs = @('build', $project, '-c', 'Release', '--nologo', '-v', 'minimal')
+        if ($rid) { $buildArgs += @('-r', $rid) }
+        $buildClock = [Diagnostics.Stopwatch]::StartNew()
+        $buildText = @(& $dotnet @buildArgs 2>&1 | ForEach-Object { [string]$_ })
+        $buildCode = $LASTEXITCODE
+        $label = if ($rid) { $rid } else { 'net10.0-windows' }
+        if ($buildCode -ne 0) {
+            foreach ($line in $buildText) { Write-Output ('GATE-BUILD|output|' + $line) }
+            throw ('gate build failed for ' + $label + ' (exit ' + $buildCode + ').')
+        }
+        Write-Output ('GATE-BUILD|done|' + $label + '|ms=' + [int][Math]::Round($buildClock.Elapsed.TotalMilliseconds))
+    }
+    foreach ($relative in @('src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.dll', 'src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.exe', 'src\DqixDesktop\bin\Release\net10.0-windows\win-x64\DQIXAssetExplorer.dll', 'src\DqixDesktop\bin\Release\net10.0-windows\win-x64\DQIXAssetExplorer.exe')) {
+        $built = Join-Path $repoRoot $relative
+        if (Test-Path -LiteralPath $built -PathType Leaf) {
+            $hash = (Get-FileHash -LiteralPath $built -Algorithm SHA256).Hash.ToLowerInvariant()
+            Write-Output ('GATE-BUILD|file|' + $relative + '|sha256=' + $hash.Substring(0, 12) + '|bytes=' + (Get-Item -LiteralPath $built).Length)
+        } else {
+            throw ('gate build did not produce ' + $relative)
+        }
+    }
+}
+Invoke-DqixGateBuild
 Write-Output ("GATE-METRIC|workers|" + $Workers)
 $compileCache = Join-Path ([IO.Path]::GetTempPath()) ('dqix-gate-compile-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $compileCache -Force | Out-Null
@@ -452,7 +500,8 @@ if($script:skips.Count -gt 0){
     Write-Output "SKIPS: $($script:skips.Count) skip report(s) from $($skipSuites.Count) suite(s). A skip is not a verified case:"
     foreach($skip in $script:skips){ Write-Output ('  ' + $skip.Suite + ': ' + $skip.Line) }
 }
-Write-Output "PASS: all $($suites.Count) ROM-free readiness suites with $($script:skips.Count) skip report(s). Local-ROM clean-room validation remains a separate mandatory binary release gate."
+$skippedSuites = @($script:suiteTimings | Where-Object { $_.Status -eq 'skipped' }).Count
+Write-Output "PASS: all $($suites.Count) ROM-free readiness suites completed with $($script:skips.Count) skip report(s); $skippedSuites suite(s) logged skipped. A skipped suite is not a pass. Local-ROM clean-room validation remains a separate mandatory binary release gate."
 $totalMilliseconds = $gateClock.Elapsed.TotalMilliseconds
 $summaryMilliseconds = $summaryClock.Elapsed.TotalMilliseconds
 $suiteRunMilliseconds = 0.0

@@ -5256,7 +5256,9 @@ public sealed class DqixTextureViewer : Form
 
         // The layout after a restart. The close path's own save writes the file, and a second process
         // opens the same workspace and reports what it restored. This is the file and a new window,
-        // not a value read back from the form that wrote it.
+        // not a value read back from the form that wrote it. The current layout opens on All Files
+        // with the six top menus and the left navigation hidden; the saved Textures place is checked
+        // by a third process that opens Textures, where the list, search and asset belong.
         SelfTestStep restart = new SelfTestStep { Panel = "Layout after restart" };
         string layoutFile = String.IsNullOrEmpty(shellLayoutDirectory) ? null : Path.Combine(shellLayoutDirectory, DqixShellLayout.FileNameOnly);
         byte[] layoutBefore = layoutFile != null && File.Exists(layoutFile) ? File.ReadAllBytes(layoutFile) : null;
@@ -5303,37 +5305,39 @@ public sealed class DqixTextureViewer : Form
             // build the library happens to sit in.
             string workspace = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(shellLayoutDirectory)));
             if (String.IsNullOrEmpty(workspace)) workspace = library.ModelOptions == null ? null : library.ModelOptions.Workspace;
-            System.Diagnostics.ProcessStartInfo start = new System.Diagnostics.ProcessStartInfo(Application.ExecutablePath,
-                "-ShellProbe \"1500x900\" -Workspace \"" + workspace + "\" -Screenshots \"" + restartPictures + "\"");
-            start.UseShellExecute = false;
-            start.RedirectStandardOutput = true;
-            start.RedirectStandardError = true;
-            start.CreateNoWindow = true;
-            string output = "";
-            int exit = -1;
-            using (System.Diagnostics.Process probe = System.Diagnostics.Process.Start(start))
-            {
-                output = probe.StandardOutput.ReadToEnd() ?? "";
-                probe.StandardError.ReadToEnd();
-                if (!probe.WaitForExit(180000)) exit = -2; else exit = probe.ExitCode;
-            }
+            int exit = -1, textureExit = -1;
+            string output = RunRestartProbe(workspace, restartPictures, "", out exit);
+            string textureOutput = RunRestartProbe(workspace, Path.Combine(restartPictures, "textures"), "Textures", out textureExit);
             bool sizeRestored = output.Contains("Window 1500x900");
-            bool splitRestored = output.Contains("List pane " + written.BrowserSplitWidth + " px");
-            bool sectionRestored = output.Contains("section Textures");
+            bool openingPage = output.Contains("section All Files");
+            bool listCollapsed = output.Contains("List pane collapsed");
+            bool navHidden = output.Contains("Navigation visible: no");
+            bool sixMenus = output.Contains("Top menus: 6 (File, 2D, 3D, Data, Text, View)");
+            bool defaultPlace = output.Contains("Restored place: search '', asset ''");
+            bool sectionRestored = textureOutput.Contains("section Textures");
+            bool splitRestored = textureOutput.Contains("List pane " + written.BrowserSplitWidth + " px");
             string queryWritten = "";
             written.Queries.TryGetValue("Textures", out queryWritten);
-            bool searchRestored = !String.IsNullOrEmpty(queryWritten) && output.Contains("search '" + queryWritten + "'");
-            bool assetRestored = !String.IsNullOrEmpty(written.AssetId) && output.Contains("asset '" + written.AssetId + "'");
-            restart.Passed = exit == 0 && sizeRestored && splitRestored && sectionRestored && searchRestored && assetRestored;
+            bool searchRestored = !String.IsNullOrEmpty(queryWritten) && textureOutput.Contains("search '" + queryWritten + "'");
+            bool assetRestored = !String.IsNullOrEmpty(written.AssetId) && textureOutput.Contains("asset '" + written.AssetId + "'");
+            restart.Passed = exit == 0 && textureExit == 0 && sizeRestored && openingPage && listCollapsed && navHidden && sixMenus && defaultPlace &&
+                sectionRestored && splitRestored && searchRestored && assetRestored;
             restart.Detail = "saved by the close path at 1500x900 with the list at 700 px on Textures, then a second process opened the workspace: exit " + exit +
                 ", " + (sizeRestored ? "window 1500x900" : "window size not restored") +
+                ", " + (openingPage ? "section All Files" : "All Files opening page not shown") +
+                ", " + (listCollapsed ? "list collapsed on All Files" : "list pane was not collapsed on All Files") +
+                ", " + (navHidden ? "left navigation hidden" : "left navigation was visible") +
+                ", " + (sixMenus ? "six top menus" : "top menus did not match the six current menus") +
+                ", " + (defaultPlace ? "default place restored" : "default place not restored") +
+                (exit == 0 ? "" : "; second process problems: " + ProbeProblems(output)) +
+                "; a third process opened Textures: exit " + textureExit +
                 ", " + (sectionRestored ? "section Textures" : "section not restored") +
                 ", " + (splitRestored ? "list " + written.BrowserSplitWidth + " px" : "list width " + written.BrowserSplitWidth + " not restored") +
                 " (asked " + asked + ", the split held " + held + " at save)" +
-                (exit == 0 ? "" : "; second process problems: " + ProbeProblems(output)) +
+                (textureExit == 0 ? "" : "; second process problems: " + ProbeProblems(textureOutput)) +
                 ", " + (searchRestored ? "search '" + queryWritten + "'" : "search '" + queryWritten + "' not restored") +
                 ", " + (assetRestored ? "asset '" + written.AssetId + "'" : "asset '" + written.AssetId + "' not restored") +
-                "; saved " + readBack + "; picture: restart/probe-1500x900.png";
+                "; saved " + readBack + "; pictures: restart/probe-1500x900.png, restart/textures/probe-1500x900.png";
         }
         catch (Exception error)
         {
@@ -5425,6 +5429,10 @@ public sealed class DqixTextureViewer : Form
             ", control " + navigation.Width + "x" + navigation.Height + ", client " + navigation.ClientSize.Width + "x" + navigation.ClientSize.Height +
             ", content " + navigation.DisplayRectangle.Width + "x" + navigation.DisplayRectangle.Height +
             ", first row " + (navEntries.Count == 0 ? "none" : navEntries[0].Button.Width + "x" + navEntries[0].Button.Height));
+        text.AppendLine("  Navigation visible: " + (navigation != null && navigation.Visible ? "yes" : "no"));
+        List<string> topMenuNames = new List<string>();
+        foreach (ToolStripItem item in mainMenu.Items) { ToolStripMenuItem menu = item as ToolStripMenuItem; if (menu != null) topMenuNames.Add(menu.Text.Replace("&", "")); }
+        text.AppendLine("  Top menus: " + topMenuNames.Count + " (" + String.Join(", ", topMenuNames.ToArray()) + ")");
         text.AppendLine("  Scrollbars: vertical " + navigation.VerticalScroll.Visible + ", horizontal " + navigation.HorizontalScroll.Visible);
         NavEntry widest = null;
         foreach (NavEntry entry in navEntries) if (widest == null || entry.Button.Width > widest.Button.Width) widest = entry;
@@ -7916,6 +7924,28 @@ public sealed class DqixTextureViewer : Form
             }
             catch (InvalidOperationException) { }
         }
+    }
+
+    // The second process is the same executable opened on the same workspace. An optional section
+    // is passed through the same environment switch the probe uses, so Textures can be measured there.
+    static string RunRestartProbe(string workspace, string pictures, string section, out int exit)
+    {
+        System.Diagnostics.ProcessStartInfo start = new System.Diagnostics.ProcessStartInfo(Application.ExecutablePath,
+            "-ShellProbe \"1500x900\" -Workspace \"" + workspace + "\" -Screenshots \"" + pictures + "\"");
+        start.UseShellExecute = false;
+        start.RedirectStandardOutput = true;
+        start.RedirectStandardError = true;
+        start.CreateNoWindow = true;
+        if (!String.IsNullOrEmpty(section)) start.EnvironmentVariables["DQIX_PROBE_SECTION"] = section;
+        string output = "";
+        exit = -1;
+        using (System.Diagnostics.Process probe = System.Diagnostics.Process.Start(start))
+        {
+            output = probe.StandardOutput.ReadToEnd() ?? "";
+            probe.StandardError.ReadToEnd();
+            if (!probe.WaitForExit(180000)) exit = -2; else exit = probe.ExitCode;
+        }
+        return output;
     }
 
     // The Problems line the second process printed, so a non-zero exit from it is named here instead of
