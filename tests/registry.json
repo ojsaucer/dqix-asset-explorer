@@ -1971,6 +1971,22 @@
                                    }
                   },
                   {
+                      "Name":  "Test-DqixModelViewerControls.ps1",
+                      "Area":  "model",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared workspace checkpoint"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  true,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Model viewer material reset and control-state UI suite. Needs the owner's prepared workspace checkpoint; -Shots also needs an interactive desktop."
+                  },
+                  {
                       "Name":  "Test-DqixModelViewportResize.ps1",
                       "Area":  "model",
                       "Classification":  "rom-free",

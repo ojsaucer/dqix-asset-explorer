@@ -2806,7 +2806,7 @@ public sealed class DqixModelResources
                         if (b != null && b.FlatColor && !identityMismatch)
                         {
                             part.HasFlatColor = true; part.FlatR = b.FlatR; part.FlatG = b.FlatG; part.FlatB = b.FlatB;
-                            part.NativeAlpha = b.NativeAlpha; part.DoubleSided = b.DoubleSided;
+                            part.NativeAlpha = b.NativeAlpha; part.BaseNativeAlpha = b.NativeAlpha; part.DoubleSided = b.DoubleSided;
                             part.Reason = b.Reason;
                             part.Disposition = "native flat material colour (no texture)";
                             flatCount++;
@@ -2834,7 +2834,7 @@ public sealed class DqixModelResources
                                     // Model ordinal is part of the name so two models that both declare material 0 cannot collide.
                                     string texture = Path.Combine(root, "material-" + part.ModelIndex + "-" + part.MaterialIndex + ".png");
                                     if (!hit) { if (nativeSampling) b.Pixels.Save(texture, ImageFormat.Png); else atlas.Save(texture, ImageFormat.Png); }
-                                    part.TextureSHA256 = Hash(texture, token); part.TexturePath = texture; part.BaseTexturePath = texture; part.BaseTextureSHA256 = part.TextureSHA256; part.AssetId = b.AssetId; part.HasAlpha = b.Alpha; part.NativeAlpha = b.NativeAlpha; part.DoubleSided = b.DoubleSided;
+                                    part.TextureSHA256 = Hash(texture, token); part.TexturePath = texture; part.BaseTexturePath = texture; part.BaseTextureSHA256 = part.TextureSHA256; part.AssetId = b.AssetId; part.HasAlpha = b.Alpha; part.NativeAlpha = b.NativeAlpha; part.BaseNativeAlpha = b.NativeAlpha; part.DoubleSided = b.DoubleSided;
                                     part.Disposition = (String.IsNullOrEmpty(b.TextureOrigin) ? "Verified native " : "Source-bound native ") +
                                         b.Address.S + " S / " + b.Address.T + " T" + (nativeSampling ? "; native texture addressing" : ""); textured++;
                                     details.Append("Model ").Append(part.ModelIndex).Append(" material ").Append(part.MaterialIndex).Append(" ").Append(part.MaterialName).Append(": ").AppendLine(part.Disposition)
@@ -2938,6 +2938,7 @@ public sealed class DqixModelResources
                             part.BaseTexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) < 0 && File.Exists(part.BaseTexturePath))
                             part.TexturePath = part.BaseTexturePath;
                         if (part.BaseTextureSHA256 == null && part.TextureSHA256 != null) part.BaseTextureSHA256 = part.TextureSHA256;
+                        if (part.BaseNativeAlpha < 0) part.BaseNativeAlpha = part.NativeAlpha;
                     }
                     foreach (var pc in mesh.PatternClips)
                         foreach (var pt in pc.Tracks)
