@@ -2047,13 +2047,9 @@ public sealed class DqixTextureViewer : Form
     private readonly DataGridView nativeGrid = new ResultGrid(), assembledGrid = new ResultGrid();
     private DataGridView grid { get { return activeSection == 1 ? assembledGrid : nativeGrid; } }
     private readonly DqixTileGallery tileGallery = new DqixTileGallery { Name = "ResultTiles", Visible = false };
-    private readonly CheckBox gridLayoutToggle = new CheckBox { Name = "GridLayout", AutoSize = true,
-        Text = "&Grid layout", Margin = new Padding(12, 6, 4, 4),
-        AccessibleName = "Grid layout", AccessibleDescription = "Show the current section as a grid of thumbnails instead of one row per entry." };
+    // Grid layout and dark theme are chosen from the View menu only; their on/off state is the
+    // gridLayout field and theme.IsDark, and the menu check marks are read from those fields.
     private bool gridLayout;
-    private readonly CheckBox darkModeToggle = new CheckBox { Name = "DarkMode", AutoSize = true,
-        Text = "&Dark mode", Margin = new Padding(12, 6, 4, 4),
-        AccessibleName = "Dark mode", AccessibleDescription = "Display-only dark theme for this viewer window; remembered for the next launch. Native PNGs, picks and exports are unchanged." };
     private DqixViewerTheme theme = DqixViewerTheme.Light;
     private DqixViewerPreferences preferences;
     private bool autoSelect3DMap;
@@ -2242,18 +2238,24 @@ public sealed class DqixTextureViewer : Form
     private Control categoryGroup, subcategoryGroup, sourceGroup;
     private readonly Label sectionHeading = new Label();
     private readonly Button backToAllFiles = new Button { Text = "Back to All Files", AutoSize = true, Name = "BackToAllFiles", AccessibleName = "Back to All Files", Visible = false, Margin = new Padding(12, 3, 4, 3) };
-    private readonly Button detailsToggle = new Button(), relatedSprite = new Button(), relatedModels = new Button();
+    private DqixModelButton detailsToggle, shellMode;
+    private readonly Button relatedSprite = new Button(), relatedModels = new Button();
     private SplitContainer browserSplit;
     private TabControl inspectorTabs;
     // Application shell: one menu, one toolbar, one status and task area. The toolbar's inspector and
     // focus buttons are the two ways a preview gets more room; everything else stays out of the way.
     private MenuStrip mainMenu;
-    private ToolStrip mainToolbar;
+    // The one toolbar row is a wrapping flow of painted buttons in the same style as the model viewer
+    // controls, so Inspector, Focus preview, Export, Refresh, Search, Mode and Details share one line
+    // and wrap to a second line in a narrow window without clipping.
+    private FlowLayoutPanel mainToolbar;
+    private readonly List<DqixModelButton> toolbarButtons = new List<DqixModelButton>();
+    private readonly List<Panel> toolbarSeparators = new List<Panel>();
+    private ContextMenuStrip exportMenu;
     private StatusStrip statusStrip;
     private ToolStripStatusLabel statusMirror, taskMirror;
     private ToolStripProgressBar progressMirror;
-    private ToolStripButton inspectorButton, previewButton;
-    private ToolStripDropDownButton exportMenuButton;
+    private DqixModelButton inspectorButton, previewButton, exportButton;
     private ToolStripMenuItem gridMenuItem, themeMenuItem, detailsMenuItem, inspectorMenuItem, navMenuItem, previewMenuItem, exportGltfMenuItem, exportObjMenuItem, exportGlbMenuItem, exportSelectedMenuItem, exportPreviewMenuItem;
     // The six top menus carry the viewer settings that used to sit in the preview panes. Each viewer
     // has its own checkable items so a choice applies to that viewer only.
@@ -2279,7 +2281,6 @@ public sealed class DqixTextureViewer : Form
     private BackgroundWorker monsterPilotWorker;
     private CancellationTokenSource monsterPilotCancellation;
     private DqixMonsterNamingPilot.Result monsterPilotResult;
-    private Button shellMode;
     private int shellRememberedTab = -1;
     private bool navigating, restoring;
     private bool audioInventoryLoaded, playerPreviewEvidenceLoaded;
@@ -2484,7 +2485,7 @@ public sealed class DqixTextureViewer : Form
             relatedSprite.Visible = index == 0;
              relatedModels.Visible = index == 0;
              selectSpriteParts.Visible = index == 1;
-             detailsToggle.Text = state.Details ? "Hide details" : "Details";
+             SetDetailsToggleText(state.Details);
              // Only the controls that act on what is on screen stay on screen. The export basket and
              // the 2D background belong to the image families; Models keeps paging and glTF.
              if (sharedActions != null)
@@ -2501,7 +2502,6 @@ public sealed class DqixTextureViewer : Form
              detailsToggle.Visible = index < 6;
              if (previewBackground != null) previewBackground.Visible = index < 2;
              if (previewBackgroundLabel != null) previewBackgroundLabel.Visible = index < 2;
-             gridLayoutToggle.Visible = index < 6;
              UpdateSectionButtons();
              sectionHeading.Text = index == 5 ? "Battle UI - explicit palette contexts" : index == 6 ? "Audio - native export and bounded WAV" : index == 7 ? "Player Preview - controlled samples" : index == 8 ? "All Files - searchable catalog and export" : index == 9 ? "Text - strings with encoding evidence" : index == 10 ? "Animations - native clips with decoded summaries" : index == 11 ? "Movies - MODS container, player and MP4 export" : section + " - " + (index >= 0 && index < 6 ? new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index] : "no heading recorded");
             }
@@ -5144,7 +5144,7 @@ public sealed class DqixTextureViewer : Form
             steps.Add(step);
         }
 
-        bool darkWasOn = darkModeToggle.Checked;
+        bool darkWasOn = theme.IsDark;
         SelfTestStep fullWindow = new SelfTestStep { Panel = "Window 1920x1080" };
         try
         {
@@ -5382,7 +5382,7 @@ public sealed class DqixTextureViewer : Form
 
     public string ShellProbeReport(int width, int height, string picture, bool dark)
     {
-        if (dark != darkModeToggle.Checked) SetDarkMode(dark);
+        if (dark != theme.IsDark) SetDarkMode(dark);
         // A probe may ask for a display scale, so a 150% screen is measured on a 100% desktop.
         // Every control is scaled by the same factor the display would apply; the window keeps the
         // logical size the product asks for.
@@ -5439,7 +5439,7 @@ public sealed class DqixTextureViewer : Form
         NavEntry widest = null;
         foreach (NavEntry entry in navEntries) if (widest == null || entry.Button.Width > widest.Button.Width) widest = entry;
         text.AppendLine("  Widest row " + (widest == null ? "none" : widest.Label + " at " + widest.Button.Width + " px"));
-        text.AppendLine("  Toolbar items " + mainToolbar.Items.Count + ", status area " + statusStrip.Height + " px");
+        text.AppendLine("  Toolbar items " + mainToolbar.Controls.Count + ", toolbar height " + mainToolbar.Height + ", status area " + statusStrip.Height + " px");
         text.AppendLine("  List pane " + (browserSplit.Panel1Collapsed ? "collapsed" : browserSplit.Panel1.Width + " px") + ", inspector " + (browserSplit.Panel2Collapsed ? "collapsed" : browserSplit.Panel2.Width + " px"));
         if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable("DQIX_PROBE_RESIZE")))
             text.AppendLine("  Split facts: settled " + panesSettled + ", asked " + browserSplitAsked + ", distance " +
@@ -5567,6 +5567,10 @@ public sealed class DqixTextureViewer : Form
             foreach (Control child in sharedFilters.Controls)
                 if (child.Visible && child.Right > sharedFilters.ClientSize.Width + 1)
                     problems.Add("the filter row cuts off " + (String.IsNullOrEmpty(child.Text) ? child.Name : child.Text));
+        if (mainToolbar != null)
+            foreach (Control child in mainToolbar.Controls)
+                if (child.Visible && (child.Right > mainToolbar.ClientSize.Width + 1 || child.Bottom > mainToolbar.ClientSize.Height + 1))
+                    problems.Add("the toolbar row cuts off " + (String.IsNullOrEmpty(child.Text) ? child.Name : child.Text));
         Control modelStatus = Controls.Find("ModelStatus", true).Length == 0 ? null : Controls.Find("ModelStatus", true)[0];
         if (modelStatus != null && modelStatus.Visible && modelStatus.Height <= 0) problems.Add("the model status line has no height");
         return problems.Count == 0 ? "no clipping found" : String.Join("; ", problems.ToArray());
@@ -7060,14 +7064,9 @@ public sealed class DqixTextureViewer : Form
         sharedFilters = filters;
         browseMode.DropDownStyle = ComboBoxStyle.DropDownList; browseMode.Name = "BrowseMode"; browseMode.Visible = false;
         browseMode.Items.Add("Textures"); browseMode.Items.Add("Sprites"); browseMode.SelectedIndex = 0; filters.Controls.Add(browseMode);
-        filterSearchLabel = AddLabel(filters, "Searc&h"); search.Width = 170; search.Name = "Search"; filters.Controls.Add(search);
+        // The search box, the Explore/Research mode button and the Details button sit on the one
+        // toolbar row above; this row keeps only the three catalogue filters.
         search.AccessibleName = "Search active section"; search.AccessibleDescription = "Control F; each section keeps its own search";
-        // U1: one visible, accessible control drives the shared Explore/Research shell mode.
-        shellMode = new Button { Name = "ShellMode", AutoSize = true, Margin = new Padding(12, 6, 4, 4),
-            AccessibleName = "Explore / research mode",
-            AccessibleDescription = "Switch the shared browser shell between the approachable Explore mode and the technical Research mode. Pane layout, picks, search, filters, research drafts and the loaded library do not change." };
-        shellMode.Click += delegate { Guard(delegate { ToggleShellMode(); }); };
-        filters.Controls.Add(shellMode);
         categoryGroup = AddFilter(filters, "Category", category, library.Categories);
         subcategoryGroup = AddFilter(filters, "Subcategory", subcategory, library.Subcategories);
         sourceGroup = AddFilter(filters, "Source", sourceFilter, library.Sources); sourceFilter.Width = 170;
@@ -7577,14 +7576,6 @@ public sealed class DqixTextureViewer : Form
         previewAppearance.Changed += delegate { checkerboardToggle.Checked = previewAppearance.Background == DqixPreviewBackground.Checkerboard; };
         nativeTools.Controls.Add(background);
         background.Parent.Controls.Add(checkerboardToggle);
-        darkModeToggle.Checked = theme.IsDark;
-        darkModeToggle.CheckedChanged += delegate { if (!applyingTheme) SetDarkMode(darkModeToggle.Checked); };
-        gridLayoutToggle.CheckedChanged += delegate { SetGridLayout(gridLayoutToggle.Checked); };
-        detailsToggle.Text = "Details"; detailsToggle.Name = "ShowDetails"; detailsToggle.AutoSize = true; detailsToggle.AccessibleName = "Show details";
-        detailsToggle.Click += delegate { Guard(delegate { SetDetails(detailsToggle.Text == "Details"); }); };
-        // Details stays one click away beside the section heading; the moved preview options no longer
-        // occupy a row of their own.
-        headingTools.Controls.Add(detailsToggle);
         relatedSprite.Text = "Show related sprite"; relatedSprite.Name = "RelatedSpritePreview"; relatedSprite.AutoSize = true; relatedSprite.AccessibleName = "Show related sprite";
         relatedSprite.Click += delegate { tabs.SelectedIndex = 1; };
         relatedModels.Text = "Show related models"; relatedModels.Name = "RelatedModels"; relatedModels.AutoSize = true; relatedModels.AccessibleName = "Show related models";
@@ -8254,11 +8245,13 @@ public sealed class DqixTextureViewer : Form
         menu.Items.Add(text);
 
         ToolStripMenuItem view = new ToolStripMenuItem("&View") { Name = "ViewMenu" };
-        gridMenuItem = CheckMenuItem("Grid layout", false, delegate(bool on) { SetGridLayout(on); });
-        themeMenuItem = CheckMenuItem("Dark theme", false, delegate(bool on) { SetDarkMode(on); });
-        detailsMenuItem = CheckMenuItem("Details", false, delegate(bool on) { SetDetails(on); });
-        previewMenuItem = CheckMenuItem("Focus preview", false, delegate(bool on) { SetPreviewExpanded(on); });
-        inspectorMenuItem = CheckMenuItem("Inspector panel", true, delegate(bool on) { SetInspectorVisible(on); });
+        // Grid layout and Dark theme live only in the View menu; each shows its on/off state as a
+        // check mark and the mark is read back from the live viewer whenever the menu opens.
+        gridMenuItem = CheckMenuItem("Grid layout", false, delegate(bool on) { SetGridLayout(on); }); gridMenuItem.Name = "ViewGridLayout";
+        themeMenuItem = CheckMenuItem("Dark theme", false, delegate(bool on) { SetDarkMode(on); }); themeMenuItem.Name = "ViewDarkTheme";
+        detailsMenuItem = CheckMenuItem("Details", false, delegate(bool on) { SetDetails(on); }); detailsMenuItem.Name = "ViewDetails";
+        previewMenuItem = CheckMenuItem("Focus preview", false, delegate(bool on) { SetPreviewExpanded(on); }); previewMenuItem.Name = "ViewFocusPreview";
+        inspectorMenuItem = CheckMenuItem("Inspector panel", true, delegate(bool on) { SetInspectorVisible(on); }); inspectorMenuItem.Name = "ViewInspector";
         view.DropDownItems.Add(gridMenuItem);
         view.DropDownItems.Add(themeMenuItem);
         view.DropDownItems.Add(new ToolStripSeparator());
@@ -8591,7 +8584,7 @@ public sealed class DqixTextureViewer : Form
     {
         if (gridMenuItem != null) gridMenuItem.Checked = gridLayout;
         if (themeMenuItem != null) themeMenuItem.Checked = theme.IsDark;
-        if (detailsMenuItem != null) detailsMenuItem.Checked = detailsToggle.Text != "Details";
+        if (detailsMenuItem != null) detailsMenuItem.Checked = detailsToggle != null && detailsToggle.Selected;
         if (previewMenuItem != null) previewMenuItem.Checked = previewExpanded;
         if (inspectorMenuItem != null) inspectorMenuItem.Checked = inspectorVisible;
         for (int i = 0; i < backgroundMenuItems.Length; i++)
@@ -8714,41 +8707,65 @@ public sealed class DqixTextureViewer : Form
         return item;
     }
 
-    // One toolbar: the two preview controls a user reaches for, the two display choices, and the
-    // exports that apply to what is on screen. It is not a second navigation surface.
-    private ToolStrip BuildToolbar()
+    // One toolbar row: the two view controls, the export and refresh actions, the shared search box,
+    // the Explore/Research mode button and the Details button. It wraps in a narrow window and is
+    // not a second navigation surface. Grid layout and dark theme are in the View menu only.
+    private DqixModelButton ToolbarButton(DqixModelButtonGroup group, string text, string name, DqixModelButtonKind kind, Action action)
     {
-        ToolStrip strip = new ToolStrip { Name = "MainToolbar", Dock = DockStyle.Fill, GripStyle = ToolStripGripStyle.Hidden, AccessibleName = "Main toolbar", Padding = new Padding(4, 2, 4, 2) };
-        inspectorButton = new ToolStripButton("Inspector") { Name = "ToolbarInspector", DisplayStyle = ToolStripItemDisplayStyle.Text,
-            CheckOnClick = true, ToolTipText = "Show or hide the inspector beside the asset list." };
-        inspectorButton.Click += delegate { SetInspectorVisible(!inspectorVisible); };
-        previewButton = new ToolStripButton("Focus preview") { Name = "ToolbarFocusPreview", DisplayStyle = ToolStripItemDisplayStyle.Text,
-            CheckOnClick = true, ToolTipText = "Give the preview the whole working area; click again to return." };
-        previewButton.Click += delegate { SetPreviewExpanded(!previewExpanded); };
-        strip.Items.Add(inspectorButton);
-        strip.Items.Add(previewButton);
-        strip.Items.Add(new ToolStripSeparator());
-        gridLayoutToggle.Margin = new Padding(6, 1, 6, 1);
-        darkModeToggle.Margin = new Padding(6, 1, 6, 1);
-        strip.Items.Add(new ToolStripControlHost(gridLayoutToggle) { AutoSize = true });
-        strip.Items.Add(new ToolStripControlHost(darkModeToggle) { AutoSize = true });
-        strip.Items.Add(new ToolStripSeparator());
-        exportMenuButton = new ToolStripDropDownButton("Export") { Name = "ToolbarExport", DisplayStyle = ToolStripItemDisplayStyle.Text,
-            ToolTipText = "Exports that apply to the section on screen." };
+        DqixModelButton button = new DqixModelButton { Text = text, Name = name, Kind = kind, AccessibleName = text };
+        if (group != null) group.Add(button);
+        if (action != null) button.Click += delegate { action(); };
+        toolbarButtons.Add(button);
+        return button;
+    }
+
+    private FlowLayoutPanel BuildToolbar()
+    {
+        FlowLayoutPanel strip = new FlowLayoutPanel { Name = "MainToolbar", Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = true, FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(4, 2, 4, 2), Margin = Padding.Empty, AccessibleName = "Main toolbar" };
+        DqixModelButtonGroup viewGroup = new DqixModelButtonGroup();
+        DqixModelButtonGroup actionGroup = new DqixModelButtonGroup();
+        DqixModelButtonGroup modeGroup = new DqixModelButtonGroup();
+        inspectorButton = ToolbarButton(viewGroup, "Inspector", "ToolbarInspector", DqixModelButtonKind.Secondary, delegate { SetInspectorVisible(!inspectorVisible); });
+        inspectorButton.AccessibleDescription = "Show or hide the inspector beside the asset list.";
+        previewButton = ToolbarButton(viewGroup, "Focus preview", "ToolbarFocusPreview", DqixModelButtonKind.Secondary, delegate { SetPreviewExpanded(!previewExpanded); });
+        previewButton.AccessibleDescription = "Give the preview the whole working area; click again to return.";
+        strip.Controls.Add(inspectorButton);
+        strip.Controls.Add(previewButton);
+        exportMenu = new ContextMenuStrip { Name = "ToolbarExportMenu" };
         exportSelectedMenuItem = MenuItem("Selected PNGs...", delegate { Guard(ChooseExportFolder); });
-        exportMenuButton.DropDownItems.Add(exportSelectedMenuItem);
+        exportMenu.Items.Add(exportSelectedMenuItem);
         exportPreviewMenuItem = MenuItem("Current preview...", delegate { Guard(RunExportPreview); });
-        exportMenuButton.DropDownItems.Add(exportPreviewMenuItem);
+        exportMenu.Items.Add(exportPreviewMenuItem);
         exportGltfMenuItem = MenuItem("Model as glTF...", delegate { Guard(RunGltfExport); });
-        exportMenuButton.DropDownItems.Add(exportGltfMenuItem);
+        exportMenu.Items.Add(exportGltfMenuItem);
         exportGlbMenuItem = MenuItem("Model as GLB...", delegate { Guard(RunGlbExport); });
-        exportMenuButton.DropDownItems.Add(exportGlbMenuItem);
+        exportMenu.Items.Add(exportGlbMenuItem);
         exportObjMenuItem = MenuItem("Model as OBJ...", delegate { Guard(RunObjExport); });
-        exportMenuButton.DropDownItems.Add(exportObjMenuItem);
+        exportMenu.Items.Add(exportObjMenuItem);
         exportGltfMenuItem.Enabled = false; exportGlbMenuItem.Enabled = false; exportObjMenuItem.Enabled = false;
-        strip.Items.Add(exportMenuButton);
-        strip.Items.Add(new ToolStripButton("Refresh", null, delegate { Guard(RefreshMatches); }) { Name = "ToolbarRefresh", DisplayStyle = ToolStripItemDisplayStyle.Text,
-            ToolTipText = "Run the search and filters again for the section on screen." });
+        exportButton = ToolbarButton(actionGroup, "Export", "ToolbarExport", DqixModelButtonKind.Secondary, delegate { if (exportMenu != null) exportMenu.Show(exportButton, new Point(0, exportButton.Height)); });
+        exportButton.AccessibleDescription = "Exports that apply to the section on screen.";
+        DqixModelButton refreshButton = ToolbarButton(actionGroup, "Refresh", "ToolbarRefresh", DqixModelButtonKind.Secondary, delegate { Guard(RefreshMatches); });
+        refreshButton.AccessibleDescription = "Run the search and filters again for the section on screen.";
+        strip.Controls.Add(exportButton);
+        strip.Controls.Add(refreshButton);
+        Panel separator = new Panel { Name = "ToolbarSeparator", Width = 1, Height = 20, Margin = new Padding(8, 7, 8, 2), BackColor = theme.Border };
+        toolbarSeparators.Add(separator);
+        strip.Controls.Add(separator);
+        filterSearchLabel = new Label { Text = "Searc&h", Name = "SearchLabel", AutoSize = true, Margin = new Padding(2, 8, 4, 0) };
+        strip.Controls.Add(filterSearchLabel);
+        search.Width = 170; search.Name = "Search"; search.Margin = new Padding(2, 5, 8, 2);
+        strip.Controls.Add(search);
+        shellMode = ToolbarButton(modeGroup, "Mode: Explore", "ShellMode", DqixModelButtonKind.Secondary, delegate { Guard(delegate { ToggleShellMode(); }); });
+        shellMode.Margin = new Padding(10, 2, 2, 2);
+        shellMode.AccessibleName = "Explore / research mode";
+        shellMode.AccessibleDescription = "Switch the shared browser shell between the approachable Explore mode and the technical Research mode. Pane layout, picks, search, filters, research drafts and the loaded library do not change.";
+        detailsToggle = ToolbarButton(modeGroup, "Details", "ShowDetails", DqixModelButtonKind.Secondary, delegate { Guard(delegate { SetDetails(detailsToggle.Text == "Details"); }); });
+        detailsToggle.AccessibleName = "Show details";
+        detailsToggle.AccessibleDescription = "Show or hide the technical details for the section on screen.";
+        strip.Controls.Add(shellMode);
+        strip.Controls.Add(detailsToggle);
         return strip;
     }
 
@@ -8851,9 +8868,19 @@ public sealed class DqixTextureViewer : Form
 
     // Details is a display choice, not a navigation: the technical fields stay one click away and
     // never occupy space during ordinary browsing.
+    private void SetDetailsToggleText(bool show)
+    {
+        if (detailsToggle == null) return;
+        detailsToggle.SetSelected(show);
+        string text = show ? "Hide details" : "Details";
+        if (detailsToggle.Text == text) return;
+        detailsToggle.Text = text;
+        if (detailsToggle.Parent != null) detailsToggle.Parent.PerformLayout();
+    }
+
     private void SetDetails(bool show)
     {
-        detailsToggle.Text = show ? "Hide details" : "Details";
+        SetDetailsToggleText(show);
         if (activeSection == 2 && MapBrowser != null) MapBrowser.ShowDetails(show);
         else if (activeSection == 3 && ModelBrowser != null) ModelBrowser.ShowDetails(show);
         else if (activeSection == 4 && FontBrowser != null) FontBrowser.ShowDetails(show);
@@ -8940,8 +8967,8 @@ public sealed class DqixTextureViewer : Form
         // the dark theme handle again here, after every section change.
         DqixWindowTheme.ApplyToControlTree(this, theme.IsDark);
         bool listSection = activeSection < 2;
-        if (inspectorButton != null) { inspectorButton.Enabled = listSection; inspectorButton.Checked = listSection && inspectorVisible && !previewExpanded; }
-        if (previewButton != null) { previewButton.Enabled = listSection; previewButton.Checked = listSection && previewExpanded; }
+        if (inspectorButton != null) { inspectorButton.Enabled = listSection; inspectorButton.SetSelected(listSection && inspectorVisible && !previewExpanded); }
+        if (previewButton != null) { previewButton.Enabled = listSection; previewButton.SetSelected(listSection && previewExpanded); }
         if (inspectorMenuItem != null) { inspectorMenuItem.Enabled = listSection; inspectorMenuItem.Checked = !listSection || inspectorVisible; }
         if (previewMenuItem != null) { previewMenuItem.Enabled = listSection; previewMenuItem.Checked = listSection && previewExpanded; }
         SyncMenuChecks();
@@ -8962,8 +8989,8 @@ public sealed class DqixTextureViewer : Form
                 : activeSection == 4 ? "Font preview..." : activeSection == 5 ? "Battle UI preview..."
                 : activeSection == 1 ? "Sprite preview..." : "Texture preview...";
         }
-        if (exportMenuButton != null)
-            exportMenuButton.ToolTipText = tablePreview ? "Exports that apply to " + tablePreviewLabel.Replace("...", String.Empty) + "."
+        if (exportButton != null)
+            exportButton.AccessibleDescription = tablePreview ? "Exports that apply to " + tablePreviewLabel.Replace("...", String.Empty) + "."
                 : activeSection <= 5 ? "Exports that apply to " + ActiveSection + "." : "No export applies to " + ActiveSection + ".";
         if (backToAllFiles != null)
         {
@@ -9211,9 +9238,9 @@ public sealed class DqixTextureViewer : Form
     private void SetGridLayout(bool enabled)
     {
         gridLayout = enabled;
-        if (gridLayoutToggle.Checked != enabled) gridLayoutToggle.Checked = enabled;
         ApplyResultsLayout();
         PublishShellChrome();
+        SyncMenuChecks();
     }
     private void ApplyResultsLayout()
     {
@@ -9221,7 +9248,6 @@ public sealed class DqixTextureViewer : Form
         tileGallery.Visible = tiles;
         nativeGrid.Visible = !tiles && activeSection != 1 && activeSection < 6;
         assembledGrid.Visible = !tiles && activeSection == 1;
-        gridLayoutToggle.Visible = activeSection < 6;
         if (tiles) SyncTileChecks();
         ApplyBrowserGrid();
     }
@@ -9353,7 +9379,7 @@ public sealed class DqixTextureViewer : Form
         strip.BackColor = theme.ControlSurface;
         strip.ForeColor = theme.Text;
         foreach (ToolStripItem item in strip.Items) ApplyStripItemColors(item);
-        if (theme.IsDark && (strip is MenuStrip || strip == mainToolbar))
+        if (theme.IsDark && (strip is MenuStrip || strip == exportMenu))
         {
             strip.RenderMode = ToolStripRenderMode.Professional;
             strip.Renderer = new DqixMenuRenderer(theme);
@@ -9414,14 +9440,27 @@ public sealed class DqixTextureViewer : Form
                 previewLabel.ForeColor = theme.Text;
             }
             ApplyStripColors(mainMenu);
-            ApplyStripColors(mainToolbar);
+            ApplyToolbarTheme();
             ApplyStripColors(statusStrip);
             UpdateSectionButtons();
             UpdateShellPanelControls();
-            if (darkModeToggle.Checked != theme.IsDark) darkModeToggle.Checked = theme.IsDark;
             Invalidate(true);
         }
         finally { applyingTheme = false; }
+    }
+    // The toolbar row is painted by the viewer palette, like the model viewer controls: the strip
+    // takes the control surface in both themes, and each painted button and separator is told the
+    // theme so a light or dark change repaints it at once.
+    private void ApplyToolbarTheme()
+    {
+        if (mainToolbar != null)
+        {
+            mainToolbar.BackColor = theme.ControlSurface;
+            mainToolbar.ForeColor = theme.Text;
+        }
+        foreach (DqixModelButton button in toolbarButtons) button.UseTheme(theme);
+        foreach (Panel separator in toolbarSeparators) separator.BackColor = theme.Border;
+        if (exportMenu != null) ApplyStripColors(exportMenu);
     }
     // Every row of the one navigation column reports whether it is the surface on screen, so the
     // list and the inspector can never disagree about where the user is.
@@ -9692,6 +9731,8 @@ public sealed class DqixTextureViewer : Form
         if (shellMode == null) return;
         bool research = browserShell != null && browserShell.IsResearchMode;
         shellMode.Text = research ? "Mode: Research" : "Mode: Explore";
+        if (shellMode.Parent != null) shellMode.Parent.PerformLayout();
+        shellMode.Invalidate();
         shellMode.AccessibleDescription = research
             ? "Research mode is active; the shared technical fields are disclosed. Click to return to Explore mode. Pane layout, picks, search, filters, research drafts and the loaded library do not change."
             : "Explore mode is active. Click to switch to Research mode and disclose the shared technical fields. Pane layout, picks, search, filters, research drafts and the loaded library do not change.";

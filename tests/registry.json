@@ -1155,6 +1155,22 @@
                                    }
                   },
                   {
+                      "Name":  "Test-DqixLibraryToolbar.ps1",
+                      "Area":  "shell",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Texture library toolbar row and View menu placement UI suite. Synthetic PNG fixture; font and Form.Scale changes are layout simulations, not a physical DPI run."
+                  },
+                  {
                       "Name":  "Test-DqixAllFilesPage.ps1",
                       "Area":  "shell",
                       "Classification":  "rom-free",

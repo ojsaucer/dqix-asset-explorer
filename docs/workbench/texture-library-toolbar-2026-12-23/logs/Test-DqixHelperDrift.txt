@@ -1,0 +1,8 @@
+PASS: DqixModelResources.cs has one source at src\DqixDesktop\DqixModelResources.cs (668694 bytes, 11123 lines, sha256 4582c759f84a38ac); root removed.
+PASS: DqixResearchStore.cs has one source at src\DqixDesktop\DqixResearchStore.cs (45922 bytes, 369 lines, sha256 1dd98564a42d2800); root removed.
+PASS: DqixTextureCatalog.cs has one source at src\DqixDesktop\DqixTextureCatalog.cs (20253 bytes, 428 lines, sha256 22cbc07ca1842cf8); root removed.
+PASS: DqixTextureExport.cs has one source at src\DqixDesktop\DqixTextureExport.cs (35041 bytes, 621 lines, sha256 bddfc8dcd1af4e52); root removed.
+PASS: DqixTextureViewer.cs has one source at src\DqixDesktop\DqixTextureViewer.cs (794079 bytes, 13615 lines, sha256 8ae03f361851d0a2); root removed.
+PASS: DqixViewerStartup.cs has one source at src\DqixDesktop\DqixViewerStartup.cs (41659 bytes, 746 lines, sha256 f71b1d1212fd5ae8); root removed.
+PASS: 6 helper file(s) verified as single-source; 65 check(s). Record generated 2026-12-23.
+EXIT 0

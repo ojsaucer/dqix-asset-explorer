@@ -1,0 +1,31 @@
+FAIL  Toolbar is one wrapping flow row named MainToolbar
+FAIL  Inspector, Focus preview, Export, Refresh, Search, Mode and Details share the toolbar row in that order
+FAIL  The Details button left the inspector heading for the toolbar row
+PASS  The Mode button reads Mode: Explore and the Details button reads Details
+PASS  At the default 1350x850 window the toolbar row is one line with no overlap or cutoff
+FAIL  Search, Mode and Details work from the toolbar row :: The property 'Selected' cannot be found on this object. Verify that the property exists.
+FAIL  Grid layout and Dark mode have no control on the page or on the toolbar
+FAIL  Grid layout and Dark theme are check items in the View menu, unchecked to start
+FAIL  No other top menu carries a Grid layout or Dark theme item
+FAIL  View menu Grid layout toggles the tile grid and its check mark follows :: You cannot call a method on a null-valued expression.
+FAIL  View menu Dark theme toggles the dark display and its check mark follows :: You cannot call a method on a null-valued expression.
+FAIL  View menu check marks follow Grid layout and Dark theme set outside the menu :: The property 'Checked' cannot be found on this object. Verify that the property exists.
+FAIL  All six toolbar buttons use the painted model-viewer button style
+FAIL  Buttons share one height, one width per group and fit their text :: The property 'Width' cannot be found on this object. Verify that the property exists.
+FAIL  Only the active states are filled: Inspector on, Focus preview, Mode, Details, Export and Refresh off :: The property 'Selected' cannot be found on this object. Verify that the property exists.
+FAIL  Inspector and Focus preview buttons fill while their state is on and the View menu marks agree :: You cannot call a method on a null-valued expression.
+FAIL  Opening and closing Details fills its button and updates its View menu check mark :: The property 'Checked' cannot be found on this object. Verify that the property exists.
+FAIL  Switching Mode keeps the Mode and Details buttons one size and fitting their text
+PASS  At 100% wide (1500x900) the toolbar is one line with no overlap or cutoff
+PASS  At 100% narrow (980x650) the toolbar stays whole and unclipped
+  wrap 100: rows=1 layout=True textOk=True all=False toolbar=764x29 kids: GridLayout@156,3x84,22 DarkMode@240,3x84,22
+FAIL  When the window is narrower than the row content the toolbar wraps to a second line without overlap, cutoff or clipped text
+PASS  No dead band between the toolbar row, the filter row and the thumbnail grid at 100%, wide and narrow
+  font 1.25 wrap: rows=1 toolbar=934x31 kids: GridLayout@157,4x84,22 DarkMode@241,4x84,22
+  font 1.5 wrap: rows=1 toolbar=934x33 kids: GridLayout@158,5x84,22 DarkMode@242,5x84,22
+FAIL  Font scaling to 125% and 150% keeps the toolbar whole, unclipped and inside the window, wide and narrow
+  scale 1.25 narrow: rows=1 overlap='' cutoff='' slack=6 problems='only 134 px of the texture preview is on screen (canvas 200 px tall, page 134 px)'
+FAIL  Form.Scale 125% and 150% keep the toolbar whole, unclipped and inside the window, wide and narrow
+FAIL  The search field, Mode and Details stay on the toolbar row across image sections
+5 passed, 20 failed: C:\Users\johnn\AppData\Local\Temp\dqix-library-toolbar-fb3a65e9
+EXIT 0

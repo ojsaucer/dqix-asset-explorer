@@ -1,0 +1,2 @@
+33 navigation-DPI assertions passed: C:\Users\johnn\AppData\Local\Temp\q1h-suites\dpi\run_9adfd5ada2bf4ec2b1fa8e9ab8dead09
+EXIT 0

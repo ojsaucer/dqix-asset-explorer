@@ -296,11 +296,11 @@ try{
     $viewer.Width=1300;$viewer.Height=740;[Windows.Forms.Application]::DoEvents()
 
     # Theme propagation through the real research controls.
-    $dark=Control 'DarkMode'
-    $dark.Checked=$true;[Windows.Forms.Application]::DoEvents()
+    $dark=$viewer.GetType().GetField('mainMenu',[Reflection.BindingFlags]'Instance,NonPublic').GetValue($viewer).Items['ViewMenu'].DropDownItems['ViewDarkTheme']
+    $dark.PerformClick();[Windows.Forms.Application]::DoEvents()
     Check ($panel.BackColor -eq [Drawing.Color]::FromArgb(32,34,40) -and $proposalFilter.BackColor -eq [Drawing.Color]::FromArgb(38,41,47) -and $details.BackColor -eq [Drawing.Color]::FromArgb(38,41,47)) 'dark theme recolors the research panel, fields and evidence surface'
     $viewer.SaveWindowImage((Join-Path $run 'research-dark.png'))
-    $dark.Checked=$false;[Windows.Forms.Application]::DoEvents()
+    $dark.PerformClick();[Windows.Forms.Application]::DoEvents()
     Check ($panel.BackColor -eq [System.Drawing.SystemColors]::Control -and $proposalFilter.BackColor -eq [System.Drawing.SystemColors]::Window) 'light theme restores the research controls'
 
     # Simulated font scaling, recorded honestly as a layout simulation.

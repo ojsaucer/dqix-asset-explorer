@@ -1,0 +1,8 @@
+FAIL: Category filter uses evidenced alias roles
+At C:\Users\johnn\Desktop\dqix-wt\q1h-toolbar\scripts\Test-DqixTextureViewer.ps1:27 char:21
++     if(!$Condition){throw "FAIL: $Name"}
++                     ~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : OperationStopped: (FAIL: Category ...ced alias roles:String) [], RuntimeException
+    + FullyQualifiedErrorId : FAIL: Category filter uses evidenced alias roles
+ 
+EXIT 1

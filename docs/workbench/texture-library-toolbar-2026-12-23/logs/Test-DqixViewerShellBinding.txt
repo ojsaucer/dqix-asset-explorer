@@ -1,0 +1,68 @@
+compile ok
+PASS: mode control exposes its accessible name
+PASS: mode control is visible and enabled on the real form
+PASS: default shared shell mode is Explore
+PASS: mode control text reflects the current Explore mode
+PASS: default preview tab is active with previews not paused
+PASS: Explore mode keeps shared technical fields disclosed off
+PASS: research panel holds the same model instance as the main form
+PASS: main search text reaches the shared model Query immediately
+PASS: a matching search leaves the shared shell Ready
+PASS: Select all matches picks every matching synthetic image
+PASS: clicking the mode control enters Research on the shared model
+PASS: entering Research selects the real Research inspector tab
+PASS: mode control text reflects Research
+PASS: Research mode discloses the shared technical fields
+PASS: leaving the preview tabs pauses inactive previews
+PASS: entering Research preserves picks
+PASS: entering Research preserves search and the shared Query
+PASS: entering Research does not clear the rendered page
+PASS: clicking the mode control returns to Explore
+PASS: Explore mode restores the remembered Preview tab
+PASS: Explore mode hides shared technical fields and updates the control
+PASS: returning to the preview tab resumes previews
+PASS: returning to Explore preserves picks and search
+PASS: selecting the Details tab pauses inactive previews
+PASS: Explore restores the remembered Details tab, not Preview
+PASS: selecting the Preview tab resumes previews
+PASS: selecting the Research tab directly keeps the shared mode honest
+PASS: mode control restores the last browse tab after a direct Research visit
+PASS: the research panel proposal filter writes the same shared Query field
+PASS: the panel-side write never feeds back into the main search box
+PASS: clearing the panel-side filter clears the shared Query directly
+PASS: Inspect sets the shared SelectedIdentity
+PASS: the final rapid Inspect owns SelectedIdentity
+PASS: LoadedPreviewIdentity follows the accepted preview load
+PASS: PreviewContext names the context actually being previewed
+PASS: the right pane identity entry reaches Ready only through the accepted load
+PASS: the discarded first preview load never overwrites the final accepted identity
+PASS: the right pane identity entry matches the inspected asset
+PASS: right pane Technical exposes the size the viewer displays
+PASS: right pane Technical exposes the category the viewer displays
+PASS: right pane Technical exposes the occurrence count the viewer displays
+PASS: right pane Technical exposes a source field
+PASS: no relationship/evidence/code-reference data is invented
+PASS: a zero-match search sets the shared Empty state
+PASS: the empty page publishes no center-pane results
+PASS: a matching search returns the shared Ready state
+PASS: center results mirror the single rendered row
+PASS: center-pane results are exactly the rendered page rows, never the whole library
+PASS: the center pane reports the current zero-based page
+PASS: left pane contexts contain the synthetic category list
+PASS: left pane asset types list the real browse sections
+PASS: the selected asset type follows the active section
+PASS: the selected context is empty while all categories are shown
+PASS: no queue surface exists, so the left pane queue list stays empty
+PASS: no saved groups exist, so the left pane collection list is empty
+PASS: the shared Filter tracks the active category filter
+PASS: clearing every filter empties the shared Filter
+PASS: the View menu Grid layout item drives the tile gallery and carries the check mark; no page toggle remains
+PASS: leaving the tile gallery clears the shared GridLayout and its check mark
+PASS: no sort surface exists, so the shared Sort stays null
+PASS: mode switching never reloads or replaces the attached library
+PASS: the shared shell reports Ready after the final refresh
+PASS: draft check enters Research through the real control
+PASS: entering Research keeps the unsaved research draft text
+PASS: returning to Explore keeps the unsaved research draft text
+PASS: 65 main-form shell binding checks. Synthetic evidence: C:\Users\johnn\AppData\Local\Temp\opencode\vsb-4506872cc3b3
+EXIT 0

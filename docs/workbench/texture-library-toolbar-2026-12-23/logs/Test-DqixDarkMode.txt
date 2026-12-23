@@ -1,0 +1,2 @@
+35 dark-mode assertions passed: C:\Users\johnn\AppData\Local\Temp\q1h-suites\dark\run_e63fcfa63d7a4ffaa2003522de14ff53
+EXIT 0
