@@ -467,6 +467,14 @@ public sealed class DqixModelFrame
     public Bitmap ToBitmap()
     {
         var bitmap = new Bitmap(Width, Height, PixelFormat.Format32bppArgb);
+        CopyTo(bitmap);
+        return bitmap;
+    }
+    // Copies this frame into an existing BGRA bitmap so playback can reuse its display buffer.
+    public void CopyTo(Bitmap bitmap)
+    {
+        if (bitmap == null) throw new ArgumentNullException("bitmap");
+        if (bitmap.Width != Width || bitmap.Height != Height) throw new ArgumentException("Bitmap size must match the frame size.", "bitmap");
         var area = new DrawingRectangle(0, 0, Width, Height);
         var data = bitmap.LockBits(area, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
         try
@@ -474,7 +482,6 @@ public sealed class DqixModelFrame
             for (int y = 0; y < Height; y++) Marshal.Copy(Pixels, y * Width * 4, IntPtr.Add(data.Scan0, y * data.Stride), Width * 4);
         }
         finally { bitmap.UnlockBits(data); }
-        return bitmap;
     }
 }
 

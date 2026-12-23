@@ -4526,6 +4526,14 @@ public sealed class DqixTextureViewer : Form
     private void RefreshModelClips()
     {
         if (ModelClipPanel == null || ModelBrowser == null) return;
+        TabPage tab = ModelClipPanel.Parent as TabPage;
+        // Optional panel: hidden until the Models-tab checkbox asks for it. A hidden panel is
+        // not loaded or described on selection, so selection does not decode clips or relayout.
+        if (!ModelBrowser.ShowAnimationsPanel)
+        {
+            if (ModelClipPanel.Visible) { ModelClipPanel.Visible = false; if (tab != null) tab.PerformLayout(); }
+            return;
+        }
         DqixModelContext context = ModelBrowser.CurrentContext;
         ModelClipPanel.ModelPath = context == null || String.IsNullOrEmpty(context.NativePath) ? null : context.NativePath;
         List<DqixAnimationMember> clips = new List<DqixAnimationMember>();
@@ -4537,13 +4545,12 @@ public sealed class DqixTextureViewer : Form
             clips.AddRange(context.PatternAnimations);
         }
         ModelClipPanel.Load(clips);
-        // Optional panel: hidden until the Models-tab checkbox asks for it.
-        ModelClipPanel.Visible = ModelBrowser.ShowAnimationsPanel;
-        TabPage tab = ModelClipPanel.Parent as TabPage;
+        bool becameVisible = !ModelClipPanel.Visible;
+        if (becameVisible) ModelClipPanel.Visible = true;
         if (tab != null)
         {
             CapClipPanel(tab);
-            if (ModelClipPanel.Visible) tab.PerformLayout();
+            if (becameVisible) tab.PerformLayout();
         }
     }
     // BackgroundWorker clears IsBusy before delivering its UI completion event.
@@ -7478,7 +7485,8 @@ public sealed class DqixTextureViewer : Form
         shellFrame.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         shellFrame.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         shellFrame.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        shellFrame.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        // Fixed status height: showing or hiding the task/progress mirrors must not resize the frame.
+        shellFrame.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
         shellFrame.Controls.Add(mainMenu, 0, 0);
         shellFrame.Controls.Add(mainToolbar, 0, 1);
         shellFrame.Controls.Add(shell, 0, 2);
@@ -8329,7 +8337,7 @@ public sealed class DqixTextureViewer : Form
     // adds the one thing that was missing on screen: which background task is running right now.
     private StatusStrip BuildStatusStrip()
     {
-        StatusStrip strip = new StatusStrip { Name = "StatusArea", Dock = DockStyle.Fill, SizingGrip = false, AccessibleName = "Status and tasks" };
+        StatusStrip strip = new StatusStrip { Name = "StatusArea", Dock = DockStyle.Fill, SizingGrip = false, AutoSize = false, Height = 22, AccessibleName = "Status and tasks" };
         statusMirror = new ToolStripStatusLabel { Name = "StatusText", Spring = true, TextAlign = ContentAlignment.MiddleLeft, Text = "Ready." };
         taskMirror = new ToolStripStatusLabel { Name = "TaskState", BorderSides = ToolStripStatusLabelBorderSides.Left, Visible = false, Text = "" };
         progressMirror = new ToolStripProgressBar { Name = "TaskProgress", Visible = false, Style = ProgressBarStyle.Marquee, MarqueeAnimationSpeed = 40, Width = 90 };
