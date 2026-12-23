@@ -1,0 +1,121 @@
+PASS: Synthetic model presents through the software renderer
+PASS: Viewport image matches the selected surface size
+PASS: Full viewport contains the whole model without edge clipping
+PASS: Narrow splitter re-fits instead of cropping the model
+PASS: Narrow viewport has no stale-size bitmap
+PASS: Wider viewport restores the fit distance (relative zoom preserved)
+PASS: Wider viewport contains the whole model without edge clipping
+PASS: Wider viewport has no stale-size bitmap
+PASS: Short viewport contains the whole model and renders at its actual size
+PASS: Tall splitter re-fits horizontally and contains the whole model
+PASS: Resize preserves yaw, pitch, selection and pose state
+PASS: DS mode renders at the actual surface size
+PASS: DS mode keeps the fixed-screen fit distance
+PASS: DS mode keeps the model inside its centred 256x192 screen
+PASS: Small DS viewport has no stale-size crop
+PASS: DS-screen mode downscales below native size instead of clipping a 256x192 frame
+PASS: Downscaled DS frame preserves its top and bottom edges inside the panel
+PASS: Downscaled DS frame preserves its left and right edges inside the panel
+PASS: Replaced viewport bitmap is disposed, not leaked
+PASS: Repeated resize keeps the image at the final viewport size
+PASS: Repeated resize does not leak GDI objects
+PASS: Repeated resize preserves the selected model
+PASS: Model control report lists every required control
+PASS: Model inspection reports mesh, material and bounds
+PASS: Model state label exists and is hidden after a successful present
+PASS: Selecting a part highlights it and reports its material
+PASS: Texture toggle changes the rendered frame and restores it
+PASS: Bounds toggle draws the twelve bounding-box edges
+PASS: Light angle changes the light direction and the lit frame
+PASS: Hierarchy defaults to No selection and keeps Wireframe off
+PASS: Tree groups model, parts and nodes in stable order
+PASS: Selecting a part row highlights that part in the view
+PASS: Choosing No selection returns the frame without a part outline
+PASS: Selecting a part programmatically selects its tree row
+PASS: Viewport ray pick hits a visible synthetic part
+PASS: Clicking the view selects the matching tree row and highlight
+PASS: Empty viewport pick reports no hit
+PASS: Collapsing a parent group hides its children
+PASS: Rebuilding the tree keeps the collapsed group state and stable order
+PASS: Expanding a group persists across reopen too
+PASS: Wireframe lines appear only when the Wireframe option is on
+PASS: Textures-off keeps the opaque pink fallback for textured parts
+PASS: Missing verified texture stays opaque pink even with NativeAlpha below 31
+PASS: Flat-colour part renders its native colour with no pink fallback
+PASS: Single-sided part culls back faces and double-sided part renders both faces
+PASS: Single-sided back-facing model renders two-sided when culling would leave zero pixels
+PASS: Main preview raster options cull single-sided faces, honor double-sided parts and enable both blank fallbacks
+PASS: Thumbnail raster options use the same culling rule and enable both blank fallbacks
+PASS: 44x44 thumbnail renders a culling-only blank model two-sided only through the blank fallback
+PASS: Two-sided fallback never fires for a model that already has visible pixels
+PASS: Material capture renders a culled single-sided model two-sided and keeps double-sided faces
+PASS: NativeAlpha 31 keeps an opaque flat part fully opaque
+PASS: NativeAlpha 16 blends only with proven alpha evidence
+PASS: NativeAlpha 16 without alpha evidence stays opaque
+PASS: NativeAlpha 0 stays opaque with and without alpha evidence
+PASS: NativeAlpha outside 0..31 is skipped and the part stays opaque
+PASS: Bound texture alpha below 255 is detected as real alpha evidence
+PASS: Textured NativeAlpha 16 blends over the background when the texture has alpha texels below 255
+PASS: Textured NativeAlpha 0 keeps the part visible and opaque instead of blank
+PASS: A model that would render fully transparent falls back to opaque instead of blank
+PASS: Texture load keeps straight RGB under alpha 0 for the ignore-alpha fallback
+PASS: Alpha-only blank model retries with alpha ignored and draws its stored opaque RGB
+PASS: Ignore-alpha fallback never fires when real alpha leaves visible pixels
+PASS: 44x44 thumbnail uses the same alpha-only blank fallback and keeps real alpha
+PASS: Alpha surfaces blend back-to-front regardless of part order
+PASS: Filter by control lists every model group with All first
+PASS: Animations panel is hidden by default via an unchecked checkbox
+PASS: Animations checkbox shows the panel and raises its change event
+PASS: Animations checkbox hides the panel again
+PASS: Advanced animation controls expand when requested
+PASS: Collapsed advanced animation controls do not reserve blank space
+PASS: Catalog group for data/event_lv5/chr/boss.chr is Event
+PASS: Catalog group for data/bin/btarc.nsarc > sub/model.chr is Event
+PASS: Catalog group for data/enemy/e001.gp2 > body.nsbmd is Monsters
+PASS: Catalog group for data/tmap/map01/map.nsbmd is Maps / environments
+PASS: Catalog group for data/effect/ef01.nsbmd is Effects
+PASS: Catalog group for opened/loose.bin is Unclassified
+Layout measurement 900x567: controls client 636x426, layout 636x386, filters 95, tools 98, scrollvisible False
+PASS: Preview controls fit without a vertical scrollbar at 900x567
+PASS: Every 3D preview button is inside the visible controls panel and readable
+Layout measurement 1350x850@150%: controls client 930x724, layout 930x890, strip 930x454, advanced panel 930x346, advanced tools 922x220, sample Source rate 30/s; inspection 15/s, details {Width=898, Height=115}, vscroll True
+PASS: Advanced panel spans the animation strip at 1350x850@150%
+PASS: Advanced panel opens fully inside the controls viewport at 1350x850@150%
+PASS: Every Advanced field and the details text stay visible, unclipped and readable at 1350x850@150%
+Caption measurement 1350x850@150%: tile 112x132 font 13.5pt line 38, areaH 82, caption top 89..127, text y 99..121 x 15..92 pixels 215
+Caption measurement smaller: tile 84x104 font 9pt line 26, areaH 66, caption top 73..99, text y 82..94 x 11..58 pixels 77
+PASS: Thumbnail caption descenders stay inside the tile at 1350x850@150%
+PASS: Thumbnail caption fits the whole or ellipsized path at smaller tile sizes and default font
+Thumbnail framing measurement 102x102: old box 76 px wide, new box x 5..96 y 35..66 margins L5 R5 T35 B35; list 44x44 margins L2 R2 T15 B15; wide 102x82 margins L5 R5 T24 B24
+PASS: Thumbnail framing fills the 102x102 tile from the projected outline with about 5% margin
+PASS: Thumbnail framing keeps the 5% margin on the 44x44 list image and 102x82 tile area
+PASS: List thumbnail raster options supersample the 44x44 image and leave grid tiles at 1x
+PASS: Tiny geometry keeps its real camera radius and renders in full and list views
+PASS: Outlier vertices are ignored by camera bounds and the regular mesh renders
+PASS: No-clip model states plainly that there are no animation clips
+PASS: Animation strip stays enabled instead of looking broken when there are no clips
+PASS: Animation clip is listed and the control strip is ready to use
+PASS: Selecting a skeleton node row marks that node and reports its parent
+PASS: Clearing node selection removes the node marker
+PASS: Clip selection enables transport, scrub and bind-pose controls
+PASS: Play starts playback and shows Pause
+PASS: Pause stops playback and restores the Play label
+PASS: Moving the scrub bar seeks to that source frame and pauses
+PASS: Stop returns to the first frame while keeping the clip selected
+PASS: Reset to bind pose clears the clip and returns to frame zero
+PASS: Single-frame clip is listed and selectable
+PASS: Single-frame clip Play is accepted and holds frame zero
+PASS: Single-frame clip pauses cleanly
+PASS: Unavailable staged clips are reported without guessing a clip row
+PASS: Model with no emitted clips says staged clips are unavailable
+PASS: Empty model shows drawable-geometry status rather than a silent blank frame
+PASS: Successful present hides the status overlay again
+PASS: Owner-like scene thumbnail cache path is at the legacy boundary
+PASS: Old temporary thumbnail name exceeded MAX_PATH (reproduced budget)
+PASS: Short-temp thumbnail cache write succeeds below MAX_PATH
+PASS: Thumbnail cache write leaves no temporary file
+PASS: Thumbnail cache hash matches the written PNG
+PASS: Over-budget thumbnail cache path reports the MAX_PATH cause
+PASS: Thumbnail failure text names stage, path length and root GDI+ exception
+Checks: 114
+EXIT 0

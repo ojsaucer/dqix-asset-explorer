@@ -1,0 +1,25 @@
+ev145000000.nsbmd          full@0.5 bbox=145.19x29.54 tris=8 areaSum=0.02 areaMax=0.00 tris>0.1px=0 | full@0 bbox=160.96x20.98 tris=8 areaSum=0.02 areaMax=0.00 tris>0.1px=0
+decoded.nsbmd              full@0.5 bbox=0.24x165.77 tris=2 areaSum=31.85 areaMax=19.46 tris>0.1px=2 | full@0 bbox=42.61x161.65 tris=2 areaSum=5,713.04 areaMax=3,428.60 tris>0.1px=2
+decoded.nsbmd              full@0.5 bbox=40.77x138.56 tris=2 areaSum=4,390.95 areaMax=2,812.49 tris>0.1px=2 | full@0 bbox=25.79x139.90 tris=2 areaSum=2,787.91 areaMax=1,796.05 tris>0.1px=2
+b010011.nsbmd              full@0.5 bbox=110.06x70.08 tris=154 areaSum=7,110.68 areaMax=269.53 tris>0.1px=154 | full@0 bbox=108.77x67.88 tris=154 areaSum=6,876.31 areaMax=286.16 tris>0.1px=154
+decoded.nsbmd              full@0.5 bbox=120.29x15.71 tris=32 areaSum=15.72 areaMax=0.71 tris>0.1px=26 | full@0 bbox=127.07x17.92 tris=32 areaSum=14.77 areaMax=0.85 tris>0.1px=26
+ev155200900.nsbmd          full@0.5 bbox=124.44x12.46 tris=336 areaSum=1,654.27 areaMax=14.39 tris>0.1px=336 | full@0 bbox=117.60x16.97 tris=336 areaSum=1,599.28 areaMax=13.63 tris>0.1px=336
+ev175100100.nsbmd          full@0.5 bbox=103.50x97.38 tris=623 areaSum=9,488.73 areaMax=116.59 tris>0.1px=623 | full@0 bbox=120.79x87.48 tris=623 areaSum=10,814.40 areaMax=86.38 tris>0.1px=623
+z052120.nsbmd              full@0.5 bbox=100.72x66.95 tris=48 areaSum=4,914.84 areaMax=284.95 tris>0.1px=48 | full@0 bbox=68.82x68.55 tris=48 areaSum=4,406.90 areaMax=296.07 tris>0.1px=48
+decoded.nsbmd              full@0.5 bbox=151.55x48.13 tris=9 areaSum=22.23 areaMax=6.14 tris>0.1px=9 | full@0 bbox=152.60x37.51 tris=9 areaSum=29.32 areaMax=3.87 tris>0.1px=9
+eb1500.nsbmd               full@0.5 bbox=59.46x48.52 tris=48 areaSum=2,708.49 areaMax=126.39 tris>0.1px=48 | full@0 bbox=70.17x46.54 tris=48 areaSum=2,791.30 areaMax=210.61 tris>0.1px=48
+decoded.nsbmd              full@0.5 bbox=43.56x49.31 tris=4 areaSum=138.61 areaMax=71.76 tris>0.1px=4 | full@0 bbox=46.80x49.17 tris=4 areaSum=680.72 areaMax=346.51 tris>0.1px=4
+ev180000610.nsbmd          full@0.5 bbox=66.15x116.00 tris=94 areaSum=3,458.90 areaMax=144.82 tris>0.1px=94 | full@0 bbox=83.93x108.92 tris=94 areaSum=8,355.84 areaMax=337.90 tris>0.1px=94
+ev999990300.nsbmd          full@0.5 bbox=105.43x127.47 tris=8 areaSum=11,628.35 areaMax=1,957.65 tris>0.1px=8 | full@0 bbox=118.38x112.90 tris=8 areaSum=12,891.05 areaMax=1,732.03 tris>0.1px=8
+ev999990300.nsbmd          full@0.5 bbox=105.43x127.47 tris=8 areaSum=11,628.35 areaMax=1,957.65 tris>0.1px=8 | full@0 bbox=118.38x112.90 tris=8 areaSum=12,891.05 areaMax=1,732.03 tris>0.1px=8
+s097.nsbmd                 full@0.5 bbox=105.43x127.47 tris=8 areaSum=11,628.35 areaMax=1,957.65 tris>0.1px=8 | full@0 bbox=118.38x112.90 tris=8 areaSum=12,891.05 areaMax=1,732.03 tris>0.1px=8
+ev010000020.nsbmd          full@0.5 bbox=128.55x110.73 tris=16 areaSum=20.31 areaMax=5.61 tris>0.1px=10 | full@0 bbox=106.62x104.80 tris=16 areaSum=24.57 areaMax=4.80 tris>0.1px=10
+ev013700000.nsbmd          full@0.5 bbox=105.43x127.47 tris=2 areaSum=11,628.35 areaMax=6,705.92 tris>0.1px=2 | full@0 bbox=118.38x112.90 tris=2 areaSum=12,891.05 areaMax=6,682.47 tris>0.1px=2
+ev999990300.nsbmd          full@0.5 bbox=105.43x127.47 tris=8 areaSum=11,628.35 areaMax=1,957.65 tris>0.1px=8 | full@0 bbox=118.38x112.90 tris=8 areaSum=12,891.05 areaMax=1,732.03 tris>0.1px=8
+z017b.nsbmd                full@0.5 bbox=165.32x88.87 tris=151 areaSum=10,288.32 areaMax=265.82 tris>0.1px=149 | full@0 bbox=71.95x87.62 tris=151 areaSum=10,293.17 areaMax=333.01 tris>0.1px=149
+em1140.nsbmd               full@0.5 bbox=108.07x83.08 tris=140 areaSum=11,385.70 areaMax=987.31 tris>0.1px=140 | full@0 bbox=105.80x80.06 tris=140 areaSum=13,200.75 areaMax=1,255.50 tris>0.1px=140
+z061120.nsbmd              full@0.5 bbox=104.23x99.71 tris=186 areaSum=11,654.49 areaMax=360.78 tris>0.1px=186 | full@0 bbox=113.25x94.61 tris=186 areaSum=18,294.45 areaMax=380.49 tris>0.1px=186
+np028a.nsbmd               full@0.5 bbox=101.62x98.06 tris=179 areaSum=4,612.75 areaMax=115.67 tris>0.1px=178 | full@0 bbox=78.21x96.54 tris=179 areaSum=4,414.89 areaMax=111.93 tris>0.1px=179
+s108.nsbmd                 full@0.5 bbox=71.57x99.09 tris=197 areaSum=8,301.34 areaMax=155.68 tris>0.1px=197 | full@0 bbox=46.29x97.51 tris=197 areaSum=7,230.49 areaMax=128.86 tris>0.1px=195
+EXIT 0
+DONE

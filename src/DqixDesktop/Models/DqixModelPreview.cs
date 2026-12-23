@@ -575,6 +575,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
     readonly DqixModelRasterOptions raster = new DqixModelRasterOptions { TwoSided = false, HonorDoubleSided = true, FallbackTwoSidedWhenBlank = true, FallbackIgnoreAlphaWhenBlank = true };
 
     readonly Dictionary<string, DqixModelTexture> textureByPath = new Dictionary<string, DqixModelTexture>(StringComparer.OrdinalIgnoreCase);
+    // Blank-model fallbacks (Jay 2026-12-23), set once per loaded model by ApplyBlankRestFallbacks.
+    // A model that shows pixels at rest keeps its rest view and the canonical camera.
+    const double TurnedFallbackYaw = 0.0;
+    double restFallbackClipTime = double.NaN;   // >= 0 while the rest view shows the first clip pose
+    double turnedFallbackYaw = double.NaN;      // the yaw the camera had to turn to; Reset returns here
 
     bool legacyWpf, dsScreen = DefaultDsScreen;
 
@@ -1971,7 +1976,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     void ResetAnimationForSelection()
     {
         StopAnimationTimer();
-        clipIndex = -1; clipTime = 0; lastQuantizedFrame = -1; lastMaterialFrame = -1; restPositions = null;
+        clipIndex = -1; clipTime = 0; lastQuantizedFrame = -1; lastMaterialFrame = -1; restPositions = null; restFallbackClipTime = double.NaN; turnedFallbackYaw = double.NaN;
         if (disposed || IsDisposed) return;
         changingClip = true;
         try
@@ -2909,7 +2914,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     }
 
     // Bump when the visual thumbnail recipe or raster fallbacks change so cached blanks rebuild.
-    public const string ThumbnailRasterVersion = "dqix-model-raster-5";
+    public const string ThumbnailRasterVersion = "dqix-model-raster-6";
 
     // Thumbnail raster options use the same face and alpha rules as the main preview: single-sided
     // parts cull back faces, double-sided parts render both faces, and real alpha stays in use.
@@ -2928,7 +2933,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         return new DqixModelRasterOptions
         {
             Sampling = DqixModelSampling.Nearest, TwoSided = false, HonorDoubleSided = true,
-            FallbackTwoSidedWhenBlank = true, FallbackIgnoreAlphaWhenBlank = true,
+            FallbackTwoSidedWhenBlank = true, FallbackIgnoreAlphaWhenBlank = true, FallbackTurnedYawWhenBlank = true, TurnedYaw = DqixModelThumbnailRecipe.TurnedYaw,
             Supersample = maxWidth <= 64 && maxHeight <= 64 ? 6 : 1,
             BackgroundR = DqixModelThumbnailRecipe.NeutralR,
             BackgroundG = DqixModelThumbnailRecipe.NeutralG,
@@ -3114,6 +3119,29 @@ public sealed class DqixModelBrowser : Forms.UserControl
                     delegate(DqixModelPart part) { DqixModelTexture found; return textures.TryGetValue(part.MaterialIndex, out found) ? found : null; },
 
                     rasterOptions, token);
+                // Blank-model fallbacks (Jay 2026-12-23). They run only when the canonical render
+                // shows no visible pixels; every other model keeps its canonical thumbnail.
+                // Fallback 2 (turned camera for an edge-on shape) is inside Render and runs after
+                // the ignore-alpha retry. Fallback 1: a collapsed rest shape (model 1237) shows the
+                // first clip's mid pose, framed on the posed outline. The thumbnail load omits
+                // clips by design, so the full load runs only for a blank model that has clips.
+                if (!frame.HasVisibleGeometry && context.Animations != null && context.Animations.Count > 0)
+                {
+                    DqixModelResult posed = null;
+                    try { posed = resources.Load(context, false, token, null); }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception) { posed = null; }
+                    if (posed != null && posed.Mesh != null && posed.Mesh.Clips != null && posed.Mesh.Clips.Count > 0 && DqixModelSkin.Supported(posed.Mesh))
+                    {
+                        double seconds = DqixModelSkin.FirstClipFallbackTime(posed.Mesh);
+                        token.ThrowIfCancellationRequested();
+                        DqixModelSkin.Pose(posed.Mesh, 0, seconds, true);
+                        camera = DqixModelThumbnailFraming.Frame(posed.Mesh, DqixModelThumbnailRecipe.CanonicalYaw, DqixModelThumbnailRecipe.CanonicalPitch, maxWidth, maxHeight);
+                        DqixModelRasterizer.Render(frame, camera, posed.Mesh.Parts,
+                            delegate(DqixModelPart part) { DqixModelTexture found; return textures.TryGetValue(part.MaterialIndex, out found) ? found : null; },
+                            rasterOptions, token);
+                    }
+                }
 
                 token.ThrowIfCancellationRequested();
 
@@ -4010,7 +4038,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
-    public void ResetCamera() { yaw = 0.5; pitch = 0.15; Fit(); }
+    public void ResetCamera() { yaw = Double.IsNaN(turnedFallbackYaw) ? 0.5 : turnedFallbackYaw; pitch = 0.15; Fit(); }
 
     public string CapturePreview(string fileName)
 
@@ -4702,7 +4730,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         }
         clipTime = 0; lastQuantizedFrame = 0;
         if (Poseable(mesh)) { ApplyPose(clipIndex, 0); lastQuantizedFrame = CurrentFrame(mesh); }
-        else { RestoreRestPose(mesh); RenderPose(); }
+        else { RestoreDisplayedRestPose(mesh); RenderPose(); }
         SyncFrameStepper(0, DqixModelSkin.Frames(mesh.Clips[clipIndex]));
         UpdateAnimationControls();
         SetStatus(statusBase);
@@ -5085,7 +5113,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         if (mesh == null) return;
 
-        if (index < 0) RestoreRestPose(mesh); else
+        if (index < 0) RestoreDisplayedRestPose(mesh); else
 
         {
 
@@ -5213,6 +5241,57 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         }
 
+    }
+
+    // Blank-model fallbacks (Jay 2026-12-23). They run once after a model loads, while it is still
+    // at rest, and only when the rest render shows no visible pixels. Fallback 1: a collapsed rest
+    // shape (model 1237) shows the first clip pose instead, framed on the posed outline; with no
+    // clip the rest result stays. Fallback 2: an edge-on shape (model 4790) turns the camera to
+    // the fallback yaw when that view shows pixels. A model that already shows pixels is untouched.
+    void ApplyBlankRestFallbacks(DqixModelMesh mesh)
+    {
+        if (legacyWpf || mesh == null || CurrentResult == null || renderFrame == null || renderFrame.HasVisibleGeometry) return;
+        if (Poseable(mesh) && mesh.Clips.Count > 0)
+        {
+            double seconds = DqixModelSkin.FirstClipFallbackTime(mesh);
+            DqixModelSkin.Pose(mesh, 0, seconds, smoothMotion);
+            RenderSoftwareFrame(CurrentResult);
+            if (renderFrame.HasVisibleGeometry)
+            {
+                restFallbackClipTime = seconds;
+                Point3D posedCenter; double posedRadius;
+                DqixModelCameraBounds.Fit(mesh, out posedCenter, out posedRadius);
+                center = posedCenter; radius = posedRadius; Fit();
+                return;
+            }
+            RestoreRestPose(mesh);
+            RenderSoftwareFrame(CurrentResult);
+        }
+        if (!renderFrame.HasVisibleGeometry && Math.Abs(yaw - TurnedFallbackYaw) > 1e-9
+            && DqixModelRasterizer.EdgeOnView(renderFrame, BuildCamera(), mesh.Parts))
+        {
+            // Edge-on only (model 4790): the canonical outline is a line. The turned view must show
+            // pixels with real alpha: the ignore-alpha retry keeps its place at the canonical view
+            // and never drives the turn, so alpha-0 data (invisible by design) stays as it is.
+            double savedYaw = yaw;
+            bool savedIgnoreAlpha = raster.FallbackIgnoreAlphaWhenBlank;
+            yaw = TurnedFallbackYaw;
+            raster.FallbackIgnoreAlphaWhenBlank = false;
+            RenderSoftwareFrame(CurrentResult);
+            raster.FallbackIgnoreAlphaWhenBlank = savedIgnoreAlpha;
+            if (renderFrame.HasVisibleGeometry) { turnedFallbackYaw = yaw; return; }
+            yaw = savedYaw;
+            RenderSoftwareFrame(CurrentResult);
+        }
+    }
+
+    // Returns the mesh to the rest view. When a blank-rest model shows the first clip pose as its
+    // fallback view, that pose is applied again instead of the collapsed rest shape.
+    void RestoreDisplayedRestPose(DqixModelMesh mesh)
+    {
+        RestoreRestPose(mesh);
+        if (!double.IsNaN(restFallbackClipTime) && mesh != null && mesh.Clips != null && mesh.Clips.Count > 0 && Poseable(mesh))
+            DqixModelSkin.Pose(mesh, 0, restFallbackClipTime, smoothMotion);
     }
 
     void RestoreRestPose(DqixModelMesh mesh)
@@ -5445,7 +5524,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         if (index >= 0 && Poseable(mesh)) { ApplyPose(index, 0); lastQuantizedFrame = CurrentFrame(mesh); }
 
-        else { RestoreRestPose(mesh); UpdatePatternFrameIndicator(); RenderPose(); lastQuantizedFrame = 0; }
+        else { RestoreDisplayedRestPose(mesh); UpdatePatternFrameIndicator(); RenderPose(); lastQuantizedFrame = 0; }
 
         SyncComboSelection(index);
 
@@ -5618,11 +5697,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         StopAnimationTimer();
 
-        clipIndex = -1; clipTime = 0; lastQuantizedFrame = -1; lastMaterialFrame = -1; restPositions = null;
+        clipIndex = -1; clipTime = 0; lastQuantizedFrame = -1; lastMaterialFrame = -1; restPositions = null; restFallbackClipTime = double.NaN; turnedFallbackYaw = double.NaN;
 
         var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
 
-        if (mesh != null) { CaptureRestPose(mesh); DqixModelSkin.RestoreMaterialBase(mesh); }
+        if (mesh != null) { CaptureRestPose(mesh); DqixModelSkin.RestoreMaterialBase(mesh); ApplyBlankRestFallbacks(mesh); }
 
         if (disposed || IsDisposed) return;
 
@@ -5682,7 +5761,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         StopAnimationTimer();
 
-        clipIndex = -1; clipTime = 0; lastQuantizedFrame = -1; lastMaterialFrame = -1; restPositions = null;
+        clipIndex = -1; clipTime = 0; lastQuantizedFrame = -1; lastMaterialFrame = -1; restPositions = null; restFallbackClipTime = double.NaN; turnedFallbackYaw = double.NaN;
 
         if (disposed || IsDisposed) return;
 

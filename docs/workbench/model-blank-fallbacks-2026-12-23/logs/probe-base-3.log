@@ -1,0 +1,6 @@
+Index: fromCache=True contexts=8804 detail=Model list ready: 8804 context(s) from the saved index in 2.1 s.
+em1140.nsbmd                 full=2539 pink=0 yaw=0.5 clips=1 clipFb= turned= thumb44=414/pink 0 thumb112=2255/pink 0 rest= 
+z061120.nsbmd                full=3073 pink=0 yaw=0.5 clips=1 clipFb= turned= thumb44=694/pink 0 thumb112=2563/pink 0 rest= 
+np028a.nsbmd                 full=-1 pink=-1 yaw=-1 clips=-1 clipFb= turned= thumb44= thumb112= rest= ERROR Timed out: load data\chara_sub\np028a.chr > np028a.nsbmd
+s108.nsbmd                   full=3388 pink=0 yaw=0.5 clips=1 clipFb= turned= thumb44=570/pink 0 thumb112=2631/pink 0 rest= 
+EXIT 0

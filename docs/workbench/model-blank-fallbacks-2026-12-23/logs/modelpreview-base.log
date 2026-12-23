@@ -1,0 +1,60 @@
+SKIPPED: no TEXTURE_EFFECTS model fixture for the opened-file check.
+Model index: 8804 contexts, 9213 admitted rows, 4093 resolved groups, 77359 inventory rows
+WARNING: System.Management.Automation.MethodException: Cannot convert argument "row", with value: "System.Object[]", 
+for ".ctor" to type "Dqix.Data.DqixRow": "Cannot convert the "System.Object[]" value of type "System.Object[]" to type 
+"Dqix.Data.DqixRow"." ---> System.Management.Automation.PSInvalidCastException: Cannot convert the "System.Object[]" 
+value of type "System.Object[]" to type "Dqix.Data.DqixRow".
+   at System.Management.Automation.LanguagePrimitives.ThrowInvalidCastException(Object valueToConvert, Type 
+resultType)
+   at System.Management.Automation.LanguagePrimitives.ConvertNoConversion(Object valueToConvert, Type resultType, 
+Boolean recurse, PSObject originalValueToConvert, IFormatProvider formatProvider, TypeTable backupTable)
+   at CallSite.Target(Closure , CallSite , Type , Object )
+   --- End of inner exception stack trace ---
+   at System.Management.Automation.ExceptionHandlingOps.CheckActionPreference(FunctionContext funcContext, Exception 
+exception)
+   at System.Management.Automation.Interpreter.ActionCallInstruction`2.Run(InterpretedFrame frame)
+   at System.Management.Automation.Interpreter.EnterTryCatchFinallyInstruction.Run(InterpretedFrame frame)
+   at System.Management.Automation.Interpreter.EnterTryCatchFinallyInstruction.Run(InterpretedFrame frame)
+at CloneContext, C:\Users\johnn\Desktop\dqix-wt\master\scripts\Test-DqixModelPreview.ps1: line 171
+at <ScriptBlock>, C:\Users\johnn\Desktop\dqix-wt\master\scripts\Test-DqixModelPreview.ps1: line 523
+Model validation artifacts: C:\Users\johnn\Desktop\dqix-wt\q1i-fallbacks\q1i-work\runs\modelpreview-base\run_f0894725d9e44e4a8e8e8d27904cd621
+Production model validation failed: System.Management.Automation.MethodException: Cannot convert argument "row", with 
+value: "System.Object[]", for ".ctor" to type "Dqix.Data.DqixRow": "Cannot convert the "System.Object[]" value of type 
+"System.Object[]" to type "Dqix.Data.DqixRow"." ---> System.Management.Automation.PSInvalidCastException: Cannot 
+convert the "System.Object[]" value of type "System.Object[]" to type "Dqix.Data.DqixRow".
+   at System.Management.Automation.LanguagePrimitives.ThrowInvalidCastException(Object valueToConvert, Type resultType)
+   at System.Management.Automation.LanguagePrimitives.ConvertNoConversion(Object valueToConvert, Type resultType, 
+Boolean recurse, PSObject originalValueToConvert, IFormatProvider formatProvider, TypeTable backupTable)
+   at CallSite.Target(Closure , CallSite , Type , Object )
+   --- End of inner exception stack trace ---
+   at System.Management.Automation.ExceptionHandlingOps.CheckActionPreference(FunctionContext funcContext, Exception 
+exception)
+   at System.Management.Automation.Interpreter.ActionCallInstruction`2.Run(InterpretedFrame frame)
+   at System.Management.Automation.Interpreter.EnterTryCatchFinallyInstruction.Run(InterpretedFrame frame)
+   at System.Management.Automation.Interpreter.EnterTryCatchFinallyInstruction.Run(InterpretedFrame frame)
+at CloneContext, C:\Users\johnn\Desktop\dqix-wt\master\scripts\Test-DqixModelPreview.ps1: line 171
+at <ScriptBlock>, C:\Users\johnn\Desktop\dqix-wt\master\scripts\Test-DqixModelPreview.ps1: line 523
+At C:\Users\johnn\Desktop\dqix-wt\master\scripts\Test-DqixModelPreview.ps1:821 char:14
++ if($failure){throw "Production model validation failed: $failure"}
++              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : OperationStopped: (Production mode...w.ps1: line 523:String) [], RuntimeException
+    + FullyQualifiedErrorId : Production model validation failed: System.Management.Automation.MethodException: Cannot 
+    convert argument "row", with value: "System.Object[]", for ".ctor" to type "Dqix.Data.DqixRow": "Cannot convert t  
+  he "System.Object[]" value of type "System.Object[]" to type "Dqix.Data.DqixRow"." ---> System.Management.Automati   
+ on.PSInvalidCastException: Cannot convert the "System.Object[]" value of type "System.Object[]" to type "Dqix.Data    
+.DqixRow".
+       at System.Management.Automation.LanguagePrimitives.ThrowInvalidCastException(Object valueToConvert, Type result 
+   Type)
+       at System.Management.Automation.LanguagePrimitives.ConvertNoConversion(Object valueToConvert, Type resultType,  
+   Boolean recurse, PSObject originalValueToConvert, IFormatProvider formatProvider, TypeTable backupTable)
+   at CallSite.Target(Closure , CallSite , Type , Object )
+   --- End of inner exception stack trace ---
+       at System.Management.Automation.ExceptionHandlingOps.CheckActionPreference(FunctionContext funcContext, Excepti 
+   on exception)
+   at System.Management.Automation.Interpreter.ActionCallInstruction`2.Run(InterpretedFrame frame)
+   at System.Management.Automation.Interpreter.EnterTryCatchFinallyInstruction.Run(InterpretedFrame frame)
+   at System.Management.Automation.Interpreter.EnterTryCatchFinallyInstruction.Run(InterpretedFrame frame)
+at CloneContext, C:\Users\johnn\Desktop\dqix-wt\master\scripts\Test-DqixModelPreview.ps1: line 171
+at <ScriptBlock>, C:\Users\johnn\Desktop\dqix-wt\master\scripts\Test-DqixModelPreview.ps1: line 523
+ 
+EXIT 1

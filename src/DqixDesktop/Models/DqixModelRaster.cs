@@ -58,6 +58,14 @@ public sealed class DqixModelRasterOptions
     // transparency hides every texel is retried with all alpha ignored (opaque RGB). Real alpha
     // stays in use for any model that already has visible pixels.
     public bool FallbackIgnoreAlphaWhenBlank;
+    // Blank-model fallback (Jay 2026-12-23): an edge-on shape (model 4790: a door plane exactly
+    // edge-on at the canonical yaw 0.5) renders no pixels because its whole outline collapses to a
+    // line on screen. Only then the render is repeated with the camera turned to TurnedYaw (0 by
+    // default), and only for a view that shows pixels with real alpha: the ignore-alpha fallback
+    // keeps its order on the canonical view and never drives the turn, so alpha-0 data stays as it
+    // is. A model that already shows pixels never turns.
+    public bool FallbackTurnedYawWhenBlank;
+    public double TurnedYaw = 0.0;
     // Index into the parts list passed to Render (before the alpha sort) to highlight, or -1.
     public int HighlightPart = -1;
     public int HighlightR = 255, HighlightG = 230, HighlightB = 90;
@@ -518,7 +526,80 @@ public static class DqixModelRasterizer
         if (options == null) options = new DqixModelRasterOptions();
         int supersample = options.Supersample < 1 ? 1 : (options.Supersample > 8 ? 8 : options.Supersample);
         while (supersample > 1 && (frame.Width * supersample > 4096 || frame.Height * supersample > 4096)) supersample--;
+        int submitted = RenderChain(frame, camera, parts, textures, options, supersample, token, true);
+        if (frame.HasVisibleGeometry) return submitted;
+        if (options.FallbackTurnedYawWhenBlank && Math.Abs(camera.Yaw - options.TurnedYaw) > 1e-9 && EdgeOnView(frame, camera, parts))
+        {
+            // Blank-model fallback (Jay 2026-12-23): the canonical view is edge-on. Turn the camera
+            // to the fallback yaw and repeat the chain there without the ignore-alpha retry, so a
+            // model whose only pixels need alpha ignored (alpha-0 data, invisible by design) stays
+            // blank and never turns.
+            DqixModelCamera turned = new DqixModelCamera
+            {
+                Center = camera.Center, Radius = camera.Radius, Distance = camera.Distance,
+                Yaw = options.TurnedYaw, Pitch = camera.Pitch,
+                FieldOfView = camera.FieldOfView, NearFactor = camera.NearFactor, FarFactor = camera.FarFactor
+            };
+            int turnedSubmitted = RenderChain(frame, turned, parts, textures, options, supersample, token, false);
+            if (frame.HasVisibleGeometry) return turnedSubmitted;
+        }
+        return submitted;
+    }
+
+    // Edge-on test for the turned-camera fallback: at the canonical view the projected outline of
+    // the whole mesh collapses to a line or a point (less than one pixel across in one screen
+    // direction). Model 4790 is a door plane exactly edge-on at yaw 0.5, 0.2 px wide. A sparse
+    // sub-pixel model (model 3598) still has a two-dimensional outline and is not edge-on, so the
+    // camera never turns for it. Collapsed rest triangles (model 1237) carry no area and do not
+    // count as an outline.
+    const double EdgeOnPixels = 1.0;
+    public static bool EdgeOnView(DqixModelFrame frame, DqixModelCamera camera, IList<DqixModelPart> parts)
+    {
+        Point3D eye = camera.Position;
+        Vector3D forward = camera.Center - eye;
+        if (forward.LengthSquared < 1e-18) forward = new Vector3D(0, 0, 1); else forward.Normalize();
+        Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
+        if (right.LengthSquared < 1e-18) right = new Vector3D(1, 0, 0); else right.Normalize();
+        Vector3D up = Vector3D.CrossProduct(right, forward); up.Normalize();
+        double tanHalf = Math.Tan(camera.FieldOfView * Math.PI / 180.0 / 2.0);
+        double aspect = frame.Width / (double)frame.Height;
+        double near = camera.Near;
+        double minX = double.MaxValue, maxX = double.MinValue, minY = double.MaxValue, maxY = double.MinValue;
+        int seen = 0;
+        foreach (DqixModelPart part in parts)
+        {
+            if (part == null || part.Indices == null || part.Positions == null) continue;
+            for (int t = 0; t + 2 < part.Indices.Count; t += 3)
+            {
+                int i0 = part.Indices[t], i1 = part.Indices[t + 1], i2 = part.Indices[t + 2];
+                if (i0 < 0 || i1 < 0 || i2 < 0 || i0 >= part.Positions.Count || i1 >= part.Positions.Count || i2 >= part.Positions.Count) continue;
+                Vector3D edge1 = part.Positions[i1] - part.Positions[i0], edge2 = part.Positions[i2] - part.Positions[i0];
+                if (Vector3D.CrossProduct(edge1, edge2).LengthSquared < 1e-18) continue;
+                ViewVertex a = View(part.Positions[i0], default(WpfPoint), eye, right, up, forward);
+                ViewVertex b = View(part.Positions[i1], default(WpfPoint), eye, right, up, forward);
+                ViewVertex c = View(part.Positions[i2], default(WpfPoint), eye, right, up, forward);
+                if (a.Z < near || b.Z < near || c.Z < near) continue;
+                foreach (ScreenVertex s in new ScreenVertex[] { Project(a, tanHalf, aspect, frame.Width, frame.Height), Project(b, tanHalf, aspect, frame.Width, frame.Height), Project(c, tanHalf, aspect, frame.Width, frame.Height) })
+                {
+                    if (s.X < minX) minX = s.X; if (s.X > maxX) maxX = s.X;
+                    if (s.Y < minY) minY = s.Y; if (s.Y > maxY) maxY = s.Y;
+                }
+                seen++;
+            }
+        }
+        if (seen == 0) return false;
+        double width = maxX - minX, height = maxY - minY;
+        return (width <= EdgeOnPixels || height <= EdgeOnPixels) && Math.Max(width, height) > EdgeOnPixels;
+    }
+
+    // The attempts for one camera: normal faces and alpha, then NativeAlpha off, then the opt-in
+    // ignore-alpha and two-sided retries. Each retry runs only when the previous one left no pixels.
+    // The turned-camera pass runs this chain with ignoreAlphaFallback false.
+    static int RenderChain(DqixModelFrame frame, DqixModelCamera camera, IList<DqixModelPart> parts,
+        Func<DqixModelPart, DqixModelTexture> textures, DqixModelRasterOptions options, int supersample, CancellationToken token, bool ignoreAlphaFallback)
+    {
         bool usedNative;
+        bool allowIgnoreAlpha = ignoreAlphaFallback && options.FallbackIgnoreAlphaWhenBlank;
         int submitted = RenderAttempt(frame, camera, parts, textures, options, supersample, false, false, false, out usedNative, token);
         if (frame.HasVisibleGeometry) return submitted;
         if (usedNative)
@@ -526,7 +607,7 @@ public static class DqixModelRasterizer
             submitted = RenderAttempt(frame, camera, parts, textures, options, supersample, false, true, false, out usedNative, token);
             if (frame.HasVisibleGeometry) return submitted;
         }
-        if (options.FallbackIgnoreAlphaWhenBlank)
+        if (allowIgnoreAlpha)
         {
             submitted = RenderAttempt(frame, camera, parts, textures, options, supersample, false, false, true, out usedNative, token);
             if (frame.HasVisibleGeometry) return submitted;
@@ -540,7 +621,7 @@ public static class DqixModelRasterizer
                 submitted = RenderAttempt(frame, camera, parts, textures, options, supersample, true, true, false, out usedNative, token);
                 if (frame.HasVisibleGeometry) return submitted;
             }
-            if (options.FallbackIgnoreAlphaWhenBlank)
+            if (allowIgnoreAlpha)
                 submitted = RenderAttempt(frame, camera, parts, textures, options, supersample, true, false, true, out usedNative, token);
         }
         return submitted;
@@ -1327,6 +1408,20 @@ public static class DqixModelSkin
 
     // Smooth (interpolated) sampling is the default: the three-argument form is exactly the
     // four-argument form with smooth: true.
+    // Blank-model fallback (Jay 2026-12-23): when a model's rest shape renders no pixels and the
+    // model has a playable clip, the first clip's mid pose is shown instead (model 1237 has a
+    // collapsed rest shape: its first frame is still collapsed, its mid pose shows pixels).
+    // Returns -1 when the mesh has no clip; the rest result then stays as it is.
+    public static double FirstClipFallbackTime(DqixModelMesh mesh)
+    {
+        if (mesh == null || mesh.Clips == null || mesh.Clips.Count == 0) return -1;
+        DqixModelClip clip = mesh.Clips[0];
+        int frames = Frames(clip);
+        double rate = SampleRate(clip);
+        double last = frames > 1 && rate > 0 ? (frames - 1) / rate : Math.Max(0, clip.Duration);
+        return Math.Max(0, last * 0.5);
+    }
+
     public static void Pose(DqixModelMesh mesh, int clipIndex, double seconds)
     {
         Pose(mesh, clipIndex, seconds, true);

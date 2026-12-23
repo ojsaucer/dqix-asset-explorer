@@ -54,7 +54,8 @@ try{
     Assert 'Grid and list sizes stay separate rows/tiles (44 vs tile area)' ([DqixModelThumbnailRecipe]::ListWidth -eq 44 -and [DqixThumbnailList]::RowHeight -eq 52)
     $print=[DqixModelThumbnailRecipe]::Fingerprint('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,[DqixModelBrowser]::ThumbnailRasterVersion,44,44)
     Assert 'Fingerprint carries recipe versions and dimensions' ($print.Contains('dqix-model-thumb-1') -and $print.Contains('44x44'))
-    Assert 'Thumbnail raster version is bumped for the blank-only fallbacks' ([DqixModelBrowser]::ThumbnailRasterVersion -eq 'dqix-model-raster-5' -and $print.Contains('dqix-model-raster-5'))
+    Assert 'Thumbnail raster version is bumped for the blank-only fallbacks' ([DqixModelBrowser]::ThumbnailRasterVersion -eq 'dqix-model-raster-6' -and $print.Contains('dqix-model-raster-6'))
+    Assert 'Thumbnail fingerprint names the canonical and the turned fallback yaw' ($print.EndsWith('0.5/0.15/0') -and [DqixModelThumbnailRecipe]::CanonicalYaw -eq 0.5 -and [DqixModelThumbnailRecipe]::TurnedYaw -eq 0.0)
     # --- Thumbnail-path speed guards: file-hash memo and UV-only atlas pass ---
     $token=[Threading.CancellationToken]::None
     $memoFile=Join-Path $run 'hash-memo.bin'
@@ -514,6 +515,93 @@ public static class ThumbProbe {
     Assert 'Thin mesh thumbnail stays visible and uses the bounds fit instead of oscillating' ($thinFrame.Pixels -gt 0 -and $thinFrame.Options.Supersample -ge 1 -and [Math]::Abs($thinFrame.Distance-$thinFrame.BoundsDistance) -le [Math]::Max(1e-6,$thinFrame.BoundsDistance*1e-6) -and $thinFrame.Distance -gt $thinFrame.BoundsRadius*1.05)
     Assert 'Wide mesh thumbnail stays visible and uses the bounds fit instead of oscillating' ($wideFrame.Pixels -gt 0 -and [Math]::Abs($wideFrame.Distance-$wideFrame.BoundsDistance) -le [Math]::Max(1e-6,$wideFrame.BoundsDistance*1e-6) -and $wideFrame.Distance -gt $wideFrame.BoundsRadius*1.05)
     Assert 'List thumbnails keep single-sided culling and enable both blank-only fallbacks' ((-not $thinFrame.Options.TwoSided) -and $thinFrame.Options.HonorDoubleSided -and $thinFrame.Options.FallbackTwoSidedWhenBlank -and $thinFrame.Options.FallbackIgnoreAlphaWhenBlank -and (-not $wideFrame.Options.TwoSided) -and $wideFrame.Options.FallbackTwoSidedWhenBlank -and $wideFrame.Options.FallbackIgnoreAlphaWhenBlank)
+    # --- Blank-model fallbacks (Jay 2026-12-23): turned camera for an edge-on shape, after the
+    # existing fallbacks; a model that already shows pixels keeps its canonical pixels.
+    function Count-NonBg($Frame){
+        $n=0
+        for($i=0;$i -lt $Frame.Pixels.Length;$i+=4){if($Frame.Pixels[$i] -ne $Frame.BackgroundB -or $Frame.Pixels[$i+1] -ne $Frame.BackgroundG -or $Frame.Pixels[$i+2] -ne $Frame.BackgroundR){$n++}}
+        return $n
+    }
+    function Same-Pixels($A,$B){
+        if($A.Pixels.Length -ne $B.Pixels.Length){return $false}
+        for($i=0;$i -lt $A.Pixels.Length;$i++){if($A.Pixels[$i] -ne $B.Pixels[$i]){return $false}}
+        return $true
+    }
+    function Model-Options([bool]$Turned,[bool]$IgnoreAlpha){
+        $o=[DqixModelRasterOptions]::new()
+        $o.TwoSided=$false;$o.HonorDoubleSided=$true;$o.FallbackTwoSidedWhenBlank=$true;$o.FallbackIgnoreAlphaWhenBlank=$IgnoreAlpha
+        $o.FallbackTurnedYawWhenBlank=$Turned;$o.TurnedYaw=[DqixModelThumbnailRecipe]::TurnedYaw
+        return $o
+    }
+    # Edge-on door plane: the 4790 shape, parallel to the forward ray at the canonical yaw 0.5.
+    $doorPart=[DqixModelPart]::new();$doorPart.MaterialIndex=0;$doorPart.MaterialName='door-plane';$doorPart.HasFlatColor=$true;$doorPart.FlatR=200;$doorPart.FlatG=170;$doorPart.FlatB=90;$doorPart.DoubleSided=$true
+    foreach($p in @(@(0,1.977,0),@(-0.567,1.977,-1.044),@(0,0,0),@(-0.567,0,-1.044))){$doorPart.Positions.Add([Windows.Media.Media3D.Point3D]::new($p[0],$p[1],$p[2]))}
+    foreach($i in @(0,1,2,0,2,3)){$doorPart.Indices.Add($i)}
+    $doorMesh=[DqixModelMesh]::new();$doorMesh.ModelName='synthetic-door-plane';$doorMesh.Parts.Add($doorPart)
+    $doorCamera=[DqixModelThumbnailFraming]::Frame($doorMesh,[DqixModelThumbnailRecipe]::CanonicalYaw,[DqixModelThumbnailRecipe]::CanonicalPitch,44,44)
+    $doorOff=[DqixModelFrame]::new(44,44,28,32,42);[void][DqixModelRasterizer]::Render($doorOff,$doorCamera,$doorMesh.Parts,$noThumbTexture,(Model-Options $false $true),[Threading.CancellationToken]::None)
+    $doorOn=[DqixModelFrame]::new(44,44,28,32,42);[void][DqixModelRasterizer]::Render($doorOn,$doorCamera,$doorMesh.Parts,$noThumbTexture,(Model-Options $true $true),[Threading.CancellationToken]::None)
+    $doorRef=[DqixModelFrame]::new(44,44,28,32,42);$doorRefCamera=[DqixModelCamera]::new();$doorRefCamera.Center=$doorCamera.Center;$doorRefCamera.Radius=$doorCamera.Radius;$doorRefCamera.Distance=$doorCamera.Distance;$doorRefCamera.Yaw=0.0;$doorRefCamera.Pitch=$doorCamera.Pitch
+    [void][DqixModelRasterizer]::Render($doorRef,$doorRefCamera,$doorMesh.Parts,$noThumbTexture,(Model-Options $false $true),[Threading.CancellationToken]::None)
+    Write-Host ("Edge-on door plane 44x44: fallback off {0} px, on {1} px, yaw 0 reference {2} px" -f (Count-NonBg $doorOff),(Count-NonBg $doorOn),(Count-NonBg $doorRef))
+    Assert 'Edge-on shape is blank at the canonical yaw without the turned-camera fallback' ((Count-NonBg $doorOff) -eq 0 -and (-not $doorOff.HasVisibleGeometry))
+    Assert 'Edge-on shape shows pixels at the turned yaw when the fallback is enabled' ((Count-NonBg $doorOn) -gt 0 -and $doorOn.HasVisibleGeometry)
+    Assert 'The turned view is the yaw 0 view of the same camera' (Same-Pixels $doorOn $doorRef)
+    Assert 'Thumbnail options enable the turned-camera fallback at yaw 0' ([DqixModelBrowser]::ThumbnailRasterOptions(44,44).FallbackTurnedYawWhenBlank -and [DqixModelBrowser]::ThumbnailRasterOptions(44,44).TurnedYaw -eq 0.0 -and [DqixModelBrowser]::ThumbnailRasterOptions(256,256).FallbackTurnedYawWhenBlank -and (-not ([DqixModelRasterOptions]::new().FallbackTurnedYawWhenBlank)))
+    # A model that already shows pixels: the turned option never changes its pixels.
+    $frontPart=[DqixModelPart]::new();$frontPart.MaterialIndex=0;$frontPart.MaterialName='front-triangle';$frontPart.HasFlatColor=$true;$frontPart.FlatR=210;$frontPart.FlatG=120;$frontPart.FlatB=60
+    foreach($p in @(@(-1,-1,0),@(1,-1,0),@(0,1,0))){$frontPart.Positions.Add([Windows.Media.Media3D.Point3D]::new($p[0],$p[1],$p[2]))}
+    foreach($i in @(0,1,2)){$frontPart.Indices.Add($i)}
+    $frontMesh=[DqixModelMesh]::new();$frontMesh.ModelName='synthetic-front-triangle';$frontMesh.Parts.Add($frontPart)
+    $frontCamera=[DqixModelThumbnailFraming]::Frame($frontMesh,[DqixModelThumbnailRecipe]::CanonicalYaw,[DqixModelThumbnailRecipe]::CanonicalPitch,44,44)
+    $frontOff=[DqixModelFrame]::new(44,44,28,32,42);[void][DqixModelRasterizer]::Render($frontOff,$frontCamera,$frontMesh.Parts,$noThumbTexture,(Model-Options $false $true),[Threading.CancellationToken]::None)
+    $frontOn=[DqixModelFrame]::new(44,44,28,32,42);[void][DqixModelRasterizer]::Render($frontOn,$frontCamera,$frontMesh.Parts,$noThumbTexture,(Model-Options $true $true),[Threading.CancellationToken]::None)
+    Assert 'A model that already shows pixels keeps its canonical view and pixels' ((Count-NonBg $frontOff) -gt 0 -and (Same-Pixels $frontOn $frontOff))
+    # Sparse sub-pixel model (the 3598 shape): a two-dimensional outline of tiny triangles that hit
+    # no pixel centre is not edge-on, so the camera does not turn and the result stays blank.
+    $sparsePart=[DqixModelPart]::new();$sparsePart.MaterialIndex=0;$sparsePart.MaterialName='sparse-quads';$sparsePart.HasFlatColor=$true;$sparsePart.FlatR=170;$sparsePart.FlatG=200;$sparsePart.FlatB=230;$sparsePart.DoubleSided=$true
+    foreach($corner in @(@(-15,-15),@(15,-15),@(-15,15),@(15,15))){
+        $base=$sparsePart.Positions.Count
+        foreach($d in @(@(-0.01,-0.01),@(0.01,-0.01),@(0,0.01))){$sparsePart.Positions.Add([Windows.Media.Media3D.Point3D]::new($corner[0]+$d[0],$corner[1]+$d[1],0))}
+        foreach($i in @(0,1,2)){$sparsePart.Indices.Add($base+$i)}
+    }
+    $sparseMesh=[DqixModelMesh]::new();$sparseMesh.ModelName='synthetic-sparse-subpixel';$sparseMesh.Parts.Add($sparsePart)
+    $sparseCamera=[DqixModelThumbnailFraming]::Frame($sparseMesh,[DqixModelThumbnailRecipe]::CanonicalYaw,[DqixModelThumbnailRecipe]::CanonicalPitch,44,44)
+    $sparseOff=[DqixModelFrame]::new(44,44,28,32,42);[void][DqixModelRasterizer]::Render($sparseOff,$sparseCamera,$sparseMesh.Parts,$noThumbTexture,(Model-Options $false $true),[Threading.CancellationToken]::None)
+    $sparseOn=[DqixModelFrame]::new(44,44,28,32,42);[void][DqixModelRasterizer]::Render($sparseOn,$sparseCamera,$sparseMesh.Parts,$noThumbTexture,(Model-Options $true $true),[Threading.CancellationToken]::None)
+    Write-Host ("Sparse sub-pixel quads 44x44: fallback off {0} px, turned option on {1} px" -f (Count-NonBg $sparseOff),(Count-NonBg $sparseOn))
+    Assert 'A sparse sub-pixel model with a two-dimensional outline stays blank and never turns' ((Count-NonBg $sparseOff) -eq 0 -and (Count-NonBg $sparseOn) -eq 0 -and (-not $sparseOn.HasVisibleGeometry))
+    # Alpha-0 data (invisible by design): the ignore-alpha fallback keeps its order and settles the
+    # model at the canonical yaw before the turned-camera retry can run.
+    $alphaFile=Join-Path $run 'alpha-zero.png'
+    $alphaSource=New-Object Drawing.Bitmap(4,4,[Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    try{
+        for($y=0;$y -lt 4;$y++){for($x=0;$x -lt 4;$x++){$alphaSource.SetPixel($x,$y,[Drawing.Color]::FromArgb(0,200,40,60))}}
+        $alphaSource.Save($alphaFile,[Drawing.Imaging.ImageFormat]::Png)
+    }finally{$alphaSource.Dispose()}
+    $alphaTexture=[DqixModelTexture]::FromFile($alphaFile)
+    $alphaLookup=[Func[DqixModelPart,DqixModelTexture]]{param($part) return $alphaTexture}
+    $alphaPart=[DqixModelPart]::new();$alphaPart.MaterialIndex=0;$alphaPart.MaterialName='alpha-zero';$alphaPart.HasAlpha=$true;$alphaPart.TexturePath=$alphaFile;$alphaPart.TextureSHA256=[DqixModelResources]::Hash($alphaFile,[Threading.CancellationToken]::None)
+    foreach($p in @(@(-1,-1,0),@(1,-1,0),@(0,1,0))){$alphaPart.Positions.Add([Windows.Media.Media3D.Point3D]::new($p[0],$p[1],$p[2]));$alphaPart.UV.Add((New-Object Windows.Point(0.5,0.5)))}
+    foreach($i in @(0,1,2)){$alphaPart.Indices.Add($i)}
+    $alphaMesh=[DqixModelMesh]::new();$alphaMesh.ModelName='synthetic-alpha-zero';$alphaMesh.Parts.Add($alphaPart)
+    $alphaCamera=[DqixModelThumbnailFraming]::Frame($alphaMesh,[DqixModelThumbnailRecipe]::CanonicalYaw,[DqixModelThumbnailRecipe]::CanonicalPitch,44,44)
+    $alphaNoIgnore=[DqixModelFrame]::new(44,44,28,32,42);[void][DqixModelRasterizer]::Render($alphaNoIgnore,$alphaCamera,$alphaMesh.Parts,$alphaLookup,(Model-Options $true $false),[Threading.CancellationToken]::None)
+    $alphaOff=[DqixModelFrame]::new(44,44,28,32,42);[void][DqixModelRasterizer]::Render($alphaOff,$alphaCamera,$alphaMesh.Parts,$alphaLookup,(Model-Options $false $true),[Threading.CancellationToken]::None)
+    $alphaOn=[DqixModelFrame]::new(44,44,28,32,42);[void][DqixModelRasterizer]::Render($alphaOn,$alphaCamera,$alphaMesh.Parts,$alphaLookup,(Model-Options $true $true),[Threading.CancellationToken]::None)
+    Write-Host ("Alpha-0 triangle 44x44: no fallbacks {0} px, ignore-alpha {1} px, ignore-alpha + turned {2} px" -f (Count-NonBg $alphaNoIgnore),(Count-NonBg $alphaOff),(Count-NonBg $alphaOn))
+    Assert 'Alpha-0 data stays blank without the ignore-alpha fallback even with the turned camera on' ((Count-NonBg $alphaNoIgnore) -eq 0)
+    Assert 'Alpha-0 data is settled by the ignore-alpha fallback at the canonical yaw, before any turn' ((Count-NonBg $alphaOff) -gt 0 -and (Same-Pixels $alphaOn $alphaOff))
+    # First-clip fallback pose (model 1237): the first clip's mid pose.
+    $track=[DqixModelJointTrack]::new();$track.Joint=0;$track.Times=[double[]](0..14 | ForEach-Object { $_/30.0 });$track.Frames=New-Object 'Windows.Media.Media3D.Matrix3D[]' 15
+    $clip=[DqixModelClip]::new();$clip.Name='ev-test';$clip.Duration=(14/30.0);$clip.Tracks.Add($track)
+    $clipMesh=[DqixModelMesh]::new();$clipMesh.Clips.Add($clip)
+    $at=[DqixModelSkin]::FirstClipFallbackTime($clipMesh)
+    Assert 'First clip fallback uses the first clip mid pose' ([Math]::Abs($at-(7/30.0)) -lt 1e-9)
+    $still=[DqixModelClip]::new();$still.Name='still';$still.Duration=0
+    $stillMesh=[DqixModelMesh]::new();$stillMesh.Clips.Add($still)
+    Assert 'A single-pose clip falls back to time 0' ([DqixModelSkin]::FirstClipFallbackTime($stillMesh) -eq 0)
+    Assert 'A mesh without clips has no first-clip fallback pose' ([DqixModelSkin]::FirstClipFallbackTime([DqixModelMesh]::new()) -lt 0 -and [DqixModelSkin]::FirstClipFallbackTime($null) -lt 0)
     $helperSha=[Security.Cryptography.SHA256]::Create()
     try{foreach($name in $helpers){$after=[BitConverter]::ToString($helperSha.ComputeHash([IO.File]::ReadAllBytes(((Resolve-DqixHelper $name))))).Replace('-','');Assert "Helper unchanged during tests: $name" ($after -ceq $hashes[$name])}}finally{$helperSha.Dispose()}
     [pscustomobject]@{Status='passed';Checks=$checks.Count;Tests=$checks;HelperHashes=$hashes;Qualification='M2 fixture coverage: recipe keys, failure sentinels, bounded/cancellable work, list/grid parity, shared appearance, item states. No ROM conversion runs.'}|

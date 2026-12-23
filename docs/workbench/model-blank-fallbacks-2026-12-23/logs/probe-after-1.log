@@ -1,0 +1,11 @@
+Index: fromCache=True contexts=8804 detail=Model list ready: 8804 context(s) from the saved index in 1.9 s.
+ev145000000.nsbmd            full=3797 pink=0 yaw=0.5 clips=1 clipFb=0.1167 turned= thumb44=444/pink 0 thumb112=2628/pink 0 rest=clip0=0; afterRest=3797 
+decoded.nsbmd                full=5303 pink=0 yaw=0 clips=0 clipFb= turned=0 thumb44=336/pink 0 thumb112=1588/pink 0 rest= 
+decoded.nsbmd                full=4395 pink=4395 yaw=0.5 clips=0 clipFb= turned= thumb44=334/pink 265 thumb112=1642/pink 1642 rest= 
+b010011.nsbmd                full=-1 pink=-1 yaw=-1 clips=-1 clipFb= turned= thumb44= thumb112= rest= ERROR Timed out: load data\effect\b010011.chr > b010011.nsbmd
+decoded.nsbmd                full=0 pink=0 yaw=0.5 clips=0 clipFb= turned= thumb44=6/pink 0 thumb112=4/pink 0 rest= 
+ev155200900.nsbmd            full=849 pink=0 yaw=0.5 clips=1 clipFb= turned= thumb44=125/pink 0 thumb112=512/pink 0 rest= 
+ev175100100.nsbmd            full=-1 pink=-1 yaw=-1 clips=-1 clipFb= turned= thumb44= thumb112= rest= ERROR Timed out: load data\effect\ev175100100.chr > ev175100100.nsbmd
+z052120.nsbmd                full=3015 pink=0 yaw=0.5 clips=1 clipFb= turned= thumb44=531/pink 0 thumb112=3154/pink 0 rest= 
+decoded.nsbmd                full=5 pink=0 yaw=0.5 clips=0 clipFb= turned= thumb44=1/pink 0 thumb112=4/pink 0 rest= 
+EXIT 0
