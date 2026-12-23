@@ -144,36 +144,255 @@ public static class DqixAreaScenes
     {
         byte[] copy = new byte[16]; Buffer.BlockCopy(b, p, copy, 0, 16); return DqixTextureEvidence.DisplayName(copy);
     }
-    static readonly object GlobalBankCacheLock = new object();
-    static readonly Dictionary<string, List<DqixTextureEvidence.Resource>> GlobalBankCache = new Dictionary<string, List<DqixTextureEvidence.Resource>>(StringComparer.Ordinal);
-    static readonly System.Reflection.MethodInfo ReadCoreMethod = typeof(DqixTextureEvidence).GetMethod("ReadCore", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic, null, new[] { typeof(byte[]), typeof(bool) }, null);
-    static List<DqixTextureEvidence.Resource> GetGlobalBankResources(string map, CancellationToken token)
+    // Cross-area identical-copy fallback. The game's own zone chain loads only this area's AMBL
+    // banks, so a missing name is never resolved by a build-wide name search. Jay's 2026-12-23
+    // decision allows a proved cross-area binding only when the exact name occurs in two or more
+    // independent area banks and every carrier holds byte-identical texture content and an
+    // identical decoded image for the material palette. A name in one other bank stays refused
+    // (single-copy fallback is a second opinion); differing copies stay refused (no picture can
+    // be chosen); a name in no bank stays refused (no carrier). No name similarity is used.
+    public const string CrossAreaLabelPrefix = "cross-area identical-copy fallback";
+    public sealed class CrossAreaCandidate
     {
-        lock (GlobalBankCacheLock)
+        public string Source, TextureIdentity, ImageIdentity;
+    }
+    public sealed class CrossAreaResult
+    {
+        public string Label, Reason, Source;
+        public bool Bound { get { return !String.IsNullOrEmpty(Label); } }
+    }
+    sealed class CrossAreaCarrier { public string Source, ArchivePath, MemberName; }
+    sealed class CrossAreaIndex
+    {
+        public int Archives, Banks;
+        public readonly Dictionary<string, List<CrossAreaCarrier>> Textures = new Dictionary<string, List<CrossAreaCarrier>>(StringComparer.Ordinal);
+    }
+    static readonly object CrossAreaIndexLock = new object();
+    static readonly Dictionary<string, CrossAreaIndex> CrossAreaIndexCache = new Dictionary<string, CrossAreaIndex>(StringComparer.OrdinalIgnoreCase);
+    static readonly System.Reflection.MethodInfo ReadCoreMethod = typeof(DqixTextureEvidence).GetMethod("ReadCore", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic, null, new[] { typeof(byte[]), typeof(bool) }, null);
+    static CrossAreaIndex CrossAreaIndexFor(string map, CancellationToken token)
+    {
+        string key = System.IO.Path.GetFullPath(map);
+        lock (CrossAreaIndexLock)
         {
-            List<DqixTextureEvidence.Resource> cached;
-            if (GlobalBankCache.TryGetValue(map, out cached)) return cached;
-            var result = new List<DqixTextureEvidence.Resource>();
-            foreach (var amblPath in Directory.GetFiles(map, "*.ambl"))
+            CrossAreaIndex cached;
+            if (CrossAreaIndexCache.TryGetValue(key, out cached)) return cached;
+        }
+        CrossAreaIndex index = new CrossAreaIndex();
+        string[] paths = Directory.GetFiles(map, "*.ambl", SearchOption.TopDirectoryOnly);
+        Array.Sort(paths, StringComparer.OrdinalIgnoreCase);
+        foreach (string path in paths)
+        {
+            token.ThrowIfCancellationRequested();
+            Archive archive;
+            try { archive = ReadArchive(path, token); }
+            catch (InvalidDataException) { continue; }
+            catch (IOException) { continue; }
+            index.Archives++;
+            string area = System.IO.Path.GetFileNameWithoutExtension(path);
+            foreach (Member member in archive.Members.Values)
             {
-                token.ThrowIfCancellationRequested();
-                Archive archive;
-                try { archive = ReadArchive(amblPath, token); }
-                catch (InvalidDataException) { continue; }
-                foreach (var member in archive.Members.Values)
+                if (!member.Name.EndsWith(".nsbtx", StringComparison.Ordinal)) continue;
+                DqixTextureEvidence.Resource resource;
+                try { resource = (DqixTextureEvidence.Resource)ReadCoreMethod.Invoke(null, new object[] { member.Data, true }); }
+                catch (Exception error) { if (error is OperationCanceledException) throw; continue; }
+                index.Banks++;
+                string source = area + "/" + member.Name;
+                foreach (DqixTextureEvidence.Texture texture in resource.Textures)
                 {
-                    if (!member.Name.EndsWith(".nsbtx", StringComparison.Ordinal)) continue;
-                    try
-                    {
-                        var resource = (DqixTextureEvidence.Resource)ReadCoreMethod.Invoke(null, new object[] { member.Data, true });
-                        result.Add(resource);
-                    }
-                    catch { }
+                    string name = DqixTextureEvidence.DisplayName(texture.NameBytes);
+                    if (String.IsNullOrEmpty(name)) continue;
+                    List<CrossAreaCarrier> list;
+                    if (!index.Textures.TryGetValue(name, out list)) { list = new List<CrossAreaCarrier>(); index.Textures[name] = list; }
+                    if (list.Exists(c => String.Equals(c.Source, source, StringComparison.OrdinalIgnoreCase))) continue;
+                    list.Add(new CrossAreaCarrier { Source = source, ArchivePath = path, MemberName = member.Name });
                 }
             }
-            GlobalBankCache[map] = result;
+        }
+        lock (CrossAreaIndexLock)
+        {
+            CrossAreaIndex existing;
+            if (CrossAreaIndexCache.TryGetValue(key, out existing)) return existing;
+            CrossAreaIndexCache[key] = index;
+        }
+        return index;
+    }
+    public static CrossAreaResult CrossAreaBinding(string texture, string palette, CrossAreaCandidate[] candidates)
+    {
+        CrossAreaResult result = new CrossAreaResult();
+        if (candidates == null || candidates.Length == 0)
+        {
+            result.Reason = "no area archive bank carries " + texture;
             return result;
         }
+        if (candidates.Length == 1)
+        {
+            string only = candidates[0] == null || String.IsNullOrEmpty(candidates[0].Source) ? "unknown bank" : candidates[0].Source;
+            result.Reason = "only one area bank carries " + texture + " (" + only + "); a single copy elsewhere is refused";
+            return result;
+        }
+        string source = null, textureId = null, imageId = null;
+        foreach (CrossAreaCandidate candidate in candidates)
+        {
+            if (candidate == null || String.IsNullOrEmpty(candidate.Source) || String.IsNullOrEmpty(candidate.TextureIdentity) || String.IsNullOrEmpty(candidate.ImageIdentity))
+            {
+                result.Reason = "an area bank cannot supply the same texture and palette for " + texture + (String.IsNullOrEmpty(palette) ? "" : "/" + palette);
+                return result;
+            }
+            if (textureId == null)
+            {
+                textureId = candidate.TextureIdentity;
+                imageId = candidate.ImageIdentity;
+                source = candidate.Source;
+                continue;
+            }
+            if (!String.Equals(textureId, candidate.TextureIdentity, StringComparison.Ordinal))
+            {
+                result.Reason = "area banks carry different texture bytes for " + texture;
+                return result;
+            }
+            if (!String.Equals(imageId, candidate.ImageIdentity, StringComparison.Ordinal))
+            {
+                result.Reason = "area banks carry different palette or image bytes for " + texture + (String.IsNullOrEmpty(palette) ? "" : "/" + palette);
+                return result;
+            }
+            if (String.CompareOrdinal(candidate.Source, source) < 0) source = candidate.Source;
+        }
+        result.Source = source;
+        result.Label = CrossAreaLabelPrefix + " (" + candidates.Length + " identical banks): " + source;
+        return result;
+    }
+    static string ImageIdentity(DqixTextureEvidence.Texture texture, DqixTextureEvidence.Palette palette)
+    {
+        if (texture == null) return null;
+        using (Bitmap bitmap = DqixTextureEvidence.Decode(texture, palette))
+        {
+            try
+            {
+                BitmapData data = bitmap.LockBits(new Rectangle(0, 0, bitmap.Width, bitmap.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+                try
+                {
+                    using (var sha = System.Security.Cryptography.SHA256.Create())
+                    {
+                        byte[] header = new byte[8];
+                        Buffer.BlockCopy(BitConverter.GetBytes(bitmap.Width), 0, header, 0, 4);
+                        Buffer.BlockCopy(BitConverter.GetBytes(bitmap.Height), 0, header, 4, 4);
+                        sha.TransformBlock(header, 0, header.Length, header, 0);
+                        byte[] row = new byte[bitmap.Width * 4];
+                        for (int y = 0; y < bitmap.Height; y++)
+                        {
+                            System.Runtime.InteropServices.Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), row, 0, row.Length);
+                            sha.TransformBlock(row, 0, row.Length, row, 0);
+                        }
+                        sha.TransformFinalBlock(new byte[0], 0, 0);
+                        return BitConverter.ToString(sha.Hash).Replace("-", "");
+                    }
+                }
+                finally { bitmap.UnlockBits(data); }
+            }
+            finally { bitmap.Dispose(); }
+        }
+    }
+    static Donor TryCrossAreaDonor(string map, string texture, string palette, HashSet<string> ownTextures, List<Donor> donors,
+        Dictionary<string, Archive> archives, Dictionary<string, DqixTextureEvidence.Resource> resources,
+        Dictionary<string, string> refusals, Dictionary<string, Donor> bound, StringBuilder evidence,
+        CancellationToken token, out string refusal)
+    {
+        refusal = null;
+        if (String.IsNullOrEmpty(texture) || ownTextures == null || ownTextures.Contains(texture)) return null;
+        string key = texture + "\0" + palette;
+        string prior;
+        if (refusals.TryGetValue(key, out prior)) { refusal = prior; return null; }
+        Donor known;
+        if (bound.TryGetValue(key, out known))
+        {
+            if (!donors.Contains(known)) donors.Add(known);
+            return known;
+        }
+        CrossAreaIndex index = CrossAreaIndexFor(map, token);
+        List<CrossAreaCarrier> carriers;
+        if (!index.Textures.TryGetValue(texture, out carriers) || carriers.Count == 0)
+        {
+            refusal = "no area archive bank carries " + texture + " (" + index.Archives + " .ambl archives, " + index.Banks + " banks searched)";
+            refusals[key] = refusal;
+            return null;
+        }
+        List<CrossAreaCarrier> ordered = carriers.OrderBy(c => c.Source, StringComparer.Ordinal).ToList();
+        CrossAreaCandidate[] candidates = new CrossAreaCandidate[ordered.Count];
+        for (int i = 0; i < ordered.Count; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            CrossAreaCarrier carrier = ordered[i];
+            DqixTextureEvidence.Resource resource = null;
+            if (!resources.TryGetValue(carrier.Source, out resource))
+            {
+                Archive archive = null;
+                if (!archives.TryGetValue(carrier.ArchivePath, out archive))
+                {
+                    try { archive = ReadArchive(carrier.ArchivePath, token); }
+                    catch (InvalidDataException) { archive = null; }
+                    catch (IOException) { archive = null; }
+                    if (archive != null) archives[carrier.ArchivePath] = archive;
+                }
+                if (archive != null)
+                {
+                    Member member;
+                    if (archive.Members.TryGetValue(carrier.MemberName, out member))
+                    {
+                        try { resource = (DqixTextureEvidence.Resource)ReadCoreMethod.Invoke(null, new object[] { member.Data, true }); }
+                        catch (Exception error) { if (error is OperationCanceledException) throw; resource = null; }
+                        if (resource != null) resources[carrier.Source] = resource;
+                    }
+                }
+            }
+            if (resource == null) continue;
+            DqixTextureEvidence.Texture foundTexture = null;
+            int textureCount = 0;
+            foreach (DqixTextureEvidence.Texture textureEntry in resource.Textures)
+                if (String.Equals(DqixTextureEvidence.DisplayName(textureEntry.NameBytes), texture, StringComparison.Ordinal)) { foundTexture = textureEntry; textureCount++; }
+            DqixTextureEvidence.Palette foundPalette = null;
+            int paletteCount = 0;
+            if (!String.IsNullOrEmpty(palette))
+                foreach (DqixTextureEvidence.Palette paletteEntry in resource.Palettes)
+                    if (String.Equals(DqixTextureEvidence.DisplayName(paletteEntry.NameBytes), palette, StringComparison.Ordinal)) { foundPalette = paletteEntry; paletteCount++; }
+            CrossAreaCandidate candidate = new CrossAreaCandidate { Source = carrier.Source };
+            if (textureCount == 1 && foundTexture != null &&
+                (String.IsNullOrEmpty(palette) ? foundTexture.Format == 7 : paletteCount == 1 && foundPalette != null))
+            {
+                candidate.TextureIdentity = DqixTextureEvidence.ContentIdentity(foundTexture);
+                try { candidate.ImageIdentity = ImageIdentity(foundTexture, foundPalette); }
+                catch (InvalidDataException) { candidate.ImageIdentity = null; }
+                catch (ArgumentException) { candidate.ImageIdentity = null; }
+            }
+            candidates[i] = candidate;
+        }
+        CrossAreaResult decision = CrossAreaBinding(texture, palette, candidates);
+        if (!decision.Bound)
+        {
+            refusal = decision.Reason;
+            refusals[key] = refusal;
+            return null;
+        }
+        DqixTextureEvidence.Resource chosen = null;
+        if (!resources.TryGetValue(decision.Source, out chosen))
+        {
+            refusal = "the chosen area bank did not read for " + texture;
+            refusals[key] = refusal;
+            return null;
+        }
+        // Expose only the proved texture and palette to BuildFrame. Appending the whole donor bank
+        // would let its other textures or palettes bypass the proof for later materials.
+        DqixTextureEvidence.Resource exposed = new DqixTextureEvidence.Resource();
+        foreach (DqixTextureEvidence.Texture textureEntry in chosen.Textures)
+            if (String.Equals(DqixTextureEvidence.DisplayName(textureEntry.NameBytes), texture, StringComparison.Ordinal)) { exposed.Textures.Add(textureEntry); break; }
+        if (!String.IsNullOrEmpty(palette))
+            foreach (DqixTextureEvidence.Palette paletteEntry in chosen.Palettes)
+                if (String.Equals(DqixTextureEvidence.DisplayName(paletteEntry.NameBytes), palette, StringComparison.Ordinal)) { exposed.Palettes.Add(paletteEntry); break; }
+        Donor donor = new Donor { Source = decision.Label, Data = exposed };
+        bound[key] = donor;
+        if (!donors.Contains(donor)) donors.Add(donor);
+        if (evidence != null) evidence.AppendLine("Cross-area identical-copy fallback: " + texture + "/" + palette + " -> " + decision.Label);
+        return donor;
     }
     static string Name(byte[] b, int p)
     {
@@ -717,6 +936,10 @@ public static class DqixAreaScenes
                 Need(declaredMember != null, "Missing BMBL shared texture bank: " + declared);
                 if (!String.Equals(storedBankName, declared, StringComparison.Ordinal)) evidence.AppendLine("Bank alias: " + declared + " -> " + storedBankName + ".nsbtx");
             }
+            var crossAreaArchives = new Dictionary<string, Archive>(StringComparer.OrdinalIgnoreCase);
+            var crossAreaResources = new Dictionary<string, DqixTextureEvidence.Resource>(StringComparer.Ordinal);
+            var crossAreaRefusals = new Dictionary<string, string>(StringComparer.Ordinal);
+            var crossAreaBound = new Dictionary<string, Donor>(StringComparer.Ordinal);
             int groupIndex = 0, scriptIndex = 0, nextMaterial = 0; long pixelBudget = 0; int triangleBudget = 0;
             foreach (var group in groups)
             foreach (var member in amdj.Members.Values.Where(m => m.Name.EndsWith(".bmdj", StringComparison.Ordinal) && m.Name.Contains(group.Item1)))
@@ -773,10 +996,18 @@ public static class DqixAreaScenes
                     // Verified zone-chain rule (docs/specs/model-texture-binding.md): the model's own
                     // TEX0 is the first donor, then the AMBL's stored .nsbtx members in reverse archive
                     // index order (last loaded bank is the chain head). First donor with the stored
-                    // name wins. No bank outside this area's archive is consulted.
+                    // name wins. A name absent from this own chain may bind only through the proved
+                    // cross-area identical-copy rule below; never by a single other bank or a name search.
                     var donors = new List<Donor>();
                     donors.Add(new Donor { Source = "model TEX0", Data = own });
                     for (int bi = banks.Count - 1; bi >= 0; bi--) donors.Add(new Donor { Source = banks[bi].Source, Data = banks[bi].Data });
+                    var ownTextures = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (Donor ownDonor in donors)
+                        foreach (DqixTextureEvidence.Texture ownTexture in ownDonor.Data.Textures)
+                        {
+                            string ownTextureName = DqixTextureEvidence.DisplayName(ownTexture.NameBytes);
+                            if (ownTextureName.Length > 0) ownTextures.Add(ownTextureName);
+                        }
                     List<Pattern> patterns = new List<Pattern>(); Member pattern;
                     if ((record.Flags & 8) != 0)
                     {
@@ -821,6 +1052,7 @@ public static class DqixAreaScenes
                         var pair = pairs.Single(p => p.BlockOffset == address.Block && p.ModelIndex == address.ModelInBlock && p.MaterialIndex == address.Material);
                         state.MissingTexture = pair.TextureNameBytes == null ? "" : DqixTextureEvidence.DisplayName(pair.TextureNameBytes);
                         var uv = part.UV.ToList();
+                        string crossAreaRefusal = null;
                         try
                         {
                             Need(String.IsNullOrEmpty(address.UnsupportedReason), address.UnsupportedReason);
@@ -831,17 +1063,30 @@ public static class DqixAreaScenes
                                 Need(String.IsNullOrEmpty(pair.Reason) || pair.Reason == "material-has-no-palette-list-reference", "Unresolved scene texture/palette pairing: " + pair.Reason);
                                 // A missing palette-list reference is an empty palette name, not a display name:
                                 // DisplayName requires the exact 16-byte raw field and must not be called on null.
+                                string restTexture = DqixTextureEvidence.DisplayName(pair.TextureNameBytes);
                                 string restPalette = pair.PaletteNameBytes == null ? "" : DqixTextureEvidence.DisplayName(pair.PaletteNameBytes);
-                                state.Rest = BuildFrame(part, uv, address, donors, DqixTextureEvidence.DisplayName(pair.TextureNameBytes), restPalette, folder, "rest-" + part.MaterialIndex, ref pixelBudget, token);
+                                string restRefusal;
+                                TryCrossAreaDonor(map, restTexture, restPalette, ownTextures, donors, crossAreaArchives, crossAreaResources, crossAreaRefusals, crossAreaBound, evidence, token, out restRefusal);
+                                if (!String.IsNullOrEmpty(restRefusal)) crossAreaRefusal = restRefusal;
+                                state.Rest = BuildFrame(part, uv, address, donors, restTexture, restPalette, folder, "rest-" + part.MaterialIndex, ref pixelBudget, token);
                             }
                             if (state.Track != null)
                                 foreach (var key in state.Track.Keys)
                                 {
                                     string id = key.Texture + "\0" + key.Palette; if (state.Frames.ContainsKey(id)) continue;
+                                    string keyRefusal;
+                                    TryCrossAreaDonor(map, key.Texture, key.Palette, ownTextures, donors, crossAreaArchives, crossAreaResources, crossAreaRefusals, crossAreaBound, evidence, token, out keyRefusal);
+                                    if (!String.IsNullOrEmpty(keyRefusal)) crossAreaRefusal = keyRefusal;
                                     state.Frames.Add(id, BuildFrame(part, uv, address, donors, key.Texture, key.Palette, folder, "pattern-" + part.MaterialIndex + "-" + state.Frames.Count, ref pixelBudget, token));
                                 }
                         }
-                        catch (InvalidDataException error) { state.Rest = null; state.Frames.Clear(); state.MissingReason = error.Message; evidence.AppendLine(record.Name + "/" + part.MaterialName + " untextured: " + error.Message); }
+                        catch (InvalidDataException error)
+                        {
+                            string failure = error.Message;
+                            if (!String.IsNullOrEmpty(crossAreaRefusal) && failure.IndexOf("Cross-area identical-copy rule", StringComparison.Ordinal) < 0)
+                                failure += " Cross-area identical-copy rule: " + crossAreaRefusal + ".";
+                            state.Rest = null; state.Frames.Clear(); state.MissingReason = failure; evidence.AppendLine(record.Name + "/" + part.MaterialName + " untextured: " + failure);
+                        }
                         part.UV = uv;
                     }
                     if ((record.Flags & 16) != 0)

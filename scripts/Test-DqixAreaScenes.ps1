@@ -29,6 +29,29 @@ Reject 'Unterminated scene string rejects' {[DqixAreaScenes]::ReadScript($bad)}
 Assert 'Direct-colour scene rule accepts a palette-less format 7 texture' ([DqixAreaScenes]::DirectColourSceneTexture('',7))
 Assert 'Direct-colour scene rule refuses a palette-less non-format-7 texture' (-not [DqixAreaScenes]::DirectColourSceneTexture('',3) -and -not [DqixAreaScenes]::DirectColourSceneTexture($null,4))
 Assert 'Direct-colour scene rule refuses a format 7 texture that names a palette' (-not [DqixAreaScenes]::DirectColourSceneTexture('pal',7))
+# Cross-area identical-copy rule: bind only when >=2 independent area banks carry the exact name
+# and every carrier has identical stored texture content and identical decoded image bytes for the
+# material palette. No name search, no single-copy fallback, no differing-copy guess.
+$caA=[DqixAreaScenes+CrossAreaCandidate]::new();$caA.Source='Z/Z.nsbtx';$caA.TextureIdentity='T1';$caA.ImageIdentity='I1'
+$caB=[DqixAreaScenes+CrossAreaCandidate]::new();$caB.Source='A/A.nsbtx';$caB.TextureIdentity='T1';$caB.ImageIdentity='I1'
+$caNone=[DqixAreaScenes]::CrossAreaBinding('tex','pal',[DqixAreaScenes+CrossAreaCandidate[]]@())
+Assert 'Cross-area rule refuses a name in no bank' (-not $caNone.Bound -and $caNone.Reason -like 'no area archive bank carries tex*')
+$caOne=[DqixAreaScenes]::CrossAreaBinding('tex','pal',[DqixAreaScenes+CrossAreaCandidate[]]@($caA))
+Assert 'Cross-area rule refuses a single-bank copy' (-not $caOne.Bound -and $caOne.Reason -like '*only one area bank carries tex (Z/Z.nsbtx)*')
+$caTwo=[DqixAreaScenes]::CrossAreaBinding('tex','pal',[DqixAreaScenes+CrossAreaCandidate[]]@($caA,$caB))
+Assert 'Cross-area rule binds identical copies in two banks and sorts the source' ($caTwo.Bound -and $caTwo.Label -ceq 'cross-area identical-copy fallback (2 identical banks): A/A.nsbtx' -and $caTwo.Source -ceq 'A/A.nsbtx')
+$caDiffT=[DqixAreaScenes+CrossAreaCandidate]::new();$caDiffT.Source='C/C.nsbtx';$caDiffT.TextureIdentity='T2';$caDiffT.ImageIdentity='I1'
+$caDiff=[DqixAreaScenes]::CrossAreaBinding('tex','pal',[DqixAreaScenes+CrossAreaCandidate[]]@($caA,$caDiffT))
+Assert 'Cross-area rule refuses banks with different texture bytes' (-not $caDiff.Bound -and $caDiff.Reason -like '*different texture bytes for tex*')
+$caDiffI=[DqixAreaScenes+CrossAreaCandidate]::new();$caDiffI.Source='C/C.nsbtx';$caDiffI.TextureIdentity='T1';$caDiffI.ImageIdentity='I2'
+$caImage=[DqixAreaScenes]::CrossAreaBinding('tex','pal',[DqixAreaScenes+CrossAreaCandidate[]]@($caA,$caDiffI))
+Assert 'Cross-area rule refuses banks with different palette or image bytes' (-not $caImage.Bound -and $caImage.Reason -like '*different palette or image bytes for tex/pal*')
+$caMissing=[DqixAreaScenes+CrossAreaCandidate]::new();$caMissing.Source='C/C.nsbtx';$caMissing.TextureIdentity='T1';$caMissing.ImageIdentity=''
+$caUnproved=[DqixAreaScenes]::CrossAreaBinding('tex','pal',[DqixAreaScenes+CrossAreaCandidate[]]@($caA,$caMissing))
+Assert 'Cross-area rule refuses a carrier without a proved texture and palette' (-not $caUnproved.Bound -and $caUnproved.Reason -like '*cannot supply the same texture and palette for tex/pal*')
+$caThree=[DqixAreaScenes+CrossAreaCandidate]::new();$caThree.Source='M/M.nsbtx';$caThree.TextureIdentity='T1';$caThree.ImageIdentity='I1'
+$caCount=[DqixAreaScenes]::CrossAreaBinding('tex','pal',[DqixAreaScenes+CrossAreaCandidate[]]@($caA,$caB,$caThree))
+Assert 'Cross-area rule reports the identical-bank count' ($caCount.Bound -and $caCount.Label -ceq 'cross-area identical-copy fallback (3 identical banks): A/A.nsbtx')
 $panel=[DqixMapViewPanel]::new($null,$null)
 try{
     $tree=$panel.Controls.Find('MapObjects',$true);$phaseControl=$panel.Controls.Find('MapTimeOfDay',$true);$fit=$panel.Controls.Find('FitMapView',$true);$focus=$panel.Controls.Find('FocusMapObject',$true)
@@ -186,6 +209,26 @@ if(!$SkipRealAreas){
         Assert 'Placement bounds cover the placed object' (!$placementBounds.IsEmpty -and ($placementBounds.SizeX+$placementBounds.SizeY+$placementBounds.SizeZ) -gt 0)
         Assert 'First visible day phase resolves for the area' ($direct.FirstVisibleTimeOfDay() -ge 0 -and $direct.FirstVisibleTimeOfDay() -le 3)
     } finally { if($direct){$direct.Dispose()} }
+    $crossCovered=$null
+    try{
+        $crossCovered=[DqixAreaScenes]::Load($options,'Z05M01',$token,$null)
+        $crossState=@($crossCovered.States|Where-Object {$_.MissingTexture -ceq 'z01ds02' -and $_.Part.ModelName -ceq 'Z05MO01A'})[0]
+        Assert 'Z05M01 binds z01ds02 by the proved cross-area identical-copy rule' ($crossState -ne $null -and $crossState.Rest -ne $null -and $crossState.Rest.TextureName -ceq 'z01ds02' -and $crossState.Rest.TextureSource -ceq 'cross-area identical-copy fallback (2 identical banks): Z01M01/Z01M01T1.nsbtx' -and $crossState.Rest.PaletteSource -ceq 'cross-area identical-copy fallback (2 identical banks): Z01M01/Z01M01T1.nsbtx' -and (Test-Path -LiteralPath $crossState.Rest.Path -PathType Leaf))
+        Assert 'Z05M01 records the cross-area proof and removes the missing texture entry' ($crossCovered.Evidence.Contains('Cross-area identical-copy fallback: z01ds02/z01ds02_pl -> cross-area identical-copy fallback (2 identical banks): Z01M01/Z01M01T1.nsbtx') -and @($crossCovered.Missing|Where-Object {$_.Kind -eq 'missing-texture' -and $_.Texture -ceq 'z01ds02'}).Count -eq 0)
+    } finally { if($crossCovered){$crossCovered.Dispose()} }
+    foreach($refusalCase in @(
+        @('B07M07','x04m23wal06','only one area bank carries x04m23wal06 (X04M23/X04M23T1.nsbtx); a single copy elsewhere is refused'),
+        @('M09M12','m09m01wal01','area banks carry different texture bytes for m09m01wal01'),
+        @('C01','c01m00grd02','no area archive bank carries c01m00grd02 (681 .ambl archives, 737 banks searched)'),
+        @('S14M04','s14m01wll01','Native texture rotation is not enabled in the bounded SRT proof.'))){
+        $refusedScene=$null
+        try{
+            $refusedScene=[DqixAreaScenes]::Load($options,$refusalCase[0],$token,$null)
+            $refusedState=@($refusedScene.States|Where-Object {$_.MissingTexture -ceq $refusalCase[1]})[0]
+            $refusedEntry=@($refusedScene.Missing|Where-Object {$_.Kind -eq 'missing-texture' -and $_.Texture -ceq $refusalCase[1]})[0]
+            Assert ($refusalCase[0]+' keeps '+$refusalCase[1]+' refused with its proof reason') ($refusedState -ne $null -and $refusedState.Rest -eq $null -and $refusedEntry -ne $null -and $refusedEntry.Detail -like ('*'+$refusalCase[2]+'*'))
+        } finally { if($refusedScene){$refusedScene.Dispose()} }
+    }
     foreach($p in $protected.Keys){Assert 'Original area archive remains unchanged' ((Get-FileHash -LiteralPath $p).Hash -ceq $protected[$p])}
     if(!$SkipUI){
         function Pump([scriptblock]$Ready){$clock=[Diagnostics.Stopwatch]::StartNew();while(!(& $Ready)){[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 15;if($clock.Elapsed.TotalSeconds -gt 90){throw 'Area UI timeout'}}}
@@ -236,7 +279,10 @@ if(!$SkipRealAreas){
             Assert 'Day phase change re-renders the scene' ($mapPanel.RenderCount -gt $renders)
             Assert 'Map panel switches to Z05M01' ($mapPanel.SelectMap('Z05M01'))
             Pump {$mapPanel.CurrentMap -ceq 'Z05M01' -and ($mapPanel.Ready -or $mapPanel.Failed)}
-            Assert 'Map panel selects its missing texture entry' ($mapPanel.Ready -and !$mapPanel.Failed -and $mapPanel.MissingCount -eq 1 -and $mapPanel.SelectMissing('missing-texture','z01ds02') -and $mapPanel.StatusLine -match 'Selected: missing-texture z01ds02')
+            Assert 'Map panel shows no missing texture for cross-area-bound Z05M01' ($mapPanel.Ready -and !$mapPanel.Failed -and $mapPanel.MissingCount -eq 0)
+            Assert 'Map panel switches to B07M07' ($mapPanel.SelectMap('B07M07'))
+            Pump {$mapPanel.CurrentMap -ceq 'B07M07' -and ($mapPanel.Ready -or $mapPanel.Failed)}
+            Assert 'Map panel selects its single-bank refused missing texture entry' ($mapPanel.Ready -and !$mapPanel.Failed -and $mapPanel.MissingCount -eq 1 -and $mapPanel.SelectMissing('missing-texture','x04m23wal06') -and $mapPanel.StatusLine -match 'Selected: missing-texture x04m23wal06')
             $loads=$mapPanel.SceneLoadCount
             Assert 'Switching back to F02 reuses the resident scene' ($mapPanel.SelectMap('F02') -and $mapPanel.LastLoadSource -ceq 'cache' -and $mapPanel.SceneLoadCount -eq $loads)
             Pump {$mapPanel.Ready}
