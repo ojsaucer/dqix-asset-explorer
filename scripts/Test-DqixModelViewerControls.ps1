@@ -27,7 +27,7 @@ Add-Type -AssemblyName WindowsBase
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run with powershell.exe -STA.'}
 if('DqixModelResources' -as [type]){throw 'Run in a fresh PowerShell process.'}
 if(!$CheckpointPath){$CheckpointPath='C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f\checkpoint\viewer-checkpoint.json'}
-if(!$TestRoot){$TestRoot=Join-Path (Split-Path -Parent $PSScriptRoot) 'q1g-work\controls-run'}
+if(!$TestRoot){. "$PSScriptRoot\DqixTestOutput.ps1"; $TestRoot=Get-DqixTestRoot 'mvc'}
 $run=Join-Path ([IO.Path]::GetFullPath($TestRoot)) ('run_'+[guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($run)|Out-Null
 $checks=[Collections.Generic.List[object]]::new()

@@ -50,7 +50,7 @@ Text $path ($manifest|ConvertTo-Json -Depth 8);$expected=Hash $path
 $originalPath=$manifest.Files[0].Path;$manifest.Files[0].Path='..\DqixA.cs';Text $path ($manifest|ConvertTo-Json -Depth 8);$badHash=Hash $path
 Reject 'Snapshot file traversal is rejected' {Read-DqixValidationSnapshot $path $badHash $run $none} 'escapes'
 $manifest.Files[0].Path=$originalPath;Text $path ($manifest|ConvertTo-Json -Depth 8);$expected=Hash $path
-Reject 'A snapshot cannot silently change its dataset root' {Read-DqixValidationSnapshot $path $expected $PSScriptRoot $none} 'workspace mismatch'
+Reject 'A snapshot cannot silently change its dataset root' {Read-DqixValidationSnapshot $path $expected (Split-Path -Parent $run) $none} 'workspace mismatch'
 $cancel=[Threading.CancellationTokenSource]::new();$cancel.Cancel()
 try{Reject 'Snapshot verification observes cancellation' {Read-DqixValidationSnapshot $path $expected $run $cancel.Token} 'cancel'}finally{$cancel.Dispose()}
 $startupFixture=Join-Path $run 'startup.ps1'

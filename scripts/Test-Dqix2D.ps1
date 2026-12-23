@@ -17,7 +17,8 @@ Add-Type -AssemblyName System.Drawing
 if (-not ('DqixGraphics' -as [type])) {
     Add-Type -Path (Join-Path $PSScriptRoot '..\src\DqixDesktop\Graphics\DqixGraphics.cs'),(Join-Path $PSScriptRoot '..\src\DqixDesktop\Containers\DqixNarc.cs') -ReferencedAssemblies System.Drawing
 }
-$run = Join-Path (Join-Path $PSScriptRoot 'TEST_2D') ('run_' + [Guid]::NewGuid().ToString('N'))
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$run = New-DqixTestRun '2d'
 $fixtures = Join-Path $run 'fixtures'
 [IO.Directory]::CreateDirectory($fixtures) | Out-Null
 $results = New-Object 'System.Collections.Generic.List[object]'

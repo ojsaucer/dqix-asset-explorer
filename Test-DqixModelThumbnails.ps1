@@ -275,7 +275,7 @@ public static class ThumbProbe {
     # --- Models list/grid parity with preserved state (section 2 rules 3-7) ---
     $library=[DqixViewerLibrary]::new([Management.Automation.PSObject[]]@(),[Management.Automation.PSObject[]]@(),$run,[string[]]@())
     $options=[DqixModelOptions]::new()
-    $options.Workspace=$PSScriptRoot;$options.CacheDirectory=Join-Path $run 'model-cache'
+    $options.Workspace=$run;$options.CodeDirectory=$PSScriptRoot;$options.CacheDirectory=Join-Path $run 'model-cache'
     foreach($name in @('DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs')){
         $options.HelperHashes.Add($name,$hashes[$name])
     }

@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param([string]$TestRoot)
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
-if(!$TestRoot){$TestRoot=(Join-Path $PSScriptRoot 'TEST_PORTABLE_LIBRARY')}
+if(!$TestRoot){. "$PSScriptRoot\DqixTestOutput.ps1"; $TestRoot=Get-DqixTestRoot 'plib'}
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $run=Join-Path $TestRoot ([guid]::NewGuid().ToString('N'))

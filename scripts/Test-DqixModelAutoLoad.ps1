@@ -40,7 +40,10 @@ $flags=[Reflection.BindingFlags]'Instance,NonPublic'
 $browser=$null
 $library=if($startup){$startup.Library}else{[DqixViewerLibrary]::new([Management.Automation.PSObject[]]@(),[Management.Automation.PSObject[]]@(),$run,[string[]]@())}
 $options=[DqixModelOptions]::new()
-$options.Workspace=(Split-Path -Parent $PSScriptRoot);$options.CacheDirectory=Join-Path $run 'model-cache'
+$repoRoot=Split-Path -Parent $PSScriptRoot
+$options.Workspace=if($NativeSmoke){$repoRoot}else{$run}
+$options.CodeDirectory=$repoRoot
+$options.CacheDirectory=if($NativeSmoke){Join-Path $repoRoot 'VIEWER_USER_DATA\model-cache'}else{Join-Path $run 'model-cache'}
 foreach($name in @('DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs')){
     $options.HelperHashes.Add($name,$hashes[$name])
 }

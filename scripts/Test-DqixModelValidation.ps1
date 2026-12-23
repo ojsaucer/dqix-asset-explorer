@@ -2,7 +2,7 @@
 param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-$Workspace=(Split-Path -Parent $PSScriptRoot)
+$Workspace=''
 $path=Join-Path $PSScriptRoot 'Invoke-DqixModelValidation.ps1'
 $tokens=$null;$errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
@@ -42,6 +42,7 @@ Reject 'Negative skip rows reject explicitly' {[DqixModelFrameChecks]::Foregroun
 Reject 'Empty capture region rejects explicitly' {[DqixModelFrameChecks]::Foreground($pixels,640,480,480)}
 . "$PSScriptRoot\DqixTestOutput.ps1"
 $run=New-DqixTestRun 'mv'
+$Workspace=$run
 trap { $failure=$_; Clear-DqixTestRun -Path $run -Quiet; throw $failure }
 [IO.Directory]::CreateDirectory($run)|Out-Null
 $frame=Join-Path $run 'fixture-frame.bin'

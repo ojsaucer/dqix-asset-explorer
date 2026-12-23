@@ -14,7 +14,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 # A `$TestRoot=(Join-Path $PSScriptRoot ...)` param default binds empty under -File
 # with [CmdletBinding()], so resolve the default here where $PSScriptRoot is populated.
-if(!$TestRoot){$TestRoot=Join-Path $PSScriptRoot 'TEST_VIEWER'}
+if(!$TestRoot){. "$PSScriptRoot\DqixTestOutput.ps1"; $TestRoot=Get-DqixTestRoot 'svsel'}
 if (!('DqixTextureViewer' -as [type])) { & "$PSScriptRoot\CompileAll2.ps1" 6>$null }
 $run = Join-Path ([IO.Path]::GetFullPath($TestRoot)) ('run_' + [Guid]::NewGuid().ToString('N'))
 $fixture = Join-Path $run 'fixture-input'

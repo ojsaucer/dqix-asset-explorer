@@ -3,7 +3,7 @@ param(
     [string]$TestRoot
 )
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
-if(!$TestRoot){$TestRoot=(Join-Path (Split-Path -Parent $PSScriptRoot) 'TEST_PRIVATE_VALIDATION')}
+if(!$TestRoot){. "$PSScriptRoot\DqixTestOutput.ps1"; $TestRoot=Get-DqixTestRoot 'pval'}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $run = Join-Path $TestRoot ([Guid]::NewGuid().ToString('N'))
