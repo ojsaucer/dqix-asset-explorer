@@ -60,6 +60,12 @@ public static class DqixMapGeometryExport
     /// <summary>Exports one map, with or without the collision layer the Maps panel toggles.</summary>
     public static Result Export(DqixModelOptions options, string mapId, string destinationDirectory, CancellationToken token, bool includeCollision)
     {
+        return Export(options, mapId, destinationDirectory, token, includeCollision, DqixAreaScenes.ExportTextureChoices(mapId));
+    }
+
+    /// <summary>Exports one map with explicit chosen versions for differing-copy textures.</summary>
+    public static Result Export(DqixModelOptions options, string mapId, string destinationDirectory, CancellationToken token, bool includeCollision, IDictionary<string, string> textureChoices)
+    {
         if (options == null) throw new ArgumentNullException("options");
         if (!ValidName(mapId)) throw new ArgumentException("A map id is required, for example B01M0001.");
         if (String.IsNullOrEmpty(destinationDirectory)) throw new ArgumentException("A destination folder is required.");
@@ -81,7 +87,7 @@ public static class DqixMapGeometryExport
         // whole of it is removed. Replayed from v1/01 c47e517.
         try
         {
-        using (DqixAreaScenes.Scene scene = DqixAreaScenes.Load(options, mapId, token, null))
+        using (DqixAreaScenes.Scene scene = DqixAreaScenes.Load(options, mapId, token, null, textureChoices))
         {
             result.AmblPath = scene.AmblPath;
             result.AmblSHA256 = scene.AmblSHA256;
@@ -142,6 +148,12 @@ public static class DqixMapGeometryExport
     /// <summary>Exports one map scene, with or without the collision layer the Maps panel toggles.</summary>
     public static Result ExportScene(DqixModelOptions options, string mapId, string destinationDirectory, CancellationToken token, bool includeCollision)
     {
+        return ExportScene(options, mapId, destinationDirectory, token, includeCollision, DqixAreaScenes.ExportTextureChoices(mapId));
+    }
+
+    /// <summary>Exports one map scene with explicit chosen versions for differing-copy textures.</summary>
+    public static Result ExportScene(DqixModelOptions options, string mapId, string destinationDirectory, CancellationToken token, bool includeCollision, IDictionary<string, string> textureChoices)
+    {
         if (options == null) throw new ArgumentNullException("options");
         if (!ValidName(mapId)) throw new ArgumentException("A map id is required, for example B01M0001.");
         if (String.IsNullOrEmpty(destinationDirectory)) throw new ArgumentException("A destination folder is required.");
@@ -156,7 +168,7 @@ public static class DqixMapGeometryExport
             DqixExportRules.RequireNewFile(path, "map scene file name");
         try
         {
-        using (DqixAreaScenes.Scene scene = DqixAreaScenes.Load(options, mapId, token, null))
+        using (DqixAreaScenes.Scene scene = DqixAreaScenes.Load(options, mapId, token, null, textureChoices))
         {
             result.AmblPath = scene.AmblPath; result.AmblSHA256 = scene.AmblSHA256;
             result.AmdjPath = scene.AmdjPath; result.AmdjSHA256 = scene.AmdjSHA256;
