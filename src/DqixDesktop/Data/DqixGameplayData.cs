@@ -2074,6 +2074,7 @@ public sealed class DqixNatPreview
     public string Reason = "";
     public string SourceName = "";
     public string SourceSHA256 = "";
+    public byte[] StoredBytes;
     public string Family = "";
     public string Layout = "";
     public string Note = "";
@@ -2222,6 +2223,7 @@ public sealed class DqixNatPreview
             if (storedBytes == null) throw new InvalidDataException("data table bytes are missing");
             preview.StoredLength = storedBytes.Length;
             preview.DecodedLength = storedBytes.Length;
+            preview.StoredBytes = storedBytes;
             using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
                 preview.SourceSHA256 = BitConverter.ToString(sha.ComputeHash(storedBytes)).Replace("-", "").ToLowerInvariant();
             preview.Family = FamilyOf(preview.SourceName);
@@ -2744,10 +2746,95 @@ public sealed class DqixNatPreview
         }
         return bitmap;
     }
+
+    void NeedOk()
+    {
+        if (Status != "ok") throw new InvalidDataException(Reason);
+    }
+
+    // CSV with the same dynamic columns the panel shows. Values stay as decoded by the reader;
+    // no meaning is attached to a raw field. Rows are in the reader's proved order.
+    public string ToCsv()
+    {
+        NeedOk();
+        StringBuilder text = new StringBuilder();
+        for (int c = 0; c < Columns.Count; c++)
+        {
+            if (c > 0) text.Append(',');
+            text.Append(DqixSoundTableText.Csv(Columns[c]));
+        }
+        text.Append("\r\n");
+        foreach (string[] row in Rows)
+        {
+            for (int c = 0; c < Columns.Count; c++)
+            {
+                if (c > 0) text.Append(',');
+                text.Append(DqixSoundTableText.Csv(c < row.Length ? row[c] : ""));
+            }
+            text.Append("\r\n");
+        }
+        return text.ToString();
+    }
+
+    // JSON with the dynamic columns as string fields. The reader's layout and note stay beside the
+    // rows so a third-party reader can see what each value is and what stayed raw.
+    public string ToJson()
+    {
+        NeedOk();
+        StringBuilder text = new StringBuilder();
+        text.Append("{\"Schema\":\"dqix-nat-data-table-v1\"");
+        text.Append(",\"Source\":\"").Append(DqixSoundTableText.Json(SourceName)).Append('"');
+        text.Append(",\"SourceSHA256\":\"").Append(DqixSoundTableText.Json(SourceSHA256)).Append('"');
+        text.Append(",\"Family\":\"").Append(DqixSoundTableText.Json(Family)).Append('"');
+        text.Append(",\"Layout\":\"").Append(DqixSoundTableText.Json(Layout)).Append('"');
+        text.Append(",\"Note\":\"").Append(DqixSoundTableText.Json(Note)).Append('"');
+        text.Append(",\"Columns\":[");
+        for (int c = 0; c < Columns.Count; c++)
+        {
+            if (c > 0) text.Append(',');
+            text.Append('"').Append(DqixSoundTableText.Json(Columns[c])).Append('"');
+        }
+        text.Append("],\"Rows\":[");
+        for (int r = 0; r < Rows.Count; r++)
+        {
+            if (r > 0) text.Append(',');
+            string[] row = Rows[r];
+            text.Append('{');
+            for (int c = 0; c < Columns.Count; c++)
+            {
+                if (c > 0) text.Append(',');
+                text.Append('"').Append(DqixSoundTableText.Json(Columns[c])).Append("\":\"");
+                text.Append(DqixSoundTableText.Json(c < row.Length ? row[c] : "")).Append('"');
+            }
+            text.Append('}');
+        }
+        text.Append("]}");
+        return text.ToString();
+    }
+
+    public string ExportCsvTo(string destination)
+    {
+        NeedOk();
+        string full = DqixExportRules.RequireNewFile(destination, "CSV file name");
+        string directory = Path.GetDirectoryName(full);
+        if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        File.WriteAllText(full, ToCsv(), new UTF8Encoding(false));
+        return full;
+    }
+
+    public string ExportJsonTo(string destination)
+    {
+        NeedOk();
+        string full = DqixExportRules.RequireNewFile(destination, "JSON file name");
+        string directory = Path.GetDirectoryName(full);
+        if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        File.WriteAllText(full, ToJson(), new UTF8Encoding(false));
+        return full;
+    }
 }
 
 // Preview panel for one NAT data table. It shows the dynamic columns and rows returned by
-// DqixNatPreview, keeps the named refusal verbatim, and exports the same rendered table bitmap.
+// DqixNatPreview, keeps the named refusal verbatim, and exports CSV/JSON plus the rendered table bitmap.
 // Main-window routing is a v1/06 handoff: Agent 1 wires the Data tables route and OpenMember.
 public sealed class DqixNatPreviewPanel : System.Windows.Forms.UserControl
 {
@@ -2765,14 +2852,50 @@ public sealed class DqixNatPreviewPanel : System.Windows.Forms.UserControl
         Dock = System.Windows.Forms.DockStyle.Bottom, Height = 44, AutoEllipsis = true, Name = "NatPreviewStatus",
         Text = "Select a NAT data table to preview its rows."
     };
+    readonly System.Windows.Forms.FlowLayoutPanel actions = new System.Windows.Forms.FlowLayoutPanel
+    {
+        Dock = System.Windows.Forms.DockStyle.Top, AutoSize = true, Name = "NatExportActions"
+    };
+    readonly System.Windows.Forms.Button exportCsv = new System.Windows.Forms.Button();
+    readonly System.Windows.Forms.Button exportJson = new System.Windows.Forms.Button();
     public const int MaxRows = 20000;
 
     public DqixNatPreviewPanel()
     {
         Name = "DqixNatPreviewPanel";
+        exportCsv.Text = "Export CSV..."; exportCsv.AutoSize = true; exportCsv.Name = "NatExportCsv"; exportCsv.Enabled = false;
+        exportCsv.Click += delegate
+        {
+            using (System.Windows.Forms.SaveFileDialog dialog = new System.Windows.Forms.SaveFileDialog())
+            {
+                dialog.Title = "Export this data table as CSV";
+                dialog.Filter = "CSV (*.csv)|*.csv|All files (*.*)|*.*";
+                dialog.FileName = DqixSoundTableText.Stem(LastPreview == null ? null : LastPreview.SourceName, "data-table") + ".csv";
+                dialog.OverwritePrompt = false;
+                if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return;
+                try { ExportCsvTo(dialog.FileName); }
+                catch (Exception error) { status.Text = "CSV export refused: " + error.Message; }
+            }
+        };
+        exportJson.Text = "Export JSON..."; exportJson.AutoSize = true; exportJson.Name = "NatExportJson"; exportJson.Enabled = false;
+        exportJson.Click += delegate
+        {
+            using (System.Windows.Forms.SaveFileDialog dialog = new System.Windows.Forms.SaveFileDialog())
+            {
+                dialog.Title = "Export this data table as JSON";
+                dialog.Filter = "JSON (*.json)|*.json|All files (*.*)|*.*";
+                dialog.FileName = DqixSoundTableText.Stem(LastPreview == null ? null : LastPreview.SourceName, "data-table") + ".json";
+                dialog.OverwritePrompt = false;
+                if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return;
+                try { ExportJsonTo(dialog.FileName); }
+                catch (Exception error) { status.Text = "JSON export refused: " + error.Message; }
+            }
+        };
+        actions.Controls.Add(exportCsv); actions.Controls.Add(exportJson);
         Controls.Add(grid);
         Controls.Add(status);
         Controls.Add(summary);
+        Controls.Add(actions);
     }
 
     public DqixNatPreview LastPreview { get; private set; }
@@ -2841,9 +2964,27 @@ public sealed class DqixNatPreviewPanel : System.Windows.Forms.UserControl
             }
         }
         finally { grid.EndUpdate(); }
+        exportCsv.Enabled = preview.Status == "ok";
+        exportJson.Enabled = preview.Status == "ok";
         status.Text = preview.Status == "ok"
             ? "Parsed " + preview.SourceName + ": " + preview.Rows.Count + " row(s) rendered."
             : "Refused " + preview.SourceName + ": " + preview.Reason;
+    }
+
+    public string ExportCsvTo(string destination)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No NAT data table is displayed.");
+        string path = LastPreview.ExportCsvTo(destination);
+        status.Text = "Exported " + LastPreview.Rows.Count + " row(s) as CSV to " + path + ".";
+        return path;
+    }
+
+    public string ExportJsonTo(string destination)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No NAT data table is displayed.");
+        string path = LastPreview.ExportJsonTo(destination);
+        status.Text = "Exported " + LastPreview.Rows.Count + " row(s) as JSON to " + path + ".";
+        return path;
     }
 
     // Export the NAT data table currently displayed by this panel. Agent 1 or the All Files export
@@ -2859,7 +3000,7 @@ public sealed class DqixNatPreviewPanel : System.Windows.Forms.UserControl
     public string ControlReport()
     {
         List<string> names = new List<string>();
-        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status })
+        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status, exportCsv, exportJson })
             if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
         names.Sort(StringComparer.Ordinal);
         return String.Join(",", names.ToArray()) + "; Renderer=DqixNatPreview.RenderTableBitmap; Reader=DqixNatPreview.Read; Export=DqixNatPreviewPanel.ExportDisplayed";
@@ -2867,7 +3008,7 @@ public sealed class DqixNatPreviewPanel : System.Windows.Forms.UserControl
 
     public static readonly string[] RequiredControls = new string[]
     {
-        "NatPreviewGrid", "NatPreviewSummary", "NatPreviewStatus"
+        "NatPreviewGrid", "NatPreviewSummary", "NatPreviewStatus", "NatExportCsv", "NatExportJson"
     };
 
     public static List<string> MissingControls(string report)
