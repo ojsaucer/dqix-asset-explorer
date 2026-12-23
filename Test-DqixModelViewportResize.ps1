@@ -175,13 +175,13 @@ try {
     ResizeViewport 'dsBelowNative' 180 150
     Assert 'DS-screen mode downscales below native size instead of clipping a 256x192 frame' ($reports.dsBelowNative.ImageWidth -eq 180 -and $reports.dsBelowNative.ImageHeight -eq 150)
     # Put an unmistakable marker around the synthetic 256x192 source frame and invoke
-    # the actual production Upscale path at the small panel size. This verifies the
+    # the actual production RenderFrameToSurface path at the small panel size. This verifies the
     # whole fixed screen is fitted (with letterboxing), not merely a correctly-sized
     # output bitmap containing a cropped source rectangle.
     $screen=[DqixModelFrame]::new(256,192,28,32,42)
     for($y=0;$y -lt 192;$y++) { for($x=0;$x -lt 256;$x++) { if($x -lt 4 -or $x -ge 252 -or $y -lt 4 -or $y -ge 188) { $i=($y*256+$x)*4;$screen.Pixels[$i]=0;$screen.Pixels[$i+1]=0;$screen.Pixels[$i+2]=255;$screen.Pixels[$i+3]=255 } } }
     $surface.Size=[Drawing.Size]::new(180,150)
-    $tinyScreen=InvokePrivate $browser 'Upscale' ([object[]]@($screen))
+    $tinyScreen=InvokePrivate $browser 'RenderFrameToSurface' ([object[]]@($screen))
     try {
         $markerColor=[Drawing.Color]::FromArgb(255,0,0)
         Assert 'Downscaled DS frame preserves its top and bottom edges inside the panel' ($tinyScreen.GetPixel(90,7).ToArgb() -eq $markerColor.ToArgb() -and $tinyScreen.GetPixel(90,141).ToArgb() -eq $markerColor.ToArgb())
