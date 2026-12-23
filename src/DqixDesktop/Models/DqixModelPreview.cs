@@ -153,8 +153,18 @@ public sealed class DqixModelBrowser : Forms.UserControl
     readonly Forms.TrackBar lightAngle = new Forms.TrackBar();
     readonly Forms.Label lightAngleLabel = new Forms.Label();
     readonly Forms.Label stateLabel = new Forms.Label();
-    bool changingPart, settingLightAngle;
+        bool changingPart, settingLightAngle;
     double lightAngleDegrees;
+    DqixViewerTheme browserTheme = DqixViewerTheme.Light;
+    readonly List<DqixModelButton> themeButtons = new List<DqixModelButton>();
+    readonly List<Forms.Control> themePanels = new List<Forms.Control>();
+    readonly List<Forms.Control> themeSeparators = new List<Forms.Control>();
+    readonly List<Forms.Label> themeMutedLabels = new List<Forms.Label>();
+    readonly List<Forms.CheckBox> themeChecks = new List<Forms.CheckBox>();
+    readonly List<Forms.Panel> groupPanels = new List<Forms.Panel>();
+    Forms.Panel stageHost, statusHost;
+    Forms.TableLayoutPanel meshPanel;
+    bool lastLoadFailed, lastLoadCancelled;
     // A middle-button drag, or a Shift plus left-button drag, moves the model in the view plane
     // instead of orbiting it.
     bool panning;
@@ -185,7 +195,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     readonly Forms.ComboBox clipBox = new Forms.ComboBox();
 
-    readonly Forms.Button playAnimation = new Forms.Button(), stopAnimation = new Forms.Button(), resetBindPose = new Forms.Button(), slowerAnimation = new Forms.Button(), normalAnimation = new Forms.Button(), fasterAnimation = new Forms.Button(), advancedAnimationToggle = new Forms.Button();
+        readonly DqixModelButton playAnimation = new DqixModelButton(), stopAnimation = new DqixModelButton(), resetBindPose = new DqixModelButton(), slowerAnimation = new DqixModelButton(), normalAnimation = new DqixModelButton(), fasterAnimation = new DqixModelButton(), fastestAnimation = new DqixModelButton(), advancedAnimationToggle = new DqixModelButton();
+    readonly Forms.FlowLayoutPanel animationTools = new Forms.FlowLayoutPanel();
 
     readonly Forms.NumericUpDown animationFrame = new Forms.NumericUpDown();
 
@@ -748,7 +759,48 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     // controls are themed by the viewer; this only carries the current mode outward.
 
-    public bool DarkMode { get; set; }
+        public bool DarkMode
+    {
+        get { return browserTheme.IsDark; }
+        set { ApplyBrowserTheme(DqixViewerTheme.For(value)); }
+    }
+
+    // Applies the viewer palette to the controls the generic theme walk does not paint: the
+    // painted buttons with their selected state, the hierarchy tree, the inspection and status
+    // boxes and the muted group labels. The preview stage keeps its dark surface in both themes.
+    public void ApplyBrowserTheme(DqixViewerTheme theme)
+    {
+        if (theme == null) theme = DqixViewerTheme.Light;
+        browserTheme = theme;
+        bool dark = theme.IsDark;
+        System.Drawing.Color muted = dark ? System.Drawing.Color.FromArgb(178, 184, 196) : System.Drawing.SystemColors.GrayText;
+        System.Drawing.Color previewSurface = System.Drawing.Color.FromArgb(28, 32, 42);
+        foreach (DqixModelButton button in themeButtons) button.UseTheme(theme);
+        foreach (Forms.Control panel in themePanels) { panel.BackColor = theme.Window; panel.ForeColor = theme.Text; }
+        foreach (Forms.Control sep in themeSeparators) sep.BackColor = theme.Border;
+        foreach (Forms.Panel group in groupPanels) { group.BackColor = theme.Window; group.Invalidate(); }
+        foreach (Forms.Label label in themeMutedLabels) label.ForeColor = muted;
+        foreach (Forms.CheckBox check in themeChecks) { check.BackColor = System.Drawing.Color.Transparent; check.ForeColor = theme.Text; }
+        // The preview-only hierarchy tree, inspection box and status strip sit directly under the
+        // dark preview stage, so they keep the preview palette in both themes instead of showing
+        // bright white blocks beside it.
+        System.Drawing.Color previewField = System.Drawing.Color.FromArgb(38, 41, 47);
+        System.Drawing.Color previewText = System.Drawing.Color.FromArgb(230, 232, 236);
+        System.Drawing.Color previewLine = System.Drawing.Color.FromArgb(80, 86, 96);
+        if (partTree != null) { partTree.BackColor = previewField; partTree.ForeColor = previewText; partTree.LineColor = previewLine; }
+        if (meshPanel != null) meshPanel.BackColor = previewField;
+        if (meshInfo != null) { meshInfo.BackColor = previewField; meshInfo.ForeColor = previewText; }
+        if (provenance != null) { provenance.BackColor = theme.Field; provenance.ForeColor = theme.Text; }
+        if (statusHost != null) { statusHost.BackColor = previewField; statusHost.Invalidate(); }
+        if (status != null) { status.BackColor = previewField; status.ForeColor = previewText; }
+        if (canvas != null) canvas.BackColor = previewSurface;
+        if (stageHost != null) stageHost.BackColor = previewSurface;
+        if (stateLabel != null) { stateLabel.BackColor = previewSurface; stateLabel.ForeColor = System.Drawing.Color.White; }
+        if (surface != null) surface.BackColor = System.Drawing.Color.FromArgb(raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
+        Invalidate(true);
+        UpdateAnimationControls();
+        UpdateActionControls();
+    }
 
     public DqixAreaBrowser CreateAreaBrowser()
 
@@ -762,10 +814,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
-    static void AddViewToggle(Forms.FlowLayoutPanel tools, Forms.CheckBox box, string text, string name, EventHandler action)
+        void AddViewToggle(Forms.FlowLayoutPanel tools, Forms.CheckBox box, string text, string name, EventHandler action)
     {
-        box.Text = text; box.Name = name; box.AccessibleName = text; box.AutoSize = true;
+        box.Text = text; box.Name = name; box.AccessibleName = text; box.AutoSize = true; box.Margin = new Forms.Padding(8, 6, 8, 2);
         box.CheckedChanged += delegate { if (box.Checked) action(box, EventArgs.Empty); else action(box, EventArgs.Empty); };
+        themeChecks.Add(box);
         tools.Controls.Add(box);
     }
 
@@ -1312,15 +1365,18 @@ public sealed class DqixModelBrowser : Forms.UserControl
         layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
         layout.RowStyles.Add(detailRow);
 
-        var filters = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, WrapContents = true, Name = "ModelFilters" };
+                var pickButtons = new DqixModelButtonGroup();
+        var transportButtons = new DqixModelButtonGroup();
+        var speedButtons = new DqixModelButtonGroup();
 
-        filters.Controls.Add(new Forms.Label { Text = "Source", AutoSize = true, Margin = new Forms.Padding(2, 6, 2, 2) });
-
-        query.Width = 110; query.Name = "ModelSearch"; filters.Controls.Add(query);
-
-        filters.Controls.Add(new Forms.Label { Text = "Filter by", AutoSize = true, Margin = new Forms.Padding(5, 6, 2, 2) });
-
-        groupFilter.Name = "ModelGroupFilter"; groupFilter.DropDownStyle = Forms.ComboBoxStyle.DropDownList; groupFilter.Width = 120;
+        // Model picking group: search, catalogue filters and the file actions. Every action button
+        // in the group takes the same size from the widest label, at any display scale.
+        var filters = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink, WrapContents = true, Name = "ModelFilters", Padding = new Forms.Padding(4, 3, 4, 3), Margin = new Forms.Padding(0) };
+        themePanels.Add(filters);
+        filters.Controls.Add(MutedLabel("Source", 4, 9, 2, 2));
+        query.Width = 110; query.Name = "ModelSearch"; query.Margin = new Forms.Padding(2, 4, 8, 2); filters.Controls.Add(query);
+        filters.Controls.Add(MutedLabel("Filter by", 4, 9, 2, 2));
+        groupFilter.Name = "ModelGroupFilter"; groupFilter.DropDownStyle = Forms.ComboBoxStyle.DropDownList; groupFilter.Width = 120; groupFilter.Margin = new Forms.Padding(2, 4, 8, 2);
         groupFilter.AccessibleName = "Filter by model group";
         groupFilter.AccessibleDescription = "All, or a catalog category group; Event uses the catalog event_lv5 and btarc CHR source families. Models with no catalog category appear under Unclassified.";
         foreach (string groupName in DqixModelCatalogGroups.Names) groupFilter.Items.Add(groupName);
@@ -1328,185 +1384,168 @@ public sealed class DqixModelBrowser : Forms.UserControl
         filters.Controls.Add(groupFilter);
 
         animationsPanelToggle.Text = "Animations panel"; animationsPanelToggle.Name = "ModelAnimationsPanel"; animationsPanelToggle.Checked = false;
-        animationsPanelToggle.AutoSize = true; animationsPanelToggle.AccessibleName = "Show animations panel";
+        animationsPanelToggle.AutoSize = true; animationsPanelToggle.Margin = new Forms.Padding(4, 5, 8, 3); animationsPanelToggle.AccessibleName = "Show animations panel";
         animationsPanelToggle.AccessibleDescription = "Shows or hides the optional model animations panel at the bottom of the Models tab.";
         animationsPanelToggle.CheckedChanged += delegate { if (disposed) return; Action changed = AnimationsPanelChanged; if (changed != null) changed(); };
+        themeChecks.Add(animationsPanelToggle);
         filters.Controls.Add(animationsPanelToggle);
 
-        selectedOnly.Text = "Selected image only"; selectedOnly.AccessibleName = "Models using the inspected image"; selectedOnly.Checked = true; selectedOnly.AutoSize = true; selectedOnly.Name = "SelectedModelContexts"; filters.Controls.Add(selectedOnly);
+        selectedOnly.Text = "Selected image only"; selectedOnly.AccessibleName = "Models using the inspected image"; selectedOnly.Checked = true; selectedOnly.AutoSize = true; selectedOnly.Name = "SelectedModelContexts"; selectedOnly.Margin = new Forms.Padding(4, 5, 8, 3);
+        themeChecks.Add(selectedOnly);
+        filters.Controls.Add(selectedOnly);
 
-        var all = Button("All models", "AllModels", delegate { selectedOnly.Checked = false; }); all.AccessibleName = "All model files"; filters.Controls.Add(all);
-
-        var refresh = Button("Refresh", "RefreshModels", delegate { StartIndex(); }); refresh.AccessibleName = "Refresh model list"; filters.Controls.Add(refresh);
-
-        // A saved index is an artefact, so this action throws it away and builds a new one now.
-
-        filters.Controls.Add(Button("Rebuild index", "RebuildModelIndex", delegate { RebuildIndex(); }));
-
-        var areas = Button("Areas...", "BrowseAreaScenes", delegate {
-
+        DqixModelButton allModelsButton = ModelButton(pickButtons, "All models", "AllModels", DqixModelButtonKind.Secondary, delegate { selectedOnly.Checked = false; });
+        allModelsButton.AccessibleName = "All model files"; filters.Controls.Add(allModelsButton);
+        DqixModelButton refreshModels = ModelButton(pickButtons, "Refresh", "RefreshModels", DqixModelButtonKind.Secondary, delegate { StartIndex(); });
+        refreshModels.AccessibleName = "Refresh model list"; filters.Controls.Add(refreshModels);
+        DqixModelButton rebuildIndexButton = ModelButton(pickButtons, "Rebuild index", "RebuildModelIndex", DqixModelButtonKind.Quiet, delegate { RebuildIndex(); });
+        rebuildIndexButton.AccessibleName = "Rebuild model index"; filters.Controls.Add(rebuildIndexButton);
+        DqixModelButton areasButton = ModelButton(pickButtons, "Areas...", "BrowseAreaScenes", DqixModelButtonKind.Secondary, delegate {
             try { var browser = CreateAreaBrowser(); browser.Show(FindForm()); }
-
             catch (Exception error) { SetStatus("Area preview unavailable: " + error.Message); }
+        });
+        areasButton.AccessibleName = "Areas and scenes"; filters.Controls.Add(areasButton);
+        // Retry and Cancel sit with the loading actions and are enabled only while they apply:
+        // Retry after a failed load, Cancel while a load or index is running.
+        load = ModelButton(pickButtons, "Retry", "LoadModel", DqixModelButtonKind.Quiet, delegate { StartPreview(false); });
+        load.AccessibleName = "Retry model"; load.Enabled = false; filters.Controls.Add(load);
+        cancel = ModelButton(pickButtons, "Cancel", "CancelModel", DqixModelButtonKind.Quiet, delegate { CancelPending(); });
+        cancel.Enabled = false; filters.Controls.Add(cancel);
+        rebuild = ModelButton(pickButtons, "Rebuild cache", "RebuildModel", DqixModelButtonKind.Quiet, delegate { StartPreview(true); });
+        rebuild.AccessibleName = "Rebuild derived cache"; rebuild.Enabled = false; filters.Controls.Add(rebuild);
 
-        }); areas.AccessibleName = "Areas and scenes"; filters.Controls.Add(areas);
-
-        var monsterBox = new Forms.TextBox { Width = 90, Name = "MonsterModelName", AccessibleName = "Monster model name" };
-
+        var monsterBox = new Forms.TextBox { Width = 90, Name = "MonsterModelName", AccessibleName = "Monster model name", Margin = new Forms.Padding(2, 4, 6, 2) };
         monsterBox.AccessibleDescription = "Bestiary modelName stem (ASCII letters/digits/underscore); resolves to data/pack_lv5/enemy.gp2 > <name>.mon. Numeric monster ids are not mapped.";
-
-        filters.Controls.Add(new Forms.Label { Text = "Monster", AutoSize = true, Margin = new Forms.Padding(5, 6, 2, 2) });
-
+        filters.Controls.Add(MutedLabel("Monster", 6, 9, 2, 2));
         filters.Controls.Add(monsterBox);
-
-        var findMonster = Button("Find", "FindMonsterModel", delegate {
-
+        DqixModelButton findMonsterButton = ModelButton(pickButtons, "Find", "FindMonsterModel", DqixModelButtonKind.Secondary, delegate {
             try
-
             {
-
                 string stem = monsterBox.Text == null ? "" : monsterBox.Text.Trim();
-
                 string resolved = DqixModelResources.ResolveMonsterModel(stem);
-
                 string member = stem + ".mon";
-
                 selectedOnly.Checked = false;
-
                 query.Text = member;
-
                 SetStatus("Monster model: " + resolved + ". Filter set to " + member + "; member existence is proven by the GPC2 reader, not by this name.");
-
                 Filter();
-
             }
-
             catch (Exception ex) { SetStatus("Monster lookup rejected: " + ex.Message); }
+        });
+        findMonsterButton.AccessibleName = "Find monster model"; filters.Controls.Add(findMonsterButton);
 
-        }); findMonster.AccessibleName = "Find monster model"; filters.Controls.Add(findMonster);
-
-        layout.Controls.Add(filters, 0, 0);
-
+        // Animation transport: clip picker, Play, Stop, Rest pose, speed choices and Advanced.
         animationStrip.Dock = Forms.DockStyle.Fill; animationStrip.AutoSize = true; animationStrip.AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink;
-        animationStrip.FlowDirection = Forms.FlowDirection.TopDown; animationStrip.WrapContents = false;
+        animationStrip.FlowDirection = Forms.FlowDirection.TopDown; animationStrip.WrapContents = false; animationStrip.Margin = new Forms.Padding(0); animationStrip.Padding = new Forms.Padding(2, 1, 2, 3);
+        themePanels.Add(animationStrip);
 
-        var animationTools = new Forms.FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Forms.Padding(0) };
+        // The tools row is sized from its own preferred height on every resize, so a forced width
+        // can never fight AutoSize and leave children at stale positions (the overlapping labels).
+        animationTools.AutoSize = false; animationTools.WrapContents = true; animationTools.Margin = new Forms.Padding(0); animationTools.Padding = new Forms.Padding(3, 1, 3, 1);
+        animationTools.BackColor = System.Drawing.Color.Transparent;
 
-        animationTools.Controls.Add(new Forms.Label { Text = "Anim", AutoSize = true, AccessibleName = "Animation", Margin = new Forms.Padding(3, 7, 3, 3) });
-
-        clipBox.Width = 100; clipBox.DropDownWidth = 280; clipBox.DropDownStyle = Forms.ComboBoxStyle.DropDownList; clipBox.Name = "AnimationClip"; clipBox.AccessibleName = "Animation clip";
-
+        animationTools.Controls.Add(MutedLabel("Anim", 3, 8, 3, 3));
+        clipBox.Width = 170; clipBox.DropDownWidth = 300; clipBox.DropDownStyle = Forms.ComboBoxStyle.DropDownList; clipBox.Name = "AnimationClip"; clipBox.AccessibleName = "Animation clip";
+        clipBox.Margin = new Forms.Padding(2, 5, 6, 4);
         clipBox.AccessibleDescription = "Source-bound NSBCA clips, including nested monster idle and battle-motion archives; smooth SRT sampling (stepped mode optional). Rest is the default.";
-
         animationTools.Controls.Add(clipBox);
 
         noClipsLabel.Text = "No animation clips loaded."; noClipsLabel.Name = "AnimationNoClips"; noClipsLabel.AutoSize = true;
-
-        noClipsLabel.ForeColor = System.Drawing.Color.FromArgb(210, 214, 222); noClipsLabel.Margin = new Forms.Padding(3, 7, 3, 3); noClipsLabel.Visible = false;
-
+        noClipsLabel.Margin = new Forms.Padding(3, 8, 3, 3); noClipsLabel.Visible = false;
+        themeMutedLabels.Add(noClipsLabel);
         animationTools.Controls.Add(noClipsLabel);
 
-        playAnimation.Text = "Play"; playAnimation.Name = "PlayAnimation"; playAnimation.AutoSize = true; animationTools.Controls.Add(playAnimation);
-        stopAnimation.Text = "Stop"; stopAnimation.Name = "StopAnimation"; stopAnimation.AccessibleName = "Stop animation at the first frame"; stopAnimation.AutoSize = true; stopAnimation.AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink; stopAnimation.Margin = new Forms.Padding(1, 3, 1, 3); animationTools.Controls.Add(stopAnimation);
-        resetBindPose.Text = "Rest pose"; resetBindPose.Name = "ResetBindPose"; resetBindPose.AccessibleName = "Reset to bind pose"; resetBindPose.AutoSize = true; resetBindPose.AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink; resetBindPose.Margin = new Forms.Padding(1, 3, 1, 3); animationTools.Controls.Add(resetBindPose);
+        playAnimation = ModelButton(transportButtons, "Play", "PlayAnimation", DqixModelButtonKind.Primary, null);
+        stopAnimation = ModelButton(transportButtons, "Stop", "StopAnimation", DqixModelButtonKind.Secondary, null);
+        stopAnimation.AccessibleName = "Stop animation at the first frame";
+        resetBindPose = ModelButton(transportButtons, "Rest pose", "ResetBindPose", DqixModelButtonKind.Secondary, null);
+        resetBindPose.AccessibleName = "Reset to bind pose";
+        advancedAnimationToggle = ModelButton(transportButtons, "Advanced", "AdvancedAnimation", DqixModelButtonKind.Secondary, null);
+        advancedAnimationToggle.AccessibleName = "Show advanced animation options";
+        foreach (DqixModelButton b in transportButtons.Buttons) animationTools.Controls.Add(b);
 
-        slowerAnimation.Text = "0.5x"; slowerAnimation.Name = "SlowerAnimation"; slowerAnimation.AccessibleName = "Slower animation"; slowerAnimation.AutoSize = true; slowerAnimation.Margin = new Forms.Padding(1, 3, 1, 3); animationTools.Controls.Add(slowerAnimation);
+        // Speed choices are one segmented group: equal width, and the active choice is filled.
+        slowerAnimation = ModelButton(speedButtons, "0.5x", "SlowerAnimation", DqixModelButtonKind.Choice, null);
+        slowerAnimation.AccessibleName = "0.5x speed (press again for 0.25x)";
+        normalAnimation = ModelButton(speedButtons, "1x", "NormalAnimation", DqixModelButtonKind.Choice, null);
+        normalAnimation.AccessibleName = "Normal speed (1x)";
+        fasterAnimation = ModelButton(speedButtons, "2x", "FasterAnimation", DqixModelButtonKind.Choice, null);
+        fasterAnimation.AccessibleName = "2x speed";
+        fastestAnimation = ModelButton(speedButtons, "4x", "FastestAnimation", DqixModelButtonKind.Choice, null);
+        fastestAnimation.AccessibleName = "4x speed";
+        foreach (DqixModelButton b in speedButtons.Buttons) { b.Margin = new Forms.Padding(1, 2, 1, 2); animationTools.Controls.Add(b); }
 
-        normalAnimation.Text = "1x"; normalAnimation.Name = "NormalAnimation"; normalAnimation.AccessibleName = "Normal animation speed"; normalAnimation.AutoSize = true; normalAnimation.Margin = new Forms.Padding(1, 3, 1, 3); animationTools.Controls.Add(normalAnimation);
-
-        fasterAnimation.Text = "2x"; fasterAnimation.Name = "FasterAnimation"; fasterAnimation.AccessibleName = "Faster animation"; fasterAnimation.AutoSize = true; fasterAnimation.Margin = new Forms.Padding(1, 3, 1, 3); animationTools.Controls.Add(fasterAnimation);
-
-        animationSpeed.AutoSize = true; animationSpeed.Margin = new Forms.Padding(4, 8, 4, 4); animationSpeed.Name = "AnimationSpeed"; animationSpeed.Text = "1x"; animationTools.Controls.Add(animationSpeed);
-
-        playAnimation.AutoSizeMode = slowerAnimation.AutoSizeMode = normalAnimation.AutoSizeMode = fasterAnimation.AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink;
-        advancedAnimationToggle.Text = "Advanced"; advancedAnimationToggle.Name = "AdvancedAnimation"; advancedAnimationToggle.AutoSize = true; advancedAnimationToggle.AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink; animationTools.Controls.Add(advancedAnimationToggle);
+        animationSpeed.AutoSize = true; animationSpeed.Margin = new Forms.Padding(4, 8, 4, 4); animationSpeed.Name = "AnimationSpeed"; animationSpeed.Text = "1x";
+        animationSpeed.AccessibleName = "Current animation speed";
+        themeMutedLabels.Add(animationSpeed);
+        animationTools.Controls.Add(animationSpeed);
 
         animationScrub.Minimum = 0; animationScrub.Maximum = 0; animationScrub.TickFrequency = 1; animationScrub.SmallChange = 1; animationScrub.LargeChange = 1;
-        animationScrub.AutoSize = false; animationScrub.Width = 80; animationScrub.Height = 24; animationScrub.Name = "AnimationScrub"; animationScrub.AccessibleName = "Scrub animation frame"; animationScrub.Margin = new Forms.Padding(3, 2, 3, 2); animationTools.Controls.Add(animationScrub);
+        animationScrub.AutoSize = false; animationScrub.Width = 96; animationScrub.Height = 26; animationScrub.Name = "AnimationScrub"; animationScrub.AccessibleName = "Scrub animation frame"; animationScrub.Margin = new Forms.Padding(8, 4, 3, 2); animationTools.Controls.Add(animationScrub);
 
         animationStrip.Controls.Add(animationTools);
 
-        advancedAnimationPanel.AutoSize = true; advancedAnimationPanel.AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink; advancedAnimationPanel.Visible = false; advancedAnimationPanel.Margin = new Forms.Padding(0);
-
+        advancedAnimationPanel.AutoSize = false; advancedAnimationPanel.Visible = false; advancedAnimationPanel.Margin = new Forms.Padding(0);
+        animationStrip.Name = "ModelAnimationStrip";
         advancedAnimationPanel.Name = "AnimationAdvancedPanel";
-
         advancedAnimationPanel.FlowDirection = Forms.FlowDirection.TopDown; advancedAnimationPanel.WrapContents = false;
+        advancedAnimationPanel.Padding = new Forms.Padding(4, 3, 4, 4);
+        advancedAnimationPanel.BackColor = System.Drawing.Color.Transparent;
 
-        advancedAnimationTools.AutoSize = true; advancedAnimationTools.WrapContents = true; advancedAnimationTools.Margin = new Forms.Padding(3);
+        advancedAnimationTools.AutoSize = false; advancedAnimationTools.WrapContents = true; advancedAnimationTools.Margin = new Forms.Padding(0);
+        advancedAnimationTools.BackColor = System.Drawing.Color.Transparent;
 
-        advancedAnimationTools.Controls.Add(new Forms.Label { Text = "Source frame (starts at 0)", AutoSize = true, Margin = new Forms.Padding(3, 7, 3, 3) });
-
-        animationFrame.Minimum = 0; animationFrame.Width = 70; animationFrame.Name = "AnimationFrame"; advancedAnimationTools.Controls.Add(animationFrame);
-
-        animationSampleRate.AutoSize = true; animationSampleRate.Margin = new Forms.Padding(12, 8, 3, 4); animationSampleRate.Name = "AnimationSampleRate"; advancedAnimationTools.Controls.Add(animationSampleRate);
+        advancedAnimationTools.Controls.Add(MutedLabel("Source frame (starts at 0)", 3, 8, 3, 3));
+        animationFrame.Minimum = 0; animationFrame.Width = 70; animationFrame.Name = "AnimationFrame"; animationFrame.Margin = new Forms.Padding(2, 4, 4, 2); advancedAnimationTools.Controls.Add(animationFrame);
+        animationSampleRate.AutoSize = true; animationSampleRate.Margin = new Forms.Padding(12, 8, 3, 4); animationSampleRate.Name = "AnimationSampleRate"; themeMutedLabels.Add(animationSampleRate); advancedAnimationTools.Controls.Add(animationSampleRate);
 
         smoothMotionToggle.Text = "Smooth motion"; smoothMotionToggle.Name = "SmoothMotion"; smoothMotionToggle.AccessibleName = "Smooth motion";
-
         smoothMotionToggle.Checked = smoothMotion; smoothMotionToggle.AutoSize = true; smoothMotionToggle.Margin = new Forms.Padding(12, 7, 3, 3);
-
         smoothMotionToggle.CheckedChanged += delegate { if (changing) return; SmoothMotion = smoothMotionToggle.Checked; };
-
+        themeChecks.Add(smoothMotionToggle);
         advancedAnimationTools.Controls.Add(smoothMotionToggle);
 
         materialAnimationToggle.Text = "Material animation"; materialAnimationToggle.Name = "MaterialAnimation"; materialAnimationToggle.AccessibleName = "Material animation";
-
         materialAnimationToggle.Checked = materialAnimation; materialAnimationToggle.AutoSize = true; materialAnimationToggle.Margin = new Forms.Padding(12, 7, 3, 3);
-
         materialAnimationToggle.CheckedChanged += delegate { if (changing) return; MaterialAnimation = materialAnimationToggle.Checked; };
-
+        themeChecks.Add(materialAnimationToggle);
         advancedAnimationTools.Controls.Add(materialAnimationToggle);
 
         ambientTintToggle.Text = "Ambient/specular tint"; ambientTintToggle.Name = "AmbientTint"; ambientTintToggle.AccessibleName = "Ambient/specular tint";
-
         ambientTintToggle.Checked = true; ambientTintToggle.AutoSize = true; ambientTintToggle.Margin = new Forms.Padding(12, 7, 3, 3);
-
         ambientTintToggle.CheckedChanged += delegate { if (changing) return; SetAmbientTint(ambientTintToggle.Checked); };
-
+        themeChecks.Add(ambientTintToggle);
         advancedAnimationTools.Controls.Add(ambientTintToggle);
 
         patternFrameIndicator.Text = "Pattern frame: -"; patternFrameIndicator.Name = "PatternFrameIndicator"; patternFrameIndicator.AutoSize = true; patternFrameIndicator.Margin = new Forms.Padding(12, 8, 3, 4);
-
+        themeMutedLabels.Add(patternFrameIndicator);
         advancedAnimationTools.Controls.Add(patternFrameIndicator);
 
         // Phase 2 (opt-in, tentative): cross-container attachment.
-
         crossContainerToggle.Text = "Cross-container (tentative)"; crossContainerToggle.Name = "CrossContainer"; crossContainerToggle.AccessibleName = "Cross-container (tentative)";
-
         crossContainerToggle.AutoSize = true; crossContainerToggle.Margin = new Forms.Padding(12, 7, 3, 3);
-
         crossContainerToggle.CheckedChanged += delegate { if (changing) return; ToggleCrossContainer(crossContainerToggle.Checked); };
-
+        themeChecks.Add(crossContainerToggle);
         advancedAnimationTools.Controls.Add(crossContainerToggle);
 
-        libraryBox.Width = 220; libraryBox.DropDownStyle = Forms.ComboBoxStyle.DropDownList; libraryBox.Name = "AnimationLibrary"; libraryBox.AccessibleName = "Animation library";
-
+        libraryBox.Width = 220; libraryBox.DropDownStyle = Forms.ComboBoxStyle.DropDownList; libraryBox.Name = "AnimationLibrary"; libraryBox.AccessibleName = "Animation library"; libraryBox.Margin = new Forms.Padding(2, 4, 6, 2);
         libraryBox.Enabled = false; advancedAnimationTools.Controls.Add(libraryBox);
-
-        attachLibraryButton.Text = "Attach library"; attachLibraryButton.Name = "AttachLibrary"; attachLibraryButton.AutoSize = true; attachLibraryButton.Enabled = false;
-
+        attachLibraryButton.Text = "Attach library"; attachLibraryButton.Name = "AttachLibrary"; attachLibraryButton.Enabled = false;
+        attachLibraryButton.AutoSize = true; attachLibraryButton.Margin = new Forms.Padding(2, 4, 3, 2);
         attachLibraryButton.Click += delegate { if (changing) return; GuardAnimation(delegate { AttachCrossContainerLibrary(); }); };
-
         advancedAnimationTools.Controls.Add(attachLibraryButton);
 
         advancedAnimationPanel.Controls.Add(advancedAnimationTools);
-
         animationDetails.AutoSize = true; animationDetails.MaximumSize = new System.Drawing.Size(950, 0); animationDetails.Name = "AnimationDetails";
-
+        animationDetails.Margin = new Forms.Padding(2, 2, 2, 2);
+        themeMutedLabels.Add(animationDetails);
         advancedAnimationPanel.Controls.Add(animationDetails);
-        animationStrip.SizeChanged += delegate
-        {
-            int width = Math.Max(120, animationStrip.ClientSize.Width);
-            if (animationTools.Width != width) animationTools.Width = width;
-            LayoutAdvancedAnimationPanel();
-        };
-        advancedAnimationPanel.SizeChanged += delegate { LayoutAdvancedAnimationPanel(); };
-        animationDetails.SizeChanged += delegate { LayoutAdvancedAnimationPanel(); };
+        animationStrip.SizeChanged += delegate { LayoutAnimationStrip(); };
+        advancedAnimationPanel.SizeChanged += delegate { LayoutAnimationStrip(); };
+        animationDetails.SizeChanged += delegate { LayoutAnimationStrip(); };
 
         animationStrip.Enabled = true;
-
-        layout.Controls.Add(animationStrip, 0, 1);
-
-        choices.Dock = Forms.DockStyle.Fill; choices.Name = "ModelSource"; choices.HorizontalScrollbar = true; choices.IntegralHeight = false;
+        layout.Controls.Add(filters, 0, 0);
+        layout.Controls.Add(animationStrip, 0, 1);choices.Dock = Forms.DockStyle.Fill; choices.Name = "ModelSource"; choices.HorizontalScrollbar = true; choices.IntegralHeight = false;
 
         choices.AccessibleName = "Model files";
 
@@ -1571,112 +1610,102 @@ public sealed class DqixModelBrowser : Forms.UserControl
         catch (Exception) { thumbCache = null; }
 
         canvas.Dock = Forms.DockStyle.Fill; canvas.BackColor = System.Drawing.Color.FromArgb(28, 32, 42);
-        var stage = new Forms.Panel { Dock = Forms.DockStyle.Fill, Name = "ModelStage", AutoScroll = false, BackColor = System.Drawing.Color.FromArgb(28, 32, 42) };
+                stageHost = new Forms.Panel { Dock = Forms.DockStyle.Fill, Name = "ModelStage", AutoScroll = false, BackColor = System.Drawing.Color.FromArgb(28, 32, 42) };
+        var stage = stageHost;
         stage.Controls.Add(canvas);
         stateLabel.Dock = Forms.DockStyle.Fill; stateLabel.Name = "ModelState"; stateLabel.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
         stateLabel.BackColor = System.Drawing.Color.FromArgb(28, 32, 42); stateLabel.ForeColor = System.Drawing.Color.White;
         stateLabel.Font = new System.Drawing.Font("Segoe UI", 11f); stateLabel.Visible = false;
         stage.Controls.Add(stateLabel);
 
-        var tools = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, WrapContents = true, Name = "ModelTools" };
+                var viewButtons = new DqixModelButtonGroup();
+        var exportButtons = new DqixModelButtonGroup();
+        var tools = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink, WrapContents = true, Name = "ModelTools", Margin = new Forms.Padding(0), Padding = new Forms.Padding(4, 2, 4, 2) };
+        themePanels.Add(tools);
 
-        load.Text = "Retry"; load.Name = "LoadModel"; load.AccessibleName = "Retry model"; load.AutoSize = true; load.AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink; cancel.AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink; rebuild.AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink; load.Enabled = false; load.Click += delegate { StartPreview(false); };
-
-        rebuild.Text = "Rebuild cache"; rebuild.Name = "RebuildModel"; rebuild.AccessibleName = "Rebuild derived cache"; rebuild.AutoSize = true; rebuild.Enabled = false; rebuild.Click += delegate { StartPreview(true); };
-
-        cancel.Text = "Cancel"; cancel.Name = "CancelModel"; cancel.AutoSize = true; cancel.Enabled = false; cancel.Click += delegate { CancelPending(); };
-
-        tools.Controls.Add(load); tools.Controls.Add(cancel);
-
-        tools.Controls.Add(Button("Fit", "FitModel", delegate { Fit(); }));
-
-        tools.Controls.Add(Button("Reset", "ResetModel", delegate { ResetCamera(); }));
+        // View group: Fit, Reset, Rotate, zoom and the light angle. One button size for the group.
+        var viewGroup = GroupPanel("ModelViewGroup", false);
+        viewGroup.Controls.Add(ModelButton(viewButtons, "Fit", "FitModel", DqixModelButtonKind.Secondary, delegate { Fit(); }));
+        viewGroup.Controls.Add(ModelButton(viewButtons, "Reset", "ResetModel", DqixModelButtonKind.Secondary, delegate { ResetCamera(); }));
 
         dsScreenToggle.Text = "DS screen"; dsScreenToggle.Name = "DsScreenToggle"; dsScreenToggle.AccessibleName = "Authentic DS screen (256x192)";
-
-        dsScreenToggle.Checked = dsScreen; dsScreenToggle.AutoSize = true;
-
+        dsScreenToggle.Checked = dsScreen; dsScreenToggle.AutoSize = true; dsScreenToggle.Margin = new Forms.Padding(8, 6, 8, 2);
         dsScreenToggle.CheckedChanged += delegate { if (changing) return; DsScreen = dsScreenToggle.Checked; };
+        themeChecks.Add(dsScreenToggle);
+        viewGroup.Controls.Add(dsScreenToggle);
 
-        tools.Controls.Add(dsScreenToggle);
-
-        AddViewToggle(tools, lightingToggle, "Lighting", "ModelLighting", delegate { Lighting = lightingToggle.Checked; });
-
-        AddViewToggle(tools, wireframeToggle, "Wireframe", "ModelWireframe", delegate { Wireframe = wireframeToggle.Checked; });
-
-        AddViewToggle(tools, skeletonToggle, "Skeleton", "ModelSkeleton", delegate { Skeleton = skeletonToggle.Checked; });
+        AddViewToggle(viewGroup, lightingToggle, "Lighting", "ModelLighting", delegate { Lighting = lightingToggle.Checked; });
+        AddViewToggle(viewGroup, wireframeToggle, "Wireframe", "ModelWireframe", delegate { Wireframe = wireframeToggle.Checked; });
+        AddViewToggle(viewGroup, skeletonToggle, "Skeleton", "ModelSkeleton", delegate { Skeleton = skeletonToggle.Checked; });
         texturesToggle.Checked = raster.DrawTextured;
-        AddViewToggle(tools, texturesToggle, "Textures", "ModelTextures", delegate { Textures = texturesToggle.Checked; });
+        AddViewToggle(viewGroup, texturesToggle, "Textures", "ModelTextures", delegate { Textures = texturesToggle.Checked; });
         boundsToggle.Checked = false;
-        AddViewToggle(tools, boundsToggle, "Bounds", "ModelBounds", delegate { ShowBounds = boundsToggle.Checked; });
-        lightAngleLabel.Text = "Light 0 deg"; lightAngleLabel.Name = "ModelLightAngleLabel"; lightAngleLabel.AutoSize = true; lightAngleLabel.Margin = new Forms.Padding(6, 8, 2, 3);
-        lightAngle.Minimum = 0; lightAngle.Maximum = 360; lightAngle.TickFrequency = 45; lightAngle.Value = 0; lightAngle.AutoSize = false; lightAngle.Width = 100; lightAngle.Height = 24; lightAngle.Name = "ModelLightAngle"; lightAngle.AccessibleName = "Light angle";
+        AddViewToggle(viewGroup, boundsToggle, "Bounds", "ModelBounds", delegate { ShowBounds = boundsToggle.Checked; });
+        lightAngleLabel.Text = "Light 0 deg"; lightAngleLabel.Name = "ModelLightAngleLabel"; lightAngleLabel.AutoSize = true; lightAngleLabel.Margin = new Forms.Padding(8, 9, 2, 3);
+        themeMutedLabels.Add(lightAngleLabel);
+        lightAngle.Minimum = 0; lightAngle.Maximum = 360; lightAngle.TickFrequency = 45; lightAngle.Value = 0; lightAngle.AutoSize = false; lightAngle.Width = 100; lightAngle.Height = 26; lightAngle.Name = "ModelLightAngle"; lightAngle.AccessibleName = "Light angle"; lightAngle.Margin = new Forms.Padding(2, 3, 4, 2);
         lightAngle.ValueChanged += delegate { if (changing || settingLightAngle) return; LightAngle = lightAngle.Value; };
-        tools.Controls.Add(lightAngleLabel); tools.Controls.Add(lightAngle);
+        viewGroup.Controls.Add(lightAngleLabel); viewGroup.Controls.Add(lightAngle);
 
-        var rotate = Button("Rotate", "RotateModel", delegate { Orbit(-0.3, 0); }); rotate.AccessibleName = "Rotate left"; tools.Controls.Add(rotate);
+        var rotate = ModelButton(viewButtons, "Rotate", "RotateModel", DqixModelButtonKind.Secondary, delegate { Orbit(-0.3, 0); }); rotate.AccessibleName = "Rotate left";
+        var zoomIn = ModelButton(viewButtons, "+", "ZoomModelIn", DqixModelButtonKind.Secondary, delegate { Zoom(0.85); }); zoomIn.AccessibleName = "Zoom in";
+        var zoomOut = ModelButton(viewButtons, "-", "ZoomModelOut", DqixModelButtonKind.Secondary, delegate { Zoom(1.15); }); zoomOut.AccessibleName = "Zoom out";
+        viewGroup.Controls.Add(rotate); viewGroup.Controls.Add(zoomIn); viewGroup.Controls.Add(zoomOut);
+        tools.Controls.Add(viewGroup);
 
-        var zoomIn = Button("+", "ZoomModelIn", delegate { Zoom(0.85); }); zoomIn.AccessibleName = "Zoom in"; tools.Controls.Add(zoomIn);
-
-        var zoomOut = Button("-", "ZoomModelOut", delegate { Zoom(1.15); }); zoomOut.AccessibleName = "Zoom out"; tools.Controls.Add(zoomOut);
-
-        var exportPreview = Button("Export preview...", "ExportModelPreview", delegate {
-
+        // Export group: quieter than the view actions, with one size for both buttons.
+        var exportPreview = ModelButton(exportButtons, "Export preview...", "ExportModelPreview", DqixModelButtonKind.Quiet, delegate {
             using (var dialog = new Forms.FolderBrowserDialog { Description = "Choose a destination for the preview export." })
-
                 if (dialog.ShowDialog(this) == Forms.DialogResult.OK) { try { var r = ExportPreview(dialog.SelectedPath, new System.Collections.Generic.List<string>(), 256, 192); SetStatus("Preview exported: " + r.PngPath); } catch (Exception error) { SetStatus("Preview export unavailable: " + error.Message); } }
-
         });
-
-        exportPreview.AccessibleName = "Export preview as PNG"; tools.Controls.Add(exportPreview);
-
-        var exportAnimated = Button("Export GIF...", "ExportAnimatedGif", delegate {
-
+        exportPreview.AccessibleName = "Export preview as PNG";
+        var exportAnimated = ModelButton(exportButtons, "Export GIF...", "ExportAnimatedGif", DqixModelButtonKind.Quiet, delegate {
             using (var dialog = new Forms.FolderBrowserDialog { Description = "Choose a destination for the animated export." })
-
                 if (dialog.ShowDialog(this) == Forms.DialogResult.OK) { try { var r = ExportAnimatedPreview(dialog.SelectedPath, new System.Collections.Generic.List<string>(), 256, 192, 30); SetStatus("Animated exported: " + r.FilePath + " (" + r.FrameCount + " frames)"); } catch (Exception error) { SetStatus("Animated export unavailable: " + error.Message); } }
-
         });
+        exportAnimated.AccessibleName = "Export animated GIF";
+        var exportSeparator = new Forms.Panel { Name = "ModelExportSeparator", Width = 1, Height = 20, Margin = new Forms.Padding(12, 7, 8, 2), BackColor = browserTheme.Border };
+        themeSeparators.Add(exportSeparator);
+        tools.Controls.Add(exportSeparator); tools.Controls.Add(exportPreview); tools.Controls.Add(exportAnimated);
 
-        exportAnimated.AccessibleName = "Export animated GIF"; tools.Controls.Add(exportAnimated);
-
-        // The status line gets its own row. A flow break put it after the buttons, where a narrow
-        // window painted it over them instead of under them.
-        status.AutoSize = false; status.AutoEllipsis = true; status.Name = "ModelStatus"; status.Height = 22; status.Dock = Forms.DockStyle.Fill; status.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
-        // Host the text in a fixed-size panel so a status update only repaints the label.
+        // The status line gets its own dark strip so it sits with the preview surface, not as a
+        // bright bar under the controls.
+        status.AutoSize = false; status.AutoEllipsis = true; status.Name = "ModelStatus"; status.Dock = Forms.DockStyle.Fill; status.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
         status.Margin = new Forms.Padding(0);
-        var statusHost = new Forms.Panel { Name = "ModelStatusHost", Dock = Forms.DockStyle.Fill, Height = 30, Margin = new Forms.Padding(0), Padding = new Forms.Padding(6, 4, 6, 4) };
+        statusHost = new Forms.Panel { Name = "ModelStatusHost", Dock = Forms.DockStyle.Fill, Height = 28, Margin = new Forms.Padding(0), Padding = new Forms.Padding(10, 3, 10, 3) };
+        statusHost.Paint += delegate(object sender, Forms.PaintEventArgs e)
+        {
+            using (var pen = new System.Drawing.Pen(browserTheme.Border))
+            {
+                e.Graphics.DrawLine(pen, 0, 0, statusHost.Width, 0);
+                e.Graphics.DrawLine(pen, 0, statusHost.Height - 1, statusHost.Width, statusHost.Height - 1);
+            }
+        };
         statusHost.Controls.Add(status);
         SetStatus("Indexing is on demand. Derived 3D previews are never native picks or replacement/export assets.");
 
-        layout.RowStyles[3] = new Forms.RowStyle(Forms.SizeType.Absolute, 30);
+        // The status strip row stays AutoSize so its height follows the strip at every DPI scale.
         layout.Controls.Add(tools, 0, 2); layout.Controls.Add(statusHost, 0, 3);
-        var meshPanel = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1, Name = "ModelInspection", Height = 92 };
+        meshPanel = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = false, ColumnCount = 2, RowCount = 1, Name = "ModelInspection", Height = 100, Margin = new Forms.Padding(4, 3, 4, 3), Padding = new Forms.Padding(0) };
         meshPanel.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Absolute, 210));
         meshPanel.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
-        meshPanel.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Absolute, 92));
+        meshPanel.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Percent, 100));
         partTree.Dock = Forms.DockStyle.Fill; partTree.Name = "ModelParts"; partTree.AccessibleName = "Model hierarchy: parts and skeleton nodes";
         partTree.AccessibleDescription = "Parts and skeleton nodes in stable order. Select a row to highlight it in the view, or click the model to select its row.";
-        partTree.HideSelection = false; partTree.ShowLines = true; partTree.ShowRootLines = true;
+        partTree.HideSelection = false; partTree.ShowLines = true; partTree.ShowRootLines = true; partTree.BorderStyle = Forms.BorderStyle.None; partTree.Margin = new Forms.Padding(0, 0, 4, 0);
         partTree.AfterSelect += delegate { TreeSelectionChanged(); };
         partTree.AfterExpand += delegate(object sender, Forms.TreeViewEventArgs e) { if (changingPart || disposed) return; RememberTreeExpansion(e.Node, true); };
         partTree.AfterCollapse += delegate(object sender, Forms.TreeViewEventArgs e) { if (changingPart || disposed) return; RememberTreeExpansion(e.Node, false); };
         meshInfo.Dock = Forms.DockStyle.Fill; meshInfo.Multiline = true; meshInfo.ReadOnly = true; meshInfo.ScrollBars = Forms.ScrollBars.Both; meshInfo.WordWrap = false;
-        meshInfo.Name = "ModelInspectionText"; meshInfo.Font = new Font(System.Drawing.FontFamily.GenericMonospace, 8); meshInfo.Text = "No model loaded.";
+        meshInfo.Name = "ModelInspectionText"; meshInfo.Font = new Font(System.Drawing.FontFamily.GenericMonospace, 8); meshInfo.Text = "No model loaded."; meshInfo.BorderStyle = Forms.BorderStyle.None;
         meshPanel.Controls.Add(partTree, 0, 0); meshPanel.Controls.Add(meshInfo, 1, 0);
         layout.Controls.Add(meshPanel, 0, 4);
 
         provenance.Multiline = true; provenance.ReadOnly = true; provenance.ScrollBars = Forms.ScrollBars.Both; provenance.WordWrap = false;
-
-        provenance.Dock = Forms.DockStyle.Fill; provenance.Name = "ModelProvenance"; provenance.Font = new Font(System.Drawing.FontFamily.GenericMonospace, 8); provenance.Height = 150;
-
+        provenance.Dock = Forms.DockStyle.Fill; provenance.Name = "ModelProvenance"; provenance.Font = new Font(System.Drawing.FontFamily.GenericMonospace, 8); provenance.BorderStyle = Forms.BorderStyle.None; provenance.Height = 150;
         detailTools.Dock = Forms.DockStyle.Top; detailTools.AutoSize = true; detailTools.Controls.Add(rebuild);
-
-        var details = new Forms.Panel { Dock = Forms.DockStyle.Fill, Height = 185, AutoSize = true };
-
-        details.Controls.Add(provenance); details.Controls.Add(detailTools);
-
-        layout.Controls.Add(details, 0, 5);
+        var details = new Forms.Panel { Dock = Forms.DockStyle.Fill, Height = 185, AutoSize = true, Padding = new Forms.Padding(4, 0, 4, 4) };
+        details.Controls.Add(provenance); details.Controls.Add(detailTools);layout.Controls.Add(details, 0, 5);
 
         var controls = new Forms.Panel { Dock = Forms.DockStyle.Fill, Name = "ModelControls", AutoScroll = true };
         controls.Controls.Add(layout);
@@ -1765,25 +1794,19 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         finally { changingClip = false; }
 
-        clipBox.SelectedIndexChanged += delegate { if (changingClip || disposed) return; GuardAnimation(delegate { SelectClipIndex(clipBox.SelectedIndex - 1); }); };
+                clipBox.SelectedIndexChanged += delegate { if (changingClip || disposed) return; GuardAnimation(delegate { SelectClipIndex(clipBox.SelectedIndex - 1); }); };
+        playAnimation.Click += delegate { GuardAnimation(delegate { if (animating) PauseAnimation(); else StartAnimation(); }); };
+        stopAnimation.Click += delegate { GuardAnimation(delegate { StopAnimation(); }); };
+        resetBindPose.Click += delegate { GuardAnimation(delegate { ResetBindPose(); }); };
+        advancedAnimationToggle.Click += delegate { GuardAnimation(ToggleAdvancedAnimation); };
+        slowerAnimation.Click += delegate { GuardAnimation(delegate { SetAnimationSpeed(animationSpeedFactor == 0.5 ? MinAnimationSpeed : 0.5); }); };
+        normalAnimation.Click += delegate { GuardAnimation(delegate { SetAnimationSpeed(1.0); }); };
+        fasterAnimation.Click += delegate { GuardAnimation(delegate { SetAnimationSpeed(2.0); }); };
+        fastestAnimation.Click += delegate { GuardAnimation(delegate { SetAnimationSpeed(4.0); }); };
 
         libraryBox.SelectedIndexChanged += delegate { if (changing || disposed) return; attachLibraryButton.Enabled = crossContainerToggle.Checked && libraryBox.SelectedIndex >= 0; };
 
-        playAnimation.Click += delegate { GuardAnimation(delegate { if (animating) PauseAnimation(); else StartAnimation(); }); };
-
-        stopAnimation.Click += delegate { GuardAnimation(delegate { StopAnimation(); }); };
-
-        resetBindPose.Click += delegate { GuardAnimation(delegate { ResetBindPose(); }); };
-
-        animationScrub.ValueChanged += delegate { if (changingClip || disposed) return; GuardAnimation(delegate { ShowAnimationFrame(animationScrub.Value); }); };
-
-        slowerAnimation.Click += delegate { GuardAnimation(delegate { SetAnimationSpeed(animationSpeedFactor * 0.5); }); };
-
-        normalAnimation.Click += delegate { GuardAnimation(delegate { SetAnimationSpeed(1.0); }); };
-
-        fasterAnimation.Click += delegate { GuardAnimation(delegate { SetAnimationSpeed(animationSpeedFactor * 2); }); };
-
-        advancedAnimationToggle.Click += delegate { GuardAnimation(ToggleAdvancedAnimation); };
+                animationScrub.ValueChanged += delegate { if (changingClip || disposed) return; GuardAnimation(delegate { ShowAnimationFrame(animationScrub.Value); }); };
 
         animationFrame.ValueChanged += delegate { if (changingClip || disposed) return; GuardAnimation(delegate { ShowAnimationFrame((int)animationFrame.Value); }); };
 
@@ -1791,15 +1814,42 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
-    static Forms.Button Button(string text, string name, EventHandler action)
-
+        DqixModelButton ModelButton(DqixModelButtonGroup group, string text, string name, DqixModelButtonKind kind, EventHandler action)
     {
-
-        var button = new Forms.Button { Text = text, Name = name, AutoSize = true, AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink, Margin = new Forms.Padding(1, 2, 1, 2) }; button.Click += action; return button;
-
+        var button = new DqixModelButton { Text = text, Name = name, AccessibleName = text, Kind = kind };
+        if (action != null) button.Click += action;
+        if (group != null) group.Add(button);
+        themeButtons.Add(button);
+        return button;
     }
 
-    // Every status write goes through here so the animation suffix can be appended without disturbing
+    // Kept for any caller that only needs a standard action button: secondary look, own size.
+    DqixModelButton Button(string text, string name, EventHandler action)
+    {
+        return ModelButton(null, text, name, DqixModelButtonKind.Secondary, action);
+    }
+
+    Forms.Label MutedLabel(string text, int left, int top, int right, int bottom)
+    {
+        var label = new Forms.Label { Text = text, AutoSize = true, Margin = new Forms.Padding(left, top, right, bottom) };
+        themeMutedLabels.Add(label);
+        return label;
+    }
+
+    // A job group: its own flow panel with space before it and, for every group after the first,
+    // a thin separator line in the theme border colour.
+    Forms.FlowLayoutPanel GroupPanel(string name, bool separator)
+    {
+        var group = new Forms.FlowLayoutPanel { Name = name, AutoSize = true, AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink, WrapContents = true,
+            Margin = new Forms.Padding(separator ? 14 : 0, 0, 4, 0), Padding = new Forms.Padding(0), FlowDirection = Forms.FlowDirection.LeftToRight };
+        if (separator)
+            group.Paint += delegate(object sender, Forms.PaintEventArgs e)
+            {
+                using (var pen = new System.Drawing.Pen(browserTheme.Border)) e.Graphics.DrawLine(pen, 2, 6, 2, Math.Max(8, group.Height - 7));
+            };
+        groupPanels.Add(group);
+        return group;
+    }// Every status write goes through here so the animation suffix can be appended without disturbing
 
     // the existing base sentences. With no clips the suffix is empty and status is byte-identical.
 
@@ -1929,9 +1979,12 @@ public sealed class DqixModelBrowser : Forms.UserControl
             animationScrub.Minimum = 0; animationScrub.Maximum = 0;
             if (animationScrub.Value != 0) animationScrub.Value = 0;
         }
-        finally { changingClip = false; }
-        animationStrip.Enabled = false;
+                finally { changingClip = false; }
         if (advancedAnimationPanel.Visible) SetAdvancedAnimationVisible(false);
+        // Clear the Play/Pause state and the recovery actions at once, so the transport never keeps
+        // the previous model's "Pause" label or Retry button while the new model loads.
+        lastLoadFailed = false; lastLoadCancelled = false;
+        UpdateAnimationControls();
     }
 
     public void CancelPending() { CancelPending(false); }
@@ -1940,15 +1993,18 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     {
 
+        bool wasBusy = IsBusy;
         version++;
 
         StopPrewarmWorker();
 
         if (cancellation != null) { try { cancellation.Cancel(); } catch (ObjectDisposedException) { } cancellation = null; }
 
-        IsBusy = false; indexing = false; cancel.Enabled = false; LastError = null; ClearScene(keepAnimationLayout);
-
-        load.Enabled = rebuild.Enabled = !disposed && choices.SelectedItem != null;
+                IsBusy = false; indexing = false; cancel.Enabled = false; LastError = null;
+        // A cancel of a running load leaves Retry available for the selected row (no auto retry).
+        lastLoadFailed = false; lastLoadCancelled = wasBusy && choices.SelectedItem != null;
+        ClearScene(keepAnimationLayout);
+        UpdateActionControls();
 
         SetStatus("Cancelled/selection changed. No stale model is displayed.");
 
@@ -2048,8 +2104,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         int request = version; var source = new CancellationTokenSource(); cancellation = source;
 
-        IsBusy = true; indexing = true; cancel.Enabled = true; load.Enabled = rebuild.Enabled = false;
-
+                IsBusy = true; indexing = true; UpdateActionControls();
         SetStatus("Loading - discovering model files. No models are being converted yet.");
 
         Interlocked.Increment(ref activeWorkers);
@@ -2076,7 +2131,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                 Ui(request, delegate {
 
-                    index = ready; IsBusy = false; indexing = false; cancel.Enabled = false; Filter();
+                                        index = ready; IsBusy = false; indexing = false; cancel.Enabled = false; UpdateActionControls(); Filter();
 
                     IndexSource = note.FromCache ? "cache" : "rebuilt"; IndexSeconds = note.Seconds;
 
@@ -2088,9 +2143,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             }
 
-            catch (OperationCanceledException) { Ui(request, delegate { IsBusy = false; indexing = false; cancel.Enabled = false; SetStatus("Model indexing cancelled."); }); }
+                        catch (OperationCanceledException) { Ui(request, delegate { IsBusy = false; indexing = false; UpdateActionControls(); SetStatus("Model indexing cancelled."); }); }
 
-            catch (Exception error) { Ui(request, delegate { IsBusy = false; indexing = false; cancel.Enabled = false; LastError = error.Message; SetStatus("Preview unavailable: model list could not load. " + error.Message); }); }
+            catch (Exception error) { Ui(request, delegate { IsBusy = false; indexing = false; UpdateActionControls(); LastError = error.Message; SetStatus("Preview unavailable: model list could not load. " + error.Message); }); }
 
             finally { source.Dispose(); Interlocked.Decrement(ref activeWorkers); }
 
@@ -2240,8 +2295,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         thumbMetrics.RecordHeartbeat(filterClock.Elapsed.TotalMilliseconds);
 
-        load.Enabled = rebuild.Enabled = choices.SelectedItem != null && !IsBusy;
-
+                UpdateActionControls();
         if (index != null)
 
         {
@@ -3112,10 +3166,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         if (choices.SelectedItem == null) { CancelPending(); SetStatus("No model selected. No model preview is displayed."); return; }
 
-        if (active) StartPreview(false);
+                if (active) StartPreview(false);
 
-        else load.Enabled = rebuild.Enabled = !IsBusy;
-
+        else UpdateActionControls();
     }
 
     public void SelectContext(string contextId)
@@ -3198,9 +3251,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         CancelPending(true); int request = version; var source = new CancellationTokenSource(); cancellation = source;
 
-        IsBusy = true; cancel.Enabled = true; load.Enabled = rebuild.Enabled = false;
-
+                IsBusy = true;
+        lastLoadFailed = false; lastLoadCancelled = false;
         lastTextureError = null;
+        UpdateActionControls();
 
         SetStatus("Loading - checking one model file and its original textures...");
         if (stateLabel != null) { stateLabel.Text = "Loading model..." + (String.IsNullOrEmpty(selected.Source) ? "" : "\n" + selected.Source); stateLabel.Visible = true; stateLabel.BringToFront(); }
@@ -3262,7 +3316,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                     catch (Exception error) { ClearScene(); LastError = error.Message; SetStatus("Preview unavailable: " + error.Message); if (stateLabel != null) { stateLabel.Text = "Preview unavailable: " + error.Message; stateLabel.Visible = true; stateLabel.BringToFront(); } selected.LastDisposition = "Unavailable renderer"; }
 
-                                        IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true;
+                                        IsBusy = false; cancel.Enabled = false; UpdateActionControls();
 
                     if (!disposed && fitStageSplitAction != null && optionsLayout != null && optionsLayout.Height != fittedLayoutHeight) fitStageSplitAction();
 
@@ -3274,7 +3328,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             }
 
-            catch (OperationCanceledException) { Ui(request, delegate { IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true; if (stateLabel != null) stateLabel.Visible = false; SetStatus("Model preview cancelled."); EnsurePrewarm(); }); }
+                        catch (OperationCanceledException) { Ui(request, delegate { IsBusy = false; cancel.Enabled = false; UpdateActionControls(); if (stateLabel != null) stateLabel.Visible = false; SetStatus("Model preview cancelled."); EnsurePrewarm(); }); }
 
             catch (Exception error)
 
@@ -3293,7 +3347,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                         "Native identity: " + selected.NativeSHA256 + Environment.NewLine + error.Message + Environment.NewLine + DqixModelResources.Limitations;
 
-                    IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true;
+                    IsBusy = false; cancel.Enabled = false; lastLoadFailed = true; lastLoadCancelled = false; UpdateActionControls();
                     if (!disposed && fitStageSplitAction != null && optionsLayout != null && optionsLayout.Height != fittedLayoutHeight) fitStageSplitAction();
                     EnsurePrewarm();
 
@@ -3841,9 +3895,13 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         textureByPath.Clear();
 
-        if (materialAnimation && result.Mesh != null && (result.Mesh.MaterialTracks.Count > 0 || result.Mesh.PatternClips.Count > 0))
+        // The rest view shows the loaded base texture, UVs and colour. Material and pattern
 
-            DqixModelSkin.ApplyMaterialAnimation(result.Mesh, 0);
+        // animation is applied only while a clip frame is shown, so a pattern swap or a faded colour
+
+        // frame cannot greet a freshly selected model as a missing or invisible texture.
+
+        if (result.Mesh != null) DqixModelSkin.RestoreMaterialBase(result.Mesh);
 
         foreach (var part in result.Mesh.Parts)
 
@@ -4463,53 +4521,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                     }
 
-                    if (materialAnimation) DqixModelSkin.ApplyMaterialAnimation(mesh, frame);
+                    if (materialAnimation && clipIndex >= 0) { DqixModelSkin.ApplyMaterialAnimation(mesh, frame); lastMaterialFrame = frame; }
 
-                    else
-
-                    {
-
-                        // restore rest UV/colour: re-apply with empty tracks? Instead just reset UV from SourceUV
-
-                        foreach (var part in mesh.Parts)
-
-                        {
-
-                            if (part.SourceUV.Count == part.UV.Count) { part.UV.Clear(); foreach (var p in part.SourceUV) part.UV.Add(p); }
-
-                            part.ApplyMaterial = false;
-
-                            part.PatternTexture = null; part.PatternPalette = null;
-
-                            part.AmbientR = 255; part.AmbientG = 255; part.AmbientB = 255;
-
-                            part.SpecularR = 0; part.SpecularG = 0; part.SpecularB = 0;
-
-                            if (part.BaseTexturePath != null)
-
-                            {
-
-                                bool pending = part.BaseTexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) >= 0;
-
-                                if (pending || !File.Exists(part.BaseTexturePath))
-
-                                {
-
-                                    if (part.TexturePath != null && part.TexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) < 0 && File.Exists(part.TexturePath))
-
-                                        part.BaseTexturePath = part.TexturePath;
-
-                                    else part.BaseTexturePath = null;
-
-                                }
-
-                                if (part.BaseTexturePath != null) { part.TexturePath = part.BaseTexturePath; part.TextureSHA256 = part.BaseTextureSHA256; }
-
-                            }
-
-                        }
-
-                    }
+                    else { DqixModelSkin.RestoreMaterialBase(mesh); lastMaterialFrame = -1; }
 
                     UpdatePatternFrameIndicator();
 
@@ -4555,7 +4569,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             }
 
-            DqixModelSkin.ApplyMaterialAnimation(CurrentResult.Mesh, frame);
+            if (clipIndex >= 0) { DqixModelSkin.ApplyMaterialAnimation(CurrentResult.Mesh, frame); lastMaterialFrame = frame; }
+
+            else { DqixModelSkin.RestoreMaterialBase(CurrentResult.Mesh); lastMaterialFrame = -1; }
 
         }
 
@@ -4791,6 +4807,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
             clipTime = priorTime;
 
             lastQuantizedFrame = CurrentFrame(mesh);
+
+            lastMaterialFrame = -1;
 
             if (!legacyWpf) RenderSoftwareFrame(CurrentResult);
 
@@ -5214,6 +5232,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         }
 
+        DqixModelSkin.RestoreMaterialBase(mesh);
+
         lastMaterialFrame = -1;
 
     }
@@ -5221,29 +5241,43 @@ public sealed class DqixModelBrowser : Forms.UserControl
     // The Advanced tab has to fit the strip width: the stack of advanced fields wraps to the
     // width, and the details text wraps to the same width. A FlowLayoutPanel grows its height
     // with the wrapped children once its width is fixed, so the strip height tracks them.
-    void LayoutAdvancedAnimationPanel()
+        // Sizes the transport row and the advanced panel from the strip width. Both flow panels have
+    // AutoSize off and take their height from GetPreferredSize at this width, so a resize can wrap
+    // the rows without any control keeping a stale position or overlapping its neighbour.
+    void LayoutAnimationStrip()
     {
         if (disposed || IsDisposed || layingOutAdvancedAnimation) return;
-        if (advancedAnimationPanel.Parent != animationStrip) return;
         layingOutAdvancedAnimation = true;
         try
         {
             int width = Math.Max(120, animationStrip.ClientSize.Width);
-            int inner = Math.Max(80, width - advancedAnimationPanel.Margin.Horizontal - advancedAnimationPanel.Padding.Horizontal);
-            System.Drawing.Size forced = new System.Drawing.Size(inner, 0);
-            if (advancedAnimationPanel.MinimumSize != forced) advancedAnimationPanel.MinimumSize = forced;
-            if (advancedAnimationPanel.MaximumSize != forced) advancedAnimationPanel.MaximumSize = forced;
-            int toolsWidth = Math.Max(80, inner - advancedAnimationTools.Margin.Horizontal);
-            if (advancedAnimationTools.Width != toolsWidth) advancedAnimationTools.Width = toolsWidth;
-            int detailsWidth = Math.Max(80, inner - animationDetails.Margin.Horizontal);
-            System.Drawing.Size detailsMax = new System.Drawing.Size(detailsWidth, 0);
-            if (animationDetails.MaximumSize != detailsMax) animationDetails.MaximumSize = detailsMax;
-            advancedAnimationPanel.PerformLayout();
+            int inner = Math.Max(80, width - animationStrip.Padding.Horizontal);
+            if (animationTools.Width != inner) animationTools.Width = inner;
+            int toolsHeight = animationTools.GetPreferredSize(new System.Drawing.Size(inner, 0)).Height;
+            if (animationTools.Height != toolsHeight) animationTools.Height = toolsHeight;
+            if (advancedAnimationPanel.Parent == animationStrip)
+            {
+                int toolsWidth = Math.Max(80, inner - advancedAnimationPanel.Padding.Horizontal);
+                if (advancedAnimationTools.Width != toolsWidth) advancedAnimationTools.Width = toolsWidth;
+                int advancedToolsHeight = advancedAnimationTools.GetPreferredSize(new System.Drawing.Size(toolsWidth, 0)).Height;
+                if (advancedAnimationTools.Height != advancedToolsHeight) advancedAnimationTools.Height = advancedToolsHeight;
+                System.Drawing.Size detailsMax = new System.Drawing.Size(toolsWidth, 0);
+                if (animationDetails.MaximumSize != detailsMax) animationDetails.MaximumSize = detailsMax;
+                int detailsHeight = animationDetails.GetPreferredSize(new System.Drawing.Size(toolsWidth, 0)).Height;
+                int panelHeight = advancedAnimationPanel.Padding.Vertical + advancedAnimationTools.Margin.Vertical + advancedToolsHeight + animationDetails.Margin.Vertical + detailsHeight;
+                if (advancedAnimationPanel.Width != inner) advancedAnimationPanel.Width = inner;
+                if (advancedAnimationPanel.Height != panelHeight) advancedAnimationPanel.Height = panelHeight;
+            }
             animationStrip.PerformLayout();
             Forms.Control parent = animationStrip.Parent;
             if (parent != null) parent.PerformLayout();
         }
         finally { layingOutAdvancedAnimation = false; }
+    }
+
+    void LayoutAdvancedAnimationPanel()
+    {
+        LayoutAnimationStrip();
     }
 
     void SetAdvancedAnimationVisible(bool visible)
@@ -5255,23 +5289,20 @@ public sealed class DqixModelBrowser : Forms.UserControl
         {
             animationStrip.Controls.Add(advancedAnimationPanel);
             animationStrip.Controls.SetChildIndex(advancedAnimationPanel, animationStrip.Controls.Count - 1);
-            LayoutAdvancedAnimationPanel();
         }
         else animationStrip.Controls.Remove(advancedAnimationPanel);
         advancedAnimationToggle.Text = visible ? "Hide" : "Advanced";
+        advancedAnimationToggle.AccessibleName = visible ? "Hide advanced animation options" : "Show advanced animation options";
+        advancedAnimationToggle.SetSelected(visible);
+        LayoutAnimationStrip();
         animationStrip.PerformLayout();
         if (animationStrip.Parent != null) animationStrip.Parent.PerformLayout();
     }
 
     void ToggleAdvancedAnimation()
-
     {
-
         SetAdvancedAnimationVisible(!advancedAnimationPanel.Visible);
-
-    }
-
-    void SetAnimationSpeed(double value)
+    }void SetAnimationSpeed(double value)
 
     {
 
@@ -5303,12 +5334,21 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         double rate = DqixModelSkin.SampleRate(clip);
 
-        // Single-frame and still clips are accepted: Play holds frame 0 instead of refusing.
-
+                // Single-frame and still clips are accepted: Play holds frame 0 instead of refusing, and
+        // the transport returns to the stopped state because no frame can advance.
+        if (frames <= 1 || rate == 0)
+        {
+            StopAnimationTimer();
+            clipTime = 0;
+            if (Poseable(mesh)) { ApplyPose(clipIndex, 0); lastQuantizedFrame = CurrentFrame(mesh); }
+            else lastQuantizedFrame = 0;
+            SyncFrameStepper(0, frames);
+            UpdateAnimationControls();
+            SetStatus(statusBase);
+            return;
+        }
         lastQuantizedFrame = CurrentFrame(mesh);
-
         animating = true;
-
         ReanchorPlaybackClock();
 
         StartAnimationPump();
@@ -5394,11 +5434,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         else if (index >= mesh.Clips.Count) index = mesh.Clips.Count - 1;
 
-        clipIndex = index; clipTime = 0; lastQuantizedFrame = -1;
+        clipIndex = index; clipTime = 0; lastQuantizedFrame = -1; lastMaterialFrame = -1;
 
         if (index >= 0 && Poseable(mesh)) { ApplyPose(index, 0); lastQuantizedFrame = CurrentFrame(mesh); }
 
-        else { RestoreRestPose(mesh); RenderPose(); lastQuantizedFrame = 0; }
+        else { RestoreRestPose(mesh); UpdatePatternFrameIndicator(); RenderPose(); lastQuantizedFrame = 0; }
 
         SyncComboSelection(index);
 
@@ -5498,65 +5538,74 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
+        static bool SpeedMatches(double factor, double choice) { return Math.Abs(factor - choice) < 1e-9; }
+
     void UpdateAnimationControls()
-
     {
-
         if (disposed || IsDisposed) return;
-
         var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
-
         bool hasClips = mesh != null && mesh.Clips.Count > 0;
-
         bool poseable = hasClips && Poseable(mesh);
-
         bool clipSelected = poseable && clipIndex >= 0;
-
         bool hasMaterialAnimation = mesh != null && (mesh.MaterialTracks.Count > 0 || mesh.PatternClips.Count > 0);
-
-        animationStrip.Enabled = true;
-
+        animationStrip.Enabled = mesh != null || !IsBusy;
         clipBox.Visible = hasClips;
         noClipsLabel.Visible = !hasClips;
-
         noClipsLabel.Text = mesh == null ? "No animation clips loaded." : CurrentResult.UnavailableAnimations > 0 ? "No playable clips; " + CurrentResult.UnavailableAnimations + " staged clip(s) unavailable (converter emitted no clip)." : "No animation clips for this model.";
-
-        clipBox.Enabled = hasClips;
-
+        // Play shows Pause only while playback is running, and Stop is enabled only when there is a
+        // frame or a running clip to return from.
         playAnimation.Enabled = clipSelected;
-
-        stopAnimation.Enabled = clipSelected;
-
+        playAnimation.Text = animating ? "Pause" : "Play";
+        playAnimation.SetSelected(animating);
+        stopAnimation.Enabled = clipSelected && (animating || clipTime > 0);
         resetBindPose.Enabled = hasClips && clipIndex >= 0;
-
         animationScrub.Enabled = clipSelected;
-
-        advancedAnimationToggle.Enabled = hasClips || hasMaterialAnimation;
-
         if (!clipSelected)
         {
             changingClip = true;
             try { animationScrub.Minimum = 0; animationScrub.Maximum = 0; animationScrub.Value = 0; }
             finally { changingClip = false; }
         }
-
-        playAnimation.Text = animating ? "Pause" : "Play";
-
-        slowerAnimation.Enabled = clipSelected && animationSpeedFactor > MinAnimationSpeed;
-
-        fasterAnimation.Enabled = clipSelected && animationSpeedFactor < MaxAnimationSpeed;
-
+        // Speed choices: the active one (matching the factor playback really uses) is filled; a
+        // non-standard factor such as 0.25x is shown in the readout beside them.
+        slowerAnimation.Enabled = clipSelected;
         normalAnimation.Enabled = clipSelected;
-
-        animationFrame.Enabled = clipSelected;
-
+        fasterAnimation.Enabled = clipSelected;
+        fastestAnimation.Enabled = clipSelected;
+        slowerAnimation.SetSelected(clipSelected && SpeedMatches(animationSpeedFactor, 0.5));
+        normalAnimation.SetSelected(clipSelected && SpeedMatches(animationSpeedFactor, 1.0));
+        fasterAnimation.SetSelected(clipSelected && SpeedMatches(animationSpeedFactor, 2.0));
+        fastestAnimation.SetSelected(clipSelected && SpeedMatches(animationSpeedFactor, 4.0));
+        bool standardSpeed = SpeedMatches(animationSpeedFactor, 0.5) || SpeedMatches(animationSpeedFactor, 1.0) || SpeedMatches(animationSpeedFactor, 2.0) || SpeedMatches(animationSpeedFactor, 4.0);
         animationSpeed.Text = NumberText(animationSpeedFactor) + "x";
-
+        animationSpeed.Visible = clipSelected && !standardSpeed;
+        animationFrame.Enabled = clipSelected;
+        smoothMotionToggle.Enabled = clipSelected;
+        UpdateActionControls();
         UpdateAnimationDetails(mesh);
-
     }
 
-    void PrepareAnimation()
+    // Retry, Cancel and the advanced actions are enabled only when they apply to the current state.
+    void UpdateActionControls()
+    {
+        if (disposed || IsDisposed) return;
+        bool selected = choices.SelectedItem != null;
+        bool hasMesh = CurrentResult != null && CurrentResult.Mesh != null;
+        bool hasClips = hasMesh && CurrentResult.Mesh.Clips.Count > 0;
+        bool trackable = hasMesh && (CurrentResult.Mesh.MaterialTracks.Count > 0 || CurrentResult.Mesh.PatternClips.Count > 0);
+        bool failed = (lastLoadFailed || lastLoadCancelled) && selected;
+        if (load != null) load.Enabled = failed && !IsBusy;
+        if (cancel != null) cancel.Enabled = IsBusy;
+        if (rebuild != null) rebuild.Enabled = selected && !IsBusy;
+        if (animationStrip != null) animationStrip.Enabled = !IsBusy || hasMesh;
+        if (advancedAnimationToggle != null) advancedAnimationToggle.Enabled = !IsBusy && (hasClips || trackable);
+        if (clipBox != null) clipBox.Enabled = !IsBusy && hasClips;
+        if (materialAnimationToggle != null) materialAnimationToggle.Enabled = !IsBusy && trackable;
+        if (ambientTintToggle != null) ambientTintToggle.Enabled = !IsBusy && trackable;
+        if (crossContainerToggle != null) crossContainerToggle.Enabled = !IsBusy && hasClips;
+        if (libraryBox != null) libraryBox.Enabled = !IsBusy && crossContainerToggle.Checked && libraryBox.Items.Count > 0;
+        if (attachLibraryButton != null) attachLibraryButton.Enabled = !IsBusy && crossContainerToggle.Checked && libraryBox.SelectedIndex >= 0;
+    }void PrepareAnimation()
 
     {
 
@@ -5566,7 +5615,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
 
-        if (mesh != null) CaptureRestPose(mesh);
+        if (mesh != null) { CaptureRestPose(mesh); DqixModelSkin.RestoreMaterialBase(mesh); }
 
         if (disposed || IsDisposed) return;
 
@@ -6300,4 +6349,119 @@ public static class DqixModelIndexCache
 
     }
 
+}
+
+// A job group of model-viewer buttons. Every button in one group takes the same size, measured
+// from the widest label with the current font, so the size follows DPI and font changes instead
+// of being pinned once at construction.
+public sealed class DqixModelButtonGroup
+{
+    public readonly List<DqixModelButton> Buttons = new List<DqixModelButton>();
+    public void Add(DqixModelButton button) { if (button == null) return; button.Group = this; Buttons.Add(button); }
+    public int PreferredWidth()
+    {
+        int width = 0;
+        foreach (DqixModelButton button in Buttons) if (button != null) width = Math.Max(width, button.TextWidth());
+        return width;
+    }
+}
+
+public enum DqixModelButtonKind { Primary, Secondary, Quiet, Choice }
+
+// Flat painted model-viewer button. It draws from the viewer palette in both themes and shows its
+// selected/on state as a filled background instead of one shade of grey. AutoSize stays on with a
+// preferred size that the group shares, so no button clips or overlaps its neighbour at any scale.
+public sealed class DqixModelButton : Forms.Button
+{
+    public DqixModelButtonKind Kind = DqixModelButtonKind.Secondary;
+    public DqixModelButtonGroup Group;
+    public bool Selected;
+    DqixViewerTheme theme = DqixViewerTheme.Light;
+    bool hovered, pressed;
+
+    public DqixModelButton()
+    {
+        SetStyle(Forms.ControlStyles.UserPaint | Forms.ControlStyles.AllPaintingInWmPaint | Forms.ControlStyles.OptimizedDoubleBuffer | Forms.ControlStyles.ResizeRedraw, true);
+        FlatStyle = Forms.FlatStyle.Flat;
+        FlatAppearance.BorderSize = 0;
+        UseVisualStyleBackColor = false;
+        AutoSize = true;
+        AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink;
+        AutoEllipsis = false;
+        UseMnemonic = false;
+        TextAlign = ContentAlignment.MiddleCenter;
+        Margin = new Forms.Padding(2, 2, 2, 2);
+        TabStop = false;
+    }
+
+    public void UseTheme(DqixViewerTheme value) { theme = value ?? DqixViewerTheme.Light; Invalidate(); }
+
+    public void SetSelected(bool value) { if (Selected == value) return; Selected = value; Invalidate(); }
+
+    internal int TextWidth()
+    {
+        System.Drawing.Size measured = Forms.TextRenderer.MeasureText(Text ?? "", Font, new System.Drawing.Size(4096, 4096), Forms.TextFormatFlags.SingleLine | Forms.TextFormatFlags.NoPrefix);
+        return measured.Width + 20;
+    }
+
+    public override System.Drawing.Size GetPreferredSize(System.Drawing.Size proposedSize)
+    {
+        System.Drawing.Size measured = Forms.TextRenderer.MeasureText(Text ?? "", Font, new System.Drawing.Size(4096, 4096), Forms.TextFormatFlags.SingleLine | Forms.TextFormatFlags.NoPrefix);
+        int width = measured.Width + 20;
+        if (Group != null) width = Math.Max(width, Group.PreferredWidth());
+        int height = Math.Max(28, measured.Height + 11);
+        return new System.Drawing.Size(width, height);
+    }
+
+    protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); if (Parent != null) Parent.PerformLayout(); Invalidate(); }
+    protected override void OnMouseEnter(EventArgs e) { hovered = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hovered = false; pressed = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(Forms.MouseEventArgs e) { pressed = true; Invalidate(); base.OnMouseDown(e); }
+    protected override void OnMouseUp(Forms.MouseEventArgs e) { pressed = false; Invalidate(); base.OnMouseUp(e); }
+    protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); Invalidate(); }
+
+    protected override void OnPaint(Forms.PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        bool dark = theme.IsDark;
+        System.Drawing.Color surface = theme.ControlSurface, window = theme.Window, text = theme.Text;
+        System.Drawing.Color hover = theme.Hover, pressedColor = theme.Pressed, border = theme.Border;
+        System.Drawing.Color muted = dark ? System.Drawing.Color.FromArgb(178, 184, 196) : System.Drawing.SystemColors.GrayText;
+        System.Drawing.Color accentFill = theme.SelectionBack, accentText = theme.SelectionText;
+        // Only the selected/on state is filled: the play button fills while it shows Pause, a speed
+        // choice fills only when it matches the factor playback uses, and Advanced fills while open.
+        bool filled = Selected;
+        System.Drawing.Color back, fore, outline;
+        if (!Enabled)
+        {
+            back = Kind == DqixModelButtonKind.Quiet ? window : surface;
+            fore = muted;
+            outline = Kind == DqixModelButtonKind.Quiet ? window : border;
+        }
+        else if (filled)
+        {
+            back = accentFill; fore = accentText; outline = theme.Accent;
+        }
+        else if (Kind == DqixModelButtonKind.Quiet)
+        {
+            back = window; fore = muted; outline = window;
+        }
+        else
+        {
+            back = surface; fore = text; outline = border;
+        }
+        if (Enabled && hovered)
+        {
+            if (filled) back = dark ? System.Drawing.Color.FromArgb(78, 114, 164) : System.Drawing.SystemColors.Highlight;
+            else if (Kind == DqixModelButtonKind.Quiet) { back = hover; fore = text; }
+            else back = hover;
+        }
+        if (Enabled && pressed) back = pressedColor;
+        Rectangle box = new Rectangle(0, 0, Width - 1, Height - 1);
+        using (var brush = new SolidBrush(back)) g.FillRectangle(brush, 0, 0, Width, Height);
+        if (outline != back) using (var pen = new System.Drawing.Pen(outline)) g.DrawRectangle(pen, box);
+        Forms.TextRenderer.DrawText(g, Text, Font, box, fore,
+            Forms.TextFormatFlags.HorizontalCenter | Forms.TextFormatFlags.VerticalCenter | Forms.TextFormatFlags.SingleLine | Forms.TextFormatFlags.NoPrefix | Forms.TextFormatFlags.EndEllipsis);
+        if (Focused && ShowFocusCues) Forms.ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(box, -2, -2), fore, back);
+    }
 }

@@ -29,6 +29,9 @@ public sealed class DqixModelPart
     public bool HasFlatColor;
     public int FlatR, FlatG, FlatB;
     public int NativeAlpha = 31;
+    // Rest (loaded) native polygon alpha, kept so Rest pose and material-animation-off put back the
+    // original value after a colour track has written an animated alpha into NativeAlpha. -1 = not captured.
+    public int BaseNativeAlpha = -1;
     public bool DoubleSided;
     // Native texture addressing for parts sampled from the original native texture instead of an
     // expanded atlas. The preview rasterizer applies these flags directly through DqixModelTexture.

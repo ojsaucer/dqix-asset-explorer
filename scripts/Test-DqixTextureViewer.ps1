@@ -84,6 +84,18 @@ if(@($checkpoint.Manifests|Where-Object Name -CEQ 'obg-sources.csv').Count -eq 1
     $viewer.AttachMaps($mapSources)
 }
 $viewer.SuppressErrorDialogs=$true
+function FindMenuItem([string]$Name){
+    $strip=$viewer.GetType().GetField('mainMenu',[Reflection.BindingFlags]'Instance,NonPublic').GetValue($viewer)
+    $stack=New-Object 'System.Collections.Generic.Stack[System.Windows.Forms.ToolStripMenuItem]'
+    foreach($item in $strip.Items){ if($item -is [Windows.Forms.ToolStripMenuItem]){$stack.Push($item)} }
+    while($stack.Count -gt 0){
+        $m=$stack.Pop()
+        if($m.Name -eq $Name){return $m}
+        foreach($d in $m.DropDownItems){ if($d -is [Windows.Forms.ToolStripMenuItem]){$stack.Push($d)} }
+    }
+    return $null
+}
+function SyncMenus { $viewer.GetType().GetMethod('SyncMenuChecks',[Reflection.BindingFlags]'Instance,NonPublic').Invoke($viewer,@()) }
 try{
     $viewer.Show()
     Write-Host 'UI phase: initial native inspection'
@@ -92,39 +104,45 @@ try{
     $search=$viewer.Controls.Find('Search',$true)[0]
     Assert 'Native textures remain the default browsing mode' ($viewer.Controls.Find('BrowseMode',$true)[0].SelectedIndex -eq 0)
     $exclude=$viewer.Controls.Find('ExcludeSpriteTextures',$true)[0]
-    Assert 'Original images tab offers the sprite-texture exclusion option' ($null -ne $exclude -and $exclude.Visible -and !$exclude.Checked)
-    $exclude.Checked=$true
+    $spriteItem=FindMenuItem 'TwoDHideSprites'
+    Assert 'Sprite-texture exclusion lives in the 2D menu, not in the top band' ($null -ne $exclude -and !$exclude.Visible -and $null -ne $spriteItem -and !$spriteItem.Checked)
+    $spriteItem.PerformClick()
     [Windows.Forms.Application]::DoEvents()
-    Assert 'Checking the option hides exactly the assembled-sprite textures' ($viewer.VisibleResultCount -eq ($library.Items.Count-$spriteTextures.Count))
-    $exclude.Checked=$false
+    Assert 'The 2D menu item hides exactly the assembled-sprite textures and shows its check mark' ($exclude.Checked -and $spriteItem.Checked -and $viewer.VisibleResultCount -eq ($library.Items.Count-$spriteTextures.Count))
+    $spriteItem.PerformClick()
     [Windows.Forms.Application]::DoEvents()
-    Assert 'Unchecking the option restores every original image' ($viewer.VisibleResultCount -eq $library.Items.Count)
+    Assert 'Unchecking the 2D menu item restores every original image' (!$exclude.Checked -and !$spriteItem.Checked -and $viewer.VisibleResultCount -eq $library.Items.Count)
     $excludeMaps=$viewer.Controls.Find('ExcludeMapTextures',$true)[0]
-    Assert 'Original images tab offers the map-texture exclusion option' ($null -ne $excludeMaps -and $excludeMaps.Visible -and !$excludeMaps.Checked)
+    $mapItem=FindMenuItem 'TwoDHideMaps'
+    Assert 'Map-texture exclusion lives in the 2D menu under the hide heading' ($null -ne $excludeMaps -and !$excludeMaps.Visible -and $null -ne $mapItem -and !$mapItem.Checked -and (FindMenuItem 'TwoDHideImagesMenu') -ne $null)
     $picksBeforeMaps=$viewer.Selection.AssetIds() -join ','
-    $excludeMaps.Checked=$true
+    $mapItem.PerformClick()
     [Windows.Forms.Application]::DoEvents()
-    Assert 'Checking the map option hides exactly the map contributors' ($viewer.VisibleResultCount -eq ($library.Items.Count-$mapTextures.Count))
+    Assert 'The 2D menu item hides exactly the map contributors and shows its check mark' ($excludeMaps.Checked -and $mapItem.Checked -and $viewer.VisibleResultCount -eq ($library.Items.Count-$mapTextures.Count))
     $exclude.Checked=$true
     Assert 'Map and sprite UI filters combine' ($viewer.VisibleResultCount -eq ($library.Items.Count-$combinedTextures.Count))
     $exclude.Checked=$false
     $viewer.NavigateTo('Sprites')
-    Assert 'Map exclusion is hidden outside textures' (!$excludeMaps.Visible)
+    SyncMenus
+    Assert 'Map exclusion menu item is disabled outside textures and keeps its mark' (!$mapItem.Enabled -and $mapItem.Checked)
     $viewer.NavigateTo('Textures')
-    Assert 'Map exclusion survives section navigation' ($excludeMaps.Visible -and $excludeMaps.Checked -and $viewer.VisibleResultCount -eq ($library.Items.Count-$mapTextures.Count))
+    SyncMenus
+    Assert 'Map exclusion survives section navigation' ($mapItem.Enabled -and $mapItem.Checked -and $viewer.VisibleResultCount -eq ($library.Items.Count-$mapTextures.Count))
     Assert 'Map exclusion does not change export picks' (($viewer.Selection.AssetIds() -join ',') -ceq $picksBeforeMaps)
-    $excludeMaps.Checked=$false
-    Assert 'Unchecking map exclusion restores every original image' ($viewer.VisibleResultCount -eq $library.Items.Count)
+    $mapItem.PerformClick()
+    [Windows.Forms.Application]::DoEvents()
+    Assert 'Unchecking map exclusion restores every original image' (!$excludeMaps.Checked -and $viewer.VisibleResultCount -eq $library.Items.Count)
     $excludeModels=$viewer.Controls.Find('ExcludeModelTextures',$true)[0]
-    Assert 'Original images tab offers the 3D-model texture exclusion option' ($null -ne $excludeModels -and $excludeModels.Visible -and !$excludeModels.Checked)
-    $excludeModels.Checked=$true
+    $modelItem=FindMenuItem 'TwoDHideModels'
+    Assert '3D-model texture exclusion lives in the 2D menu, not in the top band' ($null -ne $excludeModels -and !$excludeModels.Visible -and $null -ne $modelItem -and !$modelItem.Checked)
+    $modelItem.PerformClick()
     [Windows.Forms.Application]::DoEvents()
     $modelSet=$library.ModelAssetIds
-    Assert 'Checking the option derives the 3D-model image set on demand' ($library.HasModelAssetIds -and $modelSet.Count -gt 0)
-    Assert 'Checking the option hides exactly the derived 3D-model textures' ($viewer.VisibleResultCount -eq ($library.Items.Count-$modelSet.Count))
-    $excludeModels.Checked=$false
+    Assert 'The 2D menu item derives the 3D-model image set on demand and shows its check mark' ($library.HasModelAssetIds -and $modelSet.Count -gt 0 -and $modelItem.Checked -and $excludeModels.Checked)
+    Assert 'The 2D menu item hides exactly the derived 3D-model textures' ($viewer.VisibleResultCount -eq ($library.Items.Count-$modelSet.Count))
+    $modelItem.PerformClick()
     [Windows.Forms.Application]::DoEvents()
-    Assert 'Unchecking the 3D-model option restores every original image' ($viewer.VisibleResultCount -eq $library.Items.Count)
+    Assert 'Unchecking the 3D-model menu item restores every original image' (!$excludeModels.Checked -and $viewer.VisibleResultCount -eq $library.Items.Count)
     Assert 'The derived 3D-model image set is memoized across toggles' ([object]::ReferenceEquals($modelSet,$library.ModelAssetIds))
     $withoutModels=@($library.Filter('','','','',$false,$true))
     Assert 'Model-texture exclusion drops exactly the admitted source-bound 3D-model images' (

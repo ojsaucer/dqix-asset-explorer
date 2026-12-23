@@ -2257,7 +2257,8 @@ public sealed class DqixTextureViewer : Form
     private ToolStripMenuItem gridMenuItem, themeMenuItem, detailsMenuItem, inspectorMenuItem, navMenuItem, previewMenuItem, exportGltfMenuItem, exportObjMenuItem, exportGlbMenuItem, exportSelectedMenuItem, exportPreviewMenuItem;
     // The six top menus carry the viewer settings that used to sit in the preview panes. Each viewer
     // has its own checkable items so a choice applies to that viewer only.
-    private ToolStripMenuItem checkerboardMenuItem, textMenuOrderMenuItem, textFileOrderMenuItem, gameFontAtlasMenuItem;
+        private ToolStripMenuItem checkerboardMenuItem, textMenuOrderMenuItem, textFileOrderMenuItem, gameFontAtlasMenuItem;
+    private ToolStripMenuItem excludeSpriteMenuItem, excludeModelMenuItem, excludeMapMenuItem;
     private readonly ToolStripMenuItem[] textureZoomMenuItems = new ToolStripMenuItem[4];
     private readonly ToolStripMenuItem[] spriteZoomMenuItems = new ToolStripMenuItem[4];
     private readonly ToolStripMenuItem[] fontZoomMenuItems = new ToolStripMenuItem[4];
@@ -2466,7 +2467,7 @@ public sealed class DqixTextureViewer : Form
                  search.Visible = index < 6;
                  if (filterSearchLabel != null) filterSearchLabel.Visible = index < 6;
              }
-             if (sharedExcludes != null) sharedExcludes.Visible = index < 6;
+                          if (sharedExcludes != null) sharedExcludes.Visible = false;
             excludeSpriteTextures.Checked = state.ExcludeSpriteTextures;
             excludeSpriteTextures.Visible = index == 0;
             excludeModelTextures.Checked = state.ExcludeModelTextures;
@@ -4529,8 +4530,9 @@ public sealed class DqixTextureViewer : Form
             ModelBrowser.AnimationsPanelChanged += delegate { RefreshModelClips(); };
             // The glTF control depends on the loaded model, so it refreshes when a load finishes,
             // not only on a section switch or after an export.
-            ModelBrowser.ModelLoaded += delegate { UpdateGltfExportState(); };
+                        ModelBrowser.ModelLoaded += delegate { UpdateGltfExportState(); };
             theme.Apply(tab);
+            ModelBrowser.ApplyBrowserTheme(theme);
         }
         if (ModelBrowser.IndexReady) ConnectPlayerPreviewProvider();
         RefreshModelClips();
@@ -7033,9 +7035,11 @@ public sealed class DqixTextureViewer : Form
         AutoScaleMode = AutoScaleMode.Font;
         StartPosition = FormStartPosition.CenterScreen;
         DoubleBuffered = true;
-        TableLayoutPanel layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5 };
+                TableLayoutPanel layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        // One compact filter row above the grid: the "hide images used by" options moved into the
+        // 2D menu, so nothing sits between the search row and the thumbnails.
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         // The search and the three catalogue filters share one row; the three "hide images used by"
@@ -7044,7 +7048,7 @@ public sealed class DqixTextureViewer : Form
         // The search and the catalogue filters are one wrapping row; a deliberate line break puts the
         // three "hide images used by" options on their own second line, which only the Textures family
         // shows. A deliberate break measures correctly, where an accidental wrap left a tall blank gap.
-        FlowLayoutPanel filters = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Padding = new Padding(6, 2, 6, 2) };
+        FlowLayoutPanel filters = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Padding = new Padding(6, 1, 6, 1) };
         sharedFilters = filters;
         browseMode.DropDownStyle = ComboBoxStyle.DropDownList; browseMode.Name = "BrowseMode"; browseMode.Visible = false;
         browseMode.Items.Add("Textures"); browseMode.Items.Add("Sprites"); browseMode.SelectedIndex = 0; filters.Controls.Add(browseMode);
@@ -7062,7 +7066,7 @@ public sealed class DqixTextureViewer : Form
         category.Width = 135; subcategory.Width = 135;
         // The three "hide images used by" options get their own row, so the search and the three
         // catalogue filters stay on one line and the preview below keeps its height.
-        FlowLayoutPanel excludes = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Padding = new Padding(6, 0, 6, 2) };
+                FlowLayoutPanel excludes = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Padding = new Padding(6, 0, 6, 2), Visible = false };
         sharedExcludes = excludes;
         AddLabel(excludes, "Hide images used by:");
         excludeSpriteTextures.Name = "ExcludeSpriteTextures"; excludeSpriteTextures.AutoSize = true;
@@ -7082,8 +7086,12 @@ public sealed class DqixTextureViewer : Form
         excludes.Controls.Add(excludeMapTextures);
         // F-25: the rows above and below the panes touch, so their 3 px TLP gaps are not taken from
         // the split. Together the gaps were 24 px the preview page needed at the minimum window size.
-        filters.Margin = Padding.Empty; excludes.Margin = Padding.Empty;
-        layout.Controls.Add(filters, 0, 0); layout.Controls.Add(excludes, 0, 1);
+                filters.Margin = Padding.Empty; excludes.Margin = Padding.Empty;
+        // The hide options live in the 2D menu now. The hidden panel keeps the three check boxes in
+        // the control tree, so their state, events and saved preferences are unchanged, and an
+        // invisible child takes no space in the wrapping filter row.
+        filters.Controls.Add(excludes);
+        layout.Controls.Add(filters, 0, 0);
         SplitContainer split = new DqixThemedSplit { Dock = DockStyle.Fill, SplitterDistance = 650, Margin = Padding.Empty };
         browserSplit = split;
         // A resize keeps the list's width, so the inspector must keep its own room. The cap below is
@@ -7441,7 +7449,7 @@ public sealed class DqixTextureViewer : Form
                 if (browserShell != null && browserShell.IsExploreMode) { browserShell.SetMode(DqixBrowserShellMode.Research); UpdateShellModeControl(); }
             }
         };
-        split.Panel2.Controls.Add(tabs); layout.Controls.Add(split, 0, 2);
+                split.Panel2.Controls.Add(tabs); layout.Controls.Add(split, 0, 1);
         FlowLayoutPanel controls = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(6), Margin = Padding.Empty };
         sharedActions = controls;
         previous.Text = "&Previous"; next.Text = "&Next"; previous.AutoSize = next.AutoSize = true;
@@ -7477,7 +7485,7 @@ public sealed class DqixTextureViewer : Form
         Button saveGroup = MakeButton("Sa&ve selection", delegate { Guard(SaveNamedSelection); }); saveGroup.Name = "SaveSelection"; controls.Controls.Add(saveGroup);
         Button loadGroup = MakeButton("L&oad selection", delegate { Guard(LoadNamedSelection); }); loadGroup.Name = "LoadSelection"; controls.Controls.Add(loadGroup);
         ReloadSavedGroups("");
-        layout.Controls.Add(controls, 0, 3);
+                layout.Controls.Add(controls, 0, 2);
         TableLayoutPanel shell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150)); shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -8356,8 +8364,25 @@ public sealed class DqixTextureViewer : Form
                 SyncMenuChecks();
             });
         }
-        checkerboardMenuItem = AddMenuCheck(twoD, "Transparency checkerboard", "TwoDCheckerboard", delegate(bool on) {
+                checkerboardMenuItem = AddMenuCheck(twoD, "Transparency checkerboard", "TwoDCheckerboard", delegate(bool on) {
             previewAppearance.Background = on ? DqixPreviewBackground.Checkerboard : DqixPreviewBackground.Gray;
+            SyncMenuChecks();
+        });
+
+        // "Hide images used by" moved here from the texture library's top band. The check marks read
+        // the same three filter states as the grid, so the menu always shows what is hidden.
+        ToolStripMenuItem hideImages = AddMenuSub(twoD, "Hide images used by", "TwoDHideImagesMenu");
+        hideImages.ToolTipText = "Original images: hide images used by sprites, 3D models or maps. Picks, exports and manifests do not change.";
+        excludeSpriteMenuItem = AddMenuCheck(hideImages, "Sprites", "TwoDHideSprites", delegate(bool on) {
+            excludeSpriteTextures.Checked = on;
+            SyncMenuChecks();
+        });
+        excludeModelMenuItem = AddMenuCheck(hideImages, "3D models", "TwoDHideModels", delegate(bool on) {
+            excludeModelTextures.Checked = on;
+            SyncMenuChecks();
+        });
+        excludeMapMenuItem = AddMenuCheck(hideImages, "Maps", "TwoDHideMaps", delegate(bool on) {
+            excludeMapTextures.Checked = on;
             SyncMenuChecks();
         });
     }
@@ -8541,7 +8566,11 @@ public sealed class DqixTextureViewer : Form
         if (inspectorMenuItem != null) inspectorMenuItem.Checked = inspectorVisible;
         for (int i = 0; i < backgroundMenuItems.Length; i++)
             if (backgroundMenuItems[i] != null) backgroundMenuItems[i].Checked = (int)previewAppearance.Background == i;
-        if (checkerboardMenuItem != null) checkerboardMenuItem.Checked = previewAppearance.Background == DqixPreviewBackground.Checkerboard;
+                if (checkerboardMenuItem != null) checkerboardMenuItem.Checked = previewAppearance.Background == DqixPreviewBackground.Checkerboard;
+        bool texturesFamily = ActiveSection == "Textures";
+        if (excludeSpriteMenuItem != null) { excludeSpriteMenuItem.Checked = excludeSpriteTextures.Checked; excludeSpriteMenuItem.Enabled = texturesFamily; }
+        if (excludeModelMenuItem != null) { excludeModelMenuItem.Checked = excludeModelTextures.Checked; excludeModelMenuItem.Enabled = texturesFamily; }
+        if (excludeMapMenuItem != null) { excludeMapMenuItem.Checked = excludeMapTextures.Checked; excludeMapMenuItem.Enabled = texturesFamily; }
         MarkZoomChoice(textureZoomMenuItems, ZoomIndex(nativeCanvas.Zoom));
         MarkZoomChoice(spriteZoomMenuItems, ZoomIndex(spriteCanvas.Zoom));
         MarkPaddingChoice(texturePaddingMenuItems, nativePadBox == null ? -1 : nativePadBox.SelectedIndex < 0 ? -1 : new int[] { 0, 8, 16, 32 }[Math.Min(3, nativePadBox.SelectedIndex)]);
@@ -9321,9 +9350,9 @@ public sealed class DqixTextureViewer : Form
         applyingTheme = true;
         try
         {
-            theme.Apply(this);
+                        theme.Apply(this);
             if (MapBrowser != null) MapBrowser.Theme = theme;
-            if (ModelBrowser != null) ModelBrowser.DarkMode = theme.IsDark;
+            if (ModelBrowser != null) ModelBrowser.ApplyBrowserTheme(theme);
             if (navigation != null) navigation.BackColor = theme.NavBackground;
             // A transparent label asks its parent to paint behind the text, and in a dark window that
             // showed as a light line at the label's edges. The two preview status labels take an

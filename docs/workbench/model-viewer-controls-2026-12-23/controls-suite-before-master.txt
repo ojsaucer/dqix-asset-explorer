@@ -1,0 +1,47 @@
+Compiling viewer helpers and reading the checkpoint
+Part 1: material reset
+PASS  ApplyMaterialAnimation swaps to the pattern frame and fades alpha
+FAIL  RestoreMaterialBase puts back base texture, colour, alpha and pattern identity :: DqixModelSkin.RestoreMaterialBase is missing
+PASS  A later frame with no resolved pattern returns to the base texture, not the previous swap
+FAIL  RestoreMaterialBase after a replay returns the loaded alpha, not the last frame alpha :: DqixModelSkin.RestoreMaterialBase is missing
+Part 2: viewer controls
+PASS  All model transport controls exist
+PASS  No model: Play, Stop, speed, Advanced, Retry and Cancel are disabled
+Loading data\effect\em1140.chr > em1140.nsbmd
+PASS  A model with material or pattern animation is loaded
+  parts not at base: 8 of 13
+FAIL  Loaded model at rest shows the base material on every part
+FAIL  After load: Retry is disabled and Cancel is disabled
+PASS  Clip picker lists at least one clip besides Rest
+FAIL  Clip selected at frame 0: Play shows Play (not filled), Stop disabled, speeds enabled
+FAIL  Speed choices exist and the 1x choice is the only one selected :: speed buttons have no selected state
+FAIL  Clicking 2x selects only 2x and 0.5x twice steps to 0.25x with the readout shown
+FAIL  4x choice sets and selects 4x :: 4x speed choice is missing
+FAIL  Play starts playback: label Pause, filled, Stop enabled
+FAIL  Stop returns to frame 0 and is disabled once at frame 0
+  open: panel=True visible=True text=Hide sel= frame=True enabled=True
+  close: parent= visible=False found=True text=Advanced sel=
+FAIL  Advanced opens (Hide, filled, panel visible with frame stepper) and closes (Advanced, not filled)
+PASS  Clip frame 29 changed material state on at least one part
+  parts left dirty at rest: 8 (material frame 29)
+FAIL  Rest pose after a material-animated frame restores every part to its base
+FAIL  Selecting a new model while playing resets Play to Play before the load finishes
+FAIL  Second model loaded: Play shows Play, Stop disabled, Retry disabled
+FAIL  Model picking row sits above the transport strip
+PASS  Transport buttons share one height
+FAIL  Transport action buttons share one width and fit their text
+FAIL  Speed choices share one width and fit their text
+PASS  No transport button overlaps another at 100%
+PASS  No transport button overlaps another after a 1.5x control scale
+PASS  Transport buttons still fit their text after a 1.5x control scale
+FAIL  Hierarchy tree, inspection box and status strip use one field colour, not a white block
+FAIL  Transport controls are painted buttons with a selected state
+PASS  At 1500x900 the model controls fit without a vertical scrollbar
+SHOT C:\Users\johnn\Desktop\dqix-wt\q1g-controls\q1g-work\shots-before\model-viewer-100.png ok=True bytes=94030 window=1500x900
+PASS  At 150% (1920x1080) the model controls fit without a vertical scrollbar
+SHOT C:\Users\johnn\Desktop\dqix-wt\q1g-controls\q1g-work\shots-before\model-viewer-150.png ok=True bytes=119838 window=1920x1080
+SHOT C:\Users\johnn\Desktop\dqix-wt\q1g-controls\q1g-work\shots-before\texture-library-wide.png ok=True bytes=141780 window=1500x900
+SHOT C:\Users\johnn\Desktop\dqix-wt\q1g-controls\q1g-work\shots-before\texture-library-narrow.png ok=True bytes=74128 window=980x650
+PASS  Screenshots saved to the output folder
+RESULT: 14 passed, 19 failed  (report C:\Users\johnn\Desktop\dqix-wt\q1g-controls\q1g-work\controls-run-before\run_2a113436ba3c4f158016d4dcb3db67e8\result.json)
+EXIT 1

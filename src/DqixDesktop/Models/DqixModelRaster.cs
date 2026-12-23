@@ -1137,6 +1137,9 @@ public static class DqixModelSkin
             if (part.SourceUV.Count == part.UV.Count && part.SourceUV.Count > 0) { part.UV.Clear(); foreach (var p in part.SourceUV) part.UV.Add(p); }
             part.PatternTexture = null;
             part.PatternPalette = null;
+            // Restore the loaded colour and alpha state before this frame is applied, so a colour
+            // track that ends on a faded frame, or a part with no track, never keeps a stale value.
+            ResetMaterialFields(part);
             var track = mesh.MaterialTracks.FirstOrDefault(t => String.Equals(t.Material, part.MaterialName, StringComparison.Ordinal));
             if (track != null)
             {
@@ -1257,6 +1260,48 @@ public static class DqixModelSkin
                     }
                 }
             }
+        }
+    }
+
+    // Puts the colour, emission, specular and alpha fields back to the loaded material values.
+    static void ResetMaterialFields(DqixModelPart part)
+    {
+        part.ApplyMaterial = false;
+        part.MaterialR = part.MaterialG = part.MaterialB = 255;
+        part.AmbientR = part.AmbientG = part.AmbientB = 255;
+        part.EmissionR = part.EmissionG = part.EmissionB = 0;
+        part.SpecularR = part.SpecularG = part.SpecularB = 0;
+        if (part.BaseNativeAlpha >= 0) part.NativeAlpha = part.BaseNativeAlpha;
+    }
+
+    // Rest pose and material-animation-off call this: restores the loaded base texture identity,
+    // rest UVs, pattern identity and colour/alpha state, so a pattern (BTP0) frame swap, a material
+    // (BTA0) UV transform or a colour (BMA0) fade from the last played frame never stays on screen.
+    public static void RestoreMaterialBase(DqixModelMesh mesh)
+    {
+        if (mesh == null) return;
+        foreach (var part in mesh.Parts)
+        {
+            if (part == null) continue;
+            if (part.BaseTexturePath != null)
+            {
+                bool pending = part.BaseTexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (pending || !File.Exists(part.BaseTexturePath))
+                {
+                    if (part.TexturePath != null && part.TexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) < 0 && File.Exists(part.TexturePath))
+                        part.BaseTexturePath = part.TexturePath;
+                    else part.BaseTexturePath = null;
+                }
+                if (part.BaseTexturePath != null)
+                {
+                    part.TexturePath = part.BaseTexturePath;
+                    part.TextureSHA256 = part.BaseTextureSHA256;
+                }
+            }
+            if (part.SourceUV.Count == part.UV.Count && part.SourceUV.Count > 0) { part.UV.Clear(); foreach (var p in part.SourceUV) part.UV.Add(p); }
+            part.PatternTexture = null;
+            part.PatternPalette = null;
+            ResetMaterialFields(part);
         }
     }
 
