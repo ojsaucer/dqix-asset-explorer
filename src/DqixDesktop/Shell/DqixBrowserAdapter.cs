@@ -182,6 +182,8 @@ public static class DqixModelThumbnailRecipe
     // canonical camera (yaw 0.5 / pitch 0.15 / FOV 45), fixed aspect, bounded size.
     public const double CanonicalYaw = 0.5;
     public const double CanonicalPitch = 0.15;
+    // Turned yaw tried only when the canonical view of a model renders no pixels (edge-on shape).
+    public const double TurnedYaw = 0.0;
     public const int NeutralR = 28, NeutralG = 32, NeutralB = 42;
     // cacheKey carries the caller-visible dependency fingerprint that is not part of the
     // geometry identity itself (inventory SHA plus the resolved texture fingerprint when the
@@ -194,7 +196,7 @@ public static class DqixModelThumbnailRecipe
         return Version + "\n" + rendererVersion + "\n" + geometryVersion + "\n" + converterSha + "\n" +
             contextId + "\n" + (sourceSha ?? "").ToLowerInvariant() + "\n" + (nativeSha ?? "").ToLowerInvariant() + "\n" +
             (cacheKey ?? "") + "\n" + width + "x" + height + "\n" + CanonicalYaw.ToString("R", CultureInfo.InvariantCulture) +
-            "/" + CanonicalPitch.ToString("R", CultureInfo.InvariantCulture);
+            "/" + CanonicalPitch.ToString("R", CultureInfo.InvariantCulture) + "/" + TurnedYaw.ToString("R", CultureInfo.InvariantCulture);
     }
     public static string Key(string contextId, string sourceSha, string nativeSha, string cacheKey,
         string converterSha, string geometryVersion, string rendererVersion, int width, int height)

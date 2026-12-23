@@ -1,0 +1,46 @@
+Compiling viewer helpers and reading the checkpoint
+Part 1: material reset
+PASS  ApplyMaterialAnimation swaps to the pattern frame and fades alpha
+PASS  RestoreMaterialBase puts back base texture, colour, alpha and pattern identity
+PASS  A later frame with no resolved pattern returns to the base texture, not the previous swap
+PASS  RestoreMaterialBase after a replay returns the loaded alpha, not the last frame alpha
+Part 2: viewer controls
+PASS  All model transport controls exist
+PASS  No model: Play, Stop, speed, Advanced, Retry and Cancel are disabled
+Loading data\effect\em1140.chr > em1140.nsbmd
+PASS  A model with material or pattern animation is loaded
+PASS  Loaded model at rest shows the base material on every part
+PASS  After load: Retry is disabled and Cancel is disabled
+PASS  Clip picker lists at least one clip besides Rest
+PASS  Clip selected at frame 0: Play shows Play (not filled), Stop disabled, speeds enabled
+PASS  Speed choices exist and the 1x choice is the only one selected
+PASS  Clicking 2x selects only 2x and 0.5x twice steps to 0.25x with the readout shown
+PASS  4x choice sets and selects 4x
+PASS  Play starts playback: label Pause, filled, Stop enabled
+PASS  Stop returns to frame 0 and is disabled once at frame 0
+PASS  Advanced opens (Hide, filled, panel visible with frame stepper) and closes (Advanced, not filled)
+PASS  Clip frame 29 changed material state on at least one part
+PASS  Rest pose after a material-animated frame restores every part to its base
+PASS  Selecting a new model while playing resets Play to Play before the load finishes
+PASS  Second model loaded: Play shows Play, Stop disabled, Retry disabled
+PASS  Model picking row sits above the transport strip
+PASS  Transport buttons share one height
+PASS  Transport action buttons share one width and fit their text
+PASS  Speed choices share one width and fit their text
+PASS  No transport button overlaps another at 100%
+PASS  No transport button overlaps another after a 1.5x control scale
+PASS  Transport buttons still fit their text after a 1.5x control scale
+PASS  Hierarchy tree, inspection box and status strip use one field colour, not a white block
+PASS  Transport controls are painted buttons with a selected state
+PASS  2D menu offers Hide images used by with sprites, 3D models and maps items, and the band controls stay hidden
+PASS  Hide images used by > maps filters the grid from the menu and shows its check mark
+PASS  Hide images used by > 3D models applies the derived model texture filter from the menu
+PASS  Hide images used by menu items are enabled only in the Textures section
+  fallback data\effect\ev145000000.chr > ev145000000.nsbmd: full 3797 px, list thumbnail 444 px, clip -1, yaw 0.5
+PASS  Model 1237 (collapsed rest shape) shows the first clip pose in the full view
+PASS  Model 1237 shows pixels in the list thumbnail
+  fallback data\map\M09.amdj > M09M00DD.nsbmd > decoded.nsbmd: full 5303 px, list thumbnail 336 px, clip -1, yaw 0
+PASS  Model 4790 (edge-on shape) shows the turned camera view in the full view
+PASS  Model 4790 shows pixels in the list thumbnail
+RESULT: 38 passed, 0 failed  (report C:\Users\johnn\Desktop\dqix-wt\q1i-fallbacks\q1i-work\runs\modelcontrols\run_71f3f2a9a70249e4a52b6a8217435749\result.json)
+EXIT 0

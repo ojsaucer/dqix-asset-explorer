@@ -456,6 +456,54 @@ try{
         $disabled -and $hideSprites.Enabled -and $hideModels.Enabled -and $hideMaps.Enabled
     }
 
+    # ---- Blank-model fallbacks (Jay 2026-12-23): model 1237 and model 4790 ----
+    # 4790's context source ends with the decoded container member name, so match its archive member.
+    $fallbackPatterns=@('ev145000000\.nsbmd$','M09M00DD\.nsbmd')
+    $fallbackHits=@()
+    foreach($pattern in $fallbackPatterns){
+        $hit=$browser.Index.Contexts|Where-Object {$_.Source -match $pattern}|Select-Object -First 1
+        if($hit){$fallbackHits+=[DqixModelContext]$hit}
+    }
+    if($fallbackHits.Count -eq 2){
+        # The Models section owns the browser viewport size; show it before the renders (same wait as Part 3).
+        $viewer.NavigateTo('Models')
+        Pump {!$browser.IsBusy} 'models section for fallback checks' 60
+        [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 300; [Windows.Forms.Application]::DoEvents()
+        $fbFlags=[Reflection.BindingFlags]'Instance,NonPublic'
+        $fbRender=$browser.GetType().GetMethod('RenderModelThumbnail',$fbFlags)
+        foreach($fb in $fallbackHits){
+            $browser.SelectContext($fb.Id)
+            if($null -eq $browser.CurrentResult -and !$browser.IsBusy){$browser.StartPreview($false)}
+            Pump {!$browser.IsBusy -and $null -ne $browser.CurrentResult} "fallback model $($fb.Source)" 300
+            Pump {!$browser.IsBusy -and $browser.ActiveWorkers -eq 0} "fallback model idle $($fb.Source)" 60
+            $browser.ResetCamera();[Windows.Forms.Application]::DoEvents()
+            $fbFrame=$browser.GetType().GetField('renderFrame',$fbFlags).GetValue($browser)
+            $fbPixels=0
+            # Frame pixels are BGRA: the viewer background is R 28, G 32, B 42.
+            for($i=0;$i -lt $fbFrame.Pixels.Length;$i+=4){ if($fbFrame.Pixels[$i] -ne 42 -or $fbFrame.Pixels[$i+1] -ne 32 -or $fbFrame.Pixels[$i+2] -ne 28){$fbPixels++} }
+            $fbClip=[int]$browser.GetType().GetField('clipIndex',$fbFlags).GetValue($browser)
+            $fbYaw=[double]$browser.GetType().GetField('yaw',$fbFlags).GetValue($browser)
+            $fbGen=$browser.GetType().GetField('filterVersion',$fbFlags).GetValue($browser)
+            $fbThumb=[Drawing.Bitmap]$fbRender.Invoke($browser,[object[]]@($fb,44,44,$fbGen,[Threading.CancellationToken]::None))
+            $fbThumbPixels=0
+            if($fbThumb){ for($y=0;$y -lt $fbThumb.Height;$y++){ for($x=0;$x -lt $fbThumb.Width;$x++){ $fbColor=$fbThumb.GetPixel($x,$y); if($fbColor.R -ne 28 -or $fbColor.G -ne 32 -or $fbColor.B -ne 42){$fbThumbPixels++} } }; $fbThumb.Dispose() }
+            Write-Host ("  fallback {0}: full {1} px, list thumbnail {2} px, clip {3}, yaw {4}" -f $fb.Source,$fbPixels,$fbThumbPixels,$fbClip,$fbYaw)
+            if($fb.Source -match 'ev145000000'){
+                Check 'Model 1237 (collapsed rest shape) shows the first clip pose in the full view' { $fbPixels -gt 0 -and $fbClip -lt 0 -and [Math]::Abs($fbYaw - 0.5) -lt 1e-6 }
+                Check 'Model 1237 shows pixels in the list thumbnail' { $fbThumbPixels -gt 0 }
+            } else {
+                Check 'Model 4790 (edge-on shape) shows the turned camera view in the full view' { $fbPixels -gt 0 -and [Math]::Abs($fbYaw - 0.0) -lt 1e-6 }
+                Check 'Model 4790 shows pixels in the list thumbnail' { $fbThumbPixels -gt 0 }
+            }
+        }
+        $browser.SelectContext($ctx.Id)
+        if($null -eq $browser.CurrentResult -and !$browser.IsBusy){$browser.StartPreview($false)}
+        Pump {!$browser.IsBusy -and $null -ne $browser.CurrentResult} 'model restored after fallback checks' 300
+        Pump {!$browser.IsBusy -and $browser.ActiveWorkers -eq 0} 'model idle after fallback checks' 60
+    }else{
+        Write-Host 'SKIP  Blank-model fallback checks: model 1237 or 4790 is not in this workspace index.'
+    }
+
     # ---- Part 3: screenshots (offscreen PrintWindow of the real window, so a 1500x900 window fits a 1280x720 screen) ----
     if($Shots){
         [IO.Directory]::CreateDirectory($Shots)|Out-Null

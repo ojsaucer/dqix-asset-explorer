@@ -1,0 +1,7 @@
+Prewarm UI latency (80 scroll + 80 select, synthetic CPU-bound worker; slow = frame over 50ms): idle scroll max 2.1ms median 0.1ms p90 0.2ms slow 0, select max 1.2ms median 0.1ms p90 0.2ms slow 0; prefetch scroll max 0.4ms median 0.1ms p90 0.2ms slow 0, select max 0.4ms median 0.1ms p90 0.2ms slow 0; background generated 11/60
+Thumbnail framing regression 44x44: thin cards distance 11.214 (bounds 11.214, radius 3.901) pixels 61; wide ribbon distance 43.648 (bounds 43.648, radius 15.185) pixels 23
+Edge-on door plane 44x44: fallback off 0 px, on 267 px, yaw 0 reference 267 px
+Sparse sub-pixel quads 44x44: fallback off 0 px, turned option on 0 px
+Alpha-0 triangle 44x44: no fallbacks 0 px, ignore-alpha 527 px, ignore-alpha + turned 527 px
+PASS: 184 checks. Receipt: C:\Users\johnn\Desktop\dqix-wt\q1i-fallbacks\TEXTURE_LIBRARY_V2.work\model-thumbnails\run_7c74ae4e7d2d4ce189b48c6ada4b3ed6\completion.json
+EXIT 0
