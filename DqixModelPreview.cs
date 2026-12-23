@@ -15,6 +15,7 @@ using System.Globalization;
 using System.IO;
 
 using System.Linq;
+using System.Runtime.InteropServices;
 
 using System.Text;
 
@@ -214,7 +215,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     bool layingOutAdvancedAnimation;
 
-    readonly Forms.Timer animationTimer = new Forms.Timer();
+    int animationPumpGeneration;
+    int animationTickPending;
+    Bitmap nativeBitmap;
+    Graphics surfaceGraphics;
 
     string statusBase = "";
 
@@ -307,6 +311,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
     }
 
     bool schedulingPaused, shutdownStarted;
+    int fittedLayoutHeight = -1;
+    Action fitStageSplitAction;
+    Forms.TableLayoutPanel optionsLayout;
 
     public void PauseScheduling() { schedulingPaused = true; searchTimer.Stop(); StopPrewarmWorker(); }
 
@@ -485,6 +492,74 @@ public sealed class DqixModelBrowser : Forms.UserControl
         return 1;
 
     }
+
+    static double displayRefreshHz;
+
+    static double DisplayRefreshHz()
+
+    {
+
+        if (displayRefreshHz > 0) return displayRefreshHz;
+
+        double hz = DqixPreviewTiming.DisplayTargetHz;
+
+        try { hz = QueryDisplayRefreshHz(); } catch (Exception) { }
+
+        displayRefreshHz = DqixPreviewTiming.NormalizeDisplayRefreshHz(hz);
+
+        return displayRefreshHz;
+
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+
+    struct DqixDevMode
+
+    {
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+
+        public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+
+        public int dmFields, dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+
+        public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+
+        public short dmLogPixels;
+
+        public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
+
+        public int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
+
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Ansi)]
+
+    static extern bool EnumDisplaySettings(string deviceName, int modeNum, ref DqixDevMode devMode);
+
+    static int QueryDisplayRefreshHz()
+
+    {
+
+        DqixDevMode mode = new DqixDevMode();
+
+        mode.dmSize = (short)Marshal.SizeOf(typeof(DqixDevMode));
+
+        if (EnumDisplaySettings(null, -1, ref mode) && mode.dmDisplayFrequency > 1) return mode.dmDisplayFrequency;
+
+        return 60;
+
+    }
+
+    [DllImport("winmm.dll")]
+
+    static extern uint timeBeginPeriod(uint period);
+
+    [DllImport("winmm.dll")]
+
+    static extern uint timeEndPeriod(uint period);
 
     readonly DqixModelRasterOptions raster = new DqixModelRasterOptions { TwoSided = false, HonorDoubleSided = true, FallbackTwoSidedWhenBlank = true, FallbackIgnoreAlphaWhenBlank = true };
 
@@ -1228,6 +1303,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         // The controls live in a scrollable lower panel. The stage above them takes every pixel
         // that is left, so the viewport grows with the window instead of collapsing to a strip.
         var layout = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Top, AutoSize = true, ColumnCount = 1, RowCount = 6 };
+        optionsLayout = layout;
         layout.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
         layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
         layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
@@ -1567,9 +1643,14 @@ public sealed class DqixModelBrowser : Forms.UserControl
         // The status line gets its own row. A flow break put it after the buttons, where a narrow
         // window painted it over them instead of under them.
         status.AutoSize = false; status.AutoEllipsis = true; status.Name = "ModelStatus"; status.Height = 22; status.Dock = Forms.DockStyle.Fill; status.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
-        status.Margin = new Forms.Padding(6, 4, 6, 4); SetStatus("Indexing is on demand. Derived 3D previews are never native picks or replacement/export assets.");
+        // Host the text in a fixed-size panel so a status update only repaints the label.
+        status.Margin = new Forms.Padding(0);
+        var statusHost = new Forms.Panel { Name = "ModelStatusHost", Dock = Forms.DockStyle.Fill, Height = 30, Margin = new Forms.Padding(0), Padding = new Forms.Padding(6, 4, 6, 4) };
+        statusHost.Controls.Add(status);
+        SetStatus("Indexing is on demand. Derived 3D previews are never native picks or replacement/export assets.");
 
-        layout.Controls.Add(tools, 0, 2); layout.Controls.Add(status, 0, 3);
+        layout.RowStyles[3] = new Forms.RowStyle(Forms.SizeType.Absolute, 30);
+        layout.Controls.Add(tools, 0, 2); layout.Controls.Add(statusHost, 0, 3);
         var meshPanel = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1, Name = "ModelInspection", Height = 92 };
         meshPanel.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Absolute, 210));
         meshPanel.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
@@ -1637,12 +1718,17 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 if (distance > fitMaximum) distance = fitMaximum;
                 if (stageSplit.SplitterDistance != distance) stageSplit.SplitterDistance = distance;
                 stageSplitLastSet = stageSplit.SplitterDistance;
+                fittedLayoutHeight = layout.Height;
             }
             catch (InvalidOperationException) { }
             catch (ArgumentOutOfRangeException) { }
         };
+        fitStageSplitAction = fitStageSplit;
         stageSplit.SizeChanged += delegate { fitStageSplit(); };
-        layout.SizeChanged += delegate { fitStageSplit(); };
+        // Selection updates change the options content while a load is in progress. Re-fitting
+        // the stage splitter on each transient height change resized and repainted the whole
+        // browser; fit once when the selection finishes and the layout height is final.
+        layout.SizeChanged += delegate { if (!IsBusy && layout.Height != fittedLayoutHeight) fitStageSplit(); };
         controls.SizeChanged += delegate { fitStageSplit(); };
         var split = new Forms.SplitContainer { Width = 900, Dock = Forms.DockStyle.Fill, SplitterDistance = 260 };
         split.Panel1.Controls.Add(choices); split.Panel1.Controls.Add(modelGrid); split.Panel2.Controls.Add(stageSplit); Controls.Add(split);
@@ -1701,8 +1787,6 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         animationFrame.ValueChanged += delegate { if (changingClip || disposed) return; GuardAnimation(delegate { ShowAnimationFrame((int)animationFrame.Value); }); };
 
-        animationTimer.Interval = DqixPreviewTiming.DisplayIntervalMilliseconds; animationTimer.Tick += delegate { GuardAnimation(AdvanceAnimation); };
-
         UpdateAnimationControls();
 
     }
@@ -1725,7 +1809,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         statusBase = text;
 
-        status.Text = text + AnimationStatusSuffix();
+        string shown = text + AnimationStatusSuffix();
+
+        if (!String.Equals(status.Text, shown, StringComparison.Ordinal)) status.Text = shown;
 
     }
 
@@ -1787,7 +1873,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
-    void ClearScene()
+    void ClearScene(bool keepAnimationLayout = false)
 
     {
 
@@ -1807,28 +1893,60 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (meshInfo != null) meshInfo.Text = "No model loaded.";
         if (stateLabel != null) stateLabel.Visible = false;
         raster.OverlayLines.Clear(); raster.BoundsLines.Clear(); raster.MarkerLines.Clear(); raster.HighlightPart = -1; SelectedPartIndex = -1; selectedJointIndex = -1;
-        if (surface != null)
-        {
-            Bitmap previous = surfaceBitmap; surfaceBitmap = null; surface.Image = null;
-            if (previous != null) previous.Dispose();
-        }
+                ReleaseRenderBitmaps();
 
-        if (viewport != null) viewport.Children.Clear();
+        if (surface != null) surface.Image = null;
 
-        ResetAnimationState();
+                if (viewport != null) viewport.Children.Clear();
+
+        if (keepAnimationLayout) ResetAnimationForSelection();
+
+        else ResetAnimationState();
 
     }
 
-    public void CancelPending()
+    // A selection transition keeps the animation strip's layout in place until the new model
+
+    // arrives; only the list contents and enabled state change, so the options panel does not
+
+    // reflow between two loaded models.
+
+    void ResetAnimationForSelection()
+    {
+        StopAnimationTimer();
+        clipIndex = -1; clipTime = 0; lastQuantizedFrame = -1; lastMaterialFrame = -1; restPositions = null;
+        if (disposed || IsDisposed) return;
+        changingClip = true;
+        try
+        {
+            clipBox.BeginUpdate();
+            clipBox.Items.Clear();
+            clipBox.Items.Add(RestClipLabel);
+            clipBox.SelectedIndex = 0;
+            clipBox.EndUpdate();
+            animationFrame.Minimum = 0; animationFrame.Maximum = 0;
+            if (animationFrame.Value != 0) animationFrame.Value = 0;
+            animationScrub.Minimum = 0; animationScrub.Maximum = 0;
+            if (animationScrub.Value != 0) animationScrub.Value = 0;
+        }
+        finally { changingClip = false; }
+        animationStrip.Enabled = false;
+        if (advancedAnimationPanel.Visible) SetAdvancedAnimationVisible(false);
+    }
+
+    public void CancelPending() { CancelPending(false); }
+
+    void CancelPending(bool keepAnimationLayout)
 
     {
 
         version++;
+
         StopPrewarmWorker();
 
         if (cancellation != null) { try { cancellation.Cancel(); } catch (ObjectDisposedException) { } cancellation = null; }
 
-        IsBusy = false; indexing = false; cancel.Enabled = false; LastError = null; ClearScene();
+        IsBusy = false; indexing = false; cancel.Enabled = false; LastError = null; ClearScene(keepAnimationLayout);
 
         load.Enabled = rebuild.Enabled = !disposed && choices.SelectedItem != null;
 
@@ -3078,7 +3196,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         if (selected == null) throw new InvalidOperationException("Choose an explicit model source.");
 
-        CancelPending(); int request = version; var source = new CancellationTokenSource(); cancellation = source;
+        CancelPending(true); int request = version; var source = new CancellationTokenSource(); cancellation = source;
 
         IsBusy = true; cancel.Enabled = true; load.Enabled = rebuild.Enabled = false;
 
@@ -3144,8 +3262,12 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                     catch (Exception error) { ClearScene(); LastError = error.Message; SetStatus("Preview unavailable: " + error.Message); if (stateLabel != null) { stateLabel.Text = "Preview unavailable: " + error.Message; stateLabel.Visible = true; stateLabel.BringToFront(); } selected.LastDisposition = "Unavailable renderer"; }
 
-                    IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true;
+                                        IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true;
+
+                    if (!disposed && fitStageSplitAction != null && optionsLayout != null && optionsLayout.Height != fittedLayoutHeight) fitStageSplitAction();
+
                     EnsurePrewarm();
+
                     { Action loadedHandler = ModelLoaded; if (loadedHandler != null) loadedHandler(); }
 
                 });
@@ -3172,6 +3294,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
                         "Native identity: " + selected.NativeSHA256 + Environment.NewLine + error.Message + Environment.NewLine + DqixModelResources.Limitations;
 
                     IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true;
+                    if (!disposed && fitStageSplitAction != null && optionsLayout != null && optionsLayout.Height != fittedLayoutHeight) fitStageSplitAction();
                     EnsurePrewarm();
 
                 });
@@ -3438,7 +3561,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             LastRenderedTriangles = DqixModelRasterizer.Render(renderFrame, BuildCamera(), result.Mesh.Parts, PartTexture, raster, CancellationToken.None);
 
-            bitmap = Upscale(renderFrame);
+            bitmap = RenderFrameToSurface(renderFrame);
 
         }
 
@@ -3470,13 +3593,19 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             LastRenderedTriangles = DqixModelRasterizer.Render(renderFrame, BuildCamera(), result.Mesh.Parts, PartTexture, raster, CancellationToken.None);
 
-            bitmap = renderFrame.ToBitmap();
+            bitmap = RenderFrameToSurface(renderFrame);
 
         }
 
-        Bitmap previous = surfaceBitmap; surfaceBitmap = bitmap; surface.Image = bitmap;
+        Bitmap previous = surfaceBitmap; surfaceBitmap = bitmap;
 
-        if (previous != null) previous.Dispose();
+        if (!ReferenceEquals(surface.Image, bitmap)) surface.Image = bitmap; else surface.Invalidate();
+
+        if (previous != null && !ReferenceEquals(previous, bitmap)) previous.Dispose();
+
+        // Paint the completed frame now so a later tick cannot coalesce two renders into one paint.
+
+        if (surface.IsHandleCreated && surface.Visible) surface.Update();
 
     }
 
@@ -3486,7 +3615,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     // forcing scale >= 1 clipped the fixed DS frame at split/minimized sizes.
 
-    Bitmap Upscale(DqixModelFrame native)
+    // Playback reuses the target bitmap, the native staging bitmap and the Graphics objects so
+
+    // no frame allocates bitmaps or triggers a GC pause.
+
+    Bitmap RenderFrameToSurface(DqixModelFrame native)
 
     {
 
@@ -3516,33 +3649,71 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             drawWidth = Math.Max(1, Math.Min(width, (int)Math.Floor(native.Width * fitScale)));
 
-            drawHeight = Math.Max(1, Math.Min(height, (int)Math.Floor(native.Height * fitScale)));
+            drawHeight = Math.Max(1, Math.Max(1, Math.Min(height, (int)Math.Floor(native.Height * fitScale))));
 
         }
 
-        var bitmap = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-
-        using (var graphics = Graphics.FromImage(bitmap))
+        if (surfaceBitmap == null || surfaceBitmap.Width != width || surfaceBitmap.Height != height)
 
         {
 
-            graphics.Clear(System.Drawing.Color.FromArgb(raster.BackgroundR, raster.BackgroundG, raster.BackgroundB));
+            if (surface != null && surfaceBitmap != null && ReferenceEquals(surface.Image, surfaceBitmap)) surface.Image = null;
 
-            graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
+            if (surfaceGraphics != null) { surfaceGraphics.Dispose(); surfaceGraphics = null; }
 
-            graphics.PixelOffsetMode = PixelOffsetMode.Half;
+            if (surfaceBitmap != null) { surfaceBitmap.Dispose(); surfaceBitmap = null; }
 
-            graphics.SmoothingMode = SmoothingMode.None;
+            surfaceBitmap = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
 
-            using (var source = native.ToBitmap())
+            surfaceGraphics = Graphics.FromImage(surfaceBitmap);
 
-                graphics.DrawImage(source, new System.Drawing.Rectangle((width - drawWidth) / 2, (height - drawHeight) / 2, drawWidth, drawHeight),
+            surfaceGraphics.InterpolationMode = InterpolationMode.NearestNeighbor;
 
-                    0, 0, native.Width, native.Height, GraphicsUnit.Pixel);
+            surfaceGraphics.PixelOffsetMode = PixelOffsetMode.Half;
+
+            surfaceGraphics.SmoothingMode = SmoothingMode.None;
 
         }
 
-        return bitmap;
+        if (nativeBitmap == null || nativeBitmap.Width != native.Width || nativeBitmap.Height != native.Height)
+
+        {
+
+            if (nativeBitmap != null) nativeBitmap.Dispose();
+
+            nativeBitmap = new Bitmap(native.Width, native.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+
+        }
+
+        native.CopyTo(nativeBitmap);
+
+        surfaceGraphics.Clear(System.Drawing.Color.FromArgb(raster.BackgroundR, raster.BackgroundG, raster.BackgroundB));
+
+        surfaceGraphics.DrawImage(nativeBitmap, new System.Drawing.Rectangle((width - drawWidth) / 2, (height - drawHeight) / 2, drawWidth, drawHeight),
+
+            0, 0, native.Width, native.Height, GraphicsUnit.Pixel);
+
+        return surfaceBitmap;
+
+    }
+
+    void ReleaseRenderBitmaps()
+
+    {
+
+        if (surfaceGraphics != null) { surfaceGraphics.Dispose(); surfaceGraphics = null; }
+
+        if (nativeBitmap != null) { nativeBitmap.Dispose(); nativeBitmap = null; }
+
+        if (surfaceBitmap != null)
+
+        {
+
+            if (surface != null && ReferenceEquals(surface.Image, surfaceBitmap)) surface.Image = null;
+
+            surfaceBitmap.Dispose(); surfaceBitmap = null;
+
+        }
 
     }
 
@@ -4022,7 +4193,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             animating = savedAnimating;
 
-            if (savedAnimating) { ReanchorPlaybackClock(); animationTimer.Start(); }
+            if (savedAnimating) { ReanchorPlaybackClock(); StartAnimationPump(); }
 
             UpdateAnimationControls();
 
@@ -4575,7 +4746,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         double priorTime = clipTime;
 
-        animationTimer.Stop();
+        StopAnimationPump();
 
         playbackClock.Stop();
 
@@ -4625,7 +4796,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             animating = wasAnimating;
 
-            if (wasAnimating) { ReanchorPlaybackClock(); animationTimer.Start(); }
+            if (wasAnimating) { ReanchorPlaybackClock(); StartAnimationPump(); }
 
             UpdateAnimationControls();
 
@@ -4677,11 +4848,123 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     {
 
-        try { animationTimer.Stop(); } catch (ObjectDisposedException) { }
+        StopAnimationPump();
 
         playbackClock.Stop();
 
         animating = false;
+
+    }
+
+    void StopAnimationPump()
+
+    {
+
+        Interlocked.Increment(ref animationPumpGeneration);
+
+        Interlocked.Exchange(ref animationTickPending, 0);
+
+    }
+
+    // The pump runs on its own thread at the display refresh rate. Each slot posts at most one
+
+    // tick to the UI; if rendering is slower than the display, extra slots coalesce and drop
+
+    // instead of building a backlog. Animation time still comes from the wall clock.
+
+    void StartAnimationPump()
+
+    {
+
+        if (disposed || IsDisposed) return;
+
+        int generation = Interlocked.Increment(ref animationPumpGeneration);
+
+        Interlocked.Exchange(ref animationTickPending, 0);
+
+        double hz = DisplayRefreshHz();
+
+        Thread thread = new Thread(delegate()
+
+        {
+
+            try { timeBeginPeriod(1); } catch (Exception) { }
+
+            try
+
+            {
+
+                var clock = Stopwatch.StartNew();
+
+                long slot = 0;
+
+                while (Volatile.Read(ref animationPumpGeneration) == generation)
+
+                {
+
+                    slot++;
+
+                    double due = slot / hz;
+
+                    while (true)
+
+                    {
+
+                        double remaining = due - clock.Elapsed.TotalSeconds;
+
+                        if (remaining <= 0) break;
+
+                        if (Volatile.Read(ref animationPumpGeneration) != generation) return;
+
+                        if (remaining > 0.0025) Thread.Sleep((int)Math.Min(20, Math.Max(1, Math.Ceiling((remaining - 0.0015) * 1000))));
+
+                        else Thread.SpinWait(160);
+
+                    }
+
+                    if (Volatile.Read(ref animationPumpGeneration) != generation) break;
+
+                    if (Interlocked.CompareExchange(ref animationTickPending, 1, 0) == 0)
+
+                    {
+
+                        try
+
+                        {
+
+                            BeginInvoke(new Action(delegate
+
+                            {
+
+                                Interlocked.Exchange(ref animationTickPending, 0);
+
+                                if (!disposed && !IsDisposed && animating && Volatile.Read(ref animationPumpGeneration) == generation)
+
+                                    GuardAnimation(AdvanceAnimation);
+
+                            }));
+
+                        }
+
+                        catch (InvalidOperationException) { Interlocked.Exchange(ref animationTickPending, 0); return; }
+
+                    }
+
+                }
+
+            }
+
+            finally { try { timeEndPeriod(1); } catch (Exception) { } }
+
+        });
+
+        thread.IsBackground = true;
+
+        thread.Name = "DqixModelAnimationPump";
+
+        thread.Priority = ThreadPriority.AboveNormal;
+
+        thread.Start();
 
     }
 
@@ -4760,7 +5043,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             var names = mesh.Parts.Where(p => !String.IsNullOrEmpty(p.PatternTexture)).Select(p => p.PatternTexture).Distinct().ToList();
 
-            patternFrameIndicator.Text = names.Count == 0 ? "Pattern frame: (none)" : "Pattern frame: " + String.Join(", ", names);
+            string text = names.Count == 0 ? "Pattern frame: (none)" : "Pattern frame: " + String.Join(", ", names);
+            if (patternFrameIndicator.Text != text) patternFrameIndicator.Text = text;
 
         }
 
@@ -4964,17 +5248,16 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     void SetAdvancedAnimationVisible(bool visible)
     {
+        bool inStrip = advancedAnimationPanel.Parent == animationStrip;
+        if (inStrip == visible) return;
         advancedAnimationPanel.Visible = visible;
         if (visible)
         {
-            if (advancedAnimationPanel.Parent != animationStrip)
-            {
-                animationStrip.Controls.Add(advancedAnimationPanel);
-                animationStrip.Controls.SetChildIndex(advancedAnimationPanel, animationStrip.Controls.Count - 1);
-            }
+            animationStrip.Controls.Add(advancedAnimationPanel);
+            animationStrip.Controls.SetChildIndex(advancedAnimationPanel, animationStrip.Controls.Count - 1);
             LayoutAdvancedAnimationPanel();
         }
-        else if (advancedAnimationPanel.Parent == animationStrip) animationStrip.Controls.Remove(advancedAnimationPanel);
+        else animationStrip.Controls.Remove(advancedAnimationPanel);
         advancedAnimationToggle.Text = visible ? "Hide" : "Advanced";
         animationStrip.PerformLayout();
         if (animationStrip.Parent != null) animationStrip.Parent.PerformLayout();
@@ -5028,7 +5311,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         ReanchorPlaybackClock();
 
-        animationTimer.Start();
+        StartAnimationPump();
 
         UpdateAnimationControls();
 
@@ -5039,6 +5322,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
     void AdvanceAnimation()
 
     {
+
+        if (!animating) return;
 
         var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
 
@@ -5064,21 +5349,26 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         int frame = DqixPreviewTiming.ModelQuantizeFrame(clipTime, rate, frames);
 
-        // Smooth mode poses at the fractional source time on every display
+        bool frameChanged = frame != lastQuantizedFrame;
 
-        // tick, exposing mid-key poses inside one integer source-frame
+        // Smooth mode poses at the fractional source time on every display tick. Stepped mode
 
-        // interval. Only stepped mode may skip an unchanged source sample.
+        // only draws when the source frame changes. Both update the stepper and status only
 
-        if (!smoothMotion && frame == lastQuantizedFrame) return;
+        // when the integer source frame changes, so smooth ticks do not touch the options UI.
+
+        if (!smoothMotion && !frameChanged) return;
 
         lastQuantizedFrame = frame;
 
         ApplyPose(clipIndex, clipTime);
 
-        SyncFrameStepper(frame, frames);
+        if (frameChanged || !smoothMotion)
 
-        SetStatus(statusBase);
+        {
+            SyncFrameStepper(frame, frames);
+            SetStatus(statusBase);
+        }
 
     }
 
@@ -5390,7 +5680,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             disposed = true; CancelPending(); searchTimer.Dispose();
 
-            animationTimer.Stop(); animationTimer.Dispose(); restPositions = null;
+            StopAnimationPump(); restPositions = null;
 
             if (wpf != null) wpf.ReleaseMouseCapture();
 
@@ -5398,7 +5688,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             if (host != null) { host.Child = null; host.Dispose(); host = null; }
 
-            if (surfaceBitmap != null) { surfaceBitmap.Dispose(); surfaceBitmap = null; }
+            ReleaseRenderBitmaps();
 
             if (surface != null) { surface.Dispose(); surface = null; }
 

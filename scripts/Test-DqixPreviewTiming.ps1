@@ -180,4 +180,29 @@ Assert (Near ([DqixPreviewTiming]::MigrateLegacySpriteRate(45.0, $true, 1)) 45.0
 Assert (Near ([DqixPreviewTiming]::MigrateLegacySpriteRate(120.0, $true, 1)) 60.0) 'Inspect-v1 maximum preserves its prior capped physical rate'
 Assert (Near ([DqixPreviewTiming]::MigrateLegacySpriteRate(120.0, $true, 2)) 120.0) 'Inspect-v2 explicit sprite rate passes through'
 
+# Display-refresh playback pump helpers: a queried 120 Hz display keeps 120 slots/s, and bad
+# driver values fall back or clamp instead of spinning the pump.
+Assert (Near ([DqixPreviewTiming]::NormalizeDisplayRefreshHz(120.0)) 120.0) 'A 120 Hz display refresh is kept for playback'
+Assert (Near ([DqixPreviewTiming]::NormalizeDisplayRefreshHz(59.94)) 59.94) 'A fractional display refresh is kept for playback'
+Assert (Near ([DqixPreviewTiming]::NormalizeDisplayRefreshHz([double]::NaN)) 60.0) 'NaN display refresh falls back to 60 Hz'
+Assert (Near ([DqixPreviewTiming]::NormalizeDisplayRefreshHz(0.0)) 60.0) 'Zero display refresh falls back to 60 Hz'
+Assert (Near ([DqixPreviewTiming]::NormalizeDisplayRefreshHz(-5.0)) 60.0) 'Negative display refresh falls back to 60 Hz'
+Assert (Near ([DqixPreviewTiming]::NormalizeDisplayRefreshHz(1.0)) 60.0) 'An impossibly low refresh falls back to 60 Hz'
+Assert (Near ([DqixPreviewTiming]::NormalizeDisplayRefreshHz(24.0)) 24.0) 'The low refresh bound is kept'
+Assert (Near ([DqixPreviewTiming]::NormalizeDisplayRefreshHz(1000.0)) 240.0) 'An impossibly high refresh clamps to 240 Hz'
+Assert (Near ([DqixPreviewTiming]::DisplayFrameIntervalSeconds(120.0)) (1.0 / 120.0)) '120 Hz slot interval is 1/120 s'
+Assert (Near ([DqixPreviewTiming]::DisplayFrameIntervalSeconds(60.0)) (1.0 / 60.0)) '60 Hz slot interval is 1/60 s'
+Assert (Near ([DqixPreviewTiming]::DisplayFrameIntervalSeconds(0.0)) (1.0 / 60.0)) 'Invalid refresh interval falls back to 60 Hz'
+Assert ([DqixPreviewTiming]::DisplaySlotAt(0.0, 120.0) -eq 0) 'Elapsed zero is display slot zero'
+Assert ([DqixPreviewTiming]::DisplaySlotAt(0.025, 120.0) -eq 3) 'Three 120 Hz slots are due at 25 ms'
+Assert ([DqixPreviewTiming]::DisplaySlotAt(0.0249, 120.0) -eq 2) 'Just before 25 ms only two slots are due'
+Assert ([DqixPreviewTiming]::DisplaySlotAt(0.05, [double]::NaN) -eq 3) 'Invalid refresh falls back to 60 Hz slot math'
+Assert ([DqixPreviewTiming]::DisplaySlotAt(-1.0, 120.0) -eq 0) 'Negative elapsed is display slot zero'
+Assert ([DqixPreviewTiming]::DroppedDisplaySlots(0, 1) -eq 0) 'Consecutive display slots drop nothing'
+Assert ([DqixPreviewTiming]::DroppedDisplaySlots(0, 2) -eq 1) 'One skipped display slot counts one drop'
+Assert ([DqixPreviewTiming]::DroppedDisplaySlots(5, 5) -eq 0) 'Repeated slot drops nothing'
+Assert ([DqixPreviewTiming]::DroppedDisplaySlots(5, 4) -eq 0) 'Backward slot drops nothing'
+Assert ([DqixPreviewTiming]::DroppedDisplaySlots(0, [long]::MaxValue) -eq [int]::MaxValue) 'Huge skipped spans saturate instead of overflowing'
+Assert ([DqixPreviewTiming]::DroppedDisplaySlots(0, 1) + 1 + [DqixPreviewTiming]::DroppedDisplaySlots(0, 1) -eq 1) 'Dropped-slot accounting is additive per interval'
+
 Write-Host "$($checks.Count) preview-timing assertions passed."

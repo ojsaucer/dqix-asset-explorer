@@ -43,6 +43,41 @@ public static class DqixPreviewTiming
     // Display cadence target, independent of source key density and speed.
     public const double DisplayTargetHz = 60.0;
     public const int DisplayIntervalMilliseconds = 16;
+    // A real display refresh is queried at playback time and clamped to a safe animation range.
+    public const double MinPlaybackDisplayHz = 24.0;
+    public const double MaxPlaybackDisplayHz = 240.0;
+
+    // Invalid or missing refresh data falls back to the existing 60 Hz profile target. Values
+    // outside the bounded range are clamped so a bad driver value cannot spin the pump.
+    public static double NormalizeDisplayRefreshHz(double hz)
+    {
+        if (double.IsNaN(hz) || double.IsInfinity(hz) || hz < MinPlaybackDisplayHz) return DisplayTargetHz;
+        if (hz > MaxPlaybackDisplayHz) return MaxPlaybackDisplayHz;
+        return hz;
+    }
+
+    public static double DisplayFrameIntervalSeconds(double hz)
+    {
+        return 1.0 / NormalizeDisplayRefreshHz(hz);
+    }
+
+    // Display slot for an elapsed wall time: slot n is due at n / hz seconds.
+    public static long DisplaySlotAt(double elapsedSeconds, double hz)
+    {
+        if (!(elapsedSeconds > 0)) return 0;
+        double slot = Math.Floor(elapsedSeconds * NormalizeDisplayRefreshHz(hz));
+        if (slot <= 0) return 0;
+        if (slot > long.MaxValue) return long.MaxValue;
+        return (long)slot;
+    }
+
+    // Slots skipped between two ticks that reached the UI (coalesced pump ticks).
+    public static int DroppedDisplaySlots(long previousSlot, long currentSlot)
+    {
+        if (currentSlot <= previousSlot) return 0;
+        long skipped = currentSlot - previousSlot - 1;
+        return skipped > int.MaxValue ? int.MaxValue : (int)skipped;
+    }
 
     public const double MinUserMultiplier = 0.25;
     public const double MaxUserMultiplier = 4.0;
