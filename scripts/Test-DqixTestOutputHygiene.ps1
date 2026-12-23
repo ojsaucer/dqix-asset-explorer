@@ -60,6 +60,7 @@ foreach($line in $tracked.Lines){ [void]$trackedSet.Add(($line -replace '\\','/'
 $inRepoTarget='(?im)Join-Path\s+(?:\(Split-Path\s+-Parent\s+\$PSScriptRoot\)|\$PSScriptRoot)\s*\(?\s*[''"](?:TEST_|COVERAGE_TEST_|SYMBOL_BUILD_WORK|VIEWER_USER_DATA)'
 $workWriter='(?im)(\$[A-Za-z_]*(?:Run|Root|Out|Output|Dir|Directory|Test|Work|Workspace|Session|Cache|Report|Export|Temp|Scratch|Path|Folder)[A-Za-z_]*)\s*=\s*Join-Path\s+(?:\(Split-Path\s+-Parent\s+\$PSScriptRoot\)|\$PSScriptRoot)\s*\(?\s*[''"]TEXTURE_LIBRARY_V2\.work'
 $writerParam='(?im)\$(?:TestRoot|ArtifactDirectory|OutputDirectory|SessionFilesRoot|ReportDirectory|ExportRoot|WorkDirectory)\s*=\s*Join-Path\s+(?:\(Split-Path\s+-Parent\s+\$PSScriptRoot\)|\$PSScriptRoot)'
+$literalRepo='(?im)(\$PSScriptRoot|Split-Path\s+-Parent\s+\$PSScriptRoot)[\\/]+''?\s*(?:TEXTURE_LIBRARY_V2\.work|TEST_|COVERAGE_TEST_|SYMBOL_BUILD_WORK|VIEWER_USER_DATA)'
 $offenders=New-Object System.Collections.ArrayList
 foreach($name in $gateSuites){
     $relative=if(Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf){ 'scripts/' + $name } elseif(Test-Path -LiteralPath (Join-Path $repoRoot $name) -PathType Leaf){ $name } else { $name }
@@ -68,6 +69,7 @@ foreach($name in $gateSuites){
     foreach($rule in @(@('in-repo target',$inRepoTarget),@('work writer',$workWriter),@('writer default',$writerParam))){
         if($text -match $rule[1]){ [void]$offenders.Add(($relative + ' [' + $rule[0] + ']')) }
     }
+    if($text -match $literalRepo -and $text -notmatch 'DqixTestOutput\.ps1'){ [void]$offenders.Add(($relative + ' [literal repo path without helper]')) }
 }
 Assert ($offenders.Count -eq 0) ('no gate suite builds an output path inside the repository: ' + ($offenders -join '; '))
 
