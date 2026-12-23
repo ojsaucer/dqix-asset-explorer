@@ -128,8 +128,10 @@ A row counts as converted-export capable only when the app writes a file a commo
 `converted_export` column stays recorded per-row manifest evidence; the
 `converted_export_common_format` column applies Jay's definition. See
 `docs/workbench/converted-export-measurement-2026-12-23.md` for the per-family
-measurement, the target format, and the package count (0 of 8,189
-preview-passing package rows).
+measurement, the target format, and the package count (8,191 of 8,193 package
+rows pass with a stored ZIP of member files plus `manifest.json`; the two
+zero-member GPC2 rows are named refusals with inventory offset, format id and
+header bytes; 0 preview-passing package rows lack a converted export).
 
 ## Existing evidence already read
 
@@ -151,6 +153,12 @@ The generator also reads these landed, in-repo evidence files:
   (111 sound-table rows: 107 effect-table BEFF passes, 3 sound-defines `#def` passes and 1 refusal for `sound_data.sadl`; applied per row by `original_path` / `status`)
 - `docs/workbench/export-sound-common-format-audio-proof-2026-12-23.tsv`
   (audio family proof summary: 1,964 SSEQ MIDI files plus the browser-row anchor checked with Python `mido`, and 2,104 WAV parts checked with Python `wave`)
+- `docs/workbench/export-package-common-format-manifest-2026-12-23.tsv`
+  (8,193 package rows: 8,191 pass with a stored ZIP of member files plus
+  `manifest.json` and 2 zero-member GPC2 named refusals with offset, header
+  bytes and format id; applied per row by `resource_id` / `status`; pass rows
+  require `zip_reader`, `sevenzip_test` and `child_hashes` all `pass` and a
+  64-hex `zip_sha256`; written by `tests/coverage/Invoke-DqixPackageCommonFormatProof.ps1`)
 - `docs/workbench/coverage-timings.csv` named timing measurements
 
 Run from the repository root on Windows PowerShell 5.1:

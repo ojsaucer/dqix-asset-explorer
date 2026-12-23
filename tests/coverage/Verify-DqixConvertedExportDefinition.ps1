@@ -9,8 +9,9 @@ ROM-free check over the repository files. It verifies that:
   README, the generator and the measurement report;
 - every row value is yes, no, not_run or not_applicable;
 - summary totals and per-family counts match the ledger;
-- every package row is no and the package total is 0 of 8,189 preview-passing
-  rows (0 of 8,193 ledger rows);
+- every package row is yes or a named refusal: 8,191 of 8,193 rows have a
+  proved common-format ZIP export and 2 zero-member GPC2 rows are named
+  refusals; 0 preview-passing package rows lack a converted export;
 - the measurement CSV and Markdown exist and agree on the total.
 
 Exit code 0 means PASS; any failure throws and exits non-zero.
@@ -84,7 +85,7 @@ for ($i = 0; $i -lt $header.Count; $i++) { $col[$header[$i]] = $i }
 $iC = $col['converted_export_common_format']; $iFam = $col['family']; $iPrev = $col['preview']; $iPath = $col['original_path']
 $counts = @{ yes = 0; no = 0; not_run = 0; not_applicable = 0 }
 $famYes = @{}; $famNo = @{}; $famRun = @{}; $famNa = @{}
-$rows = 0; $pkgRows = 0; $pkgPreview = 0; $pkgYes = 0; $dataTableYes = 0
+$rows = 0; $pkgRows = 0; $pkgPreview = 0; $pkgYes = 0; $pkgNo = 0; $pkgPreviewNoExport = 0; $dataTableYes = 0
 while (!$parser.EndOfData) {
     $f = $parser.ReadFields()
     if ($null -eq $f) { continue }
@@ -97,8 +98,8 @@ while (!$parser.EndOfData) {
     if ($v -eq 'yes') { $famYes[$fam]++ } elseif ($v -eq 'no') { $famNo[$fam]++ } elseif ($v -eq 'not_run') { $famRun[$fam]++ } else { $famNa[$fam]++ }
     if ($fam -eq 'package') {
         $pkgRows++
-        if ($f[$iPrev] -eq 'yes') { $pkgPreview++ }
-        if ($v -eq 'yes') { $pkgYes++ }
+        if ($f[$iPrev] -eq 'yes') { $pkgPreview++; if ($v -ne 'yes') { $pkgPreviewNoExport++ } }
+        if ($v -eq 'yes') { $pkgYes++ } elseif ($v -eq 'no') { $pkgNo++ }
     }
     if ($fam -eq 'data-table' -and $v -eq 'yes') { $dataTableYes++ }
     if ($fam -eq 'unreferenced') { Assert-True ($v -eq 'not_applicable') 'unreferenced row must be not_applicable' }
@@ -107,21 +108,24 @@ while (!$parser.EndOfData) {
 $parser.Close()
 
 Assert-True ($rows -eq 104031) ('ledger rows ' + $rows + ', expected 104031')
-Assert-True ($counts['yes'] -eq 75343) ('yes total ' + $counts['yes'] + ', expected 75343')
-Assert-True ($counts['no'] -eq 20533) ('no total ' + $counts['no'] + ', expected 20533')
+Assert-True ($counts['yes'] -eq 83534) ('yes total ' + $counts['yes'] + ', expected 83534')
+Assert-True ($counts['no'] -eq 12342) ('no total ' + $counts['no'] + ', expected 12342')
 Assert-True ($counts['not_run'] -eq 692) ('not_run total ' + $counts['not_run'] + ', expected 692')
 Assert-True ($counts['not_applicable'] -eq 7463) ('not_applicable total ' + $counts['not_applicable'] + ', expected 7463')
 Assert-True (($counts['yes'] + $counts['no'] + $counts['not_run'] + $counts['not_applicable']) -eq 104031) 'status totals do not add to 104031'
 Assert-True ($pkgRows -eq 8193) ('package rows ' + $pkgRows + ', expected 8193')
 Assert-True ($pkgPreview -eq 8189) ('package preview yes ' + $pkgPreview + ', expected 8189')
-Assert-True ($pkgYes -eq 0) ('package converted-export yes ' + $pkgYes + ', expected 0 of 8189 preview-passing rows')
+Assert-True ($pkgYes -eq 8191) ('package converted-export yes ' + $pkgYes + ', expected 8191 of 8193 rows')
+Assert-True ($pkgNo -eq 2) ('package converted-export no ' + $pkgNo + ', expected 2 zero-member GPC2 refusals')
+Assert-True ($pkgPreviewNoExport -eq 0) ('preview-passing package rows without a converted export ' + $pkgPreviewNoExport + ', expected 0')
 Assert-True ($dataTableYes -eq 243) ('data-table yes ' + $dataTableYes + ', expected 243 (224 text + 19 typed)')
 
 $cf = $summary.ConvertedExportCommonFormat
 foreach ($v in @('yes','no','not_run','not_applicable')) { Assert-True ([int]$cf.CountsAllRows.$v -eq [int]$counts[$v]) ('summary all-row ' + $v + ' does not match ledger') }
 Assert-True ([int]$cf.Package.Rows -eq 8193) 'summary package rows is not 8193'
 Assert-True ([int]$cf.Package.PreviewYes -eq 8189) 'summary package preview yes is not 8189'
-Assert-True ([int]$cf.Package.ConvertedExportYes -eq 0) 'summary package converted-export yes is not 0'
+Assert-True ([int]$cf.Package.ConvertedExportYes -eq 8191) 'summary package converted-export yes is not 8191'
+Assert-True ([int]$cf.Package.PreviewPassingWithoutConvertedExport -eq 0) 'summary package preview-passing rows without converted export is not 0'
 foreach ($prop in $cf.Families.PSObject.Properties) {
     $fam = $prop.Name; $fs = $prop.Value
     Assert-True ([int]$fs.Yes -eq [int]$famYes[$fam]) ('summary ' + $fam + ' yes does not match ledger')
@@ -133,13 +137,34 @@ foreach ($prop in $cf.Families.PSObject.Properties) {
 $m = Import-Csv -LiteralPath $measureCsv
 $mYes = 0; $mNo = 0; $mRun = 0; $mNa = 0
 foreach ($r in $m) { $mYes += [int]$r.converted_export_common_format_yes; $mNo += [int]$r.converted_export_common_format_no; $mRun += [int]$r.converted_export_common_format_not_run; $mNa += [int]$r.converted_export_common_format_not_applicable }
-Assert-True ($mYes -eq 75343 -and $mNo -eq 20533 -and $mRun -eq 692 -and $mNa -eq 7463) 'measurement CSV totals do not match the ledger'
+Assert-True ($mYes -eq 83534 -and $mNo -eq 12342 -and $mRun -eq 692 -and $mNa -eq 7463) 'measurement CSV totals do not match the ledger'
 $mPkg = $m | Where-Object { $_.family -eq 'package' }
-Assert-True ([int]$mPkg.rows -eq 8193 -and [int]$mPkg.preview_yes -eq 8189 -and [int]$mPkg.converted_export_common_format_yes -eq 0) 'measurement CSV package row does not match 0 of 8189'
+Assert-True ([int]$mPkg.rows -eq 8193 -and [int]$mPkg.preview_yes -eq 8189 -and [int]$mPkg.converted_export_common_format_yes -eq 8191 -and [int]$mPkg.converted_export_common_format_no -eq 2) 'measurement CSV package row does not match 8191 yes / 2 no'
 
 $md = Read-Text $summaryMdPath
 Assert-True ($md.Contains('## Converted export in a common file format (Jay definition, 2026-12-23)')) 'summary Markdown lacks the converted export section'
-Assert-True ($md.Contains('0 of 8189') -or $md.Contains('0 of 8,189')) 'summary Markdown lacks the package 0 of 8189 line'
+Assert-True ($md.Contains('8191 of 8193') -or $md.Contains('8,191 of 8,193')) 'summary Markdown lacks the package 8191 of 8193 line'
+Assert-True ($md -notmatch 'Families with no converted export yet:[^\r\n]*`package`') 'summary Markdown still lists package as having no converted export'
+Assert-True ($md -match 'PreviewPassingWithoutConvertedExport|preview-passing rows without a converted export|preview-passing package rows without a converted export') 'summary Markdown lacks the preview-passing package gap line'
+
+# Package common-format proof manifest: 8,191 pass rows and the 2 zero-member GPC2 refusals.
+$packageManifest = Join-Path $Workbench 'export-package-common-format-manifest-2026-12-23.tsv'
+Assert-True (Test-Path -LiteralPath $packageManifest -PathType Leaf) 'package common-format manifest is missing'
+$packageRows = @(Import-Csv -LiteralPath $packageManifest -Delimiter "`t")
+$packagePass = @($packageRows | Where-Object { $_.status -eq 'pass' })
+$packageRefused = @($packageRows | Where-Object { $_.status -eq 'refused' })
+Assert-True ($packageRows.Count -eq 8193) ('package manifest rows ' + $packageRows.Count + ', expected 8193')
+Assert-True ($packagePass.Count -eq 8191) ('package manifest passes ' + $packagePass.Count + ', expected 8191')
+Assert-True ($packageRefused.Count -eq 2) ('package manifest refusals ' + $packageRefused.Count + ', expected 2')
+foreach ($r in $packagePass) {
+    Assert-True ($r.zip_reader -eq 'pass' -and $r.sevenzip_test -eq 'pass' -and $r.child_hashes -eq 'pass' -and $r.zip_sha256 -match '^[0-9a-f]{64}$' -and [int]$r.member_count -gt 0) ('package proof pass row lacks verification evidence: ' + $r.resource_id)
+}
+foreach ($r in $packageRefused) {
+    Assert-True ($r.format -eq 'GPC2' -and [int]$r.member_count -eq 0 -and $r.header_hex -eq '47 50 43 32 00 00 05 00 06 00 07 00 00 00 00 00' -and $r.reason -match 'GPC2 package has 0 members and no member files to package' -and $r.reason -match ('inventory offset ' + [regex]::Escape([string]$r.offset))) ('package refusal row lacks exact evidence: ' + $r.resource_id)
+}
+Assert-True (@($packageRefused | Where-Object { $_.resource_id -eq 'fat:6638' -and $_.offset -eq '171801600' }).Count -eq 1) 'package refusal fat:6638 lacks its offset 171801600'
+Assert-True (@($packageRefused | Where-Object { $_.resource_id -eq 'fat:7487' -and $_.offset -eq '198087680' }).Count -eq 1) 'package refusal fat:7487 lacks its offset 198087680'
+Assert-True ([int]$famYes['package'] -eq 8191 -and [int]$famNo['package'] -eq 2) 'proved package family yes/no counts do not match 8191/2'
 
 # Sound common-format proof manifests: per-row BEFF/SADL manifest and audio proof summary.
 $soundManifest = Join-Path $Workbench 'export-sound-common-format-manifest-2026-12-23.tsv'

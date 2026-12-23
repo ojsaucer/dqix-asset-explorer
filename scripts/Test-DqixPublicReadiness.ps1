@@ -71,6 +71,7 @@ $suites=@(
     @{File='Test-DqixMapGeometryContract.ps1';Args=@()},
     @{File='Test-DqixNsbcaClipExport.ps1';Args=@()},
     @{File='Test-DqixPackageMemberExtract.ps1';Args=@()},
+    @{File='Test-DqixPackageExport.ps1';Args=@()},
     @{File='Test-DqixWorkers.ps1';Args=@()},
     @{File='Test-DqixGltfExternalTexture.ps1';Args=@()},
     @{File='Test-DqixLzDecompressor.ps1';Args=@()},

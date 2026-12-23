@@ -512,6 +512,7 @@ public sealed class DqixAllFilesBrowser : UserControl
     private readonly ListBox memberRows = new ListBox();
     private readonly Button exportMember = new Button();
     private readonly Button exportMemberPng = new Button();
+    private readonly Button exportArchiveZip = new Button();
     private readonly List<DqixArchiveMemberView> archiveMembers = new List<DqixArchiveMemberView>();
     // Movie preview and MP4 export go through the external FFmpeg binary; see DqixMovieTools.
     private readonly Button playMovie = new Button();
@@ -642,6 +643,8 @@ public sealed class DqixAllFilesBrowser : UserControl
         exportMember.Click += delegate { ExportSelectedArchiveMember(null); };
         exportMemberPng.Text = "Export member PNG..."; exportMemberPng.AutoSize = true; exportMemberPng.Name = "ExportArchiveMemberPng";
         exportMemberPng.Click += delegate { ExportSelectedArchiveMemberPng(null); };
+        exportArchiveZip.Text = "Export package ZIP..."; exportArchiveZip.AutoSize = true; exportArchiveZip.Name = "ExportArchiveZip";
+        exportArchiveZip.Click += delegate { ExportSelectedArchiveZipDialog(); };
         // Whole-package export (and the movie/text/raw routes) had no button: ExportSelectedArchive
         // existed but nothing on screen called it. This is the control for that path.
         Button exportArchive = new Button();
@@ -677,7 +680,7 @@ public sealed class DqixAllFilesBrowser : UserControl
         actions.Controls.Add(playMovie); actions.Controls.Add(exportMp4); actions.Controls.Add(cancelMovie);
         moviePlayer.Dock = DockStyle.Fill;
         layout.Controls.Add(moviePlayer, 0, 3);
-        actions.Controls.Add(export); actions.Controls.Add(extractSelected); actions.Controls.Add(exportMember); actions.Controls.Add(exportMemberPng); actions.Controls.Add(exportArchive); actions.Controls.Add(exportClip); actions.Controls.Add(loadCatalog);
+        actions.Controls.Add(export); actions.Controls.Add(extractSelected); actions.Controls.Add(exportMember); actions.Controls.Add(exportMemberPng); actions.Controls.Add(exportArchive); actions.Controls.Add(exportArchiveZip); actions.Controls.Add(exportClip); actions.Controls.Add(loadCatalog);
         layout.Controls.Add(actions, 0, 4);
         // The text table page. It takes no height until the selected file is a table, so the hex view
         // and the catalog keep their room.
@@ -788,6 +791,7 @@ public sealed class DqixAllFilesBrowser : UserControl
             " RawHex=" + (hex != null) + " ByteRange=" + (goToOffset != null) +
             " ExtractSelected=" + (extractSelected != null) + " ExportRaw=" + (export != null) +
             " ExportMember=" + (exportMember != null) + " ExportMemberPng=" + (exportMemberPng != null) +
+            " ExportArchiveZip=" + (exportArchiveZip != null) +
             " MoviePlay=" + (playMovie != null) + " MovieExport=" + (exportMp4 != null) +
             " MovieSeek=absent(reason: DqixMoviePlayer exposes no position and no volume)";
     }
@@ -795,7 +799,7 @@ public sealed class DqixAllFilesBrowser : UserControl
     public static readonly string[] RequiredArchiveControls = new string[]
     {
         "AncestryPath=", "MemberRows=", "Search=", "FamilyFilter=", "Paging=", "RawHex=", "ByteRange=",
-                    "ExtractSelected=", "ExportRaw=", "ExportMember=", "ExportMemberPng=", "MoviePlay=", "MovieExport="
+                    "ExtractSelected=", "ExportRaw=", "ExportMember=", "ExportMemberPng=", "ExportArchiveZip=", "MoviePlay=", "MovieExport="
     };
 
     public static List<string> MissingArchiveControls(string report)
@@ -1195,6 +1199,46 @@ public sealed class DqixAllFilesBrowser : UserControl
         }
         catch (Exception error) { status.Text = member.Path + " - PNG export refused: " + error.Message; return null; }
         finally { preview.Dispose(); }
+    }
+
+    void ExportSelectedArchiveZipDialog()
+    {
+        if (currentIndex < 0 || currentIndex >= entries.Count) { status.Text = "Select a file before exporting."; return; }
+        DqixAllFileEntry entry = entries[currentIndex];
+        using (SaveFileDialog dialog = new SaveFileDialog())
+        {
+            dialog.Title = "Export package as ZIP (members and manifest)";
+            dialog.Filter = "ZIP archive (*.zip)|*.zip";
+            dialog.FileName = DqixPackageZip.SafeStem(Path.GetFileName(entry.FullPath)) + ".zip";
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            ExportSelectedArchiveZip(dialog.FileName);
+        }
+    }
+
+    public string ExportSelectedArchiveZip(string destinationPath)
+    {
+        if (currentIndex < 0 || currentIndex >= entries.Count)
+        {
+            status.Text = "Select a file before exporting.";
+            return null;
+        }
+        if (String.IsNullOrEmpty(destinationPath)) throw new ArgumentException("A destination path is required.", "destinationPath");
+        DqixAllFileEntry entry = entries[currentIndex];
+        try
+        {
+            byte[] bytes = File.ReadAllBytes(entry.FullPath);
+            DqixPackageZipSource source = new DqixPackageZipSource();
+            source.OriginalPath = entry.RelativePath;
+            DqixPackageZipResult result = DqixPackageZip.ReadAndWrite(bytes, Path.GetFileName(entry.FullPath), entry.FullPath, source, destinationPath);
+            status.Text = DqixResourceIdentity.Describe(entry.RelativePath, entry.NativeId) + " - wrote package ZIP " + Path.GetFileName(destinationPath)
+                + " (" + result.MemberCount + " member file(s), SHA256 " + result.ZipSHA256 + ").";
+            return result.ZipSHA256;
+        }
+        catch (Exception error)
+        {
+            status.Text = DqixResourceIdentity.Describe(entry.RelativePath, entry.NativeId) + " - package ZIP export refused: " + error.Message;
+            return null;
+        }
     }
 
     public string ExportSelectedArchive()

@@ -47,6 +47,7 @@ param(
     [string]$MeasurementCsvPath = '',
     [string]$SoundManifestPath = '',
     [string]$AudioProofPath = '',
+    [string]$PackageManifestPath = '',
     [string]$SummaryJsonPath = '',
     [string]$SummaryMarkdownPath = '',
     [switch]$RewriteLedger,
@@ -63,6 +64,7 @@ if ([string]::IsNullOrWhiteSpace($MeasurementMarkdownPath)) { $MeasurementMarkdo
 if ([string]::IsNullOrWhiteSpace($MeasurementCsvPath)) { $MeasurementCsvPath = Join-Path $Workbench 'converted-export-measurement-2026-12-23.csv' }
 if ([string]::IsNullOrWhiteSpace($SoundManifestPath)) { $SoundManifestPath = Join-Path $Workbench 'export-sound-common-format-manifest-2026-12-23.tsv' }
 if ([string]::IsNullOrWhiteSpace($AudioProofPath)) { $AudioProofPath = Join-Path $Workbench 'export-sound-common-format-audio-proof-2026-12-23.tsv' }
+if ([string]::IsNullOrWhiteSpace($PackageManifestPath)) { $PackageManifestPath = Join-Path $Workbench 'export-package-common-format-manifest-2026-12-23.tsv' }
 if ([string]::IsNullOrWhiteSpace($SummaryJsonPath)) { $SummaryJsonPath = Join-Path $Workbench 'coverage-ledger-summary.json' }
 if ([string]::IsNullOrWhiteSpace($SummaryMarkdownPath)) { $SummaryMarkdownPath = Join-Path $Workbench 'coverage-ledger-summary.md' }
 
@@ -85,7 +87,7 @@ $Targets = [ordered]@{
     'minimap-manifest'= @{ Target='JSON/CSV/TXT'; Today='none'; Note='MBK/MAP stay raw-only' }
     'model'           = @{ Target='glTF/GLB/OBJ'; Today='glTF/GLB and OBJ export exists (DqixGltfExport, DqixNsbmdExport)'; Note='1 row is a named dictionary refusal' }
     'movie'           = @{ Target='MP4'; Today='MP4 export exists (DqixMovieTools.ExportMp4)'; Note='6 of 6 pass' }
-    'package'         = @{ Target='converted members or a ZIP of converted members'; Today='none; archive export extracts raw member bytes (raw copy)'; Note='0 of 8,189 preview-passing package rows' }
+    'package'         = @{ Target='ZIP archive of member files plus manifest.json (stored, UTF-8 names)'; Today='DqixPackageZip writes a stored ZIP of the decoded member files plus manifest.json (DqixPackagePanel, archive browser, All Files page); raw package copy stays separate'; Note='8,191 rows pass (all 8,189 preview-passing rows plus 2 GPC1 rows); 2 zero-member GPC2 rows are named refusals; every ZIP opened with .NET ZipFile and 7-Zip' }
     'rom-region'      = @{ Target='PNG banner or JSON header'; Today='none'; Note='raw copy only' }
     'screen-layer'    = @{ Target='CSV/JSON/TXT layer table'; Today='none; only a PNG table bitmap preview'; Note='no palette or graphics join is proved' }
     'script'          = @{ Target='JSON/TXT disassembly'; Today='none; only a PNG table bitmap preview'; Note='BMDJ/BMMP/DAT/BMED/BPOS rows not written as text' }
@@ -191,7 +193,45 @@ public static class DqixConvertedExportMeasure
         }
     }
 
-    public static string Run(string ledgerPath, string dataTablePath, string typedPath, string soundManifestPath, string columnName, string[] recordedQualifying, string[] families, string csvPath, bool rewrite)
+    static void ReadPackageManifest(string path, Dictionary<string, string> table)
+    {
+        if (!File.Exists(path)) throw new IOException("missing manifest: " + path);
+        using (var reader = new StreamReader(path, Encoding.UTF8))
+        {
+            string headerLine = reader.ReadLine();
+            if (headerLine == null) throw new IOException("empty manifest: " + path);
+            if (headerLine.Length > 0 && headerLine[0] == '\uFEFF') headerLine = headerLine.Substring(1);
+            string[] header = headerLine.Split('\t');
+            int idAt = Array.IndexOf(header, "resource_id");
+            int statusAt = Array.IndexOf(header, "status");
+            int zipAt = Array.IndexOf(header, "zip_sha256");
+            int zipReaderAt = Array.IndexOf(header, "zip_reader");
+            int sevenAt = Array.IndexOf(header, "sevenzip_test");
+            int childAt = Array.IndexOf(header, "child_hashes");
+            if (idAt < 0 || statusAt < 0) throw new IOException("package manifest lacks resource_id/status: " + path);
+            string line;
+            while ((line = reader.ReadLine()) != null)
+            {
+                if (line.Length == 0) continue;
+                string[] cells = line.Split('\t');
+                string id = idAt < cells.Length ? cells[idAt] : "";
+                string st = statusAt < cells.Length ? cells[statusAt].Trim().ToLowerInvariant() : "";
+                if (st == "pass")
+                {
+                    string sha = zipAt >= 0 && zipAt < cells.Length ? cells[zipAt].Trim().ToLowerInvariant() : "";
+                    bool checks = zipReaderAt >= 0 && zipReaderAt < cells.Length && cells[zipReaderAt].Trim() == "pass"
+                        && sevenAt >= 0 && sevenAt < cells.Length && cells[sevenAt].Trim() == "pass"
+                        && childAt >= 0 && childAt < cells.Length && cells[childAt].Trim() == "pass"
+                        && sha.Length == 64;
+                    table[id] = checks ? "yes" : "no";
+                }
+                else if (st == "refused") table[id] = "no";
+                else table[id] = "no";
+            }
+        }
+    }
+
+    public static string Run(string ledgerPath, string dataTablePath, string typedPath, string soundManifestPath, string packageManifestPath, string columnName, string[] recordedQualifying, string[] families, string csvPath, bool rewrite)
     {
         if (!File.Exists(ledgerPath)) throw new IOException("missing ledger: " + ledgerPath);
         var dataTable = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -199,6 +239,8 @@ public static class DqixConvertedExportMeasure
         ReadManifest(typedPath, dataTable);
         var soundTable = new Dictionary<string, string>(StringComparer.Ordinal);
         ReadSoundManifest(soundManifestPath, soundTable);
+        var packageTable = new Dictionary<string, string>(StringComparer.Ordinal);
+        ReadPackageManifest(packageManifestPath, packageTable);
 
         var qualifying = new HashSet<string>(recordedQualifying, StringComparer.Ordinal);
         string[] lines = File.ReadAllLines(ledgerPath, Encoding.UTF8);
@@ -209,7 +251,8 @@ public static class DqixConvertedExportMeasure
         int iNonGap = Array.IndexOf(header, "non_gap");
         int iPreview = Array.IndexOf(header, "preview");
         int iPath = Array.IndexOf(header, "original_path");
-        if (iConv < 0 || iFam < 0 || iNonGap < 0 || iPreview < 0 || iPath < 0) throw new IOException("ledger header lacks required columns");
+        int iRid = Array.IndexOf(header, "resource_id");
+        if (iConv < 0 || iFam < 0 || iNonGap < 0 || iPreview < 0 || iPath < 0 || iRid < 0) throw new IOException("ledger header lacks required columns");
         int existingAt = Array.IndexOf(header, columnName);
         bool existingColumn = existingAt >= 0;
         int insertAt = existingColumn ? existingAt : iConv + 1;
@@ -231,7 +274,7 @@ public static class DqixConvertedExportMeasure
         var famOrderMap = new Dictionary<string, int>(StringComparer.Ordinal);
         for (int i = 0; i < families.Length; i++) famOrderMap[families[i]] = i;
         int nf = families.Length;
-        int[] rows = new int[nf], nonGap = new int[nf], previewYes = new int[nf], yes = new int[nf], no = new int[nf], notRun = new int[nf], na = new int[nf];
+        int[] rows = new int[nf], nonGap = new int[nf], previewYes = new int[nf], yes = new int[nf], no = new int[nf], notRun = new int[nf], na = new int[nf], previewNoExport = new int[nf];
         var outLines = rewrite ? new List<string>(lines.Length) : null;
         if (rewrite) outLines.Add(string.Join(",", Array.ConvertAll(newHeader.ToArray(), delegate(string s) { return Quote(s); })));
 
@@ -248,6 +291,11 @@ public static class DqixConvertedExportMeasure
             {
                 string p = iPath < f.Length ? f[iPath] : "";
                 val = dataTable.ContainsKey(p) ? dataTable[p] : "no";
+            }
+            else if (fam == "package")
+            {
+                string rid = iRid < f.Length ? f[iRid] : "";
+                val = packageTable.ContainsKey(rid) ? packageTable[rid] : "no";
             }
             else if (qualifying.Contains(fam))
             {
@@ -280,7 +328,7 @@ public static class DqixConvertedExportMeasure
             if (fi < 0) continue;
             rows[fi]++;
             if (iNonGap < f.Length && f[iNonGap] == "1") nonGap[fi]++;
-            if (iPreview < f.Length && f[iPreview] == "yes") previewYes[fi]++;
+            if (iPreview < f.Length && f[iPreview] == "yes") { previewYes[fi]++; if (val != "yes") previewNoExport[fi]++; }
             if (val == "yes") yes[fi]++;
             else if (val == "no") no[fi]++;
             else if (val == "not_run") notRun[fi]++;
@@ -303,18 +351,18 @@ public static class DqixConvertedExportMeasure
 
         var stats = new StringBuilder();
         for (int i = 0; i < nf; i++)
-            stats.AppendLine(families[i] + "\t" + rows[i] + "\t" + nonGap[i] + "\t" + previewYes[i] + "\t" + yes[i] + "\t" + no[i] + "\t" + notRun[i] + "\t" + na[i]);
+            stats.AppendLine(families[i] + "\t" + rows[i] + "\t" + nonGap[i] + "\t" + previewYes[i] + "\t" + yes[i] + "\t" + no[i] + "\t" + notRun[i] + "\t" + na[i] + "\t" + previewNoExport[i]);
         return stats.ToString();
     }
 }
 "@
 
-$statsText = [DqixConvertedExportMeasure]::Run($LedgerPath, (Join-Path $Workbench 'export-data-table-manifest-2026-12-16.tsv'), (Join-Path $Workbench 'export-typed-numeric-full-manifest-2026-12-16.tsv'), $SoundManifestPath, $ColumnName, $recordedQualifying, $famOrder, $MeasurementCsvPath, [bool]$RewriteLedger)
+$statsText = [DqixConvertedExportMeasure]::Run($LedgerPath, (Join-Path $Workbench 'export-data-table-manifest-2026-12-16.tsv'), (Join-Path $Workbench 'export-typed-numeric-full-manifest-2026-12-16.tsv'), $SoundManifestPath, $PackageManifestPath, $ColumnName, $recordedQualifying, $famOrder, $MeasurementCsvPath, [bool]$RewriteLedger)
 $famStats = @{}
 foreach ($line in ($statsText -split "`r?`n")) {
     if ([string]::IsNullOrWhiteSpace($line)) { continue }
     $c = $line.Split("`t")
-    $famStats[$c[0]] = @{ Rows=[int]$c[1]; NonGap=[int]$c[2]; PreviewYes=[int]$c[3]; Yes=[int]$c[4]; No=[int]$c[5]; NotRun=[int]$c[6]; NotApplicable=[int]$c[7] }
+    $famStats[$c[0]] = @{ Rows=[int]$c[1]; NonGap=[int]$c[2]; PreviewYes=[int]$c[3]; Yes=[int]$c[4]; No=[int]$c[5]; NotRun=[int]$c[6]; NotApplicable=[int]$c[7]; PreviewNoExport=[int]$c[8] }
 }
 $totYes = 0; $totNo = 0; $totNotRun = 0; $totNotApplicable = 0
 foreach ($f in $famOrder) {
@@ -326,13 +374,14 @@ foreach ($f in $famOrder) {
 $md = New-Object System.Text.StringBuilder
 [void]$md.AppendLine('# Converted export measurement (common file format)')
 [void]$md.AppendLine('')
-[void]$md.AppendLine('Date: 2026-12-23. Branch `work/q3h-sound-common-export`. Version 0.8.0.')
+[void]$md.AppendLine('Date: 2026-12-23. Branch `work/q2g-package-export`. Version 0.8.0.')
 [void]$md.AppendLine('')
 [void]$md.AppendLine('Generated by `tests/coverage/Measure-DqixConvertedExport.ps1` from the canonical 104,031-row')
 [void]$md.AppendLine('ledger `docs/workbench/coverage-ledger.csv`, the committed per-row export manifests and the app')
 [void]$md.AppendLine('export code. Existing ledger columns and counts were not changed; the new common-format column is')
 [void]$md.AppendLine('the only ledger change. Sound common-format exporters and their independent proof were added on')
-[void]$md.AppendLine('2026-12-23 for `audio`, `effect-table` and `sound-defines`.')
+[void]$md.AppendLine('2026-12-23 for `audio`, `effect-table` and `sound-defines`; package common-format ZIP exports')
+[void]$md.AppendLine('and their real-ROM proof were added on 2026-12-23 for `package` rows.')
 [void]$md.AppendLine('')
 [void]$md.AppendLine('## Definition (Jay, settled 2026-12-23 04:50)')
 [void]$md.AppendLine('')
@@ -377,9 +426,9 @@ foreach ($f in $famOrder) {
 $pkg = $famStats['package']
 [void]$md.AppendLine('- Package ledger rows: **' + $pkg.Rows + '** (non-gap ' + $pkg.NonGap + ').')
 [void]$md.AppendLine('- Package rows that passed preview: **' + $pkg.PreviewYes + '**.')
-[void]$md.AppendLine('- Package rows with a converted export in a common file format: **' + $pkg.Yes + ' of ' + $pkg.PreviewYes + '** preview-passing rows (**' + $pkg.Yes + ' of ' + $pkg.Rows + '** total).')
-[void]$md.AppendLine('- Today archive export writes each member as its stored bytes (raw copy). It does not write a ZIP or converted members, so no package row counts as converted-export capable.')
-[void]$md.AppendLine('- Target: a package should export its members in their converted formats, or a ZIP of those converted members, openable by a common archive tool.')
+[void]$md.AppendLine('- Package rows with a converted export in a common file format: **' + $pkg.Yes + ' of ' + $pkg.Rows + '** total rows (**' + $pkg.Yes + ' pass; ' + $pkg.No + ' zero-member GPC2 rows refused by name; ' + $pkg.PreviewNoExport + ' preview-passing rows without a converted export**).')
+[void]$md.AppendLine('- Format: a stored ZIP archive of each package member file plus `manifest.json` (UTF-8 member names, compression method 0), written by `DqixPackageZip`. GPC2 and LZ10 members are stored decoded with the bytes the existing readers already verified; stored members are kept as stored. The original package copy and raw member exports stay unchanged in separate columns and buttons.')
+[void]$md.AppendLine('- Real-ROM proof: `tests/coverage/Invoke-DqixPackageCommonFormatProof.ps1` exported every package row from the accepted workspace; every produced ZIP was reopened with `System.IO.Compression.ZipFile` (manifest, entry names, member bytes and SHA-256) and tested with 7-Zip. The two zero-member GPC2 rows `fat:6638` and `fat:7487` are named refusals with inventory offset, format id GPC2 and 16 header bytes in `docs/workbench/export-package-common-format-manifest-2026-12-23.tsv`.')
 [void]$md.AppendLine('')
 [void]$md.AppendLine('## Families with no converted export yet')
 [void]$md.AppendLine('')
@@ -398,6 +447,8 @@ foreach ($f in $famOrder) {
 [void]$md.AppendLine('- `docs/workbench/export-data-table-manifest-2026-12-16.tsv`: 224 data-table CSV/JSON passes; `docs/workbench/export-typed-numeric-full-manifest-2026-12-16.tsv`: 19 typed CSV passes; 60 data-table rows lack a qualifying export.')
 [void]$md.AppendLine('- `docs/workbench/export-sound-common-format-manifest-2026-12-23.tsv`: 107 effect-table BEFF rows pass CSV/JSON/raw checks and 3 sound-defines #def rows pass; `sound_data.sadl` is refused (`refused: no #def header.`) and keeps a raw export.')
 [void]$md.AppendLine('- `docs/workbench/export-sound-common-format-audio-proof-2026-12-23.tsv`: 1,964 MIDI sequence files (plus the browser-row anchor) opened with Python `mido`, and 2,104 WAV parts checked with Python `wave` (PCM 16-bit, channels, rate, frames, duration).')
+[void]$md.AppendLine('- `docs/workbench/export-package-common-format-manifest-2026-12-23.tsv`: 8,193 package rows (8,191 pass, 2 zero-member GPC2 refusals). Pass rows carry ZIP SHA-256, ZIP bytes, member count, member bytes, manifest JSON check, `System.IO.Compression.ZipFile` check, 7-Zip test and inventory child hash check; refusal rows carry offset, header bytes, format id and reason.')
+[void]$md.AppendLine('- Package proof script: `tests/coverage/Invoke-DqixPackageCommonFormatProof.ps1`; synthetic suite: `scripts/Test-DqixPackageExport.ps1` (361 assertions).')
 [void]$md.AppendLine('- Sound proof script: `tests/coverage/Invoke-DqixSoundCommonFormatProof.ps1` with independent verifier `tests/coverage/Verify-DqixSoundCommonFormatOutputs.py`.')
 [void]$md.AppendLine('- App export code checked: `DqixTextActions.Export` (TXT/JSON/CSV), `DqixTextureExport.Export` (PNG), `DqixGltfExport`/`DqixNsbmdExport` (glTF/GLB/OBJ), `DqixMovieTools.ExportMp4` (MP4), `DqixMidiExport`/`DqixAudioBrowser` (MIDI/WAV), `DqixAnimationFrameExport`/`DqixModelClipActions` (PNG/JSON), `DqixViewerExports.ExportMinimap`/`ExportCellFrame` (PNG), `DqixMapGeometryExport` (glTF/OBJ, not yet run per row), `DqixFontLibrary` (glyph PNG, not row-mapped).')
 [void]$md.AppendLine('- `DqixPreviewExport` PNG table bitmaps exist for table families, but they are preview stills, not CSV/JSON/TXT conversions, so they do not count as converted export.')
@@ -420,6 +471,9 @@ if ($UpdateSummary) {
     $re = New-Object System.Text.RegularExpressions.Regex('("CountsNonGapRows":\s*\{)"yes":\s*\d+,\s*"no":\s*\d+,\s*"not_run":\s*\d+,\s*"not_applicable":\s*\d+,\s*"sum":\s*\d+\}')
     $nonGapText = $totYes.ToString() + ', "no":  ' + $totNo + ', "not_run":  ' + $totNotRun + ', "not_applicable":  0, "sum":  96568}'
     $json = $re.Replace($json, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $m.Groups[1].Value + '"yes":  ' + $nonGapText })
+    $pkgSt = $famStats['package']
+    $re = New-Object System.Text.RegularExpressions.Regex('("Package":\s*\{\s*"Rows":\s*)\d+(,\s*"PreviewYes":\s*)\d+(,\s*"ConvertedExportYes":\s*)\d+(,\s*"PreviewPassingWithoutConvertedExport":\s*)\d+')
+    $json = $re.Replace($json, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $m.Groups[1].Value + $pkgSt.Rows + $m.Groups[2].Value + $pkgSt.PreviewYes + $m.Groups[3].Value + $pkgSt.Yes + $m.Groups[4].Value + $pkgSt.PreviewNoExport })
     foreach ($f in $famOrder) {
         $st = $famStats[$f]
         $pattern = '("' + [regex]::Escape($f) + '":\s*\{\s*"Rows":\s*)\d+(,\s*"PreviewYes":\s*)\d+(,\s*"Yes":\s*)\d+(,\s*"No":\s*)\d+(,\s*"NotRun":\s*)\d+(,\s*"NotApplicable":\s*)\d+'
@@ -435,18 +489,27 @@ if ($UpdateSummary) {
     $summary = $re.Replace($summary, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $m.Groups[1].Value + [string]$ledgerBytes + $m.Groups[2].Value + $ledgerSha + $m.Groups[3].Value })
     $re = New-Object System.Text.RegularExpressions.Regex('(\| yes \| )\d+( \|\r?\n\| no \| )\d+( \|\r?\n\| not_run \| )\d+( \|\r?\n\| not_applicable \| )\d+( \|\r?\n\| sum \| )\d+( \|)')
     $summary = $re.Replace($summary, ('${1}' + $totYes + '${2}' + $totNo + '${3}' + $totNotRun + '${4}' + $totNotApplicable + '${5}' + ($totYes + $totNo + $totNotRun + $totNotApplicable) + '${6}'))
-    foreach ($f in @('effect-table','sound-defines')) {
+    foreach ($f in @('effect-table','sound-defines','package')) {
         $st = $famStats[$f]
         $t = $Targets[$f]
         $re = New-Object System.Text.RegularExpressions.Regex('(?m)^\| ' + [regex]::Escape($f) + ' \|[^\r\n]*')
         $line = '| ' + $f + ' | ' + $st.Rows + ' | ' + $st.PreviewYes + ' | ' + $t.Target + ' | ' + $t.Today + ' | ' + $st.Yes + ' | ' + $st.No + ' | ' + $st.NotRun + ' | ' + $st.NotApplicable + ' |'
         $summary = $re.Replace($summary, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $line })
     }
+    $pkgLine = '- Package rows: **' + $pkgSt.Rows + '** ledger rows, **' + $pkgSt.PreviewYes + '** passed preview. Package rows with a converted export in a common file format: **' + $pkgSt.Yes + ' of ' + $pkgSt.Rows + '** total rows (**' + $pkgSt.Yes + ' pass; ' + $pkgSt.No + ' zero-member GPC2 rows refused by name; ' + $pkgSt.PreviewNoExport + ' preview-passing rows without a converted export**). Package ZIP export writes member files plus manifest.json; raw package copy stays separate.'
+    $re = New-Object System.Text.RegularExpressions.Regex('(?m)^- Package rows:[^\r\n]*')
+    $summary = $re.Replace($summary, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $pkgLine })
     $noFam = @(); foreach ($f in $famOrder) { $st = $famStats[$f]; if ($st.Yes -eq 0 -and $f -ne 'unreferenced' -and $f -ne 'font' -and $f -ne 'map') { $noFam += $f } }
     $noLine = '- Families with no converted export yet: ' + (($noFam | ForEach-Object { '`' + $_ + '`' }) -join ', ') + '. `map` (glTF/OBJ exporter in code) and `font` (glyph PNG export, not row-mapped) are `not_run` per row; `unreferenced` gaps are `not_applicable`.'
     $re = New-Object System.Text.RegularExpressions.Regex('(?m)^- Families with no converted export yet:[^\r\n]*')
     $summary = $re.Replace($summary, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $noLine })
     [IO.File]::WriteAllText($SummaryMarkdownPath, $summary, (New-Object System.Text.UTF8Encoding($false)))
+    $mdBytes = (Get-Item -LiteralPath $SummaryMarkdownPath).Length
+    $mdSha = [Security.Cryptography.SHA256]::Create(); $mdStream = [IO.File]::OpenRead($SummaryMarkdownPath)
+    try { $mdHash = ([BitConverter]::ToString($mdSha.ComputeHash($mdStream))).Replace('-', '').ToLowerInvariant() } finally { $mdStream.Dispose(); $mdSha.Dispose() }
+    $re = New-Object System.Text.RegularExpressions.Regex('("SummaryMarkdown":\s*\{[\s\S]*?"Bytes":\s*)\d+(,\s*"SHA256":\s*")[0-9a-f]{64}(")')
+    $json = $re.Replace($json, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $m.Groups[1].Value + [string]$mdBytes + $m.Groups[2].Value + $mdHash + $m.Groups[3].Value })
+    [IO.File]::WriteAllText($SummaryJsonPath, $json, (New-Object System.Text.UTF8Encoding($false)))
     Write-Host ('updated summary counts and ledger hash: ' + $SummaryJsonPath + ' ; ' + $SummaryMarkdownPath)
 }
 
