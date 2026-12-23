@@ -251,6 +251,7 @@ foreach ($p in @('data/data/bin/mapname.bin', 'data/data/pack_lv5/minimap.gp2!sh
 $exportPass = @{}
 $exportFailed = @{}
 $exportRefusal = @{}
+$commonConverted = @{}
 $exportTokens = @{}
 $rawSucceeds = @{}
 $rawHashMatch = @{}
@@ -314,14 +315,16 @@ function Add-RawRow([string]$Rid, [string]$SourceSha, [string]$Status, [string]$
         Add-FailureReason $script:rawFailureReason $Rid $cleanReason 'raw export'
     }
 }
-function Add-ExportRow([string]$Rid, [string]$Status, [string]$Reason, [string]$Token) {
+function Add-ExportRow([string]$Rid, [string]$Status, [string]$Reason, [string]$Token, [bool]$Common = $false) {
     if (!$script:byId.ContainsKey($Rid)) { Fail ('export manifest id is not in the inventory: ' + $Rid) }
     Add-Token $Rid $Token
     $statusValue = $Status.Trim().ToLowerInvariant()
     if ($statusValue -eq 'pass') {
         $script:exportPass[$Rid] = $true
+        if ($Common) { $script:commonConverted[$Rid] = 'yes' }
     } elseif ($statusValue -eq 'refused' -or $statusValue -eq 'fail' -or $statusValue -eq 'error') {
         $script:exportFailed[$Rid] = $true
+        if ($Common -and !$script:commonConverted.ContainsKey($Rid)) { $script:commonConverted[$Rid] = 'no' }
         Add-FailureReason $script:exportRefusal $Rid $Reason 'converted export'
     } else {
         Fail ('export manifest has unknown status ' + $Status + ' for ' + $Rid)
@@ -425,7 +428,7 @@ $textureJoined = 0
 foreach ($r in $textureRows) {
     $path = Field $r 'identity'
     if (!$byPath.ContainsKey($path)) { Fail ('texture manifest identity is not in the inventory: ' + $path) }
-    Add-ExportRow $byPath[$path] (Field $r 'status') (Field $r 'reason') 'export-texture'
+    Add-ExportRow $byPath[$path] (Field $r 'status') (Field $r 'reason') 'export-texture' $true
     $textureJoined++
 }
 Add-SourceRecord $textureManifest 'converted-export-per-row' $textureRows.Count $textureJoined 'identity equals inventory OriginalPath; status pass/refused'
@@ -437,7 +440,7 @@ $modelJoined = 0
 foreach ($r in $modelRows) {
     $path = Field $r 'identity'
     if (!$byPath.ContainsKey($path)) { Fail ('model manifest identity is not in the inventory: ' + $path) }
-    Add-ExportRow $byPath[$path] (Field $r 'status') (Field $r 'reason') 'export-model'
+    Add-ExportRow $byPath[$path] (Field $r 'status') (Field $r 'reason') 'export-model' $true
     $modelJoined++
 }
 Add-SourceRecord $modelManifest 'converted-export-per-row' $modelRows.Count $modelJoined 'identity equals inventory OriginalPath; status pass/refused'
@@ -463,7 +466,7 @@ foreach ($r in $fullRowRows) {
         if (!$byPath.ContainsKey($path)) { Fail ('full-row identity is not in the inventory: ' + $fam + ' ' + $path) }
         $rid = $byPath[$path]
     }
-    Add-ExportRow $rid (Field $r 'status') (Field $r 'reason') 'export-full'
+    Add-ExportRow $rid (Field $r 'status') (Field $r 'reason') 'export-full' ($fam -eq 'sprite' -or $fam -eq 'minimap')
     $fullRowJoined++
 }
 Add-SourceRecord $fullRowManifest 'converted-export-per-row' $fullRowRows.Count $fullRowJoined ('sprite by ResourceId, others by OriginalPath (minimap identity normalized); ' + $fullRowSuperseded + ' cell/animation/movie/audio rows superseded by the gap-closure manifest')
@@ -528,7 +531,7 @@ foreach ($r in $gapRows) {
     } else {
         Fail ('gap-closure manifest has unexpected family: ' + $fam)
     }
-    Add-ExportRow $rid (Field $r 'status') (Field $r 'reason') 'export-gap'
+    Add-ExportRow $rid (Field $r 'status') (Field $r 'reason') 'export-gap' $true
     $gapJoined++
 }
 Add-SourceRecord $gapClosureManifest 'converted-export-per-row' $gapRows.Count $gapJoined 'animation by OriginalPath; cell/cell-animation joined through TEXTURE_2D/files.csv package Id -> Source; movie/audio by unique OriginalFilename'
@@ -541,7 +544,7 @@ $dataTableJoined = 0
 foreach ($r in $dataTableRows) {
     $path = Field $r 'path'
     if (!$byPath.ContainsKey($path)) { Fail ('data-table manifest path is not in the inventory: ' + $path) }
-    Add-ExportRow $byPath[$path] (Field $r 'status') (Field $r 'reason') 'export-datatable'
+    Add-ExportRow $byPath[$path] (Field $r 'status') (Field $r 'reason') 'export-datatable' $true
     $dataTableJoined++
 }
 Add-SourceRecord $dataTableManifest 'converted-export-per-row' $dataTableRows.Count $dataTableJoined 'path equals inventory OriginalPath; status pass/refused'
@@ -553,7 +556,7 @@ $typedJoined = 0
 foreach ($r in $typedRows) {
     $path = Field $r 'path'
     if (!$byPath.ContainsKey($path)) { Fail ('typed numeric manifest path is not in the inventory: ' + $path) }
-    Add-ExportRow $byPath[$path] (Field $r 'status') (Field $r 'reason') 'export-typed'
+    Add-ExportRow $byPath[$path] (Field $r 'status') (Field $r 'reason') 'export-typed' $true
     $typedJoined++
 }
 Add-SourceRecord $typedManifest 'converted-export-per-row' $typedRows.Count $typedJoined 'path equals inventory OriginalPath; kept separate from text export; a pass here can turn a text refusal into converted-export yes'
@@ -742,6 +745,7 @@ if ($agent2ConvertedPath.Length -gt 0) {
         $reasonVal = Field $r 'reason'
         Add-Token $rid 'export-agent2'
         $sv = (Field $r 'status').Trim().ToLowerInvariant()
+        $commonFamily = @('animation','audio','cell','cell-animation','minimap','model','movie','sprite','text','texture') -contains ([string]$entry['ResourceCategory'])
         if ($sv -eq 'pass') {
             $reject = ''
             if ($outShaVal.Length -eq 0) { $reject = 'converted export pass rejected: output_sha256 is missing' }
@@ -753,15 +757,18 @@ if ($agent2ConvertedPath.Length -gt 0) {
             if ($reject.Length -gt 0) {
                 if ($reasonVal.Trim().Length -gt 0) { $reject = $reject + '; ' + (Normalize-Text $reasonVal) }
                 $exportFailed[$rid] = $true
+                if ($commonFamily) { $commonConverted[$rid] = 'no' }
                 Add-FailureReason $exportRefusal $rid $reject 'converted export'
                 $convRefusedRows++
             } else {
                 $exportPass[$rid] = $true
+                if ($commonFamily) { $commonConverted[$rid] = 'yes' }
                 $convPassRows++
             }
         } else {
             if ($reasonVal.Trim().Length -eq 0) { Fail ('Agent 2 converted-export manifest ' + $sv + ' row has no named reason for ' + $rid) }
             $exportFailed[$rid] = $true
+            if ($commonFamily -and !$commonConverted.ContainsKey($rid)) { $commonConverted[$rid] = 'no' }
             Add-FailureReason $exportRefusal $rid $reasonVal 'converted export'
             $convRefusedRows++
         }
@@ -937,6 +944,11 @@ for ($fi = 0; $fi -lt $famCount; $fi++) {
     $famHashes[$fi] = New-Object 'System.Collections.Generic.HashSet[string]'
     $famNgHashes[$fi] = New-Object 'System.Collections.Generic.HashSet[string]'
 }
+$commonStatusIndex = @{ 'yes' = 0; 'no' = 1; 'not_run' = 2; 'not_applicable' = 3 }
+$commonCountAll = New-Object 'int[]' 4
+$commonCountNonGap = New-Object 'int[]' 4
+$commonFamCount = New-Object 'int[]' ($famCount * 4)
+$commonPkgRows = 0; $commonPkgPreviewYes = 0; $commonPkgYes = 0
 
 $header = @(
     'schema_version','resource_id','content_sha256','original_path','family','format','layer','size_bytes',
@@ -945,7 +957,7 @@ $header = @(
     'routing','route_outcome','route_target',
     'metadata','hex_inspection',
     'raw_export','raw_export_hash_match','hash_verification',
-    'preview','preview_family_run','converted_export',
+    'preview','preview_family_run','converted_export','converted_export_common_format',
     'gui_verification',
     'failure','failure_reason','evidence_refs'
 )
@@ -1094,6 +1106,19 @@ try {
         if ($exportPass.ContainsKey($rid)) { $convVal = 'yes' }
         elseif ($exportFailed.ContainsKey($rid)) { $convVal = 'no' }
         else { $convVal = 'not_measured' }
+        if ($fam -eq 'unreferenced') { $commonVal = 'not_applicable' }
+        elseif ($fam -eq 'map' -or $fam -eq 'font') { $commonVal = 'not_run' }
+        elseif ($commonConverted.ContainsKey($rid)) { $commonVal = [string]$commonConverted[$rid] }
+        else { $commonVal = 'no' }
+        $commonCode = $commonStatusIndex[$commonVal]
+        $commonCountAll[$commonCode] = $commonCountAll[$commonCode] + 1
+        $commonFamCount[$fi * 4 + $commonCode] = $commonFamCount[$fi * 4 + $commonCode] + 1
+        if ($nonGap -eq 1) { $commonCountNonGap[$commonCode] = $commonCountNonGap[$commonCode] + 1 }
+        if ($fam -eq 'package') {
+            $commonPkgRows++
+            if ($previewVal -eq 'yes') { $commonPkgPreviewYes++ }
+            if ($commonVal -eq 'yes') { $commonPkgYes++ }
+        }
         $guiVal = 'not_verified'
         $failureVal = if ($reasonText.Length -gt 0) { 'yes' } else { 'not_applicable' }
         $vals = @($discVal, $srcVal, $classCapVal, $routeVal, $metaVal, $hexVal, $rawVal, $rawHashVal, $hashVal, $previewVal, $previewFamilyVal, $convVal, $guiVal, $failureVal)
@@ -1138,7 +1163,7 @@ try {
         $pathEsc = if ($path.IndexOfAny($csvSpecials) -ge 0) { '"' + $path.Replace('"', '""') + '"' } else { $path }
         $targetEsc = if ($routeTarget.IndexOfAny($csvSpecials) -ge 0) { '"' + $routeTarget.Replace('"', '""') + '"' } else { $routeTarget }
         $reasonEsc = if ($reasonText.IndexOfAny($csvSpecials) -ge 0) { '"' + $reasonText.Replace('"', '""') + '"' } else { $reasonText }
-        $line = [string]$script:SchemaVersion + ',' + $rid + ',' + $sha + ',' + $pathEsc + ',' + $fam + ',' + $fmt + ',' + $layer + ',' + $size + ',' + [string]$nonGap + ',' + [string]$dupFlag + ',' + $dupOf + ',' + $extraction + ',' + $vals[0] + ',' + $vals[1] + ',' + $vals[2] + ',' + $classStatus + ',' + $vals[3] + ',' + $routeOutcome + ',' + $targetEsc + ',' + $vals[4] + ',' + $vals[5] + ',' + $vals[6] + ',' + $vals[7] + ',' + $vals[8] + ',' + $vals[9] + ',' + $vals[10] + ',' + $vals[11] + ',' + $vals[12] + ',' + $vals[13] + ',' + $reasonEsc + ',' + $refsText
+        $line = [string]$script:SchemaVersion + ',' + $rid + ',' + $sha + ',' + $pathEsc + ',' + $fam + ',' + $fmt + ',' + $layer + ',' + $size + ',' + [string]$nonGap + ',' + [string]$dupFlag + ',' + $dupOf + ',' + $extraction + ',' + $vals[0] + ',' + $vals[1] + ',' + $vals[2] + ',' + $classStatus + ',' + $vals[3] + ',' + $routeOutcome + ',' + $targetEsc + ',' + $vals[4] + ',' + $vals[5] + ',' + $vals[6] + ',' + $vals[7] + ',' + $vals[8] + ',' + $vals[9] + ',' + $vals[10] + ',' + $vals[11] + ',' + $commonVal + ',' + $vals[12] + ',' + $vals[13] + ',' + $reasonEsc + ',' + $refsText
         $writer.WriteLine($line)
     }
 } finally {
@@ -1307,6 +1332,19 @@ $previousCapabilities = [ordered]@{
     gui_verification_status = @{ YesAll = 0; YesNonGap = 0 }
 }
 
+$commonFamilySummary = [ordered]@{}
+for ($fi = 0; $fi -lt $famCount; $fi++) {
+    $fn = $famNamesSorted[$fi]
+    $commonFamilySummary[$fn] = [ordered]@{
+        Rows = [int]$famRows[$fi]
+        NonGapRows = [int]$famNgArr[$fi]
+        Yes = [int]$commonFamCount[$fi * 4 + 0]
+        No = [int]$commonFamCount[$fi * 4 + 1]
+        NotRun = [int]$commonFamCount[$fi * 4 + 2]
+        NotApplicable = [int]$commonFamCount[$fi * 4 + 3]
+    }
+}
+
 $summaryObject = [ordered]@{
     SchemaVersion = $script:SchemaVersion
     Kind = 'dqix-resource-coverage-summary'
@@ -1386,6 +1424,18 @@ $summaryObject = [ordered]@{
         Rule = 'Routing=yes for every row with a specialized viewer target, the Generic inspector target or a named no-panel reason. Specialized viewer and Generic inspector are counted separately and together form ViewerTargets (HasViewer=true). Routing is not viewer-open or preview proof.'
     }
     Capabilities = @($capabilities.ToArray())
+    ConvertedExportCommonFormat = [ordered]@{
+        Column = 'converted_export_common_format'
+        SettledDate = '2026-12-23T04:50:00'
+        Definition = 'The converted export expectation is that the file type is exported instantly to a popular file format. For example, any MIDI sequence must export directly to a format that a separate, unrelated third-party MIDI editor can open. This concept applies to all filetypes. A row counts as converted-export capable only when the app writes a file a common third-party tool can open: images to PNG, models to glTF/GLB/OBJ, audio to WAV/MIDI, movies to MP4, tables and text to CSV/JSON/TXT. Raw-copy export of the stored bytes never counts. A rendered PNG of a table or a preview screenshot is not a converted export for a table or model row.'
+        MeasuredRule = 'yes when the app writes a common-format file (images PNG; models glTF/GLB/OBJ; audio WAV/MIDI; movies MP4; tables and text CSV/JSON/TXT) and a per-row proof or app export path supports it; no when no qualifying exporter exists or the recorded export refuses; not_run when the app has an exporter in code but no per-row full run exists; not_applicable for gap rows with no source file. The converted_export column stays as recorded manifest evidence and is not this definition.'
+        Values = @('yes','no','not_run','not_applicable')
+        CountsAllRows = [ordered]@{ yes = [int]$commonCountAll[0]; no = [int]$commonCountAll[1]; not_run = [int]$commonCountAll[2]; not_applicable = [int]$commonCountAll[3]; sum = [int]($commonCountAll[0] + $commonCountAll[1] + $commonCountAll[2] + $commonCountAll[3]) }
+        CountsNonGapRows = [ordered]@{ yes = [int]$commonCountNonGap[0]; no = [int]$commonCountNonGap[1]; not_run = [int]$commonCountNonGap[2]; not_applicable = [int]$commonCountNonGap[3]; sum = [int]($commonCountNonGap[0] + $commonCountNonGap[1] + $commonCountNonGap[2] + $commonCountNonGap[3]) }
+        Package = [ordered]@{ Rows = [int]$commonPkgRows; PreviewYes = [int]$commonPkgPreviewYes; ConvertedExportYes = [int]$commonPkgYes }
+        Families = $commonFamilySummary
+        Measurement = @('docs/workbench/converted-export-measurement-2026-12-23.md','docs/workbench/converted-export-measurement-2026-12-23.csv','tests/coverage/Measure-DqixConvertedExport.ps1')
+    }
     FamilySummary = @($familySummary.ToArray())
     Sources = @($sourceRecords.ToArray())
     ExpectedManifests = $expectedManifests
@@ -1520,8 +1570,13 @@ function Build-MarkdownSummary($S) {
     Add-Line '| Field | Definition | Measured rule |'
     Add-Line '| --- | --- | --- |'
     foreach ($c in $S.Capabilities) {
+        if ($c.Name -eq 'converted_export') {
+            Add-Line ('| `' + $c.Name + '` | A recorded per-row converted export manifest wrote a verified output for the row. This column is manifest evidence only; it is not the common-format definition. A row counts as converted-export capable only when the app writes a file a common third-party tool can open (images to PNG, models to glTF/GLB/OBJ, audio to WAV/MIDI, movies to MP4, tables and text to CSV/JSON/TXT); see `converted_export_common_format`. Raw-copy export of the stored bytes never counts. | ' + ([string]$c.MeasuredRule).Replace('|', '/') + ' |')
+            continue
+        }
         Add-Line ('| `' + $c.Name + '` | ' + ([string]$c.Definition).Replace('|', '/') + ' | ' + ([string]$c.MeasuredRule).Replace('|', '/') + ' |')
     }
+    Add-Line ('| `converted_export_common_format` | ' + ([string]$S.ConvertedExportCommonFormat.Definition).Replace('|', '/') + ' | ' + ([string]$S.ConvertedExportCommonFormat.MeasuredRule).Replace('|', '/') + ' |')
     Add-Line ''
     Add-Line '## Duplicate, gap and classification accounting'
     Add-Line ''
@@ -1540,11 +1595,28 @@ function Build-MarkdownSummary($S) {
     Add-Line ''
     Add-Line '## Family summary'
     Add-Line ''
-    Add-Line '| Family | Rows | Non-gap | Unique hashes non-gap | Viewer | Generic | No-panel | raw_export yes | hash_verification yes | converted_export yes | preview yes | failure yes |'
-    Add-Line '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |'
+    Add-Line '| Family | Rows | Non-gap | Unique hashes non-gap | Viewer | Generic | No-panel | raw_export yes | hash_verification yes | converted_export yes | preview yes | failure yes | converted_export_common_format yes |'
+    Add-Line '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |'
     foreach ($f in $S.FamilySummary) {
-        Add-Line ('| ' + $f.Family + ' | ' + $f.Rows + ' | ' + $f.NonGapRows + ' | ' + $f.UniqueContentHashesNonGap + ' | ' + $f.RouteViewerRows + ' | ' + $f.RouteGenericInspectorRows + ' | ' + $f.RouteNoPanelRows + ' | ' + $f.YesNonGapRows['raw_export'] + ' | ' + $f.YesNonGapRows['hash_verification'] + ' | ' + $f.YesNonGapRows['converted_export'] + ' | ' + $f.YesNonGapRows['preview'] + ' | ' + $f.YesNonGapRows['failure'] + ' |')
+        $cfam = $S.ConvertedExportCommonFormat.Families[$f.Family]
+        Add-Line ('| ' + $f.Family + ' | ' + $f.Rows + ' | ' + $f.NonGapRows + ' | ' + $f.UniqueContentHashesNonGap + ' | ' + $f.RouteViewerRows + ' | ' + $f.RouteGenericInspectorRows + ' | ' + $f.RouteNoPanelRows + ' | ' + $f.YesNonGapRows['raw_export'] + ' | ' + $f.YesNonGapRows['hash_verification'] + ' | ' + $f.YesNonGapRows['converted_export'] + ' | ' + $f.YesNonGapRows['preview'] + ' | ' + $f.YesNonGapRows['failure'] + ' | ' + $cfam.Yes + ' |')
     }
+    Add-Line ''
+    Add-Line '## Converted export in a common file format (Jay definition, 2026-12-23)'
+    Add-Line ''
+    Add-Line ([string]$S.ConvertedExportCommonFormat.Definition)
+    Add-Line ''
+    Add-Line ('| `converted_export_common_format` | Rows |')
+    Add-Line '| --- | ---: |'
+    Add-Line ('| yes | ' + $S.ConvertedExportCommonFormat.CountsAllRows.yes + ' |')
+    Add-Line ('| no | ' + $S.ConvertedExportCommonFormat.CountsAllRows.no + ' |')
+    Add-Line ('| not_run | ' + $S.ConvertedExportCommonFormat.CountsAllRows.not_run + ' |')
+    Add-Line ('| not_applicable | ' + $S.ConvertedExportCommonFormat.CountsAllRows.not_applicable + ' |')
+    Add-Line ('| sum | ' + $S.ConvertedExportCommonFormat.CountsAllRows.sum + ' |')
+    Add-Line ''
+    Add-Line ('- Package rows: ' + $S.ConvertedExportCommonFormat.Package.Rows + ' ledger rows, ' + $S.ConvertedExportCommonFormat.Package.PreviewYes + ' passed preview. Package rows with a converted export in a common file format: ' + $S.ConvertedExportCommonFormat.Package.ConvertedExportYes + ' of ' + $S.ConvertedExportCommonFormat.Package.PreviewYes + ' preview-passing rows (' + $S.ConvertedExportCommonFormat.Package.ConvertedExportYes + ' of ' + $S.ConvertedExportCommonFormat.Package.Rows + ' total). Archive export today writes raw member bytes only.')
+    Add-Line '- Families with no converted export yet: battle-action, code, collision, effect-table, event-script, minimap-manifest, package, rom-region, screen-layer, script, sound-defines, texture-member, unknown. map (glTF/OBJ exporter in code) and font (glyph PNG export, not row-mapped) are not_run per row; unreferenced gaps are not_applicable.'
+    Add-Line '- Full per-family measurement: docs/workbench/converted-export-measurement-2026-12-23.md and .csv (tests/coverage/Measure-DqixConvertedExport.ps1).'
     Add-Line ''
     Add-Line '## Evidence manifests and aggregate evidence'
     Add-Line ''

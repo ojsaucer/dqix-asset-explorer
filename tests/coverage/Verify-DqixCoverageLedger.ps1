@@ -131,7 +131,7 @@ $HeaderExpected = @(
     'routing','route_outcome','route_target',
     'metadata','hex_inspection',
     'raw_export','raw_export_hash_match','hash_verification',
-    'preview','preview_family_run','converted_export',
+    'preview','preview_family_run','converted_export','converted_export_common_format',
     'gui_verification',
     'failure','failure_reason','evidence_refs'
 )
@@ -253,6 +253,9 @@ $routeViewerAll = 0; $routeGenericAll = 0; $routeNoPanelAll = 0
 $routeViewerNonGap = 0; $routeGenericNonGap = 0; $routeNoPanelNonGap = 0
 $routeTargets = New-Object 'System.Collections.Generic.HashSet[string]'
 $classIdentified = 0; $classProbable = 0; $classUnknown = 0; $classGap = 0
+$commonCounts = @{ yes = 0; no = 0; not_run = 0; not_applicable = 0 }
+$commonNonGap = @{ yes = 0; no = 0; not_run = 0; not_applicable = 0 }
+$commonPackageRows = 0; $commonPackagePreviewYes = 0; $commonPackageYes = 0
 
 $parser = New-Object Microsoft.VisualBasic.FileIO.TextFieldParser($LedgerPath)
 try {
@@ -276,7 +279,7 @@ try {
     $iClass = $col['classification']; $iClassStatus = $col['classification_status']
     $iRouting = $col['routing']; $iRaw = $col['raw_export']; $iRawHash = $col['raw_export_hash_match']
     $iHash = $col['hash_verification']; $iPreview = $col['preview']; $iPreviewFamily = $col['preview_family_run']
-    $iConverted = $col['converted_export']; $iGui = $col['gui_verification']
+    $iConverted = $col['converted_export']; $iCommon = $col['converted_export_common_format']; $iGui = $col['gui_verification']
     $iFailure = $col['failure']; $iReason = $col['failure_reason']; $iRefs = $col['evidence_refs']
     $capCols = New-Object 'int[]' $CapCount
     for ($ci = 0; $ci -lt $CapCount; $ci++) { $capCols[$ci] = $col[$CapNames[$ci]] }
@@ -331,6 +334,17 @@ try {
         $previewVal = $f[$iPreview]; $previewFamilyVal = $f[$iPreviewFamily]; $convVal = $f[$iConverted]
         foreach ($pair in @(@('preview', $previewVal), @('preview_family_run', $previewFamilyVal), @('converted_export', $convVal))) {
             if ($pair[1] -ne 'yes' -and $pair[1] -ne 'no' -and $pair[1] -ne 'not_measured') { Fail ('ledger row ' + $rid + ' ' + $pair[0] + ' has invalid status ' + $pair[1]) }
+        }
+        $commonVal = $f[$iCommon]
+        if ($commonVal -ne 'yes' -and $commonVal -ne 'no' -and $commonVal -ne 'not_run' -and $commonVal -ne 'not_applicable') { Fail ('ledger row ' + $rid + ' converted_export_common_format has invalid status ' + $commonVal) }
+        $commonCounts[$commonVal] = [int]$commonCounts[$commonVal] + 1
+        if ($isNonGap) { $commonNonGap[$commonVal] = [int]$commonNonGap[$commonVal] + 1 }
+        if ($fam -eq 'unreferenced' -and $commonVal -ne 'not_applicable') { Fail ('ledger gap row ' + $rid + ' converted_export_common_format is not not_applicable') }
+        if (($fam -eq 'map' -or $fam -eq 'font') -and $commonVal -ne 'not_run') { Fail ('ledger row ' + $rid + ' ' + $fam + ' converted_export_common_format is not not_run') }
+        if ($fam -eq 'package') {
+            $commonPackageRows++
+            if ($previewVal -eq 'yes') { $commonPackagePreviewYes++ }
+            if ($commonVal -eq 'yes') { $commonPackageYes++; Fail ('ledger row ' + $rid + ' package converted_export_common_format=yes but no package converted exporter exists') }
         }
         $guiVal = $f[$iGui]
         if ($guiVal -ne 'yes' -and $guiVal -ne 'no' -and $guiVal -ne 'not_verified') { Fail ('ledger row ' + $rid + ' gui_verification has invalid status ' + $guiVal) }
@@ -424,6 +438,19 @@ for ($ci = 0; $ci -lt $CapCount; $ci++) {
     if ([int]$cap.YesAllRows -lt [int]$BaselineMinYesAll[$name]) { Fail ('BASELINE REGRESSION: ' + $name + ' all-row yes ' + $cap.YesAllRows + ' is below baseline minimum ' + $BaselineMinYesAll[$name]) }
     if ([int]$cap.YesNonGapRows -lt [int]$BaselineMinYesNonGap[$name]) { Fail ('BASELINE REGRESSION: ' + $name + ' non-gap yes ' + $cap.YesNonGapRows + ' is below baseline minimum ' + $BaselineMinYesNonGap[$name]) }
 }
+
+# ------------------------------------------------------------ converted export common-format check
+
+if ($null -eq $summary.ConvertedExportCommonFormat) { Fail 'summary is missing ConvertedExportCommonFormat' }
+$cf = $summary.ConvertedExportCommonFormat
+if ([string]$cf.Column -ne 'converted_export_common_format') { Fail 'summary ConvertedExportCommonFormat.Column is not converted_export_common_format' }
+foreach ($v in @('yes','no','not_run','not_applicable')) {
+    if ([int]$cf.CountsAllRows.$v -ne [int]$commonCounts[$v]) { Fail ('summary ConvertedExportCommonFormat all-row ' + $v + ' count ' + $cf.CountsAllRows.$v + ' does not match recomputed ' + $commonCounts[$v]) }
+    if ([int]$cf.CountsNonGapRows.$v -ne [int]$commonNonGap[$v]) { Fail ('summary ConvertedExportCommonFormat non-gap ' + $v + ' count ' + $cf.CountsNonGapRows.$v + ' does not match recomputed ' + $commonNonGap[$v]) }
+}
+if ([int]$cf.Package.Rows -ne $commonPackageRows) { Fail 'summary ConvertedExportCommonFormat.Package.Rows does not match ledger' }
+if ([int]$cf.Package.PreviewYes -ne $commonPackagePreviewYes) { Fail 'summary ConvertedExportCommonFormat.Package.PreviewYes does not match ledger' }
+if ([int]$cf.Package.ConvertedExportYes -ne $commonPackageYes) { Fail 'summary ConvertedExportCommonFormat.Package.ConvertedExportYes does not match ledger' }
 
 # ------------------------------------------------------------ family summary check
 

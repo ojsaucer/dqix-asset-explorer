@@ -116,6 +116,21 @@ failure with its named reason. Output hash and bytes are converted-output
 facts, so they are validated for format and presence; they are not required
 to equal the source hash or size.
 
+### Common third-party format definition (Jay, settled 2026-12-23 04:50)
+
+Jay's definition: "the converted export expectation is that the file type is
+exported instantly to a popular file format. for instance, any midi sequences
+should have the ability to export directly to a format that can open in a
+separate, unrelated 3rd party midi editor. This concept applies to all
+filetypes."
+
+A row counts as converted-export capable only when the app writes a file a common third-party tool can open: images to PNG, models to glTF/GLB/OBJ, audio to WAV/MIDI, movies to MP4, and tables and text to CSV/JSON/TXT. Raw-copy export of the stored bytes never counts here; a raw copy stays in the separate `raw_export` column. A rendered PNG table bitmap or a preview screenshot is not a converted export for a table or model row. The ledger's
+`converted_export` column stays recorded per-row manifest evidence; the
+`converted_export_common_format` column applies Jay's definition. See
+`docs/workbench/converted-export-measurement-2026-12-23.md` for the per-family
+measurement, the target format, and the package count (0 of 8,189
+preview-passing package rows).
+
 ## Existing evidence already read
 
 The generator also reads these landed, in-repo evidence files:
