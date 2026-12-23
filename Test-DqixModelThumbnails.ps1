@@ -16,9 +16,17 @@ $helpers=@('DqixMovieTools.cs','DqixMobiclip.cs','DqixGraphics.cs','DqixNarc.cs'
 $helpers += @('DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs')
 $helpers += @('DqixPlayerAnimationSampler.cs','DqixPaletteContexts.cs','DqixAssetLinks.cs','DqixDiagnostics.cs','DqixDecompReference.cs','DqixMonsterRelationshipProvider.cs','DqixPreparationCache.cs','DqixPreparationFiles.cs','DqixAudioInventory.cs','DqixPlayerAssemblyEvidence.cs','DqixPlayerPreview.cs','DqixAssetCoverage.cs','DqixEquipmentInventoryModel.cs','DqixEquipmentInventoryJson.cs','DqixPlayerPreviewSession.cs','DqixPlayerCompatibilityReport.cs','DqixPlayerAnimationCapture.cs','DqixPlayerPreviewBrowser.cs','DqixPlayerPreviewRenderAdapter.cs','DqixPlayerPreviewMeshProvider.cs','DqixIndexedPlayerMeshProvider.cs','DqixPlayerModelContextResolver.cs','DqixExplicitMeshProvider.cs','DqixExplicitMeshManifest.cs','DqixAudioBrowser.cs','DqixResearchWindow.cs')
 $helpers += @('DqixAllFilesBrowser.cs','DqixWork.cs')
+function Resolve-DqixHelper([string]$Name){
+    $flat=Join-Path $PSScriptRoot $Name
+    if(Test-Path -LiteralPath $flat -PathType Leaf){return $flat}
+    $desktop=Join-Path $PSScriptRoot 'src\DqixDesktop'
+    $hit=@(Get-ChildItem -LiteralPath $desktop -Recurse -File -Filter $Name -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\/](bin|obj)[\/]' } | Sort-Object FullName | Select-Object -First 1)
+    if($hit.Count -gt 0){return $hit[0].FullName}
+    return $flat
+}
 $hashes=@{}
 $helperSha=[Security.Cryptography.SHA256]::Create()
-try{foreach($name in $helpers){$hashes[$name]=[BitConverter]::ToString($helperSha.ComputeHash([IO.File]::ReadAllBytes(($(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $name) }))))).Replace('-','')}}finally{$helperSha.Dispose()}
+try{foreach($name in $helpers){$hashes[$name]=[BitConverter]::ToString($helperSha.ComputeHash([IO.File]::ReadAllBytes(((Resolve-DqixHelper $name))))).Replace('-','')}}finally{$helperSha.Dispose()}
 if (!('DqixModelThumbnailRecipe' -as [type])) { & "$PSScriptRoot\CompileAll2.ps1" 6>$null }
 $checks=[Collections.Generic.List[object]]::new()
 function Assert([string]$Name,[bool]$Condition){
@@ -507,7 +515,7 @@ public static class ThumbProbe {
     Assert 'Wide mesh thumbnail stays visible and uses the bounds fit instead of oscillating' ($wideFrame.Pixels -gt 0 -and [Math]::Abs($wideFrame.Distance-$wideFrame.BoundsDistance) -le [Math]::Max(1e-6,$wideFrame.BoundsDistance*1e-6) -and $wideFrame.Distance -gt $wideFrame.BoundsRadius*1.05)
     Assert 'List thumbnails keep single-sided culling and enable both blank-only fallbacks' ((-not $thinFrame.Options.TwoSided) -and $thinFrame.Options.HonorDoubleSided -and $thinFrame.Options.FallbackTwoSidedWhenBlank -and $thinFrame.Options.FallbackIgnoreAlphaWhenBlank -and (-not $wideFrame.Options.TwoSided) -and $wideFrame.Options.FallbackTwoSidedWhenBlank -and $wideFrame.Options.FallbackIgnoreAlphaWhenBlank)
     $helperSha=[Security.Cryptography.SHA256]::Create()
-    try{foreach($name in $helpers){$after=[BitConverter]::ToString($helperSha.ComputeHash([IO.File]::ReadAllBytes(($(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $name) }))))).Replace('-','');Assert "Helper unchanged during tests: $name" ($after -ceq $hashes[$name])}}finally{$helperSha.Dispose()}
+    try{foreach($name in $helpers){$after=[BitConverter]::ToString($helperSha.ComputeHash([IO.File]::ReadAllBytes(((Resolve-DqixHelper $name))))).Replace('-','');Assert "Helper unchanged during tests: $name" ($after -ceq $hashes[$name])}}finally{$helperSha.Dispose()}
     [pscustomobject]@{Status='passed';Checks=$checks.Count;Tests=$checks;HelperHashes=$hashes;Qualification='M2 fixture coverage: recipe keys, failure sentinels, bounded/cancellable work, list/grid parity, shared appearance, item states. No ROM conversion runs.'}|
         ConvertTo-Json -Depth 6|Set-Content -LiteralPath (Join-Path $run 'completion.json') -Encoding UTF8
     Write-Output "PASS: $($checks.Count) checks. Receipt: $(Join-Path $run 'completion.json')"

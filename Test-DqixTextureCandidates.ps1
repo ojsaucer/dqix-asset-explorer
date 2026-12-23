@@ -123,10 +123,12 @@ try {
     [void][IO.Directory]::CreateDirectory($stageSource)
     # The stage computes its identity from the application manifest and needs the pinned tool, so the
     # synthetic source root carries both. The evidence file is written last with no approvals.
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'dqix-release-files.json') -Destination $stageSource
-    $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'dqix-release-files.json') -Raw | ConvertFrom-Json
+    $stageData = Join-Path $stageSource 'data'
+    [void][IO.Directory]::CreateDirectory($stageData)
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'data\dqix-release-files.json') -Destination $stageData
+    $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'data\dqix-release-files.json') -Raw | ConvertFrom-Json
     foreach ($name in $manifest.Files) {
-        $from = Join-Path $PSScriptRoot $name
+        $from = Join-Path $PSScriptRoot ($name -replace '/', '\')
         if (Test-Path -LiteralPath $from -PathType Leaf) {
             $to = Join-Path $stageSource $name
             [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to))
@@ -153,7 +155,7 @@ try {
     }
     Assert 'the fixture carries the real preparation sources, byte for byte' ($bodyDrift -eq 0)
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'apicula-latest-windows') -Destination $stageSource -Recurse
-    Set-Content -LiteralPath (Join-Path $stageSource 'dqix-sprite-layout-evidence.json') -Value '{"SchemaVersion":1,"RuntimeResources":[],"Approvals":[]}' -Encoding UTF8 -NoNewline
+    Set-Content -LiteralPath (Join-Path $stageData 'dqix-sprite-layout-evidence.json') -Value '{"SchemaVersion":1,"RuntimeResources":[],"Approvals":[]}' -Encoding UTF8 -NoNewline
     $sourceFiles = @(Get-Content -LiteralPath (Join-Path $build 'TEXTURE_2D\files.csv') -TotalCount 2)
     $sourceImages = @(Get-Content -LiteralPath (Join-Path $build 'TEXTURE_2D\images.csv') -TotalCount 2)
     $sourceExport = @(Get-Content -LiteralPath (Join-Path $build 'TEXTURE_EXPORT\files.csv') -TotalCount 2)

@@ -16,6 +16,14 @@ $run=Join-Path $TestRoot ('run-'+[guid]::NewGuid().ToString('N'))
 $log=Join-Path $run 'viewport-resize.log'
 $script:checks=0
 function Assert([string]$Name,[bool]$Passed){if(!$Passed){throw "FAIL: $Name"};$script:checks++;Write-Host "PASS: $Name"}
+function Resolve-DqixHelper([string]$Name){
+    $flat=Join-Path $PSScriptRoot $Name
+    if(Test-Path -LiteralPath $flat -PathType Leaf){return $flat}
+    $desktop=Join-Path $PSScriptRoot 'src\DqixDesktop'
+    $hit=@(Get-ChildItem -LiteralPath $desktop -Recurse -File -Filter $Name -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\/](bin|obj)[\/]' } | Sort-Object FullName | Select-Object -First 1)
+    if($hit.Count -gt 0){return $hit[0].FullName}
+    return $flat
+}
 function Pump([int]$N=5){for($i=0;$i -lt $N;$i++){[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 15}}
 function Field($Object,[string]$Name){return $Object.GetType().GetField($Name,[Reflection.BindingFlags]'Instance,Public,NonPublic').GetValue($Object)}
 function SetField($Object,[string]$Name,$Value){$Object.GetType().GetField($Name,[Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($Object,$Value)}
@@ -78,7 +86,7 @@ $workspace=Join-Path $run 'ws';$cache=Join-Path $workspace 'cache'
 [IO.Directory]::CreateDirectory($cache)|Out-Null
 $options=[DqixModelOptions]::new();$options.Workspace=$workspace;$options.CodeDirectory=$PSScriptRoot;$options.CacheDirectory='cache'
 foreach($name in @('DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollision.cs','DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixExportRules.cs','DqixModelGeometry.cs','DqixModelRaster.cs')){
-    $options.HelperHashes.Add($name,(Get-FileHash -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf) { Join-Path $PSScriptRoot $name } else { Join-Path $PSScriptRoot ('src\DqixDesktop\' + $name) }))).Hash)
+    $options.HelperHashes.Add($name,(Get-FileHash -LiteralPath ((Resolve-DqixHelper $name))).Hash)
 }
 $library=[DqixViewerLibrary]::new([Management.Automation.PSObject[]]@(),[Management.Automation.PSObject[]]@(),$workspace,[string[]]@())
 $library.ModelOptions=$options

@@ -48,7 +48,7 @@ if(!$RomRoot){$RomRoot=(Join-Path $Workspace 'UNPACKED\data')}
 if(!$OutputPath){if($OutputDirectory){$OutputPath=$OutputDirectory}else{$OutputPath=(Join-Path $Workspace 'TEXTURE_CANDIDATES')}}
 if(!$OutputDirectory){$OutputDirectory=$OutputPath}
 if(!$TwoDimensionalDirectory){$TwoDimensionalDirectory=(Join-Path $Workspace 'TEXTURE_2D')}
-if(!$SpriteLayoutEvidencePath){$SpriteLayoutEvidencePath=(Join-Path $PSScriptRoot 'dqix-sprite-layout-evidence.json')}
+if(!$SpriteLayoutEvidencePath){$SpriteLayoutEvidencePath=$(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'data\dqix-sprite-layout-evidence.json') -PathType Leaf) { Join-Path $PSScriptRoot 'data\dqix-sprite-layout-evidence.json' } else { Join-Path $PSScriptRoot 'dqix-sprite-layout-evidence.json' })}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if($ObgOnly){
@@ -77,8 +77,8 @@ foreach($source in $TwoDimensionalSources){$null=$twoSourceFilter.Add($source)}
 $twoRoot=(Resolve-Path -LiteralPath $TwoDimensionalDirectory).Path.TrimEnd('\')
 $twoNamespace=[IO.Path]::GetFileName($twoRoot)
 Add-Type -AssemblyName System.Drawing
-if (!('DqixGraphics' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixGraphics.cs","$PSScriptRoot\DqixNarc.cs" -ReferencedAssemblies System.Drawing }
-if (!('DqixTextureEvidence' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixTextureEvidence.cs" -ReferencedAssemblies System.Drawing }
+if (!('DqixGraphics' -as [type])) { Add-Type -Path "$PSScriptRoot\src\DqixDesktop\Graphics\DqixGraphics.cs","$PSScriptRoot\src\DqixDesktop\Containers\DqixNarc.cs" -ReferencedAssemblies System.Drawing }
+if (!('DqixTextureEvidence' -as [type])) { Add-Type -Path "$PSScriptRoot\src\DqixDesktop\Graphics\DqixTextureEvidence.cs" -ReferencedAssemblies System.Drawing }
 $output = [IO.Path]::GetFullPath($OutputPath)
 $data = [IO.Path]::GetFullPath($Workspace)
 # Same rule as PreparationPaths: report paths are relative to the build folder, with read fallback

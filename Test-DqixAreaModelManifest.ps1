@@ -24,7 +24,7 @@ if('DqixAreaModelManifest' -as [type]){throw 'Run in a fresh PowerShell process.
 $tokens=$null;$parseErrors=$null
 $null=[Management.Automation.Language.Parser]::ParseFile("$PSScriptRoot\Get-DqixAreaModelManifest.ps1",[ref]$tokens,[ref]$parseErrors)
 if(@($parseErrors).Count -gt 0){throw "Syntax error in Get-DqixAreaModelManifest.ps1: $($parseErrors[0].Message)"}
-& "$PSScriptRoot\Initialize-DqixSymbolsHelpers.ps1" -AdditionalHelperPaths @("$PSScriptRoot\DqixAreaModelManifest.cs")
+& "$PSScriptRoot\Initialize-DqixSymbolsHelpers.ps1" -AdditionalHelperPaths @("$PSScriptRoot\src\DqixDesktop\Maps\DqixAreaModelManifest.cs")
 $token=[Threading.CancellationToken]::None
 $unpacked=Join-Path $PSScriptRoot 'UNPACKED'
 $mapRoot=Join-Path $unpacked 'data\data\map'
