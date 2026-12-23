@@ -130,7 +130,7 @@ foreach ($name in @('DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollisio
     $options.HelperHashes.Add($name, (Get-FileHash -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $repo $name) -PathType Leaf) { Join-Path $repo $name } else { $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path ($repo) 'src\DqixDesktop') -Recurse -File -Filter $name -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path ($repo) 'data') -File -Filter $name -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $repo ('src\DqixDesktop\' + $name) } ) }))).Hash)
 }
 $protected = @{}
-foreach ($area in @('C01M14', 'F02', 'D13M02', 'Z05M01', 'H05', 'X01M05')) {
+foreach ($area in @('C01M14', 'F02', 'D13M02', 'Z05M01', 'H05', 'X01M05', 'F56', 'M09M12')) {
     foreach ($ext in @('amdj', 'ambl')) {
         $path = Join-Path $MapTree ($area + '.' + $ext)
         $protected[$path] = (Get-FileHash -LiteralPath $path).Hash
@@ -300,6 +300,80 @@ try {
         $directPng = @(Get-ChildItem -LiteralPath (Join-Path $directDest 'images') -Filter '*.png')
         Assert "$directArea writes its direct-colour PNG image" ((Test-Path -LiteralPath $directImage -PathType Leaf) -and $directPng.Count -eq [int]$directReport.Counts.Images)
     }
+
+    # --- F56 and M09M12: differing-copy selector choice reaches export, report and PNG ---
+    $f56DefaultDest = Join-Path $outRoot 'F56-default'
+    $rf56Default = [DqixMapGeometryExport]::ExportScene($options, 'F56', $f56DefaultDest, $token, $true)
+    $gltfF56Default = Get-Content -LiteralPath (Join-Path $f56DefaultDest 'F56.gltf') -Raw | ConvertFrom-Json
+    $reportF56Default = Get-Content -LiteralPath (Join-Path $f56DefaultDest 'F56.scene.json') -Raw | ConvertFrom-Json
+    $f56DefaultSources = @($reportF56Default.TextureSources | Where-Object { $_.Texture -ceq 'tex' })
+    $f56DefaultLabel = 'cross-area differing-copy selection (version 1 of 2): F40/F40M00T1.nsbtx'
+    Assert 'F56 default export report records differing-copy version 1' ($f56DefaultSources.Count -eq 1 -and $f56DefaultSources[0].Palette -ceq 'tex_pl' -and $f56DefaultSources[0].TextureSource -ceq $f56DefaultLabel -and $f56DefaultSources[0].PaletteSource -ceq $f56DefaultLabel -and @($reportF56Default.Missing | Where-Object { $_.Kind -ceq 'missing-texture' }).Count -eq 0 -and [int]$reportF56Default.Counts.MissingMarkers -eq 0)
+    $f56DefaultMaterial = $f56DefaultSources[0].Model + '_' + $f56DefaultSources[0].Material
+    $f56DefaultMaterialRow = @($gltfF56Default.materials | Where-Object { $_.name -ceq $f56DefaultMaterial })
+    $f56DefaultUri = $null
+    if ($f56DefaultMaterialRow.Count -eq 1 -and $null -ne $f56DefaultMaterialRow[0].pbrMetallicRoughness.PSObject.Properties['baseColorTexture']) {
+        $f56DefaultTexture = @($gltfF56Default.textures)[[int]$f56DefaultMaterialRow[0].pbrMetallicRoughness.baseColorTexture.index]
+        $f56DefaultUri = @($gltfF56Default.images)[[int]$f56DefaultTexture.source].uri
+    }
+    $f56DefaultHash = ''
+    if ($f56DefaultUri -and (Test-Path -LiteralPath (Join-Path $f56DefaultDest $f56DefaultUri) -PathType Leaf)) { $f56DefaultHash = (Get-FileHash -LiteralPath (Join-Path $f56DefaultDest $f56DefaultUri) -Algorithm SHA256).Hash }
+    Assert 'F56 default export glTF material uses the version 1 PNG' ($f56DefaultMaterialRow.Count -eq 1 -and $f56DefaultUri -and $f56DefaultHash -ne '')
+    $f56ChosenDest = Join-Path $outRoot 'F56-chosen'
+    [DqixAreaScenes]::SetExportTextureChoice('F56', 'tex', 'H08/H08M01T1.nsbtx')
+    try { $rf56Chosen = [DqixMapGeometryExport]::ExportScene($options, 'F56', $f56ChosenDest, $token, $true) }
+    finally { [DqixAreaScenes]::ClearExportTextureChoices('F56') }
+    $gltfF56Chosen = Get-Content -LiteralPath (Join-Path $f56ChosenDest 'F56.gltf') -Raw | ConvertFrom-Json
+    $reportF56Chosen = Get-Content -LiteralPath (Join-Path $f56ChosenDest 'F56.scene.json') -Raw | ConvertFrom-Json
+    $f56ChosenSources = @($reportF56Chosen.TextureSources | Where-Object { $_.Texture -ceq 'tex' })
+    $f56ChosenLabel = 'cross-area differing-copy selection (version 2 of 2): H08/H08M01T1.nsbtx'
+    Assert 'F56 chosen export report records the selected version 2' ($f56ChosenSources.Count -eq 1 -and $f56ChosenSources[0].TextureSource -ceq $f56ChosenLabel -and $f56ChosenSources[0].PaletteSource -ceq $f56ChosenLabel -and @($reportF56Chosen.Missing | Where-Object { $_.Kind -ceq 'missing-texture' }).Count -eq 0)
+    $f56ChosenMaterial = $f56ChosenSources[0].Model + '_' + $f56ChosenSources[0].Material
+    $f56ChosenMaterialRow = @($gltfF56Chosen.materials | Where-Object { $_.name -ceq $f56ChosenMaterial })
+    $f56ChosenUri = $null
+    if ($f56ChosenMaterialRow.Count -eq 1 -and $null -ne $f56ChosenMaterialRow[0].pbrMetallicRoughness.PSObject.Properties['baseColorTexture']) {
+        $f56ChosenTexture = @($gltfF56Chosen.textures)[[int]$f56ChosenMaterialRow[0].pbrMetallicRoughness.baseColorTexture.index]
+        $f56ChosenUri = @($gltfF56Chosen.images)[[int]$f56ChosenTexture.source].uri
+    }
+    $f56ChosenHash = ''
+    if ($f56ChosenUri -and (Test-Path -LiteralPath (Join-Path $f56ChosenDest $f56ChosenUri) -PathType Leaf)) { $f56ChosenHash = (Get-FileHash -LiteralPath (Join-Path $f56ChosenDest $f56ChosenUri) -Algorithm SHA256).Hash }
+    Assert 'F56 chosen export glTF and PNG differ from the default version' ($f56ChosenMaterialRow.Count -eq 1 -and $f56ChosenHash -ne '' -and $f56DefaultHash -ne $f56ChosenHash)
+    $m09DefaultDest = Join-Path $outRoot 'M09M12-default'
+    $rm09Default = [DqixMapGeometryExport]::ExportScene($options, 'M09M12', $m09DefaultDest, $token, $true)
+    $reportM09Default = Get-Content -LiteralPath (Join-Path $m09DefaultDest 'M09M12.scene.json') -Raw | ConvertFrom-Json
+    $gltfM09Default = Get-Content -LiteralPath (Join-Path $m09DefaultDest 'M09M12.gltf') -Raw | ConvertFrom-Json
+    $m09DefaultSources = @($reportM09Default.TextureSources | Where-Object { $_.Texture -ceq 'm09m01wal01' })
+    $m09DefaultLabel = 'cross-area differing-copy selection (version 1 of 2): M09M01/M09M01T1.nsbtx'
+    Assert 'M09M12 default export report records differing-copy version 1' ($m09DefaultSources.Count -eq 1 -and $m09DefaultSources[0].Palette -ceq 'm09m01wal01_pl' -and $m09DefaultSources[0].TextureSource -ceq $m09DefaultLabel -and $m09DefaultSources[0].PaletteSource -ceq $m09DefaultLabel -and @($reportM09Default.Missing | Where-Object { $_.Kind -ceq 'missing-texture' }).Count -eq 0 -and [int]$reportM09Default.Counts.MissingMarkers -eq 0)
+    $m09DefaultMaterial = $m09DefaultSources[0].Model + '_' + $m09DefaultSources[0].Material
+    $m09DefaultMaterialRow = @($gltfM09Default.materials | Where-Object { $_.name -ceq $m09DefaultMaterial })
+    $m09DefaultUri = $null
+    if ($m09DefaultMaterialRow.Count -eq 1 -and $null -ne $m09DefaultMaterialRow[0].pbrMetallicRoughness.PSObject.Properties['baseColorTexture']) {
+        $m09DefaultTexture = @($gltfM09Default.textures)[[int]$m09DefaultMaterialRow[0].pbrMetallicRoughness.baseColorTexture.index]
+        $m09DefaultUri = @($gltfM09Default.images)[[int]$m09DefaultTexture.source].uri
+    }
+    $m09DefaultHash = ''
+    if ($m09DefaultUri -and (Test-Path -LiteralPath (Join-Path $m09DefaultDest $m09DefaultUri) -PathType Leaf)) { $m09DefaultHash = (Get-FileHash -LiteralPath (Join-Path $m09DefaultDest $m09DefaultUri) -Algorithm SHA256).Hash }
+    Assert 'M09M12 default export glTF material uses the version 1 PNG' ($m09DefaultMaterialRow.Count -eq 1 -and $m09DefaultUri -and $m09DefaultHash -ne '')
+    $m09ChoiceDest = Join-Path $outRoot 'M09M12-chosen'
+    $m09ChoiceMap = New-Object 'System.Collections.Generic.Dictionary[string,string]'
+    $m09ChoiceMap['m09m01wal01'] = 'M09M02/M09M01T1.nsbtx'
+    $rm09Chosen = [DqixMapGeometryExport]::ExportScene($options, 'M09M12', $m09ChoiceDest, $token, $true, $m09ChoiceMap)
+    $reportM09Chosen = Get-Content -LiteralPath (Join-Path $m09ChoiceDest 'M09M12.scene.json') -Raw | ConvertFrom-Json
+    $gltfM09Chosen = Get-Content -LiteralPath (Join-Path $m09ChoiceDest 'M09M12.gltf') -Raw | ConvertFrom-Json
+    $m09ChosenSources = @($reportM09Chosen.TextureSources | Where-Object { $_.Texture -ceq 'm09m01wal01' })
+    $m09ChosenLabel = 'cross-area differing-copy selection (version 2 of 2): M09M02/M09M01T1.nsbtx'
+    Assert 'M09M12 explicit choice export report records version 2' ($m09ChosenSources.Count -eq 1 -and $m09ChosenSources[0].TextureSource -ceq $m09ChosenLabel -and $m09ChosenSources[0].PaletteSource -ceq $m09ChosenLabel -and @($reportM09Chosen.Missing | Where-Object { $_.Kind -ceq 'missing-texture' }).Count -eq 0 -and @($reportM09Chosen.Missing | Where-Object { $_.Kind -ceq 'package-state' }).Count -eq 1)
+    $m09ChosenMaterial = $m09ChosenSources[0].Model + '_' + $m09ChosenSources[0].Material
+    $m09ChosenMaterialRow = @($gltfM09Chosen.materials | Where-Object { $_.name -ceq $m09ChosenMaterial })
+    $m09ChosenUri = $null
+    if ($m09ChosenMaterialRow.Count -eq 1 -and $null -ne $m09ChosenMaterialRow[0].pbrMetallicRoughness.PSObject.Properties['baseColorTexture']) {
+        $m09ChosenTexture = @($gltfM09Chosen.textures)[[int]$m09ChosenMaterialRow[0].pbrMetallicRoughness.baseColorTexture.index]
+        $m09ChosenUri = @($gltfM09Chosen.images)[[int]$m09ChosenTexture.source].uri
+    }
+    $m09ChosenHash = ''
+    if ($m09ChosenUri -and (Test-Path -LiteralPath (Join-Path $m09ChoiceDest $m09ChosenUri) -PathType Leaf)) { $m09ChosenHash = (Get-FileHash -LiteralPath (Join-Path $m09ChoiceDest $m09ChosenUri) -Algorithm SHA256).Hash }
+    Assert 'M09M12 chosen export glTF and PNG differ from the default version' ($m09ChosenMaterialRow.Count -eq 1 -and $m09ChosenHash -ne '' -and $m09DefaultHash -ne $m09ChosenHash)
 
     # --- Source archives unchanged ---
     $unchanged = $true

@@ -144,24 +144,47 @@ public static class DqixAreaScenes
     {
         byte[] copy = new byte[16]; Buffer.BlockCopy(b, p, copy, 0, 16); return DqixTextureEvidence.DisplayName(copy);
     }
-    // Cross-area identical-copy fallback. The game's own zone chain loads only this area's AMBL
-    // banks, so a missing name is never resolved by a build-wide name search. Jay's 2026-12-23
-    // decision allows a proved cross-area binding only when the exact name occurs in two or more
-    // independent area banks and every carrier holds byte-identical texture content and an
-    // identical decoded image for the material palette. A name in one other bank stays refused
-    // (single-copy fallback is a second opinion); differing copies stay refused (no picture can
-    // be chosen); a name in no bank stays refused (no carrier). No name similarity is used.
+    // Cross-area fallback. The game's own zone chain loads only this area's AMBL banks, so a
+    // missing name is never resolved by a build-wide name search. Jay's 2026-12-23 decisions allow:
+    // 1. identical copies: exact name in >=2 independent area banks, every carrier with identical
+    //    stored texture content and identical decoded image for the material palette;
+    // 2. unique exact-name carrier: the exact name occurs in exactly one of the indexed area banks,
+    //    the model's material record names that exact texture and palette, its material name or
+    //    the area's .dat layout code matches the carrier, and the carrier's stored texture and
+    //    palette form a complete valid decoded image;
+    // 3. differing copies: two or more complete real carriers with differing identities become a
+    //    contextual selector; the first version listed by ordinal source is the default until a
+    //    choice is made. No guessed name, nearest match, or incomplete carrier is used.
     public const string CrossAreaLabelPrefix = "cross-area identical-copy fallback";
+    public const string CrossAreaUniqueLabelPrefix = "cross-area unique-copy fallback";
+    public const string CrossAreaChoiceLabelPrefix = "cross-area differing-copy selection";
     public sealed class CrossAreaCandidate
     {
         public string Source, TextureIdentity, ImageIdentity;
+        public bool Complete, Reference;
     }
     public sealed class CrossAreaResult
     {
         public string Label, Reason, Source;
         public bool Bound { get { return !String.IsNullOrEmpty(Label); } }
     }
+    // One real version of a differing exact-name texture. The source is the first carrier bank
+    // in ordinal order inside the version group; Banks lists every identical carrier bank.
+    public sealed class TextureVersionOption
+    {
+        public string Texture, Palette, Source, TextureIdentity, ImageIdentity, PreviewPath;
+        public int VersionIndex, VersionCount, BankCount;
+        public readonly List<string> Banks = new List<string>();
+    }
     sealed class CrossAreaCarrier { public string Source, ArchivePath, MemberName; }
+    sealed class CrossAreaProvedCarrier
+    {
+        public CrossAreaCarrier Carrier;
+        public CrossAreaCandidate Candidate;
+        public DqixTextureEvidence.Resource Resource;
+        public DqixTextureEvidence.Texture Texture;
+        public DqixTextureEvidence.Palette Palette;
+    }
     sealed class CrossAreaIndex
     {
         public int Archives, Banks;
@@ -227,8 +250,20 @@ public static class DqixAreaScenes
         }
         if (candidates.Length == 1)
         {
-            string only = candidates[0] == null || String.IsNullOrEmpty(candidates[0].Source) ? "unknown bank" : candidates[0].Source;
-            result.Reason = "only one area bank carries " + texture + " (" + only + "); a single copy elsewhere is refused";
+            CrossAreaCandidate one = candidates[0];
+            string only = one == null || String.IsNullOrEmpty(one.Source) ? "unknown bank" : one.Source;
+            if (one == null || String.IsNullOrEmpty(one.Source) || String.IsNullOrEmpty(one.TextureIdentity) || String.IsNullOrEmpty(one.ImageIdentity) || !one.Complete)
+            {
+                result.Reason = "only one area bank carries " + texture + " (" + only + "); its texture/palette is not a complete valid decoded texture";
+                return result;
+            }
+            if (!one.Reference)
+            {
+                result.Reason = "only one area bank carries " + texture + " (" + only + "); its material or layout reference does not match the carrier";
+                return result;
+            }
+            result.Source = only;
+            result.Label = CrossAreaUniqueLabelPrefix + ": " + only;
             return result;
         }
         string source = null, textureId = null, imageId = null;
@@ -262,6 +297,103 @@ public static class DqixAreaScenes
         result.Label = CrossAreaLabelPrefix + " (" + candidates.Length + " identical banks): " + source;
         return result;
     }
+    // Reads the area's single .dat layout map code (opcode 0x68), if it is unambiguous. Used only
+    // as one of the single-carrier proof references; absence is not itself a refusal.
+    static string ReadLayoutCode(Archive ambl)
+    {
+        int datMembers = 0, codes = 0;
+        string code = null;
+        foreach (Member member in ambl.Members.Values)
+        {
+            if (!member.Name.EndsWith(".dat", StringComparison.Ordinal)) continue;
+            datMembers++;
+            if (datMembers != 1) return null;
+            List<Instruction> script;
+            try { script = ReadScript(member.Data); }
+            catch (InvalidDataException) { return null; }
+            foreach (Instruction instruction in script)
+            {
+                if (instruction.Opcode != 0x68) continue;
+                if (instruction.Args == null || instruction.Args.Length < 1 || !(instruction.Args[0] is string)) return null;
+                string value = (string)instruction.Args[0];
+                if (String.IsNullOrEmpty(value) || !value.All(c => Char.IsLetterOrDigit(c) || c == '_')) return null;
+                if (code != null && !String.Equals(code, value, StringComparison.Ordinal)) return null;
+                code = value; codes++;
+            }
+        }
+        return datMembers == 1 && codes == 1 ? code : null;
+    }
+    static bool ReferenceMatch(string materialName, string layoutCode, string texture, string source)
+    {
+        if (!String.IsNullOrEmpty(materialName) && materialName.IndexOf(texture, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+        if (String.IsNullOrEmpty(layoutCode) || String.IsNullOrEmpty(source)) return false;
+        string area = source.Split('/')[0];
+        return area.StartsWith(layoutCode, StringComparison.OrdinalIgnoreCase);
+    }
+    static bool SaveVersionPreview(DqixTextureEvidence.Texture texture, DqixTextureEvidence.Palette palette, string folder, string textureName, int versionNumber, out string path)
+    {
+        path = null;
+        if (folder == null || texture == null) return false;
+        string safe = new string(textureName.Select(c => Char.IsLetterOrDigit(c) || c == '_' ? c : '_').ToArray());
+        string file = System.IO.Path.Combine(folder, "texture-version-" + safe + "-" + versionNumber.ToString() + ".png");
+        try
+        {
+            using (Bitmap full = DqixTextureEvidence.Decode(texture, palette))
+            using (Bitmap small = new Bitmap(40, 40, PixelFormat.Format32bppArgb))
+            using (Graphics graphics = Graphics.FromImage(small))
+            {
+                graphics.Clear(Color.Transparent);
+                graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+                graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+                double scale = Math.Min(40.0 / full.Width, 40.0 / full.Height);
+                int w = Math.Max(1, (int)Math.Round(full.Width * scale));
+                int h = Math.Max(1, (int)Math.Round(full.Height * scale));
+                using (var attributes = new ImageAttributes())
+                {
+                    // Keep the native palette colours exact; nearest-neighbour alone is enough for the preview.
+                    graphics.DrawImage(full, new Rectangle((40 - w) / 2, (40 - h) / 2, w, h));
+                }
+                small.Save(file, ImageFormat.Png);
+            }
+            path = file;
+            return true;
+        }
+        catch (Exception error)
+        {
+            if (error is OperationCanceledException) throw;
+            return false;
+        }
+    }
+    // Per-map chosen differing versions for the existing export delegates. The map panel sets the
+    // current choice before an export and clears it on dispose; direct export tests can also pass an
+    // explicit dictionary to the overload that takes one.
+    static readonly object ExportChoiceLock = new object();
+    static readonly Dictionary<string, Dictionary<string, string>> ExportChoicesByArea = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+    public static void SetExportTextureChoice(string area, string texture, string source)
+    {
+        if (String.IsNullOrEmpty(area) || String.IsNullOrEmpty(texture) || String.IsNullOrEmpty(source)) return;
+        lock (ExportChoiceLock)
+        {
+            Dictionary<string, string> map;
+            if (!ExportChoicesByArea.TryGetValue(area, out map)) { map = new Dictionary<string, string>(StringComparer.Ordinal); ExportChoicesByArea[area] = map; }
+            map[texture] = source;
+        }
+    }
+    public static void ClearExportTextureChoices(string area)
+    {
+        if (String.IsNullOrEmpty(area)) return;
+        lock (ExportChoiceLock) ExportChoicesByArea.Remove(area);
+    }
+    public static IDictionary<string, string> ExportTextureChoices(string area)
+    {
+        if (String.IsNullOrEmpty(area)) return null;
+        lock (ExportChoiceLock)
+        {
+            Dictionary<string, string> map;
+            if (!ExportChoicesByArea.TryGetValue(area, out map) || map.Count == 0) return null;
+            return new Dictionary<string, string>(map, StringComparer.Ordinal);
+        }
+    }
     static string ImageIdentity(DqixTextureEvidence.Texture texture, DqixTextureEvidence.Palette palette)
     {
         if (texture == null) return null;
@@ -293,7 +425,9 @@ public static class DqixAreaScenes
             finally { bitmap.Dispose(); }
         }
     }
-    static Donor TryCrossAreaDonor(string map, string texture, string palette, HashSet<string> ownTextures, List<Donor> donors,
+    static Donor TryCrossAreaDonor(string map, string texture, string palette, string materialName, string layoutCode,
+        IDictionary<string, string> choices, List<TextureVersionOption> versionOptions, Dictionary<string, string> versionSelection, string previewFolder,
+        HashSet<string> ownTextures, List<Donor> donors,
         Dictionary<string, Archive> archives, Dictionary<string, DqixTextureEvidence.Resource> resources,
         Dictionary<string, string> refusals, Dictionary<string, Donor> bound, StringBuilder evidence,
         CancellationToken token, out string refusal)
@@ -319,6 +453,7 @@ public static class DqixAreaScenes
         }
         List<CrossAreaCarrier> ordered = carriers.OrderBy(c => c.Source, StringComparer.Ordinal).ToList();
         CrossAreaCandidate[] candidates = new CrossAreaCandidate[ordered.Count];
+        List<CrossAreaProvedCarrier> proved = new List<CrossAreaProvedCarrier>();
         for (int i = 0; i < ordered.Count; i++)
         {
             token.ThrowIfCancellationRequested();
@@ -363,10 +498,83 @@ public static class DqixAreaScenes
                 try { candidate.ImageIdentity = ImageIdentity(foundTexture, foundPalette); }
                 catch (InvalidDataException) { candidate.ImageIdentity = null; }
                 catch (ArgumentException) { candidate.ImageIdentity = null; }
+                candidate.Complete = !String.IsNullOrEmpty(candidate.ImageIdentity) && foundTexture.Width > 0 && foundTexture.Height > 0 && foundTexture.Format > 0 && foundTexture.Format <= 7;
+                candidate.Reference = ReferenceMatch(materialName, layoutCode, texture, carrier.Source);
+                if (candidate.Complete) proved.Add(new CrossAreaProvedCarrier { Carrier = carrier, Candidate = candidate, Resource = resource, Texture = foundTexture, Palette = foundPalette });
             }
             candidates[i] = candidate;
         }
-        CrossAreaResult decision = CrossAreaBinding(texture, palette, candidates);
+        CrossAreaResult decision = null;
+        List<TextureVersionOption> options = null;
+        bool allComplete = candidates.All(c => c != null && c.Complete && !String.IsNullOrEmpty(c.TextureIdentity) && !String.IsNullOrEmpty(c.ImageIdentity));
+        if (ordered.Count == 1)
+        {
+            decision = CrossAreaBinding(texture, palette, candidates);
+        }
+        else
+        {
+            bool allSame = allComplete;
+            foreach (CrossAreaCandidate candidate in candidates)
+                if (!String.Equals(candidate.TextureIdentity, candidates[0].TextureIdentity, StringComparison.Ordinal) ||
+                    !String.Equals(candidate.ImageIdentity, candidates[0].ImageIdentity, StringComparison.Ordinal)) { allSame = false; break; }
+            if (allSame)
+            {
+                decision = CrossAreaBinding(texture, palette, candidates);
+            }
+            else if (allComplete)
+            {
+                // Differing real carriers: group complete carriers by exact texture and decoded image
+                // identity. ordered is sorted by ordinal source, so each group's first carrier is its
+                // minimum source and the groups are already in deterministic ordinal order.
+                List<string> groupKeys = new List<string>();
+                Dictionary<string, List<CrossAreaProvedCarrier>> groups = new Dictionary<string, List<CrossAreaProvedCarrier>>(StringComparer.Ordinal);
+                foreach (CrossAreaProvedCarrier item in proved)
+                {
+                    // proved follows `ordered` because only proved carriers are appended in order.
+                    string gk = item.Candidate.TextureIdentity + "\0" + item.Candidate.ImageIdentity;
+                    List<CrossAreaProvedCarrier> list;
+                    if (!groups.TryGetValue(gk, out list)) { list = new List<CrossAreaProvedCarrier>(); groups[gk] = list; groupKeys.Add(gk); }
+                    list.Add(item);
+                }
+                if (groupKeys.Count > 1)
+                {
+                    options = new List<TextureVersionOption>();
+                    for (int gi = 0; gi < groupKeys.Count; gi++)
+                    {
+                        List<CrossAreaProvedCarrier> list = groups[groupKeys[gi]];
+                        TextureVersionOption option = new TextureVersionOption
+                        {
+                            Texture = texture, Palette = palette, Source = list[0].Carrier.Source,
+                            TextureIdentity = list[0].Candidate.TextureIdentity, ImageIdentity = list[0].Candidate.ImageIdentity,
+                            VersionIndex = gi + 1, VersionCount = groupKeys.Count, BankCount = list.Count
+                        };
+                        foreach (CrossAreaProvedCarrier item in list) option.Banks.Add(item.Carrier.Source);
+                        string previewPath;
+                        SaveVersionPreview(list[0].Texture, list[0].Palette, previewFolder, texture, gi + 1, out previewPath);
+                        option.PreviewPath = previewPath;
+                        options.Add(option);
+                    }
+                    string requested = null;
+                    if (choices != null) choices.TryGetValue(texture, out requested);
+                    TextureVersionOption chosenOption = options[0];
+                    if (!String.IsNullOrEmpty(requested))
+                    {
+                        foreach (TextureVersionOption option in options)
+                            if (String.Equals(option.Source, requested, StringComparison.OrdinalIgnoreCase) || option.Banks.Exists(b => String.Equals(b, requested, StringComparison.OrdinalIgnoreCase))) { chosenOption = option; break; }
+                    }
+                    decision = new CrossAreaResult
+                    {
+                        Source = chosenOption.Source,
+                        Label = CrossAreaChoiceLabelPrefix + " (version " + chosenOption.VersionIndex.ToString() + " of " + chosenOption.VersionCount.ToString() + "): " + chosenOption.Source
+                    };
+                    if (versionOptions != null && !versionOptions.Exists(o => String.Equals(o.Texture, texture, StringComparison.Ordinal) && String.Equals(o.Palette, palette, StringComparison.Ordinal)))
+                        versionOptions.AddRange(options);
+                    if (versionSelection != null) versionSelection[texture] = chosenOption.Source;
+                }
+                else decision = CrossAreaBinding(texture, palette, candidates);
+            }
+            else decision = CrossAreaBinding(texture, palette, candidates);
+        }
         if (!decision.Bound)
         {
             refusal = decision.Reason;
@@ -391,7 +599,28 @@ public static class DqixAreaScenes
         Donor donor = new Donor { Source = decision.Label, Data = exposed };
         bound[key] = donor;
         if (!donors.Contains(donor)) donors.Add(donor);
-        if (evidence != null) evidence.AppendLine("Cross-area identical-copy fallback: " + texture + "/" + palette + " -> " + decision.Label);
+        if (evidence != null)
+        {
+            if (decision.Label.StartsWith(CrossAreaUniqueLabelPrefix, StringComparison.Ordinal))
+            {
+                CrossAreaProvedCarrier info = proved.Find(p => String.Equals(p.Carrier.Source, decision.Source, StringComparison.Ordinal));
+                string shape = info == null ? "complete" : info.Texture.Width.ToString() + "x" + info.Texture.Height.ToString() + " format " + info.Texture.Format.ToString() + " decoded";
+                evidence.AppendLine("Cross-area unique-copy fallback: " + texture + "/" + palette + " -> " + decision.Label +
+                    "; unique exact name across " + index.Archives.ToString() + " .ambl archives (" + index.Banks.ToString() + " banks); material/layout reference matched; " + shape);
+            }
+            else if (decision.Label.StartsWith(CrossAreaChoiceLabelPrefix, StringComparison.Ordinal) && options != null)
+            {
+                StringBuilder all = new StringBuilder();
+                foreach (TextureVersionOption option in options)
+                {
+                    if (all.Length > 0) all.Append("; ");
+                    all.Append("version ").Append(option.VersionIndex.ToString()).Append("/").Append(option.VersionCount.ToString()).Append(" ")
+                        .Append(option.Source).Append(" (" + option.BankCount.ToString() + " bank(s): ").Append(String.Join(",", option.Banks.ToArray())).Append(")");
+                }
+                evidence.AppendLine("Cross-area differing-copy selection: " + texture + "/" + palette + " -> " + decision.Label + "; real versions: " + all.ToString());
+            }
+            else evidence.AppendLine("Cross-area identical-copy fallback: " + texture + "/" + palette + " -> " + decision.Label);
+        }
         return donor;
     }
     static string Name(byte[] b, int p)
@@ -713,6 +942,10 @@ public static class DqixAreaScenes
         public readonly List<PlacementInfo> Placements = new List<PlacementInfo>();
         public readonly List<CollisionInfo> Collisions = new List<CollisionInfo>();
         public readonly List<MissingComponent> Missing = new List<MissingComponent>();
+        // Real differing-copy versions exposed by the map panel selector, and the representative
+        // source chosen for each texture in this scene (default first version if no pick was given).
+        public readonly List<TextureVersionOption> TextureVersionOptions = new List<TextureVersionOption>();
+        public readonly Dictionary<string, string> TextureVersionSelection = new Dictionary<string, string>(StringComparer.Ordinal);
         public int PatternTracks { get { return States.Count(s => s.Track != null && s.Frames.Count > 0); } }
         public int UVTracks { get { return States.Count(s => s.UVTrack != null); } }
         public int ColorTracks { get { return States.Count(s => s.ColorTrack != null); } }
@@ -877,7 +1110,12 @@ public static class DqixAreaScenes
     }
     public static Scene Load(DqixModelOptions options, string area, CancellationToken token, Action<string> progress)
     {
+        return Load(options, area, token, progress, null);
+    }
+    public static Scene Load(DqixModelOptions options, string area, CancellationToken token, Action<string> progress, IDictionary<string, string> textureChoices)
+    {
         if (options == null) throw new ArgumentNullException("options");
+        Dictionary<string, string> choices = textureChoices == null ? null : new Dictionary<string, string>(textureChoices, StringComparer.OrdinalIgnoreCase);
         foreach (string helper in new[] { "DqixAreaScenes.cs", "DqixModelResources.cs", "DqixModelGeometry.cs", "DqixModelRaster.cs" })
             Need(options.HelperHashes.ContainsKey(helper), "Area helpers must be startup-bound: " + helper);
         Need(area == Stem(area) && area.All(c => Char.IsLetterOrDigit(c) || c == '_'), "Invalid area name.");
@@ -889,6 +1127,7 @@ public static class DqixAreaScenes
         string amblPath = ResolveAmblPath(map, area, token);
         Need(amblPath != null, "No BMBL companion for area.");
         var ambl = ReadArchive(amblPath, token);
+        string layoutCode = ReadLayoutCode(ambl);
         var amdj = ReadArchive(DqixModelResources.LocalPath(map, area + ".amdj"), token);
         string cache = DqixModelResources.LocalPath(options.Workspace, options.CacheDirectory);
         string root = DqixModelResources.LocalPath(cache, "area-" + Guid.NewGuid().ToString("N")); System.IO.Directory.CreateDirectory(root);
@@ -1066,7 +1305,7 @@ public static class DqixAreaScenes
                                 string restTexture = DqixTextureEvidence.DisplayName(pair.TextureNameBytes);
                                 string restPalette = pair.PaletteNameBytes == null ? "" : DqixTextureEvidence.DisplayName(pair.PaletteNameBytes);
                                 string restRefusal;
-                                TryCrossAreaDonor(map, restTexture, restPalette, ownTextures, donors, crossAreaArchives, crossAreaResources, crossAreaRefusals, crossAreaBound, evidence, token, out restRefusal);
+                                TryCrossAreaDonor(map, restTexture, restPalette, part.MaterialName, layoutCode, choices, scene.TextureVersionOptions, scene.TextureVersionSelection, root, ownTextures, donors, crossAreaArchives, crossAreaResources, crossAreaRefusals, crossAreaBound, evidence, token, out restRefusal);
                                 if (!String.IsNullOrEmpty(restRefusal)) crossAreaRefusal = restRefusal;
                                 state.Rest = BuildFrame(part, uv, address, donors, restTexture, restPalette, folder, "rest-" + part.MaterialIndex, ref pixelBudget, token);
                             }
@@ -1075,7 +1314,7 @@ public static class DqixAreaScenes
                                 {
                                     string id = key.Texture + "\0" + key.Palette; if (state.Frames.ContainsKey(id)) continue;
                                     string keyRefusal;
-                                    TryCrossAreaDonor(map, key.Texture, key.Palette, ownTextures, donors, crossAreaArchives, crossAreaResources, crossAreaRefusals, crossAreaBound, evidence, token, out keyRefusal);
+                                    TryCrossAreaDonor(map, key.Texture, key.Palette, part.MaterialName, layoutCode, choices, scene.TextureVersionOptions, scene.TextureVersionSelection, root, ownTextures, donors, crossAreaArchives, crossAreaResources, crossAreaRefusals, crossAreaBound, evidence, token, out keyRefusal);
                                     if (!String.IsNullOrEmpty(keyRefusal)) crossAreaRefusal = keyRefusal;
                                     state.Frames.Add(id, BuildFrame(part, uv, address, donors, key.Texture, key.Palette, folder, "pattern-" + part.MaterialIndex + "-" + state.Frames.Count, ref pixelBudget, token));
                                 }
@@ -2753,6 +2992,13 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     readonly Forms.Button sceneButton = new Forms.Button();
     readonly Forms.ComboBox time = new Forms.ComboBox();
     readonly Forms.TreeView objects = new Forms.TreeView();
+    readonly Forms.FlowLayoutPanel versionPanel = new Forms.FlowLayoutPanel { FlowDirection = Forms.FlowDirection.TopDown, WrapContents = false, AutoSize = false, Dock = Forms.DockStyle.Bottom, Visible = false, Padding = new Forms.Padding(4, 2, 4, 4), Name = "MapTextureVersionPanel", AccessibleName = "Texture version selector" };
+    readonly Forms.Label versionTitle = new Forms.Label { AutoSize = true, Name = "MapTextureVersionTitle", Text = "Texture version", MaximumSize = new System.Drawing.Size(280, 0) };
+    readonly Forms.FlowLayoutPanel versionList = new Forms.FlowLayoutPanel { FlowDirection = Forms.FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink, Name = "MapTextureVersionOptions", AccessibleName = "Texture versions" };
+    readonly List<Forms.PictureBox> versionPreviewBoxes = new List<Forms.PictureBox>();
+    readonly List<Forms.RadioButton> versionRadios = new List<Forms.RadioButton>();
+    readonly Dictionary<string, Dictionary<string, string>> textureChoicesByArea = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+    bool changingVersion;
     readonly Forms.Button fitButton = new Forms.Button();
     readonly Forms.Button focusButton = new Forms.Button();
     readonly Forms.SplitContainer body = new Forms.SplitContainer();
@@ -2783,6 +3029,23 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     public DqixAreaScenes.PlacementInfo SelectedPlacement { get; private set; }
     public DqixAreaScenes.MissingComponent SelectedMissing { get; private set; }
     public Forms.TreeView ObjectTree { get { return objects; } }
+    /// <summary>True when the current scene has real differing carriers and shows the contextual selector.</summary>
+    public bool HasTextureVersionSelector { get { return scene != null && scene.TextureVersionOptions.Count > 0; } }
+    public bool TextureVersionSelectorVisible { get { return versionPanel.Visible; } }
+    public int TextureVersionCount { get { return scene == null ? 0 : scene.TextureVersionOptions.Count; } }
+    public DqixAreaScenes.TextureVersionOption[] TextureVersionChoices
+    {
+        get { return scene == null ? new DqixAreaScenes.TextureVersionOption[0] : scene.TextureVersionOptions.ToArray(); }
+    }
+    public string SelectedTextureVersion(string texture)
+    {
+        if (scene == null || String.IsNullOrEmpty(texture)) return null;
+        string chosen;
+        Dictionary<string, string> map;
+        if (textureChoicesByArea.TryGetValue(area, out map) && map.TryGetValue(texture, out chosen)) return chosen;
+        if (scene.TextureVersionSelection.TryGetValue(texture, out chosen)) return chosen;
+        return null;
+    }
     public double ViewYaw { get { return camera.Yaw; } }
     public double ViewPitch { get { return camera.Pitch; } }
     public double ViewDistance { get { return camera.Distance; } }
@@ -2864,13 +3127,16 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         objects.Name = "MapObjects"; objects.Dock = Forms.DockStyle.Fill; objects.HideSelection = false;
         objects.AccessibleName = "Scene objects";
         objects.AccessibleDescription = "Scene hierarchy: BMBL groups, placed objects with their parent chain, and missing or incomplete parts.";
+        // Contextual differing-copy selector: hidden for every map without differing carriers.
+        versionPanel.Controls.Add(versionTitle);
+        versionPanel.Controls.Add(versionList);
         body.Dock = Forms.DockStyle.Fill; body.Orientation = Forms.Orientation.Vertical;
         body.FixedPanel = Forms.FixedPanel.Panel1;
         // Give the split explicit bounds before a minimum size is set: a fresh SplitContainer starts at
         // SplitterDistance 50, and a larger Panel1MinSize would throw until the control is laid out.
         body.Size = new System.Drawing.Size(800, 400); body.SplitterDistance = 200;
         body.Panel1MinSize = 140; body.Panel2MinSize = 200;
-        body.Panel1.Controls.Add(objects); body.Panel2.Controls.Add(viewHost);
+        body.Panel1.Controls.Add(objects); body.Panel1.Controls.Add(versionPanel); body.Panel2.Controls.Add(viewHost);
         HandleCreated += delegate
         {
             try { body.SplitterDistance = Math.Max(body.Panel1MinSize, Math.Min(260, Math.Max(170, body.Width / 4))); } catch (ArgumentException) { } catch (InvalidOperationException) { }
@@ -2998,6 +3264,110 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         return true;
     }
 
+    // Chooses one real differing-copy version for a texture. The first listed version remains the
+    // default until a pick; a pick forces a fresh load so the render and export use the chosen one.
+    public bool SelectTextureVersion(string texture, string source)
+    {
+        if (scene == null || String.IsNullOrEmpty(area) || String.IsNullOrEmpty(texture) || String.IsNullOrEmpty(source)) return false;
+        DqixAreaScenes.TextureVersionOption match = null;
+        foreach (DqixAreaScenes.TextureVersionOption option in scene.TextureVersionOptions)
+            if (String.Equals(option.Texture, texture, StringComparison.Ordinal) &&
+                (String.Equals(option.Source, source, StringComparison.OrdinalIgnoreCase) || option.Banks.Exists(b => String.Equals(b, source, StringComparison.OrdinalIgnoreCase)))) { match = option; break; }
+        if (match == null) return false;
+        Dictionary<string, string> map;
+        if (!textureChoicesByArea.TryGetValue(area, out map)) { map = new Dictionary<string, string>(StringComparer.Ordinal); textureChoicesByArea[area] = map; }
+        bool hadChoice = map.ContainsKey(texture);
+        string current = null;
+        if (!map.TryGetValue(texture, out current) && !scene.TextureVersionSelection.TryGetValue(texture, out current)) current = null;
+        map[texture] = match.Source;
+        DqixAreaScenes.SetExportTextureChoice(area, texture, match.Source);
+        if (hadChoice && String.Equals(current, match.Source, StringComparison.OrdinalIgnoreCase)) return true;
+        // Force a fresh load for this area while keeping the old resident scene available to retire.
+        if (resident.ContainsKey(area)) residentKeys[area] = "";
+        Start(area);
+        return true;
+    }
+
+    void SyncExportChoices(DqixAreaScenes.Scene ready)
+    {
+        if (ready == null) return;
+        DqixAreaScenes.ClearExportTextureChoices(ready.Area);
+        foreach (KeyValuePair<string, string> pair in ready.TextureVersionSelection) DqixAreaScenes.SetExportTextureChoice(ready.Area, pair.Key, pair.Value);
+    }
+
+    static Bitmap LoadVersionPreview(string path)
+    {
+        if (String.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+        try
+        {
+            using (FileStream stream = File.OpenRead(path))
+            using (Image image = Image.FromStream(stream))
+                return new Bitmap(image);
+        }
+        catch (IOException) { return null; }
+        catch (ArgumentException) { return null; }
+    }
+
+    void ClearTextureVersionSelector()
+    {
+        changingVersion = true;
+        try
+        {
+            versionList.SuspendLayout();
+            foreach (Forms.PictureBox preview in versionPreviewBoxes)
+            {
+                Image image = preview.Image; preview.Image = null; if (image != null) image.Dispose();
+                preview.Dispose();
+            }
+            foreach (Forms.RadioButton radio in versionRadios) radio.Dispose();
+            versionPreviewBoxes.Clear(); versionRadios.Clear(); versionList.Controls.Clear();
+            versionPanel.Visible = false; versionPanel.Height = 0;
+        }
+        finally { changingVersion = false; versionList.ResumeLayout(); }
+    }
+
+    void BuildTextureVersionSelector(DqixAreaScenes.Scene ready)
+    {
+        ClearTextureVersionSelector();
+        if (ready == null || ready.TextureVersionOptions.Count == 0) return;
+        changingVersion = true;
+        try
+        {
+            versionPanel.SuspendLayout(); versionList.SuspendLayout();
+            versionTitle.Text = "Texture version (used in render and export):";
+            int index = 0;
+            foreach (DqixAreaScenes.TextureVersionOption option in ready.TextureVersionOptions)
+            {
+                index++;
+                string chosen;
+                Dictionary<string, string> chosenMap;
+                if (!textureChoicesByArea.TryGetValue(ready.Area, out chosenMap)) chosenMap = null;
+                if (chosenMap == null || !chosenMap.TryGetValue(option.Texture, out chosen)) { if (!ready.TextureVersionSelection.TryGetValue(option.Texture, out chosen)) chosen = option.Source; }
+                bool selected = String.Equals(option.Source, chosen, StringComparison.OrdinalIgnoreCase) || option.Banks.Exists(b => String.Equals(b, chosen, StringComparison.OrdinalIgnoreCase));
+                Forms.FlowLayoutPanel row = new Forms.FlowLayoutPanel { FlowDirection = Forms.FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink, Margin = new Forms.Padding(0, 2, 0, 4) };
+                Forms.PictureBox preview = new Forms.PictureBox { Width = 40, Height = 40, SizeMode = Forms.PictureBoxSizeMode.Zoom, BorderStyle = Forms.BorderStyle.FixedSingle, Margin = new Forms.Padding(0, 0, 0, 2), Name = "MapTextureVersionPreview_" + index.ToString(), AccessibleName = "Preview of " + option.Source };
+                preview.Image = LoadVersionPreview(option.PreviewPath);
+                versionPreviewBoxes.Add(preview);
+                string label = option.Texture + " " + option.VersionIndex.ToString() + "/" + option.VersionCount.ToString() + ":\r\n" + option.Source;
+                if (option.BankCount > 1) label += "\r\n(" + option.BankCount.ToString() + " identical banks)";
+                Forms.RadioButton radio = new Forms.RadioButton { AutoCheck = false, AutoSize = true, MaximumSize = new System.Drawing.Size(240, 0), Name = "MapTextureVersion_" + index.ToString(), AccessibleName = label, AccessibleDescription = "Use this real carrier version for render and export", Tag = option, Text = label, Checked = selected, Margin = new Forms.Padding(0, 2, 0, 0) };
+                radio.Click += delegate(object sender, EventArgs e)
+                {
+                    if (changingVersion) return;
+                    Forms.RadioButton button = sender as Forms.RadioButton;
+                    DqixAreaScenes.TextureVersionOption tag = button == null ? null : button.Tag as DqixAreaScenes.TextureVersionOption;
+                    if (tag != null) SelectTextureVersion(tag.Texture, tag.Source);
+                };
+                row.Controls.Add(preview); row.Controls.Add(radio); versionList.Controls.Add(row); versionRadios.Add(radio);
+            }
+            versionList.PerformLayout();
+            versionPanel.Height = versionTitle.PreferredHeight + 6 + versionList.PreferredSize.Height + 8;
+            try { if (body.Width > 600 && body.SplitterDistance < 300) body.SplitterDistance = Math.Min(300, body.Width - body.Panel2MinSize); } catch (ArgumentException) { } catch (InvalidOperationException) { }
+            versionPanel.Visible = true;
+        }
+        finally { changingVersion = false; versionList.ResumeLayout(); versionPanel.ResumeLayout(); }
+    }
+
     // Clears the drawn map and states why no map is selected. Used when a 2D map has no drawable
     // linked 3D area; no exception is raised and the previous map is not left looking current.
     public void ClearSelection(string message)
@@ -3009,6 +3379,8 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         canvas.Image = null;
         if (image != null) { image.Dispose(); image = null; }
         picker.SelectedIndex = -1;
+        ClearTextureVersionSelector();
+        if (!String.IsNullOrEmpty(area)) { DqixAreaScenes.ClearExportTextureChoices(area); textureChoicesByArea.Remove(area); }
         area = null; lastError = null; scene = null; statusBase = null; renderSummary = null;
         SelectedPlacement = null; SelectedMissing = null;
         changingTreeSelection = true; try { objects.Nodes.Clear(); } finally { changingTreeSelection = false; }
@@ -3025,6 +3397,8 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         ClearCollisionSelection();
         if (cancel != null) { try { cancel.Cancel(); } catch (ObjectDisposedException) { } cancel = null; }
         CancelRender();
+        if (!String.IsNullOrEmpty(area) && !String.Equals(area, mapId, StringComparison.OrdinalIgnoreCase)) DqixAreaScenes.ClearExportTextureChoices(area);
+        ClearTextureVersionSelector();
         area = mapId; int mine = ++generation;
         lastError = null; statusBase = null; renderSummary = null; LastLoadSource = "loaded";
         canvas.Image = null; if (image != null) { image.Dispose(); image = null; }
@@ -3055,7 +3429,8 @@ public sealed class DqixMapViewPanel : Forms.UserControl
             try
             {
                 System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
-                DqixAreaScenes.Scene loaded = DqixAreaScenes.Load(options, mapId, token, null);
+                IDictionary<string, string> choices = ChoicesFor(mapId);
+                DqixAreaScenes.Scene loaded = DqixAreaScenes.Load(options, mapId, token, null, choices);
                 watch.Stop();
                 long milliseconds = watch.ElapsedMilliseconds;
                 Post(delegate
@@ -3092,12 +3467,21 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         catch (InvalidOperationException) { discard(); }
     }
 
+    IDictionary<string, string> ChoicesFor(string mapId)
+    {
+        Dictionary<string, string> map;
+        if (String.IsNullOrEmpty(mapId) || !textureChoicesByArea.TryGetValue(mapId, out map) || map.Count == 0) return null;
+        return new Dictionary<string, string>(map, StringComparer.Ordinal);
+    }
+
     string Fingerprint(string mapId)
     {
         string map = DqixAreaScenes.MapFolder(options.Workspace);
         string recipe = "area-thumb-hd-2\n" + mapId + "\n" + String.Join("\n", options.HelperHashes.OrderBy(h => h.Key).Select(h => h.Key + h.Value)) + "\n" +
             DqixModelResources.Hash(DqixAreaScenes.ResolveAmblPath(map, mapId, CancellationToken.None), CancellationToken.None) + "\n" +
             DqixModelResources.Hash(DqixModelResources.LocalPath(map, mapId + ".amdj"), CancellationToken.None);
+        IDictionary<string, string> choices = ChoicesFor(mapId);
+        if (choices != null) recipe += "\nchoices:" + String.Join(";", choices.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => c.Key + "=" + c.Value).ToArray());
         return DqixAssetContainers.Hash(Encoding.UTF8.GetBytes(recipe));
     }
 
@@ -3140,6 +3524,8 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         }
         finally { changingTime = false; }
         BuildTree(ready);
+        BuildTextureVersionSelector(ready);
+        SyncExportChoices(ready);
         fitButton.Enabled = true; focusButton.Enabled = false;
         SelectedPlacement = null; SelectedMissing = null;
         Rect3D bounds = ready.Bounds;
@@ -3172,6 +3558,21 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         string text = statusBase;
         if (renderSummary != null) text += " " + renderSummary;
         if (scene != null) text += " Day phase " + SelectedTimeOfDay + ".";
+        if (scene != null && scene.TextureVersionOptions.Count > 0)
+        {
+            List<string> reported = new List<string>();
+            foreach (DqixAreaScenes.TextureVersionOption option in scene.TextureVersionOptions)
+            {
+                if (reported.Contains(option.Texture)) continue;
+                reported.Add(option.Texture);
+                string chosen = SelectedTextureVersion(option.Texture);
+                DqixAreaScenes.TextureVersionOption selected = null;
+                foreach (DqixAreaScenes.TextureVersionOption candidate in scene.TextureVersionOptions)
+                    if (String.Equals(candidate.Texture, option.Texture, StringComparison.Ordinal) &&
+                        (String.Equals(candidate.Source, chosen, StringComparison.OrdinalIgnoreCase) || candidate.Banks.Exists(b => String.Equals(b, chosen, StringComparison.OrdinalIgnoreCase)))) { selected = candidate; break; }
+                if (selected != null) text += " Texture version " + selected.Texture + ": " + selected.Source + " (" + selected.VersionIndex.ToString() + " of " + selected.VersionCount.ToString() + ").";
+            }
+        }
         if (SelectedPlacement != null) text += " Selected: " + PlacementDetail(SelectedPlacement);
         else if (SelectedMissing != null) text += " Selected: " + MissingDetail(SelectedMissing);
         status.Text = text;
@@ -3600,6 +4001,9 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         {
             if (cancel != null) { try { cancel.Cancel(); } catch (ObjectDisposedException) { } cancel = null; }
             CancelRender();
+            ClearTextureVersionSelector();
+            if (!String.IsNullOrEmpty(area)) DqixAreaScenes.ClearExportTextureChoices(area);
+            textureChoicesByArea.Clear();
             settle.Stop(); settle.Dispose();
             if (image != null) { image.Dispose(); image = null; }
             foreach (var s in resident.Values) { try { s.Dispose(); } catch (IOException) { } catch (UnauthorizedAccessException) { } }

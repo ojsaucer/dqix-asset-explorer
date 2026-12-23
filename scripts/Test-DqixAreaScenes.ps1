@@ -37,7 +37,16 @@ $caB=[DqixAreaScenes+CrossAreaCandidate]::new();$caB.Source='A/A.nsbtx';$caB.Tex
 $caNone=[DqixAreaScenes]::CrossAreaBinding('tex','pal',[DqixAreaScenes+CrossAreaCandidate[]]@())
 Assert 'Cross-area rule refuses a name in no bank' (-not $caNone.Bound -and $caNone.Reason -like 'no area archive bank carries tex*')
 $caOne=[DqixAreaScenes]::CrossAreaBinding('tex','pal',[DqixAreaScenes+CrossAreaCandidate[]]@($caA))
-Assert 'Cross-area rule refuses a single-bank copy' (-not $caOne.Bound -and $caOne.Reason -like '*only one area bank carries tex (Z/Z.nsbtx)*')
+Assert 'Cross-area rule refuses a single-bank copy without complete texture/palette proof' (-not $caOne.Bound -and $caOne.Reason -like '*only one area bank carries tex (Z/Z.nsbtx)*not a complete valid decoded texture*')
+$caUnique=[DqixAreaScenes+CrossAreaCandidate]::new();$caUnique.Source='Z/Z.nsbtx';$caUnique.TextureIdentity='T1';$caUnique.ImageIdentity='I1';$caUnique.Complete=$true;$caUnique.Reference=$true
+$unique=[DqixAreaScenes]::CrossAreaBinding('tex','pal',[DqixAreaScenes+CrossAreaCandidate[]]@($caUnique))
+Assert 'Cross-area rule binds a unique exact-name carrier with a matching reference and complete decoded texture' ($unique.Bound -and $unique.Label -ceq 'cross-area unique-copy fallback: Z/Z.nsbtx' -and $unique.Source -ceq 'Z/Z.nsbtx')
+$caUniqueNoReference=[DqixAreaScenes+CrossAreaCandidate]::new();$caUniqueNoReference.Source='Z/Z.nsbtx';$caUniqueNoReference.TextureIdentity='T1';$caUniqueNoReference.ImageIdentity='I1';$caUniqueNoReference.Complete=$true;$caUniqueNoReference.Reference=$false
+$uniqueNoReference=[DqixAreaScenes]::CrossAreaBinding('tex','pal',[DqixAreaScenes+CrossAreaCandidate[]]@($caUniqueNoReference))
+Assert 'Cross-area rule refuses a unique carrier whose material or layout reference does not match' (-not $uniqueNoReference.Bound -and $uniqueNoReference.Reason -like '*its material or layout reference does not match the carrier*')
+$caUniqueIncomplete=[DqixAreaScenes+CrossAreaCandidate]::new();$caUniqueIncomplete.Source='Z/Z.nsbtx';$caUniqueIncomplete.TextureIdentity='T1';$caUniqueIncomplete.ImageIdentity='I1';$caUniqueIncomplete.Complete=$false;$caUniqueIncomplete.Reference=$true
+$uniqueIncomplete=[DqixAreaScenes]::CrossAreaBinding('tex','pal',[DqixAreaScenes+CrossAreaCandidate[]]@($caUniqueIncomplete))
+Assert 'Cross-area rule refuses a unique carrier without a complete valid decoded texture' (-not $uniqueIncomplete.Bound -and $uniqueIncomplete.Reason -like '*not a complete valid decoded texture*')
 $caTwo=[DqixAreaScenes]::CrossAreaBinding('tex','pal',[DqixAreaScenes+CrossAreaCandidate[]]@($caA,$caB))
 Assert 'Cross-area rule binds identical copies in two banks and sorts the source' ($caTwo.Bound -and $caTwo.Label -ceq 'cross-area identical-copy fallback (2 identical banks): A/A.nsbtx' -and $caTwo.Source -ceq 'A/A.nsbtx')
 $caDiffT=[DqixAreaScenes+CrossAreaCandidate]::new();$caDiffT.Source='C/C.nsbtx';$caDiffT.TextureIdentity='T2';$caDiffT.ImageIdentity='I1'
@@ -52,6 +61,11 @@ Assert 'Cross-area rule refuses a carrier without a proved texture and palette' 
 $caThree=[DqixAreaScenes+CrossAreaCandidate]::new();$caThree.Source='M/M.nsbtx';$caThree.TextureIdentity='T1';$caThree.ImageIdentity='I1'
 $caCount=[DqixAreaScenes]::CrossAreaBinding('tex','pal',[DqixAreaScenes+CrossAreaCandidate[]]@($caA,$caB,$caThree))
 Assert 'Cross-area rule reports the identical-bank count' ($caCount.Bound -and $caCount.Label -ceq 'cross-area identical-copy fallback (3 identical banks): A/A.nsbtx')
+[DqixAreaScenes]::SetExportTextureChoice('SYN','tex','B/B.nsbtx')
+$synChoices=[DqixAreaScenes]::ExportTextureChoices('SYN')
+Assert 'Map texture export choice is exposed for the current map' ($synChoices -ne $null -and $synChoices['tex'] -ceq 'B/B.nsbtx')
+[DqixAreaScenes]::ClearExportTextureChoices('SYN')
+Assert 'Clearing the map texture export choice removes it' ([DqixAreaScenes]::ExportTextureChoices('SYN') -eq $null)
 $panel=[DqixMapViewPanel]::new($null,$null)
 try{
     $tree=$panel.Controls.Find('MapObjects',$true);$phaseControl=$panel.Controls.Find('MapTimeOfDay',$true);$fit=$panel.Controls.Find('FitMapView',$true);$focus=$panel.Controls.Find('FocusMapObject',$true)
@@ -216,10 +230,76 @@ if(!$SkipRealAreas){
         Assert 'Z05M01 binds z01ds02 by the proved cross-area identical-copy rule' ($crossState -ne $null -and $crossState.Rest -ne $null -and $crossState.Rest.TextureName -ceq 'z01ds02' -and $crossState.Rest.TextureSource -ceq 'cross-area identical-copy fallback (2 identical banks): Z01M01/Z01M01T1.nsbtx' -and $crossState.Rest.PaletteSource -ceq 'cross-area identical-copy fallback (2 identical banks): Z01M01/Z01M01T1.nsbtx' -and (Test-Path -LiteralPath $crossState.Rest.Path -PathType Leaf))
         Assert 'Z05M01 records the cross-area proof and removes the missing texture entry' ($crossCovered.Evidence.Contains('Cross-area identical-copy fallback: z01ds02/z01ds02_pl -> cross-area identical-copy fallback (2 identical banks): Z01M01/Z01M01T1.nsbtx') -and @($crossCovered.Missing|Where-Object {$_.Kind -eq 'missing-texture' -and $_.Texture -ceq 'z01ds02'}).Count -eq 0)
     } finally { if($crossCovered){$crossCovered.Dispose()} }
+    $uniqueCases=@(
+        @('B06M10','c04m00grd03','C04/C04M00T1.nsbtx',1),
+        @('B06M11','c04m00grd03','C04/C04M00T1.nsbtx',1),
+        @('B07M07','x04m23wal06','X04M23/X04M23T1.nsbtx',1),
+        @('D04M02','d04m03pol01','D04M03/D04M03T1.nsbtx',2),
+        @('E01M02','f02pol01','F02/F02M00T1.nsbtx',1),
+        @('E01M02','f02pth02','F02/F02M00T1.nsbtx',1),
+        @('E01M06','m09sdw06','M09/M09M00T2.nsbtx',1),
+        @('E01M06','m09sdw07','M09/M09M00T2.nsbtx',1),
+        @('F01M02','f01ham01','F01/F01M00T1.nsbtx',1),
+        @('F01M02','f01wtr01','F01/F01M00T1.nsbtx',2),
+        @('M10M03','m10m01gds02','M10M01/M10M01T1.nsbtx',1),
+        @('X04M25','x04m23wal06','X04M23/X04M23T1.nsbtx',1),
+        @('X05M09','x05m05win02','X05M13/X05M13T1.nsbtx',1))
+    foreach($case in $uniqueCases){
+        $area=$case[0];$texture=$case[1];$source=$case[2];$expectedRows=[int]$case[3]
+        $uniqueScene=$null
+        try{
+            $uniqueScene=[DqixAreaScenes]::Load($options,$area,$token,$null)
+            $label='cross-area unique-copy fallback: '+$source
+            $states=@($uniqueScene.States|Where-Object{$_.MissingTexture -ceq $texture})
+            $bound=@($states|Where-Object{$_.Rest -ne $null -and $_.Rest.TextureName -ceq $texture -and $_.Rest.TextureSource -ceq $label -and $_.Rest.PaletteSource -ceq $label -and (Test-Path -LiteralPath $_.Rest.Path -PathType Leaf)})
+            $missing=@($uniqueScene.Missing|Where-Object{$_.Kind -eq 'missing-texture' -and $_.Texture -ceq $texture})
+            Assert ($area+' binds '+$texture+' by the unique exact-name carrier proof') ($states.Count -eq $expectedRows -and $bound.Count -eq $expectedRows -and $missing.Count -eq 0 -and $uniqueScene.Evidence.Contains('Cross-area unique-copy fallback: '+$texture+'/'))
+            Assert ($area+' records the unique exact-name carrier proof for '+$texture) ($uniqueScene.Evidence.Contains('unique exact name across 681 .ambl archives (737 banks); material/layout reference matched;'))
+        } finally { if($uniqueScene){$uniqueScene.Dispose()} }
+    }
+    $f56Default=$null
+    try{
+        $f56Default=[DqixAreaScenes]::Load($options,'F56',$token,$null)
+        $f56Options=@($f56Default.TextureVersionOptions|Where-Object{$_.Texture -ceq 'tex'})
+        $f56States=@($f56Default.States|Where-Object{$_.MissingTexture -ceq 'tex'})
+        $f56Label='cross-area differing-copy selection (version 1 of 2): F40/F40M00T1.nsbtx'
+        Assert 'F56 exposes two real tex carriers and defaults to version 1' ($f56Options.Count -eq 2 -and $f56Options[0].VersionIndex -eq 1 -and $f56Options[0].VersionCount -eq 2 -and $f56Options[0].Source -ceq 'F40/F40M00T1.nsbtx' -and $f56Options[0].BankCount -eq 1 -and $f56Options[0].Banks.Count -eq 1 -and $f56Options[0].TextureIdentity -cne $f56Options[1].TextureIdentity -and $f56Options[1].VersionIndex -eq 2 -and $f56Options[1].Source -ceq 'H08/H08M01T1.nsbtx' -and $f56Options[1].BankCount -eq 1 -and $f56Options[1].ImageIdentity -cne $f56Options[0].ImageIdentity)
+        Assert 'F56 writes a preview for both real versions' ((Test-Path -LiteralPath $f56Options[0].PreviewPath -PathType Leaf) -and (Test-Path -LiteralPath $f56Options[1].PreviewPath -PathType Leaf) -and $f56Options[0].PreviewPath -cne $f56Options[1].PreviewPath)
+        Assert 'F56 defaults to version 1 with default selection recorded' ($f56States.Count -eq 1 -and $f56States[0].Rest -ne $null -and $f56States[0].Rest.TextureName -ceq 'tex' -and $f56States[0].Rest.PaletteName -ceq 'tex_pl' -and $f56States[0].Rest.TextureSource -ceq $f56Label -and $f56States[0].Rest.PaletteSource -ceq $f56Label -and $f56Default.TextureVersionSelection['tex'] -ceq 'F40/F40M00T1.nsbtx' -and (@($f56Default.Missing|Where-Object{$_.Kind -eq 'missing-texture' -and $_.Texture -ceq 'tex'}).Count -eq 0))
+        Assert 'F56 evidence lists both real versions' ($f56Default.Evidence.Contains('Cross-area differing-copy selection: tex/tex_pl -> '+$f56Label+'; real versions: version 1/2 F40/F40M00T1.nsbtx (1 bank(s): F40/F40M00T1.nsbtx); version 2/2 H08/H08M01T1.nsbtx (1 bank(s): H08/H08M01T1.nsbtx)'))
+    } finally { if($f56Default){$f56Default.Dispose()} }
+    $f56Choices=New-Object 'System.Collections.Generic.Dictionary[string,string]';$f56Choices['tex']='H08/H08M01T1.nsbtx'
+    $f56Chosen=$null
+    try{
+        $f56Chosen=[DqixAreaScenes]::Load($options,'F56',$token,$null,$f56Choices)
+        $f56ChosenLabel='cross-area differing-copy selection (version 2 of 2): H08/H08M01T1.nsbtx'
+        $f56ChosenStates=@($f56Chosen.States|Where-Object{$_.MissingTexture -ceq 'tex'})
+        Assert 'F56 chosen version 2 drives the render binding and report label' ($f56ChosenStates.Count -eq 1 -and $f56ChosenStates[0].Rest -ne $null -and (Test-Path -LiteralPath $f56ChosenStates[0].Rest.Path -PathType Leaf) -and $f56ChosenStates[0].Rest.TextureSource -ceq $f56ChosenLabel -and $f56ChosenStates[0].Rest.PaletteSource -ceq $f56ChosenLabel -and $f56Chosen.TextureVersionSelection['tex'] -ceq 'H08/H08M01T1.nsbtx' -and $f56Chosen.Evidence.Contains($f56ChosenLabel) -and (@($f56Chosen.Missing|Where-Object{$_.Kind -eq 'missing-texture'}).Count -eq 0))
+    } finally { if($f56Chosen){$f56Chosen.Dispose()} }
+    $m09Default=$null
+    try{
+        $m09Default=[DqixAreaScenes]::Load($options,'M09M12',$token,$null)
+        $m09Options=@($m09Default.TextureVersionOptions|Where-Object{$_.Texture -ceq 'm09m01wal01'})
+        $m09States=@($m09Default.States|Where-Object{$_.MissingTexture -ceq 'm09m01wal01'})
+        $m09Label='cross-area differing-copy selection (version 1 of 2): M09M01/M09M01T1.nsbtx'
+        Assert 'M09M12 exposes two real m09m01wal01 versions and defaults to the 8-bank version 1' ($m09Options.Count -eq 2 -and $m09Options[0].VersionIndex -eq 1 -and $m09Options[0].VersionCount -eq 2 -and $m09Options[0].Source -ceq 'M09M01/M09M01T1.nsbtx' -and $m09Options[0].BankCount -eq 8 -and $m09Options[0].Banks.Count -eq 8 -and $m09Options[0].Banks -contains 'M09M02/M09M02T1.nsbtx' -and -not ($m09Options[0].Banks -contains 'M09M02/M09M01T1.nsbtx') -and $m09Options[1].VersionIndex -eq 2 -and $m09Options[1].Source -ceq 'M09M02/M09M01T1.nsbtx' -and $m09Options[1].BankCount -eq 1 -and $m09Options[1].Banks.Count -eq 1 -and $m09Options[1].Banks[0] -ceq 'M09M02/M09M01T1.nsbtx')
+        Assert 'M09M12 writes a preview for both real versions' ((Test-Path -LiteralPath $m09Options[0].PreviewPath -PathType Leaf) -and (Test-Path -LiteralPath $m09Options[1].PreviewPath -PathType Leaf) -and $m09Options[0].PreviewPath -cne $m09Options[1].PreviewPath)
+        Assert 'M09M12 defaults to version 1 and removes the missing texture' ($m09States.Count -eq 1 -and $m09States[0].Rest -ne $null -and $m09States[0].Rest.TextureName -ceq 'm09m01wal01' -and $m09States[0].Rest.PaletteName -ceq 'm09m01wal01_pl' -and $m09States[0].Rest.TextureSource -ceq $m09Label -and $m09States[0].Rest.PaletteSource -ceq $m09Label -and $m09Default.TextureVersionSelection['m09m01wal01'] -ceq 'M09M01/M09M01T1.nsbtx' -and (@($m09Default.Missing|Where-Object{$_.Kind -eq 'missing-texture' -and $_.Texture -ceq 'm09m01wal01'}).Count -eq 0))
+        Assert 'M09M12 evidence lists both real versions and their banks' ($m09Default.Evidence.Contains('Cross-area differing-copy selection: m09m01wal01/m09m01wal01_pl -> '+$m09Label+'; real versions: version 1/2 M09M01/M09M01T1.nsbtx (8 bank(s):') -and $m09Default.Evidence.Contains('version 2/2 M09M02/M09M01T1.nsbtx (1 bank(s): M09M02/M09M01T1.nsbtx)'))
+    } finally { if($m09Default){$m09Default.Dispose()} }
+    $m09Choices=New-Object 'System.Collections.Generic.Dictionary[string,string]';$m09Choices['m09m01wal01']='M09M02/M09M01T1.nsbtx'
+    $m09Chosen=$null
+    try{
+        $m09Chosen=[DqixAreaScenes]::Load($options,'M09M12',$token,$null,$m09Choices)
+        $m09ChosenLabel='cross-area differing-copy selection (version 2 of 2): M09M02/M09M01T1.nsbtx'
+        $m09ChosenStates=@($m09Chosen.States|Where-Object{$_.MissingTexture -ceq 'm09m01wal01'})
+        Assert 'M09M12 chosen version 2 drives the render binding and report label' ($m09ChosenStates.Count -eq 1 -and $m09ChosenStates[0].Rest -ne $null -and (Test-Path -LiteralPath $m09ChosenStates[0].Rest.Path -PathType Leaf) -and $m09ChosenStates[0].Rest.TextureSource -ceq $m09ChosenLabel -and $m09ChosenStates[0].Rest.PaletteSource -ceq $m09ChosenLabel -and $m09Chosen.TextureVersionSelection['m09m01wal01'] -ceq 'M09M02/M09M01T1.nsbtx' -and $m09Chosen.Evidence.Contains($m09ChosenLabel) -and (@($m09Chosen.Missing|Where-Object{$_.Kind -eq 'missing-texture'}).Count -eq 0))
+    } finally { if($m09Chosen){$m09Chosen.Dispose()} }
     foreach($refusalCase in @(
-        @('B07M07','x04m23wal06','only one area bank carries x04m23wal06 (X04M23/X04M23T1.nsbtx); a single copy elsewhere is refused'),
-        @('M09M12','m09m01wal01','area banks carry different texture bytes for m09m01wal01'),
         @('C01','c01m00grd02','no area archive bank carries c01m00grd02 (681 .ambl archives, 737 banks searched)'),
+        @('F06','f06pth01','no area archive bank carries f06pth01 (681 .ambl archives, 737 banks searched)'),
+        @('X03M09','x03m09clf01','no area archive bank carries x03m09clf01 (681 .ambl archives, 737 banks searched)'),
+        @('X04M08','x04_test01','no area archive bank carries x04_test01 (681 .ambl archives, 737 banks searched)'),
         @('S14M04','s14m01wll01','Native texture rotation is not enabled in the bounded SRT proof.'))){
         $refusedScene=$null
         try{
@@ -282,11 +362,62 @@ if(!$SkipRealAreas){
             Assert 'Map panel shows no missing texture for cross-area-bound Z05M01' ($mapPanel.Ready -and !$mapPanel.Failed -and $mapPanel.MissingCount -eq 0)
             Assert 'Map panel switches to B07M07' ($mapPanel.SelectMap('B07M07'))
             Pump {$mapPanel.CurrentMap -ceq 'B07M07' -and ($mapPanel.Ready -or $mapPanel.Failed)}
-            Assert 'Map panel selects its single-bank refused missing texture entry' ($mapPanel.Ready -and !$mapPanel.Failed -and $mapPanel.MissingCount -eq 1 -and $mapPanel.SelectMissing('missing-texture','x04m23wal06') -and $mapPanel.StatusLine -match 'Selected: missing-texture x04m23wal06')
+            Assert 'Map panel binds B07M07 by the unique exact-name carrier proof without a selector' ($mapPanel.Ready -and !$mapPanel.Failed -and $mapPanel.MissingCount -eq 0 -and -not $mapPanel.HasTextureVersionSelector -and -not $mapPanel.TextureVersionSelectorVisible -and -not $mapPanel.SelectMissing('missing-texture','x04m23wal06'))
             $loads=$mapPanel.SceneLoadCount
             Assert 'Switching back to F02 reuses the resident scene' ($mapPanel.SelectMap('F02') -and $mapPanel.LastLoadSource -ceq 'cache' -and $mapPanel.SceneLoadCount -eq $loads)
             Pump {$mapPanel.Ready}
             Assert 'Cached F02 becomes ready without a new load' ($mapPanel.Ready -and $mapPanel.CurrentMap -ceq 'F02' -and $mapPanel.SceneLoadCount -eq $loads)
+            Assert 'Map panel switches to C01' ($mapPanel.SelectMap('C01'))
+            Pump {$mapPanel.CurrentMap -ceq 'C01' -and ($mapPanel.Ready -or $mapPanel.Failed)}
+            Assert 'Map panel selects the still-absent C01 missing texture entry' ($mapPanel.Ready -and !$mapPanel.Failed -and $mapPanel.MissingCount -ge 1 -and $mapPanel.SelectMissing('missing-texture','c01m00grd02') -and $mapPanel.StatusLine -match 'Selected: missing-texture c01m00grd02')
+            Assert 'Map panel switches to F56' ($mapPanel.SelectMap('F56'))
+            Pump {$mapPanel.CurrentMap -ceq 'F56' -and ($mapPanel.Ready -or $mapPanel.Failed)}
+            $f56Controls=$mapPanel.Controls.Find('MapTextureVersionPanel',$true)
+            $f56Radios=@($mapPanel.Controls.Find('MapTextureVersion_1',$true),$mapPanel.Controls.Find('MapTextureVersion_2',$true))
+            $f56Previews=@($mapPanel.Controls.Find('MapTextureVersionPreview_1',$true),$mapPanel.Controls.Find('MapTextureVersionPreview_2',$true))
+            Assert 'Map panel shows the F56 differing-copy selector with two real versions and previews' ($mapPanel.Ready -and !$mapPanel.Failed -and $mapPanel.HasTextureVersionSelector -and $mapPanel.TextureVersionSelectorVisible -and $mapPanel.TextureVersionCount -eq 2 -and $mapPanel.TextureVersionChoices.Length -eq 2 -and $f56Controls.Length -eq 1 -and $f56Controls[0].Visible -and $f56Radios[0].Length -eq 1 -and $f56Radios[1].Length -eq 1 -and $f56Previews[0].Length -eq 1 -and $f56Previews[1].Length -eq 1 -and $f56Previews[0][0].Image -ne $null -and $f56Previews[1][0].Image -ne $null)
+            Assert 'Map panel defaults F56 to version 1 until picked' ($mapPanel.SelectedTextureVersion('tex') -ceq 'F40/F40M00T1.nsbtx' -and $f56Radios[0][0].Checked -and !$f56Radios[1][0].Checked -and $mapPanel.StatusLine -match 'Texture version tex: F40/F40M00T1\.nsbtx \(1 of 2\)\.' -and $mapPanel.MissingCount -eq 0)
+            Assert 'Map panel refuses a guessed F56 version' (-not $mapPanel.SelectTextureVersion('tex','H08/GUESS.nsbtx') -and $mapPanel.SelectedTextureVersion('tex') -ceq 'F40/F40M00T1.nsbtx')
+            function TreeNodes($nodes){foreach($n in $nodes){$n;TreeNodes $n.Nodes}}
+            $f56Target=@(TreeNodes $mapPanel.ObjectTree.Nodes)|Where-Object{$_.Tag -is [DqixAreaScenes+PlacementInfo] -and $_.Tag.ResourceName -ceq 'F56M1100'}|Select-Object -First 1
+            $f56Key=$f56Target.Tag
+            $f56FocusRenders=$mapPanel.RenderCount
+            Assert 'Map panel focuses the F56 differing-copy placement' ($mapPanel.SelectPlacement($f56Key.ScriptIndex,$f56Key.Key) -and $mapPanel.FocusSelected())
+            Pump {$mapPanel.RenderCount -gt $f56FocusRenders}
+            $f56Renders=$mapPanel.RenderCount
+            Assert 'Map panel selects F56 real version 2' ($mapPanel.SelectTextureVersion('tex','H08/H08M01T1.nsbtx'))
+            Pump {$mapPanel.CurrentMap -ceq 'F56' -and ($mapPanel.Ready -or $mapPanel.Failed) -and $mapPanel.RenderCount -gt $f56Renders}
+            $f56FocusRenders=$mapPanel.RenderCount
+            Assert 'Map panel re-focuses the F56 placement under the picked version' ($mapPanel.SelectPlacement($f56Key.ScriptIndex,$f56Key.Key) -and $mapPanel.FocusSelected())
+            Pump {$mapPanel.RenderCount -gt $f56FocusRenders}
+            $f56RadiosAfter=@($mapPanel.Controls.Find('MapTextureVersion_1',$true),$mapPanel.Controls.Find('MapTextureVersion_2',$true))
+            Assert 'Map panel re-renders F56 with the picked version' ($mapPanel.Ready -and !$mapPanel.Failed -and $f56Renders -lt $mapPanel.RenderCount -and $mapPanel.SelectedTextureVersion('tex') -ceq 'H08/H08M01T1.nsbtx' -and $f56RadiosAfter[0][0].Checked -eq $false -and $f56RadiosAfter[1][0].Checked -and $mapPanel.StatusLine -match 'Texture version tex: H08/H08M01T1\.nsbtx \(2 of 2\)\.' -and $mapPanel.StatusLine -match 'Selected: F56M1100')
+            Assert 'F56 picked version reaches export choices and keeps both real options' ($mapPanel.TextureVersionCount -eq 2 -and $mapPanel.TextureVersionChoices[0].Source -ceq 'F40/F40M00T1.nsbtx' -and $mapPanel.TextureVersionChoices[1].Source -ceq 'H08/H08M01T1.nsbtx' -and ([DqixAreaScenes]::ExportTextureChoices('F56'))['tex'] -ceq 'H08/H08M01T1.nsbtx')
+        Assert 'Map panel switches to M09M12' ($mapPanel.SelectMap('M09M12'))
+            Pump {$mapPanel.CurrentMap -ceq 'M09M12' -and ($mapPanel.Ready -or $mapPanel.Failed)}
+            Assert 'Map panel clears the previous map export choice on switch' (([DqixAreaScenes]::ExportTextureChoices('F56')) -eq $null)
+            $m09Controls=$mapPanel.Controls.Find('MapTextureVersionPanel',$true)
+            $m09Radios=@($mapPanel.Controls.Find('MapTextureVersion_1',$true),$mapPanel.Controls.Find('MapTextureVersion_2',$true))
+            $m09Previews=@($mapPanel.Controls.Find('MapTextureVersionPreview_1',$true),$mapPanel.Controls.Find('MapTextureVersionPreview_2',$true))
+            Assert 'Map panel shows the M09M12 differing-copy selector with two real versions and previews' ($mapPanel.Ready -and !$mapPanel.Failed -and $mapPanel.HasTextureVersionSelector -and $mapPanel.TextureVersionSelectorVisible -and $mapPanel.TextureVersionCount -eq 2 -and $mapPanel.TextureVersionChoices.Length -eq 2 -and $m09Controls[0].Visible -and $m09Radios[0][0].Text -match 'M09M01/M09M01T1\.nsbtx' -and $m09Radios[0][0].Text -match '8 identical banks' -and $m09Radios[1][0].Text -match 'M09M02/M09M01T1\.nsbtx' -and $m09Previews[0][0].Image -ne $null -and $m09Previews[1][0].Image -ne $null)
+            Assert 'Map panel defaults M09M12 to version 1 and removes the missing texture' ($mapPanel.SelectedTextureVersion('m09m01wal01') -ceq 'M09M01/M09M01T1.nsbtx' -and $m09Radios[0][0].Checked -and !$m09Radios[1][0].Checked -and $mapPanel.StatusLine -match 'Texture version m09m01wal01: M09M01/M09M01T1\.nsbtx \(1 of 2\)\.' -and $mapPanel.MissingCount -eq 1 -and -not $mapPanel.SelectMissing('missing-texture','m09m01wal01'))
+            $m09Target=@(TreeNodes $mapPanel.ObjectTree.Nodes)|Where-Object{$_.Tag -is [DqixAreaScenes+PlacementInfo] -and $_.Tag.ResourceName -ceq 'M09M1200'}|Select-Object -First 1
+            $m09Key=$m09Target.Tag
+            $m09FocusRenders=$mapPanel.RenderCount
+            Assert 'Map panel focuses the M09M12 differing-copy placement' ($mapPanel.SelectPlacement($m09Key.ScriptIndex,$m09Key.Key) -and $mapPanel.FocusSelected())
+            Pump {$mapPanel.RenderCount -gt $m09FocusRenders}
+            $m09Renders=$mapPanel.RenderCount
+            Assert 'Map panel selects M09M12 real version 2' ($mapPanel.SelectTextureVersion('m09m01wal01','M09M02/M09M01T1.nsbtx'))
+            Pump {$mapPanel.CurrentMap -ceq 'M09M12' -and ($mapPanel.Ready -or $mapPanel.Failed) -and $mapPanel.RenderCount -gt $m09Renders}
+            $m09FocusRenders=$mapPanel.RenderCount
+            Assert 'Map panel re-focuses the M09M12 placement under the picked version' ($mapPanel.SelectPlacement($m09Key.ScriptIndex,$m09Key.Key) -and $mapPanel.FocusSelected())
+            Pump {$mapPanel.RenderCount -gt $m09FocusRenders}
+            $m09RadiosAfter=@($mapPanel.Controls.Find('MapTextureVersion_1',$true),$mapPanel.Controls.Find('MapTextureVersion_2',$true))
+            Assert 'Map panel re-renders M09M12 with the picked version' ($mapPanel.Ready -and !$mapPanel.Failed -and $m09Renders -lt $mapPanel.RenderCount -and $mapPanel.SelectedTextureVersion('m09m01wal01') -ceq 'M09M02/M09M01T1.nsbtx' -and $m09RadiosAfter[0][0].Checked -eq $false -and $m09RadiosAfter[1][0].Checked -and $mapPanel.StatusLine -match 'Texture version m09m01wal01: M09M02/M09M01T1\.nsbtx \(2 of 2\)\.' -and $mapPanel.StatusLine -match 'Selected: M09M1200')
+            Assert 'M09M12 picked version reaches export choices and keeps both real options' ($mapPanel.TextureVersionCount -eq 2 -and $mapPanel.TextureVersionChoices[0].Source -ceq 'M09M01/M09M01T1.nsbtx' -and $mapPanel.TextureVersionChoices[1].Source -ceq 'M09M02/M09M01T1.nsbtx' -and ([DqixAreaScenes]::ExportTextureChoices('M09M12'))['m09m01wal01'] -ceq 'M09M02/M09M01T1.nsbtx')
+            Assert 'Map panel switches back to F02 without a differing-copy selector' ($mapPanel.SelectMap('F02'))
+            Pump {$mapPanel.CurrentMap -ceq 'F02' -and ($mapPanel.Ready -or $mapPanel.Failed)}
+            Assert 'F02 hides the contextual selector and old map choices are cleared' ($mapPanel.Ready -and !$mapPanel.HasTextureVersionSelector -and !$mapPanel.TextureVersionSelectorVisible -and $mapPanel.TextureVersionCount -eq 0 -and (([DqixAreaScenes]::ExportTextureChoices('M09M12')) -eq $null) -and $m09Controls[0].Visible -eq $false)
         } finally { $mapHost.Close();$mapPanel.Dispose();$mapHost.Dispose() }
         Pump {@(Get-ChildItem -LiteralPath $options.CacheDirectory -Directory -Filter 'area-*').Count -eq 0}
         Assert 'Closing the map panel releases its resident scene scratch' (@(Get-ChildItem -LiteralPath $options.CacheDirectory -Directory -Filter 'area-*').Count -eq 0)
