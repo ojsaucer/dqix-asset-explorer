@@ -348,6 +348,24 @@ function Add-SourceRecord([string]$Path, [string]$Role, $Rows, $JoinedRows, [str
     [void]$script:sourceRecords.Add($record)
 }
 
+# Sound common-format proof manifest (BEFF effect-table and SADL sound-defines rows).
+$commonSound = @{}
+$soundCommonManifestPath = Join-Path $Workbench 'export-sound-common-format-manifest-2026-12-23.tsv'
+if (Test-Path -LiteralPath $soundCommonManifestPath -PathType Leaf) {
+    $soundCommonRows = @(Read-Table $soundCommonManifestPath)
+    $soundCommonJoined = 0
+    foreach ($r in $soundCommonRows) {
+        $origPath = (Field $r 'original_path').Trim()
+        $st = (Field $r 'status').Trim().ToLowerInvariant()
+        if ($origPath.Length -eq 0) { Fail 'sound common-format manifest row has an empty original_path' }
+        if (!$byPath.ContainsKey($origPath)) { Fail ('sound common-format manifest original_path is not in the inventory: ' + $origPath) }
+        if ($st -ne 'pass' -and $st -ne 'refused') { Fail ('sound common-format manifest status is not pass/refused: ' + $st + ' for ' + $origPath) }
+        $commonSound[[string]$byPath[$origPath]] = if ($st -eq 'pass') { 'yes' } else { 'no' }
+        $soundCommonJoined++
+    }
+    Add-SourceRecord $soundCommonManifestPath 'converted-export-per-row' $soundCommonRows.Count $soundCommonJoined 'identity equals inventory OriginalPath; status pass/refused; BEFF effect-table CSV/JSON/raw and SADL sound-defines CSV/JSON/raw proof checked with independent Python readers'
+}
+
 # ---------------------------------------------------------------- receipt evidence (old exe 915b7ac)
 
 $receiptPath = Join-Path $EvidenceRoot 'a3-acceptance-2026-12-15\acceptance-run1\allfiles-acceptance-receipt.json'
@@ -745,7 +763,7 @@ if ($agent2ConvertedPath.Length -gt 0) {
         $reasonVal = Field $r 'reason'
         Add-Token $rid 'export-agent2'
         $sv = (Field $r 'status').Trim().ToLowerInvariant()
-        $commonFamily = @('animation','audio','cell','cell-animation','minimap','model','movie','sprite','text','texture') -contains ([string]$entry['ResourceCategory'])
+        $commonFamily = @('animation','audio','cell','cell-animation','effect-table','minimap','model','movie','sound-defines','sprite','text','texture') -contains ([string]$entry['ResourceCategory'])
         if ($sv -eq 'pass') {
             $reject = ''
             if ($outShaVal.Length -eq 0) { $reject = 'converted export pass rejected: output_sha256 is missing' }
@@ -1108,6 +1126,7 @@ try {
         else { $convVal = 'not_measured' }
         if ($fam -eq 'unreferenced') { $commonVal = 'not_applicable' }
         elseif ($fam -eq 'map' -or $fam -eq 'font') { $commonVal = 'not_run' }
+        elseif ($commonSound.ContainsKey($rid)) { $commonVal = [string]$commonSound[$rid] }
         elseif ($commonConverted.ContainsKey($rid)) { $commonVal = [string]$commonConverted[$rid] }
         else { $commonVal = 'no' }
         $commonCode = $commonStatusIndex[$commonVal]

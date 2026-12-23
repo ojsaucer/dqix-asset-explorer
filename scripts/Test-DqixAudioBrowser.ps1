@@ -193,6 +193,15 @@ try {
     try { [void]$browser.ExportSelectedWavTo($wavPath) } catch { $refused = $true }
     if (-not $refused) { throw 'export overwrote an existing destination' }
     Write-Output 'PASS: Audio export refuses an existing destination'
+    $partsDir = Join-Path $dir 'batch-parts'
+    $partsSummary = $browser.ExportAllPartsWavTo($partsDir)
+    $partFiles = @(Get-ChildItem -LiteralPath $partsDir -Filter '*.wav')
+    if ($partFiles.Count -ne 4 -or $partsSummary -notmatch 'wrote 4 of 4') { throw "batch samples export: $partsSummary files=$($partFiles.Count)" }
+    foreach ($file in $partFiles) { if ($file.Length -le 44) { throw "sample batch file $($file.Name) has no samples" } }
+    $partsAgain = $browser.ExportAllPartsWavTo($partsDir)
+    if ($partsAgain -notmatch 'wrote 0 of 4' -or $partsAgain -notmatch 'Refused 4') { throw "batch samples export overwrote existing files: $partsAgain" }
+    if ($null -eq $browser.Controls.Find('ExportAudioPartsBatch', $true)[0] -or $null -eq $browser.Controls.Find('ExportAudioSequenceMidiBatch', $true)[0]) { throw 'batch export buttons are missing' }
+    Write-Output 'PASS: The panel batch-exports every stream and sample as WAV from one archive'
     $browser.Dispose()
 
     $auto = [DqixAudioBrowser]::new()
@@ -480,6 +489,12 @@ try {
     $batchRefused = $null
     try { [void]$live.ExportSelectedSequencesWavTo($batchDir) } catch { $batchRefused = $_.Exception.Message }
     if ($null -eq $batchRefused) { throw 'batch export overwrote existing files' }
+    $midiDir = Join-Path $dir 'batch-midi'
+    $midiSummary = $live.ExportSelectedSequencesMidiTo($midiDir)
+    $midiFiles = @(Get-ChildItem -LiteralPath $midiDir -Filter '*.mid')
+    if ($midiFiles.Count -ne 2 -or $midiSummary -notmatch 'wrote 2 of 2') { throw "batch MIDI export: $midiSummary files=$($midiFiles.Count)" }
+    foreach ($file in $midiFiles) { if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($file.FullName), 0, 4) -ne 'MThd') { throw "batch MIDI file $($file.Name) is not a Standard MIDI File" } }
+    Write-Output 'PASS: The panel batch-exports selected sequences as Standard MIDI Files'
     $audioReport = $live.AudioControlReport()
     if (@([DqixAudioBrowser]::MissingAudioControls($audioReport)).Count -ne 0) { throw "audio control report is missing controls: $audioReport" }
     Write-Output 'PASS: The panel shows sequence names and duration, measures duration, and batch-exports selected sequences'
@@ -579,6 +594,10 @@ try {
     $effectMidi = Join-Path $dir 'effect.mid'
     [void]$fxBrowser.ExportSelectedMidiTo($effectMidi)
     if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($effectMidi), 0, 4) -ne 'MThd') { throw 'the effect MIDI export is not a Standard MIDI File' }
+    $fxMidiDir = Join-Path $dir 'effect-batch-midi'
+    [void]$fxBrowser.SelectSequence(0)
+    $fxMidiSummary = $fxBrowser.ExportSelectedSequencesMidiTo($fxMidiDir)
+    if ($fxMidiSummary -notmatch 'wrote 1 of 1' -or @(Get-ChildItem -LiteralPath $fxMidiDir -Filter '*.mid').Count -ne 1) { throw "effect batch MIDI: $fxMidiSummary" }
     if ((Get-WavParts $panelEffect.Wav).Info -notmatch 'Bounded preview') { throw 'the effect preview does not state its bound' }
     $fxBrowser.Dispose()
     Write-Output 'PASS: The panel lists, previews, and exports a sound effect as WAV, MIDI and its stored bytes'

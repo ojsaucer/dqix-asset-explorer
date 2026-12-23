@@ -1087,6 +1087,14 @@ public sealed class DqixSseqInstrument
     public long Tick;
 }
 
+// One control event (opcode 0xC0..0xDF) at the tick the reader saw it. The raw operand byte is kept
+// unchanged; the MIDI writer maps only opcodes whose meaning is recorded from the reference converter.
+public sealed class DqixSseqControl
+{
+    public int Track, Opcode, Value;
+    public long Tick;
+}
+
 public sealed class DqixSseqTrack
 {
     public int Index, OpenedAt;
@@ -1269,6 +1277,7 @@ public sealed class DqixSseq
     public readonly List<DqixSseqTempo> TempoList = new List<DqixSseqTempo>();
     public readonly List<string> TimeSignatures = new List<string>();
     public readonly List<DqixSseqInstrument> Instruments = new List<DqixSseqInstrument>();
+    public readonly List<DqixSseqControl> ControlList = new List<DqixSseqControl>();
     public readonly SortedDictionary<int, int> SkippedByOpcode = new SortedDictionary<int, int>();
 
     static void Need(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
@@ -1584,6 +1593,11 @@ public sealed class DqixSseq
                 if (numerator < 1 || numerator > 32 || denominator > 7) { Skip(sseq, track, opcode); break; }
                 sseq.TimeSignatures.Add(numerator + "/" + (1 << denominator));
             }
+            else if (opcode >= 0xC0 && opcode <= 0xDF)
+            {
+                // Width 2 is proved for these opcodes; keep the operand byte for the MIDI writer.
+                sseq.ControlList.Add(new DqixSseqControl { Track = track.Index, Tick = ticks, Opcode = opcode, Value = bytes[at + 1] });
+            }
             at = after; track.Events++; sseq.CommandsDecoded++;
         }
         track.EndTick = ticks;
@@ -1616,6 +1630,15 @@ public sealed class DqixSseq
 // track 10 keeps the drum channel. One MIDI tick is two SSEQ ticks at 96 ticks per quarter, so a
 // quarter note (48 SSEQ ticks) is exactly 96 MIDI ticks and nothing is rounded. A track is written as
 // a single pass because the reader steps over jumps and calls; loops are therefore not followed.
+// Standard MIDI file, format 1, written from a parsed SSEQ. Track 0 holds the tempo and time
+// signature events; every SSEQ track becomes its own MIDI track with channel = track index, and
+// track 10 keeps the drum channel. One MIDI tick is two SSEQ ticks at 96 ticks per quarter, so a
+// quarter note (48 SSEQ ticks) is exactly 96 ticks and nothing is rounded. Control events follow
+// the loveemu sseq2mid mapping (C0 pan CC10, C1 volume CC7, C2 master volume SysEx, C3 transpose
+// RPN, C4 pitch bend, C5 bend range RPN, C7 mono/poly, C9 portamento control, CA modulation CC1,
+// CB rate CC76, CD depth CC77, CE portamento, CF portamento time, D5 expression CC11). Opcodes
+// with no MIDI mapping in the reference are counted, never guessed. The reader follows calls and
+// one pass of each jump; loops are not repeated in the file.
 public static class DqixMidiExport
 {
     public const int Division = 96;
@@ -1629,13 +1652,18 @@ public static class DqixMidiExport
         // player supply the level), but MIDI reads a note-on of velocity 0 as a note-off. Those events
         // are written at velocity 1 and counted here, so the loss is stated instead of hidden.
         public int ZeroVelocityNotes;
+        // Source control events written through the reference mapping, source control events with no
+        // MIDI mapping, the MIDI control messages actually emitted (some source events expand to
+        // three RPN messages), and the master-volume SysEx count (a subset of ControlEvents).
+        public int ControlEvents, UnmappedControlEvents, ControlMessages, MasterVolumeEvents;
         public long Bytes;
     }
 
     public static string Summary(Result result)
     {
         if (result == null) return "no MIDI export";
-        return "MIDI: " + result.Tracks + " track(s), " + result.Notes + " note(s), " + result.TempoEvents + " tempo event(s), ticks "
+        return "MIDI: " + result.Tracks + " track(s), " + result.Notes + " note(s), " + result.TempoEvents + " tempo event(s), "
+            + result.ControlEvents + " control event(s) mapped, " + result.UnmappedControlEvents + " control event(s) unmapped, ticks "
             + result.LeftTicks + ".." + result.RightTicks + ", " + result.Bytes + " byte(s) at " + Division + " ticks per quarter"
             + (result.ZeroVelocityNotes > 0 ? "; " + result.ZeroVelocityNotes + " note(s) carried velocity 0 and were written at velocity 1" : "")
             + ".";
@@ -1657,7 +1685,9 @@ public static class DqixMidiExport
         int lastTick = 0;
         foreach (DqixSseqTrack track in sequence.TrackList)
         {
-            if (track.NoteList.Count == 0) continue;
+            bool hasControl = false;
+            foreach (DqixSseqControl control in sequence.ControlList) if (control.Track == track.Index) { hasControl = true; break; }
+            if (track.NoteList.Count == 0 && !hasControl) continue;
             tracks.Add(PartTrack(sequence, track, result));
             result.Notes += track.NoteList.Count;
             if (track.EndTick > lastTick) lastTick = (int)track.EndTick;
@@ -1719,17 +1749,111 @@ public static class DqixMidiExport
         return body.ToArray();
     }
 
-    // One part: program changes and note pairs sorted by tick, then end of track. Channel is the part
-    // index, so part 9 keeps the drum channel.
+    sealed class MidiEvent
+    {
+        public int Tick, Order, Seq;
+        public byte[] Data;
+    }
+
+    static void AddEvent(List<MidiEvent> events, ref int seq, int tick, int order, byte[] data)
+    {
+        events.Add(new MidiEvent { Tick = tick, Order = order, Seq = seq++, Data = data });
+    }
+
+    static byte[] Control(int channel, int controller, int value)
+    {
+        return new byte[] { (byte)(0xB0 | channel), (byte)(controller & 0x7F), (byte)(Math.Max(0, Math.Min(127, value)) & 0x7F) };
+    }
+
+    // One control event, mapped as the reference converter records it. An opcode the reference has
+    // no MIDI mapping for is counted as unmapped and writes nothing.
+    static void AddControlEvents(List<MidiEvent> events, ref int seq, DqixSseqControl control, int channel, Result result)
+    {
+        int tick = checked((int)control.Tick * 2);
+        int v = control.Value & 0xFF;
+        int before = result.ControlEvents;
+        switch (control.Opcode)
+        {
+            case 0xC0: // Pan
+                AddEvent(events, ref seq, tick, 1, Control(channel, 10, v & 0x7F)); result.ControlEvents++; break;
+            case 0xC1: // Volume
+                AddEvent(events, ref seq, tick, 1, Control(channel, 7, v & 0x7F)); result.ControlEvents++; break;
+            case 0xC2: // Master Volume: universal SysEx F0 7F 7F 04 01 00 vv F7, with SMF length 7
+                AddEvent(events, ref seq, tick, 1, new byte[] { 0xF0, 0x07, 0x7F, 0x7F, 0x04, 0x01, 0x00, (byte)(v & 0x7F), 0xF7 });
+                result.ControlEvents++; result.MasterVolumeEvents++; break;
+            case 0xC3: // Transpose: RPN 2 (coarse tuning)
+            {
+                int transpose = unchecked((sbyte)v);
+                AddEvent(events, ref seq, tick, 1, Control(channel, 101, 0));
+                AddEvent(events, ref seq, tick, 1, Control(channel, 100, 2));
+                AddEvent(events, ref seq, tick, 1, Control(channel, 6, 64 + transpose));
+                result.ControlEvents++; break;
+            }
+            case 0xC4: // Pitch bend: signed byte * 64, 14-bit centered at 8192
+            {
+                int bend = unchecked((sbyte)v) * 64;
+                int value = Math.Max(0, Math.Min(16383, 8192 + bend));
+                AddEvent(events, ref seq, tick, 1, new byte[] { (byte)(0xE0 | channel), (byte)(value & 0x7F), (byte)((value >> 7) & 0x7F) });
+                result.ControlEvents++; break;
+            }
+            case 0xC5: // Pitch bend range: RPN 0
+                AddEvent(events, ref seq, tick, 1, Control(channel, 101, 0));
+                AddEvent(events, ref seq, tick, 1, Control(channel, 100, 0));
+                AddEvent(events, ref seq, tick, 1, Control(channel, 6, v & 0x7F));
+                result.ControlEvents++; break;
+            case 0xC6: // Priority: no MIDI mapping in the reference converter
+                result.UnmappedControlEvents++; break;
+            case 0xC7: // Mono/Poly
+                AddEvent(events, ref seq, tick, 1, Control(channel, v != 0 ? 126 : 127, 0)); result.ControlEvents++; break;
+            case 0xC8: // Tie: not implemented in the reference converter
+                result.UnmappedControlEvents++; break;
+            case 0xC9: // Portamento control
+                AddEvent(events, ref seq, tick, 1, Control(channel, 84, v & 0x7F)); result.ControlEvents++; break;
+            case 0xCA: // Modulation depth
+                AddEvent(events, ref seq, tick, 1, Control(channel, 1, v & 0x7F)); result.ControlEvents++; break;
+            case 0xCB: // Modulation speed
+                AddEvent(events, ref seq, tick, 1, Control(channel, 76, 64 + (v / 2))); result.ControlEvents++; break;
+            case 0xCC: // Modulation type: no MIDI mapping in the reference converter
+                result.UnmappedControlEvents++; break;
+            case 0xCD: // Modulation range
+                AddEvent(events, ref seq, tick, 1, Control(channel, 77, 64 + (v / 2))); result.ControlEvents++; break;
+            case 0xCE: // Portamento on/off
+                AddEvent(events, ref seq, tick, 1, Control(channel, 65, v != 0 ? 127 : 0)); result.ControlEvents++; break;
+            case 0xCF: // Portamento time
+                AddEvent(events, ref seq, tick, 1, Control(channel, 5, v & 0x7F)); result.ControlEvents++; break;
+            case 0xD0: // Attack rate: the reference deliberately does not emit a MIDI event
+            case 0xD1: // Decay rate
+            case 0xD2: // Sustain rate
+            case 0xD3: // Release rate
+            case 0xD4: // Loop start: loop markers are not part of this one-pass export
+            case 0xD6: // Print variable
+                result.UnmappedControlEvents++; break;
+            case 0xD5: // Expression
+                AddEvent(events, ref seq, tick, 1, Control(channel, 11, v & 0x7F)); result.ControlEvents++; break;
+            default:
+                result.UnmappedControlEvents++; break;
+        }
+        if (result.ControlEvents > before)
+            result.ControlMessages += (control.Opcode == 0xC3 || control.Opcode == 0xC5) ? 3 : 1;
+    }
+
+    // One part: program changes, control events and note pairs sorted by tick, then end of track.
+    // Channel is the part index, so part 9 keeps the drum channel.
     static byte[] PartTrack(DqixSseq sequence, DqixSseqTrack track, Result result)
     {
         int channel = Math.Min(15, track.Index);
-        List<KeyValuePair<int, byte[]>> events = new List<KeyValuePair<int, byte[]>>();
+        List<MidiEvent> events = new List<MidiEvent>();
+        int seq = 0;
         foreach (DqixSseqInstrument instrument in sequence.Instruments)
         {
             if (instrument.Track != track.Index) continue;
-            events.Add(new KeyValuePair<int, byte[]>(checked((int)instrument.Tick * 2),
-                new byte[] { (byte)(0xC0 | channel), (byte)(instrument.Program & 0x7F) }));
+            AddEvent(events, ref seq, checked((int)instrument.Tick * 2), 0,
+                new byte[] { (byte)(0xC0 | channel), (byte)(instrument.Program & 0x7F) });
+        }
+        foreach (DqixSseqControl control in sequence.ControlList)
+        {
+            if (control.Track != track.Index) continue;
+            AddControlEvents(events, ref seq, control, channel, result);
         }
         foreach (DqixSseqNote note in track.NoteList)
         {
@@ -1743,18 +1867,25 @@ public static class DqixMidiExport
                 velocity = 1;
                 result.ZeroVelocityNotes++;
             }
-            events.Add(new KeyValuePair<int, byte[]>(off, new byte[] { (byte)(0x80 | channel), (byte)(note.Key & 0x7F), 0 }));
-            events.Add(new KeyValuePair<int, byte[]>(on, new byte[] { (byte)(0x90 | channel), (byte)(note.Key & 0x7F), (byte)velocity }));
+            AddEvent(events, ref seq, off, 2, new byte[] { (byte)(0x80 | channel), (byte)(note.Key & 0x7F), 0 });
+            AddEvent(events, ref seq, on, 3, new byte[] { (byte)(0x90 | channel), (byte)(note.Key & 0x7F), (byte)velocity });
         }
-        events.Sort(delegate(KeyValuePair<int, byte[]> a, KeyValuePair<int, byte[]> b) { return a.Key.CompareTo(b.Key); });
+        events.Sort(delegate(MidiEvent a, MidiEvent b)
+        {
+            int cmp = a.Tick.CompareTo(b.Tick);
+            if (cmp != 0) return cmp;
+            cmp = a.Order.CompareTo(b.Order);
+            if (cmp != 0) return cmp;
+            return a.Seq.CompareTo(b.Seq);
+        });
         Blob body = new Blob();
         int last = 0;
-        foreach (KeyValuePair<int, byte[]> pair in events)
+        foreach (MidiEvent pair in events)
         {
-            int delta = pair.Key - last;
+            int delta = pair.Tick - last;
             if (delta < 0) delta = 0;
             body.Var(delta);
-            body.Bytes(pair.Value);
+            body.Bytes(pair.Data);
             last += delta;
         }
         body.Var(0); body.Byte(0xFF); body.Byte(0x2F); body.Byte(0x00);

@@ -107,8 +107,8 @@ while (!$parser.EndOfData) {
 $parser.Close()
 
 Assert-True ($rows -eq 104031) ('ledger rows ' + $rows + ', expected 104031')
-Assert-True ($counts['yes'] -eq 75233) ('yes total ' + $counts['yes'] + ', expected 75233')
-Assert-True ($counts['no'] -eq 20643) ('no total ' + $counts['no'] + ', expected 20643')
+Assert-True ($counts['yes'] -eq 75343) ('yes total ' + $counts['yes'] + ', expected 75343')
+Assert-True ($counts['no'] -eq 20533) ('no total ' + $counts['no'] + ', expected 20533')
 Assert-True ($counts['not_run'] -eq 692) ('not_run total ' + $counts['not_run'] + ', expected 692')
 Assert-True ($counts['not_applicable'] -eq 7463) ('not_applicable total ' + $counts['not_applicable'] + ', expected 7463')
 Assert-True (($counts['yes'] + $counts['no'] + $counts['not_run'] + $counts['not_applicable']) -eq 104031) 'status totals do not add to 104031'
@@ -133,13 +133,43 @@ foreach ($prop in $cf.Families.PSObject.Properties) {
 $m = Import-Csv -LiteralPath $measureCsv
 $mYes = 0; $mNo = 0; $mRun = 0; $mNa = 0
 foreach ($r in $m) { $mYes += [int]$r.converted_export_common_format_yes; $mNo += [int]$r.converted_export_common_format_no; $mRun += [int]$r.converted_export_common_format_not_run; $mNa += [int]$r.converted_export_common_format_not_applicable }
-Assert-True ($mYes -eq 75233 -and $mNo -eq 20643 -and $mRun -eq 692 -and $mNa -eq 7463) 'measurement CSV totals do not match the ledger'
+Assert-True ($mYes -eq 75343 -and $mNo -eq 20533 -and $mRun -eq 692 -and $mNa -eq 7463) 'measurement CSV totals do not match the ledger'
 $mPkg = $m | Where-Object { $_.family -eq 'package' }
 Assert-True ([int]$mPkg.rows -eq 8193 -and [int]$mPkg.preview_yes -eq 8189 -and [int]$mPkg.converted_export_common_format_yes -eq 0) 'measurement CSV package row does not match 0 of 8189'
 
 $md = Read-Text $summaryMdPath
 Assert-True ($md.Contains('## Converted export in a common file format (Jay definition, 2026-12-23)')) 'summary Markdown lacks the converted export section'
 Assert-True ($md.Contains('0 of 8189') -or $md.Contains('0 of 8,189')) 'summary Markdown lacks the package 0 of 8189 line'
+
+# Sound common-format proof manifests: per-row BEFF/SADL manifest and audio proof summary.
+$soundManifest = Join-Path $Workbench 'export-sound-common-format-manifest-2026-12-23.tsv'
+$audioProof = Join-Path $Workbench 'export-sound-common-format-audio-proof-2026-12-23.tsv'
+Assert-True (Test-Path -LiteralPath $soundManifest -PathType Leaf) 'sound common-format manifest is missing'
+Assert-True (Test-Path -LiteralPath $audioProof -PathType Leaf) 'audio proof manifest is missing'
+$soundRows = @(Import-Csv -LiteralPath $soundManifest -Delimiter "`t")
+$effPass = @($soundRows | Where-Object { $_.family -eq 'effect-table' -and $_.status -eq 'pass' })
+$sadlPass = @($soundRows | Where-Object { $_.family -eq 'sound-defines' -and $_.status -eq 'pass' })
+$sadlRefused = @($soundRows | Where-Object { $_.family -eq 'sound-defines' -and $_.status -eq 'refused' })
+Assert-True ($soundRows.Count -eq 111) ('sound manifest rows ' + $soundRows.Count + ', expected 111')
+Assert-True ($effPass.Count -eq 107) ('effect-table proof passes ' + $effPass.Count + ', expected 107')
+Assert-True ($sadlPass.Count -eq 3) ('sound-defines proof passes ' + $sadlPass.Count + ', expected 3')
+Assert-True ($sadlRefused.Count -eq 1) ('sound-defines proof refusals ' + $sadlRefused.Count + ', expected 1')
+Assert-True ($sadlRefused[0].original_path -eq 'data/data/sound/sound_data.sadl') 'refused sound-defines row is not sound_data.sadl'
+Assert-True ($sadlRefused[0].note -eq 'refused: no #def header.') 'refused sound-defines row lacks the exact refusal reason'
+Assert-True ([int]$famYes['effect-table'] -eq 107 -and [int]$famYes['sound-defines'] -eq 3) 'proved sound family yes counts do not match 107 effect-table and 3 sound-defines'
+$audioRows = @(Import-Csv -LiteralPath $audioProof -Delimiter "`t")
+$midiRows = @($audioRows | Where-Object { $_.family -eq 'audio-midi' })
+$midiTotal = 0; foreach ($r in $midiRows) { $midiTotal += [int]$r.files }
+$anchorRow = @($midiRows | Where-Object { $_.source -like '*browser row*' })
+Assert-True ($midiTotal -eq 1965) ('audio proof MIDI files ' + $midiTotal + ', expected 1965 (1964 sequences + browser anchor)')
+Assert-True ($anchorRow.Count -eq 1 -and [int]$anchorRow[0].tracks -eq 17 -and [int]$anchorRow[0].notes -eq 8809) 'audio proof browser-row MIDI anchor lacks 17 tracks / 8,809 notes'
+$wavTotal = 0; $wavFrames = [int64]0
+foreach ($r in @($audioRows | Where-Object { $_.family -eq 'audio-wav' })) { $wavTotal += [int]$r.files; $wavFrames += [int64]$r.frames }
+Assert-True ($wavTotal -eq 2104) ('audio proof WAV files ' + $wavTotal + ', expected 2104')
+Assert-True ($wavFrames -eq 98959886) ('audio proof WAV frames ' + $wavFrames + ', expected 98959886')
+Assert-True ($md.Contains('| effect-table | 107 | 107 |') -or $md.Contains('| effect-table | 107 |')) 'summary Markdown effect-table row lacks 107 rows'
+Assert-True ($md -notmatch 'Families with no converted export yet:[^\r\n]*`effect-table`') 'summary Markdown still lists effect-table as having no converted export'
+Assert-True ($md -notmatch 'Families with no converted export yet:[^\r\n]*`sound-defines`') 'summary Markdown still lists sound-defines as having no converted export'
 
 $elapsed = [int64]((Get-Date) - $script:StartedAt).TotalMilliseconds
 Write-Host ('PASS converted export definition and ledger column verified checks=' + $checks + ' rows=' + $rows + ' yes=' + $counts['yes'] + ' no=' + $counts['no'] + ' not_run=' + $counts['not_run'] + ' not_applicable=' + $counts['not_applicable'] + ' package_yes=' + $pkgYes + ' package_preview_yes=' + $pkgPreview)

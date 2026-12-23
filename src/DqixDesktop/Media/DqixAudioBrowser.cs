@@ -92,6 +92,8 @@ public sealed class DqixAudioBrowser : UserControl
     private readonly Button measureDuration = new Button();
     private readonly Button batchExport = new Button();
     private readonly Button exportMidi = new Button();
+    private readonly Button batchMidi = new Button();
+    private readonly Button batchParts = new Button();
     // Preview transport: volume, a seek slider over the decoded WAV, a duration readout and repeat.
     // The seek bumps the session generation, so a render queued before the seek cannot start over it.
     private readonly TrackBar volume = new TrackBar();
@@ -229,7 +231,31 @@ public sealed class DqixAudioBrowser : UserControl
                 catch (Exception error) { status.Text = "Batch export refused: " + error.Message; }
             }
         };
-        actions.Controls.Add(playSequence); actions.Controls.Add(measureDuration); actions.Controls.Add(exportSequenceWav); actions.Controls.Add(exportSequenceNative); actions.Controls.Add(batchExport);
+        batchMidi.Text = "Batch MIDI selected..."; batchMidi.AutoSize = true; batchMidi.Name = "ExportAudioSequenceMidiBatch"; batchMidi.Enabled = false;
+        batchMidi.AccessibleDescription = "Export every selected sequence to MIDI files in one folder.";
+        batchMidi.Click += delegate
+        {
+            using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+            {
+                dialog.Description = "Choose a folder for the selected sequence MIDI files";
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                try { StartBatchSequenceMidiExport(dialog.SelectedPath); }
+                catch (Exception error) { status.Text = "Batch MIDI export refused: " + error.Message; }
+            }
+        };
+        batchParts.Text = "Batch samples WAV..."; batchParts.AutoSize = true; batchParts.Name = "ExportAudioPartsBatch"; batchParts.Enabled = false;
+        batchParts.AccessibleDescription = "Export every decoded stream and sample in this SDAT archive to WAV files in one folder.";
+        batchParts.Click += delegate
+        {
+            using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+            {
+                dialog.Description = "Choose a folder for the archive's sample WAV files";
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                try { ExportAllPartsWavTo(dialog.SelectedPath); }
+                catch (Exception error) { status.Text = "Batch samples export refused: " + error.Message; }
+            }
+        };
+        actions.Controls.Add(playSequence); actions.Controls.Add(measureDuration); actions.Controls.Add(exportSequenceWav); actions.Controls.Add(exportSequenceNative); actions.Controls.Add(batchExport); actions.Controls.Add(batchMidi); actions.Controls.Add(batchParts);
         layout.Controls.Add(actions, 0, 4);
         status.Text = "No audio inventory attached."; status.AutoSize = true; status.Name = "AudioStatus"; status.ForeColor = Color.White; layout.Controls.Add(status, 0, 5);
         bankLine.AutoSize = true; bankLine.Name = "AudioBanks"; bankLine.ForeColor = Color.FromArgb(180, 180, 180);
@@ -433,7 +459,7 @@ public sealed class DqixAudioBrowser : UserControl
         updatingSequence = true;
         try { sequenceBox.Items.Clear(); } finally { updatingSequence = false; }
         sequenceInfo.Text = "No sequence selected.";
-        exportMidi.Enabled = false; playSequence.Enabled = exportSequenceWav.Enabled = measureDuration.Enabled = batchExport.Enabled = false;
+        exportMidi.Enabled = false; playSequence.Enabled = exportSequenceWav.Enabled = measureDuration.Enabled = batchExport.Enabled = batchMidi.Enabled = batchParts.Enabled = false;
         exportWav.Enabled = exportNative.Enabled = false;
         exportMidi.AccessibleDescription = "Select an SDAT archive, then a sequence, to export MIDI.";
         if (entry == null) { UpdateButtons(); return; }
@@ -587,6 +613,7 @@ public sealed class DqixAudioBrowser : UserControl
             " ExportSequenceWav=" + (exportSequenceWav != null) + " ExportMidi=" + (exportMidi != null) +
             " SequenceList=" + (sequenceBox != null) + " SequenceInfo=" + (sequenceInfo != null) +
             " MeasureDuration=" + (measureDuration != null) + " BatchExport=" + (batchExport != null) +
+            " BatchMidiExport=" + (batchMidi != null) + " BatchPartsExport=" + (batchParts != null) +
             " UnsupportedMarking=entry-status-and-sequence-bank" +
             " RaceGuard=generation";
     }
@@ -595,7 +622,8 @@ public sealed class DqixAudioBrowser : UserControl
     {
         "Play=", "Pause=", "Stop=", "Volume=", "Seek=", "Duration=", "Repeat=",
         "ExportWav=", "ExportSequenceWav=", "ExportMidi=",
-        "SequenceList=", "SequenceInfo=", "MeasureDuration=", "BatchExport=", "UnsupportedMarking="
+        "SequenceList=", "SequenceInfo=", "MeasureDuration=", "BatchExport=",
+        "BatchMidiExport=", "BatchPartsExport=", "UnsupportedMarking="
     };
 
     public static List<string> MissingAudioControls(string report)
@@ -629,6 +657,8 @@ public sealed class DqixAudioBrowser : UserControl
         exportSequenceWav.Enabled = !busy && supportedSequence;
         measureDuration.Enabled = !busy && supportedSequence;
         batchExport.Enabled = !busy && archive != null && sequenceBox.SelectedIndices.Count > 0;
+        batchMidi.Enabled = !busy && archive != null && sequenceBox.SelectedIndices.Count > 0;
+        batchParts.Enabled = !busy && partRows.Count > 0;
         bool soundEffect = false;
         if (readySequence && sequenceBox.SelectedIndex < sequenceRows.Count)
             soundEffect = sequenceRows[sequenceBox.SelectedIndex].Archive >= 0;
@@ -1175,6 +1205,122 @@ public sealed class DqixAudioBrowser : UserControl
         if (choice == null) throw new InvalidOperationException("Select a sequence first.");
         if (choice.Archive < 0) throw new InvalidOperationException(choice.Label + " is a whole SSEQ file, not a slice of an archive; export the file itself.");
         return DqixSseqArchive.Read(choice.Bytes, choice.Archive, choice.Source).EntryBytes(choice.Entry);
+    }
+
+    // Every decoded stream and sample of the selected SDAT archive, each in its own PCM 16-bit WAV.
+    // Raw SSBR records are not decoded, so they are listed as refused instead of being written.
+    public string ExportAllPartsWavTo(string folder)
+    {
+        if (String.IsNullOrEmpty(folder)) throw new ArgumentException("A destination folder is required.", "folder");
+        if (archive == null || archiveBytes == null) throw new InvalidOperationException("Select an SDAT archive first.");
+        if (partRows.Count == 0) throw new InvalidOperationException("This archive holds no decoded stream or sample.");
+        string root = Path.GetFullPath(folder);
+        Directory.CreateDirectory(root);
+        string stem = Path.GetFileNameWithoutExtension(archive.Source);
+        int written = 0; long bytes = 0;
+        List<string> refused = new List<string>();
+        foreach (Part part in partRows)
+        {
+            if (part.Raw != null) { refused.Add(part.Label + ": its record layout is not decoded"); continue; }
+            try
+            {
+                string name = part.Stream != null
+                    ? stem + "-strm-" + part.Stream.Index + ".wav"
+                    : stem + "-war" + part.Sample.WaveArchive + "-sample-" + part.Sample.Index + ".wav";
+                string destination = DqixExportRules.RequireNewFile(Path.Combine(root, name), "audio file name");
+                byte[] wav = CachedWav(part);
+                File.WriteAllBytes(destination, wav);
+                written++; bytes += wav.Length;
+            }
+            catch (Exception error) { refused.Add(part.Label + ": " + error.Message); }
+        }
+        string summary = "Batch samples export: wrote " + written + " of " + partRows.Count + " WAV file(s) to " + root + " (" + bytes + " bytes)."
+            + (refused.Count > 0 ? " Refused " + refused.Count + ": " + String.Join("; ", refused.ToArray()) : "");
+        status.Text = summary;
+        return summary;
+    }
+
+    List<KeyValuePair<SequenceChoice, string>> BuildMidiBatchPlan(string folder)
+    {
+        if (archive == null || archiveBytes == null) throw new InvalidOperationException("Select an SDAT archive first.");
+        List<int> indices = new List<int>();
+        foreach (int index in sequenceBox.SelectedIndices) indices.Add(index);
+        if (indices.Count == 0) throw new InvalidOperationException("Select one or more sequences to batch export.");
+        string root = Path.GetFullPath(folder);
+        Directory.CreateDirectory(root);
+        string stem = Path.GetFileNameWithoutExtension(archive.Source);
+        List<KeyValuePair<SequenceChoice, string>> plan = new List<KeyValuePair<SequenceChoice, string>>();
+        foreach (int index in indices)
+        {
+            SequenceRow row = sequenceRows[index];
+            string name = row.Archive >= 0 ? stem + "-se-" + row.Archive + "-" + row.Entry + ".mid" : stem + "-seq-" + index + ".mid";
+            string destination = DqixExportRules.RequireNewFile(Path.Combine(root, name), "audio file name");
+            SequenceChoice choice = new SequenceChoice();
+            choice.Index = row.Archive >= 0 ? row.Entry : index;
+            choice.Archive = row.Archive; choice.Entry = row.Entry; choice.Label = row.Label;
+            choice.Source = archive.Source; choice.Bytes = archiveBytes;
+            plan.Add(new KeyValuePair<SequenceChoice, string>(choice, destination));
+        }
+        return plan;
+    }
+
+    public string ExportSelectedSequencesMidiTo(string folder)
+    {
+        if (String.IsNullOrEmpty(folder)) throw new ArgumentException("A destination folder is required.", "folder");
+        List<KeyValuePair<SequenceChoice, string>> plan = BuildMidiBatchPlan(folder);
+        int written = 0; long bytes = 0; long notes = 0;
+        List<string> refused = new List<string>();
+        foreach (KeyValuePair<SequenceChoice, string> item in plan)
+        {
+            try
+            {
+                DqixSseq sequence = ReadChoiceSequence(item.Key.Bytes, item.Key);
+                DqixMidiExport.Result result = DqixMidiExport.Export(sequence, item.Value);
+                written++; bytes += result.Bytes; notes += result.Notes;
+            }
+            catch (Exception error) { refused.Add(Path.GetFileName(item.Value) + ": " + error.Message); }
+        }
+        string summary = "Batch MIDI export: wrote " + written + " of " + plan.Count + " MIDI file(s) to " + Path.GetFullPath(folder) + " (" + bytes + " bytes, " + notes + " note(s))."
+            + (refused.Count > 0 ? " Refused " + refused.Count + ": " + String.Join("; ", refused.ToArray()) : "");
+        status.Text = summary;
+        return summary;
+    }
+
+    public void StartBatchSequenceMidiExport(string folder)
+    {
+        if (String.IsNullOrEmpty(folder)) throw new ArgumentException("A destination folder is required.", "folder");
+        List<KeyValuePair<SequenceChoice, string>> plan = BuildMidiBatchPlan(folder);
+        Job running = StartJob("batch-midi");
+        CancellationToken cancel = running.Cancel.Token;
+        status.Text = "Writing " + plan.Count + " selected sequence(s) as MIDI on a worker...";
+        UpdateButtons();
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            string message;
+            try
+            {
+                int written = 0; long bytes = 0; long notes = 0;
+                List<string> refused = new List<string>();
+                foreach (KeyValuePair<SequenceChoice, string> item in plan)
+                {
+                    cancel.ThrowIfCancellationRequested();
+                    try
+                    {
+                        DqixSseq sequence = ReadChoiceSequence(item.Key.Bytes, item.Key);
+                        if (!IsCurrent(running)) return;
+                        DqixMidiExport.Result result = DqixMidiExport.Export(sequence, item.Value);
+                        written++; bytes += result.Bytes; notes += result.Notes;
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception error) { refused.Add(Path.GetFileName(item.Value) + ": " + error.Message); }
+                }
+                message = "Batch MIDI export: wrote " + written + " of " + plan.Count + " MIDI file(s) to " + Path.GetFullPath(folder) + " (" + bytes + " bytes, " + notes + " note(s))."
+                    + (refused.Count > 0 ? " Refused " + refused.Count + ": " + String.Join("; ", refused.ToArray()) : "");
+            }
+            catch (OperationCanceledException) { return; }
+            catch (Exception error) { message = "Batch MIDI export refused: " + error.Message; }
+            Report(running, message);
+        });
     }
 
     public string ExportSelectedSequenceNativeTo(string destination)
