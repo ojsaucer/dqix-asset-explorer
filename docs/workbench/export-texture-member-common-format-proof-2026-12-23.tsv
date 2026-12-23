@@ -1,0 +1,8 @@
+format	rows	export_pass	refused	refusal_group	common_format_evidence	note
+BCFG	3778	3652	126	BCFG header variants	3652 CSV clip lists; 120 sampled PNG table previews	BCFG header clip count is outside the supported 1..256 range in 126 rows; 3,652 rows export the existing clip-list CSV; 120 sampled rows also export a PNG table preview
+BNCG	408	260	148	BNCG palette	260 PNG	93 ambiguous palette-bank bindings (including 11 screen-evidence cases) and 55 missing/ambiguous palette pairings; 260 rows pair unambiguously
+BNCL	370	370	0	-	370 PNG palette swatches	Palette member renders a direct color swatch from member colors
+BNSC	690	399	291	BNSC pairing	399 PNG	Missing or ambiguous tileset pairing with candidate lists; 399 rows pair unambiguously
+NCGR	224	0	224	NCGR no grid	0 PNG (named refusal)	NCGR has no explicit native tile dimensions; no guessed grid is allowed.
+NCLR	139	139	0	-	139 PNG palette swatches	Palette member renders a direct color swatch from member colors
+TOTAL	5609	4820	789	-	1,288 PNG files + 3,652 BCFG CSV clip lists	1,288 PNG exports (all 1,168 passing image members; 120 sampled BCFG table PNGs) and 3,652 BCFG clip-list CSV files; 0 export failures

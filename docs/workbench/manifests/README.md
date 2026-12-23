@@ -159,6 +159,23 @@ The generator also reads these landed, in-repo evidence files:
   bytes and format id; applied per row by `resource_id` / `status`; pass rows
   require `zip_reader`, `sevenzip_test` and `child_hashes` all `pass` and a
   64-hex `zip_sha256`; written by `tests/coverage/Invoke-DqixPackageCommonFormatProof.ps1`)
+- `docs/workbench/export-data-table-common-format-manifest-2026-12-23.tsv`
+  (60 open data-table rows: 46 parsed NAT members pass CSV/JSON checked with
+  Microsoft Excel 16.0 and Python 3.11, 14 named refusals carry their exact
+  ROM reason into `failure_reason`; applied per row by `resource_id` /
+  `original_path` / `status`)
+- `docs/workbench/export-data-table-common-format-proof-2026-12-23.tsv`
+  (data-table proof summary: 60 open rows, 46 export passes, 14 refusals;
+  written by `tests/coverage/Invoke-DqixDataTableCommonFormatProof.ps1`)
+- `docs/workbench/export-texture-member-common-format-manifest-2026-12-23.tsv`
+  (5,609 texture-member rows: 4,820 pass with 1,168 PNG image members and
+  3,652 BCFG clip-list CSV files, 120 also table PNG; 789 named refusals in
+  four groups: 224 NCGR no grid, 126 BCFG header variants, 291 BNSC pairing,
+  148 BNCG palette; applied per row by `resource_id` / `original_path` /
+  `status`; exact ROM reasons go into `failure_reason`)
+- `docs/workbench/export-texture-member-common-format-proof-2026-12-23.tsv`
+  (texture-member proof summary: 5,609 rows, 4,820 export passes, 789 named
+  refusals; from the real-ROM probe for `work/q2f-texture-member-export`)
 - `docs/workbench/coverage-timings.csv` named timing measurements
 
 Run from the repository root on Windows PowerShell 5.1:
