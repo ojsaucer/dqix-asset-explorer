@@ -1046,6 +1046,8 @@ namespace Dqix.Working
         readonly Button openChildren = new Button { Name = "AllFilesOpenChildren", Text = "Open children", AutoSize = true, Enabled = false };
         readonly Button openViewer = new Button { Name = "OpenInViewer", Text = "Open in viewer", AutoSize = true, Enabled = false };
         readonly Button extractSelected = new Button { Name = "ExtractSelectedFiles", Text = "Extract selected...", AutoSize = true, Enabled = false };
+        readonly Button exportTexturePng = new Button { Name = "ExportTextureMemberPng", Text = "Export PNG...", AutoSize = true, Enabled = false };
+        readonly Button exportTextureClips = new Button { Name = "ExportTextureMemberClips", Text = "Export clips...", AutoSize = true, Enabled = false };
         readonly Button buildInventory = new Button { Name = "AllFilesBuildInventory", Text = "Build inventory...", AutoSize = true, Visible = false };
         readonly ProgressBar extractProgress = new ProgressBar { Name = "AllFilesExtractProgress", Width = 120, Height = 16, Style = ProgressBarStyle.Continuous, Visible = false, Margin = new Padding(4, 5, 4, 0) };
         readonly Button cancelExtract = new Button { Name = "AllFilesCancelExtract", Text = "Cancel", AutoSize = true, Visible = false };
@@ -1117,6 +1119,8 @@ namespace Dqix.Working
             navBar.Controls.Add(openChildren);
             navBar.Controls.Add(openViewer);
             navBar.Controls.Add(extractSelected);
+            navBar.Controls.Add(exportTexturePng);
+            navBar.Controls.Add(exportTextureClips);
             navBar.Controls.Add(buildInventory);
             navBar.Controls.Add(extractProgress);
             navBar.Controls.Add(cancelExtract);
@@ -1170,6 +1174,8 @@ namespace Dqix.Working
             openChildren.Click += delegate { DqixInventoryRow row = currentRow; if (row != null) DrillInto(row); };
             openViewer.Click += delegate { OpenSelected(); };
             extractSelected.Click += delegate { PromptExtractSelected(); };
+            exportTexturePng.Click += delegate { PromptExportTexturePng(); };
+            exportTextureClips.Click += delegate { PromptExportTextureClips(); };
             buildInventory.Click += delegate { StartBuildInventory(); };
             cancelExtract.Click += delegate { CancelExtractBatch(); };
             showBytes.Click += delegate { ShowSelectedRange(); };
@@ -1204,7 +1210,7 @@ namespace Dqix.Working
             foreach (Control control in new Control[] { tools, searchBox, categoryFilter, formatFilter, extensionFilter, containerFilter,
                 statusFilter, extractionFilter, unknownsOnly, resetFilters, sortOrder, navBar, breadcrumbs, list, details, offsetBox, lengthBox,
                 showBytes, hexBox, pageFirst, pagePrevious, pageNext, pageLast, pageLabel, openChildren, openViewer, extractSelected,
-                buildInventory, extractProgress, cancelExtract, status, split })
+                exportTexturePng, exportTextureClips, buildInventory, extractProgress, cancelExtract, status, split })
                 if (control != null && !String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
             names.Sort(StringComparer.Ordinal);
             return String.Join(",", names.ToArray()) + "; RowsPerPage=" + PageSize.ToString(CultureInfo.InvariantCulture)
@@ -1216,7 +1222,7 @@ namespace Dqix.Working
             "AllFilesSearch", "AllFilesCategoryFilter", "AllFilesFormatFilter", "AllFilesExtensionFilter",
             "AllFilesContainerFilter", "AllFilesStatusFilter", "AllFilesExtractionFilter", "AllFilesUnknownsOnly",
             "AllFilesResetFilters", "AllFilesSortOrder", "AllFilesList", "AllFilesDetails", "AllFileOffset", "AllFileLength",
-            "ShowByteRange", "AllFileHex", "AllFilesOpenChildren", "OpenInViewer", "ExtractSelectedFiles",
+            "ShowByteRange", "AllFileHex", "AllFilesOpenChildren", "OpenInViewer", "ExtractSelectedFiles", "ExportTextureMemberPng", "ExportTextureMemberClips",
             "AllFilesBreadcrumbs", "AllFilesPageFirst", "AllFilesPagePrev", "AllFilesPageNext", "AllFilesPageLast",
             "AllFilesPageLabel", "AllFilesStatus", "AllFilesSplit", "AllFilesBuildInventory", "AllFilesExtractProgress",
             "AllFilesCancelExtract"
@@ -1779,6 +1785,8 @@ namespace Dqix.Working
             openChildren.Enabled = hasRow && currentRow.ChildCount > 0;
             openViewer.Enabled = hasRow;
             extractSelected.Enabled = !extracting && (hasRow || list.SelectedItems.Count > 0);
+            exportTexturePng.Enabled = !extracting && hasRow && DqixTextureMember.IsTextureMember(currentRow.OriginalFilename);
+            exportTextureClips.Enabled = !extracting && hasRow && String.Equals(DqixTextureMember.ExtensionOf(currentRow.OriginalFilename), ".bcfg", StringComparison.OrdinalIgnoreCase);
             pageLabel.AccessibleName = "Page " + (pageIndex + 1).ToString(CultureInfo.InvariantCulture) + " of " + pages.ToString(CultureInfo.InvariantCulture);
         }
 
@@ -2096,6 +2104,89 @@ namespace Dqix.Working
             return DqixAllFilesStore.MaterializeRow(EnsureSession(), row, workspace, directory);
         }
 
+        static string MemberPathForRow(DqixInventoryRow row)
+        {
+            if (row == null) return "";
+            string path = (row.OriginalPath ?? "").Replace('\\', '/');
+            int bang = path.LastIndexOf('!');
+            if (bang >= 0 && bang + 1 < path.Length) return path.Substring(bang + 1);
+            return row.OriginalFilename ?? "";
+        }
+
+        byte[] ReadResourceBytes(DqixResourceSession session, DqixInventoryRow row)
+        {
+            if (row == null) throw new ArgumentNullException("row");
+            long size = session.Size(row.ResourceId);
+            if (size > DqixTextureMember.MaxMemberBytes)
+                throw new InvalidDataException("Resource length " + size + " exceeds the " + DqixTextureMember.MaxMemberBytes + "-byte texture-member limit.");
+            List<byte> bytes = new List<byte>((int)size);
+            long offset = 0;
+            while (offset < size)
+            {
+                int wanted = (int)Math.Min((long)DqixResourceAccess.MaxRangeBytes, size - offset);
+                byte[] chunk = session.ReadRange(row.ResourceId, offset, wanted);
+                if (chunk.Length == 0) break;
+                bytes.AddRange(chunk);
+                offset += chunk.Length;
+            }
+            if (bytes.Count != size) throw new InvalidDataException("Read " + bytes.Count + " of " + size + " bytes for " + row.ResourceId + ".");
+            return bytes.ToArray();
+        }
+
+        public DqixTextureMemberPreview ReadTextureMember(DqixInventoryRow row)
+        {
+            if (row == null) return DqixTextureMember.Refuse("", "no inventory row given.");
+            if (!DqixTextureMember.IsTextureMember(row.OriginalFilename))
+                return DqixTextureMember.Refuse(row.OriginalFilename, "All Files PNG export supports texture-member formats (BNCG, BNCL, BNSC, NCGR, NCLR, BCFG).");
+            DqixResourceSession session = EnsureSession();
+            byte[] targetBytes = ReadResourceBytes(session, row);
+            List<DqixTextureMemberSource> sources = new List<DqixTextureMemberSource>();
+            if (inventory != null)
+            {
+                foreach (DqixInventoryRow sibling in inventory.Entries)
+                {
+                    if (sibling == null || sibling == row) continue;
+                    if (!String.Equals(sibling.ParentResourceId, row.ParentResourceId, StringComparison.Ordinal)) continue;
+                    if (!DqixTextureMember.IsImageMember(sibling.OriginalFilename)) continue;
+                    try
+                    {
+                        if (sibling.Size > DqixTextureMember.MaxMemberBytes) continue;
+                        sources.Add(new DqixTextureMemberSource(MemberPathForRow(sibling), ReadResourceBytes(session, sibling)));
+                    }
+                    catch (Exception) { }
+                }
+            }
+            return DqixTextureMember.Read(targetBytes, MemberPathForRow(row), sources);
+        }
+
+        public string ExportTexturePng(DqixInventoryRow row, string destinationPath)
+        {
+            using (DqixTextureMemberPreview preview = ReadTextureMember(row))
+            {
+                if (!preview.Ok) throw new InvalidDataException(preview.Describe());
+                string hash = DqixTextureMember.ExportPng(preview, destinationPath);
+                lastOpenMessage = "Texture member PNG: " + preview.Describe();
+                status.Text = "All Files: exported " + preview.Width + "x" + preview.Height + " PNG for " + preview.SourceName + " (SHA256 " + hash + ").";
+                return hash;
+            }
+        }
+
+        public string ExportTextureClips(DqixInventoryRow row, string destinationPath)
+        {
+            if (row == null) throw new ArgumentNullException("row");
+            if (!String.Equals(DqixTextureMember.ExtensionOf(row.OriginalFilename), ".bcfg", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Clip-list export applies only to BCFG texture members; this row is " + row.OriginalFilename + ".");
+            DqixResourceSession session = EnsureSession();
+            byte[] bytes = ReadResourceBytes(session, row);
+            DqixBcfgPreview preview = DqixBcfgPreview.Read(bytes, MemberPathForRow(row));
+            if (preview.Status != "ok") throw new InvalidDataException(preview.Describe());
+            string format = Path.GetExtension(destinationPath ?? "").TrimStart('.').ToLowerInvariant();
+            if (format != "csv" && format != "json" && format != "txt") format = "csv";
+            string hash = preview.ExportClipList(destinationPath, format);
+            status.Text = "All Files: exported BCFG clip list " + Path.GetFileName(destinationPath) + " (SHA256 " + hash + ").";
+            return hash;
+        }
+
         public DqixExtractionResult ExtractSelected(string destinationFolder)
         {
             List<DqixInventoryRow> rows = SelectedRows();
@@ -2237,6 +2328,39 @@ namespace Dqix.Working
                 Thread.Sleep(10);
             }
             return !extracting;
+        }
+
+        void PromptExportTexturePng()
+        {
+            DqixInventoryRow row = currentRow;
+            if (row == null) { status.Text = "All Files: select a texture-member row before exporting PNG."; return; }
+            if (!DqixTextureMember.IsImageMember(row.OriginalFilename)) { status.Text = "All Files: the selected row is not a texture image member (BNCG, BNCL, BNSC, NCGR, NCLR)."; return; }
+            using (SaveFileDialog dialog = new SaveFileDialog())
+            {
+                dialog.Title = "Export texture member as PNG";
+                dialog.Filter = "PNG image (*.png)|*.png";
+                dialog.FileName = DqixTextureMember.SafeStem(row.OriginalFilename) + ".png";
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                try { ExportTexturePng(row, dialog.FileName); }
+                catch (Exception error) { status.Text = "All Files: PNG export refused: " + error.Message; }
+            }
+        }
+
+        void PromptExportTextureClips()
+        {
+            DqixInventoryRow row = currentRow;
+            if (row == null) { status.Text = "All Files: select a BCFG row before exporting its clip list."; return; }
+            if (!String.Equals(DqixTextureMember.ExtensionOf(row.OriginalFilename), ".bcfg", StringComparison.OrdinalIgnoreCase))
+            { status.Text = "All Files: clip-list export applies only to BCFG rows."; return; }
+            using (SaveFileDialog dialog = new SaveFileDialog())
+            {
+                dialog.Title = "Export BCFG clip list (CSV, JSON or TXT)";
+                dialog.Filter = "CSV clip list (*.csv)|*.csv|JSON clip list (*.json)|*.json|Text clip list (*.txt)|*.txt";
+                dialog.FileName = DqixTextureMember.SafeStem(row.OriginalFilename) + "-clips.csv";
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                try { ExportTextureClips(row, dialog.FileName); }
+                catch (Exception error) { status.Text = "All Files: clip export refused: " + error.Message; }
+            }
         }
 
         void PromptExtractSelected()

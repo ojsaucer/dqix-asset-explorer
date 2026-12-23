@@ -2229,6 +2229,7 @@ public sealed class DqixTextureViewer : Form
     public DqixScreenLayerPreviewPanel ScreenLayerPreviewPanel { get; private set; }
     public DqixLooseBinPreviewPanel LooseBinPreviewPanel { get; private set; }
     public DqixBcfgPreviewPanel BcfgPreviewPanel { get; private set; }
+    public DqixTextureMemberPreviewPanel TextureMemberPanel { get; private set; }
     public DqixGenericInspectorPanel GenericInspectorPanel { get; private set; }
     public DqixEventScriptPreview LastEventScriptPreview { get; private set; }
     public DqixBattleActionPreview LastBattleActionPreview { get; private set; }
@@ -3208,6 +3209,8 @@ public sealed class DqixTextureViewer : Form
     {
         if (row != null && String.Equals((row.DetectedFormat ?? "").Trim(), "BCFG", StringComparison.OrdinalIgnoreCase))
             return OpenBcfgRow(row, display);
+        if (row != null && DqixTextureMember.IsTextureMember(row.OriginalFilename))
+            return OpenTextureMemberRow(row, display);
         DqixAssociationOutcome outcome = ResolveTextureAssociation(library, row, display);
         if (!outcome.Matched)
         {
@@ -3487,6 +3490,29 @@ public sealed class DqixTextureViewer : Form
         if (PackageView != null && PackageView.SelectedContainer != null && PackageView.SelectedContainer.Kind == "count+offset")
             return "Packages: " + name + " - " + DqixAllFilesRoute.TdataSectionReason;
         byte[] bytes = data ?? new byte[0];
+        if (PackageView != null && DqixTextureMember.IsImageMember(name))
+        {
+            EnsureReportPanels();
+            DqixTextureMemberPreview preview = DqixTextureMember.Read(bytes, name, PackageView.TextureMemberSources());
+            TextureMemberPanel.ShowPreview(preview);
+            TabControl tabs = (TabControl)Controls.Find("InspectorTabs", true)[0];
+            if (tabs != null && tabs.TabPages["TextureMemberTab"] != null) tabs.SelectedTab = tabs.TabPages["TextureMemberTab"];
+            UpdateShellPanelControls();
+            string message = "Texture members: " + preview.Describe();
+            status.Text = message;
+            return message;
+        }
+        if (PackageView != null && String.Equals(DqixTextureMember.ExtensionOf(name), ".bcfg", StringComparison.OrdinalIgnoreCase))
+        {
+            EnsureReportPanels();
+            DqixBcfgPreview preview = BcfgPreviewPanel.ShowBytes(bytes, name);
+            TabControl tabs = (TabControl)Controls.Find("InspectorTabs", true)[0];
+            if (tabs != null && tabs.TabPages["BcfgTab"] != null) tabs.SelectedTab = tabs.TabPages["BcfgTab"];
+            UpdateShellPanelControls();
+            string message = "BCFG packages: " + preview.Describe();
+            status.Text = message;
+            return message;
+        }
         string kind = DqixContainerReader.SniffKindWithPath(name ?? String.Empty, bytes, bytes.Length);
         if (kind == "GPC2") return "Packages: " + name + " is a nested GPC2 package; open its inventory row instead.";
         if (kind == "NARC" || kind == "PAC" || kind == "CountOffset" || kind == "prefixed-GPC1" || kind == "GPC1")
@@ -3566,7 +3592,7 @@ public sealed class DqixTextureViewer : Form
     {
         if (NatPreviewPanel != null && BeffPreviewPanel != null && SoundDefinesPreviewPanel != null
             && ScriptDatPreviewPanel != null && ScreenLayerPreviewPanel != null && LooseBinPreviewPanel != null
-            && BcfgPreviewPanel != null && GenericInspectorPanel != null) return;
+            && BcfgPreviewPanel != null && TextureMemberPanel != null && GenericInspectorPanel != null) return;
         TabControl tabs = (TabControl)Controls.Find("InspectorTabs", true)[0];
         if (NatPreviewPanel == null)
         {
@@ -3624,6 +3650,14 @@ public sealed class DqixTextureViewer : Form
             tabs.TabPages.Add(tab);
             theme.Apply(tab);
         }
+        if (TextureMemberPanel == null)
+        {
+            TextureMemberPanel = new DqixTextureMemberPreviewPanel { Dock = DockStyle.Fill, Name = "TextureMemberPanel" };
+            TabPage tab = new TabPage("Texture members") { Name = "TextureMemberTab" };
+            tab.Controls.Add(TextureMemberPanel);
+            tabs.TabPages.Add(tab);
+            theme.Apply(tab);
+        }
         if (GenericInspectorPanel == null)
         {
             GenericInspectorPanel = new DqixGenericInspectorPanel { Dock = DockStyle.Fill, Name = "GenericInspectorPanel" };
@@ -3641,6 +3675,15 @@ public sealed class DqixTextureViewer : Form
             { DqixBcfgPreview preview = BcfgPreviewPanel.ShowMember(archive, member); return "BCFG packages: " + preview.Describe(); },
             delegate(byte[] bytes, string name)
             { DqixBcfgPreview preview = BcfgPreviewPanel.ShowBytes(bytes, name); return "BCFG packages: " + preview.Describe(); });
+    }
+
+    string OpenTextureMemberRow(DqixInventoryRow row, string display)
+    {
+        return OpenTablePanelRow(row, display, "Texture member", "TextureMemberTab",
+            delegate(string archive, string member)
+            { DqixTextureMemberPreview preview = TextureMemberPanel.ShowMember(archive, member); return "Texture members: " + preview.Describe(); },
+            delegate(byte[] bytes, string name)
+            { DqixTextureMemberPreview preview = TextureMemberPanel.ShowBytes(bytes, name); return "Texture members: " + preview.Describe(); });
     }
 
     string OpenGenericInspectorRow(DqixInventoryRow row, string display)
@@ -12909,6 +12952,12 @@ public sealed class DqixPackagePanel : UserControl
             using (FolderBrowserDialog dialog = new FolderBrowserDialog { Description = "Choose a separate folder for the chosen member." })
                 if (dialog.ShowDialog(this) == DialogResult.OK) Run(delegate { ExportSelectedMemberTo(dialog.SelectedPath); });
         };
+        Button exportMemberPng = new Button { Name = "ExportPackageMemberPng", Text = "Export PNG...", AutoSize = true };
+        exportMemberPng.Click += delegate
+        {
+            using (FolderBrowserDialog dialog = new FolderBrowserDialog { Description = "Choose a separate folder for the chosen member PNG." })
+                if (dialog.ShowDialog(this) == DialogResult.OK) Run(delegate { ExportSelectedMemberPngTo(dialog.SelectedPath); });
+        };
         Button original = new Button { Name = "ExportPackageOriginal", Text = "Export package (original form)...", AutoSize = true };
         original.Click += delegate
         {
@@ -12928,7 +12977,7 @@ public sealed class DqixPackagePanel : UserControl
             }
         };
         tools.Controls.Add(new Label { Text = "Package", AutoSize = true });
-        tools.Controls.Add(packages); tools.Controls.Add(openMember); tools.Controls.Add(extractMember); tools.Controls.Add(original); tools.Controls.Add(parts);
+        tools.Controls.Add(packages); tools.Controls.Add(openMember); tools.Controls.Add(extractMember); tools.Controls.Add(exportMemberPng); tools.Controls.Add(original); tools.Controls.Add(parts);
         Controls.Add(members); Controls.Add(memberDetails); Controls.Add(status); Controls.Add(tools);
         packages.SelectedIndexChanged += delegate { Run(ShowSelected); };
         members.SelectedIndexChanged += delegate
@@ -13272,6 +13321,93 @@ public sealed class DqixPackagePanel : UserControl
             return LastExportDirectory;
         }
         throw new InvalidOperationException("Select a package first.");
+    }
+
+    byte[] MemberDataAt(int index)
+    {
+        if (container != null)
+        {
+            DqixArchiveMember member = container.MemberAt(index);
+            return member == null ? null : member.Data;
+        }
+        if (current != null && index >= 0 && index < current.Members.Count) return current.Members[index].Data;
+        return null;
+    }
+
+    string MemberNameAt(int index)
+    {
+        if (container != null)
+        {
+            DqixArchiveMember member = container.MemberAt(index);
+            return member == null ? "" : DqixContainerView.MemberName(member);
+        }
+        if (current != null && index >= 0 && index < current.Members.Count) return current.Members[index].Name;
+        return "";
+    }
+
+    public List<DqixTextureMemberSource> TextureMemberSources()
+    {
+        List<DqixTextureMemberSource> sources = new List<DqixTextureMemberSource>();
+        int count = container != null ? container.Members.Count : (current != null ? current.Members.Count : 0);
+        for (int i = 0; i < count; i++)
+        {
+            byte[] data = MemberDataAt(i);
+            if (data == null) continue;
+            sources.Add(new DqixTextureMemberSource(MemberNameAt(i), data));
+        }
+        return sources;
+    }
+
+    public DqixTextureMemberPreview ReadTextureMember(int index)
+    {
+        if (container == null && current == null) throw new InvalidOperationException("Select a package first.");
+        if (index < 0 || index >= MemberCount) throw new ArgumentOutOfRangeException("index");
+        return DqixTextureMember.Read(MemberDataAt(index), MemberNameAt(index), TextureMemberSources());
+    }
+
+    public DqixTextureMemberPreview ReadSelectedTextureMember()
+    {
+        int index = SelectedMemberIndex();
+        if (index < 0) throw new InvalidOperationException("Select a member first.");
+        return ReadTextureMember(index);
+    }
+
+    public string ExportMemberPng(int index, string destinationPath)
+    {
+        using (DqixTextureMemberPreview preview = ReadTextureMember(index))
+        {
+            if (!preview.Ok) throw new InvalidDataException(preview.Describe());
+            string hash = DqixTextureMember.ExportPng(preview, destinationPath);
+            status.Text = "Exported PNG " + preview.Width + "x" + preview.Height + " for \"" + preview.SourceName + "\" (PNG SHA256 " + hash + ").";
+            return hash;
+        }
+    }
+
+    public string ExportSelectedMemberPng(string destinationPath)
+    {
+        int index = SelectedMemberIndex();
+        if (index < 0) throw new InvalidOperationException("Select a member first.");
+        return ExportMemberPng(index, destinationPath);
+    }
+
+    public string ExportSelectedMemberPngTo(string parent)
+    {
+        int index = SelectedMemberIndex();
+        if (index < 0) throw new InvalidOperationException("Select a member first.");
+        if (String.IsNullOrEmpty(parent)) throw new ArgumentException("A destination folder is required.");
+        string full = Path.GetFullPath(parent);
+        if (!Directory.Exists(full)) throw new DirectoryNotFoundException("The export parent folder must already exist: " + parent);
+        string pngName = DqixTextureMember.SafeStem(MemberNameAt(index)) + ".png";
+        string packageStem = Path.GetFileNameWithoutExtension(current == null || String.IsNullOrEmpty(current.Path) ? "package" : current.Path);
+        if (String.IsNullOrEmpty(packageStem)) packageStem = "package";
+        string output = Path.Combine(full, packageStem + "-png-" + Guid.NewGuid().ToString("N"));
+        DqixExportRules.RequireNewFolder(output);
+        Directory.CreateDirectory(output);
+        string path = Path.Combine(output, pngName);
+        string hash = ExportMemberPng(index, path);
+        LastExportDirectory = output;
+        status.Text = "Wrote PNG \"" + path + "\" (PNG SHA256 " + hash + ").";
+        return path;
     }
 
     public string ExportMemberTo(string memberName, string parent)
