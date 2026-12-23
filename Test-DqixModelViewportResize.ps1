@@ -768,9 +768,9 @@ try {
     $browser.SelectJoint(-1); Pump
     Assert 'Clearing node selection removes the node marker' ($browser.SelectedJointIndex -eq -1 -and (Field $browser 'raster').MarkerLines.Count -eq 0)
     $clipSelected=$browser.SelectClip('test-clip')
-    Assert 'Clip selection enables transport, scrub and bind-pose controls' ($clipSelected -and $clipCombo.SelectedIndex -eq 1 -and $playButton.Enabled -and $stopButton.Enabled -and $resetButton.Enabled -and $scrub.Enabled -and $scrub.Maximum -eq 2 -and $scrub.Value -eq 0 -and $browser.AnimationFrame -eq 0)
+    Assert 'Clip selection enables transport, scrub and bind-pose controls' ($clipSelected -and $clipCombo.SelectedIndex -eq 1 -and $playButton.Enabled -and (-not $stopButton.Enabled) -and $resetButton.Enabled -and $scrub.Enabled -and $scrub.Maximum -eq 2 -and $scrub.Value -eq 0 -and $browser.AnimationFrame -eq 0)
     $browser.PlayAnimation('test-clip'); Pump
-    Assert 'Play starts playback and shows Pause' ($browser.IsAnimating -and $playButton.Text -eq 'Pause')
+    Assert 'Play starts playback and shows Pause' ($browser.IsAnimating -and $playButton.Text -eq 'Pause' -and $stopButton.Enabled)
     $browser.PauseAnimation(); Pump
     Assert 'Pause stops playback and restores the Play label' ((-not $browser.IsAnimating) -and $playButton.Text -eq 'Play')
     $scrub.Value=1; Pump
@@ -789,7 +789,7 @@ try {
     $singleSelected=$browser.SelectClip('stand')
     Assert 'Single-frame clip is listed and selectable' ($singleSelected -and $clipCombo.Items.Count -eq 3 -and $clipCombo.SelectedIndex -eq 2 -and $playButton.Enabled -and $browser.AnimationFrame -eq 0)
     $browser.PlayAnimation('stand'); Pump
-    Assert 'Single-frame clip Play is accepted and holds frame zero' ($browser.IsAnimating -and $browser.StatusText.Contains("Playing 'stand'") -and $browser.AnimationFrame -eq 0)
+    Assert 'Single-frame clip Play is accepted and holds frame zero' ((-not $browser.IsAnimating) -and $browser.StatusText.Contains("Showing 'stand'") -and $browser.AnimationFrame -eq 0)
     $browser.PauseAnimation(); Pump
     Assert 'Single-frame clip pauses cleanly' ((-not $browser.IsAnimating) -and $playButton.Text -eq 'Play')
     $animResult.UnavailableAnimations=1

@@ -816,7 +816,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         void AddViewToggle(Forms.FlowLayoutPanel tools, Forms.CheckBox box, string text, string name, EventHandler action)
     {
-        box.Text = text; box.Name = name; box.AccessibleName = text; box.AutoSize = true; box.Margin = new Forms.Padding(8, 6, 8, 2);
+        box.Text = text; box.Name = name; box.AccessibleName = text; box.AutoSize = true; box.Margin = new Forms.Padding(8, 3, 8, 1);
         box.CheckedChanged += delegate { if (box.Checked) action(box, EventArgs.Empty); else action(box, EventArgs.Empty); };
         themeChecks.Add(box);
         tools.Controls.Add(box);
@@ -1371,12 +1371,12 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         // Model picking group: search, catalogue filters and the file actions. Every action button
         // in the group takes the same size from the widest label, at any display scale.
-        var filters = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink, WrapContents = true, Name = "ModelFilters", Padding = new Forms.Padding(4, 3, 4, 3), Margin = new Forms.Padding(0) };
+        var filters = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink, WrapContents = true, Name = "ModelFilters", Padding = new Forms.Padding(4, 1, 4, 1), Margin = new Forms.Padding(0) };
         themePanels.Add(filters);
-        filters.Controls.Add(MutedLabel("Source", 4, 9, 2, 2));
-        query.Width = 110; query.Name = "ModelSearch"; query.Margin = new Forms.Padding(2, 4, 8, 2); filters.Controls.Add(query);
-        filters.Controls.Add(MutedLabel("Filter by", 4, 9, 2, 2));
-        groupFilter.Name = "ModelGroupFilter"; groupFilter.DropDownStyle = Forms.ComboBoxStyle.DropDownList; groupFilter.Width = 120; groupFilter.Margin = new Forms.Padding(2, 4, 8, 2);
+        filters.Controls.Add(MutedLabel("Source", 4, 4, 2, 1));
+        query.Width = 110; query.Name = "ModelSearch"; query.Margin = new Forms.Padding(2, 2, 8, 1); filters.Controls.Add(query);
+        filters.Controls.Add(MutedLabel("Filter by", 4, 4, 2, 1));
+        groupFilter.Name = "ModelGroupFilter"; groupFilter.DropDownStyle = Forms.ComboBoxStyle.DropDownList; groupFilter.Width = 120; groupFilter.Margin = new Forms.Padding(2, 2, 8, 1);
         groupFilter.AccessibleName = "Filter by model group";
         groupFilter.AccessibleDescription = "All, or a catalog category group; Event uses the catalog event_lv5 and btarc CHR source families. Models with no catalog category appear under Unclassified.";
         foreach (string groupName in DqixModelCatalogGroups.Names) groupFilter.Items.Add(groupName);
@@ -1384,13 +1384,13 @@ public sealed class DqixModelBrowser : Forms.UserControl
         filters.Controls.Add(groupFilter);
 
         animationsPanelToggle.Text = "Animations panel"; animationsPanelToggle.Name = "ModelAnimationsPanel"; animationsPanelToggle.Checked = false;
-        animationsPanelToggle.AutoSize = true; animationsPanelToggle.Margin = new Forms.Padding(4, 5, 8, 3); animationsPanelToggle.AccessibleName = "Show animations panel";
+        animationsPanelToggle.AutoSize = true; animationsPanelToggle.Margin = new Forms.Padding(4, 3, 8, 1); animationsPanelToggle.AccessibleName = "Show animations panel";
         animationsPanelToggle.AccessibleDescription = "Shows or hides the optional model animations panel at the bottom of the Models tab.";
         animationsPanelToggle.CheckedChanged += delegate { if (disposed) return; Action changed = AnimationsPanelChanged; if (changed != null) changed(); };
         themeChecks.Add(animationsPanelToggle);
         filters.Controls.Add(animationsPanelToggle);
 
-        selectedOnly.Text = "Selected image only"; selectedOnly.AccessibleName = "Models using the inspected image"; selectedOnly.Checked = true; selectedOnly.AutoSize = true; selectedOnly.Name = "SelectedModelContexts"; selectedOnly.Margin = new Forms.Padding(4, 5, 8, 3);
+        selectedOnly.Text = "Selected image only"; selectedOnly.AccessibleName = "Models using the inspected image"; selectedOnly.Checked = true; selectedOnly.AutoSize = true; selectedOnly.Name = "SelectedModelContexts"; selectedOnly.Margin = new Forms.Padding(4, 3, 8, 1);
         themeChecks.Add(selectedOnly);
         filters.Controls.Add(selectedOnly);
 
@@ -1414,9 +1414,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
         rebuild = ModelButton(pickButtons, "Rebuild cache", "RebuildModel", DqixModelButtonKind.Quiet, delegate { StartPreview(true); });
         rebuild.AccessibleName = "Rebuild derived cache"; rebuild.Enabled = false; filters.Controls.Add(rebuild);
 
-        var monsterBox = new Forms.TextBox { Width = 90, Name = "MonsterModelName", AccessibleName = "Monster model name", Margin = new Forms.Padding(2, 4, 6, 2) };
+        var monsterBox = new Forms.TextBox { Width = 90, Name = "MonsterModelName", AccessibleName = "Monster model name", Margin = new Forms.Padding(2, 2, 6, 1) };
         monsterBox.AccessibleDescription = "Bestiary modelName stem (ASCII letters/digits/underscore); resolves to data/pack_lv5/enemy.gp2 > <name>.mon. Numeric monster ids are not mapped.";
-        filters.Controls.Add(MutedLabel("Monster", 6, 9, 2, 2));
+        filters.Controls.Add(MutedLabel("Monster", 6, 4, 2, 1));
         filters.Controls.Add(monsterBox);
         DqixModelButton findMonsterButton = ModelButton(pickButtons, "Find", "FindMonsterModel", DqixModelButtonKind.Secondary, delegate {
             try
@@ -1435,17 +1435,17 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         // Animation transport: clip picker, Play, Stop, Rest pose, speed choices and Advanced.
         animationStrip.Dock = Forms.DockStyle.Fill; animationStrip.AutoSize = true; animationStrip.AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink;
-        animationStrip.FlowDirection = Forms.FlowDirection.TopDown; animationStrip.WrapContents = false; animationStrip.Margin = new Forms.Padding(0); animationStrip.Padding = new Forms.Padding(2, 1, 2, 3);
+        animationStrip.FlowDirection = Forms.FlowDirection.TopDown; animationStrip.WrapContents = false; animationStrip.Margin = new Forms.Padding(0); animationStrip.Padding = new Forms.Padding(0, 0, 0, 2);
         themePanels.Add(animationStrip);
 
         // The tools row is sized from its own preferred height on every resize, so a forced width
         // can never fight AutoSize and leave children at stale positions (the overlapping labels).
-        animationTools.AutoSize = false; animationTools.WrapContents = true; animationTools.Margin = new Forms.Padding(0); animationTools.Padding = new Forms.Padding(3, 1, 3, 1);
+        animationTools.AutoSize = false; animationTools.WrapContents = true; animationTools.Margin = new Forms.Padding(0); animationTools.Padding = new Forms.Padding(3, 0, 3, 0);
         animationTools.BackColor = System.Drawing.Color.Transparent;
 
-        animationTools.Controls.Add(MutedLabel("Anim", 3, 8, 3, 3));
+        animationTools.Controls.Add(MutedLabel("Anim", 3, 4, 3, 1));
         clipBox.Width = 170; clipBox.DropDownWidth = 300; clipBox.DropDownStyle = Forms.ComboBoxStyle.DropDownList; clipBox.Name = "AnimationClip"; clipBox.AccessibleName = "Animation clip";
-        clipBox.Margin = new Forms.Padding(2, 5, 6, 4);
+        clipBox.Margin = new Forms.Padding(2, 2, 6, 2);
         clipBox.AccessibleDescription = "Source-bound NSBCA clips, including nested monster idle and battle-motion archives; smooth SRT sampling (stepped mode optional). Rest is the default.";
         animationTools.Controls.Add(clipBox);
 
@@ -1480,7 +1480,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         animationTools.Controls.Add(animationSpeed);
 
         animationScrub.Minimum = 0; animationScrub.Maximum = 0; animationScrub.TickFrequency = 1; animationScrub.SmallChange = 1; animationScrub.LargeChange = 1;
-        animationScrub.AutoSize = false; animationScrub.Width = 96; animationScrub.Height = 26; animationScrub.Name = "AnimationScrub"; animationScrub.AccessibleName = "Scrub animation frame"; animationScrub.Margin = new Forms.Padding(8, 4, 3, 2); animationTools.Controls.Add(animationScrub);
+        animationScrub.AutoSize = false; animationScrub.Width = 96; animationScrub.Height = 24; animationScrub.Name = "AnimationScrub"; animationScrub.AccessibleName = "Scrub animation frame"; animationScrub.Margin = new Forms.Padding(8, 2, 3, 2); animationTools.Controls.Add(animationScrub);
 
         animationStrip.Controls.Add(animationTools);
 
@@ -1542,6 +1542,13 @@ public sealed class DqixModelBrowser : Forms.UserControl
         animationStrip.SizeChanged += delegate { LayoutAnimationStrip(); };
         advancedAnimationPanel.SizeChanged += delegate { LayoutAnimationStrip(); };
         animationDetails.SizeChanged += delegate { LayoutAnimationStrip(); };
+        // A child label that changes text can wrap the tools onto one more row without changing the
+        // strip size. The tools panel has AutoSize off, so follow the wrapped layout here.
+        advancedAnimationTools.Layout += delegate {
+            if (disposed || layingOutAdvancedAnimation || advancedAnimationTools.Parent == null) return;
+            int wantedHeight = advancedAnimationTools.GetPreferredSize(new System.Drawing.Size(advancedAnimationTools.Width, 0)).Height;
+            if (advancedAnimationTools.Height != wantedHeight) LayoutAnimationStrip();
+        };
 
         animationStrip.Enabled = true;
         layout.Controls.Add(filters, 0, 0);
@@ -1620,7 +1627,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                 var viewButtons = new DqixModelButtonGroup();
         var exportButtons = new DqixModelButtonGroup();
-        var tools = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink, WrapContents = true, Name = "ModelTools", Margin = new Forms.Padding(0), Padding = new Forms.Padding(4, 2, 4, 2) };
+        var tools = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink, WrapContents = true, Name = "ModelTools", Margin = new Forms.Padding(0), Padding = new Forms.Padding(4, 1, 4, 1) };
         themePanels.Add(tools);
 
         // View group: Fit, Reset, Rotate, zoom and the light angle. One button size for the group.
@@ -1629,7 +1636,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         viewGroup.Controls.Add(ModelButton(viewButtons, "Reset", "ResetModel", DqixModelButtonKind.Secondary, delegate { ResetCamera(); }));
 
         dsScreenToggle.Text = "DS screen"; dsScreenToggle.Name = "DsScreenToggle"; dsScreenToggle.AccessibleName = "Authentic DS screen (256x192)";
-        dsScreenToggle.Checked = dsScreen; dsScreenToggle.AutoSize = true; dsScreenToggle.Margin = new Forms.Padding(8, 6, 8, 2);
+        dsScreenToggle.Checked = dsScreen; dsScreenToggle.AutoSize = true; dsScreenToggle.Margin = new Forms.Padding(8, 3, 8, 1);
         dsScreenToggle.CheckedChanged += delegate { if (changing) return; DsScreen = dsScreenToggle.Checked; };
         themeChecks.Add(dsScreenToggle);
         viewGroup.Controls.Add(dsScreenToggle);
@@ -1641,9 +1648,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
         AddViewToggle(viewGroup, texturesToggle, "Textures", "ModelTextures", delegate { Textures = texturesToggle.Checked; });
         boundsToggle.Checked = false;
         AddViewToggle(viewGroup, boundsToggle, "Bounds", "ModelBounds", delegate { ShowBounds = boundsToggle.Checked; });
-        lightAngleLabel.Text = "Light 0 deg"; lightAngleLabel.Name = "ModelLightAngleLabel"; lightAngleLabel.AutoSize = true; lightAngleLabel.Margin = new Forms.Padding(8, 9, 2, 3);
+        lightAngleLabel.Text = "Light 0 deg"; lightAngleLabel.Name = "ModelLightAngleLabel"; lightAngleLabel.AutoSize = true; lightAngleLabel.Margin = new Forms.Padding(8, 3, 2, 2);
         themeMutedLabels.Add(lightAngleLabel);
-        lightAngle.Minimum = 0; lightAngle.Maximum = 360; lightAngle.TickFrequency = 45; lightAngle.Value = 0; lightAngle.AutoSize = false; lightAngle.Width = 100; lightAngle.Height = 26; lightAngle.Name = "ModelLightAngle"; lightAngle.AccessibleName = "Light angle"; lightAngle.Margin = new Forms.Padding(2, 3, 4, 2);
+        lightAngle.Minimum = 0; lightAngle.Maximum = 360; lightAngle.TickFrequency = 45; lightAngle.Value = 0; lightAngle.AutoSize = false; lightAngle.Width = 100; lightAngle.Height = 26; lightAngle.Name = "ModelLightAngle"; lightAngle.AccessibleName = "Light angle"; lightAngle.Margin = new Forms.Padding(2, 2, 4, 1);
         lightAngle.ValueChanged += delegate { if (changing || settingLightAngle) return; LightAngle = lightAngle.Value; };
         viewGroup.Controls.Add(lightAngleLabel); viewGroup.Controls.Add(lightAngle);
 
@@ -1686,7 +1693,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         // The status strip row stays AutoSize so its height follows the strip at every DPI scale.
         layout.Controls.Add(tools, 0, 2); layout.Controls.Add(statusHost, 0, 3);
-        meshPanel = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = false, ColumnCount = 2, RowCount = 1, Name = "ModelInspection", Height = 100, Margin = new Forms.Padding(4, 3, 4, 3), Padding = new Forms.Padding(0) };
+        meshPanel = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = false, ColumnCount = 2, RowCount = 1, Name = "ModelInspection", Height = 92, Margin = new Forms.Padding(4, 2, 4, 2), Padding = new Forms.Padding(0) };
         meshPanel.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Absolute, 210));
         meshPanel.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
         meshPanel.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Percent, 100));
