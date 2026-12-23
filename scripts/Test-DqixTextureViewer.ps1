@@ -419,14 +419,16 @@ public static class DqixFolderPickerTest
     $zoomIn=$nativeTools.Controls.Find('TextureZoomIn',$false)[0];$zoomOut=$nativeTools.Controls.Find('TextureZoomOut',$false)[0]
     $zoomFit=$nativeTools.Controls.Find('TextureFit',$false)[0];$zoomOne=$nativeTools.Controls.Find('TextureOneToOne',$false)[0]
     $zoomBox=$nativeTools.Controls.Find('TextureZoom',$false)[0]
+    # The zoom controls now sit in the 2D menu; the hidden pane controls still run the same handlers.
+    function ClickHidden($Control){$Control.GetType().GetMethod('OnClick',[Reflection.BindingFlags]'Instance,NonPublic').Invoke($Control,@([EventArgs]::Empty))}
     $nativeSurface.Zoom=1
-    $zoomIn.PerformClick();$zoomIn.PerformClick()
+    ClickHidden $zoomIn;ClickHidden $zoomIn
     Assert 'Zoom in doubles pixel-accurate display zoom and updates the zoom box' ($nativeSurface.Zoom -eq 4 -and [int]$zoomBox.SelectedItem -eq 4)
-    $zoomOut.PerformClick()
+    ClickHidden $zoomOut
     Assert 'Zoom out halves display zoom and updates the zoom box' ($nativeSurface.Zoom -eq 2 -and [int]$zoomBox.SelectedItem -eq 2)
-    $zoomOne.PerformClick()
+    ClickHidden $zoomOne
     Assert '1:1 returns the selected texture to true size' ($nativeSurface.Zoom -eq 1 -and [int]$zoomBox.SelectedItem -eq 1)
-    $zoomFit.PerformClick()
+    ClickHidden $zoomFit
     Assert 'Fit chooses the largest whole zoom that fits the preview pane' ($nativeSurface.Zoom -eq $nativeSurface.FitZoom() -and @(1,2,4,8) -contains $nativeSurface.Zoom)
     $nativeSurface.Zoom=1
     $checker=$viewer.Controls.Find('TransparencyCheckerboard',$true)[0]
