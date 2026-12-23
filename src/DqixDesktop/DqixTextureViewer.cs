@@ -2255,6 +2255,18 @@ public sealed class DqixTextureViewer : Form
     private ToolStripButton inspectorButton, previewButton;
     private ToolStripDropDownButton exportMenuButton;
     private ToolStripMenuItem gridMenuItem, themeMenuItem, detailsMenuItem, inspectorMenuItem, navMenuItem, previewMenuItem, exportGltfMenuItem, exportObjMenuItem, exportGlbMenuItem, exportSelectedMenuItem, exportPreviewMenuItem;
+    // The six top menus carry the viewer settings that used to sit in the preview panes. Each viewer
+    // has its own checkable items so a choice applies to that viewer only.
+    private ToolStripMenuItem checkerboardMenuItem, textMenuOrderMenuItem, textFileOrderMenuItem, gameFontAtlasMenuItem;
+    private readonly ToolStripMenuItem[] textureZoomMenuItems = new ToolStripMenuItem[4];
+    private readonly ToolStripMenuItem[] spriteZoomMenuItems = new ToolStripMenuItem[4];
+    private readonly ToolStripMenuItem[] fontZoomMenuItems = new ToolStripMenuItem[4];
+    private readonly ToolStripMenuItem[] symbolZoomMenuItems = new ToolStripMenuItem[4];
+    private readonly ToolStripMenuItem[] texturePaddingMenuItems = new ToolStripMenuItem[4];
+    private readonly ToolStripMenuItem[] spritePaddingMenuItems = new ToolStripMenuItem[4];
+    private readonly ToolStripMenuItem[] backgroundMenuItems = new ToolStripMenuItem[4];
+    private readonly Dictionary<string, ToolStripMenuItem> modelMenuToggles = new Dictionary<string, ToolStripMenuItem>(StringComparer.Ordinal);
+    private ComboBox nativePadBox, spritePadBox;
     private ComboBox previewBackground;
     private Label previewBackgroundLabel;
     private TabPage researchTab;
@@ -2977,6 +2989,7 @@ public sealed class DqixTextureViewer : Form
             // would make the fill control dock first and cover it.
             tab.Controls.Add(note);
         }
+        HideViewerChoice(browser, "SymbolZoom");
         inspectorTabs.TabPages.Add(tab);
         theme.Apply(tab);
     }
@@ -2986,6 +2999,7 @@ public sealed class DqixTextureViewer : Form
         DqixFontBrowser browser = new DqixFontBrowser(FontWorkspace ?? String.Empty, library, FontManifestSHA256);
         browser.Canvas.Appearance = previewAppearance;
         FontBrowser = browser;
+        HideViewerChoice(browser, "FontZoom");
         TabPage tab = new TabPage("Fonts") { Name = "FontTab" };
         tab.Controls.Add(browser); inspectorTabs.TabPages.Add(tab);
         theme.Apply(tab);
@@ -4486,6 +4500,15 @@ public sealed class DqixTextureViewer : Form
             ModelBrowser.IndexReadyChanged += delegate { ConnectPlayerPreviewProvider(); UpdateGltfExportState(); if (activeSection == 3) UpdateModelPaging(); };
             while (tab.Controls.Count > 0) tab.Controls[0].Dispose();
             tab.Controls.Clear(); tab.Controls.Add(ModelBrowser);
+            // Model view settings now live under 3D > Models. The controls stay in the browser so
+            // the existing handlers and self-tests still drive the same state.
+            foreach (string settingName in new string[] { "ModelAnimationsPanel", "DsScreenToggle", "ModelLighting", "ModelWireframe", "ModelSkeleton", "ModelTextures", "ModelBounds", "SmoothMotion", "MaterialAnimation", "AmbientTint", "CrossContainer" })
+            {
+                CheckBox settingBox = FindCheckBox(ModelBrowser, settingName);
+                if (settingBox != null) settingBox.Visible = false;
+            }
+            Control[] rebuildButtons = ModelBrowser.Controls.Find("RebuildModelIndex", true);
+            if (rebuildButtons.Length > 0) rebuildButtons[0].Visible = false;
             ModelClipPanel = new DqixModelClipPanel { Dock = DockStyle.Bottom };
             // The clip list shares the tab with the whole model browser. A fixed 360 px left the
             // browser 95 px and clipped its filter row and status line, so the clip list is bounded
@@ -5135,9 +5158,8 @@ public sealed class DqixTextureViewer : Form
             bool darkDrawn = Capture(dark);
             // A drop-down is its own window, so it needs its own picture. The menu must keep the theme
             // and stay readable, and the renderer is the thing that decides both.
-            // The File and Help menus are photographed too, because the two actions this build added -
-            // prepare a workspace and run the self-test - are only reachable there.
-            foreach (string menuName in new string[] { "FileMenu", "HelpMenu" })
+            // Every top-level menu is photographed too, so each one can be checked by eye.
+            foreach (string menuName in new string[] { "FileMenu", "TwoDMenu", "ThreeDMenu", "DataMenu", "TextMenu", "ViewMenu" })
             {
                 foreach (ToolStripItem item in mainMenu.Items)
                 {
@@ -7108,6 +7130,7 @@ public sealed class DqixTextureViewer : Form
         TableLayoutPanel native = InspectorLayout(nativeStatus, nativeCanvas);
         nativeCanvas.Name = "OriginalImagePreview"; spriteCanvas.Name = "AssembledSpritePreview";
         FlowLayoutPanel nativeTools = ZoomTools(nativeCanvas, out nativeZoomBox);
+        nativePadBox = (ComboBox)nativeTools.Controls.Find("TexturePadding", false)[0];
         nativeTools.Controls.Add(MakeButton("Open original PNG", delegate {
             if (currentAsset != null) Guard(delegate { library.ReadNative(currentAsset).Dispose(); System.Diagnostics.Process.Start(currentAsset.Path); });
         }));
@@ -7125,7 +7148,7 @@ public sealed class DqixTextureViewer : Form
             int width = Math.Max(1, nativeTab.ClientSize.Width);
             native.Width = width;
             int chrome = nativeStatus.GetPreferredSize(new Size(width, 0)).Height +
-                nativeTools.GetPreferredSize(new Size(width, 0)).Height + 18;
+                (nativeTools.Visible ? nativeTools.GetPreferredSize(new Size(width, 0)).Height : 0) + 18;
             int canvasHeight = Math.Max(160, nativeTab.ClientSize.Height - chrome);
             if (native.RowStyles[0].Height != canvasHeight) native.RowStyles[0].Height = canvasHeight;
         };
@@ -7162,7 +7185,11 @@ public sealed class DqixTextureViewer : Form
         cellFrameTools.Controls.Add(cellSpeed);
         sprite.Controls.Add(cellFrameTools, 0, 4);
         sprite.Controls.Add(spriteSurface, 0, 5); spriteCanvas.Dock = DockStyle.Fill;
-        FlowLayoutPanel spriteTools = ZoomTools(spriteCanvas, out spriteZoomBox); AddLabel(spriteTools, "Animation");
+        FlowLayoutPanel spriteTools = ZoomTools(spriteCanvas, out spriteZoomBox);
+        spritePadBox = (ComboBox)spriteTools.Controls.Find("TexturePadding", false)[0];
+        // The 2D display choices live in the 2D menu; this row keeps only the playback controls.
+        foreach (Control hiddenTool in spriteTools.Controls) hiddenTool.Visible = false;
+        AddLabel(spriteTools, "Animation");
         spriteTools.Controls.Add(exportCurrentSprite);
         spriteTools.Controls.Add(exportAnimatedSprite);
         // The 138 cell banks cost a directory walk, so the list is filled when the box is first opened.
@@ -7340,6 +7367,8 @@ public sealed class DqixTextureViewer : Form
         TabPage stringsPage = new TabPage("Strings") { Name = "StringsPage" };
         TabPage typedPage = new TabPage("Typed rows") { Name = "GameplayPage" };
         TextBrowser = new DqixTextBrowser();
+        Control textOrderChoice = TextBrowser.Controls.Find("TextOrder", true)[0];
+        if (textOrderChoice != null) textOrderChoice.Visible = false;
         stringsPage.Controls.Add(TextBrowser);
         GameplayGrid = new DqixGameplayGrid { Dock = DockStyle.Fill };
         typedPage.Controls.Add(GameplayGrid);
@@ -7466,12 +7495,16 @@ public sealed class DqixTextureViewer : Form
         // wider than the client is narrowed to it. A horizontal scrollbar under a column of labels is
         // never useful, so it is prevented rather than shown.
         navigation.Layout += delegate { FitNavigationRows(); };
+        // The left navigation column is retired: the six top menus now route every viewer, and the
+        // working area gets the full width. The hidden control stays only so the saved layout and
+        // the headless section checks keep reading the same fields.
+        shellNavVisible = false;
+        navigation.Visible = false;
         ApplySectionNavigationMetrics();
         mark("navigation-column");
         shell.Controls.Add(navigation, 0, 0); shell.Controls.Add(layout, 1, 0);
         inspectorVisible = !shellLayout.InspectorCollapsed;
         previewExpanded = shellLayout.PreviewExpanded;
-        shellNavVisible = !shellLayout.NavCollapsed;
         // The window is one frame: menu, toolbar, the working area, then one status and task area.
         // Nothing else is docked at the form level, so no panel competes with the asset navigation.
         mainMenu = BuildMainMenu();
@@ -7533,12 +7566,16 @@ public sealed class DqixTextureViewer : Form
         gridLayoutToggle.CheckedChanged += delegate { SetGridLayout(gridLayoutToggle.Checked); };
         detailsToggle.Text = "Details"; detailsToggle.Name = "ShowDetails"; detailsToggle.AutoSize = true; detailsToggle.AccessibleName = "Show details";
         detailsToggle.Click += delegate { Guard(delegate { SetDetails(detailsToggle.Text == "Details"); }); };
-        nativeTools.Controls.Add(detailsToggle);
+        // Details stays one click away beside the section heading; the moved preview options no longer
+        // occupy a row of their own.
+        headingTools.Controls.Add(detailsToggle);
         relatedSprite.Text = "Show related sprite"; relatedSprite.Name = "RelatedSpritePreview"; relatedSprite.AutoSize = true; relatedSprite.AccessibleName = "Show related sprite";
         relatedSprite.Click += delegate { tabs.SelectedIndex = 1; };
         relatedModels.Text = "Show related models"; relatedModels.Name = "RelatedModels"; relatedModels.AutoSize = true; relatedModels.AccessibleName = "Show related models";
         relatedModels.Click += delegate { Guard(OpenModels); };
         nativeTools.Controls.Add(relatedSprite); nativeTools.Controls.Add(relatedModels);
+        // Every control this row held is now in the 2D menu (zoom, padding, background, relations).
+        nativeTools.Visible = false;
         split.Panel2.Controls.Add(headingTools);
         debounce.Interval = 100; debounce.Tick += delegate { using (DqixViewerTrace.Begin("chrome.debounce.tick")) { debounce.Stop(); RefreshMatches(); } };
         search.TextChanged += delegate { if (browserShell != null) browserShell.Query = search.Text; using (DqixViewerTrace.Begin(navigating ? "chrome.search.event-suppressed" : "chrome.search.event")) { if (!navigating) { debounce.Stop(); if (activeSection == 2) RefreshMatches(); else debounce.Start(); } } };
@@ -8140,45 +8177,43 @@ public sealed class DqixTextureViewer : Form
         navigation.Controls.Add(header);
     }
 
-    // One menu. The actions here are the same methods the on-screen controls call, so a menu item
-    // cannot do something the visible application cannot, and it never bypasses a guard.
+    // The six top menus, in order: File, 2D, 3D, Data, Text, View. The left column is gone, so every
+    // viewer is reachable from here (or through All Files). Each viewer has one submenu; the deepest
+    // nesting is one submenu. The actions call the existing handlers.
     private MenuStrip BuildMainMenu()
     {
         MenuStrip menu = new MenuStrip { Name = "MainMenu", Dock = DockStyle.Fill, AccessibleName = "Main menu", TabStop = false };
+
         ToolStripMenuItem file = new ToolStripMenuItem("&File") { Name = "FileMenu" };
-        file.DropDownItems.Add(MenuItem("Prepare a ROM...", delegate { Guard(OpenPreparationDialog); }));
-        file.DropDownItems.Add(new ToolStripSeparator());
-        file.DropDownItems.Add(MenuItem("Export selected PNGs...", delegate { Guard(ChooseExportFolder); }));
-        file.DropDownItems.Add(MenuItem("Export current preview...", delegate { Guard(RunExportPreview); }));
-        file.DropDownItems.Add(MenuItem("Export model as glTF...", delegate { Guard(RunGltfExport); }));
-        file.DropDownItems.Add(MenuItem("Export model as GLB...", delegate { Guard(RunGlbExport); }));
-        file.DropDownItems.Add(MenuItem("Export model as OBJ...", delegate { Guard(RunObjExport); }));
-        file.DropDownItems.Add(new ToolStripSeparator());
-        file.DropDownItems.Add(MenuItem("Source and workspace repair...", delegate { Guard(OpenSourceRepairDialog); }));
-        file.DropDownItems.Add(new ToolStripSeparator());
-        file.DropDownItems.Add(MenuItem("Close", delegate { Close(); }));
+        AddMenuAction(file, "All Files", "FileAllFiles", delegate { Guard(delegate { OpenFamily("All Files"); }); });
+        AddMenuSeparator(file);
+        AddMenuAction(file, "Prepare a ROM...", "FilePrepare", delegate { Guard(OpenPreparationDialog); });
+        AddMenuAction(file, "Export selected PNGs...", "FileExportSelected", delegate { Guard(ChooseExportFolder); });
+        AddMenuAction(file, "Export current preview...", "FileExportPreview", delegate { Guard(RunExportPreview); });
+        AddMenuAction(file, "Export model as glTF...", "FileExportGltf", delegate { Guard(RunGltfExport); });
+        AddMenuAction(file, "Export model as GLB...", "FileExportGlb", delegate { Guard(RunGlbExport); });
+        AddMenuAction(file, "Export model as OBJ...", "FileExportObj", delegate { Guard(RunObjExport); });
+        AddMenuSeparator(file);
+        AddMenuAction(file, "Source and workspace repair...", "FileRepair", delegate { Guard(OpenSourceRepairDialog); });
+        AddMenuSeparator(file);
+        AddMenuAction(file, "Close", "FileClose", delegate { Close(); });
         menu.Items.Add(file);
 
-        ToolStripMenuItem navigate = new ToolStripMenuItem("&Navigate");
-        AddNavigationItem(navigate, "Textures", "Ctrl+1");
-        AddNavigationItem(navigate, "Sprites", "Ctrl+2");
-        AddNavigationItem(navigate, "Maps", "Ctrl+3");
-        AddNavigationItem(navigate, "Models", "Ctrl+4");
-        AddNavigationItem(navigate, "Fonts", "Ctrl+5");
-        AddNavigationItem(navigate, "Symbols", "Ctrl+6");
-        AddNavigationItem(navigate, "Audio", "");
-        AddNavigationItem(navigate, "Player Preview", "");
-        navigate.DropDownItems.Add(new ToolStripSeparator());
-        AddNavigationItem(navigate, "All Files", "");
-        AddNavigationItem(navigate, "Text", "");
-        AddNavigationItem(navigate, "Gameplay", "");
-        AddNavigationItem(navigate, "Animations", "");
-        AddNavigationItem(navigate, "Movies", "");
-        AddNavigationItem(navigate, "Packages", "");
-        AddNavigationItem(navigate, "Game fonts", "");
-        navigate.DropDownItems.Add(new ToolStripSeparator());
-        AddNavigationItem(navigate, "Research", "");
-        menu.Items.Add(navigate);
+        ToolStripMenuItem twoD = new ToolStripMenuItem("&2D") { Name = "TwoDMenu" };
+        Build2DMenu(twoD);
+        menu.Items.Add(twoD);
+
+        ToolStripMenuItem threeD = new ToolStripMenuItem("&3D") { Name = "ThreeDMenu" };
+        Build3DMenu(threeD);
+        menu.Items.Add(threeD);
+
+        ToolStripMenuItem data = new ToolStripMenuItem("&Data") { Name = "DataMenu" };
+        BuildDataMenu(data);
+        menu.Items.Add(data);
+
+        ToolStripMenuItem text = new ToolStripMenuItem("&Text") { Name = "TextMenu" };
+        BuildTextMenu(text);
+        menu.Items.Add(text);
 
         ToolStripMenuItem view = new ToolStripMenuItem("&View") { Name = "ViewMenu" };
         gridMenuItem = CheckMenuItem("Grid layout", false, delegate(bool on) { SetGridLayout(on); });
@@ -8186,24 +8221,349 @@ public sealed class DqixTextureViewer : Form
         detailsMenuItem = CheckMenuItem("Details", false, delegate(bool on) { SetDetails(on); });
         previewMenuItem = CheckMenuItem("Focus preview", false, delegate(bool on) { SetPreviewExpanded(on); });
         inspectorMenuItem = CheckMenuItem("Inspector panel", true, delegate(bool on) { SetInspectorVisible(on); });
-        navMenuItem = CheckMenuItem("Navigation panel", true, delegate(bool on) { SetShellNavVisible(on); });
         view.DropDownItems.Add(gridMenuItem);
         view.DropDownItems.Add(themeMenuItem);
         view.DropDownItems.Add(new ToolStripSeparator());
         view.DropDownItems.Add(detailsMenuItem);
         view.DropDownItems.Add(previewMenuItem);
         view.DropDownItems.Add(inspectorMenuItem);
-        view.DropDownItems.Add(navMenuItem);
         view.DropDownItems.Add(new ToolStripSeparator());
-        view.DropDownItems.Add(MenuItem("Reset layout", delegate { Guard(ResetShellLayout); }));
+        AddMenuAction(view, "Reset layout", "ViewResetLayout", delegate { Guard(ResetShellLayout); });
+        view.DropDownItems.Add(new ToolStripSeparator());
+        AddMenuAction(view, "Run self-test...", "ViewSelfTest", delegate { Guard(RunSelfTestFromMenu); });
+        AddMenuAction(view, "About", "ViewAbout", delegate { ShowAbout(); });
         menu.Items.Add(view);
 
-        ToolStripMenuItem help = new ToolStripMenuItem("&Help") { Name = "HelpMenu" };
-        help.DropDownItems.Add(MenuItem("Run self-test...", delegate { Guard(RunSelfTestFromMenu); }));
-        help.DropDownItems.Add(new ToolStripSeparator());
-        help.DropDownItems.Add(MenuItem("About", delegate { ShowAbout(); }));
-        menu.Items.Add(help);
+        foreach (ToolStripItem item in menu.Items)
+        {
+            ToolStripMenuItem top = item as ToolStripMenuItem;
+            if (top != null) top.DropDownOpening += delegate { SyncMenuChecks(); };
+        }
+        SyncMenuChecks();
         return menu;
+    }
+
+    private static void AddMenuSeparator(ToolStripMenuItem parent)
+    {
+        parent.DropDownItems.Add(new ToolStripSeparator());
+    }
+
+    private static ToolStripMenuItem AddMenuAction(ToolStripMenuItem parent, string text, string name, Action action)
+    {
+        ToolStripMenuItem item = MenuItem(text, action);
+        item.Name = name;
+        parent.DropDownItems.Add(item);
+        return item;
+    }
+
+    private static ToolStripMenuItem AddMenuSub(ToolStripMenuItem parent, string text, string name)
+    {
+        ToolStripMenuItem item = new ToolStripMenuItem(text) { Name = name };
+        parent.DropDownItems.Add(item);
+        return item;
+    }
+
+    // A check mark item whose click toggles the named state. The mark is refreshed from live state
+    // every time a menu opens, so it never disagrees with the viewer.
+    private static ToolStripMenuItem AddMenuCheck(ToolStripMenuItem parent, string text, string name, Action<bool> changed)
+    {
+        ToolStripMenuItem item = new ToolStripMenuItem(text) { Name = name };
+        item.Click += delegate { changed(!item.Checked); };
+        parent.DropDownItems.Add(item);
+        return item;
+    }
+
+    // One item of a radio-style group (display zoom, padding, background, text order).
+    private static ToolStripMenuItem AddMenuChoice(ToolStripMenuItem parent, string text, string name, Action select)
+    {
+        ToolStripMenuItem item = new ToolStripMenuItem(text) { Name = name };
+        item.Click += delegate { select(); };
+        parent.DropDownItems.Add(item);
+        return item;
+    }
+
+    private void Build2DMenu(ToolStripMenuItem twoD)
+    {
+        int[] zooms = new int[] { 1, 2, 4, 8 };
+        int[] pads = new int[] { 0, 8, 16, 32 };
+
+        ToolStripMenuItem textures = AddMenuSub(twoD, "Textures", "TwoDTexturesMenu");
+        AddMenuAction(textures, "Open Textures", "TwoDOpenTextures", delegate { Guard(delegate { OpenFamily("Textures"); }); });
+        AddMenuSeparator(textures);
+        for (int i = 0; i < zooms.Length; i++)
+        {
+            int zoom = zooms[i];
+            textureZoomMenuItems[i] = AddMenuChoice(textures, "Display zoom " + zoom + "x", "TwoDTextureZoom" + zoom, delegate { SetPreviewZoom(nativeCanvas, nativeZoomBox, zoom); });
+        }
+        AddMenuAction(textures, "Fit to window", "TwoDTextureFit", delegate { Guard(delegate { nativeCanvas.Fit(); if (nativeZoomBox != null) nativeZoomBox.SelectedIndex = ZoomIndex(nativeCanvas.Zoom); SyncMenuChecks(); }); });
+        AddMenuAction(textures, "Actual size (1:1)", "TwoDTextureOneToOne", delegate { SetPreviewZoom(nativeCanvas, nativeZoomBox, 1); });
+        AddMenuSeparator(textures);
+        for (int i = 0; i < pads.Length; i++)
+        {
+            int pad = pads[i];
+            texturePaddingMenuItems[i] = AddMenuChoice(textures, "Padding " + pad + " px", "TwoDTexturePadding" + pad, delegate { SetPreviewPadding(nativeCanvas, nativePadBox, pad); });
+        }
+        AddMenuSeparator(textures);
+        AddMenuAction(textures, "Open original file", "TwoDOpenOriginal", delegate {
+            if (currentAsset != null) Guard(delegate { library.ReadNative(currentAsset).Dispose(); System.Diagnostics.Process.Start(currentAsset.Path); });
+        });
+        AddMenuAction(textures, "Show related sprite", "TwoDRelatedSprite", delegate { if (inspectorTabs != null) inspectorTabs.SelectedIndex = 1; });
+        AddMenuAction(textures, "Show related models", "TwoDRelatedModels", delegate { Guard(OpenModels); });
+
+        ToolStripMenuItem sprites = AddMenuSub(twoD, "Sprites", "TwoDSpritesMenu");
+        AddMenuAction(sprites, "Open Sprites", "TwoDOpenSprites", delegate { Guard(delegate { OpenFamily("Sprites"); }); });
+        AddMenuSeparator(sprites);
+        for (int i = 0; i < zooms.Length; i++)
+        {
+            int zoom = zooms[i];
+            spriteZoomMenuItems[i] = AddMenuChoice(sprites, "Display zoom " + zoom + "x", "TwoDSpriteZoom" + zoom, delegate { SetPreviewZoom(spriteCanvas, spriteZoomBox, zoom); });
+        }
+        AddMenuAction(sprites, "Fit to window", "TwoDSpriteFit", delegate { Guard(delegate { spriteCanvas.Fit(); if (spriteZoomBox != null) spriteZoomBox.SelectedIndex = ZoomIndex(spriteCanvas.Zoom); SyncMenuChecks(); }); });
+        AddMenuAction(sprites, "Actual size (1:1)", "TwoDSpriteOneToOne", delegate { SetPreviewZoom(spriteCanvas, spriteZoomBox, 1); });
+        AddMenuSeparator(sprites);
+        for (int i = 0; i < pads.Length; i++)
+        {
+            int pad = pads[i];
+            spritePaddingMenuItems[i] = AddMenuChoice(sprites, "Padding " + pad + " px", "TwoDSpritePadding" + pad, delegate { SetPreviewPadding(spriteCanvas, spritePadBox, pad); });
+        }
+
+        ToolStripMenuItem fonts = AddMenuSub(twoD, "Fonts", "TwoDFontsMenu");
+        AddMenuAction(fonts, "Open Fonts", "TwoDOpenFonts", delegate { Guard(delegate { OpenFamily("Fonts"); }); });
+        AddMenuSeparator(fonts);
+        for (int i = 0; i < zooms.Length; i++)
+        {
+            int zoom = zooms[i];
+            fontZoomMenuItems[i] = AddMenuChoice(fonts, "Display zoom " + zoom + "x", "TwoDFontZoom" + zoom, delegate { SetBrowserZoom(true, "FontZoom", zoom); });
+        }
+
+        ToolStripMenuItem symbols = AddMenuSub(twoD, "Battle UI", "TwoDSymbolsMenu");
+        AddMenuAction(symbols, "Open Battle UI", "TwoDOpenSymbols", delegate { Guard(delegate { OpenFamily("Symbols"); }); });
+        AddMenuSeparator(symbols);
+        for (int i = 0; i < zooms.Length; i++)
+        {
+            int zoom = zooms[i];
+            symbolZoomMenuItems[i] = AddMenuChoice(symbols, "Display zoom " + zoom + "x", "TwoDSymbolZoom" + zoom, delegate { SetBrowserZoom(false, "SymbolZoom", zoom); });
+        }
+
+        AddMenuSeparator(twoD);
+        ToolStripMenuItem background = AddMenuSub(twoD, "Background", "TwoDBackgroundMenu");
+        string[] backgrounds = new string[] { "Checkerboard", "White", "Black", "Gray" };
+        for (int i = 0; i < backgrounds.Length; i++)
+        {
+            int value = i;
+            backgroundMenuItems[i] = AddMenuChoice(background, backgrounds[i], "TwoDBackground" + backgrounds[i], delegate {
+                previewAppearance.Background = (DqixPreviewBackground)value;
+                SyncMenuChecks();
+            });
+        }
+        checkerboardMenuItem = AddMenuCheck(twoD, "Transparency checkerboard", "TwoDCheckerboard", delegate(bool on) {
+            previewAppearance.Background = on ? DqixPreviewBackground.Checkerboard : DqixPreviewBackground.Gray;
+            SyncMenuChecks();
+        });
+    }
+
+    private void Build3DMenu(ToolStripMenuItem threeD)
+    {
+        ToolStripMenuItem maps = AddMenuSub(threeD, "Maps", "ThreeDMapsMenu");
+        AddMenuAction(maps, "Open Maps", "ThreeDOpenMaps", delegate { Guard(delegate { OpenFamily("Maps"); }); });
+
+        ToolStripMenuItem models = AddMenuSub(threeD, "Models", "ThreeDModelsMenu");
+        AddMenuAction(models, "Open Models", "ThreeDOpenModels", delegate { Guard(delegate { OpenFamily("Models"); }); });
+        AddMenuSeparator(models);
+        AddModelMenuToggle(models, "Animations panel", "ThreeDModelAnimationsPanel", "ModelAnimationsPanel");
+        AddMenuAction(models, "Rebuild index", "ThreeDModelRebuildIndex", delegate { Guard(delegate { EnsureModels(); ModelBrowser.RebuildIndex(); }); });
+        AddMenuSeparator(models);
+        AddModelMenuToggle(models, "DS screen (256 x 192)", "ThreeDModelDsScreen", "DsScreenToggle");
+        AddModelMenuToggle(models, "Lighting", "ThreeDModelLighting", "ModelLighting");
+        AddModelMenuToggle(models, "Wireframe", "ThreeDModelWireframe", "ModelWireframe");
+        AddModelMenuToggle(models, "Skeleton", "ThreeDModelSkeleton", "ModelSkeleton");
+        AddModelMenuToggle(models, "Textures", "ThreeDModelTextures", "ModelTextures");
+        AddModelMenuToggle(models, "Bounds", "ThreeDModelBounds", "ModelBounds");
+        AddMenuSeparator(models);
+        AddModelMenuToggle(models, "Smooth motion", "ThreeDModelSmoothMotion", "SmoothMotion");
+        AddModelMenuToggle(models, "Material animation", "ThreeDModelMaterialAnimation", "MaterialAnimation");
+        AddModelMenuToggle(models, "Ambient/specular tint", "ThreeDModelAmbientTint", "AmbientTint");
+        AddModelMenuToggle(models, "Cross-container animation (tentative)", "ThreeDModelCrossContainer", "CrossContainer");
+
+        ToolStripMenuItem player = AddMenuSub(threeD, "Player Preview", "ThreeDPlayerPreviewMenu");
+        AddMenuAction(player, "Open Player Preview", "ThreeDOpenPlayerPreview", delegate { Guard(delegate { OpenFamily("Player Preview"); }); });
+
+        ToolStripMenuItem animations = AddMenuSub(threeD, "Animations", "ThreeDAnimationsMenu");
+        AddMenuAction(animations, "Open Animations", "ThreeDOpenAnimations", delegate { Guard(delegate { OpenFamily("Animations"); }); });
+    }
+
+    private void BuildDataMenu(ToolStripMenuItem data)
+    {
+        foreach (string[] entry in new string[][] {
+            new string[] { "Gameplay", "Gameplay" },
+            new string[] { "Audio", "Audio" },
+            new string[] { "Packages", "Packages" },
+            new string[] { "Movies", "Movies" },
+            new string[] { "Research", "Research" } })
+        {
+            string family = entry[0];
+            ToolStripMenuItem sub = AddMenuSub(data, family, "Data" + family.Replace(" ", "") + "Menu");
+            AddMenuAction(sub, "Open " + family, "DataOpen" + family.Replace(" ", ""), delegate { Guard(delegate { OpenFamily(family); }); });
+        }
+    }
+
+    private void BuildTextMenu(ToolStripMenuItem text)
+    {
+        ToolStripMenuItem strings = AddMenuSub(text, "Text", "TextStringsMenu");
+        AddMenuAction(strings, "Open Text", "TextOpenStrings", delegate { Guard(delegate { OpenFamily("Text"); }); });
+        AddMenuSeparator(strings);
+        textMenuOrderMenuItem = AddMenuChoice(strings, "Menu order (instructions)", "TextOrderMenu", delegate { SetTextOrder(true); });
+        textFileOrderMenuItem = AddMenuChoice(strings, "File order (string block)", "TextOrderFile", delegate { SetTextOrder(false); });
+
+        ToolStripMenuItem fonts = AddMenuSub(text, "Game fonts", "TextGameFontsMenu");
+        AddMenuAction(fonts, "Open Game fonts", "TextOpenGameFonts", delegate { Guard(delegate { OpenFamily("Game fonts"); }); });
+        AddMenuSeparator(fonts);
+        gameFontAtlasMenuItem = AddMenuCheck(fonts, "Glyph atlas", "TextGameFontAtlas", delegate(bool on) { SetGameFontAtlas(on); });
+    }
+
+    private void AddModelMenuToggle(ToolStripMenuItem parent, string text, string itemName, string controlName)
+    {
+        modelMenuToggles[controlName] = AddMenuCheck(parent, text, itemName, delegate(bool on) { SetModelToggle(controlName, on); });
+    }
+
+    private static CheckBox FindCheckBox(Control root, string name)
+    {
+        if (root == null) return null;
+        Control[] found = root.Controls.Find(name, true);
+        return found.Length == 0 ? null : found[0] as CheckBox;
+    }
+
+    private static ComboBox FindCombo(Control root, string name)
+    {
+        if (root == null) return null;
+        Control[] found = root.Controls.Find(name, true);
+        return found.Length == 0 ? null : found[0] as ComboBox;
+    }
+
+    // A browser's own display zoom box is hidden from the pane because the 2D menu now sets it; the
+    // box stays in the panel so its existing handler still does the work.
+    private static void HideViewerChoice(Control root, string comboName)
+    {
+        ComboBox combo = FindCombo(root, comboName);
+        if (combo == null) return;
+        Control parent = combo.Parent;
+        if (parent != null)
+        {
+            int index = parent.Controls.IndexOf(combo);
+            if (index > 0 && parent.Controls[index - 1] is Label) parent.Controls[index - 1].Visible = false;
+        }
+        combo.Visible = false;
+    }
+
+    private void SetPreviewZoom(DqixPixelCanvas canvas, ComboBox box, int zoom)
+    {
+        canvas.Zoom = zoom;
+        if (box != null) box.SelectedIndex = ZoomIndex(zoom);
+        SyncMenuChecks();
+    }
+
+    private void SetPreviewPadding(DqixPixelCanvas canvas, ComboBox box, int pad)
+    {
+        canvas.Pad = pad;
+        if (box != null)
+        {
+            int index = box.Items.IndexOf(pad);
+            if (index >= 0) box.SelectedIndex = index;
+        }
+        SyncMenuChecks();
+    }
+
+    private void SetBrowserZoom(bool fonts, string comboName, int zoom)
+    {
+        if (fonts) { if (FontBrowser == null) EnsureFonts(); }
+        else { if (SymbolBrowser == null) EnsureSymbols(); }
+        ComboBox box = FindCombo(fonts ? (Control)FontBrowser : (Control)SymbolBrowser, comboName);
+        if (box != null)
+        {
+            int index = box.Items.IndexOf(zoom);
+            if (index >= 0) box.SelectedIndex = index;
+        }
+        SyncMenuChecks();
+    }
+
+    private void SetModelToggle(string controlName, bool on)
+    {
+        EnsureModels();
+        CheckBox box = FindCheckBox(ModelBrowser, controlName);
+        if (box != null && box.Checked != on) box.Checked = on;
+        SyncMenuChecks();
+    }
+
+    private void SetTextOrder(bool menuOrder)
+    {
+        if (TextBrowser != null) TextBrowser.SetOrder(menuOrder);
+        SyncMenuChecks();
+    }
+
+    private void SetGameFontAtlas(bool on)
+    {
+        if (GameFontView == null) Guard(delegate { OpenFamily("Game fonts"); });
+        CheckBox box = FindCheckBox(GameFontView, "GameFontAtlasToggle");
+        if (box != null && box.Checked != on) box.Checked = on;
+        SyncMenuChecks();
+    }
+
+    private int BrowserZoomIndex(bool fonts, string comboName)
+    {
+        ComboBox box = FindCombo(fonts ? (Control)FontBrowser : (Control)SymbolBrowser, comboName);
+        if (box == null || box.SelectedItem == null) return -1;
+        int zoom;
+        if (!Int32.TryParse(Convert.ToString(box.SelectedItem, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out zoom)) return -1;
+        return ZoomIndex(zoom);
+    }
+
+    private static void MarkZoomChoice(ToolStripMenuItem[] items, int index)
+    {
+        for (int i = 0; i < items.Length; i++)
+            if (items[i] != null) items[i].Checked = i == index;
+    }
+
+    private static void MarkPaddingChoice(ToolStripMenuItem[] items, int pad)
+    {
+        int[] pads = new int[] { 0, 8, 16, 32 };
+        for (int i = 0; i < items.Length; i++)
+            if (items[i] != null) items[i].Checked = pads[i] == pad;
+    }
+
+    // Every check mark is read from the live viewer, so a mark can never say something the viewer
+    // is not doing. Runs when a top menu opens and after any change made from a menu or toolbar.
+    private void SyncMenuChecks()
+    {
+        if (gridMenuItem != null) gridMenuItem.Checked = gridLayout;
+        if (themeMenuItem != null) themeMenuItem.Checked = theme.IsDark;
+        if (detailsMenuItem != null) detailsMenuItem.Checked = detailsToggle.Text != "Details";
+        if (previewMenuItem != null) previewMenuItem.Checked = previewExpanded;
+        if (inspectorMenuItem != null) inspectorMenuItem.Checked = inspectorVisible;
+        for (int i = 0; i < backgroundMenuItems.Length; i++)
+            if (backgroundMenuItems[i] != null) backgroundMenuItems[i].Checked = (int)previewAppearance.Background == i;
+        if (checkerboardMenuItem != null) checkerboardMenuItem.Checked = previewAppearance.Background == DqixPreviewBackground.Checkerboard;
+        MarkZoomChoice(textureZoomMenuItems, ZoomIndex(nativeCanvas.Zoom));
+        MarkZoomChoice(spriteZoomMenuItems, ZoomIndex(spriteCanvas.Zoom));
+        MarkPaddingChoice(texturePaddingMenuItems, nativePadBox == null ? -1 : nativePadBox.SelectedIndex < 0 ? -1 : new int[] { 0, 8, 16, 32 }[Math.Min(3, nativePadBox.SelectedIndex)]);
+        MarkPaddingChoice(spritePaddingMenuItems, spritePadBox == null ? -1 : spritePadBox.SelectedIndex < 0 ? -1 : new int[] { 0, 8, 16, 32 }[Math.Min(3, spritePadBox.SelectedIndex)]);
+        MarkZoomChoice(fontZoomMenuItems, BrowserZoomIndex(true, "FontZoom"));
+        MarkZoomChoice(symbolZoomMenuItems, BrowserZoomIndex(false, "SymbolZoom"));
+        foreach (KeyValuePair<string, ToolStripMenuItem> entry in modelMenuToggles)
+        {
+            CheckBox box = FindCheckBox(ModelBrowser, entry.Key);
+            entry.Value.Checked = box != null && box.Checked;
+        }
+        if (textMenuOrderMenuItem != null && textFileOrderMenuItem != null && TextBrowser != null)
+        {
+            bool menuOrder = TextBrowser.OrderIsMenuOrder;
+            textMenuOrderMenuItem.Checked = menuOrder;
+            textFileOrderMenuItem.Checked = !menuOrder;
+        }
+        if (gameFontAtlasMenuItem != null)
+        {
+            CheckBox atlas = FindCheckBox(GameFontView, "GameFontAtlasToggle");
+            gameFontAtlasMenuItem.Checked = atlas != null && atlas.Checked;
+        }
     }
 
     // The two jobs the window could not start before: preparing a workspace, and running the self-test.
@@ -8460,8 +8820,9 @@ public sealed class DqixTextureViewer : Form
 
     private void SetShellNavVisible(bool visible)
     {
-        shellNavVisible = visible;
-        if (navigation != null) navigation.Visible = visible;
+        // The left navigation column is gone; the menus are the only navigation surface.
+        shellNavVisible = false;
+        if (navigation != null) navigation.Visible = false;
         if (navigationLayout != null) ApplySectionNavigationMetrics();
         UpdateShellPanelControls();
     }
@@ -8524,10 +8885,7 @@ public sealed class DqixTextureViewer : Form
         if (previewButton != null) { previewButton.Enabled = listSection; previewButton.Checked = listSection && previewExpanded; }
         if (inspectorMenuItem != null) { inspectorMenuItem.Enabled = listSection; inspectorMenuItem.Checked = !listSection || inspectorVisible; }
         if (previewMenuItem != null) { previewMenuItem.Enabled = listSection; previewMenuItem.Checked = listSection && previewExpanded; }
-        if (gridMenuItem != null) gridMenuItem.Checked = gridLayout;
-        if (themeMenuItem != null) themeMenuItem.Checked = theme.IsDark;
-        if (detailsMenuItem != null) detailsMenuItem.Checked = detailsToggle.Text != "Details";
-        if (navMenuItem != null) navMenuItem.Checked = shellNavVisible;
+        SyncMenuChecks();
         // The one export control names only what this section can export right now.
         if (exportSelectedMenuItem != null)
         {
@@ -8583,7 +8941,8 @@ public sealed class DqixTextureViewer : Form
     {
         shellLayout = new DqixShellLayout();
         Size = new Size(1350, 850);
-        inspectorVisible = true; previewExpanded = false; shellNavVisible = true;
+        inspectorVisible = true; previewExpanded = false; shellNavVisible = false;
+        if (navigation != null) navigation.Visible = false;
         SetGridLayout(false);
         SetDarkMode(false);
         ApplySectionNavigationMetrics();

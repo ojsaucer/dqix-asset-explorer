@@ -80,7 +80,7 @@ try{
     Assert-SyntheticLibrary
     Assert 'Textures launches with 100 painted thumbnails and real native inspection' ($viewer.ActiveSection -eq 'Textures' -and (Control 'Textures').Rows.Count -eq 100 -and $viewer.InspectorReady)
     Assert 'Model indexing and WPF stay lazy at native readiness' ($null -eq $viewer.ModelBrowser)
-    Assert 'Four accessible section buttons replace the visible browse dropdown' (!(Control 'BrowseMode').Visible -and (Control 'SectionTextures').Visible -and (Control 'SectionModels').AccessibleName -eq 'Models')
+    Assert 'The left navigation column is gone and the six top menus route every viewer' (!(Control 'BrowseMode').Visible -and !(Control 'AssetNavigation').Visible -and ((Field $viewer 'mainMenu').Items.Count -eq 6))
     Assert 'Search keyboard accelerator focuses only the shared search' ((Key ([Windows.Forms.Keys]::Control -bor [Windows.Forms.Keys]::F)) -and (Control 'Search').Focused)
     $search=Control 'Search';$search.Text='field_satori';Pump {$viewer.VisibleResultCount -eq 8 -and $viewer.PageReady}
     $grid=Control 'Textures';$grid.Rows[2].Selected=$true;Pump {$viewer.InspectedAssetId -eq $grid.Rows[2].Tag.Id -and $viewer.InspectorReady}
@@ -201,7 +201,7 @@ try{
     $viewer.SaveWindowImage((Join-Path $run 'minimum-window.png'))
     foreach($scale in @(1.25,1.5)){
         $viewer.Scale([Drawing.SizeF]::new($scale,$scale));[Windows.Forms.Application]::DoEvents()
-        Assert "Font autoscaling layout $scale keeps navigation/search/basket available" ((Control 'SectionTextures').Visible -and $search.Visible -and $button.Visible -and $viewer.AutoScaleMode -eq 'Font')
+        Assert "Font autoscaling layout $scale keeps the menus/search/basket available" (!(Control 'AssetNavigation').Visible -and $search.Visible -and $button.Visible -and $viewer.AutoScaleMode -eq 'Font')
     }
     $viewer.SaveWindowImage((Join-Path $run 'font-scaled-layout.png'))
     $viewer.NavigateTo('Models');$viewer.ModelBrowser.StartPreview($true);$browser=$viewer.ModelBrowser;$viewer.Close()

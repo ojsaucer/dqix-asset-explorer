@@ -34,22 +34,31 @@ function Measure-Section([Windows.Forms.Button]$Button){
     }
     return [pscustomobject]@{MaxWidth=$maxWidth;Height=$height}
 }
-function Assert-SectionsFit([string]$Label,[Windows.Forms.Form]$Viewer){
-    $shell=Field $Viewer 'navigationLayout';$navigation=Field $Viewer 'navigation';$hint=Field $Viewer 'navigationHint'
-    $navWidth=[int]$shell.ColumnStyles[0].Width
+function Assert-MenuShell([string]$Label,[Windows.Forms.Form]$Viewer){
+    $shell=Field $Viewer 'navigationLayout';$navigation=Field $Viewer 'navigation';$menu=Field $Viewer 'mainMenu'
     $failures=[Collections.Generic.List[string]]::new()
-    foreach($name in @('SectionAllFiles','SectionTextures','SectionSprites','SectionMaps','SectionModels','SectionFonts','SectionSymbols')){
-        $button=$Viewer.Controls.Find($name,$true)[0]
-        $measure=Measure-Section $button
-        if(!$button.Visible -or !$button.Enabled){$failures.Add("$name not reachable")}
-        if($button.Width -gt $navWidth-6){$failures.Add("$name width $($button.Width) overflows nav $navWidth")}
-        if($measure.MaxWidth -gt $button.ClientSize.Width-4){$failures.Add("$name text $($measure.MaxWidth) > client $($button.ClientSize.Width)")}
-        if($measure.Height -gt $button.ClientSize.Height-2){$failures.Add("$name text height $($measure.Height) > client $($button.ClientSize.Height)")}
+    if($navigation.Visible){$failures.Add('left navigation column is still visible')}
+    if([int]$shell.ColumnStyles[0].Width -ne 0){$failures.Add("left column width is $([int]$shell.ColumnStyles[0].Width)")}
+    $top=@($menu.Items | ForEach-Object { $_.Name })
+    if(($top -join ',') -ne 'FileMenu,TwoDMenu,ThreeDMenu,DataMenu,TextMenu,ViewMenu'){$failures.Add('top menus are ' + ($top -join ','))}
+    $flat=@()
+    foreach($item in $menu.Items){
+        foreach($sub in $item.DropDownItems){
+            if($sub -is [Windows.Forms.ToolStripMenuItem]){
+                $flat+=$sub.Name
+                foreach($leaf in $sub.DropDownItems){
+                    if($leaf -is [Windows.Forms.ToolStripMenuItem]){
+                        $flat+=$leaf.Name
+                        if($leaf.DropDownItems.Count -gt 0){$failures.Add("menu deeper than one submenu: $($leaf.Name)")}
+                    }
+                }
+            }
+        }
     }
-    if($hint.Width -gt $navWidth-18){$failures.Add("hint $($hint.Width) > $($navWidth-18)")}
-    if($navigation.HorizontalScroll.Visible){$first=$Viewer.Controls.Find('SectionAllFiles',$true)[0];$failures.Add("unexpected horizontal scroll [client=$($navigation.ClientSize.Width) display=$($navigation.DisplayRectangle.Width) navSize=$($navigation.Width)x$($navigation.Height) firstLeft=$($first.Left) firstWidth=$($first.Width) firstRight=$($first.Right) hintRight=$($hint.Right) vscroll=$($navigation.VerticalScroll.Visible) padding=$($navigation.Padding) margin=$($first.Margin)]")}
-    if(!$navigation.AutoScroll){$failures.Add('navigation is not scroll-capable')}
-    Assert ("$Label keeps every section label fully measured and reachable [nav=$navWidth; "+($failures -join '; ')+']') ($failures.Count -eq 0)
+    foreach($family in @('FileAllFiles','TwoDOpenTextures','TwoDOpenSprites','TwoDOpenFonts','TwoDOpenSymbols','ThreeDOpenMaps','ThreeDOpenModels','ThreeDOpenPlayerPreview','ThreeDOpenAnimations','DataOpenGameplay','DataOpenAudio','DataOpenPackages','DataOpenMovies','DataOpenResearch','TextOpenStrings','TextOpenGameFonts')){
+        if($flat -notcontains $family){$failures.Add("missing menu entry $family")}
+    }
+    Assert ("$Label keeps the left column out and all six menus complete ["+($failures -join '; ')+']') ($failures.Count -eq 0)
 }
 $viewer=$null
 $viewer2=$null
@@ -79,61 +88,64 @@ try{
     foreach($row in $textures.Rows){$bitmap=$row.Cells['Thumbnail'].Value -as [Drawing.Bitmap];if($bitmap -and $bitmap.Width -gt 0 -and $bitmap.Height -gt 0){$painted++}}
     Assert 'First Textures visit after All Files renders rows and painted thumbnails' ($viewer.ActiveSection -eq 'Textures' -and $textures.Rows.Count -gt 0 -and $painted -gt 0)
     $viewer.NavigateTo('All Files');[Windows.Forms.Application]::DoEvents()
-    $shell=Field $viewer 'navigationLayout';$navigation=Field $viewer 'navigation'
-    Assert 'Default 100% layout keeps the 150 px label column plus scrollbar allowance' ([int]$shell.ColumnStyles[0].Width -eq 175 -and [int](Field $viewer 'navWidthPreference') -eq 150)
-    Assert 'Default 100% layout keeps the 132 x 56 section buttons' ((Control 'SectionTextures').Width -eq 132 -and (Control 'SectionTextures').Height -eq 56)
-    $accessible=$true
-    foreach($name in @('Textures','Sprites','Maps','Models','Fonts','Symbols')){
-        $button=Control ('Section'+$name)
-        $expected=if($name -eq 'Symbols'){'Battle UI'}else{$name}
-        if($button.AccessibleName -ne $expected -or $button.TabIndex -lt 0){$accessible=$false}
-    }
-    Assert 'Every default section button has its own accessible label and tab position' $accessible
-    Assert-SectionsFit 'Default 100% layout' $viewer
+    $shell=Field $viewer 'navigationLayout';$navigation=Field $viewer 'navigation';$menu=Field $viewer 'mainMenu'
+    Assert-MenuShell 'Default 100% layout' $viewer
+    Assert 'Top-level menus are File, 2D, 3D, Data, Text, View in that order' ((@($menu.Items | ForEach-Object { $_.Text -replace '&','' }) -join ',') -eq 'File,2D,3D,Data,Text,View')
+    Assert 'The left navigation column is hidden at zero width so the preview gets the space' (!$navigation.Visible -and [int]$shell.ColumnStyles[0].Width -eq 0)
+    Assert 'Every viewer family has a top-level menu entry that can be clicked' ((@($menu.Items | ForEach-Object { $_.DropDownItems.Count }) | Measure-Object -Sum).Sum -ge 6)
+    $twoD=$menu.Items['TwoDMenu'];$bgMenu=$twoD.DropDownItems['TwoDBackgroundMenu']
+    $twoD.DropDownItems['TwoDTexturesMenu'].DropDownItems['TwoDTextureZoom4'].PerformClick()
+    $twoD.DropDownItems['TwoDSpritesMenu'].DropDownItems['TwoDSpriteZoom8'].PerformClick()
+    Assert 'Display zoom is per viewer: Textures 4x and Sprites 8x do not overwrite each other' ((Field $viewer 'nativeCanvas').Zoom -eq 4 -and (Field $viewer 'spriteCanvas').Zoom -eq 8)
+    Assert 'Each viewer submenu marks its own current display zoom' ($twoD.DropDownItems['TwoDTexturesMenu'].DropDownItems['TwoDTextureZoom4'].Checked -and !$twoD.DropDownItems['TwoDTexturesMenu'].DropDownItems['TwoDTextureZoom8'].Checked -and $twoD.DropDownItems['TwoDSpritesMenu'].DropDownItems['TwoDSpriteZoom8'].Checked -and !$twoD.DropDownItems['TwoDSpritesMenu'].DropDownItems['TwoDSpriteZoom4'].Checked)
+    $bgMenu.DropDownItems['TwoDBackgroundWhite'].PerformClick()
+    Assert '2D Background menu sets the preview background and marks the active choice' ($viewer.PreviewAppearance.Background -eq [DqixPreviewBackground]::White -and $bgMenu.DropDownItems['TwoDBackgroundWhite'].Checked -and !$bgMenu.DropDownItems['TwoDBackgroundCheckerboard'].Checked)
+    $twoD.DropDownItems['TwoDCheckerboard'].PerformClick()
+    Assert 'Transparency checkerboard menu item restores the checkerboard preview' ($viewer.PreviewAppearance.Background -eq [DqixPreviewBackground]::Checkerboard -and $twoD.DropDownItems['TwoDCheckerboard'].Checked)
+    $textMenu=$menu.Items['TextMenu'].DropDownItems['TextStringsMenu']
+    $textMenu.DropDownItems['TextOrderFile'].PerformClick()
+    Assert 'Text order is set from the Text menu and marks the active order' (!$viewer.TextBrowser.OrderIsMenuOrder -and $textMenu.DropDownItems['TextOrderFile'].Checked -and !$textMenu.DropDownItems['TextOrderMenu'].Checked)
+    $textMenu.DropDownItems['TextOrderMenu'].PerformClick()
+    Assert 'Text menu restores menu order with one check mark' ($viewer.TextBrowser.OrderIsMenuOrder -and $textMenu.DropDownItems['TextOrderMenu'].Checked -and !$textMenu.DropDownItems['TextOrderFile'].Checked)
 
     $viewer.Size=$viewer.MinimumSize;[Windows.Forms.Application]::DoEvents()
-    Assert-SectionsFit 'Minimum 980 x 650 window' $viewer
-    $last=Control 'SectionSymbols';$navigation.ScrollControlIntoView($last);[Windows.Forms.Application]::DoEvents()
-    Assert 'At the minimum window a later section remains reachable by scrolling' ($last.Visible -and ($navigation.VerticalScroll.Visible -or $last.Top+$last.Height -le $navigation.ClientSize.Height+1))
+    Assert-MenuShell 'Minimum 980 x 650 window' $viewer
+    Assert 'At the minimum window Battle UI remains reachable from the 2D menu' ($menu.Items['TwoDMenu'].DropDownItems['TwoDSymbolsMenu'].DropDownItems['TwoDOpenSymbols'] -ne $null)
 
     $viewer.Size=[Drawing.Size]::new(1350,850);[Windows.Forms.Application]::DoEvents()
-    $baseWidth=[int]$shell.ColumnStyles[0].Width
     $baseFont=$viewer.Font
     $viewer.Font=[Drawing.Font]::new($baseFont.FontFamily,[single]($baseFont.Size*1.5),$baseFont.Style)
     [Windows.Forms.Application]::DoEvents()
-    $scaledWidth=[int]$shell.ColumnStyles[0].Width
-    Assert ("A changed 1.5x font grows the section column from runtime measurements [base=$baseWidth scaled=$scaledWidth font=$($viewer.Font.Size)]") ($scaledWidth -gt $baseWidth -and (Control 'SectionTextures').Height -ge 56)
-    Assert-SectionsFit 'Changed 1.5x font' $viewer
+    Assert-MenuShell 'Changed 1.5x font' $viewer
     $viewer.NavigateTo('Sprites');$viewer.NavigateTo('Textures');[Windows.Forms.Application]::DoEvents()
     Assert 'Section navigation still switches and restores layout after font growth' ($viewer.ActiveSection -eq 'Textures')
-    Assert-SectionsFit 'Section switch after font growth' $viewer
+    Assert-MenuShell 'Section switch after font growth' $viewer
 
     $dark=Control 'DarkMode';$wasDark=$dark.Checked;$dark.Checked=!$wasDark;[Windows.Forms.Application]::DoEvents()
-    Assert-SectionsFit 'Dark theme at the changed font' $viewer
+    Assert-MenuShell 'Dark theme at the changed font' $viewer
     $dark.Checked=$wasDark;[Windows.Forms.Application]::DoEvents()
-    Assert-SectionsFit 'Light theme restored at the changed font' $viewer
+    Assert-MenuShell 'Light theme restored at the changed font' $viewer
 
     $viewer.Scale([Drawing.SizeF]::new(1.25,1.25));[Windows.Forms.Application]::DoEvents()
-    Assert-SectionsFit 'Synthetic Form.Scale 1.25 layout' $viewer
+    Assert-MenuShell 'Synthetic Form.Scale 1.25 layout' $viewer
 
     $viewer.Font=[Drawing.Font]::new($baseFont.FontFamily,[single]($baseFont.Size*2),$baseFont.Style)
     $viewer.Size=$viewer.MinimumSize;[Windows.Forms.Application]::DoEvents()
-    Assert-SectionsFit 'Synthetic 2x font at the minimum window' $viewer
-    $navigation.ScrollControlIntoView((Control 'SectionSymbols'));[Windows.Forms.Application]::DoEvents()
-    Assert 'The last section stays reachable at synthetic 2x font and minimum size' ((Control 'SectionSymbols').Visible)
+    Assert-MenuShell 'Synthetic 2x font at the minimum window' $viewer
+    Assert 'Every viewer stays reachable from the menus at synthetic 2x font and minimum size' ($menu.Items['ThreeDMenu'].DropDownItems['ThreeDModelsMenu'].DropDownItems['ThreeDOpenModels'] -ne $null -and $menu.Items['DataMenu'].DropDownItems['DataAudioMenu'].DropDownItems['DataOpenAudio'] -ne $null)
 
     $viewer2=[DqixTextureViewer]::new($library,"$run\selections-initial")
     $viewer2.SuppressErrorDialogs=$true
     $viewer2.Font=[Drawing.Font]::new($viewer2.Font.FontFamily,[single]($viewer2.Font.Size*1.5),$viewer2.Font.Style)
     $viewer2.Show();[Windows.Forms.Application]::DoEvents()
-    Assert-SectionsFit 'Initial display with a pre-set 1.5x font' $viewer2
+    Assert-MenuShell 'Initial display with a pre-set 1.5x font' $viewer2
     $viewer2.Dispose();[Windows.Forms.Application]::DoEvents()
     $viewer2=$null
 
     # The Text surface: a section that exists, and a panel that reads a table, lists its strings
     # with encoding evidence, searches them and exports CSV without a workspace of real data.
     $viewerTabs=[Windows.Forms.TabControl](Control 'InspectorTabs')
-    Assert 'The navigation offers a Text section and the window has a Text tab' ((Control 'SectionText') -ne $null -and $viewerTabs.TabPages['TextTab'] -ne $null)
+    Assert 'The Text menu offers the Text viewer and the window has a Text tab' ($menu.Items['TextMenu'].DropDownItems['TextStringsMenu'].DropDownItems['TextOpenStrings'] -ne $null -and $viewerTabs.TabPages['TextTab'] -ne $null)
     $textRoot="$run\text-fixture"
     [void][IO.Directory]::CreateDirectory($textRoot)
     foreach($pair in @(@('str_en.bin','Hello from the fixture'),@('str_de.bin','Willkommen im Fixture'))){
