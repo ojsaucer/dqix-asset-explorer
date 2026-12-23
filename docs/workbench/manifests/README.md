@@ -147,6 +147,10 @@ The generator also reads these landed, in-repo evidence files:
   (family-level aggregate only; not applied per row)
 - `docs/workbench/universal-access-routing-audit-2026-12-17.csv`
 - `docs/workbench/export-*-2026-12-16.tsv` converted-export manifests
+- `docs/workbench/export-sound-common-format-manifest-2026-12-23.tsv`
+  (111 sound-table rows: 107 effect-table BEFF passes, 3 sound-defines `#def` passes and 1 refusal for `sound_data.sadl`; applied per row by `original_path` / `status`)
+- `docs/workbench/export-sound-common-format-audio-proof-2026-12-23.tsv`
+  (audio family proof summary: 1,964 SSEQ MIDI files plus the browser-row anchor checked with Python `mido`, and 2,104 WAV parts checked with Python `wave`)
 - `docs/workbench/coverage-timings.csv` named timing measurements
 
 Run from the repository root on Windows PowerShell 5.1:

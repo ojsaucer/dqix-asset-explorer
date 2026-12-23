@@ -71,8 +71,35 @@ $bmp.Dispose()
 $export = $panel.ExportDisplayed($run, [string[]]@(), 640, 360)
 Assert 'panel export writes a PNG' ((Test-Path -LiteralPath $export.PngPath) -and (![string]::IsNullOrEmpty($export.PngSHA256)))
 
+# Typed CSV/JSON and raw export beside the existing PNG preview.
+$exportDir = Join-Path $run 'table-exports'
+[void][IO.Directory]::CreateDirectory($exportDir)
+$csvPath = $panel.ExportCsvTo((Join-Path $exportDir 'test.csv'))
+$csvRows = @(Import-Csv -LiteralPath $csvPath)
+Assert 'SADL CSV writes one row per define' ($csvRows.Count -eq 4 -and (@($csvRows[0].PSObject.Properties.Name) -join ',') -eq 'line,name,value,duplicate,occurrences')
+$csvDup = @($csvRows | Where-Object { $_.line -eq '5' })[0]
+Assert 'SADL CSV keeps typed duplicate and occurrence values' ($null -ne $csvDup -and $csvDup.name -eq 'WAVE_A' -and $csvDup.value -eq '3' -and $csvDup.duplicate -eq 'true' -and $csvDup.occurrences -eq '2')
+$jsonPath = $panel.ExportJsonTo((Join-Path $exportDir 'test.json'))
+$json = [IO.File]::ReadAllText($jsonPath) | ConvertFrom-Json
+Assert 'SADL JSON has schema and typed fields' ($json.Schema -eq 'dqix-sound-defines-v1' -and $json.Rows.Count -eq 4 -and @($json.Fields | Where-Object { $_.Name -eq 'duplicate' -and $_.Type -eq 'boolean' }).Count -eq 1)
+$jsonDup = @($json.Rows | Where-Object { $_.line -eq 5 })[0]
+Assert 'SADL JSON numbers and boolean are typed values' ($null -ne $jsonDup -and $jsonDup.line -is [int] -and $jsonDup.value -is [int] -and $jsonDup.value -eq 3 -and $jsonDup.duplicate -is [bool] -and $jsonDup.duplicate -eq $true -and $jsonDup.occurrences -eq 2)
+$loose = Join-Path $run 'test.sadl'
+[IO.File]::WriteAllBytes($loose, $sample)
+$rawPath = $panel.ExportRawTo((Join-Path $exportDir 'test.sadl'))
+$rawBytes = [IO.File]::ReadAllBytes($rawPath)
+Assert 'SADL raw export is byte-identical to the source' ($rawBytes.Length -eq $sample.Length -and (Get-FileHash -LiteralPath $rawPath -Algorithm SHA256).Hash.ToLowerInvariant() -eq (Get-FileHash -LiteralPath $loose -Algorithm SHA256).Hash.ToLowerInvariant())
+Assert 'SADL panel has enabled CSV, JSON and raw export buttons' ($panel.Controls.Find('SoundDefinesExportCsv', $true)[0].Enabled -and $panel.Controls.Find('SoundDefinesExportJson', $true)[0].Enabled -and $panel.Controls.Find('SoundDefinesExportRaw', $true)[0].Enabled)
+
 $refused = $panel.ShowSoundDefines($soundData, 'sound_data.sadl')
 Assert 'panel keeps the exact refusal and clears rows' ($refused.Status -eq 'refused' -and $refused.Reason -eq 'refused: no #def header.' -and $panel.RowCount -eq 0)
+Assert 'refused SADL disables CSV and JSON but keeps raw export' ((-not $panel.Controls.Find('SoundDefinesExportCsv', $true)[0].Enabled) -and (-not $panel.Controls.Find('SoundDefinesExportJson', $true)[0].Enabled) -and $panel.Controls.Find('SoundDefinesExportRaw', $true)[0].Enabled)
+$refusedCsv = $null
+try { [void]$panel.ExportCsvTo((Join-Path $exportDir 'refused.csv')) } catch { $refusedCsv = $_.Exception.InnerException.Message }
+Assert 'refused SADL export refuses with the exact reason' ($refusedCsv -eq 'refused: no #def header.' -and -not (Test-Path -LiteralPath (Join-Path $exportDir 'refused.csv')))
+$refusedRaw = $panel.ExportRawTo((Join-Path $exportDir 'sound_data.sadl'))
+Assert 'refused SADL still exports its stored raw bytes' ((Get-Item -LiteralPath $refusedRaw).Length -eq $soundData.Length)
+$refused = $panel.ShowSoundDefines($soundData, 'sound_data.sadl')
 
 $loose = Join-Path $run 'test.sadl'
 [IO.File]::WriteAllBytes($loose, $sample)

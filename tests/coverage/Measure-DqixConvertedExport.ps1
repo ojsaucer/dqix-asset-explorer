@@ -45,7 +45,12 @@ param(
     [string]$LedgerPath = '',
     [string]$MeasurementMarkdownPath = '',
     [string]$MeasurementCsvPath = '',
-    [switch]$RewriteLedger
+    [string]$SoundManifestPath = '',
+    [string]$AudioProofPath = '',
+    [string]$SummaryJsonPath = '',
+    [string]$SummaryMarkdownPath = '',
+    [switch]$RewriteLedger,
+    [switch]$UpdateSummary
 )
 
 Set-StrictMode -Version Latest
@@ -56,19 +61,23 @@ $Workbench = Join-Path $RepoRoot 'docs\workbench'
 if ([string]::IsNullOrWhiteSpace($LedgerPath)) { $LedgerPath = Join-Path $Workbench 'coverage-ledger.csv' }
 if ([string]::IsNullOrWhiteSpace($MeasurementMarkdownPath)) { $MeasurementMarkdownPath = Join-Path $Workbench 'converted-export-measurement-2026-12-23.md' }
 if ([string]::IsNullOrWhiteSpace($MeasurementCsvPath)) { $MeasurementCsvPath = Join-Path $Workbench 'converted-export-measurement-2026-12-23.csv' }
+if ([string]::IsNullOrWhiteSpace($SoundManifestPath)) { $SoundManifestPath = Join-Path $Workbench 'export-sound-common-format-manifest-2026-12-23.tsv' }
+if ([string]::IsNullOrWhiteSpace($AudioProofPath)) { $AudioProofPath = Join-Path $Workbench 'export-sound-common-format-audio-proof-2026-12-23.tsv' }
+if ([string]::IsNullOrWhiteSpace($SummaryJsonPath)) { $SummaryJsonPath = Join-Path $Workbench 'coverage-ledger-summary.json' }
+if ([string]::IsNullOrWhiteSpace($SummaryMarkdownPath)) { $SummaryMarkdownPath = Join-Path $Workbench 'coverage-ledger-summary.md' }
 
 $ColumnName = 'converted_export_common_format'
 
 $Targets = [ordered]@{
     'animation'       = @{ Target='glTF animation (.gltf/.glb) or PNG/JPEG frame and JSON clip'; Today='PNG frame and clip JSON export exists (DqixAnimationFrameExport, DqixModelClipActions.Export)'; Note='19 clip rows are named reader refusals' }
-    'audio'           = @{ Target='MIDI (.mid) or WAV'; Today='WAV export (one sequence per archive) and MIDI export exist (DqixMidiExport, DqixAudioBrowser)'; Note='3 SDAT archives; one complete sequence per archive measured' }
+    'audio'           = @{ Target='MIDI (.mid) or WAV'; Today='Standard MIDI type 1 export for every used SSEQ sequence and WAV export for every stream/sample exist (DqixMidiExport, DqixAudioBrowser)'; Note='3 SDAT archives: 1,964 MIDI sequences and 2,104 WAV parts proved with independent readers' }
     'battle-action'   = @{ Target='CSV/JSON/TXT'; Today='none; only a PNG table bitmap preview'; Note='no record-to-text exporter' }
     'cell'            = @{ Target='PNG frame'; Today='PNG frame export exists (DqixViewerExports.ExportCellFrame)'; Note='10 rows are named refusals' }
     'cell-animation'  = @{ Target='PNG frames'; Today='PNG frame export exists'; Note='108 of 108 pass' }
     'code'            = @{ Target='JSON/TXT header and section dump'; Today='none'; Note='raw copy only' }
     'collision'       = @{ Target='glTF/OBJ geometry'; Today='none; only a wireframe PNG preview still'; Note='COL2 surface not written as geometry' }
     'data-table'      = @{ Target='CSV/JSON/TXT'; Today='CSV/JSON exists for 224 text rows and CSV for 19 typed numeric rows'; Note='60 rows have no qualifying CSV/JSON/TXT export' }
-    'effect-table'    = @{ Target='CSV/JSON/TXT'; Today='none; only a PNG table bitmap preview'; Note='BEFF rows not written as text' }
+    'effect-table'    = @{ Target='CSV/JSON/TXT'; Today='CSV and JSON with typed Track/Index/Frame columns plus raw export exist (DqixBeffPreviewPanel)'; Note='107 of 107 BEFF rows proved with independent CSV/JSON/raw checks' }
     'event-script'    = @{ Target='JSON/TXT'; Today='none; only a PNG table bitmap preview'; Note='SB2 instructions not written as text' }
     'font'            = @{ Target='PNG glyph masks or BMFont/TTF'; Today='glyph-level PNG mask export exists (537 PNG, 2 metadata-only) but is not joined to MES rows'; Note='per-row export not run' }
     'map'             = @{ Target='glTF/OBJ scene geometry'; Today='app code has DqixMapGeometryExport (glTF+bin and OBJ+MTL+PNG); no per-row run'; Note='per-row full run not run' }
@@ -80,7 +89,7 @@ $Targets = [ordered]@{
     'rom-region'      = @{ Target='PNG banner or JSON header'; Today='none'; Note='raw copy only' }
     'screen-layer'    = @{ Target='CSV/JSON/TXT layer table'; Today='none; only a PNG table bitmap preview'; Note='no palette or graphics join is proved' }
     'script'          = @{ Target='JSON/TXT disassembly'; Today='none; only a PNG table bitmap preview'; Note='BMDJ/BMMP/DAT/BMED/BPOS rows not written as text' }
-    'sound-defines'   = @{ Target='TXT/JSON'; Today='none; only a PNG table bitmap preview'; Note='#def rows not written as text' }
+    'sound-defines'   = @{ Target='CSV/JSON/TXT'; Today='CSV and JSON with typed line/value/duplicate/occurrences columns plus raw export exist (DqixSoundDefinesPreviewPanel)'; Note='3 #def rows proved; sound_data.sadl refused (no #def header) and stays no' }
     'sprite'          = @{ Target='PNG frames or animated GIF'; Today='PNG frame and animated GIF export exists'; Note='1,526 of 1,526 pass' }
     'text'            = @{ Target='TXT/JSON/CSV'; Today='TXT/JSON/CSV export exists (DqixTextActions.Export)'; Note='1,452 rows are named refusals' }
     'texture'         = @{ Target='PNG'; Today='PNG export exists (DqixTextureExport.Export)'; Note='1,495 of 1,495 pass' }
@@ -90,7 +99,7 @@ $Targets = [ordered]@{
 }
 
 $famOrder = @('animation','audio','battle-action','cell','cell-animation','code','collision','data-table','effect-table','event-script','font','map','minimap','minimap-manifest','model','movie','package','rom-region','screen-layer','script','sound-defines','sprite','text','texture','texture-member','unknown','unreferenced')
-$recordedQualifying = @('animation','audio','cell','cell-animation','minimap','model','movie','sprite','text','texture')
+$recordedQualifying = @('animation','audio','cell','cell-animation','effect-table','minimap','model','movie','sound-defines','sprite','text','texture')
 
 Add-Type -TypeDefinition @"
 using System;
@@ -157,12 +166,39 @@ public static class DqixConvertedExportMeasure
         }
     }
 
-    public static string Run(string ledgerPath, string dataTablePath, string typedPath, string columnName, string[] recordedQualifying, string[] families, string csvPath, bool rewrite)
+    static void ReadSoundManifest(string path, Dictionary<string, string> table)
+    {
+        if (!File.Exists(path)) throw new IOException("missing manifest: " + path);
+        using (var reader = new StreamReader(path, Encoding.UTF8))
+        {
+            string headerLine = reader.ReadLine();
+            if (headerLine == null) throw new IOException("empty manifest: " + path);
+            if (headerLine.Length > 0 && headerLine[0] == '\uFEFF') headerLine = headerLine.Substring(1);
+            string[] header = headerLine.Split('\t');
+            int pathAt = Array.IndexOf(header, "original_path");
+            int statusAt = Array.IndexOf(header, "status");
+            if (pathAt < 0 || statusAt < 0) throw new IOException("sound manifest lacks original_path/status: " + path);
+            string line;
+            while ((line = reader.ReadLine()) != null)
+            {
+                if (line.Length == 0) continue;
+                string[] cells = line.Split('\t');
+                string p = pathAt < cells.Length ? cells[pathAt] : "";
+                string st = statusAt < cells.Length ? cells[statusAt].Trim().ToLowerInvariant() : "";
+                if (st == "pass") table[p] = "yes";
+                else table[p] = "no";
+            }
+        }
+    }
+
+    public static string Run(string ledgerPath, string dataTablePath, string typedPath, string soundManifestPath, string columnName, string[] recordedQualifying, string[] families, string csvPath, bool rewrite)
     {
         if (!File.Exists(ledgerPath)) throw new IOException("missing ledger: " + ledgerPath);
         var dataTable = new Dictionary<string, string>(StringComparer.Ordinal);
         ReadManifest(dataTablePath, dataTable);
         ReadManifest(typedPath, dataTable);
+        var soundTable = new Dictionary<string, string>(StringComparer.Ordinal);
+        ReadSoundManifest(soundManifestPath, soundTable);
 
         var qualifying = new HashSet<string>(recordedQualifying, StringComparer.Ordinal);
         string[] lines = File.ReadAllLines(ledgerPath, Encoding.UTF8);
@@ -174,14 +210,23 @@ public static class DqixConvertedExportMeasure
         int iPreview = Array.IndexOf(header, "preview");
         int iPath = Array.IndexOf(header, "original_path");
         if (iConv < 0 || iFam < 0 || iNonGap < 0 || iPreview < 0 || iPath < 0) throw new IOException("ledger header lacks required columns");
-        int insertAt = iConv + 1;
+        int existingAt = Array.IndexOf(header, columnName);
+        bool existingColumn = existingAt >= 0;
+        int insertAt = existingColumn ? existingAt : iConv + 1;
         var newHeader = new List<string>();
-        for (int i = 0; i < header.Length; i++)
+        if (existingColumn)
         {
-            if (i == insertAt) newHeader.Add(columnName);
-            newHeader.Add(header[i]);
+            newHeader.AddRange(header);
         }
-        if (insertAt == header.Length) newHeader.Add(columnName);
+        else
+        {
+            for (int i = 0; i < header.Length; i++)
+            {
+                if (i == insertAt) newHeader.Add(columnName);
+                newHeader.Add(header[i]);
+            }
+            if (insertAt == header.Length) newHeader.Add(columnName);
+        }
 
         var famOrderMap = new Dictionary<string, int>(StringComparer.Ordinal);
         for (int i = 0; i < families.Length; i++) famOrderMap[families[i]] = i;
@@ -206,8 +251,13 @@ public static class DqixConvertedExportMeasure
             }
             else if (qualifying.Contains(fam))
             {
-                string old = iConv < f.Length ? f[iConv] : "";
-                val = old == "yes" ? "yes" : "no";
+                string p = iPath < f.Length ? f[iPath] : "";
+                if (soundTable.ContainsKey(p)) val = soundTable[p];
+                else
+                {
+                    string old = iConv < f.Length ? f[iConv] : "";
+                    val = old == "yes" ? "yes" : "no";
+                }
             }
             else val = "no";
 
@@ -219,7 +269,7 @@ public static class DqixConvertedExportMeasure
                     if (i == insertAt) outFields.Add(val);
                     else
                     {
-                        int src = i < insertAt ? i : i - 1;
+                        int src = existingColumn ? i : (i < insertAt ? i : i - 1);
                         outFields.Add(Quote(src < f.Length ? f[src] : ""));
                     }
                 }
@@ -259,7 +309,7 @@ public static class DqixConvertedExportMeasure
 }
 "@
 
-$statsText = [DqixConvertedExportMeasure]::Run($LedgerPath, (Join-Path $Workbench 'export-data-table-manifest-2026-12-16.tsv'), (Join-Path $Workbench 'export-typed-numeric-full-manifest-2026-12-16.tsv'), $ColumnName, $recordedQualifying, $famOrder, $MeasurementCsvPath, [bool]$RewriteLedger)
+$statsText = [DqixConvertedExportMeasure]::Run($LedgerPath, (Join-Path $Workbench 'export-data-table-manifest-2026-12-16.tsv'), (Join-Path $Workbench 'export-typed-numeric-full-manifest-2026-12-16.tsv'), $SoundManifestPath, $ColumnName, $recordedQualifying, $famOrder, $MeasurementCsvPath, [bool]$RewriteLedger)
 $famStats = @{}
 foreach ($line in ($statsText -split "`r?`n")) {
     if ([string]::IsNullOrWhiteSpace($line)) { continue }
@@ -276,11 +326,13 @@ foreach ($f in $famOrder) {
 $md = New-Object System.Text.StringBuilder
 [void]$md.AppendLine('# Converted export measurement (common file format)')
 [void]$md.AppendLine('')
-[void]$md.AppendLine('Date: 2026-12-23. Branch `work/q3g-converted-export`. Version 0.8.0.')
+[void]$md.AppendLine('Date: 2026-12-23. Branch `work/q3h-sound-common-export`. Version 0.8.0.')
 [void]$md.AppendLine('')
 [void]$md.AppendLine('Generated by `tests/coverage/Measure-DqixConvertedExport.ps1` from the canonical 104,031-row')
 [void]$md.AppendLine('ledger `docs/workbench/coverage-ledger.csv`, the committed per-row export manifests and the app')
-[void]$md.AppendLine('export code. No exporter was built and no existing ledger count was changed.')
+[void]$md.AppendLine('export code. Existing ledger columns and counts were not changed; the new common-format column is')
+[void]$md.AppendLine('the only ledger change. Sound common-format exporters and their independent proof were added on')
+[void]$md.AppendLine('2026-12-23 for `audio`, `effect-table` and `sound-defines`.')
 [void]$md.AppendLine('')
 [void]$md.AppendLine('## Definition (Jay, settled 2026-12-23 04:50)')
 [void]$md.AppendLine('')
@@ -344,9 +396,59 @@ foreach ($f in $famOrder) {
 [void]$md.AppendLine('')
 [void]$md.AppendLine('- `docs/workbench/coverage-ledger.csv`: new column `' + $ColumnName + '`.')
 [void]$md.AppendLine('- `docs/workbench/export-data-table-manifest-2026-12-16.tsv`: 224 data-table CSV/JSON passes; `docs/workbench/export-typed-numeric-full-manifest-2026-12-16.tsv`: 19 typed CSV passes; 60 data-table rows lack a qualifying export.')
+[void]$md.AppendLine('- `docs/workbench/export-sound-common-format-manifest-2026-12-23.tsv`: 107 effect-table BEFF rows pass CSV/JSON/raw checks and 3 sound-defines #def rows pass; `sound_data.sadl` is refused (`refused: no #def header.`) and keeps a raw export.')
+[void]$md.AppendLine('- `docs/workbench/export-sound-common-format-audio-proof-2026-12-23.tsv`: 1,964 MIDI sequence files (plus the browser-row anchor) opened with Python `mido`, and 2,104 WAV parts checked with Python `wave` (PCM 16-bit, channels, rate, frames, duration).')
+[void]$md.AppendLine('- Sound proof script: `tests/coverage/Invoke-DqixSoundCommonFormatProof.ps1` with independent verifier `tests/coverage/Verify-DqixSoundCommonFormatOutputs.py`.')
 [void]$md.AppendLine('- App export code checked: `DqixTextActions.Export` (TXT/JSON/CSV), `DqixTextureExport.Export` (PNG), `DqixGltfExport`/`DqixNsbmdExport` (glTF/GLB/OBJ), `DqixMovieTools.ExportMp4` (MP4), `DqixMidiExport`/`DqixAudioBrowser` (MIDI/WAV), `DqixAnimationFrameExport`/`DqixModelClipActions` (PNG/JSON), `DqixViewerExports.ExportMinimap`/`ExportCellFrame` (PNG), `DqixMapGeometryExport` (glTF/OBJ, not yet run per row), `DqixFontLibrary` (glyph PNG, not row-mapped).')
 [void]$md.AppendLine('- `DqixPreviewExport` PNG table bitmaps exist for table families, but they are preview stills, not CSV/JSON/TXT conversions, so they do not count as converted export.')
 [IO.File]::WriteAllText($MeasurementMarkdownPath, $md.ToString(), (New-Object System.Text.UTF8Encoding($false)))
+
+if ($UpdateSummary) {
+    if (!(Test-Path -LiteralPath $SummaryJsonPath -PathType Leaf)) { throw ('missing summary JSON: ' + $SummaryJsonPath) }
+    if (!(Test-Path -LiteralPath $SummaryMarkdownPath -PathType Leaf)) { throw ('missing summary Markdown: ' + $SummaryMarkdownPath) }
+    $ledgerBytes = (Get-Item -LiteralPath $LedgerPath).Length
+    $sha = [Security.Cryptography.SHA256]::Create(); $stream = [IO.File]::OpenRead($LedgerPath)
+    try { $ledgerSha = ([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-', '').ToLowerInvariant() } finally { $stream.Dispose(); $sha.Dispose() }
+    $eval = [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $m.Result('${1}') }
+
+    $json = [IO.File]::ReadAllText($SummaryJsonPath)
+    $re = New-Object System.Text.RegularExpressions.Regex('("Path":\s*"docs/workbench/coverage-ledger\.csv",[\s\S]*?"Bytes":\s*)\d+(,\s*"SHA256":\s*")[0-9a-f]{64}(")')
+    $json = $re.Replace($json, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $m.Groups[1].Value + [string]$ledgerBytes + $m.Groups[2].Value + $ledgerSha + $m.Groups[3].Value })
+    $re = New-Object System.Text.RegularExpressions.Regex('("CountsAllRows":\s*\{)"yes":\s*\d+,\s*"no":\s*\d+,\s*"not_run":\s*\d+,\s*"not_applicable":\s*\d+,\s*"sum":\s*\d+\}')
+    $allText = $totYes.ToString() + ', "no":  ' + $totNo + ', "not_run":  ' + $totNotRun + ', "not_applicable":  ' + $totNotApplicable + ', "sum":  104031}'
+    $json = $re.Replace($json, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $m.Groups[1].Value + '"yes":  ' + $allText })
+    $re = New-Object System.Text.RegularExpressions.Regex('("CountsNonGapRows":\s*\{)"yes":\s*\d+,\s*"no":\s*\d+,\s*"not_run":\s*\d+,\s*"not_applicable":\s*\d+,\s*"sum":\s*\d+\}')
+    $nonGapText = $totYes.ToString() + ', "no":  ' + $totNo + ', "not_run":  ' + $totNotRun + ', "not_applicable":  0, "sum":  96568}'
+    $json = $re.Replace($json, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $m.Groups[1].Value + '"yes":  ' + $nonGapText })
+    foreach ($f in $famOrder) {
+        $st = $famStats[$f]
+        $pattern = '("' + [regex]::Escape($f) + '":\s*\{\s*"Rows":\s*)\d+(,\s*"PreviewYes":\s*)\d+(,\s*"Yes":\s*)\d+(,\s*"No":\s*)\d+(,\s*"NotRun":\s*)\d+(,\s*"NotApplicable":\s*)\d+'
+        $re = New-Object System.Text.RegularExpressions.Regex($pattern)
+        $vals = @($st.Rows, $st.PreviewYes, $st.Yes, $st.No, $st.NotRun, $st.NotApplicable)
+        $repl = '${1}' + $vals[0] + '${2}' + $vals[1] + '${3}' + $vals[2] + '${4}' + $vals[3] + '${5}' + $vals[4] + '${6}' + $vals[5]
+        $json = $re.Replace($json, $repl)
+    }
+    [IO.File]::WriteAllText($SummaryJsonPath, $json, (New-Object System.Text.UTF8Encoding($false)))
+
+    $summary = [IO.File]::ReadAllText($SummaryMarkdownPath)
+    $re = New-Object System.Text.RegularExpressions.Regex('(\| `docs/workbench/coverage-ledger\.csv` \|.*?; )\d+( bytes; SHA-256 `)[0-9a-f]{64}(`)')
+    $summary = $re.Replace($summary, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $m.Groups[1].Value + [string]$ledgerBytes + $m.Groups[2].Value + $ledgerSha + $m.Groups[3].Value })
+    $re = New-Object System.Text.RegularExpressions.Regex('(\| yes \| )\d+( \|\r?\n\| no \| )\d+( \|\r?\n\| not_run \| )\d+( \|\r?\n\| not_applicable \| )\d+( \|\r?\n\| sum \| )\d+( \|)')
+    $summary = $re.Replace($summary, ('${1}' + $totYes + '${2}' + $totNo + '${3}' + $totNotRun + '${4}' + $totNotApplicable + '${5}' + ($totYes + $totNo + $totNotRun + $totNotApplicable) + '${6}'))
+    foreach ($f in @('effect-table','sound-defines')) {
+        $st = $famStats[$f]
+        $t = $Targets[$f]
+        $re = New-Object System.Text.RegularExpressions.Regex('(?m)^\| ' + [regex]::Escape($f) + ' \|[^\r\n]*')
+        $line = '| ' + $f + ' | ' + $st.Rows + ' | ' + $st.PreviewYes + ' | ' + $t.Target + ' | ' + $t.Today + ' | ' + $st.Yes + ' | ' + $st.No + ' | ' + $st.NotRun + ' | ' + $st.NotApplicable + ' |'
+        $summary = $re.Replace($summary, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $line })
+    }
+    $noFam = @(); foreach ($f in $famOrder) { $st = $famStats[$f]; if ($st.Yes -eq 0 -and $f -ne 'unreferenced' -and $f -ne 'font' -and $f -ne 'map') { $noFam += $f } }
+    $noLine = '- Families with no converted export yet: ' + (($noFam | ForEach-Object { '`' + $_ + '`' }) -join ', ') + '. `map` (glTF/OBJ exporter in code) and `font` (glyph PNG export, not row-mapped) are `not_run` per row; `unreferenced` gaps are `not_applicable`.'
+    $re = New-Object System.Text.RegularExpressions.Regex('(?m)^- Families with no converted export yet:[^\r\n]*')
+    $summary = $re.Replace($summary, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $noLine })
+    [IO.File]::WriteAllText($SummaryMarkdownPath, $summary, (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host ('updated summary counts and ledger hash: ' + $SummaryJsonPath + ' ; ' + $SummaryMarkdownPath)
+}
 
 Write-Host ('converted-export measurement: yes=' + $totYes + ' no=' + $totNo + ' not_run=' + $totNotRun + ' not_applicable=' + $totNotApplicable + ' package_yes=' + $famStats['package'].Yes + ' package_preview_yes=' + $famStats['package'].PreviewYes)
 if ($RewriteLedger) { Write-Host ('rewrote ledger with column ' + $ColumnName + ': ' + $LedgerPath) }

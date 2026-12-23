@@ -2879,6 +2879,61 @@ public sealed class DqixNatPreviewPanel : System.Windows.Forms.UserControl
     }
 }
 
+// Small text helpers shared by the BEFF and SADL table exports. CSV follows RFC 4180 quoting;
+// JSON escapes the same characters a standard JSON reader expects. Nothing here guesses a value.
+static class DqixSoundTableText
+{
+    public static string Csv(string value)
+    {
+        string text = value ?? String.Empty;
+        if (text.IndexOfAny(new char[] { ',', '"', '\r', '\n' }) < 0) return text;
+        return "\"" + text.Replace("\"", "\"\"") + "\"";
+    }
+
+    public static string Json(string value)
+    {
+        string text = value ?? String.Empty;
+        StringBuilder sb = new StringBuilder(text.Length + 8);
+        foreach (char c in text)
+        {
+            switch (c)
+            {
+                case '"': sb.Append("\\\""); break;
+                case '\\': sb.Append("\\\\"); break;
+                case '\b': sb.Append("\\b"); break;
+                case '\f': sb.Append("\\f"); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\t': sb.Append("\\t"); break;
+                default:
+                    if (c < 32) sb.Append("\\u").Append(((int)c).ToString("X4"));
+                    else sb.Append(c);
+                    break;
+            }
+        }
+        return sb.ToString();
+    }
+
+    public static bool TryInt(string value, out int number)
+    {
+        return Int32.TryParse((value ?? String.Empty).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out number);
+    }
+
+    public static bool TryLong(string value, out long number)
+    {
+        return Int64.TryParse((value ?? String.Empty).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out number);
+    }
+
+    public static string Stem(string sourceName, string fallback)
+    {
+        string leaf = sourceName ?? String.Empty;
+        int at = leaf.LastIndexOf('!');
+        if (at >= 0) leaf = leaf.Substring(at + 1);
+        string stem = Path.GetFileNameWithoutExtension(leaf);
+        return String.IsNullOrEmpty(stem) ? fallback : stem;
+    }
+}
+
 // Preview reader for the 107 census effect-table (BEFF) rows. The layout is proved from
 // ZevyaDev/dqix-decomp (decomp-matching a106274e8358f70e2f37ddad5edafc97205ac1cf) and checked
 // against all 107 members of our ROM. Variant A (header[8]=0xa8, 104 files) matches
@@ -2891,6 +2946,7 @@ public sealed class DqixBeffPreview
     public string Reason = "";
     public string SourceName = "";
     public string SourceSHA256 = "";
+    public byte[] StoredBytes;
     public string Family = "beff";
     public string Variant = "";
     public string Layout = "";
@@ -3004,6 +3060,7 @@ public sealed class DqixBeffPreview
         try
         {
             if (storedBytes == null) throw new InvalidDataException("BEFF bytes are missing");
+            preview.StoredBytes = (byte[])storedBytes.Clone();
             preview.StoredLength = storedBytes.Length;
             preview.DecodedLength = storedBytes.Length;
             using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
@@ -3249,6 +3306,109 @@ public sealed class DqixBeffPreview
         }
     }
 
+    void NeedOk()
+    {
+        if (Status != "ok") throw new InvalidDataException("Effect table refused: " + Reason);
+    }
+
+    // CSV with the same six columns the panel shows. The values stay as decoded; raw words and
+    // evidence stay in Detail. Rows are in the reader's proved order.
+    public string ToCsv()
+    {
+        NeedOk();
+        StringBuilder text = new StringBuilder();
+        for (int c = 0; c < Columns.Count; c++)
+        {
+            if (c > 0) text.Append(',');
+            text.Append(DqixSoundTableText.Csv(Columns[c]));
+        }
+        text.Append("\r\n");
+        foreach (string[] row in Rows)
+        {
+            for (int c = 0; c < Columns.Count; c++)
+            {
+                if (c > 0) text.Append(',');
+                text.Append(DqixSoundTableText.Csv(c < row.Length ? row[c] : ""));
+            }
+            text.Append("\r\n");
+        }
+        return text.ToString();
+    }
+
+    // JSON with typed columns: Track, Index and Frame are nullable integers (null for a settings row
+    // whose column is '-'), while Section, Value and Detail are strings that keep decoded text and raw
+    // bytes verbatim.
+    public string ToJson()
+    {
+        NeedOk();
+        StringBuilder text = new StringBuilder();
+        text.Append("{\"Schema\":\"dqix-beff-table-v1\"");
+        text.Append(",\"Source\":\"").Append(DqixSoundTableText.Json(SourceName)).Append('"');
+        text.Append(",\"SourceSHA256\":\"").Append(DqixSoundTableText.Json(SourceSHA256)).Append('"');
+        text.Append(",\"Variant\":\"").Append(DqixSoundTableText.Json(Variant)).Append('"');
+        text.Append(",\"Layout\":\"").Append(DqixSoundTableText.Json(Layout)).Append('"');
+        text.Append(",\"Note\":\"").Append(DqixSoundTableText.Json(Note)).Append('"');
+        text.Append(",\"Fields\":[{\"Name\":\"Section\",\"Type\":\"string\"},{\"Name\":\"Track\",\"Type\":\"integer?\"},{\"Name\":\"Index\",\"Type\":\"integer?\"},{\"Name\":\"Frame\",\"Type\":\"integer?\"},{\"Name\":\"Value\",\"Type\":\"string\"},{\"Name\":\"Detail\",\"Type\":\"string\"}]");
+        text.Append(",\"Rows\":[");
+        for (int r = 0; r < Rows.Count; r++)
+        {
+            if (r > 0) text.Append(',');
+            string[] row = Rows[r];
+            text.Append("{\"Section\":\"").Append(DqixSoundTableText.Json(row.Length > 0 ? row[0] : "")).Append('"');
+            text.Append(",\"Track\":"); AppendNullableInt(text, row.Length > 1 ? row[1] : "");
+            text.Append(",\"Index\":"); AppendNullableInt(text, row.Length > 2 ? row[2] : "");
+            text.Append(",\"Frame\":"); AppendNullableLong(text, row.Length > 3 ? row[3] : "");
+            text.Append(",\"Value\":\"").Append(DqixSoundTableText.Json(row.Length > 4 ? row[4] : "")).Append('"');
+            text.Append(",\"Detail\":\"").Append(DqixSoundTableText.Json(row.Length > 5 ? row[5] : "")).Append("\"}");
+        }
+        text.Append("]}");
+        return text.ToString();
+    }
+
+    static void AppendNullableInt(StringBuilder text, string value)
+    {
+        int number;
+        if (DqixSoundTableText.TryInt(value, out number)) text.Append(number.ToString(Inv));
+        else text.Append("null");
+    }
+
+    static void AppendNullableLong(StringBuilder text, string value)
+    {
+        long number;
+        if (DqixSoundTableText.TryLong(value, out number)) text.Append(number.ToString(Inv));
+        else text.Append("null");
+    }
+
+    public string ExportCsvTo(string destination)
+    {
+        NeedOk();
+        string full = DqixExportRules.RequireNewFile(destination, "CSV file name");
+        string directory = Path.GetDirectoryName(full);
+        if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        File.WriteAllText(full, ToCsv(), new UTF8Encoding(false));
+        return full;
+    }
+
+    public string ExportJsonTo(string destination)
+    {
+        NeedOk();
+        string full = DqixExportRules.RequireNewFile(destination, "JSON file name");
+        string directory = Path.GetDirectoryName(full);
+        if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        File.WriteAllText(full, ToJson(), new UTF8Encoding(false));
+        return full;
+    }
+
+    public string ExportRawTo(string destination)
+    {
+        if (StoredBytes == null) throw new InvalidDataException("BEFF bytes are missing.");
+        string full = DqixExportRules.RequireNewFile(destination, "raw export file name");
+        string directory = Path.GetDirectoryName(full);
+        if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        File.WriteAllBytes(full, StoredBytes);
+        return full;
+    }
+
     public DqixPreviewExport.StillResult ExportTableBitmap(string parent, string identity, string label, int width, int height, int maxRows, IEnumerable<string> protectedRoots)
     {
         if (String.IsNullOrEmpty(identity)) identity = String.IsNullOrEmpty(SourceName) ? "beff-effect-table" : SourceName;
@@ -3347,14 +3507,66 @@ public sealed class DqixBeffPreviewPanel : System.Windows.Forms.UserControl
         Dock = System.Windows.Forms.DockStyle.Bottom, Height = 44, AutoEllipsis = true, Name = "BeffPreviewStatus",
         Text = "Select a BEFF effect table to preview its rows."
     };
+    readonly System.Windows.Forms.FlowLayoutPanel actions = new System.Windows.Forms.FlowLayoutPanel
+    {
+        Dock = System.Windows.Forms.DockStyle.Top, AutoSize = true, Name = "BeffExportActions"
+    };
+    readonly System.Windows.Forms.Button exportCsv = new System.Windows.Forms.Button();
+    readonly System.Windows.Forms.Button exportJson = new System.Windows.Forms.Button();
+    readonly System.Windows.Forms.Button exportRaw = new System.Windows.Forms.Button();
     public const int MaxRows = 20000;
 
     public DqixBeffPreviewPanel()
     {
         Name = "DqixBeffPreviewPanel";
+        exportCsv.Text = "Export CSV..."; exportCsv.AutoSize = true; exportCsv.Name = "BeffExportCsv"; exportCsv.Enabled = false;
+        exportCsv.Click += delegate
+        {
+            using (System.Windows.Forms.SaveFileDialog dialog = new System.Windows.Forms.SaveFileDialog())
+            {
+                dialog.Title = "Export this effect table as CSV";
+                dialog.Filter = "CSV (*.csv)|*.csv|All files (*.*)|*.*";
+                dialog.FileName = DqixSoundTableText.Stem(LastPreview == null ? null : LastPreview.SourceName, "effect-table") + ".csv";
+                dialog.OverwritePrompt = false;
+                if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return;
+                try { ExportCsvTo(dialog.FileName); }
+                catch (Exception error) { status.Text = "CSV export refused: " + error.Message; }
+            }
+        };
+        exportJson.Text = "Export JSON..."; exportJson.AutoSize = true; exportJson.Name = "BeffExportJson"; exportJson.Enabled = false;
+        exportJson.Click += delegate
+        {
+            using (System.Windows.Forms.SaveFileDialog dialog = new System.Windows.Forms.SaveFileDialog())
+            {
+                dialog.Title = "Export this effect table as JSON";
+                dialog.Filter = "JSON (*.json)|*.json|All files (*.*)|*.*";
+                dialog.FileName = DqixSoundTableText.Stem(LastPreview == null ? null : LastPreview.SourceName, "effect-table") + ".json";
+                dialog.OverwritePrompt = false;
+                if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return;
+                try { ExportJsonTo(dialog.FileName); }
+                catch (Exception error) { status.Text = "JSON export refused: " + error.Message; }
+            }
+        };
+        exportRaw.Text = "Export raw..."; exportRaw.AutoSize = true; exportRaw.Name = "BeffExportRaw"; exportRaw.Enabled = false;
+        exportRaw.AccessibleDescription = "Write the stored bytes of this effect table, unchanged.";
+        exportRaw.Click += delegate
+        {
+            using (System.Windows.Forms.SaveFileDialog dialog = new System.Windows.Forms.SaveFileDialog())
+            {
+                dialog.Title = "Export the stored bytes";
+                dialog.Filter = "All files (*.*)|*.*";
+                dialog.FileName = DqixSoundTableText.Stem(LastPreview == null ? null : LastPreview.SourceName, "effect-table") + ".bin";
+                dialog.OverwritePrompt = false;
+                if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return;
+                try { ExportRawTo(dialog.FileName); }
+                catch (Exception error) { status.Text = "Raw export refused: " + error.Message; }
+            }
+        };
+        actions.Controls.Add(exportCsv); actions.Controls.Add(exportJson); actions.Controls.Add(exportRaw);
         Controls.Add(grid);
         Controls.Add(status);
         Controls.Add(summary);
+        Controls.Add(actions);
     }
 
     public DqixBeffPreview LastPreview { get; private set; }
@@ -3434,9 +3646,36 @@ public sealed class DqixBeffPreviewPanel : System.Windows.Forms.UserControl
             }
         }
         finally { grid.EndUpdate(); }
+        exportCsv.Enabled = preview.Status == "ok";
+        exportJson.Enabled = preview.Status == "ok";
+        exportRaw.Enabled = preview.StoredBytes != null;
         status.Text = preview.Status == "ok"
             ? "Parsed " + preview.SourceName + ": " + preview.Rows.Count + " row(s) rendered."
             : "Refused " + preview.SourceName + ": " + preview.Reason;
+    }
+
+    public string ExportCsvTo(string destination)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No BEFF effect table is displayed.");
+        string path = LastPreview.ExportCsvTo(destination);
+        status.Text = "Exported " + LastPreview.Rows.Count + " row(s) as CSV to " + path + ".";
+        return path;
+    }
+
+    public string ExportJsonTo(string destination)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No BEFF effect table is displayed.");
+        string path = LastPreview.ExportJsonTo(destination);
+        status.Text = "Exported " + LastPreview.Rows.Count + " row(s) as JSON to " + path + ".";
+        return path;
+    }
+
+    public string ExportRawTo(string destination)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No BEFF effect table is displayed.");
+        string path = LastPreview.ExportRawTo(destination);
+        status.Text = "Exported the stored BEFF bytes to " + path + ".";
+        return path;
     }
 
     // Export the BEFF effect table currently displayed by this panel. Agent 1 or the All Files export
@@ -3452,7 +3691,7 @@ public sealed class DqixBeffPreviewPanel : System.Windows.Forms.UserControl
     public string ControlReport()
     {
         List<string> names = new List<string>();
-        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status })
+        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status, exportCsv, exportJson, exportRaw })
             if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
         names.Sort(StringComparer.Ordinal);
         return String.Join(",", names.ToArray()) + "; Renderer=DqixBeffPreview.RenderTableBitmap; Reader=DqixBeffPreview.Read; Export=DqixBeffPreviewPanel.ExportDisplayed";
@@ -3460,7 +3699,7 @@ public sealed class DqixBeffPreviewPanel : System.Windows.Forms.UserControl
 
     public static readonly string[] RequiredControls = new string[]
     {
-        "BeffPreviewGrid", "BeffPreviewSummary", "BeffPreviewStatus"
+        "BeffPreviewGrid", "BeffPreviewSummary", "BeffPreviewStatus", "BeffExportCsv", "BeffExportJson", "BeffExportRaw"
     };
 
     public static List<string> MissingControls(string report)
@@ -3483,6 +3722,7 @@ public sealed class DqixSoundDefinesPreview
     public string Reason = "";
     public string SourceName = "";
     public string SourceSHA256 = "";
+    public byte[] StoredBytes;
     public string Family = "sound-defines";
     public string Layout = "";
     public string Note = "";
@@ -3545,6 +3785,7 @@ public sealed class DqixSoundDefinesPreview
         try
         {
             if (storedBytes == null) throw new InvalidDataException("refused: no #def header.");
+            preview.StoredBytes = (byte[])storedBytes.Clone();
             preview.StoredLength = storedBytes.Length;
             preview.DecodedLength = storedBytes.Length;
             using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
@@ -3624,6 +3865,98 @@ public sealed class DqixSoundDefinesPreview
             preview.DuplicateRows = 0;
         }
         return preview;
+    }
+
+    void NeedOk()
+    {
+        if (Status != "ok") throw new InvalidDataException(Reason);
+    }
+
+    // CSV with typed numeric columns and a real boolean for duplicate: line, name, value, duplicate,
+    // occurrences. value stays as stored when it is not an integer.
+    public string ToCsv()
+    {
+        NeedOk();
+        StringBuilder text = new StringBuilder();
+        text.Append("line,name,value,duplicate,occurrences\r\n");
+        foreach (string[] row in Rows)
+        {
+            text.Append(DqixSoundTableText.Csv(IntStr(row.Length > 0 ? ParseInt(row[0]) : 0))).Append(',');
+            text.Append(DqixSoundTableText.Csv(row.Length > 1 ? row[1] : "")).Append(',');
+            text.Append(DqixSoundTableText.Csv(row.Length > 2 ? row[2] : "")).Append(',');
+            text.Append((row.Length > 3 && row[3] == "yes") ? "true" : "false").Append(',');
+            text.Append(IntStr(row.Length > 4 ? ParseInt(row[4]) : 0)).Append("\r\n");
+        }
+        return text.ToString();
+    }
+
+    static int ParseInt(string value)
+    {
+        int number;
+        if (!DqixSoundTableText.TryInt(value, out number)) throw new InvalidDataException("Sound defines row has \"" + value + "\" where an integer belongs.");
+        return number;
+    }
+
+    // JSON with typed columns: line, occurrences and a numeric value are JSON numbers; duplicate is a
+    // JSON boolean; a non-numeric value stays a JSON string.
+    public string ToJson()
+    {
+        NeedOk();
+        StringBuilder text = new StringBuilder();
+        text.Append("{\"Schema\":\"dqix-sound-defines-v1\"");
+        text.Append(",\"Source\":\"").Append(DqixSoundTableText.Json(SourceName)).Append('"');
+        text.Append(",\"SourceSHA256\":\"").Append(DqixSoundTableText.Json(SourceSHA256)).Append('"');
+        text.Append(",\"Family\":\"sound-defines\"");
+        text.Append(",\"Layout\":\"").Append(DqixSoundTableText.Json(Layout)).Append('"');
+        text.Append(",\"Note\":\"").Append(DqixSoundTableText.Json(Note)).Append('"');
+        text.Append(",\"Fields\":[{\"Name\":\"line\",\"Type\":\"integer\"},{\"Name\":\"name\",\"Type\":\"string\"},{\"Name\":\"value\",\"Type\":\"integer|string\"},{\"Name\":\"duplicate\",\"Type\":\"boolean\"},{\"Name\":\"occurrences\",\"Type\":\"integer\"}]");
+        text.Append(",\"Rows\":[");
+        for (int r = 0; r < Rows.Count; r++)
+        {
+            if (r > 0) text.Append(',');
+            string[] row = Rows[r];
+            text.Append("{\"line\":").Append(IntStr(ParseInt(row.Length > 0 ? row[0] : "0")));
+            text.Append(",\"name\":\"").Append(DqixSoundTableText.Json(row.Length > 1 ? row[1] : "")).Append('"');
+            text.Append(",\"value\":");
+            int numeric;
+            if (row.Length > 2 && DqixSoundTableText.TryInt(row[2], out numeric)) text.Append(numeric.ToString(Inv));
+            else text.Append('"').Append(DqixSoundTableText.Json(row.Length > 2 ? row[2] : "")).Append('"');
+            text.Append(",\"duplicate\":").Append((row.Length > 3 && row[3] == "yes") ? "true" : "false");
+            text.Append(",\"occurrences\":").Append(IntStr(row.Length > 4 ? ParseInt(row[4]) : 0));
+            text.Append('}');
+        }
+        text.Append("]}");
+        return text.ToString();
+    }
+
+    public string ExportCsvTo(string destination)
+    {
+        NeedOk();
+        string full = DqixExportRules.RequireNewFile(destination, "CSV file name");
+        string directory = Path.GetDirectoryName(full);
+        if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        File.WriteAllText(full, ToCsv(), new UTF8Encoding(false));
+        return full;
+    }
+
+    public string ExportJsonTo(string destination)
+    {
+        NeedOk();
+        string full = DqixExportRules.RequireNewFile(destination, "JSON file name");
+        string directory = Path.GetDirectoryName(full);
+        if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        File.WriteAllText(full, ToJson(), new UTF8Encoding(false));
+        return full;
+    }
+
+    public string ExportRawTo(string destination)
+    {
+        if (StoredBytes == null) throw new InvalidDataException("SADL bytes are missing.");
+        string full = DqixExportRules.RequireNewFile(destination, "raw export file name");
+        string directory = Path.GetDirectoryName(full);
+        if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        File.WriteAllBytes(full, StoredBytes);
+        return full;
     }
 
     public DqixPreviewExport.StillResult ExportTableBitmap(string parent, string identity, string label, int width, int height, int maxRows, IEnumerable<string> protectedRoots)
@@ -3724,14 +4057,66 @@ public sealed class DqixSoundDefinesPreviewPanel : System.Windows.Forms.UserCont
         Dock = System.Windows.Forms.DockStyle.Bottom, Height = 44, AutoEllipsis = true, Name = "SoundDefinesPreviewStatus",
         Text = "Select a SADL sound-defines file to preview its #define rows."
     };
+    readonly System.Windows.Forms.FlowLayoutPanel actions = new System.Windows.Forms.FlowLayoutPanel
+    {
+        Dock = System.Windows.Forms.DockStyle.Top, AutoSize = true, Name = "SoundDefinesExportActions"
+    };
+    readonly System.Windows.Forms.Button exportCsv = new System.Windows.Forms.Button();
+    readonly System.Windows.Forms.Button exportJson = new System.Windows.Forms.Button();
+    readonly System.Windows.Forms.Button exportRaw = new System.Windows.Forms.Button();
     public const int MaxRows = 20000;
 
     public DqixSoundDefinesPreviewPanel()
     {
         Name = "DqixSoundDefinesPreviewPanel";
+        exportCsv.Text = "Export CSV..."; exportCsv.AutoSize = true; exportCsv.Name = "SoundDefinesExportCsv"; exportCsv.Enabled = false;
+        exportCsv.Click += delegate
+        {
+            using (System.Windows.Forms.SaveFileDialog dialog = new System.Windows.Forms.SaveFileDialog())
+            {
+                dialog.Title = "Export these sound defines as CSV";
+                dialog.Filter = "CSV (*.csv)|*.csv|All files (*.*)|*.*";
+                dialog.FileName = DqixSoundTableText.Stem(LastPreview == null ? null : LastPreview.SourceName, "sound-defines") + ".csv";
+                dialog.OverwritePrompt = false;
+                if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return;
+                try { ExportCsvTo(dialog.FileName); }
+                catch (Exception error) { status.Text = "CSV export refused: " + error.Message; }
+            }
+        };
+        exportJson.Text = "Export JSON..."; exportJson.AutoSize = true; exportJson.Name = "SoundDefinesExportJson"; exportJson.Enabled = false;
+        exportJson.Click += delegate
+        {
+            using (System.Windows.Forms.SaveFileDialog dialog = new System.Windows.Forms.SaveFileDialog())
+            {
+                dialog.Title = "Export these sound defines as JSON";
+                dialog.Filter = "JSON (*.json)|*.json|All files (*.*)|*.*";
+                dialog.FileName = DqixSoundTableText.Stem(LastPreview == null ? null : LastPreview.SourceName, "sound-defines") + ".json";
+                dialog.OverwritePrompt = false;
+                if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return;
+                try { ExportJsonTo(dialog.FileName); }
+                catch (Exception error) { status.Text = "JSON export refused: " + error.Message; }
+            }
+        };
+        exportRaw.Text = "Export raw..."; exportRaw.AutoSize = true; exportRaw.Name = "SoundDefinesExportRaw"; exportRaw.Enabled = false;
+        exportRaw.AccessibleDescription = "Write the stored bytes of this SADL file, unchanged.";
+        exportRaw.Click += delegate
+        {
+            using (System.Windows.Forms.SaveFileDialog dialog = new System.Windows.Forms.SaveFileDialog())
+            {
+                dialog.Title = "Export the stored bytes";
+                dialog.Filter = "All files (*.*)|*.*";
+                dialog.FileName = DqixSoundTableText.Stem(LastPreview == null ? null : LastPreview.SourceName, "sound-defines") + ".sadl";
+                dialog.OverwritePrompt = false;
+                if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return;
+                try { ExportRawTo(dialog.FileName); }
+                catch (Exception error) { status.Text = "Raw export refused: " + error.Message; }
+            }
+        };
+        actions.Controls.Add(exportCsv); actions.Controls.Add(exportJson); actions.Controls.Add(exportRaw);
         Controls.Add(grid);
         Controls.Add(status);
         Controls.Add(summary);
+        Controls.Add(actions);
     }
 
     public DqixSoundDefinesPreview LastPreview { get; private set; }
@@ -3811,9 +4196,36 @@ public sealed class DqixSoundDefinesPreviewPanel : System.Windows.Forms.UserCont
             }
         }
         finally { grid.EndUpdate(); }
+        exportCsv.Enabled = preview.Status == "ok";
+        exportJson.Enabled = preview.Status == "ok";
+        exportRaw.Enabled = preview.StoredBytes != null;
         status.Text = preview.Status == "ok"
             ? "Parsed " + preview.SourceName + ": " + preview.Rows.Count + " row(s) rendered."
             : "Refused " + preview.SourceName + ": " + preview.Reason;
+    }
+
+    public string ExportCsvTo(string destination)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No SADL sound-defines file is displayed.");
+        string path = LastPreview.ExportCsvTo(destination);
+        status.Text = "Exported " + LastPreview.Rows.Count + " row(s) as CSV to " + path + ".";
+        return path;
+    }
+
+    public string ExportJsonTo(string destination)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No SADL sound-defines file is displayed.");
+        string path = LastPreview.ExportJsonTo(destination);
+        status.Text = "Exported " + LastPreview.Rows.Count + " row(s) as JSON to " + path + ".";
+        return path;
+    }
+
+    public string ExportRawTo(string destination)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No SADL sound-defines file is displayed.");
+        string path = LastPreview.ExportRawTo(destination);
+        status.Text = "Exported the stored SADL bytes to " + path + ".";
+        return path;
     }
 
     public DqixPreviewExport.StillResult ExportDisplayed(string parent, IEnumerable<string> protectedRoots, int width, int height)
@@ -3827,7 +4239,7 @@ public sealed class DqixSoundDefinesPreviewPanel : System.Windows.Forms.UserCont
     public string ControlReport()
     {
         List<string> names = new List<string>();
-        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status })
+        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status, exportCsv, exportJson, exportRaw })
             if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
         names.Sort(StringComparer.Ordinal);
         return String.Join(",", names.ToArray()) + "; Renderer=DqixSoundDefinesPreview.RenderTableBitmap; Reader=DqixSoundDefinesPreview.Read; Export=DqixSoundDefinesPreviewPanel.ExportDisplayed";
@@ -3835,7 +4247,8 @@ public sealed class DqixSoundDefinesPreviewPanel : System.Windows.Forms.UserCont
 
     public static readonly string[] RequiredControls = new string[]
     {
-        "SoundDefinesPreviewGrid", "SoundDefinesPreviewSummary", "SoundDefinesPreviewStatus"
+        "SoundDefinesPreviewGrid", "SoundDefinesPreviewSummary", "SoundDefinesPreviewStatus",
+        "SoundDefinesExportCsv", "SoundDefinesExportJson", "SoundDefinesExportRaw"
     };
 
     public static List<string> MissingControls(string report)

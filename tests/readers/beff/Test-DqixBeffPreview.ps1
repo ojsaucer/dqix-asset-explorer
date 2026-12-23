@@ -221,6 +221,35 @@ $bmp.Dispose()
 $export = $panel.ExportDisplayed($run, [string[]]@(), 640, 360)
 Assert 'panel export writes a PNG' ((Test-Path -LiteralPath $export.PngPath) -and (![string]::IsNullOrEmpty($export.PngSHA256)))
 
+# Typed CSV/JSON and raw export beside the existing PNG preview, each in its own folder.
+$exportDir = Join-Path $run 'table-exports'
+[void][IO.Directory]::CreateDirectory($exportDir)
+$csvPath = $panel.ExportCsvTo((Join-Path $exportDir 'test_a.csv'))
+$csvRows = @(Import-Csv -LiteralPath $csvPath)
+Assert 'BEFF CSV writes one row per preview row' ($csvRows.Count -eq 30 -and $panel.RowCount -eq 30)
+Assert 'BEFF CSV header keeps the six columns' ((@($csvRows[0].PSObject.Properties.Name) -join ',') -eq 'Section,Track,Index,Frame,Value,Detail')
+$csvTrack = @($csvRows | Where-Object { $_.Section -eq 'H0 track' -and $_.Track -eq '0' -and $_.Index -eq '0' })[0]
+Assert 'BEFF CSV keeps the decoded key and float' ($null -ne $csvTrack -and $csvTrack.Frame -eq '1' -and $csvTrack.Value -eq '0.5')
+$jsonPath = $panel.ExportJsonTo((Join-Path $exportDir 'test_a.json'))
+$json = [IO.File]::ReadAllText($jsonPath) | ConvertFrom-Json
+Assert 'BEFF JSON has schema, typed fields and all rows' ($json.Schema -eq 'dqix-beff-table-v1' -and $json.Rows.Count -eq 30 -and @($json.Fields | Where-Object { $_.Name -eq 'Track' -and $_.Type -eq 'integer?' }).Count -eq 1)
+$jsonTrack = @($json.Rows | Where-Object { $_.Section -eq 'H0 track' -and $_.Track -eq 0 -and $_.Index -eq 0 })[0]
+Assert 'BEFF JSON Track and Index are integers and Value is text' ($null -ne $jsonTrack -and $jsonTrack.Track -is [int] -and $jsonTrack.Index -is [int] -and $jsonTrack.Value -eq '0.5')
+$jsonSettings = @($json.Rows | Where-Object { $_.Section -eq 'H4 settings' })[0]
+Assert 'BEFF JSON settings row uses null for missing integer columns' ($null -ne $jsonSettings -and $null -eq $jsonSettings.Track -and $null -eq $jsonSettings.Index -and $null -eq $jsonSettings.Frame)
+$loose = Join-Path $run 'test_a.beff'
+[IO.File]::WriteAllBytes($loose, $variantA)
+$rawPath = $panel.ExportRawTo((Join-Path $exportDir 'test_a.beff'))
+$rawBytes = [IO.File]::ReadAllBytes($rawPath)
+Assert 'BEFF raw export is byte-identical to the source' ($rawBytes.Length -eq $variantA.Length -and (Get-FileHash -LiteralPath $rawPath -Algorithm SHA256).Hash.ToLowerInvariant() -eq (Get-FileHash -LiteralPath $loose -Algorithm SHA256).Hash.ToLowerInvariant())
+$csvButton = $panel.Controls.Find('BeffExportCsv', $true)[0]
+$jsonButton = $panel.Controls.Find('BeffExportJson', $true)[0]
+$rawButton = $panel.Controls.Find('BeffExportRaw', $true)[0]
+Assert 'BEFF panel has enabled CSV, JSON and raw export buttons' ($null -ne $csvButton -and $csvButton.Enabled -and $null -ne $jsonButton -and $jsonButton.Enabled -and $null -ne $rawButton -and $rawButton.Enabled)
+$refusedPanel = New-Object DqixBeffPreviewPanel
+[void]$refusedPanel.ShowBeff((New-Object byte[] 8), 'short.beff')
+Assert 'BEFF refused preview disables CSV/JSON but keeps raw' ((-not $refusedPanel.Controls.Find('BeffExportCsv', $true)[0].Enabled) -and (-not $refusedPanel.Controls.Find('BeffExportJson', $true)[0].Enabled) -and $refusedPanel.Controls.Find('BeffExportRaw', $true)[0].Enabled)
+
 $loose = Join-Path $run 'test_a.beff'
 [IO.File]::WriteAllBytes($loose, $variantA)
 $loosePreview = $panel.ShowMember($loose, 'test_a.beff')

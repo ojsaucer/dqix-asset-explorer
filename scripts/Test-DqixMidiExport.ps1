@@ -44,16 +44,18 @@ $tracks = [int]$bytes[10] * 256 + $bytes[11]
 $division = [int]$bytes[12] * 256 + $bytes[13]
 Assert 'The header declares format 1 and division 96' ($format -eq 1 -and $division -eq 96)
 Assert 'The header declares 17 tracks' ($tracks -eq 17)
-# Re-measured 2026-12-09: the file was 66,829 bytes with a last tick of 161,282 and 7,993
-# note-ons; it is 73,399 bytes with a last tick of 171,782 and 8,809 note-ons because the
-# reader now follows the sequence's calls to their end (102 followed, 1 skipped).
-Assert 'The file is 73,399 bytes' ($bytes.Length -eq 73399)
+# Re-measured 2026-12-23: the file is 95,104 bytes and 136,294 ticks (the tick-walk fix gives
+# a 68,147-tick sequence; two MIDI ticks per SSEQ tick), with 8,809 note-ons, 56 tempos and
+# 5,417 mapped control events (5,189 CC, 228 pitch bends) from the 5,515 classic control opcodes.
+Assert 'The file is 95,104 bytes' ($bytes.Length -eq 95104)
 
 $at = 14; $chunks = 0; $notes = 0; $tempos = 0; $lastTick = 0; $badStatus = 0
+$controls = 0; $bends = 0; $sysex = 0
 $tempoTicks = [Collections.Generic.List[int]]::new()
 $badList = [Collections.Generic.List[string]]::new()
-# 0xFF masks to 0xF0, which is the system/meta status family.
-$allowed = @(0x80, 0x90, 0xC0, 0xF0)
+# 0xFF masks to 0xF0, which is the system/meta status family. 0xB0/0xE0 are the control and
+# pitch-bend events from the reference converter mapping.
+$allowed = @(0x80, 0x90, 0xB0, 0xC0, 0xE0, 0xF0)
 while ($at + 8 -le $bytes.Length) {
     $id = [Text.Encoding]::ASCII.GetString($bytes, $at, 4)
     Assert "Chunk $chunks is an MTrk chunk" ($id -eq 'MTrk')
@@ -80,8 +82,19 @@ while ($at + 8 -le $bytes.Length) {
             if ($type -eq 0x51) { $tempos++; if ($chunks -eq 0) { $tempoTicks.Add([int]$tick) } }
             continue
         }
-        if (($status -band 0xF0) -eq 0xC0) { $p += 2; continue }
-        if (($status -band 0xF0) -eq 0x90) { $notes++ }
+        $kind = $status -band 0xF0
+        if ($kind -eq 0xF0) {
+            $p++
+            $length = 0
+            do { $length = $length * 128 + ($bytes[$p] -band 0x7F); $p++ } while (($bytes[$p - 1] -band 0x80) -ne 0)
+            $p += $length
+            $sysex++
+            continue
+        }
+        if ($kind -eq 0xC0 -or $kind -eq 0xD0) { $p += 2; continue }
+        if ($kind -eq 0xB0) { $controls++; $p += 3; continue }
+        if ($kind -eq 0xE0) { $bends++; $p += 3; continue }
+        if ($kind -eq 0x90) { $notes++ }
         $p += 3
     }
     Assert "Every event of chunk $chunks ends inside the chunk" ($p -eq $end - 4)
@@ -94,11 +107,15 @@ Assert 'There are 17 chunks' ($chunks -eq 17)
 Assert 'The file holds 8,809 note-on events, as the reader counted' ($notes -eq 8809)
 Assert 'The file holds 56 tempo events, as the reader counted' ($tempos -eq 56)
 Assert 'The conductor holds all 56 tempo events' ($tempoTicks.Count -eq 56)
+Assert 'The file holds all 5,189 CC control events from the reference mapping' ($controls -eq 5189)
+Assert 'The file holds all 228 pitch bends from the reference mapping' ($bends -eq 228)
+Assert 'No master-volume SysEx appears in this sequence' ($sysex -eq 0)
+Assert 'The writer mapped 5,417 source control events and counted 98 unmapped' ($result.ControlEvents -eq 5417 -and $result.UnmappedControlEvents -eq 98)
 Assert 'Tempo ticks in the file are non-decreasing' ((@($tempoTicks) -join ',') -eq ((@($tempoTicks) | Sort-Object) -join ','))
 Assert 'Tempo ticks match the reader''s ticks, scaled by two' ((@($tempoTicks | ForEach-Object { $_ / 2 }) -join ',') -eq ((@($source) -join ',')))
 Assert 'The first tempo sits at tick 0' ($tempoTicks[0] -eq 0)
 Assert ('No status byte outside the set the writer emits [' + ($badList -join ',') + ']') ($badStatus -eq 0)
-Assert 'The last event tick matches the writer report' ($lastTick -eq 171782)
+Assert 'The last event tick is 136,198 (the writer reports the 136,294-tick track end)' ($lastTick -eq 136198 -and $result.RightTicks -eq 136294 -and $lastTick -le $result.RightTicks)
 
 [ordered]@{
     Status = 'passed'; Assertions = $checks.Count; File = $result.Path; Bytes = $bytes.Length
