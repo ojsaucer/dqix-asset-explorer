@@ -255,7 +255,33 @@ $routeTargets = New-Object 'System.Collections.Generic.HashSet[string]'
 $classIdentified = 0; $classProbable = 0; $classUnknown = 0; $classGap = 0
 $commonCounts = @{ yes = 0; no = 0; not_run = 0; not_applicable = 0 }
 $commonNonGap = @{ yes = 0; no = 0; not_run = 0; not_applicable = 0 }
-$commonPackageRows = 0; $commonPackagePreviewYes = 0; $commonPackageYes = 0
+$commonPackageRows = 0; $commonPackagePreviewYes = 0; $commonPackageYes = 0; $commonPackageNo = 0
+$packageProof = @{}
+$packageProofPath = Join-Path $Workbench 'export-package-common-format-manifest-2026-12-23.tsv'
+if (!(Test-Path -LiteralPath $packageProofPath -PathType Leaf)) { Fail 'package common-format proof manifest is missing' }
+$proofLines = [IO.File]::ReadAllLines($packageProofPath, [Text.Encoding]::UTF8)
+if ($proofLines.Length -lt 2) { Fail 'package common-format proof manifest is empty' }
+$proofHeader = $proofLines[0].TrimStart([char]0xFEFF).Split("`t")
+$pIdAt = [Array]::IndexOf($proofHeader, 'resource_id'); $pStatusAt = [Array]::IndexOf($proofHeader, 'status')
+$pReaderAt = [Array]::IndexOf($proofHeader, 'zip_reader'); $pSevenAt = [Array]::IndexOf($proofHeader, 'sevenzip_test'); $pChildAt = [Array]::IndexOf($proofHeader, 'child_hashes'); $pZipAt = [Array]::IndexOf($proofHeader, 'zip_sha256'); $pReasonAt = [Array]::IndexOf($proofHeader, 'reason')
+if ($pIdAt -lt 0 -or $pStatusAt -lt 0 -or $pReaderAt -lt 0 -or $pSevenAt -lt 0 -or $pChildAt -lt 0 -or $pZipAt -lt 0 -or $pReasonAt -lt 0) { Fail 'package common-format proof manifest lacks required columns' }
+for ($pi = 1; $pi -lt $proofLines.Length; $pi++) {
+    if ([string]::IsNullOrWhiteSpace($proofLines[$pi])) { continue }
+    $pc = $proofLines[$pi].Split("`t")
+    $prid = if ($pIdAt -lt $pc.Length) { $pc[$pIdAt].Trim() } else { '' }
+    $pst = if ($pStatusAt -lt $pc.Length) { $pc[$pStatusAt].Trim().ToLowerInvariant() } else { '' }
+    if ($prid.Length -eq 0) { Fail ('package proof row ' + $pi + ' has an empty resource_id') }
+    if ($packageProof.ContainsKey($prid)) { Fail ('package proof has duplicate resource_id ' + $prid) }
+    if ($pst -eq 'pass') {
+        $pzip = if ($pZipAt -lt $pc.Length) { $pc[$pZipAt].Trim().ToLowerInvariant() } else { '' }
+        if ($pzip -notmatch '^[0-9a-f]{64}$') { Fail ('package proof pass row ' + $prid + ' has an invalid zip_sha256') }
+        if ($pc[$pReaderAt].Trim() -ne 'pass' -or $pc[$pSevenAt].Trim() -ne 'pass' -or $pc[$pChildAt].Trim() -ne 'pass') { Fail ('package proof pass row ' + $prid + ' lacks independent verification checks') }
+    } elseif ($pst -eq 'refused') {
+        $preason = if ($pReasonAt -lt $pc.Length) { $pc[$pReasonAt] } else { '' }
+        if ([string]::IsNullOrWhiteSpace($preason)) { Fail ('package proof refused row ' + $prid + ' has no named reason') }
+    } else { Fail ('package proof row ' + $prid + ' has unknown status ' + $pst) }
+    $packageProof[$prid] = @{ Status = $pst; ZipReader = $pc[$pReaderAt].Trim(); SevenZip = $pc[$pSevenAt].Trim(); ChildHashes = $pc[$pChildAt].Trim() }
+}
 
 $parser = New-Object Microsoft.VisualBasic.FileIO.TextFieldParser($LedgerPath)
 try {
@@ -344,7 +370,15 @@ try {
         if ($fam -eq 'package') {
             $commonPackageRows++
             if ($previewVal -eq 'yes') { $commonPackagePreviewYes++ }
-            if ($commonVal -eq 'yes') { $commonPackageYes++; Fail ('ledger row ' + $rid + ' package converted_export_common_format=yes but no package converted exporter exists') }
+            if (!$packageProof.ContainsKey($rid)) { Fail ('ledger row ' + $rid + ' package row has no package common-format proof row') }
+            if ($commonVal -eq 'yes') {
+                $commonPackageYes++
+                $proof = $packageProof[$rid]
+                if ($proof.Status -ne 'pass' -or $proof.ZipReader -ne 'pass' -or $proof.SevenZip -ne 'pass' -or $proof.ChildHashes -ne 'pass') { Fail ('ledger row ' + $rid + ' package converted_export_common_format=yes but its proof row is not pass') }
+            } elseif ($commonVal -eq 'no') {
+                $commonPackageNo++
+                if ($packageProof[$rid].Status -ne 'refused') { Fail ('ledger row ' + $rid + ' package converted_export_common_format=no but its proof row is not refused') }
+            }
         }
         $guiVal = $f[$iGui]
         if ($guiVal -ne 'yes' -and $guiVal -ne 'no' -and $guiVal -ne 'not_verified') { Fail ('ledger row ' + $rid + ' gui_verification has invalid status ' + $guiVal) }
@@ -448,9 +482,12 @@ foreach ($v in @('yes','no','not_run','not_applicable')) {
     if ([int]$cf.CountsAllRows.$v -ne [int]$commonCounts[$v]) { Fail ('summary ConvertedExportCommonFormat all-row ' + $v + ' count ' + $cf.CountsAllRows.$v + ' does not match recomputed ' + $commonCounts[$v]) }
     if ([int]$cf.CountsNonGapRows.$v -ne [int]$commonNonGap[$v]) { Fail ('summary ConvertedExportCommonFormat non-gap ' + $v + ' count ' + $cf.CountsNonGapRows.$v + ' does not match recomputed ' + $commonNonGap[$v]) }
 }
+if ($packageProof.Count -ne $commonPackageRows) { Fail ('package proof rows ' + $packageProof.Count + ' do not match ledger package rows ' + $commonPackageRows) }
+if ($commonPackageYes -ne 8191 -or $commonPackageNo -ne 2) { Fail ('ledger package converted export yes/no ' + $commonPackageYes + '/' + $commonPackageNo + ', expected 8191/2') }
 if ([int]$cf.Package.Rows -ne $commonPackageRows) { Fail 'summary ConvertedExportCommonFormat.Package.Rows does not match ledger' }
 if ([int]$cf.Package.PreviewYes -ne $commonPackagePreviewYes) { Fail 'summary ConvertedExportCommonFormat.Package.PreviewYes does not match ledger' }
 if ([int]$cf.Package.ConvertedExportYes -ne $commonPackageYes) { Fail 'summary ConvertedExportCommonFormat.Package.ConvertedExportYes does not match ledger' }
+if ([int]$cf.Package.PreviewPassingWithoutConvertedExport -ne 0) { Fail 'summary ConvertedExportCommonFormat.Package.PreviewPassingWithoutConvertedExport is not 0' }
 
 # ------------------------------------------------------------ family summary check
 

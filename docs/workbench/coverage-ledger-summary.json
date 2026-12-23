@@ -7,14 +7,14 @@
                    "SchemaVersion":  2,
                    "RowCount":  104031,
                    "NonGapRowCount":  96568,
-                   "Bytes":  43715099,
-                   "SHA256":  "636855dc3c0aee609f99f097c00fedb000df84f30eedc5db494313c5903bc4c9",
+                   "Bytes":  43723290,
+                   "SHA256":  "0b2115f22ddf6be17518b6aeff959bc74f06c4b01160a40e9105ddb2f03507e5",
                    "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                },
     "SummaryMarkdown":  {
                             "Path":  "docs/workbench/coverage-ledger-summary.md",
-                            "Bytes":  47769,
-                            "SHA256":  "77501301ae7f73ebd3446f5e3f7e4775219527a9195947ee4c0295442f526a96",
+                            "Bytes":  48717,
+                            "SHA256":  "3c17064134379527147275a99979e3cdf917223e9e40dfcf0910e9f17d3f4b93",
                             "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                         },
     "Inventory":  {
@@ -706,9 +706,9 @@
         "Definition":  "The converted export expectation is that the file type is exported instantly to a popular file format. For example, any MIDI sequence must export directly to a format that a separate, unrelated third-party MIDI editor can open. This concept applies to all filetypes. A row counts as converted-export capable only when the app writes a file a common third-party tool can open: images to PNG, models to glTF/GLB/OBJ, audio to WAV/MIDI, movies to MP4, tables and text to CSV/JSON/TXT. Raw-copy export of the stored bytes never counts. A rendered PNG of a table or a preview screenshot is not a converted export for a table or model row.",
         "MeasuredRule":  "yes when the app writes a common-format file (images PNG; models glTF/GLB/OBJ; audio WAV/MIDI; movies MP4; tables and text CSV/JSON/TXT) and a per-row proof or app export path supports it; no when no qualifying exporter exists or the recorded export refuses; not_run when the app has an exporter in code but no per-row full run exists; not_applicable for gap rows with no source file. The converted_export column stays as recorded manifest evidence and is not this definition.",
         "Values":  ["yes", "no", "not_run", "not_applicable"],
-        "CountsAllRows":  {"yes":  75343, "no":  20533, "not_run":  692, "not_applicable":  7463, "sum":  104031},
-        "CountsNonGapRows":  {"yes":  75343, "no":  20533, "not_run":  692, "not_applicable":  0, "sum":  96568},
-        "Package":  {"Rows":  8193, "PreviewYes":  8189, "ConvertedExportYes":  0, "PreviewPassingWithoutConvertedExport":  8189},
+        "CountsAllRows":  {"yes":  83534, "no":  12342, "not_run":  692, "not_applicable":  7463, "sum":  104031},
+        "CountsNonGapRows":  {"yes":  83534, "no":  12342, "not_run":  692, "not_applicable":  0, "sum":  96568},
+        "Package":  {"Rows":  8193, "PreviewYes":  8189, "ConvertedExportYes":  8191, "PreviewPassingWithoutConvertedExport":  0},
         "Families":  {
                     "animation":  {"Rows":  15065, "PreviewYes":  15046, "Yes":  15046, "No":  19, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
                     "audio":  {"Rows":  3, "PreviewYes":  0, "Yes":  3, "No":  0, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
@@ -726,7 +726,7 @@
                     "minimap-manifest":  {"Rows":  3, "PreviewYes":  0, "Yes":  0, "No":  3, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
                     "model":  {"Rows":  8822, "PreviewYes":  0, "Yes":  8821, "No":  1, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
                     "movie":  {"Rows":  6, "PreviewYes":  0, "Yes":  6, "No":  0, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "package":  {"Rows":  8193, "PreviewYes":  8189, "Yes":  0, "No":  8193, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "package":  {"Rows":  8193, "PreviewYes":  8189, "Yes":  8191, "No":  2, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
                     "rom-region":  {"Rows":  1, "PreviewYes":  0, "Yes":  0, "No":  1, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
                     "screen-layer":  {"Rows":  38, "PreviewYes":  38, "Yes":  0, "No":  38, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
                     "script":  {"Rows":  1068, "PreviewYes":  1068, "Yes":  0, "No":  1068, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},

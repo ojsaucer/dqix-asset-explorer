@@ -458,6 +458,29 @@
                       "Blocker":  ""
                   },
                   {
+                      "Name":  "Test-DqixPackageExport.ps1",
+                      "Area":  "archive",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPackageExport.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-23",
+                                       "DurationSeconds":  25
+                                   },
+                      "Note":  "Synthetic package common-format export suite: NARC, PAC, GPC1, GPC2 (including compressed members), prefixed GPC1, CountOffset, LZ10-decoded members, path-style member names, collision disambiguation, safe stems, zero-member GPC2 named refusal with header evidence, independent ZIP reload through System.IO.Compression.ZipFile, UTF-8 stored ZIP headers, and the panel, archive browser and All Files page export hooks. 361 assertions, PASS 2026-12-23.",
+                      "Blocker":  ""
+                  },
+                  {
                       "Name":  "Test-DqixWorkers.ps1",
                       "Area":  "workspace",
                       "Classification":  "rom-free",

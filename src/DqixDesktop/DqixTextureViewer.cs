@@ -12355,6 +12355,8 @@ public sealed class DqixContainerView
     public long DecodedBytes { get; private set; }
     public int NamedMembers { get; private set; }
     public int DecodedMemberCount { get; private set; }
+    public string SourceSHA256 { get; private set; }
+    public string SourceHeaderHex { get { return DqixPackageZip.HeaderHex(original, 16); } }
 
     internal DqixContainerView(byte[] bytes, DqixArchiveView read, string display, string sourcePath, string wrapper)
     {
@@ -12363,6 +12365,7 @@ public sealed class DqixContainerView
         Wrapper = wrapper ?? String.Empty;
         DisplayName = String.IsNullOrEmpty(display) ? "container" : display;
         SourcePath = sourcePath ?? String.Empty;
+        SourceSHA256 = DqixGpcVerifier.Hash(original);
         foreach (DqixArchiveMember member in read.MemberList)
         {
             members.Add(member);
@@ -12912,6 +12915,7 @@ public sealed class DqixPackagePanel : UserControl
     }
     public string LastError { get; private set; }
     public string LastExportDirectory { get; private set; }
+    public DqixPackageZipResult LastZipResult { get; private set; }
     public DqixPackage SelectedPackage { get { return current; } }
     public DqixContainerView SelectedContainer { get { return container; } }
     public string SelectedContainerKind { get { return container != null ? container.Kind : (current != null ? current.Signature : null); } }
@@ -12976,8 +12980,22 @@ public sealed class DqixPackagePanel : UserControl
                 if (dialog.ShowDialog(this) == DialogResult.OK) Run(delegate { ExportMembersTo(dialog.SelectedPath); });
             }
         };
+        Button zip = new Button { Name = "ExportPackageZip", Text = "Export ZIP...", AutoSize = true };
+        zip.Click += delegate
+        {
+            if (current == null && container == null) { LastError = "Select a package first."; status.Text = LastError; return; }
+            string suggested = DqixPackageZip.SafeStem(current != null ? current.Path : (String.IsNullOrEmpty(container.SourcePath) ? container.DisplayName : container.SourcePath)) + ".zip";
+            using (SaveFileDialog dialog = new SaveFileDialog())
+            {
+                dialog.Title = "Export package as ZIP (members and manifest)";
+                dialog.Filter = "ZIP archive (*.zip)|*.zip";
+                dialog.FileName = suggested;
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                Run(delegate { ExportZipTo(dialog.FileName); });
+            }
+        };
         tools.Controls.Add(new Label { Text = "Package", AutoSize = true });
-        tools.Controls.Add(packages); tools.Controls.Add(openMember); tools.Controls.Add(extractMember); tools.Controls.Add(exportMemberPng); tools.Controls.Add(original); tools.Controls.Add(parts);
+        tools.Controls.Add(packages); tools.Controls.Add(openMember); tools.Controls.Add(extractMember); tools.Controls.Add(exportMemberPng); tools.Controls.Add(original); tools.Controls.Add(parts); tools.Controls.Add(zip);
         Controls.Add(members); Controls.Add(memberDetails); Controls.Add(status); Controls.Add(tools);
         packages.SelectedIndexChanged += delegate { Run(ShowSelected); };
         members.SelectedIndexChanged += delegate
@@ -13301,6 +13319,52 @@ public sealed class DqixPackagePanel : UserControl
         LastExportDirectory = container != null ? container.ExportAllTo(parent) : current.ExportMembers(parent);
         status.Text = "Wrote " + MemberCount + " member file(s) to \"" + LastExportDirectory + "\".";
         return LastExportDirectory;
+    }
+
+    public string ExportZipTo(string destinationPath)
+    {
+        if (current == null && container == null)
+        {
+            string selectedPath = null;
+            string selectedKind = "";
+            if (packages.SelectedItem != null)
+            {
+                string label = (string)packages.SelectedItem;
+                string found;
+                if (files.TryGetValue(label, out found)) selectedPath = found;
+                if (kinds.TryGetValue(label, out found)) selectedKind = found;
+            }
+            if (String.IsNullOrEmpty(selectedPath) || !File.Exists(selectedPath)) throw new InvalidOperationException("Select a package first.");
+            byte[] raw = File.ReadAllBytes(selectedPath);
+            DqixPackageZipSource fallbackSource = new DqixPackageZipSource();
+            fallbackSource.ResourceId = currentSourceId ?? "";
+            fallbackSource.OriginalPath = selectedPath;
+            fallbackSource.Format = selectedKind ?? "";
+            DqixPackageZipResult fallback = DqixPackageZip.ReadAndWrite(raw, Path.GetFileName(selectedPath), selectedPath, fallbackSource, destinationPath);
+            LastZipResult = fallback;
+            LastExportDirectory = Path.GetDirectoryName(fallback.OutputPath);
+            status.Text = "Wrote package ZIP \"" + fallback.OutputPath + "\" (" + fallback.MemberCount + " member file(s), SHA256 " + fallback.ZipSHA256 + ").";
+            return fallback.ZipSHA256;
+        }
+        DqixPackageZipSource source = new DqixPackageZipSource();
+        source.ResourceId = currentSourceId ?? "";
+        if (current != null)
+        {
+            source.OriginalPath = current.Path ?? "";
+            source.Format = current.Signature ?? "";
+        }
+        else
+        {
+            source.OriginalPath = String.IsNullOrEmpty(container.SourcePath) ? container.DisplayName : container.SourcePath;
+            source.Format = container.Kind == "count+offset" ? "CountOffset" : container.Kind;
+        }
+        DqixPackageZipResult result = current != null
+            ? DqixPackageZip.WritePackage(current, source, destinationPath)
+            : DqixPackageZip.WriteContainer(container, source, destinationPath);
+        LastZipResult = result;
+        LastExportDirectory = Path.GetDirectoryName(result.OutputPath);
+        status.Text = "Wrote package ZIP \"" + result.OutputPath + "\" (" + result.MemberCount + " member file(s), SHA256 " + result.ZipSHA256 + ").";
+        return result.ZipSHA256;
     }
 
     public string ExportMemberTo(int index, string parent)
@@ -13747,5 +13811,54 @@ public sealed class DqixGameFontPanel : UserControl
     {
         if (disposing) canvas.SetImage(null);
         base.Dispose(disposing);
+    }
+}
+public static partial class DqixPackageZip
+{
+    public static DqixPackageZipResult WriteContainer(DqixContainerView view, DqixPackageZipSource source, string destinationPath)
+    {
+        if (view == null) throw new ArgumentNullException("view");
+        string kind = String.Equals(view.Kind, "count+offset", StringComparison.OrdinalIgnoreCase) ? "CountOffset" : view.Kind;
+        if (view.MemberCount == 0) throw new InvalidDataException(kind + " container has 0 members and no member files to package (format id " + kind + "; header bytes " + view.SourceHeaderHex + ").");
+        string sourceSha = view.SourceSHA256;
+        CheckSource(sourceSha, source);
+        HashSet<string> used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        used.Add("manifest.json");
+        List<PreparedMember> members = new List<PreparedMember>();
+        for (int i = 0; i < view.MemberCount; i++)
+        {
+            DqixArchiveMember member = view.MemberAt(i);
+            members.Add(Prepare(i, member.Named ? member.Name : null, member.Data, member.Length, member.Offset, member.Decoded ? 0 : -1,
+                member.Decoded ? "LZ10" : "stored", member.Decoded, used));
+        }
+        string wrapper = view.Wrapper ?? "";
+        string display = String.IsNullOrEmpty(view.DisplayName) ? (source != null ? source.OriginalPath : "container") : view.DisplayName;
+        string sourcePath = !String.IsNullOrEmpty(view.SourcePath) ? view.SourcePath : (source != null ? source.OriginalPath : "");
+        return WriteZip(kind, wrapper, source, display, sourcePath, sourceSha, view.FileBytes, members, destinationPath);
+    }
+
+    public static DqixPackageZipResult ReadAndWrite(byte[] bytes, string displayName, string sourcePath, DqixPackageZipSource source, string destinationPath)
+    {
+        if (bytes == null || bytes.Length == 0) throw new InvalidDataException("A package needs its bytes.");
+        if (bytes.Length > MaxPackageBytes) throw new InvalidDataException("Package size " + bytes.Length + " exceeds " + MaxPackageBytes + " bytes.");
+        string hint = !String.IsNullOrEmpty(displayName) ? displayName : sourcePath;
+        if (String.IsNullOrEmpty(hint) && source != null) hint = source.OriginalPath;
+        string kind = DqixContainerReader.SniffKindWithPath(hint, bytes, bytes.Length);
+        if (kind.Length == 0)
+            throw new InvalidDataException("Not a supported package: format id unknown; header bytes " + HeaderHex(bytes, 16) + ".");
+        if (String.Equals(kind, "GPC2", StringComparison.OrdinalIgnoreCase))
+        {
+            DqixGpcVerifier.Archive probe = DqixGpcVerifier.Read(bytes);
+            if (probe.Members.Count == 0) throw new InvalidDataException(ZeroMemberMessage(bytes, "GPC2", source));
+            string display = !String.IsNullOrEmpty(displayName) ? displayName
+                : (source != null && !String.IsNullOrEmpty(source.OriginalPath) ? System.IO.Path.GetFileName(source.OriginalPath) : "package.gp2");
+            DqixPackage package = DqixPackage.Read(bytes, display);
+            return WritePackage(package, source, destinationPath);
+        }
+        string name = !String.IsNullOrEmpty(displayName) ? displayName
+            : (source != null && !String.IsNullOrEmpty(source.OriginalPath) ? System.IO.Path.GetFileName(source.OriginalPath) : System.IO.Path.GetFileName(hint ?? "container"));
+        DqixContainerView view = DqixContainerReader.Read(bytes, name, sourcePath);
+        if (view.MemberCount == 0) throw new InvalidDataException(ZeroMemberMessage(bytes, String.Equals(view.Kind, "count+offset", StringComparison.OrdinalIgnoreCase) ? "CountOffset" : view.Kind, source));
+        return WriteContainer(view, source, destinationPath);
     }
 }
