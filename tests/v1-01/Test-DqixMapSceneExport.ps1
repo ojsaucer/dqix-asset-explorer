@@ -22,7 +22,7 @@ if ($given.Count -eq 0) {
     Write-Host 'Pass -Workspace, or set DQIX_WORKSPACE to one.'
     exit 2
 }
-. (Join-Path $PSScriptRoot '..\..\Initialize-DqixSymbolsHelpers.ps1')
+. (Join-Path $PSScriptRoot '..\..\scripts\Initialize-DqixSymbolsHelpers.ps1')
 $token = [Threading.CancellationToken]::None
 $checks = 0
 function Assert([string]$Name, [bool]$Passed) {

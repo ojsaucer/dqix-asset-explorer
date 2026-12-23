@@ -141,8 +141,8 @@ the prefixed GPC1 case is the reader test's `ev99_liner.gp1` (2 members, both NA
 ## Reproduce
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build-DqixSingleFile.ps1
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Release-DqixSingleFile.ps1 -SkipBuild
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-DqixSingleFile.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Release-DqixSingleFile.ps1 -SkipBuild
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\v1-01\Test-DqixRuntimeWrites.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\v1-01\Test-DqixArchiveReaders.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\v1-01\Test-DqixArchiveCensus.ps1

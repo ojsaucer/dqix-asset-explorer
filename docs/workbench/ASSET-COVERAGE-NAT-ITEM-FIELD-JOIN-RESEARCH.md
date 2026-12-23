@@ -57,7 +57,7 @@ pointer, copied eight words, and verified NAT image.
 ## Usage (PowerShell 5.1)
 
 ```powershell
-.\Inspect-DqixItemSemanticCandidates.ps1 `
+.\scripts\Inspect-DqixItemSemanticCandidates.ps1 `
   -NatPath .\itemdt_en.nat `
   -RuntimePath "$env:LOCALAPPDATA\Temp\opencode\asset-coverage-runtime-validation-20261022\all-equipment-runtime.json" `
   -OutputPath .\research\item-semantic-candidates.json

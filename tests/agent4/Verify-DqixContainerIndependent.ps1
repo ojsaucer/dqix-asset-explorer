@@ -56,7 +56,7 @@ Add-Type -AssemblyName System.Web.Extensions
 if ($null -eq ('DqixPackagePanel' -as [type]) -or $null -eq ('Dqix.Working.DqixAllFilesRoute' -as [type]) -or $null -eq ('DqixContainerReader' -as [type])) {
     $DqixCompileExtras = @('src/DqixDesktop/Shell/DqixThemedSplit.cs', 'src/DqixDesktop/Shell/AllFilesPage.cs',
         'DqixCensusRules.cs', 'DqixUniversalInventory.cs')
-    . (Join-Path $Root 'CompileAll2.ps1')
+    . (Join-Path $Root 'scripts\CompileAll2.ps1')
 }
 if ($null -eq ('DqixPackagePanel' -as [type]) -or $null -eq ('Dqix.Working.DqixAllFilesRoute' -as [type]) -or $null -eq ('DqixContainerReader' -as [type])) {
     throw 'The reviewed container types did not compile from the checked tree.'

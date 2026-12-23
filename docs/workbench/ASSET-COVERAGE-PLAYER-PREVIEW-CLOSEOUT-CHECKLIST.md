@@ -24,7 +24,7 @@ copy, decode, or promote game assets.
 ## Run
 
 ```powershell
-pwsh -NoProfile -File .\Test-DqixPlayerPreviewIntegratedContract.ps1
+pwsh -NoProfile -File .\scripts\Test-DqixPlayerPreviewIntegratedContract.ps1
 ```
 
 The test fixture is temporary and synthetic. A failure is a contract failure,

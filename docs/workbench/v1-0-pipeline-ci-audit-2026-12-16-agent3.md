@@ -268,7 +268,7 @@ pipeline IIDs, job durations and queue waits in sections 1 and 5.
 v1/18 checks (all 2026-12-16 MST):
 - Parser check on the seven edited `.ps1` files: `PARSE_OK` for each.
 - Full gate before (canonical `24f2be7`, before changes):
-  `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File ./Test-DqixPublicReadiness.ps1 -JunitPath <temp>\dqix-v18-before.xml`
+  `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File ./scripts/Test-DqixPublicReadiness.ps1 -JunitPath <temp>\dqix-v18-before.xml`
   exit 0, 460,809 ms, 139 suites, 0 failures, 14 skip reports/13 suites,
   625 `^PASS` lines (624 check lines + summary), Symbols suite 83,409 ms.
   Artifacts: `%TEMP%\dqix-v18-before.log`, `dqix-v18-before.xml`.

@@ -51,7 +51,7 @@ call appends the same citation again.
 ### 1. Performance helper contracts (ROM-free, current source)
 
 ```powershell
-powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixCandidatePerformanceContract.ps1
+powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixCandidatePerformanceContract.ps1
 ```
 
 Result: `PASS: 49 ROM-free performance helper checks; no cohort performance measured.`
@@ -65,7 +65,7 @@ failure persistence, and the wrapper's `ValidateRange(3,10)` minimum.
 ### 2. Research review regressions (ROM-free, current source)
 
 ```powershell
-powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixResearchReviewCorrections.ps1
+powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixResearchReviewCorrections.ps1
 ```
 
 Result: `compile ok` then `PASS: 42 synthetic research review correction checks.`
@@ -79,7 +79,7 @@ invalidation on the listed context mutations.
 ### 3. Viewer research selection (ROM-free, current source)
 
 ```powershell
-powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixViewerResearchSelection.ps1
+powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixViewerResearchSelection.ps1
 ```
 
 Result: `compile ok` then `PASS: 57 main-viewer research selection checks.`
@@ -92,7 +92,7 @@ It checks the general `ResearchStatus`, not `InvestigationStatus`.
 ### 4. Cache sequence direct probe
 
 ```powershell
-$path='.\Measure-DqixCandidatePerformance.ps1'
+$path='.\scripts\Measure-DqixCandidatePerformance.ps1'
 $tokens=$null;$parseErrors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$parseErrors)
 $node=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Test-CacheSequence'},$true)
@@ -136,7 +136,7 @@ This is a concrete remaining defect; see finding 1.
 ### 6. Old F1 evidence re-aggregated under the current harness
 
 ```powershell
-$path='.\Measure-DqixCandidatePerformance.ps1'
+$path='.\scripts\Measure-DqixCandidatePerformance.ps1'
 $tokens=$null;$errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
 foreach($name in @('Value-At','Max-Property','Max-SampleMilliseconds','Get-NavigationBudgetChecks')) {

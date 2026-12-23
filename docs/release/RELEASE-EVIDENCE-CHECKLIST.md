@@ -269,7 +269,7 @@ sha256sum /c/ci/artifacts/DQIXAssetExplorer-4aeaaaf46111.exe
 Get-Content 'C:\ci\builds\fRxsGaO6U\0\ojsauce-group2\dqix-asset-explorer\dist\artifact.json'
 
 # Fresh real-ROM count check (needs the retail ROM and a new root folder)
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixFreshPreparationCounts.ps1 `
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixFreshPreparationCounts.ps1 `
   -ExePath 'C:\ci\artifacts\DQIXAssetExplorer-4aeaaaf46111.exe' `
   -RomPath 'C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds' -Root '<new-folder>'
 
@@ -278,11 +278,11 @@ sha256sum /c/ci/artifacts/DQIXAssetExplorer-915b7ac8ee0d.exe
 git diff --name-only be5faea614c92ef18205510b434f275cfff588c0..915b7ac8ee0d8f56a199c2769e6a277c8decb413
 
 # Focused synthetic checks (requires a desktop Release build for the recovery receipt test)
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixUniversalInventory.ps1
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixPreparationRecovery.ps1
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixUniversalInventory.ps1
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixPreparationRecovery.ps1
 
 # Gate with the optional JUnit report
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixPublicReadiness.ps1 -JunitPath .\dist\gate-junit.xml
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixPublicReadiness.ps1 -JunitPath .\dist\gate-junit.xml
 ```
 
 Expected latest SHA-256:

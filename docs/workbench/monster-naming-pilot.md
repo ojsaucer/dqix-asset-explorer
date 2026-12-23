@@ -149,14 +149,14 @@ approved public byte-array overload could replace it without changing the proof 
 
 ```powershell
 # Existing prepared data; no extraction, viewer, or preparation starts.
-.\Get-DqixMonsterNamingPilot.ps1 -DataWorkspace $dataRoot `
+.\scripts\Get-DqixMonsterNamingPilot.ps1 -DataWorkspace $dataRoot `
   -OccurrencesPath "$dataRoot\TEXTURE_LIBRARY\occurrences.csv" -MonsterId 2
 
 # Synthetic only (default; does not require game data or checkout).
-.\Test-DqixMonsterNamingPilot.ps1
+.\scripts\Test-DqixMonsterNamingPilot.ps1
 
 # Optional private acceptance; no private reports are persisted by this test.
-.\Test-DqixMonsterNamingPilot.ps1 `
+.\scripts\Test-DqixMonsterNamingPilot.ps1 `
   -PrivateHistoricalWorkspace $historicalRoot `
   -PrivateHistoricalOccurrences $historicalOccurrences `
   -PrivatePreparedWorkspace $preparedRoot `

@@ -110,7 +110,7 @@ Follow-up 2026-12-21 on merged head `a40158a`: a timed fresh rebuild in a new em
 
 - Command from `C:\Users\johnn\Desktop\dqix-wt\master`: `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File C:\Users\johnn\Desktop\dqix-wt\master\Test-DqixPublicReadiness.ps1`. It ran after the full `ws-real` preparation completed and no product code changed this turn.
 - Result: PASS, exit 0. Final line: `PASS: all 145 ROM-free readiness suites with 14 skip report(s). Local-ROM clean-room validation remains a separate mandatory binary release gate.` Timing line: `GATE-END|2026-12-20T13:37:56.4237548-07:00|403227|JAY` (403,227 ms = 6 min 43.2 s). Per `GATE-SUITE` lines: 136 ran, 9 skipped, 0 failed.
-- A first launch attempt exited 127 because `-File .\Test-DqixPublicReadiness.ps1` was passed as `.Test-DqixPublicReadiness.ps1`; rerun with the full path produced the result above. That was a shell quoting error, not a gate failure.
+- A first launch attempt exited 127 because `-File .\scripts\Test-DqixPublicReadiness.ps1` was passed as `.Test-DqixPublicReadiness.ps1`; rerun with the full path produced the result above. That was a shell quoting error, not a gate failure.
 - Evidence: `logs/real-rom-gate-romfree.log`, `logs/real-rom-gate-romfree.err` (empty), `logs/real-rom-gate-romfree.exit` (`0`).
 
 ## Not run (with reason)

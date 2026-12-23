@@ -69,7 +69,7 @@ Member `md0210m.nsbca` of `data\pack_lv5\chara_pd.gp2`:
 ## 5. Reproduce
 
 ```powershell
-. .\CompileAll2.ps1
+. .\scripts\CompileAll2.ps1
 $a = [DqixGpcVerifier]::Read([IO.File]::ReadAllBytes('<workspace>\...\pack_lv5\chara_pd.gp2'))
 $b = ($a.Members | Where-Object { $_.Name -eq 'md0210m.nsbca' }).Data
 $c = [DqixAnimationFormats]::Read('nsbca', $b, 'md0210m.nsbca')

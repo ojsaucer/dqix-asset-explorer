@@ -80,7 +80,7 @@ keyframe is at 1,807,652.
 ## 5. Reproduce
 
 ```powershell
-. .\CompileAll2.ps1
+. .\scripts\CompileAll2.ps1
 $path = '<workspace>\a5bbe96f69256d97\b-7cba6c682658\UNPACKED\data\data\movie\TD_nouhin_DS_form.mods'
 $m = [DqixModsMovie]::Read([IO.File]::ReadAllBytes($path), $path)
 $m.FrameCount; $m.Width; $m.Height; $m.Fps; $m.KeyTableOffset; $m.KeyFrameCount; $m.FrameOffsets[0]

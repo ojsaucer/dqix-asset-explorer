@@ -1,4 +1,4 @@
-# Repository instructions
+﻿# Repository instructions
 
 ## Scope
 
@@ -18,60 +18,64 @@ only authored source, docs, contract tests, and reviewed metadata.
 
 ## Layout
 
-- Root `*.ps1` — the application: preparation pipeline, launchers, builders,
-  and the test suite (`Test-Dqix*.ps1`, 224 root scripts; `tests/registry.json`
-  lists every registered test script).
+- `scripts/` — PowerShell application and tests: preparation pipeline, launchers,
+  builders, and the test suite (`Test-Dqix*.ps1`). `tests/registry.json` lists every
+  registered test script. `tests/Run-DqixFullGate.ps1` runs the readiness gate.
 - Root `*.cs` — helpers compiled at runtime with `Add-Type` for .NET Framework:
   the viewer form, model parsing/rasterizing, catalogs, research store, and
-  symbol/palette evidence code.
-- `docs/` — documentation map at `docs/README.md`; specs index at
-  `docs/specs/README.md`; workbench index at `docs/workbench/README.md`.
-  Current release truth is `docs/release/STATUS.md` and `docs/release/BUILD-RECEIPT.md`;
-  older plan documents, including `docs/workbench/completion-status.md` (archived
-  2026-10-20), are historical and can be stale.
+  symbol/palette evidence code. These stay at the root because the desktop project
+  and release manifest read them from there. Root `README.md`, `DEPENDENCIES.md`,
+  `LICENSE`, `THIRD-PARTY-NOTICES.txt`, data JSON files, and the `Open-DqixTextureViewer`
+  launchers also stay at the root by release contract. Six scripts edited by other open branches remain at the root, with six small
+  forwarders beside them for the files those held scripts call by sibling path.
+- `docs/` — documentation map at `docs/README.md`; user notes in `docs/user/`;
+  specs index at `docs/specs/README.md`; workbench index at `docs/workbench/README.md`.
+  Current release truth is the GitLab releases page and `docs/release/STATUS.md` with
+  `docs/release/BUILD-RECEIPT.md`; older plan documents, including
+  `docs/workbench/completion-status.md` (archived 2026-10-20), are historical and can be stale.
 - `tests/workbench/` — contract fixtures and assertions used by the gate.
 - `data/` — reviewed, redistributable reference metadata only.
 
 ## Running the product
 
 ```powershell
-# First run (20-40 min, writes a fresh hash-scoped workspace):
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Prepare-DqixWorkspace.ps1 -RomPath "D:\Games\dqix.nds"
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Start-DqixTextureViewer.ps1 -RomPath "D:\Games\dqix.nds"
+# First run (40-75 min, writes a fresh hash-scoped workspace):
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Prepare-DqixWorkspace.ps1 -RomPath "D:\Games\dqix.nds"
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Start-DqixTextureViewer.ps1 -RomPath "D:\Games\dqix.nds"
 
 # Metadata-only research window, no ROM preparation needed:
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Open-DqixResearchWindow.ps1
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Open-DqixResearchWindow.ps1
 
 # Reclaim space from an old prepared build. Without the flags it only lists.
 # Removal needs -EnableCleanup plus -Build and -ConfirmBuild naming the same
 # build; it refuses the active build, anything outside a ROM scope, and any
 # reparse point. Nothing invokes it automatically.
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Clear-DqixPreparationBuilds.ps1
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Clear-DqixPreparationBuilds.ps1 -EnableCleanup -Build b-3e8b15a8fadd -ConfirmBuild b-3e8b15a8fadd
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Clear-DqixPreparationBuilds.ps1
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Clear-DqixPreparationBuilds.ps1 -EnableCleanup -Build b-3e8b15a8fadd -ConfirmBuild b-3e8b15a8fadd
 ```
 
 Use Windows PowerShell 5.1 (`powershell.exe`), not `pwsh`. Build bundles with
-`Build-DqixRelease.ps1`; the public allowlist is `dqix-release-files.json`.
+`scripts/Build-DqixRelease.ps1`; the public allowlist is `dqix-release-files.json`.
 
 ## Verification
 
 ```powershell
 # Synthetic, ROM-free gate (fast; this is what CI runs). Each suite gets a
 # detached stdin and a bounded run, so a stall fails instead of hanging:
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixPublicReadiness.ps1
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixPublicReadiness.ps1
 # The gate creates one temporary compiled-helper cache per run through
 # DQIX_COMPILE_CACHE (docs/workbench/helper-compile-cache.md). Fixed load metric
 # names and measurements are in docs/workbench/load-metrics-2026-12-15.md.
 
-# Test registry: classifies every root Test-Dqix*.ps1 and must agree with the
-# gate. Adding a test script without registering it fails the gate:
-#   tests/registry.json  +  Test-DqixTestRegistry.ps1
+# Test registry: classifies every Test-Dqix*.ps1 and must agree with the gate.
+# Adding a test script without registering it fails the gate:
+#   tests/registry.json  +  scripts/Test-DqixTestRegistry.ps1
 
 # Read-only preparation plan: per-stage cache decisions, writes nothing:
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Prepare-DqixWorkspace.ps1 -RomPath <rom> -Workspace <data-root> -Plan
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Prepare-DqixWorkspace.ps1 -RomPath <rom> -Workspace <data-root> -Plan
 
 # Full clean-room gate (needs a ROM, ~20-40 min, requires explicit approval):
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixCleanRoom.ps1 -RomPath <path>
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixCleanRoom.ps1 -RomPath <path>
 ```
 
 Treat `Implemented` and `Verified` as different states. Never start a ROM
@@ -88,11 +92,11 @@ delete existing run directories or use `-Force` to make a check pass.
 - Do not rewrite whole modules, add dependencies, or change durable schemas
   without a reviewed design. New runtime files must be registered in
   `CompileAll2.ps1`, the startup fingerprint, and `dqix-release-files.json`.
-- Preparation cache identity lives in `DqixPreparationStages.ps1`. Every
+- Preparation cache identity lives in `scripts/DqixPreparationStages.ps1`. Every
   release-allowlisted file must be classified there exactly once: as a declared
   dependency of one or more stages, or as application-only. Adding a
   data-producing script or helper without declaring it fails
-  `Test-DqixPreparationIncremental.ps1`; do not widen the application-only list
+  `scripts/Test-DqixPreparationIncremental.ps1`; do not widen the application-only list
   to silence that failure. See `docs/workbench/preparation-cache.md`.
 - Do not make a GUI, research, launcher or documentation change force a new
   preparation build directory. If a stage's output really depends on a file,
@@ -101,7 +105,7 @@ delete existing run directories or use `-Force` to make a check pass.
   limitations.
 - Every new `Test-Dqix*.ps1` must be listed once in `tests/registry.json`. A
   `rom-free` classification with `Gate: true` requires a PASS evidence record and
-  a matching entry in `Test-DqixPublicReadiness.ps1`; anything else is
+  a matching entry in `scripts/Test-DqixPublicReadiness.ps1`; anything else is
   `unverified`, `real-checkpoint`, `fresh-rom`, `dependency-blocked`, `ui-manual`
   or `retired`. Do not mark a suite `rom-free` to get it into the gate, and do
-  not weaken `Test-DqixTestRegistry.ps1` to silence a real dishonesty.
+  not weaken `scripts/Test-DqixTestRegistry.ps1` to silence a real dishonesty.

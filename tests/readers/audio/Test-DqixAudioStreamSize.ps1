@@ -24,7 +24,7 @@ if (!(Test-Path -LiteralPath $Workspace -PathType Container)) { throw "Workspace
 $soundDir = Join-Path $Workspace 'UNPACKED\data\data\sound'
 $bgmPath = Join-Path $soundDir 'bgm.sdat'
 if (!(Test-Path -LiteralPath $bgmPath -PathType Leaf)) { throw "Real bgm.sdat not found: $bgmPath" }
-if ($null -eq ('DqixSdat' -as [type])) { . (Join-Path $Root 'CompileAll2.ps1') }
+if ($null -eq ('DqixSdat' -as [type])) { . (Join-Path $Root 'scripts\CompileAll2.ps1') }
 
 $script:passed = 0
 function Assert([string]$Name, [bool]$Value) {

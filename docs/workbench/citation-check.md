@@ -70,13 +70,13 @@ range whose module and symbol match and whose status is `resolved`; otherwise it
 
 ```powershell
 # From the repository root. Mismatches are reported; the check exits 0 whenever it ran.
-.\DqixCitationCheck.ps1 -IndexPath .\data\reference-index\reference-index.json -ResearchPath <project>\projects\<id>\research\research.json
+.\scripts\DqixCitationCheck.ps1 -IndexPath .\data\reference-index\reference-index.json -ResearchPath <project>\projects\<id>\research\research.json
 
 # A research export package works the same way (e.g. a packet's research-export.json).
-.\DqixCitationCheck.ps1 -IndexPath <packet>\reference-index.json -ResearchPath <packet>\research-export.json
+.\scripts\DqixCitationCheck.ps1 -IndexPath <packet>\reference-index.json -ResearchPath <packet>\research-export.json
 
 # Deterministic machine-readable output (Index, Summary, Results with fixed field order).
-.\DqixCitationCheck.ps1 -IndexPath ... -ResearchPath ... -Json
+.\scripts\DqixCitationCheck.ps1 -IndexPath ... -ResearchPath ... -Json
 ```
 
 Human output prints one line per record

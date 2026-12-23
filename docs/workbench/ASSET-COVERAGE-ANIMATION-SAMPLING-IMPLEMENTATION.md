@@ -51,7 +51,7 @@ hashes with a synthetic renderer; it does not promote skeleton compatibility.
 ## Run
 
 ```powershell
-pwsh -File .\Test-DqixAnimationSamplingAcceptance.ps1
+pwsh -File .\scripts\Test-DqixAnimationSamplingAcceptance.ps1
 ```
 
 Use `-TracePath` to point at an equivalent read-only runtime trace. A missing

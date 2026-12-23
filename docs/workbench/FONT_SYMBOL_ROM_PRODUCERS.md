@@ -32,7 +32,7 @@ Exports now report the actual loaded package pin.
 Standalone generation (use an already extracted ROM, not a new full preparation):
 
 ```powershell
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Export-DqixFontMasks.ps1 `
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Export-DqixFontMasks.ps1 `
   -RomRoot D:\DQIXData\UNPACKED -OutputPath D:\DQIXData\FONT_MASK_LIBRARY
 ```
 
@@ -63,7 +63,7 @@ metadata is preserved for inspection/export. Generated packages use the existing
 symbol loader and still require explicit candidate opt-in.
 
 ```powershell
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Export-DqixRomSymbols.ps1 `
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Export-DqixRomSymbols.ps1 `
   -Workspace D:\DQIXData -PackageRelative SYMBOL_LIBRARY_ROM
 ```
 
@@ -79,13 +79,13 @@ consumer/loader evidence; do not relabel these candidates as game colours.
 
 ```powershell
 # ROM-free binary fixtures and package/tamper tests:
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixFontMasks.ps1
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixRomSymbols.ps1
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixFontMasks.ps1
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixRomSymbols.ps1
 
 # Optional private reference comparisons; references are tests only:
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixFontMasks.ps1 `
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixFontMasks.ps1 `
   -RomRoot .\UNPACKED -ReferencePackage .\FONT_MASK_LIBRARY
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixRomSymbols.ps1 `
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixRomSymbols.ps1 `
   -RomRoot .\UNPACKED -ReferencePackage .\SYMBOL_LIBRARY_CANDIDATE_BANKS_20261016_J
 ```
 

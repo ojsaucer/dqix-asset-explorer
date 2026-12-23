@@ -89,14 +89,14 @@ being corrected; it was fixed before the final run.
 
 | Command | Exit | Result |
 | --- | --- | --- |
-| `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\CompileAll2.ps1` | 1 | Intermediate compile error at the new `RefreshState` brace; corrected. |
-| `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\CompileAll2.ps1` | 0 | `compile ok` |
-| `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixResearchGuidance.ps1` | 0 | PASS: 69 synthetic research guidance checks. Evidence: `C:\Users\johnn\AppData\Local\Temp\opencode\rg-c015c4` |
-| `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixResearchWindow.ps1` | 0 | PASS: research host actual New / dirty-editor Cancel / Discard close releases lease |
-| `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixResearchReviewCorrections.ps1` | 0 | PASS: 44 synthetic research review correction checks. Evidence: `C:\Users\johnn\AppData\Local\Temp\opencode\research-review-db4d58169454` |
-| `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixEndToEndWorkflow.ps1` | 0 | PASS: 45 actual research control workflow checks. Evidence: `C:\Users\johnn\AppData\Local\Temp\opencode\research-controls-9cfb099d9cc1` |
-| `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixResearchNavigationAcceptance.ps1` | 0 | PASS: 69 U1 research navigation checks; findings=0. Evidence: `C:\Users\johnn\AppData\Local\Temp\opencode\researchnav-a7240d5b29fb` |
-| `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixResearchWorkflow.ps1` | 0 | PASS: 18 research workflow checks |
+| `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\CompileAll2.ps1` | 1 | Intermediate compile error at the new `RefreshState` brace; corrected. |
+| `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\CompileAll2.ps1` | 0 | `compile ok` |
+| `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixResearchGuidance.ps1` | 0 | PASS: 69 synthetic research guidance checks. Evidence: `C:\Users\johnn\AppData\Local\Temp\opencode\rg-c015c4` |
+| `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixResearchWindow.ps1` | 0 | PASS: research host actual New / dirty-editor Cancel / Discard close releases lease |
+| `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixResearchReviewCorrections.ps1` | 0 | PASS: 44 synthetic research review correction checks. Evidence: `C:\Users\johnn\AppData\Local\Temp\opencode\research-review-db4d58169454` |
+| `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixEndToEndWorkflow.ps1` | 0 | PASS: 45 actual research control workflow checks. Evidence: `C:\Users\johnn\AppData\Local\Temp\opencode\research-controls-9cfb099d9cc1` |
+| `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixResearchNavigationAcceptance.ps1` | 0 | PASS: 69 U1 research navigation checks; findings=0. Evidence: `C:\Users\johnn\AppData\Local\Temp\opencode\researchnav-a7240d5b29fb` |
+| `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixResearchWorkflow.ps1` | 0 | PASS: 18 research workflow checks |
 
 The navigation acceptance run reports the research panel has 53 named interactive
 controls and no duplicate mnemonics (one mnemonic, the new Guided help action). It also

@@ -4,7 +4,7 @@ Text for the master's ledger. Adds one row group so Phase D points at one place:
 artifacts, their hashes, and the checklist that the guarded run follows.
 
 ```
-release command   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Release-DqixSingleFile.ps1
+release command   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Release-DqixSingleFile.ps1
 release folder    artifacts\            (gitignored; never committed)
 artifact 1        artifacts\DQIXAssetExplorer.exe          136,647,680 B (this build)
 artifact 2        artifacts\FFmpeg-LICENSE.txt             7,652 B   sha256 e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118

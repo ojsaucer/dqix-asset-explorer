@@ -36,7 +36,7 @@ $library = $null
 $startup = $null
 try {
     $token = [Threading.CancellationToken]::None
-    $startup = & (Join-Path $repo 'Initialize-DqixViewerStartup.ps1') -CheckpointPath $Checkpoint `
+    $startup = & (Join-Path $repo 'scripts\Initialize-DqixViewerStartup.ps1') -CheckpointPath $Checkpoint `
         -CacheDirectory (Join-Path $run 'startup-cache') -ProgressState ([hashtable]::Synchronized(@{ Phase = ''; Notice = '' })) -CancellationToken $token
     $library = $startup.Library
     $options = $library.ModelOptions

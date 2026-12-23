@@ -69,7 +69,7 @@ typical small area group.
 
 ```powershell
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\v1-01\Measure-DqixNarcCensus.ps1 -ExtractMember "<ws>\...\map\B01M05.amdj|B01M0500.bmdj|$env:TEMP\bmdj.bin"
-. .\CompileAll2.ps1
+. .\scripts\CompileAll2.ps1
 $d = [DqixModelResources]::Lz10([IO.File]::ReadAllBytes("$env:TEMP\bmdj.bin"), [Threading.CancellationToken]::None)
 $d.Length; ([DqixAreaScenes]::ReadScript($d)).Count
 ```

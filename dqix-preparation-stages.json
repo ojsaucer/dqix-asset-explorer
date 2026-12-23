@@ -5,117 +5,305 @@
       "Name": "extraction",
       "Directory": "UNPACKED",
       "Upstream": [],
-      "Files": ["DqixRomImport.cs", "dqix-preparation-stages.json"],
-      "Bodies": ["src/DqixDesktop/Preparation/ExtractionStage.cs"],
-      "Scripts": ["DqixPreparationStages.ps1", "Extract-DqixRom.ps1"],
+      "Files": [
+        "DqixRomImport.cs",
+        "dqix-preparation-stages.json"
+      ],
+      "Bodies": [
+        "src/DqixDesktop/Preparation/ExtractionStage.cs"
+      ],
+      "Scripts": [
+        "scripts/DqixPreparationStages.ps1",
+        "scripts/Extract-DqixRom.ps1"
+      ],
       "Tools": []
     },
     {
       "Name": "fonts",
       "Directory": "FONT_MASK_LIBRARY",
-      "Upstream": ["extraction"],
-      "Files": ["DqixFontMaskExtractor.cs", "DqixFonts.cs", "dqix-preparation-stages.json"],
-      "Bodies": ["src/DqixDesktop/Preparation/FontsStage.cs"],
-      "Scripts": ["DqixPreparationStages.ps1", "Export-DqixFontMasks.ps1", "DqixFileSafety.ps1", "Initialize-DqixSymbolsHelpers.ps1"],
+      "Upstream": [
+        "extraction"
+      ],
+      "Files": [
+        "DqixFontMaskExtractor.cs",
+        "DqixFonts.cs",
+        "dqix-preparation-stages.json"
+      ],
+      "Bodies": [
+        "src/DqixDesktop/Preparation/FontsStage.cs"
+      ],
+      "Scripts": [
+        "scripts/DqixPreparationStages.ps1",
+        "scripts/Export-DqixFontMasks.ps1",
+        "scripts/DqixFileSafety.ps1",
+        "scripts/Initialize-DqixSymbolsHelpers.ps1"
+      ],
       "Tools": []
     },
     {
       "Name": "symbols",
       "Directory": "SYMBOL_LIBRARY_ROM",
-      "Upstream": ["extraction"],
-      "Files": ["DqixRomSymbolExtractor.cs", "DqixSymbols.cs", "DqixGraphics.cs", "DqixAssetContainers.cs", "DqixGpcVerifier.cs", "DqixNarc.cs", "DqixGp2Extractor.cs", "DqixLzDecompressor.cs", "DqixArchiveExtraction.cs", "dqix-preparation-stages.json"],
-      "Bodies": ["src/DqixDesktop/Preparation/SymbolsStage.cs"],
-      "Scripts": ["DqixPreparationStages.ps1", "Export-DqixRomSymbols.ps1", "Initialize-DqixSymbolsHelpers.ps1"],
+      "Upstream": [
+        "extraction"
+      ],
+      "Files": [
+        "DqixRomSymbolExtractor.cs",
+        "DqixSymbols.cs",
+        "DqixGraphics.cs",
+        "DqixAssetContainers.cs",
+        "DqixGpcVerifier.cs",
+        "DqixNarc.cs",
+        "DqixGp2Extractor.cs",
+        "DqixLzDecompressor.cs",
+        "DqixArchiveExtraction.cs",
+        "dqix-preparation-stages.json"
+      ],
+      "Bodies": [
+        "src/DqixDesktop/Preparation/SymbolsStage.cs"
+      ],
+      "Scripts": [
+        "scripts/DqixPreparationStages.ps1",
+        "scripts/Export-DqixRomSymbols.ps1",
+        "scripts/Initialize-DqixSymbolsHelpers.ps1"
+      ],
       "Tools": []
     },
     {
       "Name": "textures",
       "Directory": "TEXTURE_EXPORT",
-      "Upstream": ["extraction"],
-      "Files": ["DqixRomImport.cs", "DqixArchiveExtraction.cs", "DqixAssetContainers.cs", "DqixGpcVerifier.cs", "DqixNarc.cs", "DqixGp2Extractor.cs", "DqixLzDecompressor.cs", "dqix-preparation-stages.json"],
-      "Bodies": ["src/DqixDesktop/Preparation/TextureStage.cs", "src/DqixDesktop/Preparation/StageResources.cs"],
-      "Scripts": ["DqixPreparationStages.ps1", "Export-DqixTextures.ps1", "Verify-DqixDependencies.ps1", "Extract-DqixRom.ps1"],
+      "Upstream": [
+        "extraction"
+      ],
+      "Files": [
+        "DqixRomImport.cs",
+        "DqixArchiveExtraction.cs",
+        "DqixAssetContainers.cs",
+        "DqixGpcVerifier.cs",
+        "DqixNarc.cs",
+        "DqixGp2Extractor.cs",
+        "DqixLzDecompressor.cs",
+        "dqix-preparation-stages.json"
+      ],
+      "Bodies": [
+        "src/DqixDesktop/Preparation/TextureStage.cs",
+        "src/DqixDesktop/Preparation/StageResources.cs"
+      ],
+      "Scripts": [
+        "scripts/DqixPreparationStages.ps1",
+        "scripts/Export-DqixTextures.ps1",
+        "scripts/Verify-DqixDependencies.ps1",
+        "scripts/Extract-DqixRom.ps1"
+      ],
       "Tools": []
     },
     {
       "Name": "2d",
       "Directory": "TEXTURE_2D",
-      "Upstream": ["textures"],
-      "Files": ["DqixGraphics.cs", "dqix-preparation-stages.json"],
-      "Bodies": ["src/DqixDesktop/Preparation/TwoDStage.cs", "src/DqixDesktop/Preparation/StageResources.cs"],
-      "Scripts": ["DqixPreparationStages.ps1", "Export-Dqix2D.ps1"],
+      "Upstream": [
+        "textures"
+      ],
+      "Files": [
+        "DqixGraphics.cs",
+        "dqix-preparation-stages.json"
+      ],
+      "Bodies": [
+        "src/DqixDesktop/Preparation/TwoDStage.cs",
+        "src/DqixDesktop/Preparation/StageResources.cs"
+      ],
+      "Scripts": [
+        "scripts/DqixPreparationStages.ps1",
+        "scripts/Export-Dqix2D.ps1"
+      ],
       "Tools": []
     },
     {
       "Name": "maps",
       "Directory": "TEXTURE_MAPS",
-      "Upstream": ["2d"],
-      "Files": ["dqix-preparation-stages.json"],
-      "Bodies": ["src/DqixDesktop/Preparation/MapStage.cs"],
-      "Scripts": ["DqixPreparationStages.ps1", "Export-DqixMapSources.ps1", "DqixWorkspace.ps1", "DqixFileSafety.ps1"],
+      "Upstream": [
+        "2d"
+      ],
+      "Files": [
+        "dqix-preparation-stages.json"
+      ],
+      "Bodies": [
+        "src/DqixDesktop/Preparation/MapStage.cs"
+      ],
+      "Scripts": [
+        "scripts/DqixPreparationStages.ps1",
+        "scripts/Export-DqixMapSources.ps1",
+        "scripts/DqixWorkspace.ps1",
+        "scripts/DqixFileSafety.ps1"
+      ],
       "Tools": []
     },
     {
       "Name": "recovery",
       "Directory": "TEXTURE_WRAPPED",
-      "Upstream": ["textures"],
-      "Files": ["DqixAssetContainers.cs", "DqixGraphics.cs", "DqixNarc.cs", "dqix-preparation-stages.json"],
-      "Bodies": ["src/DqixDesktop/Preparation/RecoveryStage.cs"],
+      "Upstream": [
+        "textures"
+      ],
+      "Files": [
+        "DqixAssetContainers.cs",
+        "DqixGraphics.cs",
+        "DqixNarc.cs",
+        "dqix-preparation-stages.json"
+      ],
+      "Bodies": [
+        "src/DqixDesktop/Preparation/RecoveryStage.cs"
+      ],
       "Scripts": [],
       "Tools": []
     },
     {
       "Name": "candidates",
       "Directory": "TEXTURE_CANDIDATES",
-      "Upstream": ["2d"],
-      "Files": ["DqixGraphics.cs", "DqixTextureEvidence.cs", "dqix-sprite-layout-evidence.json", "dqix-preparation-stages.json"],
-      "Bodies": ["src/DqixDesktop/Preparation/CandidateStage.cs", "src/DqixDesktop/Preparation/CandidateNitro.cs", "src/DqixDesktop/Preparation/StageResources.cs"],
-      "Scripts": ["DqixPreparationStages.ps1", "Get-DqixTextureCandidates.ps1", "DqixGraphicsAdmission.ps1"],
-      "Tools": ["apicula-latest-windows/apicula.exe"]
+      "Upstream": [
+        "2d"
+      ],
+      "Files": [
+        "DqixGraphics.cs",
+        "DqixTextureEvidence.cs",
+        "dqix-sprite-layout-evidence.json",
+        "dqix-preparation-stages.json"
+      ],
+      "Bodies": [
+        "src/DqixDesktop/Preparation/CandidateStage.cs",
+        "src/DqixDesktop/Preparation/CandidateNitro.cs",
+        "src/DqixDesktop/Preparation/StageResources.cs"
+      ],
+      "Scripts": [
+        "scripts/DqixPreparationStages.ps1",
+        "Get-DqixTextureCandidates.ps1",
+        "scripts/DqixGraphicsAdmission.ps1"
+      ],
+      "Tools": [
+        "apicula-latest-windows/apicula.exe"
+      ]
     },
     {
       "Name": "context",
       "Directory": "TEXTURE_CONTEXT",
-      "Upstream": ["candidates"],
-      "Files": ["dqix-context-rules.json", "dqix-language-evidence.json", "dqix-preparation-stages.json"],
-      "Bodies": ["src/DqixDesktop/Preparation/ContextStage.cs"],
-      "Scripts": ["DqixPreparationStages.ps1", "Set-DqixCandidateContext.ps1"],
+      "Upstream": [
+        "candidates"
+      ],
+      "Files": [
+        "dqix-context-rules.json",
+        "dqix-language-evidence.json",
+        "dqix-preparation-stages.json"
+      ],
+      "Bodies": [
+        "src/DqixDesktop/Preparation/ContextStage.cs"
+      ],
+      "Scripts": [
+        "scripts/DqixPreparationStages.ps1",
+        "scripts/Set-DqixCandidateContext.ps1"
+      ],
       "Tools": []
     },
     {
       "Name": "metadata",
       "Directory": "TEXTURE_METADATA",
-      "Upstream": ["textures", "2d", "context", "recovery"],
-      "Files": ["DqixAssetContainers.cs", "DqixGraphics.cs", "DqixTextureEvidence.cs", "DqixRawMaterialContext.cs", "dqix-asset-links.json", "dqix-preparation-stages.json"],
-      "Bodies": ["src/DqixDesktop/Preparation/MetadataStage.cs"],
-      "Scripts": ["DqixPreparationStages.ps1", "Add-DqixReplacementMetadata.ps1", "Add-DqixVerifiedRawMetadata.ps1"],
+      "Upstream": [
+        "textures",
+        "2d",
+        "context",
+        "recovery"
+      ],
+      "Files": [
+        "DqixAssetContainers.cs",
+        "DqixGraphics.cs",
+        "DqixTextureEvidence.cs",
+        "DqixRawMaterialContext.cs",
+        "dqix-asset-links.json",
+        "dqix-preparation-stages.json"
+      ],
+      "Bodies": [
+        "src/DqixDesktop/Preparation/MetadataStage.cs"
+      ],
+      "Scripts": [
+        "scripts/DqixPreparationStages.ps1",
+        "scripts/Add-DqixReplacementMetadata.ps1",
+        "scripts/Add-DqixVerifiedRawMetadata.ps1"
+      ],
       "Tools": []
     },
     {
       "Name": "library",
       "Directory": "TEXTURE_LIBRARY",
-      "Upstream": ["metadata", "maps"],
-      "Files": ["DqixTextureCatalog.cs", "dqix-language-evidence.json", "dqix-sprite-layout-evidence.json", "dqix-preparation-stages.json"],
-      "Bodies": ["src/DqixDesktop/Preparation/LibraryStage.cs", "src/DqixDesktop/Preparation/LibraryText.cs", "src/DqixDesktop/Preparation/StageResources.cs"],
-      "Scripts": ["DqixPreparationStages.ps1", "Build-DqixTextureLibrary.ps1", "DqixCatalogIntegrity.ps1", "DqixGraphicsAdmission.ps1"],
+      "Upstream": [
+        "metadata",
+        "maps"
+      ],
+      "Files": [
+        "DqixTextureCatalog.cs",
+        "dqix-language-evidence.json",
+        "dqix-sprite-layout-evidence.json",
+        "dqix-preparation-stages.json"
+      ],
+      "Bodies": [
+        "src/DqixDesktop/Preparation/LibraryStage.cs",
+        "src/DqixDesktop/Preparation/LibraryText.cs",
+        "src/DqixDesktop/Preparation/StageResources.cs"
+      ],
+      "Scripts": [
+        "scripts/DqixPreparationStages.ps1",
+        "Build-DqixTextureLibrary.ps1",
+        "scripts/DqixCatalogIntegrity.ps1",
+        "scripts/DqixGraphicsAdmission.ps1"
+      ],
       "Tools": []
     },
     {
       "Name": "checkpoint",
       "Directory": "checkpoint",
-      "Upstream": ["library", "fonts", "symbols"],
-      "Files": ["DqixGraphics.cs", "DqixTextureCatalog.cs", "DqixPreparationFiles.cs", "dqix-preparation-stages.json"],
-      "Bodies": ["src/DqixDesktop/Preparation/CheckpointStage.cs"],
-      "Scripts": ["DqixPreparationStages.ps1", "New-DqixRomCheckpoint.ps1", "DqixCatalogIntegrity.ps1", "DqixFileSafety.ps1", "DqixResourcePackages.ps1"],
+      "Upstream": [
+        "library",
+        "fonts",
+        "symbols"
+      ],
+      "Files": [
+        "DqixGraphics.cs",
+        "DqixTextureCatalog.cs",
+        "DqixPreparationFiles.cs",
+        "dqix-preparation-stages.json"
+      ],
+      "Bodies": [
+        "src/DqixDesktop/Preparation/CheckpointStage.cs"
+      ],
+      "Scripts": [
+        "scripts/DqixPreparationStages.ps1",
+        "scripts/New-DqixRomCheckpoint.ps1",
+        "scripts/DqixCatalogIntegrity.ps1",
+        "scripts/DqixFileSafety.ps1",
+        "scripts/DqixResourcePackages.ps1"
+      ],
       "Tools": []
     },
     {
       "Name": "inventory",
       "Directory": "UNIVERSAL_INVENTORY",
-      "Upstream": ["extraction"],
-      "Files": ["DqixUniversalInventory.cs", "DqixCensusRules.cs", "DqixRomImport.cs", "DqixLzDecompressor.cs", "DqixNarc.cs", "DqixGpcVerifier.cs", "DqixGraphics.cs", "DqixAssetContainers.cs", "DqixGp2Extractor.cs", "dqix-preparation-stages.json"],
-      "Bodies": ["src/DqixDesktop/Preparation/InventoryStage.cs"],
-      "Scripts": ["DqixPreparationStages.ps1", "Export-DqixUniversalInventory.ps1"],
+      "Upstream": [
+        "extraction"
+      ],
+      "Files": [
+        "DqixUniversalInventory.cs",
+        "DqixCensusRules.cs",
+        "DqixRomImport.cs",
+        "DqixLzDecompressor.cs",
+        "DqixNarc.cs",
+        "DqixGpcVerifier.cs",
+        "DqixGraphics.cs",
+        "DqixAssetContainers.cs",
+        "DqixGp2Extractor.cs",
+        "dqix-preparation-stages.json"
+      ],
+      "Bodies": [
+        "src/DqixDesktop/Preparation/InventoryStage.cs"
+      ],
+      "Scripts": [
+        "scripts/DqixPreparationStages.ps1",
+        "scripts/Export-DqixUniversalInventory.ps1"
+      ],
       "Tools": []
     }
   ]

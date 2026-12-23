@@ -99,7 +99,7 @@ rule that pairs by name would bind the wrong texels.
 ## 5. Reproduce
 
 ```powershell
-. .\CompileAll2.ps1
+. .\scripts\CompileAll2.ps1
 $a = [DqixGpcVerifier]::Read([IO.File]::ReadAllBytes('<workspace>\...\pack_lv5\chara_pc.gp2'))
 $b = ($a.Members | Where-Object { $_.Name -eq 'p_b178.nsbmd' }).Data
 $m = [DqixNsbmd]::Read($b, 'p_b178.nsbmd')

@@ -9,7 +9,7 @@ $ErrorActionPreference = 'Stop'
 $repo = Join-Path $PSScriptRoot '..\..'
 Push-Location $repo
 try {
-    . .\CompileAll2.ps1 | Out-Null
+    . .\scripts\CompileAll2.ps1 | Out-Null
     if (-not ('DqixLzDecompressor' -as [type])) { Add-Type -Path (Join-Path $repo 'DqixLzDecompressor.cs') }
     if (-not ('NarcReader' -as [type])) {
         # The NARC reader is the census script's own inline type; reuse that text, not a copy.

@@ -73,16 +73,16 @@ cd .worktrees\agent3-validation\src\DqixDesktop
 # Final required checks (run from the worktree root)
 cd ..\..
 $DLL = "$PWD\src\DqixDesktop\bin\Release\net10.0-windows\win-x64\DQIXAssetExplorer.dll"
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixDatabaseSchemaVersioning.ps1 -App "$DLL"
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixResourceIncremental.ps1
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixPreparationRecovery.ps1 -App "$DLL"
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixTestRegistry.ps1
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixDatabaseSchemaVersioning.ps1 -App "$DLL"
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixResourceIncremental.ps1
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixPreparationRecovery.ps1 -App "$DLL"
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixTestRegistry.ps1
 
 # Additional focused preparation/repair checks
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\v1-01\Test-DqixPreparationRepair.ps1 -App "$DLL"
 $PREPARED = 'C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f'
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\v1-01\Test-DqixPreparationTransaction.ps1 -App "$DLL" -PreparedBuild "$PREPARED"
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixBuildIdentity.ps1
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixBuildIdentity.ps1
 ```
 
 Real ws-a2 temp-copy validation used `%TEMP%\dqix-agent3-validation-2026-12-18`:

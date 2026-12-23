@@ -54,7 +54,7 @@ if ($null -eq ('DqixBeffPreview' -as [type]) -or $null -eq ('DqixBeffPreviewPane
     $null -eq ('DqixArchiveView' -as [type]) -or $null -eq ('Dqix.Working.DqixUniversalInventoryJson' -as [type])) {
     $DqixCompileExtras = @('src/DqixDesktop/Shell/DqixThemedSplit.cs', 'src/DqixDesktop/Shell/AllFilesPage.cs',
         'DqixCensusRules.cs', 'DqixUniversalInventory.cs')
-    . (Join-Path $Root 'CompileAll2.ps1')
+    . (Join-Path $Root 'scripts\CompileAll2.ps1')
 }
 if ($null -eq ('DqixBeffPreview' -as [type]) -or $null -eq ('DqixBeffPreviewPanel' -as [type]) -or
     $null -eq ('DqixArchiveView' -as [type]) -or $null -eq ('Dqix.Working.DqixUniversalInventoryJson' -as [type])) {

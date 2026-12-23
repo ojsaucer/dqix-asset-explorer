@@ -25,7 +25,7 @@ if ($null -eq ('Dqix.Working.DqixAllFilesRoute' -as [type]) -or $null -eq ('Dqix
     $DqixCompileExtras = @('src/DqixDesktop/Shell/DqixThemedSplit.cs', 'src/DqixDesktop/Shell/AllFilesPage.cs',
         'DqixCensusRules.cs', 'DqixUniversalInventory.cs')
     Push-Location $repo
-    try { . (Join-Path $repo 'CompileAll2.ps1') } finally { Pop-Location }
+    try { . (Join-Path $repo 'scripts\CompileAll2.ps1') } finally { Pop-Location }
 }
 
 $checks = 0

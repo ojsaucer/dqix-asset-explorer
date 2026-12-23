@@ -42,7 +42,7 @@ be used for candidate readiness.
 ### 1. Performance helper contracts (ROM-free)
 
 ```powershell
-powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixCandidatePerformanceContract.ps1
+powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixCandidatePerformanceContract.ps1
 ```
 
 Result: `PASS: 46 ROM-free performance helper checks; no cohort performance measured.`
@@ -54,7 +54,7 @@ validation, cache sequence, failure persistence, and wrapper minimum.
 ### 2. Research review regressions (ROM-free)
 
 ```powershell
-powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixResearchReviewCorrections.ps1
+powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixResearchReviewCorrections.ps1
 ```
 
 Result: `PASS: 34 synthetic research review correction checks.`
@@ -88,7 +88,7 @@ Its catalog says `SearchExpectedMatches=1`, and each search sample has only
 `Get-NavigationBudgetChecks` and feeding those samples gives:
 
 ```powershell
-$path='.\Measure-DqixCandidatePerformance.ps1'
+$path='.\scripts\Measure-DqixCandidatePerformance.ps1'
 $tokens=$null;$errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
 foreach($name in @('Value-At','Max-Property','Max-SampleMilliseconds','Get-NavigationBudgetChecks')) {
@@ -166,7 +166,7 @@ PreviewAfterFailedLoad: true
 Dot-sourcing the current `Test-CacheSequence`:
 
 ```powershell
-$path='.\Measure-DqixCandidatePerformance.ps1'
+$path='.\scripts\Measure-DqixCandidatePerformance.ps1'
 $tokens=$null;$parseErrors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$parseErrors)
 $node=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Test-CacheSequence'},$true)

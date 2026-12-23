@@ -86,7 +86,7 @@ Member `p_h175a.nsbtx` of `data\pack_lv5\chara_pc.gp2` (SHA-256 of the archive
 ## 4. Reproduce
 
 ```powershell
-. .\CompileAll2.ps1
+. .\scripts\CompileAll2.ps1
 $a = [DqixGpcVerifier]::Read([IO.File]::ReadAllBytes('<workspace>\...\pack_lv5\chara_pc.gp2'))
 $b = ($a.Members | Where-Object { $_.Name -eq 'p_h175a.nsbtx' }).Data
 $n = [DqixNsbtx]::Read($b, 'p_h175a.nsbtx')

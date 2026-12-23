@@ -87,7 +87,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $out = Join-Path $env:GITHUB_WORKSPACE 'dist'
-          powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Publish-DqixSingleFile.ps1 -Output $out
+          powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Publish-DqixSingleFile.ps1 -Output $out
           if ($LASTEXITCODE -ne 0) { throw ('Publish-DqixSingleFile.ps1 exited ' + $LASTEXITCODE + '.') }
           $exe = Join-Path $out 'DQIXAssetExplorer.exe'
           if (!(Test-Path -LiteralPath $exe)) { throw ('no DQIXAssetExplorer.exe in ' + $out) }

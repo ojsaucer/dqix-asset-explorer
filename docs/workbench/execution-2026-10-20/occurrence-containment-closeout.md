@@ -12,7 +12,7 @@
 Executed in a fresh Windows PowerShell process:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Test-DqixViewerCheckpoint.ps1 -OutputDirectory C:\Users\johnn\AppData\Local\Temp\opencode\r4-ce56a6
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-DqixViewerCheckpoint.ps1 -OutputDirectory C:\Users\johnn\AppData\Local\Temp\opencode\r4-ce56a6
 ```
 
 - Exit code: **0**.

@@ -47,7 +47,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixNarc.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixNarc.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-11"
                                    },
@@ -68,7 +68,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixExportDestination.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixExportDestination.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-10"
                                    },
@@ -89,7 +89,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixHelperDrift.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixHelperDrift.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-10"
                                    },
@@ -110,7 +110,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixGltfExternalTexture.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixGltfExternalTexture.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-10"
                                    },
@@ -335,7 +335,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixSseqRender.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixSseqRender.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-10",
                                        "DurationSeconds":  9.1
@@ -358,7 +358,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixSdatSampleDecode.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixSdatSampleDecode.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-10",
                                        "DurationSeconds":  2.6
@@ -381,7 +381,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixFontSealedExport.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixFontSealedExport.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-10",
                                        "DurationSeconds":  3.4
@@ -404,7 +404,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixNsbcaClipExport.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixNsbcaClipExport.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-10",
                                        "DurationSeconds":  2.2
@@ -427,7 +427,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixMapGeometryContract.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixMapGeometryContract.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-18"
                                    },
@@ -449,7 +449,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPackageMemberExtract.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPackageMemberExtract.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-10",
                                        "DurationSeconds":  1.9
@@ -472,7 +472,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixWorkers.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixWorkers.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-10",
                                        "DurationSeconds":  24.0
@@ -495,7 +495,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixGameplayData.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixGameplayData.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-10",
                                        "DurationSeconds":  2.4
@@ -637,7 +637,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-Dqix2D.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-Dqix2D.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-09",
                                        "DurationSeconds":  154
@@ -660,7 +660,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAnimatedExport.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixAnimatedExport.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08"
                                    }
@@ -680,7 +680,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAnimationSamplingAcceptance.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixAnimationSamplingAcceptance.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  71.4
@@ -724,7 +724,7 @@
                                      "UiSwitch":  true
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAreaScenes.ps1 -SkipRealAreas -SkipUI \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixAreaScenes.ps1 -SkipRealAreas -SkipUI \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-14"
                                    },
@@ -745,7 +745,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAreaScenesReal.ps1 -Workspace %USERPROFILE%\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f -SkipUI \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixAreaScenesReal.ps1 -Workspace %USERPROFILE%\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f -SkipUI \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-14"
                                    },
@@ -767,7 +767,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAssetCapabilityAdapter.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixAssetCapabilityAdapter.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1
@@ -788,7 +788,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAssetCapabilityShellBinding.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixAssetCapabilityShellBinding.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.2
@@ -810,7 +810,7 @@
                                  },
                       "Note":  "Standalone Add-Type of DqixAssetContainers.cs fails: the harness does not compile the helper dependencies it needs. Fix the harness, not the gate.",
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAssetContainers.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixAssetContainers.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.7
@@ -832,7 +832,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAssetCoverageAcceptance.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixAssetCoverageAcceptance.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  230.7
@@ -854,7 +854,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAssetCoverageContracts.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixAssetCoverageContracts.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.2
@@ -875,7 +875,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAssetCoverageMatrix.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixAssetCoverageMatrix.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  0.8
@@ -896,7 +896,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAssetCoverageSchemas.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixAssetCoverageSchemas.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1
@@ -917,7 +917,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAudioBrowser.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixAudioBrowser.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  3.4
@@ -938,7 +938,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAudioWavPlayback.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixAudioWavPlayback.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  0.9
@@ -959,7 +959,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixBrowserShellModel.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixBrowserShellModel.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.3
@@ -980,7 +980,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixCandidateContext.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixCandidateContext.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  0.6
@@ -1001,7 +1001,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixCandidatePerformanceContract.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixCandidatePerformanceContract.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  2.8
@@ -1022,7 +1022,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixCitationCheck.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixCitationCheck.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  18.6
@@ -1111,7 +1111,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixCoverageBaseline.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixCoverageBaseline.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.1
@@ -1148,7 +1148,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixDarkMode.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixDarkMode.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  8.1
@@ -1169,7 +1169,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAllFilesPage.ps1",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixAllFilesPage.ps1",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-16",
                                        "DurationSeconds":  24.4
@@ -1192,7 +1192,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixDecompReference.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixDecompReference.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  3.2
@@ -1213,7 +1213,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixDecompUpstreamFormats.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixDecompUpstreamFormats.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.7
@@ -1234,7 +1234,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixDependenciesDefaults.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixDependenciesDefaults.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  4.5
@@ -1255,7 +1255,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixDiagnostics.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixDiagnostics.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.1
@@ -1276,7 +1276,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixDurableJson.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixDurableJson.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  9.1
@@ -1297,7 +1297,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixEndToEndWorkflow.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixEndToEndWorkflow.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  10.3
@@ -1318,7 +1318,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixEquipmentInventoryJson.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixEquipmentInventoryJson.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1
@@ -1339,7 +1339,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixEquipmentInventoryModel.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixEquipmentInventoryModel.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  0.9
@@ -1376,7 +1376,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixExplicitMeshProvider.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixExplicitMeshProvider.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  2.2
@@ -1414,7 +1414,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixExternalDriveSimulation.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixExternalDriveSimulation.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  5.9
@@ -1435,7 +1435,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixExternalPathBundle.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixExternalPathBundle.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  5.1
@@ -1456,7 +1456,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixFontMasks.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixFontMasks.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08"
                                    }
@@ -1476,7 +1476,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixFonts.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixFonts.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  20.1
@@ -1531,7 +1531,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixGp2Extractor.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixGp2Extractor.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.1
@@ -1552,7 +1552,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixGpcVerifier.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixGpcVerifier.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.1
@@ -1573,7 +1573,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixGraphicsAdmission.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixGraphicsAdmission.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.4
@@ -1594,7 +1594,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixKeyboardEditing.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixKeyboardEditing.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  7.5
@@ -1615,7 +1615,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixLanguageEvidence.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixLanguageEvidence.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  11.8
@@ -1653,7 +1653,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixLibraryPipeline.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixLibraryPipeline.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  0.9
@@ -1674,7 +1674,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixLockConcurrency.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixLockConcurrency.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  8.3
@@ -1695,7 +1695,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixLzDecompressor.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixLzDecompressor.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08"
                                    }
@@ -1715,7 +1715,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixManagedImport.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixManagedImport.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08"
                                    }
@@ -1735,7 +1735,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixMapAreaAutoSelect.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixMapAreaAutoSelect.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-15"
                                    },
@@ -1774,7 +1774,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixMapGeometryExport.ps1 -Workspace \u003cprepared data root\u003e -Exe \u003crelease folder\u003e\\DQIXAssetExplorer.exe -MapId B01M05",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixMapGeometryExport.ps1 -Workspace \u003cprepared data root\u003e -Exe \u003crelease folder\u003e\\DQIXAssetExplorer.exe -MapId B01M05",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-10",
                                        "DurationSeconds":  25
@@ -1813,7 +1813,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixMapSources.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixMapSources.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-09",
                                        "DurationSeconds":  30
@@ -1868,7 +1868,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixModelAutoLoad.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixModelAutoLoad.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  7.4
@@ -1889,7 +1889,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixModelGeometryPreview.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixModelGeometryPreview.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08"
                                    },
@@ -1964,7 +1964,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixModelValidation.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixModelValidation.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  4.1
@@ -2006,7 +2006,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixMonsterAnimationSweep.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixMonsterAnimationSweep.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  5.5
@@ -2044,7 +2044,7 @@
                                  },
                       "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixMonsterModelEvidence.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixMonsterModelEvidence.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  13.4
@@ -2066,7 +2066,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixMonsterNamingPilot.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixMonsterNamingPilot.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  3.5
@@ -2103,7 +2103,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixMonsterRelationshipProvider.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixMonsterRelationshipProvider.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.5
@@ -2140,7 +2140,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixNavigationDpi.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixNavigationDpi.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  13.1
@@ -2161,7 +2161,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixObg.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixObg.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  2
@@ -2231,7 +2231,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixOptionalFonts.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixOptionalFonts.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  8.2
@@ -2252,7 +2252,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixOverlayEvidence.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixOverlayEvidence.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.6
@@ -2273,7 +2273,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPackagedStartup.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPackagedStartup.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  4.5
@@ -2311,7 +2311,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPlayerAnimationCapture.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPlayerAnimationCapture.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  0.8
@@ -2332,7 +2332,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPlayerAnimationSampler.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPlayerAnimationSampler.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1
@@ -2353,7 +2353,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPlayerCompatibilityReport.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPlayerCompatibilityReport.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  0.9
@@ -2374,7 +2374,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPlayerModelContextResolver.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPlayerModelContextResolver.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  0.7
@@ -2395,7 +2395,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPlayerPreviewComposition.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPlayerPreviewComposition.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  0.9
@@ -2416,7 +2416,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPlayerPreviewIntegratedContract.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPlayerPreviewIntegratedContract.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  2.8
@@ -2454,7 +2454,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPlayerPreviewRealSample.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPlayerPreviewRealSample.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  5.2
@@ -2475,7 +2475,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPlayerPreviewRenderAdapter.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPlayerPreviewRenderAdapter.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.9
@@ -2496,7 +2496,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPlayerPreviewRenderService.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPlayerPreviewRenderService.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  2
@@ -2517,7 +2517,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPlayerPreviewSamplesWorkspace.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPlayerPreviewSamplesWorkspace.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  0.9
@@ -2538,7 +2538,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPlayerPreviewSession.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPlayerPreviewSession.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1
@@ -2559,7 +2559,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPlayerPreviewUiContract.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPlayerPreviewUiContract.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.4
@@ -2580,7 +2580,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPlayerPreviewWorkspaceInventory.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPlayerPreviewWorkspaceInventory.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  4.8
@@ -2652,7 +2652,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPortableProject.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPortableProject.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  18.8
@@ -2674,7 +2674,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPortableStartup.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPortableStartup.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  17.1
@@ -2696,7 +2696,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPreparationCache.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPreparationCache.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.3
@@ -2733,7 +2733,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixReproducibility.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixReproducibility.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-19"
                                    },
@@ -2770,7 +2770,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPreparationCleanup.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPreparationCleanup.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08"
                                    }
@@ -2790,7 +2790,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPreparationContracts.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPreparationContracts.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08"
                                    }
@@ -2810,7 +2810,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPreparationIncremental.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPreparationIncremental.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08"
                                    }
@@ -2830,7 +2830,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPreparationRecovery.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPreparationRecovery.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-15"
                                    },
@@ -2868,7 +2868,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPreviewBackground.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPreviewBackground.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  10.9
@@ -2889,7 +2889,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPreviewExport.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPreviewExport.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08"
                                    }
@@ -2909,7 +2909,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPreviewExportGuards.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPreviewExportGuards.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08"
                                    }
@@ -2929,7 +2929,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPreviewTiming.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPreviewTiming.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08"
                                    }
@@ -2983,7 +2983,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixProjectReconnect.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixProjectReconnect.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  7.3
@@ -3004,7 +3004,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixProtectedInputs.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixProtectedInputs.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08"
                                    }
@@ -3040,7 +3040,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixRawNitroNames.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixRawNitroNames.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  3.5
@@ -3077,7 +3077,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixFileOwnership.ps1 < /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixFileOwnership.ps1 < /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-12",
                                        "DurationSeconds":  3
@@ -3099,7 +3099,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixBuildIdentity.ps1 < /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixBuildIdentity.ps1 < /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-12",
                                        "DurationSeconds":  4
@@ -3121,7 +3121,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixRowOwnership.ps1 < /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixRowOwnership.ps1 < /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-12",
                                        "DurationSeconds":  2
@@ -3142,7 +3142,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixReleaseSafety.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixReleaseSafety.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-11",
                                        "DurationSeconds":  6
@@ -3164,7 +3164,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixRelocationSimulation.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixRelocationSimulation.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  4.2
@@ -3185,7 +3185,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixRepairRestorePathLength.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixRepairRestorePathLength.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.5
@@ -3206,7 +3206,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixRepairReviewCorrections.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixRepairReviewCorrections.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  20.5
@@ -3245,7 +3245,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixResearchGuidance.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixResearchGuidance.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  6.1
@@ -3266,7 +3266,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixResearchNavigationAcceptance.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixResearchNavigationAcceptance.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  19.8
@@ -3288,7 +3288,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixResearchReviewCorrections.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixResearchReviewCorrections.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  8.1
@@ -3309,7 +3309,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixResearchStore.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixResearchStore.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  2.9
@@ -3330,7 +3330,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixResearchWindow.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixResearchWindow.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  3
@@ -3351,7 +3351,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixResearchWorkflow.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixResearchWorkflow.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.8
@@ -3372,7 +3372,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixResourceIncremental.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixResourceIncremental.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-18",
                                        "DurationSeconds":  13
@@ -3393,7 +3393,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixStageWiringLibrary.ps1 < /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixStageWiringLibrary.ps1 < /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-18",
                                        "DurationSeconds":  8
@@ -3415,7 +3415,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixStageWiringTextures.ps1 < /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixStageWiringTextures.ps1 < /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-18",
                                        "DurationSeconds":  11
@@ -3437,7 +3437,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixStageWiringTwoD.ps1 < /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixStageWiringTwoD.ps1 < /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-18",
                                        "DurationSeconds":  9
@@ -3459,7 +3459,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixStageWiringCandidates.ps1 < /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixStageWiringCandidates.ps1 < /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-18",
                                        "DurationSeconds":  7
@@ -3481,7 +3481,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixResourcePackages.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixResourcePackages.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-19"
                                    },
@@ -3519,7 +3519,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixRomCheckpoint.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixRomCheckpoint.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-19"
                                    },
@@ -3540,7 +3540,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixRomSymbols.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixRomSymbols.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08"
                                    }
@@ -3560,7 +3560,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixRuntimeAnimationEvidence.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixRuntimeAnimationEvidence.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  188.2
@@ -3599,7 +3599,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixSchemaMigration.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixSchemaMigration.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  5.8
@@ -3620,7 +3620,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixSecondPersonReviewPacket.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixSecondPersonReviewPacket.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  6.6
@@ -3641,7 +3641,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixSkeletonAttachmentPromotion.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixSkeletonAttachmentPromotion.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  0.6
@@ -3662,7 +3662,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixSourceRepairUi.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixSourceRepairUi.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  24.6
@@ -3802,7 +3802,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixSymbolNativeAudit.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixSymbolNativeAudit.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  9.2
@@ -3823,7 +3823,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixSymbols.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixSymbols.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08"
                                    }
@@ -3843,7 +3843,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixTestRegistry.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixTestRegistry.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08"
                                    }
@@ -3863,7 +3863,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixTextureCoverage.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixTextureCoverage.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  4.1
@@ -3885,7 +3885,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixContextStage.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixContextStage.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-09",
                                        "DurationSeconds":  150
@@ -3909,7 +3909,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixCheckpointStage.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixCheckpointStage.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-10",
                                        "DurationSeconds":  366
@@ -3933,7 +3933,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixLibraryStage.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixLibraryStage.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-10",
                                        "DurationSeconds":  475
@@ -3957,7 +3957,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixMetadataStage.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixMetadataStage.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-10",
                                        "DurationSeconds":  23
@@ -3981,7 +3981,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixStageTransaction.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixStageTransaction.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-10",
                                        "DurationSeconds":  5
@@ -4022,7 +4022,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixUiSmoke.ps1 -Workspace \u003cprepared\u003e -Model \u003cmodel.nsbmd\u003e \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixUiSmoke.ps1 -Workspace \u003cprepared\u003e -Model \u003cmodel.nsbmd\u003e \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-11",
                                        "DurationSeconds":  176
@@ -4069,7 +4069,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixTextureEvidence.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixTextureEvidence.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  2.5
@@ -4090,7 +4090,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixTextureGapAnalysis.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixTextureGapAnalysis.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  4.2
@@ -4111,7 +4111,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixTextureLibrary.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixTextureLibrary.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  7.9
@@ -4132,7 +4132,7 @@
                                      "UiSwitch":  true
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixTextureRoundTrip.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixTextureRoundTrip.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08"
                                    }
@@ -4152,7 +4152,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixTextureSelection.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixTextureSelection.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  87.7
@@ -4240,7 +4240,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixTransactionPathBudget.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixTransactionPathBudget.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  2.5
@@ -4261,7 +4261,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixValidationProcess.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixValidationProcess.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08"
                                    }
@@ -4281,7 +4281,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixValidationSnapshot.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixValidationSnapshot.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08"
                                    }
@@ -4301,7 +4301,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixVerifiedLeaf.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixVerifiedLeaf.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  3
@@ -4322,7 +4322,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixViewerCheckpoint.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixViewerCheckpoint.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  14.8
@@ -4343,7 +4343,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixViewerResearchSelection.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixViewerResearchSelection.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  8.7
@@ -4364,7 +4364,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixViewerShellBinding.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixViewerShellBinding.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  7.7
@@ -4385,7 +4385,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixViewerStartup.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixViewerStartup.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08"
                                    }
@@ -4422,7 +4422,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixWorkbenchIntegration.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixWorkbenchIntegration.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  4.2
@@ -4443,7 +4443,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixWorkspaceRelocation.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixWorkspaceRelocation.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  19.3
@@ -4482,7 +4482,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAllFilesBrowser.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixAllFilesBrowser.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  2.1
@@ -4504,7 +4504,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixTextureExportIdentity.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixTextureExportIdentity.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.8
@@ -4525,7 +4525,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixSpriteIdentity.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixSpriteIdentity.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.3
@@ -4546,7 +4546,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixExportThroughput.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixExportThroughput.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  14.1
@@ -4568,7 +4568,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixOwnerBundle.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixOwnerBundle.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  2.5
@@ -4590,7 +4590,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixOwnerBundleCollection.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixOwnerBundleCollection.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  3.4
@@ -4612,7 +4612,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixRomInventoryReconciliation.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixRomInventoryReconciliation.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.4
@@ -4634,7 +4634,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixArchiveMemberReconciliation.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixArchiveMemberReconciliation.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  0.9
@@ -4656,7 +4656,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixSoundInventoryEvidence.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixSoundInventoryEvidence.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.5
@@ -4678,7 +4678,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixModelInventoryEvidence.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixModelInventoryEvidence.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.7
@@ -4700,7 +4700,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAreaResourceInventory.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixAreaResourceInventory.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.5
@@ -4722,7 +4722,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixGraphicsFidelityInventory.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixGraphicsFidelityInventory.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.5
@@ -4744,7 +4744,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixExtensionBreakdown.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixExtensionBreakdown.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.3
@@ -4766,7 +4766,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixUnknownQueue.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixUnknownQueue.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  0.8
@@ -4788,7 +4788,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixBundleReadiness.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixBundleReadiness.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  10.7
@@ -5311,7 +5311,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixViewerPolish.ps1",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixViewerPolish.ps1",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-18"
                                    },
@@ -5332,7 +5332,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixMoviePlayerState.ps1",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixMoviePlayerState.ps1",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-18"
                                    },
@@ -5416,7 +5416,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPerformance.ps1",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPerformance.ps1",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-12"
                                    },
@@ -5437,7 +5437,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\Test-DqixResourceAccess.ps1",
+                                       "Command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixResourceAccess.ps1",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-15"
                                    },
@@ -5458,7 +5458,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\Test-DqixUniversalInventory.ps1",
+                                       "Command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixUniversalInventory.ps1",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-15"
                                    },

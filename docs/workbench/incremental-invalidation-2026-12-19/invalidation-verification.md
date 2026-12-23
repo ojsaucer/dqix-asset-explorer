@@ -500,7 +500,7 @@ git switch release/v1.0-integration && git merge --ff-only work/incremental-inva
 
 - The new harness driver `tests/workbench/Invoke-DqixIncrementalInvalidation.ps1` is already registered once in `tests/registry.json` under `Drivers` with classification `fresh-rom`; it is not a gate suite and no new `Test-Dqix*.ps1` script was added. Gate count stays **145**; `Test-DqixPublicReadiness.ps1` and `ci/Run-DqixPipeline.ps1` already pin 145.
 - Gate run on merged head `092541206808b2bae489f68944558ce581dc1503` (tree `72af76ff01ea0fe4beaba6cd06594b970aa95fb4`), in the `incremental-invalidation` worktree whose tree is identical to the release head, using its existing Release build (`3420903` code tree, exe SHA-256 `fb1c75ab5656250fe99d981dc03016d67b744eea4fda52c73279dc6f927d8e51`). No exe was built in this job.
-- Command: `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixPublicReadiness.ps1`.
+- Command: `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixPublicReadiness.ps1`.
 - Result: **PASS**, exit 0: `PASS: all 145 ROM-free readiness suites with 14 skip report(s). Local-ROM clean-room validation remains a separate mandatory binary release gate.`
   - Suites: **145 total: 136 ran, 9 skipped, 0 failed**.
   - Duration: **304,711 ms** (304.7 s; wall 15:23:57Z to 15:29:02Z on 2026-12-21).

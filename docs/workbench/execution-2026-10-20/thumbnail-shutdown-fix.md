@@ -338,7 +338,7 @@ The full absolute paths/hashes are also retained in `source-final.json`.
    runner once at a compact TEMP/TMP root and report its real count/results; no full
    acceptance run was performed during this task.
 3. The command for that integrator milestone is
-   `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixWorkbenchAcceptance.ps1`.
+   `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixWorkbenchAcceptance.ps1`.
    Keep stdout/stderr, exit, compact-root environment and source hashes together.
 4. Existing development bundles predate this source and must not be described as
    containing the fix. Rebuild/reidentify only under separate integration authority.

@@ -6,7 +6,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repo = if ($SourceRoot) { $SourceRoot } else { Split-Path -Parent (Split-Path -Parent $PSScriptRoot) }
-if ($null -eq ('DqixExportRules' -as [type])) { . (Join-Path $repo 'CompileAll2.ps1') }
+if ($null -eq ('DqixExportRules' -as [type])) { . (Join-Path $repo 'scripts\CompileAll2.ps1') }
 $script:checks = 0
 function Assert([string]$Name, [bool]$Ok) {
     if (-not $Ok) { throw "FAIL: $Name" }
@@ -60,7 +60,7 @@ $childPath = Join-Path $run 'child.ps1'
 $child = @'
 param([string]$Repo, [string]$Destination, [string]$Mode)
 $ErrorActionPreference = 'Stop'
-. (Join-Path $Repo 'CompileAll2.ps1')
+. (Join-Path $Repo 'scripts\CompileAll2.ps1')
 $basket = [DqixExportRules+DqixExportBasket]::Create($Destination)
 [IO.File]::WriteAllText((Join-Path $basket.Folder 'gameplay.csv'), 'table,instruction')
 [IO.File]::WriteAllText((Join-Path $basket.Folder 'gameplay.json'), '[]')

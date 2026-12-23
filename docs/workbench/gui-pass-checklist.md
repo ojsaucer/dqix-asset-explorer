@@ -8,7 +8,7 @@ Time: about ten minutes. Use a machine with the prepared workspace from the ROM.
 Start it:
 
 ```powershell
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Start-DqixTextureViewer.ps1 -RomPath "D:\Games\dqix.nds"
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Start-DqixTextureViewer.ps1 -RomPath "D:\Games\dqix.nds"
 ```
 
 Do the steps in this order. After each step, write "ok" or what you see.

@@ -22,7 +22,7 @@ Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 if ($null -eq ('DqixPixelCanvas' -as [type])) {
     Push-Location $repo
-    try { . (Join-Path $repo 'CompileAll2.ps1') } finally { Pop-Location }
+    try { . (Join-Path $repo 'scripts\CompileAll2.ps1') } finally { Pop-Location }
 }
 
 $checks = 0

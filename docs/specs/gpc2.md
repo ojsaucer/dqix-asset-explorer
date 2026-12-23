@@ -141,7 +141,7 @@ Reader result (`DqixGpcVerifier.Read`, 231 ms):
 Reproduce with Windows PowerShell 5.1 in the repository root:
 
 ```powershell
-. .\CompileAll2.ps1
+. .\scripts\CompileAll2.ps1
 $path = '<workspace>\a5bbe96f69256d97\b-7cba6c682658\UNPACKED\data\data\pack_lv5\chara_pc.gp2'
 $a = [DqixGpcVerifier]::Read([IO.File]::ReadAllBytes($path))
 $a.Members.Count; $a.Members[0].Name; $a.Members[0].CompressionType; $a.UnreferencedPayloadBytes

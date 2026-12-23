@@ -8,7 +8,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\..')).Path
-if (!('DqixGltfExport' -as [type])) { & (Join-Path $root 'CompileAll2.ps1') 6>$null }
+if (!('DqixGltfExport' -as [type])) { & (Join-Path $root 'scripts\CompileAll2.ps1') 6>$null }
 $Workspace = (Resolve-Path -LiteralPath $Workspace).Path
 if (!$TEXTUREExportRoot) { $TEXTUREExportRoot = Join-Path $Workspace 'TEXTURE_EXPORT\assets' }
 if (Test-Path -LiteralPath $OutputRoot) {

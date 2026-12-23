@@ -28,7 +28,7 @@ function Invoke-ChildPowerShell([string]$ScriptPath, [string[]]$ScriptArguments)
 }
 function New-FakeGitRepo([string]$Path, [string]$GateText) {
     [void][IO.Directory]::CreateDirectory($Path)
-    [IO.File]::WriteAllText((Join-Path $Path 'Test-DqixPublicReadiness.ps1'), $GateText, [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $Path 'scripts\Test-DqixPublicReadiness.ps1'), $GateText, [Text.UTF8Encoding]::new($false))
     & git -C $Path init -q
     & git -C $Path config user.email 'ci-reliability@example.invalid'
     & git -C $Path config user.name 'CI Reliability Check'
@@ -109,7 +109,7 @@ exit 6
 param([string]$Repo,[string]$Cache,[string]$WaitMs='')
 $env:DQIX_COMPILE_CACHE=$Cache
 if($WaitMs -ne ''){$env:DQIX_COMPILE_CACHE_WAIT_MS=$WaitMs}
-. (Join-Path $Repo 'CompileAll2.ps1')
+. (Join-Path $Repo 'scripts\CompileAll2.ps1')
 '@, [Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText($holdScript, @'
 param([string]$Name,[string]$Ready)
@@ -141,7 +141,7 @@ $m.Dispose()
     # 5. Compile-cache cleanup retries a transient lock and names a permanent lock.
     $parseErrors = $null
     $parseTokens = $null
-    $gateAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $RepoRoot 'Test-DqixPublicReadiness.ps1'), [ref]$parseTokens, [ref]$parseErrors)
+    $gateAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $RepoRoot 'scripts\Test-DqixPublicReadiness.ps1'), [ref]$parseTokens, [ref]$parseErrors)
     if ($parseErrors.Count -gt 0) { throw $parseErrors[0].Message }
     $cleanupAst = $gateAst.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Remove-DqixCompileCache' }, $true)
     Assert ($null -ne $cleanupAst) 'Remove-DqixCompileCache function exists in the gate'
@@ -179,13 +179,13 @@ $fs.Dispose()
     # 6. Suite timeout kills the whole child tree and records the timeout in JUnit.
     $timeoutDir = Join-Path $tempRoot 'timeout-gate'
     [void][IO.Directory]::CreateDirectory($timeoutDir)
-    $originalGate = [IO.File]::ReadAllText((Join-Path $RepoRoot 'Test-DqixPublicReadiness.ps1'))
+    $originalGate = [IO.File]::ReadAllText((Join-Path $RepoRoot 'scripts\Test-DqixPublicReadiness.ps1'))
     $suitesStart = $originalGate.IndexOf('$suites=@(')
     $suitesEnd = $originalGate.IndexOf('# These suites assert', $suitesStart)
     if ($suitesStart -lt 0 -or $suitesEnd -lt 0) { throw 'suite block not found in gate script' }
     $singleSuite = '$suites=@(' + "`r`n" + '    @{File=''fake-timeout.ps1'';Args=@()}' + "`r`n" + ')' + "`r`n"
     $patchedGate = $originalGate.Substring(0, $suitesStart) + $singleSuite + $originalGate.Substring($suitesEnd)
-    $gateCopy = Join-Path $timeoutDir 'Test-DqixPublicReadiness.ps1'
+    $gateCopy = Join-Path $timeoutDir 'scripts\Test-DqixPublicReadiness.ps1'
     [IO.File]::WriteAllText($gateCopy, $patchedGate, [Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText((Join-Path $timeoutDir 'fake-timeout.ps1'), @'
 $child = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoProfile','-Command','Start-Sleep -Seconds 300') -PassThru -WindowStyle Hidden

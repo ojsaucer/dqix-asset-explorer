@@ -23,7 +23,7 @@ keeps them separate.
 | Situation | Open this | What it means |
 | --- | --- | --- |
 | You have the prepared viewer workspace and want to inspect assets/source | The viewer's **Explore / research mode** and the **Research** inspector tab | The viewer can supply a selected asset and, where prepared data exists, the bounded source investigation. |
-| You have metadata only (for example a second-person review packet) and no ROM/prepared workspace | The standalone window: `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Open-DqixResearchWindow.ps1` | Metadata-only import, inspection, local review and export. It needs no ROM and does not prepare or extract game data. The fixed source-investigation pilot is not hosted here. |
+| You have metadata only (for example a second-person review packet) and no ROM/prepared workspace | The standalone window: `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Open-DqixResearchWindow.ps1` | Metadata-only import, inspection, local review and export. It needs no ROM and does not prepare or extract game data. The fixed source-investigation pilot is not hosted here. |
 
 The **flat public bundle does not include the standalone window's default nested
 `data\reference-index\reference-index.json`.** If the in-window citation check
@@ -31,7 +31,7 @@ reports unavailable, use the packet's own `reference-index.json` with the bundle
 read-only CLI:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\DqixCitationCheck.ps1 `
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\DqixCitationCheck.ps1 `
     -IndexPath "<packet>\reference-index.json" `
     -ResearchPath "<packet>\research-export.json"
 ```
@@ -234,7 +234,7 @@ owner's private prepared workspace.
 1. From the extracted application bundle, launch the standalone window:
 
    ```powershell
-   powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Open-DqixResearchWindow.ps1
+   powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Open-DqixResearchWindow.ps1
    ```
 
    Do not use the ordinary texture-viewer launcher for a metadata-only review; it

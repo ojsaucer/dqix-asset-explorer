@@ -15,7 +15,7 @@ note says otherwise. "Pass" means the row was checked and no defect was observed
 Launch used for this run (no ROM preparation):
 
 ```powershell
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File ".\Start-DqixTextureViewer.ps1" -CheckpointPath ".\TEXTURE_LIBRARY_V2.work\obg-recovery-20261013\integration-v3\checkpoint\viewer-checkpoint.json" -SymbolPackageRelative "SYMBOL_LIBRARY_CANDIDATE_BANKS_20261016_J" -SymbolManifestSHA256 "66FB16A8C417E37A8F87673DB8F139B29906C7F4D10BC17D0DD26502F56AF96A"
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File ".\scripts\Start-DqixTextureViewer.ps1" -CheckpointPath ".\TEXTURE_LIBRARY_V2.work\obg-recovery-20261013\integration-v3\checkpoint\viewer-checkpoint.json" -SymbolPackageRelative "SYMBOL_LIBRARY_CANDIDATE_BANKS_20261016_J" -SymbolManifestSHA256 "66FB16A8C417E37A8F87673DB8F139B29906C7F4D10BC17D0DD26502F56AF96A"
 ```
 
 ## Theme (light/dark)

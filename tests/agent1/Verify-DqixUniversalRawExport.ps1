@@ -56,7 +56,7 @@ Add-Type -AssemblyName System.Web.Extensions
 if (-not ('Dqix.Working.AllFilesPage' -as [type])) {
     $DqixCompileExtras = @('src/DqixDesktop/Shell/DqixThemedSplit.cs', 'src/DqixDesktop/Shell/AllFilesPage.cs',
         'DqixCensusRules.cs', 'DqixUniversalInventory.cs', 'tests/agent1/DqixUniversalRawExportVerifier.cs')
-    . (Join-Path $repo 'CompileAll2.ps1')
+    . (Join-Path $repo 'scripts\CompileAll2.ps1')
 }
 if (-not ('Dqix.Working.DqixUniversalRawExportVerifier' -as [type])) {
     Add-Type -Path (Join-Path $repo 'tests/agent1/DqixUniversalRawExportVerifier.cs') -ReferencedAssemblies System.Drawing, System.Windows.Forms, System.Core, System.Web.Extensions

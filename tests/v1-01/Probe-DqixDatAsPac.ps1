@@ -8,7 +8,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = Join-Path $PSScriptRoot '..\..'
 Push-Location $repo
-try { . .\CompileAll2.ps1 | Out-Null } finally { Pop-Location }
+try { . .\scripts\CompileAll2.ps1 | Out-Null } finally { Pop-Location }
 
 foreach ($name in @('spell.dat', 'spell2.dat', 'battleaction.dat')) {
     $path = Join-Path $Root ('data\data\bin\' + $name)

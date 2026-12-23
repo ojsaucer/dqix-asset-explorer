@@ -28,7 +28,7 @@ Branch run (not repeated in this job):
 
 - Before head: `2e562b04a5c19eb2012b43912ffe6b450ad5932f`, tree `964a32eee7fcb9c8942676e69f34a2eae39b1e9b`, clean `git status` (0 tracked changes). Worktree: `C:\Users\johnn\Desktop\dqix-wt\master`.
 - The gate started only after Agent 3's timed preparation ended: `C:\Users\johnn\Desktop\v1-acceptance\agent3-real-rom-2026-12-21\logs\interrupt2-resume.exit` says `exit=0` (15:34 local). The preparation was not touched. The runner's CI `test:rom-free-gate` job on `40a480b` had already finished too.
-- Command: `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixPublicReadiness.ps1`.
+- Command: `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixPublicReadiness.ps1`.
 - Result: **PASS**, exit 0: `PASS: all 145 ROM-free readiness suites with 14 skip report(s). Local-ROM clean-room validation remains a separate mandatory binary release gate.`
   - Suites: **145 total: 136 ran, 9 skipped, 0 failed**. Gate total **483,416 ms** (wall 22:34:49Z to 22:42:52Z).
   - Registry suite: `PASS: 3175 test registry checks (278 scripts, 14 drivers, 145 gate suites, 5 unverified).`

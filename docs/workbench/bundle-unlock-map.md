@@ -181,7 +181,7 @@ synthetic stand-ins.
 The bundle steps are also available as one run, which is what to hand back:
 
 ```powershell
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixBundleReadiness.ps1 `
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixBundleReadiness.ps1 `
     -BundlePath <bundle> -ReceiptDirectory <new directory>
 ```
 

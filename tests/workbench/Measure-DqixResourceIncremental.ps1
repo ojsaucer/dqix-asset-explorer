@@ -10,7 +10,7 @@ $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (!('DqixStageResourceSession' -as [type])) {
     Add-Type -Path @((Join-Path $repo 'DqixPreparationCache.cs'), (Join-Path $repo 'src\DqixDesktop\Preparation\PreparationPaths.cs'), (Join-Path $repo 'src\DqixDesktop\Preparation\StageResources.cs')) -ReferencedAssemblies @('System.Core', 'System')
 }
-. (Join-Path $repo 'DqixPreparationCache.ps1')
+. (Join-Path $repo 'scripts\DqixPreparationCache.ps1')
 
 function HashText([string]$Text) {
     $sha = [Security.Cryptography.SHA256]::Create()

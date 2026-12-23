@@ -104,7 +104,7 @@ the catalog's "screen-layer" label does not name this family either; see
 ## 7. Reproduce
 
 ```powershell
-. .\CompileAll2.ps1
+. .\scripts\CompileAll2.ps1
 $t = [DqixGraphics]::ReadNcgr([IO.File]::ReadAllBytes('<ws>\...\ani\tmap_field_obj.NCGR'))
 $p = [DqixGraphics]::ReadNclr([IO.File]::ReadAllBytes('<ws>\...\ani\tmap_field_obj.NCLR'))
 $t.Count; $t.Bits; $p.Banks.Count

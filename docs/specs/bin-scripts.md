@@ -54,7 +54,7 @@ which is what a per-record table looks like.
 ## 4. Reproduce
 
 ```powershell
-. .\CompileAll2.ps1
+. .\scripts\CompileAll2.ps1
 ([DqixAreaScenes]::ReadScript([IO.File]::ReadAllBytes('<ws>\...\bin\charapreset.bin'))).Count
 ```
 

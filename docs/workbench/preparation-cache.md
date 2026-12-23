@@ -108,7 +108,7 @@ unchanged: a stage is never activated on stale or unverified bytes.
 ## Plan mode
 
 ```powershell
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Prepare-DqixWorkspace.ps1 `
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Prepare-DqixWorkspace.ps1 `
     -RomPath <rom> -Workspace <data-root> -Plan
 ```
 
