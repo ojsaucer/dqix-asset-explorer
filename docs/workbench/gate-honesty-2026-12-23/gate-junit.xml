@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+  <testsuite name="DQIX ROM-free readiness gate" tests="145" failures="0" errors="0" skipped="12" time="1337.743">
+    <properties>
+      <property name="suite_sum_ms" value="1337743" />
+      <property name="gate_wall_ms" value="374276" />
+    </properties>
+    <testcase classname="Test-DqixKeyboardEditing" name="Test-DqixKeyboardEditing.ps1" time="23.650" />
+    <testcase classname="Test-DqixResearchGuidance" name="Test-DqixResearchGuidance.ps1" time="7.846" />
+    <testcase classname="Test-DqixPreparationCleanup" name="Test-DqixPreparationCleanup.ps1" time="35.274" />
+    <testcase classname="Test-DqixRomCheckpoint" name="Test-DqixRomCheckpoint.ps1" time="42.185" />
+    <testcase classname="Test-DqixSymbols" name="Test-DqixSymbols.ps1" time="65.466" />
+    <testcase classname="Test-DqixExportThroughput" name="Test-DqixExportThroughput.ps1" time="32.775" />
+    <testcase classname="Test-DqixBundleReadiness" name="Test-DqixBundleReadiness.ps1" time="12.340" />
+    <testcase classname="Test-DqixViewerCheckpoint" name="Test-DqixViewerCheckpoint.ps1" time="37.929" />
+    <testcase classname="Test-DqixNavigationDpi" name="Test-DqixNavigationDpi.ps1" time="50.381" />
+    <testcase classname="Test-DqixAllFilesBrowser" name="Test-DqixAllFilesBrowser.ps1" time="24.214" />
+    <testcase classname="Test-DqixModelViewportResize" name="Test-DqixModelViewportResize.ps1" time="70.420" />
+    <testcase classname="Test-DqixMapAreaAutoSelect" name="Test-DqixMapAreaAutoSelect.ps1" time="27.278" />
+    <testcase classname="Test-DqixModelAutoLoad" name="Test-DqixModelAutoLoad.ps1" time="24.268" />
+    <testcase classname="Test-DqixReleaseSafety" name="Test-DqixReleaseSafety.ps1" time="14.346" />
+    <testcase classname="Test-DqixEndToEndWorkflow" name="Test-DqixEndToEndWorkflow.ps1" time="14.648" />
+    <testcase classname="Test-DqixModelThumbnails" name="Test-DqixModelThumbnails.ps1" time="13.859" />
+    <testcase classname="Test-DqixPreviewBackground" name="Test-DqixPreviewBackground.ps1" time="10.037">
+      <skipped message="SKIP Preview background font export: font mask bank in C:\Users\johnn\Desktop\dqix-wt\q3f-gate-honesty\scripts\UNPACKED\data\data\pack_lv5 is not in this checkout. The four font-mask export cases did not run." />
+    </testcase>
+    <testcase classname="Test-DqixViewerResearchSelection" name="Test-DqixViewerResearchSelection.ps1" time="17.373" />
+    <testcase classname="Test-DqixTextureLibrary" name="Test-DqixTextureLibrary.ps1" time="17.473" />
+    <testcase classname="Test-DqixPackagedStartup" name="Test-DqixPackagedStartup.ps1" time="8.908" />
+    <testcase classname="Test-DqixAllFilesPage" name="Test-DqixAllFilesPage.ps1" time="18.147" />
+    <testcase classname="Test-DqixDurableJson" name="Test-DqixDurableJson.ps1" time="13.058" />
+    <testcase classname="Test-DqixSecondPersonReviewPacket" name="Test-DqixSecondPersonReviewPacket.ps1" time="11.887" />
+    <testcase classname="Test-DqixResourceAccess" name="Test-DqixResourceAccess.ps1" time="10.123" />
+    <testcase classname="Test-DqixProjectReconnect" name="Test-DqixProjectReconnect.ps1" time="10.295" />
+    <testcase classname="Test-DqixFontMasks" name="Test-DqixFontMasks.ps1" time="11.333" />
+    <testcase classname="Test-DqixDarkMode" name="Test-DqixDarkMode.ps1" time="12.795" />
+    <testcase classname="Test-DqixRomSymbols" name="Test-DqixRomSymbols.ps1" time="12.055" />
+    <testcase classname="Test-DqixSchemaMigration" name="Test-DqixSchemaMigration.ps1" time="12.255" />
+    <testcase classname="Test-DqixSymbolNativeAudit" name="Test-DqixSymbolNativeAudit.ps1" time="12.593">
+      <skipped message="SKIP this machine has no ROM at C:\Users\johnn\Desktop\dqix-wt\q3f-gate-honesty\scripts\Dragon Quest IX - Sentinels of the Starry Skies (USA) (En,Fr,Es).nds. The native certificate cases mutate a copy of the real ROM, so the three tamper refusals did not run. The six synthetic branch, literal and refusal checks above did run, and no file was copied." />
+      <system-out>PASS: BL uses PC plus eight
+PASS: BL signed negative displacement
+PASS: Positive PC-relative literal offset
+PASS: Negative PC-relative literal offset
+PASS: Non-branch cannot establish a native call
+PASS: Non-load cannot establish a resource literal</system-out>
+    </testcase>
+    <testcase classname="Test-DqixExternalDriveSimulation" name="Test-DqixExternalDriveSimulation.ps1" time="9.662" />
+    <testcase classname="Test-DqixLockConcurrency" name="Test-DqixLockConcurrency.ps1" time="11.602" />
+    <testcase classname="Test-DqixExportDestination" name="Test-DqixExportDestination.ps1" time="2.283" />
+    <testcase classname="Test-DqixOptionalFonts" name="Test-DqixOptionalFonts.ps1" time="14.717">
+      <skipped message="21 optional-font assertions passed; 2 skipped because private FONT_MASK_LIBRARY is absent from this bundle: C:\Users\johnn\AppData\Local\Temp\opencode\fs-0e1d99" />
+    </testcase>
+    <testcase classname="Test-DqixSpriteIdentity" name="Test-DqixSpriteIdentity.ps1" time="2.688" />
+    <testcase classname="Test-DqixViewerShellBinding" name="Test-DqixViewerShellBinding.ps1" time="17.765" />
+    <testcase classname="Test-DqixModelValidation" name="Test-DqixModelValidation.ps1" time="6.820" />
+    <testcase classname="Test-DqixExternalPathBundle" name="Test-DqixExternalPathBundle.ps1" time="8.011" />
+    <testcase classname="Test-DqixTextureGapAnalysis" name="Test-DqixTextureGapAnalysis.ps1" time="6.645" />
+    <testcase classname="Test-DqixResearchReviewCorrections" name="Test-DqixResearchReviewCorrections.ps1" time="9.652" />
+    <testcase classname="Test-DqixHelperDrift" name="Test-DqixHelperDrift.ps1" time="8.446" />
+    <testcase classname="Test-DqixGameplayData" name="Test-DqixGameplayData.ps1" time="3.075" />
+    <testcase classname="Test-DqixFontSealedExport" name="Test-DqixFontSealedExport.ps1" time="1.726">
+      <skipped message="SKIP this checkout has no ROM-prepared font data (C:\Users\johnn\Desktop\dqix-wt\q3f-gate-honesty\scripts\FONT_MASK_LIBRARY; C:\Users\johnn\Desktop\dqix-wt\q3f-gate-honesty\scripts\UNPACKED\data\data\pack_lv5\fi_s7.bin). The package and the banks it reads are built from the ROM and are not committed, so the pin, the entry counts, the three-bank export and the wrong-pin refusal did not run." />
+    </testcase>
+    <testcase classname="Test-DqixSdatSampleDecode" name="Test-DqixSdatSampleDecode.ps1" time="2.121" />
+    <testcase classname="Test-DqixSseqRender" name="Test-DqixSseqRender.ps1" time="3.128" />
+    <testcase classname="Test-DqixMapGeometryContract" name="Test-DqixMapGeometryContract.ps1" time="1.932">
+      <skipped message="SKIP: map geometry export: a rom-free test has no prepared map assets; proved by -FamilyProbe map on 2026-12-10 (B01M05, B01M06, B01M07) | SKIP: map scene export: the glTF scene needs the converter and real map assets; proved by tests/v1-01/Test-DqixMapSceneExport.ps1" />
+      <system-out>PASS: 20 map geometry and map scene guard checks.</system-out>
+    </testcase>
+    <testcase classname="Test-DqixNsbcaClipExport" name="Test-DqixNsbcaClipExport.ps1" time="2.412" />
+    <testcase classname="Test-DqixPackageMemberExtract" name="Test-DqixPackageMemberExtract.ps1" time="2.168" />
+    <testcase classname="Test-DqixWorkers" name="Test-DqixWorkers.ps1" time="5.279" />
+    <testcase classname="Test-DqixGltfExternalTexture" name="Test-DqixGltfExternalTexture.ps1" time="6.009" />
+    <testcase classname="Test-DqixLzDecompressor" name="Test-DqixLzDecompressor.ps1" time="1.424" />
+    <testcase classname="Test-DqixManagedImport" name="Test-DqixManagedImport.ps1" time="4.030" />
+    <testcase classname="Test-DqixPreparationContracts" name="Test-DqixPreparationContracts.ps1" time="6.240" />
+    <testcase classname="Test-DqixReproducibility" name="Test-DqixReproducibility.ps1" time="3.333" />
+    <testcase classname="Test-DqixPreparationIncremental" name="Test-DqixPreparationIncremental.ps1" time="109.311" />
+    <testcase classname="Test-DqixResourceIncremental" name="Test-DqixResourceIncremental.ps1" time="10.244" />
+    <testcase classname="Test-DqixStageWiringLibrary" name="Test-DqixStageWiringLibrary.ps1" time="11.594" />
+    <testcase classname="Test-DqixStageWiringTextures" name="Test-DqixStageWiringTextures.ps1" time="11.583" />
+    <testcase classname="Test-DqixStageWiringTwoD" name="Test-DqixStageWiringTwoD.ps1" time="14.891" />
+    <testcase classname="Test-DqixStageWiringCandidates" name="Test-DqixStageWiringCandidates.ps1" time="15.502" />
+    <testcase classname="Test-DqixPreparationRecovery" name="Test-DqixPreparationRecovery.ps1" time="9.889" />
+    <testcase classname="Test-DqixGp2Extractor" name="Test-DqixGp2Extractor.ps1" time="3.571" />
+    <testcase classname="Test-DqixGpcVerifier" name="Test-DqixGpcVerifier.ps1" time="2.743">
+      <skipped message="SKIP GPC verifier real files: C:\Users\johnn\Desktop\dqix-wt\q3f-gate-honesty\scripts\UNPACKED\data\data\effect\ev99_liner.gp1 is not in this checkout. The packed GP1, real GPC2 and corruption cases did not run; the synthetic decoders did." />
+    </testcase>
+    <testcase classname="Test-DqixAudioBrowser" name="Test-DqixAudioBrowser.ps1" time="11.196" />
+    <testcase classname="Test-DqixAudioWavPlayback" name="Test-DqixAudioWavPlayback.ps1" time="5.595" />
+    <testcase classname="Test-DqixCoverageBaseline" name="Test-DqixCoverageBaseline.ps1" time="2.730" />
+    <testcase classname="Test-DqixAssetCoverageContracts" name="Test-DqixAssetCoverageContracts.ps1" time="5.184" />
+    <testcase classname="Test-DqixBrowserShellModel" name="Test-DqixBrowserShellModel.ps1" time="2.792" />
+    <testcase classname="Test-DqixPlayerAnimationSampler" name="Test-DqixPlayerAnimationSampler.ps1" time="1.954" />
+    <testcase classname="Test-DqixAssetCapabilityAdapter" name="Test-DqixAssetCapabilityAdapter.ps1" time="2.297" />
+    <testcase classname="Test-DqixAssetCapabilityShellBinding" name="Test-DqixAssetCapabilityShellBinding.ps1" time="2.394" />
+    <testcase classname="Test-DqixAssetCoverageMatrix" name="Test-DqixAssetCoverageMatrix.ps1" time="1.496" />
+    <testcase classname="Test-DqixGraphicsAdmission" name="Test-DqixGraphicsAdmission.ps1" time="3.377" />
+    <testcase classname="Test-DqixAssetCoverageSchemas" name="Test-DqixAssetCoverageSchemas.ps1" time="5.256" />
+    <testcase classname="Test-DqixCandidateContext" name="Test-DqixCandidateContext.ps1" time="1.479" />
+    <testcase classname="Test-DqixCandidatePerformanceContract" name="Test-DqixCandidatePerformanceContract.ps1" time="7.182" />
+    <testcase classname="Test-DqixDecompReference" name="Test-DqixDecompReference.ps1" time="5.604" />
+    <testcase classname="Test-DqixDecompUpstreamFormats" name="Test-DqixDecompUpstreamFormats.ps1" time="3.245" />
+    <testcase classname="Test-DqixDependenciesDefaults" name="Test-DqixDependenciesDefaults.ps1" time="12.075" />
+    <testcase classname="Test-DqixDiagnostics" name="Test-DqixDiagnostics.ps1" time="2.964" />
+    <testcase classname="Test-DqixEquipmentInventoryJson" name="Test-DqixEquipmentInventoryJson.ps1" time="1.828" />
+    <testcase classname="Test-DqixEquipmentInventoryModel" name="Test-DqixEquipmentInventoryModel.ps1" time="1.938" />
+    <testcase classname="Test-DqixExplicitMeshProvider" name="Test-DqixExplicitMeshProvider.ps1" time="5.131" />
+    <testcase classname="Test-DqixLanguageEvidence" name="Test-DqixLanguageEvidence.ps1" time="3.730" />
+    <testcase classname="Test-DqixLibraryPipeline" name="Test-DqixLibraryPipeline.ps1" time="2.602" />
+    <testcase classname="Test-DqixMonsterAnimationSweep" name="Test-DqixMonsterAnimationSweep.ps1" time="7.892" />
+    <testcase classname="Test-DqixMonsterNamingPilot" name="Test-DqixMonsterNamingPilot.ps1" time="7.578" />
+    <testcase classname="Test-DqixMonsterRelationshipProvider" name="Test-DqixMonsterRelationshipProvider.ps1" time="2.740" />
+    <testcase classname="Test-DqixObg" name="Test-DqixObg.ps1" time="4.716">
+      <skipped message="SKIP Obg research corpus validation: proof CSV is not accessible at C:\Users\johnn\Desktop\dqix-wt\q3f-gate-honesty\scripts\regional-map-evidence\obg-source-layout-proof.csv. The synthetic OBG checks did run." />
+      <system-out>Passed                 : True</system-out>
+    </testcase>
+    <testcase classname="Test-DqixOverlayEvidence" name="Test-DqixOverlayEvidence.ps1" time="1.063">
+      <skipped message="SKIP Overlay evidence: C:\Users\johnn\Desktop\dqix-wt\q3f-gate-honesty\scripts\UNPACKED\y9.bin is not in this checkout. The real overlay and runtime-evidence cases did not run." />
+    </testcase>
+    <testcase classname="Test-DqixPlayerAnimationCapture" name="Test-DqixPlayerAnimationCapture.ps1" time="1.998" />
+    <testcase classname="Test-DqixPlayerCompatibilityReport" name="Test-DqixPlayerCompatibilityReport.ps1" time="1.853" />
+    <testcase classname="Test-DqixPlayerModelContextResolver" name="Test-DqixPlayerModelContextResolver.ps1" time="1.617" />
+    <testcase classname="Test-DqixPlayerPreviewComposition" name="Test-DqixPlayerPreviewComposition.ps1" time="2.332" />
+    <testcase classname="Test-DqixPlayerPreviewIntegratedContract" name="Test-DqixPlayerPreviewIntegratedContract.ps1" time="6.860" />
+    <testcase classname="Test-DqixPlayerPreviewRealSample" name="Test-DqixPlayerPreviewRealSample.ps1" time="2.450">
+      <skipped message="SKIP the real player-model sample bundle is not in this checkout (C:\Users\johnn\Desktop\dqix-wt\q3f-gate-honesty\DQIX_DATA\evidence\player-model-samples-full-v2\manifest.json). It is built from the ROM and is not committed, so the real Rusty Sword render cases did not run." />
+    </testcase>
+    <testcase classname="Test-DqixPlayerPreviewRenderAdapter" name="Test-DqixPlayerPreviewRenderAdapter.ps1" time="5.881" />
+    <testcase classname="Test-DqixPlayerPreviewRenderService" name="Test-DqixPlayerPreviewRenderService.ps1" time="4.998" />
+    <testcase classname="Test-DqixPlayerPreviewSamplesWorkspace" name="Test-DqixPlayerPreviewSamplesWorkspace.ps1" time="2.407" />
+    <testcase classname="Test-DqixPlayerPreviewSession" name="Test-DqixPlayerPreviewSession.ps1" time="1.926" />
+    <testcase classname="Test-DqixPlayerPreviewUiContract" name="Test-DqixPlayerPreviewUiContract.ps1" time="3.677" />
+    <testcase classname="Test-DqixPlayerPreviewWorkspaceInventory" name="Test-DqixPlayerPreviewWorkspaceInventory.ps1" time="1.880">
+      <skipped message="SKIP the equipment inventory index is not in this checkout (C:\Users\johnn\Desktop\dqix-wt\q3f-gate-honesty\DQIX_DATA\evidence\index\equipment-inventory-index.json). It is built from the ROM and is not committed, so the inventory panel cases did not run." />
+    </testcase>
+    <testcase classname="Test-DqixPreparationCache" name="Test-DqixPreparationCache.ps1" time="3.751" />
+    <testcase classname="Test-DqixRelocationSimulation" name="Test-DqixRelocationSimulation.ps1" time="8.691" />
+    <testcase classname="Test-DqixRepairRestorePathLength" name="Test-DqixRepairRestorePathLength.ps1" time="2.539" />
+    <testcase classname="Test-DqixResearchStore" name="Test-DqixResearchStore.ps1" time="5.638" />
+    <testcase classname="Test-DqixResearchWindow" name="Test-DqixResearchWindow.ps1" time="8.001" />
+    <testcase classname="Test-DqixResearchWorkflow" name="Test-DqixResearchWorkflow.ps1" time="4.322" />
+    <testcase classname="Test-DqixSkeletonAttachmentPromotion" name="Test-DqixSkeletonAttachmentPromotion.ps1" time="1.040" />
+    <testcase classname="Test-DqixRawNitroNames" name="Test-DqixRawNitroNames.ps1" time="7.800" />
+    <testcase classname="Test-DqixTextureCoverage" name="Test-DqixTextureCoverage.ps1" time="3.098">
+      <skipped message="SKIP Texture coverage: fixture missing: C:\Users\johnn\Desktop\dqix-wt\q3f-gate-honesty\scripts\TEXTURE_EFFECTS\assets\a000005\files\ev999993200.nsbmd. Prepared build(s) present: . That model is absent from every local build, so this suite cannot run until the fixture is obtained. Rebuild TEXTURE_EFFECTS from another build with Export-DqixTextures.ps1 -InputPath &lt;build&gt;\UNPACKED\data\data\effect -FileFilter 'ev99*' -SkipConversions. | SKIPPED: Test-DqixTextureCoverage.ps1 (missing ev999993200.nsbmd in TEXTURE_EFFECTS)." />
+    </testcase>
+    <testcase classname="Test-DqixTextureEvidence" name="Test-DqixTextureEvidence.ps1" time="1.084">
+      <skipped message="SKIP Texture evidence: C:\Users\johnn\Desktop\dqix-wt\q3f-gate-honesty\scripts\UNPACKED\data\data\ani\arrow0.spr is not in this checkout. The native SPR and wide-SPR cases did not run." />
+    </testcase>
+    <testcase classname="Test-DqixTransactionPathBudget" name="Test-DqixTransactionPathBudget.ps1" time="6.694" />
+    <testcase classname="Test-DqixVerifiedLeaf" name="Test-DqixVerifiedLeaf.ps1" time="7.469" />
+    <testcase classname="Test-DqixWorkbenchIntegration" name="Test-DqixWorkbenchIntegration.ps1" time="10.135" />
+    <testcase classname="Test-DqixNarc" name="Test-DqixNarc.ps1" time="1.948" />
+    <testcase classname="Test-DqixTextureExportIdentity" name="Test-DqixTextureExportIdentity.ps1" time="5.842" />
+    <testcase classname="Test-DqixOwnerBundle" name="Test-DqixOwnerBundle.ps1" time="6.119" />
+    <testcase classname="Test-DqixOwnerBundleCollection" name="Test-DqixOwnerBundleCollection.ps1" time="6.743" />
+    <testcase classname="Test-DqixRomInventoryReconciliation" name="Test-DqixRomInventoryReconciliation.ps1" time="2.789" />
+    <testcase classname="Test-DqixArchiveMemberReconciliation" name="Test-DqixArchiveMemberReconciliation.ps1" time="2.117" />
+    <testcase classname="Test-DqixSoundInventoryEvidence" name="Test-DqixSoundInventoryEvidence.ps1" time="4.461" />
+    <testcase classname="Test-DqixModelInventoryEvidence" name="Test-DqixModelInventoryEvidence.ps1" time="2.701" />
+    <testcase classname="Test-DqixAreaResourceInventory" name="Test-DqixAreaResourceInventory.ps1" time="2.644" />
+    <testcase classname="Test-DqixGraphicsFidelityInventory" name="Test-DqixGraphicsFidelityInventory.ps1" time="2.643" />
+    <testcase classname="Test-DqixExtensionBreakdown" name="Test-DqixExtensionBreakdown.ps1" time="2.070" />
+    <testcase classname="Test-DqixUnknownQueue" name="Test-DqixUnknownQueue.ps1" time="2.000" />
+    <testcase classname="Test-DqixValidationProcess" name="Test-DqixValidationProcess.ps1" time="6.142" />
+    <testcase classname="Test-DqixFileOwnership" name="Test-DqixFileOwnership.ps1" time="2.367" />
+    <testcase classname="Test-DqixBuildIdentity" name="Test-DqixBuildIdentity.ps1" time="2.431" />
+    <testcase classname="Test-DqixRowOwnership" name="Test-DqixRowOwnership.ps1" time="1.677" />
+    <testcase classname="Test-DqixPreviewExportGuards" name="Test-DqixPreviewExportGuards.ps1" time="2.041" />
+    <testcase classname="Test-DqixPreviewExport" name="Test-DqixPreviewExport.ps1" time="2.078" />
+    <testcase classname="Test-DqixAnimatedExport" name="Test-DqixAnimatedExport.ps1" time="2.094" />
+    <testcase classname="Test-DqixViewerStartup" name="Test-DqixViewerStartup.ps1" time="4.799" />
+    <testcase classname="Test-DqixProtectedInputs" name="Test-DqixProtectedInputs.ps1" time="1.751" />
+    <testcase classname="Test-DqixPreviewTiming" name="Test-DqixPreviewTiming.ps1" time="1.846" />
+    <testcase classname="Test-DqixModelGeometryPreview" name="Test-DqixModelGeometryPreview.ps1" time="3.963" />
+    <testcase classname="Test-DqixValidationSnapshot" name="Test-DqixValidationSnapshot.ps1" time="3.291" />
+    <testcase classname="Test-DqixTextureRoundTrip" name="Test-DqixTextureRoundTrip.ps1" time="6.370" />
+    <testcase classname="Test-DqixAreaScenes" name="Test-DqixAreaScenes.ps1" time="3.149" />
+    <testcase classname="Test-DqixResourcePackages" name="Test-DqixResourcePackages.ps1" time="7.149" />
+    <testcase classname="Test-DqixUniversalInventory" name="Test-DqixUniversalInventory.ps1" time="7.119" />
+    <testcase classname="Test-DqixSoundEffectAudit" name="tests/audio/Test-DqixSoundEffectAudit.ps1" time="3.917" />
+    <testcase classname="Test-DqixTestRegistry" name="Test-DqixTestRegistry.ps1" time="3.596" />
+  </testsuite>
+</testsuites>

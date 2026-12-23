@@ -5,10 +5,12 @@ each suite's real process exit code. Each child shares this console (-NoNewWindo
 console window takes the activation that the focus tests need, and reads an empty standard input.
 
 .DESCRIPTION
-The exit code is read as a number from the child process object. A code of 0 is a pass; any
-other number is a failure. A suite that returns no numeric code at all is logged as
+The desktop app is rebuilt before any suite runs, so a stale build can never decide a gate
+result. The exit code is read as a number from the child process object. A code of 0 is a pass;
+any other number is a failure. A suite that returns no numeric code at all is logged as
 "no-code" and counted as a failure, so the summary cannot look clean when a suite did not
-report. A suite whose first output line starts with SKIP is counted as a skip.
+report. A suite whose output has any SKIP line is logged as a skip, even when other checks in
+it passed; the PASS lines it did print stay in the log so the partial coverage is visible.
 
 The last line of the log is:
   SLICE SUMMARY suites=<n> pass=<n> fail=<n> skip=<n> no-code=<n>
@@ -19,12 +21,14 @@ The last line of the log is:
 param(
     [string]$Log = (Join-Path $env:TEMP 'gate-full.log'),
     [string]$Root = '',
+    [string]$OutputDir = '',
     [string[]]$Only = @(),
     [string[]]$Extra = @()
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
+if (-not $OutputDir) { $OutputDir = Join-Path $env:TEMP 'dqix-gate-output' }
 $Only = @($Only -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $Extra = @($Extra -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 
@@ -32,6 +36,7 @@ $gate = Join-Path $Root 'scripts\Test-DqixPublicReadiness.ps1'
 if (-not (Test-Path -LiteralPath $gate -PathType Leaf)) { throw "Gate script not found: $gate" }
 $text = Get-Content -LiteralPath $gate -Raw
 $found = [regex]::Matches($text, "@\{File='([^']+)';Args=@\(([^)]*)\)\}")
+if ($found.Count -eq 0 -and $Only.Count -eq 0 -and $Extra.Count -eq 0) { throw 'No suites found in the gate list.' }
 
 $suites = New-Object System.Collections.ArrayList
 foreach ($m in $found) {
@@ -69,7 +74,7 @@ foreach ($extraPath in $Extra) {
 }
 if ($suites.Count -eq 0) { throw 'No suites to run.' }
 
-$outDir = Join-Path $env:TEMP 'dqix-gate-output'
+$outDir = $OutputDir
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 # Every suite gets an empty, valid standard input. A closed or hidden console made some suites
 # read an invalid handle ("The handle is invalid."); an empty file ends such a read at once.
@@ -77,6 +82,46 @@ $stdin = Join-Path $outDir 'gate-stdin.txt'
 Set-Content -LiteralPath $stdin -Value '' -NoNewline
 "FULL GATE start of $($suites.Count) suites at $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')" |
     Out-File -LiteralPath $Log -Encoding utf8
+
+function Test-DqixSkipLine([string]$line) {
+    if ($line -match '^\s*(SKIPPED:|SKIP:|SKIP\b)') { return $true }
+    if ($line -match '^\s*WARNING:.*\bskip') { return $true }
+    if ($line -match '(\d+) skipped' -and [int]$Matches[1] -gt 0) { return $true }
+    return $false
+}
+
+# Build the desktop app before the suites, for both Release output folders the suites read.
+$project = Join-Path $Root 'src\DqixDesktop\DqixDesktop.csproj'
+if (Test-Path -LiteralPath $project -PathType Leaf) {
+    $dotnet = if ($env:DQIX_DOTNET) { $env:DQIX_DOTNET }
+        elseif (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'dotnet10\dotnet.exe')) { Join-Path $env:LOCALAPPDATA 'dotnet10\dotnet.exe' }
+        else { $command = Get-Command 'dotnet' -ErrorAction SilentlyContinue; if ($command) { $command.Source } else { $null } }
+    if (!$dotnet) { throw 'gate build: no dotnet SDK found. Install .NET SDK 10.0.405 or set DQIX_DOTNET.' }
+    $sdk = (& $dotnet --version 2>&1) -join ' '
+    if ($LASTEXITCODE -ne 0) { throw ('gate build: dotnet --version failed: ' + $sdk) }
+    "GATE-BUILD start sdk=$($sdk.Trim()) dotnet=$dotnet" | Out-File -LiteralPath $Log -Append -Encoding utf8
+    foreach ($rid in @('', 'win-x64')) {
+        $buildArgs = @('build', $project, '-c', 'Release', '--nologo', '-v', 'minimal')
+        if ($rid) { $buildArgs += @('-r', $rid) }
+        $buildClock = [Diagnostics.Stopwatch]::StartNew()
+        $buildText = @(& $dotnet @buildArgs 2>&1 | ForEach-Object { [string]$_ })
+        $buildCode = $LASTEXITCODE
+        $label = if ($rid) { $rid } else { 'net10.0-windows' }
+        foreach ($line in $buildText) { "  build $line" | Out-File -LiteralPath $Log -Append -Encoding utf8 }
+        if ($buildCode -ne 0) { throw ("gate build failed for $label (exit $buildCode).") }
+        "GATE-BUILD done $label ms=$([int][Math]::Round($buildClock.Elapsed.TotalMilliseconds))" |
+            Out-File -LiteralPath $Log -Append -Encoding utf8
+    }
+    foreach ($relative in @('src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.dll', 'src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.exe', 'src\DqixDesktop\bin\Release\net10.0-windows\win-x64\DQIXAssetExplorer.dll', 'src\DqixDesktop\bin\Release\net10.0-windows\win-x64\DQIXAssetExplorer.exe')) {
+        $built = Join-Path $Root $relative
+        if (!(Test-Path -LiteralPath $built -PathType Leaf)) { throw ("gate build did not produce " + $relative) }
+        $hash = (Get-FileHash -LiteralPath $built -Algorithm SHA256).Hash.ToLowerInvariant()
+        "GATE-BUILD file $relative sha256=$($hash.Substring(0, 12)) bytes=$((Get-Item -LiteralPath $built).Length)" |
+            Out-File -LiteralPath $Log -Append -Encoding utf8
+    }
+} else {
+    "GATE-BUILD skipped no desktop project under $Root" | Out-File -LiteralPath $Log -Append -Encoding utf8
+}
 
 $pass = 0
 $fail = 0
@@ -110,8 +155,17 @@ foreach ($suite in $suites) {
         }
     }
 
-    $first = ''
-    if (Test-Path -LiteralPath $out) { $first = [string](Get-Content -LiteralPath $out -TotalCount 1) }
+    $passLines = New-Object System.Collections.ArrayList
+    $skipLines = New-Object System.Collections.ArrayList
+    foreach ($file in @($out, $err)) {
+        if (Test-Path -LiteralPath $file) {
+            foreach ($line in [string[]](Get-Content -LiteralPath $file)) {
+                $trimmed = $line.Trim()
+                if ($trimmed -match '^PASS') { [void]$passLines.Add($trimmed) }
+                if (Test-DqixSkipLine $line) { [void]$skipLines.Add($trimmed) }
+            }
+        }
+    }
 
     if ($null -eq $code) {
         $noCode++
@@ -121,7 +175,7 @@ foreach ($suite in $suites) {
         continue
     }
     if ($code -eq 0) {
-        if ($first -match '^\s*SKIP') {
+        if ($skipLines.Count -gt 0) {
             $skip++
             $label = 'skip'
         } else {
@@ -134,6 +188,10 @@ foreach ($suite in $suites) {
     }
     "END $($suite.File) exit $code $label $(Get-Date -Format 'HH:mm:ss')" |
         Out-File -LiteralPath $Log -Append -Encoding utf8
+    if ($label -eq 'skip') {
+        foreach ($line in $passLines) { "  PARTIAL PASS $line" | Out-File -LiteralPath $Log -Append -Encoding utf8 }
+        foreach ($line in $skipLines) { "  SKIP $line" | Out-File -LiteralPath $Log -Append -Encoding utf8 }
+    }
 }
 
 "SLICE SUMMARY suites=$($suites.Count) pass=$pass fail=$fail skip=$skip no-code=$noCode" |
