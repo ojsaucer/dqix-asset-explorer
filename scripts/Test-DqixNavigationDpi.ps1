@@ -121,9 +121,11 @@ try{
     Assert 'Section navigation still switches and restores layout after font growth' ($viewer.ActiveSection -eq 'Textures')
     Assert-MenuShell 'Section switch after font growth' $viewer
 
-    $dark=Control 'DarkMode';$wasDark=$dark.Checked;$dark.Checked=!$wasDark;[Windows.Forms.Application]::DoEvents()
+    $dark=$menu.Items['ViewMenu'].DropDownItems['ViewDarkTheme'];$dark.PerformClick();[Windows.Forms.Application]::DoEvents()
+    Assert 'The View menu marks Dark theme on after the click' ($dark.Checked -and $viewer.BackColor -eq [Drawing.Color]::FromArgb(32,34,40))
     Assert-MenuShell 'Dark theme at the changed font' $viewer
-    $dark.Checked=$wasDark;[Windows.Forms.Application]::DoEvents()
+    $dark.PerformClick();[Windows.Forms.Application]::DoEvents()
+    Assert 'The View menu Dark theme mark clears when the light theme is restored' (!$dark.Checked -and $viewer.BackColor -eq [Drawing.SystemColors]::Control)
     Assert-MenuShell 'Light theme restored at the changed font' $viewer
 
     $viewer.Scale([Drawing.SizeF]::new(1.25,1.25));[Windows.Forms.Application]::DoEvents()

@@ -1,0 +1,27 @@
+PASS  Toolbar is one wrapping flow row named MainToolbar
+PASS  Inspector, Focus preview, Export, Refresh, Search, Mode and Details share the toolbar row in that order
+PASS  The Details button left the inspector heading for the toolbar row
+PASS  The Mode button reads Mode: Explore and the Details button reads Details
+PASS  At the default 1350x850 window the toolbar row is one line with no overlap or cutoff
+PASS  Search, Mode and Details work from the toolbar row
+PASS  Grid layout and Dark mode have no control on the page or on the toolbar
+PASS  Grid layout and Dark theme are check items in the View menu, unchecked to start
+PASS  No other top menu carries a Grid layout or Dark theme item
+PASS  View menu Grid layout toggles the tile grid and its check mark follows
+PASS  View menu Dark theme toggles the dark display and its check mark follows
+PASS  View menu check marks follow Grid layout and Dark theme set outside the menu
+PASS  All six toolbar buttons use the painted model-viewer button style
+PASS  Buttons share one height, one width per group and fit their text
+PASS  Only the active states are filled: Inspector on, Focus preview, Mode, Details, Export and Refresh off
+PASS  Inspector and Focus preview buttons fill while their state is on and the View menu marks agree
+PASS  Opening and closing Details fills its button and updates its View menu check mark
+PASS  Switching Mode keeps the Mode and Details buttons one size and fitting their text
+PASS  At 100% wide (1500x900) the toolbar is one line with no overlap or cutoff
+PASS  At 100% narrow (980x650) the toolbar stays whole and unclipped
+PASS  When the window is narrower than the row content the toolbar wraps to a second line without overlap, cutoff or clipped text
+PASS  No dead band between the toolbar row, the filter row and the thumbnail grid at 100%, wide and narrow
+PASS  Font scaling to 125% and 150% keeps the toolbar whole, unclipped and inside the window, wide and narrow
+PASS  Form.Scale 125% and 150% keep the toolbar whole, unclipped and inside the window, wide and narrow
+PASS  The search field, Mode and Details stay on the toolbar row across image sections
+25 passed, 0 failed: C:\Users\johnn\AppData\Local\Temp\dqix-library-toolbar-94de6a09
+EXIT 0

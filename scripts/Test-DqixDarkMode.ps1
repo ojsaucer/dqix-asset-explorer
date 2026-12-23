@@ -57,9 +57,11 @@ try{
 
     $viewer=[DqixTextureViewer]::new($library,"$run\selections")
     $viewer.SuppressErrorDialogs=$true
-    $toggle=$viewer.Controls.Find('DarkMode',$true)[0]
-    Assert 'The viewer exposes the Dark mode toggle' ($null -ne $toggle -and $toggle -is [Windows.Forms.CheckBox])
-    Assert 'The remembered choice is applied when the viewer opens' ($toggle.Checked -and $viewer.BackColor -eq [Drawing.Color]::FromArgb(32,34,40))
+    $viewMenu=$viewer.GetType().GetField('mainMenu',[Reflection.BindingFlags]'Instance,NonPublic').GetValue($viewer).Items['ViewMenu']
+    $toggle=$viewMenu.DropDownItems['ViewDarkTheme']
+    $gridItem=$viewMenu.DropDownItems['ViewGridLayout']
+    Assert 'The viewer moves Dark mode and Grid layout into the View menu and leaves no toggle on the page' ($null -ne $toggle -and $toggle -is [Windows.Forms.ToolStripMenuItem] -and $null -ne $gridItem -and $gridItem -is [Windows.Forms.ToolStripMenuItem] -and $viewer.Controls.Find('DarkMode',$true).Length -eq 0 -and $viewer.Controls.Find('GridLayout',$true).Length -eq 0)
+    Assert 'The remembered choice is applied when the viewer opens and the View menu item shows its check mark' ($toggle.Checked -and $viewer.BackColor -eq [Drawing.Color]::FromArgb(32,34,40))
     $search=$viewer.Controls.Find('Search',$true)[0]
     Assert 'Dark mode recolors the shared chrome' ($search.BackColor -eq [Drawing.Color]::FromArgb(38,41,47))
     $exportButtons=@('ExportGltf','ExportObj','ExportGlb') | ForEach-Object { $viewer.Controls.Find($_,$true)[0] }
@@ -74,13 +76,13 @@ try{
     $nativeField=$viewer.GetType().GetField('nativeCanvas',[Reflection.BindingFlags]'Instance,NonPublic').GetValue($viewer)
     Assert 'The 2D preview canvas keeps its own inspection background in dark mode' ($nativeField.BackColor -eq [Drawing.Color]::FromArgb(45,48,54))
 
-    $toggle.Checked=$false
+    $toggle.PerformClick()
     [Windows.Forms.Application]::DoEvents()
-    Assert 'Clearing the toggle restores the default light chrome' ($viewer.BackColor -eq [System.Drawing.SystemColors]::Control -and $search.BackColor -eq [System.Drawing.SystemColors]::Window)
+    Assert 'Clearing the View menu Dark theme item restores the default light chrome and its check mark' ($viewer.BackColor -eq [System.Drawing.SystemColors]::Control -and $search.BackColor -eq [System.Drawing.SystemColors]::Window -and !$toggle.Checked)
     Assert 'The light choice is remembered for the next launch' (!(([DqixViewerPreferences]::new("$run\preferences")).Dark))
-    $toggle.Checked=$true
+    $toggle.PerformClick()
     [Windows.Forms.Application]::DoEvents()
-    Assert 'Re-enabling dark mode is remembered again' (([DqixViewerPreferences]::new("$run\preferences")).Dark)
+    Assert 'Re-enabling dark mode is remembered again and the check mark follows' ((([DqixViewerPreferences]::new("$run\preferences")).Dark) -and $toggle.Checked)
     $viewer.NavigateTo('Maps')
     $viewer.NavigateTo('Textures')
     Assert 'The theme survives section switches' ($viewer.BackColor -eq [Drawing.Color]::FromArgb(32,34,40) -and $toggle.Checked)

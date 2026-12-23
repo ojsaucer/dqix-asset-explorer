@@ -158,11 +158,12 @@ try{
     Check ($shell.Filter -eq 'Category=Test') 'the shared Filter tracks the active category filter'
     $category.SelectedIndex=0;[Windows.Forms.Application]::DoEvents()
     Check ($shell.Filter -eq '') 'clearing every filter empties the shared Filter'
-    $gridToggle=Control 'GridLayout' $viewer
-    $gridToggle.Checked=$true;[Windows.Forms.Application]::DoEvents()
-    Check ($shell.GridLayout -and (Control 'ResultTiles' $viewer).Visible) 'the shared GridLayout tracks the active tile-gallery layout'
-    $gridToggle.Checked=$false;[Windows.Forms.Application]::DoEvents()
-    Check (!$shell.GridLayout -and !(Control 'ResultTiles' $viewer).Visible) 'leaving the tile gallery clears the shared GridLayout'
+    $viewMenu=(PrivateField $viewer 'mainMenu').Items['ViewMenu']
+    $gridItem=$viewMenu.DropDownItems['ViewGridLayout']
+    $gridItem.PerformClick();[Windows.Forms.Application]::DoEvents()
+    Check ($shell.GridLayout -and (Control 'ResultTiles' $viewer).Visible -and $gridItem.Checked -and $viewer.Controls.Find('GridLayout',$true).Length -eq 0) 'the View menu Grid layout item drives the tile gallery and carries the check mark; no page toggle remains'
+    $gridItem.PerformClick();[Windows.Forms.Application]::DoEvents()
+    Check (!$shell.GridLayout -and !(Control 'ResultTiles' $viewer).Visible -and !$gridItem.Checked) 'leaving the tile gallery clears the shared GridLayout and its check mark'
     Check ($null -eq $shell.Sort) 'no sort surface exists, so the shared Sort stays null'
     Check ([Object]::ReferenceEquals((PrivateField $viewer 'library'),$library) -and $library.Items.Count -eq 3 -and $library.ById.Count -eq 3) 'mode switching never reloads or replaces the attached library'
     Pump { $viewer.PageReady } 'page settled before the final draft check'

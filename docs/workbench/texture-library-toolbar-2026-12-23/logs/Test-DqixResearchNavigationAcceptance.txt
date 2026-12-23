@@ -1,0 +1,72 @@
+compile ok
+PASS: actual mode control is visible, enabled and named
+PASS: Explore hides shared technical fields by default
+PASS: actual mode control opens the Research inspector tab
+PASS: research panel is visible and shares the shell model
+PASS: three research sub-tabs expose proposals, exchange and source investigation
+PASS: proposal page exposes a named Source investigation bridge
+PASS: Source investigation bridge opens the investigation tab without running it
+PASS: disposable research project opens: Project opened under exclusive lease.
+PASS: investigation action is reachable and named on the source-investigation tab
+PASS: cancel and citation actions start disabled until an investigation/citation exists
+PASS: investigation action discloses the bounded record 2 scope
+PASS: investigation status states the bounded numeric pilot before any action
+PASS: investigation status explains the read-only boundary before any action
+PASS: observed evidence and preview expose accessible names
+PASS: observed textures and source citations are separate named choice surfaces
+PASS: selected asset identity is visibly written with label and id
+PASS: selected asset identity has a stable control name and accessible name
+PASS: selected asset identity is retained by the research session
+PASS: observed investigation evidence is visually separate from the proposal form
+PASS: proposal form does not share the investigation evidence page
+PASS: observed evidence never silently approves a semantic proposal
+PASS: proposal filter updates the shared query without overwriting the main browse search
+PASS: clearing the proposal filter leaves the main search untouched
+PASS: search input does not advance the completed generation before debounce
+PASS: equal stale result count exists but cannot satisfy a newer generation
+PASS: equal-count query completes with a strictly newer search generation
+PASS: switching research sub-tabs retains the draft and selected asset
+PASS: tab and asset navigation does not create or mutate a proposal
+PASS: missing reviewed citation index produces an explicit unavailable state
+PASS: unavailable citation check does not mutate the research store
+PASS: proposal page exposes a named citation-check jump control
+PASS: citation-check jump focuses the citation action
+PASS: citation-check jump makes the entire action visible, not only focused
+PASS: investigation without prepared data reports an explicit unavailable reason
+PASS: investigation action itself shows the unavailable reason
+PASS: failed investigation stays idle and does not mutate research
+PASS: worker failure replaces the stale viewer error and reports failure at the action
+PASS: successful result publication clears stale viewer and shell errors (synthetic presentation path only)
+PASS: investigation recovery restores prior non-texture shell state without inferring texture readiness
+PASS: successful investigation never clears an unrelated preexisting viewer/shell error
+PASS: owned investigation error recovery preserves the earlier unrelated error
+PASS: an unrelated error arriving after investigation error ownership is not cleared by completion
+PASS: error revisions prevent clearing an unrelated error even when its text matches an owned error
+PASS: prior synthetic preview exists before replacing investigation results
+PASS: new investigation never implicitly selects an asset, source function or preview
+PASS: explicit citation choice copies immutable identity and fingerprint without approving a hypothesis
+PASS: copied citation retains its structured pending identity
+PASS: new investigation invalidates the prior pending citation and preview
+PASS: failure cannot reuse a prior citation
+PASS: recovery requires fresh explicit choices
+PASS: 24 rapid research-tab changes leave a valid tab and intact controls
+PASS: normal size evidence/preview usable clipped viewport: 998x149, 218x168
+PASS: normal size citation jump reveals the entire citation action through all ancestor viewports
+PASS: minimum supported window remains open and responsive
+PASS: 980x650 minimum evidence/preview usable clipped viewport: 678x149, 218x168
+PASS: 980x650 minimum citation jump reveals the entire citation action through all ancestor viewports
+PASS: dark theme recolors the research panel, fields and evidence surface
+PASS: light theme restores the research controls
+PASS: simulated 1.25x scale evidence/preview usable clipped viewport: 994x191, 218x210
+PASS: simulated 1.25x scale citation jump reveals the entire citation action through all ancestor viewports
+PASS: simulated cumulative 1.5x scale evidence/preview usable clipped viewport: 990x233, 218x252
+PASS: simulated cumulative 1.5x scale citation jump reveals the entire citation action through all ancestor viewports
+PASS: simulated cumulative 1.5x font scaling completes without an exception or detached panel
+PASS: research controls contain no duplicate mnemonics: 1 mnemonic(s)
+PASS: every research input/action exposes an accessible name; enumerated=56; unnamed=
+PASS: accessibility walker includes an intentionally unnamed actionable control
+PASS: all 10 recorded UI artifacts are readable images
+PASS: all UI actions leave the synthetic source PNG byte-unchanged
+PASS: no residual automated UX findings; not human acceptance: 0
+PASS: 69 U1 research navigation checks; findings=0. Evidence: C:\Users\johnn\AppData\Local\Temp\opencode\researchnav-691509bb50a0
+EXIT 0

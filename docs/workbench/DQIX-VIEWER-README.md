@@ -586,7 +586,8 @@ are not changed or regenerated.
 
 ## Dark mode
 
-Tick **Dark mode** beside the 2D background selector to recolor the whole viewer
+Tick **Dark theme** in the **View** menu (the check mark shows the current state;
+there is no toggle on the page) to recolor the whole viewer
 window for easier viewing: the form, section navigation, filter and action bars,
 buttons, search and details fields, drop-downs, result lists/grids, and the Maps,
 Models, Fonts and Symbols section controls. It is a **display-only** look plus a
@@ -663,7 +664,8 @@ use owner-drawn rows with a 44×44 preview, the entry label and a secondary
 geometry/context line. These preview surfaces follow the same **2D background**
 display preference described above.
 
-**Grid layout** (the check box beside the 2D background selector) applies to every
+**Grid layout** (the **View** menu item; its check mark shows the current state and
+there is no toggle on the page) applies to every
 thumbnail section except Models. Textures and Sprites keep their 100-item paging and
 show the same page as thumbnail tiles with the same export pick boxes as the list.
 Maps, Fonts and Symbols switch their entire filtered entry list to an unpaged tile
@@ -671,8 +673,8 @@ gallery that reuses the same picks and search; Fonts and Symbols reuse their row
 thumbnails, while Maps tiles are rendered from the native map at the tile's own size,
 so a map that already fits its tile is shown 1:1 instead of stretching the 44×44 row
 thumbnail. The choice is one **in-session** display preference (not saved for the
-next launch) shared across those sections; it is hidden on Models, which keeps its
-own model preview.
+next launch) shared across those sections; it has no effect on Models, which keeps
+its own model preview.
 
 While the active results list or grid has focus, **Left** and **Right** page the
 Textures/Sprites results, exactly like the Previous/Next buttons. They do nothing
