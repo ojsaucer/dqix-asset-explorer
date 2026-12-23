@@ -7,14 +7,14 @@
                    "SchemaVersion":  2,
                    "RowCount":  104031,
                    "NonGapRowCount":  96568,
-                   "Bytes":  43234616,
-                   "SHA256":  "e615fa022f70584f75d62eb200a902d2b8f6ebeeac82624829501eb460be0479",
+                   "Bytes":  43714989,
+                   "SHA256":  "c63deaaeb0e9e7cf2a21fac61a6020afd3f083de538224dc31fd6b0abee952c6",
                    "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                },
     "SummaryMarkdown":  {
                             "Path":  "docs/workbench/coverage-ledger-summary.md",
-                            "Bytes":  44398,
-                            "SHA256":  "8c740f37a1bed5343bf8ba708da89b91236bcbc815a3806d352dbb6acec33c11",
+                            "Bytes":  47769,
+                            "SHA256":  "77501301ae7f73ebd3446f5e3f7e4775219527a9195947ee4c0295442f526a96",
                             "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                         },
     "Inventory":  {
@@ -570,7 +570,7 @@
                          {
                              "Name":  "converted_export",
                              "Column":  "converted_export",
-                             "Definition":  "A recorded per-row converted export manifest wrote a verified output for the row.",
+                             "Definition":  "A recorded per-row converted export manifest wrote a verified output for the row. This column is manifest evidence only; it is not the common-format definition. A row counts as converted-export capable only when the app writes a file a common third-party tool can open (images to PNG, models to glTF/GLB/OBJ, audio to WAV/MIDI, movies to MP4, tables and text to CSV/JSON/TXT); see converted_export_common_format. Raw-copy export of the stored bytes never counts.",
                              "MeasuredRule":  "yes when a per-row export manifest records PASS and any supplied output hash/bytes are valid, including the Agent 2 per-row converted-export manifest at docs/workbench/manifests/agent2-converted-export-manifest.csv (104,031 rows: 83,579 pass, 20,452 refused); an Agent 2 pass is accepted only when status is PASS, source_sha256 equals the canonical inventory SHA-256, inventory_sha256 equals the pin, output_sha256 is a 64-hex SHA-256 and output_bytes is a non-negative integer; no when a manifest records refused/fail or a pass is rejected; not_measured when no per-row manifest exists. Family-level aggregate evidence and glyph-level font manifest rows are not applied to individual rows without a ResourceId join. Agent 2 partial outputs (BCFG clip lists, one audio sequence per archive, first sequence only) count only as recorded by its manifest; package, font, map and model-preview refusals stay named refusals.",
                              "CountsAllRows":  {
                                                    "yes":  83579,
@@ -700,7 +700,46 @@
                                               }
                          }
                      ],
-    "FamilySummary":  [
+    "ConvertedExportCommonFormat":  {
+        "Column":  "converted_export_common_format",
+        "SettledDate":  "2026-12-23T04:50:00",
+        "Definition":  "The converted export expectation is that the file type is exported instantly to a popular file format. For example, any MIDI sequence must export directly to a format that a separate, unrelated third-party MIDI editor can open. This concept applies to all filetypes. A row counts as converted-export capable only when the app writes a file a common third-party tool can open: images to PNG, models to glTF/GLB/OBJ, audio to WAV/MIDI, movies to MP4, tables and text to CSV/JSON/TXT. Raw-copy export of the stored bytes never counts. A rendered PNG of a table or a preview screenshot is not a converted export for a table or model row.",
+        "MeasuredRule":  "yes when the app writes a common-format file (images PNG; models glTF/GLB/OBJ; audio WAV/MIDI; movies MP4; tables and text CSV/JSON/TXT) and a per-row proof or app export path supports it; no when no qualifying exporter exists or the recorded export refuses; not_run when the app has an exporter in code but no per-row full run exists; not_applicable for gap rows with no source file. The converted_export column stays as recorded manifest evidence and is not this definition.",
+        "Values":  ["yes", "no", "not_run", "not_applicable"],
+        "CountsAllRows":  {"yes":  75233, "no":  20643, "not_run":  692, "not_applicable":  7463, "sum":  104031},
+        "CountsNonGapRows":  {"yes":  75233, "no":  20643, "not_run":  692, "not_applicable":  0, "sum":  96568},
+        "Package":  {"Rows":  8193, "PreviewYes":  8189, "ConvertedExportYes":  0, "PreviewPassingWithoutConvertedExport":  8189},
+        "Families":  {
+                    "animation":  {"Rows":  15065, "PreviewYes":  15046, "Yes":  15046, "No":  19, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "audio":  {"Rows":  3, "PreviewYes":  0, "Yes":  3, "No":  0, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "battle-action":  {"Rows":  1011, "PreviewYes":  1011, "Yes":  0, "No":  1011, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "cell":  {"Rows":  138, "PreviewYes":  128, "Yes":  128, "No":  10, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "cell-animation":  {"Rows":  108, "PreviewYes":  108, "Yes":  108, "No":  0, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "code":  {"Rows":  42, "PreviewYes":  0, "Yes":  0, "No":  42, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "collision":  {"Rows":  1178, "PreviewYes":  1178, "Yes":  0, "No":  1178, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "data-table":  {"Rows":  303, "PreviewYes":  289, "Yes":  243, "No":  60, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "effect-table":  {"Rows":  107, "PreviewYes":  107, "Yes":  0, "No":  107, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "event-script":  {"Rows":  736, "PreviewYes":  736, "Yes":  0, "No":  736, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "font":  {"Rows":  25, "PreviewYes":  25, "Yes":  0, "No":  0, "NotRun":  25, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "map":  {"Rows":  667, "PreviewYes":  0, "Yes":  0, "No":  0, "NotRun":  667, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "minimap":  {"Rows":  268, "PreviewYes":  268, "Yes":  268, "No":  0, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "minimap-manifest":  {"Rows":  3, "PreviewYes":  0, "Yes":  0, "No":  3, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "model":  {"Rows":  8822, "PreviewYes":  0, "Yes":  8821, "No":  1, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "movie":  {"Rows":  6, "PreviewYes":  0, "Yes":  6, "No":  0, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "package":  {"Rows":  8193, "PreviewYes":  8189, "Yes":  0, "No":  8193, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "rom-region":  {"Rows":  1, "PreviewYes":  0, "Yes":  0, "No":  1, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "screen-layer":  {"Rows":  38, "PreviewYes":  38, "Yes":  0, "No":  38, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "script":  {"Rows":  1068, "PreviewYes":  1068, "Yes":  0, "No":  1068, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "sound-defines":  {"Rows":  4, "PreviewYes":  3, "Yes":  0, "No":  4, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "sprite":  {"Rows":  1526, "PreviewYes":  1526, "Yes":  1526, "No":  0, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "text":  {"Rows":  49041, "PreviewYes":  47589, "Yes":  47589, "No":  1452, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "texture":  {"Rows":  1495, "PreviewYes":  1495, "Yes":  1495, "No":  0, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "texture-member":  {"Rows":  5609, "PreviewYes":  3652, "Yes":  0, "No":  5609, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "unknown":  {"Rows":  1111, "PreviewYes":  507, "Yes":  0, "No":  1111, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
+                    "unreferenced":  {"Rows":  7463, "PreviewYes":  0, "Yes":  0, "No":  0, "NotRun":  0, "NotApplicable":  7463, "TargetFormat":  "", "ExistsToday":  ""}
+        },
+        "Measurement":  ["docs/workbench/converted-export-measurement-2026-12-23.md", "docs/workbench/converted-export-measurement-2026-12-23.csv", "tests/coverage/Measure-DqixConvertedExport.ps1"]
+    },    "FamilySummary":  [
                           {
                               "Family":  "animation",
                               "Rows":  15065,

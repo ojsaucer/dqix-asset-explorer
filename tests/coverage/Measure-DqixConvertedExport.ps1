@@ -1,0 +1,352 @@
+<# .SYNOPSIS
+Measures the common-format converted-export state of the canonical coverage ledger.
+
+.DESCRIPTION
+Applies Jay's converted-export definition settled on 2026-12-23 04:50 to the
+104,031-row canonical coverage ledger:
+
+  The converted export expectation is that the file type is exported instantly
+  to a popular file format. For example, any MIDI sequence must export directly
+  to a format that a separate, unrelated third-party MIDI editor can open. This
+  concept applies to all filetypes.
+
+A row counts as converted-export capable only when the app writes a file that
+a common third-party tool can open: images to PNG, models to glTF/GLB/OBJ,
+audio to WAV/MIDI, movies to MP4, and tables and text to CSV/JSON/TXT. A raw
+copy of the stored bytes never counts. A rendered PNG of a table or a preview
+screenshot is not a converted export for a table or model row.
+
+The script writes one new ledger column, converted_export_common_format, with
+values yes, no, not_run or not_applicable. It does not change any existing
+field or count. With -RewriteLedger it rewrites the ledger CSV in place,
+inserting the column after converted_export. Without that switch it only reads
+the ledger and writes the measurement report.
+
+A family with an exporter in the app code but no per-row full run is not_run.
+A family with no qualifying exporter is no. A gap row with no resource file is
+not_applicable.
+
+.PARAMETER LedgerPath
+Canonical ledger CSV. Default docs/workbench/coverage-ledger.csv.
+
+.PARAMETER MeasurementMarkdownPath
+Markdown measurement report. Default
+docs/workbench/converted-export-measurement-2026-12-23.md.
+
+.PARAMETER MeasurementCsvPath
+Per-family measurement CSV. Default
+docs/workbench/converted-export-measurement-2026-12-23.csv.
+
+.PARAMETER RewriteLedger
+Insert or replace the converted_export_common_format column in the ledger.
+#>
+[CmdletBinding()]
+param(
+    [string]$LedgerPath = '',
+    [string]$MeasurementMarkdownPath = '',
+    [string]$MeasurementCsvPath = '',
+    [switch]$RewriteLedger
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$Workbench = Join-Path $RepoRoot 'docs\workbench'
+if ([string]::IsNullOrWhiteSpace($LedgerPath)) { $LedgerPath = Join-Path $Workbench 'coverage-ledger.csv' }
+if ([string]::IsNullOrWhiteSpace($MeasurementMarkdownPath)) { $MeasurementMarkdownPath = Join-Path $Workbench 'converted-export-measurement-2026-12-23.md' }
+if ([string]::IsNullOrWhiteSpace($MeasurementCsvPath)) { $MeasurementCsvPath = Join-Path $Workbench 'converted-export-measurement-2026-12-23.csv' }
+
+$ColumnName = 'converted_export_common_format'
+
+$Targets = [ordered]@{
+    'animation'       = @{ Target='glTF animation (.gltf/.glb) or PNG/JPEG frame and JSON clip'; Today='PNG frame and clip JSON export exists (DqixAnimationFrameExport, DqixModelClipActions.Export)'; Note='19 clip rows are named reader refusals' }
+    'audio'           = @{ Target='MIDI (.mid) or WAV'; Today='WAV export (one sequence per archive) and MIDI export exist (DqixMidiExport, DqixAudioBrowser)'; Note='3 SDAT archives; one complete sequence per archive measured' }
+    'battle-action'   = @{ Target='CSV/JSON/TXT'; Today='none; only a PNG table bitmap preview'; Note='no record-to-text exporter' }
+    'cell'            = @{ Target='PNG frame'; Today='PNG frame export exists (DqixViewerExports.ExportCellFrame)'; Note='10 rows are named refusals' }
+    'cell-animation'  = @{ Target='PNG frames'; Today='PNG frame export exists'; Note='108 of 108 pass' }
+    'code'            = @{ Target='JSON/TXT header and section dump'; Today='none'; Note='raw copy only' }
+    'collision'       = @{ Target='glTF/OBJ geometry'; Today='none; only a wireframe PNG preview still'; Note='COL2 surface not written as geometry' }
+    'data-table'      = @{ Target='CSV/JSON/TXT'; Today='CSV/JSON exists for 224 text rows and CSV for 19 typed numeric rows'; Note='60 rows have no qualifying CSV/JSON/TXT export' }
+    'effect-table'    = @{ Target='CSV/JSON/TXT'; Today='none; only a PNG table bitmap preview'; Note='BEFF rows not written as text' }
+    'event-script'    = @{ Target='JSON/TXT'; Today='none; only a PNG table bitmap preview'; Note='SB2 instructions not written as text' }
+    'font'            = @{ Target='PNG glyph masks or BMFont/TTF'; Today='glyph-level PNG mask export exists (537 PNG, 2 metadata-only) but is not joined to MES rows'; Note='per-row export not run' }
+    'map'             = @{ Target='glTF/OBJ scene geometry'; Today='app code has DqixMapGeometryExport (glTF+bin and OBJ+MTL+PNG); no per-row run'; Note='per-row full run not run' }
+    'minimap'         = @{ Target='PNG'; Today='PNG export exists (DqixViewerExports.ExportMinimap)'; Note='268 of 268 pass' }
+    'minimap-manifest'= @{ Target='JSON/CSV/TXT'; Today='none'; Note='MBK/MAP stay raw-only' }
+    'model'           = @{ Target='glTF/GLB/OBJ'; Today='glTF/GLB and OBJ export exists (DqixGltfExport, DqixNsbmdExport)'; Note='1 row is a named dictionary refusal' }
+    'movie'           = @{ Target='MP4'; Today='MP4 export exists (DqixMovieTools.ExportMp4)'; Note='6 of 6 pass' }
+    'package'         = @{ Target='converted members or a ZIP of converted members'; Today='none; archive export extracts raw member bytes (raw copy)'; Note='0 of 8,189 preview-passing package rows' }
+    'rom-region'      = @{ Target='PNG banner or JSON header'; Today='none'; Note='raw copy only' }
+    'screen-layer'    = @{ Target='CSV/JSON/TXT layer table'; Today='none; only a PNG table bitmap preview'; Note='no palette or graphics join is proved' }
+    'script'          = @{ Target='JSON/TXT disassembly'; Today='none; only a PNG table bitmap preview'; Note='BMDJ/BMMP/DAT/BMED/BPOS rows not written as text' }
+    'sound-defines'   = @{ Target='TXT/JSON'; Today='none; only a PNG table bitmap preview'; Note='#def rows not written as text' }
+    'sprite'          = @{ Target='PNG frames or animated GIF'; Today='PNG frame and animated GIF export exists'; Note='1,526 of 1,526 pass' }
+    'text'            = @{ Target='TXT/JSON/CSV'; Today='TXT/JSON/CSV export exists (DqixTextActions.Export)'; Note='1,452 rows are named refusals' }
+    'texture'         = @{ Target='PNG'; Today='PNG export exists (DqixTextureExport.Export)'; Note='1,495 of 1,495 pass' }
+    'texture-member'  = @{ Target='BCFG: CSV/JSON/TXT; image members: PNG'; Today='none; BCFG has only a partial PNG table bitmap preview; image members have no standalone converted export'; Note='5,609 rows lack a qualifying export' }
+    'unknown'         = @{ Target='JSON/TXT metadata'; Today='none; Generic inspector raw export only'; Note='no converter' }
+    'unreferenced'    = @{ Target='none (gap row, no source file)'; Today='not applicable'; Note='no file to export' }
+}
+
+$famOrder = @('animation','audio','battle-action','cell','cell-animation','code','collision','data-table','effect-table','event-script','font','map','minimap','minimap-manifest','model','movie','package','rom-region','screen-layer','script','sound-defines','sprite','text','texture','texture-member','unknown','unreferenced')
+$recordedQualifying = @('animation','audio','cell','cell-animation','minimap','model','movie','sprite','text','texture')
+
+Add-Type -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+
+public static class DqixConvertedExportMeasure
+{
+    static string[] ParseCsvLine(string line)
+    {
+        var fields = new List<string>();
+        var sb = new StringBuilder();
+        bool quoted = false;
+        for (int i = 0; i < line.Length; i++)
+        {
+            char c = line[i];
+            if (quoted)
+            {
+                if (c == '"')
+                {
+                    if (i + 1 < line.Length && line[i + 1] == '"') { sb.Append('"'); i++; }
+                    else quoted = false;
+                }
+                else sb.Append(c);
+            }
+            else if (c == '"' && sb.Length == 0) quoted = true;
+            else if (c == ',') { fields.Add(sb.ToString()); sb.Length = 0; }
+            else sb.Append(c);
+        }
+        fields.Add(sb.ToString());
+        return fields.ToArray();
+    }
+
+    static string Quote(string value)
+    {
+        if (value == null) return "";
+        if (value.IndexOfAny(new char[] { ',', '"', '\r', '\n' }) < 0) return value;
+        return "\"" + value.Replace("\"", "\"\"") + "\"";
+    }
+
+    static void ReadManifest(string path, Dictionary<string, string> table)
+    {
+        if (!File.Exists(path)) throw new IOException("missing manifest: " + path);
+        using (var reader = new StreamReader(path, Encoding.UTF8))
+        {
+            string headerLine = reader.ReadLine();
+            if (headerLine == null) throw new IOException("empty manifest: " + path);
+            if (headerLine.Length > 0 && headerLine[0] == '\uFEFF') headerLine = headerLine.Substring(1);
+            string[] header = headerLine.Split('\t');
+            int pathAt = Array.IndexOf(header, "path");
+            int statusAt = Array.IndexOf(header, "status");
+            if (pathAt < 0 || statusAt < 0) throw new IOException("manifest lacks path/status: " + path);
+            string line;
+            while ((line = reader.ReadLine()) != null)
+            {
+                if (line.Length == 0) continue;
+                string[] cells = line.Split('\t');
+                string p = pathAt < cells.Length ? cells[pathAt] : "";
+                string st = statusAt < cells.Length ? cells[statusAt].Trim().ToLowerInvariant() : "";
+                if (st == "pass") table[p] = "yes";
+                else if (!table.ContainsKey(p)) table[p] = "no";
+            }
+        }
+    }
+
+    public static string Run(string ledgerPath, string dataTablePath, string typedPath, string columnName, string[] recordedQualifying, string[] families, string csvPath, bool rewrite)
+    {
+        if (!File.Exists(ledgerPath)) throw new IOException("missing ledger: " + ledgerPath);
+        var dataTable = new Dictionary<string, string>(StringComparer.Ordinal);
+        ReadManifest(dataTablePath, dataTable);
+        ReadManifest(typedPath, dataTable);
+
+        var qualifying = new HashSet<string>(recordedQualifying, StringComparer.Ordinal);
+        string[] lines = File.ReadAllLines(ledgerPath, Encoding.UTF8);
+        if (lines.Length < 2) throw new IOException("ledger has no data rows");
+        string[] header = ParseCsvLine(lines[0]);
+        int iConv = Array.IndexOf(header, "converted_export");
+        int iFam = Array.IndexOf(header, "family");
+        int iNonGap = Array.IndexOf(header, "non_gap");
+        int iPreview = Array.IndexOf(header, "preview");
+        int iPath = Array.IndexOf(header, "original_path");
+        if (iConv < 0 || iFam < 0 || iNonGap < 0 || iPreview < 0 || iPath < 0) throw new IOException("ledger header lacks required columns");
+        int insertAt = iConv + 1;
+        var newHeader = new List<string>();
+        for (int i = 0; i < header.Length; i++)
+        {
+            if (i == insertAt) newHeader.Add(columnName);
+            newHeader.Add(header[i]);
+        }
+        if (insertAt == header.Length) newHeader.Add(columnName);
+
+        var famOrderMap = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int i = 0; i < families.Length; i++) famOrderMap[families[i]] = i;
+        int nf = families.Length;
+        int[] rows = new int[nf], nonGap = new int[nf], previewYes = new int[nf], yes = new int[nf], no = new int[nf], notRun = new int[nf], na = new int[nf];
+        var outLines = rewrite ? new List<string>(lines.Length) : null;
+        if (rewrite) outLines.Add(string.Join(",", Array.ConvertAll(newHeader.ToArray(), delegate(string s) { return Quote(s); })));
+
+        for (int li = 1; li < lines.Length; li++)
+        {
+            string line = lines[li];
+            if (line.Length == 0) continue;
+            string[] f = ParseCsvLine(line);
+            string fam = iFam < f.Length ? f[iFam] : "";
+            string val;
+            if (fam == "unreferenced") val = "not_applicable";
+            else if (fam == "map" || fam == "font") val = "not_run";
+            else if (fam == "data-table")
+            {
+                string p = iPath < f.Length ? f[iPath] : "";
+                val = dataTable.ContainsKey(p) ? dataTable[p] : "no";
+            }
+            else if (qualifying.Contains(fam))
+            {
+                string old = iConv < f.Length ? f[iConv] : "";
+                val = old == "yes" ? "yes" : "no";
+            }
+            else val = "no";
+
+            if (rewrite)
+            {
+                var outFields = new List<string>(newHeader.Count);
+                for (int i = 0; i < newHeader.Count; i++)
+                {
+                    if (i == insertAt) outFields.Add(val);
+                    else
+                    {
+                        int src = i < insertAt ? i : i - 1;
+                        outFields.Add(Quote(src < f.Length ? f[src] : ""));
+                    }
+                }
+                outLines.Add(string.Join(",", outFields.ToArray()));
+            }
+
+            int fi = famOrderMap.ContainsKey(fam) ? famOrderMap[fam] : -1;
+            if (fi < 0) continue;
+            rows[fi]++;
+            if (iNonGap < f.Length && f[iNonGap] == "1") nonGap[fi]++;
+            if (iPreview < f.Length && f[iPreview] == "yes") previewYes[fi]++;
+            if (val == "yes") yes[fi]++;
+            else if (val == "no") no[fi]++;
+            else if (val == "not_run") notRun[fi]++;
+            else na[fi]++;
+        }
+
+        if (rewrite)
+        {
+            using (var writer = new StreamWriter(ledgerPath, false, new UTF8Encoding(false)))
+            {
+                foreach (string l in outLines) writer.WriteLine(l);
+            }
+        }
+
+        var csv = new StringBuilder();
+        csv.AppendLine("family,rows,non_gap,preview_yes,converted_export_common_format_yes,converted_export_common_format_no,converted_export_common_format_not_run,converted_export_common_format_not_applicable");
+        for (int i = 0; i < nf; i++)
+            csv.AppendLine(families[i] + "," + rows[i] + "," + nonGap[i] + "," + previewYes[i] + "," + yes[i] + "," + no[i] + "," + notRun[i] + "," + na[i]);
+        File.WriteAllText(csvPath, csv.ToString(), new UTF8Encoding(false));
+
+        var stats = new StringBuilder();
+        for (int i = 0; i < nf; i++)
+            stats.AppendLine(families[i] + "\t" + rows[i] + "\t" + nonGap[i] + "\t" + previewYes[i] + "\t" + yes[i] + "\t" + no[i] + "\t" + notRun[i] + "\t" + na[i]);
+        return stats.ToString();
+    }
+}
+"@
+
+$statsText = [DqixConvertedExportMeasure]::Run($LedgerPath, (Join-Path $Workbench 'export-data-table-manifest-2026-12-16.tsv'), (Join-Path $Workbench 'export-typed-numeric-full-manifest-2026-12-16.tsv'), $ColumnName, $recordedQualifying, $famOrder, $MeasurementCsvPath, [bool]$RewriteLedger)
+$famStats = @{}
+foreach ($line in ($statsText -split "`r?`n")) {
+    if ([string]::IsNullOrWhiteSpace($line)) { continue }
+    $c = $line.Split("`t")
+    $famStats[$c[0]] = @{ Rows=[int]$c[1]; NonGap=[int]$c[2]; PreviewYes=[int]$c[3]; Yes=[int]$c[4]; No=[int]$c[5]; NotRun=[int]$c[6]; NotApplicable=[int]$c[7] }
+}
+$totYes = 0; $totNo = 0; $totNotRun = 0; $totNotApplicable = 0
+foreach ($f in $famOrder) {
+    $s = $famStats[$f]
+    $totYes += $s.Yes; $totNo += $s.No; $totNotRun += $s.NotRun; $totNotApplicable += $s.NotApplicable
+}
+
+# Write measurement Markdown.
+$md = New-Object System.Text.StringBuilder
+[void]$md.AppendLine('# Converted export measurement (common file format)')
+[void]$md.AppendLine('')
+[void]$md.AppendLine('Date: 2026-12-23. Branch `work/q3g-converted-export`. Version 0.8.0.')
+[void]$md.AppendLine('')
+[void]$md.AppendLine('Generated by `tests/coverage/Measure-DqixConvertedExport.ps1` from the canonical 104,031-row')
+[void]$md.AppendLine('ledger `docs/workbench/coverage-ledger.csv`, the committed per-row export manifests and the app')
+[void]$md.AppendLine('export code. No exporter was built and no existing ledger count was changed.')
+[void]$md.AppendLine('')
+[void]$md.AppendLine('## Definition (Jay, settled 2026-12-23 04:50)')
+[void]$md.AppendLine('')
+[void]$md.AppendLine('> "the converted export expectation is that the file type is exported instantly to a popular file')
+[void]$md.AppendLine('> format. for instance, any midi sequences should have the ability to export directly to a format')
+[void]$md.AppendLine('> that can open in a separate, unrelated 3rd party midi editor. This concept applies to all filetypes."')
+[void]$md.AppendLine('')
+[void]$md.AppendLine('For example, any MIDI sequence must export directly to a format that a separate, unrelated')
+[void]$md.AppendLine('third-party MIDI editor can open. A row counts as converted-export capable only when the app')
+[void]$md.AppendLine('writes a file a common third-party tool can open: images to PNG, models to glTF/GLB/OBJ, audio')
+[void]$md.AppendLine('to WAV/MIDI, movies to MP4, and tables and text to CSV/JSON/TXT. Raw-copy export of the stored')
+[void]$md.AppendLine('bytes never counts here; a raw copy stays a separate column (`raw_export`). A rendered PNG of a')
+[void]$md.AppendLine('table or a preview screenshot is not a converted export')
+[void]$md.AppendLine('for a table or model row. A family with an exporter in code but no per-row full run is `not_run`.')
+[void]$md.AppendLine('')
+[void]$md.AppendLine('Ledger column: `' + $ColumnName + '` (values `yes`, `no`, `not_run`, `not_applicable`), added')
+[void]$md.AppendLine('after `converted_export`. The earlier `converted_export` column is kept unchanged as the recorded')
+[void]$md.AppendLine('per-row manifest evidence; it is not the common-file-format definition.')
+[void]$md.AppendLine('')
+[void]$md.AppendLine('## Total')
+[void]$md.AppendLine('')
+[void]$md.AppendLine('| Status | Rows / 104,031 |')
+[void]$md.AppendLine('| --- | ---: |')
+[void]$md.AppendLine('| yes | ' + $totYes + ' |')
+[void]$md.AppendLine('| no | ' + $totNo + ' |')
+[void]$md.AppendLine('| not_run | ' + $totNotRun + ' |')
+[void]$md.AppendLine('| not_applicable | ' + $totNotApplicable + ' |')
+[void]$md.AppendLine('| sum | ' + ($totYes + $totNo + $totNotRun + $totNotApplicable) + ' |')
+[void]$md.AppendLine('')
+[void]$md.AppendLine('## Per family')
+[void]$md.AppendLine('')
+[void]$md.AppendLine('| Family | Rows | Preview yes | Target format | Converted export exists today | yes | no | not_run | not_applicable | Note |')
+[void]$md.AppendLine('| --- | ---: | ---: | --- | --- | ---: | ---: | ---: | ---: | --- |')
+foreach ($f in $famOrder) {
+    $st = $famStats[$f]
+    $t = $Targets[$f]
+    [void]$md.AppendLine('| ' + $f + ' | ' + $st.Rows + ' | ' + $st.PreviewYes + ' | ' + $t.Target + ' | ' + $t.Today + ' | ' + $st.Yes + ' | ' + $st.No + ' | ' + $st.NotRun + ' | ' + $st.NotApplicable + ' | ' + $t.Note + ' |')
+}
+[void]$md.AppendLine('')
+[void]$md.AppendLine('## Package rows')
+[void]$md.AppendLine('')
+$pkg = $famStats['package']
+[void]$md.AppendLine('- Package ledger rows: **' + $pkg.Rows + '** (non-gap ' + $pkg.NonGap + ').')
+[void]$md.AppendLine('- Package rows that passed preview: **' + $pkg.PreviewYes + '**.')
+[void]$md.AppendLine('- Package rows with a converted export in a common file format: **' + $pkg.Yes + ' of ' + $pkg.PreviewYes + '** preview-passing rows (**' + $pkg.Yes + ' of ' + $pkg.Rows + '** total).')
+[void]$md.AppendLine('- Today archive export writes each member as its stored bytes (raw copy). It does not write a ZIP or converted members, so no package row counts as converted-export capable.')
+[void]$md.AppendLine('- Target: a package should export its members in their converted formats, or a ZIP of those converted members, openable by a common archive tool.')
+[void]$md.AppendLine('')
+[void]$md.AppendLine('## Families with no converted export yet')
+[void]$md.AppendLine('')
+$noFamilies = @()
+foreach ($f in $famOrder) {
+    $st = $famStats[$f]
+    if ($st.Yes -eq 0 -and $f -ne 'unreferenced' -and $f -ne 'font' -and $f -ne 'map') { $noFamilies += $f }
+}
+[void]$md.AppendLine((($noFamilies | ForEach-Object { '`' + $_ + '`' }) -join ', ') + '.')
+[void]$md.AppendLine('')
+[void]$md.AppendLine('`map` has a glTF/OBJ exporter in app code but no per-row full run (`not_run`, ' + $famStats['map'].Rows + ' rows). `font` has glyph-level PNG export in app code but no per-row join (`not_run`, ' + $famStats['font'].Rows + ' rows). `unreferenced` gap rows have no file (`not_applicable`, ' + $famStats['unreferenced'].Rows + ' rows).')
+[void]$md.AppendLine('')
+[void]$md.AppendLine('## Evidence')
+[void]$md.AppendLine('')
+[void]$md.AppendLine('- `docs/workbench/coverage-ledger.csv`: new column `' + $ColumnName + '`.')
+[void]$md.AppendLine('- `docs/workbench/export-data-table-manifest-2026-12-16.tsv`: 224 data-table CSV/JSON passes; `docs/workbench/export-typed-numeric-full-manifest-2026-12-16.tsv`: 19 typed CSV passes; 60 data-table rows lack a qualifying export.')
+[void]$md.AppendLine('- App export code checked: `DqixTextActions.Export` (TXT/JSON/CSV), `DqixTextureExport.Export` (PNG), `DqixGltfExport`/`DqixNsbmdExport` (glTF/GLB/OBJ), `DqixMovieTools.ExportMp4` (MP4), `DqixMidiExport`/`DqixAudioBrowser` (MIDI/WAV), `DqixAnimationFrameExport`/`DqixModelClipActions` (PNG/JSON), `DqixViewerExports.ExportMinimap`/`ExportCellFrame` (PNG), `DqixMapGeometryExport` (glTF/OBJ, not yet run per row), `DqixFontLibrary` (glyph PNG, not row-mapped).')
+[void]$md.AppendLine('- `DqixPreviewExport` PNG table bitmaps exist for table families, but they are preview stills, not CSV/JSON/TXT conversions, so they do not count as converted export.')
+[IO.File]::WriteAllText($MeasurementMarkdownPath, $md.ToString(), (New-Object System.Text.UTF8Encoding($false)))
+
+Write-Host ('converted-export measurement: yes=' + $totYes + ' no=' + $totNo + ' not_run=' + $totNotRun + ' not_applicable=' + $totNotApplicable + ' package_yes=' + $famStats['package'].Yes + ' package_preview_yes=' + $famStats['package'].PreviewYes)
+if ($RewriteLedger) { Write-Host ('rewrote ledger with column ' + $ColumnName + ': ' + $LedgerPath) }
