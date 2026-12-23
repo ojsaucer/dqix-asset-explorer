@@ -486,7 +486,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
-    readonly DqixModelRasterOptions raster = new DqixModelRasterOptions { TwoSided = false, HonorDoubleSided = true, FallbackTwoSidedWhenBlank = true };
+    readonly DqixModelRasterOptions raster = new DqixModelRasterOptions { TwoSided = false, HonorDoubleSided = true, FallbackTwoSidedWhenBlank = true, FallbackIgnoreAlphaWhenBlank = true };
 
     readonly Dictionary<string, DqixModelTexture> textureByPath = new Dictionary<string, DqixModelTexture>(StringComparer.OrdinalIgnoreCase);
 
@@ -2729,8 +2729,12 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
-    // Thumbnail raster options use the same face rule as the main preview: single-sided parts cull
-    // back faces and double-sided parts render both faces. Explicit so tests can check the rule.
+    // Bump when the visual thumbnail recipe or raster fallbacks change so cached blanks rebuild.
+    public const string ThumbnailRasterVersion = "dqix-model-raster-5";
+
+    // Thumbnail raster options use the same face and alpha rules as the main preview: single-sided
+    // parts cull back faces, double-sided parts render both faces, and real alpha stays in use.
+    // Both fallbacks run per model only when the normal render leaves zero visible pixels.
     public static DqixModelRasterOptions ThumbnailRasterOptions()
     {
         return ThumbnailRasterOptions(256, 256);
@@ -2745,6 +2749,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         return new DqixModelRasterOptions
         {
             Sampling = DqixModelSampling.Nearest, TwoSided = false, HonorDoubleSided = true,
+            FallbackTwoSidedWhenBlank = true, FallbackIgnoreAlphaWhenBlank = true,
             Supersample = maxWidth <= 64 && maxHeight <= 64 ? 6 : 1,
             BackgroundR = DqixModelThumbnailRecipe.NeutralR,
             BackgroundG = DqixModelThumbnailRecipe.NeutralG,
@@ -2780,11 +2785,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             fingerprint = DqixModelThumbnailRecipe.Fingerprint(context.Id, context.SourceSHA256, context.NativeSHA256, inventory,
 
-                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-4", maxWidth, maxHeight);
+                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, ThumbnailRasterVersion, maxWidth, maxHeight);
 
             key = DqixModelThumbnailRecipe.Key(context.Id, context.SourceSHA256, context.NativeSHA256, inventory,
 
-                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-4", maxWidth, maxHeight);
+                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, ThumbnailRasterVersion, maxWidth, maxHeight);
 
         }
 

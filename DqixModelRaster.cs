@@ -54,6 +54,10 @@ public sealed class DqixModelRasterOptions
     // geometry only, as the control says.
     public bool Wireframe;
     public bool FallbackTwoSidedWhenBlank;
+    // Model views and their thumbnails set this so a model that renders no pixels because alpha
+    // transparency hides every texel is retried with all alpha ignored (opaque RGB). Real alpha
+    // stays in use for any model that already has visible pixels.
+    public bool FallbackIgnoreAlphaWhenBlank;
     // Index into the parts list passed to Render (before the alpha sort) to highlight, or -1.
     public int HighlightPart = -1;
     public int HighlightR = 255, HighlightG = 230, HighlightB = 90;
@@ -398,19 +402,32 @@ public sealed class DqixModelTexture
     {
         using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
         using (var source = new Bitmap(stream))
-        using (var copy = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppArgb))
         {
-            using (var graphics = Graphics.FromImage(copy)) graphics.DrawImageUnscaled(source, 0, 0);
-            var area = new DrawingRectangle(0, 0, copy.Width, copy.Height);
-            var data = copy.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            // Lock the decoded 32-bit PNG directly so straight RGB under alpha 0 survives. A
+            // DrawImageUnscaled copy zeroes RGB wherever alpha is 0, which would make the
+            // blank-only ignore-alpha fallback draw black instead of the stored colours.
+            Bitmap copy = null;
             try
             {
-                var pixels = new byte[copy.Width * copy.Height * 4];
-                for (int y = 0; y < copy.Height; y++)
-                    Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), pixels, y * copy.Width * 4, copy.Width * 4);
-                return new DqixModelTexture { Width = copy.Width, Height = copy.Height, Pixels = pixels };
+                Bitmap read = source;
+                if (source.PixelFormat != PixelFormat.Format32bppArgb)
+                {
+                    copy = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppArgb);
+                    using (var graphics = Graphics.FromImage(copy)) graphics.DrawImageUnscaled(source, 0, 0);
+                    read = copy;
+                }
+                var area = new DrawingRectangle(0, 0, read.Width, read.Height);
+                var data = read.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+                try
+                {
+                    var pixels = new byte[read.Width * read.Height * 4];
+                    for (int y = 0; y < read.Height; y++)
+                        Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), pixels, y * read.Width * 4, read.Width * 4);
+                    return new DqixModelTexture { Width = read.Width, Height = read.Height, Pixels = pixels };
+                }
+                finally { read.UnlockBits(data); }
             }
-            finally { copy.UnlockBits(data); }
+            finally { if (copy != null) copy.Dispose(); }
         }
     }
 }
@@ -481,9 +498,12 @@ public static class DqixModelRasterizer
 
     // Returns the number of source triangles submitted (equal to mesh.Triangles), so callers can
     // assert the renderer received the whole parsed mesh exactly like the WPF scene check did.
-    // Two model-level fallbacks stop a model from vanishing: first disable NativeAlpha when it
-    // leaves the frame with no visible geometry, then (for rest views that opt in) draw both faces
-    // when single-sided culling leaves no visible geometry. Culling stays the rule otherwise.
+    // Model-level fallbacks stop a model from vanishing. Every retry runs only when the previous
+    // attempt left the frame with no visible geometry, so a model that already shows pixels keeps
+    // its normal faces and alpha: first disable NativeAlpha when it leaves no geometry, then (for
+    // views that opt in) ignore all alpha and draw opaque RGB, then (for views that opt in) draw
+    // both faces when single-sided culling leaves no geometry. Culling and real alpha stay the rule
+    // otherwise.
     public static int Render(DqixModelFrame frame, DqixModelCamera camera, IList<DqixModelPart> parts,
         Func<DqixModelPart, DqixModelTexture> textures, DqixModelRasterOptions options, CancellationToken token)
     {
@@ -492,36 +512,46 @@ public static class DqixModelRasterizer
         int supersample = options.Supersample < 1 ? 1 : (options.Supersample > 8 ? 8 : options.Supersample);
         while (supersample > 1 && (frame.Width * supersample > 4096 || frame.Height * supersample > 4096)) supersample--;
         bool usedNative;
-        int submitted = RenderAttempt(frame, camera, parts, textures, options, supersample, false, false, out usedNative, token);
+        int submitted = RenderAttempt(frame, camera, parts, textures, options, supersample, false, false, false, out usedNative, token);
         if (frame.HasVisibleGeometry) return submitted;
         if (usedNative)
         {
-            submitted = RenderAttempt(frame, camera, parts, textures, options, supersample, false, true, out usedNative, token);
+            submitted = RenderAttempt(frame, camera, parts, textures, options, supersample, false, true, false, out usedNative, token);
+            if (frame.HasVisibleGeometry) return submitted;
+        }
+        if (options.FallbackIgnoreAlphaWhenBlank)
+        {
+            submitted = RenderAttempt(frame, camera, parts, textures, options, supersample, false, false, true, out usedNative, token);
             if (frame.HasVisibleGeometry) return submitted;
         }
         if (options.FallbackTwoSidedWhenBlank && !options.TwoSided)
         {
-            submitted = RenderAttempt(frame, camera, parts, textures, options, supersample, true, false, out usedNative, token);
+            submitted = RenderAttempt(frame, camera, parts, textures, options, supersample, true, false, false, out usedNative, token);
             if (frame.HasVisibleGeometry) return submitted;
             if (usedNative)
-                submitted = RenderAttempt(frame, camera, parts, textures, options, supersample, true, true, out usedNative, token);
+            {
+                submitted = RenderAttempt(frame, camera, parts, textures, options, supersample, true, true, false, out usedNative, token);
+                if (frame.HasVisibleGeometry) return submitted;
+            }
+            if (options.FallbackIgnoreAlphaWhenBlank)
+                submitted = RenderAttempt(frame, camera, parts, textures, options, supersample, true, false, true, out usedNative, token);
         }
         return submitted;
     }
 
     static int RenderAttempt(DqixModelFrame frame, DqixModelCamera camera, IList<DqixModelPart> parts,
         Func<DqixModelPart, DqixModelTexture> textures, DqixModelRasterOptions options, int supersample,
-        bool forceTwoSided, bool disableNativeOpacity, out bool usedNativeOpacity, CancellationToken token)
+        bool forceTwoSided, bool disableNativeOpacity, bool ignoreAlpha, out bool usedNativeOpacity, CancellationToken token)
     {
         if (supersample <= 1)
         {
             ResetFrame(frame, options);
-            return RenderCore(frame, camera, parts, textures, options, forceTwoSided, disableNativeOpacity, out usedNativeOpacity, token);
+            return RenderCore(frame, camera, parts, textures, options, forceTwoSided, disableNativeOpacity, ignoreAlpha, out usedNativeOpacity, token);
         }
         // Supersample: rasterise into a larger frame with identical aspect, then box-downsample.
         var high = new DqixModelFrame(frame.Width * supersample, frame.Height * supersample,
             options.BackgroundR, options.BackgroundG, options.BackgroundB);
-        int submitted = RenderCore(high, camera, parts, textures, options, forceTwoSided, disableNativeOpacity, out usedNativeOpacity, token);
+        int submitted = RenderCore(high, camera, parts, textures, options, forceTwoSided, disableNativeOpacity, ignoreAlpha, out usedNativeOpacity, token);
         Downsample(high, frame, supersample);
         frame.HasVisibleGeometry = high.HasVisibleGeometry;
         return submitted;
@@ -564,7 +594,7 @@ public static class DqixModelRasterizer
 
     static int RenderCore(DqixModelFrame frame, DqixModelCamera camera, IList<DqixModelPart> parts,
         Func<DqixModelPart, DqixModelTexture> textures, DqixModelRasterOptions options,
-        bool forceTwoSided, bool disableNativeOpacity, out bool usedNativeOpacity, CancellationToken token)
+        bool forceTwoSided, bool disableNativeOpacity, bool ignoreAlpha, out bool usedNativeOpacity, CancellationToken token)
     {
         if (textures == null) textures = delegate { return null; };
         usedNativeOpacity = false;
@@ -602,12 +632,12 @@ public static class DqixModelRasterizer
                 // Preview opacity from NativeAlpha (see NativeOpacityEvidence) applies only with real
                 // alpha evidence and when the part draws its resolved texture or its flat colour. The
                 // missing-texture pink marker stays opaque. Such a part blends in the alpha pass.
-                bool nativeOpacity = !disableNativeOpacity && NativeOpacityEvidence(part, texture) && (texture != null || part.HasFlatColor);
+                bool nativeOpacity = !ignoreAlpha && !disableNativeOpacity && NativeOpacityEvidence(part, texture) && (texture != null || part.HasFlatColor);
                 if (nativeOpacity) usedNativeOpacity = true;
-                bool alphaPart = part.HasAlpha || nativeOpacity;
+                bool alphaPart = !ignoreAlpha && (part.HasAlpha || nativeOpacity);
                 if (alphaPart != collectAlpha) continue;
                 bool twoSided = forceTwoSided || options.TwoSided || (options.HonorDoubleSided && part.DoubleSided);
-                bool opaque = !part.HasAlpha;
+                bool opaque = ignoreAlpha || !part.HasAlpha;
                 for (int t = 0; t + 2 < part.Indices.Count; t += 3)
                 {
                     token.ThrowIfCancellationRequested();
@@ -625,7 +655,7 @@ public static class DqixModelRasterizer
                             Highlight = highlight, TwoSided = twoSided, NativeOpacity = nativeOpacity, Depth = (a.Z + b.Z + c.Z) / 3.0 });
                         continue;
                     }
-                    DrawTriangle(frame, part, i0, i1, i2, a, b, c, texture, opaque, highlight, twoSided, nativeOpacity,
+                    DrawTriangle(frame, part, i0, i1, i2, a, b, c, texture, opaque, highlight, twoSided, nativeOpacity, ignoreAlpha,
                         light, options, near, tanHalf, aspect, token);
                 }
             }
@@ -647,7 +677,7 @@ public static class DqixModelRasterizer
             var a = View(part.Positions[i0], textured ? part.UV[i0] : default(WpfPoint), eye, right, up, forward);
             var b = View(part.Positions[i1], textured ? part.UV[i1] : default(WpfPoint), eye, right, up, forward);
             var c = View(part.Positions[i2], textured ? part.UV[i2] : default(WpfPoint), eye, right, up, forward);
-            DrawTriangle(frame, part, i0, i1, i2, a, b, c, entry.Texture, false, entry.Highlight, entry.TwoSided, entry.NativeOpacity,
+            DrawTriangle(frame, part, i0, i1, i2, a, b, c, entry.Texture, false, entry.Highlight, entry.TwoSided, entry.NativeOpacity, ignoreAlpha,
                 light, options, near, tanHalf, aspect, token);
         }
         // Overlay lines last, so a skeleton is never hidden by a triangle it belongs to. The depth test
@@ -675,7 +705,7 @@ public static class DqixModelRasterizer
 
     static void DrawTriangle(DqixModelFrame frame, DqixModelPart part, int i0, int i1, int i2,
         ViewVertex a, ViewVertex b, ViewVertex c, DqixModelTexture texture, bool opaque,
-        bool highlight, bool twoSided, bool nativeOpacity, Vector3D light, DqixModelRasterOptions options,
+        bool highlight, bool twoSided, bool nativeOpacity, bool ignoreAlpha, Vector3D light, DqixModelRasterOptions options,
         double near, double tanHalf, double aspect, CancellationToken token)
     {
         // Unlit by default, to keep the in-game appearance; Lighting shades with the normals.
@@ -695,7 +725,7 @@ public static class DqixModelRasterizer
             Raster(frame, Project(clipped[0], tanHalf, aspect, frame.Width, frame.Height),
                 Project(clipped[k - 1], tanHalf, aspect, frame.Width, frame.Height),
                 Project(clipped[k], tanHalf, aspect, frame.Width, frame.Height),
-                texture, shade, opaque, nativeOpacity, options.Sampling == DqixModelSampling.Bilinear, token,
+                texture, shade, opaque, nativeOpacity, ignoreAlpha, options.Sampling == DqixModelSampling.Bilinear, token,
                  part.HasFlatColor, part.FlatR, part.FlatG, part.FlatB, part,
                  highlight, options.HighlightR, options.HighlightG, options.HighlightB);
         if (highlight)
@@ -825,7 +855,7 @@ public static class DqixModelRasterizer
     }
 
     static void Raster(DqixModelFrame frame, ScreenVertex v0, ScreenVertex v1, ScreenVertex v2,
-        DqixModelTexture texture, double shade, bool writeDepth, bool nativeOpacity, bool bilinear, CancellationToken token,
+        DqixModelTexture texture, double shade, bool writeDepth, bool nativeOpacity, bool ignoreAlpha, bool bilinear, CancellationToken token,
         bool flatColor, int flatR, int flatG, int flatB, DqixModelPart material,
         bool highlight, int highlightR, int highlightG, int highlightB)
     {
@@ -886,6 +916,9 @@ public static class DqixModelRasterizer
                     // with real alpha evidence. NativeAlpha 0 and parts without evidence stay opaque.
                     a = a * material.NativeAlpha / 31;
                 }
+                // The per-model ignore-alpha retry draws the model's true RGB opaque because the
+                // normal attempts produced zero visible pixels.
+                if (ignoreAlpha) a = 255;
 
                 if (a <= 0) continue;
                 r = (int)(r * shade); g = (int)(g * shade); b = (int)(b * shade);

@@ -326,9 +326,38 @@ try {
     $fallbackPixels=0
     for($i=0;$i -lt $fallbackFrame.Pixels.Length;$i+=4){if($fallbackFrame.Pixels[$i] -ne 42 -or $fallbackFrame.Pixels[$i+1] -ne 32 -or $fallbackFrame.Pixels[$i+2] -ne 28){$fallbackPixels++}}
     Assert 'Single-sided back-facing model renders two-sided when culling would leave zero pixels' ($fallbackPixels -gt 100)
-    Assert 'Main preview raster options cull single-sided faces, honor double-sided parts and enable the blank fallback' ((-not $rasterField.TwoSided) -and $rasterField.HonorDoubleSided -and $rasterField.FallbackTwoSidedWhenBlank)
+    Assert 'Main preview raster options cull single-sided faces, honor double-sided parts and enable both blank fallbacks' ((-not $rasterField.TwoSided) -and $rasterField.HonorDoubleSided -and $rasterField.FallbackTwoSidedWhenBlank -and $rasterField.FallbackIgnoreAlphaWhenBlank)
     $thumbOptions=[DqixModelBrowser]::ThumbnailRasterOptions()
-    Assert 'Thumbnail raster options use the same face rule as the main preview and keep culling without the rest-view fallback' ((-not $thumbOptions.TwoSided) -and $thumbOptions.HonorDoubleSided -and (-not $thumbOptions.FallbackTwoSidedWhenBlank) -and $thumbOptions.Sampling -eq [DqixModelSampling]::Nearest)
+    Assert 'Thumbnail raster options use the same culling rule and enable both blank fallbacks' ((-not $thumbOptions.TwoSided) -and $thumbOptions.HonorDoubleSided -and $thumbOptions.FallbackTwoSidedWhenBlank -and $thumbOptions.FallbackIgnoreAlphaWhenBlank -and $thumbOptions.Sampling -eq [DqixModelSampling]::Nearest)
+    function Count-FallbackPixels($Frame,$Options){
+        $count=0
+        for($i=0;$i -lt $Frame.Pixels.Length;$i+=4){if($Frame.Pixels[$i] -ne $Options.BackgroundB -or $Frame.Pixels[$i+1] -ne $Options.BackgroundG -or $Frame.Pixels[$i+2] -ne $Options.BackgroundR){$count++}}
+        return $count
+    }
+    # Thumbnail culling fallback: the 44x44 path is blank with single-sided culling when the model
+    # faces away, and renders only after the per-model two-sided retry. A model that already has
+    # pixels keeps single-sided culling, so its back-facing triangle stays hidden.
+    $thumbBlankOptions=[DqixModelBrowser]::ThumbnailRasterOptions(44,44);$thumbBlankOptions.FallbackTwoSidedWhenBlank=$false;$thumbBlankOptions.FallbackIgnoreAlphaWhenBlank=$false
+    $thumb44Options=[DqixModelBrowser]::ThumbnailRasterOptions(44,44)
+    $thumbBlankFrame=[DqixModelFrame]::new(44,44,$thumbBlankOptions.BackgroundR,$thumbBlankOptions.BackgroundG,$thumbBlankOptions.BackgroundB)
+    [void][DqixModelRasterizer]::Render($thumbBlankFrame,$rasterCamera,$backMesh.Parts,$noTexture,$thumbBlankOptions,[Threading.CancellationToken]::None)
+    $thumbFallbackFrame=[DqixModelFrame]::new(44,44,$thumb44Options.BackgroundR,$thumb44Options.BackgroundG,$thumb44Options.BackgroundB)
+    [void][DqixModelRasterizer]::Render($thumbFallbackFrame,$rasterCamera,$backMesh.Parts,$noTexture,$thumb44Options,[Threading.CancellationToken]::None)
+    Assert '44x44 thumbnail renders a culling-only blank model two-sided only through the blank fallback' ((Count-FallbackPixels $thumbBlankFrame $thumbBlankOptions) -eq 0 -and (Count-FallbackPixels $thumbFallbackFrame $thumb44Options) -gt 0)
+    $frontKeep=[DqixModelPart]::new();$frontKeep.MaterialIndex=1;$frontKeep.MaterialName='front-keep';$frontKeep.HasFlatColor=$true;$frontKeep.FlatR=0;$frontKeep.FlatG=180;$frontKeep.FlatB=0
+    foreach($q in @(@(-1,-1,0),@(-0.2,-1,0),@(-0.6,1,0))){$frontKeep.Positions.Add([Windows.Media.Media3D.Point3D]::new($q[0],$q[1],$q[2]))}
+    foreach($i in @(0,1,2)){$frontKeep.Indices.Add($i)}
+    $backKeep=[DqixModelPart]::new();$backKeep.MaterialIndex=2;$backKeep.MaterialName='back-keep';$backKeep.HasFlatColor=$true;$backKeep.FlatR=0;$backKeep.FlatG=0;$backKeep.FlatB=180
+    foreach($q in @(@(1,-1,0),@(0.2,-1,0),@(0.6,1,0))){$backKeep.Positions.Add([Windows.Media.Media3D.Point3D]::new($q[0],$q[1],$q[2]))}
+    foreach($i in @(0,1,2)){$backKeep.Indices.Add($i)}
+    $keepMesh=[DqixModelMesh]::new();$keepMesh.Parts.Add($frontKeep);$keepMesh.Parts.Add($backKeep)
+    $keepOptions=[DqixModelRasterOptions]::new();$keepOptions.TwoSided=$false;$keepOptions.HonorDoubleSided=$true;$keepOptions.FallbackTwoSidedWhenBlank=$true;$keepOptions.FallbackIgnoreAlphaWhenBlank=$true
+    $keepFrame=[DqixModelFrame]::new(64,64,28,32,42)
+    [void][DqixModelRasterizer]::Render($keepFrame,$rasterCamera,$keepMesh.Parts,$noTexture,$keepOptions,[Threading.CancellationToken]::None)
+    $leftIndex=((32*64)+22)*4;$rightIndex=((32*64)+41)*4
+    $leftShown=($keepFrame.Pixels[$leftIndex] -ne 42 -or $keepFrame.Pixels[$leftIndex+1] -ne 32 -or $keepFrame.Pixels[$leftIndex+2] -ne 28)
+    $rightShown=($keepFrame.Pixels[$rightIndex] -ne 42 -or $keepFrame.Pixels[$rightIndex+1] -ne 32 -or $keepFrame.Pixels[$rightIndex+2] -ne 28)
+    Assert 'Two-sided fallback never fires for a model that already has visible pixels' ($leftShown -and (-not $rightShown))
     # Material capture uses the same face rule as the main preview, including the blank fallback.
     $backTri.DoubleSided=$false
     $mcMesh=[DqixModelMesh]::new();$mcMesh.Parts.Add($backTri);$mcMesh.Bounds=[Windows.Media.Media3D.Rect3D]::new(-1,-1,0,2,2,0.1)
@@ -393,6 +422,56 @@ try {
     } finally {
         Remove-Item -LiteralPath $alphaPng,$lowAlphaPng -Force -ErrorAction SilentlyContinue
     }
+    # Jay 2026-12-22: a model that renders zero pixels only because alpha transparency hides every
+    # texel retries with alpha ignored (opaque RGB). Real alpha stays in use whenever any pixel
+    # already shows. The main raster object is shared by rest and posed clip views, and the 44x44
+    # thumbnail options carry the same blank-only fallback.
+    $visibleAlphaPath=Join-Path $run 'visible-alpha.png'
+    $hiddenAlphaPath=Join-Path $run 'hidden-alpha.png'
+    $aBitmap=[Drawing.Bitmap]::new(2,1,[Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $aBitmap.SetPixel(0,0,[Drawing.Color]::FromArgb(255,200,40,20));$aBitmap.SetPixel(1,0,[Drawing.Color]::FromArgb(0,210,30,10));$aBitmap.Save($visibleAlphaPath,[Drawing.Imaging.ImageFormat]::Png);$aBitmap.Dispose()
+    $hBitmap=[Drawing.Bitmap]::new(2,1,[Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $hBitmap.SetPixel(0,0,[Drawing.Color]::FromArgb(0,200,40,20));$hBitmap.SetPixel(1,0,[Drawing.Color]::FromArgb(0,200,40,20));$hBitmap.Save($hiddenAlphaPath,[Drawing.Imaging.ImageFormat]::Png);$hBitmap.Dispose()
+    $visibleAlphaTexture=[DqixModelTexture]::FromFile($visibleAlphaPath)
+    $hiddenAlphaTexture=[DqixModelTexture]::FromFile($hiddenAlphaPath)
+    Assert 'Texture load keeps straight RGB under alpha 0 for the ignore-alpha fallback' ($hiddenAlphaTexture.Pixels[0] -eq 20 -and $hiddenAlphaTexture.Pixels[1] -eq 40 -and $hiddenAlphaTexture.Pixels[2] -eq 200 -and $hiddenAlphaTexture.Pixels[3] -eq 0)
+    function RenderAlphaQuad([DqixModelTexture]$Texture,$Options,[int]$Size){
+        $p=[DqixModelPart]::new();$p.MaterialIndex=8;$p.MaterialName='alpha-fallback';$p.TexturePath='synthetic-alpha.png';$p.HasAlpha=$true;$p.NativeAlpha=31
+        foreach($q in @(@(-1,-1,0),@(1,-1,0),@(1,1,0),@(-1,1,0))){$p.Positions.Add([Windows.Media.Media3D.Point3D]::new($q[0],$q[1],$q[2]))}
+        foreach($i in @(0,1,2,0,2,3)){$p.Indices.Add($i)}
+        foreach($uv in @(@(0,0.5),@(1,0.5),@(1,0.5),@(0,0.5))){$p.UV.Add([Windows.Point]::new($uv[0],$uv[1]))}
+        $m=[DqixModelMesh]::new();$m.Parts.Add($p)
+        $f=[DqixModelFrame]::new($Size,$Size,$Options.BackgroundR,$Options.BackgroundG,$Options.BackgroundB)
+        $fn=[Func[DqixModelPart,DqixModelTexture]]{param($x) return $Texture}
+        [void][DqixModelRasterizer]::Render($f,$rasterCamera,$m.Parts,$fn,$Options,[Threading.CancellationToken]::None)
+        return $f
+    }
+    function AlphaOptions([bool]$IgnoreAlphaFallback){
+        $o=[DqixModelRasterOptions]::new();$o.TwoSided=$false;$o.HonorDoubleSided=$true;$o.FallbackTwoSidedWhenBlank=$true;$o.FallbackIgnoreAlphaWhenBlank=$IgnoreAlphaFallback
+        return $o
+    }
+    $hiddenOnOptions=AlphaOptions $true;$hiddenOffOptions=AlphaOptions $false
+    $hiddenOn=RenderAlphaQuad $hiddenAlphaTexture $hiddenOnOptions 64
+    $hiddenOff=RenderAlphaQuad $hiddenAlphaTexture $hiddenOffOptions 64
+    $hiddenCenter=((32*64)+32)*4
+    $hiddenR=[int]$hiddenOn.Pixels[$hiddenCenter+2];$hiddenG=[int]$hiddenOn.Pixels[$hiddenCenter+1];$hiddenB=[int]$hiddenOn.Pixels[$hiddenCenter]
+    $hiddenPixels=@()
+    for($bi=0;$bi -lt $hiddenOn.Pixels.Length;$bi+=4){if($hiddenOn.Pixels[$bi] -ne 42 -or $hiddenOn.Pixels[$bi+1] -ne 32 -or $hiddenOn.Pixels[$bi+2] -ne 28){$hiddenPixels+=,@($hiddenOn.Pixels[$bi+2],$hiddenOn.Pixels[$bi+1],$hiddenOn.Pixels[$bi])}}
+    $hiddenColourOk=($hiddenPixels.Count -gt 100 -and @($hiddenPixels | Where-Object { $_[0] -eq 200 -and $_[1] -eq 40 -and $_[2] -eq 20 }).Count -eq $hiddenPixels.Count)
+    Assert 'Alpha-only blank model retries with alpha ignored and draws its stored opaque RGB' ((Count-FallbackPixels $hiddenOff $hiddenOffOptions) -eq 0 -and $hiddenColourOk -and $hiddenR -eq 200 -and $hiddenG -eq 40 -and $hiddenB -eq 20)
+    $visibleOnOptions=AlphaOptions $true;$visibleOffOptions=AlphaOptions $false
+    $visibleOn=RenderAlphaQuad $visibleAlphaTexture $visibleOnOptions 64
+    $visibleOff=RenderAlphaQuad $visibleAlphaTexture $visibleOffOptions 64
+    $alphaLeft=((32*64)+24)*4;$alphaRight=((32*64)+40)*4
+    $leftNotBg=($visibleOn.Pixels[$alphaLeft] -ne 42 -or $visibleOn.Pixels[$alphaLeft+1] -ne 32 -or $visibleOn.Pixels[$alphaLeft+2] -ne 28)
+    $rightIsBg=($visibleOn.Pixels[$alphaRight] -eq 42 -and $visibleOn.Pixels[$alphaRight+1] -eq 32 -and $visibleOn.Pixels[$alphaRight+2] -eq 28)
+    Assert 'Ignore-alpha fallback never fires when real alpha leaves visible pixels' ((Count-FallbackPixels $visibleOn $visibleOnOptions) -eq (Count-FallbackPixels $visibleOff $visibleOffOptions) -and (Count-FallbackPixels $visibleOn $visibleOnOptions) -gt 0 -and $leftNotBg -and $rightIsBg)
+    $thumbAlphaOff=[DqixModelBrowser]::ThumbnailRasterOptions(44,44);$thumbAlphaOff.FallbackIgnoreAlphaWhenBlank=$false
+    $thumbAlphaOn=[DqixModelBrowser]::ThumbnailRasterOptions(44,44)
+    $thumbHiddenOff=RenderAlphaQuad $hiddenAlphaTexture $thumbAlphaOff 44
+    $thumbHiddenOn=RenderAlphaQuad $hiddenAlphaTexture $thumbAlphaOn 44
+    Assert '44x44 thumbnail uses the same alpha-only blank fallback and keeps real alpha' ((Count-FallbackPixels $thumbHiddenOff $thumbAlphaOff) -eq 0 -and (Count-FallbackPixels $thumbHiddenOn $thumbAlphaOn) -gt 0 -and $thumbAlphaOn.FallbackIgnoreAlphaWhenBlank)
+    Remove-Item -LiteralPath $visibleAlphaPath,$hiddenAlphaPath -Force -ErrorAction SilentlyContinue
     $alphaNear=[DqixModelPart]::new();$alphaNear.MaterialIndex=3;$alphaNear.MaterialName='alpha-near';$alphaNear.HasFlatColor=$true;$alphaNear.FlatR=0;$alphaNear.FlatG=0;$alphaNear.FlatB=255;$alphaNear.HasAlpha=$true;$alphaNear.ApplyMaterial=$true;$alphaNear.NativeAlpha=16
     foreach($p in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0.5),[Windows.Media.Media3D.Point3D]::new(1,-1,0.5),[Windows.Media.Media3D.Point3D]::new(0,1,0.5))){$alphaNear.Positions.Add($p)}
     foreach($i in @(0,1,2)){$alphaNear.Indices.Add($i)}
