@@ -7,18 +7,18 @@
                    "SchemaVersion":  2,
                    "RowCount":  104031,
                    "NonGapRowCount":  96568,
-                   "Bytes":  43723290,
-                   "SHA256":  "0b2115f22ddf6be17518b6aeff959bc74f06c4b01160a40e9105ddb2f03507e5",
+                   "Bytes":  43925507,
+                   "SHA256":  "a99599b5384abf637f8c659537248b6dba846a0b37c475ae59f300419dbd4b70",
                    "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                },
     "SummaryMarkdown":  {
                             "Path":  "docs/workbench/coverage-ledger-summary.md",
-                            "Bytes":  48717,
-                            "SHA256":  "3c17064134379527147275a99979e3cdf917223e9e40dfcf0910e9f17d3f4b93",
+                            "Bytes":  52510,
+                            "SHA256":  "c4d3c2629f624bfd65f5dce08f6df18f36779e66d03b9d6a24400ebb437acbf3",
                             "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                         },
     "Inventory":  {
-                      "Path":  "%USERPROFILE%\\Desktop\\v1-acceptance\\a2-reconciliation-2026-12-15\\inv-run1\\universal-inventory.json",
+                      "Path":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\a2-reconciliation-2026-12-15\\inv-run1\\universal-inventory.json",
                       "SHA256":  "8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee",
                       "Bytes":  71842366,
                       "RowCount":  104031,
@@ -570,7 +570,7 @@
                          {
                              "Name":  "converted_export",
                              "Column":  "converted_export",
-                             "Definition":  "A recorded per-row converted export manifest wrote a verified output for the row. This column is manifest evidence only; it is not the common-format definition. A row counts as converted-export capable only when the app writes a file a common third-party tool can open (images to PNG, models to glTF/GLB/OBJ, audio to WAV/MIDI, movies to MP4, tables and text to CSV/JSON/TXT); see converted_export_common_format. Raw-copy export of the stored bytes never counts.",
+                             "Definition":  "A recorded per-row converted export manifest wrote a verified output for the row.",
                              "MeasuredRule":  "yes when a per-row export manifest records PASS and any supplied output hash/bytes are valid, including the Agent 2 per-row converted-export manifest at docs/workbench/manifests/agent2-converted-export-manifest.csv (104,031 rows: 83,579 pass, 20,452 refused); an Agent 2 pass is accepted only when status is PASS, source_sha256 equals the canonical inventory SHA-256, inventory_sha256 equals the pin, output_sha256 is a 64-hex SHA-256 and output_bytes is a non-negative integer; no when a manifest records refused/fail or a pass is rejected; not_measured when no per-row manifest exists. Family-level aggregate evidence and glyph-level font manifest rows are not applied to individual rows without a ResourceId join. Agent 2 partial outputs (BCFG clip lists, one audio sequence per archive, first sequence only) count only as recorded by its manifest; package, font, map and model-preview refusals stay named refusals.",
                              "CountsAllRows":  {
                                                    "yes":  83579,
@@ -701,45 +701,315 @@
                          }
                      ],
     "ConvertedExportCommonFormat":  {
-        "Column":  "converted_export_common_format",
-        "SettledDate":  "2026-12-23T04:50:00",
-        "Definition":  "The converted export expectation is that the file type is exported instantly to a popular file format. For example, any MIDI sequence must export directly to a format that a separate, unrelated third-party MIDI editor can open. This concept applies to all filetypes. A row counts as converted-export capable only when the app writes a file a common third-party tool can open: images to PNG, models to glTF/GLB/OBJ, audio to WAV/MIDI, movies to MP4, tables and text to CSV/JSON/TXT. Raw-copy export of the stored bytes never counts. A rendered PNG of a table or a preview screenshot is not a converted export for a table or model row.",
-        "MeasuredRule":  "yes when the app writes a common-format file (images PNG; models glTF/GLB/OBJ; audio WAV/MIDI; movies MP4; tables and text CSV/JSON/TXT) and a per-row proof or app export path supports it; no when no qualifying exporter exists or the recorded export refuses; not_run when the app has an exporter in code but no per-row full run exists; not_applicable for gap rows with no source file. The converted_export column stays as recorded manifest evidence and is not this definition.",
-        "Values":  ["yes", "no", "not_run", "not_applicable"],
-        "CountsAllRows":  {"yes":  83534, "no":  12342, "not_run":  692, "not_applicable":  7463, "sum":  104031},
-        "CountsNonGapRows":  {"yes":  83534, "no":  12342, "not_run":  692, "not_applicable":  0, "sum":  96568},
-        "Package":  {"Rows":  8193, "PreviewYes":  8189, "ConvertedExportYes":  8191, "PreviewPassingWithoutConvertedExport":  0},
-        "Families":  {
-                    "animation":  {"Rows":  15065, "PreviewYes":  15046, "Yes":  15046, "No":  19, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "audio":  {"Rows":  3, "PreviewYes":  0, "Yes":  3, "No":  0, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "battle-action":  {"Rows":  1011, "PreviewYes":  1011, "Yes":  0, "No":  1011, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "cell":  {"Rows":  138, "PreviewYes":  128, "Yes":  128, "No":  10, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "cell-animation":  {"Rows":  108, "PreviewYes":  108, "Yes":  108, "No":  0, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "code":  {"Rows":  42, "PreviewYes":  0, "Yes":  0, "No":  42, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "collision":  {"Rows":  1178, "PreviewYes":  1178, "Yes":  0, "No":  1178, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "data-table":  {"Rows":  303, "PreviewYes":  289, "Yes":  243, "No":  60, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "effect-table":  {"Rows":  107, "PreviewYes":  107, "Yes":  107, "No":  0, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "event-script":  {"Rows":  736, "PreviewYes":  736, "Yes":  0, "No":  736, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "font":  {"Rows":  25, "PreviewYes":  25, "Yes":  0, "No":  0, "NotRun":  25, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "map":  {"Rows":  667, "PreviewYes":  0, "Yes":  0, "No":  0, "NotRun":  667, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "minimap":  {"Rows":  268, "PreviewYes":  268, "Yes":  268, "No":  0, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "minimap-manifest":  {"Rows":  3, "PreviewYes":  0, "Yes":  0, "No":  3, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "model":  {"Rows":  8822, "PreviewYes":  0, "Yes":  8821, "No":  1, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "movie":  {"Rows":  6, "PreviewYes":  0, "Yes":  6, "No":  0, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "package":  {"Rows":  8193, "PreviewYes":  8189, "Yes":  8191, "No":  2, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "rom-region":  {"Rows":  1, "PreviewYes":  0, "Yes":  0, "No":  1, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "screen-layer":  {"Rows":  38, "PreviewYes":  38, "Yes":  0, "No":  38, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "script":  {"Rows":  1068, "PreviewYes":  1068, "Yes":  0, "No":  1068, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "sound-defines":  {"Rows":  4, "PreviewYes":  3, "Yes":  3, "No":  1, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "sprite":  {"Rows":  1526, "PreviewYes":  1526, "Yes":  1526, "No":  0, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "text":  {"Rows":  49041, "PreviewYes":  47589, "Yes":  47589, "No":  1452, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "texture":  {"Rows":  1495, "PreviewYes":  1495, "Yes":  1495, "No":  0, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "texture-member":  {"Rows":  5609, "PreviewYes":  3652, "Yes":  0, "No":  5609, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "unknown":  {"Rows":  1111, "PreviewYes":  507, "Yes":  0, "No":  1111, "NotRun":  0, "NotApplicable":  0, "TargetFormat":  "", "ExistsToday":  ""},
-                    "unreferenced":  {"Rows":  7463, "PreviewYes":  0, "Yes":  0, "No":  0, "NotRun":  0, "NotApplicable":  7463, "TargetFormat":  "", "ExistsToday":  ""}
-        },
-        "Measurement":  ["docs/workbench/converted-export-measurement-2026-12-23.md", "docs/workbench/converted-export-measurement-2026-12-23.csv", "tests/coverage/Measure-DqixConvertedExport.ps1"]
-    },    "FamilySummary":  [
+                                        "Column":  "converted_export_common_format",
+                                        "SettledDate":  "2026-12-23T04:50:00",
+                                        "Definition":  "The converted export expectation is that the file type is exported instantly to a popular file format. For example, any MIDI sequence must export directly to a format that a separate, unrelated third-party MIDI editor can open. This concept applies to all filetypes. A row counts as converted-export capable only when the app writes a file a common third-party tool can open: images to PNG, models to glTF/GLB/OBJ, audio to WAV/MIDI, movies to MP4, tables and text to CSV/JSON/TXT. Raw-copy export of the stored bytes never counts. A rendered PNG of a table or a preview screenshot is not a converted export for a table or model row.",
+                                        "MeasuredRule":  "yes when the app writes a common-format file (images PNG; models glTF/GLB/OBJ; audio WAV/MIDI; movies MP4; tables and text CSV/JSON/TXT) and a per-row proof or app export path supports it; no when no qualifying exporter exists or the recorded export refuses; not_run when the app has an exporter in code but no per-row full run exists; not_applicable for gap rows with no source file. The converted_export column stays as recorded manifest evidence and is not this definition.",
+                                        "Values":  [
+                                                       "yes",
+                                                       "no",
+                                                       "not_run",
+                                                       "not_applicable"
+                                                   ],
+                                        "CountsAllRows":  {
+                                                              "yes":  88400,
+                                                              "no":  7476,
+                                                              "not_run":  692,
+                                                              "not_applicable":  7463,
+                                                              "sum":  104031
+                                                          },
+                                        "CountsNonGapRows":  {
+                                                                 "yes":  88400,
+                                                                 "no":  7476,
+                                                                 "not_run":  692,
+                                                                 "not_applicable":  0,
+                                                                 "sum":  96568
+                                                             },
+                                        "Package":  {
+                                                        "Rows":  8193,
+                                                        "PreviewYes":  8189,
+                                                        "ConvertedExportYes":  8191,
+                                                        "PreviewPassingWithoutConvertedExport":  0
+                                                    },
+                                        "Families":  {
+                                                         "animation":  {
+                                                                           "Rows":  15065,
+                                                                           "PreviewYes":  15046,
+                                                                           "Yes":  15046,
+                                                                           "No":  19,
+                                                                           "NotRun":  0,
+                                                                           "NotApplicable":  0,
+                                                                           "TargetFormat":  "",
+                                                                           "ExistsToday":  ""
+                                                                       },
+                                                         "audio":  {
+                                                                       "Rows":  3,
+                                                                       "PreviewYes":  0,
+                                                                       "Yes":  3,
+                                                                       "No":  0,
+                                                                       "NotRun":  0,
+                                                                       "NotApplicable":  0,
+                                                                       "TargetFormat":  "",
+                                                                       "ExistsToday":  ""
+                                                                   },
+                                                         "battle-action":  {
+                                                                               "Rows":  1011,
+                                                                               "PreviewYes":  1011,
+                                                                               "Yes":  0,
+                                                                               "No":  1011,
+                                                                               "NotRun":  0,
+                                                                               "NotApplicable":  0,
+                                                                               "TargetFormat":  "",
+                                                                               "ExistsToday":  ""
+                                                                           },
+                                                         "cell":  {
+                                                                      "Rows":  138,
+                                                                      "PreviewYes":  128,
+                                                                      "Yes":  128,
+                                                                      "No":  10,
+                                                                      "NotRun":  0,
+                                                                      "NotApplicable":  0,
+                                                                      "TargetFormat":  "",
+                                                                      "ExistsToday":  ""
+                                                                  },
+                                                         "cell-animation":  {
+                                                                                "Rows":  108,
+                                                                                "PreviewYes":  108,
+                                                                                "Yes":  108,
+                                                                                "No":  0,
+                                                                                "NotRun":  0,
+                                                                                "NotApplicable":  0,
+                                                                                "TargetFormat":  "",
+                                                                                "ExistsToday":  ""
+                                                                            },
+                                                         "code":  {
+                                                                      "Rows":  42,
+                                                                      "PreviewYes":  0,
+                                                                      "Yes":  0,
+                                                                      "No":  42,
+                                                                      "NotRun":  0,
+                                                                      "NotApplicable":  0,
+                                                                      "TargetFormat":  "",
+                                                                      "ExistsToday":  ""
+                                                                  },
+                                                         "collision":  {
+                                                                           "Rows":  1178,
+                                                                           "PreviewYes":  1178,
+                                                                           "Yes":  0,
+                                                                           "No":  1178,
+                                                                           "NotRun":  0,
+                                                                           "NotApplicable":  0,
+                                                                           "TargetFormat":  "",
+                                                                           "ExistsToday":  ""
+                                                                       },
+                                                         "data-table":  {
+                                                                            "Rows":  303,
+                                                                            "PreviewYes":  289,
+                                                                            "Yes":  289,
+                                                                            "No":  14,
+                                                                            "NotRun":  0,
+                                                                            "NotApplicable":  0,
+                                                                            "TargetFormat":  "",
+                                                                            "ExistsToday":  ""
+                                                                        },
+                                                         "effect-table":  {
+                                                                              "Rows":  107,
+                                                                              "PreviewYes":  107,
+                                                                              "Yes":  107,
+                                                                              "No":  0,
+                                                                              "NotRun":  0,
+                                                                              "NotApplicable":  0,
+                                                                              "TargetFormat":  "",
+                                                                              "ExistsToday":  ""
+                                                                          },
+                                                         "event-script":  {
+                                                                              "Rows":  736,
+                                                                              "PreviewYes":  736,
+                                                                              "Yes":  0,
+                                                                              "No":  736,
+                                                                              "NotRun":  0,
+                                                                              "NotApplicable":  0,
+                                                                              "TargetFormat":  "",
+                                                                              "ExistsToday":  ""
+                                                                          },
+                                                         "font":  {
+                                                                      "Rows":  25,
+                                                                      "PreviewYes":  25,
+                                                                      "Yes":  0,
+                                                                      "No":  0,
+                                                                      "NotRun":  25,
+                                                                      "NotApplicable":  0,
+                                                                      "TargetFormat":  "",
+                                                                      "ExistsToday":  ""
+                                                                  },
+                                                         "map":  {
+                                                                     "Rows":  667,
+                                                                     "PreviewYes":  0,
+                                                                     "Yes":  0,
+                                                                     "No":  0,
+                                                                     "NotRun":  667,
+                                                                     "NotApplicable":  0,
+                                                                     "TargetFormat":  "",
+                                                                     "ExistsToday":  ""
+                                                                 },
+                                                         "minimap":  {
+                                                                         "Rows":  268,
+                                                                         "PreviewYes":  268,
+                                                                         "Yes":  268,
+                                                                         "No":  0,
+                                                                         "NotRun":  0,
+                                                                         "NotApplicable":  0,
+                                                                         "TargetFormat":  "",
+                                                                         "ExistsToday":  ""
+                                                                     },
+                                                         "minimap-manifest":  {
+                                                                                  "Rows":  3,
+                                                                                  "PreviewYes":  0,
+                                                                                  "Yes":  0,
+                                                                                  "No":  3,
+                                                                                  "NotRun":  0,
+                                                                                  "NotApplicable":  0,
+                                                                                  "TargetFormat":  "",
+                                                                                  "ExistsToday":  ""
+                                                                              },
+                                                         "model":  {
+                                                                       "Rows":  8822,
+                                                                       "PreviewYes":  0,
+                                                                       "Yes":  8821,
+                                                                       "No":  1,
+                                                                       "NotRun":  0,
+                                                                       "NotApplicable":  0,
+                                                                       "TargetFormat":  "",
+                                                                       "ExistsToday":  ""
+                                                                   },
+                                                         "movie":  {
+                                                                       "Rows":  6,
+                                                                       "PreviewYes":  0,
+                                                                       "Yes":  6,
+                                                                       "No":  0,
+                                                                       "NotRun":  0,
+                                                                       "NotApplicable":  0,
+                                                                       "TargetFormat":  "",
+                                                                       "ExistsToday":  ""
+                                                                   },
+                                                         "package":  {
+                                                                         "Rows":  8193,
+                                                                         "PreviewYes":  8189,
+                                                                         "Yes":  8191,
+                                                                         "No":  2,
+                                                                         "NotRun":  0,
+                                                                         "NotApplicable":  0,
+                                                                         "TargetFormat":  "",
+                                                                         "ExistsToday":  ""
+                                                                     },
+                                                         "rom-region":  {
+                                                                            "Rows":  1,
+                                                                            "PreviewYes":  0,
+                                                                            "Yes":  0,
+                                                                            "No":  1,
+                                                                            "NotRun":  0,
+                                                                            "NotApplicable":  0,
+                                                                            "TargetFormat":  "",
+                                                                            "ExistsToday":  ""
+                                                                        },
+                                                         "screen-layer":  {
+                                                                              "Rows":  38,
+                                                                              "PreviewYes":  38,
+                                                                              "Yes":  0,
+                                                                              "No":  38,
+                                                                              "NotRun":  0,
+                                                                              "NotApplicable":  0,
+                                                                              "TargetFormat":  "",
+                                                                              "ExistsToday":  ""
+                                                                          },
+                                                         "script":  {
+                                                                        "Rows":  1068,
+                                                                        "PreviewYes":  1068,
+                                                                        "Yes":  0,
+                                                                        "No":  1068,
+                                                                        "NotRun":  0,
+                                                                        "NotApplicable":  0,
+                                                                        "TargetFormat":  "",
+                                                                        "ExistsToday":  ""
+                                                                    },
+                                                         "sound-defines":  {
+                                                                               "Rows":  4,
+                                                                               "PreviewYes":  3,
+                                                                               "Yes":  3,
+                                                                               "No":  1,
+                                                                               "NotRun":  0,
+                                                                               "NotApplicable":  0,
+                                                                               "TargetFormat":  "",
+                                                                               "ExistsToday":  ""
+                                                                           },
+                                                         "sprite":  {
+                                                                        "Rows":  1526,
+                                                                        "PreviewYes":  1526,
+                                                                        "Yes":  1526,
+                                                                        "No":  0,
+                                                                        "NotRun":  0,
+                                                                        "NotApplicable":  0,
+                                                                        "TargetFormat":  "",
+                                                                        "ExistsToday":  ""
+                                                                    },
+                                                         "text":  {
+                                                                      "Rows":  49041,
+                                                                      "PreviewYes":  47589,
+                                                                      "Yes":  47589,
+                                                                      "No":  1452,
+                                                                      "NotRun":  0,
+                                                                      "NotApplicable":  0,
+                                                                      "TargetFormat":  "",
+                                                                      "ExistsToday":  ""
+                                                                  },
+                                                         "texture":  {
+                                                                         "Rows":  1495,
+                                                                         "PreviewYes":  1495,
+                                                                         "Yes":  1495,
+                                                                         "No":  0,
+                                                                         "NotRun":  0,
+                                                                         "NotApplicable":  0,
+                                                                         "TargetFormat":  "",
+                                                                         "ExistsToday":  ""
+                                                                     },
+                                                         "texture-member":  {
+                                                                                "Rows":  5609,
+                                                                                "PreviewYes":  3652,
+                                                                                "Yes":  4820,
+                                                                                "No":  789,
+                                                                                "NotRun":  0,
+                                                                                "NotApplicable":  0,
+                                                                                "TargetFormat":  "",
+                                                                                "ExistsToday":  ""
+                                                                            },
+                                                         "unknown":  {
+                                                                         "Rows":  1111,
+                                                                         "PreviewYes":  507,
+                                                                         "Yes":  0,
+                                                                         "No":  1111,
+                                                                         "NotRun":  0,
+                                                                         "NotApplicable":  0,
+                                                                         "TargetFormat":  "",
+                                                                         "ExistsToday":  ""
+                                                                     },
+                                                         "unreferenced":  {
+                                                                              "Rows":  7463,
+                                                                              "PreviewYes":  0,
+                                                                              "Yes":  0,
+                                                                              "No":  0,
+                                                                              "NotRun":  0,
+                                                                              "NotApplicable":  7463,
+                                                                              "TargetFormat":  "",
+                                                                              "ExistsToday":  ""
+                                                                          }
+                                                     },
+                                        "Measurement":  [
+                                                            "docs/workbench/converted-export-measurement-2026-12-23.md",
+                                                            "docs/workbench/converted-export-measurement-2026-12-23.csv",
+                                                            "tests/coverage/Measure-DqixConvertedExport.ps1"
+                                                        ]
+                                    },
+    "FamilySummary":  [
                           {
                               "Family":  "animation",
                               "Rows":  15065,
@@ -2768,6 +3038,22 @@
                       ],
     "Sources":  [
                     {
+                        "Path":  "docs/workbench/export-sound-common-format-manifest-2026-12-23.tsv",
+                        "SHA256":  "9be802c3d449866319ff9def93487ba5a78b077cc20dcf246fcda596f9fa2843",
+                        "Role":  "converted-export-per-row",
+                        "Rows":  111,
+                        "JoinedRows":  111,
+                        "Note":  "identity equals inventory OriginalPath; status pass/refused; BEFF effect-table CSV/JSON/raw and SADL sound-defines CSV/JSON/raw proof checked with independent Python readers"
+                    },
+                    {
+                        "Path":  "docs/workbench/export-package-common-format-manifest-2026-12-23.tsv",
+                        "SHA256":  "4c1f8657bcf3ae96665c146cccaef5382620f6278770d93e06d1d54313647d6e",
+                        "Role":  "converted-export-per-row",
+                        "Rows":  8193,
+                        "JoinedRows":  8193,
+                        "Note":  "identity equals inventory ResourceId; status pass/refused; package ZIP of member files plus manifest.json; pass requires zip_reader, sevenzip_test, child_hashes all pass and a 64-hex zip_sha256; zero-member GPC2 rows refused with offset, header bytes and format id"
+                    },
+                    {
                         "Path":  "docs/workbench/export-texture-full-manifest-2026-12-16.tsv",
                         "SHA256":  "0297b216b40cc205d0eaa3ecce123c580867a9114d66a4f520e4c6c98f0fea68",
                         "Role":  "converted-export-per-row",
@@ -2800,7 +3086,7 @@
                         "Note":  "animation by OriginalPath; cell/cell-animation joined through TEXTURE_2D/files.csv package Id -\u003e Source; movie/audio by unique OriginalFilename"
                     },
                     {
-                        "Path":  "%USERPROFILE%\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f\\TEXTURE_2D\\files.csv",
+                        "Path":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f\\TEXTURE_2D\\files.csv",
                         "SHA256":  "139c1d4558f37185acd1fd71afd7ef24fe3bce6efa9a0e083c04cb628c80f317",
                         "Role":  "join-table",
                         "Rows":  81110,
@@ -2822,6 +3108,38 @@
                         "Rows":  61,
                         "JoinedRows":  61,
                         "Note":  "path equals inventory OriginalPath; kept separate from text export; a pass here can turn a text refusal into converted-export yes"
+                    },
+                    {
+                        "Path":  "docs/workbench/export-data-table-common-format-manifest-2026-12-23.tsv",
+                        "SHA256":  "0dcc28f6b72238c993a84eb6094cfb8a483e014e8385c4252f159a505d9fa366",
+                        "Role":  "converted-export-per-row",
+                        "Rows":  60,
+                        "JoinedRows":  60,
+                        "Note":  "60 open data-table rows; identity equals inventory ResourceId and OriginalPath; 46 parsed NAT members pass CSV/JSON checked with Microsoft Excel 16.0 and Python 3.11 csv/json; 14 named refusals carry their exact ROM reason into failure_reason"
+                    },
+                    {
+                        "Path":  "docs/workbench/export-data-table-common-format-proof-2026-12-23.tsv",
+                        "SHA256":  "3735974554d60fbd0123b824e693de6f8e52218e28f75830ad183955533afb96",
+                        "Role":  "evidence-doc",
+                        "Rows":  null,
+                        "JoinedRows":  null,
+                        "Note":  "data-table common-format proof summary: 60 open rows, 46 CSV/JSON export passes, 14 named refusals with exact ROM reasons; independent Excel and Python CSV/JSON checks"
+                    },
+                    {
+                        "Path":  "docs/workbench/export-texture-member-common-format-manifest-2026-12-23.tsv",
+                        "SHA256":  "8fd1eb2f5221236db32d276941cd32f78516543bd425bd410b0d39876ef91af3",
+                        "Role":  "converted-export-per-row",
+                        "Rows":  5609,
+                        "JoinedRows":  5609,
+                        "Note":  "identity equals inventory ResourceId and OriginalPath; 4,820 pass (1,168 image members PNG; 3,652 BCFG clip-list CSV, 120 also table PNG); 789 named refusals (224 NCGR no grid, 126 BCFG header variants, 291 BNSC pairing, 148 BNCG palette) carry exact ROM reasons into failure_reason"
+                    },
+                    {
+                        "Path":  "docs/workbench/export-texture-member-common-format-proof-2026-12-23.tsv",
+                        "SHA256":  "ebf161c27063d61568ba29867cb14a295b4f7ab2893fb82814948eb5c32c0178",
+                        "Role":  "evidence-doc",
+                        "Rows":  null,
+                        "JoinedRows":  null,
+                        "Note":  "texture-member common-format proof summary: 5,609 rows, 4,820 passes (1,288 PNG files + 3,652 BCFG clip-list CSV files), 789 named refusals in 4 groups; real-ROM probe with 0 export failures"
                     },
                     {
                         "Path":  "docs/workbench/export-font-full-manifest-2026-12-16.tsv",
@@ -2945,11 +3263,35 @@
                     },
                     {
                         "Path":  "docs/workbench/manifests/README.md",
-                        "SHA256":  "224b77cc3cbcc646ca9195565ad2d0524c5766e2b36f7a41935f493f1be9141c",
+                        "SHA256":  "974b3dffd4cbd92152373935777268651621364dc6c225ac6d58eadc0888b56e",
                         "Role":  "evidence-doc",
                         "Rows":  null,
                         "JoinedRows":  null,
                         "Note":  "expected Agent 1 and Agent 2 per-resource manifest paths and columns"
+                    },
+                    {
+                        "Path":  "docs/workbench/data-table-common-export-2026-12-23.md",
+                        "SHA256":  "01515ef6a2c76596711281d2c9093363db6dfb25a6ec60a76ef60905047f87c2",
+                        "Role":  "evidence-doc",
+                        "Rows":  null,
+                        "JoinedRows":  null,
+                        "Note":  "data-table common-format CSV/JSON export proof for the 60 open rows: 46 pass, 14 named refusals with ROM reasons"
+                    },
+                    {
+                        "Path":  "docs/workbench/q2f-texture-member-export-2026-12-23.md",
+                        "SHA256":  "65d9067f43b86ba7757310f2985433caad158ae8dba03364547bda360ca61b45",
+                        "Role":  "evidence-doc",
+                        "Rows":  null,
+                        "JoinedRows":  null,
+                        "Note":  "texture-member common-format PNG and BCFG clip-list export proof: 4,820 pass, 789 named refusals in 4 groups"
+                    },
+                    {
+                        "Path":  "docs/workbench/q2g-package-export-2026-12-23.md",
+                        "SHA256":  "cf8b7b4657c832d4ce2be6dbed15b9be488639d36a43319e30ef6ee675723371",
+                        "Role":  "evidence-doc",
+                        "Rows":  null,
+                        "JoinedRows":  null,
+                        "Note":  "package common-format ZIP export proof: 8,191 pass, 2 zero-member GPC2 refusals"
                     },
                     {
                         "Path":  "docs/workbench/coverage-timings.csv",
@@ -2968,7 +3310,7 @@
                         "Note":  "56 outcome rows across 53 family/format groups; per-row route outcome derived from case-insensitive family+format plus the unknown/unknown split: 4 pack_lv5 font-bank rows to Game fonts, 3 loose BIN rows to Loose BIN, 85 tdata CountOffset sections and 515 other rows to Generic inspector with named reasons; 7,463 unreferenced gap rows stay named no-panel"
                     },
                     {
-                        "Path":  "%USERPROFILE%\\Desktop\\v1-acceptance\\a2-reconciliation-2026-12-15\\inv-run1\\universal-inventory.json",
+                        "Path":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\a2-reconciliation-2026-12-15\\inv-run1\\universal-inventory.json",
                         "SHA256":  "8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee",
                         "Role":  "inventory",
                         "Rows":  104031,
@@ -2976,7 +3318,7 @@
                         "Note":  "canonical universal-inventory.json; pinned SHA-256; 27 families; 96,568 non-gap rows"
                     },
                     {
-                        "Path":  "%USERPROFILE%\\Desktop\\v1-acceptance\\a3-acceptance-2026-12-15\\acceptance-run1\\allfiles-acceptance-receipt.json",
+                        "Path":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\a3-acceptance-2026-12-15\\acceptance-run1\\allfiles-acceptance-receipt.json",
                         "SHA256":  "fe2c1f532e1cbd49e4cba9390149ff8992475c1720c63b667d88957869f19bc7",
                         "Role":  "acceptance-receipt-old-exe",
                         "Rows":  670,
@@ -3719,7 +4061,7 @@
                                                          "ValueMs":  24152,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Old exe/workspace baseline; cold cache catalog build; not re-run"
                                                      },
                                                      {
@@ -3727,7 +4069,7 @@
                                                          "ValueMs":  47307,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Old exe/workspace baseline; build universal inventory from ROM; not re-run"
                                                      },
                                                      {
@@ -3735,7 +4077,7 @@
                                                          "ValueMs":  3908,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Old exe/workspace baseline; parse and load universal-inventory.json; not re-run; routing audit separately measured 5606"
                                                      },
                                                      {
@@ -3743,7 +4085,7 @@
                                                          "ValueMs":  3636,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Old exe/workspace baseline; load inventory and show first page of 500 rows; not re-run"
                                                      },
                                                      {
@@ -3751,7 +4093,7 @@
                                                          "ValueMs":  9,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Old exe/workspace baseline; not re-run"
                                                      },
                                                      {
@@ -3759,7 +4101,7 @@
                                                          "ValueMs":  138,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Old exe/workspace baseline; not re-run"
                                                      },
                                                      {
@@ -3767,7 +4109,7 @@
                                                          "ValueMs":  24,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Old exe/workspace baseline; not re-run"
                                                      },
                                                      {
@@ -3775,7 +4117,7 @@
                                                          "ValueMs":  47,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Old exe/workspace baseline; not re-run"
                                                      },
                                                      {
@@ -3783,7 +4125,7 @@
                                                          "ValueMs":  27,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Old exe/workspace baseline; not re-run"
                                                      },
                                                      {
@@ -3791,7 +4133,7 @@
                                                          "ValueMs":  62,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Old exe/workspace baseline; raw single export; not re-run"
                                                      },
                                                      {
@@ -3799,7 +4141,7 @@
                                                          "ValueMs":  2300,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Old exe/workspace baseline; raw batch export; not re-run"
                                                      },
                                                      {
@@ -3807,7 +4149,7 @@
                                                          "ValueMs":  82,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Old exe/workspace baseline; raw export hash verification; not re-run"
                                                      },
                                                      {
@@ -3815,7 +4157,7 @@
                                                          "ValueMs":  3,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Preview: read and decode first 2D map OBG; not re-run"
                                                      },
                                                      {
@@ -3823,7 +4165,7 @@
                                                          "ValueMs":  46,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Preview: model load/convert; not re-run"
                                                      },
                                                      {
@@ -3831,7 +4173,7 @@
                                                          "ValueMs":  5,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Preview: movie; not re-run"
                                                      },
                                                      {
@@ -3839,7 +4181,7 @@
                                                          "ValueMs":  18,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Preview: audio; not re-run"
                                                      },
                                                      {
@@ -3847,7 +4189,7 @@
                                                          "ValueMs":  15,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Preview/container expand; not re-run"
                                                      },
                                                      {
@@ -3855,7 +4197,7 @@
                                                          "ValueMs":  102,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Converted export one model to glTF; not re-run"
                                                      },
                                                      {
@@ -3863,7 +4205,7 @@
                                                          "ValueMs":  12,
                                                          "Status":  "measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Converted export verification; not re-run"
                                                      },
                                                      {
@@ -3887,7 +4229,7 @@
                                                          "ValueMs":  null,
                                                          "Status":  "not_measured",
                                                          "MeasuredAt":  "2026-12-15",
-                                                         "Source":  "%USERPROFILE%/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
+                                                         "Source":  "C:/Users/johnn/Desktop/v1-acceptance/a3-acceptance-2026-12-15/perf-suite/performance.csv",
                                                          "Note":  "Reparse-point path rejected in probe; not measured"
                                                      },
                                                      {

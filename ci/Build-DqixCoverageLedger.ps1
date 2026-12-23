@@ -598,6 +598,85 @@ foreach ($r in $typedRows) {
 }
 Add-SourceRecord $typedManifest 'converted-export-per-row' $typedRows.Count $typedJoined 'path equals inventory OriginalPath; kept separate from text export; a pass here can turn a text refusal into converted-export yes'
 
+# data-table common-format proof manifest (60 open rows: 46 parsed NAT CSV/JSON passes, 14 named refusals).
+$dataTableCommonManifestPath = Join-Path $Workbench 'export-data-table-common-format-manifest-2026-12-23.tsv'
+if (Test-Path -LiteralPath $dataTableCommonManifestPath -PathType Leaf) {
+    $dtcRows = @(Read-Table $dataTableCommonManifestPath)
+    $dtcJoined = 0; $dtcPass = 0; $dtcRefused = 0
+    foreach ($r in $dtcRows) {
+        $rid = (Field $r 'resource_id').Trim()
+        $origPath = (Field $r 'original_path').Trim()
+        $st = (Field $r 'status').Trim().ToLowerInvariant()
+        $reason = (Field $r 'reason').Trim()
+        if ($rid.Length -eq 0) { Fail 'data-table common-format manifest row has an empty resource_id' }
+        if (!$byId.ContainsKey($rid)) { Fail ('data-table common-format manifest resource_id is not in the inventory: ' + $rid) }
+        if ([string]$byId[$rid]['ResourceCategory'] -ne 'data-table') { Fail ('data-table common-format manifest row is not data-table: ' + $rid) }
+        if ($origPath.Length -gt 0 -and $origPath -ne [string]$byId[$rid]['OriginalPath']) { Fail ('data-table common-format manifest original_path does not match the inventory for ' + $rid) }
+        if ($st -ne 'pass' -and $st -ne 'refused') { Fail ('data-table common-format manifest status is not pass/refused: ' + $st + ' for ' + $rid) }
+        Add-Token $rid 'export-datatable-common'
+        if ($st -eq 'pass') {
+            $commonConverted[$rid] = 'yes'
+            $dtcPass++
+        } else {
+            if ($reason.Length -eq 0) { Fail ('data-table common-format refusal has no ROM reason for ' + $rid) }
+            $commonConverted[$rid] = 'no'
+            Add-FailureReason $exportRefusal $rid $reason 'converted export'
+            $dtcRefused++
+        }
+        $dtcJoined++
+    }
+    if ($dtcRows.Count -ne 60 -or $dtcPass -ne 46 -or $dtcRefused -ne 14) { Fail ('data-table common-format manifest rows/pass/refused ' + $dtcRows.Count + '/' + $dtcPass + '/' + $dtcRefused + ', expected 60/46/14') }
+    Add-SourceRecord $dataTableCommonManifestPath 'converted-export-per-row' $dtcRows.Count $dtcJoined '60 open data-table rows; identity equals inventory ResourceId and OriginalPath; 46 parsed NAT members pass CSV/JSON checked with Microsoft Excel 16.0 and Python 3.11 csv/json; 14 named refusals carry their exact ROM reason into failure_reason'
+    $dataTableProofPath = Join-Path $Workbench 'export-data-table-common-format-proof-2026-12-23.tsv'
+    if (Test-Path -LiteralPath $dataTableProofPath -PathType Leaf) {
+        Add-SourceRecord $dataTableProofPath 'evidence-doc' $null $null 'data-table common-format proof summary: 60 open rows, 46 CSV/JSON export passes, 14 named refusals with exact ROM reasons; independent Excel and Python CSV/JSON checks'
+    }
+}
+
+# Texture-member common-format proof manifest (5,609 rows: 4,820 passes, 789 named refusals).
+$commonMember = @{}
+$memberCommonManifestPath = Join-Path $Workbench 'export-texture-member-common-format-manifest-2026-12-23.tsv'
+if (Test-Path -LiteralPath $memberCommonManifestPath -PathType Leaf) {
+    $tmcRows = @(Read-Table $memberCommonManifestPath)
+    $tmcJoined = 0; $tmcPass = 0; $tmcRefused = 0
+    $tmcGroups = @{}
+    foreach ($r in $tmcRows) {
+        $rid = (Field $r 'resource_id').Trim()
+        $origPath = (Field $r 'original_path').Trim()
+        $st = (Field $r 'status').Trim().ToLowerInvariant()
+        $kind = (Field $r 'export_kind').Trim().ToLowerInvariant()
+        $group = (Field $r 'refusal_group').Trim()
+        $reason = (Field $r 'reason').Trim()
+        if ($rid.Length -eq 0) { Fail 'texture-member common-format manifest row has an empty resource_id' }
+        if (!$byId.ContainsKey($rid)) { Fail ('texture-member common-format manifest resource_id is not in the inventory: ' + $rid) }
+        if ([string]$byId[$rid]['ResourceCategory'] -ne 'texture-member') { Fail ('texture-member common-format manifest row is not texture-member: ' + $rid) }
+        if ($origPath.Length -gt 0 -and $origPath -ne [string]$byId[$rid]['OriginalPath']) { Fail ('texture-member common-format manifest original_path does not match the inventory for ' + $rid) }
+        if ($commonMember.ContainsKey($rid)) { Fail ('texture-member common-format manifest has duplicate resource_id ' + $rid) }
+        Add-Token $rid 'export-texture-member'
+        if ($st -eq 'pass') {
+            if ($kind -ne 'png' -and $kind -ne 'csv' -and $kind -ne 'csv+png') { Fail ('texture-member common-format pass has unknown export_kind ' + $kind + ' for ' + $rid) }
+            $commonMember[$rid] = 'yes'
+            $tmcPass++
+        } elseif ($st -eq 'refused') {
+            if ($reason.Length -eq 0) { Fail ('texture-member common-format refusal has no ROM reason for ' + $rid) }
+            if ($group -ne 'NCGR no grid' -and $group -ne 'BCFG header variants' -and $group -ne 'BNSC pairing' -and $group -ne 'BNCG palette') { Fail ('texture-member common-format refusal has unknown refusal_group ' + $group + ' for ' + $rid) }
+            $commonMember[$rid] = 'no'
+            Add-FailureReason $exportRefusal $rid $reason 'converted export'
+            if (!$tmcGroups.ContainsKey($group)) { $tmcGroups[$group] = 0 }
+            $tmcGroups[$group] = [int]$tmcGroups[$group] + 1
+            $tmcRefused++
+        } else { Fail ('texture-member common-format manifest status is not pass/refused: ' + $st + ' for ' + $rid) }
+        $tmcJoined++
+    }
+    if ($tmcRows.Count -ne 5609 -or $tmcPass -ne 4820 -or $tmcRefused -ne 789) { Fail ('texture-member common-format manifest rows/pass/refused ' + $tmcRows.Count + '/' + $tmcPass + '/' + $tmcRefused + ', expected 5609/4820/789') }
+    if ([int]$tmcGroups['NCGR no grid'] -ne 224 -or [int]$tmcGroups['BCFG header variants'] -ne 126 -or [int]$tmcGroups['BNSC pairing'] -ne 291 -or [int]$tmcGroups['BNCG palette'] -ne 148) { Fail 'texture-member common-format refusal groups do not match 224 NCGR no grid / 126 BCFG header variants / 291 BNSC pairing / 148 BNCG palette' }
+    Add-SourceRecord $memberCommonManifestPath 'converted-export-per-row' $tmcRows.Count $tmcJoined 'identity equals inventory ResourceId and OriginalPath; 4,820 pass (1,168 image members PNG; 3,652 BCFG clip-list CSV, 120 also table PNG); 789 named refusals (224 NCGR no grid, 126 BCFG header variants, 291 BNSC pairing, 148 BNCG palette) carry exact ROM reasons into failure_reason'
+    $memberProofPath = Join-Path $Workbench 'export-texture-member-common-format-proof-2026-12-23.tsv'
+    if (Test-Path -LiteralPath $memberProofPath -PathType Leaf) {
+        Add-SourceRecord $memberProofPath 'evidence-doc' $null $null 'texture-member common-format proof summary: 5,609 rows, 4,820 passes (1,288 PNG files + 3,652 BCFG clip-list CSV files), 789 named refusals in 4 groups; real-ROM probe with 0 export failures'
+    }
+}
+
 # font glyph manifest is not per inventory row
 $fontManifest = Join-Path $Workbench 'export-font-full-manifest-2026-12-16.tsv'
 $fontRows = @(Read-Table $fontManifest)
@@ -897,7 +976,10 @@ $evidenceDocs = @(
     @{ Path = $rawAuditDoc; Note = 'Agent 1 universal raw-export audit 2026-12-17; family-level in-memory read+hash aggregate and 154 per-row disk samples' },
     @{ Path = $loadTimesDoc; Note = 'Agent 1 2026-12-18 load metric definitions and preparation/startup measurements (load.prep_rom, load.prep_stage.*, load.workspace_open, load.startup.*)' },
     @{ Path = $loadMetricsDoc; Note = 'fixed named load metric names and earlier measurements; definitions remain canonical' },
-    @{ Path = (Join-Path $Workbench 'manifests\README.md'); Note = 'expected Agent 1 and Agent 2 per-resource manifest paths and columns' }
+    @{ Path = (Join-Path $Workbench 'manifests\README.md'); Note = 'expected Agent 1 and Agent 2 per-resource manifest paths and columns' },
+    @{ Path = (Join-Path $Workbench 'data-table-common-export-2026-12-23.md'); Note = 'data-table common-format CSV/JSON export proof for the 60 open rows: 46 pass, 14 named refusals with ROM reasons' },
+    @{ Path = (Join-Path $Workbench 'q2f-texture-member-export-2026-12-23.md'); Note = 'texture-member common-format PNG and BCFG clip-list export proof: 4,820 pass, 789 named refusals in 4 groups' },
+    @{ Path = (Join-Path $Workbench 'q2g-package-export-2026-12-23.md'); Note = 'package common-format ZIP export proof: 8,191 pass, 2 zero-member GPC2 refusals' }
 )
 foreach ($doc in $evidenceDocs) {
     Add-SourceRecord $doc.Path 'evidence-doc' $null $null $doc.Note
@@ -1147,6 +1229,7 @@ try {
         elseif ($fam -eq 'map' -or $fam -eq 'font') { $commonVal = 'not_run' }
         elseif ($commonPackage.ContainsKey($rid)) { $commonVal = [string]$commonPackage[$rid] }
         elseif ($commonSound.ContainsKey($rid)) { $commonVal = [string]$commonSound[$rid] }
+        elseif ($commonMember.ContainsKey($rid)) { $commonVal = [string]$commonMember[$rid] }
         elseif ($commonConverted.ContainsKey($rid)) { $commonVal = [string]$commonConverted[$rid] }
         else { $commonVal = 'no' }
         $commonCode = $commonStatusIndex[$commonVal]
@@ -1376,11 +1459,13 @@ for ($fi = 0; $fi -lt $famCount; $fi++) {
     $fn = $famNamesSorted[$fi]
     $commonFamilySummary[$fn] = [ordered]@{
         Rows = [int]$famRows[$fi]
-        NonGapRows = [int]$famNgArr[$fi]
+        PreviewYes = [int]$familySummary[$fi].YesNonGapRows['preview']
         Yes = [int]$commonFamCount[$fi * 4 + 0]
         No = [int]$commonFamCount[$fi * 4 + 1]
         NotRun = [int]$commonFamCount[$fi * 4 + 2]
         NotApplicable = [int]$commonFamCount[$fi * 4 + 3]
+        TargetFormat = ''
+        ExistsToday = ''
     }
 }
 
@@ -1653,8 +1738,20 @@ function Build-MarkdownSummary($S) {
     Add-Line ('| not_applicable | ' + $S.ConvertedExportCommonFormat.CountsAllRows.not_applicable + ' |')
     Add-Line ('| sum | ' + $S.ConvertedExportCommonFormat.CountsAllRows.sum + ' |')
     Add-Line ''
+    Add-Line '| Family | Rows | Preview yes | Target format | Converted export exists today | yes | no | not_run | not_applicable |'
+    Add-Line '| --- | ---: | ---: | --- | --- | ---: | ---: | ---: | ---: |'
+    foreach ($fs in $S.FamilySummary) {
+        $cfam = $S.ConvertedExportCommonFormat.Families[$fs.Family]
+        Add-Line ('| ' + $fs.Family + ' | ' + $fs.Rows + ' | ' + $cfam.PreviewYes + ' | ' + [string]$cfam.TargetFormat + ' | ' + [string]$cfam.ExistsToday + ' | ' + $cfam.Yes + ' | ' + $cfam.No + ' | ' + $cfam.NotRun + ' | ' + $cfam.NotApplicable + ' |')
+    }
+    Add-Line ''
     Add-Line ('- Package rows: ' + $S.ConvertedExportCommonFormat.Package.Rows + ' ledger rows, ' + $S.ConvertedExportCommonFormat.Package.PreviewYes + ' passed preview. Package rows with a converted export in a common file format: ' + $S.ConvertedExportCommonFormat.Package.ConvertedExportYes + ' of ' + $S.ConvertedExportCommonFormat.Package.Rows + ' total rows (' + $S.ConvertedExportCommonFormat.Package.ConvertedExportYes + ' pass; ' + ($S.ConvertedExportCommonFormat.Package.Rows - $S.ConvertedExportCommonFormat.Package.ConvertedExportYes) + ' zero-member GPC2 rows refused by name; ' + $S.ConvertedExportCommonFormat.Package.PreviewPassingWithoutConvertedExport + ' preview-passing rows without a converted export). Package ZIP export writes member files plus manifest.json; raw package copy stays separate.')
-    Add-Line '- Families with no converted export yet: battle-action, code, collision, effect-table, event-script, minimap-manifest, rom-region, screen-layer, script, sound-defines, texture-member, unknown. map (glTF/OBJ exporter in code) and font (glyph PNG export, not row-mapped) are not_run per row; unreferenced gaps are not_applicable.'
+    $noCommonYet = @()
+    foreach ($f in $S.FamilySummary) {
+        if ($f.Family -eq 'unreferenced' -or $f.Family -eq 'font' -or $f.Family -eq 'map') { continue }
+        if ([int]$S.ConvertedExportCommonFormat.Families[$f.Family].Yes -eq 0) { $noCommonYet += ('`' + $f.Family + '`') }
+    }
+    Add-Line ('- Families with no converted export yet: ' + ($noCommonYet -join ', ') + '. `map` (glTF/OBJ exporter in code) and `font` (glyph PNG export, not row-mapped) are `not_run` per row; `unreferenced` gaps are `not_applicable`.')
     Add-Line '- Full per-family measurement: docs/workbench/converted-export-measurement-2026-12-23.md and .csv (tests/coverage/Measure-DqixConvertedExport.ps1).'
     Add-Line ''
     Add-Line '## Evidence manifests and aggregate evidence'
