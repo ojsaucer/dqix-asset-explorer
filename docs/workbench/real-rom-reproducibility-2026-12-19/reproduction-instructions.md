@@ -76,7 +76,7 @@ In each workspace build folder:
 From the worktree at `6e984b0` with the docs present:
 
 ```powershell
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixPublicReadiness.ps1
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixPublicReadiness.ps1
 ```
 
 Expected result: exit 0, `PASS: all 144 ROM-free readiness suites with 14 skip report(s)`. A skip is not a pass; the skipped suites are listed in `logs/gate-romfree.log`.

@@ -191,8 +191,8 @@ function Invoke-ValidateStage {
     Write-Step 'validate: required files'
     $required = @(
         'AGENTS.md', 'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'dqix-release-files.json',
-        'tests/registry.json', 'Test-DqixPublicReadiness.ps1', 'Test-DqixTestRegistry.ps1',
-        'Publish-DqixSingleFile.ps1', 'Verify-DqixDependencies.ps1', '.gitattributes'
+        'tests/registry.json', 'scripts/Test-DqixPublicReadiness.ps1', 'scripts/Test-DqixTestRegistry.ps1',
+        'scripts/Publish-DqixSingleFile.ps1', 'scripts/Verify-DqixDependencies.ps1', '.gitattributes'
     )
     $missing = @()
     foreach ($relative in $required) {
@@ -272,7 +272,7 @@ function Invoke-ValidateStage {
     Assert-Sha256 $script:Pin.FfmpegPath $script:Pin.FfmpegSha256 'FFmpeg'
 
     Write-Step 'validate: the test registry agrees with the gate'
-    $registry = Join-Path $RepoRoot 'Test-DqixTestRegistry.ps1'
+    $registry = Join-Path $RepoRoot 'scripts\Test-DqixTestRegistry.ps1'
     $code = Invoke-Native (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', $registry) $RepoRoot
     if ($code -ne 0) { Fail ('Test-DqixTestRegistry.ps1 exited ' + $code + '. A test script that is not registered, or a registry entry the gate does not run, stops here.') }
     Passed 'the test registry and the gate agree'
@@ -356,7 +356,7 @@ function Write-GateFallbackJunit([string]$Path, [string]$Failure, [string]$LogPa
 }
 function Invoke-TestStage {
     Write-Step 'test: the full ROM-free readiness gate'
-    $gate = Join-Path $RepoRoot 'Test-DqixPublicReadiness.ps1'
+    $gate = Join-Path $RepoRoot 'scripts\Test-DqixPublicReadiness.ps1'
     if (!(Test-Path -LiteralPath $gate)) { Fail 'Test-DqixPublicReadiness.ps1 is missing.' }
     $log = Join-Path ([IO.Path]::GetTempPath()) ('dqix-pipeline-gate-' + [guid]::NewGuid().ToString('N') + '.log')
     $errLog = $log + '.err'
@@ -447,7 +447,7 @@ function Invoke-TestStage {
 function Invoke-PackageStage {
     Write-Step 'package: one self-contained executable'
     Assert-CleanTrackedTree
-    $publish = Join-Path $RepoRoot 'Publish-DqixSingleFile.ps1'
+    $publish = Join-Path $RepoRoot 'scripts\Publish-DqixSingleFile.ps1'
     if (!(Test-Path -LiteralPath $publish)) { Fail 'Publish-DqixSingleFile.ps1 is missing.' }
     $out = Get-DistPath
     if (!(Test-Path -LiteralPath $out)) { New-Item -ItemType Directory -Path $out -Force | Out-Null }

@@ -80,7 +80,7 @@ if ($null -eq ('DqixLooseBinPreview' -as [type]) -or $null -eq ('DqixLooseBinPre
     $DqixCompileExtras = @('src/DqixDesktop/Shell/DqixThemedSplit.cs', 'src/DqixDesktop/Shell/AllFilesPage.cs',
         'DqixCensusRules.cs', 'DqixUniversalInventory.cs')
     Push-Location $Root
-    try { . (Join-Path $Root 'CompileAll2.ps1') }
+    try { . (Join-Path $Root 'scripts\CompileAll2.ps1') }
     finally { Pop-Location }
 }
 if ($null -eq ('DqixLooseBinPreview' -as [type]) -or $null -eq ('DqixLooseBinPreviewPanel' -as [type]) -or

@@ -84,13 +84,13 @@ gates.
 ### Run
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Test-DqixAssetCoverageSchemas.ps1
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Test-DqixAssetCoverageContracts.ps1
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Test-DqixAssetCoverageMatrix.ps1
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Test-DqixAssetCapabilityAdapter.ps1
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Test-DqixAudioWavPlayback.ps1
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Test-DqixPlayerPreviewComposition.ps1
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Test-DqixAssetCoverageAcceptance.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-DqixAssetCoverageSchemas.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-DqixAssetCoverageContracts.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-DqixAssetCoverageMatrix.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-DqixAssetCapabilityAdapter.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-DqixAudioWavPlayback.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-DqixPlayerPreviewComposition.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-DqixAssetCoverageAcceptance.ps1
 ```
 
 ### Exit criteria

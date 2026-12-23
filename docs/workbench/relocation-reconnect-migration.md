@@ -54,9 +54,9 @@ Repair-DqixPreparedWorkspace     -Workspace <root> [-Scope <scope>] [-RomSHA256 
 CLI (same parameters; plan by default):
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Repair-DqixPreparedWorkspace.ps1 `
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Repair-DqixPreparedWorkspace.ps1 `
     -Workspace "X:\portable" -RomSHA256 <hash>            # plan only, exit 0
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Repair-DqixPreparedWorkspace.ps1 `
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Repair-DqixPreparedWorkspace.ps1 `
     -Workspace "X:\portable" -RomSHA256 <hash> -Apply     # execute, exit 0
 ```
 

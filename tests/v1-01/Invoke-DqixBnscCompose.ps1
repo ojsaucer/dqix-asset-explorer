@@ -21,7 +21,7 @@ $ErrorActionPreference = 'Stop'
 # The PAC reader lives in the shared helpers.
 if (-not ('DqixGraphics' -as [type])) {
     Push-Location (Join-Path $PSScriptRoot '..\..')
-    try { . .\CompileAll2.ps1 | Out-Null } finally { Pop-Location }
+    try { . .\scripts\CompileAll2.ps1 | Out-Null } finally { Pop-Location }
 }
 
 Add-Type -ReferencedAssemblies 'System.Drawing' -TypeDefinition @'

@@ -20,7 +20,7 @@ $ErrorActionPreference = 'Stop'
 $repo = Join-Path $PSScriptRoot '..\..'
 Push-Location $repo
 try {
-    . .\CompileAll2.ps1 | Out-Null
+    . .\scripts\CompileAll2.ps1 | Out-Null
     if (-not ('NarcReader' -as [type])) {
         $text = Get-Content (Join-Path $PSScriptRoot 'Measure-DqixNarcCensus.ps1') -Raw
         $match = [regex]::Match($text, "(?s)Add-Type -TypeDefinition @'\r?\n(.*?)\r?\n'@")

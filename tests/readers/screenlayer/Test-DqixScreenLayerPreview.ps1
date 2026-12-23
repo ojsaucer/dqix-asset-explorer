@@ -9,7 +9,7 @@ if (!$TestRoot) { $TestRoot = Join-Path $env:TEMP ('dqix-screenlayer-preview-' +
 $run = [IO.Path]::GetFullPath($TestRoot)
 [void][IO.Directory]::CreateDirectory($run)
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
-if ($null -eq ('DqixScreenLayerPreview' -as [type])) { . (Join-Path $root 'CompileAll2.ps1') }
+if ($null -eq ('DqixScreenLayerPreview' -as [type])) { . (Join-Path $root 'scripts\CompileAll2.ps1') }
 
 $script:passed = 0
 function Assert([string]$Name, [bool]$Value) {

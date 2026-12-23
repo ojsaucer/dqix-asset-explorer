@@ -1,28 +1,18 @@
 # Documentation map
 
-This map names the current records first and marks older records as history. If a
-dated document disagrees with `docs/release/STATUS.md` or
-`docs/release/BUILD-RECEIPT.md`, the current release record wins.
+This is the index for project documents. The user front page is [README.md](../README.md).
 
-Latest artifact head at this map update: `6b50b5e` (merges the clean-room QA
-report, desktop All Files/batch fixes and 31 `.dat` map-code links on top of
-`4aeaaaf`, which includes the loader-linked 3D map selector, F1 apicula fix,
-receipt/JUnit/CI changes and All Files work). Latest portable exe:
-`DQIXAssetExplorer-6b50b5e5dd60.exe` from pipeline `3205338495` (2026-12-15),
-gate PASS 139 suites on 2026-12-15; the ROM-free gate on canonical head
-`ea59b806` now runs 144 suites (PASS on 2026-12-19, see `docs/release/STATUS.md`). On 2026-12-15 19:52 (America/Denver) Jay ran this exact
-exe himself on his own PC and reported "it works correctly", then confirmed
-all four checked items: All Files shows the missing-inventory message and
-"Build inventory..." button on a workspace with no inventory; batch extract
-shows a progress bar and Cancel works; the 31 new `.dat` map links show in the
-2D to 3D map selector; and all 13 GUI checklist steps pass on this build.
-Those four items are Manually Accepted on `6b50b5e5dd60` only; nothing is
-Certified. Clean-room headless steps 0-7 and 9 passed on this exe from fresh
-root `cleanroom-6b50b5e-2026-12-15` (step 8 on-screen NOT TESTED); step 8
-on-screen is also NOT TESTED on the earlier `4aeaaaf46111` clean-room workspace.
-Directive baseline exe:
-`DQIXAssetExplorer-915b7ac8ee0d.exe` built from code commit
-`be5faea614c92ef18205510b434f275cfff588c0` plus documentation only.
+## Start here
+
+- [docs/user/RELEASE_NOTES.md](user/RELEASE_NOTES.md) — what the app does, how to start, and known limits.
+- [docs/workbench/release-notes-suggested.md](workbench/release-notes-suggested.md) — draft release wording for the GitLab release page.
+- [DEPENDENCIES.md](../DEPENDENCIES.md) — build tools and versions.
+- [docs/workbench/README.md](workbench/README.md) — workbench notes and records.
+- [docs/specs/README.md](specs/README.md) — format and contract specs.
+
+## Release records and history
+
+Release records are in `docs/release/`; workbench records are in `docs/workbench/`. Older documents keep their dates and numbers. If an old record disagrees with the current release page or `docs/release/STATUS.md`, the current release record wins.
 
 ## Current release records
 
@@ -109,7 +99,7 @@ current instructions.
   [clean-room-procedure-2026-12-15.md](workbench/clean-room-procedure-2026-12-15.md)
   (draft, not run).
 - Probe records: [docs/release/evidence/](release/evidence/).
-- Root historical records: `DQIX-VIEWER-README.md`, `GITHUB-READINESS.md`,
+- Moved historical records in `docs/workbench/`: `DQIX-VIEWER-README.md`, `GITHUB-READINESS.md`,
   `DQIX_ASSET_EXPLORER_MASTER_HANDOFF.md`, `BACKLOG.md`, `CHANGELOG.md`, and the
   `DQIX-*-RESEARCH.md`, `DQIX-*-PLAN.md` and `DQIX-*-INTERFACES.md` files keep older
   dated notes; current release records and the indexes above take precedence.

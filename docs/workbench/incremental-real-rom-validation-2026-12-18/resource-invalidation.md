@@ -67,14 +67,14 @@ store's explicit dependency graph is verified at the synthetic engine level.
 All tests run from the worktree root on Windows PowerShell 5.1, with stdin detached:
 
 ```powershell
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixStageWiringLibrary.ps1 < /dev/null
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixStageWiringTextures.ps1 < /dev/null
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixStageWiringTwoD.ps1 < /dev/null
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixStageWiringCandidates.ps1 < /dev/null
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixResourceIncremental.ps1 < /dev/null
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixPreparationIncremental.ps1 < /dev/null
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixPreparationCache.ps1 < /dev/null
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixTestRegistry.ps1 < /dev/null
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixStageWiringLibrary.ps1 < /dev/null
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixStageWiringTextures.ps1 < /dev/null
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixStageWiringTwoD.ps1 < /dev/null
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixStageWiringCandidates.ps1 < /dev/null
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixResourceIncremental.ps1 < /dev/null
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixPreparationIncremental.ps1 < /dev/null
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixPreparationCache.ps1 < /dev/null
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixTestRegistry.ps1 < /dev/null
 ```
 
 Each stage suite writes its fixture under a fresh `%TEMP%\dqix-...` folder, runs the real stage

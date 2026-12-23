@@ -19,9 +19,9 @@ was performed in this review.
 
 ## Verified results
 
-- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Test-DqixWorkbenchAcceptance.ps1`:
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-DqixWorkbenchAcceptance.ps1`:
   all 10 scripts passed, including monster provider and integration tests.
-- `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixPublicReadiness.ps1`:
+- `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixPublicReadiness.ps1`:
   all 17 existing ROM-free readiness suites passed. These do not cover the newly
   introduced packaged startup dependency closure or the additional negative probes.
 - Source-only packaging succeeded and claimed 62 required files verified, but the

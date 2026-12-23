@@ -68,7 +68,7 @@ The palette index follows the texture index in this file, which is why the two c
 
 ```powershell
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\v1-01\Measure-DqixNarcCensus.ps1 -DumpBtp0 "$env:TEMP\btp0.bin"
-. .\CompileAll2.ps1
+. .\scripts\CompileAll2.ps1
 $b = [IO.File]::ReadAllBytes("$env:TEMP\btp0.bin")
 $c = [DqixAnimationFormats]::Read('nsbtp', $b, 'btarc.nsarc/eb0420.chr/eb0420.nsbtp')
 $c.Frames; $c.Channels.Count

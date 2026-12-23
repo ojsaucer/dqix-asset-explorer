@@ -41,7 +41,7 @@ Close the project in the app first. The builder refuses a project whose
 
 ```powershell
 # From the repository root, with the project closed in the viewer:
-.\New-DqixSecondPersonReviewPacket.ps1 -ProjectDirectory <project>\projects\<id> -OutputDirectory <fresh-or-empty-dir>
+.\scripts\New-DqixSecondPersonReviewPacket.ps1 -ProjectDirectory <project>\projects\<id> -OutputDirectory <fresh-or-empty-dir>
 ```
 
 Optional parameters: `-PacketId` (default `review-<projectId>`),
@@ -70,7 +70,7 @@ $m.Files | ForEach-Object { $h=(Get-FileHash -LiteralPath (Join-Path $PWD $_.Nam
 ## Reviewer steps (through the distributed app, no prepared game data required)
 
 1. From the extracted application bundle, open the **standalone research window**:
-   `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Open-DqixResearchWindow.ps1`.
+   `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Open-DqixResearchWindow.ps1`.
    This entry point needs no ROM or prepared workspace. Do not use the ordinary
    texture-viewer launcher for a metadata-only review: it requires prepared data.
 2. Choose `NewProject` in that window and name it e.g.
@@ -145,7 +145,7 @@ reports unavailable unless an index is configured; this is not a failed import.
 Use the packet's own reviewed index with the bundled read-only CLI instead:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\DqixCitationCheck.ps1 `
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\DqixCitationCheck.ps1 `
     -IndexPath "<packet>\reference-index.json" `
     -ResearchPath "<packet>\research-export.json"
 ```
@@ -163,7 +163,7 @@ workflow can additionally be exercised against real prepared data without any
 preparation or extraction:
 
 ```powershell
-.\Test-DqixMonsterNamingWorkflow.ps1 -CheckpointPath <prepared>\checkpoint\viewer-checkpoint.json
+.\scripts\Test-DqixMonsterNamingWorkflow.ps1 -CheckpointPath <prepared>\checkpoint\viewer-checkpoint.json
 ```
 
 This runs 23 synthetic-plus-automated-viewer checks on that machine. It still is

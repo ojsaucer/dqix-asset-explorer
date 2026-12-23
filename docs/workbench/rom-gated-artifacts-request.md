@@ -7,7 +7,7 @@ manifest; put the bundle anywhere outside your workspace (the example below uses
 `D:\dqix-owner-bundle`) and then run this one command against that path:
 
 ```powershell
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixBundleReadiness.ps1 `
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixBundleReadiness.ps1 `
     -BundlePath 'D:\dqix-owner-bundle' -ReceiptDirectory 'D:\dqix-owner-bundle-receipts'
 ```
 
@@ -125,7 +125,7 @@ back into your workspace and nothing is committed to the repository.
 2. Zip that directory, or just leave it in place and tell me the path. Nothing
    else is needed — no ROM image, no saves, no screenshots.
 3. I run the intake check first, on that exact directory:
-   `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixOwnerBundle.ps1 -BundlePath <your path> -ReceiptPath <somewhere new>.json`
+   `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixOwnerBundle.ps1 -BundlePath <your path> -ReceiptPath <somewhere new>.json`
 4. It refuses, by name, if any manifest hash or length does not match the file on
    disk, if `checkpoint`, `TEXTURE_EXPORT` or `TEXTURE_LIBRARY` is absent, if a
    required checkpoint file is missing, if `assets.csv` or `occurrences.csv` lacks

@@ -19,7 +19,7 @@ model measurements, preparation, or existing user/cache access was performed.
 From repository root, in a fresh Windows PowerShell process:
 
 ```powershell
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixThumbnailShutdownProbe.ps1
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixThumbnailShutdownProbe.ps1
 ```
 
 The standalone diagnostic compiles current production helpers using the synthetic

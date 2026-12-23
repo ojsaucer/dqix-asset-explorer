@@ -1,0 +1,160 @@
+<#
+.SYNOPSIS
+Checks the first-start screen: workspace field, no automatic folder browser, and prepared workspace reuse.
+.DESCRIPTION
+Compiles the real RomPicker source with small stubs, constructs the form without showing it, and
+checks the workspace field, its Browse action, the ROM field, the Prepare and Start actions, the
+destination/protected-path refusals, and the startup source in Program.Open. No window is shown.
+#>
+[CmdletBinding()]
+param()
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Run this test with Windows PowerShell -STA.' }
+
+$checks = 0
+function Assert([bool]$Ok, [string]$Message) {
+    if (!$Ok) { throw "FAIL: $Message" }
+    $script:checks++
+    Write-Host "PASS: $Message"
+}
+
+$run = Join-Path $env:TEMP ('dqix-start-screen-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $run -Force | Out-Null
+try {
+    $sourceRoot = Join-Path $run 'program'
+    $workspace = Join-Path $run 'workspace'
+    $rom = Join-Path $run 'game.nds'
+    New-Item -ItemType Directory -Path $sourceRoot -Force | Out-Null
+    New-Item -ItemType Directory -Path $workspace -Force | Out-Null
+    [IO.File]::WriteAllBytes($rom, [byte[]](1, 2, 3))
+
+    $stub = Join-Path $run 'StartScreenStubs.cs'
+    $stubText = @'
+using System;
+using System.Collections.Generic;
+using System.IO;
+namespace Dqix.Preparation
+{
+    public sealed class DqixRomIdentity { public bool Supported; public string Reason; public string Title; public string GameCode; public long Bytes; public string SHA256; }
+    public static class DqixRomImport
+    {
+        public static string ValidPath;
+        public static DqixRomIdentity Read(string path)
+        {
+            if (!String.IsNullOrEmpty(ValidPath) && String.Equals(Path.GetFullPath(path), Path.GetFullPath(ValidPath), StringComparison.OrdinalIgnoreCase))
+                return new DqixRomIdentity { Supported = true, Title = "Test ROM", GameCode = "TEST", Bytes = 1024 * 1024, SHA256 = new string('a', 64) };
+            return new DqixRomIdentity { Supported = false, Reason = "not a supported ROM" };
+        }
+    }
+    public sealed class StageOutcome { public string Name; public string Status; public double Milliseconds; public string Detail; }
+    public sealed class PreparationRun { public string BuildDirectory; public bool Complete; public List<StageOutcome> Stages = new List<StageOutcome>(); }
+    public static class PrepareService
+    {
+        public static PreparationRun Run(string sourceRoot, string romPath, string workspaceRoot, System.Threading.CancellationToken token, Action<string> progress)
+        { throw new InvalidOperationException("Preparation is not started by this test."); }
+    }
+}
+namespace Dqix.Working
+{
+    public static class DqixRuntimeLayout
+    {
+        public static string Configured;
+        public static void Configure(string workspaceRoot) { Configured = Path.GetFullPath(workspaceRoot); }
+    }
+    public static class WorkspaceLocator
+    {
+        public static void AssertPreparationWorkspace(string workspace, string codeDirectory, string romPath)
+        {
+            if (String.IsNullOrEmpty(workspace)) throw new ArgumentException("A workspace folder is required.");
+            string full = Path.GetFullPath(workspace).TrimEnd('\\');
+            string code = Path.GetFullPath(codeDirectory).TrimEnd('\\');
+            if (String.Equals(full, code, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("The data folder must not be the program folder.");
+            if (!String.IsNullOrEmpty(romPath) && Path.GetFullPath(romPath).StartsWith(full + "\\", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("The ROM input must be outside the managed data workspace.");
+        }
+    }
+    public static class CheckpointLocator
+    {
+        public sealed class Located { public string Checkpoint; }
+        public static string PreparedWorkspace;
+        public static Located Find(string workspace)
+        {
+            if (!String.IsNullOrEmpty(PreparedWorkspace) && String.Equals(Path.GetFullPath(workspace), Path.GetFullPath(PreparedWorkspace), StringComparison.OrdinalIgnoreCase))
+                return new Located { Checkpoint = Path.Combine(workspace, "checkpoint", "viewer-checkpoint.json") };
+            return null;
+        }
+    }
+}
+'@
+    [IO.File]::WriteAllText($stub, $stubText, (New-Object Text.UTF8Encoding($false)))
+    $romPicker = Join-Path $PSScriptRoot '..\src\DqixDesktop\Preparation\RomPicker.cs'
+    Add-Type -Path @($romPicker, $stub) -ReferencedAssemblies @('System.Windows.Forms', 'System.Drawing', 'System.Core')
+    [Dqix.Preparation.DqixRomImport]::ValidPath = $rom
+
+    function Find-Control($root, [string]$name) {
+        $found = $root.Controls.Find($name, $true)
+        if ($found.Length -eq 0) { return $null }
+        return $found[0]
+    }
+
+    # 1. Empty workspace: field present, no picker opened, actions disabled.
+    $empty = New-Object Dqix.Preparation.RomPicker($sourceRoot, '')
+    try {
+        $wsBox = Find-Control $empty 'WorkspacePathBox'
+        $wsBrowse = Find-Control $empty 'WorkspaceBrowse'
+        $romBox = Find-Control $empty 'RomPathBox'
+        $prepare = Find-Control $empty 'Prepare'
+        $start = Find-Control $empty 'StartWorkspace'
+        Assert ($null -ne $wsBox -and $wsBox.AccessibleName -eq 'Workspace path') 'start screen has a workspace path field'
+        Assert ($null -ne $wsBrowse -and $wsBrowse.Text -eq 'Browse...') 'workspace field has its own Browse action'
+        Assert ($null -ne $romBox -and $romBox.AccessibleName -eq 'ROM path') 'start screen keeps the ROM path field'
+        Assert ($wsBox.Text -eq '' -and $empty.WorkspacePath -eq '') 'empty first start shows an empty workspace field and opens no folder browser'
+        Assert (-not $prepare.Enabled -and -not $start.Enabled) 'Prepare and Start are disabled until a workspace and ROM or prepared workspace are chosen'
+    } finally { $empty.Dispose() }
+
+    # 2. Chosen workspace path displayed; ROM enables Prepare; protected paths are refused.
+    $picker = New-Object Dqix.Preparation.RomPicker($sourceRoot, $workspace)
+    try {
+        $wsBox = Find-Control $picker 'WorkspacePathBox'
+        $romBox = Find-Control $picker 'RomPathBox'
+        $prepare = Find-Control $picker 'Prepare'
+        $start = Find-Control $picker 'StartWorkspace'
+        Assert ($wsBox.Text -eq $workspace -and $picker.WorkspacePath -eq $workspace) 'workspace field displays the chosen workspace path'
+        Assert (-not $start.Enabled) 'Start stays disabled when the workspace has no prepared checkpoint'
+        $romBox.Text = $rom
+        Assert ($prepare.Enabled) 'Prepare turns on when a supported ROM and a valid workspace are chosen'
+        $wsBox.Text = $sourceRoot
+        Assert (-not $prepare.Enabled) 'a workspace that is the program folder is refused'
+        $wsBox.Text = $workspace
+        $romBox.Text = (Join-Path $workspace 'inside.nds')
+        Assert (-not $prepare.Enabled) 'a ROM inside the workspace is refused'
+    } finally { $picker.Dispose() }
+
+    # 3. Prepared workspace reuse: Start enabled and returns the chosen workspace.
+    [Dqix.Working.CheckpointLocator]::PreparedWorkspace = $workspace
+    $prepared = New-Object Dqix.Preparation.RomPicker($sourceRoot, $workspace)
+    try {
+        $start = Find-Control $prepared 'StartWorkspace'
+        Assert ($start.Enabled) 'Start turns on when the chosen workspace has a prepared checkpoint'
+        $method = [Dqix.Preparation.RomPicker].GetMethod('StartPrepared', [Reflection.BindingFlags]'NonPublic,Instance')
+        $null = $method.Invoke($prepared, @())
+        Assert ($prepared.StartExisting -and $prepared.WorkspacePath -eq $workspace) 'Start returns the prepared workspace for reuse without preparing'
+    } finally { $prepared.Dispose() }
+
+    # 4. Startup source: Open does not open a folder browser; Run uses the start screen when no workspace is known.
+    $programText = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\src\DqixDesktop\Program.cs'))
+    $openStart = $programText.IndexOf('static WorkspaceResolution Open(')
+    $openEnd = $programText.IndexOf('static WorkspaceResolution ConfigureWorkspace(', $openStart)
+    Assert ($openStart -ge 0 -and $openEnd -gt $openStart) 'Program.Open and ConfigureWorkspace are present'
+    $openText = $programText.Substring($openStart, $openEnd - $openStart)
+    Assert (-not $openText.Contains('FolderBrowserDialog') -and -not $openText.Contains('ShowDialog')) 'windowed startup does not open a folder browser by itself'
+    Assert ($programText.Contains('new RomPicker(SourceRoot(args), "")')) 'first windowed start with no workspace shows the start screen'
+    $pickerText = [IO.File]::ReadAllText($romPicker)
+    Assert ($pickerText.Contains('workspaceBox.AccessibleName = "Workspace path"') -and $pickerText.Contains('void BrowseWorkspace()')) 'workspace field and its Browse action are in RomPicker'
+
+    Write-Host "PASS: $checks start-screen checks"
+} finally {
+    Remove-Item -LiteralPath $run -Recurse -Force -ErrorAction SilentlyContinue
+}

@@ -211,7 +211,7 @@ Assert 'inventory has the loose lay_iie row and five four-slot lay_rrb rows' ($b
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 if ($null -eq ('DqixScreenLayerPreview' -as [type]) -or $null -eq ('DqixScreenLayerPreviewPanel' -as [type]) -or $null -eq ('DqixArchiveTree' -as [type])) {
-    . (Join-Path $Root 'CompileAll2.ps1')
+    . (Join-Path $Root 'scripts\CompileAll2.ps1')
 }
 if ($null -eq ('DqixScreenLayerPreview' -as [type]) -or $null -eq ('DqixScreenLayerPreviewPanel' -as [type]) -or $null -eq ('DqixArchiveTree' -as [type])) {
     throw 'DqixScreenLayerPreview, DqixScreenLayerPreviewPanel and DqixArchiveTree are not compiled from the reviewed tree.'

@@ -82,7 +82,7 @@ resources and nine placements that its `B01M05.amdj` companion declares.
 
 ```powershell
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\v1-01\Measure-DqixNarcCensus.ps1 -ExtractMember "<ws>\...\map\B01M05.ambl|B01M0500.bmbl|$env:TEMP\bmbl.bin"
-. .\CompileAll2.ps1
+. .\scripts\CompileAll2.ps1
 $d = [DqixModelResources]::Lz10([IO.File]::ReadAllBytes("$env:TEMP\bmbl.bin"), [Threading.CancellationToken]::None)
 ([DqixAreaScenes]::ReadScript($d)).Count
 ```

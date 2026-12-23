@@ -41,8 +41,8 @@ and approve changes centrally before consumers implement incompatible versions.
 The reviewer ran these successfully against the working tree:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Test-DqixWorkbenchAcceptance.ps1
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixPublicReadiness.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-DqixWorkbenchAcceptance.ps1
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixPublicReadiness.ps1
 ```
 
 All 10 workbench scripts and all 17 existing ROM-free suites passed. Source-only
@@ -241,7 +241,7 @@ Gate E demonstration, through actual controls:
    regressions, then the real binary clean-room gate:
 
    ```powershell
-   powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixCleanRoom.ps1 -RomPath "<supported-ROM-path>"
+   powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixCleanRoom.ps1 -RomPath "<supported-ROM-path>"
    ```
 
 5. Record fresh-user and external-drive tests: NTFS/exFAT as available, non-ASCII/

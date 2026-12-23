@@ -27,7 +27,7 @@ $extras = @(
 Push-Location $repo
 try {
     $DqixCompileExtras = $extras
-    . (Join-Path $repo 'CompileAll2.ps1')
+    . (Join-Path $repo 'scripts\CompileAll2.ps1')
 } finally { Pop-Location }
 $summary = [Dqix.Agent2.DqixAgent2ManifestBuilder]::Validate(
     [IO.Path]::GetFullPath($Inventory),

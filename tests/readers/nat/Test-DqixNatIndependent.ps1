@@ -133,7 +133,7 @@ function Check([string]$Name, [bool]$Value) {
     if ($Value) { $script:passed++ } else { $script:failures.Add($Name); Write-Host ("FAIL: " + $Name) }
 }
 
-if ($null -eq ('DqixNatPreview' -as [type])) { . (Join-Path $Root 'CompileAll2.ps1') }
+if ($null -eq ('DqixNatPreview' -as [type])) { . (Join-Path $Root 'scripts\CompileAll2.ps1') }
 if ($null -eq ('DqixNatPreview' -as [type]) -or $null -eq ('DqixNatPreviewPanel' -as [type])) {
     throw 'DqixNatPreview and DqixNatPreviewPanel are not compiled from the reviewed tree.'
 }

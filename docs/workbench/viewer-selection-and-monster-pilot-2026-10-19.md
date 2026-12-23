@@ -55,7 +55,7 @@ Verification recorded 2026-10-19:
 
 ```powershell
 # Opt-in real-data demonstration; never prepares or extracts a ROM.
-.\Test-DqixMonsterNamingWorkflow.ps1 -CheckpointPath <prepared>\checkpoint\viewer-checkpoint.json
+.\scripts\Test-DqixMonsterNamingWorkflow.ps1 -CheckpointPath <prepared>\checkpoint\viewer-checkpoint.json
 ```
 
 Scope boundaries kept explicit in UI and exported reports: numeric ID 2 is not asserted

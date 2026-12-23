@@ -28,7 +28,7 @@ if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
 $Only = @($Only -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $Extra = @($Extra -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 
-$gate = Join-Path $Root 'Test-DqixPublicReadiness.ps1'
+$gate = Join-Path $Root 'scripts\Test-DqixPublicReadiness.ps1'
 if (-not (Test-Path -LiteralPath $gate -PathType Leaf)) { throw "Gate script not found: $gate" }
 $text = Get-Content -LiteralPath $gate -Raw
 $found = [regex]::Matches($text, "@\{File='([^']+)';Args=@\(([^)]*)\)\}")
@@ -41,7 +41,7 @@ foreach ($m in $found) {
     [void]$suites.Add([pscustomobject]@{
         File = $m.Groups[1].Value
         Args = $argList
-        Path = (Join-Path $Root $m.Groups[1].Value)
+        Path = (Join-Path $Root $(if ($m.Groups[1].Value -match '^tests/') { $m.Groups[1].Value } else { 'scripts\' + $m.Groups[1].Value }))
     })
 }
 if ($Only.Count -gt 0) {

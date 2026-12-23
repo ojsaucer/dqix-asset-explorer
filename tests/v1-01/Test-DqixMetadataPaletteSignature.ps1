@@ -35,7 +35,7 @@ try {
             'src/DqixDesktop/Preparation/MetadataStage.cs'
         )
         Push-Location $repo
-        try { . (Join-Path $repo 'CompileAll2.ps1') } finally { Pop-Location }
+        try { . (Join-Path $repo 'scripts\CompileAll2.ps1') } finally { Pop-Location }
     }
     $checks = 0
     function Assert([string]$Name, [bool]$Value) {

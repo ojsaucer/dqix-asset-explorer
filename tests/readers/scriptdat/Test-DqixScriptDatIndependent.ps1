@@ -163,7 +163,7 @@ for ($i = 0; $i -lt $count; $i++) {
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 if ($null -eq ('DqixScriptDatPreview' -as [type]) -or $null -eq ('DqixScriptDatPreviewPanel' -as [type])) {
-    . (Join-Path $Root 'CompileAll2.ps1')
+    . (Join-Path $Root 'scripts\CompileAll2.ps1')
 }
 if ($null -eq ('DqixScriptDatPreview' -as [type]) -or $null -eq ('DqixScriptDatPreviewPanel' -as [type])) {
     throw 'DqixScriptDatPreview and DqixScriptDatPreviewPanel are not compiled from the reviewed tree.'

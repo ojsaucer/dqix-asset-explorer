@@ -33,7 +33,7 @@ Add-Type -AssemblyName System.Web.Extensions
 if (-not ('Dqix.Working.AllFilesPage' -as [type])) {
     $DqixCompileExtras = @('src/DqixDesktop/Shell/DqixThemedSplit.cs', 'src/DqixDesktop/Shell/AllFilesPage.cs',
         'DqixCensusRules.cs', 'DqixUniversalInventory.cs')
-    . (Join-Path $repo 'CompileAll2.ps1')
+    . (Join-Path $repo 'scripts\CompileAll2.ps1')
 }
 
 function Get-Sha256([string]$Path) {

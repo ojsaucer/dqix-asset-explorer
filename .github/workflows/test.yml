@@ -11,5 +11,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run Windows PowerShell 5.1 regression gate
         shell: powershell
-        run: powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixPublicReadiness.ps1
+        run: powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixPublicReadiness.ps1
       # Do not upload local-ROM outputs, screenshots, caches, or private receipts.

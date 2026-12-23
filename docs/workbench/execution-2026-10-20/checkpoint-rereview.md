@@ -27,9 +27,9 @@ abbreviated with `...`; full probe output is in
 Run from the repository root, each in a fresh process:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Test-DqixViewerCheckpoint.ps1
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Test-DqixRomCheckpoint.ps1
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Test-DqixMapSources.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-DqixViewerCheckpoint.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-DqixRomCheckpoint.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-DqixMapSources.ps1
 ```
 
 | Suite | Exit | Result | Log |

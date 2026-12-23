@@ -75,7 +75,7 @@ ranges in `BinaryStart`/`BinaryEndExclusive` only.
 ## 4. Generation recipe
 
 ```powershell
-. .\DqixDecompReference.ps1
+. .\scripts\DqixDecompReference.ps1
 New-DqixDecompReferenceIndex `
     -ManifestPath .\dqix-monster-naming-pilot-sources.json `
     -CheckoutPath .\TEXTURE_LIBRARY_V2.work\sub-skillmenu-cursor32-20261015\scratch\dqix-decomp `

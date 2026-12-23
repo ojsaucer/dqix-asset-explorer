@@ -40,7 +40,7 @@ The dialog is reachable three ways:
   process with the prepared data workspace and the open research project);
 - a relocation prompt during viewer startup (`Start-DqixTextureViewer.ps1`);
 - direct CLI: `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File
-  .\Open-DqixSourceRepair.ps1 -Scope <scope-or-data-workspace> [-RomSHA256 <64hex>]
+  .\scripts\Open-DqixSourceRepair.ps1 -Scope <scope-or-data-workspace> [-RomSHA256 <64hex>]
   [-ProjectDirectory <dir>] [-SuppressConfirmations] [-Window]`.
 
 Dot-sourcing the script only defines functions; the main guard keeps it from opening the

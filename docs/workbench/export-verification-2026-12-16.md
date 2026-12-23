@@ -14,7 +14,7 @@ Exact commands:
 
 ```
 cd C:/Users/johnn/Desktop/dqix-wt/v1-14
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./CompileAll2.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/CompileAll2.ps1
 DQIX_COMPILE_CACHE=C:/Users/johnn/AppData/Local/Temp/a2-compile-cache \
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:/Users/johnn/AppData/Local/Temp/a2-export-verify.ps1
 DQIX_COMPILE_CACHE=C:/Users/johnn/AppData/Local/Temp/a2-compile-cache \

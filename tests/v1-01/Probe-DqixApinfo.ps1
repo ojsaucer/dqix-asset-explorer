@@ -15,7 +15,7 @@ $ErrorActionPreference = 'Stop'
 $repo = Join-Path $PSScriptRoot '..\..'
 Push-Location $repo
 try {
-    . .\CompileAll2.ps1 | Out-Null
+    . .\scripts\CompileAll2.ps1 | Out-Null
     if (-not ('DqixLzDecompressor' -as [type])) { Add-Type -Path (Join-Path $repo 'DqixLzDecompressor.cs') }
 } finally { Pop-Location }
 

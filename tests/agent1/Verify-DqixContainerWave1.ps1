@@ -20,7 +20,7 @@ if (-not (Test-Path -LiteralPath $Inventory -PathType Leaf)) { throw "Inventory 
 if ($null -eq ('DqixPackagePanel' -as [type]) -or $null -eq ('Dqix.Working.DqixAllFilesRoute' -as [type])) {
     $DqixCompileExtras = @('src/DqixDesktop/Shell/DqixThemedSplit.cs', 'src/DqixDesktop/Shell/AllFilesPage.cs',
         'DqixCensusRules.cs', 'DqixUniversalInventory.cs')
-    . (Join-Path $repo 'CompileAll2.ps1')
+    . (Join-Path $repo 'scripts\CompileAll2.ps1')
 }
 $checks = [Collections.Generic.List[object]]::new()
 function Assert([string]$Name, [bool]$Value) {

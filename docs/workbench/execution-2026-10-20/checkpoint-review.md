@@ -24,9 +24,9 @@ Environment: Windows PowerShell `5.1.26100.9711`, repository root
 Run from the repository root:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Test-DqixViewerCheckpoint.ps1
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Test-DqixRomCheckpoint.ps1
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Test-DqixMapSources.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-DqixViewerCheckpoint.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-DqixRomCheckpoint.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-DqixMapSources.ps1
 ```
 
 Results:

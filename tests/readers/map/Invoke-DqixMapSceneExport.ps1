@@ -41,7 +41,7 @@ if (!$MergeOnly) {
     if (!$InProcess -and [string]::IsNullOrWhiteSpace($Exe)) { throw 'Pass -Exe <path> or -InProcess.' }
     if (!$InProcess -and !(Test-Path -LiteralPath $Exe -PathType Leaf)) { throw "Executable not found: $Exe" }
     $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
-    . (Join-Path $repo 'Initialize-DqixSymbolsHelpers.ps1')
+    . (Join-Path $repo 'scripts\Initialize-DqixSymbolsHelpers.ps1')
     $mapTree = [DqixAreaScenes]::MapFolder($Workspace)
     $buildDir = Split-Path (Split-Path (Split-Path (Split-Path $mapTree)))
     [void][IO.Directory]::CreateDirectory($resultsDir)

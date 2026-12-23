@@ -63,7 +63,7 @@ foreach ($name in $expectedFiles) {
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 if ($null -eq ('DqixSoundDefinesPreview' -as [type]) -or $null -eq ('DqixSoundDefinesPreviewPanel' -as [type])) {
-    . (Join-Path $Root 'CompileAll2.ps1')
+    . (Join-Path $Root 'scripts\CompileAll2.ps1')
 }
 if ($null -eq ('DqixSoundDefinesPreview' -as [type]) -or $null -eq ('DqixSoundDefinesPreviewPanel' -as [type])) {
     throw 'DqixSoundDefinesPreview and DqixSoundDefinesPreviewPanel are not compiled from the reviewed tree.'

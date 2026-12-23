@@ -352,8 +352,8 @@ function Invoke-FixtureMode {
 
     # Load the real resource store + stage session implementation if not already loaded.
     Add-Type -Path @((Join-Path $repo 'DqixPreparationCache.cs'), (Join-Path $repo 'src\DqixDesktop\Preparation\PreparationPaths.cs'), (Join-Path $repo 'src\DqixDesktop\Preparation\StageResources.cs')) -ReferencedAssemblies @('System.Core', 'System') -ErrorAction Stop
-    . (Join-Path $repo 'DqixWorkspace.ps1')
-    . (Join-Path $repo 'DqixPreparationStages.ps1')
+    . (Join-Path $repo 'scripts\DqixWorkspace.ps1')
+    . (Join-Path $repo 'scripts\DqixPreparationStages.ps1')
 
     $fixtureBase = Join-Path $env:TEMP ('dqix-invalidation-fixture-' + [Guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($fixtureBase)

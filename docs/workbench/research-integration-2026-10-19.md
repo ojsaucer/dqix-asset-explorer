@@ -48,7 +48,7 @@ removed):
 
 | Command | Result |
 | --- | --- |
-| `powershell -NoProfile -ExecutionPolicy Bypass -File .\CompileAll2.ps1` | `compile ok`, exit 0 |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\CompileAll2.ps1` | `compile ok`, exit 0 |
 | `Test-DqixResearchStore.ps1` | PASS, 136 checks |
 | `Test-DqixResearchWorkflow.ps1` | PASS, 18 checks |
 | `Test-DqixResearchWindow.ps1` | PASS (New / dirty Cancel / Discard close releases lease) |

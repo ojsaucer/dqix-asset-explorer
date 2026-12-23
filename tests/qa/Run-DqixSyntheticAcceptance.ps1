@@ -92,7 +92,7 @@ try {
     # 2. The model and its sibling bank decode through the reader the window uses.
     if (!$SkipManaged) {
         # The app sources are compiled by the project's own script at the repository root.
-        if ($null -eq ('DqixNsbmd' -as [type])) { . (Join-Path $PSScriptRoot '..\..\CompileAll2.ps1') }
+        if ($null -eq ('DqixNsbmd' -as [type])) { . (Join-Path $PSScriptRoot '..\..\scripts\CompileAll2.ps1') }
         $model = [DqixNsbmd]::ReadWithTextures((Join-Path $Dataset 'unit.nsbmd'))
         # The shape holds a triangle list: six indices for the quad's two triangles.
         Check 'the model decodes to one node, one shape and two triangles' `

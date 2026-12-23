@@ -10,7 +10,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
-. .\CompileAll2.ps1 | Out-Null
+. .\scripts\CompileAll2.ps1 | Out-Null
 
 $run = Join-Path $env:TEMP 'v1-01\movie-staging'
 if (Test-Path $run) { Remove-Item -Recurse -Force $run }
@@ -110,7 +110,7 @@ $script = Join-Path $run 'crash.ps1'
 @"
 `$ErrorActionPreference = 'Stop'
 Set-Location '$root'
-. .\CompileAll2.ps1 | Out-Null
+. .\scripts\CompileAll2.ps1 | Out-Null
 [Environment]::SetEnvironmentVariable('DQIX_FFMPEG', '$stub')
 [Environment]::SetEnvironmentVariable('STUB_SLEEP', '60000')
 [DqixMovieTools]::UseWorkspace('$ws')

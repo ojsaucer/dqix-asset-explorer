@@ -38,7 +38,7 @@ A second probe seeds a store, holds an active legacy factory, calls `Dispose`, o
 
 ## Verification and other reviewed boundaries
 
-- Fresh command: `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixThumbnailShutdown.ps1`; **exit 0, 43 PASS**. Parent process set both `TEMP` and `TMP` to `C:\Users\johnn\AppData\Local\Temp\opencode\ir43`.
+- Fresh command: `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixThumbnailShutdown.ps1`; **exit 0, 43 PASS**. Parent process set both `TEMP` and `TMP` to `C:\Users\johnn\AppData\Local\Temp\opencode\ir43`.
 - Regression log: `C:\Users\johnn\AppData\Local\Temp\opencode\ir43\regression.log`.
 - Fresh compiled synthetic assembly and source hashes: `C:\Users\johnn\AppData\Local\Temp\opencode\ts-d4287e27\`.
 - Independent probe: `C:\Users\johnn\AppData\Local\Temp\opencode\ir43\bitmap-probe.ps1`; final output `bitmap-probe-final.log`; **exit 0** with both expected failures observed. Initialization iterations required supplying normal workspace/cache/helper-hash options; these were fixture corrections, not production changes.

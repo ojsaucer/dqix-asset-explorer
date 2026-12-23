@@ -13,7 +13,7 @@ relocation, human second-person review, manual UI, or clean-room gates.
   `%TEMP%\opencode\dqix-r3-fresh-20261020-073746`. Clean extraction produced **94
   files** (4.02 MB) and no `DQIX_DATA` existed before preparation.
 - Prepared with the default in-bundle workspace (no `-Workspace` override):
-  `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Prepare-DqixWorkspace.ps1
+  `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Prepare-DqixWorkspace.ps1
   -RomPath "<reference ROM>" -NoGui`.
 - Result: **EXIT=0**, **34.1 minutes**. The preparation log ends with
   `Preparation complete: launcher validation passed.` The prepared pointer is
@@ -77,7 +77,7 @@ relocation, human second-person review, manual UI, or clean-room gates.
 Command (non-interactive fresh-user path):
 
 ```powershell
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Prepare-DqixWorkspace.ps1 `
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Prepare-DqixWorkspace.ps1 `
   -RomPath "<reference USA ROM>" -NoGui
 ```
 

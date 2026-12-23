@@ -143,10 +143,10 @@ preparation. Full regression is a milestone gate, not a troubleshooting loop.
 
 ```powershell
 # Fast actual packaged initializer + existing-data validation; no new preparation:
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixPortableStartup.ps1 -CheckpointPath ".\TEXTURE_LIBRARY_V2.work\obg-recovery-20261013\integration-v3\checkpoint\viewer-checkpoint.json"
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixPortableStartup.ps1 -CheckpointPath ".\TEXTURE_LIBRARY_V2.work\obg-recovery-20261013\integration-v3\checkpoint\viewer-checkpoint.json"
 
 # Integrated synthetic milestone gate:
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixWorkbenchAcceptance.ps1
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\Test-DqixWorkbenchAcceptance.ps1
 ```
 
 The GUI option opens/closes only owned test windows; do not close a user's viewer.

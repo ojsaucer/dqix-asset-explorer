@@ -55,7 +55,7 @@ if ($null -eq ('DqixArchiveView' -as [type]) -or $null -eq ('Dqix.Working.DqixAl
     $DqixCompileExtras = @('src/DqixDesktop/Shell/DqixThemedSplit.cs', 'src/DqixDesktop/Shell/AllFilesPage.cs',
         'DqixCensusRules.cs', 'DqixUniversalInventory.cs')
     Push-Location $Root
-    try { . (Join-Path $Root 'CompileAll2.ps1') }
+    try { . (Join-Path $Root 'scripts\CompileAll2.ps1') }
     finally { Pop-Location }
 }
 if ($null -eq ('DqixArchiveView' -as [type]) -or $null -eq ('Dqix.Working.DqixAllFilesRoute' -as [type]) -or

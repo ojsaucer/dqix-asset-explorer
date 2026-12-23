@@ -20,7 +20,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
 $DqixCompileExtras = @('src\DqixDesktop\Shell\MovieListing.cs', 'src\DqixDesktop\Shell\MoviesPage.cs', 'src\DqixDesktop\Shell\DqixThemedSplit.cs')
-. .\CompileAll2.ps1 | Out-Null
+. .\scripts\CompileAll2.ps1 | Out-Null
 
 $checks = 0; $failed = 0
 function Check($name, $ok, $detail) {

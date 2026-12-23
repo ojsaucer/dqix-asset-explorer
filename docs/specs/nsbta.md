@@ -63,7 +63,7 @@ Member `ev001_kenhikari.nsbta` of `data\effect\ev001_kenhikari.pac`:
 ## 4. Reproduce
 
 ```powershell
-. .\CompileAll2.ps1
+. .\scripts\CompileAll2.ps1
 $pac = [DqixGraphics]::ReadPac([IO.File]::ReadAllBytes('<workspace>\...\effect\ev001_kenhikari.pac'))
 $b = ($pac | Where-Object { $_.Name -eq 'ev001_kenhikari.nsbta' }).Data
 $c = [DqixAnimationFormats]::Read('nsbta', $b, 'ev001_kenhikari.nsbta')
