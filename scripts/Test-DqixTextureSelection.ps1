@@ -11,7 +11,7 @@ Does not modify real libraries, native resources, shared helpers or manifests.
 param([string]$TestRoot)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-if (-not $TestRoot) { $TestRoot = Join-Path $PSScriptRoot 'TEST_SELECTION' }
+if (-not $TestRoot) { . "$PSScriptRoot\DqixTestOutput.ps1"; $TestRoot = Get-DqixTestRoot 'tsel' }
 Add-Type -AssemblyName System.Drawing
 if (-not ('DqixTextureExport' -as [type])) {
     if ('DqixTextureCatalog' -as [type]) { throw 'Run selection tests in a fresh PowerShell process (catalog and export are compiled together).' }

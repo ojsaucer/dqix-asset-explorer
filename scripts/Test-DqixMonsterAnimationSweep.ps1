@@ -2,8 +2,11 @@
 param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-$workspace=(Split-Path -Parent $PSScriptRoot)
-$OutputDirectory=Join-Path $workspace ('TEXTURE_LIBRARY_V2.work\monster-animation-sweep-tests\run_'+[guid]::NewGuid().ToString('N'))
+$repoRoot=(Split-Path -Parent $PSScriptRoot)
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$OutputDirectory=New-DqixTestRun 'masweep'
+$workspace=$OutputDirectory
+trap { $failure=$_; Clear-DqixTestRun -Path $OutputDirectory -Quiet; throw $failure }
 foreach($name in @('','items','frames')){[void][IO.Directory]::CreateDirectory((Join-Path $OutputDirectory $name))}
 $tokens=$null;$parseErrors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'Invoke-DqixMonsterAnimationSweep.ps1'),[ref]$tokens,[ref]$parseErrors)
@@ -20,7 +23,7 @@ function Reject($name,[scriptblock]$action,$pattern){
     Assert ($name+' ['+$message+']') ($message -match $pattern)
 }
 $wpf=Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'WPF'
-Add-Type -Path (Join-Path $workspace 'src\DqixDesktop\Tests\Test-DqixMonsterSweepChecks.cs') -ReferencedAssemblies @('System.Core',(Join-Path $wpf 'WindowsBase.dll'),(Join-Path $wpf 'PresentationCore.dll'))
+Add-Type -Path (Join-Path $repoRoot 'src\DqixDesktop\Tests\Test-DqixMonsterSweepChecks.cs') -ReferencedAssemblies @('System.Core',(Join-Path $wpf 'WindowsBase.dll'),(Join-Path $wpf 'PresentationCore.dll'))
 $positions=[Collections.Generic.List[Windows.Media.Media3D.Point3D]]::new()
 foreach($point in @(@(0,0,0),@(1,0,0),@(0,1,0),@(999,999,999))){$positions.Add([Windows.Media.Media3D.Point3D]::new($point[0],$point[1],$point[2]))}
 $indices=[Collections.Generic.List[int]]::new();foreach($i in @(0,1,2)){$indices.Add($i)}
@@ -82,3 +85,4 @@ Assert 'Parser limits remain distinct from bad poses' ((Category 'DAE exceeds ei
 Assert 'Timeouts remain distinct from unsupported geometry' ((Category 'Model time budget exceeded.' 'load') -ceq 'budget-exceeded')
 $checks|Export-Csv (Join-Path $OutputDirectory 'checks.csv') -NoTypeInformation
 Write-Output "PASS: $($checks.Count) sweep checks. Output: $OutputDirectory"
+Clear-DqixTestRun -Path $OutputDirectory -Quiet

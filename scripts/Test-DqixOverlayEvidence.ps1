@@ -3,7 +3,9 @@ param(
     [string]$ArtifactDirectory
 )
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
-if(!$ArtifactDirectory){$ArtifactDirectory=(Join-Path $PSScriptRoot 'TEST_OVERLAY_EVIDENCE')}
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$ownTestRoot=$false
+if(!$ArtifactDirectory){$ArtifactDirectory=Get-DqixTestRoot 'oe';$ownTestRoot=$true}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 # The real runtime table and overlays this suite decodes come from the ROM tree under UNPACKED, which a
@@ -15,6 +17,7 @@ if (!(Test-Path -LiteralPath $romTable)) {
 }
 Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Data\DqixOverlayEvidence.cs"
 $run = Join-Path $ArtifactDirectory ([Guid]::NewGuid().ToString('N'))
+trap { $failure=$_; if($ownTestRoot){Clear-DqixTestRun -Path $ArtifactDirectory -Quiet}; throw $failure }
 [IO.Directory]::CreateDirectory($run) | Out-Null
 $results = [Collections.Generic.List[object]]::new()
 function Assert([string]$name, [bool]$condition) {
@@ -85,3 +88,4 @@ catch { $failed=$_.Exception.Message -like '*fresh file*' }
 Assert 'Existing runtime evidence is never overwritten' $failed
 $results | Export-Csv -LiteralPath "$run\assertions.csv" -NoTypeInformation -Encoding UTF8
 Write-Host "$($results.Count) overlay-evidence assertions passed. Artifacts: $run"
+if($ownTestRoot){Clear-DqixTestRun -Path $ArtifactDirectory -Quiet}

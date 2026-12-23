@@ -169,6 +169,7 @@ $suites=@(
     @{File='Test-DqixUniversalInventory.ps1';Args=@()},
     @{File='tests/audio/Test-DqixSoundEffectAudit.ps1';Args=@()},
     @{File='Test-DqixDataTableExport.ps1';Args=@()},
+    @{File='Test-DqixTestOutputHygiene.ps1';Args=@()},
     @{File='Test-DqixTestRegistry.ps1';Args=@()}
 )
 # These suites assert that their own window owns keyboard focus. A second suite that shows a

@@ -14,18 +14,22 @@ param(
     [switch]$RealWrappedSources
 )
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
-if(!$OutputDirectory){$OutputDirectory=(Join-Path $PSScriptRoot ('TEXTURE_LIBRARY_V2.work\gap-analysis-tests-' + [guid]::NewGuid().ToString('N')))}
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$ownTestRoot=$false
+if(!$OutputDirectory){$OutputDirectory=New-DqixTestRun 'tga' -PathOnly;$ownTestRoot=$true}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (@('DqixAssetContainers','DqixGraphics','DqixTextureEvidence','DqixCoverage','DqixGpcVerifier','DqixTextureGapAnalysis') |
         Where-Object { $_ -as [type] }) {
     $arguments=@('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$PSCommandPath,'-OutputDirectory',$OutputDirectory)
     if($RealWrappedSources){$arguments+='-RealWrappedSources'}
-    & (Join-Path $PSHOME 'powershell.exe') @arguments
-    if ($LASTEXITCODE -ne 0) { throw "Isolated gap tests failed ($LASTEXITCODE)." }
+    try { & (Join-Path $PSHOME 'powershell.exe') @arguments; $isolatedExit = $LASTEXITCODE }
+    finally { if($ownTestRoot){Clear-DqixTestRun -Path $OutputDirectory -Quiet} }
+    if ($isolatedExit -ne 0) { throw "Isolated gap tests failed ($isolatedExit)." }
     return
 }
 $root = [IO.Path]::GetFullPath($OutputDirectory)
+trap { $failure=$_; if($ownTestRoot){Clear-DqixTestRun -Path $OutputDirectory -Quiet}; throw $failure }
 if (Test-Path -LiteralPath $root) { throw 'Test output must be fresh.' }
 [IO.Directory]::CreateDirectory("$root\manifests") | Out-Null
 [IO.Directory]::CreateDirectory("$root\baseline") | Out-Null
@@ -334,3 +338,4 @@ if($RealWrappedSources){
 @{Assertions=$script:assertions;Status='passed';RealWrappedSources=[bool]$RealWrappedSources}|
     ConvertTo-Json|Set-Content "$root\test-summary.json" -Encoding UTF8
 Write-Host "$script:assertions assertions passed. Evidence: $root"
+if($ownTestRoot){Clear-DqixTestRun -Path $OutputDirectory -Quiet}

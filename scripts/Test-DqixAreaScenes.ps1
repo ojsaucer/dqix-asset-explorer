@@ -2,6 +2,7 @@
 param([string]$OutputDirectory, [string]$Workspace, [switch]$SkipRealAreas, [switch]$SkipUI)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\DqixTestOutput.ps1"
 & "$PSScriptRoot\Initialize-DqixSymbolsHelpers.ps1"
 $token=[Threading.CancellationToken]::None
 $checks=0
@@ -124,8 +125,9 @@ if(!$SkipRealAreas){
     if($mapWorkspace -eq [IO.Path]::GetFullPath($PSScriptRoot)){$mapSource='the repository root, a tree unpacked by hand'}
     else{$mapSource='prepared workspace '+$mapWorkspace}
     Write-Host ("Map tree: $MapTree (from $mapSource)")
-    if(!$OutputDirectory){$OutputDirectory=Join-Path $PSScriptRoot ('TEST_AREA_SCENES\run-'+[guid]::NewGuid().ToString('N'))}
-    $output=[DqixModelResources]::LocalPath($PSScriptRoot,$OutputDirectory)
+    if(!$OutputDirectory){$OutputDirectory=New-DqixTestRun 'ar'}
+    $output=[IO.Path]::GetFullPath($OutputDirectory)
+    if(Test-DqixPathInsideRepository -Path $output -RepoRoot (Split-Path -Parent $PSScriptRoot)){throw 'Test output must stay outside the repository.'}
     if(Test-Path -LiteralPath $output){throw 'Use a fresh test output directory.'}
     [void][IO.Directory]::CreateDirectory($output)
     # Scene scratch has to sit inside the workspace the options name, so it goes to that workspace's
@@ -425,4 +427,5 @@ if(!$SkipRealAreas){
     if(Test-Path -LiteralPath $scratchRoot){Remove-Item -LiteralPath $scratchRoot -Recurse -Force -ErrorAction SilentlyContinue}
     Write-Host "Captures/evidence: $output"
 }
+if((Get-Variable -Name output -ErrorAction SilentlyContinue) -and $output){Clear-DqixTestRun -Path $output -Quiet}
 Write-Host "PASS: $checks area scene checks"

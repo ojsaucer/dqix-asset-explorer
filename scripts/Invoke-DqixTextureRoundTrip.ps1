@@ -19,10 +19,14 @@ param(
     [int]$Frame = 0,
     [int]$Part = 0,
     [int]$Bank = 0,
-    [string]$SessionFilesRoot = (Join-Path $PSScriptRoot 'TEST_TEXTURE_ROUNDTRIP')
+    [string]$SessionFilesRoot = ''
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($SessionFilesRoot)) {
+    . "$PSScriptRoot\DqixTestOutput.ps1"
+    $SessionFilesRoot = New-DqixTestRun 'itrt'
+}
 if (!('DqixTextureRoundTrip' -as [type]) -and (('DqixGraphics' -as [type]) -or ('DqixTextureEvidence' -as [type]))) {
     $arguments=@('-NoProfile','-ExecutionPolicy','Bypass','-File',$PSCommandPath,'-Kind',$Kind,'-SourcePath',$SourcePath,'-PngPath',$PngPath,
         '-TextureIndex',$TextureIndex,'-PaletteIndex',$PaletteIndex,'-Frame',$Frame,'-Part',$Part,'-Bank',$Bank,'-SessionFilesRoot',$SessionFilesRoot)

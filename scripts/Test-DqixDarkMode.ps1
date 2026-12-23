@@ -12,7 +12,9 @@ param([string]$TestRoot)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run this test with powershell -STA.'}
-if(!$TestRoot){$TestRoot=Join-Path $PSScriptRoot 'TEST_DARK_MODE'}
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$ownTestRoot=$false
+if(!$TestRoot){$TestRoot=Get-DqixTestRoot 'dm';$ownTestRoot=$true}
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 if (!('DqixTextureViewer' -as [type])) { & "$PSScriptRoot\CompileAll2.ps1" 6>$null }
@@ -215,4 +217,5 @@ try{
     if($null -ne $associations){$associations.Dispose()}
     if($null -ne $areaBrowser){$areaBrowser.Dispose()}
     if($null -ne $viewer){$viewer.Dispose()}
+    if($ownTestRoot){Clear-DqixTestRun -Path $TestRoot -Quiet}
 }

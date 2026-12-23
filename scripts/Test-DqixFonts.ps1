@@ -3,7 +3,8 @@ param([switch]$OwnedUi,[switch]$HiddenControls)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run with Windows PowerShell -STA.'}
-$run=Join-Path $PSScriptRoot ('TEST_FONTS\test-'+[guid]::NewGuid().ToString('N'))
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$run=New-DqixTestRun 'fonts'
 [void][IO.Directory]::CreateDirectory("$run\compiler-work")
 [void][IO.Directory]::CreateDirectory("$run\exports")
 $env:TEMP="$run\compiler-work";$env:TMP=$env:TEMP
@@ -135,4 +136,4 @@ try {
 }catch{
     [ordered]@{Status='failed';OwnedNonActivatingUi=[bool]$OwnedUi;HiddenControls=[bool]$HiddenControls;Error=$_.Exception.ToString();Checks=$checks.ToArray();Run=$run}|ConvertTo-Json -Depth 8|Set-Content "$run\summary.json" -Encoding UTF8
     throw
-}finally{if($null -ne $viewer){$viewer.Dispose()};if($null -ne $library){$library.Catalog.Dispose()}}
+}finally{if($null -ne $viewer){$viewer.Dispose()};if($null -ne $library){$library.Catalog.Dispose()};Clear-DqixTestRun -Path $run -Quiet}

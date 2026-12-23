@@ -1,13 +1,16 @@
 ﻿[CmdletBinding()]
 param([string]$ArtifactDirectory)
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
-if(!$ArtifactDirectory){$ArtifactDirectory=(Join-Path $PSScriptRoot 'TEST_2D')}
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$ownTestRoot=$false
+if(!$ArtifactDirectory){$ArtifactDirectory=Get-DqixTestRoot 'ga';$ownTestRoot=$true}
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Drawing
 Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixGraphics.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixNarc.cs" -ReferencedAssemblies System.Drawing
 . "$PSScriptRoot\DqixGraphicsAdmission.ps1"
 $run=Join-Path $ArtifactDirectory ('admission_'+[Guid]::NewGuid().ToString('N'))
+trap { $failure=$_; if($ownTestRoot){Clear-DqixTestRun -Path $ArtifactDirectory -Quiet}; throw $failure }
 [IO.Directory]::CreateDirectory($run)|Out-Null
 $tests=[Collections.Generic.List[object]]::new()
 function Assert([string]$Name,[bool]$Condition){
@@ -64,3 +67,4 @@ Reject 'Changed runtime bytes invalidate all route evidence' {Read-DqixSpriteLay
 Reject 'Explicit missing route evidence is not silently ignored' {Read-DqixSpriteLayoutEvidence "$run\missing.json" $run $true} 'missing'
 $tests|ConvertTo-Json -Depth 4|Set-Content "$run\assertions.json" -Encoding UTF8
 Write-Host "$($tests.Count) graphics-admission assertions passed. Artifacts: $run"
+if($ownTestRoot){Clear-DqixTestRun -Path $ArtifactDirectory -Quiet}

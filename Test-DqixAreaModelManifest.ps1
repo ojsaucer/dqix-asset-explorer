@@ -513,7 +513,8 @@ foreach($area in @('F02','S03','B01M05','C04M10','B06M03','O00','O01','O00a','O0
 }
 $inventory=Join-Path $PSScriptRoot 'TEXTURE_EXPORT\files.csv'
 if(Test-Path -LiteralPath $inventory){$protected[$inventory]=(Get-FileHash -LiteralPath $inventory -Algorithm SHA256).Hash}
-$run=Join-Path $PSScriptRoot ('TEST_AREA_MODEL_MANIFEST.work\'+[guid]::NewGuid().ToString('N'))
+. "$PSScriptRoot\scripts\DqixTestOutput.ps1"
+$run=New-DqixTestRun 'amm'
 [void][IO.Directory]::CreateDirectory($run)
 
 $synthWorkspace=Join-Path $run 'synth-workspace'

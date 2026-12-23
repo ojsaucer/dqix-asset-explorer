@@ -17,7 +17,8 @@ if(!$ManifestRoot){$ManifestRoot=Join-Path $PSScriptRoot 'AREA_MODEL_MANIFEST'}
 $ManifestRoot=(Resolve-Path -LiteralPath $ManifestRoot).Path
 if(!(Test-Path -LiteralPath (Join-Path $ManifestRoot 'dqix-area-model-manifest-summary.json') -PathType Leaf)){throw "Area manifest not found: $ManifestRoot"}
 $env:DQIX_AREA_MODEL_MANIFEST=$ManifestRoot
-$run=Join-Path $PSScriptRoot ('TEST_MAP_AREA_AUTO_SELECT_REAL.work\'+[guid]::NewGuid().ToString('N'))
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$run=New-DqixTestRun 'mareal'
 [void][IO.Directory]::CreateDirectory($run)
 $checks=0
 function Assert([string]$Name,[bool]$Pass){if(!$Pass){throw "FAIL: $Name"};$script:checks++;Write-Host "PASS: $Name"}

@@ -3,7 +3,9 @@ param([switch]$NativeSmoke)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run in a fresh powershell.exe -STA process.'}
-$run=Join-Path (Split-Path -Parent $PSScriptRoot) ('TEXTURE_LIBRARY_V2.work\model-auto-load\run_'+[guid]::NewGuid().ToString('N'))
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$run=New-DqixTestRun 'mal'
+trap { $failure=$_; Clear-DqixTestRun -Path $run -Quiet; throw $failure }
 [IO.Directory]::CreateDirectory($run)|Out-Null
 $helpers=@('DqixMovieTools.cs','DqixMobiclip.cs','DqixGraphics.cs','DqixNarc.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs','DqixExportRules.cs','DqixTextureViewer.cs','DqixNitroCell.cs','DqixNitroCellView.cs','DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixBrowserAdapter.cs','DqixAssetCapability.cs','DqixAssetCapabilityAdapter.cs','DqixPreviewTiming.cs','DqixSavedSelections.cs','DqixViewerStartup.cs',
     'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollision.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixFonts.cs','DqixSymbols.cs')
@@ -16,7 +18,7 @@ try{foreach($name in $helpers){$hashes[$name]=[BitConverter]::ToString($helperSh
 $startup=$null
 if($NativeSmoke){
     $checkpoint=Join-Path (Split-Path -Parent $PSScriptRoot) 'TEXTURE_LIBRARY_V2.work\obg-recovery-20261013\integration-v3\checkpoint\viewer-checkpoint.json'
-    $startup=& "$PSScriptRoot\Initialize-DqixViewerStartup.ps1" -CheckpointPath $checkpoint -CacheDirectory (Join-Path (Split-Path -Parent $PSScriptRoot) 'VIEWER_USER_DATA\startup-cache') -ProgressState ([hashtable]::Synchronized(@{Phase='';Notice=''})) -CancellationToken ([Threading.CancellationToken]::None)
+    $startup=& "$PSScriptRoot\Initialize-DqixViewerStartup.ps1" -CheckpointPath $checkpoint -CacheDirectory (Join-Path $run 'startup-cache') -ProgressState ([hashtable]::Synchronized(@{Phase='';Notice=''})) -CancellationToken ([Threading.CancellationToken]::None)
 }else{
     if (!('DqixModelBrowser' -as [type])) { & "$PSScriptRoot\CompileAll2.ps1" 6>$null }
 }
@@ -38,7 +40,10 @@ $flags=[Reflection.BindingFlags]'Instance,NonPublic'
 $browser=$null
 $library=if($startup){$startup.Library}else{[DqixViewerLibrary]::new([Management.Automation.PSObject[]]@(),[Management.Automation.PSObject[]]@(),$run,[string[]]@())}
 $options=[DqixModelOptions]::new()
-$options.Workspace=(Split-Path -Parent $PSScriptRoot);$options.CacheDirectory=Join-Path $run 'model-cache'
+$repoRoot=Split-Path -Parent $PSScriptRoot
+$options.Workspace=if($NativeSmoke){$repoRoot}else{$run}
+$options.CodeDirectory=$repoRoot
+$options.CacheDirectory=if($NativeSmoke){Join-Path $repoRoot 'VIEWER_USER_DATA\model-cache'}else{Join-Path $run 'model-cache'}
 foreach($name in @('DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs')){
     $options.HelperHashes.Add($name,$hashes[$name])
 }
@@ -1093,4 +1098,5 @@ try{
 }finally{
     if($browser -and !$browser.IsDisposed){$browser.Dispose()}
     if($startup){$startup.Library.Catalog.Dispose()}
+    Clear-DqixTestRun -Path $run -Quiet
 }

@@ -6,7 +6,9 @@ Bounded strict-CSV, byte-bound cache, cancellation, concurrency and path regress
 param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-$run=Join-Path $PSScriptRoot ('TEST_STARTUP\run_'+[Guid]::NewGuid().ToString('N'))
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$run=New-DqixTestRun 'vs'
+trap { $failure=$_; Clear-DqixTestRun -Path $run -Quiet; throw $failure }
 [void][IO.Directory]::CreateDirectory($run)
 $env:TEMP=Join-Path $run 'compiler-work';$env:TMP=$env:TEMP
 [void][IO.Directory]::CreateDirectory($env:TEMP)
@@ -234,3 +236,4 @@ $extraStartup=@($startupHelpers|Where-Object{$compileHelpers -notcontains $_})
 if($extraStartup.Count -ne 0){throw ('Initialize-DqixViewerStartup.ps1 helper list has helpers absent from CompileAll2.ps1: '+($extraStartup -join ', '))}
 [ordered]@{Status='passed';Assertions=[StartupRegression]::Passed.Count+3;Checks=[StartupRegression]::Passed;ReparseRejected=$true;Events=[StartupRegression]::Events;Artifacts=$run}|ConvertTo-Json -Depth 8|Set-Content "$run\summary.json" -Encoding UTF8
 Write-Output "$([StartupRegression]::Passed.Count+3) startup assertions passed: $run"
+Clear-DqixTestRun -Path $run -Quiet

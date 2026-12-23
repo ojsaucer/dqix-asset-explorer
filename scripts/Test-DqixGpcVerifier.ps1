@@ -58,7 +58,9 @@ foreach($offset in @(0,6,10,16,24)){
     Reject $bad "Corrupt archive field at $offset" $true
 }
 }
-$output="$PSScriptRoot\TEXTURE_LIBRARY_V2.work\gpc-verifier-test-$([Guid]::NewGuid().ToString('N'))"
-[IO.Directory]::CreateDirectory($output)|Out-Null
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$output=New-DqixTestRun 'gpcv'
+trap { $failure=$_; Clear-DqixTestRun -Path $output -Quiet; throw $failure }
 @{Status='passed';Assertions=$checks;PublicationPerformed=$false}|ConvertTo-Json|Set-Content -LiteralPath "$output\summary.json" -Encoding UTF8
 Write-Output "$checks GPC verifier assertions passed. Report: $output\summary.json"
+Clear-DqixTestRun -Path $output -Quiet

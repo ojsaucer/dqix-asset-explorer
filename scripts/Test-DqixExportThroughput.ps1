@@ -15,7 +15,9 @@ ROM-free. Artifacts stay under TEST_THROUGHPUT\run-<guid>.
 param([string]$TestRoot)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-if (-not $TestRoot) { $TestRoot = Join-Path $PSScriptRoot 'TEST_THROUGHPUT' }
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$ownTestRoot=$false
+if (-not $TestRoot) { $TestRoot = Get-DqixTestRoot 'tp'; $ownTestRoot = $true }
 Add-Type -AssemblyName System.Drawing
 if (-not ('DqixTextureExport' -as [type])) {
     if ('DqixTextureCatalog' -as [type]) { throw 'Run throughput tests in a fresh PowerShell process (catalog and export are compiled together).' }
@@ -25,6 +27,7 @@ if (-not ('DqixTextureExport' -as [type])) {
 $assetCount = 256
 $ceilingSeconds = 120.0
 $run = Join-Path ([IO.Path]::GetFullPath($TestRoot)) ('run-' + [Guid]::NewGuid().ToString('N'))
+trap { $failure=$_; if($ownTestRoot){Clear-DqixTestRun -Path $TestRoot -Quiet}; throw $failure }
 $manifests = Join-Path $run 'catalog\manifests'
 $textures = Join-Path $run 'catalog\textures'
 $sources = Join-Path $run 'catalog\sources'
@@ -139,3 +142,4 @@ $receipt = [pscustomobject]@{
 [IO.File]::WriteAllText((Join-Path $run 'receipt.json'), ($receipt | ConvertTo-Json -Depth 4), (New-Object Text.UTF8Encoding($false)))
 Assert 'the run records its measurement' (Test-Path -LiteralPath (Join-Path $run 'receipt.json'))
 Write-Host ('{0} throughput assertions passed; {1:N1} ms per asset. Receipt: {2}' -f $checks.Count, $perAssetMilliseconds, (Join-Path $run 'receipt.json'))
+if($ownTestRoot){Clear-DqixTestRun -Path $TestRoot -Quiet}

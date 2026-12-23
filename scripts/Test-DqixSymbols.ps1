@@ -4,7 +4,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Use a fresh Windows PowerShell -STA process.'}
 $fixtureTempRoot=[IO.Path]::GetTempPath()
-$run=Join-Path $PSScriptRoot ('TEST_SYMBOLS\test-'+[guid]::NewGuid().ToString('N'))
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$run=New-DqixTestRun 'sym'
 [void][IO.Directory]::CreateDirectory("$run\compiler-work")
 [void][IO.Directory]::CreateDirectory("$run\sources")
 [void][IO.Directory]::CreateDirectory("$run\evidence")
@@ -297,4 +298,5 @@ try{
     if($null -ne $viewer){$viewer.Dispose()}
     if($null -ne $catalog){$catalog.Catalog.Dispose()}
     if($null -ne $browser){$browser.Dispose()}
+    Clear-DqixTestRun -Path $run -Quiet
 }

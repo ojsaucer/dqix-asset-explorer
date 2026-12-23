@@ -3,7 +3,8 @@ param([switch]$NativeSmoke,[string]$CheckpointPath,[string]$StartupCacheDirector
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if('DqixModelResources' -as [type]){throw 'Use a fresh Windows PowerShell STA process.'}
-$run=Join-Path $PSScriptRoot ('TEXTURE_LIBRARY_V2.work\monster-battle-animations\run_'+[guid]::NewGuid().ToString('N'))
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$run=New-DqixTestRun 'mba'
 [void][IO.Directory]::CreateDirectory($run)
 $startup=$null;$token=[Threading.CancellationToken]::None
 if($NativeSmoke){

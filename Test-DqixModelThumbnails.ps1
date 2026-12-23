@@ -9,7 +9,9 @@ param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run in a fresh powershell.exe -STA process.'}
-$run=Join-Path $PSScriptRoot ('TEXTURE_LIBRARY_V2.work\model-thumbnails\run_'+[guid]::NewGuid().ToString('N'))
+. "$PSScriptRoot\scripts\DqixTestOutput.ps1"
+$run=New-DqixTestRun 'mt'
+trap { $failure=$_; Clear-DqixTestRun -Path $run -Quiet; throw $failure }
 [IO.Directory]::CreateDirectory($run)|Out-Null
 $helpers=@('DqixMovieTools.cs','DqixMobiclip.cs','DqixGraphics.cs','DqixNarc.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs','DqixExportRules.cs','DqixTextureViewer.cs','DqixNitroCell.cs','DqixNitroCellView.cs','DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixBrowserAdapter.cs','DqixAssetCapability.cs','DqixAssetCapabilityAdapter.cs','DqixPreviewTiming.cs','DqixSavedSelections.cs','DqixViewerStartup.cs',
     'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollision.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixFonts.cs','DqixSymbols.cs')
@@ -273,7 +275,7 @@ public static class ThumbProbe {
     # --- Models list/grid parity with preserved state (section 2 rules 3-7) ---
     $library=[DqixViewerLibrary]::new([Management.Automation.PSObject[]]@(),[Management.Automation.PSObject[]]@(),$run,[string[]]@())
     $options=[DqixModelOptions]::new()
-    $options.Workspace=$PSScriptRoot;$options.CacheDirectory=Join-Path $run 'model-cache'
+    $options.Workspace=$run;$options.CodeDirectory=$PSScriptRoot;$options.CacheDirectory=Join-Path $run 'model-cache'
     foreach($name in @('DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs')){
         $options.HelperHashes.Add($name,$hashes[$name])
     }
@@ -608,4 +610,5 @@ public static class ThumbProbe {
         ConvertTo-Json -Depth 6|Set-Content -LiteralPath (Join-Path $run 'completion.json') -Encoding UTF8
     Write-Output "PASS: $($checks.Count) checks. Receipt: $(Join-Path $run 'completion.json')"
 }finally{
+    Clear-DqixTestRun -Path $run -Quiet
 }

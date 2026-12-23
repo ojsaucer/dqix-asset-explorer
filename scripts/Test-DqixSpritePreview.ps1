@@ -4,7 +4,7 @@ param(
     [string]$Workspace
 )
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
-if(!$EvidenceRoot){$EvidenceRoot=(Join-Path (Split-Path -Parent $PSScriptRoot) 'TEXTURE_LIBRARY_V2.work\viewer-sprite-evidence')}
+if(!$EvidenceRoot){. "$PSScriptRoot\DqixTestOutput.ps1"; $EvidenceRoot=Get-DqixTestRoot 'sprp'}
 if([string]::IsNullOrWhiteSpace($Workspace)){
     if(-not [string]::IsNullOrWhiteSpace($env:DQIX_WORKSPACE)){$Workspace=$env:DQIX_WORKSPACE}else{$Workspace=(Split-Path -Parent $PSScriptRoot)}
 }

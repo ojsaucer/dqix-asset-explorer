@@ -1,10 +1,13 @@
 [CmdletBinding()]
 param([string]$TestRoot)
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
-if(!$TestRoot){$TestRoot=(Join-Path $PSScriptRoot 'TEST_LIBRARY_PIPELINE')}
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$ownTestRoot=$false
+if(!$TestRoot){$TestRoot=Get-DqixTestRoot 'lp';$ownTestRoot=$true}
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $run=Join-Path $TestRoot ([guid]::NewGuid().ToString('N'))
+trap { $failure=$_; if($ownTestRoot){Clear-DqixTestRun -Path $TestRoot -Quiet}; throw $failure }
 [IO.Directory]::CreateDirectory($run)|Out-Null
 $tokens=$null; $errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile("$PSScriptRoot\Invoke-DqixLibraryPipeline.ps1",[ref]$tokens,[ref]$errors)
@@ -45,3 +48,4 @@ try {
 } catch { $failed=$_.Exception.Message -eq 'deliberate failure' }
 if (!$failed -or (Test-Path -LiteralPath "$work\failed.complete.json")) { throw 'Failure acquired a success checkpoint.' }
 Write-Host "6 pipeline checkpoint assertions passed. Artifacts: $run"
+if($ownTestRoot){Clear-DqixTestRun -Path $TestRoot -Quiet}

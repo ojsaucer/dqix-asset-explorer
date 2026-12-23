@@ -160,6 +160,7 @@
         "src/DqixDesktop/Graphics/DqixTextureEvidence.cs": "A2",
         "src/DqixDesktop/Analysis/DqixTextureGapAnalysis.cs": "A2",
         "src/DqixDesktop/Analysis/DqixTextureRoundTrip.cs": "A2",
+        "DqixTestOutput.ps1": "A1",
         "DqixValidationProcess.ps1": "A1",
         "src/DqixDesktop/Core/DqixWork.cs": "A3",
         "DqixWorkspace.ps1": "A1",

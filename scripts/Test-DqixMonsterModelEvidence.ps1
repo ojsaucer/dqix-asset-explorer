@@ -5,7 +5,8 @@ foreach ($file in @('Get-DqixMonsterModelEvidence.ps1')) {
     $null = [Management.Automation.Language.Parser]::ParseFile("$PSScriptRoot\$file", [ref]$tokens, [ref]$errors)
     if ($errors.Count -gt 0) { throw "Syntax error in $file." }
 }
-$run = Join-Path $PSScriptRoot ('TEST_MONSTER_MODEL_EVIDENCE.work\' + [Guid]::NewGuid().ToString('N'))
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$run = New-DqixTestRun 'mme'
 [IO.Directory]::CreateDirectory($run) | Out-Null
 $checks = 0
 function Assert([bool]$condition,[string]$name){if(!$condition){throw "FAIL: $name"};$script:checks++}

@@ -3,7 +3,8 @@ param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run with Windows PowerShell -STA.'}
-$run=Join-Path $PSScriptRoot ('TEST_PREVIEW_BACKGROUND\run-'+[guid]::NewGuid().ToString('N'))
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$run=New-DqixTestRun 'pb'
 foreach($name in @('compiler-work','fixture','exports')){[void][IO.Directory]::CreateDirectory("$run\$name")}
 $env:TEMP="$run\compiler-work";$env:TMP=$env:TEMP
 $checks=[Collections.Generic.List[object]]::new()
@@ -240,4 +241,4 @@ try{
 }catch{
     [ordered]@{Status='failed';Error=$_.Exception.ToString();Checks=$checks.ToArray();Run=$run}|ConvertTo-Json -Depth 8|Set-Content "$run\summary.json" -Encoding UTF8
     throw
-}finally{$standalone.Dispose();if($null -ne $viewer){$viewer.Dispose()}}
+}finally{$standalone.Dispose();if($null -ne $viewer){$viewer.Dispose()};Clear-DqixTestRun -Path $run -Quiet}

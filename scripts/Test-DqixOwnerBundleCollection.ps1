@@ -23,7 +23,9 @@ TEST_BUNDLE_COLLECTION\run-<guid>.
 param([string]$TestRoot)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-if (-not $TestRoot) { $TestRoot = Join-Path $PSScriptRoot 'TEST_BUNDLE_COLLECTION' }
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$ownTestRoot=$false
+if (-not $TestRoot) { $TestRoot = Get-DqixTestRoot 'obc'; $ownTestRoot = $true }
 $run = Join-Path ([IO.Path]::GetFullPath($TestRoot)) ('run-' + [Guid]::NewGuid().ToString('N'))
 $build = Join-Path $run 'build\scope\b-synthetic'
 $bundle = Join-Path $run 'bundle'
@@ -110,6 +112,7 @@ try {
     Assert 'the second acceptance reports the same counts' ($secondReceipt.Files -eq $accepted.Files -and $secondReceipt.Verified -eq $accepted.Files -and $secondReceipt.RomSHA256 -ceq $romHash) ('first=' + $accepted.Files + '/' + $accepted.Verified + ' second=' + $secondReceipt.Files + '/' + $secondReceipt.Verified)
     Write-Host ('{0} bundle collection assertions passed; document block ran verbatim. Artifacts: {1}' -f $checks.Count, $run)
 } finally {
+    if ($ownTestRoot) { Clear-DqixTestRun -Path $TestRoot -Quiet }
     if (Test-Path -LiteralPath $run) {
         for ($attempt = 0; $attempt -lt 3; $attempt++) {
             try { Remove-Item -LiteralPath $run -Recurse -Force -ErrorAction Stop; break }

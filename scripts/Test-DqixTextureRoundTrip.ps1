@@ -1,16 +1,21 @@
 ﻿param(
-    [string]$LibraryRoot = (Join-Path (Split-Path -Parent $PSScriptRoot) 'TEXTURE_LIBRARY'),
-    [string]$SessionFilesRoot = (Join-Path (Split-Path -Parent $PSScriptRoot) 'TEST_TEXTURE_ROUNDTRIP'),
+    [string]$LibraryRoot = '',
+    [string]$SessionFilesRoot = '',
     [switch]$SyntheticOnly
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$ownSessionRoot=$false
+if ([string]::IsNullOrWhiteSpace($SessionFilesRoot)) { $SessionFilesRoot = Get-DqixTestRoot 'trt'; $ownSessionRoot = $true }
+if ([string]::IsNullOrWhiteSpace($LibraryRoot)) { $LibraryRoot = Join-Path (Split-Path -Parent $PSScriptRoot) 'TEXTURE_LIBRARY' }
 if (!('DqixTextureRoundTrip' -as [type]) -and (('DqixGraphics' -as [type]) -or ('DqixTextureEvidence' -as [type]))) {
     # In-memory Add-Type assemblies cannot be compiler references. Use an isolated process.
     $arguments=@('-NoProfile','-ExecutionPolicy','Bypass','-File',$PSCommandPath,'-LibraryRoot',$LibraryRoot,'-SessionFilesRoot',$SessionFilesRoot)
     if($SyntheticOnly){$arguments+='-SyntheticOnly'}
-    & (Join-Path $PSHOME 'powershell.exe') @arguments
-    if($LASTEXITCODE -ne 0){throw "Isolated round-trip tests failed ($LASTEXITCODE)."}
+    try { & (Join-Path $PSHOME 'powershell.exe') @arguments; $isolatedExit = $LASTEXITCODE }
+    finally { if($ownSessionRoot){Clear-DqixTestRun -Path $SessionFilesRoot -Quiet} }
+    if($isolatedExit -ne 0){throw "Isolated round-trip tests failed ($isolatedExit)."}
     return
 }
 Add-Type -AssemblyName System.Drawing
@@ -18,6 +23,7 @@ if (!('DqixTextureRoundTrip' -as [type])) {
     Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixGraphics.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixNarc.cs","$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixTextureEvidence.cs","$PSScriptRoot\..\src\DqixDesktop\Analysis\DqixTextureRoundTrip.cs" -ReferencedAssemblies System.Drawing
 }
 $root = Join-Path $SessionFilesRoot ('roundtrip-tests\run-' + [guid]::NewGuid().ToString('N'))
+trap { $failure=$_; if($ownSessionRoot){Clear-DqixTestRun -Path $SessionFilesRoot -Quiet}; throw $failure }
 $null = New-Item -ItemType Directory -Path $root
 $proofs = [Collections.Generic.List[object]]::new()
 $negatives = [Collections.Generic.List[object]]::new()
@@ -355,3 +361,4 @@ $report=[ordered]@{
 $reportPath=Join-Path $root 'report.json'
 $report | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $reportPath -Encoding UTF8
 [pscustomobject]@{Status='passed';Assertions=$script:assertions;Proofs=$proofs.Count;Negatives=$negatives.Count;Report=$reportPath}
+if($ownSessionRoot){Clear-DqixTestRun -Path $SessionFilesRoot -Quiet}

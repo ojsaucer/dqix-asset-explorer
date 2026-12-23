@@ -46,7 +46,9 @@ if(Test-Path -LiteralPath $sample){
         Reject { [DqixGp2Extractor]::ReplaceLanguageTag($tagged,$null) } 'Tagged synthetic template requires a language'
     }
 }
-$output="$PSScriptRoot\TEXTURE_LIBRARY_V2.work\gpc-extractor-test-$([Guid]::NewGuid().ToString('N'))"
-[IO.Directory]::CreateDirectory($output)|Out-Null
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$output=New-DqixTestRun 'gp2x'
+trap { $failure=$_; Clear-DqixTestRun -Path $output -Quiet; throw $failure }
 @{Status='passed';Assertions=$checks;PublicationPerformed=$false}|ConvertTo-Json|Set-Content -LiteralPath "$output\summary.json" -Encoding UTF8
 Write-Output "$checks GP2 extractor assertions passed. Report: $output\summary.json"
+Clear-DqixTestRun -Path $output -Quiet

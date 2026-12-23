@@ -2,7 +2,7 @@
 param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-$Workspace=(Split-Path -Parent $PSScriptRoot)
+$Workspace=''
 $path=Join-Path $PSScriptRoot 'Invoke-DqixModelValidation.ps1'
 $tokens=$null;$errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
@@ -40,7 +40,10 @@ Reject 'Wrong byte count rejects explicitly' {[DqixModelFrameChecks]::Foreground
 Reject 'Zero width rejects explicitly' {[DqixModelFrameChecks]::Foreground($pixels,0,480,80)}
 Reject 'Negative skip rows reject explicitly' {[DqixModelFrameChecks]::Foreground($pixels,640,480,-1)}
 Reject 'Empty capture region rejects explicitly' {[DqixModelFrameChecks]::Foreground($pixels,640,480,480)}
-$run=Join-Path $PSScriptRoot ('TEXTURE_LIBRARY_V2.work\completion-pass-20261014-models\validation-fixtures\run_'+[guid]::NewGuid().ToString('N'))
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$run=New-DqixTestRun 'mv'
+$Workspace=$run
+trap { $failure=$_; Clear-DqixTestRun -Path $run -Quiet; throw $failure }
 [IO.Directory]::CreateDirectory($run)|Out-Null
 $frame=Join-Path $run 'fixture-frame.bin'
 [IO.File]::WriteAllBytes($frame,[byte[]]@(1,2,3,4))
@@ -73,3 +76,4 @@ Remove-Item -LiteralPath $dependency
 [pscustomobject]@{Status='passed';Checks=$checks.Count;Tests=$checks;RunnerSHA256=(Hash $path);Qualification='Exact production frame-threshold and resume logic; NoLinks stub checks fixture file only, not a production path-guard certification.'}|
     ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $run 'completion.json') -Encoding UTF8
 Write-Output "PASS: $($checks.Count) checks. Receipt: $(Join-Path $run 'completion.json')"
+Clear-DqixTestRun -Path $run -Quiet
