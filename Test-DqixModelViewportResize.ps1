@@ -186,7 +186,7 @@ try {
         $markerColor=[Drawing.Color]::FromArgb(255,0,0)
         Assert 'Downscaled DS frame preserves its top and bottom edges inside the panel' ($tinyScreen.GetPixel(90,7).ToArgb() -eq $markerColor.ToArgb() -and $tinyScreen.GetPixel(90,141).ToArgb() -eq $markerColor.ToArgb())
         Assert 'Downscaled DS frame preserves its left and right edges inside the panel' ($tinyScreen.GetPixel(0,75).ToArgb() -eq $markerColor.ToArgb() -and $tinyScreen.GetPixel(179,75).ToArgb() -eq $markerColor.ToArgb())
-    } finally { $tinyScreen.Dispose() }
+    } finally { if (-not [object]::ReferenceEquals($tinyScreen,$surface.Image)) { $tinyScreen.Dispose() } }
     $browser.DsScreen=$false
     Pump
 
