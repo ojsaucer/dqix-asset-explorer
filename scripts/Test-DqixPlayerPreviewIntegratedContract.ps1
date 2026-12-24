@@ -126,6 +126,11 @@ try {
 
     # Workspace index loading retains both proven and unknown rows.
     $browser = [DqixPlayerPreviewBrowser]::new()
+    Assert 'diagnostic preview is off by default' (!$browser.DiagnosticVisible -and !$browser.Controls.Find('ShowDiagnosticPreview', $true)[0].Checked)
+    Assert 'manual inventory-index controls are absent' ($browser.Controls.Find('InventoryIndexPath', $true).Count -eq 0 -and $browser.Controls.Find('LoadInventory', $true).Count -eq 0)
+    # The old diagnostic controls stay reachable for this contract only behind the opt-in switch.
+    $browser.SetDiagnosticVisible($true)
+    Assert 'diagnostic preview opens on request' $browser.DiagnosticVisible
     Assert 'workspace index loads' ($browser.TryLoadIndex($indexPath))
     $rows = $browser.Controls.Find('EquipmentRows', $true)[0]
     Assert 'index retains unknown row' ($rows.Items.Count -eq 2)
