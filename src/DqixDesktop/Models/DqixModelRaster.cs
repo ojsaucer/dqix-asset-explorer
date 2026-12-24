@@ -621,7 +621,7 @@ public static class DqixModelRasterizer
         int seen = 0;
         foreach (DqixModelPart part in parts)
         {
-            if (part == null || part.Indices == null || part.Positions == null) continue;
+            if (part == null || part.HiddenByNodeVisibility || part.Indices == null || part.Positions == null) continue;
             for (int t = 0; t + 2 < part.Indices.Count; t += 3)
             {
                 int i0 = part.Indices[t], i1 = part.Indices[t + 1], i2 = part.Indices[t + 2];
@@ -727,7 +727,9 @@ public static class DqixModelRasterizer
 
     // NativeAlpha is the native 5-bit polygon alpha attribute (0..31, 31 = opaque) recorded from the
     // material's polygon attributes. NativeAlpha alone is not evidence of transparency:
-    //  - NativeAlpha 0 is treated as opaque; a zero must never make a model vanish;
+    //  - NativeAlpha 0 hides the part when it would draw a resolved texture or its flat colour.
+    //    This is the main DQIX effect show/hide control (base polygon alpha and BMA0 alpha); the
+    //    missing-texture pink marker and the textures-off pink view stay opaque;
     //  - values 1..30 scale pixel alpha (a * NativeAlpha / 31) only when the material has real alpha
     //    evidence: its bound texture has alpha with at least one texel below 255, or the loader
     //    recorded another proven alpha flag (HasAlpha). Without that evidence the part stays opaque;
@@ -736,7 +738,9 @@ public static class DqixModelRasterizer
     //    missing-texture pink marker and the textures-off pink view keep full opacity;
     //  - a part whose NativeAlpha applies blends in the alpha pass, back-to-front;
     //  - if all parts would still render fully transparent, Render retries the model with NativeAlpha
-    //    disabled so the model renders instead of coming out blank.
+    //    disabled so the model renders instead of coming out blank. Views that already need a blank
+    //    fallback (thumbnails, rest view) also opt into the ignore-alpha retry; an active clip view
+    //    turns that ignore-alpha retry off so an all-hidden animated frame stays hidden.
     static bool NativeOpacityEvidence(DqixModelPart part, DqixModelTexture texture)
     {
         if (part == null || part.NativeAlpha <= 0 || part.NativeAlpha >= 31) return false;
@@ -775,15 +779,20 @@ public static class DqixModelRasterizer
             {
                 DqixModelPart part = parts[partIndex];
                 if (part == null) continue;
+                if (part.HiddenByNodeVisibility) continue;
                 if (part.Indices == null || part.Positions == null) continue;
                 bool highlight = options.HighlightPart >= 0 && partIndex == options.HighlightPart;
                 bool textured = options.DrawTextured && part.HasTextureCoordinates && part.TexturePath != null;
                 DqixModelTexture texture = null;
                 if (textured) texture = textures(part);
-                // Preview opacity from NativeAlpha (see NativeOpacityEvidence) applies only with real
-                // alpha evidence and when the part draws its resolved texture or its flat colour. The
-                // missing-texture pink marker stays opaque. Such a part blends in the alpha pass.
-                bool nativeOpacity = !ignoreAlpha && !disableNativeOpacity && NativeOpacityEvidence(part, texture) && (texture != null || part.HasFlatColor);
+                // Preview opacity from NativeAlpha (see NativeOpacityEvidence) applies only when the
+                // part draws its resolved texture or its flat colour. The missing-texture pink marker
+                // stays opaque. NativeAlpha 0 hides the part; it is not counted as usedNativeOpacity,
+                // so only a real 1..30 fade triggers the disable-native-opacity retry. A part with
+                // 1..30 and real alpha evidence blends in the alpha pass.
+                bool drawable = texture != null || part.HasFlatColor;
+                if (!ignoreAlpha && !disableNativeOpacity && drawable && part.NativeAlpha == 0) continue;
+                bool nativeOpacity = !ignoreAlpha && !disableNativeOpacity && NativeOpacityEvidence(part, texture) && drawable;
                 if (nativeOpacity) usedNativeOpacity = true;
                 bool alphaPart = !ignoreAlpha && (part.HasAlpha || nativeOpacity);
                 if (alphaPart != collectAlpha) continue;
@@ -1053,7 +1062,7 @@ public static class DqixModelRasterizer
 
                 if (material.ApplyMaterial)
                 {
-                    if (nativeOpacity) a = a * Math.Max(1, Math.Min(30, material.NativeAlpha)) / 31;
+                    if (nativeOpacity) a = a * Math.Max(0, Math.Min(31, material.NativeAlpha)) / 31;
                     r = r * material.MaterialR / 255; g = g * material.MaterialG / 255; b = b * material.MaterialB / 255;
                     // Ambient tints the diffuse; specular is added like emission (view-independent approximation).
                     if (material.ApplyAmbient)
@@ -1064,7 +1073,8 @@ public static class DqixModelRasterizer
                 else if (nativeOpacity)
                 {
                     // Preview opacity from the material's native 5-bit polygon alpha (1..30), used only
-                    // with real alpha evidence. NativeAlpha 0 and parts without evidence stay opaque.
+                    // with real alpha evidence. NativeAlpha 0 is skipped before this point; parts
+                    // without evidence stay opaque.
                     a = a * material.NativeAlpha / 31;
                 }
                 // The per-model ignore-alpha retry draws the model's true RGB opaque because the
@@ -1202,7 +1212,7 @@ public static class DqixModelPicker
         for (int index = 0; index < parts.Count; index++)
         {
             DqixModelPart part = parts[index];
-            if (part == null || part.Indices == null || part.Positions == null) continue;
+            if (part == null || part.HiddenByNodeVisibility || part.Indices == null || part.Positions == null) continue;
             bool twoSided = forceTwoSided || part.DoubleSided;
             for (int t = 0; t + 2 < part.Indices.Count; t += 3)
             {
@@ -1302,8 +1312,14 @@ public static class DqixModelSkin
             // Restore the loaded colour and alpha state before this frame is applied, so a colour
             // track that ends on a faded frame, or a part with no track, never keeps a stale value.
             ResetMaterialFields(part);
-            var track = mesh.MaterialTracks.FirstOrDefault(t => String.Equals(t.Material, part.MaterialName, StringComparison.Ordinal));
-            if (track != null)
+            // BTA0 (UV) and BMA0 (colour/alpha) have separate tracks per material. Select the first
+            // matching track of each kind instead of letting one FirstOrDefault shadow the other.
+            var tracks = new List<DqixModelMaterialTrack>();
+            var uvTrack = mesh.MaterialTracks.FirstOrDefault(t => String.Equals(t.Material, part.MaterialName, StringComparison.Ordinal) && t.UV);
+            var colourTrack = mesh.MaterialTracks.FirstOrDefault(t => String.Equals(t.Material, part.MaterialName, StringComparison.Ordinal) && !t.UV);
+            if (uvTrack != null) tracks.Add(uvTrack);
+            if (colourTrack != null) tracks.Add(colourTrack);
+            foreach (var track in tracks)
             {
             int f = track.Frames > 0 ? (int)(frame % track.Frames) : 0;
             if (track.UV)
@@ -1389,7 +1405,7 @@ public static class DqixModelSkin
                 part.ApplyMaterial = true;
             }
             }
-            else
+            if (tracks.Count == 0)
             {
                 if (part.SourceUV.Count == part.UV.Count) { part.UV.Clear(); foreach (var p in part.SourceUV) part.UV.Add(p); }
             }

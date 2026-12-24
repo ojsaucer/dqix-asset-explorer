@@ -50,6 +50,6 @@ foreach($q in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0),[Windows.Media.Med
 foreach($i in @(0,1,2)){$zeroPart.Indices.Add($i)}
 $zeroBmp=RenderInput $zeroPart
 $zeroCenter=$zeroBmp.GetPixel(32,32)
-Assert 'Player preview keeps a NativeAlpha 0 part visible instead of blank' ($zeroCenter.B -eq 255 -and $zeroCenter.R -eq 0 -and (ForegroundCount $zeroBmp) -gt 100)
+Assert 'Player preview hides a NativeAlpha 0 part instead of drawing it opaque' ($zeroCenter.B -eq 42 -and $zeroCenter.G -eq 32 -and $zeroCenter.R -eq 28 -and (ForegroundCount $zeroBmp) -eq 0)
 $zeroBmp.Dispose()
 Write-Host 'Player preview render adapter test passed.'

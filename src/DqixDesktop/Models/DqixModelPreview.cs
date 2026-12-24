@@ -2969,7 +2969,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     }
 
     // Bump when the visual thumbnail recipe or raster fallbacks change so cached blanks rebuild.
-    public const string ThumbnailRasterVersion = "dqix-model-raster-6";
+    public const string ThumbnailRasterVersion = "dqix-model-raster-7";
 
     // Thumbnail raster options use the same face and alpha rules as the main preview: single-sided
     // parts cull back faces, double-sided parts render both faces, and real alpha stays in use.
@@ -3662,6 +3662,18 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
+    // An active clip shows the model's real material animation state. During a clip, suppress the
+    // ignore-alpha blank fallback so a part hidden by alpha 0 stays hidden; rest views, captures at
+    // rest and the thumbnail list keep the existing blank-model fallbacks so a model never vanishes.
+    int RenderCurrent(DqixModelFrame target, DqixModelCamera camera, IList<DqixModelPart> parts)
+    {
+        bool saved = raster.FallbackIgnoreAlphaWhenBlank;
+        if (clipIndex >= 0 && CurrentResult != null && CurrentResult.Mesh != null && clipIndex < CurrentResult.Mesh.Clips.Count)
+            raster.FallbackIgnoreAlphaWhenBlank = false;
+        try { return DqixModelRasterizer.Render(target, camera, parts, PartTexture, raster, CancellationToken.None); }
+        finally { raster.FallbackIgnoreAlphaWhenBlank = saved; }
+    }
+
     void RenderSoftwareFrame(DqixModelResult result)
 
     {
@@ -3684,7 +3696,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             // Render resets the reused frame's colour and depth before each attempt, so no clear is needed here.
 
-            LastRenderedTriangles = DqixModelRasterizer.Render(renderFrame, BuildCamera(), result.Mesh.Parts, PartTexture, raster, CancellationToken.None);
+            LastRenderedTriangles = RenderCurrent(renderFrame, BuildCamera(), result.Mesh.Parts);
 
             bitmap = RenderFrameToSurface(renderFrame);
 
@@ -3706,7 +3718,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             // Render resets the reused frame's colour and depth before each attempt, so no clear is needed here.
 
-            LastRenderedTriangles = DqixModelRasterizer.Render(renderFrame, BuildCamera(), result.Mesh.Parts, PartTexture, raster, CancellationToken.None);
+            LastRenderedTriangles = RenderCurrent(renderFrame, BuildCamera(), result.Mesh.Parts);
 
             bitmap = RenderFrameToSurface(renderFrame);
 
@@ -4264,7 +4276,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         var target = new DqixModelFrame(width, height, raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
 
-        LastRenderedTriangles = DqixModelRasterizer.Render(target, BuildCamera(), CurrentResult.Mesh.Parts, PartTexture, raster, CancellationToken.None);
+        LastRenderedTriangles = RenderCurrent(target, BuildCamera(), CurrentResult.Mesh.Parts);
 
         DqixModelResources.Check(LastRenderedTriangles >= 0, "Embedded render failed.");
 
@@ -4336,7 +4348,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             var target = new DqixModelFrame(width, height); // transparent background for preview content
 
-            LastRenderedTriangles = DqixModelRasterizer.Render(target, BuildCamera(), CurrentResult.Mesh.Parts, PartTexture, raster, CancellationToken.None);
+            LastRenderedTriangles = RenderCurrent(target, BuildCamera(), CurrentResult.Mesh.Parts);
 
             return target.ToBitmap();
 

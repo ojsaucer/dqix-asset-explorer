@@ -105,6 +105,23 @@ foreach($axis in 0..2){foreach($reverse in @($false,$true)){foreach($rotation in
 }}}
 $m=Read 'convex' (Fixture $square)
 Assert 'Convex original diagonal unchanged' (($m.Parts[0].Indices -join ',') -ceq '0,1,2,0,2,3' -and $m.NonplanarQuads -eq 0)
+$hiddenDae=@"
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+<library_materials><material id="material0" name="native-material"/></library_materials>
+<library_geometries><geometry id="geometry"><mesh>
+<source id="positions"><float_array id="pa" count="12">0 0 0 2 0 0 2 2 0 0 2 0</float_array><technique_common><accessor source="#pa" count="4" stride="3"/></technique_common></source>
+<source id="uv"><float_array id="ua" count="8">0 0 1 0 1 1 0 1</float_array><technique_common><accessor source="#ua" count="4" stride="2"/></technique_common></source>
+<vertices id="vertices"><input semantic="POSITION" source="#positions"/><input semantic="TEXCOORD" source="#uv"/></vertices>
+<triangles count="1" material="symbol"><input semantic="VERTEX" source="#vertices" offset="0"/><p>0 1 2</p></triangles>
+<triangles count="1" material="symbol"><input semantic="VERTEX" source="#vertices" offset="0"/><p>1 2 3</p></triangles>
+</mesh></geometry></library_geometries>
+<library_visual_scenes><visual_scene id="scene" name="fixture"><node id="model"><matrix>$identity</matrix><instance_geometry url="#geometry"><bind_material><technique_common><instance_material symbol="symbol" target="#material0"/></technique_common></bind_material></instance_geometry></node></visual_scene></library_visual_scenes><scene><instance_visual_scene url="#scene"/></scene></COLLADA>
+"@
+$hiddenPath=Save 'hidden-shape-visibility' $hiddenDae
+$hm=[DqixModelGeometry]::Read($hiddenPath,$token,[bool[]]@($false,$true),[int[]]@(0,0))
+Assert 'SBC visibility map marks only the hidden primitive' ($hm.Parts.Count -eq 2 -and (-not $hm.Parts[0].HiddenByNodeVisibility) -and $hm.Parts[1].HiddenByNodeVisibility -and $hm.Parts[0].Indices.Count -eq 3 -and $hm.Parts[1].Indices.Count -eq 3)
+$hmMismatch=[DqixModelGeometry]::Read($hiddenPath,$token,[bool[]]@($false,$true),[int[]]@(0,1))
+Assert 'SBC visibility map is ignored when the material order differs' ($hmMismatch.Parts.Count -eq 1 -and (-not $hmMismatch.Parts[0].HiddenByNodeVisibility) -and $hmMismatch.Parts[0].Indices.Count -eq 6)
 Reject 'Planar bowtie stays rejected' (Fixture '0 0 0 2 2 0 0 2 0 2 0 0') 'Self-intersecting'
 Reject 'Nonfinite positions stay rejected' (Fixture 'NaN 0 0 2 0 0 2 2 0 0 2 0') 'Invalid finite'
 Reject 'Out of range indices stay rejected' ((Fixture $square).Replace('<p>0 1 2 3</p>','<p>0 1 2 4</p>')) 'Geometry index out of bounds'

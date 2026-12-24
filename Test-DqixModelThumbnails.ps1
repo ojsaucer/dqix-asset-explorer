@@ -56,7 +56,7 @@ try{
     Assert 'Grid and list sizes stay separate rows/tiles (44 vs tile area)' ([DqixModelThumbnailRecipe]::ListWidth -eq 44 -and [DqixThumbnailList]::RowHeight -eq 52)
     $print=[DqixModelThumbnailRecipe]::Fingerprint('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,[DqixModelBrowser]::ThumbnailRasterVersion,44,44)
     Assert 'Fingerprint carries recipe versions and dimensions' ($print.Contains('dqix-model-thumb-1') -and $print.Contains('44x44'))
-    Assert 'Thumbnail raster version is bumped for the blank-only fallbacks' ([DqixModelBrowser]::ThumbnailRasterVersion -eq 'dqix-model-raster-6' -and $print.Contains('dqix-model-raster-6'))
+    Assert 'Thumbnail raster version is bumped for alpha-0 hiding, SBC node visibility and blank-only fallbacks' ([DqixModelBrowser]::ThumbnailRasterVersion -eq 'dqix-model-raster-7' -and $print.Contains('dqix-model-raster-7'))
     Assert 'Thumbnail fingerprint names the canonical and the turned fallback yaw' ($print.EndsWith('0.5/0.15/0') -and [DqixModelThumbnailRecipe]::CanonicalYaw -eq 0.5 -and [DqixModelThumbnailRecipe]::TurnedYaw -eq 0.0)
     # --- Thumbnail-path speed guards: file-hash memo and UV-only atlas pass ---
     $token=[Threading.CancellationToken]::None

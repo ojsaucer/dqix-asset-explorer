@@ -367,3 +367,53 @@ Suggested order of files: `DqixModelRaster.cs` first (D1+D2 are one-file changes
 - Item 4 (non-extension BTA) is blocked on missing proof of the Nitro rule.
 - Visual confirmation of the renderer symptoms and of BCA zero-scale is blocked by the
   read-only brief (no exe, no window); it needs a follow-up run by Jay or an authorized build.
+
+## Follow-up 2026-12-24 (Agent 2)
+
+### Item 4: Nitro proof for the non-extension BTA rule (recorded, no code change)
+
+Nitro SDK source is available in the Sonic Rush Adventure decompilation
+(`RushRE/SonicRushAdventure-Decomp`, commit `0ad6611d3b6e76c694f7cd381fe09e93ecc0f22d`,
+`lib/NitroSystem/src/g3d/`). It gives this rule:
+
+- Material flag bit 0 is `NNS_G3D_MATFLAG_TEXMTX_USE` (`lib/include/nnsys/g3d/binres/res_struct.h`).
+- In `sbc.c`, `NNSi_G3dFuncSbc_MAT_InternalDefault` reads static material scale, rotation and
+  translation and sets `NNS_G3D_MATANM_RESULTFLAG_TEXMTX_SET` only when `TEXMTX_USE` is set.
+- The same function then calls `funcBlendMat` for the material animation. `anm.c`
+  `NNSi_G3dAnmBlendMat` calls the animation function for every material the animation names,
+  without a material flag test. `nsbta.c` `NNSi_G3dAnmCalcNsBta` always writes the animated
+  scale, rotation and translation and always sets `NNS_G3D_MATANM_RESULTFLAG_TEXMTX_SET`.
+- `sbc.c` then calls the texture matrix sender whenever `TEXMTX_SET` or `TEXMTX_MULT` is set.
+
+Thus a material with flag bit 0 clear skips only its static texture matrix data. A BTA0
+animation that names that material still sets and uses the animated texture matrix. The local
+rule `extensions = (mode.Flags & 1) != 0` in `DqixModelResources.ResolveTextureTransform` is
+therefore too strict for BTA0 animation (for example `b003000` materials 360/361/363/365).
+This is recorded only; no code is changed for item 4 in this fix set.
+
+### Item 5: Look results (no code change)
+
+- **`ex0500` BCA zero scale.** Rest/frame 0/21 node 4 `mflash1` is zero scale: the flash burst
+  is collapsed in the fallback image (only two white quads remain), while frame 2 shows the
+  full burst. Base/BMA0 alpha 0 hides frames 0-1 and 11-20 in no-fallback renders; the preview
+  active clip suppresses the ignore-alpha retry, so those frames are blank as the game hides
+  them. Rest and thumbnail keep the ignore-alpha fallback (5684 px rest, 752 px thumbnail) and
+  stay visible.
+- **`em1630` BCA zero scale.** Frames 21-29 drop from 4041 px at frame 19 to 1066-1553 px
+  because the `grid*` nodes collapse; frame 30 is alpha 0 (no-fallback 0 px, fallback 7683 px).
+  Rest fallback is 4039 px and thumbnail is 379 px. The rest view keeps the base pose, not the
+  first animated frame.
+- **D5 multi-pattern BTP0.** All 42 BTP0 files in the effect folder and `btarc.nsarc` (41
+  effect + 1 btarc) have exactly one PAT0 pattern clip. No multi-pattern sample exists in this
+  ROM set, so the first-clip limit is not shown by a real model here.
+- **D6 rest view.** The blank-rest fallback tries the first skeletal clip pose only when the
+  rest render has no pixels. When a model is all-alpha-0 at rest, the ignore-alpha retry
+  already draws opaque base geometry (`eb0500`, `ex0500`, `ev155000800`), so the rest view
+  shows the unanimated base material, not material or pattern frame 0. An active clip view
+  suppresses that retry and shows the hidden frame. This remains an observation only.
+- **Pink fallback check.** Real missing-texture model `T01M0001.nsbmd` (from `T01.amdj`) still
+  renders exact pink (230,65,175): 9498 px at rest and 587 px in the 44x44 thumbnail. Effects
+  `z013010` and `ev155000800` have no missing texture; `z013010` renders 9649 px rest and 855
+  px thumbnail, and `ev155000800` (28 parts, base alpha 0) keeps 5692 px rest and 536 px
+  thumbnail through the fallback. Synthetic tests also confirm that a missing-texture part
+  with NativeAlpha 0 stays opaque pink.
