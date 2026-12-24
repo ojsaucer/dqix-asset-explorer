@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-ROM-free contract checks for Stage 0 and Stage 1 of the assembled player viewer.
+ROM-free contract checks for Stage 0, Stage 1 and Stage 2 of the assembled player viewer.
 
 Covers the wpnpos.bin parser, native-bone rig reader, hand/back attachment rules,
 rest-pose composition, exact d_<->p_ member pairing, the blank-background render
@@ -9,8 +9,11 @@ panel controls. Stage 1 adds: the viewer background constants, the head-part
 catalog (face + hair on both rigs), idle/rest pose rules, corrected NSBCA pivot
 and signed basis matrix expansion, DAE joint native-name parsing, DAE rest
 decomposition, native and DAE animation sampling, hair NSBTX binding, and the
-Stage 1 composer. All fixtures are synthetic; no ROM, workspace, or converter
-output is required.
+Stage 1 composer. Stage 2 adds: chara_pc idle from chara_mp.gp2!mp0201n.chr!stand.nsbca,
+the nested motion-pack scan (26 packs / 131 clips), the per-rig clip catalog and
+proof labels, cross-rig and track-count guards, smooth/step fractional sampling,
+60 Hz DAE clip sampling, and model-viewer-matched loop/speed playback. All fixtures
+are synthetic; no ROM, workspace, or converter output is required.
 #>
 [CmdletBinding()]
 param()
@@ -103,6 +106,77 @@ function New-Stage1BcaFixture {
     $b1 = $a2 + 0x2A
     Set-BytesS16 $b $b1 (2896 * 8); Set-BytesS16 $b ($b1 + 2) (2896 * 8); Set-BytesS16 $b ($b1 + 4) 0
     Set-BytesS16 $b ($b1 + 6) (-2896 * 8); Set-BytesS16 $b ($b1 + 8) (2896 * 8)
+    return $b
+}
+
+function Align4Stage2([int]$Value) { return [int](($Value + 3) -band (-4)) }
+function New-Stage2NarcFixture([string[]]$Names, [byte[][]]$Datas) {
+    $count = $Names.Length
+    $btafSize = 12 + $count * 8
+    $nameBlob = New-Object 'System.Collections.Generic.List[byte]'
+    foreach ($name in $Names) {
+        $nb = [Text.Encoding]::ASCII.GetBytes($name)
+        [void]$nameBlob.Add([byte]$nb.Length)
+        foreach ($x in $nb) { [void]$nameBlob.Add($x) }
+    }
+    [void]$nameBlob.Add(0)
+    $btnfSize = 16 + $nameBlob.Count
+    $dataSize = 0
+    foreach ($d in $Datas) { $dataSize += ([byte[]]$d).Length }
+    $total = 16 + $btafSize + $btnfSize + 8 + $dataSize
+    $b = New-Object 'byte[]' $total
+    Set-BytesAscii $b 0 'NARC'
+    Set-BytesU16 $b 4 0xFFFE; Set-BytesU16 $b 6 0x0100; Set-BytesU32 $b 8 ([uint32]$total); Set-BytesU16 $b 12 16; Set-BytesU16 $b 14 3
+    $btaf = 16
+    Set-BytesAscii $b $btaf 'BTAF'; Set-BytesU32 $b ($btaf + 4) ([uint32]$btafSize); Set-BytesU16 $b ($btaf + 8) ([uint16]$count); Set-BytesU16 $b ($btaf + 10) 0
+    $off = 0
+    for ($i = 0; $i -lt $count; $i++) {
+        Set-BytesU32 $b ($btaf + 12 + $i * 8) ([uint32]$off)
+        $off += ([byte[]]$Datas[$i]).Length
+        Set-BytesU32 $b ($btaf + 16 + $i * 8) ([uint32]$off)
+    }
+    $btnf = $btaf + $btafSize
+    Set-BytesAscii $b $btnf 'BTNF'; Set-BytesU32 $b ($btnf + 4) ([uint32]$btnfSize); Set-BytesU32 $b ($btnf + 8) ([uint32]8); Set-BytesU16 $b ($btnf + 12) 0; Set-BytesU16 $b ($btnf + 14) 1
+    $nameBlob.CopyTo($b, $btnf + 16)
+    $gmif = $btnf + $btnfSize
+    Set-BytesAscii $b $gmif 'GMIF'; Set-BytesU32 $b ($gmif + 4) ([uint32](8 + $dataSize))
+    $off = 0
+    for ($i = 0; $i -lt $count; $i++) { $d = [byte[]]$Datas[$i]; [Array]::Copy($d, 0, $b, $gmif + 8 + $off, $d.Length); $off += $d.Length }
+    return $b
+}
+function New-Stage2Gpc1Fixture([string[]]$Names, [byte[][]]$Datas) {
+    $count = $Names.Length
+    $entries = @()
+    for ($i = 0; $i -lt $count; $i++) {
+        $crc = [DqixGpcVerifier]::NameCRC([Text.Encoding]::ASCII.GetBytes($Names[$i]))
+        $entries += [pscustomobject]@{ Name = $Names[$i]; Data = [byte[]]$Datas[$i]; Crc = $crc }
+    }
+    $sorted = @($entries | Sort-Object Crc)
+    $tableOffset = 20; $namesStart = $tableOffset + $count * 12
+    $namesLen = 0
+    foreach ($e in $sorted) { $namesLen += [Text.Encoding]::ASCII.GetByteCount($e.Name) + 1 }
+    $dataOffset = Align4Stage2 ($namesStart + $namesLen)
+    $offsets = New-Object 'int[]' $count
+    $rel = 0
+    for ($i = 0; $i -lt $count; $i++) {
+        $offsets[$i] = $rel
+        $rel += ([byte[]]$sorted[$i].Data).Length
+        if ($i -lt ($count - 1)) { $rel = Align4Stage2 $rel }
+    }
+    $dataLen = Align4Stage2 $rel
+    $total = $dataOffset + $dataLen
+    $b = New-Object 'byte[]' $total
+    Set-BytesAscii $b 0 'GPC1'
+    Set-BytesU16 $b 4 ([uint16]$count); Set-BytesU16 $b 6 5; Set-BytesU16 $b 8 ([uint16]($namesStart / 4)); Set-BytesU16 $b 10 ([uint16]($dataOffset / 4))
+    Set-BytesU32 $b 16 ([uint32]($dataLen / 4))
+    $n = $namesStart
+    for ($i = 0; $i -lt $count; $i++) {
+        $e = $sorted[$i]; $table = $tableOffset + $i * 12
+        [Array]::Copy([BitConverter]::GetBytes([uint32]$e.Crc), 0, $b, $table, 4); Set-BytesU32 $b ($table + 4) ([uint32]($offsets[$i] / 4)); Set-BytesU32 $b ($table + 8) ([uint32]([byte[]]$e.Data).Length)
+        $nb = [Text.Encoding]::ASCII.GetBytes($e.Name)
+        [Array]::Copy($nb, 0, $b, $n, $nb.Length); $n += $nb.Length + 1
+        [Array]::Copy([byte[]]$e.Data, 0, $b, $dataOffset + $offsets[$i], ([byte[]]$e.Data).Length)
+    }
     return $b
 }
 
@@ -344,7 +418,7 @@ try {
     Assert 'head parts are roles Face + Hair on bone head and mark attachment inferred' ($pdHeadParts.Count -eq 2 -and $pdHeadParts[0].Role -eq 'Face' -and $pdHeadParts[1].Role -eq 'Hair' -and $pdHeadParts[0].Bone -eq 'head' -and $pdHeadParts[1].Bone -eq 'head' -and $pdHeadParts[0].AttachmentInferred -and $pdHeadParts[1].AttachmentInferred)
     Assert 'hair texture members are d_h030a.nsbtx / p_h030a.nsbtx' ([DqixPlayerStage1Catalog]::HairTextureMember('chara_pd') -eq 'd_h030a.nsbtx' -and [DqixPlayerStage1Catalog]::HairTextureMember('chara_pc') -eq 'p_h030a.nsbtx' -and $pdHeadParts[1].TextureMember -eq 'd_h030a.nsbtx' -and $pdHeadParts[1].TextureName -eq 'd_h030a_00')
     Assert 'chara_pd defaults to its own idle clip at frame 1' ([DqixPlayerStage1Catalog]::PoseMode('chara_pd') -eq 'Idle' -and [DqixPlayerStage1Catalog]::DefaultIdleFrame -eq 1 -and [DqixPlayerStage1Catalog]::PdIdleClipMember -eq 'md0201m.nsbca' -and [DqixPlayerStage1Catalog]::IdleClipName -eq 'stand' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pd') -match 'md0201m.nsbca' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pd') -match 'frame 1')
-    Assert 'chara_pc stays in rest pose with the measured 0 NSBCA / 0 BCFG reason stated' ([DqixPlayerStage1Catalog]::PoseMode('chara_pc') -eq 'Rest' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pc') -match 'rest pose' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pc') -match '0 NSBCA' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pc') -match '0 BCFG')
+    Assert 'chara_pc opens in idle mode from its proven chara_mp stand clip (no longer rest pose)' ([DqixPlayerStage1Catalog]::PoseMode('chara_pc') -eq 'Idle' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pc') -match 'chara_mp\.gp2!mp0201n\.chr!stand\.nsbca' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pc') -match '9 frames' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pc') -match '14 tracks' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pc') -match 'no longer opens in rest pose')
 
     # ---- Stage 1: NSBCA matrix expansion (pivot c/d fix + signed 13-bit basis) ----
     $bcaBytes = New-Stage1BcaFixture
@@ -457,7 +531,86 @@ try {
     $threw = $false; try { [void][DqixPlayerStage1Composer]::Build($baseList, (New-Object 'System.Collections.Generic.List[DqixModelMesh]'), $weaponMesh, $headWorld, $pdHand, $weaponR.World, $stage1Pose, $token) } catch { $threw = $true }
     Assert 'Stage 1 composition fails closed without head meshes' $threw
 
-    Write-Host ("PASS: {0} Stage 0/1 assembly checks (ROM-free synthetic fixtures)" -f $checks)
+    # ---- Stage 2: chara_pc animation source, nested pack scan, rig guards, playback ----
+    Assert 'Stage 2 catalog defaults: md0201m frame 1 for chara_pd, stand frame 0 for chara_pc' ([DqixPlayerStage2Catalog]::DefaultClipName('chara_pd') -eq 'md0201m' -and [DqixPlayerStage2Catalog]::DefaultIdleFrame('chara_pd') -eq 1 -and [DqixPlayerStage2Catalog]::DefaultClipName('chara_pc') -eq 'stand' -and [DqixPlayerStage2Catalog]::DefaultIdleFrame('chara_pc') -eq 0)
+    Assert 'Stage 2 pinned source: chara_mp.gp2, mp0201n.chr stand 9f/14t, mp0201ne.chr walk 9f, mp0201be.chr attack1a 19f' ([DqixPlayerStage1Catalog]::CharaMpArchiveName -eq 'chara_mp.gp2' -and [DqixPlayerStage1Catalog]::PcIdlePackMember -eq 'mp0201n.chr' -and [DqixPlayerStage1Catalog]::PcIdleClipName -eq 'stand' -and [DqixPlayerStage1Catalog]::PcIdleFrames -eq 9 -and [DqixPlayerStage1Catalog]::PcIdleTracks -eq 14 -and [DqixPlayerStage1Catalog]::PcWalkPackMember -eq 'mp0201ne.chr' -and [DqixPlayerStage1Catalog]::PcWalkClipMember -eq 'walk.nsbca' -and [DqixPlayerStage1Catalog]::PcWalkFrames -eq 9 -and [DqixPlayerStage1Catalog]::PcBattlePackMember -eq 'mp0201be.chr' -and [DqixPlayerStage1Catalog]::PcAttack1aClipMember -eq 'attack1a.nsbca' -and [DqixPlayerStage1Catalog]::PcAttack1aFrames -eq 19 -and [DqixPlayerStage1Catalog]::PcNestedPackCount -eq 26 -and [DqixPlayerStage1Catalog]::PcNestedClipCount -eq 131)
+    Assert 'Stage 2 pins the proven chara_mp stand/walk/attack1a SHA-256 values' ([DqixPlayerStage1Catalog]::CharaMpArchiveSHA256 -eq 'ea1d09612b462d85e4b1cf3162aae7be1c42b74e642e1776fa391998ae956437' -and [DqixPlayerStage1Catalog]::PcIdleClipSHA256 -eq 'ebc79fec2acdd3c9c29218fd205da5bc4e72736295040ee3adbbbe72438c31c7' -and [DqixPlayerStage1Catalog]::PcWalkClipSHA256 -eq '9cd8fad874b7e686f85fa4f24c6aaa83a5bf3230f31c3bd9935db789a1bc8289' -and [DqixPlayerStage1Catalog]::PcAttack1aClipSHA256 -eq 'e2b3bb0c9d5418c997eb68cd45becbfda79230c63a0ba201e0562b333be4451d')
+
+    [byte[]]$nestedBca = [byte[]](1, 2, 3, 4, 5, 6, 7, 8)
+    [byte[]]$nestedBcfg = [byte[]](9, 10, 11, 12)
+    $narcInputs = [Array]::CreateInstance([byte[]], 2); $narcInputs[0] = $nestedBca; $narcInputs[1] = $nestedBcfg
+    [byte[]]$nestedNarc = New-Stage2NarcFixture @('stand.nsbca', 'mp0201n.bcfg') $narcInputs
+    $gpcInputs = [Array]::CreateInstance([byte[]], 1); $gpcInputs[0] = $nestedNarc
+    [byte[]]$nestedGpc = New-Stage2Gpc1Fixture @('mp0201n.chr') $gpcInputs
+    $pcScan = [DqixPlayerStage2Archive]::ScanCharaPc($nestedGpc, 'synthetic chara_pc.gp2')
+    Assert 'Stage 2 chara_pc scan counts the nested motion pack, not only top-level members' ($pcScan.Members -eq 1 -and $pcScan.TopClips -eq 0 -and $pcScan.TopBcfgs -eq 0 -and $pcScan.NestedPacks -eq 1 -and $pcScan.NestedClips -eq 1 -and $pcScan.NestedBcfgs -eq 1 -and $pcScan.TotalClips -eq 1 -and $pcScan.TotalBcfgs -eq 1)
+    Assert 'Stage 2 chara_pc scan names and keeps the nested pack bytes' ($pcScan.NestedPackNames.Count -eq 1 -and $pcScan.NestedPackNames[0] -eq 'mp0201n.chr' -and $pcScan.NestedPackData.ContainsKey('mp0201n.chr') -and $pcScan.NestedPackData['mp0201n.chr'].Length -eq $nestedNarc.Length)
+    $flatInputs = [Array]::CreateInstance([byte[]], 2); $flatInputs[0] = [byte[]](1, 2, 3, 4); $flatInputs[1] = [byte[]](5, 6, 7, 8)
+    [byte[]]$flatGpc = New-Stage2Gpc1Fixture @('flat.nsbca', 'flat.bcfg') $flatInputs
+    $flatScan = [DqixPlayerStage2Archive]::ScanCharaPc($flatGpc, 'synthetic flat.gp2')
+    Assert 'Stage 2 chara_pc scan still counts flat top-level NSBCA/BCFG members' ($flatScan.TopClips -eq 1 -and $flatScan.TopBcfgs -eq 1 -and $flatScan.NestedPacks -eq 0 -and $flatScan.TotalClips -eq 1)
+
+    $s2Nodes = @(
+        (New-BoneNode 0 'root' -1 0 0 0),
+        (New-BoneNode 1 'head' 0 3 0 0),
+        (New-BoneNode 2 'arm' 1 0 2 0)
+    )
+    $s2Rig = New-RigModel 'stage2-rig' $s2Nodes
+    $s2Three = [DqixNsbcaAnimation]::new(); $s2Three.Name = 'three'; $s2Three.Frames = 1
+    for ($ti = 0; $ti -lt 3; $ti++) { $tt = [DqixNsbcaTrack]::new(); $tt.Index = $ti; $tt.Target = $ti; $s2Three.Tracks.Add($tt) }
+    $s2Clip3 = [DqixPlayerStage2Clip]::new(); $s2Clip3.RigId = 'chara_pc'; $s2Clip3.Name = 'three'; $s2Clip3.ClipMember = 'three.nsbca'; $s2Clip3.Frames = 1; $s2Clip3.Tracks = 3; $s2Clip3.Clip = $s2Three
+    $s2Ok = $true; try { [DqixPlayerStage2Catalog]::ValidateClipForRig($s2Clip3, 'chara_pc', 3) } catch { $s2Ok = $false }
+    Assert 'Stage 2 clip validation accepts a clip whose tracks cover every rig node' $s2Ok
+    $s2Threw = $false; $s2Msg = ''
+    try { [DqixPlayerStage2Catalog]::ValidateClipForRig($s2Clip3, 'chara_pc', 4) } catch { $s2Threw = $true; $s2Msg = $_.Exception.Message }
+    Assert 'Stage 2 clip validation fails closed on track-count mismatch and says so' ($s2Threw -and $s2Msg -match 'track count mismatch' -and $s2Msg -match '3 track\(s\)' -and $s2Msg -match '4 node\(s\)')
+    $s2Threw = $false; $s2Msg = ''
+    try { [DqixPlayerStage2Catalog]::ValidateClipForRig($s2Clip3, 'chara_pd', 21) } catch { $s2Threw = $true; $s2Msg = $_.Exception.Message }
+    Assert 'Stage 2 cross-rig guard never applies a chara_mp clip to the chara_pd rig' ($s2Threw -and $s2Msg -match 'never apply' -and $s2Msg -match 'bone order differs from index 4')
+    $s2BadTrack = [DqixNsbcaAnimation]::new(); $s2BadTrack.Name = 'untracked'; $s2BadTrack.Frames = 1
+    for ($ti = 0; $ti -lt 3; $ti++) { $tt = [DqixNsbcaTrack]::new(); $tt.Index = $ti; if ($ti -lt 2) { $tt.Target = $ti } else { $tt.Target = 1 }; $s2BadTrack.Tracks.Add($tt) }
+    $s2ClipBad = [DqixPlayerStage2Clip]::new(); $s2ClipBad.RigId = 'chara_pc'; $s2ClipBad.Name = 'untracked'; $s2ClipBad.ClipMember = 'untracked.nsbca'; $s2ClipBad.Frames = 1; $s2ClipBad.Tracks = 3; $s2ClipBad.Clip = $s2BadTrack
+    $s2Threw = $false; $s2Msg = ''
+    try { [DqixPlayerStage2Catalog]::ValidateClipForRig($s2ClipBad, 'chara_pc', 3) } catch { $s2Threw = $true; $s2Msg = $_.Exception.Message }
+    Assert 'Stage 2 clip validation fails closed when a rig node is left untracked' ($s2Threw -and $s2Msg -match 'untracked' -and $s2Msg -match 'track count mismatch')
+
+    $s2Rot = [DqixNsbcaAnimation]::new(); $s2Rot.Name = 'rot'; $s2Rot.Frames = 2
+    $rotTrack = [DqixNsbcaTrack]::new(); $rotTrack.Index = 0; $rotTrack.Target = 0; $rotTrack.HasRotation = $true
+    $rotTrack.RotationIndex = [int[]]@(0, 1); $rotTrack.RotationIsPivot = [bool[]]@($true, $true)
+    $s2Rot.Tracks.Add($rotTrack)
+    $s2Rot.PivotMatrices.Add([single[]]@(1, 0, 0, 0, 1, 0, 0, 0, 1))
+    $s2Rot.PivotMatrices.Add([single[]]@(0, 1, 0, -1, 0, 0, 0, 0, 1))
+    $stepWorlds = [DqixPlayerStage1Animator]::NativeWorldsAt($s2Rig, $s2Rot, 0.5, $false)
+    $smoothWorlds = [DqixPlayerStage1Animator]::NativeWorldsAt($s2Rig, $s2Rot, 0.5, $true)
+    $stepHead = $stepWorlds[1].Transform($Point::new(0, 0, 0))
+    $smoothHead = $smoothWorlds[1].Transform($Point::new(0, 0, 0))
+    Assert 'Stage 2 native step mode holds the lower key at a fractional frame' ((Near $stepHead.X 3.0) -and (Near $stepHead.Y 0.0) -and (Near $stepHead.Z 0.0))
+    Assert 'Stage 2 native smooth mode slerps the adjacent keys at a fractional frame' ((Near $smoothHead.X 2.1213203435596424) -and (Near ([Math]::Abs($smoothHead.Y)) 2.1213203435596424) -and (Near $smoothHead.Z 0.0))
+    $smoothInt = [DqixPlayerStage1Animator]::NativeWorldsAt($s2Rig, $s2Rot, 0.0, $true)
+    $smoothZero = $smoothInt[1].Transform($Point::new(0, 0, 0))
+    Assert 'Stage 2 native smooth mode returns authored integer frames verbatim' ((Near $smoothZero.X 3.0) -and (Near $smoothZero.Y 0.0))
+    $s2TwoFrameDae = [DqixPlayerStage1Animator]::DaeModelClip($jointMesh, [string[]]@('root', 'head'), $animRig, $s2Rot)
+    Assert 'Stage 2 DAE model clip samples every clip frame at 60 Hz for each joint' ($s2TwoFrameDae.Tracks.Count -eq 2 -and $s2TwoFrameDae.Tracks[0].Times.Length -eq 2 -and (Near $s2TwoFrameDae.Tracks[0].Times[1] (1.0 / 60.0)) -and (Near $s2TwoFrameDae.Duration (1.0 / 60.0)))
+
+    $pbClip = [DqixPlayerStage2Clip]::new(); $pbClip.RigId = 'chara_pd'; $pbClip.Name = 'md0201m'; $pbClip.ClipMember = 'md0201m.nsbca'; $pbClip.Frames = 8; $pbClip.Tracks = 21; $pbClip.LoopStartFrame = 1; $pbClip.DurationSeconds = 6.0 / 60.0
+    Assert 'Stage 2 playback starts at the loop start frame and maps relative source time to frames' ((Near ([DqixPlayerStage2Playback]::AbsoluteFramePosition($pbClip, 0)) 1.0) -and (Near ([DqixPlayerStage2Playback]::AbsoluteFramePosition($pbClip, 0.06)) 4.6) -and ([DqixPlayerStage2Playback]::FrameIndex($pbClip, 0.06) -eq 4) -and ([DqixPlayerStage2Playback]::FrameIndex($pbClip, 0.13) -eq 2))
+    Assert 'Stage 2 playback wraps relative source time at the loop duration' ((Near ([DqixPlayerStage2Playback]::AbsoluteFramePosition($pbClip, 0.1)) 1.0) -and (Near ([DqixPlayerStage2Playback]::AbsoluteFramePosition($pbClip, 0.13)) 2.8))
+    Assert 'Stage 2 playback uses the model viewer 0.25 inspection scale and speed multipliers' ((Near ([DqixPlayerStage2Playback]::AdvanceWallTime(0, 0.12, 1.0, 0.1)) 0.03) -and (Near ([DqixPlayerStage2Playback]::AdvanceWallTime(0, 0.12, 4.0, 0.1)) 0.02) -and (Near ([DqixPlayerStage2Playback]::AdvanceWallTime(0.09, 0.08, 1.0, 0.1)) 0.01) -and (Near ([DqixPlayerStage2Playback]::EffectiveRate(1.0)) 15.0) -and (Near ([DqixPlayerStage2Playback]::EffectiveRate(4.0)) 60.0))
+    $pbOne = [DqixPlayerStage2Playback]::PlaybackDuration(0.1, 1.0); $pbFour = [DqixPlayerStage2Playback]::PlaybackDuration(0.1, 4.0)
+    Assert 'Stage 2 playback duration slows at 1x and matches source rate at 4x' ($pbOne -gt 0.399 -and $pbOne -lt 0.401 -and $pbFour -gt 0.099 -and $pbFour -lt 0.101)
+
+    $s2Panel = [DqixPlayerStage0Panel]::new()
+    try {
+        $clipCtl = $s2Panel.Controls.Find('Stage0Clip', $true)
+        $playCtl = $s2Panel.Controls.Find('Stage0PlayPause', $true)
+        $smoothCtl = $s2Panel.Controls.Find('Stage0SmoothMotion', $true)
+        $speedCtl = $s2Panel.Controls.Find('Stage0Speed', $true)
+        Assert 'Stage 2 panel exposes clip picker, play/pause, smooth motion and speed controls' ($clipCtl.Count -eq 1 -and $playCtl.Count -eq 1 -and $smoothCtl.Count -eq 1 -and $speedCtl.Count -eq 1 -and $s2Panel.SmoothMotionEnabled -and (Near $s2Panel.PlaybackSpeed 1.0))
+        Assert 'Stage 2 speed control offers the model viewer multipliers 0.5x through 8x' ($speedCtl[0].Items.Count -eq 5 -and $speedCtl[0].Items[0].ToString() -eq '0.5x' -and $speedCtl[0].Items[4].ToString() -eq '8x')
+    }
+    finally { $s2Panel.Dispose() }
+
+    Write-Host ("PASS: {0} Stage 0/1/2 assembly checks (ROM-free synthetic fixtures)" -f $checks)
 }
 finally {
     if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }

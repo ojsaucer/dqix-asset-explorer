@@ -1677,6 +1677,29 @@ public static class DqixModelSkin
             tx, ty, tz, lower.M44);
     }
 
+    // Public single-pair form of the smooth sampler for callers that already hold two local
+    // matrices (the player viewer's rigid head/weapon attachment bones). It uses the same
+    // row-scaled decomposition and shortest-arc rotation slerp as SampleSmooth above.
+    public static Matrix3D InterpolateSmooth(Matrix3D first, Matrix3D second, double amount)
+    {
+        double sx0, sy0, sz0, sx1, sy1, sz1;
+        Vector3D t0, t1;
+        Matrix3D r0, r1;
+        if (!Decompose(first, out sx0, out sy0, out sz0, out t0, out r0) ||
+            !Decompose(second, out sx1, out sy1, out sz1, out t1, out r1)) return first;
+        double u = amount;
+        if (u < 0) u = 0;
+        if (u > 1) u = 1;
+        double sx = sx0 + (sx1 - sx0) * u, sy = sy0 + (sy1 - sy0) * u, sz = sz0 + (sz1 - sz0) * u;
+        double tx = t0.X + (t1.X - t0.X) * u, ty = t0.Y + (t1.Y - t0.Y) * u, tz = t0.Z + (t1.Z - t0.Z) * u;
+        Matrix3D rotation = Slerp(r0, r1, u);
+        return new Matrix3D(
+            sx * rotation.M11, sx * rotation.M12, sx * rotation.M13, first.M14,
+            sy * rotation.M21, sy * rotation.M22, sy * rotation.M23, first.M24,
+            sz * rotation.M31, sz * rotation.M32, sz * rotation.M33, first.M34,
+            tx, ty, tz, first.M44);
+    }
+
     // The reference dialect's local is row-scaled: the upper-left 3x3 is diag(s) . R, so each row is
     // one per-axis scale times a rotation row. Measured over all 1926 joint frames of the reference
     // DAE: row-scaled orthogonality residual 2.6e-4 (det in [0.99999997, 1.0]) versus 1.3e-1 for the
