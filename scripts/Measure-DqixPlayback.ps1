@@ -1,0 +1,292 @@
+<#
+.SYNOPSIS
+Measures real model animation playback frame timing and loop behaviour in an owned off-screen window.
+.DESCRIPTION
+Uses the prepared workspace checkpoint read-only and a temporary model cache under the test root.
+The viewer window is shown off screen, never on the desktop. Records a compiled per-frame probe on
+the model panel's FramePresented event, which fires once for each rendered frame, and copies the
+animation source time at each frame. Reports display refresh, presented frames per second, frame interval mean,
+median, p95 and p99, long frames, loop wraps, the frame interval at each loop wrap and any repeated
+animation time. No ROM preparation or release build is run. Exit code 1 when no model with two or
+more playable clips loads or fewer than two frames are presented.
+#>
+[CmdletBinding()]
+param(
+    [string]$CheckpointPath = 'C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f\checkpoint\viewer-checkpoint.json',
+    [string]$TestRoot,
+    [double]$Seconds = 6,
+    [string]$ModelPattern = '',
+    [string]$ClipName = '',
+    [string]$OutJson = ''
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){ throw 'Run with powershell.exe -STA.' }
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Reflection;
+public sealed class DqixPlaybackProbe
+{
+    public readonly List<double> Times = new List<double>();
+    public readonly List<double> Anims = new List<double>();
+    public readonly List<double> Works = new List<double>();
+    public readonly List<int> Frames = new List<int>();
+    public readonly Action<double> Handler;
+    readonly Stopwatch clock = new Stopwatch();
+    readonly object browser;
+    readonly PropertyInfo animProperty, frameProperty;
+    public DqixPlaybackProbe(object target)
+    {
+        browser = target;
+        animProperty = target.GetType().GetProperty("AnimationTime");
+        frameProperty = target.GetType().GetProperty("AnimationFrame");
+        Handler = OnFrame;
+    }
+    public void Clear() { Times.Clear(); Anims.Clear(); Works.Clear(); Frames.Clear(); }
+    public void Restart() { clock.Restart(); }
+    public void Stop() { clock.Stop(); }
+    void OnFrame(double work)
+    {
+        Times.Add(clock.Elapsed.TotalSeconds);
+        Anims.Add(animProperty == null ? 0.0 : Convert.ToDouble(animProperty.GetValue(browser, null)));
+        Frames.Add(frameProperty == null ? 0 : Convert.ToInt32(frameProperty.GetValue(browser, null)));
+        Works.Add(work);
+    }
+}
+'@
+. "$PSScriptRoot\DqixTestOutput.ps1"
+$ownTestRoot = $false
+if(!$TestRoot){ $TestRoot = Get-DqixTestRoot 'pb'; $ownTestRoot = $true }
+$run = Join-Path ([IO.Path]::GetFullPath($TestRoot)) ('run_' + [Guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($run)
+$token = [Threading.CancellationToken]::None
+$viewer = $null
+function Pump([scriptblock]$Ready,[string]$Label,[int]$TimeoutSeconds = 120){
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        [Windows.Forms.Application]::DoEvents()
+        if(& $Ready){ return }
+        if($clock.Elapsed.TotalSeconds -gt $TimeoutSeconds){ throw "Timed out: $Label" }
+        Start-Sleep -Milliseconds 20
+    } while($true)
+}
+$summary = $null
+$scratchRoot = $null
+try {
+    $checkpoint = Get-Content -LiteralPath $CheckpointPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $workspaceRoot = Split-Path -Parent (Split-Path -Parent ([IO.Path]::GetFullPath($CheckpointPath)))
+    if($checkpoint.PSObject.Properties['DataWorkspace'] -and $checkpoint.DataWorkspace){
+        $recorded = [string]$checkpoint.DataWorkspace
+        if(![IO.Path]::IsPathRooted($recorded)){ $recorded = Join-Path (Split-Path -Parent (Split-Path -Parent ([IO.Path]::GetFullPath($CheckpointPath)))) $recorded }
+        $workspaceRoot = $recorded
+    }
+    $scratchRoot = Join-Path $workspaceRoot ('VIEWER_USER_DATA\playback-measure-' + [Guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($scratchRoot)
+    $startup = & "$PSScriptRoot\Initialize-DqixViewerStartup.ps1" -CheckpointPath $CheckpointPath -CacheDirectory "$run\startup-cache" -ProgressState ([hashtable]::Synchronized(@{Phase='';Notice=''})) -CancellationToken $token
+    $library = $startup.Library
+    $library.ModelOptions.CacheDirectory = "$scratchRoot\model-cache"
+    [Windows.Forms.Application]::EnableVisualStyles()
+    $viewer = [DqixTextureViewer]::new($library, "$scratchRoot\selections")
+    $viewer.SuppressErrorDialogs = $true
+    $viewer.AttachMaps($startup.Maps)
+    $viewer.StartPosition = [Windows.Forms.FormStartPosition]::Manual
+    $viewer.Location = [Drawing.Point]::new(-20000, -20000)
+    $viewer.ShowInTaskbar = $false
+    $viewer.Show()
+    Pump { $viewer.ActiveSection -eq 'All Files' } 'startup section' 120
+    $viewer.OpenModels()
+    $browser = $viewer.ModelBrowser
+    Pump { $browser.IndexReady } 'model index' 360
+    Pump { !$browser.IsBusy -and $browser.ActiveWorkers -eq 0 } 'model index idle' 120
+
+    $contexts = @($browser.Index.Contexts)
+    $ordered = @()
+    if($ModelPattern){
+        $ordered = @($contexts | Where-Object { $_.Source -match $ModelPattern })
+    } else {
+        foreach($pattern in @('em1140\.nsbmd$','ev180000900\.nsbmd$','z061120\.nsbmd$','np028a\.nsbmd$')){
+            $hit = @($contexts | Where-Object { $_.Source -match $pattern } | Select-Object -First 1)
+            if($hit.Count -gt 0){ $ordered += $hit[0] }
+        }
+        # Real monster/event models are the ones most likely to carry several same-container clips.
+        $ordered += @($contexts | Where-Object { $_.Source -match '\.nsbmd$' } | Select-Object -First 40)
+    }
+    $tried = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    $attempts = @()
+    $chosen = $null
+    foreach($context in $ordered){
+        if(!$tried.Add([string]$context.Id)){ continue }
+        Write-Host ("Trying model: " + $context.Source)
+        try {
+            $before = $browser.CurrentResult
+            $browser.SelectContext($context.Id)
+            if($null -ne $before -and [object]::ReferenceEquals($browser.CurrentResult, $before) -and !$browser.IsBusy){ $browser.StartPreview($false) }
+            Pump { !$browser.IsBusy -and $null -ne $browser.CurrentResult -and -not [object]::ReferenceEquals($browser.CurrentResult, $before) } ('load ' + $context.Source) 180
+            Pump { !$browser.IsBusy -and $browser.ActiveWorkers -eq 0 } 'load idle' 60
+            $clips = @($browser.Clips)
+            $maxDuration = 0.0
+            foreach($c in $clips){ if($c.Duration -gt $maxDuration){ $maxDuration = $c.Duration } }
+            $parts = $browser.CurrentResult.Mesh.Parts.Count
+            $attempts += [pscustomobject]@{ Source = $context.Source; Clips = $clips.Count; MaxDuration = $maxDuration; Parts = $parts }
+            Write-Host ("  clips={0} parts={1} maxDuration={2:0.###}s" -f $clips.Count, $parts, $maxDuration)
+            if($clips.Count -ge 2 -and $maxDuration -gt 0.1 -and $parts -gt 0){ $chosen = $context; break }
+        } catch {
+            Write-Host ("  load failed: " + $_.Exception.Message)
+            $attempts += [pscustomobject]@{ Source = $context.Source; Error = $_.Exception.Message }
+        }
+    }
+    if(!$chosen){ throw 'No real model with two or more playable clips loaded.' }
+    $measuredParts = $browser.CurrentResult.Mesh.Parts.Count
+    $measuredTriangles = $browser.LastRenderedTriangles
+    $clips = @($browser.Clips)
+    Write-Host 'Clips:'
+    foreach($c in $clips){ Write-Host ("  {0}: {1:0.###}s" -f $c.Name, $c.Duration) }
+    $clip = $null
+    if($ClipName){
+        $clip = @($clips | Where-Object { $_.Name -eq $ClipName } | Select-Object -First 1)[0]
+        if(!$clip){ throw ("Clip not found: " + $ClipName) }
+    } else {
+        # Pick a clip that loops at least twice in the measurement window when one exists.
+        $loopable = @($clips | Where-Object { $_.Duration -gt 0.15 -and $_.Duration -le ($Seconds / 2.0) } | Sort-Object Duration -Descending)
+        if($loopable.Count -gt 0){ $clip = $loopable[0] }
+        else { $clip = @($clips | Where-Object { $_.Duration -gt 0 } | Sort-Object Duration | Select-Object -First 1)[0] }
+        if(!$clip){ $clip = $clips[0] }
+    }
+    Write-Host ("Measured clip: {0} ({1:0.###}s)" -f $clip.Name, $clip.Duration)
+
+    # The model surface paints only while the Models page is the active page.
+    $viewer.NavigateTo('Models')
+    Pump { $viewer.ActiveSection -eq 'Models' } 'Models page' 60
+    Pump { !$browser.IsBusy -and $browser.ActiveWorkers -eq 0 } 'Models page idle' 60
+    [Windows.Forms.Application]::DoEvents()
+    $browser.PlayAnimation($clip.Name)
+    $browser.PauseAnimation()
+    $browser.StopAnimation()
+    [Windows.Forms.Application]::DoEvents()
+    Pump { $browser.AnimationTime -eq 0 } 'clip reset to frame 0' 30
+
+    $surface = $browser.GetType().GetField('surface', [Reflection.BindingFlags]'Instance,NonPublic').GetValue($browser)
+    if($null -eq $surface){ throw 'Model surface control is missing.' }
+    if(!$surface.IsHandleCreated -or !$surface.Visible -or $surface.ClientSize.Width -le 0 -or $surface.ClientSize.Height -le 0){ throw ('Model surface is not visible for measurement: handle=' + $surface.IsHandleCreated + ' visible=' + $surface.Visible + ' size=' + $surface.ClientSize.Width + 'x' + $surface.ClientSize.Height) }
+    $probe = [DqixPlaybackProbe]::new($browser)
+    $stopTimer = [Windows.Forms.Timer]::new()
+    $stopTimer.Interval = [Math]::Max(500, [int]($Seconds * 1000))
+    $stopHandler = [EventHandler]{
+        param($sender, $eventArgs)
+        $stopTimer.Stop()
+        try { $browser.PauseAnimation() } catch { }
+        [Windows.Forms.Application]::ExitThread()
+    }
+    $stopTimer.Add_Tick($stopHandler)
+    $browser.add_FramePresented($probe.Handler)
+    [Windows.Forms.Application]::DoEvents()
+    $probe.Clear()
+    $probe.Restart()
+    $stopTimer.Start()
+    $browser.PlayAnimation($clip.Name)
+    [Windows.Forms.Application]::Run()
+    $probe.Stop()
+    $stopTimer.Stop()
+    $stopTimer.Remove_Tick($stopHandler)
+    $stopTimer.Dispose()
+    $browser.remove_FramePresented($probe.Handler)
+    $browser.PauseAnimation()
+    [Windows.Forms.Application]::DoEvents()
+    $samples = New-Object 'System.Collections.Generic.List[object]'
+    for($si = 0; $si -lt $probe.Times.Count; $si++){ $samples.Add([pscustomobject]@{ T = $probe.Times[$si]; Anim = $probe.Anims[$si]; Frame = $probe.Frames[$si]; WorkMs = $probe.Works[$si] }) }
+
+    $query = $browser.GetType().GetMethod('QueryDisplayRefreshHz', [Reflection.BindingFlags]'Static,NonPublic')
+    $reportedHz = 60.0
+    if($query){ $reportedHz = [double]$query.Invoke($null, @()) }
+    $normalizedHz = [DqixPreviewTiming]::NormalizeDisplayRefreshHz($reportedHz)
+
+    $count = $samples.Count
+    if($count -lt 2){ throw ("Only {0} frame(s) were presented during the measurement." -f $count) }
+    $deltas = New-Object 'System.Collections.Generic.List[double]'
+    $wraps = New-Object 'System.Collections.Generic.List[object]'
+    $duplicates = 0
+    $backward = 0
+    for($i = 1; $i -lt $count; $i++){
+        $dt = [double]$samples[$i].T - [double]$samples[$i-1].T
+        $deltas.Add($dt)
+        $previousAnim = [double]$samples[$i-1].Anim
+        $currentAnim = [double]$samples[$i].Anim
+        if([Math]::Abs($currentAnim - $previousAnim) -lt 1e-7){ $duplicates++ }
+        if($currentAnim -lt $previousAnim - 0.01){
+            # A loop wrap is a large source-time fall; small falls would be noise.
+            if($previousAnim -gt 0.05){
+                $wraps.Add([pscustomobject]@{ AtSeconds = [double]$samples[$i].T; FromSeconds = $previousAnim; ToSeconds = $currentAnim; IntervalMs = $dt * 1000.0 })
+            }
+        }
+    }
+    $span = [double]$samples[$count-1].T - [double]$samples[0].T
+    $fps = ($count - 1) / $span
+    $sorted = @($deltas | Sort-Object)
+    function Percentile([double[]]$Values, [double]$Fraction){
+        if($Values.Count -eq 0){ return 0.0 }
+        $index = [int][Math]::Floor(($Values.Count - 1) * $Fraction)
+        if($index -lt 0){ $index = 0 }
+        if($index -ge $Values.Count){ $index = $Values.Count - 1 }
+        return [double]$Values[$index]
+    }
+    $mean = 0.0
+    foreach($d in $deltas){ $mean += $d }
+    $mean = $mean / $deltas.Count
+    $variance = 0.0
+    foreach($d in $deltas){ $variance += ($d - $mean) * ($d - $mean) }
+    $stdev = [Math]::Sqrt($variance / [Math]::Max(1, $deltas.Count))
+    $slotSeconds = 1.0 / $normalizedHz
+    $longFrames = @($deltas | Where-Object { $_ -gt ($slotSeconds * 1.5) }).Count
+    $overTwentyMs = @($deltas | Where-Object { $_ -gt 0.020 }).Count
+    $loopIntervals = @($wraps | ForEach-Object { $_.IntervalMs })
+    $summary = [ordered]@{
+        Timestamp = (Get-Date).ToString('o')
+        Checkpoint = $CheckpointPath
+        ModelSource = $chosen.Source
+        ModelClipCount = $clips.Count
+        Clip = $clip.Name
+        ClipDurationSeconds = $clip.Duration
+        Parts = $measuredParts
+        Triangles = $measuredTriangles
+        SurfaceWidth = $surface.ClientSize.Width
+        SurfaceHeight = $surface.ClientSize.Height
+        ReportedDisplayHz = $reportedHz
+        NormalizedDisplayHz = $normalizedHz
+        MeasuredSeconds = $span
+        FramesPresented = $count
+        Fps = [Math]::Round($fps, 2)
+        FrameIntervalMeanMs = [Math]::Round($mean * 1000.0, 3)
+        FrameIntervalMedianMs = [Math]::Round((Percentile $sorted 0.5) * 1000.0, 3)
+        FrameIntervalP95Ms = [Math]::Round((Percentile $sorted 0.95) * 1000.0, 3)
+        FrameIntervalP99Ms = [Math]::Round((Percentile $sorted 0.99) * 1000.0, 3)
+        FrameIntervalMinMs = [Math]::Round((Percentile $sorted 0.0) * 1000.0, 3)
+        FrameIntervalMaxMs = [Math]::Round((Percentile $sorted 1.0) * 1000.0, 3)
+        FrameIntervalStdevMs = [Math]::Round($stdev * 1000.0, 3)
+        RenderWorkMeanMs = [Math]::Round((($samples | ForEach-Object { [double]$_.WorkMs } | Measure-Object -Average).Average), 3)
+        RenderWorkMaxMs = [Math]::Round((($samples | ForEach-Object { [double]$_.WorkMs } | Measure-Object -Maximum).Maximum), 3)
+        DisplaySlotMs = [Math]::Round($slotSeconds * 1000.0, 3)
+        LongFramesOver1_5Slots = $longFrames
+        FramesOver20Ms = $overTwentyMs
+        LoopWraps = $wraps.Count
+        LoopWrapIntervalsMs = @($loopIntervals | ForEach-Object { [Math]::Round($_, 3) })
+        RepeatedAnimationTimes = $duplicates
+        ModelAttempts = @($attempts)
+    }
+    $json = $summary | ConvertTo-Json -Depth 6
+    if($OutJson){ [IO.File]::WriteAllText($OutJson, $json, (New-Object System.Text.UTF8Encoding($false))) }
+    [IO.File]::WriteAllText("$run\playback.json", $json, (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host '--- summary ---'
+    Write-Host $json
+    Write-Host ("RESULT fps={0} medianMs={1} p95Ms={2} p99Ms={3} maxMs={4} wraps={5} repeatedTimes={6}" -f $summary.Fps, $summary.FrameIntervalMedianMs, $summary.FrameIntervalP95Ms, $summary.FrameIntervalP99Ms, $summary.FrameIntervalMaxMs, $summary.LoopWraps, $summary.RepeatedAnimationTimes)
+} finally {
+    try { if($viewer -and !$viewer.IsDisposed){ $viewer.Close(); $viewer.Dispose() } } catch { }
+    # Remove only the scratch folder this run created under the workspace user data.
+    if($scratchRoot -and (Split-Path -Leaf $scratchRoot) -like 'playback-measure-*'){
+        try { if([IO.Directory]::Exists($scratchRoot)){ [IO.Directory]::Delete($scratchRoot, $true) } } catch { }
+    }
+    if($ownTestRoot){ Clear-DqixTestRun -Path $TestRoot -Quiet }
+}

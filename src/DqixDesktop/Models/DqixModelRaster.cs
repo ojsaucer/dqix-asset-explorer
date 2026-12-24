@@ -487,7 +487,8 @@ public sealed class DqixModelFrame
         var data = bitmap.LockBits(area, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
         try
         {
-            for (int y = 0; y < Height; y++) Marshal.Copy(Pixels, y * Width * 4, IntPtr.Add(data.Scan0, y * data.Stride), Width * 4);
+            if (data.Stride == Width * 4) Marshal.Copy(Pixels, 0, data.Scan0, Pixels.Length);
+            else for (int y = 0; y < Height; y++) Marshal.Copy(Pixels, y * Width * 4, IntPtr.Add(data.Scan0, y * data.Stride), Width * 4);
         }
         finally { bitmap.UnlockBits(data); }
     }
@@ -498,14 +499,27 @@ public static class DqixModelRasterizer
     struct ViewVertex { public double X, Y, Z, U, V; }
     struct ScreenVertex { public double X, Y, InvZ, U, V; }
 
+    [ThreadStatic] static byte[] clearPixelTemplate;
+    [ThreadStatic] static int clearPixelKey = -1;
     static void ResetFrame(DqixModelFrame frame, DqixModelRasterOptions options)
     {
         byte[] pixels = frame.Pixels;
         if (frame.TransparentOutput) Array.Clear(pixels, 0, pixels.Length);
-        else for (int i = 0; i < pixels.Length; i += 4)
+        else
         {
-            pixels[i] = (byte)options.BackgroundB; pixels[i + 1] = (byte)options.BackgroundG;
-            pixels[i + 2] = (byte)options.BackgroundR; pixels[i + 3] = 255;
+            int key = (options.BackgroundR << 16) | (options.BackgroundG << 8) | options.BackgroundB;
+            if (clearPixelTemplate == null || clearPixelTemplate.Length != pixels.Length || clearPixelKey != key)
+            {
+                clearPixelTemplate = new byte[pixels.Length];
+                byte bgB = (byte)options.BackgroundB, bgG = (byte)options.BackgroundG, bgR = (byte)options.BackgroundR;
+                for (int i = 0; i < clearPixelTemplate.Length; i += 4)
+                {
+                    clearPixelTemplate[i] = bgB; clearPixelTemplate[i + 1] = bgG;
+                    clearPixelTemplate[i + 2] = bgR; clearPixelTemplate[i + 3] = 255;
+                }
+                clearPixelKey = key;
+            }
+            Buffer.BlockCopy(clearPixelTemplate, 0, pixels, 0, pixels.Length);
         }
         Array.Clear(frame.Depth, 0, frame.Depth.Length);
         frame.HasVisibleGeometry = false;
@@ -653,6 +667,16 @@ public static class DqixModelRasterizer
         public bool Highlight, TwoSided, NativeOpacity;
         public double Depth;
     }
+    static readonly System.Comparison<AlphaTriangle> AlphaDepthOrder = delegate(AlphaTriangle x, AlphaTriangle y)
+    {
+        int byDepth = y.Depth.CompareTo(x.Depth);
+        if (byDepth != 0) return byDepth;
+        int byPart = x.PartIndex.CompareTo(y.PartIndex);
+        return byPart != 0 ? byPart : x.T.CompareTo(y.T);
+    };
+    // Per-thread clipping scratch: every triangle is clipped against the near plane before rasterising,
+    // so reusing this buffer keeps playback passes free of per-triangle array and list allocations.
+    [ThreadStatic] static ViewVertex[] nearClipScratch;
 
     static bool FrontFacing(ViewVertex a, ViewVertex b, ViewVertex c)
     {
@@ -748,13 +772,7 @@ public static class DqixModelRasterizer
                 }
             }
         }
-        alpha.Sort(delegate(AlphaTriangle x, AlphaTriangle y)
-        {
-            int byDepth = y.Depth.CompareTo(x.Depth);
-            if (byDepth != 0) return byDepth;
-            int byPart = x.PartIndex.CompareTo(y.PartIndex);
-            return byPart != 0 ? byPart : x.T.CompareTo(y.T);
-        });
+        alpha.Sort(AlphaDepthOrder);
         foreach (var entry in alpha)
         {
             token.ThrowIfCancellationRequested();
@@ -798,18 +816,19 @@ public static class DqixModelRasterizer
     {
         // Unlit by default, to keep the in-game appearance; Lighting shades with the normals.
         double shade = options.Lighting ? Shade(part, i0, i1, i2, light, twoSided, options) : 1.0;
-        var clipped = ClipNear(new[] { a, b, c }, near);
+        int clippedCount = ClipNearTriangle(a, b, c, near);
+        var clipped = nearClipScratch;
         if (options.Wireframe)
         {
             int wr = highlight ? options.HighlightR : (part.HasFlatColor ? ClampByte(part.FlatR) : 200);
             int wg = highlight ? options.HighlightG : (part.HasFlatColor ? ClampByte(part.FlatG) : 200);
             int wb = highlight ? options.HighlightB : (part.HasFlatColor ? ClampByte(part.FlatB) : 200);
-            for (int k = 0; k < clipped.Count; k++)
+            for (int k = 0; k < clippedCount; k++)
                 Segment(frame, Project(clipped[k], tanHalf, aspect, frame.Width, frame.Height),
-                    Project(clipped[(k + 1) % clipped.Count], tanHalf, aspect, frame.Width, frame.Height), wr, wg, wb);
+                    Project(clipped[(k + 1) % clippedCount], tanHalf, aspect, frame.Width, frame.Height), wr, wg, wb);
             return;
         }
-        for (int k = 2; k < clipped.Count; k++)
+        for (int k = 2; k < clippedCount; k++)
             Raster(frame, Project(clipped[0], tanHalf, aspect, frame.Width, frame.Height),
                 Project(clipped[k - 1], tanHalf, aspect, frame.Width, frame.Height),
                 Project(clipped[k], tanHalf, aspect, frame.Width, frame.Height),
@@ -817,9 +836,9 @@ public static class DqixModelRasterizer
                  part.HasFlatColor, part.FlatR, part.FlatG, part.FlatB, part,
                  highlight, options.HighlightR, options.HighlightG, options.HighlightB);
         if (highlight)
-            for (int k = 0; k < clipped.Count; k++)
+            for (int k = 0; k < clippedCount; k++)
                 Segment(frame, Project(clipped[k], tanHalf, aspect, frame.Width, frame.Height),
-                    Project(clipped[(k + 1) % clipped.Count], tanHalf, aspect, frame.Width, frame.Height),
+                    Project(clipped[(k + 1) % clippedCount], tanHalf, aspect, frame.Width, frame.Height),
                     options.HighlightR, options.HighlightG, options.HighlightB);
     }
 
@@ -924,22 +943,27 @@ public static class DqixModelRasterizer
         return Math.Min(1.0, options.Ambient + nd + fill);
     }
 
-    static List<ViewVertex> ClipNear(ViewVertex[] polygon, double near)
+    static int ClipNearTriangle(ViewVertex a, ViewVertex b, ViewVertex c, double near)
     {
-        var output = new List<ViewVertex>(4);
-        for (int i = 0; i < polygon.Length; i++)
+        if (nearClipScratch == null || nearClipScratch.Length < 8) nearClipScratch = new ViewVertex[8];
+        ViewVertex[] polygon = nearClipScratch;
+        int count = 0;
+        for (int i = 0; i < 3; i++)
         {
-            ViewVertex current = polygon[i], next = polygon[(i + 1) % polygon.Length];
+            ViewVertex current, next;
+            if (i == 0) { current = a; next = b; }
+            else if (i == 1) { current = b; next = c; }
+            else { current = c; next = a; }
             bool currentIn = current.Z >= near, nextIn = next.Z >= near;
-            if (currentIn) output.Add(current);
+            if (currentIn) polygon[count++] = current;
             if (currentIn != nextIn)
             {
                 double t = (near - current.Z) / (next.Z - current.Z);
-                output.Add(new ViewVertex { X = current.X + (next.X - current.X) * t, Y = current.Y + (next.Y - current.Y) * t, Z = near,
-                    U = current.U + (next.U - current.U) * t, V = current.V + (next.V - current.V) * t });
+                polygon[count++] = new ViewVertex { X = current.X + (next.X - current.X) * t, Y = current.Y + (next.Y - current.Y) * t, Z = near,
+                    U = current.U + (next.U - current.U) * t, V = current.V + (next.V - current.V) * t };
             }
         }
-        return output;
+        return count;
     }
 
     static void Raster(DqixModelFrame frame, ScreenVertex v0, ScreenVertex v1, ScreenVertex v2,
@@ -1166,6 +1190,18 @@ public static class DqixModelPicker
 // so smooth and step agree bit-for-bit on every key.
 public static class DqixModelSkin
 {
+    // Per-thread pose scratch buffers: playback poses every display frame, so reusing them keeps
+    // posing free of per-frame array and list allocations (and their garbage-collection pauses).
+    [ThreadStatic] static Matrix3D[] poseLocalBuffer, poseWorldBuffer, poseSkinBuffer;
+    [ThreadStatic] static bool[] poseDoneBuffer;
+    [ThreadStatic] static int[] poseChainBuffer;
+    [ThreadStatic] static Point3D[] posePointBuffer;
+    [ThreadStatic] static Vector3D[] poseNormalBuffer;
+    static T[] PoseBuffer<T>(T[] buffer, int size)
+    {
+        return buffer != null && buffer.Length >= size ? buffer : new T[size];
+    }
+
     // The only "is this mesh poseable" gate callers need. The influence table's null-ness is the
     // single signal the parser guarantees (section 2.4); the remaining skin arrays are non-null
     // whenever it is.
@@ -1423,7 +1459,7 @@ public static class DqixModelSkin
         Check(!double.IsNaN(seconds) && !double.IsInfinity(seconds) && seconds >= 0, "Animation time bound.");
 
         int joints = mesh.JointParent.Length;
-        var local = new Matrix3D[joints];
+        var local = PoseBuffer(poseLocalBuffer, joints); poseLocalBuffer = local;
         // Rest is the base pose; a sampled track overrides its joint. Bodies without a track
         // stay at rest, which is the only verified value available for them.
         for (int j = 0; j < joints; j++) local[j] = mesh.JointRestLocal[j];
@@ -1436,21 +1472,23 @@ public static class DqixModelSkin
 
         // World matrices, parent before child, iteratively (no recursion): each joint's parent is a
         // strict tree ancestor, so ordinal order is not safe.
-        var world = new Matrix3D[joints];
-        var done = new bool[joints];
+        var world = PoseBuffer(poseWorldBuffer, joints); poseWorldBuffer = world;
+        var done = PoseBuffer(poseDoneBuffer, joints); poseDoneBuffer = done;
+        Array.Clear(done, 0, joints);
+        var chain = PoseBuffer(poseChainBuffer, joints); poseChainBuffer = chain;
         for (int j = 0; j < joints; j++)
         {
             if (done[j]) continue;
-            var chain = new List<int>();
+            int chainCount = 0;
             int n = j;
             while (!done[n])
             {
-                chain.Add(n);
+                chain[chainCount++] = n;
                 int parent = mesh.JointParent[n];
                 if (parent < 0) break;
                 n = parent;
             }
-            for (int c = chain.Count - 1; c >= 0; c--)
+            for (int c = chainCount - 1; c >= 0; c--)
             {
                 int index = chain[c];
                 var w = local[index];
@@ -1461,7 +1499,7 @@ public static class DqixModelSkin
         }
 
         // Skin matrices S[j] = inverse bind . world.
-        var skin = new Matrix3D[joints];
+        var skin = PoseBuffer(poseSkinBuffer, joints); poseSkinBuffer = skin;
         for (int j = 0; j < joints; j++)
         {
             skin[j] = mesh.JointInverseBind[j];
@@ -1469,9 +1507,9 @@ public static class DqixModelSkin
         }
 
         int count = mesh.BindPositions.Length;
-        var posed = new Point3D[count];
+        var posed = PoseBuffer(posePointBuffer, count); posePointBuffer = posed;
         bool hasBindNormals = mesh.SourceNormals != null && mesh.SourceNormals.Count == count;
-        var posedNormals = hasBindNormals ? new Vector3D[count] : null;
+        var posedNormals = hasBindNormals ? PoseBuffer(poseNormalBuffer, count) : null; poseNormalBuffer = posedNormals;
         for (int v = 0; v < count; v++)
         {
             Point3D bind = mesh.BindPositions[v];

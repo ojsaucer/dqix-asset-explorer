@@ -203,6 +203,7 @@
         "LICENSE": "A1",
         "Measure-DqixCandidatePerformance.ps1": "A1",
         "Measure-DqixNavigation.ps1": "A1",
+        "Measure-DqixPlayback.ps1": "A1",
         "Merge-DqixAdditiveCohort.ps1": "A1",
         "Merge-DqixPlayerGeometryValidation.ps1": "A3",
         "Merge-DqixPrivateCohort.ps1": "A1",
