@@ -226,10 +226,20 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     bool layingOutAdvancedAnimation;
 
-    readonly Forms.Timer animationPumpTimer = new Forms.Timer();
+    // Playback pump: a background thread wakes on a high-resolution waitable timer at display
+    // slots and posts at most one frame callback to the UI thread at a time, so the UI thread
+    // still runs input and timers between frames and the message queue cannot fill up.
+    sealed class PlaybackPumpSession
+    {
+        public int Generation;
+        public int Pending;
+        public volatile bool Cancelled;
+        public Thread Thread;
+        public Action Callback;
+    }
+    PlaybackPumpSession pumpSession;
+    int pumpGeneration;
     string pinnedCacheDirectory;
-    Bitmap nativeBitmap;
-    Graphics surfaceGraphics;
 
     string statusBase = "";
 
@@ -240,6 +250,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     int clipIndex = -1;
 
     int lastMaterialFrame = -1;
+    DqixModelMesh patternIndicatorMesh;
 
     double clipTime, animationSpeedFactor = 1.0;
 
@@ -252,6 +263,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
     // speed change, clip change and tab suspension.
 
     readonly Stopwatch playbackClock = new Stopwatch();
+    // Work time of the last presented software frame, and a notification after each presentation
+    // so timing measurements can observe real frame cadence without reading pixels.
+    readonly Stopwatch frameWorkClock = new Stopwatch();
+    public event Action<double> FramePresented;
 
     double anchorSourceSeconds, anchorMultiplier = 1.0;
 
@@ -572,6 +587,26 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     static extern uint timeEndPeriod(uint period);
 
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+
+    static extern IntPtr CreateWaitableTimerEx(IntPtr attributes, string name, uint flags, uint access);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+
+    static extern IntPtr CreateWaitableTimer(IntPtr attributes, bool manualReset, string name);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+
+    static extern bool SetWaitableTimer(IntPtr timer, ref long dueTime, int period, IntPtr completion, IntPtr argument, bool resume);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+
+    static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+
+    static extern bool CloseHandle(IntPtr handle);
+
     readonly DqixModelRasterOptions raster = new DqixModelRasterOptions { TwoSided = false, HonorDoubleSided = true, FallbackTwoSidedWhenBlank = true, FallbackIgnoreAlphaWhenBlank = true };
 
     readonly Dictionary<string, DqixModelTexture> textureByPath = new Dictionary<string, DqixModelTexture>(StringComparer.OrdinalIgnoreCase);
@@ -596,6 +631,14 @@ public sealed class DqixModelBrowser : Forms.UserControl
     DqixModelFrame renderFrame;
 
     Bitmap surfaceBitmap;
+    byte[] surfacePixels;
+    System.Runtime.InteropServices.GCHandle surfacePixelsHandle;
+    byte[] surfaceBackground;
+    int surfaceBackgroundKey = -1;
+    bool surfaceNeedsBackground = true;
+    int[] surfaceScaleX;
+    int surfaceScaleKey = -1;
+    int lastPlaybackUiTick = -1;
 
     public string SelectedAssetId { get; private set; }
 
@@ -1808,7 +1851,6 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                 clipBox.SelectedIndexChanged += delegate { if (changingClip || disposed) return; GuardAnimation(delegate { SelectClipIndex(clipBox.SelectedIndex - 1); }); };
         playAnimation.Click += delegate { GuardAnimation(delegate { if (animating) PauseAnimation(); else StartAnimation(); }); };
-        animationPumpTimer.Tick += delegate { if (disposed || IsDisposed || !animating) { animationPumpTimer.Stop(); return; } GuardAnimation(AdvanceAnimation); };
         stopAnimation.Click += delegate { GuardAnimation(delegate { StopAnimation(); }); };
         resetBindPose.Click += delegate { GuardAnimation(delegate { ResetBindPose(); }); };
         advancedAnimationToggle.Click += delegate { GuardAnimation(ToggleAdvancedAnimation); };
@@ -3328,7 +3370,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                         PrepareAnimation();
 
-                        UpdatePatternFrameIndicator();
+                        UpdatePatternFrameIndicator(true);
 
                         provenance.Text = result.Provenance; LastError = lastTextureError;
 
@@ -3623,21 +3665,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                 renderFrame = new DqixModelFrame(frame.Width, frame.Height, raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
 
-            else
-
-            {
-
-                // Reuse the existing buffer: reset its colour and depth to the background so stale pixels
-
-                // from the previous frame cannot bleed through.
-
-                var rf = renderFrame;
-
-                for (int i = 0; i < rf.Pixels.Length; i += 4) { rf.Pixels[i] = (byte)raster.BackgroundB; rf.Pixels[i + 1] = (byte)raster.BackgroundG; rf.Pixels[i + 2] = (byte)raster.BackgroundR; rf.Pixels[i + 3] = 255; }
-
-                var d = rf.Depth; for (int i = 0; i < d.Length; i++) d[i] = 0;
-
-            }
+            // Render resets the reused frame's colour and depth before each attempt, so no clear is needed here.
 
             LastRenderedTriangles = DqixModelRasterizer.Render(renderFrame, BuildCamera(), result.Mesh.Parts, PartTexture, raster, CancellationToken.None);
 
@@ -3659,17 +3687,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                 renderFrame = new DqixModelFrame(width, height, raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
 
-            else
-
-            {
-
-                var rf = renderFrame;
-
-                for (int i = 0; i < rf.Pixels.Length; i += 4) { rf.Pixels[i] = (byte)raster.BackgroundB; rf.Pixels[i + 1] = (byte)raster.BackgroundG; rf.Pixels[i + 2] = (byte)raster.BackgroundR; rf.Pixels[i + 3] = 255; }
-
-                var d = rf.Depth; for (int i = 0; i < d.Length; i++) d[i] = 0;
-
-            }
+            // Render resets the reused frame's colour and depth before each attempt, so no clear is needed here.
 
             LastRenderedTriangles = DqixModelRasterizer.Render(renderFrame, BuildCamera(), result.Mesh.Parts, PartTexture, raster, CancellationToken.None);
 
@@ -3739,39 +3757,123 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             if (surface != null && surfaceBitmap != null && ReferenceEquals(surface.Image, surfaceBitmap)) surface.Image = null;
 
-            if (surfaceGraphics != null) { surfaceGraphics.Dispose(); surfaceGraphics = null; }
-
             if (surfaceBitmap != null) { surfaceBitmap.Dispose(); surfaceBitmap = null; }
 
-            surfaceBitmap = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            if (surfacePixelsHandle.IsAllocated) surfacePixelsHandle.Free();
 
-            surfaceGraphics = Graphics.FromImage(surfaceBitmap);
+            surfacePixels = new byte[width * height * 4];
 
-            surfaceGraphics.InterpolationMode = InterpolationMode.NearestNeighbor;
+            surfacePixelsHandle = System.Runtime.InteropServices.GCHandle.Alloc(surfacePixels, System.Runtime.InteropServices.GCHandleType.Pinned);
 
-            surfaceGraphics.PixelOffsetMode = PixelOffsetMode.Half;
+            // The bitmap wraps the pinned managed buffer, so frames are written directly without LockBits.
 
-            surfaceGraphics.SmoothingMode = SmoothingMode.None;
+            surfaceBitmap = new Bitmap(width, height, width * 4, System.Drawing.Imaging.PixelFormat.Format32bppArgb, surfacePixelsHandle.AddrOfPinnedObject());
+
+            surfaceNeedsBackground = true;
+
+            surfaceBackgroundKey = -1;
+
+            surfaceScaleX = null;
+
+            surfaceScaleKey = -1;
 
         }
 
-        if (nativeBitmap == null || nativeBitmap.Width != native.Width || nativeBitmap.Height != native.Height)
+        byte[] dst = surfacePixels;
+
+        byte[] src = native.Pixels;
+
+        int nw = native.Width, nh = native.Height;
+
+        if (nw == width && nh == height)
 
         {
 
-            if (nativeBitmap != null) nativeBitmap.Dispose();
-
-            nativeBitmap = new Bitmap(native.Width, native.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            Buffer.BlockCopy(src, 0, dst, 0, dst.Length);
 
         }
 
-        native.CopyTo(nativeBitmap);
+        else
 
-        surfaceGraphics.Clear(System.Drawing.Color.FromArgb(raster.BackgroundR, raster.BackgroundG, raster.BackgroundB));
+        {
 
-        surfaceGraphics.DrawImage(nativeBitmap, new System.Drawing.Rectangle((width - drawWidth) / 2, (height - drawHeight) / 2, drawWidth, drawHeight),
+            int bgKey = (raster.BackgroundR << 16) | (raster.BackgroundG << 8) | raster.BackgroundB;
 
-            0, 0, native.Width, native.Height, GraphicsUnit.Pixel);
+            if (surfaceBackground == null || surfaceBackground.Length != dst.Length || surfaceBackgroundKey != bgKey)
+
+            {
+
+                byte bgB = (byte)raster.BackgroundB, bgG = (byte)raster.BackgroundG, bgR = (byte)raster.BackgroundR;
+
+                surfaceBackground = new byte[dst.Length];
+
+                for (int i = 0; i < surfaceBackground.Length; i += 4) { surfaceBackground[i] = bgB; surfaceBackground[i + 1] = bgG; surfaceBackground[i + 2] = bgR; surfaceBackground[i + 3] = 255; }
+
+                surfaceBackgroundKey = bgKey;
+
+                surfaceNeedsBackground = true;
+
+            }
+
+            // The scaled image covers the same rectangle every frame and is fully opaque, so the
+
+            // background only needs copying when the size or background colour changes.
+
+            if (surfaceNeedsBackground) { Buffer.BlockCopy(surfaceBackground, 0, dst, 0, dst.Length); surfaceNeedsBackground = false; }
+
+            int scaleKey = (nw * 397) ^ (nh * 7919) ^ (drawWidth * 31) ^ drawHeight;
+
+            if (surfaceScaleX == null || surfaceScaleX.Length != drawWidth || surfaceScaleKey != scaleKey)
+
+            {
+
+                surfaceScaleX = new int[drawWidth];
+
+                for (int dx = 0; dx < drawWidth; dx++)
+
+                {
+
+                    int sx = integerScale >= 1 ? dx / integerScale : (int)((dx + 0.5) * nw / drawWidth);
+
+                    surfaceScaleX[dx] = sx >= nw ? nw - 1 : sx;
+
+                }
+
+                surfaceScaleKey = scaleKey;
+
+            }
+
+            int[] scaleX = surfaceScaleX;
+
+            int destX = (width - drawWidth) / 2, destY = (height - drawHeight) / 2;
+
+            for (int dy = 0; dy < drawHeight; dy++)
+
+            {
+
+                int sy = integerScale >= 1 ? dy / integerScale : (int)((dy + 0.5) * nh / drawHeight);
+
+                if (sy >= nh) sy = nh - 1;
+
+                int srcRow = sy * nw * 4;
+
+                int dstRow = ((destY + dy) * width + destX) * 4;
+
+                for (int dx = 0; dx < drawWidth; dx++)
+
+                {
+
+                    int si = srcRow + scaleX[dx] * 4;
+
+                    int di = dstRow + dx * 4;
+
+                    dst[di] = src[si]; dst[di + 1] = src[si + 1]; dst[di + 2] = src[si + 2]; dst[di + 3] = 255;
+
+                }
+
+            }
+
+        }
 
         return surfaceBitmap;
 
@@ -3781,10 +3883,12 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     {
 
-        if (surfaceGraphics != null) { surfaceGraphics.Dispose(); surfaceGraphics = null; }
-
-        if (nativeBitmap != null) { nativeBitmap.Dispose(); nativeBitmap = null; }
-
+        surfacePixels = null;
+        surfaceBackground = null;
+        surfaceBackgroundKey = -1;
+        surfaceNeedsBackground = true;
+        surfaceScaleX = null;
+        surfaceScaleKey = -1;
         if (surfaceBitmap != null)
 
         {
@@ -3794,6 +3898,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
             surfaceBitmap.Dispose(); surfaceBitmap = null;
 
         }
+
+        if (surfacePixelsHandle.IsAllocated) surfacePixelsHandle.Free();
 
     }
 
@@ -4449,6 +4555,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     public bool IsAnimating { get { return animating; } }
 
+
     // User playback multiplier u in the shared inspect-v1 profile (Normal = 1).
 
     public double AnimationMultiplier { get { return animationSpeedFactor; } }
@@ -4551,7 +4658,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                     else { DqixModelSkin.RestoreMaterialBase(mesh); lastMaterialFrame = -1; }
 
-                    UpdatePatternFrameIndicator();
+                    UpdatePatternFrameIndicator(true);
 
                     if (!legacyWpf) RenderSoftwareFrame(CurrentResult);
 
@@ -4702,6 +4809,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
         SnapPausedTimeToShownFrame();
 
         StopAnimationTimer();
+
+        var pausedMesh = CurrentResult == null ? null : CurrentResult.Mesh;
+
+        if (pausedMesh != null && clipIndex >= 0 && clipIndex < pausedMesh.Clips.Count) SyncFrameStepper(CurrentFrame(pausedMesh), DqixModelSkin.Frames(pausedMesh.Clips[clipIndex]));
 
         UpdateAnimationControls();
 
@@ -4896,25 +5007,129 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         playbackClock.Stop();
 
-        animating = false;
+                animating = false;
+        lastPlaybackUiTick = -1;
 
     }
 
     void StopAnimationPump()
     {
-        animationPumpTimer.Stop();
+        PlaybackPumpSession session = pumpSession;
+        pumpSession = null;
+        pumpGeneration++;
+        if (session == null) return;
+        session.Cancelled = true;
+        Thread thread = session.Thread;
+        if (thread != null && thread != Thread.CurrentThread)
+        {
+            try { thread.Join(120); } catch (Exception) { }
+        }
     }
-    // Playback ticks on the UI thread at the display refresh rate, so posted work and
-    // timers keep running between ticks. A background thread posting BeginInvoke at the
-    // same rate filled the message queue ahead of input/timers and locked the window.
+    // Playback frames render on the UI thread, so posted work and timers keep running between
+    // frames. WinForms Timer cannot tick faster than the ~15.6 ms WM_TIMER period even with
+    // timeBeginPeriod(1), so a high-resolution waitable timer on a background pump thread wakes
+    // at display slots and posts a single pending frame callback. The pending flag drops slots
+    // while the UI thread is busy instead of queuing frames or locking message processing.
     void StartAnimationPump()
     {
         if (disposed || IsDisposed) return;
+        StopAnimationPump();
         double hz = DisplayRefreshHz();
-        int interval = Math.Max(1, (int)Math.Round(1000.0 / Math.Max(1.0, hz)));
-        animationPumpTimer.Stop();
-        animationPumpTimer.Interval = interval;
-        animationPumpTimer.Start();
+        int generation = ++pumpGeneration;
+        PlaybackPumpSession session = new PlaybackPumpSession();
+        session.Generation = generation;
+        session.Callback = delegate { OnPlaybackPumpFrame(session); };
+        pumpSession = session;
+        Thread thread = new Thread(delegate() { RunAnimationPump(session, hz); });
+        thread.IsBackground = true;
+        thread.Name = "DqixModelPlaybackPump";
+        thread.Priority = ThreadPriority.AboveNormal;
+        session.Thread = thread;
+        thread.Start();
+    }
+    void OnPlaybackPumpFrame(PlaybackPumpSession session)
+    {
+        try
+        {
+            if (session.Generation != pumpGeneration || disposed || IsDisposed || !animating) return;
+            frameWorkClock.Restart();
+            GuardAnimation(AdvanceAnimation);
+            double workMilliseconds = frameWorkClock.Elapsed.TotalMilliseconds;
+            Action<double> presented = FramePresented;
+            if (presented != null) { try { presented(workMilliseconds); } catch (Exception) { } }
+        }
+        finally { Interlocked.Exchange(ref session.Pending, 0); }
+    }
+    static bool WaitPump(IntPtr timer, double milliseconds, PlaybackPumpSession session)
+    {
+        if (timer == IntPtr.Zero)
+        {
+            Stopwatch wait = Stopwatch.StartNew();
+            while (!session.Cancelled && wait.Elapsed.TotalMilliseconds < milliseconds)
+            {
+                double left = milliseconds - wait.Elapsed.TotalMilliseconds;
+                if (left <= 0) break;
+                Thread.Sleep((int)Math.Max(1.0, Math.Min(5.0, left)));
+            }
+            return !session.Cancelled;
+        }
+        long due = -Math.Max(1L, (long)Math.Round(milliseconds * 10000.0));
+        if (!SetWaitableTimer(timer, ref due, 0, IntPtr.Zero, IntPtr.Zero, false)) return false;
+        while (!session.Cancelled)
+        {
+            uint rc = WaitForSingleObject(timer, 20);
+            if (rc == 0) return true;
+            if (rc != 0x102) return false;
+        }
+        return false;
+    }
+    void RunAnimationPump(PlaybackPumpSession session, double hz)
+    {
+        IntPtr timer = IntPtr.Zero;
+        bool raisedPeriod = false;
+        try
+        {
+            if (hz < 1.0) hz = DisplayRefreshHz();
+            if (hz < 1.0) hz = 60.0;
+            // CREATE_WAITABLE_TIMER_HIGH_RESOLUTION (0x2), TIMER_ALL_ACCESS (0x1F0003).
+            timer = CreateWaitableTimerEx(IntPtr.Zero, null, 0x00000002u, 0x001F0003u);
+            if (timer == IntPtr.Zero)
+            {
+                timer = CreateWaitableTimer(IntPtr.Zero, false, null);
+                if (timer != IntPtr.Zero) { timeBeginPeriod(1); raisedPeriod = true; }
+            }
+            Stopwatch clock = Stopwatch.StartNew();
+            long slot = 0;
+            while (!session.Cancelled && !disposed)
+            {
+                slot++;
+                double wait = (slot / hz) * 1000.0 - clock.Elapsed.TotalMilliseconds;
+                if (wait < -50.0)
+                {
+                    // UI was busy for several slots: re-align to the grid at now so playback resumes
+                    // on the next display slot instead of catching up in a burst.
+                    slot = (long)Math.Ceiling(clock.Elapsed.TotalSeconds * hz);
+                    wait = (slot / hz) * 1000.0 - clock.Elapsed.TotalMilliseconds;
+                }
+                if (wait > 0 && !WaitPump(timer, wait, session)) break;
+                if (session.Cancelled || disposed) break;
+                if (Interlocked.CompareExchange(ref session.Pending, 1, 0) != 0) continue;
+                try
+                {
+                    // The control may not have its handle yet when playback starts; keep the pump
+                    // alive and begin posting frames once the handle exists.
+                    if (!IsHandleCreated) { Interlocked.Exchange(ref session.Pending, 0); continue; }
+                    BeginInvoke(session.Callback);
+                }
+                catch (Exception) { Interlocked.Exchange(ref session.Pending, 0); break; }
+            }
+        }
+        catch (Exception) { }
+        finally
+        {
+            if (timer != IntPtr.Zero) CloseHandle(timer);
+            if (raisedPeriod) { try { timeEndPeriod(1); } catch (Exception) { } }
+        }
     }
 
     // Anchors the monotonic clock at the current source position. Every
@@ -4978,7 +5193,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
-    void UpdatePatternFrameIndicator()
+    void UpdatePatternFrameIndicator(bool force)
 
     {
 
@@ -4988,11 +5203,19 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
 
-            if (mesh == null) { patternFrameIndicator.Text = "Pattern frame: -"; return; }
+            if (mesh == null) { patternIndicatorMesh = null; if (patternFrameIndicator.Text != "Pattern frame: -") patternFrameIndicator.Text = "Pattern frame: -"; return; }
 
-            var names = mesh.Parts.Where(p => !String.IsNullOrEmpty(p.PatternTexture)).Select(p => p.PatternTexture).Distinct().ToList();
-
-            string text = names.Count == 0 ? "Pattern frame: (none)" : "Pattern frame: " + String.Join(", ", names);
+            if (!force && ReferenceEquals(mesh, patternIndicatorMesh)) return;
+            patternIndicatorMesh = mesh;
+            string names = "";
+            foreach (var part in mesh.Parts)
+            {
+                string name = part == null ? null : part.PatternTexture;
+                if (String.IsNullOrEmpty(name)) continue;
+                if (names.Length == 0) names = name;
+                else if (("," + names + ",").IndexOf("," + name + ",", StringComparison.Ordinal) < 0) names += ", " + name;
+            }
+            string text = names.Length == 0 ? "Pattern frame: (none)" : "Pattern frame: " + names;
             if (patternFrameIndicator.Text != text) patternFrameIndicator.Text = text;
 
         }
@@ -5008,6 +5231,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
         var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
 
         if (mesh == null) return;
+
+        bool patternChanged = index < 0;
 
         if (index < 0) RestoreDisplayedRestPose(mesh); else
 
@@ -5049,13 +5274,15 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                     lastMaterialFrame = frame;
 
+                    patternChanged = true;
+
                 }
 
             }
 
         }
 
-        UpdatePatternFrameIndicator();
+        UpdatePatternFrameIndicator(patternChanged);
 
         RenderPose();
 
@@ -5109,7 +5336,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         int frames = DqixModelSkin.Frames(clip);
 
-        return text + (animating ? " Playing '" : " Showing '") + clip.Name + "' (frame " + CurrentFrame(mesh) + "/" + frames + ").";
+        // While playing, the status text does not carry the frame number: a label text change repaints
+        // the status strip (about 6 ms), and the frame stepper already shows the live frame.
+
+        return text + (animating ? " Playing '" + clip.Name + "'." : " Showing '" + clip.Name + "' (frame " + CurrentFrame(mesh) + "/" + frames + ").");
 
     }
 
@@ -5331,6 +5561,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         }
         lastQuantizedFrame = CurrentFrame(mesh);
         animating = true;
+        lastPlaybackUiTick = -1;
         ReanchorPlaybackClock();
 
         StartAnimationPump();
@@ -5385,11 +5616,21 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         ApplyPose(clipIndex, clipTime);
 
+        // The status label repaints the whole strip on a text change (about 6 ms here) and the
+        // stepper layout costs about 1 ms. While playing, refresh the stepper at most 10 times per
+        // second; the status text has no frame number while playing, so it does not repaint every
+        // frame. Pause, stop, seek and clip changes refresh both immediately.
         if (frameChanged || !smoothMotion)
 
         {
-            SyncFrameStepper(frame, frames);
-            SetStatus(statusBase);
+
+            int nowTick = Environment.TickCount;
+            if (lastPlaybackUiTick < 0 || unchecked(nowTick - lastPlaybackUiTick) >= 100)
+            {
+                lastPlaybackUiTick = nowTick;
+                SyncFrameStepper(frame, frames);
+                SetStatus(statusBase);
+            }
         }
 
     }
@@ -5420,7 +5661,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         if (index >= 0 && Poseable(mesh)) { ApplyPose(index, 0); lastQuantizedFrame = CurrentFrame(mesh); }
 
-        else { RestoreDisplayedRestPose(mesh); UpdatePatternFrameIndicator(); RenderPose(); lastQuantizedFrame = 0; }
+        else { RestoreDisplayedRestPose(mesh); UpdatePatternFrameIndicator(true); RenderPose(); lastQuantizedFrame = 0; }
 
         SyncComboSelection(index);
 
@@ -5464,11 +5705,13 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         {
 
-            animationFrame.Maximum = frames > 0 ? frames - 1 : 0;
+            int maximum = frames > 0 ? frames - 1 : 0;
+
+            if (animationFrame.Maximum != maximum) animationFrame.Maximum = maximum;
 
             if (animationFrame.Value != frame) animationFrame.Value = frame;
 
-            animationScrub.Maximum = frames > 0 ? frames - 1 : 0;
+            if (animationScrub.Maximum != maximum) animationScrub.Maximum = maximum;
 
             if (animationScrub.Value != frame) animationScrub.Value = frame;
 
@@ -5711,7 +5954,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             disposed = true; CancelPending(); searchTimer.Dispose();
 
-            StopAnimationPump(); animationPumpTimer.Dispose(); PinCurrentModelCache(null); restPositions = null;
+            StopAnimationPump(); PinCurrentModelCache(null); restPositions = null;
 
             if (wpf != null) wpf.ReleaseMouseCapture();
 
