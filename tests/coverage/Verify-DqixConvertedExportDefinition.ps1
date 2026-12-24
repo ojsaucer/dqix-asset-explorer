@@ -86,7 +86,7 @@ $iC = $col['converted_export_common_format']; $iFam = $col['family']; $iPrev = $
 $counts = @{ yes = 0; no = 0; not_run = 0; not_applicable = 0 }
 $famYes = @{}; $famNo = @{}; $famRun = @{}; $famNa = @{}
 $rows = 0; $pkgRows = 0; $pkgPreview = 0; $pkgYes = 0; $pkgNo = 0; $pkgPreviewNoExport = 0; $dataTableYes = 0; $dataTableNo = 0; $texYes = 0; $texNo = 0
-$dtRefusalLedger = @{}; $tmRefusalLedger = @{}; $pkgRefusalLedger = @{}
+$dtRefusalLedger = @{}; $tmRefusalLedger = @{}; $pkgRefusalLedger = @{}; $completionRefusalLedger = @{}
 while (!$parser.EndOfData) {
     $f = $parser.ReadFields()
     if ($null -eq $f) { continue }
@@ -105,14 +105,17 @@ while (!$parser.EndOfData) {
     if ($fam -eq 'data-table') { if ($v -eq 'yes') { $dataTableYes++ } elseif ($v -eq 'no') { $dataTableNo++; $dtRefusalLedger[$f[$iRid]] = $f[$iReason] } }
     if ($fam -eq 'texture-member') { if ($v -eq 'yes') { $texYes++ } elseif ($v -eq 'no') { $texNo++; $tmRefusalLedger[$f[$iRid]] = $f[$iReason] } }
     if ($fam -eq 'unreferenced') { Assert-True ($v -eq 'not_applicable') 'unreferenced row must be not_applicable' }
-    if ($fam -eq 'map' -or $fam -eq 'font') { Assert-True ($v -eq 'not_run') ($fam + ' row must be not_run') }
+    if (@('battle-action','collision','event-script','script','unknown','map','font') -contains $fam) {
+        if ($v -eq 'not_run') { Assert-True $false ('coverage-completion family row is still not_run: ' + $f[$iRid]) }
+        if ($v -eq 'no') { $completionRefusalLedger[$f[$iRid]] = $f[$iReason] }
+    }
 }
 $parser.Close()
 
 Assert-True ($rows -eq 104031) ('ledger rows ' + $rows + ', expected 104031')
-Assert-True ($counts['yes'] -eq 88400) ('yes total ' + $counts['yes'] + ', expected 88400')
-Assert-True ($counts['no'] -eq 7476) ('no total ' + $counts['no'] + ', expected 7476')
-Assert-True ($counts['not_run'] -eq 692) ('not_run total ' + $counts['not_run'] + ', expected 692')
+Assert-True ($counts['yes'] -eq 93585) ('yes total ' + $counts['yes'] + ', expected 93585')
+Assert-True ($counts['no'] -eq 2983) ('no total ' + $counts['no'] + ', expected 2983')
+Assert-True ($counts['not_run'] -eq 0) ('not_run total ' + $counts['not_run'] + ', expected 0')
 Assert-True ($counts['not_applicable'] -eq 7463) ('not_applicable total ' + $counts['not_applicable'] + ', expected 7463')
 Assert-True (($counts['yes'] + $counts['no'] + $counts['not_run'] + $counts['not_applicable']) -eq 104031) 'status totals do not add to 104031'
 Assert-True ($pkgRows -eq 8193) ('package rows ' + $pkgRows + ', expected 8193')
@@ -146,7 +149,26 @@ foreach ($prop in $cf.Families.PSObject.Properties) {
 $m = Import-Csv -LiteralPath $measureCsv
 $mYes = 0; $mNo = 0; $mRun = 0; $mNa = 0
 foreach ($r in $m) { $mYes += [int]$r.converted_export_common_format_yes; $mNo += [int]$r.converted_export_common_format_no; $mRun += [int]$r.converted_export_common_format_not_run; $mNa += [int]$r.converted_export_common_format_not_applicable }
-Assert-True ($mYes -eq 88400 -and $mNo -eq 7476 -and $mRun -eq 692 -and $mNa -eq 7463) 'measurement CSV totals do not match the ledger'
+Assert-True ($mYes -eq 93585 -and $mNo -eq 2983 -and $mRun -eq 0 -and $mNa -eq 7463) 'measurement CSV totals do not match the ledger'
+$mBattle = $m | Where-Object { $_.family -eq 'battle-action' }
+Assert-True ([int]$mBattle.rows -eq 1011 -and [int]$mBattle.converted_export_common_format_yes -eq 1011 -and [int]$mBattle.converted_export_common_format_no -eq 0) 'measurement CSV battle-action row does not match 1011 yes / 0 no'
+$mCollision = $m | Where-Object { $_.family -eq 'collision' }
+Assert-True ([int]$mCollision.rows -eq 1178 -and [int]$mCollision.converted_export_common_format_yes -eq 1178 -and [int]$mCollision.converted_export_common_format_no -eq 0) 'measurement CSV collision row does not match 1178 yes / 0 no'
+$mEvent = $m | Where-Object { $_.family -eq 'event-script' }
+Assert-True ([int]$mEvent.rows -eq 736 -and [int]$mEvent.converted_export_common_format_yes -eq 736 -and [int]$mEvent.converted_export_common_format_no -eq 0) 'measurement CSV event-script row does not match 736 yes / 0 no'
+$mScript = $m | Where-Object { $_.family -eq 'script' }
+Assert-True ([int]$mScript.rows -eq 1068 -and [int]$mScript.converted_export_common_format_yes -eq 1068 -and [int]$mScript.converted_export_common_format_no -eq 0) 'measurement CSV script row does not match 1068 yes / 0 no'
+$mUnknown = $m | Where-Object { $_.family -eq 'unknown' }
+Assert-True ([int]$mUnknown.rows -eq 1111 -and [int]$mUnknown.converted_export_common_format_yes -eq 511 -and [int]$mUnknown.converted_export_common_format_no -eq 600) 'measurement CSV unknown row does not match 511 yes / 600 no'
+$mMap = $m | Where-Object { $_.family -eq 'map' }
+Assert-True ([int]$mMap.rows -eq 667 -and [int]$mMap.converted_export_common_format_yes -eq 657 -and [int]$mMap.converted_export_common_format_no -eq 10 -and [int]$mMap.converted_export_common_format_not_run -eq 0) 'measurement CSV map row does not match 657 yes / 10 no / 0 not_run'
+$mFont = $m | Where-Object { $_.family -eq 'font' }
+Assert-True ([int]$mFont.rows -eq 25 -and [int]$mFont.converted_export_common_format_yes -eq 24 -and [int]$mFont.converted_export_common_format_no -eq 1 -and [int]$mFont.converted_export_common_format_not_run -eq 0) 'measurement CSV font row does not match 24 yes / 1 no / 0 not_run'
+$mCode = $m | Where-Object { $_.family -eq 'code' }
+$mMinimapManifest = $m | Where-Object { $_.family -eq 'minimap-manifest' }
+$mRomRegion = $m | Where-Object { $_.family -eq 'rom-region' }
+$mScreenLayer = $m | Where-Object { $_.family -eq 'screen-layer' }
+Assert-True ([int]$mCode.converted_export_common_format_yes -eq 0 -and [int]$mMinimapManifest.converted_export_common_format_yes -eq 0 -and [int]$mRomRegion.converted_export_common_format_yes -eq 0 -and [int]$mScreenLayer.converted_export_common_format_yes -eq 0) 'remaining zero-export families changed unexpectedly'
 $mPkg = $m | Where-Object { $_.family -eq 'package' }
 Assert-True ([int]$mPkg.rows -eq 8193 -and [int]$mPkg.preview_yes -eq 8189 -and [int]$mPkg.converted_export_common_format_yes -eq 8191 -and [int]$mPkg.converted_export_common_format_no -eq 2) 'measurement CSV package row does not match 8191 yes / 2 no'
 $mDt = $m | Where-Object { $_.family -eq 'data-table' }
@@ -273,9 +295,40 @@ foreach ($pair in @(@('NCGR',224,'NCGR no grid'), @('BCFG',126,'BCFG header vari
 Assert-True ($md -match '\| texture-member \| 5609 \| 3652 \|[^\r\n]*\| 4820 \| 789 \| 0 \| 0 \|') 'summary Markdown texture-member row lacks 4820 yes / 789 no'
 Assert-True ($md -notmatch 'Families with no converted export yet:[^\r\n]*`texture-member`') 'summary Markdown still lists texture-member as having no converted export'
 
+# Coverage-completion common-format proof manifest: 5,185 passes and 611 named refusals in 6 groups.
+$completionManifest = Join-Path $Workbench 'export-coverage-completion-manifest-2026-12-23.tsv'
+$completionProof = Join-Path $Workbench 'export-coverage-completion-proof-2026-12-23.tsv'
+Assert-True (Test-Path -LiteralPath $completionManifest -PathType Leaf) 'coverage-completion manifest is missing'
+Assert-True (Test-Path -LiteralPath $completionProof -PathType Leaf) 'coverage-completion proof summary is missing'
+$compRows = @(Import-Csv -LiteralPath $completionManifest -Delimiter "`t")
+$compPass = @($compRows | Where-Object { $_.status -eq 'pass' })
+$compRefused = @($compRows | Where-Object { $_.status -eq 'refused' })
+Assert-True ($compRows.Count -eq 5796) ('coverage-completion manifest rows ' + $compRows.Count + ', expected 5796')
+Assert-True ($compPass.Count -eq 5185) ('coverage-completion manifest passes ' + $compPass.Count + ', expected 5185')
+Assert-True ($compRefused.Count -eq 611) ('coverage-completion manifest refusals ' + $compRefused.Count + ', expected 611')
+foreach ($r in $compPass) {
+    Assert-True ($r.verifier -match '^python .*checks pass$' -and $r.output_sha256 -match '^[0-9a-f]{64}$' -and [int]$r.output_count -gt 0 -and $r.output_kind.Length -gt 0) ('coverage-completion pass row lacks verification evidence: ' + $r.resource_id)
+}
+foreach ($r in $compRefused) {
+    Assert-True ($r.reason -match ('inventory offset ' + [regex]::Escape([string]$r.offset)) -and $r.reason -match ', header ' -and $r.reason -match ', format id ' -and $r.refusal_group.Length -gt 0) ('coverage-completion refusal row lacks offset/header/format evidence: ' + $r.resource_id)
+    Assert-True ($completionRefusalLedger.ContainsKey($r.resource_id)) ('coverage-completion refusal is not no in the ledger: ' + $r.resource_id)
+    Assert-True ($completionRefusalLedger[$r.resource_id].Contains($r.reason)) ('coverage-completion ledger failure_reason does not carry the ROM reason: ' + $r.resource_id)
+}
+Assert-True ($completionRefusalLedger.Count -eq 611) ('coverage-completion ledger refusal map is ' + $completionRefusalLedger.Count + ', expected 611')
+foreach ($pair in @(@('placeholder-16b',250), @('svn-metadata',265), @('tmap-tdata-countoffset',85), @('MES-zero-glyphs',1), @('map-no-visible-model-geometry',2), @('map-missing-shared-texture-bank',8))) {
+    $n = @($compRefused | Where-Object { $_.refusal_group -eq $pair[0] }).Count
+    Assert-True ($n -eq $pair[1]) ('coverage-completion refusal group ' + $pair[0] + ' has ' + $n + ' rows, expected ' + $pair[1])
+}
+$compTotal = @($compRows | Group-Object family | ForEach-Object { $_.Name + ':' + $_.Count } | Sort-Object)
+Assert-True (($compTotal -join ',') -eq 'battle-action:1011,collision:1178,event-script:736,font:25,map:667,script:1068,unknown:1111') 'coverage-completion manifest family counts do not match 1011/1178/736/25/667/1068/1111'
+Assert-True ($md -match '\| map \| 667 \| 0 \|[^\r\n]*\| 657 \| 10 \| 0 \| 0 \|') 'summary Markdown map row lacks 657 yes / 10 no / 0 not_run'
+Assert-True ($md -match '\| font \| 25 \| 25 \|[^\r\n]*\| 24 \| 1 \| 0 \| 0 \|') 'summary Markdown font row lacks 24 yes / 1 no / 0 not_run'
+Assert-True ($md -notmatch 'Families with no converted export yet:[^\.\r\n]*`map`') 'summary Markdown still lists map as having no converted export'
+Assert-True ($md -notmatch 'Families with no converted export yet:[^\.\r\n]*`font`') 'summary Markdown still lists font as having no converted export'
+
 # Evidence list: each recorded family count points to its proof manifest and TSV in summary Sources.
 $sourcePaths = @($summary.Sources | ForEach-Object { [string]$_.Path })
-foreach ($rel in @('docs/workbench/export-data-table-common-format-manifest-2026-12-23.tsv', 'docs/workbench/export-data-table-common-format-proof-2026-12-23.tsv', 'docs/workbench/export-texture-member-common-format-manifest-2026-12-23.tsv', 'docs/workbench/export-texture-member-common-format-proof-2026-12-23.tsv', 'docs/workbench/export-package-common-format-manifest-2026-12-23.tsv', 'docs/workbench/export-sound-common-format-manifest-2026-12-23.tsv')) {
+foreach ($rel in @('docs/workbench/export-data-table-common-format-manifest-2026-12-23.tsv', 'docs/workbench/export-data-table-common-format-proof-2026-12-23.tsv', 'docs/workbench/export-texture-member-common-format-manifest-2026-12-23.tsv', 'docs/workbench/export-texture-member-common-format-proof-2026-12-23.tsv', 'docs/workbench/export-package-common-format-manifest-2026-12-23.tsv', 'docs/workbench/export-sound-common-format-manifest-2026-12-23.tsv', 'docs/workbench/export-coverage-completion-manifest-2026-12-23.tsv', 'docs/workbench/export-coverage-completion-proof-2026-12-23.tsv', 'docs/workbench/export-partial-refusals-2026-12-23.tsv', 'docs/workbench/v1-coverage-reconciliation-2026-12-23.md')) {
     Assert-True ($sourcePaths -contains $rel) ('summary Sources is missing the proof file ' + $rel)
     Assert-True ($md.Contains($rel)) ('summary Markdown Sources table is missing the proof file ' + $rel)
 }

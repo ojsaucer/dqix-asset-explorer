@@ -1,0 +1,15 @@
+family	rows	pass	refused	failed	refusal_group	refusal_rows	verifier	note
+battle-action	1011	1011	0	0			python 3 standard csv/json/struct/zlib + Blender sample	
+collision	1178	1178	0	0			python 3 standard csv/json/struct/zlib + Blender sample	
+event-script	736	736	0	0			python 3 standard csv/json/struct/zlib + Blender sample	
+script	1068	1068	0	0			python 3 standard csv/json/struct/zlib + Blender sample	
+unknown	1111	511	600	0			python 3 standard csv/json/struct/zlib + Blender sample	
+					placeholder-16b	250		
+					svn-metadata	265		
+					tmap-tdata-countoffset	85		
+map	667	657	10	0			python 3 standard csv/json/struct/zlib + Blender sample	
+					map-missing-shared-texture-bank	8		
+					map-no-visible-model-geometry	2		
+font	25	24	1	0			python 3 standard csv/json/struct/zlib + Blender sample	
+					MES-zero-glyphs	1		
+TOTAL	5796	5185	611	0			python 3 standard csv/json/struct/zlib + Blender sample	elapsed_ms=711221; manifest=export-coverage-completion-manifest-2026-12-23.tsv

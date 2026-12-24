@@ -297,6 +297,48 @@ public sealed class DqixCollision
         return text.ToString();
     }
 
+    static string ObjFloat(float value) { return value.ToString("0.######", CultureInfo.InvariantCulture); }
+
+    // Wavefront OBJ of the decoded collision triangles in world space: three vertices and one face
+    // per triangle with 1-based indices. Any OBJ editor or Blender opens the file.
+    public string ToObj()
+    {
+        Need(Triangles.Count > 0, "refused: the collision area has no triangles to export.");
+        string name = Path.GetFileNameWithoutExtension(Source ?? String.Empty);
+        if (String.IsNullOrEmpty(name)) name = "collision";
+        StringBuilder safe = new StringBuilder();
+        foreach (char c in name) safe.Append(Char.IsLetterOrDigit(c) || c == '_' || c == '-' ? c : '_');
+        StringBuilder text = new StringBuilder();
+        text.Append("# DQIX collision ").Append(Path.GetFileName(Source ?? String.Empty)).Append("\r\n");
+        text.Append("# triangles ").Append(TriangleCount.ToString(CultureInfo.InvariantCulture))
+            .Append(" cells ").Append(CellCount.ToString(CultureInfo.InvariantCulture))
+            .Append(" shift ").Append(Shift.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+        text.Append("o ").Append(safe.ToString()).Append("\r\n");
+        for (int t = 0; t < Triangles.Count; t++)
+        {
+            DqixCollisionTriangle triangle = Triangles[t];
+            for (int v = 0; v < 3; v++)
+                text.Append("v ").Append(ObjFloat(triangle.World[v * 3])).Append(' ')
+                    .Append(ObjFloat(triangle.World[v * 3 + 1])).Append(' ')
+                    .Append(ObjFloat(triangle.World[v * 3 + 2])).Append("\r\n");
+        }
+        for (int t = 0; t < Triangles.Count; t++)
+            text.Append("f ").Append((t * 3 + 1).ToString(CultureInfo.InvariantCulture)).Append(' ')
+                .Append((t * 3 + 2).ToString(CultureInfo.InvariantCulture)).Append(' ')
+                .Append((t * 3 + 3).ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+        return text.ToString();
+    }
+
+    public string ExportObjTo(string destination)
+    {
+        Need(Triangles.Count > 0, "refused: the collision area has no triangles to export.");
+        string full = DqixExportRules.RequireNewFile(destination, "OBJ file name");
+        string directory = Path.GetDirectoryName(full);
+        if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        File.WriteAllText(full, ToObj(), new UTF8Encoding(false));
+        return full;
+    }
+
     // One line: the triangle count and the cell count, which is what the view reports.
     public string Summary()
     {

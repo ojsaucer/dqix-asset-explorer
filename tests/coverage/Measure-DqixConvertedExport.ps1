@@ -50,6 +50,7 @@ param(
     [string]$PackageManifestPath = '',
     [string]$DataTableCommonManifestPath = '',
     [string]$TextureMemberManifestPath = '',
+    [string]$CompletionManifestPath = '',
     [string]$SummaryJsonPath = '',
     [string]$SummaryMarkdownPath = '',
     [switch]$RewriteLedger,
@@ -69,6 +70,7 @@ if ([string]::IsNullOrWhiteSpace($AudioProofPath)) { $AudioProofPath = Join-Path
 if ([string]::IsNullOrWhiteSpace($PackageManifestPath)) { $PackageManifestPath = Join-Path $Workbench 'export-package-common-format-manifest-2026-12-23.tsv' }
 if ([string]::IsNullOrWhiteSpace($DataTableCommonManifestPath)) { $DataTableCommonManifestPath = Join-Path $Workbench 'export-data-table-common-format-manifest-2026-12-23.tsv' }
 if ([string]::IsNullOrWhiteSpace($TextureMemberManifestPath)) { $TextureMemberManifestPath = Join-Path $Workbench 'export-texture-member-common-format-manifest-2026-12-23.tsv' }
+if ([string]::IsNullOrWhiteSpace($CompletionManifestPath)) { $CompletionManifestPath = Join-Path $Workbench 'export-coverage-completion-manifest-2026-12-23.tsv' }
 if ([string]::IsNullOrWhiteSpace($SummaryJsonPath)) { $SummaryJsonPath = Join-Path $Workbench 'coverage-ledger-summary.json' }
 if ([string]::IsNullOrWhiteSpace($SummaryMarkdownPath)) { $SummaryMarkdownPath = Join-Path $Workbench 'coverage-ledger-summary.md' }
 
@@ -77,16 +79,16 @@ $ColumnName = 'converted_export_common_format'
 $Targets = [ordered]@{
     'animation'       = @{ Target='glTF animation (.gltf/.glb) or PNG/JPEG frame and JSON clip'; Today='PNG frame and clip JSON export exists (DqixAnimationFrameExport, DqixModelClipActions.Export)'; Note='19 clip rows are named reader refusals' }
     'audio'           = @{ Target='MIDI (.mid) or WAV'; Today='Standard MIDI type 1 export for every used SSEQ sequence and WAV export for every stream/sample exist (DqixMidiExport, DqixAudioBrowser)'; Note='3 SDAT archives: 1,964 MIDI sequences and 2,104 WAV parts proved with independent readers' }
-    'battle-action'   = @{ Target='CSV/JSON/TXT'; Today='none; only a PNG table bitmap preview'; Note='no record-to-text exporter' }
+    'battle-action'   = @{ Target='CSV/JSON/TXT'; Today='CSV and JSON of every decoded record exist (DqixBattleActionPreviewPanel.ExportCsvTo/ExportJsonTo)'; Note='1,011 of 1,011 rows pass; Python csv/json checks' }
     'cell'            = @{ Target='PNG frame'; Today='PNG frame export exists (DqixViewerExports.ExportCellFrame)'; Note='10 rows are named refusals' }
     'cell-animation'  = @{ Target='PNG frames'; Today='PNG frame export exists'; Note='108 of 108 pass' }
     'code'            = @{ Target='JSON/TXT header and section dump'; Today='none'; Note='raw copy only' }
-    'collision'       = @{ Target='glTF/OBJ geometry'; Today='none; only a wireframe PNG preview still'; Note='COL2 surface not written as geometry' }
+    'collision'       = @{ Target='glTF/OBJ geometry'; Today='Wavefront OBJ of every decoded world-space triangle exists (DqixCollision.ExportObjTo)'; Note='1,178 of 1,178 rows pass; Python OBJ index/finite check' }
     'data-table'      = @{ Target='CSV/JSON/TXT'; Today='CSV/JSON exists for 224 text rows, 19 typed numeric rows and 46 of the 60 open parsed NAT rows (DqixNatPreviewPanel; Microsoft Excel 16.0 and Python 3.11 csv/json proof)'; Note='14 open rows stay named refusals with exact ROM reasons (5 enchab, 5 itemdt, 1 itemdt_b_es, 1 itemdt_def, 1 mons_info2, 1 verinfo)' }
     'effect-table'    = @{ Target='CSV/JSON/TXT'; Today='CSV and JSON with typed Track/Index/Frame columns plus raw export exist (DqixBeffPreviewPanel)'; Note='107 of 107 BEFF rows proved with independent CSV/JSON/raw checks' }
-    'event-script'    = @{ Target='JSON/TXT'; Today='none; only a PNG table bitmap preview'; Note='SB2 instructions not written as text' }
-    'font'            = @{ Target='PNG glyph masks or BMFont/TTF'; Today='glyph-level PNG mask export exists (537 PNG, 2 metadata-only) but is not joined to MES rows'; Note='per-row export not run' }
-    'map'             = @{ Target='glTF/OBJ scene geometry'; Today='app code has DqixMapGeometryExport (glTF+bin and OBJ+MTL+PNG); no per-row run'; Note='per-row full run not run' }
+    'event-script'    = @{ Target='JSON/TXT'; Today='JSON and TXT of every decoded SB2 instruction exist (DqixEventScriptPreviewPanel.ExportJsonTo/ExportTextTo)'; Note='736 of 736 rows pass; Python json/line checks' }
+    'font'            = @{ Target='PNG glyph masks or BMFont/TTF'; Today='PNG occupancy sheet of every MES glyph exists (DqixMesFont.ExportPngTo/DqixMesFontPanel); game-font banks export the PNG sheet folder'; Note='24 of 25 MES rows pass; font12eventP.mes declares 0 glyphs and is a named refusal' }
+    'map'             = @{ Target='glTF/OBJ scene geometry'; Today='glTF 2.0 scene plus bin and texture images exists (DqixMapGeometryExport.ExportScene); map rows map to their area scene'; Note='657 of 667 rows pass (O00/O01 map to O00a/O00b and O01a/O01b); 10 named refusals (2 no visible geometry, 8 missing shared texture bank)' }
     'minimap'         = @{ Target='PNG'; Today='PNG export exists (DqixViewerExports.ExportMinimap)'; Note='268 of 268 pass' }
     'minimap-manifest'= @{ Target='JSON/CSV/TXT'; Today='none'; Note='MBK/MAP stay raw-only' }
     'model'           = @{ Target='glTF/GLB/OBJ'; Today='glTF/GLB and OBJ export exists (DqixGltfExport, DqixNsbmdExport)'; Note='1 row is a named dictionary refusal' }
@@ -94,13 +96,13 @@ $Targets = [ordered]@{
     'package'         = @{ Target='ZIP archive of member files plus manifest.json (stored, UTF-8 names)'; Today='DqixPackageZip writes a stored ZIP of the decoded member files plus manifest.json (DqixPackagePanel, archive browser, All Files page); raw package copy stays separate'; Note='8,191 rows pass (all 8,189 preview-passing rows plus 2 GPC1 rows); 2 zero-member GPC2 rows are named refusals; every ZIP opened with .NET ZipFile and 7-Zip' }
     'rom-region'      = @{ Target='PNG banner or JSON header'; Today='none'; Note='raw copy only' }
     'screen-layer'    = @{ Target='CSV/JSON/TXT layer table'; Today='none; only a PNG table bitmap preview'; Note='no palette or graphics join is proved' }
-    'script'          = @{ Target='JSON/TXT disassembly'; Today='none; only a PNG table bitmap preview'; Note='BMDJ/BMMP/DAT/BMED/BPOS rows not written as text' }
+    'script'          = @{ Target='JSON/TXT disassembly'; Today='JSON and TXT of every decoded script instruction exist (DqixScriptPreviewPanel.ExportJsonTo/ExportTextTo); DAT rows export CSV and JSON (DqixScriptDatPreviewPanel)'; Note='1,068 of 1,068 rows pass (1,055 script tables JSON/TXT; 13 DAT CSV/JSON)' }
     'sound-defines'   = @{ Target='CSV/JSON/TXT'; Today='CSV and JSON with typed line/value/duplicate/occurrences columns plus raw export exist (DqixSoundDefinesPreviewPanel)'; Note='3 #def rows proved; sound_data.sadl refused (no #def header) and stays no' }
     'sprite'          = @{ Target='PNG frames or animated GIF'; Today='PNG frame and animated GIF export exists'; Note='1,526 of 1,526 pass' }
     'text'            = @{ Target='TXT/JSON/CSV'; Today='TXT/JSON/CSV export exists (DqixTextActions.Export)'; Note='1,452 rows are named refusals' }
     'texture'         = @{ Target='PNG'; Today='PNG export exists (DqixTextureExport.Export)'; Note='1,495 of 1,495 pass' }
     'texture-member'  = @{ Target='BCFG: CSV/JSON/TXT; image members: PNG'; Today='Image members export PNG and BCFG exports its existing clip list as CSV/JSON/TXT with the existing decoders and renderers (DqixTextureMember, BCFG clip export)'; Note='4,820 pass (1,168 PNG image members; 3,652 BCFG clip-list CSV, 120 also table PNG); 789 named refusals: 224 NCGR no grid, 126 BCFG header variants, 291 BNSC pairing, 148 BNCG palette' }
-    'unknown'         = @{ Target='JSON/TXT metadata'; Today='none; Generic inspector raw export only'; Note='no converter' }
+    'unknown'         = @{ Target='JSON/TXT metadata'; Today='BATS script JSON/TXT, three loose BIN tables CSV/JSON, four game-font bank PNG sheets (DqixGameFont.ExportSheet)'; Note='511 pass; 600 named refusals (250 16-byte placeholders, 265 .svn paths, 85 tmap tdata CountOffset sections) with offset/header/format evidence' }
     'unreferenced'    = @{ Target='none (gap row, no source file)'; Today='not applicable'; Note='no file to export' }
 }
 
@@ -236,6 +238,38 @@ public static class DqixConvertedExportMeasure
         }
     }
 
+    static void ReadCompletionManifest(string path, Dictionary<string, string> table)
+    {
+        if (!File.Exists(path)) throw new IOException("missing manifest: " + path);
+        using (var reader = new StreamReader(path, Encoding.UTF8))
+        {
+            string headerLine = reader.ReadLine();
+            if (headerLine == null) throw new IOException("empty manifest: " + path);
+            if (headerLine.Length > 0 && headerLine[0] == '\uFEFF') headerLine = headerLine.Substring(1);
+            string[] header = headerLine.Split('\t');
+            int idAt = Array.IndexOf(header, "resource_id");
+            int statusAt = Array.IndexOf(header, "status");
+            int shaAt = Array.IndexOf(header, "output_sha256");
+            int verifierAt = Array.IndexOf(header, "verifier");
+            int countAt = Array.IndexOf(header, "output_count");
+            if (idAt < 0 || statusAt < 0) throw new IOException("completion manifest lacks resource_id/status: " + path);
+            string line;
+            while ((line = reader.ReadLine()) != null)
+            {
+                if (line.Length == 0) continue;
+                string[] cells = line.Split('\t');
+                string id = idAt < cells.Length ? cells[idAt].Trim() : "";
+                string st = statusAt < cells.Length ? cells[statusAt].Trim().ToLowerInvariant() : "";
+                string sha = shaAt >= 0 && shaAt < cells.Length ? cells[shaAt].Trim().ToLowerInvariant() : "";
+                string verifier = verifierAt >= 0 && verifierAt < cells.Length ? cells[verifierAt].Trim() : "";
+                int count = 0;
+                bool countOk = countAt >= 0 && countAt < cells.Length && int.TryParse(cells[countAt].Trim(), out count) && count > 0;
+                bool verified = st == "pass" && sha.Length == 64 && countOk && verifier.StartsWith("python ") && verifier.EndsWith("checks pass");
+                if (id.Length > 0) table[id] = verified ? "yes" : "no";
+            }
+        }
+    }
+
     static void ReadMemberManifest(string path, Dictionary<string, string> table)
     {
         if (!File.Exists(path)) throw new IOException("missing manifest: " + path);
@@ -263,7 +297,7 @@ public static class DqixConvertedExportMeasure
         }
     }
 
-    public static string Run(string ledgerPath, string dataTablePath, string typedPath, string dataTableCommonPath, string textureMemberPath, string soundManifestPath, string packageManifestPath, string columnName, string[] recordedQualifying, string[] families, string csvPath, bool rewrite)
+    public static string Run(string ledgerPath, string dataTablePath, string typedPath, string dataTableCommonPath, string textureMemberPath, string soundManifestPath, string packageManifestPath, string completionManifestPath, string columnName, string[] recordedQualifying, string[] families, string csvPath, bool rewrite)
     {
         if (!File.Exists(ledgerPath)) throw new IOException("missing ledger: " + ledgerPath);
         var dataTable = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -276,6 +310,8 @@ public static class DqixConvertedExportMeasure
         ReadSoundManifest(soundManifestPath, soundTable);
         var packageTable = new Dictionary<string, string>(StringComparer.Ordinal);
         ReadPackageManifest(packageManifestPath, packageTable);
+        var completionTable = new Dictionary<string, string>(StringComparer.Ordinal);
+        ReadCompletionManifest(completionManifestPath, completionTable);
 
         var qualifying = new HashSet<string>(recordedQualifying, StringComparer.Ordinal);
         string[] lines = File.ReadAllLines(ledgerPath, Encoding.UTF8);
@@ -321,7 +357,7 @@ public static class DqixConvertedExportMeasure
             string fam = iFam < f.Length ? f[iFam] : "";
             string val;
             if (fam == "unreferenced") val = "not_applicable";
-            else if (fam == "map" || fam == "font") val = "not_run";
+            else if (completionTable.ContainsKey(iRid < f.Length ? f[iRid] : "")) val = completionTable[iRid < f.Length ? f[iRid] : ""];
             else if (fam == "data-table")
             {
                 string p = iPath < f.Length ? f[iPath] : "";
@@ -397,7 +433,7 @@ public static class DqixConvertedExportMeasure
 }
 "@
 
-$statsText = [DqixConvertedExportMeasure]::Run($LedgerPath, (Join-Path $Workbench 'export-data-table-manifest-2026-12-16.tsv'), (Join-Path $Workbench 'export-typed-numeric-full-manifest-2026-12-16.tsv'), $DataTableCommonManifestPath, $TextureMemberManifestPath, $SoundManifestPath, $PackageManifestPath, $ColumnName, $recordedQualifying, $famOrder, $MeasurementCsvPath, [bool]$RewriteLedger)
+$statsText = [DqixConvertedExportMeasure]::Run($LedgerPath, (Join-Path $Workbench 'export-data-table-manifest-2026-12-16.tsv'), (Join-Path $Workbench 'export-typed-numeric-full-manifest-2026-12-16.tsv'), $DataTableCommonManifestPath, $TextureMemberManifestPath, $SoundManifestPath, $PackageManifestPath, $CompletionManifestPath, $ColumnName, $recordedQualifying, $famOrder, $MeasurementCsvPath, [bool]$RewriteLedger)
 $famStats = @{}
 foreach ($line in ($statsText -split "`r?`n")) {
     if ([string]::IsNullOrWhiteSpace($line)) { continue }
@@ -423,7 +459,8 @@ $md = New-Object System.Text.StringBuilder
 [void]$md.AppendLine('2026-12-23 for `audio`, `effect-table` and `sound-defines`; package common-format ZIP exports')
 [void]$md.AppendLine('and their real-ROM proof were added on 2026-12-23 for `package` rows; data-table CSV/JSON')
 [void]$md.AppendLine('for 46 open parsed rows, and texture-member PNG and BCFG clip-list exports, were recorded on')
-[void]$md.AppendLine('2026-12-23.')
+[void]$md.AppendLine('2026-12-23. Coverage-completion common-format exports and named refusals for battle-action,')
+[void]$md.AppendLine('collision, event-script, script, unknown, map and font were proved on the real ROM on 2026-12-23.')
 [void]$md.AppendLine('')
 [void]$md.AppendLine('## Definition (Jay, settled 2026-12-23 04:50)')
 [void]$md.AppendLine('')
@@ -477,11 +514,11 @@ $pkg = $famStats['package']
 $noFamilies = @()
 foreach ($f in $famOrder) {
     $st = $famStats[$f]
-    if ($st.Yes -eq 0 -and $f -ne 'unreferenced' -and $f -ne 'font' -and $f -ne 'map') { $noFamilies += $f }
+    if ($st.Yes -eq 0 -and $f -ne 'unreferenced') { $noFamilies += $f }
 }
 [void]$md.AppendLine((($noFamilies | ForEach-Object { '`' + $_ + '`' }) -join ', ') + '.')
 [void]$md.AppendLine('')
-[void]$md.AppendLine('`map` has a glTF/OBJ exporter in app code but no per-row full run (`not_run`, ' + $famStats['map'].Rows + ' rows). `font` has glyph-level PNG export in app code but no per-row join (`not_run`, ' + $famStats['font'].Rows + ' rows). `unreferenced` gap rows have no file (`not_applicable`, ' + $famStats['unreferenced'].Rows + ' rows).')
+[void]$md.AppendLine('`map` (' + $famStats['map'].Rows + ' rows: ' + $famStats['map'].Yes + ' yes, ' + $famStats['map'].No + ' named refusals) and `font` (' + $famStats['font'].Rows + ' rows: ' + $famStats['font'].Yes + ' yes, ' + $famStats['font'].No + ' named refusal) are measured per row by the coverage-completion proof; no `not_run` row remains. `unreferenced` gap rows have no file (`not_applicable`, ' + $famStats['unreferenced'].Rows + ' rows).')
 [void]$md.AppendLine('')
 [void]$md.AppendLine('## Evidence')
 [void]$md.AppendLine('')
@@ -489,12 +526,13 @@ foreach ($f in $famOrder) {
 [void]$md.AppendLine('- `docs/workbench/export-data-table-manifest-2026-12-16.tsv`: 224 data-table CSV/JSON passes; `docs/workbench/export-typed-numeric-full-manifest-2026-12-16.tsv`: 19 typed CSV passes; `docs/workbench/export-data-table-common-format-manifest-2026-12-23.tsv`: 60 open rows, 46 parsed NAT CSV/JSON passes and 14 named refusals with exact ROM reasons; `docs/workbench/export-data-table-common-format-proof-2026-12-23.tsv`: proof summary, opened in Microsoft Excel 16.0 and checked with Python 3.11 csv/json.')
 [void]$md.AppendLine('- `docs/workbench/export-texture-member-common-format-manifest-2026-12-23.tsv`: 5,609 texture-member rows (4,820 pass: 1,168 PNG image members and 3,652 BCFG clip-list CSV, 120 also table PNG; 789 named refusals: 224 NCGR no grid, 126 BCFG header variants, 291 BNSC pairing, 148 BNCG palette); `docs/workbench/export-texture-member-common-format-proof-2026-12-23.tsv`: proof summary from the real-ROM probe.')
 [void]$md.AppendLine('- Data-table proof script: `tests/coverage/Invoke-DqixDataTableCommonFormatProof.ps1` with independent verifier `tests/coverage/Verify-DqixDataTableCommonFormatOutputs.py`.')
+[void]$md.AppendLine('- `docs/workbench/export-coverage-completion-manifest-2026-12-23.tsv`: 5,796 rows for battle-action, collision, event-script, script, unknown, map and font (5,185 pass; 611 named refusals with inventory offset, header bytes, format id and refusal_group); `docs/workbench/export-coverage-completion-proof-2026-12-23.tsv`: proof summary from `tests/coverage/Invoke-DqixCoverageCompletionProof.ps1` with independent Python verifier `tests/coverage/Verify-DqixCoverageCompletionOutputs.py` and a Blender glTF sample.')
 [void]$md.AppendLine('- `docs/workbench/export-sound-common-format-manifest-2026-12-23.tsv`: 107 effect-table BEFF rows pass CSV/JSON/raw checks and 3 sound-defines #def rows pass; `sound_data.sadl` is refused (`refused: no #def header.`) and keeps a raw export.')
 [void]$md.AppendLine('- `docs/workbench/export-sound-common-format-audio-proof-2026-12-23.tsv`: 1,964 MIDI sequence files (plus the browser-row anchor) opened with Python `mido`, and 2,104 WAV parts checked with Python `wave` (PCM 16-bit, channels, rate, frames, duration).')
 [void]$md.AppendLine('- `docs/workbench/export-package-common-format-manifest-2026-12-23.tsv`: 8,193 package rows (8,191 pass, 2 zero-member GPC2 refusals). Pass rows carry ZIP SHA-256, ZIP bytes, member count, member bytes, manifest JSON check, `System.IO.Compression.ZipFile` check, 7-Zip test and inventory child hash check; refusal rows carry offset, header bytes, format id and reason.')
 [void]$md.AppendLine('- Package proof script: `tests/coverage/Invoke-DqixPackageCommonFormatProof.ps1`; synthetic suite: `scripts/Test-DqixPackageExport.ps1` (361 assertions).')
 [void]$md.AppendLine('- Sound proof script: `tests/coverage/Invoke-DqixSoundCommonFormatProof.ps1` with independent verifier `tests/coverage/Verify-DqixSoundCommonFormatOutputs.py`.')
-[void]$md.AppendLine('- App export code checked: `DqixTextActions.Export` (TXT/JSON/CSV), `DqixTextureExport.Export` (PNG), `DqixGltfExport`/`DqixNsbmdExport` (glTF/GLB/OBJ), `DqixMovieTools.ExportMp4` (MP4), `DqixMidiExport`/`DqixAudioBrowser` (MIDI/WAV), `DqixAnimationFrameExport`/`DqixModelClipActions` (PNG/JSON), `DqixViewerExports.ExportMinimap`/`ExportCellFrame` (PNG), `DqixMapGeometryExport` (glTF/OBJ, not yet run per row), `DqixFontLibrary` (glyph PNG, not row-mapped).')
+[void]$md.AppendLine('- App export code checked: `DqixTextActions.Export` (TXT/JSON/CSV), `DqixTextureExport.Export` (PNG), `DqixGltfExport`/`DqixNsbmdExport` (glTF/GLB/OBJ), `DqixMovieTools.ExportMp4` (MP4), `DqixMidiExport`/`DqixAudioBrowser` (MIDI/WAV), `DqixAnimationFrameExport`/`DqixModelClipActions` (PNG/JSON), `DqixViewerExports.ExportMinimap`/`ExportCellFrame` (PNG), `DqixMapGeometryExport` (glTF/OBJ, 657 of 667 map rows proved), `DqixFontLibrary` (glyph PNG), `DqixMesFont` (MES PNG sheet, 24 of 25 rows proved), `DqixBattleActionPreviewPanel` (CSV/JSON), `DqixCollision.ExportObjTo` (OBJ), `DqixEventScriptPreviewPanel` and `DqixScriptPreviewPanel` (JSON/TXT), `DqixScriptDatPreviewPanel` and `DqixLooseBinPreviewPanel` (CSV/JSON), `DqixGameFont.ExportSheet` (PNG sheet folder).')
 [void]$md.AppendLine('- `DqixPreviewExport` PNG table bitmaps exist for table families, but they are preview stills, not CSV/JSON/TXT conversions, so they do not count as converted export.')
 [IO.File]::WriteAllText($MeasurementMarkdownPath, $md.ToString(), (New-Object System.Text.UTF8Encoding($false)))
 

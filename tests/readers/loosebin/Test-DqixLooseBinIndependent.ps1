@@ -334,7 +334,7 @@ Assert 'all 250 placeholders are named-refused with zero rows/columns, Claimed f
 
 # ---- Panel controls, real panels, refusal clearing and PNG export. ----
 $panel = New-Object DqixLooseBinPreviewPanel
-Assert 'RequiredControls lists the three panel controls' (([DqixLooseBinPreviewPanel]::RequiredControls -join ',') -ceq 'LooseBinPreviewGrid,LooseBinPreviewSummary,LooseBinPreviewStatus')
+Assert 'RequiredControls lists the panel controls' (([DqixLooseBinPreviewPanel]::RequiredControls -join ',') -ceq 'LooseBinPreviewGrid,LooseBinPreviewSummary,LooseBinPreviewStatus,LooseBinExportCsv,LooseBinExportJson')
 $grid = Get-PanelControl $panel 'LooseBinPreviewGrid'
 $summaryControl = Get-PanelControl $panel 'LooseBinPreviewSummary'
 $statusControl = Get-PanelControl $panel 'LooseBinPreviewStatus'

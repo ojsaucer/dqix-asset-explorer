@@ -7,14 +7,14 @@
                    "SchemaVersion":  2,
                    "RowCount":  104031,
                    "NonGapRowCount":  96568,
-                   "Bytes":  43925507,
-                   "SHA256":  "a99599b5384abf637f8c659537248b6dba846a0b37c475ae59f300419dbd4b70",
+                   "Bytes":  44287069,
+                   "SHA256":  "991e4423c343a312a6f738a88329c3a996fda08bb68de856e074da17cd256315",
                    "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                },
     "SummaryMarkdown":  {
                             "Path":  "docs/workbench/coverage-ledger-summary.md",
-                            "Bytes":  52510,
-                            "SHA256":  "c4d3c2629f624bfd65f5dce08f6df18f36779e66d03b9d6a24400ebb437acbf3",
+                            "Bytes":  55134,
+                            "SHA256":  "e5deb44d4f062a21ebcc332e02aff21470257df00ca573e7905a31d906214a51",
                             "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                         },
     "Inventory":  {
@@ -712,16 +712,16 @@
                                                        "not_applicable"
                                                    ],
                                         "CountsAllRows":  {
-                                                              "yes":  88400,
-                                                              "no":  7476,
-                                                              "not_run":  692,
+                                                              "yes":  93585,
+                                                              "no":  2983,
+                                                              "not_run":  0,
                                                               "not_applicable":  7463,
                                                               "sum":  104031
                                                           },
                                         "CountsNonGapRows":  {
-                                                                 "yes":  88400,
-                                                                 "no":  7476,
-                                                                 "not_run":  692,
+                                                                 "yes":  93585,
+                                                                 "no":  2983,
+                                                                 "not_run":  0,
                                                                  "not_applicable":  0,
                                                                  "sum":  96568
                                                              },
@@ -755,8 +755,8 @@
                                                          "battle-action":  {
                                                                                "Rows":  1011,
                                                                                "PreviewYes":  1011,
-                                                                               "Yes":  0,
-                                                                               "No":  1011,
+                                                                               "Yes":  1011,
+                                                                               "No":  0,
                                                                                "NotRun":  0,
                                                                                "NotApplicable":  0,
                                                                                "TargetFormat":  "",
@@ -795,8 +795,8 @@
                                                          "collision":  {
                                                                            "Rows":  1178,
                                                                            "PreviewYes":  1178,
-                                                                           "Yes":  0,
-                                                                           "No":  1178,
+                                                                           "Yes":  1178,
+                                                                           "No":  0,
                                                                            "NotRun":  0,
                                                                            "NotApplicable":  0,
                                                                            "TargetFormat":  "",
@@ -825,8 +825,8 @@
                                                          "event-script":  {
                                                                               "Rows":  736,
                                                                               "PreviewYes":  736,
-                                                                              "Yes":  0,
-                                                                              "No":  736,
+                                                                              "Yes":  736,
+                                                                              "No":  0,
                                                                               "NotRun":  0,
                                                                               "NotApplicable":  0,
                                                                               "TargetFormat":  "",
@@ -835,9 +835,9 @@
                                                          "font":  {
                                                                       "Rows":  25,
                                                                       "PreviewYes":  25,
-                                                                      "Yes":  0,
-                                                                      "No":  0,
-                                                                      "NotRun":  25,
+                                                                      "Yes":  24,
+                                                                      "No":  1,
+                                                                      "NotRun":  0,
                                                                       "NotApplicable":  0,
                                                                       "TargetFormat":  "",
                                                                       "ExistsToday":  ""
@@ -845,9 +845,9 @@
                                                          "map":  {
                                                                      "Rows":  667,
                                                                      "PreviewYes":  0,
-                                                                     "Yes":  0,
-                                                                     "No":  0,
-                                                                     "NotRun":  667,
+                                                                     "Yes":  657,
+                                                                     "No":  10,
+                                                                     "NotRun":  0,
                                                                      "NotApplicable":  0,
                                                                      "TargetFormat":  "",
                                                                      "ExistsToday":  ""
@@ -925,8 +925,8 @@
                                                          "script":  {
                                                                         "Rows":  1068,
                                                                         "PreviewYes":  1068,
-                                                                        "Yes":  0,
-                                                                        "No":  1068,
+                                                                        "Yes":  1068,
+                                                                        "No":  0,
                                                                         "NotRun":  0,
                                                                         "NotApplicable":  0,
                                                                         "TargetFormat":  "",
@@ -985,8 +985,8 @@
                                                          "unknown":  {
                                                                          "Rows":  1111,
                                                                          "PreviewYes":  507,
-                                                                         "Yes":  0,
-                                                                         "No":  1111,
+                                                                         "Yes":  511,
+                                                                         "No":  600,
                                                                          "NotRun":  0,
                                                                          "NotApplicable":  0,
                                                                          "TargetFormat":  "",
@@ -3054,6 +3054,22 @@
                         "Note":  "identity equals inventory ResourceId; status pass/refused; package ZIP of member files plus manifest.json; pass requires zip_reader, sevenzip_test, child_hashes all pass and a 64-hex zip_sha256; zero-member GPC2 rows refused with offset, header bytes and format id"
                     },
                     {
+                        "Path":  "docs/workbench/export-coverage-completion-manifest-2026-12-23.tsv",
+                        "SHA256":  "b57d79ed1f502378f1f914f1b673cc3532c4b1519ddad61104ddae774f76a1ba",
+                        "Role":  "converted-export-per-row",
+                        "Rows":  5796,
+                        "JoinedRows":  5796,
+                        "Note":  "identity equals inventory ResourceId, OriginalPath and family; 5,185 pass (battle-action CSV/JSON, collision OBJ, event-script JSON/TXT, script JSON/TXT and DAT CSV/JSON, unknown BATS JSON/TXT and loose BIN CSV/JSON and font-bank PNG folder, map glTF scene, font MES PNG sheet) checked by independent Python readers and a Blender sample; 611 named refusals carry inventory offset, header bytes, format id and refusal_group into failure_reason"
+                    },
+                    {
+                        "Path":  "docs/workbench/export-coverage-completion-proof-2026-12-23.tsv",
+                        "SHA256":  "e0d953ba99ddc7448494fd541c13b9ec0d254e9f4328c01286b3021e0e938941",
+                        "Role":  "evidence-doc",
+                        "Rows":  null,
+                        "JoinedRows":  null,
+                        "Note":  "coverage-completion proof summary: 5,796 rows, 5,185 passes, 611 named refusals in 6 groups (250 placeholder-16b, 265 svn-metadata, 85 tmap-tdata-countoffset, 1 MES-zero-glyphs, 2 map-no-visible-model-geometry, 8 map-missing-shared-texture-bank); real-ROM run with 0 row failures"
+                    },
+                    {
                         "Path":  "docs/workbench/export-texture-full-manifest-2026-12-16.tsv",
                         "SHA256":  "0297b216b40cc205d0eaa3ecce123c580867a9114d66a4f520e4c6c98f0fea68",
                         "Role":  "converted-export-per-row",
@@ -3263,7 +3279,7 @@
                     },
                     {
                         "Path":  "docs/workbench/manifests/README.md",
-                        "SHA256":  "974b3dffd4cbd92152373935777268651621364dc6c225ac6d58eadc0888b56e",
+                        "SHA256":  "f43676a18a6797b2fd4238482fdf1dfb77691f8ba9b727561c3487a26c57e9c1",
                         "Role":  "evidence-doc",
                         "Rows":  null,
                         "JoinedRows":  null,
@@ -3292,6 +3308,22 @@
                         "Rows":  null,
                         "JoinedRows":  null,
                         "Note":  "package common-format ZIP export proof: 8,191 pass, 2 zero-member GPC2 refusals"
+                    },
+                    {
+                        "Path":  "docs/workbench/export-partial-refusals-2026-12-23.tsv",
+                        "SHA256":  "b534d1664fcadb7f609ed05885fc49b30a8f6851c4b8f6c783503daab5843af1",
+                        "Role":  "evidence-doc",
+                        "Rows":  null,
+                        "JoinedRows":  null,
+                        "Note":  "measured refusal groups for the open partial families: text 1,452 no and texture-member 789 no and data-table 14 no are Agent 3 exporters; animation 19, cell 10, sound-defines 1, model 1 and package 2 are recorded with exact reasons"
+                    },
+                    {
+                        "Path":  "docs/workbench/v1-coverage-reconciliation-2026-12-23.md",
+                        "SHA256":  "2bfb84727ffc8b33c2e0faf3d8174e0059c6fa4a54b0b9bc749c779f400f5283",
+                        "Role":  "evidence-doc",
+                        "Rows":  null,
+                        "JoinedRows":  null,
+                        "Note":  "Agent 2 coverage-completion report: per-family converted-export table, 18 Dec baseline comparison, proof evidence, partial-family refusal groups, defects, gate results and remaining priorities"
                     },
                     {
                         "Path":  "docs/workbench/coverage-timings.csv",

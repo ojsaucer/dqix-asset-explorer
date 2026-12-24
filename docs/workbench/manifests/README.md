@@ -132,6 +132,11 @@ measurement, the target format, and the package count (8,191 of 8,193 package
 rows pass with a stored ZIP of member files plus `manifest.json`; the two
 zero-member GPC2 rows are named refusals with inventory offset, format id and
 header bytes; 0 preview-passing package rows lack a converted export).
+The 2026-12-23 coverage-completion proof measures map and font per row and the
+five previously uncovered families: battle-action 1,011, collision 1,178,
+event-script 736, script 1,068, unknown 511 pass / 600 named refusals, map 657
+pass / 10 named refusals and font 24 pass / 1 named refusal; no `not_run` row
+remains.
 
 ## Existing evidence already read
 
@@ -176,6 +181,31 @@ The generator also reads these landed, in-repo evidence files:
 - `docs/workbench/export-texture-member-common-format-proof-2026-12-23.tsv`
   (texture-member proof summary: 5,609 rows, 4,820 export passes, 789 named
   refusals; from the real-ROM probe for `work/q2f-texture-member-export`)
+- `docs/workbench/export-coverage-completion-manifest-2026-12-23.tsv`
+  (5,796 rows for battle-action, collision, event-script, script, unknown, map
+  and font: 5,185 pass and 611 named refusals in six groups; applied per row by
+  `resource_id`; pass rows require a verified output kind, `output_count > 0`,
+  a 64-hex `output_sha256` and the family-specific independent Python check
+  columns; refusal rows require `refusal_group` and a reason carrying inventory
+  offset, header bytes and format id; written by
+  `tests/coverage/Invoke-DqixCoverageCompletionProof.ps1`)
+- `docs/workbench/export-coverage-completion-proof-2026-12-23.tsv`
+  (coverage-completion proof summary: family totals and six refusal groups:
+  250 placeholder-16b, 265 svn-metadata, 85 tmap-tdata-countoffset, 1
+  MES-zero-glyphs, 2 map-no-visible-model-geometry, 8
+  map-missing-shared-texture-bank; independent verifier
+  `tests/coverage/Verify-DqixCoverageCompletionOutputs.py` plus Blender glTF
+  sample)
+- `docs/workbench/export-partial-refusals-2026-12-23.tsv`
+  (measured refusal groups for the open partial families: text 1,452 no,
+  animation 19, cell 10, sound-defines 1, model 1, texture-member 789,
+  data-table 14 and package 2; texture-member, text, cell and data-table are
+  owned by Agent 3 and their reasons are recorded without editing those
+  exporters)
+- `docs/workbench/v1-coverage-reconciliation-2026-12-23.md`
+  (Agent 2 coverage-completion report: per-family table, 18 Dec baseline
+  comparison, proof evidence, partial refusals, defects, gate results and
+  remaining priorities)
 - `docs/workbench/coverage-timings.csv` named timing measurements
 
 Run from the repository root on Windows PowerShell 5.1:
