@@ -1,5 +1,5 @@
 {
-    "Generated":  "2026-12-23",
+    "Generated":  "2026-12-24",
     "Mode":  "single-source",
     "BaseCommit":  "ea59b806",
     "Evidence":  "Loose root copies removed; src\\DqixDesktop copies are the single source for DqixDesktop.csproj, the PowerShell host compile and the flat-name release bundle. SourceSHA256 and RemovedRootSHA256 are SHA256 bytes; HistoricDrift keeps the reviewed pre-collapse diff record.",
@@ -44,9 +44,9 @@
                       "File":  "DqixTextureViewer.cs",
                       "RootPresent":  false,
                       "SourcePath":  "src\\DqixDesktop\\DqixTextureViewer.cs",
-                      "SourceSHA256":  "f905306701b3c89ec37361c15fd656efa8c352b45f67ef76b272cb30beddd2e9",
-                      "SourceBytes":  822250,
-                      "SourceLines":  14116,
+                      "SourceSHA256":  "8cb1fae6840ed646205b03f090335b5c89bb45635fca14c41a1827ecd2ae342b",
+                      "SourceBytes":  824413,
+                      "SourceLines":  14160,
                       "RemovedRootSHA256":  "94479540117d6bcdf2de3c1bd8f2e8b9de9b188eeef088c51e0702d4101803a1"
                   },
                   {

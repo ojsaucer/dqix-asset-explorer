@@ -63,6 +63,8 @@ namespace Dqix.Preparation
             "DqixPlayerModelContextResolver.cs",
             "DqixExplicitMeshProvider.cs",
             "DqixExplicitMeshManifest.cs",
+            "DqixPlayerStage0.cs",
+            "DqixPlayerStage0Panel.cs",
             "DqixPlayerPreviewBrowser.cs",
             "DqixAudioBrowser.cs",
             "DqixAllFilesBrowser.cs",

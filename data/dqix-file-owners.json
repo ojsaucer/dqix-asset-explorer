@@ -126,6 +126,8 @@
         "src/DqixDesktop/Player/DqixPlayerPreviewMeshProvider.cs": "A3",
         "src/DqixDesktop/Player/DqixPlayerPreviewRenderAdapter.cs": "A3",
         "src/DqixDesktop/Player/DqixPlayerPreviewSession.cs": "A3",
+        "src/DqixDesktop/Player/DqixPlayerStage0.cs": "A3",
+        "src/DqixDesktop/Player/DqixPlayerStage0Panel.cs": "A3",
         "src/DqixDesktop/Core/DqixPortableProject.cs": "A3",
         "DqixPortableProject.ps1": "A1",
         "src/DqixDesktop/Data/DqixDatabaseSchema.cs": "A3",

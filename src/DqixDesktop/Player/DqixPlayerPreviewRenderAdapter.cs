@@ -20,7 +20,16 @@ public static class DqixPlayerPreviewRenderAdapter
 {
     public static Bitmap RenderRestPose(IList<DqixPlayerPreviewRenderPart> inputs, DqixPlayerPreviewCamera sessionCamera, int width, int height, CancellationToken token)
     {
+        return RenderRestPose(inputs, sessionCamera, width, height, 28, 32, 42, token);
+    }
+
+    // Same rest-pose render with an explicit solid background colour. Stage 0 uses a plain
+    // blank background; the default overload keeps the existing diagnostic background.
+    public static Bitmap RenderRestPose(IList<DqixPlayerPreviewRenderPart> inputs, DqixPlayerPreviewCamera sessionCamera, int width, int height, int backgroundR, int backgroundG, int backgroundB, CancellationToken token)
+    {
         if (inputs == null) throw new ArgumentNullException("inputs");
+        if (backgroundR < 0 || backgroundR > 255 || backgroundG < 0 || backgroundG > 255 || backgroundB < 0 || backgroundB > 255)
+            throw new ArgumentOutOfRangeException("background", "Background colour channels must be in 0..255.");
         if (inputs.Count == 0) throw new InvalidOperationException("No accepted player parts are available.");
         List<DqixModelPart> parts = new List<DqixModelPart>();
         Rect3D bounds = Rect3D.Empty;
@@ -46,7 +55,7 @@ public static class DqixPlayerPreviewRenderAdapter
         camera.Fit(width / (double)Math.Max(1, height));
         double distanceFactor = sessionCamera == null ? 1.0 : Math.Max(0.1, Math.Min(20.0, sessionCamera.Distance));
         camera.Distance = Math.Max(camera.Radius * 1.1, Math.Min(camera.Radius * 20, camera.Distance * distanceFactor));
-        DqixModelFrame frame = new DqixModelFrame(width, height, 28, 32, 42);
+        DqixModelFrame frame = new DqixModelFrame(width, height, backgroundR, backgroundG, backgroundB);
         // Same face rule as the model preview: single-sided parts cull back faces, double-sided
         // parts draw both faces.
         DqixModelRasterOptions options = new DqixModelRasterOptions
@@ -55,7 +64,10 @@ public static class DqixPlayerPreviewRenderAdapter
             Supersample = 1,
             TwoSided = false,
             HonorDoubleSided = true,
-            FallbackTwoSidedWhenBlank = true
+            FallbackTwoSidedWhenBlank = true,
+            BackgroundR = backgroundR,
+            BackgroundG = backgroundG,
+            BackgroundB = backgroundB
         };
         DqixModelRasterizer.Render(frame, camera, parts, delegate(DqixModelPart part)
         {

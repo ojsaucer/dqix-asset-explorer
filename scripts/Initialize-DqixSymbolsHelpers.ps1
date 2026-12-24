@@ -14,7 +14,7 @@ function Get-DqixSymbolsHelperFingerprint([string[]]$Paths){
 }
 $helpers=@('DqixMovieTools.cs','DqixMobiclip.cs','DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs','DqixExportRules.cs','DqixTextureViewer.cs','DqixNitroCell.cs','DqixNitroCellView.cs','DqixAllFilesBrowser.cs','DqixResourceAccess.cs','DqixWork.cs','DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixBrowserAdapter.cs','DqixAssetCapability.cs','DqixAssetCapabilityAdapter.cs','DqixPreviewTiming.cs','DqixSavedSelections.cs','DqixViewerStartup.cs',
      'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixNarc.cs','DqixLzDecompressor.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixAreaModelManifest.cs','DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollision.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPlayerAnimationSampler.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixFonts.cs','DqixSymbols.cs','DqixPaletteContexts.cs','DqixAssetLinks.cs',
-     'DqixEquipmentInventoryModel.cs','DqixEquipmentInventoryJson.cs','DqixPlayerPreviewSession.cs','DqixPlayerCompatibilityReport.cs','DqixPlayerAnimationCapture.cs','DqixPlayerPreviewBrowser.cs','DqixPlayerPreviewRenderAdapter.cs','DqixPlayerPreviewMeshProvider.cs','DqixIndexedPlayerMeshProvider.cs','DqixPlayerModelContextResolver.cs','DqixExplicitMeshProvider.cs','DqixExplicitMeshManifest.cs','DqixAudioBrowser.cs','DqixAudioInventory.cs','DqixPlayerPreview.cs','DqixPlayerAssemblyEvidence.cs','DqixAssetCoverage.cs')
+     'DqixEquipmentInventoryModel.cs','DqixEquipmentInventoryJson.cs','DqixPlayerPreviewSession.cs','DqixPlayerCompatibilityReport.cs','DqixPlayerAnimationCapture.cs','DqixPlayerPreviewBrowser.cs','DqixPlayerPreviewRenderAdapter.cs','DqixPlayerPreviewMeshProvider.cs','DqixIndexedPlayerMeshProvider.cs','DqixPlayerModelContextResolver.cs','DqixExplicitMeshProvider.cs','DqixExplicitMeshManifest.cs','DqixPlayerStage0.cs','DqixPlayerStage0Panel.cs','DqixAudioBrowser.cs','DqixAudioInventory.cs','DqixPlayerPreview.cs','DqixPlayerAssemblyEvidence.cs','DqixAssetCoverage.cs')
 $helpers += @('DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs','DqixGameplayData.cs','DqixPreparationFiles.cs','DqixDecompReference.cs','DqixMonsterRelationshipProvider.cs','DqixPreparationCache.cs','DqixDatabaseSchema.cs','DqixResearchWindow.cs','DqixMovieResource.cs','DqixCollisionView.cs')
 $csSourcePaths = @{
     'DqixAdditiveCohort.cs' = 'src\DqixDesktop\Analysis\DqixAdditiveCohort.cs';
@@ -80,6 +80,8 @@ $csSourcePaths = @{
     'DqixPlayerPreviewMeshProvider.cs' = 'src\DqixDesktop\Player\DqixPlayerPreviewMeshProvider.cs';
     'DqixPlayerPreviewRenderAdapter.cs' = 'src\DqixDesktop\Player\DqixPlayerPreviewRenderAdapter.cs';
     'DqixPlayerPreviewSession.cs' = 'src\DqixDesktop\Player\DqixPlayerPreviewSession.cs';
+    'DqixPlayerStage0.cs' = 'src\DqixDesktop\Player\DqixPlayerStage0.cs';
+    'DqixPlayerStage0Panel.cs' = 'src\DqixDesktop\Player\DqixPlayerStage0Panel.cs';
     'DqixPortableProject.cs' = 'src\DqixDesktop\Core\DqixPortableProject.cs';
     'DqixPreparationCache.cs' = 'src\DqixDesktop\Preparation\DqixPreparationCache.cs';
     'DqixPreparationFiles.cs' = 'src\DqixDesktop\Preparation\DqixPreparationFiles.cs';

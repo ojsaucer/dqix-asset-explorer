@@ -2565,9 +2565,11 @@ public sealed class DqixTextureViewer : Form
             Path.Combine(previewRoot, "evidence", "player-model-samples-full-pd", "manifest.json")
         }; }).ToArray();
         bool meshManifestLoaded = false;
+        List<string> presentManifests = new List<string>();
         DqixExplicitMeshProvider explicitProvider = new DqixExplicitMeshProvider();
         foreach (string meshManifest in meshManifests) if (File.Exists(meshManifest))
         {
+            presentManifests.Add(meshManifest);
             try
             {
                 DqixExplicitMeshManifest.LoadInto(meshManifest, explicitProvider);
@@ -2576,6 +2578,45 @@ public sealed class DqixTextureViewer : Form
             catch (Exception) { PlayerPreviewBrowser.SetMeshProvider(null); }
         }
         if (meshManifestLoaded) PlayerPreviewBrowser.SetMeshProvider(explicitProvider);
+        try
+        {
+            if (PlayerStage0Panel != null)
+            {
+                List<string> stage0Manifests = new List<string>();
+                foreach (string previewRoot in previewRoots)
+                {
+                    if (String.IsNullOrEmpty(previewRoot)) continue;
+                    foreach (string name in new string[] { "player-model-samples-full-v2", "player-model-samples-full-pd-v2" })
+                    {
+                        string manifest = Path.Combine(previewRoot, "evidence", name, "manifest.json");
+                        if (File.Exists(manifest) && !stage0Manifests.Contains(manifest)) stage0Manifests.Add(manifest);
+                    }
+                }
+                if (stage0Manifests.Count == 0) stage0Manifests = presentManifests;
+                string wpnpos = FindWorkspaceFile(previewRoots, Path.Combine("data", "data", "bin", "wpnpos.bin"));
+                PlayerStage0Panel.Configure(stage0Manifests, wpnpos ?? "");
+            }
+        }
+        catch (Exception) { }
+    }
+    private static string FindWorkspaceFile(string[] roots, string relative)
+    {
+        foreach (string root in roots)
+        {
+            if (String.IsNullOrEmpty(root)) continue;
+            string[] candidates = new string[] { Path.Combine(root, "UNPACKED", relative), Path.Combine(root, relative) };
+            foreach (string candidate in candidates) if (File.Exists(candidate)) return candidate;
+            try
+            {
+                foreach (string build in Directory.GetDirectories(root, "b-*"))
+                {
+                    string nested = Path.Combine(build, "UNPACKED", relative);
+                    if (File.Exists(nested)) return nested;
+                }
+            }
+            catch (Exception) { }
+        }
+        return null;
     }
     private static void SuspendTree(Control control, List<Control> layouts)
     {
@@ -3096,6 +3137,7 @@ public sealed class DqixTextureViewer : Form
     public DqixModelBrowser ModelBrowser { get; private set; }
     public DqixModelClipPanel ModelClipPanel { get; private set; }
     public DqixPlayerPreviewBrowser PlayerPreviewBrowser { get; private set; }
+    public DqixPlayerStage0Panel PlayerStage0Panel { get; private set; }
     public DqixAudioBrowser AudioBrowser { get; private set; }
     private Button audioNativeExportButton;
     private bool adjustingAudioNativeExport;
@@ -7611,6 +7653,8 @@ public sealed class DqixTextureViewer : Form
         tabs.TabPages.Add(textTab);
         TabPage playerPreviewTab = new TabPage("Player Preview") { Name = "PlayerPreviewTab" };
         PlayerPreviewBrowser = new DqixPlayerPreviewBrowser();
+        PlayerStage0Panel = new DqixPlayerStage0Panel();
+        PlayerPreviewBrowser.SetStage0Panel(PlayerStage0Panel);
         playerPreviewTab.Controls.Add(PlayerPreviewBrowser);
         // An empty Player Preview list has a reason too. The browser loads only a controlled, hash-bound
         // inventory index, and this workspace has none, so the panel says so instead of showing a blank
