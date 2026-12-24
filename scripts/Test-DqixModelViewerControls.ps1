@@ -201,9 +201,17 @@ try{
     $viewer=[DqixTextureViewer]::new($library,$selectionsRoot);$viewer.SuppressErrorDialogs=$true
     $viewer.AttachMaps($startup.Maps)
     $viewer.StartPosition=[Windows.Forms.FormStartPosition]::Manual
-    $viewer.Location=[Drawing.Point]::new(0,0)
-    $viewer.Show()
-    $viewer.TopMost=$true
+    if($Shots){
+        $viewer.Location=[Drawing.Point]::new(0,0)
+        $viewer.Show()
+        $viewer.TopMost=$true
+    }else{
+        # Headless run: keep the owned test window off the owner's desktop.
+        $viewer.Location=[Drawing.Point]::new(-20000,-20000)
+        $viewer.ShowInTaskbar=$false
+        $viewer.Show()
+        $viewer.TopMost=$false
+    }
     Pump {$viewer.InspectorReady -or $viewer.ActiveSection -eq 'All Files'} 'startup section' 120
     $viewer.NavigateTo('Textures')
     Pump {$viewer.InspectorReady} 'native inspector' 120
@@ -253,6 +261,78 @@ try{
         $bad -eq 0
     }
     Check 'After load: Retry is disabled and Cancel is disabled' { (Prop $retry 'Enabled') -eq $false -and (Prop $cancel 'Enabled') -eq $false }
+    # Jay 2026-12-24: the leftover separate "Export preview" button is gone; every model export
+    # stays reachable from the one top toolbar Export button.
+    Check 'Models viewer has no separate Export preview button and no visible export buttons' {
+        $bad=@()
+        $stack=New-Object System.Collections.Stack
+        $stack.Push($viewer)
+        while($stack.Count -gt 0){
+            $node=$stack.Pop()
+            foreach($child in $node.Controls){
+                if($child -is [Windows.Forms.Button] -and $child.Visible -and
+                   [DqixExportMenuCatalog]::IsOnActivePage($child,$viewer) -and
+                   $child.Text -match '^(Export|Extract)' -and $child.Name -ne 'ToolbarExport'){ $bad += ("{0}:{1}" -f $child.Name,$child.Text) }
+                $stack.Push($child)
+            }
+        }
+        $oldPreview=Ctl 'ExportModelPreview'; $oldSeparator=$browser.Controls.Find('ModelExportSeparator',$true)
+        $gif=@($browser.Controls.Find('ExportAnimatedGif',$true))
+        if($bad.Count -gt 0){Write-Host ("  visible export buttons: " + ($bad -join ', '))}
+        Write-Host ("  model export controls: ExportModelPreview=$($null -ne $oldPreview), separator=$($oldSeparator.Length -gt 0), ExportAnimatedGif=$($gif.Length) visible=$(if($gif.Length -gt 0){$gif[0].Visible}else{'missing'})")
+        $bad.Count -eq 0 -and $null -eq $oldPreview -and $oldSeparator.Length -eq 0 -and $gif.Length -eq 1 -and !$gif[0].Visible
+    }
+    Check 'The top Export button on Models still lists every model export and asks the existing handler for each' {
+        $viewer.RefreshExportMenu()
+        $menuStrip=$viewer.GetType().GetField('exportMenu',[Reflection.BindingFlags]'Instance,NonPublic').GetValue($viewer)
+        $items=@($menuStrip.Items | Where-Object { $_ -is [Windows.Forms.ToolStripMenuItem] })
+        $texts=@($items | ForEach-Object { $_.Text })
+        $script:modelExportAsked=@()
+        $viewer.ExportMenuInvoker=[Action[Windows.Forms.Button]]{ param($b) $script:modelExportAsked+=$b.Name }
+        try {
+            foreach($item in $items){ [void]$item.GetType().GetMethod('OnClick',[Reflection.BindingFlags]'Instance,NonPublic').Invoke($item,@([EventArgs]::Empty)); [Windows.Forms.Application]::DoEvents() }
+        } finally { $viewer.ExportMenuInvoker=$null }
+        $asked=@($script:modelExportAsked)
+        Write-Host ("  Models Export menu: " + ($texts -join ' | '))
+        Write-Host ("  Models Export handlers: " + ($asked -join ', '))
+        $ready=[bool]$browser.CanExportGltf
+        $ok=($texts -contains 'Model preview...') -and ($asked -contains 'ExportPreview') -and
+           ($texts -contains 'Export GIF...') -and ($asked -contains 'ExportAnimatedGif') -and
+           ($texts -notcontains 'Export preview...') -and ($asked -notcontains 'ExportModelPreview')
+        foreach($pair in @(@('Model as glTF...','ExportGltf'),@('Model as GLB...','ExportGlb'),@('Model as OBJ...','ExportObj'))){
+            if($ready){$ok=$ok -and ($texts -contains $pair[0]) -and ($asked -contains $pair[1])}
+            else{$ok=$ok -and ($texts -notcontains $pair[0]) -and ($asked -notcontains $pair[1])}
+        }
+        $ok
+    }
+    $animPanelCheck=Ctl 'ModelAnimationsPanel'
+    if($animPanelCheck){
+        $wasChecked=$animPanelCheck.Checked
+        Check 'The top Export button on Models keeps the clip and pose exports reachable when the animations panel is open' {
+            if(!$wasChecked){$animPanelCheck.Checked=$true; [Windows.Forms.Application]::DoEvents(); Pump {!$browser.IsBusy} 'animations panel' 30}
+            $viewer.RefreshExportMenu()
+            $menuStrip=$viewer.GetType().GetField('exportMenu',[Reflection.BindingFlags]'Instance,NonPublic').GetValue($viewer)
+            $items=@($menuStrip.Items | Where-Object { $_ -is [Windows.Forms.ToolStripMenuItem] })
+            $texts=@($items | ForEach-Object { $_.Text })
+            $script:modelExportAsked=@()
+            $viewer.ExportMenuInvoker=[Action[Windows.Forms.Button]]{ param($b) $script:modelExportAsked+=$b.Name }
+            try {
+                foreach($item in $items){ [void]$item.GetType().GetMethod('OnClick',[Reflection.BindingFlags]'Instance,NonPublic').Invoke($item,@([EventArgs]::Empty)); [Windows.Forms.Application]::DoEvents() }
+            } finally { $viewer.ExportMenuInvoker=$null }
+            $asked=@($script:modelExportAsked)
+            Write-Host ("  Models Export menu with animations panel: " + ($texts -join ' | '))
+            Write-Host ("  Models Export handlers with animations panel: " + ($asked -join ', '))
+            $clip=Ctl 'ExportClip'; $pose=Ctl 'ExportPose'
+            $clipActive=($null -ne $clip) -and $clip.Enabled -and [DqixExportMenuCatalog]::IsOnActivePage($clip,$viewer)
+            $poseActive=($null -ne $pose) -and $pose.Enabled -and [DqixExportMenuCatalog]::IsOnActivePage($pose,$viewer)
+            $ok=($texts -contains 'Model preview...') -and ($texts -contains 'Export GIF...') -and
+                (($asked -contains 'ExportClip') -eq $clipActive) -and (($texts -contains 'Export clip JSON') -eq $clipActive) -and
+                (($asked -contains 'ExportPose') -eq $poseActive) -and (($texts -contains 'Export pose') -eq $poseActive)
+            if(!$ok){Write-Host ("  clipActive=$clipActive poseActive=$poseActive")}
+            $ok
+        }
+        if(!$wasChecked){$animPanelCheck.Checked=$false; [Windows.Forms.Application]::DoEvents(); $viewer.RefreshExportMenu()}
+    }
     # Regression: cache pruning must never evict the cache directory of the displayed model,
     # because the texture paths live there and deleting them turns playback pink.
     Check 'The active model cache directory is pinned and survives cache pruning' {

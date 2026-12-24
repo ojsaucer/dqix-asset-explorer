@@ -1689,7 +1689,6 @@ public sealed class DqixModelBrowser : Forms.UserControl
         stage.Controls.Add(stateLabel);
 
                 var viewButtons = new DqixModelButtonGroup();
-        var exportButtons = new DqixModelButtonGroup();
         var tools = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink, WrapContents = true, Name = "ModelTools", Margin = new Forms.Padding(0), Padding = new Forms.Padding(4, 1, 4, 1) };
         themePanels.Add(tools);
 
@@ -1723,20 +1722,17 @@ public sealed class DqixModelBrowser : Forms.UserControl
         viewGroup.Controls.Add(rotate); viewGroup.Controls.Add(zoomIn); viewGroup.Controls.Add(zoomOut);
         tools.Controls.Add(viewGroup);
 
-        // Export group: quieter than the view actions, with one size for both buttons.
-        var exportPreview = ModelButton(exportButtons, "Export preview...", "ExportModelPreview", DqixModelButtonKind.Quiet, delegate {
-            using (var dialog = new Forms.FolderBrowserDialog { Description = "Choose a destination for the preview export." })
-                if (dialog.ShowDialog(this) == Forms.DialogResult.OK) { try { var r = ExportPreview(dialog.SelectedPath, new System.Collections.Generic.List<string>(), 256, 192); SetStatus("Preview exported: " + r.PngPath); } catch (Exception error) { SetStatus("Preview export unavailable: " + error.Message); } }
-        });
-        exportPreview.AccessibleName = "Export preview as PNG";
-        var exportAnimated = ModelButton(exportButtons, "Export GIF...", "ExportAnimatedGif", DqixModelButtonKind.Quiet, delegate {
+        // Every model export lives under the top toolbar's context-aware Export button. The
+        // animated GIF button stays in the controls panel hidden, like the other pages' export
+        // buttons, so the top menu can invoke its existing handler, dialog and default name.
+        // The separate preview export button is removed because the menu owns that action.
+        var exportAnimated = ModelButton(null, "Export GIF...", "ExportAnimatedGif", DqixModelButtonKind.Quiet, delegate {
             using (var dialog = new Forms.FolderBrowserDialog { Description = "Choose a destination for the animated export." })
                 if (dialog.ShowDialog(this) == Forms.DialogResult.OK) { try { var r = ExportAnimatedPreview(dialog.SelectedPath, new System.Collections.Generic.List<string>(), 256, 192, 30); SetStatus("Animated exported: " + r.FilePath + " (" + r.FrameCount + " frames)"); } catch (Exception error) { SetStatus("Animated export unavailable: " + error.Message); } }
         });
         exportAnimated.AccessibleName = "Export animated GIF";
-        var exportSeparator = new Forms.Panel { Name = "ModelExportSeparator", Width = 1, Height = 20, Margin = new Forms.Padding(12, 7, 8, 2), BackColor = browserTheme.Border };
-        themeSeparators.Add(exportSeparator);
-        tools.Controls.Add(exportSeparator); tools.Controls.Add(exportPreview); tools.Controls.Add(exportAnimated);
+        exportAnimated.Visible = false;
+        tools.Controls.Add(exportAnimated);
 
         // The status line gets its own dark strip so it sits with the preview surface, not as a
         // bright bar under the controls.
