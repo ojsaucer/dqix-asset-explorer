@@ -1,10 +1,11 @@
 ﻿<#
 .SYNOPSIS
-Synthetic-clock tests for the shared inspection-timing profile (inspect-v2).
+Synthetic-clock tests for the shared inspection-timing profile (inspect-v3).
 .DESCRIPTION
 Compiles only DqixPreviewTiming.cs and proves the versioned inspection profile with pure function calls:
-new Normal (u=1) is old half-speed for models (sourceSeconds advances at
-0.5 * u) and 60 * u approximate ticks/s for sprites (owner-requested old 4x as Normal);
+new Normal (u=1) is the speed inspect-v2 called 0.5x for models (sourceSeconds advances at
+0.25 * u, so new 2x matches old 1x, new 4x matches old 2x and new 8x matches old 4x) and
+60 * u approximate ticks/s for sprites (owner-requested old 4x as Normal);
 pause/resume, seek,
 speed-change and loop re-anchoring never accumulate drift; half-key times stay
 inside one integer source-frame interval so smooth mode has real intermediate
@@ -28,23 +29,26 @@ function Near([double]$Actual, [double]$Expected, [double]$Epsilon = 1e-9) {
 }
 
 # Versioned profile identity and display cadence.
-Assert ([DqixPreviewTiming]::ProfileVersion -ceq 'inspect-v2') 'Timing profile is versioned inspect-v2'
+Assert ([DqixPreviewTiming]::ProfileVersion -ceq 'inspect-v3') 'Timing profile is versioned inspect-v3'
 Assert ([DqixPreviewTiming]::TimingNote -match 'approximate' -and [DqixPreviewTiming]::TimingNote -match 'not native') 'Timing stays marked approximate, never native proof'
-Assert ([DqixPreviewTiming]::TimingSchemaVersion -eq 2) 'Timing schema version is 2'
-Assert (Near ([DqixPreviewTiming]::ModelInspectionScale) 0.5) 'Model inspection scale is one half'
+Assert ([DqixPreviewTiming]::TimingSchemaVersion -eq 3) 'Timing schema version is 3'
+Assert ([DqixPreviewTiming]::ModelTimingSchemaVersion -eq 2) 'Model timing schema version is 2'
+Assert (Near ([DqixPreviewTiming]::ModelInspectionScale) 0.25) 'Model inspection scale is one quarter'
 Assert (Near ([DqixPreviewTiming]::SpriteInspectionTicksPerSecond) 60.0) 'Sprite inspection baseline is 60 ticks/s (owner-reported current 4x)'
 Assert (Near ([DqixPreviewTiming]::SpritePriorInspectionTicksPerSecond) 15.0) 'Previous inspect-v1 baseline is recorded as 15 ticks/s'
 Assert (Near ([DqixPreviewTiming]::SpriteLegacyTicksPerSecond) 30.0) 'Legacy sprite baseline recorded as 30 ticks/s'
 Assert (Near ([DqixPreviewTiming]::DisplayTargetHz) 60.0) 'Display target is 60 Hz'
 Assert ([DqixPreviewTiming]::DisplayIntervalMilliseconds -eq 16) 'Display poll interval is 16 ms'
-Assert (Near ([DqixPreviewTiming]::MinUserMultiplier) 0.25 -and (Near ([DqixPreviewTiming]::MaxUserMultiplier) 4.0)) 'Model multiplier bounds remain 0.25 to 4.0'
+Assert (Near ([DqixPreviewTiming]::MinUserMultiplier) 0.5 -and (Near ([DqixPreviewTiming]::MaxUserMultiplier) 8.0)) 'Model multiplier bounds are 0.5 to 8.0'
 Assert (Near ([DqixPreviewTiming]::SpriteMinUserMultiplier) 0.25 -and (Near ([DqixPreviewTiming]::SpriteMaxUserMultiplier) 8.0)) 'Sprite multiplier bounds are 0.25 to 8.0 independently of models'
 
-# New Normal = old half-speed for models.
-Assert (Near ([DqixPreviewTiming]::ModelSourceSeconds(5.0, 2.0, 1.0)) 6.0) 'New Normal advances 2 wall seconds to 1 source second'
-Assert (Near ([DqixPreviewTiming]::ModelSourceSeconds(0.0, 1.0, 2.0)) 1.0) 'New 2x matches old 1x for one wall second'
-Assert (Near ([DqixPreviewTiming]::ModelSourceSeconds(0.0, 1.0, 0.5)) 0.25) 'New 0.5x matches old 0.25x for one wall second'
-Assert (Near ([DqixPreviewTiming]::ModelSourceSeconds(0.0, 1.0, 1.0)) 0.5) 'New Normal is half the old full-speed advance'
+# Owner rebase: the inspect-v2 0.5x speed is new Normal 1x; every other step doubles with it.
+Assert (Near ([DqixPreviewTiming]::ModelSourceSeconds(5.0, 2.0, 1.0)) 5.5) 'New Normal advances 2 wall seconds to half a source second'
+Assert (Near ([DqixPreviewTiming]::ModelSourceSeconds(0.0, 1.0, 1.0)) 0.25) 'New Normal advances a quarter of the source time'
+Assert (Near ([DqixPreviewTiming]::ModelSourceSeconds(0.0, 1.0, 0.5)) 0.125) 'New 0.5x matches old 0.25x for one wall second'
+Assert (Near ([DqixPreviewTiming]::ModelSourceSeconds(0.0, 1.0, 2.0)) 0.5) 'New 2x matches old 1x for one wall second'
+Assert (Near ([DqixPreviewTiming]::ModelSourceSeconds(0.0, 1.0, 4.0)) 1.0) 'New 4x matches old 2x for one wall second'
+Assert (Near ([DqixPreviewTiming]::ModelSourceSeconds(0.0, 1.0, 8.0)) 2.0) 'New 8x matches old 4x for one wall second'
 Assert (Near ([DqixPreviewTiming]::ModelSourceSeconds(5.0, 0.0, 1.0)) 5.0) 'Zero wall time holds the anchor'
 Assert (Near ([DqixPreviewTiming]::ModelSourceSeconds(5.0, -1.0, 1.0)) 5.0) 'Negative wall time holds the anchor'
 Assert (Near ([DqixPreviewTiming]::ModelSourceSeconds(-2.0, 1.0, 1.0)) 0.0) 'Negative anchor clamps to zero'
@@ -52,22 +56,23 @@ Assert (Near ([DqixPreviewTiming]::ModelSourceSeconds(-2.0, 1.0, 1.0)) 0.0) 'Neg
 # Multiplier clamping.
 Assert (Near ([DqixPreviewTiming]::ClampUserMultiplier([double]::NaN)) 1.0) 'NaN multiplier falls back to Normal'
 Assert (Near ([DqixPreviewTiming]::ClampUserMultiplier([double]::PositiveInfinity)) 1.0) 'Infinite multiplier falls back to Normal'
-Assert (Near ([DqixPreviewTiming]::ClampUserMultiplier(0.1)) 0.25) 'Low multiplier clamps to 0.25'
-Assert (Near ([DqixPreviewTiming]::ClampUserMultiplier(8.0)) 4.0) 'High multiplier clamps to 4.0'
+Assert (Near ([DqixPreviewTiming]::ClampUserMultiplier(0.1)) 0.5) 'Low multiplier clamps to 0.5'
+Assert (Near ([DqixPreviewTiming]::ClampUserMultiplier(8.0)) 8.0) 'New maximum multiplier 8x is kept'
+Assert (Near ([DqixPreviewTiming]::ClampUserMultiplier(99.0)) 8.0) 'High multiplier clamps to 8.0'
 
 # Synthetic pause/resume/seek/speed-change session: stalled wall time never moves the playhead.
 $anchor = 10.0
 $anchor = [DqixPreviewTiming]::ModelSourceSeconds($anchor, 2.0, 1.0)
-Assert (Near $anchor 11.0) 'Synthetic play advances under Normal'
+Assert (Near $anchor 10.5) 'Synthetic play advances under Normal'
 # Pause: five wall seconds pass while paused, so no ModelSourceSeconds call consumes them.
-Assert (Near $anchor 11.0) 'Synthetic pause holds the playhead while wall time passes'
+Assert (Near $anchor 10.5) 'Synthetic pause holds the playhead while wall time passes'
 $anchor = [DqixPreviewTiming]::ModelSourceSeconds($anchor, 2.0, 1.0)
-Assert (Near $anchor 12.0) 'Synthetic resume continues from the frozen playhead'
+Assert (Near $anchor 11.0) 'Synthetic resume continues from the frozen playhead'
 $anchor = [DqixPreviewTiming]::ModelSourceSeconds($anchor, 1.0, 2.0)
-Assert (Near $anchor 13.0) 'Synthetic speed change re-anchors without jumping'
+Assert (Near $anchor 11.5) 'Synthetic speed change re-anchors without jumping'
 $anchor = 3.0
 $anchor = [DqixPreviewTiming]::ModelSourceSeconds($anchor, 1.0, 2.0)
-Assert (Near $anchor 4.0) 'Synthetic seek re-anchors before advancing'
+Assert (Near $anchor 3.5) 'Synthetic seek re-anchors before advancing'
 
 # Half-open loop interval: the endpoint is never duplicated.
 Assert (Near ([DqixPreviewTiming]::ModelWrapTime(2.0, 2.0)) 0.0) 'Loop endpoint wraps to zero instead of duplicating'
@@ -89,10 +94,21 @@ Assert ([DqixPreviewTiming]::ModelQuantizeFrame(1e9, 60.0, $frames) -eq ($frames
 Assert ([DqixPreviewTiming]::ModelQuantizeFrame(-1.0, 60.0, $frames) -eq 0) 'Negative time clamps to zero'
 
 # Effective inspection rate is distinct from the authored source rate.
-Assert (Near ([DqixPreviewTiming]::ModelEffectiveRate(60.0, 1.0)) 30.0) 'Measured 60 Hz source inspects at 30 Hz effective under Normal'
-Assert (Near ([DqixPreviewTiming]::ModelEffectiveRate(60.0, 2.0)) 60.0) 'New 2x inspects a 60 Hz source at its authored rate'
-Assert (Near ([DqixPreviewTiming]::ModelEffectiveRate(60.0, 0.5)) 15.0) 'New 0.5x inspects a 60 Hz source at 15 Hz effective'
+Assert (Near ([DqixPreviewTiming]::ModelEffectiveRate(60.0, 1.0)) 15.0) 'Measured 60 Hz source inspects at 15 Hz effective under Normal'
+Assert (Near ([DqixPreviewTiming]::ModelEffectiveRate(60.0, 2.0)) 30.0) 'New 2x inspects a 60 Hz source at 30 Hz effective'
+Assert (Near ([DqixPreviewTiming]::ModelEffectiveRate(60.0, 4.0)) 60.0) 'New 4x inspects a 60 Hz source at its authored rate'
+Assert (Near ([DqixPreviewTiming]::ModelEffectiveRate(60.0, 8.0)) 120.0) 'New 8x inspects a 60 Hz source at 120 Hz effective'
+Assert (Near ([DqixPreviewTiming]::ModelEffectiveRate(60.0, 0.5)) 7.5) 'New 0.5x inspects a 60 Hz source at 7.5 Hz effective'
 Assert (Near ([DqixPreviewTiming]::ModelEffectiveRate(0.0, 1.0)) 0.0) 'Non-positive source rate yields zero effective rate'
+
+# Playback duration shown beside the source duration follows the new speed.
+Assert (Near ([DqixPreviewTiming]::ModelPlaybackDuration(0.2, 1.0)) 0.8) 'New 1x plays a 0.2 s source clip over 0.8 s'
+Assert (Near ([DqixPreviewTiming]::ModelPlaybackDuration(0.2, 0.5)) 1.6) 'New 0.5x plays a 0.2 s source clip over 1.6 s'
+Assert (Near ([DqixPreviewTiming]::ModelPlaybackDuration(0.2, 2.0)) 0.4) 'New 2x plays a 0.2 s source clip over 0.4 s'
+Assert (Near ([DqixPreviewTiming]::ModelPlaybackDuration(0.2, 4.0)) 0.2) 'New 4x plays a 0.2 s source clip over 0.2 s'
+Assert (Near ([DqixPreviewTiming]::ModelPlaybackDuration(0.2, 8.0)) 0.1) 'New 8x plays a 0.2 s source clip over 0.1 s'
+Assert (Near ([DqixPreviewTiming]::ModelPlaybackDuration(0.0, 1.0)) 0.0) 'Zero-length clip has zero playback duration'
+Assert (Near ([DqixPreviewTiming]::ModelPlaybackDuration(-1.0, 1.0)) 0.0) 'Negative clip duration yields zero playback duration'
 
 # Sprite inspection baseline and multiplier mapping.
 Assert (Near ([DqixPreviewTiming]::SpriteTicksPerSecond(1.0)) 60.0) 'Sprite Normal is 60 approximate inspection ticks/s'
@@ -165,12 +181,18 @@ Assert ((-not $nowrap.Playing) -and ($nowrap.Step -eq 0)) 'Non-looping terminal 
 
 # Migration: implicit defaults move to new Normal; explicit choices keep physical speed.
 Assert (Near ([DqixPreviewTiming]::MigrateLegacyModelMultiplier(30.0, $false, 0)) 1.0) 'Implicit model default migrates to new Normal'
-Assert (Near ([DqixPreviewTiming]::MigrateLegacyModelMultiplier(1.0, $true, 0)) 2.0) 'Explicit old model 1x doubles to preserve physical speed'
-Assert (Near ([DqixPreviewTiming]::MigrateLegacyModelMultiplier(0.5, $true, 0)) 1.0) 'Explicit old model 0.5x migrates to new Normal'
-Assert (Near ([DqixPreviewTiming]::MigrateLegacyModelMultiplier(4.0, $true, 0)) 4.0) 'Explicit old model maximum clamps at the new maximum'
-Assert (Near ([DqixPreviewTiming]::MigrateLegacyModelMultiplier(0.25, $true, 0)) 0.5) 'Explicit old model minimum doubles inside the new range'
-Assert (Near ([DqixPreviewTiming]::MigrateLegacyModelMultiplier(3.0, $true, 1)) 3.0) 'Current-schema model multiplier passes through'
-Assert (Near ([DqixPreviewTiming]::MigrateLegacyModelMultiplier(99.0, $true, 1)) 4.0) 'Current-schema model multiplier still clamps'
+Assert (Near ([DqixPreviewTiming]::MigrateLegacyModelMultiplier(30.0, $false, 1)) 1.0) 'Implicit inspect-v2 default migrates to new Normal'
+Assert (Near ([DqixPreviewTiming]::MigrateLegacyModelMultiplier(1.0, $true, 0)) 4.0) 'Explicit original-profile model 1x maps to new 4x to keep physical speed'
+Assert (Near ([DqixPreviewTiming]::MigrateLegacyModelMultiplier(0.5, $true, 0)) 2.0) 'Explicit original-profile model 0.5x maps to new 2x'
+Assert (Near ([DqixPreviewTiming]::MigrateLegacyModelMultiplier(0.25, $true, 0)) 1.0) 'Explicit original-profile model 0.25x maps to new 1x'
+Assert (Near ([DqixPreviewTiming]::MigrateLegacyModelMultiplier(4.0, $true, 0)) 8.0) 'Explicit original-profile model maximum clamps at the new 8x maximum'
+Assert (Near ([DqixPreviewTiming]::MigrateLegacyModelMultiplier(0.25, $true, 1)) 0.5) 'Explicit inspect-v2 model 0.25x doubles to new 0.5x'
+Assert (Near ([DqixPreviewTiming]::MigrateLegacyModelMultiplier(0.5, $true, 1)) 1.0) 'Explicit inspect-v2 model 0.5x migrates to new Normal 1x'
+Assert (Near ([DqixPreviewTiming]::MigrateLegacyModelMultiplier(1.0, $true, 1)) 2.0) 'Explicit inspect-v2 model 1x doubles to new 2x'
+Assert (Near ([DqixPreviewTiming]::MigrateLegacyModelMultiplier(4.0, $true, 1)) 8.0) 'Explicit inspect-v2 model 4x doubles to new 8x'
+Assert (Near ([DqixPreviewTiming]::MigrateLegacyModelMultiplier(3.0, $true, 2)) 3.0) 'Current-schema model multiplier passes through'
+Assert (Near ([DqixPreviewTiming]::MigrateLegacyModelMultiplier(0.1, $true, 2)) 0.5) 'Current-schema model multiplier clamps to the 0.5x minimum'
+Assert (Near ([DqixPreviewTiming]::MigrateLegacyModelMultiplier(99.0, $true, 2)) 8.0) 'Current-schema model multiplier still clamps to 8x'
 Assert (Near ([DqixPreviewTiming]::MigrateLegacySpriteRate(30.0, $false, 0)) 60.0) 'Implicit sprite default migrates to owner-confirmed Normal'
 Assert (Near ([DqixPreviewTiming]::MigrateLegacySpriteRate(30.0, $true, 0)) 30.0) 'Explicit old sprite rate keeps its numeric physical dwell'
 Assert (Near ([DqixPreviewTiming]::MigrateLegacySpriteRate(60.0, $true, 0)) 60.0) 'Explicit fast sprite rate keeps its numeric physical dwell'
@@ -179,6 +201,7 @@ Assert (Near ([DqixPreviewTiming]::MigrateLegacySpriteRate(200.0, $true, 0)) 120
 Assert (Near ([DqixPreviewTiming]::MigrateLegacySpriteRate(45.0, $true, 1)) 45.0) 'Inspect-v1 explicit sprite rate preserves physical dwell'
 Assert (Near ([DqixPreviewTiming]::MigrateLegacySpriteRate(120.0, $true, 1)) 60.0) 'Inspect-v1 maximum preserves its prior capped physical rate'
 Assert (Near ([DqixPreviewTiming]::MigrateLegacySpriteRate(120.0, $true, 2)) 120.0) 'Inspect-v2 explicit sprite rate passes through'
+Assert (Near ([DqixPreviewTiming]::MigrateLegacySpriteRate(45.0, $true, 3)) 45.0) 'Inspect-v3 explicit sprite rate passes through unchanged'
 
 # Display-refresh playback pump helpers: a queried 120 Hz display keeps 120 slots/s, and bad
 # driver values fall back or clamp instead of spinning the pump.
