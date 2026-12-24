@@ -6784,11 +6784,18 @@ public sealed class DqixTextureViewer : Form
         public void SelectSource(string identity)
         {
             foreach (Source source in choices.Items)
-                if (source.Identity == identity) { choices.SelectedItem = source; SelectTile(identity); return; }
+                if (source.Identity == identity) { SelectSourceItem(source, identity); return; }
             search.Text = "";
             foreach (Source source in choices.Items)
-                if (source.Identity == identity) { choices.SelectedItem = source; SelectTile(identity); return; }
+                if (source.Identity == identity) { SelectSourceItem(source, identity); return; }
             throw new ArgumentException("Unknown map source.", "identity");
+        }
+        // A re-pick of the already selected source raises no SelectedIndexChanged, so load it explicitly.
+        void SelectSourceItem(Source source, string identity)
+        {
+            if (ReferenceEquals(choices.SelectedItem, source)) LoadSelected();
+            else choices.SelectedItem = source;
+            SelectTile(identity);
         }
         private void LoadSelected()
         {

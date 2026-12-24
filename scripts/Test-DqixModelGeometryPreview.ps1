@@ -163,6 +163,24 @@ try{
     try{[DqixModelGeometry]::Read((Join-Path $run 'convex.dae'),$cancel.Token)|Out-Null}catch{$cancelled=$_.Exception.ToString().Contains('OperationCanceledException')}
     Assert 'Cancellation still enforced' $cancelled
 }finally{$cancel.Dispose()}
+$matDir=Join-Path $run 'material-base'
+[void][IO.Directory]::CreateDirectory($matDir)
+$matBase=Join-Path $matDir 'base.bin';$matPattern=Join-Path $matDir 'pattern.bin'
+[IO.File]::WriteAllBytes($matBase,[byte[]]@(1,2,3))
+[IO.File]::WriteAllBytes($matPattern,[byte[]]@(4,5,6))
+$matMesh=[DqixModelMesh]::new();$matPart=[DqixModelPart]::new()
+$matPart.MaterialName='m0';$matPart.TexturePath=$matBase;$matPart.BaseTexturePath=$matBase
+$matPart.TextureSHA256=[DqixModelResources]::Hash($matBase,$token);$matPart.BaseTextureSHA256=$matPart.TextureSHA256
+$matMesh.Parts.Add($matPart)
+$matClip=[DqixModelPatternClip]::new();$matClip.Name='p';$matClip.Frames=2
+$matTrack=[DqixModelPatternTrack]::new();$matTrack.Material='m0'
+$matKey=[DqixModelPatternKey]::new();$matKey.Frame=0;$matKey.Texture='tex1';$matKey.Path=$matPattern
+$matTrack.Keys.Add($matKey);$matClip.Tracks.Add($matTrack);$matMesh.PatternClips.Add($matClip)
+[DqixModelSkin]::ApplyMaterialAnimation($matMesh,0,$null)
+Assert 'Pattern frame swaps the part to the pattern texture' ($matPart.TexturePath -ceq $matPattern)
+[IO.File]::Delete($matBase)
+[DqixModelSkin]::RestoreMaterialBase($matMesh)
+Assert 'Restoring rest with a missing base texture never adopts the pattern path as base' ($matPart.BaseTexturePath -ne $matPattern)
 $retained=[Collections.Generic.List[object]]::new()
 if($RetainedQueue){
     foreach($row in (Import-Csv -LiteralPath $RetainedQueue)){

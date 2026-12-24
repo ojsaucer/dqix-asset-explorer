@@ -1203,12 +1203,7 @@ public static class DqixModelSkin
             if (part.BaseTexturePath != null)
             {
                 bool pending = part.BaseTexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) >= 0;
-                if (pending || !File.Exists(part.BaseTexturePath))
-                {
-                    if (part.TexturePath != null && part.TexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) < 0 && File.Exists(part.TexturePath))
-                        part.BaseTexturePath = part.TexturePath;
-                    else part.BaseTexturePath = null;
-                }
+                if (pending || !File.Exists(part.BaseTexturePath)) part.BaseTexturePath = null;
                 if (part.BaseTexturePath != null)
                 {
                     part.TexturePath = part.BaseTexturePath;
@@ -1367,12 +1362,7 @@ public static class DqixModelSkin
             if (part.BaseTexturePath != null)
             {
                 bool pending = part.BaseTexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) >= 0;
-                if (pending || !File.Exists(part.BaseTexturePath))
-                {
-                    if (part.TexturePath != null && part.TexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) < 0 && File.Exists(part.TexturePath))
-                        part.BaseTexturePath = part.TexturePath;
-                    else part.BaseTexturePath = null;
-                }
+                if (pending || !File.Exists(part.BaseTexturePath)) part.BaseTexturePath = null;
                 if (part.BaseTexturePath != null)
                 {
                     part.TexturePath = part.BaseTexturePath;

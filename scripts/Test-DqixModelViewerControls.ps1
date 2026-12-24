@@ -178,6 +178,16 @@ Check 'RestoreMaterialBase after a replay returns the loaded alpha, not the last
     $m.Parts[0].NativeAlpha -eq 25 -and !$m.Parts[0].ApplyMaterial
 }
 
+Check 'A missing base texture is not replaced by the pattern path on the next animation frame' {
+    $m=New-MaterialMesh
+    [DqixModelSkin]::ApplyMaterialAnimation($m,1)
+    [IO.File]::Delete($basePath)
+    try{
+        [DqixModelSkin]::ApplyMaterialAnimation($m,0)
+        $m.Parts[0].BaseTexturePath -ne $patternPath
+    }finally{ New-Png $basePath 200 40 40 }
+}
+
 # ---- Part 2: viewer UI state on the prepared workspace ----
 Write-Host 'Part 2: viewer controls'
 try{
@@ -244,6 +254,33 @@ try{
         $bad -eq 0
     }
     Check 'After load: Retry is disabled and Cancel is disabled' { (Prop $retry 'Enabled') -eq $false -and (Prop $cancel 'Enabled') -eq $false }
+    # Regression: cache pruning must never evict the cache directory of the displayed model,
+    # because the texture paths live there and deleting them turns playback pink.
+    Check 'The active model cache directory is pinned and survives cache pruning' {
+        $res=$browser.Resources;$activeDir=$result.CacheDirectory
+        $cacheRoot=$library.ModelOptions.CacheDirectory
+        if(!$res -or !$activeDir -or !(Test-Path -LiteralPath $activeDir)){throw 'active model cache directory is missing'}
+        [IO.Directory]::SetLastWriteTimeUtc($activeDir,[DateTime]::UtcNow.AddYears(-10))
+        $made=@()
+        try{
+            for($i=0;$i -lt 50;$i++){
+                $name=(([guid]::NewGuid().ToString('N'))+([guid]::NewGuid().ToString('N'))).Substring(0,64)
+                $d=Join-Path $cacheRoot $name
+                [IO.Directory]::CreateDirectory($d)|Out-Null
+                [IO.File]::WriteAllBytes((Join-Path $d 'probe.bin'),[byte[]]@(1))
+                [IO.Directory]::SetLastWriteTimeUtc($d,[DateTime]::UtcNow.AddMinutes($i))
+                $made+=$d
+            }
+            $prune=$res.GetType().GetMethod('Prune',[Reflection.BindingFlags]'Instance,NonPublic')
+            if(!$prune){throw 'Prune method is missing'}
+            $prune.Invoke($res,@())|Out-Null
+            $survives=Test-Path -LiteralPath $activeDir
+            Write-Host "  prune: activeDirSurvives=$survives"
+            $survives
+        }finally{
+            foreach($d in $made){try{Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue}catch{}}
+        }
+    }
     Check 'Clip picker lists at least one clip besides Rest' { $clipBox.Items.Count -gt 1 }
 
     # Select the first clip at frame 0.
@@ -287,6 +324,31 @@ try{
         $pausedOk=$play.Text -eq 'Pause' -and (IsSel $play) -eq $true -and $stop.Enabled
         $play.PerformClick();[Windows.Forms.Application]::DoEvents()
         $playing -and $pausedOk -and !$browser.IsAnimating -and $play.Text -eq 'Play' -and (IsSel $play) -eq $false
+    }
+    # Regression: the window must stay responsive while playback runs. This is a real-window
+    # check on a prepared workspace, so it is not part of the ROM-free gate.
+    Check 'Playback keeps the message loop responsive: UI timer ticks and Play/Pause click work' {
+        $play.PerformClick();[Windows.Forms.Application]::DoEvents()
+        $state=[hashtable]::Synchronized(@{Ticks=0;Clicked=$false;Sw=[Diagnostics.Stopwatch]::StartNew()})
+        $probeTimer=[Windows.Forms.Timer]::new();$probeTimer.Interval=25
+        $handler=[EventHandler]{
+            $state.Ticks++
+            if(-not $state.Clicked -and $state.Sw.Elapsed.TotalMilliseconds -ge 2000){
+                $state.Clicked=$true
+                $play.PerformClick()
+            }
+        }
+        $probeTimer.Add_Tick($handler)
+        $probeTimer.Start()
+        do{
+            [Windows.Forms.Application]::DoEvents()
+            if($state.Sw.Elapsed.TotalMilliseconds -gt 15000){break}
+        }while($browser.IsAnimating -or -not $state.Clicked)
+        $probeTimer.Stop();$probeTimer.Remove_Tick($handler);$probeTimer.Dispose()
+        $totalMs=$state.Sw.Elapsed.TotalMilliseconds
+        $paused=!$browser.IsAnimating -and $play.Text -eq 'Play'
+        Write-Host "  playback: timerTicks=$($state.Ticks) clicked=$($state.Clicked) pausedByClick=$paused elapsedMs=$([Math]::Round($totalMs))"
+        $state.Ticks -ge 3 -and $state.Clicked -and $paused -and $totalMs -lt 10000
     }
     Check 'Stop returns to frame 0 and is disabled once at frame 0' {
         $play.PerformClick()
@@ -567,6 +629,15 @@ public static class DqixWinCap {
         Check 'Screenshots saved to the output folder' { $shot1 -and $shot2 -and $shot3 -and $shot4 }
     }
     $viewer.TopMost=$false
+    Check 'Closing the viewer while an animation plays completes and stops playback' {
+        $clipBox.SelectedIndex=1;[Windows.Forms.Application]::DoEvents()
+        $play.PerformClick();[Windows.Forms.Application]::DoEvents()
+        $was=$browser.IsAnimating
+        $sw=[Diagnostics.Stopwatch]::StartNew();$viewer.Close();[Windows.Forms.Application]::DoEvents()
+        $elapsed=$sw.Elapsed.TotalMilliseconds
+        Write-Host "  close while playing: wasAnimating=$was closed=$($viewer.IsDisposed) elapsedMs=$([Math]::Round($elapsed))"
+        $was -and $viewer.IsDisposed -and $elapsed -lt 5000
+    }
 }
 catch{
     $message=$_.Exception.Message

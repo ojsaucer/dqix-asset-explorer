@@ -226,8 +226,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     bool layingOutAdvancedAnimation;
 
-    int animationPumpGeneration;
-    int animationTickPending;
+    readonly Forms.Timer animationPumpTimer = new Forms.Timer();
+    string pinnedCacheDirectory;
     Bitmap nativeBitmap;
     Graphics surfaceGraphics;
 
@@ -1808,6 +1808,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                 clipBox.SelectedIndexChanged += delegate { if (changingClip || disposed) return; GuardAnimation(delegate { SelectClipIndex(clipBox.SelectedIndex - 1); }); };
         playAnimation.Click += delegate { GuardAnimation(delegate { if (animating) PauseAnimation(); else StartAnimation(); }); };
+        animationPumpTimer.Tick += delegate { if (disposed || IsDisposed || !animating) { animationPumpTimer.Stop(); return; } GuardAnimation(AdvanceAnimation); };
         stopAnimation.Click += delegate { GuardAnimation(delegate { StopAnimation(); }); };
         resetBindPose.Click += delegate { GuardAnimation(delegate { ResetBindPose(); }); };
         advancedAnimationToggle.Click += delegate { GuardAnimation(ToggleAdvancedAnimation); };
@@ -1939,6 +1940,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     {
 
+        PinCurrentModelCache(null);
         CurrentResult = null; CurrentContext = null; provenance.Clear();
         if (partTree != null)
         {
@@ -3528,74 +3530,63 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
-    DqixModelTexture PartTexture(DqixModelPart part)
-
+    void PinCurrentModelCache(DqixModelResult result)
     {
-
-        if (part == null || !part.HasTextureCoordinates || part.TexturePath == null) return null;
-
-        if (part.TexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) >= 0) return null;
-
-        if (!System.IO.File.Exists(part.TexturePath)) return null;
-
+        string next = result == null ? null : result.CacheDirectory;
+        if (String.Equals(pinnedCacheDirectory, next, StringComparison.OrdinalIgnoreCase)) return;
+        if (resources != null && !String.IsNullOrEmpty(pinnedCacheDirectory)) resources.UnpinCacheDirectory(pinnedCacheDirectory);
+        pinnedCacheDirectory = next;
+        if (resources != null && !String.IsNullOrEmpty(next)) resources.PinCacheDirectory(next);
+    }
+    DqixModelTexture PartTexture(DqixModelPart part)
+    {
+        if (part == null || !part.HasTextureCoordinates) return null;
+        DqixModelTexture texture = LoadPartTexture(part, part.TexturePath, false);
+        if (texture == null && !String.IsNullOrEmpty(part.BaseTexturePath)
+            && !String.Equals(part.BaseTexturePath, part.TexturePath, StringComparison.OrdinalIgnoreCase))
+            texture = LoadPartTexture(part, part.BaseTexturePath, true);
+        if (texture != null) texture.ApplyAddressing(part);
+        return texture;
+    }
+    DqixModelTexture LoadPartTexture(DqixModelPart part, string path, bool isBase)
+    {
+        if (String.IsNullOrEmpty(path)) return null;
+        if (path.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) >= 0) return null;
         DqixModelTexture texture;
-
-        if (textureByPath.TryGetValue(part.TexturePath, out texture)) { texture.ApplyAddressing(part); return texture; }
-
+        if (textureByPath.TryGetValue(path, out texture)) return texture;
+        if (!System.IO.File.Exists(path)) return null;
         for (int attempt = 0; attempt < 3; attempt++)
-
         {
-
             try
-
             {
-
-                DqixViewerStartup.NoLinks(part.TexturePath);
-
-                if (!String.IsNullOrEmpty(part.TextureSHA256))
-
+                DqixViewerStartup.NoLinks(path);
+                string recorded = isBase ? part.BaseTextureSHA256 : part.TextureSHA256;
+                if (!String.IsNullOrEmpty(recorded))
                 {
-
                     bool hashOk = true;
-
-                    try { hashOk = DqixModelResources.Hash(part.TexturePath, CancellationToken.None) == part.TextureSHA256; }
-
+                    try { hashOk = DqixModelResources.Hash(path, CancellationToken.None) == recorded; }
                     catch { hashOk = false; }
-
                     if (!hashOk)
-
                     {
-
                         // Derived cache file differs from recorded hash: trust the file and refresh the hash.
-
-                        try { part.TextureSHA256 = DqixModelResources.Hash(part.TexturePath, CancellationToken.None); } catch { }
-
+                        try
+                        {
+                            string fresh = DqixModelResources.Hash(path, CancellationToken.None);
+                            if (isBase) part.BaseTextureSHA256 = fresh; else part.TextureSHA256 = fresh;
+                        }
+                        catch { }
                     }
-
                 }
-
-                texture = DqixModelTexture.FromFile(part.TexturePath);
-
-                texture.ApplyAddressing(part);
-
-                textureByPath[part.TexturePath] = texture;
-
+                texture = DqixModelTexture.FromFile(path);
+                textureByPath[path] = texture;
                 lastTextureError = null;
-
                 return texture;
-
             }
-
             catch (IOException ex) { lastTextureError = ex.Message; if (attempt == 2) return null; System.Threading.Thread.Sleep(1); }
-
             catch (UnauthorizedAccessException ex) { lastTextureError = ex.Message; if (attempt == 2) return null; System.Threading.Thread.Sleep(1); }
-
             catch (Exception ex) { lastTextureError = ex.GetType().Name + ": " + ex.Message; return null; }
-
         }
-
         return null;
-
     }
 
     void RelayoutSurface()
@@ -3807,8 +3798,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
     }
 
     void Present(DqixModelResult result)
-
     {
+        PinCurrentModelCache(result);
 
         Point3D framedCenter; double framedRadius;
 
@@ -4910,115 +4901,20 @@ public sealed class DqixModelBrowser : Forms.UserControl
     }
 
     void StopAnimationPump()
-
     {
-
-        Interlocked.Increment(ref animationPumpGeneration);
-
-        Interlocked.Exchange(ref animationTickPending, 0);
-
+        animationPumpTimer.Stop();
     }
-
-    // The pump runs on its own thread at the display refresh rate. Each slot posts at most one
-
-    // tick to the UI; if rendering is slower than the display, extra slots coalesce and drop
-
-    // instead of building a backlog. Animation time still comes from the wall clock.
-
+    // Playback ticks on the UI thread at the display refresh rate, so posted work and
+    // timers keep running between ticks. A background thread posting BeginInvoke at the
+    // same rate filled the message queue ahead of input/timers and locked the window.
     void StartAnimationPump()
-
     {
-
         if (disposed || IsDisposed) return;
-
-        int generation = Interlocked.Increment(ref animationPumpGeneration);
-
-        Interlocked.Exchange(ref animationTickPending, 0);
-
         double hz = DisplayRefreshHz();
-
-        Thread thread = new Thread(delegate()
-
-        {
-
-            try { timeBeginPeriod(1); } catch (Exception) { }
-
-            try
-
-            {
-
-                var clock = Stopwatch.StartNew();
-
-                long slot = 0;
-
-                while (Volatile.Read(ref animationPumpGeneration) == generation)
-
-                {
-
-                    slot++;
-
-                    double due = slot / hz;
-
-                    while (true)
-
-                    {
-
-                        double remaining = due - clock.Elapsed.TotalSeconds;
-
-                        if (remaining <= 0) break;
-
-                        if (Volatile.Read(ref animationPumpGeneration) != generation) return;
-
-                        if (remaining > 0.0025) Thread.Sleep((int)Math.Min(20, Math.Max(1, Math.Ceiling((remaining - 0.0015) * 1000))));
-
-                        else Thread.SpinWait(160);
-
-                    }
-
-                    if (Volatile.Read(ref animationPumpGeneration) != generation) break;
-
-                    if (Interlocked.CompareExchange(ref animationTickPending, 1, 0) == 0)
-
-                    {
-
-                        try
-
-                        {
-
-                            BeginInvoke(new Action(delegate
-
-                            {
-
-                                Interlocked.Exchange(ref animationTickPending, 0);
-
-                                if (!disposed && !IsDisposed && animating && Volatile.Read(ref animationPumpGeneration) == generation)
-
-                                    GuardAnimation(AdvanceAnimation);
-
-                            }));
-
-                        }
-
-                        catch (InvalidOperationException) { Interlocked.Exchange(ref animationTickPending, 0); return; }
-
-                    }
-
-                }
-
-            }
-
-            finally { try { timeEndPeriod(1); } catch (Exception) { } }
-
-        });
-
-        thread.IsBackground = true;
-
-        thread.Name = "DqixModelAnimationPump";
-
-        thread.Priority = ThreadPriority.AboveNormal;
-
-        thread.Start();
-
+        int interval = Math.Max(1, (int)Math.Round(1000.0 / Math.Max(1.0, hz)));
+        animationPumpTimer.Stop();
+        animationPumpTimer.Interval = interval;
+        animationPumpTimer.Start();
     }
 
     // Anchors the monotonic clock at the current source position. Every
@@ -5815,7 +5711,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             disposed = true; CancelPending(); searchTimer.Dispose();
 
-            StopAnimationPump(); restPositions = null;
+            StopAnimationPump(); animationPumpTimer.Dispose(); PinCurrentModelCache(null); restPositions = null;
 
             if (wpf != null) wpf.ReleaseMouseCapture();
 
