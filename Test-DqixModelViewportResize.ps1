@@ -301,6 +301,12 @@ try {
     $pink=0
     for($i=0;$i -lt $onFrame.Pixels.Length;$i+=4){if($onFrame.Pixels[$i+2] -eq 230 -and $onFrame.Pixels[$i+1] -eq 65 -and $onFrame.Pixels[$i] -eq 175){$pink++}}
     Assert 'Missing verified texture stays opaque pink even with NativeAlpha below 31' ($pink -gt 100)
+    $triOnly.NativeAlpha=0
+    $zeroPinkFrame=[DqixModelFrame]::new(64,64,28,32,42)
+    [void][DqixModelRasterizer]::Render($zeroPinkFrame,$rasterCamera,$rasterMesh.Parts,$noTexture,[DqixModelRasterOptions]::new(),[Threading.CancellationToken]::None)
+    $pink=0
+    for($i=0;$i -lt $zeroPinkFrame.Pixels.Length;$i+=4){if($zeroPinkFrame.Pixels[$i+2] -eq 230 -and $zeroPinkFrame.Pixels[$i+1] -eq 65 -and $zeroPinkFrame.Pixels[$i] -eq 175){$pink++}}
+    Assert 'Missing verified texture stays opaque pink with NativeAlpha 0' ($pink -gt 100)
     $flatTri=[DqixModelPart]::new();$flatTri.MaterialIndex=1;$flatTri.MaterialName='flat-grey';$flatTri.HasFlatColor=$true;$flatTri.FlatR=181;$flatTri.FlatG=181;$flatTri.FlatB=181
     foreach($p in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0),[Windows.Media.Media3D.Point3D]::new(1,-1,0),[Windows.Media.Media3D.Point3D]::new(0,1,0))){$flatTri.Positions.Add($p)}
     foreach($i in @(0,1,2)){$flatTri.Indices.Add($i)}
@@ -378,27 +384,32 @@ try {
     $mcDoublePixels=0
     for($i=3;$i -lt $mcDouble.Pixels.Length;$i+=4){if($mcDouble.Pixels[$i] -ne 0){$mcDoublePixels++}}
     Assert 'Material capture renders a culled single-sided model two-sided and keeps double-sided faces' ($mcSinglePixels -gt 100 -and $mcDoublePixels -gt 100)
-    # NativeAlpha (native 5-bit material alpha, 0..31) is preview opacity only with real alpha
-    # evidence. 0 is always opaque; 1..30 blends only when the texture has alpha texels below 255
-    # or the part has proven HasAlpha evidence. Without evidence the part stays opaque.
-    function NativeCenter([int]$Alpha,[bool]$Evidence=$false){
+    # NativeAlpha (native 5-bit material alpha, 0..31) is preview opacity with real alpha evidence.
+    # 0 hides the part (base material or BMA0 alpha); 1..30 blends only when the texture has alpha
+    # texels below 255 or the part has proven HasAlpha evidence. Without evidence the part stays
+    # opaque. Views with a blank-model fallback still draw an all-alpha-0 model opaque.
+    function NativeCenter([int]$Alpha,[bool]$Evidence=$false,$Options=$null){
         $p=[DqixModelPart]::new();$p.MaterialIndex=5;$p.MaterialName='native-alpha';$p.HasFlatColor=$true;$p.FlatR=0;$p.FlatG=0;$p.FlatB=255;$p.NativeAlpha=$Alpha;$p.HasAlpha=$Evidence
         foreach($q in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0),[Windows.Media.Media3D.Point3D]::new(1,-1,0),[Windows.Media.Media3D.Point3D]::new(0,1,0))){$p.Positions.Add($q)}
         foreach($i in @(0,1,2)){$p.Indices.Add($i)}
         $m=[DqixModelMesh]::new();$m.Parts.Add($p)
         $f=[DqixModelFrame]::new(64,64,28,32,42)
-        [void][DqixModelRasterizer]::Render($f,$rasterCamera,$m.Parts,$noTexture,[DqixModelRasterOptions]::new(),[Threading.CancellationToken]::None)
+        if($null -eq $Options){$Options=[DqixModelRasterOptions]::new()}
+        [void][DqixModelRasterizer]::Render($f,$rasterCamera,$m.Parts,$noTexture,$Options,[Threading.CancellationToken]::None)
         $c=((32*64)+32)*4
         return @([int]$f.Pixels[$c+2],[int]$f.Pixels[$c+1],[int]$f.Pixels[$c])
     }
     $nativeOpaque=NativeCenter 31;$nativeHalf=NativeCenter 16 $true;$nativeNoEvidence=NativeCenter 16 $false;$nativeZero=NativeCenter 0 $false;$nativeZeroEvidence=NativeCenter 0 $true;$nativeHigh=NativeCenter 99;$nativeLow=NativeCenter (-5)
+    $zeroFallbackOptions=[DqixModelRasterOptions]::new();$zeroFallbackOptions.TwoSided=$false;$zeroFallbackOptions.HonorDoubleSided=$true;$zeroFallbackOptions.FallbackTwoSidedWhenBlank=$true;$zeroFallbackOptions.FallbackIgnoreAlphaWhenBlank=$true
+    $nativeZeroFallback=NativeCenter 0 $true $zeroFallbackOptions
     Assert 'NativeAlpha 31 keeps an opaque flat part fully opaque' ($nativeOpaque[0] -eq 0 -and $nativeOpaque[1] -eq 0 -and $nativeOpaque[2] -eq 255)
     Assert 'NativeAlpha 16 blends only with proven alpha evidence' ($nativeHalf[2] -lt 200 -and $nativeHalf[2] -gt 100 -and $nativeHalf[0] -lt 28 -and $nativeHalf[0] -gt 0)
     Assert 'NativeAlpha 16 without alpha evidence stays opaque' ($nativeNoEvidence[0] -eq 0 -and $nativeNoEvidence[1] -eq 0 -and $nativeNoEvidence[2] -eq 255)
-    Assert 'NativeAlpha 0 stays opaque with and without alpha evidence' ($nativeZero[0] -eq 0 -and $nativeZero[1] -eq 0 -and $nativeZero[2] -eq 255 -and $nativeZeroEvidence[0] -eq 0 -and $nativeZeroEvidence[1] -eq 0 -and $nativeZeroEvidence[2] -eq 255)
+    Assert 'NativeAlpha 0 hides the part with and without alpha evidence' ($nativeZero[0] -eq 28 -and $nativeZero[1] -eq 32 -and $nativeZero[2] -eq 42 -and $nativeZeroEvidence[0] -eq 28 -and $nativeZeroEvidence[1] -eq 32 -and $nativeZeroEvidence[2] -eq 42)
+    Assert 'Alpha-0 blank fallback keeps the all-hidden model visible opaque' ($nativeZeroFallback[0] -eq 0 -and $nativeZeroFallback[1] -eq 0 -and $nativeZeroFallback[2] -eq 255)
     Assert 'NativeAlpha outside 0..31 is skipped and the part stays opaque' ($nativeHigh[0] -eq 0 -and $nativeHigh[1] -eq 0 -and $nativeHigh[2] -eq 255 -and $nativeLow[0] -eq 0 -and $nativeLow[1] -eq 0 -and $nativeLow[2] -eq 255)
-    # Textured parts: texture alpha evidence allows NativeAlpha 16 to blend, NativeAlpha 0 never
-    # blanks, and a model that would be fully transparent retries opaque.
+    # Textured parts: texture alpha evidence allows NativeAlpha 16 to blend, NativeAlpha 0 hides,
+    # and a model with real alpha 1..30 that would be fully transparent retries opaque.
     $alphaPng=Join-Path $env:TEMP ('dqix-alpha-'+[Guid]::NewGuid().ToString('N')+'.png')
     $lowAlphaPng=Join-Path $env:TEMP ('dqix-lowalpha-'+[Guid]::NewGuid().ToString('N')+'.png')
     try {
@@ -424,12 +435,48 @@ try {
         $texturedHalf=TexturedNativePart 16 $alphaTexture
         $texturedZero=TexturedNativePart 0 $alphaTexture
         Assert 'Textured NativeAlpha 16 blends over the background when the texture has alpha texels below 255' ($texturedHalf[2] -lt 200 -and $texturedHalf[2] -gt 100 -and $texturedHalf[0] -gt 0)
-        Assert 'Textured NativeAlpha 0 keeps the part visible and opaque instead of blank' ($texturedZero[0] -eq 0 -and $texturedZero[1] -eq 0 -and $texturedZero[2] -eq 255)
+        Assert 'Textured NativeAlpha 0 hides the part instead of drawing it opaque' ($texturedZero[0] -eq 28 -and $texturedZero[1] -eq 32 -and $texturedZero[2] -eq 42)
         $lowFallback=TexturedNativePart 1 $lowTexture
         Assert 'A model that would render fully transparent falls back to opaque instead of blank' (-not ($lowFallback[0] -eq 28 -and $lowFallback[1] -eq 32 -and $lowFallback[2] -eq 42) -and $lowFallback[2] -lt 100)
     } finally {
         Remove-Item -LiteralPath $alphaPng,$lowAlphaPng -Force -ErrorAction SilentlyContinue
     }
+    # Fix 2: BTA0 (UV) and BMA0 (colour/alpha) tracks on the same material both apply. The old
+    # single FirstOrDefault selected the BTA0 track and dropped the BMA0 colour and alpha.
+    $dual=[DqixModelPart]::new();$dual.MaterialIndex=12;$dual.MaterialName='dual-track';$dual.HasFlatColor=$true;$dual.FlatR=10;$dual.FlatG=20;$dual.FlatB=30;$dual.NativeAlpha=31;$dual.BaseNativeAlpha=31
+    foreach($q in @(@(-1,-1,0),@(1,-1,0),@(0,1,0))){$dual.Positions.Add([Windows.Media.Media3D.Point3D]::new($q[0],$q[1],$q[2]))}
+    foreach($i in @(0,1,2)){$dual.Indices.Add($i)}
+    foreach($uv in @(@(0,0),@(1,0),@(0.5,1))){$dual.UV.Add([Windows.Point]::new($uv[0],$uv[1]))}
+    $dualAddr=[DqixModelResources+Addressing]::new();$dualAddr.Width=8;$dualAddr.Height=8;$dualAddr.TransformResolved=$true;$dual.Address=$dualAddr
+    $dualMesh=[DqixModelMesh]::new();$dualMesh.Parts.Add($dual)
+    $uvTrack=[DqixModelMaterialTrack]::new();$uvTrack.Material='dual-track';$uvTrack.Frames=2;$uvTrack.UV=$true
+    $uvChannels=New-Object 'int[][]' 5
+    $uvChannels[0]=[int[]]@(4096,8192);$uvChannels[1]=[int[]]@(4096,4096);$uvChannels[2]=[int[]]@(0x10000000,0x10000000);$uvChannels[3]=[int[]]@(0,1234);$uvChannels[4]=[int[]]@(0,0)
+    $uvTrack.Channels=$uvChannels
+    $colourTrack=[DqixModelMaterialTrack]::new();$colourTrack.Material='dual-track';$colourTrack.Frames=2;$colourTrack.UV=$false
+    $colourChannels=New-Object 'int[][]' 5
+    $colourChannels[0]=[int[]]@(0x7FFF,0x7FFF);$colourChannels[1]=[int[]]@(0x7FFF,0x7FFF);$colourChannels[2]=[int[]]@(0,0);$colourChannels[3]=[int[]]@(0,0);$colourChannels[4]=[int[]]@(31,7)
+    $colourTrack.Channels=$colourChannels
+    $dualMesh.MaterialTracks.Add($uvTrack);$dualMesh.MaterialTracks.Add($colourTrack)
+    [DqixModelSkin]::ApplyMaterialAnimation($dualMesh,1)
+    Assert 'BTA0 UV and BMA0 colour/alpha tracks both apply to one material' ($dual.ApplyMaterial -and $dual.NativeAlpha -eq 7 -and $dualAddr.ScaleX -eq 8192 -and $dualAddr.TranslateX -eq 1234)
+    # Fix 3: a part flagged from SBC node visibility 0 is skipped by raster and picker even when
+    # the blank fallback retries are on.
+    $hiddenTri=[DqixModelPart]::new();$hiddenTri.MaterialIndex=13;$hiddenTri.MaterialName='sbc-hidden';$hiddenTri.HasFlatColor=$true;$hiddenTri.FlatR=255;$hiddenTri.FlatG=0;$hiddenTri.FlatB=0;$hiddenTri.HiddenByNodeVisibility=$true
+    foreach($q in @([Windows.Media.Media3D.Point3D]::new(-1,-1,0),[Windows.Media.Media3D.Point3D]::new(1,-1,0),[Windows.Media.Media3D.Point3D]::new(0,1,0))){$hiddenTri.Positions.Add($q)}
+    foreach($i in @(0,1,2)){$hiddenTri.Indices.Add($i)}
+    $hiddenMesh=[DqixModelMesh]::new();$hiddenMesh.Parts.Add($hiddenTri)
+    $hiddenFrame=[DqixModelFrame]::new(64,64,28,32,42)
+    [void][DqixModelRasterizer]::Render($hiddenFrame,$rasterCamera,$hiddenMesh.Parts,$noTexture,$zeroFallbackOptions,[Threading.CancellationToken]::None)
+    $hc=((32*64)+32)*4
+    $hiddenCenter=@([int]$hiddenFrame.Pixels[$hc+2],[int]$hiddenFrame.Pixels[$hc+1],[int]$hiddenFrame.Pixels[$hc])
+    $hiddenPick=[DqixModelPicker]::Pick($hiddenMesh.Parts,$rasterCamera,0.0,0.0,1.0,$true)
+    Assert 'SBC node visibility 0 hides its part from raster and picker' ($hiddenCenter[0] -eq 28 -and $hiddenCenter[1] -eq 32 -and $hiddenCenter[2] -eq 42 -and $hiddenPick -eq -1)
+    $hiddenTri.HiddenByNodeVisibility=$false
+    $shownFrame=[DqixModelFrame]::new(64,64,28,32,42)
+    [void][DqixModelRasterizer]::Render($shownFrame,$rasterCamera,$hiddenMesh.Parts,$noTexture,$zeroFallbackOptions,[Threading.CancellationToken]::None)
+    $shownPick=[DqixModelPicker]::Pick($hiddenMesh.Parts,$rasterCamera,0.0,0.0,1.0,$true)
+    Assert 'A visible part still renders and picks normally' ([int]$shownFrame.Pixels[$hc+2] -eq 255 -and [int]$shownFrame.Pixels[$hc+1] -eq 0 -and [int]$shownFrame.Pixels[$hc] -eq 0 -and $shownPick -eq 0)
     # Jay 2026-12-22: a model that renders zero pixels only because alpha transparency hides every
     # texel retries with alpha ignored (opaque RGB). Real alpha stays in use whenever any pixel
     # already shows. The main raster object is shared by rest and posed clip views, and the 44x44

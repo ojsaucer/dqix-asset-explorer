@@ -2634,7 +2634,26 @@ public sealed class DqixModelResources
                     var nativeNames = new string[nativeModels.Length];
                     foreach (var binding in bindings) if (binding.Model >= 0 && nativeNames[binding.Model] == null) nativeNames[binding.Model] = binding.ModelName ?? "";
                     var meshes = new DqixModelMesh[daes.Length];
-                    for (int index = 0; index < daes.Length; index++) meshes[index] = DqixModelGeometry.Read(daes[index], token);
+                    DqixNsbmdModel nativeScene = null;
+                    try { nativeScene = DqixNsbmd.ReadGeometry(native, context.NativePath); }
+                    catch (Exception error) { if (error is OperationCanceledException) throw; }
+                    bool nativeHasHiddenDraws = false;
+                    if (nativeScene != null) foreach (DqixNsbmdDraw draw in nativeScene.RenderDraws) if (!draw.Visible) { nativeHasHiddenDraws = true; break; }
+                    for (int index = 0; index < daes.Length; index++)
+                    {
+                        meshes[index] = DqixModelGeometry.Read(daes[index], token);
+                        if (nativeHasHiddenDraws && String.Equals(nativeScene.ModelName ?? "", meshes[index].ModelName ?? "", StringComparison.Ordinal))
+                        {
+                            bool[] hidden = new bool[nativeScene.RenderDraws.Count];
+                            int[] drawMaterials = new int[nativeScene.RenderDraws.Count];
+                            for (int d = 0; d < nativeScene.RenderDraws.Count; d++)
+                            {
+                                hidden[d] = !nativeScene.RenderDraws[d].Visible;
+                                drawMaterials[d] = nativeScene.RenderDraws[d].MaterialIndex;
+                            }
+                            meshes[index] = DqixModelGeometry.Read(daes[index], token, hidden, drawMaterials);
+                        }
+                    }
                     // Phase 3: capture the native texture resource for pattern frame resolution.
                     DqixTextureEvidence.Resource nativeResource = null;
                     try { nativeResource = DqixTextureEvidence.Read(copy); } catch { }
@@ -4386,6 +4405,14 @@ public sealed class DqixNsbmdTexture
     public string Provenance;
 }
 
+// One SBC shape draw in render-script order. MaterialIndex is the material bound by the last MAT
+// command; NodeIndex and Visible come from the NODE command (0x02) that set the current node.
+public sealed class DqixNsbmdDraw
+{
+    public int Ordinal, ShapeIndex, MaterialIndex = -1, NodeIndex = -1;
+    public bool Visible = true;
+}
+
 public sealed class DqixNsbmdModel
 {
     public string Source;
@@ -4394,6 +4421,7 @@ public sealed class DqixNsbmdModel
     public int VertexCount, PolygonCount, TriangleCount, QuadCount;
     public readonly List<DqixNsbmdNode> Nodes = new List<DqixNsbmdNode>();
     public readonly List<DqixNsbmdShape> Shapes = new List<DqixNsbmdShape>();
+    public readonly List<DqixNsbmdDraw> RenderDraws = new List<DqixNsbmdDraw>();
     public readonly List<DqixNsbmdMaterial> Materials = new List<DqixNsbmdMaterial>();
     public readonly List<DqixNsbmdTexture> Textures = new List<DqixNsbmdTexture>();
     public readonly List<int[]> Palettes = new List<int[]>();
@@ -6128,6 +6156,18 @@ public static class DqixNsbmd
 
     public static DqixNsbmdModel Read(byte[] bytes, string source)
     {
+        return ReadCore(bytes, source, true);
+    }
+
+    // Reads model, node, shape, material, and SBC draw state without decoding TEX0. Used when the
+    // loader only needs the render-script visibility state for a preview that already has textures.
+    public static DqixNsbmdModel ReadGeometry(byte[] bytes, string source)
+    {
+        return ReadCore(bytes, source, false);
+    }
+
+    static DqixNsbmdModel ReadCore(byte[] bytes, string source, bool loadTextures)
+    {
         Need(bytes != null, "Model bytes are null.");
         Need(bytes.Length >= 0x14 && bytes.Length <= MaxBytes, "Model size " + (bytes == null ? 0 : bytes.Length) + " is outside [20, " + MaxBytes + "].");
         string stamp = Encoding.ASCII.GetString(bytes, 0, 4);
@@ -6153,7 +6193,7 @@ public static class DqixNsbmd
         }
         Need(mdl >= 0, "No MDL0 section in a BMD0 container.");
         ReadMdl(bytes, mdl, model);
-        if (tex >= 0)
+        if (tex >= 0 && loadTextures)
         {
             model.HasEmbeddedTextures = true;
             ReadTex0(bytes, tex, model, source);
@@ -6538,6 +6578,8 @@ public static class DqixNsbmd
     static void ReadRenderCommands(byte[] b, int m, int at, int limit, DqixNsbmdModel model)
     {
         int cursor = at, material = -1, guard = 0;
+        int currentNode = -1;
+        bool currentNodeVisible = true;
         int up = (int)U32(b, m + 0x1C), down = (int)U32(b, m + 0x20);
         DqixNsbmdSkin current = null;
         DqixNsbmdSkin[] stack = new DqixNsbmdSkin[256];
@@ -6556,6 +6598,10 @@ public static class DqixNsbmd
             else if (command == 5)
             {
                 int shape = U8(b, cursor); cursor += 1;
+                DqixNsbmdDraw draw = new DqixNsbmdDraw();
+                draw.Ordinal = model.RenderDraws.Count; draw.ShapeIndex = shape; draw.MaterialIndex = material;
+                draw.NodeIndex = currentNode; draw.Visible = currentNodeVisible;
+                model.RenderDraws.Add(draw);
                 if (shape < model.Shapes.Count && material >= 0 && material < model.Materials.Count) model.Shapes[shape].MaterialIndex = material;
                 if (shape < model.Shapes.Count)
                 {
@@ -6568,7 +6614,17 @@ public static class DqixNsbmd
                     DqixNsbmdSkin skin = current.Copy(); skin.MeshIndex = shape; model.Skins.Add(skin);
                 }
             }
-            else if (command == 2) cursor += 2;
+            else if (command == 2)
+            {
+                // NODE command: lower bit 1 displays the node and its shapes; 0 suppresses drawing
+                // the shapes on this node. Children stay independent; parent transforms are kept.
+                Need(cursor + 2 <= limit, "Render script node command at " + (cursor - 1) + " leaves the script end " + limit + ".");
+                int node = U8(b, cursor);
+                int visibility = U8(b, cursor + 1);
+                cursor += 2;
+                currentNode = node;
+                currentNodeVisible = (visibility & 1) != 0;
+            }
             else if (command == 3)
             {
                 int slot = U8(b, cursor); cursor += 1;

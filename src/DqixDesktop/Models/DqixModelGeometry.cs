@@ -12,6 +12,9 @@ using System.Windows.Media.Media3D;
 public sealed class DqixModelPart
 {
     public int MaterialIndex;
+    // True when the native SBC render script draws this primitive on an SBC NODE command whose
+    // lower visibility bit was 0. The rasterizer and picker skip it; the parent transform is
+    // still used for children, so only this node's shapes are hidden.
     // Assigned when several converter geometries/native models are merged into one scene. -1 means the part has
     // no proven native model ordinal (single-model geometries keep the loader's default of a stable ordinal).
     public int ModelIndex = -1;
@@ -21,6 +24,7 @@ public sealed class DqixModelPart
     public string BaseTexturePath, BaseTextureSHA256;
     public string Disposition = "missing-texture", Reason = "No verified source-specific texture binding.";
     public bool HasAlpha;
+    public bool HiddenByNodeVisibility;
     // A textureless material resolved to its native diffuse colour (a flat base colour): FlatR/FlatG/FlatB are the
     // DS RGB555 diffuse channels already expanded to 8-bit. NativeAlpha and DoubleSided record the native polygon
     // attributes. Preview opacity and face culling use them as coarse display evidence only (31 = opaque; a part
@@ -155,10 +159,17 @@ public sealed class DqixModelPatternClip
 // Restricted to the proven Apicula static dialect. This is not a general COLLADA importer.
 public static class DqixModelGeometry
 {
-    public const string Version = "dqix-animated-dae-9-parent-transforms-nonplanar-preview";
+    public const string Version = "dqix-animated-dae-10-sbc-node-visibility";
     public static DqixModelMesh Read(string path, CancellationToken token)
     {
-        return new Reader(token).Read(path);
+        return new Reader(token).Read(path, null, null);
+    }
+    // Optional native SBC visibility map: one entry per converter primitive in draw order. It is
+    // applied only when the converter primitive count and material-index sequence match the SBC
+    // draw list exactly; otherwise the map is ignored so no geometry is hidden on a guess.
+    public static DqixModelMesh Read(string path, CancellationToken token, bool[] hiddenPrimitives, int[] primitiveMaterials)
+    {
+        return new Reader(token).Read(path, hiddenPrimitives, primitiveMaterials);
     }
     private sealed class Reader
     {
@@ -318,7 +329,7 @@ public static class DqixModelGeometry
                 "No unambiguous interior diagonal for concave quad.");
             return new[] { 0, 1, 3, 1, 2, 3 };
         }
-        public DqixModelMesh Read(string path)
+        public DqixModelMesh Read(string path, bool[] hiddenPrimitives, int[] primitiveMaterials)
         {
             token.ThrowIfCancellationRequested();
             DqixViewerStartup.NoLinks(path);
@@ -526,19 +537,35 @@ public static class DqixModelGeometry
             }
             else Check(target == geometries[0], "Instance geometry mismatch.");
             var materialBindings = instance.Descendants(N + "instance_material").ToArray();
-            foreach (var primitive in mesh.Elements().Where(e => e.Name == N + "polylist" || e.Name == N + "triangles"))
+            var primitiveElements = mesh.Elements().Where(e => e.Name == N + "polylist" || e.Name == N + "triangles").ToArray();
+            bool useHidden = hiddenPrimitives != null && primitiveMaterials != null &&
+                hiddenPrimitives.Length == primitiveElements.Length && primitiveMaterials.Length == primitiveElements.Length;
+            if (useHidden)
+            {
+                for (int p = 0; p < primitiveElements.Length && useHidden; p++)
+                {
+                    var b = materialBindings.Where(e => A(e, "symbol") == A(primitiveElements[p], "material")).ToArray();
+                    if (b.Length != 1) { useHidden = false; break; }
+                    int m = Array.IndexOf(materials, resolve(A(b[0], "target")));
+                    if (m < 0 || m != primitiveMaterials[p]) useHidden = false;
+                }
+            }
+            int primitiveOrdinal = 0;
+            foreach (var primitive in primitiveElements)
             {
                 token.ThrowIfCancellationRequested();
                 var bindings = materialBindings.Where(e => A(e, "symbol") == A(primitive, "material")).ToArray();
                 Check(bindings.Length == 1, "Ambiguous geometry material symbol.");
                 int material = Array.IndexOf(materials, resolve(A(bindings[0], "target"))); Check(material >= 0, "Invalid material target.");
+                bool hiddenByNode = useHidden && hiddenPrimitives[primitiveOrdinal];
+                primitiveOrdinal++;
                 var pi = primitive.Elements(N + "input").ToArray();
                 Check(pi.Length == 1 && A(pi[0], "semantic") == "VERTEX" && A(pi[0], "offset") == "0" &&
                     resolve(A(pi[0], "source")) == vertices, "Split geometry indices are unsupported.");
                 var indexes = Indices(primitive.Element(N + "p").Value); int count = I(A(primitive, "count")); Check(count <= 30000, "Polygon limit.");
                 var counts = primitive.Name == N + "triangles" ? Enumerable.Repeat(3, count).ToArray() : Indices(primitive.Element(N + "vcount").Value);
                 Check(counts.Length == count && counts.Sum(x => (long)x) == indexes.Length, "Primitive index count mismatch.");
-                var part = new DqixModelPart { MaterialIndex = material, MaterialName = result.MaterialNames[material] };
+                var part = new DqixModelPart { MaterialIndex = material, MaterialName = result.MaterialNames[material], HiddenByNodeVisibility = hiddenByNode };
                 if (uv == null)
                 {
                     part.Disposition = "explicit-untextured";
@@ -600,7 +627,7 @@ public static class DqixModelGeometry
             }
             long triangleIndices = result.Parts.Sum(p => (long)p.Indices.Count);
             Check(result.Parts.Count > 0 && triangleIndices > 0 && triangleIndices <= 180000, "Empty geometry or triangle limit.");
-            result.Parts = result.Parts.GroupBy(p => p.MaterialIndex).Select(group => {
+            result.Parts = result.Parts.GroupBy(p => new { p.MaterialIndex, p.HiddenByNodeVisibility }).Select(group => {
                 var p = group.First(); p.Indices = group.SelectMany(x => x.Indices).ToList(); return p;
             }).ToList();
             var animationLibraries = doc.Descendants(N + "library_animations").ToArray();
