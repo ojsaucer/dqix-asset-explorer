@@ -2324,13 +2324,36 @@ public sealed class DqixModelResources
         }
         return files;
     }
+    readonly object cachePinGate = new object();
+    readonly HashSet<string> pinnedCacheDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    public void PinCacheDirectory(string directory)
+    {
+        if (String.IsNullOrEmpty(directory)) return;
+        try { string full = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); lock (cachePinGate) pinnedCacheDirectories.Add(full); }
+        catch (Exception) { }
+    }
+    public void UnpinCacheDirectory(string directory)
+    {
+        if (String.IsNullOrEmpty(directory)) return;
+        try { string full = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); lock (cachePinGate) pinnedCacheDirectories.Remove(full); }
+        catch (Exception) { }
+    }
+    bool CacheDirectoryPinned(string directory)
+    {
+        try { string full = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); lock (cachePinGate) return pinnedCacheDirectories.Contains(full); }
+        catch (Exception) { return false; }
+    }
     private void Prune()
     {
         var entries = new DirectoryInfo(cache).GetDirectories().Where(d => HashText(d.Name)).OrderBy(d => d.LastWriteTimeUtc).ToList();
         long bytes = entries.Sum(d => CacheFiles(d.FullName).Sum(f => new FileInfo(f).Length));
         while (entries.Count > 48 || bytes > 402653184)
         {
-            var entry = entries[0]; entries.RemoveAt(0);
+            DirectoryInfo entry = null;
+            foreach (var candidate in entries)
+                if (!CacheDirectoryPinned(candidate.FullName)) { entry = candidate; break; }
+            if (entry == null) break;
+            entries.Remove(entry);
             DqixViewerStartup.NoLinks(entry.FullName);
             try { long size = CacheFiles(entry.FullName).Sum(f => new FileInfo(f).Length); Directory.Delete(entry.FullName, true); bytes -= size; }
             catch (IOException) { }

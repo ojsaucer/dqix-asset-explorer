@@ -3254,7 +3254,8 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         if (existing == null || !picker.Items.Contains(existing)) return false;
         if (String.Equals(SelectedMapId, existing, StringComparison.Ordinal))
         {
-            if (Failed) Start(existing);
+            // A re-pick of the same map raises no picker event; reload it as a first pick does.
+            Start(existing);
             return true;
         }
         picker.SelectedItem = existing;

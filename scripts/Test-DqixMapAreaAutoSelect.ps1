@@ -139,6 +139,10 @@ try{
         $faultViewer.MapBrowser.SelectSource('data\pack_lv5\minimap.gp2 > C01M0001.obg')
         Pump {($faultViewer.MapBrowser.PreviewReady -and $faultViewer.MapBrowser.StatusText -like 'Preview only*') -or $faultViewer.MapBrowser.LastError}
         Assert 'A workspace without AREA_MODEL_MANIFEST still previews the 2D C01 map' ($faultViewer.MapBrowser.PreviewReady -and !$faultViewer.MapBrowser.LastError -and $faultViewer.MapBrowser.CurrentSource -ceq 'data\pack_lv5\minimap.gp2 > C01M0001.obg')
+        $faultViewer.MapBrowser.SelectSource('data\pack_lv5\minimap.gp2 > C01M0001.obg')
+        $reloadedImmediately=-not $faultViewer.MapBrowser.PreviewReady
+        Pump {$faultViewer.MapBrowser.PreviewReady -and !$faultViewer.MapBrowser.LastError}
+        Assert 'Selecting the same map row again reloads it as a first pick does' ($reloadedImmediately -and $faultViewer.MapBrowser.PreviewReady -and $faultViewer.MapBrowser.CurrentSource -ceq 'data\pack_lv5\minimap.gp2 > C01M0001.obg')
         Assert 'With auto-select off the 3D panel stays unchanged when the manifest is missing' ($null -eq $faultViewer.MapView.SelectedMapId -and $faultViewer.MapView.StatusLine -notlike '*AREA_MODEL_MANIFEST*')
         $faultAuto.Checked=$true
         Pump {$faultViewer.MapView.StatusLine -like 'No 3D map selected:*AREA_MODEL_MANIFEST is missing*' -and $faultViewer.MapBrowser.StatusText -like '*AREA_MODEL_MANIFEST is missing*'}

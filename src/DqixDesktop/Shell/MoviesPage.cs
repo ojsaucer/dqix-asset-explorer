@@ -389,7 +389,9 @@ namespace Dqix.Working
 
         void SelectMovieIndex(int index)
         {
-            if (index >= 0 && index < list.Items.Count) list.SelectedIndex = index;
+            if (index < 0 || index >= list.Items.Count) return;
+            if (list.SelectedIndex == index) ShowSelected();
+            else list.SelectedIndex = index;
             pendingSelection = null;
             pendingSelectionByPath = false;
         }
