@@ -175,9 +175,30 @@ public static class StartupRegression
         }
         Check(prior==Hash(Path.Combine(cancelled,"catalog.bin")),"cancelled rebuild preserves previous complete cache");
         using(var held=new FileStream(Path.Combine(cancelled,"build.lock"),FileMode.Open,FileAccess.ReadWrite,FileShare.None))
-        using(var token=new CancellationTokenSource(100))
-            Fail(delegate{using(var c=DqixViewerStartup.Load(root,cancelled,"schema",inputs,token.Token,Log)){}},
-                "OperationCanceledException","waiting builder cancellation");
+        {
+            // The timer-based CancellationTokenSource(ms) crashed powershell.exe with a
+            // NullReferenceException in NotifyCancellation when the timer thread raced Dispose()
+            // (pipeline #588, exit code 2). Cancel from a thread that is joined before Dispose().
+            var token=new CancellationTokenSource();
+            Exception cancelFailure=null;
+            var canceller=new Thread(delegate(){
+                try{ Thread.Sleep(100); token.Cancel(); }
+                catch(Exception e){ cancelFailure=e; }
+            });
+            canceller.IsBackground=true;
+            canceller.Start();
+            try
+            {
+                Fail(delegate{using(var c=DqixViewerStartup.Load(root,cancelled,"schema",inputs,token.Token,Log)){}},
+                    "OperationCanceledException","waiting builder cancellation");
+            }
+            finally
+            {
+                canceller.Join();
+                token.Dispose();
+            }
+            Check(cancelFailure==null,"cancellation thread completed without error");
+        }
         int cold=0,warm=0;Exception error=null;string parallel=Path.Combine(home,"parallel");
         ThreadStart build=delegate{try{using(var c=DqixViewerStartup.Load(root,parallel,"schema",inputs,CancellationToken.None,Log)){if(c.CacheState=="cold")Interlocked.Increment(ref cold);else Interlocked.Increment(ref warm);}}catch(Exception e){error=e;}};
         var a=new Thread(build);var bthread=new Thread(build);a.Start();bthread.Start();
@@ -237,3 +258,4 @@ if($extraStartup.Count -ne 0){throw ('Initialize-DqixViewerStartup.ps1 helper li
 [ordered]@{Status='passed';Assertions=[StartupRegression]::Passed.Count+3;Checks=[StartupRegression]::Passed;ReparseRejected=$true;Events=[StartupRegression]::Events;Artifacts=$run}|ConvertTo-Json -Depth 8|Set-Content "$run\summary.json" -Encoding UTF8
 Write-Output "$([StartupRegression]::Passed.Count+3) startup assertions passed: $run"
 Clear-DqixTestRun -Path $run -Quiet
+exit 0

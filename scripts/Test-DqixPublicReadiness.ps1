@@ -448,6 +448,7 @@ try {
                         ScanMilliseconds = 0
                         SkipReports = 0
                         SkipLines = @()
+                        PassLines = @()
                         ExitCode = 124
                         Stdout = ''
                         Stderr = ('Suite timed out after ' + $SuiteTimeoutMinutes + ' minutes.')
