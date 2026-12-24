@@ -81,6 +81,10 @@ $script:ExpectedRows = 104031
 $script:ExpectedNonGap = 96568
 $script:SchemaVersion = 2
 $script:BaselineDate = '2026-12-18'
+$script:NotApplicableReasonAlignmentPadding = 'erased-0xFF inter-file alignment padding to 512-byte file boundary'
+$script:NotApplicableReasonRomTail = 'erased-0xFF ROM tail'
+$script:NotApplicableReasonDsiExtendedHeader = 'DSi extended-header hash slots + RSA-1024 signature; platform metadata, not a game asset'
+$script:NotApplicableReasonSource = 'work/v1-unreferenced-research commit 561e52adad851dc884555ab595824188f5704099 (docs/workbench/v1-unreferenced-research-2026-12-23.md and tests/coverage/Invoke-DqixUnreferencedGapProof.py)'
 
 Add-Type -AssemblyName Microsoft.VisualBasic
 Add-Type -TypeDefinition @"
@@ -1147,7 +1151,7 @@ $header = @(
     'raw_export','raw_export_hash_match','hash_verification',
     'preview','preview_family_run','converted_export','converted_export_common_format',
     'gui_verification',
-    'failure','failure_reason','evidence_refs'
+    'failure','failure_reason','evidence_refs','not_applicable_reason'
 )
 
 $ledgerFolder = Split-Path -Parent ([IO.Path]::GetFullPath($LedgerPath))
@@ -1167,6 +1171,7 @@ $allHashes = New-Object 'System.Collections.Generic.HashSet[string]'
 $nonGapHashes = New-Object 'System.Collections.Generic.HashSet[string]'
 $sourceBytesNo = 0
 $classificationIdentified = 0; $classificationProbable = 0; $classificationUnknown = 0; $classificationGap = 0
+$naReasonPadding = 0; $naReasonTail = 0; $naReasonDsi = 0
 $rawFailedCount = 0
 
 $csvSpecials = [char[]]@(',', '"', "`r", "`n")
@@ -1181,6 +1186,22 @@ try {
         $layer = [string]$entry['Layer']
         $size = [string]$entry['Size']
         $nonGap = if ($fam -eq 'unreferenced') { 0 } else { 1 }
+        # Proven not-applicable reason on every unreferenced gap row; empty on every non-gap row.
+        $naReason = ''
+        if ($nonGap -eq 0) {
+            if ($layer -ne 'gap') { Fail ('unreferenced row is not layer=gap: ' + $rid) }
+            if ($rid -eq 'gap:0x00000200' -and [int64]$size -eq 15872) {
+                $naReason = $script:NotApplicableReasonDsiExtendedHeader; $naReasonDsi++
+            } elseif ($rid -eq 'gap:0x0F5F7C3C' -and [int64]$size -eq 10519492) {
+                $naReason = $script:NotApplicableReasonRomTail; $naReasonTail++
+            } elseif ([int64]$size -ge 4 -and [int64]$size -le 508 -and (([int64]$entry['Offset'] + [int64]$size) % 512) -eq 0) {
+                $naReason = $script:NotApplicableReasonAlignmentPadding; $naReasonPadding++
+            } else {
+                Fail ('unreferenced row has no proven gap reason: ' + $rid)
+            }
+        } elseif ($layer -eq 'gap') {
+            Fail ('layer=gap row is not family unreferenced: ' + $rid)
+        }
         $dupOf = [string]$entry['DuplicateOf']
         $dupFlag = if ($dupOf.Length -gt 0) { 1 } else { 0 }
         $extraction = [string]$entry['ExtractionAvailability']
@@ -1354,7 +1375,8 @@ try {
         $pathEsc = if ($path.IndexOfAny($csvSpecials) -ge 0) { '"' + $path.Replace('"', '""') + '"' } else { $path }
         $targetEsc = if ($routeTarget.IndexOfAny($csvSpecials) -ge 0) { '"' + $routeTarget.Replace('"', '""') + '"' } else { $routeTarget }
         $reasonEsc = if ($reasonText.IndexOfAny($csvSpecials) -ge 0) { '"' + $reasonText.Replace('"', '""') + '"' } else { $reasonText }
-        $line = [string]$script:SchemaVersion + ',' + $rid + ',' + $sha + ',' + $pathEsc + ',' + $fam + ',' + $fmt + ',' + $layer + ',' + $size + ',' + [string]$nonGap + ',' + [string]$dupFlag + ',' + $dupOf + ',' + $extraction + ',' + $vals[0] + ',' + $vals[1] + ',' + $vals[2] + ',' + $classStatus + ',' + $vals[3] + ',' + $routeOutcome + ',' + $targetEsc + ',' + $vals[4] + ',' + $vals[5] + ',' + $vals[6] + ',' + $vals[7] + ',' + $vals[8] + ',' + $vals[9] + ',' + $vals[10] + ',' + $vals[11] + ',' + $commonVal + ',' + $vals[12] + ',' + $vals[13] + ',' + $reasonEsc + ',' + $refsText
+        $naReasonEsc = if ($naReason.IndexOfAny($csvSpecials) -ge 0) { '"' + $naReason.Replace('"', '""') + '"' } else { $naReason }
+        $line = [string]$script:SchemaVersion + ',' + $rid + ',' + $sha + ',' + $pathEsc + ',' + $fam + ',' + $fmt + ',' + $layer + ',' + $size + ',' + [string]$nonGap + ',' + [string]$dupFlag + ',' + $dupOf + ',' + $extraction + ',' + $vals[0] + ',' + $vals[1] + ',' + $vals[2] + ',' + $classStatus + ',' + $vals[3] + ',' + $routeOutcome + ',' + $targetEsc + ',' + $vals[4] + ',' + $vals[5] + ',' + $vals[6] + ',' + $vals[7] + ',' + $vals[8] + ',' + $vals[9] + ',' + $vals[10] + ',' + $vals[11] + ',' + $commonVal + ',' + $vals[12] + ',' + $vals[13] + ',' + $reasonEsc + ',' + $refsText + ',' + $naReasonEsc
         $writer.WriteLine($line)
     }
 } finally {
@@ -1377,6 +1399,7 @@ if ($metadataIds.Count -ne 13 -or $hexIds.Count -ne 11 -or $rawSucceeds.Count -l
     Fail ('receipt row sets are metadata=' + $metadataIds.Count + ' hex=' + $hexIds.Count + ' raw=' + $rawSucceeds.Count + ' rawHashMatch=' + $rawHashMatch.Count + '; expected metadata=13 hex=11 raw>=101 rawHashMatch=raw')
 }
 if ($classificationGap -ne 7463) { Fail ('classification gap rows ' + $classificationGap + ' did not match 7,463') }
+if ($naReasonPadding -ne 7461 -or $naReasonTail -ne 1 -or $naReasonDsi -ne 1) { Fail ('not-applicable reasons padding/tail/dsi ' + $naReasonPadding + '/' + $naReasonTail + '/' + $naReasonDsi + ' did not match 7,461/1/1') }
 if ($classificationIdentified -ne [int]$inventorySummary['IdentifiedEntries']) { Fail ('classification identified ' + $classificationIdentified + ' did not match inventory IdentifiedEntries ' + $inventorySummary['IdentifiedEntries']) }
 if ($classificationProbable -ne [int]$inventorySummary['ProbableEntries']) { Fail ('classification probable ' + $classificationProbable + ' did not match inventory ProbableEntries ' + $inventorySummary['ProbableEntries']) }
 if (($classificationUnknown + $classificationGap) -ne [int]$inventorySummary['UnknownEntries']) { Fail ('classification unknown+gap ' + ($classificationUnknown + $classificationGap) + ' did not match inventory UnknownEntries ' + $inventorySummary['UnknownEntries']) }
@@ -1596,6 +1619,18 @@ $summaryObject = [ordered]@{
         Total = ($classificationIdentified + $classificationProbable + $classificationUnknown + $classificationGap)
         Rule = 'classification=yes for identified or probable inventory rows; no for unknown non-gap rows; not_applicable for the 7,463 unreferenced gap rows. classification_status records the per-row value.'
     }
+    NotApplicableReasonAccounting = [ordered]@{
+        Column = 'not_applicable_reason'
+        RowCount = ($naReasonPadding + $naReasonTail + $naReasonDsi)
+        AlignmentPaddingRows = $naReasonPadding
+        RomTailRows = $naReasonTail
+        DsiExtendedHeaderRows = $naReasonDsi
+        AlignmentPaddingReason = $script:NotApplicableReasonAlignmentPadding
+        RomTailReason = $script:NotApplicableReasonRomTail
+        DsiExtendedHeaderReason = $script:NotApplicableReasonDsiExtendedHeader
+        Rule = 'not_applicable_reason is recorded on every unreferenced gap row (family=unreferenced, layer=gap) and is empty on every non-gap row. It states the proven reason from the 2026-12-23 research: 7,461 erased-0xFF inter-file alignment padding rows, 1 erased-0xFF ROM tail row, and 1 DSi extended-header platform metadata row. Row counts, family and denominators are unchanged.'
+        Source = $script:NotApplicableReasonSource
+    }
     RouteAccounting = [ordered]@{
         SpecializedViewerAllRows = $routeViewerAll
         GenericInspectorAllRows = $routeGenericAll
@@ -1693,7 +1728,8 @@ $summaryObject = [ordered]@{
             'Stale earlier coverage reports (resource-coverage-summary.json, resource-coverage.csv, resource-coverage-by-family.csv, whole-rom-coverage report content, per-resource-capability and inventory-coverage-2026-12-15 bodies, viewer-coverage-audit body) were removed or replaced by superseded pointers.',
             'Agent 2 per-row preview manifest (docs/workbench/manifests/agent2-preview-manifest.csv, 104,031 rows, SHA-256 194daa23357e2f47d4c9da446ee10f4d352d229e18667fd657d05f99c80451f6) is now ingested with actual columns resource_id, content_sha256, status, reason, original_path, family, viewer_target, scope, preview_kind, output_count, output_sha256, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms. content_sha256 is checked against the inventory SHA-256 and inventory_sha256 against the inventory pin; preview=yes only when status is PASS, scope is full_row and any supplied output_sha256 is a 64-hex hash; 82,963 pass and 21,068 named refusals.',
             'Agent 2 per-row converted-export manifest (docs/workbench/manifests/agent2-converted-export-manifest.csv, 104,031 rows, SHA-256 f36fd1152f29209cff4e4646397ae3be6d0234475639d1eccdc70ae1dabafafd) is now ingested with actual columns resource_id, source_sha256, status, reason, original_path, family, export_kind, output_count, output_bytes, output_sha256, verification_mode, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms. source_sha256 is mapped to content_sha256 and checked against the inventory SHA-256; converted_export=yes only when status is PASS, output_sha256 is a 64-hex hash and output_bytes is a non-negative integer; 83,579 pass and 20,452 named refusals.',
-            'Both Agent 2 manifest SHA-256 values are recorded in summary.Sources; the verifier requires both manifests loaded at their canonical paths and checks those source hashes.'
+            'Both Agent 2 manifest SHA-256 values are recorded in summary.Sources; the verifier requires both manifests loaded at their canonical paths and checks those source hashes.',
+            'Added ledger column not_applicable_reason on the 7,463 unreferenced gap rows: 7,461 erased-0xFF inter-file alignment padding rows to a 512-byte file boundary, 1 erased-0xFF ROM tail row, and 1 DSi extended-header platform metadata row. Row counts, family and denominators are unchanged; non-gap rows have an empty not_applicable_reason.'
         )
     }
     ManualVsAutomated = [ordered]@{
@@ -1770,6 +1806,7 @@ function Build-MarkdownSummary($S) {
         Add-Line ('| `' + $c.Name + '` | ' + ([string]$c.Definition).Replace('|', '/') + ' | ' + ([string]$c.MeasuredRule).Replace('|', '/') + ' |')
     }
     Add-Line ('| `converted_export_common_format` | ' + ([string]$S.ConvertedExportCommonFormat.Definition).Replace('|', '/') + ' | ' + ([string]$S.ConvertedExportCommonFormat.MeasuredRule).Replace('|', '/') + ' |')
+    Add-Line ('| `not_applicable_reason` | The proven reason the row is not applicable: all 7,463 rows are unreferenced ROM gaps with no source file or viewer. Empty for every non-gap row. | Recorded on every row with family `unreferenced` (layer `gap`): 7,461 erased-0xFF inter-file alignment padding rows, 1 erased-0xFF ROM tail row, 1 DSi extended-header platform metadata row. Counts, family and denominators are unchanged. |')
     Add-Line ''
     Add-Line '## Duplicate, gap and classification accounting'
     Add-Line ''
@@ -1777,6 +1814,10 @@ function Build-MarkdownSummary($S) {
     Add-Line ('- Unique content hashes all rows: ' + $S.DuplicateAccounting.UniqueContentHashesAll + '; non-gap: ' + $S.DuplicateAccounting.UniqueContentHashesNonGap + '.')
     Add-Line ('- Duplicate occurrences (`duplicate_of` non-empty): ' + $S.DuplicateAccounting.DuplicateOccurrences + '; duplicate groups: ' + $S.DuplicateAccounting.DuplicateGroups + '; occurrences in duplicate groups: ' + $S.DuplicateAccounting.OccurrencesInDuplicateGroups + '.')
     Add-Line ('- Classification: identified ' + $S.ClassificationAccounting.Identified + '; probable ' + $S.ClassificationAccounting.Probable + '; unknown non-gap ' + $S.ClassificationAccounting.UnknownNonGap + '; gap ' + $S.ClassificationAccounting.Gap + '; total ' + $S.ClassificationAccounting.Total + '.')
+    Add-Line ('- Not-applicable gap reasons (`not_applicable_reason`); row counts and denominators unchanged:')
+    Add-Line ('  - `' + $S.NotApplicableReasonAccounting.AlignmentPaddingReason + '`: ' + $S.NotApplicableReasonAccounting.AlignmentPaddingRows + ' rows.')
+    Add-Line ('  - `' + $S.NotApplicableReasonAccounting.RomTailReason + '`: ' + $S.NotApplicableReasonAccounting.RomTailRows + ' row (`gap:0x0F5F7C3C`).')
+    Add-Line ('  - `' + $S.NotApplicableReasonAccounting.DsiExtendedHeaderReason + '`: ' + $S.NotApplicableReasonAccounting.DsiExtendedHeaderRows + ' row (`gap:0x00000200`).')
     Add-Line ''
     Add-Line '## Route accounting'
     Add-Line ''
@@ -1806,6 +1847,14 @@ function Build-MarkdownSummary($S) {
     Add-Line ('| not_run | ' + $S.ConvertedExportCommonFormat.CountsAllRows.not_run + ' |')
     Add-Line ('| not_applicable | ' + $S.ConvertedExportCommonFormat.CountsAllRows.not_applicable + ' |')
     Add-Line ('| sum | ' + $S.ConvertedExportCommonFormat.CountsAllRows.sum + ' |')
+    Add-Line ''
+    Add-Line ('The ' + $S.NotApplicableReasonAccounting.RowCount + ' `not_applicable` rows show their proven reason in the `not_applicable_reason` ledger column:')
+    Add-Line ''
+    Add-Line '| not_applicable_reason | Rows |'
+    Add-Line '| --- | ---: |'
+    Add-Line ('| ' + $S.NotApplicableReasonAccounting.AlignmentPaddingReason + ' | ' + $S.NotApplicableReasonAccounting.AlignmentPaddingRows + ' |')
+    Add-Line ('| ' + $S.NotApplicableReasonAccounting.RomTailReason + ' | ' + $S.NotApplicableReasonAccounting.RomTailRows + ' |')
+    Add-Line ('| ' + $S.NotApplicableReasonAccounting.DsiExtendedHeaderReason + ' | ' + $S.NotApplicableReasonAccounting.DsiExtendedHeaderRows + ' |')
     Add-Line ''
     Add-Line '| Family | Rows | Preview yes | Target format | Converted export exists today | yes | no | not_run | not_applicable |'
     Add-Line '| --- | ---: | ---: | --- | --- | ---: | ---: | ---: | ---: |'

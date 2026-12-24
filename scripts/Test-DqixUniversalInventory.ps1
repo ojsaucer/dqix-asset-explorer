@@ -259,35 +259,45 @@ try {
     [Array]::Copy([BitConverter]::GetBytes([int]0), 0, $y9, 0, 4)
     [Array]::Copy([BitConverter]::GetBytes([int]9), 0, $y9, 24, 4)
 
-    $fntOff = 0x2A0
-    $fatOff = Align4 ($fntOff + $fntBytes.Length)
-    $dataStart = Align4 ($fatOff + 8 * $fileData.Length)
+    # Layout: header 0x000..0x200; DSi extended-header gap 0x200..0x4000; ARM9/ARM7/y9/FNT/FAT;
+    # files on 512-byte boundaries with erased 0xFF padding; erased 0xFF tail to the ROM end.
+    $arm9Off = 0x4000
+    $arm7Off = 0x4040
+    $y9Off = 0x4080
+    $fntOff = 0x40A0
+    $fatOff = [int]([Math]::Ceiling(($fntOff + $fntBytes.Length) / 512.0) * 512)
+    $dataStart = [int]([Math]::Ceiling(($fatOff + 8 * $fileData.Length) / 512.0) * 512)
     $cursor = $dataStart
     $fatEntries = New-List
     $starts = New-Object int[] $fileData.Length
     for ($i = 0; $i -lt $fileData.Length; $i++) {
         $d = [byte[]]$fileData[$i]
-        $starts[$i] = $cursor
-        Add-U32 $fatEntries $cursor
-        $cursor += $d.Length
+        $starts[$i] = [int]([Math]::Ceiling($cursor / 512.0) * 512)
+        Add-U32 $fatEntries $starts[$i]
+        $cursor = $starts[$i] + $d.Length
         Add-U32 $fatEntries $cursor
     }
     $fatBytes = [byte[]]$fatEntries.ToArray()
-    $rom = New-Object byte[] $cursor
+    $romSize = [int]([Math]::Ceiling(($cursor + 512) / 512.0) * 512)
+    $rom = New-Object byte[] $romSize
+    for ($i = 0; $i -lt $rom.Length; $i++) { $rom[$i] = [byte]0xFF }
+    for ($i = 0; $i -lt 512; $i++) { $rom[$i] = [byte]0 }
+    for ($i = 0x200; $i -lt 0x4000; $i++) { $rom[$i] = [byte]0 }
+    $rom[0x33C] = [byte]0xA5; $rom[0x378] = [byte]0x5A; $rom[0xF80] = [byte]0x3C
     $titleBytes = [Text.Encoding]::ASCII.GetBytes('DQIXINVTEST')
     [Array]::Copy($titleBytes, 0, $rom, 0, $titleBytes.Length)
     [Array]::Copy([Text.Encoding]::ASCII.GetBytes('YDQE'), 0, $rom, 12, 4)
     [Array]::Copy([Text.Encoding]::ASCII.GetBytes('01'), 0, $rom, 16, 2)
-    Set-U32 $rom 0x20 0x200; Set-U32 $rom 0x2C $arm9.Length
-    Set-U32 $rom 0x30 0x240; Set-U32 $rom 0x3C $arm7.Length
+    Set-U32 $rom 0x20 $arm9Off; Set-U32 $rom 0x2C $arm9.Length
+    Set-U32 $rom 0x30 $arm7Off; Set-U32 $rom 0x3C $arm7.Length
     Set-U32 $rom 0x40 $fntOff; Set-U32 $rom 0x44 $fntBytes.Length
     Set-U32 $rom 0x48 $fatOff; Set-U32 $rom 0x4C $fatBytes.Length
-    Set-U32 $rom 0x50 0x280; Set-U32 $rom 0x54 $y9.Length
+    Set-U32 $rom 0x50 $y9Off; Set-U32 $rom 0x54 $y9.Length
     Set-U32 $rom 0x58 0; Set-U32 $rom 0x5C 0
     Set-U32 $rom 0x68 0
-    [Array]::Copy($arm9, 0, $rom, 0x200, $arm9.Length)
-    [Array]::Copy($arm7, 0, $rom, 0x240, $arm7.Length)
-    [Array]::Copy($y9, 0, $rom, 0x280, $y9.Length)
+    [Array]::Copy($arm9, 0, $rom, $arm9Off, $arm9.Length)
+    [Array]::Copy($arm7, 0, $rom, $arm7Off, $arm7.Length)
+    [Array]::Copy($y9, 0, $rom, $y9Off, $y9.Length)
     [Array]::Copy($fntBytes, 0, $rom, $fntOff, $fntBytes.Length)
     [Array]::Copy($fatBytes, 0, $rom, $fatOff, $fatBytes.Length)
     for ($i = 0; $i -lt $fileData.Length; $i++) {
@@ -467,6 +477,19 @@ try {
     $gapEntries = @($inv.Entries | Where-Object { $_.Layer -eq 'gap' })
     Assert ($gapEntries.Count -eq $sum.Layers.Gaps) 'Gap entry count differs from the summary.'
     Assert ($gapEntries.Count -gt 0 -and $gapEntries[0].ResourceCategory -eq 'unreferenced' -and $gapEntries[0].IdentificationStatus -eq 'unknown' -and $gapEntries[0].ExtractionAvailability -eq 'on-demand') 'Gap entry is wrong.'
+    $padReason = 'erased-0xFF inter-file alignment padding to 512-byte file boundary'
+    $tailReason = 'erased-0xFF ROM tail'
+    $dsiReason = 'DSi extended-header hash slots + RSA-1024 signature; platform metadata, not a game asset'
+    $dsiGap = @($gapEntries | Where-Object { $_.ResourceId -eq 'gap:0x00000200' })
+    Assert ($dsiGap.Count -eq 1 -and $dsiGap[0].Note -ceq $dsiReason -and $dsiGap[0].Size -eq 15872) 'Mixed DSi extended-header gap reason is wrong.'
+    $tailGaps = @($gapEntries | Where-Object { $_.Note -ceq $tailReason })
+    Assert ($tailGaps.Count -eq 1 -and ($tailGaps[0].Offset + $tailGaps[0].Size) -eq $rom.Length) 'ROM tail gap reason is wrong.'
+    $padGaps = @($gapEntries | Where-Object { $_.Note -ceq $padReason })
+    Assert ($padGaps.Count -gt 0) 'Expected at least one erased-0xFF alignment padding gap.'
+    foreach ($g in $padGaps) {
+        Assert ((($g.Offset + $g.Size) % 512) -eq 0 -and $g.Size -ge 4 -and $g.Size -le 508) 'Alignment padding gap reason was applied to a non-padding gap.'
+    }
+    foreach ($g in $gapEntries) { Assert ($g.Note.Length -gt 0) 'Gap entry has an empty Note.' }
 
     $unknownNonGap = @($inv.Entries | Where-Object { $_.IdentificationStatus -eq 'unknown' -and $_.Layer -ne 'gap' })
     Assert ($unknownNonGap.Count -eq 10) "Expected 10 unknown non-gap occurrences, got $($unknownNonGap.Count)."

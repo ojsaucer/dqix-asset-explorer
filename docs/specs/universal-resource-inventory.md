@@ -1,6 +1,6 @@
 # Universal resource inventory contract
 
-Schema version 1. Producer: `tests/census/DqixUniversalInventory.cs`, driver: `tests/census/Invoke-DqixUniversalInventory.ps1`.
+Schema version 1. Producer: `src/DqixDesktop/Data/DqixUniversalInventory.cs`, driver: `tests/census/Invoke-DqixUniversalInventory.ps1` (which compiles that producer).
 The inventory is read-only for the ROM and for the prepared workspace. It writes `universal-inventory.json`
 (all entries) and `universal-inventory-summary.json` (counts only) to `-Out`. Repeated runs on the same
 ROM and workspace state give byte-identical files.
@@ -42,7 +42,7 @@ ROM and workspace state give byte-identical files.
 | `DuplicateOf` | string | `""` for the first occurrence of a SHA-256; otherwise the `ResourceId` of the first occurrence. |
 | `Depth` | number | `0` for FAT files/regions/gaps; member nesting depth (`1` for a direct member, up to 16). |
 | `Layer` | string | `rom` (FAT file), `member`, `region` (non-FAT ROM region), `gap` (unreferenced ROM range). |
-| `Note` | string | Extra note: version-control leftover (`.svn`), unreferenced range reason, workspace mismatch reason. |
+| `Note` | string | Extra note: version-control leftover (`.svn`), unreferenced range reason, workspace mismatch reason. Unreferenced gap rows get the proven reason from `docs/workbench/v1-unreferenced-research-2026-12-23.md` when the ROM bytes prove it: `erased-0xFF inter-file alignment padding to 512-byte file boundary`, `erased-0xFF ROM tail` or `DSi extended-header hash slots + RSA-1024 signature; platform metadata, not a game asset`. Other gaps keep `no FAT entry and no named region covers this range`. |
 
 ## Identity
 
@@ -52,6 +52,17 @@ ROM and workspace state give byte-identical files.
 * Non-FAT ROM region: `region:<name>` with names `header`, `fnt-table`, `fat-table`, `arm9-image`,
   `arm7-image`, `arm9-overlay-table`, `arm7-overlay-table`, `banner`.
 * Unreferenced ROM range: `gap:0x<start 8-hex>`.
+
+### Proven gap reasons in `Note` (schema 1, no field or count change)
+
+On the accepted ROM the producer records one of three proven reasons in `Note` for
+all 7,463 gap rows: 7,461 `erased-0xFF inter-file alignment padding to 512-byte file
+boundary` rows (all-`0xFF`, 4..508 bytes, end on a 512-byte boundary), 1 `erased-0xFF ROM
+tail` row (all-`0xFF`, ends at the ROM image end) and 1 `DSi extended-header hash slots +
+RSA-1024 signature; platform metadata, not a game asset` row (the mixed `0x200..0x4000`
+gap). IDs, layers, family, rows, bytes and all other fields are unchanged. An existing
+inventory with the older neutral note still loads; rerun the `inventory` stage to refresh
+the note in a prepared workspace.
 
 Duplicate content never changes identity: two equal FAT files or two equal container occurrences have
 different IDs, each gets its own entries, and `DuplicateOf` links to the first occurrence by SHA-256.
