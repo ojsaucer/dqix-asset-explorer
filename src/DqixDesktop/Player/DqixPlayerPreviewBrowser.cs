@@ -14,6 +14,8 @@ public sealed class DqixPlayerPreviewBrowser : UserControl
     private readonly Label camera = new Label();
     private readonly ComboBox animation = new ComboBox();
     private readonly PictureBox canvas = new PictureBox();
+    private readonly Panel stage0Host = new Panel();
+    private readonly RowStyle stage0Row = new RowStyle(SizeType.Absolute, 0);
     private bool dragging;
     private Point lastMouse;
     private DqixEquipmentInventoryModel inventory;
@@ -24,12 +26,13 @@ public sealed class DqixPlayerPreviewBrowser : UserControl
     {
         Name = "PlayerPreviewBrowser";
         Dock = DockStyle.Fill;
-        TableLayoutPanel layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 4 };
+        TableLayoutPanel layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 5 };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(stage0Row);
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         FlowLayoutPanel source = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
@@ -92,9 +95,25 @@ public sealed class DqixPlayerPreviewBrowser : UserControl
         animationTools.Controls.Add(png); animationTools.Controls.Add(gif); animationTools.Controls.Add(render); preview.Controls.Add(animationTools, 0, 4);
         layout.Controls.Add(preview, 1, 2);
 
-        status.Text = "No inventory index loaded."; status.AutoSize = true; status.Name = "PlayerPreviewStatus"; layout.Controls.Add(status, 0, 3); layout.SetColumnSpan(status, 2);
+        stage0Host.Name = "Stage0Host"; stage0Host.Dock = DockStyle.Fill; stage0Host.Visible = false;
+        layout.Controls.Add(stage0Host, 0, 3); layout.SetColumnSpan(stage0Host, 2);
+        status.Text = "No inventory index loaded."; status.AutoSize = true; status.Name = "PlayerPreviewStatus"; layout.Controls.Add(status, 0, 4); layout.SetColumnSpan(status, 2);
         Controls.Add(layout);
         UpdateCamera();
+    }
+
+    // Stage 0 assembled preview is created by the viewer and docked into this host;
+    // the browser keeps working without it when only the diagnostic preview is used.
+    public void SetStage0Panel(Control panel)
+    {
+        stage0Host.Controls.Clear();
+        if (panel != null)
+        {
+            panel.Dock = DockStyle.Fill;
+            stage0Host.Controls.Add(panel);
+        }
+        stage0Host.Visible = panel != null;
+        stage0Row.Height = panel == null ? 0 : 460;
     }
 
     public void SetMeshProvider(IDqixPlayerPreviewMeshProvider provider)

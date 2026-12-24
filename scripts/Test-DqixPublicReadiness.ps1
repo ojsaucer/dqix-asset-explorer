@@ -127,6 +127,7 @@ $suites=@(
     @{File='Test-DqixPlayerPreviewSession.ps1';Args=@()},
     @{File='Test-DqixPlayerPreviewUiContract.ps1';Args=@()},
     @{File='Test-DqixPlayerPreviewWorkspaceInventory.ps1';Args=@()},
+    @{File='Test-DqixPlayerStage0Assembly.ps1';Args=@()},
     @{File='Test-DqixPreparationCache.ps1';Args=@()},
     @{File='Test-DqixRelocationSimulation.ps1';Args=@()},
     @{File='Test-DqixRepairRestorePathLength.ps1';Args=@()},
