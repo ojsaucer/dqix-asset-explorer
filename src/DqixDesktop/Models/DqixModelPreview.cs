@@ -108,6 +108,22 @@ public static class DqixModelCatalogGroups
     }
 }
 
+// Thumbnail tile size steps for the Models-tab browser. Small is the existing 112x132 tile.
+// The image area of the largest step stays at or under the 256 px thumbnail renderer bound,
+// so every step asks the cache for a tile at its exact needed size instead of upscaling one.
+public static class DqixModelThumbnailSizes
+{
+    public const int Small = 0, Medium = 1, Large = 2, ExtraLarge = 3;
+    public static readonly string[] Names = { "Small", "Medium", "Large", "Extra large" };
+    static readonly System.Drawing.Size[] Tiles =
+    {
+        new System.Drawing.Size(112, 132), new System.Drawing.Size(144, 170),
+        new System.Drawing.Size(184, 214), new System.Drawing.Size(232, 264)
+    };
+    public static int Clamp(int index) { return Math.Max(0, Math.Min(Tiles.Length - 1, index)); }
+    public static System.Drawing.Size TileSize(int index) { return Tiles[Clamp(index)]; }
+}
+
 // Constructed only when the user opens the 3D tab. WPF is created only for a verified model.
 
 public sealed class DqixModelBrowser : Forms.UserControl
@@ -134,6 +150,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     readonly Forms.CheckBox selectedOnly = new Forms.CheckBox();
     readonly Forms.ComboBox groupFilter = new Forms.ComboBox();
+    readonly Forms.ComboBox thumbnailSizeBox = new Forms.ComboBox();
+    bool settingThumbnailSize;
     readonly Forms.CheckBox animationsPanelToggle = new Forms.CheckBox();
 
     readonly Forms.CheckBox dsScreenToggle = new Forms.CheckBox();
@@ -434,6 +452,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     DqixPreviewAppearance previewAppearance = new DqixPreviewAppearance();
 
     bool modelGridLayout;
+    int thumbnailSizeIndex;
 
     int filterVersion;
 
@@ -1430,19 +1449,32 @@ public sealed class DqixModelBrowser : Forms.UserControl
         var transportButtons = new DqixModelButtonGroup();
         var speedButtons = new DqixModelButtonGroup();
 
+        // Browsing filters live inside the model browser pane, at its top above the list or tile
+        // grid: the catalog group filter and the thumbnail tile size. They are not duplicated
+        // anywhere else in the viewer.
+        var browserFilterBar = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Top, AutoSize = true, AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink, WrapContents = true, Name = "ModelBrowserFilters", Padding = new Forms.Padding(4, 2, 4, 2), Margin = new Forms.Padding(0) };
+        themePanels.Add(browserFilterBar);
+        browserFilterBar.Controls.Add(MutedLabel("Filter by", 4, 4, 2, 1));
+        groupFilter.Name = "ModelGroupFilter"; groupFilter.DropDownStyle = Forms.ComboBoxStyle.DropDownList; groupFilter.Width = 120; groupFilter.Margin = new Forms.Padding(2, 2, 8, 1);
+        groupFilter.AccessibleName = "Filter by model group";
+        groupFilter.AccessibleDescription = "All, or a catalog category group; Event uses the catalog event_lv5 and btarc CHR source families. Models with no catalog category appear under Unclassified.";
+        foreach (string groupName in DqixModelCatalogGroups.Names) groupFilter.Items.Add(groupName);
+        groupFilter.SelectedIndex = 0;
+        browserFilterBar.Controls.Add(groupFilter);
+        browserFilterBar.Controls.Add(MutedLabel("Thumbnail size", 8, 4, 2, 1));
+        thumbnailSizeBox.Name = "ModelThumbnailSize"; thumbnailSizeBox.DropDownStyle = Forms.ComboBoxStyle.DropDownList; thumbnailSizeBox.Width = 110; thumbnailSizeBox.Margin = new Forms.Padding(2, 2, 8, 1);
+        thumbnailSizeBox.AccessibleName = "Thumbnail size";
+        thumbnailSizeBox.AccessibleDescription = "Size of the thumbnail tiles in the model grid: Small, Medium, Large or Extra large. Applies to the grid layout.";
+        foreach (string sizeName in DqixModelThumbnailSizes.Names) thumbnailSizeBox.Items.Add(sizeName);
+        thumbnailSizeBox.SelectedIndex = 0;
+        browserFilterBar.Controls.Add(thumbnailSizeBox);
+
         // Model picking group: search, catalogue filters and the file actions. Every action button
         // in the group takes the same size from the widest label, at any display scale.
         var filters = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink, WrapContents = true, Name = "ModelFilters", Padding = new Forms.Padding(4, 1, 4, 1), Margin = new Forms.Padding(0) };
         themePanels.Add(filters);
         filters.Controls.Add(MutedLabel("Source", 4, 4, 2, 1));
         query.Width = 110; query.Name = "ModelSearch"; query.Margin = new Forms.Padding(2, 2, 8, 1); filters.Controls.Add(query);
-        filters.Controls.Add(MutedLabel("Filter by", 4, 4, 2, 1));
-        groupFilter.Name = "ModelGroupFilter"; groupFilter.DropDownStyle = Forms.ComboBoxStyle.DropDownList; groupFilter.Width = 120; groupFilter.Margin = new Forms.Padding(2, 2, 8, 1);
-        groupFilter.AccessibleName = "Filter by model group";
-        groupFilter.AccessibleDescription = "All, or a catalog category group; Event uses the catalog event_lv5 and btarc CHR source families. Models with no catalog category appear under Unclassified.";
-        foreach (string groupName in DqixModelCatalogGroups.Names) groupFilter.Items.Add(groupName);
-        groupFilter.SelectedIndex = 0;
-        filters.Controls.Add(groupFilter);
 
         animationsPanelToggle.Text = "Animations panel"; animationsPanelToggle.Name = "ModelAnimationsPanel"; animationsPanelToggle.Checked = false;
         animationsPanelToggle.AutoSize = true; animationsPanelToggle.Margin = new Forms.Padding(4, 3, 8, 1); animationsPanelToggle.AccessibleName = "Show animations panel";
@@ -1455,8 +1487,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
         themeChecks.Add(selectedOnly);
         filters.Controls.Add(selectedOnly);
 
-        DqixModelButton allModelsButton = ModelButton(pickButtons, "All models", "AllModels", DqixModelButtonKind.Secondary, delegate { selectedOnly.Checked = false; });
-        allModelsButton.AccessibleName = "All model files"; filters.Controls.Add(allModelsButton);
+        // Jay 2026-12-24: the "All models" button is gone. Every model viewer stays reachable
+        // through All Files; "Selected image only" still clears its own filter when unchecked.
         DqixModelButton refreshModels = ModelButton(pickButtons, "Refresh", "RefreshModels", DqixModelButtonKind.Secondary, delegate { StartIndex(); });
         refreshModels.AccessibleName = "Refresh model list"; filters.Controls.Add(refreshModels);
         DqixModelButton rebuildIndexButton = ModelButton(pickButtons, "Rebuild index", "RebuildModelIndex", DqixModelButtonKind.Quiet, delegate { RebuildIndex(); });
@@ -1826,7 +1858,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
         layout.SizeChanged += delegate { if (!IsBusy && layout.Height != fittedLayoutHeight) fitStageSplit(); };
         controls.SizeChanged += delegate { fitStageSplit(); };
         var split = new Forms.SplitContainer { Width = 900, Dock = Forms.DockStyle.Fill, SplitterDistance = 260 };
-        split.Panel1.Controls.Add(choices); split.Panel1.Controls.Add(modelGrid); split.Panel2.Controls.Add(stageSplit); Controls.Add(split);
+        var browserListHost = new Forms.Panel { Dock = Forms.DockStyle.Fill, Name = "ModelListHost" };
+        browserListHost.Controls.Add(choices); browserListHost.Controls.Add(modelGrid);
+        split.Panel1.Controls.Add(browserListHost); split.Panel1.Controls.Add(browserFilterBar); split.Panel2.Controls.Add(stageSplit); Controls.Add(split);
 
         searchTimer.Interval = 200; searchTimer.Tick += delegate { searchTimer.Stop(); Filter(); };
 
@@ -1843,6 +1877,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         selectedOnly.CheckedChanged += delegate { if (changing) return; if (!indexing) CancelPending(); Filter(); };
 
         groupFilter.SelectedIndexChanged += delegate { if (changing || disposed) return; if (!indexing) CancelPending(); Filter(); };
+        thumbnailSizeBox.SelectedIndexChanged += delegate { if (settingThumbnailSize || disposed) return; SetThumbnailSize(thumbnailSizeBox.SelectedIndex); };
 
         choices.SelectedIndexChanged += delegate
 
@@ -2412,6 +2447,41 @@ public sealed class DqixModelBrowser : Forms.UserControl
     }
 
     public bool GridLayout { get { return modelGridLayout; } }
+
+    // Thumbnail tile size choice for the grid. The store is rebuilt at the new tile image area,
+    // so the renderer and disk cache are asked for a tile at that exact size; Small keeps the old
+    // 102x102 tile area and never renders larger tiles. The selection survives layout toggles.
+    public event Action ThumbnailSizeChanged;
+    public int ThumbnailSizeIndex { get { return thumbnailSizeIndex; } set { SetThumbnailSize(value); } }
+    public System.Drawing.Size ThumbnailTileSize { get { return new System.Drawing.Size(modelGrid.TileWidth, modelGrid.TileHeight); } }
+    public int ThumbnailSizeCount { get { return DqixModelThumbnailSizes.Names.Length; } }
+    public static string[] ThumbnailSizeNames { get { return (string[])DqixModelThumbnailSizes.Names.Clone(); } }
+
+    void SetThumbnailSize(int value)
+    {
+        int size = DqixModelThumbnailSizes.Clamp(value);
+        if (thumbnailSizeBox.SelectedIndex != size)
+        {
+            settingThumbnailSize = true;
+            try { thumbnailSizeBox.SelectedIndex = size; } finally { settingThumbnailSize = false; }
+        }
+        bool changed = size != thumbnailSizeIndex;
+        thumbnailSizeIndex = size;
+        System.Drawing.Size tile = DqixModelThumbnailSizes.TileSize(size);
+        if (modelGrid.TileWidth != tile.Width) modelGrid.TileWidth = tile.Width;
+        if (modelGrid.TileHeight != tile.Height) modelGrid.TileHeight = tile.Height;
+        if (!changed) return;
+        if (modelGridLayout)
+        {
+            DqixModelContext keep = choices.SelectedItem as DqixModelContext;
+            if (keep == null && pendingGridSelect != null && index != null)
+                keep = index.Contexts.FirstOrDefault(c => c.Id == pendingGridSelect);
+            BuildGrid(keep == null ? null : keep.Id);
+        }
+        if (active) RestartPrewarm();
+        Action changedHandler = ThumbnailSizeChanged;
+        if (changedHandler != null) changedHandler();
+    }
 
     // Toggling layout preserves the selected source/context, query, filters and the
 

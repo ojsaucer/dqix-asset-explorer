@@ -542,6 +542,93 @@ try {
     # Model filter groups use catalog/source categories, and the animations panel is opt-in.
     $combo=$browser.Controls.Find('ModelGroupFilter',$true)[0]
     Assert 'Filter by control lists every model group with All first' ($combo.Items.Count -eq [DqixModelCatalogGroups]::Names.Length -and [string]$combo.Items[0] -eq 'All' -and [string]$combo.Items[1] -eq 'Effects' -and [string]$combo.Items[2] -eq 'Characters')
+    # Jay 2026-12-24: model browser filter bar and thumbnail size control.
+    $allModels=@($browser.Controls.Find('AllModels',$true))
+    $browserBars=@($browser.Controls.Find('ModelBrowserFilters',$true))
+    $choicesControl=Field $browser 'choices'
+    $gridControl=Field $browser 'modelGrid'
+    $listHost=$choicesControl.Parent
+    $listPane=$listHost.Parent
+    $sizeBox=$browser.Controls.Find('ModelThumbnailSize',$true)[0]
+    Assert 'All models button is removed from the Models browser' ($allModels.Count -eq 0)
+    Assert 'Filter by options sit only at the top of the model browser pane' ($browserBars.Count -eq 1 -and $browserBars[0].Parent -eq $listPane -and $listHost.Parent -eq $listPane -and $combo.Parent -eq $browserBars[0] -and $browserBars[0].Visible -and $browserBars[0].Top -lt $listHost.Top -and $browserBars[0].Bottom -le $listHost.Top -and @($browser.Controls.Find('ModelGroupFilter',$true)).Count -eq 1)
+    Assert 'Thumbnail size control sits in the browser filter bar with Small to Extra large steps' ($sizeBox -ne $null -and $sizeBox.Parent -eq $browserBars[0] -and $sizeBox.Items.Count -eq 4 -and [string]$sizeBox.Items[0] -eq 'Small' -and [string]$sizeBox.Items[3] -eq 'Extra large' -and $browser.ThumbnailSizeIndex -eq 0)
+    $browser.SetGridLayout($true); Pump
+    $gridControl.Items.Clear()
+    for($i=0;$i -lt 40;$i++){$tileItem=[DqixTileItem]::new();$tileItem.Title=("tile-$i");$gridControl.Items.Add($tileItem)}
+    $gridControl.Finish(); Pump
+    $cellMethod=$gridControl.GetType().GetMethod('CellBounds',[Reflection.BindingFlags]'Instance,NonPublic')
+    $reflowOk=$true;$storeOk=$true;$areaOk=$true;$columns=@();$areas=@()
+    for($si=0;$si -lt $browser.ThumbnailSizeCount;$si++){
+        $browser.ThumbnailSizeIndex=$si; Pump
+        $gridControl.PerformLayout(); Pump
+        $tileSize=$browser.ThumbnailTileSize
+        $area=$gridControl.ImageArea
+        $store=Field $browser 'gridThumbs'
+        $clientWidth=$gridControl.ClientSize.Width
+        $expectedCols=[Math]::Max(1,[int](($clientWidth-6)/($tileSize.Width+6)))
+        $columns+=$expectedCols
+        $areas+=("{0}x{1}" -f $area.Width,$area.Height)
+        $firstRowLast=$cellMethod.Invoke($gridControl,[object[]]@([Math]::Min($gridControl.Items.Count-1,$expectedCols-1)))
+        $secondRowFirst=$cellMethod.Invoke($gridControl,[object[]]@([Math]::Min($gridControl.Items.Count-1,$expectedCols)))
+        if($firstRowLast.Right -gt $clientWidth -or $firstRowLast.Left -lt 0){$reflowOk=$false}
+        if($expectedCols -lt $gridControl.Items.Count -and $secondRowFirst.Top -le $firstRowLast.Top){$reflowOk=$false}
+        if($gridControl.TileWidth -ne $tileSize.Width -or $gridControl.TileHeight -ne $tileSize.Height){$reflowOk=$false}
+        if($store -eq $null -or $store.ThumbnailWidth -ne $area.Width -or $store.ThumbnailHeight -ne $area.Height){$storeOk=$false}
+        if($area.Width -gt 256 -or $area.Height -gt 256 -or $area.Width -le 0 -or $area.Height -le 0){$areaOk=$false}
+    }
+    Write-Host ("Model grid reflow at 920x560: columns by size {0}; tile areas {1}" -f ($columns -join ','),($areas -join ','))
+    Assert 'Grid reflows cleanly at each thumbnail size inside the browser pane' ($reflowOk -and $columns[0] -gt $columns[3] -and $columns[0] -ge $columns[1] -and $columns[1] -ge $columns[2] -and $columns[2] -ge $columns[3])
+    Assert 'Each thumbnail size asks the thumbnail store for a tile at the needed area within the 256 px render bound' ($storeOk -and $areaOk -and $areas[0].StartsWith('102x') -and $areas[0] -ne $areas[3])
+    $gridControl.Items.Clear(); $gridControl.Finish(); $browser.SetGridLayout($false); Pump
+    # Grid reflow at 100/125/150% font scaling for Small and Extra large tiles.
+    $scaledOk=$true
+    foreach($scale in @(1.0,1.25,1.5)){
+        $scaleTestForm=[Windows.Forms.Form]::new()
+        $scaleTestForm.AutoScaleMode=[Windows.Forms.AutoScaleMode]::Font
+        $scaleTestForm.Font=[Drawing.Font]::new('Segoe UI',[single](9*$scale))
+        $scaleTestBrowser=$null
+        try {
+            $scaleTestBrowser=[DqixModelBrowser]::new($library,$options)
+            $scaleTestBrowser.DsScreen=$false
+            $scaleTestBrowser.UseSharedSearch()
+            $scaleTestForm.Controls.Add($scaleTestBrowser);$scaleTestForm.Show();Pump
+            $scaleTestForm.ClientSize=[Drawing.Size]::new(1100,700);Pump
+            $scaleTestBrowser.SetGridLayout($true);Pump
+            $sg=Field $scaleTestBrowser 'modelGrid'
+            $sg.Items.Clear()
+            for($i=0;$i -lt 40;$i++){$ti=[DqixTileItem]::new();$ti.Title=("scale-$i");$sg.Items.Add($ti)}
+            $sg.Finish();$sg.PerformLayout();Pump
+            foreach($si in @(0,3)){
+                $scaleTestBrowser.ThumbnailSizeIndex=$si;Pump
+                $sg.PerformLayout();Pump
+                $ts=$scaleTestBrowser.ThumbnailTileSize
+                $w=$sg.ClientSize.Width
+                $expected=[Math]::Max(1,[int](($w-6)/($ts.Width+6)))
+                $last=$cellMethod.Invoke($sg,[object[]]@([Math]::Min($sg.Items.Count-1,$expected-1)))
+                $next=$cellMethod.Invoke($sg,[object[]]@([Math]::Min($sg.Items.Count-1,$expected)))
+                $sa=$sg.ImageArea
+                if($last.Right -gt $w -or $last.Left -lt 0 -or ($expected -lt $sg.Items.Count -and $next.Top -le $last.Top) -or $sa.Width -le 0 -or $sa.Height -le 40 -or $sa.Width -gt 256 -or $sa.Height -gt 256){$scaledOk=$false}
+                if($si -eq 3){
+                    $scaleBar=@($scaleTestBrowser.Controls.Find('ModelBrowserFilters',$true))[0]
+                    if($scaleBar -eq $null -or -not $scaleBar.Visible -or $scaleBar.Width -lt 100){$scaledOk=$false}
+                }
+            }
+        } finally {
+            if($scaleTestBrowser){try{$scaleTestBrowser.BeginShutdown();[void]$scaleTestBrowser.WaitForShutdown(10000);$scaleTestBrowser.Dispose()}catch{}}
+            try{$scaleTestForm.Close();$scaleTestForm.Dispose()}catch{}
+        }
+    }
+    Assert 'Thumbnail grid reflows cleanly at 100/125/150% scaling with the browser filter bar visible' $scaledOk
+    # Thumbnail size persistence uses the existing shell layout file.
+    $layoutDir=Join-Path $run 'shell-layout-test'
+    [IO.Directory]::CreateDirectory($layoutDir)|Out-Null
+    $layoutSaved=[DqixShellLayout]::new();$layoutSaved.ModelThumbnailSize=2
+    $savedOk=$layoutSaved.Save($layoutDir)
+    $layoutRead=[DqixShellLayout]::Open($layoutDir)
+    $layoutDefault=[DqixShellLayout]::Open((Join-Path $run 'no-layout-here'))
+    Assert 'Shell layout saves and restores the model thumbnail size across restarts' ($savedOk -and $layoutRead.ModelThumbnailSize -eq 2 -and $layoutRead.LastError -eq $null)
+    Assert 'Missing shell layout defaults to the small thumbnail size' ($layoutDefault.ModelThumbnailSize -eq 0)
     $animBox=$browser.Controls.Find('ModelAnimationsPanel',$true)[0]
     Assert 'Animations panel is hidden by default via an unchecked checkbox' ((-not $animBox.Checked) -and (-not $browser.ShowAnimationsPanel))
     $script:animChanges=0

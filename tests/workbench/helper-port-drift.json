@@ -44,9 +44,9 @@
                       "File":  "DqixTextureViewer.cs",
                       "RootPresent":  false,
                       "SourcePath":  "src\\DqixDesktop\\DqixTextureViewer.cs",
-                      "SourceSHA256":  "53b871d4565d0b81a7dd5624718e5d35364c98ef906f2119d612a64c7b88aecf",
-                      "SourceBytes":  824701,
-                      "SourceLines":  14162,
+                      "SourceSHA256":  "3501fc5edea1997238e4746eecb88debff23c5d8079611934fe971cd67329cc6",
+                      "SourceBytes":  825162,
+                      "SourceLines":  14166,
                       "RemovedRootSHA256":  "94479540117d6bcdf2de3c1bd8f2e8b9de9b188eeef088c51e0702d4101803a1"
                   },
                   {
@@ -90,5 +90,5 @@
                               "Hunks":  6,
                               "DiffSHA256":  "136eb3eb96b245e1b546c8cc45ebdedd6bf777133676b041b7750ba220a0b428"
                           }
-                      ]
+                     ]
 }

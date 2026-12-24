@@ -38,6 +38,7 @@ public sealed class DqixShellLayout
 
     // Display choices that belong to the shell rather than to one panel.
     public bool GridLayout;
+    public int ModelThumbnailSize;
     public bool DetailsOpen;
 
     // Where the user was, and what they were looking at.
@@ -85,6 +86,7 @@ public sealed class DqixShellLayout
             layout.BrowserSplitWidth = Number(row, "BrowserSplitWidth", 0);
             layout.MapSplitHeight = Number(row, "MapSplitHeight", 0);
             layout.GridLayout = Flag(row, "GridLayout", false);
+            layout.ModelThumbnailSize = Math.Max(0, Math.Min(3, Number(row, "ModelThumbnailSize", 0)));
             layout.DetailsOpen = Flag(row, "DetailsOpen", false);
             layout.NavCollapsed = Flag(row, "NavCollapsed", false);
             layout.InspectorCollapsed = Flag(row, "InspectorCollapsed", false);
@@ -151,6 +153,7 @@ public sealed class DqixShellLayout
         text.Append(",\"BrowserSplitWidth\":").Append(Math.Max(0, BrowserSplitWidth).ToString(CultureInfo.InvariantCulture));
         text.Append(",\"MapSplitHeight\":").Append(Math.Max(0, MapSplitHeight).ToString(CultureInfo.InvariantCulture));
         text.Append(",\"GridLayout\":").Append(GridLayout ? "true" : "false");
+        text.Append(",\"ModelThumbnailSize\":").Append(Math.Max(0, Math.Min(3, ModelThumbnailSize)).ToString(CultureInfo.InvariantCulture));
         text.Append(",\"DetailsOpen\":").Append(DetailsOpen ? "true" : "false");
         text.Append(",\"NavCollapsed\":").Append(NavCollapsed ? "true" : "false");
         text.Append(",\"InspectorCollapsed\":").Append(InspectorCollapsed ? "true" : "false");

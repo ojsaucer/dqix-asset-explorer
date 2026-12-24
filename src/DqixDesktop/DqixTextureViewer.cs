@@ -4738,6 +4738,8 @@ public sealed class DqixTextureViewer : Form
             ModelBrowser.PreviewAppearance = previewAppearance;
             ModelBrowser.UseSelectedTextureOnly(false);
             ModelBrowser.UseSharedSearch();
+            if (shellLayout != null) ModelBrowser.ThumbnailSizeIndex = shellLayout.ModelThumbnailSize;
+            ModelBrowser.ThumbnailSizeChanged += delegate { if (shellLayout != null) shellLayout.ModelThumbnailSize = ModelBrowser.ThumbnailSizeIndex; };
             ModelBrowser.QueryChanged += delegate(string value) { SyncQuery(3, value); };
             ModelBrowser.PageChanged += UpdateModelPaging;
             ModelBrowser.IndexReadyChanged += delegate { ConnectPlayerPreviewProvider(); UpdateGltfExportState(); if (activeSection == 3) UpdateModelPaging(); };
@@ -8051,6 +8053,7 @@ public sealed class DqixTextureViewer : Form
         if (mapSplit != null && mapSplit.Height > 0 && mapSplit.SplitterDistance > 0)
             shellLayout.MapSplitHeight = mapSplit.SplitterDistance;
         shellLayout.GridLayout = gridLayout;
+        if (ModelBrowser != null) shellLayout.ModelThumbnailSize = ModelBrowser.ThumbnailSizeIndex;
         shellLayout.DetailsOpen = detailsToggle.Text != "Details";
         shellLayout.Section = ActiveSection;
         shellLayout.AssetId = InspectedAssetId ?? "";
@@ -8220,6 +8223,7 @@ public sealed class DqixTextureViewer : Form
         // clear the chosen asset a moment after it was selected, so it is stopped here.
         debounce.Stop();
         if (shellLayout.GridLayout != gridLayout) SetGridLayout(shellLayout.GridLayout);
+        if (ModelBrowser != null) ModelBrowser.ThumbnailSizeIndex = shellLayout.ModelThumbnailSize;
         if (!String.IsNullOrEmpty(shellLayout.LastError)) status.Text = "Layout not restored: " + shellLayout.LastError;
         // All Files is always the opening page; the saved section is kept in the layout file for
         // reference but is not restored over the default page.
