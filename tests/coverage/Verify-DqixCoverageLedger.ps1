@@ -366,7 +366,8 @@ try {
         $commonCounts[$commonVal] = [int]$commonCounts[$commonVal] + 1
         if ($isNonGap) { $commonNonGap[$commonVal] = [int]$commonNonGap[$commonVal] + 1 }
         if ($fam -eq 'unreferenced' -and $commonVal -ne 'not_applicable') { Fail ('ledger gap row ' + $rid + ' converted_export_common_format is not not_applicable') }
-        if (($fam -eq 'map' -or $fam -eq 'font') -and $commonVal -ne 'not_run') { Fail ('ledger row ' + $rid + ' ' + $fam + ' converted_export_common_format is not not_run') }
+        if (($fam -eq 'map' -or $fam -eq 'font') -and $commonVal -eq 'not_run') { Fail ('ledger row ' + $rid + ' ' + $fam + ' converted_export_common_format is still not_run') }
+        if (($fam -eq 'map' -or $fam -eq 'font') -and $commonVal -ne 'yes' -and $commonVal -ne 'no') { Fail ('ledger row ' + $rid + ' ' + $fam + ' converted_export_common_format is not yes/no') }
         if ($fam -eq 'package') {
             $commonPackageRows++
             if ($previewVal -eq 'yes') { $commonPackagePreviewYes++ }

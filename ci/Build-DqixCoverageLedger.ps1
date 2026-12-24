@@ -385,6 +385,73 @@ if (Test-Path -LiteralPath $packageCommonManifestPath -PathType Leaf) {
     Add-SourceRecord $packageCommonManifestPath 'converted-export-per-row' $packageCommonRows.Count $packageCommonJoined 'identity equals inventory ResourceId; status pass/refused; package ZIP of member files plus manifest.json; pass requires zip_reader, sevenzip_test, child_hashes all pass and a 64-hex zip_sha256; zero-member GPC2 rows refused with offset, header bytes and format id'
 }
 
+# Coverage-completion common-format proof manifest (battle-action, collision, event-script, script, unknown, map, font).
+$commonCompletion = @{}
+$completionManifestPath = Join-Path $Workbench 'export-coverage-completion-manifest-2026-12-23.tsv'
+if (Test-Path -LiteralPath $completionManifestPath -PathType Leaf) {
+    $completionRows = @(Read-Table $completionManifestPath)
+    $completionJoined = 0; $completionPass = 0; $completionRefused = 0
+    $completionGroups = @{}
+    foreach ($r in $completionRows) {
+        $rid = (Field $r 'resource_id').Trim()
+        $origPath = (Field $r 'original_path').Trim()
+        $fam = (Field $r 'family').Trim()
+        $fmt = (Field $r 'format').Trim()
+        $st = (Field $r 'status').Trim().ToLowerInvariant()
+        $group = (Field $r 'refusal_group').Trim()
+        $reason = (Field $r 'reason').Trim()
+        $outKind = (Field $r 'output_kind').Trim().ToLowerInvariant()
+        $outSha = (Field $r 'output_sha256').Trim().ToLowerInvariant()
+        $outCountText = (Field $r 'output_count').Trim()
+        $verifier = (Field $r 'verifier').Trim()
+        if ($rid.Length -eq 0) { Fail 'coverage-completion manifest row has an empty resource_id' }
+        if (!$byId.ContainsKey($rid)) { Fail ('coverage-completion manifest resource_id is not in the inventory: ' + $rid) }
+        if ([string]$byId[$rid]['ResourceCategory'] -ne $fam) { Fail ('coverage-completion manifest family does not match inventory for ' + $rid) }
+        if ($origPath -ne [string]$byId[$rid]['OriginalPath']) { Fail ('coverage-completion manifest original_path does not match inventory for ' + $rid) }
+        if ($commonCompletion.ContainsKey($rid)) { Fail ('coverage-completion manifest has duplicate resource_id ' + $rid) }
+        Add-Token $rid 'export-coverage-completion'
+        if ($st -eq 'pass') {
+            if ($outKind.Length -eq 0) { Fail ('coverage-completion pass has no output_kind for ' + $rid) }
+            $outCount = 0
+            if (![int]::TryParse($outCountText, [ref]$outCount) -or $outCount -lt 1) { Fail ('coverage-completion pass has bad output_count for ' + $rid) }
+            if ($outSha -notmatch '^[0-9a-f]{64}$') { Fail ('coverage-completion pass has bad output_sha256 for ' + $rid) }
+            if ($verifier -notmatch '^python .*checks pass$') { Fail ('coverage-completion pass has no independent verifier record for ' + $rid) }
+            $csv = (Field $r 'check_csv').Trim(); $json = (Field $r 'check_json').Trim(); $text = (Field $r 'check_text').Trim(); $obj = (Field $r 'check_obj').Trim()
+            $png = (Field $r 'check_png').Trim(); $gltf = (Field $r 'check_gltf').Trim(); $fontbank = (Field $r 'check_fontbank').Trim()
+            $anyPass = $false
+            foreach ($chk in @($csv, $json, $text, $obj, $png, $gltf, $fontbank)) { if ($chk -eq 'pass') { $anyPass = $true } }
+            if (!$anyPass) { Fail ('coverage-completion pass has no passing verifier check for ' + $rid) }
+            if ($fam -eq 'battle-action' -and ($csv -ne 'pass' -or $json -ne 'pass')) { Fail ('battle-action pass lacks CSV/JSON checks for ' + $rid) }
+            if ($fam -eq 'collision' -and $obj -ne 'pass') { Fail ('collision pass lacks OBJ check for ' + $rid) }
+            if ($fam -eq 'event-script' -and ($json -ne 'pass' -or $text -ne 'pass')) { Fail ('event-script pass lacks JSON/TXT checks for ' + $rid) }
+            if ($fam -eq 'script' -and $fmt -eq 'DAT' -and ($csv -ne 'pass' -or $json -ne 'pass')) { Fail ('script DAT pass lacks CSV/JSON checks for ' + $rid) }
+            if ($fam -eq 'script' -and $fmt -ne 'DAT' -and ($json -ne 'pass' -or $text -ne 'pass')) { Fail ('script pass lacks JSON/TXT checks for ' + $rid) }
+            if ($fam -eq 'unknown' -and $outKind -eq 'png-folder' -and $fontbank -ne 'pass') { Fail ('font-bank pass lacks font sheet check for ' + $rid) }
+            if ($fam -eq 'unknown' -and $outKind -ne 'png-folder' -and ($json -ne 'pass' -or $text -ne 'pass') -and ($csv -ne 'pass' -or $json -ne 'pass')) { Fail ('unknown pass lacks expected JSON/TXT or CSV/JSON checks for ' + $rid) }
+            if ($fam -eq 'font' -and $png -ne 'pass') { Fail ('font pass lacks PNG check for ' + $rid) }
+            if ($fam -eq 'map' -and $gltf -ne 'pass') { Fail ('map pass lacks glTF check for ' + $rid) }
+            $commonCompletion[$rid] = 'yes'; $completionPass++
+        } elseif ($st -eq 'refused') {
+            if ($reason.Length -eq 0) { Fail ('coverage-completion refusal has no ROM reason for ' + $rid) }
+            if ($reason -notmatch 'inventory offset \d+' -or $reason -notmatch ', header ' -or $reason -notmatch ', format id [^,;]+') { Fail ('coverage-completion refusal lacks offset/header/format evidence for ' + $rid) }
+            if ($group.Length -eq 0) { Fail ('coverage-completion refusal has no refusal_group for ' + $rid) }
+            $commonCompletion[$rid] = 'no'
+            Add-FailureReason $exportRefusal $rid $reason 'converted export'
+            if (!$completionGroups.ContainsKey($group)) { $completionGroups[$group] = 0 }
+            $completionGroups[$group] = [int]$completionGroups[$group] + 1
+            $completionRefused++
+        } else { Fail ('coverage-completion manifest status is not pass/refused: ' + $st + ' for ' + $rid) }
+        $completionJoined++
+    }
+    if ($completionRows.Count -ne 5796 -or $completionPass -ne 5185 -or $completionRefused -ne 611) { Fail ('coverage-completion manifest rows/pass/refused ' + $completionRows.Count + '/' + $completionPass + '/' + $completionRefused + ', expected 5796/5185/611') }
+    if ([int]$completionGroups['placeholder-16b'] -ne 250 -or [int]$completionGroups['svn-metadata'] -ne 265 -or [int]$completionGroups['tmap-tdata-countoffset'] -ne 85 -or [int]$completionGroups['MES-zero-glyphs'] -ne 1 -or [int]$completionGroups['map-no-visible-model-geometry'] -ne 2 -or [int]$completionGroups['map-missing-shared-texture-bank'] -ne 8) { Fail 'coverage-completion refusal groups do not match 250/265/85/1/2/8' }
+    Add-SourceRecord $completionManifestPath 'converted-export-per-row' $completionRows.Count $completionJoined 'identity equals inventory ResourceId, OriginalPath and family; 5,185 pass (battle-action CSV/JSON, collision OBJ, event-script JSON/TXT, script JSON/TXT and DAT CSV/JSON, unknown BATS JSON/TXT and loose BIN CSV/JSON and font-bank PNG folder, map glTF scene, font MES PNG sheet) checked by independent Python readers and a Blender sample; 611 named refusals carry inventory offset, header bytes, format id and refusal_group into failure_reason'
+    $completionProofPath = Join-Path $Workbench 'export-coverage-completion-proof-2026-12-23.tsv'
+    if (Test-Path -LiteralPath $completionProofPath -PathType Leaf) {
+        Add-SourceRecord $completionProofPath 'evidence-doc' $null $null 'coverage-completion proof summary: 5,796 rows, 5,185 passes, 611 named refusals in 6 groups (250 placeholder-16b, 265 svn-metadata, 85 tmap-tdata-countoffset, 1 MES-zero-glyphs, 2 map-no-visible-model-geometry, 8 map-missing-shared-texture-bank); real-ROM run with 0 row failures'
+    }
+}
+
 # ---------------------------------------------------------------- receipt evidence (old exe 915b7ac)
 
 $receiptPath = Join-Path $EvidenceRoot 'a3-acceptance-2026-12-15\acceptance-run1\allfiles-acceptance-receipt.json'
@@ -979,7 +1046,9 @@ $evidenceDocs = @(
     @{ Path = (Join-Path $Workbench 'manifests\README.md'); Note = 'expected Agent 1 and Agent 2 per-resource manifest paths and columns' },
     @{ Path = (Join-Path $Workbench 'data-table-common-export-2026-12-23.md'); Note = 'data-table common-format CSV/JSON export proof for the 60 open rows: 46 pass, 14 named refusals with ROM reasons' },
     @{ Path = (Join-Path $Workbench 'q2f-texture-member-export-2026-12-23.md'); Note = 'texture-member common-format PNG and BCFG clip-list export proof: 4,820 pass, 789 named refusals in 4 groups' },
-    @{ Path = (Join-Path $Workbench 'q2g-package-export-2026-12-23.md'); Note = 'package common-format ZIP export proof: 8,191 pass, 2 zero-member GPC2 refusals' }
+    @{ Path = (Join-Path $Workbench 'q2g-package-export-2026-12-23.md'); Note = 'package common-format ZIP export proof: 8,191 pass, 2 zero-member GPC2 refusals' },
+    @{ Path = (Join-Path $Workbench 'export-partial-refusals-2026-12-23.tsv'); Note = 'measured refusal groups for the open partial families: text 1,452 no and texture-member 789 no and data-table 14 no are Agent 3 exporters; animation 19, cell 10, sound-defines 1, model 1 and package 2 are recorded with exact reasons' },
+    @{ Path = (Join-Path $Workbench 'v1-coverage-reconciliation-2026-12-23.md'); Note = 'Agent 2 coverage-completion report: per-family converted-export table, 18 Dec baseline comparison, proof evidence, partial-family refusal groups, defects, gate results and remaining priorities' }
 )
 foreach ($doc in $evidenceDocs) {
     Add-SourceRecord $doc.Path 'evidence-doc' $null $null $doc.Note
@@ -1226,7 +1295,7 @@ try {
         elseif ($exportFailed.ContainsKey($rid)) { $convVal = 'no' }
         else { $convVal = 'not_measured' }
         if ($fam -eq 'unreferenced') { $commonVal = 'not_applicable' }
-        elseif ($fam -eq 'map' -or $fam -eq 'font') { $commonVal = 'not_run' }
+        elseif ($commonCompletion.ContainsKey($rid)) { $commonVal = [string]$commonCompletion[$rid] }
         elseif ($commonPackage.ContainsKey($rid)) { $commonVal = [string]$commonPackage[$rid] }
         elseif ($commonSound.ContainsKey($rid)) { $commonVal = [string]$commonSound[$rid] }
         elseif ($commonMember.ContainsKey($rid)) { $commonVal = [string]$commonMember[$rid] }
@@ -1748,10 +1817,10 @@ function Build-MarkdownSummary($S) {
     Add-Line ('- Package rows: ' + $S.ConvertedExportCommonFormat.Package.Rows + ' ledger rows, ' + $S.ConvertedExportCommonFormat.Package.PreviewYes + ' passed preview. Package rows with a converted export in a common file format: ' + $S.ConvertedExportCommonFormat.Package.ConvertedExportYes + ' of ' + $S.ConvertedExportCommonFormat.Package.Rows + ' total rows (' + $S.ConvertedExportCommonFormat.Package.ConvertedExportYes + ' pass; ' + ($S.ConvertedExportCommonFormat.Package.Rows - $S.ConvertedExportCommonFormat.Package.ConvertedExportYes) + ' zero-member GPC2 rows refused by name; ' + $S.ConvertedExportCommonFormat.Package.PreviewPassingWithoutConvertedExport + ' preview-passing rows without a converted export). Package ZIP export writes member files plus manifest.json; raw package copy stays separate.')
     $noCommonYet = @()
     foreach ($f in $S.FamilySummary) {
-        if ($f.Family -eq 'unreferenced' -or $f.Family -eq 'font' -or $f.Family -eq 'map') { continue }
+        if ($f.Family -eq 'unreferenced') { continue }
         if ([int]$S.ConvertedExportCommonFormat.Families[$f.Family].Yes -eq 0) { $noCommonYet += ('`' + $f.Family + '`') }
     }
-    Add-Line ('- Families with no converted export yet: ' + ($noCommonYet -join ', ') + '. `map` (glTF/OBJ exporter in code) and `font` (glyph PNG export, not row-mapped) are `not_run` per row; `unreferenced` gaps are `not_applicable`.')
+    Add-Line ('- Families with no converted export yet: ' + ($noCommonYet -join ', ') + '. `map` and `font` are measured per row by the 2026-12-23 coverage-completion proof; remaining zero-export families keep their recorded named refusals; `unreferenced` gaps are `not_applicable`.')
     Add-Line '- Full per-family measurement: docs/workbench/converted-export-measurement-2026-12-23.md and .csv (tests/coverage/Measure-DqixConvertedExport.ps1).'
     Add-Line ''
     Add-Line '## Evidence manifests and aggregate evidence'

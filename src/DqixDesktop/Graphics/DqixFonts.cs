@@ -395,6 +395,44 @@ public sealed class DqixMesFont
                 bitmap.SetPixel(x, y, glyph.Pixels[y * Width + x] ? Color.FromArgb(255, 255, 255) : Color.FromArgb(0, 0, 0, 0));
         return bitmap;
     }
+
+    // Whole-sheet occupancy bitmap: all glyphs in a row-major grid with a 1-pixel gap, white ink
+    // on transparent. An image editor opens the exported PNG; no game color is claimed.
+    public Bitmap RenderSheetBitmap(int columns)
+    {
+        Require(Glyphs.Count > 0, "refused: MES declares 0 glyphs; no glyph mask sheet can be exported.");
+        int cols = columns > 0 ? Math.Min(columns, Glyphs.Count) : 16;
+        if (cols < 1) cols = 1;
+        int rows = (Glyphs.Count + cols - 1) / cols;
+        int gap = 1;
+        int sheetWidth = cols * Width + (cols - 1) * gap;
+        int sheetHeight = rows * Height + (rows - 1) * gap;
+        Bitmap sheet = new Bitmap(sheetWidth, sheetHeight, PixelFormat.Format32bppArgb);
+        using (Graphics graphics = Graphics.FromImage(sheet))
+            graphics.Clear(Color.FromArgb(0, 0, 0, 0));
+        for (int i = 0; i < Glyphs.Count; i++)
+        {
+            DqixMesGlyph glyph = Glyphs[i];
+            int ox = (i % cols) * (Width + gap);
+            int oy = (i / cols) * (Height + gap);
+            for (int y = 0; y < Height; y++)
+                for (int x = 0; x < Width; x++)
+                    if (glyph.Pixels[y * Width + x])
+                        sheet.SetPixel(ox + x, oy + y, Color.FromArgb(255, 255, 255));
+        }
+        return sheet;
+    }
+
+    public string ExportPngTo(string destination)
+    {
+        Require(Glyphs.Count > 0, "refused: MES declares 0 glyphs; no glyph mask sheet can be exported.");
+        string full = DqixExportRules.RequireNewFile(destination, "PNG file name");
+        string directory = Path.GetDirectoryName(full);
+        if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        using (Bitmap sheet = RenderSheetBitmap(16))
+            sheet.Save(full, ImageFormat.Png);
+        return full;
+    }
 }
 
 public sealed class DqixMesFontPanel : UserControl
@@ -405,6 +443,7 @@ public sealed class DqixMesFontPanel : UserControl
     readonly DqixPixelCanvas canvas = new DqixPixelCanvas { Dock = DockStyle.Fill, Name = "MesGlyphPreview", Zoom = 8 };
     readonly Label glyphStatus = new Label { Dock = DockStyle.Fill, AutoSize = true, Name = "MesGlyphStatus" };
     readonly Button close = new Button { Text = "Close MES view", AutoSize = true, Name = "CloseMesFont" };
+    readonly Button exportPng = new Button { Text = "Export PNG sheet...", AutoSize = true, Name = "MesExportPng", Enabled = false };
     DqixMesFont font;
     string displayName = "";
     int selectedIndex = -1;
@@ -419,7 +458,24 @@ public sealed class DqixMesFontPanel : UserControl
         heading.AccessibleName = "MES font file";
         close.Margin = new Padding(4, 4, 4, 4);
         close.Click += delegate { Visible = false; };
+        exportPng.Click += delegate
+        {
+            if (font == null || font.GlyphCount == 0) return;
+            using (SaveFileDialog dialog = new SaveFileDialog())
+            {
+                dialog.Title = "Export this MES font as a PNG glyph sheet";
+                dialog.Filter = "PNG (*.png)|*.png|All files (*.*)|*.*";
+                string stem = String.IsNullOrEmpty(displayName) ? "mes-font" : Path.GetFileNameWithoutExtension(displayName);
+                if (String.IsNullOrEmpty(stem)) stem = "mes-font";
+                dialog.FileName = stem + ".png";
+                dialog.OverwritePrompt = false;
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                try { ExportPngTo(dialog.FileName); }
+                catch (Exception error) { glyphStatus.Text = "PNG export refused: " + error.Message; }
+            }
+        };
         top.Controls.Add(heading);
+        top.Controls.Add(exportPng);
         top.Controls.Add(close);
         metrics.AccessibleName = "MES glyph metrics";
         glyphList.AccessibleName = "MES glyph keys";
@@ -482,6 +538,7 @@ public sealed class DqixMesFontPanel : UserControl
             glyphList.SelectedIndex = -1;
         }
         finally { loading = false; }
+        exportPng.Enabled = parsed.GlyphCount > 0;
         if (parsed.GlyphCount == 0)
         {
             canvas.SetImage(null);
@@ -493,6 +550,17 @@ public sealed class DqixMesFontPanel : UserControl
             ShowGlyph(0);
         }
         AccessibleDescription = StatusText;
+    }
+
+    public bool ExportEnabled { get { return exportPng.Enabled; } }
+
+    public string ExportPngTo(string destination)
+    {
+        if (font == null) throw new InvalidOperationException("No MES font file is loaded.");
+        string path = font.ExportPngTo(destination);
+        glyphStatus.Text = "Exported " + font.GlyphCount.ToString(CultureInfo.InvariantCulture) + " glyph mask(s) as PNG to " + path + ".";
+        AccessibleDescription = StatusText;
+        return path;
     }
 
     public void SelectGlyph(int index)

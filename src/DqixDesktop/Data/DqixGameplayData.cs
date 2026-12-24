@@ -706,6 +706,98 @@ public sealed class DqixEventScriptPreview
         return text + " Header/entry region stays raw; 0x12 stays unnamed.";
     }
 
+    void NeedOk() { if (Status != "ok") throw new InvalidDataException(Reason); }
+
+    // Plain-text disassembly of the decoded instructions for any text editor.
+    public string ToText()
+    {
+        NeedOk();
+        StringBuilder text = new StringBuilder();
+        text.Append("# DQIX SB2 event script ").Append(SourceName).Append("\r\n");
+        text.Append("# source_sha256 ").Append(SourceSHA256).Append("\r\n");
+        text.Append("# sections ").Append(Sections).Append(" instructions ").Append(Instructions).Append(" strings ").Append(StringsResolved).Append(" unresolved ").Append(StringsUnresolved).Append("\r\n");
+        foreach (DqixEventScriptInstructionView ins in Code)
+        {
+            text.Append("#").Append(ins.Index.ToString(CultureInfo.InvariantCulture))
+                .Append(" S").Append(ins.SectionId.ToString(CultureInfo.InvariantCulture))
+                .Append(" 0x").Append(ins.Offset.ToString("x8", CultureInfo.InvariantCulture))
+                .Append(" 0x").Append(ins.Opcode.ToString("x4", CultureInfo.InvariantCulture))
+                .Append(" ").Append(ins.Mnemonic);
+            if (!String.IsNullOrEmpty(ins.Operands)) text.Append("  ").Append(ins.Operands);
+            text.Append("\r\n");
+        }
+        return text.ToString();
+    }
+
+    // JSON of the decoded header, counters and every instruction; values stay as decoded.
+    public string ToJson()
+    {
+        NeedOk();
+        StringBuilder text = new StringBuilder();
+        text.Append("{\"Schema\":\"dqix-event-script-v1\"");
+        text.Append(",\"Source\":\"").Append(DqixSoundTableText.Json(SourceName)).Append('"');
+        text.Append(",\"SourceSHA256\":\"").Append(DqixSoundTableText.Json(SourceSHA256)).Append('"');
+        text.Append(",\"Shape\":\"").Append(DqixSoundTableText.Json(Shape)).Append('"');
+        text.Append(",\"Size\":").Append(Size.ToString(CultureInfo.InvariantCulture));
+        text.Append(",\"TableCount\":").Append(TableCount.ToString(CultureInfo.InvariantCulture));
+        text.Append(",\"EntryOffset\":").Append(EntryOffset.ToString(CultureInfo.InvariantCulture));
+        text.Append(",\"DataOffset\":").Append(DataOffset.ToString(CultureInfo.InvariantCulture));
+        text.Append(",\"Sections\":").Append(Sections.ToString(CultureInfo.InvariantCulture));
+        text.Append(",\"Instructions\":").Append(Instructions.ToString(CultureInfo.InvariantCulture));
+        text.Append(",\"Opcodes\":").Append(Opcodes.ToString(CultureInfo.InvariantCulture));
+        text.Append(",\"StringsResolved\":").Append(StringsResolved.ToString(CultureInfo.InvariantCulture));
+        text.Append(",\"StringsUnresolved\":").Append(StringsUnresolved.ToString(CultureInfo.InvariantCulture));
+        text.Append(",\"Code\":[");
+        for (int i = 0; i < Code.Count; i++)
+        {
+            DqixEventScriptInstructionView ins = Code[i];
+            if (i > 0) text.Append(',');
+            text.Append("{\"Index\":").Append(ins.Index.ToString(CultureInfo.InvariantCulture))
+                .Append(",\"SectionIndex\":").Append(ins.SectionIndex.ToString(CultureInfo.InvariantCulture))
+                .Append(",\"SectionId\":").Append(ins.SectionId.ToString(CultureInfo.InvariantCulture))
+                .Append(",\"Offset\":").Append(ins.Offset.ToString(CultureInfo.InvariantCulture))
+                .Append(",\"CodeOffset\":").Append(ins.CodeOffset.ToString(CultureInfo.InvariantCulture))
+                .Append(",\"Opcode\":").Append(ins.Opcode.ToString(CultureInfo.InvariantCulture))
+                .Append(",\"Arg1\":").Append(ins.Arg1.ToString(CultureInfo.InvariantCulture))
+                .Append(",\"Arg2\":").Append(ins.Arg2.ToString(CultureInfo.InvariantCulture))
+                .Append(",\"Mnemonic\":\"").Append(DqixSoundTableText.Json(ins.Mnemonic)).Append('"')
+                .Append(",\"Operands\":\"").Append(DqixSoundTableText.Json(ins.Operands)).Append('"')
+                .Append(",\"LineText\":\"").Append(DqixSoundTableText.Json(ins.LineText)).Append('"')
+                .Append(",\"StringOffset\":").Append(ins.StringOffset.ToString(CultureInfo.InvariantCulture))
+                .Append(",\"StringResolved\":").Append(ins.StringResolved ? "true" : "false")
+                .Append(",\"StringValue\":\"").Append(DqixSoundTableText.Json(ins.StringValue ?? String.Empty)).Append("\"")
+                .Append(",\"ExtraValues\":[");
+            for (int e = 0; e < ins.ExtraValues.Length; e++)
+            {
+                if (e > 0) text.Append(',');
+                text.Append(ins.ExtraValues[e].ToString(CultureInfo.InvariantCulture));
+            }
+            text.Append("]}");
+        }
+        text.Append("]}");
+        return text.ToString();
+    }
+
+    public string ExportJsonTo(string destination)
+    {
+        NeedOk();
+        string full = DqixExportRules.RequireNewFile(destination, "JSON file name");
+        string directory = Path.GetDirectoryName(full);
+        if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        File.WriteAllText(full, ToJson(), new UTF8Encoding(false));
+        return full;
+    }
+
+    public string ExportTextTo(string destination)
+    {
+        NeedOk();
+        string full = DqixExportRules.RequireNewFile(destination, "text file name");
+        string directory = Path.GetDirectoryName(full);
+        if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        File.WriteAllText(full, ToText(), new UTF8Encoding(false));
+        return full;
+    }
+
     static void Need(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
     static uint G32(byte[] b, int p)
     {
@@ -1084,6 +1176,12 @@ public sealed class DqixEventScriptPreviewPanel : System.Windows.Forms.UserContr
         Dock = System.Windows.Forms.DockStyle.Bottom, Height = 44, AutoEllipsis = true, Name = "EventScriptStatus",
         Text = "Select an SB2 event script to preview its decoded instructions."
     };
+    readonly System.Windows.Forms.FlowLayoutPanel actions = new System.Windows.Forms.FlowLayoutPanel
+    {
+        Dock = System.Windows.Forms.DockStyle.Top, AutoSize = true, Name = "EventScriptExportActions"
+    };
+    readonly System.Windows.Forms.Button exportJson = new System.Windows.Forms.Button();
+    readonly System.Windows.Forms.Button exportText = new System.Windows.Forms.Button();
     public const int MaxRows = 20000;
 
     public DqixEventScriptPreviewPanel()
@@ -1095,9 +1193,39 @@ public sealed class DqixEventScriptPreviewPanel : System.Windows.Forms.UserContr
         grid.Columns.Add("Opcode", 72);
         grid.Columns.Add("Mnemonic", 176);
         grid.Columns.Add("Operands", 640);
+        exportJson.Text = "Export JSON..."; exportJson.AutoSize = true; exportJson.Name = "EventScriptExportJson"; exportJson.Enabled = false;
+        exportJson.Click += delegate
+        {
+            using (System.Windows.Forms.SaveFileDialog dialog = new System.Windows.Forms.SaveFileDialog())
+            {
+                dialog.Title = "Export this event script as JSON";
+                dialog.Filter = "JSON (*.json)|*.json|All files (*.*)|*.*";
+                dialog.FileName = DqixSoundTableText.Stem(LastPreview == null ? null : LastPreview.SourceName, "event-script") + ".json";
+                dialog.OverwritePrompt = false;
+                if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return;
+                try { ExportJsonTo(dialog.FileName); }
+                catch (Exception error) { status.Text = "JSON export refused: " + error.Message; }
+            }
+        };
+        exportText.Text = "Export TXT..."; exportText.AutoSize = true; exportText.Name = "EventScriptExportText"; exportText.Enabled = false;
+        exportText.Click += delegate
+        {
+            using (System.Windows.Forms.SaveFileDialog dialog = new System.Windows.Forms.SaveFileDialog())
+            {
+                dialog.Title = "Export this event script as text";
+                dialog.Filter = "Text (*.txt)|*.txt|All files (*.*)|*.*";
+                dialog.FileName = DqixSoundTableText.Stem(LastPreview == null ? null : LastPreview.SourceName, "event-script") + ".txt";
+                dialog.OverwritePrompt = false;
+                if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return;
+                try { ExportTextTo(dialog.FileName); }
+                catch (Exception error) { status.Text = "Text export refused: " + error.Message; }
+            }
+        };
+        actions.Controls.Add(exportJson); actions.Controls.Add(exportText);
         Controls.Add(grid);
         Controls.Add(status);
         Controls.Add(summary);
+        Controls.Add(actions);
     }
 
     public DqixEventScriptPreview LastPreview { get; private set; }
@@ -1161,9 +1289,27 @@ public sealed class DqixEventScriptPreviewPanel : System.Windows.Forms.UserContr
             }
         }
         finally { grid.EndUpdate(); }
+        exportJson.Enabled = preview.Status == "ok";
+        exportText.Enabled = preview.Status == "ok";
         status.Text = preview.Status == "ok"
             ? "Parsed " + preview.SourceName + ": " + preview.Instructions + " instruction row(s) rendered."
             : "Refused " + preview.SourceName + ": " + preview.Reason;
+    }
+
+    public string ExportJsonTo(string destination)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No event script is displayed.");
+        string path = LastPreview.ExportJsonTo(destination);
+        status.Text = "Exported " + LastPreview.Instructions + " instruction(s) as JSON to " + path + ".";
+        return path;
+    }
+
+    public string ExportTextTo(string destination)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No event script is displayed.");
+        string path = LastPreview.ExportTextTo(destination);
+        status.Text = "Exported " + LastPreview.Instructions + " instruction(s) as text to " + path + ".";
+        return path;
     }
 
     // Export the event-script table currently displayed by this panel. v1/06 can call this from a
@@ -1179,15 +1325,15 @@ public sealed class DqixEventScriptPreviewPanel : System.Windows.Forms.UserContr
     public string ControlReport()
     {
         List<string> names = new List<string>();
-        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status })
+        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status, exportJson, exportText })
             if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
         names.Sort(StringComparer.Ordinal);
-        return String.Join(",", names.ToArray()) + "; Renderer=DqixEventScriptPreview.RenderTableBitmap; Reader=DqixEventScriptPreview.Read; Export=DqixEventScriptPreviewPanel.ExportDisplayed";
+        return String.Join(",", names.ToArray()) + "; Renderer=DqixEventScriptPreview.RenderTableBitmap; Reader=DqixEventScriptPreview.Read; Export=DqixEventScriptPreviewPanel.ExportDisplayed,DqixEventScriptPreviewPanel.ExportJsonTo,DqixEventScriptPreviewPanel.ExportTextTo";
     }
 
     public static readonly string[] RequiredControls = new string[]
     {
-        "EventScriptGrid", "EventScriptSummary", "EventScriptStatus"
+        "EventScriptGrid", "EventScriptSummary", "EventScriptStatus", "EventScriptExportJson", "EventScriptExportText"
     };
 
     public static List<string> MissingControls(string report)
@@ -1435,6 +1581,90 @@ public sealed class DqixScriptPreview
             + DecodedLength + " B. Opcode meanings are not proved; strings are shown as stored.";
     }
 
+    void NeedOk() { if (Status != "parsed") throw new InvalidDataException(Reason); }
+
+    // Plain-text disassembly of the decoded instructions for any text editor.
+    public string ToText()
+    {
+        NeedOk();
+        StringBuilder text = new StringBuilder();
+        text.Append("# DQIX script table ").Append(SourceName).Append("\r\n");
+        text.Append("# source_sha256 ").Append(SourceSHA256).Append("\r\n");
+        text.Append("# instructions ").Append(Instructions.Count.ToString(CultureInfo.InvariantCulture))
+            .Append(" opcode_kinds ").Append(OpcodeKinds.ToString(CultureInfo.InvariantCulture))
+            .Append(" stored ").Append(StoredLength.ToString(CultureInfo.InvariantCulture))
+            .Append(" decoded ").Append(DecodedLength.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+        foreach (DqixScriptInstructionView ins in Instructions)
+        {
+            text.Append("#").Append(ins.Index.ToString(CultureInfo.InvariantCulture))
+                .Append(" 0x").Append(ins.Opcode.ToString("x4", CultureInfo.InvariantCulture))
+                .Append(" args ").Append(ins.Args.Length.ToString(CultureInfo.InvariantCulture))
+                .Append(" ").Append(ins.ArgsText).Append("\r\n");
+        }
+        return text.ToString();
+    }
+
+    // JSON of the decoded header and every instruction; values stay as decoded.
+    public string ToJson()
+    {
+        NeedOk();
+        StringBuilder text = new StringBuilder();
+        text.Append("{\"Schema\":\"dqix-script-table-v1\"");
+        text.Append(",\"Source\":\"").Append(DqixSoundTableText.Json(SourceName)).Append('"');
+        text.Append(",\"SourceSHA256\":\"").Append(DqixSoundTableText.Json(SourceSHA256)).Append('"');
+        text.Append(",\"Wrapper\":\"").Append(DqixSoundTableText.Json(Wrapper)).Append('"');
+        text.Append(",\"StoredLength\":").Append(StoredLength.ToString(CultureInfo.InvariantCulture));
+        text.Append(",\"DecodedLength\":").Append(DecodedLength.ToString(CultureInfo.InvariantCulture));
+        text.Append(",\"HeaderRecordCount\":").Append(HeaderRecordCount.ToString(CultureInfo.InvariantCulture));
+        text.Append(",\"HeaderPoolOffset\":").Append(HeaderPoolOffset.ToString(CultureInfo.InvariantCulture));
+        text.Append(",\"HeaderPoolSize\":").Append(HeaderPoolSize.ToString(CultureInfo.InvariantCulture));
+        text.Append(",\"HeaderExtra\":").Append(HeaderExtra.ToString(CultureInfo.InvariantCulture));
+        text.Append(",\"OpcodeKinds\":").Append(OpcodeKinds.ToString(CultureInfo.InvariantCulture));
+        text.Append(",\"Instructions\":[");
+        for (int i = 0; i < Instructions.Count; i++)
+        {
+            DqixScriptInstructionView ins = Instructions[i];
+            if (i > 0) text.Append(',');
+            text.Append("{\"Index\":").Append(ins.Index.ToString(CultureInfo.InvariantCulture))
+                .Append(",\"Opcode\":").Append(ins.Opcode.ToString(CultureInfo.InvariantCulture))
+                .Append(",\"Arguments\":[");
+            for (int a = 0; a < ins.Args.Length; a++)
+            {
+                if (a > 0) text.Append(',');
+                object arg = ins.Args[a];
+                string s = arg as string;
+                if (s != null) text.Append('"').Append(DqixSoundTableText.Json(s)).Append('"');
+                else if (arg is double) text.Append(((double)arg).ToString("0.######", CultureInfo.InvariantCulture));
+                else if (arg is int) text.Append(((int)arg).ToString(CultureInfo.InvariantCulture));
+                else if (arg == null) text.Append("null");
+                else text.Append('"').Append(DqixSoundTableText.Json(Convert.ToString(arg, CultureInfo.InvariantCulture))).Append('"');
+            }
+            text.Append("],\"ArgumentsText\":\"").Append(DqixSoundTableText.Json(ins.ArgsText)).Append("\"}");
+        }
+        text.Append("]}");
+        return text.ToString();
+    }
+
+    public string ExportJsonTo(string destination)
+    {
+        NeedOk();
+        string full = DqixExportRules.RequireNewFile(destination, "JSON file name");
+        string directory = Path.GetDirectoryName(full);
+        if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        File.WriteAllText(full, ToJson(), new UTF8Encoding(false));
+        return full;
+    }
+
+    public string ExportTextTo(string destination)
+    {
+        NeedOk();
+        string full = DqixExportRules.RequireNewFile(destination, "text file name");
+        string directory = Path.GetDirectoryName(full);
+        if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        File.WriteAllText(full, ToText(), new UTF8Encoding(false));
+        return full;
+    }
+
     // Export the displayed table image through the shared verified still exporter. The PNG is
     // reloaded and every pixel is compared with the bitmap rendered from this decoded script.
     public DqixPreviewExport.StillResult ExportTableBitmap(string parent, string identity, string label, int width, int height, int maxRows, IEnumerable<string> protectedRoots)
@@ -1520,6 +1750,12 @@ public sealed class DqixScriptPreviewPanel : System.Windows.Forms.UserControl
         Dock = System.Windows.Forms.DockStyle.Bottom, Height = 44, AutoEllipsis = true, Name = "ScriptPreviewStatus",
         Text = "Select a script table to preview its decoded instructions."
     };
+    readonly System.Windows.Forms.FlowLayoutPanel actions = new System.Windows.Forms.FlowLayoutPanel
+    {
+        Dock = System.Windows.Forms.DockStyle.Top, AutoSize = true, Name = "ScriptExportActions"
+    };
+    readonly System.Windows.Forms.Button exportJson = new System.Windows.Forms.Button();
+    readonly System.Windows.Forms.Button exportText = new System.Windows.Forms.Button();
     public const int MaxRows = 20000;
 
     public DqixScriptPreviewPanel()
@@ -1529,9 +1765,39 @@ public sealed class DqixScriptPreviewPanel : System.Windows.Forms.UserControl
         grid.Columns.Add("Opcode", 84);
         grid.Columns.Add("Args", 52);
         grid.Columns.Add("Arguments", 760);
+        exportJson.Text = "Export JSON..."; exportJson.AutoSize = true; exportJson.Name = "ScriptExportJson"; exportJson.Enabled = false;
+        exportJson.Click += delegate
+        {
+            using (System.Windows.Forms.SaveFileDialog dialog = new System.Windows.Forms.SaveFileDialog())
+            {
+                dialog.Title = "Export this script table as JSON";
+                dialog.Filter = "JSON (*.json)|*.json|All files (*.*)|*.*";
+                dialog.FileName = DqixSoundTableText.Stem(LastPreview == null ? null : LastPreview.SourceName, "script") + ".json";
+                dialog.OverwritePrompt = false;
+                if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return;
+                try { ExportJsonTo(dialog.FileName); }
+                catch (Exception error) { status.Text = "JSON export refused: " + error.Message; }
+            }
+        };
+        exportText.Text = "Export TXT..."; exportText.AutoSize = true; exportText.Name = "ScriptExportText"; exportText.Enabled = false;
+        exportText.Click += delegate
+        {
+            using (System.Windows.Forms.SaveFileDialog dialog = new System.Windows.Forms.SaveFileDialog())
+            {
+                dialog.Title = "Export this script table as text";
+                dialog.Filter = "Text (*.txt)|*.txt|All files (*.*)|*.*";
+                dialog.FileName = DqixSoundTableText.Stem(LastPreview == null ? null : LastPreview.SourceName, "script") + ".txt";
+                dialog.OverwritePrompt = false;
+                if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return;
+                try { ExportTextTo(dialog.FileName); }
+                catch (Exception error) { status.Text = "Text export refused: " + error.Message; }
+            }
+        };
+        actions.Controls.Add(exportJson); actions.Controls.Add(exportText);
         Controls.Add(grid);
         Controls.Add(status);
         Controls.Add(summary);
+        Controls.Add(actions);
     }
 
     public DqixScriptPreview LastPreview { get; private set; }
@@ -1593,9 +1859,27 @@ public sealed class DqixScriptPreviewPanel : System.Windows.Forms.UserControl
             }
         }
         finally { grid.EndUpdate(); }
+        exportJson.Enabled = preview.Status == "parsed";
+        exportText.Enabled = preview.Status == "parsed";
         status.Text = preview.Status == "parsed"
             ? "Parsed " + preview.SourceName + ": " + preview.Instructions.Count + " instruction row(s) rendered."
             : "Refused " + preview.SourceName + ": " + preview.Reason;
+    }
+
+    public string ExportJsonTo(string destination)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No script table is displayed.");
+        string path = LastPreview.ExportJsonTo(destination);
+        status.Text = "Exported " + LastPreview.Instructions.Count + " instruction(s) as JSON to " + path + ".";
+        return path;
+    }
+
+    public string ExportTextTo(string destination)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No script table is displayed.");
+        string path = LastPreview.ExportTextTo(destination);
+        status.Text = "Exported " + LastPreview.Instructions.Count + " instruction(s) as text to " + path + ".";
+        return path;
     }
 
     // Export the script table currently displayed by this panel. The caller supplies the destination
@@ -1611,15 +1895,15 @@ public sealed class DqixScriptPreviewPanel : System.Windows.Forms.UserControl
     public string ControlReport()
     {
         List<string> names = new List<string>();
-        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status })
+        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status, exportJson, exportText })
             if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
         names.Sort(StringComparer.Ordinal);
-        return String.Join(",", names.ToArray()) + "; Renderer=DqixScriptPreview.RenderTableBitmap; Reader=DqixAreaScenes.ReadScript; Export=DqixScriptPreviewPanel.ExportDisplayed";
+        return String.Join(",", names.ToArray()) + "; Renderer=DqixScriptPreview.RenderTableBitmap; Reader=DqixAreaScenes.ReadScript; Export=DqixScriptPreviewPanel.ExportDisplayed,DqixScriptPreviewPanel.ExportJsonTo,DqixScriptPreviewPanel.ExportTextTo";
     }
 
     public static readonly string[] RequiredControls = new string[]
     {
-        "ScriptPreviewGrid", "ScriptPreviewSummary", "ScriptPreviewStatus"
+        "ScriptPreviewGrid", "ScriptPreviewSummary", "ScriptPreviewStatus", "ScriptExportJson", "ScriptExportText"
     };
 
     public static List<string> MissingControls(string report)
@@ -1864,6 +2148,100 @@ public sealed class DqixBattleActionPreview
         return text + " Tag meanings are not proved; strings are shown as stored.";
     }
 
+    void NeedOk() { if (Status != "parsed") throw new InvalidDataException(Reason); }
+
+    static string JsonArg(object arg)
+    {
+        if (arg == null) return "null";
+        string s = arg as string;
+        if (s != null) return "\"" + DqixSoundTableText.Json(s) + "\"";
+        if (arg is float) return ((float)arg).ToString("0.0######", CultureInfo.InvariantCulture);
+        if (arg is uint) return ((uint)arg).ToString(CultureInfo.InvariantCulture);
+        if (arg is int) return ((int)arg).ToString(CultureInfo.InvariantCulture);
+        if (arg is double) return ((double)arg).ToString("0.0######", CultureInfo.InvariantCulture);
+        return "\"" + DqixSoundTableText.Json(Convert.ToString(arg, CultureInfo.InvariantCulture)) + "\"";
+    }
+
+    // CSV with one row per decoded record and the same arguments text the panel shows.
+    public string ToCsv()
+    {
+        NeedOk();
+        StringBuilder text = new StringBuilder();
+        text.Append("record_index,offset,section,tag,value_count,type_bits,extra_word,arguments\r\n");
+        foreach (DqixBattleActionRecordView rec in Instructions)
+        {
+            text.Append(rec.Index.ToString(CultureInfo.InvariantCulture)).Append(',')
+                .Append(rec.Offset.ToString(CultureInfo.InvariantCulture)).Append(',')
+                .Append(rec.Section.ToString(CultureInfo.InvariantCulture)).Append(',')
+                .Append(rec.Tag.ToString(CultureInfo.InvariantCulture)).Append(',')
+                .Append(rec.ValueCount.ToString(CultureInfo.InvariantCulture)).Append(',')
+                .Append(rec.TypeBits.ToString("x2", CultureInfo.InvariantCulture)).Append(',')
+                .Append(rec.HasExtraWord ? rec.ExtraWord.ToString(CultureInfo.InvariantCulture) : "").Append(',')
+                .Append(DqixSoundTableText.Csv(rec.ArgsText)).Append("\r\n");
+        }
+        return text.ToString();
+    }
+
+    // JSON of the decoded header and every record with typed arguments.
+    public string ToJson()
+    {
+        NeedOk();
+        StringBuilder text = new StringBuilder();
+        text.Append("{\"Schema\":\"dqix-battle-action-v1\"");
+        text.Append(",\"Source\":\"").Append(DqixSoundTableText.Json(SourceName)).Append('"');
+        text.Append(",\"SourceSHA256\":\"").Append(DqixSoundTableText.Json(SourceSHA256)).Append('"');
+        text.Append(",\"Wrapper\":\"").Append(DqixSoundTableText.Json(Wrapper)).Append('"');
+        text.Append(",\"StoredLength\":").Append(StoredLength.ToString(CultureInfo.InvariantCulture));
+        text.Append(",\"DecodedLength\":").Append(DecodedLength.ToString(CultureInfo.InvariantCulture));
+        text.Append(",\"HeaderRecordCount\":").Append(HeaderRecordCount.ToString(CultureInfo.InvariantCulture));
+        text.Append(",\"HeaderStringOffset\":").Append(HeaderStringOffset.ToString(CultureInfo.InvariantCulture));
+        text.Append(",\"HeaderStringSize\":").Append(HeaderStringSize.ToString(CultureInfo.InvariantCulture));
+        text.Append(",\"HeaderStringCount\":").Append(HeaderStringCount.ToString(CultureInfo.InvariantCulture));
+        text.Append(",\"Records\":[");
+        for (int i = 0; i < Instructions.Count; i++)
+        {
+            DqixBattleActionRecordView rec = Instructions[i];
+            if (i > 0) text.Append(',');
+            text.Append("{\"Index\":").Append(rec.Index.ToString(CultureInfo.InvariantCulture))
+                .Append(",\"Offset\":").Append(rec.Offset.ToString(CultureInfo.InvariantCulture))
+                .Append(",\"Section\":").Append(rec.Section.ToString(CultureInfo.InvariantCulture))
+                .Append(",\"Tag\":").Append(rec.Tag.ToString(CultureInfo.InvariantCulture))
+                .Append(",\"ValueCount\":").Append(rec.ValueCount.ToString(CultureInfo.InvariantCulture))
+                .Append(",\"TypeBits\":").Append(rec.TypeBits.ToString(CultureInfo.InvariantCulture))
+                .Append(",\"HasExtraWord\":").Append(rec.HasExtraWord ? "true" : "false")
+                .Append(",\"ExtraWord\":").Append(rec.ExtraWord.ToString(CultureInfo.InvariantCulture))
+                .Append(",\"Arguments\":[");
+            for (int a = 0; a < rec.Args.Length; a++)
+            {
+                if (a > 0) text.Append(',');
+                text.Append(JsonArg(rec.Args[a]));
+            }
+            text.Append("],\"ArgumentsText\":\"").Append(DqixSoundTableText.Json(rec.ArgsText)).Append("\"}");
+        }
+        text.Append("]}");
+        return text.ToString();
+    }
+
+    public string ExportCsvTo(string destination)
+    {
+        NeedOk();
+        string full = DqixExportRules.RequireNewFile(destination, "CSV file name");
+        string directory = Path.GetDirectoryName(full);
+        if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        File.WriteAllText(full, ToCsv(), new UTF8Encoding(false));
+        return full;
+    }
+
+    public string ExportJsonTo(string destination)
+    {
+        NeedOk();
+        string full = DqixExportRules.RequireNewFile(destination, "JSON file name");
+        string directory = Path.GetDirectoryName(full);
+        if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        File.WriteAllText(full, ToJson(), new UTF8Encoding(false));
+        return full;
+    }
+
     // Export the displayed battle-action table image through the shared verified still exporter.
     public DqixPreviewExport.StillResult ExportTableBitmap(string parent, string identity, string label, int width, int height, int maxRows, IEnumerable<string> protectedRoots)
     {
@@ -1949,6 +2327,12 @@ public sealed class DqixBattleActionPreviewPanel : System.Windows.Forms.UserCont
         Dock = System.Windows.Forms.DockStyle.Bottom, Height = 44, AutoEllipsis = true, Name = "BactPreviewStatus",
         Text = "Select a battle-action script to preview its decoded records."
     };
+    readonly System.Windows.Forms.FlowLayoutPanel actions = new System.Windows.Forms.FlowLayoutPanel
+    {
+        Dock = System.Windows.Forms.DockStyle.Top, AutoSize = true, Name = "BactExportActions"
+    };
+    readonly System.Windows.Forms.Button exportCsv = new System.Windows.Forms.Button();
+    readonly System.Windows.Forms.Button exportJson = new System.Windows.Forms.Button();
     public const int MaxRows = 20000;
 
     public DqixBattleActionPreviewPanel()
@@ -1960,9 +2344,39 @@ public sealed class DqixBattleActionPreviewPanel : System.Windows.Forms.UserCont
         grid.Columns.Add("Values", 56);
         grid.Columns.Add("Types", 52);
         grid.Columns.Add("Arguments", 760);
+        exportCsv.Text = "Export CSV..."; exportCsv.AutoSize = true; exportCsv.Name = "BactExportCsv"; exportCsv.Enabled = false;
+        exportCsv.Click += delegate
+        {
+            using (System.Windows.Forms.SaveFileDialog dialog = new System.Windows.Forms.SaveFileDialog())
+            {
+                dialog.Title = "Export this battle-action script as CSV";
+                dialog.Filter = "CSV (*.csv)|*.csv|All files (*.*)|*.*";
+                dialog.FileName = DqixSoundTableText.Stem(LastPreview == null ? null : LastPreview.SourceName, "battle-action") + ".csv";
+                dialog.OverwritePrompt = false;
+                if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return;
+                try { ExportCsvTo(dialog.FileName); }
+                catch (Exception error) { status.Text = "CSV export refused: " + error.Message; }
+            }
+        };
+        exportJson.Text = "Export JSON..."; exportJson.AutoSize = true; exportJson.Name = "BactExportJson"; exportJson.Enabled = false;
+        exportJson.Click += delegate
+        {
+            using (System.Windows.Forms.SaveFileDialog dialog = new System.Windows.Forms.SaveFileDialog())
+            {
+                dialog.Title = "Export this battle-action script as JSON";
+                dialog.Filter = "JSON (*.json)|*.json|All files (*.*)|*.*";
+                dialog.FileName = DqixSoundTableText.Stem(LastPreview == null ? null : LastPreview.SourceName, "battle-action") + ".json";
+                dialog.OverwritePrompt = false;
+                if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return;
+                try { ExportJsonTo(dialog.FileName); }
+                catch (Exception error) { status.Text = "JSON export refused: " + error.Message; }
+            }
+        };
+        actions.Controls.Add(exportCsv); actions.Controls.Add(exportJson);
         Controls.Add(grid);
         Controls.Add(status);
         Controls.Add(summary);
+        Controls.Add(actions);
     }
 
     public DqixBattleActionPreview LastPreview { get; private set; }
@@ -2026,9 +2440,27 @@ public sealed class DqixBattleActionPreviewPanel : System.Windows.Forms.UserCont
             }
         }
         finally { grid.EndUpdate(); }
+        exportCsv.Enabled = preview.Status == "parsed";
+        exportJson.Enabled = preview.Status == "parsed";
         status.Text = preview.Status == "parsed"
             ? "Parsed " + preview.SourceName + ": " + preview.Records + " record row(s) rendered."
             : "Refused " + preview.SourceName + ": " + preview.Reason;
+    }
+
+    public string ExportCsvTo(string destination)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No battle-action script is displayed.");
+        string path = LastPreview.ExportCsvTo(destination);
+        status.Text = "Exported " + LastPreview.Records + " record(s) as CSV to " + path + ".";
+        return path;
+    }
+
+    public string ExportJsonTo(string destination)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No battle-action script is displayed.");
+        string path = LastPreview.ExportJsonTo(destination);
+        status.Text = "Exported " + LastPreview.Records + " record(s) as JSON to " + path + ".";
+        return path;
     }
 
     // Export the battle-action table currently displayed by this panel. v1/06 can call this from a
@@ -2044,15 +2476,15 @@ public sealed class DqixBattleActionPreviewPanel : System.Windows.Forms.UserCont
     public string ControlReport()
     {
         List<string> names = new List<string>();
-        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status })
+        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status, exportCsv, exportJson })
             if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
         names.Sort(StringComparer.Ordinal);
-        return String.Join(",", names.ToArray()) + "; Renderer=DqixBattleActionPreview.RenderTableBitmap; Reader=DqixBattleActionPreview.Read; Export=DqixBattleActionPreviewPanel.ExportDisplayed";
+        return String.Join(",", names.ToArray()) + "; Renderer=DqixBattleActionPreview.RenderTableBitmap; Reader=DqixBattleActionPreview.Read; Export=DqixBattleActionPreviewPanel.ExportDisplayed,DqixBattleActionPreviewPanel.ExportCsvTo,DqixBattleActionPreviewPanel.ExportJsonTo";
     }
 
     public static readonly string[] RequiredControls = new string[]
     {
-        "BactPreviewGrid", "BactPreviewSummary", "BactPreviewStatus"
+        "BactPreviewGrid", "BactPreviewSummary", "BactPreviewStatus", "BactExportCsv", "BactExportJson"
     };
 
     public static List<string> MissingControls(string report)
@@ -4440,6 +4872,90 @@ public sealed class DqixScriptDatPreview
         return text;
     }
 
+    void NeedOk() { if (Status != "ok") throw new InvalidDataException(Reason); }
+
+    public string ToCsv()
+    {
+        NeedOk();
+        StringBuilder text = new StringBuilder();
+        for (int c = 0; c < Columns.Count; c++)
+        {
+            if (c > 0) text.Append(',');
+            text.Append(DqixSoundTableText.Csv(Columns[c]));
+        }
+        text.Append("\r\n");
+        for (int r = 0; r < Rows.Count; r++)
+        {
+            string[] row = Rows[r];
+            for (int c = 0; c < Columns.Count; c++)
+            {
+                if (c > 0) text.Append(',');
+                text.Append(DqixSoundTableText.Csv(c < row.Length ? row[c] : String.Empty));
+            }
+            text.Append("\r\n");
+        }
+        return text.ToString();
+    }
+
+    public string ToJson()
+    {
+        NeedOk();
+        StringBuilder text = new StringBuilder();
+        text.Append("{\"Schema\":\"dqix-script-dat-v1\"");
+        text.Append(",\"Source\":\"").Append(DqixSoundTableText.Json(SourceName)).Append('"');
+        text.Append(",\"SourceSHA256\":\"").Append(DqixSoundTableText.Json(SourceSHA256)).Append('"');
+        text.Append(",\"Family\":\"").Append(DqixSoundTableText.Json(Family)).Append('"');
+        text.Append(",\"Layout\":\"").Append(DqixSoundTableText.Json(Layout)).Append('"');
+        text.Append(",\"Note\":\"").Append(DqixSoundTableText.Json(Note)).Append('"');
+        text.Append(",\"StoredLength\":").Append(StoredLength.ToString(Inv));
+        text.Append(",\"Records\":").Append(Records.ToString(Inv));
+        text.Append(",\"LevelRows\":").Append(LevelRows.ToString(Inv));
+        text.Append(",\"MoveRows\":").Append(MoveRows.ToString(Inv));
+        text.Append(",\"MoveCount\":").Append(MoveCount.ToString(Inv));
+        text.Append(",\"Columns\":[");
+        for (int c = 0; c < Columns.Count; c++)
+        {
+            if (c > 0) text.Append(',');
+            text.Append('"').Append(DqixSoundTableText.Json(Columns[c])).Append('"');
+        }
+        text.Append("],\"Rows\":[");
+        for (int r = 0; r < Rows.Count; r++)
+        {
+            if (r > 0) text.Append(',');
+            text.Append('{');
+            string[] row = Rows[r];
+            for (int c = 0; c < Columns.Count; c++)
+            {
+                if (c > 0) text.Append(',');
+                text.Append('"').Append(DqixSoundTableText.Json(Columns[c])).Append("\":\"")
+                    .Append(DqixSoundTableText.Json(c < row.Length ? row[c] : String.Empty)).Append('"');
+            }
+            text.Append('}');
+        }
+        text.Append("]}");
+        return text.ToString();
+    }
+
+    public string ExportCsvTo(string destination)
+    {
+        NeedOk();
+        string full = DqixExportRules.RequireNewFile(destination, "CSV file name");
+        string directory = Path.GetDirectoryName(full);
+        if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        File.WriteAllText(full, ToCsv(), new UTF8Encoding(false));
+        return full;
+    }
+
+    public string ExportJsonTo(string destination)
+    {
+        NeedOk();
+        string full = DqixExportRules.RequireNewFile(destination, "JSON file name");
+        string directory = Path.GetDirectoryName(full);
+        if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        File.WriteAllText(full, ToJson(), new UTF8Encoding(false));
+        return full;
+    }
+
     public static DqixScriptDatPreview Refuse(string name, string reason)
     {
         DqixScriptDatPreview preview = new DqixScriptDatPreview();
@@ -4634,14 +5150,50 @@ public sealed class DqixScriptDatPreviewPanel : System.Windows.Forms.UserControl
         Dock = System.Windows.Forms.DockStyle.Bottom, Height = 44, AutoEllipsis = true, Name = "ScriptDatPreviewStatus",
         Text = "Select a script DAT param file to preview its level rows."
     };
+    readonly System.Windows.Forms.FlowLayoutPanel actions = new System.Windows.Forms.FlowLayoutPanel
+    {
+        Dock = System.Windows.Forms.DockStyle.Top, AutoSize = true, Name = "ScriptDatExportActions"
+    };
+    readonly System.Windows.Forms.Button exportCsv = new System.Windows.Forms.Button();
+    readonly System.Windows.Forms.Button exportJson = new System.Windows.Forms.Button();
     public const int MaxRows = 20000;
 
     public DqixScriptDatPreviewPanel()
     {
         Name = "DqixScriptDatPreviewPanel";
+        exportCsv.Text = "Export CSV..."; exportCsv.AutoSize = true; exportCsv.Name = "ScriptDatExportCsv"; exportCsv.Enabled = false;
+        exportCsv.Click += delegate
+        {
+            using (System.Windows.Forms.SaveFileDialog dialog = new System.Windows.Forms.SaveFileDialog())
+            {
+                dialog.Title = "Export this script DAT table as CSV";
+                dialog.Filter = "CSV (*.csv)|*.csv|All files (*.*)|*.*";
+                dialog.FileName = DqixSoundTableText.Stem(LastPreview == null ? null : LastPreview.SourceName, "script-dat") + ".csv";
+                dialog.OverwritePrompt = false;
+                if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return;
+                try { ExportCsvTo(dialog.FileName); }
+                catch (Exception error) { status.Text = "CSV export refused: " + error.Message; }
+            }
+        };
+        exportJson.Text = "Export JSON..."; exportJson.AutoSize = true; exportJson.Name = "ScriptDatExportJson"; exportJson.Enabled = false;
+        exportJson.Click += delegate
+        {
+            using (System.Windows.Forms.SaveFileDialog dialog = new System.Windows.Forms.SaveFileDialog())
+            {
+                dialog.Title = "Export this script DAT table as JSON";
+                dialog.Filter = "JSON (*.json)|*.json|All files (*.*)|*.*";
+                dialog.FileName = DqixSoundTableText.Stem(LastPreview == null ? null : LastPreview.SourceName, "script-dat") + ".json";
+                dialog.OverwritePrompt = false;
+                if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return;
+                try { ExportJsonTo(dialog.FileName); }
+                catch (Exception error) { status.Text = "JSON export refused: " + error.Message; }
+            }
+        };
+        actions.Controls.Add(exportCsv); actions.Controls.Add(exportJson);
         Controls.Add(grid);
         Controls.Add(status);
         Controls.Add(summary);
+        Controls.Add(actions);
     }
 
     public DqixScriptDatPreview LastPreview { get; private set; }
@@ -4721,9 +5273,27 @@ public sealed class DqixScriptDatPreviewPanel : System.Windows.Forms.UserControl
             }
         }
         finally { grid.EndUpdate(); }
+        exportCsv.Enabled = preview.Status == "ok";
+        exportJson.Enabled = preview.Status == "ok";
         status.Text = preview.Status == "ok"
             ? "Parsed " + preview.SourceName + ": " + preview.Rows.Count + " row(s) rendered."
             : "Refused " + preview.SourceName + ": " + preview.Reason;
+    }
+
+    public string ExportCsvTo(string destination)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No script DAT file is displayed.");
+        string path = LastPreview.ExportCsvTo(destination);
+        status.Text = "Exported " + LastPreview.Rows.Count + " row(s) as CSV to " + path + ".";
+        return path;
+    }
+
+    public string ExportJsonTo(string destination)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No script DAT file is displayed.");
+        string path = LastPreview.ExportJsonTo(destination);
+        status.Text = "Exported " + LastPreview.Rows.Count + " row(s) as JSON to " + path + ".";
+        return path;
     }
 
     public DqixPreviewExport.StillResult ExportDisplayed(string parent, IEnumerable<string> protectedRoots, int width, int height)
@@ -4737,15 +5307,15 @@ public sealed class DqixScriptDatPreviewPanel : System.Windows.Forms.UserControl
     public string ControlReport()
     {
         List<string> names = new List<string>();
-        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status })
+        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status, exportCsv, exportJson })
             if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
         names.Sort(StringComparer.Ordinal);
-        return String.Join(",", names.ToArray()) + "; Renderer=DqixScriptDatPreview.RenderTableBitmap; Reader=DqixScriptDatPreview.Read; Export=DqixScriptDatPreviewPanel.ExportDisplayed";
+        return String.Join(",", names.ToArray()) + "; Renderer=DqixScriptDatPreview.RenderTableBitmap; Reader=DqixScriptDatPreview.Read; Export=DqixScriptDatPreviewPanel.ExportDisplayed,DqixScriptDatPreviewPanel.ExportCsvTo,DqixScriptDatPreviewPanel.ExportJsonTo";
     }
 
     public static readonly string[] RequiredControls = new string[]
     {
-        "ScriptDatPreviewGrid", "ScriptDatPreviewSummary", "ScriptDatPreviewStatus"
+        "ScriptDatPreviewGrid", "ScriptDatPreviewSummary", "ScriptDatPreviewStatus", "ScriptDatExportCsv", "ScriptDatExportJson"
     };
 
     public static List<string> MissingControls(string report)
@@ -5291,6 +5861,87 @@ public sealed class DqixLooseBinPreview
         return text;
     }
 
+    void NeedOk() { if (Status != "ok") throw new InvalidDataException(Reason); }
+
+    public string ToCsv()
+    {
+        NeedOk();
+        StringBuilder text = new StringBuilder();
+        for (int c = 0; c < Columns.Count; c++)
+        {
+            if (c > 0) text.Append(',');
+            text.Append(DqixSoundTableText.Csv(Columns[c]));
+        }
+        text.Append("\r\n");
+        for (int r = 0; r < Rows.Count; r++)
+        {
+            string[] row = Rows[r];
+            for (int c = 0; c < Columns.Count; c++)
+            {
+                if (c > 0) text.Append(',');
+                text.Append(DqixSoundTableText.Csv(c < row.Length ? row[c] : String.Empty));
+            }
+            text.Append("\r\n");
+        }
+        return text.ToString();
+    }
+
+    public string ToJson()
+    {
+        NeedOk();
+        StringBuilder text = new StringBuilder();
+        text.Append("{\"Schema\":\"dqix-loose-bin-v1\"");
+        text.Append(",\"Source\":\"").Append(DqixSoundTableText.Json(SourceName)).Append('"');
+        text.Append(",\"SourceSHA256\":\"").Append(DqixSoundTableText.Json(SourceSHA256)).Append('"');
+        text.Append(",\"Kind\":\"").Append(DqixSoundTableText.Json(Kind)).Append('"');
+        text.Append(",\"Layout\":\"").Append(DqixSoundTableText.Json(Layout)).Append('"');
+        text.Append(",\"Note\":\"").Append(DqixSoundTableText.Json(Note)).Append('"');
+        text.Append(",\"StoredLength\":").Append(StoredLength.ToString(Inv));
+        text.Append(",\"Records\":").Append(Records.ToString(Inv));
+        text.Append(",\"Columns\":[");
+        for (int c = 0; c < Columns.Count; c++)
+        {
+            if (c > 0) text.Append(',');
+            text.Append('"').Append(DqixSoundTableText.Json(Columns[c])).Append('"');
+        }
+        text.Append("],\"Rows\":[");
+        for (int r = 0; r < Rows.Count; r++)
+        {
+            if (r > 0) text.Append(',');
+            text.Append('{');
+            string[] row = Rows[r];
+            for (int c = 0; c < Columns.Count; c++)
+            {
+                if (c > 0) text.Append(',');
+                text.Append('"').Append(DqixSoundTableText.Json(Columns[c])).Append("\":\"")
+                    .Append(DqixSoundTableText.Json(c < row.Length ? row[c] : String.Empty)).Append('"');
+            }
+            text.Append('}');
+        }
+        text.Append("]}");
+        return text.ToString();
+    }
+
+    public string ExportCsvTo(string destination)
+    {
+        NeedOk();
+        string full = DqixExportRules.RequireNewFile(destination, "CSV file name");
+        string directory = Path.GetDirectoryName(full);
+        if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        File.WriteAllText(full, ToCsv(), new UTF8Encoding(false));
+        return full;
+    }
+
+    public string ExportJsonTo(string destination)
+    {
+        NeedOk();
+        string full = DqixExportRules.RequireNewFile(destination, "JSON file name");
+        string directory = Path.GetDirectoryName(full);
+        if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        File.WriteAllText(full, ToJson(), new UTF8Encoding(false));
+        return full;
+    }
+
     public static DqixLooseBinPreview Refuse(string name, string reason)
     {
         DqixLooseBinPreview preview = new DqixLooseBinPreview();
@@ -5589,14 +6240,50 @@ public sealed class DqixLooseBinPreviewPanel : System.Windows.Forms.UserControl
         Dock = System.Windows.Forms.DockStyle.Bottom, Height = 44, AutoEllipsis = true, Name = "LooseBinPreviewStatus",
         Text = "Select one of the three proved loose BIN rows to preview its raw table."
     };
+    readonly System.Windows.Forms.FlowLayoutPanel actions = new System.Windows.Forms.FlowLayoutPanel
+    {
+        Dock = System.Windows.Forms.DockStyle.Top, AutoSize = true, Name = "LooseBinExportActions"
+    };
+    readonly System.Windows.Forms.Button exportCsv = new System.Windows.Forms.Button();
+    readonly System.Windows.Forms.Button exportJson = new System.Windows.Forms.Button();
     public const int MaxRows = 20000;
 
     public DqixLooseBinPreviewPanel()
     {
         Name = "DqixLooseBinPreviewPanel";
+        exportCsv.Text = "Export CSV..."; exportCsv.AutoSize = true; exportCsv.Name = "LooseBinExportCsv"; exportCsv.Enabled = false;
+        exportCsv.Click += delegate
+        {
+            using (System.Windows.Forms.SaveFileDialog dialog = new System.Windows.Forms.SaveFileDialog())
+            {
+                dialog.Title = "Export this loose BIN table as CSV";
+                dialog.Filter = "CSV (*.csv)|*.csv|All files (*.*)|*.*";
+                dialog.FileName = DqixSoundTableText.Stem(LastPreview == null ? null : LastPreview.SourceName, "loose-bin") + ".csv";
+                dialog.OverwritePrompt = false;
+                if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return;
+                try { ExportCsvTo(dialog.FileName); }
+                catch (Exception error) { status.Text = "CSV export refused: " + error.Message; }
+            }
+        };
+        exportJson.Text = "Export JSON..."; exportJson.AutoSize = true; exportJson.Name = "LooseBinExportJson"; exportJson.Enabled = false;
+        exportJson.Click += delegate
+        {
+            using (System.Windows.Forms.SaveFileDialog dialog = new System.Windows.Forms.SaveFileDialog())
+            {
+                dialog.Title = "Export this loose BIN table as JSON";
+                dialog.Filter = "JSON (*.json)|*.json|All files (*.*)|*.*";
+                dialog.FileName = DqixSoundTableText.Stem(LastPreview == null ? null : LastPreview.SourceName, "loose-bin") + ".json";
+                dialog.OverwritePrompt = false;
+                if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return;
+                try { ExportJsonTo(dialog.FileName); }
+                catch (Exception error) { status.Text = "JSON export refused: " + error.Message; }
+            }
+        };
+        actions.Controls.Add(exportCsv); actions.Controls.Add(exportJson);
         Controls.Add(grid);
         Controls.Add(status);
         Controls.Add(summary);
+        Controls.Add(actions);
     }
 
     public DqixLooseBinPreview LastPreview { get; private set; }
@@ -5719,9 +6406,27 @@ public sealed class DqixLooseBinPreviewPanel : System.Windows.Forms.UserControl
             }
         }
         finally { grid.EndUpdate(); }
+        exportCsv.Enabled = preview.Status == "ok";
+        exportJson.Enabled = preview.Status == "ok";
         status.Text = preview.Status == "ok"
             ? "Parsed " + preview.SourceName + ": " + preview.Rows.Count + " row(s) rendered."
             : "Refused " + preview.SourceName + ": " + preview.Reason;
+    }
+
+    public string ExportCsvTo(string destination)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No loose BIN file is displayed.");
+        string path = LastPreview.ExportCsvTo(destination);
+        status.Text = "Exported " + LastPreview.Rows.Count + " row(s) as CSV to " + path + ".";
+        return path;
+    }
+
+    public string ExportJsonTo(string destination)
+    {
+        if (LastPreview == null) throw new InvalidOperationException("No loose BIN file is displayed.");
+        string path = LastPreview.ExportJsonTo(destination);
+        status.Text = "Exported " + LastPreview.Rows.Count + " row(s) as JSON to " + path + ".";
+        return path;
     }
 
     public DqixPreviewExport.StillResult ExportDisplayed(string parent, IEnumerable<string> protectedRoots, int width, int height)
@@ -5735,15 +6440,15 @@ public sealed class DqixLooseBinPreviewPanel : System.Windows.Forms.UserControl
     public string ControlReport()
     {
         List<string> names = new List<string>();
-        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status })
+        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status, exportCsv, exportJson })
             if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
         names.Sort(StringComparer.Ordinal);
-        return String.Join(",", names.ToArray()) + "; Renderer=DqixLooseBinPreview.RenderTableBitmap; Reader=DqixLooseBinPreview.Read; Export=DqixLooseBinPreviewPanel.ExportDisplayed";
+        return String.Join(",", names.ToArray()) + "; Renderer=DqixLooseBinPreview.RenderTableBitmap; Reader=DqixLooseBinPreview.Read; Export=DqixLooseBinPreviewPanel.ExportDisplayed,DqixLooseBinPreviewPanel.ExportCsvTo,DqixLooseBinPreviewPanel.ExportJsonTo";
     }
 
     public static readonly string[] RequiredControls = new string[]
     {
-        "LooseBinPreviewGrid", "LooseBinPreviewSummary", "LooseBinPreviewStatus"
+        "LooseBinPreviewGrid", "LooseBinPreviewSummary", "LooseBinPreviewStatus", "LooseBinExportCsv", "LooseBinExportJson"
     };
 
     public static List<string> MissingControls(string report)

@@ -263,7 +263,7 @@ Assert 'Refuse keeps its name, reason and refusal description' ($p.Status -eq 'r
 
 # Headless panel over the real param.pac and all 13 real members.
 $panel = New-Object DqixScriptDatPreviewPanel
-Assert 'RequiredControls lists the three panel controls' (([DqixScriptDatPreviewPanel]::RequiredControls -join ',') -ceq 'ScriptDatPreviewGrid,ScriptDatPreviewSummary,ScriptDatPreviewStatus')
+Assert 'RequiredControls lists the panel controls' (([DqixScriptDatPreviewPanel]::RequiredControls -join ',') -ceq 'ScriptDatPreviewGrid,ScriptDatPreviewSummary,ScriptDatPreviewStatus,ScriptDatExportCsv,ScriptDatExportJson')
 $report = $panel.ControlReport()
 Assert 'ControlReport names controls and methods' ($report -match 'ScriptDatPreviewGrid' -and $report -match 'ScriptDatPreviewSummary' -and $report -match 'ScriptDatPreviewStatus' -and $report -match 'DqixScriptDatPreview\.Read')
 Assert 'MissingControls is empty for the live panel' ([DqixScriptDatPreviewPanel]::MissingControls($report).Count -eq 0)
