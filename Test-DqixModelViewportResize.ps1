@@ -719,6 +719,109 @@ try {
     $outlierPixels=0;for($i=0;$i -lt $outlierFrame.Pixels.Length;$i+=4){if($outlierFrame.Pixels[$i] -ne 42 -or $outlierFrame.Pixels[$i+1] -ne 32 -or $outlierFrame.Pixels[$i+2] -ne 28){$outlierPixels++}}
     Assert 'Outlier vertices are ignored by camera bounds and the regular mesh renders' ([Math]::Abs($outlierCenter.X) -lt 0.01 -and [Math]::Abs($outlierCenter.Y) -lt 0.01 -and $outlierRadius -lt 10 -and $outlierRadius -gt 1 -and $outlierPixels -gt 0)
 
+    # Zoom range and anchoring (Jay 2026-12-24): the camera reaches 0.02x the model radius
+    # instead of the old 1.1x limit (55x closer) while the far limit stays 20x. Zoom is anchored
+    # on the point under the cursor or on the selected part, the near plane shrinks at close range
+    # so nearby parts do not clip, and Reset returns to the whole model.
+    $zoomCam=[DqixModelCamera]::new();$zoomCam.Center=[Windows.Media.Media3D.Point3D]::new(0,0,0);$zoomCam.Radius=1;$zoomCam.Distance=3;$zoomCam.Yaw=0;$zoomCam.Pitch=0
+    Assert 'Normal view keeps the original near plane (1% of radius) and far plane' ((Near $zoomCam.Near 0.01 1e-9) -and (Near $zoomCam.Far 100 1e-9))
+    for($i=0;$i -lt 60;$i++){$zoomCam.ZoomAround($zoomCam.Center,0.85)}
+    Assert 'Model viewer close zoom reaches 0.02x model radius instead of the old 1.1x limit' (Near $zoomCam.Distance 0.02 1e-9)
+    Assert 'Close zoom near plane shrinks to 1% of camera distance' ((Near $zoomCam.Near 0.0002 1e-12) -and $zoomCam.Near -lt $zoomCam.Distance)
+    for($i=0;$i -lt 100;$i++){$zoomCam.ZoomAround($zoomCam.Center,1.15)}
+    Assert 'Zoom out limit stays 20x model radius' (Near $zoomCam.Distance 20 1e-9)
+    # A flat triangle 0.008 from the eye would be clipped entirely by the old fixed 0.01 near
+    # plane; at close zoom the shrunken near plane keeps it visible.
+    $nearPart=[DqixModelPart]::new();$nearPart.MaterialIndex=0;$nearPart.MaterialName='near-part';$nearPart.HasFlatColor=$true;$nearPart.FlatR=10;$nearPart.FlatG=220;$nearPart.FlatB=60;$nearPart.DoubleSided=$true
+    foreach($p in @([Windows.Media.Media3D.Point3D]::new(-0.002,0,0.012),[Windows.Media.Media3D.Point3D]::new(0.002,0,0.012),[Windows.Media.Media3D.Point3D]::new(0,0.002,0.012))){$nearPart.Positions.Add($p)}
+    foreach($i in @(0,1,2)){$nearPart.Indices.Add($i)}
+    $nearMesh=[DqixModelMesh]::new();$nearMesh.Parts.Add($nearPart)
+    $closeCam=[DqixModelCamera]::new();$closeCam.Center=[Windows.Media.Media3D.Point3D]::new(0,0,0);$closeCam.Radius=1;$closeCam.Distance=0.02;$closeCam.Yaw=0;$closeCam.Pitch=0
+    $nearOptions=[DqixModelRasterOptions]::new();$nearOptions.TwoSided=$true
+    $nearFrame=[DqixModelFrame]::new(64,64,28,32,42)
+    [void][DqixModelRasterizer]::Render($nearFrame,$closeCam,$nearMesh.Parts,$noTexture,$nearOptions,[Threading.CancellationToken]::None)
+    $nearPixels=0
+    for($i=0;$i -lt $nearFrame.Pixels.Length;$i+=4){if($nearFrame.Pixels[$i+2] -eq 10 -and $nearFrame.Pixels[$i+1] -eq 220 -and $nearFrame.Pixels[$i] -eq 60){$nearPixels++}}
+    Assert 'Close zoom near plane keeps a part 0.008 from the eye visible (old near 0.01 clipped it)' ($nearPixels -gt 10)
+    function ZoomProbeNdc($ProbeCam,$ProbePoint,[double]$ProbeAspect){
+        $probeEye=$ProbeCam.Position;$probeFwd=$ProbeCam.Center-$probeEye
+        if($probeFwd.LengthSquared -lt 1e-18){$probeFwd=[Windows.Media.Media3D.Vector3D]::new(0,0,-1)}else{$probeFwd.Normalize()}
+        $probeRight=[Windows.Media.Media3D.Vector3D]::CrossProduct($probeFwd,[Windows.Media.Media3D.Vector3D]::new(0,1,0));$probeRight.Normalize()
+        $probeUp=[Windows.Media.Media3D.Vector3D]::CrossProduct($probeRight,$probeFwd);$probeUp.Normalize()
+        $probeQ=$ProbePoint-$probeEye;$probeDepth=$probeQ.X*$probeFwd.X+$probeQ.Y*$probeFwd.Y+$probeQ.Z*$probeFwd.Z
+        $probeTan=[Math]::Tan($ProbeCam.FieldOfView*[Math]::PI/360.0)
+        return @((($probeQ.X*$probeRight.X+$probeQ.Y*$probeRight.Y+$probeQ.Z*$probeRight.Z)/($ProbeAspect*$probeTan*$probeDepth)),(($probeQ.X*$probeUp.X+$probeQ.Y*$probeUp.Y+$probeQ.Z*$probeUp.Z)/($probeTan*$probeDepth)))
+    }
+    $surface.Size=[Drawing.Size]::new(640,480)
+    InvokePrivate $browser 'RelayoutSurface' @()|Out-Null
+    $browser.SelectPart(-1);$browser.ResetCamera();Pump
+    $homeCam=$browser.CurrentCamera
+    Assert 'Reset fits the whole model with the original near plane' ($homeCam.Distance -gt $homeCam.Radius -and (Near $homeCam.Near ($homeCam.Radius*0.01) 1e-9))
+    $browser.Zoom(0.85);Pump
+    $inCam=$browser.CurrentCamera
+    Assert 'Zoom in button step scales the camera distance by 0.85 at the view centre' (Near $inCam.Distance ($homeCam.Distance*0.85) 1e-6)
+    $browser.Zoom(1.15);Pump
+    Assert 'Zoom out button step scales the camera distance by 1.15' (Near $browser.CurrentCamera.Distance ($inCam.Distance*1.15) 1e-6)
+    for($i=0;$i -lt 40;$i++){$browser.Zoom(0.85)}
+    Pump
+    $minCam=$browser.CurrentCamera
+    Assert 'Browser zoom reaches the new 0.02x radius close limit' ((Near $minCam.Distance ($homeCam.Radius*0.02) 1e-9) -and $minCam.Near -lt $minCam.Distance)
+    for($i=0;$i -lt 60;$i++){$browser.Zoom(1.15)}
+    Pump
+    Assert 'Browser zoom out reaches the 20x radius far limit' (Near $browser.CurrentCamera.Distance ($homeCam.Radius*20) 1e-9)
+    $browser.ResetCamera();Pump
+    Assert 'Reset restores the whole-model camera after close zoom' ((Near $browser.CurrentCamera.Distance $homeCam.Distance 1e-6) -and (Near $browser.CurrentCamera.Center.X $homeCam.Center.X 1e-9) -and (Near $browser.CurrentCamera.Center.Y $homeCam.Center.Y 1e-9) -and (Near $browser.CurrentCamera.Center.Z $homeCam.Center.Z 1e-9))
+    # Mouse wheel step (the software surface wheel handler calls ZoomAt with the event pixel).
+    $wheelBefore=$browser.CurrentCamera
+    $browser.ZoomAt(0.85,100,100);Pump
+    $wheelAfter=$browser.CurrentCamera
+    Assert 'Wheel step at a surface pixel zooms in about that pixel' ((Near $wheelAfter.Distance ($wheelBefore.Distance*0.85) 1e-6) -and (([Math]::Abs($wheelAfter.Center.X-$wheelBefore.Center.X)+[Math]::Abs($wheelAfter.Center.Y-$wheelBefore.Center.Y)+[Math]::Abs($wheelAfter.Center.Z-$wheelBefore.Center.Z)) -gt 1e-9))
+    $browser.SelectPart(-1);$browser.ResetCamera();Pump
+    $homeAgain=$browser.CurrentCamera
+    $wx=0;$wy=0;$found=$false
+    for($yy=180;$yy -le 320 -and -not $found;$yy+=10){for($xx=380;$xx -le 560 -and -not $found;$xx+=10){if($browser.HitPartAt($xx,$yy) -ge 0){$wx=$xx;$wy=$yy;$found=$true}}}
+    Assert 'Cursor zoom check finds a visible part pixel' $found
+    $vw=[double]$surface.ClientSize.Width;$vh=[double]$surface.ClientSize.Height
+    $ndcX=($wx/$vw)*2.0-1.0;$ndcY=1.0-($wy/$vh)*2.0;$aspect=$vw/$vh
+    $picked=[Windows.Media.Media3D.Point3D]::new(0,0,0)
+    $pickIndex=[DqixModelPicker]::PickPoint($browser.CurrentResult.Mesh.Parts,$homeAgain,$ndcX,$ndcY,$aspect,$false,[ref]$picked)
+    Assert 'Cursor pixel picks a model point to anchor the zoom' ($pickIndex -ge 0)
+    $proj0=ZoomProbeNdc $homeAgain $picked $aspect
+    Assert 'Picked cursor point starts under the cursor pixel' ((Near $proj0[0] $ndcX 1e-5) -and (Near $proj0[1] $ndcY 1e-5))
+    $browser.ZoomAt(0.8,$wx,$wy);Pump
+    $stepCam=$browser.CurrentCamera
+    $l1Before=[Math]::Abs($homeAgain.Center.X-$picked.X)+[Math]::Abs($homeAgain.Center.Y-$picked.Y)+[Math]::Abs($homeAgain.Center.Z-$picked.Z)
+    $l1After=[Math]::Abs($stepCam.Center.X-$picked.X)+[Math]::Abs($stepCam.Center.Y-$picked.Y)+[Math]::Abs($stepCam.Center.Z-$picked.Z)
+    Assert 'Wheel zoom step moves closer about the cursor anchor' ((Near $stepCam.Distance ($homeAgain.Distance*0.8) 1e-6) -and (Near $l1After ($l1Before*0.8) 1e-6))
+    for($i=0;$i -lt 24;$i++){$browser.ZoomAt(0.8,$wx,$wy)}
+    Pump
+    $deepCam=$browser.CurrentCamera
+    $proj1=ZoomProbeNdc $deepCam $picked $aspect
+    Assert 'Repeated cursor zoom reaches 0.02x radius and keeps the anchor on the same pixel' ((Near $deepCam.Distance ($homeAgain.Radius*0.02) 1e-9) -and (Near $proj0[0] $ndcX 1e-5) -and (Near $proj1[0] $ndcX 1e-5) -and (Near $proj1[1] $ndcY 1e-5))
+    $deepHit=$browser.HitPartAt($wx,$wy)
+    $deepPixel=$surface.Image.GetPixel($wx,$wy)
+    Assert 'Deep zoom keeps the cursor part picked and drawn instead of clipped blank' ($deepHit -ge 0 -and -not ($deepPixel.R -eq 28 -and $deepPixel.G -eq 32 -and $deepPixel.B -eq 42))
+    $browser.ResetCamera();$browser.SelectPart(1);Pump
+    $selBefore=$browser.CurrentCamera
+    $selAnchor=[Windows.Media.Media3D.Point3D]::new(1.0,0.0,0.5)
+    $projBefore=ZoomProbeNdc $selBefore $selAnchor $aspect
+    $browser.Zoom(0.85);Pump
+    $selAfter=$browser.CurrentCamera
+    $projAfter=ZoomProbeNdc $selAfter $selAnchor $aspect
+    $dBefore=[Math]::Sqrt(($selBefore.Center.X-$selAnchor.X)*($selBefore.Center.X-$selAnchor.X)+($selBefore.Center.Y-$selAnchor.Y)*($selBefore.Center.Y-$selAnchor.Y)+($selBefore.Center.Z-$selAnchor.Z)*($selBefore.Center.Z-$selAnchor.Z))
+    $dAfter=[Math]::Sqrt(($selAfter.Center.X-$selAnchor.X)*($selAfter.Center.X-$selAnchor.X)+($selAfter.Center.Y-$selAnchor.Y)*($selAfter.Center.Y-$selAnchor.Y)+($selAfter.Center.Z-$selAnchor.Z)*($selAfter.Center.Z-$selAnchor.Z))
+    Assert 'Zoom buttons anchor on the selected part and keep it on the same pixel' ((Near $selAfter.Distance ($selBefore.Distance*0.85) 1e-6) -and (Near $dAfter ($dBefore*0.85) 1e-6) -and (Near $projAfter[0] $projBefore[0] 1e-5) -and (Near $projAfter[1] $projBefore[1] 1e-5))
+    $browser.SelectPart(-1);$browser.ResetCamera();Pump
+    for($i=0;$i -lt 12;$i++){$browser.Zoom(0.85)}
+    Pump
+    $panBefore=$browser.CurrentCamera
+    $browser.Pan(40,-30);Pump
+    $panAfter=$browser.CurrentCamera
+    Assert 'Drag pan still moves the view centre after close zoom' ((Near $panAfter.Distance $panBefore.Distance 1e-9) -and (([Math]::Abs($panAfter.Center.X-$panBefore.Center.X)+[Math]::Abs($panAfter.Center.Y-$panBefore.Center.Y)+[Math]::Abs($panAfter.Center.Z-$panBefore.Center.Z)) -gt 1e-9))
+    $browser.ResetCamera();Pump
+    $resetCam=$browser.CurrentCamera
+    Assert 'Reset returns to the whole-model camera after close zoom and pan' ((Near $resetCam.Distance $homeCam.Distance 1e-6) -and (Near $resetCam.Center.X $homeCam.Center.X 1e-9) -and (Near $resetCam.Center.Y $homeCam.Center.Y 1e-9) -and (Near $resetCam.Center.Z $homeCam.Center.Z 1e-9) -and (Near $resetCam.Radius $homeCam.Radius 1e-9) -and (Near $resetCam.Yaw 0.5 1e-9) -and (Near $resetCam.Pitch 0.15 1e-9))
+    $browser.SelectPart(-1)
     # Animation controls: no-clip models say so plainly; clips list, play, pause, stop, scrub and reset to bind pose.
     InvokePrivate $browser 'PrepareAnimation' @()|Out-Null; Pump
     $noClips=$browser.Controls.Find('AnimationNoClips',$true)[0]

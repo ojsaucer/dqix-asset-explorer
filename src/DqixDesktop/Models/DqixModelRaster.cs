@@ -106,10 +106,40 @@ public sealed class DqixModelCamera
     {
         Yaw += horizontal; Pitch = Math.Max(-PitchLimit, Math.Min(PitchLimit, Pitch + vertical));
     }
+    // Wide zoom-in range for the model viewer (Jay 2026-12-24): ZoomAround and ClampDistance
+    // reach 0.02x the model radius, 55x closer than the old 1.1x limit, so a face, a hand or a
+    // weapon can fill the view. The far limit stays 20x the radius so the whole model fits.
+    // Zoom keeps the map view's existing 1.1x..20x radius bounds so the map is unchanged.
+    public const double MinDistanceFactor = 0.02;
+    public const double MaxDistanceFactor = 20.0;
+    // When zoomed inside the model radius the near plane is 1% of the camera distance
+    // instead of the fixed 1% of the radius, so parts close to the camera stay visible.
+    // At normal distance the near plane is unchanged.
+    public const double CloseNearFraction = 0.01;
     public void Zoom(double factor)
     {
         if (Radius <= 0) return;
-        Distance = Math.Max(Radius * 1.1, Math.Min(Radius * 20, Distance * factor));
+        Distance = Math.Max(Radius * 1.1, Math.Min(Radius * MaxDistanceFactor, Distance * factor));
+    }
+    // Zooms about a point: the eye moves along the line from the anchor to the eye, so the
+    // anchor keeps its place on screen. Used for the cursor and the selected part.
+    public void ZoomAround(Point3D anchor, double factor)
+    {
+        if (!(Radius > 0) || !(Distance > 0)) return;
+        double target = ClampDistance(Distance * factor, Radius);
+        if (Double.IsNaN(target) || Double.IsInfinity(target) || target <= 0) return;
+        double ratio = target / Distance;
+        if (ratio != 1.0)
+            Center = new Point3D(
+                anchor.X + (Center.X - anchor.X) * ratio,
+                anchor.Y + (Center.Y - anchor.Y) * ratio,
+                anchor.Z + (Center.Z - anchor.Z) * ratio);
+        Distance = target;
+    }
+    public static double ClampDistance(double distance, double radius)
+    {
+        if (!(radius > 0) || Double.IsNaN(distance) || Double.IsInfinity(distance)) return distance;
+        return Math.Max(radius * MinDistanceFactor, Math.Min(radius * MaxDistanceFactor, distance));
     }
     public void Fit(double aspect)
     {
@@ -121,7 +151,16 @@ public sealed class DqixModelCamera
     {
         Yaw = 0.5; Pitch = 0.15; Fit(aspect);
     }
-    public double Near { get { return Math.Max(1e-6, Radius * NearFactor); } }
+    public double Near
+    {
+        get
+        {
+            double floor = Math.Max(Radius * 1e-9, 1e-12);
+            double baseNear = Math.Max(floor, Radius * NearFactor);
+            if (!(Distance > 0) || Distance >= Radius) return baseNear;
+            return Math.Max(floor, Math.Min(baseNear, Distance * CloseNearFraction));
+        }
+    }
     public double Far { get { return Math.Max(Near * 2, Radius * FarFactor); } }
 }
 
@@ -1137,6 +1176,15 @@ public static class DqixModelPicker
 {
     public static int Pick(IList<DqixModelPart> parts, DqixModelCamera camera, double ndcX, double ndcY, double aspect, bool forceTwoSided)
     {
+        Point3D point;
+        return PickPoint(parts, camera, ndcX, ndcY, aspect, forceTwoSided, out point);
+    }
+
+    // Same ray cast as Pick, and also returns the world point hit, so a zoom can keep the
+    // point under the cursor fixed on screen.
+    public static int PickPoint(IList<DqixModelPart> parts, DqixModelCamera camera, double ndcX, double ndcY, double aspect, bool forceTwoSided, out Point3D point)
+    {
+        point = default(Point3D);
         if (parts == null || camera == null) return -1;
         if (aspect <= 0 || Double.IsNaN(aspect) || Double.IsInfinity(aspect)) aspect = 1;
         Point3D eye = camera.Position;
@@ -1178,6 +1226,8 @@ public static class DqixModelPicker
                 if (distance > near && distance < best) { best = distance; bestPart = index; }
             }
         }
+        if (bestPart >= 0)
+            point = new Point3D(eye.X + direction.X * best, eye.Y + direction.Y * best, eye.Z + direction.Z * best);
         return bestPart;
     }
 }

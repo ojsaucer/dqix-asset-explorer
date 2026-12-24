@@ -461,9 +461,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     PerspectiveCamera camera;
 
-    Point3D center;
+    Point3D center, homeCenter;
 
-    double radius, distance, yaw = 0.5, pitch = 0.15;
+    double radius, homeRadius, distance, yaw = 0.5, pitch = 0.15;
 
     // Aspect used for the last Fit(). Viewport resizes re-fit by the ratio between the new and
 
@@ -745,6 +745,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     public Point3D CameraPosition { get { return BuildCamera().Position; } }
 
+    // Current camera (centre, distance, radius, yaw, pitch) for headless checks and zoom maths.
+    public DqixModelCamera CurrentCamera { get { return BuildCamera(); } }
+
     public string RendererName { get { return legacyWpf ? "wpf" : "software"; } }
 
     public int SceneMaterialCount { get { return CurrentResult == null ? 0 : CurrentResult.Mesh.Parts.Count; } }
@@ -797,7 +800,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             if (dsScreenToggle.Checked != value) dsScreenToggle.Checked = value;
 
-            if (!legacyWpf && CurrentResult != null) Fit();
+            if (!legacyWpf && CurrentResult != null) RefitDistance();
 
         }
 
@@ -1019,10 +1022,20 @@ public sealed class DqixModelBrowser : Forms.UserControl
     public void SelectPartAt(int x, int y) { int hit = HitPartAt(x, y); if (hit >= 0) SelectPart(hit); else SelectPart(-1); }
     public int HitPartAt(int x, int y)
     {
-        if (CurrentResult == null || CurrentResult.Mesh == null || legacyWpf || surface == null) return -1;
+        if (CurrentResult == null || CurrentResult.Mesh == null) return -1;
+        double ndcX, ndcY, aspect;
+        if (!TryScreenToNdc(x, y, out ndcX, out ndcY, out aspect)) return -1;
+        return DqixModelPicker.Pick(CurrentResult.Mesh.Parts, BuildCamera(), ndcX, ndcY, aspect, raster.TwoSided);
+    }
+    // Maps a surface pixel to normalised view coordinates with the same DS-screen letterbox
+    // rule the picker uses, so the wheel zoom anchors on the part the cursor is over.
+    bool TryScreenToNdc(int x, int y, out double ndcX, out double ndcY, out double aspect)
+    {
+        ndcX = 0; ndcY = 0; aspect = 1;
+        if (legacyWpf || surface == null) return false;
         int width = surface.ClientSize.Width, height = surface.ClientSize.Height;
-        if (width <= 0 || height <= 0) return -1;
-        double nx, ny, aspect;
+        if (width <= 0 || height <= 0) return false;
+        double nx, ny;
         if (dsScreen)
         {
             int fitScale = Math.Min(width / ScreenWidth, height / ScreenHeight);
@@ -1035,20 +1048,20 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 drawHeight = Math.Max(1, Math.Min(height, (int)Math.Floor(ScreenHeight * fit)));
             }
             int left = (width - drawWidth) / 2, top = (height - drawHeight) / 2;
-            if (x < left || y < top || x >= left + drawWidth || y >= top + drawHeight) return -1;
+            if (x < left || y < top || x >= left + drawWidth || y >= top + drawHeight) return false;
             nx = (x - left) / (double)drawWidth;
             ny = (y - top) / (double)drawHeight;
             aspect = ScreenWidth / (double)ScreenHeight;
         }
         else
         {
-            if (x < 0 || y < 0 || x >= width || y >= height) return -1;
+            if (x < 0 || y < 0 || x >= width || y >= height) return false;
             nx = x / (double)width; ny = y / (double)height;
             aspect = width / (double)Math.Max(1, height);
         }
-        double ndcX = nx * 2.0 - 1.0;
-        double ndcY = 1.0 - ny * 2.0;
-        return DqixModelPicker.Pick(CurrentResult.Mesh.Parts, BuildCamera(), ndcX, ndcY, aspect, raster.TwoSided);
+        ndcX = nx * 2.0 - 1.0;
+        ndcY = 1.0 - ny * 2.0;
+        return true;
     }
     void BuildOverlay(DqixModelResult result)
     {
@@ -3470,7 +3483,13 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         };
 
-        wpf.MouseWheel += delegate(object sender, System.Windows.Input.MouseWheelEventArgs e) { Zoom(e.Delta > 0 ? 0.85 : 1.15); };
+        wpf.MouseWheel += delegate(object sender, System.Windows.Input.MouseWheelEventArgs e)
+        {
+            double width = wpf.ActualWidth, height = wpf.ActualHeight;
+            if (!(width > 0) || !(height > 0)) { Zoom(e.Delta > 0 ? 0.85 : 1.15); return; }
+            System.Windows.Point p = e.GetPosition(wpf);
+            ZoomAtNdc(e.Delta > 0 ? 0.85 : 1.15, (p.X / width) * 2.0 - 1.0, 1.0 - (p.Y / height) * 2.0, width / Math.Max(1.0, height));
+        };
 
     }
 
@@ -3527,7 +3546,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         };
 
-        surface.MouseWheel += delegate(object sender, Forms.MouseEventArgs e) { Zoom(e.Delta > 0 ? 0.85 : 1.15); };
+        surface.MouseWheel += delegate(object sender, Forms.MouseEventArgs e) { ZoomAt(e.Delta > 0 ? 0.85 : 1.15, e.X, e.Y); };
 
         surface.Resize += delegate { if (!syncingSurface) RelayoutSurface(); };
         // The software viewport sits directly in the stage, above the canvas, so the stage's Layout
@@ -3913,9 +3932,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         DqixModelCameraBounds.Fit(result.Mesh, out framedCenter, out framedRadius);
 
-        center = framedCenter;
+        center = homeCenter = framedCenter;
 
-        radius = framedRadius;
+        radius = homeRadius = framedRadius;
 
         LastRenderedTriangles = result.Mesh.Triangles;
         PopulateInspection(result);
@@ -4071,7 +4090,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             camera.Position = center + offset; camera.LookDirection = -offset; camera.UpDirection = new Vector3D(0, 1, 0);
 
-            camera.NearPlaneDistance = radius * 0.01; camera.FarPlaneDistance = radius * 100;
+            DqixModelCamera view = BuildCamera();
+            camera.NearPlaneDistance = view.Near; camera.FarPlaneDistance = view.Far;
 
         }
 
@@ -4081,20 +4101,91 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     public void Orbit(double horizontal, double vertical) { yaw += horizontal; pitch = Math.Max(-1.4, Math.Min(1.4, pitch + vertical)); UpdateCamera(); }
 
-    public void Zoom(double factor) { if (radius <= 0) return; distance = Math.Max(radius * 1.1, Math.Min(radius * 20, distance * factor)); UpdateCamera(); }
-
-    public void Fit()
-
+    // Wheel and +/- buttons zoom about the selected part when there is one, else the view centre.
+    public void Zoom(double factor)
     {
+        if (!(radius > 0)) return;
+        DqixModelCamera cam = BuildCamera();
+        cam.ZoomAround(SelectedAnchor(cam.Center), factor);
+        center = cam.Center; distance = cam.Distance;
+        UpdateCamera();
+    }
 
+    // Wheel zoom about the surface pixel under the cursor: the picked point, else the view ray.
+    public void ZoomAt(double factor, int surfaceX, int surfaceY)
+    {
+        if (!(radius > 0)) return;
+        double ndcX, ndcY, aspect;
+        if (!TryScreenToNdc(surfaceX, surfaceY, out ndcX, out ndcY, out aspect)) { Zoom(factor); return; }
+        ZoomAtNdc(factor, ndcX, ndcY, aspect);
+    }
+
+    // Zooms about the normalised view position given. DqixModelPicker returns the point under it,
+    // so the part the cursor is over keeps its place on screen while the view moves closer.
+    public void ZoomAtNdc(double factor, double ndcX, double ndcY, double aspect)
+    {
+        if (!(radius > 0)) return;
+        DqixModelCamera cam = BuildCamera();
+        Point3D anchor;
+        int hit = DqixModelPicker.PickPoint(CurrentResult == null || CurrentResult.Mesh == null ? null : CurrentResult.Mesh.Parts,
+            cam, ndcX, ndcY, aspect, raster.TwoSided, out anchor);
+        if (hit < 0 || Double.IsNaN(anchor.X) || Double.IsInfinity(anchor.X)) anchor = CursorPlanePoint(cam, ndcX, ndcY, aspect);
+        cam.ZoomAround(anchor, factor);
+        center = cam.Center; distance = cam.Distance;
+        UpdateCamera();
+    }
+
+    // Centre of the selected part in the current pose, the anchor for the zoom buttons.
+    Point3D SelectedAnchor(Point3D fallback)
+    {
+        if (SelectedPartIndex < 0 || CurrentResult == null || CurrentResult.Mesh == null) return fallback;
+        if (SelectedPartIndex >= CurrentResult.Mesh.Parts.Count) return fallback;
+        DqixModelPart part = CurrentResult.Mesh.Parts[SelectedPartIndex];
+        if (part == null || part.Positions == null || part.Positions.Count == 0) return fallback;
+        double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
+        double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
+        foreach (Point3D p in part.Positions)
+        {
+            if (p.X < minX) minX = p.X; if (p.X > maxX) maxX = p.X;
+            if (p.Y < minY) minY = p.Y; if (p.Y > maxY) maxY = p.Y;
+            if (p.Z < minZ) minZ = p.Z; if (p.Z > maxZ) maxZ = p.Z;
+        }
+        Point3D centre = new Point3D((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5);
+        return Double.IsNaN(centre.X) || Double.IsInfinity(centre.X) ? fallback : centre;
+    }
+
+    // A point on the view ray under the cursor at the target plane, used when the cursor is not
+    // over model geometry. Every point on that ray keeps its screen pixel when the eye moves along it.
+    static Point3D CursorPlanePoint(DqixModelCamera cam, double ndcX, double ndcY, double aspect)
+    {
+        if (!(aspect > 0) || Double.IsNaN(aspect) || Double.IsInfinity(aspect)) aspect = 1;
+        Point3D eye = cam.Position;
+        Vector3D forward = cam.Center - eye;
+        if (forward.LengthSquared < 1e-18) forward = new Vector3D(0, 0, -1); else forward.Normalize();
+        Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
+        if (right.LengthSquared < 1e-18) right = new Vector3D(1, 0, 0); else right.Normalize();
+        Vector3D up = Vector3D.CrossProduct(right, forward); up.Normalize();
+        double tanHalf = Math.Tan(cam.FieldOfView * Math.PI / 180.0 / 2.0);
+        Vector3D direction = forward + right * (ndcX * aspect * tanHalf) + up * (ndcY * tanHalf);
+        return new Point3D(eye.X + direction.X * cam.Distance, eye.Y + direction.Y * cam.Distance, eye.Z + direction.Z * cam.Distance);
+    }
+
+    // Fit returns to the whole model (centre and radius) at the current view angle and fits the
+    // distance to the viewport aspect.
+    public void Fit()
+    {
+        if (homeRadius > 0) { center = homeCenter; radius = homeRadius; }
+        RefitDistance();
+    }
+
+    // Distance-only fit for view changes (DS-screen toggle, viewport resize): the user's centre
+    // and radius stay as they are.
+    void RefitDistance()
+    {
         if (radius <= 0) return;
-
         double aspect = Aspect();
-
         if (aspect <= 0 || Double.IsNaN(aspect) || Double.IsInfinity(aspect)) return;
-
         distance = FitDistance(aspect); lastFitAspect = aspect; UpdateCamera();
-
     }
 
     double FitDistance(double aspect)
@@ -4131,13 +4222,13 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         if (ratio > 0 && !Double.IsNaN(ratio) && !Double.IsInfinity(ratio))
 
-            distance = Math.Max(radius * 1.1, Math.Min(radius * 20, distance * ratio));
+            distance = DqixModelCamera.ClampDistance(distance * ratio, radius);
 
         lastFitAspect = aspect;
 
     }
 
-    public void ResetCamera() { yaw = Double.IsNaN(turnedFallbackYaw) ? 0.5 : turnedFallbackYaw; pitch = 0.15; Fit(); }
+    public void ResetCamera() { if (homeRadius > 0) { center = homeCenter; radius = homeRadius; } yaw = Double.IsNaN(turnedFallbackYaw) ? 0.5 : turnedFallbackYaw; pitch = 0.15; Fit(); }
 
     public string CapturePreview(string fileName)
 
@@ -5404,7 +5495,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 restFallbackClipTime = seconds;
                 Point3D posedCenter; double posedRadius;
                 DqixModelCameraBounds.Fit(mesh, out posedCenter, out posedRadius);
-                center = posedCenter; radius = posedRadius; Fit();
+                homeCenter = posedCenter; homeRadius = posedRadius; Fit();
                 return;
             }
             RestoreRestPose(mesh);
