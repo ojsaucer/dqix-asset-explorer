@@ -68,6 +68,12 @@ public static class DqixUniversalInventory
     public const string SummaryKind = "dqix-universal-resource-inventory-summary";
     public const string InventoryFileName = "universal-inventory.json";
     public const string SummaryFileName = "universal-inventory-summary.json";
+    // Proven gap reasons from docs/workbench/v1-unreferenced-research-2026-12-23.md
+    // (branch work/v1-unreferenced-research, commit 561e52adad851dc884555ab595824188f5704099).
+    public const string GapReasonAlignmentPadding = "erased-0xFF inter-file alignment padding to 512-byte file boundary";
+    public const string GapReasonRomTail = "erased-0xFF ROM tail";
+    public const string GapReasonDsiExtendedHeader = "DSi extended-header hash slots + RSA-1024 signature; platform metadata, not a game asset";
+    public const string GapReasonUnproven = "no FAT entry and no named region covers this range";
     const int MaxContainerDepth = 16;
     const int HeadBytes = 64;
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
@@ -218,7 +224,7 @@ public static class DqixUniversalInventory
             entry.IdentificationStatus = "unknown";
             entry.ParsingStatus = "not-attempted";
             entry.ExtractionAvailability = "on-demand";
-            entry.Note = "no FAT entry and no named region covers this range";
+            entry.Note = GapReason(c.Rom, start, gap[1]);
             AddEntry(c, entry);
             c.GapCount++;
             c.GapBytes += length;
@@ -793,6 +799,31 @@ public static class DqixUniversalInventory
     }
 
     // ---- gaps and partition ----
+
+    // The reason is recorded only when the ROM bytes prove it. An erased 0xFF gap that ends on
+    // the 256 MiB image end is the ROM tail; an erased 0xFF gap of 4..508 bytes that ends on a
+    // 512-byte boundary is alignment padding to the next file start; the 0x200..0x4000 gap with
+    // non-0xFF bytes is the DSi extended header block plus zero padding. Anything else keeps the
+    // older neutral note.
+    static string GapReason(byte[] rom, long start, long end)
+    {
+        if (rom == null || start < 0 || end <= start || end > rom.Length) return GapReasonUnproven;
+        long length = end - start;
+        if (IsAllFF(rom, start, end))
+        {
+            if (end == rom.Length && (end & 511L) == 0) return GapReasonRomTail;
+            if ((end & 511L) == 0 && length >= 4 && length <= 508) return GapReasonAlignmentPadding;
+            return GapReasonUnproven;
+        }
+        if (start == 0x200 && end == 0x4000) return GapReasonDsiExtendedHeader;
+        return GapReasonUnproven;
+    }
+
+    static bool IsAllFF(byte[] data, long start, long end)
+    {
+        for (long i = start; i < end; i++) if (data[i] != 0xFF) return false;
+        return true;
+    }
 
     static void ComputeGaps(BuildContext c)
     {

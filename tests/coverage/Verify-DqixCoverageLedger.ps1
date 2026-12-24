@@ -68,6 +68,12 @@ $ExpectedIdentified = 34650
 $ExpectedProbable = 60807
 $ExpectedUnknownNonGap = 1111
 $ExpectedGapClassification = 7463
+$ExpectedNaPadding = 7461
+$ExpectedNaTail = 1
+$ExpectedNaDsi = 1
+$NaReasonPadding = 'erased-0xFF inter-file alignment padding to 512-byte file boundary'
+$NaReasonTail = 'erased-0xFF ROM tail'
+$NaReasonDsi = 'DSi extended-header hash slots + RSA-1024 signature; platform metadata, not a game asset'
 
 $CapNames = @(
     'discovery',
@@ -133,7 +139,7 @@ $HeaderExpected = @(
     'raw_export','raw_export_hash_match','hash_verification',
     'preview','preview_family_run','converted_export','converted_export_common_format',
     'gui_verification',
-    'failure','failure_reason','evidence_refs'
+    'failure','failure_reason','evidence_refs','not_applicable_reason'
 )
 
 function Fail([string]$Text) { throw ('COVERAGE VERIFY FAILED: ' + $Text) }
@@ -214,6 +220,18 @@ if ([int]$summary.DuplicateAccounting.OccurrencesTotal -ne $ExpectedRows -or [in
 if ([int]$summary.ClassificationAccounting.Identified -ne $ExpectedIdentified -or [int]$summary.ClassificationAccounting.Probable -ne $ExpectedProbable -or [int]$summary.ClassificationAccounting.UnknownNonGap -ne $ExpectedUnknownNonGap -or [int]$summary.ClassificationAccounting.Gap -ne $ExpectedGapClassification -or [int]$summary.ClassificationAccounting.Total -ne $ExpectedRows) {
     Fail 'summary.ClassificationAccounting does not match the canonical counts'
 }
+if ($null -eq $summary.NotApplicableReasonAccounting) { Fail 'summary is missing NotApplicableReasonAccounting' }
+$nra = $summary.NotApplicableReasonAccounting
+if ([string]$nra.Column -ne 'not_applicable_reason' -or [int]$nra.RowCount -ne $ExpectedGap -or [int]$nra.AlignmentPaddingRows -ne $ExpectedNaPadding -or [int]$nra.RomTailRows -ne $ExpectedNaTail -or [int]$nra.DsiExtendedHeaderRows -ne $ExpectedNaDsi) {
+    Fail 'summary.NotApplicableReasonAccounting counts do not match the ledger'
+}
+if ([string]$nra.AlignmentPaddingReason -ne $NaReasonPadding -or [string]$nra.RomTailReason -ne $NaReasonTail -or [string]$nra.DsiExtendedHeaderReason -ne $NaReasonDsi) {
+    Fail 'summary.NotApplicableReasonAccounting reason text does not match the ledger values'
+}
+$mdCheck = Get-Content -LiteralPath $MarkdownPath -Raw -Encoding UTF8
+foreach ($needle in @('not_applicable_reason', $NaReasonPadding, $NaReasonTail, $NaReasonDsi)) {
+    if (!$mdCheck.Contains($needle)) { Fail ('Markdown summary is missing the not-applicable reason text: ' + $needle) }
+}
 if ([int]$summary.RouteAccounting.SpecializedViewerAllRows -ne $ExpectedRouteViewerAll -or [int]$summary.RouteAccounting.GenericInspectorAllRows -ne $ExpectedRouteGenericAll -or [int]$summary.RouteAccounting.NamedNoPanelAllRows -ne $ExpectedRouteNoPanelAll -or [int]$summary.RouteAccounting.SpecializedViewerNonGapRows -ne $ExpectedRouteViewerNonGap -or [int]$summary.RouteAccounting.GenericInspectorNonGapRows -ne $ExpectedRouteGenericNonGap -or [int]$summary.RouteAccounting.NamedNoPanelNonGapRows -ne $ExpectedRouteNoPanelNonGap) {
     Fail 'summary.RouteAccounting does not match the canonical route counts'
 }
@@ -253,6 +271,7 @@ $routeViewerAll = 0; $routeGenericAll = 0; $routeNoPanelAll = 0
 $routeViewerNonGap = 0; $routeGenericNonGap = 0; $routeNoPanelNonGap = 0
 $routeTargets = New-Object 'System.Collections.Generic.HashSet[string]'
 $classIdentified = 0; $classProbable = 0; $classUnknown = 0; $classGap = 0
+$countNaPadding = 0; $countNaTail = 0; $countNaDsi = 0
 $commonCounts = @{ yes = 0; no = 0; not_run = 0; not_applicable = 0 }
 $commonNonGap = @{ yes = 0; no = 0; not_run = 0; not_applicable = 0 }
 $commonPackageRows = 0; $commonPackagePreviewYes = 0; $commonPackageYes = 0; $commonPackageNo = 0
@@ -298,7 +317,8 @@ try {
         $col[$header[$i]] = $i
     }
     $iSchema = $col['schema_version']; $iRid = $col['resource_id']; $iSha = $col['content_sha256']
-    $iPath = $col['original_path']; $iFam = $col['family']; $iNonGap = $col['non_gap']
+    $iPath = $col['original_path']; $iFam = $col['family']; $iNonGap = $col['non_gap']; $iSize = $col['size_bytes']
+    $iNaReason = $col['not_applicable_reason']
     $iDup = $col['duplicate_occurrence']; $iDupOf = $col['duplicate_of']
     $iRouteOut = $col['route_outcome']; $iRouteTarget = $col['route_target']
     $iDiscovery = $col['discovery']; $iSourceBytes = $col['source_bytes_resolved']
@@ -335,6 +355,27 @@ try {
         if (($dup -eq '1') -ne ($dupOf.Length -gt 0)) { Fail ('ledger row ' + $rid + ' duplicate_occurrence does not agree with duplicate_of') }
         if ($dup -eq '1') { $duplicateRows++; [void]$dupOfSet.Add($dupOf) }
 
+        $naReason = $f[$iNaReason]
+        if (!$isNonGap) {
+            $rowSize = [int64]$f[$iSize]
+            $naPath = $f[$iPath]
+            if ($rid -eq 'gap:0x00000200') {
+                if ($naReason -ne $NaReasonDsi -or $naPath -ne 'unreferenced/0x00000200..0x00004000' -or $rowSize -ne 15872) { Fail ('ledger gap row ' + $rid + ' is not the proven DSi extended-header row (reason=[' + $naReason + '] path=' + $naPath + ' size=' + $rowSize + ')') }
+                $countNaDsi++
+            } elseif ($rid -eq 'gap:0x0F5F7C3C') {
+                if ($naReason -ne $NaReasonTail -or $naPath -ne 'unreferenced/0x0F5F7C3C..0x10000000' -or $rowSize -ne 10519492) { Fail ('ledger gap row ' + $rid + ' is not the proven ROM tail row (reason=[' + $naReason + '] path=' + $naPath + ' size=' + $rowSize + ')') }
+                $countNaTail++
+            } else {
+                $gm = [regex]::Match($naPath, '^unreferenced/0x([0-9A-F]{8})\.\.0x([0-9A-F]{8})$')
+                if (!$gm.Success) { Fail ('ledger gap row ' + $rid + ' has an unexpected original_path ' + $naPath) }
+                $gStart = [Convert]::ToInt64($gm.Groups[1].Value, 16)
+                $gEnd = [Convert]::ToInt64($gm.Groups[2].Value, 16)
+                if ($naReason -ne $NaReasonPadding -or $gEnd - $gStart -ne $rowSize -or ($gEnd % 512) -ne 0 -or $rowSize -lt 4 -or $rowSize -gt 508) { Fail ('ledger gap row ' + $rid + ' is not proven erased-0xFF alignment padding (reason=[' + $naReason + '] path=' + $naPath + ' size=' + $rowSize + ')') }
+                $countNaPadding++
+            }
+        } elseif ($naReason.Length -ne 0) {
+            Fail ('ledger non-gap row ' + $rid + ' has a non-empty not_applicable_reason')
+        }
         if ($f[$iDiscovery] -ne 'yes') { Fail ('ledger row ' + $rid + ' discovery is not yes') }
         if ($f[$iSourceBytes] -ne 'yes' -and $f[$iSourceBytes] -ne 'no') { Fail ('ledger row ' + $rid + ' source_bytes_resolved is invalid') }
         $classVal = $f[$iClass]; $classStatus = $f[$iClassStatus]
@@ -462,6 +503,7 @@ if ($routeViewerAll -ne $ExpectedRouteViewerAll -or $routeGenericAll -ne $Expect
 if ($routeViewerNonGap -ne $ExpectedRouteViewerNonGap -or $routeGenericNonGap -ne $ExpectedRouteGenericNonGap -or $routeNoPanelNonGap -ne $ExpectedRouteNoPanelNonGap) { Fail ('route non-gap totals specialized/generic/no-panel ' + $routeViewerNonGap + '/' + $routeGenericNonGap + '/' + $routeNoPanelNonGap + ' do not match expected totals') }
 if ($routeTargets.Count -ne $ExpectedRouteTargets) { Fail ('route destination target count ' + $routeTargets.Count + ' does not match 22') }
 if ($classIdentified -ne $ExpectedIdentified -or $classProbable -ne $ExpectedProbable -or $classUnknown -ne $ExpectedUnknownNonGap -or $classGap -ne $ExpectedGapClassification) { Fail ('classification counts ' + $classIdentified + '/' + $classProbable + '/' + $classUnknown + '/' + $classGap + ' do not match expected') }
+if ($countNaPadding -ne $ExpectedNaPadding -or $countNaTail -ne $ExpectedNaTail -or $countNaDsi -ne $ExpectedNaDsi) { Fail ('not-applicable reasons padding/tail/dsi ' + $countNaPadding + '/' + $countNaTail + '/' + $countNaDsi + ' do not match 7,461/1/1') }
 
 # ------------------------------------------------------------ summary capability check
 
@@ -711,6 +753,7 @@ if (![string]::IsNullOrWhiteSpace($ReportDirectory)) {
 
 $elapsed = [int64]((Get-Date) - $script:StartedAt).TotalMilliseconds
 Write-Host ('PASS coverage ledger verified rows=' + $rows + ' non_gap=' + $nonGapRows + ' ledger_sha256=' + $ledgerHash + ' markdown_sha256=' + $mdHash)
+Write-Host ('PASS not-applicable reasons padding=' + $countNaPadding + ' tail=' + $countNaTail + ' dsi=' + $countNaDsi + ' non_gap_empty=yes')
 Write-Host ('PASS duplicate accounting occurrences=' + $rows + ' unique_hashes=' + $allHashes.Count + ' duplicate_occurrences=' + $duplicateRows + ' duplicate_groups=' + $dupOfSet.Count)
 Write-Host ('PASS classification identified=' + $classIdentified + ' probable=' + $classProbable + ' unknown_nongap=' + $classUnknown + ' gap=' + $classGap)
 foreach ($ci in 0..($CapCount - 1)) {

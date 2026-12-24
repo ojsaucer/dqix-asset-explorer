@@ -71,7 +71,7 @@ Assert-True ($definition.Contains('exported instantly to a popular file format')
 Assert-True ($definition.Contains('tables and text to CSV/JSON/TXT')) 'summary ConvertedExportCommonFormat.Definition lacks target examples'
 
 Add-Type -AssemblyName Microsoft.VisualBasic
-$expectedHeader = @('schema_version','resource_id','content_sha256','original_path','family','format','layer','size_bytes','non_gap','duplicate_occurrence','duplicate_of','extraction_availability','discovery','source_bytes_resolved','classification','classification_status','routing','route_outcome','route_target','metadata','hex_inspection','raw_export','raw_export_hash_match','hash_verification','preview','preview_family_run','converted_export','converted_export_common_format','gui_verification','failure','failure_reason','evidence_refs')
+$expectedHeader = @('schema_version','resource_id','content_sha256','original_path','family','format','layer','size_bytes','non_gap','duplicate_occurrence','duplicate_of','extraction_availability','discovery','source_bytes_resolved','classification','classification_status','routing','route_outcome','route_target','metadata','hex_inspection','raw_export','raw_export_hash_match','hash_verification','preview','preview_family_run','converted_export','converted_export_common_format','gui_verification','failure','failure_reason','evidence_refs','not_applicable_reason')
 $parser = New-Object Microsoft.VisualBasic.FileIO.TextFieldParser($ledgerPath)
 $parser.TextFieldType = [Microsoft.VisualBasic.FileIO.FieldType]::Delimited
 $parser.SetDelimiters(',')

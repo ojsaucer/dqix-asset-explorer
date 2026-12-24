@@ -7,18 +7,18 @@
                    "SchemaVersion":  2,
                    "RowCount":  104031,
                    "NonGapRowCount":  96568,
-                   "Bytes":  44287069,
-                   "SHA256":  "991e4423c343a312a6f738a88329c3a996fda08bb68de856e074da17cd256315",
+                   "Bytes":  44883658,
+                   "SHA256":  "453e1311a66a451460ec104ff3f3564950629924052b45d1fbddc7bb38ede9c0",
                    "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                },
     "SummaryMarkdown":  {
                             "Path":  "docs/workbench/coverage-ledger-summary.md",
-                            "Bytes":  55134,
-                            "SHA256":  "e5deb44d4f062a21ebcc332e02aff21470257df00ca573e7905a31d906214a51",
+                            "Bytes":  55790,
+                            "SHA256":  "c3c35d867f7d841851b4f7a539e7b424bfcc121e2e60add8ad2682e2f0d63882",
                             "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                         },
     "Inventory":  {
-                      "Path":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\a2-reconciliation-2026-12-15\\inv-run1\\universal-inventory.json",
+                      "Path":  "C:/Users/johnn/Desktop/v1-acceptance/a2-reconciliation-2026-12-15/inv-run1/universal-inventory.json",
                       "SHA256":  "8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee",
                       "Bytes":  71842366,
                       "RowCount":  104031,
@@ -62,6 +62,18 @@
                                      "Total":  104031,
                                      "Rule":  "classification=yes for identified or probable inventory rows; no for unknown non-gap rows; not_applicable for the 7,463 unreferenced gap rows. classification_status records the per-row value."
                                  },
+    "NotApplicableReasonAccounting":  {
+                                          "Column":  "not_applicable_reason",
+                                          "RowCount":  7463,
+                                          "AlignmentPaddingRows":  7461,
+                                          "RomTailRows":  1,
+                                          "DsiExtendedHeaderRows":  1,
+                                          "AlignmentPaddingReason":  "erased-0xFF inter-file alignment padding to 512-byte file boundary",
+                                          "RomTailReason":  "erased-0xFF ROM tail",
+                                          "DsiExtendedHeaderReason":  "DSi extended-header hash slots + RSA-1024 signature; platform metadata, not a game asset",
+                                          "Rule":  "not_applicable_reason is recorded on every unreferenced gap row (family=unreferenced, layer=gap) and is empty on every non-gap row. It states the proven reason from the 2026-12-23 research: 7,461 erased-0xFF inter-file alignment padding rows, 1 erased-0xFF ROM tail row, and 1 DSi extended-header platform metadata row. Row counts, family and denominators are unchanged.",
+                                          "Source":  "work/v1-unreferenced-research commit 561e52adad851dc884555ab595824188f5704099 (docs/workbench/v1-unreferenced-research-2026-12-23.md and tests/coverage/Invoke-DqixUnreferencedGapProof.py)"
+                                      },
     "RouteAccounting":  {
                             "SpecializedViewerAllRows":  95922,
                             "GenericInspectorAllRows":  646,
@@ -3102,7 +3114,7 @@
                         "Note":  "animation by OriginalPath; cell/cell-animation joined through TEXTURE_2D/files.csv package Id -\u003e Source; movie/audio by unique OriginalFilename"
                     },
                     {
-                        "Path":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f\\TEXTURE_2D\\files.csv",
+                        "Path":  "C:/Users/johnn/Desktop/v1-acceptance/ws-a2/a5bbe96f69256d97/b-0cf8eb52468f/TEXTURE_2D/files.csv",
                         "SHA256":  "139c1d4558f37185acd1fd71afd7ef24fe3bce6efa9a0e083c04cb628c80f317",
                         "Role":  "join-table",
                         "Rows":  81110,
@@ -3342,7 +3354,7 @@
                         "Note":  "56 outcome rows across 53 family/format groups; per-row route outcome derived from case-insensitive family+format plus the unknown/unknown split: 4 pack_lv5 font-bank rows to Game fonts, 3 loose BIN rows to Loose BIN, 85 tdata CountOffset sections and 515 other rows to Generic inspector with named reasons; 7,463 unreferenced gap rows stay named no-panel"
                     },
                     {
-                        "Path":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\a2-reconciliation-2026-12-15\\inv-run1\\universal-inventory.json",
+                        "Path":  "C:/Users/johnn/Desktop/v1-acceptance/a2-reconciliation-2026-12-15/inv-run1/universal-inventory.json",
                         "SHA256":  "8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee",
                         "Role":  "inventory",
                         "Rows":  104031,
@@ -4450,7 +4462,8 @@
                                                              "Stale earlier coverage reports (resource-coverage-summary.json, resource-coverage.csv, resource-coverage-by-family.csv, whole-rom-coverage report content, per-resource-capability and inventory-coverage-2026-12-15 bodies, viewer-coverage-audit body) were removed or replaced by superseded pointers.",
                                                              "Agent 2 per-row preview manifest (docs/workbench/manifests/agent2-preview-manifest.csv, 104,031 rows, SHA-256 194daa23357e2f47d4c9da446ee10f4d352d229e18667fd657d05f99c80451f6) is now ingested with actual columns resource_id, content_sha256, status, reason, original_path, family, viewer_target, scope, preview_kind, output_count, output_sha256, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms. content_sha256 is checked against the inventory SHA-256 and inventory_sha256 against the inventory pin; preview=yes only when status is PASS, scope is full_row and any supplied output_sha256 is a 64-hex hash; 82,963 pass and 21,068 named refusals.",
                                                              "Agent 2 per-row converted-export manifest (docs/workbench/manifests/agent2-converted-export-manifest.csv, 104,031 rows, SHA-256 f36fd1152f29209cff4e4646397ae3be6d0234475639d1eccdc70ae1dabafafd) is now ingested with actual columns resource_id, source_sha256, status, reason, original_path, family, export_kind, output_count, output_bytes, output_sha256, verification_mode, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms. source_sha256 is mapped to content_sha256 and checked against the inventory SHA-256; converted_export=yes only when status is PASS, output_sha256 is a 64-hex hash and output_bytes is a non-negative integer; 83,579 pass and 20,452 named refusals.",
-                                                             "Both Agent 2 manifest SHA-256 values are recorded in summary.Sources; the verifier requires both manifests loaded at their canonical paths and checks those source hashes."
+                                                             "Both Agent 2 manifest SHA-256 values are recorded in summary.Sources; the verifier requires both manifests loaded at their canonical paths and checks those source hashes.",
+                                                             "Added ledger column not_applicable_reason on the 7,463 unreferenced gap rows: 7,461 erased-0xFF inter-file alignment padding rows to a 512-byte file boundary, 1 erased-0xFF ROM tail row, and 1 DSi extended-header platform metadata row. Row counts, family and denominators are unchanged; non-gap rows have an empty not_applicable_reason."
                                                          ]
                              },
     "ManualVsAutomated":  {
