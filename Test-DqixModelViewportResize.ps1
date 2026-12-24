@@ -559,9 +559,9 @@ try {
         $scaleStrip=$scaleLayout.GetControlFromPosition(0,1)
         $scaleTools=$scalePanel.Controls[0]
         $scaleDetails=$scalePanel.Controls[1]
-        $scaleDetails.Text="Clip 'chr_0000_0000': 3 frames, 0.2 s, 1 joint track(s). Smooth-sampled at inspection rate 15/s (source 30/s, user 1x, Normal = half source speed); approximate timing, not certified game-time assignment."
+        $scaleDetails.Text="Clip 'chr_0000_0000': 3 frames, 0.2 s source (0.8 s at 1x), 1 joint track(s). Smooth-sampled at inspection rate 7.5/s (source 30/s, user 1x, Normal = quarter source speed); inspect-v3 approximate timing, not certified game-time assignment."
         $scaleSample=$scaleBrowser.Controls.Find('AnimationSampleRate',$true)[0]
-        $scaleSample.Text="Source rate 30/s; inspection 15/s"
+        $scaleSample.Text="Source rate 30/s; inspection 7.5/s"
         Pump
         $scaleLayout.PerformLayout();$scaleStrip.PerformLayout();$scalePanel.PerformLayout();$scaleControls.AutoScrollPosition=[Drawing.Point]::new(0,0);Pump
         Write-Host ("Layout measurement 1350x850@150%: controls client {0}x{1}, layout {2}x{3}, strip {4}x{5}, advanced panel {6}x{7}, advanced tools {8}x{9}, sample {10}, details {11}, vscroll {12}" -f $scaleControls.ClientSize.Width,$scaleControls.ClientSize.Height,$scaleLayout.Width,$scaleLayout.Height,$scaleStrip.Width,$scaleStrip.Height,$scalePanel.Width,$scalePanel.Height,$scaleTools.Width,$scaleTools.Height,$scaleSample.Text,$scaleDetails.Size,$scaleControls.VerticalScroll.Visible)
@@ -727,6 +727,12 @@ try {
     $stopButton=$browser.Controls.Find('StopAnimation',$true)[0]
     $resetButton=$browser.Controls.Find('ResetBindPose',$true)[0]
     $scrub=$browser.Controls.Find('AnimationScrub',$true)[0]
+    $normalSpeed=$browser.Controls.Find('NormalAnimation',$true)[0]
+    $fasterSpeed=$browser.Controls.Find('FasterAnimation',$true)[0]
+    $fastestSpeed=$browser.Controls.Find('FastestAnimation',$true)[0]
+    $quickestSpeed=$browser.Controls.Find('QuickestAnimation',$true)[0]
+    $speedReadout=(Field $browser 'animationSpeed')
+    $animDetails=(Field $browser 'animationDetails')
     Assert 'No-clip model states plainly that there are no animation clips' ($noClips.Visible -and $noClips.Text -eq 'No animation clips for this model.' -and (-not $clipCombo.Visible) -and (-not $playButton.Enabled) -and (-not $stopButton.Enabled) -and (-not $resetButton.Enabled) -and (-not $scrub.Enabled))
     Assert 'Animation strip stays enabled instead of looking broken when there are no clips' ($browser.Controls.Find('AnimationAdvancedPanel',$true).Length -eq 0 -and $playButton.Enabled -eq $false)
 
@@ -769,12 +775,27 @@ try {
     Assert 'Clearing node selection removes the node marker' ($browser.SelectedJointIndex -eq -1 -and (Field $browser 'raster').MarkerLines.Count -eq 0)
     $clipSelected=$browser.SelectClip('test-clip')
     Assert 'Clip selection enables transport, scrub and bind-pose controls' ($clipSelected -and $clipCombo.SelectedIndex -eq 1 -and $playButton.Enabled -and (-not $stopButton.Enabled) -and $resetButton.Enabled -and $scrub.Enabled -and $scrub.Maximum -eq 2 -and $scrub.Value -eq 0 -and $browser.AnimationFrame -eq 0)
+    Assert 'Speed choices are labelled 1x, 2x, 4x and 8x with 1x selected at the new Normal' ($normalSpeed.Text -eq '1x' -and $fasterSpeed.Text -eq '2x' -and $fastestSpeed.Text -eq '4x' -and $quickestSpeed.Text -eq '8x' -and $normalSpeed.Selected -and (-not $fasterSpeed.Selected) -and (-not $fastestSpeed.Selected) -and (-not $quickestSpeed.Selected) -and (-not $speedReadout.Visible))
+    Assert 'Clip picker and details show the 0.2 s clip as 0.8 s at the new 1x speed' ($clipCombo.Items[1] -eq 'test-clip (3 frames, 0.2 s source, 0.8 s at 1x)' -and $animDetails.Text.Contains('0.2 s source (0.8 s at 1x)') -and $animDetails.Text.Contains('Normal = quarter source speed') -and $animDetails.Text.Contains('inspect-v3'))
+    $fasterSpeed.PerformClick(); Pump
+    Assert 'Pressing 2x selects 2x and shows the 0.4 s playback duration' ([Math]::Abs($browser.AnimationMultiplier-2.0) -lt 1e-9 -and $fasterSpeed.Selected -and (-not $normalSpeed.Selected) -and $clipCombo.Items[1] -eq 'test-clip (3 frames, 0.2 s source, 0.4 s at 2x)' -and $animDetails.Text.Contains('0.4 s at 2x'))
+    $normalSpeed.PerformClick(); Pump
+    $normalSpeed.PerformClick(); Pump
+    Assert 'Pressing 1x again steps down to 0.5x and shows the 1.6 s playback duration with the readout' ([Math]::Abs($browser.AnimationMultiplier-0.5) -lt 1e-9 -and (-not $normalSpeed.Selected) -and $speedReadout.Visible -and $speedReadout.Text -eq '0.5x' -and $clipCombo.Items[1] -eq 'test-clip (3 frames, 0.2 s source, 1.6 s at 0.5x)')
+    $normalSpeed.PerformClick(); Pump
+    Assert 'Pressing 1x restores the new Normal 1x and hides the readout' ([Math]::Abs($browser.AnimationMultiplier-1.0) -lt 1e-9 -and $normalSpeed.Selected -and (-not $speedReadout.Visible) -and $clipCombo.Items[1] -eq 'test-clip (3 frames, 0.2 s source, 0.8 s at 1x)')
     $browser.PlayAnimation('test-clip'); Pump
     Assert 'Play starts playback and shows Pause' ($browser.IsAnimating -and $playButton.Text -eq 'Pause' -and $stopButton.Enabled)
     $browser.PauseAnimation(); Pump
     Assert 'Pause stops playback and restores the Play label' ((-not $browser.IsAnimating) -and $playButton.Text -eq 'Play')
     $scrub.Value=1; Pump
     Assert 'Moving the scrub bar seeks to that source frame and pauses' ($browser.AnimationFrame -eq 1 -and [Math]::Abs($browser.AnimationTime-0.1) -lt 1e-9 -and (-not $browser.IsAnimating))
+    $fastestSpeed.PerformClick(); Pump
+    Assert 'Frame steps stay source frames at 4x and show the 0.2 s playback duration' ($browser.AnimationFrame -eq 1 -and [Math]::Abs($browser.AnimationTime-0.1) -lt 1e-9 -and $fastestSpeed.Selected -and $clipCombo.Items[1] -eq 'test-clip (3 frames, 0.2 s source, 0.2 s at 4x)')
+    $quickestSpeed.PerformClick(); Pump
+    Assert 'Pressing 8x shows the 0.1 s playback duration' ([Math]::Abs($browser.AnimationMultiplier-8.0) -lt 1e-9 -and $quickestSpeed.Selected -and $clipCombo.Items[1] -eq 'test-clip (3 frames, 0.2 s source, 0.1 s at 8x)')
+    $normalSpeed.PerformClick(); Pump
+    Assert 'Returning to 1x keeps the shown source frame and restores the 0.8 s duration' ([Math]::Abs($browser.AnimationMultiplier-1.0) -lt 1e-9 -and $normalSpeed.Selected -and $browser.AnimationFrame -eq 1 -and [Math]::Abs($browser.AnimationTime-0.1) -lt 1e-9 -and $clipCombo.Items[1] -eq 'test-clip (3 frames, 0.2 s source, 0.8 s at 1x)')
     $scrub.Value=2; Pump
     $browser.StopAnimation(); Pump
     Assert 'Stop returns to the first frame while keeping the clip selected' ($browser.AnimationFrame -eq 0 -and $browser.IsAnimating -eq $false -and $clipCombo.SelectedIndex -eq 1 -and $scrub.Value -eq 0)

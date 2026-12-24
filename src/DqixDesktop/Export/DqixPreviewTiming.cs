@@ -6,11 +6,14 @@ using System;
 // both u=1). Authored source timestamps/ticks are never rewritten; the profile
 // only maps wall-clock time to a source position for inspection:
 //
-// - Models: sourceSeconds = startSourceSeconds + elapsedWallSeconds * 0.5 * u.
-//   New 1x therefore plays at half the previous speed: new 2x matches old 1x
-//   and new 0.5x matches old 0.25x. This is an owner-requested inspection
-//   baseline, not newly established native game timing. Source rate and the
-//   effective inspection rate are reported as distinct fields.
+// - Models: sourceSeconds = startSourceSeconds + elapsedWallSeconds * 0.25 * u.
+//   New 1x therefore plays the speed that the UI showed as 0.5x in inspect-v2:
+//   new 1x matches old 0.5x, new 2x matches old 1x, new 4x matches old 2x,
+//   new 8x matches old 4x and new 0.5x matches old 0.25x. Smooth and stepped
+//   display sampling share this source-time speed; smooth only interpolates
+//   between source keys at the display refresh. This is an owner-requested
+//   inspection baseline, not newly established native game timing. Source rate
+//   and the effective inspection rate are reported as distinct fields.
 // - Sprites: after owner playback review, the inspection baseline is 60 * u
 //   ticks/s (current 4x becomes new Normal) with a bounded 8x maximum.
 //   DurationTicks records keep their raw unsigned source values and
@@ -25,14 +28,15 @@ public static class DqixPreviewTiming
 {
     // Versioned inspection profile. Future natively verified timing uses a new
     // profile version, never a hidden blanket correction of this one.
-    public const string ProfileVersion = "inspect-v2";
+    public const string ProfileVersion = "inspect-v3";
     public const string TimingNote = "approximate inspection timing, not native tick proof";
-    public const int TimingSchemaVersion = 2;
-    // The owner-requested sprite profile change does not alter model timing.
-    public const int ModelTimingSchemaVersion = 1;
+    public const int TimingSchemaVersion = 3;
+    // Model multipliers changed with inspect-v3; the sprite rate baseline did not.
+    public const int ModelTimingSchemaVersion = 2;
 
-    // Models advance source time at half the authored rate at Normal.
-    public const double ModelInspectionScale = 0.5;
+    // Models advance source time at a quarter of the authored rate at Normal, which is
+    // the rate inspect-v2 showed as 0.5x.
+    public const double ModelInspectionScale = 0.25;
     // Owner-reported current 4x is the new Normal. Previous inspect-v1 was 15/s;
     // the pre-rebase profile baseline was 30/s. Neither is claimed as native timing.
     public const double SpriteInspectionTicksPerSecond = 60.0;
@@ -46,6 +50,10 @@ public static class DqixPreviewTiming
     // A real display refresh is queried at playback time and clamped to a safe animation range.
     public const double MinPlaybackDisplayHz = 24.0;
     public const double MaxPlaybackDisplayHz = 240.0;
+    // Multipliers that inspect-v1 clamped explicit sprite rates to; kept so the
+    // sprite migration keeps its historical physical bounds after model changes.
+    const double InspectV1MinUserMultiplier = 0.25;
+    const double InspectV1MaxUserMultiplier = 4.0;
 
     // Invalid or missing refresh data falls back to the existing 60 Hz profile target. Values
     // outside the bounded range are clamped so a bad driver value cannot spin the pump.
@@ -79,8 +87,8 @@ public static class DqixPreviewTiming
         return skipped > int.MaxValue ? int.MaxValue : (int)skipped;
     }
 
-    public const double MinUserMultiplier = 0.25;
-    public const double MaxUserMultiplier = 4.0;
+    public const double MinUserMultiplier = 0.5;
+    public const double MaxUserMultiplier = 8.0;
 
     public static double ClampUserMultiplier(double value)
     {
@@ -123,12 +131,20 @@ public static class DqixPreviewTiming
     }
 
     // Effective inspection rate beside the untouched authored source rate.
-    // A measured 60 Hz source at Normal inspects at 30 Hz effective; the
-    // source is never relabelled as a 30 Hz source.
+    // A measured 60 Hz source at Normal inspects at 15 Hz effective; the
+    // source is never relabelled as a 15 Hz source.
     public static double ModelEffectiveRate(double sourceRate, double userMultiplier)
     {
         if (!(sourceRate > 0)) return 0;
         return sourceRate * ModelInspectionScale * ClampUserMultiplier(userMultiplier);
+    }
+
+    // Wall-clock seconds one source clip span plays at the selected model speed.
+    // The displayed clip duration uses this so it matches the selected speed.
+    public static double ModelPlaybackDuration(double sourceDurationSeconds, double userMultiplier)
+    {
+        if (!(sourceDurationSeconds > 0)) return 0;
+        return sourceDurationSeconds / (ModelInspectionScale * ClampUserMultiplier(userMultiplier));
     }
 
     // Sprites: inspection ticks per wall second at multiplier u.
@@ -186,15 +202,18 @@ public static class DqixPreviewTiming
         return SpriteTicksPerSecond(userMultiplier);
     }
 
-    // Implicit speed always moves to the owner-confirmed new Normal. v0 is the
-    // original UI profile, v1 is inspect-v1 (15/s with a 4x effective cap), and
-    // v2 is this 60/s, 8x profile. Explicit values preserve their old effective
-    // wall-clock rate where that rate was previously clamped.
+    // Implicit speed always moves to the new Normal (1x). Schema 0 is the original
+    // UI profile (Normal advanced at source rate), schema 1 covers inspect-v1 and
+    // inspect-v2 (Normal at 0.5x source), and schema 2 is inspect-v3 (Normal at 0.25x
+    // source, the speed inspect-v2 labelled 0.5x). Explicit values keep their old
+    // physical wall-clock speed where the new 0.5x..8x range allows it, so schema 0
+    // doubles twice and schema 1 doubles once.
     public static double MigrateLegacyModelMultiplier(double storedFactor, bool wasExplicit, int storedSchemaVersion)
     {
         if (storedSchemaVersion >= ModelTimingSchemaVersion)
             return ClampUserMultiplier(storedFactor);
         if (!wasExplicit) return 1.0;
+        if (storedSchemaVersion <= 0) return ClampUserMultiplier(storedFactor * 4.0);
         return ClampUserMultiplier(storedFactor * 2.0);
     }
 
@@ -204,9 +223,13 @@ public static class DqixPreviewTiming
             return Math.Max(SpriteInspectionTicksPerSecond * SpriteMinUserMultiplier,
                 Math.Min(SpriteInspectionTicksPerSecond * SpriteMaxUserMultiplier, storedUpdatesPerSecond));
         if (!wasExplicit) return SpriteInspectionTicksPerSecond;
+        // inspect-v2 (schema 2) already used the 60/s baseline and its 0.25x..8x range.
+        if (storedSchemaVersion == 2)
+            return Math.Max(SpriteInspectionTicksPerSecond * SpriteMinUserMultiplier,
+                Math.Min(SpriteInspectionTicksPerSecond * SpriteMaxUserMultiplier, storedUpdatesPerSecond));
         if (storedSchemaVersion == 1)
-            return Math.Max(SpritePriorInspectionTicksPerSecond * MinUserMultiplier,
-                Math.Min(SpritePriorInspectionTicksPerSecond * MaxUserMultiplier, storedUpdatesPerSecond));
+            return Math.Max(SpritePriorInspectionTicksPerSecond * InspectV1MinUserMultiplier,
+                Math.Min(SpritePriorInspectionTicksPerSecond * InspectV1MaxUserMultiplier, storedUpdatesPerSecond));
         return Math.Max(1.0, Math.Min(120.0, storedUpdatesPerSecond));
     }
 }

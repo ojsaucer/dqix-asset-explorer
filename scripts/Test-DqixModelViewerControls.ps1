@@ -211,21 +211,20 @@ try{
     Pump {$browser.IndexReady} 'model index' 360
     Pump {!$browser.IsBusy -and $browser.ActiveWorkers -eq 0} 'model index idle' 120
 
-    $play=Ctl 'PlayAnimation';$stop=Ctl 'StopAnimation';$rest=Ctl 'ResetBindPose';$slow=Ctl 'SlowerAnimation';$normal=Ctl 'NormalAnimation';$fast=Ctl 'FasterAnimation';$fastest=Ctl 'FastestAnimation';$advanced=Ctl 'AdvancedAnimation';$retry=Ctl 'LoadModel';$cancel=Ctl 'CancelModel';$clipBox=Ctl 'AnimationClip';$speedText=Ctl 'AnimationSpeed';$scrub=Ctl 'AnimationScrub';$parts=Ctl 'ModelParts';$status=Ctl 'ModelStatus';$inspection=Ctl 'ModelInspectionText'
+    $play=Ctl 'PlayAnimation';$stop=Ctl 'StopAnimation';$rest=Ctl 'ResetBindPose';$normal=Ctl 'NormalAnimation';$fast=Ctl 'FasterAnimation';$fastest=Ctl 'FastestAnimation';$quick=Ctl 'QuickestAnimation';$advanced=Ctl 'AdvancedAnimation';$retry=Ctl 'LoadModel';$cancel=Ctl 'CancelModel';$clipBox=Ctl 'AnimationClip';$speedText=Ctl 'AnimationSpeed';$scrub=Ctl 'AnimationScrub';$parts=Ctl 'ModelParts';$status=Ctl 'ModelStatus';$inspection=Ctl 'ModelInspectionText'
 
     Check 'All model transport controls exist' {
         $missing=@()
-        foreach($entry in @(@('PlayAnimation',$play),@('StopAnimation',$stop),@('ResetBindPose',$rest),@('SlowerAnimation',$slow),@('NormalAnimation',$normal),@('FasterAnimation',$fast),@('AdvancedAnimation',$advanced),@('LoadModel',$retry),@('CancelModel',$cancel),@('AnimationClip',$clipBox),@('AnimationScrub',$scrub))){if(!$entry[1]){$missing+=$entry[0]}}
+        foreach($entry in @(@('PlayAnimation',$play),@('StopAnimation',$stop),@('ResetBindPose',$rest),@('NormalAnimation',$normal),@('FasterAnimation',$fast),@('FastestAnimation',$fastest),@('QuickestAnimation',$quick),@('AdvancedAnimation',$advanced),@('LoadModel',$retry),@('CancelModel',$cancel),@('AnimationClip',$clipBox),@('AnimationScrub',$scrub))){if(!$entry[1]){$missing+=$entry[0]}}
         if($missing.Count -gt 0){Write-Host "  missing controls: $($missing -join ', ')"}
         $missing.Count -eq 0
     }
     Check 'No model: Play, Stop, speed, Advanced, Retry and Cancel are disabled' {
-        $speedOk=$true
-        if($fastest){if($fastest.Enabled -or $fast.Enabled){$speedOk=$false}}
+        $speedOk=$normal -and $fast -and $fastest -and $quick -and !$normal.Enabled -and !$fast.Enabled -and !$fastest.Enabled -and !$quick.Enabled
         $retryOff=($null -ne $retry) -and !$retry.Enabled
         # Cancel applies while a load or index runs, so it is checked later (busy and idle states),
         # not here: opening the Models tab may auto-start a load at any moment.
-        $retryOff -and !$play.Enabled -and !$stop.Enabled -and !$slow.Enabled -and !$normal.Enabled -and !$fast.Enabled -and $speedOk -and !$advanced.Enabled -and $play.Text -eq 'Play'
+        $retryOff -and !$play.Enabled -and !$stop.Enabled -and $speedOk -and !$advanced.Enabled -and $play.Text -eq 'Play'
     }
 
     $candidates=@('em1140\.nsbmd$','ev180000900\.nsbmd$','z061120\.nsbmd$','np028a\.nsbmd$')
@@ -291,30 +290,36 @@ try{
     $frames=0
     foreach($track in $result.Mesh.Clips[0].Tracks){if($track.Times.Length -gt $frames){$frames=$track.Times.Length}}
     Check 'Clip selected at frame 0: Play shows Play (not filled), Stop disabled, speeds enabled' {
-        $play.Text -eq 'Play' -and (IsSel $play) -eq $false -and !$stop.Enabled -and $normal.Enabled -and $slow.Enabled -and $fast.Enabled -and (!$fastest -or $fastest.Enabled) -and $advanced.Enabled
+        $play.Text -eq 'Play' -and (IsSel $play) -eq $false -and !$stop.Enabled -and $normal.Enabled -and $fast.Enabled -and $fastest.Enabled -and $quick.Enabled -and $advanced.Enabled
     }
-    Check 'Speed choices exist and the 1x choice is the only one selected' {
+    Check 'Speed choices are labelled 1x, 2x, 4x, 8x and the 1x choice is the only one selected' {
         if($null -eq (IsSel $normal)){throw 'speed buttons have no selected state'}
-        (IsSel $normal) -and !(IsSel $slow) -and !(IsSel $fast) -and (!$fastest -or !(IsSel $fastest)) -and !$speedText.Visible
+        $normal.Text -eq '1x' -and $fast.Text -eq '2x' -and $fastest.Text -eq '4x' -and $quick.Text -eq '8x' -and
+        (IsSel $normal) -and !(IsSel $fast) -and !(IsSel $fastest) -and !(IsSel $quick) -and !$speedText.Visible
     }
-    Check 'Clicking 2x selects only 2x and 0.5x twice steps to 0.25x with the readout shown' {
+    Check 'Clip label and details show the new 1x playback duration' {
+        $clip=$result.Mesh.Clips[0]
+        $expected=(($clip.Duration*4.0).ToString('0.###',[Globalization.CultureInfo]::InvariantCulture))
+        $details=$browser.GetType().GetField('animationDetails',[Reflection.BindingFlags]'Instance,NonPublic').GetValue($browser)
+        ([string]$clipBox.Items[1]).Contains('s source, ' + $expected + ' s at 1x)') -and ($null -ne $details) -and $details.Text.Contains($expected + ' s at 1x') -and $details.Text.Contains('Normal = quarter source speed') -and $details.Text.Contains('inspect-v3')
+    }
+    Check 'Clicking 2x selects only 2x and 1x twice steps to 0.5x with the readout shown' {
         $fast.PerformClick();[Windows.Forms.Application]::DoEvents()
-        $ok2=(IsSel $fast) -and !(IsSel $normal) -and (IsSel $slow) -eq $false
+        $ok2=(IsSel $fast) -and !(IsSel $normal) -and !(IsSel $fastest) -and !(IsSel $quick) -and ([string]$clipBox.Items[1]).Contains(' s at 2x)')
         $normal.PerformClick();[Windows.Forms.Application]::DoEvents()
-        $slow.PerformClick();[Windows.Forms.Application]::DoEvents()
-        $okHalf=(IsSel $slow) -and !(IsSel $normal)
-        $slow.PerformClick();[Windows.Forms.Application]::DoEvents()
-        $okQuarter=!(IsSel $slow) -and $speedText.Visible -and $speedText.Text -eq '0.25x'
+        $ok1=(IsSel $normal) -and !(IsSel $fast)
         $normal.PerformClick();[Windows.Forms.Application]::DoEvents()
-        $okBack=(IsSel $normal) -and !$speedText.Visible
-        $ok2 -and $okHalf -and $okQuarter -and $okBack
+        $okHalf=!(IsSel $normal) -and $speedText.Visible -and $speedText.Text -eq '0.5x' -and ([string]$clipBox.Items[1]).Contains(' s at 0.5x)')
+        $normal.PerformClick();[Windows.Forms.Application]::DoEvents()
+        $okBack=(IsSel $normal) -and !$speedText.Visible -and ([string]$clipBox.Items[1]).Contains(' s at 1x)')
+        $ok2 -and $ok1 -and $okHalf -and $okBack
     }
-    Check '4x choice sets and selects 4x' {
-        if(!$fastest){throw '4x speed choice is missing'}
-        $fastest.PerformClick();[Windows.Forms.Application]::DoEvents()
-        $in4=(IsSel $fastest) -and !(IsSel $fast) -and !(IsSel $normal) -and !(IsSel $slow) -and !$speedText.Visible
+    Check '8x choice sets and selects 8x' {
+        if(!$quick){throw '8x speed choice is missing'}
+        $quick.PerformClick();[Windows.Forms.Application]::DoEvents()
+        $in8=(IsSel $quick) -and !(IsSel $fastest) -and !(IsSel $fast) -and !(IsSel $normal) -and !$speedText.Visible -and ([string]$clipBox.Items[1]).Contains(' s at 8x)')
         $normal.PerformClick();[Windows.Forms.Application]::DoEvents()
-        $in4
+        $in8
     }
     # Play state changes are read right after the click: while the clip runs, the animation pump
     # posts UI ticks, and Application.DoEvents can starve in a busy message loop.
@@ -409,7 +414,7 @@ try{
     }
 
     # Uniform size and no overlap in the transport row at 100% and after a 1.5x control scale.
-    $transport=@($play,$stop,$rest,$slow,$normal,$fast,$fastest,$advanced)|Where-Object {$_}
+    $transport=@($play,$stop,$rest,$normal,$fast,$fastest,$quick,$advanced)|Where-Object {$_}
     Check 'Model picking row sits above the transport strip' {
         $f=Ctl 'ModelFilters'; $strip=Ctl 'ModelAnimationStrip'
         ($null -ne $f) -and ($null -ne $strip) -and ($f.Parent -eq $strip.Parent) -and ($f.Top -lt $strip.Top) -and ($f.Width -gt 100) -and $f.Visible
@@ -423,7 +428,7 @@ try{
         $widths.Count -eq 1 -and (ButtonsFit @($play,$stop,$rest,$advanced)) -eq ''
     }
     Check 'Speed choices share one width and fit their text' {
-        $set=@($slow,$normal,$fast);if($fastest){$set+=$fastest}
+        $set=@($normal,$fast,$fastest,$quick)
         $widths=@($set|ForEach-Object {$_.Width}|Select-Object -Unique)
         $widths.Count -eq 1 -and (ButtonsFit $set) -eq ''
     }

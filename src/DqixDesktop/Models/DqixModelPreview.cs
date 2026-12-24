@@ -189,13 +189,13 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     const string RestClipLabel = "Rest pose (no clip)";
 
-    const double MinAnimationSpeed = 0.25, MaxAnimationSpeed = 4.0;
+    const double MinAnimationSpeed = 0.5, MaxAnimationSpeed = 8.0;
 
     static readonly DqixModelClip[] NoClips = new DqixModelClip[0];
 
     readonly Forms.ComboBox clipBox = new Forms.ComboBox();
 
-        readonly DqixModelButton playAnimation = new DqixModelButton(), stopAnimation = new DqixModelButton(), resetBindPose = new DqixModelButton(), slowerAnimation = new DqixModelButton(), normalAnimation = new DqixModelButton(), fasterAnimation = new DqixModelButton(), fastestAnimation = new DqixModelButton(), advancedAnimationToggle = new DqixModelButton();
+        readonly DqixModelButton playAnimation = new DqixModelButton(), stopAnimation = new DqixModelButton(), resetBindPose = new DqixModelButton(), normalAnimation = new DqixModelButton(), fasterAnimation = new DqixModelButton(), fastestAnimation = new DqixModelButton(), quickestAnimation = new DqixModelButton(), advancedAnimationToggle = new DqixModelButton();
     readonly Forms.FlowLayoutPanel animationTools = new Forms.FlowLayoutPanel();
 
     readonly Forms.NumericUpDown animationFrame = new Forms.NumericUpDown();
@@ -254,7 +254,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     double clipTime, animationSpeedFactor = 1.0;
 
-    // Wall-clock playback state (M1 inspect-v1 profile). clipTime is the source
+    // Wall-clock playback state (shared inspection profile). clipTime is the source
 
     // position; the monotonic clock maps wall time to source time so timer
 
@@ -1512,14 +1512,16 @@ public sealed class DqixModelBrowser : Forms.UserControl
         foreach (DqixModelButton b in transportButtons.Buttons) animationTools.Controls.Add(b);
 
         // Speed choices are one segmented group: equal width, and the active choice is filled.
-        slowerAnimation = ModelButton(speedButtons, "0.5x", "SlowerAnimation", DqixModelButtonKind.Choice, null);
-        slowerAnimation.AccessibleName = "0.5x speed (press again for 0.25x)";
+        // The 1x choice is the new Normal (the speed inspect-v2 called 0.5x); pressing it again
+        // steps down to 0.5x, which the readout shows.
         normalAnimation = ModelButton(speedButtons, "1x", "NormalAnimation", DqixModelButtonKind.Choice, null);
-        normalAnimation.AccessibleName = "Normal speed (1x)";
+        normalAnimation.AccessibleName = "Normal speed (1x); press again for 0.5x";
         fasterAnimation = ModelButton(speedButtons, "2x", "FasterAnimation", DqixModelButtonKind.Choice, null);
         fasterAnimation.AccessibleName = "2x speed";
         fastestAnimation = ModelButton(speedButtons, "4x", "FastestAnimation", DqixModelButtonKind.Choice, null);
         fastestAnimation.AccessibleName = "4x speed";
+        quickestAnimation = ModelButton(speedButtons, "8x", "QuickestAnimation", DqixModelButtonKind.Choice, null);
+        quickestAnimation.AccessibleName = "8x speed";
         foreach (DqixModelButton b in speedButtons.Buttons) { b.Margin = new Forms.Padding(1, 2, 1, 2); animationTools.Controls.Add(b); }
 
         animationSpeed.AutoSize = true; animationSpeed.Margin = new Forms.Padding(4, 8, 4, 4); animationSpeed.Name = "AnimationSpeed"; animationSpeed.Text = "1x";
@@ -1854,10 +1856,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
         stopAnimation.Click += delegate { GuardAnimation(delegate { StopAnimation(); }); };
         resetBindPose.Click += delegate { GuardAnimation(delegate { ResetBindPose(); }); };
         advancedAnimationToggle.Click += delegate { GuardAnimation(ToggleAdvancedAnimation); };
-        slowerAnimation.Click += delegate { GuardAnimation(delegate { SetAnimationSpeed(animationSpeedFactor == 0.5 ? MinAnimationSpeed : 0.5); }); };
-        normalAnimation.Click += delegate { GuardAnimation(delegate { SetAnimationSpeed(1.0); }); };
+        normalAnimation.Click += delegate { GuardAnimation(delegate { SetAnimationSpeed(animationSpeedFactor == 1.0 ? MinAnimationSpeed : 1.0); }); };
         fasterAnimation.Click += delegate { GuardAnimation(delegate { SetAnimationSpeed(2.0); }); };
         fastestAnimation.Click += delegate { GuardAnimation(delegate { SetAnimationSpeed(4.0); }); };
+        quickestAnimation.Click += delegate { GuardAnimation(delegate { SetAnimationSpeed(8.0); }); };
 
         libraryBox.SelectedIndexChanged += delegate { if (changing || disposed) return; attachLibraryButton.Enabled = crossContainerToggle.Checked && libraryBox.SelectedIndex >= 0; };
 
@@ -4556,7 +4558,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     public bool IsAnimating { get { return animating; } }
 
 
-    // User playback multiplier u in the shared inspect-v1 profile (Normal = 1).
+    // User playback multiplier u in the shared inspection profile (Normal = 1 = quarter source speed).
 
     public double AnimationMultiplier { get { return animationSpeedFactor; } }
 
@@ -4967,16 +4969,32 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
+    // Keeps the picker's playback duration in step with the selected speed without touching
+    // the selection or the open dropdown state.
+    void RefreshClipLabels(DqixModelMesh mesh)
+    {
+        if (mesh == null || clipBox.Items.Count != mesh.Clips.Count + 1) return;
+        bool prior = changingClip;
+        changingClip = true;
+        try
+        {
+            for (int i = 0; i < mesh.Clips.Count; i++)
+            {
+                string label = ClipLabel(mesh.Clips[i], animationSpeedFactor);
+                if (!string.Equals(clipBox.Items[i + 1] as string, label, StringComparison.Ordinal)) clipBox.Items[i + 1] = label;
+            }
+        }
+        finally { changingClip = prior; }
+    }
+
     static string DurationText(double seconds) { return seconds.ToString("0.###", CultureInfo.InvariantCulture); }
 
     static string NumberText(double value) { return value.ToString("0.###", CultureInfo.InvariantCulture); }
 
-    static string ClipLabel(DqixModelClip clip)
-
+        static string ClipLabel(DqixModelClip clip, double multiplier)
     {
-
-        return clip.Name + " (" + DqixModelSkin.Frames(clip) + " frames, " + DurationText(clip.Duration) + " s)";
-
+        return clip.Name + " (" + DqixModelSkin.Frames(clip) + " frames, " + DurationText(clip.Duration) + " s source, " +
+            DurationText(DqixPreviewTiming.ModelPlaybackDuration(clip.Duration, multiplier)) + " s at " + NumberText(multiplier) + "x)";
     }
 
     bool Poseable(DqixModelMesh mesh) { return mesh != null && !legacyWpf && DqixModelSkin.Supported(mesh); }
@@ -5322,9 +5340,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             CurrentContext != null && !String.IsNullOrEmpty(CurrentContext.AnimationBinding) ? "same-monster-package" : "same-container";
 
-        string text = " " + mesh.Clips.Count + " " + binding + " clips (" + (smoothMotion ? "smooth" : "stepped") +
-
-            " at inspection rate, Normal = half source speed; " + DqixPreviewTiming.ProfileVersion + " approximate timing).";
+                string text = " " + mesh.Clips.Count + " " + binding + " clips (" + (smoothMotion ? "smooth" : "stepped") +
+            " at inspection rate, Normal = quarter source speed; " + DqixPreviewTiming.ProfileVersion + " approximate timing).";
 
         if (CurrentResult.UnavailableAnimations > 0) text += " " + CurrentResult.UnavailableAnimations + " staged clip(s) unavailable (converter emitted no clip).";
 
@@ -5604,11 +5621,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         bool frameChanged = frame != lastQuantizedFrame;
 
-        // Smooth mode poses at the fractional source time on every display tick. Stepped mode
-
-        // only draws when the source frame changes. Both update the stepper and status only
-
-        // when the integer source frame changes, so smooth ticks do not touch the options UI.
+                // Smooth mode poses at the fractional source time on every display tick. Stepped mode
+        // only draws when the source frame changes. Both use the same source-time speed, so
+        // smooth changes the display density only, never the clip speed. Both update the
+        // stepper and status only when the integer source frame changes, so smooth ticks do
+        // not touch the options UI.
 
         if (!smoothMotion && !frameChanged) return;
 
@@ -5743,16 +5760,12 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         double sourceRate = DqixModelSkin.SampleRate(clip);
 
-        animationDetails.Text = "Clip '" + clip.Name + "': " + DqixModelSkin.Frames(clip) + " frames, " + DurationText(clip.Duration) +
-
-            " s, " + clip.Tracks.Count + " joint track(s). " + (smoothMotion ? "Smooth-sampled" : "Step-sampled") +
-
+                animationDetails.Text = "Clip '" + clip.Name + "': " + DqixModelSkin.Frames(clip) + " frames, " + DurationText(clip.Duration) +
+            " s source (" + DurationText(DqixPreviewTiming.ModelPlaybackDuration(clip.Duration, animationSpeedFactor)) +
+            " s at " + NumberText(animationSpeedFactor) + "x), " + clip.Tracks.Count + " joint track(s). " + (smoothMotion ? "Smooth-sampled" : "Step-sampled") +
             " at inspection rate " + NumberText(DqixPreviewTiming.ModelEffectiveRate(sourceRate, animationSpeedFactor)) +
-
             "/s (source " + NumberText(sourceRate) + "/s, user " + NumberText(animationSpeedFactor) +
-
-            "x, Normal = half source speed); " + DqixPreviewTiming.ProfileVersion +
-
+            "x, Normal = quarter source speed); " + DqixPreviewTiming.ProfileVersion +
             " approximate timing, not certified game-time assignment.";
 
         animationSampleRate.Text = "Source rate " + NumberText(sourceRate) + "/s; inspection " +
@@ -5792,20 +5805,21 @@ public sealed class DqixModelBrowser : Forms.UserControl
             finally { changingClip = false; }
         }
         // Speed choices: the active one (matching the factor playback really uses) is filled; a
-        // non-standard factor such as 0.25x is shown in the readout beside them.
-        slowerAnimation.Enabled = clipSelected;
+        // non-standard factor such as 0.5x is shown in the readout beside them.
         normalAnimation.Enabled = clipSelected;
         fasterAnimation.Enabled = clipSelected;
         fastestAnimation.Enabled = clipSelected;
-        slowerAnimation.SetSelected(clipSelected && SpeedMatches(animationSpeedFactor, 0.5));
+        quickestAnimation.Enabled = clipSelected;
         normalAnimation.SetSelected(clipSelected && SpeedMatches(animationSpeedFactor, 1.0));
         fasterAnimation.SetSelected(clipSelected && SpeedMatches(animationSpeedFactor, 2.0));
         fastestAnimation.SetSelected(clipSelected && SpeedMatches(animationSpeedFactor, 4.0));
-        bool standardSpeed = SpeedMatches(animationSpeedFactor, 0.5) || SpeedMatches(animationSpeedFactor, 1.0) || SpeedMatches(animationSpeedFactor, 2.0) || SpeedMatches(animationSpeedFactor, 4.0);
+        quickestAnimation.SetSelected(clipSelected && SpeedMatches(animationSpeedFactor, 8.0));
+        bool standardSpeed = SpeedMatches(animationSpeedFactor, 1.0) || SpeedMatches(animationSpeedFactor, 2.0) || SpeedMatches(animationSpeedFactor, 4.0) || SpeedMatches(animationSpeedFactor, 8.0);
         animationSpeed.Text = NumberText(animationSpeedFactor) + "x";
         animationSpeed.Visible = clipSelected && !standardSpeed;
         animationFrame.Enabled = clipSelected;
         smoothMotionToggle.Enabled = clipSelected;
+        RefreshClipLabels(mesh);
         UpdateActionControls();
         UpdateAnimationDetails(mesh);
     }
@@ -5856,7 +5870,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             clipBox.Items.Add(RestClipLabel);
 
-            if (mesh != null) foreach (var clip in mesh.Clips) clipBox.Items.Add(ClipLabel(clip));
+            if (mesh != null) foreach (var clip in mesh.Clips) clipBox.Items.Add(ClipLabel(clip, animationSpeedFactor));
 
             clipBox.SelectedIndex = 0;
 
