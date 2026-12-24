@@ -135,8 +135,11 @@ The DSi extended header is not split out as a separate region; the single
 ## Integration
 
 - No exe rebuild. No decoder, viewer or exporter added. No app window was opened.
-- Branch `work/v1-unreferenced-ledger` is pushed to `gitlab-dqix` only; the release
-  branch head remains `f6977af323921c8655edf3a12ad6b756af9fc159`.
+- Branch `work/v1-unreferenced-ledger` is pushed to `gitlab-dqix` only. After the
+  branch was created from `f6977af323921c8655edf3a12ad6b756af9fc159`, the release
+  branch on `gitlab-dqix` advanced to `5707c7344e31f2aa4ad11da9cf4d54119da9bd7a`
+  (`work/v1-playback-speed` merge). `f6977af` is an ancestor of that head and this
+  branch was not rebased.
 
 ## Next action
 
