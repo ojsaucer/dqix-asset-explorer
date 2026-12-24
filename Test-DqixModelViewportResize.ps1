@@ -528,6 +528,7 @@ try {
     $tools=$browser.Controls.Find('ModelTools',$true)[0]
     $toolsReadable=$true
     foreach($tool in $tools.Controls){
+        if(!$tool.Visible){continue}
         $inside=$controls.RectangleToClient($tools.RectangleToScreen($tool.Bounds))
         if($inside.Left -lt 0 -or $inside.Top -lt 0 -or $inside.Right -gt $controls.ClientSize.Width -or $inside.Bottom -gt $controls.ClientSize.Height){$toolsReadable=$false}
         if($tool -is [Windows.Forms.Button]){
@@ -538,6 +539,19 @@ try {
         }
     }
     Assert 'Every 3D preview button is inside the visible controls panel and readable' $toolsReadable
+    # Jay 2026-12-24: a separate Export preview button must not be on the Models viewer; every
+    # model export uses the one top toolbar Export control. The GIF handler stays in the panel hidden.
+    $visibleExports=@($tools.Controls | Where-Object { $_ -is [Windows.Forms.Button] -and $_.Visible -and $_.Text -match '(?i)export|extract' })
+    Assert 'The Models viewer has no visible separate export button or export separator' (
+        $visibleExports.Count -eq 0 -and @($browser.Controls.Find('ExportModelPreview',$true)).Count -eq 0 -and
+        @($browser.Controls.Find('ModelExportSeparator',$true)).Count -eq 0)
+    $gifButton=@($browser.Controls.Find('ExportAnimatedGif',$true))
+    Assert 'The Models animated GIF export stays in the panel hidden for the top Export menu handler' (
+        $gifButton.Count -eq 1 -and !$gifButton[0].Visible -and $gifButton[0].Text -eq 'Export GIF...' -and
+        [DqixExportMenuCatalog]::IsPageHidden($gifButton[0].Name))
+    $exportTargets=@([DqixExportMenuCatalog]::EnabledExportButtons($browser) | ForEach-Object { $_.Name })
+    Assert 'The top Export menu target list keeps the Models GIF action and has no removed preview target' (
+        ($exportTargets -contains 'ExportAnimatedGif') -and ($exportTargets -notcontains 'ExportModelPreview'))
     # Jay 2026-12-22 report 1: at 1350x850 with 150% font scaling the Advanced panel must span
     # the animation strip and open fully. The strip used to shrink the panel to its preferred
     # width, which wrapped the fields into a tall narrow column and let the strip/viewport clip it.
