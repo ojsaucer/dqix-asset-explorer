@@ -39,9 +39,21 @@ all bounded inside `JNT0`, so a truncated file is refused before any sample is r
 - **A rotation is an index, not an angle.** Each rotation sample is a small integer that selects a
   matrix from the animation's pivot or basis table. The file stores no angle, so a reader that reports
   an angle invents one. The tool exports the index and the table it selects (`RotationIsPivot`).
-- **Matrices.** A pivot entry is 6 bytes: flags (u16), two signed 1.12.4 fixed-point values. Flags
-  `0x10`, `0x20` and `0x40` negate the first row, the second column and the second row; the low nibble
-  picks the matrix shape. A basis entry is 3x3, nine 1.12.4 values.
+- **Pivot matrices.** A pivot entry is 6 bytes: flags (u16), then signed 1.12.4 fixed-point values `a`
+  and `sigma`. The low nibble picks one of the 3x3 matrix shapes; `a` and `sigma` fill two of its
+  entries, the unit entry is `+1` unless flag `0x10` negates it, and the two derived values are
+  `c = ±sigma` (negated by flag `0x20`) and `d = ±a` (negated by flag `0x40`). This matches the decomp
+  `NSBXX.h` `PivotMatrix` and `GetMatrixFromIndex`. Example: shape 4 with `a = 0`, `sigma = 1`, no sign
+  flags yields `[0 0 -1; 0 1 0; 1 0 0]`.
+- **Basis matrices.** A basis entry is 10 bytes: five signed int16 words holding six 13-bit 1.0.12 values
+  (decomp `NSBXX.h` `BasisMatrix.data[5]`). Rows 0 and 1 of the 3x3 matrix take six entries in order
+  `[0][0], [0][1], [0][2], [1][0], [1][1], [1][2]`: the first five are the high 13 bits of the five words
+  (`word >> 3`), and the sixth (`[1][2]`) is the five low 3-bit groups packed with `data[4]`'s low bits
+  first, then `data[0]`..`data[3]`'s, read as a signed 13-bit value (`(short)(run << 3) >> 3`). Row 2 is
+  the cross product of rows 0 and 1. The reader stores a pivot entry as the row-major listing
+  `m0..m8`, and a basis entry as the column-major listing `m0,m3,m6,m1,m4,m7,m2,m5,m8`.
+  `MatrixFromTRS` builds the WPF matrix with rows `(r0,r3,r6), (r1,r4,r7), (r2,r5,r8)`. On the retail
+  `md0201m.nsbca` all 8 frames of pivot and basis matrices come out orthonormal with determinant +1.
 - **Pivot padding.** The pivot table is padded to 4 bytes, so its byte size is not a multiple of six.
   The count that is read is the count the samples actually reference.
 - **Channels.** A node track can carry translation, rotation and scale. A channel that stays constant
@@ -83,8 +95,9 @@ Expected: `8`, `92`.
 - The 60 Hz rate is an assumption. Nothing in the file states a rate.
 - Blend behaviour between two clips (cross-fade weight, priority) is a runtime decision and is not in
   the file.
-- No animation has been played back against a renderer here. The claim is that the clip decodes to the
-  stored samples and matrices, not that a given engine draws the same frames.
+- No blending or cross-fade has been played back. Stage 1 samples one clip (`md0201m.nsbca`, frame 1)
+  through the DAE skin and native-rig bone paths for the assembled player preview; the claim is that the
+  clip decodes to the stored samples and matrices, not that a given engine draws every frame the same.
 
 ## For the port
 
