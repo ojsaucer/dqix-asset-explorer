@@ -49,6 +49,7 @@ $suites=@(
     @{File='Test-DqixProjectReconnect.ps1';Args=@()},
     @{File='Test-DqixFontMasks.ps1';Args=@()},
     @{File='Test-DqixDarkMode.ps1';Args=@()},
+    @{File='Test-DqixExportMenu.ps1';Args=@()},
     @{File='Test-DqixRomSymbols.ps1';Args=@()},
     @{File='Test-DqixSchemaMigration.ps1';Args=@()},
     @{File='Test-DqixSymbolNativeAudit.ps1';Args=@()},

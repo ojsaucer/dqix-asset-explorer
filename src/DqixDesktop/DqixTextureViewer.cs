@@ -15,6 +15,161 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 
+// One context-aware Export control on the page toolbar. Every export and extract button on the
+// pages moves behind it; the buttons stay in their panels (hidden) so their existing handlers,
+// dialogs, default names and batch actions keep working, and the menu invokes the enabled ones
+// that belong to the page and selection on screen now.
+public static class DqixExportMenuCatalog
+{
+    // Controls removed from the page rows. Names match the existing export/extract buttons and
+    // the movie export size box and its label, which move into the menu as two size items.
+    static readonly HashSet<string> PageHidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "ExportOriginals", "ExportPreview", "ExportGltf", "ExportObj", "ExportGlb",
+        "ExportCurrentSpritePng", "ExportAnimatedGif",
+        "ExtractSelectedFiles", "ExportTextureMemberPng", "ExportTextureMemberClips", "ExportPackageZip",
+        "GenericInspectorExtract",
+        "ExportTextTable", "ExportTextCsv",
+        "ExportClip", "ExportPose",
+        "ExportMapImage", "ExportMapGeometry", "ExportMapScene",
+        "ExportAudioWav", "ExportAudioNative", "ExportAudioMidi", "ExportAudioSequenceWav",
+        "ExportAudioSequenceNative", "ExportAudioSequenceBatch", "ExportAudioSequenceMidiBatch", "ExportAudioPartsBatch",
+        "ExtractPackageMember", "ExportPackageMemberPng", "ExportPackageOriginal", "ExportPackageMembers",
+        "ExportGameFontOriginal", "ExportGameFontSheet", "ExportAnimationClip",
+        "ExportMovieMp4", "MovieExportSize", "MovieExportSizeLabel",
+        "RequestPlayerPreviewPng", "RequestPlayerPreviewGif",
+        "ExportFonts", "ExportFontPreview", "MesExportPng",
+        "ExportSymbols", "ExportSymbolPreview", "ExportCurrentSymbolPng",
+        "ExportBcfgPng", "ExportBcfgClipList",
+        "GameplayExportCsv",
+        "EventScriptExportJson", "EventScriptExportText", "ScriptExportJson", "ScriptExportText",
+        "BactExportCsv", "BactExportJson", "NatExportCsv", "NatExportJson",
+        "BeffExportCsv", "BeffExportJson", "BeffExportRaw",
+        "SoundDefinesExportCsv", "SoundDefinesExportJson", "SoundDefinesExportRaw",
+        "ScriptDatExportCsv", "ScriptDatExportJson", "LooseBinExportCsv", "LooseBinExportJson",
+        // The legacy archive browser is not on screen, but hiding its buttons too keeps one rule.
+        "ExportRawFile", "ExportArchiveMember", "ExportArchiveMemberPng", "ExportArchiveZip",
+        "ExportWholeArchive", "ExportClipJson", "ExportDialogueTable"
+    };
+    // The export menu owns these through its section items; a hidden button of the same action
+    // must not add a second menu item.
+    static readonly HashSet<string> SectionItemNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "ExportOriginals", "ExportPreview", "ExportGltf", "ExportObj", "ExportGlb",
+        "ExportFontPreview", "ExportSymbolPreview", "ExportMovieMp4"
+    };
+    // The order a reader expects: selection and member exports first, then preview, formats,
+    // audio, tables, packages, font/symbol, animation and player previews.
+    static readonly string[] PreferredOrder = new string[]
+    {
+        "ExtractSelectedFiles", "ExportTextureMemberPng", "ExportTextureMemberClips", "ExportPackageZip",
+        "ExtractPackageMember", "ExportPackageMemberPng", "ExportPackageOriginal", "ExportPackageMembers",
+        "ExportCurrentSpritePng", "ExportAnimatedGif",
+        "ExportClip", "ExportPose",
+        "ExportMapImage", "ExportMapGeometry", "ExportMapScene",
+        "ExportAudioWav", "ExportAudioNative", "ExportAudioMidi", "ExportAudioSequenceWav", "ExportAudioSequenceNative",
+        "ExportAudioSequenceBatch", "ExportAudioSequenceMidiBatch", "ExportAudioPartsBatch",
+        "ExportTextTable", "ExportTextCsv",
+        "EventScriptExportJson", "EventScriptExportText", "ScriptExportJson", "ScriptExportText",
+        "BactExportCsv", "BactExportJson", "NatExportCsv", "NatExportJson", "BeffExportCsv", "BeffExportJson", "BeffExportRaw",
+        "SoundDefinesExportCsv", "SoundDefinesExportJson", "SoundDefinesExportRaw",
+        "ScriptDatExportCsv", "ScriptDatExportJson", "LooseBinExportCsv", "LooseBinExportJson", "GameplayExportCsv",
+        "ExportBcfgPng", "ExportBcfgClipList", "GenericInspectorExtract",
+        "ExportFonts", "MesExportPng", "ExportSymbols", "ExportCurrentSymbolPng",
+        "ExportGameFontOriginal", "ExportGameFontSheet", "ExportAnimationClip",
+        "RequestPlayerPreviewPng", "RequestPlayerPreviewGif"
+    };
+
+    public static bool IsPageHidden(string name)
+    {
+        return !String.IsNullOrEmpty(name) && PageHidden.Contains(name);
+    }
+
+    public static bool IsExportButton(Control control)
+    {
+        return control is Button && IsPageHidden(control.Name);
+    }
+
+    public static string MenuLabel(string name, string text)
+    {
+        if (String.Equals(name, "RequestPlayerPreviewPng", StringComparison.OrdinalIgnoreCase)) return "Player preview PNG...";
+        if (String.Equals(name, "RequestPlayerPreviewGif", StringComparison.OrdinalIgnoreCase)) return "Player preview GIF...";
+        return text;
+    }
+
+    // Hide every page export control by name. Safe to call repeatedly: the page state never
+    // depends on these controls being visible, and their Enabled and Click behaviour stays intact.
+    public static void HideFromPage(Control root)
+    {
+        if (root == null) return;
+        foreach (Control child in root.Controls)
+        {
+            if (IsPageHidden(child.Name)) child.Visible = false;
+            HideFromPage(child);
+        }
+    }
+
+    // True when the control sits on the page that is active now: every ancestor is visible and,
+    // for a tab page, it is the selected page of its tab control. The export button's own visible
+    // flag is skipped because that flag is false by design.
+    public static bool IsOnActivePage(Control control, Control root)
+    {
+        Control current = control;
+        while (current != null && current != root)
+        {
+            Control parent = current.Parent;
+            if (parent == null) return false;
+            if (parent is TabPage)
+            {
+                TabControl tabs = parent.Parent as TabControl;
+                if (tabs != null && tabs.SelectedTab != parent) return false;
+            }
+            if (parent != root && !(parent is TabPage) && !parent.Visible) return false;
+            current = parent;
+        }
+        return true;
+    }
+
+    public static List<Button> EnabledExportButtons(Control root)
+    {
+        List<Button> found = new List<Button>();
+        CollectExportButtons(root, root, found);
+        found.Sort(delegate(Button left, Button right) { return OrderOf(left.Name).CompareTo(OrderOf(right.Name)); });
+        return found;
+    }
+
+    static void CollectExportButtons(Control parent, Control root, List<Button> found)
+    {
+        foreach (Control child in parent.Controls)
+        {
+            Button button = child as Button;
+            if (button != null && IsExportButton(button) && !SectionItemNames.Contains(button.Name)
+                && button.Enabled && IsOnActivePage(button, root)) found.Add(button);
+            CollectExportButtons(child, root, found);
+        }
+    }
+
+    static int OrderOf(string name)
+    {
+        for (int i = 0; i < PreferredOrder.Length; i++)
+            if (String.Equals(PreferredOrder[i], name, StringComparison.OrdinalIgnoreCase)) return i;
+        return PreferredOrder.Length;
+    }
+
+    public static T FindControl<T>(Control parent, string name) where T : Control
+    {
+        if (parent == null) return null;
+        foreach (Control child in parent.Controls)
+        {
+            T match = child as T;
+            if (match != null && String.Equals(child.Name, name, StringComparison.OrdinalIgnoreCase)) return match;
+            T nested = FindControl<T>(child, name);
+            if (nested != null) return nested;
+        }
+        return null;
+    }
+}
+
 public sealed class DqixViewerAsset
 {
     internal DqixCatalogRow Record;
@@ -2496,7 +2651,7 @@ public sealed class DqixTextureViewer : Form
                  // A page of the image grid and the glTF button of a model page are the only two that
                  // make sense outside the image families; everything else in this row is image-only.
                  foreach (Control child in sharedActions.Controls)
-                     child.Visible = imageActions || child == previous || child == next || child == exportGltf || child == exportObj || child == exportGlb;
+                     child.Visible = !DqixExportMenuCatalog.IsPageHidden(child.Name) && (imageActions || child == previous || child == next || child == exportGltf || child == exportObj || child == exportGlb);
                  // Picking the images a sprite uses only means something on the sprite family.
                  selectSpriteParts.Visible = index == 1;
              }
@@ -7439,6 +7594,7 @@ public sealed class DqixTextureViewer : Form
         typedPage.Controls.Add(GameplayGrid);
         textDetailTabs.TabPages.Add(stringsPage);
         textDetailTabs.TabPages.Add(typedPage);
+        textDetailTabs.SelectedIndexChanged += delegate { RefreshExportMenu(); };
         textTab.Controls.Add(textDetailTabs);
         if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
         {
@@ -7795,6 +7951,7 @@ public sealed class DqixTextureViewer : Form
         // The remembered search is in the shared box before the first query runs, so the page that
         // opens is the page the user last had, not an unfiltered one that is replaced a moment later.
         search.Text = sectionStates[0].Query;
+        RefreshExportMenu();
     }
 
     // The window size and the navigation width are the two shell measurements that decide whether
@@ -8783,18 +8940,15 @@ public sealed class DqixTextureViewer : Form
         strip.Controls.Add(inspectorButton);
         strip.Controls.Add(previewButton);
         exportMenu = new ContextMenuStrip { Name = "ToolbarExportMenu" };
-        exportSelectedMenuItem = MenuItem("Selected PNGs...", delegate { Guard(ChooseExportFolder); });
-        exportMenu.Items.Add(exportSelectedMenuItem);
-        exportPreviewMenuItem = MenuItem("Current preview...", delegate { Guard(RunExportPreview); });
-        exportMenu.Items.Add(exportPreviewMenuItem);
-        exportGltfMenuItem = MenuItem("Model as glTF...", delegate { Guard(RunGltfExport); });
-        exportMenu.Items.Add(exportGltfMenuItem);
-        exportGlbMenuItem = MenuItem("Model as GLB...", delegate { Guard(RunGlbExport); });
-        exportMenu.Items.Add(exportGlbMenuItem);
-        exportObjMenuItem = MenuItem("Model as OBJ...", delegate { Guard(RunObjExport); });
-        exportMenu.Items.Add(exportObjMenuItem);
+        // The section items stay as fields and keep their text; each click goes through the
+        // existing export button of the same action, so every item takes the one handler path.
+        exportSelectedMenuItem = MenuItem("Selected PNGs...", delegate { TriggerNamedExport("ExportOriginals", ChooseExportFolder); });
+        exportPreviewMenuItem = MenuItem("Current preview...", delegate { TriggerNamedExport("ExportPreview", RunExportPreview); });
+        exportGltfMenuItem = MenuItem("Model as glTF...", delegate { TriggerNamedExport("ExportGltf", RunGltfExport); });
+        exportGlbMenuItem = MenuItem("Model as GLB...", delegate { TriggerNamedExport("ExportGlb", RunGlbExport); });
+        exportObjMenuItem = MenuItem("Model as OBJ...", delegate { TriggerNamedExport("ExportObj", RunObjExport); });
         exportGltfMenuItem.Enabled = false; exportGlbMenuItem.Enabled = false; exportObjMenuItem.Enabled = false;
-        exportButton = ToolbarButton(actionGroup, "Export", "ToolbarExport", DqixModelButtonKind.Secondary, delegate { if (exportMenu != null) exportMenu.Show(exportButton, new Point(0, exportButton.Height)); });
+        exportButton = ToolbarButton(actionGroup, "Export", "ToolbarExport", DqixModelButtonKind.Secondary, delegate { RefreshExportMenu(); if (exportMenu != null && exportMenu.Items.Count > 0) exportMenu.Show(exportButton, new Point(0, exportButton.Height)); });
         exportButton.AccessibleDescription = "Exports that apply to the section on screen.";
         DqixModelButton refreshButton = ToolbarButton(actionGroup, "Refresh", "ToolbarRefresh", DqixModelButtonKind.Secondary, delegate { Guard(RefreshMatches); });
         refreshButton.AccessibleDescription = "Run the search and filters again for the section on screen.";
@@ -9039,14 +9193,12 @@ public sealed class DqixTextureViewer : Form
                 : activeSection == 4 ? "Font preview..." : activeSection == 5 ? "Battle UI preview..."
                 : activeSection == 1 ? "Sprite preview..." : "Texture preview...";
         }
-        if (exportButton != null)
-            exportButton.AccessibleDescription = tablePreview ? "Exports that apply to " + tablePreviewLabel.Replace("...", String.Empty) + "."
-                : activeSection <= 5 ? "Exports that apply to " + ActiveSection + "." : "No export applies to " + ActiveSection + ".";
         if (backToAllFiles != null)
         {
             bool inAllFiles = activeSection == 8 && inspectorTabs != null && inspectorTabs.SelectedTab != null;
             backToAllFiles.Visible = inAllFiles && inspectorTabs.SelectedTab.Name != "AllFilesTab";
         }
+        RefreshExportMenu();
     }
 
     // The clear way back from a table or script inspector to the All Files list. The page instance
@@ -9746,6 +9898,7 @@ public sealed class DqixTextureViewer : Form
         selectionStatus.Text = "Selected images: " + selection.Count;
         export.Enabled = !exporting && selection.Count > 0;
         if (exportSelectedMenuItem != null) exportSelectedMenuItem.Enabled = activeSection < 2 && selection.Count > 0 && !exporting;
+        RefreshExportMenu();
     }
     // U1 shell binding. browserShell is the same DqixBrowserShellModel instance the research
     // panel holds (panel.Shell). Everything below publishes real viewer state into it: it never
@@ -10709,6 +10862,7 @@ public sealed class DqixTextureViewer : Form
         exportGltf.AccessibleDescription = ready ? "Writes the loaded model and clip as glTF 2.0." : why;
         if (exportObj != null) exportObj.AccessibleDescription = ready ? "Writes the loaded model as a textured OBJ bundle with its MTL and PNG textures." : why;
         if (exportGlb != null) exportGlb.AccessibleDescription = ready ? "Writes the loaded model as one self-contained binary glTF 2.0 file." : why;
+        RefreshExportMenu();
     }
 
     // Same destination rule as every other export: a folder the user chooses, validated by the
@@ -10767,6 +10921,97 @@ public sealed class DqixTextureViewer : Form
             status.Text = ModelBrowser.ExportObj(dialog.SelectedPath);
         }
         UpdateGltfExportState();
+    }
+
+    // The one Export control shows only exports that apply to the page and selection on screen.
+    // The section items and the active page's enabled export buttons are rebuilt on each open, so
+    // a new pick or a new tab changes the list without any extra state.
+    public void RefreshExportMenu()
+    {
+        if (exportMenu == null) return;
+        DqixExportMenuCatalog.HideFromPage(this);
+        exportMenu.Items.Clear();
+        int count = 0;
+        if (exportSelectedMenuItem != null && exportSelectedMenuItem.Enabled) { exportMenu.Items.Add(exportSelectedMenuItem); count++; }
+        if (exportPreviewMenuItem != null && exportPreviewMenuItem.Enabled) { exportMenu.Items.Add(exportPreviewMenuItem); count++; }
+        if (exportGltfMenuItem != null && exportGltfMenuItem.Enabled) { exportMenu.Items.Add(exportGltfMenuItem); count++; }
+        if (exportGlbMenuItem != null && exportGlbMenuItem.Enabled) { exportMenu.Items.Add(exportGlbMenuItem); count++; }
+        if (exportObjMenuItem != null && exportObjMenuItem.Enabled) { exportMenu.Items.Add(exportObjMenuItem); count++; }
+        foreach (Button target in DqixExportMenuCatalog.EnabledExportButtons(this))
+        {
+            Button captured = target;
+            ToolStripMenuItem item = MenuItem(DqixExportMenuCatalog.MenuLabel(captured.Name, captured.Text), delegate { TriggerExportControl(captured); });
+            item.Name = "ExportMenu_" + captured.Name;
+            item.Tag = captured;
+            item.ToolTipText = String.IsNullOrEmpty(captured.AccessibleDescription) ? captured.Text : captured.AccessibleDescription;
+            exportMenu.Items.Add(item);
+            count++;
+        }
+        if (AddMovieExportItems()) count += 2;
+        if (count == 0)
+            exportMenu.Items.Add(new ToolStripMenuItem("No export applies to the current selection.") { Name = "ExportMenu_None", Enabled = false });
+        if (exportButton != null)
+            exportButton.AccessibleDescription = count == 0
+                ? "No export applies to " + ActiveSection + " with the current selection."
+                : count + " export" + (count == 1 ? "" : "s") + " apply to " + ActiveSection + " with the current selection.";
+    }
+
+    // The Movie page's size box moves into the menu as two explicit size items. The existing MP4
+    // export button keeps the dialog, default name and exporter.
+    bool AddMovieExportItems()
+    {
+        if (MoviesBrowser == null || !DqixExportMenuCatalog.IsOnActivePage(MoviesBrowser, this)) return false;
+        Button movieExport = DqixExportMenuCatalog.FindControl<Button>(MoviesBrowser, "ExportMovieMp4");
+        ComboBox size = DqixExportMenuCatalog.FindControl<ComboBox>(MoviesBrowser, "MovieExportSize");
+        if (movieExport == null || !movieExport.Enabled) return false;
+        string[] labels = new string[] { "Movie as MP4 (256x192)...", "Movie as MP4 (768x576)..." };
+        for (int i = 0; i < labels.Length; i++)
+        {
+            int index = i;
+            ToolStripMenuItem item = MenuItem(labels[i], delegate {
+                if (size != null && index < size.Items.Count) size.SelectedIndex = index;
+                TriggerExportControl(movieExport);
+            });
+            item.Name = "ExportMenu_ExportMovieMp4_" + i.ToString(CultureInfo.InvariantCulture);
+            item.Tag = movieExport;
+            exportMenu.Items.Add(item);
+        }
+        return true;
+    }
+
+    // Test seam: a suite can watch which existing export control an item asks for without a
+    // modal dialog. Null runs the real control handler.
+    public Action<Button> ExportMenuInvoker { get; set; }
+
+    void TriggerNamedExport(string name, Action fallback)
+    {
+        Button target = DqixExportMenuCatalog.FindControl<Button>(this, name);
+        if (target != null) { TriggerExportControl(target); return; }
+        Guard(fallback);
+    }
+
+    // Invoke the existing export button handler, the same one a click on the button ran before the
+    // button moved behind the Export control.
+    void TriggerExportControl(Button target)
+    {
+        if (target == null || !target.Enabled) return;
+        try
+        {
+            if (ExportMenuInvoker != null) { ExportMenuInvoker(target); return; }
+            System.Reflection.MethodInfo onClick = typeof(Control).GetMethod("OnClick",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            if (onClick == null) throw new MissingMethodException("Control.OnClick");
+            onClick.Invoke(target, new object[] { EventArgs.Empty });
+        }
+        catch (Exception error)
+        {
+            Exception cause = error is System.Reflection.TargetInvocationException && error.InnerException != null ? error.InnerException : error;
+            status.Text = "Export refused: " + cause.Message;
+        }
+        finally
+        {
+            try { RefreshExportMenu(); } catch (Exception) { }
+        }
     }
 
     void RunExportPreview()
