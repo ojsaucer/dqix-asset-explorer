@@ -682,7 +682,9 @@ try{
     $palDict = $tex + 0x70
     $btx[$palDict] = 0; $btx[$palDict + 1] = 1
     Set-U16 $btx ($palDict + 0x10) 4
-    Set-U16 $btx ($palDict + 0x14) 0x17
+    # Palette dictionary record offsets count 8-byte units from the palette data block at TEX0+0x38,
+    # so the first palette sits at the block base with record offset 0 (the retail d_h030a.nsbtx layout).
+    Set-U16 $btx ($palDict + 0x14) 0
     Set-Ascii $btx ($palDict + 0x18) 'pal' 16
     $texels = $tex + 0x98
     for ($i = 0; $i -lt 32; $i++) { $btx[$texels + $i] = 0x11 }

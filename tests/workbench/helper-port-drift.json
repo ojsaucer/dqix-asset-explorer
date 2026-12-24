@@ -8,9 +8,9 @@
                       "File":  "DqixModelResources.cs",
                       "RootPresent":  false,
                       "SourcePath":  "src\\DqixDesktop\\DqixModelResources.cs",
-                      "SourceSHA256":  "a029313d8f2ea05beaaa52c94d8bf317dabef8559dbffa5c3c1aebf391feefbe",
-                      "SourceBytes":  670427,
-                      "SourceLines":  11151,
+                      "SourceSHA256":  "8ebabb10df9ff25eb36f448b00477c3cfd8195186d1c569b9dbf8f21160c6a09",
+                      "SourceBytes":  671178,
+                      "SourceLines":  11160,
                       "RemovedRootSHA256":  "f7c4d6d7696a68ceda989730577a64fab51708fe4d76414e1d2062275892c4ac"
                   },
                   {
@@ -44,9 +44,9 @@
                       "File":  "DqixTextureViewer.cs",
                       "RootPresent":  false,
                       "SourcePath":  "src\\DqixDesktop\\DqixTextureViewer.cs",
-                      "SourceSHA256":  "8cb1fae6840ed646205b03f090335b5c89bb45635fca14c41a1827ecd2ae342b",
-                      "SourceBytes":  824413,
-                      "SourceLines":  14160,
+                      "SourceSHA256":  "53b871d4565d0b81a7dd5624718e5d35364c98ef906f2119d612a64c7b88aecf",
+                      "SourceBytes":  824701,
+                      "SourceLines":  14162,
                       "RemovedRootSHA256":  "94479540117d6bcdf2de3c1bd8f2e8b9de9b188eeef088c51e0702d4101803a1"
                   },
                   {

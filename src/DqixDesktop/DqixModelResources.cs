@@ -6685,7 +6685,7 @@ public static class DqixNsbmd
         Need(dictionaryOffset > 0 && tex + dictionaryOffset <= b.Length - 8, "Texture dictionary offset " + dictionaryOffset + " at " + (tex + 0x0E) + " is outside the file.");
         Dictionary dictionary = ReadDictionary(b, tex + dictionaryOffset, "Texture");
         List<string> paletteNames = new List<string>();
-        List<int[]> paletteEntries = ReadPalettes(b, tex, paletteDictionaryOffset, paletteNames);
+        List<int[]> paletteEntries = ReadPalettes(b, tex, paletteBlock, paletteDictionaryOffset, paletteNames);
         model.Palettes.Clear();
         model.Palettes.AddRange(paletteEntries);
         model.PaletteNames.Clear();
@@ -6760,17 +6760,21 @@ public static class DqixNsbmd
         return DecodeTexels(bytes, model.Textures[textureIndex], model.Palettes, model.TexelBlock, paletteIndex);
     }
 
-    static List<int[]> ReadPalettes(byte[] b, int tex, int dictionaryOffset, List<string> names)
+    static List<int[]> ReadPalettes(byte[] b, int tex, int paletteBlock, int dictionaryOffset, List<string> names)
     {
         List<int[]> palettes = new List<int[]>();
         if (dictionaryOffset == 0) return palettes;
         Need(dictionaryOffset > 0 && tex + dictionaryOffset <= b.Length - 8, "Palette dictionary offset " + dictionaryOffset + " is outside the file.");
         Dictionary dictionary = ReadDictionary(b, tex + dictionaryOffset, "Palette");
         Need(dictionary.EntrySize == 4, "Palette dictionary at " + (tex + dictionaryOffset) + " declares " + dictionary.EntrySize + "-byte entries, expected the 4-byte record.");
+        Need(paletteBlock >= 0, "Palette data offset " + paletteBlock + " is outside the file.");
         for (int i = 0; i < dictionary.Count; i++)
         {
+            // Palette dictionary record offsets are in 8-byte units from the TEX0 palette data
+            // block (TEX0+0x38), not from the TEX0 header; e.g. d_h030a.nsbtx has its first
+            // palette record 0 with the palette block at TEX0+0x890.
             int record = dictionary.EntriesAt + i * dictionary.EntrySize;
-            int offset = U16(b, record) << 3;
+            int offset = paletteBlock + (U16(b, record) << 3);
             int[] entries = new int[256];
             for (int k = 0; k < 256; k++)
             {
@@ -8104,8 +8108,9 @@ public static class DqixNsbca
             double a = S16(b, at + 2) / 4096.0;
             double sigma = S16(b, at + 4) / 4096.0;
             double one = (flags & 0x10) != 0 ? -1 : 1;
-            double c = (flags & 0x20) != 0 ? -a : a;
-            double d = (flags & 0x40) != 0 ? -sigma : sigma;
+            // Decomp ground truth (NSBXX.h PivotMatrix, GetMatrixFromIndex): c is -/+b (sigma), d is -/+a.
+            double c = (flags & 0x20) != 0 ? -sigma : sigma;
+            double d = (flags & 0x40) != 0 ? -a : a;
             float[] m = new float[9];
             switch (flags & 0xF)
             {
@@ -8126,22 +8131,26 @@ public static class DqixNsbca
         for (int i = 0; i < bases; i++)
         {
             int at = anim + basisAt + i * 10;
-            int[] xs = new int[5];
-            for (int k = 0; k < 5; k++) xs[k] = U16(b, at + k * 2);
-            int[] ys = new int[] { xs[4], xs[0], xs[1], xs[2], xs[3] };
-            double[] zs = new double[6];
+            // Basis entries are five signed 16-bit words holding 13-bit 1.0.12 values (decomp
+            // GetMatrixFromIndex / NSBXX.h BasisMatrix: int16_t data[5]). Rows 0 and 1 come from
+            // data[0..4]; entry [1][2] packs five low bits; row 2 is the cross product of rows 0 and 1.
+            int[] d = new int[5];
+            for (int k = 0; k < 5; k++) d[k] = S16(b, at + k * 2);
+            int[] raw = new int[6];
             long run = 0;
+            run = run << 3 | (uint)(d[4] & 7);
             for (int k = 0; k < 5; k++)
             {
-                zs[k] = (ys[k] >> 3) / 4096.0;
-                run = run << 3 | (uint)(ys[k] & 7);
+                raw[k] = d[k] >> 3;
+                if (k < 4) run = run << 3 | (uint)(d[k] & 7);
             }
-            zs[5] = run / 4096.0;
-            // Two columns are stored; the third is their cross product, which closes the matrix.
-            double ax = zs[1], ay = zs[2], az = zs[3];
-            double bx = zs[4], by = zs[0], bz = zs[5];
-            double cx = ay * bz - az * by, cy = az * bx - ax * bz, cz = ax * by - ay * bx;
-            animation.BasisMatrices.Add(new float[] { (float)ax, (float)bx, (float)cx, (float)ay, (float)by, (float)cy, (float)az, (float)bz, (float)cz });
+            raw[5] = (short)(run << 3) >> 3;
+            double[] m = new double[9];
+            for (int k = 0; k < 6; k++) m[k] = raw[k] / 4096.0;
+            m[6] = m[1] * m[5] - m[2] * m[4];
+            m[7] = m[2] * m[3] - m[0] * m[5];
+            m[8] = m[0] * m[4] - m[1] * m[3];
+            animation.BasisMatrices.Add(new float[] { (float)m[0], (float)m[3], (float)m[6], (float)m[1], (float)m[4], (float)m[7], (float)m[2], (float)m[5], (float)m[8] });
         }
     }
     static DqixNsbcaAnimation ReadAnimation(byte[] b, int start, int size, int offset, string name, string source)

@@ -7,6 +7,7 @@ using System.IO;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
+using System.Windows.Media.Media3D;
 using System.Xml.Linq;
 
 // Converter-manifest member registry for Stage 0. It reads the same per-member converter
@@ -237,7 +238,8 @@ public sealed class DqixPlayerStage0Panel : UserControl
 {
     public const int DefaultWidth = 420;
     public const int DefaultHeight = 420;
-    const int BackgroundR = 245, BackgroundG = 245, BackgroundB = 245;
+    // Same RGB as the other Asset Explorer viewers (DqixPlayerPreviewRenderAdapter's default background).
+    public const int BackgroundR = 28, BackgroundG = 32, BackgroundB = 42;
 
     readonly PictureBox canvas = new PictureBox();
     readonly ComboBox rigChoice = new ComboBox();
@@ -251,7 +253,8 @@ public sealed class DqixPlayerStage0Panel : UserControl
     DqixPlayerStage0Sources sources;
     DqixWeaponPositionTable weaponPositions;
     DqixExplicitMeshProvider provider;
-    DqixPlayerStage0Composition lastComposition;
+    DqixPlayerStage1Composition lastStage1Composition;
+    DqixPlayerStage1Assets stage1;
     Bitmap lastBitmap;
     int pairCount;
 
@@ -269,8 +272,8 @@ public sealed class DqixPlayerStage0Panel : UserControl
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         FlowLayoutPanel heading = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
-        heading.Controls.Add(new Label { Text = "Stage 0 assembled preview (chara_pd / chara_pc)", AutoSize = true, Font = new Font(Font, FontStyle.Bold), Margin = new Padding(3, 3, 12, 3) });
-        heading.Controls.Add(new Label { Text = "Traced base body on a plain background; Rusty Sword attached in the hand or on the back from wpnpos.bin.", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
+        heading.Controls.Add(new Label { Text = "Stage 1 assembled preview (chara_pd / chara_pc)", AutoSize = true, Font = new Font(Font, FontStyle.Bold), Margin = new Padding(3, 3, 12, 3) });
+        heading.Controls.Add(new Label { Text = "Traced base + head parts (face, hair) on a plain background; chara_pd defaults to its own standing idle clip, chara_pc stays in rest pose; Rusty Sword in the hand or on the back from wpnpos.bin.", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
         layout.Controls.Add(heading, 0, 0);
 
         FlowLayoutPanel tools = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
@@ -328,16 +331,17 @@ public sealed class DqixPlayerStage0Panel : UserControl
         layout.Controls.Add(canvas, 0, 2);
 
         status.Name = "Stage0Status"; status.AutoSize = true; status.MaximumSize = new Size(1000, 0);
-        status.Text = "Stage 0 not configured: open the Player Preview tab in a prepared workspace to load wpnpos.bin and the converter manifests.";
+        status.Text = "Stage 1 not configured: open the Player Preview tab in a prepared workspace to load wpnpos.bin, the converter manifests and the chara_pd/chara_pc archives.";
         layout.Controls.Add(status, 0, 3);
         Controls.Add(layout);
         UpdateCameraLabel();
     }
 
     public string Stage0StatusText { get { return status.Text; } }
-    public DqixPlayerStage0Composition LastComposition { get { return lastComposition; } }
+    public DqixPlayerStage1Composition LastComposition { get { return lastStage1Composition; } }
+    public DqixPlayerStage1Assets Stage1Assets { get { return stage1; } }
     public int PairCount { get { return pairCount; } }
-    public bool Configured { get { return provider != null && weaponPositions != null; } }
+    public bool Configured { get { return provider != null && weaponPositions != null && stage1 != null; } }
 
     void UpdateCameraLabel()
     {
@@ -346,6 +350,11 @@ public sealed class DqixPlayerStage0Panel : UserControl
     }
 
     public bool Configure(IList<string> manifestPaths, string weaponPositionPath)
+    {
+        return Configure(manifestPaths, weaponPositionPath, null, null);
+    }
+
+    public bool Configure(IList<string> manifestPaths, string weaponPositionPath, string pdArchivePath, string pcArchivePath)
     {
         try
         {
@@ -358,10 +367,18 @@ public sealed class DqixPlayerStage0Panel : UserControl
                 foreach (string member in set.BaseMembers()) RequirePresent(loaded, member, missing);
                 RequirePresent(loaded, set.WeaponMember, missing);
                 RequirePresent(loaded, set.RigSourceMember, missing);
+                foreach (string headMember in DqixPlayerStage1Catalog.HeadMembers(rigId)) RequirePresent(loaded, headMember, missing);
                 DqixPlayerStage0Sources.Member rigMember = loaded.Require(set.RigSourceMember);
                 if (String.IsNullOrEmpty(rigMember.NativePath) || !File.Exists(rigMember.NativePath)) missing.Add(set.RigSourceMember + " native NSBMD member");
             }
+            string pdArchive = ResolveArchivePath(pdArchivePath, weaponPositionPath, "chara_pd.gp2");
+            string pcArchive = ResolveArchivePath(pcArchivePath, weaponPositionPath, "chara_pc.gp2");
+            if (String.IsNullOrEmpty(pdArchive)) missing.Add("chara_pd.gp2 archive");
+            if (String.IsNullOrEmpty(pcArchive)) missing.Add("chara_pc.gp2 archive");
             if (missing.Count > 0) throw new InvalidOperationException("missing evidence: " + String.Join(", ", missing.ToArray()));
+            DqixPlayerStage0Sources.Member pdRow = loaded.Require(DqixPlayerStage0Catalog.PdBody);
+            DqixPlayerStage0Sources.Member pcRow = loaded.Require(DqixPlayerStage0Catalog.PcBody);
+            DqixPlayerStage1Assets assets = DqixPlayerStage1Assets.Load(pdArchive, pcArchive, pdRow.ArchiveSHA256, pcRow.ArchiveSHA256);
             DqixExplicitMeshProvider nextProvider = loaded.CreateProvider();
             List<string> pdMembers = new List<string>(), pcMembers = new List<string>();
             foreach (string member in loaded.Members.Keys)
@@ -370,17 +387,33 @@ public sealed class DqixPlayerStage0Panel : UserControl
                 else if (member.StartsWith("p_", StringComparison.OrdinalIgnoreCase)) pcMembers.Add(member);
             }
             pairCount = DqixPlayerStage0Pairs.MapExactPairs(pdMembers, pcMembers).Count;
-            sources = loaded; weaponPositions = table; provider = nextProvider;
-            lastComposition = null;
+            sources = loaded; weaponPositions = table; provider = nextProvider; stage1 = assets;
+            lastStage1Composition = null;
             RenderStage0();
             return true;
         }
         catch (Exception ex)
         {
-            sources = null; weaponPositions = null; provider = null; lastComposition = null; pairCount = 0;
-            status.Text = "Stage 0 not available: " + ex.Message;
+            sources = null; weaponPositions = null; provider = null; stage1 = null; lastStage1Composition = null; pairCount = 0;
+            status.Text = "Stage 1 not available: " + ex.Message;
             return false;
         }
+    }
+
+    static string ResolveArchivePath(string given, string weaponPositionPath, string fileName)
+    {
+        if (!String.IsNullOrEmpty(given) && File.Exists(given)) return given;
+        if (String.IsNullOrEmpty(weaponPositionPath)) return "";
+        try
+        {
+            string full = Path.GetFullPath(weaponPositionPath);
+            string bin = Path.GetDirectoryName(full);
+            string data = bin == null ? null : Path.GetDirectoryName(bin);
+            if (String.IsNullOrEmpty(data)) return "";
+            string candidate = Path.Combine(Path.Combine(data, "pack_lv5"), fileName);
+            return File.Exists(candidate) ? candidate : "";
+        }
+        catch (Exception) { return ""; }
     }
 
     static void RequirePresent(DqixPlayerStage0Sources loaded, string memberName, List<string> missing)
@@ -437,42 +470,93 @@ public sealed class DqixPlayerStage0Panel : UserControl
     bool RenderStage0Bitmap(int width, int height, out Bitmap bitmap)
     {
         bitmap = null;
-        if (!Configured) { status.Text = "Stage 0 not available: no verified wpnpos.bin and converter manifests are configured."; return false; }
+        if (!Configured) { status.Text = "Stage 1 not available: no verified wpnpos.bin, converter manifests and chara_pd/chara_pc archives are configured."; return false; }
         try
         {
             string rigId = rigChoice.SelectedIndex == 1 ? DqixPlayerStage0Catalog.RigPc : DqixPlayerStage0Catalog.RigPd;
             string placement = weaponChoice.SelectedIndex == 1 ? DqixPlayerStage0Catalog.PlacementBack : DqixPlayerStage0Catalog.PlacementHand;
             DqixPlayerStage0Set set = DqixPlayerStage0Catalog.CreateSet(rigId);
             CancellationToken token = CancellationToken.None;
+            List<string> baseNames = set.BaseMembers();
             List<DqixModelMesh> baseMeshes = new List<DqixModelMesh>();
-            foreach (string member in set.BaseMembers()) baseMeshes.Add(sources.Resolve(provider, member, token));
+            foreach (string member in baseNames) baseMeshes.Add(sources.Resolve(provider, member, token));
+            List<DqixPlayerStage1Part> headCatalog = DqixPlayerStage1Catalog.HeadParts(rigId);
+            List<DqixModelMesh> headMeshes = new List<DqixModelMesh>();
+            foreach (DqixPlayerStage1Part part in headCatalog)
+            {
+                DqixModelMesh headMesh = sources.Resolve(provider, part.Member, token);
+                if (String.Equals(part.Role, DqixPlayerStage1Catalog.RoleHair, StringComparison.Ordinal))
+                    DqixPlayerStage1HairTextureLoader.Bind(headMesh, stage1.HairFor(rigId));
+                headMeshes.Add(headMesh);
+            }
             DqixModelMesh weaponMesh = sources.Resolve(provider, set.WeaponMember, token);
             byte[] nativeBytes = sources.ReadVerifiedNative(set.RigSourceMember);
             DqixPlayerStage0Sources.Member rigMember = sources.Require(set.RigSourceMember);
-            DqixNativeBoneRig rig = DqixNativeBoneRig.FromBytes(nativeBytes, rigMember.NativePath);
+            DqixNsbmdModel rigModel = DqixNsbmd.Read(nativeBytes, rigMember.NativePath);
+            DqixNativeBoneRig rig = DqixNativeBoneRig.FromModel(rigModel);
+            DqixPlayerStage1Pose pose = new DqixPlayerStage1Pose();
+            pose.RigId = rigId;
+            pose.Mode = DqixPlayerStage1Catalog.PoseMode(rigId);
+            pose.Note = DqixPlayerStage1Catalog.PoseNote(rigId);
+            Matrix3D[] boneWorlds = null;
+            if (pose.Mode == "Idle")
+            {
+                DqixNsbcaAnimation idle = stage1.IdleClip;
+                int frame = DqixPlayerStage1Catalog.DefaultIdleFrame;
+                pose.ClipMember = DqixPlayerStage1Catalog.PdIdleClipMember;
+                pose.ClipName = DqixPlayerStage1Catalog.IdleClipName;
+                pose.Frame = frame; pose.Frames = stage1.IdleFrames;
+                pose.Evidence = stage1.IdleEvidence;
+                boneWorlds = DqixPlayerStage1Animator.NativeWorlds(rigModel, idle, frame);
+                for (int i = 0; i < baseNames.Count; i++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    DqixPlayerStage0Sources.Member member = sources.Require(baseNames[i]);
+                    string[] jointNames = DqixPlayerStage1Dae.JointNativeNames(member.DaePath, baseMeshes[i].JointParent.Length);
+                    DqixPlayerStage1Animator.PoseDae(baseMeshes[i], jointNames, rigModel, idle, frame);
+                }
+            }
+            else
+            {
+                pose.ClipMember = ""; pose.ClipName = ""; pose.Frame = 0; pose.Frames = 0;
+                pose.Evidence = stage1.PcEvidence;
+            }
             DqixPlayerStage0Attachment attachment = DqixPlayerStage0Attachments.Resolve(rigId, placement, weaponPositions);
-            DqixPlayerStage0Composition composition = DqixPlayerStage0Composer.Build(baseMeshes, weaponMesh, rig, attachment, token);
+            DqixNativeBone attachmentBone = rig.Require(attachment.BoneName);
+            DqixNativeBone headBone = rig.Require(DqixPlayerStage1Catalog.BoneHead);
+            Matrix3D attachmentBoneWorld = boneWorlds != null ? boneWorlds[attachmentBone.Index] : attachmentBone.World;
+            Matrix3D headWorld = boneWorlds != null ? boneWorlds[headBone.Index] : headBone.World;
+            DqixPlayerStage1Composition composition = DqixPlayerStage1Composer.Build(baseMeshes, headMeshes, weaponMesh, headWorld, attachment, attachmentBoneWorld, pose, token);
             List<DqixPlayerPreviewRenderPart> inputs = new List<DqixPlayerPreviewRenderPart>();
             inputs.Add(new DqixPlayerPreviewRenderPart
             {
-                PartId = "stage0:" + rigId,
+                PartId = "stage1:" + rigId,
                 Mesh = composition.Mesh,
-                Binding = new DqixPlayerPreviewPartBinding { PartId = "stage0:" + rigId, MaterialBinding = "stage0" }
+                Binding = new DqixPlayerPreviewPartBinding { PartId = "stage1:" + rigId, MaterialBinding = "stage1" }
             });
             bitmap = DqixPlayerPreviewRenderAdapter.RenderRestPose(inputs, viewCamera, width, height, BackgroundR, BackgroundG, BackgroundB, token);
-            lastComposition = composition;
-            int baseParts = 0;
+            lastStage1Composition = composition;
+            int baseParts = 0, headParts = 0;
             foreach (DqixModelMesh mesh in baseMeshes) baseParts += mesh.Parts.Count;
+            foreach (DqixModelMesh mesh in headMeshes) headParts += mesh.Parts.Count;
+            List<string> headLabels = new List<string>();
+            foreach (DqixPlayerStage1Part headPart in headCatalog) headLabels.Add(headPart.Role.ToLowerInvariant() + " " + headPart.Member);
+            string headText = String.Join(" + ", headLabels.ToArray());
+            DqixPlayerStage1HairTexture hair = stage1.HairFor(rigId);
+            string poseText = pose.Mode == "Idle"
+                ? String.Format(CultureInfo.InvariantCulture, "Idle {0} \"{1}\" frame {2}/{3}", pose.ClipMember, pose.ClipName, pose.Frame, pose.Frames)
+                : "Rest pose (chara_pc.gp2 carries " + stage1.PcClips + " NSBCA, " + stage1.PcBcfgs + " BCFG)";
             status.Text = String.Format(CultureInfo.InvariantCulture,
-                "{0} | {1} -> bone {2} at ({3:0.00}, {4:0.00}, {5:0.00}) | base {6} ({7} parts) + sword {8} ({9} parts) | wpnpos.bin sha256 {10}...{11} | exact d_<->p_ pairs in manifests: {12} | {13}",
-                set.DisplayName, placement, composition.BoneName, composition.WeaponOrigin.X, composition.WeaponOrigin.Y, composition.WeaponOrigin.Z,
-                String.Join(" + ", set.BaseMembers().ToArray()), baseParts, set.WeaponMember, composition.WeaponPartCount,
-                DqixWeaponPositionTable.ExpectedSha256.Substring(0, 8), DqixWeaponPositionTable.ExpectedSha256.Substring(56), pairCount, composition.Evidence);
+                "{0} | {1} | {2} -> bone {3} at ({4:0.00}, {5:0.00}, {6:0.00}) | base {7} ({8} parts) + head {9} ({10} parts, bone {11}) + sword {12} ({13} parts) | {14} | bg RGB {15},{16},{17} | wpnpos.bin sha256 {18}...{19} | exact d_<->p_ pairs in manifests: {20} | {21} | {22}",
+                set.DisplayName, poseText, placement, composition.BoneName, composition.WeaponOrigin.X, composition.WeaponOrigin.Y, composition.WeaponOrigin.Z,
+                String.Join(" + ", baseNames.ToArray()), baseParts, headText, headParts, DqixPlayerStage1Catalog.BoneHead, set.WeaponMember, composition.WeaponPartCount,
+                hair.Evidence, BackgroundR, BackgroundG, BackgroundB,
+                DqixWeaponPositionTable.ExpectedSha256.Substring(0, 8), DqixWeaponPositionTable.ExpectedSha256.Substring(56), pairCount, composition.Evidence, pose.Note);
             return true;
         }
         catch (Exception ex)
         {
-            status.Text = "Stage 0 render rejected: " + ex.Message;
+            status.Text = "Stage 1 render rejected: " + ex.Message;
             return false;
         }
     }

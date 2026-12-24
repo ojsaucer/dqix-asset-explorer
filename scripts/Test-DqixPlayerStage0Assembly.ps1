@@ -1,12 +1,16 @@
 <#
 .SYNOPSIS
-ROM-free contract checks for Stage 0 of the assembled player viewer.
+ROM-free contract checks for Stage 0 and Stage 1 of the assembled player viewer.
 
 Covers the wpnpos.bin parser, native-bone rig reader, hand/back attachment rules,
 rest-pose composition, exact d_<->p_ member pairing, the blank-background render
 overload, declared co-located texture binding, manifest path fallback, and the
-Stage 0 panel controls. All fixtures are synthetic; no ROM, workspace, or
-converter output is required.
+panel controls. Stage 1 adds: the viewer background constants, the head-part
+catalog (face + hair on both rigs), idle/rest pose rules, corrected NSBCA pivot
+and signed basis matrix expansion, DAE joint native-name parsing, DAE rest
+decomposition, native and DAE animation sampling, hair NSBTX binding, and the
+Stage 1 composer. All fixtures are synthetic; no ROM, workspace, or converter
+output is required.
 #>
 [CmdletBinding()]
 param()
@@ -61,6 +65,45 @@ function New-RigModel([string]$Name, [object[]]$Nodes) {
     $model.Source = 'synthetic'
     foreach ($node in $Nodes) { $model.Nodes.Add($node) }
     return $model
+}
+
+function Set-BytesAscii([byte[]]$B, [int]$Offset, [string]$Text) { for ($i = 0; $i -lt $Text.Length; $i++) { $B[$Offset + $i] = [byte][char]$Text[$i] } }
+function Set-BytesU16([byte[]]$B, [int]$Offset, [int]$Value) { [BitConverter]::GetBytes([uint16]$Value).CopyTo($B, $Offset) }
+function Set-BytesU32([byte[]]$B, [int]$Offset, [int]$Value) { [BitConverter]::GetBytes([uint32]$Value).CopyTo($B, $Offset) }
+function Set-BytesS16([byte[]]$B, [int]$Offset, [int]$Value) { [BitConverter]::GetBytes([int16]$Value).CopyTo($B, $Offset) }
+
+# Synthetic BCA0 with two one-frame clips: "pivot" uses one pivot entry (shape 4, flags 0x24:
+# a = 0, sigma = 1 -> rotation [0 0 -1; 0 1 0; 1 0 0]); "basis" uses two basis entries, an
+# identity-like 13-bit 1.0.12 basis and a 45-degree basis with a negative encoded entry.
+function New-Stage1BcaFixture {
+    $b = New-Object byte[] 0xAE
+    Set-BytesAscii $b 0 'BCA0'; Set-BytesU16 $b 4 0xFEFF; Set-BytesU16 $b 6 1; Set-BytesU32 $b 8 0xAE
+    Set-BytesU16 $b 0x0C 0x10; Set-BytesU16 $b 0x0E 1; Set-BytesU32 $b 0x10 0x14
+    $s = 0x14
+    Set-BytesAscii $b $s 'JNT0'; Set-BytesU32 $b ($s + 4) 0x9A
+    $d = $s + 8
+    $b[$d] = 0; $b[$d + 1] = 2; Set-BytesU16 $b ($d + 2) 0x38; Set-BytesU16 $b ($d + 6) 0x0C
+    Set-BytesU16 $b ($d + 0x0C) 4; Set-BytesU16 $b ($d + 0x0E) 12
+    Set-BytesU32 $b ($d + 0x10) 0x40; Set-BytesU32 $b ($d + 0x14) 0x66
+    Set-BytesAscii $b ($d + 0x18) 'pivot'; Set-BytesAscii $b ($d + 0x18 + 16) 'basis'
+    $a1 = $s + 0x40
+    $b[$a1] = [byte][char]'J'; $b[$a1 + 1] = 0; $b[$a1 + 2] = [byte][char]'A'; $b[$a1 + 3] = [byte][char]'C'
+    Set-BytesU16 $b ($a1 + 4) 1; Set-BytesU16 $b ($a1 + 6) 1
+    Set-BytesU32 $b ($a1 + 0x0C) 0x20; Set-BytesU32 $b ($a1 + 0x10) 0x26; Set-BytesU16 $b ($a1 + 0x14) 0x18
+    Set-BytesU16 $b ($a1 + 0x18) 0x0302; $b[$a1 + 0x1B] = 0; Set-BytesU16 $b ($a1 + 0x1C) 0x8000
+    Set-BytesU16 $b ($a1 + 0x20) 0x0024; Set-BytesS16 $b ($a1 + 0x22) 0; Set-BytesS16 $b ($a1 + 0x24) 0x1000
+    $a2 = $s + 0x66
+    $b[$a2] = [byte][char]'J'; $b[$a2 + 1] = 0; $b[$a2 + 2] = [byte][char]'A'; $b[$a2 + 3] = [byte][char]'C'
+    Set-BytesU16 $b ($a2 + 4) 1; Set-BytesU16 $b ($a2 + 6) 1
+    Set-BytesU32 $b ($a2 + 0x0C) 0; Set-BytesU32 $b ($a2 + 0x10) 0x20; Set-BytesU16 $b ($a2 + 0x14) 0x18
+    Set-BytesU16 $b ($a2 + 0x18) 0x0302; $b[$a2 + 0x1B] = 0; Set-BytesU16 $b ($a2 + 0x1C) 0x0001
+    $b0 = $a2 + 0x20
+    Set-BytesS16 $b $b0 (4095 * 8); Set-BytesS16 $b ($b0 + 2) 0; Set-BytesS16 $b ($b0 + 4) 0
+    Set-BytesS16 $b ($b0 + 6) 0; Set-BytesS16 $b ($b0 + 8) (4095 * 8)
+    $b1 = $a2 + 0x2A
+    Set-BytesS16 $b $b1 (2896 * 8); Set-BytesS16 $b ($b1 + 2) (2896 * 8); Set-BytesS16 $b ($b1 + 4) 0
+    Set-BytesS16 $b ($b1 + 6) (-2896 * 8); Set-BytesS16 $b ($b1 + 8) (2896 * 8)
+    return $b
 }
 
 function New-TriangleMesh([double]$Size, [int]$R, [int]$G, [int]$B, [bool]$AlongZ = $false) {
@@ -291,7 +334,130 @@ try {
         $stage0.Dispose()
     } finally { $browser.Dispose(); $browser.Dispose() }
 
-    Write-Host ("PASS: {0} Stage 0 assembly checks (ROM-free synthetic fixtures)" -f $checks)
+    # ---- Stage 1: viewer background, head parts, pose rules ----
+    Assert 'panel background matches the other Asset Explorer viewers (RGB 28,32,42)' ([DqixPlayerStage0Panel]::BackgroundR -eq 28 -and [DqixPlayerStage0Panel]::BackgroundG -eq 32 -and [DqixPlayerStage0Panel]::BackgroundB -eq 42)
+    $pdHead = [DqixPlayerStage1Catalog]::HeadMembers('chara_pd')
+    $pcHead = [DqixPlayerStage1Catalog]::HeadMembers('chara_pc')
+    Assert 'chara_pd head = traced face d_f004 + hair d_h030c' ($pdHead.Length -eq 2 -and $pdHead[0] -eq 'd_f004.nsbmd' -and $pdHead[1] -eq 'd_h030c.nsbmd')
+    Assert 'chara_pc head = traced face p_f004 + hair p_h030c' ($pcHead.Length -eq 2 -and $pcHead[0] -eq 'p_f004.nsbmd' -and $pcHead[1] -eq 'p_h030c.nsbmd')
+    $pdHeadParts = [DqixPlayerStage1Catalog]::HeadParts('chara_pd')
+    Assert 'head parts are roles Face + Hair on bone head and mark attachment inferred' ($pdHeadParts.Count -eq 2 -and $pdHeadParts[0].Role -eq 'Face' -and $pdHeadParts[1].Role -eq 'Hair' -and $pdHeadParts[0].Bone -eq 'head' -and $pdHeadParts[1].Bone -eq 'head' -and $pdHeadParts[0].AttachmentInferred -and $pdHeadParts[1].AttachmentInferred)
+    Assert 'hair texture members are d_h030a.nsbtx / p_h030a.nsbtx' ([DqixPlayerStage1Catalog]::HairTextureMember('chara_pd') -eq 'd_h030a.nsbtx' -and [DqixPlayerStage1Catalog]::HairTextureMember('chara_pc') -eq 'p_h030a.nsbtx' -and $pdHeadParts[1].TextureMember -eq 'd_h030a.nsbtx' -and $pdHeadParts[1].TextureName -eq 'd_h030a_00')
+    Assert 'chara_pd defaults to its own idle clip at frame 1' ([DqixPlayerStage1Catalog]::PoseMode('chara_pd') -eq 'Idle' -and [DqixPlayerStage1Catalog]::DefaultIdleFrame -eq 1 -and [DqixPlayerStage1Catalog]::PdIdleClipMember -eq 'md0201m.nsbca' -and [DqixPlayerStage1Catalog]::IdleClipName -eq 'stand' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pd') -match 'md0201m.nsbca' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pd') -match 'frame 1')
+    Assert 'chara_pc stays in rest pose with the measured 0 NSBCA / 0 BCFG reason stated' ([DqixPlayerStage1Catalog]::PoseMode('chara_pc') -eq 'Rest' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pc') -match 'rest pose' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pc') -match '0 NSBCA' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pc') -match '0 BCFG')
+
+    # ---- Stage 1: NSBCA matrix expansion (pivot c/d fix + signed 13-bit basis) ----
+    $bcaBytes = New-Stage1BcaFixture
+    $clips = [DqixNsbca]::Read($bcaBytes, 'synthetic/stage1.nsbca')
+    Assert 'synthetic BCA0 reads two clips' ($clips.Count -eq 2 -and $clips[0].Name -ceq 'pivot' -and $clips[1].Name -ceq 'basis' -and $clips[0].Frames -eq 1 -and $clips[1].Frames -eq 1)
+    $pivotClip = $clips[0]; $basisClip = $clips[1]
+    Assert 'pivot clip carries one pivot matrix; basis clip carries two basis matrices' ($pivotClip.PivotMatrices.Count -eq 1 -and $basisClip.BasisMatrices.Count -eq 2 -and $pivotClip.Tracks.Count -eq 1 -and $basisClip.Tracks.Count -eq 1)
+    $pivotRot = $pivotClip.RotationAt(0, 0)
+    Assert 'pivot flags 0x24 shape 4 a=0 sigma=1 expands to row-major [0,0,-1, 0,1,0, 1,0,0]' ((Near $pivotRot[0] 0) -and (Near $pivotRot[1] 0) -and (Near $pivotRot[2] -1) -and (Near $pivotRot[3] 0) -and (Near $pivotRot[4] 1) -and (Near $pivotRot[5] 0) -and (Near $pivotRot[6] 1) -and (Near $pivotRot[7] 0) -and (Near $pivotRot[8] 0))
+    $pivotWpf = [DqixPlayerStage1Animator]::MatrixFromTRS($pivotRot, 1, 1, 1, 0, 0, 0)
+    Assert 'pivot rotation becomes the WPF matrix rows [0,0,1; 0,1,0; -1,0,0]' ((Near $pivotWpf.M11 0) -and (Near $pivotWpf.M13 1) -and (Near $pivotWpf.M22 1) -and (Near $pivotWpf.M31 -1) -and (Near $pivotWpf.M33 0))
+    $basisId = $basisClip.BasisMatrices[0]
+    Assert 'basis 13-bit identity decodes diagonals 4095/4096 and 0.999512' ((Near $basisId[0] 0.999756) -and (Near $basisId[4] 0.999756) -and (Near $basisId[8] 0.999512) -and (Near $basisId[1] 0) -and (Near $basisId[2] 0))
+    $basis45 = $basisClip.RotationAt(0, 0)
+    Assert 'basis 45-degree entry (index 1) decodes the signed negative value and its cross-product row' ((Near $basis45[0] 0.70703125) -and (Near $basis45[1] -0.70703125) -and (Near $basis45[3] 0.70703125) -and (Near $basis45[4] 0.70703125) -and (Near $basis45[8] 0.999786))
+    $basisWpf = [DqixPlayerStage1Animator]::MatrixFromTRS($basis45, 1, 1, 1, 0, 0, 0)
+    Assert 'basis 45-degree rotation becomes WPF rows [c,s,0; -s,c,0; 0,0,1]' ((Near $basisWpf.M11 0.70703125) -and (Near $basisWpf.M12 0.70703125) -and (Near $basisWpf.M21 -0.70703125) -and (Near $basisWpf.M22 0.70703125) -and (Near $basisWpf.M33 1))
+    $ortho = $true
+    foreach ($m in @($pivotWpf, $basisWpf)) {
+        $row1 = @($m.M11, $m.M12, $m.M13); $row2 = @($m.M21, $m.M22, $m.M23); $row3 = @($m.M31, $m.M32, $m.M33)
+        foreach ($row in @($row1, $row2, $row3)) { $n = [Math]::Sqrt($row[0] * $row[0] + $row[1] * $row[1] + $row[2] * $row[2]); if ([Math]::Abs($n - 1) -gt 0.002) { $ortho = $false } }
+        if ([Math]::Abs($row1[0] * $row2[0] + $row1[1] * $row2[1] + $row1[2] * $row2[2]) -gt 0.002) { $ortho = $false }
+        if ([Math]::Abs($row1[0] * $row3[0] + $row1[1] * $row3[1] + $row1[2] * $row3[2]) -gt 0.002) { $ortho = $false }
+        if ([Math]::Abs($row2[0] * $row3[0] + $row2[1] * $row3[1] + $row2[2] * $row3[2]) -gt 0.002) { $ortho = $false }
+    }
+    Assert 'expanded pivot and basis rotations are orthonormal' $ortho
+
+    # ---- Stage 1: DAE joint names, rest decomposition, native and DAE sampling ----
+    $stage1Dae = Join-Path $temp 'stage1.dae'
+    $daeText = @'
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+  <library_visual_scenes><visual_scene id="s" name="s">
+    <node id="Armature" name="Armature" type="NODE">
+      <node id="joint0" name="root" type="JOINT">
+        <node id="joint1" name="head" type="JOINT">
+          <node id="joint2" name="weaponR" type="JOINT"/>
+        </node>
+      </node>
+    </node>
+  </visual_scene></library_visual_scenes>
+</COLLADA>
+'@
+    [IO.File]::WriteAllText($stage1Dae, $daeText)
+    $jointNames = [DqixPlayerStage1Dae]::JointNativeNames($stage1Dae, 3)
+    Assert 'DAE joint native names read joint<N> ids in ordinal order' ($jointNames.Length -eq 3 -and $jointNames[0] -eq 'root' -and $jointNames[1] -eq 'head' -and $jointNames[2] -eq 'weaponR')
+    $threw = $false; try { [void][DqixPlayerStage1Dae]::JointNativeNames($stage1Dae, 2) } catch { $threw = $true }
+    Assert 'DAE joint names fail closed on a wrong joint count' $threw
+    $threw = $false; try { [void][DqixPlayerStage1Animator]::DaeLocalFrames([DqixModelMesh]::new(), [string[]]@('root'), $pdRig, $pivotClip, 0) } catch { $threw = $true }
+    Assert 'DAE sampling fails closed when the mesh has no joint skeleton' $threw
+
+    $animBase = [DqixPlayerStage1Animator]::MatrixFromTRS([single[]]@(1, 0, 0, 0, 1, 0, 0, 0, 1), 1, 1, 1, 0, 0, 0)
+    $tinyRot = [single[]]@(1, 0, 0, 0, 1, 0.000244, 0, -0.000244, 1)
+    $tinyRest = [DqixPlayerStage1Animator]::MatrixFromTRS($tinyRot, 1, 1, 1, 0, -3.82373046875, 0)
+    $headRest = [DqixPlayerStage1Animator]::MatrixFromTRS([single[]]@(1, 0, 0, 0, 1, 0, 0, 0, 1), 1, 1, 1, 0, 6.3, 0)
+    $animRig = New-RigModel 'stage1-synthetic' @(
+        (New-BoneNode 0 'root' 0 0 0 0),
+        (New-BoneNode 1 'head' 0 3 0 0),
+        (New-BoneNode 2 'weaponR' 1 0 -2 0)
+    )
+    $restWorlds = [DqixPlayerStage1Animator]::NativeWorlds($animRig, $null, 0)
+    $restHead = $restWorlds[1].Transform($Point::new(0, 0, 0)); $restWeapon = $restWorlds[2].Transform($Point::new(0, 0, 0))
+    Assert 'native worlds accept a self-parented root (parent 0) and compose rest positions' ((Near $restHead.X 3) -and (Near $restHead.Y 0) -and (Near $restWeapon.X 3) -and (Near $restWeapon.Y -2))
+    $poseWorlds = [DqixPlayerStage1Animator]::NativeWorlds($animRig, $pivotClip, 0)
+    $poseHead = $poseWorlds[1].Transform($Point::new(0, 0, 0)); $poseWeapon = $poseWorlds[2].Transform($Point::new(0, 0, 0))
+    Assert 'native worlds apply the idle pivot rotation to child bones' ((Near $poseHead.X 0) -and (Near $poseHead.Y 0) -and (Near $poseHead.Z 3) -and (Near $poseWeapon.X 0) -and (Near $poseWeapon.Z 3))
+    $badWorlds = New-RigModel 'bad-parent' @(
+        (New-BoneNode 0 'root' 1 0 0 0),
+        (New-BoneNode 1 'head' 0 0 0 0)
+    )
+    $threw = $false; try { [void][DqixPlayerStage1Animator]::NativeWorlds($badWorlds, $pivotClip, 0) } catch { $threw = $true }
+    Assert 'native worlds fail closed when a node parent comes after it' $threw
+
+    $jointMesh = [DqixModelMesh]::new()
+    $jointMesh.JointParent = [int[]]@(-1, 0)
+    $jointMesh.JointRestLocal = [System.Windows.Media.Media3D.Matrix3D[]]@($animBase, $tinyRest)
+    $daeLocals = [DqixPlayerStage1Animator]::DaeLocalFrames($jointMesh, [string[]]@('root', 'head'), $animRig, $pivotClip, 0)
+    Assert 'DAE local frame takes the tracked rotation for the root joint' ((Near $daeLocals[0].M11 0) -and (Near $daeLocals[0].M13 1) -and (Near $daeLocals[0].M31 -1) -and (Near $daeLocals[0].OffsetY 0))
+    Assert 'DAE local frame decomposes the quantized leg rest rotation and translation' ((Near $daeLocals[1].OffsetY -3.82373046875) -and ([Math]::Abs($daeLocals[1].M23 + 0.000244) -lt 0.0001) -and ([Math]::Abs($daeLocals[1].M32 - 0.000244) -lt 0.0001) -and (Near $daeLocals[1].M22 1))
+    $basisLocals = [DqixPlayerStage1Animator]::DaeLocalFrames($jointMesh, [string[]]@('root', 'head'), $animRig, $basisClip, 0)
+    Assert 'DAE local frame takes the 45-degree basis rotation for the root joint' ((Near $basisLocals[0].M11 0.70703125) -and (Near $basisLocals[0].M12 0.70703125) -and (Near $basisLocals[0].M21 -0.70703125))
+    $daeWorlds = [DqixPlayerStage1Animator]::DaeWorlds($jointMesh, [string[]]@('root', 'head'), $animRig, $pivotClip, 0)
+    $daeHeadWorld = $pivotWpf.Transform($tinyRest.Transform($Point::new(0, 0, 0)))
+    $actualHeadWorld = $daeWorlds[1].Transform($Point::new(0, 0, 0))
+    Assert 'DAE worlds compose child rest translation under the animated root' ((Near $actualHeadWorld.X $daeHeadWorld.X) -and (Near $actualHeadWorld.Y $daeHeadWorld.Y) -and (Near $actualHeadWorld.Z $daeHeadWorld.Z))
+    $threw = $false; try { [void][DqixPlayerStage1Animator]::DaeLocalFrames($jointMesh, [string[]]@('root', 'nope'), $animRig, $pivotClip, 0) } catch { $threw = $true }
+    Assert 'DAE sampling fails closed on a joint name the native rig lacks' $threw
+    $threw = $false; try { [void][DqixPlayerStage1Animator]::DaeLocalFrames($jointMesh, [string[]]@('root'), $animRig, $pivotClip, 0) } catch { $threw = $true }
+    Assert 'DAE sampling fails closed on a joint-name count mismatch' $threw
+    $daeClip = [DqixPlayerStage1Animator]::DaeClip($jointMesh, [string[]]@('root', 'head'), $animRig, $pivotClip, 0)
+    Assert 'DAE pose clip has one single-key track per joint' ($daeClip.Tracks.Count -eq 2 -and $daeClip.Tracks[0].Times.Length -eq 1 -and $daeClip.Tracks[0].Times[0] -eq 0 -and $daeClip.Tracks[0].Frames.Length -eq 1)
+
+    # ---- Stage 1: hair NSBTX binding and composition ----
+    $hairPartMesh = [DqixModelMesh]::new(); $hairPart = [DqixModelPart]::new(); $hairPart.MaterialName = 'd_h030a_00'; $hairPartMesh.Parts.Add($hairPart)
+    $hairTex = [DqixPlayerStage1HairTexture]::new(); $hairTex.TextureName = 'd_h030a_00'; $hairTex.PngPath = 'stage1-hair.png'; $hairTex.PngSHA256 = ('a' * 64); $hairTex.Evidence = 'synthetic NSBTX evidence'
+    [DqixPlayerStage1HairTextureLoader]::Bind($hairPartMesh, $hairTex)
+    Assert 'hair NSBTX binding sets the decoded texture on the matching material part' ($hairPart.TexturePath -eq 'stage1-hair.png' -and $hairPart.BaseTexturePath -eq 'stage1-hair.png' -and $hairPart.TextureSHA256 -eq ('a' * 64) -and $hairPart.Disposition -eq 'stage1-nsbtx-texture')
+    $wrongHairMesh = [DqixModelMesh]::new(); $wrongHairPart = [DqixModelPart]::new(); $wrongHairPart.MaterialName = 'other'; $wrongHairMesh.Parts.Add($wrongHairPart)
+    $threw = $false; try { [DqixPlayerStage1HairTextureLoader]::Bind($wrongHairMesh, $hairTex) } catch { $threw = $true }
+    Assert 'hair NSBTX binding fails closed when no material matches the texture name' $threw
+
+    $headList = New-Object 'System.Collections.Generic.List[DqixModelMesh]'
+    $headList.Add((New-TriangleMesh 2 20 200 20))
+    $headWorld = [DqixPlayerStage1Animator]::MatrixFromTRS([single[]]@(1, 0, 0, 0, 1, 0, 0, 0, 1), 1, 1, 1, 0, 17.12, 0)
+    $stage1Pose = [DqixPlayerStage1Pose]::new(); $stage1Pose.RigId = 'chara_pd'; $stage1Pose.Mode = 'Idle'; $stage1Pose.ClipMember = 'md0201m.nsbca'; $stage1Pose.Frame = 1; $stage1Pose.Frames = 8
+    $headRestWorld = $pdRig.Require('head').World
+    $stage1Comp = [DqixPlayerStage1Composer]::Build($baseList, $headList, $weaponMesh, $headWorld, $pdHand, $weaponR.World, $stage1Pose, $token)
+    Assert 'Stage 1 composition merges base + head + weapon parts and keeps the pose' ($stage1Comp.Mesh.Parts.Count -eq 3 -and $stage1Comp.BasePartCount -eq 1 -and $stage1Comp.HeadPartCount -eq 1 -and $stage1Comp.WeaponPartCount -eq 1 -and $stage1Comp.Pose.Mode -eq 'Idle' -and $stage1Comp.Pose.Frame -eq 1)
+    Assert 'Stage 1 composition moves head vertices by the head bone world' ((Near $stage1Comp.Mesh.Parts[1].Positions[0].Y 17.12) -and (Near $stage1Comp.Mesh.Parts[1].Positions[1].X 2) -and (Near $stage1Comp.Mesh.Parts[1].Positions[2].Y 19.12) -and (Near $stage1Comp.Mesh.Parts[0].Positions[1].X 4))
+    Assert 'Stage 1 composition keeps the weapon origin on the native weaponR hand world' ((Near $stage1Comp.WeaponOrigin.X -10.330078125) -and (Near $stage1Comp.WeaponOrigin.Y 14.07080078125) -and (Near $stage1Comp.WeaponOrigin.Z -0.3916015625))
+    $threw = $false; try { [void][DqixPlayerStage1Composer]::Build($baseList, (New-Object 'System.Collections.Generic.List[DqixModelMesh]'), $weaponMesh, $headWorld, $pdHand, $weaponR.World, $stage1Pose, $token) } catch { $threw = $true }
+    Assert 'Stage 1 composition fails closed without head meshes' $threw
+
+    Write-Host ("PASS: {0} Stage 0/1 assembly checks (ROM-free synthetic fixtures)" -f $checks)
 }
 finally {
     if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }

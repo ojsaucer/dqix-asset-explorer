@@ -59,9 +59,12 @@ takes the *i*-th name.
 
 ### Palette
 
-The palette dictionary at `TEX0 + paletteDictionaryOffset` has the same shape, and palette entries are
-4 bytes each (BGR555) starting at `TEX0 + paletteBlock`. A texture names no palette of its own: the
-model's material pairing names both the texture and the palette, and that name is the binding.
+The palette dictionary at `TEX0 + paletteDictionaryOffset` has the same header shape, count byte at
++1, entry size `4` at the data offset, and 16-byte names after the records. Each 4-byte record holds a
+u16 offset in 8-byte units **from the palette block base** (`TEX0 + paletteBlock`) and a u16 that is
+zero in the measured files. The palette itself is 2-byte BGR555 entries starting at
+`TEX0 + paletteBlock + (recordOffset << 3)`. A texture names no palette of its own: the model's
+material pairing names both the texture and the palette, and that name is the binding.
 
 ## 3. Measured case
 
@@ -82,6 +85,14 @@ Member `p_h175a.nsbtx` of `data\pack_lv5\chara_pc.gp2` (SHA-256 of the archive
 | dictionary offset (+0x0E) | 60 |
 | texel block (+0x14) | 144 |
 | palette dictionary (+0x34) / block (+0x38) | 1,168 / 1,168 |
+
+Second case, the hair bank `d_h030a.nsbtx` of `chara_pd.gp2` (SHA-256
+`4a12bb78abbc0e26fbe5a0de5947630dbc565f1ed88de792f264c9a3a5f33f26`), 2,244 bytes, SHA-256
+`f4efd9bee9ade13402096602886b9bbc0d506d524571b0e1a8684163dc5860bb`: one `TEX0` at 0x14, texture
+`d_h030a_00` (format 3, 64×64, texel block +0x90), palette dictionary +0x68 with one `d_h030a_00_pl`
+record whose offset is 0, palette block +0x890. Reading the palette at `TEX0 + 0` (the old reader
+bug) returned TEX0 header bytes as colours; at `TEX0 + 0x890` it decodes the brown gradient
+`0443, 0443, 0864, ... 2D8F` (RGB 24,16,8 to 120,96,88).
 
 ## 4. Reproduce
 

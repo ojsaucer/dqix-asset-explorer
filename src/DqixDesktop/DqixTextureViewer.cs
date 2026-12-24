@@ -2594,7 +2594,9 @@ public sealed class DqixTextureViewer : Form
                 }
                 if (stage0Manifests.Count == 0) stage0Manifests = presentManifests;
                 string wpnpos = FindWorkspaceFile(previewRoots, Path.Combine("data", "data", "bin", "wpnpos.bin"));
-                PlayerStage0Panel.Configure(stage0Manifests, wpnpos ?? "");
+                string pdArchive = FindWorkspaceFile(previewRoots, Path.Combine("data", "data", "pack_lv5", "chara_pd.gp2"));
+                string pcArchive = FindWorkspaceFile(previewRoots, Path.Combine("data", "data", "pack_lv5", "chara_pc.gp2"));
+                PlayerStage0Panel.Configure(stage0Manifests, wpnpos ?? "", pdArchive ?? "", pcArchive ?? "");
             }
         }
         catch (Exception) { }

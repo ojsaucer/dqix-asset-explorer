@@ -65,6 +65,7 @@ namespace Dqix.Preparation
             "DqixExplicitMeshManifest.cs",
             "DqixPlayerStage0.cs",
             "DqixPlayerStage0Panel.cs",
+            "DqixPlayerStage1.cs",
             "DqixPlayerPreviewBrowser.cs",
             "DqixAudioBrowser.cs",
             "DqixAllFilesBrowser.cs",
