@@ -51,6 +51,9 @@ $script:Pin = @{
     ApiculaSha256      = 'b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8'
     FfmpegPath         = 'tools/ffmpeg/ffmpeg.exe'
     FfmpegSha256       = '6e1e81c2a3968d6bc365a6ee2acd00578e8882751bd25b68ddbf13062b15d15d'
+    # 151: the gate list and tests/registry.json both name 151 Gate suites at 0726473. The two
+    # suites added since a4e56ba are Test-DqixExportMenu.ps1 and Test-DqixPlayerStage0Assembly.ps1.
+    # Pipeline #586 passed 151 suites with 0 failures and failed only on the stale 149 pin.
     # 148: Test-DqixPackageExport.ps1 came from the package export merge ae6012a; it joined the
     # ROM-free gate on 2026-12-23 with Agent 1's test output hygiene recovery.
     # The previous 148: Test-DqixTestOutputHygiene.ps1 joined the ROM-free gate on 2026-12-23 with
@@ -71,7 +74,7 @@ $script:Pin = @{
     # the map auto-select merge added Test-DqixMapAreaAutoSelect.ps1 (136). The earlier 135 pin came
     # when Test-DqixPreparationRecovery.ps1 was added on 2026-12-15, and 134 from splitting
     # area-scenes on 2026-12-14. Every change to this number needs a reason written here.
-    ExpectedSuiteCount = 149
+    ExpectedSuiteCount = 151
     MaxTrackedBytes    = 52428800
 }
 $script:CurrentStage = $Stage
@@ -362,13 +365,49 @@ function Write-GateFallbackJunit([string]$Path, [string]$Failure, [string]$LogPa
         $writer.WriteEndDocument()
     } finally { $writer.Dispose() }
 }
+function Get-FailedSuiteList([string[]]$SuiteLines) {
+    if ($null -eq $SuiteLines) { return @() }
+    $failed = @()
+    foreach ($line in $SuiteLines) {
+        $fields = $line -split '\|'
+        if ($fields.Count -lt 6) { continue }
+        $suiteExit = 0
+        if ([int]::TryParse($fields[5], [ref]$suiteExit) -and $suiteExit -ne 0) {
+            $failed += [pscustomobject]@{ File = $fields[1]; ExitCode = $suiteExit }
+        }
+    }
+    return $failed
+}
+function Get-FailedSuiteOutputLine([string[]]$TextLines, [string]$SuiteFile) {
+    $endIndex = -1
+    for ($i = $TextLines.Count - 1; $i -ge 0; $i--) {
+        if ($TextLines[$i] -like ('GATE-SUITE|' + $SuiteFile + '|*')) { $endIndex = $i; break }
+    }
+    if ($endIndex -lt 0) { return '' }
+    $startIndex = -1
+    for ($i = $endIndex - 1; $i -ge 0; $i--) {
+        if ($TextLines[$i].Trim() -eq ('Running ' + $SuiteFile)) { $startIndex = $i; break }
+    }
+    if ($startIndex -lt 0) { return '' }
+    $block = @()
+    for ($i = $startIndex + 1; $i -lt $endIndex; $i++) {
+        $trimmed = $TextLines[$i].Trim()
+        if ($trimmed.Length -gt 0) { $block += $trimmed }
+    }
+    if ($block.Count -eq 0) { return '' }
+    foreach ($pattern in @('^\s*(FAIL|FAILED)\b', 'did not finish within', 'ROM-free release gate failed', '^\s*ERROR\b', '(?i)Exception')) {
+        $hit = @($block | Where-Object { $_ -match $pattern } | Select-Object -First 1)
+        if ($hit.Count -gt 0) { return $hit[0] }
+    }
+    return $block[$block.Count - 1]
+}
 function Invoke-TestStage {
     Write-Step 'test: the full ROM-free readiness gate'
     $gate = Join-Path $RepoRoot 'scripts\Test-DqixPublicReadiness.ps1'
     if (!(Test-Path -LiteralPath $gate)) { Fail 'Test-DqixPublicReadiness.ps1 is missing.' }
     $log = Join-Path ([IO.Path]::GetTempPath()) ('dqix-pipeline-gate-' + [guid]::NewGuid().ToString('N') + '.log')
     $errLog = $log + '.err'
-    # The gate prints its own skip lines; keep the whole log so a failure names its first line.
+    # The gate prints its own skip lines; keep the whole log so a failure names its failed suite.
     $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $dist = Join-Path $RepoRoot 'dist'
     if (!(Test-Path -LiteralPath $dist)) { New-Item -ItemType Directory -Path $dist | Out-Null }
@@ -398,11 +437,20 @@ function Invoke-TestStage {
             if ($text -notmatch 'SKIPS:\s*\d+\s+skip report') { [void][int]::TryParse($fields[4], [ref]$suiteExit); $skipCount += $suiteExit }
         }
     }
-    $firstFailure = @($textLines | Where-Object { $_ -match 'did not finish within|ROM-free release gate failed|gate failed|FAILED|Exception calling' } | Select-Object -First 1)
+    $failedSuites = @(Get-FailedSuiteList -SuiteLines $suiteLines)
     $failureMessage = $null
     if ($code -ne 0) {
-        $firstLine = if ($firstFailure.Count -gt 0) { $firstFailure[0].Trim() } else { '(none matched)' }
-        $failureMessage = 'the gate exited ' + $code + '. First failing line: ' + $firstLine
+        if ($failedSuites.Count -gt 0) {
+            $failedNames = @($failedSuites | ForEach-Object { $_.File + ' (exit code ' + $_.ExitCode + ')' })
+            $failedLabel = if ($failedSuites.Count -eq 1) { 'Failed suite: ' } else { 'Failed suites: ' }
+            $failureMessage = 'the gate exited ' + $code + '. ' + $failedLabel + ($failedNames -join ', ') + '.'
+            $suiteOutput = Get-FailedSuiteOutputLine -TextLines $textLines -SuiteFile $failedSuites[0].File
+            if ($suiteOutput) { $failureMessage += ' Suite output: ' + $suiteOutput }
+        } else {
+            $gateFailure = @($textLines | Where-Object { $_ -match 'did not finish within|ROM-free release gate failed|gate failed|FAILED' } | Select-Object -First 1)
+            $firstLine = if ($gateFailure.Count -gt 0) { $gateFailure[0].Trim() } else { '(none matched)' }
+            $failureMessage = 'the gate exited ' + $code + '. No failed suite line was found. First failing line: ' + $firstLine
+        }
     } elseif (!$passSummary) {
         $failureMessage = 'the gate exited 0 but did not print its PASS summary line; a green run must say what it covered.'
     } elseif ($passSuites -ne $script:Pin.ExpectedSuiteCount) {

@@ -27,7 +27,7 @@
 #      each fetch it, because a job starts from its own clean checkout. Measured
 #      2026-12-14: the apicula file is on the owner's PC at the pinned hash but no branch
 #      tracks it, so a fresh clone or a clean runner folder must be given the file.
-#   4. Compute allowance. The gate starts a fresh PowerShell process for each of 144 suites,
+#   4. Compute allowance. The gate starts a fresh PowerShell process for each of 151 suites,
 #      up to 4 at a time by default, and the package stage writes a single-file executable of
 #      about 300 MB. Plan for a job timeout of at least 90 minutes for `test` and 60 for
 #      `package`, and for roughly 2 GB of free disk during `package`.
@@ -186,7 +186,7 @@ build:desktop:
         - ".gitlab-ci.yml"
 
 # Required gate job. It uploads gate-summary.txt and the JUnit XML written from the same
-# 144 suite results, so GitLab shows one test case per suite instead of zero test cases.
+# 151 suite results, so GitLab shows one test case per suite instead of zero test cases.
 # It also runs the ROM-free coverage ledger verifier and uploads the coverage ledger artifacts
 # (CSV, summary JSON, human-readable Markdown, timings CSV and CI verification JSON).
 # The gate does not use the desktop build output: a clean CI checkout has no Release DLL, so

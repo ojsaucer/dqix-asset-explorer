@@ -27,7 +27,7 @@ function Invoke-ChildPowerShell([string]$ScriptPath, [string[]]$ScriptArguments)
     return [pscustomobject]@{ ExitCode = [int]$code; Text = (@($out) | Out-String) }
 }
 function New-FakeGitRepo([string]$Path, [string]$GateText) {
-    [void][IO.Directory]::CreateDirectory($Path)
+    [void][IO.Directory]::CreateDirectory((Join-Path $Path 'scripts'))
     [IO.File]::WriteAllText((Join-Path $Path 'scripts\Test-DqixPublicReadiness.ps1'), $GateText, [Text.UTF8Encoding]::new($false))
     & git -C $Path init -q
     & git -C $Path config user.email 'ci-reliability@example.invalid'
@@ -101,6 +101,28 @@ exit 6
     $result3 = Invoke-ChildPowerShell (Join-Path $RepoRoot 'ci\Run-DqixPipeline.ps1') @('-Stage', 'test', '-RepoRoot', $fake3)
     [xml]$xml3 = Get-Content -LiteralPath (Join-Path $fake3 'dist\gate-junit.xml') -Raw
     Assert ($result3.ExitCode -ne 0 -and [int]$xml3.testsuites.testsuite.failures -eq 1) 'nonzero empty JUnit is replaced with one failure'
+
+    # 3b. A failed gate names the failed suite from its GATE-SUITE line, not a benign exception from a passing suite.
+    $fake3b = Join-Path $tempRoot 'fake3b'
+    $gate3b = @'
+param([string]$JunitPath='')
+Write-Output 'GATE-START|TEST'
+Write-Output 'Running Test-DqixFakePassing.ps1'
+Write-Output 'Exception calling "Load" with "1" argument(s): "The JSON is not a universal resource inventory (Kind: wrong)."'
+Write-Output 'GATE-SUITE|Test-DqixFakePassing.ps1|ran|10|0|0'
+Write-Output 'Running Test-DqixFakeFailing.ps1'
+Write-Output '60 startup assertions passed: C:\Temp\fake-run'
+Write-Output 'GATE-SUITE|Test-DqixFakeFailing.ps1|ran|20|0|2'
+Write-Output 'ROM-free release gate failed: Test-DqixFakeFailing.ps1 (exit 2).'
+exit 1
+'@
+    New-FakeGitRepo $fake3b $gate3b
+    $result3b = Invoke-ChildPowerShell (Join-Path $RepoRoot 'ci\Run-DqixPipeline.ps1') @('-Stage', 'test', '-RepoRoot', $fake3b)
+    $summary3b = Get-Content -LiteralPath (Join-Path $fake3b 'dist\gate-summary.txt') -Raw
+    Assert ($result3b.ExitCode -ne 0) 'failed gate with a passing exception line exits nonzero'
+    Assert ($result3b.Text -match 'Failed suite: Test-DqixFakeFailing\.ps1 \(exit code 2\)') 'failed gate names the real failed suite and exit code'
+    Assert ($result3b.Text -notmatch 'Kind: wrong' -and $result3b.Text -notmatch 'First failing line' -and $summary3b -notmatch 'Kind: wrong') 'failed gate does not quote a benign exception from a passing suite'
+    Assert ($summary3b -match 'Failed suite: Test-DqixFakeFailing\.ps1 \(exit code 2\)') 'failed gate summary names the real failed suite'
 
     # 4. Compile-cache mutex timeout falls back to an in-memory compile and writes no cache file.
     $compileScript = Join-Path $tempRoot 'compile.ps1'
@@ -178,7 +200,7 @@ $fs.Dispose()
 
     # 6. Suite timeout kills the whole child tree and records the timeout in JUnit.
     $timeoutDir = Join-Path $tempRoot 'timeout-gate'
-    [void][IO.Directory]::CreateDirectory($timeoutDir)
+    [void][IO.Directory]::CreateDirectory((Join-Path $timeoutDir 'scripts'))
     $originalGate = [IO.File]::ReadAllText((Join-Path $RepoRoot 'scripts\Test-DqixPublicReadiness.ps1'))
     $suitesStart = $originalGate.IndexOf('$suites=@(')
     $suitesEnd = $originalGate.IndexOf('# These suites assert', $suitesStart)
