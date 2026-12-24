@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Globalization;
@@ -241,15 +242,46 @@ public sealed class DqixPlayerStage0Panel : UserControl
     // Same RGB as the other Asset Explorer viewers (DqixPlayerPreviewRenderAdapter's default background).
     public const int BackgroundR = 28, BackgroundG = 32, BackgroundB = 42;
 
+    sealed class RigRenderCache
+    {
+        public List<string> BaseNames = new List<string>();
+        public List<DqixModelMesh> BaseMeshes = new List<DqixModelMesh>();
+        public List<string[]> BaseJointNames = new List<string[]>();
+        public List<DqixPlayerStage1Part> HeadCatalog = new List<DqixPlayerStage1Part>();
+        public List<DqixModelMesh> HeadMeshes = new List<DqixModelMesh>();
+        public DqixModelMesh WeaponMesh;
+        public DqixNsbmdModel RigModel;
+        public DqixNativeBoneRig Rig;
+    }
+
     readonly PictureBox canvas = new PictureBox();
     readonly ComboBox rigChoice = new ComboBox();
     readonly ComboBox weaponChoice = new ComboBox();
+    readonly ComboBox clipChoice = new ComboBox();
+    readonly Button playButton = new Button();
+    readonly CheckBox smoothMotionCheck = new CheckBox();
+    readonly ComboBox speedChoice = new ComboBox();
     readonly Label status = new Label();
     readonly Label camera = new Label();
     readonly DqixPlayerPreviewCamera viewCamera = new DqixPlayerPreviewCamera();
+    readonly System.Windows.Forms.Timer playbackTimer = new System.Windows.Forms.Timer();
+    readonly Stopwatch playbackClock = new Stopwatch();
+    readonly Dictionary<string, RigRenderCache> rigCaches = new Dictionary<string, RigRenderCache>(StringComparer.Ordinal);
+    readonly Dictionary<string, string> selectedClipByRig = new Dictionary<string, string>(StringComparer.Ordinal);
     bool dragging;
     Point lastMouse;
     bool suppressChange;
+    bool suppressClipChange;
+    bool suppressPlaybackChange;
+    bool playing;
+    bool smoothMotion = true;
+    double playbackSpeed = 1.0;
+    double anchorSourceSeconds;
+    double clipTimeSeconds;
+    int lastDrawnFrame = -1;
+    string activeRigId = DqixPlayerStage0Catalog.RigPd;
+    DqixPlayerStage2Clip currentClip;
+    DqixPlayerStage2Clip[] clipChoices = new DqixPlayerStage2Clip[0];
     DqixPlayerStage0Sources sources;
     DqixWeaponPositionTable weaponPositions;
     DqixExplicitMeshProvider provider;
@@ -272,8 +304,8 @@ public sealed class DqixPlayerStage0Panel : UserControl
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         FlowLayoutPanel heading = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
-        heading.Controls.Add(new Label { Text = "Stage 1 assembled preview (chara_pd / chara_pc)", AutoSize = true, Font = new Font(Font, FontStyle.Bold), Margin = new Padding(3, 3, 12, 3) });
-        heading.Controls.Add(new Label { Text = "Traced base + head parts (face, hair) on a plain background; chara_pd defaults to its own standing idle clip, chara_pc stays in rest pose; Rusty Sword in the hand or on the back from wpnpos.bin.", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
+        heading.Controls.Add(new Label { Text = "Stage 2 assembled preview (chara_pd / chara_pc)", AutoSize = true, Font = new Font(Font, FontStyle.Bold), Margin = new Padding(3, 3, 12, 3) });
+        heading.Controls.Add(new Label { Text = "Traced base + head parts (face, hair) on a plain background; both rigs open on a looping idle clip and offer a proved/inferred clip picker; chara_pc clips come from chara_mp.gp2 (or its byte-identical nested copy); Rusty Sword in the hand or on the back from wpnpos.bin.", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
         layout.Controls.Add(heading, 0, 0);
 
         FlowLayoutPanel tools = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
@@ -291,6 +323,23 @@ public sealed class DqixPlayerStage0Panel : UserControl
         weaponChoice.SelectedIndex = 0;
         weaponChoice.SelectedIndexChanged += delegate { if (!suppressChange) OnSelectionChanged(); };
         tools.Controls.Add(weaponChoice);
+        tools.Controls.Add(new Label { Text = "Clip", AutoSize = true, Margin = new Padding(10, 7, 3, 3) });
+        clipChoice.DropDownStyle = ComboBoxStyle.DropDownList; clipChoice.Name = "Stage0Clip"; clipChoice.Width = 430;
+        clipChoice.SelectedIndexChanged += delegate { if (!suppressClipChange) OnClipChoiceChanged(); };
+        tools.Controls.Add(clipChoice);
+        playButton.Text = "Pause"; playButton.AutoSize = true; playButton.Name = "Stage0PlayPause"; playButton.Enabled = false;
+        playButton.Click += delegate { SetPlaying(!playing); };
+        tools.Controls.Add(playButton);
+        smoothMotionCheck.Text = "Smooth motion"; smoothMotionCheck.Name = "Stage0SmoothMotion"; smoothMotionCheck.AutoSize = true;
+        smoothMotionCheck.Checked = true; smoothMotionCheck.Enabled = false; smoothMotionCheck.Margin = new Padding(8, 7, 3, 3);
+        smoothMotionCheck.CheckedChanged += delegate { if (!suppressPlaybackChange) SetSmoothMotion(smoothMotionCheck.Checked); };
+        tools.Controls.Add(smoothMotionCheck);
+        tools.Controls.Add(new Label { Text = "Speed", AutoSize = true, Margin = new Padding(10, 7, 3, 3) });
+        speedChoice.DropDownStyle = ComboBoxStyle.DropDownList; speedChoice.Name = "Stage0Speed"; speedChoice.Width = 70;
+        speedChoice.Items.Add("0.5x"); speedChoice.Items.Add("1x"); speedChoice.Items.Add("2x"); speedChoice.Items.Add("4x"); speedChoice.Items.Add("8x");
+        speedChoice.SelectedIndex = 1; speedChoice.Enabled = false;
+        speedChoice.SelectedIndexChanged += delegate { if (!suppressPlaybackChange) OnSpeedChoiceChanged(); };
+        tools.Controls.Add(speedChoice);
         Button render = new Button { Text = "Render", AutoSize = true, Name = "Stage0Render" };
         render.Click += delegate { RenderStage0(); };
         tools.Controls.Add(render);
@@ -331,17 +380,34 @@ public sealed class DqixPlayerStage0Panel : UserControl
         layout.Controls.Add(canvas, 0, 2);
 
         status.Name = "Stage0Status"; status.AutoSize = true; status.MaximumSize = new Size(1000, 0);
-        status.Text = "Stage 1 not configured: open the Player Preview tab in a prepared workspace to load wpnpos.bin, the converter manifests and the chara_pd/chara_pc archives.";
+        status.Text = "Stage 2 not configured: open the Player Preview tab in a prepared workspace to load wpnpos.bin, the converter manifests and the chara_pd/chara_pc/chara_mp archives.";
         layout.Controls.Add(status, 0, 3);
         Controls.Add(layout);
+        playbackTimer.Interval = 16;
+        playbackTimer.Tick += delegate { OnPlaybackTick(); };
         UpdateCameraLabel();
     }
 
     public string Stage0StatusText { get { return status.Text; } }
     public DqixPlayerStage1Composition LastComposition { get { return lastStage1Composition; } }
     public DqixPlayerStage1Assets Stage1Assets { get { return stage1; } }
+    public DqixPlayerStage2Clip SelectedClip { get { return currentClip; } }
     public int PairCount { get { return pairCount; } }
     public bool Configured { get { return provider != null && weaponPositions != null && stage1 != null; } }
+    public bool PlaybackPlaying { get { return playing; } }
+    public bool SmoothMotionEnabled { get { return smoothMotion; } }
+    public double PlaybackSpeed { get { return playbackSpeed; } }
+    public double PlaybackTimeSeconds { get { return clipTimeSeconds; } }
+    public int PlaybackFrame { get { return currentClip == null ? 0 : DqixPlayerStage2Playback.FrameIndex(currentClip, clipTimeSeconds); } }
+    public List<DqixPlayerStage2Clip> Stage2Clips
+    {
+        get { return stage1 == null ? new List<DqixPlayerStage2Clip>() : stage1.ClipsFor(CurrentRigId()); }
+    }
+
+    string CurrentRigId()
+    {
+        return rigChoice.SelectedIndex == 1 ? DqixPlayerStage0Catalog.RigPc : DqixPlayerStage0Catalog.RigPd;
+    }
 
     void UpdateCameraLabel()
     {
@@ -351,10 +417,10 @@ public sealed class DqixPlayerStage0Panel : UserControl
 
     public bool Configure(IList<string> manifestPaths, string weaponPositionPath)
     {
-        return Configure(manifestPaths, weaponPositionPath, null, null);
+        return Configure(manifestPaths, weaponPositionPath, null, null, null);
     }
 
-    public bool Configure(IList<string> manifestPaths, string weaponPositionPath, string pdArchivePath, string pcArchivePath)
+    public bool Configure(IList<string> manifestPaths, string weaponPositionPath, string pdArchivePath, string pcArchivePath, string charaMpArchivePath = null)
     {
         try
         {
@@ -373,12 +439,23 @@ public sealed class DqixPlayerStage0Panel : UserControl
             }
             string pdArchive = ResolveArchivePath(pdArchivePath, weaponPositionPath, "chara_pd.gp2");
             string pcArchive = ResolveArchivePath(pcArchivePath, weaponPositionPath, "chara_pc.gp2");
+            string mpArchive = ResolveArchivePath(charaMpArchivePath, weaponPositionPath, "chara_mp.gp2");
+            if (String.IsNullOrEmpty(mpArchive) && !String.IsNullOrEmpty(pcArchive))
+            {
+                try
+                {
+                    string dir = Path.GetDirectoryName(Path.GetFullPath(pcArchive));
+                    string mpCandidate = String.IsNullOrEmpty(dir) ? "" : Path.Combine(dir, "chara_mp.gp2");
+                    if (mpCandidate.Length > 0 && File.Exists(mpCandidate)) mpArchive = mpCandidate;
+                }
+                catch (Exception) { }
+            }
             if (String.IsNullOrEmpty(pdArchive)) missing.Add("chara_pd.gp2 archive");
             if (String.IsNullOrEmpty(pcArchive)) missing.Add("chara_pc.gp2 archive");
             if (missing.Count > 0) throw new InvalidOperationException("missing evidence: " + String.Join(", ", missing.ToArray()));
             DqixPlayerStage0Sources.Member pdRow = loaded.Require(DqixPlayerStage0Catalog.PdBody);
             DqixPlayerStage0Sources.Member pcRow = loaded.Require(DqixPlayerStage0Catalog.PcBody);
-            DqixPlayerStage1Assets assets = DqixPlayerStage1Assets.Load(pdArchive, pcArchive, pdRow.ArchiveSHA256, pcRow.ArchiveSHA256);
+            DqixPlayerStage1Assets assets = DqixPlayerStage1Assets.Load(pdArchive, pcArchive, pdRow.ArchiveSHA256, pcRow.ArchiveSHA256, mpArchive, null);
             DqixExplicitMeshProvider nextProvider = loaded.CreateProvider();
             List<string> pdMembers = new List<string>(), pcMembers = new List<string>();
             foreach (string member in loaded.Members.Keys)
@@ -388,16 +465,135 @@ public sealed class DqixPlayerStage0Panel : UserControl
             }
             pairCount = DqixPlayerStage0Pairs.MapExactPairs(pdMembers, pcMembers).Count;
             sources = loaded; weaponPositions = table; provider = nextProvider; stage1 = assets;
-            lastStage1Composition = null;
+            lastStage1Composition = null; currentClip = null; rigCaches.Clear(); selectedClipByRig.Clear();
+            suppressPlaybackChange = true;
+            try
+            {
+                smoothMotion = true; smoothMotionCheck.Checked = true;
+                playbackSpeed = 1.0; speedChoice.SelectedIndex = 1;
+            }
+            finally { suppressPlaybackChange = false; }
+            playing = true; clipTimeSeconds = 0; anchorSourceSeconds = 0; playbackClock.Reset(); lastDrawnFrame = -1;
+            activeRigId = CurrentRigId();
+            PopulateClipChoices(activeRigId, null);
+            DqixPlayerStage2Clip initialClip = SelectedChoice();
+            if (initialClip != null) ValidateAndSetClip(initialClip);
+            EnableClipControls(clipChoices.Length > 0);
+            UpdatePlayButton();
+            UpdatePlaybackTimer();
             RenderStage0();
             return true;
         }
         catch (Exception ex)
         {
-            sources = null; weaponPositions = null; provider = null; stage1 = null; lastStage1Composition = null; pairCount = 0;
-            status.Text = "Stage 1 not available: " + ex.Message;
+            playbackTimer.Stop();
+            sources = null; weaponPositions = null; provider = null; stage1 = null; lastStage1Composition = null; currentClip = null; pairCount = 0;
+            rigCaches.Clear(); selectedClipByRig.Clear(); clipChoices = new DqixPlayerStage2Clip[0];
+            suppressClipChange = true; try { clipChoice.Items.Clear(); clipChoice.SelectedIndex = -1; } finally { suppressClipChange = false; }
+            playing = false; playbackClock.Reset();
+            EnableClipControls(false); UpdatePlayButton();
+            status.Text = "Stage 2 not available: " + ex.Message;
             return false;
         }
+    }
+
+    void EnableClipControls(bool enabled)
+    {
+        clipChoice.Enabled = enabled; playButton.Enabled = enabled; smoothMotionCheck.Enabled = enabled; speedChoice.Enabled = enabled;
+    }
+
+    void PopulateClipChoices(string rigId, string preferredName)
+    {
+        List<DqixPlayerStage2Clip> clips = stage1 == null ? new List<DqixPlayerStage2Clip>() : stage1.ClipsFor(rigId);
+        clipChoices = clips.ToArray();
+        string wanted = preferredName;
+        if (String.IsNullOrEmpty(wanted)) wanted = DqixPlayerStage2Catalog.DefaultClipName(rigId);
+        int select = -1;
+        suppressClipChange = true;
+        try
+        {
+            clipChoice.Items.Clear();
+            for (int i = 0; i < clipChoices.Length; i++)
+            {
+                clipChoice.Items.Add(clipChoices[i].PickerLabel);
+                if (select < 0 && (String.Equals(clipChoices[i].Name, wanted, StringComparison.OrdinalIgnoreCase) ||
+                    String.Equals(clipChoices[i].ClipMember, wanted, StringComparison.OrdinalIgnoreCase)))
+                    select = i;
+            }
+            if (select < 0 && clipChoices.Length > 0) select = 0;
+            clipChoice.SelectedIndex = select;
+        }
+        finally { suppressClipChange = false; }
+    }
+
+    DqixPlayerStage2Clip SelectedChoice()
+    {
+        int index = clipChoice.SelectedIndex;
+        if (index < 0 || index >= clipChoices.Length) return null;
+        return clipChoices[index];
+    }
+
+    bool ValidateAndSetClip(DqixPlayerStage2Clip clip)
+    {
+        try
+        {
+            RigRenderCache cache = EnsureRigCache(activeRigId);
+            DqixPlayerStage2Catalog.ValidateClipForRig(clip, activeRigId, cache.RigModel.Nodes.Count);
+            currentClip = clip;
+            selectedClipByRig[activeRigId] = clip.Name;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            status.Text = "Clip rejected (" + activeRigId + "): " + ex.Message;
+            return false;
+        }
+    }
+
+    void RevertClipChoice(DqixPlayerStage2Clip previous)
+    {
+        suppressClipChange = true;
+        try
+        {
+            int index = -1;
+            if (previous != null)
+                for (int i = 0; i < clipChoices.Length; i++) if (ReferenceEquals(clipChoices[i], previous)) { index = i; break; }
+            clipChoice.SelectedIndex = index;
+        }
+        finally { suppressClipChange = false; }
+    }
+
+    RigRenderCache EnsureRigCache(string rigId)
+    {
+        RigRenderCache cached;
+        if (rigCaches.TryGetValue(rigId, out cached)) return cached;
+        DqixPlayerStage0Set set = DqixPlayerStage0Catalog.CreateSet(rigId);
+        CancellationToken token = CancellationToken.None;
+        RigRenderCache cache = new RigRenderCache();
+        foreach (string memberName in set.BaseMembers())
+        {
+            token.ThrowIfCancellationRequested();
+            DqixModelMesh mesh = sources.Resolve(provider, memberName, token);
+            DqixPlayerStage0Sources.Member member = sources.Require(memberName);
+            string[] jointNames = DqixPlayerStage1Dae.JointNativeNames(member.DaePath, mesh.JointParent.Length);
+            cache.BaseNames.Add(memberName); cache.BaseMeshes.Add(mesh); cache.BaseJointNames.Add(jointNames);
+        }
+        cache.HeadCatalog = DqixPlayerStage1Catalog.HeadParts(rigId);
+        foreach (DqixPlayerStage1Part part in cache.HeadCatalog)
+        {
+            token.ThrowIfCancellationRequested();
+            DqixModelMesh headMesh = sources.Resolve(provider, part.Member, token);
+            if (String.Equals(part.Role, DqixPlayerStage1Catalog.RoleHair, StringComparison.Ordinal))
+                DqixPlayerStage1HairTextureLoader.Bind(headMesh, stage1.HairFor(rigId));
+            cache.HeadMeshes.Add(headMesh);
+        }
+        cache.WeaponMesh = sources.Resolve(provider, set.WeaponMember, token);
+        byte[] nativeBytes = sources.ReadVerifiedNative(set.RigSourceMember);
+        DqixPlayerStage0Sources.Member rigMember = sources.Require(set.RigSourceMember);
+        cache.RigModel = DqixNsbmd.Read(nativeBytes, rigMember.NativePath);
+        cache.Rig = DqixNativeBoneRig.FromModel(cache.RigModel);
+        rigCaches[rigId] = cache;
+        return cache;
     }
 
     static string ResolveArchivePath(string given, string weaponPositionPath, string fileName)
@@ -426,12 +622,185 @@ public sealed class DqixPlayerStage0Panel : UserControl
     void OnSelectionChanged()
     {
         if (!Configured) return;
+        string rig = CurrentRigId();
+        if (!String.Equals(rig, activeRigId, StringComparison.Ordinal) || currentClip == null)
+        {
+            ActivateRig(true);
+            return;
+        }
         RenderStage0();
+    }
+
+    void ActivateRig(bool render)
+    {
+        activeRigId = CurrentRigId();
+        string preferred;
+        selectedClipByRig.TryGetValue(activeRigId, out preferred);
+        PopulateClipChoices(activeRigId, preferred);
+        currentClip = null;
+        clipTimeSeconds = 0; anchorSourceSeconds = 0; playbackClock.Reset(); lastDrawnFrame = -1;
+        DqixPlayerStage2Clip candidate = SelectedChoice();
+        if (candidate != null) { if (!ValidateAndSetClip(candidate)) { UpdatePlayButton(); UpdatePlaybackTimer(); return; } }
+        UpdatePlayButton(); UpdatePlaybackTimer();
+        if (render) RenderStage0();
+    }
+
+    void OnClipChoiceChanged()
+    {
+        if (!Configured) return;
+        DqixPlayerStage2Clip candidate = SelectedChoice();
+        if (candidate == null) return;
+        DqixPlayerStage2Clip previous = currentClip;
+        if (!ValidateAndSetClip(candidate)) { RevertClipChoice(previous); return; }
+        clipTimeSeconds = 0; anchorSourceSeconds = 0; playbackClock.Reset(); lastDrawnFrame = -1;
+        UpdatePlaybackTimer();
+        RenderStage0();
+    }
+
+    void OnSpeedChoiceChanged()
+    {
+        double value = 1.0;
+        switch (speedChoice.SelectedIndex)
+        {
+            case 0: value = 0.5; break;
+            case 1: value = 1.0; break;
+            case 2: value = 2.0; break;
+            case 3: value = 4.0; break;
+            case 4: value = 8.0; break;
+        }
+        SetPlaybackSpeed(value);
+    }
+
+    void FreezePlaybackTime()
+    {
+        if (playing && playbackClock.IsRunning)
+        {
+            double seconds = CurrentSourceSeconds();
+            if (currentClip != null && currentClip.DurationSeconds > 0) seconds = DqixPreviewTiming.ModelWrapTime(seconds, currentClip.DurationSeconds);
+            clipTimeSeconds = seconds;
+        }
+        anchorSourceSeconds = clipTimeSeconds;
+        playbackClock.Reset();
+    }
+
+    double CurrentSourceSeconds()
+    {
+        if (!playing || !playbackClock.IsRunning) return clipTimeSeconds;
+        return DqixPreviewTiming.ModelSourceSeconds(anchorSourceSeconds, playbackClock.Elapsed.TotalSeconds, playbackSpeed);
+    }
+
+    void ReanchorPlaybackClock()
+    {
+        if (playing)
+        {
+            anchorSourceSeconds = clipTimeSeconds;
+            playbackClock.Restart();
+        }
+        else playbackClock.Reset();
+    }
+
+    void UpdatePlaybackTimer()
+    {
+        bool shouldRun = playing && Configured && currentClip != null && IsHandleCreated && Visible && !IsDisposed && !Disposing;
+        if (shouldRun)
+        {
+            if (!playbackTimer.Enabled)
+            {
+                ReanchorPlaybackClock();
+                playbackTimer.Start();
+            }
+        }
+        else
+        {
+            if (playbackTimer.Enabled) playbackTimer.Stop();
+            if (playbackClock.IsRunning)
+            {
+                double seconds = CurrentSourceSeconds();
+                if (currentClip != null && currentClip.DurationSeconds > 0) seconds = DqixPreviewTiming.ModelWrapTime(seconds, currentClip.DurationSeconds);
+                clipTimeSeconds = currentClip == null ? 0 : seconds;
+                anchorSourceSeconds = clipTimeSeconds;
+                playbackClock.Reset();
+            }
+        }
+    }
+
+    void OnPlaybackTick()
+    {
+        if (!Configured || !playing || currentClip == null) return;
+        double seconds = CurrentSourceSeconds();
+        if (currentClip.DurationSeconds > 0) seconds = DqixPreviewTiming.ModelWrapTime(seconds, currentClip.DurationSeconds);
+        clipTimeSeconds = seconds;
+        int frame = DqixPlayerStage2Playback.FrameIndex(currentClip, seconds);
+        bool changed = frame != lastDrawnFrame;
+        if (!smoothMotion && !changed) return;
+        Bitmap bitmap;
+        if (!RenderStage0Bitmap(DefaultWidth, DefaultHeight, out bitmap)) { playbackTimer.Stop(); return; }
+        ShowBitmap(bitmap);
+        lastDrawnFrame = frame;
+        anchorSourceSeconds = clipTimeSeconds;
+        playbackClock.Restart();
+    }
+
+    void UpdatePlayButton() { playButton.Text = playing ? "Pause" : "Play"; }
+
+    public void SetPlaying(bool value)
+    {
+        if (!Configured || currentClip == null) { playing = false; UpdatePlayButton(); UpdatePlaybackTimer(); return; }
+        if (value == playing) { UpdatePlayButton(); return; }
+        if (value)
+        {
+            if (currentClip.DurationSeconds > 0) clipTimeSeconds = DqixPreviewTiming.ModelWrapTime(clipTimeSeconds, currentClip.DurationSeconds);
+            playing = true; lastDrawnFrame = -1;
+            ReanchorPlaybackClock();
+        }
+        else
+        {
+            double seconds = CurrentSourceSeconds();
+            if (currentClip.DurationSeconds > 0) seconds = DqixPreviewTiming.ModelWrapTime(seconds, currentClip.DurationSeconds);
+            playing = false; clipTimeSeconds = seconds; anchorSourceSeconds = seconds; playbackClock.Reset();
+        }
+        UpdatePlayButton();
+        UpdatePlaybackTimer();
+        RenderStage0();
+    }
+
+    public void SetPlaybackSpeed(double multiplier)
+    {
+        double value = DqixPreviewTiming.ClampUserMultiplier(multiplier);
+        if (playing) FreezePlaybackTime();
+        playbackSpeed = value;
+        suppressPlaybackChange = true;
+        try
+        {
+            int index = 1;
+            if (Math.Abs(value - 0.5) < 1e-9) index = 0;
+            else if (Math.Abs(value - 2.0) < 1e-9) index = 2;
+            else if (Math.Abs(value - 4.0) < 1e-9) index = 3;
+            else if (Math.Abs(value - 8.0) < 1e-9) index = 4;
+            speedChoice.SelectedIndex = index;
+        }
+        finally { suppressPlaybackChange = false; }
+        if (playing) ReanchorPlaybackClock();
+        if (Configured && currentClip != null) RenderStage0();
+    }
+
+    public void SetSmoothMotion(bool value)
+    {
+        if (smoothMotion == value) return;
+        if (playing) FreezePlaybackTime();
+        smoothMotion = value;
+        suppressPlaybackChange = true;
+        try { smoothMotionCheck.Checked = value; }
+        finally { suppressPlaybackChange = false; }
+        if (playing) ReanchorPlaybackClock();
+        lastDrawnFrame = -1;
+        if (Configured && currentClip != null) RenderStage0();
     }
 
     // Headless selection helper (0 = chara_pd / In hand, 1 = alternates).
     public void SetSelection(int rigIndex, int weaponIndex)
     {
+        string before = activeRigId;
         suppressChange = true;
         try
         {
@@ -439,18 +808,75 @@ public sealed class DqixPlayerStage0Panel : UserControl
             if (weaponIndex >= 0 && weaponIndex < weaponChoice.Items.Count) weaponChoice.SelectedIndex = weaponIndex;
         }
         finally { suppressChange = false; }
-        if (Configured) RenderStage0();
+        if (!Configured) return;
+        string after = CurrentRigId();
+        if (!String.Equals(after, before, StringComparison.Ordinal) || currentClip == null) ActivateRig(true);
+        else RenderStage0();
+    }
+
+    public bool SetClipByName(string clipName)
+    {
+        if (!Configured) { status.Text = "Stage 2 not available: no verified wpnpos.bin, converter manifests and chara_* archives are configured."; return false; }
+        DqixPlayerStage2Clip clip = stage1.FindClip(activeRigId, clipName);
+        if (clip == null)
+        {
+            status.Text = "Clip rejected (" + activeRigId + "): \"" + (clipName ?? "") + "\" is not in the " + activeRigId + " clip catalog.";
+            return false;
+        }
+        int index = -1;
+        for (int i = 0; i < clipChoices.Length; i++) if (ReferenceEquals(clipChoices[i], clip)) { index = i; break; }
+        if (index < 0) { status.Text = "Clip rejected (" + activeRigId + "): \"" + (clipName ?? "") + "\" is not in the current clip picker."; return false; }
+        suppressClipChange = true;
+        try { clipChoice.SelectedIndex = index; }
+        finally { suppressClipChange = false; }
+        DqixPlayerStage2Clip previous = currentClip;
+        if (!ValidateAndSetClip(clip)) { RevertClipChoice(previous); return false; }
+        clipTimeSeconds = 0; anchorSourceSeconds = 0; playbackClock.Reset(); lastDrawnFrame = -1;
+        UpdatePlaybackTimer();
+        return RenderStage0();
+    }
+
+    public bool SetClipFrame(int frame)
+    {
+        if (!Configured || currentClip == null) return false;
+        int clamped = frame;
+        if (clamped < 0) clamped = 0;
+        if (clamped >= currentClip.Frames) clamped = currentClip.Frames - 1;
+        double relative = (clamped - currentClip.LoopStartFrame) / DqixPlayerStage1Animator.FrameRate;
+        if (relative < 0) relative = 0;
+        if (currentClip.DurationSeconds > 0) relative = DqixPreviewTiming.ModelWrapTime(relative, currentClip.DurationSeconds);
+        else relative = 0;
+        clipTimeSeconds = relative; anchorSourceSeconds = relative; playbackClock.Reset(); lastDrawnFrame = clamped;
+        UpdatePlaybackTimer();
+        return RenderStage0();
+    }
+
+    // Deterministic playback step for headless checks: advances by wall seconds with the
+    // model viewer's inspect-v3 timing scale and loops at the clip's span, then renders.
+    public bool AdvanceStage0Playback(double wallSeconds)
+    {
+        if (!Configured || currentClip == null) return false;
+        double next = DqixPlayerStage2Playback.AdvanceWallTime(clipTimeSeconds, wallSeconds, playbackSpeed, currentClip.DurationSeconds);
+        clipTimeSeconds = next; anchorSourceSeconds = next;
+        if (playing && IsHandleCreated && Visible) playbackClock.Restart(); else playbackClock.Reset();
+        lastDrawnFrame = DqixPlayerStage2Playback.FrameIndex(currentClip, next);
+        return RenderStage0();
     }
 
     public bool RenderStage0()
     {
         Bitmap bitmap = null;
         if (!RenderStage0Bitmap(DefaultWidth, DefaultHeight, out bitmap)) return false;
+        ShowBitmap(bitmap);
+        return true;
+    }
+
+    void ShowBitmap(Bitmap bitmap)
+    {
         Image old = canvas.Image;
         lastBitmap = bitmap;
         canvas.Image = bitmap;
         if (old != null && !ReferenceEquals(old, bitmap)) old.Dispose();
-        return true;
     }
 
     public bool RenderStage0ToFile(string path)
@@ -470,103 +896,104 @@ public sealed class DqixPlayerStage0Panel : UserControl
     bool RenderStage0Bitmap(int width, int height, out Bitmap bitmap)
     {
         bitmap = null;
-        if (!Configured) { status.Text = "Stage 1 not available: no verified wpnpos.bin, converter manifests and chara_pd/chara_pc archives are configured."; return false; }
+        if (!Configured) { status.Text = "Stage 2 not available: no verified wpnpos.bin, converter manifests and chara_pd/chara_pc archives are configured."; return false; }
         try
         {
-            string rigId = rigChoice.SelectedIndex == 1 ? DqixPlayerStage0Catalog.RigPc : DqixPlayerStage0Catalog.RigPd;
+            string rigId = CurrentRigId();
+            if (!String.Equals(rigId, activeRigId, StringComparison.Ordinal)) { activeRigId = rigId; }
             string placement = weaponChoice.SelectedIndex == 1 ? DqixPlayerStage0Catalog.PlacementBack : DqixPlayerStage0Catalog.PlacementHand;
             DqixPlayerStage0Set set = DqixPlayerStage0Catalog.CreateSet(rigId);
+            DqixPlayerStage2Clip clip = currentClip;
+            if (clip == null) { status.Text = "Stage 2 render rejected: no compatible clip is selected for " + rigId + "."; return false; }
+            RigRenderCache cache = EnsureRigCache(rigId);
+            DqixPlayerStage2Catalog.ValidateClipForRig(clip, rigId, cache.RigModel.Nodes.Count);
+            double absoluteFrame = DqixPlayerStage2Playback.AbsoluteFramePosition(clip, clipTimeSeconds);
             CancellationToken token = CancellationToken.None;
-            List<string> baseNames = set.BaseMembers();
-            List<DqixModelMesh> baseMeshes = new List<DqixModelMesh>();
-            foreach (string member in baseNames) baseMeshes.Add(sources.Resolve(provider, member, token));
-            List<DqixPlayerStage1Part> headCatalog = DqixPlayerStage1Catalog.HeadParts(rigId);
-            List<DqixModelMesh> headMeshes = new List<DqixModelMesh>();
-            foreach (DqixPlayerStage1Part part in headCatalog)
+            for (int i = 0; i < cache.BaseMeshes.Count; i++)
             {
-                DqixModelMesh headMesh = sources.Resolve(provider, part.Member, token);
-                if (String.Equals(part.Role, DqixPlayerStage1Catalog.RoleHair, StringComparison.Ordinal))
-                    DqixPlayerStage1HairTextureLoader.Bind(headMesh, stage1.HairFor(rigId));
-                headMeshes.Add(headMesh);
+                token.ThrowIfCancellationRequested();
+                DqixPlayerStage1Animator.PoseDaeSampled(cache.BaseMeshes[i], cache.BaseJointNames[i], cache.RigModel, clip.Clip, absoluteFrame, smoothMotion);
             }
-            DqixModelMesh weaponMesh = sources.Resolve(provider, set.WeaponMember, token);
-            byte[] nativeBytes = sources.ReadVerifiedNative(set.RigSourceMember);
-            DqixPlayerStage0Sources.Member rigMember = sources.Require(set.RigSourceMember);
-            DqixNsbmdModel rigModel = DqixNsbmd.Read(nativeBytes, rigMember.NativePath);
-            DqixNativeBoneRig rig = DqixNativeBoneRig.FromModel(rigModel);
+            Matrix3D[] boneWorlds = DqixPlayerStage1Animator.NativeWorldsAt(cache.RigModel, clip.Clip, absoluteFrame, smoothMotion);
             DqixPlayerStage1Pose pose = new DqixPlayerStage1Pose();
             pose.RigId = rigId;
-            pose.Mode = DqixPlayerStage1Catalog.PoseMode(rigId);
-            pose.Note = DqixPlayerStage1Catalog.PoseNote(rigId);
-            Matrix3D[] boneWorlds = null;
-            if (pose.Mode == "Idle")
-            {
-                DqixNsbcaAnimation idle = stage1.IdleClip;
-                int frame = DqixPlayerStage1Catalog.DefaultIdleFrame;
-                pose.ClipMember = DqixPlayerStage1Catalog.PdIdleClipMember;
-                pose.ClipName = DqixPlayerStage1Catalog.IdleClipName;
-                pose.Frame = frame; pose.Frames = stage1.IdleFrames;
-                pose.Evidence = stage1.IdleEvidence;
-                boneWorlds = DqixPlayerStage1Animator.NativeWorlds(rigModel, idle, frame);
-                for (int i = 0; i < baseNames.Count; i++)
-                {
-                    token.ThrowIfCancellationRequested();
-                    DqixPlayerStage0Sources.Member member = sources.Require(baseNames[i]);
-                    string[] jointNames = DqixPlayerStage1Dae.JointNativeNames(member.DaePath, baseMeshes[i].JointParent.Length);
-                    DqixPlayerStage1Animator.PoseDae(baseMeshes[i], jointNames, rigModel, idle, frame);
-                }
-            }
-            else
-            {
-                pose.ClipMember = ""; pose.ClipName = ""; pose.Frame = 0; pose.Frames = 0;
-                pose.Evidence = stage1.PcEvidence;
-            }
+            pose.Mode = String.Equals(clip.Name, DqixPlayerStage2Catalog.DefaultClipName(rigId), StringComparison.OrdinalIgnoreCase) ? "Idle" : "Clip";
+            pose.ClipMember = clip.MemberLabel;
+            pose.ClipName = clip.Name;
+            int frame = DqixPlayerStage2Playback.FrameIndex(clip, clipTimeSeconds);
+            pose.Frame = frame; pose.Frames = clip.Frames;
+            pose.TimeSeconds = clipTimeSeconds; pose.SmoothMotion = smoothMotion; pose.PlaybackSpeed = playbackSpeed; pose.Playing = playing;
+            pose.ProofStatus = clip.ProofStatus;
+            pose.Note = clip.ProofNote;
+            pose.Evidence = clip.Evidence;
             DqixPlayerStage0Attachment attachment = DqixPlayerStage0Attachments.Resolve(rigId, placement, weaponPositions);
-            DqixNativeBone attachmentBone = rig.Require(attachment.BoneName);
-            DqixNativeBone headBone = rig.Require(DqixPlayerStage1Catalog.BoneHead);
-            Matrix3D attachmentBoneWorld = boneWorlds != null ? boneWorlds[attachmentBone.Index] : attachmentBone.World;
-            Matrix3D headWorld = boneWorlds != null ? boneWorlds[headBone.Index] : headBone.World;
-            DqixPlayerStage1Composition composition = DqixPlayerStage1Composer.Build(baseMeshes, headMeshes, weaponMesh, headWorld, attachment, attachmentBoneWorld, pose, token);
+            DqixNativeBone attachmentBone = cache.Rig.Require(attachment.BoneName);
+            DqixNativeBone headBone = cache.Rig.Require(DqixPlayerStage1Catalog.BoneHead);
+            Matrix3D attachmentBoneWorld = boneWorlds[attachmentBone.Index];
+            Matrix3D headWorld = boneWorlds[headBone.Index];
+            DqixPlayerStage1Composition composition = DqixPlayerStage1Composer.Build(cache.BaseMeshes, cache.HeadMeshes, cache.WeaponMesh, headWorld, attachment, attachmentBoneWorld, pose, token);
             List<DqixPlayerPreviewRenderPart> inputs = new List<DqixPlayerPreviewRenderPart>();
             inputs.Add(new DqixPlayerPreviewRenderPart
             {
-                PartId = "stage1:" + rigId,
+                PartId = "stage2:" + rigId,
                 Mesh = composition.Mesh,
-                Binding = new DqixPlayerPreviewPartBinding { PartId = "stage1:" + rigId, MaterialBinding = "stage1" }
+                Binding = new DqixPlayerPreviewPartBinding { PartId = "stage2:" + rigId, MaterialBinding = "stage2" }
             });
             bitmap = DqixPlayerPreviewRenderAdapter.RenderRestPose(inputs, viewCamera, width, height, BackgroundR, BackgroundG, BackgroundB, token);
             lastStage1Composition = composition;
+            lastDrawnFrame = frame;
             int baseParts = 0, headParts = 0;
-            foreach (DqixModelMesh mesh in baseMeshes) baseParts += mesh.Parts.Count;
-            foreach (DqixModelMesh mesh in headMeshes) headParts += mesh.Parts.Count;
+            foreach (DqixModelMesh mesh in cache.BaseMeshes) baseParts += mesh.Parts.Count;
+            foreach (DqixModelMesh mesh in cache.HeadMeshes) headParts += mesh.Parts.Count;
             List<string> headLabels = new List<string>();
-            foreach (DqixPlayerStage1Part headPart in headCatalog) headLabels.Add(headPart.Role.ToLowerInvariant() + " " + headPart.Member);
+            foreach (DqixPlayerStage1Part headPart in cache.HeadCatalog) headLabels.Add(headPart.Role.ToLowerInvariant() + " " + headPart.Member);
             string headText = String.Join(" + ", headLabels.ToArray());
             DqixPlayerStage1HairTexture hair = stage1.HairFor(rigId);
-            string poseText = pose.Mode == "Idle"
-                ? String.Format(CultureInfo.InvariantCulture, "Idle {0} \"{1}\" frame {2}/{3}", pose.ClipMember, pose.ClipName, pose.Frame, pose.Frames)
-                : "Rest pose (chara_pc.gp2 carries " + stage1.PcClips + " NSBCA, " + stage1.PcBcfgs + " BCFG)";
+            string poseText = String.Format(CultureInfo.InvariantCulture,
+                "{0} {1} \"{2}\" [{3}] frame {4}/{5} ({6:0.###} s source, {7}, {8:0.##}x, {9}) loop start frame {10}",
+                pose.Mode, clip.MemberLabel, clip.Name, clip.ProofStatus, frame, clip.Frames, clipTimeSeconds,
+                smoothMotion ? "Smooth" : "Stepped", playbackSpeed, playing ? "Playing" : "Paused", clip.LoopStartFrame);
+            string archiveText = rigId == DqixPlayerStage0Catalog.RigPc
+                ? String.Format(CultureInfo.InvariantCulture, "{0} NSBCA in {1} nested pack(s), {2} BCFG; {3}", stage1.PcClips, stage1.PcNestedPacks, stage1.PcBcfgs, stage1.CharaMpLoaded ? "chara_mp.gp2 loaded" : "chara_mp.gp2 absent: nested fallback")
+                : String.Format(CultureInfo.InvariantCulture, "{0} NSBCA, {1} BCFG", stage1.PdClips, stage1.PdBcfgs);
             status.Text = String.Format(CultureInfo.InvariantCulture,
-                "{0} | {1} | {2} -> bone {3} at ({4:0.00}, {5:0.00}, {6:0.00}) | base {7} ({8} parts) + head {9} ({10} parts, bone {11}) + sword {12} ({13} parts) | {14} | bg RGB {15},{16},{17} | wpnpos.bin sha256 {18}...{19} | exact d_<->p_ pairs in manifests: {20} | {21} | {22}",
+                "{0} | {1} | {2} -> bone {3} at ({4:0.00}, {5:0.00}, {6:0.00}) | base {7} ({8} parts) + head {9} ({10} parts, bone {11}) + sword {12} ({13} parts) | {14} | bg RGB {15},{16},{17} | wpnpos.bin sha256 {18}...{19} | exact d_<->p_ pairs in manifests: {20} | {21} | {22} | {23} | {24} | {25}",
                 set.DisplayName, poseText, placement, composition.BoneName, composition.WeaponOrigin.X, composition.WeaponOrigin.Y, composition.WeaponOrigin.Z,
-                String.Join(" + ", baseNames.ToArray()), baseParts, headText, headParts, DqixPlayerStage1Catalog.BoneHead, set.WeaponMember, composition.WeaponPartCount,
+                String.Join(" + ", cache.BaseNames.ToArray()), baseParts, headText, headParts, DqixPlayerStage1Catalog.BoneHead, set.WeaponMember, composition.WeaponPartCount,
                 hair.Evidence, BackgroundR, BackgroundG, BackgroundB,
-                DqixWeaponPositionTable.ExpectedSha256.Substring(0, 8), DqixWeaponPositionTable.ExpectedSha256.Substring(56), pairCount, composition.Evidence, pose.Note);
+                DqixWeaponPositionTable.ExpectedSha256.Substring(0, 8), DqixWeaponPositionTable.ExpectedSha256.Substring(56), pairCount,
+                composition.Evidence, clip.ProofNote, clip.Evidence, archiveText,
+                rigId == DqixPlayerStage0Catalog.RigPc ? stage1.PcEvidence : stage1.IdleEvidence);
             return true;
         }
         catch (Exception ex)
         {
-            status.Text = "Stage 1 render rejected: " + ex.Message;
+            status.Text = "Stage 2 render rejected: " + ex.Message;
             return false;
         }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        UpdatePlaybackTimer();
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+        UpdatePlaybackTimer();
     }
 
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
-            if (lastBitmap != null) { lastBitmap.Dispose(); lastBitmap = null; }
-            Image image = canvas.Image; canvas.Image = null; if (image != null) image.Dispose();
+            playbackTimer.Stop(); playbackTimer.Dispose();
+            Image image = canvas.Image; canvas.Image = null;
+            if (lastBitmap != null && !ReferenceEquals(lastBitmap, image)) lastBitmap.Dispose();
+            lastBitmap = null;
+            if (image != null) image.Dispose();
         }
         base.Dispose(disposing);
     }
