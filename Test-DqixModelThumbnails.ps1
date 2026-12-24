@@ -416,6 +416,47 @@ public static class ThumbProbe {
         Assert 'Filter by Unclassified shows models with no matched category' ($browser.GroupFilter -eq 'Unclassified' -and $browser.MatchingContextCount -eq 0)
         $browser.GroupFilter='All'
 
+        # --- Model browser filter bar and thumbnail size (Jay 2026-12-24) ---
+        $allButton=@($browser.Controls.Find('AllModels',$true))
+        Assert 'All models button is removed from the Models browser' ($allButton.Count -eq 0)
+        $sizeBox=$browser.Controls.Find('ModelThumbnailSize',$true)[0]
+        $filterBar=$browser.Controls.Find('ModelBrowserFilters',$true)[0]
+        $combo=$browser.Controls.Find('ModelGroupFilter',$true)[0]
+        $filterRow=$browser.Controls.Find('ModelFilters',$true)[0]
+        $listPane=$choices.Parent.Parent
+        Assert 'Thumbnail size control offers Small to Extra large with Small as default' ($sizeBox -ne $null -and $sizeBox.Items.Count -eq [DqixModelThumbnailSizes]::Names.Length -and [string]$sizeBox.Items[0] -eq 'Small' -and [string]$sizeBox.Items[$sizeBox.Items.Count-1] -eq 'Extra large' -and $sizeBox.SelectedIndex -eq 0 -and $browser.ThumbnailSizeIndex -eq 0)
+        Assert 'Filter by and thumbnail size live in the browser pane top bar, not the lower filter row' ($filterBar -ne $null -and $combo.Parent -eq $filterBar -and $sizeBox.Parent -eq $filterBar -and $filterBar.Parent -eq $listPane -and $choices.Parent.Parent -eq $listPane -and $combo.Parent -ne $filterRow -and $sizeBox.Parent -ne $filterRow -and @($browser.Controls.Find('ModelGroupFilter',$true)).Count -eq 1 -and @($browser.Controls.Find('ModelThumbnailSize',$true)).Count -eq 1)
+        $browser.SetGridLayout($true)
+        $sizeEvents=0;$sizeHandler=[Action]{ $script:sizeEvents++ }
+        $browser.add_ThumbnailSizeChanged($sizeHandler)
+        $storeOk=$true;$areaOk=$true;$growOk=$true;$prevArea=0;$stepLog=@()
+        for($si=0;$si -lt $browser.ThumbnailSizeCount;$si++){
+            $browser.ThumbnailSizeIndex=$si
+            $tile=$browser.ThumbnailTileSize
+            $area=$grid.ImageArea
+            $store=$type.GetField('gridThumbs',$flags).GetValue($browser)
+            $stepLog+=("{0} {1}x{2} area {3}x{4}" -f [DqixModelThumbnailSizes]::Names[$si],$tile.Width,$tile.Height,$area.Width,$area.Height)
+            if($tile.Width -ne [DqixModelThumbnailSizes]::TileSize($si).Width -or $tile.Height -ne [DqixModelThumbnailSizes]::TileSize($si).Height -or $grid.TileWidth -ne $tile.Width -or $grid.TileHeight -ne $tile.Height -or $sizeBox.SelectedIndex -ne $si){$storeOk=$false}
+            if($store -eq $null -or $store.ThumbnailWidth -ne $area.Width -or $store.ThumbnailHeight -ne $area.Height){$storeOk=$false}
+            if($area.Width -gt 256 -or $area.Height -gt 256 -or $area.Width -lt 40 -or $area.Height -lt 40){$areaOk=$false}
+            if($si -gt 0 -and ($area.Width -le $prevArea -or $area.Height -le $prevArea)){$growOk=$false}
+            $prevArea=$area.Width
+        }
+        Write-Host ("Thumbnail tile size steps: " + ($stepLog -join ', '))
+        $browser.ThumbnailSizeIndex=0
+        $smallStore=$type.GetField('gridThumbs',$flags).GetValue($browser)
+        $smallArea=$grid.ImageArea
+        $smallStoreW=$smallStore.ThumbnailWidth;$smallStoreH=$smallStore.ThumbnailHeight
+        $browser.remove_ThumbnailSizeChanged($sizeHandler)
+        $browser.ThumbnailSizeIndex=99
+        $clampedTop=$browser.ThumbnailSizeIndex
+        $browser.ThumbnailSizeIndex=0
+        Assert 'Thumbnail size steps resize the grid and its store to the needed tile area' ($storeOk -and $areaOk -and $growOk)
+        $captionLine=[Math]::Max(18,[Windows.Forms.TextRenderer]::MeasureText('Agjpqy',$grid.Font).Height+1)
+        Assert 'Small thumbnail choice keeps the original 112x132 tile and asks the store only for that small image area' ($smallArea.Width -eq 102 -and $smallArea.Height -eq (132-12-$captionLine) -and $smallStoreW -eq $smallArea.Width -and $smallStoreH -eq $smallArea.Height -and $smallArea.Width -lt 222)
+        Assert 'Thumbnail size change raises its event and clamps unknown indices' ($sizeEvents -eq 4 -and $clampedTop -eq ($browser.ThumbnailSizeCount-1))
+        $browser.SetGridLayout($false)
+
         # --- Background prewarm: current page first, then remaining index contexts ---
         [PrewarmProbe]::Reset();[PrewarmProbe]::DelayMs=1
         $type.GetField('prewarmRenderer',$flags).SetValue($browser,[PrewarmProbe]::Renderer())
