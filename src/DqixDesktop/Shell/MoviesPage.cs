@@ -34,7 +34,7 @@ namespace Dqix.Working
         bool seeking;
         readonly Button export = new Button { Text = "Export MP4...", AutoSize = true, Enabled = false, Name = "ExportMovieMp4" };
         readonly Button reload = new Button { Text = "Rescan", AutoSize = true, Name = "RescanMovies" };
-        readonly Label exportSizeLabel = new Label { Text = "Export", AutoSize = true, Margin = new Padding(8, 8, 2, 4) };
+        readonly Label exportSizeLabel = new Label { Name = "MovieExportSizeLabel", Text = "Export", AutoSize = true, Margin = new Padding(8, 8, 2, 4) };
         readonly ComboBox exportSizeBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 86, Name = "MovieExportSize" };
         readonly Label scaleLabel = new Label { Text = "Preview", AutoSize = true, Margin = new Padding(8, 8, 2, 4) };
         readonly ComboBox scaleMode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 70, Name = "MovieScaleMode" };

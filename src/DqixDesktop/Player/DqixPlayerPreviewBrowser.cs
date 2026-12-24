@@ -86,8 +86,8 @@ public sealed class DqixPlayerPreviewBrowser : UserControl
         FlowLayoutPanel animationTools = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         animationTools.Controls.Add(new Label { Text = "Animation", AutoSize = true, Margin = new Padding(3, 7, 3, 3) });
         animation.DropDownStyle = ComboBoxStyle.DropDownList; animation.Name = "PlayerAnimation"; animation.Items.Add("stand (runtime candidate)"); animation.Items.Add("run (runtime candidate)"); animation.SelectedIndex = 0; animationTools.Controls.Add(animation);
-        Button png = new Button { Text = "Request PNG", AutoSize = true }; png.Click += delegate { RequestCapture("png"); };
-        Button gif = new Button { Text = "Request GIF", AutoSize = true }; gif.Click += delegate { RequestCapture("gif"); };
+        Button png = new Button { Name = "RequestPlayerPreviewPng", Text = "Request PNG", AutoSize = true }; png.Click += delegate { RequestCapture("png"); };
+        Button gif = new Button { Name = "RequestPlayerPreviewGif", Text = "Request GIF", AutoSize = true }; gif.Click += delegate { RequestCapture("gif"); };
         Button render = new Button { Text = "Render rest pose", AutoSize = true }; render.Click += delegate { RenderRestPose(); };
         animationTools.Controls.Add(png); animationTools.Controls.Add(gif); animationTools.Controls.Add(render); preview.Controls.Add(animationTools, 0, 4);
         layout.Controls.Add(preview, 1, 2);

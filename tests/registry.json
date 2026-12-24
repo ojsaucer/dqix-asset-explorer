@@ -1178,6 +1178,27 @@
                                    }
                   },
                   {
+                      "Name":  "Test-DqixExportMenu.ps1",
+                      "Area":  "shell",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixExportMenu.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-23",
+                                       "DurationSeconds":  8.6
+                                   }
+                  },
+                  {
                       "Name":  "Test-DqixLibraryToolbar.ps1",
                       "Area":  "shell",
                       "Classification":  "rom-free",

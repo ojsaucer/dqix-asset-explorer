@@ -7637,6 +7637,8 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
         export.Margin = new System.Windows.Forms.Padding(3);
         export.AutoSize = true;
         export.Click += delegate { ExportSelectedClip(); };
+        export.Enabled = false;
+        clips.SelectedIndexChanged += delegate { DescribeSelected(); };
 
         status.Dock = System.Windows.Forms.DockStyle.Fill;
         status.AutoSize = true;
@@ -7654,6 +7656,7 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
         exportPose.AccessibleName = "Export posed skeleton";
         exportPose.Margin = new System.Windows.Forms.Padding(3);
         exportPose.Click += delegate { ExportSelectedPose(); };
+        exportPose.Enabled = false;
         pose.Dock = System.Windows.Forms.DockStyle.Fill;
         pose.AutoSize = true;
         pose.AutoEllipsis = true;
@@ -7769,7 +7772,7 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
             members.AddRange(ordered);
         }
         foreach (DqixAnimationMember member in members) clips.Items.Add(member.Identity + " - " + member.Kind);
-        if (members.Count == 0) { status.Text = "This model has no attached clips."; return; }
+        if (members.Count == 0) { export.Enabled = false; exportPose.Enabled = false; status.Text = "This model has no attached clips."; return; }
         status.Text = members.Count + " clip(s) attached to this model, listed by source path.";
         clips.SelectedIndex = 0;
         DescribeSelected();
@@ -7783,7 +7786,9 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
     void DescribeSelected()
     {
         DqixAnimationMember member = Selected;
-        if (member == null) return;
+        export.Enabled = member != null;
+        exportPose.Enabled = member != null && String.Equals(member.Kind, "nsbca", StringComparison.OrdinalIgnoreCase);
+        if (member == null) { summary.Text = "Select a clip to see its decoded channels."; return; }
         string text;
         if (ClipSummaryProvider == null) text = "Decoded channel preview is unavailable in this build.";
         else

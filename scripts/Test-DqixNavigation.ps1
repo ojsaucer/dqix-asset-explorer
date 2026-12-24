@@ -196,8 +196,8 @@ try{
     $search.Text='field_satori';$viewer.NavigateTo('Sprites');$viewer.NavigateTo('Textures');Pump {$viewer.PageReady}
     Assert 'Search/section race restores the requested section, not stale rows' ($viewer.ActiveSection -eq 'Textures' -and $search.Text -eq 'field_satori' -and $viewer.VisibleResultCount -eq 8 -and $viewer.InspectorReady)
     $viewer.Width=980;$viewer.Height=650;[Windows.Forms.Application]::DoEvents()
-    $button=Control 'ExportOriginals';$bounds=$viewer.RectangleToClient($button.RectangleToScreen($button.ClientRectangle))
-    Assert 'Minimum 980x650 window keeps the persistent native export basket visible' ($button.Visible -and $viewer.ClientRectangle.Contains($bounds))
+    $button=Control 'ToolbarExport';$bounds=$viewer.RectangleToClient($button.RectangleToScreen($button.ClientRectangle))
+    Assert 'Minimum 980x650 window keeps the one Export toolbar control visible' ($button.Visible -and $viewer.ClientRectangle.Contains($bounds))
     $viewer.SaveWindowImage((Join-Path $run 'minimum-window.png'))
     foreach($scale in @(1.25,1.5)){
         $viewer.Scale([Drawing.SizeF]::new($scale,$scale));[Windows.Forms.Application]::DoEvents()
