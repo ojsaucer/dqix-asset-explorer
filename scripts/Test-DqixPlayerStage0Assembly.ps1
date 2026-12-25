@@ -394,6 +394,12 @@ try {
         $weaponBox = $panel.Controls.Find('Stage0WeaponPosition', $true)[0]
         Assert 'panel exposes both rig choices' ($null -ne $rigBox -and $rigBox.Items.Count -eq 2 -and [string]$rigBox.Items[0] -match 'chara_pd' -and [string]$rigBox.Items[1] -match 'chara_pc')
         Assert 'panel opens on chara_pd with the sword in hand' ($rigBox.SelectedIndex -eq 0 -and $weaponBox.SelectedIndex -eq 0)
+        $hatBox = $panel.Controls.Find('Stage0Hat', $true)
+        Assert 'hat toggle exists and is off by default' ($hatBox.Count -eq 1 -and -not ([Windows.Forms.CheckBox]$hatBox[0]).Checked -and -not $panel.HatEnabled)
+        $panel.SetHat($true)
+        Assert 'hat toggle can turn the hat on and off' ($panel.HatEnabled -and ([Windows.Forms.CheckBox]$hatBox[0]).Checked)
+        $panel.SetHat($false)
+        Assert 'hat toggle turns off again' (-not $panel.HatEnabled -and -not ([Windows.Forms.CheckBox]$hatBox[0]).Checked)
         Assert 'panel weapon switch offers In hand and On back' ($null -ne $weaponBox -and $weaponBox.Items.Count -eq 2 -and [string]$weaponBox.Items[0] -eq 'In hand' -and [string]$weaponBox.Items[1] -eq 'On back')
         Assert 'panel canvas, status and camera controls exist' ($panel.Controls.Find('Stage0Canvas', $true).Count -eq 1 -and $panel.Controls.Find('Stage0Status', $true).Count -eq 1 -and $panel.Controls.Find('Stage0CameraState', $true).Count -eq 1 -and $panel.Controls.Find('Stage0Render', $true).Count -eq 1)
         $empty = New-Object 'System.Collections.Generic.List[string]'
@@ -437,7 +443,7 @@ try {
     Assert 'resolver finds nested <rom>/<build>/UNPACKED/data/data archives' ($resolved.HasArchives -and $resolved.BuildDirectory -eq (Join-Path $ws 'a5bbe96f69256d97\b-251d452f2153') -and $resolved.DataDirectory -eq $wsData -and $resolved.PdArchive -eq (Join-Path $wsData 'pack_lv5\chara_pd.gp2') -and $resolved.PcArchive -eq (Join-Path $wsData 'pack_lv5\chara_pc.gp2') -and $resolved.MpArchive -eq (Join-Path $wsData 'pack_lv5\chara_mp.gp2') -and $resolved.WeaponPositionPath -eq (Join-Path $wsData 'bin\wpnpos.bin'))
     Assert 'resolver sees the converter and is ready without manifests' ($resolved.HasConverter -and !$resolved.HasManifests -and $resolved.Missing.Count -eq 0 -and $resolved.Ready -and $resolved.CacheRoot -eq (Join-Path $temp 'cache'))
     $required = [DqixPlayerStage0Workspace]::RequiredMemberNames()
-    Assert 'resolver requires the thirteen assembled player members including both shields' ($required.Count -eq 13 -and $required -contains 'd_b090.nsbmd' -and $required -contains 'd_p090.nsbmd' -and $required -contains 'd_a090.nsbmd' -and $required -contains 'd_w024.nsbmd' -and $required -contains 'd_s009.nsbmd' -and $required -contains 'd_f004.nsbmd' -and $required -contains 'd_h030c.nsbmd' -and $required -contains 'p_b090.nsbmd' -and $required -contains 'p_p090.nsbmd' -and $required -contains 'p_w024.nsbmd' -and $required -contains 'p_s009.nsbmd' -and $required -contains 'p_f004.nsbmd' -and $required -contains 'p_h030c.nsbmd')
+    Assert 'resolver requires the fifteen assembled player members including shields and optional hats' ($required.Count -eq 15 -and $required -contains 'd_b090.nsbmd' -and $required -contains 'd_p090.nsbmd' -and $required -contains 'd_a090.nsbmd' -and $required -contains 'd_w024.nsbmd' -and $required -contains 'd_s009.nsbmd' -and $required -contains 'd_f004.nsbmd' -and $required -contains 'd_h030c.nsbmd' -and $required -contains 'd_m304.nsbmd' -and $required -contains 'p_b090.nsbmd' -and $required -contains 'p_p090.nsbmd' -and $required -contains 'p_w024.nsbmd' -and $required -contains 'p_s009.nsbmd' -and $required -contains 'p_f004.nsbmd' -and $required -contains 'p_h030c.nsbmd' -and $required -contains 'p_m304.nsbmd')
 
     $prepared = Join-Path $temp 'prepared'
     $scope = Join-Path $prepared 'a5bbe96f69256d97'
@@ -512,6 +518,9 @@ try {
     $pdHeadParts = [DqixPlayerStage1Catalog]::HeadParts('chara_pd')
     Assert 'head parts are roles Face + Hair on bone head and mark attachment inferred' ($pdHeadParts.Count -eq 2 -and $pdHeadParts[0].Role -eq 'Face' -and $pdHeadParts[1].Role -eq 'Hair' -and $pdHeadParts[0].Bone -eq 'head' -and $pdHeadParts[1].Bone -eq 'head' -and $pdHeadParts[0].AttachmentInferred -and $pdHeadParts[1].AttachmentInferred)
     Assert 'hair texture members are d_h030a.nsbtx / p_h030a.nsbtx' ([DqixPlayerStage1Catalog]::HairTextureMember('chara_pd') -eq 'd_h030a.nsbtx' -and [DqixPlayerStage1Catalog]::HairTextureMember('chara_pc') -eq 'p_h030a.nsbtx' -and $pdHeadParts[1].TextureMember -eq 'd_h030a.nsbtx' -and $pdHeadParts[1].TextureName -eq 'd_h030a_00')
+    $pdHat = [DqixPlayerStage1Catalog]::HatPart('chara_pd')
+    $pcHat = [DqixPlayerStage1Catalog]::HatPart('chara_pc')
+    Assert 'hat catalog offers traced d_m304 / p_m304 off the default face+hair head set' ([DqixPlayerStage1Catalog]::HatMembers('chara_pd').Length -eq 1 -and [DqixPlayerStage1Catalog]::HatMembers('chara_pd')[0] -eq 'd_m304.nsbmd' -and [DqixPlayerStage1Catalog]::HatMembers('chara_pc')[0] -eq 'p_m304.nsbmd' -and $pdHat.Role -eq 'Hat' -and $pcHat.Role -eq 'Hat' -and $pdHat.Member -eq 'd_m304.nsbmd' -and $pcHat.Member -eq 'p_m304.nsbmd' -and $pdHat.Bone -eq 'head' -and $pcHat.Bone -eq 'head' -and $pdHat.AttachmentInferred -and $pdHat.Evidence -match 'd_m304' -and $pdHat.Evidence -match '142 exact' -and $pdHat.Evidence -match 'off by default')
     Assert 'chara_pd defaults to its own idle clip at frame 1' ([DqixPlayerStage1Catalog]::PoseMode('chara_pd') -eq 'Idle' -and [DqixPlayerStage1Catalog]::DefaultIdleFrame -eq 1 -and [DqixPlayerStage1Catalog]::PdIdleClipMember -eq 'md0201m.nsbca' -and [DqixPlayerStage1Catalog]::IdleClipName -eq 'stand' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pd') -match 'md0201m.nsbca' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pd') -match 'frame 1')
     Assert 'chara_pc opens in idle mode from its proven chara_mp stand clip (no longer rest pose)' ([DqixPlayerStage1Catalog]::PoseMode('chara_pc') -eq 'Idle' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pc') -match 'chara_mp\.gp2!mp0201n\.chr!stand\.nsbca' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pc') -match '9 frames' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pc') -match '14 tracks' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pc') -match 'no longer opens in rest pose')
 

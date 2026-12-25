@@ -19,7 +19,7 @@ using System.Xml.Linq;
 
 public sealed class DqixPlayerStage1Part
 {
-    public string Role = "";        // Face | Hair
+    public string Role = "";        // Face | Hair | Hat
     public string Member = "";      // converter-manifest member name
     public string Bone = "head";
     public string Evidence = "";
@@ -33,10 +33,13 @@ public static class DqixPlayerStage1Catalog
     public const string BoneHead = "head";
     public const string RoleFace = "Face";
     public const string RoleHair = "Hair";
+    public const string RoleHat = "Hat";
     public const string PdFace = "d_f004.nsbmd";
     public const string PcFace = "p_f004.nsbmd";
     public const string PdHair = "d_h030c.nsbmd";
     public const string PcHair = "p_h030c.nsbmd";
+    public const string PdHat = "d_m304.nsbmd";
+    public const string PcHat = "p_m304.nsbmd";
     public const string PdHairTextureMember = "d_h030a.nsbtx";
     public const string PcHairTextureMember = "p_h030a.nsbtx";
     public const string PdHairTextureName = "d_h030a_00";
@@ -123,6 +126,28 @@ public static class DqixPlayerStage1Catalog
         string[] names = new string[parts.Count];
         for (int i = 0; i < parts.Count; i++) names[i] = parts[i].Member;
         return names;
+    }
+
+    static string HatEvidence(string rigId)
+    {
+        return "headgear family m (d_m304/p_m304; 142 exact d_/p_ pairs in the manifests); the chara_pd cold-start runtime batch (frame 1659) loaded d_m304 with the dressed figure. Tall hat mesh (pd bounds x -6.00..6.00, y -0.15..13.41, z -6.53..5.94, 290 verts both parts) with two NSBTX textures; it hides the hair when worn. Optional and off by default; attachment to bone head is inferred.";
+    }
+
+    public static DqixPlayerStage1Part HatPart(string rigId)
+    {
+        string rig = Rig(rigId);
+        bool pd = rig == DqixPlayerStage0Catalog.RigPd;
+        return new DqixPlayerStage1Part
+        {
+            Role = RoleHat, Member = pd ? PdHat : PcHat, Bone = BoneHead,
+            Evidence = HatEvidence(rig), AttachmentInferred = true
+        };
+    }
+
+    public static string[] HatMembers(string rigId)
+    {
+        DqixPlayerStage1Part part = HatPart(rigId);
+        return new string[] { part.Member };
     }
 
     public static string HairTextureMember(string rigId) { return Rig(rigId) == DqixPlayerStage0Catalog.RigPd ? PdHairTextureMember : PcHairTextureMember; }

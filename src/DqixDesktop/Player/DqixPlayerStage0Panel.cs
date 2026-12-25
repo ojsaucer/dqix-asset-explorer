@@ -273,6 +273,7 @@ public sealed class DqixPlayerStage0Workspace
             if (!String.IsNullOrEmpty(set.ShieldMember)) AddUnique(names, set.ShieldMember);
             AddUnique(names, set.RigSourceMember);
             foreach (string member in DqixPlayerStage1Catalog.HeadMembers(rigId)) AddUnique(names, member);
+            foreach (string member in DqixPlayerStage1Catalog.HatMembers(rigId)) AddUnique(names, member);
         }
         return names;
     }
@@ -605,6 +606,7 @@ public static class DqixPlayerStage0RuntimeConverter
                 if (!String.IsNullOrEmpty(set.ShieldMember) && !members.Contains(set.ShieldMember)) members.Add(set.ShieldMember);
                 if (!members.Contains(set.RigSourceMember)) members.Add(set.RigSourceMember);
                 foreach (string member in DqixPlayerStage1Catalog.HeadMembers(rigId)) if (!members.Contains(member)) members.Add(member);
+                foreach (string member in DqixPlayerStage1Catalog.HatMembers(rigId)) if (!members.Contains(member)) members.Add(member);
                 foreach (string member in members)
                 {
                     MemberRequest request = new MemberRequest();
@@ -767,6 +769,8 @@ public sealed class DqixPlayerStage0Panel : UserControl
         public List<string[]> BaseJointNames = new List<string[]>();
         public List<DqixPlayerStage1Part> HeadCatalog = new List<DqixPlayerStage1Part>();
         public List<DqixModelMesh> HeadMeshes = new List<DqixModelMesh>();
+        public DqixPlayerStage1Part HatPart;
+        public DqixModelMesh HatMesh;
         public DqixModelMesh WeaponMesh;
         public DqixModelMesh ShieldMesh;
         public DqixNsbmdModel RigModel;
@@ -776,6 +780,7 @@ public sealed class DqixPlayerStage0Panel : UserControl
     readonly PictureBox canvas = new PictureBox();
     readonly ComboBox rigChoice = new ComboBox();
     readonly ComboBox weaponChoice = new ComboBox();
+    readonly CheckBox hatCheck = new CheckBox();
     readonly ComboBox clipChoice = new ComboBox();
     readonly Button playButton = new Button();
     readonly CheckBox smoothMotionCheck = new CheckBox();
@@ -792,6 +797,8 @@ public sealed class DqixPlayerStage0Panel : UserControl
     bool suppressChange;
     bool suppressClipChange;
     bool suppressPlaybackChange;
+    bool suppressHatChange;
+    bool hatEnabled;
     bool playing;
     bool smoothMotion = true;
     double playbackSpeed = 1.0;
@@ -845,6 +852,11 @@ public sealed class DqixPlayerStage0Panel : UserControl
         weaponChoice.SelectedIndex = 0;
         weaponChoice.SelectedIndexChanged += delegate { if (!suppressChange) OnSelectionChanged(); };
         tools.Controls.Add(weaponChoice);
+        hatCheck.Text = "Hat"; hatCheck.Name = "Stage0Hat"; hatCheck.AutoSize = true; hatCheck.Checked = false;
+        hatCheck.Margin = new Padding(8, 7, 3, 3);
+        hatCheck.AccessibleName = "Show the traced hat d_m304 / p_m304; hair is hidden when the hat is on";
+        hatCheck.CheckedChanged += delegate { if (!suppressHatChange) SetHat(hatCheck.Checked); };
+        tools.Controls.Add(hatCheck);
         tools.Controls.Add(new Label { Text = "Clip", AutoSize = true, Margin = new Padding(10, 7, 3, 3) });
         clipChoice.DropDownStyle = ComboBoxStyle.DropDownList; clipChoice.Name = "Stage0Clip"; clipChoice.Width = 430;
         clipChoice.SelectedIndexChanged += delegate { if (!suppressClipChange) OnClipChoiceChanged(); };
@@ -934,6 +946,7 @@ public sealed class DqixPlayerStage0Panel : UserControl
     public bool SmoothMotionEnabled { get { return smoothMotion; } }
     public double PlaybackSpeed { get { return playbackSpeed; } }
     public double PlaybackTimeSeconds { get { return clipTimeSeconds; } }
+    public bool HatEnabled { get { return hatEnabled; } }
     public int PlaybackFrame { get { return currentClip == null ? 0 : DqixPlayerStage2Playback.FrameIndex(currentClip, clipTimeSeconds); } }
     public List<DqixPlayerStage2Clip> Stage2Clips
     {
@@ -1035,6 +1048,7 @@ public sealed class DqixPlayerStage0Panel : UserControl
                 if (!String.IsNullOrEmpty(set.ShieldMember)) RequirePresent(loaded, set.ShieldMember, missing);
                 RequirePresent(loaded, set.RigSourceMember, missing);
                 foreach (string headMember in DqixPlayerStage1Catalog.HeadMembers(rigId)) RequirePresent(loaded, headMember, missing);
+                foreach (string hatMember in DqixPlayerStage1Catalog.HatMembers(rigId)) RequirePresent(loaded, hatMember, missing);
                 DqixPlayerStage0Sources.Member rigMember = loaded.Require(set.RigSourceMember);
                 if (String.IsNullOrEmpty(rigMember.NativePath) || !File.Exists(rigMember.NativePath)) missing.Add(set.RigSourceMember + " native NSBMD member");
             }
@@ -1196,6 +1210,8 @@ public sealed class DqixPlayerStage0Panel : UserControl
                 DqixPlayerStage1HairTextureLoader.Bind(headMesh, stage1.HairFor(rigId));
             cache.HeadMeshes.Add(headMesh);
         }
+        cache.HatPart = DqixPlayerStage1Catalog.HatPart(rigId);
+        cache.HatMesh = sources.Resolve(provider, cache.HatPart.Member, token);
         cache.WeaponMesh = sources.Resolve(provider, set.WeaponMember, token);
         if (!String.IsNullOrEmpty(set.ShieldMember)) cache.ShieldMesh = sources.Resolve(provider, set.ShieldMember, token);
         byte[] nativeBytes = sources.ReadVerifiedNative(set.RigSourceMember);
@@ -1422,6 +1438,20 @@ public sealed class DqixPlayerStage0Panel : UserControl
         if (Configured && currentClip != null) RenderStage0();
     }
 
+    public void SetHat(bool value)
+    {
+        if (hatEnabled == value)
+        {
+            if (hatCheck.Checked != value) { suppressHatChange = true; try { hatCheck.Checked = value; } finally { suppressHatChange = false; } }
+            return;
+        }
+        hatEnabled = value;
+        suppressHatChange = true;
+        try { hatCheck.Checked = value; }
+        finally { suppressHatChange = false; }
+        if (Configured && currentClip != null) RenderStage0();
+    }
+
     public void SetSmoothMotion(bool value)
     {
         if (smoothMotion == value) return;
@@ -1599,7 +1629,24 @@ public sealed class DqixPlayerStage0Panel : UserControl
                 shieldAttachment = DqixPlayerStage0Attachments.ResolveShield(rigId);
                 shieldBoneWorld = boneWorlds[cache.Rig.Require(shieldAttachment.BoneName).Index];
             }
-            DqixPlayerStage1Composition composition = DqixPlayerStage1Composer.Build(cache.BaseMeshes, cache.HeadMeshes, cache.WeaponMesh, headWorld, attachment, attachmentBoneWorld, pose, cache.ShieldMesh, shieldBoneWorld, token);
+            List<DqixModelMesh> shownHeadMeshes = new List<DqixModelMesh>();
+            List<string> headLabels = new List<string>();
+            shownHeadMeshes.Add(cache.HeadMeshes[0]);
+            headLabels.Add(cache.HeadCatalog[0].Role.ToLowerInvariant() + " " + cache.HeadCatalog[0].Member);
+            if (hatEnabled)
+            {
+                shownHeadMeshes.Add(cache.HatMesh);
+                headLabels.Add("hat " + cache.HatPart.Member + " (hair hidden)");
+            }
+            else
+            {
+                shownHeadMeshes.Add(cache.HeadMeshes[1]);
+                headLabels.Add(cache.HeadCatalog[1].Role.ToLowerInvariant() + " " + cache.HeadCatalog[1].Member);
+            }
+            int headParts = 0;
+            foreach (DqixModelMesh mesh in shownHeadMeshes) headParts += mesh.Parts.Count;
+            string headText = String.Join(" + ", headLabels.ToArray());
+            DqixPlayerStage1Composition composition = DqixPlayerStage1Composer.Build(cache.BaseMeshes, shownHeadMeshes, cache.WeaponMesh, headWorld, attachment, attachmentBoneWorld, pose, cache.ShieldMesh, shieldBoneWorld, token);
             if (shieldAttachment != null)
             {
                 composition.ShieldBoneName = shieldAttachment.BoneName;
@@ -1615,12 +1662,8 @@ public sealed class DqixPlayerStage0Panel : UserControl
             bitmap = DqixPlayerPreviewRenderAdapter.RenderRestPose(inputs, viewCamera, width, height, BackgroundR, BackgroundG, BackgroundB, token);
             lastStage1Composition = composition;
             lastDrawnFrame = frame;
-            int baseParts = 0, headParts = 0;
+            int baseParts = 0;
             foreach (DqixModelMesh mesh in cache.BaseMeshes) baseParts += mesh.Parts.Count;
-            foreach (DqixModelMesh mesh in cache.HeadMeshes) headParts += mesh.Parts.Count;
-            List<string> headLabels = new List<string>();
-            foreach (DqixPlayerStage1Part headPart in cache.HeadCatalog) headLabels.Add(headPart.Role.ToLowerInvariant() + " " + headPart.Member);
-            string headText = String.Join(" + ", headLabels.ToArray());
             DqixPlayerStage1HairTexture hair = stage1.HairFor(rigId);
             string poseText = String.Format(CultureInfo.InvariantCulture,
                 "{0} {1} \"{2}\" [{3}] frame {4}/{5} ({6:0.###} s source, {7}, {8:0.##}x, {9}) loop start frame {10}",
@@ -1630,14 +1673,15 @@ public sealed class DqixPlayerStage0Panel : UserControl
                 ? String.Format(CultureInfo.InvariantCulture, "{0} NSBCA in {1} nested pack(s), {2} BCFG; {3}", stage1.PcClips, stage1.PcNestedPacks, stage1.PcBcfgs, stage1.CharaMpLoaded ? "chara_mp.gp2 loaded" : "chara_mp.gp2 absent: nested fallback")
                 : String.Format(CultureInfo.InvariantCulture, "{0} NSBCA, {1} BCFG", stage1.PdClips, stage1.PdBcfgs);
             status.Text = String.Format(CultureInfo.InvariantCulture,
-                "{0} | {1} | {2} -> bone {3} at ({4:0.00}, {5:0.00}, {6:0.00}) | base {7} ({8} parts) + head {9} ({10} parts, bone {11}) + sword {12} ({13} parts) + shield {14} ({15} parts, bone {16} at ({17:0.00}, {18:0.00}, {19:0.00})) | {20} | bg RGB {21},{22},{23} | wpnpos.bin sha256 {24}...{25} | exact d_<->p_ pairs in manifests: {26} | {27} | {28} | {29} | {30} | {31} | shield: {32}",
+                "{0} | {1} | {2} -> bone {3} at ({4:0.00}, {5:0.00}, {6:0.00}) | base {7} ({8} parts) + head {9} ({10} parts, bone {11}) + sword {12} ({13} parts) + shield {14} ({15} parts, bone {16} at ({17:0.00}, {18:0.00}, {19:0.00})) | {20} | bg RGB {21},{22},{23} | wpnpos.bin sha256 {24}...{25} | exact d_<->p_ pairs in manifests: {26} | {27} | {28} | {29} | {30} | {31} | shield: {32} | hat: {33}",
                 set.DisplayName, poseText, placement, composition.BoneName, composition.WeaponOrigin.X, composition.WeaponOrigin.Y, composition.WeaponOrigin.Z,
                 String.Join(" + ", cache.BaseNames.ToArray()), baseParts, headText, headParts, DqixPlayerStage1Catalog.BoneHead, set.WeaponMember, composition.WeaponPartCount,
                 set.ShieldMember, composition.ShieldPartCount, composition.ShieldBoneName, composition.ShieldOrigin.X, composition.ShieldOrigin.Y, composition.ShieldOrigin.Z,
                 hair.Evidence, BackgroundR, BackgroundG, BackgroundB,
                 DqixWeaponPositionTable.ExpectedSha256.Substring(0, 8), DqixWeaponPositionTable.ExpectedSha256.Substring(56), pairCount,
                 composition.Evidence, clip.ProofNote, clip.Evidence, archiveText,
-                rigId == DqixPlayerStage0Catalog.RigPc ? stage1.PcEvidence : stage1.IdleEvidence, composition.ShieldEvidence);
+                rigId == DqixPlayerStage0Catalog.RigPc ? stage1.PcEvidence : stage1.IdleEvidence, composition.ShieldEvidence,
+                hatEnabled ? "on (" + cache.HatPart.Member + ", hair hidden)" : "off (default; hair shown)");
             return true;
         }
         catch (Exception ex)
