@@ -1,0 +1,2 @@
+family	format	rows	pass	refused	bad	note
+data-table	NAT	303	289	14	0	ResolveExportRoute + ExportConvertedRow passed all 289 proved rows with table.csv/table.json/provenance.json and refused all 14 unproved rows with exact baseline reasons

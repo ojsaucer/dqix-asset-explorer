@@ -1,4 +1,4 @@
-<# .SYNOPSIS
+﻿<# .SYNOPSIS
 Verifies the canonical DQIX per-occurrence coverage ledger, summary JSON and Markdown summary.
 
 .DESCRIPTION
@@ -71,9 +71,11 @@ $ExpectedGapClassification = 7463
 $ExpectedNaPadding = 7461
 $ExpectedNaTail = 1
 $ExpectedNaDsi = 1
+$ExpectedNaSvn = 265
 $NaReasonPadding = 'erased-0xFF inter-file alignment padding to 512-byte file boundary'
 $NaReasonTail = 'erased-0xFF ROM tail'
 $NaReasonDsi = 'DSi extended-header hash slots + RSA-1024 signature; platform metadata, not a game asset'
+$NaReasonSvn = 'Subversion administrative metadata path (.svn) inside an archive container; version-control working copy with .svn-base payload, not a game resource'
 
 $CapNames = @(
     'discovery',
@@ -107,11 +109,11 @@ $BaselineMinYesAll = @{
     raw_export = 96571
     raw_export_hash_match = 96571
     hash_verification = 96571
-    preview = 82963
+    preview = 94687
     preview_family_run = 3428
     converted_export = 83579
     gui_verification = 0
-    failure = 29655
+    failure = 20991
 }
 $BaselineMinYesNonGap = @{
     discovery = 96568
@@ -123,11 +125,11 @@ $BaselineMinYesNonGap = @{
     raw_export = 96568
     raw_export_hash_match = 96568
     hash_verification = 96568
-    preview = 82963
+    preview = 94687
     preview_family_run = 3428
     converted_export = 83579
     gui_verification = 0
-    failure = 22192
+    failure = 13528
 }
 
 $HeaderExpected = @(
@@ -222,14 +224,14 @@ if ([int]$summary.ClassificationAccounting.Identified -ne $ExpectedIdentified -o
 }
 if ($null -eq $summary.NotApplicableReasonAccounting) { Fail 'summary is missing NotApplicableReasonAccounting' }
 $nra = $summary.NotApplicableReasonAccounting
-if ([string]$nra.Column -ne 'not_applicable_reason' -or [int]$nra.RowCount -ne $ExpectedGap -or [int]$nra.AlignmentPaddingRows -ne $ExpectedNaPadding -or [int]$nra.RomTailRows -ne $ExpectedNaTail -or [int]$nra.DsiExtendedHeaderRows -ne $ExpectedNaDsi) {
+if ([string]$nra.Column -ne 'not_applicable_reason' -or [int]$nra.RowCount -ne ($ExpectedGap + $ExpectedNaSvn) -or [int]$nra.AlignmentPaddingRows -ne $ExpectedNaPadding -or [int]$nra.RomTailRows -ne $ExpectedNaTail -or [int]$nra.DsiExtendedHeaderRows -ne $ExpectedNaDsi -or [int]$nra.SvnMetadataRows -ne $ExpectedNaSvn) {
     Fail 'summary.NotApplicableReasonAccounting counts do not match the ledger'
 }
-if ([string]$nra.AlignmentPaddingReason -ne $NaReasonPadding -or [string]$nra.RomTailReason -ne $NaReasonTail -or [string]$nra.DsiExtendedHeaderReason -ne $NaReasonDsi) {
+if ([string]$nra.AlignmentPaddingReason -ne $NaReasonPadding -or [string]$nra.RomTailReason -ne $NaReasonTail -or [string]$nra.DsiExtendedHeaderReason -ne $NaReasonDsi -or [string]$nra.SvnMetadataReason -ne $NaReasonSvn) {
     Fail 'summary.NotApplicableReasonAccounting reason text does not match the ledger values'
 }
 $mdCheck = Get-Content -LiteralPath $MarkdownPath -Raw -Encoding UTF8
-foreach ($needle in @('not_applicable_reason', $NaReasonPadding, $NaReasonTail, $NaReasonDsi)) {
+foreach ($needle in @('not_applicable_reason', $NaReasonPadding, $NaReasonTail, $NaReasonDsi, $NaReasonSvn)) {
     if (!$mdCheck.Contains($needle)) { Fail ('Markdown summary is missing the not-applicable reason text: ' + $needle) }
 }
 if ([int]$summary.RouteAccounting.SpecializedViewerAllRows -ne $ExpectedRouteViewerAll -or [int]$summary.RouteAccounting.GenericInspectorAllRows -ne $ExpectedRouteGenericAll -or [int]$summary.RouteAccounting.NamedNoPanelAllRows -ne $ExpectedRouteNoPanelAll -or [int]$summary.RouteAccounting.SpecializedViewerNonGapRows -ne $ExpectedRouteViewerNonGap -or [int]$summary.RouteAccounting.GenericInspectorNonGapRows -ne $ExpectedRouteGenericNonGap -or [int]$summary.RouteAccounting.NamedNoPanelNonGapRows -ne $ExpectedRouteNoPanelNonGap) {
@@ -271,7 +273,7 @@ $routeViewerAll = 0; $routeGenericAll = 0; $routeNoPanelAll = 0
 $routeViewerNonGap = 0; $routeGenericNonGap = 0; $routeNoPanelNonGap = 0
 $routeTargets = New-Object 'System.Collections.Generic.HashSet[string]'
 $classIdentified = 0; $classProbable = 0; $classUnknown = 0; $classGap = 0
-$countNaPadding = 0; $countNaTail = 0; $countNaDsi = 0
+$countNaPadding = 0; $countNaTail = 0; $countNaDsi = 0; $countNaSvn = 0
 $commonCounts = @{ yes = 0; no = 0; not_run = 0; not_applicable = 0 }
 $commonNonGap = @{ yes = 0; no = 0; not_run = 0; not_applicable = 0 }
 $commonPackageRows = 0; $commonPackagePreviewYes = 0; $commonPackageYes = 0; $commonPackageNo = 0
@@ -374,7 +376,9 @@ try {
                 $countNaPadding++
             }
         } elseif ($naReason.Length -ne 0) {
-            Fail ('ledger non-gap row ' + $rid + ' has a non-empty not_applicable_reason')
+            $naPath = $f[$iPath].Replace('\', '/')
+            if ($naReason -eq $NaReasonSvn -and $fam -eq 'unknown' -and $naPath -match '\.svn(/|$)') { $countNaSvn++ }
+            else { Fail ('ledger non-gap row ' + $rid + ' has a non-empty not_applicable_reason') }
         }
         if ($f[$iDiscovery] -ne 'yes') { Fail ('ledger row ' + $rid + ' discovery is not yes') }
         if ($f[$iSourceBytes] -ne 'yes' -and $f[$iSourceBytes] -ne 'no') { Fail ('ledger row ' + $rid + ' source_bytes_resolved is invalid') }
@@ -503,7 +507,7 @@ if ($routeViewerAll -ne $ExpectedRouteViewerAll -or $routeGenericAll -ne $Expect
 if ($routeViewerNonGap -ne $ExpectedRouteViewerNonGap -or $routeGenericNonGap -ne $ExpectedRouteGenericNonGap -or $routeNoPanelNonGap -ne $ExpectedRouteNoPanelNonGap) { Fail ('route non-gap totals specialized/generic/no-panel ' + $routeViewerNonGap + '/' + $routeGenericNonGap + '/' + $routeNoPanelNonGap + ' do not match expected totals') }
 if ($routeTargets.Count -ne $ExpectedRouteTargets) { Fail ('route destination target count ' + $routeTargets.Count + ' does not match 22') }
 if ($classIdentified -ne $ExpectedIdentified -or $classProbable -ne $ExpectedProbable -or $classUnknown -ne $ExpectedUnknownNonGap -or $classGap -ne $ExpectedGapClassification) { Fail ('classification counts ' + $classIdentified + '/' + $classProbable + '/' + $classUnknown + '/' + $classGap + ' do not match expected') }
-if ($countNaPadding -ne $ExpectedNaPadding -or $countNaTail -ne $ExpectedNaTail -or $countNaDsi -ne $ExpectedNaDsi) { Fail ('not-applicable reasons padding/tail/dsi ' + $countNaPadding + '/' + $countNaTail + '/' + $countNaDsi + ' do not match 7,461/1/1') }
+if ($countNaPadding -ne $ExpectedNaPadding -or $countNaTail -ne $ExpectedNaTail -or $countNaDsi -ne $ExpectedNaDsi -or $countNaSvn -ne $ExpectedNaSvn) { Fail ('not-applicable reasons padding/tail/dsi/svn ' + $countNaPadding + '/' + $countNaTail + '/' + $countNaDsi + '/' + $countNaSvn + ' do not match 7,461/1/1/265') }
 
 # ------------------------------------------------------------ summary capability check
 
@@ -561,10 +565,13 @@ if ([string]$summary.ExpectedManifests.Agent1RawExport.LoadedPath -ne 'docs/work
 if ([string]$summary.ExpectedManifests.Agent2Preview.ExpectedPath -ne 'docs/workbench/manifests/agent2-preview-manifest.csv') { Fail 'summary.ExpectedManifests.Agent2Preview path is not canonical' }
 if ([string]$summary.ExpectedManifests.Agent2Preview.Status -ne 'loaded') { Fail 'summary.ExpectedManifests.Agent2Preview status is not loaded' }
 if ([string]$summary.ExpectedManifests.Agent2Preview.LoadedPath -ne 'docs/workbench/manifests/agent2-preview-manifest.csv') { Fail 'summary.ExpectedManifests.Agent2Preview loaded path is not canonical' }
+if ([string]$summary.ExpectedManifests.Agent2PreviewCompletion.ExpectedPath -ne 'docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv') { Fail 'summary.ExpectedManifests.Agent2PreviewCompletion path is not canonical' }
+if ([string]$summary.ExpectedManifests.Agent2PreviewCompletion.Status -ne 'loaded') { Fail 'summary.ExpectedManifests.Agent2PreviewCompletion status is not loaded' }
+if ([string]$summary.ExpectedManifests.Agent2PreviewCompletion.LoadedPath -ne 'docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv') { Fail 'summary.ExpectedManifests.Agent2PreviewCompletion loaded path is not canonical' }
 if ([string]$summary.ExpectedManifests.Agent2ConvertedExport.ExpectedPath -ne 'docs/workbench/manifests/agent2-converted-export-manifest.csv') { Fail 'summary.ExpectedManifests.Agent2ConvertedExport path is not canonical' }
 if ([string]$summary.ExpectedManifests.Agent2ConvertedExport.Status -ne 'loaded') { Fail 'summary.ExpectedManifests.Agent2ConvertedExport status is not loaded' }
 if ([string]$summary.ExpectedManifests.Agent2ConvertedExport.LoadedPath -ne 'docs/workbench/manifests/agent2-converted-export-manifest.csv') { Fail 'summary.ExpectedManifests.Agent2ConvertedExport loaded path is not canonical' }
-foreach ($m in @($summary.ExpectedManifests.Agent1RawExport, $summary.ExpectedManifests.Agent2Preview, $summary.ExpectedManifests.Agent2ConvertedExport)) {
+foreach ($m in @($summary.ExpectedManifests.Agent1RawExport, $summary.ExpectedManifests.Agent2Preview, $summary.ExpectedManifests.Agent2PreviewCompletion, $summary.ExpectedManifests.Agent2ConvertedExport)) {
     if ([string]$m.Status -ne 'loaded') { Fail ('expected manifest status is not loaded: ' + $m.Status) }
     if (@($m.RequiredColumns).Count -lt 3) { Fail 'expected manifest has too few required columns listed' }
 }
@@ -617,6 +624,7 @@ foreach ($src in $summary.Sources) {
 if (!$sourcesHaveTimings) { Fail 'summary.Sources has no timing-measurements record' }
 $expectedAgent2SourceHashes = [ordered]@{
     'docs/workbench/manifests/agent2-preview-manifest.csv' = '194daa23357e2f47d4c9da446ee10f4d352d229e18667fd657d05f99c80451f6'
+    'docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv' = '88ced38fbd051b890d2601522bd2e312ee03eb3f8a034f31d6f45eeb17606b58'
     'docs/workbench/manifests/agent2-converted-export-manifest.csv' = 'f36fd1152f29209cff4e4646397ae3be6d0234475639d1eccdc70ae1dabafafd'
 }
 foreach ($sp in $expectedAgent2SourceHashes.Keys) {
@@ -753,7 +761,7 @@ if (![string]::IsNullOrWhiteSpace($ReportDirectory)) {
 
 $elapsed = [int64]((Get-Date) - $script:StartedAt).TotalMilliseconds
 Write-Host ('PASS coverage ledger verified rows=' + $rows + ' non_gap=' + $nonGapRows + ' ledger_sha256=' + $ledgerHash + ' markdown_sha256=' + $mdHash)
-Write-Host ('PASS not-applicable reasons padding=' + $countNaPadding + ' tail=' + $countNaTail + ' dsi=' + $countNaDsi + ' non_gap_empty=yes')
+Write-Host ('PASS not-applicable reasons padding=' + $countNaPadding + ' tail=' + $countNaTail + ' dsi=' + $countNaDsi + ' svn=' + $countNaSvn + ' non_gap_empty_except_svn=yes')
 Write-Host ('PASS duplicate accounting occurrences=' + $rows + ' unique_hashes=' + $allHashes.Count + ' duplicate_occurrences=' + $duplicateRows + ' duplicate_groups=' + $dupOfSet.Count)
 Write-Host ('PASS classification identified=' + $classIdentified + ' probable=' + $classProbable + ' unknown_nongap=' + $classUnknown + ' gap=' + $classGap)
 foreach ($ci in 0..($CapCount - 1)) {
