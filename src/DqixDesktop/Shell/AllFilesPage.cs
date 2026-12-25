@@ -1096,6 +1096,7 @@ namespace Dqix.Working
         string resourceSessionRom = "";
         string lastOpenMessage = "";
         bool loaded, loading, loadStarted, populating;
+        int loadAttempts;
         bool extracting, converting, buildingInventory, buildInventoryOffered, fittingRight, fittingNav;
         bool loadOperationActive;
         int loadVersion;
@@ -1299,6 +1300,7 @@ namespace Dqix.Working
 
         public DqixUniversalInventory Inventory { get { return inventory; } }
         public bool IsLoaded { get { return loaded; } }
+        public int LoadAttempts { get { return loadAttempts; } }
         public bool IsLoading { get { return loading; } }
         public string InventoryPath
         {
@@ -1776,6 +1778,7 @@ namespace Dqix.Working
         public void EnsureLoaded()
         {
             if (loaded || loading || loadStarted) return;
+            loadAttempts++;
             string path = InventoryPath;
             loadStarted = true;
             if (String.IsNullOrWhiteSpace(path) || !File.Exists(path))
