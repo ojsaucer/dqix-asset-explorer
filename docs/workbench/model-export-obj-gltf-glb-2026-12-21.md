@@ -121,3 +121,30 @@ No changes were made for these four items in this commit.
   `Program.cs -Gltf`. Any other change to either helper requires regenerating
   `tests/workbench/helper-port-drift.json` with `-EmitBaseline`.
 - `DqixModelPreview.cs`: Agent 1 Models-tab file; no map-viewer code changed.
+
+## Re-check on 2026-12-25 (Agent 3, branch `work/v1-viewer-fidelity`)
+
+Formats named and checked, on freshly exported samples from the same prepared workspace
+(`ws-a2/.../b-0cf8eb52468f`, read-only): **Wavefront OBJ + MTL + PNG**, **glTF 2.0 + external
+BIN/PNG and `.bundle.json`**, and **GLB 2.0** (self-contained binary).
+
+Tool: **Blender 5.3.1** (unrelated third-party editor), run headless from
+`C:\Program Files (x86)\Steam\steamapps\common\Blender\blender.exe` with `--background
+--factory-startup --python-exit-code 1`. The exporter command was:
+
+```
+Export-DqixModelSamples.ps1 -Workspace <ws-a2 checkpoint workspace> -OutputRoot <empty temp dir>
+blender.exe --background --factory-startup --python-exit-code 1 --python tests/workbench/blender/Validate-DqixModelExports.py -- <samples dir> <report dir>
+```
+
+Result: **6 models, 100 Blender checks, 0 failures** (`blender-model-exports-2026-12-25.json`).
+Models: T00GDS01, ev155000800, s106, eb0000, B01M1601, S04M0003. All three formats imported:
+geometry, materials, skin/armature and animation channels matched the export manifests; every
+image resolved and every textured material was bound to its image node; the isolated GLB (copied
+alone into an empty folder) matched the glTF geometry and bounds. The validator now also checks
+UV coordinates: every textured mesh imported with a UV layer and finite, non-zero UV coordinates
+across OBJ, glTF and isolated GLB. Untextured/flat-colour meshes carry no UV layer or image, as
+expected; they are not claimed as textured.
+
+Limits: no interactive UI click-through was done for these exports; formats not listed above
+(for example FBX, DAE, USD) were not checked by this run and are not claimed.
