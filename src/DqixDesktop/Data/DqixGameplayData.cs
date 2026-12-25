@@ -251,7 +251,9 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
     public void ExportAsync(string folder, string stem)
     {
         if (worker.IsBusy) throw new InvalidOperationException("Gameplay work is already running.");
-        List<DqixGameplayRow> rows = ShownRows();
+        // Export exactly the displayed rows: filter, search, row cap and the active column sort.
+        // The grid paints from this list, so the file order and the visible order cannot disagree.
+        List<DqixGameplayRow> rows = new List<DqixGameplayRow>(shown);
         if (loaded.Count == 0) throw new InvalidOperationException("Load gameplay rows before exporting them.");
         if (rows.Count == 0) throw new InvalidOperationException("No gameplay rows are shown with the current family filter and search. Clear them before exporting.");
         cancelButton.Enabled = true;

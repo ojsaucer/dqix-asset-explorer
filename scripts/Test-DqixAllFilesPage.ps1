@@ -1873,6 +1873,61 @@ try {
     if ($form -ne $null) { try { $form.Dispose() } catch { } }
     try { if (Test-Path -LiteralPath $runRoot) { Remove-Item -LiteralPath $runRoot -Recurse -Force } } catch { }
 }
+# Production export dispatch: one route classifier for single and batch converted exports.
+$dispatchRoot = Join-Path ([IO.Path]::GetTempPath()) ('dqix-converted-dispatch-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+[void][IO.Directory]::CreateDirectory($dispatchRoot)
+$routeCases = @(
+    @{ Family='text'; Format='DQIX-text-table'; File='x.dat'; Path='data/data/text/x.dat'; Converter='text-table' },
+    @{ Family='text'; Format='NAT'; File='x.nat'; Path='data/data/text/x.nat'; Converter='nat-string' },
+    @{ Family='text'; Format='MES'; File='x.mes'; Path='data/data/text/x.mes'; Converter='mes-sheet' },
+    @{ Family='animation'; Format='BTA0'; File='x.nsbta'; Path='map/x.nsbta'; Converter='animation-clip' },
+    @{ Family='texture-member'; Format='BCFG'; File='x.bcfg'; Path='pkg.gp2!x.bcfg'; Converter='bcfg-clips' },
+    @{ Family='texture-member'; Format='BNSC'; File='x.bnsc'; Path='pkg.gp2!x.bnsc'; Converter='bnsc-screen' },
+    @{ Family='texture-member'; Format='BNCG'; File='x.bncg'; Path='pkg.gp2!x.bncg'; Converter='bncg-tile' },
+    @{ Family='texture-member'; Format='NCGR'; File='x.ncgr'; Path='pkg.gp2!x.ncgr'; Converter='ncgr-cells' },
+    @{ Family='screen-layer'; Format='LI5'; File='lay.lia'; Path='data/lay.lia'; Converter='screen-layer' },
+    @{ Family='code'; Format='overlay'; File='overlay_0000.bin'; Path='overlay/overlay_0000.bin'; Converter='code-array' },
+    @{ Family='rom-region'; Format='banner'; File='banner'; Path='region/banner'; Converter='nds-banner' },
+    @{ Family='unknown'; Format='unknown'; File='0004.bin'; Path='data/data/tmap/tdata.gp2!tdata_de.pac!0004.bin'; Converter='tdata-section' }
+)
+foreach ($routeCase in $routeCases) {
+    $resolved = [DqixCovGapExports]::ResolveExportRoute($routeCase.Family, $routeCase.Format, $routeCase.File, $routeCase.Path)
+    Assert ("Converted route " + $routeCase.Family + " " + $routeCase.Format + " resolves to " + $routeCase.Converter) ($resolved.Supported -and $resolved.Converter -eq $routeCase.Converter -and $resolved.OutputKind.Length -gt 0)
+}
+$tdataRefused = [DqixCovGapExports]::ResolveExportRoute('unknown', 'unknown', '0014.bin', 'data/data/tmap/tdata.gp2!tdata_de.pac!0014.bin')
+Assert 'Unproved tdata section 14 is refused by the converted route with a reason' (-not $tdataRefused.Supported -and $tdataRefused.Reason -match 'no proved record layout')
+$minimapRefused = [DqixCovGapExports]::ResolveExportRoute('minimap-manifest', 'MBK', 'C01M0000.MBK', 'minimap.gp2!C01M0000.MBK')
+Assert 'Minimap manifest has no converted route (raw export stays available)' (-not $minimapRefused.Supported -and $minimapRefused.Reason -match 'No confirmed converted export route')
+$codeBytes = [byte[]](1..20)
+$codeFolder = Join-Path $dispatchRoot 'code-out'
+$codeResult = [DqixCovGapExports]::ExportConvertedRow('fat:0', 'overlay/overlay_0000.bin', 'code', 'overlay', 'overlay_0000.bin', $codeBytes, $null, $codeFolder, [Threading.CancellationToken]::None)
+Assert 'Converted single export writes the converter file and provenance' ($codeResult.Status -eq 'pass' -and (Test-Path -LiteralPath (Join-Path $codeFolder 'member.c') -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $codeFolder 'provenance.json') -PathType Leaf) -and (Get-Content -LiteralPath (Join-Path $codeFolder 'provenance.json') -Raw) -match 'overlay/overlay_0000.bin')
+Assert 'Converted single export leaves no partial folder behind' (@(Get-ChildItem -LiteralPath $codeFolder -Force | Where-Object { $_.Name -like '.dqix-partial-*' }).Count -eq 0)
+$nonEmptyResult = [DqixCovGapExports]::ExportConvertedRow('fat:0', 'overlay/overlay_0000.bin', 'code', 'overlay', 'overlay_0000.bin', $codeBytes, $null, $codeFolder, [Threading.CancellationToken]::None)
+Assert 'Converted single export refuses an existing non-empty destination' ($nonEmptyResult.Status -eq 'refused' -and $nonEmptyResult.Message -match 'already holds')
+$protectedBase = Join-Path $dispatchRoot 'protected-base'
+[void][IO.Directory]::CreateDirectory($protectedBase)
+[DqixExportRules]::ProtectFolder($protectedBase)
+$protectedFolder = Join-Path $protectedBase 'converted-protected-out'
+$protectedResult = [DqixCovGapExports]::ExportConvertedRow('fat:0', 'overlay/overlay_0000.bin', 'code', 'overlay', 'overlay_0000.bin', $codeBytes, $null, $protectedFolder, [Threading.CancellationToken]::None)
+Assert 'Converted single export refuses a protected workspace destination' ($protectedResult.Status -eq 'refused' -and $protectedResult.Message -match 'protected location' -and -not (Test-Path -LiteralPath $protectedFolder))
+$cancelledSource = New-Object Threading.CancellationTokenSource
+$cancelledSource.Cancel()
+$cancelledFolder = Join-Path $dispatchRoot 'cancel-out'
+$cancelledResult = [DqixCovGapExports]::ExportConvertedRow('fat:0', 'overlay/overlay_0000.bin', 'code', 'overlay', 'overlay_0000.bin', $codeBytes, $null, $cancelledFolder, $cancelledSource.Token)
+$cancelledSource.Dispose()
+Assert 'Converted export cancel leaves no folder or partial file' ($cancelledResult.Status -eq 'cancelled' -and -not (Test-Path -LiteralPath $cancelledFolder))
+$refusedFolder = Join-Path $dispatchRoot 'refused-out'
+$refusedRowResult = [DqixCovGapExports]::ExportConvertedRow('fat:0', 'x.mbk', 'minimap-manifest', 'MBK', 'x.mbk', $codeBytes, $null, $refusedFolder, [Threading.CancellationToken]::None)
+Assert 'Unsupported converted route writes nothing and explains why' ($refusedRowResult.Status -eq 'refused' -and $refusedRowResult.Message.Length -gt 0 -and -not (Test-Path -LiteralPath $refusedFolder))
+$capabilityPage = [Dqix.Working.AllFilesPage]::new()
+try {
+    $capableCodeRow = [Dqix.Working.DqixInventoryRow]::new(); $capableCodeRow.ResourceCategory = 'code'; $capableCodeRow.DetectedFormat = 'overlay'; $capableCodeRow.OriginalFilename = 'overlay_0000.bin'; $capableCodeRow.OriginalPath = 'overlay/overlay_0000.bin'
+    $incapableRow = [Dqix.Working.DqixInventoryRow]::new(); $incapableRow.ResourceCategory = 'minimap-manifest'; $incapableRow.DetectedFormat = 'MBK'; $incapableRow.OriginalFilename = 'C01M0000.MBK'; $incapableRow.OriginalPath = 'minimap.gp2!C01M0000.MBK'
+    Assert 'All Files capability matches the reachable converted route' ($capabilityPage.CanExportConverted($capableCodeRow) -and -not $capabilityPage.CanExportConverted($incapableRow) -and $capabilityPage.ConvertedExportRoute($capableCodeRow).Converter -eq 'code-array')
+} finally { $capabilityPage.Dispose() }
+try { if (Test-Path -LiteralPath $dispatchRoot) { Remove-Item -LiteralPath $dispatchRoot -Recurse -Force } } catch { }
+
 Write-Host ("PASS: {0} checks. Mode: {1}." -f $checks.Count, $(if ($synthetic) { 'synthetic gate fixture' } else { 'real data' }))
 Write-Host ("Counts: total={0} unknown={1} wrapper-only={2} refused={3}; category(model)={4} format(NARC)={5} ext(.nsbmd)={6} container(ROM)={7} status(unknown)={8} extraction(workspace)={9} search(nsbmd)={10} combined(model+.nsbmd)={11}; CountOffset containers={12} children={13}." -f $stats.Total, $stats.Unknown, $stats.WrapperOnly, $stats.Refused, $stats.CategoryModel, $stats.FormatNARC, $stats.ExtensionNsbmd, $stats.ContainerROM, $stats.StatusUnknown, $stats.ExtractionWorkspace, $stats.SearchNsbmd, $stats.ModelNsbmd, $stats.CountOffsetContainers, $stats.CountOffsetChildren)
 Write-Host ("Measurements: load={0}ms pageCount={1} pageRows={2} totalElapsed={3}ms." -f $loadMilliseconds, $pageCount, $pageSize, $watch.ElapsedMilliseconds)

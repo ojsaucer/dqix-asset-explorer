@@ -28,6 +28,7 @@ public static class DqixExportMenuCatalog
         "ExportOriginals", "ExportPreview", "ExportGltf", "ExportObj", "ExportGlb",
         "ExportCurrentSpritePng", "ExportAnimatedGif",
         "ExtractSelectedFiles", "ExportTextureMemberPng", "ExportTextureMemberClips", "ExportPackageZip",
+        "ExportConverted",
         "GenericInspectorExtract",
         "ExportTextTable", "ExportTextCsv",
         "ExportClip", "ExportPose",
@@ -63,6 +64,7 @@ public static class DqixExportMenuCatalog
     static readonly string[] PreferredOrder = new string[]
     {
         "ExtractSelectedFiles", "ExportTextureMemberPng", "ExportTextureMemberClips", "ExportPackageZip",
+        "ExportConverted",
         "ExtractPackageMember", "ExportPackageMemberPng", "ExportPackageOriginal", "ExportPackageMembers",
         "ExportCurrentSpritePng", "ExportAnimatedGif",
         "ExportClip", "ExportPose",

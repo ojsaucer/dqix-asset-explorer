@@ -1119,4 +1119,317 @@ public static class DqixCovGapExports
                 return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
         }
     }
+
+    // Shared production export dispatch. One classifier chooses the converter for a row and both the
+    // single-row and the batch GUI export call it, so they can never disagree about a format. It
+    // calls the existing converter above or the existing product reader; it does not duplicate a
+    // decoder. A route is offered only where a converted output was proved. All other rows keep
+    // their existing exports and are refused here with a named reason.
+    public sealed class DqixExportRoute
+    {
+        public string Family = "";
+        public string Format = "";
+        public string Converter = "";
+        public string OutputKind = "";
+        public string Description = "";
+        public bool Supported;
+        public string Reason = "";
+    }
+
+    public sealed class DqixConvertedExportResult
+    {
+        public string Status = "refused";
+        public string ResourceId = "";
+        public string OriginalPath = "";
+        public string Family = "";
+        public string Format = "";
+        public string Converter = "";
+        public string OutputKind = "";
+        public string Folder = "";
+        public string SourceSHA256 = "";
+        public string Message = "";
+        public List<string> Files = new List<string>();
+    }
+
+    public sealed class DqixConvertedBatchResult
+    {
+        public string Destination = "";
+        public int Total;
+        public int Written;
+        public int Refused;
+        public int Failed;
+        public bool Cancelled;
+        public List<DqixConvertedExportResult> Rows = new List<DqixConvertedExportResult>();
+        public List<string> Failures = new List<string>();
+        public string ManifestPath = "";
+        public string Summary
+        {
+            get
+            {
+                string text = "converted export: " + Written.ToString(Inv) + " written, " + Refused.ToString(Inv) + " refused, " + Failed.ToString(Inv) + " failed"
+                    + (Cancelled ? ", cancelled" : ", complete") + "; " + Failures.Count.ToString(Inv) + " failure message(s).";
+                return text;
+            }
+        }
+    }
+
+    static string QuoteJson(string value)
+    {
+        if (value == null) return "null";
+        return JsonText(value);
+    }
+
+    static string Sha256Hex(byte[] bytes)
+    {
+        using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+            return BitConverter.ToString(sha.ComputeHash(bytes ?? new byte[0])).Replace("-", "").ToLowerInvariant();
+    }
+
+    // The tdata CountOffset .bin section name is the 0000..0016 leaf under tdata_<lang>.pac.
+    static int TdataSectionOf(string filename, string originalPath)
+    {
+        string leaf = Leaf(String.IsNullOrEmpty(filename) ? originalPath : filename).ToLowerInvariant();
+        string path = (originalPath ?? "").Replace('\\', '/').ToLowerInvariant();
+        if (!path.Contains("tdata.gp2!tdata_") || !path.Contains(".pac!")) return -1;
+        if (!path.EndsWith(".bin", StringComparison.Ordinal) || leaf.Length != 8) return -1;
+        string stem = leaf.Substring(0, 4);
+        int section;
+        if (!Int32.TryParse(stem, NumberStyles.None, Inv, out section) || section < 0 || section > 16) return -1;
+        return section;
+    }
+
+    public static DqixExportRoute ResolveExportRoute(string category, string format, string originalFilename, string originalPath)
+    {
+        string family = (category ?? "").Trim().ToLowerInvariant();
+        string fmt = (format ?? "").Trim().ToUpperInvariant();
+        string leafName = String.IsNullOrEmpty(originalFilename) ? Leaf(originalPath) : originalFilename;
+        string ext = ExtensionOf(leafName);
+        DqixExportRoute route = new DqixExportRoute();
+        route.Family = family; route.Format = fmt;
+        route.Supported = false;
+        route.Reason = "No confirmed converted export route for family \"" + family + "\" and format \"" + fmt + "\".";
+        if (family == "unknown")
+        {
+            int section = TdataSectionOf(originalFilename, originalPath);
+            if (section >= 0)
+            {
+                route.Converter = "tdata-section"; route.OutputKind = "csv+json";
+                route.Description = "tdata section " + section.ToString(Inv) + " record table (CSV + JSON)";
+                if (section == 14 || section == 15)
+                {
+                    route.Reason = "refused: tdata section " + section.ToString(Inv) + " has no proved record layout.";
+                    return route;
+                }
+                route.Supported = true; route.Reason = "";
+            }
+            return route;
+        }
+        switch (family)
+        {
+            case "text":
+                if (ext == ".dat")
+                {
+                    route.Converter = "text-table"; route.OutputKind = "csv+json+txt";
+                    route.Description = "text table, LZ10-aware (CSV + JSON + TXT)"; route.Supported = true; route.Reason = "";
+                }
+                else if (ext == ".nat")
+                {
+                    route.Converter = "nat-string"; route.OutputKind = "csv+json+txt";
+                    route.Description = "NAT string bank (CSV + JSON + TXT)"; route.Supported = true; route.Reason = "";
+                }
+                else if (ext == ".mes")
+                {
+                    route.Converter = "mes-sheet"; route.OutputKind = "png+json";
+                    route.Description = "MES glyph occupancy sheet + metrics (PNG + JSON)"; route.Supported = true; route.Reason = "";
+                }
+                else route.Reason = "No confirmed converted export route for text member \"" + leafName + "\" (only .dat, .nat and .mes are proved).";
+                break;
+            case "animation":
+                if (fmt == "BTA0" || fmt == "BCA0" || fmt == "BMA0" || fmt == "BTP0"
+                    || ext == ".bta" || ext == ".bca" || ext == ".bma" || ext == ".btp")
+                {
+                    route.Converter = "animation-clip"; route.OutputKind = "json";
+                    route.Description = "animation clip, LZ10-aware with map BTA0 decoder (JSON)"; route.Supported = true; route.Reason = "";
+                }
+                else route.Reason = "No confirmed converted export route for animation format \"" + fmt + "\".";
+                break;
+            case "texture-member":
+                if (fmt == "BCFG" || ext == ".bcfg")
+                {
+                    route.Converter = "bcfg-clips"; route.OutputKind = "csv+json";
+                    route.Description = "BCFG clip list, LZ10-aware (CSV + JSON)"; route.Supported = true; route.Reason = "";
+                }
+                else if (fmt == "BNSC" || ext == ".bnsc")
+                {
+                    route.Converter = "bnsc-screen"; route.OutputKind = "png";
+                    route.Description = "BNSC screen with strict tile-fit pairing (PNG)"; route.Supported = true; route.Reason = "";
+                }
+                else if (fmt == "BNCG" || ext == ".bncg")
+                {
+                    route.Converter = "bncg-tile"; route.OutputKind = "png";
+                    route.Description = "BNCG tile sheet with screen-proved palette banks (PNG)"; route.Supported = true; route.Reason = "";
+                }
+                else if (fmt == "NCGR" || ext == ".ncgr")
+                {
+                    route.Converter = "ncgr-cells"; route.OutputKind = "png (one per NCER cell)";
+                    route.Description = "NCGR OBJ cells through NCER OAM records (PNG files)"; route.Supported = true; route.Reason = "";
+                }
+                else route.Reason = "No confirmed converted export route for texture-member format \"" + fmt + "\"; existing PNG/clip exports stay available.";
+                break;
+            case "screen-layer":
+                route.Converter = "screen-layer"; route.OutputKind = "csv+json+txt";
+                route.Description = "LI5 screen-layer table (CSV + JSON + TXT)"; route.Supported = true; route.Reason = "";
+                break;
+            case "code":
+                route.Converter = "code-array"; route.OutputKind = "c";
+                route.Description = "lossless C byte array, not disassembly (.c)"; route.Supported = true; route.Reason = "";
+                break;
+            case "rom-region":
+                if (fmt == "BANNER" || Leaf(leafName).Equals("banner", StringComparison.OrdinalIgnoreCase))
+                {
+                    route.Converter = "nds-banner"; route.OutputKind = "png+txt";
+                    route.Description = "NDS banner icon + six titles (PNG + TXT)"; route.Supported = true; route.Reason = "";
+                }
+                else route.Reason = "No confirmed converted export route for rom-region \"" + fmt + "\".";
+                break;
+            default:
+                break;
+        }
+        return route;
+    }
+
+    static void RunRouteConverter(DqixExportRoute route, byte[] bytes, string sourceName, IEnumerable<DqixTextureMemberSource> siblings, string folder)
+    {
+        switch (route.Converter)
+        {
+            case "text-table": ExportText(bytes, sourceName, folder, "table"); break;
+            case "nat-string": ExportNatString(bytes, sourceName, folder, "nat"); break;
+            case "mes-sheet": ExportMes(bytes, sourceName, folder, "mes"); break;
+            case "animation-clip": ExportAnimation(bytes, sourceName, folder, "clip"); break;
+            case "bcfg-clips": ExportBcfg(bytes, sourceName, folder, "bcfg"); break;
+            case "bnsc-screen":
+                {
+                    TextureResult result; string reason;
+                    if (!TryExportScreen(bytes, sourceName, siblings, Path.Combine(folder, "screen.png"), out result, out reason))
+                        throw new InvalidDataException("BNSC screen export refused: " + reason);
+                    break;
+                }
+            case "bncg-tile":
+                {
+                    TextureResult result; string reason;
+                    if (!TryExportTile(bytes, sourceName, siblings, Path.Combine(folder, "tiles.png"), out result, out reason))
+                        throw new InvalidDataException("BNCG tile export refused: " + reason);
+                    break;
+                }
+            case "ncgr-cells":
+                {
+                    NcgrCellResult result; string reason;
+                    if (!TryExportNcgr(bytes, sourceName, siblings, folder, out result, out reason))
+                        throw new InvalidDataException("NCGR OBJ cell export refused: " + reason);
+                    break;
+                }
+            case "screen-layer": ExportScreenLayer(bytes, sourceName, folder, "screen-layer"); break;
+            case "code-array": ExportCodeArray(bytes, sourceName, folder, "member"); break;
+            case "nds-banner": ExportBanner(bytes, sourceName, folder, "banner"); break;
+            case "tdata-section": ExportTdata(bytes, sourceName, folder, "section"); break;
+            default: throw new InvalidDataException(route.Reason.Length > 0 ? route.Reason : "No converter is bound to route \"" + route.Converter + "\".");
+        }
+    }
+
+    static void DeletePartial(string path)
+    {
+        try { if (Directory.Exists(path)) Directory.Delete(path, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
+    // Convert one row into a new or empty destination folder. The conversion runs in a private
+    // partial folder inside it; only a complete result (converter files + provenance.json) is moved
+    // into the destination. A refusal, failure or cancel removes the partial folder and leaves no
+    // file that could look like a completed export.
+    public static DqixConvertedExportResult ExportConvertedRow(
+        string resourceId, string originalPath, string category, string format, string originalFilename,
+        byte[] bytes, IEnumerable<DqixTextureMemberSource> siblings, string destinationFolder,
+        System.Threading.CancellationToken token)
+    {
+        DqixExportRoute route = ResolveExportRoute(category, format, originalFilename, originalPath);
+        DqixConvertedExportResult result = new DqixConvertedExportResult();
+        result.ResourceId = resourceId ?? ""; result.OriginalPath = originalPath ?? "";
+        result.Family = route.Family; result.Format = route.Format; result.Converter = route.Converter; result.OutputKind = route.OutputKind;
+        result.Folder = destinationFolder ?? "";
+        result.SourceSHA256 = Sha256Hex(bytes);
+        if (!route.Supported)
+        {
+            result.Status = "refused"; result.Message = route.Reason;
+            return result;
+        }
+        string partial = null;
+        bool createdFolder = false;
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            if (String.IsNullOrEmpty(destinationFolder)) throw new ArgumentException("A destination folder is required.");
+            DqixExportRules.RequireNewFolder(destinationFolder);
+            string folder = Path.GetFullPath(destinationFolder).TrimEnd('\\', '/');
+            result.Folder = folder;
+            if (!Directory.Exists(folder)) { Directory.CreateDirectory(folder); createdFolder = true; }
+            partial = Path.Combine(folder, ".dqix-partial-" + Guid.NewGuid().ToString("N").Substring(0, 12));
+            Directory.CreateDirectory(partial);
+            string sourceName = String.IsNullOrEmpty(originalPath) ? (originalFilename ?? "") : originalPath;
+            RunRouteConverter(route, bytes, sourceName, siblings, partial);
+            token.ThrowIfCancellationRequested();
+            string[] produced = Directory.GetFiles(partial, "*", SearchOption.AllDirectories);
+            if (produced.Length == 0) throw new InvalidDataException("Converter produced no output files.");
+            Array.Sort(produced, StringComparer.OrdinalIgnoreCase);
+            StringBuilder provenance = new StringBuilder();
+            provenance.Append("{\r\n  \"Kind\": \"dqix-converted-export\",\r\n  \"ResourceId\": ").Append(QuoteJson(resourceId))
+                .Append(",\r\n  \"OriginalPath\": ").Append(QuoteJson(originalPath))
+                .Append(",\r\n  \"Family\": ").Append(QuoteJson(route.Family))
+                .Append(",\r\n  \"Format\": ").Append(QuoteJson(route.Format))
+                .Append(",\r\n  \"Converter\": ").Append(QuoteJson(route.Converter))
+                .Append(",\r\n  \"OutputKind\": ").Append(QuoteJson(route.OutputKind))
+                .Append(",\r\n  \"SourceSHA256\": ").Append(QuoteJson(result.SourceSHA256))
+                .Append(",\r\n  \"Files\": [");
+            for (int i = 0; i < produced.Length; i++)
+            {
+                string relative = produced[i].Substring(partial.Length).TrimStart('\\', '/');
+                provenance.Append(i > 0 ? ",\r\n" : "\r\n    {").Append(i > 0 ? "{" : "")
+                    .Append("\"Name\": ").Append(QuoteJson(relative.Replace('\\', '/')))
+                    .Append(", \"Bytes\": ").Append(new FileInfo(produced[i]).Length.ToString(Inv))
+                    .Append(", \"SHA256\": ").Append(QuoteJson(HashFile(produced[i]))).Append("}");
+                result.Files.Add(relative);
+            }
+            provenance.Append("\r\n  ]\r\n}\r\n");
+            File.WriteAllText(Path.Combine(partial, "provenance.json"), provenance.ToString(), new UTF8Encoding(false));
+            token.ThrowIfCancellationRequested();
+            foreach (string file in Directory.GetFiles(partial, "*", SearchOption.TopDirectoryOnly))
+            {
+                string target = Path.Combine(folder, Path.GetFileName(file));
+                if (File.Exists(target) || Directory.Exists(target)) throw new IOException("Export refused: destination already holds " + Path.GetFileName(file) + ".");
+                File.Move(file, target);
+            }
+            foreach (string dir in Directory.GetDirectories(partial))
+            {
+                string target = Path.Combine(folder, Path.GetFileName(dir));
+                if (Directory.Exists(target) || File.Exists(target)) throw new IOException("Export refused: destination already holds " + Path.GetFileName(dir) + ".");
+                Directory.Move(dir, target);
+            }
+            Directory.Delete(partial); partial = null;
+            result.Status = "pass";
+            result.Message = route.Description + "; " + result.Files.Count.ToString(Inv) + " file(s); provenance.json written";
+            return result;
+        }
+        catch (OperationCanceledException)
+        {
+            if (partial != null) DeletePartial(partial);
+            if (createdFolder) { try { if (Directory.Exists(result.Folder) && Directory.GetFileSystemEntries(result.Folder).Length == 0) Directory.Delete(result.Folder); } catch (IOException) { } }
+            result.Status = "cancelled"; result.Message = "Export cancelled; no partial output was left.";
+            return result;
+        }
+        catch (Exception error)
+        {
+            if (partial != null) DeletePartial(partial);
+            if (createdFolder) { try { if (Directory.Exists(result.Folder) && Directory.GetFileSystemEntries(result.Folder).Length == 0) Directory.Delete(result.Folder); } catch (IOException) { } }
+            result.Status = "refused"; result.Message = error.Message;
+            return result;
+        }
+    }
 }

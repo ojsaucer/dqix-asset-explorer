@@ -157,6 +157,20 @@ try {
         $grid.ExportAsync((Join-Path $run 'grid-empty'), 'none')
     } 'No gameplay rows are shown'
 
+    # Regression: grid export follows the active column sort shown in the grid, not the raw filter order.
+    $familyBox.SelectedIndex = 0
+    $searchBox.Text = ''
+    $grid.ShowRows($loaded, 0)
+    $grid.ApplySort(8)
+    $gridSortOut = Join-Path $run 'grid-sort-export'
+    $grid.ExportAsync($gridSortOut, 'sorted')
+    $gridSortWatch = [Diagnostics.Stopwatch]::StartNew()
+    while ($grid.Worker.IsBusy -and $gridSortWatch.ElapsedMilliseconds -lt 10000) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 20 }
+    $sortedRead = [DqixGameplayData]::ReadCsv([IO.File]::ReadAllText((Join-Path $gridSortOut 'sorted.csv')))
+    $sortedTexts = @($sortedRead | ForEach-Object { $_.Text })
+    Assert ("grid export order matches the displayed Text sort (" + ($sortedTexts -join '|') + ")") (($sortedTexts -join '|') -eq '|Raw|Yes|Yes')
+    $grid.ApplySort(8)
+
     # WAC-09 regression: a 20,000-row table must be shown at once on the UI thread. The grid is
     # virtual, so a reload after the member index lands, a family filter change and a column sort
     # stay well below a freeze instead of adding 20,000 control rows one by one.

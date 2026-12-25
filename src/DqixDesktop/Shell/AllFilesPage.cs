@@ -1073,6 +1073,7 @@ namespace Dqix.Working
         readonly Button exportTexturePng = new Button { Name = "ExportTextureMemberPng", Text = "Export PNG...", AutoSize = true, Enabled = false };
         readonly Button exportTextureClips = new Button { Name = "ExportTextureMemberClips", Text = "Export clips...", AutoSize = true, Enabled = false };
         readonly Button exportPackageZip = new Button { Name = "ExportPackageZip", Text = "Export ZIP...", AutoSize = true, Enabled = false };
+        readonly Button exportConverted = new Button { Name = "ExportConverted", Text = "Export converted...", AutoSize = true, Enabled = false };
         readonly Button buildInventory = new Button { Name = "AllFilesBuildInventory", Text = "Build inventory...", AutoSize = true, Visible = false };
         readonly ProgressBar extractProgress = new ProgressBar { Name = "AllFilesExtractProgress", Width = 120, Height = 16, Style = ProgressBarStyle.Continuous, Visible = false, Margin = new Padding(4, 5, 4, 0) };
         readonly Button cancelExtract = new Button { Name = "AllFilesCancelExtract", Text = "Cancel", AutoSize = true, Visible = false };
@@ -1095,10 +1096,13 @@ namespace Dqix.Working
         string resourceSessionRom = "";
         string lastOpenMessage = "";
         bool loaded, loading, loadStarted, populating;
-        bool extracting, buildingInventory, buildInventoryOffered, fittingRight, fittingNav;
+        bool extracting, converting, buildingInventory, buildInventoryOffered, fittingRight, fittingNav;
         bool loadOperationActive;
         int loadVersion;
         CancellationTokenSource extractCancellation;
+        CancellationTokenSource convertCancellation;
+        DqixCovGapExports.DqixConvertedBatchResult lastConvertedBatch;
+        readonly ManualResetEventSlim convertDone = new ManualResetEventSlim(true);
         CancellationTokenSource loadCancellation;
         int pageIndex, totalCount, unknownCount, refusedCount, wrapperOnlyCount;
         long loadMilliseconds;
@@ -1158,6 +1162,7 @@ namespace Dqix.Working
             navBar.Controls.Add(exportTexturePng);
             navBar.Controls.Add(exportTextureClips);
             navBar.Controls.Add(exportPackageZip);
+            navBar.Controls.Add(exportConverted);
             navBar.Controls.Add(buildInventory);
             navBar.Controls.Add(extractProgress);
             navBar.Controls.Add(cancelExtract);
@@ -1219,6 +1224,7 @@ namespace Dqix.Working
             exportTexturePng.Click += delegate { PromptExportTexturePng(); };
             exportTextureClips.Click += delegate { PromptExportTextureClips(); };
             exportPackageZip.Click += delegate { PromptExportPackageZip(); };
+            exportConverted.Click += delegate { PromptExportConverted(); };
             buildInventory.Click += delegate { StartBuildInventory(); };
             cancelExtract.Click += delegate { CancelExtractBatch(); };
             cancelLoad.Click += delegate { CancelLoad(); };
@@ -1265,7 +1271,7 @@ namespace Dqix.Working
             foreach (Control control in new Control[] { tools, searchBox, categoryFilter, formatFilter, extensionFilter, containerFilter,
                 statusFilter, extractionFilter, unknownsOnly, resetFilters, sortOrder, navBar, breadcrumbs, list, details, offsetBox, lengthBox,
                 showBytes, hexBox, pageFirst, pagePrevious, pageNext, pageLast, pageLabel, openChildren, openViewer, extractSelected,
-                exportTexturePng, exportTextureClips, exportPackageZip, buildInventory, extractProgress, cancelExtract, loadProgress, cancelLoad, status, split })
+                exportTexturePng, exportTextureClips, exportPackageZip, exportConverted, buildInventory, extractProgress, cancelExtract, loadProgress, cancelLoad, status, split })
                 if (control != null && !String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
             names.Sort(StringComparer.Ordinal);
             return String.Join(",", names.ToArray()) + "; RowsPerPage=" + PageSize.ToString(CultureInfo.InvariantCulture)
@@ -1277,7 +1283,7 @@ namespace Dqix.Working
             "AllFilesSearch", "AllFilesCategoryFilter", "AllFilesFormatFilter", "AllFilesExtensionFilter",
             "AllFilesContainerFilter", "AllFilesStatusFilter", "AllFilesExtractionFilter", "AllFilesUnknownsOnly",
             "AllFilesResetFilters", "AllFilesSortOrder", "AllFilesList", "AllFilesDetails", "AllFileOffset", "AllFileLength",
-            "ShowByteRange", "AllFileHex", "AllFilesOpenChildren", "OpenInViewer", "ExtractSelectedFiles", "ExportTextureMemberPng", "ExportTextureMemberClips", "ExportPackageZip",
+            "ShowByteRange", "AllFileHex", "AllFilesOpenChildren", "OpenInViewer", "ExtractSelectedFiles", "ExportTextureMemberPng", "ExportTextureMemberClips", "ExportPackageZip", "ExportConverted",
             "AllFilesBreadcrumbs", "AllFilesPageFirst", "AllFilesPagePrev", "AllFilesPageNext", "AllFilesPageLast",
             "AllFilesPageLabel",             "AllFilesStatus", "AllFilesSplit", "AllFilesBuildInventory", "AllFilesExtractProgress",
             "AllFilesCancelExtract", "AllFilesLoadProgress", "AllFilesCancelLoad"
@@ -2120,12 +2126,23 @@ namespace Dqix.Working
             pageLast.Enabled = view.Count > 0 && pageIndex + 1 < pages;
             pageLabel.Text = view.Count == 0 ? "no rows" : DqixCatalogPaging.Describe(pageIndex, view.Count, PageSize);
             bool hasRow = currentRow != null;
-            openChildren.Enabled = hasRow && currentRow.ChildCount > 0;
-            openViewer.Enabled = hasRow;
-            extractSelected.Enabled = !extracting && (hasRow || list.SelectedItems.Count > 0);
-            exportTexturePng.Enabled = !extracting && hasRow && DqixTextureMember.IsTextureMember(currentRow.OriginalFilename);
-            exportTextureClips.Enabled = !extracting && hasRow && String.Equals(DqixTextureMember.ExtensionOf(currentRow.OriginalFilename), ".bcfg", StringComparison.OrdinalIgnoreCase);
-            exportPackageZip.Enabled = !extracting && hasRow && IsPackageRow(currentRow);
+            bool busy = extracting || converting;
+            openChildren.Enabled = !busy && hasRow && currentRow.ChildCount > 0;
+            openViewer.Enabled = !busy && hasRow;
+            extractSelected.Enabled = !busy && (hasRow || list.SelectedItems.Count > 0);
+            exportTexturePng.Enabled = !busy && hasRow && DqixTextureMember.IsTextureMember(currentRow.OriginalFilename);
+            exportTextureClips.Enabled = !busy && hasRow && String.Equals(DqixTextureMember.ExtensionOf(currentRow.OriginalFilename), ".bcfg", StringComparison.OrdinalIgnoreCase);
+            exportPackageZip.Enabled = !busy && hasRow && IsPackageRow(currentRow);
+            bool convertedPossible = hasRow && CanExportConverted(currentRow);
+            if (!convertedPossible)
+            {
+                foreach (object item in list.SelectedItems)
+                {
+                    DqixInventoryRow chosen = item as DqixInventoryRow;
+                    if (chosen != null && CanExportConverted(chosen)) { convertedPossible = true; break; }
+                }
+            }
+            exportConverted.Enabled = !busy && convertedPossible;
             pageLabel.AccessibleName = "Page " + (pageIndex + 1).ToString(CultureInfo.InvariantCulture) + " of " + pages.ToString(CultureInfo.InvariantCulture);
         }
 
@@ -2267,6 +2284,8 @@ namespace Dqix.Working
             Field(text, "Layer", row.Layer);
             Field(text, "Note", row.Note);
             text.AppendLine("Extension: " + (row.Extension.Length == 0 ? NoExtension : row.Extension));
+            DqixCovGapExports.DqixExportRoute converted = ConvertedExportRoute(row);
+            text.AppendLine("Converted export: " + (converted.Supported ? converted.Description + " [" + converted.Converter + "]" : "none - " + converted.Reason));
             text.AppendLine("Open panel: " + (String.IsNullOrEmpty(lastOpenMessage) ? "(not requested yet)" : lastOpenMessage));
             details.Text = text.ToString();
         }
@@ -2479,6 +2498,25 @@ namespace Dqix.Working
             return bytes.ToArray();
         }
 
+        List<DqixTextureMemberSource> ReadSiblingSources(DqixResourceSession session, DqixInventoryRow row)
+        {
+            List<DqixTextureMemberSource> sources = new List<DqixTextureMemberSource>();
+            if (inventory == null || row == null) return sources;
+            foreach (DqixInventoryRow sibling in inventory.Entries)
+            {
+                if (sibling == null || sibling == row) continue;
+                if (!String.Equals(sibling.ParentResourceId, row.ParentResourceId, StringComparison.Ordinal)) continue;
+                if (!DqixTextureMember.IsImageMember(sibling.OriginalFilename) && !String.Equals(DqixTextureMember.ExtensionOf(sibling.OriginalFilename), ".ncer", StringComparison.OrdinalIgnoreCase)) continue;
+                try
+                {
+                    if (sibling.Size > DqixTextureMember.MaxMemberBytes) continue;
+                    sources.Add(new DqixTextureMemberSource(MemberPathForRow(sibling), ReadResourceBytes(session, sibling)));
+                }
+                catch (Exception) { }
+            }
+            return sources;
+        }
+
         public DqixTextureMemberPreview ReadTextureMember(DqixInventoryRow row)
         {
             if (row == null) return DqixTextureMember.Refuse("", "no inventory row given.");
@@ -2486,23 +2524,294 @@ namespace Dqix.Working
                 return DqixTextureMember.Refuse(row.OriginalFilename, "All Files PNG export supports texture-member formats (BNCG, BNCL, BNSC, NCGR, NCLR, BCFG).");
             DqixResourceSession session = EnsureSession();
             byte[] targetBytes = ReadResourceBytes(session, row);
-            List<DqixTextureMemberSource> sources = new List<DqixTextureMemberSource>();
-            if (inventory != null)
+            List<DqixTextureMemberSource> sources = ReadSiblingSources(session, row);
+            return DqixTextureMember.Read(targetBytes, MemberPathForRow(row), sources);
+        }
+
+        public DqixCovGapExports.DqixExportRoute ConvertedExportRoute(DqixInventoryRow row)
+        {
+            if (row == null) return DqixCovGapExports.ResolveExportRoute("", "", "", "");
+            return DqixCovGapExports.ResolveExportRoute(row.ResourceCategory, row.DetectedFormat, row.OriginalFilename, row.OriginalPath);
+        }
+
+        public bool CanExportConverted(DqixInventoryRow row)
+        {
+            return row != null && ConvertedExportRoute(row).Supported;
+        }
+
+        byte[] ReadConvertedResourceBytes(DqixResourceSession session, DqixInventoryRow row)
+        {
+            if (row == null) throw new ArgumentNullException("row");
+            long size = session.Size(row.ResourceId);
+            if (size > DqixTextureMember.MaxMemberBytes)
+                throw new InvalidDataException("Resource length " + size.ToString(CultureInfo.InvariantCulture) + " exceeds the " + DqixTextureMember.MaxMemberBytes.ToString(CultureInfo.InvariantCulture) + "-byte converted-export limit.");
+            List<byte> bytes = new List<byte>((int)size);
+            long offset = 0;
+            while (offset < size)
             {
-                foreach (DqixInventoryRow sibling in inventory.Entries)
+                int wanted = (int)Math.Min((long)DqixResourceAccess.MaxRangeBytes, size - offset);
+                byte[] chunk = session.ReadRange(row.ResourceId, offset, wanted);
+                if (chunk.Length == 0) break;
+                bytes.AddRange(chunk);
+                offset += chunk.Length;
+            }
+            if (bytes.Count != size) throw new InvalidDataException("Read " + bytes.Count.ToString(CultureInfo.InvariantCulture) + " of " + size.ToString(CultureInfo.InvariantCulture) + " bytes for " + row.ResourceId + ".");
+            return bytes.ToArray();
+        }
+
+        public DqixCovGapExports.DqixConvertedExportResult ExportConverted(DqixInventoryRow row, string destinationFolder)
+        {
+            DqixCovGapExports.DqixConvertedExportResult result = new DqixCovGapExports.DqixConvertedExportResult();
+            if (row == null)
+            {
+                result.Status = "refused"; result.Message = "No row selected.";
+                status.Text = "All Files: select a row before exporting converted output.";
+                return result;
+            }
+            result.ResourceId = row.ResourceId; result.OriginalPath = row.OriginalPath;
+            try
+            {
+                DqixCovGapExports.DqixExportRoute route = ConvertedExportRoute(row);
+                result.Family = route.Family; result.Format = route.Format; result.Converter = route.Converter; result.OutputKind = route.OutputKind;
+                if (!route.Supported) { result.Status = "refused"; result.Message = route.Reason; }
+                else
                 {
-                    if (sibling == null || sibling == row) continue;
-                    if (!String.Equals(sibling.ParentResourceId, row.ParentResourceId, StringComparison.Ordinal)) continue;
-                    if (!DqixTextureMember.IsImageMember(sibling.OriginalFilename)) continue;
-                    try
-                    {
-                        if (sibling.Size > DqixTextureMember.MaxMemberBytes) continue;
-                        sources.Add(new DqixTextureMemberSource(MemberPathForRow(sibling), ReadResourceBytes(session, sibling)));
-                    }
-                    catch (Exception) { }
+                    DqixResourceSession session = EnsureSession();
+                    byte[] bytes = ReadConvertedResourceBytes(session, row);
+                    List<DqixTextureMemberSource> siblings = route.Family == "texture-member" ? ReadSiblingSources(session, row) : new List<DqixTextureMemberSource>();
+                    result = DqixCovGapExports.ExportConvertedRow(row.ResourceId, row.OriginalPath, row.ResourceCategory, row.DetectedFormat, row.OriginalFilename, bytes, siblings, destinationFolder, CancellationToken.None);
                 }
             }
-            return DqixTextureMember.Read(targetBytes, MemberPathForRow(row), sources);
+            catch (Exception error) { result.Status = "refused"; result.Message = error.Message; }
+            if (result.Status == "pass")
+            {
+                lastOpenMessage = "Converted export: " + result.Converter + " in " + result.Folder;
+                status.Text = "All Files: exported converted " + result.Converter + " for " + row.OriginalFilename + " to " + result.Folder + " (" + result.Message + ").";
+            }
+            else status.Text = "All Files: converted export refused for " + row.OriginalFilename + ": " + result.Message;
+            return result;
+        }
+
+        public DqixCovGapExports.DqixConvertedBatchResult ExportConvertedBatch(IEnumerable<DqixInventoryRow> rows, string destinationFolder)
+        {
+            return ExportConvertedBatch(rows, destinationFolder, CancellationToken.None, null);
+        }
+
+        public DqixCovGapExports.DqixConvertedBatchResult ExportConvertedBatch(IEnumerable<DqixInventoryRow> rows, string destinationFolder, CancellationToken token, Action<int, int> progress)
+        {
+            List<DqixInventoryRow> list = new List<DqixInventoryRow>();
+            if (rows != null) foreach (DqixInventoryRow row in rows) if (row != null) list.Add(row);
+            DqixCovGapExports.DqixConvertedBatchResult result = new DqixCovGapExports.DqixConvertedBatchResult();
+            result.Destination = destinationFolder ?? ""; result.Total = list.Count;
+            if (list.Count == 0)
+            {
+                result.Failures.Add("No rows were selected.");
+                status.Text = "All Files: " + result.Summary;
+                return result;
+            }
+            if (list.Count > MaxBatchFiles)
+            {
+                result.Failures.Add("Batch refused: " + list.Count.ToString(CultureInfo.InvariantCulture) + " rows exceeds the limit of " + MaxBatchFiles.ToString(CultureInfo.InvariantCulture) + ".");
+                status.Text = "All Files: " + result.Summary;
+                return result;
+            }
+            try
+            {
+                DqixExportRules.RequireNewFolder(destinationFolder);
+                string folder = Path.GetFullPath(destinationFolder).TrimEnd('\\', '/');
+                result.Destination = folder;
+                if (!Directory.Exists(folder)) Directory.CreateDirectory(folder);
+                using (DqixResourceSession session = DqixResourceAccess.Open(romPath))
+                {
+                    result = ExportConvertedBatchCore(session, list, folder, token, progress, result);
+                    status.Text = "All Files: " + result.Summary;
+                    return result;
+                }
+            }
+            catch (Exception error)
+            {
+                result.Failed = 1; result.Failures.Add(error.Message);
+                status.Text = "All Files: " + result.Summary;
+                return result;
+            }
+        }
+
+        DqixCovGapExports.DqixConvertedBatchResult ExportConvertedBatchCore(DqixResourceSession session, List<DqixInventoryRow> list, string folder, CancellationToken token, Action<int, int> progress, DqixCovGapExports.DqixConvertedBatchResult result)
+        {
+            result.ManifestPath = Path.Combine(folder, "converted-export-manifest.txt");
+            HashSet<string> used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            StringBuilder manifest = new StringBuilder();
+            for (int index = 0; index < list.Count; index++)
+            {
+                if (token.IsCancellationRequested) { result.Cancelled = true; break; }
+                DqixInventoryRow row = list[index];
+                DqixCovGapExports.DqixExportRoute route = ConvertedExportRoute(row);
+                DqixCovGapExports.DqixConvertedExportResult rowResult;
+                try
+                {
+                    string relative = DqixAllFilesStore.SafeRelativePath(row);
+                    if (!used.Add(relative)) throw new IOException("duplicate relative path " + relative + " in this batch.");
+                    string rowFolder = Path.GetFullPath(Path.Combine(folder, relative + ".converted"));
+                    if (!DqixExportRules.IsAtOrUnder(rowFolder, folder) || String.Equals(rowFolder, folder, StringComparison.OrdinalIgnoreCase)) throw new IOException("target escapes the destination folder.");
+                    if (!route.Supported)
+                    {
+                        rowResult = new DqixCovGapExports.DqixConvertedExportResult();
+                        rowResult.Status = "refused"; rowResult.ResourceId = row.ResourceId; rowResult.OriginalPath = row.OriginalPath;
+                        rowResult.Family = route.Family; rowResult.Format = route.Format; rowResult.Message = route.Reason; rowResult.Folder = rowFolder;
+                    }
+                    else
+                    {
+                        byte[] bytes = ReadConvertedResourceBytes(session, row);
+                        List<DqixTextureMemberSource> siblings = route.Family == "texture-member" ? ReadSiblingSources(session, row) : new List<DqixTextureMemberSource>();
+                        rowResult = DqixCovGapExports.ExportConvertedRow(row.ResourceId, row.OriginalPath, row.ResourceCategory, row.DetectedFormat, row.OriginalFilename, bytes, siblings, rowFolder, token);
+                    }
+                }
+                catch (Exception error)
+                {
+                    rowResult = new DqixCovGapExports.DqixConvertedExportResult();
+                    rowResult.Status = "refused"; rowResult.ResourceId = row.ResourceId; rowResult.OriginalPath = row.OriginalPath;
+                    rowResult.Family = route.Family; rowResult.Format = route.Format; rowResult.Converter = route.Converter; rowResult.Message = error.Message;
+                }
+                result.Rows.Add(rowResult);
+                if (rowResult.Status == "cancelled") { result.Cancelled = true; break; }
+                if (rowResult.Status == "pass")
+                {
+                    result.Written++;
+                    manifest.Append("PASS\t").Append(row.ResourceId).Append('\t').Append(rowResult.Folder).Append('\t').Append(rowResult.Converter).Append("\t").Append(String.Join(";", rowResult.Files.ToArray())).Append("\r\n");
+                }
+                else
+                {
+                    result.Refused++;
+                    result.Failures.Add(row.ResourceId + ": " + rowResult.Message);
+                    manifest.Append("REFUSED\t").Append(row.ResourceId).Append('\t').Append(row.OriginalPath).Append('\t').Append((rowResult.Message ?? "").Replace('\r', ' ').Replace('\n', ' ')).Append("\r\n");
+                }
+                if (progress != null) progress(index + 1, list.Count);
+            }
+            if (token.IsCancellationRequested) result.Cancelled = true;
+            StringBuilder header = new StringBuilder();
+            header.Append("Kind=dqix-converted-export-batch\r\n");
+            header.Append("Destination=").Append(folder).Append("\r\n");
+            header.Append("Status=").Append(result.Cancelled ? "cancelled" : "complete").Append("\r\n");
+            header.Append("Total=").Append(result.Total.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+            header.Append("Written=").Append(result.Written.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+            header.Append("Refused=").Append(result.Refused.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+            header.Append("Failed=").Append(result.Failed.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+            header.Append("Cancelled=").Append(result.Cancelled ? "yes" : "no").Append("\r\n\r\n");
+            File.WriteAllText(result.ManifestPath, header.ToString() + manifest.ToString(), new UTF8Encoding(false));
+            return result;
+        }
+
+        public bool StartExportConvertedBatch(IEnumerable<DqixInventoryRow> rows, string destinationFolder)
+        {
+            if (extracting || converting) return false;
+            List<DqixInventoryRow> list = new List<DqixInventoryRow>();
+            if (rows != null) foreach (DqixInventoryRow row in rows) if (row != null) list.Add(row);
+            string destination = destinationFolder ?? "";
+            if (list.Count == 0)
+            {
+                lastConvertedBatch = new DqixCovGapExports.DqixConvertedBatchResult { Destination = destination, Failures = { "No rows were selected." } };
+                status.Text = "All Files: " + lastConvertedBatch.Summary;
+                return false;
+            }
+            string targetRom = romPath ?? "";
+            converting = true;
+            convertDone.Reset();
+            convertCancellation = new CancellationTokenSource();
+            CancellationToken token = convertCancellation.Token;
+            extractProgress.Minimum = 0;
+            extractProgress.Maximum = Math.Max(1, list.Count);
+            extractProgress.Value = 0;
+            extractProgress.Visible = true;
+            cancelExtract.Text = "Cancel";
+            cancelExtract.Enabled = true;
+            cancelExtract.Visible = true;
+            UpdateNavigationState();
+            status.Text = "All Files: converting " + list.Count.ToString(CultureInfo.InvariantCulture) + " file(s) on a worker...";
+            Task.Run(delegate
+            {
+                DqixCovGapExports.DqixConvertedBatchResult result;
+                try
+                {
+                    using (DqixResourceSession session = DqixResourceAccess.Open(targetRom))
+                    {
+                        result = new DqixCovGapExports.DqixConvertedBatchResult { Destination = destination, Total = list.Count };
+                        DqixExportRules.RequireNewFolder(destination);
+                        string folder = Path.GetFullPath(destination).TrimEnd('\\', '/');
+                        result.Destination = folder;
+                        if (!Directory.Exists(folder)) Directory.CreateDirectory(folder);
+                        result = ExportConvertedBatchCore(session, list, folder, token, delegate(int done, int total)
+                        {
+                            if (IsDisposed) return;
+                            try
+                            {
+                                BeginInvoke((Action)delegate
+                                {
+                                    if (IsDisposed || !converting) return;
+                                    extractProgress.Maximum = Math.Max(1, total);
+                                    extractProgress.Value = Math.Max(0, Math.Min(done, extractProgress.Maximum));
+                                    status.Text = "All Files: converting " + done.ToString(CultureInfo.InvariantCulture) + " of " + total.ToString(CultureInfo.InvariantCulture) + " file(s)...";
+                                });
+                            }
+                            catch (InvalidOperationException) { }
+                        }, result);
+                    }
+                }
+                catch (Exception error)
+                {
+                    result = new DqixCovGapExports.DqixConvertedBatchResult { Destination = destination, Total = list.Count, Failed = 1, Failures = { error.Message } };
+                }
+                FinishConvertedBatch(result);
+            });
+            return true;
+        }
+
+        void FinishConvertedBatch(DqixCovGapExports.DqixConvertedBatchResult result)
+        {
+            if (IsDisposed) { converting = false; try { convertDone.Set(); } catch (ObjectDisposedException) { } return; }
+            try
+            {
+                BeginInvoke((Action)delegate
+                {
+                    if (IsDisposed) { converting = false; try { convertDone.Set(); } catch (ObjectDisposedException) { } return; }
+                    converting = false;
+                    lastConvertedBatch = result;
+                    extractProgress.Visible = false;
+                    cancelExtract.Visible = false;
+                    cancelExtract.Enabled = false;
+                    CancellationTokenSource finished = convertCancellation;
+                    convertCancellation = null;
+                    if (finished != null) { try { finished.Dispose(); } catch (Exception) { } }
+                    status.Text = "All Files: " + result.Summary;
+                    UpdateNavigationState();
+                    try { convertDone.Set(); } catch (ObjectDisposedException) { }
+                });
+            }
+            catch (InvalidOperationException) { converting = false; try { convertDone.Set(); } catch (ObjectDisposedException) { } }
+        }
+
+        public bool WaitForConvertedBatch(int millisecondsTimeout)
+        {
+            System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+            while (converting && watch.ElapsedMilliseconds < millisecondsTimeout)
+            {
+                Application.DoEvents();
+                Thread.Sleep(10);
+            }
+            return !converting;
+        }
+
+        void PromptExportConverted()
+        {
+            if (extracting || converting) { status.Text = "All Files: another export or extraction is already running. Select Cancel to stop it first."; return; }
+            List<DqixInventoryRow> rows = SelectedRows();
+            if (rows.Count == 0) { status.Text = "All Files: select one or more rows before exporting converted output."; return; }
+            using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+            {
+                dialog.Description = rows.Count == 1 ? "Choose a new or empty folder for the converted export" : "Choose a new or empty folder for the converted batch (one folder per row plus a manifest)";
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                if (rows.Count == 1) ExportConverted(rows[0], dialog.SelectedPath);
+                else StartExportConvertedBatch(rows, dialog.SelectedPath);
+            }
         }
 
         public string ExportTexturePng(DqixInventoryRow row, string destinationPath)
@@ -2619,7 +2928,7 @@ namespace Dqix.Working
         /// </summary>
         public bool StartExtractBatch(IEnumerable<DqixInventoryRow> rows, string destinationFolder)
         {
-            if (extracting) return false;
+            if (extracting || converting) return false;
             List<DqixInventoryRow> list = new List<DqixInventoryRow>();
             if (rows != null) foreach (DqixInventoryRow row in rows) if (row != null) list.Add(row);
             string destination = destinationFolder ?? "";
@@ -2703,6 +3012,14 @@ namespace Dqix.Working
 
         public void CancelExtractBatch()
         {
+            if (converting && convertCancellation != null)
+            {
+                try { convertCancellation.Cancel(); } catch (ObjectDisposedException) { }
+                cancelExtract.Enabled = false;
+                cancelExtract.Text = "Cancelling...";
+                status.Text = "All Files: cancelling converted export; completed row folders are kept and the partial folder is removed...";
+                return;
+            }
             if (!extracting || extractCancellation == null) return;
             try { extractCancellation.Cancel(); } catch (ObjectDisposedException) { }
             cancelExtract.Enabled = false;
@@ -2773,7 +3090,7 @@ namespace Dqix.Working
 
         void PromptExtractSelected()
         {
-            if (extracting) { status.Text = "All Files: an extraction is already running. Select Cancel to stop it first."; return; }
+            if (extracting || converting) { status.Text = "All Files: an export or extraction is already running. Select Cancel to stop it first."; return; }
             List<DqixInventoryRow> rows = SelectedRows();
             if (rows.Count == 0) { status.Text = "All Files: select one or more rows before extracting."; return; }
             using (FolderBrowserDialog dialog = new FolderBrowserDialog())
