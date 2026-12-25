@@ -757,6 +757,16 @@ try{
         while($playBrowser.IsAnimating -and $wait.Elapsed.TotalSeconds -lt 5){[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 10}
         Assert 'With Loop off, playback stops on the last frame' (!$playBrowser.IsAnimating -and $playBrowser.AnimationFrame -eq 1 -and $playButton.Text -eq 'Play')
     }finally{$playBrowser.Dispose()}
+    # Camera reset and matching defaults/limits across model, map and equipment cameras.
+    $modelCam=[DqixModelCamera]::new();$areaCam=[DqixAreaCamera]::new();$playerCam=[DqixPlayerPreviewCamera]::new()
+    $modelCam.Orbit(0,10);$areaCam.Orbit(0,10);$playerCam.Orbit(0,10)
+    Assert 'Orbit pitch limit matches across model, map and equipment cameras' ([Math]::Abs($modelCam.Pitch-1.4) -lt 1e-9 -and [Math]::Abs($areaCam.Pitch-1.4) -lt 1e-9 -and [Math]::Abs($playerCam.Pitch-1.4) -lt 1e-9)
+    $modelCam=[DqixModelCamera]::new();$areaCam=[DqixAreaCamera]::new();$playerCam=[DqixPlayerPreviewCamera]::new()
+    Assert 'Default view orientation matches across model, map and equipment cameras' ($modelCam.Yaw -eq 0.5 -and $modelCam.Pitch -eq 0.15 -and $areaCam.Yaw -eq 0.5 -and $areaCam.Pitch -eq 0.15 -and $playerCam.Yaw -eq 0.5 -and $playerCam.Pitch -eq 0.15 -and $playerCam.Distance -eq 1.0)
+    $playerCam.Orbit(0.4,0.3);$playerCam.ZoomBy(0.85);$playerCam.Pan(20,-10)
+    Assert 'Equipment orbit, multiplicative zoom and pan change the view' ([Math]::Abs($playerCam.Distance-0.85) -lt 1e-9 -and $playerCam.PanX -ne 0 -and $playerCam.PanY -ne 0)
+    $playerCam.Reset()
+    Assert 'Equipment Reset restores yaw, pitch, distance and pan' ($playerCam.Yaw -eq 0.5 -and $playerCam.Pitch -eq 0.15 -and $playerCam.Distance -eq 1.0 -and $playerCam.PanX -eq 0 -and $playerCam.PanY -eq 0)
     $emptyBrowser=[DqixModelBrowser]::new($library,$options)
     try{
         $refused=$false;$reason=''

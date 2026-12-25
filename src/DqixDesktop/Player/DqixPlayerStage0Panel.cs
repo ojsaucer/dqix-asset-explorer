@@ -784,7 +784,7 @@ public sealed class DqixPlayerStage0Panel : UserControl
     readonly Stopwatch playbackClock = new Stopwatch();
     readonly Dictionary<string, RigRenderCache> rigCaches = new Dictionary<string, RigRenderCache>(StringComparer.Ordinal);
     readonly Dictionary<string, string> selectedClipByRig = new Dictionary<string, string>(StringComparer.Ordinal);
-    bool dragging;
+    bool dragging, panning;
     Point lastMouse;
     bool suppressChange;
     bool suppressClipChange;
@@ -867,33 +867,44 @@ public sealed class DqixPlayerStage0Panel : UserControl
         Button right = new Button { Text = "Rotate right", AutoSize = true, Name = "Stage0RotateRight" };
         right.Click += delegate { viewCamera.Orbit(0.26, 0); UpdateCameraLabel(); RenderStage0(); };
         Button zoomIn = new Button { Text = "Zoom +", AutoSize = true, Name = "Stage0ZoomIn" };
-        zoomIn.Click += delegate { viewCamera.Zoom(-0.1); UpdateCameraLabel(); RenderStage0(); };
+        zoomIn.Click += delegate { viewCamera.ZoomBy(0.85); UpdateCameraLabel(); RenderStage0(); };
         Button zoomOut = new Button { Text = "Zoom -", AutoSize = true, Name = "Stage0ZoomOut" };
-        zoomOut.Click += delegate { viewCamera.Zoom(0.1); UpdateCameraLabel(); RenderStage0(); };
+        zoomOut.Click += delegate { viewCamera.ZoomBy(1.0 / 0.85); UpdateCameraLabel(); RenderStage0(); };
+        Button resetView = new Button { Text = "Reset view", AutoSize = true, Name = "Stage0ResetView" };
+        resetView.AccessibleName = "Reset camera to the default view";
+        resetView.Click += delegate { viewCamera.Reset(); UpdateCameraLabel(); RenderStage0(); };
         camera.AutoSize = true; camera.Name = "Stage0CameraState";
-        tools.Controls.Add(left); tools.Controls.Add(right); tools.Controls.Add(zoomIn); tools.Controls.Add(zoomOut); tools.Controls.Add(camera);
+        tools.Controls.Add(left); tools.Controls.Add(right); tools.Controls.Add(zoomIn); tools.Controls.Add(zoomOut); tools.Controls.Add(resetView); tools.Controls.Add(camera);
         layout.Controls.Add(tools, 0, 1);
 
         canvas.Dock = DockStyle.Fill; canvas.SizeMode = PictureBoxSizeMode.Zoom; canvas.BackColor = Color.FromArgb(BackgroundR, BackgroundG, BackgroundB);
         canvas.Name = "Stage0Canvas"; canvas.TabStop = true; canvas.BorderStyle = BorderStyle.FixedSingle;
-        canvas.MouseDown += delegate(object sender, MouseEventArgs e) { if (e.Button != MouseButtons.Left) return; canvas.Focus(); dragging = true; lastMouse = e.Location; canvas.Capture = true; };
+        canvas.MouseDown += delegate(object sender, MouseEventArgs e)
+        {
+            canvas.Focus();
+            if (e.Button == MouseButtons.Left) dragging = true;
+            else if (e.Button == MouseButtons.Right) panning = true;
+            else return;
+            lastMouse = e.Location; canvas.Capture = true;
+        };
         canvas.MouseMove += delegate(object sender, MouseEventArgs e)
         {
-            if (!dragging) return;
-            viewCamera.Orbit((e.X - lastMouse.X) * 0.01, (e.Y - lastMouse.Y) * 0.01);
+            if (!dragging && !panning) return;
+            if (dragging) viewCamera.Orbit((e.X - lastMouse.X) * 0.01, (e.Y - lastMouse.Y) * 0.01);
+            else viewCamera.Pan(e.X - lastMouse.X, e.Y - lastMouse.Y);
             lastMouse = e.Location; UpdateCameraLabel(); RenderStage0();
         };
-        canvas.MouseUp += delegate { dragging = false; canvas.Capture = false; };
-        canvas.MouseCaptureChanged += delegate { if (!canvas.Capture) dragging = false; };
-        canvas.MouseWheel += delegate(object sender, MouseEventArgs e) { viewCamera.Zoom(e.Delta > 0 ? -0.1 : 0.1); UpdateCameraLabel(); RenderStage0(); };
+        canvas.MouseUp += delegate { dragging = false; panning = false; canvas.Capture = false; };
+        canvas.MouseCaptureChanged += delegate { if (!canvas.Capture) { dragging = false; panning = false; } };
+        canvas.MouseWheel += delegate(object sender, MouseEventArgs e) { viewCamera.ZoomBy(e.Delta > 0 ? 0.85 : 1.0 / 0.85); UpdateCameraLabel(); RenderStage0(); };
         canvas.KeyDown += delegate(object sender, KeyEventArgs e)
         {
             if (e.KeyCode == Keys.Left) { viewCamera.Orbit(-0.1, 0); e.Handled = true; }
             else if (e.KeyCode == Keys.Right) { viewCamera.Orbit(0.1, 0); e.Handled = true; }
             else if (e.KeyCode == Keys.Up) { viewCamera.Orbit(0, -0.1); e.Handled = true; }
             else if (e.KeyCode == Keys.Down) { viewCamera.Orbit(0, 0.1); e.Handled = true; }
-            else if (e.KeyCode == Keys.Add || e.KeyCode == Keys.Oemplus) { viewCamera.Zoom(-0.1); e.Handled = true; }
-            else if (e.KeyCode == Keys.Subtract || e.KeyCode == Keys.OemMinus) { viewCamera.Zoom(0.1); e.Handled = true; }
+            else if (e.KeyCode == Keys.Add || e.KeyCode == Keys.Oemplus) { viewCamera.ZoomBy(0.85); e.Handled = true; }
+            else if (e.KeyCode == Keys.Subtract || e.KeyCode == Keys.OemMinus) { viewCamera.ZoomBy(1.0 / 0.85); e.Handled = true; }
             if (e.Handled) { UpdateCameraLabel(); RenderStage0(); }
         };
         layout.Controls.Add(canvas, 0, 2);

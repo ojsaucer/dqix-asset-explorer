@@ -53,8 +53,27 @@ public static class DqixPlayerPreviewRenderAdapter
         // current model radius before applying the bounded world-space clamp.
         if (sessionCamera != null) { camera.Yaw = sessionCamera.Yaw; camera.Pitch = sessionCamera.Pitch; }
         camera.Fit(width / (double)Math.Max(1, height));
-        double distanceFactor = sessionCamera == null ? 1.0 : Math.Max(0.1, Math.Min(20.0, sessionCamera.Distance));
-        camera.Distance = Math.Max(camera.Radius * 1.1, Math.Min(camera.Radius * 20, camera.Distance * distanceFactor));
+        double distanceFactor = sessionCamera == null ? 1.0 : Math.Max(0.02, Math.Min(20.0, sessionCamera.Distance));
+        camera.Distance = DqixModelCamera.ClampDistance(camera.Distance * distanceFactor, camera.Radius);
+        if (sessionCamera != null && (sessionCamera.PanX != 0 || sessionCamera.PanY != 0))
+        {
+            Vector3D forward = camera.Center - camera.Position;
+            if (forward.LengthSquared > 1e-18)
+            {
+                forward.Normalize();
+                Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
+                if (right.LengthSquared > 1e-18)
+                {
+                    right.Normalize();
+                    Vector3D up = Vector3D.CrossProduct(right, forward); up.Normalize();
+                    double panScale = camera.Radius * distanceFactor;
+                    camera.Center = new Point3D(
+                        camera.Center.X + right.X * sessionCamera.PanX * panScale + up.X * sessionCamera.PanY * panScale,
+                        camera.Center.Y + right.Y * sessionCamera.PanX * panScale + up.Y * sessionCamera.PanY * panScale,
+                        camera.Center.Z + right.Z * sessionCamera.PanX * panScale + up.Z * sessionCamera.PanY * panScale);
+                }
+            }
+        }
         DqixModelFrame frame = new DqixModelFrame(width, height, backgroundR, backgroundG, backgroundB);
         // Same face rule as the model preview: single-sided parts cull back faces, double-sided
         // parts draw both faces.

@@ -1533,18 +1533,18 @@ public static class DqixAreaScenes
 public sealed class DqixAreaCamera
 {
     public Point3D Eye, Focus;
-    public double Yaw = .5, Pitch = .65, Radius = 1;
+    public double Yaw = .5, Pitch = .15, Radius = 1;
     public Vector3D Forward { get { return new Vector3D(-Math.Sin(Yaw) * Math.Cos(Pitch), -Math.Sin(Pitch), -Math.Cos(Yaw) * Math.Cos(Pitch)); } }
     public void Fit(Rect3D bounds, double aspect)
     {
         Focus = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
-        Radius = Math.Max(.01, new Vector3D(bounds.SizeX, bounds.SizeY, bounds.SizeZ).Length / 2); Yaw = .5; Pitch = .65;
+        Radius = Math.Max(.01, new Vector3D(bounds.SizeX, bounds.SizeY, bounds.SizeZ).Length / 2); Yaw = .5; Pitch = .15;
         var c = new DqixModelCamera { Center = Focus, Radius = Radius, Yaw = Yaw, Pitch = Pitch }; c.Fit(aspect); Eye = c.Position;
     }
-    public void Look(double dx, double dy) { Yaw -= dx; Pitch = Math.Max(-1.5, Math.Min(1.5, Pitch + dy)); }
+    public void Look(double dx, double dy) { Yaw -= dx; Pitch = Math.Max(-1.4, Math.Min(1.4, Pitch + dy)); }
     public void Orbit(double dx, double dy)
     {
-        double distance = Math.Max(.01, (Eye - Focus).Length); Yaw += dx; Pitch = Math.Max(-1.5, Math.Min(1.5, Pitch + dy)); Eye = Focus - Forward * distance;
+        double distance = Math.Max(.01, (Eye - Focus).Length); Yaw += dx; Pitch = Math.Max(-1.4, Math.Min(1.4, Pitch + dy)); Eye = Focus - Forward * distance;
     }
     public void Move(double forward, double right, double up, double seconds, double speed)
     {
@@ -3532,7 +3532,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         Rect3D bounds = ready.Bounds;
         camera.Center = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
         double radius = Math.Sqrt(bounds.SizeX * bounds.SizeX + bounds.SizeY * bounds.SizeY + bounds.SizeZ * bounds.SizeZ) / 2;
-        camera.Radius = radius > 0.0001 ? radius : 1; camera.Yaw = 0.55; camera.Pitch = 0.55;
+        camera.Radius = radius > 0.0001 ? radius : 1; camera.Yaw = 0.5; camera.Pitch = 0.15;
         camera.Fit(Aspect());
         statusBase = DescribeScene(ready, phase, milliseconds);
         UpdateStatus();
@@ -3725,7 +3725,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         camera.Center = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
         double radius = Math.Sqrt(bounds.SizeX * bounds.SizeX + bounds.SizeY * bounds.SizeY + bounds.SizeZ * bounds.SizeZ) / 2;
         camera.Radius = radius > 0.0001 ? radius : 1;
-        camera.Yaw = 0.55; camera.Pitch = 0.55;
+        camera.Yaw = 0.5; camera.Pitch = 0.15;
         camera.Fit(Aspect());
         RequestRender(false);
     }
