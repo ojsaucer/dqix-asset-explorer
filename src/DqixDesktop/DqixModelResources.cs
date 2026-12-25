@@ -532,6 +532,21 @@ public sealed class DqixModelResources
         Check(full.StartsWith(root, StringComparison.OrdinalIgnoreCase) && full.IndexOf(':', 2) < 0, "Path escapes the workspace/cache or uses a stream.");
         DqixViewerStartup.NoLinks(full); return full;
     }
+    // files.csv records the absolute path every row had when the build was prepared. A copied or
+    // moved prepared build keeps those recorded paths (PreparedLocation relocates the checkpoint the
+    // same way), so an absolute path outside this build is rebased onto it by the tail below the
+    // build folder own name. Anything else still goes through LocalPath and is refused.
+    public static string InventoryPath(string workspace, string recorded)
+    {
+        if (String.IsNullOrEmpty(recorded) || !Path.IsPathRooted(recorded)) return LocalPath(workspace, recorded);
+        string root = Path.GetFullPath(workspace).TrimEnd('\\');
+        string full = Path.GetFullPath(recorded);
+        if (full.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase)) return LocalPath(workspace, full);
+        string marker = "\\" + Path.GetFileName(root) + "\\";
+        int at = full.LastIndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (at < 0) return LocalPath(workspace, recorded);
+        return LocalPath(workspace, full.Substring(at + marker.Length));
+    }
     // Per-operation memo of the palette-identity hash. LocalPath/NoLinks still run for every call site (only the file
     // read + SHA256 is reused). The explicit "changed during ..." re-hashes elsewhere are deliberately not memoized.
     private string PaletteHash(string relative, Dictionary<string, string> paletteHashes, CancellationToken token)
@@ -675,13 +690,13 @@ public sealed class DqixModelResources
                 {
                     Check(monsterRows.Count < 10000 && HashText(row[columns["SHA256"]]), "Monster package inventory bounds/hash.");
                     monsterRows.Add(new MonsterInventoryRow { Id = row[columns["Id"]], Parent = row[columns["Parent"]],
-                        Source = inventorySource, Extension = extension, Path = LocalPath(workspace, row[columns["Path"]]), SHA256 = row[columns["SHA256"]] });
+                        Source = inventorySource, Extension = extension, Path = InventoryPath(workspace, row[columns["Path"]]), SHA256 = row[columns["SHA256"]] });
                 }
                 if (signature == "BMD0")
                 {
                     var context = new DqixModelContext { OriginalId = "TEXTURE_EXPORT:" + row[columns["Id"]], Source = row[columns["Source"]],
-                        SourcePath = LocalPath(workspace, row[columns["Path"]]), SourceSHA256 = row[columns["SHA256"]],
-                        NativePath = LocalPath(workspace, row[columns["Path"]]), NativeSHA256 = row[columns["SHA256"]],
+                        SourcePath = InventoryPath(workspace, row[columns["Path"]]), SourceSHA256 = row[columns["SHA256"]],
+                        NativePath = InventoryPath(workspace, row[columns["Path"]]), NativeSHA256 = row[columns["SHA256"]],
                         WrapperChain = "" };
                     Check(HashText(context.NativeSHA256), "Native inventory hash is invalid.");
                     context.Id = Identity(context);
@@ -716,7 +731,7 @@ public sealed class DqixModelResources
                     // evidence on the member; attach/stage behaviour is unchanged.
                     uint zoneMask; int zoneSlot;
                     if (!DqixZoneObjectResources.TryDescribeExtension("nsbca", out zoneMask, out zoneSlot)) { zoneMask = 0; zoneSlot = -2; }
-                    members.Add(DqixAnimationIdentity.Create(workspace, row[columns["Path"]], LocalPath(workspace, row[columns["Path"]]),
+                    members.Add(DqixAnimationIdentity.Create(workspace, row[columns["Path"]], InventoryPath(workspace, row[columns["Path"]]),
                         "nsbca", animationHash.ToLowerInvariant(), bytes, zoneMask, zoneSlot));
                 }
                 else if (signature == "BTA0")
@@ -739,7 +754,7 @@ public sealed class DqixModelResources
                     materialBytes[parent] = total;
                     uint zoneMask; int zoneSlot;
                     if (!DqixZoneObjectResources.TryDescribeExtension("nsbta", out zoneMask, out zoneSlot)) { zoneMask = 0; zoneSlot = -2; }
-                    members.Add(DqixAnimationIdentity.Create(workspace, row[columns["Path"]], LocalPath(workspace, row[columns["Path"]]),
+                    members.Add(DqixAnimationIdentity.Create(workspace, row[columns["Path"]], InventoryPath(workspace, row[columns["Path"]]),
                         "nsbta", animationHash.ToLowerInvariant(), bytes, zoneMask, zoneSlot));
                 }
                 else if (signature == "BMA0")
@@ -762,7 +777,7 @@ public sealed class DqixModelResources
                     colourBytes[parent] = total;
                     uint zoneMask; int zoneSlot;
                     if (!DqixZoneObjectResources.TryDescribeExtension("nsbma", out zoneMask, out zoneSlot)) { zoneMask = 0; zoneSlot = -2; }
-                    members.Add(DqixAnimationIdentity.Create(workspace, row[columns["Path"]], LocalPath(workspace, row[columns["Path"]]),
+                    members.Add(DqixAnimationIdentity.Create(workspace, row[columns["Path"]], InventoryPath(workspace, row[columns["Path"]]),
                         "nsbma", animationHash.ToLowerInvariant(), bytes, zoneMask, zoneSlot));
                 }
                 else if (signature == "BTP0")
@@ -785,7 +800,7 @@ public sealed class DqixModelResources
                     patternBytes[parent] = total;
                     uint zoneMask; int zoneSlot;
                     if (!DqixZoneObjectResources.TryDescribeExtension("nsbtp", out zoneMask, out zoneSlot)) { zoneMask = 0; zoneSlot = -2; }
-                    members.Add(DqixAnimationIdentity.Create(workspace, row[columns["Path"]], LocalPath(workspace, row[columns["Path"]]),
+                    members.Add(DqixAnimationIdentity.Create(workspace, row[columns["Path"]], InventoryPath(workspace, row[columns["Path"]]),
                         "nsbtp", animationHash.ToLowerInvariant(), bytes, zoneMask, zoneSlot));
                 }
             }

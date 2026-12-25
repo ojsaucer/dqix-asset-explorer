@@ -5999,9 +5999,11 @@ public sealed class DqixTextureViewer : Form
         // to arrive.
         OpenModels();
         pages.SelectedTab = page;
-        // Two minutes, not fifteen. A model index that has not finished in two minutes is a failure to
-        // report, not a wait to extend.
-        if (!PumpUntil(delegate { return ModelBrowser.IndexReady; }, 120000, "the model index to finish")) { step.Detail = "the model index did not finish"; return step; }
+        // Wait for the build to end, not for a short clock: a cold rebuild of a moved build takes minutes.
+        // A failed build ends the wait at once with its own error text; the long bound only guards a
+        // worker that never returns.
+        if (!PumpUntil(delegate { return ModelBrowser.IndexReady || ModelBrowser.IndexFailed; }, 900000, "the model index to finish")) { step.Detail = "the model index did not finish"; return step; }
+        if (!ModelBrowser.IndexReady) { step.Detail = "the model index failed: " + (ModelBrowser.LastError ?? "no error text"); return step; }
         // Nothing to preview without -Model. Waiting here asked the panel for a result it was never told to
         // make, and the wait then ran out on a run that had asked for no model. ModelStep reports the row
         // as skipped and says why.

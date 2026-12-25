@@ -727,6 +727,17 @@ try{
     Reject 'Local path traversal rejects' {[DqixModelResources]::LocalPath($run,'..\escape')} 'escapes'
     Reject 'UNC resource rejects' {[DqixModelResources]::LocalPath($run,'\\host\share\model')} 'explicit local'
     Reject 'Alternate data stream rejects' {[DqixModelResources]::LocalPath($run,'model:payload')} 'escapes|stream|format is not supported'
+    # D2 regression: files.csv records absolute paths from the build location. A moved prepared build
+    # holds its own build folder name, so an inventory path recorded elsewhere is rebased onto this build;
+    # an absolute path without it is still refused.
+    $movedBuild = Join-Path $run 'b-1234'
+    $recordedOld = Join-Path $run 'old-location\ws\x\b-1234\UNPACKED\data\data\ani\al_qu.spr'
+    $rebased = [DqixModelResources]::InventoryPath($movedBuild, $recordedOld)
+    Assert 'A recorded inventory path from another build location rebases onto this build' ($rebased -ieq (Join-Path $movedBuild 'UNPACKED\data\data\ani\al_qu.spr'))
+    $inside = Join-Path $movedBuild 'UNPACKED\data\data\ani\inside.spr'
+    Assert 'An inventory path already inside this build stays' ([DqixModelResources]::InventoryPath($movedBuild, $inside) -ieq $inside)
+    Assert 'A relative inventory path still resolves under this build' ([DqixModelResources]::InventoryPath($movedBuild, 'UNPACKED\data\rel.bin') -ieq (Join-Path $movedBuild 'UNPACKED\data\rel.bin'))
+    Reject 'A recorded inventory path with no this-build segment is still refused' {[DqixModelResources]::InventoryPath($movedBuild, 'C:\elsewhere\other\b-9999\file.bin')} 'escapes'
     $target=Join-Path $run 'junction-target';[IO.Directory]::CreateDirectory($target)|Out-Null
     $junction=Join-Path $run 'junction'
     & $env:ComSpec /c "mklink /J `"$junction`" `"$target`"" |Out-Null

@@ -471,6 +471,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     string pendingGridSelect;
 
     DqixModelIndex index;
+    bool indexFailed;
 
     ElementHost host;
 
@@ -662,6 +663,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     public string SelectedAssetId { get; private set; }
 
     public bool IndexReady { get { return index != null; } }
+    public bool IndexFailed { get { return indexFailed; } }
 
     public DqixModelResources Resources { get { return resources; } }
 
@@ -2202,7 +2204,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         if (schedulingPaused || shutdownStarted || disposed) return;
 
-        CancelPending(); index = null; Filter();
+        CancelPending(); index = null; indexFailed = false; Filter();
 
         int request = version; var source = new CancellationTokenSource(); cancellation = source;
 
@@ -2229,7 +2231,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 // that has no handle yet is dropped by Ui, and the panel then waits for an index that
                 // already exists. The callback below still does its own job: refresh the list and say
                 // where the index came from on the UI thread.
-                if (request == version) { index = ready; IsBusy = false; indexing = false; }
+                if (request == version) { index = ready; indexFailed = false; IsBusy = false; indexing = false; }
 
                 Ui(request, delegate {
 
@@ -2247,7 +2249,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                         catch (OperationCanceledException) { Ui(request, delegate { IsBusy = false; indexing = false; UpdateActionControls(); SetStatus("Model indexing cancelled."); }); }
 
-            catch (Exception error) { Ui(request, delegate { IsBusy = false; indexing = false; UpdateActionControls(); LastError = error.Message; SetStatus("Preview unavailable: model list could not load. " + error.Message); }); }
+            catch (Exception error) { Ui(request, delegate { IsBusy = false; indexing = false; indexFailed = true; UpdateActionControls(); LastError = error.Message; SetStatus("Preview unavailable: model list could not load. " + error.Message); }); }
 
             finally { source.Dispose(); Interlocked.Decrement(ref activeWorkers); }
 
