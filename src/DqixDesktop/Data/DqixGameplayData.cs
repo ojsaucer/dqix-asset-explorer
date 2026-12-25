@@ -43,6 +43,12 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
     // The row cap the caller asked for. ApplyView is re-run by the family and search controls, so the
     // cap has to live beside the loaded rows or a rebuild would forget it.
     private int viewCap = 20000;
+    // The rows the virtual grid shows, in display order. The grid reads cells through CellValueNeeded,
+    // so a 20,000-row table paints at once instead of creating 20,000 control rows on the UI thread.
+    private readonly List<DqixGameplayRow> shown = new List<DqixGameplayRow>();
+    private bool fillingFamilies;
+    private int sortColumn = -1;
+    private bool sortAscending = true;
 
     public DqixGameplayGrid()
     {
@@ -69,7 +75,7 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
         heading.Controls.Add(title); heading.Controls.Add(cancelButton);
         family.Name = "GameplayFamily"; family.Width = 220; family.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
         family.Items.Add("All families"); family.SelectedIndex = 0;
-        family.SelectedIndexChanged += delegate { ApplyView(); };
+        family.SelectedIndexChanged += delegate { if (!fillingFamilies) ApplyView(); };
         heading.Controls.Add(family);
         search.Name = "GameplaySearch"; search.Width = 220;
         search.TextChanged += delegate { ApplyView(); };
@@ -106,6 +112,9 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
         grid.AutoSizeColumnsMode = System.Windows.Forms.DataGridViewAutoSizeColumnsMode.None;
         grid.SelectionMode = System.Windows.Forms.DataGridViewSelectionMode.FullRowSelect;
         grid.AllowUserToOrderColumns = false;
+        grid.VirtualMode = true;
+        grid.CellValueNeeded += OnCellValueNeeded;
+        grid.ColumnHeaderMouseClick += OnColumnHeaderMouseClick;
         layout.Controls.Add(grid, 0, 2);
         Controls.Add(layout);
         string[] types = DqixGameplayData.FieldTypes, notes = DqixGameplayData.FieldNotes;
@@ -113,7 +122,7 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
         {
             int column = grid.Columns.Add(DqixGameplayData.Fields[i], DqixGameplayData.Fields[i] + " : " + types[i]);
             grid.Columns[column].HeaderCell.ToolTipText = notes[i];
-            grid.Columns[column].SortMode = System.Windows.Forms.DataGridViewColumnSortMode.Automatic;
+            grid.Columns[column].SortMode = System.Windows.Forms.DataGridViewColumnSortMode.Programmatic;
             int[] widths = { 250, 90, 80, 90, 360, 90, 90, 110, 300, 260 };
             grid.Columns[column].Width = widths[i];
         }
@@ -150,7 +159,7 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
                 catch (InvalidDataException) { refused++; }
             }
             DqixWorker.ThrowIfCancelled(token);
-            if (refused > 0) summary.Text = refused + " table file(s) refused.";
+            if (refused > 0) ReportSummary(refused + " table file(s) refused.");
             if (!IsHandleCreated) { loaded = read; ShowRows(read, 0); return; }
             Invoke((Action)delegate { loaded = read; ShowRows(read, 0); });
         });
@@ -214,7 +223,7 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
                 catch (IOException) { refused++; }
             }
             DqixWorker.ThrowIfCancelled(token);
-            if (refused > 0) summary.Text = refused + " table file(s) refused.";
+            if (refused > 0) ReportSummary(refused + " table file(s) refused.");
             if (!IsHandleCreated) { loaded = read; ShowRows(read, 0); return; }
             Invoke((Action)delegate { loaded = read; ShowRows(read, 0); });
         });
@@ -265,28 +274,100 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
     {
         string chosen = family.SelectedItem as string ?? "All families";
         List<DqixGameplayRow> rows = ShownRows();
-        grid.SuspendLayout();
-        grid.Rows.Clear();
-        foreach (DqixGameplayRow row in rows)
-        {
-            string meaning = String.IsNullOrEmpty(row.ParameterMeaning) ? "names not proved" : row.ParameterMeaning;
-            grid.Rows.Add(row.Table, row.Instruction, row.Opcode, row.Parameter, meaning, row.ByteOffset, row.StringIndex, row.TextEncoding, row.Text, row.Evidence);
-        }
-        grid.ResumeLayout();
-        summary.Text = "Gameplay rows: " + rows.Count + " of " + loaded.Count + " loaded" +
+        shown.Clear();
+        shown.AddRange(rows);
+        if (sortColumn >= 0) SortShown(sortColumn, sortAscending);
+        grid.RowCount = shown.Count;
+        grid.Invalidate();
+        summary.Text = "Gameplay rows: " + shown.Count + " of " + loaded.Count + " loaded" +
             (chosen == "All families" ? String.Empty : ", family " + chosen) + ".";
+    }
+
+    static string ShownValue(DqixGameplayRow row, int column)
+    {
+        switch (column)
+        {
+            case 0: return row.Table ?? String.Empty;
+            case 1: return row.Instruction.ToString(CultureInfo.InvariantCulture);
+            case 2: return row.Opcode.ToString(CultureInfo.InvariantCulture);
+            case 3: return row.Parameter.ToString(CultureInfo.InvariantCulture);
+            case 4: return String.IsNullOrEmpty(row.ParameterMeaning) ? "names not proved" : row.ParameterMeaning;
+            case 5: return row.ByteOffset.ToString(CultureInfo.InvariantCulture);
+            case 6: return row.StringIndex.ToString(CultureInfo.InvariantCulture);
+            case 7: return row.TextEncoding ?? String.Empty;
+            case 8: return row.Text ?? String.Empty;
+            case 9: return row.Evidence ?? String.Empty;
+            default: return String.Empty;
+        }
+    }
+
+    void OnCellValueNeeded(object sender, System.Windows.Forms.DataGridViewCellValueEventArgs e)
+    {
+        if (e.RowIndex < 0 || e.RowIndex >= shown.Count || e.ColumnIndex < 0 || e.ColumnIndex >= DqixGameplayData.Fields.Length) return;
+        e.Value = ShownValue(shown[e.RowIndex], e.ColumnIndex);
+    }
+
+    void OnColumnHeaderMouseClick(object sender, System.Windows.Forms.DataGridViewCellMouseEventArgs e)
+    {
+        if (e.ColumnIndex < 0 || e.ColumnIndex >= DqixGameplayData.Fields.Length) return;
+        ApplySort(e.ColumnIndex);
+    }
+
+    // Clicking a column header sorts the shown rows in place; the virtual grid repaints from the list.
+    public void ApplySort(int column)
+    {
+        if (column < 0 || column >= DqixGameplayData.Fields.Length) return;
+        if (sortColumn == column) sortAscending = !sortAscending;
+        else { sortColumn = column; sortAscending = true; }
+        SortShown(column, sortAscending);
+        for (int i = 0; i < grid.Columns.Count; i++)
+            grid.Columns[i].HeaderCell.SortGlyphDirection = i == sortColumn
+                ? (sortAscending ? System.Windows.Forms.SortOrder.Ascending : System.Windows.Forms.SortOrder.Descending)
+                : System.Windows.Forms.SortOrder.None;
+        grid.RowCount = shown.Count;
+        grid.Invalidate();
+    }
+
+    void SortShown(int column, bool ascending)
+    {
+        Comparison<DqixGameplayRow> compare = delegate(DqixGameplayRow left, DqixGameplayRow right)
+        {
+            int order;
+            if (column == 1) order = left.Instruction.CompareTo(right.Instruction);
+            else if (column == 2) order = left.Opcode.CompareTo(right.Opcode);
+            else if (column == 3) order = left.Parameter.CompareTo(right.Parameter);
+            else if (column == 5) order = left.ByteOffset.CompareTo(right.ByteOffset);
+            else if (column == 6) order = left.StringIndex.CompareTo(right.StringIndex);
+            else order = StringComparer.OrdinalIgnoreCase.Compare(ShownValue(left, column), ShownValue(right, column));
+            if (order == 0) order = StringComparer.OrdinalIgnoreCase.Compare(ShownValue(left, 0), ShownValue(right, 0));
+            return ascending ? order : -order;
+        };
+        shown.Sort(compare);
+    }
+
+    void ReportSummary(string message)
+    {
+        if (String.IsNullOrEmpty(message)) return;
+        if (!IsHandleCreated) { summary.Text = message; return; }
+        try { BeginInvoke((Action)delegate { summary.Text = message; }); }
+        catch (InvalidOperationException) { }
     }
 
     void FillFamilies()
     {
-        System.Collections.Generic.SortedSet<string> names = new System.Collections.Generic.SortedSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (DqixGameplayRow row in loaded) if (!String.IsNullOrEmpty(row.Table)) names.Add(row.Table);
-        string current = family.SelectedItem as string;
-        family.Items.Clear();
-        family.Items.Add("All families");
-        foreach (string name in names) family.Items.Add(name);
-        int index = current == null ? 0 : family.Items.IndexOf(current);
-        family.SelectedIndex = index < 0 ? 0 : index;
+        fillingFamilies = true;
+        try
+        {
+            System.Collections.Generic.SortedSet<string> names = new System.Collections.Generic.SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (DqixGameplayRow row in loaded) if (!String.IsNullOrEmpty(row.Table)) names.Add(row.Table);
+            string current = family.SelectedItem as string;
+            family.Items.Clear();
+            family.Items.Add("All families");
+            foreach (string name in names) family.Items.Add(name);
+            int index = current == null ? 0 : family.Items.IndexOf(current);
+            family.SelectedIndex = index < 0 ? 0 : index;
+        }
+        finally { fillingFamilies = false; }
     }
 
     // Every gameplay control the grid offers, named so a headless run can prove the set.

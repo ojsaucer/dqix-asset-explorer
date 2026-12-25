@@ -1033,6 +1033,7 @@ namespace Dqix.Working
         readonly TextBox lengthBox = new TextBox { Name = "AllFileLength", Width = 70, Text = "256" };
         readonly Button showBytes = new Button { Name = "ShowByteRange", Text = "Show bytes", AutoSize = true };
         readonly Label hexLabel = new Label { Name = "AllFilesHexLabel", Text = "Hex bytes", AutoSize = true, Margin = new Padding(4, 8, 4, 0) };
+        readonly Label hexNote = new Label { Text = "Bound: max " + MaxHexBytes.ToString(CultureInfo.InvariantCulture) + " bytes per read; offsets are resource-relative.", AutoSize = true, Name = "AllFilesHexNote" };
         readonly TextBox hexBox = new TextBox
         {
             Name = "AllFileHex", Dock = DockStyle.Fill, Multiline = true, ReadOnly = true,
@@ -1128,11 +1129,12 @@ namespace Dqix.Working
             navBar.Controls.Add(cancelExtract);
 
             TableLayoutPanel right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(4) };
+            right.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             right.RowStyles.Add(new RowStyle(SizeType.Percent, 46));
             right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             right.RowStyles.Add(new RowStyle(SizeType.Percent, 54));
-            FlowLayoutPanel hexTools = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Name = "AllFilesHexTools" };
+            FlowLayoutPanel hexTools = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Name = "AllFilesHexTools" };
             hexTools.Controls.Add(new Label { Text = "Offset", AutoSize = true, Margin = new Padding(2, 8, 2, 0) });
             hexTools.Controls.Add(offsetBox);
             hexTools.Controls.Add(new Label { Text = "Length", AutoSize = true, Margin = new Padding(6, 8, 2, 0) });
@@ -1141,8 +1143,9 @@ namespace Dqix.Working
             hexTools.Controls.Add(hexLabel);
             right.Controls.Add(details, 0, 0);
             right.Controls.Add(hexTools, 0, 1);
-            right.Controls.Add(new Label { Text = "Bound: max " + MaxHexBytes.ToString(CultureInfo.InvariantCulture) + " bytes per read; offsets are resource-relative.", AutoSize = true, Name = "AllFilesHexNote" }, 0, 2);
+            right.Controls.Add(hexNote, 0, 2);
             right.Controls.Add(hexBox, 0, 3);
+            right.SizeChanged += delegate { FitHexNote(); };
 
             split = new DqixThemedSplit { Name = "AllFilesSplit", Dock = DockStyle.Fill, Orientation = Orientation.Vertical };
             split.Panel1.Controls.Add(list);
@@ -1160,13 +1163,13 @@ namespace Dqix.Working
             Controls.Add(status);
 
             searchBox.TextChanged += delegate { if (!populating) ApplyFilters(); };
-            categoryFilter.SelectedIndexChanged += delegate { if (!populating) ApplyFilters(); };
-            formatFilter.SelectedIndexChanged += delegate { if (!populating) ApplyFilters(); };
-            extensionFilter.SelectedIndexChanged += delegate { if (!populating) ApplyFilters(); };
-            containerFilter.SelectedIndexChanged += delegate { if (!populating) ApplyFilters(); };
-            statusFilter.SelectedIndexChanged += delegate { if (!populating) ApplyFilters(); };
-            extractionFilter.SelectedIndexChanged += delegate { if (!populating) ApplyFilters(); };
-            sortOrder.SelectedIndexChanged += delegate { if (!populating) ApplyFilters(); };
+            categoryFilter.SelectedIndexChanged += delegate { FilterChoiceChanged(categoryFilter); };
+            formatFilter.SelectedIndexChanged += delegate { FilterChoiceChanged(formatFilter); };
+            extensionFilter.SelectedIndexChanged += delegate { FilterChoiceChanged(extensionFilter); };
+            containerFilter.SelectedIndexChanged += delegate { FilterChoiceChanged(containerFilter); };
+            statusFilter.SelectedIndexChanged += delegate { FilterChoiceChanged(statusFilter); };
+            extractionFilter.SelectedIndexChanged += delegate { FilterChoiceChanged(extractionFilter); };
+            sortOrder.SelectedIndexChanged += delegate { FilterChoiceChanged(sortOrder); };
             unknownsOnly.CheckedChanged += delegate { if (!populating) ApplyFilters(); };
             resetFilters.Click += delegate { ResetFilters(); };
             pageFirst.Click += delegate { GoToPage(0); };
@@ -1202,6 +1205,13 @@ namespace Dqix.Working
             PopulateCombo(statusFilter, new string[] { AllStatuses });
             PopulateCombo(extractionFilter, new string[] { AllExtractions });
             PopulateCombo(sortOrder, SortOrders);
+            foreach (ComboBox combo in new ComboBox[] { categoryFilter, formatFilter, extensionFilter, containerFilter, statusFilter, extractionFilter, sortOrder })
+                combo.FontChanged += delegate(object sender, EventArgs args) { FitFilterCombo((ComboBox)sender); FitFilterRows(); };
+            status.FontChanged += delegate { FitStatusHeight(); };
+            hexNote.FontChanged += delegate { FitHexNote(); };
+            FitFilterCombos();
+            tools.SizeChanged += delegate { FitFilterRows(); };
+            status.TextChanged += delegate { FitStatusHeight(); };
             RebuildBreadcrumbs();
             UpdateNavigationState();
             status.Text = "All Files: open this tab to load universal-inventory.json. Every entry stays visible, including unknown and refused rows.";
@@ -1315,7 +1325,84 @@ namespace Dqix.Working
             string next = path ?? "";
             if (!String.Equals(romPath, next, StringComparison.OrdinalIgnoreCase)) DisposeSession();
             romPath = next;
+            // The page knows the ROM it will read. Register it so the shared export rule refuses the
+            // ROM folder and the folders above it even when no command-line ROM argument was given.
+            if (!String.IsNullOrEmpty(next) && File.Exists(next)) { try { DqixExportRules.ProtectRom(next); } catch (Exception) { } }
             UpdateInventoryOffer();
+        }
+
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); FitPageLayout(); }
+        protected override void OnResize(EventArgs e) { base.OnResize(e); FitPageLayout(); }
+        protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); FitFilterCombos(); FitPageLayout(); }
+
+        void FilterChoiceChanged(ComboBox combo)
+        {
+            if (populating) return;
+            FitFilterCombo(combo);
+            ApplyFilters();
+        }
+
+        // Every filter label and the hex toolbar, bound note and status line must stay readable at
+        // 100%, 125% and 150% font scaling and at the minimum window size.
+        void FitPageLayout()
+        {
+            FitFilterRows();
+            FitHexNote();
+            FitStatusHeight();
+        }
+
+        void FitFilterCombos()
+        {
+            foreach (ComboBox combo in new ComboBox[] { categoryFilter, formatFilter, extensionFilter, containerFilter, statusFilter, extractionFilter, sortOrder })
+                FitFilterCombo(combo);
+        }
+
+        static int MeasureFilterText(string text, Font font)
+        {
+            if (String.IsNullOrEmpty(text)) return 0;
+            return TextRenderer.MeasureText(text, font, new Size(0, 0), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width;
+        }
+
+        static void FitFilterCombo(ComboBox combo)
+        {
+            if (combo == null) return;
+            int widest = 0;
+            for (int i = 0; i < combo.Items.Count && i < 64; i++)
+                widest = Math.Max(widest, MeasureFilterText(Convert.ToString(combo.Items[i], CultureInfo.InvariantCulture), combo.Font));
+            if (combo.SelectedItem != null)
+                widest = Math.Max(widest, MeasureFilterText(Convert.ToString(combo.SelectedItem, CultureInfo.InvariantCulture), combo.Font));
+            int width = Math.Min(360, Math.Max(80, widest + SystemInformation.VerticalScrollBarWidth + 14));
+            if (combo.Width != width) combo.Width = width;
+        }
+
+        void FitFilterRows()
+        {
+            if (tools == null) return;
+            int width = tools.ClientSize.Width > 0 ? tools.ClientSize.Width : tools.Width;
+            if (width <= 0) return;
+            int wanted = tools.GetPreferredSize(new Size(width, 0)).Height;
+            if (wanted < 1) return;
+            if (tools.Height != wanted) tools.Height = wanted;
+        }
+
+        void FitHexNote()
+        {
+            if (hexNote == null) return;
+            Control parent = hexNote.Parent;
+            int width = parent != null ? parent.ClientSize.Width - parent.Padding.Horizontal - 8 : ClientSize.Width - 16;
+            if (width < 80) width = 80;
+            Size wanted = new Size(width, 0);
+            if (hexNote.MaximumSize != wanted) hexNote.MaximumSize = wanted;
+        }
+
+        void FitStatusHeight()
+        {
+            if (status == null) return;
+            int width = ClientSize.Width > 0 ? ClientSize.Width : Width;
+            if (width < 120) return;
+            Size measured = TextRenderer.MeasureText(status.Text ?? "", status.Font, new Size(Math.Max(80, width - 12), 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+            int wanted = Math.Max(status.Font.Height + 10, measured.Height + 8);
+            if (status.Height != wanted) status.Height = wanted;
         }
         public void SetInventoryPath(string path) { InventoryPath = path ?? ""; }
 
@@ -1649,6 +1736,8 @@ namespace Dqix.Working
                 PopulateCombo(containerFilter, Prepend(AllContainers, containers));
                 PopulateCombo(statusFilter, Prepend(AllStatuses, statuses));
                 PopulateCombo(extractionFilter, Prepend(AllExtractions, extractions));
+                FitFilterCombos();
+                FitFilterRows();
             }
             finally { populating = false; }
             RebuildBreadcrumbs();

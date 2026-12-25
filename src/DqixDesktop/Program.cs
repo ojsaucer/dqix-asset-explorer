@@ -4260,6 +4260,14 @@ namespace Dqix
                 string romPath = Value(args, option);
                 if (!String.IsNullOrEmpty(romPath)) DqixExportRules.ProtectRom(romPath);
             }
+            // The shell can also be started with the ROM named in the environment and no ROM
+            // argument. That is the ROM the All Files page and the session open, so its folder and
+            // the folders above it must be protected too.
+            foreach (string variable in new string[] { "DQIX_ROM", "DQIX_ROM_PATH" })
+            {
+                string romPath = Environment.GetEnvironmentVariable(variable);
+                if (!String.IsNullOrEmpty(romPath) && File.Exists(romPath)) DqixExportRules.ProtectRom(romPath);
+            }
         }
 
         // Removes one staged movie export folder after its owning process has ended. The folder must be

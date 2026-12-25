@@ -146,8 +146,21 @@ public sealed class DqixResourceSession : IDisposable
         DqixResSource source = Resolve(resourceId);
         if (String.IsNullOrWhiteSpace(destinationPath)) throw new ArgumentException("A destination file is required.", "destinationPath");
         string destination = DqixExportRules.RequireNewFile(destinationPath, "resource export file name");
-        if (String.Equals(destination, romFullPath, StringComparison.OrdinalIgnoreCase))
-            throw new IOException("Export refused: the resource export file \"" + destination + "\" is inside a protected location \"" + romFullPath + "\". Choose a destination outside the ROM, the data workspace, the application folder and any prepared build.");
+        // The ROM folder and every folder above it are read-only. This check uses the ROM this
+        // session actually holds, so it holds even when startup registration never named that ROM.
+        string romFolder = Path.GetDirectoryName(romFullPath);
+        string destinationFolder = Path.GetDirectoryName(destination);
+        if (!String.IsNullOrEmpty(romFolder) && !String.IsNullOrEmpty(destinationFolder))
+        {
+            string trimmedRomFolder = romFolder.TrimEnd('\\', '/');
+            string root = Path.GetPathRoot(romFullPath);
+            bool romAtDriveRoot = !String.IsNullOrEmpty(root) && String.Equals(trimmedRomFolder, root.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+            bool destinationAtOrAboveRom = DqixExportRules.IsAtOrUnder(trimmedRomFolder, destinationFolder);
+            bool destinationInsideRom = !romAtDriveRoot && DqixExportRules.IsAtOrUnder(destinationFolder, trimmedRomFolder);
+            if (String.Equals(destination, romFullPath, StringComparison.OrdinalIgnoreCase) || destinationAtOrAboveRom || destinationInsideRom)
+                throw new IOException("Export refused: the resource export file \"" + destination + "\" is in the ROM folder \"" + romFolder +
+                    "\" or a parent folder of the ROM folder (a protected location). The ROM folder and the folders above it are read-only; choose a destination outside them.");
+        }
         if (!String.IsNullOrWhiteSpace(preparedWorkspaceRoot))
         {
             string workspace = Path.GetFullPath(preparedWorkspaceRoot).TrimEnd('\\', '/');

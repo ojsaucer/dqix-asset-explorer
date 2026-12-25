@@ -115,10 +115,39 @@ try {
     $allowed = [DqixExportRules]::RequireNewFile((Join-Path $siblingFolder 'export.bin'), 'export file name')
     Assert ($allowed -eq (Join-Path $siblingFolder 'export.bin')) 'another folder on the same drive must remain an allowed export destination'
     Assert (-not (Test-Path -LiteralPath (Join-Path $romFolder 'nested')) -and -not (Test-Path -LiteralPath (Join-Path $romFolder 'basket'))) 'refused destinations inside the ROM parent folder must not be created'
+    # WAC-07: the parents of the ROM folder are read-only destinations too. A destination folder that
+    # is a parent of the ROM folder, or a file written directly into one, is refused; a child folder
+    # that is not the ROM folder or above it stays allowed.
+    $ancestorFolder = Join-Path $run 'ancestor'
+    $ancestorRomFolder = Join-Path $ancestorFolder 'rom'
+    [void][IO.Directory]::CreateDirectory($ancestorRomFolder)
+    $ancestorRom = Join-Path $ancestorRomFolder 'dqix.nds'
+    [IO.File]::WriteAllBytes($ancestorRom, [byte[]](1, 2, 3))
+    [DqixExportRules]::Reset()
+    [DqixExportRules]::ProtectRom($ancestorRom)
+    $aboveFolder = Refused { [DqixExportRules]::RequireNewFolder($ancestorFolder) }
+    Assert ($null -ne $aboveFolder) 'a parent folder of the ROM folder must be refused as an export destination'
+    Assert ($aboveFolder -match 'read-only' -and $aboveFolder -match 'ROM folder') 'the parent-of-ROM refusal must say the ROM folder and its parents are read-only'
+    $aboveFile = Refused { [DqixExportRules]::RequireNewFile((Join-Path $ancestorFolder 'stray.spr'), 'resource export file name') }
+    Assert ($null -ne $aboveFile -and $aboveFile -match 'read-only') 'a file written directly into a parent folder of the ROM folder must be refused'
+    $grandparent = Join-Path $run 'grand'
+    $grandRomFolder = Join-Path $grandparent 'nest\rom'
+    [void][IO.Directory]::CreateDirectory($grandRomFolder)
+    $grandRom = Join-Path $grandRomFolder 'dqix.nds'
+    [IO.File]::WriteAllBytes($grandRom, [byte[]](1, 2, 3))
+    [DqixExportRules]::Reset()
+    [DqixExportRules]::ProtectRom($grandRom)
+    Assert ($null -ne (Refused { [DqixExportRules]::RequireNewFolder((Join-Path $grandparent 'nest')) })) 'a grandparent of the ROM folder must also be refused'
+    Assert ($null -ne (Refused { [DqixExportRules]::RequireNewFolder($grandparent) })) 'the top ancestor of the ROM folder must also be refused'
+    $besideMessage = $null
+    try { [DqixExportRules]::RequireNewFolder((Join-Path $grandparent 'exports')) } catch { $besideMessage = $_.Exception.Message }
+    Assert ($null -eq $besideMessage) 'a child folder beside the ROM folder must stay an allowed export destination'
+    Assert (-not (Test-Path -LiteralPath (Join-Path $ancestorFolder 'stray.spr'))) 'the refused parent-of-ROM export must not create a file'
     [DqixExportRules]::Reset()
     $programText = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\src\DqixDesktop\Program.cs'))
     $protectBlock = [regex]::Match($programText, '(?s)static void ProtectExports\(.*?\n        \}').Value
     Assert ($protectBlock -match '"-RomPath"' -and $protectBlock -match '"-Prepare"' -and $protectBlock -match 'ProtectRom\(') 'ProtectExports must register both -RomPath and -Prepare through ProtectRom'
+    Assert ($protectBlock -match 'DQIX_ROM' -and $protectBlock -match 'DQIX_ROM_PATH' -and $protectBlock -match 'GetEnvironmentVariable') 'ProtectExports must also register a ROM named by the environment through ProtectRom'
 
     Write-Host ("PASS: {0} export destination checks; 3 exporter(s) ran twice into one destination." -f $checks)
 }
