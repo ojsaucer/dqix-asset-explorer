@@ -170,6 +170,12 @@ try {
     $familyBox.SelectedIndex = 0
     [Windows.Forms.Application]::DoEvents()
     $slowWatch = [Diagnostics.Stopwatch]::StartNew()
+    # D1 regression: the virtual grid exposes one table element with no row children, so a UI
+    # Automation client that walks the window cannot drive a per-row accessible navigation over
+    # all 20,000 rows on the UI thread.
+    $gridAccessible = $grid.Grid.AccessibilityObject
+    Assert ('the virtual grid accessibility is the bounded table, not the DataGridView row tree (' + $gridAccessible.GetType().Name + ')') ($gridAccessible.GetType().Name -eq 'DqixGameplayDataGridAccessibleObject' -and $gridAccessible.Role -eq [Windows.Forms.AccessibleRole]::Table)
+    Assert 'the bounded grid accessibility reports no row children and no next sibling' ($gridAccessible.GetChildCount() -eq 0 -and $null -eq $gridAccessible.GetChild(0) -and $null -eq $gridAccessible.Navigate([Windows.Forms.AccessibleNavigation]::Next))
     $grid.ShowRows($big, 0)
     [Windows.Forms.Application]::DoEvents()
     $show20kMs = $slowWatch.ElapsedMilliseconds

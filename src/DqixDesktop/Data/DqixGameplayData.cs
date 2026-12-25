@@ -29,7 +29,7 @@ public sealed class DqixGameplayRow
 // the ParameterMeaning column and their text is marked raw.
 public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
 {
-    private readonly System.Windows.Forms.DataGridView grid = new System.Windows.Forms.DataGridView();
+    private readonly System.Windows.Forms.DataGridView grid = new DqixGameplayDataGrid();
     private readonly System.Windows.Forms.Label summary = new System.Windows.Forms.Label();
     private readonly System.Windows.Forms.Button cancelButton = new System.Windows.Forms.Button();
     // Family, search and the two exports. The family list is built from the tables that actually
@@ -402,6 +402,30 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
         ApplyView();
         summary.Text = rows.Count + " typed row(s), " + unknown + " with an unknown meaning. " + summary.Text +
             " Field order and types match the CSV header and the JSON schema.";
+    }
+}
+
+// The virtual gameplay grid holds up to 20,000 rows and reads each cell through CellValueNeeded.
+// The DataGridView accessibility tree builds one accessible row per row; a UI Automation client
+// that walks the window drives DataGridViewRowAccessibleObject.Navigate through the whole table
+// on the UI thread, and the window stops answering while it spins there (D1). Expose the grid as
+// one table element with no row children: the summary label beside it states the row count, and
+// the filter, search and export controls keep their own names and children.
+sealed class DqixGameplayDataGrid : System.Windows.Forms.DataGridView
+{
+    protected override System.Windows.Forms.AccessibleObject CreateAccessibilityInstance()
+    {
+        return new DqixGameplayDataGridAccessibleObject(this);
+    }
+
+    sealed class DqixGameplayDataGridAccessibleObject : System.Windows.Forms.Control.ControlAccessibleObject
+    {
+        private readonly DqixGameplayDataGrid owner;
+        public DqixGameplayDataGridAccessibleObject(DqixGameplayDataGrid grid) : base(grid) { owner = grid; }
+        public override string Name { get { return String.IsNullOrEmpty(owner.AccessibleName) ? "Gameplay rows" : owner.AccessibleName; } }
+        public override System.Windows.Forms.AccessibleRole Role { get { return System.Windows.Forms.AccessibleRole.Table; } }
+        public override int GetChildCount() { return 0; }
+        public override System.Windows.Forms.AccessibleObject GetChild(int index) { return null; }
     }
 }
 
