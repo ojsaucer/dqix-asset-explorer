@@ -267,8 +267,8 @@ try {
     # ---- base sets and pair map ----
     $setPd = [DqixPlayerStage0Catalog]::CreateSet('chara_pd')
     $setPc = [DqixPlayerStage0Catalog]::CreateSet('chara_pc')
-    Assert 'chara_pd Stage 0 set uses b090/p090/a090/w024' ($setPd.BodyMember -eq 'd_b090.nsbmd' -and $setPd.LegwearMember -eq 'd_p090.nsbmd' -and $setPd.ArmsMember -eq 'd_a090.nsbmd' -and $setPd.WeaponMember -eq 'd_w024.nsbmd')
-    Assert 'chara_pc Stage 0 set uses b090/p090/w024 with no arms model' ($setPc.BodyMember -eq 'p_b090.nsbmd' -and $setPc.LegwearMember -eq 'p_p090.nsbmd' -and $setPc.ArmsMember -eq '' -and $setPc.WeaponMember -eq 'p_w024.nsbmd')
+    Assert 'chara_pd Stage 0 set uses b090/p090/a090/w024 and shield s009' ($setPd.BodyMember -eq 'd_b090.nsbmd' -and $setPd.LegwearMember -eq 'd_p090.nsbmd' -and $setPd.ArmsMember -eq 'd_a090.nsbmd' -and $setPd.WeaponMember -eq 'd_w024.nsbmd' -and $setPd.ShieldMember -eq 'd_s009.nsbmd')
+    Assert 'chara_pc Stage 0 set uses b090/p090/w024 with no arms model and shield s009' ($setPc.BodyMember -eq 'p_b090.nsbmd' -and $setPc.LegwearMember -eq 'p_p090.nsbmd' -and $setPc.ArmsMember -eq '' -and $setPc.WeaponMember -eq 'p_w024.nsbmd' -and $setPc.ShieldMember -eq 'p_s009.nsbmd')
     $pdList = [string[]]@('d_b090.nsbmd', 'd_p090.nsbmd', 'd_a090.nsbmd', 'd_w024.nsbmd', 'd_hane.nsbmd')
     $pcList = [string[]]@('p_b090.nsbmd', 'p_p090.nsbmd', 'p_w024.nsbmd', 'p_w300a.nsbmd', 'p_test0.nsbmd')
     $pairs = [DqixPlayerStage0Pairs]::MapExactPairs($pdList, $pcList)
@@ -293,6 +293,10 @@ try {
     Assert 'unknown rig is rejected' $threw
     $threw = $false; try { [void][DqixPlayerStage0Attachments]::Resolve('chara_pd', 'shoulder', $table) } catch { $threw = $true }
     Assert 'unknown weapon placement is rejected' $threw
+    $pdShieldAttach = [DqixPlayerStage0Attachments]::ResolveShield('chara_pd')
+    Assert 'chara_pd shield mounts on native weaponL with zero offset and cites the overlay lookup' ($pdShieldAttach.BoneName -eq 'weaponL' -and $pdShieldAttach.OffsetX -eq 0 -and $pdShieldAttach.OffsetY -eq 0 -and $pdShieldAttach.OffsetZ -eq 0 -and $pdShieldAttach.TurnX -eq 0 -and $pdShieldAttach.TurnY -eq 0 -and $pdShieldAttach.TurnZ -eq 0 -and $pdShieldAttach.Evidence -match 'weaponL' -and $pdShieldAttach.Evidence -match 'func_ov023_021e5628' -and $pdShieldAttach.Evidence -match 'inferred')
+    $pcShieldAttach = [DqixPlayerStage0Attachments]::ResolveShield('chara_pc')
+    Assert 'chara_pc shield mounts on arm1L with zero offset and marks the bone choice inferred' ($pcShieldAttach.BoneName -eq 'arm1L' -and $pcShieldAttach.OffsetX -eq 0 -and $pcShieldAttach.OffsetY -eq 0 -and $pcShieldAttach.OffsetZ -eq 0 -and $pcShieldAttach.Evidence -match 'arm1L' -and $pcShieldAttach.Evidence -match 'inferred')
 
     # ---- rest-pose composition ----
     $baseMesh = New-TriangleMesh 4 200 40 40
@@ -433,7 +437,7 @@ try {
     Assert 'resolver finds nested <rom>/<build>/UNPACKED/data/data archives' ($resolved.HasArchives -and $resolved.BuildDirectory -eq (Join-Path $ws 'a5bbe96f69256d97\b-251d452f2153') -and $resolved.DataDirectory -eq $wsData -and $resolved.PdArchive -eq (Join-Path $wsData 'pack_lv5\chara_pd.gp2') -and $resolved.PcArchive -eq (Join-Path $wsData 'pack_lv5\chara_pc.gp2') -and $resolved.MpArchive -eq (Join-Path $wsData 'pack_lv5\chara_mp.gp2') -and $resolved.WeaponPositionPath -eq (Join-Path $wsData 'bin\wpnpos.bin'))
     Assert 'resolver sees the converter and is ready without manifests' ($resolved.HasConverter -and !$resolved.HasManifests -and $resolved.Missing.Count -eq 0 -and $resolved.Ready -and $resolved.CacheRoot -eq (Join-Path $temp 'cache'))
     $required = [DqixPlayerStage0Workspace]::RequiredMemberNames()
-    Assert 'resolver requires the eleven assembled player members' ($required.Count -eq 11 -and $required -contains 'd_b090.nsbmd' -and $required -contains 'd_p090.nsbmd' -and $required -contains 'd_a090.nsbmd' -and $required -contains 'd_w024.nsbmd' -and $required -contains 'd_f004.nsbmd' -and $required -contains 'd_h030c.nsbmd' -and $required -contains 'p_b090.nsbmd' -and $required -contains 'p_p090.nsbmd' -and $required -contains 'p_w024.nsbmd' -and $required -contains 'p_f004.nsbmd' -and $required -contains 'p_h030c.nsbmd')
+    Assert 'resolver requires the thirteen assembled player members including both shields' ($required.Count -eq 13 -and $required -contains 'd_b090.nsbmd' -and $required -contains 'd_p090.nsbmd' -and $required -contains 'd_a090.nsbmd' -and $required -contains 'd_w024.nsbmd' -and $required -contains 'd_s009.nsbmd' -and $required -contains 'd_f004.nsbmd' -and $required -contains 'd_h030c.nsbmd' -and $required -contains 'p_b090.nsbmd' -and $required -contains 'p_p090.nsbmd' -and $required -contains 'p_w024.nsbmd' -and $required -contains 'p_s009.nsbmd' -and $required -contains 'p_f004.nsbmd' -and $required -contains 'p_h030c.nsbmd')
 
     $prepared = Join-Path $temp 'prepared'
     $scope = Join-Path $prepared 'a5bbe96f69256d97'
@@ -621,6 +625,12 @@ try {
     Assert 'Stage 1 composition keeps the weapon origin on the native weaponR hand world' ((Near $stage1Comp.WeaponOrigin.X -10.330078125) -and (Near $stage1Comp.WeaponOrigin.Y 14.07080078125) -and (Near $stage1Comp.WeaponOrigin.Z -0.3916015625))
     $threw = $false; try { [void][DqixPlayerStage1Composer]::Build($baseList, (New-Object 'System.Collections.Generic.List[DqixModelMesh]'), $weaponMesh, $headWorld, $pdHand, $weaponR.World, $stage1Pose, $token) } catch { $threw = $true }
     Assert 'Stage 1 composition fails closed without head meshes' $threw
+    $shieldMesh = New-TriangleMesh 1 180 120 20
+    $shieldWorld = [DqixPlayerStage1Animator]::MatrixFromTRS([single[]]@(1, 0, 0, 0, 1, 0, 0, 0, 1), 1, 1, 1, -10, 15, 1)
+    $stage1ShieldComp = [DqixPlayerStage1Composer]::Build($baseList, $headList, $weaponMesh, $headWorld, $pdHand, $weaponR.World, $stage1Pose, $shieldMesh, $shieldWorld, $token)
+    Assert 'Stage 1 composition adds shield parts on the shield bone world and reports its origin' ($stage1ShieldComp.Mesh.Parts.Count -eq 4 -and $stage1ShieldComp.ShieldPartCount -eq 1 -and (Near $stage1ShieldComp.ShieldOrigin.X -10) -and (Near $stage1ShieldComp.ShieldOrigin.Y 15) -and (Near $stage1ShieldComp.ShieldOrigin.Z 1) -and (Near $stage1ShieldComp.Mesh.Parts[3].Positions[0].X -10) -and (Near $stage1ShieldComp.Mesh.Parts[3].Positions[0].Y 15) -and (Near $stage1ShieldComp.Mesh.Parts[3].Positions[0].Z 1))
+    $threw = $false; try { [void][DqixPlayerStage1Composer]::Build($baseList, $headList, $weaponMesh, $headWorld, $pdHand, $weaponR.World, $stage1Pose, (New-Object DqixModelMesh), $shieldWorld, $token) } catch { $threw = $true }
+    Assert 'Stage 1 composition fails closed with an empty shield mesh' $threw
 
     # ---- Stage 2: chara_pc animation source, nested pack scan, rig guards, playback ----
     Assert 'Stage 2 catalog defaults: md0201m frame 1 for chara_pd, stand frame 0 for chara_pc' ([DqixPlayerStage2Catalog]::DefaultClipName('chara_pd') -eq 'md0201m' -and [DqixPlayerStage2Catalog]::DefaultIdleFrame('chara_pd') -eq 1 -and [DqixPlayerStage2Catalog]::DefaultClipName('chara_pc') -eq 'stand' -and [DqixPlayerStage2Catalog]::DefaultIdleFrame('chara_pc') -eq 0)

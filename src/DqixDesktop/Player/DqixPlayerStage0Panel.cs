@@ -270,6 +270,7 @@ public sealed class DqixPlayerStage0Workspace
             DqixPlayerStage0Set set = DqixPlayerStage0Catalog.CreateSet(rigId);
             foreach (string member in set.BaseMembers()) AddUnique(names, member);
             AddUnique(names, set.WeaponMember);
+            if (!String.IsNullOrEmpty(set.ShieldMember)) AddUnique(names, set.ShieldMember);
             AddUnique(names, set.RigSourceMember);
             foreach (string member in DqixPlayerStage1Catalog.HeadMembers(rigId)) AddUnique(names, member);
         }
@@ -601,6 +602,7 @@ public static class DqixPlayerStage0RuntimeConverter
                 List<string> members = new List<string>();
                 foreach (string member in set.BaseMembers()) if (!members.Contains(member)) members.Add(member);
                 if (!members.Contains(set.WeaponMember)) members.Add(set.WeaponMember);
+                if (!String.IsNullOrEmpty(set.ShieldMember) && !members.Contains(set.ShieldMember)) members.Add(set.ShieldMember);
                 if (!members.Contains(set.RigSourceMember)) members.Add(set.RigSourceMember);
                 foreach (string member in DqixPlayerStage1Catalog.HeadMembers(rigId)) if (!members.Contains(member)) members.Add(member);
                 foreach (string member in members)
@@ -766,6 +768,7 @@ public sealed class DqixPlayerStage0Panel : UserControl
         public List<DqixPlayerStage1Part> HeadCatalog = new List<DqixPlayerStage1Part>();
         public List<DqixModelMesh> HeadMeshes = new List<DqixModelMesh>();
         public DqixModelMesh WeaponMesh;
+        public DqixModelMesh ShieldMesh;
         public DqixNsbmdModel RigModel;
         public DqixNativeBoneRig Rig;
     }
@@ -824,7 +827,7 @@ public sealed class DqixPlayerStage0Panel : UserControl
 
         FlowLayoutPanel heading = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         heading.Controls.Add(new Label { Text = "Stage 2 assembled preview (chara_pd / chara_pc)", AutoSize = true, Font = new Font(Font, FontStyle.Bold), Margin = new Padding(3, 3, 12, 3) });
-        heading.Controls.Add(new Label { Text = "Traced base + head parts (face, hair) on a plain background; both rigs open on a looping idle clip and offer a proved/inferred clip picker; chara_pc clips come from chara_mp.gp2 (or its byte-identical nested copy); Rusty Sword in the hand or on the back from wpnpos.bin.", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
+        heading.Controls.Add(new Label { Text = "Traced base + face/hair on a plain background; both rigs open on a looping idle clip; Rusty Sword uses wpnpos.bin or native weaponR, and Rusty Shield mounts on the native left-hand bone.", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
         layout.Controls.Add(heading, 0, 0);
 
         FlowLayoutPanel tools = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
@@ -1029,6 +1032,7 @@ public sealed class DqixPlayerStage0Panel : UserControl
                 DqixPlayerStage0Set set = DqixPlayerStage0Catalog.CreateSet(rigId);
                 foreach (string member in set.BaseMembers()) RequirePresent(loaded, member, missing);
                 RequirePresent(loaded, set.WeaponMember, missing);
+                if (!String.IsNullOrEmpty(set.ShieldMember)) RequirePresent(loaded, set.ShieldMember, missing);
                 RequirePresent(loaded, set.RigSourceMember, missing);
                 foreach (string headMember in DqixPlayerStage1Catalog.HeadMembers(rigId)) RequirePresent(loaded, headMember, missing);
                 DqixPlayerStage0Sources.Member rigMember = loaded.Require(set.RigSourceMember);
@@ -1193,6 +1197,7 @@ public sealed class DqixPlayerStage0Panel : UserControl
             cache.HeadMeshes.Add(headMesh);
         }
         cache.WeaponMesh = sources.Resolve(provider, set.WeaponMember, token);
+        if (!String.IsNullOrEmpty(set.ShieldMember)) cache.ShieldMesh = sources.Resolve(provider, set.ShieldMember, token);
         byte[] nativeBytes = sources.ReadVerifiedNative(set.RigSourceMember);
         DqixPlayerStage0Sources.Member rigMember = sources.Require(set.RigSourceMember);
         cache.RigModel = DqixNsbmd.Read(nativeBytes, rigMember.NativePath);
@@ -1587,7 +1592,19 @@ public sealed class DqixPlayerStage0Panel : UserControl
             DqixNativeBone headBone = cache.Rig.Require(DqixPlayerStage1Catalog.BoneHead);
             Matrix3D attachmentBoneWorld = boneWorlds[attachmentBone.Index];
             Matrix3D headWorld = boneWorlds[headBone.Index];
-            DqixPlayerStage1Composition composition = DqixPlayerStage1Composer.Build(cache.BaseMeshes, cache.HeadMeshes, cache.WeaponMesh, headWorld, attachment, attachmentBoneWorld, pose, token);
+            DqixPlayerStage0Attachment shieldAttachment = null;
+            Matrix3D shieldBoneWorld = Matrix3D.Identity;
+            if (cache.ShieldMesh != null)
+            {
+                shieldAttachment = DqixPlayerStage0Attachments.ResolveShield(rigId);
+                shieldBoneWorld = boneWorlds[cache.Rig.Require(shieldAttachment.BoneName).Index];
+            }
+            DqixPlayerStage1Composition composition = DqixPlayerStage1Composer.Build(cache.BaseMeshes, cache.HeadMeshes, cache.WeaponMesh, headWorld, attachment, attachmentBoneWorld, pose, cache.ShieldMesh, shieldBoneWorld, token);
+            if (shieldAttachment != null)
+            {
+                composition.ShieldBoneName = shieldAttachment.BoneName;
+                composition.ShieldEvidence = shieldAttachment.Evidence;
+            }
             List<DqixPlayerPreviewRenderPart> inputs = new List<DqixPlayerPreviewRenderPart>();
             inputs.Add(new DqixPlayerPreviewRenderPart
             {
@@ -1613,13 +1630,14 @@ public sealed class DqixPlayerStage0Panel : UserControl
                 ? String.Format(CultureInfo.InvariantCulture, "{0} NSBCA in {1} nested pack(s), {2} BCFG; {3}", stage1.PcClips, stage1.PcNestedPacks, stage1.PcBcfgs, stage1.CharaMpLoaded ? "chara_mp.gp2 loaded" : "chara_mp.gp2 absent: nested fallback")
                 : String.Format(CultureInfo.InvariantCulture, "{0} NSBCA, {1} BCFG", stage1.PdClips, stage1.PdBcfgs);
             status.Text = String.Format(CultureInfo.InvariantCulture,
-                "{0} | {1} | {2} -> bone {3} at ({4:0.00}, {5:0.00}, {6:0.00}) | base {7} ({8} parts) + head {9} ({10} parts, bone {11}) + sword {12} ({13} parts) | {14} | bg RGB {15},{16},{17} | wpnpos.bin sha256 {18}...{19} | exact d_<->p_ pairs in manifests: {20} | {21} | {22} | {23} | {24} | {25}",
+                "{0} | {1} | {2} -> bone {3} at ({4:0.00}, {5:0.00}, {6:0.00}) | base {7} ({8} parts) + head {9} ({10} parts, bone {11}) + sword {12} ({13} parts) + shield {14} ({15} parts, bone {16} at ({17:0.00}, {18:0.00}, {19:0.00})) | {20} | bg RGB {21},{22},{23} | wpnpos.bin sha256 {24}...{25} | exact d_<->p_ pairs in manifests: {26} | {27} | {28} | {29} | {30} | {31} | shield: {32}",
                 set.DisplayName, poseText, placement, composition.BoneName, composition.WeaponOrigin.X, composition.WeaponOrigin.Y, composition.WeaponOrigin.Z,
                 String.Join(" + ", cache.BaseNames.ToArray()), baseParts, headText, headParts, DqixPlayerStage1Catalog.BoneHead, set.WeaponMember, composition.WeaponPartCount,
+                set.ShieldMember, composition.ShieldPartCount, composition.ShieldBoneName, composition.ShieldOrigin.X, composition.ShieldOrigin.Y, composition.ShieldOrigin.Z,
                 hair.Evidence, BackgroundR, BackgroundG, BackgroundB,
                 DqixWeaponPositionTable.ExpectedSha256.Substring(0, 8), DqixWeaponPositionTable.ExpectedSha256.Substring(56), pairCount,
                 composition.Evidence, clip.ProofNote, clip.Evidence, archiveText,
-                rigId == DqixPlayerStage0Catalog.RigPc ? stage1.PcEvidence : stage1.IdleEvidence);
+                rigId == DqixPlayerStage0Catalog.RigPc ? stage1.PcEvidence : stage1.IdleEvidence, composition.ShieldEvidence);
             return true;
         }
         catch (Exception ex)

@@ -858,15 +858,25 @@ public sealed class DqixPlayerStage1Composition
     public Matrix3D HeadWorld = Matrix3D.Identity;
     public Matrix3D WeaponWorld = Matrix3D.Identity;
     public Point3D WeaponOrigin;
+    public string ShieldBoneName = "";
+    public string ShieldEvidence = "";
+    public Matrix3D ShieldWorld = Matrix3D.Identity;
+    public Point3D ShieldOrigin;
     public DqixModelMesh Mesh;
     public int BasePartCount;
     public int HeadPartCount;
     public int WeaponPartCount;
+    public int ShieldPartCount;
 }
 
 public static class DqixPlayerStage1Composer
 {
     public static DqixPlayerStage1Composition Build(IList<DqixModelMesh> baseMeshes, IList<DqixModelMesh> headMeshes, DqixModelMesh weaponMesh, Matrix3D headWorld, DqixPlayerStage0Attachment attachment, Matrix3D attachmentBoneWorld, DqixPlayerStage1Pose pose, CancellationToken token)
+    {
+        return Build(baseMeshes, headMeshes, weaponMesh, headWorld, attachment, attachmentBoneWorld, pose, null, Matrix3D.Identity, token);
+    }
+
+    public static DqixPlayerStage1Composition Build(IList<DqixModelMesh> baseMeshes, IList<DqixModelMesh> headMeshes, DqixModelMesh weaponMesh, Matrix3D headWorld, DqixPlayerStage0Attachment attachment, Matrix3D attachmentBoneWorld, DqixPlayerStage1Pose pose, DqixModelMesh shieldMesh, Matrix3D shieldWorld, CancellationToken token)
     {
         if (baseMeshes == null || baseMeshes.Count == 0) throw new ArgumentException("At least one base mesh is required.", "baseMeshes");
         if (headMeshes == null || headMeshes.Count == 0) throw new ArgumentException("At least one head mesh is required.", "headMeshes");
@@ -920,6 +930,22 @@ public static class DqixPlayerStage1Composer
             foreach (Point3D p in copy.Positions) { RequireFinite(p, "Weapon part"); bounds.Union(p); }
             merged.Parts.Add(copy);
             result.WeaponPartCount++;
+        }
+        if (shieldMesh != null)
+        {
+            if (shieldMesh.Parts == null || shieldMesh.Parts.Count == 0) throw new InvalidDataException("Shield mesh has no geometry.");
+            result.ShieldWorld = shieldWorld;
+            result.ShieldOrigin = shieldWorld.Transform(new Point3D(0, 0, 0));
+            foreach (string materialName in shieldMesh.MaterialNames) merged.MaterialNames.Add(materialName);
+            foreach (DqixModelPart source in shieldMesh.Parts)
+            {
+                token.ThrowIfCancellationRequested();
+                DqixModelPart copy = ClonePart(source, shieldWorld, true);
+                if (copy.Positions.Count == 0) throw new InvalidDataException("Shield part has no positions.");
+                foreach (Point3D p in copy.Positions) { RequireFinite(p, "Shield part"); bounds.Union(p); }
+                merged.Parts.Add(copy);
+                result.ShieldPartCount++;
+            }
         }
         if (merged.Parts.Count == 0 || bounds.IsEmpty) throw new InvalidDataException("Stage 1 composition contains no geometry.");
         merged.Bounds = bounds;

@@ -252,6 +252,7 @@ public sealed class DqixPlayerStage0Set
     public string LegwearMember = "";
     public string ArmsMember = "";   // empty on chara_pc: arms are a texture on the body
     public string WeaponMember = "";
+    public string ShieldMember = ""; // paired Rusty Shield model; empty when the set has no shield
     public string RigSourceMember = ""; // native NSBMD member that carries the rig bones
 
     public List<string> BaseMembers()
@@ -274,10 +275,13 @@ public static class DqixPlayerStage0Catalog
     public const string PdLegwear = "d_p090.nsbmd";
     public const string PdArms = "d_a090.nsbmd";
     public const string PdWeapon = "d_w024.nsbmd";
+    public const string PdShield = "d_s009.nsbmd";
     public const string PcBody = "p_b090.nsbmd";
     public const string PcLegwear = "p_p090.nsbmd";
     public const string PcWeapon = "p_w024.nsbmd";
+    public const string PcShield = "p_s009.nsbmd";
     public const string RustySwordDisplayName = "Rusty Sword";
+    public const string RustyShieldDisplayName = "Rusty Shield";
 
     public static string NormalizeRig(string rigId)
     {
@@ -311,6 +315,7 @@ public static class DqixPlayerStage0Catalog
             set.LegwearMember = PdLegwear;
             set.ArmsMember = PdArms;
             set.WeaponMember = PdWeapon;
+            set.ShieldMember = PdShield;
             set.RigSourceMember = PdBody;
         }
         else
@@ -320,6 +325,7 @@ public static class DqixPlayerStage0Catalog
             set.LegwearMember = PcLegwear;
             set.ArmsMember = "";
             set.WeaponMember = PcWeapon;
+            set.ShieldMember = PcShield;
             set.RigSourceMember = PcBody;
         }
         return set;
@@ -403,6 +409,34 @@ public static class DqixPlayerStage0Attachments
         attachment.OffsetX = attachment.OffsetY = attachment.OffsetZ = 0;
         attachment.TurnX = attachment.TurnY = attachment.TurnZ = 0;
         attachment.Evidence = "native chara_pd rig node weaponR (hand weapon bone; overlay 23 resolves 'weaponR' on the chara_pd figure). wpnpos.bin placement 2 names arm1R, which is the shoulder on the 21-bone chara_pd rig, so its hand offset is not applied.";
+        return attachment;
+    }
+
+    // Shield attachment. The shield is absent from wpnpos.bin, so no ROM offset or turn is
+    // invented. chara_pd has the native left-hand bone weaponL (node 7) and overlay 23's
+    // chara_pd figure draw (func_ov023_021e5628) resolves both weaponR and weaponL; the sword
+    // already mounts on weaponR from that evidence, and the shield mounts on weaponL with
+    // zero local offset. chara_pc has no weaponL node: its 14-bone rig names arm1L, which is
+    // also a bone slot in wpnpos.bin and is the left-side counterpart of the sword's arm1R
+    // placement, so the shield mounts on arm1L with zero local offset. The bone choice is
+    // inferred from the rig names and overlay draw lookup, not from a shield-specific trace.
+    public static DqixPlayerStage0Attachment ResolveShield(string rigId)
+    {
+        string rig = DqixPlayerStage0Catalog.NormalizeRig(rigId);
+        DqixPlayerStage0Attachment attachment = new DqixPlayerStage0Attachment();
+        attachment.RigId = rig; attachment.Placement = "Shield";
+        attachment.OffsetX = attachment.OffsetY = attachment.OffsetZ = 0;
+        attachment.TurnX = attachment.TurnY = attachment.TurnZ = 0;
+        if (rig == DqixPlayerStage0Catalog.RigPd)
+        {
+            attachment.BoneName = "weaponL";
+            attachment.Evidence = "shield bone weaponL (left-hand weapon bone, native chara_pd rig node 7; overlay 23 draw func_ov023_021e5628 resolves weaponL on the chara_pd figure; shield absent from wpnpos.bin so zero local offset; bone choice inferred from the rig and overlay lookup, not a shield-specific trace).";
+        }
+        else
+        {
+            attachment.BoneName = "arm1L";
+            attachment.Evidence = "shield bone arm1L (left forearm node on the 14-bone chara_pc rig; named as a bone slot in wpnpos.bin and the left-side counterpart of the sword's arm1R placement; shield absent from wpnpos.bin so zero local offset; bone choice inferred, not a shield-specific trace).";
+        }
         return attachment;
     }
 }
