@@ -125,6 +125,8 @@ $many = [Collections.Generic.List[DqixGameplayRow]]::new()
 for ($i = 0; $i -lt 20000; $i++) { $many.Add($rows[$i % $rows.Count]) }
 $grid.ShowRows($many, 400)
 Assert 'the grid takes the large row set' ($grid.RowCount -eq 400)
+$grid.ShowRows($many, 0)
+Assert 'the grid shows the full large row set for the export' ($grid.RowCount -eq 20000)
 $panelFolder = Join-Path $run 'panel-export'
 $grid.ExportAsync($panelFolder, 'gameplay')
 Assert 'the export starts on a worker' ($grid.Worker.IsBusy)
