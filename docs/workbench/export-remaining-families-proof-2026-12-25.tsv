@@ -1,0 +1,15 @@
+family	format	mechanism	pass_rows	refused_rows	not_applicable_rows
+code	ARM7-image	code-c-array	1	0	0
+code	ARM9-image	code-c-array	1	0	0
+code	FAT-table	code-c-array	1	0	0
+code	FNT-table	code-c-array	1	0	0
+code	NDS-header	code-c-array	1	0	0
+code	overlay	code-c-array	35	0	0
+code	overlay-table	code-c-array	2	0	0
+minimap-manifest	MAP	refused-minimap-no-layout	0	1	0
+minimap-manifest	MBK	refused-minimap-no-layout	0	2	0
+rom-region	banner	nds-banner	1	0	0
+unknown	unknown	refused-placeholder-16b	0	250	0
+unknown	unknown	refused-tdata-unproved-section	0	10	0
+unknown	unknown	svn-metadata-not-applicable	0	0	265
+unknown	unknown	tdata-record-table	75	0	0

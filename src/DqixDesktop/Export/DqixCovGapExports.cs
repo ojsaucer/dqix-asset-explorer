@@ -846,6 +846,271 @@ public static class DqixCovGapExports
         catch (Exception error) { reason = error.Message; result = null; return false; }
     }
 
+    // 42 code rows are platform code and tables. The honest converted form is a lossless C source
+    // byte array (not disassembly): standard C source a normal editor opens, with source, size
+    // and SHA-256 comments and every stored byte in order. No ARM/Thumb instruction is guessed.
+    public sealed class CodeArrayResult
+    {
+        public int Bytes;
+        public int HexRows;
+        public string Sha256 = "";
+    }
+
+    public static CodeArrayResult ExportCodeArray(byte[] raw, string source, string outDir, string stem)
+    {
+        Need(raw != null, "Code member is null.");
+        Need(!String.IsNullOrEmpty(outDir), "A code export folder is required.");
+        Need(!String.IsNullOrEmpty(stem), "A code export stem is required.");
+        EnsureDirectory(outDir);
+        string sha;
+        using (System.Security.Cryptography.SHA256 hasher = System.Security.Cryptography.SHA256.Create())
+            sha = BitConverter.ToString(hasher.ComputeHash(raw)).Replace("-", "").ToLowerInvariant();
+        string arrayName = "dqix_";
+        foreach (char c in stem.ToLowerInvariant())
+            arrayName += ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) ? c : '_';
+        if (arrayName.Length == 5) arrayName += "member";
+        StringBuilder text = new StringBuilder();
+        text.Append("/* DQIX code export: lossless C byte array (not disassembly).\r\n");
+        text.Append(" * Source resource: ").Append((source ?? "").Replace("*/", "* /")).Append("\r\n");
+        text.Append(" * Stored byte count: ").Append(raw.Length.ToString(Inv)).Append("\r\n");
+        text.Append(" * SHA-256: ").Append(sha).Append("\r\n");
+        text.Append(" * Bytes are listed in stored order, 16 per line, as C hexadecimal constants.\r\n");
+        text.Append(" */\r\n");
+        if (raw.Length == 0)
+            text.Append("/* Zero-length member: no bytes to encode. */\r\n");
+        else
+        {
+            text.Append("static const unsigned char ").Append(arrayName).Append("[").Append(raw.Length.ToString(Inv)).Append("] = {\r\n");
+            for (int i = 0; i < raw.Length; i += 16)
+            {
+                int end = Math.Min(i + 16, raw.Length);
+                text.Append("    ");
+                for (int j = i; j < end; j++)
+                {
+                    if (j > i) text.Append(' ');
+                    text.Append("0x").Append(raw[j].ToString("x2", Inv));
+                    if (j + 1 < raw.Length) text.Append(',');
+                }
+                text.Append("\r\n");
+            }
+            text.Append("};\r\n");
+        }
+        File.WriteAllText(Path.Combine(outDir, stem + ".c"), text.ToString(), new UTF8Encoding(false));
+        CodeArrayResult result = new CodeArrayResult();
+        result.Bytes = raw.Length;
+        result.HexRows = (raw.Length + 15) / 16;
+        result.Sha256 = sha;
+        return result;
+    }
+
+    // 1 rom-region row is the standard 2,112-byte NDS banner: version/CRC16, 16-color BGR555
+    // palette at 0x20, 32x32 4bpp icon at 0x40, and six 0x100-byte UTF-16LE title blocks at 0x240.
+    // CRC16 is verified over 0x20..end against the stored value before any output is written.
+    public sealed class BannerResult
+    {
+        public int Width = 32;
+        public int Height = 32;
+        public int Titles = 6;
+        public int Crc16;
+        public int IconBytes = 512;
+    }
+
+    public static BannerResult ExportBanner(byte[] raw, string source, string outDir, string stem)
+    {
+        Need(raw != null && raw.Length == 0x840, "NDS banner must be exactly 2,112 (0x840) bytes.");
+        int version = raw[0] | (raw[1] << 8);
+        Need(version == 1, "NDS banner version " + version.ToString(Inv) + " is not 1.");
+        int storedCrc = raw[2] | (raw[3] << 8);
+        int crc = 0xFFFF;
+        for (int i = 0x20; i < raw.Length; i++)
+        {
+            crc ^= raw[i];
+            for (int bit = 0; bit < 8; bit++) crc = ((crc & 1) != 0) ? ((crc >> 1) ^ 0xA001) : (crc >> 1);
+        }
+        crc &= 0xFFFF;
+        Need(crc == storedCrc, "NDS banner CRC16 " + crc.ToString("x4", Inv) + " differs from stored " + storedCrc.ToString("x4", Inv) + ".");
+        EnsureDirectory(outDir);
+        Color[] colors = new Color[16];
+        for (int i = 0; i < 16; i++)
+        {
+            int v = raw[0x20 + i * 2] | (raw[0x20 + i * 2 + 1] << 8);
+            int r5 = v & 31, g5 = (v >> 5) & 31, b5 = (v >> 10) & 31;
+            colors[i] = Color.FromArgb((r5 << 3) | (r5 >> 2), (g5 << 3) | (g5 >> 2), (b5 << 3) | (b5 >> 2));
+        }
+        string png = Path.Combine(outDir, stem + ".png");
+        using (Bitmap icon = new Bitmap(32, 32, PixelFormat.Format24bppRgb))
+        {
+            for (int y = 0; y < 32; y++)
+            {
+                for (int x = 0; x < 32; x++)
+                {
+                    byte packed = raw[0x40 + y * 16 + (x >> 1)];
+                    int index = (x & 1) == 0 ? (packed & 0x0F) : ((packed >> 4) & 0x0F);
+                    icon.SetPixel(x, y, colors[index]);
+                }
+            }
+            icon.Save(png, ImageFormat.Png);
+        }
+        StringBuilder titles = new StringBuilder();
+        for (int t = 0; t < 6; t++)
+        {
+            int at = 0x240 + t * 0x100;
+            int nul = 0;
+            while (nul + 1 < 0x100 && (raw[at + nul] != 0 || raw[at + nul + 1] != 0)) nul += 2;
+            for (int k = nul; k < 0x100; k++)
+                Need(raw[at + k] == 0, "NDS banner title block " + t + " has non-zero bytes after its UTF-16 terminator.");
+            string title = Encoding.Unicode.GetString(raw, at, nul);
+            title = title.Replace("\r", "\\r").Replace("\n", "\\n");
+            titles.Append("title_").Append(t.ToString(Inv)).Append('=').Append(title).Append("\r\n");
+        }
+        File.WriteAllText(Path.Combine(outDir, stem + ".txt"), titles.ToString(), new UTF8Encoding(false));
+        BannerResult result = new BannerResult();
+        result.Crc16 = crc;
+        return result;
+    }
+
+    static int TdataSection(string source)
+    {
+        string path = (source ?? "").Replace('\\', '/');
+        int bang = path.LastIndexOf('!');
+        string leaf = bang < 0 ? path : path.Substring(bang + 1);
+        int dot = leaf.LastIndexOf('.');
+        string stem = dot < 0 ? leaf : leaf.Substring(0, dot);
+        int section;
+        if (!Int32.TryParse(stem, NumberStyles.None, Inv, out section) || section < 0 || section > 16)
+            throw new InvalidDataException("tdata member name is not a 0000..0016 section: " + leaf);
+        return section;
+    }
+
+    static string HexOf(byte[] raw, int at, int length)
+    {
+        Need(raw != null && at >= 0 && length >= 0 && at + length <= raw.Length, "Hex slice is outside the member.");
+        StringBuilder hex = new StringBuilder(length * 2);
+        for (int i = 0; i < length; i++) hex.Append(raw[at + i].ToString("x2", Inv));
+        return hex.ToString();
+    }
+
+    // 85 tdata rows are 17 CountOffset sections in five language packages. Eleven fixed-record
+    // sections (0-3,5-7,9,10,12, plus 8 with stride 28) close exactly as u16 count + equal records.
+    // Text sections 4,11,13,16 use the proved tdata layout: u16 count, then u8 raw (or five u16
+    // raw fields in section 16) followed by text tokens (u16 kind=8, u16 length, bytes).
+    // Sections 14 and 15 have no proved layout and keep an exact named refusal. Fixed-record CSVs
+    // keep raw record hex only; no field name or semantic is guessed.
+    public sealed class TdataResult
+    {
+        public int Section;
+        public string Shape = "";
+        public int Count;
+        public int RecordSize;
+        public int TextFields;
+        public int Bytes;
+    }
+
+    public static TdataResult ExportTdata(byte[] raw, string source, string outDir, string stem)
+    {
+        Need(raw != null && raw.Length >= 2, "tdata section is shorter than its u16 count.");
+        int section = TdataSection(source);
+        if (section == 14 || section == 15)
+            throw new InvalidDataException("refused: tdata section " + section + " (" + raw.Length.ToString(Inv) + " bytes) has no proved record layout.");
+        int count = U16At(raw, 0);
+        int recordSize = -1;
+        switch (section)
+        {
+            case 0: recordSize = 4; break;
+            case 1: recordSize = 4; break;
+            case 2: recordSize = 2; break;
+            case 3: recordSize = 4; break;
+            case 5: recordSize = 4; break;
+            case 6: recordSize = 3; break;
+            case 7: recordSize = 4; break;
+            case 8: recordSize = 28; break;
+            case 9: recordSize = 3; break;
+            case 10: recordSize = 4; break;
+            case 12: recordSize = 4; break;
+        }
+        EnsureDirectory(outDir);
+        StringBuilder csv = new StringBuilder();
+        StringBuilder json = new StringBuilder();
+        TdataResult result = new TdataResult();
+        result.Section = section;
+        result.Count = count;
+        result.Bytes = raw.Length;
+        if (recordSize >= 0)
+        {
+            Need((long)2 + (long)count * recordSize == raw.Length,
+                "tdata section " + section + ": u16 count " + count + " x stride " + recordSize + " does not close " + raw.Length + " bytes.");
+            csv.Append("record_index,offset,record_hex\r\n");
+            json.Append("{\"Kind\":\"dqix-tdata-fixed-records\",\"Source\":").Append(JsonText(source))
+                .Append(",\"Section\":").Append(section.ToString(Inv))
+                .Append(",\"Count\":").Append(count.ToString(Inv))
+                .Append(",\"RecordSize\":").Append(recordSize.ToString(Inv))
+                .Append(",\"Records\":[");
+            for (int i = 0; i < count; i++)
+            {
+                int offset = 2 + i * recordSize;
+                string recordHex = HexOf(raw, offset, recordSize);
+                csv.Append(i.ToString(Inv)).Append(',').Append(offset.ToString(Inv)).Append(',').Append(recordHex).Append("\r\n");
+                if (i > 0) json.Append(',');
+                json.Append("{\"index\":").Append(i.ToString(Inv)).Append(",\"offset\":").Append(offset.ToString(Inv))
+                    .Append(",\"hex\":").Append(JsonText(recordHex)).Append('}');
+            }
+            json.Append("]}");
+            result.Shape = "fixed";
+            result.RecordSize = recordSize;
+        }
+        else
+        {
+            int textsPer = (section == 4 || section == 13) ? 1 : section == 11 ? 5 : section == 16 ? 2 : -1;
+            Need(textsPer > 0, "tdata section " + section + " is not a proved fixed or text layout.");
+            int prefix = section == 16 ? 10 : 1;
+            csv.Append("record_index,raw_prefix_hex");
+            for (int t = 0; t < textsPer; t++) csv.Append(",text_").Append(t.ToString(Inv));
+            csv.Append("\r\n");
+            json.Append("{\"Kind\":\"dqix-tdata-text-records\",\"Source\":").Append(JsonText(source))
+                .Append(",\"Section\":").Append(section.ToString(Inv))
+                .Append(",\"Count\":").Append(count.ToString(Inv))
+                .Append(",\"TextFields\":").Append(textsPer.ToString(Inv))
+                .Append(",\"Records\":[");
+            int pos = 2;
+            for (int i = 0; i < count; i++)
+            {
+                Need(pos + prefix <= raw.Length, "tdata section " + section + " record " + i + " prefix is truncated.");
+                string prefixHex = HexOf(raw, pos, prefix);
+                pos += prefix;
+                csv.Append(i.ToString(Inv)).Append(',').Append(prefixHex);
+                if (i > 0) json.Append(',');
+                json.Append("{\"index\":").Append(i.ToString(Inv)).Append(",\"raw_prefix_hex\":").Append(JsonText(prefixHex)).Append(",\"texts\":[");
+                for (int t = 0; t < textsPer; t++)
+                {
+                    Need(pos + 4 <= raw.Length, "tdata section " + section + " text token header is truncated.");
+                    int kind = U16At(raw, pos);
+                    int length = U16At(raw, pos + 2);
+                    pos += 4;
+                    Need(kind == 8, "tdata section " + section + ": text token kind " + kind + " is not 8.");
+                    Need(pos + length <= raw.Length, "tdata section " + section + ": text bytes are truncated.");
+                    for (int k = 0; k < length; k++)
+                        Need(raw[pos + k] < 0x80, "refused: tdata section " + section + " text contains non-ASCII byte at " + (pos + k) + "; no ASCII roundtrip proved for this package.");
+                    string value = Encoding.ASCII.GetString(raw, pos, length);
+                    pos += length;
+                    if (t > 0) json.Append(',');
+                    json.Append(JsonText(value));
+                    csv.Append(',').Append(CsvCell(value));
+                }
+                json.Append("]}");
+                csv.Append("\r\n");
+            }
+            Need(pos == raw.Length, "tdata section " + section + ": parser ended at " + pos + " of " + raw.Length + " bytes.");
+            json.Append("]}");
+            result.Shape = "text";
+            result.RecordSize = prefix;
+            result.TextFields = textsPer;
+            result.Bytes = raw.Length;
+        }
+        File.WriteAllText(Path.Combine(outDir, stem + ".csv"), csv.ToString(), new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(outDir, stem + ".json"), json.ToString(), new UTF8Encoding(false));
+        return result;
+    }
+
     static string HashFile(string path)
     {
         using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
