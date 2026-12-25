@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -523,7 +523,7 @@ public static class DqixCovGapExports
         {
             bool present = false;
             foreach (DqixTextureMemberSource source in pool)
-                if (ReferenceEquals(source, target) || String.Equals(source.Name, target.Name, StringComparison.OrdinalIgnoreCase)) { present = true; break; }
+                if (ReferenceEquals(source, target) || String.Equals(Leaf(source.Name), Leaf(target.Name), StringComparison.OrdinalIgnoreCase)) { present = true; break; }
             if (!present) pool.Add(target);
         }
     }
@@ -614,7 +614,7 @@ public static class DqixCovGapExports
                     string fitReason;
                     if (TryScreenTiles(candidate.Data, screen, tileCandidate.Data, out probe, out fitReason)) fits.Add(tileCandidate);
                 }
-                if (fits.Count != 1 || !ReferenceEquals(fits[0], tilesSource)) continue;
+                if (fits.Count != 1 || !String.Equals(Leaf(fits[0].Name), Leaf(tilesSource.Name), StringComparison.OrdinalIgnoreCase)) continue;
                 DqixTextureMemberSource palette = ChoosePairStrict(pool, candidate.Name, ".bncl");
                 if (palette == null) continue;
                 if (paletteSource != null && !ReferenceEquals(palette, paletteSource)) continue;
@@ -716,6 +716,132 @@ public static class DqixCovGapExports
                 return true;
             }
             finally { if (bitmap != null) bitmap.Dispose(); }
+        }
+        catch (Exception error) { reason = error.Message; result = null; return false; }
+    }
+
+    public sealed class NcgrCellResult
+    {
+        public string Kind = "NCGR";
+        public string Pairing = "";
+        public string TilesName = "";
+        public string PaletteName = "";
+        public string NcerName = "";
+        public int Bits, TileCount, Banks, CellCount;
+        public string[] Files = new string[0];
+        public string Sha256 = "";
+    }
+
+    // NCGR has no native sheet grid (CHAR width/height are 0xFFFF in every gap row and the
+    // OBJ mapping is 1D). The real consumer is the OBJ sprite set: one NCGR, one NCLR and one
+    // NCER in the same PAC are loaded into one OBJSpriteSet by OBJSpriteSet::LoadFromPAC.
+    // NCER OAM records give each cell's pixel size, exact tile order and palette bank; the
+    // NCLR supplies those banks. This exporter renders only those proved OAM cells, one PNG
+    // per NCER cell, and refuses any container where that pairing, tile coverage or object
+    // support is not complete. No sheet grid or palette is guessed.
+    public static bool TryExportNcgr(byte[] ncgrBytes, string ncgrName, IEnumerable<DqixTextureMemberSource> siblings, string outDir, out NcgrCellResult result, out string reason)
+    {
+        result = null; reason = "";
+        try
+        {
+            if (String.IsNullOrEmpty(outDir)) throw new InvalidDataException("An output directory is required.");
+            DqixGraphics.Tiles tiles = DqixGraphics.ReadNcgr(ncgrBytes);
+            if (tiles.Linear) throw new InvalidDataException("NCGR OBJ cell export refused: linear tile layout.");
+            if (tiles.VramTransfer) throw new InvalidDataException("NCGR OBJ cell export refused: VRAM-transfer tile layout.");
+            if (tiles.Bits != 4 && tiles.Bits != 8) throw new InvalidDataException("NCGR OBJ cell export refused: unsupported bit depth " + tiles.Bits + ".");
+            if (tiles.Count <= 0) throw new InvalidDataException("NCGR holds no tiles.");
+            DqixTextureMemberSource target = new DqixTextureMemberSource(ncgrName, ncgrBytes);
+            List<DqixTextureMemberSource> pool = new List<DqixTextureMemberSource>();
+            AddPool(pool, siblings, target);
+            DqixTextureMemberSource ncgr = null;
+            List<DqixTextureMemberSource> ncgrList = new List<DqixTextureMemberSource>();
+            List<DqixTextureMemberSource> nclrList = new List<DqixTextureMemberSource>();
+            List<DqixTextureMemberSource> ncerList = new List<DqixTextureMemberSource>();
+            foreach (DqixTextureMemberSource member in pool)
+            {
+                string ext = ExtensionOf(member.Name);
+                if (ext == ".ncgr") { ncgrList.Add(member); if (String.Equals(Leaf(member.Name), Leaf(ncgrName), StringComparison.OrdinalIgnoreCase)) ncgr = member; }
+                else if (ext == ".nclr") nclrList.Add(member);
+                else if (ext == ".ncer") ncerList.Add(member);
+            }
+            if (ncgrList.Count != 1 || ncgr == null)
+            {
+                reason = "OBJ sprite pairing is ambiguous: container holds " + ncgrList.Count + " NCGR member(s) for " + Leaf(ncgrName) + "; no unique NCGR member is bound.";
+                return false;
+            }
+            if (nclrList.Count != 1 || ncerList.Count != 1)
+            {
+                reason = "OBJ sprite pairing is not proved: container holds " + ncgrList.Count + " NCGR, " + nclrList.Count + " NCLR and " + ncerList.Count + " NCER members; one each is required.";
+                return false;
+            }
+            DqixTextureMemberSource nclr = nclrList[0];
+            DqixTextureMemberSource ncer = ncerList[0];
+            DqixGraphics.NitroPalette palette = DqixGraphics.ReadNclr(nclr.Data);
+            DqixNitroResource bank = DqixNitroResource.Read(ncer.Data, ncer.Name);
+            if (!bank.IsCell || !bank.CellsDecoded || bank.Cells.Count == 0 || bank.Cells.Count != bank.CellCount)
+                throw new InvalidDataException("NCER cell bank is not fully decoded (cells " + bank.Cells.Count + "/" + bank.CellCount + ").");
+            if (palette.Bits != tiles.Bits)
+                throw new InvalidDataException("NCGR bit depth " + tiles.Bits + " differs from NCLR bit depth " + palette.Bits + ".");
+            bool[] covered = new bool[tiles.Count];
+            foreach (DqixNitroCellEntry cell in bank.Cells)
+            {
+                if (!cell.Valid) throw new InvalidDataException("NCER cell " + cell.Index + " is invalid: " + cell.Reason);
+                foreach (DqixNitroCellObject obj in cell.Objects)
+                {
+                    if (obj.Unsupported != null) throw new InvalidDataException("NCER cell " + cell.Index + " uses unsupported " + obj.Unsupported + ".");
+                    if (obj.Width <= 0 || obj.Height <= 0 || obj.Width % 8 != 0 || obj.Height % 8 != 0)
+                        throw new InvalidDataException("NCER cell " + cell.Index + " object has non-8x8-aligned bounds " + obj.Width + "x" + obj.Height + ".");
+                    if (Array.IndexOf(palette.Banks, obj.PaletteBank) < 0)
+                        throw new InvalidDataException("NCER cell " + cell.Index + " names palette bank " + obj.PaletteBank + ", which " + Leaf(nclr.Name) + " does not hold.");
+                    int cols = obj.Width / 8, rows = obj.Height / 8;
+                    int maxTile = obj.TileIndex + (rows - 1) * cols + (cols - 1);
+                    if (obj.TileIndex < 0 || maxTile >= tiles.Count)
+                        throw new InvalidDataException("NCER cell " + cell.Index + " object references tile " + maxTile + ", outside " + tiles.Count + " NCGR tile(s).");
+                    for (int y = 0; y < rows; y++)
+                        for (int x = 0; x < cols; x++)
+                            covered[obj.TileIndex + y * cols + x] = true;
+                }
+            }
+            int coveredCount = 0;
+            for (int i = 0; i < covered.Length; i++) if (covered[i]) coveredCount++;
+            if (coveredCount != tiles.Count)
+            {
+                reason = "NCER cells reference " + coveredCount + " of " + tiles.Count + " NCGR tiles; unreferenced tile has no proved cell order or palette bank.";
+                return false;
+            }
+            EnsureDirectory(outDir);
+            string[] files = new string[bank.Cells.Count];
+            byte[] hash;
+            using (System.IO.MemoryStream combined = new System.IO.MemoryStream())
+            {
+                for (int i = 0; i < bank.Cells.Count; i++)
+                {
+                    DqixNitroCellEntry cell = bank.Cells[i];
+                    using (Bitmap bitmap = DqixNitroCellRaster.Compose(cell, tiles, palette))
+                    {
+                        string path = Path.Combine(outDir, "cell-" + i.ToString("D3", Inv) + ".png");
+                        bitmap.Save(path, ImageFormat.Png);
+                        files[i] = path;
+                        byte[] bytes = File.ReadAllBytes(path);
+                        combined.Write(bytes, 0, bytes.Length);
+                    }
+                }
+                using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+                    hash = sha.ComputeHash(combined.ToArray());
+            }
+            result = new NcgrCellResult();
+            result.Kind = "NCGR";
+            result.TilesName = Leaf(ncgrName);
+            result.PaletteName = Leaf(nclr.Name);
+            result.NcerName = Leaf(ncer.Name);
+            result.Pairing = "objset=unique-in-container; cells=NCER-OAM; banks=NCER-object";
+            result.Bits = tiles.Bits;
+            result.TileCount = tiles.Count;
+            result.Banks = palette.Banks.Length;
+            result.CellCount = bank.Cells.Count;
+            result.Files = files;
+            result.Sha256 = BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
+            return true;
         }
         catch (Exception error) { reason = error.Message; result = null; return false; }
     }

@@ -323,9 +323,25 @@ try {
                         Add-Summary 'texture-member' 'BNCG' 'refused-palette-bank' $false
                     }
                 } elseif ($fmt -eq 'NCGR') {
-                    $status = 'refused'; $group = 'NCGR no grid'
-                    $reason = 'refused: NCGR has no explicit native tile dimensions; no guessed grid is allowed.'
-                    Add-Summary 'texture-member' 'NCGR' 'refused-no-grid' $false
+                    $sources = [DqixTextureMemberSource[]]@(Get-Sibling-Sources $path)
+                    $ncgrOutDir = Join-Path $rowDir 'ncgr-cells'
+                    $result = $null; $why = ''
+                    $ok = [DqixCovGapExports]::TryExportNcgr($raw, $path, $sources, $ncgrOutDir, [ref]$result, [ref]$why)
+                    $cellFiles = @()
+                    if ($ok -and $null -ne $result) { $cellFiles = @($result.Files) }
+                    if ($ok -and $cellFiles.Count -gt 0) {
+                        foreach ($cellFile in $cellFiles) {
+                            if (!(Test-Path -LiteralPath $cellFile -PathType Leaf)) { throw ('NCGR cell PNG missing ' + $cellFile) }
+                            $files.Add([pscustomobject]@{ kind='png'; path=$cellFile })
+                        }
+                        $status = 'pass'; $outputKind = 'png'; $outputCount = $cellFiles.Count
+                        $outputFiles = ($cellFiles -join ';'); $outputSha = $result.Sha256
+                        $note = 'NCGR OBJ cells=' + $result.CellCount.ToString() + '; tiles=' + $result.TileCount.ToString() + '; bits=' + $result.Bits.ToString() + '; ncer=' + $result.NcerName + '; palette=' + $result.PaletteName + '; banks=' + $result.Banks.ToString() + '; ' + $result.Pairing
+                        Add-Summary 'texture-member' 'NCGR' 'objset-ncer-cell-png' $true
+                    } else {
+                        $status = 'refused'; $group = 'NCGR OBJ cell pairing'; $reason = if ($why) { $why } else { 'NCGR OBJ cell pairing not proved' }
+                        Add-Summary 'texture-member' 'NCGR' 'refused-obj-cell-pairing' $false
+                    }
                 } else {
                     $status = 'refused'; $group = 'texture-other'; $reason = 'refused: unsupported texture-member format ' + $fmt
                     Add-Summary 'texture-member' $fmt 'refused-other' $false
@@ -412,6 +428,16 @@ $btaSummary = $summary['animation|BTA0|LZ10+map-bta0-clip-json']
 $btpSummary = $summary['animation|BTP0|refused-empty-pat0']
 if ($null -eq $btaSummary -or $btaSummary.Pass -ne 14 -or $btaSummary.Refused -ne 0) { throw 'animation regression: expected 14 passing map BTA0 clips with decoded native channels' }
 if ($null -eq $btpSummary -or $btpSummary.Refused -ne 5 -or $btpSummary.Pass -ne 0) { throw 'animation regression: expected 5 refused empty PAT0 clips' }
+# Regression checks for the proved texture-member rules on this real-ROM manifest.
+$bncgPass = $summary['texture-member|BNCG|tile-fit-bncg']
+$bncgRef = $summary['texture-member|BNCG|refused-palette-bank']
+$ncgrPass = $summary['texture-member|NCGR|objset-ncer-cell-png']
+$ncgrRef = $summary['texture-member|NCGR|refused-obj-cell-pairing']
+$bnscPass = $summary['texture-member|BNSC|tile-index-fit-screen']
+$bnscRef = $summary['texture-member|BNSC|refused-pairing']
+if ($null -eq $bncgPass -or $bncgPass.Pass -ne 12 -or $bncgRef.Refused -ne 136) { throw 'texture regression: expected 12 passing BNCG sheets with screen-proved bank evidence and 136 refused BNCG rows' }
+if ($null -eq $ncgrPass -or $ncgrPass.Pass -ne 101 -or $ncgrRef.Refused -ne 123) { throw 'texture regression: expected 101 passing NCGR OBJ cell exports and 123 refused NCGR rows' }
+if ($null -eq $bnscPass -or $bnscPass.Pass -ne 135 -or $bnscRef.Refused -ne 156) { throw 'texture regression: expected 135 passing BNSC screens and 156 refused BNSC rows' }
 
 $passTotal = @($manifestRows | Where-Object { $_[5] -eq 'pass' }).Count
 $refuseTotal = @($manifestRows | Where-Object { $_[5] -eq 'refused' }).Count

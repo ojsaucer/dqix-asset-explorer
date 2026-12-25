@@ -266,3 +266,115 @@ script was added, so `tests/registry.json` is unchanged.
 - `Verify-DqixConvertedExportDefinition.ps1` -> PASS with updated expected
   counts.
 - No exe build, GUI run, ROM write or ROM-derived asset commit.
+
+## Addendum 2026-12-25: texture-member gaps (NCGR, BNCG, BNSC)
+
+### Evidence checked
+
+- `dqix-decomp` `Nitro2DCharacter` and `Nitro2D_LoadCharacterToVRAM`: NCGR
+  `unknown_0`/`unknown_2` are `0xffff`, the tile mapping is 1D OBJ, and no
+  sheet width/height is stored. Confirmed on all 224 NCGR gap rows: `u0=65535`,
+  `u2=65535`, `fmt=3`, `flags=0`, `off=24`, mapping `0x10` (214 rows) or
+  `0x200010` (10 rows).
+- `dqix-decomp` `OBJSpriteSet::LoadFromPAC` / `LoadNCER`: one NCGR, one NCLR
+  and one NCER in the same PAC are loaded sequentially into one sprite set;
+  NCER OAM records give each cell's pixel bounds, tile index order and palette
+  bank, and the NCLR supplies the palette banks.
+- `dqix-decomp` `BGLayer` and Nitro SDK `Graphics2D`: BNCG header `+4` tile
+  entries, `+6/+8` unused unknown values, `+a` 8bpp flag, `+c` length, `+10`
+  tile data; BNCL is a separate file and the BNCG header carries no palette
+  link. `palettesInUse=0xffff` does not settle a bank.
+- `DQ9-Modern-3DS` format notes only describe NSBMD `TexturePairings`/
+  `PalettePairings`; `DQ9Recompiled` has no BNCG/BNSC/NCGR pairing rule.
+- No source gives a native NCGR sheet grid, a BNCG-to-BNCL binding, or a BNSC
+  to BNCG pairing rule beyond the existing screen tile-index fit.
+
+### NCGR 224 rows: proved OBJ sprite-cell rule
+
+`DqixCovGapExports.TryExportNcgr` exports only a container-proved OBJ sprite
+set: exactly one NCGR (the target), one NCLR and one NCER in the pool; the
+NCER cell bank is fully decoded; NCLR bit depth matches NCGR; every OAM object
+is supported (not affine), 8x8 aligned and in tile range; every OAM palette
+bank is present in the NCLR; and the NCER OAM cells cover every NCGR tile.
+Each NCER cell is rendered with `DqixNitroCellRaster.Compose` as its own PNG
+(`cell-000.png`, ...); there is no guessed sheet grid. No NCER palette bank is
+accepted unless the NCLR actually holds that bank ID.
+
+- **101 rows pass** across 41 containers (`data/data/ani/*`, `data/data/menu/*`
+  and loose `.pac` files), producing 1,809 cell PNGs covering 17,104 tiles.
+- **123 rows stay refused**:
+  - **95** ambiguous multi-NCGR containers: 85 `tf.gp2` rows are NCGR-only
+    16-tile members inside an 85-NCGR package with no unique NCER/NCLR, and
+    10 rows are `cell_cm.gp2` language PACs with two NCGR/NCLR/NCER sets.
+    Missing evidence: per-NCGR NCER/NCLR member binding or a runtime load
+    trace naming the sprite set.
+  - **14** unsupported affine OAM objects (`obj_mm`, `oq2`, `oqmsg`). Missing
+    evidence: a proved affine OAM decoder and matrix/order rule.
+  - **10** partial tile coverage (`obj_bt3`, `orrb`): NCER cells reference only
+    82-84 of 316-324 tiles or 210-231 of 716-800 tiles. Missing evidence: a
+    consumer reference for the remaining tiles and their cell order/bank.
+  - **4** missing sibling resources: `obj_loading.pac!obj_loading.NCGR` has no
+    NCER, and `obj_minimap.NCGR`, `tmap_field_obj.NCGR`, `tmap_ufix_obj.NCGR`
+    are loose with no NCLR/NCER. Missing evidence: a container-bound NCER/NCLR
+    or a proved field/map consumer.
+
+### BNCG 148 rows: screen evidence fix and 12 proved rows
+
+The gap exporter compared a full member path with a leaf sibling name in
+`AddPool` and `BoundScreensByFit`; that duplicated the target BNCG and
+prevented valid screen references from matching. Both checks now compare leaf
+names. With that fix, **12 rows pass** using the existing strict screen
+evidence (a screen entry names the BNCG, tile fit is unique, one palette bank
+is proved and all tile references fit):
+
+- 5 rows `bg_jrs.gp2!bg_jrs_{de,es,fr,en,it}.pac!jr_sub_chara_*.bncg`
+- 5 rows `bg_lid.gp2!bg_lid_{de,es,fr,en,it}.pac!luida_m_chara.bncg` plus
+  `bg_luida.pac!luida_m_chara.bncg`
+- 1 row `bg_smliti.pac!bg_sml_itiran.bncg`
+
+**136 rows stay refused**:
+- **41** bank not proved by screens: no single bank is evidenced.
+- **56** missing or ambiguous BNCL palette pairing (including loose
+  `windata3.bncg`, which names no container palette). Missing evidence: the
+  unique BNCL binding and its runtime load.
+- **29** unreferenced nontransparent tiles: screens leave opaque tiles with no
+  evidenced palette. Missing evidence: a consumer covering every opaque tile.
+- **10** multiple genuine palette-bank references for a source tile. Missing
+  evidence: a proved screen/runtime rule that resolves the competing banks.
+
+### BNSC 156 rows: no new rule
+
+**0 rows move.** The existing rule still proves 135 pass rows and leaves 156
+refused: **91** missing/ambiguous BNCL palette pairing, **50** ambiguous
+two-BNCG tile-index fit, and **15** no sibling BNCG (the `bglii20/21/22.gp2`
+containers hold only language PACs with the `.bnsc` and no BNCG/BNCL). Missing
+evidence: one unique tileset/palette pair and, for `bglii*`, a container or
+screen reference that supplies a BNCG/BNCL; cross-area binding is not guessed.
+
+### Regression test and verification
+
+`tests/coverage/Invoke-DqixCovGapsProof.ps1` now exports the proved NCGR OBJ
+cell sets (multiple PNGs per row, combined SHA-256), records each cell PNG in
+the independent verifier plan, and asserts on the real-ROM proof summary:
+BNCG 12 pass / 136 refused, NCGR 101 pass / 123 refused, BNSC 135 pass / 156
+refused. `tests/coverage/Verify-DqixCovGapsOutputs.py` checks every emitted
+PNG independently. `Measure-DqixConvertedExport.ps1` and
+`Verify-DqixConvertedExportDefinition.ps1` carry the updated totals; no new
+root `Test-Dqix*.ps1` script was added, so `tests/registry.json` is unchanged.
+
+- `scripts/CompileAll2.ps1` -> `compile ok`.
+- `Invoke-DqixCovGapsProof.ps1` -> exit 0, rows=2298 pass=1861 refused=437;
+  independent verifier `python csv/json/png/struct checks pass: 6153 files`.
+- `Measure-DqixConvertedExport.ps1 -RewriteLedger -UpdateSummary` -> exit 0:
+  ledger yes 95,333 -> **95,446**, no 1,235 -> **1,122**,
+  not_applicable 7,463 unchanged; texture-member yes 5,081 -> **5,194**,
+  no 528 -> **415**.
+- `Verify-DqixConvertedExportDefinition.ps1` -> PASS, checks=131436
+  rows=104031 yes=95446 no=1122 not_applicable=7463.
+- No exe build, GUI run, ROM write or ROM-derived asset commit.
+
+**Ledger before and after:** before 95,333 yes / 1,235 no / 0 not_run /
+7,463 not_applicable (texture-member 5,081 yes / 528 no); after **95,446 yes /
+1,122 no / 0 not_run / 7,463 not_applicable** (texture-member **5,194 yes /
+415 no**). Moved rows: **113** (101 NCGR + 12 BNCG); remaining texture-member
+refusals: **415** (123 NCGR + 136 BNCG + 156 BNSC).
