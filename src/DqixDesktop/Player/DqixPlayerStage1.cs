@@ -1495,4 +1495,17 @@ public static class DqixPlayerStage2Playback
     {
         return DqixPreviewTiming.ModelPlaybackDuration(clipDurationSeconds, userMultiplier);
     }
+
+    // A clip belongs only to the rig named in its own catalog entry; a switch never carries the old clip over.
+    public static bool ClipBelongsToRig(DqixPlayerStage2Clip clip, string rigId)
+    {
+        return clip != null && !String.IsNullOrEmpty(rigId) && String.Equals(clip.RigId, rigId, StringComparison.Ordinal);
+    }
+
+    // The playback clock must be anchored again after a rig or clip switch, even when the timer is already on.
+    public static bool NeedsClockReanchor(bool timerEnabled, bool clockRunning, bool playing, bool clipMatchesRig)
+    {
+        if (!playing || !clipMatchesRig) return false;
+        return !timerEnabled || !clockRunning;
+    }
 }

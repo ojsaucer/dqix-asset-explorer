@@ -1119,6 +1119,16 @@ public sealed class DqixPlayerStage0Panel : UserControl
 
     bool ValidateAndSetClip(DqixPlayerStage2Clip clip)
     {
+        if (clip == null)
+        {
+            status.Text = "Clip rejected (" + activeRigId + "): no clip is available for this rig.";
+            return false;
+        }
+        if (!DqixPlayerStage2Playback.ClipBelongsToRig(clip, activeRigId))
+        {
+            status.Text = "Clip rejected (" + activeRigId + "): clip \"" + clip.Name + "\" belongs to " + (clip.RigId ?? "no rig") + ".";
+            return false;
+        }
         try
         {
             RigRenderCache cache = EnsureRigCache(activeRigId);
@@ -1224,7 +1234,16 @@ public sealed class DqixPlayerStage0Panel : UserControl
         currentClip = null;
         clipTimeSeconds = 0; anchorSourceSeconds = 0; playbackClock.Reset(); lastDrawnFrame = -1;
         DqixPlayerStage2Clip candidate = SelectedChoice();
-        if (candidate != null) { if (!ValidateAndSetClip(candidate)) { UpdatePlayButton(); UpdatePlaybackTimer(); return; } }
+        if (candidate == null || !ValidateAndSetClip(candidate))
+        {
+            // No clip from this rig is usable: stop playback and clear the old pose instead of freezing it.
+            if (candidate == null) status.Text = "Clip rejected (" + activeRigId + "): no clip is available for this rig.";
+            playing = false;
+            ClearCanvasImage();
+            UpdatePlayButton();
+            UpdatePlaybackTimer();
+            return;
+        }
         UpdatePlayButton(); UpdatePlaybackTimer();
         if (render) RenderStage0();
     }
@@ -1285,14 +1304,15 @@ public sealed class DqixPlayerStage0Panel : UserControl
 
     void UpdatePlaybackTimer()
     {
-        bool shouldRun = playing && Configured && currentClip != null && IsHandleCreated && Visible && !IsDisposed && !Disposing;
+        bool clipMatchesRig = DqixPlayerStage2Playback.ClipBelongsToRig(currentClip, activeRigId);
+        bool shouldRun = playing && Configured && currentClip != null && IsHandleCreated && Visible && !IsDisposed && !Disposing
+            && clipMatchesRig;
         if (shouldRun)
         {
-            if (!playbackTimer.Enabled)
-            {
+            // A rig or clip switch resets the clock; anchor it again even when the timer stayed on.
+            if (DqixPlayerStage2Playback.NeedsClockReanchor(playbackTimer.Enabled, playbackClock.IsRunning, playing, clipMatchesRig))
                 ReanchorPlaybackClock();
-                playbackTimer.Start();
-            }
+            if (!playbackTimer.Enabled) playbackTimer.Start();
         }
         else
         {
@@ -1311,14 +1331,32 @@ public sealed class DqixPlayerStage0Panel : UserControl
     void OnPlaybackTick()
     {
         if (!Configured || !playing || currentClip == null) return;
+        string rigId = CurrentRigId();
+        if (!String.Equals(rigId, activeRigId, StringComparison.Ordinal) || !DqixPlayerStage2Playback.ClipBelongsToRig(currentClip, rigId))
+        {
+            // The rig changed under a running clip: reselect this rig's own clip before drawing again.
+            ActivateRig(true);
+            return;
+        }
         double seconds = CurrentSourceSeconds();
         if (currentClip.DurationSeconds > 0) seconds = DqixPreviewTiming.ModelWrapTime(seconds, currentClip.DurationSeconds);
         clipTimeSeconds = seconds;
         int frame = DqixPlayerStage2Playback.FrameIndex(currentClip, seconds);
         bool changed = frame != lastDrawnFrame;
-        if (!smoothMotion && !changed) return;
+        if (!smoothMotion && !changed)
+        {
+            if (!playbackClock.IsRunning) { anchorSourceSeconds = clipTimeSeconds; playbackClock.Restart(); }
+            return;
+        }
         Bitmap bitmap;
-        if (!RenderStage0Bitmap(DefaultWidth, DefaultHeight, out bitmap)) { playbackTimer.Stop(); return; }
+        if (!RenderStage0Bitmap(DefaultWidth, DefaultHeight, out bitmap))
+        {
+            playing = false;
+            ClearCanvasImage();
+            UpdatePlayButton();
+            UpdatePlaybackTimer();
+            return;
+        }
         ShowBitmap(bitmap);
         lastDrawnFrame = frame;
         anchorSourceSeconds = clipTimeSeconds;
@@ -1467,6 +1505,15 @@ public sealed class DqixPlayerStage0Panel : UserControl
         if (old != null && !ReferenceEquals(old, bitmap)) old.Dispose();
     }
 
+    void ClearCanvasImage()
+    {
+        Image old = canvas.Image;
+        canvas.Image = null;
+        if (lastBitmap != null && !ReferenceEquals(lastBitmap, old)) lastBitmap.Dispose();
+        lastBitmap = null;
+        if (old != null) old.Dispose();
+    }
+
     public bool RenderStage0ToFile(string path)
     {
         if (String.IsNullOrEmpty(path)) throw new ArgumentException("A PNG output path is required.", "path");
@@ -1492,11 +1539,17 @@ public sealed class DqixPlayerStage0Panel : UserControl
         try
         {
             string rigId = CurrentRigId();
-            if (!String.Equals(rigId, activeRigId, StringComparison.Ordinal)) { activeRigId = rigId; }
+            if (!String.Equals(rigId, activeRigId, StringComparison.Ordinal) || !DqixPlayerStage2Playback.ClipBelongsToRig(currentClip, rigId))
+            {
+                // Pick the clip for the rig now shown; an old-rig clip must never be posed on it.
+                ActivateRig(false);
+                rigId = CurrentRigId();
+            }
             string placement = weaponChoice.SelectedIndex == 1 ? DqixPlayerStage0Catalog.PlacementBack : DqixPlayerStage0Catalog.PlacementHand;
             DqixPlayerStage0Set set = DqixPlayerStage0Catalog.CreateSet(rigId);
             DqixPlayerStage2Clip clip = currentClip;
             if (clip == null) { status.Text = "Stage 2 render rejected: no compatible clip is selected for " + rigId + "."; return false; }
+            if (!DqixPlayerStage2Playback.ClipBelongsToRig(clip, rigId)) { status.Text = "Stage 2 render rejected: clip \"" + clip.Name + "\" belongs to " + (clip.RigId ?? "no rig") + ", not " + rigId + "."; return false; }
             RigRenderCache cache = EnsureRigCache(rigId);
             DqixPlayerStage2Catalog.ValidateClipForRig(clip, rigId, cache.RigModel.Nodes.Count);
             double absoluteFrame = DqixPlayerStage2Playback.AbsoluteFramePosition(clip, clipTimeSeconds);

@@ -689,6 +689,9 @@ try {
     Assert 'Stage 2 playback uses the model viewer 0.25 inspection scale and speed multipliers' ((Near ([DqixPlayerStage2Playback]::AdvanceWallTime(0, 0.12, 1.0, 0.1)) 0.03) -and (Near ([DqixPlayerStage2Playback]::AdvanceWallTime(0, 0.12, 4.0, 0.1)) 0.02) -and (Near ([DqixPlayerStage2Playback]::AdvanceWallTime(0.09, 0.08, 1.0, 0.1)) 0.01) -and (Near ([DqixPlayerStage2Playback]::EffectiveRate(1.0)) 15.0) -and (Near ([DqixPlayerStage2Playback]::EffectiveRate(4.0)) 60.0))
     $pbOne = [DqixPlayerStage2Playback]::PlaybackDuration(0.1, 1.0); $pbFour = [DqixPlayerStage2Playback]::PlaybackDuration(0.1, 4.0)
     Assert 'Stage 2 playback duration slows at 1x and matches source rate at 4x' ($pbOne -gt 0.399 -and $pbOne -lt 0.401 -and $pbFour -gt 0.099 -and $pbFour -lt 0.101)
+    $rigClipPd = [DqixPlayerStage2Clip]::new(); $rigClipPd.RigId = 'chara_pd'; $rigClipPd.Name = 'md0201m'
+    Assert 'Stage 2 rig guard accepts only a clip owned by the selected rig' ([DqixPlayerStage2Playback]::ClipBelongsToRig($rigClipPd, 'chara_pd') -and -not [DqixPlayerStage2Playback]::ClipBelongsToRig($rigClipPd, 'chara_pc') -and -not [DqixPlayerStage2Playback]::ClipBelongsToRig($null, 'chara_pd') -and -not [DqixPlayerStage2Playback]::ClipBelongsToRig($rigClipPd, ''))
+    Assert 'Stage 2 playback clock reanchors after a rig or clip switch even when the timer is already on' ([DqixPlayerStage2Playback]::NeedsClockReanchor($true, $false, $true, $true) -and [DqixPlayerStage2Playback]::NeedsClockReanchor($false, $true, $true, $true) -and [DqixPlayerStage2Playback]::NeedsClockReanchor($false, $false, $true, $true) -and -not [DqixPlayerStage2Playback]::NeedsClockReanchor($true, $true, $true, $true) -and -not [DqixPlayerStage2Playback]::NeedsClockReanchor($true, $false, $false, $true) -and -not [DqixPlayerStage2Playback]::NeedsClockReanchor($true, $false, $true, $false))
 
     $s2Panel = [DqixPlayerStage0Panel]::new()
     try {
