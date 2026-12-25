@@ -132,4 +132,70 @@ $grid.CancelWork()
 Assert 'the panel worker stops when cancelled' (PumpUntil { !$grid.Worker.IsBusy } 20000)
 Assert 'the cancelled panel export leaves no folder' (-not (Test-Path -LiteralPath $panelFolder))
 
-Write-Host ("PASS: {0} worker checks (walk, async load, cancel, clean export)." -f $checks.Count)
+# 6. The Animations page fills a large clip list in timer batches and reads the selected clip and
+# preview off the UI thread (QA Q4-3P-03: adding 4,400 rows in one UI step froze the window for
+# seconds and the bar showed Not Responding). The probe sends WM_NULL from another thread with a
+# 400 ms timeout while the list fills; an old-style one-step fill misses it.
+if (-not ('DqixAnimUiProbe' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Threading;
+public static class DqixAnimUiProbe
+{
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
+    static Thread thread; static volatile bool stop; static IntPtr handle; static int misses; static long maxWaitMs; static int samples;
+    public static void Start(IntPtr hwnd) { handle = hwnd; misses = 0; maxWaitMs = 0; samples = 0; stop = false; thread = new Thread(Run); thread.IsBackground = true; thread.Start(); }
+    static void Run()
+    {
+        while (!stop)
+        {
+            IntPtr result; Stopwatch watch = Stopwatch.StartNew();
+            IntPtr ok = SendMessageTimeout(handle, 0, IntPtr.Zero, IntPtr.Zero, 2, 400, out result);
+            watch.Stop(); samples++;
+            if (watch.ElapsedMilliseconds > maxWaitMs) maxWaitMs = watch.ElapsedMilliseconds;
+            if (ok == IntPtr.Zero) misses++;
+            Thread.Sleep(50);
+        }
+    }
+    public static string Stop() { stop = true; if (thread != null) thread.Join(3000); return "misses=" + misses + " maxWaitMs=" + maxWaitMs + " samples=" + samples; }
+    public static int Misses { get { return misses; } }
+    public static long MaxWaitMs { get { return maxWaitMs; } }
+}
+'@
+}
+$animRoot = Join-Path $run 'anim-tree'
+$clipDir = Join-Path $animRoot 'UNPACKED\clips'
+[void][IO.Directory]::CreateDirectory($clipDir)
+for ($i = 0; $i -lt 3000; $i++) { [IO.File]::WriteAllBytes((Join-Path $clipDir ('clip{0:0000}.nsbta' -f $i)), [byte[]]@()) }
+$animForm = New-Object Windows.Forms.Form
+$animForm.Size = New-Object Drawing.Size(900, 600)
+$animForm.StartPosition = 'Manual'; $animForm.Location = New-Object Drawing.Point(-4000, -4000)
+$animPage = New-Object Dqix.Working.AnimationsPage
+$animPage.Dock = 'Fill'
+$animForm.Controls.Add($animPage)
+$animForm.Show()
+[Windows.Forms.Application]::DoEvents()
+$animPage.SetWorkspace($animRoot)
+$animList = $animPage.Controls.Find('AnimationList', $true)[0]
+$detailsLabel = $animPage.GetType().GetField('details', [Reflection.BindingFlags]'Instance,NonPublic').GetValue($animPage)
+$previewStatus = $animPage.GetType().GetField('previewStatus', [Reflection.BindingFlags]'Instance,NonPublic').GetValue($animPage)
+[DqixAnimUiProbe]::Start($animForm.Handle)
+$animPage.EnsureLoaded()
+$filled = PumpUntil { $animList.Items.Count -eq 3000 } 30000
+$readSettled = PumpUntil { $detailsLabel.Text -notmatch 'Reading the clip on a worker' -and $previewStatus.Text -notmatch 'Reading the clip on a worker' } 10000
+$probeResult = [DqixAnimUiProbe]::Stop()
+$misses = [DqixAnimUiProbe]::Misses
+$rowTotal = $animList.Items.Count
+$detailsText = $detailsLabel.Text; $previewText = $previewStatus.Text
+$animForm.Close(); $animForm.Dispose()
+if ($misses -ne 0) { Write-Host ("  animations responsibility probe: " + $probeResult) }
+Assert 'the animations scan fills all 3,000 rows' ($filled -and $rowTotal -eq 3000)
+Assert 'the animations list fill never made the window miss a 400 ms responsiveness probe' ($misses -eq 0)
+if (-not ($readSettled -and $detailsText -match 'Not readable: Clip size limit')) { Write-Host ("  animations details settled={0} details='{1}' previewStatus='{2}'" -f $readSettled,$detailsText,$previewText) }
+Assert 'the first clip is read off the UI thread and its refusal lands in the details box' ($readSettled -and $detailsText -match 'Not readable: Clip size limit')
+Assert 'the preview status lands after the background read' ($previewText -match 'Preview refused: Clip size limit')
+
+Write-Host ("PASS: {0} worker checks (walk, async load, cancel, clean export, animations fill)." -f $checks.Count)

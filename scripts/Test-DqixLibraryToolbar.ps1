@@ -61,6 +61,7 @@ try{
     $viewer.Show()
     Pump { $viewer.ActiveSection -eq 'All Files' } 'default All Files section' 60
     $viewer.Size=[Drawing.Size]::new(1350,850)
+    $defaultViewerSize=$viewer.Size
     $viewer.NavigateTo('Textures')
     Pump { $viewer.PageReady -and $viewer.ActiveSection -eq 'Textures' } 'Textures page' 60
     Pump { $viewer.InspectorReady } 'first preview' 60
@@ -210,6 +211,63 @@ try{
         $marksOn -and $marksOff
     }
 
+    # ---- Part 2b: Reset layout, attached-tab headings and the bottom status line (QA Q4-3P-02, Q4-3P-01, Q4-2H-02) ----
+    Check 'View > Reset layout turns Grid layout, Dark theme, Details and Focus preview off and restores window, panes and Mode' {
+        $resetItem=MenuItemByName 'ViewResetLayout'
+        $details=Ctl 'ShowDetails';$inspector=Ctl 'ToolbarInspector';$preview=Ctl 'ToolbarFocusPreview';$mode=Ctl 'ShellMode'
+        $tabs=Field $viewer 'inspectorTabs';$vp=MenuItemByName 'ViewFocusPreview'
+        $gridItem.PerformClick();$darkItem.PerformClick();$details.PerformClick();[Windows.Forms.Application]::DoEvents()
+        $preview.PerformClick();[Windows.Forms.Application]::DoEvents()
+        $viewer.Size=$viewer.MinimumSize;[Windows.Forms.Application]::DoEvents();$viewer.PerformLayout();[Windows.Forms.Application]::DoEvents()
+        $dirtyParts=@((Field $viewer 'gridLayout'),(Field $viewer 'theme').IsDark,($details.Text -eq 'Hide details'),(Field $viewer 'previewExpanded'),($viewer.Size -ne $defaultViewerSize))
+        $dirty=@($dirtyParts | Where-Object { !$_ }).Count -eq 0
+        if(!$dirty){Write-Host ("  reset dirty parts (grid,dark,detailsText,preview,resized): " + ($dirtyParts -join ','))}
+        $exists=($null -ne $resetItem) -and ($resetItem -is [Windows.Forms.ToolStripMenuItem]) -and $resetItem.Text -eq 'Reset layout'
+        if($exists){$resetItem.PerformClick();[Windows.Forms.Application]::DoEvents();$viewer.PerformLayout();[Windows.Forms.Application]::DoEvents()}
+        $detailsNow=Ctl 'ShowDetails'
+        $ok=$exists -and $dirty -and !(Field $viewer 'gridLayout') -and !$gridItem.Checked -and !(Field $viewer 'theme').IsDark -and !$darkItem.Checked -and !(Field $viewer 'previewExpanded') -and !$vp.Checked -and (Field $viewer 'browserShell').IsExploreMode -and $mode.Text -eq 'Mode: Explore' -and (Field $viewer 'inspectorVisible') -and $inspector.Selected -and ($detailsNow.Text -eq 'Details') -and !$detailsNow.Selected -and $tabs.SelectedIndex -eq 0 -and $viewer.Size -eq $defaultViewerSize -and ($viewer.ActiveSection -eq 'Textures')
+        if(!$ok){Write-Host ("  reset: exists={0} dirty={1} grid={2} dark={3} preview={4} mode={5} inspector={6} details='{7}' selected={8} tab={9} size={10} expectedSize={11} section={12}" -f $exists,$dirty,(Field $viewer 'gridLayout'),(Field $viewer 'theme').IsDark,(Field $viewer 'previewExpanded'),$mode.Text,(Field $viewer 'inspectorVisible'),$detailsNow.Text,$detailsNow.Selected,$tabs.SelectedIndex,$viewer.Size,$defaultViewerSize,$viewer.ActiveSection)}
+        $ok
+    }
+    Check 'Packages, Game fonts and Research each set their own section heading instead of keeping the previous one' {
+        $heading=Ctl 'SectionHeading'
+        $data=$menu.Items['DataMenu'];$textMenu=$menu.Items['TextMenu']
+        function LeafItem($Parent,[string]$Name){
+            foreach($i in $Parent.DropDownItems){ if($i -is [Windows.Forms.ToolStripMenuItem]){ if($i.Name -eq $Name){return $i}; $hit=LeafItem $i $Name; if($null -ne $hit){return $hit} } }
+            return $null
+        }
+        $openPackages=LeafItem $data 'DataOpenPackages';$openResearch=LeafItem $data 'DataOpenResearch';$openFonts=LeafItem $textMenu 'TextOpenGameFonts'
+        $tabs=Field $viewer 'inspectorTabs'
+        # The Packages and Game fonts tabs exist only on a prepared workspace; attach them with
+        # synthetic fixtures so the menu items reach the attached-tab path QA exercised.
+        $packageDir=Join-Path $run 'packages';[void][IO.Directory]::CreateDirectory($packageDir)
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\tests\qa\synthetic\pack.narc') -Destination (Join-Path $packageDir 'pack.narc')
+        $fontDir=Join-Path $run 'gamefonts';[void][IO.Directory]::CreateDirectory($fontDir)
+        $viewer.AttachPackages($packageDir);$viewer.AttachGameFonts($fontDir)
+        [Windows.Forms.Application]::DoEvents()
+        $viewer.NavigateTo('Audio');[Windows.Forms.Application]::DoEvents()
+        $audioHeading=$heading.Text
+        $openPackages.PerformClick();[Windows.Forms.Application]::DoEvents()
+        $packagesHeading=$heading.Text
+        $openResearch.PerformClick();[Windows.Forms.Application]::DoEvents()
+        $researchHeading=$heading.Text;$researchTab=$tabs.SelectedTab
+        $openFonts.PerformClick();[Windows.Forms.Application]::DoEvents()
+        $fontsHeading=$heading.Text;$fontsTab=$tabs.SelectedTab
+        $tabs.SelectedTab=$tabs.TabPages['ResearchTab'];[Windows.Forms.Application]::DoEvents()
+        $tabResearchHeading=$heading.Text
+        $tabs.SelectedTab=$tabs.TabPages['PackageTab'];[Windows.Forms.Application]::DoEvents()
+        $tabPackagesHeading=$heading.Text
+        $tabs.SelectedTab=$tabs.TabPages['GameFontTab'];[Windows.Forms.Application]::DoEvents()
+        $tabFontsHeading=$heading.Text
+        $ok=($null -ne $openPackages) -and ($null -ne $openResearch) -and ($null -ne $openFonts) -and ($audioHeading -eq 'Audio - native export and bounded WAV') -and ($packagesHeading -eq 'Packages - one .gp2 as a unit') -and ($researchHeading -eq 'Research - notes, citations and code references') -and ($fontsHeading -eq 'Game fonts - prepared fi/fd bank pair') -and ($researchTab.Name -eq 'ResearchTab') -and ($fontsTab.Name -eq 'GameFontTab') -and ($tabResearchHeading -eq 'Research - notes, citations and code references') -and ($tabPackagesHeading -eq 'Packages - one .gp2 as a unit') -and ($tabFontsHeading -eq 'Game fonts - prepared fi/fd bank pair')
+        if(!$ok){Write-Host ("  headings: audio='{0}' packages='{1}' research='{2}' fonts='{3}' tabs: research='{4}' packages='{5}' fonts='{6}'" -f $audioHeading,$packagesHeading,$researchHeading,$fontsHeading,$tabResearchHeading,$tabPackagesHeading,$tabFontsHeading)}
+        if((Field $viewer 'browserShell').IsResearchMode){(Ctl 'ShellMode').PerformClick();[Windows.Forms.Application]::DoEvents()}
+        $viewer.NavigateTo('Textures');Pump { $viewer.PageReady -and $viewer.InspectorReady -and $viewer.ActiveSection -eq 'Textures' } 'Textures page after heading checks' 60
+        $restored=($heading.Text -eq 'Textures - original images') -and (Field $viewer 'browserShell').IsExploreMode -and $tabs.SelectedIndex -eq 0
+        if(!$ok -or !$restored){Write-Host ("  headings restored={0} heading='{1}' mode='{2}' tab={3}" -f $restored,$heading.Text,(Ctl 'ShellMode').Text,$tabs.SelectedIndex)}
+        ($ok -and $restored) -or $false
+    }
+
     # ---- Part 3: button style and states ----
     Check 'All six toolbar buttons use the painted model-viewer button style' {
         $buttons=@($toolbar.Controls | Where-Object { $_ -is [Windows.Forms.Button] })
@@ -309,6 +367,25 @@ try{
                 }finally{$viewer.MinimumSize=$min}
             }
         }finally{$viewer.Font=$baseFont;[Windows.Forms.Application]::DoEvents()}
+        $ok
+    }
+    Check 'The bottom status line holds its full text height inside the window with 100%, 125% and 150% font scaling, wide and at 980x650' {
+        $baseFont=$viewer.Font
+        $ok=$true
+        try{
+            foreach($scale in @(1.0,1.25,1.5)){
+                $viewer.Font=[Drawing.Font]::new($baseFont.FontFamily,[single]($baseFont.Size*$scale),$baseFont.Style)
+                [Windows.Forms.Application]::DoEvents()
+                foreach($size in @([Drawing.Size]::new(1350,850),[Drawing.Size]::new(980,650))){
+                    $viewer.Size=$size;[Windows.Forms.Application]::DoEvents();$viewer.PerformLayout();[Windows.Forms.Application]::DoEvents()
+                    $strip=Ctl 'StatusArea';$mirror=@($strip.Items | Where-Object { $_.Name -eq 'StatusText' })[0]
+                    $need=[Windows.Forms.TextRenderer]::MeasureText('Ag',$strip.Font).Height
+                    $problems=LayoutProblems
+                    $fits=($strip.Height -ge $need+4) -and ($mirror.GetPreferredSize([Drawing.Size]::Empty).Height -le $strip.Height) -and ($mirror.Bounds.Height -le $strip.ClientSize.Height+1) -and ($strip.Bottom -le $strip.Parent.ClientSize.Height+1) -and ($problems -eq 'no clipping found')
+                    if(!$fits){Write-Host ("  status {0}% {1}x{2}: strip={3} need={4} mirrorPreferred={5} bottom={6} parentH={7} problems='{8}'" -f [int]($scale*100),$size.Width,$size.Height,$strip.Height,$need,$mirror.GetPreferredSize([Drawing.Size]::Empty).Height,$strip.Bottom,$strip.Parent.ClientSize.Height,$problems);$ok=$false}
+                }
+            }
+        }finally{$viewer.Font=$baseFont;$viewer.Size=[Drawing.Size]::new(1350,850);[Windows.Forms.Application]::DoEvents();$viewer.PerformLayout();[Windows.Forms.Application]::DoEvents()}
         $ok
     }
     Check 'Form.Scale 125% and 150% keep the toolbar whole, unclipped and inside the window, wide and narrow' {

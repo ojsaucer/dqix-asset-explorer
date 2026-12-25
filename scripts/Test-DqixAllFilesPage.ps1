@@ -1168,6 +1168,32 @@ try {
                 $hexPreferred = $hexTools.GetPreferredSize([Drawing.Size]::new($hexTools.Width, 0)).Height
                 Assert ("$tag hex toolbar wraps inside its panel") ($hexTools.Height -ge $hexPreferred - 1 -and $hexRight -le $hexTools.ClientSize.Width + 1 -and $hexBottom -le $hexTools.ClientSize.Height + 1)
                 Assert ("$tag bound note is not clipped") ($hexNote.PreferredHeight -le $hexNote.Height + 1 -and $hexNote.Right -le $hexNote.Parent.ClientSize.Width + 1 -and $hexNote.Bottom -le $hexNote.Parent.ClientSize.Height + 1)
+                # QA Q4-2H-02: the navigation row wraps instead of putting a scrollbar over the sort and
+                # page controls, and the details and hex panes keep readable minimum heights.
+                $navBar = $page.Controls.Find('AllFilesNavBar', $true)[0]
+                $navRight = 0; $navBottom = 0
+                foreach ($control in $navBar.Controls) {
+                    # The three extraction-only buttons keep stale bounds while hidden; only the shown controls count.
+                    if ($control.Name -eq 'AllFilesBuildInventory' -or $control.Name -eq 'AllFilesExtractProgress' -or $control.Name -eq 'AllFilesCancelExtract') { continue }
+                    $navRight = [Math]::Max($navRight, $control.Right); $navBottom = [Math]::Max($navBottom, $control.Bottom)
+                }
+                $navOk = ($navBar.WrapContents -and -not $navBar.AutoScroll -and -not $navBar.HorizontalScroll.Visible -and $navBar.Height -ge $navBar.Font.Height -and $navRight -le $navBar.ClientSize.Width + 1 -and $navBottom -le $navBar.Height + 1)
+                if (-not $navOk) { Write-Host ("  nav {0}: wrap={1} autoscroll={2} hscroll={3} height={4} right={5} bottom={6} client={7}" -f $tag,$navBar.WrapContents,$navBar.AutoScroll,$navBar.HorizontalScroll.Visible,$navBar.Height,$navRight,$navBottom,$navBar.ClientSize) }
+                Assert ("$tag navigation row wraps inside its panel without a scrollbar over the sort and page controls") $navOk
+                $sortCombo = $page.Controls.Find('AllFilesSortOrder', $true)[0]
+                $splitPanel = $page.Controls.Find('AllFilesSplit', $true)[0]
+                if (-not ($sortCombo.Width -gt 0 -and $sortCombo.Bottom -le $navBar.Height + 1 -and $navBar.Height -gt 0 -and $navBar.Bottom -le $splitPanel.Top + 1)) { Write-Host ("  sort row {0}: sort={1}x{2} bottom={3} navH={4} navBottom={5} splitTop={6}" -f $tag,$sortCombo.Width,$sortCombo.Height,$sortCombo.Bottom,$navBar.Height,$navBar.Bottom,$splitPanel.Top) }
+                Assert ("$tag Sort and page controls sit fully inside the window above the list") ($sortCombo.Width -gt 0 -and $sortCombo.Bottom -le $navBar.Height + 1 -and $navBar.Height -gt 0 -and $navBar.Bottom -le $splitPanel.Top + 1)
+                $rightHost = $page.Controls.Find('AllFilesRightHost', $true)[0]
+                $rightPanel = $page.Controls.Find('AllFilesRight', $true)[0]
+                $detailsBox = $page.Controls.Find('AllFilesDetails', $true)[0]
+                $hexBox = $page.Controls.Find('AllFileHex', $true)[0]
+                $detailsMin = [Math]::Max(54, $detailsBox.Font.Height * 3 + 8)
+                $hexMin = [Math]::Max(54, $hexBox.Font.Height * 3 + 8)
+                Assert ("$tag details pane keeps a readable minimum height") ($detailsBox.Height -ge $detailsMin -and $detailsBox.Width -ge 80 -and $detailsBox.Bottom -le $rightPanel.Height + 1)
+                Assert ("$tag hex box keeps a readable minimum height") ($hexBox.Height -ge $hexMin -and $hexBox.Width -ge 80 -and $hexBox.Bottom -le $rightPanel.Height + 1)
+                $rightNeedsScroll = $rightPanel.Height -gt $rightHost.ClientSize.Height
+                Assert ("$tag right pane scrolls instead of squashing the details and hex boxes") ($rightHost.AutoScroll -and $rightPanel.Height -ge ($detailsMin + $hexMin) -and (-not $rightNeedsScroll -or ($rightHost.AutoScrollMinSize.Height -ge $rightPanel.Height -and $rightHost.VerticalScroll.Visible)))
                 $statusRequired = [Windows.Forms.TextRenderer]::MeasureText($statusLabel.Text, $statusLabel.Font, [Drawing.Size]::new([Math]::Max(80, $statusLabel.ClientSize.Width - 4), 0), ([Windows.Forms.TextFormatFlags]::WordBreak -bor [Windows.Forms.TextFormatFlags]::NoPrefix)).Height
                 Assert ("$tag bottom status line is not clipped") ($statusLabel.Height -ge $statusRequired -and $statusLabel.Height -ge $statusLabel.Font.Height -and $statusLabel.Bottom -le $page.ClientSize.Height + 1)
             }

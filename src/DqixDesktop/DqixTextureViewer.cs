@@ -2438,7 +2438,8 @@ public sealed class DqixTextureViewer : Form
     private CancellationTokenSource monsterPilotCancellation;
     private DqixMonsterNamingPilot.Result monsterPilotResult;
     private int shellRememberedTab = -1;
-    private bool navigating, restoring;
+    private TableLayoutPanel shellFrame;
+    private bool navigating, restoring, openingGameplay;
     private bool audioInventoryLoaded;
     // Guards the one-time derivation of the 3D-model image set so the error path unchecking the
     // option cannot re-enter the option's own CheckedChanged handler.
@@ -2701,7 +2702,7 @@ public sealed class DqixTextureViewer : Form
              if (previewBackground != null) previewBackground.Visible = index < 2;
              if (previewBackgroundLabel != null) previewBackgroundLabel.Visible = index < 2;
              UpdateSectionButtons();
-             sectionHeading.Text = index == 5 ? "Battle UI - explicit palette contexts" : index == 6 ? "Audio - native export and bounded WAV" : index == 7 ? "Player Preview - assembled chara_pd / chara_pc" : index == 8 ? "All Files - searchable catalog and export" : index == 9 ? "Text - strings with encoding evidence" : index == 10 ? "Animations - native clips with decoded summaries" : index == 11 ? "Movies - MODS container, player and MP4 export" : section + " - " + (index >= 0 && index < 6 ? new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index] : "no heading recorded");
+             SetSectionHeading(SectionHeadingText(index));
             }
             if (index < 2)
             {
@@ -2764,15 +2765,22 @@ public sealed class DqixTextureViewer : Form
             }
             else if (index == 9)
             {
-                if (!TextBrowser.Loaded && !TextBrowser.LoadIsBusy && library.ModelOptions != null
-                    && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
-                    Guard(delegate { TextBrowser.LoadFromDirectoryAsync(library.ModelOptions.Workspace); });
-                inspectorTabs.SelectedTab = inspectorTabs.TabPages["TextTab"];
+                // The Gameplay entry only starts the workspace text walk when the Strings page is
+                // really shown; starting it from the Data > Gameplay click held the window for
+                // seconds and walked the whole workspace a third time (QA Q4-3P-03).
+                if (!openingGameplay) EnsureTextBrowserLoad();
+                using (DqixViewerTrace.Begin("navigation.text-tab-select"))
+                {
+                    inspectorTabs.SelectedTab = inspectorTabs.TabPages["TextTab"];
+                }
                 // The Text entry shows the formatted line list; the Gameplay entry switches this tab
                 // to the typed grid after the section is open.
                 if (textDetailTabs != null) textDetailTabs.SelectedTab = textDetailTabs.TabPages["StringsPage"];
-                status.Text = TextBrowser.StatusText;
-                TextBrowser.Focus();
+                if (!openingGameplay)
+                {
+                    status.Text = TextBrowser.StatusText;
+                    TextBrowser.Focus();
+                }
             }
             else if (index == 10)
             {
@@ -5807,7 +5815,13 @@ public sealed class DqixTextureViewer : Form
                 problems.Add("only " + preview + " px of the texture preview is on screen (canvas " +
                     nativeCanvas.Height + " px tall, page " + VisiblePageHeight() + " px)");
         }
-        if (statusStrip != null && statusStrip.Height <= 0) problems.Add("the status area has no height");
+        if (statusStrip != null)
+        {
+            int statusTextHeight = TextRenderer.MeasureText("Ag", statusStrip.Font ?? Font).Height;
+            if (statusStrip.Height <= 0) problems.Add("the status area has no height");
+            else if (statusStrip.Height < statusTextHeight + 4) problems.Add("the status area is " + statusStrip.Height + " px tall for text that needs " + (statusTextHeight + 4) + " px");
+            else if (statusMirror != null && statusMirror.GetPreferredSize(Size.Empty).Height > statusStrip.Height) problems.Add("the status text is clipped by the status area");
+        }
         if (sharedFilters != null)
             foreach (Control child in sharedFilters.Controls)
                 if (child.Visible && child.Right > sharedFilters.ClientSize.Width + 1)
@@ -7641,7 +7655,11 @@ public sealed class DqixTextureViewer : Form
         typedPage.Controls.Add(GameplayGrid);
         textDetailTabs.TabPages.Add(stringsPage);
         textDetailTabs.TabPages.Add(typedPage);
-        textDetailTabs.SelectedIndexChanged += delegate { RefreshExportMenu(); };
+        textDetailTabs.SelectedIndexChanged += delegate
+        {
+            RefreshExportMenu();
+            if (textDetailTabs.SelectedTab != null && textDetailTabs.SelectedTab.Name == "StringsPage") EnsureTextBrowserLoad();
+        };
         textTab.Controls.Add(textDetailTabs);
         if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
         {
@@ -7686,9 +7704,13 @@ public sealed class DqixTextureViewer : Form
             // Reaching the Research tab directly keeps the shared shell mode honest.
             if (tabs.SelectedTab == researchTab)
             {
+                SetSectionHeading(ResearchHeading);
                 status.Text = "Research: notes, citations and code references. Drafts stay in this workspace.";
                 if (browserShell != null && browserShell.IsExploreMode) { browserShell.SetMode(DqixBrowserShellMode.Research); UpdateShellModeControl(); }
             }
+            // Leaving an attached tab or Research returns the heading to the section on screen.
+            else if (tabs.SelectedTab == null || !SetAttachedTabHeading(tabs.SelectedTab.Name))
+                SetSectionHeading(SectionHeadingText(activeSection));
         };
                 split.Panel2.Controls.Add(tabs); layout.Controls.Add(split, 0, 1);
         FlowLayoutPanel controls = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(6), Margin = Padding.Empty };
@@ -7762,7 +7784,7 @@ public sealed class DqixTextureViewer : Form
         mark("toolbar");
         statusStrip = BuildStatusStrip();
         mark("status-strip");
-        TableLayoutPanel shellFrame = new TableLayoutPanel { Dock = DockStyle.Fill, Name = "ShellFrame", ColumnCount = 1, RowCount = 4 };
+        shellFrame = new TableLayoutPanel { Dock = DockStyle.Fill, Name = "ShellFrame", ColumnCount = 1, RowCount = 4 };
         shellFrame.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         shellFrame.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         shellFrame.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -7775,6 +7797,7 @@ public sealed class DqixTextureViewer : Form
         shellFrame.Controls.Add(statusStrip, 0, 3);
         MainMenuStrip = mainMenu;
         Controls.Add(shellFrame);
+        FitStatusAreaHeight();
         mark("shell-frame");
         FlowLayoutPanel headingTools = new FlowLayoutPanel { Name = "InspectorHeading", Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4) };
         sectionHeading.AutoSize = true; sectionHeading.Text = "Textures - original images"; sectionHeading.Name = "SectionHeading";
@@ -8366,11 +8389,13 @@ public sealed class DqixTextureViewer : Form
     {
         base.OnFontChanged(e);
         ApplySectionNavigationMetrics();
+        FitStatusAreaHeight();
     }
     protected override void OnDpiChanged(DpiChangedEventArgs e)
     {
         base.OnDpiChanged(e);
         ApplySectionNavigationMetrics();
+        FitStatusAreaHeight();
     }
     protected override void OnShown(EventArgs e)
     {
@@ -8379,6 +8404,21 @@ public sealed class DqixTextureViewer : Form
         // The window handle now knows the real DPI and font; re-measure once after the
         // constructor-time estimate so first display at a scaled monitor is already complete.
         ApplySectionNavigationMetrics();
+        FitStatusAreaHeight();
+    }
+
+    // The bottom status line must hold its full text height at 100%, 125% and 150% scaling.
+    // A fixed 22 px row clipped the label once the font grew on a scaled monitor.
+    private void FitStatusAreaHeight()
+    {
+        if (statusStrip == null || shellFrame == null || shellFrame.RowStyles.Count < 4) return;
+        Font font = statusStrip.Font ?? Font;
+        int textHeight = TextRenderer.MeasureText("Ag", font).Height;
+        int wanted = Math.Max(22, textHeight + 8);
+        if (statusStrip.Height != wanted) statusStrip.Height = wanted;
+        RowStyle row = shellFrame.RowStyles[3];
+        if (row.SizeType != SizeType.Absolute || (int)Math.Round(row.Height) != wanted)
+            shellFrame.RowStyles[3] = new RowStyle(SizeType.Absolute, wanted);
     }
 
     // ---- application shell ----------------------------------------------------------------
@@ -9043,6 +9083,7 @@ public sealed class DqixTextureViewer : Form
             case "Research":
                 if (browserShell != null && browserShell.IsExploreMode) ToggleShellMode();
                 else if (researchTab != null) inspectorTabs.SelectedTab = researchTab;
+                SetSectionHeading(ResearchHeading);
                 status.Text = "Research: notes, citations and code references. Drafts stay in this workspace.";
                 return;
             // The typed grid is the second reading of the text tables, so its entry opens the Text
@@ -9052,11 +9093,29 @@ public sealed class DqixTextureViewer : Form
         }
     }
 
+    private void EnsureTextBrowserLoad()
+    {
+        if (TextBrowser == null || TextBrowser.Loaded || TextBrowser.LoadIsBusy) return;
+        if (library.ModelOptions == null || String.IsNullOrEmpty(library.ModelOptions.Workspace)) return;
+        Guard(delegate { TextBrowser.LoadFromDirectoryAsync(library.ModelOptions.Workspace); });
+    }
+
     private void OpenGameplayGrid()
     {
-        if (activeSection != 9) NavigateTo("Text");
-        inspectorTabs.SelectedTab = inspectorTabs.TabPages["TextTab"];
-        if (textDetailTabs != null) textDetailTabs.SelectedTab = textDetailTabs.TabPages["GameplayPage"];
+        using (DqixViewerTrace.Begin("gameplay.open"))
+        {
+        if (activeSection != 9)
+        {
+            // NavigateSection reads the flag and does not start the TextBrowser walk on this path.
+            openingGameplay = true;
+            try { using (DqixViewerTrace.Begin("gameplay.open.navigate-text")) NavigateTo("Text"); }
+            finally { openingGameplay = false; }
+        }
+        using (DqixViewerTrace.Begin("gameplay.open.tabs"))
+        {
+            inspectorTabs.SelectedTab = inspectorTabs.TabPages["TextTab"];
+            if (textDetailTabs != null) textDetailTabs.SelectedTab = textDetailTabs.TabPages["GameplayPage"];
+        }
         string root = library.ModelOptions == null ? null : library.ModelOptions.Workspace;
         // Opening the entry starts the read when nothing is shown and no read is running, so a cancelled
         // read can simply be started again from the same entry.
@@ -9073,7 +9132,11 @@ public sealed class DqixTextureViewer : Form
         // The grid carries its own line with the read state, so this window line never claims a read is
         // still running when it has finished.
         status.Text = "Gameplay data: typed string rows. The line under the title gives the read state.";
-        GameplayGrid.Focus();
+        // Focus lands on the next message loop turn so the menu click returns without waiting for it.
+        if (IsHandleCreated)
+            BeginInvoke((Action)delegate { if (GameplayGrid != null && !GameplayGrid.IsDisposed && activeSection == 9) GameplayGrid.Focus(); });
+        else GameplayGrid.Focus();
+        }
     }
 
     private void OnMemberIndexReadyForGameplay()
@@ -9092,11 +9155,50 @@ public sealed class DqixTextureViewer : Form
         GameplayGrid.LoadWorkspaceAsync(root, AllFilesCatalog.MemberIndexSnapshot(), DqixArchiveMemberActions.Members);
     }
 
+    private const string PackagesHeading = "Packages - one .gp2 as a unit";
+    private const string GameFontsHeading = "Game fonts - prepared fi/fd bank pair";
+    private const string ResearchHeading = "Research - notes, citations and code references";
+
+    // The heading describes what is on screen. Attached family tabs and the Research tab do not go
+    // through section navigation, so they set it here instead of leaving the previous section's text.
+    private void SetSectionHeading(string text)
+    {
+        if (sectionHeading == null) return;
+        string wanted = text ?? "";
+        if (sectionHeading.Text != wanted) sectionHeading.Text = wanted;
+    }
+
+    private static string SectionHeadingText(int index)
+    {
+        switch (index)
+        {
+            case 5: return "Battle UI - explicit palette contexts";
+            case 6: return "Audio - native export and bounded WAV";
+            case 7: return "Player Preview - assembled chara_pd / chara_pc";
+            case 8: return "All Files - searchable catalog and export";
+            case 9: return "Text - strings with encoding evidence";
+            case 10: return "Animations - native clips with decoded summaries";
+            case 11: return "Movies - MODS container, player and MP4 export";
+        }
+        string[] names = { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" };
+        string section = index >= 0 && index < SectionNames.Length ? SectionNames[index] : "";
+        return section + " - " + (index >= 0 && index < names.Length ? names[index] : "no heading recorded");
+    }
+
+    private bool SetAttachedTabHeading(string tabName)
+    {
+        if (tabName == "PackageTab") { SetSectionHeading(PackagesHeading); return true; }
+        if (tabName == "GameFontTab") { SetSectionHeading(GameFontsHeading); return true; }
+        if (tabName == "ResearchTab") { SetSectionHeading(ResearchHeading); return true; }
+        return false;
+    }
+
     private void OpenAttachedTab(string tabName, string unavailable)
     {
         TabPage page = inspectorTabs == null ? null : inspectorTabs.TabPages[tabName];
         if (page == null) { status.Text = unavailable; return; }
         inspectorTabs.SelectedTab = page;
+        SetAttachedTabHeading(tabName);
         status.Text = page.Text + " is open. Its own list, filters and exports are in the panel.";
     }
 
@@ -9263,6 +9365,7 @@ public sealed class DqixTextureViewer : Form
         if (navigation != null) navigation.Visible = false;
         SetGridLayout(false);
         SetDarkMode(false);
+        SetDetails(false);
         ApplySectionNavigationMetrics();
         ArrangeDefaultPanes();
         if (browserSplit != null) PlaceBrowserSplitter(browserSplit, browserSplit.Width / 2);
