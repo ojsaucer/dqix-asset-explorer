@@ -34,8 +34,8 @@ per-row manifest evidence; it is not the common-file-format definition.
 
 | Status | Rows / 104,031 |
 | --- | ---: |
-| yes | 95319 |
-| no | 1249 |
+| yes | 95446 |
+| no | 1122 |
 | not_run | 0 |
 | not_applicable | 7463 |
 | sum | 104031 |
@@ -44,7 +44,7 @@ per-row manifest evidence; it is not the common-file-format definition.
 
 | Family | Rows | Preview yes | Target format | Converted export exists today | yes | no | not_run | not_applicable | Note |
 | --- | ---: | ---: | --- | --- | ---: | ---: | ---: | ---: | --- |
-| animation | 15065 | 15046 | glTF animation (.gltf/.glb) or PNG/JPEG frame and JSON clip | PNG frame and clip JSON export exists (DqixAnimationFrameExport, DqixModelClipActions.Export) | 15046 | 19 | 0 | 0 | 19 clip rows are named reader refusals |
+| animation | 15065 | 15046 | glTF animation (.gltf/.glb) or PNG/JPEG frame and JSON clip | PNG frame and clip JSON export exists (DqixAnimationFrameExport, DqixModelClipActions.Export) | 15060 | 5 | 0 | 0 | 14 map BTA0 clips pass clip JSON (stored u16 frames > 4096, decoded by native SDK MAT sampler); 5 empty PAT0 clips stay refused |
 | audio | 3 | 0 | MIDI (.mid) or WAV | Standard MIDI type 1 export for every used SSEQ sequence and WAV export for every stream/sample exist (DqixMidiExport, DqixAudioBrowser) | 3 | 0 | 0 | 0 | 3 SDAT archives: 1,964 MIDI sequences and 2,104 WAV parts proved with independent readers |
 | battle-action | 1011 | 1011 | CSV/JSON/TXT | CSV and JSON of every decoded record exist (DqixBattleActionPreviewPanel.ExportCsvTo/ExportJsonTo) | 1011 | 0 | 0 | 0 | 1,011 of 1,011 rows pass; Python csv/json checks |
 | cell | 138 | 128 | PNG frame | PNG frame export exists (DqixViewerExports.ExportCellFrame) | 128 | 10 | 0 | 0 | 10 rows are named refusals |
@@ -68,7 +68,7 @@ per-row manifest evidence; it is not the common-file-format definition.
 | sprite | 1526 | 1526 | PNG frames or animated GIF | PNG frame and animated GIF export exists | 1526 | 0 | 0 | 0 | 1,526 of 1,526 pass |
 | text | 49041 | 47589 | TXT/JSON/CSV | DQIX text tables TXT/JSON/CSV, NAT string banks TXT/JSON/CSV and MES glyph PNG+JSON exist (DqixCovGapExports.ExportText/ExportNatString/ExportMes) | 49024 | 17 | 0 | 0 | 1,435 of 1,452 gap rows pass (657 LZ10 text tables, 290 NAT string banks, 488 MES fonts); 17 named refusals remain (16 zero-glyph MES rows sharing one payload, 1 utility.bin) |
 | texture | 1495 | 1495 | PNG | PNG export exists (DqixTextureExport.Export) | 1495 | 0 | 0 | 0 | 1,495 of 1,495 pass |
-| texture-member | 5609 | 3652 | BCFG: CSV/JSON/TXT; image members: PNG | Texture members export PNG and BCFG clip lists export CSV/JSON (DqixTextureMember, BCFG clip export, DqixCovGapExports.ExportBcfg/TryExportScreen/TryExportTile) | 5081 | 528 | 0 | 0 | 5,081 pass: 4,820 prior proof plus 126 LZ10 BCFG clip lists and 135 BNSC PNG tiles from unique tile-index fit and strict palette pairing; 528 named refusals remain: 224 NCGR no grid, 156 BNSC pairing/palette, 148 BNCG palette/bank unproven |
+| texture-member | 5609 | 3652 | BCFG: CSV/JSON/TXT; image members: PNG | Texture members export PNG and BCFG clip lists export CSV/JSON (DqixTextureMember, BCFG clip export, DqixCovGapExports.ExportBcfg/TryExportScreen/TryExportTile/TryExportNcgr) | 5194 | 415 | 0 | 0 | 5,194 pass: 4,820 prior proof plus 126 LZ10 BCFG clip lists, 135 BNSC PNG tiles from unique tile-index fit and strict palette pairing, 12 BNCG sheets with screen-proved palette banks, and 101 NCGR OBJ sprite-cell PNG sets from unique PAC NCER/NCLR pairing where NCER OAM cells cover all tiles and use only present NCLR banks; 415 named refusals remain: 123 NCGR OBJ pairing/OAM/coverage, 156 BNSC pairing/palette, 136 BNCG palette/bank unproven |
 | unknown | 1111 | 507 | JSON/TXT metadata | BATS script JSON/TXT, three loose BIN tables CSV/JSON, four game-font bank PNG sheets (DqixGameFont.ExportSheet) | 511 | 600 | 0 | 0 | 511 pass; 600 named refusals (250 16-byte placeholders, 265 .svn paths, 85 tmap tdata CountOffset sections) with offset/header/format evidence |
 | unreferenced | 7463 | 0 | none (gap row, no source file) | not applicable | 0 | 0 | 0 | 7463 | no file to export |
 

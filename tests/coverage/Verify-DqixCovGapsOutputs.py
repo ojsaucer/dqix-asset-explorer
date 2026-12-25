@@ -78,8 +78,19 @@ def check_json(path, info):
             raise ValueError("animation JSON kind is not native")
         if not isinstance(obj.get("channels"), list) or not obj["channels"]:
             raise ValueError("animation JSON has zero channels")
-        if int(obj.get("frames", 0)) <= 0:
+        frames = int(obj.get("frames", 0))
+        if frames <= 0:
             raise ValueError("animation JSON has zero frames")
+        if info.get("frames") is not None and frames != int(info["frames"]):
+            raise ValueError("animation JSON frame count mismatch")
+        if info.get("channels") is not None and len(obj["channels"]) != int(info["channels"]):
+            raise ValueError("animation JSON channel count mismatch")
+        for channel in obj["channels"]:
+            values = channel.get("values")
+            if not isinstance(values, list) or len(values) != frames:
+                raise ValueError("animation channel does not hold one value per stored frame")
+            if channel.get("unsupported") is True:
+                raise ValueError("animation exported an undecoded channel as pass")
     elif expect == "screen-layer":
         if obj.get("LayerCount") != info.get("layers") or obj.get("MiddleCount") != info.get("middle"):
             raise ValueError("screen-layer JSON layer/middle counts mismatch")

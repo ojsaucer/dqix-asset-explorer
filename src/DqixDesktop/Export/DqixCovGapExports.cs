@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -232,14 +232,91 @@ public static class DqixCovGapExports
         return result;
     }
 
-    // 19 BTA0/BTP0 animation clips are LZ10-compressed. Decode, then reuse the existing
-    // DqixAnimationFormats reader and JSON writer.
+    // 19 BTA0/BTP0 animation clips are LZ10-compressed. Decode with the existing
+    // DqixAnimationFormats reader and JSON writer for the published range. Map BTA0 clips
+    // whose stored u16 frame count is above the old 4096 cap decode with the repository's
+    // native SDK MAT sampler (DqixAreaScenes.ReadMaterialTracks) after strict container checks.
     public sealed class AnimationResult
     {
         public string Kind = "";
         public bool Decoded;
         public int Frames;
         public int Channels;
+        public string Rule = "";
+    }
+
+    static int U16At(byte[] b, int at)
+    {
+        Need(b != null && at >= 0 && at <= b.Length - 2, "u16 field is outside the member at " + at + ".");
+        return b[at] | (b[at + 1] << 8);
+    }
+
+    static string StampAt(byte[] b, int at)
+    {
+        Need(b != null && at >= 0 && at <= b.Length - 4, "Four-character stamp is outside the member at " + at + ".");
+        return Encoding.ASCII.GetString(b, at, 4);
+    }
+
+    // BTA0 map clips store a u16 frame count at M\0AT + 4 (proved on 14 real map sky clips with
+    // 5401 and 7561 frames). The section dictionary and M\0AT clip stamps, clip dictionary
+    // stride 0x28 and all track/channel bounds are checked here; the five UV channels are then
+    // decoded by the repository's existing native SDK MAT sampler (not a guessed rule).
+    static DqixAnimationFormats.Clip ReadMapBtaClip(byte[] bytes, string source)
+    {
+        Need(bytes.Length >= 20 && StampAt(bytes, 0) == "BTA0", "Map BTA0: missing BTA0 signature.");
+        Need(U16At(bytes, 4) == 0xFEFF && U16At(bytes, 6) == 1, "Map BTA0: unsupported byte order or version.");
+        Need((long)U32(bytes, 8) == bytes.Length && U16At(bytes, 12) == 16 && U16At(bytes, 14) == 1,
+            "Map BTA0: invalid header size, file length or section count.");
+        int block = (int)U32(bytes, 16);
+        Need(block >= 20 && block + 8 <= bytes.Length && StampAt(bytes, block) == "SRT0",
+            "Map BTA0: missing SRT0 section.");
+        int sectionSize = (int)U32(bytes, block + 4);
+        Need(sectionSize >= 20 && block + sectionSize == bytes.Length, "Map BTA0: SRT0 section does not close the file.");
+        int dictAt = block + 8;
+        Need(dictAt + 12 <= bytes.Length, "Map BTA0: truncated clip dictionary.");
+        int count = bytes[dictAt + 1];
+        Need(bytes[dictAt] == 0 && count > 0, "Map BTA0: clip dictionary declares zero clips or is not a node dictionary.");
+        int entryAt = dictAt + 12 + count * 4;
+        Need(entryAt + 4 <= bytes.Length && U16At(bytes, entryAt) == 4, "Map BTA0: clip dictionary entry stride is not 4.");
+        int dataAt = entryAt + 4;
+        Need(dataAt + count * 20 <= bytes.Length, "Map BTA0: clip dictionary entries are outside the file.");
+        int frames = U16At(bytes, block + (int)U32(bytes, dataAt) + 4);
+        for (int c = 0; c < count; c++)
+        {
+            int clipAt = block + (int)U32(bytes, dataAt + c * 4);
+            Need(clipAt >= dictAt && clipAt + 8 <= bytes.Length, "Map BTA0: clip offset is outside the section.");
+            Need(StampAt(bytes, clipAt) == "M\0AT", "Map BTA0: clip stamp is not M.0.AT.");
+            int storedFrames = U16At(bytes, clipAt + 4);
+            Need(storedFrames >= 1, "Map BTA0: clip frame count is zero.");
+            Need(storedFrames == frames, "Map BTA0: clips disagree on frame count.");
+        }
+        List<DqixAreaScenes.MaterialTrack> tracks = DqixAreaScenes.ReadMaterialTracks(bytes, true);
+        Need(tracks.Count > 0, "Map BTA0: no material tracks.");
+        DqixAnimationFormats.Clip clip = new DqixAnimationFormats.Clip();
+        clip.Kind = "nsbta"; clip.Source = source; clip.Frames = frames; clip.FrameRate = 60; clip.FramesDerived = false;
+        string[] names = { "uvScaleX", "uvScaleY", "uvRotation", "uvTranslationU", "uvTranslationV" };
+        string[] notes = {
+            "scale X, fixed 1.12 divided by 4096; native SDK MAT sampler (DqixAreaScenes.ReadMaterialTracks)",
+            "scale Y, fixed 1.12 divided by 4096; native SDK MAT sampler (DqixAreaScenes.ReadMaterialTracks)",
+            "packed low16 sin/high16 cos, fixed 1.12; native SDK MAT sampler (DqixAreaScenes.ReadMaterialTracks)",
+            "translation U, fixed 1.10.5 divided by 32; native SDK MAT sampler (DqixAreaScenes.ReadMaterialTracks)",
+            "translation V, fixed 1.10.5 divided by 32; native SDK MAT sampler (DqixAreaScenes.ReadMaterialTracks)"
+        };
+        foreach (DqixAreaScenes.MaterialTrack track in tracks)
+        {
+            Need(track.Frames == frames, "Map BTA0: decoded track frame count disagrees with the stored clip.");
+            for (int c = 0; c < 5; c++)
+            {
+                Need(track.Channels[c] != null && track.Channels[c].Length == frames, "Map BTA0: decoded channel length mismatch.");
+                DqixAnimationFormats.Channel channel = new DqixAnimationFormats.Channel();
+                channel.Target = track.Material; channel.Name = names[c]; channel.Note = notes[c]; channel.Unsupported = false;
+                for (int f = 0; f < frames; f++)
+                    channel.Values.Add(c == 0 || c == 1 ? track.Channels[c][f] / 4096.0 :
+                        c == 2 ? track.Channels[c][f] : track.Channels[c][f] / 32.0);
+                clip.Channels.Add(channel);
+            }
+        }
+        return clip;
     }
 
     public static AnimationResult ExportAnimation(byte[] stored, string source, string outDir, string stem)
@@ -249,13 +326,33 @@ public static class DqixCovGapExports
         Need(bytes.Length >= 4, "Animation member is shorter than its signature.");
         string signature = Encoding.ASCII.GetString(bytes, 0, 4);
         string kind = DqixAnimationClipActions.KindOfSignature(signature);
-        Need(kind != null, "Animation signature \"" + signature + "\" is not BCA0/BTA0/BMA0/BTP0.");
-        DqixAnimationFormats.Clip clip = DqixAnimationFormats.Read(kind, bytes, source);
+        Need(kind != null, "Animation signature \"" + signature + "\" is not BTA0/BCA0/BMA0/BTP0.");
+        DqixAnimationFormats.Clip clip;
+        string rule;
+        if (kind == "nsbta")
+        {
+            try
+            {
+                clip = DqixAnimationFormats.Read(kind, bytes, source);
+                rule = "existing-reader";
+            }
+            catch (InvalidDataException error)
+            {
+                if (error.Message.IndexOf("frame count", StringComparison.OrdinalIgnoreCase) < 0) throw;
+                clip = ReadMapBtaClip(bytes, source);
+                rule = "map-bta0-native-sampler";
+            }
+        }
+        else
+        {
+            clip = DqixAnimationFormats.Read(kind, bytes, source);
+            rule = "existing-reader";
+        }
         Need(clip.Channels.Count > 0, "Animation decoded to zero channels.");
         EnsureDirectory(outDir);
         DqixAnimationFormats.WriteJson(clip, Path.Combine(outDir, stem + ".json"));
         AnimationResult result = new AnimationResult();
-        result.Kind = kind; result.Decoded = decoded; result.Frames = clip.Frames; result.Channels = clip.Channels.Count;
+        result.Kind = kind; result.Decoded = decoded; result.Frames = clip.Frames; result.Channels = clip.Channels.Count; result.Rule = rule;
         return result;
     }
 
@@ -426,7 +523,7 @@ public static class DqixCovGapExports
         {
             bool present = false;
             foreach (DqixTextureMemberSource source in pool)
-                if (ReferenceEquals(source, target) || String.Equals(source.Name, target.Name, StringComparison.OrdinalIgnoreCase)) { present = true; break; }
+                if (ReferenceEquals(source, target) || String.Equals(Leaf(source.Name), Leaf(target.Name), StringComparison.OrdinalIgnoreCase)) { present = true; break; }
             if (!present) pool.Add(target);
         }
     }
@@ -517,7 +614,7 @@ public static class DqixCovGapExports
                     string fitReason;
                     if (TryScreenTiles(candidate.Data, screen, tileCandidate.Data, out probe, out fitReason)) fits.Add(tileCandidate);
                 }
-                if (fits.Count != 1 || !ReferenceEquals(fits[0], tilesSource)) continue;
+                if (fits.Count != 1 || !String.Equals(Leaf(fits[0].Name), Leaf(tilesSource.Name), StringComparison.OrdinalIgnoreCase)) continue;
                 DqixTextureMemberSource palette = ChoosePairStrict(pool, candidate.Name, ".bncl");
                 if (palette == null) continue;
                 if (paletteSource != null && !ReferenceEquals(palette, paletteSource)) continue;
@@ -619,6 +716,132 @@ public static class DqixCovGapExports
                 return true;
             }
             finally { if (bitmap != null) bitmap.Dispose(); }
+        }
+        catch (Exception error) { reason = error.Message; result = null; return false; }
+    }
+
+    public sealed class NcgrCellResult
+    {
+        public string Kind = "NCGR";
+        public string Pairing = "";
+        public string TilesName = "";
+        public string PaletteName = "";
+        public string NcerName = "";
+        public int Bits, TileCount, Banks, CellCount;
+        public string[] Files = new string[0];
+        public string Sha256 = "";
+    }
+
+    // NCGR has no native sheet grid (CHAR width/height are 0xFFFF in every gap row and the
+    // OBJ mapping is 1D). The real consumer is the OBJ sprite set: one NCGR, one NCLR and one
+    // NCER in the same PAC are loaded into one OBJSpriteSet by OBJSpriteSet::LoadFromPAC.
+    // NCER OAM records give each cell's pixel size, exact tile order and palette bank; the
+    // NCLR supplies those banks. This exporter renders only those proved OAM cells, one PNG
+    // per NCER cell, and refuses any container where that pairing, tile coverage or object
+    // support is not complete. No sheet grid or palette is guessed.
+    public static bool TryExportNcgr(byte[] ncgrBytes, string ncgrName, IEnumerable<DqixTextureMemberSource> siblings, string outDir, out NcgrCellResult result, out string reason)
+    {
+        result = null; reason = "";
+        try
+        {
+            if (String.IsNullOrEmpty(outDir)) throw new InvalidDataException("An output directory is required.");
+            DqixGraphics.Tiles tiles = DqixGraphics.ReadNcgr(ncgrBytes);
+            if (tiles.Linear) throw new InvalidDataException("NCGR OBJ cell export refused: linear tile layout.");
+            if (tiles.VramTransfer) throw new InvalidDataException("NCGR OBJ cell export refused: VRAM-transfer tile layout.");
+            if (tiles.Bits != 4 && tiles.Bits != 8) throw new InvalidDataException("NCGR OBJ cell export refused: unsupported bit depth " + tiles.Bits + ".");
+            if (tiles.Count <= 0) throw new InvalidDataException("NCGR holds no tiles.");
+            DqixTextureMemberSource target = new DqixTextureMemberSource(ncgrName, ncgrBytes);
+            List<DqixTextureMemberSource> pool = new List<DqixTextureMemberSource>();
+            AddPool(pool, siblings, target);
+            DqixTextureMemberSource ncgr = null;
+            List<DqixTextureMemberSource> ncgrList = new List<DqixTextureMemberSource>();
+            List<DqixTextureMemberSource> nclrList = new List<DqixTextureMemberSource>();
+            List<DqixTextureMemberSource> ncerList = new List<DqixTextureMemberSource>();
+            foreach (DqixTextureMemberSource member in pool)
+            {
+                string ext = ExtensionOf(member.Name);
+                if (ext == ".ncgr") { ncgrList.Add(member); if (String.Equals(Leaf(member.Name), Leaf(ncgrName), StringComparison.OrdinalIgnoreCase)) ncgr = member; }
+                else if (ext == ".nclr") nclrList.Add(member);
+                else if (ext == ".ncer") ncerList.Add(member);
+            }
+            if (ncgrList.Count != 1 || ncgr == null)
+            {
+                reason = "OBJ sprite pairing is ambiguous: container holds " + ncgrList.Count + " NCGR member(s) for " + Leaf(ncgrName) + "; no unique NCGR member is bound.";
+                return false;
+            }
+            if (nclrList.Count != 1 || ncerList.Count != 1)
+            {
+                reason = "OBJ sprite pairing is not proved: container holds " + ncgrList.Count + " NCGR, " + nclrList.Count + " NCLR and " + ncerList.Count + " NCER members; one each is required.";
+                return false;
+            }
+            DqixTextureMemberSource nclr = nclrList[0];
+            DqixTextureMemberSource ncer = ncerList[0];
+            DqixGraphics.NitroPalette palette = DqixGraphics.ReadNclr(nclr.Data);
+            DqixNitroResource bank = DqixNitroResource.Read(ncer.Data, ncer.Name);
+            if (!bank.IsCell || !bank.CellsDecoded || bank.Cells.Count == 0 || bank.Cells.Count != bank.CellCount)
+                throw new InvalidDataException("NCER cell bank is not fully decoded (cells " + bank.Cells.Count + "/" + bank.CellCount + ").");
+            if (palette.Bits != tiles.Bits)
+                throw new InvalidDataException("NCGR bit depth " + tiles.Bits + " differs from NCLR bit depth " + palette.Bits + ".");
+            bool[] covered = new bool[tiles.Count];
+            foreach (DqixNitroCellEntry cell in bank.Cells)
+            {
+                if (!cell.Valid) throw new InvalidDataException("NCER cell " + cell.Index + " is invalid: " + cell.Reason);
+                foreach (DqixNitroCellObject obj in cell.Objects)
+                {
+                    if (obj.Unsupported != null) throw new InvalidDataException("NCER cell " + cell.Index + " uses unsupported " + obj.Unsupported + ".");
+                    if (obj.Width <= 0 || obj.Height <= 0 || obj.Width % 8 != 0 || obj.Height % 8 != 0)
+                        throw new InvalidDataException("NCER cell " + cell.Index + " object has non-8x8-aligned bounds " + obj.Width + "x" + obj.Height + ".");
+                    if (Array.IndexOf(palette.Banks, obj.PaletteBank) < 0)
+                        throw new InvalidDataException("NCER cell " + cell.Index + " names palette bank " + obj.PaletteBank + ", which " + Leaf(nclr.Name) + " does not hold.");
+                    int cols = obj.Width / 8, rows = obj.Height / 8;
+                    int maxTile = obj.TileIndex + (rows - 1) * cols + (cols - 1);
+                    if (obj.TileIndex < 0 || maxTile >= tiles.Count)
+                        throw new InvalidDataException("NCER cell " + cell.Index + " object references tile " + maxTile + ", outside " + tiles.Count + " NCGR tile(s).");
+                    for (int y = 0; y < rows; y++)
+                        for (int x = 0; x < cols; x++)
+                            covered[obj.TileIndex + y * cols + x] = true;
+                }
+            }
+            int coveredCount = 0;
+            for (int i = 0; i < covered.Length; i++) if (covered[i]) coveredCount++;
+            if (coveredCount != tiles.Count)
+            {
+                reason = "NCER cells reference " + coveredCount + " of " + tiles.Count + " NCGR tiles; unreferenced tile has no proved cell order or palette bank.";
+                return false;
+            }
+            EnsureDirectory(outDir);
+            string[] files = new string[bank.Cells.Count];
+            byte[] hash;
+            using (System.IO.MemoryStream combined = new System.IO.MemoryStream())
+            {
+                for (int i = 0; i < bank.Cells.Count; i++)
+                {
+                    DqixNitroCellEntry cell = bank.Cells[i];
+                    using (Bitmap bitmap = DqixNitroCellRaster.Compose(cell, tiles, palette))
+                    {
+                        string path = Path.Combine(outDir, "cell-" + i.ToString("D3", Inv) + ".png");
+                        bitmap.Save(path, ImageFormat.Png);
+                        files[i] = path;
+                        byte[] bytes = File.ReadAllBytes(path);
+                        combined.Write(bytes, 0, bytes.Length);
+                    }
+                }
+                using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+                    hash = sha.ComputeHash(combined.ToArray());
+            }
+            result = new NcgrCellResult();
+            result.Kind = "NCGR";
+            result.TilesName = Leaf(ncgrName);
+            result.PaletteName = Leaf(nclr.Name);
+            result.NcerName = Leaf(ncer.Name);
+            result.Pairing = "objset=unique-in-container; cells=NCER-OAM; banks=NCER-object";
+            result.Bits = tiles.Bits;
+            result.TileCount = tiles.Count;
+            result.Banks = palette.Banks.Length;
+            result.CellCount = bank.Cells.Count;
+            result.Files = files;
+            result.Sha256 = BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
+            return true;
         }
         catch (Exception error) { reason = error.Message; result = null; return false; }
     }

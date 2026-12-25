@@ -114,8 +114,8 @@ while (!$parser.EndOfData) {
 $parser.Close()
 
 Assert-True ($rows -eq 104031) ('ledger rows ' + $rows + ', expected 104031')
-Assert-True ($counts['yes'] -eq 95319) ('yes total ' + $counts['yes'] + ', expected 95319')
-Assert-True ($counts['no'] -eq 1249) ('no total ' + $counts['no'] + ', expected 1249')
+Assert-True ($counts['yes'] -eq 95446) ('yes total ' + $counts['yes'] + ', expected 95446')
+Assert-True ($counts['no'] -eq 1122) ('no total ' + $counts['no'] + ', expected 1122')
 Assert-True ($counts['not_run'] -eq 0) ('not_run total ' + $counts['not_run'] + ', expected 0')
 Assert-True ($counts['not_applicable'] -eq 7463) ('not_applicable total ' + $counts['not_applicable'] + ', expected 7463')
 Assert-True (($counts['yes'] + $counts['no'] + $counts['not_run'] + $counts['not_applicable']) -eq 104031) 'status totals do not add to 104031'
@@ -126,8 +126,8 @@ Assert-True ($pkgNo -eq 2) ('package converted-export no ' + $pkgNo + ', expecte
 Assert-True ($pkgPreviewNoExport -eq 0) ('preview-passing package rows without a converted export ' + $pkgPreviewNoExport + ', expected 0')
 Assert-True ($dataTableYes -eq 289) ('data-table yes ' + $dataTableYes + ', expected 289 (224 text + 19 typed + 46 parsed NAT)')
 Assert-True ($dataTableNo -eq 14) ('data-table no ' + $dataTableNo + ', expected 14 named refusals')
-Assert-True ($texYes -eq 5081) ('texture-member yes ' + $texYes + ', expected 5081')
-Assert-True ($texNo -eq 528) ('texture-member no ' + $texNo + ', expected 528 named refusals')
+Assert-True ($texYes -eq 5194) ('texture-member yes ' + $texYes + ', expected 5194')
+Assert-True ($texNo -eq 415) ('texture-member no ' + $texNo + ', expected 415 named refusals')
 Assert-True (((@($pkgRefusalLedger.Keys) | Sort-Object) -join ',') -eq 'fat:6638,fat:7487') 'package ledger refusals are not the two zero-member GPC2 rows'
 foreach ($k in $pkgRefusalLedger.Keys) {
     Assert-True ($pkgRefusalLedger[$k] -match 'no members') ('package ledger refusal lacks the zero-member reason: ' + $k)
@@ -150,7 +150,7 @@ foreach ($prop in $cf.Families.PSObject.Properties) {
 $m = Import-Csv -LiteralPath $measureCsv
 $mYes = 0; $mNo = 0; $mRun = 0; $mNa = 0
 foreach ($r in $m) { $mYes += [int]$r.converted_export_common_format_yes; $mNo += [int]$r.converted_export_common_format_no; $mRun += [int]$r.converted_export_common_format_not_run; $mNa += [int]$r.converted_export_common_format_not_applicable }
-Assert-True ($mYes -eq 95319 -and $mNo -eq 1249 -and $mRun -eq 0 -and $mNa -eq 7463) 'measurement CSV totals do not match the ledger'
+Assert-True ($mYes -eq 95446 -and $mNo -eq 1122 -and $mRun -eq 0 -and $mNa -eq 7463) 'measurement CSV totals do not match the ledger'
 $mBattle = $m | Where-Object { $_.family -eq 'battle-action' }
 Assert-True ([int]$mBattle.rows -eq 1011 -and [int]$mBattle.converted_export_common_format_yes -eq 1011 -and [int]$mBattle.converted_export_common_format_no -eq 0) 'measurement CSV battle-action row does not match 1011 yes / 0 no'
 $mCollision = $m | Where-Object { $_.family -eq 'collision' }
@@ -178,7 +178,7 @@ Assert-True ([int]$mPkg.rows -eq 8193 -and [int]$mPkg.preview_yes -eq 8189 -and 
 $mDt = $m | Where-Object { $_.family -eq 'data-table' }
 Assert-True ([int]$mDt.rows -eq 303 -and [int]$mDt.converted_export_common_format_yes -eq 289 -and [int]$mDt.converted_export_common_format_no -eq 14) 'measurement CSV data-table row does not match 289 yes / 14 no'
 $mTm = $m | Where-Object { $_.family -eq 'texture-member' }
-Assert-True ([int]$mTm.rows -eq 5609 -and [int]$mTm.converted_export_common_format_yes -eq 5081 -and [int]$mTm.converted_export_common_format_no -eq 528) 'measurement CSV texture-member row does not match 5081 yes / 528 no'
+Assert-True ([int]$mTm.rows -eq 5609 -and [int]$mTm.converted_export_common_format_yes -eq 5194 -and [int]$mTm.converted_export_common_format_no -eq 415) 'measurement CSV texture-member row does not match 5194 yes / 415 no'
 
 $md = Read-Text $summaryMdPath
 Assert-True ($md.Contains('## Converted export in a common file format (Jay definition, 2026-12-23)')) 'summary Markdown lacks the converted export section'
@@ -266,7 +266,7 @@ Assert-True ($md -match '\| data-table \| 303 \| 289 \|[^\r\n]*\| 289 \| 14 \| 0
 Assert-True ($md -notmatch 'Families with no converted export yet:[^\r\n]*`data-table`') 'summary Markdown still lists data-table as having no converted export'
 
 
-# Cov-gaps common-format proof manifest: 2,298 rows, 1,734 passes, 564 named refusals.
+# Cov-gaps common-format proof manifest: 2,298 rows, 1,861 passes, 437 named refusals.
 $cgManifest = Join-Path $Workbench 'export-cov-gaps-common-format-manifest-2026-12-25.tsv'
 $cgProof = Join-Path $Workbench 'export-cov-gaps-proof-2026-12-25.tsv'
 Assert-True (Test-Path -LiteralPath $cgManifest -PathType Leaf) 'cov-gaps common-format manifest is missing'
@@ -275,8 +275,8 @@ $cgRows = @(Import-Csv -LiteralPath $cgManifest -Delimiter "`t")
 $cgPass = @($cgRows | Where-Object { $_.status -eq 'pass' })
 $cgRefused = @($cgRows | Where-Object { $_.status -eq 'refused' })
 Assert-True ($cgRows.Count -eq 2298) ('cov-gaps manifest rows ' + $cgRows.Count + ', expected 2298')
-Assert-True ($cgPass.Count -eq 1734) ('cov-gaps manifest passes ' + $cgPass.Count + ', expected 1734')
-Assert-True ($cgRefused.Count -eq 564) ('cov-gaps manifest refusals ' + $cgRefused.Count + ', expected 564')
+Assert-True ($cgPass.Count -eq 1861) ('cov-gaps manifest passes ' + $cgPass.Count + ', expected 1861')
+Assert-True ($cgRefused.Count -eq 437) ('cov-gaps manifest refusals ' + $cgRefused.Count + ', expected 437')
 $cgPassIds = @{}
 foreach ($r in $cgPass) {
     $cgPassIds[[string]$r.resource_id] = $r
@@ -286,15 +286,16 @@ foreach ($r in $cgRefused) {
     Assert-True ($noLedger.ContainsKey([string]$r.resource_id)) ('cov-gaps refusal row is not no in the ledger: ' + $r.resource_id)
 }
 Assert-True (@($cgPass | Where-Object { $_.family -eq 'text' }).Count -eq 1435) 'cov-gaps text pass rows are not 1435'
-Assert-True (@($cgPass | Where-Object { $_.family -eq 'texture-member' }).Count -eq 261) 'cov-gaps texture-member pass rows are not 261'
+Assert-True (@($cgPass | Where-Object { $_.family -eq 'texture-member' }).Count -eq 374) 'cov-gaps texture-member pass rows are not 374'
 Assert-True (@($cgPass | Where-Object { $_.family -eq 'screen-layer' }).Count -eq 38) 'cov-gaps screen-layer pass rows are not 38'
 Assert-True (@($cgRefused | Where-Object { $_.family -eq 'text' }).Count -eq 17) 'cov-gaps text refusal rows are not 17'
-Assert-True (@($cgRefused | Where-Object { $_.family -eq 'texture-member' }).Count -eq 528) 'cov-gaps texture-member refusal rows are not 528'
-Assert-True (@($cgRefused | Where-Object { $_.family -eq 'animation' }).Count -eq 19) 'cov-gaps animation refusal rows are not 19'
+Assert-True (@($cgRefused | Where-Object { $_.family -eq 'texture-member' }).Count -eq 415) 'cov-gaps texture-member refusal rows are not 415'
+Assert-True (@($cgPass | Where-Object { $_.family -eq 'animation' }).Count -eq 14) 'cov-gaps animation pass rows are not 14'
+Assert-True (@($cgRefused | Where-Object { $_.family -eq 'animation' }).Count -eq 5) 'cov-gaps animation refusal rows are not 5'
 $cgProofRows = @(Import-Csv -LiteralPath $cgProof -Delimiter "`t")
 $cgPassSum = 0; $cgRefusedSum = 0
 foreach ($pr in $cgProofRows) { $cgPassSum += [int]$pr.pass_rows; $cgRefusedSum += [int]$pr.refused_rows }
-Assert-True ($cgPassSum -eq 1734 -and $cgRefusedSum -eq 564) ('cov-gaps proof TSV totals are ' + $cgPassSum + '/' + $cgRefusedSum + ', expected 1734/564')
+Assert-True ($cgPassSum -eq 1861 -and $cgRefusedSum -eq 437) ('cov-gaps proof TSV totals are ' + $cgPassSum + '/' + $cgRefusedSum + ', expected 1861/437')
 
 # Texture-member common-format proof manifest: 5,609 rows, 4,820 passes, 789 named refusals in 4 groups.
 $tmManifest = Join-Path $Workbench 'export-texture-member-common-format-manifest-2026-12-23.tsv'
@@ -319,7 +320,7 @@ foreach ($r in $tmRefused) {
     Assert-True ($tmRefusalLedger.ContainsKey($r.resource_id) -or $cgPassIds.ContainsKey($r.resource_id)) ('texture-member refusal is neither no nor cov-gaps pass: ' + $r.resource_id)
     if ($tmRefusalLedger.ContainsKey($r.resource_id)) { Assert-True ($tmRefusalLedger[$r.resource_id].Contains($r.reason)) ('texture-member ledger failure_reason does not carry the ROM reason: ' + $r.resource_id) }
 }
-Assert-True ($tmRefusalLedger.Count -eq 528) 'texture-member ledger refusal map is not 528 rows'
+Assert-True ($tmRefusalLedger.Count -eq 415) 'texture-member ledger refusal map is not 415 rows'
 $tmProofRows = @(Import-Csv -LiteralPath $tmProof -Delimiter "`t")
 $tmTotal = @($tmProofRows | Where-Object { $_.format -eq 'TOTAL' })
 Assert-True ($tmTotal.Count -eq 1 -and [int]$tmTotal[0].rows -eq 5609 -and [int]$tmTotal[0].export_pass -eq 4820 -and [int]$tmTotal[0].refused -eq 789) 'texture-member proof TSV TOTAL row is not 5609/4820/789'
@@ -327,7 +328,7 @@ foreach ($pair in @(@('NCGR',224,'NCGR no grid'), @('BCFG',126,'BCFG header vari
     $pr = @($tmProofRows | Where-Object { $_.format -eq $pair[0] })
     Assert-True ($pr.Count -eq 1 -and [int]$pr[0].refused -eq $pair[1] -and $pr[0].refusal_group -eq $pair[2]) ('texture-member proof TSV refusal row ' + $pair[0] + ' does not match ' + $pair[1] + ' ' + $pair[2])
 }
-Assert-True ($md -match '\| texture-member \| 5609 \| 3652 \|[^\r\n]*\| 5081 \| 528 \| 0 \| 0 \|') 'summary Markdown texture-member row lacks 5081 yes / 528 no'
+Assert-True ($md -match '\| texture-member \| 5609 \| 3652 \|[^\r\n]*\| 5194 \| 415 \| 0 \| 0 \|') 'summary Markdown texture-member row lacks 5194 yes / 415 no'
 Assert-True ($md -match '\| screen-layer \| 38 \| 38 \|[^\r\n]*\| 38 \| 0 \| 0 \| 0 \|') 'summary Markdown screen-layer row lacks 38 yes / 0 no'
 Assert-True ($md -match '\| text \| 49041 \| 47589 \|[^\r\n]*\| 49024 \| 17 \| 0 \| 0 \|') 'summary Markdown text row lacks 49024 yes / 17 no'
 Assert-True ($md -notmatch 'Families with no converted export yet:[^\r\n]*`texture-member`') 'summary Markdown still lists texture-member as having no converted export'
