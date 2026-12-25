@@ -691,6 +691,67 @@ try{
         $treeBrowser.SelectJoint(0)
         Assert 'Selected mesh node report states mesh node type' ($treeBrowser.SelectedJointReport().Contains('type mesh node'))
     }finally{$treeBrowser.Dispose()}
+    # Playback transport: play, pause, step, loop and speed hold across clip change and reload.
+    $playBrowser=[DqixModelBrowser]::new($library,$options)
+    try{
+        $playBrowser.UseSelectedTextureOnly($false)
+        $null=$playBrowser.Handle
+        $playMesh=[DqixModelMesh]::new();$playMesh.ModelName='rig_anim';$playMesh.Joints=1;$playMesh.Vertices=3
+        $playMesh.JointNames.Add('root');$playMesh.JointParent=[int[]]@(-1)
+        $identity=[Windows.Media.Media3D.Matrix3D]::Identity
+        $playMesh.JointRestLocal=[Windows.Media.Media3D.Matrix3D[]]@($identity)
+        $playMesh.JointStaticAbove=[Windows.Media.Media3D.Matrix3D[]]@($identity)
+        $playMesh.JointInverseBind=[Windows.Media.Media3D.Matrix3D[]]@($identity)
+        $playMesh.BindPositions=[Windows.Media.Media3D.Point3D[]]@([Windows.Media.Media3D.Point3D]::new(0,0,0),[Windows.Media.Media3D.Point3D]::new(1,0,0),[Windows.Media.Media3D.Point3D]::new(0,1,0))
+        $playMesh.InfluenceCount=[int[]]@(1,1,1);$playMesh.InfluenceJoint=New-Object int[] 15;$playMesh.InfluenceWeight=New-Object double[] 15
+        for($i=0;$i -lt 3;$i++){$playMesh.InfluenceWeight[$i*5]=1.0}
+        $playPart=[DqixModelPart]::new();$playPart.MaterialName='m0';$playPart.Positions.Add([Windows.Media.Media3D.Point3D]::new(0,0,0));$playPart.Positions.Add([Windows.Media.Media3D.Point3D]::new(1,0,0));$playPart.Positions.Add([Windows.Media.Media3D.Point3D]::new(0,1,0));$playPart.UV.Add([Windows.Point]::new(0,0));$playPart.UV.Add([Windows.Point]::new(1,0));$playPart.UV.Add([Windows.Point]::new(0,1));$playPart.Indices.AddRange([int[]]@(0,1,2));$playMesh.Parts.Add($playPart)
+        foreach($clipName in @('clipA','clipB')){
+            $clip=[DqixModelClip]::new();$clip.Name=$clipName;$clip.Duration=1.0
+            $track=[DqixModelJointTrack]::new();$track.Joint=0;$track.Times=[double[]]@(0.0,1.0);$track.Frames=[Windows.Media.Media3D.Matrix3D[]]@($identity,$identity)
+            $clip.Tracks.Add($track);$playMesh.Clips.Add($clip)
+        }
+        $playResult=[DqixModelResult]::new();$playResult.Mesh=$playMesh
+        $playBrowser.GetType().GetProperty('CurrentResult',[Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($playBrowser,$playResult)
+        $prepare=$playBrowser.GetType().GetMethod('PrepareAnimation',[Reflection.BindingFlags]'Instance,NonPublic')
+        $resetState=$playBrowser.GetType().GetMethod('ResetAnimationState',[Reflection.BindingFlags]'Instance,NonPublic')
+        $setSpeed=$playBrowser.GetType().GetMethod('SetAnimationSpeed',[Reflection.BindingFlags]'Instance,NonPublic')
+        $prepare.Invoke($playBrowser,@())
+        $playButton=$playBrowser.Controls.Find('PlayAnimation',$true)[0]
+        $loopBox=$playBrowser.Controls.Find('LoopAnimation',$true)[0]
+        $stepBack=$playBrowser.Controls.Find('StepBackAnimation',$true)[0]
+        $stepForward=$playBrowser.Controls.Find('StepForwardAnimation',$true)[0]
+        $scrubBox=$playBrowser.Controls.Find('AnimationScrub',$true)[0]
+        $frameBox=$playBrowser.GetType().GetField('animationFrame',[Reflection.BindingFlags]'Instance,NonPublic').GetValue($playBrowser)
+        Assert 'Playback controls expose Play, Prev/Next step and Loop' ($playButton -and $loopBox -and $stepBack -and $stepForward -and $loopBox.Checked)
+        $playBrowser.SelectClip('clipA')
+        $setSpeed.Invoke($playBrowser,@([double]2.0))
+        $playBrowser.Loop=$false
+        Assert 'Speed and Loop settings take effect on the selected clip' ($playBrowser.AnimationMultiplier -eq 2.0 -and !$playBrowser.Loop -and !$loopBox.Checked)
+        $playBrowser.SelectClip('clipB')
+        Assert 'Speed and Loop settings hold through a clip change' ($playBrowser.AnimationMultiplier -eq 2.0 -and !$playBrowser.Loop -and !$loopBox.Checked -and $playBrowser.AnimationFrame -eq 0)
+        $prepare.Invoke($playBrowser,@())
+        Assert 'Speed and Loop settings hold through a model reload' ($playBrowser.AnimationMultiplier -eq 2.0 -and !$playBrowser.Loop -and !$loopBox.Checked)
+        $resetState.Invoke($playBrowser,@())
+        Assert 'Speed and Loop settings hold through a workspace reset' ($playBrowser.AnimationMultiplier -eq 2.0 -and !$playBrowser.Loop -and !$loopBox.Checked)
+        $playBrowser.SelectClip('clipA')
+        $playBrowser.StepAnimation(1)
+        Assert 'Step next moves one frame and reports the same frame to the timeline and stepper' ($playBrowser.AnimationFrame -eq 1 -and $scrubBox.Value -eq 1 -and $frameBox.Value -eq 1)
+        $playBrowser.StepAnimation(-1)
+        Assert 'Step previous moves back one frame and stops at frame zero' ($playBrowser.AnimationFrame -eq 0 -and $scrubBox.Value -eq 0 -and $frameBox.Value -eq 0 -and !$playBrowser.IsAnimating)
+        $playBrowser.Loop=$true
+        $playBrowser.PlayAnimation('clipA')
+        $wasPlaying=$playBrowser.IsAnimating;$pauseText=$playButton.Text
+        $playBrowser.PauseAnimation()
+        Assert 'Play/Pause toggles state and label on the selected clip' ($wasPlaying -and $pauseText -eq 'Pause' -and !$playBrowser.IsAnimating -and $playButton.Text -eq 'Play')
+        $playBrowser.Loop=$false
+        $setSpeed.Invoke($playBrowser,@([double]8.0))
+        $playBrowser.SelectClip('clipA')
+        $playBrowser.PlayAnimation('clipA')
+        $wait=[Diagnostics.Stopwatch]::StartNew()
+        while($playBrowser.IsAnimating -and $wait.Elapsed.TotalSeconds -lt 5){[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 10}
+        Assert 'With Loop off, playback stops on the last frame' (!$playBrowser.IsAnimating -and $playBrowser.AnimationFrame -eq 1 -and $playButton.Text -eq 'Play')
+    }finally{$playBrowser.Dispose()}
     $emptyBrowser=[DqixModelBrowser]::new($library,$options)
     try{
         $refused=$false;$reason=''

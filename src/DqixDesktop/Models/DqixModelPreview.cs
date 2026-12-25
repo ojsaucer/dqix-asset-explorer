@@ -214,6 +214,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
     readonly Forms.ComboBox clipBox = new Forms.ComboBox();
 
         readonly DqixModelButton playAnimation = new DqixModelButton(), stopAnimation = new DqixModelButton(), resetBindPose = new DqixModelButton(), normalAnimation = new DqixModelButton(), fasterAnimation = new DqixModelButton(), fastestAnimation = new DqixModelButton(), quickestAnimation = new DqixModelButton(), advancedAnimationToggle = new DqixModelButton();
+    readonly DqixModelButton stepBackAnimation = new DqixModelButton(), stepForwardAnimation = new DqixModelButton();
+    readonly Forms.CheckBox loopToggle = new Forms.CheckBox();
+    bool loopAnimation = true;
     readonly Forms.FlowLayoutPanel animationTools = new Forms.FlowLayoutPanel();
 
     readonly Forms.NumericUpDown animationFrame = new Forms.NumericUpDown();
@@ -1607,6 +1610,16 @@ public sealed class DqixModelBrowser : Forms.UserControl
         animationScrub.Minimum = 0; animationScrub.Maximum = 0; animationScrub.TickFrequency = 1; animationScrub.SmallChange = 1; animationScrub.LargeChange = 1;
         animationScrub.AutoSize = false; animationScrub.Width = 96; animationScrub.Height = 24; animationScrub.Name = "AnimationScrub"; animationScrub.AccessibleName = "Scrub animation frame"; animationScrub.Margin = new Forms.Padding(8, 2, 3, 2); animationTools.Controls.Add(animationScrub);
 
+        stepBackAnimation = ModelButton(null, "Prev", "StepBackAnimation", DqixModelButtonKind.Secondary, null);
+        stepBackAnimation.AccessibleName = "Step to previous frame"; stepBackAnimation.Margin = new Forms.Padding(1, 2, 1, 2); animationTools.Controls.Add(stepBackAnimation);
+        stepForwardAnimation = ModelButton(null, "Next", "StepForwardAnimation", DqixModelButtonKind.Secondary, null);
+        stepForwardAnimation.AccessibleName = "Step to next frame"; stepForwardAnimation.Margin = new Forms.Padding(1, 2, 1, 2); animationTools.Controls.Add(stepForwardAnimation);
+
+        loopToggle.Text = "Loop"; loopToggle.Name = "LoopAnimation"; loopToggle.AccessibleName = "Loop animation"; loopToggle.Checked = loopAnimation;
+        loopToggle.AutoSize = true; loopToggle.Margin = new Forms.Padding(6, 7, 3, 3);
+        loopToggle.CheckedChanged += delegate { if (changingClip || disposed) return; GuardAnimation(delegate { Loop = loopToggle.Checked; }); };
+        themeChecks.Add(loopToggle); animationTools.Controls.Add(loopToggle);
+
         animationStrip.Controls.Add(animationTools);
 
         advancedAnimationPanel.AutoSize = false; advancedAnimationPanel.Visible = false; advancedAnimationPanel.Margin = new Forms.Padding(0);
@@ -1938,6 +1951,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
         libraryBox.SelectedIndexChanged += delegate { if (changing || disposed) return; attachLibraryButton.Enabled = crossContainerToggle.Checked && libraryBox.SelectedIndex >= 0; };
 
                 animationScrub.ValueChanged += delegate { if (changingClip || disposed) return; GuardAnimation(delegate { ShowAnimationFrame(animationScrub.Value); }); };
+        stepBackAnimation.Click += delegate { GuardAnimation(delegate { StepAnimation(-1); }); };
+        stepForwardAnimation.Click += delegate { GuardAnimation(delegate { StepAnimation(1); }); };
 
         animationFrame.ValueChanged += delegate { if (changingClip || disposed) return; GuardAnimation(delegate { ShowAnimationFrame((int)animationFrame.Value); }); };
 
@@ -5044,6 +5059,30 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     public void ScrubAnimation(int frame) { ShowAnimationFrame(frame); }
 
+    // Step one source frame back or forward. Stepping stops playback and reports the same
+    // frame to the timeline scrubber, the numeric stepper and AnimationFrame.
+    public void StepAnimation(int delta)
+    {
+        var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
+        if (mesh == null || clipIndex < 0 || clipIndex >= mesh.Clips.Count) return;
+        int frames = DqixModelSkin.Frames(mesh.Clips[clipIndex]);
+        if (frames <= 1) { ShowAnimationFrame(0); return; }
+        int target = Math.Max(0, Math.Min(frames - 1, CurrentFrame(mesh) + delta));
+        ShowAnimationFrame(target);
+    }
+
+    public bool Loop
+    {
+        get { return loopAnimation; }
+        set
+        {
+            if (loopAnimation == value) return;
+            loopAnimation = value;
+            if (loopToggle.Checked != value) loopToggle.Checked = value;
+            UpdateAnimationControls();
+        }
+    }
+
     public void ShowAnimationFrame(int frame)
 
     {
@@ -5808,6 +5847,18 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         clipTime = CurrentPlaybackSourceSeconds();
 
+        if (clip.Duration > 0 && !loopAnimation && clipTime >= clip.Duration)
+        {
+            clipTime = clip.Duration;
+            int last = Math.Max(0, frames - 1);
+            lastQuantizedFrame = last;
+            ApplyPose(clipIndex, clipTime);
+            StopAnimationTimer();
+            SyncFrameStepper(last, frames);
+            UpdateAnimationControls();
+            SetStatus(statusBase);
+            return;
+        }
         if (clip.Duration > 0) clipTime = DqixPreviewTiming.ModelWrapTime(clipTime, clip.Duration);
 
         // Keep the anchor beside the playhead so elapsed time stays small and
@@ -5997,6 +6048,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
         stopAnimation.Enabled = clipSelected && (animating || clipTime > 0);
         resetBindPose.Enabled = hasClips && clipIndex >= 0;
         animationScrub.Enabled = clipSelected;
+        stepBackAnimation.Enabled = clipSelected;
+        stepForwardAnimation.Enabled = clipSelected;
+        loopToggle.Enabled = clipSelected;
         if (!clipSelected)
         {
             changingClip = true;
@@ -6101,8 +6155,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         SetAdvancedAnimationVisible(false);
 
-        animationSpeedFactor = 1.0;
-
+        // User playback speed and loop choice survive a model/rig switch and reload.
         UpdateAnimationControls();
 
     }
@@ -6143,8 +6196,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         SetAdvancedAnimationVisible(false);
 
-        animationSpeedFactor = 1.0;
-
+        // Keep the user's speed and loop choice across a workspace reload.
         UpdateAnimationControls();
 
     }
