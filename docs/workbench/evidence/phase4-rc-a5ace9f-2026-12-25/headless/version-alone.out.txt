@@ -1,0 +1,3 @@
+DQIX Asset Explorer 0.8.0+a5ace9fcd54c.a5ace9fcd54ce4cbd65ba6cb46c43638f51c30cd
+path: C:\Users\johnn\AppData\Local\Temp\dqix-a5-alone-c32cdb4d\DQIXAssetExplorer.exe
+sha256: 528d26b0640e46683a968729176f78e48822cc49ee2e19d23fedbcc7431ce7db

@@ -1,0 +1,6 @@
+id	status	detail
+TIMING	PASS	warm_startup launchToWindowSec=27 launchToInventoryReadyMs=38282 inventoryReady=True pid=29656
+D1-ANIM	FAIL	menuMs=4970 scanDoneMs=13510 listStableMs=14071 listItems=1779 listItemsEnd=1779 notRespSamples=0 responsiveAtEnd=True status=[Animations: 1779 clip file(s): 344 skeletal, 524 UV translation, 457 pattern, 454 material.] statusEnd=[Animations: nsbca read from C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\b-251d452f2153\TEXTURE_EXPORT\assets\a001555\files\attack1a.nsbca] shot=J:\q4-rc-a5ace9f-2026-12-25\screenshots\A5-d1-animations.png
+D1-GAMEPLAY	PASS	clickMs=5050 clickToUsableMs=12956 usableText=[Gameplay load finished.] finalText=[Gameplay load finished.] notRespSamples=0 firstNotRespMs=-1 lastNotRespMs=-1 responsiveAtEnd=True tab=[Typed rows/GameplayPage] shot=J:\q4-rc-a5ace9f-2026-12-25\screenshots\A5-d1-gameplay.png
+CLOSE	PASS	close ms=7493 clean=True killed=0 left=0
+D1	INFO	end dqixProcesses=0

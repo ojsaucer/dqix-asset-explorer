@@ -1,0 +1,8 @@
+id	status	detail
+LOAD-CANCEL	INFO	windowSec=27 pid=31980
+LOAD-CANCEL	INFO	polls=1 progressFirstSeenMs=9 cancelButtonSeenMs=24 clicked=True visibleButtons=[Inspector | Focus preview | Export | Refresh | Mode: Explore | Show bytes | All entries | |< | < | > | >| | Open children | Open in viewer | Cancel load | Unknowns only | Reset filters]
+LOAD-CANCEL	INFO	statusRightAfterClickMs=1090 status=[All Files: inventory load cancelled. The page is ready to load again.]
+LOAD-CANCEL	PASS	cancelledSeen=True cancelMs=2030 responsive=True progressVisibleAfter=False buttonsAfter=[Inspector | Focus preview | Export | Refresh | Mode: Explore | Show bytes | All entries | |< | < | > | >| | Open children | Open in viewer | Unknowns only | Reset filters] pageLabel=[Page 1 of 1] status=[All Files: inventory load cancelled. The page is ready to load again.] shot=J:\q4-rc-a5ace9f-2026-12-25\screenshots\A5-loadcancel-cancelled.png
+LOAD-CANCEL	FAIL	reloadAfterCancelOk=False reloadMs=94330 pageLabel=[Page 1 of 1] status=[All Files: inventory load cancelled. The page is ready to load again.]
+CLOSE	PASS	close ms=1380 clean=True killed=0 left=0
+LOAD-CANCEL	INFO	end dqixProcesses=0

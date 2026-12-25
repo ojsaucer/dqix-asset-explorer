@@ -1,0 +1,26 @@
+TXT|Inspector
+TXT|Focus preview
+TXT|Export
+TXT|Refresh
+TXT|Mode: Explore
+TXT|Player Preview
+TXT|Player Preview - assembled chara_pd / chara_pc
+TXT|Show diagnostic preview
+TXT|Stage 2 assembled preview (chara_pd / chara_pc)
+TXT|Traced base + face/hair on a plain background; both rigs open on a looping idle clip; Rusty Sword uses wpnpos.bin or native weaponR, and Rusty Shield mounts on the native left-hand bone.
+TXT|Rig
+TXT|Sword
+TXT|Hat
+TXT|Clip
+TXT|Pause
+TXT|Smooth motion
+TXT|Speed
+TXT|Render
+TXT|Rotate left
+TXT|Rotate right
+TXT|Zoom +
+TXT|Zoom -
+TXT|Reset view
+TXT|Yaw 28.6  Pitch 8.6  Distance 1.00
+TXT|chara_pd (standing / menu rig) | Idle chara_pd.gp2!md0201m.nsbca "md0201m" [proved] frame 5/8 (0.078 s source, Smooth, 1x, Playing) loop start frame 1 | Hand -> bone weaponR at (-4.41, 8.12, 0.13) | base d_b090.nsbmd + d_p090.nsbmd + d_a090.nsbmd (3 parts) + head face d_f004.nsbmd + hair d_h030c.nsbmd (2 parts, bone head) + sword d_w024.nsbmd (1 parts) + shield d_s009.nsbmd (1 parts, bone weaponL at (3.52, 7.94, 2.42)) | hair texture d_h030a_00 (64x64, palette 0 of 1, NSBTX format 3) decoded from native member d_h030a.nsbtx (SHA-256 f4efd9bee9ade13402096602886b9bbc0d506d524571b0e1a8684163dc5860bb); DAE material d_h030a_00 declares no image file, so the NSBTX texels are the texture source. | bg RGB 28,32,42 | wpnpos.bin sha256 72153427...948c183d | exact d_<->p_ pairs in manifests: 7 | native chara_pd rig node weaponR (hand weapon bone; overlay 23 resolves 'weaponR' on the chara_pd figure). wpnpos.bin placement 2 names arm1R, which is the shoulder on the 21-bone chara_pd rig, so its hand offset is not applied. | Proved: runtime trace loaded md0201m.nsbca + md0201m.bcfg with the chara_pd batch; Stage 1 used BCFG record stand; 8 frames, 21 tracks. | chara_pd.gp2!md0201m.nsbca sha256 e289faba90c994e4b02050749f4e8b8634e46736097043295081e2248e2a013a (8 frames, 21 tracks, loop start frame 1) + md0201m.bcfg sha256 10a7b72fd70025f9f221aff3886ab5f958855773d553cb5b59cc47f078540e4c (BCFG names stand, stand_cm; record "stand") | 27 NSBCA, 28 BCFG | chara_pd.gp2/md0201m.nsbca sha256 e289faba90c994e4b02050749f4e8b8634e46736097043295081e2248e2a013a (8 frames, 21 tracks) + md0201m.bcfg sha256 10a7b72fd70025f9f221aff3886ab5f958855773d553cb5b59cc47f078540e4c (clips stand, stand_cm; "stand" selected); the runtime cold-start batch loaded the same members with the dressed figure. | shield: shield bone weaponL (left-hand weapon bone, native chara_pd rig node 7; overlay 23 draw func_ov023_021e5628 resolves weaponL on the chara_pd figure; shield absent from wpnpos.bin so zero local offset; bone choice inferred from the rig and overlay l
+TXT|Player Preview - assembled chara_pd / chara_pc

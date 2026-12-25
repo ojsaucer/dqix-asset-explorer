@@ -1,0 +1,17 @@
+﻿[09:19:04.458] WINDOW after 36 s; hwnd=58396218; responsive=True
+[09:19:12.625] RESULT TIMING | PASS | warm_startup launchToWindowSec=36 launchToInventoryReadyMs=45880 inventoryReady=True pid=21664
+[09:19:27.824] RESULT Q4-3P-01 | PASS | menu [Data > Packages > Open Packages] responsive=True tab=[Packages/PackageTab] heading=[Packages - one .gp2 as a unit] expected=/Packages/ ms=12124 shot=J:\q4-rc-a5ace9f-2026-12-25\screenshots\RC-heading-packages.png
+[09:19:35.438] RESULT Q4-3P-01 | PASS | menu [Data > Research > Open Research] responsive=True tab=[Proposals and local review/] heading=[Research - notes, citations and code references] expected=/Research/ ms=6436 shot=J:\q4-rc-a5ace9f-2026-12-25\screenshots\RC-heading-research.png
+[09:19:42.808] RESULT Q4-3P-01 | PASS | menu [Text > Game fonts > Open Game fonts] responsive=True tab=[Game fonts/GameFontTab] heading=[Game fonts - prepared fi/fd bank pair] expected=/Game fonts|Game Fonts/ ms=6428 shot=J:\q4-rc-a5ace9f-2026-12-25\screenshots\RC-heading-game-fonts.png
+[09:19:49.161] RESULT Q4-3P-01 | PASS | menu [Text > Text > Open Text] responsive=True tab=[Strings/StringsPage] heading=[Text - strings with encoding evidence] expected=/Text/ ms=5680 shot=J:\q4-rc-a5ace9f-2026-12-25\screenshots\RC-heading-text.png
+[09:19:54.798] RESULT Q4-3P-01 | PASS | menu [File > All Files] responsive=True tab=[All Files/AllFilesTab] heading=[All Files - searchable catalog and export] expected=/All Files/ ms=4595 shot=J:\q4-rc-a5ace9f-2026-12-25\screenshots\RC-heading-all-files.png
+[09:19:57.692] RESULT Q4-3P-02 | INFO | viewChecks initial: Grid layout=On ; Dark theme=On ; Details=Off ; Focus preview=Off ; Inspector panel=On detailsPane=present off=False rect=66x74
+[09:20:13.156] RESULT Q4-3P-02 | INFO | beforeReset checks=[Grid layout=On ; Dark theme=On ; Details=On ; Focus preview=Off ; Inspector panel=On] detailsPane=absent shot=J:\q4-rc-a5ace9f-2026-12-25\screenshots\A5-reset-before.png
+[09:20:22.109] RESULT Q4-3P-02 | PASS | afterReset responsive=True checks=[Grid layout=Off ; Dark theme=Off ; Details=Off ; Focus preview=Off ; Inspector panel=On] detailsPane=absent shot=J:\q4-rc-a5ace9f-2026-12-25\screenshots\A5-reset-after.png
+[09:20:29.338] RESULT TIMING | INFO | allfiles default label=[Page 1 of 209] status=[All Files: loaded 104,031 entries from universal-inventory.json in 3975 ms; unknown 8,574, wrapper-only 504, refused 309.] shot=J:\q4-rc-a5ace9f-2026-12-25\screenshots\A5-allfiles-default.png
+[09:20:33.884] RESULT TIMING | PASS | page_change via=[>] ms=3412 labelBefore=[Page 1 of 209] labelAfter=[Page 2 of 209] statusAfter=[All Files: 104,031 of 104,031 entries | page 501-1000 of 104031 | unknown 8,574 | refused 309] shot=J:\q4-rc-a5ace9f-2026-12-25\screenshots\A5-allfiles-page2.png
+[09:20:37.350] RESULT TIMING | PASS | search set=[slime] ms=2112 labelAfter=[Page 1 of 1] statusAfter=[All Files: 4 of 104,031 entries | page 1-4 of 4 | unknown 8,574 | refused 309]
+[09:20:37.487] RESULT TIMING | INFO | navBar children=[Sort|Text ; Sort order|ComboBox ; |<|Button ; <|Button ; >|Button ; >||Button ; Page 1 of 209|Text ; Open children|Button ; Open in viewer|Button]
+[09:20:39.932] CLOSE clean=True killed=0 processesLeft=0
+[09:20:39.945] RESULT TIMING | PASS | close ms=2443 clean=True killed=0 left=0
+[09:20:39.979] RESULT A5-FIXES | INFO | end dqixProcesses=0

@@ -1,0 +1,8 @@
+id	status	detail
+LOAD-CANCEL	INFO	windowSec=33 pid=5712
+LOAD-CANCEL	INFO	polls=1 progressFirstSeenMs=9 cancelButtonSeenMs=21 clicked=True visibleButtons=[Inspector | Focus preview | Export | Refresh | Mode: Explore | Show bytes | All entries | |< | < | > | >| | Open children | Open in viewer | Cancel load | Unknowns only | Reset filters]
+LOAD-CANCEL	INFO	statusRightAfterClickMs=1178 status=[All Files: inventory load cancelled. The page is ready to load again.]
+LOAD-CANCEL	PASS	cancelledSeen=True cancelMs=2223 responsive=True progressVisibleAfter=False buttonsAfter=[Inspector | Focus preview | Export | Refresh | Mode: Explore | Show bytes | All entries | |< | < | > | >| | Open children | Open in viewer | Unknowns only | Reset filters] pageLabel=[Page 1 of 1] status=[All Files: inventory load cancelled. The page is ready to load again.] shot=J:\q4-rc-a5ace9f-2026-12-25\screenshots\A5-loadcancel2-cancelled.png
+LOAD-CANCEL	PASS	reloadAfterCancelOk=True reloadMs=36168 pageLabel=[Page 1 of 209] status=[All Files: loaded 104,031 entries from universal-inventory.json in 2515 ms; unknown 8,574, wrapper-only 504, refused 309.]
+CLOSE	PASS	close ms=3270 clean=True killed=0 left=0
+LOAD-CANCEL	INFO	end dqixProcesses=0

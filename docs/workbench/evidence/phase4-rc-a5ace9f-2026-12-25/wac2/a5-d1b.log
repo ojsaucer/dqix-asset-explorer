@@ -1,0 +1,16 @@
+﻿[09:11:48.505] WINDOW after 27 s; hwnd=17962310; responsive=True
+[09:11:58.197] RESULT TIMING | PASS | warm_startup launchToWindowSec=27 launchToInventoryReadyMs=38282 inventoryReady=True pid=29656
+[09:12:15.765] RESULT D1-ANIM | FAIL | menuMs=4970 scanDoneMs=13510 listStableMs=14071 listItems=1779 listItemsEnd=1779 notRespSamples=0 responsiveAtEnd=True status=[Animations: 1779 clip file(s): 344 skeletal, 524 UV translation, 457 pattern, 454 material.] statusEnd=[Animations: nsbca read from C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\b-251d452f2153\TEXTURE_EXPORT\assets\a001555\files\attack1a.nsbca] shot=J:\q4-rc-a5ace9f-2026-12-25\screenshots\A5-d1-animations.png
+[09:12:20.819] GAMEPLAY click posted at ms=5050
+[09:12:33.827] RESULT D1-GAMEPLAY | PASS | clickMs=5050 clickToUsableMs=12956 usableText=[Gameplay load finished.] finalText=[Gameplay load finished.] notRespSamples=0 firstNotRespMs=-1 lastNotRespMs=-1 responsiveAtEnd=True tab=[Typed rows/GameplayPage] shot=J:\q4-rc-a5ace9f-2026-12-25\screenshots\A5-d1-gameplay.png
+[09:12:33.836] SAMPLE t=5059 resp=1 cpu=56.3 ws=441 text=[Reading loose tables and 0 packaged candidate(s) on a worker; Cancel leaves this table as it is.]
+[09:12:33.840] SAMPLE t=6583 resp=1 cpu=58.2 ws=441 text=[]
+[09:12:33.845] SAMPLE t=8181 resp=1 cpu=59.8 ws=441 text=[]
+[09:12:33.849] SAMPLE t=9782 resp=1 cpu=61.4 ws=443 text=[]
+[09:12:33.852] SAMPLE t=11358 resp=1 cpu=63 ws=445 text=[]
+[09:12:33.856] SAMPLE t=12956 resp=1 cpu=64.9 ws=449 text=[Gameplay load finished.]
+[09:12:33.860] SAMPLE t=14473 resp=1 cpu=65.2 ws=452 text=[Gameplay load finished.]
+[09:12:33.864] SAMPLE t=16070 resp=1 cpu=65.2 ws=452 text=[Gameplay load finished.]
+[09:12:41.350] CLOSE clean=True killed=0 processesLeft=0
+[09:12:41.366] RESULT CLOSE | PASS | close ms=7493 clean=True killed=0 left=0
+[09:12:41.392] RESULT D1 | INFO | end dqixProcesses=0

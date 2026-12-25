@@ -1,0 +1,9 @@
+﻿[09:34:00.281] WINDOW after 33 s; hwnd=30675394; responsive=True
+[09:34:00.793] RESULT LOAD-CANCEL | INFO | windowSec=33 pid=5712
+[09:34:00.843] RESULT LOAD-CANCEL | INFO | polls=1 progressFirstSeenMs=9 cancelButtonSeenMs=21 clicked=True visibleButtons=[Inspector | Focus preview | Export | Refresh | Mode: Explore | Show bytes | All entries | |< | < | > | >| | Open children | Open in viewer | Cancel load | Unknowns only | Reset filters]
+[09:34:01.981] RESULT LOAD-CANCEL | INFO | statusRightAfterClickMs=1178 status=[All Files: inventory load cancelled. The page is ready to load again.]
+[09:34:05.119] RESULT LOAD-CANCEL | PASS | cancelledSeen=True cancelMs=2223 responsive=True progressVisibleAfter=False buttonsAfter=[Inspector | Focus preview | Export | Refresh | Mode: Explore | Show bytes | All entries | |< | < | > | >| | Open children | Open in viewer | Unknowns only | Reset filters] pageLabel=[Page 1 of 1] status=[All Files: inventory load cancelled. The page is ready to load again.] shot=J:\q4-rc-a5ace9f-2026-12-25\screenshots\A5-loadcancel2-cancelled.png
+[09:34:42.147] RESULT LOAD-CANCEL | PASS | reloadAfterCancelOk=True reloadMs=36168 pageLabel=[Page 1 of 209] status=[All Files: loaded 104,031 entries from universal-inventory.json in 2515 ms; unknown 8,574, wrapper-only 504, refused 309.]
+[09:34:45.413] CLOSE clean=True killed=0 processesLeft=0
+[09:34:45.429] RESULT CLOSE | PASS | close ms=3270 clean=True killed=0 left=0
+[09:34:45.470] RESULT LOAD-CANCEL | INFO | end dqixProcesses=0

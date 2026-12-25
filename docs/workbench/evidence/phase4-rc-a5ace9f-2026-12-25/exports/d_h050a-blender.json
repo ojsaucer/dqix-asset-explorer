@@ -1,0 +1,96 @@
+{
+ "gltf": "J:/q4-rc-a5ace9f-2026-12-25/exports/d4-gltf/d_h050a.gltf",
+ "meshes": [
+  {
+   "object": "Icosphere",
+   "verts": 42,
+   "polys": 80,
+   "materials": [],
+   "uv": [
+    {
+     "name": "UVMap",
+     "u": [
+      0.0,
+      1.0
+     ],
+     "v": [
+      0.0,
+      0.472
+     ],
+     "loops": 240
+    }
+   ],
+   "vertex_groups": 0,
+   "modifiers": []
+  },
+  {
+   "object": "mesh_0",
+   "verts": 164,
+   "polys": 102,
+   "materials": [
+    "d_h050a_00"
+   ],
+   "uv": [
+    {
+     "name": "UVMap",
+     "u": [
+      0.021,
+      0.985
+     ],
+     "v": [
+      0.015,
+      0.96
+     ],
+     "loops": 306
+    }
+   ],
+   "vertex_groups": 1,
+   "modifiers": [
+    "ARMATURE"
+   ]
+  }
+ ],
+ "images": [
+  {
+   "name": "d_h050a_00",
+   "size": [
+    66,
+    66
+   ],
+   "channels": 4,
+   "filepath": "J:\\q4-rc-a5ace9f-2026-12-25\\exports\\d4-gltf\\images\\d_h050a_00.png",
+   "packed": true,
+   "pixels_nonempty": true
+  }
+ ],
+ "materials": [
+  {
+   "material": "d_h050a_00",
+   "base_color": [
+    0.8,
+    0.8,
+    0.8,
+    1.0
+   ],
+   "linked": true,
+   "from": "TEX_IMAGE"
+  }
+ ],
+ "actions": [],
+ "tris": 182,
+ "bounds": {
+  "min": [
+   -3.562,
+   -2.648,
+   -1.513
+  ],
+  "max": [
+   3.562,
+   4.049,
+   7.074
+  ]
+ },
+ "armatures": 1,
+ "bones": 1,
+ "render": "J:/q4-rc-a5ace9f-2026-12-25/exports/blender-d4\\d_h050a-blender.png"
+}

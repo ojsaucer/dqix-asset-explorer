@@ -1,0 +1,83 @@
+PERF|load.window_cold_start|not measured: needs window
+PERF|load.workspace_open|27490
+PERF|load.startup.checkpoint|175
+PERF|load.startup.catalog|2194
+PERF|load.startup.library|6133
+PERF|load.startup.area_manifest|15681
+PERF|load.startup.model_options|2095
+PERF|load.startup.maps|4
+PERF|load.startup.font_bind|263
+PERF|load.startup.catalog_hash|655
+PERF|load.startup.catalog_cache_read|1501
+POINT|asset rows|16026
+PERF|load.catalog_build|not measured: pass -ColdCache <new folder>
+PERF|load.prep_stage.2d|120290
+POINT|load.prep_stage.2d mode|executed
+PERF|load.prep_stage.candidates|569630
+POINT|load.prep_stage.candidates mode|executed
+PERF|load.prep_stage.checkpoint|254954
+POINT|load.prep_stage.checkpoint mode|executed
+PERF|load.prep_stage.context|2435
+POINT|load.prep_stage.context mode|executed
+PERF|load.prep_stage.extraction|70832
+POINT|load.prep_stage.extraction mode|executed
+PERF|load.prep_stage.fonts|19314
+POINT|load.prep_stage.fonts mode|executed
+PERF|load.prep_stage.inventory|62145
+POINT|load.prep_stage.inventory mode|executed
+PERF|load.prep_stage.library|626545
+POINT|load.prep_stage.library mode|executed
+PERF|load.prep_stage.maps|3259
+POINT|load.prep_stage.maps mode|executed
+PERF|load.prep_stage.metadata|17082
+POINT|load.prep_stage.metadata mode|executed
+PERF|load.prep_stage.symbols|8141
+POINT|load.prep_stage.symbols mode|executed
+PERF|load.prep_stage.textures|747696
+POINT|load.prep_stage.textures mode|executed
+PERF|load.inventory_build|not measured: pass -Rom <file>
+PERF|load.inventory_load|1663
+POINT|inventory loaded entries|104031
+PERF|load.all_files_first_page|1712
+POINT|all files first page rows|500
+PERF|load.all_files_page_change|6
+POINT|all files page change rows|500
+PERF|load.all_files_search|58
+POINT|all files search matches|8827
+PERF|load.all_files_filter|15
+POINT|all files filter matches|6049
+PERF|load.all_files_selection|21
+POINT|all files selection row|fat:0
+PERF|load.all_files_open_in_viewer|1
+POINT|all files open route|Generic inspector: overlay_0000.bin
+PERF|load.all_files_nested_navigation|26
+POINT|all files nested row|fat:42!0
+POINT|all files nested children|9
+PERF|load.all_files_hex|not measured: pass -Rom <file>
+POINT|all_files_browse_working_set_mb|473.2
+POINT|all_files_browse_peak_working_set_mb|472.6
+PERF|load.all_files_export_single|not measured: pass -Rom <file>
+PERF|load.all_files_export_batch|not measured: pass -Rom <file>
+PERF|load.all_files_hash_verify|not measured: pass -Rom <file>
+PERF|load.map_2d|12
+POINT|map 2d tiles|1
+PERF|load.area_3d|2297
+POINT|area 3d states|21
+PERF|load.movie|17
+POINT|movie frames|1196
+PERF|load.archive_expand|8
+POINT|archive members|12
+PERF|load.model_preview_first_frame|not measured: needs window
+PERF|load.texture_page|not measured: needs window
+PERF|load.audio|37
+POINT|sound entries|205
+POINT|sound archive index|100
+PERF|load.model|23
+POINT|model shapes|2
+POINT|model textures|2
+PERF|load.export|129
+POINT|gltf files|3
+POINT|gltf meshes|2
+PERF|load.export_verify|2
+POINT|gltf verified files|5
+PERF-END

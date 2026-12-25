@@ -1,0 +1,9 @@
+﻿[09:31:21.635] WINDOW after 27 s; hwnd=79694802; responsive=True
+[09:31:22.191] RESULT LOAD-CANCEL | INFO | windowSec=27 pid=31980
+[09:31:22.247] RESULT LOAD-CANCEL | INFO | polls=1 progressFirstSeenMs=9 cancelButtonSeenMs=24 clicked=True visibleButtons=[Inspector | Focus preview | Export | Refresh | Mode: Explore | Show bytes | All entries | |< | < | > | >| | Open children | Open in viewer | Cancel load | Unknowns only | Reset filters]
+[09:31:23.290] RESULT LOAD-CANCEL | INFO | statusRightAfterClickMs=1090 status=[All Files: inventory load cancelled. The page is ready to load again.]
+[09:31:25.915] RESULT LOAD-CANCEL | PASS | cancelledSeen=True cancelMs=2030 responsive=True progressVisibleAfter=False buttonsAfter=[Inspector | Focus preview | Export | Refresh | Mode: Explore | Show bytes | All entries | |< | < | > | >| | Open children | Open in viewer | Unknowns only | Reset filters] pageLabel=[Page 1 of 1] status=[All Files: inventory load cancelled. The page is ready to load again.] shot=J:\q4-rc-a5ace9f-2026-12-25\screenshots\A5-loadcancel-cancelled.png
+[09:33:01.098] RESULT LOAD-CANCEL | FAIL | reloadAfterCancelOk=False reloadMs=94330 pageLabel=[Page 1 of 1] status=[All Files: inventory load cancelled. The page is ready to load again.]
+[09:33:02.474] CLOSE clean=True killed=0 processesLeft=0
+[09:33:02.491] RESULT CLOSE | PASS | close ms=1380 clean=True killed=0 left=0
+[09:33:02.533] RESULT LOAD-CANCEL | INFO | end dqixProcesses=0
