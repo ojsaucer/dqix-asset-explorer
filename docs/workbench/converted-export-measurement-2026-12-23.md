@@ -34,10 +34,10 @@ per-row manifest evidence; it is not the common-file-format definition.
 
 | Status | Rows / 104,031 |
 | --- | ---: |
-| yes | 95446 |
-| no | 1122 |
+| yes | 95564 |
+| no | 739 |
 | not_run | 0 |
-| not_applicable | 7463 |
+| not_applicable | 7728 |
 | sum | 104031 |
 
 ## Per family
@@ -49,7 +49,7 @@ per-row manifest evidence; it is not the common-file-format definition.
 | battle-action | 1011 | 1011 | CSV/JSON/TXT | CSV and JSON of every decoded record exist (DqixBattleActionPreviewPanel.ExportCsvTo/ExportJsonTo) | 1011 | 0 | 0 | 0 | 1,011 of 1,011 rows pass; Python csv/json checks |
 | cell | 138 | 128 | PNG frame | PNG frame export exists (DqixViewerExports.ExportCellFrame) | 128 | 10 | 0 | 0 | 10 rows are named refusals |
 | cell-animation | 108 | 108 | PNG frames | PNG frame export exists | 108 | 0 | 0 | 0 | 108 of 108 pass |
-| code | 42 | 0 | JSON/TXT header and section dump | none | 0 | 42 | 0 | 0 | raw copy only |
+| code | 42 | 0 | Lossless C source byte array (.c) | Lossless C source byte array per row exists (DqixCovGapExports.ExportCodeArray); not disassembly | 42 | 0 | 0 | 0 | 42 of 42 pass: header/FAT/FNT/ARM9/ARM7/overlay table and 35 overlays; raw bytes exact; VS Code 1.139.1 opened sample; proof export-remaining-families-manifest-2026-12-25.tsv |
 | collision | 1178 | 1178 | glTF/OBJ geometry | Wavefront OBJ of every decoded world-space triangle exists (DqixCollision.ExportObjTo) | 1178 | 0 | 0 | 0 | 1,178 of 1,178 rows pass; Python OBJ index/finite check |
 | data-table | 303 | 289 | CSV/JSON/TXT | CSV/JSON exists for 224 text rows, 19 typed numeric rows and 46 of the 60 open parsed NAT rows (DqixNatPreviewPanel; Microsoft Excel 16.0 and Python 3.11 csv/json proof) | 289 | 14 | 0 | 0 | 14 open rows stay named refusals with exact ROM reasons (5 enchab, 5 itemdt, 1 itemdt_b_es, 1 itemdt_def, 1 mons_info2, 1 verinfo) |
 | effect-table | 107 | 107 | CSV/JSON/TXT | CSV and JSON with typed Track/Index/Frame columns plus raw export exist (DqixBeffPreviewPanel) | 107 | 0 | 0 | 0 | 107 of 107 BEFF rows proved with independent CSV/JSON/raw checks |
@@ -57,11 +57,11 @@ per-row manifest evidence; it is not the common-file-format definition.
 | font | 25 | 25 | PNG glyph masks or BMFont/TTF | PNG occupancy sheet of every MES glyph exists (DqixMesFont.ExportPngTo/DqixMesFontPanel); game-font banks export the PNG sheet folder | 24 | 1 | 0 | 0 | 24 of 25 MES rows pass; font12eventP.mes declares 0 glyphs and is a named refusal |
 | map | 667 | 0 | glTF/OBJ scene geometry | glTF 2.0 scene plus bin and texture images exists (DqixMapGeometryExport.ExportScene); map rows map to their area scene | 657 | 10 | 0 | 0 | 657 of 667 rows pass (O00/O01 map to O00a/O00b and O01a/O01b); 10 named refusals (2 no visible geometry, 8 missing shared texture bank) |
 | minimap | 268 | 268 | PNG | PNG export exists (DqixViewerExports.ExportMinimap) | 268 | 0 | 0 | 0 | 268 of 268 pass |
-| minimap-manifest | 3 | 0 | JSON/CSV/TXT | none | 0 | 3 | 0 | 0 | MBK/MAP stay raw-only |
+| minimap-manifest | 3 | 0 | JSON/CSV/TXT | none | 0 | 3 | 0 | 0 | 3 rows (2 MBK, 1 MAP) stay refused: no proved MBK/MAP layout; raw GPC2 members |
 | model | 8822 | 0 | glTF/GLB/OBJ | glTF/GLB and OBJ export exists (DqixGltfExport, DqixNsbmdExport) | 8821 | 1 | 0 | 0 | 1 row is a named dictionary refusal |
 | movie | 6 | 0 | MP4 | MP4 export exists (DqixMovieTools.ExportMp4) | 6 | 0 | 0 | 0 | 6 of 6 pass |
 | package | 8193 | 8189 | ZIP archive of member files plus manifest.json (stored, UTF-8 names) | DqixPackageZip writes a stored ZIP of the decoded member files plus manifest.json (DqixPackagePanel, archive browser, All Files page); raw package copy stays separate | 8191 | 2 | 0 | 0 | 8,191 rows pass (all 8,189 preview-passing rows plus 2 GPC1 rows); 2 zero-member GPC2 rows are named refusals; every ZIP opened with .NET ZipFile and 7-Zip |
-| rom-region | 1 | 0 | PNG banner or JSON header | none | 0 | 1 | 0 | 0 | raw copy only |
+| rom-region | 1 | 0 | PNG icon and UTF-16LE title TXT | Standard 2,112-byte NDS banner exports 32x32 PNG icon and six-title TXT (DqixCovGapExports.ExportBanner) | 1 | 0 | 0 | 0 | 1 of 1 pass; CRC16 verified; GIMP 2.10.32 loaded PNG, VS Code 1.139.1 opened TXT; proof export-remaining-families-manifest-2026-12-25.tsv |
 | screen-layer | 38 | 38 | CSV/JSON/TXT layer table | CSV/JSON/TXT layer rows exist (DqixScreenLayerPreview.Read + DqixCovGapExports.ExportScreenLayer) | 38 | 0 | 0 | 0 | 38 of 38 rows pass (14 unique LI5 payloads, 3 files each); proof manifest export-cov-gaps-common-format-manifest-2026-12-25.tsv |
 | script | 1068 | 1068 | JSON/TXT disassembly | JSON and TXT of every decoded script instruction exist (DqixScriptPreviewPanel.ExportJsonTo/ExportTextTo); DAT rows export CSV and JSON (DqixScriptDatPreviewPanel) | 1068 | 0 | 0 | 0 | 1,068 of 1,068 rows pass (1,055 script tables JSON/TXT; 13 DAT CSV/JSON) |
 | sound-defines | 4 | 3 | CSV/JSON/TXT | CSV and JSON with typed line/value/duplicate/occurrences columns plus raw export exist (DqixSoundDefinesPreviewPanel) | 3 | 1 | 0 | 0 | 3 #def rows proved; sound_data.sadl refused (no #def header) and stays no |
@@ -69,7 +69,7 @@ per-row manifest evidence; it is not the common-file-format definition.
 | text | 49041 | 47589 | TXT/JSON/CSV | DQIX text tables TXT/JSON/CSV, NAT string banks TXT/JSON/CSV and MES glyph PNG+JSON exist (DqixCovGapExports.ExportText/ExportNatString/ExportMes) | 49024 | 17 | 0 | 0 | 1,435 of 1,452 gap rows pass (657 LZ10 text tables, 290 NAT string banks, 488 MES fonts); 17 named refusals remain (16 zero-glyph MES rows sharing one payload, 1 utility.bin) |
 | texture | 1495 | 1495 | PNG | PNG export exists (DqixTextureExport.Export) | 1495 | 0 | 0 | 0 | 1,495 of 1,495 pass |
 | texture-member | 5609 | 3652 | BCFG: CSV/JSON/TXT; image members: PNG | Texture members export PNG and BCFG clip lists export CSV/JSON (DqixTextureMember, BCFG clip export, DqixCovGapExports.ExportBcfg/TryExportScreen/TryExportTile/TryExportNcgr) | 5194 | 415 | 0 | 0 | 5,194 pass: 4,820 prior proof plus 126 LZ10 BCFG clip lists, 135 BNSC PNG tiles from unique tile-index fit and strict palette pairing, 12 BNCG sheets with screen-proved palette banks, and 101 NCGR OBJ sprite-cell PNG sets from unique PAC NCER/NCLR pairing where NCER OAM cells cover all tiles and use only present NCLR banks; 415 named refusals remain: 123 NCGR OBJ pairing/OAM/coverage, 156 BNSC pairing/palette, 136 BNCG palette/bank unproven |
-| unknown | 1111 | 507 | JSON/TXT metadata | BATS script JSON/TXT, three loose BIN tables CSV/JSON, four game-font bank PNG sheets (DqixGameFont.ExportSheet) | 511 | 600 | 0 | 0 | 511 pass; 600 named refusals (250 16-byte placeholders, 265 .svn paths, 85 tmap tdata CountOffset sections) with offset/header/format evidence |
+| unknown | 1111 | 507 | JSON/TXT metadata; tdata CSV/JSON | BATS script JSON/TXT, three loose BIN tables CSV/JSON, four game-font bank PNG sheets (DqixGameFont.ExportSheet), and 75 tdata sections CSV/JSON (DqixCovGapExports.ExportTdata) | 586 | 260 | 0 | 265 | 586 pass (511 prior + 75 tdata); 260 refused (250 headered 16-byte placeholders, 10 tdata sections 14/15 with no proved layout); 265 .svn rows are not_applicable version-control metadata by rule svn-metadata; proof export-remaining-families-manifest-2026-12-25.tsv |
 | unreferenced | 7463 | 0 | none (gap row, no source file) | not applicable | 0 | 0 | 0 | 7463 | no file to export |
 
 ## Package rows
@@ -82,7 +82,7 @@ per-row manifest evidence; it is not the common-file-format definition.
 
 ## Families with no converted export yet
 
-`code`, `minimap-manifest`, `rom-region`.
+`minimap-manifest`.
 
 `map` (667 rows: 657 yes, 10 named refusals) and `font` (25 rows: 24 yes, 1 named refusal) are measured per row by the coverage-completion proof; no `not_run` row remains. `unreferenced` gap rows have no file (`not_applicable`, 7463 rows).
 

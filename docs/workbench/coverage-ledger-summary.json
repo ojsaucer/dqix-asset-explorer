@@ -7,14 +7,14 @@
                    "SchemaVersion":  2,
                    "RowCount":  104031,
                    "NonGapRowCount":  96568,
-                   "Bytes":  44885519,
-                   "SHA256":  "946686bc1df1b9e0d49f6a7e273aaf9e70ecaa78cf0d856652847e3766b36deb",
+                   "Bytes":  44888817,
+                   "SHA256":  "a268397ac3c9970e712492f3395455f8c340369ccc23c498f8a927daf2865e4d",
                    "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                },
     "SummaryMarkdown":  {
                             "Path":  "docs/workbench/coverage-ledger-summary.md",
-                            "Bytes":  57344,
-                            "SHA256":  "3f824c410109c7f21f8473899cba5cb72484d35ba1fb509ca3c116eb7b334bc2",
+                            "Bytes":  58883,
+                            "SHA256":  "e0c4ad40a91b008a8d7d4766e3600abb2b154e2155c568c0a516a6f2ebc15deb",
                             "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                         },
     "Inventory":  {
@@ -723,8 +723,8 @@
                                                        "not_run",
                                                        "not_applicable"
                                                    ],
-                                        "CountsAllRows":  {"yes":  95446, "no":  1122, "not_run":  0, "not_applicable":  7463, "sum":  104031},
-                                        "CountsNonGapRows":  {"yes":  95446, "no":  1122, "not_run":  0, "not_applicable":  0, "sum":  96568},
+                                        "CountsAllRows":  {"yes":  95564, "no":  739, "not_run":  0, "not_applicable":  7728, "sum":  104031},
+                                        "CountsNonGapRows":  {"yes":  95564, "no":  739, "not_run":  0, "not_applicable":  265, "sum":  96568},
                                         "Package":  {
                                                         "Rows":  8193,
                                                         "PreviewYes":  8189,
@@ -785,8 +785,8 @@
                                                          "code":  {
                                                                       "Rows":  42,
                                                                       "PreviewYes":  0,
-                                                                      "Yes":  0,
-                                                                      "No":  42,
+                                                                      "Yes":  42,
+                                                                      "No":  0,
                                                                       "NotRun":  0,
                                                                       "NotApplicable":  0,
                                                                       "TargetFormat":  "",
@@ -905,8 +905,8 @@
                                                          "rom-region":  {
                                                                             "Rows":  1,
                                                                             "PreviewYes":  0,
-                                                                            "Yes":  0,
-                                                                            "No":  1,
+                                                                            "Yes":  1,
+                                                                            "No":  0,
                                                                             "NotRun":  0,
                                                                             "NotApplicable":  0,
                                                                             "TargetFormat":  "",
@@ -985,10 +985,10 @@
                                                          "unknown":  {
                                                                          "Rows":  1111,
                                                                          "PreviewYes":  507,
-                                                                         "Yes":  511,
-                                                                         "No":  600,
+                                                                         "Yes":  586,
+                                                                         "No":  260,
                                                                          "NotRun":  0,
-                                                                         "NotApplicable":  0,
+                                                                         "NotApplicable":  265,
                                                                          "TargetFormat":  "",
                                                                          "ExistsToday":  ""
                                                                      },
