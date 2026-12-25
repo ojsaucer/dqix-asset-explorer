@@ -34,8 +34,8 @@ per-row manifest evidence; it is not the common-file-format definition.
 
 | Status | Rows / 104,031 |
 | --- | ---: |
-| yes | 93585 |
-| no | 2983 |
+| yes | 95319 |
+| no | 1249 |
 | not_run | 0 |
 | not_applicable | 7463 |
 | sum | 104031 |
@@ -62,13 +62,13 @@ per-row manifest evidence; it is not the common-file-format definition.
 | movie | 6 | 0 | MP4 | MP4 export exists (DqixMovieTools.ExportMp4) | 6 | 0 | 0 | 0 | 6 of 6 pass |
 | package | 8193 | 8189 | ZIP archive of member files plus manifest.json (stored, UTF-8 names) | DqixPackageZip writes a stored ZIP of the decoded member files plus manifest.json (DqixPackagePanel, archive browser, All Files page); raw package copy stays separate | 8191 | 2 | 0 | 0 | 8,191 rows pass (all 8,189 preview-passing rows plus 2 GPC1 rows); 2 zero-member GPC2 rows are named refusals; every ZIP opened with .NET ZipFile and 7-Zip |
 | rom-region | 1 | 0 | PNG banner or JSON header | none | 0 | 1 | 0 | 0 | raw copy only |
-| screen-layer | 38 | 38 | CSV/JSON/TXT layer table | none; only a PNG table bitmap preview | 0 | 38 | 0 | 0 | no palette or graphics join is proved |
+| screen-layer | 38 | 38 | CSV/JSON/TXT layer table | CSV/JSON/TXT layer rows exist (DqixScreenLayerPreview.Read + DqixCovGapExports.ExportScreenLayer) | 38 | 0 | 0 | 0 | 38 of 38 rows pass (14 unique LI5 payloads, 3 files each); proof manifest export-cov-gaps-common-format-manifest-2026-12-25.tsv |
 | script | 1068 | 1068 | JSON/TXT disassembly | JSON and TXT of every decoded script instruction exist (DqixScriptPreviewPanel.ExportJsonTo/ExportTextTo); DAT rows export CSV and JSON (DqixScriptDatPreviewPanel) | 1068 | 0 | 0 | 0 | 1,068 of 1,068 rows pass (1,055 script tables JSON/TXT; 13 DAT CSV/JSON) |
 | sound-defines | 4 | 3 | CSV/JSON/TXT | CSV and JSON with typed line/value/duplicate/occurrences columns plus raw export exist (DqixSoundDefinesPreviewPanel) | 3 | 1 | 0 | 0 | 3 #def rows proved; sound_data.sadl refused (no #def header) and stays no |
 | sprite | 1526 | 1526 | PNG frames or animated GIF | PNG frame and animated GIF export exists | 1526 | 0 | 0 | 0 | 1,526 of 1,526 pass |
-| text | 49041 | 47589 | TXT/JSON/CSV | TXT/JSON/CSV export exists (DqixTextActions.Export) | 47589 | 1452 | 0 | 0 | 1,452 rows are named refusals |
+| text | 49041 | 47589 | TXT/JSON/CSV | DQIX text tables TXT/JSON/CSV, NAT string banks TXT/JSON/CSV and MES glyph PNG+JSON exist (DqixCovGapExports.ExportText/ExportNatString/ExportMes) | 49024 | 17 | 0 | 0 | 1,435 of 1,452 gap rows pass (657 LZ10 text tables, 290 NAT string banks, 488 MES fonts); 17 named refusals remain (16 zero-glyph MES rows sharing one payload, 1 utility.bin) |
 | texture | 1495 | 1495 | PNG | PNG export exists (DqixTextureExport.Export) | 1495 | 0 | 0 | 0 | 1,495 of 1,495 pass |
-| texture-member | 5609 | 3652 | BCFG: CSV/JSON/TXT; image members: PNG | Image members export PNG and BCFG exports its existing clip list as CSV/JSON/TXT with the existing decoders and renderers (DqixTextureMember, BCFG clip export) | 4820 | 789 | 0 | 0 | 4,820 pass (1,168 PNG image members; 3,652 BCFG clip-list CSV, 120 also table PNG); 789 named refusals: 224 NCGR no grid, 126 BCFG header variants, 291 BNSC pairing, 148 BNCG palette |
+| texture-member | 5609 | 3652 | BCFG: CSV/JSON/TXT; image members: PNG | Texture members export PNG and BCFG clip lists export CSV/JSON (DqixTextureMember, BCFG clip export, DqixCovGapExports.ExportBcfg/TryExportScreen/TryExportTile) | 5081 | 528 | 0 | 0 | 5,081 pass: 4,820 prior proof plus 126 LZ10 BCFG clip lists and 135 BNSC PNG tiles from unique tile-index fit and strict palette pairing; 528 named refusals remain: 224 NCGR no grid, 156 BNSC pairing/palette, 148 BNCG palette/bank unproven |
 | unknown | 1111 | 507 | JSON/TXT metadata | BATS script JSON/TXT, three loose BIN tables CSV/JSON, four game-font bank PNG sheets (DqixGameFont.ExportSheet) | 511 | 600 | 0 | 0 | 511 pass; 600 named refusals (250 16-byte placeholders, 265 .svn paths, 85 tmap tdata CountOffset sections) with offset/header/format evidence |
 | unreferenced | 7463 | 0 | none (gap row, no source file) | not applicable | 0 | 0 | 0 | 7463 | no file to export |
 
@@ -82,7 +82,7 @@ per-row manifest evidence; it is not the common-file-format definition.
 
 ## Families with no converted export yet
 
-`code`, `minimap-manifest`, `rom-region`, `screen-layer`.
+`code`, `minimap-manifest`, `rom-region`.
 
 `map` (667 rows: 657 yes, 10 named refusals) and `font` (25 rows: 24 yes, 1 named refusal) are measured per row by the coverage-completion proof; no `not_run` row remains. `unreferenced` gap rows have no file (`not_applicable`, 7463 rows).
 

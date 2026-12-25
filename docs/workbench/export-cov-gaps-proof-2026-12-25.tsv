@@ -1,0 +1,14 @@
+family	format	mechanism	pass_rows	refused_rows
+animation	BTA0	refused-clip-variant	0	14
+animation	BTP0	refused-clip-variant	0	5
+screen-layer	LI5	LI5-table-export	38	0
+text	DQIX-text-table	LZ10+text-table	657	0
+text	DQIX-text-table	MES-font	488	0
+text	DQIX-text-table	refused-mes-zero-glyphs	0	16
+text	DQIX-text-table	refused-other	0	1
+text	NAT	nat-string-table	290	0
+texture-member	BCFG	LZ10+clip-list	126	0
+texture-member	BNCG	refused-palette-bank	0	148
+texture-member	BNSC	refused-pairing	0	156
+texture-member	BNSC	tile-index-fit-screen	135	0
+texture-member	NCGR	refused-no-grid	0	224
