@@ -1747,6 +1747,8 @@ public sealed class DqixModelResources
     public static List<DqixModelExportTexture> ResolveGameRuleExportBindings(string nativePath, string workspace, CancellationToken token)
     {
         if (String.IsNullOrEmpty(nativePath)) throw new ArgumentException("A model path is required.");
+        // A bare relative name has no directory part until it is resolved against the working folder.
+        nativePath = Path.GetFullPath(nativePath);
         FileInfo info = new FileInfo(nativePath);
         if (!info.Exists) throw new FileNotFoundException("Model source is missing.", nativePath);
         if (info.Length <= 0 || info.Length > DqixNsbmd.MaxBytes)
@@ -6104,6 +6106,8 @@ public static class DqixNsbmd
     public static string AttachSiblingTextures(DqixNsbmdModel model, string path, string libraryRoot, System.Threading.CancellationToken token)
     {
         if (model == null || String.IsNullOrEmpty(path)) return null;
+        // A bare relative name has no directory part until it is resolved against the working folder.
+        path = Path.GetFullPath(path);
         token.ThrowIfCancellationRequested();
         // Presence of any texel is not the question: 242 retail models carry a TEX0 and still name
         // textures they do not embed. Resolve by name, and only give up when nothing is missing.

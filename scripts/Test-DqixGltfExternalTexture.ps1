@@ -519,6 +519,26 @@ try {
     Assert 'The OBJ references its MTL, carries UVs and normals, and faces use v/vt/vn' ($objText.IndexOf('mtllib fixture.mtl') -ge 0 -and $objText -match '(?m)^usemtl .+' -and $objText -match '(?m)^vt ' -and $objText -match '(?m)^vn ' -and $objText -match '(?m)^f [0-9]+/[0-9]+/[0-9]+ ')
     Assert 'The OBJ manifest records the textured binding, file hash and source hash' ($objBundle.format -ceq 'dqix-obj-bundle/1' -and @($objBundle.textures).Count -eq 1 -and $objBundle.materials[0].status -ceq 'textured' -and $objBundle.materials[0].textureFile -ceq 'fixture.png' -and $objBundle.textures[0].sha256 -ceq $exportedPngHash -and $objBundle.sourceSha256 -ceq $sourceHash)
 
+    # A bare relative model name with its NSBTX beside it still binds the sibling bank: the folder is
+    # resolved against the working folder, and no workspace is needed for the sibling rule.
+    $siblingDir = Join-Path $run 'sibling'
+    [IO.Directory]::CreateDirectory($siblingDir) | Out-Null
+    [IO.File]::WriteAllBytes((Join-Path $siblingDir 'fixture.nsbmd'), $bmd)
+    [IO.File]::WriteAllBytes((Join-Path $siblingDir 'fixture.nsbtx'), (New-Bank 'fixture'))
+    $savedOptions = [DqixGltfExport]::Options
+    try {
+        [DqixGltfExport]::Options = $null
+        $savedCwd = [Environment]::CurrentDirectory
+        [Environment]::CurrentDirectory = $siblingDir
+        Push-Location $siblingDir
+        try {
+            $relative = [DqixGltfExport]::Export('fixture.nsbmd', $null, (Join-Path $run 'relative'))
+            Assert 'A bare relative model name with a sibling bank writes one image' ($relative.Images -eq 1 -and $relative.TexturedMeshes -eq 1 -and (Test-Path -LiteralPath (Join-Path $run 'relative\images\fixture.png')))
+            $relativeModel = [DqixNsbmd]::ReadWithTextures('fixture.nsbmd')
+            Assert 'A bare relative model name attaches its sibling bank on read' ($relativeModel.FindTexture('fixture') -ne $null -and $relativeModel.SiblingTexture -ceq 'fixture.nsbtx')
+        } finally { Pop-Location; [Environment]::CurrentDirectory = $savedCwd }
+    } finally { [DqixGltfExport]::Options = $savedOptions }
+
     # A bank table is built once per folder, so the doubled name needs its own folder. Two banks that
     # hold the same texels are one image under two paths, so the name binds without picking a picture.
     $doubled = Join-Path $run 'ws-two'
