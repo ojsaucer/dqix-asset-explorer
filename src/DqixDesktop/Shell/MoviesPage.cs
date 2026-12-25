@@ -44,6 +44,7 @@ namespace Dqix.Working
         readonly Splitter stageSplitter;
         MovieListing listing;
         CancellationTokenSource loadCancellation;
+        int loadGeneration;
         string workspace;
         string layoutDirectory;
         int stageWidth = DefaultStageWidth;
@@ -260,6 +261,8 @@ namespace Dqix.Working
         {
             workspace = root;
             loaded = false;
+            loadGeneration++;
+            if (loadCancellation != null) { try { loadCancellation.Cancel(); } catch (ObjectDisposedException) { } }
         }
 
         public void EnsureLoaded()
@@ -272,14 +275,17 @@ namespace Dqix.Working
             if (loadCancellation != null) { loadCancellation.Cancel(); loadCancellation.Dispose(); }
             loadCancellation = new CancellationTokenSource();
             CancellationToken token = loadCancellation.Token;
+            int generation = ++loadGeneration;
             status.Text = "Movies: reading the build catalog of " + workspace + " on a worker...";
             Task.Run(delegate { return Scan(workspace, token); }, token).ContinueWith(delegate(Task<MovieListing> task)
             {
-                if (IsDisposed) return;
+                if (IsDisposed || generation != loadGeneration) return;
                 try
                 {
                     BeginInvoke((Action)delegate
                     {
+                        // An older catalog read must never replace the rows of a newer workspace or scan.
+                        if (IsDisposed || generation != loadGeneration) return;
                         rows.Clear();
                         listing = null;
                         if (task.Status == TaskStatus.RanToCompletion)

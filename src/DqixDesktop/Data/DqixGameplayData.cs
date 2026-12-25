@@ -49,6 +49,7 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
     private bool fillingFamilies;
     private int sortColumn = -1;
     private bool sortAscending = true;
+    private int loadGeneration;
 
     public DqixGameplayGrid()
     {
@@ -146,22 +147,28 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
         files.AddRange(Directory.GetFiles(directory, "str_*.bin", SearchOption.AllDirectories));
         files.AddRange(Directory.GetFiles(directory, "*.mes", SearchOption.AllDirectories));
         files.Sort(StringComparer.OrdinalIgnoreCase);
+        int generation = ++loadGeneration;
         cancelButton.Enabled = true;
         summary.Text = "Reading " + files.Count + " table file(s) on a worker; Cancel leaves this table as it is.";
         worker.Start("Gameplay load", delegate(CancellationToken token)
         {
             List<DqixGameplayRow> read = new List<DqixGameplayRow>();
             int refused = 0;
+            int done = 0;
             foreach (string path in files)
             {
                 DqixWorker.ThrowIfCancelled(token);
                 try { read.AddRange(DqixGameplayData.FromTable(DqixTextTable.Read(File.ReadAllBytes(path), path), Path.GetFileName(path))); }
                 catch (InvalidDataException) { refused++; }
+                done++;
+                if (files.Count > 20 && (done % 20 == 0 || done == files.Count)) ReportSummary("Reading table " + done + " of " + files.Count + "...");
             }
             DqixWorker.ThrowIfCancelled(token);
+            if (generation != loadGeneration) return;
             if (refused > 0) ReportSummary(refused + " table file(s) refused.");
-            if (!IsHandleCreated) { loaded = read; ShowRows(read, 0); return; }
-            Invoke((Action)delegate { loaded = read; ShowRows(read, 0); });
+            Action apply = delegate { if (generation == loadGeneration && !token.IsCancellationRequested) { loaded = read; ShowRows(read, 0); } };
+            if (!IsHandleCreated) { apply(); return; }
+            Invoke(apply);
         });
     }
 
@@ -180,6 +187,7 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
                 string extension = Path.GetExtension(member.MemberPath ?? String.Empty).ToLowerInvariant();
                 if (extension == ".bin" || extension == ".mes" || extension == ".nat") candidates.Add(member);
             }
+        int generation = ++loadGeneration;
         cancelButton.Enabled = true;
         summary.Text = "Reading loose tables and " + candidates.Count + " packaged candidate(s) on a worker; Cancel leaves this table as it is.";
         worker.Start("Gameplay load", delegate(CancellationToken token)
@@ -190,16 +198,22 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
             loose.AddRange(Directory.GetFiles(directory, "str_*.bin", SearchOption.AllDirectories));
             loose.AddRange(Directory.GetFiles(directory, "*.mes", SearchOption.AllDirectories));
             loose.Sort(StringComparer.OrdinalIgnoreCase);
+            int looseDone = 0;
             foreach (string path in loose)
             {
                 DqixWorker.ThrowIfCancelled(token);
                 try { read.AddRange(DqixGameplayData.FromTable(DqixTextTable.Read(File.ReadAllBytes(path), path), Path.GetFileName(path))); }
                 catch (InvalidDataException) { refused++; }
+                looseDone++;
+                if (loose.Count > 20 && (looseDone % 20 == 0 || looseDone == loose.Count)) ReportSummary("Reading loose table " + looseDone + " of " + loose.Count + "...");
             }
             Dictionary<string, List<DqixArchiveMemberView>> packages = new Dictionary<string, List<DqixArchiveMemberView>>(StringComparer.OrdinalIgnoreCase);
+            int checkedMembers = 0;
             foreach (DqixCatalogMember member in candidates)
             {
                 DqixWorker.ThrowIfCancelled(token);
+                checkedMembers++;
+                if (candidates.Count > 20 && (checkedMembers % 20 == 0 || checkedMembers == candidates.Count)) ReportSummary("Reading packaged member " + checkedMembers + " of " + candidates.Count + "...");
                 try
                 {
                     string packagePath = member.PackageFullPath;
@@ -223,9 +237,11 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
                 catch (IOException) { refused++; }
             }
             DqixWorker.ThrowIfCancelled(token);
+            if (generation != loadGeneration) return;
             if (refused > 0) ReportSummary(refused + " table file(s) refused.");
-            if (!IsHandleCreated) { loaded = read; ShowRows(read, 0); return; }
-            Invoke((Action)delegate { loaded = read; ShowRows(read, 0); });
+            Action apply = delegate { if (generation == loadGeneration && !token.IsCancellationRequested) { loaded = read; ShowRows(read, 0); } };
+            if (!IsHandleCreated) { apply(); return; }
+            Invoke(apply);
         });
     }
 
