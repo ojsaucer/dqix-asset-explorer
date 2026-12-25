@@ -18,6 +18,10 @@ public static class DqixExportRules
     // Folders under a protected root that are still for the user's exports. The workspace is
     // protected as a whole, but its Exports folder is the one place an export may go.
     static readonly List<string> Allowed = new List<string>();
+    // The folder that holds each registered ROM. A destination folder that is that folder, inside
+    // it, or one of its parent folders is refused: the ROM folder and the folders above it are
+    // read-only, so a stray export can never land beside the ROM.
+    static readonly List<string> RomFolders = new List<string>();
     // Off unless a caller turns it on. No window offers it yet, so in the shipped application an
     // existing file is always refused.
     static bool overwriteAllowed;
@@ -37,9 +41,10 @@ public static class DqixExportRules
         if (!Protected.Contains(full)) Protected.Add(full);
     }
 
-    // A ROM named by -RomPath or -Prepare: the exact file and its containing folder are protected.
-    // Other folders on the same drive remain usable destinations. A ROM placed directly in a drive
-    // root protects the file only, because protecting the root would block the whole drive.
+    // A ROM named by -RomPath or -Prepare, or by the environment: the exact file, its containing
+    // folder and the folders above that folder are protected as destinations. Other folders on the
+    // same drive remain usable destinations. A ROM placed directly in a drive root protects the file
+    // and the root folder itself, not the whole drive.
     public static void ProtectRom(string path)
     {
         if (String.IsNullOrEmpty(path)) return;
@@ -48,7 +53,9 @@ public static class DqixExportRules
         string parent = Path.GetDirectoryName(full);
         if (String.IsNullOrEmpty(parent)) return;
         string root = Path.GetPathRoot(full);
-        if (!String.IsNullOrEmpty(root) && String.Equals(parent.TrimEnd('\\', '/'), root.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)) return;
+        string folder = parent.TrimEnd('\\', '/');
+        if (folder.Length > 0 && !RomFolders.Contains(folder)) RomFolders.Add(folder);
+        if (!String.IsNullOrEmpty(root) && String.Equals(folder, root.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)) return;
         ProtectFolder(parent);
     }
 
@@ -68,7 +75,22 @@ public static class DqixExportRules
 
     public static IList<string> AllowedRoots() { return Allowed.AsReadOnly(); }
 
-    public static void Reset() { Protected.Clear(); Allowed.Clear(); overwriteAllowed = false; }
+    public static void Reset() { Protected.Clear(); Allowed.Clear(); RomFolders.Clear(); overwriteAllowed = false; }
+
+    // True when path is the folder itself or a path inside it. A drive root trimmed to "C:" after
+    // its trailing separator still contains every path on that drive.
+    public static bool IsAtOrUnder(string path, string folder)
+    {
+        if (String.IsNullOrEmpty(path) || String.IsNullOrEmpty(folder)) return false;
+        string p = path.TrimEnd('\\', '/');
+        string f = folder.TrimEnd('\\', '/');
+        if (p.Length == 0 || f.Length == 0) return false;
+        if (String.Equals(p, f, StringComparison.OrdinalIgnoreCase)) return true;
+        if (p.Length <= f.Length) return false;
+        if (!String.Equals(p.Substring(0, f.Length), f, StringComparison.OrdinalIgnoreCase)) return false;
+        char next = p[f.Length];
+        return next == '\\' || next == '/';
+    }
 
     static bool Inside(string full, string root)
     {
@@ -77,8 +99,30 @@ public static class DqixExportRules
             (full.Length > root.Length && full.StartsWith(root + "/", StringComparison.OrdinalIgnoreCase));
     }
 
-    static void EnsureAllowed(string full, string what)
+    static void EnsureAllowed(string full, string what) { EnsureAllowed(full, what, false); }
+
+    static void EnsureAllowed(string full, string what, bool destinationIsFile)
     {
+        string destinationFolder = full;
+        if (destinationIsFile)
+        {
+            try { destinationFolder = Path.GetDirectoryName(full); } catch (ArgumentException) { destinationFolder = full; }
+        }
+        // The ROM folder rule is checked first so every refusal in or above the ROM folder carries
+        // the read-only ROM folder message, even when the same folder is also a protected root.
+        foreach (string romFolder in RomFolders)
+        {
+            // The destination folder is refused when it is the ROM folder, a folder inside it, or one
+            // of its parent folders. For a file destination the parent is the folder that gets the file.
+            string root = null;
+            try { root = Path.GetPathRoot(romFolder); } catch (ArgumentException) { }
+            bool romAtDriveRoot = !String.IsNullOrEmpty(root) && String.Equals(romFolder.TrimEnd('\\', '/'), root.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+            bool insideRom = !romAtDriveRoot && IsAtOrUnder(destinationFolder, romFolder);
+            bool atOrAboveRom = IsAtOrUnder(romFolder, destinationFolder);
+            if (insideRom || atOrAboveRom)
+                throw new IOException("Export refused: the " + what + " \"" + full + "\" is in the ROM folder or a parent folder of the ROM folder \"" + romFolder +
+                    "\" (a protected location). The ROM folder and the folders above it are read-only; choose a destination outside them.");
+        }
         foreach (string allow in Allowed) if (Inside(full, allow)) return;
         foreach (string guard in Protected)
         {
@@ -92,7 +136,7 @@ public static class DqixExportRules
     public static void AssertAllowed(string path, string what)
     {
         if (String.IsNullOrEmpty(path)) throw new ArgumentException("A " + what + " is required.");
-        EnsureAllowed(Local(path), what);
+        EnsureAllowed(Local(path), what, false);
     }
 
     // A local destination with no reparse point in any existing part. A junction, a symbolic link
@@ -130,7 +174,7 @@ public static class DqixExportRules
     {
         if (String.IsNullOrEmpty(path)) throw new ArgumentException("A destination folder is required.");
         string full = Local(path);
-        EnsureAllowed(full, "destination folder");
+        EnsureAllowed(full, "destination folder", false);
         if (File.Exists(full)) throw new IOException("Export refused: \"" + full + "\" already holds a file; choose a new name.");
         if (!overwriteAllowed && Directory.Exists(full) && Directory.GetFileSystemEntries(full).Length > 0)
             throw new IOException("Export refused: \"" + full + "\" already holds files; choose an empty folder.");
@@ -617,7 +661,7 @@ public static class DqixExportRules
         string full = Local(path);
         string name = Path.GetFileName(full);
         Name(name, what);
-        EnsureAllowed(full, what);
+        EnsureAllowed(full, what, true);
         if (overwriteAllowed && File.Exists(full)) return full;
         if (File.Exists(full) || Directory.Exists(full))
             throw new IOException("Export refused: \"" + full + "\" already holds " + name + "; choose a new name.");

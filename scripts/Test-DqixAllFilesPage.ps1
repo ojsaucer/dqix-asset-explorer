@@ -313,7 +313,11 @@ function New-SyntheticFixture([string]$Root) {
         $d = [byte[]]$fileData[$i]
         [Array]::Copy($d, 0, $rom, $starts[$i], $d.Length)
     }
-    $romPath = Join-Path $Root 'fixture.nds'
+    # The ROM sits in its own folder so the temporary exports beside it are legal destinations and
+    # the ROM folder and its parent stay read-only, as the product rule requires.
+    $romDir = Join-Path $Root 'rom'
+    [void][IO.Directory]::CreateDirectory($romDir)
+    $romPath = Join-Path $romDir 'fixture.nds'
     [IO.File]::WriteAllBytes($romPath, $rom)
 
     $ws = Join-Path $Root 'workspace'
@@ -676,6 +680,20 @@ try {
     }
     $page.SetRomPath($Rom)
     Assert 'The page exposes the ROM path it was given' ($page.RomPath -eq $Rom)
+    # WAC-07 regression: setting the ROM path registers the ROM folder and every folder above it
+    # as read-only destinations, without any command-line ROM argument.
+    $romFolderGuard = $null
+    try { [DqixExportRules]::RequireNewFolder((Split-Path -Parent $Rom)) | Out-Null } catch { $romFolderGuard = $_.Exception.Message }
+    Assert 'The ROM folder is refused as an export destination (WAC-07)' ($null -ne $romFolderGuard -and $romFolderGuard -match 'protected location')
+    $romParentStray = Join-Path (Split-Path -Parent (Split-Path -Parent $Rom)) 'stray.spr'
+    $romParentGuard = $null
+    try { [DqixExportRules]::RequireNewFile($romParentStray, 'resource export file name') | Out-Null } catch { $romParentGuard = $_.Exception.Message }
+    Assert 'A parent folder of the ROM folder is refused as an export destination (WAC-07)' ($null -ne $romParentGuard -and $romParentGuard -match 'read-only')
+    Assert 'The refused ROM parent export wrote no file (WAC-07)' (-not (Test-Path -LiteralPath $romParentStray))
+    $besideDir = Join-Path $runRoot 'beside-rom'
+    [void][IO.Directory]::CreateDirectory($besideDir)
+    $allowedBeside = [DqixExportRules]::RequireNewFile((Join-Path $besideDir 'beside-rom.bin'), 'resource export file name')
+    Assert 'A sibling folder under the same parent stays an allowed export destination (WAC-07)' ($allowedBeside -eq (Join-Path $besideDir 'beside-rom.bin'))
     Assert 'Setting inputs does not load the inventory' (-not $page.IsLoaded)
     $loadWatch = [Diagnostics.Stopwatch]::StartNew()
     $page.EnsureLoaded()
@@ -712,6 +730,14 @@ try {
     $known = $page.Inventory.Find($samples.KnownId)
     Assert 'Known fixture fat:0 exists in the loaded page' ($known -ne $null -and $known.ResourceId -eq 'fat:0' -and $known.SHA256 -eq $samples.KnownSha)
     Assert 'SelectRowById selects the known row' ($page.SelectRowById('fat:0') -and $page.CurrentRow.ResourceId -eq 'fat:0')
+    # WAC-07 regression: a real extraction into the ROM folder is refused and writes nothing.
+    $romDir = Split-Path -Parent $Rom
+    $strayInRom = Join-Path $romDir ('stray-' + [Guid]::NewGuid().ToString('N').Substring(0, 8) + '.spr')
+    $romExtraction = $page.ExtractSingle($known, $romDir)
+    Assert ("Extraction into the ROM folder is refused with a read-only message (WAC-07): " + $romExtraction.Summary) ($romExtraction.Written -eq 0 -and @($romExtraction.Failures).Count -eq 1 -and [string]$romExtraction.Failures[0] -match 'read-only')
+    Assert 'The refused extraction into the ROM folder wrote no file (WAC-07)' (@(Get-ChildItem -LiteralPath $romDir -Force).Count -eq 1 -and -not (Test-Path -LiteralPath $strayInRom))
+    $parentExtraction = $page.ExtractSingle($known, (Split-Path -Parent $romDir))
+    Assert 'Extraction into a parent folder of the ROM folder is refused (WAC-07)' ($parentExtraction.Written -eq 0 -and @($parentExtraction.Failures).Count -eq 1 -and [string]$parentExtraction.Failures[0] -match 'read-only')
     $fieldNames = @('OriginalFilename', 'ResourceId', 'SourceContainer', 'OriginalPath', 'Offset', 'CompressedSize', 'DecompressedSize',
         'DetectedFormat', 'DetectionConfidence', 'ResourceCategory', 'ParentResourceId', 'ChildCount', 'ExtractionAvailability',
         'ParsingStatus', 'IdentificationStatus', 'WorkspacePath', 'Size', 'SHA256', 'Signature', 'ParseMessage', 'DuplicateOf',
@@ -1009,7 +1035,9 @@ try {
         Assert "$name chain: manifest names the resource" (@($single.Manifest).Count -eq 1 -and ([string]$single.Manifest[0]).Contains($row.ResourceId))
         $savedBytes = [IO.File]::ReadAllBytes($savedPath)
         $savedHash = Sha256-Bytes $savedBytes
-        Assert "$name chain: saved file read back from disk matches inventory size and SHA-256" ($savedBytes.Length -eq $row.Size -and $savedHash -ieq $row.SHA256 -and $savedHash -ieq [DqixResourceAccess]::Extract($Rom, $row.ResourceId, (Join-Path $runRoot ('extract-check-' + $name + '.bin')), $Workspace))
+        $extractCheckDir = Join-Path $runRoot ('extract-check-' + $name)
+        [void][IO.Directory]::CreateDirectory($extractCheckDir)
+        Assert "$name chain: saved file read back from disk matches inventory size and SHA-256" ($savedBytes.Length -eq $row.Size -and $savedHash -ieq $row.SHA256 -and $savedHash -ieq [DqixResourceAccess]::Extract($Rom, $row.ResourceId, (Join-Path $extractCheckDir 'raw.bin'), $Workspace))
         if ($name -eq 'container') { $decoded = & $item.Decoder $row $savedBytes $page.Inventory }
         else { $decoded = & $item.Decoder $row $savedBytes }
         Assert "$name chain: saved file decodes from disk ($decoded)" ($decoded.Length -gt 0)
@@ -1109,6 +1137,46 @@ try {
         Assert 'Cancelled batch keeps the first file and its one-row manifest' ((Test-Path -LiteralPath $cancelTarget -PathType Leaf) -and ((Sha256-File $cancelTarget) -ieq $batchRows[0].SHA256) -and (Test-Path -LiteralPath (Join-Path $cancelDir 'extraction-manifest.txt') -PathType Leaf) -and (@([IO.File]::ReadAllLines((Join-Path $cancelDir 'extraction-manifest.txt'))).Count -eq 1))
     }
     Assert 'Workspace file count is unchanged after all extractions' ((Count-WorkspaceFiles $Workspace) -eq $workspaceCountBefore)
+
+    # WAC-08 regression: at 100%, 125% and 150% font scaling and at both the default and the
+    # minimum window size, filter labels, the hex toolbar, the bound note and the bottom status
+    # line must all stay inside their panels and be fully readable.
+    $layoutBaseFont = $page.Font
+    try {
+        foreach ($scale in @(1.0, 1.25, 1.5)) {
+            $page.Font = [Drawing.Font]::new($layoutBaseFont.FontFamily, [single]($layoutBaseFont.Size * $scale), $layoutBaseFont.Style)
+            [Windows.Forms.Application]::DoEvents()
+            foreach ($windowSize in @([Drawing.Size]::new(1360, 900), [Drawing.Size]::new(980, 650))) {
+                $form.Size = $windowSize
+                [Windows.Forms.Application]::DoEvents()
+                $tag = ("{0}% {1}x{2}" -f [int]($scale * 100), $windowSize.Width, $windowSize.Height)
+                $tools = $page.Controls.Find('AllFilesTools', $true)[0]
+                $hexTools = $page.Controls.Find('AllFilesHexTools', $true)[0]
+                $hexNote = $page.Controls.Find('AllFilesHexNote', $true)[0]
+                $statusLabel = $page.Controls.Find('AllFilesStatus', $true)[0]
+                $toolsRight = 0; $toolsBottom = 0
+                foreach ($control in $tools.Controls) { $toolsRight = [Math]::Max($toolsRight, $control.Right); $toolsBottom = [Math]::Max($toolsBottom, $control.Bottom) }
+                Assert ("$tag every filter control fits inside the filter rows") ($toolsRight -le $tools.ClientSize.Width + 1 -and $toolsBottom -le $tools.Height + 1)
+                foreach ($name in @('AllFilesCategoryFilter', 'AllFilesFormatFilter', 'AllFilesExtensionFilter', 'AllFilesContainerFilter', 'AllFilesStatusFilter', 'AllFilesExtractionFilter')) {
+                    $combo = $page.Controls.Find($name, $true)[0]
+                    $label = [string]$combo.SelectedItem
+                    $measured = [Windows.Forms.TextRenderer]::MeasureText($label, $combo.Font, [Drawing.Size]::new(0, 0), ([Windows.Forms.TextFormatFlags]::NoPadding -bor [Windows.Forms.TextFormatFlags]::SingleLine -bor [Windows.Forms.TextFormatFlags]::NoPrefix)).Width
+                    Assert ("$tag filter '$label' is not clipped") ($combo.Width -ge ($measured + [Windows.Forms.SystemInformation]::VerticalScrollBarWidth) -and $combo.Right -le $tools.ClientSize.Width + 1)
+                }
+                $hexRight = 0; $hexBottom = 0
+                foreach ($control in $hexTools.Controls) { $hexRight = [Math]::Max($hexRight, $control.Right); $hexBottom = [Math]::Max($hexBottom, $control.Bottom) }
+                $hexPreferred = $hexTools.GetPreferredSize([Drawing.Size]::new($hexTools.Width, 0)).Height
+                Assert ("$tag hex toolbar wraps inside its panel") ($hexTools.Height -ge $hexPreferred - 1 -and $hexRight -le $hexTools.ClientSize.Width + 1 -and $hexBottom -le $hexTools.ClientSize.Height + 1)
+                Assert ("$tag bound note is not clipped") ($hexNote.PreferredHeight -le $hexNote.Height + 1 -and $hexNote.Right -le $hexNote.Parent.ClientSize.Width + 1 -and $hexNote.Bottom -le $hexNote.Parent.ClientSize.Height + 1)
+                $statusRequired = [Windows.Forms.TextRenderer]::MeasureText($statusLabel.Text, $statusLabel.Font, [Drawing.Size]::new([Math]::Max(80, $statusLabel.ClientSize.Width - 4), 0), ([Windows.Forms.TextFormatFlags]::WordBreak -bor [Windows.Forms.TextFormatFlags]::NoPrefix)).Height
+                Assert ("$tag bottom status line is not clipped") ($statusLabel.Height -ge $statusRequired -and $statusLabel.Height -ge $statusLabel.Font.Height -and $statusLabel.Bottom -le $page.ClientSize.Height + 1)
+            }
+        }
+    } finally {
+        $page.Font = $layoutBaseFont
+        $form.Size = [Drawing.Size]::new(1360, 900)
+        [Windows.Forms.Application]::DoEvents()
+    }
 
     # Route classifier: every inventory kind gets a viewer or a short no-viewer reason.
     $routeCases = @(

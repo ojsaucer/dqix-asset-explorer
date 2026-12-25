@@ -587,7 +587,7 @@ Set-RomU32 $rom 0x68 0
 [Array]::Copy($fntBytes, 0, $rom, $fntOff, $fntBytes.Length)
 [Array]::Copy($fatBytes, 0, $rom, $fatOff, $fatBytes.Length)
 for ($i = 0; $i -lt $fileData.Length; $i++) { $d = [byte[]]$fileData[$i]; [Array]::Copy($d, 0, $rom, $starts[$i], $d.Length) }
-$romPath = Save-Bytes 'allfiles-rom.nds' $rom
+$romPath = Save-Bytes 'rom\allfiles-rom.nds' $rom
 $workspace = Join-Path $run 'allfiles-ws'; [void][IO.Directory]::CreateDirectory($workspace)
 $formats = @('NARC', 'NARC', 'PAC', 'PAC', 'GPC1', 'GPC1', 'GPC2', 'CountOffset', 'GPC2', 'unknown')
 $entries = [Collections.Generic.List[object]]::new()

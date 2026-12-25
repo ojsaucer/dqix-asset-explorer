@@ -156,6 +156,41 @@ try {
         $searchBox.Text = 'no-row-matches-this'
         $grid.ExportAsync((Join-Path $run 'grid-empty'), 'none')
     } 'No gameplay rows are shown'
+
+    # WAC-09 regression: a 20,000-row table must be shown at once on the UI thread. The grid is
+    # virtual, so a reload after the member index lands, a family filter change and a column sort
+    # stay well below a freeze instead of adding 20,000 control rows one by one.
+    $bulk = [DqixGameplayRow]::new()
+    $bulk.Table = 'bulk/table.bin'; $bulk.Instruction = 7; $bulk.Opcode = 0x65; $bulk.Parameter = 0
+    $bulk.ParameterMeaning = [DqixGameplayData]::MeaningUnknown; $bulk.ByteOffset = 12
+    $bulk.StringIndex = 3; $bulk.TextEncoding = 'ASCII'; $bulk.Text = 'bulk text'; $bulk.Evidence = 'file order'
+    $big = New-Object 'System.Collections.Generic.List[DqixGameplayRow]'
+    for ($i = 0; $i -lt 20000; $i++) { $big.Add($bulk) }
+    $searchBox.Text = ''
+    $familyBox.SelectedIndex = 0
+    [Windows.Forms.Application]::DoEvents()
+    $slowWatch = [Diagnostics.Stopwatch]::StartNew()
+    $grid.ShowRows($big, 0)
+    [Windows.Forms.Application]::DoEvents()
+    $show20kMs = $slowWatch.ElapsedMilliseconds
+    Assert ("showing 20,000 gameplay rows completes on the UI thread (took $show20kMs ms)") ($show20kMs -lt 3000)
+    Assert 'the virtual grid reports all 20,000 shown rows at once' ($grid.RowCount -eq 20000 -and $grid.ShownRows().Count -eq 20000)
+    $slowWatch.Restart()
+    $familyBox.SelectedItem = 'bulk/table.bin'
+    [Windows.Forms.Application]::DoEvents()
+    $filter20kMs = $slowWatch.ElapsedMilliseconds
+    Assert ("a family filter over 20,000 rows responds (took $filter20kMs ms)") ($filter20kMs -lt 3000 -and $grid.RowCount -eq 20000 -and $grid.SummaryText -match 'family bulk/table.bin')
+    $slowWatch.Restart()
+    $grid.ApplySort(8)
+    [Windows.Forms.Application]::DoEvents()
+    $sort20kMs = $slowWatch.ElapsedMilliseconds
+    Assert ("a column sort over 20,000 rows responds (took $sort20kMs ms)") ($sort20kMs -lt 3000 -and $grid.Grid.Columns[8].HeaderCell.SortGlyphDirection -eq [Windows.Forms.SortOrder]::Ascending)
+    $slowWatch.Restart()
+    $grid.ShowRows($big, 0)
+    [Windows.Forms.Application]::DoEvents()
+    $reload20kMs = $slowWatch.ElapsedMilliseconds
+    Assert ("a second 20,000-row show (the member-index reload path) responds (took $reload20kMs ms)") ($reload20kMs -lt 3000)
+    $grid.ApplySort(8)
 } finally { $hostForm.Dispose() }
 
 Write-Host ("PASS: {0} gameplay-data checks (typed records, CSV and JSON, round trip, refusals, filtered grid export)." -f $checks.Count)

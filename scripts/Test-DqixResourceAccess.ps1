@@ -208,7 +208,8 @@ function New-CountOffset([object[]]$datas) {
 }
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('dqix-resource-access-' + [Guid]::NewGuid().ToString('N'))
-$largeRom = Join-Path $tmp 'large-package.nds'
+    $largeRom = Join-Path $tmp 'large\large-package.nds'
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $largeRom))
 try {
     New-Item -ItemType Directory -Path $tmp -Force | Out-Null
     $plain = Pattern 300 3
@@ -261,14 +262,27 @@ try {
         Set-U32 $rom ($fatOff + $i * 8 + 4) $cursor
         [Array]::Copy($bytes, 0, $rom, $cursor - $bytes.Length, $bytes.Length)
     }
-    $romPath = Join-Path $tmp 'fixture.nds'
+    # The ROM lives in its own folder and every export goes to a sibling folder, because the ROM
+    # folder and the folders above it are read-only destinations.
+    $romDir = Join-Path $tmp 'rom'
+    [void][IO.Directory]::CreateDirectory($romDir)
+    $outDir = Join-Path $tmp 'out'
+    [void][IO.Directory]::CreateDirectory($outDir)
+    $romPath = Join-Path $romDir 'fixture.nds'
     [IO.File]::WriteAllBytes($romPath, $rom)
     $romHashBefore = Sha $rom
 
     $session = [DqixResourceAccess]::Open($romPath)
     try {
+        # The ROM folder and its parent are refused as export destinations (WAC-07).
+        $strayInRom = Join-Path $romDir 'stray.spr'
+        Refused 'Export into the ROM folder' { $session.Extract('fat:0', $strayInRom, '') } 'read-only'
+        Assert (-not (Test-Path -LiteralPath $strayInRom)) 'The refused ROM folder export wrote no file'
+        $strayBeside = Join-Path $tmp 'stray-parent.spr'
+        Refused 'Export into a parent folder of the ROM folder' { $session.Extract('fat:0', $strayBeside, '') } 'read-only'
+        Assert (-not (Test-Path -LiteralPath $strayBeside)) 'The refused parent export wrote no file'
         # Root FAT, region and gap extraction plus true-offset hex and EOF truncation.
-        $outPlain = Join-Path $tmp 'plain.bin'
+        $outPlain = Join-Path $outDir 'plain.bin'
         $plainHash = $session.Extract('fat:0', $outPlain, '')
         Assert ($plainHash -ceq (Sha $plain)) 'Root FAT extraction hash differs.'
         Assert (BytesEqual ([IO.File]::ReadAllBytes($outPlain)) $plain) 'Root FAT extraction bytes differ.'
@@ -285,12 +299,12 @@ try {
         Assert ($session.ReadRange('fat:0', 300, 10).Length -eq 0) 'Range at EOF must be empty.'
         Refused 'Range past EOF' { $session.ReadRange('fat:0', 301, 1) } 'offset'
         Refused 'Range over the per-call cap' { $session.ReadRange('fat:0', 0, [DqixResourceAccess]::MaxRangeBytes + 1) } 'per-call cap'
-        $headerOut = Join-Path $tmp 'header.bin'
+        $headerOut = Join-Path $outDir 'header.bin'
         Assert (($session.Extract('region:header', $headerOut, '')) -ceq (Sha ([byte[]]$rom[0..511]))) 'Header region extraction differs.'
         $gapStart = $fntOff + $fntSize
         $gapEnd = $fatOff
         $gapId = 'gap:0x' + $gapStart.ToString('X8')
-        $gapOut = Join-Path $tmp 'gap.bin'
+        $gapOut = Join-Path $outDir 'gap.bin'
         $gapBytes = [byte[]]$rom[$gapStart..($gapEnd - 1)]
         Assert (($session.Extract($gapId, $gapOut, '')) -ceq (Sha $gapBytes)) 'Gap extraction differs.'
         Assert ($session.ReadRange($gapId, 2, 5).Length -eq 5) 'Gap bounded read differs.'
@@ -326,7 +340,7 @@ try {
         $sampleIndex = 0
         foreach ($id in $samples.Keys) {
             $expected = [byte[]]$samples[$id]
-            $dest = Join-Path $tmp ('sample-' + $sampleIndex + '.bin')
+            $dest = Join-Path $outDir ('sample-' + $sampleIndex + '.bin')
             $sampleIndex++
             try { $actualHash = $session.Extract($id, $dest, '') }
             catch { throw "FAIL: sample $id refused: $($_.Exception.Message)" }
@@ -347,7 +361,7 @@ try {
         Refused 'Malformed count+offset member lookup' { $session.Size('fat:12!0') } 'did not recognise'
 
         # Destination rules: no overwrite, never inside the prepared workspace, ROM unchanged.
-        $existing = Join-Path $tmp 'existing.bin'
+        $existing = Join-Path $outDir 'existing.bin'
         [IO.File]::WriteAllBytes($existing, [byte[]]@(1, 2, 3))
         Refused 'Overwrite refusal' { $session.Extract('fat:0', $existing, '') } 'already holds'
         Assert (BytesEqual ([IO.File]::ReadAllBytes($existing)) ([byte[]]@(1, 2, 3))) 'Refused overwrite changed the existing file.'
