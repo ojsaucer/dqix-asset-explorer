@@ -491,26 +491,36 @@ namespace Dqix.Working
 
         public static DqixUniversalInventory Load(string path)
         {
+            return Load(path, CancellationToken.None, null);
+        }
+
+        /// <summary>Reads the inventory on the calling worker; reports entries read and stops when the token is cancelled.</summary>
+        public static DqixUniversalInventory Load(string path, CancellationToken token, Action<int> progress)
+        {
             if (String.IsNullOrWhiteSpace(path)) throw new ArgumentException("An inventory JSON path is required.", "path");
             string full = Path.GetFullPath(path);
             if (!File.Exists(full)) throw new FileNotFoundException("Universal inventory JSON not found: " + full, full);
+            token.ThrowIfCancellationRequested();
             using (FileStream stream = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan))
             using (StreamReader reader = new StreamReader(stream, new UTF8Encoding(false, true), true, 65536))
             {
-                DqixUniversalInventory inventory = Read(new CharReader(reader));
+                DqixUniversalInventory inventory = Read(new CharReader(reader), token, progress);
                 inventory.ById.Clear();
+                int index = 0;
                 foreach (DqixInventoryRow row in inventory.Entries)
                 {
+                    if ((index++ & 1023) == 0) token.ThrowIfCancellationRequested();
                     if (String.IsNullOrEmpty(row.ResourceId)) throw new InvalidDataException("Inventory row has no ResourceId.");
                     if (inventory.ById.ContainsKey(row.ResourceId))
                         throw new InvalidDataException("Inventory contains a duplicate ResourceId: " + row.ResourceId);
                     inventory.ById.Add(row.ResourceId, row);
                 }
+                if (progress != null) progress(inventory.Entries.Count);
                 return inventory;
             }
         }
 
-        static DqixUniversalInventory Read(CharReader reader)
+        static DqixUniversalInventory Read(CharReader reader, CancellationToken token, Action<int> progress)
         {
             DqixUniversalInventory inventory = new DqixUniversalInventory();
             bool sawSchema = false;
@@ -533,6 +543,12 @@ namespace Dqix.Working
                         while (true)
                         {
                             inventory.Entries.Add(ReadRow(reader));
+                            int count = inventory.Entries.Count;
+                            if ((count & 511) == 0)
+                            {
+                                token.ThrowIfCancellationRequested();
+                                if (progress != null) progress(count);
+                            }
                             reader.SkipWhitespace();
                             int next = reader.Read();
                             if (next == ',') continue;
@@ -658,10 +674,15 @@ namespace Dqix.Working
 
         public static DqixInventoryLoadOutcome LoadOnWorker(string path)
         {
+            return LoadOnWorker(path, CancellationToken.None, null);
+        }
+
+        public static DqixInventoryLoadOutcome LoadOnWorker(string path, CancellationToken token, Action<int> progress)
+        {
             DqixInventoryLoadOutcome outcome = new DqixInventoryLoadOutcome();
             outcome.Path = path;
             System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
-            try { outcome.Inventory = Load(path); }
+            try { outcome.Inventory = Load(path, token, progress); }
             catch (Exception error) { outcome.Error = error; }
             outcome.Milliseconds = watch.ElapsedMilliseconds;
             return outcome;
@@ -1055,6 +1076,8 @@ namespace Dqix.Working
         readonly Button buildInventory = new Button { Name = "AllFilesBuildInventory", Text = "Build inventory...", AutoSize = true, Visible = false };
         readonly ProgressBar extractProgress = new ProgressBar { Name = "AllFilesExtractProgress", Width = 120, Height = 16, Style = ProgressBarStyle.Continuous, Visible = false, Margin = new Padding(4, 5, 4, 0) };
         readonly Button cancelExtract = new Button { Name = "AllFilesCancelExtract", Text = "Cancel", AutoSize = true, Visible = false };
+        readonly ProgressBar loadProgress = new ProgressBar { Name = "AllFilesLoadProgress", Width = 140, Height = 16, Style = ProgressBarStyle.Marquee, Visible = false, Margin = new Padding(4, 5, 4, 0) };
+        readonly Button cancelLoad = new Button { Name = "AllFilesCancelLoad", Text = "Cancel load", AutoSize = true, Visible = false };
         readonly Label status = new Label { Name = "AllFilesStatus", Dock = DockStyle.Bottom, AutoSize = false, Height = 44, TextAlign = ContentAlignment.MiddleLeft };
         readonly Panel rightHost = new Panel { Name = "AllFilesRightHost", Dock = DockStyle.Fill, AutoScroll = true };
         readonly TableLayoutPanel rightPanel = new TableLayoutPanel { Name = "AllFilesRight", ColumnCount = 1, RowCount = 4, Padding = new Padding(4), Anchor = AnchorStyles.Top | AnchorStyles.Left };
@@ -1073,7 +1096,10 @@ namespace Dqix.Working
         string lastOpenMessage = "";
         bool loaded, loading, loadStarted, populating;
         bool extracting, buildingInventory, buildInventoryOffered, fittingRight, fittingNav;
+        bool loadOperationActive;
+        int loadVersion;
         CancellationTokenSource extractCancellation;
+        CancellationTokenSource loadCancellation;
         int pageIndex, totalCount, unknownCount, refusedCount, wrapperOnlyCount;
         long loadMilliseconds;
         readonly ManualResetEventSlim loadDone = new ManualResetEventSlim(false);
@@ -1084,6 +1110,9 @@ namespace Dqix.Working
 
         /// <summary>Optional shell hook that builds the universal inventory for a workspace from the ROM in this session.</summary>
         public Func<string, CancellationToken, Action<string>, string> InventoryBuilder { get; set; }
+
+        /// <summary>Optional loader hook for a worker load, so a slow load can name its own progress and stop on the token.</summary>
+        public Func<string, CancellationToken, Action<int>, DqixInventoryLoadOutcome> InventoryLoader { get; set; }
 
         /// <summary>Raised when the visible count changes, so the shell status line follows this page.</summary>
         public event Action SummaryChanged;
@@ -1132,6 +1161,8 @@ namespace Dqix.Working
             navBar.Controls.Add(buildInventory);
             navBar.Controls.Add(extractProgress);
             navBar.Controls.Add(cancelExtract);
+            navBar.Controls.Add(loadProgress);
+            navBar.Controls.Add(cancelLoad);
 
             TableLayoutPanel right = rightPanel;
             right.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -1190,6 +1221,7 @@ namespace Dqix.Working
             exportPackageZip.Click += delegate { PromptExportPackageZip(); };
             buildInventory.Click += delegate { StartBuildInventory(); };
             cancelExtract.Click += delegate { CancelExtractBatch(); };
+            cancelLoad.Click += delegate { CancelLoad(); };
             showBytes.Click += delegate { ShowSelectedRange(); };
             list.SelectedIndexChanged += delegate { HandleSelectionChanged(); };
             list.DoubleClick += delegate
@@ -1233,7 +1265,7 @@ namespace Dqix.Working
             foreach (Control control in new Control[] { tools, searchBox, categoryFilter, formatFilter, extensionFilter, containerFilter,
                 statusFilter, extractionFilter, unknownsOnly, resetFilters, sortOrder, navBar, breadcrumbs, list, details, offsetBox, lengthBox,
                 showBytes, hexBox, pageFirst, pagePrevious, pageNext, pageLast, pageLabel, openChildren, openViewer, extractSelected,
-                exportTexturePng, exportTextureClips, exportPackageZip, buildInventory, extractProgress, cancelExtract, status, split })
+                exportTexturePng, exportTextureClips, exportPackageZip, buildInventory, extractProgress, cancelExtract, loadProgress, cancelLoad, status, split })
                 if (control != null && !String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
             names.Sort(StringComparer.Ordinal);
             return String.Join(",", names.ToArray()) + "; RowsPerPage=" + PageSize.ToString(CultureInfo.InvariantCulture)
@@ -1247,8 +1279,8 @@ namespace Dqix.Working
             "AllFilesResetFilters", "AllFilesSortOrder", "AllFilesList", "AllFilesDetails", "AllFileOffset", "AllFileLength",
             "ShowByteRange", "AllFileHex", "AllFilesOpenChildren", "OpenInViewer", "ExtractSelectedFiles", "ExportTextureMemberPng", "ExportTextureMemberClips", "ExportPackageZip",
             "AllFilesBreadcrumbs", "AllFilesPageFirst", "AllFilesPagePrev", "AllFilesPageNext", "AllFilesPageLast",
-            "AllFilesPageLabel", "AllFilesStatus", "AllFilesSplit", "AllFilesBuildInventory", "AllFilesExtractProgress",
-            "AllFilesCancelExtract"
+            "AllFilesPageLabel",             "AllFilesStatus", "AllFilesSplit", "AllFilesBuildInventory", "AllFilesExtractProgress",
+            "AllFilesCancelExtract", "AllFilesLoadProgress", "AllFilesCancelLoad"
         };
 
         public static List<string> MissingControls(string report)
@@ -1265,7 +1297,7 @@ namespace Dqix.Working
         public string InventoryPath
         {
             get { return DqixAllFilesStore.ResolveInventoryPath(inventoryPath, workspace); }
-            set { inventoryPath = value ?? ""; loaded = false; loadStarted = false; }
+            set { inventoryPath = value ?? ""; loaded = false; loadStarted = false; InvalidatePendingLoad(); }
         }
         public string WorkspacePath { get { return workspace; } }
         public string RomPath { get { return romPath; } }
@@ -1294,6 +1326,9 @@ namespace Dqix.Working
         public int ExtractProgressMaximum { get { return extractProgress.Maximum; } }
         public bool BuildInventoryVisible { get { return buildInventoryOffered; } }
         public bool IsBuildingInventory { get { return buildingInventory; } }
+        public bool LoadProgressVisible { get { return loadOperationActive; } }
+        public bool CancelLoadVisible { get { return loadOperationActive; } }
+        public int LoadVersion { get { return loadVersion; } }
         public string BreadcrumbText
         {
             get
@@ -1327,6 +1362,7 @@ namespace Dqix.Working
             workspace = root ?? "";
             loaded = false;
             loadStarted = false;
+            InvalidatePendingLoad();
             UpdateInventoryOffer();
         }
 
@@ -1382,6 +1418,7 @@ namespace Dqix.Working
                     // while the page itself is hidden, so the optional ones are named here.
                     if (child == buildInventory && !buildInventoryOffered) continue;
                     if ((child == extractProgress || child == cancelExtract) && !extracting) continue;
+                    if ((child == loadProgress || child == cancelLoad) && !loadOperationActive) continue;
                     int b = child.Bottom + child.Margin.Bottom;
                     if (b > bottom) bottom = b;
                 }
@@ -1499,7 +1536,7 @@ namespace Dqix.Working
             int wanted = Math.Max(status.Font.Height + 10, measured.Height + 8);
             if (status.Height != wanted) status.Height = wanted;
         }
-        public void SetInventoryPath(string path) { InventoryPath = path ?? ""; }
+        public void SetInventoryPath(string path) { inventoryPath = path ?? ""; loaded = false; loadStarted = false; InvalidatePendingLoad(); }
 
         public string SearchText
         {
@@ -1649,7 +1686,7 @@ namespace Dqix.Working
         /// <summary>Builds the missing inventory off the UI thread through the shell's InventoryBuilder hook, then loads it.</summary>
         public bool StartBuildInventory()
         {
-            if (buildingInventory) return false;
+            if (buildingInventory || loading) return false;
             if (InventoryBuilder == null || String.IsNullOrWhiteSpace(workspace) || String.IsNullOrEmpty(romPath) || !File.Exists(romPath))
             {
                 status.Text = "All Files: building the inventory needs a prepared workspace, the ROM in this session and a builder.";
@@ -1657,6 +1694,9 @@ namespace Dqix.Working
                 return false;
             }
             buildingInventory = true;
+            CancellationTokenSource source = BeginLoadOperation();
+            int version = loadVersion;
+            CancellationToken token = source.Token;
             UpdateInventoryOffer();
             status.Text = "All Files: building universal inventory from " + romPath + " for workspace " + workspace + "...";
             string targetWorkspace = workspace;
@@ -1668,7 +1708,7 @@ namespace Dqix.Working
                 {
                     BeginInvoke((Action)delegate
                     {
-                        if (IsDisposed || !buildingInventory) return;
+                        if (IsDisposed || version != loadVersion || !buildingInventory || token.IsCancellationRequested) return;
                         status.Text = "All Files: " + (message ?? "building universal inventory...");
                     });
                 }
@@ -1677,18 +1717,28 @@ namespace Dqix.Working
             Task.Run(delegate
             {
                 string outcome;
-                try { outcome = builder(targetWorkspace, CancellationToken.None, progress); }
+                try { outcome = builder(targetWorkspace, token, progress); }
+                catch (OperationCanceledException) { outcome = "Build cancelled."; }
                 catch (Exception error) { outcome = "Build failed: " + error.Message; }
                 string expected = DqixAllFilesStore.DefaultInventoryPath(targetWorkspace);
                 bool written = !String.IsNullOrEmpty(expected) && File.Exists(expected);
-                if (IsDisposed) { buildingInventory = false; return; }
-                try
+                Action apply = delegate
                 {
-                    BeginInvoke((Action)delegate
+                    if (IsDisposed || version != loadVersion) { DisposeSource(source); return; }
+                    try
                     {
                         buildingInventory = false;
-                        if (IsDisposed) return;
-                        if (written)
+                        if (loadCancellation == source) loadCancellation = null;
+                        SetLoadControls(false);
+                        if (token.IsCancellationRequested)
+                        {
+                            loaded = false;
+                            loadStarted = false;
+                            loading = false;
+                            status.Text = "All Files: inventory build cancelled. The page is ready to try again.";
+                            UpdateInventoryOffer();
+                        }
+                        else if (written)
                         {
                             loaded = false;
                             loadStarted = false;
@@ -1703,9 +1753,16 @@ namespace Dqix.Working
                             status.Text = "All Files unavailable: inventory build did not write " + expected + ". Workspace used: " + workspaceText + ". " + (outcome ?? "");
                             UpdateInventoryOffer();
                         }
-                    });
+                    }
+                    finally { DisposeSource(source); loadDone.Set(); }
+                };
+                try
+                {
+                    if (IsDisposed) { DisposeSource(source); return; }
+                    if (IsHandleCreated) BeginInvoke(apply);
+                    else { DisposeSource(source); buildingInventory = false; }
                 }
-                catch (InvalidOperationException) { buildingInventory = false; }
+                catch (InvalidOperationException) { DisposeSource(source); buildingInventory = false; }
             });
             return true;
         }
@@ -1734,32 +1791,125 @@ namespace Dqix.Working
                 return;
             }
             loading = true;
-            loadDone.Reset();
+            CancellationTokenSource source = BeginLoadOperation();
+            int version = loadVersion;
+            CancellationToken token = source.Token;
             status.Text = "All Files: loading " + path + " on a worker...";
-            Task.Run(delegate { return DqixUniversalInventoryJson.LoadOnWorker(path); }).ContinueWith(delegate(Task<DqixInventoryLoadOutcome> task)
+            Func<string, CancellationToken, Action<int>, DqixInventoryLoadOutcome> loader = InventoryLoader;
+            Action<int> progress = delegate(int count)
             {
-                DqixInventoryLoadOutcome outcome = task.Status == TaskStatus.RanToCompletion ? task.Result
-                    : new DqixInventoryLoadOutcome { Path = path, Error = task.Exception == null ? new InvalidOperationException("Load cancelled.") : task.Exception.GetBaseException() };
-                if (IsDisposed) { loading = false; loadDone.Set(); return; }
+                if (IsDisposed) return;
                 try
                 {
-                    Action apply = delegate
+                    Action show = delegate
                     {
+                        if (IsDisposed || version != loadVersion || !loading || token.IsCancellationRequested) return;
+                        status.Text = "All Files: loading " + path + " on a worker... " + count.ToString(CultureInfo.InvariantCulture) + " entries read";
+                    };
+                    if (IsHandleCreated) BeginInvoke(show);
+                    else if (host != null && !host.IsDisposed && host.IsHandleCreated) host.BeginInvoke(show);
+                }
+                catch (InvalidOperationException) { }
+            };
+            Task.Run(delegate
+            {
+                if (loader != null) return loader(path, token, progress);
+                return DqixUniversalInventoryJson.LoadOnWorker(path, token, progress);
+            }).ContinueWith(delegate(Task<DqixInventoryLoadOutcome> task)
+            {
+                DqixInventoryLoadOutcome outcome = task.Status == TaskStatus.RanToCompletion ? task.Result
+                    : new DqixInventoryLoadOutcome { Path = path, Error = task.Exception == null ? new OperationCanceledException(token) : task.Exception.GetBaseException() };
+                Action apply = delegate
+                {
+                    // The guard: a load whose generation is no longer the current one must never touch this page.
+                    if (IsDisposed || version != loadVersion) { DisposeSource(source); return; }
+                    try
+                    {
+                        if (task.IsFaulted && outcome.Error == null) outcome.Error = task.Exception.GetBaseException();
                         loading = false;
-                        if (outcome.Error != null)
+                        if (loadCancellation == source) loadCancellation = null;
+                        SetLoadControls(false);
+                        bool cancelled = token.IsCancellationRequested || outcome.Error is OperationCanceledException;
+                        if (cancelled)
                         {
                             loaded = false;
+                            loadStarted = false;
+                            status.Text = "All Files: inventory load cancelled. The page is ready to load again.";
+                            UpdateInventoryOffer();
+                        }
+                        else if (outcome.Error != null)
+                        {
+                            loaded = false;
+                            loadStarted = false;
                             status.Text = "All Files unavailable: inventory load failed: " + outcome.Error.Message;
+                            UpdateInventoryOffer();
                         }
                         else ApplyInventory(outcome.Inventory, outcome.Path, outcome.Milliseconds);
-                        loadDone.Set();
-                    };
+                    }
+                    finally { DisposeSource(source); loadDone.Set(); }
+                };
+                try
+                {
+                    if (IsDisposed) { DisposeSource(source); return; }
                     if (IsHandleCreated) BeginInvoke(apply);
                     else if (host != null && !host.IsDisposed && host.IsHandleCreated) host.BeginInvoke(apply);
-                    else { loading = false; loadDone.Set(); }
+                    else { loading = false; DisposeSource(source); loadDone.Set(); }
                 }
-                catch (InvalidOperationException) { loading = false; loadDone.Set(); }
+                catch (InvalidOperationException) { loading = false; DisposeSource(source); loadDone.Set(); }
             });
+        }
+
+        /// <summary>Starts a new load generation: cancels the previous worker and arms the progress bar and Cancel button.</summary>
+        CancellationTokenSource BeginLoadOperation()
+        {
+            CancellationTokenSource source = new CancellationTokenSource();
+            CancellationTokenSource previous = loadCancellation;
+            loadCancellation = source;
+            if (previous != null) { try { previous.Cancel(); } catch (ObjectDisposedException) { } }
+            loadVersion++;
+            loadDone.Reset();
+            SetLoadControls(true);
+            return source;
+        }
+
+        static void DisposeSource(CancellationTokenSource source)
+        {
+            if (source == null) return;
+            try { source.Dispose(); } catch (ObjectDisposedException) { }
+        }
+
+        void SetLoadControls(bool active)
+        {
+            loadOperationActive = active;
+            loadProgress.Visible = active;
+            cancelLoad.Visible = active;
+            cancelLoad.Enabled = active;
+            cancelLoad.Text = "Cancel load";
+            if (!IsDisposed) FitNavRows();
+        }
+
+        /// <summary>Stops a running inventory load or build without leaving the page stuck.</summary>
+        public void CancelLoad()
+        {
+            if (!loading && !buildingInventory) return;
+            CancellationTokenSource source = loadCancellation;
+            if (source != null) { try { source.Cancel(); } catch (ObjectDisposedException) { } }
+            cancelLoad.Enabled = false;
+            cancelLoad.Text = "Cancelling...";
+            status.Text = buildingInventory ? "All Files: cancelling the inventory build..." : "All Files: cancelling the inventory load...";
+        }
+
+        /// <summary>Drops any pending load or build result; a stale worker completion can no longer apply.</summary>
+        void InvalidatePendingLoad()
+        {
+            loadVersion++;
+            loading = false;
+            buildingInventory = false;
+            CancellationTokenSource pending = loadCancellation;
+            loadCancellation = null;
+            if (pending != null) { try { pending.Cancel(); } catch (ObjectDisposedException) { } }
+            if (!IsDisposed) SetLoadControls(false);
+            loadDone.Set();
         }
 
         /// <summary>Loads the inventory synchronously. This is the headless entry point and the worker's shared apply path.</summary>
@@ -1799,6 +1949,7 @@ namespace Dqix.Working
             loaded = true;
             loadStarted = true;
             loading = false;
+            SetLoadControls(false);
             scope = null;
             currentRow = null;
             totalCount = inventory.Entries.Count;
@@ -2173,11 +2324,18 @@ namespace Dqix.Working
 
         public List<DqixInventoryRow> SelectedRows()
         {
-            List<DqixInventoryRow> rows = new List<DqixInventoryRow>();
+            HashSet<DqixInventoryRow> chosen = new HashSet<DqixInventoryRow>();
             foreach (object item in list.SelectedItems)
             {
                 DqixInventoryRow row = item as DqixInventoryRow;
-                if (row != null) rows.Add(row);
+                if (row != null) chosen.Add(row);
+            }
+            // Export order follows the current filtered and sorted view, not the order rows were clicked.
+            List<DqixInventoryRow> rows = new List<DqixInventoryRow>();
+            foreach (object item in list.Items)
+            {
+                DqixInventoryRow row = item as DqixInventoryRow;
+                if (row != null && chosen.Contains(row)) rows.Add(row);
             }
             if (rows.Count == 0 && currentRow != null && !list.Items.Contains(currentRow)) rows.Add(currentRow);
             return rows;
@@ -2656,6 +2814,16 @@ namespace Dqix.Working
                     extractCancellation = null;
                 }
                 extracting = false;
+                loadVersion++;
+                loading = false;
+                buildingInventory = false;
+                CancellationTokenSource pendingLoad = loadCancellation;
+                loadCancellation = null;
+                if (pendingLoad != null)
+                {
+                    try { pendingLoad.Cancel(); } catch (Exception) { }
+                    try { pendingLoad.Dispose(); } catch (Exception) { }
+                }
                 DisposeSession();
                 loadDone.Dispose();
                 extractDone.Dispose();

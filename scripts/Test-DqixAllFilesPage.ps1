@@ -51,7 +51,7 @@ public static class AllFilesTestHooks
 }
 if (-not ('Dqix.Working.AllFilesPage' -as [type])) {
     $DqixCompileExtras = @('src/DqixDesktop/Shell/DqixThemedSplit.cs', 'src/DqixDesktop/Shell/AllFilesPage.cs',
-        'DqixCensusRules.cs', 'DqixUniversalInventory.cs')
+        'DqixCensusRules.cs', 'DqixUniversalInventory.cs', 'tests/host/DqixAllFilesLoadTestHooks.cs')
     . (Join-Path $PSScriptRoot 'CompileAll2.ps1')
 }
 
@@ -75,6 +75,10 @@ function Count-WorkspaceFiles([string]$Root) {
 }
 function Sha256-Bytes([byte[]]$Bytes) { return [DqixAllFiles]::Sha256($Bytes) }
 function Sha256-File([string]$Path) { return [DqixAllFiles]::Sha256([IO.File]::ReadAllBytes($Path)) }
+function New-SmallInventory([string]$Path, [string]$Id, [string]$Name) {
+    $json = '{"SchemaVersion":1,"Kind":"dqix-universal-resource-inventory","Entries":[{"OriginalFilename":"' + $Name + '","ResourceId":"' + $Id + '","SourceContainer":"ROM","OriginalPath":"' + $Name + '","DetectedFormat":"SPR","ExtractionAvailability":"workspace","IdentificationStatus":"known","ParsingStatus":"parsed","Size":1,"SHA256":"' + ('A' * 64) + '"}]}'
+    [IO.File]::WriteAllText($Path, $json, (New-Object Text.UTF8Encoding($false)))
+}
 
 # ---- synthetic gate fixture ----
 function New-List { return ,(New-Object 'System.Collections.Generic.List[byte]') }
@@ -1174,7 +1178,7 @@ try {
                 $navRight = 0; $navBottom = 0
                 foreach ($control in $navBar.Controls) {
                     # The three extraction-only buttons keep stale bounds while hidden; only the shown controls count.
-                    if ($control.Name -eq 'AllFilesBuildInventory' -or $control.Name -eq 'AllFilesExtractProgress' -or $control.Name -eq 'AllFilesCancelExtract') { continue }
+                    if ($control.Name -eq 'AllFilesBuildInventory' -or $control.Name -eq 'AllFilesExtractProgress' -or $control.Name -eq 'AllFilesCancelExtract' -or $control.Name -eq 'AllFilesLoadProgress' -or $control.Name -eq 'AllFilesCancelLoad') { continue }
                     $navRight = [Math]::Max($navRight, $control.Right); $navBottom = [Math]::Max($navBottom, $control.Bottom)
                 }
                 $navOk = ($navBar.WrapContents -and -not $navBar.AutoScroll -and -not $navBar.HorizontalScroll.Visible -and $navBar.Height -ge $navBar.Font.Height -and $navRight -le $navBar.ClientSize.Width + 1 -and $navBottom -le $navBar.Height + 1)
@@ -1747,6 +1751,120 @@ try {
             Assert 'Generic inspector panel extracts raw original bytes hash-identical to the inventory' ($panelExtraction.Written -eq 1 -and @($panelExtraction.Failures).Count -eq 0 -and $null -ne $inspector.LastExtraction -and $inspector.LastExtraction.Written -eq 1 -and (Test-Path -LiteralPath $panelFile -PathType Leaf) -and (Sha256-File $panelFile) -ieq $unknownRow.SHA256)
         } finally { $inspector.Dispose() }
     }
+    # Export order regression: selected rows and the exported output follow the current filtered, sorted view.
+    $page.ResetFilters()
+    $page.SetExtraction('workspace')
+    $page.SetSort('Name A-Z')
+    $orderRows = @($page.CurrentPageRows())
+    Assert 'Export-order fixture has at least 3 visible workspace rows' ($orderRows.Count -ge 3)
+    $orderList = $page.Controls.Find('AllFilesList', $true)[0]
+    $orderList.ClearSelected()
+    for ($i = $orderList.Items.Count - 1; $i -ge 0; $i--) { $orderList.SetSelected($i, $true) }
+    $orderedSelection = @($page.SelectedRows())
+    $viewOrderMatches = ($orderedSelection.Count -eq $orderRows.Count)
+    if ($viewOrderMatches) { for ($i = 0; $i -lt $orderRows.Count; $i++) { if ($orderedSelection[$i].ResourceId -ne $orderRows[$i].ResourceId) { $viewOrderMatches = $false; break } } }
+    Assert 'SelectedRows follows the filtered and sorted view, not click order' $viewOrderMatches
+    $orderDir = Join-Path $runRoot 'export-order'
+    $orderExport = $page.ExtractSelected($orderDir)
+    Assert 'Export selected writes every visible selected row with no failures' ($orderExport.Written -eq $orderRows.Count -and @($orderExport.Failures).Count -eq 0)
+    $orderManifest = @([IO.File]::ReadAllLines((Join-Path $orderDir 'extraction-manifest.txt')))
+    $manifestOrderMatches = ($orderManifest.Count -eq $orderRows.Count)
+    if ($manifestOrderMatches) { for ($i = 0; $i -lt $orderRows.Count; $i++) { if ($orderManifest[$i].IndexOf($orderRows[$i].ResourceId, [StringComparison]::Ordinal) -lt 0) { $manifestOrderMatches = $false; break } } }
+    Assert 'Exported file manifest order matches the visible sort and filter order' $manifestOrderMatches
+    $orderFilesOk = $true
+    foreach ($row in $orderRows) {
+        $target = Join-Path $orderDir ([Dqix.Working.DqixAllFilesStore]::SafeRelativePath($row))
+        if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { $orderFilesOk = $false; break }
+        if (-not ((Sha256-File $target) -ieq $row.SHA256)) { $orderFilesOk = $false; break }
+    }
+    Assert 'Exported folder holds each filtered row under its relative path with exact bytes' $orderFilesOk
+    $orderList.ClearSelected()
+    $page.ResetFilters()
+    $page.SetSort('Inventory order')
+
+    # Load progress, cancellation and stale-result guard regression.
+    $slowForm = New-Object Windows.Forms.Form
+    $slowForm.ShowInTaskbar = $false
+    $slowForm.StartPosition = [Windows.Forms.FormStartPosition]::Manual
+    $slowForm.Location = New-Object Drawing.Point(-20000, -20000)
+    $slowForm.Size = New-Object Drawing.Size(1360, 900)
+    $slowPage = [Dqix.Working.AllFilesPage]::new()
+    $slowForm.Controls.Add($slowPage)
+    [void]$slowForm.Handle
+    [void]$slowPage.Handle
+    [Windows.Forms.Application]::DoEvents()
+    try {
+        $slowPage.SetWorkspace($Workspace)
+        $slowPage.SetInventoryPath($Inventory)
+        $slowPage.SetRomPath($Rom)
+        $slowPage.InventoryLoader = [AllFilesLoadTestHooks]::Loader
+        [AllFilesLoadTestHooks]::Reset()
+        Assert 'Load progress and Cancel controls are reported by the page contract' ($slowPage.ControlReport().Contains('AllFilesLoadProgress') -and $slowPage.ControlReport().Contains('AllFilesCancelLoad') -and ([Dqix.Working.AllFilesPage]::RequiredControls -contains 'AllFilesLoadProgress') -and ([Dqix.Working.AllFilesPage]::RequiredControls -contains 'AllFilesCancelLoad'))
+        [AllFilesLoadTestHooks]::Slow = $true
+        $slowPage.EnsureLoaded()
+        $startWatch = [Diagnostics.Stopwatch]::StartNew()
+        while (-not [AllFilesLoadTestHooks]::Started.Wait(0) -and $startWatch.ElapsedMilliseconds -lt 10000) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 10 }
+        Assert 'Slow load starts on a worker and marks itself loading' ([AllFilesLoadTestHooks]::Started.Wait(0) -and $slowPage.IsLoading)
+        [Windows.Forms.Application]::DoEvents()
+        Assert 'Slow load shows the progress bar and Cancel button' ($slowPage.LoadProgressVisible -and $slowPage.CancelLoadVisible)
+        $progressWatch = [Diagnostics.Stopwatch]::StartNew()
+        while ($slowPage.StatusText.IndexOf('10 entries read', [StringComparison]::Ordinal) -lt 0 -and $progressWatch.ElapsedMilliseconds -lt 3000) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 10 }
+        Assert 'Slow load reports entry progress in the status line' ($slowPage.StatusText -match '10 entries read')
+        $slowPage.CancelLoad()
+        Assert 'Cancel load says it is cancelling and disables the button' ($slowPage.StatusText -match 'cancelling the inventory load' -and -not (($slowPage.Controls.Find('AllFilesCancelLoad', $true))[0].Enabled))
+        $cancelWatch = [Diagnostics.Stopwatch]::StartNew()
+        while ($slowPage.IsLoading -and $cancelWatch.ElapsedMilliseconds -lt 10000) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 10 }
+        Assert 'Cancel stops the load and clears its progress controls' (-not $slowPage.IsLoading -and -not $slowPage.IsLoaded -and -not $slowPage.LoadProgressVisible -and -not $slowPage.CancelLoadVisible)
+        Assert 'Cancelled load says the page is ready to load again' ($slowPage.StatusText -match 'cancelled' -and $slowPage.StatusText -match 'ready to load again')
+        [AllFilesLoadTestHooks]::Slow = $false
+        $slowPage.EnsureLoaded()
+        $reloadWatch = [Diagnostics.Stopwatch]::StartNew()
+        while (-not $slowPage.IsLoaded -and $reloadWatch.ElapsedMilliseconds -lt 15000) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 10 }
+        Assert 'Page reloads normally after a cancelled load' ($slowPage.IsLoaded -and $slowPage.TotalCount -eq $stats.Total -and -not $slowPage.LoadProgressVisible)
+
+        $staleWs = Join-Path $runRoot 'stale-workspace'
+        [void][IO.Directory]::CreateDirectory($staleWs)
+        $invA = Join-Path $runRoot 'stale-a.json'
+        $invB = Join-Path $runRoot 'stale-b.json'
+        New-SmallInventory $invA 'probe:a' 'a.spr'
+        New-SmallInventory $invB 'probe:b' 'b.spr'
+        [AllFilesLoadTestHooks]::Reset()
+        [AllFilesLoadTestHooks]::Slow = $true
+        $slowPage.SetWorkspace($staleWs)
+        $slowPage.SetInventoryPath($invA)
+        $slowPage.EnsureLoaded()
+        $staleWatch = [Diagnostics.Stopwatch]::StartNew()
+        while (-not [AllFilesLoadTestHooks]::Started.Wait(0) -and $staleWatch.ElapsedMilliseconds -lt 10000) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 10 }
+        Assert 'Stale-load fixture starts a slow first load' ([AllFilesLoadTestHooks]::Started.Wait(0) -and $slowPage.IsLoading)
+        [AllFilesLoadTestHooks]::Slow = $false
+        $slowPage.SetInventoryPath($invB)
+        $slowPage.EnsureLoaded()
+        $newerWatch = [Diagnostics.Stopwatch]::StartNew()
+        while (-not $slowPage.IsLoaded -and $newerWatch.ElapsedMilliseconds -lt 10000) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 10 }
+        Assert 'Newer load result is applied while the older load is still running' ($slowPage.IsLoaded -and $slowPage.TotalCount -eq 1 -and @($slowPage.CurrentPageRows())[0].ResourceId -eq 'probe:b')
+        $beforeStatus = $slowPage.StatusText
+        [AllFilesLoadTestHooks]::Gate.Set()
+        $finishWatch = [Diagnostics.Stopwatch]::StartNew()
+        while ($finishWatch.ElapsedMilliseconds -lt 400) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 20 }
+        Assert 'Older load completion never replaces the newer result' ($slowPage.IsLoaded -and $slowPage.TotalCount -eq 1 -and @($slowPage.CurrentPageRows())[0].ResourceId -eq 'probe:b' -and $slowPage.StatusText -eq $beforeStatus)
+        Assert 'Stale completion leaves the newer load controls hidden' (-not $slowPage.LoadProgressVisible -and -not $slowPage.CancelLoadVisible)
+
+        $script:progressReported = 0
+        $progressCallback = [Action[int]]{ param([int]$n) $script:progressReported = $n }
+        $loadedDirect = [Dqix.Working.DqixUniversalInventoryJson]::Load($Inventory, [Threading.CancellationToken]::None, $progressCallback)
+        Assert 'Inventory loader reports progress with the final entry count' ($loadedDirect.Entries.Count -eq $stats.Total -and $script:progressReported -eq $stats.Total)
+        $preCancelled = New-Object Threading.CancellationTokenSource
+        $preCancelled.Cancel()
+        $cancelThrown = $false
+        try { [void][Dqix.Working.DqixUniversalInventoryJson]::Load($Inventory, $preCancelled.Token, $null) } catch [OperationCanceledException] { $cancelThrown = $true } catch { if ($_.Exception.InnerException -is [OperationCanceledException]) { $cancelThrown = $true } }
+        $preCancelled.Dispose()
+        Assert 'Inventory loader stops on a cancelled token' $cancelThrown
+    } finally {
+        [AllFilesLoadTestHooks]::Reset()
+        if ($slowPage -ne $null) { try { $slowPage.Dispose() } catch { } }
+        if ($slowForm -ne $null) { try { $slowForm.Dispose() } catch { } }
+    }
+
     $loadMilliseconds = $page.LoadMilliseconds
     $pageCount = $page.PageCount
     $pageSize = $page.PageSizeValue
