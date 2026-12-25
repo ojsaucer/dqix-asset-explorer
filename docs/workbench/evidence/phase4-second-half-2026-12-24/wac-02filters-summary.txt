@@ -1,0 +1,13 @@
+WAC-02 filter/paging evidence summary (trimmed from wac-02filters-results.tsv)
+
+Paging: Page 1 of 209, 500 rows -> Page 2 of 209, 500 rows -> Page 209 of 209, 31 rows -> back to Page 1 of 209, 500 rows.
+Filters (all selected through the real combo box via UIA):
+- AllFilesCategoryFilter: 28 items; selected sprite; Page 1 of 4, 500 rows; 1,526 of 104,031 entries.
+- AllFilesFormatFilter: 52 items; selected #def; Page 1 of 1, 3 rows; 3 of 104,031 entries.
+- AllFilesExtensionFilter: 52 items; selected (none); Page 1 of 1, 6 rows; 6 of 104,031 entries.
+- AllFilesContainerFilter: 8,193 items; selection changed the result (PASS in raw tsv).
+- AllFilesStatusFilter: 4 items; selected identified; Page 1 of 70, 500 rows; 34,650 of 104,031 entries.
+- AllFilesExtractionFilter: 3 items; selected on-demand; Page 1 of 194, 500 rows; 96,510 of 104,031 entries.
+- AllFilesUnknownsOnly: toggle On; Page 1 of 18, 500 rows; 8,574 of 104,031 entries.
+- Reset filters: label returned to Page 1 of 209 and status to 104,031 of 104,031 entries; UIA list child enumeration briefly returned 1,000 rows at that instant (script recorded FAIL for that raw count only).
+Raw evidence with full combo item lists is kept at J:/q4-stabilization-qa/wac/evidence/wac-02filters-results.tsv.

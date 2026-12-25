@@ -1,0 +1,32 @@
+ControlType.Pane | auto=ShellFrame | name=[] | rect=296,160,1328x794 | enabled=True
+ControlType.Pane | auto=MainToolbar | name=[Main toolbar] | rect=296,196,1328x44 | enabled=True
+ControlType.Button | auto=ToolbarInspector | name=[Inspector] | rect=302,200,144x36 | enabled=False
+ControlType.Button | auto=ToolbarFocusPreview | name=[Focus preview] | rect=450,200,144x36 | enabled=False
+ControlType.Button | auto=ToolbarExport | name=[Export] | rect=598,200,90x36 | enabled=True
+ControlType.Button | auto=ToolbarRefresh | name=[Refresh] | rect=692,200,90x36 | enabled=True
+ControlType.Pane | auto=ToolbarSeparator | name=[] | rect=792,205,1x20 | enabled=True
+ControlType.Button | auto=ShellMode | name=[Explore / research mode] | rect=811,200,146x36 | enabled=True
+ControlType.Pane | auto= | name=[Search] | rect=299,243,1322x686 | enabled=True
+ControlType.Pane | auto= | name=[Ctrl+1 to Ctrl+6: main sections / Ctrl+F: search / Picks stay shared; fonts and ] | rect=302,246,1316x680 | enabled=True
+ControlType.Pane | auto= | name=[Ctrl+1 to Ctrl+6: main sections / Ctrl+F: search / Picks stay shared; fonts and ] | rect=302,246,1316x2 | enabled=True
+ControlType.Pane | auto= | name=[Hide images used by:] | rect=302,248,1316x678 | enabled=True
+ControlType.Pane | auto= | name=[] | rect=302,248,1316x678 | enabled=True
+ControlType.Pane | auto=GenericInspectorTab | name=[Generic inspector] | rect=306,302,1308x620 | enabled=True
+ControlType.Pane | auto=25956968 | name=[] | rect=306,302,1308x620 | enabled=True
+ControlType.Pane | auto=GenericInspectorSplit | name=[] | rect=306,398,1308x524 | enabled=True
+ControlType.Pane | auto= | name=[] | rect=306,398,1308x235 | enabled=True
+ControlType.Edit | auto=GenericInspectorMetadata | name=[] | rect=306,398,1308x235 | enabled=True
+ControlType.Pane | auto= | name=[] | rect=306,637,1308x285 | enabled=True
+ControlType.Edit | auto=GenericInspectorHex | name=[] | rect=306,637,1308x285 | enabled=True
+ControlType.Text | auto=GenericInspectorHexLabel | name=[Bytes 0x00000000-0x00000013 (20 bytes) of 0x00000014] | rect=306,374,1308x24 | enabled=True
+ControlType.Pane | auto=GenericInspectorToolbar | name=[Bytes 0x00000000-0x00000013 (20 bytes) of 0x00000014] | rect=306,342,1308x32 | enabled=True
+ControlType.Text | auto= | name=[Offset] | rect=314,350,61x25 | enabled=True
+ControlType.Edit | auto=GenericInspectorOffset | name=[Offset] | rect=362,347,100x31 | enabled=True
+ControlType.Text | auto= | name=[Length] | rect=474,350,66x25 | enabled=True
+ControlType.Edit | auto=GenericInspectorLength | name=[Length] | rect=528,347,100x31 | enabled=True
+ControlType.Button | auto=GenericInspectorShowBytes | name=[Show bytes] | rect=640,344,114x35 | enabled=True
+ControlType.Text | auto=GenericInspectorStatus | name=[Generic inspector: fat:7 | Bytes 0x00000000-0x00000013 (20 bytes) of 0x00000014] | rect=306,302,1308x40 | enabled=True
+ControlType.Pane | auto=InspectorHeading | name=[] | rect=302,248,1316x49 | enabled=True
+ControlType.Text | auto=SectionHeading | name=[All Files - searchable catalog and export] | rect=309,252,325x25 | enabled=True
+ControlType.Button | auto=BackToAllFiles | name=[Back to All Files] | rect=649,255,144x35 | enabled=True
+ControlType.Text | auto= | name=[Generic inspector: fat:7 | Bytes 0x00000000-0x00000013 (20 bytes) of 0x00000014] | rect=297,936,1313x15 | enabled=True

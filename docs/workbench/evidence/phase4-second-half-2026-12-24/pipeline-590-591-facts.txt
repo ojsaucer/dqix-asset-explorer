@@ -1,0 +1,38 @@
+Pipeline and release facts recorded on 2026-12-24 (Agent 4 Phase 4 second half)
+=============================================================================
+Project: dqix-asset-explorer (GitLab project id 90268046)
+
+Phase 1 release head:
+  commit 0330660334e35682f7f56c4eb6707819c7b8c222 (short 0330660334e3)
+  branch release/v1.0-integration
+  tree built on 072647399bf2f2b34692d6400027d62185f7f1a9
+  origin mirrored release/v1.0-integration at 6a0eda9ffe7cf3129c70ed3df09ade028c70d1b4
+
+Pipeline #590 (id 3245082936, SHA 0330660334e35682f7f56c4eb6707819c7b8c222):
+  test:rom-free-gate job 19299235954: success
+    PASS gate passed 151 suites with 14 skip report(s)
+  package:portable job 19299235955: success
+    8 checks PASS, save artifact PASS
+  other jobs: all success
+
+Pipeline #591 (id 3245117210, SHA 6a0eda9ffe7cf3129c70ed3df09ade028c70d1b4):
+  test:rom-free-gate job 19299458173: success
+    PASS gate passed 151 suites with 14 skip report(s)
+  package:portable: manual (not run in #591)
+
+Portable exe under test:
+  C:\ci\artifacts\DQIXAssetExplorer-0330660334e3.exe
+  size 301,118,294 bytes
+  SHA-256 560281c80f0dad055d653709fc8252fce62713163f3a0df553a77085df38129e
+  -Version output: DQIX Asset Explorer 0.8.0+0330660334e3.0330660334e35682f7f56c4eb6707819c7b8c222
+  apicula string present (62 occurrences; verified earlier in session)
+
+Agent 3 Player Preview fix a11ef27 is not in this exe and is out of scope.
+
+ViewerStartup fix run (scripts/Test-DqixViewerStartup.ps1 at 6a0eda9, 61 assertions):
+  run1 exit 0, 61 startup assertions passed: C:\Users\johnn\AppData\Local\Temp\dqix-t\vs\r0313b071
+  run2 exit 0, 61 startup assertions passed: C:\Users\johnn\AppData\Local\Temp\dqix-t\vs\r827041a4
+  run3 exit 0, 61 startup assertions passed: C:\Users\johnn\AppData\Local\Temp\dqix-t\vs\r0865b914
+  run4 exit 0, 61 startup assertions passed: C:\Users\johnn\AppData\Local\Temp\dqix-t\vs\rd9ba44cd
+  run5 exit 0, 61 startup assertions passed: C:\Users\johnn\AppData\Local\Temp\dqix-t\vs\r6e286eb1
+  logs: J:/q4-stabilization-qa/logs/viewer-startup-runs/run1.log .. run5.log

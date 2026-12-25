@@ -1,0 +1,3 @@
+id	status	detail
+WAC-07	PASS	batchCancel rows=500 page=[Page 1 of 12] selMs=20408 dlgMs=1013 stateAfterAccept=[All Files: extracting 74 of 500 file(s)...] cancelFoundAtMs=6294 finalStatus=[All Files: Extraction: wrote 117 file(s) to C:\Users\johnn\AppData\Local\Temp\q4-wac-ws\exports-wac07\batch-cancel; cancelled after 117 of 500 file(s)] fileCount=118 manifestFiles=1 filesSample=[extraction-manifest.txt|17374 ; bg_btl3.pac!bg_bt.bncg|10256 ; bg_btl3.pac!bg_bt.bncl|524 ; bg_btl3.pac!bg_bt.bnsc|1552] stagingBefore=[members|DIR] stagingAfter=[members|DIR] status=[All Files: Extraction: wrote 117 file(s) to C:\Users\johnn\AppData\Local\Temp\q4-wac-ws\exports-wac07\batch-cancel; cancelled after 117 of 500 file(s)]
+CLOSE	PASS	clean=True killed=0 left=0

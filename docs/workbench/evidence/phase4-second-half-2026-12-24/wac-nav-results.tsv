@@ -1,0 +1,18 @@
+id	status	detail
+WAC-09	INFO	resize minimum-1024x700: responsive=True win=1024x700@80,80 ; AllFilesSearch=190x31@172,254 insideWindow=True ; AllFilesList=462x306@101,387 insideWindow=True ; AllFilesDetails=531x97@574,394 insideWindow=True ; AllFilesStatus=982x44@101,693 insideWindow=True
+WAC-09	INFO	resize small-900x650: responsive=True win=980x650@80,80 ; AllFilesSearch=190x31@172,254 insideWindow=True ; AllFilesList=418x256@101,387 insideWindow=True ; AllFilesDetails=531x74@530,394 insideWindow=True ; AllFilesStatus=938x44@101,643 insideWindow=True
+WAC-09	INFO	resize smaller-760x560: responsive=True win=980x650@80,80 ; AllFilesSearch=190x31@172,254 insideWindow=True ; AllFilesList=418x256@101,387 insideWindow=True ; AllFilesDetails=531x74@530,394 insideWindow=True ; AllFilesStatus=938x44@101,643 insideWindow=True
+WAC-09	PASS	maximized responsive=True win=1942x1102@-11,-11 ; AllFilesSearch=190x31@81,163 insideWindow=True ; AllFilesList=1380x708@10,296 insideWindow=True ; AllFilesDetails=531x282@1401,303 insideWindow=True ; AllFilesStatus=1900x44@10,1004 insideWindow=True
+WAC-09	INFO	restored win=1350x850@285,115 ; AllFilesSearch=190x31@377,289 insideWindow=True ; AllFilesList=788x456@306,422 insideWindow=True ; AllFilesDetails=531x166@1105,429 insideWindow=True ; AllFilesStatus=1308x44@306,878 insideWindow=True responsive=True
+WAC-09	PASS	menu [File > All Files] responsive=True tab=[All Files/AllFilesTab] heading=[All Files - searchable catalog and export] ms=4779
+WAC-09	PASS	menu [2D > Textures > Open Textures] responsive=True tab=[Preview/] heading=[Textures - original images] ms=6914
+WAC-09	PASS	menu [2D > Sprites > Open Sprites] responsive=True tab=[Sprite preview/] heading=[Sprites - assembled sprites] ms=7657
+WAC-09	PASS	menu [2D > Fonts > Open Fonts] responsive=True tab=[Fonts/FontTab] heading=[Fonts - inspection masks (not game colors)] ms=7255
+WAC-09	PASS	menu [2D > Battle UI > Open Battle UI] responsive=True tab=[Battle UI/SymbolTab] heading=[Battle UI - explicit palette contexts] ms=6217
+WAC-09	PASS	menu [3D > Maps > Open Maps] responsive=True tab=[Maps (derived preview)/MapTab] heading=[Maps - game maps] ms=6718
+WAC-09	PASS	menu [3D > Models > Open Models] responsive=True tab=[3D models/ModelTab] heading=[Models - static models] ms=13990
+WAC-09	PASS	menu [3D > Player Preview > Open Player Preview] responsive=True tab=[Player Preview/PlayerPreviewTab] heading=[Player Preview - controlled samples] ms=6283
+WAC-09	PASS	menu [3D > Animations > Open Animations] responsive=True tab=[Animations/AnimationsTab] heading=[Animations - native clips with decoded summaries] ms=8991
+WAC-09	FAIL	menu [Data > Gameplay > Open Gameplay] after 3D > Animations > Open Animations: app became unresponsive (Responding=False) for over 2.5 minutes; CPU 243.3 s at 17:28:21 to 273.6 s at 17:28:59; working set 669 MB; no result row produced; hung window captured at J:\q4-stabilization-qa\screenshots\WAC-09-hung-data-gameplay.png; QA killed process PID 17704 to recover
+WAC-09	NOT RUN	Remaining menus not walked after the hang: Data > Audio, Packages, Movies, Research; Text > Text, Game fonts; View toggles; repeated viewer-switch rounds; File modal entries (Prepare a ROM, Export, Source/workspace repair); View self-test/About dialogs; close during work. Partial checks are not a pass.
+WAC-09	INFO	Desktop capture at 17:28:59 while process was non-responsive shows the app repainted with heading Text - strings with encoding evidence, Gameplay data strings table and status "Gameplay load finished."; Windows still reported Responding=False immediately before kill. QA did not wait longer; recovery time after 2.5 min is unknown.

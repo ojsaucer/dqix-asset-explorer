@@ -1,0 +1,26 @@
+Generic inspector (metadata, bounded hex and raw original-byte extract)
+ResourceId: fat:7
+OriginalFilename: overlay_0007.bin
+OriginalPath: overlay/overlay_0007.bin
+ResourceCategory: code
+DetectedFormat: overlay
+DetectionConfidence: confirmed
+IdentificationStatus: identified
+ParsingStatus: not-attempted
+ExtractionAvailability: workspace
+Layer: rom
+SourceContainer: ROM
+ParentResourceId: 
+Offset: 1135616
+Size: 20
+CompressedSize: 20
+DecompressedSize: -1
+ChildCount: 0
+Depth: 0
+SHA256: 07d1d94d7d3269a1155925f01090a020e40387e8e8998fc3b4a1a3c633ca4d46
+Signature: 0x05500990
+ParseMessage: 
+DuplicateOf: 
+WorkspacePath: UNPACKED/overlay/overlay_0007.bin
+Note: 
+Named reason: No viewer for code entries yet.
