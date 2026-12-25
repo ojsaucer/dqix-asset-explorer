@@ -221,7 +221,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     readonly Forms.NumericUpDown animationFrame = new Forms.NumericUpDown();
 
-    readonly Forms.Label animationSpeed = new Forms.Label(), animationDetails = new Forms.Label(), animationSampleRate = new Forms.Label();
+    readonly Forms.Label animationSpeed = new Forms.Label(), animationDetails = new Forms.Label(), animationSampleRate = new Forms.Label(), animationFrameLabel = new Forms.Label();
 
     readonly Forms.CheckBox smoothMotionToggle = new Forms.CheckBox();
 
@@ -1609,6 +1609,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         animationScrub.Minimum = 0; animationScrub.Maximum = 0; animationScrub.TickFrequency = 1; animationScrub.SmallChange = 1; animationScrub.LargeChange = 1;
         animationScrub.AutoSize = false; animationScrub.Width = 96; animationScrub.Height = 24; animationScrub.Name = "AnimationScrub"; animationScrub.AccessibleName = "Scrub animation frame"; animationScrub.Margin = new Forms.Padding(8, 2, 3, 2); animationTools.Controls.Add(animationScrub);
+
+        animationFrameLabel.Text = "Frame -"; animationFrameLabel.AutoSize = true; animationFrameLabel.Name = "AnimationFrameLabel"; animationFrameLabel.AccessibleName = "Current animation frame"; animationFrameLabel.Margin = new Forms.Padding(4, 8, 4, 4);
+        themeMutedLabels.Add(animationFrameLabel); animationTools.Controls.Add(animationFrameLabel);
 
         stepBackAnimation = ModelButton(null, "Prev", "StepBackAnimation", DqixModelButtonKind.Secondary, null);
         stepBackAnimation.AccessibleName = "Step to previous frame"; stepBackAnimation.Margin = new Forms.Padding(1, 2, 1, 2); animationTools.Controls.Add(stepBackAnimation);
@@ -5978,9 +5981,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             if (animationFrame.Value != frame) animationFrame.Value = frame;
 
-            if (animationScrub.Maximum != maximum) animationScrub.Maximum = maximum;
-
+                        if (animationScrub.Maximum != maximum) animationScrub.Maximum = maximum;
             if (animationScrub.Value != frame) animationScrub.Value = frame;
+            string label = frames > 0 ? "Frame " + frame + " / " + maximum : "Frame -";
+            if (animationFrameLabel.Text != label) animationFrameLabel.Text = label;
 
         }
 
@@ -6056,6 +6060,14 @@ public sealed class DqixModelBrowser : Forms.UserControl
             changingClip = true;
             try { animationScrub.Minimum = 0; animationScrub.Maximum = 0; animationScrub.Value = 0; }
             finally { changingClip = false; }
+            if (animationFrameLabel.Text != "Frame -") animationFrameLabel.Text = "Frame -";
+        }
+        else
+        {
+            int currentFrame = CurrentFrame(mesh);
+            int lastFrame = Math.Max(0, DqixModelSkin.Frames(mesh.Clips[clipIndex]) - 1);
+            string frameLabel = "Frame " + currentFrame + " / " + lastFrame;
+            if (animationFrameLabel.Text != frameLabel) animationFrameLabel.Text = frameLabel;
         }
         // Speed choices: the active one (matching the factor playback really uses) is filled; a
         // non-standard factor such as 0.5x is shown in the readout beside them.

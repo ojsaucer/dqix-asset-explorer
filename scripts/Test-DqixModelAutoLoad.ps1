@@ -735,10 +735,15 @@ try{
         $resetState.Invoke($playBrowser,@())
         Assert 'Speed and Loop settings hold through a workspace reset' ($playBrowser.AnimationMultiplier -eq 2.0 -and !$playBrowser.Loop -and !$loopBox.Checked)
         $playBrowser.SelectClip('clipA')
+        $frameLabel=$playBrowser.Controls.Find('AnimationFrameLabel',$true)[0]
+        Assert 'Timeline shows the current frame beside the scrubber' ($frameLabel -and $frameLabel.Text -eq 'Frame 0 / 1')
+        $playBrowser.ScrubAnimation(1)
+        Assert 'Scrubbing reports the same frame in the timeline, stepper and AnimationFrame' ($playBrowser.AnimationFrame -eq 1 -and $scrubBox.Value -eq 1 -and $frameBox.Value -eq 1 -and $frameLabel.Text -eq 'Frame 1 / 1')
+        $playBrowser.ScrubAnimation(0)
         $playBrowser.StepAnimation(1)
-        Assert 'Step next moves one frame and reports the same frame to the timeline and stepper' ($playBrowser.AnimationFrame -eq 1 -and $scrubBox.Value -eq 1 -and $frameBox.Value -eq 1)
+        Assert 'Step next moves one frame and reports the same frame to the timeline and stepper' ($playBrowser.AnimationFrame -eq 1 -and $scrubBox.Value -eq 1 -and $frameBox.Value -eq 1 -and $frameLabel.Text -eq 'Frame 1 / 1')
         $playBrowser.StepAnimation(-1)
-        Assert 'Step previous moves back one frame and stops at frame zero' ($playBrowser.AnimationFrame -eq 0 -and $scrubBox.Value -eq 0 -and $frameBox.Value -eq 0 -and !$playBrowser.IsAnimating)
+        Assert 'Step previous moves back one frame and stops at frame zero' ($playBrowser.AnimationFrame -eq 0 -and $scrubBox.Value -eq 0 -and $frameBox.Value -eq 0 -and !$playBrowser.IsAnimating -and $frameLabel.Text -eq 'Frame 0 / 1')
         $playBrowser.Loop=$true
         $playBrowser.PlayAnimation('clipA')
         $wasPlaying=$playBrowser.IsAnimating;$pauseText=$playButton.Text
