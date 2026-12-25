@@ -270,8 +270,10 @@ public sealed class DqixPlayerStage0Workspace
             DqixPlayerStage0Set set = DqixPlayerStage0Catalog.CreateSet(rigId);
             foreach (string member in set.BaseMembers()) AddUnique(names, member);
             AddUnique(names, set.WeaponMember);
+            if (!String.IsNullOrEmpty(set.ShieldMember)) AddUnique(names, set.ShieldMember);
             AddUnique(names, set.RigSourceMember);
             foreach (string member in DqixPlayerStage1Catalog.HeadMembers(rigId)) AddUnique(names, member);
+            foreach (string member in DqixPlayerStage1Catalog.HatMembers(rigId)) AddUnique(names, member);
         }
         return names;
     }
@@ -601,8 +603,10 @@ public static class DqixPlayerStage0RuntimeConverter
                 List<string> members = new List<string>();
                 foreach (string member in set.BaseMembers()) if (!members.Contains(member)) members.Add(member);
                 if (!members.Contains(set.WeaponMember)) members.Add(set.WeaponMember);
+                if (!String.IsNullOrEmpty(set.ShieldMember) && !members.Contains(set.ShieldMember)) members.Add(set.ShieldMember);
                 if (!members.Contains(set.RigSourceMember)) members.Add(set.RigSourceMember);
                 foreach (string member in DqixPlayerStage1Catalog.HeadMembers(rigId)) if (!members.Contains(member)) members.Add(member);
+                foreach (string member in DqixPlayerStage1Catalog.HatMembers(rigId)) if (!members.Contains(member)) members.Add(member);
                 foreach (string member in members)
                 {
                     MemberRequest request = new MemberRequest();
@@ -765,7 +769,10 @@ public sealed class DqixPlayerStage0Panel : UserControl
         public List<string[]> BaseJointNames = new List<string[]>();
         public List<DqixPlayerStage1Part> HeadCatalog = new List<DqixPlayerStage1Part>();
         public List<DqixModelMesh> HeadMeshes = new List<DqixModelMesh>();
+        public DqixPlayerStage1Part HatPart;
+        public DqixModelMesh HatMesh;
         public DqixModelMesh WeaponMesh;
+        public DqixModelMesh ShieldMesh;
         public DqixNsbmdModel RigModel;
         public DqixNativeBoneRig Rig;
     }
@@ -773,6 +780,7 @@ public sealed class DqixPlayerStage0Panel : UserControl
     readonly PictureBox canvas = new PictureBox();
     readonly ComboBox rigChoice = new ComboBox();
     readonly ComboBox weaponChoice = new ComboBox();
+    readonly CheckBox hatCheck = new CheckBox();
     readonly ComboBox clipChoice = new ComboBox();
     readonly Button playButton = new Button();
     readonly CheckBox smoothMotionCheck = new CheckBox();
@@ -784,11 +792,13 @@ public sealed class DqixPlayerStage0Panel : UserControl
     readonly Stopwatch playbackClock = new Stopwatch();
     readonly Dictionary<string, RigRenderCache> rigCaches = new Dictionary<string, RigRenderCache>(StringComparer.Ordinal);
     readonly Dictionary<string, string> selectedClipByRig = new Dictionary<string, string>(StringComparer.Ordinal);
-    bool dragging;
+    bool dragging, panning;
     Point lastMouse;
     bool suppressChange;
     bool suppressClipChange;
     bool suppressPlaybackChange;
+    bool suppressHatChange;
+    bool hatEnabled;
     bool playing;
     bool smoothMotion = true;
     double playbackSpeed = 1.0;
@@ -824,7 +834,7 @@ public sealed class DqixPlayerStage0Panel : UserControl
 
         FlowLayoutPanel heading = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         heading.Controls.Add(new Label { Text = "Stage 2 assembled preview (chara_pd / chara_pc)", AutoSize = true, Font = new Font(Font, FontStyle.Bold), Margin = new Padding(3, 3, 12, 3) });
-        heading.Controls.Add(new Label { Text = "Traced base + head parts (face, hair) on a plain background; both rigs open on a looping idle clip and offer a proved/inferred clip picker; chara_pc clips come from chara_mp.gp2 (or its byte-identical nested copy); Rusty Sword in the hand or on the back from wpnpos.bin.", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
+        heading.Controls.Add(new Label { Text = "Traced base + face/hair on a plain background; both rigs open on a looping idle clip; Rusty Sword uses wpnpos.bin or native weaponR, and Rusty Shield mounts on the native left-hand bone.", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
         layout.Controls.Add(heading, 0, 0);
 
         FlowLayoutPanel tools = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
@@ -842,6 +852,11 @@ public sealed class DqixPlayerStage0Panel : UserControl
         weaponChoice.SelectedIndex = 0;
         weaponChoice.SelectedIndexChanged += delegate { if (!suppressChange) OnSelectionChanged(); };
         tools.Controls.Add(weaponChoice);
+        hatCheck.Text = "Hat"; hatCheck.Name = "Stage0Hat"; hatCheck.AutoSize = true; hatCheck.Checked = false;
+        hatCheck.Margin = new Padding(8, 7, 3, 3);
+        hatCheck.AccessibleName = "Show the traced hat d_m304 / p_m304; hair is hidden when the hat is on";
+        hatCheck.CheckedChanged += delegate { if (!suppressHatChange) SetHat(hatCheck.Checked); };
+        tools.Controls.Add(hatCheck);
         tools.Controls.Add(new Label { Text = "Clip", AutoSize = true, Margin = new Padding(10, 7, 3, 3) });
         clipChoice.DropDownStyle = ComboBoxStyle.DropDownList; clipChoice.Name = "Stage0Clip"; clipChoice.Width = 430;
         clipChoice.SelectedIndexChanged += delegate { if (!suppressClipChange) OnClipChoiceChanged(); };
@@ -867,33 +882,44 @@ public sealed class DqixPlayerStage0Panel : UserControl
         Button right = new Button { Text = "Rotate right", AutoSize = true, Name = "Stage0RotateRight" };
         right.Click += delegate { viewCamera.Orbit(0.26, 0); UpdateCameraLabel(); RenderStage0(); };
         Button zoomIn = new Button { Text = "Zoom +", AutoSize = true, Name = "Stage0ZoomIn" };
-        zoomIn.Click += delegate { viewCamera.Zoom(-0.1); UpdateCameraLabel(); RenderStage0(); };
+        zoomIn.Click += delegate { viewCamera.ZoomBy(0.85); UpdateCameraLabel(); RenderStage0(); };
         Button zoomOut = new Button { Text = "Zoom -", AutoSize = true, Name = "Stage0ZoomOut" };
-        zoomOut.Click += delegate { viewCamera.Zoom(0.1); UpdateCameraLabel(); RenderStage0(); };
+        zoomOut.Click += delegate { viewCamera.ZoomBy(1.0 / 0.85); UpdateCameraLabel(); RenderStage0(); };
+        Button resetView = new Button { Text = "Reset view", AutoSize = true, Name = "Stage0ResetView" };
+        resetView.AccessibleName = "Reset camera to the default view";
+        resetView.Click += delegate { viewCamera.Reset(); UpdateCameraLabel(); RenderStage0(); };
         camera.AutoSize = true; camera.Name = "Stage0CameraState";
-        tools.Controls.Add(left); tools.Controls.Add(right); tools.Controls.Add(zoomIn); tools.Controls.Add(zoomOut); tools.Controls.Add(camera);
+        tools.Controls.Add(left); tools.Controls.Add(right); tools.Controls.Add(zoomIn); tools.Controls.Add(zoomOut); tools.Controls.Add(resetView); tools.Controls.Add(camera);
         layout.Controls.Add(tools, 0, 1);
 
         canvas.Dock = DockStyle.Fill; canvas.SizeMode = PictureBoxSizeMode.Zoom; canvas.BackColor = Color.FromArgb(BackgroundR, BackgroundG, BackgroundB);
         canvas.Name = "Stage0Canvas"; canvas.TabStop = true; canvas.BorderStyle = BorderStyle.FixedSingle;
-        canvas.MouseDown += delegate(object sender, MouseEventArgs e) { if (e.Button != MouseButtons.Left) return; canvas.Focus(); dragging = true; lastMouse = e.Location; canvas.Capture = true; };
+        canvas.MouseDown += delegate(object sender, MouseEventArgs e)
+        {
+            canvas.Focus();
+            if (e.Button == MouseButtons.Left) dragging = true;
+            else if (e.Button == MouseButtons.Right) panning = true;
+            else return;
+            lastMouse = e.Location; canvas.Capture = true;
+        };
         canvas.MouseMove += delegate(object sender, MouseEventArgs e)
         {
-            if (!dragging) return;
-            viewCamera.Orbit((e.X - lastMouse.X) * 0.01, (e.Y - lastMouse.Y) * 0.01);
+            if (!dragging && !panning) return;
+            if (dragging) viewCamera.Orbit((e.X - lastMouse.X) * 0.01, (e.Y - lastMouse.Y) * 0.01);
+            else viewCamera.Pan(e.X - lastMouse.X, e.Y - lastMouse.Y);
             lastMouse = e.Location; UpdateCameraLabel(); RenderStage0();
         };
-        canvas.MouseUp += delegate { dragging = false; canvas.Capture = false; };
-        canvas.MouseCaptureChanged += delegate { if (!canvas.Capture) dragging = false; };
-        canvas.MouseWheel += delegate(object sender, MouseEventArgs e) { viewCamera.Zoom(e.Delta > 0 ? -0.1 : 0.1); UpdateCameraLabel(); RenderStage0(); };
+        canvas.MouseUp += delegate { dragging = false; panning = false; canvas.Capture = false; };
+        canvas.MouseCaptureChanged += delegate { if (!canvas.Capture) { dragging = false; panning = false; } };
+        canvas.MouseWheel += delegate(object sender, MouseEventArgs e) { viewCamera.ZoomBy(e.Delta > 0 ? 0.85 : 1.0 / 0.85); UpdateCameraLabel(); RenderStage0(); };
         canvas.KeyDown += delegate(object sender, KeyEventArgs e)
         {
             if (e.KeyCode == Keys.Left) { viewCamera.Orbit(-0.1, 0); e.Handled = true; }
             else if (e.KeyCode == Keys.Right) { viewCamera.Orbit(0.1, 0); e.Handled = true; }
             else if (e.KeyCode == Keys.Up) { viewCamera.Orbit(0, -0.1); e.Handled = true; }
             else if (e.KeyCode == Keys.Down) { viewCamera.Orbit(0, 0.1); e.Handled = true; }
-            else if (e.KeyCode == Keys.Add || e.KeyCode == Keys.Oemplus) { viewCamera.Zoom(-0.1); e.Handled = true; }
-            else if (e.KeyCode == Keys.Subtract || e.KeyCode == Keys.OemMinus) { viewCamera.Zoom(0.1); e.Handled = true; }
+            else if (e.KeyCode == Keys.Add || e.KeyCode == Keys.Oemplus) { viewCamera.ZoomBy(0.85); e.Handled = true; }
+            else if (e.KeyCode == Keys.Subtract || e.KeyCode == Keys.OemMinus) { viewCamera.ZoomBy(1.0 / 0.85); e.Handled = true; }
             if (e.Handled) { UpdateCameraLabel(); RenderStage0(); }
         };
         layout.Controls.Add(canvas, 0, 2);
@@ -920,6 +946,7 @@ public sealed class DqixPlayerStage0Panel : UserControl
     public bool SmoothMotionEnabled { get { return smoothMotion; } }
     public double PlaybackSpeed { get { return playbackSpeed; } }
     public double PlaybackTimeSeconds { get { return clipTimeSeconds; } }
+    public bool HatEnabled { get { return hatEnabled; } }
     public int PlaybackFrame { get { return currentClip == null ? 0 : DqixPlayerStage2Playback.FrameIndex(currentClip, clipTimeSeconds); } }
     public List<DqixPlayerStage2Clip> Stage2Clips
     {
@@ -1018,8 +1045,10 @@ public sealed class DqixPlayerStage0Panel : UserControl
                 DqixPlayerStage0Set set = DqixPlayerStage0Catalog.CreateSet(rigId);
                 foreach (string member in set.BaseMembers()) RequirePresent(loaded, member, missing);
                 RequirePresent(loaded, set.WeaponMember, missing);
+                if (!String.IsNullOrEmpty(set.ShieldMember)) RequirePresent(loaded, set.ShieldMember, missing);
                 RequirePresent(loaded, set.RigSourceMember, missing);
                 foreach (string headMember in DqixPlayerStage1Catalog.HeadMembers(rigId)) RequirePresent(loaded, headMember, missing);
+                foreach (string hatMember in DqixPlayerStage1Catalog.HatMembers(rigId)) RequirePresent(loaded, hatMember, missing);
                 DqixPlayerStage0Sources.Member rigMember = loaded.Require(set.RigSourceMember);
                 if (String.IsNullOrEmpty(rigMember.NativePath) || !File.Exists(rigMember.NativePath)) missing.Add(set.RigSourceMember + " native NSBMD member");
             }
@@ -1119,6 +1148,16 @@ public sealed class DqixPlayerStage0Panel : UserControl
 
     bool ValidateAndSetClip(DqixPlayerStage2Clip clip)
     {
+        if (clip == null)
+        {
+            status.Text = "Clip rejected (" + activeRigId + "): no clip is available for this rig.";
+            return false;
+        }
+        if (!DqixPlayerStage2Playback.ClipBelongsToRig(clip, activeRigId))
+        {
+            status.Text = "Clip rejected (" + activeRigId + "): clip \"" + clip.Name + "\" belongs to " + (clip.RigId ?? "no rig") + ".";
+            return false;
+        }
         try
         {
             RigRenderCache cache = EnsureRigCache(activeRigId);
@@ -1171,7 +1210,10 @@ public sealed class DqixPlayerStage0Panel : UserControl
                 DqixPlayerStage1HairTextureLoader.Bind(headMesh, stage1.HairFor(rigId));
             cache.HeadMeshes.Add(headMesh);
         }
+        cache.HatPart = DqixPlayerStage1Catalog.HatPart(rigId);
+        cache.HatMesh = sources.Resolve(provider, cache.HatPart.Member, token);
         cache.WeaponMesh = sources.Resolve(provider, set.WeaponMember, token);
+        if (!String.IsNullOrEmpty(set.ShieldMember)) cache.ShieldMesh = sources.Resolve(provider, set.ShieldMember, token);
         byte[] nativeBytes = sources.ReadVerifiedNative(set.RigSourceMember);
         DqixPlayerStage0Sources.Member rigMember = sources.Require(set.RigSourceMember);
         cache.RigModel = DqixNsbmd.Read(nativeBytes, rigMember.NativePath);
@@ -1224,7 +1266,16 @@ public sealed class DqixPlayerStage0Panel : UserControl
         currentClip = null;
         clipTimeSeconds = 0; anchorSourceSeconds = 0; playbackClock.Reset(); lastDrawnFrame = -1;
         DqixPlayerStage2Clip candidate = SelectedChoice();
-        if (candidate != null) { if (!ValidateAndSetClip(candidate)) { UpdatePlayButton(); UpdatePlaybackTimer(); return; } }
+        if (candidate == null || !ValidateAndSetClip(candidate))
+        {
+            // No clip from this rig is usable: stop playback and clear the old pose instead of freezing it.
+            if (candidate == null) status.Text = "Clip rejected (" + activeRigId + "): no clip is available for this rig.";
+            playing = false;
+            ClearCanvasImage();
+            UpdatePlayButton();
+            UpdatePlaybackTimer();
+            return;
+        }
         UpdatePlayButton(); UpdatePlaybackTimer();
         if (render) RenderStage0();
     }
@@ -1285,14 +1336,15 @@ public sealed class DqixPlayerStage0Panel : UserControl
 
     void UpdatePlaybackTimer()
     {
-        bool shouldRun = playing && Configured && currentClip != null && IsHandleCreated && Visible && !IsDisposed && !Disposing;
+        bool clipMatchesRig = DqixPlayerStage2Playback.ClipBelongsToRig(currentClip, activeRigId);
+        bool shouldRun = playing && Configured && currentClip != null && IsHandleCreated && Visible && !IsDisposed && !Disposing
+            && clipMatchesRig;
         if (shouldRun)
         {
-            if (!playbackTimer.Enabled)
-            {
+            // A rig or clip switch resets the clock; anchor it again even when the timer stayed on.
+            if (DqixPlayerStage2Playback.NeedsClockReanchor(playbackTimer.Enabled, playbackClock.IsRunning, playing, clipMatchesRig))
                 ReanchorPlaybackClock();
-                playbackTimer.Start();
-            }
+            if (!playbackTimer.Enabled) playbackTimer.Start();
         }
         else
         {
@@ -1311,14 +1363,32 @@ public sealed class DqixPlayerStage0Panel : UserControl
     void OnPlaybackTick()
     {
         if (!Configured || !playing || currentClip == null) return;
+        string rigId = CurrentRigId();
+        if (!String.Equals(rigId, activeRigId, StringComparison.Ordinal) || !DqixPlayerStage2Playback.ClipBelongsToRig(currentClip, rigId))
+        {
+            // The rig changed under a running clip: reselect this rig's own clip before drawing again.
+            ActivateRig(true);
+            return;
+        }
         double seconds = CurrentSourceSeconds();
         if (currentClip.DurationSeconds > 0) seconds = DqixPreviewTiming.ModelWrapTime(seconds, currentClip.DurationSeconds);
         clipTimeSeconds = seconds;
         int frame = DqixPlayerStage2Playback.FrameIndex(currentClip, seconds);
         bool changed = frame != lastDrawnFrame;
-        if (!smoothMotion && !changed) return;
+        if (!smoothMotion && !changed)
+        {
+            if (!playbackClock.IsRunning) { anchorSourceSeconds = clipTimeSeconds; playbackClock.Restart(); }
+            return;
+        }
         Bitmap bitmap;
-        if (!RenderStage0Bitmap(DefaultWidth, DefaultHeight, out bitmap)) { playbackTimer.Stop(); return; }
+        if (!RenderStage0Bitmap(DefaultWidth, DefaultHeight, out bitmap))
+        {
+            playing = false;
+            ClearCanvasImage();
+            UpdatePlayButton();
+            UpdatePlaybackTimer();
+            return;
+        }
         ShowBitmap(bitmap);
         lastDrawnFrame = frame;
         anchorSourceSeconds = clipTimeSeconds;
@@ -1365,6 +1435,20 @@ public sealed class DqixPlayerStage0Panel : UserControl
         }
         finally { suppressPlaybackChange = false; }
         if (playing) ReanchorPlaybackClock();
+        if (Configured && currentClip != null) RenderStage0();
+    }
+
+    public void SetHat(bool value)
+    {
+        if (hatEnabled == value)
+        {
+            if (hatCheck.Checked != value) { suppressHatChange = true; try { hatCheck.Checked = value; } finally { suppressHatChange = false; } }
+            return;
+        }
+        hatEnabled = value;
+        suppressHatChange = true;
+        try { hatCheck.Checked = value; }
+        finally { suppressHatChange = false; }
         if (Configured && currentClip != null) RenderStage0();
     }
 
@@ -1467,6 +1551,15 @@ public sealed class DqixPlayerStage0Panel : UserControl
         if (old != null && !ReferenceEquals(old, bitmap)) old.Dispose();
     }
 
+    void ClearCanvasImage()
+    {
+        Image old = canvas.Image;
+        canvas.Image = null;
+        if (lastBitmap != null && !ReferenceEquals(lastBitmap, old)) lastBitmap.Dispose();
+        lastBitmap = null;
+        if (old != null) old.Dispose();
+    }
+
     public bool RenderStage0ToFile(string path)
     {
         if (String.IsNullOrEmpty(path)) throw new ArgumentException("A PNG output path is required.", "path");
@@ -1492,11 +1585,17 @@ public sealed class DqixPlayerStage0Panel : UserControl
         try
         {
             string rigId = CurrentRigId();
-            if (!String.Equals(rigId, activeRigId, StringComparison.Ordinal)) { activeRigId = rigId; }
+            if (!String.Equals(rigId, activeRigId, StringComparison.Ordinal) || !DqixPlayerStage2Playback.ClipBelongsToRig(currentClip, rigId))
+            {
+                // Pick the clip for the rig now shown; an old-rig clip must never be posed on it.
+                ActivateRig(false);
+                rigId = CurrentRigId();
+            }
             string placement = weaponChoice.SelectedIndex == 1 ? DqixPlayerStage0Catalog.PlacementBack : DqixPlayerStage0Catalog.PlacementHand;
             DqixPlayerStage0Set set = DqixPlayerStage0Catalog.CreateSet(rigId);
             DqixPlayerStage2Clip clip = currentClip;
             if (clip == null) { status.Text = "Stage 2 render rejected: no compatible clip is selected for " + rigId + "."; return false; }
+            if (!DqixPlayerStage2Playback.ClipBelongsToRig(clip, rigId)) { status.Text = "Stage 2 render rejected: clip \"" + clip.Name + "\" belongs to " + (clip.RigId ?? "no rig") + ", not " + rigId + "."; return false; }
             RigRenderCache cache = EnsureRigCache(rigId);
             DqixPlayerStage2Catalog.ValidateClipForRig(clip, rigId, cache.RigModel.Nodes.Count);
             double absoluteFrame = DqixPlayerStage2Playback.AbsoluteFramePosition(clip, clipTimeSeconds);
@@ -1523,7 +1622,36 @@ public sealed class DqixPlayerStage0Panel : UserControl
             DqixNativeBone headBone = cache.Rig.Require(DqixPlayerStage1Catalog.BoneHead);
             Matrix3D attachmentBoneWorld = boneWorlds[attachmentBone.Index];
             Matrix3D headWorld = boneWorlds[headBone.Index];
-            DqixPlayerStage1Composition composition = DqixPlayerStage1Composer.Build(cache.BaseMeshes, cache.HeadMeshes, cache.WeaponMesh, headWorld, attachment, attachmentBoneWorld, pose, token);
+            DqixPlayerStage0Attachment shieldAttachment = null;
+            Matrix3D shieldBoneWorld = Matrix3D.Identity;
+            if (cache.ShieldMesh != null)
+            {
+                shieldAttachment = DqixPlayerStage0Attachments.ResolveShield(rigId);
+                shieldBoneWorld = boneWorlds[cache.Rig.Require(shieldAttachment.BoneName).Index];
+            }
+            List<DqixModelMesh> shownHeadMeshes = new List<DqixModelMesh>();
+            List<string> headLabels = new List<string>();
+            shownHeadMeshes.Add(cache.HeadMeshes[0]);
+            headLabels.Add(cache.HeadCatalog[0].Role.ToLowerInvariant() + " " + cache.HeadCatalog[0].Member);
+            if (hatEnabled)
+            {
+                shownHeadMeshes.Add(cache.HatMesh);
+                headLabels.Add("hat " + cache.HatPart.Member + " (hair hidden)");
+            }
+            else
+            {
+                shownHeadMeshes.Add(cache.HeadMeshes[1]);
+                headLabels.Add(cache.HeadCatalog[1].Role.ToLowerInvariant() + " " + cache.HeadCatalog[1].Member);
+            }
+            int headParts = 0;
+            foreach (DqixModelMesh mesh in shownHeadMeshes) headParts += mesh.Parts.Count;
+            string headText = String.Join(" + ", headLabels.ToArray());
+            DqixPlayerStage1Composition composition = DqixPlayerStage1Composer.Build(cache.BaseMeshes, shownHeadMeshes, cache.WeaponMesh, headWorld, attachment, attachmentBoneWorld, pose, cache.ShieldMesh, shieldBoneWorld, token);
+            if (shieldAttachment != null)
+            {
+                composition.ShieldBoneName = shieldAttachment.BoneName;
+                composition.ShieldEvidence = shieldAttachment.Evidence;
+            }
             List<DqixPlayerPreviewRenderPart> inputs = new List<DqixPlayerPreviewRenderPart>();
             inputs.Add(new DqixPlayerPreviewRenderPart
             {
@@ -1534,12 +1662,8 @@ public sealed class DqixPlayerStage0Panel : UserControl
             bitmap = DqixPlayerPreviewRenderAdapter.RenderRestPose(inputs, viewCamera, width, height, BackgroundR, BackgroundG, BackgroundB, token);
             lastStage1Composition = composition;
             lastDrawnFrame = frame;
-            int baseParts = 0, headParts = 0;
+            int baseParts = 0;
             foreach (DqixModelMesh mesh in cache.BaseMeshes) baseParts += mesh.Parts.Count;
-            foreach (DqixModelMesh mesh in cache.HeadMeshes) headParts += mesh.Parts.Count;
-            List<string> headLabels = new List<string>();
-            foreach (DqixPlayerStage1Part headPart in cache.HeadCatalog) headLabels.Add(headPart.Role.ToLowerInvariant() + " " + headPart.Member);
-            string headText = String.Join(" + ", headLabels.ToArray());
             DqixPlayerStage1HairTexture hair = stage1.HairFor(rigId);
             string poseText = String.Format(CultureInfo.InvariantCulture,
                 "{0} {1} \"{2}\" [{3}] frame {4}/{5} ({6:0.###} s source, {7}, {8:0.##}x, {9}) loop start frame {10}",
@@ -1549,13 +1673,15 @@ public sealed class DqixPlayerStage0Panel : UserControl
                 ? String.Format(CultureInfo.InvariantCulture, "{0} NSBCA in {1} nested pack(s), {2} BCFG; {3}", stage1.PcClips, stage1.PcNestedPacks, stage1.PcBcfgs, stage1.CharaMpLoaded ? "chara_mp.gp2 loaded" : "chara_mp.gp2 absent: nested fallback")
                 : String.Format(CultureInfo.InvariantCulture, "{0} NSBCA, {1} BCFG", stage1.PdClips, stage1.PdBcfgs);
             status.Text = String.Format(CultureInfo.InvariantCulture,
-                "{0} | {1} | {2} -> bone {3} at ({4:0.00}, {5:0.00}, {6:0.00}) | base {7} ({8} parts) + head {9} ({10} parts, bone {11}) + sword {12} ({13} parts) | {14} | bg RGB {15},{16},{17} | wpnpos.bin sha256 {18}...{19} | exact d_<->p_ pairs in manifests: {20} | {21} | {22} | {23} | {24} | {25}",
+                "{0} | {1} | {2} -> bone {3} at ({4:0.00}, {5:0.00}, {6:0.00}) | base {7} ({8} parts) + head {9} ({10} parts, bone {11}) + sword {12} ({13} parts) + shield {14} ({15} parts, bone {16} at ({17:0.00}, {18:0.00}, {19:0.00})) | {20} | bg RGB {21},{22},{23} | wpnpos.bin sha256 {24}...{25} | exact d_<->p_ pairs in manifests: {26} | {27} | {28} | {29} | {30} | {31} | shield: {32} | hat: {33}",
                 set.DisplayName, poseText, placement, composition.BoneName, composition.WeaponOrigin.X, composition.WeaponOrigin.Y, composition.WeaponOrigin.Z,
                 String.Join(" + ", cache.BaseNames.ToArray()), baseParts, headText, headParts, DqixPlayerStage1Catalog.BoneHead, set.WeaponMember, composition.WeaponPartCount,
+                set.ShieldMember, composition.ShieldPartCount, composition.ShieldBoneName, composition.ShieldOrigin.X, composition.ShieldOrigin.Y, composition.ShieldOrigin.Z,
                 hair.Evidence, BackgroundR, BackgroundG, BackgroundB,
                 DqixWeaponPositionTable.ExpectedSha256.Substring(0, 8), DqixWeaponPositionTable.ExpectedSha256.Substring(56), pairCount,
                 composition.Evidence, clip.ProofNote, clip.Evidence, archiveText,
-                rigId == DqixPlayerStage0Catalog.RigPc ? stage1.PcEvidence : stage1.IdleEvidence);
+                rigId == DqixPlayerStage0Catalog.RigPc ? stage1.PcEvidence : stage1.IdleEvidence, composition.ShieldEvidence,
+                hatEnabled ? "on (" + cache.HatPart.Member + ", hair hidden)" : "off (default; hair shown)");
             return true;
         }
         catch (Exception ex)

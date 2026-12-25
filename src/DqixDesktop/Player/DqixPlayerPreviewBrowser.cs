@@ -20,7 +20,7 @@ public sealed class DqixPlayerPreviewBrowser : UserControl
     private readonly CheckBox showDiagnostic = new CheckBox();
     private bool suppressDiagnosticToggle;
     private bool diagnosticVisible;
-    private bool dragging;
+    private bool dragging, panning;
     private Point lastMouse;
     private DqixEquipmentInventoryModel inventory;
     private readonly DqixPlayerPreviewSession session = new DqixPlayerPreviewSession();
@@ -77,32 +77,37 @@ public sealed class DqixPlayerPreviewBrowser : UserControl
         canvas.Dock = DockStyle.Fill; canvas.SizeMode = PictureBoxSizeMode.Zoom; canvas.BackColor = Color.FromArgb(28, 32, 42); canvas.Name = "PlayerPreviewCanvas"; preview.Controls.Add(canvas, 0, 2);
         canvas.TabStop = true;
         canvas.MouseDown += delegate(object sender, MouseEventArgs e) {
-            if (e.Button != MouseButtons.Left) return;
-            canvas.Focus(); dragging = true; lastMouse = e.Location; canvas.Capture = true;
+            canvas.Focus();
+            if (e.Button == MouseButtons.Left) dragging = true;
+            else if (e.Button == MouseButtons.Right) panning = true;
+            else return;
+            lastMouse = e.Location; canvas.Capture = true;
         };
         canvas.MouseMove += delegate(object sender, MouseEventArgs e) {
-            if (!dragging) return;
-            session.Camera.Orbit((e.X - lastMouse.X) * 0.01, (e.Y - lastMouse.Y) * 0.01);
+            if (!dragging && !panning) return;
+            if (dragging) session.Camera.Orbit((e.X - lastMouse.X) * 0.01, (e.Y - lastMouse.Y) * 0.01);
+            else session.Camera.Pan(e.X - lastMouse.X, e.Y - lastMouse.Y);
             lastMouse = e.Location; UpdateCamera();
         };
-        canvas.MouseUp += delegate { dragging = false; canvas.Capture = false; };
-        canvas.MouseCaptureChanged += delegate { if (!canvas.Capture) dragging = false; };
-        canvas.MouseWheel += delegate(object sender, MouseEventArgs e) { session.Camera.Zoom(e.Delta > 0 ? -0.1 : 0.1); UpdateCamera(); };
+        canvas.MouseUp += delegate { dragging = false; panning = false; canvas.Capture = false; };
+        canvas.MouseCaptureChanged += delegate { if (!canvas.Capture) { dragging = false; panning = false; } };
+        canvas.MouseWheel += delegate(object sender, MouseEventArgs e) { session.Camera.ZoomBy(e.Delta > 0 ? 0.85 : 1.0 / 0.85); UpdateCamera(); };
         canvas.KeyDown += delegate(object sender, KeyEventArgs e) {
             if (e.KeyCode == Keys.Left) { session.Camera.Orbit(-0.1, 0); e.Handled = true; }
             else if (e.KeyCode == Keys.Right) { session.Camera.Orbit(0.1, 0); e.Handled = true; }
             else if (e.KeyCode == Keys.Up) { session.Camera.Orbit(0, -0.1); e.Handled = true; }
             else if (e.KeyCode == Keys.Down) { session.Camera.Orbit(0, 0.1); e.Handled = true; }
-            else if (e.KeyCode == Keys.Add || e.KeyCode == Keys.Oemplus) { session.Camera.Zoom(-0.1); e.Handled = true; }
-            else if (e.KeyCode == Keys.Subtract || e.KeyCode == Keys.OemMinus) { session.Camera.Zoom(0.1); e.Handled = true; }
+            else if (e.KeyCode == Keys.Add || e.KeyCode == Keys.Oemplus) { session.Camera.ZoomBy(0.85); e.Handled = true; }
+            else if (e.KeyCode == Keys.Subtract || e.KeyCode == Keys.OemMinus) { session.Camera.ZoomBy(1.0 / 0.85); e.Handled = true; }
             if (e.Handled) UpdateCamera();
         };
         FlowLayoutPanel cameraTools = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         Button left = new Button { Text = "Rotate left", AutoSize = true }; left.Click += delegate { session.Camera.Orbit(-15, 0); UpdateCamera(); };
         Button right = new Button { Text = "Rotate right", AutoSize = true }; right.Click += delegate { session.Camera.Orbit(15, 0); UpdateCamera(); };
-        Button zoomIn = new Button { Text = "Zoom +", AutoSize = true }; zoomIn.Click += delegate { session.Camera.Zoom(-0.1); UpdateCamera(); };
-        Button zoomOut = new Button { Text = "Zoom -", AutoSize = true }; zoomOut.Click += delegate { session.Camera.Zoom(0.1); UpdateCamera(); };
-        camera.AutoSize = true; camera.Name = "CameraState"; cameraTools.Controls.Add(left); cameraTools.Controls.Add(right); cameraTools.Controls.Add(zoomIn); cameraTools.Controls.Add(zoomOut); cameraTools.Controls.Add(camera);
+        Button zoomIn = new Button { Text = "Zoom +", AutoSize = true }; zoomIn.Click += delegate { session.Camera.ZoomBy(0.85); UpdateCamera(); };
+        Button zoomOut = new Button { Text = "Zoom -", AutoSize = true }; zoomOut.Click += delegate { session.Camera.ZoomBy(1.0 / 0.85); UpdateCamera(); };
+        Button resetView = new Button { Text = "Reset view", Name = "PlayerPreviewResetView", AutoSize = true }; resetView.AccessibleName = "Reset camera to the default view"; resetView.Click += delegate { session.Camera.Reset(); UpdateCamera(); };
+        camera.AutoSize = true; camera.Name = "CameraState"; cameraTools.Controls.Add(left); cameraTools.Controls.Add(right); cameraTools.Controls.Add(zoomIn); cameraTools.Controls.Add(zoomOut); cameraTools.Controls.Add(resetView); cameraTools.Controls.Add(camera);
         preview.Controls.Add(cameraTools, 0, 3);
         FlowLayoutPanel animationTools = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         animationTools.Controls.Add(new Label { Text = "Animation", AutoSize = true, Margin = new Padding(3, 7, 3, 3) });

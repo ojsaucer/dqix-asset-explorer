@@ -2433,7 +2433,10 @@ public sealed class DqixModelResources
             var only = meshes[0];
             merged.InstanceWorld = only.InstanceWorld;
             merged.BindPositions = only.BindPositions;
+            merged.JointNames.AddRange(only.JointNames);
             merged.JointParent = only.JointParent;
+            merged.JointHasMesh = only.JointHasMesh;
+            merged.JointShapeCount = only.JointShapeCount;
             merged.JointRestLocal = only.JointRestLocal;
             merged.JointStaticAbove = only.JointStaticAbove;
             merged.JointInverseBind = only.JointInverseBind;
@@ -2671,6 +2674,34 @@ public sealed class DqixModelResources
                             meshes[index] = DqixModelGeometry.Read(daes[index], token, hidden, drawMaterials);
                         }
                     }
+                    // Node type evidence: count native render-script shapes attached to each node so the
+                    // hierarchy can label a joint as a mesh node or a node only. No shape is guessed.
+                    if (nativeScene != null && nativeScene.RenderDraws.Count > 0)
+                    {
+                        var nodeDraws = new Dictionary<int, int>();
+                        foreach (DqixNsbmdDraw draw in nativeScene.RenderDraws)
+                        {
+                            if (draw.NodeIndex < 0 || draw.ShapeIndex < 0 || draw.ShapeIndex >= nativeScene.Shapes.Count) continue;
+                            int count;
+                            nodeDraws.TryGetValue(draw.NodeIndex, out count);
+                            nodeDraws[draw.NodeIndex] = count + 1;
+                        }
+                        foreach (var parsed in meshes)
+                        {
+                            if (parsed.JointNames == null || parsed.JointNames.Count == 0) continue;
+                            bool[] hasMesh = new bool[parsed.JointNames.Count];
+                            int[] shapeCount = new int[parsed.JointNames.Count];
+                            for (int j = 0; j < parsed.JointNames.Count; j++)
+                            {
+                                string jointName = parsed.JointNames[j] ?? "";
+                                if (jointName.Length == 0) continue;
+                                DqixNsbmdNode node = nativeScene.Nodes.FirstOrDefault(n => String.Equals(n.Name ?? "", jointName, StringComparison.OrdinalIgnoreCase));
+                                int count;
+                                if (node != null && nodeDraws.TryGetValue(node.Index, out count)) { shapeCount[j] = count; hasMesh[j] = count > 0; }
+                            }
+                            parsed.JointHasMesh = hasMesh; parsed.JointShapeCount = shapeCount;
+                        }
+                    }
                     // Phase 3: capture the native texture resource for pattern frame resolution.
                     DqixTextureEvidence.Resource nativeResource = null;
                     try { nativeResource = DqixTextureEvidence.Read(copy); } catch { }
@@ -2856,7 +2887,7 @@ public sealed class DqixModelResources
                         bool identityMismatch = b != null && b.Address != null &&
                             (b.Address.ConverterMaterialName != part.MaterialName || b.Address.ConverterModelName != part.ModelName);
                         // Phase 3: keep the native addressing on the part so material (BTA0) UV SRT can be applied per frame.
-                        if (b != null) part.Address = b.Address;
+                        if (b != null) { part.Address = b.Address; part.MaterialTextureName = b.TextureName; }
                         if (identityMismatch) part.Reason = "Native model/material name and converter index identity differ.";
                         // A textureless material resolved to its native diffuse colour renders as a flat base colour.
                         // It carries no texture, no UV dependency and no sampling, so it is settled here. The reason

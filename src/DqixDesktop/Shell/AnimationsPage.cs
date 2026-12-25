@@ -354,6 +354,7 @@ namespace Dqix.Working
         bool playing;
         readonly List<ClipRow> rows = new List<ClipRow>();
         CancellationTokenSource loadCancellation;
+        int loadGeneration;
         string workspace;
         bool loaded;
         bool scanComplete;
@@ -526,6 +527,8 @@ namespace Dqix.Working
         {
             workspace = root;
             loaded = false;
+            loadGeneration++;
+            if (loadCancellation != null) { try { loadCancellation.Cancel(); } catch (ObjectDisposedException) { } }
             scanComplete = false;
             pendingClipName = pendingClipHash = pendingClipDisplay = null;
         }
@@ -632,14 +635,17 @@ namespace Dqix.Working
             if (loadCancellation != null) { loadCancellation.Cancel(); loadCancellation.Dispose(); }
             loadCancellation = new CancellationTokenSource();
             CancellationToken token = loadCancellation.Token;
+            int generation = ++loadGeneration;
             status.Text = "Animations: scanning " + workspace + " on a worker...";
             Task.Run(delegate { return Scan(workspace, token); }, token).ContinueWith(delegate(Task<ScanResult> task)
             {
-                if (IsDisposed) return;
+                if (IsDisposed || generation != loadGeneration) return;
                 try
                 {
                     BeginInvoke((Action)delegate
                     {
+                        // An older scan that finishes late must never replace the current workspace or scan.
+                        if (IsDisposed || generation != loadGeneration) return;
                         using (DqixViewerTrace.Begin("animations.complete"))
                         {
                         rows.Clear();

@@ -159,6 +159,18 @@ function Invoke-FirstOpenProof {
             $panel.SetSelection(1, 1)
             Assert-True ($panel.Stage0StatusText -match 'chara_pc' -and $panel.Stage0StatusText -match 'Back -> bone chest') "chara_pc switch places the sword on the back at bone chest: $Label" $panel.Stage0StatusText
             Assert-True ($null -ne $panel.SelectedClip -and $panel.SelectedClip.Name -eq 'stand') "chara_pc opens on its stand idle clip: $Label" ''
+            $clipBox = $panel.Controls.Find('Stage0Clip', $true)[0]
+            Assert-True ($panel.SelectedClip.RigId -eq 'chara_pc' -and @($panel.Stage2Clips | Where-Object { $_.RigId -ne 'chara_pc' }).Count -eq 0 -and @($panel.Stage2Clips).Count -eq $clipBox.Items.Count) "chara_pc switch leaves only chara_pc clips in the picker: $Label" ''
+            # Stepped playback must keep advancing after a rig switch instead of freezing on frame 0.
+            $panel.SetSmoothMotion($false)
+            $panel.SetSelection(1, 1)
+            $switchTime = $panel.PlaybackTimeSeconds
+            $tickMethod = [DqixPlayerStage0Panel].GetMethod('OnPlaybackTick', [Reflection.BindingFlags]'Instance,NonPublic')
+            $tickMethod.Invoke($panel, @())
+            Start-Sleep -Milliseconds 240
+            $tickMethod.Invoke($panel, @())
+            Assert-True ($panel.PlaybackTimeSeconds -gt $switchTime -and $panel.PlaybackFrame -ne 0 -and $panel.SelectedClip.RigId -eq 'chara_pc') "chara_pc stepped playback advances after the rig switch: $Label" ("time=$($panel.PlaybackTimeSeconds) frame=$($panel.PlaybackFrame)")
+            $panel.SetSmoothMotion($true)
             Assert-True ($panel.Stage0StatusText.Contains('p_b090.nsbmd') -and $panel.Stage0StatusText.Contains('p_f004.nsbmd') -and $panel.Stage0StatusText.Contains('p_w024.nsbmd')) "chara_pc status names its base, face and sword members: $Label" $panel.Stage0StatusText
             $pcPng = Join-Path $scratch 'chara-pc-back.png'
             Assert-True ($panel.RenderStage0ToFile($pcPng)) "chara_pc on-back render to PNG succeeded: $Label" $panel.Stage0StatusText
@@ -177,6 +189,7 @@ function Invoke-FirstOpenProof {
 
             $panel.SetSelection(0, 1)
             Assert-True ($panel.Stage0StatusText -match 'chara_pd' -and $panel.Stage0StatusText -match 'Back -> bone chest' -and $null -ne $panel.SelectedClip -and $panel.SelectedClip.Name -eq 'md0201m') "chara_pd keeps its idle clip with the sword on the back: $Label" $panel.Stage0StatusText
+            Assert-True ($panel.SelectedClip.RigId -eq 'chara_pd' -and @($panel.Stage2Clips | Where-Object { $_.RigId -ne 'chara_pd' }).Count -eq 0 -and @($panel.Stage2Clips).Count -eq $clipBox.Items.Count) "chara_pd switch back leaves only chara_pd clips in the picker: $Label" ''
             $panel.SetSelection(0, 0)
             Assert-True ($panel.Stage0StatusText -match 'chara_pd' -and $panel.Stage0StatusText -match 'Hand -> bone weaponR') "chara_pd returns to the sword in hand: $Label" $panel.Stage0StatusText
 

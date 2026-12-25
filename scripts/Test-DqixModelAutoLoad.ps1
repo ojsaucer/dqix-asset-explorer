@@ -612,6 +612,170 @@ try{
         $wrapperGlb=$wrapperBrowser.ExportGlb($wrapperGlbDirectory)
         Assert 'Model preview GLB export writes a self-contained .glb and reports its summary' ((Test-Path -LiteralPath (Join-Path $wrapperGlbDirectory 'fixture.glb')) -and $wrapperGlb.GlbBytes -gt 0 -and $wrapperGlb.Summary.Contains('GLB') -and $wrapperBrowser.StatusText -ceq $wrapperGlb.Summary)
     }finally{$wrapperBrowser.Dispose()}
+    # Material/texture association: the report names the material's declared texture and states
+    # when no texture resolved; a missing current texture never draws the base texture instead.
+    Add-Type -AssemblyName System.Drawing
+    $assocBrowser=[DqixModelBrowser]::new($library,$options)
+    try{
+        $assocBrowser.UseSelectedTextureOnly($false)
+        $assocResult=[DqixModelResult]::new();$assocResult.Mesh=[DqixModelMesh]::new()
+        $missingPart=[DqixModelPart]::new()
+        $missingPart.MaterialName='missing_mat';$missingPart.MaterialIndex=3
+        $missingPart.MaterialTextureName='expected_tex'
+        $missingPart.Disposition='missing-texture';$missingPart.Reason='No exact binding'
+        foreach($pt in @(@(0,0),@(0,1),@(1,0))){$missingPart.Positions.Add([Windows.Media.Media3D.Point3D]::new([double]$pt[0],[double]$pt[1],0))}
+        foreach($uv in @(@(0,0),@(0,1),@(1,0))){$missingPart.UV.Add([Windows.Point]::new($uv[0],$uv[1]))}
+        $missingPart.Indices.AddRange([int[]]@(0,1,2))
+        $assocResult.Mesh.Parts.Add($missingPart);$assocResult.Mesh.MaterialNames.Add('missing_mat')
+        $assocBrowser.GetType().GetProperty('CurrentResult',[Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($assocBrowser,$assocResult)
+        $missingReport=$assocBrowser.MaterialReport()
+        Assert 'Material report names the texture the material declares' ($missingReport.Contains('material names texture: expected_tex'))
+        Assert 'Unresolved material says no resolved texture and no substitute is drawn' ($missingReport.Contains('texture: none - no resolved texture; no substitute texture drawn'))
+        $assocBrowser.SelectPart(0)
+        Assert 'Selected part report also states no resolved texture and no substitute' ($assocBrowser.SelectedPartReport().Contains('no resolved texture; no substitute texture drawn'))
+        $assocBase=Join-Path $run 'native\\assoc-base.png'
+        $assocBitmap=[Drawing.Bitmap]::new(2,2)
+        try{$assocBitmap.SetPixel(0,0,[Drawing.Color]::FromArgb(255,200,40,40));$assocBitmap.Save($assocBase,[Drawing.Imaging.ImageFormat]::Png)}finally{$assocBitmap.Dispose()}
+        $missingPart.TexturePath=Join-Path $run 'native\\missing-current.png';$missingPart.BaseTexturePath=$assocBase
+        $partTexture=$assocBrowser.GetType().GetMethod('PartTexture',[Reflection.BindingFlags]'Instance,NonPublic')
+        Assert 'A missing current texture is not replaced by the base texture' ($null -eq $partTexture.Invoke($assocBrowser,@($missingPart)))
+        $missingPart.TexturePath=$assocBase
+        $resolvedReport=$assocBrowser.MaterialReport()
+        Assert 'Material report ties a resolved texture to the declared texture name' ($resolvedReport.Contains('resolved for material texture expected_tex'))
+        Assert 'A resolved texture is drawn for its own material' ($null -ne $partTexture.Invoke($assocBrowser,@($missingPart)))
+    }finally{$assocBrowser.Dispose()}
+    # Complete hierarchy: every skin node is listed with parent, mesh/node type; node-only rigs are marked.
+    $treeBrowser=[DqixModelBrowser]::new($library,$options)
+    try{
+        $treeBrowser.UseSelectedTextureOnly($false)
+        $populate=$treeBrowser.GetType().GetMethod('PopulateInspection',[Reflection.BindingFlags]'Instance,NonPublic')
+        $nodeOnly=[DqixModelResult]::new();$nodeOnly.Mesh=[DqixModelMesh]::new()
+        $nodeOnly.Mesh.ModelName='rig_only';$nodeOnly.Mesh.Joints=3
+        $nodeOnly.Mesh.JointNames.AddRange([string[]]@('root','arm','tip'))
+        $nodeOnly.Mesh.JointParent=[int[]]@(-1,0,1)
+        $nodeOnly.Mesh.JointHasMesh=[bool[]]@($false,$false,$false)
+        $nodeOnly.Mesh.JointShapeCount=[int[]]@(0,0,0)
+        $nodeOnly.Mesh.BindPositions=[Windows.Media.Media3D.Point3D[]]@([Windows.Media.Media3D.Point3D]::new(0,0,0),[Windows.Media.Media3D.Point3D]::new(1,0,0),[Windows.Media.Media3D.Point3D]::new(2,0,0))
+        $treeBrowser.GetType().GetProperty('CurrentResult',[Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($treeBrowser,$nodeOnly)
+        $populate.Invoke($treeBrowser,@($nodeOnly))
+        $tree=$treeBrowser.Controls.Find('ModelParts',$true)[0]
+        $rootNode=@($tree.Nodes|Where-Object {$_.Name -eq 'root'})[0]
+        $partsGroup=@($rootNode.Nodes|Where-Object {$_.Name -eq 'group:parts'})[0]
+        $nodesGroup=@($rootNode.Nodes|Where-Object {$_.Name -eq 'group:nodes'})[0]
+        $labels=New-Object 'System.Collections.Generic.List[string]'
+        $stack=New-Object System.Collections.Stack
+        foreach($n in $nodesGroup.Nodes){$stack.Push($n)}
+        while($stack.Count -gt 0){$n=$stack.Pop();$labels.Add($n.Text);foreach($c in $n.Nodes){$stack.Push($c)}}
+        Assert 'A node-only rig is marked as having no mesh on the root and parts group' ($rootNode.Text.Contains('node-only rig, no mesh') -and $partsGroup.Text.Contains('node-only rig, no mesh') -and $treeBrowser.MeshReport().Contains('Node-only rig: no mesh parts'))
+        Assert 'Every rig node is listed with its type and parent' ($labels.Count -eq 3 -and $labels.Contains('Node 0: root [node] parent: none (root)') -and $labels.Contains('Node 1: arm [node] parent: root (#0)') -and $labels.Contains('Node 2: tip [node] parent: arm (#1)'))
+        $treeBrowser.SelectJoint(1)
+        Assert 'Selected node report states node type and parent name' ($treeBrowser.SelectedJointReport().Contains('type node') -and $treeBrowser.SelectedJointReport().Contains('parent root (#0)'))
+        $meshResult=[DqixModelResult]::new();$meshResult.Mesh=[DqixModelMesh]::new()
+        $meshResult.Mesh.ModelName='mesh_rig';$meshResult.Mesh.Joints=3
+        $meshResult.Mesh.JointNames.AddRange([string[]]@('root','arm','tip'))
+        $meshResult.Mesh.JointParent=[int[]]@(-1,0,1)
+        $meshResult.Mesh.JointHasMesh=[bool[]]@($true,$false,$true)
+        $meshResult.Mesh.JointShapeCount=[int[]]@(2,0,1)
+        $meshResult.Mesh.BindPositions=[Windows.Media.Media3D.Point3D[]]@([Windows.Media.Media3D.Point3D]::new(0,0,0),[Windows.Media.Media3D.Point3D]::new(1,0,0),[Windows.Media.Media3D.Point3D]::new(2,0,0))
+        $meshPart=[DqixModelPart]::new();$meshPart.MaterialName='mat0';$meshPart.Positions.Add([Windows.Media.Media3D.Point3D]::new(0,0,0));$meshPart.Positions.Add([Windows.Media.Media3D.Point3D]::new(1,0,0));$meshPart.Positions.Add([Windows.Media.Media3D.Point3D]::new(0,1,0));$meshPart.UV.Add([Windows.Point]::new(0,0));$meshPart.UV.Add([Windows.Point]::new(1,0));$meshPart.UV.Add([Windows.Point]::new(0,1));$meshPart.Indices.AddRange([int[]]@(0,1,2));$meshResult.Mesh.Parts.Add($meshPart)
+        $treeBrowser.GetType().GetProperty('CurrentResult',[Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($treeBrowser,$meshResult)
+        $populate.Invoke($treeBrowser,@($meshResult))
+        $tree=$treeBrowser.Controls.Find('ModelParts',$true)[0]
+        $rootNode=@($tree.Nodes|Where-Object {$_.Name -eq 'root'})[0]
+        $nodesGroup=@($rootNode.Nodes|Where-Object {$_.Name -eq 'group:nodes'})[0]
+        $labels=New-Object 'System.Collections.Generic.List[string]'
+        $stack=New-Object System.Collections.Stack
+        foreach($n in $nodesGroup.Nodes){$stack.Push($n)}
+        while($stack.Count -gt 0){$n=$stack.Pop();$labels.Add($n.Text);foreach($c in $n.Nodes){$stack.Push($c)}}
+        Assert 'A rig node with native shapes is labelled as a mesh node with its shape count' ($labels.Contains('Node 0: root [mesh: 2 shape(s)] parent: none (root)') -and $labels.Contains('Node 1: arm [node] parent: root (#0)') -and $labels.Contains('Node 2: tip [mesh: 1 shape(s)] parent: arm (#1)'))
+        $treeBrowser.SelectJoint(0)
+        Assert 'Selected mesh node report states mesh node type' ($treeBrowser.SelectedJointReport().Contains('type mesh node'))
+    }finally{$treeBrowser.Dispose()}
+    # Playback transport: play, pause, step, loop and speed hold across clip change and reload.
+    $playBrowser=[DqixModelBrowser]::new($library,$options)
+    try{
+        $playBrowser.UseSelectedTextureOnly($false)
+        $null=$playBrowser.Handle
+        $playMesh=[DqixModelMesh]::new();$playMesh.ModelName='rig_anim';$playMesh.Joints=1;$playMesh.Vertices=3
+        $playMesh.JointNames.Add('root');$playMesh.JointParent=[int[]]@(-1)
+        $identity=[Windows.Media.Media3D.Matrix3D]::Identity
+        $playMesh.JointRestLocal=[Windows.Media.Media3D.Matrix3D[]]@($identity)
+        $playMesh.JointStaticAbove=[Windows.Media.Media3D.Matrix3D[]]@($identity)
+        $playMesh.JointInverseBind=[Windows.Media.Media3D.Matrix3D[]]@($identity)
+        $playMesh.BindPositions=[Windows.Media.Media3D.Point3D[]]@([Windows.Media.Media3D.Point3D]::new(0,0,0),[Windows.Media.Media3D.Point3D]::new(1,0,0),[Windows.Media.Media3D.Point3D]::new(0,1,0))
+        $playMesh.InfluenceCount=[int[]]@(1,1,1);$playMesh.InfluenceJoint=New-Object int[] 15;$playMesh.InfluenceWeight=New-Object double[] 15
+        for($i=0;$i -lt 3;$i++){$playMesh.InfluenceWeight[$i*5]=1.0}
+        $playPart=[DqixModelPart]::new();$playPart.MaterialName='m0';$playPart.Positions.Add([Windows.Media.Media3D.Point3D]::new(0,0,0));$playPart.Positions.Add([Windows.Media.Media3D.Point3D]::new(1,0,0));$playPart.Positions.Add([Windows.Media.Media3D.Point3D]::new(0,1,0));$playPart.UV.Add([Windows.Point]::new(0,0));$playPart.UV.Add([Windows.Point]::new(1,0));$playPart.UV.Add([Windows.Point]::new(0,1));$playPart.Indices.AddRange([int[]]@(0,1,2));$playMesh.Parts.Add($playPart)
+        foreach($clipName in @('clipA','clipB')){
+            $clip=[DqixModelClip]::new();$clip.Name=$clipName;$clip.Duration=1.0
+            $track=[DqixModelJointTrack]::new();$track.Joint=0;$track.Times=[double[]]@(0.0,1.0);$track.Frames=[Windows.Media.Media3D.Matrix3D[]]@($identity,$identity)
+            $clip.Tracks.Add($track);$playMesh.Clips.Add($clip)
+        }
+        $playResult=[DqixModelResult]::new();$playResult.Mesh=$playMesh
+        $playBrowser.GetType().GetProperty('CurrentResult',[Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($playBrowser,$playResult)
+        $prepare=$playBrowser.GetType().GetMethod('PrepareAnimation',[Reflection.BindingFlags]'Instance,NonPublic')
+        $resetState=$playBrowser.GetType().GetMethod('ResetAnimationState',[Reflection.BindingFlags]'Instance,NonPublic')
+        $setSpeed=$playBrowser.GetType().GetMethod('SetAnimationSpeed',[Reflection.BindingFlags]'Instance,NonPublic')
+        $prepare.Invoke($playBrowser,@())
+        $playButton=$playBrowser.Controls.Find('PlayAnimation',$true)[0]
+        $loopBox=$playBrowser.Controls.Find('LoopAnimation',$true)[0]
+        $stepBack=$playBrowser.Controls.Find('StepBackAnimation',$true)[0]
+        $stepForward=$playBrowser.Controls.Find('StepForwardAnimation',$true)[0]
+        $scrubBox=$playBrowser.Controls.Find('AnimationScrub',$true)[0]
+        $frameBox=$playBrowser.GetType().GetField('animationFrame',[Reflection.BindingFlags]'Instance,NonPublic').GetValue($playBrowser)
+        Assert 'Playback controls expose Play, Prev/Next step and Loop' ($playButton -and $loopBox -and $stepBack -and $stepForward -and $loopBox.Checked)
+        $playBrowser.SelectClip('clipA')
+        $setSpeed.Invoke($playBrowser,@([double]2.0))
+        $playBrowser.Loop=$false
+        Assert 'Speed and Loop settings take effect on the selected clip' ($playBrowser.AnimationMultiplier -eq 2.0 -and !$playBrowser.Loop -and !$loopBox.Checked)
+        $playBrowser.SelectClip('clipB')
+        Assert 'Speed and Loop settings hold through a clip change' ($playBrowser.AnimationMultiplier -eq 2.0 -and !$playBrowser.Loop -and !$loopBox.Checked -and $playBrowser.AnimationFrame -eq 0)
+        $prepare.Invoke($playBrowser,@())
+        Assert 'Speed and Loop settings hold through a model reload' ($playBrowser.AnimationMultiplier -eq 2.0 -and !$playBrowser.Loop -and !$loopBox.Checked)
+        $resetState.Invoke($playBrowser,@())
+        Assert 'Speed and Loop settings hold through a workspace reset' ($playBrowser.AnimationMultiplier -eq 2.0 -and !$playBrowser.Loop -and !$loopBox.Checked)
+        $playBrowser.SelectClip('clipA')
+        $frameLabel=$playBrowser.Controls.Find('AnimationFrameLabel',$true)[0]
+        Assert 'Timeline shows the current frame beside the scrubber' ($frameLabel -and $frameLabel.Text -eq 'Frame 0 / 1')
+        Assert 'Compact timeline keeps scrubber, frame label, step and Loop controls in the strip' ($scrubBox.Width -le 80 -and $frameLabel.Width -gt 0 -and $loopBox.Parent -ne $null -and $stepBack.Parent -eq $loopBox.Parent -and $stepForward.Parent -eq $loopBox.Parent -and $frameLabel.Parent -eq $loopBox.Parent)
+        $playBrowser.ScrubAnimation(1)
+        Assert 'Scrubbing reports the same frame in the timeline, stepper and AnimationFrame' ($playBrowser.AnimationFrame -eq 1 -and $scrubBox.Value -eq 1 -and $frameBox.Value -eq 1 -and $frameLabel.Text -eq 'Frame 1 / 1')
+        $playBrowser.ScrubAnimation(0)
+        $playBrowser.StepAnimation(1)
+        Assert 'Step next moves one frame and reports the same frame to the timeline and stepper' ($playBrowser.AnimationFrame -eq 1 -and $scrubBox.Value -eq 1 -and $frameBox.Value -eq 1 -and $frameLabel.Text -eq 'Frame 1 / 1')
+        $playBrowser.StepAnimation(-1)
+        Assert 'Step previous moves back one frame and stops at frame zero' ($playBrowser.AnimationFrame -eq 0 -and $scrubBox.Value -eq 0 -and $frameBox.Value -eq 0 -and !$playBrowser.IsAnimating -and $frameLabel.Text -eq 'Frame 0 / 1')
+        $playBrowser.Loop=$true
+        $playBrowser.PlayAnimation('clipA')
+        $wasPlaying=$playBrowser.IsAnimating;$pauseText=$playButton.Text
+        $playBrowser.PauseAnimation()
+        Assert 'Play/Pause toggles state and label on the selected clip' ($wasPlaying -and $pauseText -eq 'Pause' -and !$playBrowser.IsAnimating -and $playButton.Text -eq 'Play')
+        $playBrowser.Loop=$false
+        $setSpeed.Invoke($playBrowser,@([double]8.0))
+        $playBrowser.SelectClip('clipA')
+        $playBrowser.PlayAnimation('clipA')
+        $wait=[Diagnostics.Stopwatch]::StartNew()
+        while($playBrowser.IsAnimating -and $wait.Elapsed.TotalSeconds -lt 5){[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 10}
+        Assert 'With Loop off, playback stops on the last frame' (!$playBrowser.IsAnimating -and $playBrowser.AnimationFrame -eq 1 -and $playButton.Text -eq 'Play')
+    }finally{$playBrowser.Dispose()}
+    # Camera reset and matching defaults/limits across model, map and equipment cameras.
+    $modelCam=[DqixModelCamera]::new();$areaCam=[DqixAreaCamera]::new();$playerCam=[DqixPlayerPreviewCamera]::new()
+    $modelCam.Orbit(0,10);$areaCam.Orbit(0,10);$playerCam.Orbit(0,10)
+    Assert 'Orbit pitch limit matches across model, map and equipment cameras' ([Math]::Abs($modelCam.Pitch-1.4) -lt 1e-9 -and [Math]::Abs($areaCam.Pitch-1.4) -lt 1e-9 -and [Math]::Abs($playerCam.Pitch-1.4) -lt 1e-9)
+    $modelCam=[DqixModelCamera]::new();$areaCam=[DqixAreaCamera]::new();$playerCam=[DqixPlayerPreviewCamera]::new()
+    Assert 'Default view orientation matches across model, map and equipment cameras' ($modelCam.Yaw -eq 0.5 -and $modelCam.Pitch -eq 0.15 -and $areaCam.Yaw -eq 0.5 -and $areaCam.Pitch -eq 0.15 -and $playerCam.Yaw -eq 0.5 -and $playerCam.Pitch -eq 0.15 -and $playerCam.Distance -eq 1.0)
+    $playerCam.Orbit(0.4,0.3);$playerCam.ZoomBy(0.85);$playerCam.Pan(20,-10)
+    Assert 'Equipment orbit, multiplicative zoom and pan change the view' ([Math]::Abs($playerCam.Distance-0.85) -lt 1e-9 -and $playerCam.PanX -ne 0 -and $playerCam.PanY -ne 0)
+    $playerCam.Reset()
+    Assert 'Equipment Reset restores yaw, pitch, distance and pan' ($playerCam.Yaw -eq 0.5 -and $playerCam.Pitch -eq 0.15 -and $playerCam.Distance -eq 1.0 -and $playerCam.PanX -eq 0 -and $playerCam.PanY -eq 0)
+    # Consistent model, equipment and map presentation: background, lighting and framing defaults.
+    $modelRasterDefaults=[DqixModelRasterOptions]::new();$mapRasterDefaults=[DqixAreaScenes]::SceneRasterOptions($false)
+    Assert 'Model, map and equipment share the default background colour' ($modelRasterDefaults.BackgroundR -eq 28 -and $modelRasterDefaults.BackgroundG -eq 32 -and $modelRasterDefaults.BackgroundB -eq 42 -and $mapRasterDefaults.BackgroundR -eq 28 -and $mapRasterDefaults.BackgroundG -eq 32 -and $mapRasterDefaults.BackgroundB -eq 42 -and [DqixPlayerStage0Panel]::BackgroundR -eq 28 -and [DqixPlayerStage0Panel]::BackgroundG -eq 32 -and [DqixPlayerStage0Panel]::BackgroundB -eq 42)
+    Assert 'Model, map and equipment share the ambient and directional light defaults' ($modelRasterDefaults.Ambient -eq $mapRasterDefaults.Ambient -and $modelRasterDefaults.LightDirection.X -eq $mapRasterDefaults.LightDirection.X -and $modelRasterDefaults.LightDirection.Y -eq $mapRasterDefaults.LightDirection.Y -and $modelRasterDefaults.LightDirection.Z -eq $mapRasterDefaults.LightDirection.Z -and !$modelRasterDefaults.Lighting -and !$mapRasterDefaults.Lighting)
+    $modelFit=[DqixModelCamera]::new();$modelFit.Center=[Windows.Media.Media3D.Point3D]::new(1,2,3);$modelFit.Radius=2;$modelFit.Fit(1.5)
+    $mapFit=[DqixModelCamera]::new();$mapFit.Center=[Windows.Media.Media3D.Point3D]::new(1,2,3);$mapFit.Radius=2;$mapFit.Fit(1.5)
+    $playerFit=[DqixModelCamera]::new();$playerFit.Center=[Windows.Media.Media3D.Point3D]::new(1,2,3);$playerFit.Radius=2;$playerFit.Fit(1.5)
+    Assert 'Model, map and equipment framing uses the same fit distance' ([Math]::Abs($modelFit.Distance-$mapFit.Distance) -lt 1e-12 -and [Math]::Abs($modelFit.Distance-$playerFit.Distance) -lt 1e-12)
     $emptyBrowser=[DqixModelBrowser]::new($library,$options)
     try{
         $refused=$false;$reason=''

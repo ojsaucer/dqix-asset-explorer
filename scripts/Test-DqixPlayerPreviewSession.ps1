@@ -5,7 +5,7 @@ Add-Type -Path @((Join-Path $PSScriptRoot '..\src\DqixDesktop\Player\DqixEquipme
 function Assert([string]$Name,[bool]$Ok){if(!$Ok){throw "FAIL: $Name"}}
 $s=[DqixPlayerPreviewSession]::new()
 $s.Camera.Orbit(30,100); $s.Camera.Zoom(-5)
-Assert 'camera pitch clamped' ($s.Camera.Pitch -eq 89)
+Assert 'camera pitch clamped' ($s.Camera.Pitch -eq 1.4)
 Assert 'camera distance clamped' ($s.Camera.Distance -eq 0.1)
 $unknown=[DqixEquipmentInventoryRow]@{RowId='u';Slot='weapon';Compatibility='unknown';ThreeDStatus='unknown'}
 Assert 'unknown rejected' (!$s.Select($unknown))

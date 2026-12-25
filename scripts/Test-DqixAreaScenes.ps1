@@ -354,7 +354,7 @@ if(!$SkipRealAreas){
             Pump {$mapPanel.RenderCount -gt $renders}
             Assert 'Panning the map view moves the camera centre' ([Math]::Abs($mapPanel.ViewCenter.X-$centre.X) -gt 0.001)
             $renders=$mapPanel.RenderCount;$mapPanel.FitView();Pump {$mapPanel.RenderCount -gt $renders}
-            Assert 'Fit restores the scene frame orientation' ([Math]::Abs($mapPanel.ViewYaw-0.55) -lt 0.001 -and $mapPanel.ViewDistance -gt 0)
+            Assert 'Fit restores the scene frame orientation' ([Math]::Abs($mapPanel.ViewYaw-0.5) -lt 0.001 -and [Math]::Abs($mapPanel.ViewPitch-0.15) -lt 0.001 -and $mapPanel.ViewDistance -gt 0)
             $phase=$mapPanel.SelectedTimeOfDay;$renders=$mapPanel.RenderCount;$nextPhase=($phase+1)%4
             Assert 'Changing the day phase updates the selector' ($mapPanel.SetTimeOfDay($nextPhase) -and $mapPanel.SelectedTimeOfDay -eq $nextPhase)
             Pump {$mapPanel.RenderCount -gt $renders}

@@ -267,8 +267,8 @@ try {
     # ---- base sets and pair map ----
     $setPd = [DqixPlayerStage0Catalog]::CreateSet('chara_pd')
     $setPc = [DqixPlayerStage0Catalog]::CreateSet('chara_pc')
-    Assert 'chara_pd Stage 0 set uses b090/p090/a090/w024' ($setPd.BodyMember -eq 'd_b090.nsbmd' -and $setPd.LegwearMember -eq 'd_p090.nsbmd' -and $setPd.ArmsMember -eq 'd_a090.nsbmd' -and $setPd.WeaponMember -eq 'd_w024.nsbmd')
-    Assert 'chara_pc Stage 0 set uses b090/p090/w024 with no arms model' ($setPc.BodyMember -eq 'p_b090.nsbmd' -and $setPc.LegwearMember -eq 'p_p090.nsbmd' -and $setPc.ArmsMember -eq '' -and $setPc.WeaponMember -eq 'p_w024.nsbmd')
+    Assert 'chara_pd Stage 0 set uses b090/p090/a090/w024 and shield s009' ($setPd.BodyMember -eq 'd_b090.nsbmd' -and $setPd.LegwearMember -eq 'd_p090.nsbmd' -and $setPd.ArmsMember -eq 'd_a090.nsbmd' -and $setPd.WeaponMember -eq 'd_w024.nsbmd' -and $setPd.ShieldMember -eq 'd_s009.nsbmd')
+    Assert 'chara_pc Stage 0 set uses b090/p090/w024 with no arms model and shield s009' ($setPc.BodyMember -eq 'p_b090.nsbmd' -and $setPc.LegwearMember -eq 'p_p090.nsbmd' -and $setPc.ArmsMember -eq '' -and $setPc.WeaponMember -eq 'p_w024.nsbmd' -and $setPc.ShieldMember -eq 'p_s009.nsbmd')
     $pdList = [string[]]@('d_b090.nsbmd', 'd_p090.nsbmd', 'd_a090.nsbmd', 'd_w024.nsbmd', 'd_hane.nsbmd')
     $pcList = [string[]]@('p_b090.nsbmd', 'p_p090.nsbmd', 'p_w024.nsbmd', 'p_w300a.nsbmd', 'p_test0.nsbmd')
     $pairs = [DqixPlayerStage0Pairs]::MapExactPairs($pdList, $pcList)
@@ -293,6 +293,10 @@ try {
     Assert 'unknown rig is rejected' $threw
     $threw = $false; try { [void][DqixPlayerStage0Attachments]::Resolve('chara_pd', 'shoulder', $table) } catch { $threw = $true }
     Assert 'unknown weapon placement is rejected' $threw
+    $pdShieldAttach = [DqixPlayerStage0Attachments]::ResolveShield('chara_pd')
+    Assert 'chara_pd shield mounts on native weaponL with zero offset and cites the overlay lookup' ($pdShieldAttach.BoneName -eq 'weaponL' -and $pdShieldAttach.OffsetX -eq 0 -and $pdShieldAttach.OffsetY -eq 0 -and $pdShieldAttach.OffsetZ -eq 0 -and $pdShieldAttach.TurnX -eq 0 -and $pdShieldAttach.TurnY -eq 0 -and $pdShieldAttach.TurnZ -eq 0 -and $pdShieldAttach.Evidence -match 'weaponL' -and $pdShieldAttach.Evidence -match 'func_ov023_021e5628' -and $pdShieldAttach.Evidence -match 'inferred')
+    $pcShieldAttach = [DqixPlayerStage0Attachments]::ResolveShield('chara_pc')
+    Assert 'chara_pc shield mounts on arm1L with zero offset and marks the bone choice inferred' ($pcShieldAttach.BoneName -eq 'arm1L' -and $pcShieldAttach.OffsetX -eq 0 -and $pcShieldAttach.OffsetY -eq 0 -and $pcShieldAttach.OffsetZ -eq 0 -and $pcShieldAttach.Evidence -match 'arm1L' -and $pcShieldAttach.Evidence -match 'inferred')
 
     # ---- rest-pose composition ----
     $baseMesh = New-TriangleMesh 4 200 40 40
@@ -390,6 +394,12 @@ try {
         $weaponBox = $panel.Controls.Find('Stage0WeaponPosition', $true)[0]
         Assert 'panel exposes both rig choices' ($null -ne $rigBox -and $rigBox.Items.Count -eq 2 -and [string]$rigBox.Items[0] -match 'chara_pd' -and [string]$rigBox.Items[1] -match 'chara_pc')
         Assert 'panel opens on chara_pd with the sword in hand' ($rigBox.SelectedIndex -eq 0 -and $weaponBox.SelectedIndex -eq 0)
+        $hatBox = $panel.Controls.Find('Stage0Hat', $true)
+        Assert 'hat toggle exists and is off by default' ($hatBox.Count -eq 1 -and -not ([Windows.Forms.CheckBox]$hatBox[0]).Checked -and -not $panel.HatEnabled)
+        $panel.SetHat($true)
+        Assert 'hat toggle can turn the hat on and off' ($panel.HatEnabled -and ([Windows.Forms.CheckBox]$hatBox[0]).Checked)
+        $panel.SetHat($false)
+        Assert 'hat toggle turns off again' (-not $panel.HatEnabled -and -not ([Windows.Forms.CheckBox]$hatBox[0]).Checked)
         Assert 'panel weapon switch offers In hand and On back' ($null -ne $weaponBox -and $weaponBox.Items.Count -eq 2 -and [string]$weaponBox.Items[0] -eq 'In hand' -and [string]$weaponBox.Items[1] -eq 'On back')
         Assert 'panel canvas, status and camera controls exist' ($panel.Controls.Find('Stage0Canvas', $true).Count -eq 1 -and $panel.Controls.Find('Stage0Status', $true).Count -eq 1 -and $panel.Controls.Find('Stage0CameraState', $true).Count -eq 1 -and $panel.Controls.Find('Stage0Render', $true).Count -eq 1)
         $empty = New-Object 'System.Collections.Generic.List[string]'
@@ -433,7 +443,7 @@ try {
     Assert 'resolver finds nested <rom>/<build>/UNPACKED/data/data archives' ($resolved.HasArchives -and $resolved.BuildDirectory -eq (Join-Path $ws 'a5bbe96f69256d97\b-251d452f2153') -and $resolved.DataDirectory -eq $wsData -and $resolved.PdArchive -eq (Join-Path $wsData 'pack_lv5\chara_pd.gp2') -and $resolved.PcArchive -eq (Join-Path $wsData 'pack_lv5\chara_pc.gp2') -and $resolved.MpArchive -eq (Join-Path $wsData 'pack_lv5\chara_mp.gp2') -and $resolved.WeaponPositionPath -eq (Join-Path $wsData 'bin\wpnpos.bin'))
     Assert 'resolver sees the converter and is ready without manifests' ($resolved.HasConverter -and !$resolved.HasManifests -and $resolved.Missing.Count -eq 0 -and $resolved.Ready -and $resolved.CacheRoot -eq (Join-Path $temp 'cache'))
     $required = [DqixPlayerStage0Workspace]::RequiredMemberNames()
-    Assert 'resolver requires the eleven assembled player members' ($required.Count -eq 11 -and $required -contains 'd_b090.nsbmd' -and $required -contains 'd_p090.nsbmd' -and $required -contains 'd_a090.nsbmd' -and $required -contains 'd_w024.nsbmd' -and $required -contains 'd_f004.nsbmd' -and $required -contains 'd_h030c.nsbmd' -and $required -contains 'p_b090.nsbmd' -and $required -contains 'p_p090.nsbmd' -and $required -contains 'p_w024.nsbmd' -and $required -contains 'p_f004.nsbmd' -and $required -contains 'p_h030c.nsbmd')
+    Assert 'resolver requires the fifteen assembled player members including shields and optional hats' ($required.Count -eq 15 -and $required -contains 'd_b090.nsbmd' -and $required -contains 'd_p090.nsbmd' -and $required -contains 'd_a090.nsbmd' -and $required -contains 'd_w024.nsbmd' -and $required -contains 'd_s009.nsbmd' -and $required -contains 'd_f004.nsbmd' -and $required -contains 'd_h030c.nsbmd' -and $required -contains 'd_m304.nsbmd' -and $required -contains 'p_b090.nsbmd' -and $required -contains 'p_p090.nsbmd' -and $required -contains 'p_w024.nsbmd' -and $required -contains 'p_s009.nsbmd' -and $required -contains 'p_f004.nsbmd' -and $required -contains 'p_h030c.nsbmd' -and $required -contains 'p_m304.nsbmd')
 
     $prepared = Join-Path $temp 'prepared'
     $scope = Join-Path $prepared 'a5bbe96f69256d97'
@@ -508,6 +518,9 @@ try {
     $pdHeadParts = [DqixPlayerStage1Catalog]::HeadParts('chara_pd')
     Assert 'head parts are roles Face + Hair on bone head and mark attachment inferred' ($pdHeadParts.Count -eq 2 -and $pdHeadParts[0].Role -eq 'Face' -and $pdHeadParts[1].Role -eq 'Hair' -and $pdHeadParts[0].Bone -eq 'head' -and $pdHeadParts[1].Bone -eq 'head' -and $pdHeadParts[0].AttachmentInferred -and $pdHeadParts[1].AttachmentInferred)
     Assert 'hair texture members are d_h030a.nsbtx / p_h030a.nsbtx' ([DqixPlayerStage1Catalog]::HairTextureMember('chara_pd') -eq 'd_h030a.nsbtx' -and [DqixPlayerStage1Catalog]::HairTextureMember('chara_pc') -eq 'p_h030a.nsbtx' -and $pdHeadParts[1].TextureMember -eq 'd_h030a.nsbtx' -and $pdHeadParts[1].TextureName -eq 'd_h030a_00')
+    $pdHat = [DqixPlayerStage1Catalog]::HatPart('chara_pd')
+    $pcHat = [DqixPlayerStage1Catalog]::HatPart('chara_pc')
+    Assert 'hat catalog offers traced d_m304 / p_m304 off the default face+hair head set' ([DqixPlayerStage1Catalog]::HatMembers('chara_pd').Length -eq 1 -and [DqixPlayerStage1Catalog]::HatMembers('chara_pd')[0] -eq 'd_m304.nsbmd' -and [DqixPlayerStage1Catalog]::HatMembers('chara_pc')[0] -eq 'p_m304.nsbmd' -and $pdHat.Role -eq 'Hat' -and $pcHat.Role -eq 'Hat' -and $pdHat.Member -eq 'd_m304.nsbmd' -and $pcHat.Member -eq 'p_m304.nsbmd' -and $pdHat.Bone -eq 'head' -and $pcHat.Bone -eq 'head' -and $pdHat.AttachmentInferred -and $pdHat.Evidence -match 'd_m304' -and $pdHat.Evidence -match '142 exact' -and $pdHat.Evidence -match 'off by default')
     Assert 'chara_pd defaults to its own idle clip at frame 1' ([DqixPlayerStage1Catalog]::PoseMode('chara_pd') -eq 'Idle' -and [DqixPlayerStage1Catalog]::DefaultIdleFrame -eq 1 -and [DqixPlayerStage1Catalog]::PdIdleClipMember -eq 'md0201m.nsbca' -and [DqixPlayerStage1Catalog]::IdleClipName -eq 'stand' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pd') -match 'md0201m.nsbca' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pd') -match 'frame 1')
     Assert 'chara_pc opens in idle mode from its proven chara_mp stand clip (no longer rest pose)' ([DqixPlayerStage1Catalog]::PoseMode('chara_pc') -eq 'Idle' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pc') -match 'chara_mp\.gp2!mp0201n\.chr!stand\.nsbca' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pc') -match '9 frames' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pc') -match '14 tracks' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pc') -match 'no longer opens in rest pose')
 
@@ -621,6 +634,12 @@ try {
     Assert 'Stage 1 composition keeps the weapon origin on the native weaponR hand world' ((Near $stage1Comp.WeaponOrigin.X -10.330078125) -and (Near $stage1Comp.WeaponOrigin.Y 14.07080078125) -and (Near $stage1Comp.WeaponOrigin.Z -0.3916015625))
     $threw = $false; try { [void][DqixPlayerStage1Composer]::Build($baseList, (New-Object 'System.Collections.Generic.List[DqixModelMesh]'), $weaponMesh, $headWorld, $pdHand, $weaponR.World, $stage1Pose, $token) } catch { $threw = $true }
     Assert 'Stage 1 composition fails closed without head meshes' $threw
+    $shieldMesh = New-TriangleMesh 1 180 120 20
+    $shieldWorld = [DqixPlayerStage1Animator]::MatrixFromTRS([single[]]@(1, 0, 0, 0, 1, 0, 0, 0, 1), 1, 1, 1, -10, 15, 1)
+    $stage1ShieldComp = [DqixPlayerStage1Composer]::Build($baseList, $headList, $weaponMesh, $headWorld, $pdHand, $weaponR.World, $stage1Pose, $shieldMesh, $shieldWorld, $token)
+    Assert 'Stage 1 composition adds shield parts on the shield bone world and reports its origin' ($stage1ShieldComp.Mesh.Parts.Count -eq 4 -and $stage1ShieldComp.ShieldPartCount -eq 1 -and (Near $stage1ShieldComp.ShieldOrigin.X -10) -and (Near $stage1ShieldComp.ShieldOrigin.Y 15) -and (Near $stage1ShieldComp.ShieldOrigin.Z 1) -and (Near $stage1ShieldComp.Mesh.Parts[3].Positions[0].X -10) -and (Near $stage1ShieldComp.Mesh.Parts[3].Positions[0].Y 15) -and (Near $stage1ShieldComp.Mesh.Parts[3].Positions[0].Z 1))
+    $threw = $false; try { [void][DqixPlayerStage1Composer]::Build($baseList, $headList, $weaponMesh, $headWorld, $pdHand, $weaponR.World, $stage1Pose, (New-Object DqixModelMesh), $shieldWorld, $token) } catch { $threw = $true }
+    Assert 'Stage 1 composition fails closed with an empty shield mesh' $threw
 
     # ---- Stage 2: chara_pc animation source, nested pack scan, rig guards, playback ----
     Assert 'Stage 2 catalog defaults: md0201m frame 1 for chara_pd, stand frame 0 for chara_pc' ([DqixPlayerStage2Catalog]::DefaultClipName('chara_pd') -eq 'md0201m' -and [DqixPlayerStage2Catalog]::DefaultIdleFrame('chara_pd') -eq 1 -and [DqixPlayerStage2Catalog]::DefaultClipName('chara_pc') -eq 'stand' -and [DqixPlayerStage2Catalog]::DefaultIdleFrame('chara_pc') -eq 0)
@@ -664,6 +683,16 @@ try {
     $s2Threw = $false; $s2Msg = ''
     try { [DqixPlayerStage2Catalog]::ValidateClipForRig($s2ClipBad, 'chara_pc', 3) } catch { $s2Threw = $true; $s2Msg = $_.Exception.Message }
     Assert 'Stage 2 clip validation fails closed when a rig node is left untracked' ($s2Threw -and $s2Msg -match 'untracked' -and $s2Msg -match 'track count mismatch')
+    $s2Sub = [DqixNsbcaAnimation]::new(); $s2Sub.Name = 'd_hane'; $s2Sub.Frames = 14
+    for ($ti = 0; $ti -lt 8; $ti++) { $tt = [DqixNsbcaTrack]::new(); $tt.Index = $ti; $tt.Target = $ti; $s2Sub.Tracks.Add($tt) }
+    $subCause = [DqixPlayerStage2Catalog]::DescribeTrackCountRefusal($s2Sub, 'd_hane.nsbca', 'chara_pd', 21)
+    Assert 'Stage 2 refusal cause names the 8-track sub-rig clip against the 21-node body rig' ($subCause -match 'd_hane\.nsbca' -and $subCause -match '8 track\(s\)' -and $subCause -match '0\.\.7' -and $subCause -match 'chara_pd body rig has 21 node\(s\)' -and $subCause -match '0\.\.20' -and $subCause -match 'partial sub-rig/accessory clip' -and $subCause -match 'no strict rule was relaxed')
+    Assert 'Stage 2 refusal cause is empty when track count matches the rig' ([String]::IsNullOrEmpty([DqixPlayerStage2Catalog]::DescribeTrackCountRefusal($s2Sub, 'd_hane.nsbca', 'chara_pd', 8)))
+    $s2ClipSub = [DqixPlayerStage2Clip]::new(); $s2ClipSub.RigId = 'chara_pd'; $s2ClipSub.Name = 'd_hane'; $s2ClipSub.ClipMember = 'd_hane.nsbca'; $s2ClipSub.Frames = 14; $s2ClipSub.Tracks = 8; $s2ClipSub.Clip = $s2Sub; $s2ClipSub.RefusalCause = $subCause; $s2ClipSub.RefusedRigNodeCount = 21
+    Assert 'Stage 2 picker marks the refused 8-track clip before it is selected' ($s2ClipSub.PickerLabel -match '\[refused: 8 tracks vs 21 rig nodes\]')
+    $s2Threw = $false; $s2Msg = ''
+    try { [DqixPlayerStage2Catalog]::ValidateClipForRig($s2ClipSub, 'chara_pd', 21) } catch { $s2Threw = $true; $s2Msg = $_.Exception.Message }
+    Assert 'Stage 2 rejection message carries the readable sub-rig cause and still fails closed' ($s2Threw -and $s2Msg -match 'track count mismatch; clip rejected' -and $s2Msg -match 'Cause:' -and $s2Msg -match '8 track\(s\) targeting rig node\(s\) 0\.\.7' -and $s2Msg -match 'chara_pd body rig has 21 node\(s\)')
 
     $s2Rot = [DqixNsbcaAnimation]::new(); $s2Rot.Name = 'rot'; $s2Rot.Frames = 2
     $rotTrack = [DqixNsbcaTrack]::new(); $rotTrack.Index = 0; $rotTrack.Target = 0; $rotTrack.HasRotation = $true
@@ -689,6 +718,9 @@ try {
     Assert 'Stage 2 playback uses the model viewer 0.25 inspection scale and speed multipliers' ((Near ([DqixPlayerStage2Playback]::AdvanceWallTime(0, 0.12, 1.0, 0.1)) 0.03) -and (Near ([DqixPlayerStage2Playback]::AdvanceWallTime(0, 0.12, 4.0, 0.1)) 0.02) -and (Near ([DqixPlayerStage2Playback]::AdvanceWallTime(0.09, 0.08, 1.0, 0.1)) 0.01) -and (Near ([DqixPlayerStage2Playback]::EffectiveRate(1.0)) 15.0) -and (Near ([DqixPlayerStage2Playback]::EffectiveRate(4.0)) 60.0))
     $pbOne = [DqixPlayerStage2Playback]::PlaybackDuration(0.1, 1.0); $pbFour = [DqixPlayerStage2Playback]::PlaybackDuration(0.1, 4.0)
     Assert 'Stage 2 playback duration slows at 1x and matches source rate at 4x' ($pbOne -gt 0.399 -and $pbOne -lt 0.401 -and $pbFour -gt 0.099 -and $pbFour -lt 0.101)
+    $rigClipPd = [DqixPlayerStage2Clip]::new(); $rigClipPd.RigId = 'chara_pd'; $rigClipPd.Name = 'md0201m'
+    Assert 'Stage 2 rig guard accepts only a clip owned by the selected rig' ([DqixPlayerStage2Playback]::ClipBelongsToRig($rigClipPd, 'chara_pd') -and -not [DqixPlayerStage2Playback]::ClipBelongsToRig($rigClipPd, 'chara_pc') -and -not [DqixPlayerStage2Playback]::ClipBelongsToRig($null, 'chara_pd') -and -not [DqixPlayerStage2Playback]::ClipBelongsToRig($rigClipPd, ''))
+    Assert 'Stage 2 playback clock reanchors after a rig or clip switch even when the timer is already on' ([DqixPlayerStage2Playback]::NeedsClockReanchor($true, $false, $true, $true) -and [DqixPlayerStage2Playback]::NeedsClockReanchor($false, $true, $true, $true) -and [DqixPlayerStage2Playback]::NeedsClockReanchor($false, $false, $true, $true) -and -not [DqixPlayerStage2Playback]::NeedsClockReanchor($true, $true, $true, $true) -and -not [DqixPlayerStage2Playback]::NeedsClockReanchor($true, $false, $false, $true) -and -not [DqixPlayerStage2Playback]::NeedsClockReanchor($true, $false, $true, $false))
 
     $s2Panel = [DqixPlayerStage0Panel]::new()
     try {

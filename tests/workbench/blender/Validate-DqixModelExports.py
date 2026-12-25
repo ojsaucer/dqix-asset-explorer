@@ -66,13 +66,37 @@ def scene_stats():
     empty = not meshes
     if empty:
         mn = mx = [0.0, 0.0, 0.0]
+    uv_meshes = 0
+    uv_finite = True
+    uv_nonzero = False
+    uv_count = 0
+    textured_meshes = 0
+    uv_on_textured = True
+    for o in meshes:
+        layers = list(o.data.uv_layers)
+        if layers:
+            uv_meshes += 1
+        if any(slot.material and material_has_image(slot.material.name) for slot in o.material_slots):
+            textured_meshes += 1
+            if not layers:
+                uv_on_textured = False
+        for layer in layers:
+            for item in layer.data:
+                uv = item.uv
+                uv_count += 1
+                if not (math.isfinite(uv[0]) and math.isfinite(uv[1])):
+                    uv_finite = False
+                elif abs(uv[0]) > 1e-9 or abs(uv[1]) > 1e-9:
+                    uv_nonzero = True
     materials = list(bpy.data.materials)
     images, loaded, unresolved = resolve_images()
     return {
         "objects": len(objects), "meshObjects": len(meshes), "armatures": sum(1 for o in objects if o.type == "ARMATURE"),
         "vertices": vertices, "triangles": triangles, "materials": len(materials), "images": len(images),
         "loadedImages": len(loaded), "unresolvedImages": unresolved, "actions": len(bpy.data.actions),
-        "finite": finite, "empty": empty, "min": mn, "max": mx
+        "finite": finite, "empty": empty, "min": mn, "max": mx,
+        "uvMeshes": uv_meshes, "uvCoordinates": uv_count, "uvFinite": uv_finite, "uvNonZero": uv_nonzero,
+        "texturedMeshObjects": textured_meshes, "uvOnTexturedMeshes": uv_on_textured
     }
 
 def material_names():
@@ -157,6 +181,11 @@ for sample in samples["models"]:
            and len(stats["unresolvedImages"]) == 0 and expected_textured_ok and untextured_no_image,
            "textured_materials=%d textured_bound=%s images=%d loaded=%d unresolved=%s untextured_without_image=%s" % (
                len(textured), expected_textured_ok, stats["images"], stats["loadedImages"], stats["unresolvedImages"], untextured_no_image))
+    record(checks, "Blender OBJ preserves UV coordinates on every textured mesh",
+           stats["uvFinite"] and stats["uvOnTexturedMeshes"]
+           and (stats["texturedMeshObjects"] == 0 or (stats["uvMeshes"] >= stats["texturedMeshObjects"] and stats["uvNonZero"])),
+           "textured_meshes=%d uv_meshes=%d uv_coordinates=%d finite=%s nonzero=%s" % (
+               stats["texturedMeshObjects"], stats["uvMeshes"], stats["uvCoordinates"], stats["uvFinite"], stats["uvNonZero"]))
     model_report["obj"] = stats
 
     # --- glTF + external files ---
@@ -192,6 +221,11 @@ for sample in samples["models"]:
     if sample["gltf"]["animations"] > 0:
         record(checks, "Blender imports the glTF animation track", gstats["actions"] >= sample["gltf"]["animations"],
                "actions=%d expected_animations=%d" % (gstats["actions"], sample["gltf"]["animations"]))
+    record(checks, "Blender glTF preserves UV coordinates on every textured mesh",
+           gstats["uvFinite"] and gstats["uvOnTexturedMeshes"]
+           and (gstats["texturedMeshObjects"] == 0 or (gstats["uvMeshes"] >= gstats["texturedMeshObjects"] and gstats["uvNonZero"])),
+           "textured_meshes=%d uv_meshes=%d uv_coordinates=%d finite=%s nonzero=%s" % (
+               gstats["texturedMeshObjects"], gstats["uvMeshes"], gstats["uvCoordinates"], gstats["uvFinite"], gstats["uvNonZero"]))
     model_report["gltf"] = gstats
 
     # --- GLB, copied alone to an empty folder to prove it is self-contained ---
@@ -233,6 +267,11 @@ for sample in samples["models"]:
            and gstats["meshObjects"] == bstats["meshObjects"] and gstats["materials"] == bstats["materials"],
            "gltf triangles=%d vertices=%d bounds=%s..%s | glb triangles=%d vertices=%d bounds=%s..%s" % (
                gstats["triangles"], gstats["vertices"], gstats["min"], gstats["max"], bstats["triangles"], bstats["vertices"], bstats["min"], bstats["max"]))
+    record(checks, "Blender isolated GLB preserves UV coordinates on every textured mesh",
+           bstats["uvFinite"] and bstats["uvOnTexturedMeshes"]
+           and (bstats["texturedMeshObjects"] == 0 or (bstats["uvMeshes"] >= bstats["texturedMeshObjects"] and bstats["uvNonZero"])),
+           "textured_meshes=%d uv_meshes=%d uv_coordinates=%d finite=%s nonzero=%s" % (
+               bstats["texturedMeshObjects"], bstats["uvMeshes"], bstats["uvCoordinates"], bstats["uvFinite"], bstats["uvNonZero"]))
     model_report["glb"] = bstats
 
     model_report["ok"] = all(c["ok"] for c in checks)

@@ -19,7 +19,9 @@ public sealed class DqixModelPart
     // no proven native model ordinal (single-model geometries keep the loader's default of a stable ordinal).
     public int ModelIndex = -1;
     public string ModelName;
-    public string MaterialName, TexturePath, TextureSHA256, AssetId;
+    public string MaterialName, MaterialTextureName, TexturePath, TextureSHA256, AssetId;
+    // Native texture name declared by this material (exact pairing dictionary entry), kept
+    // separate from the resolved derived PNG path so the report can state the association.
     // Phase 3: base (rest) texture identity captured at load so per-frame pattern swaps can be restored.
     public string BaseTexturePath, BaseTextureSHA256;
     public string Disposition = "missing-texture", Reason = "No verified source-specific texture binding.";
@@ -91,6 +93,10 @@ public sealed class DqixModelMesh
     // Native joint names in ordinal order (empty when the source has no skin).
     public List<string> JointNames = new List<string>();
     public int[] JointParent;
+    // Native render-script shape count per joint. A joint with shapes is a mesh node; a joint
+    // with none is a node only. Null when no native render script was mapped for this mesh.
+    public bool[] JointHasMesh;
+    public int[] JointShapeCount;
     public Matrix3D[] JointRestLocal;
     public Matrix3D[] JointStaticAbove;
     public Matrix3D[] JointInverseBind;

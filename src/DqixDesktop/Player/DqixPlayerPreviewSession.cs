@@ -5,19 +5,41 @@ using System.Collections.Generic;
 // type; unknown rows cannot silently become selected assembly parts.
 public sealed class DqixPlayerPreviewCamera
 {
-    public double Yaw;
-    public double Pitch;
+    public double Yaw = 0.5;
+    public double Pitch = 0.15;
     public double Distance = 1.0;
+    public double PanX, PanY;
 
+    // Same pitch limit and defaults as DqixModelCamera and the map view.
+    public const double PitchLimit = 1.4;
     public void Orbit(double yawDelta, double pitchDelta)
     {
         Yaw += yawDelta;
-        Pitch = Math.Max(-89.0, Math.Min(89.0, Pitch + pitchDelta));
+        Pitch = Math.Max(-PitchLimit, Math.Min(PitchLimit, Pitch + pitchDelta));
     }
 
+    // Legacy additive zoom kept for the session capture contract.
     public void Zoom(double delta)
     {
         Distance = Math.Max(0.1, Math.Min(100.0, Distance + delta));
+    }
+
+    // Interactive zoom uses the same multiplicative factor and radius bounds as model and map.
+    public void ZoomBy(double factor)
+    {
+        if (!(factor > 0)) return;
+        Distance = Math.Max(0.02, Math.Min(20.0, Distance * factor));
+    }
+
+    public void Pan(double dxPixels, double dyPixels)
+    {
+        PanX -= dxPixels * 0.0015 * Distance;
+        PanY += dyPixels * 0.0015 * Distance;
+    }
+
+    public void Reset()
+    {
+        Yaw = 0.5; Pitch = 0.15; Distance = 1.0; PanX = 0; PanY = 0;
     }
 }
 
