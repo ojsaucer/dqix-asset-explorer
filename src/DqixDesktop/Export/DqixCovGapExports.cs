@@ -1,0 +1,634 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Globalization;
+using System.IO;
+using System.Text;
+
+// Standalone decoders and converted exporters for the 2026-12-25 common-format coverage gaps.
+// This file does not change the existing texture viewer, all-files page or gameplay page. It
+// reuses the product readers already in the repository and adds only the narrow pieces the
+// gap proof needs: LZ10-aware text/BCFG/animation wrappers, the documented NAT string-table
+// layout, structured exports, and the tile-index-fit pairing rule for sibling BNCG/BNCL/BNSC
+// members. Every refusal keeps the exact measured reason; no grid, palette or binding is guessed.
+public static class DqixCovGapExports
+{
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    static void Need(bool condition, string message)
+    {
+        if (!condition) throw new InvalidDataException(message);
+    }
+
+    static uint U32(byte[] b, int at)
+    {
+        Need(b != null && at >= 0 && at <= b.Length - 4, "u32 field is outside the member at " + at + ".");
+        return (uint)(b[at] | (b[at + 1] << 8) | (b[at + 2] << 16) | (b[at + 3] << 24));
+    }
+
+    static bool LooksLz10(byte[] b)
+    {
+        if (b == null || b.Length < 4 || b[0] != 0x10) return false;
+        int size = b[1] | (b[2] << 8) | (b[3] << 16);
+        return size > 0 && size <= 16 * 1024 * 1024;
+    }
+
+    static byte[] DecodeIfLz10(byte[] stored, out bool decoded)
+    {
+        Need(stored != null && stored.Length > 0, "Member holds no bytes.");
+        if (!LooksLz10(stored)) { decoded = false; return stored; }
+        decoded = true;
+        return DqixLzDecompressor.DecompressLz10(stored);
+    }
+
+    static void EnsureDirectory(string path)
+    {
+        if (!String.IsNullOrEmpty(path) && !Directory.Exists(path)) Directory.CreateDirectory(path);
+    }
+
+    static string JsonText(string value)
+    {
+        if (value == null) return "null";
+        StringBuilder text = new StringBuilder();
+        text.Append('"');
+        foreach (char c in value)
+        {
+            if (c == '"' || c == '\\') text.Append('\\').Append(c);
+            else if (c == '\n') text.Append("\\n");
+            else if (c == '\r') text.Append("\\r");
+            else if (c == '\t') text.Append("\\t");
+            else if (c < 32) text.Append("\\u").Append(((int)c).ToString("x4", Inv));
+            else text.Append(c);
+        }
+        text.Append('"');
+        return text.ToString();
+    }
+
+    static string CsvCell(string value)
+    {
+        if (value == null) return "";
+        if (value.IndexOfAny(new char[] { ',', '"', '\r', '\n' }) < 0) return value;
+        return "\"" + value.Replace("\"", "\"\"") + "\"";
+    }
+
+    static string Leaf(string name)
+    {
+        string path = (name ?? "").Replace('\\', '/').Replace('!', '/');
+        int slash = path.LastIndexOf('/');
+        return slash < 0 ? path : path.Substring(slash + 1);
+    }
+
+    static string ExtensionOf(string name)
+    {
+        string leaf = Leaf(name);
+        int dot = leaf.LastIndexOf('.');
+        return dot < 0 ? "" : leaf.Substring(dot).ToLowerInvariant();
+    }
+
+    static string StemOf(string name)
+    {
+        string leaf = Leaf(name);
+        int dot = leaf.LastIndexOf('.');
+        return dot < 0 ? leaf : leaf.Substring(0, dot);
+    }
+
+    public sealed class TextResult
+    {
+        public string Format = "";
+        public string Decoded = "no";
+        public int Rows;
+        public int Records;
+        public int Instructions;
+        public int DeclaredStrings;
+        public string Note = "";
+    }
+
+    // 657 .dat members are LZ10-compressed text tables. Decode first, then use the existing
+    // DqixTextTable / DqixTextActions readers and CSV/JSON/TXT exporter without changing them.
+    public static TextResult ExportText(byte[] stored, string source, string outDir, string stem)
+    {
+        Need(!String.IsNullOrEmpty(outDir), "A text export folder is required.");
+        Need(!String.IsNullOrEmpty(stem), "A text export stem is required.");
+        bool decoded;
+        byte[] bytes = DecodeIfLz10(stored, out decoded);
+        DqixTextTable table = DqixTextTable.Read(bytes, source);
+        DqixTextActions.ExportTable(table, stem, outDir);
+        TextResult result = new TextResult();
+        result.Format = "DQIX-text-table";
+        result.Decoded = decoded ? "yes" : "no";
+        result.Records = table.RecordCount;
+        result.Instructions = table.InstructionCount;
+        result.DeclaredStrings = table.DeclaredStrings;
+        result.Rows = table.MenuOrder.Count > 0 ? table.MenuOrder.Count : table.Strings.Count;
+        result.Note = result.Rows.ToString(Inv) + " string(s) in " + result.Records.ToString(Inv) + " record(s)"
+            + (decoded ? "; LZ10 decoded " + bytes.Length.ToString(Inv) + " byte(s)" : "");
+        return result;
+    }
+
+    // Nuanced string bank documented for DQIX scenario .nat members (NATData):
+    //   0x00 u32 head: bits 0-11 entry count; bits 12-30 string pool byte size; bit 31 initialized
+    //   0x04 count * 8-byte entries: u32 id, u32 offset relative to the string base
+    //   base = 4 + count * 8; strings are NUL-terminated at base + offset.
+    // Proved against str_in11_de.nat (13 entries, 1559-byte pool, file 1667 bytes = 108 + 1559).
+    public sealed class NatResult
+    {
+        public int Count;
+        public int PoolSize;
+        public int FileLength;
+        public int MaxId;
+    }
+
+    static string DecodeNulText(byte[] bytes, int at, int end, out string encoding)
+    {
+        encoding = "utf-8";
+        byte[] slice = new byte[end - at];
+        Array.Copy(bytes, at, slice, 0, slice.Length);
+        try { return new UTF8Encoding(false, true).GetString(slice); }
+        catch (DecoderFallbackException)
+        {
+            encoding = "shift-jis";
+            return Encoding.GetEncoding(932).GetString(slice);
+        }
+    }
+
+    public static NatResult ExportNatString(byte[] raw, string source, string outDir, string stem)
+    {
+        Need(raw != null && raw.Length >= 12, "NAT string table is shorter than its 4-byte header and one 8-byte entry.");
+        uint head = U32(raw, 0);
+        int count = (int)(head & 0xFFF);
+        int poolSize = (int)((head >> 12) & 0x7FFFF);
+        Need(count > 0, "NAT string table declares zero entries.");
+        int baseOffset = 4 + count * 8;
+        Need(baseOffset <= raw.Length, "NAT string base " + baseOffset + " is outside the " + raw.Length + "-byte file.");
+        Need(baseOffset + poolSize == raw.Length, "NAT string pool size " + poolSize + " at base " + baseOffset + " does not close the " + raw.Length + "-byte file.");
+        EnsureDirectory(outDir);
+        StringBuilder csv = new StringBuilder();
+        StringBuilder txt = new StringBuilder();
+        StringBuilder json = new StringBuilder();
+        csv.Append("id,offset,encoding,text\r\n");
+        json.Append("{\"Kind\":\"dqix-nat-string-table\",\"Source\":").Append(JsonText(source))
+            .Append(",\"Header\":").Append(head.ToString(Inv)).Append(",\"Count\":").Append(count.ToString(Inv))
+            .Append(",\"PoolSize\":").Append(poolSize.ToString(Inv)).Append(",\"FileLength\":").Append(raw.Length.ToString(Inv))
+            .Append(",\"Strings\":[");
+        int maxId = 0;
+        for (int i = 0; i < count; i++)
+        {
+            int at = 4 + i * 8;
+            int id = (int)U32(raw, at);
+            int offset = (int)U32(raw, at + 4);
+            Need(offset >= 0 && offset < poolSize, "NAT entry " + i + " offset " + offset + " is outside the pool of " + poolSize + " byte(s).");
+            int start = baseOffset + offset;
+            int end = start;
+            while (end < raw.Length && raw[end] != 0) end++;
+            Need(end < raw.Length, "NAT entry " + i + " string is not NUL-terminated.");
+            string encoding;
+            string value = DecodeNulText(raw, start, end, out encoding);
+            if (id > maxId) maxId = id;
+            csv.Append(id.ToString(Inv)).Append(',').Append(offset.ToString(Inv)).Append(',')
+                .Append(CsvCell(encoding)).Append(',').Append(CsvCell(value)).Append("\r\n");
+            txt.Append(id.ToString(Inv)).Append('\t').Append(offset.ToString(Inv)).Append('\t').Append(encoding).Append('\t').Append(value).Append("\r\n");
+            if (i > 0) json.Append(',');
+            json.Append("{\"id\":").Append(id.ToString(Inv)).Append(",\"offset\":").Append(offset.ToString(Inv))
+                .Append(",\"encoding\":").Append(JsonText(encoding)).Append(",\"text\":").Append(JsonText(value)).Append('}');
+        }
+        json.Append("]}");
+        File.WriteAllText(Path.Combine(outDir, stem + ".csv"), csv.ToString(), new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(outDir, stem + ".txt"), txt.ToString(), new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(outDir, stem + ".json"), json.ToString(), new UTF8Encoding(false));
+        NatResult result = new NatResult();
+        result.Count = count;
+        result.PoolSize = poolSize;
+        result.FileLength = raw.Length;
+        result.MaxId = maxId;
+        return result;
+    }
+
+    // 503 of the 504 .mes gap rows are MES glyph files already parsed by DqixMesFont. The existing
+    // exporter writes the occupancy-mask PNG; the zero-glyph file keeps its named refusal.
+    public sealed class MesResult
+    {
+        public int Width, Height, GlyphCount, UniqueKeyCount, UndecodableKeyCount;
+    }
+
+    public static MesResult ExportMes(byte[] raw, string source, string outDir, string stem)
+    {
+        DqixMesFont font = DqixMesFont.Parse(raw, source);
+        Need(font.GlyphCount > 0, "refused: MES declares 0 glyphs; no glyph mask sheet can be exported.");
+        EnsureDirectory(outDir);
+        string png = Path.Combine(outDir, stem + ".png");
+        font.ExportPngTo(png);
+        StringBuilder json = new StringBuilder();
+        json.Append("{\"Kind\":\"dqix-mes-occupancy-sheet\",\"Source\":").Append(JsonText(source))
+            .Append(",\"Width\":").Append(font.Width.ToString(Inv)).Append(",\"Height\":").Append(font.Height.ToString(Inv))
+            .Append(",\"GlyphCount\":").Append(font.GlyphCount.ToString(Inv))
+            .Append(",\"UniqueKeyCount\":").Append(font.UniqueKeyCount.ToString(Inv))
+            .Append(",\"UndecodableKeyCount\":").Append(font.UndecodableKeyCount.ToString(Inv))
+            .Append(",\"Metrics\":").Append(JsonText(font.MetricsText())).Append('}');
+        File.WriteAllText(Path.Combine(outDir, stem + ".json"), json.ToString(), new UTF8Encoding(false));
+        MesResult result = new MesResult();
+        result.Width = font.Width; result.Height = font.Height; result.GlyphCount = font.GlyphCount;
+        result.UniqueKeyCount = font.UniqueKeyCount; result.UndecodableKeyCount = font.UndecodableKeyCount;
+        return result;
+    }
+
+    // 19 BTA0/BTP0 animation clips are LZ10-compressed. Decode, then reuse the existing
+    // DqixAnimationFormats reader and JSON writer.
+    public sealed class AnimationResult
+    {
+        public string Kind = "";
+        public bool Decoded;
+        public int Frames;
+        public int Channels;
+    }
+
+    public static AnimationResult ExportAnimation(byte[] stored, string source, string outDir, string stem)
+    {
+        bool decoded;
+        byte[] bytes = DecodeIfLz10(stored, out decoded);
+        Need(bytes.Length >= 4, "Animation member is shorter than its signature.");
+        string signature = Encoding.ASCII.GetString(bytes, 0, 4);
+        string kind = DqixAnimationClipActions.KindOfSignature(signature);
+        Need(kind != null, "Animation signature \"" + signature + "\" is not BCA0/BTA0/BMA0/BTP0.");
+        DqixAnimationFormats.Clip clip = DqixAnimationFormats.Read(kind, bytes, source);
+        Need(clip.Channels.Count > 0, "Animation decoded to zero channels.");
+        EnsureDirectory(outDir);
+        DqixAnimationFormats.WriteJson(clip, Path.Combine(outDir, stem + ".json"));
+        AnimationResult result = new AnimationResult();
+        result.Kind = kind; result.Decoded = decoded; result.Frames = clip.Frames; result.Channels = clip.Channels.Count;
+        return result;
+    }
+
+    // 126 BCFG gap rows are three LZ10-compressed BCFG scripts. Decode, then reuse DqixBcfgPreview
+    // and its existing CSV/JSON clip-list exporter.
+    public sealed class BcfgResult
+    {
+        public bool Decoded;
+        public int Clips;
+        public int Rows;
+    }
+
+    public static BcfgResult ExportBcfg(byte[] stored, string source, string outDir, string stem)
+    {
+        bool decoded;
+        byte[] bytes = DecodeIfLz10(stored, out decoded);
+        DqixBcfgPreview preview = DqixBcfgPreview.Read(bytes, source);
+        Need(preview.Status == "ok", "BCFG reader refused decoded script: " + preview.Reason);
+        EnsureDirectory(outDir);
+        preview.ExportClipList(Path.Combine(outDir, stem + ".csv"), "csv");
+        preview.ExportClipList(Path.Combine(outDir, stem + ".json"), "json");
+        BcfgResult result = new BcfgResult();
+        result.Decoded = decoded; result.Clips = preview.ClipCount; result.Rows = preview.Rows.Count;
+        return result;
+    }
+
+    // 38 LI5 screen-layer rows already parse in DqixScreenLayerPreview; this adds the converted
+    // CSV/JSON/TXT exports. The raw record fields stay raw; no layer is drawn.
+    public sealed class ScreenLayerResult
+    {
+        public int Rows, Layers, Middle, Names, Tail;
+    }
+
+    public static ScreenLayerResult ExportScreenLayer(byte[] raw, string source, string outDir, string stem)
+    {
+        DqixScreenLayerPreview preview = DqixScreenLayerPreview.Read(raw, source);
+        Need(preview.Status == "ok", "LI5 screen-layer reader refused: " + preview.Reason);
+        EnsureDirectory(outDir);
+        StringBuilder csv = new StringBuilder();
+        for (int c = 0; c < preview.Columns.Count; c++)
+        {
+            if (c > 0) csv.Append(',');
+            csv.Append(CsvCell(preview.Columns[c]));
+        }
+        csv.Append("\r\n");
+        StringBuilder txt = new StringBuilder();
+        foreach (string[] row in preview.Rows)
+        {
+            for (int c = 0; c < preview.Columns.Count; c++)
+            {
+                string value = c < row.Length ? row[c] : "";
+                if (c > 0) csv.Append(',');
+                csv.Append(CsvCell(value));
+                if (c > 0) txt.Append('\t');
+                txt.Append(value ?? "");
+            }
+            csv.Append("\r\n");
+            txt.Append("\r\n");
+        }
+        StringBuilder json = new StringBuilder();
+        json.Append("{\"Kind\":\"dqix-li5-screen-layer-table\",\"Source\":").Append(JsonText(source))
+            .Append(",\"Layout\":").Append(JsonText(preview.Layout)).Append(",\"Note\":").Append(JsonText(preview.Note))
+            .Append(",\"LayerCount\":").Append(preview.LayerCount.ToString(Inv))
+            .Append(",\"MiddleCount\":").Append(preview.MiddleCount.ToString(Inv))
+            .Append(",\"NameSlots\":").Append(preview.NameSlots.ToString(Inv))
+            .Append(",\"TailCount\":").Append(preview.TailCount.ToString(Inv))
+            .Append(",\"Names\":[");
+        for (int i = 0; i < preview.Names.Count; i++)
+        {
+            if (i > 0) json.Append(',');
+            json.Append(JsonText(preview.Names[i]));
+        }
+        json.Append("],\"TailValues\":[");
+        for (int i = 0; i < preview.TailValues.Count; i++)
+        {
+            if (i > 0) json.Append(',');
+            json.Append(preview.TailValues[i].ToString(Inv));
+        }
+        json.Append("],\"Layers\":[");
+        for (int i = 0; i < preview.LayerRecordValues.Count; i++)
+        {
+            if (i > 0) json.Append(',');
+            json.Append('[');
+            int[] values = preview.LayerRecordValues[i];
+            for (int c = 0; c < values.Length; c++) { if (c > 0) json.Append(','); json.Append(values[c].ToString(Inv)); }
+            json.Append(']');
+        }
+        json.Append("],\"MiddleRecords\":[");
+        for (int i = 0; i < preview.MiddleRecordValues.Count; i++)
+        {
+            if (i > 0) json.Append(',');
+            json.Append('[');
+            int[] values = preview.MiddleRecordValues[i];
+            for (int c = 0; c < values.Length; c++) { if (c > 0) json.Append(','); json.Append(values[c].ToString(Inv)); }
+            json.Append(']');
+        }
+        json.Append("]}");
+        File.WriteAllText(Path.Combine(outDir, stem + ".csv"), csv.ToString(), new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(outDir, stem + ".txt"), txt.ToString(), new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(outDir, stem + ".json"), json.ToString(), new UTF8Encoding(false));
+        ScreenLayerResult result = new ScreenLayerResult();
+        result.Rows = preview.Rows.Count; result.Layers = preview.LayerCount; result.Middle = preview.MiddleCount;
+        result.Names = preview.NameSlots; result.Tail = preview.TailCount;
+        return result;
+    }
+
+    public sealed class TextureResult
+    {
+        public string Kind = "";
+        public string Pairing = "";
+        public string TilesName = "";
+        public string PaletteName = "";
+        public string Bank = "";
+        public int Width, Height, Bits, TileCount, Banks, ScreenCount;
+        public string Sha256 = "";
+    }
+
+    static bool ValidateTiles(DqixGraphics.Tiles tiles, out string reason)
+    {
+        reason = "";
+        try
+        {
+            if (tiles == null) { reason = "decode produced no tile sheet"; return false; }
+            if (tiles.Linear) { reason = "linear tile layout"; return false; }
+            if (tiles.VramTransfer) { reason = "VRAM-transfer tile layout"; return false; }
+            if (tiles.DisplayDimensions) { reason = "no explicit native tile dimensions"; return false; }
+            if (tiles.Bits != 4 && tiles.Bits != 8) { reason = "bit depth " + tiles.Bits + " unsupported"; return false; }
+            if (tiles.Width <= 0 || tiles.Height <= 0 || tiles.Count <= 0 || tiles.Count != tiles.Width * tiles.Height) { reason = "tile count does not match native grid"; return false; }
+            return true;
+        }
+        catch (Exception error) { reason = error.Message; return false; }
+    }
+
+    static bool TryScreenTiles(byte[] screenBytes, DqixGraphics.Screen screen, byte[] targetBytes, out DqixGraphics.Tiles tiles, out string reason)
+    {
+        tiles = null; reason = "";
+        try
+        {
+            tiles = DqixGraphics.ReadTiles(targetBytes);
+            if (!ValidateTiles(tiles, out reason)) return false;
+            foreach (ushort entry in screen.Entries)
+                if ((entry & 1023) >= tiles.Count) { reason = "tile index " + (entry & 1023) + " >= " + tiles.Count + " tiles"; return false; }
+            return true;
+        }
+        catch (Exception error) { reason = error.Message; tiles = null; return false; }
+    }
+
+    static DqixTextureMemberSource ChoosePairStrict(List<DqixTextureMemberSource> pool, string targetName, string extension)
+    {
+        List<DqixTextureMemberSource> candidates = new List<DqixTextureMemberSource>();
+        foreach (DqixTextureMemberSource source in pool)
+            if (source != null && ExtensionOf(source.Name) == extension) candidates.Add(source);
+        string stem = StemOf(targetName);
+        List<DqixTextureMemberSource> exact = new List<DqixTextureMemberSource>();
+        foreach (DqixTextureMemberSource candidate in candidates)
+            if (String.Equals(StemOf(candidate.Name), stem, StringComparison.OrdinalIgnoreCase)) exact.Add(candidate);
+        if (exact.Count == 1) return exact[0];
+        if (exact.Count == 0 && candidates.Count == 1) return candidates[0];
+        return null;
+    }
+
+    static void AddPool(List<DqixTextureMemberSource> pool, IEnumerable<DqixTextureMemberSource> siblings, DqixTextureMemberSource target)
+    {
+        if (siblings != null)
+            foreach (DqixTextureMemberSource source in siblings)
+                if (source != null && source.Data != null) pool.Add(source);
+        if (target != null && target.Data != null)
+        {
+            bool present = false;
+            foreach (DqixTextureMemberSource source in pool)
+                if (ReferenceEquals(source, target) || String.Equals(source.Name, target.Name, StringComparison.OrdinalIgnoreCase)) { present = true; break; }
+            if (!present) pool.Add(target);
+        }
+    }
+
+    // BNSC with a unique tile-index-fit BNCG candidate and an exact-basename or unique BNCL pair.
+    // The tile-index-fit rule is a hard bound: every SCRN entry (tile index 0..1023) must be less
+    // than the candidate BNCG tile count. No candidate may tie; no grid, palette bank or image is guessed.
+    public static bool TryExportScreen(byte[] screenBytes, string screenName, IEnumerable<DqixTextureMemberSource> siblings, string pngPath, out TextureResult result, out string reason)
+    {
+        result = null; reason = "";
+        try
+        {
+            if (String.IsNullOrEmpty(pngPath)) throw new InvalidDataException("A PNG path is required.");
+            DqixGraphics.Screen screen = DqixGraphics.ReadScreen(screenBytes);
+            DqixTextureMemberSource target = new DqixTextureMemberSource(screenName, screenBytes);
+            List<DqixTextureMemberSource> pool = new List<DqixTextureMemberSource>();
+            AddPool(pool, siblings, target);
+            List<DqixTextureMemberSource> fits = new List<DqixTextureMemberSource>();
+            foreach (DqixTextureMemberSource candidate in pool)
+            {
+                if (ExtensionOf(candidate.Name) != ".bncg") continue;
+                DqixGraphics.Tiles probe;
+                string fitReason;
+                if (TryScreenTiles(screenBytes, screen, candidate.Data, out probe, out fitReason)) fits.Add(candidate);
+            }
+            if (fits.Count == 0) { reason = "No sibling BNCG tile count covers every SCRN tile index; no tileset pairing is proved."; return false; }
+            if (fits.Count > 1)
+            {
+                List<string> names = new List<string>();
+                foreach (DqixTextureMemberSource fit in fits) names.Add(fit.Name);
+                reason = "Tile-index fit is ambiguous: " + fits.Count + " BNCG candidates cover every SCRN tile index [" + String.Join("; ", names.ToArray()) + "].";
+                return false;
+            }
+            DqixTextureMemberSource tilesSource = fits[0];
+            DqixGraphics.Tiles tiles = DqixGraphics.ReadTiles(tilesSource.Data);
+            DqixTextureMemberSource paletteSource = ChoosePairStrict(pool, screenName, ".bncl");
+            if (paletteSource == null) { reason = "Missing or ambiguous BNCL palette pairing for " + Leaf(screenName) + "."; return false; }
+            ushort[] palette = DqixGraphics.ReadPalette(paletteSource.Data);
+            int banks;
+            if (tiles.Bits == 4)
+            {
+                if (palette.Length % 16 != 0) throw new InvalidDataException("PALT color count " + palette.Length + " is not a whole number of 16-color banks.");
+                banks = palette.Length / 16;
+            }
+            else
+            {
+                if (palette.Length < 256) throw new InvalidDataException("PALT holds " + palette.Length + " colors; 8bpp needs 256.");
+                banks = 1;
+            }
+            if (banks < 1) throw new InvalidDataException("PALT holds no complete palette bank.");
+            foreach (ushort entry in screen.Entries)
+            {
+                int bank = tiles.Bits == 4 ? (entry >> 12) & 15 : 0;
+                int required = tiles.Bits == 4 ? 16 : 256;
+                if (bank >= banks) throw new InvalidDataException("SCRN references palette bank " + bank + " but PALT holds " + banks + " bank(s).");
+                if (bank * required + required > palette.Length) throw new InvalidDataException("SCRN palette bank exceeds PALT colors.");
+            }
+            EnsureDirectory(Path.GetDirectoryName(pngPath));
+            using (Bitmap bitmap = DqixGraphics.RenderScreen(tiles, palette, screen))
+            {
+                bitmap.Save(pngPath, ImageFormat.Png);
+                result = new TextureResult();
+                result.Kind = "BNSC"; result.TilesName = tilesSource.Name; result.PaletteName = paletteSource.Name;
+                result.Pairing = "tiles=tile-index-fit(unique); palette=" + (String.Equals(StemOf(paletteSource.Name), StemOf(screenName), StringComparison.OrdinalIgnoreCase) ? "exact-basename" : "unique-in-group");
+                result.Bank = "per-entry"; result.Bits = tiles.Bits; result.TileCount = tiles.Count; result.Banks = banks;
+                result.Width = bitmap.Width; result.Height = bitmap.Height; result.ScreenCount = 1;
+                result.Sha256 = HashFile(pngPath);
+            }
+            return true;
+        }
+        catch (Exception error) { reason = error.Message; result = null; return false; }
+    }
+
+    static List<DqixTextureMemberSource> BoundScreensByFit(List<DqixTextureMemberSource> pool, DqixTextureMemberSource tilesSource, DqixTextureMemberSource paletteSource)
+    {
+        List<DqixTextureMemberSource> screens = new List<DqixTextureMemberSource>();
+        foreach (DqixTextureMemberSource candidate in pool)
+        {
+            if (ExtensionOf(candidate.Name) != ".bnsc") continue;
+            try
+            {
+                DqixGraphics.Screen screen = DqixGraphics.ReadScreen(candidate.Data);
+                List<DqixTextureMemberSource> fits = new List<DqixTextureMemberSource>();
+                foreach (DqixTextureMemberSource tileCandidate in pool)
+                {
+                    if (ExtensionOf(tileCandidate.Name) != ".bncg") continue;
+                    DqixGraphics.Tiles probe;
+                    string fitReason;
+                    if (TryScreenTiles(candidate.Data, screen, tileCandidate.Data, out probe, out fitReason)) fits.Add(tileCandidate);
+                }
+                if (fits.Count != 1 || !ReferenceEquals(fits[0], tilesSource)) continue;
+                DqixTextureMemberSource palette = ChoosePairStrict(pool, candidate.Name, ".bncl");
+                if (palette == null) continue;
+                if (paletteSource != null && !ReferenceEquals(palette, paletteSource)) continue;
+                screens.Add(candidate);
+            }
+            catch (Exception) { }
+        }
+        return screens;
+    }
+
+    // BNCG tile sheet with one proved palette pair (exact basename, unique, or screen-evidence
+    // resolved by tile-index-fit screens), and palette banks proved per tile by those same screens.
+    public static bool TryExportTile(byte[] tileBytes, string tileName, IEnumerable<DqixTextureMemberSource> siblings, string pngPath, out TextureResult result, out string reason)
+    {
+        result = null; reason = "";
+        try
+        {
+            if (String.IsNullOrEmpty(pngPath)) throw new InvalidDataException("A PNG path is required.");
+            DqixGraphics.Tiles tiles = DqixGraphics.ReadTiles(tileBytes);
+            string tileReason;
+            if (!ValidateTiles(tiles, out tileReason)) throw new InvalidDataException("BNCG decode refused: " + tileReason);
+            DqixTextureMemberSource target = new DqixTextureMemberSource(tileName, tileBytes);
+            List<DqixTextureMemberSource> pool = new List<DqixTextureMemberSource>();
+            AddPool(pool, siblings, target);
+            DqixTextureMemberSource paletteSource = ChoosePairStrict(pool, tileName, ".bncl");
+            string pairing = "palette=exact-basename-or-unique";
+            List<DqixTextureMemberSource> evidence = new List<DqixTextureMemberSource>();
+            if (paletteSource == null)
+            {
+                List<DqixTextureMemberSource> matched = new List<DqixTextureMemberSource>();
+                foreach (DqixTextureMemberSource candidate in pool)
+                {
+                    if (ExtensionOf(candidate.Name) != ".bncl") continue;
+                    List<DqixTextureMemberSource> bound = BoundScreensByFit(pool, target, candidate);
+                    if (bound.Count > 0) matched.Add(candidate);
+                }
+                if (matched.Count != 1)
+                {
+                    reason = "Missing or ambiguous BNCL palette pairing; tile-index-fit sibling screens bind " + matched.Count + " palette candidate(s).";
+                    return false;
+                }
+                paletteSource = matched[0];
+                evidence = BoundScreensByFit(pool, target, paletteSource);
+                pairing = "palette=tile-index-fit-screen-evidence(" + evidence.Count.ToString(Inv) + " screen(s))";
+            }
+            ushort[] palette = DqixGraphics.ReadPalette(paletteSource.Data);
+            int banks;
+            if (tiles.Bits == 4)
+            {
+                if (palette.Length % 16 != 0) throw new InvalidDataException("PALT color count " + palette.Length + " is not a whole number of 16-color banks.");
+                banks = palette.Length / 16;
+            }
+            else
+            {
+                if (palette.Length < 256) throw new InvalidDataException("PALT holds " + palette.Length + " colors; 8bpp needs 256.");
+                banks = 1;
+            }
+            if (banks < 1) throw new InvalidDataException("PALT holds no complete palette bank.");
+            Bitmap bitmap = null;
+            try
+            {
+                if (banks == 1)
+                {
+                    bitmap = tiles.Bits == 8 ? DqixGraphics.RenderTiles(tiles, palette, 0) : DqixGraphics.RenderTiles(tiles, palette, 0);
+                    result = new TextureResult();
+                    result.Bank = "0";
+                }
+                else
+                {
+                    if (evidence.Count == 0) evidence = BoundScreensByFit(pool, target, paletteSource);
+                    if (evidence.Count == 0)
+                    {
+                        reason = "Ambiguous palette bank binding: " + paletteSource.Name + " holds " + banks + " banks; no single bank is proved for " + Leaf(tileName) + ".";
+                        return false;
+                    }
+                    DqixGraphics.Screen[] screens = new DqixGraphics.Screen[evidence.Count];
+                    for (int i = 0; i < evidence.Count; i++) screens[i] = DqixGraphics.ReadScreen(evidence[i].Data);
+                    int[] tileBanks;
+                    try { tileBanks = DqixGraphics.ResolveTileBanks(tiles, screens); }
+                    catch (Exception error)
+                    {
+                        reason = "Ambiguous palette bank binding: " + paletteSource.Name + " holds " + banks + " banks for " + Leaf(tileName) + "; screen evidence refused: " + error.Message;
+                        return false;
+                    }
+                    bitmap = DqixGraphics.RenderTiles(tiles, palette, tileBanks);
+                    result = new TextureResult();
+                    result.Bank = "per-tile-from-screens";
+                }
+                EnsureDirectory(Path.GetDirectoryName(pngPath));
+                using (bitmap)
+                {
+                    bitmap.Save(pngPath, ImageFormat.Png);
+                    result.Kind = "BNCG"; result.TilesName = tileName; result.PaletteName = paletteSource.Name;
+                    result.Pairing = pairing + (banks > 1 ? "; banks=tile-index-fit-screen-evidence(" + evidence.Count.ToString(Inv) + ")" : "");
+                    result.Bits = tiles.Bits; result.TileCount = tiles.Count; result.Banks = banks;
+                    result.Width = bitmap.Width; result.Height = bitmap.Height; result.ScreenCount = evidence.Count;
+                    result.Sha256 = HashFile(pngPath);
+                }
+                return true;
+            }
+            finally { if (bitmap != null) bitmap.Dispose(); }
+        }
+        catch (Exception error) { reason = error.Message; result = null; return false; }
+    }
+
+    static string HashFile(string path)
+    {
+        using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+        {
+            using (FileStream stream = File.OpenRead(path))
+                return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+        }
+    }
+}

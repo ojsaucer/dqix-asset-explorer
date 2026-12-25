@@ -93,6 +93,7 @@
         "src/DqixDesktop/Graphics/DqixFontMaskExtractor.cs": "A2",
         "src/DqixDesktop/Graphics/DqixFonts.cs": "A2",
         "src/DqixDesktop/Data/DqixGameplayData.cs": "A3",
+        "src/DqixDesktop/Export/DqixCovGapExports.cs": "A2",
         "src/DqixDesktop/Containers/DqixGp2Extractor.cs": "A1",
         "src/DqixDesktop/Containers/DqixGpcVerifier.cs": "A1",
         "src/DqixDesktop/Graphics/DqixGraphics.cs": "A3",
