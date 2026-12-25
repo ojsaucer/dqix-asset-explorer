@@ -3,11 +3,12 @@ using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
 
-// Bounded diagnostic Player Preview surface. It intentionally has no decoder,
-// automatic slot inference, or renderer implementation.
+// Player Preview surface. The assembled chara_pd / chara_pc viewer (the Stage 0/1/2 panel the
+// viewer docks into Stage0Host) is the landing view. The old controlled-samples diagnostic
+// browser stays available only behind an unchecked toggle, off by default, and never shows a
+// manual inventory-index request in front of the user.
 public sealed class DqixPlayerPreviewBrowser : UserControl
 {
-    private readonly TextBox indexPath = new TextBox();
     private readonly TextBox query = new TextBox();
     private readonly ListBox rows = new ListBox();
     private readonly Label status = new Label();
@@ -15,7 +16,10 @@ public sealed class DqixPlayerPreviewBrowser : UserControl
     private readonly ComboBox animation = new ComboBox();
     private readonly PictureBox canvas = new PictureBox();
     private readonly Panel stage0Host = new Panel();
-    private readonly RowStyle stage0Row = new RowStyle(SizeType.Absolute, 0);
+    private readonly Panel diagnosticPanel = new Panel();
+    private readonly CheckBox showDiagnostic = new CheckBox();
+    private bool suppressDiagnosticToggle;
+    private bool diagnosticVisible;
     private bool dragging;
     private Point lastMouse;
     private DqixEquipmentInventoryModel inventory;
@@ -26,30 +30,44 @@ public sealed class DqixPlayerPreviewBrowser : UserControl
     {
         Name = "PlayerPreviewBrowser";
         Dock = DockStyle.Fill;
-        TableLayoutPanel layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 5 };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        TableLayoutPanel layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(stage0Row);
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        FlowLayoutPanel source = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
-        source.Controls.Add(new Label { Text = "Inventory index", AutoSize = true, Margin = new Padding(3, 7, 3, 3) });
-        indexPath.Width = 360; indexPath.Name = "InventoryIndexPath"; source.Controls.Add(indexPath);
-        Button load = new Button { Text = "Load", AutoSize = true, Name = "LoadInventory" };
-        load.Click += delegate { LoadIndexFromDialog(); }; source.Controls.Add(load);
-        layout.Controls.Add(source, 0, 0); layout.SetColumnSpan(source, 2);
+        FlowLayoutPanel header = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
+        header.Controls.Add(new Label { Text = "Player Preview - assembled chara_pd / chara_pc", AutoSize = true, Font = new Font(Font, FontStyle.Bold), Margin = new Padding(3, 5, 16, 3), Name = "PlayerPreviewHeading" });
+        showDiagnostic.Text = "Show diagnostic preview";
+        showDiagnostic.Name = "ShowDiagnosticPreview";
+        showDiagnostic.AutoSize = true;
+        showDiagnostic.Checked = false;
+        showDiagnostic.Margin = new Padding(3, 5, 3, 3);
+        showDiagnostic.AccessibleName = "Show the old diagnostic player preview";
+        showDiagnostic.CheckedChanged += delegate { if (!suppressDiagnosticToggle) SetDiagnosticVisible(showDiagnostic.Checked); };
+        header.Controls.Add(showDiagnostic);
+        layout.Controls.Add(header, 0, 0);
+
+        Panel host = new Panel { Dock = DockStyle.Fill, Name = "PlayerPreviewHost" };
+        stage0Host.Name = "Stage0Host"; stage0Host.Dock = DockStyle.Fill; stage0Host.Visible = false;
+        diagnosticPanel.Name = "DiagnosticPreviewPanel"; diagnosticPanel.Dock = DockStyle.Fill; diagnosticPanel.Visible = false;
+
+        TableLayoutPanel diagnostic = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 4, Name = "DiagnosticLayout" };
+        diagnostic.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
+        diagnostic.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
+        diagnostic.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        diagnostic.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        diagnostic.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        diagnostic.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         FlowLayoutPanel filter = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         filter.Controls.Add(new Label { Text = "Search", AutoSize = true, Margin = new Padding(3, 7, 3, 3) });
         query.Width = 220; query.Name = "InventorySearch"; query.TextChanged += delegate { ApplyFilter(); }; filter.Controls.Add(query);
-        layout.Controls.Add(filter, 0, 1); layout.SetColumnSpan(filter, 2);
+        diagnostic.Controls.Add(filter, 0, 0); diagnostic.SetColumnSpan(filter, 2);
 
         rows.Dock = DockStyle.Fill; rows.Name = "EquipmentRows"; rows.HorizontalScrollbar = true;
         rows.SelectedIndexChanged += delegate { SelectCurrent(); };
-        layout.Controls.Add(rows, 0, 2);
+        diagnostic.Controls.Add(rows, 0, 1);
 
         TableLayoutPanel preview = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(8) };
         preview.RowStyles.Add(new RowStyle(SizeType.AutoSize)); preview.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -93,17 +111,19 @@ public sealed class DqixPlayerPreviewBrowser : UserControl
         Button gif = new Button { Name = "RequestPlayerPreviewGif", Text = "Request GIF", AutoSize = true }; gif.Click += delegate { RequestCapture("gif"); };
         Button render = new Button { Text = "Render rest pose", AutoSize = true }; render.Click += delegate { RenderRestPose(); };
         animationTools.Controls.Add(png); animationTools.Controls.Add(gif); animationTools.Controls.Add(render); preview.Controls.Add(animationTools, 0, 4);
-        layout.Controls.Add(preview, 1, 2);
+        diagnostic.Controls.Add(preview, 1, 1);
 
-        stage0Host.Name = "Stage0Host"; stage0Host.Dock = DockStyle.Fill; stage0Host.Visible = false;
-        layout.Controls.Add(stage0Host, 0, 3); layout.SetColumnSpan(stage0Host, 2);
-        status.Text = "No inventory index loaded."; status.AutoSize = true; status.Name = "PlayerPreviewStatus"; layout.Controls.Add(status, 0, 4); layout.SetColumnSpan(status, 2);
+        status.Text = "No inventory index loaded."; status.AutoSize = true; status.Name = "PlayerPreviewStatus"; diagnostic.Controls.Add(status, 0, 3); diagnostic.SetColumnSpan(status, 2);
+        diagnosticPanel.Controls.Add(diagnostic);
+
+        host.Controls.Add(diagnosticPanel);
+        host.Controls.Add(stage0Host);
+        layout.Controls.Add(host, 0, 1);
         Controls.Add(layout);
         UpdateCamera();
     }
 
-    // Stage 0 assembled preview is created by the viewer and docked into this host;
-    // the browser keeps working without it when only the diagnostic preview is used.
+    // Stage 0 assembled preview is created by the viewer and docked into this host as the main view.
     public void SetStage0Panel(Control panel)
     {
         stage0Host.Controls.Clear();
@@ -112,8 +132,30 @@ public sealed class DqixPlayerPreviewBrowser : UserControl
             panel.Dock = DockStyle.Fill;
             stage0Host.Controls.Add(panel);
         }
-        stage0Host.Visible = panel != null;
-        stage0Row.Height = panel == null ? 0 : 460;
+        UpdateViewVisibility();
+    }
+
+    // True when the assembled preview is the visible landing view (not the diagnostic panel).
+    public bool Stage0Visible { get { return stage0Host.Controls.Count > 0 && !diagnosticVisible; } }
+    public bool DiagnosticVisible { get { return diagnosticVisible; } }
+
+    // Optional diagnostic view, off by default. It is never the landing view and the user never
+    // needs it to see the assembled player or to load an inventory index.
+    public void SetDiagnosticVisible(bool visible)
+    {
+        if (diagnosticVisible == visible && showDiagnostic.Checked == visible) return;
+        diagnosticVisible = visible;
+        suppressDiagnosticToggle = true;
+        try { showDiagnostic.Checked = visible; }
+        finally { suppressDiagnosticToggle = false; }
+        UpdateViewVisibility();
+    }
+
+    private void UpdateViewVisibility()
+    {
+        bool hasStage = stage0Host.Controls.Count > 0;
+        stage0Host.Visible = hasStage && !diagnosticVisible;
+        diagnosticPanel.Visible = diagnosticVisible;
     }
 
     public void SetMeshProvider(IDqixPlayerPreviewMeshProvider provider)
@@ -133,7 +175,6 @@ public sealed class DqixPlayerPreviewBrowser : UserControl
         }
         try
         {
-            indexPath.Text = path;
             inventory = DqixEquipmentInventoryJson.Load(path);
             PromoteControlledRuntimeSamples();
             ApplyFilter();
@@ -143,16 +184,6 @@ public sealed class DqixPlayerPreviewBrowser : UserControl
         catch (Exception ex)
         {
             inventory = null; rows.Items.Clear(); status.Text = "Workspace inventory rejected: " + ex.Message; return false;
-        }
-    }
-
-    private void LoadIndexFromDialog()
-    {
-        using (OpenFileDialog dialog = new OpenFileDialog { Filter = "Equipment index (*.json)|*.json|All files (*.*)|*.*" })
-        {
-            if (dialog.ShowDialog(FindForm()) != DialogResult.OK) return;
-            try { indexPath.Text = dialog.FileName; inventory = DqixEquipmentInventoryJson.Load(dialog.FileName); ApplyFilter(); status.Text = "Loaded " + inventory.Rows.Count + " rows; unknown/candidate rows retained."; }
-            catch (Exception ex) { status.Text = "Inventory rejected: " + ex.Message; inventory = null; rows.Items.Clear(); }
         }
     }
 

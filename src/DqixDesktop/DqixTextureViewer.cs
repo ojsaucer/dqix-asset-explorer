@@ -2439,7 +2439,7 @@ public sealed class DqixTextureViewer : Form
     private DqixMonsterNamingPilot.Result monsterPilotResult;
     private int shellRememberedTab = -1;
     private bool navigating, restoring;
-    private bool audioInventoryLoaded, playerPreviewEvidenceLoaded;
+    private bool audioInventoryLoaded;
     // Guards the one-time derivation of the 3D-model image set so the error path unchecking the
     // option cannot re-enter the option's own CheckedChanged handler.
     private bool derivingModelAssets;
@@ -2533,92 +2533,91 @@ public sealed class DqixTextureViewer : Form
         string soundRoot = Path.Combine(library.ModelOptions.Workspace, "UNPACKED", "data", "data", "sound");
         AudioBrowser.LoadFromDirectory(soundRoot);
     }
+    private static void AddPreviewRootWithAncestors(List<string> roots, string path, int depth)
+    {
+        if (String.IsNullOrWhiteSpace(path)) return;
+        string cursor = path;
+        for (int level = 0; level <= depth && !String.IsNullOrEmpty(cursor); level++)
+        {
+            string full, root;
+            try
+            {
+                string expanded = Path.GetFullPath(cursor);
+                root = Path.GetPathRoot(expanded);
+                full = expanded.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (!String.IsNullOrEmpty(root) && full.Length < root.Length) full = root;
+            }
+            catch (Exception) { break; }
+            // A drive root is never a preview workspace root; stopping here avoids a full-drive scan.
+            if (!String.IsNullOrEmpty(root) && String.Equals(full, root, StringComparison.OrdinalIgnoreCase)) break;
+            if (!roots.Any(p => String.Equals(p, full, StringComparison.OrdinalIgnoreCase))) roots.Add(full);
+            string parent;
+            try { parent = Path.GetDirectoryName(full); }
+            catch (Exception) { break; }
+            if (String.IsNullOrEmpty(parent) || String.Equals(parent, full, StringComparison.OrdinalIgnoreCase)) break;
+            cursor = parent;
+        }
+    }
+    // Resolves the assembled player inputs from the prepared workspace the rest of the app already
+    // uses. Runs on each open until the panel is configured, so a prepared workspace made by an
+    // earlier build works without re-preparation and a genuinely missing file leaves its real
+    // reason in the panel. It never asks for an inventory index.
     private void EnsurePlayerPreviewEvidenceLoaded()
     {
-        if (playerPreviewEvidenceLoaded) return;
-        playerPreviewEvidenceLoaded = true;
         if (library.ModelOptions == null || String.IsNullOrEmpty(library.ModelOptions.Workspace)) return;
-        List<string> previewRootList = new List<string>();
-        string previewCursor = library.ModelOptions.Workspace;
-        for (int depth = 0; !String.IsNullOrEmpty(previewCursor) && depth < 8; depth++)
-        {
-            string full = Path.GetFullPath(previewCursor).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            if (!previewRootList.Any(p => String.Equals(p, full, StringComparison.OrdinalIgnoreCase))) previewRootList.Add(full);
-            string parent = Path.GetDirectoryName(full);
-            if (String.IsNullOrEmpty(parent) || String.Equals(parent, full, StringComparison.OrdinalIgnoreCase)) break;
-            previewCursor = parent;
-        }
-        if (!String.IsNullOrEmpty(library.ModelOptions.CodeDirectory)) previewRootList.Add(Path.Combine(library.ModelOptions.CodeDirectory, "DQIX_DATA"));
-        string[] previewRoots = previewRootList.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        foreach (string previewRoot in previewRoots)
-        {
-            if (String.IsNullOrEmpty(previewRoot)) continue;
-            string inventoryPath = Path.Combine(previewRoot, "evidence", "index", "equipment-inventory-index.json");
-            if (File.Exists(inventoryPath) && PlayerPreviewBrowser.TryLoadIndex(inventoryPath)) break;
-        }
-        string[] meshManifests = previewRoots.SelectMany(delegate(string previewRoot) { return String.IsNullOrEmpty(previewRoot) ? new string[0] : new[] {
-            Path.Combine(previewRoot, "evidence", "player-model-samples-full-v2", "manifest.json"),
-            Path.Combine(previewRoot, "evidence", "player-model-samples-full-pd-v2", "manifest.json"),
-            Path.Combine(previewRoot, "evidence", "player-preview-samples", "manifest.json"),
-            Path.Combine(previewRoot, "evidence", "player-model-samples", "manifest.json"),
-            Path.Combine(previewRoot, "evidence", "player-model-samples-full", "manifest.json"),
-            Path.Combine(previewRoot, "evidence", "player-model-samples-full-pd", "manifest.json")
-        }; }).ToArray();
-        bool meshManifestLoaded = false;
-        List<string> presentManifests = new List<string>();
-        DqixExplicitMeshProvider explicitProvider = new DqixExplicitMeshProvider();
-        foreach (string meshManifest in meshManifests) if (File.Exists(meshManifest))
-        {
-            presentManifests.Add(meshManifest);
-            try
-            {
-                DqixExplicitMeshManifest.LoadInto(meshManifest, explicitProvider);
-                meshManifestLoaded = true;
-            }
-            catch (Exception) { PlayerPreviewBrowser.SetMeshProvider(null); }
-        }
-        if (meshManifestLoaded) PlayerPreviewBrowser.SetMeshProvider(explicitProvider);
+        if (PlayerStage0Panel != null && PlayerStage0Panel.Configured) return;
         try
         {
-            if (PlayerStage0Panel != null)
+            string workspace = library.ModelOptions.Workspace;
+            string codeDirectory = String.IsNullOrEmpty(library.ModelOptions.CodeDirectory) ? AppDomain.CurrentDomain.BaseDirectory : library.ModelOptions.CodeDirectory;
+            List<string> roots = new List<string>();
+            AddPreviewRootWithAncestors(roots, workspace, 5);
+            AddPreviewRootWithAncestors(roots, library.ModelOptions.CodeFolder, 3);
+            AddPreviewRootWithAncestors(roots, codeDirectory, 2);
+            if (savedSelections != null) AddPreviewRootWithAncestors(roots, savedSelections.SelectionDirectory, 4);
+            string converterPath = null;
+            if (!String.IsNullOrEmpty(library.ModelOptions.ConverterPath) && File.Exists(library.ModelOptions.ConverterPath)) converterPath = library.ModelOptions.ConverterPath;
+            if (converterPath == null)
             {
-                List<string> stage0Manifests = new List<string>();
-                foreach (string previewRoot in previewRoots)
+                try { converterPath = DqixRuntimeLayout.FindConverter(workspace, codeDirectory); }
+                catch (Exception) { converterPath = null; }
+            }
+            string viewerData = savedSelections != null && !String.IsNullOrEmpty(savedSelections.SelectionDirectory)
+                ? Path.GetDirectoryName(savedSelections.SelectionDirectory)
+                : Path.Combine(workspace, "VIEWER_USER_DATA");
+            DqixPlayerStage0Workspace resolved = DqixPlayerStage0Workspace.Resolve(roots, converterPath ?? "", viewerData);
+            if (PlayerStage0Panel != null && !PlayerStage0Panel.Configured)
+                PlayerStage0Panel.ConfigureFromWorkspace(resolved);
+            // The inventory index is optional now: auto-loaded for the hidden diagnostic view when
+            // present, never requested from the user and never needed for the assembled player.
+            if (PlayerPreviewBrowser != null && !playerPreviewIndexLoaded && !String.IsNullOrEmpty(resolved.InventoryIndexPath) && File.Exists(resolved.InventoryIndexPath))
+            {
+                if (PlayerPreviewBrowser.TryLoadIndex(resolved.InventoryIndexPath)) playerPreviewIndexLoaded = true;
+            }
+            // Keep the optional diagnostic renderer hash-bound when converter manifests are present.
+            if (PlayerPreviewBrowser != null && resolved.ManifestPaths.Count > 0)
+            {
+                DqixExplicitMeshProvider explicitProvider = new DqixExplicitMeshProvider();
+                bool meshManifestLoaded = false;
+                foreach (string manifest in resolved.ManifestPaths)
                 {
-                    if (String.IsNullOrEmpty(previewRoot)) continue;
-                    foreach (string name in new string[] { "player-model-samples-full-v2", "player-model-samples-full-pd-v2" })
-                    {
-                        string manifest = Path.Combine(previewRoot, "evidence", name, "manifest.json");
-                        if (File.Exists(manifest) && !stage0Manifests.Contains(manifest)) stage0Manifests.Add(manifest);
-                    }
+                    if (String.IsNullOrEmpty(manifest) || !File.Exists(manifest)) continue;
+                    try { DqixExplicitMeshManifest.LoadInto(manifest, explicitProvider); meshManifestLoaded = true; }
+                    catch (Exception) { }
                 }
-                if (stage0Manifests.Count == 0) stage0Manifests = presentManifests;
-                string wpnpos = FindWorkspaceFile(previewRoots, Path.Combine("data", "data", "bin", "wpnpos.bin"));
-                string pdArchive = FindWorkspaceFile(previewRoots, Path.Combine("data", "data", "pack_lv5", "chara_pd.gp2"));
-                string pcArchive = FindWorkspaceFile(previewRoots, Path.Combine("data", "data", "pack_lv5", "chara_pc.gp2"));
-                PlayerStage0Panel.Configure(stage0Manifests, wpnpos ?? "", pdArchive ?? "", pcArchive ?? "");
+                if (meshManifestLoaded) PlayerPreviewBrowser.SetMeshProvider(explicitProvider);
             }
         }
-        catch (Exception) { }
-    }
-    private static string FindWorkspaceFile(string[] roots, string relative)
-    {
-        foreach (string root in roots)
+        catch (Exception error)
         {
-            if (String.IsNullOrEmpty(root)) continue;
-            string[] candidates = new string[] { Path.Combine(root, "UNPACKED", relative), Path.Combine(root, relative) };
-            foreach (string candidate in candidates) if (File.Exists(candidate)) return candidate;
-            try
+            if (PlayerStage0Panel != null && !PlayerStage0Panel.Configured)
             {
-                foreach (string build in Directory.GetDirectories(root, "b-*"))
-                {
-                    string nested = Path.Combine(build, "UNPACKED", relative);
-                    if (File.Exists(nested)) return nested;
-                }
+                DqixPlayerStage0Workspace failed = new DqixPlayerStage0Workspace();
+                failed.LookedIn.Add(library.ModelOptions.Workspace);
+                failed.Missing.Add("the player preview inputs (" + error.Message + ")");
+                PlayerStage0Panel.ConfigureFromWorkspace(failed);
             }
-            catch (Exception) { }
         }
-        return null;
     }
     private static void SuspendTree(Control control, List<Control> layouts)
     {
@@ -2702,7 +2701,7 @@ public sealed class DqixTextureViewer : Form
              if (previewBackground != null) previewBackground.Visible = index < 2;
              if (previewBackgroundLabel != null) previewBackgroundLabel.Visible = index < 2;
              UpdateSectionButtons();
-             sectionHeading.Text = index == 5 ? "Battle UI - explicit palette contexts" : index == 6 ? "Audio - native export and bounded WAV" : index == 7 ? "Player Preview - controlled samples" : index == 8 ? "All Files - searchable catalog and export" : index == 9 ? "Text - strings with encoding evidence" : index == 10 ? "Animations - native clips with decoded summaries" : index == 11 ? "Movies - MODS container, player and MP4 export" : section + " - " + (index >= 0 && index < 6 ? new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index] : "no heading recorded");
+             sectionHeading.Text = index == 5 ? "Battle UI - explicit palette contexts" : index == 6 ? "Audio - native export and bounded WAV" : index == 7 ? "Player Preview - assembled chara_pd / chara_pc" : index == 8 ? "All Files - searchable catalog and export" : index == 9 ? "Text - strings with encoding evidence" : index == 10 ? "Animations - native clips with decoded summaries" : index == 11 ? "Movies - MODS container, player and MP4 export" : section + " - " + (index >= 0 && index < 6 ? new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index] : "no heading recorded");
             }
             if (index < 2)
             {
@@ -2750,8 +2749,10 @@ public sealed class DqixTextureViewer : Form
             {
                 EnsurePlayerPreviewEvidenceLoaded();
                 inspectorTabs.SelectedTab = inspectorTabs.TabPages["PlayerPreviewTab"];
-                status.Text = "Player Preview: select a controlled 3D-compatible sample.";
-                PlayerPreviewBrowser.Focus();
+                status.Text = PlayerStage0Panel != null && PlayerStage0Panel.Configured
+                    ? "Player Preview: assembled chara_pd / chara_pc idle preview."
+                    : (PlayerStage0Panel == null ? "Player Preview unavailable." : PlayerStage0Panel.Stage0StatusText);
+                if (PlayerStage0Panel != null) PlayerStage0Panel.Focus(); else PlayerPreviewBrowser.Focus();
             }
             else if (index == 8)
             {
@@ -7660,27 +7661,6 @@ public sealed class DqixTextureViewer : Form
         PlayerStage0Panel = new DqixPlayerStage0Panel();
         PlayerPreviewBrowser.SetStage0Panel(PlayerStage0Panel);
         playerPreviewTab.Controls.Add(PlayerPreviewBrowser);
-        // An empty Player Preview list has a reason too. The browser loads only a controlled, hash-bound
-        // inventory index, and this workspace has none, so the panel says so instead of showing a blank
-        // list. The note is display-only and names nothing that could be mistaken for game data.
-        if (!playerPreviewIndexLoaded)
-        {
-            Label note = new Label
-            {
-                Name = "PlayerPreviewMissingNote",
-                Dock = DockStyle.Top,
-                Height = 76,
-                AutoSize = false,
-                TextAlign = ContentAlignment.MiddleLeft,
-                Padding = new Padding(10, 6, 10, 6),
-                AccessibleName = "Player Preview inventory note",
-                Text = "No controlled player samples are listed here. This workspace has no player inventory " +
-                    "index, so there is nothing to choose from; every other section works as usual. " +
-                    "To add it, prepare the workspace with the player-model samples in place and open the " +
-                    "viewer again."
-            };
-            playerPreviewTab.Controls.Add(note);
-        }
         playerPreviewTab.Enter += delegate
         {
             try
@@ -8417,7 +8397,7 @@ public sealed class DqixTextureViewer : Form
         AddNavHeader("World", "Maps, models and player parts");
         AddNavFamily("SectionMaps", "Maps", "Game maps", "M&aps", true, "Maps");
         AddNavFamily("SectionModels", "Models", "Static models", "M&odels", true, "Models");
-        AddNavFamily("SectionPlayerPreview", "Player Preview", "Controlled samples", "&Player preview", true, "Player Preview");
+        AddNavFamily("SectionPlayerPreview", "Player Preview", "Assembled player", "&Player preview", true, "Player Preview");
         AddNavHeader("Interface and sound", "Fonts, battle UI and audio");
         AddNavFamily("SectionFonts", "Fonts", "Inspection masks", "&Fonts", true, "Fonts");
         AddNavFamily("SectionSymbols", "Battle UI", "Palette contexts", "&Battle UI", true, "Symbols");

@@ -113,6 +113,20 @@ $browser = [DqixPlayerPreviewBrowser]::new()
 try {
     Assert 'browser control name' ($browser.Name -eq 'PlayerPreviewBrowser')
     Assert 'browser exposes camera state' ($null -ne $browser.Controls.Find('CameraState', $true)[0])
+    $toggle = $browser.Controls.Find('ShowDiagnosticPreview', $true)[0]
+    Assert 'diagnostic preview toggle exists and is off by default' ($null -ne $toggle -and $toggle -is [System.Windows.Forms.CheckBox] -and !$toggle.Checked -and !$browser.DiagnosticVisible)
+    Assert 'manual inventory-index textbox is gone' ($browser.Controls.Find('InventoryIndexPath', $true).Count -eq 0)
+    Assert 'manual inventory-index Load button is gone' ($browser.Controls.Find('LoadInventory', $true).Count -eq 0)
+    $heading = $browser.Controls.Find('PlayerPreviewHeading', $true)[0]
+    Assert 'landing heading names the assembled player, not controlled samples' ($null -ne $heading -and $heading.Text -match 'assembled chara_pd / chara_pc' -and $heading.Text -notmatch 'controlled samples')
+    $stageHost = [System.Windows.Forms.Panel]::new()
+    $stageHost.Name = 'FakeStage0Host'
+    $browser.SetStage0Panel($stageHost)
+    Assert 'assembled preview is the landing view by default' ($browser.Stage0Visible -and !$browser.DiagnosticVisible)
+    $browser.SetDiagnosticVisible($true)
+    Assert 'diagnostic preview opens only through the switch' ($browser.DiagnosticVisible -and $toggle.Checked -and !$browser.Stage0Visible)
+    $browser.SetDiagnosticVisible($false)
+    Assert 'diagnostic preview closes back to the assembled view' (!$browser.DiagnosticVisible -and !$toggle.Checked -and $browser.Stage0Visible)
 }
 finally {
     $browser.Dispose()

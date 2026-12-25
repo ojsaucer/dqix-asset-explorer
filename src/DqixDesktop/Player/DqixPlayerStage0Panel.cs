@@ -6,6 +6,7 @@ using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using System.Windows.Media.Media3D;
@@ -232,6 +233,521 @@ public sealed class DqixPlayerStage0Sources
     }
 }
 
+// Locates the player preview inputs in the workspace the rest of the app already uses. The
+// prepared build is found from the workspace root (including the older <root>/<rom-hash>/b-*/
+// layout) before any ancestor or application folder is consulted. Converter-manifest evidence is
+// used when present; otherwise the panel converts the pinned archive members with the bundled
+// Apicula converter and caches the result under the viewer data folder.
+public sealed class DqixPlayerStage0Workspace
+{
+    public string WorkspaceRoot = "";
+    public string BuildDirectory = "";
+    public string DataDirectory = "";
+    public string WeaponPositionPath = "";
+    public string PdArchive = "";
+    public string PcArchive = "";
+    public string MpArchive = "";
+    public string InventoryIndexPath = "";
+    public string ConverterPath = "";
+    public string CacheRoot = "";
+    public readonly List<string> ManifestPaths = new List<string>();
+    public readonly List<string> LookedIn = new List<string>();
+    public readonly List<string> Missing = new List<string>();
+    public string Mode = "";
+
+    static readonly string[] EvidenceManifestFolders = { "player-model-samples-full-v2", "player-model-samples-full-pd-v2" };
+
+    public bool HasManifests { get { return ManifestPaths.Count > 0; } }
+    public bool HasArchives { get { return !String.IsNullOrEmpty(PdArchive) && !String.IsNullOrEmpty(PcArchive) && !String.IsNullOrEmpty(WeaponPositionPath); } }
+    public bool HasConverter { get { return !String.IsNullOrEmpty(ConverterPath) && File.Exists(ConverterPath); } }
+    public bool Ready { get { return Missing.Count == 0 && (HasManifests || (HasArchives && HasConverter)); } }
+
+    public static List<string> RequiredMemberNames()
+    {
+        List<string> names = new List<string>();
+        foreach (string rigId in DqixPlayerStage0Catalog.RigIds())
+        {
+            DqixPlayerStage0Set set = DqixPlayerStage0Catalog.CreateSet(rigId);
+            foreach (string member in set.BaseMembers()) AddUnique(names, member);
+            AddUnique(names, set.WeaponMember);
+            AddUnique(names, set.RigSourceMember);
+            foreach (string member in DqixPlayerStage1Catalog.HeadMembers(rigId)) AddUnique(names, member);
+        }
+        return names;
+    }
+
+    public static DqixPlayerStage0Workspace Resolve(IEnumerable<string> roots, string converterPath, string cacheRoot)
+    {
+        DqixPlayerStage0Workspace result = new DqixPlayerStage0Workspace();
+        result.ConverterPath = String.IsNullOrEmpty(converterPath) ? "" : converterPath;
+        result.CacheRoot = String.IsNullOrEmpty(cacheRoot) ? "" : cacheRoot;
+        List<string> given = new List<string>();
+        if (roots != null) foreach (string root in roots) AddUnique(given, SafeFull(root));
+        if (given.Count > 0) result.WorkspaceRoot = given[0];
+
+        // The workspace root and its own DQIX_DATA child come first. Ancestors and the application
+        // folder are fallbacks only, so a sibling working tree cannot override the opened workspace.
+        List<string> primary = new List<string>();
+        foreach (string root in given)
+        {
+            AddUnique(primary, root);
+            AddUnique(primary, Path.Combine(root, "DQIX_DATA"));
+        }
+        List<string> secondary = new List<string>();
+        foreach (string root in given)
+        {
+            string cursor = root;
+            for (int depth = 0; depth < 6 && !String.IsNullOrEmpty(cursor); depth++)
+            {
+                string parent = Path.GetDirectoryName(cursor);
+                if (String.IsNullOrEmpty(parent) || String.Equals(parent, cursor, StringComparison.OrdinalIgnoreCase)) break;
+                AddUnique(secondary, parent);
+                AddUnique(secondary, Path.Combine(parent, "DQIX_DATA"));
+                cursor = parent;
+            }
+        }
+        List<string> candidates = new List<string>();
+        foreach (string item in primary) AddUnique(candidates, item);
+        foreach (string item in secondary) AddUnique(candidates, item);
+
+        foreach (string candidate in candidates)
+        {
+            if (!Directory.Exists(candidate)) continue;
+            AddEvidence(Path.Combine(candidate, "evidence"), result);
+        }
+
+        List<string> preferredData = new List<string>();
+        foreach (string candidate in candidates)
+        {
+            if (!Directory.Exists(candidate)) continue;
+            ReadPreparedWorkspace(candidate, preferredData);
+        }
+        // A ROM-scope folder keeps prepared-workspace.json one level down (<root>/<romhash>/).
+        foreach (string candidate in primary)
+        {
+            if (!Directory.Exists(candidate)) continue;
+            string[] children;
+            try { children = Directory.GetDirectories(candidate); }
+            catch (Exception) { continue; }
+            Array.Sort(children, StringComparer.OrdinalIgnoreCase);
+            int seen = 0;
+            foreach (string child in children)
+            {
+                if (seen++ >= 32) break;
+                ReadPreparedWorkspace(child, preferredData);
+            }
+        }
+        List<string> dataDirectories = new List<string>();
+        foreach (string preferred in preferredData)
+        {
+            // prepared-workspace.json records the build folder; the archives live under its
+            // UNPACKED/data/data child. Accept either form.
+            AddDataDirectory(dataDirectories, preferred);
+            AddDataDirectory(dataDirectories, Path.Combine(preferred, Path.Combine("UNPACKED", Path.Combine("data", "data"))));
+        }
+        List<string> scanned = new List<string>();
+        foreach (string candidate in primary) CollectDataDirectories(candidate, 2, scanned);
+        // Ancestors only contribute their own data roots, never unrelated sibling folders.
+        foreach (string candidate in secondary) CollectDataDirectories(candidate, 0, scanned);
+        foreach (string scannedDir in scanned) AddUnique(dataDirectories, scannedDir);
+        // Build-local evidence is a fallback for workspaces whose converter manifests live
+        // beside the build instead of beside the workspace root. Only real data or build
+        // folders qualify, so an unrelated folder that happens to hold an evidence bundle
+        // cannot supply manifests for the opened workspace.
+        foreach (string dataDir in dataDirectories)
+        {
+            if (!Directory.Exists(Path.Combine(dataDir, "pack_lv5")) && !Directory.Exists(Path.Combine(dataDir, "bin")) && !Directory.Exists(Path.Combine(dataDir, "UNPACKED"))) continue;
+            AddEvidence(Path.Combine(BuildDirectoryOf(dataDir), "evidence"), result);
+        }
+        AddUnique(result.LookedIn, primary.Count > 0 ? primary[0] : "");
+        foreach (string dataDir in dataDirectories)
+        {
+            if (!Directory.Exists(Path.Combine(dataDir, "pack_lv5")) && !File.Exists(Path.Combine(dataDir, Path.Combine("bin", "wpnpos.bin")))) continue;
+            AddUnique(result.LookedIn, dataDir);
+            AddUnique(result.LookedIn, Path.Combine(dataDir, "pack_lv5"));
+            AddUnique(result.LookedIn, Path.Combine(dataDir, "bin"));
+        }
+        foreach (string candidate in primary) AddUnique(result.LookedIn, candidate);
+        if (result.LookedIn.Count == 0)
+            foreach (string candidate in candidates) AddUnique(result.LookedIn, candidate);
+
+        string chosen = "";
+        foreach (string dataDir in dataDirectories)
+            if (HasFile(dataDir, "pack_lv5", "chara_pd.gp2") && HasFile(dataDir, "pack_lv5", "chara_pc.gp2") && HasFile(dataDir, "bin", "wpnpos.bin")) { chosen = dataDir; break; }
+        if (chosen.Length == 0)
+            foreach (string dataDir in dataDirectories)
+                if (HasFile(dataDir, "pack_lv5", "chara_pd.gp2")) { chosen = dataDir; break; }
+        if (chosen.Length > 0)
+        {
+            result.DataDirectory = chosen;
+            result.BuildDirectory = BuildDirectoryOf(chosen);
+            result.WeaponPositionPath = Path.Combine(chosen, Path.Combine("bin", "wpnpos.bin"));
+            result.PdArchive = Path.Combine(chosen, Path.Combine("pack_lv5", "chara_pd.gp2"));
+            result.PcArchive = Path.Combine(chosen, Path.Combine("pack_lv5", "chara_pc.gp2"));
+            string mp = Path.Combine(chosen, Path.Combine("pack_lv5", "chara_mp.gp2"));
+            result.MpArchive = File.Exists(mp) ? mp : "";
+            if (!File.Exists(result.PdArchive)) result.Missing.Add("chara_pd.gp2");
+            if (!File.Exists(result.PcArchive)) result.Missing.Add("chara_pc.gp2");
+            if (!File.Exists(result.WeaponPositionPath)) result.Missing.Add("wpnpos.bin");
+        }
+        else
+        {
+            result.Missing.Add("chara_pd.gp2");
+            result.Missing.Add("chara_pc.gp2");
+            result.Missing.Add("wpnpos.bin");
+        }
+        return result;
+    }
+
+    public string DescribeMissing()
+    {
+        string files = Missing.Count == 0 ? "the prepared player inputs" : String.Join(", ", Missing.ToArray());
+        string verb = Missing.Count == 1 ? " was" : " were";
+        return "Player preview unavailable: " + files + verb + " not found in the prepared workspace. Looked in: " + LookedInText() + ". No inventory index is needed.";
+    }
+
+    public string DescribeNoConverter(string manifestError)
+    {
+        string reason = String.IsNullOrEmpty(manifestError)
+            ? "the converter manifests (evidence/player-model-samples-full-v2/manifest.json and evidence/player-model-samples-full-pd-v2/manifest.json) were not found, and the Apicula converter (apicula.exe) is not available"
+            : "the converter manifests were found but could not be used, and the Apicula converter (apicula.exe) is not available";
+        return "Player preview unavailable: " + reason + ". Looked in: " + LookedInText() + ". No inventory index is needed.";
+    }
+
+    public string DescribeUnavailable(string manifestError, string converterError)
+    {
+        string detail = !String.IsNullOrEmpty(converterError) ? converterError : (!String.IsNullOrEmpty(manifestError) ? manifestError : "the assembled player inputs could not be loaded");
+        return "Player preview unavailable: " + detail + " Looked in: " + LookedInText() + ". No inventory index is needed.";
+    }
+
+    public string LookedInText()
+    {
+        if (LookedIn.Count == 0) return "(no workspace folder)";
+        int take = Math.Min(LookedIn.Count, 10);
+        string text = String.Join("; ", LookedIn.GetRange(0, take).ToArray());
+        if (LookedIn.Count > take) text += "; ... (" + LookedIn.Count + " folders checked)";
+        return text;
+    }
+
+    static void AddEvidence(string evidence, DqixPlayerStage0Workspace result)
+    {
+        if (String.IsNullOrEmpty(evidence)) return;
+        string index = Path.Combine(evidence, Path.Combine("index", "equipment-inventory-index.json"));
+        if (result.InventoryIndexPath.Length == 0 && File.Exists(index)) result.InventoryIndexPath = index;
+        foreach (string folder in EvidenceManifestFolders)
+        {
+            string manifest = Path.Combine(evidence, Path.Combine(folder, "manifest.json"));
+            if (File.Exists(manifest) && !result.ManifestPaths.Contains(manifest)) result.ManifestPaths.Add(manifest);
+        }
+    }
+
+    static void ReadPreparedWorkspace(string folder, List<string> dataDirectories)
+    {
+        string file = Path.Combine(folder, "prepared-workspace.json");
+        if (!File.Exists(file)) return;
+        try
+        {
+            JavaScriptSerializer serializer = new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 };
+            Dictionary<string, object> root = serializer.DeserializeObject(File.ReadAllText(file)) as Dictionary<string, object>;
+            if (root == null) return;
+            string data = Value(root, "DataWorkspace");
+            if (data.Length > 0 && Directory.Exists(data)) AddDataDirectory(dataDirectories, data);
+            string relative = Value(root, "DataWorkspaceRelative");
+            if (relative.Length > 0)
+            {
+                string rom = Value(root, "RomSHA256");
+                string romPrefix = rom.Length >= 16 ? rom.Substring(0, 16) : "";
+                if (romPrefix.Length > 0) AddDataDirectory(dataDirectories, Path.Combine(Path.Combine(folder, romPrefix), relative));
+                AddDataDirectory(dataDirectories, Path.Combine(folder, relative));
+            }
+        }
+        catch (Exception) { }
+    }
+
+    static void CollectDataDirectories(string root, int depth, List<string> dataDirectories)
+    {
+        if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) return;
+        AddDataDirectory(dataDirectories, root);
+        AddDataDirectory(dataDirectories, Path.Combine(root, Path.Combine("UNPACKED", Path.Combine("data", "data"))));
+        if (depth <= 0) return;
+        string[] children;
+        try { children = Directory.GetDirectories(root); }
+        catch (Exception) { return; }
+        Array.Sort(children, StringComparer.OrdinalIgnoreCase);
+        int seen = 0;
+        foreach (string child in children)
+        {
+            if (seen++ >= 128) break;
+            AddDataDirectory(dataDirectories, child);
+            AddDataDirectory(dataDirectories, Path.Combine(child, Path.Combine("UNPACKED", Path.Combine("data", "data"))));
+            if (depth > 1) CollectDataDirectories(child, depth - 1, dataDirectories);
+        }
+    }
+
+    static void AddDataDirectory(List<string> dataDirectories, string directory)
+    {
+        if (String.IsNullOrEmpty(directory) || !Directory.Exists(directory)) return;
+        AddUnique(dataDirectories, Path.GetFullPath(directory));
+    }
+
+    static string BuildDirectoryOf(string dataDirectory)
+    {
+        try
+        {
+            string full = Path.GetFullPath(dataDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string data = Path.GetFileName(full);
+            string parent = Path.GetDirectoryName(full);
+            if (String.Equals(data, "data", StringComparison.OrdinalIgnoreCase) && parent != null && String.Equals(Path.GetFileName(parent), "data", StringComparison.OrdinalIgnoreCase))
+            {
+                string unpacked = Path.GetDirectoryName(parent);
+                if (unpacked != null && String.Equals(Path.GetFileName(unpacked), "UNPACKED", StringComparison.OrdinalIgnoreCase))
+                {
+                    string build = Path.GetDirectoryName(unpacked);
+                    if (!String.IsNullOrEmpty(build)) return build;
+                }
+            }
+            return full;
+        }
+        catch (Exception) { return dataDirectory ?? ""; }
+    }
+
+    static bool HasFile(string directory, string subfolder, string leaf)
+    {
+        if (String.IsNullOrEmpty(directory)) return false;
+        return File.Exists(Path.Combine(directory, Path.Combine(subfolder, leaf)));
+    }
+
+    static string Value(Dictionary<string, object> row, string key)
+    {
+        object value;
+        return row.TryGetValue(key, out value) && value != null ? Convert.ToString(value) : "";
+    }
+
+    static string SafeFull(string path)
+    {
+        if (String.IsNullOrWhiteSpace(path)) return "";
+        try
+        {
+            string full = Path.GetFullPath(path);
+            string root = Path.GetPathRoot(full);
+            string trimmed = full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            // Never leave a bare drive such as "C:" trimmed to "C:", which Path APIs would
+            // resolve against the current directory instead of the drive root.
+            if (!String.IsNullOrEmpty(root) && trimmed.Length < root.Length) trimmed = root;
+            return trimmed;
+        }
+        catch (Exception) { return ""; }
+    }
+
+    static void AddUnique(List<string> list, string value)
+    {
+        if (String.IsNullOrEmpty(value)) return;
+        foreach (string existing in list) if (String.Equals(existing, value, StringComparison.OrdinalIgnoreCase)) return;
+        list.Add(value);
+    }
+}
+
+// Converts the pinned player archive members with the bundled Apicula converter when a prepared
+// workspace has no converter-manifest evidence bundle (for example a workspace made by an earlier
+// build). The output is cached under VIEWER_USER_DATA/player-preview so later opens are instant,
+// and a manifest in the same schema as the evidence bundle feeds the existing Stage 0 loader.
+public static class DqixPlayerStage0RuntimeConverter
+{
+    public const string ManifestFileName = "player-preview-manifest.json";
+    public const string StampFileName = "conversion-stamp.json";
+    public const string Provenance = "runtime-converter";
+
+    sealed class MemberRequest
+    {
+        public string RigId = "";
+        public string ArchivePath = "";
+        public string ArchiveSHA256 = "";
+        public string MemberName = "";
+        public byte[] ArchiveBytes;
+        public string ConverterPath = "";
+    }
+
+    sealed class ManifestRow
+    {
+        public string ArchivePath = "";
+        public string ArchiveSHA256 = "";
+        public string MemberName = "";
+        public string MemberSHA256 = "";
+        public long MemberBytes;
+        public string NativePath = "";
+        public string OutputDirectory = "";
+    }
+
+    public static string EnsureManifest(DqixPlayerStage0Workspace workspace, out string error)
+    {
+        error = "";
+        if (workspace == null) { error = "no resolved workspace was supplied"; return null; }
+        if (!workspace.HasArchives) { error = "the prepared archives or wpnpos.bin were not found"; return null; }
+        if (!workspace.HasConverter) { error = "the Apicula converter (apicula.exe) was not found"; return null; }
+        if (String.IsNullOrEmpty(workspace.CacheRoot)) { error = "no viewer data folder is available for the converted cache"; return null; }
+        try
+        {
+            string cacheDir = Path.Combine(workspace.CacheRoot, "player-preview");
+            Directory.CreateDirectory(cacheDir);
+            byte[] pdBytes = File.ReadAllBytes(workspace.PdArchive);
+            byte[] pcBytes = File.ReadAllBytes(workspace.PcArchive);
+            string pdSha = DqixWeaponPositionTable.Sha256Hex(pdBytes);
+            string pcSha = DqixWeaponPositionTable.Sha256Hex(pcBytes);
+            List<MemberRequest> requests = new List<MemberRequest>();
+            foreach (string rigId in DqixPlayerStage0Catalog.RigIds())
+            {
+                bool pd = String.Equals(rigId, DqixPlayerStage0Catalog.RigPd, StringComparison.OrdinalIgnoreCase);
+                DqixPlayerStage0Set set = DqixPlayerStage0Catalog.CreateSet(rigId);
+                List<string> members = new List<string>();
+                foreach (string member in set.BaseMembers()) if (!members.Contains(member)) members.Add(member);
+                if (!members.Contains(set.WeaponMember)) members.Add(set.WeaponMember);
+                if (!members.Contains(set.RigSourceMember)) members.Add(set.RigSourceMember);
+                foreach (string member in DqixPlayerStage1Catalog.HeadMembers(rigId)) if (!members.Contains(member)) members.Add(member);
+                foreach (string member in members)
+                {
+                    MemberRequest request = new MemberRequest();
+                    request.RigId = rigId;
+                    request.ArchivePath = pd ? workspace.PdArchive : workspace.PcArchive;
+                    request.ArchiveSHA256 = pd ? pdSha : pcSha;
+                    request.ArchiveBytes = pd ? pdBytes : pcBytes;
+                    request.MemberName = member;
+                    request.ConverterPath = workspace.ConverterPath;
+                    requests.Add(request);
+                }
+            }
+            List<ManifestRow> rows = new List<ManifestRow>();
+            List<string> failures = new List<string>();
+            object gate = new object();
+            ParallelOptions parallel = new ParallelOptions();
+            parallel.MaxDegreeOfParallelism = Math.Min(4, Math.Max(1, Environment.ProcessorCount));
+            Parallel.ForEach(requests, parallel, delegate(MemberRequest request)
+            {
+                try
+                {
+                    ManifestRow row = EnsureMember(request, cacheDir);
+                    lock (gate) rows.Add(row);
+                }
+                catch (Exception ex)
+                {
+                    lock (gate) failures.Add(request.MemberName + " (" + ex.Message + ")");
+                }
+            });
+            if (failures.Count > 0)
+            {
+                failures.Sort(StringComparer.OrdinalIgnoreCase);
+                error = "the converter failed for " + String.Join(", ", failures.ToArray());
+                return null;
+            }
+            rows.Sort(delegate(ManifestRow left, ManifestRow right) { return String.CompareOrdinal(left.MemberName, right.MemberName); });
+            List<object> jsonRows = new List<object>();
+            foreach (ManifestRow row in rows)
+            {
+                Dictionary<string, object> json = new Dictionary<string, object>();
+                json["schemaVersion"] = 1;
+                json["archive"] = Path.GetFileName(row.ArchivePath);
+                json["archiveSHA256"] = row.ArchiveSHA256;
+                json["memberName"] = row.MemberName;
+                json["memberSHA256"] = row.MemberSHA256;
+                json["memberBytes"] = row.MemberBytes;
+                json["sourcePath"] = row.NativePath;
+                json["outputDirectory"] = row.OutputDirectory;
+                json["status"] = "converted";
+                json["error"] = "";
+                json["semanticStatus"] = "unknown";
+                json["skeletonStatus"] = "unknown";
+                json["provenance"] = Provenance;
+                jsonRows.Add(json);
+            }
+            string manifestPath = Path.Combine(cacheDir, ManifestFileName);
+            string part = manifestPath + ".part";
+            File.WriteAllText(part, new JavaScriptSerializer().Serialize(jsonRows));
+            if (File.Exists(manifestPath)) File.Delete(manifestPath);
+            File.Move(part, manifestPath);
+            return manifestPath;
+        }
+        catch (Exception ex)
+        {
+            error = "the converter could not prepare the player models: " + ex.Message;
+            return null;
+        }
+    }
+
+    static ManifestRow EnsureMember(MemberRequest request, string cacheDir)
+    {
+        int size = 0;
+        byte[] memberBytes = DqixGp2Extractor.ExtractFileFromGp2(request.ArchiveBytes, request.MemberName, out size);
+        if (memberBytes == null || memberBytes.Length == 0 || memberBytes.Length != size)
+            throw new InvalidDataException("the archive did not extract the member");
+        string memberHash = DqixWeaponPositionTable.Sha256Hex(memberBytes);
+        string stem = Path.GetFileNameWithoutExtension(request.MemberName);
+        string prefix = request.ArchiveSHA256.Length >= 16 ? request.ArchiveSHA256.Substring(0, 16) : request.ArchiveSHA256;
+        string finalDir = Path.Combine(Path.Combine(cacheDir, prefix), stem);
+        string daePath = Path.Combine(finalDir, stem + ".dae");
+        string nativePath = Path.Combine(finalDir, request.MemberName);
+        string stampPath = Path.Combine(finalDir, StampFileName);
+        if (File.Exists(daePath) && File.Exists(nativePath) && StampMatches(stampPath, memberHash, request.ArchiveSHA256))
+            return Row(request, memberHash, memberBytes.Length, nativePath, finalDir);
+
+        string work = Path.Combine(cacheDir, ".work-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(work);
+        try
+        {
+            string source = Path.Combine(work, request.MemberName);
+            File.WriteAllBytes(source, memberBytes);
+            string converted = Path.Combine(work, "converted");
+            DqixModelResources.ConvertBounded(request.ConverterPath, source, null, converted, CancellationToken.None, null);
+            if (!File.Exists(Path.Combine(converted, stem + ".dae")))
+                throw new InvalidDataException("the converter wrote no geometry file");
+            if (Directory.Exists(finalDir)) Directory.Delete(finalDir, true);
+            string parentDir = Path.GetDirectoryName(finalDir);
+            if (!String.IsNullOrEmpty(parentDir)) Directory.CreateDirectory(parentDir);
+            Directory.Move(converted, finalDir);
+            File.Move(source, nativePath);
+            Dictionary<string, object> stamp = new Dictionary<string, object>();
+            stamp["memberSHA256"] = memberHash;
+            stamp["archiveSHA256"] = request.ArchiveSHA256;
+            stamp["provenance"] = Provenance;
+            File.WriteAllText(stampPath, new JavaScriptSerializer().Serialize(stamp));
+            return Row(request, memberHash, memberBytes.Length, nativePath, finalDir);
+        }
+        finally
+        {
+            try { if (Directory.Exists(work)) Directory.Delete(work, true); }
+            catch (Exception) { }
+        }
+    }
+
+    static ManifestRow Row(MemberRequest request, string memberHash, long memberBytes, string nativePath, string outputDirectory)
+    {
+        ManifestRow row = new ManifestRow();
+        row.ArchivePath = request.ArchivePath;
+        row.ArchiveSHA256 = request.ArchiveSHA256;
+        row.MemberName = request.MemberName;
+        row.MemberSHA256 = memberHash;
+        row.MemberBytes = memberBytes;
+        row.NativePath = nativePath;
+        row.OutputDirectory = outputDirectory;
+        return row;
+    }
+
+    static bool StampMatches(string stampPath, string memberHash, string archiveSha)
+    {
+        if (!File.Exists(stampPath)) return false;
+        try
+        {
+            JavaScriptSerializer serializer = new JavaScriptSerializer { MaxJsonLength = 1024 * 1024 };
+            Dictionary<string, object> stamp = serializer.DeserializeObject(File.ReadAllText(stampPath)) as Dictionary<string, object>;
+            if (stamp == null) return false;
+            object member, archive;
+            if (!stamp.TryGetValue("memberSHA256", out member) || member == null) return false;
+            if (!stamp.TryGetValue("archiveSHA256", out archive) || archive == null) return false;
+            return String.Equals(Convert.ToString(member), memberHash, StringComparison.OrdinalIgnoreCase)
+                && String.Equals(Convert.ToString(archive), archiveSha, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception) { return false; }
+    }
+}
+
 // Stage 0 assembled player preview surface. It shows a traced base body from the chosen
 // rig's archive on a plain solid background, with the Rusty Sword attached in the hand or
 // on the back. It never opens a dialog on load and never starts the app window by itself.
@@ -289,6 +805,9 @@ public sealed class DqixPlayerStage0Panel : UserControl
     DqixPlayerStage1Assets stage1;
     Bitmap lastBitmap;
     int pairCount;
+    string failureReason = "";
+    DqixPlayerStage0Workspace resolvedWorkspace;
+    string resolvedMode = "";
 
     public DqixPlayerStage0Panel()
     {
@@ -380,7 +899,7 @@ public sealed class DqixPlayerStage0Panel : UserControl
         layout.Controls.Add(canvas, 0, 2);
 
         status.Name = "Stage0Status"; status.AutoSize = true; status.MaximumSize = new Size(1000, 0);
-        status.Text = "Stage 2 not configured: open the Player Preview tab in a prepared workspace to load wpnpos.bin, the converter manifests and the chara_pd/chara_pc/chara_mp archives.";
+        status.Text = "Player preview is waiting for the prepared workspace inputs.";
         layout.Controls.Add(status, 0, 3);
         Controls.Add(layout);
         playbackTimer.Interval = 16;
@@ -394,6 +913,9 @@ public sealed class DqixPlayerStage0Panel : UserControl
     public DqixPlayerStage2Clip SelectedClip { get { return currentClip; } }
     public int PairCount { get { return pairCount; } }
     public bool Configured { get { return provider != null && weaponPositions != null && stage1 != null; } }
+    public DqixPlayerStage0Workspace ResolvedWorkspace { get { return resolvedWorkspace; } }
+    public string ResolvedInputMode { get { return resolvedMode; } }
+    public string ConfigureFailure { get { return failureReason; } }
     public bool PlaybackPlaying { get { return playing; } }
     public bool SmoothMotionEnabled { get { return smoothMotion; } }
     public double PlaybackSpeed { get { return playbackSpeed; } }
@@ -418,6 +940,70 @@ public sealed class DqixPlayerStage0Panel : UserControl
     public bool Configure(IList<string> manifestPaths, string weaponPositionPath)
     {
         return Configure(manifestPaths, weaponPositionPath, null, null, null);
+    }
+
+    public bool ConfigureFromWorkspace(DqixPlayerStage0Workspace workspace)
+    {
+        resolvedWorkspace = workspace;
+        resolvedMode = "";
+        if (workspace == null)
+        {
+            FailConfiguration("Player preview unavailable: no prepared workspace was found. Open a prepared DQIX workspace; no inventory index is needed.");
+            return false;
+        }
+        if (workspace.Missing.Count > 0)
+        {
+            FailConfiguration(workspace.DescribeMissing());
+            return false;
+        }
+        string manifestError = "";
+        if (workspace.HasManifests && workspace.HasArchives)
+        {
+            List<string> manifests = new List<string>();
+            foreach (string path in workspace.ManifestPaths) if (!String.IsNullOrEmpty(path) && File.Exists(path)) manifests.Add(path);
+            if (manifests.Count > 0)
+            {
+                if (Configure(manifests, workspace.WeaponPositionPath, workspace.PdArchive, workspace.PcArchive, workspace.MpArchive))
+                {
+                    resolvedWorkspace = workspace; resolvedMode = "manifests";
+                    return true;
+                }
+                manifestError = failureReason;
+            }
+        }
+        if (workspace.HasArchives)
+        {
+            if (!workspace.HasConverter)
+            {
+                FailConfiguration(workspace.DescribeNoConverter(manifestError));
+                resolvedWorkspace = workspace;
+                return false;
+            }
+            string converterError = "";
+            string runtimeManifest = DqixPlayerStage0RuntimeConverter.EnsureManifest(workspace, out converterError);
+            if (!String.IsNullOrEmpty(runtimeManifest) && Configure(new List<string> { runtimeManifest }, workspace.WeaponPositionPath, workspace.PdArchive, workspace.PcArchive, workspace.MpArchive))
+            {
+                resolvedWorkspace = workspace; resolvedMode = "runtime-converted";
+                return true;
+            }
+            if (!String.IsNullOrEmpty(runtimeManifest) && converterError.Length == 0) converterError = failureReason;
+            FailConfiguration(workspace.DescribeUnavailable(manifestError, converterError));
+            resolvedWorkspace = workspace;
+            return false;
+        }
+        FailConfiguration(workspace.DescribeMissing());
+        return false;
+    }
+
+    void FailConfiguration(string message)
+    {
+        playbackTimer.Stop();
+        sources = null; weaponPositions = null; provider = null; stage1 = null; lastStage1Composition = null; currentClip = null; pairCount = 0;
+        rigCaches.Clear(); selectedClipByRig.Clear(); clipChoices = new DqixPlayerStage2Clip[0];
+        suppressClipChange = true; try { clipChoice.Items.Clear(); clipChoice.SelectedIndex = -1; } finally { suppressClipChange = false; }
+        playing = false; playbackClock.Reset();
+        EnableClipControls(false); UpdatePlayButton();
+        failureReason = message ?? ""; status.Text = failureReason;
     }
 
     public bool Configure(IList<string> manifestPaths, string weaponPositionPath, string pdArchivePath, string pcArchivePath, string charaMpArchivePath = null)
@@ -481,18 +1067,16 @@ public sealed class DqixPlayerStage0Panel : UserControl
             EnableClipControls(clipChoices.Length > 0);
             UpdatePlayButton();
             UpdatePlaybackTimer();
+            failureReason = "";
+            resolvedMode = "manifests";
             RenderStage0();
             return true;
         }
         catch (Exception ex)
         {
-            playbackTimer.Stop();
-            sources = null; weaponPositions = null; provider = null; stage1 = null; lastStage1Composition = null; currentClip = null; pairCount = 0;
-            rigCaches.Clear(); selectedClipByRig.Clear(); clipChoices = new DqixPlayerStage2Clip[0];
-            suppressClipChange = true; try { clipChoice.Items.Clear(); clipChoice.SelectedIndex = -1; } finally { suppressClipChange = false; }
-            playing = false; playbackClock.Reset();
-            EnableClipControls(false); UpdatePlayButton();
-            status.Text = "Stage 2 not available: " + ex.Message;
+            FailConfiguration("Stage 2 not available: " + ex.Message);
+            resolvedWorkspace = null;
+            resolvedMode = "";
             return false;
         }
     }
@@ -816,7 +1400,11 @@ public sealed class DqixPlayerStage0Panel : UserControl
 
     public bool SetClipByName(string clipName)
     {
-        if (!Configured) { status.Text = "Stage 2 not available: no verified wpnpos.bin, converter manifests and chara_* archives are configured."; return false; }
+        if (!Configured)
+        {
+            status.Text = String.IsNullOrEmpty(failureReason) ? "Player preview is not configured: open the Player Preview tab from a prepared workspace." : failureReason;
+            return false;
+        }
         DqixPlayerStage2Clip clip = stage1.FindClip(activeRigId, clipName);
         if (clip == null)
         {
@@ -896,7 +1484,11 @@ public sealed class DqixPlayerStage0Panel : UserControl
     bool RenderStage0Bitmap(int width, int height, out Bitmap bitmap)
     {
         bitmap = null;
-        if (!Configured) { status.Text = "Stage 2 not available: no verified wpnpos.bin, converter manifests and chara_pd/chara_pc archives are configured."; return false; }
+        if (!Configured)
+        {
+            status.Text = String.IsNullOrEmpty(failureReason) ? "Player preview is not configured: open the Player Preview tab from a prepared workspace." : failureReason;
+            return false;
+        }
         try
         {
             string rigId = CurrentRigId();

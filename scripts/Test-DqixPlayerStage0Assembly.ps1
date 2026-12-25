@@ -389,11 +389,13 @@ try {
         $rigBox = $panel.Controls.Find('Stage0Rig', $true)[0]
         $weaponBox = $panel.Controls.Find('Stage0WeaponPosition', $true)[0]
         Assert 'panel exposes both rig choices' ($null -ne $rigBox -and $rigBox.Items.Count -eq 2 -and [string]$rigBox.Items[0] -match 'chara_pd' -and [string]$rigBox.Items[1] -match 'chara_pc')
+        Assert 'panel opens on chara_pd with the sword in hand' ($rigBox.SelectedIndex -eq 0 -and $weaponBox.SelectedIndex -eq 0)
         Assert 'panel weapon switch offers In hand and On back' ($null -ne $weaponBox -and $weaponBox.Items.Count -eq 2 -and [string]$weaponBox.Items[0] -eq 'In hand' -and [string]$weaponBox.Items[1] -eq 'On back')
         Assert 'panel canvas, status and camera controls exist' ($panel.Controls.Find('Stage0Canvas', $true).Count -eq 1 -and $panel.Controls.Find('Stage0Status', $true).Count -eq 1 -and $panel.Controls.Find('Stage0CameraState', $true).Count -eq 1 -and $panel.Controls.Find('Stage0Render', $true).Count -eq 1)
         $empty = New-Object 'System.Collections.Generic.List[string]'
         $configured = $panel.Configure($empty, (Join-Path $temp 'missing-wpnpos.bin'))
         Assert 'panel fails closed with a reason when evidence is absent' (!$configured -and !$panel.Configured -and $panel.Stage0StatusText -match 'not available')
+        Assert 'generic configure failure names the stage, not an inventory index' ($panel.Stage0StatusText -match 'Stage 2 not available')
         Assert 'unconfigured panel render is rejected' (!$panel.RenderStage0())
     } finally {
         $panel.Dispose(); $panel.Dispose()
@@ -403,10 +405,99 @@ try {
         $stage0 = [DqixPlayerStage0Panel]::new()
         $browser.SetStage0Panel($stage0)
         Assert 'browser hosts the Stage 0 panel in Stage0Host' ($browser.Controls.Find('Stage0Host', $true).Count -eq 1 -and $browser.Controls.Find('Stage0Host', $true)[0].Controls.Count -eq 1)
+        Assert 'assembled preview is the default landing view' ($browser.Stage0Visible -and !$browser.DiagnosticVisible -and !$browser.Controls.Find('ShowDiagnosticPreview', $true)[0].Checked)
+        Assert 'manual inventory-index controls are absent from the browser' ($browser.Controls.Find('InventoryIndexPath', $true).Count -eq 0 -and $browser.Controls.Find('LoadInventory', $true).Count -eq 0)
+        $browser.SetDiagnosticVisible($true)
+        Assert 'diagnostic preview is opt-in and hides the assembled view' ($browser.DiagnosticVisible -and !$browser.Stage0Visible -and $browser.Controls.Find('ShowDiagnosticPreview', $true)[0].Checked)
+        $browser.SetDiagnosticVisible($false)
+        Assert 'turning diagnostics off restores the assembled view' (!$browser.DiagnosticVisible -and $browser.Stage0Visible)
         $browser.SetStage0Panel($null)
         Assert 'browser removes the Stage 0 panel cleanly' ($browser.Controls.Find('Stage0Host', $true)[0].Controls.Count -eq 0)
         $stage0.Dispose()
     } finally { $browser.Dispose(); $browser.Dispose() }
+
+    # ---- workspace resolution, runtime-converter decision and failure messages ----
+    function New-SyntheticData([string]$DataDir) {
+        New-Item -ItemType Directory -Path (Join-Path $DataDir 'pack_lv5') -Force | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $DataDir 'bin') -Force | Out-Null
+        foreach ($name in @('chara_pd.gp2', 'chara_pc.gp2', 'chara_mp.gp2')) { [IO.File]::WriteAllBytes((Join-Path (Join-Path $DataDir 'pack_lv5') $name), [byte[]](1, 2, 3)) }
+        [IO.File]::WriteAllBytes((Join-Path (Join-Path $DataDir 'bin') 'wpnpos.bin'), [byte[]](1, 2, 3))
+        return $DataDir
+    }
+    $dataSub = 'a5bbe96f69256d97\b-251d452f2153\UNPACKED\data\data'
+    $ws = Join-Path $temp 'workspace'
+    $wsData = New-SyntheticData (Join-Path $ws $dataSub)
+    $conv = Join-Path $temp 'apicula.exe'
+    [IO.File]::WriteAllText($conv, 'synthetic')
+    $resolved = [DqixPlayerStage0Workspace]::Resolve([string[]]@($ws), $conv, (Join-Path $temp 'cache'))
+    Assert 'resolver finds nested <rom>/<build>/UNPACKED/data/data archives' ($resolved.HasArchives -and $resolved.BuildDirectory -eq (Join-Path $ws 'a5bbe96f69256d97\b-251d452f2153') -and $resolved.DataDirectory -eq $wsData -and $resolved.PdArchive -eq (Join-Path $wsData 'pack_lv5\chara_pd.gp2') -and $resolved.PcArchive -eq (Join-Path $wsData 'pack_lv5\chara_pc.gp2') -and $resolved.MpArchive -eq (Join-Path $wsData 'pack_lv5\chara_mp.gp2') -and $resolved.WeaponPositionPath -eq (Join-Path $wsData 'bin\wpnpos.bin'))
+    Assert 'resolver sees the converter and is ready without manifests' ($resolved.HasConverter -and !$resolved.HasManifests -and $resolved.Missing.Count -eq 0 -and $resolved.Ready -and $resolved.CacheRoot -eq (Join-Path $temp 'cache'))
+    $required = [DqixPlayerStage0Workspace]::RequiredMemberNames()
+    Assert 'resolver requires the eleven assembled player members' ($required.Count -eq 11 -and $required -contains 'd_b090.nsbmd' -and $required -contains 'd_p090.nsbmd' -and $required -contains 'd_a090.nsbmd' -and $required -contains 'd_w024.nsbmd' -and $required -contains 'd_f004.nsbmd' -and $required -contains 'd_h030c.nsbmd' -and $required -contains 'p_b090.nsbmd' -and $required -contains 'p_p090.nsbmd' -and $required -contains 'p_w024.nsbmd' -and $required -contains 'p_f004.nsbmd' -and $required -contains 'p_h030c.nsbmd')
+
+    $prepared = Join-Path $temp 'prepared'
+    $scope = Join-Path $prepared 'a5bbe96f69256d97'
+    $deepData = New-SyntheticData (Join-Path $scope 'extra\deep\UNPACKED\data\data')
+    [IO.File]::WriteAllText((Join-Path $scope 'prepared-workspace.json'), (ConvertTo-Json -InputObject ([ordered]@{ SchemaVersion = 2; Kind = 'dqix-prepared-workspace'; RomSHA256 = 'a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32'; DataWorkspaceRelative = 'extra\deep' }) -Depth 4))
+    $resolvedPrepared = [DqixPlayerStage0Workspace]::Resolve([string[]]@($prepared), '', '')
+    Assert 'resolver follows prepared-workspace.json DataWorkspaceRelative in the ROM scope folder' ($resolvedPrepared.HasArchives -and $resolvedPrepared.DataDirectory -eq $deepData -and $resolvedPrepared.BuildDirectory -eq (Join-Path $scope 'extra\deep'))
+    $preparedAbs = Join-Path $temp 'prepared-absolute'
+    New-Item -ItemType Directory -Path $preparedAbs -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $preparedAbs 'prepared-workspace.json'), (ConvertTo-Json -InputObject ([ordered]@{ SchemaVersion = 2; Kind = 'dqix-prepared-workspace'; RomSHA256 = 'a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32'; DataWorkspace = $deepData }) -Depth 4))
+    $resolvedAbs = [DqixPlayerStage0Workspace]::Resolve([string[]]@($preparedAbs), '', '')
+    Assert 'resolver follows an absolute prepared-workspace.json DataWorkspace' ($resolvedAbs.HasArchives -and $resolvedAbs.DataDirectory -eq $deepData)
+
+    $manifestWs = Join-Path $temp 'manifestws'
+    $manifestWsData = New-SyntheticData (Join-Path $manifestWs $dataSub)
+    New-Item -ItemType Directory -Path (Join-Path $manifestWs 'evidence\player-model-samples-full-v2') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $manifestWs 'evidence\player-model-samples-full-pd-v2') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $manifestWs 'evidence\index') -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $manifestWs 'evidence\player-model-samples-full-v2\manifest.json'), '{}')
+    [IO.File]::WriteAllText((Join-Path $manifestWs 'evidence\player-model-samples-full-pd-v2\manifest.json'), '{}')
+    [IO.File]::WriteAllText((Join-Path $manifestWs 'evidence\index\equipment-inventory-index.json'), '{}')
+    $resolvedManifest = [DqixPlayerStage0Workspace]::Resolve([string[]]@($manifestWs), '', '')
+    Assert 'resolver finds both converter manifests and the optional inventory index' ($resolvedManifest.ManifestPaths.Count -eq 2 -and $resolvedManifest.InventoryIndexPath -eq (Join-Path $manifestWs 'evidence\index\equipment-inventory-index.json') -and $resolvedManifest.DataDirectory -eq $manifestWsData -and $resolvedManifest.HasArchives)
+
+    $missingWs = Join-Path $temp 'missingws'
+    New-Item -ItemType Directory -Path (Join-Path $missingWs 'pack_lv5') -Force | Out-Null
+    [IO.File]::WriteAllBytes((Join-Path $missingWs 'pack_lv5\chara_pd.gp2'), [byte[]](1, 2, 3))
+    $resolvedMissing = [DqixPlayerStage0Workspace]::Resolve([string[]]@($missingWs), '', '')
+    Assert 'resolver reports the missing files by name' ($resolvedMissing.Missing -contains 'chara_pc.gp2' -and $resolvedMissing.Missing -contains 'wpnpos.bin' -and !($resolvedMissing.Missing -contains 'chara_pd.gp2') -and !$resolvedMissing.Ready)
+    $plain = $resolvedMissing.DescribeMissing()
+    Assert 'missing reason names the files, where it looked and that no inventory index is needed' ($plain -match 'chara_pc\.gp2' -and $plain -match 'wpnpos\.bin' -and $plain -match 'Looked in:' -and $plain -match [regex]::Escape($missingWs) -and $plain -match 'No inventory index is needed')
+    $resolvedNone = [DqixPlayerStage0Workspace]::Resolve([string[]]@((Join-Path $temp 'no-workspace')), '', '')
+    $noneText = $resolvedNone.DescribeMissing()
+    Assert 'fallback ancestor scan reports missing required files with where it looked' ($resolvedNone.Missing.Count -ge 1 -and $noneText -match 'Looked in:' -and $noneText -match 'No inventory index is needed')
+    $isolated = Join-Path ([IO.Path]::GetTempPath()) ('dqix-player-empty-' + [Guid]::NewGuid().ToString('N'))
+    try {
+        $resolvedEmpty = [DqixPlayerStage0Workspace]::Resolve([string[]]@((Join-Path $isolated 'no-workspace')), '', '')
+        $emptyText = $resolvedEmpty.DescribeMissing()
+        Assert 'empty workspace names all three required files and the looked-in folder' ($resolvedEmpty.Missing.Count -eq 3 -and $emptyText -match 'chara_pd\.gp2' -and $emptyText -match 'chara_pc\.gp2' -and $emptyText -match 'wpnpos\.bin' -and $emptyText -match 'Looked in:' -and $emptyText -match [regex]::Escape($isolated))
+    } finally { if (Test-Path -LiteralPath $isolated) { Remove-Item -LiteralPath $isolated -Recurse -Force -ErrorAction SilentlyContinue } }
+
+    $resolvedNoConverter = [DqixPlayerStage0Workspace]::Resolve([string[]]@($ws), '', '')
+    Assert 'resolver without a converter or manifests is not ready' ($resolvedNoConverter.HasArchives -and !$resolvedNoConverter.HasConverter -and !$resolvedNoConverter.Ready)
+    $panelNoConverter = [DqixPlayerStage0Panel]::new()
+    try {
+        Assert 'panel without manifests or converter states the real reason' (!$panelNoConverter.ConfigureFromWorkspace($resolvedNoConverter) -and $panelNoConverter.ConfigureFailure -match 'Apicula converter' -and $panelNoConverter.ConfigureFailure -match 'Looked in:' -and !$panelNoConverter.Configured -and $panelNoConverter.Stage0StatusText -eq $panelNoConverter.ConfigureFailure)
+        Assert 'failed configuration keeps the reason when rendering is attempted' (!$panelNoConverter.RenderStage0() -and $panelNoConverter.Stage0StatusText -eq $panelNoConverter.ConfigureFailure)
+        Assert 'failed configuration keeps the reason when a clip is requested' (!$panelNoConverter.SetClipByName('md0201m') -and $panelNoConverter.Stage0StatusText -eq $panelNoConverter.ConfigureFailure -and $panelNoConverter.Stage0StatusText -match 'Apicula converter')
+    } finally { $panelNoConverter.Dispose() }
+    $panelMissing = [DqixPlayerStage0Panel]::new()
+    try {
+        Assert 'panel with a missing workspace names the missing files and where it looked' (!$panelMissing.ConfigureFromWorkspace($resolvedMissing) -and $panelMissing.Stage0StatusText -match 'chara_pc\.gp2' -and $panelMissing.Stage0StatusText -match 'wpnpos\.bin' -and $panelMissing.Stage0StatusText -match 'Looked in:' -and $panelMissing.Stage0StatusText -match 'No inventory index is needed')
+    } finally { $panelMissing.Dispose() }
+    $panelNull = [DqixPlayerStage0Panel]::new()
+    try {
+        Assert 'panel with no workspace fails closed in plain words' (!$panelNull.ConfigureFromWorkspace($null) -and $panelNull.ConfigureFailure -match 'no prepared workspace' -and !$panelNull.Configured)
+    } finally { $panelNull.Dispose() }
+    $converterError = ''
+    $noManifest = [DqixPlayerStage0RuntimeConverter]::EnsureManifest($resolvedNoConverter, [ref]$converterError)
+    Assert 'runtime converter refuses to run without the Apicula converter' ($null -eq $noManifest -and $converterError -match 'Apicula converter')
+    $emptyWorkspace = [DqixPlayerStage0Workspace]::new()
+    $converterError = ''
+    $noArchives = [DqixPlayerStage0RuntimeConverter]::EnsureManifest($emptyWorkspace, [ref]$converterError)
+    Assert 'runtime converter refuses to run without archives' ($null -eq $noArchives -and $converterError -match 'archives or wpnpos')
 
     # ---- Stage 1: viewer background, head parts, pose rules ----
     Assert 'panel background matches the other Asset Explorer viewers (RGB 28,32,42)' ([DqixPlayerStage0Panel]::BackgroundR -eq 28 -and [DqixPlayerStage0Panel]::BackgroundG -eq 32 -and [DqixPlayerStage0Panel]::BackgroundB -eq 42)
