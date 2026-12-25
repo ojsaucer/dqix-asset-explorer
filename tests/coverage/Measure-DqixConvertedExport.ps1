@@ -79,7 +79,7 @@ if ([string]::IsNullOrWhiteSpace($SummaryMarkdownPath)) { $SummaryMarkdownPath =
 $ColumnName = 'converted_export_common_format'
 
 $Targets = [ordered]@{
-    'animation'       = @{ Target='glTF animation (.gltf/.glb) or PNG/JPEG frame and JSON clip'; Today='PNG frame and clip JSON export exists (DqixAnimationFrameExport, DqixModelClipActions.Export)'; Note='19 clip rows are named reader refusals' }
+    'animation'       = @{ Target='glTF animation (.gltf/.glb) or PNG/JPEG frame and JSON clip'; Today='PNG frame and clip JSON export exists (DqixAnimationFrameExport, DqixModelClipActions.Export)'; Note='14 map BTA0 clips pass clip JSON (stored u16 frames > 4096, decoded by native SDK MAT sampler); 5 empty PAT0 clips stay refused' }
     'audio'           = @{ Target='MIDI (.mid) or WAV'; Today='Standard MIDI type 1 export for every used SSEQ sequence and WAV export for every stream/sample exist (DqixMidiExport, DqixAudioBrowser)'; Note='3 SDAT archives: 1,964 MIDI sequences and 2,104 WAV parts proved with independent readers' }
     'battle-action'   = @{ Target='CSV/JSON/TXT'; Today='CSV and JSON of every decoded record exist (DqixBattleActionPreviewPanel.ExportCsvTo/ExportJsonTo)'; Note='1,011 of 1,011 rows pass; Python csv/json checks' }
     'cell'            = @{ Target='PNG frame'; Today='PNG frame export exists (DqixViewerExports.ExportCellFrame)'; Note='10 rows are named refusals' }

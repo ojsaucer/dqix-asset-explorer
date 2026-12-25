@@ -96,7 +96,17 @@ foreach ($entry in $inv.Entries) {
 }
 
 # ---------------------------------------------------------------- read target ledger gaps
+# The selected gap set is stable across reruns: the existing manifest records the 2,298
+# target rows (text 1,452, texture-member 789, animation 19, screen-layer 38). The ledger's
+# converted_export_common_format column is rewritten after proof, so do not re-select from it.
 $targetFamilies = @('text', 'animation', 'texture-member', 'screen-layer')
+$targetIds = New-Object 'System.Collections.Generic.HashSet[string]'
+if (Test-Path -LiteralPath $ManifestPath -PathType Leaf) {
+    foreach ($prior in (Import-Csv -LiteralPath $ManifestPath -Delimiter "`t")) {
+        if ($prior.resource_id) { [void]$targetIds.Add([string]$prior.resource_id) }
+    }
+}
+if ($targetIds.Count -eq 0) { throw ('target manifest is missing or empty: ' + $ManifestPath) }
 $ledgerRows = New-Object 'System.Collections.Generic.List[object]'
 $parser = New-Object Microsoft.VisualBasic.FileIO.TextFieldParser($LedgerPath)
 $parser.TextFieldType = [Microsoft.VisualBasic.FileIO.FieldType]::Delimited
@@ -108,10 +118,11 @@ try {
         $f = $parser.ReadFields()
         if ($null -eq $f -or $f.Length -lt $header.Length) { continue }
         $fam = $f[$ci['family']]
+        $rid = [string]$f[$ci['resource_id']]
         if ($targetFamilies -notcontains $fam) { continue }
-        if ($f[$ci['converted_export_common_format']] -ne 'no') { continue }
+        if (!$targetIds.Contains($rid)) { continue }
         $ledgerRows.Add([pscustomobject]@{
-            ResourceId = [string]$f[$ci['resource_id']]; OriginalPath = [string]$f[$ci['original_path']]
+            ResourceId = $rid; OriginalPath = [string]$f[$ci['original_path']]
             Family = [string]$fam; Format = [string]$f[$ci['format']]
             ContentSha256 = ([string]$f[$ci['content_sha256']]).ToLowerInvariant()
             SizeBytes = [int64]$f[$ci['size_bytes']]; Layer = [string]$f[$ci['layer']]
@@ -254,11 +265,11 @@ try {
                 $result = [DqixCovGapExports]::ExportAnimation($raw, $path, $rowDir, 'clip')
                 $json = Join-Path $rowDir 'clip.json'
                 if (!(Test-Path -LiteralPath $json -PathType Leaf)) { throw ('animation export missing ' + $json) }
-                $files.Add([pscustomobject]@{ kind='json'; path=$json; expect='animation' })
+                $files.Add([pscustomobject]@{ kind='json'; path=$json; expect='animation'; frames=$result.Frames; channels=$result.Channels })
                 $status = 'pass'; $outputKind = 'json'; $outputCount = 1
                 $outputFiles = $json; $outputSha = Get-FileSha256 $json
-                $note = $result.Kind + ' clip, ' + $result.Frames.ToString() + ' frame(s), ' + $result.Channels.ToString() + ' channel(s)' + $(if ($result.Decoded) { '; LZ10 decoded' } else { '' })
-                Add-Summary 'animation' $fmt 'LZ10+clip-json' $true
+                $note = $result.Kind + ' clip, ' + $result.Frames.ToString() + ' frame(s), ' + $result.Channels.ToString() + ' channel(s), rule=' + $result.Rule + $(if ($result.Decoded) { '; LZ10 decoded' } else { '' })
+                Add-Summary 'animation' $fmt 'LZ10+map-bta0-clip-json' $true
             } elseif ($fam -eq 'screen-layer') {
                 $result = [DqixCovGapExports]::ExportScreenLayer($raw, $path, $rowDir, 'screen-layer')
                 $csv = Join-Path $rowDir 'screen-layer.csv'; $json = Join-Path $rowDir 'screen-layer.json'; $txt = Join-Path $rowDir 'screen-layer.txt'
@@ -331,9 +342,10 @@ try {
             if ($msg -like 'refused: MES declares 0 glyphs*') {
                 $status = 'refused'; $group = 'MES-zero-glyphs'; $reason = $msg
                 Add-Summary 'text' 'DQIX-text-table' 'refused-mes-zero-glyphs' $false
-            } elseif ($msg -like 'BTP0: no pattern tracks.*' -or $msg -like 'BTA0: frame count.*') {
-                $status = 'refused'; $group = 'animation-clip-variant'; $reason = 'refused: ' + $msg
-                Add-Summary 'animation' $fmt 'refused-clip-variant' $false
+            } elseif ($msg -like 'BTP0: no pattern tracks.*') {
+                $status = 'refused'; $group = 'animation-clip-variant'; $reason = 'refused: ' + $msg + ' (valid 96-byte PAT0 clip with frames stored, textureCount=0, paletteCount=0 and 0 tracks; no pattern data to export)'
+                $note = 'empty PAT0 clip: 0 texture names, 0 palette names, 0 tracks; no pattern data to export'
+                Add-Summary 'animation' $fmt 'refused-empty-pat0' $false
             } else {
                 $status = 'failed'; $group = 'exception'; $reason = $msg
                 $failedRows.Add($rid + ': ' + $msg)
@@ -395,6 +407,11 @@ foreach ($key in ($summary.Keys | Sort-Object)) {
     $proofRows.Add([string[]]@($s.Family, $s.Format, $s.Kind, [string]$s.Pass, [string]$s.Refused))
 }
 Write-Tsv $ProofPath $proofHeader $proofRows
+# Regression checks for the proved animation rules on this real-ROM manifest.
+$btaSummary = $summary['animation|BTA0|LZ10+map-bta0-clip-json']
+$btpSummary = $summary['animation|BTP0|refused-empty-pat0']
+if ($null -eq $btaSummary -or $btaSummary.Pass -ne 14 -or $btaSummary.Refused -ne 0) { throw 'animation regression: expected 14 passing map BTA0 clips with decoded native channels' }
+if ($null -eq $btpSummary -or $btpSummary.Refused -ne 5 -or $btpSummary.Pass -ne 0) { throw 'animation regression: expected 5 refused empty PAT0 clips' }
 
 $passTotal = @($manifestRows | Where-Object { $_[5] -eq 'pass' }).Count
 $refuseTotal = @($manifestRows | Where-Object { $_[5] -eq 'refused' }).Count
