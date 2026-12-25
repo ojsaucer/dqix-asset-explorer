@@ -1047,6 +1047,8 @@ public sealed class DqixPlayerStage2Clip
     public bool Proved;
     public string ProofNote = "";
     public string Evidence = "";
+    public string RefusalCause = "";
+    public int RefusedRigNodeCount;
     public DqixNsbcaAnimation Clip;
 
     public string ProofStatus { get { return Proved ? "proved" : "inferred"; } }
@@ -1058,7 +1060,10 @@ public sealed class DqixPlayerStage2Clip
             string label = "[" + ProofStatus + "] " + Name;
             if (!String.Equals(BcfgClipName, Name, StringComparison.Ordinal))
                 label += " (" + BcfgClipName + ")";
-            return label + String.Format(CultureInfo.InvariantCulture, "  {0}f/{1}t  {2}", Frames, Tracks, MemberLabel);
+            label += String.Format(CultureInfo.InvariantCulture, "  {0}f/{1}t  {2}", Frames, Tracks, MemberLabel);
+            if (!String.IsNullOrEmpty(RefusalCause))
+                label += "  [refused: " + Tracks + " tracks vs " + RefusedRigNodeCount + " rig nodes]";
+            return label;
         }
     }
 }
@@ -1086,6 +1091,25 @@ public static class DqixPlayerStage2Catalog
         return rig == DqixPlayerStage0Catalog.RigPd ? DqixPlayerStage1Catalog.DefaultIdleFrame : DqixPlayerStage1Catalog.PcDefaultIdleFrame;
     }
 
+    public static string DescribeTrackCountRefusal(DqixNsbcaAnimation animation, string clipName, string rigId, int rigNodeCount)
+    {
+        if (animation == null || animation.Tracks == null) return "";
+        int tracks = animation.Tracks.Count;
+        if (tracks == rigNodeCount) return "";
+        int min = Int32.MaxValue, max = -1;
+        foreach (DqixNsbcaTrack track in animation.Tracks)
+        {
+            if (track == null) continue;
+            if (track.Target < min) min = track.Target;
+            if (track.Target > max) max = track.Target;
+        }
+        string targets = max < 0 ? "none" : (min == max ? min.ToString(CultureInfo.InvariantCulture) : min.ToString(CultureInfo.InvariantCulture) + ".." + max.ToString(CultureInfo.InvariantCulture));
+        string shape = tracks < rigNodeCount ? "a partial sub-rig/accessory clip, not a full-body clip" : "more tracks than the full-body clip";
+        return String.Format(CultureInfo.InvariantCulture,
+            "Clip \"{0}\" has {1} track(s) targeting rig node(s) {2}, but the {3} body rig has {4} node(s) (0..{5}): it is {6}; refused fail-closed on track count mismatch; no strict rule was relaxed.",
+            clipName ?? "", tracks, targets, DqixPlayerStage0Catalog.NormalizeRig(rigId), rigNodeCount, rigNodeCount - 1, shape);
+    }
+
     public static void ValidateClipForRig(DqixPlayerStage2Clip clip, string rigId)
     {
         string rig = DqixPlayerStage0Catalog.NormalizeRig(rigId);
@@ -1103,7 +1127,7 @@ public static class DqixPlayerStage2Catalog
             throw new InvalidDataException("Rig \"" + rig + "\" reports " + rigNodeCount + " node(s); clip rejected.");
         int tracks = clip.Clip.Tracks.Count;
         if (tracks != rigNodeCount)
-            throw new InvalidDataException("Clip \"" + clip.ClipMember + "\" has " + tracks + " track(s) but the " + rig + " rig has " + rigNodeCount + " node(s): track count mismatch; clip rejected.");
+            throw new InvalidDataException("Clip \"" + clip.ClipMember + "\" has " + tracks + " track(s) but the " + rig + " rig has " + rigNodeCount + " node(s): track count mismatch; clip rejected." + (String.IsNullOrEmpty(clip.RefusalCause) ? "" : " Cause: " + clip.RefusalCause));
         bool[] targets = new bool[rigNodeCount];
         foreach (DqixNsbcaTrack track in clip.Clip.Tracks)
         {
@@ -1313,6 +1337,8 @@ public static class DqixPlayerStage2Loader
             clip.SHA256 = sha;
             clip.BcfgSHA256 = Sha(bcfg.Data);
             clip.Clip = animation;
+            clip.RefusalCause = DqixPlayerStage2Catalog.DescribeTrackCountRefusal(animation, memberName, DqixPlayerStage0Catalog.RigPd, DqixPlayerStage1Catalog.PdRigNodeCount);
+            if (!String.IsNullOrEmpty(clip.RefusalCause)) clip.RefusedRigNodeCount = DqixPlayerStage1Catalog.PdRigNodeCount;
             if (String.Equals(stem, "md0201m", StringComparison.OrdinalIgnoreCase))
             {
                 clip.Proved = true;

@@ -683,6 +683,16 @@ try {
     $s2Threw = $false; $s2Msg = ''
     try { [DqixPlayerStage2Catalog]::ValidateClipForRig($s2ClipBad, 'chara_pc', 3) } catch { $s2Threw = $true; $s2Msg = $_.Exception.Message }
     Assert 'Stage 2 clip validation fails closed when a rig node is left untracked' ($s2Threw -and $s2Msg -match 'untracked' -and $s2Msg -match 'track count mismatch')
+    $s2Sub = [DqixNsbcaAnimation]::new(); $s2Sub.Name = 'd_hane'; $s2Sub.Frames = 14
+    for ($ti = 0; $ti -lt 8; $ti++) { $tt = [DqixNsbcaTrack]::new(); $tt.Index = $ti; $tt.Target = $ti; $s2Sub.Tracks.Add($tt) }
+    $subCause = [DqixPlayerStage2Catalog]::DescribeTrackCountRefusal($s2Sub, 'd_hane.nsbca', 'chara_pd', 21)
+    Assert 'Stage 2 refusal cause names the 8-track sub-rig clip against the 21-node body rig' ($subCause -match 'd_hane\.nsbca' -and $subCause -match '8 track\(s\)' -and $subCause -match '0\.\.7' -and $subCause -match 'chara_pd body rig has 21 node\(s\)' -and $subCause -match '0\.\.20' -and $subCause -match 'partial sub-rig/accessory clip' -and $subCause -match 'no strict rule was relaxed')
+    Assert 'Stage 2 refusal cause is empty when track count matches the rig' ([String]::IsNullOrEmpty([DqixPlayerStage2Catalog]::DescribeTrackCountRefusal($s2Sub, 'd_hane.nsbca', 'chara_pd', 8)))
+    $s2ClipSub = [DqixPlayerStage2Clip]::new(); $s2ClipSub.RigId = 'chara_pd'; $s2ClipSub.Name = 'd_hane'; $s2ClipSub.ClipMember = 'd_hane.nsbca'; $s2ClipSub.Frames = 14; $s2ClipSub.Tracks = 8; $s2ClipSub.Clip = $s2Sub; $s2ClipSub.RefusalCause = $subCause; $s2ClipSub.RefusedRigNodeCount = 21
+    Assert 'Stage 2 picker marks the refused 8-track clip before it is selected' ($s2ClipSub.PickerLabel -match '\[refused: 8 tracks vs 21 rig nodes\]')
+    $s2Threw = $false; $s2Msg = ''
+    try { [DqixPlayerStage2Catalog]::ValidateClipForRig($s2ClipSub, 'chara_pd', 21) } catch { $s2Threw = $true; $s2Msg = $_.Exception.Message }
+    Assert 'Stage 2 rejection message carries the readable sub-rig cause and still fails closed' ($s2Threw -and $s2Msg -match 'track count mismatch; clip rejected' -and $s2Msg -match 'Cause:' -and $s2Msg -match '8 track\(s\) targeting rig node\(s\) 0\.\.7' -and $s2Msg -match 'chara_pd body rig has 21 node\(s\)')
 
     $s2Rot = [DqixNsbcaAnimation]::new(); $s2Rot.Name = 'rot'; $s2Rot.Frames = 2
     $rotTrack = [DqixNsbcaTrack]::new(); $rotTrack.Index = 0; $rotTrack.Target = 0; $rotTrack.HasRotation = $true
