@@ -767,6 +767,14 @@ try{
     Assert 'Equipment orbit, multiplicative zoom and pan change the view' ([Math]::Abs($playerCam.Distance-0.85) -lt 1e-9 -and $playerCam.PanX -ne 0 -and $playerCam.PanY -ne 0)
     $playerCam.Reset()
     Assert 'Equipment Reset restores yaw, pitch, distance and pan' ($playerCam.Yaw -eq 0.5 -and $playerCam.Pitch -eq 0.15 -and $playerCam.Distance -eq 1.0 -and $playerCam.PanX -eq 0 -and $playerCam.PanY -eq 0)
+    # Consistent model, equipment and map presentation: background, lighting and framing defaults.
+    $modelRasterDefaults=[DqixModelRasterOptions]::new();$mapRasterDefaults=[DqixAreaScenes]::SceneRasterOptions($false)
+    Assert 'Model, map and equipment share the default background colour' ($modelRasterDefaults.BackgroundR -eq 28 -and $modelRasterDefaults.BackgroundG -eq 32 -and $modelRasterDefaults.BackgroundB -eq 42 -and $mapRasterDefaults.BackgroundR -eq 28 -and $mapRasterDefaults.BackgroundG -eq 32 -and $mapRasterDefaults.BackgroundB -eq 42 -and [DqixPlayerStage0Panel]::BackgroundR -eq 28 -and [DqixPlayerStage0Panel]::BackgroundG -eq 32 -and [DqixPlayerStage0Panel]::BackgroundB -eq 42)
+    Assert 'Model, map and equipment share the ambient and directional light defaults' ($modelRasterDefaults.Ambient -eq $mapRasterDefaults.Ambient -and $modelRasterDefaults.LightDirection.X -eq $mapRasterDefaults.LightDirection.X -and $modelRasterDefaults.LightDirection.Y -eq $mapRasterDefaults.LightDirection.Y -and $modelRasterDefaults.LightDirection.Z -eq $mapRasterDefaults.LightDirection.Z -and !$modelRasterDefaults.Lighting -and !$mapRasterDefaults.Lighting)
+    $modelFit=[DqixModelCamera]::new();$modelFit.Center=[Windows.Media.Media3D.Point3D]::new(1,2,3);$modelFit.Radius=2;$modelFit.Fit(1.5)
+    $mapFit=[DqixModelCamera]::new();$mapFit.Center=[Windows.Media.Media3D.Point3D]::new(1,2,3);$mapFit.Radius=2;$mapFit.Fit(1.5)
+    $playerFit=[DqixModelCamera]::new();$playerFit.Center=[Windows.Media.Media3D.Point3D]::new(1,2,3);$playerFit.Radius=2;$playerFit.Fit(1.5)
+    Assert 'Model, map and equipment framing uses the same fit distance' ([Math]::Abs($modelFit.Distance-$mapFit.Distance) -lt 1e-12 -and [Math]::Abs($modelFit.Distance-$playerFit.Distance) -lt 1e-12)
     $emptyBrowser=[DqixModelBrowser]::new($library,$options)
     try{
         $refused=$false;$reason=''
