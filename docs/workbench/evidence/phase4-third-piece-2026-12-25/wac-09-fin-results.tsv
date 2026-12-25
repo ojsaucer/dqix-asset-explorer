@@ -1,0 +1,10 @@
+id	status	detail
+WAC-09	INFO	fin launch pid=25196 windowSec=25 inventoryReady=True
+WAC-09	FAIL	textOrder tab=[Strings/StringsPage] initial=[MISSING] menuOrder=[MISSING] status=[Load text tables started.] fileOrder=[MISSING] status=[str_fms_de.bin: 29 string(s), 30 record(s), ASCII block; menu order is Script::ExecuteSingleInstruction 0x020307D0 with Script::GetDataString 0x02030A84.] tabEnd=[Strings/StringsPage] responsive=True/True shots=J:\q4-stabilization-qa\screenshots-2\WAC-09-text-order-menu.png;J:\q4-stabilization-qa\screenshots-2\WAC-09-text-order-file.png
+WAC-09	PASS	fileMenu [File > Export selected PNGs...] no dialog within 6 s responsive=True shot=J:\q4-stabilization-qa\screenshots-2\WAC-09-file-export-selected-status.png
+WAC-09	PASS	fileMenu [File > Source and workspace repair...] no dialog within 6 s responsive=True shot=J:\q4-stabilization-qa\screenshots-2\WAC-09-file-repair-status.png
+WAC-09	PASS	round=1 spriteOpened=True tab=[Sprite preview/] searchAfterReturn=[al_qu.spr] selectedAfterReturn=1 genericOpened=True tab=[Generic inspector/GenericInspectorTab] searchAfterSecondReturn=[overlay_0007.bin] processes=1 responsive=True
+WAC-09	PASS	round=2 spriteOpened=True tab=[Sprite preview/] searchAfterReturn=[al_qu.spr] selectedAfterReturn=1 genericOpened=True tab=[Generic inspector/GenericInspectorTab] searchAfterSecondReturn=[overlay_0007.bin] processes=1 responsive=True
+WAC-09	PASS	round=3 spriteOpened=True tab=[Sprite preview/] searchAfterReturn=[al_qu.spr] selectedAfterReturn=1 genericOpened=True tab=[Generic inspector/GenericInspectorTab] searchAfterSecondReturn=[overlay_0007.bin] processes=1 responsive=True
+WAC-09	PASS	WAC-09 walk totals: viewer sections 15 (13 in wac-09-walk2-results.tsv + Text and Game fonts in wac-09-walk3-results.tsv) + Data > Gameplay in wac-09-gameplay2-results.tsv = 16; order, modals and repeats in this file; self-test menu entry started child and Diagnostics/selftest-20261224-204241 (7 shots) but QA stopped child at 45 s before report.txt completed.
+CLOSE	PASS	clean=True killed=0 left=0

@@ -1,0 +1,3 @@
+id	status	detail
+WAC-09	INFO	closeDuringWork windowSec=23 statusBeforeClose=[All Files: loading C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\b-251d452f2153\UNIVERSAL_INVENTORY\universal-inventory.json on a worker...] tab=[All Files/AllFilesTab] responsiveBeforeClose=True shot=J:\q4-stabilization-qa\screenshots-2\WAC-09-close-during-load.png
+WAC-09	PASS	closeDuringWork clean=True killed=0 processesLeftAfter=0 leftNow=0 closeMs=1445 statusBeforeClose=[All Files: loading C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\b-251d452f2153\UNIVERSAL_INVENTORY\universal-inventory.json on a worker...]

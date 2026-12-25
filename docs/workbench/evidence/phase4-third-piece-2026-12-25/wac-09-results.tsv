@@ -1,0 +1,17 @@
+id	status	detail
+WAC-09	INFO	app launched pid=16032 windowSec=36 inventoryReadySec=10.65 ready=True status=[All Files: loaded 104,031 entries from universal-inventory.json in 5678 ms; unknown 8,574, wrapper-only 504, refused 309.]
+WAC-09	INFO	resize 1024x700: responsive=True win=1024x700@80,80 ; AllFilesSearch=190x31@172,254 insideWindow=True ; AllFilesList=462x241@101,438 insideWindow=True ; AllFilesDetails=502x41@574,445 insideWindow=True ; AllFilesStatus=982x58@101,679 insideWindow=True
+WAC-09	INFO	resize minimum-900x650: responsive=True win=980x650@80,80 ; AllFilesSearch=190x31@172,254 insideWindow=True ; AllFilesList=418x191@101,438 insideWindow=True ; AllFilesDetails=502x18@530,445 insideWindow=True ; AllFilesStatus=938x58@101,629 insideWindow=True
+WAC-09	INFO	resize smaller-760x560: responsive=True win=980x650@80,80 ; AllFilesSearch=190x31@172,254 insideWindow=True ; AllFilesList=418x191@101,438 insideWindow=True ; AllFilesDetails=502x18@530,445 insideWindow=True ; AllFilesStatus=938x58@101,629 insideWindow=True
+WAC-09	INFO	resize maximized: responsive=True win=1942x1102@-11,-11 ; AllFilesSearch=190x31@81,163 insideWindow=True ; AllFilesList=1380x745@10,269 insideWindow=True ; AllFilesDetails=502x273@1401,276 insideWindow=True ; AllFilesStatus=1900x34@10,1014 insideWindow=True
+WAC-09	INFO	resize restored: responsive=True win=1350x850@285,115 ; AllFilesSearch=190x31@377,289 insideWindow=True ; AllFilesList=788x454@306,434 insideWindow=True ; AllFilesDetails=502x139@1105,441 insideWindow=True ; AllFilesStatus=1308x34@306,888 insideWindow=True
+WAC-09	PASS	resize/min/max/restore responsive=True
+WAC-09	PASS	menu [File > All Files] responsive=True tab=[All Files/AllFilesTab] heading=[All Files - searchable catalog and export] ms=4781 shot=J:\q4-stabilization-qa\screenshots-2\WAC-09-nav-all-files.png
+WAC-09	PASS	menu [2D > Textures > Open Textures] responsive=True tab=[Preview/] heading=[Textures - original images] ms=7160 shot=J:\q4-stabilization-qa\screenshots-2\WAC-09-nav-textures.png
+WAC-09	PASS	menu [2D > Sprites > Open Sprites] responsive=True tab=[Sprite preview/] heading=[Sprites - assembled sprites] ms=9394 shot=J:\q4-stabilization-qa\screenshots-2\WAC-09-nav-sprites.png
+WAC-09	PASS	menu [2D > Fonts > Open Fonts] responsive=True tab=[Fonts/FontTab] heading=[Fonts - inspection masks (not game colors)] ms=7813 shot=J:\q4-stabilization-qa\screenshots-2\WAC-09-nav-fonts.png
+WAC-09	FAIL	menu [2D > Battle UI > Open Battle UI] EX: menu item not found: Open Battle UI @L167
+WAC-09	PASS	menu [3D > Maps > Open Maps] responsive=True tab=[Maps (derived preview)/MapTab] heading=[Maps - game maps] ms=8242 shot=J:\q4-stabilization-qa\screenshots-2\WAC-09-nav-maps.png
+WAC-09	PASS	menu [3D > Models > Open Models] responsive=True tab=[3D models/ModelTab] heading=[Models - static models] ms=14900 shot=J:\q4-stabilization-qa\screenshots-2\WAC-09-nav-models.png
+WAC-09	PASS	menu [3D > Player Preview > Open Player Preview] responsive=True tab=[Player Preview/PlayerPreviewTab] heading=[Player Preview - assembled chara_pd / chara_pc] ms=35469 shot=J:\q4-stabilization-qa\screenshots-2\WAC-09-nav-player-preview.png
+WAC-09	PASS	menu [3D > Animations > Open Animations] responsive=True tab=[Animations/AnimationsTab] heading=[Animations - native clips with decoded summaries] ms=53036 shot=J:\q4-stabilization-qa\screenshots-2\WAC-09-nav-animations.png

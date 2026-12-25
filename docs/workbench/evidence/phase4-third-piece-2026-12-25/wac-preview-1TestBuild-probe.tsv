@@ -1,0 +1,6 @@
+id	status	detail
+PROBE	INFO	dialog title=[DQIX Asset Explorer] class=[] texts=[] shot=J:\q4-stabilization-qa\screenshots-2\WAC-Preview-1TestBuild-start-dialog.png
+PROBE	INFO	dialogClosed=False
+PROBE	INFO	dialog2 texts=[]
+PROBE	INFO	afterDialog largestForm=0 (found=False)
+CLOSE	PASS	killed=1 left=0

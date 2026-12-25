@@ -1,0 +1,16 @@
+id	status	detail
+WAC-09	INFO	walk3 launch pid=28896 windowSec=24 inventoryReady=True
+WAC-09	PASS	menu [Text > Text > Open Text] responsive=True tab=[Strings/StringsPage] heading=[Text - strings with encoding evidence] ms=6293 shot=J:\q4-stabilization-qa\screenshots-2\WAC-09-nav-text.png
+WAC-09	PASS	menu [Text > Game fonts > Open Game fonts] responsive=True tab=[Game fonts/GameFontTab] heading=[Text - strings with encoding evidence] ms=4926 shot=J:\q4-stabilization-qa\screenshots-2\WAC-09-nav-game-fonts.png
+WAC-09	FAIL	textOrder menuOrder status=[] tab=[Game fonts/GameFontTab] fileOrder status=[] tab=[Game fonts/GameFontTab] responsive=True/True shot=J:\q4-stabilization-qa\screenshots-2\WAC-09-text-order.png
+WAC-09	INFO	viewChecks initial: Grid layout=Off ; Dark theme=Off ; Details=Off ; Focus preview=Off ; Inspector panel=On
+WAC-09	PASS	viewMenu [Grid layout] responsive=True tab=[Preview/] checks=[Grid layout=On ; Dark theme=Off ; Details=Off ; Focus preview=Off ; Inspector panel=On] shot=J:\q4-stabilization-qa\screenshots-2\WAC-09-view-grid.png
+WAC-09	PASS	viewMenu [Dark theme] responsive=True tab=[Preview/] checks=[Grid layout=On ; Dark theme=On ; Details=Off ; Focus preview=Off ; Inspector panel=On] shot=J:\q4-stabilization-qa\screenshots-2\WAC-09-view-dark.png
+WAC-09	PASS	viewMenu [Details] responsive=True tab=[Details/] checks=[Grid layout=On ; Dark theme=On ; Details=On ; Focus preview=Off ; Inspector panel=On] shot=J:\q4-stabilization-qa\screenshots-2\WAC-09-view-details.png
+WAC-09	PASS	viewMenu [Focus preview] responsive=True tab=[Details/] checks=[Grid layout=On ; Dark theme=On ; Details=On ; Focus preview=On ; Inspector panel=On] shot=J:\q4-stabilization-qa\screenshots-2\WAC-09-view-focus.png
+WAC-09	PASS	viewMenu [Inspector panel] responsive=True tab=[none] checks=[Grid layout=On ; Dark theme=On ; Details=On ; Focus preview=On ; Inspector panel=Off] shot=J:\q4-stabilization-qa\screenshots-2\WAC-09-view-inspector.png
+WAC-09	PASS	viewMenu [Reset layout] responsive=True checks=[Grid layout=Off ; Dark theme=Off ; Details=On ; Focus preview=Off ; Inspector panel=On] shot=J:\q4-stabilization-qa\screenshots-2\WAC-09-view-reset.png
+WAC-09	PASS	viewMenu [About] dialogTitle=[About DQIX Asset Explorer] dialogTexts=[] closed=True responsive=True shot=J:\q4-stabilization-qa\screenshots-2\WAC-09-view-about.png
+WAC-09	FAIL	viewMenu [Run self-test...] status=[Self-test ] childPid=24160 childExitedWithin45s=False selfMs=45040 newDiagnostics=[C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\Diagnostics\selftest-20261224-204241] reportExists=False reportHead=[] shot=J:\q4-stabilization-qa\screenshots-2\WAC-09-view-selftest.png
+WAC-09	PASS	fileMenu [File > Prepare a ROM...] dialogTitle=[Choose your Dragon Quest IX (USA) ROM] dialogTexts=[&Help | View Slider | Organize | New folder | Filter dropdown | Filter dropdown | Filter dropdown | Filter dropdown | Search] closed=True responsive=True status=[] shot=J:\q4-stabilization-qa\screenshots-2\WAC-09-file-prepare-dialog.png
+WAC-09	INFO	fileMenu [File > Prepare a ROM...] workspaceTopNew=[]

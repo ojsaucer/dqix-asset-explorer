@@ -1,0 +1,27 @@
+Build state: complete
+Window 1620x1020 at 83% (picture 1350x850, client 1328x794)
+  Navigation column 0.0, control 167x83, client 167x83, content 157x770, first row 62x19
+  Navigation visible: no
+  Top menus: 6 (File, 2D, 3D, Data, Text, View)
+  Scrollbars: vertical True, horizontal False
+  Widest row All Files at 62 px
+  Toolbar items 9, toolbar height 44, status area 18 px
+  List pane collapsed, inspector 1320 px
+  Preview canvas 649x468 in a visible page of 0 px, section All Files
+  Restored place: search '', asset ''
+  Frames: tabs DqixThemedTabs at y=162 h=655 display 167+646, canvas DqixPixelCanvas at y=167 h=468
+  All Files status: All Files: loading C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\b-251d452f2153\UNIVERSAL_INVENTORY\universal-inventory.json on a worker... | build offer False
+  Problems: no clipping found
+Window 1176x780 at 83% (picture 980x650, client 958x594)
+  Navigation column 0.0, control 139x69, client 139x69, content 131x767, first row 52x16
+  Navigation visible: no
+  Top menus: 6 (File, 2D, 3D, Data, Text, View)
+  Scrollbars: vertical True, horizontal False
+  Widest row All Files at 52 px
+  Toolbar items 9, toolbar height 44, status area 15 px
+  List pane collapsed, inspector 950 px
+  Preview canvas 1092x486 in a visible page of 0 px, section All Files
+  Restored place: search '', asset ''
+  Frames: tabs DqixThemedTabs at y=160 h=460 display 165+451, canvas DqixPixelCanvas at y=165 h=486
+  All Files status: All Files: loaded 104,031 entries from universal-inventory.json in 3524 ms; unknown 8,574, wrapper-only 504, refused 309. | build offer False
+  Problems: no clipping found
