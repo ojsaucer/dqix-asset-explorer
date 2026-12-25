@@ -1,6 +1,6 @@
 family	format	mechanism	pass_rows	refused_rows
-animation	BTA0	refused-clip-variant	0	14
-animation	BTP0	refused-clip-variant	0	5
+animation	BTA0	LZ10+map-bta0-clip-json	14	0
+animation	BTP0	refused-empty-pat0	0	5
 screen-layer	LI5	LI5-table-export	38	0
 text	DQIX-text-table	LZ10+text-table	657	0
 text	DQIX-text-table	MES-font	488	0

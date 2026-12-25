@@ -16,7 +16,10 @@ each gap group, and the order used to close them.
   `refusal_group`, `reason`, `content_sha256`, `output_kind`, `output_files`,
   `output_sha256`, and the independent verifier result.
 - `docs/workbench/export-cov-gaps-proof-2026-12-25.tsv`: proof totals by
-  family/format/mechanism: **2,298 rows, 1,734 pass, 564 refused**.
+  family/format/mechanism: **2,298 rows, 1,734 pass, 564 refused** at baseline.
+  Follow-up addendum 2026-12-25: 14 map `BTA0` animation rows now pass clip
+  JSON, so current totals are **1,748 pass + 550 refused**, ledger yes 95,333 /
+  no 1,235 (see the addendum in `cov-gaps-research-2026-12-25.md`).
 - `tests/coverage/Invoke-DqixCovGapsProof.ps1`: real-ROM regression/proof.
   It reads the READ-ONLY ROM `C:/Users/johnn/Desktop/v1-acceptance/rom/dqix.nds`
   (SHA-256 `a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32`)

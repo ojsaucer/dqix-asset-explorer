@@ -113,3 +113,156 @@ Exact proof totals from `export-cov-gaps-proof-2026-12-25.tsv`:
 
 No ROM-derived binary assets are committed; manifests contain only identifiers,
 paths, hashes, sizes, reasons and verification metadata. No GUI/exe build was done.
+
+
+## Addendum 2026-12-25: proved BTA0 map animation rule and remaining refusals
+
+Scope: proof cycle on branch `work/cov-gaps` from `942d483`. All hard rules held:
+no guessed ASCII names, palettes or grids; strict palette, tile-fit and glyph
+checks unchanged; 183 pink texture bindings untouched; ROM/BIOS read-only; no
+ROM-derived assets committed; no Master file edited; no exe/GUI run.
+
+### Movement
+
+- **Animation:** 14 of 19 gap rows moved from `refused` to `pass`, all `BTA0`
+  map sky clips. Each now writes one verified clip JSON (14 new JSON files;
+  verifier total 4,332 files). The 5 `BTP0` rows remain refused.
+- **Texture-member:** 0 of 528 moved. `BNCG` 148, `NCGR` 224 and `BNSC` 156 stay
+  refused under the existing strict rules (exact counts below).
+- **Text:** 0 of 17 moved. 16 zero-glyph MES rows and `data/dwc/utility.bin`
+  stay refused with the exact identities recorded below.
+- **Ledger:** `yes` 95,319 -> 95,333; `no` 1,249 -> 1,235; unique open hashes
+  699 -> 685; resolved rows 1,734 -> 1,748; resolved unique 833 -> 847;
+  `not_run` 0; `not_applicable` 7,463 (total 104,031).
+- **Cov-gaps proof manifest:** 2,298 rows, pass 1,734 -> 1,748, refused
+  564 -> 550; text 1,435 pass / 17 refused; texture-member 261 pass / 528
+  refused; screen-layer 38 pass; animation 14 pass / 5 refused.
+
+### 1. Animation: BTA0 14 pass, BTP0 5 refused
+
+**Proved BTA0 rule.** A `BTA0` material animation stores its frame count as an
+unsigned 16-bit integer at clip offset `M\0AT + 4`; the format does not impose
+a 4096-frame limit. The existing reader `DqixAnimationFormats.ReadBta` refused
+14 real map clips only because of its own `frames <= 4096` check
+(`BTA0: frame count.`). The existing repository map decoder
+`DqixAreaScenes.ReadMaterialTracks(bytes, uv: true)` already follows the native
+SDK `sdk_o2/Graphics/NSBXX/{MAT,MAM}.cpp` sampler rules (constant, full-rate,
+half-rate, quarter-rate and trailing-sample flags) and decodes all 14 clips
+without error. The new `DqixCovGapExports.ReadMapBtaClip` adds strict container
+checks before calling that existing decoder:
+
+- `BTA0` signature, BOM `0xFEFF`, version 1, declared file length, header size
+  `0x10`, one section, and an `SRT0` section that closes the file;
+- clip dictionary node header, count > 0, entry stride 4, and every clip
+  offset inside the section;
+- each clip stamp `M\0AT`, stored u16 frame count >= 1, and all clips agreeing
+  on the frame count;
+- decoded track frame counts and every channel length equal the stored count.
+
+The 14 real clips (all in `data/data/map/*.amdj`, LZ10-stored):
+`M05M00L2.nsbta` and `M05M00N2.nsbta` have **7,561** frames, 1 track (5
+channels); `X01M01L1/N1`, `X01M03L1/N1`, `X01M04L1/N1`, `X05M01L1`,
+`X05M03L1`, `X05M04L1`, `X05M10L1`, `X05M11L1`, `X05M1202` have **5,401**
+frames, with 1, 2 or 3 tracks (5, 10 or 15 channels). Channel mapping is the
+native UV track order: channel 0 `uvScaleX` and 1 `uvScaleY` (fixed 1.12,
+divided by 4096), channel 2 `uvRotation` (packed low16 sin/high16 cos, fixed
+1.12, stored raw integer), channel 3 `uvTranslationU` and 4
+`uvTranslationV` (fixed 1.10.5, divided by 32). No value is interpolated or
+invented: each JSON channel carries exactly one decoded value per stored
+frame, `unsupported=false`.
+
+**BTP0 5 refused.** Each is a valid, decompressed 96-byte `BTP0`/`PAT0` clip:
+`M\0PT` offset 68, stored frame counts 400, 600, 109, 1,401 and 501
+(`B08M0500.nsbtp`, `C01M1000.nsbtp`, `C04M09E8.nsbtp`, `D16M1000.nsbtp`,
+`S08M0000.nsbtp`), texture name count 0, palette name count 0, and pattern
+track dictionary count 0. `DqixAreaScenes.ReadPatterns` accepts each as one
+pattern with zero tracks, and `DqixAnimationFormats.ReadBtp` refuses with
+`BTP0: no pattern tracks.` There is no stored texture/palette key or track to
+export; creating channels would be a guess, so all 5 stay refused. Exact
+missing evidence: a pattern track, or stored texture/palette names, is absent.
+
+### 2. NCGR 224 refused
+
+All 224 real NCGR rows parse with `DqixGraphics.ReadNcgr` (no decode errors,
+4bpp). Header OBJ mapping flags measured across all 224: **214 rows**
+`mapping=0x10`, **10 rows** `mapping=0x200010`; all have `linear=False`,
+`vram=False`, and `DisplayDimensions=True`. For OBJ mapping modes the reader
+only synthesizes a 32-tile-wide display layout from the character count; that
+layout is a viewer convention, not a stored native tile grid. No NCGR row has
+an explicit matching native width/height grid, and no runtime/companion
+pairing rule in the research assets binds a proved grid to the OBJ sheet.
+Exact missing evidence: explicit native tile-sheet dimensions (or a proved
+OBJ-atlas grid rule); guessing a grid is forbidden, so all 224 stay refused.
+
+### 3. Texture members BNCG 148 and BNSC 156 refused
+
+**BNCG 148:** 92 rows have an unambiguous paired BNCL whose PALT holds **16
+banks**, but no single bank is proved for the sheet and no sibling screen
+evidence resolves it (54 have 1 BNCL and 2 BNCG siblings, 17 have 1 BNCL and
+1 BNCG, 11 exact-basename palette, 5 minimap exact palettes with 6 BNCG/BNCL
+siblings, 4 exact palette with 2 BNCG, 1 exact palette with 2 BNCG). The
+remaining 56 have no proved BNCL pairing: 55 containers hold two non-basename
+BNCL candidates and tile-index-fit sibling screens bind 0 palette candidates;
+1 loose `data/data/ani/windata3.bncg` has no BNCL sibling at all. Exact missing
+evidence: a proved palette candidate and/or per-tile palette-bank assignment;
+no bank or palette is guessed.
+
+**BNSC 156:** 50 rows have ambiguous tile-index fit (two BNCG candidates cover
+every SCRN tile index); 15 rows have no sibling BNCG tile count covering the
+screen, and the three containers involved (`bglii20.gp2`, `bglii21.gp2`,
+`bglii22.gp2`) each hold only language PACs containing the single `.bnsc`
+member and no BNCG/BNCL resource at all; 91 rows have a proved tileset fit but
+missing or ambiguous BNCL palette pairing (typically two non-basename
+candidates such as `*_pltt.bncl` and `*_npc_pltt.bncl` with no exact-basename
+or binding screen evidence). Exact missing evidence: one unique proved
+tileset/palette pair; no pairing is guessed.
+
+### 4. Text 17 refused: exact identities
+
+**16 zero-glyph MES rows** (16 filenames in `data/data/pack/font.gp2`, all
+with the same SHA-256
+`2e2c193212f8af418bf62d28650e272130fa1ab76bb292d13f55ab4bd9d4bd38` and size
+36 bytes). The exact 36 bytes are the 16-byte header
+`12 00 0C 0C 0C 00 00 00 10 00 00 00 10 00 00 00` followed by 20 zero bytes:
+record size 18 bytes, fixed cell 12x12 with cell field 12, reserved byte 5
+zero, glyph count **0**, key-table offset 16, glyph-table offset 16. The
+existing `DqixMesFont.Parse` accepts the header and zero padding, then the
+exporter refuses because no glyph masks or keys exist. These are valid empty
+12x12 MES placeholders repeated under 16 names; exporting a sheet would invent
+glyphs, so they stay refused.
+
+**`data/dwc/utility.bin`** (fat:7515, size 929,852 bytes, ROM offset
+256,986,112, SHA-256
+`db8ee36170897f60791f713b7669c50a125e62c6ad775fda98466c85fe48e81e`). It is
+not a DQIX text table, NAT string bank or MES font. Its header is a Level-5
+DWC utility container with named UI/script entries (`char`, `move`, `msg`,
+`sound` blocks and `.nsc/.ncg/.ncl/.nce/.sdat.l` filenames) and it contains
+Nitro `RTFN` font data (first `RTFN` magic at offset 613,260); the existing
+`Test-Dqix2D.ps1` explicitly expects the DWC utility container to remain
+unresolved. No proved text-table layout exists for this container, and it is
+one container row rather than text rows; it stays refused. Exact missing
+evidence: a proved DWC/RTFN container text layout and its binding to the text
+family.
+
+### Regression test for the proved animation rule
+
+`tests/coverage/Invoke-DqixCovGapsProof.ps1` now selects the stable 2,298-row
+manifest target set independently of the rewritten ledger status, uses the
+proved map BTA0 exporter for the 14 real clips, and asserts the real-ROM proof
+summary has exactly 14 passing `BTA0` clips and 5 refused empty `BTP0` clips.
+`tests/coverage/Verify-DqixCovGapsOutputs.py` now checks animation JSON frame
+count, channel count, one stored value per channel per frame, and that no
+`unsupported=true` channel is counted as a pass. No new root `Test-Dqix*.ps1`
+script was added, so `tests/registry.json` is unchanged.
+
+### Verification for this addendum
+
+- `scripts/CompileAll2.ps1` -> `compile ok`.
+- `Invoke-DqixCovGapsProof.ps1` -> exit 0, rows=2298 pass=1748 refused=550;
+  Python verifier `python csv/json/png/struct checks pass: 4332 files`.
+- `Measure-DqixConvertedExport.ps1 -RewriteLedger -UpdateSummary` -> exit 0,
+  yes=95333 no=1235 not_run=0 not_applicable=7463 package_yes=8191
+  package_preview_yes=8189.
+- `Verify-DqixConvertedExportDefinition.ps1` -> PASS with updated expected
+  counts.
+- No exe build, GUI run, ROM write or ROM-derived asset commit.

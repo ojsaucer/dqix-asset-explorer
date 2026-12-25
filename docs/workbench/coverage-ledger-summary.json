@@ -7,14 +7,14 @@
                    "SchemaVersion":  2,
                    "RowCount":  104031,
                    "NonGapRowCount":  96568,
-                   "Bytes":  44885392,
-                   "SHA256":  "b46a140c18c90c8f2eaebb8c63bb3c62e4c88932e02b780fe127b943480fd164",
+                   "Bytes":  44885406,
+                   "SHA256":  "6c806a3c4ae12a045257ee895e72807b421585dfe7bf1de82d15253bcf5f0dd4",
                    "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                },
     "SummaryMarkdown":  {
                             "Path":  "docs/workbench/coverage-ledger-summary.md",
-                            "Bytes":  57171,
-                            "SHA256":  "550dbc02d0b2b7e583d3e8e1fab059efc1b0e925a4e58d0c4913b789ec42817c",
+                            "Bytes":  57330,
+                            "SHA256":  "ce6d65d2d03468f9e3526157ec67350998c4ce359f38502aaf88719b54c4e7b3",
                             "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                         },
     "Inventory":  {
@@ -723,8 +723,8 @@
                                                        "not_run",
                                                        "not_applicable"
                                                    ],
-                                        "CountsAllRows":  {"yes":  95319, "no":  1249, "not_run":  0, "not_applicable":  7463, "sum":  104031},
-                                        "CountsNonGapRows":  {"yes":  95319, "no":  1249, "not_run":  0, "not_applicable":  0, "sum":  96568},
+                                        "CountsAllRows":  {"yes":  95333, "no":  1235, "not_run":  0, "not_applicable":  7463, "sum":  104031},
+                                        "CountsNonGapRows":  {"yes":  95333, "no":  1235, "not_run":  0, "not_applicable":  0, "sum":  96568},
                                         "Package":  {
                                                         "Rows":  8193,
                                                         "PreviewYes":  8189,
@@ -735,8 +735,8 @@
                                                          "animation":  {
                                                                            "Rows":  15065,
                                                                            "PreviewYes":  15046,
-                                                                           "Yes":  15046,
-                                                                           "No":  19,
+                                                                           "Yes":  15060,
+                                                                           "No":  5,
                                                                            "NotRun":  0,
                                                                            "NotApplicable":  0,
                                                                            "TargetFormat":  "",

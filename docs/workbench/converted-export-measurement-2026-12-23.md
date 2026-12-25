@@ -34,8 +34,8 @@ per-row manifest evidence; it is not the common-file-format definition.
 
 | Status | Rows / 104,031 |
 | --- | ---: |
-| yes | 95319 |
-| no | 1249 |
+| yes | 95333 |
+| no | 1235 |
 | not_run | 0 |
 | not_applicable | 7463 |
 | sum | 104031 |
@@ -44,7 +44,7 @@ per-row manifest evidence; it is not the common-file-format definition.
 
 | Family | Rows | Preview yes | Target format | Converted export exists today | yes | no | not_run | not_applicable | Note |
 | --- | ---: | ---: | --- | --- | ---: | ---: | ---: | ---: | --- |
-| animation | 15065 | 15046 | glTF animation (.gltf/.glb) or PNG/JPEG frame and JSON clip | PNG frame and clip JSON export exists (DqixAnimationFrameExport, DqixModelClipActions.Export) | 15046 | 19 | 0 | 0 | 19 clip rows are named reader refusals |
+| animation | 15065 | 15046 | glTF animation (.gltf/.glb) or PNG/JPEG frame and JSON clip | PNG frame and clip JSON export exists (DqixAnimationFrameExport, DqixModelClipActions.Export) | 15060 | 5 | 0 | 0 | 14 map BTA0 clips pass clip JSON (stored u16 frames > 4096, decoded by native SDK MAT sampler); 5 empty PAT0 clips stay refused |
 | audio | 3 | 0 | MIDI (.mid) or WAV | Standard MIDI type 1 export for every used SSEQ sequence and WAV export for every stream/sample exist (DqixMidiExport, DqixAudioBrowser) | 3 | 0 | 0 | 0 | 3 SDAT archives: 1,964 MIDI sequences and 2,104 WAV parts proved with independent readers |
 | battle-action | 1011 | 1011 | CSV/JSON/TXT | CSV and JSON of every decoded record exist (DqixBattleActionPreviewPanel.ExportCsvTo/ExportJsonTo) | 1011 | 0 | 0 | 0 | 1,011 of 1,011 rows pass; Python csv/json checks |
 | cell | 138 | 128 | PNG frame | PNG frame export exists (DqixViewerExports.ExportCellFrame) | 128 | 10 | 0 | 0 | 10 rows are named refusals |
