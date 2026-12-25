@@ -51,6 +51,7 @@ param(
     [string]$DataTableCommonManifestPath = '',
     [string]$TextureMemberManifestPath = '',
     [string]$CompletionManifestPath = '',
+    [string]$CovGapsManifestPath = '',
     [string]$SummaryJsonPath = '',
     [string]$SummaryMarkdownPath = '',
     [switch]$RewriteLedger,
@@ -71,6 +72,7 @@ if ([string]::IsNullOrWhiteSpace($PackageManifestPath)) { $PackageManifestPath =
 if ([string]::IsNullOrWhiteSpace($DataTableCommonManifestPath)) { $DataTableCommonManifestPath = Join-Path $Workbench 'export-data-table-common-format-manifest-2026-12-23.tsv' }
 if ([string]::IsNullOrWhiteSpace($TextureMemberManifestPath)) { $TextureMemberManifestPath = Join-Path $Workbench 'export-texture-member-common-format-manifest-2026-12-23.tsv' }
 if ([string]::IsNullOrWhiteSpace($CompletionManifestPath)) { $CompletionManifestPath = Join-Path $Workbench 'export-coverage-completion-manifest-2026-12-23.tsv' }
+if ([string]::IsNullOrWhiteSpace($CovGapsManifestPath)) { $CovGapsManifestPath = Join-Path $Workbench 'export-cov-gaps-common-format-manifest-2026-12-25.tsv' }
 if ([string]::IsNullOrWhiteSpace($SummaryJsonPath)) { $SummaryJsonPath = Join-Path $Workbench 'coverage-ledger-summary.json' }
 if ([string]::IsNullOrWhiteSpace($SummaryMarkdownPath)) { $SummaryMarkdownPath = Join-Path $Workbench 'coverage-ledger-summary.md' }
 
@@ -95,13 +97,13 @@ $Targets = [ordered]@{
     'movie'           = @{ Target='MP4'; Today='MP4 export exists (DqixMovieTools.ExportMp4)'; Note='6 of 6 pass' }
     'package'         = @{ Target='ZIP archive of member files plus manifest.json (stored, UTF-8 names)'; Today='DqixPackageZip writes a stored ZIP of the decoded member files plus manifest.json (DqixPackagePanel, archive browser, All Files page); raw package copy stays separate'; Note='8,191 rows pass (all 8,189 preview-passing rows plus 2 GPC1 rows); 2 zero-member GPC2 rows are named refusals; every ZIP opened with .NET ZipFile and 7-Zip' }
     'rom-region'      = @{ Target='PNG banner or JSON header'; Today='none'; Note='raw copy only' }
-    'screen-layer'    = @{ Target='CSV/JSON/TXT layer table'; Today='none; only a PNG table bitmap preview'; Note='no palette or graphics join is proved' }
+    'screen-layer'    = @{ Target='CSV/JSON/TXT layer table'; Today='CSV/JSON/TXT layer rows exist (DqixScreenLayerPreview.Read + DqixCovGapExports.ExportScreenLayer)'; Note='38 of 38 rows pass (14 unique LI5 payloads, 3 files each); proof manifest export-cov-gaps-common-format-manifest-2026-12-25.tsv' }
     'script'          = @{ Target='JSON/TXT disassembly'; Today='JSON and TXT of every decoded script instruction exist (DqixScriptPreviewPanel.ExportJsonTo/ExportTextTo); DAT rows export CSV and JSON (DqixScriptDatPreviewPanel)'; Note='1,068 of 1,068 rows pass (1,055 script tables JSON/TXT; 13 DAT CSV/JSON)' }
     'sound-defines'   = @{ Target='CSV/JSON/TXT'; Today='CSV and JSON with typed line/value/duplicate/occurrences columns plus raw export exist (DqixSoundDefinesPreviewPanel)'; Note='3 #def rows proved; sound_data.sadl refused (no #def header) and stays no' }
     'sprite'          = @{ Target='PNG frames or animated GIF'; Today='PNG frame and animated GIF export exists'; Note='1,526 of 1,526 pass' }
-    'text'            = @{ Target='TXT/JSON/CSV'; Today='TXT/JSON/CSV export exists (DqixTextActions.Export)'; Note='1,452 rows are named refusals' }
+    'text'            = @{ Target='TXT/JSON/CSV'; Today='DQIX text tables TXT/JSON/CSV, NAT string banks TXT/JSON/CSV and MES glyph PNG+JSON exist (DqixCovGapExports.ExportText/ExportNatString/ExportMes)'; Note='1,435 of 1,452 gap rows pass (657 LZ10 text tables, 290 NAT string banks, 488 MES fonts); 17 named refusals remain (16 zero-glyph MES rows sharing one payload, 1 utility.bin)' }
     'texture'         = @{ Target='PNG'; Today='PNG export exists (DqixTextureExport.Export)'; Note='1,495 of 1,495 pass' }
-    'texture-member'  = @{ Target='BCFG: CSV/JSON/TXT; image members: PNG'; Today='Image members export PNG and BCFG exports its existing clip list as CSV/JSON/TXT with the existing decoders and renderers (DqixTextureMember, BCFG clip export)'; Note='4,820 pass (1,168 PNG image members; 3,652 BCFG clip-list CSV, 120 also table PNG); 789 named refusals: 224 NCGR no grid, 126 BCFG header variants, 291 BNSC pairing, 148 BNCG palette' }
+    'texture-member'  = @{ Target='BCFG: CSV/JSON/TXT; image members: PNG'; Today='Texture members export PNG and BCFG clip lists export CSV/JSON (DqixTextureMember, BCFG clip export, DqixCovGapExports.ExportBcfg/TryExportScreen/TryExportTile)'; Note='5,081 pass: 4,820 prior proof plus 126 LZ10 BCFG clip lists and 135 BNSC PNG tiles from unique tile-index fit and strict palette pairing; 528 named refusals remain: 224 NCGR no grid, 156 BNSC pairing/palette, 148 BNCG palette/bank unproven' }
     'unknown'         = @{ Target='JSON/TXT metadata'; Today='BATS script JSON/TXT, three loose BIN tables CSV/JSON, four game-font bank PNG sheets (DqixGameFont.ExportSheet)'; Note='511 pass; 600 named refusals (250 16-byte placeholders, 265 .svn paths, 85 tmap tdata CountOffset sections) with offset/header/format evidence' }
     'unreferenced'    = @{ Target='none (gap row, no source file)'; Today='not applicable'; Note='no file to export' }
 }
@@ -297,7 +299,7 @@ public static class DqixConvertedExportMeasure
         }
     }
 
-    public static string Run(string ledgerPath, string dataTablePath, string typedPath, string dataTableCommonPath, string textureMemberPath, string soundManifestPath, string packageManifestPath, string completionManifestPath, string columnName, string[] recordedQualifying, string[] families, string csvPath, bool rewrite)
+    public static string Run(string ledgerPath, string dataTablePath, string typedPath, string dataTableCommonPath, string textureMemberPath, string soundManifestPath, string packageManifestPath, string completionManifestPath, string covGapsManifestPath, string columnName, string[] recordedQualifying, string[] families, string csvPath, bool rewrite)
     {
         if (!File.Exists(ledgerPath)) throw new IOException("missing ledger: " + ledgerPath);
         var dataTable = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -312,6 +314,8 @@ public static class DqixConvertedExportMeasure
         ReadPackageManifest(packageManifestPath, packageTable);
         var completionTable = new Dictionary<string, string>(StringComparer.Ordinal);
         ReadCompletionManifest(completionManifestPath, completionTable);
+        var covGapsTable = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (File.Exists(covGapsManifestPath)) ReadCompletionManifest(covGapsManifestPath, covGapsTable);
 
         var qualifying = new HashSet<string>(recordedQualifying, StringComparer.Ordinal);
         string[] lines = File.ReadAllLines(ledgerPath, Encoding.UTF8);
@@ -356,8 +360,10 @@ public static class DqixConvertedExportMeasure
             string[] f = ParseCsvLine(line);
             string fam = iFam < f.Length ? f[iFam] : "";
             string val;
+            string rowRid = iRid < f.Length ? f[iRid] : "";
             if (fam == "unreferenced") val = "not_applicable";
-            else if (completionTable.ContainsKey(iRid < f.Length ? f[iRid] : "")) val = completionTable[iRid < f.Length ? f[iRid] : ""];
+            else if (covGapsTable.ContainsKey(rowRid)) val = covGapsTable[rowRid];
+            else if (completionTable.ContainsKey(rowRid)) val = completionTable[rowRid];
             else if (fam == "data-table")
             {
                 string p = iPath < f.Length ? f[iPath] : "";
@@ -433,7 +439,7 @@ public static class DqixConvertedExportMeasure
 }
 "@
 
-$statsText = [DqixConvertedExportMeasure]::Run($LedgerPath, (Join-Path $Workbench 'export-data-table-manifest-2026-12-16.tsv'), (Join-Path $Workbench 'export-typed-numeric-full-manifest-2026-12-16.tsv'), $DataTableCommonManifestPath, $TextureMemberManifestPath, $SoundManifestPath, $PackageManifestPath, $CompletionManifestPath, $ColumnName, $recordedQualifying, $famOrder, $MeasurementCsvPath, [bool]$RewriteLedger)
+$statsText = [DqixConvertedExportMeasure]::Run($LedgerPath, (Join-Path $Workbench 'export-data-table-manifest-2026-12-16.tsv'), (Join-Path $Workbench 'export-typed-numeric-full-manifest-2026-12-16.tsv'), $DataTableCommonManifestPath, $TextureMemberManifestPath, $SoundManifestPath, $PackageManifestPath, $CompletionManifestPath, $CovGapsManifestPath, $ColumnName, $recordedQualifying, $famOrder, $MeasurementCsvPath, [bool]$RewriteLedger)
 $famStats = @{}
 foreach ($line in ($statsText -split "`r?`n")) {
     if ([string]::IsNullOrWhiteSpace($line)) { continue }
@@ -547,10 +553,10 @@ if ($UpdateSummary) {
     $json = [IO.File]::ReadAllText($SummaryJsonPath)
     $re = New-Object System.Text.RegularExpressions.Regex('("Path":\s*"docs/workbench/coverage-ledger\.csv",[\s\S]*?"Bytes":\s*)\d+(,\s*"SHA256":\s*")[0-9a-f]{64}(")')
     $json = $re.Replace($json, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $m.Groups[1].Value + [string]$ledgerBytes + $m.Groups[2].Value + $ledgerSha + $m.Groups[3].Value })
-    $re = New-Object System.Text.RegularExpressions.Regex('("CountsAllRows":\s*\{)"yes":\s*\d+,\s*"no":\s*\d+,\s*"not_run":\s*\d+,\s*"not_applicable":\s*\d+,\s*"sum":\s*\d+\}')
+    $re = New-Object System.Text.RegularExpressions.Regex('("CountsAllRows":\s*\{)\s*"yes":\s*\d+,\s*"no":\s*\d+,\s*"not_run":\s*\d+,\s*"not_applicable":\s*\d+,\s*"sum":\s*\d+\s*\}')
     $allText = $totYes.ToString() + ', "no":  ' + $totNo + ', "not_run":  ' + $totNotRun + ', "not_applicable":  ' + $totNotApplicable + ', "sum":  104031}'
     $json = $re.Replace($json, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $m.Groups[1].Value + '"yes":  ' + $allText })
-    $re = New-Object System.Text.RegularExpressions.Regex('("CountsNonGapRows":\s*\{)"yes":\s*\d+,\s*"no":\s*\d+,\s*"not_run":\s*\d+,\s*"not_applicable":\s*\d+,\s*"sum":\s*\d+\}')
+    $re = New-Object System.Text.RegularExpressions.Regex('("CountsNonGapRows":\s*\{)\s*"yes":\s*\d+,\s*"no":\s*\d+,\s*"not_run":\s*\d+,\s*"not_applicable":\s*\d+,\s*"sum":\s*\d+\s*\}')
     $nonGapText = $totYes.ToString() + ', "no":  ' + $totNo + ', "not_run":  ' + $totNotRun + ', "not_applicable":  0, "sum":  96568}'
     $json = $re.Replace($json, [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $m.Groups[1].Value + '"yes":  ' + $nonGapText })
     $pkgSt = $famStats['package']
