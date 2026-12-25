@@ -737,6 +737,7 @@ try{
         $playBrowser.SelectClip('clipA')
         $frameLabel=$playBrowser.Controls.Find('AnimationFrameLabel',$true)[0]
         Assert 'Timeline shows the current frame beside the scrubber' ($frameLabel -and $frameLabel.Text -eq 'Frame 0 / 1')
+        Assert 'Compact timeline keeps scrubber, frame label, step and Loop controls in the strip' ($scrubBox.Width -le 80 -and $frameLabel.Width -gt 0 -and $loopBox.Parent -ne $null -and $stepBack.Parent -eq $loopBox.Parent -and $stepForward.Parent -eq $loopBox.Parent -and $frameLabel.Parent -eq $loopBox.Parent)
         $playBrowser.ScrubAnimation(1)
         Assert 'Scrubbing reports the same frame in the timeline, stepper and AnimationFrame' ($playBrowser.AnimationFrame -eq 1 -and $scrubBox.Value -eq 1 -and $frameBox.Value -eq 1 -and $frameLabel.Text -eq 'Frame 1 / 1')
         $playBrowser.ScrubAnimation(0)

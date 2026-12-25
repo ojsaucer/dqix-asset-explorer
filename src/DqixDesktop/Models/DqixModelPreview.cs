@@ -1566,11 +1566,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         // The tools row is sized from its own preferred height on every resize, so a forced width
         // can never fight AutoSize and leave children at stale positions (the overlapping labels).
-        animationTools.AutoSize = false; animationTools.WrapContents = true; animationTools.Margin = new Forms.Padding(0); animationTools.Padding = new Forms.Padding(3, 0, 3, 0);
+        animationTools.AutoSize = false; animationTools.WrapContents = true; animationTools.Margin = new Forms.Padding(0); animationTools.Padding = new Forms.Padding(2, 0, 2, 0);
         animationTools.BackColor = System.Drawing.Color.Transparent;
 
         animationTools.Controls.Add(MutedLabel("Anim", 3, 4, 3, 1));
-        clipBox.Width = 170; clipBox.DropDownWidth = 300; clipBox.DropDownStyle = Forms.ComboBoxStyle.DropDownList; clipBox.Name = "AnimationClip"; clipBox.AccessibleName = "Animation clip";
+        clipBox.Width = 140; clipBox.DropDownWidth = 300; clipBox.DropDownStyle = Forms.ComboBoxStyle.DropDownList; clipBox.Name = "AnimationClip"; clipBox.AccessibleName = "Animation clip";
         clipBox.Margin = new Forms.Padding(2, 2, 6, 2);
         clipBox.AccessibleDescription = "Source-bound NSBCA clips, including nested monster idle and battle-motion archives; smooth SRT sampling (stepped mode optional). Rest is the default.";
         animationTools.Controls.Add(clipBox);
@@ -1602,15 +1602,15 @@ public sealed class DqixModelBrowser : Forms.UserControl
         quickestAnimation.AccessibleName = "8x speed";
         foreach (DqixModelButton b in speedButtons.Buttons) { b.Margin = new Forms.Padding(1, 2, 1, 2); animationTools.Controls.Add(b); }
 
-        animationSpeed.AutoSize = true; animationSpeed.Margin = new Forms.Padding(4, 8, 4, 4); animationSpeed.Name = "AnimationSpeed"; animationSpeed.Text = "1x";
+        animationSpeed.AutoSize = true; animationSpeed.Margin = new Forms.Padding(3, 8, 3, 4); animationSpeed.Name = "AnimationSpeed"; animationSpeed.Text = "1x";
         animationSpeed.AccessibleName = "Current animation speed";
         themeMutedLabels.Add(animationSpeed);
         animationTools.Controls.Add(animationSpeed);
 
         animationScrub.Minimum = 0; animationScrub.Maximum = 0; animationScrub.TickFrequency = 1; animationScrub.SmallChange = 1; animationScrub.LargeChange = 1;
-        animationScrub.AutoSize = false; animationScrub.Width = 96; animationScrub.Height = 24; animationScrub.Name = "AnimationScrub"; animationScrub.AccessibleName = "Scrub animation frame"; animationScrub.Margin = new Forms.Padding(8, 2, 3, 2); animationTools.Controls.Add(animationScrub);
+        animationScrub.AutoSize = false; animationScrub.Width = 76; animationScrub.Height = 24; animationScrub.Name = "AnimationScrub"; animationScrub.AccessibleName = "Scrub animation frame"; animationScrub.Margin = new Forms.Padding(8, 2, 3, 2); animationTools.Controls.Add(animationScrub);
 
-        animationFrameLabel.Text = "Frame -"; animationFrameLabel.AutoSize = true; animationFrameLabel.Name = "AnimationFrameLabel"; animationFrameLabel.AccessibleName = "Current animation frame"; animationFrameLabel.Margin = new Forms.Padding(4, 8, 4, 4);
+        animationFrameLabel.Text = "Frame -"; animationFrameLabel.AutoSize = true; animationFrameLabel.Name = "AnimationFrameLabel"; animationFrameLabel.AccessibleName = "Current animation frame"; animationFrameLabel.Margin = new Forms.Padding(3, 8, 3, 4);
         themeMutedLabels.Add(animationFrameLabel); animationTools.Controls.Add(animationFrameLabel);
 
         stepBackAnimation = ModelButton(null, "Prev", "StepBackAnimation", DqixModelButtonKind.Secondary, null);
@@ -1619,7 +1619,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         stepForwardAnimation.AccessibleName = "Step to next frame"; stepForwardAnimation.Margin = new Forms.Padding(1, 2, 1, 2); animationTools.Controls.Add(stepForwardAnimation);
 
         loopToggle.Text = "Loop"; loopToggle.Name = "LoopAnimation"; loopToggle.AccessibleName = "Loop animation"; loopToggle.Checked = loopAnimation;
-        loopToggle.AutoSize = true; loopToggle.Margin = new Forms.Padding(6, 7, 3, 3);
+        loopToggle.AutoSize = true; loopToggle.Margin = new Forms.Padding(4, 7, 2, 3);
         loopToggle.CheckedChanged += delegate { if (changingClip || disposed) return; GuardAnimation(delegate { Loop = loopToggle.Checked; }); };
         themeChecks.Add(loopToggle); animationTools.Controls.Add(loopToggle);
 

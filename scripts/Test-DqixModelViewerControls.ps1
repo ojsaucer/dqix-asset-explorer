@@ -712,11 +712,15 @@ public static class DqixWinCap {
         [Windows.Forms.Application]::DoEvents();Pump {!$browser.IsBusy} 'textures narrow' 30
         $shot4=Shot 'texture-library-narrow.png'
         Check 'Screenshots saved to the output folder' { $shot1 -and $shot2 -and $shot3 -and $shot4 }
+        $viewer.NavigateTo('Models')
+        Pump {!$browser.IsBusy} 'models section restored after screenshots' 60
     }
     $viewer.TopMost=$false
     Check 'Closing the viewer while an animation plays completes and stops playback' {
-        $clipBox.SelectedIndex=1;[Windows.Forms.Application]::DoEvents()
-        $play.PerformClick();[Windows.Forms.Application]::DoEvents()
+        if(!$browser.IsAnimating){
+            if($clipBox.Items.Count -gt 1 -and $clipBox.SelectedIndex -ne 1){$clipBox.SelectedIndex=1;[Windows.Forms.Application]::DoEvents()}
+            $play.PerformClick();[Windows.Forms.Application]::DoEvents()
+        }
         $was=$browser.IsAnimating
         $sw=[Diagnostics.Stopwatch]::StartNew();$viewer.Close();[Windows.Forms.Application]::DoEvents()
         $elapsed=$sw.Elapsed.TotalMilliseconds
