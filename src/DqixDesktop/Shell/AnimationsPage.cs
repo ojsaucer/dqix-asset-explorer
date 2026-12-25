@@ -341,6 +341,16 @@ namespace Dqix.Working
         readonly CheckBox loop = new CheckBox { Text = "Loop", AutoSize = true, Checked = true, Name = "LoopAnimation", Margin = new Padding(6, 7, 4, 2) };
         readonly TrackBar timeline = new TrackBar { Minimum = 0, Maximum = 0, TickStyle = TickStyle.None, Width = 180, Height = 24, AutoSize = false, Enabled = false, Name = "AnimationTimeline" };
         readonly System.Windows.Forms.Timer playbackTimer = new System.Windows.Forms.Timer { Interval = 50 };
+        // Rows are added to the list in small timer batches and the preview is read/render on a worker:
+        // a scan can hold thousands of clips, and a single add loop or a synchronous clip read froze
+        // the window for several seconds when the scan finished (QA Q4-3P-03).
+        readonly System.Windows.Forms.Timer fillTimer = new System.Windows.Forms.Timer { Interval = 1 };
+        readonly List<ClipRow> fillQueue = new List<ClipRow>();
+        int fillIndex;
+        Action fillDone;
+        bool fillingList, listComplete;
+        int previewGeneration;
+        const int FillBatchSize = 80;
         bool playing;
         readonly List<ClipRow> rows = new List<ClipRow>();
         CancellationTokenSource loadCancellation;
@@ -448,6 +458,7 @@ namespace Dqix.Working
                 if (frameNumber.Value != value) frameNumber.Value = value;
             };
             playbackTimer.Tick += delegate { AdvanceFrame(); };
+            fillTimer.Tick += delegate { FillListStep(); };
             export.Click += delegate { Guarded(ExportSelected); };
             reload.Click += delegate { loaded = false; EnsureLoaded(); };
             status.Text = "Animations: open this page from the navigation to scan the prepared workspace.";
@@ -543,9 +554,12 @@ namespace Dqix.Working
             ClipRow chosen = FindClip(name, hash, out error);
             if (chosen == null) return error;
             if (filter.SelectedIndex != 0) filter.SelectedIndex = 0;
-            FillList();
-            int index = list.Items.IndexOf(chosen);
-            if (index < 0) return "Animations: " + display + " is not in the current clip list.";
+            // With every kind shown the list order is the row order, so the index is known before the
+            // batched fill reaches that row; finish the fill at once only when this explicit request
+            // arrives while the list is still filling.
+            int index = rows.IndexOf(chosen);
+            if (!listComplete) FinishFillNow();
+            if (index < 0 || index >= list.Items.Count) return "Animations: " + display + " is not in the current clip list.";
             if (list.SelectedIndex != index) list.SelectedIndex = index;
             else ShowSelected();
             return "Animations: " + display + " - " + previewStatus.Text;
@@ -626,24 +640,31 @@ namespace Dqix.Working
                 {
                     BeginInvoke((Action)delegate
                     {
+                        using (DqixViewerTrace.Begin("animations.complete"))
+                        {
                         rows.Clear();
                         bool capped = false;
-                        if (task.Status == TaskStatus.RanToCompletion) { rows.AddRange(task.Result.Rows); capped = task.Result.Capped; }
-                        FillList();
-                        status.Text = task.Status == TaskStatus.RanToCompletion
+                        bool finished = task.Status == TaskStatus.RanToCompletion;
+                        if (finished) { rows.AddRange(task.Result.Rows); capped = task.Result.Capped; }
+                        status.Text = finished
                             ? Describe(rows) + (capped ? " The scan stopped at the cap; narrow it with the kind filter." : "")
                             : "Animations: the scan did not finish: " + (task.Exception == null ? "cancelled" : task.Exception.GetBaseException().Message);
-                        scanComplete = true;
-                        if (pendingClipName != null)
+                        fillDone = delegate
                         {
-                            if (task.Status == TaskStatus.RanToCompletion) ApplyPendingSelection();
-                            else
+                            scanComplete = true;
+                            if (pendingClipName != null)
                             {
-                                string display = pendingClipDisplay;
-                                pendingClipName = pendingClipHash = pendingClipDisplay = null;
-                                string message = "Animations: " + display + " refused: the animation scan did not finish.";
-                                if (ClipOpened != null) ClipOpened(message);
+                                if (finished) ApplyPendingSelection();
+                                else
+                                {
+                                    string display = pendingClipDisplay;
+                                    pendingClipName = pendingClipHash = pendingClipDisplay = null;
+                                    string message = "Animations: " + display + " refused: the animation scan did not finish.";
+                                    if (ClipOpened != null) ClipOpened(message);
+                                }
                             }
+                        };
+                        FillList();
                         }
                     });
                 }
@@ -719,32 +740,135 @@ namespace Dqix.Working
             return text;
         }
 
+        // Fills the list from the current rows. A small list is added in one step; a large one is
+        // added in timer batches so the window keeps pumping messages while thousands of rows arrive.
         void FillList()
         {
+            previewGeneration++;
             string kind = filter.SelectedIndex <= 0 ? null : Extensions[filter.SelectedIndex - 1].TrimStart('.');
+            fillTimer.Stop();
+            fillQueue.Clear();
+            fillIndex = 0;
+            listComplete = false;
+            foreach (ClipRow row in rows)
+                if (kind == null || row.Kind == kind) fillQueue.Add(row);
             list.BeginUpdate();
-            try
+            try { list.Items.Clear(); } finally { list.EndUpdate(); }
+            if (fillQueue.Count == 0)
             {
-                list.Items.Clear();
-                foreach (ClipRow row in rows)
-                {
-                    if (kind != null && row.Kind != kind) continue;
-                    list.Items.Add(row);
-                }
-            }
-            finally { list.EndUpdate(); }
-            if (list.Items.Count > 0 && list.SelectedIndex < 0) list.SelectedIndex = 0;
-            else if (list.Items.Count == 0)
-            {
+                fillingList = false;
+                listComplete = true;
                 details.Text = ""; export.Enabled = false; ClearPreview();
                 previewStatus.Text = "Select a clip to preview its frame.";
+                Action emptyDone = fillDone;
+                fillDone = null;
+                if (emptyDone != null) emptyDone();
+                return;
             }
+            fillingList = fillQueue.Count > FillBatchSize;
+            if (fillingList) fillTimer.Start();
+            else FillListStep();
+        }
+
+        void FillListStep()
+        {
+            int end = Math.Min(fillQueue.Count, fillIndex + FillBatchSize);
+            using (DqixViewerTrace.Begin("animations.fill-add"))
+            {
+                list.BeginUpdate();
+                try { for (; fillIndex < end; fillIndex++) list.Items.Add(fillQueue[fillIndex]); }
+                finally { list.EndUpdate(); }
+            }
+            if (fillIndex < fillQueue.Count) return;
+            CompleteFill();
+        }
+
+        // Explicit selections finish a running batched fill at once instead of waiting on timer ticks.
+        void FinishFillNow()
+        {
+            fillTimer.Stop();
+            if (fillIndex < fillQueue.Count)
+            {
+                using (DqixViewerTrace.Begin("animations.fill-add"))
+                {
+                    list.BeginUpdate();
+                    try { for (; fillIndex < fillQueue.Count; fillIndex++) list.Items.Add(fillQueue[fillIndex]); }
+                    finally { list.EndUpdate(); }
+                }
+            }
+            CompleteFill();
+        }
+
+        void CompleteFill()
+        {
+            fillTimer.Stop();
+            fillingList = false;
+            listComplete = true;
+            fillQueue.Clear();
+            fillIndex = 0;
+            Action done = fillDone;
+            fillDone = null;
+            if (list.Items.Count > 0 && list.SelectedIndex < 0)
+            {
+                using (DqixViewerTrace.Begin("animations.fill-select")) { list.SelectedIndex = 0; }
+            }
+            if (done != null) done();
+        }
+
+        sealed class SelectionOutcome
+        {
+            public string DetailsText, StatusText, PreviewError;
+            public DqixAnimationFramePreview Preview;
+        }
+
+        // A clip read parses the clip and its sibling models more than once (summary, pairing, frame
+        // render). It runs off the UI thread so selecting a row, and the automatic selection of the
+        // first row once a scan finishes, never freezes the window.
+        static SelectionOutcome ComputeSelection(string path, string kind)
+        {
+            SelectionOutcome result = new SelectionOutcome();
+            try
+            {
+                string summary = DqixAnimationClipActions.Summary(path);
+                string pairing = DqixAnimationFramePreview.DescribePairing(path);
+                string unsupported = "";
+                try
+                {
+                    DqixAnimationFormats.Clip clip = DqixAnimationClipActions.Load(path);
+                    List<string> notes = new List<string>();
+                    foreach (DqixAnimationFormats.Channel channel in clip.Channels)
+                        if (channel.Unsupported) notes.Add(channel.Target + "." + channel.Name + ": " + channel.Note);
+                    if (notes.Count > 0)
+                        unsupported = Environment.NewLine + Environment.NewLine + "Unsupported channels (" + notes.Count + "): " + String.Join("; ", notes.ToArray());
+                }
+                catch (Exception) { }
+                result.DetailsText = path + Environment.NewLine + Environment.NewLine
+                    + (summary ?? "No reader for this clip kind.") + Environment.NewLine + Environment.NewLine
+                    + pairing + unsupported + Environment.NewLine + Environment.NewLine
+                    + "File bytes: " + new FileInfo(path).Length;
+                result.StatusText = "Animations: " + kind + " read from " + path;
+            }
+            catch (Exception error)
+            {
+                result.DetailsText = path + Environment.NewLine + Environment.NewLine + "Not readable: " + error.Message;
+                result.StatusText = "Animations: this clip was refused: " + error.Message;
+            }
+            try { result.Preview = DqixAnimationFramePreview.Render(path, 0, 240, 180); }
+            catch (Exception error) { result.PreviewError = error.Message; }
+            return result;
         }
 
         void ShowSelected()
         {
             ClipRow row = list.SelectedItem as ClipRow;
-            if (row == null) { export.Enabled = false; ClearPreview(); return; }
+            int generation = ++previewGeneration;
+            if (row == null)
+            {
+                export.Enabled = false;
+                ClearPreview();
+                previewStatus.Text = "Select a clip to preview its frame.";
+                return;
+            }
             export.Enabled = true;
             StopPlayback();
             updatingFrame = true;
@@ -755,33 +879,44 @@ namespace Dqix.Working
                 playPause.Enabled = false; stepBack.Enabled = false; stepForward.Enabled = false;
             }
             finally { updatingFrame = false; }
-            try
+            string path = row.Path, kind = row.Kind;
+            details.Text = path + Environment.NewLine + Environment.NewLine + "Reading the clip on a worker...";
+            previewStatus.Text = "Reading the clip on a worker...";
+            Task.Run(delegate { return ComputeSelection(path, kind); }).ContinueWith(delegate(Task<SelectionOutcome> task)
             {
-                string summary = DqixAnimationClipActions.Summary(row.Path);
-                string pairing = DqixAnimationFramePreview.DescribePairing(row.Path);
-                string unsupported = "";
-                try
-                {
-                    DqixAnimationFormats.Clip clip = DqixAnimationClipActions.Load(row.Path);
-                    List<string> notes = new List<string>();
-                    foreach (DqixAnimationFormats.Channel channel in clip.Channels)
-                        if (channel.Unsupported) notes.Add(channel.Target + "." + channel.Name + ": " + channel.Note);
-                    if (notes.Count > 0)
-                        unsupported = Environment.NewLine + Environment.NewLine + "Unsupported channels (" + notes.Count + "): " + String.Join("; ", notes.ToArray());
-                }
-                catch (Exception) { }
-                details.Text = row.Path + Environment.NewLine + Environment.NewLine
-                    + (summary ?? "No reader for this clip kind.") + Environment.NewLine + Environment.NewLine
-                    + pairing + unsupported + Environment.NewLine + Environment.NewLine
-                    + "File bytes: " + new FileInfo(row.Path).Length;
-                status.Text = "Animations: " + row.Kind + " read from " + row.Path;
-            }
-            catch (Exception error)
+                if (IsDisposed) return;
+                SelectionOutcome outcome = task.Status == TaskStatus.RanToCompletion ? task.Result : null;
+                string failure = task.Exception == null ? "the clip read did not finish" : task.Exception.GetBaseException().Message;
+                try { BeginInvoke((Action)delegate { ApplySelection(generation, path, outcome, failure); }); }
+                catch (InvalidOperationException) { }
+            });
+        }
+
+        void ApplySelection(int generation, string path, SelectionOutcome outcome, string failure)
+        {
+            ClipRow selected = list.SelectedItem as ClipRow;
+            if (generation != previewGeneration || selected == null || !String.Equals(selected.Path, path, StringComparison.OrdinalIgnoreCase))
             {
-                details.Text = row.Path + Environment.NewLine + Environment.NewLine + "Not readable: " + error.Message;
-                status.Text = "Animations: this clip was refused: " + error.Message;
+                if (outcome != null && outcome.Preview != null && outcome.Preview.Image != null) outcome.Preview.Image.Dispose();
+                return;
             }
-            RefreshPreview();
+            if (outcome == null)
+            {
+                details.Text = path + Environment.NewLine + Environment.NewLine + "Not readable: " + failure;
+                status.Text = "Animations: this clip was refused: " + failure;
+                ClearPreview();
+                previewStatus.Text = "Preview refused: " + failure;
+                return;
+            }
+            details.Text = outcome.DetailsText;
+            status.Text = outcome.StatusText;
+            if (outcome.Preview == null)
+            {
+                ClearPreview();
+                previewStatus.Text = "Preview refused: " + (outcome.PreviewError ?? "the preview render did not finish");
+                return;
+            }
+            ApplyPreviewImage(outcome.Preview);
         }
 
         public DqixAnimationFramePreview RenderPreviewAt(int frame, int width, int height)
@@ -794,38 +929,61 @@ namespace Dqix.Working
         void RefreshPreview()
         {
             ClipRow row = list.SelectedItem as ClipRow;
+            int generation = ++previewGeneration;
             if (row == null) { ClearPreview(); return; }
-            try
+            string path = row.Path;
+            int frame = (int)frameNumber.Value;
+            Task.Run(delegate { return DqixAnimationFramePreview.Render(path, frame, 240, 180); }).ContinueWith(delegate(Task<DqixAnimationFramePreview> task)
             {
-                DqixAnimationFramePreview preview = DqixAnimationFramePreview.Render(row.Path, (int)frameNumber.Value, 240, 180);
-                Bitmap old = framePreview.Image as Bitmap;
-                framePreview.Image = preview.Image;
-                if (old != null) old.Dispose();
-                updatingFrame = true;
-                try
-                {
-                    int max = Math.Max(0, preview.Frames - 1);
-                    frameNumber.Maximum = max;
-                    if (frameNumber.Value > frameNumber.Maximum) frameNumber.Value = preview.Frame;
-                    timeline.Maximum = max;
-                    timeline.Value = Math.Max(0, Math.Min(max, preview.Frame));
-                }
-                finally { updatingFrame = false; }
-                bool multi = preview.Frames > 1;
-                frameNumber.Enabled = multi;
-                timeline.Enabled = multi;
-                playPause.Enabled = multi;
-                stepBack.Enabled = multi;
-                stepForward.Enabled = multi;
-                if (!multi) StopPlayback();
-                previewStatus.Text = preview.Kind + " frame " + preview.Frame + " of " + preview.Frames + " - "
-                    + preview.Mode + (preview.Mode == "channel-graph" ? " (not model playback; " : " (") + preview.Detail + ")";
+                if (IsDisposed) return;
+                DqixAnimationFramePreview preview = task.Status == TaskStatus.RanToCompletion ? task.Result : null;
+                string error = task.Exception == null ? "the preview render did not finish" : task.Exception.GetBaseException().Message;
+                try { BeginInvoke((Action)delegate { ApplyPreview(generation, path, preview, error); }); }
+                catch (InvalidOperationException) { }
+            });
+        }
+
+        void ApplyPreview(int generation, string path, DqixAnimationFramePreview preview, string error)
+        {
+            ClipRow selected = list.SelectedItem as ClipRow;
+            if (generation != previewGeneration || selected == null || !String.Equals(selected.Path, path, StringComparison.OrdinalIgnoreCase))
+            {
+                if (preview != null && preview.Image != null) preview.Image.Dispose();
+                return;
             }
-            catch (Exception error)
+            if (preview == null)
             {
                 ClearPreview();
-                previewStatus.Text = "Preview refused: " + error.Message;
+                previewStatus.Text = "Preview refused: " + error;
+                return;
             }
+            ApplyPreviewImage(preview);
+        }
+
+        void ApplyPreviewImage(DqixAnimationFramePreview preview)
+        {
+            Bitmap old = framePreview.Image as Bitmap;
+            framePreview.Image = preview.Image;
+            if (old != null) old.Dispose();
+            updatingFrame = true;
+            try
+            {
+                int max = Math.Max(0, preview.Frames - 1);
+                frameNumber.Maximum = max;
+                if (frameNumber.Value > frameNumber.Maximum) frameNumber.Value = preview.Frame;
+                timeline.Maximum = max;
+                timeline.Value = Math.Max(0, Math.Min(max, preview.Frame));
+            }
+            finally { updatingFrame = false; }
+            bool multi = preview.Frames > 1;
+            frameNumber.Enabled = multi;
+            timeline.Enabled = multi;
+            playPause.Enabled = multi;
+            stepBack.Enabled = multi;
+            stepForward.Enabled = multi;
+            if (!multi) StopPlayback();
+            previewStatus.Text = preview.Kind + " frame " + preview.Frame + " of " + preview.Frames + " - "
+                + preview.Mode + (preview.Mode == "channel-graph" ? " (not model playback; " : " (") + preview.Detail + ")";
         }
 
         void ClearPreview()

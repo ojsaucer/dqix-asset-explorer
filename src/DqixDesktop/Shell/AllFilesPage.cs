@@ -1021,7 +1021,9 @@ namespace Dqix.Working
         readonly ComboBox sortOrder = new ComboBox { Name = "AllFilesSortOrder", DropDownStyle = ComboBoxStyle.DropDownList, Width = 155 };
         // Two rows so every filter, the Unknowns only box and Reset filters fit at the 1350 px window width.
         readonly FlowLayoutPanel tools = new FlowLayoutPanel { Name = "AllFilesTools", Dock = DockStyle.Top, Height = 68, WrapContents = true, AutoScroll = false };
-        readonly FlowLayoutPanel navBar = new FlowLayoutPanel { Name = "AllFilesNavBar", Dock = DockStyle.Top, Height = 36, WrapContents = false, AutoScroll = true };
+        // The navigation row wraps instead of scrolling: a horizontal scrollbar sat on top of the
+        // Sort/page buttons at the minimum window size and high scaling.
+        readonly FlowLayoutPanel navBar = new FlowLayoutPanel { Name = "AllFilesNavBar", Dock = DockStyle.Top, Height = 38, WrapContents = true, AutoScroll = false };
         readonly FlowLayoutPanel breadcrumbs = new FlowLayoutPanel { Name = "AllFilesBreadcrumbs", Dock = DockStyle.Top, Height = 32, WrapContents = false, AutoScroll = true };
         readonly ListBox list = new ListBox { Name = "AllFilesList", Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true, SelectionMode = SelectionMode.MultiExtended };
         readonly TextBox details = new TextBox
@@ -1054,6 +1056,9 @@ namespace Dqix.Working
         readonly ProgressBar extractProgress = new ProgressBar { Name = "AllFilesExtractProgress", Width = 120, Height = 16, Style = ProgressBarStyle.Continuous, Visible = false, Margin = new Padding(4, 5, 4, 0) };
         readonly Button cancelExtract = new Button { Name = "AllFilesCancelExtract", Text = "Cancel", AutoSize = true, Visible = false };
         readonly Label status = new Label { Name = "AllFilesStatus", Dock = DockStyle.Bottom, AutoSize = false, Height = 44, TextAlign = ContentAlignment.MiddleLeft };
+        readonly Panel rightHost = new Panel { Name = "AllFilesRightHost", Dock = DockStyle.Fill, AutoScroll = true };
+        readonly TableLayoutPanel rightPanel = new TableLayoutPanel { Name = "AllFilesRight", ColumnCount = 1, RowCount = 4, Padding = new Padding(4), Anchor = AnchorStyles.Top | AnchorStyles.Left };
+        readonly FlowLayoutPanel hexTools = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Name = "AllFilesHexTools" };
         readonly SplitContainer split;
         readonly List<int> view = new List<int>();
         DqixUniversalInventory inventory;
@@ -1067,7 +1072,7 @@ namespace Dqix.Working
         string resourceSessionRom = "";
         string lastOpenMessage = "";
         bool loaded, loading, loadStarted, populating;
-        bool extracting, buildingInventory, buildInventoryOffered;
+        bool extracting, buildingInventory, buildInventoryOffered, fittingRight, fittingNav;
         CancellationTokenSource extractCancellation;
         int pageIndex, totalCount, unknownCount, refusedCount, wrapperOnlyCount;
         long loadMilliseconds;
@@ -1128,13 +1133,12 @@ namespace Dqix.Working
             navBar.Controls.Add(extractProgress);
             navBar.Controls.Add(cancelExtract);
 
-            TableLayoutPanel right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(4) };
+            TableLayoutPanel right = rightPanel;
             right.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            right.RowStyles.Add(new RowStyle(SizeType.Percent, 46));
+            right.RowStyles.Add(new RowStyle(SizeType.Absolute, 140));
             right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            right.RowStyles.Add(new RowStyle(SizeType.Percent, 54));
-            FlowLayoutPanel hexTools = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Name = "AllFilesHexTools" };
+            right.RowStyles.Add(new RowStyle(SizeType.Absolute, 140));
             hexTools.Controls.Add(new Label { Text = "Offset", AutoSize = true, Margin = new Padding(2, 8, 2, 0) });
             hexTools.Controls.Add(offsetBox);
             hexTools.Controls.Add(new Label { Text = "Length", AutoSize = true, Margin = new Padding(6, 8, 2, 0) });
@@ -1146,10 +1150,12 @@ namespace Dqix.Working
             right.Controls.Add(hexNote, 0, 2);
             right.Controls.Add(hexBox, 0, 3);
             right.SizeChanged += delegate { FitHexNote(); };
+            rightHost.Controls.Add(right);
+            rightHost.SizeChanged += delegate { FitRightPanel(); };
 
             split = new DqixThemedSplit { Name = "AllFilesSplit", Dock = DockStyle.Fill, Orientation = Orientation.Vertical };
             split.Panel1.Controls.Add(list);
-            split.Panel2.Controls.Add(right);
+            split.Panel2.Controls.Add(rightHost);
             split.SizeChanged += delegate
             {
                 try { if (split.Width > 760) split.SplitterDistance = Math.Max(320, split.Width - 520); }
@@ -1210,7 +1216,11 @@ namespace Dqix.Working
             status.FontChanged += delegate { FitStatusHeight(); };
             hexNote.FontChanged += delegate { FitHexNote(); };
             FitFilterCombos();
-            tools.SizeChanged += delegate { FitFilterRows(); };
+            tools.SizeChanged += delegate { FitFilterRows(); FitNavRows(); FitRightPanel(); };
+            navBar.SizeChanged += delegate { FitNavRows(); };
+            navBar.Layout += delegate { FitNavRows(); };
+            hexTools.SizeChanged += delegate { FitRightPanel(); };
+            hexNote.SizeChanged += delegate { FitRightPanel(); };
             status.TextChanged += delegate { FitStatusHeight(); };
             RebuildBreadcrumbs();
             UpdateNavigationState();
@@ -1347,8 +1357,93 @@ namespace Dqix.Working
         void FitPageLayout()
         {
             FitFilterRows();
+            FitNavRows();
             FitHexNote();
+            FitRightPanel();
             FitStatusHeight();
+        }
+
+        // The flow layout places wrapped children below the visible area when the panel is too
+        // short, so a tall probe height lays out every row and the lowest child gives the height.
+        // GetPreferredSize reported one row while the flow laid out two (QA Q4-2H-02).
+        void FitNavRows()
+        {
+            if (navBar == null || fittingNav) return;
+            int width = navBar.ClientSize.Width > 0 ? navBar.ClientSize.Width : navBar.Width;
+            if (width <= 0) return;
+            fittingNav = true;
+            try
+            {
+                if (navBar.Height < 300) navBar.Height = 300;
+                int bottom = navBar.Padding.Top;
+                foreach (Control child in navBar.Controls)
+                {
+                    // Only three optional buttons hide; Control.Visible reports false for every child
+                    // while the page itself is hidden, so the optional ones are named here.
+                    if (child == buildInventory && !buildInventoryOffered) continue;
+                    if ((child == extractProgress || child == cancelExtract) && !extracting) continue;
+                    int b = child.Bottom + child.Margin.Bottom;
+                    if (b > bottom) bottom = b;
+                }
+                int wanted = Math.Max(1, bottom + navBar.Padding.Bottom);
+                if (navBar.Height != wanted) navBar.Height = wanted;
+            }
+            finally { fittingNav = false; }
+        }
+
+        // The two detail panes keep a usable minimum height. When the window is too short for the
+        // minimums the right pane scrolls instead of leaving an 18 px details box and a 23 px hex box.
+        void FitRightPanel()
+        {
+            if (rightHost == null || rightPanel == null || fittingRight) return;
+            int hostW = rightHost.ClientSize.Width;
+            int hostH = rightHost.ClientSize.Height;
+            if (hostW < 80 || hostH < 40) return;
+            fittingRight = true;
+            try
+            {
+                int padH = rightPanel.Padding.Vertical;
+                int detailsCell = Math.Max(54, details.Font.Height * 3 + 8) + details.Margin.Vertical;
+                int hexCell = Math.Max(54, hexBox.Font.Height * 3 + 8) + hexBox.Margin.Vertical;
+                int bar = SystemInformation.VerticalScrollBarWidth;
+                int toolsMargin = hexTools.Margin.Vertical, noteMargin = hexNote.Margin.Vertical;
+                int innerW = hostW;
+                int toolsH, noteH;
+                MeasureRightRows(innerW, out toolsH, out noteH);
+                int fixedH = padH + toolsH + noteH + toolsMargin + noteMargin;
+                if (hostH < fixedH + detailsCell + hexCell)
+                {
+                    innerW = Math.Max(80, hostW - bar - 2);
+                    MeasureRightRows(innerW, out toolsH, out noteH);
+                    fixedH = padH + toolsH + noteH + toolsMargin + noteMargin;
+                }
+                int minTotal = fixedH + detailsCell + hexCell;
+                int useH = Math.Max(hostH, minTotal);
+                int extra = useH - minTotal;
+                int detailsCellH = detailsCell + (int)(extra * 0.46);
+                int hexCellH = hexCell + (extra - (int)(extra * 0.46));
+                if (rightPanel.Width != innerW) rightPanel.Width = innerW;
+                if (rightPanel.Height != useH) rightPanel.Height = useH;
+                rightPanel.RowStyles[0] = new RowStyle(SizeType.Absolute, detailsCellH);
+                rightPanel.RowStyles[1] = new RowStyle(SizeType.AutoSize);
+                rightPanel.RowStyles[2] = new RowStyle(SizeType.AutoSize);
+                rightPanel.RowStyles[3] = new RowStyle(SizeType.Absolute, hexCellH);
+                Point scroll = rightHost.AutoScrollPosition;
+                rightPanel.Location = new Point(scroll.X, scroll.Y);
+                Size minSize = new Size(0, minTotal);
+                if (rightHost.AutoScrollMinSize != minSize) rightHost.AutoScrollMinSize = minSize;
+            }
+            finally { fittingRight = false; }
+        }
+
+        void MeasureRightRows(int innerW, out int toolsH, out int noteH)
+        {
+            int padW = rightPanel.Padding.Horizontal;
+            int noteWidth = Math.Max(80, innerW - padW - 8);
+            Size noteMax = new Size(noteWidth, 0);
+            if (hexNote.MaximumSize != noteMax) hexNote.MaximumSize = noteMax;
+            toolsH = hexTools.GetPreferredSize(new Size(Math.Max(80, innerW - padW), 0)).Height;
+            noteH = hexNote.GetPreferredSize(new Size(noteWidth, 0)).Height;
         }
 
         void FitFilterCombos()
