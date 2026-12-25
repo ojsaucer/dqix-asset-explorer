@@ -1017,11 +1017,11 @@ try {
     InvokePrivate $browser 'PrepareAnimation' @()|Out-Null; Pump
     $partTree=Field $browser 'partTree'
     $groupNodes=TreeNodeByName $partTree.Nodes 'group:nodes'
-    Assert 'Animation clip is listed and the control strip is ready to use' ($clipCombo.Visible -and $clipCombo.Items.Count -eq 2 -and (-not $noClips.Visible) -and $browser.Clips.Count -eq 1 -and $groupNodes.Nodes.Count -eq 1 -and $groupNodes.Nodes[0].Name -eq 'node:0' -and $groupNodes.Nodes[0].Text -eq 'Node 0: root')
+    Assert 'Animation clip is listed and the control strip is ready to use' ($clipCombo.Visible -and $clipCombo.Items.Count -eq 2 -and (-not $noClips.Visible) -and $browser.Clips.Count -eq 1 -and $groupNodes.Nodes.Count -eq 1 -and $groupNodes.Nodes[0].Name -eq 'node:0' -and $groupNodes.Nodes[0].Text -eq 'Node 0: root [node] parent: none (root)')
     $noJoint=[DqixViewportProbe]::Hash($surface.Image)
     $groupNodes.Expand(); Pump
     $partTree.SelectedNode=$groupNodes.Nodes[0]; Pump
-    Assert 'Selecting a skeleton node row marks that node and reports its parent' ($browser.SelectedJointIndex -eq 0 -and $browser.SelectedPartIndex -eq -1 -and $browser.SelectedJointReport().Contains('Node 0 (root)') -and $browser.SelectedJointReport().Contains('parent -1') -and (Field $browser 'raster').MarkerLines.Count -eq 3 -and [DqixViewportProbe]::Hash($surface.Image) -ne $noJoint)
+    Assert 'Selecting a skeleton node row marks that node and reports its parent' ($browser.SelectedJointIndex -eq 0 -and $browser.SelectedPartIndex -eq -1 -and $browser.SelectedJointReport().Contains('Node 0 (root)') -and $browser.SelectedJointReport().Contains('parent none (root)') -and (Field $browser 'raster').MarkerLines.Count -eq 3 -and [DqixViewportProbe]::Hash($surface.Image) -ne $noJoint)
     $browser.SelectJoint(-1); Pump
     Assert 'Clearing node selection removes the node marker' ($browser.SelectedJointIndex -eq -1 -and (Field $browser 'raster').MarkerLines.Count -eq 0)
     $clipSelected=$browser.SelectClip('test-clip')
