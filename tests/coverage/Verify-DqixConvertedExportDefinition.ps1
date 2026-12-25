@@ -1,4 +1,4 @@
-<# .SYNOPSIS
+﻿<# .SYNOPSIS
 Checks the Jay converted-export definition and the converted_export_common_format column.
 
 .DESCRIPTION
@@ -121,7 +121,7 @@ Assert-True ($counts['not_run'] -eq 0) ('not_run total ' + $counts['not_run'] + 
 Assert-True ($counts['not_applicable'] -eq 7728) ('not_applicable total ' + $counts['not_applicable'] + ', expected 7728')
 Assert-True (($counts['yes'] + $counts['no'] + $counts['not_run'] + $counts['not_applicable']) -eq 104031) 'status totals do not add to 104031'
 Assert-True ($pkgRows -eq 8193) ('package rows ' + $pkgRows + ', expected 8193')
-Assert-True ($pkgPreview -eq 8189) ('package preview yes ' + $pkgPreview + ', expected 8189')
+Assert-True ($pkgPreview -eq 8191) ('package preview yes ' + $pkgPreview + ', expected 8191')
 Assert-True ($pkgYes -eq 8191) ('package converted-export yes ' + $pkgYes + ', expected 8191 of 8193 rows')
 Assert-True ($pkgNo -eq 2) ('package converted-export no ' + $pkgNo + ', expected 2 zero-member GPC2 refusals')
 Assert-True ($pkgPreviewNoExport -eq 0) ('preview-passing package rows without a converted export ' + $pkgPreviewNoExport + ', expected 0')
@@ -137,7 +137,7 @@ foreach ($k in $pkgRefusalLedger.Keys) {
 $cf = $summary.ConvertedExportCommonFormat
 foreach ($v in @('yes','no','not_run','not_applicable')) { Assert-True ([int]$cf.CountsAllRows.$v -eq [int]$counts[$v]) ('summary all-row ' + $v + ' does not match ledger') }
 Assert-True ([int]$cf.Package.Rows -eq 8193) 'summary package rows is not 8193'
-Assert-True ([int]$cf.Package.PreviewYes -eq 8189) 'summary package preview yes is not 8189'
+Assert-True ([int]$cf.Package.PreviewYes -eq 8191) 'summary package preview yes is not 8191'
 Assert-True ([int]$cf.Package.ConvertedExportYes -eq 8191) 'summary package converted-export yes is not 8191'
 Assert-True ([int]$cf.Package.PreviewPassingWithoutConvertedExport -eq 0) 'summary package preview-passing rows without converted export is not 0'
 foreach ($prop in $cf.Families.PSObject.Properties) {
@@ -177,7 +177,7 @@ Assert-True ([int]$mScreenLayer.rows -eq 38 -and [int]$mScreenLayer.converted_ex
 $mText = $m | Where-Object { $_.family -eq 'text' }
 Assert-True ([int]$mText.rows -eq 49041 -and [int]$mText.converted_export_common_format_yes -eq 49024 -and [int]$mText.converted_export_common_format_no -eq 17) 'measurement CSV text row does not match 49024 yes / 17 no'
 $mPkg = $m | Where-Object { $_.family -eq 'package' }
-Assert-True ([int]$mPkg.rows -eq 8193 -and [int]$mPkg.preview_yes -eq 8189 -and [int]$mPkg.converted_export_common_format_yes -eq 8191 -and [int]$mPkg.converted_export_common_format_no -eq 2) 'measurement CSV package row does not match 8191 yes / 2 no'
+Assert-True ([int]$mPkg.rows -eq 8193 -and [int]$mPkg.preview_yes -eq 8191 -and [int]$mPkg.converted_export_common_format_yes -eq 8191 -and [int]$mPkg.converted_export_common_format_no -eq 2) 'measurement CSV package row does not match 8191 yes / 2 no'
 $mDt = $m | Where-Object { $_.family -eq 'data-table' }
 Assert-True ([int]$mDt.rows -eq 303 -and [int]$mDt.converted_export_common_format_yes -eq 289 -and [int]$mDt.converted_export_common_format_no -eq 14) 'measurement CSV data-table row does not match 289 yes / 14 no'
 $mTm = $m | Where-Object { $_.family -eq 'texture-member' }
@@ -341,8 +341,8 @@ foreach ($pr in $rfProofRows) { $rfPassSum += [int]$pr.pass_rows; $rfRefuseSum +
 Assert-True ($rfPassSum -eq 118 -and $rfRefuseSum -eq 263 -and $rfNaSum -eq 265) ('remaining-family proof TSV totals are ' + $rfPassSum + '/' + $rfRefuseSum + '/' + $rfNaSum + ', expected 118/263/265')
 Assert-True ($md -match '\| code \| 42 \| 0 \|[^\r\n]*\| 42 \| 0 \| 0 \| 0 \|') 'summary Markdown code row lacks 42 yes / 0 no'
 Assert-True ($md -match '\| minimap-manifest \| 3 \| 0 \|[^\r\n]*\| 0 \| 3 \| 0 \| 0 \|') 'summary Markdown minimap-manifest row lacks 0 yes / 3 no'
-Assert-True ($md -match '\| rom-region \| 1 \| 0 \|[^\r\n]*\| 1 \| 0 \| 0 \| 0 \|') 'summary Markdown rom-region row lacks 1 yes / 0 no'
-Assert-True ($md -match '\| unknown \| 1111 \| 507 \|[^\r\n]*\| 586 \| 260 \| 0 \| 265 \|') 'summary Markdown unknown row lacks 586 yes / 260 no / 265 not_applicable'
+Assert-True ($md -match '\| rom-region \| 1 \| 1 \|[^\r\n]*\| 1 \| 0 \| 0 \| 0 \|') 'summary Markdown rom-region row lacks 1 yes / 0 no'
+Assert-True ($md -match '\| unknown \| 1111 \| 586 \|[^\r\n]*\| 586 \| 260 \| 0 \| 265 \|') 'summary Markdown unknown row lacks 586 yes / 260 no / 265 not_applicable'
 Assert-True ($md -notmatch 'Families with no converted export yet:[^\r\n]*`code`') 'summary Markdown still lists code as having no converted export'
 Assert-True ($md -notmatch 'Families with no converted export yet:[^\r\n]*`rom-region`') 'summary Markdown still lists rom-region as having no converted export'
 Assert-True ($md -match 'Families with no converted export yet:[^\r\n]*`minimap-manifest`') 'summary Markdown no longer lists minimap-manifest as having no converted export'
@@ -378,9 +378,9 @@ foreach ($pair in @(@('NCGR',224,'NCGR no grid'), @('BCFG',126,'BCFG header vari
     $pr = @($tmProofRows | Where-Object { $_.format -eq $pair[0] })
     Assert-True ($pr.Count -eq 1 -and [int]$pr[0].refused -eq $pair[1] -and $pr[0].refusal_group -eq $pair[2]) ('texture-member proof TSV refusal row ' + $pair[0] + ' does not match ' + $pair[1] + ' ' + $pair[2])
 }
-Assert-True ($md -match '\| texture-member \| 5609 \| 3652 \|[^\r\n]*\| 5194 \| 415 \| 0 \| 0 \|') 'summary Markdown texture-member row lacks 5194 yes / 415 no'
+Assert-True ($md -match '\| texture-member \| 5609 \| 5194 \|[^\r\n]*\| 5194 \| 415 \| 0 \| 0 \|') 'summary Markdown texture-member row lacks 5194 yes / 415 no'
 Assert-True ($md -match '\| screen-layer \| 38 \| 38 \|[^\r\n]*\| 38 \| 0 \| 0 \| 0 \|') 'summary Markdown screen-layer row lacks 38 yes / 0 no'
-Assert-True ($md -match '\| text \| 49041 \| 47589 \|[^\r\n]*\| 49024 \| 17 \| 0 \| 0 \|') 'summary Markdown text row lacks 49024 yes / 17 no'
+Assert-True ($md -match '\| text \| 49041 \| 49024 \|[^\r\n]*\| 49024 \| 17 \| 0 \| 0 \|') 'summary Markdown text row lacks 49024 yes / 17 no'
 Assert-True ($md -notmatch 'Families with no converted export yet:[^\r\n]*`texture-member`') 'summary Markdown still lists texture-member as having no converted export'
 
 # Coverage-completion common-format proof manifest: 5,185 passes and 611 named refusals in 6 groups.

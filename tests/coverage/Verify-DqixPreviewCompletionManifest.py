@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Verifies the supplemental preview-completion manifest against the real inventory and baseline."""
+import csv, hashlib, json, os, sys, collections
+
+INVENTORY_SHA = '8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee'
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+def main():
+    if len(sys.argv) != 4:
+        print('usage: Verify-DqixPreviewCompletionManifest.py <manifest.csv> <inventory.json> <canonical-preview.csv>')
+        return 2
+    manifest, inv_path, canonical = sys.argv[1:4]
+    inv = json.load(open(inv_path, encoding='utf-8-sig'))
+    entries = inv['Entries'] if isinstance(inv, dict) else inv
+    by_id = {str(r['ResourceId']): r for r in entries}
+    canon_targets = {}
+    with open(canonical, encoding='utf-8-sig', newline='') as f:
+        for r in csv.DictReader(f):
+            if r['family'].strip() == 'unreferenced':
+                continue
+            if r['status'].strip().lower() != 'pass':
+                canon_targets[r['resource_id']] = r
+    if len(canon_targets) != 13605:
+        raise ValueError('canonical preview non-gap non-pass rows = %d, expected 13605' % len(canon_targets))
+    expected_header = ['resource_id','content_sha256','status','reason','original_path','family','viewer_target','scope','preview_kind','output_count','output_sha256','inventory_sha256','code_commit','exe_sha256','run_id','elapsed_ms']
+    rows = []
+    seen = set()
+    with open(manifest, encoding='utf-8-sig', newline='') as f:
+        reader = csv.DictReader(f)
+        if reader.fieldnames != expected_header:
+            raise ValueError('manifest header does not match expected preview manifest columns: %r' % (reader.fieldnames,))
+        for r in reader:
+            rid = r['resource_id']
+            if rid in seen:
+                raise ValueError('duplicate resource_id: ' + rid)
+            seen.add(rid)
+            if rid not in canon_targets:
+                raise ValueError('row was not a canonical preview=no non-gap row: ' + rid)
+            if rid not in by_id:
+                raise ValueError('resource_id not in inventory: ' + rid)
+            e = by_id[rid]
+            if r['content_sha256'].lower() != str(e['SHA256']).lower():
+                raise ValueError('content_sha256 mismatch for ' + rid)
+            if r['original_path'] != str(e['OriginalPath']):
+                raise ValueError('original_path mismatch for ' + rid)
+            if r['family'] != str(e['ResourceCategory']):
+                raise ValueError('family mismatch for ' + rid)
+            if r['inventory_sha256'] != INVENTORY_SHA:
+                raise ValueError('inventory_sha256 pin mismatch for ' + rid)
+            if r['scope'] != 'full_row':
+                raise ValueError('scope is not full_row for ' + rid)
+            if len(r['code_commit']) < 7 or len(r['run_id']) == 0:
+                raise ValueError('missing code_commit/run_id for ' + rid)
+            st = r['status'].strip().lower()
+            if st == 'pass':
+                if len(r['output_sha256']) != 64 or any(c not in '0123456789abcdef' for c in r['output_sha256'].lower()):
+                    raise ValueError('pass row has no 64-hex output_sha256: ' + rid)
+                try:
+                    if int(r['output_count']) <= 0:
+                        raise ValueError('pass row has output_count <= 0: ' + rid)
+                except ValueError:
+                    raise ValueError('pass row has invalid output_count: ' + rid)
+                if r['reason'].strip():
+                    raise ValueError('pass row has a refusal reason: ' + rid)
+            elif st == 'refused':
+                if not r['reason'].strip():
+                    raise ValueError('refused row has no reason: ' + rid)
+                if r['output_sha256'].strip():
+                    raise ValueError('refused row has output_sha256: ' + rid)
+            else:
+                raise ValueError('unknown status %r for %s' % (st, rid))
+            rows.append(r)
+    if seen != set(canon_targets):
+        missing = sorted(set(canon_targets) - seen)
+        raise ValueError('manifest does not cover every target; missing %d, first=%s' % (len(missing), missing[:3]))
+    counts = collections.Counter(r['status'] for r in rows)
+    by_fam = collections.Counter((r['family'], r['format'] if 'format' in r else '', r['status'], r['preview_kind']) for r in rows)
+    print('PASS preview completion manifest rows=%d pass=%d refused=%d' % (len(rows), counts['pass'], counts['refused']))
+    print('manifest_sha256=' + sha256_file(manifest))
+    for key in sorted(by_fam, key=lambda k: (k[0], k[1], k[2], k[3])):
+        print('FAMILY %s|%s|%s|%s=%d' % (key[0], key[1], key[2], key[3], by_fam[key]))
+    # Feasible non-model families proved by production readers must have the expected whole-inventory pass counts.
+    expected = collections.Counter()
+    for r in rows:
+        if r['status'] != 'pass':
+            continue
+        expected[r['family']] += 1
+    for fam, want in [('text', 1435), ('texture-member', 1542), ('rom-region', 1), ('package', 2)]:
+        if expected[fam] != want:
+            raise ValueError('expected %s pass=%d, got %d' % (fam, want, expected[fam]))
+    if expected['unknown'] != 79:
+        raise ValueError('expected unknown pass=79 (75 tdata + 4 game font), got %d' % expected['unknown'])
+    if expected['model'] != 8665:
+        raise ValueError('expected model pass=8665 (8822 less 157 zero-geometry NSBMD rows), got %d' % expected['model'])
+    if len(rows) - counts['pass'] != 1881:
+        raise ValueError('expected total refused=1881, got %d' % (len(rows) - counts['pass']))
+    print('PASS feasible family pass counts text=%d texture-member=%d unknown=%d rom-region=%d package=%d model=%d total_pass=%d' % (
+        expected['text'], expected['texture-member'], expected['unknown'], expected['rom-region'], expected['package'], expected['model'], counts['pass']))
+    return 0
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except Exception as exc:
+        print('VERIFY FAIL: %s' % exc, file=sys.stderr)
+        sys.exit(1)

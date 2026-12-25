@@ -1,4 +1,4 @@
-# Coverage ledger input manifests
+﻿# Coverage ledger input manifests
 
 These are the canonical paths the coverage ledger generator expects for the
 per-resource manifests from Agent 1 and Agent 2. The generator reads the fixed
@@ -80,6 +80,44 @@ A row counts as `preview=yes` only when `status` is `PASS`, `content_sha256`
 equals the canonical inventory SHA-256, `inventory_sha256` equals the
 inventory pin, `scope` is `full_row` and any supplied `output_sha256` is a
 64-hex hash. Any other row stays a refusal or failure with its named reason.
+
+## Agent 2 - preview completion supplement
+
+Actual committed path:
+`docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv`
+
+Accepted pattern: `docs/workbench/manifests/agent2-preview-completion*.csv`
+or `docs/workbench/agent2-preview-completion*.csv`
+
+This supplemental manifest covers exactly the 13,605 non-gap ledger rows that
+were `preview=no` in the canonical 2026-12-18 preview manifest. It has 13,605
+rows (11,724 pass, 1,881 refused), full-row scope, SHA-256
+`88ced38fbd051b890d2601522bd2e312ee03eb3f8a034f31d6f45eeb17606b58`. The generator does not edit or copy the canonical preview
+manifest. It loads the supplement after the canonical manifest and applies a
+supplemental `pass` only after the same `content_sha256`, inventory pin,
+`scope=full_row` and 64-hex `output_sha256` checks; a valid supplemental pass
+clears the canonical preview refusal and counts as `preview=yes`. A refused row
+keeps its named reason in `failure_reason`. Supplemental pass preview kinds are
+text tables (`.dat` parsed, `.mes` glyph mask sheet, `.nat` string bank), strict
+texture-member renders (BCFG/BNSC/BNCG/NCGR/BNCL/NCLR), parsed tdata tables,
+game-font sheet PNGs, NDS banner PNG, GPC1 package member listings, and native
+NSBMD geometry renders (flat-shaded; no guessed textures, palettes or names).
+The 157 zero-geometry NSBMD rows and all other unsupported rows carry exact
+refusal reasons. The 183 pink texture exceptions (117 models) stay exceptions.
+
+| Actual column | Contract field | Rule |
+| --- | --- | --- |
+| `resource_id` | `resource_id` | Must match a canonical inventory `ResourceId`; rows must be unique and must have been preview=no non-gap in the canonical preview manifest. |
+| `content_sha256` | `content_sha256` | Required; must equal the inventory `SHA256` for that occurrence. |
+| `status` | `status` | Lowercased. Only `pass` counts; `refused` stays a refusal. |
+| `reason` | `reason` | Required and non-empty for every refusal; empty on pass. |
+| `inventory_sha256` | inventory pin | Must equal `8710c8d0...a360ee`. |
+| `scope` | `scope` | Must be `full_row` for a pass. |
+| `output_sha256` | `output_sha256` | Required on a pass row; must be a 64-hex SHA-256. |
+
+Actual metadata columns also present: `original_path`, `family`,
+`viewer_target`, `preview_kind`, `output_count`, `code_commit`, `exe_sha256`,
+`run_id`, `elapsed_ms`.
 
 ## Agent 2 - converted export manifest
 

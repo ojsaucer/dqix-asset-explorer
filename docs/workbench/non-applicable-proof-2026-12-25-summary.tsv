@@ -1,0 +1,9 @@
+rule	rows	not_applicable_reason
+dsi-extended-header	1	DSi extended-header hash slots + RSA-1024 signature; platform metadata, not a game asset
+erased-rom-tail	1	erased-0xFF ROM tail
+erased-ff-alignment-padding	7461	erased-0xFF inter-file alignment padding to 512-byte file boundary
+svn-format	2	Subversion administrative metadata path (.svn) inside an archive container; version-control working copy with .svn-base payload, not a game resource
+svn-entries	3	Subversion administrative metadata path (.svn) inside an archive container; version-control working copy with .svn-base payload, not a game resource
+svn-all-wcprops	1	Subversion administrative metadata path (.svn) inside an archive container; version-control working copy with .svn-base payload, not a game resource
+svn-prop-base	139	Subversion administrative metadata path (.svn) inside an archive container; version-control working copy with .svn-base payload, not a game resource
+svn-text-base	120	Subversion administrative metadata path (.svn) inside an archive container; version-control working copy with .svn-base payload, not a game resource

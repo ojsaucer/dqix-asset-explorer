@@ -1,4 +1,4 @@
-<# .SYNOPSIS
+﻿<# .SYNOPSIS
 Builds the canonical per-occurrence coverage ledger, summary JSON and human-readable report.
 
 .DESCRIPTION
@@ -57,6 +57,7 @@ param(
     [string]$TimingsCsvPath = '',
     [string]$Agent1RawExportManifestPath = '',
     [string]$Agent2PreviewManifestPath = '',
+    [string]$Agent2PreviewCompletionManifestPath = '',
     [string]$Agent2ConvertedExportManifestPath = ''
 )
 
@@ -84,6 +85,7 @@ $script:BaselineDate = '2026-12-18'
 $script:NotApplicableReasonAlignmentPadding = 'erased-0xFF inter-file alignment padding to 512-byte file boundary'
 $script:NotApplicableReasonRomTail = 'erased-0xFF ROM tail'
 $script:NotApplicableReasonDsiExtendedHeader = 'DSi extended-header hash slots + RSA-1024 signature; platform metadata, not a game asset'
+$script:NotApplicableReasonSvnMetadata = 'Subversion administrative metadata path (.svn) inside an archive container; version-control working copy with .svn-base payload, not a game resource'
 $script:NotApplicableReasonSource = 'work/v1-unreferenced-research commit 561e52adad851dc884555ab595824188f5704099 (docs/workbench/v1-unreferenced-research-2026-12-23.md and tests/coverage/Invoke-DqixUnreferencedGapProof.py)'
 
 Add-Type -AssemblyName Microsoft.VisualBasic
@@ -834,6 +836,7 @@ function Resolve-OptionalManifest([string]$ExplicitPath, [string]$LeafName, [str
 
 $agent1ManifestPath = Resolve-OptionalManifest $Agent1RawExportManifestPath 'agent1-raw-export-manifest.csv' 'agent1-raw-export-manifest*.csv' @('docs\workbench\agent1-raw-export-2026-12-18\universal-raw-export-manifest-2026-12-18.csv')
 $agent2PreviewPath = Resolve-OptionalManifest $Agent2PreviewManifestPath 'agent2-preview-manifest.csv' 'agent2-preview-manifest*.csv'
+$agent2PreviewCompletionPath = Resolve-OptionalManifest $Agent2PreviewCompletionManifestPath 'agent2-preview-completion-2026-12-25.csv' 'agent2-preview-completion*.csv'
 $agent2ConvertedPath = Resolve-OptionalManifest $Agent2ConvertedExportManifestPath 'agent2-converted-export-manifest.csv' 'agent2-converted-export-manifest*.csv'
 
 if ($agent1ManifestPath.Length -gt 0) {
@@ -906,6 +909,55 @@ if ($agent2PreviewPath.Length -gt 0) {
         $joined++
     }
     Add-SourceRecord $agent2PreviewPath 'preview-per-row-manifest' $rows.Count $joined ('Agent 2 per-row preview manifest; actual columns resource_id, content_sha256, status, reason, original_path, family, viewer_target, scope, preview_kind, output_count, output_sha256, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms; joined by resource_id and content_sha256; pass=' + $previewPassRows + ', refused/fail=' + $previewRefusedRows + '; applied per row only when status is PASS, content_sha256 equals the inventory SHA-256, inventory_sha256 equals the pin, scope is full_row and any supplied output_sha256 is a 64-hex SHA-256')
+}
+
+if ($agent2PreviewCompletionPath.Length -gt 0) {
+    $rows = @(Read-Table $agent2PreviewCompletionPath)
+    $joined = 0
+    $completionPassRows = 0
+    $completionRefusedRows = 0
+    $seenCompletion = New-Object 'System.Collections.Generic.HashSet[string]'
+    foreach ($r in $rows) {
+        $rid = (Field $r 'resource_id').Trim()
+        if ($rid.Length -eq 0) { Fail 'Agent 2 preview completion manifest row has an empty resource_id' }
+        if (!$seenCompletion.Add($rid)) { Fail ('Agent 2 preview completion manifest has duplicate resource_id ' + $rid) }
+        if (!$byId.ContainsKey($rid)) { Fail ('Agent 2 preview completion manifest resource_id is not in the inventory: ' + $rid) }
+        $entry = $byId[$rid]
+        $invSha = ([string]$entry['SHA256']).ToLowerInvariant()
+        $srcSha = (Field $r 'content_sha256').Trim().ToLowerInvariant()
+        if ($srcSha.Length -eq 0) { Fail ('Agent 2 preview completion manifest content_sha256 is empty for ' + $rid) }
+        if ($srcSha -ne $invSha) { Fail ('Agent 2 preview completion manifest content_sha256 does not equal the inventory SHA-256 for ' + $rid) }
+        $pinVal = (Field $r 'inventory_sha256').Trim().ToLowerInvariant()
+        if ($pinVal.Length -gt 0 -and $pinVal -ne $script:InventoryPin) { Fail ('Agent 2 preview completion manifest inventory_sha256 does not equal the canonical inventory pin for ' + $rid) }
+        $scopeVal = (Field $r 'scope').Trim().ToLowerInvariant()
+        $outShaVal = (Field $r 'output_sha256').Trim().ToLowerInvariant()
+        $reasonVal = Field $r 'reason'
+        Add-Token $rid 'preview-agent2-completion'
+        $sv = (Field $r 'status').Trim().ToLowerInvariant()
+        if ($sv -eq 'pass') {
+            $reject = ''
+            if ($scopeVal.Length -gt 0 -and $scopeVal -ne 'full_row') { $reject = 'preview completion pass rejected: scope=' + $scopeVal + ' is not full_row' }
+            elseif ($outShaVal.Length -gt 0 -and $outShaVal -notmatch '^[0-9a-f]{64}$') { $reject = 'preview completion pass rejected: output_sha256 is not a 64-hex SHA-256' }
+            if ($reject.Length -gt 0) {
+                if ($reasonVal.Trim().Length -gt 0) { $reject = $reject + '; ' + (Normalize-Text $reasonVal) }
+                $previewFailed[$rid] = $true
+                $previewFailureReason[$rid] = $reject
+                $completionRefusedRows++
+            } else {
+                if ($previewFailed.ContainsKey($rid)) { $previewFailed.Remove($rid) }
+                if ($previewFailureReason.ContainsKey($rid)) { $previewFailureReason.Remove($rid) }
+                $previewPass[$rid] = $true
+                $completionPassRows++
+            }
+        } else {
+            if ($reasonVal.Trim().Length -eq 0) { Fail ('Agent 2 preview completion manifest ' + $sv + ' row has no named reason for ' + $rid) }
+            $previewFailed[$rid] = $true
+            $previewFailureReason[$rid] = Normalize-Text $reasonVal
+            $completionRefusedRows++
+        }
+        $joined++
+    }
+    Add-SourceRecord $agent2PreviewCompletionPath 'preview-completion-per-row-manifest' $rows.Count $joined ('Agent 2 preview completion supplement for the previously preview=no non-gap rows; new pass rows override the canonical refusal only after SHA-256/inventory pin/scope/output SHA validation; pass=' + $completionPassRows + ', refused=' + $completionRefusedRows + '; named refusal reasons recorded for every remaining row')
 }
 
 if ($agent2ConvertedPath.Length -gt 0) {
@@ -985,6 +1037,16 @@ $expectedManifests = [ordered]@{
         ColumnMapping = @{ content_sha256 = 'content_sha256'; inventory_sha256 = 'inventory_pin'; status = 'status'; reason = 'reason'; output_sha256 = 'output_sha256'; output_count = 'output_count'; scope = 'scope' }
         PassRule = 'preview=yes only when status is PASS, content_sha256 equals the canonical inventory SHA-256, inventory_sha256 (when present) equals the inventory pin, scope is full_row and any supplied output_sha256 is a 64-hex SHA-256; any refused/fail or rejected row stays a refusal or failure with its named reason.'
         AppliesTo = 'preview, failure/failure_reason'
+    }
+    Agent2PreviewCompletion = [ordered]@{
+        ExpectedPath = 'docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv'
+        AcceptedPattern = 'docs/workbench/manifests/agent2-preview-completion*.csv or docs/workbench/agent2-preview-completion*.csv'
+        Status = if ($agent2PreviewCompletionPath.Length -gt 0) { 'loaded' } else { 'not_found' }
+        LoadedPath = if ($agent2PreviewCompletionPath.Length -gt 0) { if ($agent2PreviewCompletionPath.StartsWith($RepoRoot, [System.StringComparison]::OrdinalIgnoreCase)) { $agent2PreviewCompletionPath.Substring($RepoRoot.Length).TrimStart([char[]]@('\','/')).Replace('\','/') } else { $agent2PreviewCompletionPath } } else { '' }
+        RequiredColumns = @('resource_id','content_sha256','status','reason')
+        OptionalColumns = @('original_path','family','viewer_target','scope','preview_kind','output_count','output_sha256','inventory_sha256','code_commit','exe_sha256','run_id','elapsed_ms')
+        PassRule = 'preview=yes only after supplement status PASS, content_sha256 equals the canonical inventory SHA-256, inventory_sha256 equals the inventory pin, scope is full_row and any supplied output_sha256 is a 64-hex SHA-256; every refused supplement row keeps its named reason.'
+        AppliesTo = 'preview, failure/failure_reason (supplement for rows that were preview=no)'
     }
     Agent2ConvertedExport = [ordered]@{
         ExpectedPath = 'docs/workbench/manifests/agent2-converted-export-manifest.csv'
@@ -1171,7 +1233,7 @@ $allHashes = New-Object 'System.Collections.Generic.HashSet[string]'
 $nonGapHashes = New-Object 'System.Collections.Generic.HashSet[string]'
 $sourceBytesNo = 0
 $classificationIdentified = 0; $classificationProbable = 0; $classificationUnknown = 0; $classificationGap = 0
-$naReasonPadding = 0; $naReasonTail = 0; $naReasonDsi = 0
+$naReasonPadding = 0; $naReasonTail = 0; $naReasonDsi = 0; $naReasonSvn = 0
 $rawFailedCount = 0
 
 $csvSpecials = [char[]]@(',', '"', "`r", "`n")
@@ -1201,6 +1263,8 @@ try {
             }
         } elseif ($layer -eq 'gap') {
             Fail ('layer=gap row is not family unreferenced: ' + $rid)
+        } elseif ($fam -eq 'unknown' -and (($path.Replace('\','/')) -match '\.svn(/|$)')) {
+            $naReason = $script:NotApplicableReasonSvnMetadata; $naReasonSvn++
         }
         $dupOf = [string]$entry['DuplicateOf']
         $dupFlag = if ($dupOf.Length -gt 0) { 1 } else { 0 }
@@ -1621,15 +1685,17 @@ $summaryObject = [ordered]@{
     }
     NotApplicableReasonAccounting = [ordered]@{
         Column = 'not_applicable_reason'
-        RowCount = ($naReasonPadding + $naReasonTail + $naReasonDsi)
+        RowCount = ($naReasonPadding + $naReasonTail + $naReasonDsi + $naReasonSvn)
         AlignmentPaddingRows = $naReasonPadding
         RomTailRows = $naReasonTail
         DsiExtendedHeaderRows = $naReasonDsi
+        SvnMetadataRows = $naReasonSvn
         AlignmentPaddingReason = $script:NotApplicableReasonAlignmentPadding
         RomTailReason = $script:NotApplicableReasonRomTail
         DsiExtendedHeaderReason = $script:NotApplicableReasonDsiExtendedHeader
-        Rule = 'not_applicable_reason is recorded on every unreferenced gap row (family=unreferenced, layer=gap) and is empty on every non-gap row. It states the proven reason from the 2026-12-23 research: 7,461 erased-0xFF inter-file alignment padding rows, 1 erased-0xFF ROM tail row, and 1 DSi extended-header platform metadata row. Row counts, family and denominators are unchanged.'
-        Source = $script:NotApplicableReasonSource
+        SvnMetadataReason = $script:NotApplicableReasonSvnMetadata
+        Rule = 'not_applicable_reason is recorded on every row whose converted_export_common_format is not_applicable: the 7,463 unreferenced gap rows (7,461 erased-0xFF inter-file alignment padding rows, 1 erased-0xFF ROM tail row, 1 DSi extended-header platform metadata row) and the 265 unknown .svn version-control metadata rows. Every other row has an empty not_applicable_reason. Row counts, family and denominators are unchanged.'
+        Source = $script:NotApplicableReasonSource + '; non-applicable proof 2026-12-25 (docs/workbench/non-applicable-proof-2026-12-25.tsv, tests/coverage/Invoke-DqixNonApplicableProof.ps1)'
     }
     RouteAccounting = [ordered]@{
         SpecializedViewerAllRows = $routeViewerAll
@@ -1806,7 +1872,7 @@ function Build-MarkdownSummary($S) {
         Add-Line ('| `' + $c.Name + '` | ' + ([string]$c.Definition).Replace('|', '/') + ' | ' + ([string]$c.MeasuredRule).Replace('|', '/') + ' |')
     }
     Add-Line ('| `converted_export_common_format` | ' + ([string]$S.ConvertedExportCommonFormat.Definition).Replace('|', '/') + ' | ' + ([string]$S.ConvertedExportCommonFormat.MeasuredRule).Replace('|', '/') + ' |')
-    Add-Line ('| `not_applicable_reason` | The proven reason the row is not applicable: all 7,463 rows are unreferenced ROM gaps with no source file or viewer. Empty for every non-gap row. | Recorded on every row with family `unreferenced` (layer `gap`): 7,461 erased-0xFF inter-file alignment padding rows, 1 erased-0xFF ROM tail row, 1 DSi extended-header platform metadata row. Counts, family and denominators are unchanged. |')
+    Add-Line ('| `not_applicable_reason` | The proven reason the row is not applicable: 7,463 unreferenced ROM gaps with no source file or viewer, plus 265 unknown rows under Subversion `.svn` metadata paths. Empty for every other row. | Recorded on the 7,463 `unreferenced` gap rows (7,461 erased-0xFF inter-file alignment padding, 1 erased-0xFF ROM tail, 1 DSi extended-header platform metadata) and the 265 `.svn` version-control metadata rows. Row counts, family and denominators are unchanged. |')
     Add-Line ''
     Add-Line '## Duplicate, gap and classification accounting'
     Add-Line ''
@@ -1818,6 +1884,7 @@ function Build-MarkdownSummary($S) {
     Add-Line ('  - `' + $S.NotApplicableReasonAccounting.AlignmentPaddingReason + '`: ' + $S.NotApplicableReasonAccounting.AlignmentPaddingRows + ' rows.')
     Add-Line ('  - `' + $S.NotApplicableReasonAccounting.RomTailReason + '`: ' + $S.NotApplicableReasonAccounting.RomTailRows + ' row (`gap:0x0F5F7C3C`).')
     Add-Line ('  - `' + $S.NotApplicableReasonAccounting.DsiExtendedHeaderReason + '`: ' + $S.NotApplicableReasonAccounting.DsiExtendedHeaderRows + ' row (`gap:0x00000200`).')
+    Add-Line ('  - `' + $S.NotApplicableReasonAccounting.SvnMetadataReason + '`: ' + $S.NotApplicableReasonAccounting.SvnMetadataRows + ' rows.')
     Add-Line ''
     Add-Line '## Route accounting'
     Add-Line ''
@@ -1855,6 +1922,7 @@ function Build-MarkdownSummary($S) {
     Add-Line ('| ' + $S.NotApplicableReasonAccounting.AlignmentPaddingReason + ' | ' + $S.NotApplicableReasonAccounting.AlignmentPaddingRows + ' |')
     Add-Line ('| ' + $S.NotApplicableReasonAccounting.RomTailReason + ' | ' + $S.NotApplicableReasonAccounting.RomTailRows + ' |')
     Add-Line ('| ' + $S.NotApplicableReasonAccounting.DsiExtendedHeaderReason + ' | ' + $S.NotApplicableReasonAccounting.DsiExtendedHeaderRows + ' |')
+    Add-Line ('| ' + $S.NotApplicableReasonAccounting.SvnMetadataReason + ' | ' + $S.NotApplicableReasonAccounting.SvnMetadataRows + ' |')
     Add-Line ''
     Add-Line '| Family | Rows | Preview yes | Target format | Converted export exists today | yes | no | not_run | not_applicable |'
     Add-Line '| --- | ---: | ---: | --- | --- | ---: | ---: | ---: | ---: |'
@@ -1876,6 +1944,7 @@ function Build-MarkdownSummary($S) {
     Add-Line ''
     Add-Line ('Agent 1 raw-export manifest: loaded at `' + $S.ExpectedManifests.Agent1RawExport.LoadedPath + '` (status: ' + $S.ExpectedManifests.Agent1RawExport.Status + ').')
     Add-Line ('Agent 2 preview manifest: loaded at `' + $S.ExpectedManifests.Agent2Preview.LoadedPath + '` (status: ' + $S.ExpectedManifests.Agent2Preview.Status + '); 104,031 rows, 82,963 pass, 21,068 named refusals; pass requires content_sha256 equal to the inventory SHA-256, scope full_row and a valid output_sha256 when present.')
+    Add-Line ('Agent 2 preview completion supplement: loaded at `' + $S.ExpectedManifests.Agent2PreviewCompletion.LoadedPath + '` (status: ' + $S.ExpectedManifests.Agent2PreviewCompletion.Status + '); 13,605 rows originally preview=no, with recorded pass outputs or named refusal reasons.')
     Add-Line ('Agent 2 converted-export manifest: loaded at `' + $S.ExpectedManifests.Agent2ConvertedExport.LoadedPath + '` (status: ' + $S.ExpectedManifests.Agent2ConvertedExport.Status + '); 104,031 rows, 83,579 pass, 20,452 named refusals; pass requires source_sha256 equal to the inventory SHA-256 and valid output_sha256/output_bytes.')
     Add-Line ''
     Add-Line ('Agent 1 family aggregate recorded 104,031 rows read and SHA-256 matched in memory (' + $S.ExternalAggregateEvidence.Agent1RawAudit.ReadFailures + ' failures), 154/154 strata disk samples and 16,616,117 sample bytes. It has no per-occurrence rows and is not applied to the per-row ledger. Per-row disk raw-export evidence is the Agent 1 full manifest (96,568 non-gap rows, all PASS), the 154-row sample CSV and the old-exe receipt.')
