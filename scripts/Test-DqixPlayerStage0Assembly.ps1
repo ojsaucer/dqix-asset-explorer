@@ -732,6 +732,29 @@ try {
         Assert 'Stage 2 speed control offers the model viewer multipliers 0.5x through 8x' ($speedCtl[0].Items.Count -eq 5 -and $speedCtl[0].Items[0].ToString() -eq '0.5x' -and $speedCtl[0].Items[4].ToString() -eq '8x')
     }
     finally { $s2Panel.Dispose() }
+    $layoutForm = [Windows.Forms.Form]::new()
+    $layoutForm.ShowInTaskbar = $false
+    $layoutForm.StartPosition = [Windows.Forms.FormStartPosition]::Manual
+    $layoutForm.Location = [Drawing.Point]::new(-20000, -20000)
+    $layoutForm.ClientSize = [Drawing.Size]::new(1350, 850)
+    $layoutPanel = [DqixPlayerStage0Panel]::new()
+    $layoutForm.Controls.Add($layoutPanel)
+    try {
+        $baseFont = $layoutPanel.Font
+        $layoutPanel.Font = [Drawing.Font]::new($baseFont.FontFamily, [single]($baseFont.Size * 1.5), $baseFont.Style)
+        $layoutForm.Show(); [Windows.Forms.Application]::DoEvents()
+        $statusCtl = $layoutPanel.Controls.Find('Stage0Status', $true)[0]
+        $holderCtl = $layoutPanel.Controls.Find('Stage0StatusHolder', $true)[0]
+        $rigCtl = $layoutPanel.Controls.Find('Stage0Rig', $true)[0]
+        $toolsRow = $rigCtl.Parent
+        $statusCtl.Text = ('Long preview status ' * 90)
+        [Windows.Forms.Application]::DoEvents(); $layoutPanel.PerformLayout(); [Windows.Forms.Application]::DoEvents()
+        $holderTopInPanel = $holderCtl.Top + $holderCtl.Parent.Top
+        $toolsBottomInPanel = $toolsRow.Bottom + $toolsRow.Parent.Top
+        Assert 'At 1350x850 with 1.5x font the status sits below the Rig/Sword/Hat row in its own bounded holder' ($holderCtl.Height -ge 100 -and $holderTopInPanel -ge $toolsBottomInPanel -and $holderCtl.Bottom + $holderCtl.Parent.Top -le $layoutPanel.ClientSize.Height + 1 -and $statusCtl.Parent -eq $holderCtl)
+        Assert 'The long status wraps inside the holder and scrolls instead of overlapping the controls' ($holderCtl.AutoScroll -and $statusCtl.Right -le $holderCtl.ClientSize.Width + 1 -and $statusCtl.Top -ge 0)
+    }
+    finally { $layoutForm.Close(); $layoutForm.Dispose(); $layoutPanel.Dispose() }
 
     Write-Host ("PASS: {0} Stage 0/1/2 assembly checks (ROM-free synthetic fixtures)" -f $checks)
 }
