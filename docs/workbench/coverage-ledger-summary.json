@@ -13,8 +13,8 @@
                },
     "SummaryMarkdown":  {
                             "Path":  "docs/workbench/coverage-ledger-summary.md",
-                            "Bytes":  57330,
-                            "SHA256":  "fb8d77e487f5b9aab35535c459609d882176d8a649259846eeb454ecc1bf9a1e",
+                            "Bytes":  57344,
+                            "SHA256":  "3f824c410109c7f21f8473899cba5cb72484d35ba1fb509ca3c116eb7b334bc2",
                             "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                         },
     "Inventory":  {
