@@ -93,6 +93,10 @@ public sealed class DqixModelMesh
     // Native joint names in ordinal order (empty when the source has no skin).
     public List<string> JointNames = new List<string>();
     public int[] JointParent;
+    // Native render-script shape count per joint. A joint with shapes is a mesh node; a joint
+    // with none is a node only. Null when no native render script was mapped for this mesh.
+    public bool[] JointHasMesh;
+    public int[] JointShapeCount;
     public Matrix3D[] JointRestLocal;
     public Matrix3D[] JointStaticAbove;
     public Matrix3D[] JointInverseBind;

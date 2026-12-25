@@ -998,7 +998,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
         string name = mesh.JointNames != null && index < mesh.JointNames.Count ? mesh.JointNames[index] : "";
         int parent = mesh.JointParent != null && index < mesh.JointParent.Length ? mesh.JointParent[index] : -1;
         Point3D p = mesh.BindPositions[index];
-        return "Node " + index + (String.IsNullOrEmpty(name) ? "" : " (" + name + ")") + " parent " + parent
+        return "Node " + index + (String.IsNullOrEmpty(name) ? "" : " (" + name + ")")
+            + " type " + (JointHasMesh(mesh, index) ? "mesh node" : "node")
+            + " parent " + JointParentLabel(mesh, parent)
             + " at (" + p.X.ToString("0.###", CultureInfo.InvariantCulture) + ", " + p.Y.ToString("0.###", CultureInfo.InvariantCulture) + ", " + p.Z.ToString("0.###", CultureInfo.InvariantCulture) + ")";
     }
     public string SelectedJointReport() { return SelectedJointReportFor(CurrentResult, selectedJointIndex); }
@@ -1140,6 +1142,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
         text.AppendLine("Model: " + (mesh.ModelName ?? "(unnamed)"));
         text.AppendLine("Parts: " + mesh.Parts.Count + " | Triangles: " + mesh.Triangles + " | Vertices: " + mesh.Vertices + " | Joints: " + mesh.Joints);
         text.AppendLine(BoundsReportFor(result));
+        if (mesh.Parts.Count == 0 && mesh.JointParent != null && mesh.JointParent.Length > 0)
+            text.AppendLine("Node-only rig: no mesh parts (skeleton only).");
         for (int i = 0; i < mesh.Parts.Count; i++)
         {
             DqixModelPart part = mesh.Parts[i];
@@ -1210,6 +1214,27 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (selectedJoint >= 0) { text.AppendLine(); text.AppendLine("Selected: " + SelectedJointReportFor(result, selectedJoint)); }
         return text.ToString();
     }
+    static string JointName(DqixModelMesh mesh, int index)
+    {
+        if (mesh == null || mesh.JointNames == null || index < 0 || index >= mesh.JointNames.Count) return "";
+        return mesh.JointNames[index] ?? "";
+    }
+    static bool JointHasMesh(DqixModelMesh mesh, int index)
+    {
+        return mesh != null && mesh.JointHasMesh != null && index >= 0 && index < mesh.JointHasMesh.Length && mesh.JointHasMesh[index];
+    }
+    static int JointShapeCount(DqixModelMesh mesh, int index)
+    {
+        if (mesh == null || mesh.JointShapeCount == null || index < 0 || index >= mesh.JointShapeCount.Length) return 0;
+        return mesh.JointShapeCount[index];
+    }
+    static string JointParentLabel(DqixModelMesh mesh, int parent)
+    {
+        int count = mesh == null || mesh.JointParent == null ? 0 : mesh.JointParent.Length;
+        if (parent < 0 || parent >= count) return "none (root)";
+        string name = JointName(mesh, parent);
+        return (String.IsNullOrEmpty(name) ? "(unnamed)" : name) + " (#" + parent + ")";
+    }
     void PopulateInspection(DqixModelResult result)
     {
         PopulateTree(result);
@@ -1240,8 +1265,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
             if (result != null && result.Mesh != null)
             {
                 DqixModelMesh mesh = result.Mesh;
-                var root = new Forms.TreeNode("Model: " + (mesh.ModelName ?? "(unnamed)")) { Name = "root", Tag = new ModelTreeTag { Group = true } };
-                var parts = new Forms.TreeNode("Parts (" + mesh.Parts.Count + ")") { Name = "group:parts", Tag = new ModelTreeTag { Group = true } };
+                int jointCount = mesh.JointParent == null ? 0 : mesh.JointParent.Length;
+                bool nodeOnly = mesh.Parts.Count == 0 && jointCount > 0;
+                var root = new Forms.TreeNode("Model: " + (mesh.ModelName ?? "(unnamed)") + (nodeOnly ? " (node-only rig, no mesh)" : "")) { Name = "root", Tag = new ModelTreeTag { Group = true } };
+                var parts = new Forms.TreeNode("Parts (" + mesh.Parts.Count + ")" + (nodeOnly ? " - node-only rig, no mesh" : "")) { Name = "group:parts", Tag = new ModelTreeTag { Group = true } };
                 root.Nodes.Add(parts);
                 // Deterministic part ordering: source part ordinal. Group by model only when the
                 // resource really contains more than one model, preserving first-seen model order.
@@ -1273,17 +1300,19 @@ public sealed class DqixModelBrowser : Forms.UserControl
                     string model = part.ModelName ?? "";
                     if (grouped && modelGroups.ContainsKey(model)) modelGroups[model].Nodes.Add(leaf); else parts.Nodes.Add(leaf);
                 }
-                // Skeleton nodes in parent-before-child order; names come from the verified skin.
-                int jointCount = mesh.JointParent == null ? 0 : mesh.JointParent.Length;
-                var nodes = new Forms.TreeNode("Nodes (" + jointCount + ")") { Name = "group:nodes", Tag = new ModelTreeTag { Group = true } };
+                // Skeleton nodes in parent-before-child order; names, parent and node type come from
+                // the verified skin and native render-script draws.
+                var nodes = new Forms.TreeNode("Nodes (" + jointCount + ")" + (nodeOnly ? " - node-only rig, no mesh" : "")) { Name = "group:nodes", Tag = new ModelTreeTag { Group = true } };
                 root.Nodes.Add(nodes);
                 if (jointCount > 0)
                 {
                     var jointNodes = new Forms.TreeNode[jointCount];
                     for (int j = 0; j < jointCount; j++)
                     {
-                        string name = mesh.JointNames != null && j < mesh.JointNames.Count ? mesh.JointNames[j] : "";
-                        string label = "Node " + j + (String.IsNullOrEmpty(name) ? "" : ": " + name);
+                        string name = JointName(mesh, j);
+                        int parent = mesh.JointParent != null && j < mesh.JointParent.Length ? mesh.JointParent[j] : -1;
+                        string type = JointHasMesh(mesh, j) ? "mesh: " + JointShapeCount(mesh, j) + " shape(s)" : "node";
+                        string label = "Node " + j + (String.IsNullOrEmpty(name) ? "" : ": " + name) + " [" + type + "] parent: " + JointParentLabel(mesh, parent);
                         jointNodes[j] = new Forms.TreeNode(label) { Name = "node:" + j, Tag = new ModelTreeTag { Joint = j } };
                     }
                     var attached = new bool[jointCount];
@@ -1319,7 +1348,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     void ApplyTreeExpansionTree(Forms.TreeNode node)
     {
         if (node == null) return;
-        ApplyTreeExpansion(node, node.Name != "group:nodes");
+        ApplyTreeExpansion(node, true);
         foreach (Forms.TreeNode child in node.Nodes) ApplyTreeExpansionTree(child);
     }
     void ApplyTreeExpansion(Forms.TreeNode node, bool defaultExpanded)

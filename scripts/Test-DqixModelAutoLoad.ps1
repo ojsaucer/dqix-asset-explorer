@@ -644,6 +644,53 @@ try{
         Assert 'Material report ties a resolved texture to the declared texture name' ($resolvedReport.Contains('resolved for material texture expected_tex'))
         Assert 'A resolved texture is drawn for its own material' ($null -ne $partTexture.Invoke($assocBrowser,@($missingPart)))
     }finally{$assocBrowser.Dispose()}
+    # Complete hierarchy: every skin node is listed with parent, mesh/node type; node-only rigs are marked.
+    $treeBrowser=[DqixModelBrowser]::new($library,$options)
+    try{
+        $treeBrowser.UseSelectedTextureOnly($false)
+        $populate=$treeBrowser.GetType().GetMethod('PopulateInspection',[Reflection.BindingFlags]'Instance,NonPublic')
+        $nodeOnly=[DqixModelResult]::new();$nodeOnly.Mesh=[DqixModelMesh]::new()
+        $nodeOnly.Mesh.ModelName='rig_only';$nodeOnly.Mesh.Joints=3
+        $nodeOnly.Mesh.JointNames.AddRange([string[]]@('root','arm','tip'))
+        $nodeOnly.Mesh.JointParent=[int[]]@(-1,0,1)
+        $nodeOnly.Mesh.JointHasMesh=[bool[]]@($false,$false,$false)
+        $nodeOnly.Mesh.JointShapeCount=[int[]]@(0,0,0)
+        $nodeOnly.Mesh.BindPositions=[Windows.Media.Media3D.Point3D[]]@([Windows.Media.Media3D.Point3D]::new(0,0,0),[Windows.Media.Media3D.Point3D]::new(1,0,0),[Windows.Media.Media3D.Point3D]::new(2,0,0))
+        $treeBrowser.GetType().GetProperty('CurrentResult',[Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($treeBrowser,$nodeOnly)
+        $populate.Invoke($treeBrowser,@($nodeOnly))
+        $tree=$treeBrowser.Controls.Find('ModelParts',$true)[0]
+        $rootNode=@($tree.Nodes|Where-Object {$_.Name -eq 'root'})[0]
+        $partsGroup=@($rootNode.Nodes|Where-Object {$_.Name -eq 'group:parts'})[0]
+        $nodesGroup=@($rootNode.Nodes|Where-Object {$_.Name -eq 'group:nodes'})[0]
+        $labels=New-Object 'System.Collections.Generic.List[string]'
+        $stack=New-Object System.Collections.Stack
+        foreach($n in $nodesGroup.Nodes){$stack.Push($n)}
+        while($stack.Count -gt 0){$n=$stack.Pop();$labels.Add($n.Text);foreach($c in $n.Nodes){$stack.Push($c)}}
+        Assert 'A node-only rig is marked as having no mesh on the root and parts group' ($rootNode.Text.Contains('node-only rig, no mesh') -and $partsGroup.Text.Contains('node-only rig, no mesh') -and $treeBrowser.MeshReport().Contains('Node-only rig: no mesh parts'))
+        Assert 'Every rig node is listed with its type and parent' ($labels.Count -eq 3 -and $labels.Contains('Node 0: root [node] parent: none (root)') -and $labels.Contains('Node 1: arm [node] parent: root (#0)') -and $labels.Contains('Node 2: tip [node] parent: arm (#1)'))
+        $treeBrowser.SelectJoint(1)
+        Assert 'Selected node report states node type and parent name' ($treeBrowser.SelectedJointReport().Contains('type node') -and $treeBrowser.SelectedJointReport().Contains('parent root (#0)'))
+        $meshResult=[DqixModelResult]::new();$meshResult.Mesh=[DqixModelMesh]::new()
+        $meshResult.Mesh.ModelName='mesh_rig';$meshResult.Mesh.Joints=3
+        $meshResult.Mesh.JointNames.AddRange([string[]]@('root','arm','tip'))
+        $meshResult.Mesh.JointParent=[int[]]@(-1,0,1)
+        $meshResult.Mesh.JointHasMesh=[bool[]]@($true,$false,$true)
+        $meshResult.Mesh.JointShapeCount=[int[]]@(2,0,1)
+        $meshResult.Mesh.BindPositions=[Windows.Media.Media3D.Point3D[]]@([Windows.Media.Media3D.Point3D]::new(0,0,0),[Windows.Media.Media3D.Point3D]::new(1,0,0),[Windows.Media.Media3D.Point3D]::new(2,0,0))
+        $meshPart=[DqixModelPart]::new();$meshPart.MaterialName='mat0';$meshPart.Positions.Add([Windows.Media.Media3D.Point3D]::new(0,0,0));$meshPart.Positions.Add([Windows.Media.Media3D.Point3D]::new(1,0,0));$meshPart.Positions.Add([Windows.Media.Media3D.Point3D]::new(0,1,0));$meshPart.UV.Add([Windows.Point]::new(0,0));$meshPart.UV.Add([Windows.Point]::new(1,0));$meshPart.UV.Add([Windows.Point]::new(0,1));$meshPart.Indices.AddRange([int[]]@(0,1,2));$meshResult.Mesh.Parts.Add($meshPart)
+        $treeBrowser.GetType().GetProperty('CurrentResult',[Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($treeBrowser,$meshResult)
+        $populate.Invoke($treeBrowser,@($meshResult))
+        $tree=$treeBrowser.Controls.Find('ModelParts',$true)[0]
+        $rootNode=@($tree.Nodes|Where-Object {$_.Name -eq 'root'})[0]
+        $nodesGroup=@($rootNode.Nodes|Where-Object {$_.Name -eq 'group:nodes'})[0]
+        $labels=New-Object 'System.Collections.Generic.List[string]'
+        $stack=New-Object System.Collections.Stack
+        foreach($n in $nodesGroup.Nodes){$stack.Push($n)}
+        while($stack.Count -gt 0){$n=$stack.Pop();$labels.Add($n.Text);foreach($c in $n.Nodes){$stack.Push($c)}}
+        Assert 'A rig node with native shapes is labelled as a mesh node with its shape count' ($labels.Contains('Node 0: root [mesh: 2 shape(s)] parent: none (root)') -and $labels.Contains('Node 1: arm [node] parent: root (#0)') -and $labels.Contains('Node 2: tip [mesh: 1 shape(s)] parent: arm (#1)'))
+        $treeBrowser.SelectJoint(0)
+        Assert 'Selected mesh node report states mesh node type' ($treeBrowser.SelectedJointReport().Contains('type mesh node'))
+    }finally{$treeBrowser.Dispose()}
     $emptyBrowser=[DqixModelBrowser]::new($library,$options)
     try{
         $refused=$false;$reason=''
