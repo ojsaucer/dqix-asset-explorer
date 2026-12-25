@@ -2839,7 +2839,7 @@ public sealed class DqixModelResources
                         bool identityMismatch = b != null && b.Address != null &&
                             (b.Address.ConverterMaterialName != part.MaterialName || b.Address.ConverterModelName != part.ModelName);
                         // Phase 3: keep the native addressing on the part so material (BTA0) UV SRT can be applied per frame.
-                        if (b != null) part.Address = b.Address;
+                        if (b != null) { part.Address = b.Address; part.MaterialTextureName = b.TextureName; }
                         if (identityMismatch) part.Reason = "Native model/material name and converter index identity differ.";
                         // A textureless material resolved to its native diffuse colour renders as a flat base colour.
                         // It carries no texture, no UV dependency and no sampling, so it is settled here. The reason

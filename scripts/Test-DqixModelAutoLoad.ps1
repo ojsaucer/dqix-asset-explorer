@@ -612,6 +612,38 @@ try{
         $wrapperGlb=$wrapperBrowser.ExportGlb($wrapperGlbDirectory)
         Assert 'Model preview GLB export writes a self-contained .glb and reports its summary' ((Test-Path -LiteralPath (Join-Path $wrapperGlbDirectory 'fixture.glb')) -and $wrapperGlb.GlbBytes -gt 0 -and $wrapperGlb.Summary.Contains('GLB') -and $wrapperBrowser.StatusText -ceq $wrapperGlb.Summary)
     }finally{$wrapperBrowser.Dispose()}
+    # Material/texture association: the report names the material's declared texture and states
+    # when no texture resolved; a missing current texture never draws the base texture instead.
+    Add-Type -AssemblyName System.Drawing
+    $assocBrowser=[DqixModelBrowser]::new($library,$options)
+    try{
+        $assocBrowser.UseSelectedTextureOnly($false)
+        $assocResult=[DqixModelResult]::new();$assocResult.Mesh=[DqixModelMesh]::new()
+        $missingPart=[DqixModelPart]::new()
+        $missingPart.MaterialName='missing_mat';$missingPart.MaterialIndex=3
+        $missingPart.MaterialTextureName='expected_tex'
+        $missingPart.Disposition='missing-texture';$missingPart.Reason='No exact binding'
+        foreach($pt in @(@(0,0),@(0,1),@(1,0))){$missingPart.Positions.Add([Windows.Media.Media3D.Point3D]::new([double]$pt[0],[double]$pt[1],0))}
+        foreach($uv in @(@(0,0),@(0,1),@(1,0))){$missingPart.UV.Add([Windows.Point]::new($uv[0],$uv[1]))}
+        $missingPart.Indices.AddRange([int[]]@(0,1,2))
+        $assocResult.Mesh.Parts.Add($missingPart);$assocResult.Mesh.MaterialNames.Add('missing_mat')
+        $assocBrowser.GetType().GetProperty('CurrentResult',[Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($assocBrowser,$assocResult)
+        $missingReport=$assocBrowser.MaterialReport()
+        Assert 'Material report names the texture the material declares' ($missingReport.Contains('material names texture: expected_tex'))
+        Assert 'Unresolved material says no resolved texture and no substitute is drawn' ($missingReport.Contains('texture: none - no resolved texture; no substitute texture drawn'))
+        $assocBrowser.SelectPart(0)
+        Assert 'Selected part report also states no resolved texture and no substitute' ($assocBrowser.SelectedPartReport().Contains('no resolved texture; no substitute texture drawn'))
+        $assocBase=Join-Path $run 'native\\assoc-base.png'
+        $assocBitmap=[Drawing.Bitmap]::new(2,2)
+        try{$assocBitmap.SetPixel(0,0,[Drawing.Color]::FromArgb(255,200,40,40));$assocBitmap.Save($assocBase,[Drawing.Imaging.ImageFormat]::Png)}finally{$assocBitmap.Dispose()}
+        $missingPart.TexturePath=Join-Path $run 'native\\missing-current.png';$missingPart.BaseTexturePath=$assocBase
+        $partTexture=$assocBrowser.GetType().GetMethod('PartTexture',[Reflection.BindingFlags]'Instance,NonPublic')
+        Assert 'A missing current texture is not replaced by the base texture' ($null -eq $partTexture.Invoke($assocBrowser,@($missingPart)))
+        $missingPart.TexturePath=$assocBase
+        $resolvedReport=$assocBrowser.MaterialReport()
+        Assert 'Material report ties a resolved texture to the declared texture name' ($resolvedReport.Contains('resolved for material texture expected_tex'))
+        Assert 'A resolved texture is drawn for its own material' ($null -ne $partTexture.Invoke($assocBrowser,@($missingPart)))
+    }finally{$assocBrowser.Dispose()}
     $emptyBrowser=[DqixModelBrowser]::new($library,$options)
     try{
         $refused=$false;$reason=''

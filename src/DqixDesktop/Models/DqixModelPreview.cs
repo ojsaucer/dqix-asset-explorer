@@ -1162,9 +1162,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
             DqixModelPart part = mesh.Parts[i];
             text.AppendLine("Part " + i + " material " + (part.MaterialName ?? "(none)") + " (#" + part.MaterialIndex + ")");
             text.AppendLine("  disposition: " + (part.Disposition ?? "(none)") + " | reason: " + (part.Reason ?? "(none)"));
+            text.AppendLine("  material names texture: " + (String.IsNullOrEmpty(part.MaterialTextureName) ? "(none)" : part.MaterialTextureName));
             if (part.TexturePath != null)
             {
-                text.AppendLine("  texture: " + Path.GetFileName(part.TexturePath));
+                text.AppendLine("  texture: " + Path.GetFileName(part.TexturePath) + (String.IsNullOrEmpty(part.MaterialTextureName) ? "" : " (resolved for material texture " + part.MaterialTextureName + ")"));
                 text.AppendLine("  texture SHA-256: " + (part.TextureSHA256 ?? "(none)"));
                 text.AppendLine("  texture path: " + part.TexturePath);
                 try
@@ -1177,7 +1178,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 }
                 catch (Exception error) { text.AppendLine("  texture size unavailable: " + error.Message); }
             }
-            else text.AppendLine("  texture: none");
+            else text.AppendLine("  texture: none" + (part.HasFlatColor ? " (native flat material colour; no substitute texture drawn)" : " - no resolved texture; no substitute texture drawn"));
             if (part.PatternTexture != null) text.AppendLine("  pattern texture: " + part.PatternTexture);
             if (part.AssetId != null) text.AppendLine("  asset id: " + part.AssetId);
         }
@@ -1192,7 +1193,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         return "Part " + index + " material " + (part.MaterialName ?? "(none)") + " (#" + part.MaterialIndex + ")"
             + " | " + (part.Indices.Count / 3) + " tri | " + (part.HasTextureCoordinates ? "UV" : "no UV")
             + " | " + (part.Disposition ?? "(none)")
-            + (part.TexturePath == null ? " | no texture" : " | texture " + Path.GetFileName(part.TexturePath) + " SHA-256 " + (part.TextureSHA256 ?? "(none)"));
+            + (part.TexturePath == null ? " | no resolved texture; no substitute texture drawn" : " | texture " + Path.GetFileName(part.TexturePath) + " SHA-256 " + (part.TextureSHA256 ?? "(none)"));
     }
     public string SelectedPartReport() { return SelectedPartReportFor(CurrentResult, SelectedPartIndex); }
     static string BuildInspectionText(DqixModelResult result, int selected)
@@ -3670,10 +3671,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
     DqixModelTexture PartTexture(DqixModelPart part)
     {
         if (part == null || !part.HasTextureCoordinates) return null;
+        // Only the texture this material resolved is drawn. If its current path is missing or
+        // unreadable, return null so the rasterizer shows the missing-texture marker; never
+        // substitute the rest/base texture for a different material frame.
         DqixModelTexture texture = LoadPartTexture(part, part.TexturePath, false);
-        if (texture == null && !String.IsNullOrEmpty(part.BaseTexturePath)
-            && !String.Equals(part.BaseTexturePath, part.TexturePath, StringComparison.OrdinalIgnoreCase))
-            texture = LoadPartTexture(part, part.BaseTexturePath, true);
         if (texture != null) texture.ApplyAddressing(part);
         return texture;
     }
