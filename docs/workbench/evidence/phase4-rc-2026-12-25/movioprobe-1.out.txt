@@ -1,0 +1,10 @@
+binary: C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\Runtime\tools\ffmpeg.exe (shipped with the app)
+Exported to_be_conteinued_A.mp4 (289084 bytes, 256x192 at 15 fps).
+mp4 decode: exit 0 with no error
+Playing to_be_conteinued_A.mods at 15 fps with C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\Runtime\tools\ffmpeg.exe (shipped with the app).
+frames shown: 12
+declared frames: 285
+player rate: 15 fps
+play seconds: 0.909
+player picture: J:\q4-rc-2026-12-25\evidence\headless\46e4381\mp4-1\player.png (641 bytes)
+status: Playing to_be_conteinued_A.mods at 15 fps with C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\Runtime\tools\ffmpeg.exe (shipped with the app).

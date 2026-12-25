@@ -1,0 +1,71 @@
+{
+ "gltf": "J:/q4-rc-2026-12-25/exports/gltf-model-d_h050a/d_h050a.gltf",
+ "meshes": [
+  {
+   "object": "Icosphere",
+   "verts": 42,
+   "polys": 80,
+   "materials": [],
+   "uv": [
+    {
+     "name": "UVMap",
+     "u": [
+      0.0,
+      1.0
+     ],
+     "v": [
+      0.0,
+      0.472
+     ],
+     "loops": 240
+    }
+   ],
+   "vertex_groups": 0,
+   "modifiers": []
+  },
+  {
+   "object": "mesh_0",
+   "verts": 164,
+   "polys": 102,
+   "materials": [
+    "d_h050a_00"
+   ],
+   "uv": [],
+   "vertex_groups": 1,
+   "modifiers": [
+    "ARMATURE"
+   ]
+  }
+ ],
+ "images": [],
+ "materials": [
+  {
+   "material": "d_h050a_00",
+   "base_color": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "linked": false,
+   "from": ""
+  }
+ ],
+ "actions": [],
+ "tris": 182,
+ "bounds": {
+  "min": [
+   -3.562,
+   -2.648,
+   -1.513
+  ],
+  "max": [
+   3.562,
+   4.049,
+   7.074
+  ]
+ },
+ "armatures": 1,
+ "bones": 1,
+ "render": "J:/q4-rc-2026-12-25/exports/blender-h050a\\d_h050a-blender.png"
+}

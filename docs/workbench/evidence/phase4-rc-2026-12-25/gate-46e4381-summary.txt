@@ -1,0 +1,36 @@
+HEAD=46e43819acef8e6a5e2c0168d7d5281fc1f9e0e3
+GATE-START|JAY|2026-12-25T04:02:38.0008607-07:00|151
+GATE-BUILD|done|net10.0-windows|ms=303482
+GATE-BUILD|done|win-x64|ms=111181
+GATE-METRIC|workers|4
+PASS: all-worker navigation checks pass only when every measured budget passes
+SKIPS: 15 skip report(s) from 12 suite(s). A skip is not a verified case:
+PASS: all 151 ROM-free readiness suites completed with 15 skip report(s); 12 suite(s) logged skipped. A skipped suite is not a pass. Local-ROM clean-room validation remains a separate mandatory binary release gate.
+GATE-METRIC|setup|1291
+GATE-METRIC|process_wait|3122645
+GATE-METRIC|output_scan|4004
+GATE-METRIC|suite_run|3129110
+GATE-METRIC|summary|85
+GATE-METRIC|total|1318115
+GATE-END|2026-12-25T04:24:34.8753099-07:00|1318115|JAY
+SKIPS: 15 skip report(s) from 12 suite(s). A skip is not a verified case:
+  Test-DqixPreviewBackground.ps1: SKIP Preview background font export: font mask bank in C:\Users\johnn\Desktop\dqix-wt\agent4-rc\scripts\UNPACKED\data\data\pack_lv5 is not in this checkout. The four font-mask export cases did not run.
+  Test-DqixSymbolNativeAudit.ps1: SKIP this machine has no ROM at C:\Users\johnn\Desktop\dqix-wt\agent4-rc\scripts\Dragon Quest IX - Sentinels of the Starry Skies (USA) (En,Fr,Es).nds. The native certificate cases mutate a copy of the real ROM, so the three tamper refusals did not run. The six synthetic branch, literal and refusal checks above did run, and no file was copied.
+  Test-DqixOptionalFonts.ps1: 21 optional-font assertions passed; 2 skipped because private FONT_MASK_LIBRARY is absent from this bundle: C:\Users\johnn\AppData\Local\Temp\opencode\fs-c135c4
+  Test-DqixFontSealedExport.ps1: SKIP this checkout has no ROM-prepared font data (C:\Users\johnn\Desktop\dqix-wt\agent4-rc\scripts\FONT_MASK_LIBRARY; C:\Users\johnn\Desktop\dqix-wt\agent4-rc\scripts\UNPACKED\data\data\pack_lv5\fi_s7.bin). The package and the banks it reads are built from the ROM and are not committed, so the pin, the entry counts, the three-bank export and the wrong-pin refusal did not run.
+  Test-DqixMapGeometryContract.ps1: SKIP: map geometry export: a rom-free test has no prepared map assets; proved by -FamilyProbe map on 2026-12-10 (B01M05, B01M06, B01M07)
+  Test-DqixMapGeometryContract.ps1: SKIP: map scene export: the glTF scene needs the converter and real map assets; proved by tests/v1-01/Test-DqixMapSceneExport.ps1
+  Test-DqixGpcVerifier.ps1: SKIP GPC verifier real files: C:\Users\johnn\Desktop\dqix-wt\agent4-rc\scripts\UNPACKED\data\data\effect\ev99_liner.gp1 is not in this checkout. The packed GP1, real GPC2 and corruption cases did not run; the synthetic decoders did.
+  Test-DqixObg.ps1: SKIP Obg research corpus validation: proof CSV is not accessible at C:\Users\johnn\Desktop\dqix-wt\agent4-rc\scripts\regional-map-evidence\obg-source-layout-proof.csv. The synthetic OBG checks did run.
+  Test-DqixOverlayEvidence.ps1: SKIP Overlay evidence: C:\Users\johnn\Desktop\dqix-wt\agent4-rc\scripts\UNPACKED\y9.bin is not in this checkout. The real overlay and runtime-evidence cases did not run.
+  Test-DqixPlayerPreviewRealSample.ps1: SKIP the real player-model sample bundle is not in this checkout (C:\Users\johnn\Desktop\dqix-wt\agent4-rc\DQIX_DATA\evidence\player-model-samples-full-v2\manifest.json). It is built from the ROM and is not committed, so the real Rusty Sword render cases did not run.
+  Test-DqixPlayerPreviewRealSample.ps1: SKIP no prepared workspace is available for the headless Player Preview first-open proof. Set DQIX_PLAYER_PREVIEW_WORKSPACE to a prepared workspace, or run from a checkout with DQIX_DATA. The first-open proof did not run.
+  Test-DqixPlayerPreviewWorkspaceInventory.ps1: SKIP the equipment inventory index is not in this checkout (C:\Users\johnn\Desktop\dqix-wt\agent4-rc\DQIX_DATA\evidence\index\equipment-inventory-index.json). It is built from the ROM and is not committed, so the inventory panel cases did not run.
+  Test-DqixTextureCoverage.ps1: SKIP Texture coverage: fixture missing: C:\Users\johnn\Desktop\dqix-wt\agent4-rc\scripts\TEXTURE_EFFECTS\assets\a000005\files\ev999993200.nsbmd. Prepared build(s) present: . That model is absent from every local build, so this suite cannot run until the fixture is obtained. Rebuild TEXTURE_EFFECTS from another build with Export-DqixTextures.ps1 -InputPath <build>\UNPACKED\data\data\effect -FileFilter 'ev99*' -SkipConversions.
+  Test-DqixTextureCoverage.ps1: SKIPPED: Test-DqixTextureCoverage.ps1 (missing ev999993200.nsbmd in TEXTURE_EFFECTS).
+  Test-DqixTextureEvidence.ps1: SKIP Texture evidence: C:\Users\johnn\Desktop\dqix-wt\agent4-rc\scripts\UNPACKED\data\data\ani\arrow0.spr is not in this checkout. The native SPR and wide-SPR cases did not run.
+PASS: all 151 ROM-free readiness suites completed with 15 skip report(s); 12 suite(s) logged skipped. A skipped suite is not a pass. Local-ROM clean-room validation remains a separate mandatory binary release gate.
+GATE-METRIC|setup|1291
+GATE-METRIC|process_wait|3122645
+GATE-METRIC|output_scan|4004
+GATE-METRIC|suite_run|3129110

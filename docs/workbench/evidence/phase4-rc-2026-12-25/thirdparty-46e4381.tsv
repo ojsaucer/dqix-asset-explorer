@@ -1,0 +1,19 @@
+﻿ffmpeg	to_be_conteinued_A.mp4	PASS	decode exit=0 bytes=289084 
+ffmpeg	to_be_conteinued_A.mp4	PASS	decode exit=0 bytes=289084 
+imagemagick	inst_obj-68704b02-s0-frame00-cell00.png	PASS	identify exit=0 PNG 16x16 8bit bytes=270
+imagemagick	inst_obj-68704b02-s0-frame01-cell01.png	PASS	identify exit=0 PNG 16x16 8bit bytes=251
+imagemagick	inst_obj-68704b02-s0-frame02-cell02.png	PASS	identify exit=0 PNG 16x16 8bit bytes=249
+imagemagick	inst_obj-68704b02-s0-frame03-cell03.png	PASS	identify exit=0 PNG 16x16 8bit bytes=206
+imagemagick	inst_obj-68704b02-s0-frame04-cell04.png	PASS	identify exit=0 PNG 16x16 8bit bytes=233
+imagemagick	inst_obj-68704b02-s0-frame05-cell05.png	PASS	identify exit=0 PNG 16x16 8bit bytes=247
+ffmpeg	sample-1-1.wav	PASS	decode exit=0 bytes=82396 
+ffmpeg	sequence-1.wav	PASS	decode exit=0 bytes=70509440 
+ffmpeg	sample-1-1.wav	PASS	decode exit=0 bytes=82396 
+ffmpeg	sequence-1.wav	PASS	decode exit=0 bytes=70509440 
+blender	T00GDS01.gltf	FAIL	Traceback (most recent call last): | IndexError: list index out of range
+blender	T00GDS01.gltf	FAIL	Traceback (most recent call last): | IndexError: list index out of range
+dotnet-json	inst_obj-68704b02.cell-animation.json	PASS	parsed bytes=184
+dotnet-json	obj_def-daa8de07.cell-animation.json	PASS	parsed bytes=168
+dotnet-json	basket.json	PASS	parsed bytes=611
+dotnet-json	gameplay.json	PASS	parsed bytes=2598882
+dotnet-csv	gameplay.csv	PASS	rows=6451 columns=10

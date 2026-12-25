@@ -1,0 +1,5 @@
+DQIX Asset Explorer self-test
+Time: 2026-12-25 05:47:47
+Workspace: C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97
+Checkpoint: C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\b-251d452f2153\checkpoint\viewer-checkpoint.json
+Result: FAIL - Waited 120000 ms for the model index to finish, and it did not arrive.

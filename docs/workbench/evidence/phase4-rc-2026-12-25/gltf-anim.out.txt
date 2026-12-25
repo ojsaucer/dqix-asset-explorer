@@ -1,0 +1,4 @@
+GLTF d_hane.bin 3ca85f6350cad98e4e23f53159db006676cbcab2de2534339fecaed6ef4f3258 5480
+GLTF d_hane.bundle.json 39ba7b979d8e1ecdf3fa2b52056ed0a65799826501427dcce708cb117913b7cb 1114
+GLTF d_hane.gltf d423f53f5dc12b72356a1d6e7486b915581867e8714ce186e52ca860e54a98b9 8357
+glTF 2.0: 10 node(s), 2 mesh(es), 1 skin(s), 8 joint(s), 40 vertex(es), 22 triangle(s), 1 animation(s) with 11 channel(s), 2 image(s) and 2 material(s), 2 of 2 mesh(es) textured, 0 untextured, 8357 byte(s) of JSON and 5480 byte(s) of binary.

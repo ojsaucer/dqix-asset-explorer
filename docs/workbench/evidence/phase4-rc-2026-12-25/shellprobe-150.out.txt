@@ -1,0 +1,791 @@
+Build state: complete
+Window 1350x850 at 100% (picture 1350x850, client 1328x794)
+  Navigation column 0.0, control 200x100, client 200x100, content 188x831, first row 75x23
+  Navigation visible: no
+  Top menus: 6 (File, 2D, 3D, Data, Text, View)
+  Scrollbars: vertical True, horizontal False
+  Widest row All Files at 75 px
+  Toolbar items 9, toolbar height 44, status area 33 px
+  List pane collapsed, inspector 1316 px
+  Preview canvas 646x437 in a visible page of 0 px, section All Files
+  Restored place: search '', asset ''
+  Frames: tabs DqixThemedTabs at y=166 h=634 display 171+625, canvas DqixPixelCanvas at y=171 h=437
+  All Files status: All Files: loading C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\b-251d452f2153\UNIVERSAL_INVENTORY\universal-inventory.json on a worker... | build offer False
+  Problems: no clipping found
+  Control TableLayoutPanel 'ShellFrame' at -19989,-19955 1328x794 visible True enabled True parent DqixTextureViewer
+  Control  MenuStrip 'MainMenu' at -19989,-19955 1328x36 visible True enabled True parent ShellFrame
+  Control  FlowLayoutPanel 'MainToolbar' at -19989,-19919 1328x44 visible True enabled True parent ShellFrame wrap True
+  Control   DqixModelButton 'ToolbarInspector' at -19983,-19915 144x36 visible True enabled False parent MainToolbar
+  Control   DqixModelButton 'ToolbarFocusPreview' at -19835,-19915 144x36 visible True enabled False parent MainToolbar
+  Control   DqixModelButton 'ToolbarExport' at -19687,-19915 90x36 visible True enabled True parent MainToolbar
+  Control   DqixModelButton 'ToolbarRefresh' at -19593,-19915 90x36 visible True enabled True parent MainToolbar
+  Control   Panel 'ToolbarSeparator' at -19493,-19910 1x20 visible True enabled True parent MainToolbar
+  Control   Label 'SearchLabel' at -19482,-19909 64x25 visible False enabled True parent MainToolbar
+  Control   TextBox 'Search' at -19410,-19910 170x31 visible False enabled True parent MainToolbar
+  Control   DqixModelButton 'ShellMode' at -19474,-19915 146x36 visible True enabled True parent MainToolbar
+  Control   DqixModelButton 'ShowDetails' at -19074,-19915 146x36 visible False enabled True parent MainToolbar
+  Control   FlowLayoutPanel 'AssetNavigation' at -19986,-19872 200x100 visible False enabled True parent  wrap False
+  Control    Button 'SectionAllFiles' at -19977,-19830 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionTextures' at -19977,-19768 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionSprites' at -19977,-19739 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionMaps' at -19977,-19677 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionModels' at -19977,-19648 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionPlayerPreview' at -19977,-19619 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionFonts' at -19977,-19536 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionSymbols' at -19977,-19507 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionAudio' at -19977,-19478 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionAnimations' at -19977,-19416 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionMovies' at -19977,-19387 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionText' at -19977,-19304 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionGameplay' at -19977,-19275 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionPackages' at -19977,-19246 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionGameFonts' at -19977,-19217 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionResearch' at -19977,-19188 75x23 visible False enabled True parent AssetNavigation
+  Control     ComboBox 'BrowseMode' at -19983,-19869 121x33 visible False enabled True parent 
+  Control     FlowLayoutPanel 'CategoryFilter' at -19977,-19868 233x39 visible False enabled True parent  wrap False
+  Control     FlowLayoutPanel 'SubcategoryFilter' at -19744,-19868 261x39 visible False enabled True parent  wrap False
+  Control     FlowLayoutPanel 'SourceFilter' at -19483,-19868 250x39 visible False enabled True parent  wrap False
+  Control      CheckBox 'ExcludeSpriteTextures' at 29,115 90x29 visible False enabled True parent 
+  Control      CheckBox 'ExcludeModelTextures' at 29,156 125x29 visible False enabled True parent 
+  Control      CheckBox 'ExcludeMapTextures' at 29,197 82x29 visible False enabled True parent 
+  Control      DqixTileGallery 'ResultTiles' at -19983,-19867 0x0 visible False enabled True parent 
+  Control      ResultGrid 'SpriteResults' at -19983,-19867 240x150 visible False enabled True parent 
+  Control      ResultGrid 'Textures' at -19983,-19867 658x534 visible False enabled True parent 
+  Control      DqixThemedTabs 'InspectorTabs' at -19983,-19834 1316x634 visible True enabled True parent 
+  Control         DqixPixelCanvas 'OriginalImagePreview' at -19979,-19829 646x437 visible False enabled True parent 
+  Control          ComboBox 'TextureZoom' at 14,510 70x33 visible False enabled True parent 
+  Control          Button 'TextureZoomOut' at 14,549 75x35 visible False enabled True parent 
+  Control          Button 'TextureZoomIn' at 14,590 75x35 visible False enabled True parent 
+  Control          Button 'TextureFit' at 14,631 75x35 visible False enabled True parent 
+  Control          Button 'TextureOneToOne' at 14,672 75x35 visible False enabled True parent 
+  Control          ComboBox 'TexturePadding' at 14,900 54x33 visible False enabled True parent 
+  Control          ComboBox 'PreviewBackground' at 14,1011 115x33 visible False enabled True parent 
+  Control          CheckBox 'TransparencyCheckerboard' at 17,981 148x29 visible False enabled True parent 
+  Control          Button 'RelatedSpritePreview' at 14,1083 174x35 visible False enabled True parent 
+  Control          Button 'RelatedModels' at 14,1124 189x35 visible False enabled True parent 
+  Control         ComboBox 'SpriteSource' at 14,48 1x33 visible False enabled True parent 
+  Control         Label 'CellBankLabel' at 14,121 1x12 visible False enabled True parent 
+  Control         ComboBox 'CellBank' at 15,133 1x33 visible False enabled True parent 
+  Control         FlowLayoutPanel 'CellFrameTools' at 14,173 1x324 visible False enabled True parent  wrap True
+  Control          NumericUpDown 'CellFrame' at 18,216 70x31 visible False enabled False parent CellFrameTools
+  Control          Button 'CellFramePrevious' at 17,254 140x35 visible False enabled False parent CellFrameTools
+  Control          Button 'CellFrameNext' at 17,295 109x35 visible False enabled False parent CellFrameTools
+  Control          Button 'CellPlay' at 17,336 75x35 visible False enabled False parent CellFrameTools
+  Control          Button 'CellSlower' at 17,377 75x35 visible False enabled False parent CellFrameTools
+  Control          Button 'CellFaster' at 17,418 75x35 visible False enabled False parent CellFrameTools
+  Control          Button 'CellNormal' at 17,459 81x35 visible False enabled False parent CellFrameTools
+  Control          Label 'CellSpeed' at 18,505 30x25 visible False enabled True parent CellFrameTools
+  Control         Panel 'SpriteSurface' at 14,503 1x194 visible False enabled True parent 
+  Control          DqixPixelCanvas 'AssembledSpritePreview' at 14,503 1x194 visible False enabled True parent SpriteSurface
+  Control          ComboBox 'TextureZoom' at 14,48 70x33 visible False enabled True parent 
+  Control          Button 'TextureZoomOut' at 14,48 75x35 visible False enabled True parent 
+  Control          Button 'TextureZoomIn' at 14,48 75x35 visible False enabled True parent 
+  Control          Button 'TextureFit' at 14,48 75x35 visible False enabled True parent 
+  Control          Button 'TextureOneToOne' at 14,48 75x35 visible False enabled True parent 
+  Control          ComboBox 'TexturePadding' at 14,48 54x33 visible False enabled True parent 
+  Control          Button 'ExportCurrentSpritePng' at 14,85 185x35 visible False enabled False parent 
+  Control          Button 'ExportAnimatedGif' at 14,126 195x35 visible False enabled False parent 
+  Control          ComboBox 'Clip' at 14,85 160x33 visible False enabled True parent 
+  Control          Button 'PlayAnimation' at 14,124 75x35 visible False enabled False parent 
+  Control          Button 'SlowerAnimation' at 14,165 75x35 visible False enabled True parent 
+  Control          Button 'FasterAnimation' at 14,206 75x35 visible False enabled True parent 
+  Control          Button 'NormalAnimation' at 14,247 81x35 visible False enabled True parent 
+  Control          Button 'AdvancedAnimation' at 14,325 113x35 visible False enabled True parent 
+  Control         TableLayoutPanel 'AnimationAdvancedPanel' at 11,45 200x100 visible False enabled True parent 
+  Control           NumericUpDown 'Frame' at 14,110 65x31 visible False enabled True parent 
+  Control           NumericUpDown 'PreviewUpdateRate' at 14,209 70x31 visible False enabled True parent 
+  Control       TabPage 'PaletteTab' at -19979,-19829 17x0 visible False enabled True parent InspectorTabs
+  Control         Label 'PaletteSummary' at 14,45 11x37 visible False enabled True parent 
+  Control         DataGridView 'PaletteGrid' at 14,85 11x1 visible False enabled True parent 
+  Control       TabPage 'ModelTab' at -19979,-19829 17x0 visible False enabled True parent InspectorTabs
+  Control       TabPage 'ResearchTab' at -19979,-19829 17x0 visible False enabled True parent InspectorTabs
+  Control         TabControl 'ResearchPages' at 11,165 370x385 visible False enabled True parent 
+  Control           DataGridView 'Proposals' at 11,296 102x0 visible False enabled True parent 
+  Control            Panel 'ResearchGuidePanel' at 12,46 330x286 visible False enabled True parent 
+  Control             Label 'ResearchGuideHeading' at 20,54 295x25 visible False enabled True parent ResearchGuidePanel
+  Control             TextBox 'ResearchGuideText' at 22,80 310x168 visible False enabled True parent ResearchGuidePanel
+  Control             Button 'ToggleResearchGuideDetail' at 20,252 224x35 visible False enabled True parent ResearchGuidePanel
+  Control             Button 'ShowResearchVerySimple' at 20,284 149x35 visible False enabled True parent ResearchGuidePanel
+  Control             Button 'HideResearchGuide' at 178,284 159x35 visible False enabled True parent ResearchGuidePanel
+  Control            TextBox 'ProposalName' at 22,81 330x31 visible False enabled False parent 
+  Control            TextBox 'Author' at 22,143 330x31 visible False enabled False parent 
+  Control            TextBox 'ProposalRationale' at 22,205 330x60 visible False enabled False parent 
+  Control            CheckBox 'ManualReferenceAcknowledged' at 20,269 335x29 visible False enabled True parent 
+  Control            TextBox 'ReferenceRepository' at 22,331 330x31 visible False enabled True parent 
+  Control            TextBox 'ReferenceCommit' at 22,393 330x31 visible False enabled True parent 
+  Control            ComboBox 'ReferenceRegion' at 20,453 330x33 visible False enabled True parent 
+  Control            TextBox 'ReferenceModule' at 22,519 330x31 visible False enabled True parent 
+  Control            TextBox 'ReferenceAddress' at 22,581 330x31 visible False enabled True parent 
+  Control            TextBox 'ReferenceSymbol' at 22,643 330x31 visible False enabled True parent 
+  Control            Button 'CreateProposal' at 20,678 239x35 visible False enabled False parent 
+  Control            Button 'UpdateProposal' at 20,719 225x35 visible False enabled False parent 
+  Control            TextBox 'Reviewer' at 22,787 330x31 visible False enabled True parent 
+  Control            TextBox 'ReviewRationale' at 22,849 330x50 visible False enabled True parent 
+  Control            Button 'ReviewProposal' at 20,903 275x35 visible False enabled False parent 
+  Control            Button 'ShowReviewHistoryDetail' at 20,944 177x35 visible False enabled True parent 
+  Control            Label 'SelectedReviewSummary' at 21,983 328x85 visible False enabled True parent 
+  Control            Button 'CheckCitations' at 20,1070 140x35 visible False enabled False parent 
+  Control            Label 'CitationSummary' at 21,1109 335x85 visible False enabled True parent 
+  Control            ListBox 'CitationResults' at 22,1198 330x110 visible False enabled True parent 
+  Control           TextBox 'ResearchEvidence' at 13,274 362x120 visible False enabled True parent 
+  Control            Button 'Back' at 14,48 75x35 visible False enabled True parent 
+  Control            Button 'Forward' at 95,48 87x35 visible False enabled True parent 
+  Control            TextBox 'SearchProposals' at 16,91 200x31 visible False enabled True parent 
+  Control            Button 'ShowReviewHistory' at 14,126 180x35 visible False enabled True parent 
+  Control            Label 'SelectedResearchAsset' at 14,164 317x50 visible False enabled True parent 
+  Control            Button 'OpenSourceInvestigation' at 14,217 194x35 visible False enabled True parent 
+  Control            Button 'GoToCitationCheck' at 214,217 144x35 visible False enabled False parent 
+  Control            Button 'ToggleResearchGuide' at 14,258 118x35 visible False enabled True parent 
+  Control           DataGridView 'ImportConflicts' at 11,292 362x100 visible False enabled True parent 
+  Control            TextBox 'ReportPath' at 16,100 400x31 visible False enabled True parent 
+  Control            Button 'ChooseReport' at 14,135 177x35 visible False enabled True parent 
+  Control            Button 'ExportReport' at 14,176 207x35 visible False enabled False parent 
+  Control            TextBox 'ImportPath' at 16,244 400x31 visible False enabled True parent 
+  Control            Button 'ChooseImport' at 14,279 141x35 visible False enabled True parent 
+  Control            Button 'PreviewImport' at 161,279 141x35 visible False enabled False parent 
+  Control            Button 'ApplyImport' at 14,320 203x35 visible False enabled False parent 
+  Control          TabPage 'SourceInvestigationPage' at 15,199 362x347 visible False enabled True parent ResearchPages
+  Control           Panel 'InvestigationEvidencePanel' at 15,566 336x170 visible False enabled True parent SourceInvestigationPage
+  Control            TextBox 'InvestigationDetails' at 17,568 186x170 visible False enabled True parent InvestigationEvidencePanel
+  Control            PictureBox 'InvestigationPreview' at 202,567 150x170 visible False enabled True parent InvestigationEvidencePanel
+  Control            ComboBox 'InvestigationAssets' at 18,77 250x33 visible False enabled True parent 
+  Control            ComboBox 'InvestigationReferences' at 18,141 300x33 visible False enabled True parent 
+  Control            Button 'UseInvestigationCitation' at 18,180 239x35 visible False enabled False parent 
+  Control            Button 'InvestigateMonsterPilot' at 18,52 250x35 visible False enabled True parent 
+  Control            Button 'CancelMonsterInvestigation' at 18,93 179x35 visible False enabled False parent 
+  Control            Label 'InvestigationStatus' at 18,131 308x100 visible False enabled True parent 
+  Control         Label 'ResearchStatus' at 11,550 370x55 visible False enabled True parent 
+  Control          TextBox 'PortableRoot' at 20,79 240x31 visible False enabled True parent 
+  Control          TextBox 'ProjectName' at 141,116 130x31 visible False enabled True parent 
+  Control          Button 'NewProject' at 18,151 117x35 visible False enabled True parent 
+  Control          TextBox 'ProjectPath' at 20,194 260x31 visible False enabled True parent 
+  Control          Button 'OpenProject' at 18,229 126x35 visible False enabled True parent 
+  Control          Button 'CloseProject' at 150,229 125x35 visible False enabled True parent 
+  Control          Button 'OpenSourceRepair' at 18,270 97x35 visible False enabled True parent 
+  Control          Label 'ProjectSourceStatus' at 19,309 313x60 visible False enabled True parent 
+  Control          Button 'ConnectProjectSource' at 18,371 204x35 visible False enabled False parent 
+  Control          Button 'ClearProjectSource' at 18,412 178x35 visible False enabled False parent 
+  Control          Button 'SaveResearch' at 202,412 129x35 visible False enabled False parent 
+  Control          Button 'RecoverResearch' at 18,453 205x35 visible False enabled False parent 
+  Control       TabPage 'AudioTab' at -19979,-19829 17x0 visible False enabled True parent InspectorTabs
+  Control        DqixAudioBrowser 'AudioBrowser' at -19979,-19829 17x0 visible False enabled True parent AudioTab
+  Control          ListBox 'AudioRows' at 28,87 756x4 visible False enabled True parent 
+  Control          ListBox 'AudioParts' at 26,-74 756x1 visible False enabled True parent 
+  Control           ListBox 'AudioSequences' at 110,50 260x80 visible False enabled True parent 
+  Control           Label 'AudioSequenceInfo' at 374,45 188x25 visible False enabled True parent 
+  Control           Label 'AudioLimits' at 14,131 750x50 visible False enabled True parent 
+  Control           Button 'PlayAudioWav' at 14,48 75x35 visible False enabled True parent 
+  Control           Button 'PauseAudio' at 95,48 75x35 visible False enabled False parent 
+  Control           Button 'StopAudio' at 176,48 75x35 visible False enabled False parent 
+  Control           Button 'CancelAudioWork' at 257,48 75x35 visible False enabled False parent 
+  Control           TrackBar 'AudioVolume' at 338,48 90x69 visible False enabled True parent 
+  Control           TrackBar 'AudioSeek' at 434,48 160x69 visible False enabled True parent 
+  Control           Label 'AudioDuration' at 600,45 103x25 visible False enabled True parent 
+  Control           CheckBox 'AudioRepeat' at 14,123 92x29 visible False enabled True parent 
+  Control           Button 'ExportAudioWav' at 112,123 116x35 visible False enabled False parent 
+  Control           Button 'ExportAudioNative' at 234,123 125x35 visible False enabled False parent 
+  Control           Button 'ExportAudioMidi' at 365,123 129x35 visible False enabled False parent 
+  Control           Button 'PlayAudioSequence' at 112,123 133x35 visible False enabled False parent 
+  Control           Button 'AudioSequenceDuration' at 251,123 161x35 visible False enabled False parent 
+  Control           Button 'ExportAudioSequenceWav' at 181,164 207x35 visible False enabled False parent 
+  Control           Button 'ExportAudioSequenceNative' at 394,164 149x35 visible False enabled False parent 
+  Control           Button 'ExportAudioSequenceBatch' at 549,164 202x35 visible False enabled False parent 
+  Control           Button 'ExportAudioSequenceMidiBatch' at 14,205 190x35 visible False enabled False parent 
+  Control           Button 'ExportAudioPartsBatch' at 210,205 190x35 visible False enabled False parent 
+  Control          Label 'AudioStatus' at 26,9 242x25 visible False enabled True parent 
+  Control          Label 'AudioBanks' at 26,34 0x25 visible False enabled True parent 
+  Control       TabPage 'AnimationsTab' at -19979,-19829 17x0 visible False enabled True parent InspectorTabs
+  Control        AnimationsPage 'AnimationsPage' at -19979,-19829 17x0 visible False enabled True parent AnimationsTab
+  Control         DqixThemedSplit 'AnimationsSplit' at -19979,-19793 17x0 visible False enabled True parent AnimationsPage
+  Control           ListBox 'AnimationList' at 13,47 50x100 visible False enabled True parent 
+  Control           TableLayoutPanel 'AnimationPreviewHost' at 11,45 94x100 visible False enabled True parent 
+  Control             FlowLayoutPanel 'AnimationTransportRow' at 14,48 82x75 visible False enabled True parent  wrap False
+  Control             Button 'PlayAnimation' at 17,51 75x35 visible False enabled False parent AnimationTransportRow
+  Control             Button 'StepAnimationBack' at 98,51 75x35 visible False enabled False parent AnimationTransportRow
+  Control             Button 'StepAnimationForward' at 179,51 75x35 visible False enabled False parent AnimationTransportRow
+  Control             CheckBox 'LoopAnimation' at 263,55 79x29 visible False enabled True parent AnimationTransportRow
+  Control             TrackBar 'AnimationTimeline' at 349,51 180x69 visible False enabled False parent AnimationTransportRow
+  Control             NumericUpDown 'AnimationFrameNumber' at 82,48 64x31 visible False enabled False parent 
+  Control             Label 'AnimationPreviewStatus' at 157,49 40x20 visible False enabled True parent 
+  Control             PictureBox 'AnimationFramePreview' at 15,173 82x1 visible False enabled True parent 
+  Control          ComboBox 'AnimationKindFilter' at 71,48 160x33 visible False enabled True parent 
+  Control          Button 'RescanAnimations' at 237,48 76x35 visible False enabled True parent 
+  Control          Button 'ExportAnimationClip' at 319,48 165x35 visible False enabled False parent 
+  Control       TabPage 'MoviesTab' at -19979,-19829 17x0 visible False enabled True parent InspectorTabs
+  Control        MoviesPage 'MoviesPage' at -19979,-19829 17x0 visible False enabled True parent MoviesTab
+  Control           ListBox 'MovieList' at 13,47 150x50 visible False enabled True parent 
+  Control           TextBox 'MovieDetails' at 13,47 150x46 visible False enabled True parent 
+  Control         Splitter 'MovieStageSplitter' at -20308,-19793 6x0 visible False enabled True parent MoviesPage
+  Control         Panel 'MovieStage' at -20302,-19793 340x0 visible False enabled True parent MoviesPage
+  Control          DqixMoviePlayer 'MoviePlayer' at -20298,-19789 332x0 visible False enabled True parent MovieStage
+  Control          Button 'PlayMovie' at 14,48 75x35 visible False enabled False parent 
+  Control          Button 'PauseMovie' at 95,48 75x35 visible False enabled False parent 
+  Control          Button 'StopMovie' at 176,48 75x35 visible False enabled False parent 
+  Control          TrackBar 'MovieSeek' at 257,48 160x69 visible False enabled False parent 
+  Control          Label 'MoviePosition' at 424,53 103x25 visible False enabled True parent 
+  Control          Button 'ExportMovieMp4' at 534,48 126x35 visible False enabled False parent 
+  Control          Label 'MovieExportSizeLabel' at 671,53 63x25 visible False enabled True parent 
+  Control          ComboBox 'MovieExportSize' at 739,48 86x33 visible False enabled True parent 
+  Control          Button 'RescanMovies' at 534,48 76x35 visible False enabled True parent 
+  Control          ComboBox 'MovieScaleMode' at 698,48 70x33 visible False enabled True parent 
+  Control         Label 'MovieStatus' at -19979,-19873 17x44 visible False enabled True parent MoviesPage
+  Control       TabPage 'AllFilesTab' at -19979,-19829 1308x625 visible True enabled True parent InspectorTabs
+  Control        AllFilesPage 'AllFilesPage' at -19979,-19829 1308x625 visible True enabled True parent AllFilesTab
+  Control         DqixThemedSplit 'AllFilesSplit' at -19979,-19166 1308x0 visible True enabled True parent AllFilesPage
+  Control           ListBox 'AllFilesList' at -19979,-19166 788x0 visible True enabled True parent 
+  Control           Panel 'AllFilesRightHost' at -19187,-19166 516x0 visible True enabled True parent 
+  Control            TableLayoutPanel 'AllFilesRight' at -19187,-19166 80x638 visible True enabled True parent AllFilesRightHost
+  Control             TextBox 'AllFilesDetails' at -19178,-19157 66x74 visible True enabled True parent AllFilesRight
+  Control             FlowLayoutPanel 'AllFilesHexTools' at -19180,-19079 66x214 visible True enabled True parent AllFilesRight wrap True
+  Control             TextBox 'AllFileOffset' at -19175,-19041 90x31 visible True enabled True parent AllFilesHexTools
+  Control             TextBox 'AllFileLength' at -19175,-18946 70x31 visible True enabled True parent AllFilesHexTools
+  Control             Button 'ShowByteRange' at -19177,-18911 114x35 visible True enabled True parent AllFilesHexTools
+  Control             Label 'AllFilesHexLabel' at -19176,-18865 55x50 visible True enabled True parent AllFilesHexTools
+  Control             Label 'AllFilesHexNote' at -19180,-18862 66x300 visible True enabled True parent AllFilesRight
+  Control             TextBox 'AllFileHex' at -19178,-18557 66x74 visible True enabled True parent AllFilesRight
+  Control         FlowLayoutPanel 'AllFilesBreadcrumbs' at -19979,-19198 1308x32 visible True enabled True parent AllFilesPage wrap False
+  Control          Button 'AllFilesCrumbAll' at -19976,-19195 99x35 visible True enabled False parent AllFilesBreadcrumbs
+  Control         FlowLayoutPanel 'AllFilesNavBar' at -19979,-19749 1308x551 visible True enabled True parent AllFilesPage wrap True
+  Control          ComboBox 'AllFilesSortOrder' at -19923,-19746 183x33 visible True enabled True parent AllFilesNavBar
+  Control          Button 'AllFilesPageFirst' at -19734,-19746 75x35 visible True enabled False parent AllFilesNavBar
+  Control          Button 'AllFilesPagePrev' at -19653,-19746 75x35 visible True enabled False parent AllFilesNavBar
+  Control          Button 'AllFilesPageNext' at -19572,-19746 75x35 visible True enabled False parent AllFilesNavBar
+  Control          Button 'AllFilesPageLast' at -19491,-19746 75x35 visible True enabled False parent AllFilesNavBar
+  Control          Label 'AllFilesPageLabel' at -19407,-19741 76x25 visible True enabled True parent AllFilesNavBar
+  Control          Button 'AllFilesOpenChildren' at -19322,-19746 133x35 visible True enabled False parent AllFilesNavBar
+  Control          Button 'OpenInViewer' at -19183,-19746 140x35 visible True enabled False parent AllFilesNavBar
+  Control          Button 'ExtractSelectedFiles' at -19976,-19477 155x35 visible False enabled False parent AllFilesNavBar
+  Control          Button 'ExportTextureMemberPng' at -19976,-19436 125x35 visible False enabled False parent AllFilesNavBar
+  Control          Button 'ExportTextureMemberClips' at -19976,-19395 125x35 visible False enabled False parent AllFilesNavBar
+  Control          Button 'ExportPackageZip' at -19976,-19354 115x35 visible False enabled False parent AllFilesNavBar
+  Control          Button 'AllFilesBuildInventory' at -19979,-19749 75x23 visible False enabled False parent AllFilesNavBar
+  Control          ProgressBar 'AllFilesExtractProgress' at -19979,-19749 120x16 visible False enabled True parent AllFilesNavBar
+  Control          Button 'AllFilesCancelExtract' at -19979,-19749 75x23 visible False enabled True parent AllFilesNavBar
+  Control         FlowLayoutPanel 'AllFilesTools' at -19979,-19829 1308x80 visible True enabled True parent AllFilesPage wrap True
+  Control          TextBox 'AllFilesSearch' at -19906,-19824 190x31 visible True enabled True parent AllFilesTools
+  Control          ComboBox 'AllFilesCategoryFilter' at -19712,-19826 153x33 visible True enabled True parent AllFilesTools
+  Control          ComboBox 'AllFilesFormatFilter' at -19553,-19826 134x33 visible True enabled True parent AllFilesTools
+  Control          ComboBox 'AllFilesExtensionFilter' at -19413,-19826 155x33 visible True enabled True parent AllFilesTools
+  Control          ComboBox 'AllFilesContainerFilter' at -19252,-19826 153x33 visible True enabled True parent AllFilesTools
+  Control          ComboBox 'AllFilesStatusFilter' at -19093,-19826 243x33 visible True enabled True parent AllFilesTools
+  Control          ComboBox 'AllFilesExtractionFilter' at -18844,-19826 154x33 visible True enabled True parent AllFilesTools
+  Control          CheckBox 'AllFilesUnknownsOnly' at -19975,-19782 160x29 visible True enabled True parent AllFilesTools
+  Control          Button 'AllFilesResetFilters' at -19808,-19787 112x35 visible True enabled True parent AllFilesTools
+  Control         Label 'AllFilesStatus' at -19979,-19262 1308x58 visible True enabled True parent AllFilesPage
+  Control       TabPage 'TextTab' at -19979,-19829 17x0 visible False enabled True parent InspectorTabs
+  Control        TabControl 'TextViews' at -19979,-19829 17x0 visible False enabled True parent TextTab
+  Control         TabPage 'StringsPage' at -19975,-19795 9x0 visible False enabled True parent TextViews
+  Control          DqixTextBrowser 'TextBrowser' at -19975,-19795 9x0 visible False enabled True parent StringsPage
+  Control            ListBox 'TextTables' at 28,87 507x4 visible False enabled True parent 
+  Control            ListBox 'TextRecords' at 28,8 507x4 visible False enabled True parent 
+  Control            TextBox 'TextRecordDetail' at 28,-176 507x84 visible False enabled True parent 
+  Control             ComboBox 'TextOrder' at 14,48 190x33 visible False enabled True parent 
+  Control             Button 'CancelTextLoad' at 14,48 113x35 visible False enabled False parent 
+  Control             TextBox 'TextSearch' at 203,50 260x31 visible False enabled True parent 
+  Control             Button 'ExportTextTable' at 14,89 202x35 visible False enabled True parent 
+  Control             Button 'ExportTextCsv' at 222,89 186x35 visible False enabled True parent 
+  Control             ComboBox 'TextFilter' at 14,89 150x33 visible False enabled True parent 
+  Control             ComboBox 'TextSort' at 170,89 150x33 visible False enabled True parent 
+  Control             ComboBox 'TextLanguage' at 14,128 190x33 visible False enabled True parent 
+  Control             Label 'TextFieldInfo' at 210,125 264x25 visible False enabled True parent 
+  Control            Label 'TextStatus' at 26,34 507x25 visible False enabled True parent 
+  Control         TabPage 'GameplayPage' at -19975,-19795 9x0 visible False enabled True parent TextViews
+  Control          DqixGameplayGrid 'GameplayGrid' at -19975,-19795 9x0 visible False enabled True parent GameplayPage
+  Control             Button 'CancelGameplayWork' at 460,48 75x35 visible False enabled False parent 
+  Control             ComboBox 'GameplayFamily' at 541,48 220x33 visible False enabled True parent 
+  Control             TextBox 'GameplaySearch' at 16,91 220x31 visible False enabled True parent 
+  Control             Button 'GameplayExportCsv' at 240,89 187x35 visible False enabled True parent 
+  Control             Label 'GameplayFieldNote' at 14,123 894x25 visible False enabled True parent 
+  Control       TabPage 'PlayerPreviewTab' at -19979,-19829 17x0 visible False enabled True parent InspectorTabs
+  Control        DqixPlayerPreviewBrowser 'PlayerPreviewBrowser' at 11,45 17x0 visible False enabled True parent PlayerPreviewTab
+  Control           Label 'PlayerPreviewHeading' at 17,53 416x25 visible False enabled True parent 
+  Control           CheckBox 'ShowDiagnosticPreview' at 17,86 235x29 visible False enabled True parent 
+  Control          Panel 'PlayerPreviewHost' at 14,124 11x1 visible False enabled True parent 
+  Control           Panel 'DiagnosticPreviewPanel' at 14,124 200x100 visible False enabled True parent PlayerPreviewHost
+  Control            TableLayoutPanel 'DiagnosticLayout' at 14,124 200x100 visible False enabled True parent DiagnosticPreviewPanel
+  Control             TextBox 'InventorySearch' at 16,85 220x31 visible False enabled True parent 
+  Control             ListBox 'EquipmentRows' at 19,207 84x4 visible False enabled True parent DiagnosticLayout
+  Control             PictureBox 'PlayerPreviewCanvas' at 22,106 664x1 visible False enabled True parent 
+  Control             Label 'CameraState' at 14,86 264x25 visible False enabled True parent 
+  Control             ComboBox 'PlayerAnimation' at 114,48 121x33 visible False enabled True parent 
+  Control             Button 'RequestPlayerPreviewPng' at 241,48 125x35 visible False enabled True parent 
+  Control             Button 'RequestPlayerPreviewGif' at 372,48 116x35 visible False enabled True parent 
+  Control             Label 'PlayerPreviewStatus' at 17,174 167x50 visible False enabled True parent DiagnosticLayout
+  Control           Panel 'Stage0Host' at 14,124 11x1 visible False enabled True parent PlayerPreviewHost
+  Control            DqixPlayerStage0Panel 'PlayerStage0Panel' at 14,124 11x360 visible False enabled True parent Stage0Host
+  Control             ComboBox 'Stage0Rig' at 70,207 240x33 visible False enabled True parent 
+  Control             ComboBox 'Stage0WeaponPosition' at 392,207 110x33 visible False enabled True parent 
+  Control             ComboBox 'Stage0Clip' at 563,207 430x33 visible False enabled True parent 
+  Control             Button 'Stage0PlayPause' at 999,207 75x35 visible False enabled False parent 
+  Control             CheckBox 'Stage0SmoothMotion' at 1085,211 165x29 visible False enabled False parent 
+  Control             ComboBox 'Stage0Speed' at 1331,207 70x33 visible False enabled False parent 
+  Control             Button 'Stage0Render' at 1407,207 77x35 visible False enabled True parent 
+  Control             Button 'Stage0RotateLeft' at 1490,207 103x35 visible False enabled True parent 
+  Control             Button 'Stage0RotateRight' at 1599,207 115x35 visible False enabled True parent 
+  Control             Button 'Stage0ZoomIn' at 1720,207 87x35 visible False enabled True parent 
+  Control             Button 'Stage0ZoomOut' at 1813,207 82x35 visible False enabled True parent 
+  Control             Label 'Stage0CameraState' at 1901,204 274x25 visible False enabled True parent 
+  Control             PictureBox 'Stage0Canvas' at 24,252 2155x199 visible False enabled True parent 
+  Control             Label 'Stage0Status' at 23,453 486x25 visible False enabled True parent 
+  Control       TabPage 'MapTab' at -19979,-19829 17x0 visible False enabled True parent InspectorTabs
+  Control          DqixMapBrowser 'MapBrowser' at 11,45 150x50 visible False enabled True parent 
+  Control             ListBox 'MapSource' at 13,47 300x100 visible False enabled True parent 
+  Control             DqixTileGallery 'MapTiles' at 11,45 0x0 visible False enabled True parent 
+  Control             TextBox 'MapSearch' at 320,50 590x31 visible False enabled True parent 
+  Control             Label 'MapStatus' at 318,45 487x25 visible False enabled True parent 
+  Control             DqixPixelCanvas 'MapPreview' at 318,73 590x1 visible False enabled True parent 
+  Control             NumericUpDown 'MapTile' at 432,63 120x31 visible False enabled True parent 
+  Control             Button 'InspectMapTile' at 558,63 158x35 visible False enabled False parent 
+  Control             Button 'OpenMapArea' at 321,104 211x35 visible False enabled False parent 
+  Control             TextBox 'MapDetails' at 320,19 590x125 visible False enabled True parent 
+  Control             ComboBox 'MapId' at 68,48 150x33 visible False enabled True parent 
+  Control             CheckBox 'AutoSelect3DMap' at 229,51 197x29 visible False enabled True parent 
+  Control             Button 'ExportMapImage' at 433,48 180x35 visible False enabled False parent 
+  Control             Button 'ExportMapGeometry' at 619,48 208x35 visible False enabled False parent 
+  Control             Button 'ExportMapScene' at 833,48 172x35 visible False enabled False parent 
+  Control             ComboBox 'MapTimeOfDay' at 433,48 96x33 visible False enabled False parent 
+  Control             Button 'FitMapView' at 535,48 75x35 visible False enabled False parent 
+  Control             Button 'FocusMapObject' at 616,48 137x35 visible False enabled False parent 
+  Control             CheckBox 'CollisionLayer' at 764,51 199x29 visible False enabled True parent 
+  Control             TreeView 'MapObjects' at 13,47 200x400 visible False enabled True parent 
+  Control             FlowLayoutPanel 'MapTextureVersionPanel' at 11,45 200x100 visible False enabled True parent  wrap False
+  Control             Label 'MapTextureVersionTitle' at 18,47 129x25 visible False enabled True parent MapTextureVersionPanel
+  Control             FlowLayoutPanel 'MapTextureVersionOptions' at 18,75 0x0 visible False enabled True parent MapTextureVersionPanel wrap False
+  Control             PictureBox 'MapCanvas' at 11,45 596x400 visible False enabled True parent 
+  Control             DqixMapCollisionLayerView 'MapCollisionView' at 11,45 0x0 visible False enabled True parent 
+  Control            Label 'MapViewStatus' at 14,-234 144x325 visible False enabled True parent 
+  Control       TabPage 'PackageTab' at -19979,-19829 17x0 visible False enabled True parent InspectorTabs
+  Control        DqixPackagePanel 'PackagePanel' at -19979,-19829 17x0 visible False enabled True parent PackageTab
+  Control         ListView 'PackageMembers' at -19979,-19699 17x0 visible False enabled True parent PackagePanel
+  Control         TextBox 'PackageMemberDetails' at -19977,-19937 17x110 visible False enabled True parent PackagePanel
+  Control         Label 'PackageStatus' at -19979,-19724 1694x25 visible False enabled True parent PackagePanel
+  Control          ComboBox 'PackageList' at 14,223 121x33 visible False enabled True parent 
+  Control          Button 'OpenPackageMember' at 14,262 138x35 visible False enabled True parent 
+  Control          Button 'ExtractPackageMember' at 14,303 158x35 visible False enabled True parent 
+  Control          Button 'ExportPackageMemberPng' at 14,344 125x35 visible False enabled True parent 
+  Control          Button 'ExportPackageOriginal' at 14,385 274x35 visible False enabled True parent 
+  Control          Button 'ExportPackageMembers' at 14,426 286x35 visible False enabled True parent 
+  Control          Button 'ExportPackageZip' at 14,467 115x35 visible False enabled True parent 
+  Control       TabPage 'GameFontTab' at -19979,-19829 17x0 visible False enabled True parent InspectorTabs
+  Control        DqixGameFontPanel 'GameFontPanel' at -19979,-19829 17x0 visible False enabled True parent GameFontTab
+  Control         DqixPixelCanvas 'GameFontPicture' at -19979,-19631 17x0 visible False enabled True parent GameFontPanel
+  Control         Label 'GameFontStatus' at -19979,-19656 1725x25 visible False enabled True parent GameFontPanel
+  Control          ComboBox 'GameFontBank' at 14,148 121x33 visible False enabled True parent 
+  Control          TextBox 'GameFontText' at 16,289 360x31 visible False enabled True parent 
+  Control          TextBox 'GameFontLookup' at 16,476 90x31 visible False enabled True parent 
+  Control          Label 'GameFontLookupInfo' at 14,508 23x625 visible False enabled True parent 
+  Control          CheckBox 'GameFontAtlasToggle' at 14,1136 125x29 visible False enabled True parent 
+  Control          Button 'ExportGameFontOriginal' at 14,1171 197x35 visible False enabled True parent 
+  Control          Button 'ExportGameFontSheet' at 14,1212 205x35 visible False enabled True parent 
+  Control      FlowLayoutPanel 'InspectorHeading' at -19983,-19867 1316x33 visible True enabled True parent  wrap True
+  Control       Label 'SectionHeading' at -19976,-19863 325x25 visible True enabled True parent InspectorHeading
+  Control       Button 'BackToAllFiles' at -19983,-19867 75x23 visible False enabled True parent InspectorHeading
+  Control     Button 'PreviousPage' at -19974,-19285 89x35 visible False enabled True parent 
+  Control     Button 'NextPage' at -19879,-19285 75x35 visible False enabled True parent 
+  Control     Button 'SelectAllMatches' at -19798,-19285 161x35 visible False enabled False parent 
+  Control     Button 'ClearPicks' at -19631,-19285 135x35 visible False enabled True parent 
+  Control     Button 'SelectSpriteTextures' at -19983,-19294 75x23 visible False enabled False parent 
+  Control     Button 'ExportGltf' at -19490,-19285 123x35 visible False enabled False parent 
+  Control     Button 'ExportObj' at -19361,-19285 120x35 visible False enabled False parent 
+  Control     Button 'ExportGlb' at -19235,-19285 120x35 visible False enabled False parent 
+  Control     Button 'ExportOriginals' at -19109,-19285 202x35 visible False enabled False parent 
+  Control     Button 'ExportPreview' at -19974,-19244 151x35 visible False enabled True parent 
+  Control     ComboBox 'SavedSelection' at -19832,-19244 160x33 visible False enabled True parent 
+  Control     Button 'SaveSelection' at -19666,-19244 133x35 visible False enabled True parent 
+  Control     Button 'LoadSelection' at -19527,-19244 135x35 visible False enabled True parent 
+  Control  StatusStrip 'StatusArea' at -19989,-19194 1328x33 visible True enabled True parent ShellFrame
+Window 980x650 at 100% (picture 980x650, client 958x594)
+  Navigation column 0.0, control 200x100, client 174x100, content 162x852, first row 75x23
+  Navigation visible: no
+  Top menus: 6 (File, 2D, 3D, Data, Text, View)
+  Scrollbars: vertical True, horizontal False
+  Widest row All Files at 75 px
+  Toolbar items 9, toolbar height 44, status area 33 px
+  List pane collapsed, inspector 946 px
+  Preview canvas 1308x437 in a visible page of 0 px, section All Files
+  Restored place: search '', asset ''
+  Frames: tabs DqixThemedTabs at y=166 h=434 display 171+425, canvas DqixPixelCanvas at y=171 h=437
+  All Files status: All Files: loaded 104,031 entries from universal-inventory.json in 4396 ms; unknown 8,574, wrapper-only 504, refused 309. | build offer False
+  Problems: no clipping found
+  Control TableLayoutPanel 'ShellFrame' at -19989,-19955 958x594 visible True enabled True parent DqixTextureViewer
+  Control  MenuStrip 'MainMenu' at -19989,-19955 958x36 visible True enabled True parent ShellFrame
+  Control  FlowLayoutPanel 'MainToolbar' at -19989,-19919 958x44 visible True enabled True parent ShellFrame wrap True
+  Control   DqixModelButton 'ToolbarInspector' at -19983,-19915 144x36 visible True enabled False parent MainToolbar
+  Control   DqixModelButton 'ToolbarFocusPreview' at -19835,-19915 144x36 visible True enabled False parent MainToolbar
+  Control   DqixModelButton 'ToolbarExport' at -19687,-19915 90x36 visible True enabled True parent MainToolbar
+  Control   DqixModelButton 'ToolbarRefresh' at -19593,-19915 90x36 visible True enabled True parent MainToolbar
+  Control   Panel 'ToolbarSeparator' at -19493,-19910 1x20 visible True enabled True parent MainToolbar
+  Control   Label 'SearchLabel' at -19482,-19909 64x25 visible False enabled True parent MainToolbar
+  Control   TextBox 'Search' at -19410,-19910 170x31 visible False enabled True parent MainToolbar
+  Control   DqixModelButton 'ShellMode' at -19474,-19915 146x36 visible True enabled True parent MainToolbar
+  Control   DqixModelButton 'ShowDetails' at -19074,-19915 146x36 visible False enabled True parent MainToolbar
+  Control   FlowLayoutPanel 'AssetNavigation' at -19986,-19872 200x100 visible False enabled True parent  wrap False
+  Control    Button 'SectionAllFiles' at -19977,-19830 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionTextures' at -19977,-19768 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionSprites' at -19977,-19739 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionMaps' at -19977,-19677 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionModels' at -19977,-19648 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionPlayerPreview' at -19977,-19619 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionFonts' at -19977,-19536 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionSymbols' at -19977,-19507 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionAudio' at -19977,-19478 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionAnimations' at -19977,-19416 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionMovies' at -19977,-19387 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionText' at -19977,-19304 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionGameplay' at -19977,-19275 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionPackages' at -19977,-19246 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionGameFonts' at -19977,-19217 75x23 visible False enabled True parent AssetNavigation
+  Control    Button 'SectionResearch' at -19977,-19188 75x23 visible False enabled True parent AssetNavigation
+  Control     ComboBox 'BrowseMode' at -19983,-19869 121x33 visible False enabled True parent 
+  Control     FlowLayoutPanel 'CategoryFilter' at -19977,-19868 233x39 visible False enabled True parent  wrap False
+  Control     FlowLayoutPanel 'SubcategoryFilter' at -19744,-19868 261x39 visible False enabled True parent  wrap False
+  Control     FlowLayoutPanel 'SourceFilter' at -19483,-19868 250x39 visible False enabled True parent  wrap False
+  Control      CheckBox 'ExcludeSpriteTextures' at 29,115 90x29 visible False enabled True parent 
+  Control      CheckBox 'ExcludeModelTextures' at 29,156 125x29 visible False enabled True parent 
+  Control      CheckBox 'ExcludeMapTextures' at 29,197 82x29 visible False enabled True parent 
+  Control      DqixTileGallery 'ResultTiles' at -19983,-19867 0x0 visible False enabled True parent 
+  Control      ResultGrid 'SpriteResults' at -19983,-19867 240x150 visible False enabled True parent 
+  Control      ResultGrid 'Textures' at -19983,-19867 658x534 visible False enabled True parent 
+  Control      DqixThemedTabs 'InspectorTabs' at -19983,-19834 946x434 visible True enabled True parent 
+  Control         DqixPixelCanvas 'OriginalImagePreview' at -19979,-19829 1308x437 visible False enabled True parent 
+  Control          ComboBox 'TextureZoom' at 14,510 70x33 visible False enabled True parent 
+  Control          Button 'TextureZoomOut' at 14,549 75x35 visible False enabled True parent 
+  Control          Button 'TextureZoomIn' at 14,590 75x35 visible False enabled True parent 
+  Control          Button 'TextureFit' at 14,631 75x35 visible False enabled True parent 
+  Control          Button 'TextureOneToOne' at 14,672 75x35 visible False enabled True parent 
+  Control          ComboBox 'TexturePadding' at 14,900 54x33 visible False enabled True parent 
+  Control          ComboBox 'PreviewBackground' at 14,1011 115x33 visible False enabled True parent 
+  Control          CheckBox 'TransparencyCheckerboard' at 17,981 148x29 visible False enabled True parent 
+  Control          Button 'RelatedSpritePreview' at 14,1083 174x35 visible False enabled True parent 
+  Control          Button 'RelatedModels' at 14,1124 189x35 visible False enabled True parent 
+  Control         ComboBox 'SpriteSource' at 14,48 1x33 visible False enabled True parent 
+  Control         Label 'CellBankLabel' at 14,121 1x12 visible False enabled True parent 
+  Control         ComboBox 'CellBank' at 15,133 1x33 visible False enabled True parent 
+  Control         FlowLayoutPanel 'CellFrameTools' at 14,173 1x324 visible False enabled True parent  wrap True
+  Control          NumericUpDown 'CellFrame' at 18,216 70x31 visible False enabled False parent CellFrameTools
+  Control          Button 'CellFramePrevious' at 17,254 140x35 visible False enabled False parent CellFrameTools
+  Control          Button 'CellFrameNext' at 17,295 109x35 visible False enabled False parent CellFrameTools
+  Control          Button 'CellPlay' at 17,336 75x35 visible False enabled False parent CellFrameTools
+  Control          Button 'CellSlower' at 17,377 75x35 visible False enabled False parent CellFrameTools
+  Control          Button 'CellFaster' at 17,418 75x35 visible False enabled False parent CellFrameTools
+  Control          Button 'CellNormal' at 17,459 81x35 visible False enabled False parent CellFrameTools
+  Control          Label 'CellSpeed' at 18,505 30x25 visible False enabled True parent CellFrameTools
+  Control         Panel 'SpriteSurface' at 14,503 1x194 visible False enabled True parent 
+  Control          DqixPixelCanvas 'AssembledSpritePreview' at 14,503 1x194 visible False enabled True parent SpriteSurface
+  Control          ComboBox 'TextureZoom' at 14,48 70x33 visible False enabled True parent 
+  Control          Button 'TextureZoomOut' at 14,48 75x35 visible False enabled True parent 
+  Control          Button 'TextureZoomIn' at 14,48 75x35 visible False enabled True parent 
+  Control          Button 'TextureFit' at 14,48 75x35 visible False enabled True parent 
+  Control          Button 'TextureOneToOne' at 14,48 75x35 visible False enabled True parent 
+  Control          ComboBox 'TexturePadding' at 14,48 54x33 visible False enabled True parent 
+  Control          Button 'ExportCurrentSpritePng' at 14,85 185x35 visible False enabled False parent 
+  Control          Button 'ExportAnimatedGif' at 14,126 195x35 visible False enabled False parent 
+  Control          ComboBox 'Clip' at 14,85 160x33 visible False enabled True parent 
+  Control          Button 'PlayAnimation' at 14,124 75x35 visible False enabled False parent 
+  Control          Button 'SlowerAnimation' at 14,165 75x35 visible False enabled True parent 
+  Control          Button 'FasterAnimation' at 14,206 75x35 visible False enabled True parent 
+  Control          Button 'NormalAnimation' at 14,247 81x35 visible False enabled True parent 
+  Control          Button 'AdvancedAnimation' at 14,325 113x35 visible False enabled True parent 
+  Control         TableLayoutPanel 'AnimationAdvancedPanel' at 11,45 200x100 visible False enabled True parent 
+  Control           NumericUpDown 'Frame' at 14,110 65x31 visible False enabled True parent 
+  Control           NumericUpDown 'PreviewUpdateRate' at 14,209 70x31 visible False enabled True parent 
+  Control       TabPage 'PaletteTab' at -19979,-19829 17x0 visible False enabled True parent InspectorTabs
+  Control         Label 'PaletteSummary' at 14,45 11x37 visible False enabled True parent 
+  Control         DataGridView 'PaletteGrid' at 14,85 11x1 visible False enabled True parent 
+  Control       TabPage 'ModelTab' at -19979,-19829 17x0 visible False enabled True parent InspectorTabs
+  Control       TabPage 'ResearchTab' at -19979,-19829 17x0 visible False enabled True parent InspectorTabs
+  Control         TabControl 'ResearchPages' at 11,165 370x385 visible False enabled True parent 
+  Control           DataGridView 'Proposals' at 11,296 102x0 visible False enabled True parent 
+  Control            Panel 'ResearchGuidePanel' at 12,46 330x286 visible False enabled True parent 
+  Control             Label 'ResearchGuideHeading' at 20,54 295x25 visible False enabled True parent ResearchGuidePanel
+  Control             TextBox 'ResearchGuideText' at 22,80 310x168 visible False enabled True parent ResearchGuidePanel
+  Control             Button 'ToggleResearchGuideDetail' at 20,252 224x35 visible False enabled True parent ResearchGuidePanel
+  Control             Button 'ShowResearchVerySimple' at 20,284 149x35 visible False enabled True parent ResearchGuidePanel
+  Control             Button 'HideResearchGuide' at 178,284 159x35 visible False enabled True parent ResearchGuidePanel
+  Control            TextBox 'ProposalName' at 22,81 330x31 visible False enabled False parent 
+  Control            TextBox 'Author' at 22,143 330x31 visible False enabled False parent 
+  Control            TextBox 'ProposalRationale' at 22,205 330x60 visible False enabled False parent 
+  Control            CheckBox 'ManualReferenceAcknowledged' at 20,269 335x29 visible False enabled True parent 
+  Control            TextBox 'ReferenceRepository' at 22,331 330x31 visible False enabled True parent 
+  Control            TextBox 'ReferenceCommit' at 22,393 330x31 visible False enabled True parent 
+  Control            ComboBox 'ReferenceRegion' at 20,453 330x33 visible False enabled True parent 
+  Control            TextBox 'ReferenceModule' at 22,519 330x31 visible False enabled True parent 
+  Control            TextBox 'ReferenceAddress' at 22,581 330x31 visible False enabled True parent 
+  Control            TextBox 'ReferenceSymbol' at 22,643 330x31 visible False enabled True parent 
+  Control            Button 'CreateProposal' at 20,678 239x35 visible False enabled False parent 
+  Control            Button 'UpdateProposal' at 20,719 225x35 visible False enabled False parent 
+  Control            TextBox 'Reviewer' at 22,787 330x31 visible False enabled True parent 
+  Control            TextBox 'ReviewRationale' at 22,849 330x50 visible False enabled True parent 
+  Control            Button 'ReviewProposal' at 20,903 275x35 visible False enabled False parent 
+  Control            Button 'ShowReviewHistoryDetail' at 20,944 177x35 visible False enabled True parent 
+  Control            Label 'SelectedReviewSummary' at 21,983 328x85 visible False enabled True parent 
+  Control            Button 'CheckCitations' at 20,1070 140x35 visible False enabled False parent 
+  Control            Label 'CitationSummary' at 21,1109 335x85 visible False enabled True parent 
+  Control            ListBox 'CitationResults' at 22,1198 330x110 visible False enabled True parent 
+  Control           TextBox 'ResearchEvidence' at 13,274 362x120 visible False enabled True parent 
+  Control            Button 'Back' at 14,48 75x35 visible False enabled True parent 
+  Control            Button 'Forward' at 95,48 87x35 visible False enabled True parent 
+  Control            TextBox 'SearchProposals' at 16,91 200x31 visible False enabled True parent 
+  Control            Button 'ShowReviewHistory' at 14,126 180x35 visible False enabled True parent 
+  Control            Label 'SelectedResearchAsset' at 14,164 317x50 visible False enabled True parent 
+  Control            Button 'OpenSourceInvestigation' at 14,217 194x35 visible False enabled True parent 
+  Control            Button 'GoToCitationCheck' at 214,217 144x35 visible False enabled False parent 
+  Control            Button 'ToggleResearchGuide' at 14,258 118x35 visible False enabled True parent 
+  Control           DataGridView 'ImportConflicts' at 11,292 362x100 visible False enabled True parent 
+  Control            TextBox 'ReportPath' at 16,100 400x31 visible False enabled True parent 
+  Control            Button 'ChooseReport' at 14,135 177x35 visible False enabled True parent 
+  Control            Button 'ExportReport' at 14,176 207x35 visible False enabled False parent 
+  Control            TextBox 'ImportPath' at 16,244 400x31 visible False enabled True parent 
+  Control            Button 'ChooseImport' at 14,279 141x35 visible False enabled True parent 
+  Control            Button 'PreviewImport' at 161,279 141x35 visible False enabled False parent 
+  Control            Button 'ApplyImport' at 14,320 203x35 visible False enabled False parent 
+  Control          TabPage 'SourceInvestigationPage' at 15,199 362x347 visible False enabled True parent ResearchPages
+  Control           Panel 'InvestigationEvidencePanel' at 15,566 336x170 visible False enabled True parent SourceInvestigationPage
+  Control            TextBox 'InvestigationDetails' at 17,568 186x170 visible False enabled True parent InvestigationEvidencePanel
+  Control            PictureBox 'InvestigationPreview' at 202,567 150x170 visible False enabled True parent InvestigationEvidencePanel
+  Control            ComboBox 'InvestigationAssets' at 18,77 250x33 visible False enabled True parent 
+  Control            ComboBox 'InvestigationReferences' at 18,141 300x33 visible False enabled True parent 
+  Control            Button 'UseInvestigationCitation' at 18,180 239x35 visible False enabled False parent 
+  Control            Button 'InvestigateMonsterPilot' at 18,52 250x35 visible False enabled True parent 
+  Control            Button 'CancelMonsterInvestigation' at 18,93 179x35 visible False enabled False parent 
+  Control            Label 'InvestigationStatus' at 18,131 308x100 visible False enabled True parent 
+  Control         Label 'ResearchStatus' at 11,550 370x55 visible False enabled True parent 
+  Control          TextBox 'PortableRoot' at 20,79 240x31 visible False enabled True parent 
+  Control          TextBox 'ProjectName' at 141,116 130x31 visible False enabled True parent 
+  Control          Button 'NewProject' at 18,151 117x35 visible False enabled True parent 
+  Control          TextBox 'ProjectPath' at 20,194 260x31 visible False enabled True parent 
+  Control          Button 'OpenProject' at 18,229 126x35 visible False enabled True parent 
+  Control          Button 'CloseProject' at 150,229 125x35 visible False enabled True parent 
+  Control          Button 'OpenSourceRepair' at 18,270 97x35 visible False enabled True parent 
+  Control          Label 'ProjectSourceStatus' at 19,309 313x60 visible False enabled True parent 
+  Control          Button 'ConnectProjectSource' at 18,371 204x35 visible False enabled False parent 
+  Control          Button 'ClearProjectSource' at 18,412 178x35 visible False enabled False parent 
+  Control          Button 'SaveResearch' at 202,412 129x35 visible False enabled False parent 
+  Control          Button 'RecoverResearch' at 18,453 205x35 visible False enabled False parent 
+  Control       TabPage 'AudioTab' at -19979,-19829 17x0 visible False enabled True parent InspectorTabs
+  Control        DqixAudioBrowser 'AudioBrowser' at -19979,-19829 17x0 visible False enabled True parent AudioTab
+  Control          ListBox 'AudioRows' at 28,87 756x4 visible False enabled True parent 
+  Control          ListBox 'AudioParts' at 26,-74 756x1 visible False enabled True parent 
+  Control           ListBox 'AudioSequences' at 110,50 260x80 visible False enabled True parent 
+  Control           Label 'AudioSequenceInfo' at 374,45 188x25 visible False enabled True parent 
+  Control           Label 'AudioLimits' at 14,131 750x50 visible False enabled True parent 
+  Control           Button 'PlayAudioWav' at 14,48 75x35 visible False enabled True parent 
+  Control           Button 'PauseAudio' at 95,48 75x35 visible False enabled False parent 
+  Control           Button 'StopAudio' at 176,48 75x35 visible False enabled False parent 
+  Control           Button 'CancelAudioWork' at 257,48 75x35 visible False enabled False parent 
+  Control           TrackBar 'AudioVolume' at 338,48 90x69 visible False enabled True parent 
+  Control           TrackBar 'AudioSeek' at 434,48 160x69 visible False enabled True parent 
+  Control           Label 'AudioDuration' at 600,45 103x25 visible False enabled True parent 
+  Control           CheckBox 'AudioRepeat' at 14,123 92x29 visible False enabled True parent 
+  Control           Button 'ExportAudioWav' at 112,123 116x35 visible False enabled False parent 
+  Control           Button 'ExportAudioNative' at 234,123 125x35 visible False enabled False parent 
+  Control           Button 'ExportAudioMidi' at 365,123 129x35 visible False enabled False parent 
+  Control           Button 'PlayAudioSequence' at 112,123 133x35 visible False enabled False parent 
+  Control           Button 'AudioSequenceDuration' at 251,123 161x35 visible False enabled False parent 
+  Control           Button 'ExportAudioSequenceWav' at 181,164 207x35 visible False enabled False parent 
+  Control           Button 'ExportAudioSequenceNative' at 394,164 149x35 visible False enabled False parent 
+  Control           Button 'ExportAudioSequenceBatch' at 549,164 202x35 visible False enabled False parent 
+  Control           Button 'ExportAudioSequenceMidiBatch' at 14,205 190x35 visible False enabled False parent 
+  Control           Button 'ExportAudioPartsBatch' at 210,205 190x35 visible False enabled False parent 
+  Control          Label 'AudioStatus' at 26,9 242x25 visible False enabled True parent 
+  Control          Label 'AudioBanks' at 26,34 0x25 visible False enabled True parent 
+  Control       TabPage 'AnimationsTab' at -19979,-19829 17x0 visible False enabled True parent InspectorTabs
+  Control        AnimationsPage 'AnimationsPage' at -19979,-19829 17x0 visible False enabled True parent AnimationsTab
+  Control         DqixThemedSplit 'AnimationsSplit' at -19979,-19793 17x0 visible False enabled True parent AnimationsPage
+  Control           ListBox 'AnimationList' at 13,47 50x100 visible False enabled True parent 
+  Control           TableLayoutPanel 'AnimationPreviewHost' at 11,45 94x100 visible False enabled True parent 
+  Control             FlowLayoutPanel 'AnimationTransportRow' at 14,48 82x75 visible False enabled True parent  wrap False
+  Control             Button 'PlayAnimation' at 17,51 75x35 visible False enabled False parent AnimationTransportRow
+  Control             Button 'StepAnimationBack' at 98,51 75x35 visible False enabled False parent AnimationTransportRow
+  Control             Button 'StepAnimationForward' at 179,51 75x35 visible False enabled False parent AnimationTransportRow
+  Control             CheckBox 'LoopAnimation' at 263,55 79x29 visible False enabled True parent AnimationTransportRow
+  Control             TrackBar 'AnimationTimeline' at 349,51 180x69 visible False enabled False parent AnimationTransportRow
+  Control             NumericUpDown 'AnimationFrameNumber' at 82,48 64x31 visible False enabled False parent 
+  Control             Label 'AnimationPreviewStatus' at 157,49 40x20 visible False enabled True parent 
+  Control             PictureBox 'AnimationFramePreview' at 15,173 82x1 visible False enabled True parent 
+  Control          ComboBox 'AnimationKindFilter' at 71,48 160x33 visible False enabled True parent 
+  Control          Button 'RescanAnimations' at 237,48 76x35 visible False enabled True parent 
+  Control          Button 'ExportAnimationClip' at 319,48 165x35 visible False enabled False parent 
+  Control       TabPage 'MoviesTab' at -19979,-19829 17x0 visible False enabled True parent InspectorTabs
+  Control        MoviesPage 'MoviesPage' at -19979,-19829 17x0 visible False enabled True parent MoviesTab
+  Control           ListBox 'MovieList' at 13,47 150x50 visible False enabled True parent 
+  Control           TextBox 'MovieDetails' at 13,47 150x46 visible False enabled True parent 
+  Control         Splitter 'MovieStageSplitter' at -20308,-19793 6x0 visible False enabled True parent MoviesPage
+  Control         Panel 'MovieStage' at -20302,-19793 340x0 visible False enabled True parent MoviesPage
+  Control          DqixMoviePlayer 'MoviePlayer' at -20298,-19789 332x0 visible False enabled True parent MovieStage
+  Control          Button 'PlayMovie' at 14,48 75x35 visible False enabled False parent 
+  Control          Button 'PauseMovie' at 95,48 75x35 visible False enabled False parent 
+  Control          Button 'StopMovie' at 176,48 75x35 visible False enabled False parent 
+  Control          TrackBar 'MovieSeek' at 257,48 160x69 visible False enabled False parent 
+  Control          Label 'MoviePosition' at 424,53 103x25 visible False enabled True parent 
+  Control          Button 'ExportMovieMp4' at 534,48 126x35 visible False enabled False parent 
+  Control          Label 'MovieExportSizeLabel' at 671,53 63x25 visible False enabled True parent 
+  Control          ComboBox 'MovieExportSize' at 739,48 86x33 visible False enabled True parent 
+  Control          Button 'RescanMovies' at 534,48 76x35 visible False enabled True parent 
+  Control          ComboBox 'MovieScaleMode' at 698,48 70x33 visible False enabled True parent 
+  Control         Label 'MovieStatus' at -19979,-19873 17x44 visible False enabled True parent MoviesPage
+  Control       TabPage 'AllFilesTab' at -19979,-19829 938x425 visible True enabled True parent InspectorTabs
+  Control        AllFilesPage 'AllFilesPage' at -19979,-19829 938x425 visible True enabled True parent AllFilesTab
+  Control         DqixThemedSplit 'AllFilesSplit' at -19979,-19245 938x0 visible True enabled True parent AllFilesPage
+  Control           ListBox 'AllFilesList' at -19979,-19245 418x0 visible True enabled True parent 
+  Control           Panel 'AllFilesRightHost' at -19557,-19245 516x0 visible True enabled True parent 
+  Control            TableLayoutPanel 'AllFilesRight' at -19557,-19245 80x638 visible True enabled True parent AllFilesRightHost
+  Control             TextBox 'AllFilesDetails' at -19548,-19236 66x74 visible True enabled True parent AllFilesRight
+  Control             FlowLayoutPanel 'AllFilesHexTools' at -19550,-19158 66x214 visible True enabled True parent AllFilesRight wrap True
+  Control             TextBox 'AllFileOffset' at -19545,-19120 90x31 visible True enabled True parent AllFilesHexTools
+  Control             TextBox 'AllFileLength' at -19545,-19025 70x31 visible True enabled True parent AllFilesHexTools
+  Control             Button 'ShowByteRange' at -19547,-18990 114x35 visible True enabled True parent AllFilesHexTools
+  Control             Label 'AllFilesHexLabel' at -19546,-18944 55x50 visible True enabled True parent AllFilesHexTools
+  Control             Label 'AllFilesHexNote' at -19550,-18941 66x300 visible True enabled True parent AllFilesRight
+  Control             TextBox 'AllFileHex' at -19548,-18636 66x74 visible True enabled True parent AllFilesRight
+  Control         FlowLayoutPanel 'AllFilesBreadcrumbs' at -19979,-19277 938x32 visible True enabled True parent AllFilesPage wrap False
+  Control          Button 'AllFilesCrumbAll' at -19976,-19274 99x35 visible True enabled False parent AllFilesBreadcrumbs
+  Control         FlowLayoutPanel 'AllFilesNavBar' at -19979,-19710 938x433 visible True enabled True parent AllFilesPage wrap True
+  Control          ComboBox 'AllFilesSortOrder' at -19923,-19707 183x33 visible True enabled True parent AllFilesNavBar
+  Control          Button 'AllFilesPageFirst' at -19734,-19707 75x35 visible True enabled False parent AllFilesNavBar
+  Control          Button 'AllFilesPagePrev' at -19653,-19707 75x35 visible True enabled False parent AllFilesNavBar
+  Control          Button 'AllFilesPageNext' at -19572,-19707 75x35 visible True enabled True parent AllFilesNavBar
+  Control          Button 'AllFilesPageLast' at -19491,-19707 75x35 visible True enabled True parent AllFilesNavBar
+  Control          Label 'AllFilesPageLabel' at -19407,-19702 146x25 visible True enabled True parent AllFilesNavBar
+  Control          Button 'AllFilesOpenChildren' at -19252,-19707 133x35 visible True enabled False parent AllFilesNavBar
+  Control          Button 'OpenInViewer' at -19976,-19666 140x35 visible True enabled False parent AllFilesNavBar
+  Control          Button 'ExtractSelectedFiles' at -19976,-19438 155x35 visible False enabled False parent AllFilesNavBar
+  Control          Button 'ExportTextureMemberPng' at -19976,-19397 125x35 visible False enabled False parent AllFilesNavBar
+  Control          Button 'ExportTextureMemberClips' at -19976,-19356 125x35 visible False enabled False parent AllFilesNavBar
+  Control          Button 'ExportPackageZip' at -19976,-19315 115x35 visible False enabled False parent AllFilesNavBar
+  Control          Button 'AllFilesBuildInventory' at -19979,-19710 75x23 visible False enabled False parent AllFilesNavBar
+  Control          ProgressBar 'AllFilesExtractProgress' at -19979,-19710 120x16 visible False enabled True parent AllFilesNavBar
+  Control          Button 'AllFilesCancelExtract' at -19979,-19710 75x23 visible False enabled True parent AllFilesNavBar
+  Control         FlowLayoutPanel 'AllFilesTools' at -19979,-19829 938x119 visible True enabled True parent AllFilesPage wrap True
+  Control          TextBox 'AllFilesSearch' at -19906,-19824 190x31 visible True enabled True parent AllFilesTools
+  Control          ComboBox 'AllFilesCategoryFilter' at -19712,-19826 185x33 visible True enabled True parent AllFilesTools
+  Control          ComboBox 'AllFilesFormatFilter' at -19521,-19826 165x33 visible True enabled True parent AllFilesTools
+  Control          ComboBox 'AllFilesExtensionFilter' at -19350,-19826 155x33 visible True enabled True parent AllFilesTools
+  Control          ComboBox 'AllFilesContainerFilter' at -19976,-19787 360x33 visible True enabled True parent AllFilesTools
+  Control          ComboBox 'AllFilesStatusFilter' at -19610,-19787 243x33 visible True enabled True parent AllFilesTools
+  Control          ComboBox 'AllFilesExtractionFilter' at -19361,-19787 154x33 visible True enabled True parent AllFilesTools
+  Control          CheckBox 'AllFilesUnknownsOnly' at -19975,-19743 160x29 visible True enabled True parent AllFilesTools
+  Control          Button 'AllFilesResetFilters' at -19808,-19748 112x35 visible True enabled True parent AllFilesTools
+  Control         Label 'AllFilesStatus' at -19979,-19462 938x58 visible True enabled True parent AllFilesPage
+  Control       TabPage 'TextTab' at -19979,-19829 17x0 visible False enabled True parent InspectorTabs
+  Control        TabControl 'TextViews' at -19979,-19829 17x0 visible False enabled True parent TextTab
+  Control         TabPage 'StringsPage' at -19975,-19795 9x0 visible False enabled True parent TextViews
+  Control          DqixTextBrowser 'TextBrowser' at -19975,-19795 9x0 visible False enabled True parent StringsPage
+  Control            ListBox 'TextTables' at 28,87 507x4 visible False enabled True parent 
+  Control            ListBox 'TextRecords' at 28,8 507x4 visible False enabled True parent 
+  Control            TextBox 'TextRecordDetail' at 28,-176 507x84 visible False enabled True parent 
+  Control             ComboBox 'TextOrder' at 14,48 190x33 visible False enabled True parent 
+  Control             Button 'CancelTextLoad' at 14,48 113x35 visible False enabled False parent 
+  Control             TextBox 'TextSearch' at 203,50 260x31 visible False enabled True parent 
+  Control             Button 'ExportTextTable' at 14,89 202x35 visible False enabled True parent 
+  Control             Button 'ExportTextCsv' at 222,89 186x35 visible False enabled True parent 
+  Control             ComboBox 'TextFilter' at 14,89 150x33 visible False enabled True parent 
+  Control             ComboBox 'TextSort' at 170,89 150x33 visible False enabled True parent 
+  Control             ComboBox 'TextLanguage' at 14,128 190x33 visible False enabled True parent 
+  Control             Label 'TextFieldInfo' at 210,125 264x25 visible False enabled True parent 
+  Control            Label 'TextStatus' at 26,34 507x25 visible False enabled True parent 
+  Control         TabPage 'GameplayPage' at -19975,-19795 9x0 visible False enabled True parent TextViews
+  Control          DqixGameplayGrid 'GameplayGrid' at -19975,-19795 9x0 visible False enabled True parent GameplayPage
+  Control             Button 'CancelGameplayWork' at 460,48 75x35 visible False enabled False parent 
+  Control             ComboBox 'GameplayFamily' at 541,48 220x33 visible False enabled True parent 
+  Control             TextBox 'GameplaySearch' at 16,91 220x31 visible False enabled True parent 
+  Control             Button 'GameplayExportCsv' at 240,89 187x35 visible False enabled True parent 
+  Control             Label 'GameplayFieldNote' at 14,123 894x25 visible False enabled True parent 
+  Control       TabPage 'PlayerPreviewTab' at -19979,-19829 17x0 visible False enabled True parent InspectorTabs
+  Control        DqixPlayerPreviewBrowser 'PlayerPreviewBrowser' at 11,45 17x0 visible False enabled True parent PlayerPreviewTab
+  Control           Label 'PlayerPreviewHeading' at 17,53 416x25 visible False enabled True parent 
+  Control           CheckBox 'ShowDiagnosticPreview' at 17,86 235x29 visible False enabled True parent 
+  Control          Panel 'PlayerPreviewHost' at 14,124 11x1 visible False enabled True parent 
+  Control           Panel 'DiagnosticPreviewPanel' at 14,124 200x100 visible False enabled True parent PlayerPreviewHost
+  Control            TableLayoutPanel 'DiagnosticLayout' at 14,124 200x100 visible False enabled True parent DiagnosticPreviewPanel
+  Control             TextBox 'InventorySearch' at 16,85 220x31 visible False enabled True parent 
+  Control             ListBox 'EquipmentRows' at 19,207 84x4 visible False enabled True parent DiagnosticLayout
+  Control             PictureBox 'PlayerPreviewCanvas' at 22,106 664x1 visible False enabled True parent 
+  Control             Label 'CameraState' at 14,86 264x25 visible False enabled True parent 
+  Control             ComboBox 'PlayerAnimation' at 114,48 121x33 visible False enabled True parent 
+  Control             Button 'RequestPlayerPreviewPng' at 241,48 125x35 visible False enabled True parent 
+  Control             Button 'RequestPlayerPreviewGif' at 372,48 116x35 visible False enabled True parent 
+  Control             Label 'PlayerPreviewStatus' at 17,174 167x50 visible False enabled True parent DiagnosticLayout
+  Control           Panel 'Stage0Host' at 14,124 11x1 visible False enabled True parent PlayerPreviewHost
+  Control            DqixPlayerStage0Panel 'PlayerStage0Panel' at 14,124 11x360 visible False enabled True parent Stage0Host
+  Control             ComboBox 'Stage0Rig' at 70,207 240x33 visible False enabled True parent 
+  Control             ComboBox 'Stage0WeaponPosition' at 392,207 110x33 visible False enabled True parent 
+  Control             ComboBox 'Stage0Clip' at 563,207 430x33 visible False enabled True parent 
+  Control             Button 'Stage0PlayPause' at 999,207 75x35 visible False enabled False parent 
+  Control             CheckBox 'Stage0SmoothMotion' at 1085,211 165x29 visible False enabled False parent 
+  Control             ComboBox 'Stage0Speed' at 1331,207 70x33 visible False enabled False parent 
+  Control             Button 'Stage0Render' at 1407,207 77x35 visible False enabled True parent 
+  Control             Button 'Stage0RotateLeft' at 1490,207 103x35 visible False enabled True parent 
+  Control             Button 'Stage0RotateRight' at 1599,207 115x35 visible False enabled True parent 
+  Control             Button 'Stage0ZoomIn' at 1720,207 87x35 visible False enabled True parent 
+  Control             Button 'Stage0ZoomOut' at 1813,207 82x35 visible False enabled True parent 
+  Control             Label 'Stage0CameraState' at 1901,204 274x25 visible False enabled True parent 
+  Control             PictureBox 'Stage0Canvas' at 24,252 2155x199 visible False enabled True parent 
+  Control             Label 'Stage0Status' at 23,453 486x25 visible False enabled True parent 
+  Control       TabPage 'MapTab' at -19979,-19829 17x0 visible False enabled True parent InspectorTabs
+  Control          DqixMapBrowser 'MapBrowser' at 11,45 150x50 visible False enabled True parent 
+  Control             ListBox 'MapSource' at 13,47 300x100 visible False enabled True parent 
+  Control             DqixTileGallery 'MapTiles' at 11,45 0x0 visible False enabled True parent 
+  Control             TextBox 'MapSearch' at 320,50 590x31 visible False enabled True parent 
+  Control             Label 'MapStatus' at 318,45 487x25 visible False enabled True parent 
+  Control             DqixPixelCanvas 'MapPreview' at 318,73 590x1 visible False enabled True parent 
+  Control             NumericUpDown 'MapTile' at 432,63 120x31 visible False enabled True parent 
+  Control             Button 'InspectMapTile' at 558,63 158x35 visible False enabled False parent 
+  Control             Button 'OpenMapArea' at 321,104 211x35 visible False enabled False parent 
+  Control             TextBox 'MapDetails' at 320,19 590x125 visible False enabled True parent 
+  Control             ComboBox 'MapId' at 68,48 150x33 visible False enabled True parent 
+  Control             CheckBox 'AutoSelect3DMap' at 229,51 197x29 visible False enabled True parent 
+  Control             Button 'ExportMapImage' at 433,48 180x35 visible False enabled False parent 
+  Control             Button 'ExportMapGeometry' at 619,48 208x35 visible False enabled False parent 
+  Control             Button 'ExportMapScene' at 833,48 172x35 visible False enabled False parent 
+  Control             ComboBox 'MapTimeOfDay' at 433,48 96x33 visible False enabled False parent 
+  Control             Button 'FitMapView' at 535,48 75x35 visible False enabled False parent 
+  Control             Button 'FocusMapObject' at 616,48 137x35 visible False enabled False parent 
+  Control             CheckBox 'CollisionLayer' at 764,51 199x29 visible False enabled True parent 
+  Control             TreeView 'MapObjects' at 13,47 200x400 visible False enabled True parent 
+  Control             FlowLayoutPanel 'MapTextureVersionPanel' at 11,45 200x100 visible False enabled True parent  wrap False
+  Control             Label 'MapTextureVersionTitle' at 18,47 129x25 visible False enabled True parent MapTextureVersionPanel
+  Control             FlowLayoutPanel 'MapTextureVersionOptions' at 18,75 0x0 visible False enabled True parent MapTextureVersionPanel wrap False
+  Control             PictureBox 'MapCanvas' at 11,45 596x400 visible False enabled True parent 
+  Control             DqixMapCollisionLayerView 'MapCollisionView' at 11,45 0x0 visible False enabled True parent 
+  Control            Label 'MapViewStatus' at 14,-234 144x325 visible False enabled True parent 
+  Control       TabPage 'PackageTab' at -19979,-19829 17x0 visible False enabled True parent InspectorTabs
+  Control        DqixPackagePanel 'PackagePanel' at -19979,-19829 17x0 visible False enabled True parent PackageTab
+  Control         ListView 'PackageMembers' at -19979,-19699 17x0 visible False enabled True parent PackagePanel
+  Control         TextBox 'PackageMemberDetails' at -19977,-19937 17x110 visible False enabled True parent PackagePanel
+  Control         Label 'PackageStatus' at -19979,-19724 1694x25 visible False enabled True parent PackagePanel
+  Control          ComboBox 'PackageList' at 14,223 121x33 visible False enabled True parent 
+  Control          Button 'OpenPackageMember' at 14,262 138x35 visible False enabled True parent 
+  Control          Button 'ExtractPackageMember' at 14,303 158x35 visible False enabled True parent 
+  Control          Button 'ExportPackageMemberPng' at 14,344 125x35 visible False enabled True parent 
+  Control          Button 'ExportPackageOriginal' at 14,385 274x35 visible False enabled True parent 
+  Control          Button 'ExportPackageMembers' at 14,426 286x35 visible False enabled True parent 
+  Control          Button 'ExportPackageZip' at 14,467 115x35 visible False enabled True parent 
+  Control       TabPage 'GameFontTab' at -19979,-19829 17x0 visible False enabled True parent InspectorTabs
+  Control        DqixGameFontPanel 'GameFontPanel' at -19979,-19829 17x0 visible False enabled True parent GameFontTab
+  Control         DqixPixelCanvas 'GameFontPicture' at -19979,-19631 17x0 visible False enabled True parent GameFontPanel
+  Control         Label 'GameFontStatus' at -19979,-19656 1725x25 visible False enabled True parent GameFontPanel
+  Control          ComboBox 'GameFontBank' at 14,148 121x33 visible False enabled True parent 
+  Control          TextBox 'GameFontText' at 16,289 360x31 visible False enabled True parent 
+  Control          TextBox 'GameFontLookup' at 16,476 90x31 visible False enabled True parent 
+  Control          Label 'GameFontLookupInfo' at 14,508 23x625 visible False enabled True parent 
+  Control          CheckBox 'GameFontAtlasToggle' at 14,1136 125x29 visible False enabled True parent 
+  Control          Button 'ExportGameFontOriginal' at 14,1171 197x35 visible False enabled True parent 
+  Control          Button 'ExportGameFontSheet' at 14,1212 205x35 visible False enabled True parent 
+  Control      FlowLayoutPanel 'InspectorHeading' at -19983,-19867 946x33 visible True enabled True parent  wrap True
+  Control       Label 'SectionHeading' at -19976,-19863 325x25 visible True enabled True parent InspectorHeading
+  Control       Button 'BackToAllFiles' at -19983,-19867 75x23 visible False enabled True parent InspectorHeading
+  Control     Button 'PreviousPage' at -19974,-19285 89x35 visible False enabled True parent 
+  Control     Button 'NextPage' at -19879,-19285 75x35 visible False enabled True parent 
+  Control     Button 'SelectAllMatches' at -19798,-19285 161x35 visible False enabled False parent 
+  Control     Button 'ClearPicks' at -19631,-19285 135x35 visible False enabled True parent 
+  Control     Button 'SelectSpriteTextures' at -19983,-19294 75x23 visible False enabled False parent 
+  Control     Button 'ExportGltf' at -19490,-19285 123x35 visible False enabled False parent 
+  Control     Button 'ExportObj' at -19361,-19285 120x35 visible False enabled False parent 
+  Control     Button 'ExportGlb' at -19235,-19285 120x35 visible False enabled False parent 
+  Control     Button 'ExportOriginals' at -19109,-19285 202x35 visible False enabled False parent 
+  Control     Button 'ExportPreview' at -19974,-19244 151x35 visible False enabled True parent 
+  Control     ComboBox 'SavedSelection' at -19832,-19244 160x33 visible False enabled True parent 
+  Control     Button 'SaveSelection' at -19666,-19244 133x35 visible False enabled True parent 
+  Control     Button 'LoadSelection' at -19527,-19244 135x35 visible False enabled True parent 
+  Control  StatusStrip 'StatusArea' at -19989,-19394 958x33 visible True enabled True parent ShellFrame

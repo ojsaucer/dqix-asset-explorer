@@ -1,0 +1,11 @@
+id	status	detail
+ATTACH	INFO	attached pid=27828 hwnd=40372708 title=[DQIX private library - original images and previews] responsive=True
+ATTACH	PASS	inventoryReady=True status=[All Files: loaded 104,031 entries from universal-inventory.json in 5744 ms; unknown 8,574, wrapper-only 504, refused 309.]
+TIMING	PASS	page_change nextMs=2865 label=[Page 2 of 209] firstMs=2927 label=[Page 1 of 209]
+TIMING	PASS	search set=[slime] firstRowMs=2482 status=[All Files: 4 of 104,031 entries | page 1-4 of 4 | unknown 8,574 | refused 309]
+EXTRACT	FAIL	member=[d_h050a.nsbmd] EX: Button not found: ExtractSelectedFiles @L235
+EXTRACT	FAIL	member=[d_h050a.nsbtx] EX: Button not found: ExtractSelectedFiles @L235
+EXTRACT	FAIL	member=[d_hane.nsbmd] EX: Button not found: ExtractSelectedFiles @L235
+EXTRACT	FAIL	member=[d_hane.nsbca] EX: Button not found: ExtractSelectedFiles @L235
+TIMING	PASS	close ms=1392 clean=True killed=0
+RC-EXTRACT	INFO	end dqixProcesses=0

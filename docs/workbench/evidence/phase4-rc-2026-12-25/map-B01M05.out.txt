@@ -1,0 +1,10 @@
+MapId = B01M05
+Scene = J:\q4-rc-2026-12-25\exports\map-B01M05\B01M05.gltf
+Buffer = J:\q4-rc-2026-12-25\exports\map-B01M05\B01M05.bin
+Scene nodes = 12, meshes = 4, materials = 16, images = 16
+Model parts = 16, vertices = 12114, triangles = 636
+Model bounds = -140 -4.8516 -138.1328 / 140 60.625 138.1328
+Collision nodes = 0, parts = 0, vertices = 0, triangles = 0
+Missing components = 0, missing markers = 0, omitted rotations = 0
+Report = J:\q4-rc-2026-12-25\exports\map-B01M05\B01M05.scene.json
+Archives = C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\b-251d452f2153\UNPACKED\data\data\map\B01M05.ambl fe7aea94b26a3c9403dbe52b1d4e92f4a75dd3703a36ecb37c26a7bf7501e5e7, C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\b-251d452f2153\UNPACKED\data\data\map\B01M05.amdj 5a5c50691728b2eaa1d1af3c038b7f79059e2ac6e1957a948fac44334126d8bf

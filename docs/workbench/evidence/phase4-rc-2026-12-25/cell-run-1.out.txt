@@ -1,0 +1,25 @@
+cell banks in the workspace 138
+inst_obj.NCER: inst_obj.NCER: 16 cell(s) with 26 object(s) decoded, 1 label(s), selector scale 0.
+inst_obj.NANR: inst_obj.NANR: 1 sequence(s) with 6 frame(s) decoded, 1 label(s), first at 0 cell.
+sequence 0: 6 frame(s), sequence, cell type 1, repeat, 48 tick(s) at 60 Hz
+  frame 0 duration 8 shows cell 0 at the cell origin -> inst_obj-68704b02-s0-frame00-cell00.png 16x16 sha256 bfb5eda219062c92deac16fb759475c45c6c9e511a92f42134518d84603d6c00
+  frame 1 duration 8 shows cell 1 at the cell origin -> inst_obj-68704b02-s0-frame01-cell01.png 16x16 sha256 4f398c65a59a869c48ee1a6421a3322e04f9f9a50562ab291e28acad2e2a1b4c
+  frame 2 duration 8 shows cell 2 at the cell origin -> inst_obj-68704b02-s0-frame02-cell02.png 16x16 sha256 e5d4938cfb8ac9a37a5a6ecc5379a491a1803fb5ff81d9597bf5b3cb5e6b820d
+  frame 3 duration 8 shows cell 3 at the cell origin -> inst_obj-68704b02-s0-frame03-cell03.png 16x16 sha256 dc00edf3b1757bf9d3b1789784e82f81423991c01ad528f487e67e5295a16190
+  frame 4 duration 8 shows cell 4 at the cell origin -> inst_obj-68704b02-s0-frame04-cell04.png 16x16 sha256 7865ed26a1c9cc6a28f75b63e97ca539f14958921f0cd80463f8a037215a026b
+  frame 5 duration 8 shows cell 5 at the cell origin -> inst_obj-68704b02-s0-frame05-cell05.png 16x16 sha256 17bb65402dbeb34bc6084fdf6901d5613ff71d95b43f5a9a7e0f45c119c83275
+  strip of 6 frame(s) -> inst_obj-68704b02-strip.png 120x16
+frames written 6 for inst_obj.NCER
+refused jr_cell_sub_obj.NCER: the package holds 1 NCGR, 1 NCLR and 0 NANR, so no single pairing is bound
+obj_def.NCER: obj_def.NCER: 6 cell(s) with 6 object(s) decoded, 1 label(s), selector scale 0.
+obj_def.NANR: obj_def.NANR: 1 sequence(s) with 6 frame(s) decoded, 1 label(s), first at 0 cell.
+sequence 0: 6 frame(s), sequence, cell type 1, repeat, 42 tick(s) at 60 Hz
+  frame 0 duration 7 shows cell 0 at the cell origin -> obj_def-daa8de07-s0-frame00-cell00.png 16x16 sha256 bfb5eda219062c92deac16fb759475c45c6c9e511a92f42134518d84603d6c00
+  frame 1 duration 7 shows cell 1 at the cell origin -> obj_def-daa8de07-s0-frame01-cell01.png 16x16 sha256 4f398c65a59a869c48ee1a6421a3322e04f9f9a50562ab291e28acad2e2a1b4c
+  frame 2 duration 7 shows cell 2 at the cell origin -> obj_def-daa8de07-s0-frame02-cell02.png 16x16 sha256 e5d4938cfb8ac9a37a5a6ecc5379a491a1803fb5ff81d9597bf5b3cb5e6b820d
+  frame 3 duration 7 shows cell 3 at the cell origin -> obj_def-daa8de07-s0-frame03-cell03.png 16x16 sha256 dc00edf3b1757bf9d3b1789784e82f81423991c01ad528f487e67e5295a16190
+  frame 4 duration 7 shows cell 4 at the cell origin -> obj_def-daa8de07-s0-frame04-cell04.png 16x16 sha256 7865ed26a1c9cc6a28f75b63e97ca539f14958921f0cd80463f8a037215a026b
+  frame 5 duration 7 shows cell 5 at the cell origin -> obj_def-daa8de07-s0-frame05-cell05.png 16x16 sha256 17bb65402dbeb34bc6084fdf6901d5613ff71d95b43f5a9a7e0f45c119c83275
+  strip of 6 frame(s) -> obj_def-daa8de07-strip.png 120x16
+frames written 6 for obj_def.NCER
+cell banks proved 2; refused 1

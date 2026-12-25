@@ -1,0 +1,4 @@
+GLTF d_h050a.bin ea43a1cd677e74a94d8a28a30b54e4983bdeb75188c57c2e9d285795f3a3fa4b 9160
+GLTF d_h050a.bundle.json d12c1ff5cddb44687b9317ae5691f1bba5329394e4364d0222d4d9e03ca9d0da 658
+GLTF d_h050a.gltf 6ecc5aabce2443f51b2773d840886cc932e6b68700562fa3dfa89fd22c3ae556 1890
+glTF 2.0: 2 node(s), 1 mesh(es), 1 skin(s), 1 joint(s), 164 vertex(es), 102 triangle(s), 0 animation(s) with 0 channel(s), 0 image(s) and 1 material(s), 0 of 1 mesh(es) textured, 1 untextured, 1890 byte(s) of JSON and 9160 byte(s) of binary.

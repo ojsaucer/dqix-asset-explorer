@@ -1,0 +1,10 @@
+﻿[05:10:45.163] WINDOW after 60 s; hwnd=12654116; responsive=False
+[05:10:55.118] RESULT TIMING | PASS | warm_startup launchToWindowSec=60 launchToInventoryReadyMs=72691 inventoryReady=True pid=5628
+[05:11:04.827] RESULT Q4-3P-02 | INFO | viewChecks initial: Grid layout=missing ; Dark theme=missing ; Details=missing ; Focus preview=missing ; Inspector panel=missing detailsPane=present off=False rect=66x74
+[05:11:24.060] RESULT Q4-3P-02 | INFO | beforeReset checks=[Grid layout=On ; Dark theme=On ; Details=On ; Focus preview=disabled ; Inspector panel=disabled] detailsPane=absent shot=J:\q4-rc-2026-12-25\wac2\screenshots\RC-reset-before.png
+[05:11:34.548] RESULT Q4-3P-02 | FAIL | afterReset responsive=True checks=[Grid layout=Off ; Dark theme=Off ; Details=Off ; Focus preview=disabled ; Inspector panel=disabled] detailsPane=absent shot=J:\q4-rc-2026-12-25\wac2\screenshots\RC-reset-after.png
+[05:11:54.995] RESULT TIMING | PASS | search set=[slime] ms=3820 before=[] after=[All Files: 4 of 104,031 entries | page 1-4 of 4 | unknown 8,574 | refused 309]
+[05:12:07.966] RESULT TIMING | FAIL | page_change via=[>] ms=10600 before=[All Files: 4 of 104,031 entries | page 1-4 of 4 | unknown 8,574 | refused 309] after=[All Files: 4 of 104,031 entries | page 1-4 of 4 | unknown 8,574 | refused 309]
+[05:12:10.193] CLOSE clean=True killed=0 processesLeft=0
+[05:12:10.216] RESULT TIMING | PASS | close ms=2222 clean=True killed=0 left=0
+[05:12:10.284] RESULT RC-RESET | INFO | end dqixProcesses=0

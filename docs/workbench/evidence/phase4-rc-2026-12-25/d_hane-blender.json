@@ -1,0 +1,153 @@
+{
+ "gltf": "J:/q4-rc-2026-12-25/exports/gltf-anim-d_hane/d_hane.gltf",
+ "meshes": [
+  {
+   "object": "Icosphere",
+   "verts": 42,
+   "polys": 80,
+   "materials": [],
+   "uv": [
+    {
+     "name": "UVMap",
+     "u": [
+      0.0,
+      1.0
+     ],
+     "v": [
+      0.0,
+      0.472
+     ],
+     "loops": 240
+    }
+   ],
+   "vertex_groups": 0,
+   "modifiers": []
+  },
+  {
+   "object": "mesh_0",
+   "verts": 36,
+   "polys": 20,
+   "materials": [
+    "d_b007_02"
+   ],
+   "uv": [
+    {
+     "name": "UVMap",
+     "u": [
+      0.018,
+      0.96
+     ],
+     "v": [
+      0.015,
+      0.974
+     ],
+     "loops": 60
+    }
+   ],
+   "vertex_groups": 8,
+   "modifiers": [
+    "ARMATURE"
+   ]
+  },
+  {
+   "object": "mesh_1",
+   "verts": 4,
+   "polys": 2,
+   "materials": [
+    "d_b007_01"
+   ],
+   "uv": [
+    {
+     "name": "UVMap",
+     "u": [
+      0.029,
+      0.971
+     ],
+     "v": [
+      0.029,
+      0.971
+     ],
+     "loops": 6
+    }
+   ],
+   "vertex_groups": 8,
+   "modifiers": [
+    "ARMATURE"
+   ]
+  }
+ ],
+ "images": [
+  {
+   "name": "d_b007_01",
+   "size": [
+    34,
+    34
+   ],
+   "channels": 4,
+   "filepath": "J:\\q4-rc-2026-12-25\\exports\\gltf-anim-d_hane\\images\\d_b007_01.png",
+   "packed": true,
+   "pixels_nonempty": true
+  },
+  {
+   "name": "d_b007_02",
+   "size": [
+    66,
+    66
+   ],
+   "channels": 4,
+   "filepath": "J:\\q4-rc-2026-12-25\\exports\\gltf-anim-d_hane\\images\\d_b007_02.png",
+   "packed": true,
+   "pixels_nonempty": true
+  }
+ ],
+ "materials": [
+  {
+   "material": "d_b007_01",
+   "base_color": [
+    0.8,
+    0.8,
+    0.8,
+    1.0
+   ],
+   "linked": true,
+   "from": "TEX_IMAGE"
+  },
+  {
+   "material": "d_b007_02",
+   "base_color": [
+    0.8,
+    0.8,
+    0.8,
+    1.0
+   ],
+   "linked": true,
+   "from": "TEX_IMAGE"
+  }
+ ],
+ "actions": [
+  {
+   "name": "d_hane",
+   "frame_range": [
+    0.0,
+    10.4
+   ],
+   "fcurves": -1
+  }
+ ],
+ "tris": 102,
+ "bounds": {
+  "min": [
+   -7.634,
+   -4.591,
+   -1.0
+  ],
+  "max": [
+   7.634,
+   5.362,
+   27.077
+  ]
+ },
+ "armatures": 1,
+ "bones": 8,
+ "render": "J:/q4-rc-2026-12-25/exports/blender-hane\\d_hane-blender.png"
+}

@@ -1,0 +1,5 @@
+id	status	detail
+LAUNCH	INFO	attached to pid=24688 after Start-App2 timeout
+RC-EXTRACT3	FAIL	FATAL: The property 'WindowSeconds' cannot be found on this object. Verify that the property exists. @L45
+TIMING	PASS	close ms=5816 clean=True killed=0
+RC-EXTRACT3	INFO	end dqixProcesses=0

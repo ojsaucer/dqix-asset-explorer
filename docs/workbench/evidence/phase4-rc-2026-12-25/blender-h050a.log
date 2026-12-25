@@ -1,0 +1,9 @@
+06:21:54 | INFO: Data are loaded, start creating Blender stuff
+06:21:54 | INFO: Blender create Mesh node polygon0
+06:21:54 | INFO: glTF import finished in 0.04s
+J:\q4-rc-2026-12-25\evidence\Check-GltfBlender.py:34: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  if not m.use_nodes: continue
+J:\q4-rc-2026-12-25\evidence\Check-GltfBlender.py:61: DeprecationWarning: 'World.use_nodes' is expected to be removed in Blender 6.0
+  world = bpy.data.worlds.new('w'); world.use_nodes = True
+00:23.875  render           | Saved: 'J:\q4-rc-2026-12-25\exports\blender-h050a\d_h050a-blender.png'
+BLENDER-REPORT {"meshes": 2, "tris": 182, "images": 0, "materials": 1, "actions": 0, "bones": 1, "uv_layers": 1, "render": "J:/q4-rc-2026-12-25/exports/blender-h050a\\d_h050a-blender.png", "render_error": ""}

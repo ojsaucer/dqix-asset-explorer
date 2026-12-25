@@ -1,0 +1,22 @@
+bgm.sdat: SDAT: 82 sequence(s), 0 sequence archive(s), 82 bank(s), 59 wave archive(s) with 723 sample(s), 3 stream(s). File kinds: SBNK 60, SSEQ 64, STRM 3, SWAR 59. No SSBR bank archive.
+bank list entries 82; used 60
+sequence 0 refused: INFO list 0 entry 0 leaves the file.
+sequence 1: tracks 16, notes 8809, commands 27526, tempos 56, ticks 68147, jumps followed 0, calls 102, returns 102, loop bound False; bank 1 (FAT 64, 1536 bytes); instruments 20 with 108 note record(s); unsupported programs 0
+  SBNK bank 1 (FAT 64, 1536 bytes); wave archive slot(s): 0=1.
+  program 0 record type 16, 40 note(s)
+  program 1 record type 17, 3 note(s)
+  program 2 record type 17, 3 note(s)
+  program 3 record type 17, 3 note(s)
+sequence 2: tracks 9, notes 3375, commands 7156, tempos 2, ticks 36458, jumps followed 15, calls 84, returns 84, loop bound True; bank 2 (FAT 65, 464 bytes); instruments 7 with 28 note record(s); unsupported programs 0
+  SBNK bank 2 (FAT 65, 464 bytes); wave archive slot(s): 0=2.
+  program 0 record type 1, 1 note(s)
+  program 1 record type 16, 8 note(s)
+  program 2 record type 1, 1 note(s)
+sequence 3: tracks 16, notes 5591, commands 22036, tempos 2, ticks 90894, jumps followed 11, calls 184, returns 184, loop bound True; bank 3 (FAT 66, 908 bytes); instruments 24 with 50 note record(s); unsupported programs 0
+  SBNK bank 3 (FAT 66, 908 bytes); wave archive slot(s): 0=3.
+  program 0 record type 17, 2 note(s)
+  program 1 record type 17, 1 note(s)
+  program 2 record type 17, 3 note(s)
+sequence 1 rendered: J:\q4-rc-2026-12-25\evidence\headless\46e4381\audio-1\sequence-1.wav 70509440 byte(s), 1075884 ms, 32768 Hz, notes 8809, voices 8792, unresolved notes 17, clipped 0
+sample 1 of SWAR 1: SWAR #1 sample #1: IMA-ADPCM, 44100 Hz, one-shot, 20588 byte(s), 0.934 s -> J:\q4-rc-2026-12-25\evidence\headless\46e4381\audio-1\sample-1-1.wav 82396 byte(s), 41176 sample(s), 0.934 s
+playback started: 

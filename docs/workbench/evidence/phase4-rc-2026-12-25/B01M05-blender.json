@@ -1,0 +1,486 @@
+{
+ "gltf": "J:/q4-rc-2026-12-25/exports/map-B01M05/B01M05.gltf",
+ "meshes": [
+  {
+   "object": "p0_B01M0500",
+   "verts": 990,
+   "polys": 538,
+   "materials": [
+    "B01M0500_Mat_f03grs01_",
+    "B01M0500_Mat_f03clf09_",
+    "B01M0500_Mat_f03grs05_",
+    "B01M0500_Mat_f03fst11_",
+    "B01M0500_Mat_f03fst09_",
+    "B01M0500_Mat_f03tre03_",
+    "B01M0500_Mat_f03fst10_",
+    "B01M0500_Mat_f03mud01_",
+    "B01M0500_Mat_f03flw03_",
+    "B01M0500_Mat_f03sdw02_",
+    "B01M0500_Mat_f03iwa01_",
+    "B01M0500_Mat_f03tre05_"
+   ],
+   "uv": [
+    {
+     "name": "UVMap",
+     "u": [
+      0.0,
+      12.0
+     ],
+     "v": [
+      0.0,
+      21.0
+     ],
+     "loops": 1614
+    }
+   ],
+   "vertex_groups": 0,
+   "modifiers": []
+  },
+  {
+   "object": "p2_B01M05N1",
+   "verts": 80,
+   "polys": 40,
+   "materials": [
+    "B01M05N1_Mat_f03sky01_",
+    "B01M05N1_Mat_f03sta01_"
+   ],
+   "uv": [
+    {
+     "name": "UVMap",
+     "u": [
+      0.0,
+      4.0
+     ],
+     "v": [
+      0.0,
+      2.0
+     ],
+     "loops": 120
+    }
+   ],
+   "vertex_groups": 0,
+   "modifiers": []
+  },
+  {
+   "object": "p5_B01M05N2",
+   "verts": 36,
+   "polys": 32,
+   "materials": [
+    "B01M05N2_Mat_b01m05fog03_"
+   ],
+   "uv": [
+    {
+     "name": "UVMap",
+     "u": [
+      0.0,
+      1.0
+     ],
+     "v": [
+      0.0,
+      1.0
+     ],
+     "loops": 96
+    }
+   ],
+   "vertex_groups": 0,
+   "modifiers": []
+  },
+  {
+   "object": "p8_B01M05N4",
+   "verts": 38,
+   "polys": 26,
+   "materials": [
+    "B01M05N4_Mat_f03bgi01_"
+   ],
+   "uv": [
+    {
+     "name": "UVMap",
+     "u": [
+      0.0,
+      8.077
+     ],
+     "v": [
+      0.016,
+      0.984
+     ],
+     "loops": 78
+    }
+   ],
+   "vertex_groups": 0,
+   "modifiers": []
+  }
+ ],
+ "images": [
+  {
+   "name": "B01M0500_Mat_f03clf09_",
+   "size": [
+    64,
+    32
+   ],
+   "channels": 4,
+   "filepath": "J:\\q4-rc-2026-12-25\\exports\\map-B01M05\\images\\B01M0500_Mat_f03clf09_.png",
+   "packed": true,
+   "pixels_nonempty": true
+  },
+  {
+   "name": "B01M0500_Mat_f03flw03_",
+   "size": [
+    64,
+    64
+   ],
+   "channels": 4,
+   "filepath": "J:\\q4-rc-2026-12-25\\exports\\map-B01M05\\images\\B01M0500_Mat_f03flw03_.png",
+   "packed": true,
+   "pixels_nonempty": true
+  },
+  {
+   "name": "B01M0500_Mat_f03fst09_",
+   "size": [
+    32,
+    32
+   ],
+   "channels": 4,
+   "filepath": "J:\\q4-rc-2026-12-25\\exports\\map-B01M05\\images\\B01M0500_Mat_f03fst09_.png",
+   "packed": true,
+   "pixels_nonempty": true
+  },
+  {
+   "name": "B01M0500_Mat_f03fst10_",
+   "size": [
+    32,
+    32
+   ],
+   "channels": 4,
+   "filepath": "J:\\q4-rc-2026-12-25\\exports\\map-B01M05\\images\\B01M0500_Mat_f03fst10_.png",
+   "packed": true,
+   "pixels_nonempty": true
+  },
+  {
+   "name": "B01M0500_Mat_f03fst11_",
+   "size": [
+    32,
+    32
+   ],
+   "channels": 4,
+   "filepath": "J:\\q4-rc-2026-12-25\\exports\\map-B01M05\\images\\B01M0500_Mat_f03fst11_.png",
+   "packed": true,
+   "pixels_nonempty": true
+  },
+  {
+   "name": "B01M0500_Mat_f03grs01_",
+   "size": [
+    64,
+    64
+   ],
+   "channels": 4,
+   "filepath": "J:\\q4-rc-2026-12-25\\exports\\map-B01M05\\images\\B01M0500_Mat_f03grs01_.png",
+   "packed": true,
+   "pixels_nonempty": true
+  },
+  {
+   "name": "B01M0500_Mat_f03grs05_",
+   "size": [
+    32,
+    16
+   ],
+   "channels": 4,
+   "filepath": "J:\\q4-rc-2026-12-25\\exports\\map-B01M05\\images\\B01M0500_Mat_f03grs05_.png",
+   "packed": true,
+   "pixels_nonempty": true
+  },
+  {
+   "name": "B01M0500_Mat_f03iwa01_",
+   "size": [
+    16,
+    16
+   ],
+   "channels": 4,
+   "filepath": "J:\\q4-rc-2026-12-25\\exports\\map-B01M05\\images\\B01M0500_Mat_f03iwa01_.png",
+   "packed": true,
+   "pixels_nonempty": true
+  },
+  {
+   "name": "B01M0500_Mat_f03mud01_",
+   "size": [
+    32,
+    32
+   ],
+   "channels": 4,
+   "filepath": "J:\\q4-rc-2026-12-25\\exports\\map-B01M05\\images\\B01M0500_Mat_f03mud01_.png",
+   "packed": true,
+   "pixels_nonempty": true
+  },
+  {
+   "name": "B01M0500_Mat_f03sdw02_",
+   "size": [
+    32,
+    32
+   ],
+   "channels": 4,
+   "filepath": "J:\\q4-rc-2026-12-25\\exports\\map-B01M05\\images\\B01M0500_Mat_f03sdw02_.png",
+   "packed": true,
+   "pixels_nonempty": true
+  },
+  {
+   "name": "B01M0500_Mat_f03tre03_",
+   "size": [
+    32,
+    32
+   ],
+   "channels": 4,
+   "filepath": "J:\\q4-rc-2026-12-25\\exports\\map-B01M05\\images\\B01M0500_Mat_f03tre03_.png",
+   "packed": true,
+   "pixels_nonempty": true
+  },
+  {
+   "name": "B01M0500_Mat_f03tre05_",
+   "size": [
+    64,
+    64
+   ],
+   "channels": 4,
+   "filepath": "J:\\q4-rc-2026-12-25\\exports\\map-B01M05\\images\\B01M0500_Mat_f03tre05_.png",
+   "packed": true,
+   "pixels_nonempty": true
+  },
+  {
+   "name": "B01M05N1_Mat_f03sky01_",
+   "size": [
+    128,
+    64
+   ],
+   "channels": 4,
+   "filepath": "J:\\q4-rc-2026-12-25\\exports\\map-B01M05\\images\\B01M05N1_Mat_f03sky01_.png",
+   "packed": true,
+   "pixels_nonempty": true
+  },
+  {
+   "name": "B01M05N1_Mat_f03sta01_",
+   "size": [
+    128,
+    64
+   ],
+   "channels": 4,
+   "filepath": "J:\\q4-rc-2026-12-25\\exports\\map-B01M05\\images\\B01M05N1_Mat_f03sta01_.png",
+   "packed": true,
+   "pixels_nonempty": true
+  },
+  {
+   "name": "B01M05N2_Mat_b01m05fog03_",
+   "size": [
+    32,
+    32
+   ],
+   "channels": 4,
+   "filepath": "J:\\q4-rc-2026-12-25\\exports\\map-B01M05\\images\\B01M05N2_Mat_b01m05fog03_.png",
+   "packed": true,
+   "pixels_nonempty": true
+  },
+  {
+   "name": "B01M05N4_Mat_f03bgi01_",
+   "size": [
+    128,
+    64
+   ],
+   "channels": 4,
+   "filepath": "J:\\q4-rc-2026-12-25\\exports\\map-B01M05\\images\\B01M05N4_Mat_f03bgi01_.png",
+   "packed": true,
+   "pixels_nonempty": true
+  }
+ ],
+ "materials": [
+  {
+   "material": "B01M0500_Mat_f03clf09_",
+   "base_color": [
+    0.8,
+    0.8,
+    0.8,
+    1.0
+   ],
+   "linked": true,
+   "from": "TEX_IMAGE"
+  },
+  {
+   "material": "B01M0500_Mat_f03flw03_",
+   "base_color": [
+    0.8,
+    0.8,
+    0.8,
+    1.0
+   ],
+   "linked": true,
+   "from": "TEX_IMAGE"
+  },
+  {
+   "material": "B01M0500_Mat_f03fst09_",
+   "base_color": [
+    0.8,
+    0.8,
+    0.8,
+    1.0
+   ],
+   "linked": true,
+   "from": "TEX_IMAGE"
+  },
+  {
+   "material": "B01M0500_Mat_f03fst10_",
+   "base_color": [
+    0.8,
+    0.8,
+    0.8,
+    1.0
+   ],
+   "linked": true,
+   "from": "TEX_IMAGE"
+  },
+  {
+   "material": "B01M0500_Mat_f03fst11_",
+   "base_color": [
+    0.8,
+    0.8,
+    0.8,
+    1.0
+   ],
+   "linked": true,
+   "from": "TEX_IMAGE"
+  },
+  {
+   "material": "B01M0500_Mat_f03grs01_",
+   "base_color": [
+    0.8,
+    0.8,
+    0.8,
+    1.0
+   ],
+   "linked": true,
+   "from": "TEX_IMAGE"
+  },
+  {
+   "material": "B01M0500_Mat_f03grs05_",
+   "base_color": [
+    0.8,
+    0.8,
+    0.8,
+    1.0
+   ],
+   "linked": true,
+   "from": "TEX_IMAGE"
+  },
+  {
+   "material": "B01M0500_Mat_f03iwa01_",
+   "base_color": [
+    0.8,
+    0.8,
+    0.8,
+    1.0
+   ],
+   "linked": true,
+   "from": "TEX_IMAGE"
+  },
+  {
+   "material": "B01M0500_Mat_f03mud01_",
+   "base_color": [
+    0.8,
+    0.8,
+    0.8,
+    1.0
+   ],
+   "linked": true,
+   "from": "TEX_IMAGE"
+  },
+  {
+   "material": "B01M0500_Mat_f03sdw02_",
+   "base_color": [
+    0.8,
+    0.8,
+    0.8,
+    1.0
+   ],
+   "linked": true,
+   "from": "TEX_IMAGE"
+  },
+  {
+   "material": "B01M0500_Mat_f03tre03_",
+   "base_color": [
+    0.8,
+    0.8,
+    0.8,
+    1.0
+   ],
+   "linked": true,
+   "from": "TEX_IMAGE"
+  },
+  {
+   "material": "B01M0500_Mat_f03tre05_",
+   "base_color": [
+    0.8,
+    0.8,
+    0.8,
+    1.0
+   ],
+   "linked": true,
+   "from": "TEX_IMAGE"
+  },
+  {
+   "material": "B01M05N1_Mat_f03sky01_",
+   "base_color": [
+    0.8,
+    0.8,
+    0.8,
+    1.0
+   ],
+   "linked": true,
+   "from": "TEX_IMAGE"
+  },
+  {
+   "material": "B01M05N1_Mat_f03sta01_",
+   "base_color": [
+    0.8,
+    0.8,
+    0.8,
+    1.0
+   ],
+   "linked": true,
+   "from": "TEX_IMAGE"
+  },
+  {
+   "material": "B01M05N2_Mat_b01m05fog03_",
+   "base_color": [
+    0.8,
+    0.8,
+    0.8,
+    1.0
+   ],
+   "linked": true,
+   "from": "TEX_IMAGE"
+  },
+  {
+   "material": "B01M05N4_Mat_f03bgi01_",
+   "base_color": [
+    0.8,
+    0.8,
+    0.8,
+    1.0
+   ],
+   "linked": true,
+   "from": "TEX_IMAGE"
+  }
+ ],
+ "actions": [],
+ "tris": 636,
+ "bounds": {
+  "min": [
+   -140.0,
+   -138.133,
+   -4.852
+  ],
+  "max": [
+   140.0,
+   138.133,
+   60.625
+  ]
+ },
+ "armatures": 0,
+ "bones": 0,
+ "render": "J:/q4-rc-2026-12-25/exports/blender-map\\B01M05-blender.png"
+}

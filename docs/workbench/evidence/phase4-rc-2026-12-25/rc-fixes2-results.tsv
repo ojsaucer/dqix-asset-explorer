@@ -1,0 +1,9 @@
+id	status	detail
+TIMING	PASS	warm_startup launchToWindowSec=68 launchToInventoryReadyMs=78723 inventoryReady=True pid=13972
+Q4-3P-01	PASS	menu [Data > Packages > Open Packages] responsive=True tab=[Packages/PackageTab] heading=[Packages - one .gp2 as a unit] expected=/Packages/ ms=15441 shot=J:\q4-rc-2026-12-25\wac2\screenshots\RC-heading-packages.png
+Q4-3P-01	PASS	menu [Data > Research > Open Research] responsive=True tab=[Proposals and local review/] heading=[Research - notes, citations and code references] expected=/Research/ ms=6809 shot=J:\q4-rc-2026-12-25\wac2\screenshots\RC-heading-research.png
+Q4-3P-01	PASS	menu [Text > Game fonts > Open Game fonts] responsive=True tab=[Game fonts/GameFontTab] heading=[Game fonts - prepared fi/fd bank pair] expected=/Game fonts|Game Fonts/ ms=7328 shot=J:\q4-rc-2026-12-25\wac2\screenshots\RC-heading-game-fonts.png
+Q4-3P-01	PASS	menu [Text > Text > Open Text] responsive=True tab=[Strings/StringsPage] heading=[Text - strings with encoding evidence] expected=/Text/ ms=6420 shot=J:\q4-rc-2026-12-25\wac2\screenshots\RC-heading-text.png
+Q4-3P-01	FAIL	menu [File > All Files] EX: Exception calling "FindAll" with "2" argument(s): "The target element corresponds to UI that is no longer available (for example, the parent window has closed)." @L204
+Q4-3P-02	INFO	viewChecks initial: View menu missing detailsPane=absent
+Q4-3P-02	FAIL	resetLayout EX: menu top not found: View @L17

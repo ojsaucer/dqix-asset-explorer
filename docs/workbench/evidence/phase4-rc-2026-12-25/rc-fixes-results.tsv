@@ -1,0 +1,5 @@
+id	status	detail
+TIMING	PASS	warm_startup launchToWindowSec=155 launchToInventoryReadyMs=158141 inventoryReady=True pid=28472
+Q4-3P-01	FAIL	menu [Data > Audio > Open Audio] EX: menu item not found: Audio path=[Data > Audio > Open Audio] popupItems=[File ; 2D ; 3D ; Data ; Text ; View] @L33
+Q4-3P-01	PASS	menu [Data > Packages > Open Packages] responsive=True tab=[Packages/PackageTab] heading=[Packages - one .gp2 as a unit] expected=/Packages/ ms=30876 shot=J:\q4-rc-2026-12-25\wac2\screenshots\RC-heading-packages.png
+Q4-3P-01	PASS	menu [Data > Research > Open Research] responsive=True tab=[Proposals and local review/] heading=[Research - notes, citations and code references] expected=/Research/ ms=10506 shot=J:\q4-rc-2026-12-25\wac2\screenshots\RC-heading-research.png

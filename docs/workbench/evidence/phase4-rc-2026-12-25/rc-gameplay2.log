@@ -1,0 +1,8 @@
+﻿[05:27:28.892] WINDOW after 57 s; hwnd=48697860; responsive=True
+[05:27:40.880] RESULT TIMING | PASS | warm_startup launchToWindowSec=57 launchToInventoryReadyMs=71846 inventoryReady=True pid=28136
+[05:30:03.152] RESULT Q4-3P-03 | FAIL | animations menuMs=11225 firstResponseMs=11228 listCompleteMs=-1 notRespondingSamples=0 listBoxItems=16551 status=[] responsiveAtEnd=True shot=J:\q4-rc-2026-12-25\wac2\screenshots\RC-gameplay-animations-complete.png
+[05:30:54.474] GAMEPLAY menu click returned at ms=51317
+[05:35:39.767] RESULT Q4-3P-03 | FAIL | gameplay clickMs=51317 firstResponseMs=51323 gridCompleteMs=-1 notRespSamples=18 maxNotRespStreakSamples=18 firstNotRespMs=144440 lastNotRespMs=149781 totalPollMs=150092 responsiveAtEnd=False tab=[] uiaErrors=0 summary=[] shot=J:\q4-rc-2026-12-25\wac2\screenshots\RC-gameplay-grid.png samples=[t=51323 resp=1 cpu=219.3 ws=272 ; t=53689 resp=1 cpu=221.1 ws=268 ; t=56127 resp=1 cpu=223.8 ws=255 ; t=58622 resp=1 cpu=226.7 ws=242 ; t=60922 resp=1 cpu=229.7 ws=233 ; t=63632 resp=1 cpu=232.4 ws=222 ; t=66142 resp=1 cpu=235.3 ws=224 ; t=68565 resp=1 cpu=238.4 ws=223 ; t=70910 resp=1 cpu=241.3 ws=224 ; t=73548 resp=1 cpu=242.6 ws=232 ; t=75981 resp=1 cpu=243.6 ws=232 ; t=144440 resp=0 cpu=301.4 ws=247 ; t=146648 resp=0 cpu=303.4 ws=247 ; t=148846 resp=0 cpu=305.2 ws=248]
+[05:35:40.804] CLOSE clean=True killed=0 processesLeft=0
+[05:35:40.826] RESULT TIMING | PASS | close ms=994 clean=True killed=0 left=0
+[05:35:40.909] RESULT RC-GAMEPLAY2 | INFO | end dqixProcesses=0

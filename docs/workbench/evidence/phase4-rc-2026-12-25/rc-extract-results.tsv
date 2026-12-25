@@ -1,0 +1,3 @@
+id	status	detail
+RC-EXTRACT	FAIL	FATAL: No window; dialog=0 @L27
+RC-EXTRACT	INFO	end dqixProcesses=1

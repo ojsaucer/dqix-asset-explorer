@@ -1,0 +1,11 @@
+﻿[05:06:38.836] WINDOW after 36 s; hwnd=32313516; responsive=True
+[05:06:49.761] RESULT TIMING | PASS | warm_startup launchToWindowSec=36 launchToInventoryReadyMs=50008 inventoryReady=True pid=7284
+[05:07:00.786] RESULT Q4-3P-01 | PASS | menu [Text > Game fonts > Open Game fonts] responsive=True tab=[Game fonts/GameFontTab] heading=[Game fonts - prepared fi/fd bank pair] expected=/Game fonts|Game Fonts/ ms=7712 shot=J:\q4-rc-2026-12-25\wac2\screenshots\RC-heading-game-fonts.png
+[05:07:08.558] RESULT Q4-3P-01 | PASS | menu [Text > Text > Open Text] responsive=True tab=[Strings/StringsPage] heading=[Text - strings with encoding evidence] expected=/Text/ ms=6769 shot=J:\q4-rc-2026-12-25\wac2\screenshots\RC-heading-text.png
+[05:07:15.518] RESULT Q4-3P-01 | PASS | menu [File > All Files] responsive=True tab=[All Files/AllFilesTab] heading=[All Files - searchable catalog and export] expected=/All Files/ ms=5723 shot=J:\q4-rc-2026-12-25\wac2\screenshots\RC-heading-all-files.png
+[05:07:20.141] RESULT Q4-3P-02 | INFO | viewChecks initial: Grid layout=Off ; Dark theme=Off ; Details=Off ; Focus preview=Off ; Inspector panel=On detailsPane=present off=False rect=448x74
+[05:08:10.967] RESULT Q4-3P-02 | FAIL | resetLayout EX: menu item not found: Focus preview path=[View > Focus preview] popupItems=[File ; 2D ; 3D ; Data ; Text ; View ; Grid layout ; Dark theme ; Details ; Focus preview[disabled] ; Inspector panel[disabled] ; Reset layout ; Run self-test... ; About] @L33
+[05:08:19.387] RESULT TIMING | FAIL | search/page EX: AllFilesSearch not found @L161
+[05:08:27.598] CLOSE clean=True killed=0 processesLeft=0
+[05:08:27.616] RESULT TIMING | PASS | close ms=8208 clean=True killed=0 left=0
+[05:08:27.678] RESULT RC-FIXES | INFO | end dqixProcesses=0

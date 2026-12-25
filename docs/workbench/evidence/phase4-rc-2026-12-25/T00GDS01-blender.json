@@ -1,0 +1,144 @@
+{
+ "gltf": "J:/q4-rc-2026-12-25/evidence/headless/46e4381/perf-gltf/T00GDS01.gltf",
+ "meshes": [
+  {
+   "object": "Icosphere",
+   "verts": 42,
+   "polys": 80,
+   "materials": [],
+   "uv": [
+    {
+     "name": "UVMap",
+     "u": [
+      0.0,
+      1.0
+     ],
+     "v": [
+      0.0,
+      0.472
+     ],
+     "loops": 240
+    }
+   ],
+   "vertex_groups": 0,
+   "modifiers": []
+  },
+  {
+   "object": "mesh_0",
+   "verts": 4,
+   "polys": 2,
+   "materials": [
+    "Material"
+   ],
+   "uv": [
+    {
+     "name": "UVMap",
+     "u": [
+      0.029,
+      0.971
+     ],
+     "v": [
+      0.056,
+      0.944
+     ],
+     "loops": 6
+    }
+   ],
+   "vertex_groups": 1,
+   "modifiers": [
+    "ARMATURE"
+   ]
+  },
+  {
+   "object": "mesh_1",
+   "verts": 16,
+   "polys": 8,
+   "materials": [
+    "T00GDS01"
+   ],
+   "uv": [
+    {
+     "name": "UVMap",
+     "u": [
+      0.029,
+      0.971
+     ],
+     "v": [
+      0.029,
+      0.971
+     ],
+     "loops": 24
+    }
+   ],
+   "vertex_groups": 1,
+   "modifiers": [
+    "ARMATURE"
+   ]
+  }
+ ],
+ "images": [
+  {
+   "name": "T00GDS01",
+   "size": [
+    34,
+    34
+   ],
+   "channels": 4,
+   "filepath": "J:\\q4-rc-2026-12-25\\evidence\\headless\\46e4381\\perf-gltf\\images\\T00GDS01.png",
+   "packed": true,
+   "pixels_nonempty": true
+  },
+  {
+   "name": "T00GDS03",
+   "size": [
+    34,
+    18
+   ],
+   "channels": 4,
+   "filepath": "J:\\q4-rc-2026-12-25\\evidence\\headless\\46e4381\\perf-gltf\\images\\T00GDS03.png",
+   "packed": true,
+   "pixels_nonempty": true
+  }
+ ],
+ "materials": [
+  {
+   "material": "Material",
+   "base_color": [
+    0.8,
+    0.8,
+    0.8,
+    1.0
+   ],
+   "linked": true,
+   "from": "TEX_IMAGE"
+  },
+  {
+   "material": "T00GDS01",
+   "base_color": [
+    0.8,
+    0.8,
+    0.8,
+    1.0
+   ],
+   "linked": true,
+   "from": "TEX_IMAGE"
+  }
+ ],
+ "actions": [],
+ "tris": 90,
+ "bounds": {
+  "min": [
+   -0.951,
+   -1.0,
+   -1.0
+  ],
+  "max": [
+   0.951,
+   1.0,
+   1.0
+  ]
+ },
+ "armatures": 1,
+ "bones": 1,
+ "render": "J:/q4-rc-2026-12-25/exports/blender-model\\T00GDS01-blender.png"
+}

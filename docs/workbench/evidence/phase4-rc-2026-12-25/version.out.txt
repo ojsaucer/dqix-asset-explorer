@@ -1,0 +1,3 @@
+DQIX Asset Explorer 0.8.0+46e43819acef.46e43819acef8e6a5e2c0168d7d5281fc1f9e0e3
+path: C:\ci\artifacts\DQIXAssetExplorer-46e43819acef.exe
+sha256: 7618159dd89e477492b4b98dffd6cb1ffaa43a0158f442f0da9d1be7a7ce1cf5

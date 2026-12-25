@@ -1,0 +1,6 @@
+id	status	detail
+TIMING	PASS	warm_startup launchToWindowSec=89 launchToInventoryReadyMs=124851 inventoryReady=True pid=28252
+Q4-3P-03	FAIL	animations EX: menu item not found: Open Animations path=[3D > Animations > Open Animations] popupItems=[File ; 2D ; 3D ; Data ; Text ; View] @L35
+Q4-3P-03	FAIL	gameplay EX: Exception calling "FindFirst" with "2" argument(s): "Could not open the process token" @L194
+TIMING	FAIL	close ms=20858 clean=False killed=1 left=0
+RC-GAMEPLAY	INFO	end dqixProcesses=0
