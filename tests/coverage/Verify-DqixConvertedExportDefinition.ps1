@@ -106,6 +106,7 @@ while (!$parser.EndOfData) {
     if ($fam -eq 'texture-member') { if ($v -eq 'yes') { $texYes++ } elseif ($v -eq 'no') { $texNo++; $tmRefusalLedger[$f[$iRid]] = $f[$iReason] } }
     if ($v -eq 'no') { $noLedger[$f[$iRid]] = 1 }
     if ($fam -eq 'unreferenced') { Assert-True ($v -eq 'not_applicable') 'unreferenced row must be not_applicable' }
+    if ($v -eq 'not_applicable' -and $fam -ne 'unreferenced') { Assert-True ($fam -eq 'unknown' -and $f[$iPath].Contains('.svn/')) ('non-gap not_applicable row is not an .svn metadata row: ' + $f[$iRid]) }
     if (@('battle-action','collision','event-script','script','unknown','map','font') -contains $fam) {
         if ($v -eq 'not_run') { Assert-True $false ('coverage-completion family row is still not_run: ' + $f[$iRid]) }
         if ($v -eq 'no') { $completionRefusalLedger[$f[$iRid]] = $f[$iReason] }
@@ -114,10 +115,10 @@ while (!$parser.EndOfData) {
 $parser.Close()
 
 Assert-True ($rows -eq 104031) ('ledger rows ' + $rows + ', expected 104031')
-Assert-True ($counts['yes'] -eq 95446) ('yes total ' + $counts['yes'] + ', expected 95446')
-Assert-True ($counts['no'] -eq 1122) ('no total ' + $counts['no'] + ', expected 1122')
+Assert-True ($counts['yes'] -eq 95564) ('yes total ' + $counts['yes'] + ', expected 95564')
+Assert-True ($counts['no'] -eq 739) ('no total ' + $counts['no'] + ', expected 739')
 Assert-True ($counts['not_run'] -eq 0) ('not_run total ' + $counts['not_run'] + ', expected 0')
-Assert-True ($counts['not_applicable'] -eq 7463) ('not_applicable total ' + $counts['not_applicable'] + ', expected 7463')
+Assert-True ($counts['not_applicable'] -eq 7728) ('not_applicable total ' + $counts['not_applicable'] + ', expected 7728')
 Assert-True (($counts['yes'] + $counts['no'] + $counts['not_run'] + $counts['not_applicable']) -eq 104031) 'status totals do not add to 104031'
 Assert-True ($pkgRows -eq 8193) ('package rows ' + $pkgRows + ', expected 8193')
 Assert-True ($pkgPreview -eq 8189) ('package preview yes ' + $pkgPreview + ', expected 8189')
@@ -150,7 +151,7 @@ foreach ($prop in $cf.Families.PSObject.Properties) {
 $m = Import-Csv -LiteralPath $measureCsv
 $mYes = 0; $mNo = 0; $mRun = 0; $mNa = 0
 foreach ($r in $m) { $mYes += [int]$r.converted_export_common_format_yes; $mNo += [int]$r.converted_export_common_format_no; $mRun += [int]$r.converted_export_common_format_not_run; $mNa += [int]$r.converted_export_common_format_not_applicable }
-Assert-True ($mYes -eq 95446 -and $mNo -eq 1122 -and $mRun -eq 0 -and $mNa -eq 7463) 'measurement CSV totals do not match the ledger'
+Assert-True ($mYes -eq 95564 -and $mNo -eq 739 -and $mRun -eq 0 -and $mNa -eq 7728) 'measurement CSV totals do not match the ledger'
 $mBattle = $m | Where-Object { $_.family -eq 'battle-action' }
 Assert-True ([int]$mBattle.rows -eq 1011 -and [int]$mBattle.converted_export_common_format_yes -eq 1011 -and [int]$mBattle.converted_export_common_format_no -eq 0) 'measurement CSV battle-action row does not match 1011 yes / 0 no'
 $mCollision = $m | Where-Object { $_.family -eq 'collision' }
@@ -160,7 +161,7 @@ Assert-True ([int]$mEvent.rows -eq 736 -and [int]$mEvent.converted_export_common
 $mScript = $m | Where-Object { $_.family -eq 'script' }
 Assert-True ([int]$mScript.rows -eq 1068 -and [int]$mScript.converted_export_common_format_yes -eq 1068 -and [int]$mScript.converted_export_common_format_no -eq 0) 'measurement CSV script row does not match 1068 yes / 0 no'
 $mUnknown = $m | Where-Object { $_.family -eq 'unknown' }
-Assert-True ([int]$mUnknown.rows -eq 1111 -and [int]$mUnknown.converted_export_common_format_yes -eq 511 -and [int]$mUnknown.converted_export_common_format_no -eq 600) 'measurement CSV unknown row does not match 511 yes / 600 no'
+Assert-True ([int]$mUnknown.rows -eq 1111 -and [int]$mUnknown.converted_export_common_format_yes -eq 586 -and [int]$mUnknown.converted_export_common_format_no -eq 260 -and [int]$mUnknown.converted_export_common_format_not_applicable -eq 265) 'measurement CSV unknown row does not match 586 yes / 260 no / 265 not_applicable'
 $mMap = $m | Where-Object { $_.family -eq 'map' }
 Assert-True ([int]$mMap.rows -eq 667 -and [int]$mMap.converted_export_common_format_yes -eq 657 -and [int]$mMap.converted_export_common_format_no -eq 10 -and [int]$mMap.converted_export_common_format_not_run -eq 0) 'measurement CSV map row does not match 657 yes / 10 no / 0 not_run'
 $mFont = $m | Where-Object { $_.family -eq 'font' }
@@ -169,7 +170,9 @@ $mCode = $m | Where-Object { $_.family -eq 'code' }
 $mMinimapManifest = $m | Where-Object { $_.family -eq 'minimap-manifest' }
 $mRomRegion = $m | Where-Object { $_.family -eq 'rom-region' }
 $mScreenLayer = $m | Where-Object { $_.family -eq 'screen-layer' }
-Assert-True ([int]$mCode.converted_export_common_format_yes -eq 0 -and [int]$mMinimapManifest.converted_export_common_format_yes -eq 0 -and [int]$mRomRegion.converted_export_common_format_yes -eq 0) 'remaining zero-export families changed unexpectedly'
+Assert-True ([int]$mCode.rows -eq 42 -and [int]$mCode.converted_export_common_format_yes -eq 42 -and [int]$mCode.converted_export_common_format_no -eq 0) 'measurement CSV code row does not match 42 yes / 0 no'
+Assert-True ([int]$mMinimapManifest.rows -eq 3 -and [int]$mMinimapManifest.converted_export_common_format_yes -eq 0 -and [int]$mMinimapManifest.converted_export_common_format_no -eq 3) 'measurement CSV minimap-manifest row does not match 0 yes / 3 no'
+Assert-True ([int]$mRomRegion.rows -eq 1 -and [int]$mRomRegion.converted_export_common_format_yes -eq 1 -and [int]$mRomRegion.converted_export_common_format_no -eq 0) 'measurement CSV rom-region row does not match 1 yes / 0 no'
 Assert-True ([int]$mScreenLayer.rows -eq 38 -and [int]$mScreenLayer.converted_export_common_format_yes -eq 38 -and [int]$mScreenLayer.converted_export_common_format_no -eq 0) 'measurement CSV screen-layer row does not match 38 yes / 0 no'
 $mText = $m | Where-Object { $_.family -eq 'text' }
 Assert-True ([int]$mText.rows -eq 49041 -and [int]$mText.converted_export_common_format_yes -eq 49024 -and [int]$mText.converted_export_common_format_no -eq 17) 'measurement CSV text row does not match 49024 yes / 17 no'
@@ -297,6 +300,53 @@ $cgPassSum = 0; $cgRefusedSum = 0
 foreach ($pr in $cgProofRows) { $cgPassSum += [int]$pr.pass_rows; $cgRefusedSum += [int]$pr.refused_rows }
 Assert-True ($cgPassSum -eq 1861 -and $cgRefusedSum -eq 437) ('cov-gaps proof TSV totals are ' + $cgPassSum + '/' + $cgRefusedSum + ', expected 1861/437')
 
+# Remaining-family common-format proof manifest: 646 rows, 118 passes, 263 named refusals, 265 not_applicable.
+$rfManifest = Join-Path $Workbench 'export-remaining-families-manifest-2026-12-25.tsv'
+$rfProof = Join-Path $Workbench 'export-remaining-families-proof-2026-12-25.tsv'
+Assert-True (Test-Path -LiteralPath $rfManifest -PathType Leaf) 'remaining-family manifest is missing'
+Assert-True (Test-Path -LiteralPath $rfProof -PathType Leaf) 'remaining-family proof TSV is missing'
+$rfRows = @(Import-Csv -LiteralPath $rfManifest -Delimiter "`t")
+$rfPass = @($rfRows | Where-Object { $_.status -eq 'pass' })
+$rfRefused = @($rfRows | Where-Object { $_.status -eq 'refused' })
+$rfNa = @($rfRows | Where-Object { $_.status -eq 'not_applicable' })
+Assert-True ($rfRows.Count -eq 646) ('remaining-family manifest rows ' + $rfRows.Count + ', expected 646')
+Assert-True ($rfPass.Count -eq 118) ('remaining-family manifest passes ' + $rfPass.Count + ', expected 118')
+Assert-True ($rfRefused.Count -eq 263) ('remaining-family manifest refusals ' + $rfRefused.Count + ', expected 263')
+Assert-True ($rfNa.Count -eq 265) ('remaining-family manifest not_applicable ' + $rfNa.Count + ', expected 265')
+foreach ($r in $rfPass) {
+    Assert-True ($r.verifier -match '^python .*checks pass$' -and $r.output_sha256 -match '^[0-9a-f]{64}$' -and [int]$r.output_count -gt 0 -and $r.output_kind.Length -gt 0) ('remaining-family pass row lacks verification evidence: ' + $r.resource_id)
+}
+Assert-True (@($rfPass | Where-Object { $_.family -eq 'code' -and $_.output_kind -eq 'c' }).Count -eq 42) 'remaining-family code C-source pass rows are not 42'
+Assert-True (@($rfPass | Where-Object { $_.family -eq 'rom-region' -and $_.output_kind -eq 'png+txt' }).Count -eq 1) 'remaining-family banner PNG/TXT pass rows are not 1'
+Assert-True (@($rfPass | Where-Object { $_.family -eq 'unknown' -and $_.output_kind -eq 'csv+json' }).Count -eq 75) 'remaining-family tdata CSV/JSON pass rows are not 75'
+Assert-True (@($rfRefused | Where-Object { $_.refusal_group -eq 'minimap-no-layout' }).Count -eq 3) 'remaining-family minimap refusal rows are not 3'
+Assert-True (@($rfRefused | Where-Object { $_.refusal_group -eq 'placeholder-16b' }).Count -eq 250) 'remaining-family placeholder refusal rows are not 250'
+Assert-True (@($rfRefused | Where-Object { $_.refusal_group -eq 'tdata-unproved-section-14-15' }).Count -eq 10) 'remaining-family tdata unproved-section refusal rows are not 10'
+foreach ($r in $rfRefused) {
+    Assert-True ($r.reason -match ('inventory offset ' + [regex]::Escape([string]$r.offset)) -and $r.reason -match ', header ' -and $r.reason -match ', format id ' -and $r.refusal_group.Length -gt 0) ('remaining-family refusal lacks offset/header/format evidence: ' + $r.resource_id)
+    Assert-True ($noLedger.ContainsKey($r.resource_id)) ('remaining-family refusal is not no in the ledger: ' + $r.resource_id)
+}
+foreach ($r in ($rfRefused | Where-Object { $_.refusal_group -eq 'placeholder-16b' })) {
+    Assert-True ($r.reason.Contains('headered 16-byte empty container') -and $r.reason.Contains('00000000100000000000000000000000')) ('placeholder refusal lacks exact headered empty container bytes: ' + $r.resource_id)
+}
+foreach ($r in ($rfRefused | Where-Object { $_.refusal_group -eq 'tdata-unproved-section-14-15' })) {
+    Assert-True ($r.reason.Contains('tdata section 14') -or $r.reason.Contains('tdata section 15')) ('tdata unproved refusal does not name section 14/15: ' + $r.resource_id)
+}
+foreach ($r in $rfNa) {
+    Assert-True ($r.original_path.Contains('.svn/') -and $r.reason.StartsWith('not_applicable:') -and $r.reason.Contains('rule svn-metadata')) ('remaining-family not_applicable row lacks the svn rule evidence: ' + $r.resource_id)
+}
+$rfProofRows = @(Import-Csv -LiteralPath $rfProof -Delimiter "`t")
+$rfPassSum = 0; $rfRefuseSum = 0; $rfNaSum = 0
+foreach ($pr in $rfProofRows) { $rfPassSum += [int]$pr.pass_rows; $rfRefuseSum += [int]$pr.refused_rows; $rfNaSum += [int]$pr.not_applicable_rows }
+Assert-True ($rfPassSum -eq 118 -and $rfRefuseSum -eq 263 -and $rfNaSum -eq 265) ('remaining-family proof TSV totals are ' + $rfPassSum + '/' + $rfRefuseSum + '/' + $rfNaSum + ', expected 118/263/265')
+Assert-True ($md -match '\| code \| 42 \| 0 \|[^\r\n]*\| 42 \| 0 \| 0 \| 0 \|') 'summary Markdown code row lacks 42 yes / 0 no'
+Assert-True ($md -match '\| minimap-manifest \| 3 \| 0 \|[^\r\n]*\| 0 \| 3 \| 0 \| 0 \|') 'summary Markdown minimap-manifest row lacks 0 yes / 3 no'
+Assert-True ($md -match '\| rom-region \| 1 \| 0 \|[^\r\n]*\| 1 \| 0 \| 0 \| 0 \|') 'summary Markdown rom-region row lacks 1 yes / 0 no'
+Assert-True ($md -match '\| unknown \| 1111 \| 507 \|[^\r\n]*\| 586 \| 260 \| 0 \| 265 \|') 'summary Markdown unknown row lacks 586 yes / 260 no / 265 not_applicable'
+Assert-True ($md -notmatch 'Families with no converted export yet:[^\r\n]*`code`') 'summary Markdown still lists code as having no converted export'
+Assert-True ($md -notmatch 'Families with no converted export yet:[^\r\n]*`rom-region`') 'summary Markdown still lists rom-region as having no converted export'
+Assert-True ($md -match 'Families with no converted export yet:[^\r\n]*`minimap-manifest`') 'summary Markdown no longer lists minimap-manifest as having no converted export'
+
 # Texture-member common-format proof manifest: 5,609 rows, 4,820 passes, 789 named refusals in 4 groups.
 $tmManifest = Join-Path $Workbench 'export-texture-member-common-format-manifest-2026-12-23.tsv'
 $tmProof = Join-Path $Workbench 'export-texture-member-common-format-proof-2026-12-23.tsv'
@@ -349,10 +399,16 @@ foreach ($r in $compPass) {
 }
 foreach ($r in $compRefused) {
     Assert-True ($r.reason -match ('inventory offset ' + [regex]::Escape([string]$r.offset)) -and $r.reason -match ', header ' -and $r.reason -match ', format id ' -and $r.refusal_group.Length -gt 0) ('coverage-completion refusal row lacks offset/header/format evidence: ' + $r.resource_id)
-    Assert-True ($completionRefusalLedger.ContainsKey($r.resource_id)) ('coverage-completion refusal is not no in the ledger: ' + $r.resource_id)
-    Assert-True ($completionRefusalLedger[$r.resource_id].Contains($r.reason)) ('coverage-completion ledger failure_reason does not carry the ROM reason: ' + $r.resource_id)
+    if ($r.refusal_group -eq 'svn-metadata') {
+        Assert-True ($famNa['unknown'] -ge 265) 'svn refusal rows must now be not_applicable'
+    } elseif ($r.refusal_group -eq 'tmap-tdata-countoffset' -and $r.original_path -notmatch '!(0014|0015)\.bin$') {
+        Assert-True (-not $noLedger.ContainsKey($r.resource_id)) ('overridden tdata pass row is still no in the ledger: ' + $r.resource_id)
+    } else {
+        Assert-True ($completionRefusalLedger.ContainsKey($r.resource_id)) ('coverage-completion refusal is not no in the ledger: ' + $r.resource_id)
+        Assert-True ($completionRefusalLedger[$r.resource_id].Contains($r.reason)) ('coverage-completion ledger failure_reason does not carry the ROM reason: ' + $r.resource_id)
+    }
 }
-Assert-True ($completionRefusalLedger.Count -eq 611) ('coverage-completion ledger refusal map is ' + $completionRefusalLedger.Count + ', expected 611')
+Assert-True ($completionRefusalLedger.Count -eq 271) ('coverage-completion ledger refusal map is ' + $completionRefusalLedger.Count + ', expected 271 after remaining-family overrides')
 foreach ($pair in @(@('placeholder-16b',250), @('svn-metadata',265), @('tmap-tdata-countoffset',85), @('MES-zero-glyphs',1), @('map-no-visible-model-geometry',2), @('map-missing-shared-texture-bank',8))) {
     $n = @($compRefused | Where-Object { $_.refusal_group -eq $pair[0] }).Count
     Assert-True ($n -eq $pair[1]) ('coverage-completion refusal group ' + $pair[0] + ' has ' + $n + ' rows, expected ' + $pair[1])
