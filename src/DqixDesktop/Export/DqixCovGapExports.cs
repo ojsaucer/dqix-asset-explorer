@@ -1276,6 +1276,14 @@ public static class DqixCovGapExports
                 }
                 else route.Reason = "No confirmed converted export route for texture-member format \"" + fmt + "\"; existing PNG/clip exports stay available.";
                 break;
+            case "data-table":
+                if (fmt == "NAT" || ext == ".nat")
+                {
+                    route.Converter = "nat-table"; route.OutputKind = "csv+json";
+                    route.Description = "NAT data table through DqixNatPreview (CSV + JSON)"; route.Supported = true; route.Reason = "";
+                }
+                else route.Reason = "No confirmed converted export route for data-table format \"" + fmt + "\".";
+                break;
             case "screen-layer":
                 route.Converter = "screen-layer"; route.OutputKind = "csv+json+txt";
                 route.Description = "LI5 screen-layer table (CSV + JSON + TXT)"; route.Supported = true; route.Reason = "";
@@ -1326,6 +1334,14 @@ public static class DqixCovGapExports
                     NcgrCellResult result; string reason;
                     if (!TryExportNcgr(bytes, sourceName, siblings, folder, out result, out reason))
                         throw new InvalidDataException("NCGR OBJ cell export refused: " + reason);
+                    break;
+                }
+            case "nat-table":
+                {
+                    DqixNatPreview table = DqixNatPreview.Read(bytes, sourceName);
+                    if (table.Status != "ok") throw new InvalidDataException("NAT data table refused: " + table.Reason);
+                    table.ExportCsvTo(Path.Combine(folder, "table.csv"));
+                    table.ExportJsonTo(Path.Combine(folder, "table.json"));
                     break;
                 }
             case "screen-layer": ExportScreenLayer(bytes, sourceName, folder, "screen-layer"); break;
