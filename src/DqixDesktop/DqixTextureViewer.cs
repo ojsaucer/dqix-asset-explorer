@@ -7792,6 +7792,7 @@ public sealed class DqixTextureViewer : Form
         equipmentTab = new TabPage("Equipment & Items") { Name = "EquipmentItemsTab" };
         EquipmentItemsBrowser = new DqixEquipmentItemPage();
         EquipmentItemsBrowser.OpenResourceHandler = OpenEquipmentResource;
+        EquipmentItemsBrowser.ExportSetHandler = ExportEquipmentSet;
         EquipmentItemsBrowser.ResourceOpened += delegate { if (backToEquipment != null) backToEquipment.Visible = true; };
         equipmentTab.Controls.Add(EquipmentItemsBrowser);
         tabs.TabPages.Add(equipmentTab);
@@ -9541,6 +9542,68 @@ public sealed class DqixTextureViewer : Form
         inspectorTabs.SelectedTab = equipmentTab;
         backToEquipment.Visible = false;
         if (EquipmentItemsBrowser != null) EquipmentItemsBrowser.Focus();
+    }
+
+    // Selected-set export for the Equipment & Items page: every entry comes from the page in its
+    // current sorted and filtered order. There is no second export engine: each related model,
+    // texture, icon or gameplay record is materialized by the All Files page and written through
+    // the existing guarded DqixAllFiles.ExportRaw path, with the existing manifest helper.
+    string ExportEquipmentSet(IList<DqixEquipmentItemExportEntry> entries)
+    {
+        if (entries == null || entries.Count == 0) return "Equipment & Items: nothing to export.";
+        if (library.ModelOptions == null || String.IsNullOrEmpty(library.ModelOptions.Workspace))
+            return "Equipment & Items: no prepared workspace is attached.";
+        string workspace = library.ModelOptions.Workspace;
+        if (AllFilesBrowser == null) return "Equipment & Items: the All Files page is not ready.";
+        Dqix.Working.DqixUniversalInventory inventory = AllFilesBrowser.Inventory;
+        if (inventory == null)
+        {
+            if (!AllFilesBrowser.IsLoading) AllFilesBrowser.EnsureLoaded();
+            return "Equipment & Items: the universal inventory is still loading; run the export again in a moment.";
+        }
+        using (FolderBrowserDialog folder = new FolderBrowserDialog())
+        {
+            folder.Description = "Choose an empty folder for the exported related resources and manifest.sha256.";
+            folder.ShowNewFolderButton = true;
+            folder.SelectedPath = DqixExportFolder.Start(ExportParent, library);
+            if (folder.ShowDialog(this) != DialogResult.OK) return "Equipment & Items: export cancelled.";
+            if (!DqixExportFolder.Usable(folder.SelectedPath, library))
+                return "Equipment & Items: that folder is inside the ROM, the prepared workspace or the application folder. Exports never write there.";
+            if (!DqixExportFolder.ConfirmEmpty(this, folder.SelectedPath, "The equipment selected-set export")) return "Equipment & Items: export cancelled.";
+            ExportParent = folder.SelectedPath;
+            string directory = StageExternalMember(library);
+            try
+            {
+                List<string> manifest = new List<string>();
+                HashSet<string> usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                int exported = 0, missing = 0;
+                foreach (DqixEquipmentItemExportEntry entry in entries)
+                {
+                    DqixInventoryRow row = inventory.Find(entry.ResourceId);
+                    if (row == null) { missing++; continue; }
+                    string source = AllFilesBrowser.MaterializeRow(row, directory);
+                    string baseName = Path.GetFileName((row.OriginalFilename ?? "").Replace('!', '_').Replace('/', '_').Replace('\\', '_'));
+                    if (String.IsNullOrEmpty(baseName)) baseName = "resource.bin";
+                    string name = entry.Kind + "_" + baseName;
+                    string candidate = name; int suffix = 2;
+                    while (!usedNames.Add(candidate)) { candidate = Path.GetFileNameWithoutExtension(name) + "_" + suffix.ToString(CultureInfo.InvariantCulture) + Path.GetExtension(name); suffix++; }
+                    string hash = DqixAllFiles.ExportRaw(source, workspace, Path.Combine(folder.SelectedPath, candidate));
+                    manifest.Add(hash + "  " + candidate);
+                    exported++;
+                }
+                DqixAllFiles.WriteManifest(manifest, Path.Combine(folder.SelectedPath, "manifest.sha256"));
+                string message = "Equipment & Items: exported " + exported.ToString(CultureInfo.InvariantCulture) + " related resource(s), " + manifest.Count.ToString(CultureInfo.InvariantCulture) + " manifest row(s)" + (missing > 0 ? ", " + missing.ToString(CultureInfo.InvariantCulture) + " resource(s) not in the inventory" : "") + " to " + folder.SelectedPath + ".";
+                status.Text = message;
+                return message;
+            }
+            catch (Exception error)
+            {
+                string message = "Equipment & Items: export failed: " + error.Message;
+                status.Text = message;
+                return message;
+            }
+            finally { ReleaseStage(directory); }
+        }
     }
 
     // The clear way back from a table or script inspector to the All Files list. The page instance

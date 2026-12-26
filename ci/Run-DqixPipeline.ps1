@@ -407,11 +407,35 @@ function Get-FailedSuiteOutputLine([string[]]$TextLines, [string]$SuiteFile) {
         if ($trimmed.Length -gt 0) { $block += $trimmed }
     }
     if ($block.Count -eq 0) { return '' }
-    foreach ($pattern in @('^\s*(FAIL|FAILED)\b', 'did not finish within', 'ROM-free release gate failed', '^\s*ERROR\b', '(?i)Exception')) {
-        $hit = @($block | Where-Object { $_ -match $pattern } | Select-Object -First 1)
-        if ($hit.Count -gt 0) { return $hit[0] }
+    $at = $null
+    foreach ($line in $block) {
+        if ($line -match '^\s*At\s+(.+?):(\d+)\s+char:(\d+)\s*$') {
+            $at = [pscustomobject]@{ File = [IO.Path]::GetFileName($Matches[1]); Line = $Matches[2] }
+        }
     }
-    return $block[$block.Count - 1]
+    $message = ''
+    # Prefer the suite's own message line: it carries the full text without PowerShell's
+    # CategoryInfo wrapper. The wrapper message is the fallback when no message line exists.
+    foreach ($pattern in @('^\s*(FAIL|FAILED)\b', 'did not finish within', 'ROM-free release gate failed', '^\s*ERROR\b')) {
+        $hit = @($block | Where-Object { $_ -match $pattern } | Select-Object -First 1)
+        if ($hit.Count -gt 0) { $message = ($hit[0] -replace '\s+', ' ').Trim(); break }
+    }
+    if ($message.Length -eq 0) {
+        foreach ($line in $block) {
+            if ($line -match 'CategoryInfo\s*:\s*[^:]+:\s*\((.*):[A-Za-z_][\w.\[\]]*\)\s*\[') { $message = ($Matches[1] -replace '\s+', ' ').Trim(); break }
+        }
+    }
+    if ($message.Length -eq 0) {
+        $hit = @($block | Where-Object { $_ -match '(?i)Exception' -and $_ -notmatch '^\s*\+' -and $_ -notmatch '^CategoryInfo' } | Select-Object -First 1)
+        if ($hit.Count -gt 0) { $message = (($hit[0] -replace '^\s*Exception:\s*', '') -replace '\s+', ' ').Trim() }
+    }
+    if ($message.Length -eq 0) {
+        $hit = @($block | Where-Object { $_ -notmatch '^\s*\+' -and $_ -notmatch '^\s*At\s' -and $_ -notmatch '^CategoryInfo' -and $_ -notmatch '^FullyQualifiedErrorId' })
+        if ($hit.Count -gt 0) { $message = ($hit[$hit.Count - 1] -replace '\s+', ' ').Trim() }
+    }
+    if ($message.Length -eq 0) { $message = ($block[$block.Count - 1] -replace '\s+', ' ').Trim() }
+    if ($null -ne $at) { $message += ' (at ' + $at.File + ':' + $at.Line + ')' }
+    return $message
 }
 function Invoke-TestStage {
     Write-Step 'test: the full ROM-free readiness gate'

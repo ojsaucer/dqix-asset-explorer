@@ -333,7 +333,10 @@ try {
             Assert 'Real monster:0900 has no verified name and keeps its technical filename z060c.nsbmd' ($null -ne $helper -and $helper.Names.Count -eq 0 -and $helper.TechnicalName -ceq 'z060c.nsbmd' -and $real.EntityLabel($helper, 'en', [Dqix.Working.DqixSemanticNameMode]::Both) -ceq 'z060c.nsbmd' -and $real.EntityLabel($helper, 'en', [Dqix.Working.DqixSemanticNameMode]::InGame) -ceq 'z060c.nsbmd')
             $realSlime = $real.Get('monster:0001')
             Assert 'Real monster:0001 has a verified English name and separate numbers' ($null -ne $realSlime -and $real.VerifiedName($realSlime, 'en').Length -gt 0 -and $null -ne $realSlime.BestiaryNumber -and $null -ne $realSlime.MonsterNumber)
-            Assert 'Real index has verified names across five languages for 437 entities' (@($real.Entities | Where-Object { @($_.Names | Where-Object { $_.Confidence -eq 'verified' }).Count -ge 5 }).Count -eq 437)
+            Assert 'Real index has verified names across five languages for 437 monsters' (@($real.ByType('monster') | Where-Object { @($_.Names | Where-Object { $_.Confidence -eq 'verified' }).Count -ge 5 }).Count -eq 437)
+            $realEquip = $real.Get('equipment:20024')
+            Assert 'Real workspace index reads generator 1.2 section 6 metadata when present' ($null -ne $realEquip -and $realEquip.TechnicalFilename.Length -gt 0 -and $realEquip.CharacterRestrictionsStatus.Length -gt 0 -and $realEquip.Category -ceq 'weapon')
+            Assert 'Real workspace inferred WeaponType is not offered as a sort or filter field' ((@([Dqix.Working.DqixEquipmentItemBrowserModel]::AvailableSortFields($real)) -notcontains 'WeaponType') -and (@([Dqix.Working.DqixEquipmentItemBrowserModel]::AvailableFilterFields($real)) -notcontains 'WeaponType'))
             Assert 'Real index leaves RenderingSupport/ExportSupport unknown' (@($real.Entities | Where-Object { $null -ne $_.RenderingSupport -or $null -ne $_.ExportSupport }).Count -eq 0)
             $realRelated = $real.RelatedItems($realSlime, 'en')
             $realKinds = @($realRelated | ForEach-Object { $_.Kind })
@@ -369,9 +372,20 @@ try {
         return $list
     }
     function EquipEntity([string]$Id, [string]$Type, [object[]]$Names, [int]$Number, [string]$Cat, [string]$Weapon, $ModelAvail, [string]$Group, [object[]]$Resources, [object[]]$Relationships, [string]$IconId, [string]$IconPath) {
+        $tech = ''; $techConf = $null; $techStatus = 'unresolved'
+        $model = @($Resources | Where-Object { $_.Role -eq 'model' } | Select-Object -First 1)
+        if ($model.Count -gt 0) { $tech = [IO.Path]::GetFileName(($model[0].RelativePath -replace '!', '/')); $techConf = $model[0].Confidence; $techStatus = $model[0].Confidence }
+        $voc = $null; $vocStatus = 'unresolved'; $vocConf = $null
+        if ($Cat -ne 'weapon' -and $Cat -ne 'shield' -and $Cat -ne 'tool') { $voc = @{ Mask = 3; Vocations = @('Warrior', 'Priest'); Confidence = 'inferred' }; $vocStatus = 'inferred'; $vocConf = 'inferred' }
+        $restrictions = $null; $restrictionsStatus = 'unresolved'; $restrictionsConf = $null
+        if ($Cat -ne 'tool') { $restrictions = @{ MaleAllowed = $true; FemaleAllowed = $true; Restriction = 'any'; ProtagonistOnly = $false; SexLockNotLiftedByAccessory18048 = $false; Confidence = 'inferred' }; $restrictionsStatus = 'inferred'; $restrictionsConf = 'inferred' }
         $meta = [ordered]@{
-            Category = $Cat; CategoryLetter = 'w'; ItemId = $Number; WeaponType = $Weapon; WeaponTypeConfidence = $(if ($Weapon) { 'inferred' } else { $null });
-            ModelAvailability = $ModelAvail; SharedModelGroup = $Group; SharedModelItemIds = @(); Attack = 10; Defense = 5; Price = 100; VocationsMask = 1;
+            Category = $Cat; CategoryLetter = 'w'; ItemId = $Number; WeaponType = $Weapon; WeaponTypeConfidence = $(if ($Weapon) { 'verified' } else { $null });
+            ModelAvailability = $ModelAvail; SharedModelGroup = $Group; SharedModelGroupConfidence = $(if ($Group) { 'inferred' } else { $null }); SharedModelItemIds = @(); Attack = 10; Defense = 5; Price = $(if ($Cat -eq 'weapon') { 100 } else { $null }); VocationsMask = 1;
+            TechnicalFilename = $(if ($tech) { $tech } else { $null }); TechnicalFilenameConfidence = $techConf; TechnicalFilenameStatus = $techStatus; TechnicalFilenameReason = $(if ($tech) { $null } else { 'no own-number model member' });
+            PriceConfidence = $(if ($Cat -eq 'weapon') { 'verified' } else { $null }); PriceStatus = $(if ($Cat -eq 'weapon') { 'verified' } else { 'unresolved' }); UsedByWordRaw = '0x00000fff';
+            VocationCompatibility = $voc; VocationCompatibilityStatus = $vocStatus; VocationCompatibilityConfidence = $vocConf;
+            CharacterRestrictions = $restrictions; CharacterRestrictionsStatus = $restrictionsStatus; CharacterRestrictionsConfidence = $restrictionsConf;
             RenderingSupport = $null; ExportSupport = $null; UnresolvedRelationships = @();
             ItemIcon = $(if ($IconId) { @{ ResourceId = $IconId; RelativePath = $IconPath; Member = [IO.Path]::GetFileName(($IconPath -replace '!', '/')); Confidence = 'inferred' } } else { $null })
         }
@@ -401,7 +415,7 @@ try {
     $eqEntities.Add((EquipEntity 'equipment:20024' 'equipment' $swordNames 20024 'weapon' 'sword' 'verified' $null $swordRes $swordRel 'fat:203' 'data/data/ani/d_w024.spr'))
     $unnamedRes = @((Resource 'fat:206!1' 'chara_pc.gp2!p_w025.nsbmd' 'resource' 'model' 'inferred' 'chara_pc' 'variant=field'))
     $eqEntities.Add((EquipEntity 'equipment:20025' 'equipment' @() 20025 'weapon' 'spear' 'inferred' $null $unnamedRes @() '' ''))
-    $helmRes = @((Resource 'fat:207!1' 'chara_pc.gp2!p_m193.nsbmd' 'resource' 'model' 'verified' 'chara_pc' 'variant=field'))
+    $helmRes = @((Resource 'fat:207!1' 'chara_pc.gp2!p_m193.nsbmd' 'resource' 'model' 'inferred' 'chara_pc' 'variant=field'))
     $eqEntities.Add((EquipEntity 'equipment:20030' 'equipment' (EquipNames 'Alefgard Helm' 'Alefgard-Helm') 20030 'head' '' 'verified' 'p_m193' $helmRes @() '' ''))
     $itemRel = @(@{ Type = 'equipment'; TargetResourceId = ''; TargetEntityId = 'equipment:20024'; Confidence = 'verified'; Evidence = (Evidence 'itemdt_w_en' 'itemId=20024') })
     $eqEntities.Add((EquipEntity 'item:20024' 'item' $swordNames 20024 'weapon' 'sword' 'verified' $null $swordRes $itemRel 'fat:203' 'data/data/ani/d_w024.spr'))
@@ -432,7 +446,12 @@ try {
     $iconSearch = $eqIndex.SearchTextForResource('fat:203')
     Assert 'Icon resource search text finds equipment/item by name, ids and icon filename' ($iconSearch -match 'Rusty Sword' -and $iconSearch -match 'Rostiges Schwert' -and $iconSearch -match 'equipment:20024' -and $iconSearch -match 'item:20024' -and $iconSearch -match 'd_w024\.spr')
     $eqModel = New-Object 'Dqix.Working.DqixEquipmentItemBrowserModel' $eqIndex
-    Assert 'Equipment sort fields expose only supported fields and no stats/price/vocation' ((@([Dqix.Working.DqixEquipmentItemBrowserModel]::SortFields) -join ',') -eq 'Name,Category,WeaponType,ItemId,ModelAvailability,ModelGroup' -and (@([Dqix.Working.DqixEquipmentItemBrowserModel]::FilterFields) -join ',') -eq 'ItemId,Category,WeaponType,ModelAvailability,ModelGroup')
+    Assert 'Equipment sort fields expose only supported fields and no stats/price/vocation' ((@($eqModel.SortFields) -join ',') -eq 'Name,Category,WeaponType,ItemId,ModelAvailability,ModelGroup' -and (@($eqModel.FilterFields) -join ',') -eq 'ItemId,Category,WeaponType,ModelAvailability,ModelGroup')
+    # Section 6 metadata reader: new fields present, older keys absent still load.
+    Assert 'Section 6 metadata reads technical filename, price, vocation and restriction fields' ($sword.TechnicalFilename -ceq 'p_w024.nsbmd' -and $sword.TechnicalFilenameConfidence -ceq 'verified' -and $sword.Price -eq 100 -and $sword.PriceConfidence -ceq 'verified' -and $sword.UsedByWordRaw -ceq '0x00000fff' -and $sword.HasCharacterRestrictions -and $sword.CharacterRestriction -ceq 'any' -and -not $sword.HasVocationCompatibility -and $sword.VocationCompatibilityStatus -ceq 'unresolved')
+    $helmEntity = $eqIndex.Get('equipment:20030')
+    $potionEntity = $eqIndex.Get('item:30002')
+    Assert 'Inferred metadata reads with its confidence and unresolved fields stay empty' ($helmEntity.TechnicalFilenameConfidence -ceq 'inferred' -and $helmEntity.HasVocationCompatibility -and $helmEntity.VocationCompatibilityConfidence -ceq 'inferred' -and $helmEntity.VocationCompatibilityVocations.Count -eq 2 -and $helmEntity.HasCharacterRestrictions -and $helmEntity.CharacterRestrictionsConfidence -ceq 'inferred' -and $potionEntity.TechnicalFilename -eq '' -and $potionEntity.TechnicalFilenameStatus -ceq 'unresolved' -and -not $potionEntity.HasVocationCompatibility -and $potionEntity.PriceConfidence -eq '')
     $eqModel.SortField = 'Name'; $eqModel.SortDescending = $false
     $byName = $eqModel.Evaluate()
     $byNameIds = @($byName | ForEach-Object { $_.EntityId })
@@ -483,7 +502,13 @@ try {
     $eqPage.NameDisplayMode = [Dqix.Working.DqixSemanticNameMode]::Technical
     Assert 'Technical mode shows the filename only' ($eqPage.CurrentPageRows()[0].Label -ceq 'p_m193.nsbmd')
     $eqPage.NameDisplayMode = [Dqix.Working.DqixSemanticNameMode]::Both
-    Assert 'SelectEntity selects the sword and shows names, fields and related resources' ($eqPage.SelectEntity('equipment:20024') -and $eqPage.SelectedEntityId -eq 'equipment:20024' -and $eqPage.DetailsText -match 'In-game name \(en, verified\): Rusty Sword' -and $eqPage.DetailsText -match 'Weapon type: sword \[inferred\]' -and $eqPage.DetailsText -match 'Model availability: verified' -and $eqPage.DetailsText -match 'not exposed')
+    Assert 'SelectEntity selects the sword and shows names, fields and related resources' ($eqPage.SelectEntity('equipment:20024') -and $eqPage.SelectedEntityId -eq 'equipment:20024' -and $eqPage.DetailsText -match 'In-game name \(en, verified\): Rusty Sword' -and $eqPage.DetailsText -match 'Weapon type: sword \[verified\]' -and $eqPage.DetailsText -match 'Model availability: verified' -and $eqPage.DetailsText -match 'not exposed')
+    Assert 'Details show verified buy price and technical filename with confidence' ($eqPage.DetailsText -match 'Technical filename: p_w024\.nsbmd \[verified\]' -and $eqPage.DetailsText -match 'Buy price \[verified\]: 100' -and (($eqPage.DetailsText -match 'Vocation compatibility') -eq $false))
+    $null = $eqPage.SelectEntity('equipment:20030')
+    Assert 'Details show inferred metadata with the word inferred beside it' ($eqPage.DetailsText -match 'Technical filename: p_m193\.nsbmd \[inferred\]' -and $eqPage.DetailsText -match 'Vocation compatibility \[inferred\]: Warrior, Priest' -and $eqPage.DetailsText -match 'Character restrictions \[inferred\]: any')
+    $null = $eqPage.SelectEntity('item:30002')
+    Assert 'Details show nothing for unresolved metadata fields' ($eqPage.DetailsText -notmatch 'Technical filename: ' -and $eqPage.DetailsText -notmatch 'Vocation compatibility \[' -and $eqPage.DetailsText -notmatch 'Buy price \[')
+    $null = $eqPage.SelectEntity('equipment:20024')
     Assert 'Page related rows show field/menu models, icon, textures, gameplay record and shared asset' ((@($eqPage.RelatedRows() | Where-Object { $_.Item.Kind -eq 'model' }).Count -eq 2) -and (@($eqPage.RelatedRows() | Where-Object { $_.Item.Kind -eq 'icon' }).Count -eq 1) -and (@($eqPage.RelatedRows() | Where-Object { $_.Item.Kind -eq 'texture' }).Count -ge 2))
     $script:eqOpened = New-Object 'System.Collections.Generic.List[string]'
     $eqPage.OpenResourceHandler = [Func[string,string]]{ param([string]$id) $script:eqOpened.Add($id); return ('opened:' + $id) }
@@ -510,18 +535,71 @@ try {
     Assert 'Invalid page filter reports an error and no rows' ($eqPage.VisibleCount -eq 0 -and $eqPage.CountText -match 'filter:' -and $eqPage.StatusText -match 'invalid filter')
     $eqPage.ResetFilters()
     Assert 'Reset clears search, type and field filters' ($eqPage.SearchText -eq '' -and $eqPage.EntityTypeFilter -eq '' -and $eqPage.FilterField -eq '' -and $eqPage.VisibleCount -eq 8)
+
+    # ---- thumbnail mode: parity of rows, sort, filter, counts, selection and keyboard ----
+    Assert 'Page starts in list mode' ((-not $eqPage.ThumbnailMode) -and $eqPage.ViewMode -ceq 'list')
+    Assert 'List and thumbnail rows and labels match' ((@($eqPage.CurrentPageRows() | ForEach-Object { $_.Label }) -join '|') -ceq (@($eqPage.ThumbnailLabels) -join '|') -and $eqPage.ThumbnailRows().Count -eq $eqPage.CurrentPageRows().Count)
+    $eqPage.ViewMode = 'thumbnails'
+    Assert 'View mode switch changes to thumbnail mode' ($eqPage.ThumbnailMode -and $eqPage.ViewMode -ceq 'thumbnails')
+    $null = $eqPage.SelectEntity('equipment:20024')
+    Assert 'Selection is shared between list and thumbnail modes' ($eqPage.SelectedEntityId -eq 'equipment:20024' -and $eqPage.ThumbnailSelectedEntityId -eq 'equipment:20024')
+    $eqPage.SetSort('Name', $false); $eqPage.EntityTypeFilter = 'equipment'
+    Assert 'Thumbnail mode keeps sort, filter and count parity with the list' ((@($eqPage.ThumbnailRows() | ForEach-Object { $_.Entity.EntityId }) -join ',') -ceq (@($eqPage.CurrentPageRows() | ForEach-Object { $_.Entity.EntityId }) -join ',') -and $eqPage.VisibleCount -eq 3 -and $eqPage.CountText -match '^3 of 8 equipment and items \(3 equipment, 0 items\)')
+    $eqPage.ResetFilters()
+    $eqPage.NameDisplayMode = [Dqix.Working.DqixSemanticNameMode]::InGame
+    Assert 'Unnamed entity stays at its technical filename in thumbnail mode' ((@($eqPage.ThumbnailRows() | Where-Object { $_.Entity.EntityId -eq 'equipment:20025' }) | ForEach-Object { $_.Label }) -join '|' -ceq 'p_w025.nsbmd' -and (@($eqPage.ThumbnailLabels) -contains 'p_w025.nsbmd'))
+    $eqPage.NameDisplayMode = [Dqix.Working.DqixSemanticNameMode]::Both
+    $null = $eqPage.SelectEntity('equipment:20024')
+    $openedBefore = $script:eqOpened.Count
+    Assert 'HandleListKey Enter works the same in thumbnail mode' ($eqPage.HandleListKey([Windows.Forms.Keys]::Enter) -and $script:eqOpened.Count -eq $openedBefore + 1 -and $eqPage.LastOpenMessage -eq 'opened:fat:200!1')
+
+    # ---- selected-set export: current sorted and filtered set, existing export path handler ----
+    $script:eqExportEntries = @()
+    $eqPage.ExportSetHandler = [Func[System.Collections.Generic.IList[Dqix.Working.DqixEquipmentItemExportEntry],string]]{
+        param($list)
+        $script:eqExportEntries = @($list)
+        return ('exported:' + @($list).Count)
+    }
+    $eqPage.SetSort('Name', $false); $eqPage.EntityTypeFilter = 'equipment'; $eqPage.FilterField = 'Category'; $eqPage.FilterValue = 'weapon'
+    $expectedEntries = @($eqPage.ExportEntries)
+    Assert 'Export set follows the current sorted and filtered set' ((@($expectedEntries | ForEach-Object { $_.EntityId } | Select-Object -Unique) -join ',') -ceq 'equipment:20025,equipment:20024' -and @($expectedEntries | ForEach-Object { $_.EntityId } | Select-Object -Unique).Count -eq 2)
+    Assert 'Export set covers model, texture, icon and gameplay record without duplicates' ((@($expectedEntries | Where-Object { $_.Kind -eq 'model' }).Count -ge 2) -and (@($expectedEntries | Where-Object { $_.Kind -eq 'texture' }).Count -ge 2) -and (@($expectedEntries | Where-Object { $_.Kind -eq 'icon' }).Count -eq 1) -and (@($expectedEntries | Where-Object { $_.Kind -eq 'gameplay-record' }).Count -eq 1) -and @($expectedEntries | ForEach-Object { $_.Kind + '|' + $_.ResourceId } | Select-Object -Unique).Count -eq $expectedEntries.Count)
+    Assert 'Export label uses verified name or technical filename, never inferred metadata' ((@($expectedEntries | Where-Object { $_.EntityId -eq 'equipment:20025' }) | ForEach-Object { $_.EntityLabel } | Select-Object -Unique) -join ',' -ceq 'p_w025.nsbmd' -and (@($expectedEntries | ForEach-Object { $_.Label } | Where-Object { $_ -match 'inferred' }).Count -eq 0))
+    $exportMessage = $eqPage.ExportSelectedSet()
+    Assert 'Export action calls the existing export path handler with the ordered set' ($exportMessage -ceq ('exported:' + $expectedEntries.Count) -and $eqPage.LastExportMessage -ceq $exportMessage -and $script:eqExportEntries.Count -eq $expectedEntries.Count -and $script:eqExportEntries[0].EntityId -ceq $expectedEntries[0].EntityId)
+    $eqPage.FilterField = ''; $eqPage.FilterValue = ''; $eqPage.EntityTypeFilter = ''
+    Assert 'Export set changes when the filter changes' ((@($eqPage.ExportEntries | Where-Object { $_.EntityId -eq 'equipment:20030' }).Count) -ge 1 -and $eqPage.ExportEntries.Count -gt $expectedEntries.Count)
+    $eqPage.ResetFilters()
+
+    $eqPage.ViewMode = 'thumbnails'
     $eqPage.Language = 'de'; $eqPage.SetSort('ItemId', $true); $eqPage.EntityTypeFilter = 'equipment'; $eqPage.FilterField = 'WeaponType'; $eqPage.FilterValue = 'sword'
     $savedState = $eqPage.CaptureViewStateJson()
-    $eqPage.ResetFilters(); $eqPage.Language = 'en'; $eqPage.SetSort('Name', $false)
-    Assert 'Saved view state applies back (language, sort, type and filter)' ($eqPage.ApplyViewStateJson($savedState) -and $eqPage.Language -ceq 'de' -and $eqPage.SortField -ceq 'ItemId' -and $eqPage.SortDescending -and $eqPage.EntityTypeFilter -ceq 'equipment' -and $eqPage.FilterField -ceq 'WeaponType' -and $eqPage.FilterValue -ceq 'sword')
-    Assert 'Invalid view state is rejected without changing state' ((-not $eqPage.ApplyViewStateJson('not json')) -and $eqPage.Language -ceq 'de')
+    $eqPage.ResetFilters(); $eqPage.Language = 'en'; $eqPage.SetSort('Name', $false); $eqPage.ViewMode = 'list'
+    Assert 'Saved view state applies back (language, sort, type, filter and view mode)' ($eqPage.ApplyViewStateJson($savedState) -and $eqPage.Language -ceq 'de' -and $eqPage.SortField -ceq 'ItemId' -and $eqPage.SortDescending -and $eqPage.EntityTypeFilter -ceq 'equipment' -and $eqPage.FilterField -ceq 'WeaponType' -and $eqPage.FilterValue -ceq 'sword' -and $eqPage.ThumbnailMode)
+    Assert 'Invalid view state is rejected without changing state' ((-not $eqPage.ApplyViewStateJson('not json')) -and $eqPage.Language -ceq 'de' -and $eqPage.ThumbnailMode)
     $statePath = Join-Path $runRoot 'eq-view\equipment-item-view.json'
     $eqPage.ViewStatePath = $statePath
     $eqPage.SaveViewState()
     $eqPage2 = New-Object Dqix.Working.DqixEquipmentItemPage
     $eqPage2.ViewStatePath = $statePath
     $null = $eqPage2.SetSemanticIndex($eqIndex)
-    Assert 'Per-page view state file restores the saved view in a new page' ($eqPage2.Language -ceq 'de' -and $eqPage2.SortField -ceq 'ItemId' -and $eqPage2.SortDescending -and $eqPage2.EntityTypeFilter -ceq 'equipment' -and $eqPage2.FilterField -ceq 'WeaponType' -and $eqPage2.FilterValue -ceq 'sword')
+    Assert 'Per-page view state file restores the saved view in a new page' ($eqPage2.Language -ceq 'de' -and $eqPage2.SortField -ceq 'ItemId' -and $eqPage2.SortDescending -and $eqPage2.EntityTypeFilter -ceq 'equipment' -and $eqPage2.FilterField -ceq 'WeaponType' -and $eqPage2.FilterValue -ceq 'sword' -and $eqPage2.ViewMode -ceq 'thumbnails')
+    Assert 'View mode is persisted beside the existing view state' ((Get-Content -LiteralPath $statePath -Raw) -match '"ViewMode":"thumbnails"')
+
+    # ---- dynamic fields from the index: inferred fields are never sort or filter options ----
+    Assert 'Page sort and filter options are driven by the loaded index' ((@($eqPage.SortOptionLabels | Where-Object { $_ -match '^Weapon type ' }).Count -eq 2) -and (@($eqPage.FilterOptionLabels | Where-Object { $_ -eq 'Weapon type' }).Count -eq 1))
+    $savedWeaponConfidence = @($eqIndex.Entities | ForEach-Object { $_.WeaponTypeConfidence })
+    foreach ($entity in $eqIndex.Entities) { if ($entity.WeaponType) { $entity.WeaponTypeConfidence = 'inferred' } }
+    Assert 'An inferred field is not offered as a sort or filter option' ((@([Dqix.Working.DqixEquipmentItemBrowserModel]::AvailableSortFields($eqIndex)) -notcontains 'WeaponType') -and (@([Dqix.Working.DqixEquipmentItemBrowserModel]::AvailableFilterFields($eqIndex)) -notcontains 'WeaponType'))
+    $null = $eqPage.SetSemanticIndex($eqIndex)
+    $eqModel = New-Object 'Dqix.Working.DqixEquipmentItemBrowserModel' $eqIndex
+    $parsedField = ''; $parsedDesc = $false
+    $parsedWeapon = $eqModel.TryParseSortOption('Weapon type (ascending)', [ref]$parsedField, [ref]$parsedDesc)
+    $eqModel.SortField = 'WeaponType'; $fallback = $eqModel.Evaluate()
+    Assert 'An inferred sort field is rejected and falls back to Name order' ((-not $parsedWeapon) -and $fallback.Count -eq 8 -and $fallback[0].EntityId -eq 'equipment:20030')
+    $weaponThrow = $false; try { $eqPage.SetSort('WeaponType', $false) } catch { $weaponThrow = $true }
+    Assert 'Page refuses SetSort on an unverified field and offers no option for it' ($weaponThrow -and (@($eqPage.SortOptionLabels | Where-Object { $_ -match '^Weapon type ' }).Count -eq 0) -and (@($eqPage.FilterOptionLabels | Where-Object { $_ -eq 'Weapon type' }).Count -eq 0))
+    $i = 0; foreach ($entity in $eqIndex.Entities) { $entity.WeaponTypeConfidence = $savedWeaponConfidence[$i]; $i++ }
     $form3.Close(); $form3.Dispose(); $eqPage.Dispose(); $eqPage2.Dispose()
     Write-Output "PASS: $checks monster semantic view checks (synthetic ROM-free fixture)"
 } finally {
