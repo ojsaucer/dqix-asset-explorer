@@ -13,12 +13,12 @@
                },
     "SummaryMarkdown":  {
                             "Path":  "docs/workbench/coverage-ledger-summary.md",
-                            "Bytes":  71889,
-                            "SHA256":  "77b4c5de3fb0b85ee10edfc7bb919b0f8b4228d4eae4934af00a6961d79df6ab",
+                            "Bytes":  70536,
+                            "SHA256":  "11cbbc75ae8419ecd685fc02d481b19f865e061faf4cd9ac6f246bc5cc8863db",
                             "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                         },
     "Inventory":  {
-                      "Path":  "C:/Users/johnn/Desktop/v1-acceptance/a2-reconciliation-2026-12-15/inv-run1/universal-inventory.json",
+                      "Path":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\a2-reconciliation-2026-12-15\\inv-run1\\universal-inventory.json",
                       "SHA256":  "8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee",
                       "Bytes":  71842366,
                       "RowCount":  104031,
@@ -988,116 +988,116 @@
                                              },
                                              {
                                                  "Kind":  "bcfg-clip-name-table-partial",
-                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
+                                                 "Manifest":  "docs/workbench/manifests/preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  126,
-                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
+                                                 "EvidenceCommit":  "e3b6b97eee6e0665134b95355bf2f959c31daf84",
                                                  "ProofClass":  "partial-reader-evidence"
                                              },
                                              {
                                                  "Kind":  "bncg-tile-fit-png",
-                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
+                                                 "Manifest":  "docs/workbench/manifests/preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  12,
-                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
+                                                 "EvidenceCommit":  "e3b6b97eee6e0665134b95355bf2f959c31daf84",
                                                  "ProofClass":  "bitmap-render"
                                              },
                                              {
                                                  "Kind":  "bnsc-screen-tile-fit-png",
-                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
+                                                 "Manifest":  "docs/workbench/manifests/preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  135,
-                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
+                                                 "EvidenceCommit":  "e3b6b97eee6e0665134b95355bf2f959c31daf84",
                                                  "ProofClass":  "bitmap-render"
                                              },
                                              {
                                                  "Kind":  "game-font-sheet-png",
-                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
+                                                 "Manifest":  "docs/workbench/manifests/preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  4,
-                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
+                                                 "EvidenceCommit":  "e3b6b97eee6e0665134b95355bf2f959c31daf84",
                                                  "ProofClass":  "bitmap-render"
                                              },
                                              {
                                                  "Kind":  "mes-glyph-occupancy-sheet-png",
-                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
+                                                 "Manifest":  "docs/workbench/manifests/preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  488,
-                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
+                                                 "EvidenceCommit":  "e3b6b97eee6e0665134b95355bf2f959c31daf84",
                                                  "ProofClass":  "bitmap-render"
                                              },
                                              {
                                                  "Kind":  "native-nsbmd-geometry-visible-flat-render",
-                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
+                                                 "Manifest":  "docs/workbench/manifests/preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  8662,
-                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
+                                                 "EvidenceCommit":  "e3b6b97eee6e0665134b95355bf2f959c31daf84",
                                                  "ProofClass":  "visible-geometry-flat-shaded-texturing-off"
                                              },
                                              {
                                                  "Kind":  "nat-string-bank",
-                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
+                                                 "Manifest":  "docs/workbench/manifests/preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  290,
-                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
+                                                 "EvidenceCommit":  "e3b6b97eee6e0665134b95355bf2f959c31daf84",
                                                  "ProofClass":  "reader-evidence"
                                              },
                                              {
                                                  "Kind":  "ncgr-obj-cell-png",
-                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
+                                                 "Manifest":  "docs/workbench/manifests/preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  101,
-                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
+                                                 "EvidenceCommit":  "e3b6b97eee6e0665134b95355bf2f959c31daf84",
                                                  "ProofClass":  "bitmap-render"
                                              },
                                              {
                                                  "Kind":  "nds-banner-png",
-                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
+                                                 "Manifest":  "docs/workbench/manifests/preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  1,
-                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
+                                                 "EvidenceCommit":  "e3b6b97eee6e0665134b95355bf2f959c31daf84",
                                                  "ProofClass":  "bitmap-render"
                                              },
                                              {
                                                  "Kind":  "package-member-list",
-                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
+                                                 "Manifest":  "docs/workbench/manifests/preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  2,
-                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
+                                                 "EvidenceCommit":  "e3b6b97eee6e0665134b95355bf2f959c31daf84",
                                                  "ProofClass":  "reader-evidence"
                                              },
                                              {
                                                  "Kind":  "tdata-table-parsed",
-                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
+                                                 "Manifest":  "docs/workbench/manifests/preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  75,
-                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
+                                                 "EvidenceCommit":  "e3b6b97eee6e0665134b95355bf2f959c31daf84",
                                                  "ProofClass":  "reader-evidence"
                                              },
                                              {
                                                  "Kind":  "text-table-parsed",
-                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
+                                                 "Manifest":  "docs/workbench/manifests/preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  657,
-                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
+                                                 "EvidenceCommit":  "e3b6b97eee6e0665134b95355bf2f959c31daf84",
                                                  "ProofClass":  "reader-evidence"
                                              },
                                              {
                                                  "Kind":  "texture-member-palette-swatch-png",
-                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
+                                                 "Manifest":  "docs/workbench/manifests/preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  509,
-                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
+                                                 "EvidenceCommit":  "e3b6b97eee6e0665134b95355bf2f959c31daf84",
                                                  "ProofClass":  "bitmap-render"
                                              },
                                              {
                                                  "Kind":  "texture-member-screen-png",
-                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
+                                                 "Manifest":  "docs/workbench/manifests/preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  399,
-                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
+                                                 "EvidenceCommit":  "e3b6b97eee6e0665134b95355bf2f959c31daf84",
                                                  "ProofClass":  "bitmap-render"
                                              },
                                              {
                                                  "Kind":  "texture-member-tile-sheet-png",
-                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
+                                                 "Manifest":  "docs/workbench/manifests/preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  260,
-                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
+                                                 "EvidenceCommit":  "e3b6b97eee6e0665134b95355bf2f959c31daf84",
                                                  "ProofClass":  "bitmap-render"
                                              }
                                          ],
                        "EvidenceCommits":  {
                                                "Agent2Preview":  "0e15cf5",
                                                "Agent2PreviewCompletion":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
-                                               "Agent2PreviewScoped":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
+                                               "Agent2PreviewScoped":  "e3b6b97eee6e0665134b95355bf2f959c31daf84",
                                                "Agent2PreviewScopedManifestSHA256":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
-                                               "Agent2PreviewScopedManifestCommitted":  false,
+                                               "Agent2PreviewScopedManifestCommitted":  true,
                                                "Rule":  "Each measured proof total names the manifest code_commit that supports it, or the manifest SHA-256 when the manifest is not committed yet. Read-only documentation rows and inventory rows have no code commit and are not counted as preview proof."
                                            }
                    },
@@ -3628,13 +3628,13 @@
                         "Note":  "Agent 2 preview completion supplement for the previously preview=no non-gap rows; new pass rows override the canonical refusal only after SHA-256/inventory pin/scope/output SHA validation (scopes full_row, visible_geometry and partial accepted; scope none refused); pass=11724, refused=1881; named refusal reasons recorded for every remaining row; proof types are recorded in separate columns: flat-shaded geometry renders are visible geometry only, partial BCFG clip-name tables are partial reader evidence"
                     },
                     {
-                        "Path":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
+                        "Path":  "docs/workbench/manifests/preview-completion-scoped-2026-12-26.csv",
                         "SHA256":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
                         "Role":  "preview-completion-scoped-per-row-manifest",
                         "Rows":  13605,
                         "JoinedRows":  13605,
-                        "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
-                        "Note":  "Agent 2 scoped preview completion manifest: same 13,605 previously preview=no non-gap rows with explicit pass scope; pass scopes full_row, visible_geometry and partial are accepted, scope none is a refusal and never a pass; scope visible_geometry records reader evidence no, visible geometry yes, material binding no, animation playback no, GUI opening not_verified; scope partial records reader evidence partial and visible geometry yes; final pass=11721 (previous unscoped pass 11,724), refused=1884 (previous unscoped refused 1,881); 3 previous passes revoked (the 3 non-visible renders); manifest is not committed yet; EvidenceCommit is the manifest SHA-256 a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b; recorded code_commit is e3b6b97eee6e0665134b95355bf2f959c31daf84; Agent 2 owns the commit decision"
+                        "EvidenceCommit":  "e3b6b97eee6e0665134b95355bf2f959c31daf84",
+                        "Note":  "Agent 2 scoped preview completion manifest: same 13,605 previously preview=no non-gap rows with explicit pass scope; pass scopes full_row, visible_geometry and partial are accepted, scope none is a refusal and never a pass; scope visible_geometry records reader evidence no, visible geometry yes, material binding no, animation playback no, GUI opening not_verified; scope partial records reader evidence partial and visible geometry yes; final pass=11721 (previous unscoped pass 11,724), refused=1884 (previous unscoped refused 1,881); 3 previous passes revoked (the 3 non-visible renders); manifest is committed in the repository; EvidenceCommit is its recorded code_commit e3b6b97eee6e0665134b95355bf2f959c31daf84"
                     },
                     {
                         "Path":  "docs/workbench/manifests/agent2-converted-export-manifest.csv",
@@ -3728,7 +3728,7 @@
                     },
                     {
                         "Path":  "docs/workbench/manifests/README.md",
-                        "SHA256":  "263113377fad38100b07addea13c73b73729a1fe5c22d4638bc13056a5b7ae9b",
+                        "SHA256":  "77522d8f98def63f97cde1554356c0fbd9a583329a485c458d70e72394861abb",
                         "Role":  "evidence-doc",
                         "Rows":  null,
                         "JoinedRows":  null,
@@ -3799,7 +3799,7 @@
                         "Note":  "56 outcome rows across 53 family/format groups; per-row route outcome derived from case-insensitive family+format plus the unknown/unknown split: 4 pack_lv5 font-bank rows to Game fonts, 3 loose BIN rows to Loose BIN, 85 tdata CountOffset sections and 515 other rows to Generic inspector with named reasons; 7,463 unreferenced gap rows stay named no-panel"
                     },
                     {
-                        "Path":  "C:/Users/johnn/Desktop/v1-acceptance/a2-reconciliation-2026-12-15/inv-run1/universal-inventory.json",
+                        "Path":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\a2-reconciliation-2026-12-15\\inv-run1\\universal-inventory.json",
                         "SHA256":  "8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee",
                         "Role":  "inventory",
                         "Rows":  104031,
@@ -3931,7 +3931,7 @@
                                                           "ExpectedPath":  "docs/workbench/manifests/preview-completion-scoped-2026-12-26.csv",
                                                           "AcceptedPattern":  "docs/workbench/manifests/preview-completion-scoped*.csv or docs/workbench/preview-completion-scoped*.csv or -Agent2PreviewScopedManifestPath",
                                                           "Status":  "loaded",
-                                                          "LoadedPath":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
+                                                          "LoadedPath":  "docs/workbench/manifests/preview-completion-scoped-2026-12-26.csv",
                                                           "RequiredColumns":  [
                                                                                   "resource_id",
                                                                                   "content_sha256",
@@ -3954,10 +3954,10 @@
                                                                               ],
                                                           "PassRule":  "Overlay on the 13,605 completion rows. preview=yes only when status is PASS, content_sha256 equals the canonical inventory SHA-256, inventory_sha256 equals the inventory pin, scope is full_row, visible_geometry or partial and any supplied output_sha256 is a 64-hex SHA-256; scope none is a refusal, never a pass. A scoped refusal revokes a pass from the unscoped supplement. Final pass 11,721 (previous 11,724), refused 1,884 (previous 1,881); the 3 revoked passes are non-visible renders now refused. A visible_geometry pass records reader evidence no, visible geometry yes, material binding no, animation playback no, GUI opening not_verified. A partial pass records reader evidence partial and visible geometry yes.",
                                                           "AppliesTo":  "preview, failure/failure_reason, proof type columns (overlay for rows in the completion supplement)",
-                                                          "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
+                                                          "EvidenceCommit":  "e3b6b97eee6e0665134b95355bf2f959c31daf84",
                                                           "ManifestSHA256":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
-                                                          "ManifestCommitted":  false,
-                                                          "Note":  "The scoped manifest is not committed yet. EvidenceCommit carries the manifest SHA-256 when the manifest is outside the repository; Agent 2 owns the commit decision."
+                                                          "ManifestCommitted":  true,
+                                                          "Note":  "The scoped manifest is committed at docs/workbench/manifests/preview-completion-scoped-2026-12-26.csv. ManifestSHA256 is its SHA-256; EvidenceCommit is the recorded code_commit e3b6b97eee6e0665134b95355bf2f959c31daf84."
                                                       },
                               "Agent2ConvertedExport":  {
                                                             "ExpectedPath":  "docs/workbench/manifests/agent2-converted-export-manifest.csv",
@@ -4971,7 +4971,7 @@
                                                              "Stale earlier coverage reports (resource-coverage-summary.json, resource-coverage.csv, resource-coverage-by-family.csv, whole-rom-coverage report content, per-resource-capability and inventory-coverage-2026-12-15 bodies, viewer-coverage-audit body) were removed or replaced by superseded pointers.",
                                                              "Agent 2 per-row preview manifest (docs/workbench/manifests/agent2-preview-manifest.csv, 104,031 rows, SHA-256 194daa23357e2f47d4c9da446ee10f4d352d229e18667fd657d05f99c80451f6) is now ingested with actual columns resource_id, content_sha256, status, reason, original_path, family, viewer_target, scope, preview_kind, output_count, output_sha256, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms. content_sha256 is checked against the inventory SHA-256 and inventory_sha256 against the inventory pin; preview=yes only when status is PASS, scope is full_row and any supplied output_sha256 is a 64-hex hash; 82,963 pass and 21,068 named refusals.",
                                                              "Agent 2 per-row converted-export manifest (docs/workbench/manifests/agent2-converted-export-manifest.csv, 104,031 rows, SHA-256 f36fd1152f29209cff4e4646397ae3be6d0234475639d1eccdc70ae1dabafafd) is now ingested with actual columns resource_id, source_sha256, status, reason, original_path, family, export_kind, output_count, output_bytes, output_sha256, verification_mode, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms. source_sha256 is mapped to content_sha256 and checked against the inventory SHA-256; converted_export=yes only when status is PASS, output_sha256 is a 64-hex hash and output_bytes is a non-negative integer; 83,579 pass and 20,452 named refusals.",
-                                                             "Added separate proof-type fields (2026-12-26): proof_reader_evidence, proof_visible_geometry, proof_material_binding, proof_animation_playback and proof_gui_opening in the ledger CSV and summary.ProofTypes. Present preview pass counts stay visible beside the old counts (94,684 yes non-gap, 1,884 no non-gap; previous 94,687 yes, 1,881 no): the scoped completion manifest pass scopes full_row, visible_geometry and partial are accepted and scope none is a refusal, never a pass; 8,662 supplement rows are 96 x 96 flat-shaded native NSBMD geometry renders with texturing off now marked scope visible_geometry (visible geometry yes, reader no, material binding no, animation playback no), 126 are scope partial partial BCFG clip-name tables (reader evidence partial, visible geometry yes), and 3 non-visible renders are now refused. Scoped manifest pass 11,721 (old 11,724), refused 1,884 (old 1,881). Each proof total shows the manifest code_commit or the uncommitted manifest SHA-256 beside it.",
+                                                             "Added separate proof-type fields (2026-12-26): proof_reader_evidence, proof_visible_geometry, proof_material_binding, proof_animation_playback and proof_gui_opening in the ledger CSV and summary.ProofTypes. Present preview pass counts stay visible beside the old counts (94,684 yes non-gap, 1,884 no non-gap; previous 94,687 yes, 1,881 no): the scoped completion manifest pass scopes full_row, visible_geometry and partial are accepted and scope none is a refusal, never a pass; 8,662 supplement rows are 96 x 96 flat-shaded native NSBMD geometry renders with texturing off now marked scope visible_geometry (visible geometry yes, reader no, material binding no, animation playback no), 126 are scope partial partial BCFG clip-name tables (reader evidence partial, visible geometry yes), and 3 non-visible renders are now refused. Scoped manifest pass 11,721 (old 11,724), refused 1,884 (old 1,881). Each proof total shows the manifest code_commit that supports it.",
                                                              "Both Agent 2 manifest SHA-256 values are recorded in summary.Sources; the verifier requires both manifests loaded at their canonical paths and checks those source hashes.",
                                                              "Added ledger column not_applicable_reason on the 7,463 unreferenced gap rows: 7,461 erased-0xFF inter-file alignment padding rows to a 512-byte file boundary, 1 erased-0xFF ROM tail row, and 1 DSi extended-header platform metadata row. Row counts, family and denominators are unchanged; non-gap rows have an empty not_applicable_reason."
                                                          ]
