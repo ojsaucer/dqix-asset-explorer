@@ -21,7 +21,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $pairs = @('DqixModelResources.cs', 'DqixResearchStore.cs', 'DqixTextureCatalog.cs', 'DqixTextureExport.cs', 'DqixTextureViewer.cs', 'DqixViewerStartup.cs')
-$baselinePath = Join-Path $PSScriptRoot '..\tests\workbench\helper-port-drift.json'
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$baselinePath = Join-Path $repoRoot 'tests\workbench\helper-port-drift.json'
 $baseCommit = 'ea59b806'
 $checks = 0
 function Assert([bool]$Ok, [string]$Message) { if (-not $Ok) { throw "FAIL: $Message" }; $script:checks++ }
@@ -48,7 +49,7 @@ try {
 
     $current = @()
     foreach ($pair in $pairs) {
-        $rootPath = Join-Path $PSScriptRoot $pair
+        $rootPath = Join-Path $repoRoot $pair
         $sourcePath = $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'src\DqixDesktop') -Recurse -File -Filter $pair -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'data') -File -Filter $pair -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $PSScriptRoot ('..\src\DqixDesktop\' + $pair) } )
         $rootPresent = Test-Path -LiteralPath $rootPath -PathType Leaf
         $sourcePresent = Test-Path -LiteralPath $sourcePath -PathType Leaf
@@ -130,6 +131,24 @@ try {
             $pair, $result.SourcePath, $result.SourceBytes, $result.SourceLines, $result.SourceSHA256.Substring(0, 16))
         $checks++
     }
+
+    # Guard case (Agent 4): a loose copy of a tracked helper placed at the repository root must be
+    # seen by the same lookup the loop above uses. The probe copies one helper to the repo root,
+    # confirms the root lookup finds it, and removes it again.
+    $probePair = $pairs[0]
+    $probeRoot = Join-Path $repoRoot $probePair
+    Assert (!(Test-Path -LiteralPath $probeRoot -PathType Leaf)) "a loose root copy exists for $probePair"
+    try {
+        Copy-Item -LiteralPath (Join-Path $repoRoot ('src\DqixDesktop\' + $probePair)) -Destination $probeRoot -Force
+        Assert (Test-Path -LiteralPath (Join-Path $repoRoot $probePair) -PathType Leaf) 'a loose repo-root copy is not detected at the repo root'
+        # Run this suite again in a child process while the loose copy exists: it must exit non-zero.
+        $probeOut = Join-Path $temp 'loose-root-probe.out'
+        $probeErr = Join-Path $temp 'loose-root-probe.err'
+        $probeArguments = '-NoProfile -STA -ExecutionPolicy Bypass -File "' + $PSCommandPath + '"'
+        $child = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $probeArguments -WorkingDirectory $repoRoot -RedirectStandardOutput $probeOut -RedirectStandardError $probeErr -NoNewWindow -Wait -PassThru
+        Assert ($child.ExitCode -ne 0) 'a loose repo-root copy passed the helper drift check'
+    }
+    finally { if (Test-Path -LiteralPath $probeRoot) { Remove-Item -LiteralPath $probeRoot -Force } }
 
     Write-Host ("PASS: {0} helper file(s) verified as single-source; {1} check(s). Record generated {2}." -f $pairs.Count, $checks, $baseline.Generated)
 }

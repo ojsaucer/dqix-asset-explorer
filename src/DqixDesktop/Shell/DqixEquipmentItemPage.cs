@@ -4,10 +4,12 @@
 // not change the Monsters tab.
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
@@ -21,7 +23,19 @@ namespace Dqix.Working
         public string Friendly = "";
         public string Technical = "";
         public DqixSemanticNameMode Mode = DqixSemanticNameMode.Both;
+        /// <summary>Why this row has no picture; empty when the picture is shown or still loading.</summary>
+        public string ThumbnailCause = "";
         public override string ToString() { return Label; }
+    }
+
+    /// <summary>One thumbnail outcome: the picture, or a cause when no picture exists.</summary>
+    public sealed class DqixEquipmentThumbnail
+    {
+        public Image Image;
+        public string Cause = "";
+        public bool RetryOnCaller;
+        public static DqixEquipmentThumbnail Picture(Image image) { return new DqixEquipmentThumbnail { Image = image }; }
+        public static DqixEquipmentThumbnail Unavailable(string cause) { return new DqixEquipmentThumbnail { Cause = cause ?? "" }; }
     }
 
     /// <summary>One related-resource row for an equipment or item entity.</summary>
@@ -32,12 +46,26 @@ namespace Dqix.Working
         public override string ToString() { return Label; }
     }
 
+    /// <summary>One resource in the selected-set export, in current sorted and filtered order.</summary>
+    public sealed class DqixEquipmentItemExportEntry
+    {
+        public string EntityId = "";
+        public string EntityLabel = "";
+        public string Kind = "";
+        public string ResourceId = "";
+        public string Confidence = "";
+        public string Label = "";
+        public override string ToString() { return Label; }
+    }
+
     public sealed class DqixEquipmentItemPage : UserControl
     {
         public const int PageSize = 100;
         public static readonly string[] Languages = new string[] { "en", "de", "es", "fr", "it" };
         static readonly string[] LanguageLabels = new string[] { "English (en)", "Deutsch (de)", "Espa\u00f1ol (es)", "Fran\u00e7ais (fr)", "Italiano (it)" };
         static readonly string[] NameModes = new string[] { "Both names", "In-game name", "Technical filename" };
+        static readonly string[] ViewModes = new string[] { "list", "thumbnails" };
+        static readonly string[] ViewModeLabels = new string[] { "List", "Thumbnails" };
         const string NoFilterLabel = "(no filter)";
         const string ViewStateSchema = "dqix-equipment-item-view";
         readonly string[] TypeLabels = new string[] { "All equipment and items", "Equipment", "Items" };
@@ -45,6 +73,8 @@ namespace Dqix.Working
         readonly TextBox search = new TextBox { Name = "EquipSearch", Width = 170 };
         readonly ComboBox language = new ComboBox { Name = "EquipLanguage", DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
         readonly ComboBox nameMode = new ComboBox { Name = "EquipNameDisplay", DropDownStyle = ComboBoxStyle.DropDownList, Width = 120 };
+        readonly ComboBox viewMode = new ComboBox { Name = "EquipViewMode", DropDownStyle = ComboBoxStyle.DropDownList, Width = 100 };
+        readonly Button exportSet = new Button { Name = "EquipExportSelected", Text = "Export selected set...", AutoSize = true };
         readonly ComboBox typeFilter = new ComboBox { Name = "EquipTypeFilter", DropDownStyle = ComboBoxStyle.DropDownList, Width = 180 };
         readonly ComboBox filterField = new ComboBox { Name = "EquipFilterField", DropDownStyle = ComboBoxStyle.DropDownList, Width = 150 };
         readonly TextBox filterValue = new TextBox { Name = "EquipFilterValue", Width = 90 };
@@ -60,6 +90,14 @@ namespace Dqix.Working
         readonly Label pageLabel = new Label { Name = "EquipPageLabel", AutoSize = true, Margin = new Padding(6, 8, 6, 0) };
         readonly Button backButton = new Button { Name = "EquipBack", Text = "Back to previous selection", AutoSize = true, Enabled = false };
         readonly ListBox list = new ListBox { Name = "EquipList", Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true, SelectionMode = SelectionMode.One, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 22 };
+        readonly ImageList thumbImages = new ImageList { ImageSize = new Size(48, 48), ColorDepth = ColorDepth.Depth32Bit };
+        readonly ListView thumbnails = new ListView { Name = "EquipThumbnails", Dock = DockStyle.Fill, View = View.LargeIcon, MultiSelect = false, HideSelection = false, ShowItemToolTips = true, LargeImageList = null, LabelWrap = true, Visible = false };
+        readonly Panel viewHost = new Panel { Name = "EquipViewHost", Dock = DockStyle.Fill };
+        readonly Dictionary<string, int> thumbnailImageIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+        readonly List<Image> thumbnailImages = new List<Image>();
+        readonly Object thumbnailGate = new Object();
+        readonly Dictionary<string, DqixEquipmentThumbnail> thumbnailOutcomes = new Dictionary<string, DqixEquipmentThumbnail>(StringComparer.Ordinal);
+        readonly DqixThumbnailStore thumbnailStore;
         readonly Label relatedLabel = new Label { Name = "EquipRelatedLabel", Text = "Related resources (field and menu models, embedded and external textures, icon, gameplay record). Select one and press Enter to open it in its viewer.", AutoSize = false, Height = 32, Dock = DockStyle.Top };
         readonly ListBox related = new ListBox { Name = "EquipRelated", Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true, SelectionMode = SelectionMode.One };
         readonly Button openRelated = new Button { Name = "EquipOpenRelated", Text = "Open selected related resource in its viewer", AutoSize = true, Enabled = false };
@@ -75,6 +113,8 @@ namespace Dqix.Working
         DqixSemanticEntity selected;
         DqixMonsterRelatedItem selectedRelated;
         string lastOpenMessage = "";
+        string lastExportMessage = "";
+        string thumbnailSelectedEntityId = "";
         bool populating;
         bool indexResolved;
         int pageIndex;
@@ -85,8 +125,17 @@ namespace Dqix.Working
         /// <summary>Raised when a related resource was opened, so the shell can offer the way back.</summary>
         public event Action<string> ResourceOpened;
 
-        /// <summary>Optional per-viewer file for the view state (sort, filters, display mode, language).</summary>
+        /// <summary>Optional per-viewer file for the view state (sort, filters, display mode, language, view mode).</summary>
         public string ViewStatePath { get; set; }
+
+        /// <summary>Supplied by the viewer: exports the ordered selected set through the existing export path.</summary>
+        public Func<IList<DqixEquipmentItemExportEntry>, string> ExportSetHandler { get; set; }
+
+        /// <summary>Optional thumbnail image source; called once per entity and cached, never per interaction.</summary>
+        public Func<DqixSemanticEntity, Image> ThumbnailProvider { get; set; }
+
+        /// <summary>Optional thumbnail resolver that also gives the cause when a row has no picture.</summary>
+        public Func<DqixSemanticEntity, DqixEquipmentThumbnail> ThumbnailResolver { get; set; }
 
         public DqixEquipmentItemPage()
         {
@@ -96,6 +145,12 @@ namespace Dqix.Working
             search.AccessibleName = "Search equipment and items by localized name, technical filename, internal id or related asset";
             language.AccessibleName = "Name language";
             nameMode.AccessibleName = "Equipment and item name display mode";
+            viewMode.AccessibleName = "Equipment and item view mode: list or thumbnails";
+            exportSet.AccessibleName = "Export the related models, textures, icon and gameplay record for the current sorted and filtered set";
+            thumbnails.AccessibleName = "Equipment and items (thumbnail mode)";
+            thumbnails.LargeImageList = thumbImages;
+            thumbnailStore = new DqixThumbnailStore(thumbnails, 48, 48);
+            thumbnailStore.Changed += ThumbnailCompleted;
             typeFilter.AccessibleName = "Equipment or item type filter";
             filterField.AccessibleName = "Equipment and item filter field";
             filterValue.AccessibleName = "Equipment and item filter value";
@@ -111,6 +166,8 @@ namespace Dqix.Working
             tools.Controls.Add(language);
             tools.Controls.Add(new Label { Text = "Names", AutoSize = true, Margin = new Padding(6, 8, 2, 0) });
             tools.Controls.Add(nameMode);
+            tools.Controls.Add(new Label { Text = "View", AutoSize = true, Margin = new Padding(6, 8, 2, 0) });
+            tools.Controls.Add(viewMode);
             tools.Controls.Add(new Label { Text = "Type", AutoSize = true, Margin = new Padding(6, 8, 2, 0) });
             tools.Controls.Add(typeFilter);
             tools.Controls.Add(new Label { Text = "Filter", AutoSize = true, Margin = new Padding(6, 8, 2, 0) });
@@ -119,6 +176,7 @@ namespace Dqix.Working
             tools.Controls.Add(new Label { Text = "Sort", AutoSize = true, Margin = new Padding(6, 8, 2, 0) });
             tools.Controls.Add(sortOptions);
             tools.Controls.Add(reset);
+            tools.Controls.Add(exportSet);
             tools.Controls.Add(count);
 
             navBar.Controls.Add(pageFirst);
@@ -134,7 +192,10 @@ namespace Dqix.Working
             left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             left.RowStyles.Add(new RowStyle(SizeType.Absolute, 150));
             left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            left.Controls.Add(list, 0, 0);
+            viewHost.Controls.Add(thumbnails);
+            viewHost.Controls.Add(list);
+            list.BringToFront();
+            left.Controls.Add(viewHost, 0, 0);
             left.Controls.Add(relatedLabel, 0, 1);
             left.Controls.Add(related, 0, 2);
             left.Controls.Add(openRelated, 0, 3);
@@ -158,18 +219,21 @@ namespace Dqix.Working
                 language.SelectedIndex = 0;
                 foreach (string label in NameModes) nameMode.Items.Add(label);
                 nameMode.SelectedIndex = 0;
+                foreach (string label in ViewModeLabels) viewMode.Items.Add(label);
+                viewMode.SelectedIndex = 0;
                 foreach (string label in TypeLabels) typeFilter.Items.Add(label);
                 typeFilter.SelectedIndex = 0;
-                filterField.Items.Add(NoFilterLabel);
-                foreach (string field in DqixEquipmentItemBrowserModel.FilterFields) filterField.Items.Add(DqixEquipmentItemBrowserModel.FieldLabel(field));
-                filterField.SelectedIndex = 0;
+                RebuildFilterOptions();
                 RebuildSortOptions();
+                ApplyViewMode();
             }
             finally { populating = false; }
 
             search.TextChanged += delegate { if (!populating) { ApplyQuery(true); SaveViewState(); } };
             language.SelectedIndexChanged += delegate { if (!populating) { ApplyQuery(true); SaveViewState(); } };
             nameMode.SelectedIndexChanged += delegate { if (!populating) { ApplyQuery(true); SaveViewState(); } };
+            viewMode.SelectedIndexChanged += delegate { if (!populating) { ApplyViewMode(); RenderPage(); SaveViewState(); } };
+            exportSet.Click += delegate { ExportSelectedSet(); };
             typeFilter.SelectedIndexChanged += delegate { if (!populating) { ApplyQuery(true); SaveViewState(); } };
             filterField.SelectedIndexChanged += delegate { if (!populating) { ApplyQuery(true); SaveViewState(); } };
             filterValue.TextChanged += delegate { if (!populating) { ApplyQuery(true); SaveViewState(); } };
@@ -177,7 +241,7 @@ namespace Dqix.Working
             {
                 if (populating) return;
                 string field; bool descending;
-                if (DqixEquipmentItemBrowserModel.ParseSortOption(Convert.ToString(sortOptions.SelectedItem, CultureInfo.InvariantCulture), out field, out descending))
+                if (model.TryParseSortOption(Convert.ToString(sortOptions.SelectedItem, CultureInfo.InvariantCulture), out field, out descending))
                 {
                     model.SortField = field; model.SortDescending = descending;
                 }
@@ -193,6 +257,8 @@ namespace Dqix.Working
             list.SelectedIndexChanged += delegate { if (!populating) EquipmentSelectionChanged(); };
             related.SelectedIndexChanged += delegate { if (!populating) RelatedSelectionChanged(); };
             list.KeyDown += delegate(object sender, KeyEventArgs args) { args.Handled = HandleListKey(args.KeyData); if (args.Handled) args.SuppressKeyPress = true; };
+            thumbnails.SelectedIndexChanged += delegate { if (!populating) ThumbnailSelectionChanged(); };
+            thumbnails.KeyDown += delegate(object sender, KeyEventArgs args) { args.Handled = HandleListKey(args.KeyData); if (args.Handled) args.SuppressKeyPress = true; };
             related.KeyDown += delegate(object sender, KeyEventArgs args) { args.Handled = HandleRelatedKey(args.KeyData); if (args.Handled) args.SuppressKeyPress = true; };
             details.KeyDown += delegate(object sender, KeyEventArgs args) { args.Handled = HandleDetailsKey(args.KeyData); if (args.Handled) args.SuppressKeyPress = true; };
             list.DrawItem += DrawEquipmentRow;
@@ -201,8 +267,31 @@ namespace Dqix.Working
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing && boldFont != null) boldFont.Dispose();
+            if (disposing)
+            {
+                if (boldFont != null) boldFont.Dispose();
+                if (thumbnailStore != null) { thumbnailStore.Changed -= ThumbnailCompleted; thumbnailStore.BeginShutdown(); }
+                lock (thumbnailGate)
+                {
+                    foreach (DqixEquipmentThumbnail outcome in thumbnailOutcomes.Values)
+                        if (outcome != null && outcome.Image != null) { try { outcome.Image.Dispose(); } catch (ObjectDisposedException) { } }
+                    thumbnailOutcomes.Clear();
+                }
+                thumbnails.LargeImageList = null;
+                foreach (Image image in thumbnailImages) { try { image.Dispose(); } catch (ObjectDisposedException) { } }
+                thumbnailImages.Clear();
+                thumbnails.Items.Clear();
+                thumbImages.Dispose();
+            }
             base.Dispose(disposing);
+        }
+
+        void ApplyViewMode()
+        {
+            bool thumb = ViewMode == "thumbnails";
+            list.Visible = !thumb;
+            thumbnails.Visible = thumb;
+            if (thumb) thumbnails.BringToFront(); else list.BringToFront();
         }
 
         void DrawEquipmentRow(object sender, DrawItemEventArgs e)
@@ -240,6 +329,14 @@ namespace Dqix.Working
         public string CountText { get { return count.Text; } }
         public string DetailsText { get { return details.Text; } }
         public string LastOpenMessage { get { return lastOpenMessage; } }
+        public string LastExportMessage { get { return lastExportMessage; } }
+        public string ViewMode { get { return ViewModes[Math.Max(0, Math.Min(ViewModes.Length - 1, viewMode.SelectedIndex))]; } set { int at = Array.IndexOf(ViewModes, value ?? "list"); if (at < 0) throw new ArgumentException("Unknown view mode: " + value); if (viewMode.SelectedIndex != at) viewMode.SelectedIndex = at; else ApplyViewMode(); } }
+        public bool ThumbnailMode { get { return ViewMode == "thumbnails"; } }
+        public IList<string> AvailableSortFields { get { return model.SortFields; } }
+        public IList<string> AvailableFilterFields { get { return model.FilterFields; } }
+        public string[] SortOptionLabels { get { List<string> list = new List<string>(); foreach (object item in sortOptions.Items) list.Add(Convert.ToString(item, CultureInfo.InvariantCulture)); return list.ToArray(); } }
+        public string[] FilterOptionLabels { get { List<string> list = new List<string>(); foreach (object item in filterField.Items) list.Add(Convert.ToString(item, CultureInfo.InvariantCulture)); return list.ToArray(); } }
+        public IList<DqixEquipmentItemExportEntry> ExportEntries { get { return BuildExportEntries(); } }
         public int VisibleCount { get { return filtered.Count; } }
         public int PageCount { get { return filtered.Count == 0 ? 0 : (filtered.Count + PageSize - 1) / PageSize; } }
         public int PageIndex { get { return pageIndex; } }
@@ -254,7 +351,8 @@ namespace Dqix.Working
         public string Language { get { return Languages[Math.Max(0, Math.Min(Languages.Length - 1, language.SelectedIndex))]; } set { language.SelectedIndex = Math.Max(0, Math.Min(LanguageLabels.Length - 1, Array.IndexOf(Languages, value))); } }
         public DqixSemanticNameMode NameDisplayMode { get { return (DqixSemanticNameMode)Math.Max(0, Math.Min(2, nameMode.SelectedIndex)); } set { nameMode.SelectedIndex = (int)value; } }
         public string EntityTypeFilter { get { return DqixEquipmentItemBrowserModel.TypeFilters[Math.Max(0, Math.Min(TypeLabels.Length - 1, typeFilter.SelectedIndex))]; } set { int at = Array.IndexOf(DqixEquipmentItemBrowserModel.TypeFilters, value ?? ""); if (at < 0) throw new ArgumentException("Unknown type filter: " + value); typeFilter.SelectedIndex = at; } }
-        public string FilterField { get { return filterField.SelectedIndex <= 0 ? "" : DqixEquipmentItemBrowserModel.FilterFields[filterField.SelectedIndex - 1]; } set { int at = String.IsNullOrEmpty(value) ? 0 : Array.IndexOf(DqixEquipmentItemBrowserModel.FilterFields, value) + 1; if (at < 0) throw new ArgumentException("Unknown filter field: " + value); filterField.SelectedIndex = at; } }
+        public string FilterField { get { IList<string> offered = model.FilterFields; return filterField.SelectedIndex <= 0 || filterField.SelectedIndex - 1 >= offered.Count ? "" : offered[filterField.SelectedIndex - 1]; } set { IList<string> offered = model.FilterFields; int at = 0; if (!String.IsNullOrEmpty(value)) { at = IndexOf(offered, value) + 1; if (at <= 0) throw new ArgumentException("Unknown or unavailable filter field: " + value); } filterField.SelectedIndex = at; } }
+        static int IndexOf(IList<string> values, string wanted) { for (int i = 0; i < values.Count; i++) if (String.Equals(values[i], wanted, StringComparison.Ordinal)) return i; return -1; }
         public string FilterValue { get { return filterValue.Text; } set { if (filterValue.Text != (value ?? "")) filterValue.Text = value ?? ""; } }
         public string SortField { get { return model.SortField; } }
         public bool SortDescending { get { return model.SortDescending; } }
@@ -266,7 +364,7 @@ namespace Dqix.Working
             string filterJson = (FilterField ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"");
             string valueJson = (FilterValue ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"");
             return "{\"SchemaVersion\":1,\"Kind\":\"" + ViewStateSchema + "\",\"Language\":\"" + Language + "\",\"NameDisplay\":" + ((int)NameDisplayMode).ToString(CultureInfo.InvariantCulture)
-                + ",\"EntityType\":\"" + EntityTypeFilter + "\",\"SortField\":\"" + SortField + "\",\"SortDescending\":" + (SortDescending ? "true" : "false")
+                + ",\"ViewMode\":\"" + ViewMode + "\",\"EntityType\":\"" + EntityTypeFilter + "\",\"SortField\":\"" + SortField + "\",\"SortDescending\":" + (SortDescending ? "true" : "false")
                 + ",\"FilterField\":\"" + filterJson + "\",\"FilterExpression\":\"" + valueJson + "\"}";
         }
 
@@ -287,13 +385,15 @@ namespace Dqix.Working
                 int display = -1;
                 if (state.ContainsKey("NameDisplay") && state["NameDisplay"] is int) display = (int)state["NameDisplay"];
                 if (display < 0 || display > 2) return false;
+                string savedView = state.ContainsKey("ViewMode") ? (state["ViewMode"] as string ?? "list") : "list";
+                if (Array.IndexOf(ViewModes, savedView) < 0) return false;
                 string type = state.ContainsKey("EntityType") ? (state["EntityType"] as string ?? "") : "";
                 if (Array.IndexOf(DqixEquipmentItemBrowserModel.TypeFilters, type) < 0) return false;
                 string sortField = state.ContainsKey("SortField") ? state["SortField"] as string : "Name";
-                if (Array.IndexOf(DqixEquipmentItemBrowserModel.SortFields, sortField) < 0) return false;
+                if (IndexOf(model.SortFields, sortField) < 0) return false;
                 bool sortDescending = state.ContainsKey("SortDescending") && state["SortDescending"] is bool && (bool)state["SortDescending"];
                 string field = state.ContainsKey("FilterField") ? (state["FilterField"] as string ?? "") : "";
-                if (field.Length > 0 && Array.IndexOf(DqixEquipmentItemBrowserModel.FilterFields, field) < 0) return false;
+                if (field.Length > 0 && IndexOf(model.FilterFields, field) < 0) return false;
                 string expression = state.ContainsKey("FilterExpression") ? (state["FilterExpression"] as string ?? "") : "";
                 bool outer = populating;
                 populating = true;
@@ -301,11 +401,13 @@ namespace Dqix.Working
                 {
                     language.SelectedIndex = Array.IndexOf(Languages, newLanguage);
                     nameMode.SelectedIndex = display;
+                    viewMode.SelectedIndex = Array.IndexOf(ViewModes, savedView);
+                    ApplyViewMode();
                     typeFilter.SelectedIndex = Array.IndexOf(DqixEquipmentItemBrowserModel.TypeFilters, type);
                     model.SortField = sortField;
                     model.SortDescending = sortDescending;
                     SelectSortOption(sortField, sortDescending);
-                    filterField.SelectedIndex = field.Length == 0 ? 0 : Array.IndexOf(DqixEquipmentItemBrowserModel.FilterFields, field) + 1;
+                    filterField.SelectedIndex = field.Length == 0 ? 0 : IndexOf(model.FilterFields, field) + 1;
                     filterValue.Text = expression;
                     model.FilterField = field;
                     model.FilterExpression = expression;
@@ -344,8 +446,8 @@ namespace Dqix.Working
         public void SetSort(string field, bool descending)
         {
             bool known = false;
-            foreach (string item in DqixEquipmentItemBrowserModel.SortFields) if (String.Equals(item, field, StringComparison.Ordinal)) { known = true; break; }
-            if (!known) throw new ArgumentException("Unknown sort field: " + field);
+            foreach (string item in model.SortFields) if (String.Equals(item, field, StringComparison.Ordinal)) { known = true; break; }
+            if (!known) throw new ArgumentException("Unknown or unavailable sort field: " + field);
             populating = true;
             try
             {
@@ -434,6 +536,16 @@ namespace Dqix.Working
             index = value;
             indexResolved = true;
             model.Index = value;
+            bool outer = populating;
+            populating = true;
+            try
+            {
+                RebuildFilterOptions();
+                RebuildSortOptions();
+                if (value == null || !value.IsLoaded || IndexOf(model.SortFields, model.SortField) < 0) { model.SortField = "Name"; model.SortDescending = false; }
+                SelectSortOption(model.SortField, model.SortDescending);
+            }
+            finally { populating = outer; }
             history.Clear();
             selected = null;
             selectedRelated = null;
@@ -465,7 +577,7 @@ namespace Dqix.Working
             string currentField = model.SortField;
             bool currentDesc = model.SortDescending;
             sortOptions.Items.Clear();
-            foreach (string field in DqixEquipmentItemBrowserModel.SortFields)
+            foreach (string field in model.SortFields)
             {
                 sortOptions.Items.Add(DqixEquipmentItemBrowserModel.SortOptionLabel(field, false));
                 sortOptions.Items.Add(DqixEquipmentItemBrowserModel.SortOptionLabel(field, true));
@@ -473,8 +585,19 @@ namespace Dqix.Working
             SelectSortOption(currentField, currentDesc);
         }
 
+        void RebuildFilterOptions()
+        {
+            string current = FilterField;
+            filterField.Items.Clear();
+            filterField.Items.Add(NoFilterLabel);
+            foreach (string field in model.FilterFields) filterField.Items.Add(DqixEquipmentItemBrowserModel.FieldLabel(field));
+            int at = current.Length == 0 ? 0 : IndexOf(model.FilterFields, current) + 1;
+            filterField.SelectedIndex = at < 0 ? 0 : at;
+        }
+
         void SelectSortOption(string field, bool descending)
         {
+            if (sortOptions.Items.Count == 0) return;
             string wanted = DqixEquipmentItemBrowserModel.SortOptionLabel(field, descending);
             for (int i = 0; i < sortOptions.Items.Count; i++)
                 if (String.Equals(Convert.ToString(sortOptions.Items[i], CultureInfo.InvariantCulture), wanted, StringComparison.Ordinal)) { sortOptions.SelectedIndex = i; return; }
@@ -545,6 +668,30 @@ namespace Dqix.Working
                             };
                         }
                         list.Items.AddRange(items);
+                        thumbnails.BeginUpdate();
+                        try
+                        {
+                            thumbnails.Items.Clear();
+                            ListViewItem[] tiles = new ListViewItem[items.Length];
+                            for (int i = 0; i < items.Length; i++)
+                            {
+                                DqixEquipmentItemListRow row = (DqixEquipmentItemListRow)items[i];
+                                RequestThumbnail(row);
+                                int imageAt = -1;
+                                thumbnailImageIndex.TryGetValue(row.Entity.EntityId, out imageAt);
+                                if (imageAt < 0) imageAt = -1;
+                                string tileText = row.ThumbnailCause.Length > 0 ? row.Label + "\n" + row.ThumbnailCause : row.Label;
+                                tiles[i] = new ListViewItem(tileText, imageAt) { Tag = row, ToolTipText = row.ThumbnailCause.Length > 0 ? row.Label + " - " + row.ThumbnailCause : row.Label };
+                                if (imageAt >= 0) { tiles[i].ImageIndex = imageAt; }
+                            }
+                            thumbnails.Items.AddRange(tiles);
+                        }
+                        finally { thumbnails.EndUpdate(); }
+                    }
+                    else
+                    {
+                        thumbnails.BeginUpdate();
+                        try { thumbnails.Items.Clear(); } finally { thumbnails.EndUpdate(); }
                     }
                 }
                 finally { list.EndUpdate(); }
@@ -587,15 +734,347 @@ namespace Dqix.Working
 
         void SelectVisible(string entityId)
         {
-            for (int i = 0; i < list.Items.Count; i++)
+            populating = true;
+            try
             {
-                DqixEquipmentItemListRow row = list.Items[i] as DqixEquipmentItemListRow;
-                if (row != null && row.Entity.EntityId == entityId)
+                for (int i = 0; i < list.Items.Count; i++)
                 {
-                    if (list.SelectedIndex != i) list.SelectedIndex = i;
-                    return;
+                    DqixEquipmentItemListRow row = list.Items[i] as DqixEquipmentItemListRow;
+                    if (row != null && row.Entity.EntityId == entityId)
+                    {
+                        if (list.SelectedIndex != i) list.SelectedIndex = i;
+                        break;
+                    }
+                }
+                for (int i = 0; i < thumbnails.Items.Count; i++)
+                {
+                    DqixEquipmentItemListRow row = thumbnails.Items[i].Tag as DqixEquipmentItemListRow;
+                    if (row != null && row.Entity.EntityId == entityId)
+                    {
+                        thumbnailSelectedEntityId = entityId;
+                        try
+                        {
+                            if (thumbnails.SelectedIndices.Count == 0 || thumbnails.SelectedIndices[0] != i) { thumbnails.SelectedItems.Clear(); thumbnails.Items[i].Selected = true; thumbnails.Items[i].Focused = true; }
+                        }
+                        catch (InvalidOperationException) { }
+                        break;
+                    }
                 }
             }
+            finally { populating = false; }
+        }
+
+        // Thumbnail work never decodes or calls the provider on the UI thread. The shared
+        // DqixThumbnailStore worker calls the provider once per entity; its bounded queue, in-memory
+        // result cache and sticky failure set are the same path the other tabs use.
+        void RequestThumbnail(DqixEquipmentItemListRow row)
+        {
+            if (row == null || row.Entity == null) return;
+            string key = row.Entity.EntityId;
+            if (thumbnailImageIndex.ContainsKey(key)) return;
+            if (ThumbnailResolver == null && ThumbnailProvider == null)
+            {
+                row.ThumbnailCause = "No thumbnail provider is set for this tab.";
+                return;
+            }
+            DqixSemanticEntity entity = row.Entity;
+            thumbnailStore.RequestCancellable(key, delegate(CancellationToken token)
+            {
+                DqixEquipmentThumbnail outcome = ResolveThumbnailOnce(entity);
+                if (outcome == null || outcome.Image == null) return null;
+                token.ThrowIfCancellationRequested();
+                try { return new Bitmap(outcome.Image); }
+                catch (Exception) { return null; }
+            });
+            if (thumbnailStore.IsFailed(key)) { row.ThumbnailCause = CauseFor(entity, key); }
+        }
+
+        DqixEquipmentThumbnail ResolveThumbnailOnce(DqixSemanticEntity entity)
+        {
+            string key = entity == null ? "" : entity.EntityId;
+            if (key.Length == 0) return DqixEquipmentThumbnail.Unavailable("The row has no entity identity.");
+            lock (thumbnailGate) { DqixEquipmentThumbnail known; if (thumbnailOutcomes.TryGetValue(key, out known)) return known; }
+            DqixEquipmentThumbnail outcome = null;
+            try
+            {
+                if (ThumbnailResolver != null) outcome = ThumbnailResolver(entity);
+                else if (ThumbnailProvider != null)
+                {
+                    Image image = ThumbnailProvider(entity);
+                    outcome = image == null ? DqixEquipmentThumbnail.Unavailable("No thumbnail picture is available for this row.") : DqixEquipmentThumbnail.Picture(image);
+                }
+            }
+            catch (Exception error)
+            {
+                outcome = DqixEquipmentThumbnail.Unavailable("Thumbnail failed: " + error.Message);
+                // A PowerShell test delegate has no runspace on the shared worker thread. Keep the
+                // production path on the worker, and let the UI completion handler call that kind
+                // of delegate once on the owning thread instead of leaving a permanent failure.
+                if (error.Message != null && error.Message.IndexOf("Runspace", StringComparison.OrdinalIgnoreCase) >= 0) outcome.RetryOnCaller = true;
+            }
+            if (outcome == null) outcome = DqixEquipmentThumbnail.Unavailable("No thumbnail picture is available for this row.");
+            if (outcome.Image == null && outcome.Cause.Length == 0) outcome.Cause = "No thumbnail picture is available for this row.";
+            lock (thumbnailGate) { if (!thumbnailOutcomes.ContainsKey(key)) thumbnailOutcomes[key] = outcome; }
+            return outcome;
+        }
+
+        DqixEquipmentThumbnail ResolveRetryableOnCaller(DqixSemanticEntity entity, string key)
+        {
+            DqixEquipmentThumbnail outcome = null;
+            try
+            {
+                if (ThumbnailResolver != null) outcome = ThumbnailResolver(entity);
+                else if (ThumbnailProvider != null)
+                {
+                    Image image = ThumbnailProvider(entity);
+                    outcome = image == null ? DqixEquipmentThumbnail.Unavailable("No thumbnail picture is available for this row.") : DqixEquipmentThumbnail.Picture(image);
+                }
+            }
+            catch (Exception error) { outcome = DqixEquipmentThumbnail.Unavailable("Thumbnail failed: " + error.Message); }
+            if (outcome == null) outcome = DqixEquipmentThumbnail.Unavailable("No thumbnail picture is available for this row.");
+            outcome.RetryOnCaller = false;
+            lock (thumbnailGate) { thumbnailOutcomes[key] = outcome; }
+            return outcome;
+        }
+
+        string CauseFor(DqixSemanticEntity entity, string key)
+        {
+            lock (thumbnailGate)
+            {
+                DqixEquipmentThumbnail outcome;
+                if (thumbnailOutcomes.TryGetValue(key, out outcome) && outcome != null && !String.IsNullOrEmpty(outcome.Cause)) return outcome.Cause;
+            }
+            return "Thumbnail could not be decoded for this row.";
+        }
+
+        void ThumbnailCompleted() { ApplyThumbnailCompletions(); }
+
+        /// <summary>Moves completed worker thumbnails into the tile ImageList on the UI thread.</summary>
+        public void ApplyThumbnailCompletions()
+        {
+            if (thumbnails.IsDisposed) return;
+            try
+            {
+                foreach (ListViewItem item in thumbnails.Items)
+                {
+                    DqixEquipmentItemListRow row = item.Tag as DqixEquipmentItemListRow;
+                    if (row == null || row.Entity == null) continue;
+                    string key = row.Entity.EntityId;
+                    int existing;
+                    if (thumbnailImageIndex.TryGetValue(key, out existing))
+                    {
+                        if (item.ImageIndex != existing) item.ImageIndex = existing;
+                        continue;
+                    }
+                    Bitmap ready = thumbnailStore.Get(key);
+                    if (ready != null)
+                    {
+                        try
+                        {
+                            int at = thumbImages.Images.Count;
+                            Image copy = new Bitmap(ready);
+                            thumbnailImages.Add(copy);
+                            thumbImages.Images.Add(copy);
+                            thumbnailImageIndex[key] = at;
+                            row.ThumbnailCause = "";
+                            item.ImageIndex = at;
+                            item.Text = row.Label;
+                            item.ToolTipText = row.Label;
+                        }
+                        catch (Exception)
+                        {
+                            row.ThumbnailCause = "The thumbnail image could not be shown.";
+                            item.Text = row.Label + "\n" + row.ThumbnailCause;
+                            item.ToolTipText = row.Label + " - " + row.ThumbnailCause;
+                        }
+                    }
+                    else if (thumbnailStore.IsFailed(key))
+                    {
+                        DqixEquipmentThumbnail outcome = null;
+                        lock (thumbnailGate) { thumbnailOutcomes.TryGetValue(key, out outcome); }
+                        if (outcome != null && outcome.RetryOnCaller)
+                        {
+                            outcome = ResolveRetryableOnCaller(row.Entity, key);
+                            if (outcome.Image != null)
+                            {
+                                try
+                                {
+                                    int at = thumbImages.Images.Count;
+                                    Image copy = new Bitmap(outcome.Image);
+                                    thumbnailImages.Add(copy);
+                                    thumbImages.Images.Add(copy);
+                                    thumbnailImageIndex[key] = at;
+                                    row.ThumbnailCause = "";
+                                    item.ImageIndex = at;
+                                    item.Text = row.Label;
+                                    item.ToolTipText = row.Label;
+                                    continue;
+                                }
+                                catch (Exception) { row.ThumbnailCause = "The thumbnail image could not be shown."; }
+                            }
+                            else row.ThumbnailCause = outcome.Cause;
+                        }
+                        else row.ThumbnailCause = CauseFor(row.Entity, key);
+                        item.Text = row.Label + "\n" + row.ThumbnailCause;
+                        item.ToolTipText = row.Label + " - " + row.ThumbnailCause;
+                    }
+                }
+            }
+            catch (ObjectDisposedException) { }
+            catch (InvalidOperationException) { }
+        }
+
+        /// <summary>Waits for the bounded thumbnail worker to drain, then applies results. For tests and shutdown.</summary>
+        public bool WaitForThumbnails(int millisecondsTimeout)
+        {
+            Stopwatch clock = Stopwatch.StartNew();
+            while (!thumbnailStore.IsQuiescent)
+            {
+                if (clock.ElapsedMilliseconds >= millisecondsTimeout) return false;
+                Thread.Sleep(5);
+            }
+            if (InvokeRequired) Invoke((MethodInvoker)delegate { ApplyThumbnailCompletions(); });
+            else ApplyThumbnailCompletions();
+            return true;
+        }
+
+        public int ThumbnailImageCount { get { ApplyThumbnailCompletions(); return thumbImages.Images.Count; } }
+
+        /// <summary>Drops sticky failures (for example an inventory that was still loading) and asks again.</summary>
+        public void RefreshThumbnails()
+        {
+            if (thumbnailStore == null) return;
+            thumbnailStore.ForgetFailures();
+            lock (thumbnailGate)
+            {
+                List<string> retry = new List<string>();
+                foreach (KeyValuePair<string, DqixEquipmentThumbnail> pair in thumbnailOutcomes)
+                    if (pair.Value == null || pair.Value.Image == null) retry.Add(pair.Key);
+                foreach (string key in retry) thumbnailOutcomes.Remove(key);
+            }
+            if (index != null && index.IsLoaded) RenderPage();
+        }
+
+        public string[] ThumbnailCauses
+        {
+            get { ApplyThumbnailCompletions(); List<string> values = new List<string>(); foreach (ListViewItem item in thumbnails.Items) { DqixEquipmentItemListRow row = item.Tag as DqixEquipmentItemListRow; values.Add(row == null ? "" : row.ThumbnailCause ?? ""); } return values.ToArray(); }
+        }
+
+        public string ThumbnailCauseOf(string entityId)
+        {
+            ApplyThumbnailCompletions();
+            foreach (ListViewItem item in thumbnails.Items)
+            {
+                DqixEquipmentItemListRow row = item.Tag as DqixEquipmentItemListRow;
+                if (row != null && row.Entity != null && row.Entity.EntityId == entityId) return row.ThumbnailCause ?? "";
+            }
+            return "";
+        }
+
+        public string ThumbnailToolTipOf(string entityId)
+        {
+            ApplyThumbnailCompletions();
+            foreach (ListViewItem item in thumbnails.Items)
+            {
+                DqixEquipmentItemListRow row = item.Tag as DqixEquipmentItemListRow;
+                if (row != null && row.Entity != null && row.Entity.EntityId == entityId) return item.ToolTipText ?? "";
+            }
+            return "";
+        }
+
+        void ThumbnailSelectionChanged()
+        {
+            if (thumbnails.SelectedItems.Count == 0) return;
+            DqixEquipmentItemListRow row = thumbnails.SelectedItems[0].Tag as DqixEquipmentItemListRow;
+            if (row == null) return;
+            thumbnailSelectedEntityId = row.Entity.EntityId;
+            SelectEntityInternal(row.Entity, true);
+        }
+
+        /// <summary>Rows shown in thumbnail mode; they mirror the list rows and labels exactly.</summary>
+        public DqixEquipmentItemListRow[] ThumbnailRows()
+        {
+            List<DqixEquipmentItemListRow> rows = new List<DqixEquipmentItemListRow>();
+            foreach (ListViewItem item in thumbnails.Items) { DqixEquipmentItemListRow row = item.Tag as DqixEquipmentItemListRow; if (row != null) rows.Add(row); }
+            return rows.ToArray();
+        }
+
+        public string[] ThumbnailLabels
+        {
+            get { List<string> labels = new List<string>(); foreach (ListViewItem item in thumbnails.Items) { DqixEquipmentItemListRow row = item.Tag as DqixEquipmentItemListRow; labels.Add(row == null ? item.Text : row.Label); } return labels.ToArray(); }
+        }
+
+        /// <summary>Full tile text: the row label, plus a second line with the cause when there is no picture.</summary>
+        public string[] ThumbnailTileTexts
+        {
+            get { ApplyThumbnailCompletions(); List<string> texts = new List<string>(); foreach (ListViewItem item in thumbnails.Items) texts.Add(item.Text); return texts.ToArray(); }
+        }
+
+        public string ThumbnailSelectedEntityId { get { return thumbnailSelectedEntityId; } }
+
+        public int ThumbnailSelectedIndex
+        {
+            get
+            {
+                if (thumbnailSelectedEntityId.Length == 0) return -1;
+                for (int i = 0; i < thumbnails.Items.Count; i++)
+                {
+                    DqixEquipmentItemListRow row = thumbnails.Items[i].Tag as DqixEquipmentItemListRow;
+                    if (row != null && row.Entity.EntityId == thumbnailSelectedEntityId) return i;
+                }
+                return -1;
+            }
+        }
+
+        // ---- selected-set export: current sorted and filtered set, in display order ----
+
+        /// <summary>Related resources for every entity in the current sorted and filtered set, in that order.</summary>
+        public IList<DqixEquipmentItemExportEntry> BuildExportEntries()
+        {
+            List<DqixEquipmentItemExportEntry> entries = new List<DqixEquipmentItemExportEntry>();
+            if (index == null || !index.IsLoaded) return entries;
+            HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (DqixSemanticEntity entity in filtered)
+            {
+                string entityLabel = index.EntityLabel(entity, Language, NameDisplayMode);
+                foreach (DqixMonsterRelatedItem related in index.RelatedItemsForEntity(entity, Language))
+                {
+                    string kind = related.Kind ?? "";
+                    if (kind != "model" && kind != "texture" && kind != "icon" && kind != "gameplay-record") continue;
+                    if (String.IsNullOrEmpty(related.ResourceId)) continue;
+                    if (!seen.Add(kind + "|" + related.ResourceId)) continue;
+                    entries.Add(new DqixEquipmentItemExportEntry
+                    {
+                        EntityId = entity.EntityId,
+                        EntityLabel = entityLabel,
+                        Kind = kind,
+                        ResourceId = related.ResourceId,
+                        Confidence = related.Confidence ?? "",
+                        Label = entityLabel + " | " + kind + " | " + related.ResourceId
+                    });
+                }
+            }
+            return entries;
+        }
+
+        /// <summary>Exports the selected set (the current sorted and filtered result) through the wired existing export path.</summary>
+        public string ExportSelectedSet()
+        {
+            IList<DqixEquipmentItemExportEntry> entries = BuildExportEntries();
+            string message;
+            if (index == null || !index.IsLoaded) message = "Equipment & Items: no index is loaded to export.";
+            else if (filtered.Count == 0) message = "Equipment & Items: the current filters match no equipment or item.";
+            else if (entries.Count == 0) message = "Equipment & Items: the current set has no related model, texture, icon or gameplay record to export.";
+            else if (ExportSetHandler == null) message = "Equipment & Items: no export path is attached.";
+            else
+            {
+                try { message = ExportSetHandler(entries); }
+                catch (Exception error) { message = "Equipment & Items: export failed: " + error.Message; }
+                if (String.IsNullOrEmpty(message)) message = "Equipment & Items: export handled " + entries.Count.ToString(CultureInfo.InvariantCulture) + " resource(s).";
+            }
+            lastExportMessage = message ?? "";
+            status.Text = lastExportMessage;
+            return lastExportMessage;
         }
 
         /// <summary>Finds an equipment or item by entity id, clears filters if needed, and selects it.</summary>
@@ -697,6 +1176,7 @@ namespace Dqix.Working
         {
             relatedItems.Clear();
             selectedRelated = null;
+            thumbnailSelectedEntityId = "";
             bool outer = populating;
             populating = true;
             try { related.Items.Clear(); openRelated.Enabled = false; } finally { populating = outer; }
@@ -823,8 +1303,30 @@ namespace Dqix.Working
             text.AppendLine("Weapon type: " + (String.IsNullOrEmpty(e.WeaponType) ? "unknown" : e.WeaponType + (String.IsNullOrEmpty(e.WeaponTypeConfidence) ? "" : " [" + e.WeaponTypeConfidence + "]")));
             text.AppendLine("Model availability: " + (String.IsNullOrEmpty(e.ModelAvailability) ? "unknown" : e.ModelAvailability));
             text.AppendLine("Model group: " + (String.IsNullOrEmpty(e.ModelGroupValue) ? "unknown" : e.ModelGroupValue) + (e.SharedModelItemIds.Count > 0 ? "   Shared model item ids: " + JoinInts(e.SharedModelItemIds) : ""));
+            // Section 6 metadata: inferred values show with the word inferred beside them; unresolved fields show nothing.
+            if (!String.IsNullOrEmpty(e.TechnicalFilename) && !String.Equals(e.TechnicalFilenameStatus, "unresolved", StringComparison.OrdinalIgnoreCase))
+                text.AppendLine("Technical filename: " + e.TechnicalFilename + " [" + (String.IsNullOrEmpty(e.TechnicalFilenameConfidence) ? (String.IsNullOrEmpty(e.TechnicalFilenameStatus) ? "verified" : e.TechnicalFilenameStatus) : e.TechnicalFilenameConfidence) + "]");
+            if (!String.IsNullOrEmpty(e.SharedModelGroup) && !String.Equals(e.SharedModelGroupConfidence, "unresolved", StringComparison.OrdinalIgnoreCase) && !String.Equals(e.SharedModelGroupConfidence, "ambiguous", StringComparison.OrdinalIgnoreCase))
+                text.AppendLine("Shared model group [" + (String.IsNullOrEmpty(e.SharedModelGroupConfidence) ? "inferred" : e.SharedModelGroupConfidence) + "]: " + e.SharedModelGroup);
+            if (e.HasVocationCompatibility && !String.Equals(e.VocationCompatibilityStatus, "unresolved", StringComparison.OrdinalIgnoreCase))
+            {
+                string confidence = String.IsNullOrEmpty(e.VocationCompatibilityConfidence) ? "inferred" : e.VocationCompatibilityConfidence;
+                string vocations = e.VocationCompatibilityVocations.Count == 0 ? "(none)" : String.Join(", ", e.VocationCompatibilityVocations.ToArray());
+                text.AppendLine("Vocation compatibility [" + confidence + "]: " + vocations);
+            }
+            if (e.HasCharacterRestrictions && !String.Equals(e.CharacterRestrictionsStatus, "unresolved", StringComparison.OrdinalIgnoreCase))
+            {
+                string confidence = String.IsNullOrEmpty(e.CharacterRestrictionsConfidence) ? "inferred" : e.CharacterRestrictionsConfidence;
+                StringBuilder restrictions = new StringBuilder(String.IsNullOrEmpty(e.CharacterRestriction) ? "unknown" : e.CharacterRestriction);
+                if (e.CharacterRestrictionsProtagonistOnly == true) restrictions.Append(", protagonist only");
+                if (e.CharacterRestrictionsSexLocked == true) restrictions.Append(", sex lock not lifted by accessory 18048");
+                text.AppendLine("Character restrictions [" + confidence + "]: " + restrictions.ToString());
+            }
+            if (String.Equals(e.PriceConfidence, "verified", StringComparison.OrdinalIgnoreCase) && e.Price.HasValue)
+                text.AppendLine("Buy price [verified]: " + e.Price.Value.ToString(CultureInfo.InvariantCulture) + " (information only; not a sort or filter field)");
+            if (!String.IsNullOrEmpty(e.UsedByWordRaw)) text.AppendLine("Used by word (raw): " + e.UsedByWordRaw);
             text.AppendLine("Icon: " + (String.IsNullOrEmpty(e.IconResourceId) ? "not established" : e.IconMember + " [" + e.IconConfidence + "] (" + e.IconResourceId + ")"));
-            text.AppendLine("Attack, Defense, Price and vocation fields are in the index but are not exposed for sorting or filtering here until Agent 1 marks them usable.");
+            text.AppendLine("Attack and Defense are not exposed for sorting or filtering. Buy price is shown only when verified; sell price is not in the index. Inferred metadata never drives a name, sort, filter or export label.");
             text.AppendLine();
             text.AppendLine("Rendering support: " + (String.IsNullOrEmpty(e.RenderingSupport) ? "unknown (not established)" : e.RenderingSupport));
             text.AppendLine("Export support: " + (String.IsNullOrEmpty(e.ExportSupport) ? "unknown (not established)" : e.ExportSupport));
@@ -862,14 +1364,15 @@ namespace Dqix.Working
             "EquipSearch", "EquipLanguage", "EquipNameDisplay", "EquipTypeFilter", "EquipFilterField", "EquipFilterValue",
             "EquipSortOptions", "EquipReset", "EquipCount", "EquipList", "EquipRelated", "EquipOpenRelated",
             "EquipDetails", "EquipStatus", "EquipPageFirst", "EquipPagePrevious", "EquipPageNext",
-            "EquipPageLast", "EquipPageLabel", "EquipBack", "EquipTools", "EquipNav", "EquipSplit"
+            "EquipPageLast", "EquipPageLabel", "EquipBack", "EquipTools", "EquipNav", "EquipSplit",
+            "EquipViewMode", "EquipThumbnails", "EquipExportSelected", "EquipViewHost"
         };
 
         public string ControlReport()
         {
             List<string> names = new List<string>();
-            foreach (Control control in new Control[] { tools, search, language, nameMode, typeFilter, filterField, filterValue, sortOptions, reset, count, navBar,
-                pageFirst, pagePrevious, pageNext, pageLast, pageLabel, backButton, list, relatedLabel, related, openRelated, split, details, status })
+            foreach (Control control in new Control[] { tools, search, language, nameMode, viewMode, typeFilter, filterField, filterValue, sortOptions, reset, exportSet, count, navBar,
+                pageFirst, pagePrevious, pageNext, pageLast, pageLabel, backButton, list, thumbnails, viewHost, relatedLabel, related, openRelated, split, details, status })
                 if (control != null && !String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
             names.Sort(StringComparer.Ordinal);
             return String.Join(",", names.ToArray()) + "; RowsPerPage=" + PageSize.ToString(CultureInfo.InvariantCulture);

@@ -59,6 +59,7 @@
         "src/DqixDesktop/Shell/DqixMonsterPage.cs": "A2",
         "src/DqixDesktop/Shell/DqixEquipmentItemPage.cs": "A2",
         "src/DqixDesktop/Semantic/DqixSemanticIndexGenerator.cs": "A1",
+        "src/DqixDesktop/Semantic/DqixSemanticEquipmentItems.cs": "A1",
         "Build-DqixSemanticIndex.ps1": "A1",
         "src/DqixDesktop/Data/DqixCensusRules.cs": "A2",
         "src/DqixDesktop/Maps/DqixAreaModelManifest.cs": "A3",

@@ -449,6 +449,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
     }
 
     DqixModelThumbnailCache thumbCache;
+    DqixModelIndex equipmentThumbnailIndex;
+    readonly object equipmentThumbnailGate = new object();
 
     readonly DqixBrowserMetrics thumbMetrics = new DqixBrowserMetrics();
 
@@ -3097,6 +3099,59 @@ public sealed class DqixModelBrowser : Forms.UserControl
     public static DqixModelRasterOptions ThumbnailRasterOptions()
     {
         return ThumbnailRasterOptions(256, 256);
+    }
+
+    // Existing model thumbnail path for other tabs (Equipment & Items). The caller runs this on a
+    // thumbnail worker; the method resolves one model context from the same saved model index,
+    // loads its mesh and renders through RenderModelThumbnailCore with the shared disk/memory
+    // thumbnail cache. It never opens a second renderer and it does not touch UI state.
+    public Bitmap TryRenderResourceThumbnail(string source, string originalId, int maxWidth, int maxHeight, CancellationToken token, out string cause)
+    {
+        cause = "";
+        if (disposed || resources == null) { cause = "The model viewer is not ready."; return null; }
+        try
+        {
+            DqixModelIndex current = index;
+            if (current == null)
+            {
+                lock (equipmentThumbnailGate)
+                {
+                    current = index;
+                    if (current == null && equipmentThumbnailIndex == null && options != null && !String.IsNullOrEmpty(options.Workspace))
+                    {
+                        DqixModelIndexCache.Note note;
+                        equipmentThumbnailIndex = DqixModelIndexCache.Open(resources, library, options, token, null, out note);
+                    }
+                    if (current == null) current = equipmentThumbnailIndex;
+                }
+            }
+            if (current == null) { cause = "The model index is not available."; return null; }
+            DqixModelContext context = null;
+            string wanted = NormalizeModelSource(source);
+            foreach (DqixModelContext candidate in current.Contexts)
+            {
+                if (candidate == null) continue;
+                if (!String.IsNullOrEmpty(originalId) && String.Equals(candidate.OriginalId, originalId, StringComparison.Ordinal)) { context = candidate; break; }
+                if (wanted.Length > 0 && String.Equals(NormalizeModelSource(candidate.Source), wanted, StringComparison.OrdinalIgnoreCase)) { context = candidate; break; }
+            }
+            if (context == null) { cause = "No model index entry matches " + (String.IsNullOrEmpty(source) ? "this resource" : source) + "."; return null; }
+            if (!String.IsNullOrEmpty(context.IndexError)) { cause = context.IndexError; return null; }
+            Bitmap bitmap = RenderModelThumbnailCore(context, Math.Max(1, Math.Min(256, maxWidth)), Math.Max(1, Math.Min(256, maxHeight)), 0, false, token);
+            if (bitmap == null) cause = "The model thumbnail could not be rendered for this row.";
+            return bitmap;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception error) { cause = error.Message; return null; }
+    }
+
+    static string NormalizeModelSource(string value)
+    {
+        if (String.IsNullOrEmpty(value)) return "";
+        string text = value.Replace('/', '\\').Trim();
+        int arrow = text.IndexOf('>');
+        if (arrow >= 0)
+            text = text.Substring(0, arrow).Trim() + " > " + text.Substring(arrow + 1).Trim();
+        return text;
     }
 
     // The 44x44 list image point-samples a small raster; thin or large models can fall between
@@ -6230,6 +6285,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
             foreach (DqixThumbnailStore store in thumbnailStores) store.Dispose();
 
             if (thumbCache != null) thumbCache.ClearMemory();
+            lock (equipmentThumbnailGate) { equipmentThumbnailIndex = null; }
 
             disposed = true; CancelPending(); searchTimer.Dispose();
 

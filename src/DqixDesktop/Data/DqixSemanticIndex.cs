@@ -73,6 +73,19 @@ namespace Dqix.Working
         public string Category = "", CategoryLetter = "", WeaponType = "", WeaponTypeConfidence = "", ModelAvailability = "", SharedModelGroup = "";
         public readonly List<int> SharedModelItemIds = new List<int>();
         public string IconResourceId = "", IconRelativePath = "", IconMember = "", IconConfidence = "";
+        // Generator 1.2 section 6 metadata. Every key is additive: an older index leaves these at their
+        // defaults and every reader path still works.
+        public string TechnicalFilename = "", TechnicalFilenameConfidence = "", TechnicalFilenameStatus = "", TechnicalFilenameReason = "";
+        public string SharedModelGroupConfidence = "";
+        public int? Price;
+        public string PriceConfidence = "", PriceStatus = "", UsedByWordRaw = "";
+        public bool HasVocationCompatibility; public int? VocationCompatibilityMask;
+        public readonly List<string> VocationCompatibilityVocations = new List<string>();
+        public string VocationCompatibilityStatus = "", VocationCompatibilityConfidence = "", VocationCompatibilityReason = "";
+        public bool HasCharacterRestrictions;
+        public bool? CharacterRestrictionsMaleAllowed, CharacterRestrictionsFemaleAllowed, CharacterRestrictionsProtagonistOnly, CharacterRestrictionsSexLocked;
+        public string CharacterRestriction = "", CharacterRestrictionsStatus = "", CharacterRestrictionsConfidence = "";
+        public string CategoryConfidence = "";
         public bool IsEquipment { get { return String.Equals(EntityType, "equipment", StringComparison.OrdinalIgnoreCase); } }
         public bool IsItem { get { return String.Equals(EntityType, "item", StringComparison.OrdinalIgnoreCase); } }
         /// <summary>Shared model group when recorded, otherwise the model code / model filename stem.</summary>
@@ -523,10 +536,48 @@ namespace Dqix.Working
             entity.ModelCode = Text(metadata, "SharedModelGroup");
             entity.Category = Text(metadata, "Category");
             entity.CategoryLetter = Text(metadata, "CategoryLetter");
+            entity.CategoryConfidence = Text(metadata, "CategoryConfidence");
             entity.WeaponType = Text(metadata, "WeaponType");
             entity.WeaponTypeConfidence = Text(metadata, "WeaponTypeConfidence");
             entity.ModelAvailability = Text(metadata, "ModelAvailability");
             entity.SharedModelGroup = Text(metadata, "SharedModelGroup");
+            entity.TechnicalFilename = Text(metadata, "TechnicalFilename");
+            entity.TechnicalFilenameConfidence = Text(metadata, "TechnicalFilenameConfidence");
+            entity.TechnicalFilenameStatus = Text(metadata, "TechnicalFilenameStatus");
+            entity.TechnicalFilenameReason = Text(metadata, "TechnicalFilenameReason");
+            entity.SharedModelGroupConfidence = Text(metadata, "SharedModelGroupConfidence");
+            entity.Price = Int(metadata, "Price");
+            entity.PriceConfidence = Text(metadata, "PriceConfidence");
+            entity.PriceStatus = Text(metadata, "PriceStatus");
+            entity.UsedByWordRaw = Text(metadata, "UsedByWordRaw");
+            entity.VocationCompatibilityStatus = Text(metadata, "VocationCompatibilityStatus");
+            entity.VocationCompatibilityConfidence = Text(metadata, "VocationCompatibilityConfidence");
+            entity.VocationCompatibilityReason = Text(metadata, "VocationCompatibilityReason");
+            Dictionary<string, object> vocationCompatibility = Obj(metadata, "VocationCompatibility");
+            if (vocationCompatibility != null)
+            {
+                entity.HasVocationCompatibility = true;
+                entity.VocationCompatibilityMask = Int(vocationCompatibility, "Mask");
+                if (entity.VocationCompatibilityConfidence.Length == 0) entity.VocationCompatibilityConfidence = Text(vocationCompatibility, "Confidence");
+                if (entity.VocationCompatibilityStatus.Length == 0) entity.VocationCompatibilityStatus = entity.VocationCompatibilityConfidence;
+                object[] vocations = Arr(vocationCompatibility, "Vocations");
+                if (vocations != null)
+                    foreach (object item in vocations) { string value = item as string; if (!String.IsNullOrEmpty(value)) entity.VocationCompatibilityVocations.Add(value); }
+            }
+            entity.CharacterRestrictionsStatus = Text(metadata, "CharacterRestrictionsStatus");
+            entity.CharacterRestrictionsConfidence = Text(metadata, "CharacterRestrictionsConfidence");
+            Dictionary<string, object> restrictions = Obj(metadata, "CharacterRestrictions");
+            if (restrictions != null)
+            {
+                entity.HasCharacterRestrictions = true;
+                entity.CharacterRestrictionsMaleAllowed = Bool(restrictions, "MaleAllowed");
+                entity.CharacterRestrictionsFemaleAllowed = Bool(restrictions, "FemaleAllowed");
+                entity.CharacterRestrictionsProtagonistOnly = Bool(restrictions, "ProtagonistOnly");
+                entity.CharacterRestrictionsSexLocked = Bool(restrictions, "SexLockNotLiftedByAccessory18048");
+                entity.CharacterRestriction = Text(restrictions, "Restriction");
+                if (entity.CharacterRestrictionsConfidence.Length == 0) entity.CharacterRestrictionsConfidence = Text(restrictions, "Confidence");
+                if (entity.CharacterRestrictionsStatus.Length == 0) entity.CharacterRestrictionsStatus = entity.CharacterRestrictionsConfidence;
+            }
             entity.ItemId = entity.ItemId ?? Int(metadata, "ItemId");
             entity.SharedModelItemIds.AddRange(IntList(metadata, "SharedModelItemIds"));
             Dictionary<string, object> itemIcon = Obj(metadata, "ItemIcon");
@@ -735,10 +786,11 @@ namespace Dqix.Working
                 text.Append(number).Append('\n').Append("item ").Append(number).Append('\n');
             }
             if (entity.EquipmentId.HasValue) text.Append("equipment ").Append(entity.EquipmentId.Value.ToString(CultureInfo.InvariantCulture)).Append('\n');
-            if (!String.IsNullOrEmpty(entity.Category)) text.Append(entity.Category).Append('\n');
-            if (!String.IsNullOrEmpty(entity.WeaponType)) text.Append(entity.WeaponType).Append('\n');
-            if (!String.IsNullOrEmpty(entity.ModelAvailability)) text.Append(entity.ModelAvailability).Append('\n');
-            if (!String.IsNullOrEmpty(entity.SharedModelGroup)) text.Append(entity.SharedModelGroup).Append('\n');
+            if (!String.IsNullOrEmpty(entity.Category) && DqixEquipmentItemBrowserModel.IsVerifiedConfidence(entity.CategoryConfidence)) text.Append(entity.Category).Append('\n');
+            // Inferred or unresolved metadata never widens the search filter.
+            if (!String.IsNullOrEmpty(entity.WeaponType) && DqixEquipmentItemBrowserModel.IsVerifiedConfidence(entity.WeaponTypeConfidence)) text.Append(entity.WeaponType).Append('\n');
+            if (String.Equals(entity.ModelAvailability, "verified", StringComparison.OrdinalIgnoreCase)) text.Append(entity.ModelAvailability).Append('\n');
+            if (!String.IsNullOrEmpty(entity.SharedModelGroup) && DqixEquipmentItemBrowserModel.IsVerifiedConfidence(entity.SharedModelGroupConfidence)) text.Append(entity.SharedModelGroup).Append('\n');
             foreach (DqixSemanticResource resource in entity.Resources)
             {
                 string role = resource.Role ?? "";
@@ -1137,12 +1189,86 @@ namespace Dqix.Working
         public bool SortDescending;
         public string FilterError = "";
 
-        public static readonly string[] SortFields = new string[] { "Name", "Category", "WeaponType", "ItemId", "ModelAvailability", "ModelGroup" };
-        public static readonly string[] FilterFields = new string[] { "ItemId", "Category", "WeaponType", "ModelAvailability", "ModelGroup" };
+        // Candidate field order. The offered lists are computed per index from its own confidence and
+        // availability (AvailableSortFields / AvailableFilterFields); an absent or unverified field is
+        // not offered and cannot drive a sort or filter.
+        public static readonly string[] CandidateSortFields = new string[] { "Name", "Category", "WeaponType", "ItemId", "ModelAvailability", "ModelGroup" };
+        public static readonly string[] CandidateFilterFields = new string[] { "ItemId", "Category", "WeaponType", "ModelAvailability", "ModelGroup" };
         public static readonly string[] TypeFilters = new string[] { "", "equipment", "item" };
 
         public DqixEquipmentItemBrowserModel() { }
         public DqixEquipmentItemBrowserModel(DqixSemanticIndex index) { Index = index; }
+
+        /// <summary>True when a confidence label is verified or legacy (absent confidence in an older index).</summary>
+        public static bool IsVerifiedConfidence(string confidence)
+        {
+            return String.IsNullOrEmpty(confidence) || String.Equals(confidence, "verified", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Sort fields this index supports. Missing fields and fields with unverified values are omitted.</summary>
+        public static string[] AvailableSortFields(DqixSemanticIndex index)
+        {
+            List<string> fields = new List<string>();
+            foreach (string field in CandidateSortFields) if (FieldSupported(index, field)) fields.Add(field);
+            return fields.ToArray();
+        }
+
+        /// <summary>Filter fields this index supports (sort fields without Name, in filter order).</summary>
+        public static string[] AvailableFilterFields(DqixSemanticIndex index)
+        {
+            string[] sorts = AvailableSortFields(index);
+            List<string> fields = new List<string>();
+            foreach (string field in CandidateFilterFields) if (Array.IndexOf(sorts, field) >= 0) fields.Add(field);
+            return fields.ToArray();
+        }
+
+        public IList<string> SortFields { get { return AvailableSortFields(Index); } }
+        public IList<string> FilterFields { get { return AvailableFilterFields(Index); } }
+
+        static bool FieldSupported(DqixSemanticIndex index, string field)
+        {
+            if (index == null || !index.IsLoaded) return false;
+            bool present = false, verified = false, unverified = false;
+            foreach (DqixSemanticEntity entity in index.Entities)
+            {
+                if (!entity.IsEquipment && !entity.IsItem) continue;
+                switch (field)
+                {
+                    case "Name":
+                        if (entity.HasVerifiedName || entity.TechnicalName.Length > 0) { present = true; verified = true; }
+                        break;
+                    case "Category":
+                        if (entity.Category.Length > 0)
+                        {
+                            present = true;
+                            if (IsVerifiedConfidence(entity.CategoryConfidence)) verified = true; else unverified = true;
+                        }
+                        break;
+                    case "WeaponType":
+                        if (entity.WeaponType.Length > 0)
+                        {
+                            present = true;
+                            if (IsVerifiedConfidence(entity.WeaponTypeConfidence)) verified = true; else unverified = true;
+                        }
+                        break;
+                    case "ItemId":
+                        if (entity.ItemId.HasValue) { present = true; verified = true; }
+                        break;
+                    case "ModelAvailability":
+                        if (entity.ModelAvailability.Length > 0) { present = true; verified = true; }
+                        break;
+                    case "ModelGroup":
+                        if (entity.ModelCode.Length > 0) { present = true; verified = true; }
+                        else if (entity.SharedModelGroup.Length > 0)
+                        {
+                            present = true;
+                            if (IsVerifiedConfidence(entity.SharedModelGroupConfidence)) verified = true; else unverified = true;
+                        }
+                        break;
+                }
+            }
+            return present && verified && !unverified;
+        }
 
         public static string TypeLabel(string type)
         {
@@ -1170,7 +1296,8 @@ namespace Dqix.Working
             return FieldLabel(field) + (descending ? " (descending)" : " (ascending)");
         }
 
-        public static bool ParseSortOption(string option, out string field, out bool descending)
+        /// <summary>Parses a sort option label against the fields this index offers.</summary>
+        public bool TryParseSortOption(string option, out string field, out bool descending)
         {
             field = "Name"; descending = false;
             if (String.IsNullOrEmpty(option)) return false;
@@ -1178,6 +1305,19 @@ namespace Dqix.Working
             if (text.EndsWith(" (descending)", StringComparison.Ordinal)) { descending = true; text = text.Substring(0, text.Length - " (descending)".Length); }
             else if (text.EndsWith(" (ascending)", StringComparison.Ordinal)) { text = text.Substring(0, text.Length - " (ascending)".Length); }
             foreach (string known in SortFields)
+                if (String.Equals(FieldLabel(known), text, StringComparison.OrdinalIgnoreCase)) { field = known; return true; }
+            return false;
+        }
+
+        /// <summary>Legacy parse over every candidate field; pages and tests should use TryParseSortOption.</summary>
+        public static bool ParseSortOption(string option, out string field, out bool descending)
+        {
+            field = "Name"; descending = false;
+            if (String.IsNullOrEmpty(option)) return false;
+            string text = option.Trim();
+            if (text.EndsWith(" (descending)", StringComparison.Ordinal)) { descending = true; text = text.Substring(0, text.Length - " (descending)".Length); }
+            else if (text.EndsWith(" (ascending)", StringComparison.Ordinal)) { text = text.Substring(0, text.Length - " (ascending)".Length); }
+            foreach (string known in CandidateSortFields)
                 if (String.Equals(FieldLabel(known), text, StringComparison.OrdinalIgnoreCase)) { field = known; return true; }
             return false;
         }
@@ -1206,7 +1346,7 @@ namespace Dqix.Working
             if (hasFilterField)
             {
                 foreach (string field in FilterFields) if (String.Equals(field, FilterField, StringComparison.Ordinal)) { knownField = true; break; }
-                if (!knownField) { FilterError = "Unknown filter field: " + FilterField; return result; }
+                if (!knownField) { FilterError = "Filter field is not available in this index: " + FilterField; return result; }
                 if (FilterField == "ItemId")
                 {
                     if (!DqixMonsterBrowserModel.TryParseFilter(FilterExpression, out filterOp, out filterValues, out FilterError)) return result;
@@ -1243,6 +1383,10 @@ namespace Dqix.Working
                 result.Add(entity);
             }
             string mode = String.IsNullOrEmpty(SortField) ? "Name" : SortField;
+            // An unavailable or unverified sort field falls back to Name; inferred values never sort.
+            bool modeOffered = false;
+            foreach (string field in SortFields) if (String.Equals(field, mode, StringComparison.Ordinal)) { modeOffered = true; break; }
+            if (!modeOffered) mode = "Name";
             result.Sort(delegate(DqixSemanticEntity a, DqixSemanticEntity b) { return Compare(a, b, mode, SortDescending); });
             return result;
         }

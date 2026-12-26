@@ -18,7 +18,7 @@ function Reject([scriptblock]$Action,[string]$Pattern){
 $pairedSources=@('DqixModelResources.cs','DqixResearchStore.cs','DqixTextureCatalog.cs','DqixTextureExport.cs','DqixTextureViewer.cs','DqixViewerStartup.cs')
 $rootNames=@(Get-ChildItem -LiteralPath $codeRoot -Filter '*.cs' -File | ForEach-Object { $_.Name })
 foreach($name in $pairedSources){
-    Assert (!(Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf)) "Root copy of paired source exists: $name"
+    Assert (!(Test-Path -LiteralPath (Join-Path $codeRoot $name) -PathType Leaf)) "Root copy of paired source exists: $name"
     Assert (Test-Path -LiteralPath ($( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'src\DqixDesktop') -Recurse -File -Filter $name -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'data') -File -Filter $name -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $PSScriptRoot ('..\src\DqixDesktop\' + $name) } )) -PathType Leaf) "Single source copy is missing: src\DqixDesktop\$name"
 }
 $existing=Join-Path $run 'existing';[void][IO.Directory]::CreateDirectory($existing)
