@@ -617,7 +617,8 @@ public sealed class DqixNitroResource
 }
 
 // Draws one decoded cell from its NCGR tiles and NCLR palette. The tile index in each object record
-// is a 10-bit 8x8 tile number, the object's shape and size give its grid, and index 0 is transparent.
+// is a 10-bit 8x8 tile number, scaled by the NCGR/NZ mapping mode (1 << mode tiles per OAM tile
+// number; mode 0 is one tile). The object's shape and size give its grid, and index 0 is transparent.
 // A missing tile or palette bank is refused, never filled in.
 public static class DqixNitroCellRaster
 {
@@ -631,6 +632,9 @@ public static class DqixNitroCellRaster
         Require(!tiles.Linear, "Cell tiles need an OBJ (1D mapped) NCGR; a linear NCGR has no cell grid.");
         Require(!tiles.VramTransfer, "A VRAM-transfer NCGR holds no cell tiles here.");
         Require(tiles.Bits == 4 || tiles.Bits == 8, "Only 4bpp and 8bpp NCGR tiles are drawn.");
+        Require((tiles.Mapping & ~0x00300010u) == 0u && (tiles.Mapping & 0x10u) != 0u, "Unknown NCGR OBJ mapping mode.");
+        int mappingMode = (int)((tiles.Mapping >> 20) & 3u);
+        int tileUnit = 1 << mappingMode;
         Require(palette.Bits == tiles.Bits, "The NCGR and NCLR bit depths differ.");
         Require(cell.Width > 0 && cell.Height > 0 && cell.Width <= 1024 && cell.Height <= 512, "The cell's pixel size is not drawable.");
         Bitmap image = new Bitmap(cell.Width, cell.Height, PixelFormat.Format32bppArgb);
@@ -641,7 +645,7 @@ public static class DqixNitroCellRaster
                 DqixNitroCellObject o = cell.Objects[j];
                 Require(o.Unsupported == null, "Object " + j + " is a " + o.Unsupported + ", which is not drawn.");
                 ushort[] colors = Bank(palette, o.PaletteBank);
-                int baseTile = o.TileIndex;
+                int baseTile = o.TileIndex * tileUnit;
                 int columns = o.Width / 8;
                 for (int y = 0; y < o.Height; y++)
                     for (int x = 0; x < o.Width; x++)
