@@ -114,6 +114,12 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
         grid.SelectionMode = System.Windows.Forms.DataGridViewSelectionMode.FullRowSelect;
         grid.AllowUserToOrderColumns = false;
         grid.VirtualMode = true;
+        grid.AccessibleName = "Gameplay rows";
+        ((DqixGameplayDataGrid)grid).AccessibleCellValue = delegate(int rowIndex, int columnIndex)
+        {
+            if (rowIndex < 0 || rowIndex >= shown.Count || columnIndex < 0 || columnIndex >= DqixGameplayData.Fields.Length) return String.Empty;
+            return ShownValue(shown[rowIndex], columnIndex);
+        };
         grid.CellValueNeeded += OnCellValueNeeded;
         grid.ColumnHeaderMouseClick += OnColumnHeaderMouseClick;
         layout.Controls.Add(grid, 0, 2);
@@ -426,11 +432,55 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
 // The virtual gameplay grid holds up to 20,000 rows and reads each cell through CellValueNeeded.
 // The DataGridView accessibility tree builds one accessible row per row; a UI Automation client
 // that walks the window drives DataGridViewRowAccessibleObject.Navigate through the whole table
-// on the UI thread, and the window stops answering while it spins there (D1). Expose the grid as
-// one table element with no row children: the summary label beside it states the row count, and
-// the filter, search and export controls keep their own names and children.
+// on the UI thread, and the window stops answering while it spins there (D1). This object exposes
+// a bounded table instead: only the rows inside the visible window (at most 64, or 8 when the
+// grid has no laid-out window yet) and their 10 cells, read through the same shown-row list the
+// grid paints from. Row navigation stops at the window edge, so a client can read rows without
+// walking every row in the table. The summary label still states the full row count.
 sealed class DqixGameplayDataGrid : System.Windows.Forms.DataGridView
 {
+    internal const int AccessibleRowLimit = 64;
+    internal const int AccessibleFallbackRows = 8;
+    // Set by DqixGameplayGrid to the shown rows; the grid's virtual CellValueNeeded uses the same list.
+    internal Func<int, int, string> AccessibleCellValue;
+
+    internal string AccessibleCellText(int rowIndex, int columnIndex)
+    {
+        Func<int, int, string> read = AccessibleCellValue;
+        if (read != null)
+        {
+            try { return read(rowIndex, columnIndex); }
+            catch (ArgumentOutOfRangeException) { return String.Empty; }
+        }
+        if (rowIndex < 0 || rowIndex >= RowCount || columnIndex < 0 || columnIndex >= Columns.Count) return String.Empty;
+        object value = Rows[rowIndex].Cells[columnIndex].Value;
+        return value == null ? String.Empty : Convert.ToString(value, CultureInfo.InvariantCulture);
+    }
+
+    internal int AccessibleFirstRow()
+    {
+        int first = -1;
+        try { first = FirstDisplayedScrollingRowIndex; }
+        catch (InvalidOperationException) { first = -1; }
+        if (first < 0) first = 0;
+        if (RowCount <= 0) return 0;
+        if (first >= RowCount) first = RowCount - 1;
+        return first;
+    }
+
+    internal int AccessibleRowCount()
+    {
+        if (RowCount <= 0) return 0;
+        int count = 0;
+        try { count = DisplayedRowCount(true); }
+        catch (InvalidOperationException) { count = 0; }
+        if (count <= 0) count = Math.Min(RowCount, AccessibleFallbackRows);
+        if (count > AccessibleRowLimit) count = AccessibleRowLimit;
+        int first = AccessibleFirstRow();
+        if (first + count > RowCount) count = RowCount - first;
+        return Math.Max(0, count);
+    }
+
     protected override System.Windows.Forms.AccessibleObject CreateAccessibilityInstance()
     {
         return new DqixGameplayDataGridAccessibleObject(this);
@@ -442,8 +492,78 @@ sealed class DqixGameplayDataGrid : System.Windows.Forms.DataGridView
         public DqixGameplayDataGridAccessibleObject(DqixGameplayDataGrid grid) : base(grid) { owner = grid; }
         public override string Name { get { return String.IsNullOrEmpty(owner.AccessibleName) ? "Gameplay rows" : owner.AccessibleName; } }
         public override System.Windows.Forms.AccessibleRole Role { get { return System.Windows.Forms.AccessibleRole.Table; } }
-        public override int GetChildCount() { return 0; }
-        public override System.Windows.Forms.AccessibleObject GetChild(int index) { return null; }
+        public override int GetChildCount() { return owner.AccessibleRowCount(); }
+        public override System.Windows.Forms.AccessibleObject GetChild(int index)
+        {
+            int count = owner.AccessibleRowCount();
+            if (index < 0 || index >= count) return null;
+            return new DqixGameplayRowAccessibleObject(owner, owner.AccessibleFirstRow() + index);
+        }
+        public override System.Windows.Forms.AccessibleObject GetFocused()
+        {
+            int row = -1;
+            try { row = owner.CurrentCell == null ? -1 : owner.CurrentCell.RowIndex; }
+            catch (InvalidOperationException) { row = -1; }
+            if (row < 0 || owner.RowCount <= 0) return null;
+            return new DqixGameplayRowAccessibleObject(owner, row);
+        }
+    }
+
+    sealed class DqixGameplayRowAccessibleObject : System.Windows.Forms.AccessibleObject
+    {
+        private readonly DqixGameplayDataGrid owner;
+        private readonly int rowIndex;
+        public DqixGameplayRowAccessibleObject(DqixGameplayDataGrid grid, int row) { owner = grid; rowIndex = row; }
+        public override string Name { get { return "Row " + (rowIndex + 1).ToString(CultureInfo.InvariantCulture); } }
+        public override System.Windows.Forms.AccessibleRole Role { get { return System.Windows.Forms.AccessibleRole.Row; } }
+        public override System.Windows.Forms.AccessibleObject Parent { get { return owner.AccessibilityObject; } }
+        public override int GetChildCount() { return owner.Columns.Count; }
+        public override System.Windows.Forms.AccessibleObject GetChild(int index)
+        {
+            if (index < 0 || index >= owner.Columns.Count) return null;
+            return new DqixGameplayCellAccessibleObject(owner, rowIndex, index);
+        }
+        public override System.Windows.Forms.AccessibleObject Navigate(System.Windows.Forms.AccessibleNavigation navigation)
+        {
+            int first = owner.AccessibleFirstRow();
+            int count = owner.AccessibleRowCount();
+            if (count <= 0) return null;
+            int local = rowIndex - first;
+            if (navigation == System.Windows.Forms.AccessibleNavigation.Next)
+                return local + 1 < count ? new DqixGameplayRowAccessibleObject(owner, rowIndex + 1) : null;
+            if (navigation == System.Windows.Forms.AccessibleNavigation.Previous)
+                return local > 0 ? new DqixGameplayRowAccessibleObject(owner, rowIndex - 1) : null;
+            if (navigation == System.Windows.Forms.AccessibleNavigation.FirstChild)
+                return owner.Columns.Count > 0 ? GetChild(0) : null;
+            if (navigation == System.Windows.Forms.AccessibleNavigation.LastChild)
+                return owner.Columns.Count > 0 ? GetChild(owner.Columns.Count - 1) : null;
+            return null;
+        }
+    }
+
+    sealed class DqixGameplayCellAccessibleObject : System.Windows.Forms.AccessibleObject
+    {
+        private readonly DqixGameplayDataGrid owner;
+        private readonly int rowIndex, columnIndex;
+        public DqixGameplayCellAccessibleObject(DqixGameplayDataGrid grid, int row, int column) { owner = grid; rowIndex = row; columnIndex = column; }
+        public override string Name
+        {
+            get
+            {
+                if (columnIndex < 0 || columnIndex >= owner.Columns.Count) return String.Empty;
+                return owner.Columns[columnIndex].HeaderText ?? String.Empty;
+            }
+        }
+        public override string Value
+        {
+            get { return owner.AccessibleCellText(rowIndex, columnIndex); }
+            set { }
+        }
+        public override System.Windows.Forms.AccessibleRole Role { get { return System.Windows.Forms.AccessibleRole.Cell; } }
+        public override System.Windows.Forms.AccessibleObject Parent
+        {
+            get { return new DqixGameplayRowAccessibleObject(owner, rowIndex); }
+        }
     }
 }
 
