@@ -7,14 +7,14 @@
                    "SchemaVersion":  2,
                    "RowCount":  104031,
                    "NonGapRowCount":  96568,
-                   "Bytes":  44703550,
-                   "SHA256":  "fff77bd685fc8593550d42ae8867df0665b25ebfec2bf88419aca39c95aaf4e3",
+                   "Bytes":  49327072,
+                   "SHA256":  "b30900587c5093d3e7f310446c39c04452dd151b3137ae25dc577f48ec918595",
                    "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                },
     "SummaryMarkdown":  {
                             "Path":  "docs/workbench/coverage-ledger-summary.md",
-                            "Bytes":  59974,
-                            "SHA256":  "21fbd2f06847ea7edab54f34529a5acffab26abccd790c6b0ec225b9b2ea06a8",
+                            "Bytes":  66767,
+                            "SHA256":  "63d7e7ddba168bf3c88b1963d3979070592ea6ceb44de42a1c4c7af4d2bd4e07",
                             "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                         },
     "Inventory":  {
@@ -714,6 +714,382 @@
                                               }
                          }
                      ],
+    "ProofTypes":  {
+                       "AddedDate":  "2026-12-26",
+                       "Columns":  [
+                                       "proof_reader_evidence",
+                                       "proof_visible_geometry",
+                                       "proof_material_binding",
+                                       "proof_animation_playback",
+                                       "proof_gui_opening"
+                                   ],
+                       "Rule":  "Proof types are recorded separately from the preview pass count. preview=yes still means the recorded manifest produced a preview artifact. A preview pass is not renamed or removed; it is not promoted either. A flat-shaded native NSBMD geometry render proves visible geometry only (texturing off, so material binding is no). A partial BCFG clip-name table is partial reader evidence only. A frame render of an animation is not animation playback. Headless proof and rendered images are not an actual GUI opening; gui opening stays not_verified because no per-row GUI manifest exists.",
+                       "PreviewPassCounts":  {
+                                                 "PreviousYesAllRows":  94687,
+                                                 "PreviousYesNonGapRows":  94687,
+                                                 "CurrentYesAllRows":  94687,
+                                                 "CurrentYesNonGapRows":  94687,
+                                                 "Changed":  false,
+                                                 "Note":  "Old and new preview pass counts are shown side by side. Adding separate proof fields does not widen the preview definition and does not change this pass count."
+                                             },
+                       "Definitions":  {
+                                           "reader_evidence":  "yes when the recorded preview kind is a parsed reader/table/list proof; partial when it is a partial BCFG clip-name table only; no when the preview is a bitmap/geometry render with no reader evidence; not_measured when no preview pass is recorded; not_applicable for unreferenced gaps.",
+                                           "visible_geometry":  "yes when the recorded preview kind renders visible geometry or sprite pixels (native-nsbmd-geometry-render, sprite-render, collision-view-render, minimap-obg-render, nitro-cell-view-render, animation-frame-preview-render, nitro-cell-animation-render); no for other preview kinds; not_measured when no preview pass is recorded; not_applicable for gaps.",
+                                           "material_binding":  "no for rendered geometry previews because the manifest records no verified material binding (native NSBMD is flat-shaded with texturing off); not_verified for every other row because no per-row verified material-binding manifest exists; not_applicable for gaps.",
+                                           "animation_playback":  "no for animation frame preview kinds (animation-frame-preview-render, nitro-cell-animation-render), which record a still frame only and not playback; not_verified for every other row because no per-row animation-playback manifest exists; not_applicable for gaps.",
+                                           "gui_opening":  "not_verified for every non-gap row because no per-row actual GUI-open manifest exists; a headless panel selftest or a rendered bitmap is not a GUI opening; not_applicable for gaps."
+                                       },
+                       "CountsAllRows":  {
+                                             "reader_evidence":  {
+                                                                     "yes":  60586,
+                                                                     "partial":  3778,
+                                                                     "no":  30323,
+                                                                     "not_measured":  1881,
+                                                                     "not_verified":  0,
+                                                                     "not_applicable":  7463
+                                                                 },
+                                             "visible_geometry":  {
+                                                                      "yes":  26919,
+                                                                      "partial":  0,
+                                                                      "no":  67768,
+                                                                      "not_measured":  1881,
+                                                                      "not_verified":  0,
+                                                                      "not_applicable":  7463
+                                                                  },
+                                             "material_binding":  {
+                                                                      "yes":  0,
+                                                                      "partial":  0,
+                                                                      "no":  26919,
+                                                                      "not_measured":  0,
+                                                                      "not_verified":  69649,
+                                                                      "not_applicable":  7463
+                                                                  },
+                                             "animation_playback":  {
+                                                                        "yes":  0,
+                                                                        "partial":  0,
+                                                                        "no":  15154,
+                                                                        "not_measured":  0,
+                                                                        "not_verified":  81414,
+                                                                        "not_applicable":  7463
+                                                                    },
+                                             "gui_opening":  {
+                                                                 "yes":  0,
+                                                                 "partial":  0,
+                                                                 "no":  0,
+                                                                 "not_measured":  0,
+                                                                 "not_verified":  96568,
+                                                                 "not_applicable":  7463
+                                                             }
+                                         },
+                       "CountsNonGapRows":  {
+                                                "reader_evidence":  {
+                                                                        "yes":  60586,
+                                                                        "partial":  3778,
+                                                                        "no":  30323,
+                                                                        "not_measured":  1881,
+                                                                        "not_verified":  0,
+                                                                        "not_applicable":  0
+                                                                    },
+                                                "visible_geometry":  {
+                                                                         "yes":  26919,
+                                                                         "partial":  0,
+                                                                         "no":  67768,
+                                                                         "not_measured":  1881,
+                                                                         "not_verified":  0,
+                                                                         "not_applicable":  0
+                                                                     },
+                                                "material_binding":  {
+                                                                         "yes":  0,
+                                                                         "partial":  0,
+                                                                         "no":  26919,
+                                                                         "not_measured":  0,
+                                                                         "not_verified":  69649,
+                                                                         "not_applicable":  0
+                                                                     },
+                                                "animation_playback":  {
+                                                                           "yes":  0,
+                                                                           "partial":  0,
+                                                                           "no":  15154,
+                                                                           "not_measured":  0,
+                                                                           "not_verified":  81414,
+                                                                           "not_applicable":  0
+                                                                       },
+                                                "gui_opening":  {
+                                                                    "yes":  0,
+                                                                    "partial":  0,
+                                                                    "no":  0,
+                                                                    "not_measured":  0,
+                                                                    "not_verified":  96568,
+                                                                    "not_applicable":  0
+                                                                }
+                                            },
+                       "ByPreviewKind":  [
+                                             {
+                                                 "Kind":  "animation-frame-preview-render",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-manifest.csv",
+                                                 "Rows":  15046,
+                                                 "EvidenceCommit":  "0e15cf5",
+                                                 "ProofClass":  "visible-geometry-render"
+                                             },
+                                             {
+                                                 "Kind":  "bats-script-table",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-manifest.csv",
+                                                 "Rows":  504,
+                                                 "EvidenceCommit":  "0e15cf5",
+                                                 "ProofClass":  "reader-evidence"
+                                             },
+                                             {
+                                                 "Kind":  "battle-action-panel-table",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-manifest.csv",
+                                                 "Rows":  1011,
+                                                 "EvidenceCommit":  "0e15cf5",
+                                                 "ProofClass":  "reader-evidence"
+                                             },
+                                             {
+                                                 "Kind":  "bcfg-clip-name-table-partial",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-manifest.csv",
+                                                 "Rows":  3652,
+                                                 "EvidenceCommit":  "0e15cf5",
+                                                 "ProofClass":  "partial-reader-evidence"
+                                             },
+                                             {
+                                                 "Kind":  "beff-table",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-manifest.csv",
+                                                 "Rows":  107,
+                                                 "EvidenceCommit":  "0e15cf5",
+                                                 "ProofClass":  "reader-evidence"
+                                             },
+                                             {
+                                                 "Kind":  "collision-view-render",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-manifest.csv",
+                                                 "Rows":  1178,
+                                                 "EvidenceCommit":  "0e15cf5",
+                                                 "ProofClass":  "visible-geometry-render"
+                                             },
+                                             {
+                                                 "Kind":  "event-script-panel-table",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-manifest.csv",
+                                                 "Rows":  736,
+                                                 "EvidenceCommit":  "0e15cf5",
+                                                 "ProofClass":  "reader-evidence"
+                                             },
+                                             {
+                                                 "Kind":  "gpc-package-member-list",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-manifest.csv",
+                                                 "Rows":  1669,
+                                                 "EvidenceCommit":  "0e15cf5",
+                                                 "ProofClass":  "reader-evidence"
+                                             },
+                                             {
+                                                 "Kind":  "li5-table",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-manifest.csv",
+                                                 "Rows":  38,
+                                                 "EvidenceCommit":  "0e15cf5",
+                                                 "ProofClass":  "reader-evidence"
+                                             },
+                                             {
+                                                 "Kind":  "loose-bin-table",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-manifest.csv",
+                                                 "Rows":  3,
+                                                 "EvidenceCommit":  "0e15cf5",
+                                                 "ProofClass":  "reader-evidence"
+                                             },
+                                             {
+                                                 "Kind":  "mes-font-metrics",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-manifest.csv",
+                                                 "Rows":  25,
+                                                 "EvidenceCommit":  "0e15cf5",
+                                                 "ProofClass":  "reader-evidence"
+                                             },
+                                             {
+                                                 "Kind":  "minimap-obg-render",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-manifest.csv",
+                                                 "Rows":  268,
+                                                 "EvidenceCommit":  "0e15cf5",
+                                                 "ProofClass":  "visible-geometry-render"
+                                             },
+                                             {
+                                                 "Kind":  "nat-table",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-manifest.csv",
+                                                 "Rows":  289,
+                                                 "EvidenceCommit":  "0e15cf5",
+                                                 "ProofClass":  "reader-evidence"
+                                             },
+                                             {
+                                                 "Kind":  "nitro-cell-animation-render",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-manifest.csv",
+                                                 "Rows":  108,
+                                                 "EvidenceCommit":  "0e15cf5",
+                                                 "ProofClass":  "visible-geometry-render"
+                                             },
+                                             {
+                                                 "Kind":  "nitro-cell-view-render",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-manifest.csv",
+                                                 "Rows":  128,
+                                                 "EvidenceCommit":  "0e15cf5",
+                                                 "ProofClass":  "visible-geometry-render"
+                                             },
+                                             {
+                                                 "Kind":  "package-container-listing",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-manifest.csv",
+                                                 "Rows":  6520,
+                                                 "EvidenceCommit":  "0e15cf5",
+                                                 "ProofClass":  "reader-evidence"
+                                             },
+                                             {
+                                                 "Kind":  "script-dat-table",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-manifest.csv",
+                                                 "Rows":  13,
+                                                 "EvidenceCommit":  "0e15cf5",
+                                                 "ProofClass":  "reader-evidence"
+                                             },
+                                             {
+                                                 "Kind":  "script-panel-table",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-manifest.csv",
+                                                 "Rows":  1055,
+                                                 "EvidenceCommit":  "0e15cf5",
+                                                 "ProofClass":  "reader-evidence"
+                                             },
+                                             {
+                                                 "Kind":  "sound-defines-table",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-manifest.csv",
+                                                 "Rows":  3,
+                                                 "EvidenceCommit":  "0e15cf5",
+                                                 "ProofClass":  "reader-evidence"
+                                             },
+                                             {
+                                                 "Kind":  "sprite-render",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-manifest.csv",
+                                                 "Rows":  1526,
+                                                 "EvidenceCommit":  "0e15cf5",
+                                                 "ProofClass":  "visible-geometry-render"
+                                             },
+                                             {
+                                                 "Kind":  "text-table-parsed",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-manifest.csv",
+                                                 "Rows":  47589,
+                                                 "EvidenceCommit":  "0e15cf5",
+                                                 "ProofClass":  "reader-evidence"
+                                             },
+                                             {
+                                                 "Kind":  "texture-catalog-png-render",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-manifest.csv",
+                                                 "Rows":  1495,
+                                                 "EvidenceCommit":  "0e15cf5",
+                                                 "ProofClass":  "bitmap-render"
+                                             },
+                                             {
+                                                 "Kind":  "bcfg-clip-name-table-partial",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Rows":  126,
+                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "ProofClass":  "partial-reader-evidence"
+                                             },
+                                             {
+                                                 "Kind":  "bncg-tile-fit-png",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Rows":  12,
+                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "ProofClass":  "bitmap-render"
+                                             },
+                                             {
+                                                 "Kind":  "bnsc-screen-tile-fit-png",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Rows":  135,
+                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "ProofClass":  "bitmap-render"
+                                             },
+                                             {
+                                                 "Kind":  "game-font-sheet-png",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Rows":  4,
+                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "ProofClass":  "bitmap-render"
+                                             },
+                                             {
+                                                 "Kind":  "mes-glyph-occupancy-sheet-png",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Rows":  488,
+                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "ProofClass":  "bitmap-render"
+                                             },
+                                             {
+                                                 "Kind":  "native-nsbmd-geometry-render",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Rows":  8665,
+                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "ProofClass":  "visible-geometry-flat-shaded-texturing-off"
+                                             },
+                                             {
+                                                 "Kind":  "nat-string-bank",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Rows":  290,
+                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "ProofClass":  "reader-evidence"
+                                             },
+                                             {
+                                                 "Kind":  "ncgr-obj-cell-png",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Rows":  101,
+                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "ProofClass":  "bitmap-render"
+                                             },
+                                             {
+                                                 "Kind":  "nds-banner-png",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Rows":  1,
+                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "ProofClass":  "bitmap-render"
+                                             },
+                                             {
+                                                 "Kind":  "package-member-list",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Rows":  2,
+                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "ProofClass":  "reader-evidence"
+                                             },
+                                             {
+                                                 "Kind":  "tdata-table-parsed",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Rows":  75,
+                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "ProofClass":  "reader-evidence"
+                                             },
+                                             {
+                                                 "Kind":  "text-table-parsed",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Rows":  657,
+                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "ProofClass":  "reader-evidence"
+                                             },
+                                             {
+                                                 "Kind":  "texture-member-palette-swatch-png",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Rows":  509,
+                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "ProofClass":  "bitmap-render"
+                                             },
+                                             {
+                                                 "Kind":  "texture-member-screen-png",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Rows":  399,
+                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "ProofClass":  "bitmap-render"
+                                             },
+                                             {
+                                                 "Kind":  "texture-member-tile-sheet-png",
+                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Rows":  260,
+                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "ProofClass":  "bitmap-render"
+                                             }
+                                         ],
+                       "EvidenceCommits":  {
+                                               "Agent2Preview":  "0e15cf5",
+                                               "Agent2PreviewCompletion":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                               "Rule":  "Each measured proof total names the manifest code_commit that supports it. Read-only documentation rows and inventory rows have no code commit and are not counted as preview proof."
+                                           }
+                   },
     "ConvertedExportCommonFormat":  {
                                         "Column":  "converted_export_common_format",
                                         "SettledDate":  "2026-12-23T04:50:00",
@@ -725,8 +1101,20 @@
                                                        "not_run",
                                                        "not_applicable"
                                                    ],
-                                        "CountsAllRows":  {"yes":  95564, "no":  739, "not_run":  0, "not_applicable":  7728, "sum":  104031},
-                                        "CountsNonGapRows":  {"yes":  95564, "no":  739, "not_run":  0, "not_applicable":  265, "sum":  96568},
+                                        "CountsAllRows":  {
+                                                              "yes":  93585,
+                                                              "no":  2983,
+                                                              "not_run":  0,
+                                                              "not_applicable":  7463,
+                                                              "sum":  104031
+                                                          },
+                                        "CountsNonGapRows":  {
+                                                                 "yes":  93585,
+                                                                 "no":  2983,
+                                                                 "not_run":  0,
+                                                                 "not_applicable":  0,
+                                                                 "sum":  96568
+                                                             },
                                         "Package":  {
                                                         "Rows":  8193,
                                                         "PreviewYes":  8191,
@@ -737,8 +1125,8 @@
                                                          "animation":  {
                                                                            "Rows":  15065,
                                                                            "PreviewYes":  15046,
-                                                                           "Yes":  15060,
-                                                                           "No":  5,
+                                                                           "Yes":  15046,
+                                                                           "No":  19,
                                                                            "NotRun":  0,
                                                                            "NotApplicable":  0,
                                                                            "TargetFormat":  "",
@@ -787,8 +1175,8 @@
                                                          "code":  {
                                                                       "Rows":  42,
                                                                       "PreviewYes":  0,
-                                                                      "Yes":  42,
-                                                                      "No":  0,
+                                                                      "Yes":  0,
+                                                                      "No":  42,
                                                                       "NotRun":  0,
                                                                       "NotApplicable":  0,
                                                                       "TargetFormat":  "",
@@ -907,8 +1295,8 @@
                                                          "rom-region":  {
                                                                             "Rows":  1,
                                                                             "PreviewYes":  1,
-                                                                            "Yes":  1,
-                                                                            "No":  0,
+                                                                            "Yes":  0,
+                                                                            "No":  1,
                                                                             "NotRun":  0,
                                                                             "NotApplicable":  0,
                                                                             "TargetFormat":  "",
@@ -917,8 +1305,8 @@
                                                          "screen-layer":  {
                                                                               "Rows":  38,
                                                                               "PreviewYes":  38,
-                                                                              "Yes":  38,
-                                                                              "No":  0,
+                                                                              "Yes":  0,
+                                                                              "No":  38,
                                                                               "NotRun":  0,
                                                                               "NotApplicable":  0,
                                                                               "TargetFormat":  "",
@@ -957,8 +1345,8 @@
                                                          "text":  {
                                                                       "Rows":  49041,
                                                                       "PreviewYes":  49024,
-                                                                      "Yes":  49024,
-                                                                      "No":  17,
+                                                                      "Yes":  47589,
+                                                                      "No":  1452,
                                                                       "NotRun":  0,
                                                                       "NotApplicable":  0,
                                                                       "TargetFormat":  "",
@@ -977,8 +1365,8 @@
                                                          "texture-member":  {
                                                                                 "Rows":  5609,
                                                                                 "PreviewYes":  5194,
-                                                                                "Yes":  5194,
-                                                                                "No":  415,
+                                                                                "Yes":  4820,
+                                                                                "No":  789,
                                                                                 "NotRun":  0,
                                                                                 "NotApplicable":  0,
                                                                                 "TargetFormat":  "",
@@ -987,10 +1375,10 @@
                                                          "unknown":  {
                                                                          "Rows":  1111,
                                                                          "PreviewYes":  586,
-                                                                         "Yes":  586,
-                                                                         "No":  260,
+                                                                         "Yes":  511,
+                                                                         "No":  600,
                                                                          "NotRun":  0,
-                                                                         "NotApplicable":  265,
+                                                                         "NotApplicable":  0,
                                                                          "TargetFormat":  "",
                                                                          "ExistsToday":  ""
                                                                      },
@@ -3045,6 +3433,7 @@
                         "Role":  "converted-export-per-row",
                         "Rows":  111,
                         "JoinedRows":  111,
+                        "EvidenceCommit":  "",
                         "Note":  "identity equals inventory OriginalPath; status pass/refused; BEFF effect-table CSV/JSON/raw and SADL sound-defines CSV/JSON/raw proof checked with independent Python readers"
                     },
                     {
@@ -3053,6 +3442,7 @@
                         "Role":  "converted-export-per-row",
                         "Rows":  8193,
                         "JoinedRows":  8193,
+                        "EvidenceCommit":  "",
                         "Note":  "identity equals inventory ResourceId; status pass/refused; package ZIP of member files plus manifest.json; pass requires zip_reader, sevenzip_test, child_hashes all pass and a 64-hex zip_sha256; zero-member GPC2 rows refused with offset, header bytes and format id"
                     },
                     {
@@ -3061,6 +3451,7 @@
                         "Role":  "converted-export-per-row",
                         "Rows":  5796,
                         "JoinedRows":  5796,
+                        "EvidenceCommit":  "",
                         "Note":  "identity equals inventory ResourceId, OriginalPath and family; 5,185 pass (battle-action CSV/JSON, collision OBJ, event-script JSON/TXT, script JSON/TXT and DAT CSV/JSON, unknown BATS JSON/TXT and loose BIN CSV/JSON and font-bank PNG folder, map glTF scene, font MES PNG sheet) checked by independent Python readers and a Blender sample; 611 named refusals carry inventory offset, header bytes, format id and refusal_group into failure_reason"
                     },
                     {
@@ -3069,6 +3460,7 @@
                         "Role":  "evidence-doc",
                         "Rows":  null,
                         "JoinedRows":  null,
+                        "EvidenceCommit":  "",
                         "Note":  "coverage-completion proof summary: 5,796 rows, 5,185 passes, 611 named refusals in 6 groups (250 placeholder-16b, 265 svn-metadata, 85 tmap-tdata-countoffset, 1 MES-zero-glyphs, 2 map-no-visible-model-geometry, 8 map-missing-shared-texture-bank); real-ROM run with 0 row failures"
                     },
                     {
@@ -3077,6 +3469,7 @@
                         "Role":  "converted-export-per-row",
                         "Rows":  1495,
                         "JoinedRows":  1495,
+                        "EvidenceCommit":  "",
                         "Note":  "identity equals inventory OriginalPath; status pass/refused"
                     },
                     {
@@ -3085,6 +3478,7 @@
                         "Role":  "converted-export-per-row",
                         "Rows":  8822,
                         "JoinedRows":  8822,
+                        "EvidenceCommit":  "",
                         "Note":  "identity equals inventory OriginalPath; status pass/refused"
                     },
                     {
@@ -3093,6 +3487,7 @@
                         "Role":  "converted-export-per-row",
                         "Rows":  6026,
                         "JoinedRows":  5787,
+                        "EvidenceCommit":  "",
                         "Note":  "sprite by ResourceId, others by OriginalPath (minimap identity normalized); 239 cell/animation/movie/audio rows superseded by the gap-closure manifest"
                     },
                     {
@@ -3101,6 +3496,7 @@
                         "Role":  "converted-export-per-row",
                         "Rows":  15320,
                         "JoinedRows":  15320,
+                        "EvidenceCommit":  "",
                         "Note":  "animation by OriginalPath; cell/cell-animation joined through TEXTURE_2D/files.csv package Id -\u003e Source; movie/audio by unique OriginalFilename"
                     },
                     {
@@ -3109,6 +3505,7 @@
                         "Role":  "join-table",
                         "Rows":  81110,
                         "JoinedRows":  null,
+                        "EvidenceCommit":  "",
                         "Note":  "accepted workspace TEXTURE_2D/files.csv; used only to join cell and cell-animation manifest rows to inventory paths"
                     },
                     {
@@ -3117,6 +3514,7 @@
                         "Role":  "converted-export-per-row",
                         "Rows":  303,
                         "JoinedRows":  303,
+                        "EvidenceCommit":  "",
                         "Note":  "path equals inventory OriginalPath; status pass/refused"
                     },
                     {
@@ -3125,6 +3523,7 @@
                         "Role":  "converted-export-per-row",
                         "Rows":  61,
                         "JoinedRows":  61,
+                        "EvidenceCommit":  "",
                         "Note":  "path equals inventory OriginalPath; kept separate from text export; a pass here can turn a text refusal into converted-export yes"
                     },
                     {
@@ -3133,6 +3532,7 @@
                         "Role":  "converted-export-per-row",
                         "Rows":  60,
                         "JoinedRows":  60,
+                        "EvidenceCommit":  "",
                         "Note":  "60 open data-table rows; identity equals inventory ResourceId and OriginalPath; 46 parsed NAT members pass CSV/JSON checked with Microsoft Excel 16.0 and Python 3.11 csv/json; 14 named refusals carry their exact ROM reason into failure_reason"
                     },
                     {
@@ -3141,6 +3541,7 @@
                         "Role":  "evidence-doc",
                         "Rows":  null,
                         "JoinedRows":  null,
+                        "EvidenceCommit":  "",
                         "Note":  "data-table common-format proof summary: 60 open rows, 46 CSV/JSON export passes, 14 named refusals with exact ROM reasons; independent Excel and Python CSV/JSON checks"
                     },
                     {
@@ -3149,6 +3550,7 @@
                         "Role":  "converted-export-per-row",
                         "Rows":  5609,
                         "JoinedRows":  5609,
+                        "EvidenceCommit":  "",
                         "Note":  "identity equals inventory ResourceId and OriginalPath; 4,820 pass (1,168 image members PNG; 3,652 BCFG clip-list CSV, 120 also table PNG); 789 named refusals (224 NCGR no grid, 126 BCFG header variants, 291 BNSC pairing, 148 BNCG palette) carry exact ROM reasons into failure_reason"
                     },
                     {
@@ -3157,6 +3559,7 @@
                         "Role":  "evidence-doc",
                         "Rows":  null,
                         "JoinedRows":  null,
+                        "EvidenceCommit":  "",
                         "Note":  "texture-member common-format proof summary: 5,609 rows, 4,820 passes (1,288 PNG files + 3,652 BCFG clip-list CSV files), 789 named refusals in 4 groups; real-ROM probe with 0 export failures"
                     },
                     {
@@ -3165,6 +3568,7 @@
                         "Role":  "converted-export-glyph-level",
                         "Rows":  539,
                         "JoinedRows":  null,
+                        "EvidenceCommit":  "",
                         "Note":  "539 glyph entries (537 PNG, 2 metadata-only) at glyph level; no ResourceId or MES-row mapping, so it does not fill per-row converted export"
                     },
                     {
@@ -3173,6 +3577,7 @@
                         "Role":  "raw-export-per-row-samples",
                         "Rows":  154,
                         "JoinedRows":  154,
+                        "EvidenceCommit":  "",
                         "Note":  "154 deterministic strata disk-export samples from Agent 1 audit; saved_sha256 equals inventory_sha256; applied to the 154 matching occurrences only"
                     },
                     {
@@ -3181,6 +3586,7 @@
                         "Role":  "raw-export-family-aggregate",
                         "Rows":  27,
                         "JoinedRows":  null,
+                        "EvidenceCommit":  "",
                         "Note":  "Agent 1 audit family-level aggregate: 104031/104031 rows streamed and SHA-256 matched in memory; 154/154 strata samples; 0 failures. Not applied per row because it has no per-occurrence rows."
                     },
                     {
@@ -3189,6 +3595,7 @@
                         "Role":  "raw-export-per-row-manifest",
                         "Rows":  96568,
                         "JoinedRows":  96568,
+                        "EvidenceCommit":  "",
                         "Note":  "Agent 1 full per-row raw-export manifest; columns occurrence_id/inventory_sha256/export_result/exported_sha256/exported_bytes mapped to resource_id/content_sha256/status/output_sha256/output_bytes; pass counted only when result is PASS and both exported SHA-256 and bytes equal the inventory; applied per row"
                     },
                     {
@@ -3197,6 +3604,7 @@
                         "Role":  "preview-per-row-manifest",
                         "Rows":  104031,
                         "JoinedRows":  104031,
+                        "EvidenceCommit":  "0e15cf5",
                         "Note":  "Agent 2 per-row preview manifest; actual columns resource_id, content_sha256, status, reason, original_path, family, viewer_target, scope, preview_kind, output_count, output_sha256, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms; joined by resource_id and content_sha256; pass=82963, refused/fail=21068; applied per row only when status is PASS, content_sha256 equals the inventory SHA-256, inventory_sha256 equals the pin, scope is full_row and any supplied output_sha256 is a 64-hex SHA-256"
                     },
                     {
@@ -3205,7 +3613,8 @@
                         "Role":  "preview-completion-per-row-manifest",
                         "Rows":  13605,
                         "JoinedRows":  13605,
-                        "Note":  "Agent 2 preview completion supplement for the previously preview=no non-gap rows; new pass rows override the canonical refusal only after SHA-256/inventory pin/scope/output SHA validation; pass=11724, refused=1881; named refusal reasons recorded for every remaining row"
+                        "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                        "Note":  "Agent 2 preview completion supplement for the previously preview=no non-gap rows; new pass rows override the canonical refusal only after SHA-256/inventory pin/scope/output SHA validation; pass=11724, refused=1881; named refusal reasons recorded for every remaining row; proof types are recorded in separate columns: flat-shaded geometry renders are visible geometry only, partial BCFG clip-name tables are partial reader evidence"
                     },
                     {
                         "Path":  "docs/workbench/manifests/agent2-converted-export-manifest.csv",
@@ -3213,6 +3622,7 @@
                         "Role":  "converted-export-per-row-manifest",
                         "Rows":  104031,
                         "JoinedRows":  104031,
+                        "EvidenceCommit":  "",
                         "Note":  "Agent 2 per-row converted-export manifest; actual columns resource_id, source_sha256, status, reason, original_path, family, export_kind, output_count, output_bytes, output_sha256, verification_mode, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms; source_sha256 mapped to content_sha256; joined by resource_id and source_sha256; pass=83579, refused/fail=20452; applied per row only when status is PASS, source_sha256 equals the inventory SHA-256, inventory_sha256 equals the pin, and output_sha256 is a 64-hex SHA-256 and output_bytes is a non-negative integer"
                     },
                     {
@@ -3221,6 +3631,7 @@
                         "Role":  "evidence-doc",
                         "Rows":  null,
                         "JoinedRows":  null,
+                        "EvidenceCommit":  "",
                         "Note":  "preview family-level aggregate measures and export totals; source for the six full-resource-family preview families reported as preview_family_run, not per-row preview"
                     },
                     {
@@ -3229,6 +3640,7 @@
                         "Role":  "evidence-doc",
                         "Rows":  null,
                         "JoinedRows":  null,
+                        "EvidenceCommit":  "",
                         "Note":  "headless panel proofs and export limits; source for named per-row preview proofs and export timings"
                     },
                     {
@@ -3237,6 +3649,7 @@
                         "Role":  "evidence-doc",
                         "Rows":  null,
                         "JoinedRows":  null,
+                        "EvidenceCommit":  "",
                         "Note":  "per-viewer association audit; font family-level preview count and four pack_lv5 font-bank host proof"
                     },
                     {
@@ -3245,6 +3658,7 @@
                         "Role":  "evidence-doc",
                         "Rows":  null,
                         "JoinedRows":  null,
+                        "EvidenceCommit":  "",
                         "Note":  "full-row export verification record"
                     },
                     {
@@ -3253,6 +3667,7 @@
                         "Role":  "evidence-doc",
                         "Rows":  null,
                         "JoinedRows":  null,
+                        "EvidenceCommit":  "",
                         "Note":  "named refusals and limits; family-level baseline totals"
                     },
                     {
@@ -3261,6 +3676,7 @@
                         "Role":  "evidence-doc",
                         "Rows":  null,
                         "JoinedRows":  null,
+                        "EvidenceCommit":  "",
                         "Note":  "current routing audit: specialized viewer, Generic inspector and named no-panel accounting; supersedes the 2026-12-16 counts"
                     },
                     {
@@ -3269,6 +3685,7 @@
                         "Role":  "evidence-doc",
                         "Rows":  null,
                         "JoinedRows":  null,
+                        "EvidenceCommit":  "",
                         "Note":  "Agent 1 universal raw-export audit 2026-12-17; family-level in-memory read+hash aggregate and 154 per-row disk samples"
                     },
                     {
@@ -3277,6 +3694,7 @@
                         "Role":  "evidence-doc",
                         "Rows":  null,
                         "JoinedRows":  null,
+                        "EvidenceCommit":  "",
                         "Note":  "Agent 1 2026-12-18 load metric definitions and preparation/startup measurements (load.prep_rom, load.prep_stage.*, load.workspace_open, load.startup.*)"
                     },
                     {
@@ -3285,14 +3703,16 @@
                         "Role":  "evidence-doc",
                         "Rows":  null,
                         "JoinedRows":  null,
+                        "EvidenceCommit":  "",
                         "Note":  "fixed named load metric names and earlier measurements; definitions remain canonical"
                     },
                     {
                         "Path":  "docs/workbench/manifests/README.md",
-                        "SHA256":  "7158afdefdc42c0ecfc392a3a41228a0c4ddef163231205c24116f534cb83256",
+                        "SHA256":  "263113377fad38100b07addea13c73b73729a1fe5c22d4638bc13056a5b7ae9b",
                         "Role":  "evidence-doc",
                         "Rows":  null,
                         "JoinedRows":  null,
+                        "EvidenceCommit":  "",
                         "Note":  "expected Agent 1 and Agent 2 per-resource manifest paths and columns"
                     },
                     {
@@ -3301,6 +3721,7 @@
                         "Role":  "evidence-doc",
                         "Rows":  null,
                         "JoinedRows":  null,
+                        "EvidenceCommit":  "",
                         "Note":  "data-table common-format CSV/JSON export proof for the 60 open rows: 46 pass, 14 named refusals with ROM reasons"
                     },
                     {
@@ -3309,6 +3730,7 @@
                         "Role":  "evidence-doc",
                         "Rows":  null,
                         "JoinedRows":  null,
+                        "EvidenceCommit":  "",
                         "Note":  "texture-member common-format PNG and BCFG clip-list export proof: 4,820 pass, 789 named refusals in 4 groups"
                     },
                     {
@@ -3317,6 +3739,7 @@
                         "Role":  "evidence-doc",
                         "Rows":  null,
                         "JoinedRows":  null,
+                        "EvidenceCommit":  "",
                         "Note":  "package common-format ZIP export proof: 8,191 pass, 2 zero-member GPC2 refusals"
                     },
                     {
@@ -3325,6 +3748,7 @@
                         "Role":  "evidence-doc",
                         "Rows":  null,
                         "JoinedRows":  null,
+                        "EvidenceCommit":  "",
                         "Note":  "measured refusal groups for the open partial families: text 1,452 no and texture-member 789 no and data-table 14 no are Agent 3 exporters; animation 19, cell 10, sound-defines 1, model 1 and package 2 are recorded with exact reasons"
                     },
                     {
@@ -3333,6 +3757,7 @@
                         "Role":  "evidence-doc",
                         "Rows":  null,
                         "JoinedRows":  null,
+                        "EvidenceCommit":  "",
                         "Note":  "Agent 2 coverage-completion report: per-family converted-export table, 18 Dec baseline comparison, proof evidence, partial-family refusal groups, defects, gate results and remaining priorities"
                     },
                     {
@@ -3341,6 +3766,7 @@
                         "Role":  "timing-measurements",
                         "Rows":  67,
                         "JoinedRows":  null,
+                        "EvidenceCommit":  "",
                         "Note":  "Named timing records for preparation (load.prep_rom, load.prep_stage.*), startup (load.workspace_open, load.startup.*, load.window_cold_start), inventory, routing, raw export, preview and export operations; every value names its measured source."
                     },
                     {
@@ -3349,6 +3775,7 @@
                         "Role":  "route-table",
                         "Rows":  56,
                         "JoinedRows":  null,
+                        "EvidenceCommit":  "",
                         "Note":  "56 outcome rows across 53 family/format groups; per-row route outcome derived from case-insensitive family+format plus the unknown/unknown split: 4 pack_lv5 font-bank rows to Game fonts, 3 loose BIN rows to Loose BIN, 85 tdata CountOffset sections and 515 other rows to Generic inspector with named reasons; 7,463 unreferenced gap rows stay named no-panel"
                     },
                     {
@@ -3357,6 +3784,7 @@
                         "Role":  "inventory",
                         "Rows":  104031,
                         "JoinedRows":  104031,
+                        "EvidenceCommit":  "",
                         "Note":  "canonical universal-inventory.json; pinned SHA-256; 27 families; 96,568 non-gap rows"
                     },
                     {
@@ -3365,6 +3793,7 @@
                         "Role":  "acceptance-receipt-old-exe",
                         "Rows":  670,
                         "JoinedRows":  null,
+                        "EvidenceCommit":  "",
                         "Note":  "old exe 915b7ac All Files acceptance receipt; supplies per-row metadata (13), hex (11), raw export success/hash (101 distinct rows: 11 single + 100 batch, 10 rows in both), hash comparisons (11) and workspace-load timing"
                     }
                 ],
@@ -3446,7 +3875,8 @@
                                                                           "status":  "status"
                                                                       },
                                                     "PassRule":  "preview=yes only when status is PASS, content_sha256 equals the canonical inventory SHA-256, inventory_sha256 (when present) equals the inventory pin, scope is full_row and any supplied output_sha256 is a 64-hex SHA-256; any refused/fail or rejected row stays a refusal or failure with its named reason.",
-                                                    "AppliesTo":  "preview, failure/failure_reason"
+                                                    "AppliesTo":  "preview, failure/failure_reason",
+                                                    "EvidenceCommit":  "0e15cf5"
                                                 },
                               "Agent2PreviewCompletion":  {
                                                               "ExpectedPath":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
@@ -3474,7 +3904,8 @@
                                                                                       "elapsed_ms"
                                                                                   ],
                                                               "PassRule":  "preview=yes only after supplement status PASS, content_sha256 equals the canonical inventory SHA-256, inventory_sha256 equals the inventory pin, scope is full_row and any supplied output_sha256 is a 64-hex SHA-256; every refused supplement row keeps its named reason.",
-                                                              "AppliesTo":  "preview, failure/failure_reason (supplement for rows that were preview=no)"
+                                                              "AppliesTo":  "preview, failure/failure_reason (supplement for rows that were preview=no)",
+                                                              "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8"
                                                           },
                               "Agent2ConvertedExport":  {
                                                             "ExpectedPath":  "docs/workbench/manifests/agent2-converted-export-manifest.csv",
@@ -4488,6 +4919,7 @@
                                                              "Stale earlier coverage reports (resource-coverage-summary.json, resource-coverage.csv, resource-coverage-by-family.csv, whole-rom-coverage report content, per-resource-capability and inventory-coverage-2026-12-15 bodies, viewer-coverage-audit body) were removed or replaced by superseded pointers.",
                                                              "Agent 2 per-row preview manifest (docs/workbench/manifests/agent2-preview-manifest.csv, 104,031 rows, SHA-256 194daa23357e2f47d4c9da446ee10f4d352d229e18667fd657d05f99c80451f6) is now ingested with actual columns resource_id, content_sha256, status, reason, original_path, family, viewer_target, scope, preview_kind, output_count, output_sha256, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms. content_sha256 is checked against the inventory SHA-256 and inventory_sha256 against the inventory pin; preview=yes only when status is PASS, scope is full_row and any supplied output_sha256 is a 64-hex hash; 82,963 pass and 21,068 named refusals.",
                                                              "Agent 2 per-row converted-export manifest (docs/workbench/manifests/agent2-converted-export-manifest.csv, 104,031 rows, SHA-256 f36fd1152f29209cff4e4646397ae3be6d0234475639d1eccdc70ae1dabafafd) is now ingested with actual columns resource_id, source_sha256, status, reason, original_path, family, export_kind, output_count, output_bytes, output_sha256, verification_mode, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms. source_sha256 is mapped to content_sha256 and checked against the inventory SHA-256; converted_export=yes only when status is PASS, output_sha256 is a 64-hex hash and output_bytes is a non-negative integer; 83,579 pass and 20,452 named refusals.",
+                                                             "Added separate proof-type fields (2026-12-26): proof_reader_evidence, proof_visible_geometry, proof_material_binding, proof_animation_playback and proof_gui_opening in the ledger CSV and summary.ProofTypes. Present preview pass counts stay visible and unchanged (94,687 yes non-gap, 1,881 no non-gap): 8,665 supplement rows are 96 x 96 flat-shaded native NSBMD geometry renders with texturing off (visible geometry yes, material binding no) and 126 are partial BCFG clip-name tables (reader evidence partial), both still marked scope full_row by their manifest. Each proof total shows the manifest code_commit beside it.",
                                                              "Both Agent 2 manifest SHA-256 values are recorded in summary.Sources; the verifier requires both manifests loaded at their canonical paths and checks those source hashes.",
                                                              "Added ledger column not_applicable_reason on the 7,463 unreferenced gap rows: 7,461 erased-0xFF inter-file alignment padding rows to a 512-byte file boundary, 1 erased-0xFF ROM tail row, and 1 DSi extended-header platform metadata row. Row counts, family and denominators are unchanged; non-gap rows have an empty not_applicable_reason."
                                                          ]

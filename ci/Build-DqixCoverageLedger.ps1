@@ -13,6 +13,14 @@ classification, routing, metadata, hex_inspection, raw_export,
 raw_export_hash_match, hash_verification, preview, preview_family_run,
 converted_export, gui_verification and failure/failure_reason.
 
+Preview proof types are separate extra columns and summary fields, added
+2026-12-26: proof_reader_evidence, proof_visible_geometry,
+proof_material_binding, proof_animation_playback and proof_gui_opening.
+They never change the preview pass count: a flat-shaded geometry render is
+visible geometry only, and a partial BCFG clip-name table is partial reader
+evidence, not verified material binding, animation playback or a GUI open.
+Each measured proof total names the manifest code commit that supports it.
+
 A capability with no per-row evidence for a row is written as `not_measured`;
 it is never written as `yes` or `pass`. Family-level aggregate evidence is
 recorded separately and never applied to a row. Agent 1 raw-export and Agent 2
@@ -267,6 +275,17 @@ $sourceHashVerified = @{}
 $previewPass = @{}
 $previewFailed = @{}
 $previewFailureReason = @{}
+$previewProofKind = @{}
+$canonicalKindCounts = @{}
+$completionKindCounts = @{}
+$previewEvidenceCommit = ''
+$completionEvidenceCommit = ''
+# Proof type classification by manifest preview_kind. These sets only describe
+# the proof each pass actually records; they do not change the preview=yes count.
+$proofReaderKinds = @('text-table-parsed','tdata-table-parsed','nat-string-bank','nat-table','beff-table','li5-table','battle-action-panel-table','event-script-panel-table','script-panel-table','script-dat-table','sound-defines-table','loose-bin-table','package-member-list','package-container-listing','gpc-package-member-list','bats-script-table','mes-font-metrics')
+$proofPartialReaderKinds = @('bcfg-clip-name-table-partial')
+$proofGeometryKinds = @('native-nsbmd-geometry-render','sprite-render','collision-view-render','minimap-obg-render','nitro-cell-view-render','animation-frame-preview-render','nitro-cell-animation-render')
+$proofAnimationFrameKinds = @('animation-frame-preview-render','nitro-cell-animation-render')
 $metadataIds = @{}
 $hexIds = @{}
 
@@ -338,18 +357,19 @@ function Add-ExportRow([string]$Rid, [string]$Status, [string]$Reason, [string]$
 }
 
 $sourceRecords = New-Object System.Collections.ArrayList
-function Add-SourceRecord([string]$Path, [string]$Role, $Rows, $JoinedRows, [string]$Note) {
+function Add-SourceRecord([string]$Path, [string]$Role, $Rows, $JoinedRows, [string]$Note, [string]$EvidenceCommit = '') {
     $relative = $Path
     if ($Path.StartsWith($RepoRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
         $relative = $Path.Substring($RepoRoot.Length).TrimStart('\', '/').Replace('\', '/')
     }
     $record = [ordered]@{
-        Path       = $relative
-        SHA256     = Get-Sha256 $Path
-        Role       = $Role
-        Rows       = if ($null -eq $Rows) { $null } else { [int]$Rows }
-        JoinedRows = if ($null -eq $JoinedRows) { $null } else { [int]$JoinedRows }
-        Note       = $Note
+        Path           = $relative
+        SHA256         = Get-Sha256 $Path
+        Role           = $Role
+        Rows           = if ($null -eq $Rows) { $null } else { [int]$Rows }
+        JoinedRows     = if ($null -eq $JoinedRows) { $null } else { [int]$JoinedRows }
+        EvidenceCommit = $EvidenceCommit
+        Note           = $Note
     }
     [void]$script:sourceRecords.Add($record)
 }
@@ -867,6 +887,7 @@ if ($agent2PreviewPath.Length -gt 0) {
     $joined = 0
     $previewPassRows = 0
     $previewRefusedRows = 0
+    $previewCommits = New-Object 'System.Collections.Generic.HashSet[string]'
     $seenPreview = New-Object 'System.Collections.Generic.HashSet[string]'
     foreach ($r in $rows) {
         $rid = (Field $r 'resource_id').Trim()
@@ -883,6 +904,9 @@ if ($agent2PreviewPath.Length -gt 0) {
         $scopeVal = (Field $r 'scope').Trim().ToLowerInvariant()
         $outShaVal = (Field $r 'output_sha256').Trim().ToLowerInvariant()
         $reasonVal = Field $r 'reason'
+        $kindVal = (Field $r 'preview_kind').Trim().ToLowerInvariant()
+        $commitVal = (Field $r 'code_commit').Trim().ToLowerInvariant()
+        if ($commitVal.Length -gt 0) { [void]$previewCommits.Add($commitVal) }
         Add-Token $rid 'preview-agent2'
         $sv = (Field $r 'status').Trim().ToLowerInvariant()
         if ($sv -eq 'pass') {
@@ -897,6 +921,9 @@ if ($agent2PreviewPath.Length -gt 0) {
                 $previewRefusedRows++
             } else {
                 $previewPass[$rid] = $true
+                $previewProofKind[$rid] = if ($kindVal.Length -gt 0) { $kindVal } else { 'unnamed-preview-kind' }
+                if (!$canonicalKindCounts.ContainsKey($previewProofKind[$rid])) { $canonicalKindCounts[$previewProofKind[$rid]] = 0 }
+                $canonicalKindCounts[$previewProofKind[$rid]] = [int]$canonicalKindCounts[$previewProofKind[$rid]] + 1
                 $previewPassRows++
             }
         } else {
@@ -908,7 +935,10 @@ if ($agent2PreviewPath.Length -gt 0) {
         }
         $joined++
     }
-    Add-SourceRecord $agent2PreviewPath 'preview-per-row-manifest' $rows.Count $joined ('Agent 2 per-row preview manifest; actual columns resource_id, content_sha256, status, reason, original_path, family, viewer_target, scope, preview_kind, output_count, output_sha256, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms; joined by resource_id and content_sha256; pass=' + $previewPassRows + ', refused/fail=' + $previewRefusedRows + '; applied per row only when status is PASS, content_sha256 equals the inventory SHA-256, inventory_sha256 equals the pin, scope is full_row and any supplied output_sha256 is a 64-hex SHA-256')
+    $previewCommitText = (@($previewCommits | Sort-Object) -join ',')
+    if ($previewCommitText.Length -eq 0) { Fail 'Agent 2 preview manifest records no code_commit' }
+    $previewEvidenceCommit = $previewCommitText
+    Add-SourceRecord $agent2PreviewPath 'preview-per-row-manifest' $rows.Count $joined ('Agent 2 per-row preview manifest; actual columns resource_id, content_sha256, status, reason, original_path, family, viewer_target, scope, preview_kind, output_count, output_sha256, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms; joined by resource_id and content_sha256; pass=' + $previewPassRows + ', refused/fail=' + $previewRefusedRows + '; applied per row only when status is PASS, content_sha256 equals the inventory SHA-256, inventory_sha256 equals the pin, scope is full_row and any supplied output_sha256 is a 64-hex SHA-256') $previewCommitText
 }
 
 if ($agent2PreviewCompletionPath.Length -gt 0) {
@@ -916,6 +946,7 @@ if ($agent2PreviewCompletionPath.Length -gt 0) {
     $joined = 0
     $completionPassRows = 0
     $completionRefusedRows = 0
+    $completionCommits = New-Object 'System.Collections.Generic.HashSet[string]'
     $seenCompletion = New-Object 'System.Collections.Generic.HashSet[string]'
     foreach ($r in $rows) {
         $rid = (Field $r 'resource_id').Trim()
@@ -932,6 +963,9 @@ if ($agent2PreviewCompletionPath.Length -gt 0) {
         $scopeVal = (Field $r 'scope').Trim().ToLowerInvariant()
         $outShaVal = (Field $r 'output_sha256').Trim().ToLowerInvariant()
         $reasonVal = Field $r 'reason'
+        $kindVal = (Field $r 'preview_kind').Trim().ToLowerInvariant()
+        $commitVal = (Field $r 'code_commit').Trim().ToLowerInvariant()
+        if ($commitVal.Length -gt 0) { [void]$completionCommits.Add($commitVal) }
         Add-Token $rid 'preview-agent2-completion'
         $sv = (Field $r 'status').Trim().ToLowerInvariant()
         if ($sv -eq 'pass') {
@@ -947,6 +981,9 @@ if ($agent2PreviewCompletionPath.Length -gt 0) {
                 if ($previewFailed.ContainsKey($rid)) { $previewFailed.Remove($rid) }
                 if ($previewFailureReason.ContainsKey($rid)) { $previewFailureReason.Remove($rid) }
                 $previewPass[$rid] = $true
+                $previewProofKind[$rid] = if ($kindVal.Length -gt 0) { $kindVal } else { 'unnamed-preview-kind' }
+                if (!$completionKindCounts.ContainsKey($previewProofKind[$rid])) { $completionKindCounts[$previewProofKind[$rid]] = 0 }
+                $completionKindCounts[$previewProofKind[$rid]] = [int]$completionKindCounts[$previewProofKind[$rid]] + 1
                 $completionPassRows++
             }
         } else {
@@ -957,7 +994,10 @@ if ($agent2PreviewCompletionPath.Length -gt 0) {
         }
         $joined++
     }
-    Add-SourceRecord $agent2PreviewCompletionPath 'preview-completion-per-row-manifest' $rows.Count $joined ('Agent 2 preview completion supplement for the previously preview=no non-gap rows; new pass rows override the canonical refusal only after SHA-256/inventory pin/scope/output SHA validation; pass=' + $completionPassRows + ', refused=' + $completionRefusedRows + '; named refusal reasons recorded for every remaining row')
+    $completionCommitText = (@($completionCommits | Sort-Object) -join ',')
+    if ($completionCommitText.Length -eq 0) { Fail 'Agent 2 preview completion manifest records no code_commit' }
+    $completionEvidenceCommit = $completionCommitText
+    Add-SourceRecord $agent2PreviewCompletionPath 'preview-completion-per-row-manifest' $rows.Count $joined ('Agent 2 preview completion supplement for the previously preview=no non-gap rows; new pass rows override the canonical refusal only after SHA-256/inventory pin/scope/output SHA validation; pass=' + $completionPassRows + ', refused=' + $completionRefusedRows + '; named refusal reasons recorded for every remaining row; proof types are recorded in separate columns: flat-shaded geometry renders are visible geometry only, partial BCFG clip-name tables are partial reader evidence') $completionCommitText
 }
 
 if ($agent2ConvertedPath.Length -gt 0) {
@@ -1037,6 +1077,7 @@ $expectedManifests = [ordered]@{
         ColumnMapping = @{ content_sha256 = 'content_sha256'; inventory_sha256 = 'inventory_pin'; status = 'status'; reason = 'reason'; output_sha256 = 'output_sha256'; output_count = 'output_count'; scope = 'scope' }
         PassRule = 'preview=yes only when status is PASS, content_sha256 equals the canonical inventory SHA-256, inventory_sha256 (when present) equals the inventory pin, scope is full_row and any supplied output_sha256 is a 64-hex SHA-256; any refused/fail or rejected row stays a refusal or failure with its named reason.'
         AppliesTo = 'preview, failure/failure_reason'
+        EvidenceCommit = $previewEvidenceCommit
     }
     Agent2PreviewCompletion = [ordered]@{
         ExpectedPath = 'docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv'
@@ -1047,6 +1088,7 @@ $expectedManifests = [ordered]@{
         OptionalColumns = @('original_path','family','viewer_target','scope','preview_kind','output_count','output_sha256','inventory_sha256','code_commit','exe_sha256','run_id','elapsed_ms')
         PassRule = 'preview=yes only after supplement status PASS, content_sha256 equals the canonical inventory SHA-256, inventory_sha256 equals the inventory pin, scope is full_row and any supplied output_sha256 is a 64-hex SHA-256; every refused supplement row keeps its named reason.'
         AppliesTo = 'preview, failure/failure_reason (supplement for rows that were preview=no)'
+        EvidenceCommit = $completionEvidenceCommit
     }
     Agent2ConvertedExport = [ordered]@{
         ExpectedPath = 'docs/workbench/manifests/agent2-converted-export-manifest.csv'
@@ -1097,6 +1139,7 @@ $namedPreviewYes = @{}
 foreach ($p in $namedPreviewPaths) {
     if (!$byPath.ContainsKey($p)) { Fail ('named preview-proof path is not in the inventory: ' + $p) }
     $namedPreviewYes[$byPath[$p]] = $true
+    if (!$previewProofKind.ContainsKey($byPath[$p])) { $previewProofKind[$byPath[$p]] = 'named-headless-panel' }
 }
 
 $evidenceDocs = @(
@@ -1181,6 +1224,23 @@ for ($i = 0; $i -lt $capCount; $i++) {
     $capUniqueAll[$i] = New-Object 'System.Collections.Generic.HashSet[string]'
     $capUniqueNg[$i] = New-Object 'System.Collections.Generic.HashSet[string]'
 }
+$proofFieldNames = @('reader_evidence','visible_geometry','material_binding','animation_playback','gui_opening')
+$proofStatusValues = @('yes','partial','no','not_measured','not_verified','not_applicable')
+$proofStatusIndex = @{ 'yes' = 0; 'partial' = 1; 'no' = 2; 'not_measured' = 3; 'not_verified' = 4; 'not_applicable' = 5 }
+$proofCountAllArr = New-Object 'int[]' 30
+$proofCountNgArr = New-Object 'int[]' 30
+$proofKindMap = @{}
+foreach ($k in $proofReaderKinds) { $proofKindMap[$k] = @('yes','no','not_verified','not_verified','not_verified') }
+foreach ($k in $proofPartialReaderKinds) { $proofKindMap[$k] = @('partial','no','not_verified','not_verified','not_verified') }
+foreach ($k in $proofGeometryKinds) {
+    $animStatus = if ($proofAnimationFrameKinds -contains $k) { 'no' } else { 'not_verified' }
+    $proofKindMap[$k] = @('no','yes','no',$animStatus,'not_verified')
+}
+$proofKindMap['named-headless-panel'] = @('no','no','not_verified','not_verified','not_verified')
+$proofDefaultPass = @('no','no','not_verified','not_verified','not_verified')
+$proofNoPreview = @('not_measured','not_measured','not_verified','not_verified','not_verified')
+$proofGap = @('not_applicable','not_applicable','not_applicable','not_applicable','not_applicable')
+$proofKindPassCounts = @{}
 $famNamesSorted = @($familySet.Keys | Sort-Object)
 $famCount = $famNamesSorted.Count
 $famIndex = @{}
@@ -1213,7 +1273,8 @@ $header = @(
     'raw_export','raw_export_hash_match','hash_verification',
     'preview','preview_family_run','converted_export','converted_export_common_format',
     'gui_verification',
-    'failure','failure_reason','evidence_refs','not_applicable_reason'
+    'failure','failure_reason','evidence_refs','not_applicable_reason',
+    'proof_reader_evidence','proof_visible_geometry','proof_material_binding','proof_animation_playback','proof_gui_opening'
 )
 
 $ledgerFolder = Split-Path -Parent ([IO.Path]::GetFullPath($LedgerPath))
@@ -1397,6 +1458,30 @@ try {
         }
         $guiVal = 'not_verified'
         $failureVal = if ($reasonText.Length -gt 0) { 'yes' } else { 'not_applicable' }
+        # Proof types are recorded separately from the preview pass. A pass never moves a
+        # row into a stronger proof class than the manifest kind records.
+        $pKind = if ($previewProofKind.ContainsKey($rid)) { [string]$previewProofKind[$rid] } else { '' }
+        if ($nonGap -eq 0) { $pv = $proofGap }
+        elseif ($pKind.Length -eq 0) { $pv = $proofNoPreview }
+        elseif ($proofKindMap.ContainsKey($pKind)) { $pv = $proofKindMap[$pKind] }
+        else { $pv = $proofDefaultPass }
+        $proofReaderVal = $pv[0]; $proofGeometryVal = $pv[1]; $proofMaterialVal = $pv[2]; $proofAnimationVal = $pv[3]; $proofGuiVal = $pv[4]
+        $pi0 = $proofStatusIndex[$proofReaderVal]; $proofCountAllArr[$pi0] = $proofCountAllArr[$pi0] + 1
+        $pi1 = 6 + $proofStatusIndex[$proofGeometryVal]; $proofCountAllArr[$pi1] = $proofCountAllArr[$pi1] + 1
+        $pi2 = 12 + $proofStatusIndex[$proofMaterialVal]; $proofCountAllArr[$pi2] = $proofCountAllArr[$pi2] + 1
+        $pi3 = 18 + $proofStatusIndex[$proofAnimationVal]; $proofCountAllArr[$pi3] = $proofCountAllArr[$pi3] + 1
+        $pi4 = 24 + $proofStatusIndex[$proofGuiVal]; $proofCountAllArr[$pi4] = $proofCountAllArr[$pi4] + 1
+        if ($nonGap -eq 1) {
+            $proofCountNgArr[$pi0] = $proofCountNgArr[$pi0] + 1
+            $proofCountNgArr[$pi1] = $proofCountNgArr[$pi1] + 1
+            $proofCountNgArr[$pi2] = $proofCountNgArr[$pi2] + 1
+            $proofCountNgArr[$pi3] = $proofCountNgArr[$pi3] + 1
+            $proofCountNgArr[$pi4] = $proofCountNgArr[$pi4] + 1
+        }
+        if ($pKind.Length -gt 0) {
+            if (!$proofKindPassCounts.ContainsKey($pKind)) { $proofKindPassCounts[$pKind] = 0 }
+            $proofKindPassCounts[$pKind] = [int]$proofKindPassCounts[$pKind] + 1
+        }
         $vals = @($discVal, $srcVal, $classCapVal, $routeVal, $metaVal, $hexVal, $rawVal, $rawHashVal, $hashVal, $previewVal, $previewFamilyVal, $convVal, $guiVal, $failureVal)
 
         # inline capability counters
@@ -1440,7 +1525,7 @@ try {
         $targetEsc = if ($routeTarget.IndexOfAny($csvSpecials) -ge 0) { '"' + $routeTarget.Replace('"', '""') + '"' } else { $routeTarget }
         $reasonEsc = if ($reasonText.IndexOfAny($csvSpecials) -ge 0) { '"' + $reasonText.Replace('"', '""') + '"' } else { $reasonText }
         $naReasonEsc = if ($naReason.IndexOfAny($csvSpecials) -ge 0) { '"' + $naReason.Replace('"', '""') + '"' } else { $naReason }
-        $line = [string]$script:SchemaVersion + ',' + $rid + ',' + $sha + ',' + $pathEsc + ',' + $fam + ',' + $fmt + ',' + $layer + ',' + $size + ',' + [string]$nonGap + ',' + [string]$dupFlag + ',' + $dupOf + ',' + $extraction + ',' + $vals[0] + ',' + $vals[1] + ',' + $vals[2] + ',' + $classStatus + ',' + $vals[3] + ',' + $routeOutcome + ',' + $targetEsc + ',' + $vals[4] + ',' + $vals[5] + ',' + $vals[6] + ',' + $vals[7] + ',' + $vals[8] + ',' + $vals[9] + ',' + $vals[10] + ',' + $vals[11] + ',' + $commonVal + ',' + $vals[12] + ',' + $vals[13] + ',' + $reasonEsc + ',' + $refsText + ',' + $naReasonEsc
+        $line = [string]$script:SchemaVersion + ',' + $rid + ',' + $sha + ',' + $pathEsc + ',' + $fam + ',' + $fmt + ',' + $layer + ',' + $size + ',' + [string]$nonGap + ',' + [string]$dupFlag + ',' + $dupOf + ',' + $extraction + ',' + $vals[0] + ',' + $vals[1] + ',' + $vals[2] + ',' + $classStatus + ',' + $vals[3] + ',' + $routeOutcome + ',' + $targetEsc + ',' + $vals[4] + ',' + $vals[5] + ',' + $vals[6] + ',' + $vals[7] + ',' + $vals[8] + ',' + $vals[9] + ',' + $vals[10] + ',' + $vals[11] + ',' + $commonVal + ',' + $vals[12] + ',' + $vals[13] + ',' + $reasonEsc + ',' + $refsText + ',' + $naReasonEsc + ',' + $proofReaderVal + ',' + $proofGeometryVal + ',' + $proofMaterialVal + ',' + $proofAnimationVal + ',' + $proofGuiVal
         $writer.WriteLine($line)
     }
 } finally {
@@ -1625,6 +1710,58 @@ for ($fi = 0; $fi -lt $famCount; $fi++) {
     }
 }
 
+$previewCapIndex = [Array]::IndexOf($capNames, 'preview')
+$newPreviewYesAll = [int]$capCountAll[$previewCapIndex * 5 + 0]
+$newPreviewYesNg = [int]$capCountNg[$previewCapIndex * 5 + 0]
+# Previous preview pass counts from the 3ba3821 ledger summary (schema 2, 2026-12-26).
+$previousPreviewYesAll = 94687
+$previousPreviewYesNg = 94687
+$kindSum = 0
+foreach ($k in $canonicalKindCounts.Keys) { $kindSum += [int]$canonicalKindCounts[$k] }
+foreach ($k in $completionKindCounts.Keys) { $kindSum += [int]$completionKindCounts[$k] }
+if ($kindSum -ne $newPreviewYesAll) { Fail ('preview proof-kind rows ' + $kindSum + ' do not equal preview=yes rows ' + $newPreviewYesAll) }
+if ($newPreviewYesAll -ne $previousPreviewYesAll -or $newPreviewYesNg -ne $previousPreviewYesNg) { Fail ('preview pass count changed from ' + $previousPreviewYesAll + '/' + $previousPreviewYesNg + ' to ' + $newPreviewYesAll + '/' + $newPreviewYesNg + '; report old and new side by side before committing') }
+$proofCountsAllObj = [ordered]@{}
+$proofCountsNgObj = [ordered]@{}
+for ($pfi = 0; $pfi -lt $proofFieldNames.Count; $pfi++) {
+    $pf = $proofFieldNames[$pfi]
+    $pa = [ordered]@{}; $pn = [ordered]@{}
+    for ($psi = 0; $psi -lt $proofStatusValues.Count; $psi++) {
+        $ps = $proofStatusValues[$psi]
+        $pa[$ps] = [int]$proofCountAllArr[$pfi * 6 + $psi]
+        $pn[$ps] = [int]$proofCountNgArr[$pfi * 6 + $psi]
+    }
+    $proofCountsAllObj[$pf] = $pa
+    $proofCountsNgObj[$pf] = $pn
+}
+function Get-ProofClass([string]$Kind) {
+    if ($proofPartialReaderKinds -contains $Kind) { return 'partial-reader-evidence' }
+    if ($proofReaderKinds -contains $Kind) { return 'reader-evidence' }
+    if ($Kind -eq 'native-nsbmd-geometry-render') { return 'visible-geometry-flat-shaded-texturing-off' }
+    if ($proofGeometryKinds -contains $Kind) { return 'visible-geometry-render' }
+    if ($Kind -eq 'named-headless-panel') { return 'named-headless-panel' }
+    return 'bitmap-render'
+}
+$proofKindRows = New-Object System.Collections.ArrayList
+foreach ($k in @($canonicalKindCounts.Keys | Sort-Object)) {
+    [void]$proofKindRows.Add([ordered]@{
+        Kind = $k
+        Manifest = 'docs/workbench/manifests/agent2-preview-manifest.csv'
+        Rows = [int]$canonicalKindCounts[$k]
+        EvidenceCommit = $previewEvidenceCommit
+        ProofClass = Get-ProofClass $k
+    })
+}
+foreach ($k in @($completionKindCounts.Keys | Sort-Object)) {
+    [void]$proofKindRows.Add([ordered]@{
+        Kind = $k
+        Manifest = 'docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv'
+        Rows = [int]$completionKindCounts[$k]
+        EvidenceCommit = $completionEvidenceCommit
+        ProofClass = Get-ProofClass $k
+    })
+}
+
 $summaryObject = [ordered]@{
     SchemaVersion = $script:SchemaVersion
     Kind = 'dqix-resource-coverage-summary'
@@ -1718,6 +1855,34 @@ $summaryObject = [ordered]@{
         Rule = 'Routing=yes for every row with a specialized viewer target, the Generic inspector target or a named no-panel reason. Specialized viewer and Generic inspector are counted separately and together form ViewerTargets (HasViewer=true). Routing is not viewer-open or preview proof.'
     }
     Capabilities = @($capabilities.ToArray())
+    ProofTypes = [ordered]@{
+        AddedDate = '2026-12-26'
+        Columns = @('proof_reader_evidence','proof_visible_geometry','proof_material_binding','proof_animation_playback','proof_gui_opening')
+        Rule = 'Proof types are recorded separately from the preview pass count. preview=yes still means the recorded manifest produced a preview artifact. A preview pass is not renamed or removed; it is not promoted either. A flat-shaded native NSBMD geometry render proves visible geometry only (texturing off, so material binding is no). A partial BCFG clip-name table is partial reader evidence only. A frame render of an animation is not animation playback. Headless proof and rendered images are not an actual GUI opening; gui opening stays not_verified because no per-row GUI manifest exists.'
+        PreviewPassCounts = [ordered]@{
+            PreviousYesAllRows = $previousPreviewYesAll
+            PreviousYesNonGapRows = $previousPreviewYesNg
+            CurrentYesAllRows = $newPreviewYesAll
+            CurrentYesNonGapRows = $newPreviewYesNg
+            Changed = ($previousPreviewYesAll -ne $newPreviewYesAll -or $previousPreviewYesNg -ne $newPreviewYesNg)
+            Note = 'Old and new preview pass counts are shown side by side. Adding separate proof fields does not widen the preview definition and does not change this pass count.'
+        }
+        Definitions = [ordered]@{
+            reader_evidence = 'yes when the recorded preview kind is a parsed reader/table/list proof; partial when it is a partial BCFG clip-name table only; no when the preview is a bitmap/geometry render with no reader evidence; not_measured when no preview pass is recorded; not_applicable for unreferenced gaps.'
+            visible_geometry = 'yes when the recorded preview kind renders visible geometry or sprite pixels (native-nsbmd-geometry-render, sprite-render, collision-view-render, minimap-obg-render, nitro-cell-view-render, animation-frame-preview-render, nitro-cell-animation-render); no for other preview kinds; not_measured when no preview pass is recorded; not_applicable for gaps.'
+            material_binding = 'no for rendered geometry previews because the manifest records no verified material binding (native NSBMD is flat-shaded with texturing off); not_verified for every other row because no per-row verified material-binding manifest exists; not_applicable for gaps.'
+            animation_playback = 'no for animation frame preview kinds (animation-frame-preview-render, nitro-cell-animation-render), which record a still frame only and not playback; not_verified for every other row because no per-row animation-playback manifest exists; not_applicable for gaps.'
+            gui_opening = 'not_verified for every non-gap row because no per-row actual GUI-open manifest exists; a headless panel selftest or a rendered bitmap is not a GUI opening; not_applicable for gaps.'
+        }
+        CountsAllRows = $proofCountsAllObj
+        CountsNonGapRows = $proofCountsNgObj
+        ByPreviewKind = @($proofKindRows.ToArray())
+        EvidenceCommits = [ordered]@{
+            Agent2Preview = $previewEvidenceCommit
+            Agent2PreviewCompletion = $completionEvidenceCommit
+            Rule = 'Each measured proof total names the manifest code_commit that supports it. Read-only documentation rows and inventory rows have no code commit and are not counted as preview proof.'
+        }
+    }
     ConvertedExportCommonFormat = [ordered]@{
         Column = 'converted_export_common_format'
         SettledDate = '2026-12-23T04:50:00'
@@ -1794,6 +1959,7 @@ $summaryObject = [ordered]@{
             'Stale earlier coverage reports (resource-coverage-summary.json, resource-coverage.csv, resource-coverage-by-family.csv, whole-rom-coverage report content, per-resource-capability and inventory-coverage-2026-12-15 bodies, viewer-coverage-audit body) were removed or replaced by superseded pointers.',
             'Agent 2 per-row preview manifest (docs/workbench/manifests/agent2-preview-manifest.csv, 104,031 rows, SHA-256 194daa23357e2f47d4c9da446ee10f4d352d229e18667fd657d05f99c80451f6) is now ingested with actual columns resource_id, content_sha256, status, reason, original_path, family, viewer_target, scope, preview_kind, output_count, output_sha256, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms. content_sha256 is checked against the inventory SHA-256 and inventory_sha256 against the inventory pin; preview=yes only when status is PASS, scope is full_row and any supplied output_sha256 is a 64-hex hash; 82,963 pass and 21,068 named refusals.',
             'Agent 2 per-row converted-export manifest (docs/workbench/manifests/agent2-converted-export-manifest.csv, 104,031 rows, SHA-256 f36fd1152f29209cff4e4646397ae3be6d0234475639d1eccdc70ae1dabafafd) is now ingested with actual columns resource_id, source_sha256, status, reason, original_path, family, export_kind, output_count, output_bytes, output_sha256, verification_mode, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms. source_sha256 is mapped to content_sha256 and checked against the inventory SHA-256; converted_export=yes only when status is PASS, output_sha256 is a 64-hex hash and output_bytes is a non-negative integer; 83,579 pass and 20,452 named refusals.',
+            'Added separate proof-type fields (2026-12-26): proof_reader_evidence, proof_visible_geometry, proof_material_binding, proof_animation_playback and proof_gui_opening in the ledger CSV and summary.ProofTypes. Present preview pass counts stay visible and unchanged (94,687 yes non-gap, 1,881 no non-gap): 8,665 supplement rows are 96 x 96 flat-shaded native NSBMD geometry renders with texturing off (visible geometry yes, material binding no) and 126 are partial BCFG clip-name tables (reader evidence partial), both still marked scope full_row by their manifest. Each proof total shows the manifest code_commit beside it.',
             'Both Agent 2 manifest SHA-256 values are recorded in summary.Sources; the verifier requires both manifests loaded at their canonical paths and checks those source hashes.',
             'Added ledger column not_applicable_reason on the 7,463 unreferenced gap rows: 7,461 erased-0xFF inter-file alignment padding rows to a 512-byte file boundary, 1 erased-0xFF ROM tail row, and 1 DSi extended-header platform metadata row. Row counts, family and denominators are unchanged; non-gap rows have an empty not_applicable_reason.'
         )
@@ -1859,6 +2025,32 @@ function Build-MarkdownSummary($S) {
     }
     Add-Line ''
     Add-Line '`preview_family_run` is supplementary family-level aggregate evidence (six full-family preview runs, 3,428 rows). It is not a per-row preview manifest and is not counted in `preview`. `raw_export_hash_match` is the hash-match subset of `raw_export`; `hash_verification` also includes workspace and receipt hash checks.'
+    Add-Line ''
+    Add-Line '## Preview proof types (separate fields; the preview pass count is unchanged)'
+    Add-Line ''
+    Add-Line ('Preview pass counts side by side: previous ledger preview=yes ' + $S.ProofTypes.PreviewPassCounts.PreviousYesAllRows + ' all rows / ' + $S.ProofTypes.PreviewPassCounts.PreviousYesNonGapRows + ' non-gap; current ledger preview=yes ' + $S.ProofTypes.PreviewPassCounts.CurrentYesAllRows + ' all rows / ' + $S.ProofTypes.PreviewPassCounts.CurrentYesNonGapRows + ' non-gap; changed=' + $S.ProofTypes.PreviewPassCounts.Changed + '. Adding these proof fields does not widen the preview definition and does not change this pass count.')
+    Add-Line ''
+    Add-Line '| Proof field | yes | partial | no | not_measured | not_verified | not_applicable | Evidence commit |'
+    Add-Line '| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |'
+    $proofCommitLabel = ($S.ProofTypes.EvidenceCommits.Agent2Preview + ' (canonical preview manifest), ' + $S.ProofTypes.EvidenceCommits.Agent2PreviewCompletion + ' (preview completion supplement)')
+    foreach ($pf in @('reader_evidence','visible_geometry','material_binding','animation_playback','gui_opening')) {
+        $cAll = $S.ProofTypes.CountsAllRows[$pf]
+        Add-Line ('| `proof_' + $pf + '` | ' + $cAll.yes + ' | ' + $cAll.partial + ' | ' + $cAll.no + ' | ' + $cAll.not_measured + ' | ' + $cAll.not_verified + ' | ' + $cAll.not_applicable + ' | ' + $proofCommitLabel + ' |')
+    }
+    Add-Line ''
+    Add-Line ('Rule: ' + $S.ProofTypes.Rule)
+    Add-Line ''
+    Add-Line '| Field | Definition |'
+    Add-Line '| --- | --- |'
+    foreach ($pf in @('reader_evidence','visible_geometry','material_binding','animation_playback','gui_opening')) {
+        Add-Line ('| `proof_' + $pf + '` | ' + ([string]$S.ProofTypes.Definitions[$pf]).Replace('|', '/') + ' |')
+    }
+    Add-Line ''
+    Add-Line '| Manifest | preview_kind | Proof class | Rows | Evidence commit |'
+    Add-Line '| --- | --- | --- | ---: | --- |'
+    foreach ($pk in $S.ProofTypes.ByPreviewKind) {
+        Add-Line ('| `' + $pk.Manifest + '` | `' + $pk.Kind + '` | ' + $pk.ProofClass + ' | ' + $pk.Rows + ' | `' + $pk.EvidenceCommit + '` |')
+    }
     Add-Line ''
     Add-Line '## Definitions'
     Add-Line ''
@@ -1999,12 +2191,13 @@ function Build-MarkdownSummary($S) {
     Add-Line ''
     Add-Line '## Sources'
     Add-Line ''
-    Add-Line '| Source | Role | Rows | Joined | SHA-256 | Note |'
-    Add-Line '| --- | --- | ---: | ---: | --- | --- |'
+    Add-Line '| Source | Role | Rows | Joined | Evidence commit | SHA-256 | Note |'
+    Add-Line '| --- | --- | ---: | ---: | --- | --- | --- |'
     foreach ($src in $S.Sources) {
         $rowsVal = if ($null -eq $src.Rows) { '' } else { [string]$src.Rows }
         $joinedVal = if ($null -eq $src.JoinedRows) { '' } else { [string]$src.JoinedRows }
-        Add-Line ('| `' + $src.Path + '` | ' + $src.Role + ' | ' + $rowsVal + ' | ' + $joinedVal + ' | `' + $src.SHA256 + '` | ' + ([string]$src.Note).Replace('|', '/') + ' |')
+        $commitVal = if ($src.Contains('EvidenceCommit') -and -not [string]::IsNullOrWhiteSpace([string]$src.EvidenceCommit)) { '`' + [string]$src.EvidenceCommit + '`' } else { '' }
+        Add-Line ('| `' + $src.Path + '` | ' + $src.Role + ' | ' + $rowsVal + ' | ' + $joinedVal + ' | ' + $commitVal + ' | `' + $src.SHA256 + '` | ' + ([string]$src.Note).Replace('|', '/') + ' |')
     }
     Add-Line ''
     Add-Line '## Reproduce'
