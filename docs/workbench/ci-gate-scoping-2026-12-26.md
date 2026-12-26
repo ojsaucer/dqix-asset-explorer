@@ -26,6 +26,8 @@ GATE-COUNTS|passed=<n>|skipped=<n>|failed=<n>|total=<n>|full=<1|0>|policy=<PASS|
 - `ci/Run-DqixPipeline.ps1` reads `GATE-COUNTS`, checks `policy=PASS`, rejects any skip not
   on its copy of the allowlist, and on full runs checks `passed == 141`, `total == 153` and
   `skipped == 12`. It does not count skipped suites against `ExpectedSuiteCount`.
+- A failed suite or a gate error still prints `GATE-COUNTS` with `policy=FAIL` before the run
+  exits, so the log always carries the counts line. The `PASS:` line prints only on a pass.
 - `ci/Run-DqixPipeline.ps1` writes the same counts to `dist/gate-summary.txt` and the JUnit
   report keeps skipped suites as `<skipped>`, not passing test cases.
 
@@ -68,7 +70,7 @@ against repository-relative paths with `/` separators.
   `scripts/DqixHostCompile.ps1`, `scripts/Verify-DqixDependencies.ps1`,
   `scripts/Publish-DqixSingleFile.ps1`, `scripts/Build-DqixSingleFile.ps1`,
   `scripts/Build-DqixRelease.ps1`, `scripts/Test-DqixTestOutputHygiene.ps1`
-- `src/DqixDesktop/**/*.csproj`, `src/DqixDesktop/Launchers/**`
+- `src/DqixDesktop/**/*.csproj`, `src/DqixDesktop/Launchers/**`, `src/DqixDesktop/Shell/**`
 - `tests/**/*.json`, `tests/**/*.csv`
 - Any changed path that matches no rule below. An unknown path is never silently ignored.
 
@@ -89,7 +91,6 @@ always-run core suites. A non-gate test script does not select a gate suite.
 
 | Changed path | Gate suites selected by area |
 | --- | --- |
-| `src/DqixDesktop/Shell/**` | shell, workspace, export, archive, research, graphics, model, maps, player, symbols, fonts, audio, coverage, general |
 | `src/DqixDesktop/Analysis/**` | coverage, graphics, symbols, general, model |
 | `src/DqixDesktop/Containers/**` | archive, workspace, graphics, model, export, general |
 | `src/DqixDesktop/Core/**` | general, workspace, validation, release, shell, export, archive |
@@ -115,8 +116,9 @@ always-run core suites. A non-gate test script does not select a gate suite.
 `directives/**`, `research/**`, `AGENTS.md`, `LICENSE`, `THIRD-PARTY-NOTICES.txt`,
 `DEPENDENCIES.md`.
 
-Examples measured on 2026-12-26 with `ci/Select-DqixGateSuites.ps1`:
-`src/DqixDesktop/Shell/AllFilesPage.cs` selects 144 suites; `scripts/Test-DqixAllFilesPage.ps1`
+Examples measured on 2026-12-26 with `ci/Select-DqixGateSuites.ps1` after the D1 fix:
+`src/DqixDesktop/Shell/AllFilesPage.cs` selects the full gate (153 suites, `LedgerVerification = true`)
+because `src/DqixDesktop/Shell/**` is a full-gate pattern; `scripts/Test-DqixAllFilesPage.ps1`
 selects 14 suites (13 core + that suite); `ci/Run-DqixPipeline.ps1` selects the full 153;
 `docs/workbench/readme.md` selects 13 core suites; `docs/workbench/coverage-ledger.csv`
 selects 13 core suites and sets `LedgerVerification = true`.
@@ -126,8 +128,11 @@ selects 13 core suites and sets `LedgerVerification = true`.
 `ci/Invoke-DqixGateJob.ps1` decides full or affected mode, then calls
 `ci/Run-DqixPipeline.ps1 -Stage test`. Changed paths come from `git diff --name-only`:
 `CI_MERGE_REQUEST_DIFF_BASE_SHA..CI_COMMIT_SHA` for merge requests and
-`CI_COMMIT_BEFORE_SHA..CI_COMMIT_SHA` for branch pushes. If the diff base is missing or the
-diff fails, the pipeline fails closed to the full gate.
+`CI_COMMIT_BEFORE_SHA..CI_COMMIT_SHA` for branch pushes. If the diff base is missing, the
+diff command fails, or the diff is empty, the pipeline fails closed to the full gate. The
+reason names the case: `git diff failed for ...` for a git failure, and
+`empty merge request diff; fail closed to the full gate` or
+`empty branch push diff; fail closed to the full gate` for an empty diff.
 
 ### Branch push (non-release, non-default, non-milestone)
 
@@ -148,8 +153,16 @@ diff fails, the pipeline fails closed to the full gate.
 
 ### Merge request
 
-- Jobs follow the existing MR `changes:` rules: `smoke:runner`, `validate:repository`,
-  `build:desktop`, `test:rom-free-gate`, plus `docs:check` for docs changes.
+- Jobs follow the MR `changes:` rules. For a code change: `smoke:runner`,
+  `validate:repository`, `build:desktop`, `test:rom-free-gate`, plus `docs:check` when docs
+  paths changed.
+- For a docs-only merge request (read from the `.gitlab-ci.yml` rules text, not from a
+  pipeline run): `docs:check`, `smoke:runner` and `test:rom-free-gate` run.
+  `validate:repository` and `build:desktop` are absent because their MR `changes:` lists
+  contain no docs paths; `package:portable` and `accept:release` do not match MR pipelines.
+  `test:rom-free-gate` has `needs: [{job: "validate:repository", optional: true}]`, so it is
+  created without `validate:repository`. It runs the affected 13 core suites for docs paths
+  and skips the ledger verifier.
 - `test:rom-free-gate` runs only the affected suites and applies the same ledger
   conditional as a branch push.
 
@@ -177,6 +190,11 @@ diff fails, the pipeline fails closed to the full gate.
 - `validate:repository` in `ci/Run-DqixPipeline.ps1` no longer runs
   `scripts/Test-DqixTestRegistry.ps1`. The gate runs that suite once as its own suite.
   The required-files check in validate still checks that the registry script exists.
+- D6 allowlist drift check: `ci/Run-DqixPipeline.ps1` keeps its 12-name skip allowlist copy
+  at script scope, and the validate stage reads the gate allowlist from
+  `scripts/Test-DqixPublicReadiness.ps1` and fails when the two lists differ
+  (`the gate skip allowlist and the pipeline copy differ: ...`). Validate prints
+  `PASS the gate skip allowlist and the pipeline copy match (12 suites)`.
 
 ## 5. Files involved
 
@@ -207,12 +225,47 @@ diff fails, the pipeline fails closed to the full gate.
   `CI-SCOPE|mode=affected|suites=13|ledger=False|changed=1`, gate result
   `passed=13|skipped=0|failed=0|total=13|full=0|policy=PASS`, and
   `LEDGER|skipped|no coverage, manifest or ledger path changed`.
-- Selector samples: `src/DqixDesktop/Shell/AllFilesPage.cs` -> 144 suites;
-  `scripts/Test-DqixAllFilesPage.ps1` -> 14; `ci/Run-DqixPipeline.ps1` -> 153;
-  `docs/workbench/readme.md` -> 13; `docs/workbench/coverage-ledger.csv` -> 13 with
-  ledger verification enabled.
+- Selector samples (current after the D1 fix; the earlier Shell rule selected 144 suites):
+  `src/DqixDesktop/Shell/AllFilesPage.cs` -> 153 (full gate); `scripts/Test-DqixAllFilesPage.ps1`
+  -> 14; `ci/Run-DqixPipeline.ps1` -> 153; `docs/workbench/readme.md` -> 13;
+  `docs/workbench/coverage-ledger.csv` -> 13 with ledger verification enabled.
 
-## 7. Limits
+## 7. Agent 4 audit fixes (D1-D6), 2026-12-26
+
+- **D1:** `src/DqixDesktop/Shell/**` added to `FullGatePatterns`; the Shell area rule was
+  removed. A Shell-only change now selects the full gate (153 suites, ledger verification
+  on). Measured: `mode=full suites=153 ledger=True reasons=full-gate path: src/DqixDesktop/Shell/AllFilesPage.cs`.
+- **D2:** full mode asks the selector for the suite list so `CI-SCOPE` prints the real
+  count. Measured on the full gate job at `76d2d80`:
+  `CI-SCOPE|mode=full|suites=153|ledger=True|changed=0|reasons=FullGate switch`.
+- **D3:** an empty diff and a git failure are now separate fail-closed reasons (see section 3).
+  Measured in the audit J14 case: `mode=full suites=153 changed=0 ledger=True` with reason
+  `empty merge request diff; fail closed to the full gate`.
+- **D4:** `test:rom-free-gate` needs `validate:repository` optionally. A docs-only merge
+  request runs `docs:check`, `smoke:runner` and `test:rom-free-gate` (affected 13 suites, no
+  ledger), as read from the `.gitlab-ci.yml` rules text.
+- **D5:** the gate prints `GATE-COUNTS` with `policy=FAIL` before it exits on a failed suite
+  or gate error. Measured with a forced skip outside the allowlist:
+  `GATE-COUNTS|passed=140|skipped=13|failed=0|total=153|full=1|policy=FAIL` (exit 1).
+- **D6:** the validate stage compares the pipeline allowlist copy with the gate allowlist and
+  fails when they differ. Measured on `76d2d80`:
+  `PASS the gate skip allowlist and the pipeline copy match (12 suites)`.
+- **Full gate through `ci/Invoke-DqixGateJob.ps1 -FullGate` at `76d2d80`:**
+  `GATE-COUNTS|passed=141|skipped=12|failed=0|total=153|full=1|policy=PASS`
+  (exit 0, `GATE-METRIC|total|481369`, `GATE-BUILD|done|net10.0-windows|ms=18057`,
+  15 skip reports from 12 allowlisted suites). Pipeline: `PASS gate passed 141 suites, skipped
+  12 allowlisted suite(s), failed 0, total 153; a skip is not a pass`, `STAGE test: PASS`,
+  ledger verifier `PASS coverage ledger verify elapsed_ms=114612`, job exit 0.
+- **Agent 4 audit harness `tests/agent4/Invoke-Agent4CiGateAudit.ps1` at `9f5d122` on the
+  fixed tree:** `RESULT total=47 pass=41 fail=6`. Failing checks: `B2` (old expectation that a
+  failed suite prints no `GATE-COUNTS`; D5 now prints `policy=FAIL`), `S4` and `J11` (old
+  expectation that a Shell change selects 144 affected suites; D1 now selects the full 153),
+  `J14` (old expectation that an empty diff reports `git diff failed for merge request`; D3
+  now reports the empty-diff reason), and `B1`/`B3` (old gate checks whose expected message
+  substring was split by console-width line wrap in the nested harness output; the gate
+  printed the right counts and policy=FAIL, verified by a direct stub run).
+
+## 8. Limits
 
 - GitLab pipelines were not executed from this PC; branch/MR job sets and rules are read
   from `.gitlab-ci.yml` and the local selector/gate runs. No GitLab API token is present.
