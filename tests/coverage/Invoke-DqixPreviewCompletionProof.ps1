@@ -19,6 +19,7 @@ param(
     [string]$Rom = 'C:/Users/johnn/Desktop/v1-acceptance/rom/dqix.nds',
     [string]$LedgerPath = '',
     [string]$CanonicalPreviewPath = '',
+    [string]$PriorCompletionPath = '',
     [string]$OutCsv = '',
     [int]$Workers = 4,
     [string]$RunId = 'agent2-preview-completion-2026-12-25'
@@ -30,8 +31,9 @@ $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $Workbench = Join-Path $RepoRoot 'docs\workbench'
 if ([string]::IsNullOrWhiteSpace($LedgerPath)) { $LedgerPath = Join-Path $Workbench 'coverage-ledger.csv' }
 if ([string]::IsNullOrWhiteSpace($CanonicalPreviewPath)) { $CanonicalPreviewPath = Join-Path $Workbench 'manifests\agent2-preview-manifest.csv' }
+if ([string]::IsNullOrWhiteSpace($PriorCompletionPath)) { $PriorCompletionPath = Join-Path $Workbench 'manifests/agent2-preview-completion-2026-12-25.csv' }
 if ([string]::IsNullOrWhiteSpace($OutCsv)) { $OutCsv = Join-Path $Workbench 'manifests\agent2-preview-completion-2026-12-25.csv' }
-foreach ($path in @($Inventory, $LedgerPath, $CanonicalPreviewPath, $Rom)) { if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw ('Required input is missing: ' + $path) } }
+foreach ($path in @($Inventory, $LedgerPath, $CanonicalPreviewPath, $PriorCompletionPath, $Rom)) { if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw ('Required input is missing: ' + $path) } }
 if (!(Test-Path -LiteralPath $Workspace -PathType Container)) { throw ('Prepared workspace is missing: ' + $Workspace) }
 if (-not $env:DQIX_COMPILE_CACHE) { $env:DQIX_COMPILE_CACHE = Join-Path $env:TEMP 'dqix-agent2-compile-cache' }
 $extras = @(
@@ -48,14 +50,14 @@ try {
 } finally { Pop-Location }
 # The probe selects the 13,605 non-gap preview=no rows of the pre-supplement ledger. A committed
 # ledger that already includes a supplement has fewer preview=no rows, so rebuild that selection
-# from the canonical preview manifest in a temporary snapshot instead of changing the guard.
+# from the prior completion manifest in a temporary snapshot instead of changing the guard.
 $ledgerRows = @(Import-Csv -LiteralPath $LedgerPath)
 $selectedCount = @($ledgerRows | Where-Object { $_.non_gap -eq '1' -and $_.preview -eq 'no' }).Count
 $tempLedger = $null
 if ($selectedCount -ne 13605) {
     $canonicalIds = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
-    foreach ($cr in (Import-Csv -LiteralPath $CanonicalPreviewPath)) { [void]$canonicalIds.Add([string]$cr.resource_id) }
-    if ($canonicalIds.Count -ne 13605) { throw ('Canonical preview manifest has ' + $canonicalIds.Count + ' rows, expected 13605.') }
+    foreach ($cr in (Import-Csv -LiteralPath $PriorCompletionPath)) { [void]$canonicalIds.Add([string]$cr.resource_id) }
+    if ($canonicalIds.Count -ne 13605) { throw ('Prior preview-completion manifest has ' + $canonicalIds.Count + ' rows, expected 13605.') }
     foreach ($lr in $ledgerRows) { if ($canonicalIds.Contains([string]$lr.resource_id)) { $lr.preview = 'no' } }
     $tempLedger = Join-Path $env:TEMP ('dqix-pre-supplement-ledger-' + [Guid]::NewGuid().ToString('N').Substring(0, 8) + '.csv')
     $ledgerRows | Export-Csv -LiteralPath $tempLedger -NoTypeInformation -Encoding UTF8
