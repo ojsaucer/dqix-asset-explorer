@@ -13,6 +13,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -34,6 +35,11 @@ namespace Dqix.Agent2
             public string Status = "refused", Reason = "", Kind = "", OutputSha = "", Scope = ScopeFullRow;
             public int Outputs;
             public long ElapsedMs;
+            public string OutputFile = "";
+            public string OutputPath = "", PixelState = "", PreviewState = "";
+            public int NonBackgroundPixels, ImageWidth, ImageHeight;
+            public string UnitKind = "", UnitId = "", ChildResourceIds = "";
+            public string RetainRoot = "", RetainBaseDir = "";
         }
         static readonly string InventorySha = "8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee";
         // Proof scopes separate what a pass actually proves. A flat-shaded visible-geometry render is not
@@ -318,6 +324,198 @@ namespace Dqix.Agent2
             outputs = 1;
         }
 
+        static string CheckPngAndHash(Target target, string path)
+        {
+            string sha = CheckPngAndHash(path);
+            if (target != null) target.OutputFile = path;
+            return sha;
+        }
+        static void ReadPngPixels(string path, out string pixelState, out int width, out int height, out int nonBackgroundPixels)
+        {
+            pixelState = "not_png"; width = 0; height = 0; nonBackgroundPixels = 0;
+            if (String.IsNullOrEmpty(path) || !File.Exists(path)) return;
+            byte[] signature = new byte[8];
+            try { using (FileStream stream = File.OpenRead(path)) { if (stream.Read(signature, 0, 8) != 8) return; } }
+            catch { return; }
+            byte[] png = new byte[] { 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a };
+            for (int i = 0; i < png.Length; i++) if (signature[i] != png[i]) return;
+            try
+            {
+                using (Bitmap bitmap = new Bitmap(path))
+                {
+                    width = bitmap.Width; height = bitmap.Height;
+                    if (width <= 0 || height <= 0) { width = 0; height = 0; return; }
+                    BitmapData data = bitmap.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+                    try
+                    {
+                        int stride = data.Stride;
+                        byte[] buffer = new byte[stride * height];
+                        Marshal.Copy(data.Scan0, buffer, 0, buffer.Length);
+                        bool allTransparent = true, sameRgb = true;
+                        int firstR = -1, firstG = -1, firstB = -1, nonBackground = 0;
+                        for (int y = 0; y < height; y++)
+                        {
+                            int rowOffset = y * stride;
+                            for (int x = 0; x < width; x++)
+                            {
+                                int o = rowOffset + x * 4;
+                                int b = buffer[o], g = buffer[o + 1], r = buffer[o + 2], a = buffer[o + 3];
+                                if (a != 0) allTransparent = false;
+                                if (firstR < 0) { firstR = r; firstG = g; firstB = b; }
+                                else if (r != firstR || g != firstG || b != firstB) sameRgb = false;
+                                if (a != 0 && !(r == 28 && g == 32 && b == 42)) nonBackground++;
+                            }
+                        }
+                        if (allTransparent) { pixelState = "blank_transparent"; nonBackgroundPixels = 0; }
+                        else if (sameRgb) { pixelState = "blank_flat_colour"; nonBackgroundPixels = 0; }
+                        else { pixelState = "rendered"; nonBackgroundPixels = nonBackground; }
+                    }
+                    finally { bitmap.UnlockBits(data); }
+                }
+            }
+            catch { pixelState = "not_png"; width = 0; height = 0; nonBackgroundPixels = 0; }
+        }
+        public static string ClassifyPreviewPng(string path, out string pixelState, out int width, out int height, out int nonBackgroundPixels)
+        {
+            ReadPngPixels(path, out pixelState, out width, out height, out nonBackgroundPixels);
+            return PreviewStateFor(pixelState, "", ScopeFullRow);
+        }
+        public static string ClassifyPreviewPng(string path, string kind, string scope, out string pixelState, out int width, out int height, out int nonBackgroundPixels)
+        {
+            ReadPngPixels(path, out pixelState, out width, out height, out nonBackgroundPixels);
+            return PreviewStateFor(pixelState, kind ?? "", scope ?? "");
+        }
+        public static string PreviewStateFor(string pixelState, string kind, string scope)
+        {
+            kind = kind ?? ""; scope = scope ?? "";
+            if (pixelState == "blank_transparent" || pixelState == "blank_flat_colour") return "blank_png";
+            if (pixelState == "not_png")
+            {
+                if (scope == ScopePartial || kind == "bcfg-clip-name-table-partial") return "reader_partial";
+                return "reader_only";
+            }
+            if (scope == ScopePartial || kind == "bcfg-clip-name-table-partial") return "reader_partial";
+            if (scope == ScopeVisibleGeometry || kind == "native-nsbmd-geometry-visible-flat-render" || kind == "native-nsbmd-geometry-render")
+                return "geometry_only_flat_shaded";
+            // No branch in this probe records a verified material/texture binding manifest.
+            // A rendered bitmap therefore proves visible geometry/bitmap rendering only,
+            // never rendered_textured; textured rendering stays unproved here.
+            return "rendered_visible_geometry";
+        }
+        static string RefusedPreviewState(string kind, string reason)
+        {
+            reason = reason ?? "";
+            if (reason.Contains("holds no triangles") || reason.Contains("rendered no visible pixels")) return "empty_geometry";
+            return "refused_named";
+        }
+        static string MapAreaId(string path)
+        {
+            string area = (path ?? "").Replace('\\', '/');
+            int bang = area.IndexOf('!');
+            if (bang >= 0) area = area.Substring(0, bang);
+            area = area.Replace("data/data/map/", "");
+            if (area.EndsWith(".ambl", StringComparison.OrdinalIgnoreCase)) area = area.Substring(0, area.Length - 5);
+            else if (area.EndsWith(".amdj", StringComparison.OrdinalIgnoreCase)) area = area.Substring(0, area.Length - 5);
+            return area;
+        }
+        static Dictionary<string, List<string>> BuildMapAreaChildren(Dqix.Working.DqixUniversalInventory inventory)
+        {
+            Dictionary<string, List<string>> children = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (DqixInventoryRow row in inventory.Entries)
+            {
+                string p = (row.OriginalPath ?? "").Replace('\\', '/');
+                if (!p.StartsWith("data/data/map/", StringComparison.OrdinalIgnoreCase)) continue;
+                string area = MapAreaId(p);
+                if (area.Length == 0 || String.IsNullOrEmpty(row.ResourceId)) continue;
+                List<string> list;
+                if (!children.TryGetValue(area, out list)) { list = new List<string>(); children[area] = list; }
+                list.Add(row.ResourceId);
+            }
+            foreach (List<string> list in children.Values) { list.Sort(StringComparer.Ordinal); }
+            return children;
+        }
+        static void SetMapUnit(Target target, Dictionary<string, List<string>> mapChildren)
+        {
+            string area = MapAreaId(target.Entry.OriginalPath);
+            target.UnitKind = "assembled_area";
+            target.UnitId = area;
+            List<string> ids;
+            if (area.Length > 0 && mapChildren.TryGetValue(area, out ids) && ids.Count > 0)
+                target.ChildResourceIds = String.Join(";", ids.ToArray());
+            else target.ChildResourceIds = target.Entry.ResourceId ?? "";
+        }
+        static string RelativePathFrom(string baseDir, string fullPath)
+        {
+            string b = Path.GetFullPath(baseDir).Replace('\\', '/').TrimEnd('/');
+            string f = Path.GetFullPath(fullPath).Replace('\\', '/');
+            string bRoot = Path.GetPathRoot(b) ?? "";
+            string fRoot = Path.GetPathRoot(f) ?? "";
+            if (!String.Equals(bRoot, fRoot, StringComparison.OrdinalIgnoreCase)) return f;
+            string[] bParts = b.Split('/'); string[] fParts = f.Split('/');
+            int common = 0;
+            while (common < bParts.Length && common < fParts.Length && String.Equals(bParts[common], fParts[common], StringComparison.OrdinalIgnoreCase)) common++;
+            List<string> parts = new List<string>();
+            for (int i = common; i < bParts.Length; i++) if (bParts[i].Length > 0) parts.Add("..");
+            for (int i = common; i < fParts.Length; i++) parts.Add(fParts[i]);
+            return String.Join("/", parts.ToArray());
+        }
+        static string RetainOutput(Target target, string sourcePath)
+        {
+            if (String.IsNullOrEmpty(target.RetainRoot) || String.IsNullOrEmpty(sourcePath) || !File.Exists(sourcePath)) return "";
+            try
+            {
+                string extension = Path.GetExtension(sourcePath) ?? "";
+                if (extension.Length > 16 || extension.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) extension = "";
+                string leaf = "p" + target.Index.ToString("D5", CultureInfo.InvariantCulture) + "-" +
+                    Hash(Encoding.UTF8.GetBytes(target.Entry.ResourceId ?? "")).Substring(0, 12) + extension.ToLowerInvariant();
+                Directory.CreateDirectory(target.RetainRoot);
+                string destination = Path.Combine(target.RetainRoot, leaf);
+                File.Copy(sourcePath, destination, true);
+                return RelativePathFrom(target.RetainBaseDir, destination);
+            }
+            catch { return ""; }
+        }
+        static void FinalizeTarget(Target target)
+        {
+            target.PixelState = "not_png";
+            target.NonBackgroundPixels = 0; target.ImageWidth = 0; target.ImageHeight = 0; target.OutputPath = "";
+            if (target.Status == "pass")
+            {
+                if (!String.IsNullOrEmpty(target.OutputFile) && File.Exists(target.OutputFile))
+                {
+                    string pixelState; int width, height, nonBackground;
+                    string previewState = ClassifyPreviewPng(target.OutputFile, target.Kind, target.Scope, out pixelState, out width, out height, out nonBackground);
+                    target.PixelState = pixelState; target.ImageWidth = width; target.ImageHeight = height; target.NonBackgroundPixels = nonBackground;
+                    target.PreviewState = previewState;
+                    if (pixelState == "blank_transparent" || pixelState == "blank_flat_colour")
+                    {
+                        target.Status = "refused";
+                        target.Reason = pixelState == "blank_transparent"
+                            ? "blank PNG: decoded pixels are all transparent (alpha 0 over the whole image) where content is expected"
+                            : "blank PNG: one flat colour covers the whole image where content is expected";
+                        target.Outputs = 0; target.OutputSha = ""; target.PreviewState = "blank_png";
+                    }
+                }
+                else
+                {
+                    target.PixelState = "not_png";
+                    target.PreviewState = PreviewStateFor("not_png", target.Kind, target.Scope);
+                }
+            }
+            else
+            {
+                target.PreviewState = RefusedPreviewState(target.Kind, target.Reason);
+            }
+            if ((target.Status == "pass" || target.PreviewState == "blank_png") && !String.IsNullOrEmpty(target.OutputFile) && File.Exists(target.OutputFile))
+                target.OutputPath = RetainOutput(target, target.OutputFile);
+        }
+        static void EnsurePreviewDefaults(Target target)
+        {
+            if (String.IsNullOrEmpty(target.PixelState)) target.PixelState = "not_png";
+            if (String.IsNullOrEmpty(target.PreviewState))
+                target.PreviewState = target.Status == "pass" ? PreviewStateFor(target.PixelState, target.Kind, target.Scope) : RefusedPreviewState(target.Kind, target.Reason);
+        }
+
         static void TryTextureMember(Target target, byte[] bytes, List<DqixTextureMemberSource> siblings, string tempDir, ref string outPng)
         {
             string ext = ExtractExtension(target.Entry.OriginalPath);
@@ -338,7 +536,7 @@ namespace Dqix.Agent2
                     using (Bitmap bitmap = bcfg.RenderTableBitmap(960, 540, DqixBcfgPreviewPanel.MaxRows))
                     using (Bitmap copy = new Bitmap(bitmap)) copy.Save(png, ImageFormat.Png);
                     target.Status = "pass"; target.Reason = ""; target.Kind = "bcfg-clip-name-table-partial"; target.Scope = ScopePartial;
-                    target.Outputs = bcfg.Rows.Count; target.OutputSha = CheckPngAndHash(png);
+                    target.Outputs = bcfg.Rows.Count; target.OutputSha = CheckPngAndHash(target, png);
                     return;
                 }
             }
@@ -355,7 +553,7 @@ namespace Dqix.Agent2
                         if (old.Bitmap != null)
                         {
                             using (old) { old.Bitmap.Save(png, ImageFormat.Png); }
-                            target.OutputSha = CheckPngAndHash(png);
+                            target.OutputSha = CheckPngAndHash(target, png);
                         }
                         else { target.OutputSha = Hash(Encoding.UTF8.GetBytes(old.Describe())); }
                         target.Reason = ""; return;
@@ -370,7 +568,7 @@ namespace Dqix.Agent2
                     if (DqixCovGapExports.TryExportScreen(bytes, path, siblings, png, out tr, out why))
                     {
                         target.Status = "pass"; target.Reason = ""; target.Kind = "bnsc-screen-tile-fit-png";
-                        target.Outputs = 1; target.OutputSha = CheckPngAndHash(png); return;
+                        target.Outputs = 1; target.OutputSha = CheckPngAndHash(target, png); return;
                     }
                     failReason = why;
                 }
@@ -381,7 +579,7 @@ namespace Dqix.Agent2
                     if (DqixCovGapExports.TryExportTile(bytes, path, siblings, png, out tr, out why))
                     {
                         target.Status = "pass"; target.Reason = ""; target.Kind = "bncg-tile-fit-png";
-                        target.Outputs = 1; target.OutputSha = CheckPngAndHash(png); return;
+                        target.Outputs = 1; target.OutputSha = CheckPngAndHash(target, png); return;
                     }
                     failReason = why;
                 }
@@ -396,7 +594,7 @@ namespace Dqix.Agent2
                         Array.Sort(files, StringComparer.OrdinalIgnoreCase);
                         if (files.Length == 0) throw new InvalidDataException("NCGR preview produced no PNGs");
                         target.Status = "pass"; target.Reason = ""; target.Kind = "ncgr-obj-cell-png";
-                        target.Outputs = files.Length; target.OutputSha = CheckPngAndHash(files[0]); return;
+                        target.Outputs = files.Length; target.OutputSha = CheckPngAndHash(target, files[0]); return;
                     }
                     failReason = why;
                 }
@@ -424,7 +622,7 @@ namespace Dqix.Agent2
                         string json = Path.Combine(tempDir, "table.json");
                         if (!File.Exists(json)) throw new InvalidDataException("text preview wrote no table.json");
                         target.Status = "pass"; target.Reason = ""; target.Kind = "text-table-parsed";
-                        target.Outputs = tr.Rows; target.OutputSha = HashFile(json);
+                        target.Outputs = tr.Rows; target.OutputSha = HashFile(json); target.OutputFile = json;
                     }
                     else if (ext == ".mes")
                     {
@@ -433,14 +631,14 @@ namespace Dqix.Agent2
                         DqixCovGapExports.MesResult mr = DqixCovGapExports.ExportMes(decoded, path, tempDir, "mes");
                         string png = Path.Combine(tempDir, "mes.png");
                         target.Status = "pass"; target.Reason = ""; target.Kind = "mes-glyph-occupancy-sheet-png";
-                        target.Outputs = mr.GlyphCount; target.OutputSha = CheckPngAndHash(png);
+                        target.Outputs = mr.GlyphCount; target.OutputSha = CheckPngAndHash(target, png);
                     }
                     else if (ext == ".nat")
                     {
                         DqixCovGapExports.NatResult nr = DqixCovGapExports.ExportNatString(bytes, path, tempDir, "nat");
                         string json = Path.Combine(tempDir, "nat.json");
                         target.Status = "pass"; target.Reason = ""; target.Kind = "nat-string-bank";
-                        target.Outputs = nr.Count; target.OutputSha = HashFile(json);
+                        target.Outputs = nr.Count; target.OutputSha = HashFile(json); target.OutputFile = json;
                     }
                     else throw new InvalidDataException(target.ExistingReason.Length > 0 ? target.ExistingReason : "no text preview route for ." + ext.TrimStart('.'));
                 }
@@ -525,7 +723,7 @@ namespace Dqix.Agent2
                         DqixCovGapExports.TdataResult tr = DqixCovGapExports.ExportTdata(bytes, path, tempDir, "section");
                         string json = Path.Combine(tempDir, "section.json");
                         target.Status = "pass"; target.Reason = ""; target.Kind = "tdata-table-parsed";
-                        target.Outputs = tr.Count; target.OutputSha = HashFile(json);
+                        target.Outputs = tr.Count; target.OutputSha = HashFile(json); target.OutputFile = json;
                     }
                     else if (path.Contains("/.svn/") || path.Contains("!.svn/"))
                     {
@@ -546,6 +744,7 @@ namespace Dqix.Agent2
                     {
                         target.Status = "pass"; target.Reason = ""; target.Kind = proofKind; target.Scope = proofScope;
                         target.Outputs = proofOutputs; target.OutputSha = proofSha;
+                        target.OutputFile = Path.Combine(tempDir, "model.png");
                     }
                 }
                 else if (fam == "rom-region")
@@ -553,7 +752,7 @@ namespace Dqix.Agent2
                     DqixCovGapExports.BannerResult br = DqixCovGapExports.ExportBanner(bytes, path, tempDir, "banner");
                     string png = Path.Combine(tempDir, "banner.png");
                     target.Status = "pass"; target.Reason = ""; target.Kind = "nds-banner-png";
-                    target.Outputs = 1; target.OutputSha = CheckPngAndHash(png);
+                    target.Outputs = 1; target.OutputSha = CheckPngAndHash(target, png);
                 }
                 else if (fam == "package")
                 {
@@ -605,6 +804,15 @@ namespace Dqix.Agent2
             }
             finally
             {
+                try { FinalizeTarget(target); }
+                catch
+                {
+                    if (target.Status == "pass")
+                    {
+                        target.Status = "refused"; target.Reason = "preview output classification failed"; target.Kind = "";
+                        target.Outputs = 0; target.OutputSha = ""; target.PixelState = "not_png"; target.PreviewState = "refused_named";
+                    }
+                }
                 try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
                 target.ElapsedMs = clock.ElapsedMilliseconds;
             }
@@ -612,8 +820,19 @@ namespace Dqix.Agent2
 
         public static string Run(string inventoryPath, string ledgerPath, string canonicalPreviewPath, string workspace, string rom, string outCsv, string tempRoot, string codeCommit, string runId, int workers, CancellationToken token = default(CancellationToken))
         {
+            return RunCore(inventoryPath, ledgerPath, canonicalPreviewPath, workspace, rom, outCsv, tempRoot, codeCommit, runId, workers, "", token);
+        }
+        public static string Run(string inventoryPath, string ledgerPath, string canonicalPreviewPath, string workspace, string rom, string outCsv, string tempRoot, string codeCommit, string runId, int workers, string outputRoot)
+        {
+            return RunCore(inventoryPath, ledgerPath, canonicalPreviewPath, workspace, rom, outCsv, tempRoot, codeCommit, runId, workers, outputRoot ?? "", default(CancellationToken));
+        }
+        static string RunCore(string inventoryPath, string ledgerPath, string canonicalPreviewPath, string workspace, string rom, string outCsv, string tempRoot, string codeCommit, string runId, int workers, string outputRoot, CancellationToken token)
+        {
+            string retainRoot = String.IsNullOrWhiteSpace(outputRoot) ? "" : Path.GetFullPath(outputRoot);
+            string manifestDir = Path.GetDirectoryName(Path.GetFullPath(outCsv)) ?? "";
             Dqix.Working.DqixUniversalInventory inventory = DqixUniversalInventoryJson.Load(inventoryPath);
             Dictionary<string, DqixInventoryRow> byId = inventory.Entries.ToDictionary(r => r.ResourceId, StringComparer.Ordinal);
+            Dictionary<string, List<string>> mapChildren = BuildMapAreaChildren(inventory);
             Dictionary<string, string> existingReasons = new Dictionary<string, string>(StringComparer.Ordinal);
             List<string[]> previewRows = ReadCsv(canonicalPreviewPath);
             Dictionary<string, string> ph = HeaderMap(previewRows[0]);
@@ -635,6 +854,8 @@ namespace Dqix.Agent2
                 string reason;
                 existingReasons.TryGetValue(rid, out reason);
                 Target t = new Target(); t.Index = targets.Count + 1; t.Entry = entry; t.ExistingReason = reason ?? "";
+                t.RetainRoot = retainRoot; t.RetainBaseDir = manifestDir;
+                if ((entry.ResourceCategory ?? "") == "map") SetMapUnit(t, mapChildren);
                 targets.Add(t);
             }
             if (targets.Count != 13605) throw new InvalidDataException("selected preview=no non-gap rows = " + targets.Count + ", expected 13605");
@@ -682,7 +903,8 @@ namespace Dqix.Agent2
                             string sheetParent = Path.Combine(tempRoot, "font-" + t.Index); Directory.CreateDirectory(sheetParent);
                             string folder = font.ExportSheet(sheetParent);
                             string sheet = Path.Combine(folder, "sheet-" + bank + ".png");
-                            t.Status = "pass"; t.Reason = ""; t.Kind = "game-font-sheet-png"; t.Outputs = font.GlyphCount; t.OutputSha = CheckPngAndHash(sheet);
+                            t.Status = "pass"; t.Reason = ""; t.Kind = "game-font-sheet-png"; t.Outputs = font.GlyphCount; t.OutputSha = CheckPngAndHash(t, sheet);
+                            FinalizeTarget(t);
                             try { Directory.Delete(sheetParent, true); } catch { }
                         }
                         else
@@ -729,11 +951,12 @@ namespace Dqix.Agent2
             targets = others.Concat(modelResults.OrderBy(t => t.Index)).OrderBy(t => t.Index).ToList();
             string outDir = Path.GetDirectoryName(Path.GetFullPath(outCsv)); if (!String.IsNullOrEmpty(outDir)) Directory.CreateDirectory(outDir);
             StringBuilder csv = new StringBuilder();
-            csv.AppendLine("resource_id,content_sha256,status,reason,original_path,family,viewer_target,scope,preview_kind,output_count,output_sha256,inventory_sha256,code_commit,exe_sha256,run_id,elapsed_ms");
+            csv.AppendLine("resource_id,content_sha256,status,reason,original_path,family,viewer_target,scope,preview_kind,output_count,output_sha256,inventory_sha256,code_commit,exe_sha256,run_id,elapsed_ms,output_path,pixel_state,non_background_pixels,image_width,image_height,preview_state,unit_kind,unit_id,child_resource_ids");
             int totalPass = 0, totalRefused = 0;
             int fullRowPass = 0, visibleGeometryPass = 0, partialPass = 0, invisibleRefused = 0;
             foreach (Target t in targets)
             {
+                EnsurePreviewDefaults(t);
                 if (t.Status == "pass") totalPass++; else totalRefused++;
                 if (t.Status == "pass")
                 {
@@ -748,7 +971,12 @@ namespace Dqix.Agent2
                     Csv(t.Entry.ResourceId), Csv(t.Entry.SHA256), Csv(t.Status), Csv(t.Status == "pass" ? "" : t.Reason),
                     Csv(t.Entry.OriginalPath), Csv(t.Entry.ResourceCategory), Csv(ViewerTarget(t.Entry)), Csv(t.Scope), Csv(t.Kind),
                     Csv(t.Outputs.ToString(CultureInfo.InvariantCulture)), Csv(t.OutputSha), Csv(InventorySha), Csv(codeCommit), "", Csv(runId),
-                    Csv(t.ElapsedMs.ToString(CultureInfo.InvariantCulture))
+                    Csv(t.ElapsedMs.ToString(CultureInfo.InvariantCulture)),
+                    Csv(t.OutputPath), Csv(t.PixelState),
+                    Csv(t.NonBackgroundPixels.ToString(CultureInfo.InvariantCulture)),
+                    Csv(t.ImageWidth.ToString(CultureInfo.InvariantCulture)),
+                    Csv(t.ImageHeight.ToString(CultureInfo.InvariantCulture)),
+                    Csv(t.PreviewState), Csv(t.UnitKind), Csv(t.UnitId), Csv(t.ChildResourceIds)
                 }));
             }
             File.WriteAllText(outCsv, csv.ToString(), new UTF8Encoding(false));

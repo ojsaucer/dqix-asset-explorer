@@ -115,6 +115,29 @@ $texturedIsVisible = [Dqix.Agent2.DqixPreviewCompletionProbe]::IsVisibleGeometry
 Assert 'Known textured model renders visible pixels' ($texturedIsVisible -and $texturedVisible -gt 100)
 Assert 'Known textured model proof is geometry-only, not verified material binding' ($texturedProof.Passed -and $texturedProof.Scope -eq 'visible_geometry' -and $texturedProof.Kind -eq 'native-nsbmd-geometry-visible-flat-render' -and $texturedProof.Kind -notmatch 'material|binding|palette')
 
+# 5. Decoded-pixel classifier: blank PNGs are blank_png; a two-colour PNG stays a render.
+function New-Png([string]$Path, [scriptblock]$Paint) {
+    $bitmap = [Drawing.Bitmap]::new(4, 4, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    try { & $Paint $bitmap; $bitmap.Save($Path, [Drawing.Imaging.ImageFormat]::Png) } finally { $bitmap.Dispose() }
+}
+$transparentPng = Join-Path $run 'classifier-transparent.png'
+New-Png $transparentPng { param($b) for ($y = 0; $y -lt 4; $y++) { for ($x = 0; $x -lt 4; $x++) { $b.SetPixel($x, $y, [Drawing.Color]::FromArgb(0, 0, 0, 0)) } } }
+$flatPng = Join-Path $run 'classifier-flat.png'
+New-Png $flatPng { param($b) for ($y = 0; $y -lt 4; $y++) { for ($x = 0; $x -lt 4; $x++) { $b.SetPixel($x, $y, [Drawing.Color]::FromArgb(255, 40, 80, 120)) } } }
+$twoColourPng = Join-Path $run 'classifier-two-colour.png'
+New-Png $twoColourPng { param($b) for ($y = 0; $y -lt 4; $y++) { for ($x = 0; $x -lt 4; $x++) { $b.SetPixel($x, $y, $(if (($x + $y) % 2 -eq 0) { [Drawing.Color]::FromArgb(255, 200, 30, 30) } else { [Drawing.Color]::FromArgb(255, 30, 200, 30) })) } } }
+$pixelState = ''; $width = 0; $height = 0; $nonBackground = 0
+$transparentState = $probe::ClassifyPreviewPng($transparentPng, [ref]$pixelState, [ref]$width, [ref]$height, [ref]$nonBackground)
+Assert 'All-transparent PNG classifies as blank_transparent and blank_png' ($pixelState -eq 'blank_transparent' -and $transparentState -eq 'blank_png' -and $width -eq 4 -and $height -eq 4 -and $nonBackground -eq 0)
+$pixelState = ''; $width = 0; $height = 0; $nonBackground = 0
+$flatState = $probe::ClassifyPreviewPng($flatPng, [ref]$pixelState, [ref]$width, [ref]$height, [ref]$nonBackground)
+Assert 'Flat-colour PNG classifies as blank_flat_colour and blank_png' ($pixelState -eq 'blank_flat_colour' -and $flatState -eq 'blank_png' -and $width -eq 4 -and $height -eq 4 -and $nonBackground -eq 0)
+$pixelState = ''; $width = 0; $height = 0; $nonBackground = 0
+$twoColourState = $probe::ClassifyPreviewPng($twoColourPng, [ref]$pixelState, [ref]$width, [ref]$height, [ref]$nonBackground)
+Assert 'Two-colour PNG stays rendered_visible_geometry, not blank_png' ($pixelState -eq 'rendered' -and $twoColourState -eq 'rendered_visible_geometry' -and $twoColourState -ne 'blank_png' -and $width -eq 4 -and $height -eq 4 -and $nonBackground -gt 0)
+$flatModelState = $probe::ClassifyPreviewPng($twoColourPng, 'native-nsbmd-geometry-visible-flat-render', 'visible_geometry', [ref]$pixelState, [ref]$width, [ref]$height, [ref]$nonBackground)
+Assert 'Unproved material binding stays geometry_only_flat_shaded, never rendered_textured' ($flatModelState -eq 'geometry_only_flat_shaded' -and $flatModelState -ne 'rendered_textured')
+
 Write-Output ('PASS: ' + $checks.Count + ' preview proof-policy checks.')
 Write-Output 'NOT RUN: full 13,605-row probe rerun and Agent 2 manifest/ledger integration.'
 try { Remove-Item -LiteralPath $run -Recurse -Force } catch { }

@@ -22,7 +22,8 @@ param(
     [string]$PriorCompletionPath = '',
     [string]$OutCsv = '',
     [int]$Workers = 4,
-    [string]$RunId = 'agent2-preview-completion-2026-12-25'
+    [string]$RunId = 'agent2-preview-completion-2026-12-25',
+    [string]$OutputRoot = ''
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -65,6 +66,13 @@ if ($selectedCount -ne 13605) {
     $LedgerPath = $tempLedger
 }
 $codeCommit = (git -C $RepoRoot rev-parse HEAD).Trim()
+$outputRootArg = ''
+if (-not [string]::IsNullOrWhiteSpace($OutputRoot)) {
+    $outputRootFull = [IO.Path]::GetFullPath($OutputRoot)
+    $repoFull = [IO.Path]::GetFullPath($RepoRoot).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+    if ($outputRootFull.StartsWith($repoFull, [StringComparison]::OrdinalIgnoreCase)) { throw 'OutputRoot must be outside the repository; no ROM-derived asset is written into the repository.' }
+    $outputRootArg = $outputRootFull
+}
 $tempRoot = Join-Path $env:TEMP ('dqix-preview-completion-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 [void][IO.Directory]::CreateDirectory($tempRoot)
 try {
@@ -72,7 +80,7 @@ try {
         [IO.Path]::GetFullPath($Inventory), [IO.Path]::GetFullPath($LedgerPath),
         [IO.Path]::GetFullPath($CanonicalPreviewPath), [IO.Path]::GetFullPath($Workspace),
         [IO.Path]::GetFullPath($Rom), [IO.Path]::GetFullPath($OutCsv), [IO.Path]::GetFullPath($tempRoot),
-        $codeCommit, $RunId, $Workers)
+        $codeCommit, $RunId, $Workers, $outputRootArg)
     Write-Output $OutCsv
     Write-Output $summary
 } finally {

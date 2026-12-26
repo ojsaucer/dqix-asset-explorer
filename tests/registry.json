@@ -5770,6 +5770,46 @@
                                    },
                       "Note":  "Headless Monster semantic views test (STA). Gate default builds a synthetic prepared workspace (checkpoint, complete v1 semantic index with manifest, universal inventory) under %TEMP% and checks the reader fallback states, three name modes, unnamed-entity filename fallback, no invented friendly names, MonsterListNumbers labelled NOT bestiary order, RenderingSupport/ExportSupport unknown, inferred animation links, natural numeric sort, missing-last sort, stable secondary order, combined filters, Monsters page search by localized name/filename/internal id/model code, selection kept while sorting, paging after sorting the whole filtered set, reset, related-resource opening and Back/keyboard handlers, and All Files naming modes plus monster-name/model-code/id search across model, animation and package rows. Optional -Workspace adds real-index checks on the 438-entity index. Added 2026-12-26.",
                       "Blocker":  ""
+                  },
+                  {
+                      "Name":  "tests/agent1/Test-DqixCoverageCapabilityEvidence.ps1",
+                      "Area":  "coverage",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [],
+
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent1\\Test-DqixCoverageCapabilityEvidence.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-26"
+                                   },
+                      "Note":  "Self-test for Verify-DqixCoverageCapabilityEvidence.ps1. Builds synthetic ledgers and PNG files, checks each missing-evidence refusal and blank-PNG detection, and edits no real ledger. Measured 2026-12-26: SELF-TEST PASS checks=12. Not a gate suite (not listed in Test-DqixPublicReadiness.ps1)."
+                  },
+                  {
+                      "Name":  "tests/agent3/Test-DqixUnpackedFileCount.ps1",
+                      "Area":  "coverage",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [],
+
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent3\\Test-DqixUnpackedFileCount.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-26"
+                                   },
+                      "Note":  "Checks Verify-DqixUnpackedFileCount.ps1 on matching, incomplete and extra-file synthetic workspaces and the real accepted workspace/inventory. Measured 2026-12-26: 6 proof checks pass. Uses the accepted workspace/inventory at its default path, so it is not a ROM-free gate suite."
                   }
               ],
     "Drivers":  [
