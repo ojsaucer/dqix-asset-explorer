@@ -100,19 +100,17 @@ if (Test-Path -LiteralPath $project -PathType Leaf) {
     $sdk = (& $dotnet --version 2>&1) -join ' '
     if ($LASTEXITCODE -ne 0) { throw ('gate build: dotnet --version failed: ' + $sdk) }
     "GATE-BUILD start sdk=$($sdk.Trim()) dotnet=$dotnet" | Out-File -LiteralPath $Log -Append -Encoding utf8
-    foreach ($rid in @('', 'win-x64')) {
-        $buildArgs = @('build', $project, '-c', 'Release', '--nologo', '-v', 'minimal')
-        if ($rid) { $buildArgs += @('-r', $rid) }
-        $buildClock = [Diagnostics.Stopwatch]::StartNew()
-        $buildText = @(& $dotnet @buildArgs 2>&1 | ForEach-Object { [string]$_ })
-        $buildCode = $LASTEXITCODE
-        $label = if ($rid) { $rid } else { 'net10.0-windows' }
-        foreach ($line in $buildText) { "  build $line" | Out-File -LiteralPath $Log -Append -Encoding utf8 }
-        if ($buildCode -ne 0) { throw ("gate build failed for $label (exit $buildCode).") }
-        "GATE-BUILD done $label ms=$([int][Math]::Round($buildClock.Elapsed.TotalMilliseconds))" |
-            Out-File -LiteralPath $Log -Append -Encoding utf8
-    }
-    foreach ($relative in @('src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.dll', 'src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.exe', 'src\DqixDesktop\bin\Release\net10.0-windows\win-x64\DQIXAssetExplorer.dll', 'src\DqixDesktop\bin\Release\net10.0-windows\win-x64\DQIXAssetExplorer.exe')) {
+    # One compile only: the plain Release output the gate suites read. CI's build:desktop job
+    # already builds Release win-x64 with the same SDK.
+    $buildArgs = @('build', $project, '-c', 'Release', '--nologo', '-v', 'minimal')
+    $buildClock = [Diagnostics.Stopwatch]::StartNew()
+    $buildText = @(& $dotnet @buildArgs 2>&1 | ForEach-Object { [string]$_ })
+    $buildCode = $LASTEXITCODE
+    foreach ($line in $buildText) { "  build $line" | Out-File -LiteralPath $Log -Append -Encoding utf8 }
+    if ($buildCode -ne 0) { throw ("gate build failed for net10.0-windows (exit $buildCode).") }
+    "GATE-BUILD done net10.0-windows ms=$([int][Math]::Round($buildClock.Elapsed.TotalMilliseconds))" |
+        Out-File -LiteralPath $Log -Append -Encoding utf8
+    foreach ($relative in @('src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.dll', 'src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.exe')) {
         $built = Join-Path $Root $relative
         if (!(Test-Path -LiteralPath $built -PathType Leaf)) { throw ("gate build did not produce " + $relative) }
         $hash = (Get-FileHash -LiteralPath $built -Algorithm SHA256).Hash.ToLowerInvariant()

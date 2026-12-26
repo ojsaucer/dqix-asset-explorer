@@ -119,6 +119,28 @@ Actual metadata columns also present: `original_path`, `family`,
 `viewer_target`, `preview_kind`, `output_count`, `code_commit`, `exe_sha256`,
 `run_id`, `elapsed_ms`.
 
+## Agent 2 - scoped preview completion manifest
+
+Actual committed path:
+`docs/workbench/manifests/preview-completion-scoped-2026-12-26.csv`
+
+Accepted pattern: `docs/workbench/manifests/preview-completion-scoped*.csv`
+or `docs/workbench/preview-completion-scoped*.csv` or `-Agent2PreviewScopedManifestPath`
+
+This overlay covers the same 13,605 non-gap rows as the 2026-12-25 supplement
+and records an explicit pass scope for each row. SHA-256
+`a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b`.
+Scope `full_row`, `visible_geometry` and `partial` are accepted; scope `none`
+is a refusal and never a pass. Result: 11,721 pass and 1,884 refused (previous
+unscoped 11,724 pass and 1,881 refused; 3 non-visible renders are now refused).
+The 2026-12-25 supplement stays committed beside this file; the scoped manifest
+is loaded after it and can revoke a supplement pass. `scope=visible_geometry`
+records reader evidence no, visible geometry yes, material binding no,
+animation playback no, GUI opening not_verified. `scope=partial` records reader
+evidence partial and visible geometry yes. The summary JSON beside it
+(`preview-completion-scoped-2026-12-26.csv.summary.json`) records rows 13,605,
+pass 11,721, refused 1,884.
+
 ## Agent 2 - converted export manifest
 
 Actual committed path:

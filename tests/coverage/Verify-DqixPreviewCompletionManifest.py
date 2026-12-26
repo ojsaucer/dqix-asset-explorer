@@ -53,12 +53,20 @@ def main():
                 raise ValueError('family mismatch for ' + rid)
             if r['inventory_sha256'] != INVENTORY_SHA:
                 raise ValueError('inventory_sha256 pin mismatch for ' + rid)
-            if r['scope'] != 'full_row':
-                raise ValueError('scope is not full_row for ' + rid)
+            if r['scope'] not in ('full_row', 'visible_geometry', 'partial', 'none'):
+                raise ValueError('unknown proof scope %r for %s' % (r['scope'], rid))
+            if r['scope'] == 'none' and r['preview_kind'] not in ('', 'model-geometry-intentionally-invisible'):
+                raise ValueError('scope=none has unexpected preview_kind %r for %s' % (r['preview_kind'], rid))
+            if r['scope'] == 'visible_geometry' and r['preview_kind'] != 'native-nsbmd-geometry-visible-flat-render':
+                raise ValueError('scope=visible_geometry needs preview_kind native-nsbmd-geometry-visible-flat-render for ' + rid)
+            if r['scope'] == 'partial' and r['preview_kind'] != 'bcfg-clip-name-table-partial':
+                raise ValueError('scope=partial needs preview_kind bcfg-clip-name-table-partial for ' + rid)
             if len(r['code_commit']) < 7 or len(r['run_id']) == 0:
                 raise ValueError('missing code_commit/run_id for ' + rid)
             st = r['status'].strip().lower()
             if st == 'pass':
+                if r['scope'] == 'none':
+                    raise ValueError('pass row has scope=none: ' + rid)
                 if len(r['output_sha256']) != 64 or any(c not in '0123456789abcdef' for c in r['output_sha256'].lower()):
                     raise ValueError('pass row has no 64-hex output_sha256: ' + rid)
                 try:
@@ -96,10 +104,26 @@ def main():
             raise ValueError('expected %s pass=%d, got %d' % (fam, want, expected[fam]))
     if expected['unknown'] != 79:
         raise ValueError('expected unknown pass=79 (75 tdata + 4 game font), got %d' % expected['unknown'])
-    if expected['model'] != 8665:
-        raise ValueError('expected model pass=8665 (8822 less 157 zero-geometry NSBMD rows), got %d' % expected['model'])
-    if len(rows) - counts['pass'] != 1881:
-        raise ValueError('expected total refused=1881, got %d' % (len(rows) - counts['pass']))
+    if expected['model'] != 8662:
+        raise ValueError('expected model pass=8662 (old 8665 less 3 renders with no visible pixels), got %d' % expected['model'])
+    scope_counts = collections.Counter(r['scope'] for r in rows if r['status'].strip().lower() == 'pass')
+    if scope_counts['full_row'] != 2933:
+        raise ValueError('expected full_row pass=2933, got %d' % scope_counts['full_row'])
+    if scope_counts['visible_geometry'] != 8662:
+        raise ValueError('expected visible_geometry pass=8662, got %d' % scope_counts['visible_geometry'])
+    if scope_counts['partial'] != 126:
+        raise ValueError('expected partial pass=126, got %d' % scope_counts['partial'])
+    if scope_counts['none'] != 0:
+        raise ValueError('expected no pass rows with scope none, got %d' % scope_counts['none'])
+    refused_none = sum(1 for r in rows if r['status'].strip().lower() == 'refused' and r['scope'] == 'none')
+    if refused_none != 160:
+        raise ValueError('expected IntentionallyInvisibleRefused=160 (scope=none refusals), got %d' % refused_none)
+    if counts['pass'] != 11721:
+        raise ValueError('expected total pass=11721 (old 8665), got %d' % counts['pass'])
+    if len(rows) - counts['pass'] != 1884:
+        raise ValueError('expected total refused=1884 (old 1881 + 3 non-visible renders), got %d' % (len(rows) - counts['pass']))
+    print('COUNTS old pass=8665 refused=1881 -> new pass=%d refused=%d; VisibleGeometryPass=%d IntentionallyInvisibleRefused=%d; full_row_pass=%d partial_pass=%d' % (
+        counts['pass'], len(rows) - counts['pass'], scope_counts['visible_geometry'], refused_none, scope_counts['full_row'], scope_counts['partial']))
     print('PASS feasible family pass counts text=%d texture-member=%d unknown=%d rom-region=%d package=%d model=%d total_pass=%d' % (
         expected['text'], expected['texture-member'], expected['unknown'], expected['rom-region'], expected['package'], expected['model'], counts['pass']))
     return 0

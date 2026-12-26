@@ -41,9 +41,18 @@ namespace Dqix.Working
         public int Depth { get; set; }
         public string Layer { get; set; }
         public string Note { get; set; }
+        /// <summary>Verified in-game monster name(s) for this resource, or empty when none exists.</summary>
+        public string SemanticFriendlyName { get; set; }
+        /// <summary>Monster entities linked to this resource as "Name [monster:0001]", for the details pane.</summary>
+        public string SemanticEntitySummary { get; set; }
+        /// <summary>Display mode chosen on the All Files page; Technical keeps the plain technical row text.</summary>
+        public DqixSemanticNameMode SemanticNameMode { get; set; }
 
         public DqixInventoryRow()
         {
+            SemanticFriendlyName = "";
+            SemanticEntitySummary = "";
+            SemanticNameMode = DqixSemanticNameMode.Both;
             OriginalFilename = "";
             ResourceId = "";
             SourceContainer = "";
@@ -108,9 +117,14 @@ namespace Dqix.Working
             string marks = Markers;
             if (marks.Length == 0) marks = "[known]";
             string children = ChildCount > 0 ? "  {" + ChildCount.ToString(CultureInfo.InvariantCulture) + " children}" : "";
-            return marks + " " + (String.IsNullOrEmpty(OriginalFilename) ? "(unnamed)" : OriginalFilename)
+            string technical = marks + " " + (String.IsNullOrEmpty(OriginalFilename) ? "(unnamed)" : OriginalFilename)
                 + "  | " + DetectedFormat + " | " + ResourceCategory + " | " + IdentificationStatus + "/" + DetectionConfidence
                 + " | " + ExtractionAvailability + " | " + OriginalPath + children;
+            // Only a verified in-game name is shown. Without one the technical row text is kept as is.
+            string friendly = SemanticFriendlyName ?? "";
+            if (friendly.Length == 0 || SemanticNameMode == DqixSemanticNameMode.Technical) return technical;
+            if (SemanticNameMode == DqixSemanticNameMode.InGame) return friendly;
+            return friendly + " \u2014 " + technical;
         }
     }
 
@@ -569,6 +583,7 @@ namespace Dqix.Working
                 }
                 else if (key == "Kind") inventory.Kind = reader.ReadPrimitiveText();
                 else if (key == "Method") inventory.Method = reader.ReadPrimitiveText();
+                else if (key == "RomSHA256") inventory.RomSHA256 = reader.ReadPrimitiveText();
                 else if (key == "Rom")
                 {
                     reader.SkipWhitespace();
@@ -1031,6 +1046,8 @@ namespace Dqix.Working
         static readonly string[] SortOrders = new string[] { SortInventory, SortName, SortPath, SortSizeAsc, SortSizeDesc };
 
         readonly TextBox searchBox = new TextBox { Name = "AllFilesSearch", Width = 190 };
+        readonly ComboBox nameDisplay = new ComboBox { Name = "AllFilesNameDisplay", DropDownStyle = ComboBoxStyle.DropDownList, Width = 120 };
+        static readonly string[] NameDisplayOptions = new string[] { "Both names", "In-game name", "Technical filename" };
         readonly ComboBox categoryFilter = new ComboBox { Name = "AllFilesCategoryFilter", DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
         readonly ComboBox formatFilter = new ComboBox { Name = "AllFilesFormatFilter", DropDownStyle = ComboBoxStyle.DropDownList, Width = 120 };
         readonly ComboBox extensionFilter = new ComboBox { Name = "AllFilesExtensionFilter", DropDownStyle = ComboBoxStyle.DropDownList, Width = 100 };
@@ -1086,18 +1103,28 @@ namespace Dqix.Working
         readonly SplitContainer split;
         readonly List<int> view = new List<int>();
         DqixUniversalInventory inventory;
+        DqixSemanticIndex semanticIndex;
+        bool semanticIndexTried;
         DqixInventoryRow currentRow;
         DqixInventoryRow scope;
         DqixExtractionResult lastExtraction;
         string inventoryPath = "";
         string workspace = "";
         string romPath = "";
+        string romHashPath = "";
+        string romHashValue = "";
         DqixResourceSession resourceSession;
         string resourceSessionRom = "";
+        Dictionary<string, List<DqixInventoryRow>> siblingIndex;
+        DqixUniversalInventory siblingIndexInventory;
+        Dictionary<string, byte[]> siblingByteCache = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        readonly List<string> lastSiblingProblems = new List<string>();
+        const int MaxSiblingCacheEntries = 64;
+        public IList<string> LastSiblingProblems { get { return lastSiblingProblems.AsReadOnly(); } }
         string lastOpenMessage = "";
         bool loaded, loading, loadStarted, populating;
         int loadAttempts;
-        bool extracting, converting, buildingInventory, buildInventoryOffered, fittingRight, fittingNav;
+        bool extracting, converting, buildingInventory, buildInventoryOffered, fittingRight, fittingNav, disposingPage;
         bool loadOperationActive;
         int loadVersion;
         CancellationTokenSource extractCancellation;
@@ -1139,12 +1166,15 @@ namespace Dqix.Working
             statusFilter.AccessibleName = "Identification status filter";
             extractionFilter.AccessibleName = "Extraction availability filter";
             sortOrder.AccessibleName = "Sort order";
+            nameDisplay.AccessibleName = "Monster name display: both names, in-game name or technical filename";
             unknownsOnly.AccessibleName = "Unknowns only";
             list.AccessibleName = "Inventory entries";
 
             tools.Margin = new Padding(4);
             tools.Controls.Add(new Label { Text = "Search", AutoSize = true, Margin = new Padding(2, 8, 2, 0) });
             tools.Controls.Add(searchBox);
+            tools.Controls.Add(new Label { Text = "Names", AutoSize = true, Margin = new Padding(4, 8, 2, 0) });
+            tools.Controls.Add(nameDisplay);
             tools.Controls.Add(categoryFilter);
             tools.Controls.Add(formatFilter);
             tools.Controls.Add(extensionFilter);
@@ -1210,6 +1240,7 @@ namespace Dqix.Working
             Controls.Add(status);
 
             searchBox.TextChanged += delegate { if (!populating) ApplyFilters(); };
+            nameDisplay.SelectedIndexChanged += delegate { if (!populating) { ApplySemanticLabels(); if (inventory != null) ApplyFilters(); } };
             categoryFilter.SelectedIndexChanged += delegate { FilterChoiceChanged(categoryFilter); };
             formatFilter.SelectedIndexChanged += delegate { FilterChoiceChanged(formatFilter); };
             extensionFilter.SelectedIndexChanged += delegate { FilterChoiceChanged(extensionFilter); };
@@ -1254,7 +1285,8 @@ namespace Dqix.Working
             PopulateCombo(statusFilter, new string[] { AllStatuses });
             PopulateCombo(extractionFilter, new string[] { AllExtractions });
             PopulateCombo(sortOrder, SortOrders);
-            foreach (ComboBox combo in new ComboBox[] { categoryFilter, formatFilter, extensionFilter, containerFilter, statusFilter, extractionFilter, sortOrder })
+            PopulateCombo(nameDisplay, NameDisplayOptions);
+            foreach (ComboBox combo in new ComboBox[] { categoryFilter, formatFilter, extensionFilter, containerFilter, statusFilter, extractionFilter, sortOrder, nameDisplay })
                 combo.FontChanged += delegate(object sender, EventArgs args) { FitFilterCombo((ComboBox)sender); FitFilterRows(); };
             status.FontChanged += delegate { FitStatusHeight(); };
             hexNote.FontChanged += delegate { FitHexNote(); };
@@ -1273,7 +1305,7 @@ namespace Dqix.Working
         public string ControlReport()
         {
             List<string> names = new List<string>();
-            foreach (Control control in new Control[] { tools, searchBox, categoryFilter, formatFilter, extensionFilter, containerFilter,
+            foreach (Control control in new Control[] { tools, searchBox, nameDisplay, categoryFilter, formatFilter, extensionFilter, containerFilter,
                 statusFilter, extractionFilter, unknownsOnly, resetFilters, sortOrder, navBar, breadcrumbs, list, details, offsetBox, lengthBox,
                 showBytes, hexBox, pageFirst, pagePrevious, pageNext, pageLast, pageLabel, openChildren, openViewer, extractSelected,
                 exportTexturePng, exportTextureClips, exportPackageZip, exportConverted, buildInventory, extractProgress, cancelExtract, loadProgress, cancelLoad, status, split })
@@ -1285,7 +1317,7 @@ namespace Dqix.Working
 
         public static readonly string[] RequiredControls = new string[]
         {
-            "AllFilesSearch", "AllFilesCategoryFilter", "AllFilesFormatFilter", "AllFilesExtensionFilter",
+            "AllFilesSearch", "AllFilesNameDisplay", "AllFilesCategoryFilter", "AllFilesFormatFilter", "AllFilesExtensionFilter",
             "AllFilesContainerFilter", "AllFilesStatusFilter", "AllFilesExtractionFilter", "AllFilesUnknownsOnly",
             "AllFilesResetFilters", "AllFilesSortOrder", "AllFilesList", "AllFilesDetails", "AllFileOffset", "AllFileLength",
             "ShowByteRange", "AllFileHex", "AllFilesOpenChildren", "OpenInViewer", "ExtractSelectedFiles", "ExportTextureMemberPng", "ExportTextureMemberClips", "ExportPackageZip", "ExportConverted",
@@ -1303,6 +1335,22 @@ namespace Dqix.Working
         }
 
         public DqixUniversalInventory Inventory { get { return inventory; } }
+        public DqixSemanticIndex SemanticIndex { get { return semanticIndex; } }
+        public string SemanticStatus { get { return semanticIndex == null ? "missing" : semanticIndex.Status; } }
+        public DqixSemanticNameMode NameDisplayMode
+        {
+            get
+            {
+                int at = nameDisplay.SelectedIndex;
+                if (at < 0 || at > 2) at = 0;
+                return (DqixSemanticNameMode)at;
+            }
+            set
+            {
+                int at = Math.Max(0, Math.Min(2, (int)value));
+                if (nameDisplay.SelectedIndex != at) nameDisplay.SelectedIndex = at;
+            }
+        }
         public bool IsLoaded { get { return loaded; } }
         public int LoadAttempts { get { return loadAttempts; } }
         public bool IsLoading { get { return loading; } }
@@ -1392,6 +1440,36 @@ namespace Dqix.Working
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); FitPageLayout(); }
         protected override void OnResize(EventArgs e) { base.OnResize(e); FitPageLayout(); }
         protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); FitFilterCombos(); FitPageLayout(); }
+
+        /// <summary>Attaches a verified semantic index; labels and search terms update at once.</summary>
+        public void SetSemanticIndex(DqixSemanticIndex index)
+        {
+            semanticIndex = index;
+            semanticIndexTried = true;
+            ApplySemanticLabels();
+            if (inventory != null) ApplyFilters();
+        }
+
+        void ApplySemanticLabels()
+        {
+            if (inventory == null) return;
+            DqixSemanticNameMode mode = NameDisplayMode;
+            bool loadedIndex = semanticIndex != null && semanticIndex.IsLoaded;
+            foreach (DqixInventoryRow row in inventory.Entries)
+            {
+                if (row == null) continue;
+                row.SemanticNameMode = mode;
+                if (!loadedIndex || String.IsNullOrEmpty(row.ResourceId))
+                {
+                    row.SemanticFriendlyName = "";
+                    row.SemanticEntitySummary = "";
+                    continue;
+                }
+                row.SemanticFriendlyName = semanticIndex.ResourceDisplayName(row.ResourceId, "en");
+                row.SemanticEntitySummary = semanticIndex.RelatedEntitySummary(row.ResourceId, "en", mode);
+            }
+            searchKeys = null;
+        }
 
         void FilterChoiceChanged(ComboBox combo)
         {
@@ -1497,7 +1575,7 @@ namespace Dqix.Working
 
         void FitFilterCombos()
         {
-            foreach (ComboBox combo in new ComboBox[] { categoryFilter, formatFilter, extensionFilter, containerFilter, statusFilter, extractionFilter, sortOrder })
+            foreach (ComboBox combo in new ComboBox[] { categoryFilter, formatFilter, extensionFilter, containerFilter, statusFilter, extractionFilter, sortOrder, nameDisplay })
                 FitFilterCombo(combo);
         }
 
@@ -1604,8 +1682,10 @@ namespace Dqix.Working
                 if (containerFilter.Items.Count > 0) containerFilter.SelectedIndex = 0;
                 if (statusFilter.Items.Count > 0) statusFilter.SelectedIndex = 0;
                 if (extractionFilter.Items.Count > 0) extractionFilter.SelectedIndex = 0;
+                if (nameDisplay.Items.Count > 0) nameDisplay.SelectedIndex = 0;
             }
             finally { populating = false; }
+            ApplySemanticLabels();
             if (inventory != null) ApplyFilters();
         }
 
@@ -1954,9 +2034,41 @@ namespace Dqix.Working
             }
         }
 
+        static string SiblingGroupKey(DqixInventoryRow row)
+        {
+            if (row == null) return "";
+            string parent = row.ParentResourceId ?? "";
+            if (parent.Length > 0) return "P:" + parent;
+            // Root rows with no parent id keep the old sibling behaviour only within the same
+            // container and folder, instead of grouping every top-level row into one bucket.
+            string path = (row.OriginalPath ?? "").Replace('\\', '/');
+            int slash = path.LastIndexOf('/');
+            string folder = slash > 0 ? path.Substring(0, slash) : "";
+            return "E:" + (row.SourceContainer ?? "") + "|" + folder;
+        }
+
         void ApplyInventory(DqixUniversalInventory value, string path, long milliseconds)
         {
             inventory = value;
+            siblingIndex = new Dictionary<string, List<DqixInventoryRow>>(StringComparer.Ordinal);
+            siblingIndexInventory = value;
+            siblingByteCache.Clear();
+            lastSiblingProblems.Clear();
+            if (value != null)
+            {
+                foreach (DqixInventoryRow siblingRow in value.Entries)
+                {
+                    if (siblingRow == null) continue;
+                    string groupKey = SiblingGroupKey(siblingRow);
+                    List<DqixInventoryRow> group;
+                    if (!siblingIndex.TryGetValue(groupKey, out group))
+                    {
+                        group = new List<DqixInventoryRow>();
+                        siblingIndex[groupKey] = group;
+                    }
+                    group.Add(siblingRow);
+                }
+            }
             searchKeys = null;
             inventoryPath = path;
             loadMilliseconds = milliseconds;
@@ -2000,6 +2112,15 @@ namespace Dqix.Working
                 FitFilterRows();
             }
             finally { populating = false; }
+            // The verified semantic index is optional: an absent, incomplete or stale index keeps
+            // technical filenames in use and never blocks the inventory page.
+            if (!semanticIndexTried)
+            {
+                semanticIndexTried = true;
+                try { semanticIndex = DqixSemanticIndex.Load(workspace, inventory.RomSHA256); }
+                catch (Exception) { semanticIndex = null; }
+            }
+            ApplySemanticLabels();
             RebuildBreadcrumbs();
             ApplyFilters();
             status.Text = "All Files: loaded " + totalCount.ToString("N0", CultureInfo.InvariantCulture) + " entries from " + Path.GetFileName(path)
@@ -2104,6 +2225,13 @@ namespace Dqix.Working
                 // OriginalFilename separately. SourceContainer carries every parent OriginalPath
                 // and OriginalPath carries the full member path.
                 keys[index] = (row.OriginalPath ?? String.Empty) + "\u0000" + (row.SourceContainer ?? String.Empty) + "\u0000" + (row.OriginalFilename ?? String.Empty);
+                // Searching a verified monster name, internal id or model code also finds the
+                // monster's model, embedded textures, animations and package rows.
+                if (semanticIndex != null && semanticIndex.IsLoaded && !String.IsNullOrEmpty(row.ResourceId))
+                {
+                    string monsterText = semanticIndex.SearchTextForResource(row.ResourceId);
+                    if (monsterText.Length > 0) keys[index] += "\u0000" + monsterText;
+                }
             }
             searchKeys = keys;
             return keys;
@@ -2275,6 +2403,17 @@ namespace Dqix.Working
             StringBuilder text = new StringBuilder();
             string markers = row.Markers;
             text.AppendLine("Selection: " + (markers.Length == 0 ? "[known]" : markers) + " | " + row.ExtractionAvailability);
+            string friendlyName = row.SemanticFriendlyName ?? "";
+            if (friendlyName.Length > 0)
+            {
+                Field(text, "Monster name (verified, en)", friendlyName);
+                if (!String.IsNullOrEmpty(row.SemanticEntitySummary)) Field(text, "Monster entity", row.SemanticEntitySummary);
+            }
+            else if (!String.IsNullOrEmpty(row.SemanticEntitySummary))
+            {
+                Field(text, "Monster entity", row.SemanticEntitySummary);
+                text.AppendLine("Monster name: no verified name for this monster; the technical filename stays in use.");
+            }
             if (row.IsRefused) text.AppendLine("REFUSED: " + row.ParseMessage);
             if (row.IsWrapperOnly) text.AppendLine("WRAPPER-ONLY: decoded to unknown payload; bytes remain available.");
             Field(text, "OriginalFilename", row.OriginalFilename);
@@ -2392,6 +2531,7 @@ namespace Dqix.Working
             try
             {
                 DqixResourceSession session = EnsureSession();
+                VerifyInventoryRom(row);
                 long size = session.Size(row.ResourceId);
                 if (size != row.Size)
                     throw new InvalidDataException("Resource size " + size.ToString(CultureInfo.InvariantCulture) + " differs from the inventory Size "
@@ -2499,7 +2639,10 @@ namespace Dqix.Working
         byte[] ReadResourceBytes(DqixResourceSession session, DqixInventoryRow row)
         {
             if (row == null) throw new ArgumentNullException("row");
+            VerifyInventoryRom(row);
             long size = session.Size(row.ResourceId);
+            if (row.Size > 0 && size != row.Size)
+                throw new InvalidDataException("Resource size " + size.ToString(CultureInfo.InvariantCulture) + " differs from the inventory Size " + row.Size.ToString(CultureInfo.InvariantCulture) + " for " + row.ResourceId + ".");
             if (size > DqixTextureMember.MaxMemberBytes)
                 throw new InvalidDataException("Resource length " + size + " exceeds the " + DqixTextureMember.MaxMemberBytes + "-byte texture-member limit.");
             List<byte> bytes = new List<byte>((int)size);
@@ -2516,21 +2659,58 @@ namespace Dqix.Working
             return bytes.ToArray();
         }
 
+        void EnsureSiblingIndex()
+        {
+            if (Object.ReferenceEquals(siblingIndexInventory, inventory) && siblingIndex != null) return;
+            Dictionary<string, List<DqixInventoryRow>> built = new Dictionary<string, List<DqixInventoryRow>>(StringComparer.Ordinal);
+            if (inventory != null)
+            {
+                foreach (DqixInventoryRow indexed in inventory.Entries)
+                {
+                    if (indexed == null) continue;
+                    string indexedKey = SiblingGroupKey(indexed);
+                    List<DqixInventoryRow> indexedGroup;
+                    if (!built.TryGetValue(indexedKey, out indexedGroup))
+                    {
+                        indexedGroup = new List<DqixInventoryRow>();
+                        built[indexedKey] = indexedGroup;
+                    }
+                    indexedGroup.Add(indexed);
+                }
+            }
+            siblingIndex = built;
+            siblingIndexInventory = inventory;
+        }
+
         List<DqixTextureMemberSource> ReadSiblingSources(DqixResourceSession session, DqixInventoryRow row)
         {
             List<DqixTextureMemberSource> sources = new List<DqixTextureMemberSource>();
             if (inventory == null || row == null) return sources;
-            foreach (DqixInventoryRow sibling in inventory.Entries)
+            EnsureSiblingIndex();
+            List<DqixInventoryRow> group;
+            if (!siblingIndex.TryGetValue(SiblingGroupKey(row), out group)) return sources;
+            foreach (DqixInventoryRow sibling in group)
             {
-                if (sibling == null || sibling == row) continue;
-                if (!String.Equals(sibling.ParentResourceId, row.ParentResourceId, StringComparison.Ordinal)) continue;
+                if (sibling == null || Object.ReferenceEquals(sibling, row)) continue;
+                if (String.Equals(sibling.ResourceId, row.ResourceId, StringComparison.Ordinal)) continue;
                 if (!DqixTextureMember.IsImageMember(sibling.OriginalFilename) && !String.Equals(DqixTextureMember.ExtensionOf(sibling.OriginalFilename), ".ncer", StringComparison.OrdinalIgnoreCase)) continue;
                 try
                 {
                     if (sibling.Size > DqixTextureMember.MaxMemberBytes) continue;
-                    sources.Add(new DqixTextureMemberSource(MemberPathForRow(sibling), ReadResourceBytes(session, sibling)));
+                    string key = sibling.ResourceId ?? ("path:" + MemberPathForRow(sibling));
+                    byte[] bytes;
+                    if (!siblingByteCache.TryGetValue(key, out bytes))
+                    {
+                        bytes = ReadResourceBytes(session, sibling);
+                        if (siblingByteCache.Count >= MaxSiblingCacheEntries) siblingByteCache.Clear();
+                        siblingByteCache[key] = bytes;
+                    }
+                    sources.Add(new DqixTextureMemberSource(MemberPathForRow(sibling), bytes));
                 }
-                catch (Exception) { }
+                catch (Exception error)
+                {
+                    lastSiblingProblems.Add(MemberPathForRow(sibling) + ": " + error.Message);
+                }
             }
             return sources;
         }
@@ -2557,10 +2737,65 @@ namespace Dqix.Working
             return row != null && ConvertedExportRoute(row).Supported;
         }
 
+        static string Sha256HexFile(string path)
+        {
+            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (SHA256 sha = SHA256.Create())
+            {
+                byte[] hash = sha.ComputeHash(stream);
+                StringBuilder text = new StringBuilder(hash.Length * 2);
+                foreach (byte value in hash) text.Append(value.ToString("x2", CultureInfo.InvariantCulture));
+                return text.ToString();
+            }
+        }
+
+        string TryCheckpointRomSha()
+        {
+            if (String.IsNullOrEmpty(workspace)) return "";
+            try
+            {
+                Dqix.Working.CheckpointLocator.Located located = Dqix.Working.CheckpointLocator.Find(workspace);
+                if (located == null || String.IsNullOrEmpty(located.Checkpoint) || !File.Exists(located.Checkpoint)) return "";
+                string text = File.ReadAllText(located.Checkpoint);
+                int at = text.IndexOf("\"RomSHA256\"", StringComparison.Ordinal);
+                if (at < 0) return "";
+                int colon = text.IndexOf(':', at);
+                int q1 = colon < 0 ? -1 : text.IndexOf('"', colon + 1);
+                int q2 = q1 < 0 ? -1 : text.IndexOf('"', q1 + 1);
+                if (q1 < 0 || q2 < 0) return "";
+                string value = text.Substring(q1 + 1, q2 - q1 - 1).Trim();
+                return value.Length == 64 ? value.ToLowerInvariant() : "";
+            }
+            catch (Exception) { return ""; }
+        }
+
+        void VerifyInventoryRom(DqixInventoryRow row)
+        {
+            string label = row == null ? "(no row)" : (row.ResourceId + " (" + (row.OriginalFilename ?? "") + ")");
+            if (String.IsNullOrEmpty(romPath) || !File.Exists(romPath))
+                throw new InvalidDataException("No ROM is bound to this session for " + label + ".");
+            if (!String.Equals(romHashPath, romPath, StringComparison.OrdinalIgnoreCase))
+            {
+                romHashValue = Sha256HexFile(romPath);
+                romHashPath = romPath;
+            }
+            string expectedInventory = inventory == null ? "" : (inventory.RomSHA256 ?? "");
+            if (!String.IsNullOrEmpty(expectedInventory) && !String.Equals(romHashValue, expectedInventory, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("ROM SHA-256 hash mismatch reading " + label + ": inventory expects " + expectedInventory
+                    + " but " + Path.GetFileName(romPath) + " hash is " + romHashValue + ".");
+            string checkpointSha = TryCheckpointRomSha();
+            if (!String.IsNullOrEmpty(checkpointSha) && !String.Equals(romHashValue, checkpointSha, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("ROM SHA-256 hash mismatch reading " + label + ": the active checkpoint expects " + checkpointSha
+                    + " but " + Path.GetFileName(romPath) + " hash is " + romHashValue + ".");
+        }
+
         byte[] ReadConvertedResourceBytes(DqixResourceSession session, DqixInventoryRow row)
         {
             if (row == null) throw new ArgumentNullException("row");
+            VerifyInventoryRom(row);
             long size = session.Size(row.ResourceId);
+            if (row.Size > 0 && size != row.Size)
+                throw new InvalidDataException("Resource size " + size.ToString(CultureInfo.InvariantCulture) + " differs from the inventory Size " + row.Size.ToString(CultureInfo.InvariantCulture) + " for " + row.ResourceId + ".");
             if (size > DqixTextureMember.MaxMemberBytes)
                 throw new InvalidDataException("Resource length " + size.ToString(CultureInfo.InvariantCulture) + " exceeds the " + DqixTextureMember.MaxMemberBytes.ToString(CultureInfo.InvariantCulture) + "-byte converted-export limit.");
             List<byte> bytes = new List<byte>((int)size);
@@ -2597,7 +2832,7 @@ namespace Dqix.Working
                     DqixResourceSession session = EnsureSession();
                     byte[] bytes = ReadConvertedResourceBytes(session, row);
                     List<DqixTextureMemberSource> siblings = route.Family == "texture-member" ? ReadSiblingSources(session, row) : new List<DqixTextureMemberSource>();
-                    result = DqixCovGapExports.ExportConvertedRow(row.ResourceId, row.OriginalPath, row.ResourceCategory, row.DetectedFormat, row.OriginalFilename, bytes, siblings, destinationFolder, CancellationToken.None);
+                    result = DqixCovGapExports.ExportConvertedRow(row.ResourceId, row.OriginalPath, row.ResourceCategory, row.DetectedFormat, row.OriginalFilename, bytes, siblings, destinationFolder, CancellationToken.None, row.SHA256);
                 }
             }
             catch (Exception error) { result.Status = "refused"; result.Message = error.Message; }
@@ -2610,9 +2845,11 @@ namespace Dqix.Working
             return result;
         }
 
-        public DqixCovGapExports.DqixConvertedBatchResult ExportConvertedBatch(IEnumerable<DqixInventoryRow> rows, string destinationFolder)
+        public DqixCovGapExports.DqixConvertedBatchResult ExportConvertedBatch(System.Collections.IEnumerable rows, string destinationFolder)
         {
-            return ExportConvertedBatch(rows, destinationFolder, CancellationToken.None, null);
+            List<DqixInventoryRow> list = new List<DqixInventoryRow>();
+            if (rows != null) foreach (object item in rows) { DqixInventoryRow row = item as DqixInventoryRow; if (row != null) list.Add(row); }
+            return ExportConvertedBatch(list, destinationFolder, CancellationToken.None, null);
         }
 
         public DqixCovGapExports.DqixConvertedBatchResult ExportConvertedBatch(IEnumerable<DqixInventoryRow> rows, string destinationFolder, CancellationToken token, Action<int, int> progress)
@@ -2642,6 +2879,7 @@ namespace Dqix.Working
                 using (DqixResourceSession session = DqixResourceAccess.Open(romPath))
                 {
                     result = ExportConvertedBatchCore(session, list, folder, token, progress, result);
+                    if (result.Written == 0 && result.Failed == 0) CleanupEmptyBatchFolder(folder, result);
                     status.Text = "All Files: " + result.Summary;
                     return result;
                 }
@@ -2681,7 +2919,7 @@ namespace Dqix.Working
                     {
                         byte[] bytes = ReadConvertedResourceBytes(session, row);
                         List<DqixTextureMemberSource> siblings = route.Family == "texture-member" ? ReadSiblingSources(session, row) : new List<DqixTextureMemberSource>();
-                        rowResult = DqixCovGapExports.ExportConvertedRow(row.ResourceId, row.OriginalPath, row.ResourceCategory, row.DetectedFormat, row.OriginalFilename, bytes, siblings, rowFolder, token);
+                        rowResult = DqixCovGapExports.ExportConvertedRow(row.ResourceId, row.OriginalPath, row.ResourceCategory, row.DetectedFormat, row.OriginalFilename, bytes, siblings, rowFolder, token, row.SHA256);
                     }
                 }
                 catch (Exception error)
@@ -2715,8 +2953,27 @@ namespace Dqix.Working
             header.Append("Refused=").Append(result.Refused.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
             header.Append("Failed=").Append(result.Failed.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
             header.Append("Cancelled=").Append(result.Cancelled ? "yes" : "no").Append("\r\n\r\n");
-            File.WriteAllText(result.ManifestPath, header.ToString() + manifest.ToString(), new UTF8Encoding(false));
+            try
+            {
+                File.WriteAllText(result.ManifestPath, header.ToString() + manifest.ToString(), new UTF8Encoding(false));
+            }
+            catch (Exception manifestError)
+            {
+                result.Failed++;
+                result.Failures.Add("Batch manifest could not be written: " + manifestError.Message);
+                result.ManifestPath = "";
+            }
             return result;
+        }
+
+        static void CleanupEmptyBatchFolder(string folder, DqixCovGapExports.DqixConvertedBatchResult result)
+        {
+            try
+            {
+                if (result != null && !String.IsNullOrEmpty(result.ManifestPath) && File.Exists(result.ManifestPath)) File.Delete(result.ManifestPath);
+                if (!String.IsNullOrEmpty(folder) && Directory.Exists(folder) && Directory.GetFileSystemEntries(folder).Length == 0) Directory.Delete(folder);
+            }
+            catch (Exception) { }
         }
 
         public bool StartExportConvertedBatch(IEnumerable<DqixInventoryRow> rows, string destinationFolder)
@@ -2728,6 +2985,13 @@ namespace Dqix.Working
             if (list.Count == 0)
             {
                 lastConvertedBatch = new DqixCovGapExports.DqixConvertedBatchResult { Destination = destination, Failures = { "No rows were selected." } };
+                status.Text = "All Files: " + lastConvertedBatch.Summary;
+                return false;
+            }
+            if (list.Count > MaxBatchFiles)
+            {
+                lastConvertedBatch = new DqixCovGapExports.DqixConvertedBatchResult { Destination = destination, Total = list.Count };
+                lastConvertedBatch.Failures.Add("Batch refused: " + list.Count.ToString(CultureInfo.InvariantCulture) + " rows exceeds the limit of " + MaxBatchFiles.ToString(CultureInfo.InvariantCulture) + ".");
                 status.Text = "All Files: " + lastConvertedBatch.Summary;
                 return false;
             }
@@ -2777,7 +3041,9 @@ namespace Dqix.Working
                 catch (Exception error)
                 {
                     result = new DqixCovGapExports.DqixConvertedBatchResult { Destination = destination, Total = list.Count, Failed = 1, Failures = { error.Message } };
+                    if (token.IsCancellationRequested || IsDisposed) result.Cancelled = true;
                 }
+                if (token.IsCancellationRequested || IsDisposed) result.Cancelled = true;
                 FinishConvertedBatch(result);
             });
             return true;
@@ -2785,7 +3051,16 @@ namespace Dqix.Working
 
         void FinishConvertedBatch(DqixCovGapExports.DqixConvertedBatchResult result)
         {
-            if (IsDisposed) { converting = false; try { convertDone.Set(); } catch (ObjectDisposedException) { } return; }
+            if (IsDisposed || disposingPage)
+            {
+                converting = false;
+                lastConvertedBatch = result;
+                CancellationTokenSource disposedConversion = convertCancellation;
+                convertCancellation = null;
+                if (disposedConversion != null) { try { disposedConversion.Dispose(); } catch (Exception) { } }
+                try { convertDone.Set(); } catch (ObjectDisposedException) { }
+                return;
+            }
             try
             {
                 BeginInvoke((Action)delegate
@@ -2804,7 +3079,12 @@ namespace Dqix.Working
                     try { convertDone.Set(); } catch (ObjectDisposedException) { }
                 });
             }
-            catch (InvalidOperationException) { converting = false; try { convertDone.Set(); } catch (ObjectDisposedException) { } }
+            catch (Exception)
+            {
+                converting = false;
+                lastConvertedBatch = result;
+                try { convertDone.Set(); } catch (ObjectDisposedException) { }
+            }
         }
 
         public bool WaitForConvertedBatch(int millisecondsTimeout)
@@ -3142,6 +3422,7 @@ namespace Dqix.Working
         {
             if (disposing)
             {
+                disposingPage = true;
                 if (extractCancellation != null)
                 {
                     try { extractCancellation.Cancel(); } catch (Exception) { }
@@ -3149,6 +3430,11 @@ namespace Dqix.Working
                     extractCancellation = null;
                 }
                 extracting = false;
+                if (convertCancellation != null)
+                {
+                    try { convertCancellation.Cancel(); } catch (Exception) { }
+                }
+                converting = false;
                 loadVersion++;
                 loading = false;
                 buildingInventory = false;
@@ -3442,6 +3728,18 @@ namespace Dqix.Working
         {
             if (disposing) DisposeSession();
             base.Dispose(disposing);
+        }
+    }
+}
+
+namespace Dqix
+{
+    /// <summary>Compatibility entry point for callers that still name the all-files extractor without its Working namespace.</summary>
+    public static class AllFilesPage
+    {
+        public static Working.DqixExtractionResult ExtractSingle(global::DqixResourceSession session, Working.DqixInventoryRow row, string workspace, string destinationFolder)
+        {
+            return Working.DqixAllFilesStore.ExtractSingle(session, row, workspace, destinationFolder);
         }
     }
 }

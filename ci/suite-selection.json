@@ -1,0 +1,141 @@
+{
+  "Schema": 1,
+  "Description": "Path-to-suite selection for branch and merge-request CI pipelines. Any path not matched here, or any FullGatePatterns match, runs the full gate. Release, default, tag, milestone and manual pipelines always run the full gate.",
+  "FullGatePatterns": [
+    ".gitlab-ci.yml",
+    "ci/**",
+    "tests/registry.json",
+    "tests/workbench/**",
+    "tests/agent1/**",
+    "tests/agent4/**",
+    "scripts/Test-DqixPublicReadiness.ps1",
+    "scripts/Test-DqixTestRegistry.ps1",
+    "scripts/CompileAll2.ps1",
+    "scripts/DqixPreparationStages.ps1",
+    "scripts/DqixHostCompile.ps1",
+    "scripts/Verify-DqixDependencies.ps1",
+    "scripts/Publish-DqixSingleFile.ps1",
+    "scripts/Build-DqixSingleFile.ps1",
+    "scripts/Build-DqixRelease.ps1",
+    "scripts/Test-DqixTestOutputHygiene.ps1",
+    "data/**",
+    "src/DqixDesktop/**/*.csproj",
+    "src/DqixDesktop/Launchers/**",
+    "tests/**/*.json",
+    "tests/**/*.csv"
+  ],
+  "LedgerPatterns": [
+    "docs/workbench/coverage-ledger*",
+    "docs/workbench/manifests/**",
+    "docs/workbench/*coverage*",
+    "tests/coverage/**",
+    "ci/Build-DqixCoverageLedger.ps1"
+  ],
+  "NonCodePatterns": [
+    "docs/**",
+    "*.md",
+    ".github/**",
+    "tools/**",
+    "apicula-latest-windows/**",
+    "porting/**",
+    "directives/**",
+    "research/**",
+    "AGENTS.md",
+    "LICENSE",
+    "THIRD-PARTY-NOTICES.txt",
+    "DEPENDENCIES.md"
+  ],
+  "AlwaysSuites": [
+    "Test-DqixHelperDrift.ps1",
+    "Test-DqixTestRegistry.ps1",
+    "Test-DqixReleaseSafety.ps1",
+    "Test-DqixTestOutputHygiene.ps1",
+    "Test-DqixBuildIdentity.ps1",
+    "Test-DqixFileOwnership.ps1",
+    "Test-DqixRowOwnership.ps1",
+    "Test-DqixProtectedInputs.ps1",
+    "Test-DqixBundleReadiness.ps1",
+    "Test-DqixPackagedStartup.ps1",
+    "Test-DqixDependenciesDefaults.ps1",
+    "Test-DqixExternalPathBundle.ps1",
+    "Test-DqixExternalDriveSimulation.ps1"
+  ],
+  "Rules": [
+    {
+      "Patterns": ["src/DqixDesktop/Shell/**"],
+      "Areas": ["shell", "workspace", "export", "archive", "research", "graphics", "model", "maps", "player", "symbols", "fonts", "audio", "coverage", "general"]
+    },
+    {
+      "Patterns": ["src/DqixDesktop/Analysis/**"],
+      "Areas": ["coverage", "graphics", "symbols", "general", "model"]
+    },
+    {
+      "Patterns": ["src/DqixDesktop/Containers/**"],
+      "Areas": ["archive", "workspace", "graphics", "model", "export", "general"]
+    },
+    {
+      "Patterns": ["src/DqixDesktop/Core/**"],
+      "Areas": ["general", "workspace", "validation", "release", "shell", "export", "archive"]
+    },
+    {
+      "Patterns": ["src/DqixDesktop/Data/**"],
+      "Areas": ["workspace", "general", "research", "model", "archive", "coverage", "symbols", "audio", "graphics", "maps"]
+    },
+    {
+      "Patterns": ["src/DqixDesktop/Export/**"],
+      "Areas": ["export", "graphics", "model", "maps", "player", "archive", "coverage", "shell", "workspace"]
+    },
+    {
+      "Patterns": ["src/DqixDesktop/Graphics/**"],
+      "Areas": ["graphics", "fonts", "model", "archive", "export", "coverage", "shell", "player", "maps"]
+    },
+    {
+      "Patterns": ["src/DqixDesktop/Maps/**"],
+      "Areas": ["maps", "graphics", "model", "workspace", "archive", "coverage"]
+    },
+    {
+      "Patterns": ["src/DqixDesktop/Media/**"],
+      "Areas": ["audio", "archive", "workspace", "graphics", "shell"]
+    },
+    {
+      "Patterns": ["src/DqixDesktop/Models/**"],
+      "Areas": ["model", "player", "graphics", "export", "workspace", "archive", "shell"]
+    },
+    {
+      "Patterns": ["src/DqixDesktop/Player/**"],
+      "Areas": ["player", "model", "workspace", "archive", "graphics", "export", "shell"]
+    },
+    {
+      "Patterns": ["src/DqixDesktop/Preparation/**"],
+      "Areas": ["workspace", "archive", "graphics", "maps", "fonts", "symbols", "model", "audio", "coverage", "general", "release"]
+    },
+    {
+      "Patterns": ["src/DqixDesktop/Research/**"],
+      "Areas": ["research", "workspace", "release", "general", "shell"]
+    },
+    {
+      "Patterns": ["src/DqixDesktop/Semantic/**"],
+      "Areas": ["workspace", "shell", "research", "model", "general", "maps"]
+    },
+    {
+      "Patterns": ["src/DqixDesktop/Symbols/**"],
+      "Areas": ["symbols", "research", "archive", "coverage", "workspace", "graphics"]
+    },
+    {
+      "Patterns": ["src/DqixDesktop/Workspace/**"],
+      "Areas": ["workspace", "release", "archive", "validation", "general"]
+    },
+    {
+      "Patterns": ["src/DqixDesktop/Tests/**"],
+      "Areas": ["general", "release", "validation"]
+    },
+    {
+      "Patterns": ["src/DqixDesktop/*.cs", "src/DqixDesktop/*.json"],
+      "Areas": ["workspace", "shell", "graphics", "model", "maps", "player", "archive", "audio", "fonts", "symbols", "research", "export", "coverage", "general", "validation", "release"]
+    },
+    {
+      "Patterns": ["tests/coverage/**"],
+      "Areas": ["coverage", "graphics", "export", "archive", "general"]
+    }
+  ]
+}

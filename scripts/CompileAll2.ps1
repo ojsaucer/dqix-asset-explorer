@@ -9,6 +9,7 @@ $helpers += @('DqixWork.cs')
 $helpers += @('DqixArchiveExtraction.cs')
 $helpers += @('DqixResourceAccess.cs')
 $helpers += @('DqixUniversalInventory.cs','DqixCensusRules.cs')
+$helpers += @('DqixSemanticIndex.cs','DqixMonsterPage.cs')
 if (Get-Variable -Name DqixCompileExtras -ErrorAction SilentlyContinue) { $helpers += $DqixCompileExtras }
 # The app's desktop project compiles these sources directly. The PowerShell host compiles the same
 # files and supplies only the PowerShell-only adapters that the app cannot reference.
@@ -113,6 +114,8 @@ $csSourcePaths = @{
     'DqixTextureCatalog.cs' = 'src\DqixDesktop\DqixTextureCatalog.cs';
     'DqixTextureExport.cs' = 'src\DqixDesktop\DqixTextureExport.cs';
     'DqixTextureViewer.cs' = 'src\DqixDesktop\DqixTextureViewer.cs';
+    'DqixSemanticIndex.cs' = 'src\DqixDesktop\Data\DqixSemanticIndex.cs';
+    'DqixMonsterPage.cs' = 'src\DqixDesktop\Shell\DqixMonsterPage.cs';
     'DqixViewerStartup.cs' = 'src\DqixDesktop\DqixViewerStartup.cs';
 }
 $paths=@()

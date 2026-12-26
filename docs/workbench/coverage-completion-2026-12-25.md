@@ -115,6 +115,8 @@ Commands actually run on the final tree:
 | `preview=no` | 13,605 | 1,881 |
 | `preview_family_run=yes` | 3,428 | 3,428 |
 
+> Update 2026-12-26: the current ledger count is `preview=yes` 94,684 and `preview=no` 1,884 non-gap after the scoped-refusal policy. The table row above (94,687 / 1,881) stays as the dated 2026-12-25 record.
+
 Supplement whole-inventory measurements: rows 13,605; pass 11,724; refused 1,881;
 manifest SHA-256 `88ced38fbd051b890d2601522bd2e312ee03eb3f8a034f31d6f45eeb17606b58`.
 All numbers are from whole-inventory runs on real resources; no partial scan is used as a

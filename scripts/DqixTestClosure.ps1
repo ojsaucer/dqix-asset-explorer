@@ -28,7 +28,8 @@ function Get-DqixViewerClosureSupplement {
         'DqixPlayerPreviewRenderAdapter.cs','DqixPlayerPreviewMeshProvider.cs','DqixIndexedPlayerMeshProvider.cs',
         'DqixPlayerModelContextResolver.cs','DqixExplicitMeshProvider.cs','DqixExplicitMeshManifest.cs',
         'DqixPlayerStage0.cs','DqixPlayerStage0Panel.cs','DqixPlayerStage1.cs',
-        'DqixAudioBrowser.cs','DqixResearchWindow.cs','DqixAllFilesBrowser.cs','DqixResourceAccess.cs','DqixWork.cs'
+        'DqixAudioBrowser.cs','DqixResearchWindow.cs','DqixAllFilesBrowser.cs','DqixResourceAccess.cs','DqixWork.cs',
+        'DqixSemanticIndex.cs','DqixMonsterPage.cs'
     )
 }
 function Get-DqixContainerClosureSupplement {

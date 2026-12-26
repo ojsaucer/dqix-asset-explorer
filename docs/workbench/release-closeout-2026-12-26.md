@@ -44,8 +44,8 @@ The non-gap denominator is 96,568 (104,031 minus 7,463 unreferenced gap rows).
 | `raw_export` | Ledger column, yes all (96,568 non-gap) / not measured all | 96,571 / 7,460 | 96,571 / 7,460 |
 | `raw_export_hash_match` | Ledger column, yes all (96,568 non-gap) / not measured all | 96,571 / 7,460 | 96,571 / 7,460 |
 | `hash_verification` | Ledger column, yes all (96,568 non-gap) / not measured all | 96,571 / 7,460 | 96,571 / 7,460 |
-| `preview` yes all / no all | Ledger column after canonical manifest and (current only) the 2026-12-25 supplement | 82,963 / 21,068 | 94,687 / 9,344 |
-| `preview` yes / no non-gap | Same column, non-gap denominator 96,568 | 82,963 / 13,605 | 94,687 / 1,881 |
+| `preview` yes all / no all | Ledger column after canonical manifest, the 2026-12-25 supplement and the scoped-refusal policy | 82,963 / 21,068 | 94,684 / 9,347 |
+| `preview` yes / no non-gap | Same column, non-gap denominator 96,568 | 82,963 / 13,605 | 94,684 / 1,884 |
 | `preview_family_run` yes / not measured non-gap | Ledger column | 3,428 / 93,140 | 3,428 / 93,140 |
 | `converted_export` yes all / no all | Ledger column; current verified by `Verify-DqixConvertedExportDefinition.ps1` PASS | 83,579 / 20,452 | 83,579 / 20,452 |
 | `converted_export` yes / no non-gap | Same column | 83,579 / 12,989 | 83,579 / 12,989 |

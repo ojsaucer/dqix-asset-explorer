@@ -1,7 +1,25 @@
-# Semantic index consumer contract and file ownership, cycle 2026-12-26
+﻿# Semantic index consumer contract and file ownership, cycle 2026-12-26
 
-Status: **DRAFT, proposed by Agent 2 for Agent 1's agreement.** No shared interface has been
-changed. Agent 2 will not write the consumer reader until Agent 1 accepts or amends this contract.
+Status: **ACCEPTED WITH AMENDMENTS, 2026-12-26.** Agent 1 accepted the contract at `3ba3821`
+with four amendments; Agent 2 reviewed and accepted all four as written (see
+`agent1-semantic-contract-response-2026-12-26.md`):
+
+1. Embedded textures reuse the containing BMD0 resource id with `Role = "embedded-texture"`; no
+   separate texture resource id is invented.
+2. An explicit inventory may be recorded as `inventory:<filename>` plus its SHA-256; no absolute
+   machine path in the output.
+3. Unknown presentation fields (`RenderingSupport`, `ExportSupport`) stay null; extra established
+   metadata (`SharedModelGroup`, `SharedModelMonsterNumbers`, `SameBestiaryMonsterNumbers`,
+   `Geometry`, `UnresolvedRelationships`) is allowed.
+4. Confidence and count definitions are as written in Agent 1's response.
+
+Implementation note, 2026-12-26: the real index has no `ModelCode` metadata key. The established
+model code is `Metadata.SharedModelGroup` (falling back to `Metadata.Geometry.ModelName` and then
+the model filename stem); `DqixSemanticIndex.cs` exposes it as `ModelCode`. The reader, the pure
+monster query model and the Monsters page are implemented in `src/DqixDesktop/Data/DqixSemanticIndex.cs`
+and `src/DqixDesktop/Shell/DqixMonsterPage.cs`; `scripts/Test-DqixSemanticIndex.ps1` is registered
+in the ROM-free gate (synthetic manifest-gate mode by default, generator run with `-Workspace`).
+
 Directive sections 3, 6, 11, 12, 13, 16 and 20.
 
 ## 1. Where the index lives
