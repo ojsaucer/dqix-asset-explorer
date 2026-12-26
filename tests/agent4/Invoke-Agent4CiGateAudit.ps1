@@ -1,5 +1,6 @@
 <# .SYNOPSIS
-Agent 4 audit of Agent 2's CI gate scoping changes (release/v1.0-integration at 2e0a6e3).
+Agent 4 audit of Agent 2's CI gate scoping changes (release/v1.0-integration at abed381,
+which includes the D1-D6 fixes 76d2d80; expectations were first written at 2e0a6e3).
 
 .DESCRIPTION
 Runs against a verbatim copy of the release tree (ReleaseRoot) inside a temp work folder.
@@ -50,6 +51,13 @@ function Invoke-Child([string]$ScriptPath, [string[]]$ScriptArgs, [string]$Worki
         return [pscustomobject]@{ ExitCode = [int]$code; Text = $text }
     } finally { $ErrorActionPreference = $previousErrorAction; Set-Location -LiteralPath $previous }
 }
+function Get-CompactText([string]$Text) { return ($Text -replace '\s+', '') }
+# Console output can wrap a long policy message at the console width. Compare the message with
+# all whitespace removed so a wrapped message still matches the suite name it names.
+function Test-ContainsCompact([string]$Text, [string]$Needle) {
+    if ([string]::IsNullOrEmpty($Needle)) { return $false }
+    return ((Get-CompactText $Text).Contains((Get-CompactText $Needle)))
+}
 function Copy-ReleaseFile([string]$Relative, [string]$DestinationRoot) {
     $source = Join-Path $ReleaseRoot $Relative
     $target = Join-Path $DestinationRoot $Relative
@@ -84,6 +92,11 @@ $pipeAllowMatch = [regex]::Match($pipeSource, '(?s)\$allowedSkipNames\s*=\s*@\((
 $pipeAllowNames = @([regex]::Matches($pipeAllowMatch.Groups[1].Value, "'([^']+\.ps1)'") | ForEach-Object { $_.Groups[1].Value })
 $allowDiff = @($allowNames | Where-Object { $pipeAllowNames -notcontains $_ }).Count + @($pipeAllowNames | Where-Object { $allowNames -notcontains $_ }).Count
 Check 'A6' 'pipeline allowlist copy equals the gate allowlist' ($pipeAllowNames.Count -eq 12 -and $allowDiff -eq 0) ('pipeline=' + $pipeAllowNames.Count + ' gate=12 differences=' + $allowDiff)
+$ciYaml = Get-Content -LiteralPath (Join-Path $ReleaseRoot '.gitlab-ci.yml') -Raw -Encoding UTF8
+$needBlock = [regex]::Match($ciYaml, '(?s)test:rom-free-gate:\s*(.*?)\n\s*timeout:')
+$needText = $needBlock.Groups[1].Value
+$needOptional = ($needText -match 'needs:\s*\n\s*-\s*job:\s*"validate:repository"\s*\n\s*optional:\s*true') -and ($needText -notmatch 'needs:\s*\["validate:repository"\]')
+Check 'A7' 'test:rom-free-gate needs validate:repository optionally (D4)' $needOptional ('needs block=' + [regex]::Replace($needText.Trim(), '\s+', ' '))
 
 # ---------------------------------------------------- section B: real gate, stub suites
 Say ''
@@ -141,7 +154,7 @@ $victimSkip = @($suiteNames | Where-Object { !$allowLookup.ContainsKey($_) })[2]
 Set-GateStubSuites $gateStub $allowLookup $suiteNames $victimSkip "Write-Output 'PASS partial'; Write-Output 'SKIPPED: forced skip outside the allowlist'; exit 0"
 $b1 = Invoke-GateStub
 $b1Counts = Get-GateCounts $b1.Text
-$b1Ok = ($b1.ExitCode -ne 0) -and ($null -ne $b1Counts) -and ($b1Counts.Passed -eq 140) -and ($b1Counts.Skipped -eq 13) -and ($b1Counts.Failed -eq 0) -and ($b1Counts.Total -eq 153) -and ($b1Counts.Policy -eq 'FAIL') -and ($b1.Text -match ('skipped suites not on the explicit allowlist: ' + [regex]::Escape($victimSkip))) -and ($b1.Text -match 'full gate passed 140 suites') -and ($b1.Text -match 'full gate skipped 13 suites') -and ($b1.Text -notmatch 'PASS: 141 passed')
+$b1Ok = ($b1.ExitCode -ne 0) -and ($null -ne $b1Counts) -and ($b1Counts.Passed -eq 140) -and ($b1Counts.Skipped -eq 13) -and ($b1Counts.Failed -eq 0) -and ($b1Counts.Total -eq 153) -and ($b1Counts.Policy -eq 'FAIL') -and (Test-ContainsCompact $b1.Text ('skipped suites not on the explicit allowlist: ' + $victimSkip)) -and (Test-ContainsCompact $b1.Text 'full gate passed 140 suites') -and (Test-ContainsCompact $b1.Text 'full gate skipped 13 suites') -and ($b1.Text -notmatch 'PASS: 141 passed')
 $b1Line = @($b1.Text -split "`n" | Where-Object { $_ -match 'ROM-free readiness gate policy failed' }) | Select-Object -First 1
 Check 'B1' 'forced skip outside allowlist fails: 140 passed + 13 skipped cannot pass' $b1Ok ('forced suite=' + $victimSkip + ' exit=' + $b1.ExitCode + ' counts=' + $(if ($b1Counts) { $b1Counts.Line } else { '(none)' }) + ' message=' + ([string]$b1Line).Trim())
 
@@ -149,16 +162,21 @@ Check 'B1' 'forced skip outside allowlist fails: 140 passed + 13 skipped cannot 
 $victimFail = @($suiteNames | Where-Object { !$allowLookup.ContainsKey($_) })[3]
 Set-GateStubSuites $gateStub $allowLookup $suiteNames $victimFail "Write-Output 'FAIL forced by harness'; exit 1"
 $b2 = Invoke-GateStub
-$b2Ok = ($b2.ExitCode -ne 0) -and ($b2.Text -match ('ROM-free release gate failed: ' + [regex]::Escape($victimFail) + ' \(exit 1\)')) -and ($b2.Text -notmatch 'GATE-COUNTS\|') -and ($b2.Text -notmatch 'PASS: 141 passed')
-$b2Line = @($b2.Text -split "`n" | Where-Object { $_ -match 'ROM-free release gate failed' -or $_ -match 'GATE-SUITE\|' + [regex]::Escape($victimFail) }) | Select-Object -First 2
-Check 'B2' 'forced failed suite fails the run with no PASS line and no GATE-COUNTS' $b2Ok ('forced suite=' + $victimFail + ' exit=' + $b2.ExitCode + ' line=' + ((@($b2Line) | ForEach-Object { $_.Trim() }) -join ' / '))
+# Expected text changed with the D5 fix (76d2d80): the gate used to throw before printing any
+# GATE-COUNTS line, so the old check required no GATE-COUNTS line. Now it prints GATE-COUNTS
+# with policy=FAIL before the gate-error exit, and a failed suite is in the failed count.
+$b2Counts = Get-GateCounts $b2.Text
+$b2CountsOk = ($null -ne $b2Counts) -and ($b2Counts.Policy -eq 'FAIL') -and ($b2Counts.Failed -ge 1) -and ($b2Counts.Total -eq ($b2Counts.Passed + $b2Counts.Skipped + $b2Counts.Failed))
+$b2Ok = ($b2.ExitCode -ne 0) -and (Test-ContainsCompact $b2.Text ('ROM-free release gate failed: ' + $victimFail + ' (exit 1)')) -and $b2CountsOk -and ($b2.Text -notmatch 'PASS: 141 passed')
+$b2Line = @($b2.Text -split "`n" | Where-Object { $_ -match 'ROM-free release gate failed' -or $_ -match '^GATE-COUNTS\|' }) | Select-Object -First 2
+Check 'B2' 'forced failed suite fails the run with policy=FAIL GATE-COUNTS and no PASS line (D5)' $b2Ok ('forced suite=' + $victimFail + ' exit=' + $b2.ExitCode + ' counts=' + $(if ($b2Counts) { $b2Counts.Line } else { '(none)' }) + ' line=' + ((@($b2Line) | ForEach-Object { $_.Trim() }) -join ' / '))
 
 # B3: an allowlisted suite that stops skipping breaks the pin
 $victimAllowed = $allowNames[0]
 Set-GateStubSuites $gateStub $allowLookup $suiteNames $victimAllowed "Write-Output 'PASS stub suite'; exit 0"
 $b3 = Invoke-GateStub
 $b3Counts = Get-GateCounts $b3.Text
-$b3Ok = ($b3.ExitCode -ne 0) -and ($null -ne $b3Counts) -and ($b3Counts.Passed -eq 142) -and ($b3Counts.Skipped -eq 11) -and ($b3Counts.Policy -eq 'FAIL') -and ($b3.Text -match ('allowlisted suites did not report skipped: ' + [regex]::Escape($victimAllowed)))
+$b3Ok = ($b3.ExitCode -ne 0) -and ($null -ne $b3Counts) -and ($b3Counts.Passed -eq 142) -and ($b3Counts.Skipped -eq 11) -and ($b3Counts.Policy -eq 'FAIL') -and (Test-ContainsCompact $b3.Text ('allowlisted suites did not report skipped: ' + $victimAllowed))
 $b3Line = @($b3.Text -split "`n" | Where-Object { $_ -match 'ROM-free readiness gate policy failed' }) | Select-Object -First 1
 Check 'B3' 'allowlisted suite that starts passing breaks the pin (142/11 fails)' $b3Ok ('forced suite=' + $victimAllowed + ' exit=' + $b3.ExitCode + ' counts=' + $(if ($b3Counts) { $b3Counts.Line } else { '(none)' }) + ' message=' + ([string]$b3Line).Trim())
 Set-GateStubSuites $gateStub $allowLookup $suiteNames
@@ -323,7 +341,9 @@ $selCases = @(
     @{ Id = 'S1'; Desc = 'Full switch selects all 153 suites'; Paths = @('docs/workbench/readme.md'); Full = $true; Mode = 'full'; Count = 153; Ledger = $true },
     @{ Id = 'S2'; Desc = 'no changed paths selects the 13 always-run suites (never empty)'; Paths = @(); Full = $false; Mode = 'affected'; Count = 13; Ledger = $false },
     @{ Id = 'S3'; Desc = 'docs-only path selects 13 always-run suites, no ledger'; Paths = @('docs/workbench/readme.md'); Full = $false; Mode = 'affected'; Count = 13; Ledger = $false },
-    @{ Id = 'S4'; Desc = 'Shell change selects 144 of 153 suites'; Paths = @('src/DqixDesktop/Shell/AllFilesPage.cs'); Full = $false; Mode = 'affected'; Count = 144; Ledger = $false },
+    # Expected values changed with the D1 fix (76d2d80): the Shell area rule (144 suites, no
+    # ledger) was replaced by the FullGatePattern src/DqixDesktop/Shell/**. Now full 153 + ledger.
+    @{ Id = 'S4'; Desc = 'Shell change selects the full 153 suites and the ledger (D1)'; Paths = @('src/DqixDesktop/Shell/AllFilesPage.cs'); Full = $false; Mode = 'full'; Count = 153; Ledger = $true; Reason = 'full-gate path: src/DqixDesktop/Shell/AllFilesPage.cs' },
     @{ Id = 'S5'; Desc = 'changed gate test script selects that suite plus 13 always-run (14)'; Paths = @('scripts/Test-DqixAllFilesPage.ps1'); Full = $false; Mode = 'affected'; Count = 14; Ledger = $false },
     @{ Id = 'S6'; Desc = 'ci path selects all 153 suites'; Paths = @('ci/Run-DqixPipeline.ps1'); Full = $false; Mode = 'full'; Count = 153; Ledger = $true },
     @{ Id = 'S7'; Desc = 'tests/coverage path selects ledger verification'; Paths = @('tests/coverage/Verify-DqixPreviewCompletionManifest.py'); Full = $false; Mode = 'affected'; Count = -1; Ledger = $true },
@@ -337,6 +357,7 @@ foreach ($case in $selCases) {
         $count = @($res.Suites).Count
         $ok = ($res.Mode -eq $case.Mode) -and $count -ge 13 -and ([bool]$res.LedgerVerification -eq $case.Ledger) -and ($case.Count -lt 0 -or $count -eq $case.Count)
         $reason = (@($res.Reasons) -join '; ')
+        if ($case.ContainsKey('Reason') -and $case.Reason) { $ok = $ok -and ($reason -like ('*' + $case.Reason + '*')) }
         Check $case.Id $case.Desc $ok ('mode=' + $res.Mode + ' suites=' + $count + ' ledger=' + $res.LedgerVerification + ' reasons=' + $reason)
     } catch {
         Check $case.Id $case.Desc $false ('threw: ' + $_.Exception.Message)
@@ -377,7 +398,7 @@ $ErrorActionPreference = $savedErrorAction
 Say ('stub git commits: c1=' + $script:Commits['c1'].Substring(0, 8) + ' ... c8=' + $script:Commits['c8'].Substring(0, 8))
 
 $envNames = @('CI_PIPELINE_SOURCE', 'CI_COMMIT_BRANCH', 'CI_COMMIT_TAG', 'CI_DEFAULT_BRANCH', 'CI_COMMIT_REF_NAME', 'CI_MERGE_REQUEST_DIFF_BASE_SHA', 'CI_COMMIT_BEFORE_SHA', 'CI_COMMIT_SHA', 'DQIX_FULL_GATE', 'DQIX_MILESTONE_PIPELINE')
-function Invoke-GateJob([hashtable]$EnvValues) {
+function Invoke-GateJob([hashtable]$EnvValues, [switch]$FullGate) {
     $saved = @{}
     foreach ($name in $envNames) {
         $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
@@ -385,7 +406,9 @@ function Invoke-GateJob([hashtable]$EnvValues) {
     }
     try {
         foreach ($key in $EnvValues.Keys) { [Environment]::SetEnvironmentVariable([string]$key, [string]$EnvValues[$key], 'Process') }
-        return Invoke-Child (Join-Path $selStub 'ci\Invoke-DqixGateJob.ps1') @('-RepoRoot', $selStub)
+        $jobArgs = @('-RepoRoot', $selStub)
+        if ($FullGate) { $jobArgs += '-FullGate' }
+        return Invoke-Child (Join-Path $selStub 'ci\Invoke-DqixGateJob.ps1') $jobArgs
     } finally {
         foreach ($name in $envNames) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
     }
@@ -409,29 +432,111 @@ function Read-GateJob([string]$Text) {
 }
 $c = $script:Commits
 $jobCases = @(
-    @{ Id = 'J1'; Desc = 'tag pipeline selects full gate'; Env = @{ CI_PIPELINE_SOURCE = 'push'; CI_COMMIT_TAG = 'v1.0-audit' }; Mode = 'full'; Reason = 'tag pipeline'; Selection = 'none'; LedgerLine = 'LEDGER|run' },
-    @{ Id = 'J2'; Desc = 'release branch push selects full gate'; Env = @{ CI_PIPELINE_SOURCE = 'push'; CI_COMMIT_BRANCH = 'release/v1.0-integration'; CI_COMMIT_BEFORE_SHA = $c['c1']; CI_COMMIT_SHA = $c['c2'] }; Mode = 'full'; Reason = 'release branch pipeline'; Selection = 'none'; LedgerLine = 'LEDGER|run' },
-    @{ Id = 'J3'; Desc = 'default branch push selects full gate'; Env = @{ CI_PIPELINE_SOURCE = 'push'; CI_COMMIT_BRANCH = 'main'; CI_DEFAULT_BRANCH = 'main'; CI_COMMIT_BEFORE_SHA = $c['c1']; CI_COMMIT_SHA = $c['c2'] }; Mode = 'full'; Reason = 'default branch pipeline'; Selection = 'none'; LedgerLine = 'LEDGER|run' },
-    @{ Id = 'J4'; Desc = 'milestone pipeline selects full gate'; Env = @{ CI_PIPELINE_SOURCE = 'push'; CI_COMMIT_BRANCH = 'work/milestone-1.0'; CI_DEFAULT_BRANCH = 'main'; CI_COMMIT_BEFORE_SHA = $c['c1']; CI_COMMIT_SHA = $c['c2'] }; Mode = 'full'; Reason = 'milestone pipeline'; Selection = 'none'; LedgerLine = 'LEDGER|run' },
-    @{ Id = 'J5'; Desc = 'manual web run selects full gate'; Env = @{ CI_PIPELINE_SOURCE = 'web'; CI_COMMIT_BRANCH = 'work/foo'; CI_DEFAULT_BRANCH = 'main'; CI_COMMIT_SHA = $c['c2'] }; Mode = 'full'; Reason = 'pipeline source is not push or merge_request_event: web'; Selection = 'none'; LedgerLine = 'LEDGER|run' },
-    @{ Id = 'J6'; Desc = 'merge request with missing diff base selects full gate'; Env = @{ CI_PIPELINE_SOURCE = 'merge_request_event'; CI_COMMIT_BRANCH = 'work/foo'; CI_DEFAULT_BRANCH = 'main'; CI_COMMIT_SHA = $c['c2'] }; Mode = 'full'; Reason = 'merge request diff base is missing'; Selection = 'none'; LedgerLine = 'LEDGER|run' },
+    @{ Id = 'J1'; Desc = 'tag pipeline selects full gate'; Env = @{ CI_PIPELINE_SOURCE = 'push'; CI_COMMIT_TAG = 'v1.0-audit' }; Mode = 'full'; Reason = 'tag pipeline'; Selection = 'none'; LedgerLine = 'LEDGER|run'; ScopeSuites = 153 },
+    @{ Id = 'J2'; Desc = 'release branch push selects full gate'; Env = @{ CI_PIPELINE_SOURCE = 'push'; CI_COMMIT_BRANCH = 'release/v1.0-integration'; CI_COMMIT_BEFORE_SHA = $c['c1']; CI_COMMIT_SHA = $c['c2'] }; Mode = 'full'; Reason = 'release branch pipeline'; Selection = 'none'; LedgerLine = 'LEDGER|run'; ScopeSuites = 153 },
+    @{ Id = 'J3'; Desc = 'default branch push selects full gate'; Env = @{ CI_PIPELINE_SOURCE = 'push'; CI_COMMIT_BRANCH = 'main'; CI_DEFAULT_BRANCH = 'main'; CI_COMMIT_BEFORE_SHA = $c['c1']; CI_COMMIT_SHA = $c['c2'] }; Mode = 'full'; Reason = 'default branch pipeline'; Selection = 'none'; LedgerLine = 'LEDGER|run'; ScopeSuites = 153 },
+    @{ Id = 'J4'; Desc = 'milestone pipeline selects full gate'; Env = @{ CI_PIPELINE_SOURCE = 'push'; CI_COMMIT_BRANCH = 'work/milestone-1.0'; CI_DEFAULT_BRANCH = 'main'; CI_COMMIT_BEFORE_SHA = $c['c1']; CI_COMMIT_SHA = $c['c2'] }; Mode = 'full'; Reason = 'milestone pipeline'; Selection = 'none'; LedgerLine = 'LEDGER|run'; ScopeSuites = 153 },
+    @{ Id = 'J5'; Desc = 'manual web run selects full gate'; Env = @{ CI_PIPELINE_SOURCE = 'web'; CI_COMMIT_BRANCH = 'work/foo'; CI_DEFAULT_BRANCH = 'main'; CI_COMMIT_SHA = $c['c2'] }; Mode = 'full'; Reason = 'pipeline source is not push or merge_request_event: web'; Selection = 'none'; LedgerLine = 'LEDGER|run'; ScopeSuites = 153 },
+    @{ Id = 'J6'; Desc = 'merge request with missing diff base selects full gate'; Env = @{ CI_PIPELINE_SOURCE = 'merge_request_event'; CI_COMMIT_BRANCH = 'work/foo'; CI_DEFAULT_BRANCH = 'main'; CI_COMMIT_SHA = $c['c2'] }; Mode = 'full'; Reason = 'merge request diff base is missing'; Selection = 'none'; LedgerLine = 'LEDGER|run'; ScopeSuites = 153 },
     @{ Id = 'J7'; Desc = 'branch push docs change runs affected 13 suites, no ledger'; Env = @{ CI_PIPELINE_SOURCE = 'push'; CI_COMMIT_BRANCH = 'work/foo'; CI_DEFAULT_BRANCH = 'main'; CI_COMMIT_BEFORE_SHA = $c['c1']; CI_COMMIT_SHA = $c['c2'] }; Mode = 'affected'; Reason = ''; Selection = '13'; LedgerLine = 'LEDGER|skipped' },
     @{ Id = 'J8'; Desc = 'merge request coverage change selects affected suites and runs the ledger verifier'; Env = @{ CI_PIPELINE_SOURCE = 'merge_request_event'; CI_COMMIT_BRANCH = 'work/foo'; CI_DEFAULT_BRANCH = 'main'; CI_MERGE_REQUEST_DIFF_BASE_SHA = $c['c1']; CI_COMMIT_SHA = $c['c4'] }; Mode = 'affected'; Reason = ''; Selection = ''; LedgerLine = 'LEDGER|run' },
     @{ Id = 'J9'; Desc = 'branch push coverage-only change runs the ledger verifier'; Env = @{ CI_PIPELINE_SOURCE = 'push'; CI_COMMIT_BRANCH = 'work/foo'; CI_DEFAULT_BRANCH = 'main'; CI_COMMIT_BEFORE_SHA = $c['c3']; CI_COMMIT_SHA = $c['c4'] }; Mode = 'affected'; Reason = ''; Selection = ''; LedgerLine = 'LEDGER|run' },
-    @{ Id = 'J10'; Desc = 'branch push path that matches nothing selects full gate'; Env = @{ CI_PIPELINE_SOURCE = 'push'; CI_COMMIT_BRANCH = 'work/foo'; CI_DEFAULT_BRANCH = 'main'; CI_COMMIT_BEFORE_SHA = $c['c4']; CI_COMMIT_SHA = $c['c5'] }; Mode = 'full'; Reason = 'unmatched path: src/DqixDesktop/UnknownThing/foo.xyz'; Selection = 'none'; LedgerLine = 'LEDGER|run' },
-    @{ Id = 'J11'; Desc = 'merge request Shell change runs affected 144 suites, no ledger'; Env = @{ CI_PIPELINE_SOURCE = 'merge_request_event'; CI_COMMIT_BRANCH = 'work/foo'; CI_DEFAULT_BRANCH = 'main'; CI_MERGE_REQUEST_DIFF_BASE_SHA = $c['c5']; CI_COMMIT_SHA = $c['c6'] }; Mode = 'affected'; Reason = ''; Selection = '144'; LedgerLine = 'LEDGER|skipped' },
+    @{ Id = 'J10'; Desc = 'branch push path that matches nothing selects full gate'; Env = @{ CI_PIPELINE_SOURCE = 'push'; CI_COMMIT_BRANCH = 'work/foo'; CI_DEFAULT_BRANCH = 'main'; CI_COMMIT_BEFORE_SHA = $c['c4']; CI_COMMIT_SHA = $c['c5'] }; Mode = 'full'; Reason = 'unmatched path: src/DqixDesktop/UnknownThing/foo.xyz'; Selection = 'none'; LedgerLine = 'LEDGER|run'; ScopeSuites = 153 },
+    # Expected values changed with the D1 fix (76d2d80): was affected 144 suites, no ledger.
+    @{ Id = 'J11'; Desc = 'merge request Shell change selects the full 153 suites and the ledger (D1)'; Env = @{ CI_PIPELINE_SOURCE = 'merge_request_event'; CI_COMMIT_BRANCH = 'work/foo'; CI_DEFAULT_BRANCH = 'main'; CI_MERGE_REQUEST_DIFF_BASE_SHA = $c['c5']; CI_COMMIT_SHA = $c['c6'] }; Mode = 'full'; Reason = 'full-gate path: src/DqixDesktop/Shell/NewThing.cs'; Selection = 'none'; LedgerLine = 'LEDGER|run'; ScopeSuites = 153 },
     @{ Id = 'J12'; Desc = 'merge request manifest change runs the ledger verifier with 13 suites'; Env = @{ CI_PIPELINE_SOURCE = 'merge_request_event'; CI_COMMIT_BRANCH = 'work/foo'; CI_DEFAULT_BRANCH = 'main'; CI_MERGE_REQUEST_DIFF_BASE_SHA = $c['c6']; CI_COMMIT_SHA = $c['c7'] }; Mode = 'affected'; Reason = ''; Selection = '13'; LedgerLine = 'LEDGER|run' },
     @{ Id = 'J13'; Desc = 'merge request ledger change runs the ledger verifier with 13 suites'; Env = @{ CI_PIPELINE_SOURCE = 'merge_request_event'; CI_COMMIT_BRANCH = 'work/foo'; CI_DEFAULT_BRANCH = 'main'; CI_MERGE_REQUEST_DIFF_BASE_SHA = $c['c7']; CI_COMMIT_SHA = $c['c8'] }; Mode = 'affected'; Reason = ''; Selection = '13'; LedgerLine = 'LEDGER|run' },
-    @{ Id = 'J14'; Desc = 'merge request with an empty diff fails closed to the full gate (never empty)'; Env = @{ CI_PIPELINE_SOURCE = 'merge_request_event'; CI_COMMIT_BRANCH = 'work/foo'; CI_DEFAULT_BRANCH = 'main'; CI_MERGE_REQUEST_DIFF_BASE_SHA = $c['c8']; CI_COMMIT_SHA = $c['c8'] }; Mode = 'full'; Reason = 'git diff failed for merge request'; Selection = 'none'; LedgerLine = 'LEDGER|run' }
+    # Expected reason changed with the D3 fix (76d2d80): an empty diff used to report the same
+    # text as a real git failure ("git diff failed for merge request"). Now it has its own text.
+    @{ Id = 'J14'; Desc = 'merge request with an empty diff fails closed to the full gate with the empty-diff reason (D3)'; Env = @{ CI_PIPELINE_SOURCE = 'merge_request_event'; CI_COMMIT_BRANCH = 'work/foo'; CI_DEFAULT_BRANCH = 'main'; CI_MERGE_REQUEST_DIFF_BASE_SHA = $c['c8']; CI_COMMIT_SHA = $c['c8'] }; Mode = 'full'; Reason = 'empty merge request diff; fail closed to the full gate'; Selection = 'none'; LedgerLine = 'LEDGER|run'; ScopeSuites = 153 },
+    @{ Id = 'J15'; Desc = 'branch push with an empty diff fails closed to the full gate with the empty-diff reason (D3)'; Env = @{ CI_PIPELINE_SOURCE = 'push'; CI_COMMIT_BRANCH = 'work/foo'; CI_DEFAULT_BRANCH = 'main'; CI_COMMIT_BEFORE_SHA = $c['c8']; CI_COMMIT_SHA = $c['c8'] }; Mode = 'full'; Reason = 'empty branch push diff; fail closed to the full gate'; Selection = 'none'; LedgerLine = 'LEDGER|run'; ScopeSuites = 153 },
+    @{ Id = 'J16'; Desc = 'branch push with a diff that git cannot compute still reports git diff failed (D3)'; Env = @{ CI_PIPELINE_SOURCE = 'push'; CI_COMMIT_BRANCH = 'work/foo'; CI_DEFAULT_BRANCH = 'main'; CI_COMMIT_BEFORE_SHA = 'dddddddddddddddddddddddddddddddddddddddd'; CI_COMMIT_SHA = $c['c8'] }; Mode = 'full'; Reason = 'git diff failed for branch push'; Selection = 'none'; LedgerLine = 'LEDGER|run'; ScopeSuites = 153 }
 )
 foreach ($case in $jobCases) {
     $run = Invoke-GateJob $case.Env
     $g = Read-GateJob $run.Text
     $selOk = if ($case.Selection -eq '') { $g.Selection -match '^\d+$' -and [int]$g.Selection -ge 13 } else { $g.Selection -eq $case.Selection }
     $ok = ($run.ExitCode -eq 0) -and ($g.Mode -eq $case.Mode) -and ($g.LedgerLine -like ($case.LedgerLine + '*')) -and $selOk -and ($case.Reason -eq '' -or $g.Reasons -like ('*' + $case.Reason + '*'))
+    if ($case.ContainsKey('ScopeSuites')) { $ok = $ok -and ($g.ScopeSuites -eq $case.ScopeSuites) }
     $fullNote = if ($case.Mode -eq 'full') { ' (full mode prints CI-SCOPE suites=' + $g.ScopeSuites + ' and passes no selection file; the gate runs its full 153-suite list)' } else { '' }
     Check $case.Id $case.Desc $ok ('exit=' + $run.ExitCode + ' mode=' + $g.Mode + ' suites=' + $g.ScopeSuites + ' changed=' + $g.Changed + ' ledger=' + $g.Ledger + ' selection=' + $g.Selection + ' ledgerLine=' + $g.LedgerLine + ' reasons=' + $g.Reasons + $fullNote)
 }
+
+# J17 (D2): the local FullGate switch prints CI-SCOPE mode=full suites=153 ledger=True changed=0
+# reasons=FullGate switch. Old behavior at 5cf80e1 printed suites=0 because the full branch
+# never asked the selector for the suite list.
+$j17 = Invoke-GateJob @{} -FullGate
+$g17 = Read-GateJob $j17.Text
+$j17Ok = ($j17.ExitCode -eq 0) -and ($g17.Mode -eq 'full') -and ($g17.ScopeSuites -eq 153) -and ($g17.Ledger -eq 'True') -and ($g17.Changed -eq 0) -and ($g17.Reasons -eq 'FullGate switch') -and ($g17.Selection -eq 'none') -and ($g17.LedgerLine -like 'LEDGER|run*')
+Check 'J17' 'FullGate switch prints CI-SCOPE mode=full suites=153 ledger=True changed=0 reasons=FullGate switch (D2)' $j17Ok ('exit=' + $j17.ExitCode + ' mode=' + $g17.Mode + ' suites=' + $g17.ScopeSuites + ' changed=' + $g17.Changed + ' ledger=' + $g17.Ledger + ' selection=' + $g17.Selection + ' ledgerLine=' + $g17.LedgerLine + ' reasons=' + $g17.Reasons)
+
+# ------------------------------------------------- section E: D6 allowlist drift check
+Say ''
+Say '== E. Real validate-stage allowlist block, stub repo =='
+# A full validate stage cannot run on this PC: dotnet is 5.0.301, the pin is 10.0.405, and
+# tools/ffmpeg/ffmpeg.exe is absent. So this section extracts the allowlist check block from the
+# release ci/Run-DqixPipeline.ps1 verbatim and runs it with the same Fail/Passed semantics. It is
+# a partial scan of one real check, not a full validate-stage run.
+$driftRoot = Join-Path $WorkRoot 'drift-stub'
+if (Test-Path -LiteralPath $driftRoot) { Remove-Item -LiteralPath $driftRoot -Recurse -Force }
+New-Item -ItemType Directory -Path (Join-Path $driftRoot 'scripts') -Force | Out-Null
+Copy-ReleaseFile 'scripts/Test-DqixPublicReadiness.ps1' $driftRoot
+$blockMatch = [regex]::Match($pipeSource, "(?s)Write-Step 'validate: gate skip allowlist matches the pipeline copy'.*?Passed \('the gate skip allowlist and the pipeline copy match[^\r\n]*")
+$d6Block = $blockMatch.Value
+$pipeListMatch = [regex]::Match($pipeSource, '(?s)\$allowedSkipNames\s*=\s*@\((.*?)\)')
+$pipeListNames = @([regex]::Matches($pipeListMatch.Groups[1].Value, "'([^']+\.ps1)'") | ForEach-Object { $_.Groups[1].Value })
+$blockHarness = Join-Path $WorkRoot 'validate-allowlist-block.ps1'
+$blockWrapper = @'
+param([string]$RepoRoot, [string]$NamesFile)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$script:CurrentStage = 'validate'
+$script:Checks = 0
+$allowedSkipNames = @(Get-Content -LiteralPath $NamesFile -Encoding UTF8 | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_.Length -gt 0 })
+function Write-Step([string]$Text) { Write-Host ('-- ' + $Text) }
+function Fail([string]$Text) { throw ('PIPELINE FAILED [' + $script:CurrentStage + ']: ' + $Text) }
+function Passed([string]$Text) { $script:Checks++; Write-Host ('PASS ' + $Text) }
+try {
+__BLOCK__
+    Write-Host 'VALIDATE-BLOCK: PASS'
+    exit 0
+} catch {
+    Write-Host 'VALIDATE-BLOCK: FAIL'
+    Write-Host $_.Exception.Message
+    exit 1
+}
+'@
+Set-Content -LiteralPath $blockHarness -Value ($blockWrapper.Replace('__BLOCK__', $d6Block)) -Encoding ASCII
+$namesFile = Join-Path $WorkRoot 'pipeline-allowlist-names.txt'
+Set-Content -LiteralPath $namesFile -Value $pipeListNames -Encoding ASCII
+$eControl = Invoke-Child $blockHarness @('-RepoRoot', $driftRoot, '-NamesFile', $namesFile)
+Check 'E0' 'extracted allowlist block exists in the release pipeline and control copy matches' ($blockMatch.Success -and $eControl.ExitCode -eq 0 -and $eControl.Text -match 'the gate skip allowlist and the pipeline copy match \(12 suites\)') ('blockChars=' + $d6Block.Length + ' exit=' + $eControl.ExitCode + ' text=' + [regex]::Replace($eControl.Text.Trim(), '\s+', ' '))
+# Drift 1: the gate adds a name the pipeline copy does not have.
+$gateDrift = Join-Path $WorkRoot 'gate-drift1'
+if (Test-Path -LiteralPath $gateDrift) { Remove-Item -LiteralPath $gateDrift -Recurse -Force }
+New-Item -ItemType Directory -Path (Join-Path $gateDrift 'scripts') -Force | Out-Null
+Copy-ReleaseFile 'scripts/Test-DqixPublicReadiness.ps1' $gateDrift
+$gateDriftPath = Join-Path $gateDrift 'scripts\Test-DqixPublicReadiness.ps1'
+$gateDriftText = Get-Content -LiteralPath $gateDriftPath -Raw -Encoding UTF8
+$gateDriftText = $gateDriftText.Replace("'Test-DqixTextureEvidence.ps1' = 'UNPACKED ani arrow0.spr is absent from this checkout'", "'Test-DqixTextureEvidence.ps1' = 'UNPACKED ani arrow0.spr is absent from this checkout'`r`n    'Test-DqixDriftExtra.ps1' = 'injected drift name for the audit'")
+Set-Content -LiteralPath $gateDriftPath -Value $gateDriftText -Encoding UTF8 -NoNewline
+$e1 = Invoke-Child $blockHarness @('-RepoRoot', $gateDrift, '-NamesFile', $namesFile)
+Check 'E1' 'gate allowlist with an extra name fails the validate check (D6 drift)' ($e1.ExitCode -ne 0 -and (Test-ContainsCompact $e1.Text 'the gate skip allowlist and the pipeline copy differ: only in gate=[Test-DqixDriftExtra.ps1]; only in pipeline=[]') -and $e1.Text -match 'PIPELINE FAILED \[validate\]') ('exit=' + $e1.ExitCode + ' text=' + [regex]::Replace($e1.Text.Trim(), '\s+', ' '))
+# Drift 2: the pipeline copy has a name the gate does not have.
+$namesDrift = Join-Path $WorkRoot 'pipeline-allowlist-drift.txt'
+Set-Content -LiteralPath $namesDrift -Value @($pipeListNames + 'Test-DqixDriftExtra.ps1') -Encoding ASCII
+$e2 = Invoke-Child $blockHarness @('-RepoRoot', $driftRoot, '-NamesFile', $namesDrift)
+Check 'E2' 'pipeline copy with an extra name fails the validate check (D6 drift)' ($e2.ExitCode -ne 0 -and (Test-ContainsCompact $e2.Text 'the gate skip allowlist and the pipeline copy differ: only in gate=[]; only in pipeline=[Test-DqixDriftExtra.ps1]') -and $e2.Text -match 'PIPELINE FAILED \[validate\]') ('exit=' + $e2.ExitCode + ' text=' + [regex]::Replace($e2.Text.Trim(), '\s+', ' '))
+# Drift 3: the gate allowlist is removed entirely; the check must fail closed.
+$gateNoList = Join-Path $WorkRoot 'gate-drift3'
+if (Test-Path -LiteralPath $gateNoList) { Remove-Item -LiteralPath $gateNoList -Recurse -Force }
+New-Item -ItemType Directory -Path (Join-Path $gateNoList 'scripts') -Force | Out-Null
+Copy-ReleaseFile 'scripts/Test-DqixPublicReadiness.ps1' $gateNoList
+$gateNoListPath = Join-Path $gateNoList 'scripts\Test-DqixPublicReadiness.ps1'
+$gateNoListText = [regex]::Replace((Get-Content -LiteralPath $gateNoListPath -Raw -Encoding UTF8), '(?s)\$script:AllowedSkips = \[ordered\]@\{.*?\}', '$script:AllowedSkips = [ordered]@{}')
+Set-Content -LiteralPath $gateNoListPath -Value $gateNoListText -Encoding UTF8 -NoNewline
+$e3 = Invoke-Child $blockHarness @('-RepoRoot', $gateNoList, '-NamesFile', $namesFile)
+Check 'E3' 'unreadable or empty gate allowlist fails the validate check (D6 fail closed)' ($e3.ExitCode -ne 0 -and $e3.Text -match 'the skip allowlist in scripts/Test-DqixPublicReadiness\.ps1 is empty or unreadable') ('exit=' + $e3.ExitCode + ' text=' + [regex]::Replace($e3.Text.Trim(), '\s+', ' '))
 
 # ------------------------------------------------------------------------- summary
 Say ''
