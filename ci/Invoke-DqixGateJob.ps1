@@ -33,8 +33,8 @@ function Test-Truthy([string]$Value) {
 }
 function Get-GitChangedPaths([string]$Base, [string]$Head) {
     $out = & git -C $RepoRoot diff --name-only $Base $Head 2>&1
-    if ($LASTEXITCODE -ne 0) { return $null }
-    return @($out | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_.Length -gt 0 })
+    if ($LASTEXITCODE -ne 0) { return [pscustomobject]@{ Ok = $false; Paths = @() } }
+    return [pscustomobject]@{ Ok = $true; Paths = @($out | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_.Length -gt 0 }) }
 }
 
 $mode = 'affected'
@@ -69,8 +69,13 @@ if ($FullGate) {
         if ([string]::IsNullOrWhiteSpace($base) -or [string]::IsNullOrWhiteSpace($head)) {
             $isFull = $true; [void]$reasons.Add('merge request diff base is missing')
         } else {
-            $changed = Get-GitChangedPaths $base $head
-            if ($null -eq $changed) { $isFull = $true; [void]$reasons.Add('git diff failed for merge request') }
+            $diff = Get-GitChangedPaths $base $head
+            if (!$diff.Ok) {
+                $isFull = $true; [void]$reasons.Add('git diff failed for merge request')
+            } else {
+                $changed = @($diff.Paths)
+                if ($changed.Count -eq 0) { $isFull = $true; [void]$reasons.Add('empty merge request diff; fail closed to the full gate') }
+            }
         }
     } elseif ($source -eq 'push') {
         $base = [string]$env:CI_COMMIT_BEFORE_SHA
@@ -78,8 +83,13 @@ if ($FullGate) {
         if ([string]::IsNullOrWhiteSpace($base) -or $base -match '^0+$' -or [string]::IsNullOrWhiteSpace($head)) {
             $isFull = $true; [void]$reasons.Add('push before-SHA is missing or zero')
         } else {
-            $changed = Get-GitChangedPaths $base $head
-            if ($null -eq $changed) { $isFull = $true; [void]$reasons.Add('git diff failed for branch push') }
+            $diff = Get-GitChangedPaths $base $head
+            if (!$diff.Ok) {
+                $isFull = $true; [void]$reasons.Add('git diff failed for branch push')
+            } else {
+                $changed = @($diff.Paths)
+                if ($changed.Count -eq 0) { $isFull = $true; [void]$reasons.Add('empty branch push diff; fail closed to the full gate') }
+            }
         }
     }
 }
@@ -91,8 +101,9 @@ if (!$isFull) {
     } elseif (![string]::IsNullOrWhiteSpace($BaseRef) -or ![string]::IsNullOrWhiteSpace($HeadRef)) {
         $base = if ([string]::IsNullOrWhiteSpace($BaseRef)) { 'HEAD~1' } else { $BaseRef }
         $head = if ([string]::IsNullOrWhiteSpace($HeadRef)) { 'HEAD' } else { $HeadRef }
-        $changed = Get-GitChangedPaths $base $head
-        if ($null -eq $changed) { throw ('git diff failed for ' + $base + '..' + $head) }
+        $diff = Get-GitChangedPaths $base $head
+        if (!$diff.Ok) { throw ('git diff failed for ' + $base + '..' + $head) }
+        $changed = @($diff.Paths)
     }
 }
 
@@ -102,7 +113,11 @@ $tempDir = Join-Path ([IO.Path]::GetTempPath()) ('dqix-ci-scope-' + [guid]::NewG
 $selectionFile = Join-Path $tempDir 'selected-suites.txt'
 try {
     if ($isFull) {
-        $selection = [pscustomobject]@{ Mode = 'full'; Suites = @(); LedgerVerification = $true; Reasons = @($reasons); ChangedPaths = @($changed) }
+        # Ask the selector for the full suite list so CI-SCOPE prints the real suite count
+        # (153), not 0. The pipeline is not given a selection file in full mode.
+        $fullSelection = & $selector -RepoRoot $RepoRoot -Full
+        if ($null -eq $fullSelection) { throw 'Suite selector returned no result.' }
+        $selection = [pscustomobject]@{ Mode = 'full'; Suites = @($fullSelection.Suites); LedgerVerification = $true; Reasons = @($reasons); ChangedPaths = @($changed) }
     } else {
         $changedFile = Join-Path $tempDir 'changed-paths.txt'
         Set-Content -LiteralPath $changedFile -Value @($changed) -Encoding ASCII

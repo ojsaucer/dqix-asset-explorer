@@ -21,6 +21,7 @@
     "data/**",
     "src/DqixDesktop/**/*.csproj",
     "src/DqixDesktop/Launchers/**",
+    "src/DqixDesktop/Shell/**",
     "tests/**/*.json",
     "tests/**/*.csv"
   ],
@@ -61,10 +62,6 @@
     "Test-DqixExternalDriveSimulation.ps1"
   ],
   "Rules": [
-    {
-      "Patterns": ["src/DqixDesktop/Shell/**"],
-      "Areas": ["shell", "workspace", "export", "archive", "research", "graphics", "model", "maps", "player", "symbols", "fonts", "audio", "coverage", "general"]
-    },
     {
       "Patterns": ["src/DqixDesktop/Analysis/**"],
       "Areas": ["coverage", "graphics", "symbols", "general", "model"]

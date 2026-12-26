@@ -70,6 +70,15 @@ $script:Pin = @{
 }
 $script:CurrentStage = $Stage
 $script:Checks = 0
+# Copy of the gate skip allowlist, names only, so the test stage can classify GATE-SUITE skip
+# lines. The validate stage compares it with scripts/Test-DqixPublicReadiness.ps1 and fails when
+# the two lists differ, so the copies cannot drift apart silently.
+$allowedSkipNames = @(
+    'Test-DqixPreviewBackground.ps1', 'Test-DqixSymbolNativeAudit.ps1', 'Test-DqixOptionalFonts.ps1',
+    'Test-DqixFontSealedExport.ps1', 'Test-DqixMapGeometryContract.ps1', 'Test-DqixGpcVerifier.ps1',
+    'Test-DqixObg.ps1', 'Test-DqixOverlayEvidence.ps1', 'Test-DqixPlayerPreviewRealSample.ps1',
+    'Test-DqixPlayerPreviewWorkspaceInventory.ps1', 'Test-DqixTextureCoverage.ps1', 'Test-DqixTextureEvidence.ps1'
+)
 
 function Write-Step([string]$Text) { Write-Host ('-- ' + $Text) }
 function Fail([string]$Text) { throw ('PIPELINE FAILED [' + $script:CurrentStage + ']: ' + $Text) }
@@ -273,6 +282,21 @@ function Invoke-ValidateStage {
     Assert-Sha256 $script:Pin.ApiculaPath $script:Pin.ApiculaSha256 'Apicula'
     Assert-Sha256 $script:Pin.FfmpegPath $script:Pin.FfmpegSha256 'FFmpeg'
 
+    Write-Step 'validate: gate skip allowlist matches the pipeline copy'
+    $gateScript = Join-Path $RepoRoot 'scripts\Test-DqixPublicReadiness.ps1'
+    if (!(Test-Path -LiteralPath $gateScript -PathType Leaf)) { Fail 'scripts/Test-DqixPublicReadiness.ps1 is missing.' }
+    $gateSource = Get-Content -LiteralPath $gateScript -Raw -Encoding UTF8
+    $allowBlock = [regex]::Match($gateSource, '(?s)\$script:AllowedSkips\s*=\s*\[ordered\]@\{(.*?)\}')
+    if (!$allowBlock.Success) { Fail 'cannot read the skip allowlist from scripts/Test-DqixPublicReadiness.ps1.' }
+    $gateAllowNames = @([regex]::Matches($allowBlock.Groups[1].Value, "'([^']+\.ps1)'\s*=\s*'") | ForEach-Object { $_.Groups[1].Value })
+    if ($gateAllowNames.Count -eq 0) { Fail 'the skip allowlist in scripts/Test-DqixPublicReadiness.ps1 is empty or unreadable.' }
+    $onlyGate = @($gateAllowNames | Where-Object { $allowedSkipNames -notcontains $_ })
+    $onlyPipeline = @($allowedSkipNames | Where-Object { $gateAllowNames -notcontains $_ })
+    if ($onlyGate.Count -gt 0 -or $onlyPipeline.Count -gt 0) {
+        Fail ('the gate skip allowlist and the pipeline copy differ: only in gate=[' + ($onlyGate -join ', ') + ']; only in pipeline=[' + ($onlyPipeline -join ', ') + '].')
+    }
+    Passed ('the gate skip allowlist and the pipeline copy match (' + $gateAllowNames.Count + ' suites)')
+
     # The test registry check (Test-DqixTestRegistry.ps1) runs once, as a gate suite. Running it
     # here as well duplicated the same work in validate:repository and test:rom-free-gate.
 }
@@ -435,12 +459,6 @@ function Invoke-TestStage {
             if ($text -notmatch 'SKIPS:\s*\d+\s+skip report') { [void][int]::TryParse($fields[4], [ref]$suiteExit); $skipCount += $suiteExit }
         }
     }
-    $allowedSkipNames = @(
-        'Test-DqixPreviewBackground.ps1', 'Test-DqixSymbolNativeAudit.ps1', 'Test-DqixOptionalFonts.ps1',
-        'Test-DqixFontSealedExport.ps1', 'Test-DqixMapGeometryContract.ps1', 'Test-DqixGpcVerifier.ps1',
-        'Test-DqixObg.ps1', 'Test-DqixOverlayEvidence.ps1', 'Test-DqixPlayerPreviewRealSample.ps1',
-        'Test-DqixPlayerPreviewWorkspaceInventory.ps1', 'Test-DqixTextureCoverage.ps1', 'Test-DqixTextureEvidence.ps1'
-    )
     $unexpectedSkips = @($skippedSuiteNames | Where-Object { $allowedSkipNames -notcontains $_ } | Select-Object -Unique)
     $failedSuites = @(Get-FailedSuiteList -SuiteLines $suiteLines)
     $failureMessage = $null

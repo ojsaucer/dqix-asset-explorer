@@ -531,10 +531,6 @@ try {
     if ($null -eq $previousCompileCache) { Remove-Item Env:DQIX_COMPILE_CACHE -ErrorAction SilentlyContinue } else { $env:DQIX_COMPILE_CACHE = $previousCompileCache }
     [void](Remove-DqixCompileCache $compileCache)
 }
-if ($null -ne $gateError) {
-    if (-not [string]::IsNullOrWhiteSpace($JunitPath)) { Write-JunitReport $JunitPath $script:suiteTimings $gateClock.Elapsed.TotalMilliseconds }
-    throw $gateError
-}
 $summaryClock = [Diagnostics.Stopwatch]::StartNew()
 if($script:skips.Count -gt 0){
     $skipSuites = @($script:skips | Select-Object -ExpandProperty Suite -Unique)
@@ -560,8 +556,13 @@ if ($isFullGate) {
     if ($skippedSuites -ne $script:AllowedSkips.Count) { $policyFailures += ('full gate skipped ' + $skippedSuites + ' suites, the allowlist has ' + $script:AllowedSkips.Count) }
     if ($missingAllowed.Count -gt 0) { $policyFailures += ('allowlisted suites did not report skipped: ' + ($missingAllowed -join ', ')) }
 }
+if ($null -ne $gateError) { $policyFailures += ('gate error: ' + $gateError.Exception.Message) }
 $policyOk = $policyFailures.Count -eq 0
 Write-Output ("GATE-COUNTS|passed=" + $passedSuites + "|skipped=" + $skippedSuites + "|failed=" + $failedSuites + "|total=" + $totalSuites + "|full=" + $(if ($isFullGate) { '1' } else { '0' }) + "|policy=" + $(if ($policyOk) { 'PASS' } else { 'FAIL' }))
+if ($null -ne $gateError) {
+    if (-not [string]::IsNullOrWhiteSpace($JunitPath)) { Write-JunitReport $JunitPath $script:suiteTimings $gateClock.Elapsed.TotalMilliseconds }
+    throw $gateError
+}
 if (!$policyOk) {
     if (-not [string]::IsNullOrWhiteSpace($JunitPath)) { Write-JunitReport $JunitPath $script:suiteTimings $gateClock.Elapsed.TotalMilliseconds }
     throw ('ROM-free readiness gate policy failed: ' + ($policyFailures -join '; '))
