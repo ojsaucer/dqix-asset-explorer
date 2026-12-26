@@ -1,0 +1,5 @@
+VALIDATE-EXIT=2
+VALIDATE-OUT=DQIXAssetExplorer-0a822d4863bc.exe : No prepared workspace was found. | At J:\v1-final-0a822d4-2026-12-25\harness\Check-PointerDeniedValidate.ps1:7 char:12 | +     $out = & $exe -ValidateOnly -Workspace $ws 2>&1 | Out-String | +            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ |     + CategoryInfo          : NotSpecified: (No prepared workspace was found.:String) [], RemoteException |     + FullyQualifiedErrorId : NativeCommandError |   |  | Why: The pointer in a5bbe96f69256d97 cannot be read: Access to the path  | 'C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\prepared-workspace.json' is denied. |  | Data workspace: C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97 (parameter) |  | Prepare the ROM once, then start this program again: |  |   DQIXAssetExplorer.exe -Prepare "<rom>" -Workspace "C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97"
+SELFTEST-EXIT=2
+SELFTEST-OUT=SELFTEST FAIL: no prepared workspace
+RESTORED-READABLE=True

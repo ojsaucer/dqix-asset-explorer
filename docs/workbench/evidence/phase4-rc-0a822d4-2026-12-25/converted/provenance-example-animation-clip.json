@@ -1,0 +1,13 @@
+{
+  "Kind": "dqix-converted-export",
+  "ResourceId": "fat:1475!34!1",
+  "OriginalPath": "data/data/bin/btarc.nsarc!eb0000.chr!eb0000.nsbca",
+  "Family": "animation",
+  "Format": "BCA0",
+  "Converter": "animation-clip",
+  "OutputKind": "json",
+  "SourceSHA256": "eda23be4cb740fcc3b3cde0a4b8362ec6954ab7a520b537fc89302e8ea8ffdb0",
+  "Files": [
+    {"Name": "clip.json", "Bytes": 2347, "SHA256": "124db70495de456fccf8326a06691fc3d3b5f41ab85d902608a149beb771ff53"}
+  ]
+}

@@ -1,0 +1,30 @@
+Packages root: C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\b-251d452f2153\UNPACKED
+Data workspace: C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97 (parameter)
+Checkpoint: C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\b-251d452f2153\checkpoint\viewer-checkpoint.json
+Manifests: C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\b-251d452f2153\TEXTURE_LIBRARY
+Cache: C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\startup-cache state=warm
+Resolved rows: 268, map rows: 268
+PASS: section opens: Textures
+PASS: section opens: Sprites
+PASS: section opens: Maps
+PASS: section opens: Models
+PASS: section opens: Fonts
+PASS: section opens: Symbols
+PASS: section opens: Audio
+PASS: section opens: Player Preview
+PASS: section opens: All Files
+PASS: section opens: Text
+PASS: section opens: Animations
+PASS: section opens: Movies
+PASS: section opens: Models controls
+PASS: section opens: Audio controls
+PASS: section opens: All Files page controls
+PASS: section opens: Dialogue controls
+PASS: section opens: Gameplay controls
+PASS: section opens: Font controls
+PASS: section opens: Textures controls
+PASS: section opens: Sprite controls
+PASS: section opens: Map controls
+PASS: section opens: Movie controls
+PASS: section opens: Animation controls
+SELF-CHECK: all sections opened

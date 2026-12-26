@@ -1,0 +1,3 @@
+compile ok
+Independent container review passed: 369 checks; rows=104031; NARC=6049 routed=6049; PAC=466 routed=466; PACdesc=2087/2087 (BEFF routed=1); CountOffset=5 routed, 85 generic inspector, 85 sections matched; GPC1=2 routed, 4 child NARC routed; panelContainers=5928; samples=5 (82 members, 20 extracted); scanMs=1930; cachedPanelMs=1332; scanCachedMs=1487; inventoryLoadMs=5150
+containers-adapted-exit=0

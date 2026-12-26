@@ -1,0 +1,11 @@
+﻿validate-prepared	DONE	ms=48122 out=[Cache: C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\startup-cache state=warm | Resolved rows: 268, map rows: 268 | startup ok (Ready)] err=[]
+VALIDATE-PREPARED	FAIL	exit=
+selfcheck-prepared	DONE	ms=65794 out=[PASS: section opens: Movie controls | PASS: section opens: Animation controls | SELF-CHECK: all sections opened] err=[]
+SELFCHECK-PREPARED	FAIL	exit=
+validate-parent	DONE	ms=47507 out=[Cache: C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\startup-cache state=cold | Resolved rows: 268, map rows: 268 | startup ok (Ready)] err=[]
+VALIDATE-PARENT-WRONG-FOLDER	CHECK	exit= (expected 2 with a plain sentence)
+validate-missing	DONE	ms=270 out=[] err=[The workspace folder is not there: C:\Users\johnn\AppData\Local\Temp\dqix-no-such-workspace-xyz. Choose a folder that exists, then run again.]
+VALIDATE-MISSING-FOLDER	CHECK	exit= (expected 2 with a plain sentence)
+validate-noargs	DONE	ms=88612 out=[Cache: C:\Users\johnn\Desktop\1TestBuild\startup-cache state=warm | Resolved rows: 268, map rows: 268 | startup ok (Ready)] err=[]
+VALIDATE-NO-ARGS	CHECK	exit=
+END	INFO	time=2026-12-25 19:36:29

@@ -1,0 +1,15 @@
+Kind=dqix-converted-export-batch
+Destination=J:\v1-final-0a822d4-2026-12-25\exports\converted-check\batch-194325
+Status=complete
+Total=6
+Written=5
+Refused=1
+Failed=0
+Cancelled=no
+
+PASS	fat:0	J:\v1-final-0a822d4-2026-12-25\exports\converted-check\batch-194325\overlay\overlay_0000.bin.converted	code-array	member.c
+PASS	fat:97!0!3	J:\v1-final-0a822d4-2026-12-25\exports\converted-check\batch-194325\data\data\ani\bgii21.gp2!bgii21_it.pac!lay_iie.lia.converted	screen-layer	screen-layer.csv;screen-layer.json;screen-layer.txt
+PASS	fat:1475!34!1	J:\v1-final-0a822d4-2026-12-25\exports\converted-check\batch-194325\data\data\bin\btarc.nsarc!eb0000.chr!eb0000.nsbca.converted	animation-clip	clip.json
+PASS	fat:4988!1	J:\v1-final-0a822d4-2026-12-25\exports\converted-check\batch-194325\data\data\map\B01M05.ambl!B01M0500.dat.converted	text-table	table.csv;table.json;table.txt
+PASS	fat:7514!0!0	J:\v1-final-0a822d4-2026-12-25\exports\converted-check\batch-194325\data\data\tmap\tdata.gp2!tdata_fr.pac!0000.bin.converted	tdata-section	section.csv;section.json
+REFUSED	fat:6457!39	data/data/pack_lv5/minimap.gp2!C01M0001.MBK	No confirmed converted export route for family "minimap-manifest" and format "MBK".

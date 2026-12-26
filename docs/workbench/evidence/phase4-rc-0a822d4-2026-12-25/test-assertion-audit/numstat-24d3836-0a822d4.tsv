@@ -1,0 +1,13 @@
+9	0	Test-DqixModelThumbnails.ps1
+9	0	Test-DqixModelViewportResize.ps1
+10	4	scripts/Test-DqixGameplayData.ps1
+9	0	scripts/Test-DqixModelAutoLoad.ps1
+4	0	scripts/Test-DqixNavigationDpi.ps1
+26	3	scripts/Test-DqixPlayerStage0Assembly.ps1
+125	5	src/DqixDesktop/Data/DqixGameplayData.cs
+9	0	src/DqixDesktop/DqixTextureViewer.cs
+14	9	src/DqixDesktop/Player/DqixPlayerStage0.cs
+55	24	src/DqixDesktop/Player/DqixPlayerStage0Panel.cs
+1	1	src/DqixDesktop/Player/DqixPlayerStage1.cs
+28	10	src/DqixDesktop/Shell/AllFilesPage.cs
+3	3	tests/workbench/helper-port-drift.json

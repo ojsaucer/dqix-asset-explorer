@@ -1,0 +1,8 @@
+workspace: C:\Users\johnn\Desktop\1TestBuild
+workspace.json: not written
+extraction base: C:\Users\johnn\Desktop\1TestBuild\Runtime\bundle
+converter: C:\Users\johnn\Desktop\1TestBuild\Runtime\tools\apicula-latest-windows\apicula.exe
+converter sha256: b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8
+movie converter: C:\Users\johnn\Desktop\1TestBuild\Runtime\tools\ffmpeg.exe
+movie page: a movie can play and export
+staging: C:\Users\johnn\Desktop\1TestBuild\Staging

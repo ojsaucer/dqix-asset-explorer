@@ -1,0 +1,10 @@
+{
+    "SchemaVersion":  1,
+    "Commit":  "0a822d4863bc03797924ee70a099331ec4aac07b",
+    "Path":  "C:\\Users\\johnn\\Desktop\\dqix-wt\\v1-viewer-defects\\dist\\DQIXAssetExplorer.exe",
+    "Bytes":  301228886,
+    "Sha256":  "9b63231e488b972863d429aed6715eca150555eb5468eb52203ac124fb2600a3",
+    "VersionReport":  "0.8.0+0a822d4863bc.0a822d4863bc03797924ee70a099331ec4aac07b",
+    "DotnetSdk":  "10.0.405",
+    "BuiltAtUtc":  "2026-12-26T01:30:54Z"
+}

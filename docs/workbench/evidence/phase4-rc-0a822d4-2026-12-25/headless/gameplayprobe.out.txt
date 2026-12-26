@@ -1,0 +1,7 @@
+tables 110
+rows 6451; unknown meaning 0; refused tables 0
+export 6451 row(s); CSV reads back identical field by field; JSON rebuilt from the CSV is byte-identical.
+panel tables 5 menu-order string(s) 145
+panel status str_fms_de.bin: 29 string(s), 30 record(s), ASCII block; menu order is Script::ExecuteSingleInstruction 0x020307D0 with Script::GetDataString 0x02030A84.
+grid 400 row(s); 6451 typed row(s), 0 with an unknown meaning. Gameplay rows: 400 of 6451 loaded. Field order and types match the CSV header and the JSON schema.
+grid columns Table : string | Instruction : int | Opcode : int | Parameter : int | ParameterMeaning : string | ByteOffset : int | StringIndex : int | TextEncoding : string | Text : string | Evidence : string

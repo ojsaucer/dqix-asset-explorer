@@ -1,0 +1,117 @@
+diff --git a/scripts/Test-DqixGameplayData.ps1 b/scripts/Test-DqixGameplayData.ps1
+index bf1a867..6ba8a58 100644
+--- a/scripts/Test-DqixGameplayData.ps1
++++ b/scripts/Test-DqixGameplayData.ps1
+@@ -184,12 +184,18 @@ try {
+     $familyBox.SelectedIndex = 0
+     [Windows.Forms.Application]::DoEvents()
+     $slowWatch = [Diagnostics.Stopwatch]::StartNew()
+-    # D1 regression: the virtual grid exposes one table element with no row children, so a UI
+-    # Automation client that walks the window cannot drive a per-row accessible navigation over
+-    # all 20,000 rows on the UI thread.
++    # D1 regression: the virtual grid exposes a bounded table, not the DataGridView row tree, so a
++    # UI Automation client that walks the window cannot drive per-row navigation over all 20,000
++    # rows on the UI thread. Row children are back in bounded form: only the visible row window
++    # (at most 64 rows) and their cells, with navigation that stops at the window edge.
+     $gridAccessible = $grid.Grid.AccessibilityObject
+     Assert ('the virtual grid accessibility is the bounded table, not the DataGridView row tree (' + $gridAccessible.GetType().Name + ')') ($gridAccessible.GetType().Name -eq 'DqixGameplayDataGridAccessibleObject' -and $gridAccessible.Role -eq [Windows.Forms.AccessibleRole]::Table)
+-    Assert 'the bounded grid accessibility reports no row children and no next sibling' ($gridAccessible.GetChildCount() -eq 0 -and $null -eq $gridAccessible.GetChild(0) -and $null -eq $gridAccessible.Navigate([Windows.Forms.AccessibleNavigation]::Next))
++    $boundedRows = $gridAccessible.GetChildCount()
++    $lastRow = if ($boundedRows -gt 0) { $gridAccessible.GetChild($boundedRows - 1) } else { $null }
++    Assert ("the bounded grid accessibility exposes 1..64 visible row children (got $boundedRows)") ($boundedRows -ge 1 -and $boundedRows -le 64 -and $null -ne $gridAccessible.GetChild(0) -and $null -ne $lastRow -and $null -eq $gridAccessible.GetChild($boundedRows))
++    Assert 'a bounded row exposes its 10 typed cells with header names and values' ($null -ne $lastRow -and $lastRow.Role -eq [Windows.Forms.AccessibleRole]::Row -and $lastRow.GetChildCount() -eq 10 -and $lastRow.GetChild(0).Role -eq [Windows.Forms.AccessibleRole]::Cell -and $lastRow.GetChild(0).Name -eq 'Table : string' -and $lastRow.GetChild(4).Name -eq 'ParameterMeaning : string' -and $lastRow.GetChild(4).Value -eq [DqixGameplayData]::MeaningUnknown -and $null -eq $lastRow.GetChild(10))
++    Assert 'row navigation stops at the bounded window edge instead of walking all rows' ($null -eq $lastRow.Navigate([Windows.Forms.AccessibleNavigation]::Next) -and $gridAccessible.GetChild(0).Navigate([Windows.Forms.AccessibleNavigation]::Previous) -eq $null -and $null -ne $gridAccessible.GetChild(0).Navigate([Windows.Forms.AccessibleNavigation]::FirstChild))
++    Assert 'the bounded table itself has no next sibling' ($null -eq $gridAccessible.Navigate([Windows.Forms.AccessibleNavigation]::Next))
+     $grid.ShowRows($big, 0)
+     [Windows.Forms.Application]::DoEvents()
+     $show20kMs = $slowWatch.ElapsedMilliseconds
+diff --git a/scripts/Test-DqixModelAutoLoad.ps1 b/scripts/Test-DqixModelAutoLoad.ps1
+index 1e46d40..3f324d4 100644
+--- a/scripts/Test-DqixModelAutoLoad.ps1
++++ b/scripts/Test-DqixModelAutoLoad.ps1
+@@ -3,6 +3,15 @@ param([switch]$NativeSmoke)
+ Set-StrictMode -Version Latest
+ $ErrorActionPreference='Stop'
+ if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run in a fresh powershell.exe -STA process.'}
++# The app sets compatible text rendering off once at startup (Program.cs) and is DPI aware from its
++# manifest. The clip panel layout check measures the 100% logical layout at 96 DPI whatever the
++# host scaling is. Pin the process unaware (96 DPI) before any control exists, then apply the
++# app's text mode; otherwise WPF type loading switches GDI+ text metrics to the host DPI mid-run
++# and AutoSize labels grow while fixed-size controls stay at 96 DPI, which the app never does.
++Add-Type -AssemblyName System.Windows.Forms
++Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class DqixAutoLoadDpi { [DllImport("user32.dll")] public static extern IntPtr SetProcessDpiAwarenessContext(IntPtr v); }'
++try { [DqixAutoLoadDpi]::SetProcessDpiAwarenessContext([IntPtr](-1))|Out-Null } catch {}
++[Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false)
+ . "$PSScriptRoot\DqixTestOutput.ps1"
+ $run=New-DqixTestRun 'mal'
+ trap { $failure=$_; Clear-DqixTestRun -Path $run -Quiet; throw $failure }
+diff --git a/scripts/Test-DqixNavigationDpi.ps1 b/scripts/Test-DqixNavigationDpi.ps1
+index fbcba9b..be74ab4 100644
+--- a/scripts/Test-DqixNavigationDpi.ps1
++++ b/scripts/Test-DqixNavigationDpi.ps1
+@@ -80,6 +80,10 @@ try{
+     $startWatch=[Diagnostics.Stopwatch]::StartNew()
+     while($viewer.ActiveSection -ne 'All Files' -and $startWatch.ElapsedMilliseconds -lt 2000){[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 20}
+     Assert 'All Files is the default opening section' ($viewer.ActiveSection -eq 'All Files')
++    $allFilesPage=$viewer.AllFilesBrowser
++    $loadAttemptsBefore=$allFilesPage.LoadAttempts
++    $viewer.NavigateTo('All Files');[Windows.Forms.Application]::DoEvents()
++    Assert 'File > All Files retries the already-shown page in place when it is not loaded' ($allFilesPage.LoadAttempts -gt $loadAttemptsBefore)
+     $viewer.NavigateTo('Textures')
+     $textures=Control 'Textures'
+     $readyWatch=[Diagnostics.Stopwatch]::StartNew()
+diff --git a/scripts/Test-DqixPlayerStage0Assembly.ps1 b/scripts/Test-DqixPlayerStage0Assembly.ps1
+index 8650cf0..811ccc5 100644
+--- a/scripts/Test-DqixPlayerStage0Assembly.ps1
++++ b/scripts/Test-DqixPlayerStage0Assembly.ps1
+@@ -294,9 +294,9 @@ try {
+     $threw = $false; try { [void][DqixPlayerStage0Attachments]::Resolve('chara_pd', 'shoulder', $table) } catch { $threw = $true }
+     Assert 'unknown weapon placement is rejected' $threw
+     $pdShieldAttach = [DqixPlayerStage0Attachments]::ResolveShield('chara_pd')
+-    Assert 'chara_pd shield mounts on native weaponL with zero offset and cites the overlay lookup' ($pdShieldAttach.BoneName -eq 'weaponL' -and $pdShieldAttach.OffsetX -eq 0 -and $pdShieldAttach.OffsetY -eq 0 -and $pdShieldAttach.OffsetZ -eq 0 -and $pdShieldAttach.TurnX -eq 0 -and $pdShieldAttach.TurnY -eq 0 -and $pdShieldAttach.TurnZ -eq 0 -and $pdShieldAttach.Evidence -match 'weaponL' -and $pdShieldAttach.Evidence -match 'func_ov023_021e5628' -and $pdShieldAttach.Evidence -match 'inferred')
++    Assert 'chara_pd shield mounts on native weaponL with zero offset and cites the overlay lookup' ($pdShieldAttach.BoneName -eq 'weaponL' -and $pdShieldAttach.OffsetX -eq 0 -and $pdShieldAttach.OffsetY -eq 0 -and $pdShieldAttach.OffsetZ -eq 0 -and $pdShieldAttach.TurnX -eq 0 -and $pdShieldAttach.TurnY -eq 0 -and $pdShieldAttach.TurnZ -eq 0 -and $pdShieldAttach.Evidence -match 'weaponL' -and $pdShieldAttach.Evidence -match 'func_ov023_021e5628' -and $pdShieldAttach.Evidence -match 'inferred' -and $pdShieldAttach.Evidence -match '0x21e5870' -and $pdShieldAttach.Evidence -match 'missing dependency' -and $pdShieldAttach.Evidence -match 'd_s009')
+     $pcShieldAttach = [DqixPlayerStage0Attachments]::ResolveShield('chara_pc')
+-    Assert 'chara_pc shield mounts on arm1L with zero offset and marks the bone choice inferred' ($pcShieldAttach.BoneName -eq 'arm1L' -and $pcShieldAttach.OffsetX -eq 0 -and $pcShieldAttach.OffsetY -eq 0 -and $pcShieldAttach.OffsetZ -eq 0 -and $pcShieldAttach.Evidence -match 'arm1L' -and $pcShieldAttach.Evidence -match 'inferred')
++    Assert 'chara_pc shield mounts on arm1L with zero offset and marks the bone choice inferred' ($pcShieldAttach.BoneName -eq 'arm1L' -and $pcShieldAttach.OffsetX -eq 0 -and $pcShieldAttach.OffsetY -eq 0 -and $pcShieldAttach.OffsetZ -eq 0 -and $pcShieldAttach.Evidence -match 'arm1L' -and $pcShieldAttach.Evidence -match 'inferred' -and $pcShieldAttach.Evidence -match 'missing dependency' -and $pcShieldAttach.Evidence -match 'p_s009')
+ 
+     # ---- rest-pose composition ----
+     $baseMesh = New-TriangleMesh 4 200 40 40
+@@ -520,7 +520,7 @@ try {
+     Assert 'hair texture members are d_h030a.nsbtx / p_h030a.nsbtx' ([DqixPlayerStage1Catalog]::HairTextureMember('chara_pd') -eq 'd_h030a.nsbtx' -and [DqixPlayerStage1Catalog]::HairTextureMember('chara_pc') -eq 'p_h030a.nsbtx' -and $pdHeadParts[1].TextureMember -eq 'd_h030a.nsbtx' -and $pdHeadParts[1].TextureName -eq 'd_h030a_00')
+     $pdHat = [DqixPlayerStage1Catalog]::HatPart('chara_pd')
+     $pcHat = [DqixPlayerStage1Catalog]::HatPart('chara_pc')
+-    Assert 'hat catalog offers traced d_m304 / p_m304 off the default face+hair head set' ([DqixPlayerStage1Catalog]::HatMembers('chara_pd').Length -eq 1 -and [DqixPlayerStage1Catalog]::HatMembers('chara_pd')[0] -eq 'd_m304.nsbmd' -and [DqixPlayerStage1Catalog]::HatMembers('chara_pc')[0] -eq 'p_m304.nsbmd' -and $pdHat.Role -eq 'Hat' -and $pcHat.Role -eq 'Hat' -and $pdHat.Member -eq 'd_m304.nsbmd' -and $pcHat.Member -eq 'p_m304.nsbmd' -and $pdHat.Bone -eq 'head' -and $pcHat.Bone -eq 'head' -and $pdHat.AttachmentInferred -and $pdHat.Evidence -match 'd_m304' -and $pdHat.Evidence -match '142 exact' -and $pdHat.Evidence -match 'off by default')
++    Assert 'hat catalog offers traced d_m304 / p_m304 off the default face+hair head set' ([DqixPlayerStage1Catalog]::HatMembers('chara_pd').Length -eq 1 -and [DqixPlayerStage1Catalog]::HatMembers('chara_pd')[0] -eq 'd_m304.nsbmd' -and [DqixPlayerStage1Catalog]::HatMembers('chara_pc')[0] -eq 'p_m304.nsbmd' -and $pdHat.Role -eq 'Hat' -and $pcHat.Role -eq 'Hat' -and $pdHat.Member -eq 'd_m304.nsbmd' -and $pcHat.Member -eq 'p_m304.nsbmd' -and $pdHat.Bone -eq 'head' -and $pcHat.Bone -eq 'head' -and $pdHat.AttachmentInferred -and $pdHat.Evidence -match 'd_m304' -and $pdHat.Evidence -match '142 exact' -and $pdHat.Evidence -match 'off by default' -and $pdHat.Evidence -match '0x21fdcef' -and $pdHat.Evidence -match 'missing dependency' -and $pdHat.Evidence -match 'd_m304')
+     Assert 'chara_pd defaults to its own idle clip at frame 1' ([DqixPlayerStage1Catalog]::PoseMode('chara_pd') -eq 'Idle' -and [DqixPlayerStage1Catalog]::DefaultIdleFrame -eq 1 -and [DqixPlayerStage1Catalog]::PdIdleClipMember -eq 'md0201m.nsbca' -and [DqixPlayerStage1Catalog]::IdleClipName -eq 'stand' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pd') -match 'md0201m.nsbca' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pd') -match 'frame 1')
+     Assert 'chara_pc opens in idle mode from its proven chara_mp stand clip (no longer rest pose)' ([DqixPlayerStage1Catalog]::PoseMode('chara_pc') -eq 'Idle' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pc') -match 'chara_mp\.gp2!mp0201n\.chr!stand\.nsbca' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pc') -match '9 frames' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pc') -match '14 tracks' -and [DqixPlayerStage1Catalog]::PoseNote('chara_pc') -match 'no longer opens in rest pose')
+ 
+@@ -732,6 +732,29 @@ try {
+         Assert 'Stage 2 speed control offers the model viewer multipliers 0.5x through 8x' ($speedCtl[0].Items.Count -eq 5 -and $speedCtl[0].Items[0].ToString() -eq '0.5x' -and $speedCtl[0].Items[4].ToString() -eq '8x')
+     }
+     finally { $s2Panel.Dispose() }
++    $layoutForm = [Windows.Forms.Form]::new()
++    $layoutForm.ShowInTaskbar = $false
++    $layoutForm.StartPosition = [Windows.Forms.FormStartPosition]::Manual
++    $layoutForm.Location = [Drawing.Point]::new(-20000, -20000)
++    $layoutForm.ClientSize = [Drawing.Size]::new(1350, 850)
++    $layoutPanel = [DqixPlayerStage0Panel]::new()
++    $layoutForm.Controls.Add($layoutPanel)
++    try {
++        $baseFont = $layoutPanel.Font
++        $layoutPanel.Font = [Drawing.Font]::new($baseFont.FontFamily, [single]($baseFont.Size * 1.5), $baseFont.Style)
++        $layoutForm.Show(); [Windows.Forms.Application]::DoEvents()
++        $statusCtl = $layoutPanel.Controls.Find('Stage0Status', $true)[0]
++        $holderCtl = $layoutPanel.Controls.Find('Stage0StatusHolder', $true)[0]
++        $rigCtl = $layoutPanel.Controls.Find('Stage0Rig', $true)[0]
++        $toolsRow = $rigCtl.Parent
++        $statusCtl.Text = ('Long preview status ' * 90)
++        [Windows.Forms.Application]::DoEvents(); $layoutPanel.PerformLayout(); [Windows.Forms.Application]::DoEvents()
++        $holderTopInPanel = $holderCtl.Top + $holderCtl.Parent.Top
++        $toolsBottomInPanel = $toolsRow.Bottom + $toolsRow.Parent.Top
++        Assert 'At 1350x850 with 1.5x font the status sits below the Rig/Sword/Hat row in its own bounded holder' ($holderCtl.Height -ge 100 -and $holderTopInPanel -ge $toolsBottomInPanel -and $holderCtl.Bottom + $holderCtl.Parent.Top -le $layoutPanel.ClientSize.Height + 1 -and $statusCtl.Parent -eq $holderCtl)
++        Assert 'The long status wraps inside the holder and scrolls instead of overlapping the controls' ($holderCtl.AutoScroll -and $statusCtl.Right -le $holderCtl.ClientSize.Width + 1 -and $statusCtl.Top -ge 0)
++    }
++    finally { $layoutForm.Close(); $layoutForm.Dispose(); $layoutPanel.Dispose() }
+ 
+     Write-Host ("PASS: {0} Stage 0/1/2 assembly checks (ROM-free synthetic fixtures)" -f $checks)
+ }

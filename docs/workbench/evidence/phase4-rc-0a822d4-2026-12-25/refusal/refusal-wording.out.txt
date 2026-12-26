@@ -1,0 +1,50 @@
+EXE: C:\ci\artifacts\DQIXAssetExplorer-0a822d4863bc.exe
+EXE SHA256: 9b63231e488b972863d429aed6715eca150555eb5468eb52203ac124fb2600a3
+WORKSPACE: C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97
+MODEL: C:\Users\johnn\Desktop\dqix-wt\agent4-final-0a822d4\tests\qa\synthetic\unit.nsbmd
+
+CASE F-05a read-only export destination => PASS
+  EXIT: 2
+  SENTENCE: Cannot write to C:\Users\johnn\AppData\Local\Temp\dqix-refusals-66a7b0b81569419782024ea7b7893124\readonly. That folder is read-only or another program holds it. Choose an empty folder you can write to, then run again.
+  EXPECTED: Cannot write to C:\Users\johnn\AppData\Local\Temp\dqix-refusals-66a7b0b81569419782024ea7b7893124\readonly. That folder is read-only or another program holds it. Choose an empty folder you can write to, then run again.
+  MATCH: True   NAMES PATH: True   NAMES ATTEMPT: True   NAMES REASON: True
+
+CASE F-05b used export destination => PASS
+  EXIT: 2
+  SENTENCE: Cannot write to C:\Users\johnn\AppData\Local\Temp\dqix-refusals-66a7b0b81569419782024ea7b7893124\used. It already holds files. Choose an empty folder, then run again.
+  EXPECTED: Cannot write to C:\Users\johnn\AppData\Local\Temp\dqix-refusals-66a7b0b81569419782024ea7b7893124\used. It already holds files. Choose an empty folder, then run again.
+  MATCH: True   NAMES PATH: True   NAMES ATTEMPT: True   NAMES REASON: True
+
+CASE F-07 damaged model input => PASS
+  EXIT: 2
+  SENTENCE: Cannot read C:\Users\johnn\AppData\Local\Temp\dqix-refusals-66a7b0b81569419782024ea7b7893124\damaged.nsbmd. The model file is damaged or cannot be read as a model: MDL0 dictionary at 28 declares 57054-byte entries. Choose a model file that is intact, then run again.
+  EXPECTED: Cannot read C:\Users\johnn\AppData\Local\Temp\dqix-refusals-66a7b0b81569419782024ea7b7893124\damaged.nsbmd. The model file is damaged or cannot be read as a model: MDL0 dictionary at 28 declares 57054-byte entries. Choose a model file that is intact, then run again.
+  MATCH: True   NAMES PATH: True   NAMES ATTEMPT: True   NAMES REASON: True
+
+CASE R5a missing workspace at startup => PASS
+  EXIT: 2
+  SENTENCE: The workspace folder is not there: C:\Users\johnn\AppData\Local\Temp\dqix-refusals-66a7b0b81569419782024ea7b7893124\missing-startup-workspace. Choose a folder that exists, then run again.
+  EXPECTED: The workspace folder is not there: C:\Users\johnn\AppData\Local\Temp\dqix-refusals-66a7b0b81569419782024ea7b7893124\missing-startup-workspace. Choose a folder that exists, then run again.
+  MATCH: True   NAMES PATH: True   NAMES ATTEMPT: True   NAMES REASON: True
+
+CASE R5b corrupt checkpoint at startup => PASS
+  EXIT: 2
+  SENTENCE: Cannot read  is an invalid start of a property name. Expected a . Its contents are not readable as a prepared workspace or checkpoint. Prepare the workspace again, or choose a different one.
+  EXPECTED: Cannot read  is an invalid start of a property name. Expected a . Its contents are not readable as a prepared workspace or checkpoint. Prepare the workspace again, or choose a different one.
+  MATCH: True   NAMES PATH: False   NAMES ATTEMPT: True   NAMES REASON: True
+
+CASE F-03 unreadable workspace pointer => FAIL
+  EXIT: 2
+  SENTENCE: SELFTEST FAIL: no prepared workspace
+  EXPECTED: Cannot read C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\prepared-workspace.json. Access is denied. Choose a file or folder you can read, then run again.
+  MATCH: False   NAMES PATH: False   NAMES ATTEMPT: False   NAMES REASON: False
+
+CASE F-02 cache is not private => PASS
+  EXIT: 2
+  SENTENCE: Cannot use the cache C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\startup-cache. It is not private or current-user owned. Make the folder private for your user, or choose a workspace folder on a drive that allows folder permissions, then run again.
+  EXPECTED: Cannot use the cache C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\startup-cache. It is not private or current-user owned. Make the folder private for your user, or choose a workspace folder on a drive that allows folder permissions, then run again.
+  MATCH: True   NAMES PATH: True   NAMES ATTEMPT: True   NAMES REASON: True
+  NOTE: cache restored protected=True (was True)
+
+SUMMARY: 6 of 7 cases meet the rule; 1 fail.
+RECEIPT: J:\v1-final-0a822d4-2026-12-25\evidence\refusal\refusal-wording-receipt.txt

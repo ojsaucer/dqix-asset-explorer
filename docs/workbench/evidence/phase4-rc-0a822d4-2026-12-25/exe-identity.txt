@@ -1,0 +1,11 @@
+path=C:/ci/artifacts/DQIXAssetExplorer-0a822d4863bc.exe
+bytes=301228886
+sha256=9b63231e488b972863d429aed6715eca150555eb5468eb52203ac124fb2600a3
+productVersion=0.8.0+0a822d4863bc.0a822d4863bc03797924ee70a099331ec4aac07b
+fileVersion=0.8.0.0
+dist_exe_sha256=9b63231e488b972863d429aed6715eca150555eb5468eb52203ac124fb2600a3
+artifact_json_commit=0a822d4863bc03797924ee70a099331ec4aac07b
+rom_sha256=a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32
+rom_bytes=268435456
+lone_copy_direct_exit=0
+version_exit=0 ms=3724

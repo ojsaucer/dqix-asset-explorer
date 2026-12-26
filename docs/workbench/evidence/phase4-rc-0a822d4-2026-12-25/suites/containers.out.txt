@@ -1,0 +1,2 @@
+compile ok
+containers-exit=1

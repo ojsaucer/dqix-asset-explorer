@@ -1,0 +1,7 @@
+FAIL: real workspace has 7,521 files, 5,928 candidates (5,797 high + 131 rare)
+At C:\Users\johnn\Desktop\dqix-wt\agent4-final-0a822d4\tests\agent4\Verify-DqixContainerIndependent.ps1:28 char:24
++     if (-not $Value) { throw "FAIL: $Name" }
++                        ~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : OperationStopped: (FAIL: real work...igh + 131 rare):String) [], RuntimeException
+    + FullyQualifiedErrorId : FAIL: real workspace has 7,521 files, 5,928 candidates (5,797 high + 131 rare)
+ 

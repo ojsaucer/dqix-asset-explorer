@@ -1,0 +1,7 @@
+Packages root: C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\b-251d452f2153\UNPACKED
+Data workspace: C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97 (parameter)
+Checkpoint: C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\b-251d452f2153\checkpoint\viewer-checkpoint.json
+Manifests: C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\b-251d452f2153\TEXTURE_LIBRARY
+Cache: C:\Users\johnn\AppData\Local\Temp\q4-wac2-ws\ws\a5bbe96f69256d97\startup-cache state=warm
+Resolved rows: 268, map rows: 268
+startup ok (Ready)
