@@ -44,6 +44,10 @@ namespace Dqix.Agent2
         const string ScopeVisibleGeometry = "visible_geometry";
         const string ScopePartial = "partial";
         const string ScopeNone = "none";
+        // Bounds for the shared texture-member sibling cache: entries and total bytes. The cache is
+        // cleared when either bound is reached, so a walk over the full inventory stays memory-bounded.
+        const int SiblingCacheLimit = 8;
+        const long SiblingCacheByteLimit = 32L * 1024L * 1024L;
 
         public static int CountVisiblePixels(DqixModelFrame frame)
         {
@@ -401,7 +405,7 @@ namespace Dqix.Agent2
             target.Outputs = 0; target.OutputSha = "";
         }
 
-        static void ProcessOne(Target target, byte[] bytes, string workspace, string stage, DqixResourceSession session, Dictionary<string, List<DqixInventoryRow>> siblingsByParent, Dictionary<string, List<DqixTextureMemberSource>> siblingCache, string tempRoot)
+        static void ProcessOne(Target target, byte[] bytes, string workspace, string stage, DqixResourceSession session, Dictionary<string, List<DqixInventoryRow>> siblingsByParent, Dictionary<string, List<DqixTextureMemberSource>> siblingCache, long[] siblingCacheBytes, ConcurrentQueue<string> siblingFailures, string tempRoot, CancellationToken token)
         {
             Stopwatch clock = Stopwatch.StartNew();
             string fam = target.Entry.ResourceCategory ?? "";
@@ -451,19 +455,56 @@ namespace Dqix.Agent2
                             if (!siblingCache.TryGetValue(parent, out siblings))
                             {
                                 siblings = new List<DqixTextureMemberSource>();
+                                long groupBytes = 0;
                                 foreach (DqixInventoryRow sibling in siblingsByParent[parent])
                                 {
+                                    token.ThrowIfCancellationRequested();
                                     if (sibling == null || !IsImageOrNcer(sibling.OriginalFilename)) continue;
                                     if (sibling.Size <= 0 || sibling.Size > DqixTextureMember.MaxMemberBytes) continue;
-                                    try { siblings.Add(new DqixTextureMemberSource(Leaf(sibling.OriginalPath), ReadRowBytes(session, sibling))); }
-                                    catch { }
+                                    if (ReferenceEquals(sibling, target.Entry) || String.Equals(sibling.ResourceId, target.Entry.ResourceId, StringComparison.Ordinal))
+                                    {
+                                        // The current row is not its own dependency. Keep one copy in the shared
+                                        // parent list (from the bytes already materialized) so other rows of this
+                                        // parent can still pair with it; the per-row list below drops it.
+                                        if (bytes.Length > 0 && bytes.Length <= DqixTextureMember.MaxMemberBytes)
+                                        {
+                                            siblings.Add(new DqixTextureMemberSource(Leaf(sibling.OriginalPath), bytes));
+                                            groupBytes += bytes.LongLength;
+                                        }
+                                        continue;
+                                    }
+                                    try
+                                    {
+                                        byte[] siblingData = ReadRowBytes(session, sibling);
+                                        siblings.Add(new DqixTextureMemberSource(Leaf(sibling.OriginalPath), siblingData));
+                                        groupBytes += siblingData.LongLength;
+                                    }
+                                    catch (OperationCanceledException) { throw; }
+                                    catch (Exception error)
+                                    {
+                                        // Keep the failed dependency out of the pairing set, but report which
+                                        // sibling failed and why instead of silently swallowing the error.
+                                        siblingFailures.Enqueue((target.Entry.ResourceId ?? "") + " sibling " + (sibling.ResourceId ?? "") + " (" + (sibling.OriginalPath ?? "") + "): " + error.Message);
+                                    }
+                                }
+                                if (siblingCache.Count >= SiblingCacheLimit || siblingCacheBytes[0] + groupBytes > SiblingCacheByteLimit)
+                                {
+                                    siblingCache.Clear();
+                                    siblingCacheBytes[0] = 0;
                                 }
                                 siblingCache[parent] = siblings;
+                                siblingCacheBytes[0] += groupBytes;
                             }
                         }
                     }
+                    // Exclude the current row from its own sibling list (same leaf-name rule as the
+                    // pairing reader); the shared cache keeps the full parent list for other rows.
+                    List<DqixTextureMemberSource> rowSiblings = new List<DqixTextureMemberSource>();
+                    string selfName = Leaf(target.Entry.OriginalPath);
+                    foreach (DqixTextureMemberSource source in siblings)
+                        if (!String.Equals(source.Name, selfName, StringComparison.OrdinalIgnoreCase)) rowSiblings.Add(source);
                     string png = "";
-                    TryTextureMember(target, bytes, siblings, tempDir, ref png);
+                    TryTextureMember(target, bytes, rowSiblings, tempDir, ref png);
                     if (target.Status != "pass")
                     {
                         string e = target.Reason;
@@ -569,7 +610,7 @@ namespace Dqix.Agent2
             }
         }
 
-        public static string Run(string inventoryPath, string ledgerPath, string canonicalPreviewPath, string workspace, string rom, string outCsv, string tempRoot, string codeCommit, string runId, int workers)
+        public static string Run(string inventoryPath, string ledgerPath, string canonicalPreviewPath, string workspace, string rom, string outCsv, string tempRoot, string codeCommit, string runId, int workers, CancellationToken token = default(CancellationToken))
         {
             Dqix.Working.DqixUniversalInventory inventory = DqixUniversalInventoryJson.Load(inventoryPath);
             Dictionary<string, DqixInventoryRow> byId = inventory.Entries.ToDictionary(r => r.ResourceId, StringComparer.Ordinal);
@@ -612,6 +653,8 @@ namespace Dqix.Agent2
             Directory.CreateDirectory(tempRoot);
             string stageRoot = Path.Combine(tempRoot, "stage"); Directory.CreateDirectory(stageRoot);
             Dictionary<string, List<DqixTextureMemberSource>> siblingCache = new Dictionary<string, List<DqixTextureMemberSource>>(StringComparer.Ordinal);
+            long[] siblingCacheBytes = new long[1];
+            ConcurrentQueue<string> siblingFailures = new ConcurrentQueue<string>();
             int workerCount = Math.Max(1, Math.Min(8, workers));
             int done = 0, pass = 0, refused = 0;
             // Non-model rows are light and share the sibling cache; models dominate the run and render in parallel.
@@ -644,7 +687,7 @@ namespace Dqix.Agent2
                         }
                         else
                         {
-                            ProcessOne(t, bytes, workspace, stageRoot, session, siblingsByParent, siblingCache, tempRoot);
+                            ProcessOne(t, bytes, workspace, stageRoot, session, siblingsByParent, siblingCache, siblingCacheBytes, siblingFailures, tempRoot, token);
                         }
                     }
                     catch (Exception error)
@@ -661,7 +704,7 @@ namespace Dqix.Agent2
             ConcurrentBag<Target> modelResults = new ConcurrentBag<Target>();
             try
             {
-                Parallel.ForEach(models, new ParallelOptions { MaxDegreeOfParallelism = workerCount }, t =>
+                Parallel.ForEach(models, new ParallelOptions { MaxDegreeOfParallelism = workerCount, CancellationToken = token }, t =>
                 {
                     DqixResourceSession session = threadSession.Value;
                     string stage = Path.Combine(stageRoot, "w" + Thread.CurrentThread.ManagedThreadId.ToString(CultureInfo.InvariantCulture));
@@ -670,7 +713,7 @@ namespace Dqix.Agent2
                     try
                     {
                         byte[] bytes = ReadMaterialized(session, t.Entry, workspace, stage, out sha);
-                        ProcessOne(t, bytes, workspace, stage, session, siblingsByParent, siblingCache, tempRoot);
+                        ProcessOne(t, bytes, workspace, stage, session, siblingsByParent, siblingCache, siblingCacheBytes, siblingFailures, tempRoot, token);
                     }
                     catch (Exception error)
                     {
@@ -714,6 +757,14 @@ namespace Dqix.Agent2
                 ",\"IntentionallyInvisibleRefused\":" + invisibleRefused + ",\"RunId\":\"" + runId + "\"}";
             File.WriteAllText(outCsv + ".summary.json", summary, new UTF8Encoding(false));
             Console.WriteLine(summary);
+            if (!siblingFailures.IsEmpty)
+            {
+                string[] failures = siblingFailures.ToArray();
+                Array.Sort(failures, StringComparer.Ordinal);
+                File.WriteAllLines(outCsv + ".sibling-failures.log", failures, new UTF8Encoding(false));
+                Console.WriteLine("sibling dependency read failures: " + failures.Length);
+                for (int i = 0; i < failures.Length && i < 50; i++) Console.WriteLine("sibling dependency read failure: " + failures[i]);
+            }
             return summary;
         }
     }
