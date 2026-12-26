@@ -3065,8 +3065,12 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     // Writes the map's own decoded geometry (OBJ plus a JSON record) to the chosen folder. Takes the
     // map id, because the drawn image and the geometry come from the same map.
     public Func<string, string, DqixMapGeometryExport.Result> GeometryAction;
+    // Phase-aware export hooks. When wired, the panel passes SelectedTimeOfDay explicitly so the
+    // export carries the selected day phase to the exporter's int? timeOfDay overload.
+    public Func<string, string, int?, DqixMapGeometryExport.Result> GeometryPhaseAction;
     // Writes the assembled glTF 2.0 scene (models, textures, materials, placed collision, missing markers).
     public Func<string, string, DqixMapGeometryExport.Result> SceneAction;
+    public Func<string, string, int?, DqixMapGeometryExport.Result> ScenePhaseAction;
     public bool AutoSelectFrom2DMap { get { return autoSelectMap.Checked; } set { autoSelectMap.Checked = value; } }
     public event Action<bool> AutoSelectFrom2DMapChanged;
 
@@ -3843,8 +3847,8 @@ public sealed class DqixMapViewPanel : Forms.UserControl
                 if (drawn == null) { cts.Dispose(); return; }
                 Bitmap old = image; image = drawn; canvas.Image = drawn; if (old != null && old != drawn) old.Dispose();
                 exportButton.Enabled = true;
-                geometryButton.Enabled = GeometryAction != null;
-                sceneButton.Enabled = SceneAction != null;
+                geometryButton.Enabled = GeometryAction != null || GeometryPhaseAction != null;
+                sceneButton.Enabled = SceneAction != null || ScenePhaseAction != null;
                 PartCount = pc; TriangleCount = tri; RenderCount++;
                 renderSummary = pc + " parts, " + tri + " triangles, " + un + " untextured.";
                 UpdateStatus();
@@ -3952,9 +3956,10 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     public DqixMapGeometryExport.Result ExportGeometryTo(string folder)
     {
         if (String.IsNullOrEmpty(area)) throw new InvalidOperationException("Pick a map first.");
-        if (GeometryAction == null) throw new InvalidOperationException("Map geometry export is not wired.");
+        if (GeometryAction == null && GeometryPhaseAction == null) throw new InvalidOperationException("Map geometry export is not wired.");
+        int? timeOfDay = SelectedTimeOfDay;
         DqixMapGeometryExport.Result written;
-        try { written = GeometryAction(area, folder); }
+        try { written = GeometryPhaseAction != null ? GeometryPhaseAction(area, folder, timeOfDay) : GeometryAction(area, folder); }
         catch (Exception error)
         {
             // The refusal text is the exporter's own and starts with "Export refused:". Put it on the
@@ -3989,9 +3994,10 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     public DqixMapGeometryExport.Result ExportSceneTo(string folder)
     {
         if (String.IsNullOrEmpty(area)) throw new InvalidOperationException("Pick a map first.");
-        if (SceneAction == null) throw new InvalidOperationException("Map scene export is not wired.");
+        if (SceneAction == null && ScenePhaseAction == null) throw new InvalidOperationException("Map scene export is not wired.");
+        int? timeOfDay = SelectedTimeOfDay;
         DqixMapGeometryExport.Result written;
-        try { written = SceneAction(area, folder); }
+        try { written = ScenePhaseAction != null ? ScenePhaseAction(area, folder, timeOfDay) : SceneAction(area, folder); }
         catch (Exception error) { status.Text = error.Message; throw; }
         status.Text = SceneSuccessLine(written);
         return written;
@@ -4018,7 +4024,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     void GuardScene()
     {
         if (String.IsNullOrEmpty(area)) { Forms.MessageBox.Show(this, "Pick a map first.", "Export glTF scene", Forms.MessageBoxButtons.OK, Forms.MessageBoxIcon.Warning); return; }
-        if (SceneAction == null) { Forms.MessageBox.Show(this, "Map scene export is not wired.", "Export glTF scene", Forms.MessageBoxButtons.OK, Forms.MessageBoxIcon.Warning); return; }
+        if (SceneAction == null && ScenePhaseAction == null) { Forms.MessageBox.Show(this, "Map scene export is not wired.", "Export glTF scene", Forms.MessageBoxButtons.OK, Forms.MessageBoxIcon.Warning); return; }
         using (Forms.FolderBrowserDialog dialog = new Forms.FolderBrowserDialog())
         {
             dialog.Description = "Choose an empty folder for the glTF scene.";
@@ -4031,7 +4037,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     void GuardGeometry()
     {
         if (String.IsNullOrEmpty(area)) { Forms.MessageBox.Show(this, "Pick a map first.", "Export map geometry", Forms.MessageBoxButtons.OK, Forms.MessageBoxIcon.Warning); return; }
-        if (GeometryAction == null) { Forms.MessageBox.Show(this, "Map geometry export is not wired.", "Export map geometry", Forms.MessageBoxButtons.OK, Forms.MessageBoxIcon.Warning); return; }
+        if (GeometryAction == null && GeometryPhaseAction == null) { Forms.MessageBox.Show(this, "Map geometry export is not wired.", "Export map geometry", Forms.MessageBoxButtons.OK, Forms.MessageBoxIcon.Warning); return; }
         using (Forms.FolderBrowserDialog dialog = new Forms.FolderBrowserDialog())
         {
             dialog.Description = "Choose an empty folder for the map geometry.";
