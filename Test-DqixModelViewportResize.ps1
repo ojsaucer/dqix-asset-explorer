@@ -36,6 +36,15 @@ function Fits($Box,[int]$Width,[int]$Height){
 }
 function Disposed([Drawing.Bitmap]$Image){try{[void]$Image.GetHbitmap();return $false}catch{return $true}}
 
+# The app sets compatible text rendering off once at startup (Program.cs) and is DPI aware from
+# its manifest. The test measures the 100% logical layout at 96 DPI whatever the host scaling is.
+# Pin the process unaware (96 DPI) before any control exists, then apply the app's text mode.
+# Without both, WPF type loading switches GDI+ text metrics to the host DPI mid-run and AutoSize
+# labels grow while fixed-size buttons stay at 96 DPI, which the app never does.
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class DqixViewportDpi { [DllImport("user32.dll")] public static extern IntPtr SetProcessDpiAwarenessContext(IntPtr v); }'
+try { [DqixViewportDpi]::SetProcessDpiAwarenessContext([IntPtr](-1))|Out-Null } catch {}
+[Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false)
 & "$PSScriptRoot\Initialize-DqixSymbolsHelpers.ps1"
 Add-Type -TypeDefinition @'
 using System;
