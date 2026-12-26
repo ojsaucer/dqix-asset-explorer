@@ -3974,7 +3974,8 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         return "Exported " + Path.GetFileName(written.ModelPath) + " (" + written.ModelParts.ToString("N0") + " parts, " +
             written.ModelVertices.ToString("N0") + " vertices, " + written.ModelTriangles.ToString("N0") + " triangles), " +
             Path.GetFileName(written.ModelMtlPath) + ", " + written.ImageCount.ToString("N0") + " texture image(s), " +
-            Path.GetFileName(written.CollisionPath) + " (" + collision + ") and " + Path.GetFileName(written.ReportPath) + ".";
+            Path.GetFileName(written.CollisionPath) + " (" + collision + ") and " + Path.GetFileName(written.ReportPath) + " at day phase " +
+            written.TimeOfDay.ToString(CultureInfo.InvariantCulture) + ".";
     }
 
     static string SceneSuccessLine(DqixMapGeometryExport.Result written)
@@ -3982,7 +3983,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         return "Exported scene " + Path.GetFileName(written.GltfPath) + " (" + written.SceneNodes.ToString("N0") + " nodes, " +
             written.SceneMeshes.ToString("N0") + " meshes, " + written.SceneMaterials.ToString("N0") + " materials, " + written.SceneImages.ToString("N0") + " textures), " +
             written.SceneCollisionNodes.ToString("N0") + " collision node(s), " + written.SceneMissingMarkers.ToString("N0") + " missing marker(s) in " +
-            Path.GetFileName(written.SceneReportPath) + ".";
+            Path.GetFileName(written.SceneReportPath) + " at day phase " + written.TimeOfDay.ToString(CultureInfo.InvariantCulture) + ".";
     }
 
     public DqixMapGeometryExport.Result ExportSceneTo(string folder)

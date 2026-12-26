@@ -31,11 +31,112 @@ namespace Dqix.Agent2
             public int Index;
             public DqixInventoryRow Entry;
             public string ExistingReason;
-            public string Status = "refused", Reason = "", Kind = "", OutputSha = "";
+            public string Status = "refused", Reason = "", Kind = "", OutputSha = "", Scope = ScopeFullRow;
             public int Outputs;
             public long ElapsedMs;
         }
         static readonly string InventorySha = "8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee";
+        // Proof scopes separate what a pass actually proves. A flat-shaded visible-geometry render is not
+        // a full_row material/texture proof; a BCFG clip-name table is partial; intentionally invisible
+        // content gets its own named refusal. Verified material binding, animation playback and actual GUI
+        // opening are not claimed by this probe.
+        const string ScopeFullRow = "full_row";
+        const string ScopeVisibleGeometry = "visible_geometry";
+        const string ScopePartial = "partial";
+        const string ScopeNone = "none";
+
+        public static int CountVisiblePixels(DqixModelFrame frame)
+        {
+            if (frame == null || frame.Pixels == null) return 0;
+            int visible = 0;
+            for (int i = 0; i + 3 < frame.Pixels.Length; i += 4)
+            {
+                if (frame.Pixels[i] != (byte)frame.BackgroundB || frame.Pixels[i + 1] != (byte)frame.BackgroundG ||
+                    frame.Pixels[i + 2] != (byte)frame.BackgroundR) visible++;
+            }
+            return visible;
+        }
+
+        public static bool IsVisibleGeometryFrame(DqixModelFrame frame, out int visiblePixels)
+        {
+            visiblePixels = CountVisiblePixels(frame);
+            return frame != null && frame.HasVisibleGeometry && visiblePixels > 0;
+        }
+
+        public static void ClassifyModelGeometry(DqixModelFrame frame, int triangles, out bool pass, out string kind, out string scope, out string reason)
+        {
+            int visiblePixels;
+            pass = IsVisibleGeometryFrame(frame, out visiblePixels);
+            if (pass)
+            {
+                kind = "native-nsbmd-geometry-visible-flat-render";
+                scope = ScopeVisibleGeometry;
+                reason = "";
+                return;
+            }
+            kind = "model-geometry-intentionally-invisible";
+            scope = ScopeNone;
+            reason = "native NSBMD geometry rendered no visible pixels (degenerate triangle, zero-area or fully hidden geometry); a background-only image is not a visible geometry pass";
+        }
+
+        // Geometry-only proof: flat-shaded native NSBMD geometry rendered at 96 x 96. A pass requires
+        // both frame.HasVisibleGeometry and visible pixels; it never claims material binding, animation
+        // playback or GUI opening.
+        public static bool ProbeModelGeometry(byte[] bytes, string path, string tempDir, out string kind, out string scope, out string reason, out int outputs, out string outputSha)
+        {
+            byte[] modelBytes = bytes;
+            if (modelBytes.Length >= 4 && modelBytes[0] == 0x10)
+            {
+                try { modelBytes = DqixLzDecompressor.DecompressLz10(modelBytes); } catch { modelBytes = bytes; }
+            }
+            DqixNsbmdModel model = DqixNsbmd.Read(modelBytes, path);
+            List<DqixModelPart> parts = new List<DqixModelPart>();
+            int triangles = 0;
+            foreach (DqixNsbmdShape shape in model.Shapes)
+            {
+                if (shape == null || shape.Positions.Count == 0 || shape.Triangles.Count < 3) continue;
+                DqixModelPart part = new DqixModelPart();
+                part.ModelName = model.ModelName ?? "";
+                part.MaterialName = "shape" + shape.Index.ToString(CultureInfo.InvariantCulture);
+                part.MaterialIndex = shape.MaterialIndex;
+                part.Disposition = "native-geometry";
+                part.HasFlatColor = true; part.NativeAlpha = 31; part.DoubleSided = true;
+                part.FlatR = (byte)(90 + (shape.Index * 61) % 140);
+                part.FlatG = (byte)(120 + (shape.Index * 97) % 110);
+                part.FlatB = (byte)(150 + (shape.Index * 37) % 100);
+                foreach (float[] p in shape.Positions) part.Positions.Add(new System.Windows.Media.Media3D.Point3D(p[0], p[1], p[2]));
+                part.Indices.AddRange(shape.Triangles);
+                parts.Add(part);
+                triangles += shape.Triangles.Count / 3;
+            }
+            if (parts.Count == 0)
+            {
+                kind = "model-geometry-intentionally-invisible";
+                scope = ScopeNone;
+                reason = "native NSBMD geometry holds no triangles to render; zero-geometry NSBMD content is not a visible geometry pass";
+                outputs = 0; outputSha = "";
+                return false;
+            }
+            System.Windows.Media.Media3D.Point3D center; double radius;
+            DqixModelCameraBounds.Fit(parts, out center, out radius);
+            DqixModelCamera camera = new DqixModelCamera();
+            camera.Center = center; camera.Radius = radius; camera.Distance = radius * 2.8; camera.Yaw = 0.6; camera.Pitch = 0.2;
+            DqixModelRasterOptions options = new DqixModelRasterOptions { DrawTextured = false, TwoSided = true, HonorDoubleSided = true, Sampling = DqixModelSampling.Nearest, Supersample = 1, BackgroundR = 28, BackgroundG = 32, BackgroundB = 42 };
+            DqixModelFrame frame = new DqixModelFrame(96, 96, 28, 32, 42);
+            DqixModelRasterizer.Render(frame, camera, parts, null, options, CancellationToken.None);
+            bool visiblePass;
+            ClassifyModelGeometry(frame, triangles, out visiblePass, out kind, out scope, out reason);
+            if (!visiblePass)
+            {
+                outputs = 0; outputSha = "";
+                return false;
+            }
+            string png = Path.Combine(tempDir, "model.png");
+            int pngOutputs;
+            using (Bitmap bitmap = frame.ToBitmap()) SaveBitmapAndHash(new Bitmap(bitmap), png, out outputSha, out pngOutputs);
+            outputs = triangles;
+            return true;
+        }
 
         static string Hash(byte[] bytes)
         {
@@ -232,7 +333,7 @@ namespace Dqix.Agent2
                     string png = Path.Combine(tempDir, "preview.png");
                     using (Bitmap bitmap = bcfg.RenderTableBitmap(960, 540, DqixBcfgPreviewPanel.MaxRows))
                     using (Bitmap copy = new Bitmap(bitmap)) copy.Save(png, ImageFormat.Png);
-                    target.Status = "pass"; target.Reason = ""; target.Kind = "bcfg-clip-name-table-partial";
+                    target.Status = "pass"; target.Reason = ""; target.Kind = "bcfg-clip-name-table-partial"; target.Scope = ScopePartial;
                     target.Outputs = bcfg.Rows.Count; target.OutputSha = CheckPngAndHash(png);
                     return;
                 }
@@ -393,44 +494,18 @@ namespace Dqix.Agent2
                 }
                 else if (fam == "model")
                 {
-                    byte[] modelBytes = bytes;
-                    if (modelBytes.Length >= 4 && modelBytes[0] == 0x10)
+                    string proofKind, proofScope, proofReason, proofSha; int proofOutputs;
+                    bool visiblePass = ProbeModelGeometry(bytes, path, tempDir, out proofKind, out proofScope, out proofReason, out proofOutputs, out proofSha);
+                    if (!visiblePass)
                     {
-                        try { modelBytes = DqixLzDecompressor.DecompressLz10(modelBytes); } catch { modelBytes = bytes; }
+                        target.Status = "refused"; target.Reason = proofReason; target.Kind = proofKind; target.Scope = proofScope;
+                        target.Outputs = 0; target.OutputSha = "";
                     }
-                    DqixNsbmdModel model = DqixNsbmd.Read(modelBytes, path);
-                    List<DqixModelPart> parts = new List<DqixModelPart>();
-                    int triangles = 0;
-                    foreach (DqixNsbmdShape shape in model.Shapes)
+                    else
                     {
-                        if (shape == null || shape.Positions.Count == 0 || shape.Triangles.Count < 3) continue;
-                        DqixModelPart part = new DqixModelPart();
-                        part.ModelName = model.ModelName ?? "";
-                        part.MaterialName = "shape" + shape.Index.ToString(CultureInfo.InvariantCulture);
-                        part.MaterialIndex = shape.MaterialIndex;
-                        part.Disposition = "native-geometry";
-                        part.HasFlatColor = true; part.NativeAlpha = 31; part.DoubleSided = true;
-                        part.FlatR = (byte)(90 + (shape.Index * 61) % 140);
-                        part.FlatG = (byte)(120 + (shape.Index * 97) % 110);
-                        part.FlatB = (byte)(150 + (shape.Index * 37) % 100);
-                        foreach (float[] p in shape.Positions) part.Positions.Add(new System.Windows.Media.Media3D.Point3D(p[0], p[1], p[2]));
-                        part.Indices.AddRange(shape.Triangles);
-                        parts.Add(part);
-                        triangles += shape.Triangles.Count / 3;
+                        target.Status = "pass"; target.Reason = ""; target.Kind = proofKind; target.Scope = proofScope;
+                        target.Outputs = proofOutputs; target.OutputSha = proofSha;
                     }
-                    if (parts.Count == 0) throw new InvalidDataException("native NSBMD geometry holds no triangles to render");
-                    System.Windows.Media.Media3D.Point3D center; double radius;
-                    DqixModelCameraBounds.Fit(parts, out center, out radius);
-                    DqixModelCamera camera = new DqixModelCamera();
-                    camera.Center = center; camera.Radius = radius; camera.Distance = radius * 2.8; camera.Yaw = 0.6; camera.Pitch = 0.2;
-                    DqixModelRasterOptions options = new DqixModelRasterOptions { DrawTextured = false, TwoSided = true, HonorDoubleSided = true, Sampling = DqixModelSampling.Nearest, Supersample = 1, BackgroundR = 28, BackgroundG = 32, BackgroundB = 42 };
-                    DqixModelFrame frame = new DqixModelFrame(96, 96, 28, 32, 42);
-                    DqixModelRasterizer.Render(frame, camera, parts, null, options, CancellationToken.None);
-                    string png = Path.Combine(tempDir, "model.png");
-                    int pngOutputs;
-                    using (Bitmap bitmap = frame.ToBitmap()) SaveBitmapAndHash(new Bitmap(bitmap), png, out hash, out pngOutputs);
-                    target.Status = "pass"; target.Reason = ""; target.Kind = "native-nsbmd-geometry-render";
-                    target.Outputs = triangles; target.OutputSha = hash;
                 }
                 else if (fam == "rom-region")
                 {
@@ -613,20 +688,30 @@ namespace Dqix.Agent2
             StringBuilder csv = new StringBuilder();
             csv.AppendLine("resource_id,content_sha256,status,reason,original_path,family,viewer_target,scope,preview_kind,output_count,output_sha256,inventory_sha256,code_commit,exe_sha256,run_id,elapsed_ms");
             int totalPass = 0, totalRefused = 0;
+            int fullRowPass = 0, visibleGeometryPass = 0, partialPass = 0, invisibleRefused = 0;
             foreach (Target t in targets)
             {
                 if (t.Status == "pass") totalPass++; else totalRefused++;
+                if (t.Status == "pass")
+                {
+                    if (t.Scope == ScopeFullRow) fullRowPass++;
+                    else if (t.Scope == ScopeVisibleGeometry) visibleGeometryPass++;
+                    else if (t.Scope == ScopePartial) partialPass++;
+                }
+                else if (t.Scope == ScopeNone) invisibleRefused++;
                 if (t.Status == "pass" && t.OutputSha.Length > 0 && t.OutputSha.Length != 64) throw new InvalidDataException("pass output SHA is not 64 hex for " + t.Entry.ResourceId);
                 if (t.Status != "pass" && String.IsNullOrWhiteSpace(t.Reason)) throw new InvalidDataException("refused row has no reason: " + t.Entry.ResourceId);
                 csv.AppendLine(String.Join(",", new string[] {
                     Csv(t.Entry.ResourceId), Csv(t.Entry.SHA256), Csv(t.Status), Csv(t.Status == "pass" ? "" : t.Reason),
-                    Csv(t.Entry.OriginalPath), Csv(t.Entry.ResourceCategory), Csv(ViewerTarget(t.Entry)), "full_row", Csv(t.Kind),
+                    Csv(t.Entry.OriginalPath), Csv(t.Entry.ResourceCategory), Csv(ViewerTarget(t.Entry)), Csv(t.Scope), Csv(t.Kind),
                     Csv(t.Outputs.ToString(CultureInfo.InvariantCulture)), Csv(t.OutputSha), Csv(InventorySha), Csv(codeCommit), "", Csv(runId),
                     Csv(t.ElapsedMs.ToString(CultureInfo.InvariantCulture))
                 }));
             }
             File.WriteAllText(outCsv, csv.ToString(), new UTF8Encoding(false));
-            string summary = "{\"Rows\":" + targets.Count + ",\"PreviewPass\":" + totalPass + ",\"PreviewRefused\":" + totalRefused + ",\"RunId\":\"" + runId + "\"}";
+            string summary = "{\"Rows\":" + targets.Count + ",\"PreviewPass\":" + totalPass + ",\"PreviewRefused\":" + totalRefused +
+                ",\"ReaderFullRowPass\":" + fullRowPass + ",\"VisibleGeometryPass\":" + visibleGeometryPass + ",\"PartialPass\":" + partialPass +
+                ",\"IntentionallyInvisibleRefused\":" + invisibleRefused + ",\"RunId\":\"" + runId + "\"}";
             File.WriteAllText(outCsv + ".summary.json", summary, new UTF8Encoding(false));
             Console.WriteLine(summary);
             return summary;
