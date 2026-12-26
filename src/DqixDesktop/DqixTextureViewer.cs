@@ -216,6 +216,13 @@ public sealed class DqixViewerLibrary
     private static readonly string[] SpriteSearchFields = { "SourceTexture", "OriginalId", "SourceContextCategory", "SourceContextSubcategory", "Subcategory" };
     private static readonly string[] ProtectedFields = { "Path", "CanonicalPath", "ImagePath", "SourcePath", "PalettePath" };
     private readonly List<DqixCatalogRow> assetRecords, occurrenceRecords;
+    // FullPath runs once per manifest path at startup (assets, occurrences and the protected-path
+    // walk), and the same path string repeats across those walks. The manifests are read-only, so one
+    // answer per input string is the same answer every time. The build folder beside the manifests
+    // is also computed once instead of once per call.
+    private readonly Dictionary<string, string> fullPathCache = new Dictionary<string, string>(StringComparer.Ordinal);
+    private readonly object fullPathGate = new object();
+    private readonly string manifestBuildRoot;
     private readonly object reviewGate = new object();
     private Dictionary<string, string> reviewReasons;
     private readonly object sourceIndexGate = new object();
@@ -309,6 +316,7 @@ public sealed class DqixViewerLibrary
     {
         assetRecords = assets; occurrenceRecords = occurrences; Catalog = catalog;
         ManifestDirectory = System.IO.Path.GetFullPath(manifestDirectory);
+        manifestBuildRoot = System.IO.Path.GetDirectoryName(ManifestDirectory.TrimEnd('\\', '/'));
         HashSet<string> approvals = new HashSet<string>(wideApprovals, StringComparer.Ordinal);
         using (DqixViewerTrace.Begin("startup.assets-index"))
         foreach (DqixCatalogRow row in assets)
@@ -416,7 +424,19 @@ public sealed class DqixViewerLibrary
     public string FullPath(string path)
     {
         if (String.IsNullOrEmpty(path)) throw new InvalidDataException("Manifest path is empty.");
-        string build = System.IO.Path.GetDirectoryName(ManifestDirectory.TrimEnd('\\', '/'));
+        lock (fullPathGate)
+        {
+            string cached;
+            if (fullPathCache.TryGetValue(path, out cached)) return cached;
+        }
+        string full = ResolveFullPath(path);
+        lock (fullPathGate) fullPathCache[path] = full;
+        return full;
+    }
+
+    private string ResolveFullPath(string path)
+    {
+        string build = manifestBuildRoot;
         if (System.IO.Path.IsPathRooted(path))
         {
             string mapped = String.IsNullOrEmpty(build) ? path : Dqix.Preparation.PreparationPaths.Resolve(build, path);
