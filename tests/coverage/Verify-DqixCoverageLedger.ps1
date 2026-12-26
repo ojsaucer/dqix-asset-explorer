@@ -15,9 +15,14 @@ verification JSON recomputed from the ledger.
 
 Use -BaselineSummaryPath and/or -BaselineLedgerPath to compare a newly generated
 ledger/summary pair against a saved schema-2 baseline:
-  * every capability yes count (all rows and non-gap rows) must not decrease;
+  * every capability yes count (all rows and non-gap rows) must not decrease,
+    except failure (a recorded unresolved-operation reason, not a capability);
   * every row that had a capability yes in the baseline ledger must still exist
-    with that capability yes in the new ledger.
+    with that capability yes in the new ledger;
+  * failure resolutions (failure yes -> no) are tracked by resource ID and allowed;
+    new failures (failure no -> yes) are flagged separately as NEW REGRESSION.
+Every unresolved operation (raw, preview or converted export refused, or a failed
+hash check) must carry a failure_reason.
 
 Use -CheckSourceFiles to also verify the SHA-256 of every source file listed in
 summary.Sources (needs the acceptance evidence root; off by default so the check
@@ -97,6 +102,19 @@ $CapCount = $CapNames.Count
 $CapStatusValues = @('yes', 'no', 'not_measured', 'not_applicable', 'not_verified')
 $CapStatusIndex = @{ 'yes' = 0; 'no' = 1; 'not_measured' = 2; 'not_applicable' = 3; 'not_verified' = 4 }
 
+# Preview proof types are separate extra columns; they never widen the preview pass count.
+$ProofNames = @('reader_evidence','visible_geometry','material_binding','animation_playback','gui_opening')
+$ProofColumns = @('proof_reader_evidence','proof_visible_geometry','proof_material_binding','proof_animation_playback','proof_gui_opening')
+$ProofStatusValues = @('yes','partial','no','not_measured','not_verified','not_applicable')
+$ProofStatusIndex = @{ 'yes' = 0; 'partial' = 1; 'no' = 2; 'not_measured' = 3; 'not_verified' = 4; 'not_applicable' = 5 }
+$ProofAllowed = @{
+    'reader_evidence' = @('yes','partial','no','not_measured','not_applicable')
+    'visible_geometry' = @('yes','no','not_measured','not_applicable')
+    'material_binding' = @('no','not_verified','not_applicable')
+    'animation_playback' = @('no','not_verified','not_applicable')
+    'gui_opening' = @('not_verified','not_applicable')
+}
+
 # Baseline minimum yes counts (schema 2, 2026-12-18). A new ledger may add evidence
 # (counts go up) but must not lose evidence for an already-proven occurrence.
 $BaselineMinYesAll = @{
@@ -113,7 +131,6 @@ $BaselineMinYesAll = @{
     preview_family_run = 3428
     converted_export = 83579
     gui_verification = 0
-    failure = 20991
 }
 $BaselineMinYesNonGap = @{
     discovery = 96568
@@ -129,7 +146,6 @@ $BaselineMinYesNonGap = @{
     preview_family_run = 3428
     converted_export = 83579
     gui_verification = 0
-    failure = 13528
 }
 
 $HeaderExpected = @(
@@ -141,7 +157,8 @@ $HeaderExpected = @(
     'raw_export','raw_export_hash_match','hash_verification',
     'preview','preview_family_run','converted_export','converted_export_common_format',
     'gui_verification',
-    'failure','failure_reason','evidence_refs','not_applicable_reason'
+    'failure','failure_reason','evidence_refs','not_applicable_reason',
+    'proof_reader_evidence','proof_visible_geometry','proof_material_binding','proof_animation_playback','proof_gui_opening'
 )
 
 function Fail([string]$Text) { throw ('COVERAGE VERIFY FAILED: ' + $Text) }
@@ -268,12 +285,18 @@ $dupOfSet = New-Object 'System.Collections.Generic.HashSet[string]'
 $famData = @{}
 $rows = 0
 $nonGapRows = 0
+$failureYesRows = 0
+$unresolvedOperationRows = 0
+$resolvedFailureIds = New-Object 'System.Collections.Generic.List[string]'
+$newFailureIds = New-Object 'System.Collections.Generic.List[string]'
 $duplicateRows = 0
 $routeViewerAll = 0; $routeGenericAll = 0; $routeNoPanelAll = 0
 $routeViewerNonGap = 0; $routeGenericNonGap = 0; $routeNoPanelNonGap = 0
 $routeTargets = New-Object 'System.Collections.Generic.HashSet[string]'
 $classIdentified = 0; $classProbable = 0; $classUnknown = 0; $classGap = 0
 $countNaPadding = 0; $countNaTail = 0; $countNaDsi = 0; $countNaSvn = 0
+$proofCountAll = New-Object 'int[]' 30
+$proofCountNg = New-Object 'int[]' 30
 $commonCounts = @{ yes = 0; no = 0; not_run = 0; not_applicable = 0 }
 $commonNonGap = @{ yes = 0; no = 0; not_run = 0; not_applicable = 0 }
 $commonPackageRows = 0; $commonPackagePreviewYes = 0; $commonPackageYes = 0; $commonPackageNo = 0
@@ -331,6 +354,8 @@ try {
     $iFailure = $col['failure']; $iReason = $col['failure_reason']; $iRefs = $col['evidence_refs']
     $capCols = New-Object 'int[]' $CapCount
     for ($ci = 0; $ci -lt $CapCount; $ci++) { $capCols[$ci] = $col[$CapNames[$ci]] }
+    $iProof = New-Object 'int[]' $ProofNames.Count
+    for ($pi = 0; $pi -lt $ProofNames.Count; $pi++) { $iProof[$pi] = $col[$ProofColumns[$pi]] }
 
     while (!$parser.EndOfData) {
         $f = $parser.ReadFields()
@@ -430,13 +455,30 @@ try {
         if ($guiVal -ne 'yes' -and $guiVal -ne 'no' -and $guiVal -ne 'not_verified') { Fail ('ledger row ' + $rid + ' gui_verification has invalid status ' + $guiVal) }
         $failureVal = $f[$iFailure]; $failureReason = $f[$iReason]
         if ($failureVal -eq 'yes') {
+            $failureYesRows++
             if ([string]::IsNullOrWhiteSpace($failureReason)) { Fail ('ledger row ' + $rid + ' failure=yes but failure_reason is empty') }
         } elseif ($failureVal -eq 'not_applicable') {
             if ($failureReason.Length -gt 0) { Fail ('ledger row ' + $rid + ' failure=not_applicable but failure_reason is not empty') }
         } else { Fail ('ledger row ' + $rid + ' has invalid failure status ' + $failureVal) }
-        if ($rawVal -eq 'no' -and $failureVal -ne 'yes') { Fail ('ledger row ' + $rid + ' raw_export=no has no failure reason') }
-        if ($convVal -eq 'no' -and $failureVal -ne 'yes') { Fail ('ledger row ' + $rid + ' converted_export=no has no failure reason') }
-        if ($previewVal -eq 'no' -and $failureVal -ne 'yes') { Fail ('ledger row ' + $rid + ' preview=no has no failure reason') }
+        for ($pi = 0; $pi -lt $ProofNames.Count; $pi++) {
+            $pn = $ProofNames[$pi]
+            $proofVal = $f[$iProof[$pi]]
+            if ($ProofAllowed[$pn] -notcontains $proofVal) { Fail ('ledger row ' + $rid + ' proof_' + $pn + ' has invalid status ' + $proofVal) }
+            if ($previewVal -eq 'no' -and ($proofVal -eq 'yes' -or $proofVal -eq 'partial')) { Fail ('ledger row ' + $rid + ' preview=no but proof_' + $pn + ' is ' + $proofVal) }
+            if (!$isNonGap -and $proofVal -ne 'not_applicable') { Fail ('ledger row ' + $rid + ' is a gap row but proof_' + $pn + ' is ' + $proofVal) }
+            $pidx = $pi * 6 + $ProofStatusIndex[$proofVal]
+            $proofCountAll[$pidx] = $proofCountAll[$pidx] + 1
+            if ($isNonGap) { $proofCountNg[$pidx] = $proofCountNg[$pidx] + 1 }
+        }
+        # A failure is a recorded reason, not a capability to preserve. Every unresolved operation
+        # (raw, preview or converted export refused, or a failed hash check) must carry its reason.
+        $unresolvedOperation = ($rawVal -eq 'no' -or $previewVal -eq 'no' -or $convVal -eq 'no' -or $rawHashVal -eq 'no' -or $hashVal -eq 'no')
+        if ($unresolvedOperation) {
+            $unresolvedOperationRows++
+            if ($failureVal -ne 'yes' -or [string]::IsNullOrWhiteSpace($failureReason)) {
+                Fail ('ledger row ' + $rid + ' has an unresolved operation with no recorded failure reason')
+            }
+        }
         if ([string]::IsNullOrWhiteSpace($f[$iRefs])) { Fail ('ledger row ' + $rid + ' has empty evidence_refs') }
 
         if (!$famData.ContainsKey($fam)) {
@@ -516,9 +558,43 @@ for ($ci = 0; $ci -lt $CapCount; $ci++) {
     $cap = $capMap[$name]
     if ($null -eq $cap) { Fail ('summary.Capabilities is missing ' + $name) }
     Assert-CapabilityCounts $cap $ci ''
-    if ([int]$cap.YesAllRows -lt [int]$BaselineMinYesAll[$name]) { Fail ('BASELINE REGRESSION: ' + $name + ' all-row yes ' + $cap.YesAllRows + ' is below baseline minimum ' + $BaselineMinYesAll[$name]) }
-    if ([int]$cap.YesNonGapRows -lt [int]$BaselineMinYesNonGap[$name]) { Fail ('BASELINE REGRESSION: ' + $name + ' non-gap yes ' + $cap.YesNonGapRows + ' is below baseline minimum ' + $BaselineMinYesNonGap[$name]) }
+    # failure is a recorded unresolved-operation reason, not a capability. A resolution lowers its
+    # yes count and must pass; missing reasons and new regressions are checked per resource ID.
+    if ($name -ne 'failure') {
+        if ([int]$cap.YesAllRows -lt [int]$BaselineMinYesAll[$name]) { Fail ('BASELINE REGRESSION: ' + $name + ' all-row yes ' + $cap.YesAllRows + ' is below baseline minimum ' + $BaselineMinYesAll[$name]) }
+        if ([int]$cap.YesNonGapRows -lt [int]$BaselineMinYesNonGap[$name]) { Fail ('BASELINE REGRESSION: ' + $name + ' non-gap yes ' + $cap.YesNonGapRows + ' is below baseline minimum ' + $BaselineMinYesNonGap[$name]) }
+    }
 }
+
+# ------------------------------------------------------------ proof type check
+
+if ($null -eq $summary.ProofTypes) { Fail 'summary is missing ProofTypes' }
+$pt = $summary.ProofTypes
+if (@($pt.Columns).Count -ne $ProofColumns.Count) { Fail 'summary ProofTypes.Columns does not list 5 proof columns' }
+for ($pi = 0; $pi -lt $ProofColumns.Count; $pi++) {
+    if ([string]@($pt.Columns)[$pi] -ne $ProofColumns[$pi]) { Fail ('summary ProofTypes.Columns entry ' + $pi + ' is not ' + $ProofColumns[$pi]) }
+}
+for ($pi = 0; $pi -lt $ProofNames.Count; $pi++) {
+    $pn = $ProofNames[$pi]
+    $allProp = $pt.CountsAllRows.PSObject.Properties[$pn]
+    $ngProp = $pt.CountsNonGapRows.PSObject.Properties[$pn]
+    if ($null -eq $allProp -or $null -eq $ngProp) { Fail ('summary ProofTypes is missing counts for ' + $pn) }
+    for ($si = 0; $si -lt 6; $si++) {
+        $sv = $ProofStatusValues[$si]
+        $aProp = $allProp.Value.PSObject.Properties[$sv]
+        $nProp = $ngProp.Value.PSObject.Properties[$sv]
+        if ($null -eq $aProp -or $null -eq $nProp) { Fail ('summary ProofTypes ' + $pn + ' is missing status ' + $sv) }
+        $expAll = [int]$proofCountAll[$pi * 6 + $si]
+        $expNg = [int]$proofCountNg[$pi * 6 + $si]
+        if ([int]$aProp.Value -ne $expAll) { Fail ('summary ProofTypes all-row ' + $pn + ' ' + $sv + ' count ' + $aProp.Value + ' does not match recomputed ' + $expAll) }
+        if ([int]$nProp.Value -ne $expNg) { Fail ('summary ProofTypes non-gap ' + $pn + ' ' + $sv + ' count ' + $nProp.Value + ' does not match recomputed ' + $expNg) }
+    }
+}
+$ppcProp = $pt.PSObject.Properties['PreviewPassCounts']
+if ($null -eq $ppcProp) { Fail 'summary ProofTypes is missing PreviewPassCounts' }
+$prevCap = $capMap['preview']
+if ([int]$ppcProp.Value.CurrentYesAllRows -ne [int]$prevCap.YesAllRows) { Fail 'summary ProofTypes.PreviewPassCounts.CurrentYesAllRows does not match the preview capability yes count' }
+if ([int]$ppcProp.Value.CurrentYesNonGapRows -ne [int]$prevCap.YesNonGapRows) { Fail 'summary ProofTypes.PreviewPassCounts.CurrentYesNonGapRows does not match the preview capability non-gap yes count' }
 
 # ------------------------------------------------------------ converted export common-format check
 
@@ -642,6 +718,7 @@ if (![string]::IsNullOrWhiteSpace($BaselineSummaryPath)) {
     foreach ($bc in $baseSummary.Capabilities) { $baseCaps[[string]$bc.Name] = $bc }
     foreach ($name in $CapNames) {
         if (!$baseCaps.ContainsKey($name)) { Fail ('baseline summary is missing capability ' + $name) }
+        if ($name -eq 'failure') { continue }
         $cur = $capMap[$name]
         $base = $baseCaps[$name]
         if ([int]$cur.YesAllRows -lt [int]$base.YesAllRows) { Fail ('REGRESSION vs baseline summary: ' + $name + ' all-row yes fell from ' + $base.YesAllRows + ' to ' + $cur.YesAllRows) }
@@ -667,6 +744,7 @@ if (![string]::IsNullOrWhiteSpace($BaselineLedgerPath)) {
         $baseCapCols = New-Object 'int[]' $CapCount
         for ($ci = 0; $ci -lt $CapCount; $ci++) { $baseCapCols[$ci] = $baseCols[$CapNames[$ci]] }
         $baseIdx = @{}
+        $baseFailure = @{}
         while (!$baseParser.EndOfData) {
             $f = $baseParser.ReadFields()
             if ($null -eq $f) { continue }
@@ -674,6 +752,7 @@ if (![string]::IsNullOrWhiteSpace($BaselineLedgerPath)) {
             $set = @{}
             for ($ci = 0; $ci -lt $CapCount; $ci++) { if ($f[$baseCapCols[$ci]] -eq 'yes') { $set[$ci] = $true } }
             $baseIdx[$rid] = $set
+            $baseFailure[$rid] = ($f[$baseCols['failure']] -eq 'yes')
             $baseRows++
         }
     } finally { $baseParser.Close() }
@@ -697,13 +776,24 @@ if (![string]::IsNullOrWhiteSpace($BaselineLedgerPath)) {
             if ($baseIdx.ContainsKey($rid)) {
                 $set = $baseIdx[$rid]
                 foreach ($ci in $set.Keys) {
+                    if ($CapNames[$ci] -eq 'failure') { continue }
                     if ($f[$curCapCols[$ci]] -ne 'yes') { Fail ('REGRESSION vs baseline ledger: ' + $rid + ' lost capability ' + $CapNames[$ci]) }
                 }
+                $currentFailure = ($f[$curCols['failure']] -eq 'yes')
+                if ($baseFailure[$rid] -and !$currentFailure) { $resolvedFailureIds.Add($rid) }
+                elseif (!$baseFailure[$rid] -and $currentFailure) { $newFailureIds.Add($rid) }
             }
             $currentRows++
         }
     } finally { $curParser.Close() }
     if ($currentRows -ne $ExpectedRows) { Fail 'current ledger row count is not 104,031' }
+    foreach ($rid in $baseIdx.Keys) { if (!$ids.Contains($rid)) { Fail ('REGRESSION vs baseline ledger: row is missing from the current ledger: ' + $rid) } }
+    Write-Host ('Failure accounting vs baseline ledger resolved=' + $resolvedFailureIds.Count + ' new=' + $newFailureIds.Count)
+    if ($newFailureIds.Count -gt 0) {
+        $newFailureIds.Sort([StringComparer]::Ordinal)
+        Fail ('NEW REGRESSION vs baseline ledger: ' + $newFailureIds.Count + ' row(s) gained a failure, first=' + [String]::Join(',', $newFailureIds.GetRange(0, [Math]::Min(5, $newFailureIds.Count)).ToArray()))
+    }
+    Write-Host ('PASS failure resolutions vs baseline ledger resolved=' + $resolvedFailureIds.Count + ' new=0')
 }
 
 # ------------------------------------------------------------ CI report artifacts
@@ -751,6 +841,7 @@ if (![string]::IsNullOrWhiteSpace($ReportDirectory)) {
         SummarySHA256 = Get-Sha256 $SummaryPath
         MarkdownSHA256 = $mdHash
         Denominators = [ordered]@{ AllOccurrences = $ExpectedRows; NonGapOccurrences = $ExpectedNonGap; GapOccurrences = $ExpectedGap; UniqueContentHashesAll = $ExpectedUniqueAll; UniqueContentHashesNonGap = $ExpectedUniqueNonGap }
+        FailureAccounting = [ordered]@{ UnresolvedOperationRows = $unresolvedOperationRows; FailureRows = $failureYesRows; ResolvedResourceIds = @($resolvedFailureIds.ToArray()); NewRegressionResourceIds = @($newFailureIds.ToArray()) }
         Classification = [ordered]@{ Identified = $classIdentified; Probable = $classProbable; UnknownNonGap = $classUnknown; Gap = $classGap }
         Route = [ordered]@{ SpecializedViewerAll = $routeViewerAll; GenericInspectorAll = $routeGenericAll; NamedNoPanelAll = $routeNoPanelAll; SpecializedViewerNonGap = $routeViewerNonGap; GenericInspectorNonGap = $routeGenericNonGap; NamedNoPanelNonGap = $routeNoPanelNonGap }
         Capabilities = @($recomputed.ToArray())
@@ -768,4 +859,11 @@ foreach ($ci in 0..($CapCount - 1)) {
     $cap = $capMap[$CapNames[$ci]]
     Write-Host ('CAP ' + $CapNames[$ci] + ' yes_nongap=' + $cap.YesNonGapRows + ' / ' + $ExpectedNonGap + ' = ' + $cap.PercentYesOfNonGapRows + '% (all rows ' + $cap.YesAllRows + ' / ' + $ExpectedRows + ' = ' + $cap.PercentYesOfAllRows + '%)')
 }
+$proofParts = New-Object 'System.Collections.Generic.List[string]'
+for ($pi = 0; $pi -lt $ProofNames.Count; $pi++) {
+    $parts = @()
+    for ($si = 0; $si -lt 6; $si++) { if ([int]$proofCountAll[$pi * 6 + $si] -gt 0) { $parts += ($ProofStatusValues[$si] + '=' + $proofCountAll[$pi * 6 + $si]) } }
+    [void]$proofParts.Add('proof_' + $ProofNames[$pi] + '[' + ($parts -join ',') + ']')
+}
+Write-Host ('PASS proof types ' + ($proofParts -join ' '))
 Write-Host ('PASS coverage ledger verify elapsed_ms=' + $elapsed)
