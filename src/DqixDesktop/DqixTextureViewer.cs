@@ -2429,6 +2429,8 @@ public sealed class DqixTextureViewer : Form
     private bool semanticBuildRunning, semanticBuildFailed;
     private string semanticWorkspace = "", semanticStatus = "";
     private DqixSemanticIndex publishedSemanticIndex;
+    // Test seam: called before each selected-set file write; production leaves it null.
+    public static Action<int, string> EquipmentSetWriteHook;
     private DqixModelButton detailsToggle, shellMode;
     private readonly Button relatedSprite = new Button(), relatedModels = new Button();
     private SplitContainer browserSplit;
@@ -9690,9 +9692,9 @@ public sealed class DqixTextureViewer : Form
     }
 
     // Selected-set export for the Equipment & Items page: every entry comes from the page in its
-    // current sorted and filtered order. There is no second export engine: each related model,
-    // texture, icon or gameplay record is materialized by the All Files page and written through
-    // the existing guarded DqixAllFiles.ExportRaw path, with the existing manifest helper.
+    // current sorted and filtered order. Each related model, texture, icon or gameplay record is
+    // extracted directly through the verified row service into an operation-owned staging folder;
+    // the complete set and its manifest are then published together into the empty destination.
     string ExportEquipmentSet(IList<DqixEquipmentItemExportEntry> entries)
     {
         if (entries == null || entries.Count == 0) return "Equipment & Items: nothing to export.";
@@ -9716,38 +9718,101 @@ public sealed class DqixTextureViewer : Form
                 return "Equipment & Items: that folder is inside the ROM, the prepared workspace or the application folder. Exports never write there.";
             if (!DqixExportFolder.ConfirmEmpty(this, folder.SelectedPath, "The equipment selected-set export")) return "Equipment & Items: export cancelled.";
             ExportParent = folder.SelectedPath;
-            string directory = StageExternalMember(library);
+            return ExportEquipmentSetTo(entries, folder.SelectedPath);
+        }
+    }
+
+    /// <summary>Exports the selected set into an empty destination, publishing files and manifest together.</summary>
+    public string ExportEquipmentSetTo(IList<DqixEquipmentItemExportEntry> entries, string destinationFolder)
+    {
+        if (entries == null || entries.Count == 0) return "Equipment & Items: nothing to export.";
+        if (library.ModelOptions == null || String.IsNullOrEmpty(library.ModelOptions.Workspace))
+            return "Equipment & Items: no prepared workspace is attached.";
+        string workspace = library.ModelOptions.Workspace;
+        if (AllFilesBrowser == null) return "Equipment & Items: the All Files page is not ready.";
+        Dqix.Working.DqixUniversalInventory inventory = AllFilesBrowser.Inventory;
+        if (inventory == null)
+        {
+            if (!AllFilesBrowser.IsLoading) AllFilesBrowser.EnsureLoaded();
+            return "Equipment & Items: the universal inventory is still loading; run the export again in a moment.";
+        }
+        if (String.IsNullOrWhiteSpace(destinationFolder)) return "Equipment & Items: no destination folder was given.";
+        string destination = Path.GetFullPath(destinationFolder);
+        if (!Directory.Exists(destination)) return "Equipment & Items: the destination folder is not there.";
+        try
+        {
+            foreach (string existing in Directory.EnumerateFileSystemEntries(destination))
+            {
+                if (existing.Length >= 0) return "Equipment & Items: the destination folder is not empty.";
+            }
+        }
+        catch (Exception error) { return "Equipment & Items: the destination folder cannot be read: " + error.Message; }
+        string parent = Path.GetDirectoryName(destination);
+        if (String.IsNullOrEmpty(parent) || !Directory.Exists(parent))
+            return "Equipment & Items: the destination folder has no usable parent folder.";
+        string staging = Path.Combine(parent, ".dqix-equipment-set-" + Guid.NewGuid().ToString("N"));
+        List<string> staged = new List<string>();
+        List<string> published = new List<string>();
+        try
+        {
+            Directory.CreateDirectory(staging);
+            List<string> manifest = new List<string>();
+            HashSet<string> usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            int exported = 0, missing = 0, writeIndex = 0;
+            foreach (DqixEquipmentItemExportEntry entry in entries)
+            {
+                DqixInventoryRow row = inventory.Find(entry.ResourceId);
+                if (row == null) { missing++; continue; }
+                string baseName = Path.GetFileName((row.OriginalFilename ?? "").Replace('!', '_').Replace('/', '_').Replace('\\', '_'));
+                if (String.IsNullOrEmpty(baseName)) baseName = "resource.bin";
+                string name = entry.Kind + "_" + baseName;
+                string candidate = name; int suffix = 2;
+                while (!usedNames.Add(candidate)) { candidate = Path.GetFileNameWithoutExtension(name) + "_" + suffix.ToString(CultureInfo.InvariantCulture) + Path.GetExtension(name); suffix++; }
+                writeIndex++;
+                Action<int, string> hook = EquipmentSetWriteHook;
+                if (hook != null) hook(writeIndex, candidate);
+                string stagedFile = Path.Combine(staging, candidate);
+                string hash = AllFilesBrowser.ExtractRowToFile(row, stagedFile);
+                manifest.Add(hash + "  " + candidate);
+                staged.Add(candidate);
+                exported++;
+            }
+            // The manifest is written in staging too and moved last, so a partial set is never
+            // advertised as complete in the destination.
+            string manifestText = String.Join("\r\n", manifest.ToArray()) + (manifest.Count > 0 ? "\r\n" : "");
+            File.WriteAllText(Path.Combine(staging, "manifest.sha256"), manifestText, new UTF8Encoding(false));
             try
             {
-                List<string> manifest = new List<string>();
-                HashSet<string> usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                int exported = 0, missing = 0;
-                foreach (DqixEquipmentItemExportEntry entry in entries)
+                foreach (string candidate in staged)
                 {
-                    DqixInventoryRow row = inventory.Find(entry.ResourceId);
-                    if (row == null) { missing++; continue; }
-                    string source = AllFilesBrowser.MaterializeRow(row, directory);
-                    string baseName = Path.GetFileName((row.OriginalFilename ?? "").Replace('!', '_').Replace('/', '_').Replace('\\', '_'));
-                    if (String.IsNullOrEmpty(baseName)) baseName = "resource.bin";
-                    string name = entry.Kind + "_" + baseName;
-                    string candidate = name; int suffix = 2;
-                    while (!usedNames.Add(candidate)) { candidate = Path.GetFileNameWithoutExtension(name) + "_" + suffix.ToString(CultureInfo.InvariantCulture) + Path.GetExtension(name); suffix++; }
-                    string hash = DqixAllFiles.ExportRaw(source, workspace, Path.Combine(folder.SelectedPath, candidate));
-                    manifest.Add(hash + "  " + candidate);
-                    exported++;
+                    string target = Path.Combine(destination, candidate);
+                    DqixExportRules.RequireNewFile(target, "export file name");
+                    File.Move(Path.Combine(staging, candidate), target);
+                    published.Add(target);
                 }
-                DqixAllFiles.WriteManifest(manifest, Path.Combine(folder.SelectedPath, "manifest.sha256"));
-                string message = "Equipment & Items: exported " + exported.ToString(CultureInfo.InvariantCulture) + " related resource(s), " + manifest.Count.ToString(CultureInfo.InvariantCulture) + " manifest row(s)" + (missing > 0 ? ", " + missing.ToString(CultureInfo.InvariantCulture) + " resource(s) not in the inventory" : "") + " to " + folder.SelectedPath + ".";
-                status.Text = message;
-                return message;
+                string manifestTarget = Path.Combine(destination, "manifest.sha256");
+                DqixExportRules.RequireNewFile(manifestTarget, "manifest file name");
+                File.Move(Path.Combine(staging, "manifest.sha256"), manifestTarget);
+                published.Add(manifestTarget);
             }
-            catch (Exception error)
+            catch
             {
-                string message = "Equipment & Items: export failed: " + error.Message;
-                status.Text = message;
-                return message;
+                foreach (string path in published) { try { if (File.Exists(path)) File.Delete(path); } catch (Exception) { } }
+                throw;
             }
-            finally { ReleaseStage(directory); }
+            string message = "Equipment & Items: exported " + exported.ToString(CultureInfo.InvariantCulture) + " related resource(s), " + manifest.Count.ToString(CultureInfo.InvariantCulture) + " manifest row(s)" + (missing > 0 ? ", " + missing.ToString(CultureInfo.InvariantCulture) + " resource(s) not in the inventory" : "") + " to " + destination + ".";
+            status.Text = message;
+            return message;
+        }
+        catch (Exception error)
+        {
+            string message = "Equipment & Items: export failed: " + error.Message;
+            status.Text = message;
+            return message;
+        }
+        finally
+        {
+            try { if (Directory.Exists(staging)) Directory.Delete(staging, true); } catch (Exception) { }
         }
     }
 

@@ -861,6 +861,14 @@ namespace Dqix.Working
             return saved;
         }
 
+        /// <summary>Extract one row directly to one verified destination file; every destination rule stays in force.</summary>
+        public static string ExtractRowToFile(DqixResourceSession session, DqixInventoryRow row, string workspace, string destinationFile)
+        {
+            if (row == null) throw new ArgumentNullException("row");
+            if (String.IsNullOrWhiteSpace(destinationFile)) throw new ArgumentException("A destination file is required.", "destinationFile");
+            return ExtractOne(session, row, workspace, destinationFile, null);
+        }
+
         /// <summary>Extract one row into a chosen folder under its sanitized filename.</summary>
         public static DqixExtractionResult ExtractSingle(DqixResourceSession session, DqixInventoryRow row, string workspace, string destinationFolder)
         {
@@ -2631,6 +2639,13 @@ namespace Dqix.Working
         {
             if (row == null) throw new ArgumentNullException("row");
             return DqixAllFilesStore.MaterializeRow(EnsureSession(), row, workspace, directory);
+        }
+
+        /// <summary>Extract one row directly to a verified destination file without a staged source copy.</summary>
+        public string ExtractRowToFile(DqixInventoryRow row, string destinationFile)
+        {
+            if (row == null) throw new ArgumentNullException("row");
+            return DqixAllFilesStore.ExtractRowToFile(EnsureSession(), row, workspace, destinationFile);
         }
 
         static string MemberPathForRow(DqixInventoryRow row)
