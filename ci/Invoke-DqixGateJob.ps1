@@ -32,9 +32,21 @@ function Test-Truthy([string]$Value) {
     return @('1', 'true', 'yes', 'on') -contains $Value.Trim().ToLowerInvariant()
 }
 function Get-GitChangedPaths([string]$Base, [string]$Head) {
-    $out = & git -C $RepoRoot diff --name-only $Base $Head 2>&1
-    if ($LASTEXITCODE -ne 0) { return [pscustomobject]@{ Ok = $false; Paths = @() } }
-    return [pscustomobject]@{ Ok = $true; Paths = @($out | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_.Length -gt 0 }) }
+    # D7: git writes errors such as "fatal: bad object <sha>" to stderr. With
+    # $ErrorActionPreference = 'Stop' and 2>&1, Windows PowerShell turns that stderr into a
+    # terminating NativeCommandError before the exit code is checked, so the job died with no
+    # CI-SCOPE line and never reached the fail-closed full gate. Keep the script-wide Stop
+    # preference, relax it only around this one call, restore it, and judge by $LASTEXITCODE.
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $out = & git -C $RepoRoot diff --name-only $Base $Head 2>&1
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previous
+    }
+    if ($code -ne 0) { return [pscustomobject]@{ Ok = $false; Paths = @() } }
+    return [pscustomobject]@{ Ok = $true; Paths = @($out | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_.Length -gt 0 }) }
 }
 
 $mode = 'affected'

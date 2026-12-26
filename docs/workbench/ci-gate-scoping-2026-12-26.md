@@ -250,6 +250,33 @@ reason names the case: `git diff failed for ...` for a git failure, and
 - **D6:** the validate stage compares the pipeline allowlist copy with the gate allowlist and
   fails when they differ. Measured on `76d2d80`:
   `PASS the gate skip allowlist and the pipeline copy match (12 suites)`.
+- **D7 (re-audit, 2026-12-26):** `ci/Invoke-DqixGateJob.ps1` sets `$ErrorActionPreference = 'Stop'`
+  and ran `git diff --name-only` with `2>&1`. When git wrote to stderr (for example
+  `fatal: bad object <sha>`), Windows PowerShell turned that stderr into a terminating
+  `NativeCommandError` before `$LASTEXITCODE` was checked. The job exited 1, printed no
+  `CI-SCOPE` line and never reached the fail-closed full gate, on both the push and the merge
+  request paths. The fix is in `Get-GitChangedPaths` only: the script-wide `Stop` preference
+  stays; the function saves `$ErrorActionPreference`, sets `Continue` around that one git call,
+  restores it in `finally`, then judges the result by `$LASTEXITCODE`. Stderr records are not
+  treated as changed paths. Four stub-repo proofs (real gate job script, stub pipeline and
+  ledger verifier, stub git history):
+  - (a) real git failure, branch push with bad base SHA
+    `dddddddddddddddddddddddddddddddddddddddd`:
+    `CI-SCOPE|mode=full|suites=153|ledger=True|changed=0|reasons=git diff failed for branch push`,
+    `STUB-PIPELINE|stage=test|selection=none`, `LEDGER|run|...`, no `NativeCommandError`.
+    The merge-request path with the same bad base prints
+    `reasons=git diff failed for merge request` and also goes to the full gate.
+  - (b) empty merge-request diff:
+    `CI-SCOPE|mode=full|suites=153|ledger=True|changed=0|reasons=empty merge request diff; fail closed to the full gate`.
+  - (c) empty branch-push diff:
+    `CI-SCOPE|mode=full|suites=153|ledger=True|changed=0|reasons=empty branch push diff; fail closed to the full gate`.
+  - (d) normal small docs diff (`docs/workbench/readme.md`):
+    `CI-SCOPE|mode=affected|suites=13|ledger=False|changed=1|reasons=`,
+    `STUB-PIPELINE|stage=test|selection=13|...`, `LEDGER|skipped|no coverage, manifest or ledger path changed`.
+  The stub gate passes in these proofs, so the exit code seen is 0 in (a)-(c) because the job
+  fails closed to the full gate, not because the git failure was ignored. On a real failed
+  gate the job exits non-zero as before. The full 153-suite gate was not run for this
+  one-file CI change.
 - **Full gate through `ci/Invoke-DqixGateJob.ps1 -FullGate` at `76d2d80`:**
   `GATE-COUNTS|passed=141|skipped=12|failed=0|total=153|full=1|policy=PASS`
   (exit 0, `GATE-METRIC|total|481369`, `GATE-BUILD|done|net10.0-windows|ms=18057`,
@@ -264,6 +291,12 @@ reason names the case: `git diff failed for ...` for a git failure, and
   now reports the empty-diff reason), and `B1`/`B3` (old gate checks whose expected message
   substring was split by console-width line wrap in the nested harness output; the gate
   printed the right counts and policy=FAIL, verified by a direct stub run).
+- **Agent 4 re-audit harness at `3d341d3` on the D7-fixed tree:** `RESULT total=55 pass=55
+  fail=0`, `PASS J16` with `exit=0 mode=full suites=153 changed=0 ledger=True selection=none
+  reasons=git diff failed for branch push`. The updated harness also has the corrected D1, D3,
+  D4, D5 and D6 expectations (54/55 at `abed381`, only J16 failing before the D7 fix).
+- **Agent 4 review regression tests at `3d341d3` on the D7-fixed tree:** `RESULT total=12
+  pass=12 fail=0`.
 
 ## 8. Limits
 
