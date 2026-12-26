@@ -2,7 +2,35 @@
 
 One receipt per canonical head. Older figures keep their own commit.
 
-## Latest artifact head `6b50b5e5dd60d687708e80c563ddc3388cb367f8`, 2026-12-15
+## Latest artifact head `0a822d4863bc03797924ee70a099331ec4aac07b`, 2026-12-26
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-26 |
+| Branch | `release/v1.0-integration` (canonical) |
+| Source/artifact commit | `0a822d4863bc03797924ee70a099331ec4aac07b` (`--no-ff` merge of Agent 3 `work/v1-viewer-completion` tip `f56031b1f98c39dbd06f7e9f44f4a62a26dd09f6` onto `24d3836a32429821348d6499b99064e94a3bf9d2`; includes Agent 2 coverage-completion merge `2332f3e`) |
+| Build path | `C:\ci\artifacts\DQIXAssetExplorer-0a822d4863bc.exe` |
+| Size | 301,228,886 bytes |
+| SHA-256 | `9b63231e488b972863d429aed6715eca150555eb5468eb52203ac124fb2600a3` |
+| VersionReport | `0.8.0+0a822d4863bc.0a822d4863bc03797924ee70a099331ec4aac07b` |
+| `-Version` output | `DQIX Asset Explorer 0.8.0+0a822d4863bc.0a822d4863bc03797924ee70a099331ec4aac07b`; `path: C:\Users\johnn\Desktop\dqix-wt\v1-viewer-defects\dist\DQIXAssetExplorer.exe`; `sha256: 9b63231e488b972863d429aed6715eca150555eb5468eb52203ac124fb2600a3`; exit 0 |
+| Built by | Local package build on the normal-DPI host: `ci/Run-DqixPipeline.ps1 -Stage package` (publish + verify, 8 checks PASS) then `ci/Save-DqixArtifact.ps1`; `dist/artifact.json` schema 1, commit `0a822d4863bc03797924ee70a099331ec4aac07b`, .NET SDK `10.0.405`, `BuiltAtUtc` 2026-12-26T02:37Z. Pipeline `3248487183` manual job `package:portable` (19318589282) rebuilt the same commit and produced the same 301,228,886 bytes and SHA-256 |
+| Build command | `Publish-DqixSingleFile.ps1 -Output dist`, one self-contained file with apicula and FFmpeg inside |
+| Use | Current integrated exe. Not checked by hand; no clean-room run on this head; `accept:release` did not run; nothing is Certified |
+
+### Pipeline `3248487183` of this head
+
+| Job | Id | Duration | Result |
+|---|---|---|---|
+| `smoke:runner` | `19318589278` | 30.09 s | success |
+| `validate:repository` | `19318589279` | 49.10 s | success |
+| `build:desktop` | `19318589280` | 58.39 s | success |
+| `test:rom-free-gate` | `19318589281` | 941.40 s | success; PASS all 151 suites, 15 skip reports from 12 suites, exit 0; coverage ledger verifier PASS |
+| `package:portable` | `19318589282` | 207.53 s | success (manual, played); `SAVE ARTIFACT: PASS`, bytes 301,228,886, SHA-256 `9b63231e...600a3` |
+| `build:linux-portable` | `19318589283` | 31.90 s | failed, `allow_failure: true` (optional): FFmpeg archive download is 9 bytes, pin is 179,597,070 |
+| `accept:release` | not run | - | manual tag-only human gate |
+
+## Previous artifact head `6b50b5e5dd60d687708e80c563ddc3388cb367f8`, 2026-12-15
 
 | Field | Value |
 |---|---|

@@ -2,6 +2,24 @@
 
 **Release renamed to 0.8 on 2026-12-17.** Jay's words: "we just need to rename it to 0.8" and "release and version text, this should not be listed as 1.0 anywhere". The product version is `0.8.0`. Annotated tag `v0.8` marks the canonical head; tags `v1.0.0` and `v1.1.0` were removed from `origin` but remain on `gitlab-dqix` as protected tags until deleted in the GitLab web interface. The branch name `release/v1.0-integration` is unchanged. The 2026-12-16 pause note below is kept as history; old exe rows below keep the version text those builds printed.
 
+## Status at 2026-12-26 (head `0a822d48`)
+
+Date: 2026-12-26. Branch: `release/v1.0-integration` (canonical). Product version stays `0.8.0`; no tag.
+Current head: `0a822d4863bc03797924ee70a099331ec4aac07b`, the `--no-ff` merge of Agent 3's `work/v1-viewer-completion` tip `f56031b1f98c39dbd06f7e9f44f4a62a26dd09f6` onto `24d3836a32429821348d6499b99064e94a3bf9d2` (clean). It includes Agent 2's `work/coverage-completion` merge `2332f3e` and the summary pin commit `24d3836`.
+
+**Verified:**
+
+- Local ROM-free gate on the normal-DPI host at `0a822d48`: `scripts/Test-DqixPublicReadiness.ps1` exit 0, 151 suites, 139 ran, 12 skipped, 0 failed, 15 skip reports from 12 suites (a skip is not a pass); gate metric total 671,204 ms, suite run 2,248,639 ms. The three Agent 3 layout test scripts only add 96 DPI and text-rendering harness setup before any control exists; no assertion changed.
+- GitLab pipeline `3248487183` on `0a822d48`: **success** (https://gitlab.com/ojsauce-group2/dqix-asset-explorer/-/pipelines/3248487183). `smoke:runner`, `validate:repository`, `build:desktop`, `test:rom-free-gate` (941 s, PASS 151 suites, 15 skip reports from 12 suites) and manual `package:portable` (207.5 s) succeeded. Optional manual `build:linux-portable` failed (allow_failure): the pinned FFmpeg download returned 9 bytes instead of the 179,597,070-byte archive. `accept:release` not run.
+- Local portable build at `0a822d48` (`ci/Run-DqixPipeline.ps1 -Stage package` and `ci/Save-DqixArtifact.ps1`): `C:\ci\artifacts\DQIXAssetExplorer-0a822d4863bc.exe`, 301,228,886 bytes, SHA-256 `9b63231e488b972863d429aed6715eca150555eb5468eb52203ac124fb2600a3`, version `0.8.0+0a822d4863bc.0a822d4863bc03797924ee70a099331ec4aac07b`. The CI `package:portable` build produced the same bytes and SHA-256.
+- Coverage ledger counts are unchanged from `24d3836` (ROM scan not rerun): 104,031 inventory rows, 96,568 non-gap, 7,463 gap; preview yes 94,687 / no 1,881 non-gap; converted export yes 83,579 / no 12,989 non-gap; common-format export yes 95,564 / no 739 / not_run 0 / not_applicable 265 non-gap. Consolidated metric table: `docs/workbench/release-closeout-2026-12-26.md` section 11.
+
+**Not verified / open:**
+
+- No real-ROM clean-room run on `0a822d48`; `gui_verification` stays `not_verified`; the Explorer window was not opened. Nothing is Certified.
+- Priority A shield and hat placements are still inferred from rig names and the overlay 23 lookup; no traced call site binds the shield model (`d_s009`/`p_s009` or object 29) to the bone. Priority C search/paging targets are not shown met and startup work is unfinished.
+- The optional `build:linux-portable` job fails at the FFmpeg archive hash pin.
+
 ## Status at 2026-12-19 (head `ea59b806`)
 
 Date: 2026-12-19. Branch: `release/v1.0-integration` (canonical).
