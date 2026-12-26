@@ -28,13 +28,16 @@ def main():
                 canon_targets[r['resource_id']] = r
     if len(canon_targets) != 13605:
         raise ValueError('canonical preview non-gap non-pass rows = %d, expected 13605' % len(canon_targets))
-    expected_header = ['resource_id','content_sha256','status','reason','original_path','family','viewer_target','scope','preview_kind','output_count','output_sha256','inventory_sha256','code_commit','exe_sha256','run_id','elapsed_ms']
+    base_header = ['resource_id','content_sha256','status','reason','original_path','family','viewer_target','scope','preview_kind','output_count','output_sha256','inventory_sha256','code_commit','exe_sha256','run_id','elapsed_ms']
+    new_fields = ['output_path','pixel_state','non_background_pixels','image_width','image_height','preview_state','unit_kind','unit_id','child_resource_ids']
+    expected_header = base_header + new_fields
     rows = []
     seen = set()
     with open(manifest, encoding='utf-8-sig', newline='') as f:
         reader = csv.DictReader(f)
-        if reader.fieldnames != expected_header:
+        if reader.fieldnames not in (base_header, expected_header):
             raise ValueError('manifest header does not match expected preview manifest columns: %r' % (reader.fieldnames,))
+        has_new_fields = reader.fieldnames == expected_header
         for r in reader:
             rid = r['resource_id']
             if rid in seen:
@@ -64,6 +67,23 @@ def main():
             if len(r['code_commit']) < 7 or len(r['run_id']) == 0:
                 raise ValueError('missing code_commit/run_id for ' + rid)
             st = r['status'].strip().lower()
+            if has_new_fields:
+                pixel_states = ('rendered','blank_transparent','blank_flat_colour','not_png')
+                preview_states = ('rendered_textured','rendered_visible_geometry','geometry_only_flat_shaded','blank_png','empty_geometry','reader_only','reader_partial','refused_named')
+                if r['pixel_state'] not in pixel_states:
+                    raise ValueError('unknown pixel_state %r for %s' % (r['pixel_state'], rid))
+                if r['preview_state'] not in preview_states:
+                    raise ValueError('unknown preview_state %r for %s' % (r['preview_state'], rid))
+                for numeric_field in ('non_background_pixels', 'image_width', 'image_height'):
+                    try:
+                        if int(r[numeric_field]) < 0:
+                            raise ValueError()
+                    except ValueError:
+                        raise ValueError('invalid %s %r for %s' % (numeric_field, r[numeric_field], rid))
+                if st == 'pass' and r['preview_state'] in ('blank_png', 'empty_geometry', 'refused_named'):
+                    raise ValueError('pass row has non-pass preview_state %r for %s' % (r['preview_state'], rid))
+                if st == 'refused' and r['preview_state'] == 'blank_png' and r['pixel_state'] not in ('blank_transparent', 'blank_flat_colour'):
+                    raise ValueError('blank_png refusal needs blank pixel_state for ' + rid)
             if st == 'pass':
                 if r['scope'] == 'none':
                     raise ValueError('pass row has scope=none: ' + rid)
