@@ -149,7 +149,7 @@ namespace Dqix.Working
             exportSet.AccessibleName = "Export the related models, textures, icon and gameplay record for the current sorted and filtered set";
             thumbnails.AccessibleName = "Equipment and items (thumbnail mode)";
             thumbnails.LargeImageList = thumbImages;
-            thumbnailStore = new DqixThumbnailStore(thumbnails, 48, 48);
+            thumbnailStore = new DqixThumbnailStore(thumbnails, 48, 48, PageSize);
             thumbnailStore.Changed += ThumbnailCompleted;
             typeFilter.AccessibleName = "Equipment or item type filter";
             filterField.AccessibleName = "Equipment and item filter field";
@@ -677,9 +677,8 @@ namespace Dqix.Working
                             {
                                 DqixEquipmentItemListRow row = (DqixEquipmentItemListRow)items[i];
                                 RequestThumbnail(row);
-                                int imageAt = -1;
-                                thumbnailImageIndex.TryGetValue(row.Entity.EntityId, out imageAt);
-                                if (imageAt < 0) imageAt = -1;
+                                int imageAt;
+                                if (!thumbnailImageIndex.TryGetValue(row.Entity.EntityId, out imageAt)) imageAt = -1;
                                 string tileText = row.ThumbnailCause.Length > 0 ? row.Label + "\n" + row.ThumbnailCause : row.Label;
                                 tiles[i] = new ListViewItem(tileText, imageAt) { Tag = row, ToolTipText = row.ThumbnailCause.Length > 0 ? row.Label + " - " + row.ThumbnailCause : row.Label };
                                 if (imageAt >= 0) { tiles[i].ImageIndex = imageAt; }
@@ -884,6 +883,7 @@ namespace Dqix.Working
                         catch (Exception)
                         {
                             row.ThumbnailCause = "The thumbnail image could not be shown.";
+                            item.ImageIndex = -1;
                             item.Text = row.Label + "\n" + row.ThumbnailCause;
                             item.ToolTipText = row.Label + " - " + row.ThumbnailCause;
                         }
@@ -915,6 +915,25 @@ namespace Dqix.Working
                             else row.ThumbnailCause = outcome.Cause;
                         }
                         else row.ThumbnailCause = CauseFor(row.Entity, key);
+                        item.ImageIndex = -1;
+                        item.Text = row.Label + "\n" + row.ThumbnailCause;
+                        item.ToolTipText = row.Label + " - " + row.ThumbnailCause;
+                    }
+                }
+                // A dropped request is not a row with no picture. If a visible tile still has no
+                // picture, no cause and no pending work, ask again until it gets one or the other.
+                foreach (ListViewItem item in thumbnails.Items)
+                {
+                    DqixEquipmentItemListRow row = item.Tag as DqixEquipmentItemListRow;
+                    if (row == null || row.Entity == null) continue;
+                    string key = row.Entity.EntityId;
+                    if (thumbnailImageIndex.ContainsKey(key)) continue;
+                    if (row.ThumbnailCause.Length > 0) continue;
+                    if (thumbnailStore.IsFailed(key) || thumbnailStore.IsPending(key) || thumbnailStore.Get(key) != null) continue;
+                    RequestThumbnail(row);
+                    if (row.ThumbnailCause.Length > 0)
+                    {
+                        item.ImageIndex = -1;
                         item.Text = row.Label + "\n" + row.ThumbnailCause;
                         item.ToolTipText = row.Label + " - " + row.ThumbnailCause;
                     }
@@ -928,14 +947,26 @@ namespace Dqix.Working
         public bool WaitForThumbnails(int millisecondsTimeout)
         {
             Stopwatch clock = Stopwatch.StartNew();
-            while (!thumbnailStore.IsQuiescent)
+            while (true)
             {
+                while (!thumbnailStore.IsQuiescent)
+                {
+                    if (clock.ElapsedMilliseconds >= millisecondsTimeout) return false;
+                    Thread.Sleep(5);
+                }
+                if (InvokeRequired) Invoke((MethodInvoker)delegate { ApplyThumbnailCompletions(); });
+                else ApplyThumbnailCompletions();
+                bool waiting = false;
+                foreach (ListViewItem item in thumbnails.Items)
+                {
+                    DqixEquipmentItemListRow row = item.Tag as DqixEquipmentItemListRow;
+                    if (row == null || row.Entity == null) continue;
+                    if (row.ThumbnailCause.Length == 0 && !thumbnailImageIndex.ContainsKey(row.Entity.EntityId)) { waiting = true; break; }
+                }
+                if (!waiting) return true;
                 if (clock.ElapsedMilliseconds >= millisecondsTimeout) return false;
                 Thread.Sleep(5);
             }
-            if (InvokeRequired) Invoke((MethodInvoker)delegate { ApplyThumbnailCompletions(); });
-            else ApplyThumbnailCompletions();
-            return true;
         }
 
         public int ThumbnailImageCount { get { ApplyThumbnailCompletions(); return thumbImages.Images.Count; } }

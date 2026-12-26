@@ -632,7 +632,106 @@ try {
     $weaponThrow = $false; try { $eqPage.SetSort('WeaponType', $false) } catch { $weaponThrow = $true }
     Assert 'Page refuses SetSort on an unverified field and offers no option for it' ($weaponThrow -and (@($eqPage.SortOptionLabels | Where-Object { $_ -match '^Weapon type ' }).Count -eq 0) -and (@($eqPage.FilterOptionLabels | Where-Object { $_ -eq 'Weapon type' }).Count -eq 0))
     $i = 0; foreach ($entity in $eqIndex.Entities) { $entity.WeaponTypeConfidence = $savedWeaponConfidence[$i]; $i++ }
-    $form3.Close(); $form3.Dispose(); $eqPage.Dispose(); $eqPage2.Dispose()
+        # ---- 100-row page with a slow worker resolver: queue holds the page, no cross-row image, causes present ----
+    if (-not ('A2BigPageThumbProbe' -as [type])) {
+        $productAssembly = $null
+        foreach ($candidate in [AppDomain]::CurrentDomain.GetAssemblies()) {
+            if ($null -ne $candidate.GetType('Dqix.Working.DqixEquipmentItemPage')) { $productAssembly = $candidate; break }
+        }
+        if ($null -eq $productAssembly -or [String]::IsNullOrEmpty($productAssembly.Location)) { throw 'The compiled product assembly was not found.' }
+        Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Threading;
+using Dqix.Working;
+public static class A2BigPageThumbProbe
+{
+    public static readonly Dictionary<string, int> Counts = new Dictionary<string, int>(StringComparer.Ordinal);
+    public static int UiThreadId;
+    public static int UiCalls;
+    public static int OffUiCalls;
+    public const int SleepMs = 5;
+    public static void Reset() { lock (Counts) Counts.Clear(); UiCalls = 0; OffUiCalls = 0; }
+    public static int NumericId(string id) { int n = 0; foreach (char c in id) if (c >= '0' && c <= '9') n = n * 10 + (c - '0'); return n; }
+    public static bool ShouldFail(string id) { return NumericId(id) % 5 == 0; }
+    public static Color ColorFor(string id) { int n = NumericId(id); return Color.FromArgb(255, (n % 200) + 1, ((n / 7) % 200) + 1, 40); }
+    public static int CountOf(string key) { lock (Counts) { int value; return Counts.TryGetValue(key, out value) ? value : 0; } }
+    public static int Total { get { lock (Counts) { int total = 0; foreach (int v in Counts.Values) total += v; return total; } } }
+    public static DqixEquipmentThumbnail Resolve(DqixSemanticEntity entity)
+    {
+        string key = entity.EntityId;
+        lock (Counts) { int value; Counts.TryGetValue(key, out value); Counts[key] = value + 1; }
+        if (Thread.CurrentThread.ManagedThreadId == UiThreadId) UiCalls++; else OffUiCalls++;
+        Thread.Sleep(SleepMs);
+        if (ShouldFail(key)) return DqixEquipmentThumbnail.Unavailable("Synthetic cause for " + key);
+        Bitmap picture = new Bitmap(48, 48);
+        using (Graphics g = Graphics.FromImage(picture)) g.Clear(ColorFor(key));
+        return DqixEquipmentThumbnail.Picture(picture);
+    }
+    public static Func<DqixSemanticEntity, DqixEquipmentThumbnail> Resolver { get { return Resolve; } }
+}
+'@ -ReferencedAssemblies @($productAssembly.Location, 'System.Drawing', 'System.Core')
+    }
+    $bigEntities = New-Object 'System.Collections.Generic.List[object]'
+    for ($i = 0; $i -lt 100; $i++) {
+        $number = 40000 + $i
+        $bigEntities.Add((EquipEntity ("equipment:{0}" -f $number) 'equipment' (EquipNames ("Big Row {0}" -f $i) ("Grosse Zeile {0}" -f $i)) $number 'weapon' 'sword' 'verified' $null @() @() '' ''))
+    }
+    $bigws = Join-Path $runRoot 'bigws'
+    Save-IndexDir (Join-Path $bigws 'SEMANTIC_INDEX') $rom $bigEntities.ToArray()
+    $bigIndex = [Dqix.Working.DqixSemanticIndex]::Load($bigws, $rom)
+    Assert 'A 100-row synthetic index loads' ($bigIndex.IsLoaded -and $bigIndex.EntityCount -eq 100)
+    $bigPage = New-Object Dqix.Working.DqixEquipmentItemPage
+    $form3.Controls.Add($bigPage); [void]$bigPage.Handle
+    $bigPage.ViewStatePath = Join-Path $runRoot 'big-view\equipment-item-view.json'
+    $bigPage.ViewMode = 'thumbnails'
+    [A2BigPageThumbProbe]::Reset()
+    [A2BigPageThumbProbe]::UiThreadId = [Threading.Thread]::CurrentThread.ManagedThreadId
+    $bigPage.ThumbnailResolver = [A2BigPageThumbProbe]::Resolver
+    [void]$bigPage.SetSemanticIndex($bigIndex)
+    [Windows.Forms.Application]::DoEvents()
+    Assert 'A full 100-row page with a slow resolver drains all thumbnails' ($bigPage.WaitForThumbnails(60000))
+    $bigRows = $bigPage.ThumbnailRows()
+    $bigTiles = $bigPage.Controls.Find('EquipThumbnails', $true)[0]
+    $bigImages = $bigTiles.LargeImageList
+    $bigTotal = [A2BigPageThumbProbe]::Total
+    $bigPerRow = ($bigRows.Count -eq 100 -and $bigTotal -eq 100)
+    foreach ($r in $bigRows) { if ([A2BigPageThumbProbe]::CountOf($r.Entity.EntityId) -ne 1) { $bigPerRow = $false } }
+    Assert 'A full 100-row page with a slow resolver asks for exactly one picture per row' $bigPerRow
+    Assert 'A full-page slow resolver runs off the UI thread' ([A2BigPageThumbProbe]::UiCalls -eq 0 -and [A2BigPageThumbProbe]::OffUiCalls -eq 100)
+    $bigPictureRows = 0; $bigBadPicture = 0; $bigBadFailed = 0; $bigMissingCause = 0; $bigBadIndex = 0
+    $bigSeenIndexes = @{}
+    $bigPictureExpected = 0
+    foreach ($item in $bigTiles.Items) {
+        $row = $item.Tag; $id = $row.Entity.EntityId; $number = [int]($id -replace '[^0-9]', '')
+        if (($number % 5) -eq 0) {
+            if ($item.ImageIndex -ne -1 -or $bigPage.ThumbnailCauseOf($id) -cne ('Synthetic cause for ' + $id) -or $item.Text -notmatch [regex]::Escape('Synthetic cause for ' + $id) -or $item.ToolTipText -notmatch [regex]::Escape('Synthetic cause for ' + $id)) { $bigBadFailed++ }
+            if ($item.ImageIndex -ge 0) { $bigBadIndex++ }
+        } else {
+            $bigPictureExpected++
+            if ($item.ImageIndex -lt 0) { $bigBadPicture++ }
+            else {
+                $bigPictureRows++
+                if ($bigSeenIndexes.ContainsKey($item.ImageIndex)) { $bigBadPicture++ }
+                $bigSeenIndexes[$item.ImageIndex] = 1
+                $bmp = New-Object Drawing.Bitmap $bigImages.Images[$item.ImageIndex]
+                try {
+                    $px = $bmp.GetPixel(0, 0)
+                    $want = [Drawing.Color]::FromArgb(255, ($number % 200) + 1, ([int][math]::Floor($number / 7) % 200) + 1, 40)
+                    if ($px.R -ne $want.R -or $px.G -ne $want.G -or $px.B -ne $want.B -or $px.A -ne 255) { $bigBadPicture++ }
+                } finally { $bmp.Dispose() }
+            }
+            if ($bigPage.ThumbnailCauseOf($id) -cne '') { $bigBadPicture++ }
+        }
+        if ($item.ImageIndex -lt 0 -and $bigPage.ThumbnailCauseOf($id) -eq '') { $bigMissingCause++ }
+    }
+    Write-Output ("MEASURE bigPage rows={0} calls={1} images={2} pictures={3} expectedPictures={4} badPictures={5} badFailed={6} badIndex={7} missingCause={8}" -f $bigRows.Count, $bigTotal, $bigImages.Images.Count, $bigPictureRows, $bigPictureExpected, $bigBadPicture, $bigBadFailed, $bigBadIndex, $bigMissingCause)
+    Assert 'Every full-page picture row shows its own image, not another row image' ($bigPictureRows -eq $bigPictureExpected -and $bigImages.Images.Count -eq $bigPictureExpected -and $bigBadPicture -eq 0)
+    Assert 'Every full-page no-picture row has image index -1 and shows its cause' ($bigBadFailed -eq 0 -and $bigBadIndex -eq 0)
+    Assert 'No full-page row silently dropped its request without a picture or cause' ($bigMissingCause -eq 0)
+    $bigPage.Dispose()
+$form3.Close(); $form3.Dispose(); $eqPage.Dispose(); $eqPage2.Dispose()
     Write-Output "PASS: $checks monster semantic view checks (synthetic ROM-free fixture)"
 } finally {
     if (Test-Path -LiteralPath $runRoot) { Remove-Item -LiteralPath $runRoot -Recurse -Force }

@@ -1180,6 +1180,7 @@ public sealed class DqixThumbnailStore : IDisposable
     private readonly object gate = new object();
     private readonly Control owner;
     private readonly int maxWidth, maxHeight;
+    private readonly int maxQueued;
     private readonly Dictionary<string, Bitmap> ready = new Dictionary<string, Bitmap>(StringComparer.Ordinal);
     private readonly HashSet<string> pending = new HashSet<string>(StringComparer.Ordinal);
     private readonly HashSet<string> failed = new HashSet<string>(StringComparer.Ordinal);
@@ -1237,9 +1238,13 @@ public sealed class DqixThumbnailStore : IDisposable
     // Raised on the UI thread after each thumbnail finishes, so a grid view sharing this store can
     // refresh its tiles even though the store only repaints its primary (list) owner.
     public event Action Changed;
-    public DqixThumbnailStore(Control owner, int maxWidth, int maxHeight)
+    public DqixThumbnailStore(Control owner, int maxWidth, int maxHeight) : this(owner, maxWidth, maxHeight, MaxQueued) { }
+    // A paged owner (Equipment & Items shows 100 rows per page) can size its queue to the whole
+    // visible page, so a slow worker cannot drop a row that is still on screen.
+    public DqixThumbnailStore(Control owner, int maxWidth, int maxHeight, int maxQueued)
     {
         this.owner = owner; this.maxWidth = maxWidth; this.maxHeight = maxHeight;
+        this.maxQueued = Math.Max(1, maxQueued);
         lock (stores) stores.Add(new WeakReference(this));
     }
     public int ThumbnailWidth { get { return maxWidth; } }
@@ -1267,7 +1272,7 @@ public sealed class DqixThumbnailStore : IDisposable
         {
             if (disposed || paused || ready.ContainsKey(key) || pending.Contains(key) || failed.Contains(key)) return;
             pending.Add(key); queue.Enqueue(new Work { Key = key, Factory = factory });
-            while (queue.Count > MaxQueued)
+            while (queue.Count > maxQueued)
             {
                 Work dropped = queue.Dequeue();
                 pending.Remove(dropped.Key);
@@ -4791,7 +4796,12 @@ public sealed class DqixTextureViewer : Form
             ModelBrowser.ThumbnailSizeChanged += delegate { if (shellLayout != null) shellLayout.ModelThumbnailSize = ModelBrowser.ThumbnailSizeIndex; };
             ModelBrowser.QueryChanged += delegate(string value) { SyncQuery(3, value); };
             ModelBrowser.PageChanged += UpdateModelPaging;
-            ModelBrowser.IndexReadyChanged += delegate { ConnectPlayerPreviewProvider(); UpdateGltfExportState(); if (activeSection == 3) UpdateModelPaging(); };
+            ModelBrowser.IndexReadyChanged += delegate
+            {
+                ConnectPlayerPreviewProvider(); UpdateGltfExportState(); if (activeSection == 3) UpdateModelPaging();
+                // Equipment & Items tiles depend on the model index; re-request rows that failed earlier.
+                if (EquipmentItemsBrowser != null) EquipmentItemsBrowser.RefreshThumbnails();
+            };
             while (tab.Controls.Count > 0) tab.Controls[0].Dispose();
             tab.Controls.Clear(); tab.Controls.Add(ModelBrowser);
             // Model view settings now live under 3D > Models. The controls stay in the browser so
@@ -9513,6 +9523,17 @@ public sealed class DqixTextureViewer : Form
     void EnsureEquipmentLoaded()
     {
         if (EquipmentItemsBrowser == null) return;
+        bool hadIndex = EquipmentItemsBrowser.Index != null;
+        bool createdModels = false;
+        // The Equipment & Items tab loads the model browser itself on first open, so model rows
+        // show pictures without a visit to the Models tab. The index-ready handler refreshes the
+        // tiles when the model index arrives.
+        try
+        {
+            if (ModelBrowser == null) { EnsureModels(); createdModels = true; }
+            if (ModelBrowser != null && !ModelBrowser.IndexReady && !ModelBrowser.IsBusy && !ModelBrowser.IndexFailed) ModelBrowser.StartIndex();
+        }
+        catch (Exception) { }
         string workspace = library.ModelOptions == null ? null : library.ModelOptions.Workspace;
         if (String.IsNullOrEmpty(workspace)) { EquipmentItemsBrowser.SetSemanticIndex(null); return; }
         if (EquipmentItemsBrowser.Index == null)
@@ -9521,6 +9542,7 @@ public sealed class DqixTextureViewer : Form
                 EquipmentItemsBrowser.ViewStatePath = Path.Combine(preferences.StoreDirectory, "equipment-item-view.json");
             EquipmentItemsBrowser.LoadForWorkspace(workspace);
         }
+        if (createdModels && hadIndex) EquipmentItemsBrowser.RefreshThumbnails();
         if (AllFilesBrowser != null && !AllFilesBrowser.IsLoaded && !AllFilesBrowser.IsLoading) AllFilesBrowser.EnsureLoaded();
     }
 
@@ -9683,12 +9705,20 @@ public sealed class DqixTextureViewer : Form
         if (inventory == null) { cause = "The universal inventory is still loading."; return null; }
         DqixInventoryRow row = inventory.Find(icon == null ? "" : icon.ResourceId);
         if (row == null) { cause = "The icon resource is not in the universal inventory."; return null; }
+        bool emptyTexture = false, emptyFrame = false;
         DqixViewerAsset asset = FindTextureAsset(library, row);
         if (asset != null)
         {
-            try { return library.ReadNative(asset); }
+            try
+            {
+                Bitmap native = library.ReadNative(asset);
+                if (native != null && HasVisiblePixel(native)) return native;
+                if (native != null) { native.Dispose(); emptyTexture = true; }
+            }
             catch (Exception error) { cause = "The icon texture could not be read: " + error.Message; return null; }
         }
+        // A canonical texture can be fully transparent (8x8 blank part). Fall through to the
+        // same icon sprite frame the Sprites tab renders before giving up.
         DqixAssociationOutcome association = ResolveSpriteAssociation(library, row, row.OriginalFilename);
         DqixViewerSource sprite = null;
         if (association.Matched)
@@ -9703,7 +9733,11 @@ public sealed class DqixTextureViewer : Form
                 FileInfo source = new FileInfo(sprite.Path);
                 if (source.Length > 128L * 1024 * 1024) { cause = "The icon sprite exceeds the bounded sprite-preview limit."; return null; }
                 DqixSpritePreviewDocument preview = DqixSpritePreview.Load(File.ReadAllBytes(sprite.Path), sprite.SHA256, sprite.WideLayoutApproved);
-                using (Bitmap assembled = preview.RenderFrame(0)) { return ScaleEquipmentIconThumbnail(assembled); }
+                using (Bitmap assembled = preview.RenderFrame(0))
+                {
+                    if (assembled != null && HasVisiblePixel(assembled)) return ScaleEquipmentIconThumbnail(assembled);
+                    if (assembled != null) emptyFrame = true;
+                }
             }
             catch (Exception error) { cause = "The icon sprite could not be decoded: " + error.Message; return null; }
         }
@@ -9716,13 +9750,55 @@ public sealed class DqixTextureViewer : Form
                 FileInfo source = new FileInfo(path);
                 if (source.Length > 128L * 1024 * 1024) { cause = "The icon sprite exceeds the bounded sprite-preview limit."; return null; }
                 DqixSpritePreviewDocument preview = DqixSpritePreview.Load(File.ReadAllBytes(path), row.SHA256, false);
-                using (Bitmap assembled = preview.RenderFrame(0)) { return ScaleEquipmentIconThumbnail(assembled); }
+                using (Bitmap assembled = preview.RenderFrame(0))
+                {
+                    if (assembled != null && HasVisiblePixel(assembled)) return ScaleEquipmentIconThumbnail(assembled);
+                    if (assembled != null) emptyFrame = true;
+                }
             }
             catch (Exception error) { cause = "The icon sprite could not be decoded: " + error.Message; return null; }
         }
-        cause = association.Reason.Length > 0 ? association.Reason
+        if (emptyTexture && emptyFrame) cause = "The icon texture and icon sprite frame are both fully transparent.";
+        else if (emptyTexture) cause = "The icon texture is fully transparent and no icon sprite frame is available.";
+        else if (emptyFrame) cause = "The icon sprite frame is fully transparent and no icon texture is available.";
+        else cause = association.Reason.Length > 0 ? association.Reason
             : "The icon resource is not extracted in this workspace and has no admitted image.";
         return null;
+    }
+
+    static bool HasVisiblePixel(Bitmap image)
+    {
+        if (image == null) return false;
+        int width = image.Width, height = image.Height;
+        if (width <= 0 || height <= 0) return false;
+        try
+        {
+            BitmapData bits = image.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                int stride = Math.Abs(bits.Stride);
+                byte[] row = new byte[stride];
+                for (int y = 0; y < height; y++)
+                {
+                    Marshal.Copy(IntPtr.Add(bits.Scan0, y * bits.Stride), row, 0, stride);
+                    for (int x = 0; x < width; x++) if (row[x * 4 + 3] != 0) return true;
+                }
+                return false;
+            }
+            finally { image.UnlockBits(bits); }
+        }
+        catch (ArgumentException)
+        {
+            try
+            {
+                for (int y = 0; y < height; y++)
+                    for (int x = 0; x < width; x++)
+                        if (image.GetPixel(x, y).A != 0) return true;
+                return false;
+            }
+            catch (Exception) { return true; }
+        }
+        catch (Exception) { return true; }
     }
 
     static Bitmap ScaleEquipmentIconThumbnail(Bitmap assembled)
