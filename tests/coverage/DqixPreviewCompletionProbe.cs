@@ -516,6 +516,172 @@ namespace Dqix.Agent2
                 target.PreviewState = target.Status == "pass" ? PreviewStateFor(target.PixelState, target.Kind, target.Scope) : RefusedPreviewState(target.Kind, target.Reason);
         }
 
+        sealed class NcgrCandidate { public DqixTextureMemberSource Source; public DqixGraphics.Tiles Tiles; public string Error = ""; }
+        sealed class NclrCandidate { public DqixTextureMemberSource Source; public DqixGraphics.NitroPalette Palette; public string Error = ""; }
+        sealed class NcerCandidate { public DqixTextureMemberSource Source; public DqixNitroResource Bank; public string Error = ""; }
+        static string ExtensionOfName(string name)
+        {
+            string leaf = Leaf(name);
+            int dot = leaf.LastIndexOf('.');
+            return dot < 0 ? "" : leaf.Substring(dot).ToLowerInvariant();
+        }
+        static string NcerNcgrEdge(NcerCandidate ncer, NcgrCandidate ncgr)
+        {
+            if (ncer.Error.Length > 0) return ncer.Error;
+            if (ncgr.Error.Length > 0) return ncgr.Error;
+            DqixGraphics.Tiles tiles = ncgr.Tiles;
+            DqixNitroResource bank = ncer.Bank;
+            if (!bank.IsCell || !bank.CellsDecoded || bank.Cells.Count == 0 || bank.Cells.Count != bank.CellCount)
+                return "NCER cell bank is not fully decoded (cells " + bank.Cells.Count + "/" + bank.CellCount + ").";
+            if (tiles.Linear) return "NCGR is linear.";
+            if (tiles.VramTransfer) return "NCGR is VRAM-transfer.";
+            if (tiles.Bits != 4 && tiles.Bits != 8) return "NCGR bit depth is not supported.";
+            if (tiles.Count <= 0) return "NCGR holds no tiles.";
+            int expectedMapping = (bank.MappingMode << 20) | 0x10;
+            if (tiles.Mapping != (uint)expectedMapping)
+                return "NCER mapping mode " + bank.MappingMode + " differs from NCGR OBJ mapping 0x" + tiles.Mapping.ToString("x") + ".";
+            int tileUnit = 1 << bank.MappingMode;
+            bool[] covered = new bool[tiles.Count];
+            foreach (DqixNitroCellEntry cell in bank.Cells)
+            {
+                if (!cell.Valid) return "NCER cell " + cell.Index + " is invalid: " + cell.Reason;
+                foreach (DqixNitroCellObject obj in cell.Objects)
+                {
+                    if (obj.Unsupported != null) return "NCER cell " + cell.Index + " uses unsupported " + obj.Unsupported + ".";
+                    if (obj.Width <= 0 || obj.Height <= 0 || obj.Width % 8 != 0 || obj.Height % 8 != 0)
+                        return "NCER cell " + cell.Index + " object has non-8x8-aligned bounds.";
+                    int cols = obj.Width / 8, rows = obj.Height / 8;
+                    int baseTile = obj.TileIndex * tileUnit;
+                    int maxTile = baseTile + (rows - 1) * cols + (cols - 1);
+                    if (baseTile < 0 || maxTile >= tiles.Count)
+                        return "NCER cell " + cell.Index + " object references tile " + maxTile + ", outside " + tiles.Count + " NCGR tile(s).";
+                    for (int y = 0; y < rows; y++)
+                        for (int x = 0; x < cols; x++)
+                            covered[baseTile + y * cols + x] = true;
+                }
+            }
+            int coveredCount = 0;
+            for (int i = 0; i < covered.Length; i++) if (covered[i]) coveredCount++;
+            if (coveredCount != tiles.Count)
+                return "NCER cells reference " + coveredCount + " of " + tiles.Count + " NCGR tiles.";
+            return "";
+        }
+        static string NcerNclrEdge(NcerCandidate ncer, NclrCandidate nclr)
+        {
+            if (ncer.Error.Length > 0) return ncer.Error;
+            if (nclr.Error.Length > 0) return nclr.Error;
+            DqixGraphics.NitroPalette palette = nclr.Palette;
+            if (palette.Bits != 4 && palette.Bits != 8) return "NCLR bit depth is not supported.";
+            DqixNitroResource bank = ncer.Bank;
+            if (!bank.IsCell || !bank.CellsDecoded || bank.Cells.Count == 0 || bank.Cells.Count != bank.CellCount)
+                return "NCER cell bank is not fully decoded.";
+            foreach (DqixNitroCellEntry cell in bank.Cells)
+            {
+                if (!cell.Valid) return "NCER cell is invalid.";
+                foreach (DqixNitroCellObject obj in cell.Objects)
+                {
+                    if (palette.Bits == 8)
+                    {
+                        if (obj.PaletteBank != 0) return "NCER names palette bank " + obj.PaletteBank + " for an 8bpp NCLR.";
+                        if (Array.IndexOf(palette.Banks, 0) < 0) return "NCLR does not hold bank 0.";
+                    }
+                    else if (Array.IndexOf(palette.Banks, obj.PaletteBank) < 0)
+                        return "NCLR does not hold palette bank " + obj.PaletteBank + ".";
+                }
+            }
+            return "";
+        }
+        static int CountPerfectMatchings(bool[,] fit, int n, int row, bool[] used, int[] current, int[] first, ref bool firstSet)
+        {
+            if (row == n)
+            {
+                if (!firstSet)
+                {
+                    firstSet = true;
+                    for (int i = 0; i < n; i++) first[i] = current[i];
+                }
+                return 1;
+            }
+            int count = 0;
+            for (int col = 0; col < n; col++)
+            {
+                if (!fit[row, col] || used[col]) continue;
+                used[col] = true; current[row] = col;
+                count += CountPerfectMatchings(fit, n, row + 1, used, current, first, ref firstSet);
+                used[col] = false;
+                if (count > 1) break;
+            }
+            return count;
+        }
+        // Resolve a strict one-each NCGR/NCLR/NCER companion set only when the structural matching
+        // is unique (full NCER->NCGR tile coverage and valid NCER->NCLR palette banks). If it is not
+        // unique, pass the original siblings through so TryExportNcgr keeps its named refusal.
+        static List<DqixTextureMemberSource> ResolveNcgrSiblings(DqixTextureMemberSource target, List<DqixTextureMemberSource> siblings)
+        {
+            try
+            {
+                List<DqixTextureMemberSource> pool = new List<DqixTextureMemberSource>();
+                pool.Add(target);
+                if (siblings != null) pool.AddRange(siblings);
+                List<NcgrCandidate> ncgr = new List<NcgrCandidate>();
+                List<NclrCandidate> nclr = new List<NclrCandidate>();
+                List<NcerCandidate> ncer = new List<NcerCandidate>();
+                foreach (DqixTextureMemberSource source in pool)
+                {
+                    string ext = ExtensionOfName(source.Name);
+                    if (ext == ".ncgr")
+                    {
+                        NcgrCandidate c = new NcgrCandidate(); c.Source = source;
+                        try { c.Tiles = DqixGraphics.ReadNcgr(source.Data); } catch (Exception e) { c.Error = e.Message; }
+                        ncgr.Add(c);
+                    }
+                    else if (ext == ".nclr")
+                    {
+                        NclrCandidate c = new NclrCandidate(); c.Source = source;
+                        try { c.Palette = DqixGraphics.ReadNclr(source.Data); } catch (Exception e) { c.Error = e.Message; }
+                        nclr.Add(c);
+                    }
+                    else if (ext == ".ncer")
+                    {
+                        NcerCandidate c = new NcerCandidate(); c.Source = source;
+                        try { c.Bank = DqixNitroResource.Read(source.Data, source.Name); } catch (Exception e) { c.Error = e.Message; }
+                        ncer.Add(c);
+                    }
+                }
+                int n = ncgr.Count;
+                if (n <= 1 || n != nclr.Count || n != ncer.Count || n > 6) return siblings;
+                ncgr.Sort((a, b) => String.Compare(Leaf(a.Source.Name), Leaf(b.Source.Name), StringComparison.OrdinalIgnoreCase));
+                nclr.Sort((a, b) => String.Compare(Leaf(a.Source.Name), Leaf(b.Source.Name), StringComparison.OrdinalIgnoreCase));
+                ncer.Sort((a, b) => String.Compare(Leaf(a.Source.Name), Leaf(b.Source.Name), StringComparison.OrdinalIgnoreCase));
+                int targetIndex = -1;
+                for (int i = 0; i < n; i++)
+                    if (String.Equals(Leaf(ncgr[i].Source.Name), Leaf(target.Name), StringComparison.OrdinalIgnoreCase)) targetIndex = i;
+                if (targetIndex < 0) return siblings;
+                bool[,] fitG = new bool[n, n];
+                bool[,] fitP = new bool[n, n];
+                for (int i = 0; i < n; i++)
+                    for (int j = 0; j < n; j++)
+                    {
+                        fitG[i, j] = NcerNcgrEdge(ncer[i], ncgr[j]).Length == 0;
+                        fitP[i, j] = NcerNclrEdge(ncer[i], nclr[j]).Length == 0;
+                    }
+                bool firstGSet = false, firstPSet = false;
+                int[] firstG = new int[n], firstP = new int[n];
+                int countG = CountPerfectMatchings(fitG, n, 0, new bool[n], new int[n], firstG, ref firstGSet);
+                int countP = CountPerfectMatchings(fitP, n, 0, new bool[n], new int[n], firstP, ref firstPSet);
+                if (countG != 1 || countP != 1) return siblings;
+                int matchedNcer = -1;
+                for (int i = 0; i < n; i++) if (firstG[i] == targetIndex) matchedNcer = i;
+                if (matchedNcer < 0) return siblings;
+                int matchedNclr = firstP[matchedNcer];
+                if (matchedNclr < 0 || matchedNclr >= n) return siblings;
+                List<DqixTextureMemberSource> resolved = new List<DqixTextureMemberSource>();
+                resolved.Add(nclr[matchedNclr].Source);
+                resolved.Add(ncer[matchedNcer].Source);
+                return resolved;
+            }
+            catch { return siblings; }
+        }
         static void TryTextureMember(Target target, byte[] bytes, List<DqixTextureMemberSource> siblings, string tempDir, ref string outPng)
         {
             string ext = ExtractExtension(target.Entry.OriginalPath);
@@ -588,7 +754,8 @@ namespace Dqix.Agent2
                     DqixCovGapExports.NcgrCellResult nr; string why;
                     string outDir = Path.Combine(tempDir, "ncgr");
                     Directory.CreateDirectory(outDir);
-                    if (DqixCovGapExports.TryExportNcgr(bytes, path, siblings, outDir, out nr, out why))
+                    List<DqixTextureMemberSource> ncgrSiblings = ResolveNcgrSiblings(new DqixTextureMemberSource(Leaf(path), bytes), siblings);
+                    if (DqixCovGapExports.TryExportNcgr(bytes, path, ncgrSiblings, outDir, out nr, out why))
                     {
                         string[] files = Directory.GetFiles(outDir, "*.png", SearchOption.TopDirectoryOnly);
                         Array.Sort(files, StringComparer.OrdinalIgnoreCase);
@@ -603,7 +770,7 @@ namespace Dqix.Agent2
             target.Outputs = 0; target.OutputSha = "";
         }
 
-        static void ProcessOne(Target target, byte[] bytes, string workspace, string stage, DqixResourceSession session, Dictionary<string, List<DqixInventoryRow>> siblingsByParent, Dictionary<string, List<DqixTextureMemberSource>> siblingCache, long[] siblingCacheBytes, ConcurrentQueue<string> siblingFailures, string tempRoot, CancellationToken token)
+        static void ProcessOne(Target target, byte[] bytes, string workspace, string stage, DqixResourceSession session, Dictionary<string, List<DqixInventoryRow>> siblingsByParent, Dictionary<string, List<DqixInventoryRow>> looseByDir, Dictionary<string, List<DqixTextureMemberSource>> siblingCache, long[] siblingCacheBytes, ConcurrentQueue<string> siblingFailures, string tempRoot, CancellationToken token)
         {
             Stopwatch clock = Stopwatch.StartNew();
             string fam = target.Entry.ResourceCategory ?? "";
@@ -701,6 +868,34 @@ namespace Dqix.Agent2
                     string selfName = Leaf(target.Entry.OriginalPath);
                     foreach (DqixTextureMemberSource source in siblings)
                         if (!String.Equals(source.Name, selfName, StringComparison.OrdinalIgnoreCase)) rowSiblings.Add(source);
+                    string targetPathNorm = (target.Entry.OriginalPath ?? "").Replace('\\', '/');
+                    string targetLeaf = Leaf(targetPathNorm);
+                    int targetDot = targetLeaf.LastIndexOf('.');
+                    string targetExt = targetDot < 0 ? "" : targetLeaf.Substring(targetDot).ToLowerInvariant();
+                    if (parent.Length == 0 && targetExt == ".ncgr" && targetDot > 0 && looseByDir != null)
+                    {
+                        int slashAt = targetPathNorm.LastIndexOf('/');
+                        string dir = slashAt >= 0 ? targetPathNorm.Substring(0, slashAt) : "";
+                        string stem = targetLeaf.Substring(0, targetDot);
+                        List<DqixInventoryRow> looseRows;
+                        if (looseByDir.TryGetValue(dir, out looseRows))
+                        {
+                            foreach (DqixInventoryRow looseRow in looseRows)
+                            {
+                                string lp = (looseRow.OriginalPath ?? "").Replace('\\', '/');
+                                string lf = Leaf(lp);
+                                int ld = lf.LastIndexOf('.');
+                                if (ld <= 0) continue;
+                                string le = lf.Substring(ld).ToLowerInvariant();
+                                if ((le == ".ncer" || le == ".nclr") && String.Equals(lf.Substring(0, ld), stem, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    try { rowSiblings.Add(new DqixTextureMemberSource(lf, ReadRowBytes(session, looseRow))); }
+                                    catch (OperationCanceledException) { throw; }
+                                    catch (Exception error) { siblingFailures.Enqueue((target.Entry.ResourceId ?? "") + " loose sibling " + (looseRow.ResourceId ?? "") + ": " + error.Message); }
+                                }
+                            }
+                        }
+                    }
                     string png = "";
                     TryTextureMember(target, bytes, rowSiblings, tempDir, ref png);
                     if (target.Status != "pass")
@@ -860,10 +1055,20 @@ namespace Dqix.Agent2
             }
             if (targets.Count != 13605) throw new InvalidDataException("selected preview=no non-gap rows = " + targets.Count + ", expected 13605");
             Dictionary<string, List<DqixInventoryRow>> siblingsByParent = new Dictionary<string, List<DqixInventoryRow>>(StringComparer.Ordinal);
+            Dictionary<string, List<DqixInventoryRow>> looseByDir = new Dictionary<string, List<DqixInventoryRow>>(StringComparer.OrdinalIgnoreCase);
             foreach (DqixInventoryRow row in inventory.Entries)
             {
                 string parent = row.ParentResourceId ?? "";
-                if (parent.Length == 0) continue;
+                if (parent.Length == 0)
+                {
+                    string p = (row.OriginalPath ?? "").Replace('\\', '/');
+                    int slashAt = p.LastIndexOf('/');
+                    string dir = slashAt >= 0 ? p.Substring(0, slashAt) : "";
+                    List<DqixInventoryRow> looseList;
+                    if (!looseByDir.TryGetValue(dir, out looseList)) { looseList = new List<DqixInventoryRow>(); looseByDir[dir] = looseList; }
+                    looseList.Add(row);
+                    continue;
+                }
                 List<DqixInventoryRow> list;
                 if (!siblingsByParent.TryGetValue(parent, out list)) { list = new List<DqixInventoryRow>(); siblingsByParent[parent] = list; }
                 list.Add(row);
@@ -909,7 +1114,7 @@ namespace Dqix.Agent2
                         }
                         else
                         {
-                            ProcessOne(t, bytes, workspace, stageRoot, session, siblingsByParent, siblingCache, siblingCacheBytes, siblingFailures, tempRoot, token);
+                            ProcessOne(t, bytes, workspace, stageRoot, session, siblingsByParent, looseByDir, siblingCache, siblingCacheBytes, siblingFailures, tempRoot, token);
                         }
                     }
                     catch (Exception error)
@@ -935,7 +1140,7 @@ namespace Dqix.Agent2
                     try
                     {
                         byte[] bytes = ReadMaterialized(session, t.Entry, workspace, stage, out sha);
-                        ProcessOne(t, bytes, workspace, stage, session, siblingsByParent, siblingCache, siblingCacheBytes, siblingFailures, tempRoot, token);
+                        ProcessOne(t, bytes, workspace, stage, session, siblingsByParent, looseByDir, siblingCache, siblingCacheBytes, siblingFailures, tempRoot, token);
                     }
                     catch (Exception error)
                     {
