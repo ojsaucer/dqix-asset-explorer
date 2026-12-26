@@ -276,6 +276,9 @@ namespace Dqix.Working
 
         // ---------------------------------------------------------------- loading
 
+        /// <summary>Shows a build status while the index is generated in the background.</summary>
+        public void SetSemanticStatus(string message) { if (!String.IsNullOrEmpty(message)) status.Text = message; }
+
         /// <summary>Loads the verified semantic index for a prepared build. Safe to call more than once.</summary>
         public bool LoadForWorkspace(string workspace)
         {

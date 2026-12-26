@@ -303,6 +303,26 @@ namespace Dqix
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            // Headless in-exe semantic index build or refresh: uses the compiled generator on one
+            // prepared workspace, with no repository script or window. Prints the generator summary.
+            string semanticWorkspace = Value(args, "-SemanticIndex");
+            if (String.IsNullOrEmpty(semanticWorkspace) && HasSwitch(args, "-SemanticIndex")) semanticWorkspace = Value(args, "-Workspace");
+            if (!String.IsNullOrEmpty(semanticWorkspace))
+            {
+                try
+                {
+                    string semanticSummary = Dqix.Working.DqixSemanticIndexService.Ensure(semanticWorkspace, HasSwitch(args, "-Force"));
+                    DqixSemanticIndex semanticLoaded = DqixSemanticIndex.Load(semanticWorkspace, "");
+                    Console.Out.WriteLine("Semantic index: " + semanticSummary);
+                    Console.Out.WriteLine("Status: " + semanticLoaded.Status + " Entities: " + semanticLoaded.EntityCount.ToString(CultureInfo.InvariantCulture));
+                    return semanticLoaded.IsLoaded ? 0 : 4;
+                }
+                catch (Exception semanticError)
+                {
+                    Console.Error.WriteLine("Semantic index not generated: " + semanticError.Message);
+                    return 3;
+                }
+            }
             // Headless parity mode: render one sequence with one bank and print the WAV hash. It reads
             // only the file named on the command line, so it needs no prepared workspace and no GUI.
             string sequenceSdat = Value(args, "-SequenceWav");
@@ -3917,6 +3937,19 @@ namespace Dqix
             {
                 Console.Out.WriteLine("Preparation is incomplete: the build keeps its INCOMPLETE.txt and will not open as a workspace.");
                 return 4;
+            }
+            // The verified semantic index is produced by the generator compiled into this
+            // executable, so a prepared workspace opens with Monsters and Equipment populated
+            // without a repository script. A failure here does not hide the prepared build: the
+            // viewer can retry the same step from its rebuild action.
+            try
+            {
+                string semanticSummary = Dqix.Working.DqixSemanticIndexService.Ensure(run.BuildDirectory, false);
+                Console.Out.WriteLine("Semantic index: " + semanticSummary);
+            }
+            catch (Exception semanticError)
+            {
+                Console.Out.WriteLine("Semantic index not generated: " + semanticError.Message);
             }
             return 0;
         }

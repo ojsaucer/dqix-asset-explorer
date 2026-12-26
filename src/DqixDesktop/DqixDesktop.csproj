@@ -139,6 +139,7 @@
     <Compile Include="Export\*.cs" />
     <Compile Include="Analysis\*.cs" />
     <Compile Include="Workspace\*.cs" />
+    <Compile Include="Semantic\*.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- The five host-bound port files, plus the .NET-side shims and the entry point. -->

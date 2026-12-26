@@ -2425,6 +2425,10 @@ public sealed class DqixTextureViewer : Form
     private readonly Button backToEquipment = new Button { Text = "Back to Equipment && Items", AutoSize = true, Name = "BackToEquipment", AccessibleName = "Back to Equipment and Items", Visible = false, Margin = new Padding(4, 3, 4, 3) };
     private TabPage monstersTab;
     private TabPage equipmentTab;
+    // One in-exe semantic index result, built off the UI thread and published to every page.
+    private bool semanticBuildRunning, semanticBuildFailed;
+    private string semanticWorkspace = "", semanticStatus = "";
+    private DqixSemanticIndex publishedSemanticIndex;
     private DqixModelButton detailsToggle, shellMode;
     private readonly Button relatedSprite = new Button(), relatedModels = new Button();
     private SplitContainer browserSplit;
@@ -7788,6 +7792,7 @@ public sealed class DqixTextureViewer : Form
             catch (Exception) { PlayerPreviewBrowser.SetMeshProvider(null); }
         };
         tabs.TabPages.Add(playerPreviewTab);
+        Shown += delegate { Guard(delegate { EnsureSemanticIndex(false); }); };
         // Monsters: verified in-game names, established stats, sorting and filtering, and related
         // resources opened in the existing viewers. The tab is appended last so every existing
         // section and tab index stays where it was.
@@ -8626,6 +8631,7 @@ public sealed class DqixTextureViewer : Form
         AddMenuAction(file, "Equipment && Items", "FileEquipmentItems", delegate { Guard(delegate { OpenEquipmentItemsTab(); }); });
         AddMenuSeparator(file);
         AddMenuAction(file, "Prepare a ROM...", "FilePrepare", delegate { Guard(OpenPreparationDialog); });
+        AddMenuAction(file, "Rebuild name index", "FileRebuildSemanticIndex", delegate { Guard(delegate { RebuildSemanticIndex(); }); });
         AddMenuAction(file, "Export selected PNGs...", "FileExportSelected", delegate { Guard(ChooseExportFolder); });
         AddMenuAction(file, "Export current preview...", "FileExportPreview", delegate { Guard(RunExportPreview); });
         AddMenuAction(file, "Export model as glTF...", "FileExportGltf", delegate { Guard(RunGltfExport); });
@@ -9471,6 +9477,114 @@ public sealed class DqixTextureViewer : Form
         RefreshExportMenu();
     }
 
+    // ---- verified semantic index (Monsters, Equipment & Items and All Files names) -------------
+    public bool SemanticIndexBuilding { get { return semanticBuildRunning; } }
+    public string SemanticIndexStatus { get { return semanticStatus ?? ""; } }
+    public DqixSemanticIndex CurrentSemanticIndex { get { return publishedSemanticIndex; } }
+
+    /// <summary>Lets the in-app rebuild action run the compiled generator and refresh every page.</summary>
+    public bool RebuildSemanticIndex()
+    {
+        bool started = StartSemanticIndexBuild(true);
+        if (!started) status.Text = "Name index: a rebuild is already running.";
+        else status.Text = "Name index: rebuilding from the prepared workspace...";
+        return started;
+    }
+
+    // Opening a tab with no index starts the recoverable in-exe build in the background; a good
+    // loaded index is published once and never rebuilt. The generator fingerprint decides reuse.
+    void EnsureSemanticIndex(bool force)
+    {
+        string workspace = library == null || library.ModelOptions == null ? null : library.ModelOptions.Workspace;
+        if (String.IsNullOrEmpty(workspace)) return;
+        if (!force && publishedSemanticIndex != null && publishedSemanticIndex.IsLoaded
+            && String.Equals(semanticWorkspace, workspace, StringComparison.OrdinalIgnoreCase)) return;
+        if (!force && semanticBuildFailed && String.Equals(semanticWorkspace, workspace, StringComparison.OrdinalIgnoreCase)) return;
+        StartSemanticIndexBuild(force);
+    }
+
+    public bool StartSemanticIndexBuild(bool force)
+    {
+        string workspace = library == null || library.ModelOptions == null ? null : library.ModelOptions.Workspace;
+        if (String.IsNullOrEmpty(workspace)) return false;
+        if (semanticBuildRunning) return false;
+        semanticBuildRunning = true;
+        semanticBuildFailed = false;
+        semanticWorkspace = workspace;
+        semanticStatus = "building";
+        if (MonstersBrowser != null && (MonstersBrowser.Index == null || !MonstersBrowser.Index.IsLoaded))
+        {
+            try { MonstersBrowser.SetSemanticStatus("Monsters: building the verified name index from the prepared workspace..."); } catch (Exception) { }
+        }
+        if (EquipmentItemsBrowser != null && (EquipmentItemsBrowser.Index == null || !EquipmentItemsBrowser.Index.IsLoaded))
+        {
+            try { EquipmentItemsBrowser.SetSemanticStatus("Equipment & Items: building the verified name index from the prepared workspace..."); } catch (Exception) { }
+        }
+        string requested = workspace;
+        System.Threading.Tasks.Task.Run(delegate
+        {
+            string summary = "", error = null;
+            DqixSemanticIndex index = null;
+            try
+            {
+                // The service and generator are compiled into the application assembly. The
+                // script-compiled test helper assembly has no generator, so this call is looked
+                // up at run time and a missing service is a named recoverable error, not a load
+                // failure of the viewer itself.
+                Type serviceType = typeof(DqixTextureViewer).Assembly.GetType("Dqix.Working.DqixSemanticIndexService", false);
+                if (serviceType == null) throw new InvalidOperationException("The in-exe semantic index service is not compiled into this build.");
+                System.Reflection.MethodInfo loadMethod = serviceType.GetMethod("LoadOrEnsure", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+                if (loadMethod == null) throw new InvalidOperationException("The in-exe semantic index service has no LoadOrEnsure method.");
+                object[] callArgs = new object[] { requested, force, null };
+                index = (DqixSemanticIndex)loadMethod.Invoke(null, callArgs);
+                summary = Convert.ToString(callArgs[2], CultureInfo.InvariantCulture) ?? "";
+            }
+            catch (Exception failure)
+            {
+                Exception cause = failure;
+                if (cause is System.Reflection.TargetInvocationException && cause.InnerException != null) cause = cause.InnerException;
+                error = cause.Message;
+            }
+            Action finish = delegate
+            {
+                semanticBuildRunning = false;
+                if (IsDisposed) return;
+                if (error != null || index == null || !index.IsLoaded)
+                {
+                    semanticBuildFailed = true;
+                    string reason = error != null ? error : index == null ? "the index could not be loaded." : index.StatusMessage;
+                    semanticStatus = "Name index not available: " + reason;
+                    string message = "Monsters: name index not available: " + reason;
+                    if (MonstersBrowser != null && (publishedSemanticIndex == null || !publishedSemanticIndex.IsLoaded)) MonstersBrowser.SetSemanticStatus(message);
+                    if (EquipmentItemsBrowser != null && (publishedSemanticIndex == null || !publishedSemanticIndex.IsLoaded)) EquipmentItemsBrowser.SetSemanticStatus("Equipment & Items: name index not available: " + reason);
+                    status.Text = "Name index: " + reason;
+                    return;
+                }
+                publishedSemanticIndex = index;
+                semanticStatus = summary ?? "";
+                PublishSemanticIndex(index);
+                status.Text = "Name index: verified semantic index ready.";
+            };
+            try
+            {
+                if (IsHandleCreated) BeginInvoke(finish);
+                else finish();
+            }
+            catch (Exception) { }
+        });
+        return true;
+    }
+
+    /// <summary>Publishes one verified index to both tabs and the All Files labels.</summary>
+    public void PublishSemanticIndex(DqixSemanticIndex index)
+    {
+        if (index == null || !index.IsLoaded) return;
+        publishedSemanticIndex = index;
+        if (MonstersBrowser != null) MonstersBrowser.SetSemanticIndex(index);
+        if (EquipmentItemsBrowser != null) EquipmentItemsBrowser.SetSemanticIndex(index);
+        if (AllFilesBrowser != null) AllFilesBrowser.SetSemanticIndex(index);
+    }
+
     void OpenMonstersTab()
     {
         EnsureMonstersLoaded();
@@ -9483,6 +9597,7 @@ public sealed class DqixTextureViewer : Form
         string workspace = library.ModelOptions == null ? null : library.ModelOptions.Workspace;
         if (String.IsNullOrEmpty(workspace)) { MonstersBrowser.SetSemanticIndex(null); return; }
         if (MonstersBrowser.Index == null) MonstersBrowser.LoadForWorkspace(workspace);
+        EnsureSemanticIndex(false);
         // Opening related resources needs the universal inventory rows; ask the All Files page for it.
         if (AllFilesBrowser != null && !AllFilesBrowser.IsLoaded && !AllFilesBrowser.IsLoading) AllFilesBrowser.EnsureLoaded();
     }
@@ -9542,6 +9657,7 @@ public sealed class DqixTextureViewer : Form
                 EquipmentItemsBrowser.ViewStatePath = Path.Combine(preferences.StoreDirectory, "equipment-item-view.json");
             EquipmentItemsBrowser.LoadForWorkspace(workspace);
         }
+        EnsureSemanticIndex(false);
         if (createdModels && hadIndex) EquipmentItemsBrowser.RefreshThumbnails();
         if (AllFilesBrowser != null && !AllFilesBrowser.IsLoaded && !AllFilesBrowser.IsLoading) AllFilesBrowser.EnsureLoaded();
     }
