@@ -548,6 +548,38 @@ try {
     $eqPage.ResetFilters()
     $eqPage.NameDisplayMode = [Dqix.Working.DqixSemanticNameMode]::InGame
     Assert 'Unnamed entity stays at its technical filename in thumbnail mode' ((@($eqPage.ThumbnailRows() | Where-Object { $_.Entity.EntityId -eq 'equipment:20025' }) | ForEach-Object { $_.Label }) -join '|' -ceq 'p_w025.nsbmd' -and (@($eqPage.ThumbnailLabels) -contains 'p_w025.nsbmd'))
+
+    # ---- thumbnail provider: one worker request per row, pictures, and causes for rows without one ----
+    $eqPage.SearchText = ''; $eqPage.EntityTypeFilter = ''; $eqPage.FilterField = ''; $eqPage.FilterValue = ''; $eqPage.SetSort('Name', $false)
+    $eqPage.ViewMode = 'thumbnails'
+    $script:eqThumbCalls = @{}
+    $script:eqThumbPicture = New-Object Drawing.Bitmap 16, 16
+    $script:eqThumbProviderPictureCalls = 0
+    $eqPage.ThumbnailResolver = [System.Func[Dqix.Working.DqixSemanticEntity,Dqix.Working.DqixEquipmentThumbnail]]{
+        param($entity)
+        $key = $entity.EntityId
+        if (-not $script:eqThumbCalls.ContainsKey($key)) { $script:eqThumbCalls[$key] = 0 }
+        $script:eqThumbCalls[$key] = $script:eqThumbCalls[$key] + 1
+        if ($key -eq 'equipment:20024') { $script:eqThumbProviderPictureCalls = $script:eqThumbProviderPictureCalls + 1; return [Dqix.Working.DqixEquipmentThumbnail]::Picture($script:eqThumbPicture) }
+        if ($key -eq 'item:30002') { return [Dqix.Working.DqixEquipmentThumbnail]::Unavailable('No icon picture exists for this test row.') }
+        return [Dqix.Working.DqixEquipmentThumbnail]::Unavailable('No picture exists for this test row.')
+    }
+    $eqPage.RefreshThumbnails()
+    Assert 'Thumbnail worker drains after requesting every visible tile' ($eqPage.WaitForThumbnails(10000))
+    $tileIds = @($eqPage.ThumbnailRows() | ForEach-Object { $_.Entity.EntityId })
+    $oneRequestEach = ($tileIds.Count -eq 8)
+    foreach ($tileId in $tileIds) { if (-not $script:eqThumbCalls.ContainsKey($tileId) -or $script:eqThumbCalls[$tileId] -ne 1) { $oneRequestEach = $false } }
+    Assert 'Each thumbnail tile asks the provider for exactly one picture per row' ($oneRequestEach -and $script:eqThumbProviderPictureCalls -eq 1)
+    $thumbPicRow = @($eqPage.ThumbnailRows() | Where-Object { $_.Entity.EntityId -eq 'equipment:20024' })
+    $listPicRow = @($eqPage.CurrentPageRows() | Where-Object { $_.Entity.EntityId -eq 'equipment:20024' })
+    Assert 'A picture row shows the provider image and keeps its label' ($eqPage.ThumbnailImageCount -eq 1 -and $eqPage.ThumbnailCauseOf('equipment:20024') -eq '' -and $thumbPicRow[0].Label -ceq $listPicRow[0].Label)
+    $thumbNoPicRow = @($eqPage.ThumbnailRows() | Where-Object { $_.Entity.EntityId -eq 'item:30002' })
+    $listNoPicRow = @($eqPage.CurrentPageRows() | Where-Object { $_.Entity.EntityId -eq 'item:30002' })
+    $noPicTip = $eqPage.ThumbnailToolTipOf('item:30002')
+    $noPicTileText = @($eqPage.ThumbnailTileTexts | Where-Object { $_ -match [regex]::Escape($listNoPicRow[0].Label) -and $_ -match [regex]::Escape('No icon picture exists for this test row.') })
+    Assert 'A row with no picture keeps its label and shows the cause' ($eqPage.ThumbnailCauseOf('item:30002') -ceq 'No icon picture exists for this test row.' -and $noPicTip -match 'No icon picture exists for this test row\.' -and $thumbNoPicRow[0].Label -ceq $listNoPicRow[0].Label -and $noPicTileText.Count -eq 1 -and (@($eqPage.ThumbnailLabels) -contains $listNoPicRow[0].Label))
+    $null = $eqPage.SelectEntity('equipment:20024')
+    Assert 'Both modes keep the same count and selection with thumbnails loaded' ($eqPage.VisibleCount -eq $eqPage.ThumbnailRows().Count -and $eqPage.SelectedEntityId -eq 'equipment:20024' -and $eqPage.ThumbnailSelectedEntityId -eq 'equipment:20024' -and $eqPage.ThumbnailMode)
     $eqPage.NameDisplayMode = [Dqix.Working.DqixSemanticNameMode]::Both
     $null = $eqPage.SelectEntity('equipment:20024')
     $openedBefore = $script:eqOpened.Count

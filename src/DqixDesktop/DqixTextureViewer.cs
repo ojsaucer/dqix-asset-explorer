@@ -7715,6 +7715,7 @@ public sealed class DqixTextureViewer : Form
         AllFilesBrowser.SummaryChanged += delegate
         {
             if (activeSection == 8) status.Text = "All Files: " + AllFilesBrowser.CatalogSummary;
+            if (EquipmentItemsBrowser != null) EquipmentItemsBrowser.RefreshThumbnails();
         };
         allFilesTab.Controls.Add(AllFilesBrowser);
         if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
@@ -7793,6 +7794,12 @@ public sealed class DqixTextureViewer : Form
         EquipmentItemsBrowser = new DqixEquipmentItemPage();
         EquipmentItemsBrowser.OpenResourceHandler = OpenEquipmentResource;
         EquipmentItemsBrowser.ExportSetHandler = ExportEquipmentSet;
+        EquipmentItemsBrowser.ThumbnailResolver = EquipmentItemThumbnail;
+        EquipmentItemsBrowser.ThumbnailProvider = delegate(DqixSemanticEntity entity)
+        {
+            DqixEquipmentThumbnail outcome = EquipmentItemThumbnail(entity);
+            return outcome == null ? null : outcome.Image;
+        };
         EquipmentItemsBrowser.ResourceOpened += delegate { if (backToEquipment != null) backToEquipment.Visible = true; };
         equipmentTab.Controls.Add(EquipmentItemsBrowser);
         tabs.TabPages.Add(equipmentTab);
@@ -9604,6 +9611,131 @@ public sealed class DqixTextureViewer : Form
             }
             finally { ReleaseStage(directory); }
         }
+    }
+
+    // Equipment & Items thumbnail resolver. It runs on the page's thumbnail worker, never in a
+    // scroll or repaint. A model-backed row uses the model thumbnail path (the same mesh load,
+    // raster recipe and disk/memory cache as the Models tab through DqixModelBrowser). An
+    // icon-backed row uses the canonical texture or assembled sprite thumbnail path from the
+    // existing image library and DqixSpritePreview. A row with no usable picture returns a cause.
+    DqixEquipmentThumbnail EquipmentItemThumbnail(DqixSemanticEntity entity)
+    {
+        if (entity == null) return DqixEquipmentThumbnail.Unavailable("The row has no semantic entity.");
+        DqixSemanticResource model = null, modelFallback = null, icon = null, iconFallback = null;
+        foreach (DqixSemanticResource resource in entity.Resources)
+        {
+            if (resource == null) continue;
+            bool modelRole = String.Equals(resource.Role, "model", StringComparison.OrdinalIgnoreCase);
+            bool iconRole = String.Equals(resource.Role, "icon", StringComparison.OrdinalIgnoreCase);
+            bool verified = String.Equals(resource.Confidence, "verified", StringComparison.OrdinalIgnoreCase);
+            if (modelRole)
+            {
+                if (verified && model == null) model = resource;
+                else if (modelFallback == null) modelFallback = resource;
+            }
+            if (iconRole)
+            {
+                if (verified && icon == null) icon = resource;
+                else if (iconFallback == null) iconFallback = resource;
+            }
+        }
+        if (model == null) model = modelFallback;
+        if (icon == null) icon = iconFallback;
+        if (model != null)
+        {
+            string cause = "";
+            Bitmap picture = null;
+            if (ModelBrowser == null) cause = "The model viewer is not ready.";
+            else
+            {
+                string source = EquipmentModelIndexSource(model.RelativePath);
+                if (source.Length == 0) cause = "The model resource has no package path.";
+                else picture = ModelBrowser.TryRenderResourceThumbnail(source, model.ResourceId, 48, 48, CancellationToken.None, out cause);
+            }
+            if (picture != null) return DqixEquipmentThumbnail.Picture(picture);
+            return DqixEquipmentThumbnail.Unavailable("Model thumbnail unavailable: " + (String.IsNullOrEmpty(cause) ? "The model has no rendered picture." : cause));
+        }
+        if (icon != null)
+        {
+            string cause;
+            Bitmap picture = EquipmentIconThumbnail(icon, out cause);
+            if (picture != null) return DqixEquipmentThumbnail.Picture(picture);
+            return DqixEquipmentThumbnail.Unavailable("Icon thumbnail unavailable: " + (String.IsNullOrEmpty(cause) ? "The icon has no rendered picture." : cause));
+        }
+        return DqixEquipmentThumbnail.Unavailable("No model or icon resource is attached to this equipment or item.");
+    }
+
+    static string EquipmentModelIndexSource(string relativePath)
+    {
+        string text = (relativePath ?? "").Replace('/', '\\').Trim();
+        if (text.StartsWith("UNPACKED\\", StringComparison.OrdinalIgnoreCase)) text = text.Substring("UNPACKED\\".Length);
+        if (text.StartsWith("data\\data\\", StringComparison.OrdinalIgnoreCase)) text = text.Substring("data\\".Length);
+        int bang = text.IndexOf('!');
+        if (bang >= 0) text = text.Substring(0, bang) + " > " + text.Substring(bang + 1);
+        return text;
+    }
+
+    Bitmap EquipmentIconThumbnail(DqixSemanticResource icon, out string cause)
+    {
+        cause = "";
+        string workspace = library == null || library.ModelOptions == null ? "" : library.ModelOptions.Workspace;
+        Dqix.Working.DqixUniversalInventory inventory = AllFilesBrowser == null ? null : AllFilesBrowser.Inventory;
+        if (inventory == null) { cause = "The universal inventory is still loading."; return null; }
+        DqixInventoryRow row = inventory.Find(icon == null ? "" : icon.ResourceId);
+        if (row == null) { cause = "The icon resource is not in the universal inventory."; return null; }
+        DqixViewerAsset asset = FindTextureAsset(library, row);
+        if (asset != null)
+        {
+            try { return library.ReadNative(asset); }
+            catch (Exception error) { cause = "The icon texture could not be read: " + error.Message; return null; }
+        }
+        DqixAssociationOutcome association = ResolveSpriteAssociation(library, row, row.OriginalFilename);
+        DqixViewerSource sprite = null;
+        if (association.Matched)
+        {
+            sprite = library.FindSpriteExact(association.Target, association.Detail);
+            if (sprite == null) sprite = library.FindSpriteBySource(association.Target);
+        }
+        if (sprite != null)
+        {
+            try
+            {
+                FileInfo source = new FileInfo(sprite.Path);
+                if (source.Length > 128L * 1024 * 1024) { cause = "The icon sprite exceeds the bounded sprite-preview limit."; return null; }
+                DqixSpritePreviewDocument preview = DqixSpritePreview.Load(File.ReadAllBytes(sprite.Path), sprite.SHA256, sprite.WideLayoutApproved);
+                using (Bitmap assembled = preview.RenderFrame(0)) { return ScaleEquipmentIconThumbnail(assembled); }
+            }
+            catch (Exception error) { cause = "The icon sprite could not be decoded: " + error.Message; return null; }
+        }
+        string relative = (row.WorkspacePath ?? "").Replace('/', '\\');
+        string path = relative.Length > 0 && workspace.Length > 0 ? Path.Combine(workspace, relative) : "";
+        if (String.Equals(row.Extension, ".spr", StringComparison.OrdinalIgnoreCase) && path.Length > 0 && File.Exists(path))
+        {
+            try
+            {
+                FileInfo source = new FileInfo(path);
+                if (source.Length > 128L * 1024 * 1024) { cause = "The icon sprite exceeds the bounded sprite-preview limit."; return null; }
+                DqixSpritePreviewDocument preview = DqixSpritePreview.Load(File.ReadAllBytes(path), row.SHA256, false);
+                using (Bitmap assembled = preview.RenderFrame(0)) { return ScaleEquipmentIconThumbnail(assembled); }
+            }
+            catch (Exception error) { cause = "The icon sprite could not be decoded: " + error.Message; return null; }
+        }
+        cause = association.Reason.Length > 0 ? association.Reason
+            : "The icon resource is not extracted in this workspace and has no admitted image.";
+        return null;
+    }
+
+    static Bitmap ScaleEquipmentIconThumbnail(Bitmap assembled)
+    {
+        double scale = Math.Min(1.0, 64.0 / Math.Max(assembled.Width, assembled.Height));
+        Bitmap thumbnail = new Bitmap(Math.Max(1, (int)Math.Round(assembled.Width * scale)), Math.Max(1, (int)Math.Round(assembled.Height * scale)));
+        using (Graphics drawing = Graphics.FromImage(thumbnail))
+        {
+            drawing.CompositingMode = CompositingMode.SourceCopy;
+            drawing.InterpolationMode = InterpolationMode.NearestNeighbor; drawing.PixelOffsetMode = PixelOffsetMode.Half;
+            drawing.DrawImage(assembled, new Rectangle(0, 0, thumbnail.Width, thumbnail.Height), 0, 0, assembled.Width, assembled.Height, GraphicsUnit.Pixel);
+        }
+        return thumbnail;
     }
 
     // The clear way back from a table or script inspector to the All Files list. The page instance

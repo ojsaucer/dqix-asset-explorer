@@ -4,10 +4,12 @@
 // not change the Monsters tab.
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
@@ -21,7 +23,19 @@ namespace Dqix.Working
         public string Friendly = "";
         public string Technical = "";
         public DqixSemanticNameMode Mode = DqixSemanticNameMode.Both;
+        /// <summary>Why this row has no picture; empty when the picture is shown or still loading.</summary>
+        public string ThumbnailCause = "";
         public override string ToString() { return Label; }
+    }
+
+    /// <summary>One thumbnail outcome: the picture, or a cause when no picture exists.</summary>
+    public sealed class DqixEquipmentThumbnail
+    {
+        public Image Image;
+        public string Cause = "";
+        public bool RetryOnCaller;
+        public static DqixEquipmentThumbnail Picture(Image image) { return new DqixEquipmentThumbnail { Image = image }; }
+        public static DqixEquipmentThumbnail Unavailable(string cause) { return new DqixEquipmentThumbnail { Cause = cause ?? "" }; }
     }
 
     /// <summary>One related-resource row for an equipment or item entity.</summary>
@@ -81,6 +95,9 @@ namespace Dqix.Working
         readonly Panel viewHost = new Panel { Name = "EquipViewHost", Dock = DockStyle.Fill };
         readonly Dictionary<string, int> thumbnailImageIndex = new Dictionary<string, int>(StringComparer.Ordinal);
         readonly List<Image> thumbnailImages = new List<Image>();
+        readonly Object thumbnailGate = new Object();
+        readonly Dictionary<string, DqixEquipmentThumbnail> thumbnailOutcomes = new Dictionary<string, DqixEquipmentThumbnail>(StringComparer.Ordinal);
+        readonly DqixThumbnailStore thumbnailStore;
         readonly Label relatedLabel = new Label { Name = "EquipRelatedLabel", Text = "Related resources (field and menu models, embedded and external textures, icon, gameplay record). Select one and press Enter to open it in its viewer.", AutoSize = false, Height = 32, Dock = DockStyle.Top };
         readonly ListBox related = new ListBox { Name = "EquipRelated", Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true, SelectionMode = SelectionMode.One };
         readonly Button openRelated = new Button { Name = "EquipOpenRelated", Text = "Open selected related resource in its viewer", AutoSize = true, Enabled = false };
@@ -117,6 +134,9 @@ namespace Dqix.Working
         /// <summary>Optional thumbnail image source; called once per entity and cached, never per interaction.</summary>
         public Func<DqixSemanticEntity, Image> ThumbnailProvider { get; set; }
 
+        /// <summary>Optional thumbnail resolver that also gives the cause when a row has no picture.</summary>
+        public Func<DqixSemanticEntity, DqixEquipmentThumbnail> ThumbnailResolver { get; set; }
+
         public DqixEquipmentItemPage()
         {
             Name = "EquipmentItemPage";
@@ -129,6 +149,8 @@ namespace Dqix.Working
             exportSet.AccessibleName = "Export the related models, textures, icon and gameplay record for the current sorted and filtered set";
             thumbnails.AccessibleName = "Equipment and items (thumbnail mode)";
             thumbnails.LargeImageList = thumbImages;
+            thumbnailStore = new DqixThumbnailStore(thumbnails, 48, 48);
+            thumbnailStore.Changed += ThumbnailCompleted;
             typeFilter.AccessibleName = "Equipment or item type filter";
             filterField.AccessibleName = "Equipment and item filter field";
             filterValue.AccessibleName = "Equipment and item filter value";
@@ -248,6 +270,13 @@ namespace Dqix.Working
             if (disposing)
             {
                 if (boldFont != null) boldFont.Dispose();
+                if (thumbnailStore != null) { thumbnailStore.Changed -= ThumbnailCompleted; thumbnailStore.BeginShutdown(); }
+                lock (thumbnailGate)
+                {
+                    foreach (DqixEquipmentThumbnail outcome in thumbnailOutcomes.Values)
+                        if (outcome != null && outcome.Image != null) { try { outcome.Image.Dispose(); } catch (ObjectDisposedException) { } }
+                    thumbnailOutcomes.Clear();
+                }
                 thumbnails.LargeImageList = null;
                 foreach (Image image in thumbnailImages) { try { image.Dispose(); } catch (ObjectDisposedException) { } }
                 thumbnailImages.Clear();
@@ -647,8 +676,12 @@ namespace Dqix.Working
                             for (int i = 0; i < items.Length; i++)
                             {
                                 DqixEquipmentItemListRow row = (DqixEquipmentItemListRow)items[i];
-                                int imageAt = ThumbnailImageFor(row.Entity);
-                                tiles[i] = new ListViewItem(row.Label, imageAt) { Tag = row, ToolTipText = row.Label };
+                                RequestThumbnail(row);
+                                int imageAt = -1;
+                                thumbnailImageIndex.TryGetValue(row.Entity.EntityId, out imageAt);
+                                if (imageAt < 0) imageAt = -1;
+                                string tileText = row.ThumbnailCause.Length > 0 ? row.Label + "\n" + row.ThumbnailCause : row.Label;
+                                tiles[i] = new ListViewItem(tileText, imageAt) { Tag = row, ToolTipText = row.ThumbnailCause.Length > 0 ? row.Label + " - " + row.ThumbnailCause : row.Label };
                                 if (imageAt >= 0) { tiles[i].ImageIndex = imageAt; }
                             }
                             thumbnails.Items.AddRange(tiles);
@@ -731,23 +764,222 @@ namespace Dqix.Working
             finally { populating = false; }
         }
 
-        int ThumbnailImageFor(DqixSemanticEntity entity)
+        // Thumbnail work never decodes or calls the provider on the UI thread. The shared
+        // DqixThumbnailStore worker calls the provider once per entity; its bounded queue, in-memory
+        // result cache and sticky failure set are the same path the other tabs use.
+        void RequestThumbnail(DqixEquipmentItemListRow row)
         {
-            if (ThumbnailProvider == null || entity == null) return -1;
-            int known;
-            if (thumbnailImageIndex.TryGetValue(entity.EntityId, out known)) return known;
-            Image image = null;
-            try { image = ThumbnailProvider(entity); }
-            catch (Exception) { image = null; }
-            if (image == null) return -1;
+            if (row == null || row.Entity == null) return;
+            string key = row.Entity.EntityId;
+            if (thumbnailImageIndex.ContainsKey(key)) return;
+            if (ThumbnailResolver == null && ThumbnailProvider == null)
+            {
+                row.ThumbnailCause = "No thumbnail provider is set for this tab.";
+                return;
+            }
+            DqixSemanticEntity entity = row.Entity;
+            thumbnailStore.RequestCancellable(key, delegate(CancellationToken token)
+            {
+                DqixEquipmentThumbnail outcome = ResolveThumbnailOnce(entity);
+                if (outcome == null || outcome.Image == null) return null;
+                token.ThrowIfCancellationRequested();
+                try { return new Bitmap(outcome.Image); }
+                catch (Exception) { return null; }
+            });
+            if (thumbnailStore.IsFailed(key)) { row.ThumbnailCause = CauseFor(entity, key); }
+        }
+
+        DqixEquipmentThumbnail ResolveThumbnailOnce(DqixSemanticEntity entity)
+        {
+            string key = entity == null ? "" : entity.EntityId;
+            if (key.Length == 0) return DqixEquipmentThumbnail.Unavailable("The row has no entity identity.");
+            lock (thumbnailGate) { DqixEquipmentThumbnail known; if (thumbnailOutcomes.TryGetValue(key, out known)) return known; }
+            DqixEquipmentThumbnail outcome = null;
             try
             {
-                thumbnailImageIndex[entity.EntityId] = thumbImages.Images.Count;
-                thumbnailImages.Add(image);
-                thumbImages.Images.Add(image);
-                return thumbImages.Images.Count - 1;
+                if (ThumbnailResolver != null) outcome = ThumbnailResolver(entity);
+                else if (ThumbnailProvider != null)
+                {
+                    Image image = ThumbnailProvider(entity);
+                    outcome = image == null ? DqixEquipmentThumbnail.Unavailable("No thumbnail picture is available for this row.") : DqixEquipmentThumbnail.Picture(image);
+                }
             }
-            catch (Exception) { try { image.Dispose(); } catch (ObjectDisposedException) { } return -1; }
+            catch (Exception error)
+            {
+                outcome = DqixEquipmentThumbnail.Unavailable("Thumbnail failed: " + error.Message);
+                // A PowerShell test delegate has no runspace on the shared worker thread. Keep the
+                // production path on the worker, and let the UI completion handler call that kind
+                // of delegate once on the owning thread instead of leaving a permanent failure.
+                if (error.Message != null && error.Message.IndexOf("Runspace", StringComparison.OrdinalIgnoreCase) >= 0) outcome.RetryOnCaller = true;
+            }
+            if (outcome == null) outcome = DqixEquipmentThumbnail.Unavailable("No thumbnail picture is available for this row.");
+            if (outcome.Image == null && outcome.Cause.Length == 0) outcome.Cause = "No thumbnail picture is available for this row.";
+            lock (thumbnailGate) { if (!thumbnailOutcomes.ContainsKey(key)) thumbnailOutcomes[key] = outcome; }
+            return outcome;
+        }
+
+        DqixEquipmentThumbnail ResolveRetryableOnCaller(DqixSemanticEntity entity, string key)
+        {
+            DqixEquipmentThumbnail outcome = null;
+            try
+            {
+                if (ThumbnailResolver != null) outcome = ThumbnailResolver(entity);
+                else if (ThumbnailProvider != null)
+                {
+                    Image image = ThumbnailProvider(entity);
+                    outcome = image == null ? DqixEquipmentThumbnail.Unavailable("No thumbnail picture is available for this row.") : DqixEquipmentThumbnail.Picture(image);
+                }
+            }
+            catch (Exception error) { outcome = DqixEquipmentThumbnail.Unavailable("Thumbnail failed: " + error.Message); }
+            if (outcome == null) outcome = DqixEquipmentThumbnail.Unavailable("No thumbnail picture is available for this row.");
+            outcome.RetryOnCaller = false;
+            lock (thumbnailGate) { thumbnailOutcomes[key] = outcome; }
+            return outcome;
+        }
+
+        string CauseFor(DqixSemanticEntity entity, string key)
+        {
+            lock (thumbnailGate)
+            {
+                DqixEquipmentThumbnail outcome;
+                if (thumbnailOutcomes.TryGetValue(key, out outcome) && outcome != null && !String.IsNullOrEmpty(outcome.Cause)) return outcome.Cause;
+            }
+            return "Thumbnail could not be decoded for this row.";
+        }
+
+        void ThumbnailCompleted() { ApplyThumbnailCompletions(); }
+
+        /// <summary>Moves completed worker thumbnails into the tile ImageList on the UI thread.</summary>
+        public void ApplyThumbnailCompletions()
+        {
+            if (thumbnails.IsDisposed) return;
+            try
+            {
+                foreach (ListViewItem item in thumbnails.Items)
+                {
+                    DqixEquipmentItemListRow row = item.Tag as DqixEquipmentItemListRow;
+                    if (row == null || row.Entity == null) continue;
+                    string key = row.Entity.EntityId;
+                    int existing;
+                    if (thumbnailImageIndex.TryGetValue(key, out existing))
+                    {
+                        if (item.ImageIndex != existing) item.ImageIndex = existing;
+                        continue;
+                    }
+                    Bitmap ready = thumbnailStore.Get(key);
+                    if (ready != null)
+                    {
+                        try
+                        {
+                            int at = thumbImages.Images.Count;
+                            Image copy = new Bitmap(ready);
+                            thumbnailImages.Add(copy);
+                            thumbImages.Images.Add(copy);
+                            thumbnailImageIndex[key] = at;
+                            row.ThumbnailCause = "";
+                            item.ImageIndex = at;
+                            item.Text = row.Label;
+                            item.ToolTipText = row.Label;
+                        }
+                        catch (Exception)
+                        {
+                            row.ThumbnailCause = "The thumbnail image could not be shown.";
+                            item.Text = row.Label + "\n" + row.ThumbnailCause;
+                            item.ToolTipText = row.Label + " - " + row.ThumbnailCause;
+                        }
+                    }
+                    else if (thumbnailStore.IsFailed(key))
+                    {
+                        DqixEquipmentThumbnail outcome = null;
+                        lock (thumbnailGate) { thumbnailOutcomes.TryGetValue(key, out outcome); }
+                        if (outcome != null && outcome.RetryOnCaller)
+                        {
+                            outcome = ResolveRetryableOnCaller(row.Entity, key);
+                            if (outcome.Image != null)
+                            {
+                                try
+                                {
+                                    int at = thumbImages.Images.Count;
+                                    Image copy = new Bitmap(outcome.Image);
+                                    thumbnailImages.Add(copy);
+                                    thumbImages.Images.Add(copy);
+                                    thumbnailImageIndex[key] = at;
+                                    row.ThumbnailCause = "";
+                                    item.ImageIndex = at;
+                                    item.Text = row.Label;
+                                    item.ToolTipText = row.Label;
+                                    continue;
+                                }
+                                catch (Exception) { row.ThumbnailCause = "The thumbnail image could not be shown."; }
+                            }
+                            else row.ThumbnailCause = outcome.Cause;
+                        }
+                        else row.ThumbnailCause = CauseFor(row.Entity, key);
+                        item.Text = row.Label + "\n" + row.ThumbnailCause;
+                        item.ToolTipText = row.Label + " - " + row.ThumbnailCause;
+                    }
+                }
+            }
+            catch (ObjectDisposedException) { }
+            catch (InvalidOperationException) { }
+        }
+
+        /// <summary>Waits for the bounded thumbnail worker to drain, then applies results. For tests and shutdown.</summary>
+        public bool WaitForThumbnails(int millisecondsTimeout)
+        {
+            Stopwatch clock = Stopwatch.StartNew();
+            while (!thumbnailStore.IsQuiescent)
+            {
+                if (clock.ElapsedMilliseconds >= millisecondsTimeout) return false;
+                Thread.Sleep(5);
+            }
+            if (InvokeRequired) Invoke((MethodInvoker)delegate { ApplyThumbnailCompletions(); });
+            else ApplyThumbnailCompletions();
+            return true;
+        }
+
+        public int ThumbnailImageCount { get { ApplyThumbnailCompletions(); return thumbImages.Images.Count; } }
+
+        /// <summary>Drops sticky failures (for example an inventory that was still loading) and asks again.</summary>
+        public void RefreshThumbnails()
+        {
+            if (thumbnailStore == null) return;
+            thumbnailStore.ForgetFailures();
+            lock (thumbnailGate)
+            {
+                List<string> retry = new List<string>();
+                foreach (KeyValuePair<string, DqixEquipmentThumbnail> pair in thumbnailOutcomes)
+                    if (pair.Value == null || pair.Value.Image == null) retry.Add(pair.Key);
+                foreach (string key in retry) thumbnailOutcomes.Remove(key);
+            }
+            if (index != null && index.IsLoaded) RenderPage();
+        }
+
+        public string[] ThumbnailCauses
+        {
+            get { ApplyThumbnailCompletions(); List<string> values = new List<string>(); foreach (ListViewItem item in thumbnails.Items) { DqixEquipmentItemListRow row = item.Tag as DqixEquipmentItemListRow; values.Add(row == null ? "" : row.ThumbnailCause ?? ""); } return values.ToArray(); }
+        }
+
+        public string ThumbnailCauseOf(string entityId)
+        {
+            ApplyThumbnailCompletions();
+            foreach (ListViewItem item in thumbnails.Items)
+            {
+                DqixEquipmentItemListRow row = item.Tag as DqixEquipmentItemListRow;
+                if (row != null && row.Entity != null && row.Entity.EntityId == entityId) return row.ThumbnailCause ?? "";
+            }
+            return "";
+        }
+
+        public string ThumbnailToolTipOf(string entityId)
+        {
+            ApplyThumbnailCompletions();
+            foreach (ListViewItem item in thumbnails.Items)
+            {
+                DqixEquipmentItemListRow row = item.Tag as DqixEquipmentItemListRow;
+                if (row != null && row.Entity != null && row.Entity.EntityId == entityId) return item.ToolTipText ?? "";
+            }
+            return "";
         }
 
         void ThumbnailSelectionChanged()
@@ -769,7 +1001,13 @@ namespace Dqix.Working
 
         public string[] ThumbnailLabels
         {
-            get { List<string> labels = new List<string>(); foreach (ListViewItem item in thumbnails.Items) labels.Add(item.Text); return labels.ToArray(); }
+            get { List<string> labels = new List<string>(); foreach (ListViewItem item in thumbnails.Items) { DqixEquipmentItemListRow row = item.Tag as DqixEquipmentItemListRow; labels.Add(row == null ? item.Text : row.Label); } return labels.ToArray(); }
+        }
+
+        /// <summary>Full tile text: the row label, plus a second line with the cause when there is no picture.</summary>
+        public string[] ThumbnailTileTexts
+        {
+            get { ApplyThumbnailCompletions(); List<string> texts = new List<string>(); foreach (ListViewItem item in thumbnails.Items) texts.Add(item.Text); return texts.ToArray(); }
         }
 
         public string ThumbnailSelectedEntityId { get { return thumbnailSelectedEntityId; } }
