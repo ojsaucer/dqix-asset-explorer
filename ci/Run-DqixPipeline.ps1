@@ -66,7 +66,10 @@ $script:Pin = @{
     ExpectedSuiteCount = 141
     ExpectedTotalSuiteCount = 153
     ExpectedSkippedSuiteCount = 12
-    MaxTrackedBytes    = 52428800
+    # The reviewed 48-column coverage ledger is 60,116,097 bytes (104,031 rows), so the
+    # tracked metadata guard is 64 MiB. ROMs, extracted assets and third-party binaries
+    # remain forbidden by the earlier checks.
+    MaxTrackedBytes    = 67108864
 }
 $script:CurrentStage = $Stage
 $script:Checks = 0
