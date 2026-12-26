@@ -20,6 +20,7 @@ Branch: `release/v1.0-integration`. Product version stays `0.8.0`. No tag. No pu
   verifier PASS), manual `package:portable` 207.53 s (success; same 301,228,886 bytes and
   SHA-256 as the local build), manual `build:linux-portable` failed (optional, `allow_failure`:
   the pinned FFmpeg download returned 9 bytes instead of 179,597,070). `accept:release` not run.
+- Update: the optional `build:linux-portable` job is dropped for now because its pinned FFmpeg URL is dead; this is a CI-only change with no effect on the exe at `0a822d4`.
 
 ## 11. Consolidated metric table
 

@@ -18,7 +18,8 @@ Current head: `0a822d4863bc03797924ee70a099331ec4aac07b`, the `--no-ff` merge of
 
 - No real-ROM clean-room run on `0a822d48`; `gui_verification` stays `not_verified`; the Explorer window was not opened. Nothing is Certified.
 - Priority A shield and hat placements are still inferred from rig names and the overlay 23 lookup; no traced call site binds the shield model (`d_s009`/`p_s009` or object 29) to the bone. Priority C search/paging targets are not shown met and startup work is unfinished.
-- The optional `build:linux-portable` job fails at the FFmpeg archive hash pin.
+- The optional `build:linux-portable` job is dropped for now because its pinned FFmpeg URL is dead; this is a CI-only change with no effect on the exe at `0a822d4`.
+- Open decision for Jay, from Agent 4's acceptance report (not fixed): **D-2** a minor wording gap; **D-5** `Verify-DqixContainerIndependent.ps1` hard-codes 7,521 unpacked files while the QA workspace had 6,060, so the shipped script fails before its real checks.
 
 ## Status at 2026-12-19 (head `ea59b806`)
 
