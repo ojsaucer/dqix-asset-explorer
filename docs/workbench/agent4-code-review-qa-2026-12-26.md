@@ -1,5 +1,11 @@
 # Agent 4 independent QA of the 3ba3821f code review (2026-12-26)
 
+Follow-up (same day): the reviewer's own Change/Regression text was supplied and compared
+with the regression list; see `docs/workbench/agent4-review-regression-comparison-2026-12-26.md`
+and the updated `tests/agent4/code-review-regressions-2026-12-26.md`. Automated tests:
+`tests/agent4/Invoke-Agent4ReviewRegressionTests.ps1` (12 tests, all red on 3ba3821f as
+expected for the open defects).
+
 Target: `release/v1.0-integration` at `3ba3821f67fbb8a1b100a1aa30d0c082abb29946`.
 QA branch: `work/agent4-review-qa-2026-12-26` (read-only checkout of the target).
 Method: read the source at `3ba3821f`; recomputed the count claims from the real
