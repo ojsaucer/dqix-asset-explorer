@@ -498,6 +498,8 @@ public sealed class DqixAllFilesBrowser : UserControl
     private readonly List<DqixCatalogMember> memberMatches = new List<DqixCatalogMember>();
     private volatile bool memberIndexBuilding;
     private volatile bool memberBuildCancelled;
+    private bool catalogLoadPending;
+    private string pendingMemberIndexRoot;
     private string memberIndexStatus = String.Empty;
     private string memberIndexDetail = String.Empty;
     private readonly List<DqixCatalogFailure> memberFailures = new List<DqixCatalogFailure>();
@@ -1298,6 +1300,8 @@ public sealed class DqixAllFilesBrowser : UserControl
         if (loader.IsBusy) throw new InvalidOperationException("A catalog load is already running.");
         if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) throw new DirectoryNotFoundException("No prepared workspace directory: " + root);
         loadingRoot = root;
+        catalogLoadPending = true;
+        pendingMemberIndexRoot = null;
         status.Text = "Loading the catalog on a worker; the Cancel button stops it.";
         cancelLoad.Enabled = true;
         loader.Report = delegate(string message)
@@ -1312,12 +1316,28 @@ public sealed class DqixAllFilesBrowser : UserControl
         {
             List<DqixAllFileEntry> loaded = DqixCatalogLoad.Build(loadingRoot, delegate { return token.IsCancellationRequested; });
             DqixWorker.ThrowIfCancelled(token);
-            if (!IsHandleCreated) { ApplyEntries(loaded); return; }
-            Invoke((Action)delegate { ApplyEntries(loaded); });
+            Action apply = delegate
+            {
+                catalogLoadPending = false;
+                ApplyEntries(loaded);
+                // The scan just produced this complete snapshot. A member-index request that arrived
+                // while the scan was running now builds or loads from that snapshot, never from the
+                // empty list that existed before the scan finished.
+                string pending = pendingMemberIndexRoot;
+                pendingMemberIndexRoot = null;
+                if (!String.IsNullOrEmpty(pending)) LoadMemberIndexFromSnapshot(pending, loaded);
+            };
+            if (!IsHandleCreated) { apply(); return; }
+            Invoke(apply);
         });
     }
 
-    public void CancelLoad() { loader.Cancel(); }
+    public void CancelLoad()
+    {
+        catalogLoadPending = false;
+        pendingMemberIndexRoot = null;
+        loader.Cancel();
+    }
     public DqixWorker Loader { get { return loader; } }
     public bool LoadIsBusy { get { return loader.IsBusy; } }
 
@@ -1382,6 +1402,7 @@ public int MemberIndexFailureCount { get { return memberFailures.Count; } }
 public string MemberIndexDetail { get { return memberIndexDetail; } }
 public bool MemberIndexBuildCancelled { get { return memberBuildCancelled; } }
 public bool MemberIndexBuilding { get { return memberIndexBuilding; } }
+public string MemberIndexPendingRoot { get { return pendingMemberIndexRoot ?? ""; } }
 public List<DqixCatalogMember> MemberIndexSnapshot() { return new List<DqixCatalogMember>(memberIndex); }
 public List<DqixCatalogFailure> MemberIndexFailures() { return new List<DqixCatalogFailure>(memberFailures); }
 public string MemberIndexFailureSummary()
@@ -1482,11 +1503,39 @@ public void LoadMemberIndex(string root)
     memberFailures.Clear();
     memberBuildCancelled = false;
     if (String.IsNullOrEmpty(root) || MemberIndexReader == null) { memberIndexStatus = "Member index unavailable: no archive reader attached."; return; }
-    int packages = DqixWorkspaceIdentity.PackageCount(allEntries);
-    string fingerprint = DqixWorkspaceIdentity.PackageFingerprint(allEntries);
+    if (catalogLoadPending)
+    {
+        // The asynchronous scan has not published its complete snapshot yet. Asking for the index
+        // now must not count zero packages or trust/save an empty cache; the scan completion runs
+        // this request against the completed snapshot instead.
+        pendingMemberIndexRoot = root;
+        memberIndexStatus = "Member index: waiting for the catalog scan to finish before reading or saving any cache.";
+        return;
+    }
+    LoadMemberIndexFromSnapshot(root, new List<DqixAllFileEntry>(allEntries));
+}
+
+void LoadMemberIndexFromSnapshot(string root, List<DqixAllFileEntry> snapshot)
+{
+    memberFailures.Clear();
+    if (snapshot == null) snapshot = new List<DqixAllFileEntry>();
+    int packages = DqixWorkspaceIdentity.PackageCount(snapshot);
+    string fingerprint = DqixWorkspaceIdentity.PackageFingerprint(snapshot);
     DqixWorkspaceIdentity identity = DqixWorkspaceIdentity.Capture(root);
     DqixIndexRequirements wanted = DqixIndexRequirements.For(identity.Id, fingerprint, packages);
     memberIndexDetail = identity.Describe() + "; " + DqixCatalogSchema.Describe();
+    if (packages <= 0)
+    {
+        // A zero-package catalog cannot prove an empty member index. Do not read or write a cache
+        // for it; the completed snapshot decides when the catalog really holds no packages.
+        memberIndex.Clear();
+        memberFailures.Clear();
+        memberIndexStatus = "Member index: no packages in the completed catalog scan; no cache was read or saved.";
+        RebuildFamilyChoices();
+        ApplyFilter();
+        if (MemberIndexReady != null) MemberIndexReady();
+        return;
+    }
     string cache = DqixMemberIndex.CachePath(root);
     DqixMemberIndexResult cached = DqixMemberIndex.Load(cache, wanted);
     if (!cached.Refused)
@@ -1504,7 +1553,7 @@ public void LoadMemberIndex(string root)
     if (memberIndexBuilding) return;
     memberIndexBuilding = true;
     memberIndexStatus = "Member index: " + cached.Detail + "; rebuilding from " + packages + " package(s)...";
-    List<DqixAllFileEntry> snapshot = new List<DqixAllFileEntry>(allEntries);
+    List<DqixAllFileEntry> snapshotCopy = new List<DqixAllFileEntry>(snapshot);
     System.Threading.ThreadPool.QueueUserWorkItem(delegate
     {
         List<DqixCatalogMember> built = new List<DqixCatalogMember>();
@@ -1513,7 +1562,7 @@ public void LoadMemberIndex(string root)
         bool cancelled = false;
         try
         {
-            foreach (DqixAllFileEntry entry in snapshot)
+            foreach (DqixAllFileEntry entry in snapshotCopy)
             {
                 if (memberBuildCancelled) { cancelled = true; break; }
                 if (DqixResourceCatalog.FamilyOf(entry) != "package") continue;

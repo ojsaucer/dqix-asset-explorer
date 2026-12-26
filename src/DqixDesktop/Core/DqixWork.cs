@@ -163,8 +163,12 @@ public static class DqixCatalogLoad
     // How many source-control leftovers this load left out of the list, for the All Files footer.
     public static int LastLeftoverCount;
 
+    // Test seam: called at the start of a catalog walk so a test can hold the scan open.
+    public static Action<string> BuildHook;
     public static List<DqixAllFileEntry> Build(string root, Func<bool> cancelled)
     {
+        Action<string> hook = BuildHook;
+        if (hook != null) hook(root);
         if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) return new List<DqixAllFileEntry>();
         // Two clean phases, each with its own clock and no clock inside the other: one pass reads the
         // directory, one pass decides families. The old table measured every entry and put its own

@@ -159,4 +159,94 @@ if ($Test -eq 'all' -or $Test -eq 'A') {
         Remove-Item -LiteralPath $run -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
+if ($Test -eq 'all' -or $Test -eq 'D') {
+    # D: block the async scan until startup asks for the member index; prove no empty cache is
+    # saved, then release one known package and prove its member appears on cold and warm starts.
+    Add-Type -TypeDefinition @"
+using System; using System.Threading;
+public static class Agent2ScanGate {
+    public static readonly ManualResetEvent Entered = new ManualResetEvent(false);
+    public static readonly ManualResetEvent Release = new ManualResetEvent(false);
+    public static readonly Action<string> Hook = delegate(string root) { Entered.Set(); Release.WaitOne(15000); };
+}
+"@
+    $run = Join-Path ([IO.Path]::GetTempPath()) ('dqix-d-' + [Guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($run)
+    $env:DQIX_COMPILE_CACHE = Join-Path $run 'compile-cache'
+    if (-not ('DqixAllFilesBrowser' -as [type])) { . (Join-Path $Root 'scripts\CompileAll2.ps1') }
+    $form = $null; $form2 = $null
+    try {
+        $ws = Join-Path $run 'workspace'; [void][IO.Directory]::CreateDirectory($ws)
+        Write-Utf8 (Join-Path $ws 'preparation-identity.json') ('{"RomSHA256":"' + ('c' * 64) + '","DataFingerprint":"' + ('d' * 64) + '","Build":"b-test"}')
+        [IO.File]::WriteAllBytes((Join-Path $ws 'pack.gp2'), [byte[]](1, 2, 3, 4))
+        $cache = [DqixMemberIndex]::CachePath($ws)
+        Add-Type -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+public static class Agent2MemberReader {
+    public static int Calls;
+    public static List<DqixArchiveMemberView> Read(string path) {
+        Calls++;
+        List<DqixArchiveMemberView> list = new List<DqixArchiveMemberView>();
+        DqixArchiveMemberView m = new DqixArchiveMemberView();
+        m.Path = "inside.tex"; m.Description = "fixture member"; m.Data = new byte[] { 9, 8, 7 };
+        list.Add(m);
+        return list;
+    }
+    public static readonly Func<string, List<DqixArchiveMemberView>> Reader = Read;
+}
+"@ -ReferencedAssemblies @([DqixAllFilesBrowser].Assembly.Location)
+        $script:dReaderCallsBox = [Agent2MemberReader]
+        $reader = [Agent2MemberReader]::Reader
+        function PumpD([scriptblock]$Ready, [string]$What, [int]$Seconds = 15) {
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            do {
+                [Windows.Forms.Application]::DoEvents()
+                if (& $Ready) { return }
+                if ($clock.Elapsed.TotalSeconds -gt $Seconds) { throw ('Timed out: ' + $What + '; status=' + $script:dBrowserStatus + '; loader=' + $script:dBrowser.Loader.Status + '; fail=' + $script:dBrowser.Loader.Failure + '; count=' + $script:dBrowser.CatalogCount + '; members=' + $script:dBrowser.MemberIndexCount) }
+                Start-Sleep -Milliseconds 20
+            } while ($true)
+        }
+        [DqixCatalogLoad]::BuildHook = [Agent2ScanGate]::Hook
+        $browser = New-Object 'DqixAllFilesBrowser'
+        $browser.Width = 900; $browser.Height = 600
+        $browser.MemberIndexReader = [Agent2MemberReader]::Reader
+        $form = New-Object Windows.Forms.Form
+        $form.ShowInTaskbar = $false; $form.StartPosition = [Windows.Forms.FormStartPosition]::Manual
+        $form.Location = New-Object Drawing.Point(-10000, -10000); $form.Size = New-Object Drawing.Size(950, 650)
+        $form.Controls.Add($browser); $form.Show(); [Windows.Forms.Application]::DoEvents()
+        $script:dBrowser = $browser
+        $browser.LoadFromRootAsync($ws)
+        Assert 'D: scan reached the blocked gate' ([Agent2ScanGate]::Entered.WaitOne(5000))
+        $browser.LoadMemberIndex($ws)
+        $script:dBrowserStatus = $browser.MemberIndexStatus
+        Assert 'D: index request waits for the catalog scan instead of reading zero packages' ($browser.MemberIndexStatus -match 'waiting for the catalog scan' -and -not $browser.MemberIndexBuilding -and $browser.MemberIndexCount -eq 0)
+        Assert ('D: pending root stored: ' + $browser.MemberIndexPendingRoot) ($browser.MemberIndexPendingRoot -eq $ws)
+        Assert 'D: no empty member cache is saved while the scan is still blocked' (-not (Test-Path -LiteralPath $cache))
+        [void][Agent2ScanGate]::Release.Set()
+        PumpD { -not $browser.LoadIsBusy -and $browser.CatalogCount -gt 0 -and $browser.MemberIndexCount -eq 1 } 'cold scan and member index'
+        Assert 'D: released package produces its member on a cold start' ($browser.MemberIndexCount -eq 1 -and @($browser.MemberIndexSnapshot() | Where-Object { $_.PackageRelative -eq 'pack.gp2' -and $_.MemberPath -eq 'inside.tex' }).Count -eq 1 -and [Agent2MemberReader]::Calls -eq 1)
+        Assert 'D: cold build saved a one-package member cache' ((Test-Path -LiteralPath $cache -PathType Leaf) -and ([IO.File]::ReadAllLines($cache)[0] -match '\t1\t1\t0$'))
+        [DqixCatalogLoad]::BuildHook = $null
+        # Warm start: a second browser sees the same package and member from the saved cache.
+        [Agent2MemberReader]::Calls = 0
+        $browser2 = New-Object 'DqixAllFilesBrowser'
+        $browser2.Width = 900; $browser2.Height = 600
+        $browser2.MemberIndexReader = [Agent2MemberReader]::Reader
+        $form2 = New-Object Windows.Forms.Form
+        $form2.ShowInTaskbar = $false; $form2.StartPosition = [Windows.Forms.FormStartPosition]::Manual
+        $form2.Location = New-Object Drawing.Point(-10000, -10000); $form2.Size = New-Object Drawing.Size(950, 650)
+        $form2.Controls.Add($browser2); $form2.Show(); [Windows.Forms.Application]::DoEvents()
+        $browser2.LoadFromRootAsync($ws)
+        $browser2.LoadMemberIndex($ws)
+        PumpD { -not $browser2.LoadIsBusy -and $browser2.CatalogCount -gt 0 -and $browser2.MemberIndexCount -eq 1 } 'warm scan and cached member index'
+        Assert 'D: warm start shows the member from cache without rereading the package' ($browser2.MemberIndexCount -eq 1 -and $browser2.MemberIndexStatus -match 'read from the cache' -and [Agent2MemberReader]::Calls -eq 0)
+    } finally {
+        [DqixCatalogLoad]::BuildHook = $null
+        if ($null -ne $form) { $form.Close(); $form.Dispose() }
+        if ($null -ne $form2) { $form2.Close(); $form2.Dispose() }
+        Remove-Item -LiteralPath $run -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 Write-Output "PASS: $($script:checks) checks"
