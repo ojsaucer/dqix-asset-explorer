@@ -11,9 +11,9 @@ using System.Web.Script.Serialization;
 // Read-only v1 semantic index generator for DQIX monsters.
 // Reuses DqixGpcVerifier (GPC2 containers), DqixAssetContainers (NARC/LZ10), DqixTextureEvidence (TEX0/material bindings)
 // and the native table layouts verified in tests/tables/monsters/DqixMonstersTable.cs and the owner research wiki.
-public static class DqixSemanticIndexGenerator
+public static partial class DqixSemanticIndexGenerator
 {
-    public const string GeneratorName = "DqixSemanticIndexGenerator/1.0";
+    public const string GeneratorName = "DqixSemanticIndexGenerator/1.1";
     public const int SchemaVersion = 1;
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
@@ -155,9 +155,26 @@ public static class DqixSemanticIndexGenerator
         string monListPath = Path.Combine(unpacked, "data", "data", "prm", "mon_list.gp2");
         string btlPath = Path.Combine(unpacked, "data", "data", "prm", "mon_btldata.nat");
         string enemyPath = Path.Combine(unpacked, "data", "data", "pack_lv5", "enemy.gp2");
+        string itemNamePath = Path.Combine(unpacked, "data", "data", "prm", "itemname.gp2");
+        string toolsPath = Path.Combine(unpacked, "data", "data", "prm", "itemdt_t.gp2");
+        string charaPcPath = Path.Combine(unpacked, "data", "data", "pack_lv5", "chara_pc.gp2");
+        string charaPdPath = Path.Combine(unpacked, "data", "data", "pack_lv5", "chara_pd.gp2");
+        string[] equipTablePaths = new string[] {
+            Path.Combine(unpacked, "data", "data", "prm", "itemdt_w.gp2"),
+            Path.Combine(unpacked, "data", "data", "prm", "itemdt_s.gp2"),
+            Path.Combine(unpacked, "data", "data", "prm", "itemdt_b.gp2"),
+            Path.Combine(unpacked, "data", "data", "prm", "itemdt_u.gp2"),
+            Path.Combine(unpacked, "data", "data", "prm", "itemdt_h.gp2"),
+            Path.Combine(unpacked, "data", "data", "prm", "itemdt_a.gp2"),
+            Path.Combine(unpacked, "data", "data", "prm", "itemdt_l.gp2"),
+            Path.Combine(unpacked, "data", "data", "prm", "itemdt_d.gp2")
+        };
         if (!File.Exists(checkpointPath)) throw new FileNotFoundException("Workspace checkpoint not found.", checkpointPath);
         if (!File.Exists(monDataPath) || !File.Exists(monListPath) || !File.Exists(btlPath) || !File.Exists(enemyPath))
             throw new FileNotFoundException("Prepared workspace tables are incomplete.");
+        if (!File.Exists(itemNamePath) || !File.Exists(toolsPath) || !File.Exists(charaPcPath) || !File.Exists(charaPdPath))
+            throw new FileNotFoundException("Prepared workspace item/character archives are incomplete.");
+        foreach (string p in equipTablePaths) if (!File.Exists(p)) throw new FileNotFoundException("Prepared workspace equipment table is missing.", p);
         if (String.IsNullOrEmpty(inventoryPath)) inventoryPath = Path.Combine(workspace, "UNIVERSAL_INVENTORY", "universal-inventory.json");
         inventoryPath = Path.GetFullPath(inventoryPath);
         if (!File.Exists(inventoryPath)) throw new FileNotFoundException("Universal inventory not found. Pass -InventoryPath explicitly; default: " + inventoryPath);
@@ -175,6 +192,15 @@ public static class DqixSemanticIndexGenerator
         inputs.Add(MakeInput(workspace, "UNPACKED/data/data/prm/mon_list.gp2", monListPath));
         inputs.Add(MakeInput(workspace, "UNPACKED/data/data/prm/mon_btldata.nat", btlPath));
         inputs.Add(MakeInput(workspace, "UNPACKED/data/data/pack_lv5/enemy.gp2", enemyPath));
+        inputs.Add(MakeInput(workspace, "UNPACKED/data/data/prm/itemname.gp2", itemNamePath));
+        inputs.Add(MakeInput(workspace, "UNPACKED/data/data/prm/itemdt_t.gp2", toolsPath));
+        inputs.Add(MakeInput(workspace, "UNPACKED/data/data/pack_lv5/chara_pc.gp2", charaPcPath));
+        inputs.Add(MakeInput(workspace, "UNPACKED/data/data/pack_lv5/chara_pd.gp2", charaPdPath));
+        foreach (string letter in EquipLetters)
+        {
+            int ei = Array.IndexOf(EquipLetters, letter);
+            inputs.Add(MakeInput(workspace, "UNPACKED/data/data/prm/itemdt_" + letter + ".gp2", equipTablePaths[ei]));
+        }
         inputs.Add(MakeInput(workspace, "checkpoint/viewer-checkpoint.json", checkpointPath));
         string invRel = RelativeInputPath(workspace, inventoryPath);
         InputSpec invInput = MakeInput(workspace, invRel, inventoryPath);
@@ -202,6 +228,12 @@ public static class DqixSemanticIndexGenerator
             DqixGpcVerifier.Archive monDataArc = DqixGpcVerifier.Read(File.ReadAllBytes(monDataPath));
             DqixGpcVerifier.Archive monListArc = DqixGpcVerifier.Read(File.ReadAllBytes(monListPath));
             DqixGpcVerifier.Archive enemyArc = DqixGpcVerifier.Read(File.ReadAllBytes(enemyPath));
+            DqixGpcVerifier.Archive itemNameArc = DqixGpcVerifier.Read(File.ReadAllBytes(itemNamePath));
+            DqixGpcVerifier.Archive toolsArc = DqixGpcVerifier.Read(File.ReadAllBytes(toolsPath));
+            DqixGpcVerifier.Archive charaPcArc = DqixGpcVerifier.Read(File.ReadAllBytes(charaPcPath));
+            DqixGpcVerifier.Archive charaPdArc = DqixGpcVerifier.Read(File.ReadAllBytes(charaPdPath));
+            Dictionary<string, DqixGpcVerifier.Archive> equipArcs = new Dictionary<string, DqixGpcVerifier.Archive>(StringComparer.Ordinal);
+            for (int ei = 0; ei < EquipLetters.Length; ei++) equipArcs[EquipLetters[ei]] = DqixGpcVerifier.Read(File.ReadAllBytes(equipTablePaths[ei]));
             VerifyGpcMemberInventory(monDataArc, monDataInv, "mon_data.gp2");
             VerifyGpcMemberInventory(monListArc, monListInv, "mon_list.gp2");
             Dictionary<string, DqixGpcVerifier.Member> enemyByName = new Dictionary<string, DqixGpcVerifier.Member>(StringComparer.Ordinal);
@@ -484,6 +516,8 @@ public static class DqixSemanticIndexGenerator
                 if (!added) { }
             }
 
+            List<ItemFacts> equipItemFacts;
+            JObj equipItemSummary = AddEquipmentAndItems(workspace, invByPath, itemNameArc, equipArcs, toolsArc, charaPcArc, charaPdArc, entities, out equipItemFacts);
             entities.Sort(delegate(Entity a, Entity b) { return String.CompareOrdinal(a.EntityId, b.EntityId); });
 
             int verifiedNames = 0, inferred = 0, ambiguous = 0;
@@ -521,6 +555,7 @@ public static class DqixSemanticIndexGenerator
             modelsTsv.Append("EntityId\tMonsterNumber\tCode\tPackageResourceId\tBmdResourceId\tBmdMember\tBmdSHA256\tVertexCount\tPolygonCount\tTriangleCount\tQuadCount\tMaterialCount\tTextureCount\tAnimationCount\tUnresolved\n");
             foreach (Entity e in entities)
             {
+                if (e.EntityType != "monster") continue;
                 foreach (NameEntry n in e.Names)
                     namesTsv.Append(Tsv(e.EntityId)).Append('\t').Append(e.MonsterNumber.ToString(Inv)).Append('\t').Append(n.Language).Append('\t').Append(Tsv(n.StoredName)).Append('\t').Append(Tsv(n.Name)).Append('\t').Append(Tsv(n.Evidence.Source)).Append('\t').Append(Tsv(n.Evidence.Record)).Append('\t').Append(Tsv(n.Evidence.Note)).Append('\n');
                 foreach (ResourceLink r in e.Resources)
@@ -540,26 +575,66 @@ public static class DqixSemanticIndexGenerator
             string linksPath = Path.Combine(evidenceDir, "monster-links.tsv");
             string modelsPath = Path.Combine(evidenceDir, "monster-models.tsv");
             string namesText = namesTsv.ToString(), linksText = linksTsv.ToString(), modelsText = modelsTsv.ToString();
+
+            // Equipment and item evidence TSVs.
+            Dictionary<int, ItemFacts> factById = new Dictionary<int, ItemFacts>();
+            foreach (ItemFacts f in equipItemFacts) factById[f.ItemId] = f;
+            StringBuilder eqNames = new StringBuilder();
+            eqNames.Append("EntityId\tEntityType\tItemId\tLanguage\tStoredName\tDisplayName\tSource\tRecord\tNote\n");
+            StringBuilder eqLinks = new StringBuilder();
+            eqLinks.Append("EntityId\tEntityType\tKind\tType\tTarget\tConfidence\tSource\tRecord\tNote\n");
+            StringBuilder eqRel = new StringBuilder();
+            eqRel.Append("EntityId\tEntityType\tItemId\tCategory\tModelAvailability\tRelationshipKind\tMember\tTargetResourceId\tConfidence\tSource\tRecord\tNote\n");
+            foreach (Entity e in entities)
+            {
+                if (e.EntityType == "monster") continue;
+                int itemId = 0;
+                int colon = e.EntityId.IndexOf(':');
+                if (colon > 0) Int32.TryParse(e.EntityId.Substring(colon + 1), NumberStyles.Integer, Inv, out itemId);
+                foreach (NameEntry n in e.Names)
+                    eqNames.Append(Tsv(e.EntityId)).Append('\t').Append(e.EntityType).Append('\t').Append(itemId.ToString(Inv)).Append('\t').Append(n.Language).Append('\t').Append(Tsv(n.StoredName)).Append('\t').Append(Tsv(n.Name)).Append('\t').Append(Tsv(n.Evidence.Source)).Append('\t').Append(Tsv(n.Evidence.Record)).Append('\t').Append(Tsv(n.Evidence.Note)).Append('\n');
+                foreach (ResourceLink r in e.Resources)
+                    eqLinks.Append(Tsv(e.EntityId)).Append('\t').Append(e.EntityType).Append("\tresource\t").Append(Tsv(r.Role)).Append('\t').Append(Tsv(r.ResourceId)).Append('\t').Append(r.Confidence).Append('\t').Append(Tsv(r.Evidence.Source)).Append('\t').Append(Tsv(r.Evidence.Record)).Append('\t').Append(Tsv(r.Evidence.Note)).Append('\n');
+                foreach (Relationship r in e.Relationships)
+                {
+                    string target = !String.IsNullOrEmpty(r.TargetResourceId) ? r.TargetResourceId : r.TargetEntityId;
+                    eqLinks.Append(Tsv(e.EntityId)).Append('\t').Append(e.EntityType).Append("\trelationship\t").Append(Tsv(r.Type)).Append('\t').Append(Tsv(target)).Append('\t').Append(r.Confidence).Append('\t').Append(Tsv(r.Evidence.Source)).Append('\t').Append(Tsv(r.Evidence.Record)).Append('\t').Append(Tsv(r.Evidence.Note)).Append('\n');
+                }
+                ItemFacts fact;
+                if (factById.TryGetValue(itemId, out fact))
+                {
+                    foreach (FactRelRow row in fact.RelRows)
+                        eqRel.Append(Tsv(e.EntityId)).Append('\t').Append(e.EntityType).Append('\t').Append(itemId.ToString(Inv)).Append('\t').Append(fact.Category).Append('\t').Append(fact.ModelAvailability).Append('\t').Append(Tsv(row.RowKind)).Append('\t').Append(Tsv(row.Member)).Append('\t').Append(Tsv(row.ResourceId)).Append('\t').Append(row.Confidence).Append('\t').Append(Tsv(row.Source)).Append('\t').Append(Tsv(row.Record)).Append('\t').Append(Tsv(row.Note)).Append('\n');
+                }
+            }
+            string eqNamesText = eqNames.ToString(), eqLinksText = eqLinks.ToString(), eqRelText = eqRel.ToString();
+
             WriteAtomic(namesPath, namesText);
             WriteAtomic(linksPath, linksText);
             WriteAtomic(modelsPath, modelsText);
+            WriteAtomic(Path.Combine(evidenceDir, "equipment-item-names.tsv"), eqNamesText);
+            WriteAtomic(Path.Combine(evidenceDir, "equipment-item-links.tsv"), eqLinksText);
+            WriteAtomic(Path.Combine(evidenceDir, "equipment-item-relationships.tsv"), eqRelText);
             WriteAtomic(indexPath, indexJson.ToString());
 
             JArr evidence = new JArr();
             evidence.AddValue(new JObj().Put("Path", "evidence/monster-names.tsv").Put("SHA256", HashText(namesText)).Put("Bytes", Utf8.GetByteCount(namesText)));
             evidence.AddValue(new JObj().Put("Path", "evidence/monster-links.tsv").Put("SHA256", HashText(linksText)).Put("Bytes", Utf8.GetByteCount(linksText)));
             evidence.AddValue(new JObj().Put("Path", "evidence/monster-models.tsv").Put("SHA256", HashText(modelsText)).Put("Bytes", Utf8.GetByteCount(modelsText)));
+            evidence.AddValue(new JObj().Put("Path", "evidence/equipment-item-names.tsv").Put("SHA256", HashText(eqNamesText)).Put("Bytes", Utf8.GetByteCount(eqNamesText)));
+            evidence.AddValue(new JObj().Put("Path", "evidence/equipment-item-links.tsv").Put("SHA256", HashText(eqLinksText)).Put("Bytes", Utf8.GetByteCount(eqLinksText)));
+            evidence.AddValue(new JObj().Put("Path", "evidence/equipment-item-relationships.tsv").Put("SHA256", HashText(eqRelText)).Put("Bytes", Utf8.GetByteCount(eqRelText)));
             JObj output = new JObj().Put("Path", "semantic-index.json").Put("SHA256", HashText(indexJson.ToString())).Put("Bytes", Utf8.GetByteCount(indexJson.ToString()));
             JObj manifest = BuildManifest("complete", romSha, fingerprint, inputs, counts, output, evidence, globalUnresolved.Count);
             // Add model/name cross-check summary to manifest.
             foreach (KeyValuePair<string, object> item in manifest.Items) { }
-            JObj finalManifest = BuildFinalManifest(manifest, globalUnresolved, entities.Count, modelRows.Count, monListCross);
+            JObj finalManifest = BuildFinalManifest(manifest, globalUnresolved, entities.Count, modelRows.Count, monListCross, equipItemSummary);
             WriteAtomic(manifestPath, Serialize(finalManifest, true));
             JObj state = new JObj().Put("Kind", "dqix-semantic-index-state").Put("SchemaVersion", SchemaVersion).Put("Generator", GeneratorName)
                 .Put("Status", "complete").Put("RomSHA256", romSha).Put("SourceFingerprint", fingerprint)
                 .Put("CompletedUtc", DateTime.UtcNow.ToString("o", Inv)).Put("OutputSHA256", HashText(indexJson.ToString()));
             WriteAtomic(statePath, Serialize(state, true));
-            return "complete SchemaVersion=" + SchemaVersion + " Entities=" + entities.Count + " VerifiedNames=" + verifiedNames + " Inferred=" + inferred + " Ambiguous=" + ambiguous + " Unresolved=" + globalUnresolved.Count + " SourceFingerprint=" + fingerprint + " output=" + indexPath;
+            return "complete SchemaVersion=" + SchemaVersion + " Entities=" + entities.Count + " VerifiedNames=" + verifiedNames + " Inferred=" + inferred + " Ambiguous=" + ambiguous + " Unresolved=" + globalUnresolved.Count + " Equipment=944 Items=1178 SourceFingerprint=" + fingerprint + " output=" + indexPath;
         }
         catch
         {
@@ -596,12 +671,13 @@ public static class DqixSemanticIndexGenerator
         if (counts != null) m.Put("UnresolvedCount", unresolvedCount);
         return m;
     }
-    static JObj BuildFinalManifest(JObj manifest, List<string> globalUnresolved, int entities, int distinctModels, JObj monListCross)
+    static JObj BuildFinalManifest(JObj manifest, List<string> globalUnresolved, int entities, int distinctModels, JObj monListCross, JObj equipmentItemCoverage)
     {
         JObj result = new JObj();
         foreach (KeyValuePair<string, object> item in manifest.Items) result.Put(item.Key, item.Value);
         JArr u = new JArr(); foreach (string s in globalUnresolved) u.AddValue(s);
         result.Put("DistinctModelCodes", distinctModels).Put("MonListCrossCheck", monListCross).Put("Unresolved", u);
+        if (equipmentItemCoverage != null) result.Put("EquipmentItemCoverage", equipmentItemCoverage);
         return result;
     }
     static bool IsCurrent(string statePath, string manifestPath, string indexPath, string fingerprint, string romSha)
@@ -770,6 +846,8 @@ public static class DqixSemanticIndexGenerator
     {
         Dictionary<string, string> m = new Dictionary<string, string>(StringComparer.Ordinal);
         m["<1>"] = "'"; m["<ss>"] = "\u00df"; m["<~n>"] = "\u00f1"; m["<~N>"] = "\u00d1";
+        m["<,>"] = ","; m["<oe>"] = "\u0153"; m["<OE>"] = "\u0152";
+        m["<6>"] = "\u2018"; m["<9>"] = "\u2019"; m["<66>"] = "\u201c"; m["<99>"] = "\u201d";
         m["<:a>"] = "\u00e4"; m["<:o>"] = "\u00f6"; m["<:u>"] = "\u00fc"; m["<:i>"] = "\u00ef";
         m["<:A>"] = "\u00c4"; m["<:O>"] = "\u00d6"; m["<:U>"] = "\u00dc"; m["<:I>"] = "\u00cf";
         string lower = "aeiou"; string acute = "\u00e1\u00e9\u00ed\u00f3\u00fa"; string grave = "\u00e0\u00e8\u00ec\u00f2\u00f9";

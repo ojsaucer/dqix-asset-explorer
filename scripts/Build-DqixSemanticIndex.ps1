@@ -26,7 +26,8 @@ if (-not ('DqixSemanticIndexGenerator' -as [type])) {
         'src/DqixDesktop/Containers/DqixGp2Extractor.cs',
         'src/DqixDesktop/Containers/DqixAssetContainers.cs',
         'src/DqixDesktop/Graphics/DqixTextureEvidence.cs',
-        'src/DqixDesktop/Semantic/DqixSemanticIndexGenerator.cs'
+        'src/DqixDesktop/Semantic/DqixSemanticIndexGenerator.cs',
+        'src/DqixDesktop/Semantic/DqixSemanticEquipmentItems.cs'
     ) | ForEach-Object { Join-Path $repo $_ }
     Add-Type -Path $files -ReferencedAssemblies @('System.Drawing', 'System.Web.Extensions')
 }
