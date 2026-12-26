@@ -46,6 +46,22 @@ try {
     $DqixCompileExtras = $extras
     . (Join-Path $RepoRoot 'scripts\CompileAll2.ps1')
 } finally { Pop-Location }
+# The probe selects the 13,605 non-gap preview=no rows of the pre-supplement ledger. A committed
+# ledger that already includes a supplement has fewer preview=no rows, so rebuild that selection
+# from the canonical preview manifest in a temporary snapshot instead of changing the guard.
+$ledgerRows = @(Import-Csv -LiteralPath $LedgerPath)
+$selectedCount = @($ledgerRows | Where-Object { $_.non_gap -eq '1' -and $_.preview -eq 'no' }).Count
+$tempLedger = $null
+if ($selectedCount -ne 13605) {
+    $canonicalIds = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach ($cr in (Import-Csv -LiteralPath $CanonicalPreviewPath)) { [void]$canonicalIds.Add([string]$cr.resource_id) }
+    if ($canonicalIds.Count -ne 13605) { throw ('Canonical preview manifest has ' + $canonicalIds.Count + ' rows, expected 13605.') }
+    foreach ($lr in $ledgerRows) { if ($canonicalIds.Contains([string]$lr.resource_id)) { $lr.preview = 'no' } }
+    $tempLedger = Join-Path $env:TEMP ('dqix-pre-supplement-ledger-' + [Guid]::NewGuid().ToString('N').Substring(0, 8) + '.csv')
+    $ledgerRows | Export-Csv -LiteralPath $tempLedger -NoTypeInformation -Encoding UTF8
+    Write-Output ('Pre-supplement ledger snapshot: ' + $selectedCount + ' -> ' + $canonicalIds.Count + ' preview=no non-gap rows in ' + $tempLedger)
+    $LedgerPath = $tempLedger
+}
 $codeCommit = (git -C $RepoRoot rev-parse HEAD).Trim()
 $tempRoot = Join-Path $env:TEMP ('dqix-preview-completion-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 [void][IO.Directory]::CreateDirectory($tempRoot)
@@ -59,4 +75,5 @@ try {
     Write-Output $summary
 } finally {
     try { if (Test-Path -LiteralPath $tempRoot) { Remove-Item -LiteralPath $tempRoot -Recurse -Force } } catch { }
+    if ($tempLedger) { try { if (Test-Path -LiteralPath $tempLedger) { Remove-Item -LiteralPath $tempLedger -Force } } catch { } }
 }

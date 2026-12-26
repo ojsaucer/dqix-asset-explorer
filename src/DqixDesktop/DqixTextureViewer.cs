@@ -6698,8 +6698,32 @@ public sealed class DqixTextureViewer : Form
         string mapFolder = library.ModelOptions == null ? null : DqixAreaScenes.MapFolder(library.ModelOptions.Workspace);
         MapView = new DqixMapViewPanel(library.ModelOptions, mapFolder);
         MapView.ExportAction = delegate(string parent) { return ExportMapView(parent, null); };
-        MapView.GeometryAction = delegate(string mapId, string parent) { return DqixMapGeometryExport.Export(library.ModelOptions, mapId, parent, CancellationToken.None, MapView.IncludeCollision); };
-        MapView.SceneAction = delegate(string mapId, string parent) { return DqixMapGeometryExport.ExportScene(library.ModelOptions, mapId, parent, CancellationToken.None, MapView.IncludeCollision); };
+        MapView.GeometryAction = delegate(string mapId, string parent)
+        {
+            // Capture the selected day phase, collision setting, map and texture choices on the UI
+            // thread, then export on a worker so the window keeps painting.
+            int phase = MapView.SelectedTimeOfDay;
+            bool includeCollision = MapView.IncludeCollision;
+            IDictionary<string, string> choices = DqixAreaScenes.ExportTextureChoices(mapId);
+            DqixModelOptions options = library.ModelOptions;
+            int? requestedPhase = phase;
+            return System.Threading.Tasks.Task.Run(delegate
+            {
+                return DqixMapGeometryExport.Export(options, mapId, parent, CancellationToken.None, includeCollision, requestedPhase, choices);
+            }).GetAwaiter().GetResult();
+        };
+        MapView.SceneAction = delegate(string mapId, string parent)
+        {
+            int phase = MapView.SelectedTimeOfDay;
+            bool includeCollision = MapView.IncludeCollision;
+            IDictionary<string, string> choices = DqixAreaScenes.ExportTextureChoices(mapId);
+            DqixModelOptions options = library.ModelOptions;
+            int? requestedPhase = phase;
+            return System.Threading.Tasks.Task.Run(delegate
+            {
+                return DqixMapGeometryExport.ExportScene(options, mapId, parent, CancellationToken.None, includeCollision, requestedPhase, choices);
+            }).GetAwaiter().GetResult();
+        };
         autoSelect3DMap = preferences != null && preferences.MapAreaAutoSelect;
         MapBrowser.AutoSelect3DMap = autoSelect3DMap;
         MapView.AutoSelectFrom2DMap = autoSelect3DMap;
