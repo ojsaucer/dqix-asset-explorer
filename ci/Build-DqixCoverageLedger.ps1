@@ -287,6 +287,8 @@ $completionEvidenceCommit = ''
 $previewScopedEvidenceCommit = ''
 $previewScopedManifestHash = ''
 $previewScopedPathForSummary = ''
+$previewScopedInRepo = $false
+$previewScopedRelPath = ''
 $scopedPassRows = 0
 $scopedRefusedRows = 0
 $scopedReplacedPassRows = 0
@@ -1022,6 +1024,8 @@ if ($agent2PreviewScopedPath.Length -gt 0) {
     $rows = @(Read-Table $agent2PreviewScopedPath)
     $previewScopedManifestHash = Get-Sha256 $agent2PreviewScopedPath
     $previewScopedPathForSummary = $agent2PreviewScopedPath
+    $previewScopedInRepo = $agent2PreviewScopedPath.StartsWith($RepoRoot, [System.StringComparison]::OrdinalIgnoreCase)
+    $previewScopedRelPath = if ($previewScopedInRepo) { $agent2PreviewScopedPath.Substring($RepoRoot.Length).TrimStart('\', '/').Replace('\', '/') } else { $agent2PreviewScopedPath }
     $joined = 0
     $scopedCommits = New-Object 'System.Collections.Generic.HashSet[string]'
     $seenScoped = New-Object 'System.Collections.Generic.HashSet[string]'
@@ -1102,9 +1106,8 @@ if ($agent2PreviewScopedPath.Length -gt 0) {
     }
     $scopedCommitText = (@($scopedCommits | Sort-Object) -join ',')
     if ($scopedCommitText.Length -eq 0) { Fail 'Agent 2 preview scoped manifest records no code_commit' }
-    $scopedInRepo = $agent2PreviewScopedPath.StartsWith($RepoRoot, [System.StringComparison]::OrdinalIgnoreCase)
-    $previewScopedEvidenceCommit = if ($scopedInRepo) { $scopedCommitText } else { $previewScopedManifestHash }
-    $scopedRelNote = if ($scopedInRepo) { 'manifest is committed in the repository; EvidenceCommit is its recorded code_commit ' + $scopedCommitText } else { 'manifest is not committed yet; EvidenceCommit is the manifest SHA-256 ' + $previewScopedManifestHash + '; recorded code_commit is ' + $scopedCommitText + '; Agent 2 owns the commit decision' }
+    $previewScopedEvidenceCommit = if ($previewScopedInRepo) { $scopedCommitText } else { $previewScopedManifestHash }
+    $scopedRelNote = if ($previewScopedInRepo) { 'manifest is committed in the repository; EvidenceCommit is its recorded code_commit ' + $scopedCommitText } else { 'manifest is not committed yet; EvidenceCommit is the manifest SHA-256 ' + $previewScopedManifestHash + '; recorded code_commit is ' + $scopedCommitText + '; Agent 2 owns the commit decision' }
     Add-SourceRecord $agent2PreviewScopedPath 'preview-completion-scoped-per-row-manifest' $rows.Count $joined ('Agent 2 scoped preview completion manifest: same 13,605 previously preview=no non-gap rows with explicit pass scope; pass scopes full_row, visible_geometry and partial are accepted, scope none is a refusal and never a pass; scope visible_geometry records reader evidence no, visible geometry yes, material binding no, animation playback no, GUI opening not_verified; scope partial records reader evidence partial and visible geometry yes; final pass=' + $scopedPassRows + ' (previous unscoped pass 11,724), refused=' + $scopedRefusedRows + ' (previous unscoped refused 1,881); ' + $scopedRevokedPassRows + ' previous passes revoked (the 3 non-visible renders); ' + $scopedRelNote) $previewScopedEvidenceCommit
 }
 
@@ -1202,15 +1205,15 @@ $expectedManifests = [ordered]@{
         ExpectedPath = 'docs/workbench/manifests/preview-completion-scoped-2026-12-26.csv'
         AcceptedPattern = 'docs/workbench/manifests/preview-completion-scoped*.csv or docs/workbench/preview-completion-scoped*.csv or -Agent2PreviewScopedManifestPath'
         Status = if ($agent2PreviewScopedPath.Length -gt 0) { 'loaded' } else { 'not_found' }
-        LoadedPath = if ($previewScopedPathForSummary.Length -gt 0) { if ($previewScopedPathForSummary.StartsWith($RepoRoot, [System.StringComparison]::OrdinalIgnoreCase)) { $previewScopedPathForSummary.Substring($RepoRoot.Length).TrimStart('\', '/').Replace('\', '/') } else { $previewScopedPathForSummary } } else { '' }
+        LoadedPath = $previewScopedRelPath
         RequiredColumns = @('resource_id','content_sha256','status','reason','scope')
         OptionalColumns = @('original_path','family','viewer_target','preview_kind','output_count','output_sha256','inventory_sha256','code_commit','exe_sha256','run_id','elapsed_ms')
         PassRule = 'Overlay on the 13,605 completion rows. preview=yes only when status is PASS, content_sha256 equals the canonical inventory SHA-256, inventory_sha256 equals the inventory pin, scope is full_row, visible_geometry or partial and any supplied output_sha256 is a 64-hex SHA-256; scope none is a refusal, never a pass. A scoped refusal revokes a pass from the unscoped supplement. Final pass 11,721 (previous 11,724), refused 1,884 (previous 1,881); the 3 revoked passes are non-visible renders now refused. A visible_geometry pass records reader evidence no, visible geometry yes, material binding no, animation playback no, GUI opening not_verified. A partial pass records reader evidence partial and visible geometry yes.'
         AppliesTo = 'preview, failure/failure_reason, proof type columns (overlay for rows in the completion supplement)'
         EvidenceCommit = $previewScopedEvidenceCommit
         ManifestSHA256 = $previewScopedManifestHash
-        ManifestCommitted = if ($agent2PreviewScopedPath.Length -gt 0) { $agent2PreviewScopedPath.StartsWith($RepoRoot, [System.StringComparison]::OrdinalIgnoreCase) } else { $false }
-        Note = 'The scoped manifest is not committed yet. EvidenceCommit carries the manifest SHA-256 when the manifest is outside the repository; Agent 2 owns the commit decision.'
+        ManifestCommitted = $previewScopedInRepo
+        Note = if ($previewScopedInRepo) { 'The scoped manifest is committed at ' + $previewScopedRelPath + '. ManifestSHA256 is its SHA-256; EvidenceCommit is the recorded code_commit ' + $previewScopedEvidenceCommit + '.' } else { 'The scoped manifest is not committed yet. EvidenceCommit carries the manifest SHA-256 when the manifest is outside the repository; Agent 2 owns the commit decision.' }
     }
     Agent2ConvertedExport = [ordered]@{
         ExpectedPath = 'docs/workbench/manifests/agent2-converted-export-manifest.csv'
@@ -1901,7 +1904,7 @@ foreach ($k in @($completionKindCounts.Keys | Sort-Object)) {
 foreach ($k in @($scopedKindCounts.Keys | Sort-Object)) {
     [void]$proofKindRows.Add([ordered]@{
         Kind = $k
-        Manifest = if ($previewScopedPathForSummary.Length -gt 0) { if ($previewScopedPathForSummary.StartsWith($RepoRoot, [System.StringComparison]::OrdinalIgnoreCase)) { $previewScopedPathForSummary.Substring($RepoRoot.Length).TrimStart('\', '/').Replace('\', '/') } else { $previewScopedPathForSummary } } else { '' }
+        Manifest = $previewScopedRelPath
         Rows = [int]$scopedKindCounts[$k]
         EvidenceCommit = $previewScopedEvidenceCommit
         ProofClass = Get-ProofClass $k
@@ -2036,7 +2039,7 @@ $summaryObject = [ordered]@{
             Agent2PreviewCompletion = $completionEvidenceCommit
             Agent2PreviewScoped = $previewScopedEvidenceCommit
             Agent2PreviewScopedManifestSHA256 = $previewScopedManifestHash
-            Agent2PreviewScopedManifestCommitted = if ($agent2PreviewScopedPath.Length -gt 0) { $agent2PreviewScopedPath.StartsWith($RepoRoot, [System.StringComparison]::OrdinalIgnoreCase) } else { $false }
+            Agent2PreviewScopedManifestCommitted = $previewScopedInRepo
             Rule = 'Each measured proof total names the manifest code_commit that supports it, or the manifest SHA-256 when the manifest is not committed yet. Read-only documentation rows and inventory rows have no code commit and are not counted as preview proof.'
         }
     }
@@ -2116,7 +2119,7 @@ $summaryObject = [ordered]@{
             'Stale earlier coverage reports (resource-coverage-summary.json, resource-coverage.csv, resource-coverage-by-family.csv, whole-rom-coverage report content, per-resource-capability and inventory-coverage-2026-12-15 bodies, viewer-coverage-audit body) were removed or replaced by superseded pointers.',
             'Agent 2 per-row preview manifest (docs/workbench/manifests/agent2-preview-manifest.csv, 104,031 rows, SHA-256 194daa23357e2f47d4c9da446ee10f4d352d229e18667fd657d05f99c80451f6) is now ingested with actual columns resource_id, content_sha256, status, reason, original_path, family, viewer_target, scope, preview_kind, output_count, output_sha256, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms. content_sha256 is checked against the inventory SHA-256 and inventory_sha256 against the inventory pin; preview=yes only when status is PASS, scope is full_row and any supplied output_sha256 is a 64-hex hash; 82,963 pass and 21,068 named refusals.',
             'Agent 2 per-row converted-export manifest (docs/workbench/manifests/agent2-converted-export-manifest.csv, 104,031 rows, SHA-256 f36fd1152f29209cff4e4646397ae3be6d0234475639d1eccdc70ae1dabafafd) is now ingested with actual columns resource_id, source_sha256, status, reason, original_path, family, export_kind, output_count, output_bytes, output_sha256, verification_mode, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms. source_sha256 is mapped to content_sha256 and checked against the inventory SHA-256; converted_export=yes only when status is PASS, output_sha256 is a 64-hex hash and output_bytes is a non-negative integer; 83,579 pass and 20,452 named refusals.',
-            'Added separate proof-type fields (2026-12-26): proof_reader_evidence, proof_visible_geometry, proof_material_binding, proof_animation_playback and proof_gui_opening in the ledger CSV and summary.ProofTypes. Present preview pass counts stay visible beside the old counts (94,684 yes non-gap, 1,884 no non-gap; previous 94,687 yes, 1,881 no): the scoped completion manifest pass scopes full_row, visible_geometry and partial are accepted and scope none is a refusal, never a pass; 8,662 supplement rows are 96 x 96 flat-shaded native NSBMD geometry renders with texturing off now marked scope visible_geometry (visible geometry yes, reader no, material binding no, animation playback no), 126 are scope partial partial BCFG clip-name tables (reader evidence partial, visible geometry yes), and 3 non-visible renders are now refused. Scoped manifest pass 11,721 (old 11,724), refused 1,884 (old 1,881). Each proof total shows the manifest code_commit or the uncommitted manifest SHA-256 beside it.',
+            ('Added separate proof-type fields (2026-12-26): proof_reader_evidence, proof_visible_geometry, proof_material_binding, proof_animation_playback and proof_gui_opening in the ledger CSV and summary.ProofTypes. Present preview pass counts stay visible beside the old counts (94,684 yes non-gap, 1,884 no non-gap; previous 94,687 yes, 1,881 no): the scoped completion manifest pass scopes full_row, visible_geometry and partial are accepted and scope none is a refusal, never a pass; 8,662 supplement rows are 96 x 96 flat-shaded native NSBMD geometry renders with texturing off now marked scope visible_geometry (visible geometry yes, reader no, material binding no, animation playback no), 126 are scope partial partial BCFG clip-name tables (reader evidence partial, visible geometry yes), and 3 non-visible renders are now refused. Scoped manifest pass 11,721 (old 11,724), refused 1,884 (old 1,881). ' + $(if ($previewScopedInRepo) { 'Each proof total shows the manifest code_commit that supports it.' } else { 'Each proof total shows the manifest code_commit or the uncommitted manifest SHA-256 beside it.' })),
             'Both Agent 2 manifest SHA-256 values are recorded in summary.Sources; the verifier requires both manifests loaded at their canonical paths and checks those source hashes.',
             'Added ledger column not_applicable_reason on the 7,463 unreferenced gap rows: 7,461 erased-0xFF inter-file alignment padding rows to a 512-byte file boundary, 1 erased-0xFF ROM tail row, and 1 DSi extended-header platform metadata row. Row counts, family and denominators are unchanged; non-gap rows have an empty not_applicable_reason.'
         )
@@ -2191,7 +2194,7 @@ function Build-MarkdownSummary($S) {
     Add-Line ''
     Add-Line '| Proof field | yes | partial | no | not_measured | not_verified | not_applicable | Evidence commit |'
     Add-Line '| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |'
-    $proofCommitLabel = ($S.ProofTypes.EvidenceCommits.Agent2Preview + ' (canonical preview manifest), ' + $S.ProofTypes.EvidenceCommits.Agent2PreviewCompletion + ' (preview completion supplement), ' + $S.ProofTypes.EvidenceCommits.Agent2PreviewScoped + ' (scoped completion manifest; uncommitted SHA-256)')
+    $proofCommitLabel = ($S.ProofTypes.EvidenceCommits.Agent2Preview + ' (canonical preview manifest), ' + $S.ProofTypes.EvidenceCommits.Agent2PreviewCompletion + ' (preview completion supplement), ' + $S.ProofTypes.EvidenceCommits.Agent2PreviewScoped + $(if ($S.ExpectedManifests.Agent2PreviewScoped.ManifestCommitted) { ' (scoped completion manifest; recorded code_commit)' } else { ' (scoped completion manifest; uncommitted SHA-256)' }))
     foreach ($pf in @('reader_evidence','visible_geometry','material_binding','animation_playback','gui_opening')) {
         $cAll = $S.ProofTypes.CountsAllRows[$pf]
         Add-Line ('| `proof_' + $pf + '` | ' + $cAll.yes + ' | ' + $cAll.partial + ' | ' + $cAll.no + ' | ' + $cAll.not_measured + ' | ' + $cAll.not_verified + ' | ' + $cAll.not_applicable + ' | ' + $proofCommitLabel + ' |')
@@ -2296,7 +2299,7 @@ function Build-MarkdownSummary($S) {
     Add-Line ('Agent 1 raw-export manifest: loaded at `' + $S.ExpectedManifests.Agent1RawExport.LoadedPath + '` (status: ' + $S.ExpectedManifests.Agent1RawExport.Status + ').')
     Add-Line ('Agent 2 preview manifest: loaded at `' + $S.ExpectedManifests.Agent2Preview.LoadedPath + '` (status: ' + $S.ExpectedManifests.Agent2Preview.Status + '); 104,031 rows, 82,963 pass, 21,068 named refusals; pass requires content_sha256 equal to the inventory SHA-256, scope full_row, visible_geometry or partial (scope none refused) and a valid output_sha256 when present.')
     Add-Line ('Agent 2 preview completion supplement: loaded at `' + $S.ExpectedManifests.Agent2PreviewCompletion.LoadedPath + '` (status: ' + $S.ExpectedManifests.Agent2PreviewCompletion.Status + '); 13,605 rows originally preview=no, with recorded pass outputs or named refusal reasons.')
-    Add-Line ('Agent 2 scoped preview completion manifest: loaded at `' + $S.ExpectedManifests.Agent2PreviewScoped.LoadedPath + '` (status: ' + $S.ExpectedManifests.Agent2PreviewScoped.Status + ', committed=' + $S.ExpectedManifests.Agent2PreviewScoped.ManifestCommitted + '); 13,605 rows with explicit pass scope; pass scopes full_row, visible_geometry and partial accepted, scope none refused. Pass ' + $S.ProofTypes.PreviewPassCounts.ScopedCompletionManifest.CurrentPass + ' (old ' + $S.ProofTypes.PreviewPassCounts.ScopedCompletionManifest.PreviousPass + '), refused ' + $S.ProofTypes.PreviewPassCounts.ScopedCompletionManifest.CurrentRefused + ' (old ' + $S.ProofTypes.PreviewPassCounts.ScopedCompletionManifest.PreviousRefused + '). Evidence value: ' + $S.ExpectedManifests.Agent2PreviewScoped.EvidenceCommit + ' (manifest SHA-256 while uncommitted).')
+    Add-Line ('Agent 2 scoped preview completion manifest: loaded at `' + $S.ExpectedManifests.Agent2PreviewScoped.LoadedPath + '` (status: ' + $S.ExpectedManifests.Agent2PreviewScoped.Status + ', committed=' + $S.ExpectedManifests.Agent2PreviewScoped.ManifestCommitted + '); 13,605 rows with explicit pass scope; pass scopes full_row, visible_geometry and partial accepted, scope none refused. Pass ' + $S.ProofTypes.PreviewPassCounts.ScopedCompletionManifest.CurrentPass + ' (old ' + $S.ProofTypes.PreviewPassCounts.ScopedCompletionManifest.PreviousPass + '), refused ' + $S.ProofTypes.PreviewPassCounts.ScopedCompletionManifest.CurrentRefused + ' (old ' + $S.ProofTypes.PreviewPassCounts.ScopedCompletionManifest.PreviousRefused + '). Evidence value: ' + $S.ExpectedManifests.Agent2PreviewScoped.EvidenceCommit + $(if ($S.ExpectedManifests.Agent2PreviewScoped.ManifestCommitted) { ' (recorded code_commit; manifest committed at ' + $S.ExpectedManifests.Agent2PreviewScoped.LoadedPath + ').' } else { ' (manifest SHA-256 while uncommitted).' }))
     Add-Line ('Agent 2 converted-export manifest: loaded at `' + $S.ExpectedManifests.Agent2ConvertedExport.LoadedPath + '` (status: ' + $S.ExpectedManifests.Agent2ConvertedExport.Status + '); 104,031 rows, 83,579 pass, 20,452 named refusals; pass requires source_sha256 equal to the inventory SHA-256 and valid output_sha256/output_bytes.')
     Add-Line ''
     Add-Line ('Agent 1 family aggregate recorded 104,031 rows read and SHA-256 matched in memory (' + $S.ExternalAggregateEvidence.Agent1RawAudit.ReadFailures + ' failures), 154/154 strata disk samples and 16,616,117 sample bytes. It has no per-occurrence rows and is not applied to the per-row ledger. Per-row disk raw-export evidence is the Agent 1 full manifest (96,568 non-gap rows, all PASS), the 154-row sample CSV and the old-exe receipt.')

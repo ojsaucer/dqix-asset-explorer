@@ -343,7 +343,27 @@ public class DqixResearchStore
     public static void MarkStale(DqixResearchStore s,CodeReference current){Require(!s.IsReadOnly,"Legacy store is read-only.");foreach(var c in s.claims)if(SourcePinChanged(c.sourcePin,current))c.stale=true;foreach(var p in s.proposals)if(SourcePinChanged(p.codeReference,current))p.stale=true;foreach(var r in s.relationships)if(SourcePinChanged(r.sourcePin,current))r.stale=true;}
     public void MarkStale(CodeReference p){MarkStale(this,p);}public static void MarkStaleReferences(DqixResearchStore s,CodeReference p){MarkStale(s,p);}public static void UpdateStale(DqixResearchStore s,CodeReference p){MarkStale(s,p);}
     public static Dictionary<string,object> ToDictionary(DqixResearchStore s){if(s.IsReadOnly)return StrictObject(s.legacyJson,new ImportOptions());var root=new Dictionary<string,object>{{"schemaVersion",SchemaVersion},{"metadataOnly",s.metadataOnly},{"noGameBytes",s.noGameBytes},{"changeSetSchemaVersion",s.changeSetSchemaVersion},{"changeSets",s.changeSets},{"entities",s.entities},{"relationships",s.relationships},{"claims",s.claims},{"proposals",s.proposals},{"reviews",s.reviews}};if(s.exportedAt!=null)root.Add("exportedAt",s.exportedAt);return root;}
-    public static string ExportJson(DqixResearchStore s){return ExportJson(s,null);}public static string ExportJson(DqixResearchStore s,string path){string json=s.IsReadOnly?s.legacyJson:Serializer().Serialize(ToDictionary(s));ValidateJson(json);if(String.IsNullOrEmpty(path))return json;WriteExport(path,json);return path;}
+    // JavaScriptSerializer's reflection field order for plain objects is not stable
+    // between calls on .NET Framework, so two exports of the same store could differ
+    // only in JSON key order. The import guard compares raw JSON and would refuse a
+    // valid import as changed research. Convert every object to an ordered dictionary
+    // in declaration (metadata token) order before serializing, so ExportJson is
+    // byte-stable for an unchanged store.
+    static object Plain(object value){
+        if(value==null)return null;
+        var map=value as IDictionary<string,object>;
+        if(map!=null){var copy=new Dictionary<string,object>();foreach(var pair in map)copy[pair.Key]=Plain(pair.Value);return copy;}
+        var list=value as IList;
+        if(list!=null){var copy=new List<object>();foreach(var item in list)copy.Add(Plain(item));return copy;}
+        var type=value.GetType();
+        if(type.IsPrimitive||value is string||value is decimal)return value;
+        var fields=type.GetFields(System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.Instance);
+        Array.Sort(fields,delegate(System.Reflection.FieldInfo left,System.Reflection.FieldInfo right){return left.MetadataToken.CompareTo(right.MetadataToken);});
+        var result=new Dictionary<string,object>();
+        foreach(var field in fields)result[field.Name]=Plain(field.GetValue(value));
+        return result;
+    }
+    public static string ExportJson(DqixResearchStore s){return ExportJson(s,null);}public static string ExportJson(DqixResearchStore s,string path){string json=s.IsReadOnly?s.legacyJson:Serializer().Serialize(Plain(ToDictionary(s)));ValidateJson(json);if(String.IsNullOrEmpty(path))return json;WriteExport(path,json);return path;}
     public static void ValidateExportPath(string path){
         string full=Path.GetFullPath(path);Require(!full.StartsWith("\\\\",StringComparison.Ordinal)&&full.IndexOf(':',2)<0,"Normal local export path required.");
         for(string p=Path.GetDirectoryName(full);p!=null;p=Path.GetDirectoryName(p)){

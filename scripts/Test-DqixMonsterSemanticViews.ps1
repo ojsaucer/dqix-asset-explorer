@@ -327,7 +327,8 @@ try {
         $realIndexPath = Join-Path $Workspace 'SEMANTIC_INDEX'
         if (Test-Path -LiteralPath (Join-Path $realIndexPath 'semantic-index.manifest.json') -PathType Leaf) {
             $real = [Dqix.Working.DqixSemanticIndex]::Load($Workspace, '')
-            Assert 'Real workspace index loads' ($real.IsLoaded -and $real.EntityCount -eq 438)
+            Assert 'Real workspace index loads with 438 monsters' ($real.IsLoaded -and @($real.ByType('monster')).Count -eq 438)
+            Write-Host ("Real index totals: {0} entities, {1} monsters, {2} equipment, {3} items" -f $real.EntityCount, @($real.ByType('monster')).Count, @($real.ByType('equipment')).Count, @($real.ByType('item')).Count)
             $helper = $real.Get('monster:0900')
             Assert 'Real monster:0900 has no verified name and keeps its technical filename z060c.nsbmd' ($null -ne $helper -and $helper.Names.Count -eq 0 -and $helper.TechnicalName -ceq 'z060c.nsbmd' -and $real.EntityLabel($helper, 'en', [Dqix.Working.DqixSemanticNameMode]::Both) -ceq 'z060c.nsbmd' -and $real.EntityLabel($helper, 'en', [Dqix.Working.DqixSemanticNameMode]::InGame) -ceq 'z060c.nsbmd')
             $realSlime = $real.Get('monster:0001')
@@ -354,6 +355,174 @@ try {
         }
     }
     $form.Close(); $form2.Close(); $form.Dispose(); $form2.Dispose()
+
+    # ---- equipment and items: reader, pure model, page, related navigation and view persistence ----
+    $eqws = Join-Path $runRoot 'eqws'
+    [void][IO.Directory]::CreateDirectory((Join-Path $eqws 'checkpoint'))
+    Write-Utf8 (Join-Path $eqws 'checkpoint\viewer-checkpoint.json') ('{"SchemaVersion":1,"Kind":"dqix-prepared-workspace","RomSHA256":"' + $rom + '"}')
+    function EquipNames([string]$En, [string]$De) {
+        $list = @()
+        foreach ($lang in @('en', 'de', 'es', 'fr', 'it')) {
+            $display = if ($lang -eq 'de') { $De } else { $En }
+            $list += @{ Language = $lang; Name = $display; Kind = 'in-game'; Confidence = 'verified'; Evidence = @{ Source = 'itemname'; Record = $En } }
+        }
+        return $list
+    }
+    function EquipEntity([string]$Id, [string]$Type, [object[]]$Names, [int]$Number, [string]$Cat, [string]$Weapon, $ModelAvail, [string]$Group, [object[]]$Resources, [object[]]$Relationships, [string]$IconId, [string]$IconPath) {
+        $meta = [ordered]@{
+            Category = $Cat; CategoryLetter = 'w'; ItemId = $Number; WeaponType = $Weapon; WeaponTypeConfidence = $(if ($Weapon) { 'inferred' } else { $null });
+            ModelAvailability = $ModelAvail; SharedModelGroup = $Group; SharedModelItemIds = @(); Attack = 10; Defense = 5; Price = 100; VocationsMask = 1;
+            RenderingSupport = $null; ExportSupport = $null; UnresolvedRelationships = @();
+            ItemIcon = $(if ($IconId) { @{ ResourceId = $IconId; RelativePath = $IconPath; Member = [IO.Path]::GetFileName(($IconPath -replace '!', '/')); Confidence = 'inferred' } } else { $null })
+        }
+        $internal = [ordered]@{ ItemId = $Number }
+        if ($Type -eq 'equipment') { $internal['EquipmentId'] = $Number; $internal['EquipmentEntryIndex'] = 5 } else { $internal['EquipmentId'] = $Number }
+        return [ordered]@{ EntityId = $Id; EntityType = $Type; Names = $Names; Resources = $Resources; Relationships = $Relationships; Internal = $internal; Metadata = $meta }
+    }
+    $swordNames = EquipNames 'Rusty Sword' 'Rostiges Schwert'
+    $herbNames = EquipNames 'Medicinal Herb' 'Heilkraut'
+    $swordRes = @(
+        (Resource 'fat:200!1' 'chara_pc.gp2!p_w024.nsbmd' 'resource' 'model' 'verified' 'chara_pc' 'variant=field'),
+        (Resource 'fat:201!1' 'chara_pd.gp2!d_w024.nsbmd' 'resource' 'model' 'inferred' 'chara_pd' 'variant=menu'),
+        (Resource 'fat:200!1' 'chara_pc.gp2!p_w024.nsbmd' 'resource' 'embedded-texture' 'inferred' 'chara_pc' 'TEX0entry=0;variant=field'),
+        (Resource 'fat:202!1' 'chara_pc.gp2!p_g286.nsbtx' 'resource' 'external-texture' 'inferred' 'chara_pc' 'member=p_g286.nsbtx'),
+        (Resource 'fat:203' 'data/data/ani/d_w024.spr' 'resource' 'icon' 'inferred' 'ani' 'member=d_w024.spr'),
+        (Resource 'fat:204' 'data/data/prm/itemdt_w_en.nat' 'resource' 'equipment-table' 'verified' 'itemdt' 'record=1')
+    )
+    $swordRel = @(
+        @{ Type = 'model'; TargetResourceId = 'fat:200!1'; TargetEntityId = ''; Confidence = 'verified'; Evidence = (Evidence 'chara_pc' 'variant=field') },
+        @{ Type = 'model'; TargetResourceId = 'fat:201!1'; TargetEntityId = ''; Confidence = 'inferred'; Evidence = (Evidence 'chara_pd' 'variant=menu') },
+        @{ Type = 'texture'; TargetResourceId = 'fat:202!1'; TargetEntityId = ''; Confidence = 'inferred'; Evidence = (Evidence 'chara_pc' 'member=p_g286.nsbtx') },
+        @{ Type = 'icon'; TargetResourceId = 'fat:203'; TargetEntityId = ''; Confidence = 'inferred'; Evidence = (Evidence 'ani' 'member=d_w024.spr') },
+        @{ Type = 'gameplay-record'; TargetResourceId = 'fat:204'; TargetEntityId = ''; Confidence = 'verified'; Evidence = (Evidence 'itemdt_w_en' 'record=1') },
+        @{ Type = 'other'; TargetResourceId = 'fat:205'; TargetEntityId = ''; Confidence = 'ambiguous'; Evidence = (Evidence 'trace' 'member=p_a154.nsbtx') }
+    )
+    $eqEntities = New-Object 'System.Collections.Generic.List[object]'
+    $eqEntities.Add((EquipEntity 'equipment:20024' 'equipment' $swordNames 20024 'weapon' 'sword' 'verified' $null $swordRes $swordRel 'fat:203' 'data/data/ani/d_w024.spr'))
+    $unnamedRes = @((Resource 'fat:206!1' 'chara_pc.gp2!p_w025.nsbmd' 'resource' 'model' 'inferred' 'chara_pc' 'variant=field'))
+    $eqEntities.Add((EquipEntity 'equipment:20025' 'equipment' @() 20025 'weapon' 'spear' 'inferred' $null $unnamedRes @() '' ''))
+    $helmRes = @((Resource 'fat:207!1' 'chara_pc.gp2!p_m193.nsbmd' 'resource' 'model' 'verified' 'chara_pc' 'variant=field'))
+    $eqEntities.Add((EquipEntity 'equipment:20030' 'equipment' (EquipNames 'Alefgard Helm' 'Alefgard-Helm') 20030 'head' '' 'verified' 'p_m193' $helmRes @() '' ''))
+    $itemRel = @(@{ Type = 'equipment'; TargetResourceId = ''; TargetEntityId = 'equipment:20024'; Confidence = 'verified'; Evidence = (Evidence 'itemdt_w_en' 'itemId=20024') })
+    $eqEntities.Add((EquipEntity 'item:20024' 'item' $swordNames 20024 'weapon' 'sword' 'verified' $null $swordRes $itemRel 'fat:203' 'data/data/ani/d_w024.spr'))
+    $herbRes = @((Resource 'fat:210' 'data/data/ani/d_i001.spr' 'resource' 'icon' 'inferred' 'ani' 'member=d_i001.spr'))
+    $eqEntities.Add((EquipEntity 'item:30001' 'item' $herbNames 30001 'tool' '' 'no-dedicated-model' $null $herbRes @() 'fat:210' 'data/data/ani/d_i001.spr'))
+    $eqEntities.Add((EquipEntity 'item:30002' 'item' (EquipNames 'Potion 2' 'Trank 2') 30002 'tool' '' 'no-dedicated-model' $null @() @() '' ''))
+    $eqEntities.Add((EquipEntity 'item:30003' 'item' (EquipNames 'Potion 10' 'Trank 10') 30003 'tool' '' 'no-dedicated-model' $null @() @() '' ''))
+    $eqEntities.Add((EquipEntity 'item:30004' 'item' (EquipNames 'Potion 1' 'Trank 1') 30004 'tool' '' 'no-dedicated-model' $null @() @() '' ''))
+    Save-IndexDir (Join-Path $eqws 'SEMANTIC_INDEX') $rom $eqEntities.ToArray()
+    $eqIndex = [Dqix.Working.DqixSemanticIndex]::Load($eqws, $rom)
+    Assert 'Mixed index loads with monsters and equipment/items' ($eqIndex.IsLoaded -and $eqIndex.EntityCount -eq 8)
+    Assert 'Monster page counts only monsters from the mixed index' ($page.SetSemanticIndex($eqIndex) -and $page.CountText -match '^0 of 0 monsters')
+    $null = $page.SetSemanticIndex($index)
+    $sword = $eqIndex.Get('equipment:20024')
+    Assert 'Equipment reader keeps item id, category, weapon type and model availability' ($sword.ItemId -eq 20024 -and $sword.Category -ceq 'weapon' -and $sword.WeaponType -ceq 'sword' -and $sword.ModelAvailability -ceq 'verified' -and $sword.IsEquipment)
+    Assert 'Equipment technical name is the field model filename' ($sword.TechnicalName -ceq 'p_w024.nsbmd')
+    $unnamedEq = $eqIndex.Get('equipment:20025')
+    foreach ($mode in @('Both', 'InGame', 'Technical')) { $m = [Dqix.Working.DqixSemanticNameMode]$mode; Assert "Unnamed equipment keeps technical filename in $mode mode" ($eqIndex.EntityLabel($unnamedEq, 'en', $m) -ceq 'p_w025.nsbmd') }
+    $eqRelated = $eqIndex.RelatedItemsForEntity($sword, 'en')
+    $eqKinds = @($eqRelated | ForEach-Object { $_.Kind })
+    Assert 'Equipment related items cover field and menu models' ((@($eqRelated | Where-Object { $_.Kind -eq 'model' -and $_.Label -match '\(field\)' }).Count -eq 1) -and (@($eqRelated | Where-Object { $_.Kind -eq 'model' -and $_.Label -match '\(menu\)' }).Count -eq 1))
+    Assert 'Equipment related items cover icon, embedded/external textures, gameplay record and ambiguous shared asset' (($eqKinds -contains 'icon') -and ($eqKinds -contains 'texture') -and ($eqKinds -contains 'gameplay-record') -and ($eqKinds -contains 'shared-visual-asset'))
+    $itemEntity = $eqIndex.Get('item:20024')
+    $itemRelated = $eqIndex.RelatedItemsForEntity($itemEntity, 'en')
+    Assert 'Item related items link back to the equipment entity' (@($itemRelated | Where-Object { $_.Kind -eq 'entity' -and $_.TargetEntityId -eq 'equipment:20024' }).Count -eq 1)
+    Assert 'Index display name on the shared icon resource lists the verified name' ($eqIndex.ResourceDisplayName('fat:203', 'en') -match 'Rusty Sword')
+    Assert 'Unnamed equipment model resource invents no friendly name' ($eqIndex.ResourceDisplayName('fat:206!1', 'en') -eq '')
+    $iconSearch = $eqIndex.SearchTextForResource('fat:203')
+    Assert 'Icon resource search text finds equipment/item by name, ids and icon filename' ($iconSearch -match 'Rusty Sword' -and $iconSearch -match 'Rostiges Schwert' -and $iconSearch -match 'equipment:20024' -and $iconSearch -match 'item:20024' -and $iconSearch -match 'd_w024\.spr')
+    $eqModel = New-Object 'Dqix.Working.DqixEquipmentItemBrowserModel' $eqIndex
+    Assert 'Equipment sort fields expose only supported fields and no stats/price/vocation' ((@([Dqix.Working.DqixEquipmentItemBrowserModel]::SortFields) -join ',') -eq 'Name,Category,WeaponType,ItemId,ModelAvailability,ModelGroup' -and (@([Dqix.Working.DqixEquipmentItemBrowserModel]::FilterFields) -join ',') -eq 'ItemId,Category,WeaponType,ModelAvailability,ModelGroup')
+    $eqModel.SortField = 'Name'; $eqModel.SortDescending = $false
+    $byName = $eqModel.Evaluate()
+    $byNameIds = @($byName | ForEach-Object { $_.EntityId })
+    Assert 'Name sort is natural numeric (Potion 1, 2, 10)' ($byNameIds.IndexOf('item:30004') -lt $byNameIds.IndexOf('item:30002') -and $byNameIds.IndexOf('item:30002') -lt $byNameIds.IndexOf('item:30003') -and [Dqix.Working.DqixEquipmentItemBrowserModel]::NaturalCompare('Potion 2', 'Potion 10', $false) -lt 0)
+    Assert 'Name ties break stably by entity id (equipment before item)' ($byNameIds.IndexOf('equipment:20024') -lt $byNameIds.IndexOf('item:20024'))
+    $eqModel.SortField = 'WeaponType'; $eqModel.SortDescending = $true
+    $byWeapon = $eqModel.Evaluate()
+    Assert 'Missing weapon type sorts last descending' ((@($byWeapon | Where-Object { $_.WeaponType -eq '' })).Count -eq 5 -and $byWeapon[$byWeapon.Count - 1].WeaponType -eq '')
+    $eqModel.SortField = 'ItemId'; $eqModel.SortDescending = $false
+    $byId = $eqModel.Evaluate()
+    Assert 'Item id sort is numeric and ties break by entity id' ($byId[0].EntityId -eq 'equipment:20024' -and $byId[1].EntityId -eq 'item:20024' -and $byId[2].ItemId -eq 20025 -and $byId[$byId.Count - 1].ItemId -eq 30004)
+    $eqModel.SortField = 'ModelGroup'; $eqModel.SortDescending = $false
+    $byGroup = $eqModel.Evaluate()
+    Assert 'Model group sort puts missing groups last' ($byGroup[0].EntityId -eq 'equipment:20030' -and $byGroup[1].EntityId -eq 'equipment:20024' -and $byGroup[2].EntityId -eq 'item:20024' -and $byGroup[$byGroup.Count - 1].ModelGroupValue -eq '')
+    $eqModel.SortField = 'Name'; $eqModel.SortDescending = $false
+    $eqModel.EntityTypeFilter = 'equipment'; Assert 'Type filter keeps equipment only' ($eqModel.Evaluate().Count -eq 3)
+    $eqModel.EntityTypeFilter = 'item'; Assert 'Type filter keeps items only' ($eqModel.Evaluate().Count -eq 5)
+    $eqModel.EntityTypeFilter = ''; Assert 'Empty type filter keeps both' ($eqModel.Evaluate().Count -eq 8)
+    $eqModel.SearchText = 'Rostiges Schwert'; Assert 'Search by localized name finds equipment and item' ($eqModel.Evaluate().Count -eq 2)
+    $eqModel.SearchText = 'p_w024.nsbmd'; Assert 'Search by technical filename finds equipment and item' ($eqModel.Evaluate().Count -eq 2)
+    $eqModel.SearchText = '30001'; Assert 'Search by internal numeric id finds the item' ((@($eqModel.Evaluate() | ForEach-Object { $_.EntityId }) -join ',') -eq 'item:30001')
+    $eqModel.SearchText = 'd_i001.spr'; Assert 'Search by related icon filename finds the item' ((@($eqModel.Evaluate() | ForEach-Object { $_.EntityId }) -join ',') -eq 'item:30001')
+    $eqModel.SearchText = 'p_g286.nsbtx'; Assert 'Search by related external texture finds the equipment/item' ($eqModel.Evaluate().Count -eq 2)
+    $eqModel.SearchText = 'equipment:20024'; Assert 'Search by internal entity id finds the equipment entity (and the linked item)' ((@($eqModel.Evaluate() | ForEach-Object { $_.EntityId }) -join ',') -eq 'equipment:20024,item:20024')
+    $eqModel.SearchText = 'item:30001'; Assert 'Search by item entity id finds the item' ((@($eqModel.Evaluate() | ForEach-Object { $_.EntityId }) -join ',') -eq 'item:30001')
+    $eqModel.SearchText = 'rusty'; $eqModel.EntityTypeFilter = 'equipment'; $eqModel.FilterField = 'WeaponType'; $eqModel.FilterExpression = 'sword'
+    Assert 'Combined search, type and field filter narrows to one entity' ((@($eqModel.Evaluate() | ForEach-Object { $_.EntityId }) -join ',') -eq 'equipment:20024')
+    $eqModel.FilterField = 'ItemId'; $eqModel.FilterExpression = '30002..30003'; $eqModel.SearchText = ''; $eqModel.EntityTypeFilter = ''
+    Assert 'Item id range filter works' ((@($eqModel.Evaluate() | ForEach-Object { $_.EntityId }) -join ',') -eq 'item:30002,item:30003')
+    $eqModel.FilterExpression = 'bad'
+    Assert 'Invalid numeric filter yields no rows and an error' ($eqModel.Evaluate().Count -eq 0 -and $eqModel.FilterError.Length -gt 0)
+    $eqModel.FilterField = ''; $eqModel.FilterExpression = ''; $eqModel.SearchText = ''
+
+    $form3 = New-Object Windows.Forms.Form
+    $form3.Name = 'EquipmentPageHeadlessHost'; $form3.ShowInTaskbar = $false
+    $form3.StartPosition = [Windows.Forms.FormStartPosition]::Manual
+    $form3.Location = New-Object Drawing.Point(-20000, -20000); $form3.Size = New-Object Drawing.Size(1360, 900)
+    $eqPage = New-Object Dqix.Working.DqixEquipmentItemPage
+    $form3.Controls.Add($eqPage)
+    [void]$form3.Handle; [void]$eqPage.Handle
+    [Windows.Forms.Application]::DoEvents()
+    Assert 'Equipment page is a UserControl and lists required controls' (($eqPage -is [Windows.Forms.UserControl]) -and (@([Dqix.Working.DqixEquipmentItemPage]::RequiredControls | Where-Object { @($eqPage.Controls.Find($_, $true)).Count -eq 0 }).Count -eq 0) -and $eqPage.ControlReport().Contains('EquipList'))
+    Assert 'Equipment page loads the mixed index' ($eqPage.SetSemanticIndex($eqIndex) -and $eqPage.VisibleCount -eq 8)
+    Assert 'Equipment page count shows both totals and breakdown' ($eqPage.CountText -match '^8 of 8 equipment and items \(3 equipment, 5 items\)')
+    Assert 'Default Both mode shows friendly name before technical filename' ($eqPage.CurrentPageRows()[0].Label -ceq ('Alefgard Helm' + $dash + 'p_m193.nsbmd') -and $eqPage.CurrentPageRows()[0].Friendly -ceq 'Alefgard Helm' -and $eqPage.CurrentPageRows()[0].Mode -eq [Dqix.Working.DqixSemanticNameMode]::Both)
+    $eqPage.NameDisplayMode = [Dqix.Working.DqixSemanticNameMode]::InGame
+    Assert 'In-game mode shows the friendly name only' ($eqPage.CurrentPageRows()[0].Label -ceq 'Alefgard Helm')
+    $eqPage.NameDisplayMode = [Dqix.Working.DqixSemanticNameMode]::Technical
+    Assert 'Technical mode shows the filename only' ($eqPage.CurrentPageRows()[0].Label -ceq 'p_m193.nsbmd')
+    $eqPage.NameDisplayMode = [Dqix.Working.DqixSemanticNameMode]::Both
+    Assert 'SelectEntity selects the sword and shows names, fields and related resources' ($eqPage.SelectEntity('equipment:20024') -and $eqPage.SelectedEntityId -eq 'equipment:20024' -and $eqPage.DetailsText -match 'In-game name \(en, verified\): Rusty Sword' -and $eqPage.DetailsText -match 'Weapon type: sword \[inferred\]' -and $eqPage.DetailsText -match 'Model availability: verified' -and $eqPage.DetailsText -match 'not exposed')
+    Assert 'Page related rows show field/menu models, icon, textures, gameplay record and shared asset' ((@($eqPage.RelatedRows() | Where-Object { $_.Item.Kind -eq 'model' }).Count -eq 2) -and (@($eqPage.RelatedRows() | Where-Object { $_.Item.Kind -eq 'icon' }).Count -eq 1) -and (@($eqPage.RelatedRows() | Where-Object { $_.Item.Kind -eq 'texture' }).Count -ge 2))
+    $script:eqOpened = New-Object 'System.Collections.Generic.List[string]'
+    $eqPage.OpenResourceHandler = [Func[string,string]]{ param([string]$id) $script:eqOpened.Add($id); return ('opened:' + $id) }
+    Assert 'Default related open opens the field model in the viewer handler' ($eqPage.OpenDefaultRelated() -eq 'opened:fat:200!1' -and $script:eqOpened[0] -eq 'fat:200!1')
+    Assert 'HandleListKey Enter opens the default related resource' ($eqPage.HandleListKey([Windows.Forms.Keys]::Enter) -and $eqPage.LastOpenMessage -eq 'opened:fat:200!1')
+    $null = $eqPage.SelectEntity('equipment:20024')
+    Assert 'Related icon opens in the viewer handler' ($eqPage.OpenRelated('fat:203') -eq 'opened:fat:203')
+    Assert 'Selecting item then linked equipment entity keeps back history' ($eqPage.SelectEntity('item:20024') -and $eqPage.SelectEntity('equipment:20024') -and $eqPage.BackEnabled)
+    $eqPage.GoBack()
+    Assert 'Back returns to the previous item selection' ($eqPage.SelectedEntityId -eq 'item:20024')
+    $eqPage.GoBack()
+    Assert 'Back again returns to the earlier equipment selection' ($eqPage.SelectedEntityId -eq 'equipment:20024')
+    $null = $eqPage.SelectEntity('item:20024')
+    $entityRow = @($eqPage.RelatedRows() | Where-Object { $_.Item.Kind -eq 'entity' })
+    Assert 'Item related list shows the equipment entity link' ($entityRow.Count -eq 1 -and $entityRow[0].Item.TargetEntityId -eq 'equipment:20024')
+    Assert 'Opening the linked equipment entity selects it inside the page' ($eqPage.OpenRelated($entityRow[0].Item) -match 'equipment:20024' -and $eqPage.SelectedEntityId -eq 'equipment:20024')
+    Assert 'HandleDetailsKey Alt+Left returns to the previous selection' ($eqPage.HandleDetailsKey([Windows.Forms.Keys]::Alt -bor [Windows.Forms.Keys]::Left) -and $eqPage.SelectedEntityId -eq 'item:20024')
+    $null = $eqPage.SelectEntity('equipment:20024')
+    $eqPage.SetSort('Category', $false)
+    Assert 'Selection is kept during sort' ($eqPage.SelectedEntityId -eq 'equipment:20024')
+    $eqPage.SearchText = 'rusty'; $eqPage.EntityTypeFilter = 'equipment'; $eqPage.FilterField = 'Category'; $eqPage.FilterValue = 'weapon'
+    Assert 'Page combined filters show one equipment and keep count clear' ($eqPage.VisibleCount -eq 1 -and $eqPage.CountText -match '^1 of 8 equipment and items' -and $eqPage.CountText -match 'search: rusty')
+    $eqPage.FilterField = 'ItemId'; $eqPage.FilterValue = 'bad..'
+    Assert 'Invalid page filter reports an error and no rows' ($eqPage.VisibleCount -eq 0 -and $eqPage.CountText -match 'filter:' -and $eqPage.StatusText -match 'invalid filter')
+    $eqPage.ResetFilters()
+    Assert 'Reset clears search, type and field filters' ($eqPage.SearchText -eq '' -and $eqPage.EntityTypeFilter -eq '' -and $eqPage.FilterField -eq '' -and $eqPage.VisibleCount -eq 8)
+    $eqPage.Language = 'de'; $eqPage.SetSort('ItemId', $true); $eqPage.EntityTypeFilter = 'equipment'; $eqPage.FilterField = 'WeaponType'; $eqPage.FilterValue = 'sword'
+    $savedState = $eqPage.CaptureViewStateJson()
+    $eqPage.ResetFilters(); $eqPage.Language = 'en'; $eqPage.SetSort('Name', $false)
+    Assert 'Saved view state applies back (language, sort, type and filter)' ($eqPage.ApplyViewStateJson($savedState) -and $eqPage.Language -ceq 'de' -and $eqPage.SortField -ceq 'ItemId' -and $eqPage.SortDescending -and $eqPage.EntityTypeFilter -ceq 'equipment' -and $eqPage.FilterField -ceq 'WeaponType' -and $eqPage.FilterValue -ceq 'sword')
+    Assert 'Invalid view state is rejected without changing state' ((-not $eqPage.ApplyViewStateJson('not json')) -and $eqPage.Language -ceq 'de')
+    $statePath = Join-Path $runRoot 'eq-view\equipment-item-view.json'
+    $eqPage.ViewStatePath = $statePath
+    $eqPage.SaveViewState()
+    $eqPage2 = New-Object Dqix.Working.DqixEquipmentItemPage
+    $eqPage2.ViewStatePath = $statePath
+    $null = $eqPage2.SetSemanticIndex($eqIndex)
+    Assert 'Per-page view state file restores the saved view in a new page' ($eqPage2.Language -ceq 'de' -and $eqPage2.SortField -ceq 'ItemId' -and $eqPage2.SortDescending -and $eqPage2.EntityTypeFilter -ceq 'equipment' -and $eqPage2.FilterField -ceq 'WeaponType' -and $eqPage2.FilterValue -ceq 'sword')
+    $form3.Close(); $form3.Dispose(); $eqPage.Dispose(); $eqPage2.Dispose()
     Write-Output "PASS: $checks monster semantic view checks (synthetic ROM-free fixture)"
 } finally {
     if (Test-Path -LiteralPath $runRoot) { Remove-Item -LiteralPath $runRoot -Recurse -Force }

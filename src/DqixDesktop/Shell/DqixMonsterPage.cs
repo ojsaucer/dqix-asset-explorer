@@ -302,7 +302,9 @@ namespace Dqix.Working
                 return false;
             }
             ApplyQuery(true);
-            status.Text = "Monsters: " + value.StatusMessage + " " + value.EntityCount.ToString("N0", CultureInfo.InvariantCulture) + " monsters.";
+            int monsterCount = 0;
+            foreach (DqixSemanticEntity entity in value.Entities) if (String.Equals(entity.EntityType, "monster", StringComparison.OrdinalIgnoreCase)) monsterCount++;
+            status.Text = "Monsters: " + value.StatusMessage + " " + monsterCount.ToString("N0", CultureInfo.InvariantCulture) + " monsters.";
             return true;
         }
 
@@ -400,7 +402,10 @@ namespace Dqix.Working
 
         void UpdateCountAndStatus()
         {
-            int total = index != null && index.IsLoaded ? index.Entities.Count : 0;
+            int total = 0;
+            if (index != null && index.IsLoaded)
+                foreach (DqixSemanticEntity entity in index.Entities)
+                    if (String.Equals(entity.EntityType, "monster", StringComparison.OrdinalIgnoreCase)) total++;
             string text = filtered.Count.ToString("N0", CultureInfo.InvariantCulture) + " of " + total.ToString("N0", CultureInfo.InvariantCulture) + " monsters";
             if (model.FilterError.Length > 0) text += " | filter: " + model.FilterError;
             else if (!String.IsNullOrEmpty(model.FilterField)) text += " | filter " + DqixMonsterBrowserModel.FieldLabel(model.FilterField) + " " + model.FilterExpression.Trim();

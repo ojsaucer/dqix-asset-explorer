@@ -17,6 +17,7 @@ namespace Dqix.Preparation
             "DqixGameplayData.cs",
             "DqixSemanticIndex.cs",
             "DqixMonsterPage.cs",
+            "DqixEquipmentItemPage.cs",
             "DqixCovGapExports.cs",
             "DqixWork.cs",
             "DqixSpritePreview.cs",

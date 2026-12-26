@@ -2404,15 +2404,21 @@ namespace Dqix.Working
             string markers = row.Markers;
             text.AppendLine("Selection: " + (markers.Length == 0 ? "[known]" : markers) + " | " + row.ExtractionAvailability);
             string friendlyName = row.SemanticFriendlyName ?? "";
+            bool nonMonsterEntity = false;
+            if (semanticIndex != null && semanticIndex.IsLoaded && !String.IsNullOrEmpty(row.ResourceId))
+            {
+                foreach (DqixSemanticEntity linked in semanticIndex.NameEntitiesForResource(row.ResourceId))
+                    if (!String.Equals(linked.EntityType, "monster", StringComparison.OrdinalIgnoreCase)) { nonMonsterEntity = true; break; }
+            }
             if (friendlyName.Length > 0)
             {
-                Field(text, "Monster name (verified, en)", friendlyName);
-                if (!String.IsNullOrEmpty(row.SemanticEntitySummary)) Field(text, "Monster entity", row.SemanticEntitySummary);
+                Field(text, nonMonsterEntity ? "Verified name (en)" : "Monster name (verified, en)", friendlyName);
+                if (!String.IsNullOrEmpty(row.SemanticEntitySummary)) Field(text, nonMonsterEntity ? "Linked entity" : "Monster entity", row.SemanticEntitySummary);
             }
             else if (!String.IsNullOrEmpty(row.SemanticEntitySummary))
             {
-                Field(text, "Monster entity", row.SemanticEntitySummary);
-                text.AppendLine("Monster name: no verified name for this monster; the technical filename stays in use.");
+                Field(text, nonMonsterEntity ? "Linked entity" : "Monster entity", row.SemanticEntitySummary);
+                text.AppendLine(nonMonsterEntity ? "Name: no verified name for this entity; the technical filename stays in use." : "Monster name: no verified name for this monster; the technical filename stays in use.");
             }
             if (row.IsRefused) text.AppendLine("REFUSED: " + row.ParseMessage);
             if (row.IsWrapperOnly) text.AppendLine("WRAPPER-ONLY: decoded to unknown payload; bytes remain available.");
