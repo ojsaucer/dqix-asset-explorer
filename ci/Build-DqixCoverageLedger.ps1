@@ -73,6 +73,9 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $script:StartedAt = Get-Date
+$script:PreviewRenderStateSet = @('rendered_textured','rendered_visible_geometry','geometry_only_flat_shaded','reader_only','reader_partial')
+$script:PreviewKnownStateSet = @('rendered_textured','rendered_visible_geometry','geometry_only_flat_shaded','reader_only','reader_partial','blank_png','empty_geometry','refused_named')
+$script:PreviewReaderKinds = @('text-table-parsed','tdata-table-parsed','nat-string-bank','nat-table','beff-table','li5-table','battle-action-panel-table','event-script-panel-table','script-panel-table','script-dat-table','sound-defines-table','loose-bin-table','package-member-list','package-container-listing','gpc-package-member-list','bats-script-table','mes-font-metrics')
 
 if ([string]::IsNullOrWhiteSpace($RepoRoot)) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
 $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
@@ -172,6 +175,70 @@ function Read-Table([string]$Path) {
 function Field($Row, [string]$Name) {
     if ($Row.ContainsKey($Name)) { return [string]$Row[$Name] }
     return ''
+}
+
+# Section 8 preview/capability helpers. Shared by the manifest ingestion and the
+# per-row ledger loop; tests/agent3/Invoke-DqixLedgerSection8Proof.ps1 invokes
+# these exact functions on synthetic manifest rows.
+function Get-PreviewRenderStateSet {
+    return $script:PreviewRenderStateSet
+}
+function Get-PreviewKnownStateSet {
+    return $script:PreviewKnownStateSet
+}
+function Resolve-PreviewStateForKind([string]$Kind, [string]$Scope) {
+    $k = if ($null -eq $Kind) { '' } else { $Kind.Trim().ToLowerInvariant() }
+    $s = if ($null -eq $Scope) { '' } else { $Scope.Trim().ToLowerInvariant() }
+    if ($s -eq 'partial' -or $k -eq 'bcfg-clip-name-table-partial') { return 'reader_partial' }
+    if ($s -eq 'visible_geometry' -or $k -eq 'native-nsbmd-geometry-visible-flat-render' -or $k -eq 'native-nsbmd-geometry-render') { return 'geometry_only_flat_shaded' }
+    if ($script:PreviewReaderKinds -contains $k) { return 'reader_only' }
+    return 'rendered_visible_geometry'
+}
+function Get-PreviewLedgerMetadata([string]$ExplicitPreviewState, [string]$ExplicitPixelState, [string]$ExplicitUnitKind, [string]$ExplicitUnitId, [string]$Scope, [string]$Kind, [string]$Rid, [bool]$IsPass) {
+    $state = if ($null -eq $ExplicitPreviewState) { '' } else { $ExplicitPreviewState.Trim().ToLowerInvariant() }
+    $pixel = if ($null -eq $ExplicitPixelState) { '' } else { $ExplicitPixelState.Trim().ToLowerInvariant() }
+    $unitKind = if ($null -eq $ExplicitUnitKind) { '' } else { $ExplicitUnitKind.Trim().ToLowerInvariant() }
+    $unitId = if ($null -eq $ExplicitUnitId) { '' } else { $ExplicitUnitId.Trim() }
+    $reject = ''
+    if ($state.Length -gt 0) {
+        $known = Get-PreviewKnownStateSet
+        if ($known -notcontains $state) { $reject = 'preview pass rejected: preview_state=' + $state + ' is not a known preview state' }
+        elseif ((Get-PreviewRenderStateSet) -notcontains $state) { $reject = 'preview pass rejected: preview_state=' + $state + ' is not a render' }
+    } elseif ($IsPass) {
+        $state = Resolve-PreviewStateForKind $Kind $Scope
+    } else {
+        $state = 'refused_named'
+    }
+    if ($IsPass -and $reject.Length -eq 0 -and $unitKind.Length -gt 0 -and @('occurrence','assembled_area') -notcontains $unitKind) {
+        $reject = 'preview pass rejected: unit_kind=' + $unitKind + ' is not occurrence or assembled_area'
+    }
+    if ($IsPass -and $reject.Length -eq 0 -and @('blank_transparent','blank_flat_colour') -contains $pixel) {
+        $reject = 'preview pass rejected: pixel_state=' + $pixel + ' is blank'
+    }
+    if ($pixel.Length -eq 0) { $pixel = 'not_recorded' }
+    $unit = if ($unitKind -eq 'assembled_area') { 'assembled_area' } else { 'occurrence' }
+    if ($unitId.Length -eq 0) { $unitId = $Rid }
+    return [pscustomobject]@{
+        PreviewState = $state
+        PixelState = $pixel
+        PreviewUnit = $unit
+        PreviewUnitId = $unitId
+        RejectReason = $reject
+    }
+}
+function Get-Section8CapabilityValues([int]$NonGap, [string]$PreviewState, [string]$PixelState, [string]$ProofGeometry, [string]$ProofMaterial, [string]$HashVal, [string]$RawVal, [string]$RawHashVal) {
+    if ($NonGap -eq 0) { return @('not_applicable','not_applicable','not_applicable','not_applicable','not_applicable','not_applicable') }
+    $geometry = if ($ProofGeometry -eq 'yes') { 'yes' } else { 'not_run' }
+    if ($ProofMaterial -eq 'yes' -and $PixelState -eq 'rendered' -and $PreviewState -eq 'rendered_textured') { $textured = 'yes' }
+    elseif ($ProofMaterial -eq 'no') { $textured = 'no' }
+    else { $textured = 'not_verified' }
+    $export = 'not_run'
+    $semantic = 'not_run'
+    $relationship = 'not_run'
+    if ($HashVal -eq 'yes' -and $RawVal -eq 'yes' -and $RawHashVal -eq 'yes') { $independent = 'yes' }
+    elseif ($HashVal -eq 'no') { $independent = 'no' }
+    else { $independent = 'not_run' }
+    return @($geometry, $textured, $export, $semantic, $relationship, $independent)
 }
 
 # ---------------------------------------------------------------- inventory
@@ -279,6 +346,14 @@ $previewFailureReason = @{}
 $previewProofKind = @{}
 $previewPassScope = @{}
 $previewPassSource = @{}
+$renderedPreviewState = @{}
+$renderedPixelState = @{}
+$renderedPreviewUnit = @{}
+$renderedPreviewUnitId = @{}
+$rowPreviewState = @{}
+$rowPixelState = @{}
+$rowPreviewUnit = @{}
+$rowPreviewUnitId = @{}
 $canonicalKindCounts = @{}
 $completionKindCounts = @{}
 $scopedKindCounts = @{}
@@ -929,6 +1004,9 @@ if ($agent2PreviewPath.Length -gt 0) {
             if ($scopeVal.Length -eq 0) { $scopeVal = 'full_row' }
             elseif (@('full_row','visible_geometry','partial') -notcontains $scopeVal) { $reject = 'preview pass rejected: scope=' + $scopeVal + ' is not full_row, visible_geometry or partial' }
             elseif ($outShaVal.Length -gt 0 -and $outShaVal -notmatch '^[0-9a-f]{64}$') { $reject = 'preview pass rejected: output_sha256 is not a 64-hex SHA-256' }
+            $meta = Get-PreviewLedgerMetadata (Field $r 'preview_state') (Field $r 'pixel_state') (Field $r 'unit_kind') (Field $r 'unit_id') $scopeVal $kindVal $rid $true
+            if ($meta.RejectReason.Length -gt 0) { $reject = if ($reject.Length -gt 0) { $reject + '; ' + $meta.RejectReason } else { $meta.RejectReason } }
+            $rowPreviewState[$rid] = $meta.PreviewState; $rowPixelState[$rid] = $meta.PixelState; $rowPreviewUnit[$rid] = $meta.PreviewUnit; $rowPreviewUnitId[$rid] = $meta.PreviewUnitId
             if ($reject.Length -gt 0) {
                 if ($reasonVal.Trim().Length -gt 0) { $reject = $reject + '; ' + (Normalize-Text $reasonVal) }
                 $previewFailed[$rid] = $true
@@ -939,6 +1017,7 @@ if ($agent2PreviewPath.Length -gt 0) {
                 $previewProofKind[$rid] = if ($kindVal.Length -gt 0) { $kindVal } else { 'unnamed-preview-kind' }
                 $previewPassScope[$rid] = $scopeVal
                 $previewPassSource[$rid] = 'canonical'
+                $renderedPreviewState[$rid] = $meta.PreviewState; $renderedPixelState[$rid] = $meta.PixelState; $renderedPreviewUnit[$rid] = $meta.PreviewUnit; $renderedPreviewUnitId[$rid] = $meta.PreviewUnitId
                 if (!$canonicalKindCounts.ContainsKey($previewProofKind[$rid])) { $canonicalKindCounts[$previewProofKind[$rid]] = 0 }
                 $canonicalKindCounts[$previewProofKind[$rid]] = [int]$canonicalKindCounts[$previewProofKind[$rid]] + 1
                 $previewPassRows++
@@ -946,6 +1025,8 @@ if ($agent2PreviewPath.Length -gt 0) {
         } else {
             if ($previewPass.ContainsKey($rid)) { Fail ('Agent 2 preview manifest has both pass and failure for ' + $rid) }
             if ($reasonVal.Trim().Length -eq 0) { Fail ('Agent 2 preview manifest ' + $sv + ' row has no named reason for ' + $rid) }
+            $meta = Get-PreviewLedgerMetadata (Field $r 'preview_state') (Field $r 'pixel_state') (Field $r 'unit_kind') (Field $r 'unit_id') $scopeVal $kindVal $rid $false
+            $rowPreviewState[$rid] = $meta.PreviewState; $rowPixelState[$rid] = $meta.PixelState; $rowPreviewUnit[$rid] = $meta.PreviewUnit; $rowPreviewUnitId[$rid] = $meta.PreviewUnitId
             $previewFailed[$rid] = $true
             Add-FailureReason $previewFailureReason $rid $reasonVal 'preview'
             $previewRefusedRows++
@@ -990,6 +1071,9 @@ if ($agent2PreviewCompletionPath.Length -gt 0) {
             if ($scopeVal.Length -eq 0) { $scopeVal = 'full_row' }
             elseif (@('full_row','visible_geometry','partial') -notcontains $scopeVal) { $reject = 'preview completion pass rejected: scope=' + $scopeVal + ' is not full_row, visible_geometry or partial' }
             elseif ($outShaVal.Length -gt 0 -and $outShaVal -notmatch '^[0-9a-f]{64}$') { $reject = 'preview completion pass rejected: output_sha256 is not a 64-hex SHA-256' }
+            $meta = Get-PreviewLedgerMetadata (Field $r 'preview_state') (Field $r 'pixel_state') (Field $r 'unit_kind') (Field $r 'unit_id') $scopeVal $kindVal $rid $true
+            if ($meta.RejectReason.Length -gt 0) { $reject = if ($reject.Length -gt 0) { $reject + '; ' + $meta.RejectReason } else { $meta.RejectReason } }
+            $rowPreviewState[$rid] = $meta.PreviewState; $rowPixelState[$rid] = $meta.PixelState; $rowPreviewUnit[$rid] = $meta.PreviewUnit; $rowPreviewUnitId[$rid] = $meta.PreviewUnitId
             if ($reject.Length -gt 0) {
                 if ($reasonVal.Trim().Length -gt 0) { $reject = $reject + '; ' + (Normalize-Text $reasonVal) }
                 $previewFailed[$rid] = $true
@@ -1002,12 +1086,15 @@ if ($agent2PreviewCompletionPath.Length -gt 0) {
                 $previewProofKind[$rid] = if ($kindVal.Length -gt 0) { $kindVal } else { 'unnamed-preview-kind' }
                 $previewPassScope[$rid] = $scopeVal
                 $previewPassSource[$rid] = 'completion'
+                $renderedPreviewState[$rid] = $meta.PreviewState; $renderedPixelState[$rid] = $meta.PixelState; $renderedPreviewUnit[$rid] = $meta.PreviewUnit; $renderedPreviewUnitId[$rid] = $meta.PreviewUnitId
                 if (!$completionKindCounts.ContainsKey($previewProofKind[$rid])) { $completionKindCounts[$previewProofKind[$rid]] = 0 }
                 $completionKindCounts[$previewProofKind[$rid]] = [int]$completionKindCounts[$previewProofKind[$rid]] + 1
                 $completionPassRows++
             }
         } else {
             if ($reasonVal.Trim().Length -eq 0) { Fail ('Agent 2 preview completion manifest ' + $sv + ' row has no named reason for ' + $rid) }
+            $meta = Get-PreviewLedgerMetadata (Field $r 'preview_state') (Field $r 'pixel_state') (Field $r 'unit_kind') (Field $r 'unit_id') $scopeVal $kindVal $rid $false
+            $rowPreviewState[$rid] = $meta.PreviewState; $rowPixelState[$rid] = $meta.PixelState; $rowPreviewUnit[$rid] = $meta.PreviewUnit; $rowPreviewUnitId[$rid] = $meta.PreviewUnitId
             $previewFailed[$rid] = $true
             $previewFailureReason[$rid] = Normalize-Text $reasonVal
             $completionRefusedRows++
@@ -1057,6 +1144,9 @@ if ($agent2PreviewScopedPath.Length -gt 0) {
             if ($scopeVal -eq 'none') { $reject = 'preview scoped pass rejected: scope=none is a refusal, never a pass' }
             elseif (@('full_row','visible_geometry','partial') -notcontains $scopeVal) { $reject = 'preview scoped pass rejected: scope=' + $(if ($scopeVal.Length -gt 0) { $scopeVal } else { 'empty' }) + ' is not full_row, visible_geometry or partial' }
             elseif ($outShaVal.Length -gt 0 -and $outShaVal -notmatch '^[0-9a-f]{64}$') { $reject = 'preview scoped pass rejected: output_sha256 is not a 64-hex SHA-256' }
+            $meta = Get-PreviewLedgerMetadata (Field $r 'preview_state') (Field $r 'pixel_state') (Field $r 'unit_kind') (Field $r 'unit_id') $scopeVal $kindVal $rid $true
+            if ($meta.RejectReason.Length -gt 0) { $reject = if ($reject.Length -gt 0) { $reject + '; ' + $meta.RejectReason } else { $meta.RejectReason } }
+            $rowPreviewState[$rid] = $meta.PreviewState; $rowPixelState[$rid] = $meta.PixelState; $rowPreviewUnit[$rid] = $meta.PreviewUnit; $rowPreviewUnitId[$rid] = $meta.PreviewUnitId
             if ($reject.Length -gt 0) {
                 if ($reasonVal.Trim().Length -gt 0) { $reject = $reject + '; ' + (Normalize-Text $reasonVal) }
                 if ($oldSource -eq 'completion' -and $oldKind.Length -gt 0 -and $completionKindCounts.ContainsKey($oldKind)) {
@@ -1067,6 +1157,10 @@ if ($agent2PreviewScopedPath.Length -gt 0) {
                 if ($previewProofKind.ContainsKey($rid)) { $previewProofKind.Remove($rid) }
                 if ($previewPassScope.ContainsKey($rid)) { $previewPassScope.Remove($rid) }
                 if ($previewPassSource.ContainsKey($rid)) { $previewPassSource.Remove($rid) }
+                if ($renderedPreviewState.ContainsKey($rid)) { $renderedPreviewState.Remove($rid) }
+                if ($renderedPixelState.ContainsKey($rid)) { $renderedPixelState.Remove($rid) }
+                if ($renderedPreviewUnit.ContainsKey($rid)) { $renderedPreviewUnit.Remove($rid) }
+                if ($renderedPreviewUnitId.ContainsKey($rid)) { $renderedPreviewUnitId.Remove($rid) }
                 $previewFailed[$rid] = $true
                 $previewFailureReason[$rid] = $reject
                 $scopedRefusedRows++
@@ -1082,12 +1176,15 @@ if ($agent2PreviewScopedPath.Length -gt 0) {
                 $previewProofKind[$rid] = if ($kindVal.Length -gt 0) { $kindVal } else { 'unnamed-preview-kind' }
                 $previewPassScope[$rid] = $scopeVal
                 $previewPassSource[$rid] = 'scoped'
+                $renderedPreviewState[$rid] = $meta.PreviewState; $renderedPixelState[$rid] = $meta.PixelState; $renderedPreviewUnit[$rid] = $meta.PreviewUnit; $renderedPreviewUnitId[$rid] = $meta.PreviewUnitId
                 if (!$scopedKindCounts.ContainsKey($previewProofKind[$rid])) { $scopedKindCounts[$previewProofKind[$rid]] = 0 }
                 $scopedKindCounts[$previewProofKind[$rid]] = [int]$scopedKindCounts[$previewProofKind[$rid]] + 1
                 $scopedPassRows++
             }
         } else {
             if ($reasonVal.Trim().Length -eq 0) { Fail ('Agent 2 preview scoped manifest ' + $sv + ' row has no named reason for ' + $rid) }
+            $meta = Get-PreviewLedgerMetadata (Field $r 'preview_state') (Field $r 'pixel_state') (Field $r 'unit_kind') (Field $r 'unit_id') $scopeVal $kindVal $rid $false
+            $rowPreviewState[$rid] = $meta.PreviewState; $rowPixelState[$rid] = $meta.PixelState; $rowPreviewUnit[$rid] = $meta.PreviewUnit; $rowPreviewUnitId[$rid] = $meta.PreviewUnitId
             if ($oldSource -eq 'completion') {
                 if ($oldKind.Length -gt 0 -and $completionKindCounts.ContainsKey($oldKind)) {
                     $completionKindCounts[$oldKind] = [int]$completionKindCounts[$oldKind] - 1
@@ -1097,6 +1194,10 @@ if ($agent2PreviewScopedPath.Length -gt 0) {
                 if ($previewProofKind.ContainsKey($rid)) { $previewProofKind.Remove($rid) }
                 if ($previewPassScope.ContainsKey($rid)) { $previewPassScope.Remove($rid) }
                 if ($previewPassSource.ContainsKey($rid)) { $previewPassSource.Remove($rid) }
+                if ($renderedPreviewState.ContainsKey($rid)) { $renderedPreviewState.Remove($rid) }
+                if ($renderedPixelState.ContainsKey($rid)) { $renderedPixelState.Remove($rid) }
+                if ($renderedPreviewUnit.ContainsKey($rid)) { $renderedPreviewUnit.Remove($rid) }
+                if ($renderedPreviewUnitId.ContainsKey($rid)) { $renderedPreviewUnitId.Remove($rid) }
             }
             $previewFailed[$rid] = $true
             $previewFailureReason[$rid] = Normalize-Text $reasonVal
@@ -1184,7 +1285,7 @@ $expectedManifests = [ordered]@{
         Status = if ($agent2PreviewPath.Length -gt 0) { 'loaded' } else { 'not_found' }
         LoadedPath = if ($agent2PreviewPath.Length -gt 0) { if ($agent2PreviewPath.StartsWith($RepoRoot, [System.StringComparison]::OrdinalIgnoreCase)) { $agent2PreviewPath.Substring($RepoRoot.Length).TrimStart('\', '/').Replace('\', '/') } else { $agent2PreviewPath } } else { '' }
         RequiredColumns = @('resource_id','content_sha256','status','reason')
-        OptionalColumns = @('original_path','family','viewer_target','scope','preview_kind','output_count','output_sha256','inventory_sha256','code_commit','exe_sha256','run_id','elapsed_ms')
+        OptionalColumns = @('original_path','family','viewer_target','scope','preview_kind','output_count','output_sha256','inventory_sha256','code_commit','exe_sha256','run_id','elapsed_ms','output_path','pixel_state','non_background_pixels','image_width','image_height','preview_state','unit_kind','unit_id','child_resource_ids')
         ColumnMapping = @{ content_sha256 = 'content_sha256'; inventory_sha256 = 'inventory_pin'; status = 'status'; reason = 'reason'; output_sha256 = 'output_sha256'; output_count = 'output_count'; scope = 'scope' }
         PassRule = 'preview=yes only when status is PASS, content_sha256 equals the canonical inventory SHA-256, inventory_sha256 (when present) equals the inventory pin, scope is full_row, visible_geometry or partial and any supplied output_sha256 is a 64-hex SHA-256; scope none is a refusal, never a pass; any refused/fail or rejected row stays a refusal or failure with its named reason.'
         AppliesTo = 'preview, failure/failure_reason'
@@ -1196,7 +1297,7 @@ $expectedManifests = [ordered]@{
         Status = if ($agent2PreviewCompletionPath.Length -gt 0) { 'loaded' } else { 'not_found' }
         LoadedPath = if ($agent2PreviewCompletionPath.Length -gt 0) { if ($agent2PreviewCompletionPath.StartsWith($RepoRoot, [System.StringComparison]::OrdinalIgnoreCase)) { $agent2PreviewCompletionPath.Substring($RepoRoot.Length).TrimStart([char[]]@('\','/')).Replace('\','/') } else { $agent2PreviewCompletionPath } } else { '' }
         RequiredColumns = @('resource_id','content_sha256','status','reason')
-        OptionalColumns = @('original_path','family','viewer_target','scope','preview_kind','output_count','output_sha256','inventory_sha256','code_commit','exe_sha256','run_id','elapsed_ms')
+        OptionalColumns = @('original_path','family','viewer_target','scope','preview_kind','output_count','output_sha256','inventory_sha256','code_commit','exe_sha256','run_id','elapsed_ms','output_path','pixel_state','non_background_pixels','image_width','image_height','preview_state','unit_kind','unit_id','child_resource_ids')
         PassRule = 'preview=yes only after supplement status PASS, content_sha256 equals the canonical inventory SHA-256, inventory_sha256 equals the inventory pin, scope is full_row, visible_geometry or partial and any supplied output_sha256 is a 64-hex SHA-256; scope none is a refusal, never a pass; every refused supplement row keeps its named reason.'
         AppliesTo = 'preview, failure/failure_reason (supplement for rows that were preview=no)'
         EvidenceCommit = $completionEvidenceCommit
@@ -1207,7 +1308,7 @@ $expectedManifests = [ordered]@{
         Status = if ($agent2PreviewScopedPath.Length -gt 0) { 'loaded' } else { 'not_found' }
         LoadedPath = $previewScopedRelPath
         RequiredColumns = @('resource_id','content_sha256','status','reason','scope')
-        OptionalColumns = @('original_path','family','viewer_target','preview_kind','output_count','output_sha256','inventory_sha256','code_commit','exe_sha256','run_id','elapsed_ms')
+        OptionalColumns = @('original_path','family','viewer_target','preview_kind','output_count','output_sha256','inventory_sha256','code_commit','exe_sha256','run_id','elapsed_ms','output_path','pixel_state','non_background_pixels','image_width','image_height','preview_state','unit_kind','unit_id','child_resource_ids')
         PassRule = 'Overlay on the 13,605 completion rows. preview=yes only when status is PASS, content_sha256 equals the canonical inventory SHA-256, inventory_sha256 equals the inventory pin, scope is full_row, visible_geometry or partial and any supplied output_sha256 is a 64-hex SHA-256; scope none is a refusal, never a pass. A scoped refusal revokes a pass from the unscoped supplement. Final pass 11,721 (previous 11,724), refused 1,884 (previous 1,881); the 3 revoked passes are non-visible renders now refused. A visible_geometry pass records reader evidence no, visible geometry yes, material binding no, animation playback no, GUI opening not_verified. A partial pass records reader evidence partial and visible geometry yes.'
         AppliesTo = 'preview, failure/failure_reason, proof type columns (overlay for rows in the completion supplement)'
         EvidenceCommit = $previewScopedEvidenceCommit
@@ -1392,6 +1493,15 @@ $commonCountAll = New-Object 'int[]' 4
 $commonCountNonGap = New-Object 'int[]' 4
 $commonFamCount = New-Object 'int[]' ($famCount * 4)
 $commonPkgRows = 0; $commonPkgPreviewYes = 0; $commonPkgYes = 0; $commonPkgPreviewWithoutExport = 0
+$section8CapNames = @('geometry_rendering','textured_rendering','export_fidelity','semantic_naming','relationship_resolution','independent_verification')
+$section8StatusValues = @('yes','no','not_run','not_verified','not_applicable')
+$section8StatusIndex = @{ 'yes' = 0; 'no' = 1; 'not_run' = 2; 'not_verified' = 3; 'not_applicable' = 4 }
+$section8CountAll = New-Object 'int[]' 30
+$section8CountNg = New-Object 'int[]' 30
+$previewStateNames = @('rendered_textured','rendered_visible_geometry','geometry_only_flat_shaded','reader_only','reader_partial','blank_png','empty_geometry','refused_named','not_measured','gap_not_applicable')
+$previewStateCountAll = @{}
+$previewStateCountNg = @{}
+foreach ($psn in $previewStateNames) { $previewStateCountAll[$psn] = 0; $previewStateCountNg[$psn] = 0 }
 
 $header = @(
     'schema_version','resource_id','content_sha256','original_path','family','format','layer','size_bytes',
@@ -1403,7 +1513,9 @@ $header = @(
     'preview','preview_family_run','converted_export','converted_export_common_format',
     'gui_verification',
     'failure','failure_reason','evidence_refs','not_applicable_reason',
-    'proof_reader_evidence','proof_visible_geometry','proof_material_binding','proof_animation_playback','proof_gui_opening'
+    'proof_reader_evidence','proof_visible_geometry','proof_material_binding','proof_animation_playback','proof_gui_opening',
+    'preview_state','pixel_state','preview_unit','preview_unit_id',
+    'geometry_rendering','textured_rendering','export_fidelity','semantic_naming','relationship_resolution','independent_verification'
 )
 
 $ledgerFolder = Split-Path -Parent ([IO.Path]::GetFullPath($LedgerPath))
@@ -1562,9 +1674,34 @@ try {
         elseif ($rawFailed.ContainsKey($rid)) { $rawHashVal = 'no' }
         else { $rawHashVal = 'not_measured' }
         $hashVal = if ($sourceHashVerified.ContainsKey($rid)) { 'yes' } else { 'not_measured' }
-        if ($previewPass.ContainsKey($rid) -or $namedPreviewYes.ContainsKey($rid)) { $previewVal = 'yes' }
-        elseif ($previewFailed.ContainsKey($rid)) { $previewVal = 'no' }
-        else { $previewVal = 'not_measured' }
+        $previewStateVal = if ($rowPreviewState.ContainsKey($rid)) { [string]$rowPreviewState[$rid] } else { '' }
+        $pixelStateVal = if ($rowPixelState.ContainsKey($rid)) { [string]$rowPixelState[$rid] } else { 'not_recorded' }
+        $previewUnitVal = if ($rowPreviewUnit.ContainsKey($rid)) { [string]$rowPreviewUnit[$rid] } else { 'occurrence' }
+        $previewUnitIdVal = if ($rowPreviewUnitId.ContainsKey($rid)) { [string]$rowPreviewUnitId[$rid] } else { $rid }
+        if ($nonGap -eq 0) {
+            $previewVal = 'not_measured'
+            $previewStateVal = 'gap_not_applicable'
+            $pixelStateVal = 'not_applicable'
+        } elseif ($previewPass.ContainsKey($rid)) {
+            if ($renderedPreviewState.ContainsKey($rid)) { $previewStateVal = [string]$renderedPreviewState[$rid] }
+            if ($renderedPixelState.ContainsKey($rid)) { $pixelStateVal = [string]$renderedPixelState[$rid] }
+            if ($renderedPreviewUnit.ContainsKey($rid)) { $previewUnitVal = [string]$renderedPreviewUnit[$rid] }
+            if ($renderedPreviewUnitId.ContainsKey($rid)) { $previewUnitIdVal = [string]$renderedPreviewUnitId[$rid] }
+            if ((Get-PreviewRenderStateSet) -contains $previewStateVal) { $previewVal = 'yes' } else { $previewVal = 'no' }
+        } elseif ($namedPreviewYes.ContainsKey($rid)) {
+            if ($previewStateVal.Length -eq 0) { $previewStateVal = 'rendered_visible_geometry' }
+            if ((Get-PreviewRenderStateSet) -contains $previewStateVal) { $previewVal = 'yes' } else { $previewVal = 'no' }
+        } elseif ($previewFailed.ContainsKey($rid)) {
+            $previewVal = 'no'
+            if ($previewStateVal.Length -eq 0) { $previewStateVal = 'refused_named' }
+        } else {
+            $previewVal = 'not_measured'
+            if ($previewStateVal.Length -eq 0) { $previewStateVal = 'not_measured' }
+        }
+        if ($previewStateVal.Length -eq 0) { $previewStateVal = 'not_measured' }
+        if (!$previewStateCountAll.ContainsKey($previewStateVal)) { $previewStateCountAll[$previewStateVal] = 0; $previewStateCountNg[$previewStateVal] = 0 }
+        $previewStateCountAll[$previewStateVal] = [int]$previewStateCountAll[$previewStateVal] + 1
+        if ($nonGap -eq 1) { $previewStateCountNg[$previewStateVal] = [int]$previewStateCountNg[$previewStateVal] + 1 }
         $previewFamilyVal = if ($previewFamilyRun.ContainsKey($rid)) { 'yes' } else { 'not_measured' }
         if ($exportPass.ContainsKey($rid)) { $convVal = 'yes' }
         elseif ($exportFailed.ContainsKey($rid)) { $convVal = 'no' }
@@ -1598,6 +1735,14 @@ try {
         elseif ($proofKindMap.ContainsKey($pKind)) { $pv = $proofKindMap[$pKind] }
         else { $pv = $proofDefaultPass }
         $proofReaderVal = $pv[0]; $proofGeometryVal = $pv[1]; $proofMaterialVal = $pv[2]; $proofAnimationVal = $pv[3]; $proofGuiVal = $pv[4]
+        $sec8Vals = Get-Section8CapabilityValues $nonGap $previewStateVal $pixelStateVal $proofGeometryVal $proofMaterialVal $hashVal $rawVal $rawHashVal
+        for ($s8 = 0; $s8 -lt $section8CapNames.Count; $s8++) {
+            $v8 = $sec8Vals[$s8]
+            $c8 = $section8StatusIndex[$v8]
+            $idx8 = $s8 * 5 + $c8
+            $section8CountAll[$idx8] = $section8CountAll[$idx8] + 1
+            if ($nonGap -eq 1) { $section8CountNg[$idx8] = $section8CountNg[$idx8] + 1 }
+        }
         $pi0 = $proofStatusIndex[$proofReaderVal]; $proofCountAllArr[$pi0] = $proofCountAllArr[$pi0] + 1
         $pi1 = 6 + $proofStatusIndex[$proofGeometryVal]; $proofCountAllArr[$pi1] = $proofCountAllArr[$pi1] + 1
         $pi2 = 12 + $proofStatusIndex[$proofMaterialVal]; $proofCountAllArr[$pi2] = $proofCountAllArr[$pi2] + 1
@@ -1657,7 +1802,7 @@ try {
         $targetEsc = if ($routeTarget.IndexOfAny($csvSpecials) -ge 0) { '"' + $routeTarget.Replace('"', '""') + '"' } else { $routeTarget }
         $reasonEsc = if ($reasonText.IndexOfAny($csvSpecials) -ge 0) { '"' + $reasonText.Replace('"', '""') + '"' } else { $reasonText }
         $naReasonEsc = if ($naReason.IndexOfAny($csvSpecials) -ge 0) { '"' + $naReason.Replace('"', '""') + '"' } else { $naReason }
-        $line = [string]$script:SchemaVersion + ',' + $rid + ',' + $sha + ',' + $pathEsc + ',' + $fam + ',' + $fmt + ',' + $layer + ',' + $size + ',' + [string]$nonGap + ',' + [string]$dupFlag + ',' + $dupOf + ',' + $extraction + ',' + $vals[0] + ',' + $vals[1] + ',' + $vals[2] + ',' + $classStatus + ',' + $vals[3] + ',' + $routeOutcome + ',' + $targetEsc + ',' + $vals[4] + ',' + $vals[5] + ',' + $vals[6] + ',' + $vals[7] + ',' + $vals[8] + ',' + $vals[9] + ',' + $vals[10] + ',' + $vals[11] + ',' + $commonVal + ',' + $vals[12] + ',' + $vals[13] + ',' + $reasonEsc + ',' + $refsText + ',' + $naReasonEsc + ',' + $proofReaderVal + ',' + $proofGeometryVal + ',' + $proofMaterialVal + ',' + $proofAnimationVal + ',' + $proofGuiVal
+        $line = [string]$script:SchemaVersion + ',' + $rid + ',' + $sha + ',' + $pathEsc + ',' + $fam + ',' + $fmt + ',' + $layer + ',' + $size + ',' + [string]$nonGap + ',' + [string]$dupFlag + ',' + $dupOf + ',' + $extraction + ',' + $vals[0] + ',' + $vals[1] + ',' + $vals[2] + ',' + $classStatus + ',' + $vals[3] + ',' + $routeOutcome + ',' + $targetEsc + ',' + $vals[4] + ',' + $vals[5] + ',' + $vals[6] + ',' + $vals[7] + ',' + $vals[8] + ',' + $vals[9] + ',' + $vals[10] + ',' + $vals[11] + ',' + $commonVal + ',' + $vals[12] + ',' + $vals[13] + ',' + $reasonEsc + ',' + $refsText + ',' + $naReasonEsc + ',' + $proofReaderVal + ',' + $proofGeometryVal + ',' + $proofMaterialVal + ',' + $proofAnimationVal + ',' + $proofGuiVal + ',' + $previewStateVal + ',' + $pixelStateVal + ',' + $previewUnitVal + ',' + $previewUnitIdVal + ',' + $sec8Vals[0] + ',' + $sec8Vals[1] + ',' + $sec8Vals[2] + ',' + $sec8Vals[3] + ',' + $sec8Vals[4] + ',' + $sec8Vals[5]
         $writer.WriteLine($line)
     }
 } finally {
@@ -1911,6 +2056,52 @@ foreach ($k in @($scopedKindCounts.Keys | Sort-Object)) {
     })
 }
 
+$section8Defs = @(
+    @{ Name = 'geometry_rendering'; Unit = 'occurrence'; EvidenceRule = 'Scope visible_geometry, native NSBMD flat geometry, sprite, collision, minimap, nitro-cell or animation-frame render; evidence is proof_visible_geometry.'; PassRule = 'yes only when the row has visible geometry or bitmap pixels (proof_visible_geometry=yes); not_run when no render evidence exists; not_applicable for unreferenced gaps.' },
+    @{ Name = 'textured_rendering'; Unit = 'occurrence'; EvidenceRule = 'Verified material/texture binding proof proof_material_binding=yes plus decoded PNG pixel_state=rendered and preview_state=rendered_textured.'; PassRule = 'yes only when bound textures were applied and output pixels are non-blank; no for flat-shaded or unbound renders; not_verified when binding evidence is absent; not_applicable for gaps.' },
+    @{ Name = 'export_fidelity'; Unit = 'occurrence'; EvidenceRule = 'Separate per-row fidelity check of a converted export output against the source; file existence and source hash verification are not fidelity.'; PassRule = 'yes only with a recorded per-row fidelity proof; not_run when no fidelity manifest exists; not_applicable for gaps.' },
+    @{ Name = 'semantic_naming'; Unit = 'entity'; EvidenceRule = 'Entity-level verified semantic name evidence, not occurrence preview rows.'; PassRule = 'yes for entities with a verified semantic name; not_run in the occurrence CSV column because this capability is counted by entity in the CapabilityDefinitions block and evidence docs; not_applicable for gaps.' },
+    @{ Name = 'relationship_resolution'; Unit = 'edge'; EvidenceRule = 'Edge-level verified relationship evidence between entities, not occurrence preview rows.'; PassRule = 'yes for edges with a verified relationship; not_run in the occurrence CSV column because this capability is counted by edge in the CapabilityDefinitions block and evidence docs; not_applicable for gaps.' },
+    @{ Name = 'independent_verification'; Unit = 'evidence_claim'; EvidenceRule = 'Independent per-row raw-byte hash verification: hash_verification=yes, raw_export=yes and raw_export_hash_match=yes.'; PassRule = 'yes only when all three proofs are yes; no when hash_verification is no; not_run when any prerequisite is not recorded; not_applicable for gaps.' }
+)
+$section8CapObjects = New-Object System.Collections.ArrayList
+foreach ($sd in $section8Defs) {
+    $si8 = [Array]::IndexOf($section8CapNames, [string]$sd.Name)
+    $all8 = [ordered]@{}; $ng8 = [ordered]@{}
+    for ($c8 = 0; $c8 -lt $section8StatusValues.Count; $c8++) {
+        $sv8 = $section8StatusValues[$c8]
+        $all8[$sv8] = [int]$section8CountAll[$si8 * 5 + $c8]
+        $ng8[$sv8] = [int]$section8CountNg[$si8 * 5 + $c8]
+    }
+    [void]$section8CapObjects.Add([ordered]@{
+        Name = [string]$sd.Name; Column = [string]$sd.Name; Unit = [string]$sd.Unit
+        EvidenceRule = [string]$sd.EvidenceRule; PassRule = [string]$sd.PassRule
+        CountsAllRows = $all8; CountsNonGapRows = $ng8
+        YesAllRows = [int]$section8CountAll[$si8 * 5 + 0]; YesNonGapRows = [int]$section8CountNg[$si8 * 5 + 0]
+    })
+}
+$previewStateCountsAllObj = [ordered]@{}; $previewStateCountsNgObj = [ordered]@{}
+foreach ($psn in $previewStateNames) { $previewStateCountsAllObj[$psn] = [int]$previewStateCountAll[$psn]; $previewStateCountsNgObj[$psn] = [int]$previewStateCountNg[$psn] }
+$capabilityDefinitionsBlock = [ordered]@{
+    AddedDate = '2026-12-26'
+    Document = 'docs/workbench/agent1-coverage-capability-definitions-2026-12-26.md'
+    Columns = @('preview_state','pixel_state','preview_unit','preview_unit_id','geometry_rendering','textured_rendering','export_fidelity','semantic_naming','relationship_resolution','independent_verification')
+    Values = @('yes','no','not_run','not_verified','not_applicable')
+    PreviewState = [ordered]@{
+        CountRule = 'preview=yes covers only rendered_textured, rendered_visible_geometry, geometry_only_flat_shaded, reader_only and reader_partial. blank_png and empty_geometry never count as a render; a manifest pass with one of those states is rejected as a refusal. Pixel state is read from the probe manifest field; missing values are recorded as not_recorded (not_applicable for gaps).'
+        RenderStates = @('rendered_textured','rendered_visible_geometry','geometry_only_flat_shaded','reader_only','reader_partial')
+        NonRenderStates = @('blank_png','empty_geometry')
+        CountsAllRows = $previewStateCountsAllObj
+        CountsNonGapRows = $previewStateCountsNgObj
+    }
+    PreviewUnit = [ordered]@{
+        Values = @('occurrence','assembled_area')
+        Rule = 'preview_unit is assembled_area when the probe manifest unit_kind is assembled_area; otherwise occurrence. preview_unit_id is the manifest unit_id when present; otherwise resource_id.'
+    }
+    Note = 'This block records the section 8 capability definitions. semantic_naming and relationship_resolution are entity/edge capabilities and are not counted as occurrence passes in the CSV; their measured values and evidence paths remain in the Agent 1 capability definitions doc. Existing capability columns and the 14-item Capabilities array are unchanged by these added columns.'
+    Capabilities = @($section8CapObjects.ToArray())
+}
+
 $summaryObject = [ordered]@{
     SchemaVersion = $script:SchemaVersion
     Kind = 'dqix-resource-coverage-summary'
@@ -2004,6 +2195,7 @@ $summaryObject = [ordered]@{
         Rule = 'Routing=yes for every row with a specialized viewer target, the Generic inspector target or a named no-panel reason. Specialized viewer and Generic inspector are counted separately and together form ViewerTargets (HasViewer=true). Routing is not viewer-open or preview proof.'
     }
     Capabilities = @($capabilities.ToArray())
+    CapabilityDefinitions = $capabilityDefinitionsBlock
     ProofTypes = [ordered]@{
         AddedDate = '2026-12-26'
         Columns = @('proof_reader_evidence','proof_visible_geometry','proof_material_binding','proof_animation_playback','proof_gui_opening')
@@ -2212,6 +2404,24 @@ function Build-MarkdownSummary($S) {
     Add-Line '| --- | --- | --- | ---: | --- |'
     foreach ($pk in $S.ProofTypes.ByPreviewKind) {
         Add-Line ('| `' + $pk.Manifest + '` | `' + $pk.Kind + '` | ' + $pk.ProofClass + ' | ' + $pk.Rows + ' | `' + $pk.EvidenceCommit + '` |')
+    }
+    Add-Line ''
+    Add-Line '## Section 8 preview state and capability columns'
+    Add-Line ''
+    Add-Line ('Definitions document: `' + $S.CapabilityDefinitions.Document + '`.')
+    Add-Line ''
+    Add-Line ('Preview count rule: ' + $S.CapabilityDefinitions.PreviewState.CountRule)
+    Add-Line ''
+    Add-Line '| preview_state | all rows | non-gap rows |'
+    Add-Line '| --- | ---: | ---: |'
+    foreach ($st in $S.CapabilityDefinitions.PreviewState.CountsAllRows.Keys) {
+        Add-Line ('| `' + $st + '` | ' + $S.CapabilityDefinitions.PreviewState.CountsAllRows[$st] + ' | ' + $S.CapabilityDefinitions.PreviewState.CountsNonGapRows[$st] + ' |')
+    }
+    Add-Line ''
+    Add-Line '| Capability column | Unit | yes non-gap | Evidence rule | Pass rule |'
+    Add-Line '| --- | --- | ---: | --- | --- |'
+    foreach ($sc in $S.CapabilityDefinitions.Capabilities) {
+        Add-Line ('| `' + $sc.Column + '` | ' + $sc.Unit + ' | ' + $sc.YesNonGapRows + ' | ' + ([string]$sc.EvidenceRule).Replace('|', '/') + ' | ' + ([string]$sc.PassRule).Replace('|', '/') + ' |')
     }
     Add-Line ''
     Add-Line '## Definitions'
