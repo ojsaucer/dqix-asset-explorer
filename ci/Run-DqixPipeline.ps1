@@ -35,6 +35,9 @@ param(
     [string]$RepoRoot = '',
     [string]$DistDirectory = 'dist',
     [string]$ArtifactsDirectory = 'C:\ci\artifacts',
+    # Optional newline-separated suite list for a path-scoped branch or merge-request gate.
+    # Empty means the full gate, which enforces the passed-suite pin and skip allowlist.
+    [string]$SuiteSelectionFile = '',
     [switch]$ConfirmAcceptance
 )
 Set-StrictMode -Version Latest
@@ -51,30 +54,18 @@ $script:Pin = @{
     ApiculaSha256      = 'b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8'
     FfmpegPath         = 'tools/ffmpeg/ffmpeg.exe'
     FfmpegSha256       = '6e1e81c2a3968d6bc365a6ee2acd00578e8882751bd25b68ddbf13062b15d15d'
-    # 151: the gate list and tests/registry.json both name 151 Gate suites at 0726473. The two
-    # suites added since a4e56ba are Test-DqixExportMenu.ps1 and Test-DqixPlayerStage0Assembly.ps1.
-    # Pipeline #586 passed 151 suites with 0 failures and failed only on the stale 149 pin.
-    # 148: Test-DqixPackageExport.ps1 came from the package export merge ae6012a; it joined the
-    # ROM-free gate on 2026-12-23 with Agent 1's test output hygiene recovery.
-    # The previous 148: Test-DqixTestOutputHygiene.ps1 joined the ROM-free gate on 2026-12-23 with
-    # the Windows runner checkout recovery (test output moved outside the repository).
-    # The previous 148: Agent 2's package common-format ZIP export added Test-DqixDataTableExport.ps1.
-    # The previous 147: Test-DqixDataTableExport.ps1 joined the ROM-free gate on 2026-12-23 with the
-    # data-table common-format CSV/JSON export. The gate list already carried 146 suites while
-    # this pin read 145; this change sets the pin to the real count (146 prior + 1 new).
-    # The previous 145: Test-DqixReproducibility.ps1 joined the ROM-free gate on 2026-12-19 with the
-    # reproducibility defect fixes (manifest relocation reuse and deterministic generation logs).
-    # The previous 144: four ROM-free stage-wiring suites (Test-DqixStageWiringLibrary/Textures/TwoD/Candidates)
-    # joined the gate on 2026-12-18 with the incremental store stage wiring merge (about 35 s in total).
-    # The previous 140: Test-DqixResourceIncremental.ps1 joined the ROM-free gate on 2026-12-18 with the
-    # incremental resource processing merge. The previous 139: Test-DqixAllFilesPage.ps1 joined
-    # the ROM-free gate on 2026-12-15 with a synthetic fixture
-    # (it is no longer a real-checkpoint suite). The previous 138 came from the universal-inventory
-    # merge adding Test-DqixUniversalInventory.ps1 and Test-DqixResourceAccess.ps1 on 2026-12-15;
-    # the map auto-select merge added Test-DqixMapAreaAutoSelect.ps1 (136). The earlier 135 pin came
-    # when Test-DqixPreparationRecovery.ps1 was added on 2026-12-15, and 134 from splitting
-    # area-scenes on 2026-12-14. Every change to this number needs a reason written here.
-    ExpectedSuiteCount = 153
+    # ExpectedSuiteCount is the number of suites that must PASS on a full run. Skipped suites are
+    # counted separately and never count as passed. On 2026-12-26 the gate lists 153 suites;
+    # 12 ROM-free suites are on the explicit skip allowlist in scripts/Test-DqixPublicReadiness.ps1
+    # and must stay skipped, so the passed pin is 141 (153 total - 12 allowlisted skips).
+    # History: 153 total suites at 7a7ada0 (141 passed / 12 skipped). The previous pin 153 counted
+    # all suites, skipped included; it dated from the 151 pin plus Test-DqixExportMenu.ps1 and
+    # Test-DqixPlayerStage0Assembly.ps1, then Test-DqixPackageExport.ps1 and
+    # Test-DqixTestOutputHygiene.ps1 / Test-DqixDataTableExport.ps1 before them. Every change to
+    # this number needs a reason written here.
+    ExpectedSuiteCount = 141
+    ExpectedTotalSuiteCount = 153
+    ExpectedSkippedSuiteCount = 12
     MaxTrackedBytes    = 52428800
 }
 $script:CurrentStage = $Stage
@@ -282,11 +273,8 @@ function Invoke-ValidateStage {
     Assert-Sha256 $script:Pin.ApiculaPath $script:Pin.ApiculaSha256 'Apicula'
     Assert-Sha256 $script:Pin.FfmpegPath $script:Pin.FfmpegSha256 'FFmpeg'
 
-    Write-Step 'validate: the test registry agrees with the gate'
-    $registry = Join-Path $RepoRoot 'scripts\Test-DqixTestRegistry.ps1'
-    $code = Invoke-Native (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', $registry) $RepoRoot
-    if ($code -ne 0) { Fail ('Test-DqixTestRegistry.ps1 exited ' + $code + '. A test script that is not registered, or a registry entry the gate does not run, stops here.') }
-    Passed 'the test registry and the gate agree'
+    # The test registry check (Test-DqixTestRegistry.ps1) runs once, as a gate suite. Running it
+    # here as well duplicated the same work in validate:repository and test:rom-free-gate.
 }
 
 # --------------------------------------------------------------- stage: build
@@ -415,6 +403,7 @@ function Invoke-TestStage {
     $summaryPath = Join-Path $dist 'gate-summary.txt'
     foreach ($stale in @($junitPath, $summaryPath)) { if (Test-Path -LiteralPath $stale) { Remove-Item -LiteralPath $stale -Force } }
     $arguments = '-NoProfile -STA -ExecutionPolicy Bypass -File "' + $gate + '" -JunitPath "' + $junitPath + '"'
+    if (![string]::IsNullOrWhiteSpace($SuiteSelectionFile)) { $arguments += ' -SuiteSelectionFile "' + $SuiteSelectionFile + '"' }
     $process = Start-Process -FilePath $powershell -ArgumentList $arguments -WorkingDirectory $RepoRoot -NoNewWindow -Wait -PassThru -RedirectStandardOutput $log -RedirectStandardError $errLog
     $code = $process.ExitCode
     $text = ''
@@ -423,20 +412,36 @@ function Invoke-TestStage {
     $textLines = @(($text -split "`r?`n"))
     $gateWall = 0.0
     if ($text -match '(?m)^GATE-END\|[^|\r\n]*\|(\d+)\|') { $gateWall = [double]$Matches[1] }
-    $passSummary = $text -match 'PASS: all (\d+) ROM-free readiness suites.*with (\d+) skip report'
-    if ($passSummary) { $passSuites = [int]$Matches[1]; $passSkips = [int]$Matches[2] } else { $passSuites = 0; $passSkips = 0 }
+    # The gate prints one machine-readable count line. Passed, skipped and failed are separate;
+    # a skipped suite is never added to the passed count.
+    $passSummary = $text -match 'GATE-COUNTS\|passed=(\d+)\|skipped=(\d+)\|failed=(\d+)\|total=(\d+)\|full=(\d+)\|policy=(\w+)'
+    if ($passSummary) {
+        $passSuites = [int]$Matches[1]; $passSkips = [int]$Matches[2]; $failedGateSuites = [int]$Matches[3]
+        $totalGateSuites = [int]$Matches[4]; $fullGateFlag = [int]$Matches[5]; $policyFlag = [string]$Matches[6]
+    } else {
+        $passSuites = 0; $passSkips = 0; $failedGateSuites = 0; $totalGateSuites = 0; $fullGateFlag = 0; $policyFlag = ''
+    }
     $suiteLines = @($textLines | Where-Object { $_ -match '^GATE-SUITE\|' })
     $failedSuiteCount = 0
     $skipCount = 0
+    $skippedSuiteNames = @()
     if ($text -match 'SKIPS:\s*(\d+)\s+skip report') { $skipCount = [int]$Matches[1] }
     foreach ($line in $suiteLines) {
         $fields = $line -split '\|'
         if ($fields.Count -ge 6) {
             $suiteExit = 0
             if ([int]::TryParse($fields[5], [ref]$suiteExit) -and $suiteExit -ne 0) { $failedSuiteCount++ }
+            if ($fields[2] -eq 'skipped' -and [int]::TryParse($fields[5], [ref]$suiteExit) -and $suiteExit -eq 0) { $skippedSuiteNames += [string]$fields[1] }
             if ($text -notmatch 'SKIPS:\s*\d+\s+skip report') { [void][int]::TryParse($fields[4], [ref]$suiteExit); $skipCount += $suiteExit }
         }
     }
+    $allowedSkipNames = @(
+        'Test-DqixPreviewBackground.ps1', 'Test-DqixSymbolNativeAudit.ps1', 'Test-DqixOptionalFonts.ps1',
+        'Test-DqixFontSealedExport.ps1', 'Test-DqixMapGeometryContract.ps1', 'Test-DqixGpcVerifier.ps1',
+        'Test-DqixObg.ps1', 'Test-DqixOverlayEvidence.ps1', 'Test-DqixPlayerPreviewRealSample.ps1',
+        'Test-DqixPlayerPreviewWorkspaceInventory.ps1', 'Test-DqixTextureCoverage.ps1', 'Test-DqixTextureEvidence.ps1'
+    )
+    $unexpectedSkips = @($skippedSuiteNames | Where-Object { $allowedSkipNames -notcontains $_ } | Select-Object -Unique)
     $failedSuites = @(Get-FailedSuiteList -SuiteLines $suiteLines)
     $failureMessage = $null
     if ($code -ne 0) {
@@ -452,10 +457,33 @@ function Invoke-TestStage {
             $failureMessage = 'the gate exited ' + $code + '. No failed suite line was found. First failing line: ' + $firstLine
         }
     } elseif (!$passSummary) {
-        $failureMessage = 'the gate exited 0 but did not print its PASS summary line; a green run must say what it covered.'
-    } elseif ($passSuites -ne $script:Pin.ExpectedSuiteCount) {
-        $failureMessage = 'the gate ran ' + $passSuites + ' suites, the pipeline pins ' + $script:Pin.ExpectedSuiteCount + '. A suite left the gate without this pin changing; restore it or change the pin on purpose.'
+        $failureMessage = 'the gate exited 0 but did not print its GATE-COUNTS line; a green run must say how many suites passed, skipped and failed.'
+    } elseif ($policyFlag -ne 'PASS') {
+        $failureMessage = 'the gate reported policy=' + $policyFlag + '; a skipped suite is not a pass and every skip must be on the explicit allowlist.'
+    } elseif ($unexpectedSkips.Count -gt 0) {
+        $failureMessage = 'the gate skipped suites that are not on the explicit allowlist: ' + ($unexpectedSkips -join ', ')
+    } elseif ($failedGateSuites -ne 0 -or $failedSuiteCount -ne 0) {
+        $failureMessage = 'the gate reported ' + $failedGateSuites + ' failed suite(s); failures are never a pass.'
+    } elseif ($fullGateFlag -eq 1) {
+        if ($totalGateSuites -ne $script:Pin.ExpectedTotalSuiteCount) {
+            $failureMessage = 'the full gate ran ' + $totalGateSuites + ' suites, the pipeline pins ' + $script:Pin.ExpectedTotalSuiteCount + '. A suite left the gate without this pin changing; restore it or change the pin on purpose.'
+        } elseif ($passSuites -ne $script:Pin.ExpectedSuiteCount) {
+            $failureMessage = 'the full gate passed ' + $passSuites + ' suites, the pipeline pins ' + $script:Pin.ExpectedSuiteCount + ' passed suites. A skipped suite never counts as passed; restore the passed count or change the pin on purpose.'
+        } elseif ($passSkips -ne $script:Pin.ExpectedSkippedSuiteCount) {
+            $failureMessage = 'the full gate skipped ' + $passSkips + ' suites, the pipeline pins ' + $script:Pin.ExpectedSkippedSuiteCount + ' allowlisted skips.'
+        }
+    } elseif (![string]::IsNullOrWhiteSpace($SuiteSelectionFile)) {
+        $selectedExpected = @()
+        if (Test-Path -LiteralPath $SuiteSelectionFile -PathType Leaf) { $selectedExpected = @(Get-Content -LiteralPath $SuiteSelectionFile -Encoding UTF8 | Where-Object { ([string]$_).Trim().Length -gt 0 }) }
+        if ($totalGateSuites -ne $selectedExpected.Count) {
+            $failureMessage = 'the scoped gate ran ' + $totalGateSuites + ' suites, the selection file names ' + $selectedExpected.Count + '.'
+        }
     } elseif (!(Test-Path -LiteralPath $junitPath -PathType Leaf)) {
+        $failureMessage = 'the gate wrote no JUnit report at ' + $junitPath
+    } else {
+        $failureMessage = 'the gate did not report a full-gate run; the full pin can only be checked on a full gate.'
+    }
+    if ($null -eq $failureMessage -and !(Test-Path -LiteralPath $junitPath -PathType Leaf)) {
         $failureMessage = 'the gate wrote no JUnit report at ' + $junitPath
     }
     $failed = $null -ne $failureMessage
@@ -482,9 +510,10 @@ function Invoke-TestStage {
     $skipLines = @($textLines | Where-Object { $_ -match '^SKIPS:|^\s+\S+\.ps1:\s' })
     $summary = @()
     if (!$failed) {
-        $summary += ('gate ' + $passSuites + ' suites, 0 failure(s), ' + $passSkips + ' skip report(s), exit 0')
+        $summary += ('gate ' + $passSuites + ' passed, ' + $passSkips + ' skipped, 0 failed, ' + $totalGateSuites + ' total suite(s), ' + $skipCount + ' skip report(s), exit 0, policy PASS')
     } else {
         $summary += ('gate FAIL: exit ' + $code + ', ' + $suiteLines.Count + ' suite result(s), ' + $failedSuiteCount + ' failed suite(s), ' + $skipCount + ' skip report(s)')
+        $summary += ('counts pass=' + $passSuites + ' skipped=' + $passSkips + ' failed=' + $failedGateSuites + ' total=' + $totalGateSuites)
         $summary += ('error ' + $failureMessage)
     }
     $summary += ('commit ' + $commit)
@@ -492,10 +521,10 @@ function Invoke-TestStage {
     foreach ($line in $skipLines) { $summary += ('skip ' + $line.Trim()) }
     Write-GateSummaryFile $summaryPath $summary
     if ($failed) { Fail $failureMessage }
-    Passed ('gate passed ' + $passSuites + ' suites with ' + $passSkips + ' skip report(s); a skip is not a pass')
+    Passed ('gate passed ' + $passSuites + ' suites, skipped ' + $passSkips + ' allowlisted suite(s), failed 0, total ' + $totalGateSuites + '; a skip is not a pass')
     Passed ('the gate wrote its JUnit test report from the same suite results: ' + $junitPath)
     foreach ($line in $skipLines) { Write-Host ('   skip: ' + $line.Trim()) }
-    return [pscustomobject]@{ Suites = $passSuites; Skips = $passSkips; Log = $log }
+    return [pscustomobject]@{ Suites = $passSuites; Skips = $passSkips; Failed = $failedGateSuites; Total = $totalGateSuites; Log = $log }
 }
 
 # ------------------------------------------------------------- stage: package

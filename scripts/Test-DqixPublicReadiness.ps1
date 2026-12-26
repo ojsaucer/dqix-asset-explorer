@@ -11,7 +11,10 @@ param(
     # Optional JUnit XML path written from the same suite results. CI sets dist\gate-junit.xml so
     # GitLab shows one test case per suite; GitLab does not read plain text gate-summary.txt.
     # The testsuite time is the suite wall sum; properties also record suite_sum_ms and gate_wall_ms.
-    [string]$JunitPath = ''
+    [string]$JunitPath = '',
+    # Optional newline-separated suite list for a path-scoped branch or merge-request run.
+    # Empty means the full gate, which enforces the full passed-suite pin and the skip allowlist.
+    [string]$SuiteSelectionFile = ''
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -176,6 +179,38 @@ $suites=@(
     @{File='Test-DqixTestOutputHygiene.ps1';Args=@()},
     @{File='Test-DqixTestRegistry.ps1';Args=@()}
 )
+# Full-gate pins. A skipped suite is never counted as passed: 153 suites run, 12 are on the
+# explicit allowlist below and must stay skipped, and 141 suites must pass. The passed count,
+# not the total, is the pin. Every allowlisted skip names its reason and is still reported.
+$script:ExpectedSuiteCount = 153
+$script:ExpectedPassedSuites = 141
+$script:AllowedSkips = [ordered]@{
+    'Test-DqixPreviewBackground.ps1' = 'font mask bank in this checkout is absent; the four font-mask export cases did not run'
+    'Test-DqixSymbolNativeAudit.ps1' = 'no ROM at the checkout path; native certificate cases mutate a copy of a real ROM'
+    'Test-DqixOptionalFonts.ps1' = 'private FONT_MASK_LIBRARY is absent; 2 optional-font assertions skipped'
+    'Test-DqixFontSealedExport.ps1' = 'no ROM-prepared font data in this checkout'
+    'Test-DqixMapGeometryContract.ps1' = 'no prepared map assets in a ROM-free checkout; map geometry and scene export cases skipped'
+    'Test-DqixGpcVerifier.ps1' = 'UNPACKED ev99_liner.gp1 is absent from this checkout'
+    'Test-DqixObg.ps1' = 'research proof CSV is outside this checkout; synthetic OBG checks ran'
+    'Test-DqixOverlayEvidence.ps1' = 'UNPACKED y9.bin is absent from this checkout'
+    'Test-DqixPlayerPreviewRealSample.ps1' = 'real player-model sample bundle and prepared workspace are absent from this checkout'
+    'Test-DqixPlayerPreviewWorkspaceInventory.ps1' = 'ROM-built equipment inventory index is absent from this checkout'
+    'Test-DqixTextureCoverage.ps1' = 'TEXTURE_EFFECTS ev999993200.nsbmd is absent from this checkout'
+    'Test-DqixTextureEvidence.ps1' = 'UNPACKED ani arrow0.spr is absent from this checkout'
+}
+$isFullGate = [string]::IsNullOrWhiteSpace($SuiteSelectionFile)
+if (!$isFullGate) {
+    if (!(Test-Path -LiteralPath $SuiteSelectionFile -PathType Leaf)) { throw ('Suite selection file is missing: ' + $SuiteSelectionFile) }
+    $wantedSuites = @(Get-Content -LiteralPath $SuiteSelectionFile -Encoding UTF8 | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_.Length -gt 0 })
+    $knownSuites = @{}
+    foreach ($knownSuite in $suites) { $knownSuites[[string]$knownSuite.File] = $true }
+    foreach ($wantedName in $wantedSuites) {
+        if (!$knownSuites.ContainsKey($wantedName)) { throw ('Suite selection names a suite that is not in the gate: ' + $wantedName) }
+    }
+    $filteredSuites = @($suites | Where-Object { $wantedSuites -contains [string]$_.File })
+    if ($filteredSuites.Count -eq 0) { throw 'Suite selection is empty; run the full gate instead.' }
+    $suites = $filteredSuites
+}
 # These suites assert that their own window owns keyboard focus. A second suite that shows a
 # window at the same time can take focus away, so the gate runs each one alone.
 $exclusiveSuites = @('Test-DqixKeyboardEditing.ps1','Test-DqixResearchGuidance.ps1')
@@ -355,20 +390,18 @@ function Invoke-DqixGateBuild {
     $sdk = (& $dotnet --version 2>&1) -join ' '
     if ($LASTEXITCODE -ne 0) { throw ('gate build: dotnet --version failed: ' + $sdk) }
     Write-Output ('GATE-BUILD|start|sdk=' + $sdk.Trim() + '|dotnet=' + $dotnet)
-    foreach ($rid in @('', 'win-x64')) {
-        $buildArgs = @('build', $project, '-c', 'Release', '--nologo', '-v', 'minimal')
-        if ($rid) { $buildArgs += @('-r', $rid) }
-        $buildClock = [Diagnostics.Stopwatch]::StartNew()
-        $buildText = @(& $dotnet @buildArgs 2>&1 | ForEach-Object { [string]$_ })
-        $buildCode = $LASTEXITCODE
-        $label = if ($rid) { $rid } else { 'net10.0-windows' }
-        if ($buildCode -ne 0) {
-            foreach ($line in $buildText) { Write-Output ('GATE-BUILD|output|' + $line) }
-            throw ('gate build failed for ' + $label + ' (exit ' + $buildCode + ').')
-        }
-        Write-Output ('GATE-BUILD|done|' + $label + '|ms=' + [int][Math]::Round($buildClock.Elapsed.TotalMilliseconds))
+    # One compile only: the plain Release output the gate suites read. CI's build:desktop job
+    # already builds Release win-x64 with the same SDK, so the gate does not build it again.
+    $buildArgs = @('build', $project, '-c', 'Release', '--nologo', '-v', 'minimal')
+    $buildClock = [Diagnostics.Stopwatch]::StartNew()
+    $buildText = @(& $dotnet @buildArgs 2>&1 | ForEach-Object { [string]$_ })
+    $buildCode = $LASTEXITCODE
+    if ($buildCode -ne 0) {
+        foreach ($line in $buildText) { Write-Output ('GATE-BUILD|output|' + $line) }
+        throw ('gate build failed for net10.0-windows (exit ' + $buildCode + ').')
     }
-    foreach ($relative in @('src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.dll', 'src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.exe', 'src\DqixDesktop\bin\Release\net10.0-windows\win-x64\DQIXAssetExplorer.dll', 'src\DqixDesktop\bin\Release\net10.0-windows\win-x64\DQIXAssetExplorer.exe')) {
+    Write-Output ('GATE-BUILD|done|net10.0-windows|ms=' + [int][Math]::Round($buildClock.Elapsed.TotalMilliseconds))
+    foreach ($relative in @('src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.dll', 'src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.exe')) {
         $built = Join-Path $repoRoot $relative
         if (Test-Path -LiteralPath $built -PathType Leaf) {
             $hash = (Get-FileHash -LiteralPath $built -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -502,15 +535,39 @@ if ($null -ne $gateError) {
     if (-not [string]::IsNullOrWhiteSpace($JunitPath)) { Write-JunitReport $JunitPath $script:suiteTimings $gateClock.Elapsed.TotalMilliseconds }
     throw $gateError
 }
-if (-not [string]::IsNullOrWhiteSpace($JunitPath)) { Write-JunitReport $JunitPath $script:suiteTimings $gateClock.Elapsed.TotalMilliseconds }
 $summaryClock = [Diagnostics.Stopwatch]::StartNew()
 if($script:skips.Count -gt 0){
     $skipSuites = @($script:skips | Select-Object -ExpandProperty Suite -Unique)
     Write-Output "SKIPS: $($script:skips.Count) skip report(s) from $($skipSuites.Count) suite(s). A skip is not a verified case:"
     foreach($skip in $script:skips){ Write-Output ('  ' + $skip.Suite + ': ' + $skip.Line) }
 }
-$skippedSuites = @($script:suiteTimings | Where-Object { $_.Status -eq 'skipped' }).Count
-Write-Output "PASS: all $($suites.Count) ROM-free readiness suites completed with $($script:skips.Count) skip report(s); $skippedSuites suite(s) logged skipped. A skipped suite is not a pass. Local-ROM clean-room validation remains a separate mandatory binary release gate."
+$failedSuites = @($script:suiteTimings | Where-Object { $_.ExitCode -ne 0 }).Count
+$skippedSuites = @($script:suiteTimings | Where-Object { $_.ExitCode -eq 0 -and $_.Status -eq 'skipped' }).Count
+$passedSuites = @($script:suiteTimings | Where-Object { $_.ExitCode -eq 0 -and $_.Status -ne 'skipped' }).Count
+$totalSuites = @($script:suiteTimings).Count
+$skippedSuiteNames = @($script:suiteTimings | Where-Object { $_.ExitCode -eq 0 -and $_.Status -eq 'skipped' } | ForEach-Object { [string]$_.File })
+$unallowedSkips = @($skippedSuiteNames | Where-Object { -not $script:AllowedSkips.Contains($_) } | Select-Object -Unique)
+$missingAllowed = @()
+if ($isFullGate) {
+    $missingAllowed = @($script:AllowedSkips.Keys | Where-Object { $skippedSuiteNames -notcontains [string]$_ })
+}
+$policyFailures = @()
+if ($failedSuites -gt 0) { $policyFailures += ('failed suites: ' + $failedSuites) }
+if ($unallowedSkips.Count -gt 0) { $policyFailures += ('skipped suites not on the explicit allowlist: ' + ($unallowedSkips -join ', ')) }
+if ($isFullGate) {
+    if ($totalSuites -ne $script:ExpectedSuiteCount) { $policyFailures += ('full gate ran ' + $totalSuites + ' suites, expected ' + $script:ExpectedSuiteCount) }
+    if ($passedSuites -ne $script:ExpectedPassedSuites) { $policyFailures += ('full gate passed ' + $passedSuites + ' suites, the pin is ' + $script:ExpectedPassedSuites + ' passed suites') }
+    if ($skippedSuites -ne $script:AllowedSkips.Count) { $policyFailures += ('full gate skipped ' + $skippedSuites + ' suites, the allowlist has ' + $script:AllowedSkips.Count) }
+    if ($missingAllowed.Count -gt 0) { $policyFailures += ('allowlisted suites did not report skipped: ' + ($missingAllowed -join ', ')) }
+}
+$policyOk = $policyFailures.Count -eq 0
+Write-Output ("GATE-COUNTS|passed=" + $passedSuites + "|skipped=" + $skippedSuites + "|failed=" + $failedSuites + "|total=" + $totalSuites + "|full=" + $(if ($isFullGate) { '1' } else { '0' }) + "|policy=" + $(if ($policyOk) { 'PASS' } else { 'FAIL' }))
+if (!$policyOk) {
+    if (-not [string]::IsNullOrWhiteSpace($JunitPath)) { Write-JunitReport $JunitPath $script:suiteTimings $gateClock.Elapsed.TotalMilliseconds }
+    throw ('ROM-free readiness gate policy failed: ' + ($policyFailures -join '; '))
+}
+Write-Output "PASS: $passedSuites passed, $skippedSuites skipped, $failedSuites failed, of $totalSuites ROM-free readiness suites; all skipped suites are on the explicit allowlist and a skipped suite is not a pass. Local-ROM clean-room validation remains a separate mandatory binary release gate."
+if (-not [string]::IsNullOrWhiteSpace($JunitPath)) { Write-JunitReport $JunitPath $script:suiteTimings $gateClock.Elapsed.TotalMilliseconds }
 $totalMilliseconds = $gateClock.Elapsed.TotalMilliseconds
 $summaryMilliseconds = $summaryClock.Elapsed.TotalMilliseconds
 $suiteRunMilliseconds = 0.0
