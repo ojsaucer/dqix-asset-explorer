@@ -36,7 +36,7 @@ $spec=Get-Content -LiteralPath "$PSScriptRoot\..\data\dqix-release-files.json" -
 # The desktop project compiles every root .cs. Each one must ship, or be named here as an analysis
 # helper that only its own Measure-/Test- script runs. The counts are checked on both sides, so a new
 # helper cannot slip out of the bundle unseen.
-$analysisOnly=@('src/DqixDesktop/Analysis/DqixAdditiveCohort.cs','src/DqixDesktop/Analysis/DqixContactSheet.cs','src/DqixDesktop/Analysis/DqixContextRefinement20261012.cs','src/DqixDesktop/Analysis/DqixCoverage.cs','src/DqixDesktop/Analysis/DqixSymbolNativeAudit.cs','src/DqixDesktop/Analysis/DqixTextureGapAnalysis.cs','src/DqixDesktop/Analysis/DqixTextureRoundTrip.cs','src/DqixDesktop/Semantic/DqixSemanticIndexGenerator.cs')
+$analysisOnly=@('src/DqixDesktop/Analysis/DqixAdditiveCohort.cs','src/DqixDesktop/Analysis/DqixContactSheet.cs','src/DqixDesktop/Analysis/DqixContextRefinement20261012.cs','src/DqixDesktop/Analysis/DqixCoverage.cs','src/DqixDesktop/Analysis/DqixSymbolNativeAudit.cs','src/DqixDesktop/Analysis/DqixTextureGapAnalysis.cs','src/DqixDesktop/Analysis/DqixTextureRoundTrip.cs','src/DqixDesktop/Semantic/DqixSemanticIndexGenerator.cs','src/DqixDesktop/Semantic/DqixSemanticEquipmentItems.cs')
 $srcRoot=Join-Path $codeRoot 'src\DqixDesktop'
 $allSrcCs=@(Get-ChildItem -LiteralPath $srcRoot -Recurse -File -Filter '*.cs' | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | ForEach-Object { 'src/DqixDesktop/' + $_.FullName.Substring($srcRoot.Length+1).Replace('\','/') })
 $applicationSources=@('src/DqixDesktop/DqixJsonSerializer.cs','src/DqixDesktop/DqixPackageJson.cs','src/DqixDesktop/DqixRow.cs','src/DqixDesktop/Program.cs','src/DqixDesktop/SystemWebScriptSerialization.cs',

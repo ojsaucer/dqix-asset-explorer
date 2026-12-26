@@ -2417,7 +2417,9 @@ public sealed class DqixTextureViewer : Form
     private readonly Label sectionHeading = new Label();
     private readonly Button backToAllFiles = new Button { Text = "Back to All Files", AutoSize = true, Name = "BackToAllFiles", AccessibleName = "Back to All Files", Visible = false, Margin = new Padding(12, 3, 4, 3) };
     private readonly Button backToMonsters = new Button { Text = "Back to Monsters", AutoSize = true, Name = "BackToMonsters", AccessibleName = "Back to Monsters", Visible = false, Margin = new Padding(4, 3, 4, 3) };
+    private readonly Button backToEquipment = new Button { Text = "Back to Equipment && Items", AutoSize = true, Name = "BackToEquipment", AccessibleName = "Back to Equipment and Items", Visible = false, Margin = new Padding(4, 3, 4, 3) };
     private TabPage monstersTab;
+    private TabPage equipmentTab;
     private DqixModelButton detailsToggle, shellMode;
     private readonly Button relatedSprite = new Button(), relatedModels = new Button();
     private SplitContainer browserSplit;
@@ -3191,6 +3193,8 @@ public sealed class DqixTextureViewer : Form
     // Verified monster names, established fields and related-resource navigation.
     public DqixMonsterPage MonstersBrowser { get; private set; }
     public bool CanReturnToMonsters { get { return backToMonsters != null && backToMonsters.Visible; } }
+    public DqixEquipmentItemPage EquipmentItemsBrowser { get; private set; }
+    public bool CanReturnToEquipment { get { return backToEquipment != null && backToEquipment.Visible; } }
     // The two media sections: clip summaries and the MODS player. Both pages are ordinary tabs, so the
     // navigation column, the Navigate menu and a click on the tab reach the same page.
     public AnimationsPage AnimationsBrowser { get; private set; }
@@ -7783,6 +7787,15 @@ public sealed class DqixTextureViewer : Form
         monstersTab.Controls.Add(MonstersBrowser);
         tabs.TabPages.Add(monstersTab);
         monstersTab.Enter += delegate { Guard(delegate { EnsureMonstersLoaded(); }); };
+        // Equipment & Items: verified names, index-only sort/filter and related navigation. Appended
+        // after Monsters so every existing tab index is unchanged; the Monsters tab is untouched.
+        equipmentTab = new TabPage("Equipment & Items") { Name = "EquipmentItemsTab" };
+        EquipmentItemsBrowser = new DqixEquipmentItemPage();
+        EquipmentItemsBrowser.OpenResourceHandler = OpenEquipmentResource;
+        EquipmentItemsBrowser.ResourceOpened += delegate { if (backToEquipment != null) backToEquipment.Visible = true; };
+        equipmentTab.Controls.Add(EquipmentItemsBrowser);
+        tabs.TabPages.Add(equipmentTab);
+        equipmentTab.Enter += delegate { Guard(delegate { EnsureEquipmentLoaded(); }); };
         tabs.SelectedIndexChanged += delegate {
             // Preview pause follows the actual tab selection, including section navigation.
             UpdatePreviewPauseState();
@@ -7794,6 +7807,7 @@ public sealed class DqixTextureViewer : Form
             if (tabs.SelectedTab == modelTab) Guard(delegate { NavigateTo("Models"); });
             else if (tabs.SelectedTab == tabs.TabPages["MapTab"]) NavigateTo("Maps");
             else if (tabs.SelectedTab == monstersTab) { Guard(delegate { EnsureMonstersLoaded(); }); if (backToMonsters != null) backToMonsters.Visible = false; }
+            else if (tabs.SelectedTab == equipmentTab) { Guard(delegate { EnsureEquipmentLoaded(); }); if (backToEquipment != null) backToEquipment.Visible = false; }
             else if (ModelBrowser != null) ModelBrowser.Suspend();
             // Reaching the Research tab directly keeps the shared shell mode honest.
             if (tabs.SelectedTab == researchTab)
@@ -7900,6 +7914,8 @@ public sealed class DqixTextureViewer : Form
         headingTools.Controls.Add(backToAllFiles);
         backToMonsters.Click += delegate { Guard(ReturnToMonsters); };
         headingTools.Controls.Add(backToMonsters);
+        backToEquipment.Click += delegate { Guard(ReturnToEquipment); };
+        headingTools.Controls.Add(backToEquipment);
         previewBackgroundLabel = new Label { Text = "2D background (preview only)", AutoSize = true, Margin = new Padding(12, 6, 3, 0) };
         // F-25: these preview controls belong to the preview page, so they scroll with its tools and
         // the inspector heading stays one line. Standing in a row above the pages, they wrapped to three
@@ -8589,6 +8605,7 @@ public sealed class DqixTextureViewer : Form
         ToolStripMenuItem file = new ToolStripMenuItem("&File") { Name = "FileMenu" };
         AddMenuAction(file, "All Files", "FileAllFiles", delegate { Guard(delegate { OpenFamily("All Files"); }); });
         AddMenuAction(file, "Monsters", "FileMonsters", delegate { Guard(delegate { OpenMonstersTab(); }); });
+        AddMenuAction(file, "Equipment && Items", "FileEquipmentItems", delegate { Guard(delegate { OpenEquipmentItemsTab(); }); });
         AddMenuSeparator(file);
         AddMenuAction(file, "Prepare a ROM...", "FilePrepare", delegate { Guard(OpenPreparationDialog); });
         AddMenuAction(file, "Export selected PNGs...", "FileExportSelected", delegate { Guard(ChooseExportFolder); });
@@ -9256,6 +9273,7 @@ public sealed class DqixTextureViewer : Form
     private const string GameFontsHeading = "Game fonts - prepared fi/fd bank pair";
     private const string ResearchHeading = "Research - notes, citations and code references";
     private const string MonstersHeading = "Monsters - verified in-game names, established stats and related resources";
+    private const string EquipmentItemsHeading = "Equipment & Items - verified names, index-only sort and filter, related resources";
 
     // The heading describes what is on screen. Attached family tabs and the Research tab do not go
     // through section navigation, so they set it here instead of leaving the previous section's text.
@@ -9289,6 +9307,7 @@ public sealed class DqixTextureViewer : Form
         if (tabName == "GameFontTab") { SetSectionHeading(GameFontsHeading); return true; }
         if (tabName == "ResearchTab") { SetSectionHeading(ResearchHeading); return true; }
         if (tabName == "MonstersTab") { SetSectionHeading(MonstersHeading); return true; }
+        if (tabName == "EquipmentItemsTab") { SetSectionHeading(EquipmentItemsHeading); return true; }
         return false;
     }
 
@@ -9430,6 +9449,7 @@ public sealed class DqixTextureViewer : Form
             backToAllFiles.Visible = inAllFiles && inspectorTabs.SelectedTab.Name != "AllFilesTab";
         }
         if (backToMonsters != null && inspectorTabs != null && inspectorTabs.SelectedTab == monstersTab) backToMonsters.Visible = false;
+        if (backToEquipment != null && inspectorTabs != null && inspectorTabs.SelectedTab == equipmentTab) backToEquipment.Visible = false;
         RefreshExportMenu();
     }
 
@@ -9474,6 +9494,53 @@ public sealed class DqixTextureViewer : Form
         inspectorTabs.SelectedTab = monstersTab;
         backToMonsters.Visible = false;
         if (MonstersBrowser != null) MonstersBrowser.Focus();
+    }
+
+    void OpenEquipmentItemsTab()
+    {
+        EnsureEquipmentLoaded();
+        if (equipmentTab != null) inspectorTabs.SelectedTab = equipmentTab;
+    }
+
+    void EnsureEquipmentLoaded()
+    {
+        if (EquipmentItemsBrowser == null) return;
+        string workspace = library.ModelOptions == null ? null : library.ModelOptions.Workspace;
+        if (String.IsNullOrEmpty(workspace)) { EquipmentItemsBrowser.SetSemanticIndex(null); return; }
+        if (EquipmentItemsBrowser.Index == null)
+        {
+            if (EquipmentItemsBrowser.ViewStatePath == null && preferences != null)
+                EquipmentItemsBrowser.ViewStatePath = Path.Combine(preferences.StoreDirectory, "equipment-item-view.json");
+            EquipmentItemsBrowser.LoadForWorkspace(workspace);
+        }
+        if (AllFilesBrowser != null && !AllFilesBrowser.IsLoaded && !AllFilesBrowser.IsLoading) AllFilesBrowser.EnsureLoaded();
+    }
+
+    // Equipment/item to model (field and menu), textures, icon, gameplay record and linked equipment:
+    // the existing OpenMember dispatch opens the inventory row in its own viewer. The page and its
+    // selection stay as they were, so Back to Equipment & Items returns to the same entity.
+    string OpenEquipmentResource(string resourceId)
+    {
+        if (AllFilesBrowser == null) return "Equipment & Items: the All Files page is not ready.";
+        Dqix.Working.DqixUniversalInventory inventory = AllFilesBrowser.Inventory;
+        if (inventory == null)
+        {
+            if (!AllFilesBrowser.IsLoading) AllFilesBrowser.EnsureLoaded();
+            return "Equipment & Items: the universal inventory is still loading; select the related item again in a moment.";
+        }
+        DqixInventoryRow row = inventory.Find(resourceId);
+        if (row == null) return "Equipment & Items: resource " + resourceId + " is not in the universal inventory.";
+        string message = OpenMember(row);
+        backToEquipment.Visible = true;
+        return message;
+    }
+
+    void ReturnToEquipment()
+    {
+        if (inspectorTabs == null || equipmentTab == null) return;
+        inspectorTabs.SelectedTab = equipmentTab;
+        backToEquipment.Visible = false;
+        if (EquipmentItemsBrowser != null) EquipmentItemsBrowser.Focus();
     }
 
     // The clear way back from a table or script inspector to the All Files list. The page instance

@@ -69,6 +69,14 @@ namespace Dqix.Working
         public string RenderingSupport;
         public string ExportSupport;
         public int? MonsterNumber, BestiaryNumber, Family, Level, Hp, Mp, Attack, Defense, Agility, Experience, Gold;
+        public int? ItemId, EquipmentId, EquipmentEntryIndex;
+        public string Category = "", CategoryLetter = "", WeaponType = "", WeaponTypeConfidence = "", ModelAvailability = "", SharedModelGroup = "";
+        public readonly List<int> SharedModelItemIds = new List<int>();
+        public string IconResourceId = "", IconRelativePath = "", IconMember = "", IconConfidence = "";
+        public bool IsEquipment { get { return String.Equals(EntityType, "equipment", StringComparison.OrdinalIgnoreCase); } }
+        public bool IsItem { get { return String.Equals(EntityType, "item", StringComparison.OrdinalIgnoreCase); } }
+        /// <summary>Shared model group when recorded, otherwise the model code / model filename stem.</summary>
+        public string ModelGroupValue { get { return !String.IsNullOrEmpty(SharedModelGroup) ? SharedModelGroup : ModelCode; } }
         public int? GeometryComplexity, TextureCount, AnimationCount, VariantCount, SharedModelMonsterCount;
         public int? VertexCount, PolygonCount, TriangleCount, QuadCount, MaterialCount, BoundTextureCount;
         public bool? Metal;
@@ -93,6 +101,14 @@ namespace Dqix.Working
                     DqixSemanticResource package = FindResourceByRole("model-package");
                     if (package != null) name = FileNameOf(package.RelativePath);
                 }
+                if (name.Length == 0 && !String.IsNullOrEmpty(IconMember)) name = IconMember;
+                if (name.Length == 0)
+                    foreach (DqixSemanticResource resource in Resources)
+                    {
+                        if (resource.Role != null && resource.Role.EndsWith("-table", StringComparison.OrdinalIgnoreCase)) continue;
+                        string file = FileNameOf(resource.RelativePath);
+                        if (file.Length > 0) { name = file; break; }
+                    }
                 if (name.Length == 0) name = EntityId;
                 TechnicalCache = name;
                 return name;
@@ -155,6 +171,7 @@ namespace Dqix.Working
         public string Label = "";
         public string Confidence = "";
         public string Detail = "";
+        public string TargetEntityId = "";
     }
 
     public sealed class DqixSemanticIndex
@@ -184,7 +201,13 @@ namespace Dqix.Working
         static readonly string[] NamingRoles = new string[]
         {
             "model", "embedded-texture", "skeletal-animation", "colour-animation", "material-animation",
-            "animation-package", "model-package"
+            "animation-package", "model-package", "icon"
+        };
+        // Roles whose resource rows carry linked entity names and ids in search text.
+        static readonly string[] SearchRoles = new string[]
+        {
+            "model", "embedded-texture", "external-texture", "texture", "skeletal-animation",
+            "colour-animation", "material-animation", "animation-package", "model-package", "icon", "shared-visual-asset"
         };
 
         public bool IsLoaded { get { return Status == StatusLoaded; } }
@@ -475,6 +498,9 @@ namespace Dqix.Working
             Dictionary<string, object> internalMap = Obj(map, "Internal");
             entity.MonsterNumber = Int(internalMap, "MonsterNumber");
             entity.BestiaryNumber = Int(internalMap, "BestiaryNumber");
+            entity.ItemId = Int(internalMap, "ItemId");
+            entity.EquipmentId = Int(internalMap, "EquipmentId");
+            entity.EquipmentEntryIndex = Int(internalMap, "EquipmentEntryIndex");
 
             Dictionary<string, object> metadata = Obj(map, "Metadata");
             entity.Family = Int(metadata, "Family");
@@ -495,6 +521,22 @@ namespace Dqix.Working
             entity.RenderingSupport = NullableText(metadata, "RenderingSupport");
             entity.ExportSupport = NullableText(metadata, "ExportSupport");
             entity.ModelCode = Text(metadata, "SharedModelGroup");
+            entity.Category = Text(metadata, "Category");
+            entity.CategoryLetter = Text(metadata, "CategoryLetter");
+            entity.WeaponType = Text(metadata, "WeaponType");
+            entity.WeaponTypeConfidence = Text(metadata, "WeaponTypeConfidence");
+            entity.ModelAvailability = Text(metadata, "ModelAvailability");
+            entity.SharedModelGroup = Text(metadata, "SharedModelGroup");
+            entity.ItemId = entity.ItemId ?? Int(metadata, "ItemId");
+            entity.SharedModelItemIds.AddRange(IntList(metadata, "SharedModelItemIds"));
+            Dictionary<string, object> itemIcon = Obj(metadata, "ItemIcon");
+            if (itemIcon != null)
+            {
+                entity.IconResourceId = Text(itemIcon, "ResourceId");
+                entity.IconRelativePath = Text(itemIcon, "RelativePath");
+                entity.IconMember = Text(itemIcon, "Member");
+                entity.IconConfidence = Text(itemIcon, "Confidence");
+            }
             Dictionary<string, object> geometry = Obj(metadata, "Geometry");
             if (geometry != null)
             {
@@ -513,6 +555,14 @@ namespace Dqix.Working
                 int dot = file.IndexOf('.');
                 if (dot > 0) entity.ModelCode = file.Substring(0, dot);
             }
+            if (entity.IconResourceId.Length == 0)
+                foreach (DqixSemanticResource iconResource in entity.Resources)
+                    if (String.Equals(iconResource.Role, "icon", StringComparison.OrdinalIgnoreCase))
+                    {
+                        entity.IconResourceId = iconResource.ResourceId; entity.IconRelativePath = iconResource.RelativePath;
+                        entity.IconMember = DqixSemanticEntity.FileNameOf(iconResource.RelativePath); entity.IconConfidence = iconResource.Confidence;
+                        break;
+                    }
             entity.MonsterListNumbers.AddRange(IntList(metadata, "MonsterListNumbers"));
             entity.SharedModelMonsterNumbers.AddRange(IntList(metadata, "SharedModelMonsterNumbers"));
             entity.SameBestiaryMonsterNumbers.AddRange(IntList(metadata, "SameBestiaryMonsterNumbers"));
@@ -560,6 +610,12 @@ namespace Dqix.Working
         static bool IsNamingRole(string role)
         {
             foreach (string known in NamingRoles) if (String.Equals(role, known, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        static bool IsSearchRole(string role)
+        {
+            foreach (string known in SearchRoles) if (String.Equals(role, known, StringComparison.OrdinalIgnoreCase)) return true;
             return false;
         }
 
@@ -673,6 +729,28 @@ namespace Dqix.Working
             text.Append(entity.TechnicalName).Append('\n');
             DqixSemanticResource package = entity.FindResourceByRole("model-package");
             if (package != null) text.Append(DqixSemanticEntity.FileNameOf(package.RelativePath)).Append('\n');
+            if (entity.ItemId.HasValue)
+            {
+                string number = entity.ItemId.Value.ToString(CultureInfo.InvariantCulture);
+                text.Append(number).Append('\n').Append("item ").Append(number).Append('\n');
+            }
+            if (entity.EquipmentId.HasValue) text.Append("equipment ").Append(entity.EquipmentId.Value.ToString(CultureInfo.InvariantCulture)).Append('\n');
+            if (!String.IsNullOrEmpty(entity.Category)) text.Append(entity.Category).Append('\n');
+            if (!String.IsNullOrEmpty(entity.WeaponType)) text.Append(entity.WeaponType).Append('\n');
+            if (!String.IsNullOrEmpty(entity.ModelAvailability)) text.Append(entity.ModelAvailability).Append('\n');
+            if (!String.IsNullOrEmpty(entity.SharedModelGroup)) text.Append(entity.SharedModelGroup).Append('\n');
+            foreach (DqixSemanticResource resource in entity.Resources)
+            {
+                string role = resource.Role ?? "";
+                if (role == "name-table" || role == "equipment-table" || role == "item-table" || role == "gameplay-record") continue;
+                string file = DqixSemanticEntity.FileNameOf(resource.RelativePath);
+                if (file.Length > 0) text.Append(file).Append('\n');
+            }
+            foreach (DqixSemanticRelationship relationship in entity.Relationships)
+            {
+                if (!String.IsNullOrEmpty(relationship.TargetEntityId)) text.Append(relationship.TargetEntityId).Append('\n');
+                if (!String.IsNullOrEmpty(relationship.TargetResourceId)) text.Append(relationship.TargetResourceId).Append('\n');
+            }
             entity.SearchTextCache = text.ToString();
             return entity.SearchTextCache;
         }
@@ -691,7 +769,7 @@ namespace Dqix.Working
                     {
                         bool naming = false;
                         foreach (DqixSemanticResource resource in entity.Resources)
-                            if (String.Equals(resource.ResourceId, pair.Key, StringComparison.Ordinal) && IsNamingRole(resource.Role)) { naming = true; break; }
+                            if (String.Equals(resource.ResourceId, pair.Key, StringComparison.Ordinal) && IsSearchRole(resource.Role)) { naming = true; break; }
                         if (!naming) continue;
                         text.Append(EntitySearchText(entity)).Append('\n');
                     }
@@ -737,6 +815,81 @@ namespace Dqix.Working
                 DqixSemanticResource resource = entity.FindResourceById(relationship.TargetResourceId);
                 string file = resource == null ? relationship.TargetResourceId : DqixSemanticEntity.FileNameOf(resource.RelativePath);
                 items.Add(new DqixMonsterRelatedItem { Kind = "gameplay-record", ResourceId = relationship.TargetResourceId, Label = "Gameplay record [verified]: " + file + " (" + relationship.TargetResourceId + ")", Confidence = relationship.Confidence, Detail = relationship.EvidenceRecord });
+            }
+            return items;
+        }
+
+        /// <summary>
+        /// Related resources for an equipment or item entity: field and menu models, embedded and
+        /// external textures, icon, shared visual assets, gameplay record and the equipment entity link.
+        /// Monsters keep using RelatedItems above.
+        /// </summary>
+        public IList<DqixMonsterRelatedItem> RelatedItemsForEntity(DqixSemanticEntity entity, string language)
+        {
+            if (entity == null) return new List<DqixMonsterRelatedItem>();
+            if (String.Equals(entity.EntityType, "monster", StringComparison.OrdinalIgnoreCase)) return RelatedItems(entity, language);
+            List<DqixMonsterRelatedItem> items = new List<DqixMonsterRelatedItem>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (DqixSemanticResource resource in entity.Resources)
+            {
+                if (!String.Equals(resource.Role, "model", StringComparison.OrdinalIgnoreCase)) continue;
+                string variant = resource.EvidenceRecord.IndexOf("variant=menu", StringComparison.OrdinalIgnoreCase) >= 0 ? "menu"
+                    : resource.EvidenceRecord.IndexOf("variant=field", StringComparison.OrdinalIgnoreCase) >= 0 ? "field" : "model";
+                if (!seen.Add("model|" + resource.ResourceId + "|" + variant)) continue;
+                items.Add(new DqixMonsterRelatedItem { Kind = "model", ResourceId = resource.ResourceId, Label = "Model (" + variant + ") [" + resource.Confidence + "]: " + DqixSemanticEntity.FileNameOf(resource.RelativePath) + " (" + resource.ResourceId + ")", Confidence = resource.Confidence, Detail = resource.RelativePath });
+            }
+            foreach (DqixSemanticResource resource in entity.Resources)
+            {
+                if (!String.Equals(resource.Role, "icon", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!seen.Add("icon|" + resource.ResourceId)) continue;
+                items.Add(new DqixMonsterRelatedItem { Kind = "icon", ResourceId = resource.ResourceId, Label = "Item icon [" + resource.Confidence + "]: " + DqixSemanticEntity.FileNameOf(resource.RelativePath) + " (" + resource.ResourceId + ")", Confidence = resource.Confidence, Detail = resource.RelativePath });
+            }
+            foreach (DqixSemanticResource resource in entity.Resources)
+            {
+                bool embedded = String.Equals(resource.Role, "embedded-texture", StringComparison.OrdinalIgnoreCase);
+                bool external = String.Equals(resource.Role, "external-texture", StringComparison.OrdinalIgnoreCase) || String.Equals(resource.Role, "texture", StringComparison.OrdinalIgnoreCase);
+                if (!embedded && !external) continue;
+                if (!seen.Add("texture|" + resource.ResourceId + "|" + (embedded ? resource.EvidenceRecord : ""))) continue;
+                string label = embedded
+                    ? "Embedded texture [" + resource.Confidence + "]: " + resource.EvidenceRecord + " (in " + resource.ResourceId + ")"
+                    : "Texture [" + resource.Confidence + "]: " + DqixSemanticEntity.FileNameOf(resource.RelativePath) + " (" + resource.ResourceId + ")";
+                items.Add(new DqixMonsterRelatedItem { Kind = "texture", ResourceId = resource.ResourceId, Label = label, Confidence = resource.Confidence, Detail = resource.EvidenceNote });
+            }
+            foreach (DqixSemanticRelationship relationship in entity.Relationships)
+            {
+                string type = relationship.Type ?? "";
+                if (String.Equals(type, "equipment", StringComparison.OrdinalIgnoreCase) && relationship.TargetEntityId.Length > 0)
+                {
+                    if (seen.Add("entity|" + relationship.TargetEntityId))
+                        items.Add(new DqixMonsterRelatedItem { Kind = "entity", TargetEntityId = relationship.TargetEntityId, Label = "Equipment entity [" + relationship.Confidence + "]: " + relationship.TargetEntityId, Confidence = relationship.Confidence, Detail = relationship.EvidenceNote });
+                    continue;
+                }
+                if (String.Equals(type, "gameplay-record", StringComparison.OrdinalIgnoreCase) && relationship.TargetResourceId.Length > 0)
+                {
+                    if (seen.Add("gameplay-record|" + relationship.TargetResourceId))
+                    {
+                        DqixSemanticResource r = entity.FindResourceById(relationship.TargetResourceId);
+                        string file = r == null ? relationship.TargetResourceId : DqixSemanticEntity.FileNameOf(r.RelativePath);
+                        items.Add(new DqixMonsterRelatedItem { Kind = "gameplay-record", ResourceId = relationship.TargetResourceId, Label = "Gameplay record [" + relationship.Confidence + "]: " + file + " (" + relationship.TargetResourceId + ")", Confidence = relationship.Confidence, Detail = relationship.EvidenceRecord });
+                    }
+                    continue;
+                }
+                if (String.Equals(type, "other", StringComparison.OrdinalIgnoreCase) && relationship.TargetResourceId.Length > 0)
+                {
+                    if (seen.Add("shared|" + relationship.TargetResourceId + "|" + relationship.Confidence))
+                    {
+                        DqixSemanticResource r = entity.FindResourceById(relationship.TargetResourceId);
+                        string file = r == null ? relationship.TargetResourceId : DqixSemanticEntity.FileNameOf(r.RelativePath);
+                        items.Add(new DqixMonsterRelatedItem { Kind = "shared-visual-asset", ResourceId = relationship.TargetResourceId, Label = "Shared visual asset [ambiguous]: " + file + " (" + relationship.TargetResourceId + ")", Confidence = relationship.Confidence, Detail = relationship.EvidenceNote });
+                    }
+                    continue;
+                }
+                if ((String.Equals(type, "model", StringComparison.OrdinalIgnoreCase) || String.Equals(type, "texture", StringComparison.OrdinalIgnoreCase) || String.Equals(type, "icon", StringComparison.OrdinalIgnoreCase)) && relationship.TargetResourceId.Length > 0)
+                {
+                    if (entity.FindResourceById(relationship.TargetResourceId) != null) continue;
+                    if (seen.Add(type + "|" + relationship.TargetResourceId))
+                        items.Add(new DqixMonsterRelatedItem { Kind = type, ResourceId = relationship.TargetResourceId, Label = type + " [" + relationship.Confidence + "]: " + relationship.TargetResourceId, Confidence = relationship.Confidence, Detail = relationship.EvidenceNote });
+                }
             }
             return items;
         }
@@ -946,6 +1099,231 @@ namespace Dqix.Working
         }
 
         // Missing (null or empty) values always sort last, ascending or descending.
+        static int CompareText(string left, string right, bool descending)
+        {
+            bool leftMissing = String.IsNullOrEmpty(left), rightMissing = String.IsNullOrEmpty(right);
+            if (leftMissing && rightMissing) return 0;
+            if (leftMissing) return 1;
+            if (rightMissing) return -1;
+            int order = StringComparer.OrdinalIgnoreCase.Compare(left, right);
+            return descending ? -order : order;
+        }
+
+        static int CompareNumber(int? left, int? right, bool descending)
+        {
+            if (!left.HasValue && !right.HasValue) return 0;
+            if (!left.HasValue) return 1;
+            if (!right.HasValue) return -1;
+            int order = left.Value.CompareTo(right.Value);
+            return descending ? -order : order;
+        }
+    }
+
+    /// <summary>
+    /// Pure filter and sort model for the equipment and item catalogue. It reads only index fields
+    /// that the v1.1 index carries (Name, Category, WeaponType, ItemId, ModelAvailability and
+    /// ModelGroup). Attack, Defence, Price and vocation fields are not exposed. Interaction never
+    /// decodes an asset. The whole filtered set is sorted before paging.
+    /// </summary>
+    public sealed class DqixEquipmentItemBrowserModel
+    {
+        public DqixSemanticIndex Index;
+        public string Language = "en";
+        public string SearchText = "";
+        public string EntityTypeFilter = ""; // "" all, "equipment" or "item"
+        public string FilterField = "";
+        public string FilterExpression = "";
+        public string SortField = "Name";
+        public bool SortDescending;
+        public string FilterError = "";
+
+        public static readonly string[] SortFields = new string[] { "Name", "Category", "WeaponType", "ItemId", "ModelAvailability", "ModelGroup" };
+        public static readonly string[] FilterFields = new string[] { "ItemId", "Category", "WeaponType", "ModelAvailability", "ModelGroup" };
+        public static readonly string[] TypeFilters = new string[] { "", "equipment", "item" };
+
+        public DqixEquipmentItemBrowserModel() { }
+        public DqixEquipmentItemBrowserModel(DqixSemanticIndex index) { Index = index; }
+
+        public static string TypeLabel(string type)
+        {
+            if (type == "equipment") return "Equipment";
+            if (type == "item") return "Items";
+            return "All equipment and items";
+        }
+
+        public static string FieldLabel(string field)
+        {
+            switch (field)
+            {
+                case "Name": return "Name";
+                case "Category": return "Category";
+                case "WeaponType": return "Weapon type";
+                case "ItemId": return "Item id";
+                case "ModelAvailability": return "Model availability";
+                case "ModelGroup": return "Model group";
+            }
+            return field ?? "";
+        }
+
+        public static string SortOptionLabel(string field, bool descending)
+        {
+            return FieldLabel(field) + (descending ? " (descending)" : " (ascending)");
+        }
+
+        public static bool ParseSortOption(string option, out string field, out bool descending)
+        {
+            field = "Name"; descending = false;
+            if (String.IsNullOrEmpty(option)) return false;
+            string text = option.Trim();
+            if (text.EndsWith(" (descending)", StringComparison.Ordinal)) { descending = true; text = text.Substring(0, text.Length - " (descending)".Length); }
+            else if (text.EndsWith(" (ascending)", StringComparison.Ordinal)) { text = text.Substring(0, text.Length - " (ascending)".Length); }
+            foreach (string known in SortFields)
+                if (String.Equals(FieldLabel(known), text, StringComparison.OrdinalIgnoreCase)) { field = known; return true; }
+            return false;
+        }
+
+        public static string FieldValue(DqixSemanticEntity entity, string field)
+        {
+            if (entity == null) return "";
+            switch (field)
+            {
+                case "Category": return entity.Category ?? "";
+                case "WeaponType": return entity.WeaponType ?? "";
+                case "ModelAvailability": return entity.ModelAvailability ?? "";
+                case "ModelGroup": return entity.ModelGroupValue ?? "";
+            }
+            return "";
+        }
+
+        public List<DqixSemanticEntity> Evaluate()
+        {
+            FilterError = "";
+            List<DqixSemanticEntity> result = new List<DqixSemanticEntity>();
+            if (Index == null || !Index.IsLoaded) return result;
+            string filterOp = "none"; int[] filterValues = null;
+            bool hasFilterField = !String.IsNullOrEmpty(FilterField);
+            bool knownField = false;
+            if (hasFilterField)
+            {
+                foreach (string field in FilterFields) if (String.Equals(field, FilterField, StringComparison.Ordinal)) { knownField = true; break; }
+                if (!knownField) { FilterError = "Unknown filter field: " + FilterField; return result; }
+                if (FilterField == "ItemId")
+                {
+                    if (!DqixMonsterBrowserModel.TryParseFilter(FilterExpression, out filterOp, out filterValues, out FilterError)) return result;
+                }
+            }
+            string typeWanted = EntityTypeFilter ?? "";
+            if (typeWanted.Length > 0 && typeWanted != "equipment" && typeWanted != "item") { FilterError = "Unknown entity type filter: " + typeWanted; return result; }
+            string textValue = (FilterExpression ?? "").Trim();
+            string[] tokens = (SearchText ?? "").Trim().Split(new char[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            foreach (DqixSemanticEntity entity in Index.Entities)
+            {
+                if (!entity.IsEquipment && !entity.IsItem) continue;
+                if (typeWanted.Length > 0 && !String.Equals(entity.EntityType, typeWanted, StringComparison.OrdinalIgnoreCase)) continue;
+                if (hasFilterField)
+                {
+                    if (FilterField == "ItemId")
+                    {
+                        if (!MatchesNumber(entity.ItemId, filterOp, filterValues)) continue;
+                    }
+                    else if (textValue.Length > 0)
+                    {
+                        string value = FieldValue(entity, FilterField);
+                        if (value.IndexOf(textValue, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    }
+                }
+                if (tokens.Length > 0)
+                {
+                    string haystack = Index.EntitySearchText(entity);
+                    bool all = true;
+                    foreach (string token in tokens)
+                        if (haystack.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0) { all = false; break; }
+                    if (!all) continue;
+                }
+                result.Add(entity);
+            }
+            string mode = String.IsNullOrEmpty(SortField) ? "Name" : SortField;
+            result.Sort(delegate(DqixSemanticEntity a, DqixSemanticEntity b) { return Compare(a, b, mode, SortDescending); });
+            return result;
+        }
+
+        static bool MatchesNumber(int? value, string op, int[] values)
+        {
+            if (op == "none") return true;
+            if (!value.HasValue) return false;
+            int v = value.Value;
+            switch (op)
+            {
+                case ">=": return v >= values[0];
+                case "<=": return v <= values[0];
+                case ">": return v > values[0];
+                case "<": return v < values[0];
+                case "=": return v == values[0];
+                case "range": return v >= values[0] && v <= values[1];
+            }
+            return true;
+        }
+
+        int Compare(DqixSemanticEntity a, DqixSemanticEntity b, string field, bool descending)
+        {
+            int order;
+            if (field == "Name")
+            {
+                // Friendly verified name first; where none exists the technical filename stays.
+                string left = Index.EntityLabel(a, Language, DqixSemanticNameMode.InGame);
+                string right = Index.EntityLabel(b, Language, DqixSemanticNameMode.InGame);
+                order = NaturalCompare(left, right, descending);
+            }
+            else if (field == "ItemId")
+            {
+                order = CompareNumber(a.ItemId, b.ItemId, descending);
+            }
+            else
+            {
+                order = CompareText(FieldValue(a, field), FieldValue(b, field), descending);
+            }
+            if (order != 0) return order;
+            // Stable secondary order: item id ascending, then entity id ordinal.
+            order = CompareNumber(a.ItemId, b.ItemId, false);
+            if (order != 0) return order;
+            return String.CompareOrdinal(a.EntityId, b.EntityId);
+        }
+
+        // Natural order: digit runs compare as numbers, text compares case-insensitively.
+        public static int NaturalCompare(string left, string right, bool descending)
+        {
+            if (String.IsNullOrEmpty(left) && String.IsNullOrEmpty(right)) return 0;
+            if (String.IsNullOrEmpty(left)) return 1;
+            if (String.IsNullOrEmpty(right)) return -1;
+            int i = 0, j = 0, order = 0;
+            while (i < left.Length && j < right.Length && order == 0)
+            {
+                bool digitLeft = left[i] >= '0' && left[i] <= '9';
+                bool digitRight = right[j] >= '0' && right[j] <= '9';
+                if (digitLeft && digitRight)
+                {
+                    int endLeft = i; while (endLeft < left.Length && left[endLeft] >= '0' && left[endLeft] <= '9') endLeft++;
+                    int endRight = j; while (endRight < right.Length && right[endRight] >= '0' && right[endRight] <= '9') endRight++;
+                    int numberLeft = i, numberRight = j;
+                    while (numberLeft + 1 < endLeft && left[numberLeft] == '0') numberLeft++;
+                    while (numberRight + 1 < endRight && right[numberRight] == '0') numberRight++;
+                    int lengthLeft = endLeft - numberLeft, lengthRight = endRight - numberRight;
+                    if (lengthLeft != lengthRight) order = lengthLeft < lengthRight ? -1 : 1;
+                    else order = String.CompareOrdinal(left, numberLeft, right, numberRight, lengthLeft);
+                    if (order == 0) order = (endLeft - i).CompareTo(endRight - j);
+                    i = endLeft; j = endRight;
+                }
+                else
+                {
+                    char cLeft = Char.ToUpperInvariant(left[i]), cRight = Char.ToUpperInvariant(right[j]);
+                    if (cLeft != cRight) order = cLeft < cRight ? -1 : 1;
+                    i++; j++;
+                }
+            }
+            if (order == 0) order = (left.Length - i).CompareTo(right.Length - j);
+            return descending ? -order : order;
+        }
+
         static int CompareText(string left, string right, bool descending)
         {
             bool leftMissing = String.IsNullOrEmpty(left), rightMissing = String.IsNullOrEmpty(right);

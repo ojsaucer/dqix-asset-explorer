@@ -29,7 +29,7 @@ function Get-DqixViewerClosureSupplement {
         'DqixPlayerModelContextResolver.cs','DqixExplicitMeshProvider.cs','DqixExplicitMeshManifest.cs',
         'DqixPlayerStage0.cs','DqixPlayerStage0Panel.cs','DqixPlayerStage1.cs',
         'DqixAudioBrowser.cs','DqixResearchWindow.cs','DqixAllFilesBrowser.cs','DqixResourceAccess.cs','DqixWork.cs',
-        'DqixSemanticIndex.cs','DqixMonsterPage.cs'
+        'DqixSemanticIndex.cs','DqixMonsterPage.cs','DqixEquipmentItemPage.cs'
     )
 }
 function Get-DqixContainerClosureSupplement {
