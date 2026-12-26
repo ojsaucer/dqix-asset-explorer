@@ -89,10 +89,11 @@ try {
         return $drained
     }
 
-    # ---- 1. model rows before and after the Models tab exists ----
-    [void](Collect-Tile 'equipment:20024' 30000)
-    Write-Output ("BEFORE_MODELS_TAB modelBrowserNull={0} images={1} cause=[{2}]" -f ($null -eq $viewer.ModelBrowser), $images.Images.Count, $eq.ThumbnailCauseOf('equipment:20024'))
-    Check 'Before the Models tab exists, a model row shows a cause and no picture' (($null -eq $viewer.ModelBrowser) -and (-not $tileByEntity.ContainsKey('equipment:20024')) -and ($eq.ThumbnailCauseOf('equipment:20024') -match 'model viewer is not ready')) ("modelBrowserNull={0} hasTile={1} cause=[{2}] otherImages={3}" -f ($null -eq $viewer.ModelBrowser), $tileByEntity.ContainsKey('equipment:20024'), $eq.ThumbnailCauseOf('equipment:20024'), $images.Images.Count)
+    # ---- 1. model rows on first open of the tab, then after the Models tab exists ----
+    [void](Collect-Tile 'equipment:20024' 60000)
+    $causeOnOpen = $eq.ThumbnailCauseOf('equipment:20024')
+    Write-Output ("ON_TAB_OPEN modelBrowserNull={0} hasTile={1} images={2} cause=[{3}]" -f ($null -eq $viewer.ModelBrowser), $tileByEntity.ContainsKey('equipment:20024'), $images.Images.Count, $causeOnOpen)
+    Check 'On first open of the Equipment & Items tab, the tab creates the model browser and the model row shows its picture' (($null -ne $viewer.ModelBrowser) -and $tileByEntity.ContainsKey('equipment:20024') -and $causeOnOpen -eq '') ("modelBrowserNull={0} hasTile={1} cause=[{2}] images={3}" -f ($null -eq $viewer.ModelBrowser), $tileByEntity.ContainsKey('equipment:20024'), $causeOnOpen, $images.Images.Count)
     $ensure = $viewer.GetType().GetMethod('EnsureModels', [Reflection.BindingFlags]'Instance,NonPublic')
     $ensure.Invoke($viewer, @())
     [Windows.Forms.Application]::DoEvents()
