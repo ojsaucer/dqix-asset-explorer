@@ -1,6 +1,6 @@
-"""Agent 4 independent check of Agent 1's equipment and item semantic index (generator 1.1).
+"""Agent 4 independent check of Agent 1's equipment and item semantic index (generator 1.2).
 
-Reads the release-generated index (1.1), the raw itemname/archive data on the prepared
+Reads the release-generated index (1.2), the raw itemname/archive data on the prepared
 workspace, and the universal inventory. It does not read Agent 1's code or docs for the
 expected values: every count is recomputed from the index and raw tables.
 
@@ -193,16 +193,16 @@ def main():
     state = json.load(open(os.path.join(index_dir, "state.json"), encoding="utf-8"))
 
     print("== index identity ==")
-    check(idx["Generator"] == "DqixSemanticIndexGenerator/1.1", "generator is 1.1", idx["Generator"])
+    check(idx["Generator"] == "DqixSemanticIndexGenerator/1.2", "generator is 1.2", idx["Generator"])
     check(idx["SchemaVersion"] == 1 and state["SchemaVersion"] == 1, "SchemaVersion stays 1")
     check(idx["Kind"] == "dqix-semantic-index", "kind is dqix-semantic-index")
     check(idx["RomSHA256"] == "a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32", "RomSHA256 matches workspace", idx["RomSHA256"][:16])
     sha = hashlib.sha256(idx_bytes).hexdigest()
     print("INFO index bytes=%d sha256=%s manifest_bytes=%d manifest_sha256=%s source_fingerprint=%s" % (
         len(idx_bytes), sha, os.path.getsize(man_path), hashlib.sha256(open(man_path, "rb").read()).hexdigest(), state["SourceFingerprint"]))
-    check(len(idx_bytes) == 37160931, "index byte size 37,160,931", str(len(idx_bytes)))
-    check(state["SourceFingerprint"].startswith("bf8848e2"), "SourceFingerprint starts bf8848e2", state["SourceFingerprint"][:16])
-    check(os.path.getsize(man_path) == 95235, "manifest byte size 95,235", str(os.path.getsize(man_path)))
+    check(len(idx_bytes) == 40690029, "index byte size 40,690,029", str(len(idx_bytes)))
+    check(state["SourceFingerprint"].startswith("90c42a7c"), "SourceFingerprint starts 90c42a7c", state["SourceFingerprint"][:16])
+    check(os.path.getsize(man_path) == 162741, "manifest byte size 162,741", str(os.path.getsize(man_path)))
 
     print("== entity counts ==")
     ents = idx["Entities"]
@@ -286,10 +286,10 @@ def main():
     eq_unres = [e for e in eq if (e.get("Metadata") or {}).get("UnresolvedRelationships")]
     it_unres = [e for e in it if (e.get("Metadata") or {}).get("UnresolvedRelationships")]
     check(mon_unres == 5 and mon_unres_ent == 1 and man.get("UnresolvedCount") == 5 and len(man.get("Unresolved", [])) == 5, "monster unresolved rows stay 5 (all on monster:0900), manifest agrees", "rows=%d entities=%d" % (mon_unres, mon_unres_ent))
-    check(len(eq_unres) == 246, "246 equipment entities have unresolved relations", str(len(eq_unres)))
-    check(len(it_unres) == 480, "480 item entities have unresolved relations", str(len(it_unres)))
+    check(len(eq_unres) == 244, "244 equipment entities have unresolved relations", str(len(eq_unres)))
+    check(len(it_unres) == 478, "478 item entities have unresolved relations", str(len(it_unres)))
     cov = man.get("EquipmentItemCoverage", {})
-    check(len(cov.get("Unresolved", [])) == 480, "manifest EquipmentItemCoverage.Unresolved 480 entries", str(len(cov.get("Unresolved", []))))
+    check(len(cov.get("Unresolved", [])) == 478, "manifest EquipmentItemCoverage.Unresolved 478 entries", str(len(cov.get("Unresolved", []))))
 
     print("== model availability and model links ==")
     def classes(rows):
