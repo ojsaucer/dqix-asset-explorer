@@ -413,13 +413,18 @@ public static class DqixPlayerStage0Attachments
     }
 
     // Shield attachment. The shield is absent from wpnpos.bin, so no ROM offset or turn is
-    // invented. chara_pd has the native left-hand bone weaponL (node 7) and overlay 23's
-    // chara_pd figure draw (func_ov023_021e5628) resolves both weaponR and weaponL; the sword
-    // already mounts on weaponR from that evidence, and the shield mounts on weaponL with
-    // zero local offset. chara_pc has no weaponL node: its 14-bone rig names arm1L, which is
-    // also a bone slot in wpnpos.bin and is the left-side counterpart of the sword's arm1R
-    // placement, so the shield mounts on arm1L with zero local offset. The bone choice is
-    // inferred from the rig names and overlay draw lookup, not from a shield-specific trace.
+    // invented. Static trace of overlay 23 (decoded at base 0x21d8a40): the figure draw
+    // func_ov023_021e5628 resolves the six figure slot names 'head' (0x21fdcef), 'arm2R',
+    // 'arm2L', 'weaponR', 'weaponL' (0x21fdd08) and 'chest' (0x21fdd10) through the name lookup
+    // at 0x207ea38 and calls the slot attach helper 0x20b6c3c; the weaponL lookup is at
+    // 0x21e5870-0x21e58b4. chara_pd has the native left-hand bone weaponL (node 7), so the
+    // shield mounts on weaponL with zero local offset. chara_pc has no weaponL node: its
+    // 14-bone rig names arm1L, which is also a bone slot in wpnpos.bin and is the left-side
+    // counterpart of the sword's arm1R placement, so the shield mounts on arm1L with zero local
+    // offset. Missing dependency: no traced call site binds the shield model d_s009 / p_s009 or
+    // object 29 to the weaponL or arm1L slot, and no overlay or runtime record lists a shield
+    // slot; the bone choice is inferred from the rig names and the overlay lookup, not from a
+    // shield-specific trace.
     public static DqixPlayerStage0Attachment ResolveShield(string rigId)
     {
         string rig = DqixPlayerStage0Catalog.NormalizeRig(rigId);
@@ -430,12 +435,12 @@ public static class DqixPlayerStage0Attachments
         if (rig == DqixPlayerStage0Catalog.RigPd)
         {
             attachment.BoneName = "weaponL";
-            attachment.Evidence = "shield bone weaponL (left-hand weapon bone, native chara_pd rig node 7; overlay 23 draw func_ov023_021e5628 resolves weaponL on the chara_pd figure; shield absent from wpnpos.bin so zero local offset; bone choice inferred from the rig and overlay lookup, not a shield-specific trace).";
+            attachment.Evidence = "shield bone weaponL (left-hand weapon bone, native chara_pd rig node 7; overlay 23 draw func_ov023_021e5628 resolves weaponL at 0x21e5870-0x21e58b4 through the name lookup 0x207ea38 and calls 0x20b6c3c; shield absent from wpnpos.bin so zero local offset; missing dependency: no traced call site binds d_s009 or object 29 to weaponL, so the bone is inferred from the rig and the overlay lookup, not from a shield-specific trace).";
         }
         else
         {
             attachment.BoneName = "arm1L";
-            attachment.Evidence = "shield bone arm1L (left forearm node on the 14-bone chara_pc rig; named as a bone slot in wpnpos.bin and the left-side counterpart of the sword's arm1R placement; shield absent from wpnpos.bin so zero local offset; bone choice inferred, not a shield-specific trace).";
+            attachment.Evidence = "shield bone arm1L (left forearm node on the 14-bone chara_pc rig; named as a bone slot in wpnpos.bin and the left-side counterpart of the sword's arm1R placement; shield absent from wpnpos.bin so zero local offset; missing dependency: overlay 23 func_ov023_021e5628 resolves weaponL but not arm1L, and no traced call site binds p_s009 to arm1L, so the bone is inferred, not a shield-specific trace).";
         }
         return attachment;
     }

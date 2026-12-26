@@ -130,7 +130,7 @@ public static class DqixPlayerStage1Catalog
 
     static string HatEvidence(string rigId)
     {
-        return "headgear family m (d_m304/p_m304; 142 exact d_/p_ pairs in the manifests); the chara_pd cold-start runtime batch (frame 1659) loaded d_m304 with the dressed figure. Tall hat mesh (pd bounds x -6.00..6.00, y -0.15..13.41, z -6.53..5.94, 290 verts both parts) with two NSBTX textures; it hides the hair when worn. Optional and off by default; attachment to bone head is inferred.";
+        return "headgear family m (d_m304/p_m304; 142 exact d_/p_ pairs in the manifests); the chara_pd cold-start runtime batch (frame 1659) loaded d_m304 with the dressed figure. Tall hat mesh (pd bounds x -6.00..6.00, y -0.15..13.41, z -6.53..5.94, 290 verts both parts) with two NSBTX textures; it hides the hair when worn. Overlay 23 draw func_ov023_021e5628 resolves the figure slot 'head' (0x21fdcef) through the name lookup 0x207ea38 and calls 0x20b6c3c (head lookup at 0x21e5718-0x21e5744), and the hat sits on the head slot. Optional and off by default; missing dependency: no traced call site binds d_m304 or p_m304 to the head slot, so attachment to bone head is inferred.";
     }
 
     public static DqixPlayerStage1Part HatPart(string rigId)
