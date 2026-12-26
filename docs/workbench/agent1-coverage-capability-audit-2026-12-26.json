@@ -1,0 +1,148 @@
+{
+    "Kind":  "dqix-coverage-capability-audit",
+    "Date":  "2026-12-26",
+    "Verdict":  "PASS",
+    "ViolationCount":  0,
+    "Violations":  [
+
+                   ],
+    "Ledger":  {
+                   "Path":  "coverage-ledger.csv",
+                   "Rows":  104031,
+                   "NonGap":  96568,
+                   "Gap":  7463
+               },
+    "Capabilities":  {
+                         "resource_discovery":  {
+                                                    "Unit":  "occurrence",
+                                                    "Pass":  104031,
+                                                    "Status":  "measured from ledger discovery column"
+                                                },
+                         "raw_extraction":  {
+                                                "Unit":  "non-gap occurrence",
+                                                "Pass":  96571,
+                                                "Status":  "measured from raw_export + hash match"
+                                            },
+                         "structural_decoding":  {
+                                                     "Unit":  "occurrence",
+                                                     "Pass":  87628,
+                                                     "Partial":  3652,
+                                                     "NotRun":  5288,
+                                                     "ReaderYes":  60586,
+                                                     "GeometryYes":  27042
+                                                 },
+                         "geometry_rendering":  {
+                                                    "Unit":  "occurrence",
+                                                    "Pass":  27042,
+                                                    "FlatShadedOnly":  8662,
+                                                    "Note":  "flat-shaded pass proves geometry only"
+                                                },
+                         "textured_rendering":  {
+                                                    "Unit":  "occurrence",
+                                                    "Pass":  0,
+                                                    "Status":  "not_run / not_verified; no material binding manifest"
+                                                },
+                         "animation_compatibility":  {
+                                                         "Unit":  "animation clip or animated entity",
+                                                         "Pass":  0,
+                                                         "Status":  "not_run / not_verified; no playback manifest"
+                                                     },
+                         "common_format_export":  {
+                                                      "Unit":  "non-gap occurrence",
+                                                      "Pass":  93585,
+                                                      "No":  2983,
+                                                      "NotRun":  0,
+                                                      "NotApplicable":  7463
+                                                  },
+                         "export_fidelity":  {
+                                                 "Unit":  "exported file",
+                                                 "Pass":  0,
+                                                 "Status":  "not_run; no per-row fidelity manifest"
+                                             },
+                         "production_gui_accessibility":  {
+                                                              "Unit":  "non-gap occurrence",
+                                                              "Pass":  0,
+                                                              "NotVerified":  104031,
+                                                              "NotApplicable":  0
+                                                          },
+                         "independent_verification":  {
+                                                          "Unit":  "evidence claim",
+                                                          "Pass":  96571,
+                                                          "Note":  "raw-byte hash verification only; rendered/export/GUI independence not run"
+                                                      },
+                         "semantic_naming":  {
+                                                 "Unit":  "semantic entity",
+                                                 "EquipmentDefinitions":  944,
+                                                 "ItemDefinitions":  1178,
+                                                 "EquipmentItemVerifiedNameEntries":  10610,
+                                                 "TotalVerifiedNameEntriesIncludingMonsters":  12795,
+                                                 "Status":  "equipment/item verified from committed relationship manifest; monster from workspace semantic-index doc"
+                                             },
+                         "resource_relationship_resolution":  {
+                                                                  "Unit":  "relationship edge",
+                                                                  "EquipmentVerified":  960,
+                                                                  "ItemVerified":  2138,
+                                                                  "EquipmentInferred":  3988,
+                                                                  "ItemInferred":  4220,
+                                                                  "EquipmentAmbiguous":  3,
+                                                                  "ItemAmbiguous":  3
+                                                              }
+                     },
+    "PreviewStates":  {
+                          "PreviewYes":  94684,
+                          "PreviewNo":  9347,
+                          "PreviewNoNonGap":  1884,
+                          "PreviewNoGap":  7463,
+                          "PreviewNoClassification":  {
+                                                          "gap_not_applicable":  7463,
+                                                          "assembled_area_unit":  667,
+                                                          "empty_geometry":  160,
+                                                          "empty_geometry_zero_triangles":  157,
+                                                          "empty_geometry_no_visible_pixels":  3,
+                                                          "blank_png":  0,
+                                                          "flat_shaded_only":  0,
+                                                          "other_named_refusal":  1057,
+                                                          "unclassified":  0
+                                                      },
+                          "PreviewYesStates":  {
+                                                   "geometry_only_flat_shaded":  8662,
+                                                   "reader_only":  60586,
+                                                   "reader_partial_only":  3652,
+                                                   "partial_reader_with_visible_geometry":  126,
+                                                   "rendered_visible_geometry_other":  18254,
+                                                   "rendered_bitmap_or_other":  3404,
+                                                   "textured_rendering_verified":  0
+                                               },
+                          "BlankPngPixelDetection":  {
+                                                         "PngEvidenceMapSupplied":  false,
+                                                         "Checked":  0,
+                                                         "Blank":  0,
+                                                         "Rendered":  0,
+                                                         "BlankIds":  [
+
+                                                                      ],
+                                                         "Note":  "Preview probe deletes each temporary PNG and the manifest stores no output path. Pixel blank state is not checked for the 94,684 preview-pass rows unless -PngEvidenceCsv is supplied. The 3 background-only PNG passes from the 2026-12-25 supplement are revoked in the scoped manifest as no visible pixels."
+                                                     },
+                          "RevokedBackgroundOnlyPasses":  {
+                                                              "Count":  3,
+                                                              "ResourceIds":  [
+                                                                                  "fat:6046!16",
+                                                                                  "fat:6047!19",
+                                                                                  "fat:6050!14"
+                                                                              ]
+                                                          },
+                          "ManifestPassTotals":  {
+                                                     "Canonical":  82963,
+                                                     "Scoped":  11721,
+                                                     "Total":  94684,
+                                                     "PreviousUnscoped":  11724
+                                                 }
+                      },
+    "MapAssembledUnit":  {
+                             "AreasSurveyed":  669,
+                             "ExportedAreas":  659,
+                             "FailedAreas":  10,
+                             "LedgerMapRows":  667,
+                             "DistinctLedgerMapAreas":  667
+                         }
+}

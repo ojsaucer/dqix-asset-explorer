@@ -113,9 +113,16 @@ powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File scripts\Test-DqixSe
 Measured (headless; GUI not opened, no exe built):
 - Generator: `complete SchemaVersion=1 Entities=2560 VerifiedNames=12795 Inferred=13627 Ambiguous=6 Unresolved=5 Equipment=944 Items=1178 SourceFingerprint=90c42a7cf3529b884dce7f2d46e6a20cdc1372cc71261d78a7f3ee2555634248`.
 - Workspace `SEMANTIC_INDEX\semantic-index.json`: 40,690,029 B, SHA-256
-  `fe970f6b66d6383c58e2f3e50c6f171c3650d99d0807b5078def006bddf3d5f6`.
+  `fe970f6b66d6383c58e2f3e50c6f171c3650d99d0807b5078def006bddf3d5f6`. This is a
+  point-in-time observation: `GeneratedUtc` `2026-12-26T13:56:35.4142299Z` is inside the file,
+  so every rebuild has a different hash. The index lives in the workspace and is not committed.
 - Workspace `SEMANTIC_INDEX\semantic-index.manifest.json`: 162,741 B, SHA-256
-  `ffde33e43d7fcd6bd14dea3f7420b1848d95eb5d7f55abcdebdcd5162c44c60c`.
+  `ffde33e43d7fcd6bd14dea3f7420b1848d95eb5d7f55abcdebdcd5162c44c60c`. Point-in-time
+  observation with `GeneratedUtc` `2026-12-26T13:56:37.8239169Z`; not committed.
+- Reproducible facts: entities 2,560 (438 monsters, 944 equipment, 1,178 items); verified names
+  12,795; inferred relationship rows 13,627; ambiguous 6; monster unresolved 5; equipment 960
+  verified rows; items 2,138 verified rows; source fingerprint
+  `90c42a7cf3529b884dce7f2d46e6a20cdc1372cc71261d78a7f3ee2555634248`.
 - `tests/agent1/Verify-DqixEquipmentItemSemanticIndex.ps1`: PASS, 46,958 checks on the
   workspace index.
 - `scripts/Test-DqixSemanticIndex.ps1` gate mode: PASS, 8 synthetic contract checks.

@@ -61,9 +61,10 @@ After (measured on the prepared workspace, ROM SHA-256 `a5bbe96f...`):
 - Total entities 2,560; verified names 12,795; inferred relationship rows 13,627; ambiguous
   relationship rows 6 (3 shared visual asset candidates x equipment+item entity); monster
   `Unresolved` stays 5. Relationship rows by type/confidence are in the relationship manifest:
-  equipment has 3,988 inferred rows (icons 753, models 1,268, textures 1,967) and 949 verified
-  rows; items add 985 item icons and 4,220 inferred rows total, plus 944 verified `equipment`
-  links to equipment entities.
+  equipment has 3,988 inferred rows (icons 753, models 1,268, textures 1,967) and 960 verified
+  rows (944 gameplay-record + 5 model + 11 texture); items have 2,138 verified rows (1,178
+  gameplay-record + 5 model + 11 texture + 944 `equipment` links) and 4,220 inferred rows
+  (icons 985, models 1,268, textures 1,967).
 - Categories with no dedicated model (equipment): accessory 52, body 27, footwear 14, gloves 16,
   head 13, legwear 8, shield 10, weapon 93; items add tool 234 (all tools).
 - Icons: equipment 753 linked / 191 missing; items 985 linked / 193 missing.
@@ -102,10 +103,10 @@ py -c "import json; m=json.load(open(r'$ws\SEMANTIC_INDEX\semantic-index.manifes
 ```
 
 Measured output (automated/headless, not manual GUI):
-- Generator: `complete SchemaVersion=1 Entities=2560 VerifiedNames=12795 Inferred=13627 Ambiguous=6 Unresolved=5 Equipment=944 Items=1178 SourceFingerprint=bf8848e2...`.
-- Index: `semantic-index.json` 37,160,931 B SHA-256
-  `576280c5731f67d558430435b9ef1d979ed669085a1fb87e7f6633bc07475dc4`; manifest 95,235 B
-  SHA-256 `886d81072ca95049e6b4c26b4e9d683f17f186008c58932e3afa06ca2dce78`.
+- Generator: `complete SchemaVersion=1 Entities=2560 VerifiedNames=12795 Inferred=13627 Ambiguous=6 Unresolved=5 Equipment=944 Items=1178 SourceFingerprint=bf8848e2a74edbf34a08639b7e4a89203c2ab2c73ce708f498091b60b6a14e3d`.
+- The generated index is not committed; it lives in the workspace `$ws\SEMANTIC_INDEX` and is rebuilt for each workspace. A file SHA-256 includes the `GeneratedUtc` timestamp, so it changes on every rebuild even when the content counts are identical. Treat any file hash as a point-in-time observation, not reproducible evidence.
+- Reproducible facts for the 1.1 run: 2,560 entities (438 monsters, 944 equipment, 1,178 items); 12,795 verified names; 13,627 inferred and 6 ambiguous relationship rows; 5 monster unresolved entries; `semantic-index.json` 37,160,931 B; `semantic-index.manifest.json` 95,235 B; source fingerprint `bf8848e2a74edbf34a08639b7e4a89203c2ab2c73ce708f498091b60b6a14e3d`.
+- The 1.1 workspace files were overwritten by the 1.2 run (index `GeneratedUtc` 2026-12-26T13:56:35.4142299Z; manifest `GeneratedUtc` 2026-12-26T13:56:37.8239169Z). The earlier 1.1 file SHA-256 values are withdrawn: no committed copy exists and their generation UTC time was not recorded with them.
 - `tests/agent1/Verify-DqixEquipmentItemSemanticIndex.ps1`: PASS, 42,511 checks.
 - `scripts/Test-DqixSemanticIndex.ps1` gate mode: PASS, 8 synthetic contract checks.
 - Real workspace contract test: PASS, `validated entities=2560 monsters=438 equipment=944
@@ -118,7 +119,8 @@ Measured output (automated/headless, not manual GUI):
 `docs/workbench/agent1-equipment-item-relationship-manifest-2026-12-26.json` holds source and
 output hashes, coverage per language and class, relationship counts by type/confidence,
 preserved and traced mappings, shared asset counts, unresolved IDs by gap and rule gaps. It has
-no ROM name dump and no absolute machine path.
+no ROM name dump and no absolute machine path. Commit `66cd4f9` updated it to generator 1.2;
+the output hashes in it are point-in-time hashes of the workspace files, not committed files.
 
 ## 5. Remaining gaps
 
@@ -126,8 +128,8 @@ no ROM name dump and no absolute machine path.
   family; 181 have no own-number part. Shared model assignment is not established.
 - 234 tools have no 3D model family in `chara_pc`/`chara_pd`; icon and gameplay records only.
 - 191 equipment and 193 item icons have no `d_<letter><nnn>.spr` member; not guessed.
-- 2 embedded texture checks failed material binding parse (`equipment:13028` menu `d_b028.nsbmd`;
-  `equipment:20812` field `p_w812.nsbmd`); recorded as unresolved, model links remain.
+- 2 embedded texture checks failed material binding parse at 1.1 (`equipment:13028` menu `d_b028.nsbmd`;
+  `equipment:20812` field `p_w812.nsbmd`); closed in generator 1.2 (`66cd4f9`).
 - `itemdt_b_es.nat` names block holds 180 names for 183 entries; names are joined from
   `itemname_es.nat` by item id instead.
 - 3 shared visual asset candidates remain `ambiguous` (hair family for `12193`, body family for

@@ -782,6 +782,10 @@ public static class DqixCovGapExports
                 throw new InvalidDataException("NCER cell bank is not fully decoded (cells " + bank.Cells.Count + "/" + bank.CellCount + ").");
             if (palette.Bits != tiles.Bits)
                 throw new InvalidDataException("NCGR bit depth " + tiles.Bits + " differs from NCLR bit depth " + palette.Bits + ".");
+            int expectedMapping = (bank.MappingMode << 20) | 0x10;
+            if (tiles.Mapping != (uint)expectedMapping)
+                throw new InvalidDataException("NCER mapping mode " + bank.MappingMode + " differs from NCGR OBJ mapping 0x" + tiles.Mapping.ToString("x") + ".");
+            int tileUnit = 1 << bank.MappingMode;
             bool[] covered = new bool[tiles.Count];
             foreach (DqixNitroCellEntry cell in bank.Cells)
             {
@@ -794,12 +798,13 @@ public static class DqixCovGapExports
                     if (Array.IndexOf(palette.Banks, obj.PaletteBank) < 0)
                         throw new InvalidDataException("NCER cell " + cell.Index + " names palette bank " + obj.PaletteBank + ", which " + Leaf(nclr.Name) + " does not hold.");
                     int cols = obj.Width / 8, rows = obj.Height / 8;
-                    int maxTile = obj.TileIndex + (rows - 1) * cols + (cols - 1);
-                    if (obj.TileIndex < 0 || maxTile >= tiles.Count)
+                    int baseTile = obj.TileIndex * tileUnit;
+                    int maxTile = baseTile + (rows - 1) * cols + (cols - 1);
+                    if (baseTile < 0 || maxTile >= tiles.Count)
                         throw new InvalidDataException("NCER cell " + cell.Index + " object references tile " + maxTile + ", outside " + tiles.Count + " NCGR tile(s).");
                     for (int y = 0; y < rows; y++)
                         for (int x = 0; x < cols; x++)
-                            covered[obj.TileIndex + y * cols + x] = true;
+                            covered[baseTile + y * cols + x] = true;
                 }
             }
             int coveredCount = 0;
