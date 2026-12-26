@@ -409,7 +409,16 @@ function Test-2_1 {
     $plist.Add($p1); $plist.Add($p2)
     $scene = New-Object 'DqixAreaScenes+Scene'
     $mtlDir = Join-Path $run 't21-mtl'; [void][IO.Directory]::CreateDirectory($mtlDir)
-    $margs = @($mtlDir, 'T21', $scene.PSObject.BaseObject, $plist.PSObject.BaseObject, [Threading.CancellationToken]::None, '', 0)
+    # Build an explicit object[] with BaseObject values: a PowerShell array literal wraps
+    # values in PSObject and MethodInfo.Invoke then fails to convert them.
+    $margs = New-Object 'object[]' 7
+    $margs[0] = [string]$mtlDir
+    $margs[1] = [string]'T21'
+    $margs[2] = $scene.PSObject.BaseObject
+    $margs[3] = $plist.PSObject.BaseObject
+    $margs[4] = [Threading.CancellationToken]::None
+    $margs[5] = [string]''
+    $margs[6] = [int]0
     [void]$writeMtl.Invoke($null, $margs)
     $mtlText = [IO.File]::ReadAllText([string]$margs[5])
     $mtlCount = ([regex]::Matches($mtlText, '(?m)^newmtl\s')).Count
