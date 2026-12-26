@@ -2034,6 +2034,19 @@ namespace Dqix.Working
             }
         }
 
+        static string SiblingGroupKey(DqixInventoryRow row)
+        {
+            if (row == null) return "";
+            string parent = row.ParentResourceId ?? "";
+            if (parent.Length > 0) return "P:" + parent;
+            // Root rows with no parent id keep the old sibling behaviour only within the same
+            // container and folder, instead of grouping every top-level row into one bucket.
+            string path = (row.OriginalPath ?? "").Replace('\\', '/');
+            int slash = path.LastIndexOf('/');
+            string folder = slash > 0 ? path.Substring(0, slash) : "";
+            return "E:" + (row.SourceContainer ?? "") + "|" + folder;
+        }
+
         void ApplyInventory(DqixUniversalInventory value, string path, long milliseconds)
         {
             inventory = value;
@@ -2045,12 +2058,13 @@ namespace Dqix.Working
             {
                 foreach (DqixInventoryRow siblingRow in value.Entries)
                 {
-                    if (siblingRow == null || String.IsNullOrWhiteSpace(siblingRow.ParentResourceId)) continue;
+                    if (siblingRow == null) continue;
+                    string groupKey = SiblingGroupKey(siblingRow);
                     List<DqixInventoryRow> group;
-                    if (!siblingIndex.TryGetValue(siblingRow.ParentResourceId, out group))
+                    if (!siblingIndex.TryGetValue(groupKey, out group))
                     {
                         group = new List<DqixInventoryRow>();
-                        siblingIndex[siblingRow.ParentResourceId] = group;
+                        siblingIndex[groupKey] = group;
                     }
                     group.Add(siblingRow);
                 }
@@ -2653,12 +2667,13 @@ namespace Dqix.Working
             {
                 foreach (DqixInventoryRow indexed in inventory.Entries)
                 {
-                    if (indexed == null || String.IsNullOrWhiteSpace(indexed.ParentResourceId)) continue;
+                    if (indexed == null) continue;
+                    string indexedKey = SiblingGroupKey(indexed);
                     List<DqixInventoryRow> indexedGroup;
-                    if (!built.TryGetValue(indexed.ParentResourceId, out indexedGroup))
+                    if (!built.TryGetValue(indexedKey, out indexedGroup))
                     {
                         indexedGroup = new List<DqixInventoryRow>();
-                        built[indexed.ParentResourceId] = indexedGroup;
+                        built[indexedKey] = indexedGroup;
                     }
                     indexedGroup.Add(indexed);
                 }
@@ -2670,10 +2685,10 @@ namespace Dqix.Working
         List<DqixTextureMemberSource> ReadSiblingSources(DqixResourceSession session, DqixInventoryRow row)
         {
             List<DqixTextureMemberSource> sources = new List<DqixTextureMemberSource>();
-            if (inventory == null || row == null || String.IsNullOrWhiteSpace(row.ParentResourceId)) return sources;
+            if (inventory == null || row == null) return sources;
             EnsureSiblingIndex();
             List<DqixInventoryRow> group;
-            if (!siblingIndex.TryGetValue(row.ParentResourceId, out group)) return sources;
+            if (!siblingIndex.TryGetValue(SiblingGroupKey(row), out group)) return sources;
             foreach (DqixInventoryRow sibling in group)
             {
                 if (sibling == null || Object.ReferenceEquals(sibling, row)) continue;
