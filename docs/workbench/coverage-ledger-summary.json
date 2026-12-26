@@ -7,14 +7,14 @@
                    "SchemaVersion":  2,
                    "RowCount":  104031,
                    "NonGapRowCount":  96568,
-                   "Bytes":  49327072,
-                   "SHA256":  "b30900587c5093d3e7f310446c39c04452dd151b3137ae25dc577f48ec918595",
+                   "Bytes":  49549851,
+                   "SHA256":  "e38bf69adbc9383c53ba6e3e2a9ffd85894b9dea9e5b559f6b4147345f769c19",
                    "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                },
     "SummaryMarkdown":  {
                             "Path":  "docs/workbench/coverage-ledger-summary.md",
-                            "Bytes":  66767,
-                            "SHA256":  "63d7e7ddba168bf3c88b1963d3979070592ea6ceb44de42a1c4c7af4d2bd4e07",
+                            "Bytes":  71889,
+                            "SHA256":  "77b4c5de3fb0b85ee10edfc7bb919b0f8b4228d4eae4934af00a6961d79df6ab",
                             "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                         },
     "Inventory":  {
@@ -497,39 +497,39 @@
                              "Name":  "preview",
                              "Column":  "preview",
                              "Definition":  "A recorded per-row proof shows the specialized viewer/read path produced the row preview.",
-                             "MeasuredRule":  "yes only for per-row proof records: the 3 named headless panel rows plus PASS rows from the Agent 2 per-row preview manifest at docs/workbench/manifests/agent2-preview-manifest.csv (104,031 rows: 82,963 pass, 21,068 refused); a preview pass is accepted only when status is PASS, content_sha256 equals the canonical inventory SHA-256, inventory_sha256 equals the pin, scope is full_row and any supplied output_sha256 is a 64-hex hash; no when a per-row preview record says refused/fail or a pass is rejected; otherwise not_measured. Overlaps with the named proof rows are counted once. Family-level aggregate proof is kept separate in preview_family_run.",
+                             "MeasuredRule":  "yes only for per-row proof records: the 3 named headless panel rows plus PASS rows from the Agent 2 per-row preview manifest at docs/workbench/manifests/agent2-preview-manifest.csv (104,031 rows: 82,963 pass, 21,068 refused) and the scoped preview completion manifest overlay (13,605 rows: final pass 11,721, refused 1,884; previous unscoped pass 11,724, refused 1,881); a preview pass is accepted only when status is PASS, content_sha256 equals the canonical inventory SHA-256, inventory_sha256 equals the pin, scope is full_row, visible_geometry or partial and any supplied output_sha256 is a 64-hex hash; scope none is a refusal, never a pass; no when a per-row preview record says refused/fail or a pass is rejected; otherwise not_measured. Overlaps with the named proof rows are counted once. Family-level aggregate proof is kept separate in preview_family_run.",
                              "CountsAllRows":  {
-                                                   "yes":  94687,
-                                                   "no":  9344,
+                                                   "yes":  94684,
+                                                   "no":  9347,
                                                    "not_measured":  0,
                                                    "not_applicable":  0,
                                                    "not_verified":  0
                                                },
                              "CountsNonGapRows":  {
-                                                      "yes":  94687,
-                                                      "no":  1881,
+                                                      "yes":  94684,
+                                                      "no":  1884,
                                                       "not_measured":  0,
                                                       "not_applicable":  0,
                                                       "not_verified":  0
                                                   },
-                             "YesAllRows":  94687,
-                             "YesNonGapRows":  94687,
-                             "NoAllRows":  9344,
-                             "NoNonGapRows":  1881,
+                             "YesAllRows":  94684,
+                             "YesNonGapRows":  94684,
+                             "NoAllRows":  9347,
+                             "NoNonGapRows":  1884,
                              "NotMeasuredAllRows":  0,
                              "NotMeasuredNonGapRows":  0,
                              "NotApplicableAllRows":  0,
                              "NotApplicableNonGapRows":  0,
                              "NotVerifiedAllRows":  0,
                              "NotVerifiedNonGapRows":  0,
-                             "PercentYesOfAllRows":  91.018062,
-                             "PercentYesOfNonGapRows":  98.05215,
+                             "PercentYesOfAllRows":  91.015178,
+                             "PercentYesOfNonGapRows":  98.049043,
                              "PercentDenominatorAllRows":  104031,
                              "PercentDenominatorNonGapRows":  96568,
-                             "UniqueContentHashesWithYesAll":  54054,
-                             "UniqueContentHashesWithYesNonGap":  54054,
-                             "PercentUniqueContentHashesWithYesAll":  97.445512,
-                             "PercentUniqueContentHashesWithYesNonGap":  97.755674,
+                             "UniqueContentHashesWithYesAll":  54052,
+                             "UniqueContentHashesWithYesNonGap":  54052,
+                             "PercentUniqueContentHashesWithYesAll":  97.441907,
+                             "PercentUniqueContentHashesWithYesNonGap":  97.752057,
                              "Denominators":  {
                                                   "UniqueContentHashesNonGap":  55295,
                                                   "OccurrencesAll":  104031,
@@ -675,37 +675,37 @@
                              "Definition":  "A named refusal or failure reason is recorded for this occurrence (parse refusal, failed/refused raw/preview/converted export, no-panel route reason or Generic inspector limitation reason); the exact text is in failure_reason.",
                              "MeasuredRule":  "yes when failure_reason is non-empty; not_applicable when no reason is recorded. The affected occurrence is this row resource_id.",
                              "CountsAllRows":  {
-                                                   "yes":  20991,
+                                                   "yes":  20994,
                                                    "no":  0,
                                                    "not_measured":  0,
-                                                   "not_applicable":  83040,
+                                                   "not_applicable":  83037,
                                                    "not_verified":  0
                                                },
                              "CountsNonGapRows":  {
-                                                      "yes":  13528,
+                                                      "yes":  13531,
                                                       "no":  0,
                                                       "not_measured":  0,
-                                                      "not_applicable":  83040,
+                                                      "not_applicable":  83037,
                                                       "not_verified":  0
                                                   },
-                             "YesAllRows":  20991,
-                             "YesNonGapRows":  13528,
+                             "YesAllRows":  20994,
+                             "YesNonGapRows":  13531,
                              "NoAllRows":  0,
                              "NoNonGapRows":  0,
                              "NotMeasuredAllRows":  0,
                              "NotMeasuredNonGapRows":  0,
-                             "NotApplicableAllRows":  83040,
-                             "NotApplicableNonGapRows":  83040,
+                             "NotApplicableAllRows":  83037,
+                             "NotApplicableNonGapRows":  83037,
                              "NotVerifiedAllRows":  0,
                              "NotVerifiedNonGapRows":  0,
-                             "PercentYesOfAllRows":  20.177639,
-                             "PercentYesOfNonGapRows":  14.008781,
+                             "PercentYesOfAllRows":  20.180523,
+                             "PercentYesOfNonGapRows":  14.011888,
                              "PercentDenominatorAllRows":  104031,
                              "PercentDenominatorNonGapRows":  96568,
-                             "UniqueContentHashesWithYesAll":  11102,
-                             "UniqueContentHashesWithYesNonGap":  10926,
-                             "PercentUniqueContentHashesWithYesAll":  20.014061,
-                             "PercentUniqueContentHashesWithYesNonGap":  19.759472,
+                             "UniqueContentHashesWithYesAll":  11104,
+                             "UniqueContentHashesWithYesNonGap":  10928,
+                             "PercentUniqueContentHashesWithYesAll":  20.017667,
+                             "PercentUniqueContentHashesWithYesNonGap":  19.763089,
                              "Denominators":  {
                                                   "UniqueContentHashesNonGap":  55295,
                                                   "OccurrencesAll":  104031,
@@ -723,53 +723,61 @@
                                        "proof_animation_playback",
                                        "proof_gui_opening"
                                    ],
-                       "Rule":  "Proof types are recorded separately from the preview pass count. preview=yes still means the recorded manifest produced a preview artifact. A preview pass is not renamed or removed; it is not promoted either. A flat-shaded native NSBMD geometry render proves visible geometry only (texturing off, so material binding is no). A partial BCFG clip-name table is partial reader evidence only. A frame render of an animation is not animation playback. Headless proof and rendered images are not an actual GUI opening; gui opening stays not_verified because no per-row GUI manifest exists.",
+                       "Rule":  "Proof types are recorded separately from the preview pass count. preview=yes still means the recorded manifest produced a preview artifact. A preview pass is not renamed or removed; it is not promoted either. The scoped manifest accepts pass scopes full_row, visible_geometry and partial; scope none is a refusal, never a pass, so 3 non-visible renders are now refused. A visible_geometry scope pass records reader evidence no, visible geometry yes, material binding no, animation playback no and GUI opening not_verified. A partial scope pass records reader evidence partial and visible geometry yes. A flat-shaded native NSBMD geometry render proves visible geometry only (texturing off, so material binding is no). A frame render of an animation is not animation playback. Headless proof and rendered images are not an actual GUI opening; gui opening stays not_verified because no per-row GUI manifest exists.",
                        "PreviewPassCounts":  {
                                                  "PreviousYesAllRows":  94687,
                                                  "PreviousYesNonGapRows":  94687,
-                                                 "CurrentYesAllRows":  94687,
-                                                 "CurrentYesNonGapRows":  94687,
-                                                 "Changed":  false,
-                                                 "Note":  "Old and new preview pass counts are shown side by side. Adding separate proof fields does not widen the preview definition and does not change this pass count."
+                                                 "CurrentYesAllRows":  94684,
+                                                 "CurrentYesNonGapRows":  94684,
+                                                 "Changed":  true,
+                                                 "ScopedCompletionManifest":  {
+                                                                                  "PreviousPass":  11724,
+                                                                                  "PreviousRefused":  1881,
+                                                                                  "CurrentPass":  11721,
+                                                                                  "CurrentRefused":  1884,
+                                                                                  "RevokedPasses":  3,
+                                                                                  "Note":  "Old and new totals are shown side by side: scoped manifest pass 11,721 (old 11,724), refused 1,884 (old 1,881). The 3 fewer passes are the 3 non-visible renders (degenerate, zero-area or fully hidden geometry) now refused with scope none."
+                                                                              },
+                                                 "Note":  "Old and new preview pass counts are shown side by side. The scoped pass policy accepts scopes full_row, visible_geometry and partial; scope none is a refusal, never a pass. Adding separate proof fields does not widen the preview definition; the 3 non-visible renders are now refused, so preview=yes moves from 94,687 to 94,684."
                                              },
                        "Definitions":  {
-                                           "reader_evidence":  "yes when the recorded preview kind is a parsed reader/table/list proof; partial when it is a partial BCFG clip-name table only; no when the preview is a bitmap/geometry render with no reader evidence; not_measured when no preview pass is recorded; not_applicable for unreferenced gaps.",
-                                           "visible_geometry":  "yes when the recorded preview kind renders visible geometry or sprite pixels (native-nsbmd-geometry-render, sprite-render, collision-view-render, minimap-obg-render, nitro-cell-view-render, animation-frame-preview-render, nitro-cell-animation-render); no for other preview kinds; not_measured when no preview pass is recorded; not_applicable for gaps.",
-                                           "material_binding":  "no for rendered geometry previews because the manifest records no verified material binding (native NSBMD is flat-shaded with texturing off); not_verified for every other row because no per-row verified material-binding manifest exists; not_applicable for gaps.",
-                                           "animation_playback":  "no for animation frame preview kinds (animation-frame-preview-render, nitro-cell-animation-render), which record a still frame only and not playback; not_verified for every other row because no per-row animation-playback manifest exists; not_applicable for gaps.",
+                                           "reader_evidence":  "yes when the recorded preview kind is a parsed reader/table/list proof; partial when it is a partial BCFG clip-name table (including scope partial); no when the preview is a bitmap/geometry render with no reader evidence, including every visible_geometry scope pass; not_measured when no preview pass is recorded; not_applicable for unreferenced gaps.",
+                                           "visible_geometry":  "yes when the recorded preview kind renders visible geometry or sprite pixels (native-nsbmd-geometry-render, native-nsbmd-geometry-visible-flat-render, sprite-render, collision-view-render, minimap-obg-render, nitro-cell-view-render, animation-frame-preview-render, nitro-cell-animation-render), and for every scope visible_geometry or scope partial pass; no for other preview kinds; not_measured when no preview pass is recorded; not_applicable for gaps.",
+                                           "material_binding":  "no for rendered geometry previews and for every scope visible_geometry pass because the manifest records no verified material binding (native NSBMD is flat-shaded with texturing off); not_verified for every other row because no per-row verified material-binding manifest exists; not_applicable for gaps.",
+                                           "animation_playback":  "no for animation frame preview kinds (animation-frame-preview-render, nitro-cell-animation-render) and for every scope visible_geometry pass, which record a still frame only and not playback; not_verified for every other row because no per-row animation-playback manifest exists; not_applicable for gaps.",
                                            "gui_opening":  "not_verified for every non-gap row because no per-row actual GUI-open manifest exists; a headless panel selftest or a rendered bitmap is not a GUI opening; not_applicable for gaps."
                                        },
                        "CountsAllRows":  {
                                              "reader_evidence":  {
                                                                      "yes":  60586,
                                                                      "partial":  3778,
-                                                                     "no":  30323,
-                                                                     "not_measured":  1881,
+                                                                     "no":  30320,
+                                                                     "not_measured":  1884,
                                                                      "not_verified":  0,
                                                                      "not_applicable":  7463
                                                                  },
                                              "visible_geometry":  {
-                                                                      "yes":  26919,
+                                                                      "yes":  27042,
                                                                       "partial":  0,
-                                                                      "no":  67768,
-                                                                      "not_measured":  1881,
+                                                                      "no":  67642,
+                                                                      "not_measured":  1884,
                                                                       "not_verified":  0,
                                                                       "not_applicable":  7463
                                                                   },
                                              "material_binding":  {
                                                                       "yes":  0,
                                                                       "partial":  0,
-                                                                      "no":  26919,
+                                                                      "no":  26916,
                                                                       "not_measured":  0,
-                                                                      "not_verified":  69649,
+                                                                      "not_verified":  69652,
                                                                       "not_applicable":  7463
                                                                   },
                                              "animation_playback":  {
                                                                         "yes":  0,
                                                                         "partial":  0,
-                                                                        "no":  15154,
+                                                                        "no":  23816,
                                                                         "not_measured":  0,
-                                                                        "not_verified":  81414,
+                                                                        "not_verified":  72752,
                                                                         "not_applicable":  7463
                                                                     },
                                              "gui_opening":  {
@@ -785,33 +793,33 @@
                                                 "reader_evidence":  {
                                                                         "yes":  60586,
                                                                         "partial":  3778,
-                                                                        "no":  30323,
-                                                                        "not_measured":  1881,
+                                                                        "no":  30320,
+                                                                        "not_measured":  1884,
                                                                         "not_verified":  0,
                                                                         "not_applicable":  0
                                                                     },
                                                 "visible_geometry":  {
-                                                                         "yes":  26919,
+                                                                         "yes":  27042,
                                                                          "partial":  0,
-                                                                         "no":  67768,
-                                                                         "not_measured":  1881,
+                                                                         "no":  67642,
+                                                                         "not_measured":  1884,
                                                                          "not_verified":  0,
                                                                          "not_applicable":  0
                                                                      },
                                                 "material_binding":  {
                                                                          "yes":  0,
                                                                          "partial":  0,
-                                                                         "no":  26919,
+                                                                         "no":  26916,
                                                                          "not_measured":  0,
-                                                                         "not_verified":  69649,
+                                                                         "not_verified":  69652,
                                                                          "not_applicable":  0
                                                                      },
                                                 "animation_playback":  {
                                                                            "yes":  0,
                                                                            "partial":  0,
-                                                                           "no":  15154,
+                                                                           "no":  23816,
                                                                            "not_measured":  0,
-                                                                           "not_verified":  81414,
+                                                                           "not_verified":  72752,
                                                                            "not_applicable":  0
                                                                        },
                                                 "gui_opening":  {
@@ -980,114 +988,117 @@
                                              },
                                              {
                                                  "Kind":  "bcfg-clip-name-table-partial",
-                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  126,
-                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
                                                  "ProofClass":  "partial-reader-evidence"
                                              },
                                              {
                                                  "Kind":  "bncg-tile-fit-png",
-                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  12,
-                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
                                                  "ProofClass":  "bitmap-render"
                                              },
                                              {
                                                  "Kind":  "bnsc-screen-tile-fit-png",
-                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  135,
-                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
                                                  "ProofClass":  "bitmap-render"
                                              },
                                              {
                                                  "Kind":  "game-font-sheet-png",
-                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  4,
-                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
                                                  "ProofClass":  "bitmap-render"
                                              },
                                              {
                                                  "Kind":  "mes-glyph-occupancy-sheet-png",
-                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  488,
-                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
                                                  "ProofClass":  "bitmap-render"
                                              },
                                              {
-                                                 "Kind":  "native-nsbmd-geometry-render",
-                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
-                                                 "Rows":  8665,
-                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "Kind":  "native-nsbmd-geometry-visible-flat-render",
+                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
+                                                 "Rows":  8662,
+                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
                                                  "ProofClass":  "visible-geometry-flat-shaded-texturing-off"
                                              },
                                              {
                                                  "Kind":  "nat-string-bank",
-                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  290,
-                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
                                                  "ProofClass":  "reader-evidence"
                                              },
                                              {
                                                  "Kind":  "ncgr-obj-cell-png",
-                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  101,
-                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
                                                  "ProofClass":  "bitmap-render"
                                              },
                                              {
                                                  "Kind":  "nds-banner-png",
-                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  1,
-                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
                                                  "ProofClass":  "bitmap-render"
                                              },
                                              {
                                                  "Kind":  "package-member-list",
-                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  2,
-                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
                                                  "ProofClass":  "reader-evidence"
                                              },
                                              {
                                                  "Kind":  "tdata-table-parsed",
-                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  75,
-                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
                                                  "ProofClass":  "reader-evidence"
                                              },
                                              {
                                                  "Kind":  "text-table-parsed",
-                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  657,
-                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
                                                  "ProofClass":  "reader-evidence"
                                              },
                                              {
                                                  "Kind":  "texture-member-palette-swatch-png",
-                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  509,
-                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
                                                  "ProofClass":  "bitmap-render"
                                              },
                                              {
                                                  "Kind":  "texture-member-screen-png",
-                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  399,
-                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
                                                  "ProofClass":  "bitmap-render"
                                              },
                                              {
                                                  "Kind":  "texture-member-tile-sheet-png",
-                                                 "Manifest":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
+                                                 "Manifest":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
                                                  "Rows":  260,
-                                                 "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
+                                                 "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
                                                  "ProofClass":  "bitmap-render"
                                              }
                                          ],
                        "EvidenceCommits":  {
                                                "Agent2Preview":  "0e15cf5",
                                                "Agent2PreviewCompletion":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
-                                               "Rule":  "Each measured proof total names the manifest code_commit that supports it. Read-only documentation rows and inventory rows have no code commit and are not counted as preview proof."
+                                               "Agent2PreviewScoped":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
+                                               "Agent2PreviewScopedManifestSHA256":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
+                                               "Agent2PreviewScopedManifestCommitted":  false,
+                                               "Rule":  "Each measured proof total names the manifest code_commit that supports it, or the manifest SHA-256 when the manifest is not committed yet. Read-only documentation rows and inventory rows have no code commit and are not counted as preview proof."
                                            }
                    },
     "ConvertedExportCommonFormat":  {
@@ -1264,7 +1275,7 @@
                                                                               },
                                                          "model":  {
                                                                        "Rows":  8822,
-                                                                       "PreviewYes":  8665,
+                                                                       "PreviewYes":  8662,
                                                                        "Yes":  8821,
                                                                        "No":  1,
                                                                        "NotRun":  0,
@@ -2470,11 +2481,11 @@
                                                  "raw_export":  8822,
                                                  "raw_export_hash_match":  8822,
                                                  "hash_verification":  8822,
-                                                 "preview":  8665,
+                                                 "preview":  8662,
                                                  "preview_family_run":  0,
                                                  "converted_export":  8821,
                                                  "gui_verification":  0,
-                                                 "failure":  158
+                                                 "failure":  161
                                              },
                               "YesNonGapRows":  {
                                                     "discovery":  8822,
@@ -2486,11 +2497,11 @@
                                                     "raw_export":  8822,
                                                     "raw_export_hash_match":  8822,
                                                     "hash_verification":  8822,
-                                                    "preview":  8665,
+                                                    "preview":  8662,
                                                     "preview_family_run":  0,
                                                     "converted_export":  8821,
                                                     "gui_verification":  0,
-                                                    "failure":  158
+                                                    "failure":  161
                                                 },
                               "NoNonGapRows":  {
                                                    "discovery":  0,
@@ -2502,7 +2513,7 @@
                                                    "raw_export":  0,
                                                    "raw_export_hash_match":  0,
                                                    "hash_verification":  0,
-                                                   "preview":  157,
+                                                   "preview":  160,
                                                    "preview_family_run":  0,
                                                    "converted_export":  1,
                                                    "gui_verification":  0,
@@ -3605,7 +3616,7 @@
                         "Rows":  104031,
                         "JoinedRows":  104031,
                         "EvidenceCommit":  "0e15cf5",
-                        "Note":  "Agent 2 per-row preview manifest; actual columns resource_id, content_sha256, status, reason, original_path, family, viewer_target, scope, preview_kind, output_count, output_sha256, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms; joined by resource_id and content_sha256; pass=82963, refused/fail=21068; applied per row only when status is PASS, content_sha256 equals the inventory SHA-256, inventory_sha256 equals the pin, scope is full_row and any supplied output_sha256 is a 64-hex SHA-256"
+                        "Note":  "Agent 2 per-row preview manifest; actual columns resource_id, content_sha256, status, reason, original_path, family, viewer_target, scope, preview_kind, output_count, output_sha256, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms; joined by resource_id and content_sha256; pass=82963, refused/fail=21068; applied per row only when status is PASS, content_sha256 equals the inventory SHA-256, inventory_sha256 equals the pin, scope is full_row, visible_geometry or partial (scope none is a refusal, never a pass) and any supplied output_sha256 is a 64-hex SHA-256"
                     },
                     {
                         "Path":  "docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv",
@@ -3614,7 +3625,16 @@
                         "Rows":  13605,
                         "JoinedRows":  13605,
                         "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8",
-                        "Note":  "Agent 2 preview completion supplement for the previously preview=no non-gap rows; new pass rows override the canonical refusal only after SHA-256/inventory pin/scope/output SHA validation; pass=11724, refused=1881; named refusal reasons recorded for every remaining row; proof types are recorded in separate columns: flat-shaded geometry renders are visible geometry only, partial BCFG clip-name tables are partial reader evidence"
+                        "Note":  "Agent 2 preview completion supplement for the previously preview=no non-gap rows; new pass rows override the canonical refusal only after SHA-256/inventory pin/scope/output SHA validation (scopes full_row, visible_geometry and partial accepted; scope none refused); pass=11724, refused=1881; named refusal reasons recorded for every remaining row; proof types are recorded in separate columns: flat-shaded geometry renders are visible geometry only, partial BCFG clip-name tables are partial reader evidence"
+                    },
+                    {
+                        "Path":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
+                        "SHA256":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
+                        "Role":  "preview-completion-scoped-per-row-manifest",
+                        "Rows":  13605,
+                        "JoinedRows":  13605,
+                        "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
+                        "Note":  "Agent 2 scoped preview completion manifest: same 13,605 previously preview=no non-gap rows with explicit pass scope; pass scopes full_row, visible_geometry and partial are accepted, scope none is a refusal and never a pass; scope visible_geometry records reader evidence no, visible geometry yes, material binding no, animation playback no, GUI opening not_verified; scope partial records reader evidence partial and visible geometry yes; final pass=11721 (previous unscoped pass 11,724), refused=1884 (previous unscoped refused 1,881); 3 previous passes revoked (the 3 non-visible renders); manifest is not committed yet; EvidenceCommit is the manifest SHA-256 a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b; recorded code_commit is e3b6b97eee6e0665134b95355bf2f959c31daf84; Agent 2 owns the commit decision"
                     },
                     {
                         "Path":  "docs/workbench/manifests/agent2-converted-export-manifest.csv",
@@ -3874,7 +3894,7 @@
                                                                           "reason":  "reason",
                                                                           "status":  "status"
                                                                       },
-                                                    "PassRule":  "preview=yes only when status is PASS, content_sha256 equals the canonical inventory SHA-256, inventory_sha256 (when present) equals the inventory pin, scope is full_row and any supplied output_sha256 is a 64-hex SHA-256; any refused/fail or rejected row stays a refusal or failure with its named reason.",
+                                                    "PassRule":  "preview=yes only when status is PASS, content_sha256 equals the canonical inventory SHA-256, inventory_sha256 (when present) equals the inventory pin, scope is full_row, visible_geometry or partial and any supplied output_sha256 is a 64-hex SHA-256; scope none is a refusal, never a pass; any refused/fail or rejected row stays a refusal or failure with its named reason.",
                                                     "AppliesTo":  "preview, failure/failure_reason",
                                                     "EvidenceCommit":  "0e15cf5"
                                                 },
@@ -3903,10 +3923,42 @@
                                                                                       "run_id",
                                                                                       "elapsed_ms"
                                                                                   ],
-                                                              "PassRule":  "preview=yes only after supplement status PASS, content_sha256 equals the canonical inventory SHA-256, inventory_sha256 equals the inventory pin, scope is full_row and any supplied output_sha256 is a 64-hex SHA-256; every refused supplement row keeps its named reason.",
+                                                              "PassRule":  "preview=yes only after supplement status PASS, content_sha256 equals the canonical inventory SHA-256, inventory_sha256 equals the inventory pin, scope is full_row, visible_geometry or partial and any supplied output_sha256 is a 64-hex SHA-256; scope none is a refusal, never a pass; every refused supplement row keeps its named reason.",
                                                               "AppliesTo":  "preview, failure/failure_reason (supplement for rows that were preview=no)",
                                                               "EvidenceCommit":  "5d6b3dd5cf8f36e9f021d4e548126e4798c333f8"
                                                           },
+                              "Agent2PreviewScoped":  {
+                                                          "ExpectedPath":  "docs/workbench/manifests/preview-completion-scoped-2026-12-26.csv",
+                                                          "AcceptedPattern":  "docs/workbench/manifests/preview-completion-scoped*.csv or docs/workbench/preview-completion-scoped*.csv or -Agent2PreviewScopedManifestPath",
+                                                          "Status":  "loaded",
+                                                          "LoadedPath":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\perf-baseline-b9caa2f-2026-12-26\\preview-completion-scoped-2026-12-26.csv",
+                                                          "RequiredColumns":  [
+                                                                                  "resource_id",
+                                                                                  "content_sha256",
+                                                                                  "status",
+                                                                                  "reason",
+                                                                                  "scope"
+                                                                              ],
+                                                          "OptionalColumns":  [
+                                                                                  "original_path",
+                                                                                  "family",
+                                                                                  "viewer_target",
+                                                                                  "preview_kind",
+                                                                                  "output_count",
+                                                                                  "output_sha256",
+                                                                                  "inventory_sha256",
+                                                                                  "code_commit",
+                                                                                  "exe_sha256",
+                                                                                  "run_id",
+                                                                                  "elapsed_ms"
+                                                                              ],
+                                                          "PassRule":  "Overlay on the 13,605 completion rows. preview=yes only when status is PASS, content_sha256 equals the canonical inventory SHA-256, inventory_sha256 equals the inventory pin, scope is full_row, visible_geometry or partial and any supplied output_sha256 is a 64-hex SHA-256; scope none is a refusal, never a pass. A scoped refusal revokes a pass from the unscoped supplement. Final pass 11,721 (previous 11,724), refused 1,884 (previous 1,881); the 3 revoked passes are non-visible renders now refused. A visible_geometry pass records reader evidence no, visible geometry yes, material binding no, animation playback no, GUI opening not_verified. A partial pass records reader evidence partial and visible geometry yes.",
+                                                          "AppliesTo":  "preview, failure/failure_reason, proof type columns (overlay for rows in the completion supplement)",
+                                                          "EvidenceCommit":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
+                                                          "ManifestSHA256":  "a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b",
+                                                          "ManifestCommitted":  false,
+                                                          "Note":  "The scoped manifest is not committed yet. EvidenceCommit carries the manifest SHA-256 when the manifest is outside the repository; Agent 2 owns the commit decision."
+                                                      },
                               "Agent2ConvertedExport":  {
                                                             "ExpectedPath":  "docs/workbench/manifests/agent2-converted-export-manifest.csv",
                                                             "AcceptedPattern":  "docs/workbench/manifests/agent2-converted-export-manifest*.csv or docs/workbench/agent2-converted-export-manifest*.csv",
@@ -4271,7 +4323,7 @@
                             {
                                 "Capability":  "preview",
                                 "Status":  "complete per-row manifest loaded",
-                                "Detail":  "Agent 2 per-row preview manifest at docs/workbench/manifests/agent2-preview-manifest.csv is loaded and applied per row: 104,031 rows, 82,963 pass, 21,068 named refusals. PASS rows count only when content_sha256 equals the inventory SHA-256, inventory_sha256 equals the pin, scope is full_row and any supplied output_sha256 is a 64-hex hash. The 3 named headless panel proof rows are also included with overlaps counted once. Family-level full-family proof for 6 families / 3,428 rows stays in preview_family_run and is not applied to preview."
+                                "Detail":  "Agent 2 per-row preview manifest at docs/workbench/manifests/agent2-preview-manifest.csv is loaded and applied per row: 104,031 rows, 82,963 pass, 21,068 named refusals. PASS rows count only when content_sha256 equals the inventory SHA-256, inventory_sha256 equals the pin, scope is full_row, visible_geometry or partial (scope none is a refusal, never a pass) and any supplied output_sha256 is a 64-hex hash. The 3 named headless panel proof rows are also included with overlaps counted once. Family-level full-family proof for 6 families / 3,428 rows stays in preview_family_run and is not applied to preview."
                             },
                             {
                                 "Capability":  "converted_export",
@@ -4919,7 +4971,7 @@
                                                              "Stale earlier coverage reports (resource-coverage-summary.json, resource-coverage.csv, resource-coverage-by-family.csv, whole-rom-coverage report content, per-resource-capability and inventory-coverage-2026-12-15 bodies, viewer-coverage-audit body) were removed or replaced by superseded pointers.",
                                                              "Agent 2 per-row preview manifest (docs/workbench/manifests/agent2-preview-manifest.csv, 104,031 rows, SHA-256 194daa23357e2f47d4c9da446ee10f4d352d229e18667fd657d05f99c80451f6) is now ingested with actual columns resource_id, content_sha256, status, reason, original_path, family, viewer_target, scope, preview_kind, output_count, output_sha256, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms. content_sha256 is checked against the inventory SHA-256 and inventory_sha256 against the inventory pin; preview=yes only when status is PASS, scope is full_row and any supplied output_sha256 is a 64-hex hash; 82,963 pass and 21,068 named refusals.",
                                                              "Agent 2 per-row converted-export manifest (docs/workbench/manifests/agent2-converted-export-manifest.csv, 104,031 rows, SHA-256 f36fd1152f29209cff4e4646397ae3be6d0234475639d1eccdc70ae1dabafafd) is now ingested with actual columns resource_id, source_sha256, status, reason, original_path, family, export_kind, output_count, output_bytes, output_sha256, verification_mode, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms. source_sha256 is mapped to content_sha256 and checked against the inventory SHA-256; converted_export=yes only when status is PASS, output_sha256 is a 64-hex hash and output_bytes is a non-negative integer; 83,579 pass and 20,452 named refusals.",
-                                                             "Added separate proof-type fields (2026-12-26): proof_reader_evidence, proof_visible_geometry, proof_material_binding, proof_animation_playback and proof_gui_opening in the ledger CSV and summary.ProofTypes. Present preview pass counts stay visible and unchanged (94,687 yes non-gap, 1,881 no non-gap): 8,665 supplement rows are 96 x 96 flat-shaded native NSBMD geometry renders with texturing off (visible geometry yes, material binding no) and 126 are partial BCFG clip-name tables (reader evidence partial), both still marked scope full_row by their manifest. Each proof total shows the manifest code_commit beside it.",
+                                                             "Added separate proof-type fields (2026-12-26): proof_reader_evidence, proof_visible_geometry, proof_material_binding, proof_animation_playback and proof_gui_opening in the ledger CSV and summary.ProofTypes. Present preview pass counts stay visible beside the old counts (94,684 yes non-gap, 1,884 no non-gap; previous 94,687 yes, 1,881 no): the scoped completion manifest pass scopes full_row, visible_geometry and partial are accepted and scope none is a refusal, never a pass; 8,662 supplement rows are 96 x 96 flat-shaded native NSBMD geometry renders with texturing off now marked scope visible_geometry (visible geometry yes, reader no, material binding no, animation playback no), 126 are scope partial partial BCFG clip-name tables (reader evidence partial, visible geometry yes), and 3 non-visible renders are now refused. Scoped manifest pass 11,721 (old 11,724), refused 1,884 (old 1,881). Each proof total shows the manifest code_commit or the uncommitted manifest SHA-256 beside it.",
                                                              "Both Agent 2 manifest SHA-256 values are recorded in summary.Sources; the verifier requires both manifests loaded at their canonical paths and checks those source hashes.",
                                                              "Added ledger column not_applicable_reason on the 7,463 unreferenced gap rows: 7,461 erased-0xFF inter-file alignment padding rows to a 512-byte file boundary, 1 erased-0xFF ROM tail row, and 1 DSi extended-header platform metadata row. Row counts, family and denominators are unchanged; non-gap rows have an empty not_applicable_reason."
                                                          ]
