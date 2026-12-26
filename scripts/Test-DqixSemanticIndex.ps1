@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Targeted check of the v1 semantic index generator and output contract.
 
@@ -10,7 +10,7 @@ already generated index directory (default <Workspace>\SEMANTIC_INDEX).
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)][string]$Workspace,
+    [string]$Workspace = '',
     [string]$InventoryPath = '',
     [string]$IndexDir = '',
     [switch]$ExistingOnly
@@ -146,6 +146,52 @@ function Check-Index([string]$dir, [string]$workspace, [bool]$expectState) {
     Assert ($manifest.MonListCrossCheck.en.MatchedDataCodes -eq 310) 'mon_list cross-check matched 310 of 312 distinct codes in English'
     Assert (@($manifest.MonListCrossCheck.en.DisplayNameMismatchCodes).Count -eq 0) 'mon_list English display names match mon_data'
     return "validated entities=$($index.Entities.Count) verifiedNames=$verifiedNames inferred=$inferred textureLinks=$textureLinks animLinks=$animLinks"
+}
+
+# ROM-free gate mode: without -Workspace, validate the consumer contract against a synthetic
+# manifest fixture (complete gate, missing/incomplete/stale/unsupported/corrupt rejection).
+if ([string]::IsNullOrWhiteSpace($Workspace)) {
+    if (-not ('Dqix.Working.DqixSemanticIndex' -as [type])) { . (Join-Path $PSScriptRoot 'CompileAll2.ps1') }
+    $gateChecks = 0
+    function AssertGate([bool]$condition, [string]$message) { if (-not $condition) { throw "FAIL: $message" }; $script:gateChecks++ }
+    $temp = Join-Path ([IO.Path]::GetTempPath()) ('dqix-semantic-contract-' + [Guid]::NewGuid().ToString('N'))
+    try {
+        $rom = ('a' * 64)
+        $ws = Join-Path $temp 'ws'
+        $dir = Join-Path $ws 'SEMANTIC_INDEX'
+        [void][IO.Directory]::CreateDirectory((Join-Path $ws 'checkpoint'))
+        [void][IO.Directory]::CreateDirectory($dir)
+        [IO.File]::WriteAllText((Join-Path $ws 'checkpoint\viewer-checkpoint.json'), ('{"SchemaVersion":1,"RomSHA256":"' + $rom + '"}'), (New-Object Text.UTF8Encoding($false)))
+        $index = [ordered]@{ Kind = 'dqix-semantic-index'; SchemaVersion = 1; RomSHA256 = $rom; Source = @{ Inputs = @(@{ Path = 'inventory:universal-inventory.json'; SHA256 = ('1' * 64) }) }; Entities = @() }
+        $indexPath = Join-Path $dir 'semantic-index.json'
+        $utf8 = New-Object Text.UTF8Encoding($false)
+        [IO.File]::WriteAllText($indexPath, ($index | ConvertTo-Json -Depth 10), $utf8)
+        $manifest = [ordered]@{ Kind = 'dqix-semantic-index-manifest'; SchemaVersion = 1; Status = 'complete'; RomSHA256 = $rom; Output = @{ Path = 'semantic-index.json'; SHA256 = (Sha256File $indexPath); Bytes = (Get-Item -LiteralPath $indexPath).Length } }
+        $manifestPath = Join-Path $dir 'semantic-index.manifest.json'
+        $manifestText = $manifest | ConvertTo-Json -Depth 6
+        [IO.File]::WriteAllText($manifestPath, $manifestText, $utf8)
+        $loaded = [Dqix.Working.DqixSemanticIndex]::Load($ws, $rom)
+        AssertGate ($loaded.IsLoaded -and $loaded.Status -ceq 'loaded') 'complete manifest loads'
+        $fromCheckpoint = [Dqix.Working.DqixSemanticIndex]::Load($ws, '')
+        AssertGate ($fromCheckpoint.IsLoaded) 'checkpoint ROM hash fallback loads'
+        $missing = [Dqix.Working.DqixSemanticIndex]::Load((Join-Path $temp 'missing'), $rom)
+        AssertGate ($missing.Status -ceq 'missing' -and -not $missing.IsLoaded) 'missing index rejected'
+        [IO.File]::WriteAllText($manifestPath, $manifestText.Replace('complete', 'incomplete'), $utf8)
+        AssertGate (([Dqix.Working.DqixSemanticIndex]::LoadFromDirectory($dir, $rom)).Status -ceq 'incomplete') 'incomplete manifest rejected'
+        [IO.File]::WriteAllText($manifestPath, $manifestText.Replace($rom, ('b' * 64)), $utf8)
+        AssertGate (([Dqix.Working.DqixSemanticIndex]::LoadFromDirectory($dir, $rom)).Status -ceq 'stale') 'stale manifest rejected'
+        [IO.File]::WriteAllText($manifestPath, [regex]::Replace($manifestText, '"SchemaVersion"\s*:\s*1', '"SchemaVersion": 2'), $utf8)
+        AssertGate (([Dqix.Working.DqixSemanticIndex]::LoadFromDirectory($dir, $rom)).Status -ceq 'unsupported') 'unsupported schema rejected'
+        [IO.File]::WriteAllText($manifestPath, $manifestText, $utf8)
+        [IO.File]::AppendAllText($indexPath, ' ')
+        AssertGate (([Dqix.Working.DqixSemanticIndex]::LoadFromDirectory($dir, $rom)).Status -ceq 'incomplete') 'tampered index rejected'
+        Remove-Item -LiteralPath $manifestPath -Force
+        AssertGate (([Dqix.Working.DqixSemanticIndex]::LoadFromDirectory($dir, $rom)).Status -ceq 'missing') 'index without manifest rejected'
+        Write-Output "PASS: $gateChecks semantic index consumer contract checks (synthetic ROM-free fixture); run with -Workspace <prepared build> for the real generator test"
+    } finally {
+        if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }
+    }
+    return
 }
 
 $temp = $null

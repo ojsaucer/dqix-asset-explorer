@@ -41,9 +41,18 @@ namespace Dqix.Working
         public int Depth { get; set; }
         public string Layer { get; set; }
         public string Note { get; set; }
+        /// <summary>Verified in-game monster name(s) for this resource, or empty when none exists.</summary>
+        public string SemanticFriendlyName { get; set; }
+        /// <summary>Monster entities linked to this resource as "Name [monster:0001]", for the details pane.</summary>
+        public string SemanticEntitySummary { get; set; }
+        /// <summary>Display mode chosen on the All Files page; Technical keeps the plain technical row text.</summary>
+        public DqixSemanticNameMode SemanticNameMode { get; set; }
 
         public DqixInventoryRow()
         {
+            SemanticFriendlyName = "";
+            SemanticEntitySummary = "";
+            SemanticNameMode = DqixSemanticNameMode.Both;
             OriginalFilename = "";
             ResourceId = "";
             SourceContainer = "";
@@ -108,9 +117,14 @@ namespace Dqix.Working
             string marks = Markers;
             if (marks.Length == 0) marks = "[known]";
             string children = ChildCount > 0 ? "  {" + ChildCount.ToString(CultureInfo.InvariantCulture) + " children}" : "";
-            return marks + " " + (String.IsNullOrEmpty(OriginalFilename) ? "(unnamed)" : OriginalFilename)
+            string technical = marks + " " + (String.IsNullOrEmpty(OriginalFilename) ? "(unnamed)" : OriginalFilename)
                 + "  | " + DetectedFormat + " | " + ResourceCategory + " | " + IdentificationStatus + "/" + DetectionConfidence
                 + " | " + ExtractionAvailability + " | " + OriginalPath + children;
+            // Only a verified in-game name is shown. Without one the technical row text is kept as is.
+            string friendly = SemanticFriendlyName ?? "";
+            if (friendly.Length == 0 || SemanticNameMode == DqixSemanticNameMode.Technical) return technical;
+            if (SemanticNameMode == DqixSemanticNameMode.InGame) return friendly;
+            return friendly + " \u2014 " + technical;
         }
     }
 
@@ -1031,6 +1045,8 @@ namespace Dqix.Working
         static readonly string[] SortOrders = new string[] { SortInventory, SortName, SortPath, SortSizeAsc, SortSizeDesc };
 
         readonly TextBox searchBox = new TextBox { Name = "AllFilesSearch", Width = 190 };
+        readonly ComboBox nameDisplay = new ComboBox { Name = "AllFilesNameDisplay", DropDownStyle = ComboBoxStyle.DropDownList, Width = 120 };
+        static readonly string[] NameDisplayOptions = new string[] { "Both names", "In-game name", "Technical filename" };
         readonly ComboBox categoryFilter = new ComboBox { Name = "AllFilesCategoryFilter", DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
         readonly ComboBox formatFilter = new ComboBox { Name = "AllFilesFormatFilter", DropDownStyle = ComboBoxStyle.DropDownList, Width = 120 };
         readonly ComboBox extensionFilter = new ComboBox { Name = "AllFilesExtensionFilter", DropDownStyle = ComboBoxStyle.DropDownList, Width = 100 };
@@ -1086,6 +1102,8 @@ namespace Dqix.Working
         readonly SplitContainer split;
         readonly List<int> view = new List<int>();
         DqixUniversalInventory inventory;
+        DqixSemanticIndex semanticIndex;
+        bool semanticIndexTried;
         DqixInventoryRow currentRow;
         DqixInventoryRow scope;
         DqixExtractionResult lastExtraction;
@@ -1139,12 +1157,15 @@ namespace Dqix.Working
             statusFilter.AccessibleName = "Identification status filter";
             extractionFilter.AccessibleName = "Extraction availability filter";
             sortOrder.AccessibleName = "Sort order";
+            nameDisplay.AccessibleName = "Monster name display: both names, in-game name or technical filename";
             unknownsOnly.AccessibleName = "Unknowns only";
             list.AccessibleName = "Inventory entries";
 
             tools.Margin = new Padding(4);
             tools.Controls.Add(new Label { Text = "Search", AutoSize = true, Margin = new Padding(2, 8, 2, 0) });
             tools.Controls.Add(searchBox);
+            tools.Controls.Add(new Label { Text = "Names", AutoSize = true, Margin = new Padding(4, 8, 2, 0) });
+            tools.Controls.Add(nameDisplay);
             tools.Controls.Add(categoryFilter);
             tools.Controls.Add(formatFilter);
             tools.Controls.Add(extensionFilter);
@@ -1210,6 +1231,7 @@ namespace Dqix.Working
             Controls.Add(status);
 
             searchBox.TextChanged += delegate { if (!populating) ApplyFilters(); };
+            nameDisplay.SelectedIndexChanged += delegate { if (!populating) { ApplySemanticLabels(); if (inventory != null) ApplyFilters(); } };
             categoryFilter.SelectedIndexChanged += delegate { FilterChoiceChanged(categoryFilter); };
             formatFilter.SelectedIndexChanged += delegate { FilterChoiceChanged(formatFilter); };
             extensionFilter.SelectedIndexChanged += delegate { FilterChoiceChanged(extensionFilter); };
@@ -1254,7 +1276,8 @@ namespace Dqix.Working
             PopulateCombo(statusFilter, new string[] { AllStatuses });
             PopulateCombo(extractionFilter, new string[] { AllExtractions });
             PopulateCombo(sortOrder, SortOrders);
-            foreach (ComboBox combo in new ComboBox[] { categoryFilter, formatFilter, extensionFilter, containerFilter, statusFilter, extractionFilter, sortOrder })
+            PopulateCombo(nameDisplay, NameDisplayOptions);
+            foreach (ComboBox combo in new ComboBox[] { categoryFilter, formatFilter, extensionFilter, containerFilter, statusFilter, extractionFilter, sortOrder, nameDisplay })
                 combo.FontChanged += delegate(object sender, EventArgs args) { FitFilterCombo((ComboBox)sender); FitFilterRows(); };
             status.FontChanged += delegate { FitStatusHeight(); };
             hexNote.FontChanged += delegate { FitHexNote(); };
@@ -1273,7 +1296,7 @@ namespace Dqix.Working
         public string ControlReport()
         {
             List<string> names = new List<string>();
-            foreach (Control control in new Control[] { tools, searchBox, categoryFilter, formatFilter, extensionFilter, containerFilter,
+            foreach (Control control in new Control[] { tools, searchBox, nameDisplay, categoryFilter, formatFilter, extensionFilter, containerFilter,
                 statusFilter, extractionFilter, unknownsOnly, resetFilters, sortOrder, navBar, breadcrumbs, list, details, offsetBox, lengthBox,
                 showBytes, hexBox, pageFirst, pagePrevious, pageNext, pageLast, pageLabel, openChildren, openViewer, extractSelected,
                 exportTexturePng, exportTextureClips, exportPackageZip, exportConverted, buildInventory, extractProgress, cancelExtract, loadProgress, cancelLoad, status, split })
@@ -1285,7 +1308,7 @@ namespace Dqix.Working
 
         public static readonly string[] RequiredControls = new string[]
         {
-            "AllFilesSearch", "AllFilesCategoryFilter", "AllFilesFormatFilter", "AllFilesExtensionFilter",
+            "AllFilesSearch", "AllFilesNameDisplay", "AllFilesCategoryFilter", "AllFilesFormatFilter", "AllFilesExtensionFilter",
             "AllFilesContainerFilter", "AllFilesStatusFilter", "AllFilesExtractionFilter", "AllFilesUnknownsOnly",
             "AllFilesResetFilters", "AllFilesSortOrder", "AllFilesList", "AllFilesDetails", "AllFileOffset", "AllFileLength",
             "ShowByteRange", "AllFileHex", "AllFilesOpenChildren", "OpenInViewer", "ExtractSelectedFiles", "ExportTextureMemberPng", "ExportTextureMemberClips", "ExportPackageZip", "ExportConverted",
@@ -1303,6 +1326,22 @@ namespace Dqix.Working
         }
 
         public DqixUniversalInventory Inventory { get { return inventory; } }
+        public DqixSemanticIndex SemanticIndex { get { return semanticIndex; } }
+        public string SemanticStatus { get { return semanticIndex == null ? "missing" : semanticIndex.Status; } }
+        public DqixSemanticNameMode NameDisplayMode
+        {
+            get
+            {
+                int at = nameDisplay.SelectedIndex;
+                if (at < 0 || at > 2) at = 0;
+                return (DqixSemanticNameMode)at;
+            }
+            set
+            {
+                int at = Math.Max(0, Math.Min(2, (int)value));
+                if (nameDisplay.SelectedIndex != at) nameDisplay.SelectedIndex = at;
+            }
+        }
         public bool IsLoaded { get { return loaded; } }
         public int LoadAttempts { get { return loadAttempts; } }
         public bool IsLoading { get { return loading; } }
@@ -1392,6 +1431,36 @@ namespace Dqix.Working
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); FitPageLayout(); }
         protected override void OnResize(EventArgs e) { base.OnResize(e); FitPageLayout(); }
         protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); FitFilterCombos(); FitPageLayout(); }
+
+        /// <summary>Attaches a verified semantic index; labels and search terms update at once.</summary>
+        public void SetSemanticIndex(DqixSemanticIndex index)
+        {
+            semanticIndex = index;
+            semanticIndexTried = true;
+            ApplySemanticLabels();
+            if (inventory != null) ApplyFilters();
+        }
+
+        void ApplySemanticLabels()
+        {
+            if (inventory == null) return;
+            DqixSemanticNameMode mode = NameDisplayMode;
+            bool loadedIndex = semanticIndex != null && semanticIndex.IsLoaded;
+            foreach (DqixInventoryRow row in inventory.Entries)
+            {
+                if (row == null) continue;
+                row.SemanticNameMode = mode;
+                if (!loadedIndex || String.IsNullOrEmpty(row.ResourceId))
+                {
+                    row.SemanticFriendlyName = "";
+                    row.SemanticEntitySummary = "";
+                    continue;
+                }
+                row.SemanticFriendlyName = semanticIndex.ResourceDisplayName(row.ResourceId, "en");
+                row.SemanticEntitySummary = semanticIndex.RelatedEntitySummary(row.ResourceId, "en", mode);
+            }
+            searchKeys = null;
+        }
 
         void FilterChoiceChanged(ComboBox combo)
         {
@@ -1497,7 +1566,7 @@ namespace Dqix.Working
 
         void FitFilterCombos()
         {
-            foreach (ComboBox combo in new ComboBox[] { categoryFilter, formatFilter, extensionFilter, containerFilter, statusFilter, extractionFilter, sortOrder })
+            foreach (ComboBox combo in new ComboBox[] { categoryFilter, formatFilter, extensionFilter, containerFilter, statusFilter, extractionFilter, sortOrder, nameDisplay })
                 FitFilterCombo(combo);
         }
 
@@ -1604,8 +1673,10 @@ namespace Dqix.Working
                 if (containerFilter.Items.Count > 0) containerFilter.SelectedIndex = 0;
                 if (statusFilter.Items.Count > 0) statusFilter.SelectedIndex = 0;
                 if (extractionFilter.Items.Count > 0) extractionFilter.SelectedIndex = 0;
+                if (nameDisplay.Items.Count > 0) nameDisplay.SelectedIndex = 0;
             }
             finally { populating = false; }
+            ApplySemanticLabels();
             if (inventory != null) ApplyFilters();
         }
 
@@ -2000,6 +2071,15 @@ namespace Dqix.Working
                 FitFilterRows();
             }
             finally { populating = false; }
+            // The verified semantic index is optional: an absent, incomplete or stale index keeps
+            // technical filenames in use and never blocks the inventory page.
+            if (!semanticIndexTried)
+            {
+                semanticIndexTried = true;
+                try { semanticIndex = DqixSemanticIndex.Load(workspace, inventory.RomSHA256); }
+                catch (Exception) { semanticIndex = null; }
+            }
+            ApplySemanticLabels();
             RebuildBreadcrumbs();
             ApplyFilters();
             status.Text = "All Files: loaded " + totalCount.ToString("N0", CultureInfo.InvariantCulture) + " entries from " + Path.GetFileName(path)
@@ -2104,6 +2184,13 @@ namespace Dqix.Working
                 // OriginalFilename separately. SourceContainer carries every parent OriginalPath
                 // and OriginalPath carries the full member path.
                 keys[index] = (row.OriginalPath ?? String.Empty) + "\u0000" + (row.SourceContainer ?? String.Empty) + "\u0000" + (row.OriginalFilename ?? String.Empty);
+                // Searching a verified monster name, internal id or model code also finds the
+                // monster's model, embedded textures, animations and package rows.
+                if (semanticIndex != null && semanticIndex.IsLoaded && !String.IsNullOrEmpty(row.ResourceId))
+                {
+                    string monsterText = semanticIndex.SearchTextForResource(row.ResourceId);
+                    if (monsterText.Length > 0) keys[index] += "\u0000" + monsterText;
+                }
             }
             searchKeys = keys;
             return keys;
@@ -2275,6 +2362,17 @@ namespace Dqix.Working
             StringBuilder text = new StringBuilder();
             string markers = row.Markers;
             text.AppendLine("Selection: " + (markers.Length == 0 ? "[known]" : markers) + " | " + row.ExtractionAvailability);
+            string friendlyName = row.SemanticFriendlyName ?? "";
+            if (friendlyName.Length > 0)
+            {
+                Field(text, "Monster name (verified, en)", friendlyName);
+                if (!String.IsNullOrEmpty(row.SemanticEntitySummary)) Field(text, "Monster entity", row.SemanticEntitySummary);
+            }
+            else if (!String.IsNullOrEmpty(row.SemanticEntitySummary))
+            {
+                Field(text, "Monster entity", row.SemanticEntitySummary);
+                text.AppendLine("Monster name: no verified name for this monster; the technical filename stays in use.");
+            }
             if (row.IsRefused) text.AppendLine("REFUSED: " + row.ParseMessage);
             if (row.IsWrapperOnly) text.AppendLine("WRAPPER-ONLY: decoded to unknown payload; bytes remain available.");
             Field(text, "OriginalFilename", row.OriginalFilename);

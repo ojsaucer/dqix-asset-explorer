@@ -66,6 +66,8 @@ $suites=@(
     # Remaining suites keep their original order.
     @{File='Test-DqixHelperDrift.ps1';Args=@()},
     @{File='Test-DqixGameplayData.ps1';Args=@()},
+    @{File='Test-DqixMonsterSemanticViews.ps1';Args=@()},
+    @{File='Test-DqixSemanticIndex.ps1';Args=@()},
     @{File='Test-DqixFontSealedExport.ps1';Args=@()},
     @{File='Test-DqixSdatSampleDecode.ps1';Args=@()},
     @{File='Test-DqixSseqRender.ps1';Args=@()},

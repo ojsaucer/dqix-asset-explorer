@@ -5726,6 +5726,50 @@
                                        "Date":  "2026-12-23"
                                    },
                       "Note":  "Synthetic ROM-free checks for the NAT data-table CSV and JSON export: equipment, tools, mon_data, mon_list and mon_btldata layouts export typed columns and rows, CSV quotes commas and quotes, JSON parses with Schema/Family/Columns/Rows, the refused families write no table file and keep their exact refusal, the panel export buttons enable only for a parsed preview, the existing PNG export still writes, and a second CSV export to an existing file is refused. 54 checks. Added to the gate on 2026-12-23 with the data-table common-format export."
+                  },
+                  {
+                      "Name":  "Test-DqixSemanticIndex.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixSemanticIndex.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-26"
+                                   },
+                      "Note":  "Agent 1 semantic index generator and consumer contract test. Gate default (no -Workspace) compiles the reader and verifies a synthetic manifest fixture: complete gate loads (also via checkpoint ROM hash), missing/incomplete/stale/unsupported/tampered/no-manifest rejected. With -Workspace <prepared build> -InventoryPath <inventory> it runs the real generator, validates 438 monster entities and 2185 verified names, manifest hashes, incremental unchanged and interrupted-manifest rebuild. Added to the ROM-free gate 2026-12-26.",
+                      "Blocker":  ""
+                  },
+                  {
+                      "Name":  "Test-DqixMonsterSemanticViews.ps1",
+                      "Area":  "shell",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixMonsterSemanticViews.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-26"
+                                   },
+                      "Note":  "Headless Monster semantic views test (STA). Gate default builds a synthetic prepared workspace (checkpoint, complete v1 semantic index with manifest, universal inventory) under %TEMP% and checks the reader fallback states, three name modes, unnamed-entity filename fallback, no invented friendly names, MonsterListNumbers labelled NOT bestiary order, RenderingSupport/ExportSupport unknown, inferred animation links, natural numeric sort, missing-last sort, stable secondary order, combined filters, Monsters page search by localized name/filename/internal id/model code, selection kept while sorting, paging after sorting the whole filtered set, reset, related-resource opening and Back/keyboard handlers, and All Files naming modes plus monster-name/model-code/id search across model, animation and package rows. Optional -Workspace adds real-index checks on the 438-entity index. Added 2026-12-26.",
+                      "Blocker":  ""
                   }
               ],
     "Drivers":  [
