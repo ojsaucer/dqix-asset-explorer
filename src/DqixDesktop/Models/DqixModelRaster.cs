@@ -1166,6 +1166,13 @@ public static class DqixModelRasterizer
         return (int)Math.Round(top + (bottom - top) * ay);
     }
 
+    // One wrap-mode mapping for preview and glTF export. Repeat is the master switch: when repeat
+    // is off the sampler clamps even if the native mirror bit is set, which matches Address().
+    public static int WrapMode(bool repeat, bool mirror)
+    {
+        return !repeat ? 33071 : mirror ? 33648 : 10497;
+    }
+
     public static int Address(int value, int dimension, bool repeat, bool mirror)
     {
         if (dimension <= 0) throw new ArgumentOutOfRangeException("dimension");

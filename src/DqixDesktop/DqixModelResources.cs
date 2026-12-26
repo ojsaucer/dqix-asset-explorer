@@ -379,8 +379,10 @@ public sealed class DqixModelResources
         public bool RepeatT { get { return (Parameters & (1u << 17)) != 0; } }
         public bool MirrorS { get { return (Parameters & (1u << 18)) != 0; } }
         public bool MirrorT { get { return (Parameters & (1u << 19)) != 0; } }
-        public string S { get { return !RepeatS ? "clamp" : MirrorS ? "mirror" : "repeat"; } }
-        public string T { get { return !RepeatT ? "clamp" : MirrorT ? "mirror" : "repeat"; } }
+        public int WrapS { get { return DqixModelRasterizer.WrapMode(RepeatS, MirrorS); } }
+        public int WrapT { get { return DqixModelRasterizer.WrapMode(RepeatT, MirrorT); } }
+        public string S { get { return WrapS == 33071 ? "clamp" : WrapS == 33648 ? "mirror" : "repeat"; } }
+        public string T { get { return WrapT == 33071 ? "clamp" : WrapT == 33648 ? "mirror" : "repeat"; } }
     }
     public sealed class FileIdentity { public string Path, SHA256; public long Bytes; }
     public sealed class Receipt

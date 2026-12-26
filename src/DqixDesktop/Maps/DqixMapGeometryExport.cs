@@ -63,8 +63,20 @@ public static class DqixMapGeometryExport
         return Export(options, mapId, destinationDirectory, token, includeCollision, DqixAreaScenes.ExportTextureChoices(mapId));
     }
 
+    /// <summary>Exports one map at an explicit day phase (0..3), or the deterministic headless default when timeOfDay is null.</summary>
+    public static Result Export(DqixModelOptions options, string mapId, string destinationDirectory, CancellationToken token, bool includeCollision, int? timeOfDay)
+    {
+        return Export(options, mapId, destinationDirectory, token, includeCollision, timeOfDay, DqixAreaScenes.ExportTextureChoices(mapId));
+    }
+
     /// <summary>Exports one map with explicit chosen versions for differing-copy textures.</summary>
     public static Result Export(DqixModelOptions options, string mapId, string destinationDirectory, CancellationToken token, bool includeCollision, IDictionary<string, string> textureChoices)
+    {
+        return Export(options, mapId, destinationDirectory, token, includeCollision, null, textureChoices);
+    }
+
+    /// <summary>Exports one map with explicit chosen versions for differing-copy textures and an explicit day phase.</summary>
+    public static Result Export(DqixModelOptions options, string mapId, string destinationDirectory, CancellationToken token, bool includeCollision, int? timeOfDay, IDictionary<string, string> textureChoices)
     {
         if (options == null) throw new ArgumentNullException("options");
         if (!ValidName(mapId)) throw new ArgumentException("A map id is required, for example B01M0001.");
@@ -99,18 +111,9 @@ public static class DqixMapGeometryExport
             result.MissingResources = scene.MissingResources;
             result.OmittedPlacements = scene.OmittedPlacements;
 
-            // A scene hides whole groups for some day phases. Take the first phase that draws
-            // geometry, and record which one, so the counts can be reproduced.
-            List<DqixModelPart> placed = null;
-            for (int timeOfDay = 0; timeOfDay < 4 && placed == null; timeOfDay++)
-            {
-                List<DqixModelPart> candidate = scene.Evaluate(timeOfDay, 0);
-                foreach (DqixModelPart part in candidate)
-                    if (part != null && part.Positions != null && part.Positions.Count > 0 && part.Indices != null && part.Indices.Count >= 3) { placed = candidate; result.TimeOfDay = timeOfDay; break; }
-            }
-            if (placed == null)
-                throw new InvalidDataException("The map decoded no visible model geometry in any day phase (" + scene.States.Count +
-                    " state(s), inst=" + scene.Instances + ", flags=" + String.Join(",", scene.States.Take(4).Select(s => s.Flags.ToString(CultureInfo.InvariantCulture))) + ").");
+            int usedPhase;
+            List<DqixModelPart> placed = SelectPlaced(scene, timeOfDay, out usedPhase);
+            result.TimeOfDay = usedPhase;
             string modelMtl; int modelImages;
             Dictionary<DqixModelPart, string> materialNames = WriteObjMaterials(destination, mapId, scene, placed, token, out modelMtl, out modelImages);
             result.ModelMtlPath = modelMtl; result.ImageDirectory = Path.Combine(destination, "images"); result.ImageCount = modelImages;
@@ -151,8 +154,20 @@ public static class DqixMapGeometryExport
         return ExportScene(options, mapId, destinationDirectory, token, includeCollision, DqixAreaScenes.ExportTextureChoices(mapId));
     }
 
+    /// <summary>Exports one map scene at an explicit day phase (0..3), or the deterministic headless default when timeOfDay is null.</summary>
+    public static Result ExportScene(DqixModelOptions options, string mapId, string destinationDirectory, CancellationToken token, bool includeCollision, int? timeOfDay)
+    {
+        return ExportScene(options, mapId, destinationDirectory, token, includeCollision, timeOfDay, DqixAreaScenes.ExportTextureChoices(mapId));
+    }
+
     /// <summary>Exports one map scene with explicit chosen versions for differing-copy textures.</summary>
     public static Result ExportScene(DqixModelOptions options, string mapId, string destinationDirectory, CancellationToken token, bool includeCollision, IDictionary<string, string> textureChoices)
+    {
+        return ExportScene(options, mapId, destinationDirectory, token, includeCollision, null, textureChoices);
+    }
+
+    /// <summary>Exports one map scene with explicit chosen versions for differing-copy textures and an explicit day phase.</summary>
+    public static Result ExportScene(DqixModelOptions options, string mapId, string destinationDirectory, CancellationToken token, bool includeCollision, int? timeOfDay, IDictionary<string, string> textureChoices)
     {
         if (options == null) throw new ArgumentNullException("options");
         if (!ValidName(mapId)) throw new ArgumentException("A map id is required, for example B01M0001.");
@@ -175,16 +190,9 @@ public static class DqixMapGeometryExport
             result.Instances = scene.Instances; result.Resources = scene.Resources;
             result.CollisionResources = scene.CollisionResources; result.MissingResources = scene.MissingResources;
             result.OmittedPlacements = scene.OmittedPlacements;
-            List<DqixModelPart> placed = null;
-            for (int timeOfDay = 0; timeOfDay < 4 && placed == null; timeOfDay++)
-            {
-                List<DqixModelPart> candidate = scene.Evaluate(timeOfDay, 0);
-                foreach (DqixModelPart part in candidate)
-                    if (part != null && part.Positions != null && part.Positions.Count > 0 && part.Indices != null && part.Indices.Count >= 3) { placed = candidate; result.TimeOfDay = timeOfDay; break; }
-            }
-            if (placed == null)
-                throw new InvalidDataException("The map decoded no visible model geometry in any day phase (" + scene.States.Count +
-                    " state(s), inst=" + scene.Instances + ", flags=" + String.Join(",", scene.States.Take(4).Select(s => s.Flags.ToString(CultureInfo.InvariantCulture))) + ").");
+            int usedPhase;
+            List<DqixModelPart> placed = SelectPlaced(scene, timeOfDay, out usedPhase);
+            result.TimeOfDay = usedPhase;
             SceneWriter writer = new SceneWriter(scene, mapId, destination, includeCollision, token, result, placed);
             writer.Write();
         }
@@ -565,8 +573,8 @@ public static class DqixMapGeometryExport
             {
                 byte[] png = File.ReadAllBytes(part.TexturePath);
                 string hash; using (var sha = System.Security.Cryptography.SHA256.Create()) hash = BitConverter.ToString(sha.ComputeHash(png)).Replace("-", "");
-                int wrapS = state.Address.RepeatS ? 10497 : (state.Address.MirrorS ? 33648 : 33071);
-                int wrapT = state.Address.RepeatT ? 10497 : (state.Address.MirrorT ? 33648 : 33071);
+                int wrapS = DqixModelRasterizer.WrapMode(state.Address.RepeatS, state.Address.MirrorS);
+                int wrapT = DqixModelRasterizer.WrapMode(state.Address.RepeatT, state.Address.MirrorT);
                 int sampler = GetSampler(wrapS, wrapT);
                 string materialKey = "tex|" + baseName + "|" + hash + "|" + sampler.ToString(CultureInfo.InvariantCulture) + "|" + alphaMode + "|" + Alpha(part) + "|" + ds;
                 int existing; if (materialByKey.TryGetValue(materialKey, out existing)) return existing;
@@ -797,13 +805,40 @@ public static class DqixMapGeometryExport
             j.Append("  ],\r\n  \"Notes\": [\r\n");
             j.Append("    \"Assembled environment from the area's .ambl/.amdj: root node area_<id> -> group_<BMBL 0x65 group> -> placement node p<key>_<resource> (local translation/scale from BMDJ 0x6F; parent chain preserved) -> model mesh + placed collision.\",\r\n");
             j.Append("    \"Textures use the verified zone-chain donor order: the model's own TEX0, then the area's stored .nsbtx banks in reverse archive index order (first donor carrying the stored name wins). TextureSources names the donor for every model/material.\",\r\n");
-            j.Append("    \"Scene is evaluated at frame 0 of the first day phase that draws geometry; placement nodes hidden at that time of day are present with extras.visibleAtTimeOfDay=false. Skeletal, pattern, UV and material tracks are sampled at frame 0.\",\r\n");
+            j.Append("    \"Scene is evaluated at frame 0 of the exported day phase (the explicit selection, or the first day phase that draws geometry for the headless default); placement nodes hidden at that time of day are present with extras.visibleAtTimeOfDay=false. Skeletal, pattern, UV and material tracks are sampled at frame 0.\",\r\n");
             j.Append("    \"Nonzero placement rotations are not applied (convention not proven); those placements are omitted and named with a Missing marker using declared translation only. BCFG package/event state is not evaluated.\",\r\n");
             j.Append("    \"Collision .col2 members are local model space and are placed by the 0x6F collision instance or the M-stem instance-name rule (docs/specs/map-extent.md). Unplaced or unreferenced collision is written explicitly at the origin with no guessed position.\",\r\n");
             j.Append("    \"Missing markers are magenta octahedrons under the Missing group, radius ").Append(N(markerRadius)).Append(" scene units (1% of model bounds diagonal, clamped 0.15 to 2.0). Missing textures use a magenta MISSING_TEXTURE_ material.\"\r\n");
             j.Append("  ]\r\n}\r\n");
             return j.ToString();
         }
+    }
+
+    // Chooses the day phase explicitly when requested (0..3) or picks the first phase that draws
+    // model geometry for a headless default. The phase used is returned to the caller and recorded
+    // in the Result/report, so a headless build and a UI selection can never silently disagree.
+    internal static List<DqixModelPart> SelectPlaced(DqixAreaScenes.Scene scene, int? requestedTimeOfDay, out int usedPhase)
+    {
+        if (requestedTimeOfDay.HasValue)
+        {
+            int phase = requestedTimeOfDay.Value;
+            if (phase < 0 || phase > 3) throw new ArgumentOutOfRangeException("timeOfDay", "Day phase must be 0, 1, 2 or 3.");
+            List<DqixModelPart> candidate = scene.Evaluate(phase, 0);
+            bool visible = false;
+            foreach (DqixModelPart part in candidate)
+                if (part != null && part.Positions != null && part.Positions.Count > 0 && part.Indices != null && part.Indices.Count >= 3) { visible = true; break; }
+            if (!visible) throw new InvalidDataException("The map decoded no visible model geometry at day phase " + phase.ToString(CultureInfo.InvariantCulture) + ".");
+            usedPhase = phase;
+            return candidate;
+        }
+        for (int phase = 0; phase < 4; phase++)
+        {
+            List<DqixModelPart> candidate = scene.Evaluate(phase, 0);
+            foreach (DqixModelPart part in candidate)
+                if (part != null && part.Positions != null && part.Positions.Count > 0 && part.Indices != null && part.Indices.Count >= 3) { usedPhase = phase; return candidate; }
+        }
+        throw new InvalidDataException("The map decoded no visible model geometry in any day phase (" + scene.States.Count +
+            " state(s), inst=" + scene.Instances + ", flags=" + String.Join(",", scene.States.Take(4).Select(s => s.Flags.ToString(CultureInfo.InvariantCulture))) + ").");
     }
 
     static bool ValidName(string value)
@@ -823,12 +858,14 @@ public static class DqixMapGeometryExport
         StringBuilder text = new StringBuilder();
         text.Append("# DQIX map geometry. Positions are the decoded scene positions; no unit or axis change is applied.\r\n");
         if (!String.IsNullOrEmpty(mtlFileName)) text.Append("mtllib ").Append(mtlFileName).Append("\r\n");
-        int offset = 0;
+        // OBJ vertex and texture-coordinate index lists are separate; a part without UVs does
+        // not add vt entries, so the face writer keeps one base counter for each list.
+        int baseVertex = 0, baseVt = 0;
         foreach (DqixModelPart part in parts)
         {
             token.ThrowIfCancellationRequested();
             if (part == null || part.Positions == null || part.Positions.Count == 0 || part.Indices == null || part.Indices.Count < 3) continue;
-            int count = part.Positions.Count - part.Positions.Count % 1;
+            int count = part.Positions.Count;
             text.Append("o ").Append(Safe(part.ModelName)).Append('_').Append(writtenParts.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
             string materialName; if (materialNames != null && part != null && materialNames.TryGetValue(part, out materialName)) text.Append("usemtl ").Append(materialName).Append("\r\n");
             foreach (Point3D p in part.Positions)
@@ -849,10 +886,11 @@ public static class DqixMapGeometryExport
                 int a = part.Indices[i], b = part.Indices[i + 1], c = part.Indices[i + 2];
                 if (a < 0 || b < 0 || c < 0 || a >= count || b >= count || c >= count) continue;
                 text.Append("f ");
-                text.Append(Index(offset + a, uv)).Append(' ').Append(Index(offset + b, uv)).Append(' ').Append(Index(offset + c, uv)).Append("\r\n");
+                text.Append(Index(baseVertex + a, baseVt + a, uv)).Append(' ').Append(Index(baseVertex + b, baseVt + b, uv)).Append(' ').Append(Index(baseVertex + c, baseVt + c, uv)).Append("\r\n");
                 triangles++;
             }
-            offset += count;
+            baseVertex += count;
+            if (uv) baseVt += count;
             vertices += count;
             writtenParts++;
         }
@@ -987,7 +1025,8 @@ public static class DqixMapGeometryExport
                 mapLine = "images/" + fileName;
             }
             else kindKey = "missing|" + (state == null || state.MissingTexture == null ? "" : state.MissingTexture);
-            string key = baseName + "|" + kindKey;
+            string opacityKey = (part.HasAlpha || part.NativeAlpha < 31) ? Alpha(part) : "1";
+            string key = baseName + "|" + kindKey + "|" + opacityKey;
             string mtlName;
             if (!byKey.TryGetValue(key, out mtlName))
             {
@@ -1013,10 +1052,10 @@ public static class DqixMapGeometryExport
         return names;
     }
 
-    static string Index(int zeroBased, bool withTexture)
+    static string Index(int zeroBasedVertex, int zeroBasedVt, bool withTexture)
     {
-        string value = (zeroBased + 1).ToString(CultureInfo.InvariantCulture);
-        return withTexture ? value + "/" + value : value;
+        string value = (zeroBasedVertex + 1).ToString(CultureInfo.InvariantCulture);
+        return withTexture ? value + "/" + (zeroBasedVt + 1).ToString(CultureInfo.InvariantCulture) : value;
     }
 
     static string N(double value)

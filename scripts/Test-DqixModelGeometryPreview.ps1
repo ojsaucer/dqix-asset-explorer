@@ -125,6 +125,7 @@ Assert 'SBC visibility map is ignored when the material order differs' ($hmMisma
 Reject 'Planar bowtie stays rejected' (Fixture '0 0 0 2 2 0 0 2 0 2 0 0') 'Self-intersecting'
 Reject 'Nonfinite positions stay rejected' (Fixture 'NaN 0 0 2 0 0 2 2 0 0 2 0') 'Invalid finite'
 Reject 'Out of range indices stay rejected' ((Fixture $square).Replace('<p>0 1 2 3</p>','<p>0 1 2 4</p>')) 'Geometry index out of bounds'
+Reject 'Negative geometry index rejects' ((Fixture $square).Replace('<p>0 1 2 3</p>','<p>0 1 -1 3</p>')) 'Invalid bounded COLLADA index/count|Geometry index out of bounds'
 Reject 'Empty export explains absent surface' '<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1"><library_geometries/></COLLADA>' 'Empty geometry:.*no standalone 3D surface'
 Reject 'Multiple geometry has distinct layout diagnostic' ((Fixture $square).Replace('</library_geometries>','<geometry id="other"/></library_geometries>')) 'multiple geometries in one file'
 $tiny='0.0000001 0 0 0 0 0.0000001 0 0 0 0 0.0000001 0 0 0 0 1'

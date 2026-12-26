@@ -596,7 +596,7 @@ public static class DqixModelGeometry
                 foreach (int n in counts)
                 {
                     Check(n == 3 || n == 4, "Only triangles and quads are supported.");
-                    for (int j = 0; j < n; j++) Check(indexes[cursor + j] < result.Vertices, "Geometry index out of bounds.");
+                    for (int j = 0; j < n; j++) Check(indexes[cursor + j] >= 0 && indexes[cursor + j] < result.Vertices, "Geometry index out of bounds.");
                     int[] triangulation = null;
                     if (n == 4)
                     {
