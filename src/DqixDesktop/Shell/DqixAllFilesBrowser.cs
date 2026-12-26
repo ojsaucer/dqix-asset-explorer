@@ -3724,6 +3724,9 @@ public static class DqixMemberIndex
         if (header[4] != wanted.WorkspaceId) return "workspace identity " + Short(header[4]) + " against " + Short(wanted.WorkspaceId);
         if (wanted.PackageFingerprint.Length > 0 && header[5] != wanted.PackageFingerprint) return "package fingerprint " + Short(header[5]) + " against " + Short(wanted.PackageFingerprint);
         if (header[6] != wanted.PackageCount.ToString(CultureInfo.InvariantCulture)) return "package count " + header[6] + " against " + wanted.PackageCount.ToString(CultureInfo.InvariantCulture);
+        int promisedMembersField, promisedFailuresField;
+        if (!Int32.TryParse(header[7], out promisedMembersField) || promisedMembersField < 0) return "member count field (7) is not a valid count: " + Short(header[7]);
+        if (!Int32.TryParse(header[8], out promisedFailuresField) || promisedFailuresField < 0) return "refusal count field (8) is not a valid count: " + Short(header[8]);
         return null;
     }
     public static DqixMemberIndexResult Load(string path, DqixIndexRequirements wanted)
@@ -3734,6 +3737,10 @@ public static class DqixMemberIndex
         try
         {
             string[] rows = File.ReadAllLines(path);
+            string[] head = rows[0].Split(Tab);
+            int promisedMembers = Int32.Parse(head[7], CultureInfo.InvariantCulture);
+            int promisedFailures = Int32.Parse(head[8], CultureInfo.InvariantCulture);
+            int seenMembers = 0, seenFailures = 0;
             List<DqixCatalogMember> found = new List<DqixCatalogMember>(rows.Length - 1);
             for (int i = 1; i < rows.Length; i++)
             {
@@ -3741,6 +3748,7 @@ public static class DqixMemberIndex
                 string[] parts = rows[i].Split(Tab);
                 if (parts[0] == "R")
                 {
+                    seenFailures++;
                     if (parts.Length >= 3) result.Failures.Add(new DqixCatalogFailure { PackageRelative = parts[1], Reason = parts[2] });
                     continue;
                 }
@@ -3756,6 +3764,19 @@ public static class DqixMemberIndex
                 // by a reader whose nesting differs and is not trusted.
                 if (parts[5].Length > 0 && parts[5] != member.Ancestry) { result.Detail = "row " + (i + 1) + " ancestry differs from its identity"; return result; }
                 found.Add(member);
+                seenMembers++;
+            }
+            if (seenMembers != promisedMembers)
+            {
+                result.Detail = "member count field (7) promises " + promisedMembers.ToString(CultureInfo.InvariantCulture) + " row(s) but the cache holds " + seenMembers.ToString(CultureInfo.InvariantCulture);
+                result.Failures.Clear();
+                return result;
+            }
+            if (seenFailures != promisedFailures)
+            {
+                result.Detail = "refusal count field (8) promises " + promisedFailures.ToString(CultureInfo.InvariantCulture) + " row(s) but the cache holds " + seenFailures.ToString(CultureInfo.InvariantCulture);
+                result.Failures.Clear();
+                return result;
             }
             result.Members = found;
             result.FromCache = true;

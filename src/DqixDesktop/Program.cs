@@ -1090,6 +1090,8 @@ namespace Dqix
                 return 0;
             }
             WorkspaceResolution resolved = Open(args, validateOnly || selfCheck || HeadlessMode(args));
+            string explicitRom = Value(args, "-RomPath");
+            if (String.IsNullOrEmpty(explicitRom) && HasSwitch(args, "-Prepare")) explicitRom = PrepareRom(args);
             if (String.IsNullOrEmpty(resolved.Workspace))
             {
                 // First windowed start with no workspace: the start screen asks for the workspace and
@@ -1099,11 +1101,13 @@ namespace Dqix
                     picker.ShowDialog();
                     string chosen = !String.IsNullOrEmpty(picker.PreparedWorkspace) ? picker.PreparedWorkspace : picker.WorkspacePath;
                     if (String.IsNullOrEmpty(chosen)) return 2;
+                    if (!String.IsNullOrEmpty(picker.RomPath)) explicitRom = picker.RomPath;
                     resolved = ConfigureWorkspace(resolved, chosen, true);
                     if (String.IsNullOrEmpty(picker.PreparedBuildDirectory) && !picker.StartExisting) return 2;
                 }
             }
             string prepareRom = PrepareRom(args);
+            if (!String.IsNullOrEmpty(prepareRom)) explicitRom = prepareRom;
             CheckpointLocator.Located located = null;
             string checkpoint = Value(args, "-CheckpointPath");
             if (HasSwitch(args, "-Prepare") && String.IsNullOrEmpty(prepareRom))
@@ -1192,6 +1196,7 @@ namespace Dqix
                     picker.ShowDialog();
                     string chosen = !String.IsNullOrEmpty(picker.PreparedWorkspace) ? picker.PreparedWorkspace : picker.WorkspacePath;
                     if (String.IsNullOrEmpty(chosen)) return 2;
+                    if (!String.IsNullOrEmpty(picker.RomPath)) explicitRom = picker.RomPath;
                     if (!String.Equals(Path.GetFullPath(chosen), Path.GetFullPath(resolved.Workspace), StringComparison.OrdinalIgnoreCase))
                         resolved = ConfigureWorkspace(resolved, chosen, true);
                     if (String.IsNullOrEmpty(picker.PreparedBuildDirectory) && !picker.StartExisting) return 2;
@@ -1242,6 +1247,7 @@ namespace Dqix
             try
             {
                 DqixTextureViewer viewer = new DqixTextureViewer(startup.Library, Path.Combine(resolved.Workspace, "VIEWER_USER_DATA"));
+                viewer.SetSessionRom(explicitRom);
                 viewer.SuppressErrorDialogs = true;
                 if (startup.Maps != null && startup.Maps.Length > 0) viewer.AttachMaps(startup.Maps);
                 // The unpacked ROM lives inside the prepared build, not at the workspace root. A root-only

@@ -35,6 +35,8 @@ namespace Dqix.Preparation
         CancellationTokenSource cancel;
 
         public string PreparedBuildDirectory { get; private set; }
+        /// <summary>The ROM path the user chose in this picker or typed in its ROM field.</summary>
+        public string RomPath { get { return (pathBox.Text ?? "").Trim(); } }
         public string PreparedWorkspace { get; private set; }
         public bool StartExisting { get; private set; }
 

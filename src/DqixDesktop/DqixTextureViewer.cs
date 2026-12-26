@@ -6795,6 +6795,29 @@ public sealed class DqixTextureViewer : Form
     {
     }
 
+    string sessionRomPath = "";
+
+    /// <summary>Sets the one ROM chosen for this session. An explicit choice beats DQIX_ROM/DQIX_ROM_PATH.</summary>
+    public string SetSessionRom(string path)
+    {
+        sessionRomPath = path ?? "";
+        ApplySessionRom();
+        return ResolveSessionRom();
+    }
+
+    string ResolveSessionRom()
+    {
+        if (!String.IsNullOrWhiteSpace(sessionRomPath)) return sessionRomPath.Trim();
+        string rom = Environment.GetEnvironmentVariable("DQIX_ROM");
+        if (String.IsNullOrEmpty(rom)) rom = Environment.GetEnvironmentVariable("DQIX_ROM_PATH");
+        return String.IsNullOrEmpty(rom) ? "" : rom.Trim();
+    }
+
+    void ApplySessionRom()
+    {
+        if (AllFilesBrowser != null) AllFilesBrowser.SetRomPath(ResolveSessionRom());
+    }
+
     // Selections live in the workspace, never in AppData. A caller without a workspace is a defect.
     static string ViewerDataFolder(DqixViewerLibrary source)
     {
@@ -7655,9 +7678,9 @@ public sealed class DqixTextureViewer : Form
         AllFilesBrowser.OpenHandler = delegate(DqixInventoryRow row) { return OpenMember(row); };
         AllFilesBrowser.InventoryBuilder = delegate(string targetWorkspace, CancellationToken token, Action<string> progress)
         {
-            string rom = Environment.GetEnvironmentVariable("DQIX_ROM");
-            if (String.IsNullOrEmpty(rom)) rom = Environment.GetEnvironmentVariable("DQIX_ROM_PATH");
-            if (String.IsNullOrEmpty(rom) || !File.Exists(rom)) throw new InvalidDataException("The inventory build needs the ROM in this session.");
+            string rom = AllFilesBrowser == null ? "" : AllFilesBrowser.RomPath;
+            if (String.IsNullOrEmpty(rom)) rom = ResolveSessionRom();
+            if (String.IsNullOrEmpty(rom) || !File.Exists(rom)) throw new InvalidDataException("The inventory build needs the ROM chosen in this session.");
             string sha = DqixRomImport.Read(rom).SHA256;
             return Dqix.Preparation.PrepareService.RunSingleStage(targetWorkspace, AppDomain.CurrentDomain.BaseDirectory, sha, "inventory", progress, token, rom);
         };
@@ -7672,9 +7695,7 @@ public sealed class DqixTextureViewer : Form
             AllFilesCatalog.LoadFromRootAsync(library.ModelOptions.Workspace);
             AllFilesCatalog.LoadMemberIndex(library.ModelOptions.Workspace);
         }
-        string romEnvironment = Environment.GetEnvironmentVariable("DQIX_ROM");
-        if (String.IsNullOrEmpty(romEnvironment)) romEnvironment = Environment.GetEnvironmentVariable("DQIX_ROM_PATH");
-        if (!String.IsNullOrEmpty(romEnvironment)) AllFilesBrowser.SetRomPath(romEnvironment);
+        ApplySessionRom();
         AllFilesBrowser.CheckInventoryAtStartup();
         allFilesTab.Enter += delegate { AllFilesBrowser.EnsureLoaded(); };
         tabs.TabPages.Add(allFilesTab);

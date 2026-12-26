@@ -152,9 +152,11 @@ namespace Dqix.Preparation
         /// This attempt is undone by the caller: the previous output is back in place and this attempt's
         /// folders are gone. Only the journal is left to close.
         /// </summary>
-        public void Abort()
+        public void Abort(bool rollbackSucceeded)
         {
-            if (File.Exists(JournalPath)) File.Delete(JournalPath);
+            // The journal is the only record that a rollback is still owed. Close it only after
+            // the previous output is confirmed back in place; a failed rollback keeps it.
+            if (rollbackSucceeded && File.Exists(JournalPath)) File.Delete(JournalPath);
         }
 
         public static void DropStalePrevious(string build, string directory)
@@ -278,6 +280,7 @@ namespace Dqix.Preparation
                 StageReceipt.Receipt receipt = StageReceipt.Read(receiptPath);
                 return StageReceipt.Verify(build, receipt, token);
             }
+            catch (OperationCanceledException) { throw; }
             catch (Exception error) { return error.Message; }
         }
 

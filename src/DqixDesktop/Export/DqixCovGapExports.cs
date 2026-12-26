@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -1364,30 +1364,36 @@ public static class DqixCovGapExports
     public static DqixConvertedExportResult ExportConvertedRow(
         string resourceId, string originalPath, string category, string format, string originalFilename,
         byte[] bytes, IEnumerable<DqixTextureMemberSource> siblings, string destinationFolder,
-        System.Threading.CancellationToken token)
+        System.Threading.CancellationToken token, string recordedSourceSHA256 = null)
     {
         DqixExportRoute route = ResolveExportRoute(category, format, originalFilename, originalPath);
         DqixConvertedExportResult result = new DqixConvertedExportResult();
         result.ResourceId = resourceId ?? ""; result.OriginalPath = originalPath ?? "";
         result.Family = route.Family; result.Format = route.Format; result.Converter = route.Converter; result.OutputKind = route.OutputKind;
         result.Folder = destinationFolder ?? "";
-        result.SourceSHA256 = Sha256Hex(bytes);
+        result.SourceSHA256 = String.IsNullOrEmpty(recordedSourceSHA256) ? Sha256Hex(bytes) : recordedSourceSHA256.ToLowerInvariant();
         if (!route.Supported)
         {
             result.Status = "refused"; result.Message = route.Reason;
             return result;
         }
         string partial = null;
-        bool createdFolder = false;
+        string folder = null;
+        bool destinationExisted = false;
+        bool moved = false;
         try
         {
             token.ThrowIfCancellationRequested();
             if (String.IsNullOrEmpty(destinationFolder)) throw new ArgumentException("A destination folder is required.");
             DqixExportRules.RequireNewFolder(destinationFolder);
-            string folder = Path.GetFullPath(destinationFolder).TrimEnd('\\', '/');
+            folder = Path.GetFullPath(destinationFolder).TrimEnd('\\', '/');
             result.Folder = folder;
-            if (!Directory.Exists(folder)) { Directory.CreateDirectory(folder); createdFolder = true; }
-            partial = Path.Combine(folder, ".dqix-partial-" + Guid.NewGuid().ToString("N").Substring(0, 12));
+            destinationExisted = Directory.Exists(folder);
+            if (!destinationExisted) Directory.CreateDirectory(folder);
+            string parent = Path.GetDirectoryName(folder);
+            if (String.IsNullOrEmpty(parent)) throw new InvalidDataException("The destination folder has no parent folder: " + folder);
+            if (!Directory.Exists(parent)) Directory.CreateDirectory(parent);
+            partial = Path.Combine(parent, Path.GetFileName(folder) + ".dqix-partial-" + Guid.NewGuid().ToString("N").Substring(0, 12));
             Directory.CreateDirectory(partial);
             string sourceName = String.IsNullOrEmpty(originalPath) ? (originalFilename ?? "") : originalPath;
             RunRouteConverter(route, bytes, sourceName, siblings, partial);
@@ -1416,19 +1422,13 @@ public static class DqixCovGapExports
             provenance.Append("\r\n  ]\r\n}\r\n");
             File.WriteAllText(Path.Combine(partial, "provenance.json"), provenance.ToString(), new UTF8Encoding(false));
             token.ThrowIfCancellationRequested();
-            foreach (string file in Directory.GetFiles(partial, "*", SearchOption.TopDirectoryOnly))
+            if (Directory.Exists(folder))
             {
-                string target = Path.Combine(folder, Path.GetFileName(file));
-                if (File.Exists(target) || Directory.Exists(target)) throw new IOException("Export refused: destination already holds " + Path.GetFileName(file) + ".");
-                File.Move(file, target);
+                if (Directory.GetFileSystemEntries(folder).Length != 0) throw new IOException("Export refused: destination already holds files.");
+                Directory.Delete(folder);
             }
-            foreach (string dir in Directory.GetDirectories(partial))
-            {
-                string target = Path.Combine(folder, Path.GetFileName(dir));
-                if (Directory.Exists(target) || File.Exists(target)) throw new IOException("Export refused: destination already holds " + Path.GetFileName(dir) + ".");
-                Directory.Move(dir, target);
-            }
-            Directory.Delete(partial); partial = null;
+            Directory.Move(partial, folder);
+            moved = true; partial = null;
             result.Status = "pass";
             result.Message = route.Description + "; " + result.Files.Count.ToString(Inv) + " file(s); provenance.json written";
             return result;
@@ -1436,14 +1436,14 @@ public static class DqixCovGapExports
         catch (OperationCanceledException)
         {
             if (partial != null) DeletePartial(partial);
-            if (createdFolder) { try { if (Directory.Exists(result.Folder) && Directory.GetFileSystemEntries(result.Folder).Length == 0) Directory.Delete(result.Folder); } catch (IOException) { } }
+            if (!moved && folder != null) { try { if (Directory.Exists(folder) && !destinationExisted && Directory.GetFileSystemEntries(folder).Length == 0) Directory.Delete(folder); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
             result.Status = "cancelled"; result.Message = "Export cancelled; no partial output was left.";
             return result;
         }
         catch (Exception error)
         {
             if (partial != null) DeletePartial(partial);
-            if (createdFolder) { try { if (Directory.Exists(result.Folder) && Directory.GetFileSystemEntries(result.Folder).Length == 0) Directory.Delete(result.Folder); } catch (IOException) { } }
+            if (!moved && folder != null) { try { if (Directory.Exists(folder) && !destinationExisted && Directory.GetFileSystemEntries(folder).Length == 0) Directory.Delete(folder); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
             result.Status = "refused"; result.Message = error.Message;
             return result;
         }

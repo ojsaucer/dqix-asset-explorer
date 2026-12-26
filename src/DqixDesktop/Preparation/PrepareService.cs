@@ -133,6 +133,7 @@ namespace Dqix.Preparation
                 DqixAreaModelManifestBuilder.EnsureResult areaManifest = DqixAreaModelManifestBuilder.Ensure(data, progress, token);
                 if (!String.IsNullOrEmpty(areaManifest.Message)) progress("Area model manifest: " + areaManifest.Message);
             }
+            catch (OperationCanceledException) { throw; }
             catch (Exception areaError)
             {
                 progress("Area model manifest unavailable: " + areaError.Message);
@@ -388,10 +389,12 @@ namespace Dqix.Preparation
                 progress("Hashing completed stage: " + stage.Name);
                 StageReceipt.Write(data, identity, stage, "executed", clock.ElapsedMilliseconds, clock.Elapsed.TotalMilliseconds, "", token, inventoryFields);
             }
-            catch
+            catch (Exception stageError)
             {
                 // Leave no partial tree and no temporary folder behind: the workspace goes back to the
-                // state it had before this attempt.
+                // state it had before this attempt. If restoring the previous output fails, keep the
+                // journal so the next run recovers, and report both errors together.
+                Exception rollbackError = null;
                 try
                 {
                     if (staging != null && Directory.Exists(staging)) Directory.Delete(staging, true);
@@ -399,7 +402,15 @@ namespace Dqix.Preparation
                     if (Directory.Exists(transaction.PreviousPath)) Directory.Move(transaction.PreviousPath, target);
                     if (File.Exists(partialMarker)) File.Delete(partialMarker);
                 }
-                finally { transaction.Abort(); }
+                catch (Exception cleanupError) { rollbackError = cleanupError; }
+                if (rollbackError == null) transaction.Abort(true);
+                else
+                {
+                    progress("Stage " + stage.Name + " failed and rollback also failed; the transaction journal is kept for recovery. Stage error: "
+                        + stageError.Message + "; rollback error: " + rollbackError.Message);
+                    throw new AggregateException("Stage " + stage.Name + " failed and rollback also failed; the transaction journal is kept for recovery.",
+                        stageError, rollbackError);
+                }
                 throw;
             }
             try
