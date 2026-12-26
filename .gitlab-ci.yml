@@ -201,7 +201,13 @@ build:desktop:
 # The gate builds the plain Release output once; build:desktop builds Release win-x64.
 test:rom-free-gate:
   stage: test
-  needs: ["validate:repository"]
+  # validate:repository is not created for a docs-only merge request (its change list has no
+  # docs paths) while this job is (its change list includes docs). The need is optional, so a
+  # docs-only merge request still creates this job. On code, branch, release and tag pipelines
+  # validate:repository exists and runs first.
+  needs:
+    - job: "validate:repository"
+      optional: true
   timeout: 90m
   script:
     - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Invoke-DqixGateJob.ps1
