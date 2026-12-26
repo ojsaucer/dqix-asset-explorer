@@ -149,7 +149,7 @@ public static class DqixViewerFixProbe
     static byte[] BuildNcgr()
     {
         ByteList rahc = new ByteList();
-        rahc.U16(1); rahc.U16(1); rahc.U32(3); rahc.U32(0); rahc.U32(0); rahc.U32(32); rahc.U32(24);
+        rahc.U16(1); rahc.U16(1); rahc.U32(3); rahc.U32(0x10); rahc.U32(0); rahc.U32(32); rahc.U32(24);
         byte[] pixels = new byte[32];
         pixels[0] = 1;
         rahc.Add(pixels);

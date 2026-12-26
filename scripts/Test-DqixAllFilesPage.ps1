@@ -1592,7 +1592,7 @@ try {
     function New-NcgrFixture {
         $rahc = New-List
         Add-U16 $rahc 1; Add-U16 $rahc 1
-        Add-U32 $rahc 3; Add-U32 $rahc 0; Add-U32 $rahc 0
+        Add-U32 $rahc 3; Add-U32 $rahc 0x10; Add-U32 $rahc 0
         Add-U32 $rahc 32; Add-U32 $rahc 24
         $pixels = New-Object 'byte[]' 32
         $pixels[0] = 1
