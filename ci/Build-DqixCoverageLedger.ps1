@@ -226,6 +226,31 @@ function Get-PreviewLedgerMetadata([string]$ExplicitPreviewState, [string]$Expli
         RejectReason = $reject
     }
 }
+function Resolve-PreviewScopedOverlay([bool]$CompletionExplicit, [bool]$CompletionPassed, [string]$CompletionRefusalReason, [bool]$ScopedPass, [string]$RowId) {
+    $reject = ''
+    $fail = ''
+    $conflict = $false
+    $updateRowMetadata = $true
+    if ($ScopedPass) {
+        if ($CompletionExplicit) {
+            $updateRowMetadata = $false
+            if (!$CompletionPassed) {
+                $reason = if ([string]::IsNullOrWhiteSpace($CompletionRefusalReason)) { 'named refusal' } else { $CompletionRefusalReason }
+                $reject = 'preview scoped pass rejected: current completion manifest refuses this row: ' + $reason
+                $conflict = $true
+            }
+        }
+    } elseif ($CompletionExplicit) {
+        $updateRowMetadata = $false
+        if ($CompletionPassed) { $fail = 'Agent 2 preview scoped manifest refuses a row the current completion manifest passes: ' + $RowId }
+    }
+    return [pscustomobject]@{
+        RejectReason = $reject
+        FailMessage = $fail
+        Conflict = $conflict
+        UpdateRowMetadata = $updateRowMetadata
+    }
+}
 function Get-Section8CapabilityValues([int]$NonGap, [string]$PreviewState, [string]$PixelState, [string]$ProofGeometry, [string]$ProofMaterial, [string]$HashVal, [string]$RawVal, [string]$RawHashVal) {
     if ($NonGap -eq 0) { return @('not_applicable','not_applicable','not_applicable','not_applicable','not_applicable','not_applicable') }
     $geometry = if ($ProofGeometry -eq 'yes') { 'yes' } else { 'not_run' }
@@ -1046,6 +1071,7 @@ if ($agent2PreviewCompletionPath.Length -gt 0) {
     $completionRefusedRows = 0
     $completionCommits = New-Object 'System.Collections.Generic.HashSet[string]'
     $seenCompletion = New-Object 'System.Collections.Generic.HashSet[string]'
+    $completionExplicitRows = @{}
     foreach ($r in $rows) {
         $rid = (Field $r 'resource_id').Trim()
         if ($rid.Length -eq 0) { Fail 'Agent 2 preview completion manifest row has an empty resource_id' }
@@ -1064,6 +1090,7 @@ if ($agent2PreviewCompletionPath.Length -gt 0) {
         $kindVal = (Field $r 'preview_kind').Trim().ToLowerInvariant()
         $commitVal = (Field $r 'code_commit').Trim().ToLowerInvariant()
         if ($commitVal.Length -gt 0) { [void]$completionCommits.Add($commitVal) }
+        if ((Field $r 'preview_state').Trim().Length -gt 0) { $completionExplicitRows[$rid] = $true }
         Add-Token $rid 'preview-agent2-completion'
         $sv = (Field $r 'status').Trim().ToLowerInvariant()
         if ($sv -eq 'pass') {
@@ -1114,6 +1141,7 @@ if ($agent2PreviewScopedPath.Length -gt 0) {
     $previewScopedInRepo = $agent2PreviewScopedPath.StartsWith($RepoRoot, [System.StringComparison]::OrdinalIgnoreCase)
     $previewScopedRelPath = if ($previewScopedInRepo) { $agent2PreviewScopedPath.Substring($RepoRoot.Length).TrimStart('\', '/').Replace('\', '/') } else { $agent2PreviewScopedPath }
     $joined = 0
+    $scopedConflictRejected = 0
     $scopedCommits = New-Object 'System.Collections.Generic.HashSet[string]'
     $seenScoped = New-Object 'System.Collections.Generic.HashSet[string]'
     foreach ($r in $rows) {
@@ -1139,6 +1167,11 @@ if ($agent2PreviewScopedPath.Length -gt 0) {
         $sv = (Field $r 'status').Trim().ToLowerInvariant()
         $oldSource = if ($previewPassSource.ContainsKey($rid)) { [string]$previewPassSource[$rid] } else { '' }
         $oldKind = if ($previewProofKind.ContainsKey($rid)) { [string]$previewProofKind[$rid] } else { '' }
+        $completionExplicit = $completionExplicitRows.ContainsKey($rid)
+        $completionPassed = $previewPass.ContainsKey($rid)
+        $completionRefusal = if ($previewFailed.ContainsKey($rid)) { [string]$previewFailureReason[$rid] } else { '' }
+        $overlay = Resolve-PreviewScopedOverlay $completionExplicit $completionPassed $completionRefusal ($sv -eq 'pass') $rid
+        if ($overlay.Conflict) { $scopedConflictRejected++ }
         if ($sv -eq 'pass') {
             $reject = ''
             if ($scopeVal -eq 'none') { $reject = 'preview scoped pass rejected: scope=none is a refusal, never a pass' }
@@ -1146,7 +1179,10 @@ if ($agent2PreviewScopedPath.Length -gt 0) {
             elseif ($outShaVal.Length -gt 0 -and $outShaVal -notmatch '^[0-9a-f]{64}$') { $reject = 'preview scoped pass rejected: output_sha256 is not a 64-hex SHA-256' }
             $meta = Get-PreviewLedgerMetadata (Field $r 'preview_state') (Field $r 'pixel_state') (Field $r 'unit_kind') (Field $r 'unit_id') $scopeVal $kindVal $rid $true
             if ($meta.RejectReason.Length -gt 0) { $reject = if ($reject.Length -gt 0) { $reject + '; ' + $meta.RejectReason } else { $meta.RejectReason } }
-            $rowPreviewState[$rid] = $meta.PreviewState; $rowPixelState[$rid] = $meta.PixelState; $rowPreviewUnit[$rid] = $meta.PreviewUnit; $rowPreviewUnitId[$rid] = $meta.PreviewUnitId
+            if ($overlay.RejectReason.Length -gt 0) { $reject = if ($reject.Length -gt 0) { $reject + '; ' + $overlay.RejectReason } else { $overlay.RejectReason } }
+            if ($overlay.UpdateRowMetadata) {
+                $rowPreviewState[$rid] = $meta.PreviewState; $rowPixelState[$rid] = $meta.PixelState; $rowPreviewUnit[$rid] = $meta.PreviewUnit; $rowPreviewUnitId[$rid] = $meta.PreviewUnitId
+            }
             if ($reject.Length -gt 0) {
                 if ($reasonVal.Trim().Length -gt 0) { $reject = $reject + '; ' + (Normalize-Text $reasonVal) }
                 if ($oldSource -eq 'completion' -and $oldKind.Length -gt 0 -and $completionKindCounts.ContainsKey($oldKind)) {
@@ -1176,15 +1212,20 @@ if ($agent2PreviewScopedPath.Length -gt 0) {
                 $previewProofKind[$rid] = if ($kindVal.Length -gt 0) { $kindVal } else { 'unnamed-preview-kind' }
                 $previewPassScope[$rid] = $scopeVal
                 $previewPassSource[$rid] = 'scoped'
-                $renderedPreviewState[$rid] = $meta.PreviewState; $renderedPixelState[$rid] = $meta.PixelState; $renderedPreviewUnit[$rid] = $meta.PreviewUnit; $renderedPreviewUnitId[$rid] = $meta.PreviewUnitId
+                if ($overlay.UpdateRowMetadata) {
+                    $renderedPreviewState[$rid] = $meta.PreviewState; $renderedPixelState[$rid] = $meta.PixelState; $renderedPreviewUnit[$rid] = $meta.PreviewUnit; $renderedPreviewUnitId[$rid] = $meta.PreviewUnitId
+                }
                 if (!$scopedKindCounts.ContainsKey($previewProofKind[$rid])) { $scopedKindCounts[$previewProofKind[$rid]] = 0 }
                 $scopedKindCounts[$previewProofKind[$rid]] = [int]$scopedKindCounts[$previewProofKind[$rid]] + 1
                 $scopedPassRows++
             }
         } else {
             if ($reasonVal.Trim().Length -eq 0) { Fail ('Agent 2 preview scoped manifest ' + $sv + ' row has no named reason for ' + $rid) }
-            $meta = Get-PreviewLedgerMetadata (Field $r 'preview_state') (Field $r 'pixel_state') (Field $r 'unit_kind') (Field $r 'unit_id') $scopeVal $kindVal $rid $false
-            $rowPreviewState[$rid] = $meta.PreviewState; $rowPixelState[$rid] = $meta.PixelState; $rowPreviewUnit[$rid] = $meta.PreviewUnit; $rowPreviewUnitId[$rid] = $meta.PreviewUnitId
+            if ($overlay.FailMessage.Length -gt 0) { Fail $overlay.FailMessage }
+            if ($overlay.UpdateRowMetadata) {
+                $meta = Get-PreviewLedgerMetadata (Field $r 'preview_state') (Field $r 'pixel_state') (Field $r 'unit_kind') (Field $r 'unit_id') $scopeVal $kindVal $rid $false
+                $rowPreviewState[$rid] = $meta.PreviewState; $rowPixelState[$rid] = $meta.PixelState; $rowPreviewUnit[$rid] = $meta.PreviewUnit; $rowPreviewUnitId[$rid] = $meta.PreviewUnitId
+            }
             if ($oldSource -eq 'completion') {
                 if ($oldKind.Length -gt 0 -and $completionKindCounts.ContainsKey($oldKind)) {
                     $completionKindCounts[$oldKind] = [int]$completionKindCounts[$oldKind] - 1
@@ -1209,7 +1250,7 @@ if ($agent2PreviewScopedPath.Length -gt 0) {
     if ($scopedCommitText.Length -eq 0) { Fail 'Agent 2 preview scoped manifest records no code_commit' }
     $previewScopedEvidenceCommit = if ($previewScopedInRepo) { $scopedCommitText } else { $previewScopedManifestHash }
     $scopedRelNote = if ($previewScopedInRepo) { 'manifest is committed in the repository; EvidenceCommit is its recorded code_commit ' + $scopedCommitText } else { 'manifest is not committed yet; EvidenceCommit is the manifest SHA-256 ' + $previewScopedManifestHash + '; recorded code_commit is ' + $scopedCommitText + '; Agent 2 owns the commit decision' }
-    Add-SourceRecord $agent2PreviewScopedPath 'preview-completion-scoped-per-row-manifest' $rows.Count $joined ('Agent 2 scoped preview completion manifest: same 13,605 previously preview=no non-gap rows with explicit pass scope; pass scopes full_row, visible_geometry and partial are accepted, scope none is a refusal and never a pass; scope visible_geometry records reader evidence no, visible geometry yes, material binding no, animation playback no, GUI opening not_verified; scope partial records reader evidence partial and visible geometry yes; final pass=' + $scopedPassRows + ' (previous unscoped pass 11,724), refused=' + $scopedRefusedRows + ' (previous unscoped refused 1,881); ' + $scopedRevokedPassRows + ' previous passes revoked (the 3 non-visible renders); ' + $scopedRelNote) $previewScopedEvidenceCommit
+    Add-SourceRecord $agent2PreviewScopedPath 'preview-completion-scoped-per-row-manifest' $rows.Count $joined ('Agent 2 scoped preview completion manifest: same 13,605 previously preview=no non-gap rows with explicit pass scope; pass scopes full_row, visible_geometry and partial are accepted, scope none is a refusal and never a pass; scope visible_geometry records reader evidence no, visible geometry yes, material binding no, animation playback no, GUI opening not_verified; scope partial records reader evidence partial and visible geometry yes; final pass=' + $scopedPassRows + ' (previous scoped pass 11,721), refused=' + $scopedRefusedRows + ' (previous scoped refused 1,884); ' + $scopedConflictRejected + ' blank PNG overlay passes rejected against the current completion manifest; the 3 non-visible renders stay refused; ' + $scopedRelNote) $previewScopedEvidenceCommit
 }
 
 if ($agent2ConvertedPath.Length -gt 0) {
@@ -1309,7 +1350,7 @@ $expectedManifests = [ordered]@{
         LoadedPath = $previewScopedRelPath
         RequiredColumns = @('resource_id','content_sha256','status','reason','scope')
         OptionalColumns = @('original_path','family','viewer_target','preview_kind','output_count','output_sha256','inventory_sha256','code_commit','exe_sha256','run_id','elapsed_ms','output_path','pixel_state','non_background_pixels','image_width','image_height','preview_state','unit_kind','unit_id','child_resource_ids')
-        PassRule = 'Overlay on the 13,605 completion rows. preview=yes only when status is PASS, content_sha256 equals the canonical inventory SHA-256, inventory_sha256 equals the inventory pin, scope is full_row, visible_geometry or partial and any supplied output_sha256 is a 64-hex SHA-256; scope none is a refusal, never a pass. A scoped refusal revokes a pass from the unscoped supplement. Final pass 11,721 (previous 11,724), refused 1,884 (previous 1,881); the 3 revoked passes are non-visible renders now refused. A visible_geometry pass records reader evidence no, visible geometry yes, material binding no, animation playback no, GUI opening not_verified. A partial pass records reader evidence partial and visible geometry yes.'
+        PassRule = 'Overlay on the 13,605 completion rows. preview=yes only when status is PASS, content_sha256 equals the canonical inventory SHA-256, inventory_sha256 equals the inventory pin, scope is full_row, visible_geometry or partial and any supplied output_sha256 is a 64-hex SHA-256; scope none is a refusal, never a pass. A scoped refusal revokes a pass from the unscoped supplement. Final ledger pass 11,714 (previous scoped 11,721), refused 1,891 (previous scoped 1,884); the current completion manifest with explicit probe fields refuses 7 blank PNG renders that the legacy scoped overlay passed, and the 3 non-visible renders stay refused. A visible_geometry pass records reader evidence no, visible geometry yes, material binding no, animation playback no, GUI opening not_verified. A partial pass records reader evidence partial and visible geometry yes.'
         AppliesTo = 'preview, failure/failure_reason, proof type columns (overlay for rows in the completion supplement)'
         EvidenceCommit = $previewScopedEvidenceCommit
         ManifestSHA256 = $previewScopedManifestHash
@@ -1842,7 +1883,7 @@ $capDefinitions = @(
     @{ Name = 'raw_export'; Column = 'raw_export'; Definition = 'A recorded per-row proof shows raw export wrote the original resource bytes to disk.'; MeasuredRule = 'yes when a per-row raw-export record says pass with exported SHA-256 and exported byte size equal to the canonical inventory row (Agent 1 full manifest 96,568 rows plus old-exe receipt 101 rows and Agent 1 154 sample rows; overlaps counted once); no when a per-row record says refused/fail or its exported hash/bytes do not match the inventory; otherwise not_measured. Agent 1 family aggregate in-memory read+hash is not disk export and is not applied per row.' },
     @{ Name = 'raw_export_hash_match'; Column = 'raw_export_hash_match'; Definition = 'A recorded per-row proof shows the exported file SHA-256 and byte size equal the inventory source SHA-256 and byte size.'; MeasuredRule = 'yes for the same rows counted in raw_export because every accepted pass has matching exported SHA-256 and byte size; no when raw_export is no; not_measured otherwise.' },
     @{ Name = 'hash_verification'; Column = 'hash_verification'; Definition = 'The inventory SHA-256 was confirmed by an independent per-row re-read of source bytes, prepared workspace file or exported disk file.'; MeasuredRule = 'yes for the 7,521 workspace rows confirmed by inventory WorkspaceCheck (Matched 7,521, Mismatched 0), receipt hash comparisons and disk re-read rows, and Agent 1 full per-row raw-export manifest rows (96,568 non-gap rows) plus the 154 sample rows; not_measured for rows with only an aggregate count or inventory-computed hash.' },
-    @{ Name = 'preview'; Column = 'preview'; Definition = 'A recorded per-row proof shows the specialized viewer/read path produced the row preview.'; MeasuredRule = 'yes only for per-row proof records: the 3 named headless panel rows plus PASS rows from the Agent 2 per-row preview manifest at docs/workbench/manifests/agent2-preview-manifest.csv (104,031 rows: 82,963 pass, 21,068 refused) and the scoped preview completion manifest overlay (13,605 rows: final pass 11,721, refused 1,884; previous unscoped pass 11,724, refused 1,881); a preview pass is accepted only when status is PASS, content_sha256 equals the canonical inventory SHA-256, inventory_sha256 equals the pin, scope is full_row, visible_geometry or partial and any supplied output_sha256 is a 64-hex hash; scope none is a refusal, never a pass; no when a per-row preview record says refused/fail or a pass is rejected; otherwise not_measured. Overlaps with the named proof rows are counted once. Family-level aggregate proof is kept separate in preview_family_run.' },
+    @{ Name = 'preview'; Column = 'preview'; Definition = 'A recorded per-row proof shows the specialized viewer/read path produced the row preview.'; MeasuredRule = 'yes only for per-row proof records: the 3 named headless panel rows plus PASS rows from the Agent 2 per-row preview manifest at docs/workbench/manifests/agent2-preview-manifest.csv (104,031 rows: 82,963 pass, 21,068 refused) and the preview completion manifest at docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv (13,605 rows: final pass 11,714, refused 1,891; previous scoped overlay pass 11,721, refused 1,884; 7 blank PNG refusals added by the 06c2937 probe); a preview pass is accepted only when status is PASS, content_sha256 equals the canonical inventory SHA-256, inventory_sha256 equals the pin, scope is full_row, visible_geometry or partial and any supplied output_sha256 is a 64-hex hash; scope none is a refusal, never a pass; no when a per-row preview record says refused/fail or a pass is rejected; otherwise not_measured. Overlaps with the named proof rows are counted once. Family-level aggregate proof is kept separate in preview_family_run.' },
     @{ Name = 'preview_family_run'; Column = 'preview_family_run'; Definition = 'Supplementary family-level aggregate evidence: the row belongs to one of six resource families with a recorded full-family preview run (texture 1,495; sprite 1,526; minimap 268; font 25; cell-animation 108; movie 6 = 3,428 rows).'; MeasuredRule = 'yes for those 3,428 rows from release-gate-export-evidence-2026-12-16.md; this is aggregate family evidence, not a per-row preview manifest, and is reported separately from preview.' },
     @{ Name = 'converted_export'; Column = 'converted_export'; Definition = 'A recorded per-row converted export manifest wrote a verified output for the row.'; MeasuredRule = 'yes when a per-row export manifest records PASS and any supplied output hash/bytes are valid, including the Agent 2 per-row converted-export manifest at docs/workbench/manifests/agent2-converted-export-manifest.csv (104,031 rows: 83,579 pass, 20,452 refused); an Agent 2 pass is accepted only when status is PASS, source_sha256 equals the canonical inventory SHA-256, inventory_sha256 equals the pin, output_sha256 is a 64-hex SHA-256 and output_bytes is a non-negative integer; no when a manifest records refused/fail or a pass is rejected; not_measured when no per-row manifest exists. Family-level aggregate evidence and glyph-level font manifest rows are not applied to individual rows without a ResourceId join. Agent 2 partial outputs (BCFG clip lists, one audio sequence per archive, first sequence only) count only as recorded by its manifest; package, font, map and model-preview refusals stay named refusals.' },
     @{ Name = 'gui_verification'; Column = 'gui_verification'; Definition = 'Separate manual/GUI acceptance state for the row; automated evidence is never a manual GUI pass.'; MeasuredRule = 'not_verified for every row because no per-row GUI verification manifest exists; manual acceptance is recorded separately.' },
@@ -1991,21 +2032,23 @@ $previewCapIndex = [Array]::IndexOf($capNames, 'preview')
 $newPreviewYesAll = [int]$capCountAll[$previewCapIndex * 5 + 0]
 $newPreviewYesNg = [int]$capCountNg[$previewCapIndex * 5 + 0]
 # Previous preview pass counts from the 3ba3821 ledger summary (schema 2, 2026-12-26).
-$previousPreviewYesAll = 94687
-$previousPreviewYesNg = 94687
-# The scoped completion manifest refuses the 3 non-visible renders (scope none) that the
-# unscoped supplement passed: 94,687 -> 94,684. Old and new are recorded side by side.
-$expectedPreviewYesAll = 94684
-$expectedPreviewYesNg = 94684
+$previousPreviewYesAll = 94684
+$previousPreviewYesNg = 94684
+# The refreshed completion probe manifest (06c2937) refuses 7 blank PNG renders (6 flat colour,
+# 1 all-transparent) that the legacy scoped overlay still passes: 94,684 -> 94,677. The 3
+# non-visible model renders stay refused. Old and new counts are recorded side by side.
+$expectedPreviewYesAll = 94677
+$expectedPreviewYesNg = 94677
 if ($agent2PreviewScopedPath.Length -eq 0) { Fail 'scoped preview completion manifest is required for the scoped pass policy' }
-if ($scopedPassRows -ne 11721 -or $scopedRefusedRows -ne 1884) { Fail ('scoped completion manifest totals pass=' + $scopedPassRows + ' refused=' + $scopedRefusedRows + ' do not match expected pass=11721 refused=1884 (old pass=11724 refused=1881)') }
-if ($scopedRevokedPassRows -ne 3) { Fail ('scoped completion manifest revoked ' + $scopedRevokedPassRows + ' previous passes, expected 3 non-visible renders') }
+if ($scopedPassRows -ne 11714 -or $scopedRefusedRows -ne 1891) { Fail ('scoped completion manifest totals pass=' + $scopedPassRows + ' refused=' + $scopedRefusedRows + ' do not match expected pass=11714 refused=1891 (previous scoped pass=11721 refused=1884)') }
+if ($scopedConflictRejected -ne 7) { Fail ('scoped overlay conflict rejections ' + $scopedConflictRejected + ', expected 7 blank PNG refusals from the current completion manifest') }
+if ($scopedRevokedPassRows -ne 0) { Fail ('scoped completion manifest revoked ' + $scopedRevokedPassRows + ' passes, expected 0 because the current completion manifest already refuses the non-visible renders') }
 $kindSum = 0
 foreach ($k in $canonicalKindCounts.Keys) { $kindSum += [int]$canonicalKindCounts[$k] }
 foreach ($k in $completionKindCounts.Keys) { $kindSum += [int]$completionKindCounts[$k] }
 foreach ($k in $scopedKindCounts.Keys) { $kindSum += [int]$scopedKindCounts[$k] }
 if ($kindSum -ne $newPreviewYesAll) { Fail ('preview proof-kind rows ' + $kindSum + ' do not equal preview=yes rows ' + $newPreviewYesAll) }
-if ($newPreviewYesAll -ne $expectedPreviewYesAll -or $newPreviewYesNg -ne $expectedPreviewYesNg) { Fail ('preview pass count ' + $newPreviewYesAll + '/' + $newPreviewYesNg + ' does not equal expected ' + $expectedPreviewYesAll + '/' + $expectedPreviewYesNg + ' (previous ' + $previousPreviewYesAll + '/' + $previousPreviewYesNg + '; 3 non-visible renders are now refused)') }
+if ($newPreviewYesAll -ne $expectedPreviewYesAll -or $newPreviewYesNg -ne $expectedPreviewYesNg) { Fail ('preview pass count ' + $newPreviewYesAll + '/' + $newPreviewYesNg + ' does not equal expected ' + $expectedPreviewYesAll + '/' + $expectedPreviewYesNg + ' (previous ' + $previousPreviewYesAll + '/' + $previousPreviewYesNg + '; 7 blank PNG renders are now refused)') }
 $proofCountsAllObj = [ordered]@{}
 $proofCountsNgObj = [ordered]@{}
 for ($pfi = 0; $pfi -lt $proofFieldNames.Count; $pfi++) {
@@ -2199,7 +2242,7 @@ $summaryObject = [ordered]@{
     ProofTypes = [ordered]@{
         AddedDate = '2026-12-26'
         Columns = @('proof_reader_evidence','proof_visible_geometry','proof_material_binding','proof_animation_playback','proof_gui_opening')
-        Rule = 'Proof types are recorded separately from the preview pass count. preview=yes still means the recorded manifest produced a preview artifact. A preview pass is not renamed or removed; it is not promoted either. The scoped manifest accepts pass scopes full_row, visible_geometry and partial; scope none is a refusal, never a pass, so 3 non-visible renders are now refused. A visible_geometry scope pass records reader evidence no, visible geometry yes, material binding no, animation playback no and GUI opening not_verified. A partial scope pass records reader evidence partial and visible geometry yes. A flat-shaded native NSBMD geometry render proves visible geometry only (texturing off, so material binding is no). A frame render of an animation is not animation playback. Headless proof and rendered images are not an actual GUI opening; gui opening stays not_verified because no per-row GUI manifest exists.'
+        Rule = 'Proof types are recorded separately from the preview pass count. preview=yes still means the recorded manifest produced a preview artifact. A preview pass is not renamed or removed; it is not promoted either. The scoped manifest accepts pass scopes full_row, visible_geometry and partial; scope none is a refusal, never a pass, so 3 non-visible renders are now refused, and the refreshed 06c2937 completion probe additionally refuses 7 blank PNG renders (6 flat colour, 1 all-transparent) as blank_png. A visible_geometry scope pass records reader evidence no, visible geometry yes, material binding no, animation playback no and GUI opening not_verified. A partial scope pass records reader evidence partial and visible geometry yes. A flat-shaded native NSBMD geometry render proves visible geometry only (texturing off, so material binding is no). A frame render of an animation is not animation playback. Headless proof and rendered images are not an actual GUI opening; gui opening stays not_verified because no per-row GUI manifest exists.'
         PreviewPassCounts = [ordered]@{
             PreviousYesAllRows = $previousPreviewYesAll
             PreviousYesNonGapRows = $previousPreviewYesNg
@@ -2207,14 +2250,14 @@ $summaryObject = [ordered]@{
             CurrentYesNonGapRows = $newPreviewYesNg
             Changed = ($previousPreviewYesAll -ne $newPreviewYesAll -or $previousPreviewYesNg -ne $newPreviewYesNg)
             ScopedCompletionManifest = [ordered]@{
-                PreviousPass = 11724
-                PreviousRefused = 1881
+                PreviousPass = 11721
+                PreviousRefused = 1884
                 CurrentPass = $scopedPassRows
                 CurrentRefused = $scopedRefusedRows
                 RevokedPasses = $scopedRevokedPassRows
-                Note = 'Old and new totals are shown side by side: scoped manifest pass 11,721 (old 11,724), refused 1,884 (old 1,881). The 3 fewer passes are the 3 non-visible renders (degenerate, zero-area or fully hidden geometry) now refused with scope none.'
+                Note = 'Old and new totals are shown side by side: current pass 11,714 (previous scoped 11,721), refused 1,891 (previous scoped 1,884). The 7 fewer passes are blank PNG renders refused by the 06c2937 completion probe (6 flat colour, 1 all-transparent); the 3 non-visible renders stay refused.'
             }
-            Note = 'Old and new preview pass counts are shown side by side. The scoped pass policy accepts scopes full_row, visible_geometry and partial; scope none is a refusal, never a pass. Adding separate proof fields does not widen the preview definition; the 3 non-visible renders are now refused, so preview=yes moves from 94,687 to 94,684.'
+            Note = 'Old and new preview pass counts are shown side by side. The scoped pass policy accepts scopes full_row, visible_geometry and partial; scope none is a refusal, never a pass. The 3 non-visible renders stay refused and the 06c2937 completion probe refuses 7 blank PNG renders, so preview=yes moves from 94,684 to 94,677.'
         }
         Definitions = [ordered]@{
             reader_evidence = 'yes when the recorded preview kind is a parsed reader/table/list proof; partial when it is a partial BCFG clip-name table (including scope partial); no when the preview is a bitmap/geometry render with no reader evidence, including every visible_geometry scope pass; not_measured when no preview pass is recorded; not_applicable for unreferenced gaps.'
@@ -2311,7 +2354,7 @@ $summaryObject = [ordered]@{
             'Stale earlier coverage reports (resource-coverage-summary.json, resource-coverage.csv, resource-coverage-by-family.csv, whole-rom-coverage report content, per-resource-capability and inventory-coverage-2026-12-15 bodies, viewer-coverage-audit body) were removed or replaced by superseded pointers.',
             'Agent 2 per-row preview manifest (docs/workbench/manifests/agent2-preview-manifest.csv, 104,031 rows, SHA-256 194daa23357e2f47d4c9da446ee10f4d352d229e18667fd657d05f99c80451f6) is now ingested with actual columns resource_id, content_sha256, status, reason, original_path, family, viewer_target, scope, preview_kind, output_count, output_sha256, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms. content_sha256 is checked against the inventory SHA-256 and inventory_sha256 against the inventory pin; preview=yes only when status is PASS, scope is full_row and any supplied output_sha256 is a 64-hex hash; 82,963 pass and 21,068 named refusals.',
             'Agent 2 per-row converted-export manifest (docs/workbench/manifests/agent2-converted-export-manifest.csv, 104,031 rows, SHA-256 f36fd1152f29209cff4e4646397ae3be6d0234475639d1eccdc70ae1dabafafd) is now ingested with actual columns resource_id, source_sha256, status, reason, original_path, family, export_kind, output_count, output_bytes, output_sha256, verification_mode, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms. source_sha256 is mapped to content_sha256 and checked against the inventory SHA-256; converted_export=yes only when status is PASS, output_sha256 is a 64-hex hash and output_bytes is a non-negative integer; 83,579 pass and 20,452 named refusals.',
-            ('Added separate proof-type fields (2026-12-26): proof_reader_evidence, proof_visible_geometry, proof_material_binding, proof_animation_playback and proof_gui_opening in the ledger CSV and summary.ProofTypes. Present preview pass counts stay visible beside the old counts (94,684 yes non-gap, 1,884 no non-gap; previous 94,687 yes, 1,881 no): the scoped completion manifest pass scopes full_row, visible_geometry and partial are accepted and scope none is a refusal, never a pass; 8,662 supplement rows are 96 x 96 flat-shaded native NSBMD geometry renders with texturing off now marked scope visible_geometry (visible geometry yes, reader no, material binding no, animation playback no), 126 are scope partial partial BCFG clip-name tables (reader evidence partial, visible geometry yes), and 3 non-visible renders are now refused. Scoped manifest pass 11,721 (old 11,724), refused 1,884 (old 1,881). ' + $(if ($previewScopedInRepo) { 'Each proof total shows the manifest code_commit that supports it.' } else { 'Each proof total shows the manifest code_commit or the uncommitted manifest SHA-256 beside it.' })),
+            ('Added separate proof-type fields (2026-12-26): proof_reader_evidence, proof_visible_geometry, proof_material_binding, proof_animation_playback and proof_gui_opening in the ledger CSV and summary.ProofTypes. Present preview pass counts stay visible beside the old counts (94,677 yes non-gap, 1,891 no non-gap; previous committed 94,684 yes, 1,884 no): the scoped completion manifest pass scopes full_row, visible_geometry and partial are accepted and scope none is a refusal, never a pass; 8,662 supplement rows are 96 x 96 flat-shaded native NSBMD geometry renders with texturing off now marked scope visible_geometry (visible geometry yes, reader no, material binding no, animation playback no), 126 are scope partial partial BCFG clip-name tables (reader evidence partial, visible geometry yes), 3 non-visible renders stay refused, and the refreshed 06c2937 completion probe refuses 7 blank PNG renders (6 flat colour, 1 all-transparent). Completion manifest pass 11,714 (previous scoped 11,721), refused 1,891 (previous scoped 1,884). ' + $(if ($previewScopedInRepo) { 'Each proof total shows the manifest code_commit that supports it.' } else { 'Each proof total shows the manifest code_commit or the uncommitted manifest SHA-256 beside it.' })),
             'Both Agent 2 manifest SHA-256 values are recorded in summary.Sources; the verifier requires both manifests loaded at their canonical paths and checks those source hashes.',
             'Added ledger column not_applicable_reason on the 7,463 unreferenced gap rows: 7,461 erased-0xFF inter-file alignment padding rows to a 512-byte file boundary, 1 erased-0xFF ROM tail row, and 1 DSi extended-header platform metadata row. Row counts, family and denominators are unchanged; non-gap rows have an empty not_applicable_reason.'
         )
@@ -2380,7 +2423,7 @@ function Build-MarkdownSummary($S) {
     Add-Line ''
     Add-Line '## Preview proof types (separate fields; preview pass counts shown old and new)'
     Add-Line ''
-    Add-Line ('Preview pass counts side by side: previous ledger preview=yes ' + $S.ProofTypes.PreviewPassCounts.PreviousYesAllRows + ' all rows / ' + $S.ProofTypes.PreviewPassCounts.PreviousYesNonGapRows + ' non-gap; current ledger preview=yes ' + $S.ProofTypes.PreviewPassCounts.CurrentYesAllRows + ' all rows / ' + $S.ProofTypes.PreviewPassCounts.CurrentYesNonGapRows + ' non-gap; changed=' + $S.ProofTypes.PreviewPassCounts.Changed + '. Adding these proof fields does not widen the preview definition; the scoped pass policy refuses the 3 non-visible renders, so preview=yes moves from 94,687 to 94,684.')
+    Add-Line ('Preview pass counts side by side: previous ledger preview=yes ' + $S.ProofTypes.PreviewPassCounts.PreviousYesAllRows + ' all rows / ' + $S.ProofTypes.PreviewPassCounts.PreviousYesNonGapRows + ' non-gap; current ledger preview=yes ' + $S.ProofTypes.PreviewPassCounts.CurrentYesAllRows + ' all rows / ' + $S.ProofTypes.PreviewPassCounts.CurrentYesNonGapRows + ' non-gap; changed=' + $S.ProofTypes.PreviewPassCounts.Changed + '. Adding these proof fields does not widen the preview definition; the 06c2937 completion probe refuses 7 blank PNG renders, so preview=yes moves from 94,684 to 94,677.')
     Add-Line ''
     Add-Line ('Scoped completion manifest totals side by side: pass ' + $S.ProofTypes.PreviewPassCounts.ScopedCompletionManifest.CurrentPass + ' (old ' + $S.ProofTypes.PreviewPassCounts.ScopedCompletionManifest.PreviousPass + '), refused ' + $S.ProofTypes.PreviewPassCounts.ScopedCompletionManifest.CurrentRefused + ' (old ' + $S.ProofTypes.PreviewPassCounts.ScopedCompletionManifest.PreviousRefused + '); revoked passes ' + $S.ProofTypes.PreviewPassCounts.ScopedCompletionManifest.RevokedPasses + '. ' + $S.ProofTypes.PreviewPassCounts.ScopedCompletionManifest.Note)
     Add-Line ''
@@ -2508,7 +2551,7 @@ function Build-MarkdownSummary($S) {
     Add-Line ''
     Add-Line ('Agent 1 raw-export manifest: loaded at `' + $S.ExpectedManifests.Agent1RawExport.LoadedPath + '` (status: ' + $S.ExpectedManifests.Agent1RawExport.Status + ').')
     Add-Line ('Agent 2 preview manifest: loaded at `' + $S.ExpectedManifests.Agent2Preview.LoadedPath + '` (status: ' + $S.ExpectedManifests.Agent2Preview.Status + '); 104,031 rows, 82,963 pass, 21,068 named refusals; pass requires content_sha256 equal to the inventory SHA-256, scope full_row, visible_geometry or partial (scope none refused) and a valid output_sha256 when present.')
-    Add-Line ('Agent 2 preview completion supplement: loaded at `' + $S.ExpectedManifests.Agent2PreviewCompletion.LoadedPath + '` (status: ' + $S.ExpectedManifests.Agent2PreviewCompletion.Status + '); 13,605 rows originally preview=no, with recorded pass outputs or named refusal reasons.')
+    Add-Line ('Agent 2 preview completion supplement: loaded at `' + $S.ExpectedManifests.Agent2PreviewCompletion.LoadedPath + '` (status: ' + $S.ExpectedManifests.Agent2PreviewCompletion.Status + '); 13,605 rows originally preview=no, with recorded pass outputs, named refusal reasons and the 06c2937 probe fields (pixel_state, preview_state, unit fields); 7 blank PNG renders are refused.')
     Add-Line ('Agent 2 scoped preview completion manifest: loaded at `' + $S.ExpectedManifests.Agent2PreviewScoped.LoadedPath + '` (status: ' + $S.ExpectedManifests.Agent2PreviewScoped.Status + ', committed=' + $S.ExpectedManifests.Agent2PreviewScoped.ManifestCommitted + '); 13,605 rows with explicit pass scope; pass scopes full_row, visible_geometry and partial accepted, scope none refused. Pass ' + $S.ProofTypes.PreviewPassCounts.ScopedCompletionManifest.CurrentPass + ' (old ' + $S.ProofTypes.PreviewPassCounts.ScopedCompletionManifest.PreviousPass + '), refused ' + $S.ProofTypes.PreviewPassCounts.ScopedCompletionManifest.CurrentRefused + ' (old ' + $S.ProofTypes.PreviewPassCounts.ScopedCompletionManifest.PreviousRefused + '). Evidence value: ' + $S.ExpectedManifests.Agent2PreviewScoped.EvidenceCommit + $(if ($S.ExpectedManifests.Agent2PreviewScoped.ManifestCommitted) { ' (recorded code_commit; manifest committed at ' + $S.ExpectedManifests.Agent2PreviewScoped.LoadedPath + ').' } else { ' (manifest SHA-256 while uncommitted).' }))
     Add-Line ('Agent 2 converted-export manifest: loaded at `' + $S.ExpectedManifests.Agent2ConvertedExport.LoadedPath + '` (status: ' + $S.ExpectedManifests.Agent2ConvertedExport.Status + '); 104,031 rows, 83,579 pass, 20,452 named refusals; pass requires source_sha256 equal to the inventory SHA-256 and valid output_sha256/output_bytes.')
     Add-Line ''
