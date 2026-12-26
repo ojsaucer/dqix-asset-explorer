@@ -13,7 +13,7 @@ using System.Web.Script.Serialization;
 // and the native table layouts verified in tests/tables/monsters/DqixMonstersTable.cs and the owner research wiki.
 public static partial class DqixSemanticIndexGenerator
 {
-    public const string GeneratorName = "DqixSemanticIndexGenerator/1.1";
+    public const string GeneratorName = "DqixSemanticIndexGenerator/1.2";
     public const int SchemaVersion = 1;
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
@@ -119,7 +119,7 @@ public static partial class DqixSemanticIndexGenerator
     sealed class BindingInfo
     {
         public int MaterialIndex;
-        public string TextureName = "", PaletteName = "";
+        public string TextureName = "", PaletteName = "", Reason = "";
     }
     sealed class ClipInfo
     {
@@ -446,9 +446,10 @@ public static partial class DqixSemanticIndexGenerator
                 listNums.Sort();
                 JArr listNumArr = new JArr(); foreach (int x in listNums) listNumArr.AddValue(x);
 
+                int boundTextureCount = 0; foreach (BindingInfo boundInfo in model.Bindings) if (String.IsNullOrEmpty(boundInfo.Reason)) boundTextureCount++;
                 JObj geometry = new JObj().Put("VertexCount", model.VertexCount).Put("PolygonCount", model.PolygonCount)
                     .Put("TriangleCount", model.TriangleCount).Put("QuadCount", model.QuadCount).Put("MaterialCount", model.MaterialCount)
-                    .Put("ModelName", model.BmdModelName).Put("Tex0Present", model.HasTex0).Put("BoundTextureCount", model.Bindings.Count);
+                    .Put("ModelName", model.BmdModelName).Put("Tex0Present", model.HasTex0).Put("BoundTextureCount", boundTextureCount);
                 JObj animKinds = new JObj().Put("BCA0", model.Bca0).Put("BTA0", model.Bta0).Put("BMA0", model.Bma0).Put("BCFG", model.Bcfg);
                 int geoComplexity = model.TriangleCount + 2 * model.QuadCount;
                 JArr unresolvedArr = new JArr(); foreach (string u in unresolved) unresolvedArr.AddValue(u);
@@ -1069,9 +1070,14 @@ public static partial class DqixSemanticIndexGenerator
                         DqixTextureEvidence.StaticMaterialBinding sb = o as DqixTextureEvidence.StaticMaterialBinding;
                         if (sb == null) continue;
                         BindingInfo bi = new BindingInfo();
-                        bi.MaterialIndex = sb.MaterialIndex; bi.TextureName = DqixTextureEvidence.DisplayName(sb.TextureNameBytes); bi.PaletteName = DqixTextureEvidence.DisplayName(sb.PaletteNameBytes);
+                        bi.MaterialIndex = sb.MaterialIndex; bi.Reason = sb.Reason ?? "";
+                        // A material with no texture/palette list reference is a valid untextured material:
+                        // the binding parse succeeds and the material is noted without a texture link.
+                        bi.TextureName = sb.TextureNameBytes == null || sb.TextureNameBytes.Length != 16 ? "" : DqixTextureEvidence.DisplayName(sb.TextureNameBytes);
+                        bi.PaletteName = sb.PaletteNameBytes == null || sb.PaletteNameBytes.Length != 16 ? "" : DqixTextureEvidence.DisplayName(sb.PaletteNameBytes);
                         mi.Bindings.Add(bi);
-                        foreach (TexInfo ti in mi.Textures) if (DqixTextureEvidence.RawNameEquals(sb.TextureNameBytes, ti.RawNameBytes)) ti.MaterialBindings++;
+                        if (sb.TextureNameBytes != null && sb.TextureNameBytes.Length == 16)
+                            foreach (TexInfo ti in mi.Textures) if (DqixTextureEvidence.RawNameEquals(sb.TextureNameBytes, ti.RawNameBytes)) ti.MaterialBindings++;
                     }
                 }
             }

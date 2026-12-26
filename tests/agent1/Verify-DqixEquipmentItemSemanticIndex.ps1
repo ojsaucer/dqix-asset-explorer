@@ -4,7 +4,7 @@ Agent 1 check of equipment and item coverage in the semantic index.
 
 .DESCRIPTION
 Validates an already generated semantic index directory (default <Workspace>\SEMANTIC_INDEX).
-Checks the equipment and item fields added in generator 1.1, per-language names, model classes,
+Checks the equipment and item fields added in generator 1.2 (section 6 metadata and closed gaps), per-language names, model classes,
 preserved Rusty Sword / Rusty Shield mappings, runtime-traced mappings, many-to-many support and
 explicit unresolved records. Does not run the generator and does not touch the ROM.
 #>
@@ -35,7 +35,7 @@ Assert (Test-Path -LiteralPath $indexPath -PathType Leaf) "index exists: $indexP
 Assert (Test-Path -LiteralPath $manifestPath -PathType Leaf) "manifest exists: $manifestPath"
 $index = Read-Json $indexPath
 $manifest = Read-Json $manifestPath
-Assert ($index.Generator -eq 'DqixSemanticIndexGenerator/1.1') 'generator 1.1'
+Assert ($index.Generator -eq 'DqixSemanticIndexGenerator/1.2') 'generator 1.2'
 Assert ($index.SchemaVersion -eq 1) 'SchemaVersion stays 1'
 Assert ($manifest.EquipmentItemCoverage -ne $null) 'manifest has EquipmentItemCoverage'
 
@@ -122,8 +122,8 @@ Assert (@($byId['item:20024'].Relationships | Where-Object { $_.Type -eq 'equipm
 
 # Explicit unresolved records and coverage manifest.
 $cov = $manifest.EquipmentItemCoverage
-Assert (@($cov.Unresolved).Count -eq 480) '480 explicit unresolved equipment/item entity entries'
-Assert ($cov.Equipment.UnresolvedCount -eq 246 -and $cov.Items.UnresolvedCount -eq 480) 'unresolved counts by set'
+Assert (@($cov.Unresolved).Count -eq 478) '478 explicit unresolved equipment/item entity entries after closing the two material-binding parse failures'
+Assert ($cov.Equipment.UnresolvedCount -eq 244 -and $cov.Items.UnresolvedCount -eq 478) 'unresolved counts by set 244/478'
 Assert ($cov.Equipment.IconLinked -eq 753 -and $cov.Equipment.IconMissing -eq 191) 'equipment icons 753 linked, 191 missing'
 Assert ($cov.Items.IconLinked -eq 985 -and $cov.Items.IconMissing -eq 193) 'item icons 985 linked, 193 missing'
 Assert ($cov.Equipment.SharedVisualAssetLinks -eq 152 -and $cov.Items.SharedVisualAssetLinks -eq 152) 'shared visual asset links 152 per set'
@@ -154,7 +154,78 @@ $rusty = $byId['equipment:20024']
 Assert ($null -eq $rusty.Metadata.Price -and [int]$rusty.Metadata.PriceCode -eq 0) 'Rusty Sword has no shop price (Price null, PriceCode 0)'
 $staff = $byId['equipment:20403']
 Assert ($staff.Metadata.Category -eq 'weapon' -and $staff.Metadata.WeaponType -eq 'wand' -and $staff.Metadata.Attack -eq 3 -and $staff.Metadata.Price -eq 120) 'weapon kind mapping: oak staff 20403 is wand (staffs), attack 3, price 120'
-Assert ($null -eq $rusty.Metadata.VocationCompatibility -and $null -eq $rusty.Metadata.CharacterRestrictions) 'VocationCompatibility and CharacterRestrictions null-unknown'
+Assert ($null -eq $rusty.Metadata.VocationCompatibility -and $rusty.Metadata.VocationCompatibilityStatus -eq 'unresolved' -and $rusty.Metadata.VocationCompatibilityConfidence -eq $null) 'Rusty Sword (weapon) VocationCompatibility null with unresolved status'
+Assert ($null -ne $rusty.Metadata.CharacterRestrictions -and $rusty.Metadata.CharacterRestrictions.Confidence -eq 'inferred' -and $rusty.Metadata.CharacterRestrictions.MaleAllowed -and $rusty.Metadata.CharacterRestrictions.FemaleAllowed -and $rusty.Metadata.CharacterRestrictions.Restriction -eq 'any') 'Rusty Sword CharacterRestrictions inferred both sexes'
+Assert ($rusty.Metadata.TechnicalFilename -eq 'p_w024.nsbmd' -and $rusty.Metadata.TechnicalFilenameConfidence -eq 'verified' -and $rusty.Metadata.TechnicalFilenameStatus -eq 'verified') 'Rusty Sword TechnicalFilename verified'
 Assert ($null -eq $rusty.Metadata.RenderingSupport -and $null -eq $rusty.Metadata.ExportSupport) 'RenderingSupport and ExportSupport null'
+Assert (-not $rusty.Metadata.ContainsKey('SellPrice')) 'SellPrice stays out of metadata'
+
+# Section 6 metadata: vocation compatibility and character restrictions.
+$leatherVoc = $leather.Metadata.VocationCompatibility
+Assert ($null -ne $leatherVoc -and [int]$leatherVoc.Mask -eq 0xff3 -and $leatherVoc.Confidence -eq 'inferred' -and @($leatherVoc.Vocations).Count -eq 10) 'Leather armour VocationCompatibility mask 0xff3 with 10 vocations inferred'
+Assert ($leatherVoc.Vocations -contains 'warrior' -and $leatherVoc.Vocations -contains 'ranger' -and -not ($leatherVoc.Vocations -contains 'mage')) 'Leather armour vocations list uses level-table order names'
+Assert ($leather.Metadata.VocationCompatibilityStatus -eq 'inferred' -and $leather.Metadata.VocationCompatibilityConfidence -eq 'inferred') 'Leather armour VocationCompatibility status/confidence inferred'
+Assert ($leather.Metadata.CharacterRestrictions.Restriction -eq 'any' -and $leather.Metadata.CharacterRestrictions.MaleAllowed -and $leather.Metadata.CharacterRestrictions.FemaleAllowed) 'Leather armour CharacterRestrictions both'
+$bowTieRestr = $bowTie.Metadata.CharacterRestrictions
+Assert ($null -ne $bowTieRestr -and $bowTieRestr.Restriction -eq 'any' -and -not $bowTieRestr.ProtagonistOnly -and -not $bowTieRestr.SexLockNotLiftedByAccessory18048 -and $bowTieRestr.Confidence -eq 'inferred') 'Accessory CharacterRestrictions object inferred'
+Assert ($null -ne $bowTie.Metadata.VocationCompatibility -and [int]$bowTie.Metadata.VocationCompatibility.Mask -eq 0xfff -and @($bowTie.Metadata.VocationCompatibility.Vocations).Count -eq 12) 'Accessory VocationCompatibility mask 0xfff all 12 vocations'
+Assert ($null -eq $bowTie.Metadata.TechnicalFilename -and $bowTie.Metadata.TechnicalFilenameStatus -eq 'unresolved' -and $bowTie.Metadata.TechnicalFilenameConfidence -eq $null) 'Accessory TechnicalFilename null unresolved'
+$herbMeta = $herb.Metadata
+Assert ($null -eq $herbMeta.VocationCompatibility -and $herbMeta.VocationCompatibilityStatus -eq 'unresolved' -and $null -eq $herbMeta.CharacterRestrictions -and $herbMeta.CharacterRestrictionsStatus -eq 'unresolved') 'Tool VocationCompatibility and CharacterRestrictions null unresolved'
+
+# Section 6 metadata counts across all 944 equipment definitions and the manifest.
+$vocInferred = 0; $vocUnresolved = 0; $charBoth = 0; $charMale = 0; $charFemale = 0; $charNeither = 0; $prot = 0; $lock = 0
+$techVerified = 0; $techInferred = 0; $techUnresolved = 0; $sharedGroups = 0
+foreach ($e in $eq) {
+    $m = $e.Metadata
+    if ($m.Category -eq 'weapon' -or $m.Category -eq 'shield') {
+        Assert ($null -eq $m.VocationCompatibility -and $m.VocationCompatibilityStatus -eq 'unresolved') "weapon/shield vocation unresolved: $($e.EntityId)"
+        $vocUnresolved++
+    } else {
+        Assert ($null -ne $m.VocationCompatibility -and $m.VocationCompatibility.Confidence -eq 'inferred' -and $m.VocationCompatibilityStatus -eq 'inferred') "category 2..7 vocation inferred: $($e.EntityId)"
+        Assert ([int]$m.VocationCompatibility.Mask -eq [int]$m.VocationsMask -and @($m.VocationCompatibility.Vocations).Count -gt 0) "vocation mask/vocations list consistent: $($e.EntityId)"
+        $vocInferred++
+    }
+    $cr = $m.CharacterRestrictions
+    Assert ($null -ne $cr -and $cr.Confidence -eq 'inferred' -and $m.CharacterRestrictionsStatus -eq 'inferred') "character restrictions object inferred: $($e.EntityId)"
+    if ($cr.MaleAllowed -and $cr.FemaleAllowed) { $charBoth++ } elseif ($cr.MaleAllowed) { $charMale++ } elseif ($cr.FemaleAllowed) { $charFemale++ } else { $charNeither++ }
+    if ($cr.ProtagonistOnly) { $prot++ }
+    if ($cr.SexLockNotLiftedByAccessory18048) { $lock++ }
+    Assert ($null -ne $m.TechnicalFilename -or $m.TechnicalFilenameStatus -eq 'unresolved') "TechnicalFilename present or explicit unresolved: $($e.EntityId)"
+    if ($m.TechnicalFilenameStatus -eq 'verified') { $techVerified++ } elseif ($m.TechnicalFilenameStatus -eq 'inferred') { $techInferred++ } elseif ($m.TechnicalFilenameStatus -eq 'unresolved') { $techUnresolved++ } else { Assert $false "TechnicalFilenameStatus valid: $($e.EntityId)" }
+    if ($null -ne $m.SharedModelGroup) { $sharedGroups++ }
+    Assert (-not $m.ContainsKey('SellPrice')) "SellPrice absent: $($e.EntityId)"
+}
+Assert ($vocInferred -eq 631 -and $vocUnresolved -eq 313) "vocation compatibility counts 631 inferred / 313 unresolved, got $vocInferred/$vocUnresolved"
+Assert ($charBoth -eq 823 -and $charMale -eq 40 -and $charFemale -eq 81 -and $charNeither -eq 0) "character restriction counts 823/40/81/0, got $charBoth/$charMale/$charFemale/$charNeither"
+Assert ($prot -eq 8 -and $lock -eq 20) "protagonist-only 8 and sex-lock 20, got $prot/$lock"
+Assert ($techVerified -eq 5 -and $techInferred -eq 706 -and $techUnresolved -eq 233) "TechnicalFilename counts 5/706/233, got $techVerified/$techInferred/$techUnresolved"
+Assert ($sharedGroups -eq 0) "shared model groups 0, got $sharedGroups"
+$s6 = $manifest.EquipmentItemCoverage.Section6Metadata
+Assert ($null -ne $s6) 'manifest Section6Metadata present'
+Assert (@($manifest.EquipmentItemCoverage.NewFields).Count -eq 8) 'manifest NewFields lists 8 new section 6 fields'
+Assert ($s6.Fields.InGameName.verified -eq 944 -and $s6.Fields.Category.verified -eq 944 -and $s6.Fields.Attack.verified -eq 944 -and $s6.Fields.Defense.verified -eq 944) 'manifest section 6 name/category/attack/defense counts'
+Assert ($s6.Fields.Price.verified -eq 831 -and $s6.Fields.Price.unresolved -eq 113) 'manifest Price confidence counts 831/113'
+Assert ($s6.Fields.VocationCompatibility.inferred -eq 631 -and $s6.Fields.VocationCompatibility.unresolved -eq 313) 'manifest VocationCompatibility counts 631/313'
+Assert ($s6.Fields.CharacterRestrictions.inferred -eq 944) 'manifest CharacterRestrictions 944 inferred'
+Assert ($s6.Fields.TechnicalFilename.verified -eq 5 -and $s6.Fields.TechnicalFilename.inferred -eq 706 -and $s6.Fields.TechnicalFilename.unresolved -eq 233) 'manifest TechnicalFilename counts 5/706/233'
+Assert ($s6.Fields.ModelAvailability.verified -eq 5 -and $s6.Fields.ModelAvailability.inferred -eq 706 -and $s6.Fields.ModelAvailability['no-dedicated-model'] -eq 233) 'manifest ModelAvailability counts 5/706/233'
+Assert ($s6.CharacterRestrictions.Both -eq 823 -and $s6.CharacterRestrictions.MaleOnly -eq 40 -and $s6.CharacterRestrictions.FemaleOnly -eq 81 -and $s6.CharacterRestrictions.Neither -eq 0 -and $s6.CharacterRestrictions.ProtagonistOnly -eq 8 -and $s6.CharacterRestrictions.SexLockNotLiftedByAccessory18048 -eq 20) 'manifest CharacterRestrictions breakdown'
+Assert ($s6.SharedModelGroups.EquipmentWithGroup -eq 0 -and $s6.SharedModelGroups.EquipmentWithoutGroup -eq 944) 'manifest SharedModelGroups 0/944'
+Assert ($s6.SellPrice.Included -eq $false -and $s6.SellPrice.Status -eq 'unresolved' -and $s6.SellPrice.WouldSettle.Length -gt 0) 'manifest records SellPrice unresolved and what would settle it'
+Assert ($s6.BeforeAfter.Before.EquipmentUnresolvedEntities -eq 246 -and $s6.BeforeAfter.Before.ItemUnresolvedEntities -eq 480 -and $s6.BeforeAfter.Before.TextureMaterialBindingParseFailures -eq 2) 'manifest before counts 246/480 and 2 texture failures'
+Assert ($s6.BeforeAfter.After.EquipmentUnresolvedEntities -eq 244 -and $s6.BeforeAfter.After.ItemUnresolvedEntities -eq 478 -and $s6.BeforeAfter.After.TextureMaterialBindingParseFailures -eq 0) 'manifest after counts 244/478 and 0 texture failures'
+Assert ($s6.BeforeAfter.After.VocationCompatibilityInferred -eq 631 -and $s6.BeforeAfter.After.CharacterRestrictionsInferred -eq 944 -and $s6.BeforeAfter.After.TechnicalFilenameVerified -eq 5) 'manifest after section 6 counts'
+Assert ($s6.BeforeAfter.Before.VocationCompatibilityNull -eq 944 -and $s6.BeforeAfter.Before.CharacterRestrictionsNull -eq 944 -and $s6.BeforeAfter.Before.TechnicalFilenameAbsent -eq 944) 'manifest before null/absent counts'
+Assert ($s6.Gaps.OwnNumberModelMissing -eq 233 -and $s6.Gaps.EquipmentIconsMissing -eq 191 -and $s6.Gaps.ItemIconsMissing -eq 193 -and $s6.Gaps.EquipmentUnresolvedEntities -eq 244 -and $s6.Gaps.ItemUnresolvedEntities -eq 478) 'manifest remaining gaps exact'
+
+# Closed texture material-binding failures: bindings parse; untextured material 0 is not a parse failure.
+foreach ($tid in @('equipment:13028','equipment:20812')) {
+    $te = $byId[$tid]
+    Assert ($null -ne $te) "texture failure entity exists: $tid"
+    Assert (@($te.Metadata.UnresolvedRelationships | Where-Object { $_ -like '*material binding parse failed*' }).Count -eq 0) "no material binding parse failure: $tid"
+    Assert (@($te.Metadata.UnresolvedRelationships).Count -eq 0) "no remaining unresolved relation on closed texture entity: $tid"
+    Assert (@($te.Metadata.TextureDependencies).Count -ge 1) "embedded/external texture dependency parsed: $tid"
+}
 
 Write-Output "PASS: $checks equipment/item semantic index checks on $IndexDir"

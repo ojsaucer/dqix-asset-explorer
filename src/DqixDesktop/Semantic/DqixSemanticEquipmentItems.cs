@@ -23,6 +23,10 @@ public static partial class DqixSemanticIndexGenerator
     static readonly string[] WeaponTypeNames = new string[] {
         "sword", "spear", "knife", "wand", "whip", "stave", "claw", "fan", "axe", "hammer", "boomerang", "bow"
     };
+    static readonly string[] VocationNames = new string[] {
+        "warrior", "priest", "mage", "martial artist", "thief", "minstrel",
+        "gladiator", "armamentalist", "paladin", "sage", "luminary", "ranger"
+    };
 
     sealed class ItemNameRow
     {
@@ -36,6 +40,8 @@ public static partial class DqixSemanticIndexGenerator
         public int EntryIndex, ItemId, Actions0, Actions1, PriceWord, PriceCode;
         public int RawStatsRow, StatsRow;
         public int Attack, Defence, Block, Evasion, Critical, Deftness, Agility, MagicalMight, Mending, MaxHp, MaxMp, VocationsMask, WeaponKindStored;
+        public uint UsedByWord;
+        public bool MaleAllowed, FemaleAllowed, SexLockNotLiftedBy18048, ProtagonistOnly;
         public string Source = "";
         public int RecordOffset, StatsOffset;
     }
@@ -100,6 +106,10 @@ public static partial class DqixSemanticIndexGenerator
         public int EquipmentIconLinked, EquipmentIconMissing, ItemIconLinked, ItemIconMissing;
         public int EquipmentSharedAssetLinks, ItemSharedAssetLinks;
         public int EquipmentUnresolvedCount, ItemUnresolvedCount;
+        public Dictionary<string, Dictionary<string, int>> FieldCounts = new Dictionary<string, Dictionary<string, int>>();
+        public Dictionary<string, int[]> VocationByCategory = new Dictionary<string, int[]>(); // [total, inferred, unresolved]
+        public int CharBoth, CharMaleOnly, CharFemaleOnly, CharNeither, ProtagonistOnlyCount, SexLockCount;
+        public int SharedModelGroupCount;
         public Dictionary<string, int[]> EquipCategoryModels = new Dictionary<string, int[]>(); // [total, verified, inferred, ambiguous, shared, noModel]
         public Dictionary<string, int[]> ItemCategoryModels = new Dictionary<string, int[]>();
         public Dictionary<string, int> EquipmentNamesByLang = new Dictionary<string, int>();
@@ -133,7 +143,87 @@ public static partial class DqixSemanticIndexGenerator
             JArr unresolved = new JArr(); foreach (string u in Unresolved) unresolved.AddValue(u);
             o.Put("PreservedMappings", preserved).Put("TracedMappings", traced).Put("TableNotes", notes)
                 .Put("Unresolved", unresolved);
+            o.Put("NewFields", NewFieldsJson()).Put("Section6Metadata", Section6MetadataJson());
             return o;
+        }
+        static JArr NewFieldsJson()
+        {
+            JArr a = new JArr();
+            a.AddValue("TechnicalFilename: primary technical model member (field p_ member first, else menu d_ member); null with reason when no own-number model is established");
+            a.AddValue("TechnicalFilenameConfidence / TechnicalFilenameStatus / TechnicalFilenameReason: per-item confidence and unresolved reason");
+            a.AddValue("VocationCompatibility: mask + vocations list for categories 2..7 (body, legwear, head, gloves, footwear, accessory); null with VocationCompatibilityStatus=unresolved for weapons and shields");
+            a.AddValue("CharacterRestrictions: male/female allowed, restriction, protagonist-only bit, accessory-18048 sex-lock bit, evidence and confidence");
+            a.AddValue("VocationCompatibilityStatus / VocationCompatibilityConfidence / VocationCompatibilityReason: explicit status per item");
+            a.AddValue("CharacterRestrictionsStatus / CharacterRestrictionsConfidence: explicit status per item");
+            a.AddValue("SharedModelGroupConfidence: confidence for a non-null shared model group (null when no shared group)");
+            a.AddValue("PriceConfidence / PriceStatus: buy price confidence; sell price stays out (see SellPrice)");
+            return a;
+        }
+        JObj Section6MetadataJson()
+        {
+            JObj s = new JObj();
+            JObj fields = new JObj();
+            List<string> fieldNames = new List<string>(FieldCounts.Keys); fieldNames.Sort(StringComparer.Ordinal);
+            foreach (string field in fieldNames)
+            {
+                Dictionary<string, int> counts = FieldCounts[field];
+                List<string> confs = new List<string>(counts.Keys); confs.Sort(StringComparer.Ordinal);
+                JObj fo = new JObj();
+                foreach (string c in confs) fo.Put(c, counts[c]);
+                fields.Put(field, fo);
+            }
+            s.Put("Fields", fields);
+            JObj voc = new JObj();
+            List<string> cats = new List<string>(VocationByCategory.Keys); cats.Sort(StringComparer.Ordinal);
+            foreach (string cat in cats)
+            {
+                int[] v = VocationByCategory[cat];
+                voc.Put(cat, new JObj().Put("Definitions", v[0]).Put("inferred", v[1]).Put("unresolved", v[2]));
+            }
+            s.Put("VocationCompatibilityByCategory", voc);
+            int restricted = CharMaleOnly + CharFemaleOnly;
+            s.Put("CharacterRestrictions", new JObj()
+                .Put("Both", CharBoth).Put("MaleOnly", CharMaleOnly).Put("FemaleOnly", CharFemaleOnly).Put("Neither", CharNeither)
+                .Put("SexRestricted", restricted).Put("ProtagonistOnly", ProtagonistOnlyCount).Put("SexLockNotLiftedByAccessory18048", SexLockCount));
+            s.Put("SharedModelGroups", new JObj().Put("EquipmentWithGroup", SharedModelGroupCount).Put("EquipmentWithoutGroup", 944 - SharedModelGroupCount)
+                .Put("Note", "group = more than one equipment item resolves to the same own-number model member; zero groups on this data"));
+            s.Put("SellPrice", new JObj().Put("Included", false).Put("Status", "unresolved")
+                .Put("Reason", "repo spec docs/specs/item-prices.md and tests/tables/itemprices use buy/2; references/wiki/Items.md says the +0x06 word is the shop's selling price; neither source is proved from native shop code on this workspace")
+                .Put("WouldSettle", "decompile or disassemble the USA shop buy/sell handler that consumes shopdata1.bin values 0/8/20/21, or run a controlled USA runtime trace of gold delta for a known item and compare with the item record +0x06 word and buy/2"));
+            s.Put("BeforeAfter", new JObj()
+                .Put("Before", new JObj()
+                    .Put("Generator", "DqixSemanticIndexGenerator/1.1")
+                    .Put("VocationCompatibilityNull", 944).Put("CharacterRestrictionsNull", 944)
+                    .Put("TechnicalFilenameAbsent", 944).Put("SharedModelGroupField", "null on all 944")
+                    .Put("EquipmentUnresolvedEntities", 246).Put("ItemUnresolvedEntities", 480)
+                    .Put("TextureMaterialBindingParseFailures", 2)
+                    .Put("EquipmentIconLinked", 753).Put("EquipmentIconMissing", 191).Put("ItemIconLinked", 985).Put("ItemIconMissing", 193)
+                    .Put("EquipmentOwnNumberModelMissing", 233).Put("EquipmentNoDedicatedModel", EquipmentNoModel))
+                .Put("After", new JObj()
+                    .Put("Generator", "DqixSemanticIndexGenerator/1.2")
+                    .Put("VocationCompatibilityInferred", CountField("VocationCompatibility", "inferred"))
+                    .Put("VocationCompatibilityUnresolved", CountField("VocationCompatibility", "unresolved"))
+                    .Put("CharacterRestrictionsInferred", CountField("CharacterRestrictions", "inferred"))
+                    .Put("TechnicalFilenameVerified", CountField("TechnicalFilename", "verified"))
+                    .Put("TechnicalFilenameInferred", CountField("TechnicalFilename", "inferred"))
+                    .Put("TechnicalFilenameUnresolved", CountField("TechnicalFilename", "unresolved"))
+                    .Put("SharedModelGroupsWithGroup", SharedModelGroupCount)
+                    .Put("EquipmentUnresolvedEntities", EquipmentUnresolvedCount).Put("ItemUnresolvedEntities", ItemUnresolvedCount)
+                    .Put("TextureMaterialBindingParseFailures", 0)
+                    .Put("EquipmentIconLinked", EquipmentIconLinked).Put("EquipmentIconMissing", EquipmentIconMissing).Put("ItemIconLinked", ItemIconLinked).Put("ItemIconMissing", ItemIconMissing)
+                    .Put("EquipmentOwnNumberModelMissing", 233).Put("EquipmentNoDedicatedModel", EquipmentNoModel)));
+            s.Put("Gaps", new JObj()
+                .Put("OwnNumberModelMissing", 233).Put("OwnNumberModelMissingReason", "52 accessories have no p_c/d_c model family; 181 gear items in seven categories have no part at their own number; fallback model assignment is not established (references/wiki/Character-Parts.md)")
+                .Put("EquipmentIconsMissing", EquipmentIconMissing).Put("ItemIconsMissing", ItemIconMissing)
+                .Put("IconsMissingReason", "no d_<letter><nnn>.spr member by the item-id rule; the reference wiki says the icon of the remaining items is not established and no native icon field in the item record is proved")
+                .Put("EquipmentUnresolvedEntities", EquipmentUnresolvedCount).Put("ItemUnresolvedEntities", ItemUnresolvedCount)
+                .Put("UnresolvedReason", "missing own-number models and missing icons only; the two material-binding parse failures are resolved"));
+            return s;
+        }
+        int CountField(string field, string conf)
+        {
+            Dictionary<string, int> counts;
+            return FieldCounts.TryGetValue(field, out counts) && counts.ContainsKey(conf) ? counts[conf] : 0;
         }
         static JObj LangObj(Dictionary<string, int> map)
         {
@@ -422,7 +512,7 @@ public static partial class DqixSemanticIndexGenerator
             }
             else
             {
-                f.Unresolved.Add("icon: no d_" + iconLetter + f.Number.ToString("D3", Inv) + ".spr member for item id " + id.ToString(Inv) + "; icon not established by the rule");
+                f.Unresolved.Add("icon: no d_" + iconLetter + f.Number.ToString("D3", Inv) + ".spr member for item id " + id.ToString(Inv) + "; icon not established by the rule; references/wiki/Item-Icons.md says the icon of the remaining items is not established and no item-record icon field is proved; no icon link invented");
             }
 
             // Model relationships and textures.
@@ -488,6 +578,7 @@ public static partial class DqixSemanticIndexGenerator
                 IncrementCategory(summary.EquipCategoryModels, f.Category, f.ModelAvailability);
                 IncrementModelClass(summary, true, f.ModelAvailability);
                 if (!String.IsNullOrEmpty(f.IconResourceId)) summary.EquipmentIconLinked++; else summary.EquipmentIconMissing++;
+                if (!String.IsNullOrEmpty(f.SharedModelGroup)) summary.SharedModelGroupCount++;
                 summary.EquipmentSharedAssetLinks += f.SharedAssets.Count;
                 if (f.Unresolved.Count > 0) summary.EquipmentUnresolvedCount++;
                 foreach (NameEntry n in f.Names) if (n.Confidence == "verified") Increment(summary.EquipmentNamesByLang, n.Language);
@@ -614,7 +705,7 @@ public static partial class DqixSemanticIndexGenerator
         {
             f.ModelAvailability = "no-dedicated-model";
             if (f.Category == "accessory") f.Unresolved.Add("model: accessory category has no model family in chara_pc.gp2/chara_pd.gp2 (no p_c/d_c members); icon and gameplay data only");
-            else f.Unresolved.Add("model: no own-number model member p_" + f.ModelLetter + f.Number.ToString("D3", Inv) + ".nsbmd or d_" + f.ModelLetter + f.Number.ToString("D3", Inv) + ".nsbmd for item id " + f.ItemId.ToString(Inv) + "; shared model assignment not established");
+            else f.Unresolved.Add("model: no own-number model member p_" + f.ModelLetter + f.Number.ToString("D3", Inv) + ".nsbmd or d_" + f.ModelLetter + f.Number.ToString("D3", Inv) + ".nsbmd for item id " + f.ItemId.ToString(Inv) + "; shared model assignment not established; references/wiki/Character-Parts.md says the mapping to another item's part has not been found and the gear item record has no proved model-selection field; no model link invented");
         }
     }
 
@@ -686,6 +777,12 @@ public static partial class DqixSemanticIndexGenerator
         meta.Put("WeaponType", String.IsNullOrEmpty(f.WeaponType) ? null : (object)f.WeaponType);
         meta.Put("WeaponKindStored", f.WeaponKindStored.HasValue ? (object)f.WeaponKindStored.Value : null);
         meta.Put("WeaponTypeConfidence", String.IsNullOrEmpty(f.WeaponType) ? null : (object)"inferred");
+        string tech = f.FieldModelPresent ? f.FieldMember : (f.MenuModelPresent ? f.MenuMember : "");
+        string techConf = f.FieldModelPresent ? f.FieldConfidence : (f.MenuModelPresent ? f.MenuConfidence : "");
+        meta.Put("TechnicalFilename", String.IsNullOrEmpty(tech) ? null : (object)tech);
+        meta.Put("TechnicalFilenameConfidence", String.IsNullOrEmpty(tech) ? null : (object)techConf);
+        meta.Put("TechnicalFilenameStatus", String.IsNullOrEmpty(tech) ? "unresolved" : techConf);
+        meta.Put("TechnicalFilenameReason", String.IsNullOrEmpty(tech) ? (f.IsEquipment ? "no own-number model member; fallback model assignment not established" : "tool category has no model family") : null);
         if (f.IsEquipment)
         {
             EquipRecord r = f.Equip;
@@ -694,10 +791,35 @@ public static partial class DqixSemanticIndexGenerator
                 .Put("BlockChanceTenthPercent", r.Block).Put("EvasionTenthPercent", r.Evasion).Put("CriticalTenthPercent", r.Critical)
                 .Put("Deftness", r.Deftness).Put("Agility", r.Agility).Put("MagicalMight", r.MagicalMight)
                 .Put("MagicalMending", r.Mending).Put("MaxHp", r.MaxHp).Put("MaxMp", r.MaxMp)
-                .Put("VocationsMask", r.VocationsMask);
+                .Put("VocationsMask", r.VocationsMask).Put("UsedByWordRaw", "0x" + r.UsedByWord.ToString("x8", Inv))
+                .Put("PriceConfidence", r.PriceCode == 0 ? null : (object)"verified").Put("PriceStatus", r.PriceCode == 0 ? "unresolved" : "verified");
             int buy = BuyPrice(r.PriceCode, r.PriceWord);
             meta.Put("Price", r.PriceCode == 0 ? null : (object)buy).Put("PriceWord", r.PriceWord).Put("PriceCode", r.PriceCode);
-            meta.Put("VocationCompatibility", null).Put("CharacterRestrictions", null);
+            string statsSource = "UNPACKED/data/data/prm/itemdt_" + f.Letter + ".gp2!itemdt_" + f.Letter + "_en.nat";
+            string statsRecord = "itemId=" + f.ItemId.ToString(Inv) + ";entryIndex=" + r.EntryIndex.ToString(Inv) + ";statsOffset=0x" + r.StatsOffset.ToString("x", Inv) + ";usedByWord=0x" + r.UsedByWord.ToString("x8", Inv);
+            if (f.Category != "weapon" && f.Category != "shield")
+            {
+                JArr voc = new JArr();
+                for (int v = 0; v < VocationNames.Length; v++) if ((r.VocationsMask & (1 << v)) != 0) voc.AddValue(VocationNames[v]);
+                meta.Put("VocationCompatibility", new JObj().Put("Mask", r.VocationsMask).Put("Vocations", voc).Put("Confidence", "inferred")
+                    .Put("Evidence", new JObj().Put("Source", statsSource).Put("Record", statsRecord)
+                        .Put("Note", "stats word4 bits 0-11; bit v-1 = vocation v in level-table order; applies to categories 2..7 (body/legwear/head/gloves/footwear/accessory) per USA ARM9 0x020dd4c4 and references/wiki/Items.md; bit order inferred from vocation presets and native check, not per-item runtime traced")));
+                meta.Put("VocationCompatibilityStatus", "inferred").Put("VocationCompatibilityConfidence", "inferred").Put("VocationCompatibilityReason", "12-bit mask in stats word4 bits 0-11; bit v-1 = vocation v");
+            }
+            else
+            {
+                meta.Put("VocationCompatibility", null).Put("VocationCompatibilityStatus", "unresolved").Put("VocationCompatibilityConfidence", null)
+                    .Put("VocationCompatibilityReason", "weapons and shields carry mask 0 and the equip check at USA ARM9 0x020dd4c4 uses the vocation skill trees instead; per-item weapon/shield compatibility is not proved in the item table");
+            }
+            bool male = r.MaleAllowed, female = r.FemaleAllowed;
+            string restriction = male && female ? "any" : male ? "male-only" : female ? "female-only" : "neither";
+            meta.Put("CharacterRestrictions", new JObj()
+                .Put("MaleAllowed", male).Put("FemaleAllowed", female).Put("Restriction", restriction)
+                .Put("ProtagonistOnly", r.ProtagonistOnly).Put("SexLockNotLiftedByAccessory18048", r.SexLockNotLiftedBy18048)
+                .Put("Confidence", "inferred")
+                .Put("Evidence", new JObj().Put("Source", statsSource).Put("Record", statsRecord + ";wordBeforeWord4Bit29=" + (r.ProtagonistOnly ? "1" : "0"))
+                    .Put("Note", "stats word4 bit27 = sex 0 (male) may wear, bit28 = sex 1 (female) may wear (USA ARM9 0x020dd6f8); bit29 = sex lock not lifted by accessory 18048; bit29 of the preceding word = protagonist-only refusal 0x100 (USA ARM9 0x020dd4c4); male/female bit mapping from references/wiki/Items.md and Character-Presets.md; counts match EU 823 both / 40 male-only / 81 female-only / 0 neither, 20 sex-locked, 8 protagonist-only; not per-item runtime traced")));
+            meta.Put("CharacterRestrictionsStatus", "inferred").Put("CharacterRestrictionsConfidence", "inferred");
             if (f.Category == "weapon")
             {
                 int stored = r.WeaponKindStored;
@@ -715,6 +837,7 @@ public static partial class DqixSemanticIndexGenerator
                     f.Unresolved.Add("weapon-type: stored weapon kind " + stored.ToString(Inv) + " at stats record word 7 bits 7-10 is outside 1..12; no type emitted");
                 }
             }
+            if (f.IsEquipment) RecordSection6Counts(f, summary);
         }
         else
         {
@@ -724,9 +847,11 @@ public static partial class DqixSemanticIndexGenerator
                 .Put("Attack", null).Put("Defense", null)
                 .Put("BlockChanceTenthPercent", null).Put("EvasionTenthPercent", null).Put("CriticalTenthPercent", null)
                 .Put("Deftness", null).Put("Agility", null).Put("MagicalMight", null)
-                .Put("MagicalMending", null).Put("MaxHp", null).Put("MaxMp", null).Put("VocationsMask", null)
+                .Put("MagicalMending", null).Put("MaxHp", null).Put("MaxMp", null).Put("VocationsMask", null).Put("UsedByWordRaw", null)
                 .Put("Price", t.PriceCode == 0 ? null : (object)buy).Put("PriceWord", t.PriceWord).Put("PriceCode", t.PriceCode)
-                .Put("VocationCompatibility", null).Put("CharacterRestrictions", null);
+                .Put("PriceConfidence", t.PriceCode == 0 ? null : (object)"verified").Put("PriceStatus", t.PriceCode == 0 ? "unresolved" : "verified")
+                .Put("VocationCompatibility", null).Put("VocationCompatibilityStatus", "unresolved").Put("VocationCompatibilityConfidence", null).Put("VocationCompatibilityReason", "tool category has no equipment stats entry")
+                .Put("CharacterRestrictions", null).Put("CharacterRestrictionsStatus", "unresolved").Put("CharacterRestrictionsConfidence", null);
         }
         // Appearance and model-selection fields: the item record has no separate model field; the
         // item id (+0x14) and category table select the model member by the proved naming rule.
@@ -776,7 +901,8 @@ public static partial class DqixSemanticIndexGenerator
         foreach (SharedAsset sa in f.SharedAssets)
             shared.AddValue(new JObj().Put("Kind", sa.Kind).Put("Member", sa.Member).Put("ResourceId", sa.ResourceId).Put("RoleCandidate", sa.RoleCandidate).Put("Confidence", sa.Confidence).Put("Source", sa.Source).Put("Record", sa.Record).Put("Note", sa.Note));
         meta.Put("SharedVisualAssets", shared);
-        meta.Put("SharedModelGroup", String.IsNullOrEmpty(f.SharedModelGroup) ? null : (object)f.SharedModelGroup);
+        meta.Put("SharedModelGroup", String.IsNullOrEmpty(f.SharedModelGroup) ? null : (object)f.SharedModelGroup)
+            .Put("SharedModelGroupConfidence", String.IsNullOrEmpty(f.SharedModelGroup) ? null : (object)"inferred");
         JArr sharedItems = new JArr(); foreach (int x in f.SharedModelItemIds) sharedItems.AddValue(x);
         meta.Put("SharedModelItemIds", sharedItems);
         meta.Put("RenderingSupport", null).Put("ExportSupport", null);
@@ -784,6 +910,37 @@ public static partial class DqixSemanticIndexGenerator
         meta.Put("UnresolvedRelationships", unresolved);
         if (f.RelRows.Count == 0)
             f.RelRows.Add(new FactRelRow { RowKind = "none", Member = "", ResourceId = "", Confidence = "", Source = "", Record = "", Note = "no model, texture or icon relationship (" + f.ModelAvailability + ")" });
+    }
+
+    static void IncField(EquipItemSummary s, string field, string confidence)
+    {
+        Dictionary<string, int> counts;
+        if (!s.FieldCounts.TryGetValue(field, out counts)) { counts = new Dictionary<string, int>(); s.FieldCounts[field] = counts; }
+        if (!counts.ContainsKey(confidence)) counts[confidence] = 0;
+        counts[confidence]++;
+    }
+    static void RecordSection6Counts(ItemFacts f, EquipItemSummary s)
+    {
+        EquipRecord r = f.Equip;
+        IncField(s, "InGameName", "verified");
+        IncField(s, "Category", "verified");
+        IncField(s, "Attack", "verified");
+        IncField(s, "Defense", "verified");
+        IncField(s, "Price", r.PriceCode == 0 ? "unresolved" : "verified");
+        IncField(s, "VocationCompatibility", (f.Category == "weapon" || f.Category == "shield") ? "unresolved" : "inferred");
+        IncField(s, "CharacterRestrictions", "inferred");
+        string tech = f.FieldModelPresent ? f.FieldMember : (f.MenuModelPresent ? f.MenuMember : "");
+        string techConf = f.FieldModelPresent ? f.FieldConfidence : (f.MenuModelPresent ? f.MenuConfidence : "");
+        IncField(s, "TechnicalFilename", String.IsNullOrEmpty(tech) ? "unresolved" : techConf);
+        IncField(s, "WeaponType", !String.IsNullOrEmpty(f.WeaponType) ? "inferred" : (f.Category == "weapon" ? "unresolved" : "not_applicable"));
+        IncField(s, "ModelAvailability", f.ModelAvailability);
+        int[] vc;
+        if (!s.VocationByCategory.TryGetValue(f.Category, out vc)) { vc = new int[3]; s.VocationByCategory[f.Category] = vc; }
+        vc[0]++;
+        if (f.Category == "weapon" || f.Category == "shield") vc[2]++; else vc[1]++;
+        if (r.MaleAllowed && r.FemaleAllowed) s.CharBoth++; else if (r.MaleAllowed) s.CharMaleOnly++; else if (r.FemaleAllowed) s.CharFemaleOnly++; else s.CharNeither++;
+        if (r.ProtagonistOnly) s.ProtagonistOnlyCount++;
+        if (r.SexLockNotLiftedBy18048) s.SexLockCount++;
     }
 
     static int BuyPrice(int code, int word)
@@ -996,7 +1153,13 @@ public static partial class DqixSemanticIndexGenerator
             r.Mending = SignedBits(b, st, 128, 10);
             r.MaxHp = SignedBits(b, st, 138, 10);
             r.MaxMp = SignedBits(b, st, 148, 10);
-            r.VocationsMask = U16(b, st) & 0xFFF;
+            uint usedBy = U32(b, st);
+            r.UsedByWord = usedBy;
+            r.VocationsMask = (int)(usedBy & 0xFFF);
+            r.MaleAllowed = ((usedBy >> 27) & 1) != 0;
+            r.FemaleAllowed = ((usedBy >> 28) & 1) != 0;
+            r.SexLockNotLiftedBy18048 = ((usedBy >> 29) & 1) != 0;
+            r.ProtagonistOnly = ((U32(b, st - 4) >> 29) & 1) != 0;
             r.WeaponKindStored = UnsignedBits(b, st, 7 * 32 + 7, 4);
             rows[r.ItemId] = r;
             note = "item records at 0x10 (32 bytes, id at +0x14); stats records at 0x10+32N, index from +8 bits 12-23 minus base row; names block at 64N+100";

@@ -48,7 +48,7 @@ function Check-Index([string]$dir, [string]$workspace, [bool]$expectState) {
     Assert ($manifest.SchemaVersion -eq 1) 'manifest SchemaVersion'
     Assert ($manifest.Status -eq 'complete') 'manifest Status complete'
     Assert ($manifest.RomSHA256 -eq $cp.RomSHA256) 'manifest RomSHA256 matches checkpoint'
-    Assert ($index.Generator -eq 'DqixSemanticIndexGenerator/1.1') "index Generator 1.1, got $($index.Generator)"
+    Assert ($index.Generator -eq 'DqixSemanticIndexGenerator/1.2') "index Generator 1.2, got $($index.Generator)"
     Assert ($manifest.Output.SHA256 -eq (Sha256File $indexPath)) 'manifest output sha256 matches index file'
     Assert ([int]$manifest.Output.Bytes -eq (Get-Item -LiteralPath $indexPath).Length) 'manifest output byte count'
     foreach ($ev in $manifest.Evidence) {
@@ -184,11 +184,25 @@ function Check-Index([string]$dir, [string]$workspace, [bool]$expectState) {
                 $verifiedNames++
                 if ($isEquip) { Inc $equipNamesByLang $n.Language } else { Inc $itemNamesByLang $n.Language }
             }
-            foreach ($key in @('Category','WeaponType','Attack','Defense','Price','PriceWord','PriceCode','VocationCompatibility','CharacterRestrictions','ModelAvailability','SharedModelGroup','ModelSelection','ModelVariants','ModelLinks','TextureDependencies','ItemIcon','SharedVisualAssets','SharedModelItemIds','UnresolvedRelationships','RenderingSupport','ExportSupport','WeaponKindStored','WeaponTypeConfidence','EquipmentEntryIndex','StatsRecordIndex','BlockChanceTenthPercent','EvasionTenthPercent','CriticalTenthPercent','Deftness','Agility','MagicalMight','MagicalMending','MaxHp','MaxMp','VocationsMask')) {
+            foreach ($key in @('Category','WeaponType','Attack','Defense','Price','PriceWord','PriceCode','PriceConfidence','PriceStatus','VocationCompatibility','VocationCompatibilityStatus','VocationCompatibilityConfidence','VocationCompatibilityReason','CharacterRestrictions','CharacterRestrictionsStatus','CharacterRestrictionsConfidence','ModelAvailability','SharedModelGroup','SharedModelGroupConfidence','TechnicalFilename','TechnicalFilenameConfidence','TechnicalFilenameStatus','TechnicalFilenameReason','UsedByWordRaw','ModelSelection','ModelVariants','ModelLinks','TextureDependencies','ItemIcon','SharedVisualAssets','SharedModelItemIds','UnresolvedRelationships','RenderingSupport','ExportSupport','WeaponKindStored','WeaponTypeConfidence','EquipmentEntryIndex','StatsRecordIndex','BlockChanceTenthPercent','EvasionTenthPercent','CriticalTenthPercent','Deftness','Agility','MagicalMight','MagicalMending','MaxHp','MaxMp','VocationsMask')) {
                 Assert ($e.Metadata.ContainsKey($key)) "Metadata key $key : $eid"
             }
             Assert ($null -eq $e.Metadata.RenderingSupport -and $null -eq $e.Metadata.ExportSupport) "RenderingSupport/ExportSupport null: $eid"
-            Assert ($null -eq $e.Metadata.VocationCompatibility -and $null -eq $e.Metadata.CharacterRestrictions) "VocationCompatibility/CharacterRestrictions null-unknown: $eid"
+            Assert (-not $e.Metadata.ContainsKey('SellPrice')) "SellPrice stays out: $eid"
+            $m = $e.Metadata
+            if ($isEquip -or ($m.Category -ne 'tool' -and $null -ne $m.Category)) {
+                if ($m.Category -eq 'weapon' -or $m.Category -eq 'shield') {
+                    Assert ($null -eq $m.VocationCompatibility -and $m.VocationCompatibilityStatus -eq 'unresolved' -and $null -eq $m.VocationCompatibilityConfidence) "weapon/shield vocation unresolved: $eid"
+                } else {
+                    Assert ($null -ne $m.VocationCompatibility -and $m.VocationCompatibility.Confidence -eq 'inferred' -and $m.VocationCompatibilityStatus -eq 'inferred' -and [int]$m.VocationCompatibility.Mask -eq [int]$m.VocationsMask -and @($m.VocationCompatibility.Vocations).Count -gt 0) "category 2..7 vocation inferred: $eid"
+                }
+                Assert ($null -ne $m.CharacterRestrictions -and $m.CharacterRestrictions.Confidence -eq 'inferred' -and $m.CharacterRestrictionsStatus -eq 'inferred') "character restrictions inferred: $eid"
+                Assert ($null -ne $m.TechnicalFilename -or $m.TechnicalFilenameStatus -eq 'unresolved') "technical filename present or unresolved: $eid"
+                Assert ($null -eq $m.SharedModelGroup -or $m.SharedModelGroupConfidence -eq 'inferred') "shared model group confidence: $eid"
+            } else {
+                Assert ($null -eq $m.VocationCompatibility -and $m.VocationCompatibilityStatus -eq 'unresolved') "tool vocation unresolved: $eid"
+                Assert ($null -eq $m.CharacterRestrictions -and $m.CharacterRestrictionsStatus -eq 'unresolved') "tool restrictions unresolved: $eid"
+            }
             $cat = [string]$e.Metadata.Category
             Assert ($validCategories -contains $cat) "Category valid: $eid $cat"
             $avail = [string]$e.Metadata.ModelAvailability
@@ -305,7 +319,7 @@ function Check-Index([string]$dir, [string]$workspace, [bool]$expectState) {
     Assert ($equipIconLinked -eq 753 -and $itemIconLinked -eq 985) "icon linked equipment 753 item 985, got $equipIconLinked/$itemIconLinked"
     Assert ($equipSharedAssets -eq 152 -and $itemSharedAssets -eq 152) "shared visual asset links 152 per set, got $equipSharedAssets/$itemSharedAssets"
     Assert ($equipMultiModel -gt 0 -and $itemMultiModel -gt 0) 'many-to-many: items carry more than one model link (field+menu)'
-    Assert ($equipUnresolvedEntities -eq 246 -and $itemUnresolvedEntities -eq 480) "explicit unresolved entity counts 246/480, got $equipUnresolvedEntities/$itemUnresolvedEntities"
+    Assert ($equipUnresolvedEntities -eq 244 -and $itemUnresolvedEntities -eq 478) "explicit unresolved entity counts 244/478, got $equipUnresolvedEntities/$itemUnresolvedEntities"
     $cov = $manifest.EquipmentItemCoverage
     Assert ($null -ne $cov) 'manifest EquipmentItemCoverage present'
     Assert ($cov.Equipment.Definitions -eq 944 -and $cov.Items.Definitions -eq 1178) 'manifest coverage definitions'
@@ -314,8 +328,27 @@ function Check-Index([string]$dir, [string]$workspace, [bool]$expectState) {
     Assert ($cov.Equipment.IconLinked -eq 753 -and $cov.Equipment.IconMissing -eq 191 -and $cov.Items.IconLinked -eq 985 -and $cov.Items.IconMissing -eq 193) 'manifest icon coverage'
     Assert ($cov.Equipment.SharedVisualAssetLinks -eq 152 -and $cov.Items.SharedVisualAssetLinks -eq 152) 'manifest shared visual asset links'
     Assert ($cov.Equipment.UnresolvedCount -eq $equipUnresolvedEntities -and $cov.Items.UnresolvedCount -eq $itemUnresolvedEntities) 'manifest unresolved entity counts'
-    Assert (@($cov.Unresolved).Count -eq 480) "manifest equipment/item unresolved list 480, got $(@($cov.Unresolved).Count)"
+    Assert (@($cov.Unresolved).Count -eq 478) "manifest equipment/item unresolved list 478, got $(@($cov.Unresolved).Count)"
     Assert (@($cov.TableNotes | Where-Object { $_ -like '*itemdt_b_es.nat names block holds 180 names for 183 entries*' }).Count -eq 1) 'itemdt_b_es names block note recorded'
+    $s6 = $cov.Section6Metadata
+    Assert ($null -ne $s6 -and @($cov.NewFields).Count -eq 8) 'manifest section 6 metadata and new fields present'
+    Assert ($s6.Fields.InGameName.verified -eq 944 -and $s6.Fields.Category.verified -eq 944 -and $s6.Fields.Attack.verified -eq 944 -and $s6.Fields.Defense.verified -eq 944) 'section 6 name/category/attack/defense counts'
+    Assert ($s6.Fields.Price.verified -eq 831 -and $s6.Fields.Price.unresolved -eq 113) 'section 6 Price counts 831/113'
+    Assert ($s6.Fields.VocationCompatibility.inferred -eq 631 -and $s6.Fields.VocationCompatibility.unresolved -eq 313) 'section 6 VocationCompatibility counts 631/313'
+    Assert ($s6.Fields.CharacterRestrictions.inferred -eq 944) 'section 6 CharacterRestrictions 944 inferred'
+    Assert ($s6.Fields.TechnicalFilename.verified -eq 5 -and $s6.Fields.TechnicalFilename.inferred -eq 706 -and $s6.Fields.TechnicalFilename.unresolved -eq 233) 'section 6 TechnicalFilename counts 5/706/233'
+    Assert ($s6.Fields.WeaponType.inferred -eq 268 -and $s6.Fields.WeaponType.not_applicable -eq 676) 'section 6 WeaponType counts 268/676'
+    Assert ($s6.VocationCompatibilityByCategory.weapon.unresolved -eq 268 -and $s6.VocationCompatibilityByCategory.shield.unresolved -eq 45 -and $s6.VocationCompatibilityByCategory.body.inferred -eq 183 -and $s6.VocationCompatibilityByCategory.accessory.inferred -eq 52) 'section 6 vocation by category'
+    Assert ($s6.CharacterRestrictions.Both -eq 823 -and $s6.CharacterRestrictions.MaleOnly -eq 40 -and $s6.CharacterRestrictions.FemaleOnly -eq 81 -and $s6.CharacterRestrictions.Neither -eq 0 -and $s6.CharacterRestrictions.ProtagonistOnly -eq 8 -and $s6.CharacterRestrictions.SexLockNotLiftedByAccessory18048 -eq 20) 'section 6 character restriction breakdown'
+    Assert ($s6.SharedModelGroups.EquipmentWithGroup -eq 0 -and $s6.SharedModelGroups.EquipmentWithoutGroup -eq 944) 'section 6 shared model groups 0/944'
+    Assert ($s6.SellPrice.Included -eq $false -and $s6.SellPrice.Status -eq 'unresolved' -and $s6.SellPrice.WouldSettle.Length -gt 0) 'section 6 SellPrice unresolved with settling evidence'
+    Assert ($s6.BeforeAfter.Before.EquipmentUnresolvedEntities -eq 246 -and $s6.BeforeAfter.Before.ItemUnresolvedEntities -eq 480 -and $s6.BeforeAfter.Before.TextureMaterialBindingParseFailures -eq 2) 'section 6 before counts'
+    Assert ($s6.BeforeAfter.After.EquipmentUnresolvedEntities -eq 244 -and $s6.BeforeAfter.After.ItemUnresolvedEntities -eq 478 -and $s6.BeforeAfter.After.TextureMaterialBindingParseFailures -eq 0) 'section 6 after counts'
+    Assert ($s6.BeforeAfter.Before.VocationCompatibilityNull -eq 944 -and $s6.BeforeAfter.Before.CharacterRestrictionsNull -eq 944 -and $s6.BeforeAfter.Before.TechnicalFilenameAbsent -eq 944) 'section 6 before absent counts'
+    foreach ($tid in @('equipment:13028','equipment:20812')) {
+        Assert (@($entitiesById[$tid].Metadata.UnresolvedRelationships | Where-Object { $_ -like '*material binding parse failed*' }).Count -eq 0) "no material binding parse failure: $tid"
+        Assert (@($entitiesById[$tid].Metadata.UnresolvedRelationships).Count -eq 0) "closed texture entity has no unresolved relation: $tid"
+    }
     foreach ($lang in @('de','en','es','fr','it')) {
         Assert ($cov.Equipment.VerifiedNamesByLanguage.$lang -eq 944) "manifest equipment names $lang"
         Assert ($cov.Items.VerifiedNamesByLanguage.$lang -eq 1178) "manifest item names $lang"
