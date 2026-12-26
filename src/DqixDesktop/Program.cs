@@ -1718,7 +1718,7 @@ namespace Dqix
         // All Files operations on the loaded page: search, filter, nested drill-down, hex read,
         // single and batch raw export, and a disk read-back hash check of every exported file.
         // The temporary export folder is outside the workspace and is removed at the end.
-        static void MeasureAllFilesOperations(AllFilesPage page, string romPath)
+        static void MeasureAllFilesOperations(Working.AllFilesPage page, string romPath)
         {
             HashSet<string> done = new HashSet<string>(StringComparer.Ordinal);
             try { page.GoToPage(0); page.ResetFilters(); } catch (Exception) { }
@@ -2109,11 +2109,11 @@ namespace Dqix
                     PerfPoint("inventory loaded entries", loadedInventory.Entries.Count.ToString(CultureInfo.InvariantCulture));
                 }
                 catch (Exception error) { PerfNotMeasured("load.inventory_load", error.Message); }
-                AllFilesPage page = null;
+                Working.AllFilesPage page = null;
                 bool pageLoaded = false;
                 try
                 {
-                    page = new AllFilesPage();
+                    page = new Working.AllFilesPage();
                     page.SetWorkspace(build ?? resolved.Workspace);
                     page.SetInventoryPath(inventoryPath);
                     watch.Restart();
