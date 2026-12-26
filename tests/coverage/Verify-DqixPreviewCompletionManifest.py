@@ -119,16 +119,35 @@ def main():
         if r['status'] != 'pass':
             continue
         expected[r['family']] += 1
-    for fam, want in [('text', 1435), ('texture-member', 1542), ('rom-region', 1), ('package', 2)]:
+    for fam, want in [('text', 1435), ('texture-member', 1548), ('rom-region', 1), ('package', 2)]:
         if expected[fam] != want:
             raise ValueError('expected %s pass=%d, got %d' % (fam, want, expected[fam]))
     if expected['unknown'] != 79:
         raise ValueError('expected unknown pass=79 (75 tdata + 4 game font), got %d' % expected['unknown'])
     if expected['model'] != 8662:
         raise ValueError('expected model pass=8662 (old 8665 less 3 renders with no visible pixels), got %d' % expected['model'])
+    state_counts = collections.Counter(r['preview_state'] for r in rows if has_new_fields)
+    if has_new_fields:
+        if sum(1 for r in rows if not r['preview_state'].strip() or not r['pixel_state'].strip()):
+            raise ValueError('every row needs a preview_state and pixel_state')
+        if state_counts['blank_png'] != 7:
+            raise ValueError('expected blank_png=7 (6 flat-colour + 1 transparent), got %d' % state_counts['blank_png'])
+        if state_counts['rendered_textured'] != 0:
+            raise ValueError('expected rendered_textured=0 without material binding evidence, got %d' % state_counts['rendered_textured'])
+        if state_counts['empty_geometry'] != 160:
+            raise ValueError('expected empty_geometry=160, got %d' % state_counts['empty_geometry'])
+        if state_counts['geometry_only_flat_shaded'] != 8662:
+            raise ValueError('expected geometry_only_flat_shaded=8662, got %d' % state_counts['geometry_only_flat_shaded'])
+        blank_rows = [r for r in rows if r['preview_state'] == 'blank_png']
+        if any(r['status'].strip().lower() != 'refused' or not r['reason'].startswith('blank PNG:') for r in blank_rows):
+            raise ValueError('every blank_png row must be refused with a named blank PNG reason')
+        if sum(1 for r in rows if r['pixel_state'] == 'blank_flat_colour') != 6 or sum(1 for r in rows if r['pixel_state'] == 'blank_transparent') != 1:
+            raise ValueError('expected blank pixel states flat_colour=6 transparent=1')
+        if sum(1 for r in rows if r['unit_kind'] == 'assembled_area') != 667:
+            raise ValueError('expected 667 assembled_area map rows')
     scope_counts = collections.Counter(r['scope'] for r in rows if r['status'].strip().lower() == 'pass')
-    if scope_counts['full_row'] != 2933:
-        raise ValueError('expected full_row pass=2933, got %d' % scope_counts['full_row'])
+    if scope_counts['full_row'] != 2939:
+        raise ValueError('expected full_row pass=2939, got %d' % scope_counts['full_row'])
     if scope_counts['visible_geometry'] != 8662:
         raise ValueError('expected visible_geometry pass=8662, got %d' % scope_counts['visible_geometry'])
     if scope_counts['partial'] != 126:
@@ -138,12 +157,14 @@ def main():
     refused_none = sum(1 for r in rows if r['status'].strip().lower() == 'refused' and r['scope'] == 'none')
     if refused_none != 160:
         raise ValueError('expected IntentionallyInvisibleRefused=160 (scope=none refusals), got %d' % refused_none)
-    if counts['pass'] != 11721:
-        raise ValueError('expected total pass=11721 (old 8665), got %d' % counts['pass'])
-    if len(rows) - counts['pass'] != 1884:
-        raise ValueError('expected total refused=1884 (old 1881 + 3 non-visible renders), got %d' % (len(rows) - counts['pass']))
+    if counts['pass'] != 11727:
+        raise ValueError('expected total pass=11727 (11721 - 7 blank PNG + 13 texture-member), got %d' % counts['pass'])
+    if len(rows) - counts['pass'] != 1878:
+        raise ValueError('expected total refused=1878 (1884 + 7 blank PNG - 13 texture-member), got %d' % (len(rows) - counts['pass']))
     print('COUNTS old pass=8665 refused=1881 -> new pass=%d refused=%d; VisibleGeometryPass=%d IntentionallyInvisibleRefused=%d; full_row_pass=%d partial_pass=%d' % (
         counts['pass'], len(rows) - counts['pass'], scope_counts['visible_geometry'], refused_none, scope_counts['full_row'], scope_counts['partial']))
+    if has_new_fields:
+        print('STATES preview_state=' + ' '.join('%s=%d' % (k, state_counts[k]) for k in sorted(state_counts)))
     print('PASS feasible family pass counts text=%d texture-member=%d unknown=%d rom-region=%d package=%d model=%d total_pass=%d' % (
         expected['text'], expected['texture-member'], expected['unknown'], expected['rom-region'], expected['package'], expected['model'], counts['pass']))
     return 0

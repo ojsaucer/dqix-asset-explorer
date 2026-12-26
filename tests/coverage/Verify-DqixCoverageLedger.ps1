@@ -127,10 +127,10 @@ $BaselineMinYesAll = @{
     raw_export = 96571
     raw_export_hash_match = 96571
     hash_verification = 96571
-    # 94,687 -> 94,684 (2026-12-26 ledger): the scoped pass policy in
-    # ci/Build-DqixCoverageLedger.ps1 refuses 3 renders with no visible pixels
-    # (scope none). Measured from the ledger: preview=yes 94,684 all rows.
-    preview = 94684
+    # 94,687 -> 94,684 (2026-12-26 scoped policy) -> 94,690 (full probe refuses
+    # 7 blank PNG renders and measures 13 texture-member conversions).
+    # Measured from the rebuilt ledger: preview=yes 94,690 all rows.
+    preview = 94690
     preview_family_run = 3428
     converted_export = 83579
     gui_verification = 0
@@ -145,9 +145,9 @@ $BaselineMinYesNonGap = @{
     raw_export = 96568
     raw_export_hash_match = 96568
     hash_verification = 96568
-    # 94,687 -> 94,684: same 3 documented non-visible refusals (scope none).
-    # Measured from the ledger: preview=yes 94,684 non-gap rows.
-    preview = 94684
+    # 94,687 -> 94,684 (scope none) -> 94,690 (full probe: -7 blank PNG, +13 texture-member).
+    # Measured from the rebuilt ledger: preview=yes 94,690 non-gap rows.
+    preview = 94690
     preview_family_run = 3428
     converted_export = 83579
     gui_verification = 0
@@ -163,7 +163,9 @@ $HeaderExpected = @(
     'preview','preview_family_run','converted_export','converted_export_common_format',
     'gui_verification',
     'failure','failure_reason','evidence_refs','not_applicable_reason',
-    'proof_reader_evidence','proof_visible_geometry','proof_material_binding','proof_animation_playback','proof_gui_opening'
+    'proof_reader_evidence','proof_visible_geometry','proof_material_binding','proof_animation_playback','proof_gui_opening',
+    'preview_state','pixel_state','preview_unit','preview_unit_id',
+    'geometry_rendering','textured_rendering','export_fidelity','semantic_naming','relationship_resolution','independent_verification'
 )
 
 function Fail([string]$Text) { throw ('COVERAGE VERIFY FAILED: ' + $Text) }
@@ -332,6 +334,17 @@ for ($pi = 1; $pi -lt $proofLines.Length; $pi++) {
     $packageProof[$prid] = @{ Status = $pst; ZipReader = $pc[$pReaderAt].Trim(); SevenZip = $pc[$pSevenAt].Trim(); ChildHashes = $pc[$pChildAt].Trim() }
 }
 
+$PreviewStateNames = @('rendered_textured','rendered_visible_geometry','geometry_only_flat_shaded','reader_only','reader_partial','blank_png','empty_geometry','refused_named','not_measured','gap_not_applicable')
+$PreviewRenderStates = @('rendered_textured','rendered_visible_geometry','geometry_only_flat_shaded','reader_only','reader_partial')
+$PixelStateNames = @('rendered','blank_transparent','blank_flat_colour','not_png','not_recorded','not_applicable')
+$Section8Names = @('geometry_rendering','textured_rendering','export_fidelity','semantic_naming','relationship_resolution','independent_verification')
+$Section8Values = @('yes','no','not_run','not_verified','not_applicable')
+$Section8Index = @{ 'yes' = 0; 'no' = 1; 'not_run' = 2; 'not_verified' = 3; 'not_applicable' = 4 }
+$previewStateCountAll = @{}
+$previewStateCountNg = @{}
+foreach ($psn in $PreviewStateNames) { $previewStateCountAll[$psn] = 0; $previewStateCountNg[$psn] = 0 }
+$section8CountAll = New-Object 'int[]' 30
+$section8CountNg = New-Object 'int[]' 30
 $parser = New-Object Microsoft.VisualBasic.FileIO.TextFieldParser($LedgerPath)
 try {
     $parser.TextFieldType = [Microsoft.VisualBasic.FileIO.FieldType]::Delimited
@@ -361,6 +374,10 @@ try {
     for ($ci = 0; $ci -lt $CapCount; $ci++) { $capCols[$ci] = $col[$CapNames[$ci]] }
     $iProof = New-Object 'int[]' $ProofNames.Count
     for ($pi = 0; $pi -lt $ProofNames.Count; $pi++) { $iProof[$pi] = $col[$ProofColumns[$pi]] }
+    $iPreviewState = $col['preview_state']; $iPixelState = $col['pixel_state']
+    $iPreviewUnit = $col['preview_unit']; $iPreviewUnitId = $col['preview_unit_id']
+    $iSection8 = New-Object 'int[]' $Section8Names.Count
+    for ($si8 = 0; $si8 -lt $Section8Names.Count; $si8++) { $iSection8[$si8] = $col[$Section8Names[$si8]] }
 
     while (!$parser.EndOfData) {
         $f = $parser.ReadFields()
@@ -474,6 +491,37 @@ try {
             $pidx = $pi * 6 + $ProofStatusIndex[$proofVal]
             $proofCountAll[$pidx] = $proofCountAll[$pidx] + 1
             if ($isNonGap) { $proofCountNg[$pidx] = $proofCountNg[$pidx] + 1 }
+        }
+        $psVal = $f[$iPreviewState]; $pxVal = $f[$iPixelState]; $puVal = $f[$iPreviewUnit]; $puidVal = $f[$iPreviewUnitId]
+        if ($PreviewStateNames -notcontains $psVal) { Fail ('ledger row ' + $rid + ' preview_state has invalid status ' + $psVal) }
+        if ($PixelStateNames -notcontains $pxVal) { Fail ('ledger row ' + $rid + ' pixel_state has invalid status ' + $pxVal) }
+        if ($puVal -ne 'occurrence' -and $puVal -ne 'assembled_area') { Fail ('ledger row ' + $rid + ' preview_unit has invalid value ' + $puVal) }
+        if ([string]::IsNullOrWhiteSpace($puidVal)) { Fail ('ledger row ' + $rid + ' has an empty preview_unit_id') }
+        if (!$isNonGap) {
+            if ($psVal -ne 'gap_not_applicable' -or $pxVal -ne 'not_applicable') { Fail ('ledger gap row ' + $rid + ' preview_state/pixel_state is not gap_not_applicable/not_applicable') }
+        } else {
+            if ($previewVal -eq 'yes' -and $PreviewRenderStates -notcontains $psVal) { Fail ('ledger row ' + $rid + ' preview=yes but preview_state=' + $psVal + ' is not a render') }
+            if (($psVal -eq 'blank_png' -or $psVal -eq 'empty_geometry' -or $psVal -eq 'refused_named') -and $previewVal -eq 'yes') { Fail ('ledger row ' + $rid + ' preview=yes but preview_state=' + $psVal + ' never counts as a render') }
+            if (($pxVal -eq 'blank_transparent' -or $pxVal -eq 'blank_flat_colour') -and $previewVal -eq 'yes') { Fail ('ledger row ' + $rid + ' preview=yes but pixel_state=' + $pxVal + ' is blank') }
+        }
+        $previewStateCountAll[$psVal] = [int]$previewStateCountAll[$psVal] + 1
+        if ($isNonGap) { $previewStateCountNg[$psVal] = [int]$previewStateCountNg[$psVal] + 1 }
+        $proofGeoVal = $f[$iProof[1]]; $proofMatVal = $f[$iProof[2]]
+        $expectedSection8 = @()
+        if (!$isNonGap) { $expectedSection8 = @('not_applicable','not_applicable','not_applicable','not_applicable','not_applicable','not_applicable') }
+        else {
+            $expGeometry = if ($proofGeoVal -eq 'yes') { 'yes' } else { 'not_run' }
+            $expTextured = if ($proofMatVal -eq 'yes' -and $pxVal -eq 'rendered' -and $psVal -eq 'rendered_textured') { 'yes' } elseif ($proofMatVal -eq 'no') { 'no' } else { 'not_verified' }
+            $expIndependent = if ($hashVal -eq 'yes' -and $rawVal -eq 'yes' -and $rawHashVal -eq 'yes') { 'yes' } elseif ($hashVal -eq 'no') { 'no' } else { 'not_run' }
+            $expectedSection8 = @($expGeometry, $expTextured, 'not_run', 'not_run', 'not_run', $expIndependent)
+        }
+        for ($si8 = 0; $si8 -lt $Section8Names.Count; $si8++) {
+            $sv8 = $f[$iSection8[$si8]]
+            if ($Section8Values -notcontains $sv8) { Fail ('ledger row ' + $rid + ' ' + $Section8Names[$si8] + ' has invalid status ' + $sv8) }
+            if ($sv8 -ne $expectedSection8[$si8]) { Fail ('ledger row ' + $rid + ' ' + $Section8Names[$si8] + ' is ' + $sv8 + ', expected ' + $expectedSection8[$si8]) }
+            $sidx8 = $si8 * 5 + $Section8Index[$sv8]
+            $section8CountAll[$sidx8] = $section8CountAll[$sidx8] + 1
+            if ($isNonGap) { $section8CountNg[$sidx8] = $section8CountNg[$sidx8] + 1 }
         }
         # A failure is a recorded reason, not a capability to preserve. Every unresolved operation
         # (raw, preview or converted export refused, or a failed hash check) must carry its reason.
@@ -601,6 +649,41 @@ $prevCap = $capMap['preview']
 if ([int]$ppcProp.Value.CurrentYesAllRows -ne [int]$prevCap.YesAllRows) { Fail 'summary ProofTypes.PreviewPassCounts.CurrentYesAllRows does not match the preview capability yes count' }
 if ([int]$ppcProp.Value.CurrentYesNonGapRows -ne [int]$prevCap.YesNonGapRows) { Fail 'summary ProofTypes.PreviewPassCounts.CurrentYesNonGapRows does not match the preview capability non-gap yes count' }
 
+# ------------------------------------------------------------ section 8 preview-state and capability check
+
+if ($null -eq $summary.CapabilityDefinitions) { Fail 'summary is missing CapabilityDefinitions' }
+$cd = $summary.CapabilityDefinitions
+if ([string]$cd.Document -ne 'docs/workbench/agent1-coverage-capability-definitions-2026-12-26.md') { Fail 'summary CapabilityDefinitions.Document is not the definitions document' }
+$expectedNewColumns = @('preview_state','pixel_state','preview_unit','preview_unit_id','geometry_rendering','textured_rendering','export_fidelity','semantic_naming','relationship_resolution','independent_verification')
+if (@($cd.Columns).Count -ne $expectedNewColumns.Count) { Fail 'summary CapabilityDefinitions.Columns does not list 10 new columns' }
+for ($ci8 = 0; $ci8 -lt $expectedNewColumns.Count; $ci8++) {
+    if ([string]@($cd.Columns)[$ci8] -ne $expectedNewColumns[$ci8]) { Fail ('summary CapabilityDefinitions.Columns entry ' + $ci8 + ' is not ' + $expectedNewColumns[$ci8]) }
+}
+if (@($cd.PreviewState.RenderStates).Count -ne 5 -or @($cd.PreviewState.NonRenderStates).Count -ne 2) { Fail 'summary CapabilityDefinitions.PreviewState state sets do not match' }
+foreach ($psn in $PreviewStateNames) {
+    $paProp = $cd.PreviewState.CountsAllRows.PSObject.Properties[$psn]
+    $pnProp = $cd.PreviewState.CountsNonGapRows.PSObject.Properties[$psn]
+    if ($null -eq $paProp -or $null -eq $pnProp) { Fail ('summary CapabilityDefinitions.PreviewState is missing ' + $psn) }
+    if ([int]$paProp.Value -ne [int]$previewStateCountAll[$psn]) { Fail ('summary preview_state all-row ' + $psn + ' count does not match recomputed ledger') }
+    if ([int]$pnProp.Value -ne [int]$previewStateCountNg[$psn]) { Fail ('summary preview_state non-gap ' + $psn + ' count does not match recomputed ledger') }
+}
+if (@($cd.Capabilities).Count -ne $Section8Names.Count) { Fail 'summary CapabilityDefinitions.Capabilities does not list 6 capabilities' }
+for ($si8 = 0; $si8 -lt $Section8Names.Count; $si8++) {
+    $c8 = @($cd.Capabilities)[$si8]
+    if ([string]$c8.Name -ne $Section8Names[$si8]) { Fail ('summary CapabilityDefinitions.Capabilities entry ' + $si8 + ' is not ' + $Section8Names[$si8]) }
+    foreach ($sv8 in $Section8Values) {
+        $a8 = $c8.CountsAllRows.PSObject.Properties[$sv8]
+        $n8 = $c8.CountsNonGapRows.PSObject.Properties[$sv8]
+        if ($null -eq $a8 -or $null -eq $n8) { Fail ('summary section8 capability ' + $Section8Names[$si8] + ' is missing ' + $sv8) }
+        $expA8 = [int]$section8CountAll[$si8 * 5 + $Section8Index[$sv8]]
+        $expN8 = [int]$section8CountNg[$si8 * 5 + $Section8Index[$sv8]]
+        if ([int]$a8.Value -ne $expA8) { Fail ('summary section8 all-row ' + $Section8Names[$si8] + ' ' + $sv8 + ' count does not match recomputed ledger') }
+        if ([int]$n8.Value -ne $expN8) { Fail ('summary section8 non-gap ' + $Section8Names[$si8] + ' ' + $sv8 + ' count does not match recomputed ledger') }
+    }
+    if ([int]$c8.YesAllRows -ne [int]$section8CountAll[$si8 * 5]) { Fail ('summary section8 ' + $Section8Names[$si8] + ' YesAllRows does not match ledger') }
+    if ([int]$c8.YesNonGapRows -ne [int]$section8CountNg[$si8 * 5]) { Fail ('summary section8 ' + $Section8Names[$si8] + ' YesNonGapRows does not match ledger') }
+}
+
 # ------------------------------------------------------------ converted export common-format check
 
 if ($null -eq $summary.ConvertedExportCommonFormat) { Fail 'summary is missing ConvertedExportCommonFormat' }
@@ -705,7 +788,8 @@ foreach ($src in $summary.Sources) {
 if (!$sourcesHaveTimings) { Fail 'summary.Sources has no timing-measurements record' }
 $expectedAgent2SourceHashes = [ordered]@{
     'docs/workbench/manifests/agent2-preview-manifest.csv' = '194daa23357e2f47d4c9da446ee10f4d352d229e18667fd657d05f99c80451f6'
-    'docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv' = '88ced38fbd051b890d2601522bd2e312ee03eb3f8a034f31d6f45eeb17606b58'
+    'docs/workbench/manifests/agent2-preview-completion-2026-12-25.csv' = 'cfda9430ab39ca9398398f8cc3dca6513c7c2414109bf1adb53d9b4c196e08ea'
+    'docs/workbench/manifests/preview-completion-scoped-2026-12-26.csv' = 'cfda9430ab39ca9398398f8cc3dca6513c7c2414109bf1adb53d9b4c196e08ea'
     'docs/workbench/manifests/agent2-converted-export-manifest.csv' = 'f36fd1152f29209cff4e4646397ae3be6d0234475639d1eccdc70ae1dabafafd'
 }
 foreach ($sp in $expectedAgent2SourceHashes.Keys) {

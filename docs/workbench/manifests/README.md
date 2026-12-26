@@ -91,8 +91,12 @@ or `docs/workbench/agent2-preview-completion*.csv`
 
 This supplemental manifest covers exactly the 13,605 non-gap ledger rows that
 were `preview=no` in the canonical 2026-12-18 preview manifest. It has 13,605
-rows (11,724 pass, 1,881 refused), full-row scope, SHA-256
-`88ced38fbd051b890d2601522bd2e312ee03eb3f8a034f31d6f45eeb17606b58`. The generator does not edit or copy the canonical preview
+rows (11,727 pass, 1,878 refused) with the full-probe fields `output_path`,
+`pixel_state`, `non_background_pixels`, `image_width`, `image_height`,
+`preview_state`, `unit_kind`, `unit_id` and `child_resource_ids`, SHA-256
+`cfda9430ab39ca9398398f8cc3dca6513c7c2414109bf1adb53d9b4c196e08ea`. The refreshed full probe measures 7 blank PNG
+refusals (6 flat colour, 1 transparent) and 13 texture-member conversions from
+the strict NCGR pairing rule. The generator does not edit or copy the canonical preview
 manifest. It loads the supplement after the canonical manifest and applies a
 supplemental `pass` only after the same `content_sha256`, inventory pin,
 `scope=full_row` and 64-hex `output_sha256` checks; a valid supplemental pass
@@ -127,19 +131,22 @@ Actual committed path:
 Accepted pattern: `docs/workbench/manifests/preview-completion-scoped*.csv`
 or `docs/workbench/preview-completion-scoped*.csv` or `-Agent2PreviewScopedManifestPath`
 
-This overlay covers the same 13,605 non-gap rows as the 2026-12-25 supplement
-and records an explicit pass scope for each row. SHA-256
-`a8fda044d58e2788f25b57a726ecba71a881cc5d9b13258efc507202ee1b6f4b`.
+This overlay covers the same 13,605 non-gap rows as the 2026-12-25 supplement,
+is rebuilt from the same full probe, and carries the probe fields
+`preview_state`, `pixel_state`, `unit_kind` and `unit_id` beside its explicit
+pass scope. SHA-256
+`cfda9430ab39ca9398398f8cc3dca6513c7c2414109bf1adb53d9b4c196e08ea`.
 Scope `full_row`, `visible_geometry` and `partial` are accepted; scope `none`
-is a refusal and never a pass. Result: 11,721 pass and 1,884 refused (previous
-unscoped 11,724 pass and 1,881 refused; 3 non-visible renders are now refused).
-The 2026-12-25 supplement stays committed beside this file; the scoped manifest
-is loaded after it and can revoke a supplement pass. `scope=visible_geometry`
-records reader evidence no, visible geometry yes, material binding no,
-animation playback no, GUI opening not_verified. `scope=partial` records reader
-evidence partial and visible geometry yes. The summary JSON beside it
-(`preview-completion-scoped-2026-12-26.csv.summary.json`) records rows 13,605,
-pass 11,721, refused 1,884.
+is a refusal and never a pass. Result: 11,727 pass and 1,878 refused (previous
+scoped overlay 11,721 pass and 1,884 refused; 3 non-visible renders stay
+refused, 7 blank PNG renders are refused, and 13 texture-member rows are
+measured passes). The 2026-12-25 supplement stays committed beside this file;
+the scoped manifest is loaded after it and can revoke a supplement pass.
+`scope=visible_geometry` records reader evidence no, visible geometry yes,
+material binding no, animation playback no, GUI opening not_verified.
+`scope=partial` records reader evidence partial and visible geometry yes. The
+summary JSON beside it (`preview-completion-scoped-2026-12-26.csv.summary.json`)
+records rows 13,605, pass 11,727, refused 1,878.
 
 ## Agent 2 - converted export manifest
 

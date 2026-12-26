@@ -4,7 +4,7 @@ existing committed preview manifests without regenerating the committed ledger.
 .DESCRIPTION
 Loads the exact helper functions from ci/Build-DqixCoverageLedger.ps1 and invokes them on
 synthetic manifest rows. Also applies the same helpers to the committed preview manifests to
-prove the existing manifest fallback preserves the 94,684 preview=yes count. Writes nothing.
+prove the existing manifest fallback preserves the 94,690 preview=yes count. Writes nothing.
 #>
 [CmdletBinding()]
 param([string]$RepoRoot = '')
@@ -88,7 +88,7 @@ foreach ($col in $requiredColumns) {
 $docPointer = 'docs/workbench/agent1-coverage-capability-definitions-2026-12-26.md'
 Assert-Proof 'builder CapabilityDefinitions block points to the definitions document' ($builderText.Contains('CapabilityDefinitions = $capabilityDefinitionsBlock') -and $builderText.Contains($docPointer))
 
-# 4. Existing committed manifests under the new helper keep preview=yes at 94,684.
+# 4. Existing committed manifests under the new helper keep preview=yes at 94,690.
 $canonicalPath = Join-Path $RepoRoot 'docs\workbench\manifests\agent2-preview-manifest.csv'
 $scopedPath = Join-Path $RepoRoot 'docs\workbench\manifests\preview-completion-scoped-2026-12-26.csv'
 $stateCounts = @{}
@@ -110,7 +110,7 @@ foreach ($row in (Import-Csv -LiteralPath $scopedPath)) {
     if (!$stateCounts.ContainsKey($meta.PreviewState)) { $stateCounts[$meta.PreviewState] = 0 }
     $stateCounts[$meta.PreviewState] = [int]$stateCounts[$meta.PreviewState] + 1
 }
-Assert-Proof 'existing manifest fallback keeps 94,684 preview passes and rejects zero' ($passCount -eq 94684 -and $rejected -eq 0)
+Assert-Proof 'existing manifest fallback keeps 94,690 preview passes and rejects zero' ($passCount -eq 94690 -and $rejected -eq 0)
 foreach ($s in (Get-PreviewRenderStateSet)) {
     if (!$stateCounts.ContainsKey($s)) { $stateCounts[$s] = 0 }
     Write-Host ('STATE ' + $s + '=' + $stateCounts[$s])
