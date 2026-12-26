@@ -50,6 +50,11 @@ try {
 }
 Assert 'canonical inventory SHA-256 matches the audit document' ($inventoryHash -eq $expectedInventorySha)
 
+# Check the entire file set before opening any sample. A missing non-container
+# must fail here too, with Agent 3's evidence and path diagnostics intact.
+& (Join-Path $Root 'tests\agent3\Verify-DqixUnpackedFileCount.ps1') -Workspace $Workspace -InventoryPath $Inventory
+$script:passed++
+
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Web.Extensions
@@ -76,6 +81,11 @@ $countOffsetDesc = 0; $countOffsetBin = 0; $countOffsetDescGeneric = 0
 $gpc1Rows = 0; $gpc1Routed = 0; $gpc1ChildRows = 0; $gpc1ChildRouted = 0
 $countOffsetList = @(); $gpc1List = @(); $gpc1Children = @()
 $samples = @{}
+# Derive the Packages scan expectation from the pinned inventory, independent of the scanner.
+$unpacked = (Resolve-Path -LiteralPath $unpacked).Path
+$candidatePaths = @{}
+$highExts = @{ '.chr' = 'NARC'; '.ambl' = 'NARC'; '.amdj' = 'NARC'; '.mse' = 'NARC'; '.npc' = 'NARC'; '.nsarc' = 'NARC'; '.gp2' = 'GPC2' }
+$rareExts = @('.narc', '.gp1', '.gpc', '.pac', '.dat')
 foreach ($row in $inv.Entries) {
     $format = [string]$row.DetectedFormat
     $category = [string]$row.ResourceCategory
@@ -84,6 +94,14 @@ foreach ($row in $inv.Entries) {
         $narcRows++
         $route = [Dqix.Working.DqixAllFilesRoute]::Route($row)
         if ($route.HasViewer -and $route.Viewer -eq 'Packages') { $narcRouted++ }
+    }
+    if ($row.WorkspacePath -and (!$row.ExtractionAvailability -or $row.ExtractionAvailability -eq 'workspace')) {
+        $relative = $row.WorkspacePath.Replace('\', '/').TrimStart('./') -replace '^UNPACKED/', ''
+        $ext = [IO.Path]::GetExtension($relative)
+        if ($highExts.ContainsKey($ext) -or $ext -in $rareExts) {
+            $file = Join-Path $unpacked $relative
+            $candidatePaths[$file] = if ($format -eq 'GPC1') { 'prefixed-GPC1' } else { $format }
+        }
     }
     if ($category -ieq 'package' -and $format -ieq 'PAC') {
         $pacRows++
@@ -204,7 +222,8 @@ $panel = [DqixPackagePanel]::new($unpacked)
 $sw.Stop()
 $scanMs = $sw.ElapsedMilliseconds
 $panelContainers = $panel.PackageCount
-Assert 'Packages panel scans the real accepted workspace and finds 5,928 containers including GPC1' ($panelContainers -eq 5928)
+$candidateCount = $candidatePaths.Count
+Assert 'Packages panel count matches the inventory candidates including GPC1' ($candidateCount -gt 0 -and $panelContainers -eq $candidateCount)
 $sw = [Diagnostics.Stopwatch]::StartNew()
 $cachedPanel = [DqixPackagePanel]::new($unpacked)
 $sw.Stop()
@@ -212,7 +231,7 @@ $cachedScanMs = $sw.ElapsedMilliseconds
 $cachedPanelContainers = $cachedPanel.PackageCount
 $cachedPanel.Dispose()
 $cachedPanel = $null
-Assert 'second Packages panel reuses the cached scan with the same 5,928 count' ($cachedPanelContainers -eq $panelContainers)
+Assert 'second Packages panel reuses the cached scan with the same inventory count' ($cachedPanelContainers -eq $panelContainers)
 
 $specs = @(
     @{ Key = 'pac'; Kind = 'PAC'; Members = 13; ExtractAll = $true; Known = '' },
@@ -311,33 +330,25 @@ foreach ($key in @('pac', 'narc', 'pac_dat', 'nested_pac', 'nested_narc')) {
 # --- Wave 2 independent checks: CountOffset, GPC1 and the scan cache ---
 $wave2Panel = $null
 try {
-    $allFiles = @([IO.Directory]::GetFiles($unpacked, '*', [IO.SearchOption]::AllDirectories))
-    $highExts = @{ '.chr' = 'NARC'; '.ambl' = 'NARC'; '.amdj' = 'NARC'; '.mse' = 'NARC'; '.npc' = 'NARC'; '.nsarc' = 'NARC'; '.gp2' = 'GPC2' }
-    $rareExts = @{ '.narc' = $true; '.gp1' = $true; '.gpc' = $true; '.pac' = $true; '.dat' = $true }
-    $candidatePaths = @{}
-    $highCount = 0; $rareCount = 0; $candidateCount = 0; $badHighHeaders = 0
-    foreach ($f in $allFiles) {
-        $norm = $f.Replace('\', '/')
-        if ($norm.IndexOf('/.svn/', [StringComparison]::OrdinalIgnoreCase) -ge 0) { continue }
-        $ext = [IO.Path]::GetExtension($f).ToLowerInvariant()
+    $highCount = 0; $rareCount = 0; $badHighHeaders = 0
+    foreach ($f in $candidatePaths.Keys) {
+        $ext = [IO.Path]::GetExtension($f)
         if ($highExts.ContainsKey($ext)) {
-            $highCount++; $candidateCount++; $candidatePaths[$f] = $highExts[$ext]
+            $highCount++
             $fs = [IO.File]::OpenRead($f)
             try { $hb = New-Object byte[] 4; $got = $fs.Read($hb, 0, 4) } finally { $fs.Dispose() }
             $sig = if ($got -eq 4) { [Text.Encoding]::ASCII.GetString($hb) } else { '' }
-            if ($sig -cne $highExts[$ext]) { $badHighHeaders++ }
-        } elseif ($rareExts.ContainsKey($ext)) {
-            $rareCount++; $candidateCount++; $candidatePaths[$f] = ''
-        }
+            if ($sig -cne $highExts[$ext] -or $sig -cne $candidatePaths[$f]) { $badHighHeaders++ }
+        } else { $rareCount++ }
     }
-    Assert 'real workspace has 5,928 candidates (5,797 high + 131 rare) among its unpacked files' ($candidateCount -eq 5928 -and $highCount -eq 5797 -and $rareCount -eq 131 -and $allFiles.Count -ge $candidateCount)
-    Assert 'all 5,797 high-count files carry their expected NARC or GPC2 header' ($badHighHeaders -eq 0)
+    Write-Host "Inventory candidates=$candidateCount high=$highCount rare=$rareCount"
+    Assert 'all high-count files carry the expected NARC or GPC2 header' ($badHighHeaders -eq 0)
 
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $scan1 = [DqixContainerReader]::ScanContainerFiles($unpacked)
     $sw.Stop()
     $scanMsWarm = $sw.ElapsedMilliseconds
-    Assert 'real workspace scan returns 5,928 containers' ($scan1.Count -eq 5928)
+    Assert 'workspace scan count matches inventory candidates' ($scan1.Count -eq $candidateCount)
     $scanKinds = @{}
     $svnScanned = 0
     foreach ($pair in $scan1) {
@@ -345,23 +356,14 @@ try {
         $scanKinds[$p] = $k
         if ($p.Replace('\', '/').IndexOf('/.svn/', [StringComparison]::OrdinalIgnoreCase) -ge 0) { $svnScanned++ }
     }
-    $missingCandidates = 0; $wrongHighKinds = 0
+    Assert 'scan has one entry per inventory candidate and no .svn paths' ($scanKinds.Count -eq $candidateCount -and $svnScanned -eq 0)
     foreach ($p in $candidatePaths.Keys) {
-        if (!$scanKinds.ContainsKey($p)) { $missingCandidates++; continue }
-        if ($candidatePaths[$p] -ne '' -and $scanKinds[$p] -ne $candidatePaths[$p]) { $wrongHighKinds++ }
-    }
-    Assert 'scan includes every candidate path, no .svn path, and exact kinds' ($missingCandidates -eq 0 -and $svnScanned -eq 0 -and $scanKinds.Count -eq 5928 -and $wrongHighKinds -eq 0)
-    $scanPac = 0; $scanPacNarc = 0; $scanPacPac = 0; $scanDat = 0; $scanGp1 = 0; $badRareKinds = 0
-    foreach ($p in $scanKinds.Keys) {
-        $ext = [IO.Path]::GetExtension($p).ToLowerInvariant(); $k = [string]$scanKinds[$p]
-        if ($ext -eq '.gp1') { $scanGp1++; if ($k -ne 'prefixed-GPC1') { $badRareKinds++ } }
-        elseif ($ext -eq '.pac') {
-            $scanPac++
-            if ($k -eq 'NARC') { $scanPacNarc++ } elseif ($k -eq 'PAC') { $scanPacPac++ } elseif ($k -ne 'CountOffset') { $badRareKinds++ }
+        # Include rare kinds per path, so swapping two .pac kinds cannot pass on totals.
+        if (!$scanKinds.ContainsKey($p) -or $scanKinds[$p] -ne $candidatePaths[$p]) {
+            throw "FAIL: scan mismatch for $p expected=$($candidatePaths[$p]) actual=$($scanKinds[$p]) evidence=inventory $Inventory"
         }
-        elseif ($ext -eq '.dat') { $scanDat++; if ($k -ne 'PAC' -and $k -ne 'CountOffset') { $badRareKinds++ } }
     }
-    Assert 'rare scan results cover 126 .pac (123 PAC + 3 NARC by header), 3 PAC .dat and 2 prefixed .gp1' ($scanPac -eq 126 -and $scanPacPac -eq 123 -and $scanPacNarc -eq 3 -and $scanDat -eq 3 -and $scanGp1 -eq 2 -and $badRareKinds -eq 0)
+    $script:passed++
     $scanLinerKind = ''; $scanShipKind = ''
     foreach ($p in $scanKinds.Keys) {
         $leaf = [IO.Path]::GetFileName($p)
@@ -380,10 +382,10 @@ try {
             if ([string]$scan1[$i].Key -ne [string]$scan2[$i].Key -or [string]$scan1[$i].Value -ne [string]$scan2[$i].Value) { $sameScan = $false; break }
         }
     }
-    Assert 'second workspace scan returns the identical 5,928-entry cached list' $sameScan
+    Assert 'second workspace scan returns the identical cached list' $sameScan
     $scan1.Clear()
     $scan3 = [DqixContainerReader]::ScanContainerFiles($unpacked)
-    Assert 'caller mutation of a scan result does not corrupt the cached list' ($scan3.Count -eq 5928 -and ([string]$scan3[0].Key).Length -gt 0)
+    Assert 'caller mutation of a scan result does not corrupt the cached list' ($scan3.Count -eq $candidateCount -and ([string]$scan3[0].Key).Length -gt 0)
 
     $cacheRoot = Join-Path $run 'scan-cache'
     [void][IO.Directory]::CreateDirectory($cacheRoot)
