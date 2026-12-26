@@ -9,6 +9,15 @@ param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run in a fresh powershell.exe -STA process.'}
+# The app sets compatible text rendering off once at startup (Program.cs) and is DPI aware from its
+# manifest. These layout checks measure the 100% logical layout at 96 DPI whatever the host scaling
+# is. Pin the process unaware (96 DPI) before any control exists, then apply the app's text mode;
+# otherwise WPF type loading switches GDI+ text metrics to the host DPI mid-run and the caption line
+# grows far past its logical height, shrinking the thumbnail image area the app lays out.
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class DqixThumbsDpi { [DllImport("user32.dll")] public static extern IntPtr SetProcessDpiAwarenessContext(IntPtr v); }'
+try { [DqixThumbsDpi]::SetProcessDpiAwarenessContext([IntPtr](-1))|Out-Null } catch {}
+[Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false)
 . "$PSScriptRoot\scripts\DqixTestOutput.ps1"
 $run=New-DqixTestRun 'mt'
 trap { $failure=$_; Clear-DqixTestRun -Path $run -Quiet; throw $failure }

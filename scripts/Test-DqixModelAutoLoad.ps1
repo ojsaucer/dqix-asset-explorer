@@ -3,6 +3,15 @@ param([switch]$NativeSmoke)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run in a fresh powershell.exe -STA process.'}
+# The app sets compatible text rendering off once at startup (Program.cs) and is DPI aware from its
+# manifest. The clip panel layout check measures the 100% logical layout at 96 DPI whatever the
+# host scaling is. Pin the process unaware (96 DPI) before any control exists, then apply the
+# app's text mode; otherwise WPF type loading switches GDI+ text metrics to the host DPI mid-run
+# and AutoSize labels grow while fixed-size controls stay at 96 DPI, which the app never does.
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class DqixAutoLoadDpi { [DllImport("user32.dll")] public static extern IntPtr SetProcessDpiAwarenessContext(IntPtr v); }'
+try { [DqixAutoLoadDpi]::SetProcessDpiAwarenessContext([IntPtr](-1))|Out-Null } catch {}
+[Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false)
 . "$PSScriptRoot\DqixTestOutput.ps1"
 $run=New-DqixTestRun 'mal'
 trap { $failure=$_; Clear-DqixTestRun -Path $run -Quiet; throw $failure }

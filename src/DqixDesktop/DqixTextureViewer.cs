@@ -2502,6 +2502,15 @@ public sealed class DqixTextureViewer : Form
             // All Files entry must still return to its page instead of doing nothing.
             if (!navigating && index == 8 && inspectorTabs != null && inspectorTabs.SelectedTab != null
                 && inspectorTabs.SelectedTab.Name != "AllFilesTab") ReturnToAllFiles();
+            else if (!navigating && index == 8 && AllFilesBrowser != null)
+            {
+                // Retry in place when the page is already shown: after a cancelled load or build
+                // the File > All Files menu entry must ask the page to load again.
+                if (!AllFilesBrowser.IsHandleCreated) AllFilesBrowser.CreateControl();
+                AllFilesBrowser.EnsureLoaded();
+                status.Text = "All Files: " + AllFilesBrowser.CatalogSummary;
+                AllFilesBrowser.Focus();
+            }
             return;
         }
         List<Control> layouts = new List<Control>();

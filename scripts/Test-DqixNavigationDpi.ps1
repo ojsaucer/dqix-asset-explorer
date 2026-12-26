@@ -80,6 +80,10 @@ try{
     $startWatch=[Diagnostics.Stopwatch]::StartNew()
     while($viewer.ActiveSection -ne 'All Files' -and $startWatch.ElapsedMilliseconds -lt 2000){[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 20}
     Assert 'All Files is the default opening section' ($viewer.ActiveSection -eq 'All Files')
+    $allFilesPage=$viewer.AllFilesBrowser
+    $loadAttemptsBefore=$allFilesPage.LoadAttempts
+    $viewer.NavigateTo('All Files');[Windows.Forms.Application]::DoEvents()
+    Assert 'File > All Files retries the already-shown page in place when it is not loaded' ($allFilesPage.LoadAttempts -gt $loadAttemptsBefore)
     $viewer.NavigateTo('Textures')
     $textures=Control 'Textures'
     $readyWatch=[Diagnostics.Stopwatch]::StartNew()

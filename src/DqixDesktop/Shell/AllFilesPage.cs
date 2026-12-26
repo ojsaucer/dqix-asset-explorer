@@ -1096,6 +1096,7 @@ namespace Dqix.Working
         string resourceSessionRom = "";
         string lastOpenMessage = "";
         bool loaded, loading, loadStarted, populating;
+        int loadAttempts;
         bool extracting, converting, buildingInventory, buildInventoryOffered, fittingRight, fittingNav;
         bool loadOperationActive;
         int loadVersion;
@@ -1105,6 +1106,10 @@ namespace Dqix.Working
         readonly ManualResetEventSlim convertDone = new ManualResetEventSlim(true);
         CancellationTokenSource loadCancellation;
         int pageIndex, totalCount, unknownCount, refusedCount, wrapperOnlyCount;
+        // One combined searchable string per inventory entry (path, container, filename). Built on
+        // the first search and dropped when a new inventory is applied, so a search reads one
+        // string per row instead of three properties and three IndexOf calls.
+        string[] searchKeys;
         long loadMilliseconds;
         readonly ManualResetEventSlim loadDone = new ManualResetEventSlim(false);
         readonly ManualResetEventSlim extractDone = new ManualResetEventSlim(true);
@@ -1299,6 +1304,7 @@ namespace Dqix.Working
 
         public DqixUniversalInventory Inventory { get { return inventory; } }
         public bool IsLoaded { get { return loaded; } }
+        public int LoadAttempts { get { return loadAttempts; } }
         public bool IsLoading { get { return loading; } }
         public string InventoryPath
         {
@@ -1776,6 +1782,7 @@ namespace Dqix.Working
         public void EnsureLoaded()
         {
             if (loaded || loading || loadStarted) return;
+            loadAttempts++;
             string path = InventoryPath;
             loadStarted = true;
             if (String.IsNullOrWhiteSpace(path) || !File.Exists(path))
@@ -1950,6 +1957,7 @@ namespace Dqix.Working
         void ApplyInventory(DqixUniversalInventory value, string path, long milliseconds)
         {
             inventory = value;
+            searchKeys = null;
             inventoryPath = path;
             loadMilliseconds = milliseconds;
             loaded = true;
@@ -2018,6 +2026,7 @@ namespace Dqix.Working
             string statusValue = StatusFilterValue;
             string extraction = ExtractionFilterValue;
             bool onlyUnknown = unknownsOnly.Checked;
+            string[] keys = query.Length > 0 ? SearchKeys() : null;
             List<int> next = new List<int>();
             for (int index = 0; index < inventory.Entries.Count; index++)
             {
@@ -2035,13 +2044,7 @@ namespace Dqix.Working
                 if (container.Length > 0 && !String.Equals(row.SourceContainer, container, StringComparison.OrdinalIgnoreCase)) continue;
                 if (statusValue.Length > 0 && !String.Equals(row.IdentificationStatus, statusValue, StringComparison.OrdinalIgnoreCase)) continue;
                 if (extraction.Length > 0 && !String.Equals(row.ExtractionAvailability, extraction, StringComparison.OrdinalIgnoreCase)) continue;
-                if (query.Length > 0)
-                {
-                    bool hit = Contains(row.OriginalPath, query) || Contains(row.SourceContainer, query) || Contains(row.OriginalFilename, query);
-                    // The container path includes every parent OriginalPath; SourceContainer already
-                    // carries the parent path, and OriginalPath carries the full member path.
-                    if (!hit) continue;
-                }
+                if (keys != null && keys[index].IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0) continue;
                 next.Add(index);
             }
 
@@ -2089,9 +2092,21 @@ namespace Dqix.Working
             if (handler != null) handler();
         }
 
-        static bool Contains(string text, string query)
+        string[] SearchKeys()
         {
-            return !String.IsNullOrEmpty(text) && text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+            if (searchKeys != null) return searchKeys;
+            string[] keys = new string[inventory.Entries.Count];
+            for (int index = 0; index < keys.Length; index++)
+            {
+                DqixInventoryRow row = inventory.Entries[index];
+                // The separator cannot arrive from the search box; it keeps a match from spanning
+                // two fields, the same result as checking OriginalPath, SourceContainer and
+                // OriginalFilename separately. SourceContainer carries every parent OriginalPath
+                // and OriginalPath carries the full member path.
+                keys[index] = (row.OriginalPath ?? String.Empty) + "\u0000" + (row.SourceContainer ?? String.Empty) + "\u0000" + (row.OriginalFilename ?? String.Empty);
+            }
+            searchKeys = keys;
+            return keys;
         }
 
         void RenderPage()
@@ -2104,8 +2119,11 @@ namespace Dqix.Working
                 {
                     int start = DqixCatalogPaging.Start(pageIndex, view.Count, PageSize);
                     int length = DqixCatalogPaging.Length(pageIndex, view.Count, PageSize);
+                    // One AddRange call replaces 500 individual Add calls for the page.
+                    object[] rows = new object[length];
                     for (int offset = 0; offset < length; offset++)
-                        list.Items.Add(inventory.Entries[view[start + offset]]);
+                        rows[offset] = inventory.Entries[view[start + offset]];
+                    list.Items.AddRange(rows);
                 }
             }
             finally { list.EndUpdate(); }

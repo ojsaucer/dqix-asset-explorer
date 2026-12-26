@@ -184,12 +184,18 @@ try {
     $familyBox.SelectedIndex = 0
     [Windows.Forms.Application]::DoEvents()
     $slowWatch = [Diagnostics.Stopwatch]::StartNew()
-    # D1 regression: the virtual grid exposes one table element with no row children, so a UI
-    # Automation client that walks the window cannot drive a per-row accessible navigation over
-    # all 20,000 rows on the UI thread.
+    # D1 regression: the virtual grid exposes a bounded table, not the DataGridView row tree, so a
+    # UI Automation client that walks the window cannot drive per-row navigation over all 20,000
+    # rows on the UI thread. Row children are back in bounded form: only the visible row window
+    # (at most 64 rows) and their cells, with navigation that stops at the window edge.
     $gridAccessible = $grid.Grid.AccessibilityObject
     Assert ('the virtual grid accessibility is the bounded table, not the DataGridView row tree (' + $gridAccessible.GetType().Name + ')') ($gridAccessible.GetType().Name -eq 'DqixGameplayDataGridAccessibleObject' -and $gridAccessible.Role -eq [Windows.Forms.AccessibleRole]::Table)
-    Assert 'the bounded grid accessibility reports no row children and no next sibling' ($gridAccessible.GetChildCount() -eq 0 -and $null -eq $gridAccessible.GetChild(0) -and $null -eq $gridAccessible.Navigate([Windows.Forms.AccessibleNavigation]::Next))
+    $boundedRows = $gridAccessible.GetChildCount()
+    $lastRow = if ($boundedRows -gt 0) { $gridAccessible.GetChild($boundedRows - 1) } else { $null }
+    Assert ("the bounded grid accessibility exposes 1..64 visible row children (got $boundedRows)") ($boundedRows -ge 1 -and $boundedRows -le 64 -and $null -ne $gridAccessible.GetChild(0) -and $null -ne $lastRow -and $null -eq $gridAccessible.GetChild($boundedRows))
+    Assert 'a bounded row exposes its 10 typed cells with header names and values' ($null -ne $lastRow -and $lastRow.Role -eq [Windows.Forms.AccessibleRole]::Row -and $lastRow.GetChildCount() -eq 10 -and $lastRow.GetChild(0).Role -eq [Windows.Forms.AccessibleRole]::Cell -and $lastRow.GetChild(0).Name -eq 'Table : string' -and $lastRow.GetChild(4).Name -eq 'ParameterMeaning : string' -and $lastRow.GetChild(4).Value -eq [DqixGameplayData]::MeaningUnknown -and $null -eq $lastRow.GetChild(10))
+    Assert 'row navigation stops at the bounded window edge instead of walking all rows' ($null -eq $lastRow.Navigate([Windows.Forms.AccessibleNavigation]::Next) -and $gridAccessible.GetChild(0).Navigate([Windows.Forms.AccessibleNavigation]::Previous) -eq $null -and $null -ne $gridAccessible.GetChild(0).Navigate([Windows.Forms.AccessibleNavigation]::FirstChild))
+    Assert 'the bounded table itself has no next sibling' ($null -eq $gridAccessible.Navigate([Windows.Forms.AccessibleNavigation]::Next))
     $grid.ShowRows($big, 0)
     [Windows.Forms.Application]::DoEvents()
     $show20kMs = $slowWatch.ElapsedMilliseconds

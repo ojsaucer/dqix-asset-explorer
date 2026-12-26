@@ -785,6 +785,7 @@ public sealed class DqixPlayerStage0Panel : UserControl
     readonly Button playButton = new Button();
     readonly CheckBox smoothMotionCheck = new CheckBox();
     readonly ComboBox speedChoice = new ComboBox();
+    readonly Panel statusHolder = new Panel();
     readonly Label status = new Label();
     readonly Label camera = new Label();
     readonly DqixPlayerPreviewCamera viewCamera = new DqixPlayerPreviewCamera();
@@ -816,6 +817,7 @@ public sealed class DqixPlayerStage0Panel : UserControl
     Bitmap lastBitmap;
     int pairCount;
     string failureReason = "";
+    string statusNotice = "";
     DqixPlayerStage0Workspace resolvedWorkspace;
     string resolvedMode = "";
 
@@ -830,7 +832,7 @@ public sealed class DqixPlayerStage0Panel : UserControl
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 150));
 
         FlowLayoutPanel heading = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         heading.Controls.Add(new Label { Text = "Stage 2 assembled preview (chara_pd / chara_pc)", AutoSize = true, Font = new Font(Font, FontStyle.Bold), Margin = new Padding(3, 3, 12, 3) });
@@ -891,6 +893,12 @@ public sealed class DqixPlayerStage0Panel : UserControl
         camera.AutoSize = true; camera.Name = "Stage0CameraState";
         tools.Controls.Add(left); tools.Controls.Add(right); tools.Controls.Add(zoomIn); tools.Controls.Add(zoomOut); tools.Controls.Add(resetView); tools.Controls.Add(camera);
         layout.Controls.Add(tools, 0, 1);
+        layout.Resize += delegate
+        {
+            int width = Math.Max(200, layout.ClientSize.Width - 12);
+            if (heading.MaximumSize.Width != width) heading.MaximumSize = new Size(width, 0);
+            if (tools.MaximumSize.Width != width) tools.MaximumSize = new Size(width, 0);
+        };
 
         canvas.Dock = DockStyle.Fill; canvas.SizeMode = PictureBoxSizeMode.Zoom; canvas.BackColor = Color.FromArgb(BackgroundR, BackgroundG, BackgroundB);
         canvas.Name = "Stage0Canvas"; canvas.TabStop = true; canvas.BorderStyle = BorderStyle.FixedSingle;
@@ -924,13 +932,27 @@ public sealed class DqixPlayerStage0Panel : UserControl
         };
         layout.Controls.Add(canvas, 0, 2);
 
-        status.Name = "Stage0Status"; status.AutoSize = true; status.MaximumSize = new Size(1000, 0);
+        statusHolder.Name = "Stage0StatusHolder"; statusHolder.Dock = DockStyle.Fill; statusHolder.AutoScroll = true;
+        statusHolder.Margin = new Padding(3);
+        status.Name = "Stage0Status"; status.AutoSize = true; status.MaximumSize = new Size(1000, 0); status.Location = new Point(0, 0);
         status.Text = "Player preview is waiting for the prepared workspace inputs.";
-        layout.Controls.Add(status, 0, 3);
+        statusHolder.Controls.Add(status);
+        statusHolder.Resize += delegate
+        {
+            int width = Math.Max(120, statusHolder.ClientSize.Width - 22);
+            if (status.MaximumSize.Width != width) status.MaximumSize = new Size(width, 0);
+        };
+        layout.Controls.Add(statusHolder, 0, 3);
         Controls.Add(layout);
         playbackTimer.Interval = 16;
         playbackTimer.Tick += delegate { OnPlaybackTick(); };
         UpdateCameraLabel();
+    }
+
+    void SetRejectedStatus(string message)
+    {
+        statusNotice = message ?? "";
+        status.Text = statusNotice;
     }
 
     public string Stage0StatusText { get { return status.Text; } }
@@ -1030,7 +1052,7 @@ public sealed class DqixPlayerStage0Panel : UserControl
         suppressClipChange = true; try { clipChoice.Items.Clear(); clipChoice.SelectedIndex = -1; } finally { suppressClipChange = false; }
         playing = false; playbackClock.Reset();
         EnableClipControls(false); UpdatePlayButton();
-        failureReason = message ?? ""; status.Text = failureReason;
+        failureReason = message ?? ""; statusNotice = ""; status.Text = failureReason;
     }
 
     public bool Configure(IList<string> manifestPaths, string weaponPositionPath, string pdArchivePath, string pcArchivePath, string charaMpArchivePath = null)
@@ -1080,7 +1102,7 @@ public sealed class DqixPlayerStage0Panel : UserControl
             }
             pairCount = DqixPlayerStage0Pairs.MapExactPairs(pdMembers, pcMembers).Count;
             sources = loaded; weaponPositions = table; provider = nextProvider; stage1 = assets;
-            lastStage1Composition = null; currentClip = null; rigCaches.Clear(); selectedClipByRig.Clear();
+            lastStage1Composition = null; currentClip = null; rigCaches.Clear(); selectedClipByRig.Clear(); statusNotice = "";
             suppressPlaybackChange = true;
             try
             {
@@ -1150,12 +1172,12 @@ public sealed class DqixPlayerStage0Panel : UserControl
     {
         if (clip == null)
         {
-            status.Text = "Clip rejected (" + activeRigId + "): no clip is available for this rig.";
+            SetRejectedStatus("Clip rejected (" + activeRigId + "): no clip is available for this rig.");
             return false;
         }
         if (!DqixPlayerStage2Playback.ClipBelongsToRig(clip, activeRigId))
         {
-            status.Text = "Clip rejected (" + activeRigId + "): clip \"" + clip.Name + "\" belongs to " + (clip.RigId ?? "no rig") + ".";
+            SetRejectedStatus("Clip rejected (" + activeRigId + "): clip \"" + clip.Name + "\" belongs to " + (clip.RigId ?? "no rig") + ".");
             return false;
         }
         try
@@ -1164,11 +1186,12 @@ public sealed class DqixPlayerStage0Panel : UserControl
             DqixPlayerStage2Catalog.ValidateClipForRig(clip, activeRigId, cache.RigModel.Nodes.Count);
             currentClip = clip;
             selectedClipByRig[activeRigId] = clip.Name;
+            statusNotice = "";
             return true;
         }
         catch (Exception ex)
         {
-            status.Text = "Clip rejected (" + activeRigId + "): " + ex.Message;
+            SetRejectedStatus("Clip rejected (" + activeRigId + "): " + ex.Message);
             return false;
         }
     }
@@ -1269,7 +1292,7 @@ public sealed class DqixPlayerStage0Panel : UserControl
         if (candidate == null || !ValidateAndSetClip(candidate))
         {
             // No clip from this rig is usable: stop playback and clear the old pose instead of freezing it.
-            if (candidate == null) status.Text = "Clip rejected (" + activeRigId + "): no clip is available for this rig.";
+            if (candidate == null) SetRejectedStatus("Clip rejected (" + activeRigId + "): no clip is available for this rig.");
             playing = false;
             ClearCanvasImage();
             UpdatePlayButton();
@@ -1486,18 +1509,19 @@ public sealed class DqixPlayerStage0Panel : UserControl
     {
         if (!Configured)
         {
+            statusNotice = "";
             status.Text = String.IsNullOrEmpty(failureReason) ? "Player preview is not configured: open the Player Preview tab from a prepared workspace." : failureReason;
             return false;
         }
         DqixPlayerStage2Clip clip = stage1.FindClip(activeRigId, clipName);
         if (clip == null)
         {
-            status.Text = "Clip rejected (" + activeRigId + "): \"" + (clipName ?? "") + "\" is not in the " + activeRigId + " clip catalog.";
+            SetRejectedStatus("Clip rejected (" + activeRigId + "): \"" + (clipName ?? "") + "\" is not in the " + activeRigId + " clip catalog.");
             return false;
         }
         int index = -1;
         for (int i = 0; i < clipChoices.Length; i++) if (ReferenceEquals(clipChoices[i], clip)) { index = i; break; }
-        if (index < 0) { status.Text = "Clip rejected (" + activeRigId + "): \"" + (clipName ?? "") + "\" is not in the current clip picker."; return false; }
+        if (index < 0) { SetRejectedStatus("Clip rejected (" + activeRigId + "): \"" + (clipName ?? "") + "\" is not in the current clip picker."); return false; }
         suppressClipChange = true;
         try { clipChoice.SelectedIndex = index; }
         finally { suppressClipChange = false; }
@@ -1594,8 +1618,8 @@ public sealed class DqixPlayerStage0Panel : UserControl
             string placement = weaponChoice.SelectedIndex == 1 ? DqixPlayerStage0Catalog.PlacementBack : DqixPlayerStage0Catalog.PlacementHand;
             DqixPlayerStage0Set set = DqixPlayerStage0Catalog.CreateSet(rigId);
             DqixPlayerStage2Clip clip = currentClip;
-            if (clip == null) { status.Text = "Stage 2 render rejected: no compatible clip is selected for " + rigId + "."; return false; }
-            if (!DqixPlayerStage2Playback.ClipBelongsToRig(clip, rigId)) { status.Text = "Stage 2 render rejected: clip \"" + clip.Name + "\" belongs to " + (clip.RigId ?? "no rig") + ", not " + rigId + "."; return false; }
+            if (clip == null) { SetRejectedStatus("Stage 2 render rejected: no compatible clip is selected for " + rigId + "."); return false; }
+            if (!DqixPlayerStage2Playback.ClipBelongsToRig(clip, rigId)) { SetRejectedStatus("Stage 2 render rejected: clip \"" + clip.Name + "\" belongs to " + (clip.RigId ?? "no rig") + ", not " + rigId + "."); return false; }
             RigRenderCache cache = EnsureRigCache(rigId);
             DqixPlayerStage2Catalog.ValidateClipForRig(clip, rigId, cache.RigModel.Nodes.Count);
             double absoluteFrame = DqixPlayerStage2Playback.AbsoluteFramePosition(clip, clipTimeSeconds);
@@ -1672,21 +1696,28 @@ public sealed class DqixPlayerStage0Panel : UserControl
             string archiveText = rigId == DqixPlayerStage0Catalog.RigPc
                 ? String.Format(CultureInfo.InvariantCulture, "{0} NSBCA in {1} nested pack(s), {2} BCFG; {3}", stage1.PcClips, stage1.PcNestedPacks, stage1.PcBcfgs, stage1.CharaMpLoaded ? "chara_mp.gp2 loaded" : "chara_mp.gp2 absent: nested fallback")
                 : String.Format(CultureInfo.InvariantCulture, "{0} NSBCA, {1} BCFG", stage1.PdClips, stage1.PdBcfgs);
-            status.Text = String.Format(CultureInfo.InvariantCulture,
-                "{0} | {1} | {2} -> bone {3} at ({4:0.00}, {5:0.00}, {6:0.00}) | base {7} ({8} parts) + head {9} ({10} parts, bone {11}) + sword {12} ({13} parts) + shield {14} ({15} parts, bone {16} at ({17:0.00}, {18:0.00}, {19:0.00})) | {20} | bg RGB {21},{22},{23} | wpnpos.bin sha256 {24}...{25} | exact d_<->p_ pairs in manifests: {26} | {27} | {28} | {29} | {30} | {31} | shield: {32} | hat: {33}",
-                set.DisplayName, poseText, placement, composition.BoneName, composition.WeaponOrigin.X, composition.WeaponOrigin.Y, composition.WeaponOrigin.Z,
-                String.Join(" + ", cache.BaseNames.ToArray()), baseParts, headText, headParts, DqixPlayerStage1Catalog.BoneHead, set.WeaponMember, composition.WeaponPartCount,
-                set.ShieldMember, composition.ShieldPartCount, composition.ShieldBoneName, composition.ShieldOrigin.X, composition.ShieldOrigin.Y, composition.ShieldOrigin.Z,
-                hair.Evidence, BackgroundR, BackgroundG, BackgroundB,
-                DqixWeaponPositionTable.ExpectedSha256.Substring(0, 8), DqixWeaponPositionTable.ExpectedSha256.Substring(56), pairCount,
-                composition.Evidence, clip.ProofNote, clip.Evidence, archiveText,
-                rigId == DqixPlayerStage0Catalog.RigPc ? stage1.PcEvidence : stage1.IdleEvidence, composition.ShieldEvidence,
-                hatEnabled ? "on (" + cache.HatPart.Member + ", hair hidden)" : "off (default; hair shown)");
+            if (!String.IsNullOrEmpty(statusNotice))
+            {
+                status.Text = statusNotice;
+            }
+            else
+            {
+                status.Text = String.Format(CultureInfo.InvariantCulture,
+                    "{0} | {1} | {2} -> bone {3} at ({4:0.00}, {5:0.00}, {6:0.00}) | base {7} ({8} parts) + head {9} ({10} parts, bone {11}) + sword {12} ({13} parts) + shield {14} ({15} parts, bone {16} at ({17:0.00}, {18:0.00}, {19:0.00})) | {20} | bg RGB {21},{22},{23} | wpnpos.bin sha256 {24}...{25} | exact d_<->p_ pairs in manifests: {26} | {27} | {28} | {29} | {30} | {31} | shield: {32} | hat: {33}",
+                    set.DisplayName, poseText, placement, composition.BoneName, composition.WeaponOrigin.X, composition.WeaponOrigin.Y, composition.WeaponOrigin.Z,
+                    String.Join(" + ", cache.BaseNames.ToArray()), baseParts, headText, headParts, DqixPlayerStage1Catalog.BoneHead, set.WeaponMember, composition.WeaponPartCount,
+                    set.ShieldMember, composition.ShieldPartCount, composition.ShieldBoneName, composition.ShieldOrigin.X, composition.ShieldOrigin.Y, composition.ShieldOrigin.Z,
+                    hair.Evidence, BackgroundR, BackgroundG, BackgroundB,
+                    DqixWeaponPositionTable.ExpectedSha256.Substring(0, 8), DqixWeaponPositionTable.ExpectedSha256.Substring(56), pairCount,
+                    composition.Evidence, clip.ProofNote, clip.Evidence, archiveText,
+                    rigId == DqixPlayerStage0Catalog.RigPc ? stage1.PcEvidence : stage1.IdleEvidence, composition.ShieldEvidence,
+                    hatEnabled ? "on (" + cache.HatPart.Member + ", hair hidden)" : "off (default; hair shown)");
+            }
             return true;
         }
         catch (Exception ex)
         {
-            status.Text = "Stage 2 render rejected: " + ex.Message;
+            SetRejectedStatus("Stage 2 render rejected: " + ex.Message);
             return false;
         }
     }
