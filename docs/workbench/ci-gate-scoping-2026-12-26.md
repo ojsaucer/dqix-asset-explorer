@@ -191,7 +191,28 @@ diff fails, the pipeline fails closed to the full gate.
   branch push and merge request; release/default/tag rules stay.
 - `tests/Run-DqixFullGate.ps1` — same single Release compile.
 
-## 6. Limits
+## 6. Measured results on 2026-12-26
+
+- Full gate through `ci/Invoke-DqixGateJob.ps1 -FullGate` on commit `0d0d228`:
+  `GATE-COUNTS|passed=141|skipped=12|failed=0|total=153|full=1|policy=PASS`
+  (exit 0, `GATE-METRIC|total|460286`, 15 skip reports from 12 allowlisted suites).
+  The old gate at `7a7ada0` took 495,252 ms with two desktop compiles; this run took
+  460,286 ms with one. `GATE-BUILD|done|net10.0-windows|ms=22297` (old two builds:
+  23,606 ms + 17,680 ms).
+- Pipeline summary line written by the same full run:
+  `gate 141 passed, 12 skipped, 0 failed, 153 total suite(s), 15 skip report(s), exit 0, policy PASS`.
+  The ledger verifier ran because this was a full gate: `PASS coverage ledger verify
+  elapsed_ms=90520`.
+- Affected-mode run with changed path `docs/workbench/readme.md`:
+  `CI-SCOPE|mode=affected|suites=13|ledger=False|changed=1`, gate result
+  `passed=13|skipped=0|failed=0|total=13|full=0|policy=PASS`, and
+  `LEDGER|skipped|no coverage, manifest or ledger path changed`.
+- Selector samples: `src/DqixDesktop/Shell/AllFilesPage.cs` -> 144 suites;
+  `scripts/Test-DqixAllFilesPage.ps1` -> 14; `ci/Run-DqixPipeline.ps1` -> 153;
+  `docs/workbench/readme.md` -> 13; `docs/workbench/coverage-ledger.csv` -> 13 with
+  ledger verification enabled.
+
+## 7. Limits
 
 - GitLab pipelines were not executed from this PC; branch/MR job sets and rules are read
   from `.gitlab-ci.yml` and the local selector/gate runs. No GitLab API token is present.
