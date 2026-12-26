@@ -21,6 +21,7 @@ Branch: `release/v1.0-integration`. Product version stays `0.8.0`. No tag. No pu
   SHA-256 as the local build), manual `build:linux-portable` failed (optional, `allow_failure`:
   the pinned FFmpeg download returned 9 bytes instead of 179,597,070). `accept:release` not run.
 - Update: the optional `build:linux-portable` job is dropped for now because its pinned FFmpeg URL is dead; this is a CI-only change with no effect on the exe at `0a822d4`.
+- Closed 2026-12-26 from Agent 4's acceptance report: **D-2** (unreadable `prepared-workspace.json` now prints the plain `Cannot read <path>. Access is denied. Choose a file or folder you can read, then run again.` sentence in `-ValidateOnly` and `-SelfTest`, exit 2; wording-only change in `CheckpointLocator.cs` and `Program.cs`) and **D-5** (`Verify-DqixContainerIndependent.ps1` no longer hard-codes 7,521 unpacked files; it checks the 5,928 candidates against the workspace file list, so it works for 6,060 or 7,521 files with all real checks kept).
 
 ## 11. Consolidated metric table
 

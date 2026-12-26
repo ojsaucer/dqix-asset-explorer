@@ -1322,7 +1322,10 @@ namespace Dqix
             // Main prints it and the process exits non-zero.
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             WorkspaceResolution resolved = Open(args, true);
-            CheckpointLocator.Located located = CheckpointLocator.Find(resolved.Workspace);
+            CheckpointLocator.Located located = null;
+            string locatedRefusal = null;
+            try { located = CheckpointLocator.Find(resolved.Workspace); }
+            catch (InvalidOperationException refusal) { locatedRefusal = refusal.Message; }
             string reportPath = Value(args, "-Report");
             if (String.IsNullOrEmpty(reportPath)) reportPath = DiagnosticFile("SELFTEST.txt");
             string pictures = Value(args, "-Screenshots");
@@ -1344,6 +1347,14 @@ namespace Dqix
                 Console.Error.WriteLine("SELFTEST FAIL: " + failure.ExceptionObject);
                 Environment.Exit(1);
             };
+            if (locatedRefusal != null)
+            {
+                // F-03: an unreadable pointer keeps its own plain sentence, path included.
+                report.AppendLine("Result: FAIL - " + locatedRefusal);
+                File.WriteAllText(reportPath, report.ToString());
+                Console.Error.WriteLine(locatedRefusal);
+                return 2;
+            }
             if (located == null)
             {
                 report.AppendLine("Result: FAIL - no prepared workspace was found.");

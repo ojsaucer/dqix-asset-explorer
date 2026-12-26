@@ -135,6 +135,12 @@ namespace Dqix.Working
             {
                 pointer = new DqixJsonSerializer().DeserializeObject(File.ReadAllText(path)) as Dictionary<string, object>;
             }
+            catch (UnauthorizedAccessException)
+            {
+                // F-03: the pointer exists but this user may not read it. A denied read is a refusal
+                // with its own plain sentence, not "no prepared workspace". The caller prints it as-is.
+                throw new InvalidOperationException("Cannot read " + path + ". Access is denied. Choose a file or folder you can read, then run again.");
+            }
             catch (Exception error)
             {
                 // An interrupted migration can leave a partial pointer. Name the recovery command
