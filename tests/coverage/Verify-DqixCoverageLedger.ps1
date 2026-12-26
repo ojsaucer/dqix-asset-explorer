@@ -127,7 +127,10 @@ $BaselineMinYesAll = @{
     raw_export = 96571
     raw_export_hash_match = 96571
     hash_verification = 96571
-    preview = 94687
+    # 94,687 -> 94,684 (2026-12-26 ledger): the scoped pass policy in
+    # ci/Build-DqixCoverageLedger.ps1 refuses 3 renders with no visible pixels
+    # (scope none). Measured from the ledger: preview=yes 94,684 all rows.
+    preview = 94684
     preview_family_run = 3428
     converted_export = 83579
     gui_verification = 0
@@ -142,7 +145,9 @@ $BaselineMinYesNonGap = @{
     raw_export = 96568
     raw_export_hash_match = 96568
     hash_verification = 96568
-    preview = 94687
+    # 94,687 -> 94,684: same 3 documented non-visible refusals (scope none).
+    # Measured from the ledger: preview=yes 94,684 non-gap rows.
+    preview = 94684
     preview_family_run = 3428
     converted_export = 83579
     gui_verification = 0
