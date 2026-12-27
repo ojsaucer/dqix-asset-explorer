@@ -4,7 +4,8 @@ Agent 1 check of equipment and item coverage in the semantic index.
 
 .DESCRIPTION
 Validates an already generated semantic index directory (default <Workspace>\SEMANTIC_INDEX).
-Checks the equipment and item fields added in generator 1.2 (section 6 metadata and closed gaps), per-language names, model classes,
+Checks the equipment and item fields in generator 1.3 (section 6 metadata, closed gaps and the
+native graphic-word icon/model rule), per-language names, model classes,
 preserved Rusty Sword / Rusty Shield mappings, runtime-traced mappings, many-to-many support and
 explicit unresolved records. Does not run the generator and does not touch the ROM.
 #>
@@ -35,7 +36,7 @@ Assert (Test-Path -LiteralPath $indexPath -PathType Leaf) "index exists: $indexP
 Assert (Test-Path -LiteralPath $manifestPath -PathType Leaf) "manifest exists: $manifestPath"
 $index = Read-Json $indexPath
 $manifest = Read-Json $manifestPath
-Assert ($index.Generator -eq 'DqixSemanticIndexGenerator/1.2') 'generator 1.2'
+Assert ($index.Generator -eq 'DqixSemanticIndexGenerator/1.3') 'generator 1.3'
 Assert ($index.SchemaVersion -eq 1) 'SchemaVersion stays 1'
 Assert ($manifest.EquipmentItemCoverage -ne $null) 'manifest has EquipmentItemCoverage'
 
@@ -67,11 +68,11 @@ foreach ($set in @(@{ Label='equipment'; Rows=$eq; N=944 }, @{ Label='item'; Row
 
 $classes = @{}
 foreach ($e in $eq) { $k = [string]$e.Metadata.ModelAvailability; if (-not $classes.ContainsKey($k)) { $classes[$k] = 0 }; $classes[$k]++ }
-Assert ($classes['verified'] -eq 5 -and $classes['inferred'] -eq 706 -and $classes['no-dedicated-model'] -eq 233) 'equipment model classes 5 verified / 706 inferred / 233 no dedicated model'
+Assert ($classes['verified'] -eq 5 -and $classes['inferred'] -eq 887 -and $classes['no-dedicated-model'] -eq 52) 'equipment model classes 5 verified / 887 inferred / 52 no dedicated model'
 Assert (-not $classes.ContainsKey('ambiguous') -and -not $classes.ContainsKey('shared-visual-asset')) 'equipment has no primary ambiguous or shared-visual-asset model class'
 $itemClasses = @{}
 foreach ($e in $it) { $k = [string]$e.Metadata.ModelAvailability; if (-not $itemClasses.ContainsKey($k)) { $itemClasses[$k] = 0 }; $itemClasses[$k]++ }
-Assert ($itemClasses['verified'] -eq 5 -and $itemClasses['inferred'] -eq 706 -and $itemClasses['no-dedicated-model'] -eq 467) 'item model classes 5 verified / 706 inferred / 467 no dedicated model'
+Assert ($itemClasses['verified'] -eq 5 -and $itemClasses['inferred'] -eq 887 -and $itemClasses['no-dedicated-model'] -eq 286) 'item model classes 5 verified / 887 inferred / 286 no dedicated model'
 Assert ($itemClasses['ambiguous'] -ne $null -or -not $itemClasses.ContainsKey('ambiguous')) 'item ambiguous model class 0'
 
 # Preserved established mappings (must stay verified, not overwritten by inferred links).
@@ -115,29 +116,38 @@ Assert (@($byId['equipment:12193'].Relationships | Where-Object { $_.Type -eq 'o
 Assert (@($byId['equipment:16256'].Relationships | Where-Object { $_.Type -eq 'other' -and $_.Confidence -eq 'ambiguous' }).Count -eq 1) 'Dragon warrior trousers has one ambiguous shared body asset'
 $multiModel = 0
 foreach ($e in $eq) { if (@($e.Relationships | Where-Object { $_.Type -eq 'model' }).Count -ge 2) { $multiModel++ } }
-Assert ($multiModel -eq 562) "562 items have both field p_ and menu d_ model links, got $multiModel"
+Assert ($multiModel -eq 713) "713 items have both field p_ and menu d_ model links, got $multiModel"
 $rsResourceId = (@($rustySword.Resources | Where-Object { $_.Role -eq 'model' -and $_.Confidence -eq 'verified' }))[0].ResourceId
 Assert (@($byId['item:20024'].Resources | Where-Object { $_.ResourceId -eq $rsResourceId -and $_.Role -eq 'model' }).Count -eq 1) 'one model resource linked from both equipment:20024 and item:20024'
 Assert (@($byId['item:20024'].Relationships | Where-Object { $_.Type -eq 'equipment' -and $_.TargetEntityId -eq 'equipment:20024' -and $_.Confidence -eq 'verified' }).Count -eq 1) 'item entity links to equipment entity'
 
 # Explicit unresolved records and coverage manifest.
 $cov = $manifest.EquipmentItemCoverage
-Assert (@($cov.Unresolved).Count -eq 478) '478 explicit unresolved equipment/item entity entries after closing the two material-binding parse failures'
-Assert ($cov.Equipment.UnresolvedCount -eq 244 -and $cov.Items.UnresolvedCount -eq 478) 'unresolved counts by set 244/478'
-Assert ($cov.Equipment.IconLinked -eq 753 -and $cov.Equipment.IconMissing -eq 191) 'equipment icons 753 linked, 191 missing'
-Assert ($cov.Items.IconLinked -eq 985 -and $cov.Items.IconMissing -eq 193) 'item icons 985 linked, 193 missing'
-Assert ($cov.Equipment.SharedVisualAssetLinks -eq 152 -and $cov.Items.SharedVisualAssetLinks -eq 152) 'shared visual asset links 152 per set'
+Assert (@($cov.Unresolved).Count -eq 286) '286 explicit unresolved equipment/item entries after closing the 191 icon IDs and 181 model IDs'
+Assert ($cov.Equipment.UnresolvedCount -eq 52 -and $cov.Items.UnresolvedCount -eq 286) 'unresolved counts by set 52/286'
+Assert ($cov.Equipment.IconLinked -eq 944 -and $cov.Equipment.IconMissing -eq 0) 'equipment icons 944 linked, 0 missing'
+Assert ($cov.Items.IconLinked -eq 1176 -and $cov.Items.IconMissing -eq 2) 'item icons 1176 linked, 2 missing'
+Assert ($cov.Equipment.SharedVisualAssetLinks -eq 182 -and $cov.Items.SharedVisualAssetLinks -eq 182) 'shared visual asset links 182 per set'
 Assert ($cov.Items.Categories.tool.no_dedicated_model -eq 234) 'all 234 tools have no dedicated model'
 Assert ($cov.Equipment.Categories.accessory.no_dedicated_model -eq 52) 'all 52 accessories have no dedicated model'
 Assert (@($cov.TableNotes | Where-Object { $_ -like '*itemdt_b_es.nat names block holds 180 names for 183 entries*' }).Count -eq 1) 'itemdt_b_es names block note recorded'
-$noModel = $byId['equipment:12170']
-Assert ($noModel.Metadata.ModelAvailability -eq 'no-dedicated-model') 'helm 12170 no dedicated model'
-Assert (@($noModel.Metadata.UnresolvedRelationships | Where-Object { $_ -like 'model: no own-number model member*' }).Count -eq 1) 'helm 12170 records no own-number model'
-Assert (@($noModel.Metadata.UnresolvedRelationships | Where-Object { $_ -like 'icon: no d_m170.spr*' }).Count -eq 1) 'helm 12170 records no icon'
-Assert ($null -eq $noModel.Metadata.ItemIcon) 'helm 12170 ItemIcon null-unknown'
+$nativeHelm = $byId['equipment:12170']
+Assert ($nativeHelm.Metadata.ModelAvailability -eq 'inferred') 'helm 12170 resolves by the native graphic-word rule'
+Assert ($nativeHelm.Metadata.TechnicalFilename -eq 'p_m188.nsbmd' -and $nativeHelm.Metadata.TechnicalFilenameConfidence -eq 'inferred' -and $nativeHelm.Metadata.TechnicalFilenameStatus -eq 'inferred') 'helm 12170 technical filename p_m188.nsbmd inferred'
+Assert ($nativeHelm.Metadata.ItemIcon.Member -eq 'd_m188.spr' -and $nativeHelm.Metadata.ItemIcon.Confidence -eq 'inferred') 'helm 12170 icon d_m188.spr inferred'
+Assert ($nativeHelm.Metadata.ModelSelection.ModelResolutionRule -eq 'native-graphic-word' -and $nativeHelm.Metadata.ModelSelection.GraphicWordRaw -eq '0x06d2f0bc' -and $nativeHelm.Metadata.ModelSelection.GraphicWordSelectedNumber -eq 188 -and $nativeHelm.Metadata.ModelSelection.GraphicWordRecordLetter -eq 'm') 'helm 12170 graphic word evidence'
+Assert (@($nativeHelm.Metadata.UnresolvedRelationships).Count -eq 0) 'helm 12170 has no unresolved relation'
+Assert (@($nativeHelm.Relationships | Where-Object { $_.Type -eq 'model' -and $_.Confidence -eq 'inferred' -and ($_.Evidence.Record -like '*member=p_m188.nsbmd*' -or $_.Evidence.Record -like '*member=d_m188.nsbmd*') }).Count -eq 2) 'helm 12170 field and menu model links inferred'
+Assert (@($nativeHelm.Relationships | Where-Object { $_.Type -eq 'model' -and $_.Confidence -eq 'verified' }).Count -eq 0) 'helm 12170 model links are not runtime verified'
+Assert (@($nativeHelm.Relationships | Where-Object { $_.Type -eq 'icon' -and $_.Confidence -eq 'inferred' -and $_.Evidence.Note -like '*native GetItemGraphicNumber_020de234*' }).Count -eq 1) 'helm 12170 icon link cites the native rule'
+Assert ($nativeHelm.Metadata.SharedModelGroup -eq 'd_m188.nsbmd+p_m188.nsbmd' -and (@($nativeHelm.Metadata.SharedModelItemIds) -join ',') -eq '12188,12189') 'helm 12170 shared model group evidence'
 $bowTie = $byId['equipment:18011']
 Assert ($bowTie.Metadata.Category -eq 'accessory' -and $bowTie.Metadata.ModelAvailability -eq 'no-dedicated-model') 'accessory 18011 has no dedicated model'
-Assert ($bowTie.Metadata.ItemIcon -ne $null) 'accessory 18011 still has icon'
+Assert (@($bowTie.Metadata.UnresolvedRelationships | Where-Object { $_ -like 'model: accessory category has no model family*' }).Count -eq 1) 'accessory 18011 records no model family'
+Assert ($bowTie.Metadata.ItemIcon -ne $null -and $bowTie.Metadata.ItemIcon.Member -eq 'd_c011.spr') 'accessory 18011 still has icon'
+$missingTool = $byId['item:22125']
+Assert ($null -eq $missingTool.Metadata.ItemIcon -and @($missingTool.Relationships | Where-Object { $_.Type -eq 'icon' }).Count -eq 0) 'tool 22125 has no fabricated icon'
+Assert (@($missingTool.Metadata.UnresolvedRelationships | Where-Object { $_ -like 'icon: no sprite member for item id 22125*' -and $_ -like '*d_i125.spr*' }).Count -eq 1) 'tool 22125 records d_i125.spr absent'
 Assert ((@($bowTie.Names | Where-Object { $_.Language -eq 'fr' }))[0].Name -eq ('n' + [string][char]0x0153 + 'ud papillon')) 'French <oe> decoded to U+0153'
 $key = $byId['item:22205']
 Assert ((@($key.Names | Where-Object { $_.Language -eq 'en' }))[0].Name -eq ([string][char]0x2018 + 'Bonzer Boomeranging' + [string][char]0x2019)) 'English <6>/<9> decoded to curly single quotes'
@@ -199,8 +209,8 @@ foreach ($e in $eq) {
 Assert ($vocInferred -eq 631 -and $vocUnresolved -eq 313) "vocation compatibility counts 631 inferred / 313 unresolved, got $vocInferred/$vocUnresolved"
 Assert ($charBoth -eq 823 -and $charMale -eq 40 -and $charFemale -eq 81 -and $charNeither -eq 0) "character restriction counts 823/40/81/0, got $charBoth/$charMale/$charFemale/$charNeither"
 Assert ($prot -eq 8 -and $lock -eq 20) "protagonist-only 8 and sex-lock 20, got $prot/$lock"
-Assert ($techVerified -eq 5 -and $techInferred -eq 706 -and $techUnresolved -eq 233) "TechnicalFilename counts 5/706/233, got $techVerified/$techInferred/$techUnresolved"
-Assert ($sharedGroups -eq 0) "shared model groups 0, got $sharedGroups"
+Assert ($techVerified -eq 5 -and $techInferred -eq 887 -and $techUnresolved -eq 52) "TechnicalFilename counts 5/887/52, got $techVerified/$techInferred/$techUnresolved"
+Assert ($sharedGroups -eq 305) "shared model groups 305, got $sharedGroups"
 $s6 = $manifest.EquipmentItemCoverage.Section6Metadata
 Assert ($null -ne $s6) 'manifest Section6Metadata present'
 Assert (@($manifest.EquipmentItemCoverage.NewFields).Count -eq 8) 'manifest NewFields lists 8 new section 6 fields'
@@ -208,16 +218,16 @@ Assert ($s6.Fields.InGameName.verified -eq 944 -and $s6.Fields.Category.verified
 Assert ($s6.Fields.Price.verified -eq 831 -and $s6.Fields.Price.unresolved -eq 113) 'manifest Price confidence counts 831/113'
 Assert ($s6.Fields.VocationCompatibility.inferred -eq 631 -and $s6.Fields.VocationCompatibility.unresolved -eq 313) 'manifest VocationCompatibility counts 631/313'
 Assert ($s6.Fields.CharacterRestrictions.inferred -eq 944) 'manifest CharacterRestrictions 944 inferred'
-Assert ($s6.Fields.TechnicalFilename.verified -eq 5 -and $s6.Fields.TechnicalFilename.inferred -eq 706 -and $s6.Fields.TechnicalFilename.unresolved -eq 233) 'manifest TechnicalFilename counts 5/706/233'
-Assert ($s6.Fields.ModelAvailability.verified -eq 5 -and $s6.Fields.ModelAvailability.inferred -eq 706 -and $s6.Fields.ModelAvailability['no-dedicated-model'] -eq 233) 'manifest ModelAvailability counts 5/706/233'
+Assert ($s6.Fields.TechnicalFilename.verified -eq 5 -and $s6.Fields.TechnicalFilename.inferred -eq 887 -and $s6.Fields.TechnicalFilename.unresolved -eq 52) 'manifest TechnicalFilename counts 5/887/52'
+Assert ($s6.Fields.ModelAvailability.verified -eq 5 -and $s6.Fields.ModelAvailability.inferred -eq 887 -and $s6.Fields.ModelAvailability['no-dedicated-model'] -eq 52) 'manifest ModelAvailability counts 5/887/52'
 Assert ($s6.CharacterRestrictions.Both -eq 823 -and $s6.CharacterRestrictions.MaleOnly -eq 40 -and $s6.CharacterRestrictions.FemaleOnly -eq 81 -and $s6.CharacterRestrictions.Neither -eq 0 -and $s6.CharacterRestrictions.ProtagonistOnly -eq 8 -and $s6.CharacterRestrictions.SexLockNotLiftedByAccessory18048 -eq 20) 'manifest CharacterRestrictions breakdown'
-Assert ($s6.SharedModelGroups.EquipmentWithGroup -eq 0 -and $s6.SharedModelGroups.EquipmentWithoutGroup -eq 944) 'manifest SharedModelGroups 0/944'
+Assert ($s6.SharedModelGroups.EquipmentWithGroup -eq 305 -and $s6.SharedModelGroups.EquipmentWithoutGroup -eq 639) 'manifest SharedModelGroups 305/639'
 Assert ($s6.SellPrice.Included -eq $false -and $s6.SellPrice.Status -eq 'unresolved' -and $s6.SellPrice.WouldSettle.Length -gt 0) 'manifest records SellPrice unresolved and what would settle it'
 Assert ($s6.BeforeAfter.Before.EquipmentUnresolvedEntities -eq 246 -and $s6.BeforeAfter.Before.ItemUnresolvedEntities -eq 480 -and $s6.BeforeAfter.Before.TextureMaterialBindingParseFailures -eq 2) 'manifest before counts 246/480 and 2 texture failures'
-Assert ($s6.BeforeAfter.After.EquipmentUnresolvedEntities -eq 244 -and $s6.BeforeAfter.After.ItemUnresolvedEntities -eq 478 -and $s6.BeforeAfter.After.TextureMaterialBindingParseFailures -eq 0) 'manifest after counts 244/478 and 0 texture failures'
+Assert ($s6.BeforeAfter.After.EquipmentUnresolvedEntities -eq 52 -and $s6.BeforeAfter.After.ItemUnresolvedEntities -eq 286 -and $s6.BeforeAfter.After.TextureMaterialBindingParseFailures -eq 0) 'manifest after counts 52/286 and 0 texture failures'
 Assert ($s6.BeforeAfter.After.VocationCompatibilityInferred -eq 631 -and $s6.BeforeAfter.After.CharacterRestrictionsInferred -eq 944 -and $s6.BeforeAfter.After.TechnicalFilenameVerified -eq 5) 'manifest after section 6 counts'
 Assert ($s6.BeforeAfter.Before.VocationCompatibilityNull -eq 944 -and $s6.BeforeAfter.Before.CharacterRestrictionsNull -eq 944 -and $s6.BeforeAfter.Before.TechnicalFilenameAbsent -eq 944) 'manifest before null/absent counts'
-Assert ($s6.Gaps.OwnNumberModelMissing -eq 233 -and $s6.Gaps.EquipmentIconsMissing -eq 191 -and $s6.Gaps.ItemIconsMissing -eq 193 -and $s6.Gaps.EquipmentUnresolvedEntities -eq 244 -and $s6.Gaps.ItemUnresolvedEntities -eq 478) 'manifest remaining gaps exact'
+Assert ($s6.Gaps.OwnNumberModelMissing -eq 52 -and $s6.Gaps.EquipmentIconsMissing -eq 0 -and $s6.Gaps.ItemIconsMissing -eq 2 -and $s6.Gaps.EquipmentUnresolvedEntities -eq 52 -and $s6.Gaps.ItemUnresolvedEntities -eq 286) 'manifest remaining gaps exact'
 
 # Closed texture material-binding failures: bindings parse; untextured material 0 is not a parse failure.
 foreach ($tid in @('equipment:13028','equipment:20812')) {

@@ -13,6 +13,8 @@ using System.Web.Script.Serialization;
 // docs/workbench/nat-data-tables-2026-12-17.md and the owner research wiki
 // (references/wiki/Items.md, Item-Icons.md, Character-Parts.md, Item-Kinds.md).
 // No relationship is inferred from visual resemblance, filename similarity or record order.
+// Native item graphic selection word (item record +0x10 from the 0x0C record base) and the
+// GetItemGraphicNumber_020de234 rule are cited in docs/workbench/native-behavior-research-2026-12-27.md.
 public static partial class DqixSemanticIndexGenerator
 {
     static readonly string[] EquipLetters = new string[] { "w", "s", "b", "u", "h", "a", "l", "d" };
@@ -28,6 +30,30 @@ public static partial class DqixSemanticIndexGenerator
         "gladiator", "armamentalist", "paladin", "sage", "luminary", "ranger"
     };
 
+    // Native item graphic selection word, u32 at item record +0x10 from the 0x0C record base
+    // (table file offset 0x1C + 32*entry): bits 0..9 male graphic number, bits 10..19 female
+    // graphic number, bits 20..27 record letter. GetItemGraphicNumber_020de234 returns 999 when
+    // the item id <= 0, gender 0 uses male if != 999 else female, gender 1 uses female if != 999
+    // else male. Icon and model paths use gender 0.
+    const int NativeGraphicNone = 999;
+    static int GraphicMaleNumber(uint word) { return (int)(word & 0x3FF); }
+    static int GraphicFemaleNumber(uint word) { return (int)((word >> 10) & 0x3FF); }
+    static char GraphicRecordLetter(uint word) { return (char)((word >> 20) & 0xFF); }
+    static int SelectNativeGraphicNumber(int itemId, uint word, int gender)
+    {
+        if (itemId <= 0) return NativeGraphicNone;
+        int male = GraphicMaleNumber(word), female = GraphicFemaleNumber(word);
+        if (gender == 0) return male != NativeGraphicNone ? male : female;
+        return female != NativeGraphicNone ? female : male;
+    }
+    static string NativeGraphicEvidence(ItemFacts f)
+    {
+        return "nativeRule=GetItemGraphicNumber_020de234;graphicWord=0x" + f.GraphicWord.ToString("x8", Inv)
+            + ";graphicWordOffset=0x" + f.GraphicOffset.ToString("x", Inv)
+            + ";maleGraphicNumber=" + f.GraphicMale.ToString(Inv) + ";femaleGraphicNumber=" + f.GraphicFemale.ToString(Inv)
+            + ";recordLetter=" + f.RecordLetter + ";selectedGraphicNumber=" + f.NativeGraphicNumber.ToString(Inv);
+    }
+
     sealed class ItemNameRow
     {
         public int Index, Offset, ItemId, Grammar, Raw10;
@@ -42,12 +68,14 @@ public static partial class DqixSemanticIndexGenerator
         public int Attack, Defence, Block, Evasion, Critical, Deftness, Agility, MagicalMight, Mending, MaxHp, MaxMp, VocationsMask, WeaponKindStored;
         public uint UsedByWord;
         public bool MaleAllowed, FemaleAllowed, SexLockNotLiftedBy18048, ProtagonistOnly;
+        public uint GraphicWord;
         public string Source = "";
-        public int RecordOffset, StatsOffset;
+        public int RecordOffset, StatsOffset, GraphicOffset;
     }
     sealed class ToolRecord
     {
-        public int EntryIndex, ItemId, Actions0, Actions1, PriceWord, PriceCode, RecordOffset;
+        public int EntryIndex, ItemId, Actions0, Actions1, PriceWord, PriceCode, RecordOffset, GraphicOffset;
+        public uint GraphicWord;
         public string Source = "";
     }
     sealed class ArcRes
@@ -95,6 +123,10 @@ public static partial class DqixSemanticIndexGenerator
         public string SharedModelGroup = "";
         public List<int> SharedModelItemIds = new List<int>();
         public List<JObj> ModelLinkJson = new List<JObj>();
+        public uint GraphicWord;
+        public int GraphicMale, GraphicFemale, NativeGraphicNumber, GraphicOffset;
+        public char RecordLetter;
+        public string ModelRule = "";
         public string WeaponType = "";
         public int? WeaponKindStored = null;
         public List<string> TableResourceNotes = new List<string>();
@@ -186,7 +218,7 @@ public static partial class DqixSemanticIndexGenerator
                 .Put("Both", CharBoth).Put("MaleOnly", CharMaleOnly).Put("FemaleOnly", CharFemaleOnly).Put("Neither", CharNeither)
                 .Put("SexRestricted", restricted).Put("ProtagonistOnly", ProtagonistOnlyCount).Put("SexLockNotLiftedByAccessory18048", SexLockCount));
             s.Put("SharedModelGroups", new JObj().Put("EquipmentWithGroup", SharedModelGroupCount).Put("EquipmentWithoutGroup", 944 - SharedModelGroupCount)
-                .Put("Note", "group = more than one equipment item resolves to the same own-number model member; zero groups on this data"));
+                .Put("Note", "group = more than one equipment item resolves to the same model member (own-number link or native graphic-word link); SharedModelGroup lists the shared p_/d_ members sorted, SharedModelItemIds lists the other item ids"));
             s.Put("SellPrice", new JObj().Put("Included", false).Put("Status", "unresolved")
                 .Put("Reason", "repo spec docs/specs/item-prices.md and tests/tables/itemprices use buy/2; references/wiki/Items.md says the +0x06 word is the shop's selling price; neither source is proved from native shop code on this workspace")
                 .Put("WouldSettle", "decompile or disassemble the USA shop buy/sell handler that consumes shopdata1.bin values 0/8/20/21, or run a controlled USA runtime trace of gold delta for a known item and compare with the item record +0x06 word and buy/2"));
@@ -198,9 +230,9 @@ public static partial class DqixSemanticIndexGenerator
                     .Put("EquipmentUnresolvedEntities", 246).Put("ItemUnresolvedEntities", 480)
                     .Put("TextureMaterialBindingParseFailures", 2)
                     .Put("EquipmentIconLinked", 753).Put("EquipmentIconMissing", 191).Put("ItemIconLinked", 985).Put("ItemIconMissing", 193)
-                    .Put("EquipmentOwnNumberModelMissing", 233).Put("EquipmentNoDedicatedModel", EquipmentNoModel))
+                    .Put("EquipmentOwnNumberModelMissing", 233).Put("EquipmentNoDedicatedModel", 233))
                 .Put("After", new JObj()
-                    .Put("Generator", "DqixSemanticIndexGenerator/1.2")
+                    .Put("Generator", GeneratorName)
                     .Put("VocationCompatibilityInferred", CountField("VocationCompatibility", "inferred"))
                     .Put("VocationCompatibilityUnresolved", CountField("VocationCompatibility", "unresolved"))
                     .Put("CharacterRestrictionsInferred", CountField("CharacterRestrictions", "inferred"))
@@ -211,13 +243,13 @@ public static partial class DqixSemanticIndexGenerator
                     .Put("EquipmentUnresolvedEntities", EquipmentUnresolvedCount).Put("ItemUnresolvedEntities", ItemUnresolvedCount)
                     .Put("TextureMaterialBindingParseFailures", 0)
                     .Put("EquipmentIconLinked", EquipmentIconLinked).Put("EquipmentIconMissing", EquipmentIconMissing).Put("ItemIconLinked", ItemIconLinked).Put("ItemIconMissing", ItemIconMissing)
-                    .Put("EquipmentOwnNumberModelMissing", 233).Put("EquipmentNoDedicatedModel", EquipmentNoModel)));
+                    .Put("EquipmentOwnNumberModelMissing", EquipmentNoModel).Put("EquipmentNoDedicatedModel", EquipmentNoModel)));
             s.Put("Gaps", new JObj()
-                .Put("OwnNumberModelMissing", 233).Put("OwnNumberModelMissingReason", "52 accessories have no p_c/d_c model family; 181 gear items in seven categories have no part at their own number; fallback model assignment is not established (references/wiki/Character-Parts.md)")
+                .Put("OwnNumberModelMissing", EquipmentNoModel).Put("OwnNumberModelMissingReason", "52 accessories (record letter c) have no p_c/d_c model family; the 181 equipment items without an own-number member resolve by the native GetItemGraphicNumber_020de234 graphic-word rule; 234 tools (record letter i) have no model family")
                 .Put("EquipmentIconsMissing", EquipmentIconMissing).Put("ItemIconsMissing", ItemIconMissing)
-                .Put("IconsMissingReason", "no d_<letter><nnn>.spr member by the item-id rule; the reference wiki says the icon of the remaining items is not established and no native icon field in the item record is proved")
+                .Put("IconsMissingReason", "the native GetItemGraphicNumber_020de234 graphic-word rule resolves the 191 missing equipment icons; only d_i125.spr and d_i126.spr are absent for tools 22125 and 22126; no icon invented")
                 .Put("EquipmentUnresolvedEntities", EquipmentUnresolvedCount).Put("ItemUnresolvedEntities", ItemUnresolvedCount)
-                .Put("UnresolvedReason", "missing own-number models and missing icons only; the two material-binding parse failures are resolved"));
+                .Put("UnresolvedReason", "52 accessories have no model family; 234 tools have no model family; 2 tool icons are absent"));
             return s;
         }
         int CountField(string field, string conf)
@@ -437,6 +469,12 @@ public static partial class DqixSemanticIndexGenerator
             int ci = f.IsEquipment ? Array.IndexOf(EquipLetters, f.Letter) : -1;
             f.ModelLetter = f.IsEquipment && ci >= 0 && ModelLetterFor[ci] != null ? ModelLetterFor[ci] : "";
             f.Number = id % 1000;
+            f.GraphicWord = f.IsEquipment ? f.Equip.GraphicWord : f.Tool.GraphicWord;
+            f.GraphicOffset = f.IsEquipment ? f.Equip.GraphicOffset : f.Tool.GraphicOffset;
+            f.GraphicMale = GraphicMaleNumber(f.GraphicWord);
+            f.GraphicFemale = GraphicFemaleNumber(f.GraphicWord);
+            f.RecordLetter = GraphicRecordLetter(f.GraphicWord);
+            f.NativeGraphicNumber = SelectNativeGraphicNumber(id, f.GraphicWord, 0);
 
             // Names, all five languages.
             foreach (string lang in Languages)
@@ -491,28 +529,58 @@ public static partial class DqixSemanticIndexGenerator
                 f.TableResourceNotes.Add(tres.ResourceId);
             }
 
-            // Item icon by the item-id naming rule.
+            // Item icon: existing item-id naming rule first; when that member is absent, apply the
+            // native GetItemGraphicNumber_020de234 rule from the graphic selection word.
             string iconLetter = f.IsEquipment ? IconLetterFor[ci] : "i";
             string iconMember = "d_" + iconLetter + f.Number.ToString("D3", Inv) + ".spr";
             string iconPath = "data/data/ani/" + iconMember;
+            string nativeIconMember = "d_" + f.RecordLetter + f.NativeGraphicNumber.ToString("D3", Inv) + ".spr";
+            string nativeIconPath = "data/data/ani/" + nativeIconMember;
+            bool iconNativeRule = false;
             List<InventoryEntry> iconEntries;
-            if (invByPath.TryGetValue(iconPath, out iconEntries) && iconEntries.Count > 0)
+            bool iconPresent = invByPath.TryGetValue(iconPath, out iconEntries) && iconEntries.Count > 0;
+            if (!iconPresent && f.NativeGraphicNumber >= 0 && f.NativeGraphicNumber <= 999)
+            {
+                List<InventoryEntry> nativeEntries;
+                if (invByPath.TryGetValue(nativeIconPath, out nativeEntries) && nativeEntries.Count > 0)
+                {
+                    iconEntries = nativeEntries; iconMember = nativeIconMember; iconPath = nativeIconPath; iconPresent = true; iconNativeRule = true;
+                }
+            }
+            if (iconPresent)
             {
                 InventoryEntry ie = iconEntries[0];
                 f.IconResourceId = ie.ResourceId; f.IconRelativePath = "UNPACKED/" + iconPath; f.IconMember = iconMember; f.IconConfidence = "inferred";
-                ResourceLink ir = new ResourceLink { ResourceId = ie.ResourceId, RelativePath = "UNPACKED/" + iconPath, Family = "resource", Role = "icon", Confidence = "inferred",
-                    Evidence = new Evidence { Source = "UNPACKED/" + iconPath, Record = "resourceId=" + ie.ResourceId + ";sha256=" + ie.SHA256 + ";member=" + iconMember + ";itemId=" + id.ToString(Inv) + ";ruleLetter=" + iconLetter + ";ruleNumber=" + f.Number.ToString("D3", Inv), Note = "item icon sprite; naming rule d_<letter><nnn>.spr from item id and category table letter (references/wiki/Item-Icons.md; USA ARM9 format /data/ani/d_%c%03d.spr); exact inventory member present; per-item runtime not traced" } };
-                f.Resources.Add(ir);
-                Relationship rel = new Relationship();
-                rel.Type = "icon"; rel.TargetResourceId = ie.ResourceId; rel.TargetEntityId = ""; rel.Confidence = "inferred";
-                rel.Evidence = new Evidence { Source = "UNPACKED/" + iconPath, Record = "resourceId=" + ie.ResourceId + ";member=" + iconMember, Note = "icon linked by the confirmed naming rule and exact member presence; member SHA-256 bound in inventory" };
-                f.Relationships.Add(rel);
-                FactRelRow row = new FactRelRow { RowKind = "icon", Member = iconMember, ResourceId = ie.ResourceId, Confidence = "inferred", Source = "UNPACKED/" + iconPath, Record = "sha256=" + ie.SHA256, Note = "item icon by d_<letter><nnn>.spr rule" };
-                f.RelRows.Add(row);
+                if (!iconNativeRule)
+                {
+                    ResourceLink ir = new ResourceLink { ResourceId = ie.ResourceId, RelativePath = "UNPACKED/" + iconPath, Family = "resource", Role = "icon", Confidence = "inferred",
+                        Evidence = new Evidence { Source = "UNPACKED/" + iconPath, Record = "resourceId=" + ie.ResourceId + ";sha256=" + ie.SHA256 + ";member=" + iconMember + ";itemId=" + id.ToString(Inv) + ";ruleLetter=" + iconLetter + ";ruleNumber=" + f.Number.ToString("D3", Inv), Note = "item icon sprite; naming rule d_<letter><nnn>.spr from item id and category table letter (references/wiki/Item-Icons.md; USA ARM9 format /data/ani/d_%c%03d.spr); exact inventory member present; per-item runtime not traced" } };
+                    f.Resources.Add(ir);
+                    Relationship rel = new Relationship();
+                    rel.Type = "icon"; rel.TargetResourceId = ie.ResourceId; rel.TargetEntityId = ""; rel.Confidence = "inferred";
+                    rel.Evidence = new Evidence { Source = "UNPACKED/" + iconPath, Record = "resourceId=" + ie.ResourceId + ";member=" + iconMember, Note = "icon linked by the confirmed naming rule and exact member presence; member SHA-256 bound in inventory" };
+                    f.Relationships.Add(rel);
+                    FactRelRow row = new FactRelRow { RowKind = "icon", Member = iconMember, ResourceId = ie.ResourceId, Confidence = "inferred", Source = "UNPACKED/" + iconPath, Record = "sha256=" + ie.SHA256, Note = "item icon by d_<letter><nnn>.spr rule" };
+                    f.RelRows.Add(row);
+                }
+                else
+                {
+                    string iconEvidence = NativeGraphicEvidence(f);
+                    ResourceLink ir = new ResourceLink { ResourceId = ie.ResourceId, RelativePath = "UNPACKED/" + iconPath, Family = "resource", Role = "icon", Confidence = "inferred",
+                        Evidence = new Evidence { Source = "UNPACKED/" + iconPath, Record = "resourceId=" + ie.ResourceId + ";sha256=" + ie.SHA256 + ";member=" + iconMember + ";itemId=" + id.ToString(Inv) + ";" + iconEvidence, Note = "item icon sprite; native rule GetItemGraphicNumber_020de234 (item record +0x10 graphic word: male bits 0..9, female bits 10..19, letter bits 20..27; gender 0 uses male if != 999 else female) formats /data/ani/d_%c%03d.spr; exact inventory member present; inferred from native rule, per-item runtime not traced" } };
+                    f.Resources.Add(ir);
+                    Relationship rel = new Relationship();
+                    rel.Type = "icon"; rel.TargetResourceId = ie.ResourceId; rel.TargetEntityId = ""; rel.Confidence = "inferred";
+                    rel.Evidence = new Evidence { Source = "UNPACKED/" + iconPath, Record = "resourceId=" + ie.ResourceId + ";member=" + iconMember + ";" + iconEvidence, Note = "icon linked by the native GetItemGraphicNumber_020de234 graphic-word rule and exact member presence; inferred from native rule, per-item runtime not traced; member SHA-256 bound in inventory" };
+                    f.Relationships.Add(rel);
+                    FactRelRow row = new FactRelRow { RowKind = "icon", Member = iconMember, ResourceId = ie.ResourceId, Confidence = "inferred", Source = "UNPACKED/" + iconPath, Record = "sha256=" + ie.SHA256 + ";" + iconEvidence, Note = "item icon by native GetItemGraphicNumber_020de234 graphic-word rule; inferred, not runtime traced" };
+                    f.RelRows.Add(row);
+                }
             }
             else
             {
-                f.Unresolved.Add("icon: no d_" + iconLetter + f.Number.ToString("D3", Inv) + ".spr member for item id " + id.ToString(Inv) + "; icon not established by the rule; references/wiki/Item-Icons.md says the icon of the remaining items is not established and no item-record icon field is proved; no icon link invented");
+                string nativeAttempt = f.NativeGraphicNumber >= 0 && f.NativeGraphicNumber <= 999 ? nativeIconMember : "(number outside 0..999)";
+                f.Unresolved.Add("icon: no sprite member for item id " + id.ToString(Inv) + "; item-id rule d_" + iconLetter + f.Number.ToString("D3", Inv) + ".spr absent; native rule GetItemGraphicNumber_020de234 selects " + nativeAttempt + " from graphic word 0x" + f.GraphicWord.ToString("x8", Inv) + " (male=" + f.GraphicMale.ToString(Inv) + ", female=" + f.GraphicFemale.ToString(Inv) + ", letter=" + f.RecordLetter + ") and that exact member is absent from the ani archive; no icon link invented");
             }
 
             // Model relationships and textures.
@@ -523,7 +591,7 @@ public static partial class DqixSemanticIndexGenerator
             else
             {
                 f.ModelAvailability = "no-dedicated-model";
-                f.Unresolved.Add("model: tool category has no 3D model family in chara_pc.gp2/chara_pd.gp2; icon and gameplay data only");
+                f.Unresolved.Add("model: tool category has no 3D model family in chara_pc.gp2/chara_pd.gp2 (graphic-word record letter " + f.RecordLetter + "; no p_i/d_i members); icon and gameplay data only");
             }
 
             factsOut.Add(f);
@@ -549,7 +617,7 @@ public static partial class DqixSemanticIndexGenerator
                 List<int> users;
                 if (modelUsers.TryGetValue(key, out users) && users.Count > 1)
                 {
-                    if (!groups.Contains(key)) groups.Add(key);
+                    if (!groups.Contains(member)) groups.Add(member);
                     foreach (int other in users) if (other != f.ItemId && !others.Contains(other)) others.Add(other);
                 }
             }
@@ -657,6 +725,7 @@ public static partial class DqixSemanticIndexGenerator
                 AddModelResource(f, menu, "menu", conf, spec);
                 AddEmbeddedTextures(f, menu, "menu", conf, bmdCache);
             }
+            if (field != null || menu != null) f.ModelRule = "own-number";
             // External own-number textures: gloves/footwear/body arms in chara_pc.
             if (f.Category == "gloves" || f.Category == "footwear" || f.Category == "body")
             {
@@ -698,32 +767,107 @@ public static partial class DqixSemanticIndexGenerator
                 anyAmbiguousModel = true; // ambiguous shared visual asset role; not counted as a primary model link
             }
         }
+        // Native graphic-word model pair for equipment with no own-number model member. Existing
+        // own-number and runtime-verified links above are preserved; this only fills a gap.
+        // Extension presence is checked for both .nsbmd and .nsbtx because the native code can
+        // request either extension (docs/workbench/native-behavior-research-2026-12-27.md section 5).
+        if (f.IsEquipment && !f.FieldModelPresent && !f.MenuModelPresent)
+        {
+            if (f.RecordLetter >= 'a' && f.RecordLetter <= 'z' && f.NativeGraphicNumber >= 0 && f.NativeGraphicNumber <= 999)
+            {
+                string nativeBase = f.RecordLetter.ToString() + f.NativeGraphicNumber.ToString("D3", Inv);
+                string pcFieldBmd = "p_" + nativeBase + ".nsbmd";
+                string pcFieldBtx = "p_" + nativeBase + ".nsbtx";
+                string pdMenuBmd = "d_" + nativeBase + ".nsbmd";
+                string pdMenuBtx = "d_" + nativeBase + ".nsbtx";
+                bool hasFieldBmd = pcByName.ContainsKey(pcFieldBmd), hasFieldBtx = pcByName.ContainsKey(pcFieldBtx);
+                bool hasMenuBmd = pdByName.ContainsKey(pdMenuBmd), hasMenuBtx = pdByName.ContainsKey(pdMenuBtx);
+                bool pairPresent = (hasFieldBmd || hasFieldBtx) && (hasMenuBmd || hasMenuBtx);
+                if (pairPresent)
+                {
+                    string fieldPresence = hasFieldBmd && hasFieldBtx ? "nsbmd+nsbtx" : hasFieldBmd ? "nsbmd" : "nsbtx";
+                    string menuPresence = hasMenuBmd && hasMenuBtx ? "nsbmd+nsbtx" : hasMenuBmd ? "nsbmd" : "nsbtx";
+                    string nativeEvidence = NativeGraphicEvidence(f) + ";pairBase=" + nativeBase + ";fieldPresence=" + fieldPresence + ";menuPresence=" + menuPresence;
+                    if (hasFieldBmd)
+                    {
+                        ArcRes nativeField = ResolveMember(pcByName, "data/data/pack_lv5/chara_pc.gp2", pcFieldBmd, invByPath, null);
+                        if (nativeField != null)
+                        {
+                            f.FieldModelPresent = true; f.FieldMember = pcFieldBmd; f.FieldConfidence = "inferred"; f.ModelRule = "native-graphic-word"; anyInferredModel = true;
+                            AddModelResource(f, nativeField, "field", "inferred", null, nativeEvidence);
+                            AddEmbeddedTextures(f, nativeField, "field", "inferred", bmdCache);
+                        }
+                    }
+                    else if (hasFieldBtx)
+                    {
+                        ArcRes nativeTex = ResolveMember(pcByName, "data/data/pack_lv5/chara_pc.gp2", pcFieldBtx, invByPath, null);
+                        if (nativeTex != null)
+                        {
+                            AddExternalTexture(f, nativeTex, "inferred", null, nativeEvidence);
+                            if (f.Category == "gloves" || f.Category == "footwear")
+                            {
+                                SharedAsset sa = new SharedAsset { Kind = "shared-rig-texture", Member = pcFieldBtx, ResourceId = nativeTex.ResourceId, RoleCandidate = f.Category == "gloves" ? "gloves texture on shared body/legs rig model" : "footwear texture on shared body/legs rig model", Confidence = "inferred",
+                                    Source = nativeTex.SourcePath, Record = "resourceId=" + nativeTex.ResourceId + ";sha256=" + nativeTex.SHA256 + ";" + nativeEvidence,
+                                    Note = "chara_pc holds gloves/footwear as NSBTX textures applied to the shared body/legs rig model; native graphic-word model pair member; inferred from native rule, per-item runtime not traced" };
+                                f.SharedAssets.Add(sa);
+                            }
+                            f.ModelRule = "native-graphic-word";
+                        }
+                    }
+                    if (hasMenuBmd)
+                    {
+                        ArcRes nativeMenu = ResolveMember(pdByName, "data/data/pack_lv5/chara_pd.gp2", pdMenuBmd, invByPath, null);
+                        if (nativeMenu != null)
+                        {
+                            f.MenuModelPresent = true; f.MenuMember = pdMenuBmd; f.MenuConfidence = "inferred"; f.ModelRule = "native-graphic-word"; anyInferredModel = true;
+                            AddModelResource(f, nativeMenu, "menu", "inferred", null, nativeEvidence);
+                            AddEmbeddedTextures(f, nativeMenu, "menu", "inferred", bmdCache);
+                        }
+                    }
+                    else if (hasMenuBtx)
+                    {
+                        ArcRes nativeMenuTex = ResolveMember(pdByName, "data/data/pack_lv5/chara_pd.gp2", pdMenuBtx, invByPath, null);
+                        if (nativeMenuTex != null)
+                        {
+                            AddExternalTexture(f, nativeMenuTex, "inferred", null, nativeEvidence);
+                            f.ModelRule = "native-graphic-word";
+                        }
+                    }
+                }
+            }
+        }
         if (anyVerifiedModel) f.ModelAvailability = "verified";
         else if (anyInferredModel) f.ModelAvailability = "inferred";
         else if (anyAmbiguousModel) f.ModelAvailability = "shared-visual-asset";
         else
         {
             f.ModelAvailability = "no-dedicated-model";
-            if (f.Category == "accessory") f.Unresolved.Add("model: accessory category has no model family in chara_pc.gp2/chara_pd.gp2 (no p_c/d_c members); icon and gameplay data only");
-            else f.Unresolved.Add("model: no own-number model member p_" + f.ModelLetter + f.Number.ToString("D3", Inv) + ".nsbmd or d_" + f.ModelLetter + f.Number.ToString("D3", Inv) + ".nsbmd for item id " + f.ItemId.ToString(Inv) + "; shared model assignment not established; references/wiki/Character-Parts.md says the mapping to another item's part has not been found and the gear item record has no proved model-selection field; no model link invented");
+            if (f.IsEquipment && f.Category == "accessory")
+                f.Unresolved.Add("model: accessory category has no model family in chara_pc.gp2/chara_pd.gp2 (no p_c/d_c members; native graphic-word record letter " + f.RecordLetter + " checked); icon and gameplay data only");
+            else if (f.IsEquipment)
+                f.Unresolved.Add("model: no own-number model member p_" + f.ModelLetter + f.Number.ToString("D3", Inv) + ".nsbmd or d_" + f.ModelLetter + f.Number.ToString("D3", Inv) + ".nsbmd and no native graphic-word pair p_" + f.RecordLetter + f.NativeGraphicNumber.ToString("D3", Inv) + "/d_" + f.RecordLetter + f.NativeGraphicNumber.ToString("D3", Inv) + " for item id " + f.ItemId.ToString(Inv) + " (graphic word 0x" + f.GraphicWord.ToString("x8", Inv) + "); no model link invented");
+            else f.Unresolved.Add("model: tool category has no 3D model family in chara_pc.gp2/chara_pd.gp2 (graphic-word record letter " + f.RecordLetter + "; no p_i/d_i members); icon and gameplay data only");
         }
     }
 
-    static void AddModelResource(ItemFacts f, ArcRes res, string variant, string confidence, TraceSpec spec)
+    static void AddModelResource(ItemFacts f, ArcRes res, string variant, string confidence, TraceSpec spec, string nativeEvidence = null)
     {
         string rig = variant == "field" ? "chara_pc 14-bone walking/overworld rig" : "chara_pd 21-bone standing/menu rig";
         string traceNote = spec != null ? "; direct runtime trace: " + spec.Note : "; rule-confirmed, per-item runtime not traced";
+        string ruleMember = nativeEvidence != null ? res.MemberName : (variant == "field" ? "p_" : "d_") + f.ModelLetter + f.Number.ToString("D3", Inv) + ".nsbmd";
+        string ruleNote = nativeEvidence != null ? "native rule GetItemGraphicNumber_020de234 (item record +0x10 graphic word; gender 0 selects male if != 999 else female) and exact archive member presence; inferred from native rule, per-item runtime not traced" : "naming rule from item id and category letter" + traceNote;
         ResourceLink rl = MakeArcResource(res, "model", confidence, res.MemberName,
-            "gpcMemberIndex=" + res.Index.ToString(Inv) + ";sha256=" + res.SHA256 + ";variant=" + variant + ";rule=" + (variant == "field" ? "p_" : "d_") + f.ModelLetter + f.Number.ToString("D3", Inv) + ".nsbmd",
-            "model " + variant + " variant (" + rig + "); naming rule from item id and category letter" + traceNote);
+            "gpcMemberIndex=" + res.Index.ToString(Inv) + ";sha256=" + res.SHA256 + ";variant=" + variant + ";rule=" + ruleMember + (nativeEvidence != null ? ";" + nativeEvidence : ""),
+            "model " + variant + " variant (" + rig + "); " + ruleNote);
         f.Resources.Add(rl);
         Relationship rel = new Relationship();
         rel.Type = "model"; rel.TargetResourceId = res.ResourceId; rel.TargetEntityId = ""; rel.Confidence = confidence;
-        rel.Evidence = new Evidence { Source = res.SourcePath, Record = "resourceId=" + res.ResourceId + ";member=" + res.MemberName + ";gpcMemberIndex=" + res.Index.ToString(Inv) + ";sha256=" + res.SHA256 + ";variant=" + variant + ";itemId=" + f.ItemId.ToString(Inv), Note = "variant=" + variant + " (" + rig + "); " + (confidence == "verified" ? "direct runtime model-load mapping" : "rule-confirmed: item record +0x14 id + itemdt category letter select the member (references/wiki/Character-Parts.md; USA ARM9 0x020f0d0a format p_%c%03d%s%s.%s)") + (spec != null ? "; " + spec.Note : "") };
+        string relRule = nativeEvidence != null ? "rule-confirmed by native GetItemGraphicNumber_020de234 graphic-word rule and exact archive member presence; inferred from native rule, per-item runtime not traced" : "rule-confirmed: item record +0x14 id + itemdt category letter select the member (references/wiki/Character-Parts.md; USA ARM9 0x020f0d0a format p_%c%03d%s%s.%s)";
+        rel.Evidence = new Evidence { Source = res.SourcePath, Record = "resourceId=" + res.ResourceId + ";member=" + res.MemberName + ";gpcMemberIndex=" + res.Index.ToString(Inv) + ";sha256=" + res.SHA256 + ";variant=" + variant + ";itemId=" + f.ItemId.ToString(Inv) + (nativeEvidence != null ? ";" + nativeEvidence : ""), Note = "variant=" + variant + " (" + rig + "); " + (confidence == "verified" ? "direct runtime model-load mapping" : relRule) + (spec != null ? "; " + spec.Note : "") };
         f.Relationships.Add(rel);
-        f.RelRows.Add(new FactRelRow { RowKind = "model-" + variant, Member = res.MemberName, ResourceId = res.ResourceId, Confidence = confidence, Source = res.SourcePath, Record = "sha256=" + res.SHA256, Note = rig });
+        f.RelRows.Add(new FactRelRow { RowKind = "model-" + variant, Member = res.MemberName, ResourceId = res.ResourceId, Confidence = confidence, Source = res.SourcePath, Record = "sha256=" + res.SHA256 + (nativeEvidence != null ? ";" + nativeEvidence : ""), Note = rig + (nativeEvidence != null ? "; inferred from native graphic-word rule" : "") });
         JObj mj = new JObj().Put("Variant", variant).Put("Rig", rig).Put("Member", res.MemberName).Put("ResourceId", res.ResourceId).Put("RelativePath", res.RelativePath).Put("Confidence", confidence)
-            .Put("Evidence", new JObj().Put("Source", res.SourcePath).Put("Record", "member=" + res.MemberName + ";sha256=" + res.SHA256));
+            .Put("Evidence", new JObj().Put("Source", res.SourcePath).Put("Record", "member=" + res.MemberName + ";sha256=" + res.SHA256 + (nativeEvidence != null ? ";" + nativeEvidence : "")));
         f.ModelLinkJson.Add(mj);
     }
 
@@ -757,17 +901,19 @@ public static partial class DqixSemanticIndexGenerator
         }
     }
 
-    static void AddExternalTexture(ItemFacts f, ArcRes tex, string confidence, TraceSpec spec)
+    static void AddExternalTexture(ItemFacts f, ArcRes tex, string confidence, TraceSpec spec, string nativeEvidence = null)
     {
+        string ruleText = nativeEvidence != null ? "native rule GetItemGraphicNumber_020de234 (item record +0x10 graphic word; gender 0 selects male if != 999 else female) and exact archive member presence; inferred from native rule, per-item runtime not traced" : "own-number rule" + (spec != null ? "; direct runtime trace: " + spec.Note : "; rule-confirmed, per-item runtime not traced");
         ResourceLink rl = MakeArcResource(tex, "external-texture", confidence, tex.MemberName,
-            "member=" + tex.MemberName + ";gpcMemberIndex=" + tex.Index.ToString(Inv) + ";sha256=" + tex.SHA256 + ";itemId=" + f.ItemId.ToString(Inv),
-            "external NSBTX texture for " + f.Category + "; own-number rule" + (spec != null ? "; direct runtime trace: " + spec.Note : "; rule-confirmed, per-item runtime not traced"));
+            "member=" + tex.MemberName + ";gpcMemberIndex=" + tex.Index.ToString(Inv) + ";sha256=" + tex.SHA256 + ";itemId=" + f.ItemId.ToString(Inv) + (nativeEvidence != null ? ";" + nativeEvidence : ""),
+            "external NSBTX texture for " + f.Category + "; " + ruleText);
         f.Resources.Add(rl);
         Relationship rel = new Relationship();
         rel.Type = "texture"; rel.TargetResourceId = tex.ResourceId; rel.TargetEntityId = ""; rel.Confidence = confidence;
-        rel.Evidence = new Evidence { Source = tex.SourcePath, Record = "resourceId=" + tex.ResourceId + ";member=" + tex.MemberName + ";sha256=" + tex.SHA256 + ";itemId=" + f.ItemId.ToString(Inv), Note = "external texture dependency (chara_pc character wardrobe); " + (confidence == "verified" ? "direct runtime load observed" : "rule-confirmed by item id rule and reference Character-Parts.md; material binding to shared rig model") + (spec != null ? "; " + spec.Note : "") };
+        string relText = nativeEvidence != null ? "native GetItemGraphicNumber_020de234 graphic-word rule and exact archive member presence; inferred from native rule, per-item runtime not traced; material binding to shared rig model" : (confidence == "verified" ? "direct runtime load observed" : "rule-confirmed by item id rule and reference Character-Parts.md; material binding to shared rig model");
+        rel.Evidence = new Evidence { Source = tex.SourcePath, Record = "resourceId=" + tex.ResourceId + ";member=" + tex.MemberName + ";sha256=" + tex.SHA256 + ";itemId=" + f.ItemId.ToString(Inv) + (nativeEvidence != null ? ";" + nativeEvidence : ""), Note = "external texture dependency (chara_pc character wardrobe); " + relText + (spec != null ? "; " + spec.Note : "") };
         f.Relationships.Add(rel);
-        f.RelRows.Add(new FactRelRow { RowKind = "texture-external", Member = tex.MemberName, ResourceId = tex.ResourceId, Confidence = confidence, Source = tex.SourcePath, Record = "sha256=" + tex.SHA256, Note = "external texture dependency" });
+        f.RelRows.Add(new FactRelRow { RowKind = "texture-external", Member = tex.MemberName, ResourceId = tex.ResourceId, Confidence = confidence, Source = tex.SourcePath, Record = "sha256=" + tex.SHA256 + (nativeEvidence != null ? ";" + nativeEvidence : ""), Note = nativeEvidence != null ? "external texture dependency; inferred from native graphic-word rule" : "external texture dependency" });
     }
 
     static void BuildFactsMetadata(ItemFacts f, EquipItemSummary summary)
@@ -782,7 +928,7 @@ public static partial class DqixSemanticIndexGenerator
         meta.Put("TechnicalFilename", String.IsNullOrEmpty(tech) ? null : (object)tech);
         meta.Put("TechnicalFilenameConfidence", String.IsNullOrEmpty(tech) ? null : (object)techConf);
         meta.Put("TechnicalFilenameStatus", String.IsNullOrEmpty(tech) ? "unresolved" : techConf);
-        meta.Put("TechnicalFilenameReason", String.IsNullOrEmpty(tech) ? (f.IsEquipment ? "no own-number model member; fallback model assignment not established" : "tool category has no model family") : null);
+        meta.Put("TechnicalFilenameReason", String.IsNullOrEmpty(tech) ? (f.IsEquipment ? "no model member: no own-number member and no native graphic-word pair for record letter " + f.RecordLetter + (f.Category == "accessory" ? " (accessory letter c has no p_c/d_c family)" : "") : "tool category has no model family (graphic-word record letter " + f.RecordLetter + "; no p_i/d_i family)") : null);
         if (f.IsEquipment)
         {
             EquipRecord r = f.Equip;
@@ -853,8 +999,8 @@ public static partial class DqixSemanticIndexGenerator
                 .Put("VocationCompatibility", null).Put("VocationCompatibilityStatus", "unresolved").Put("VocationCompatibilityConfidence", null).Put("VocationCompatibilityReason", "tool category has no equipment stats entry")
                 .Put("CharacterRestrictions", null).Put("CharacterRestrictionsStatus", "unresolved").Put("CharacterRestrictionsConfidence", null);
         }
-        // Appearance and model-selection fields: the item record has no separate model field; the
-        // item id (+0x14) and category table select the model member by the proved naming rule.
+        // Appearance and model-selection fields: item id (+0x14 equipment, +0x04 tool) and the
+        // graphic selection word (+0x10 from the 0x0C record base) select icon and model members.
         JObj sel;
         if (f.IsEquipment && !String.IsNullOrEmpty(f.ModelLetter))
         {
@@ -866,7 +1012,8 @@ public static partial class DqixSemanticIndexGenerator
                 .Put("ModelNumber", f.Number)
                 .Put("DedicatedModelFieldInRecord", false)
                 .Put("RuntimePathFormat", "p_%c%03d%s%s.%s (USA ARM9 0x020f0d0a); p_ field / d_ menu member prefix")
-                .Put("RuleReference", "references/wiki/Character-Parts.md; docs/workbench/v1-player-assembly-research-2026-12-23.md")
+                .Put("RuleReference", "references/wiki/Character-Parts.md; docs/workbench/v1-player-assembly-research-2026-12-23.md; docs/workbench/native-behavior-research-2026-12-27.md")
+                .Put("ModelResolutionRule", String.IsNullOrEmpty(f.ModelRule) ? null : (object)f.ModelRule)
                 .Put("FieldMember", String.IsNullOrEmpty(f.FieldMember) ? null : (object)f.FieldMember)
                 .Put("MenuMember", String.IsNullOrEmpty(f.MenuMember) ? null : (object)f.MenuMember);
         }
@@ -878,8 +1025,18 @@ public static partial class DqixSemanticIndexGenerator
                 .Put("ModelLetter", null).Put("ModelNumber", null)
                 .Put("DedicatedModelFieldInRecord", false)
                 .Put("RuntimePathFormat", null)
-                .Put("RuleReference", null).Put("FieldMember", null).Put("MenuMember", null);
+                .Put("RuleReference", null).Put("FieldMember", null).Put("MenuMember", null)
+                .Put("ModelResolutionRule", null);
         }
+        sel.Put("GraphicWordRecordField", "+0x10 (u32; record base 0x0C; table offset 0x1C+32*entry)")
+            .Put("GraphicWordOffset", "0x" + f.GraphicOffset.ToString("x", Inv))
+            .Put("GraphicWordRaw", "0x" + f.GraphicWord.ToString("x8", Inv))
+            .Put("GraphicWordMaleNumber", f.GraphicMale)
+            .Put("GraphicWordFemaleNumber", f.GraphicFemale)
+            .Put("GraphicWordRecordLetter", f.RecordLetter.ToString())
+            .Put("GraphicWordSelectedNumber", f.NativeGraphicNumber)
+            .Put("GraphicWordRule", "GetItemGraphicNumber_020de234 (item id <= 0 -> 999; gender 0 uses male if != 999 else female; gender 1 uses female if != 999 else male; icon and model paths use gender 0)")
+            .Put("GraphicWordConfidence", "inferred");
         meta.Put("ModelSelection", sel);
         meta.Put("ModelAvailability", f.ModelAvailability);
         meta.Put("ModelVariants", new JObj()
@@ -1132,6 +1289,7 @@ public static partial class DqixSemanticIndexGenerator
             int rec = 16 + 32 * i;
             EquipRecord r = new EquipRecord();
             r.Letter = letter; r.Category = category; r.Source = sourceName; r.EntryIndex = i; r.RecordOffset = rec;
+            r.GraphicOffset = rec + 0x0C; r.GraphicWord = U32(b, r.GraphicOffset);
             r.ItemId = U16(b, rec + 0x14);
             if (r.ItemId < 0x2F8A || r.ItemId > 0x5712) throw new InvalidDataException(sourceName + ": item id " + r.ItemId + " at entry " + i + " is outside 0x2F8A..0x5712");
             if (rows.ContainsKey(r.ItemId)) throw new InvalidDataException(sourceName + ": item id " + r.ItemId + " is repeated");
@@ -1186,6 +1344,7 @@ public static partial class DqixSemanticIndexGenerator
             int at = 32 + 32 * i;
             ToolRecord r = new ToolRecord();
             r.EntryIndex = i; r.RecordOffset = at; r.Source = label;
+            r.GraphicOffset = at - 4; r.GraphicWord = U32(b, r.GraphicOffset);
             r.ItemId = U16(b, at + 4);
             if (r.ItemId < 0x2F8A || r.ItemId > 0x5712) throw new InvalidDataException(label + ": item id " + r.ItemId + " at record " + i + " is outside 0x2F8A..0x5712");
             if (rows.ContainsKey(r.ItemId)) throw new InvalidDataException(label + ": item id " + r.ItemId + " is repeated");
