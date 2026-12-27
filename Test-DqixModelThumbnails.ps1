@@ -65,7 +65,7 @@ try{
     Assert 'Grid and list sizes stay separate rows/tiles (44 vs tile area)' ([DqixModelThumbnailRecipe]::ListWidth -eq 44 -and [DqixThumbnailList]::RowHeight -eq 52)
     $print=[DqixModelThumbnailRecipe]::Fingerprint('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,[DqixModelBrowser]::ThumbnailRasterVersion,44,44)
     Assert 'Fingerprint carries recipe versions and dimensions' ($print.Contains('dqix-model-thumb-1') -and $print.Contains('44x44'))
-    Assert 'Thumbnail raster version is bumped for alpha-0 hiding, SBC node visibility and blank-only fallbacks' ([DqixModelBrowser]::ThumbnailRasterVersion -eq 'dqix-model-raster-8' -and $print.Contains('dqix-model-raster-8'))
+    Assert 'Thumbnail raster version is bumped for first-clip thumbnails and material frames' ([DqixModelBrowser]::ThumbnailRasterVersion -eq 'dqix-model-raster-9' -and $print.Contains('dqix-model-raster-9'))
     Assert 'Thumbnail fingerprint names the canonical and the turned fallback yaw' ($print.EndsWith('0.5/0.15/0') -and [DqixModelThumbnailRecipe]::CanonicalYaw -eq 0.5 -and [DqixModelThumbnailRecipe]::TurnedYaw -eq 0.0)
     # --- Thumbnail-path speed guards: file-hash memo and UV-only atlas pass ---
     $token=[Threading.CancellationToken]::None
@@ -179,6 +179,10 @@ try{
     Assert 'Changed fingerprint retries' (!$cache.IsFailed($keyA,$print+'x'))
     $cache.ClearFailure($keyA)
     Assert 'Success clears the failure sentinel' (!$cache.IsFailed($keyA,$print))
+    $oldPrint=[DqixModelThumbnailRecipe]::Fingerprint('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-8',44,44)
+    $oldKey=[DqixModelThumbnailRecipe]::Key('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-8',44,44)
+    $cache.MarkFailed($oldKey,$oldPrint)
+    Assert 'An old raster-8 failure marker does not block the raster-9 key or fingerprint' ($oldKey -ne $keyA -and !$cache.IsFailed($keyA,$print) -and $cache.IsFailed($oldKey,$oldPrint))
     $cache.MarkFailed($null,$null)
     Assert 'Failure cache tolerates empty keys' ($true)
 
@@ -654,6 +658,17 @@ public static class ThumbProbe {
     $stillMesh=[DqixModelMesh]::new();$stillMesh.Clips.Add($still)
     Assert 'A single-pose clip falls back to time 0' ([DqixModelSkin]::FirstClipFallbackTime($stillMesh) -eq 0)
     Assert 'A mesh without clips has no first-clip fallback pose' ([DqixModelSkin]::FirstClipFallbackTime([DqixModelMesh]::new()) -lt 0 -and [DqixModelSkin]::FirstClipFallbackTime($null) -lt 0)
+    # Default clip contract (Jay 2026-12-27): first clip in the list, rest only when none.
+    $twoClips=[DqixModelMesh]::new();$twoClips.Clips.Add($clip);$twoClips.Clips.Add($still)
+    Assert 'Default clip index is the first clip when clips exist and -1 when none exist' ([DqixModelSkin]::DefaultClipIndex($twoClips) -eq 0 -and [DqixModelSkin]::DefaultClipIndex($stillMesh) -eq 0 -and [DqixModelSkin]::DefaultClipIndex([DqixModelMesh]::new()) -eq -1 -and [DqixModelSkin]::DefaultClipIndex($null) -eq -1)
+    $timedClip=[DqixModelClip]::new();$timedClip.Name='timed';$timedClip.Duration=0.25
+    $timedTrack=[DqixModelJointTrack]::new();$timedTrack.Joint=0;$timedTrack.Times=[double[]]@(0,0.05,0.10,0.15,0.20)
+    $timedTrack.Frames=New-Object 'Windows.Media.Media3D.Matrix3D[]' 5
+    $timedClip.Tracks.Add($timedTrack)
+    Assert 'Clip material frame follows the clip rate and stays inside the frame count' ([DqixModelSkin]::ClipMaterialFrame($timedClip,0) -eq 0 -and [DqixModelSkin]::ClipMaterialFrame($timedClip,0.10) -eq 2 -and [DqixModelSkin]::ClipMaterialFrame($timedClip,9.0) -eq 4 -and [DqixModelSkin]::ClipMaterialFrame($still,0.10) -eq 0)
+    $matMesh=[DqixModelMesh]::new();$matTrack=[DqixModelMaterialTrack]::new();$matTrack.Frames=16;$matMesh.MaterialTracks.Add($matTrack)
+    $patClip=[DqixModelPatternClip]::new();$patClip.Frames=23;$matMesh.PatternClips.Add($patClip)
+    Assert 'Material frame count covers both material tracks and pattern clips' ([DqixModelSkin]::MaterialFrameCount($matMesh) -eq 23 -and [DqixModelSkin]::MaterialFrameCount([DqixModelMesh]::new()) -eq 0 -and [DqixModelSkin]::MaterialFrameCount($null) -eq 0)
     $helperSha=[Security.Cryptography.SHA256]::Create()
     try{foreach($name in $helpers){$after=[BitConverter]::ToString($helperSha.ComputeHash([IO.File]::ReadAllBytes(((Resolve-DqixHelper $name))))).Replace('-','');Assert "Helper unchanged during tests: $name" ($after -ceq $hashes[$name])}}finally{$helperSha.Dispose()}
     [pscustomobject]@{Status='passed';Checks=$checks.Count;Tests=$checks;HelperHashes=$hashes;Qualification='M2 fixture coverage: recipe keys, failure sentinels, bounded/cancellable work, list/grid parity, shared appearance, item states. No ROM conversion runs.'}|

@@ -2411,40 +2411,112 @@ public sealed class DqixModelResources
         }
         return files;
     }
+    readonly object cacheGate = new object();
     readonly object cachePinGate = new object();
-    readonly HashSet<string> pinnedCacheDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, int> pinnedCacheDirectories = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, DateTime> recentCacheDirectories = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+    static readonly TimeSpan RecentCacheGrace = TimeSpan.FromSeconds(30);
+    static string NormalizeCacheDirectory(string directory)
+    {
+        if (String.IsNullOrEmpty(directory)) return null;
+        try { return Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); }
+        catch (Exception) { return null; }
+    }
     public void PinCacheDirectory(string directory)
     {
-        if (String.IsNullOrEmpty(directory)) return;
-        try { string full = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); lock (cachePinGate) pinnedCacheDirectories.Add(full); }
-        catch (Exception) { }
+        string full = NormalizeCacheDirectory(directory);
+        if (full == null) return;
+        lock (cachePinGate)
+        {
+            int count;
+            pinnedCacheDirectories.TryGetValue(full, out count);
+            pinnedCacheDirectories[full] = count + 1;
+            recentCacheDirectories[full] = DateTime.UtcNow;
+        }
     }
     public void UnpinCacheDirectory(string directory)
     {
-        if (String.IsNullOrEmpty(directory)) return;
-        try { string full = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); lock (cachePinGate) pinnedCacheDirectories.Remove(full); }
-        catch (Exception) { }
+        string full = NormalizeCacheDirectory(directory);
+        if (full == null) return;
+        lock (cachePinGate)
+        {
+            int count;
+            if (!pinnedCacheDirectories.TryGetValue(full, out count)) return;
+            if (count <= 1) pinnedCacheDirectories.Remove(full);
+            else pinnedCacheDirectories[full] = count - 1;
+        }
     }
     bool CacheDirectoryPinned(string directory)
     {
-        try { string full = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); lock (cachePinGate) return pinnedCacheDirectories.Contains(full); }
-        catch (Exception) { return false; }
+        string full = NormalizeCacheDirectory(directory);
+        if (full == null) return false;
+        lock (cachePinGate)
+        {
+            int count;
+            return pinnedCacheDirectories.TryGetValue(full, out count) && count > 0;
+        }
+    }
+    // Active and just-returned cache directories stay protected from pruning so a concurrent
+    // thumbnail or preview load never loses its textures mid-render.
+    void TouchCacheDirectory(string directory)
+    {
+        string full = NormalizeCacheDirectory(directory);
+        if (full == null) return;
+        lock (cachePinGate) recentCacheDirectories[full] = DateTime.UtcNow;
+    }
+    bool CacheDirectoryProtected(string directory, DateTime now)
+    {
+        string full = NormalizeCacheDirectory(directory);
+        if (full == null) return false;
+        lock (cachePinGate)
+        {
+            int count;
+            if (pinnedCacheDirectories.TryGetValue(full, out count) && count > 0) return true;
+            DateTime touched;
+            if (recentCacheDirectories.TryGetValue(full, out touched) && (now - touched) < RecentCacheGrace) return true;
+            recentCacheDirectories.Remove(full);
+            return false;
+        }
     }
     private void Prune()
     {
-        var entries = new DirectoryInfo(cache).GetDirectories().Where(d => HashText(d.Name)).OrderBy(d => d.LastWriteTimeUtc).ToList();
-        long bytes = entries.Sum(d => CacheFiles(d.FullName).Sum(f => new FileInfo(f).Length));
-        while (entries.Count > 48 || bytes > 402653184)
+        // Pruning runs from cache-miss paths that can execute in parallel (prewarm, tile
+        // thumbnails and the preview load). Serialize it and swallow entries that another
+        // thread is using or has already removed; a prune must never fail a model load.
+        try
         {
-            DirectoryInfo entry = null;
-            foreach (var candidate in entries)
-                if (!CacheDirectoryPinned(candidate.FullName)) { entry = candidate; break; }
-            if (entry == null) break;
-            entries.Remove(entry);
-            DqixViewerStartup.NoLinks(entry.FullName);
-            try { long size = CacheFiles(entry.FullName).Sum(f => new FileInfo(f).Length); Directory.Delete(entry.FullName, true); bytes -= size; }
-            catch (IOException) { }
+            lock (cacheGate)
+            {
+                if (!Directory.Exists(cache)) return;
+                var entries = new DirectoryInfo(cache).GetDirectories().Where(d => HashText(d.Name)).OrderBy(d => d.LastWriteTimeUtc).ToList();
+                long bytes = 0;
+                foreach (var entry in entries)
+                {
+                    try { bytes += CacheFiles(entry.FullName).Sum(f => new FileInfo(f).Length); }
+                    catch (Exception) { }
+                }
+                DateTime now = DateTime.UtcNow;
+                int guard = entries.Count + 1;
+                while ((entries.Count > 48 || bytes > 402653184) && guard-- > 0)
+                {
+                    DirectoryInfo entry = null;
+                    foreach (var candidate in entries)
+                        if (!CacheDirectoryProtected(candidate.FullName, now)) { entry = candidate; break; }
+                    if (entry == null) break;
+                    entries.Remove(entry);
+                    try
+                    {
+                        long size = 0;
+                        try { size = CacheFiles(entry.FullName).Sum(f => new FileInfo(f).Length); } catch (Exception) { }
+                        DqixViewerStartup.NoLinks(entry.FullName);
+                        Directory.Delete(entry.FullName, true);
+                        bytes -= size;
+                    }
+                    catch (Exception) { }
+                }
+            }
         }
+        catch (Exception) { }
     }
     // Folds several converter geometries (one per native model) into a single scene. Each part keeps its own
     // positions/UV/indices, so no cross-model index rebasing is needed; only the (model, material) identity and
@@ -2570,6 +2642,7 @@ public sealed class DqixModelResources
         List<Binding> bindings = null;
         Task earlyConversion = null;
         CancellationTokenSource earlyCancel = null;
+        string pinnedProcessing = null;
         try
         {
             string copy = Path.Combine(pending, "source.nsbmd"); File.WriteAllBytes(copy, native);
@@ -2676,7 +2749,17 @@ public sealed class DqixModelResources
                     try { int signaled = WaitHandle.WaitAny(new WaitHandle[] { gate, token.WaitHandle }, 30000); Check(signaled != WaitHandle.WaitTimeout, "Model cache lock timeout."); held = signaled == 0; token.ThrowIfCancellationRequested(); }
                     catch (AbandonedMutexException) { held = true; }
                     token.ThrowIfCancellationRequested();
-                    bool hit = Directory.Exists(destination) && !rebuild;
+                    bool hit;
+                    lock (cacheGate)
+                    {
+                        hit = Directory.Exists(destination) && !rebuild;
+                        if (hit)
+                        {
+                            TouchCacheDirectory(destination);
+                            PinCacheDirectory(destination);
+                            pinnedProcessing = destination;
+                        }
+                    }
                     if (hit)
                     {
                         if (earlyConversion != null)
@@ -2690,7 +2773,10 @@ public sealed class DqixModelResources
                     }
                     else
                     {
-                        if (Directory.Exists(destination)) { DqixViewerStartup.NoLinks(destination); Directory.Delete(destination, true); }
+                        lock (cacheGate)
+                        {
+                            if (Directory.Exists(destination)) { DqixViewerStartup.NoLinks(destination); Directory.Delete(destination, true); }
+                        }
                         Prune();
                         if (earlyConversion != null)
                         {
@@ -3022,7 +3108,14 @@ public sealed class DqixModelResources
                         foreach (string file in CacheFiles(root))
                             receipt.Files.Add(new FileIdentity { Path = file.Substring(root.Length + 1), Bytes = new FileInfo(file).Length, SHA256 = Hash(file, token) });
                         File.WriteAllText(Path.Combine(root, "receipt.json"), Serializer().Serialize(receipt));
-                        token.ThrowIfCancellationRequested(); Directory.Move(pending, destination);
+                        token.ThrowIfCancellationRequested();
+                        lock (cacheGate)
+                        {
+                            Directory.Move(pending, destination);
+                            TouchCacheDirectory(destination);
+                            PinCacheDirectory(destination);
+                            pinnedProcessing = destination;
+                        }
                         foreach (var part in mesh.Parts) if (part.TexturePath != null) part.TexturePath = Path.Combine(destination, Path.GetFileName(part.TexturePath));
                         foreach (var part in mesh.Parts) if (part.BaseTexturePath != null) part.BaseTexturePath = Path.Combine(destination, Path.GetFileName(part.BaseTexturePath));
                     }
@@ -3147,6 +3240,7 @@ public sealed class DqixModelResources
         }
         finally
         {
+            if (pinnedProcessing != null) UnpinCacheDirectory(pinnedProcessing);
             if (earlyCancel != null) { try { earlyCancel.Cancel(); } catch (Exception) { } }
             if (earlyConversion != null) { try { earlyConversion.Wait(10000); } catch (Exception) { } }
             if (earlyCancel != null) { try { earlyCancel.Dispose(); } catch (Exception) { } }

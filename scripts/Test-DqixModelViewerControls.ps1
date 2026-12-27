@@ -249,16 +249,19 @@ try{
     Pump {!$browser.IsBusy -and $browser.ActiveWorkers -eq 0} 'model preview idle' 60
     $result=$browser.CurrentResult
     Check 'A model with material or pattern animation is loaded' { $null -ne $result -and $result.Mesh.Parts.Count -gt 0 -and ($result.Mesh.MaterialTracks.Count -gt 0 -or $result.Mesh.PatternClips.Count -gt 0) }
-    Check 'Loaded model at rest shows the base material on every part' {
-        $bad=0
-        foreach($part in $result.Mesh.Parts){
-            $baseAlpha=Prop $part 'BaseNativeAlpha'
-            $okPath=(!$part.BaseTexturePath) -or ($part.TexturePath -eq $part.BaseTexturePath)
-            $okAlpha=($null -eq $baseAlpha -or $baseAlpha -lt 0) -or ($part.NativeAlpha -eq $baseAlpha)
-            if(!$okPath -or $part.ApplyMaterial -or !$okAlpha -or $part.PatternTexture){$bad++}
+    Check 'Default view selects the first animation clip at frame 0 (rest only when the model has no clip)' {
+        $defaultClipIndex=[int]$browser.GetType().GetField('clipIndex',[Reflection.BindingFlags]'Instance,NonPublic').GetValue($browser)
+        $supported=[DqixModelSkin]::Supported($result.Mesh)
+        if($result.Mesh.Clips.Count -gt 0){
+            # First clip is selected; frame 0 is used unless that frame is empty, then the halfway frame.
+            $halfwayFrame=[Math]::Max(0,([DqixModelSkin]::Frames($result.Mesh.Clips[0])-1)/2)
+            $ok=$clipBox.SelectedIndex -eq 1 -and $defaultClipIndex -eq 0 -and ($browser.AnimationFrame -eq 0 -or $browser.AnimationFrame -eq $halfwayFrame)
+            if($ok -and $supported){$ok=$play.Enabled}
+        }else{
+            $ok=$clipBox.SelectedIndex -eq 0 -and $defaultClipIndex -eq -1 -and !$play.Enabled
         }
-        if($bad -gt 0){Write-Host "  parts not at base: $bad of $($result.Mesh.Parts.Count)"}
-        $bad -eq 0
+        if(!$ok){Write-Host "  default view: clips=$($result.Mesh.Clips.Count) combo=$($clipBox.SelectedIndex) clipIndex=$defaultClipIndex frame=$($browser.AnimationFrame) playEnabled=$($play.Enabled) supported=$supported"}
+        $ok
     }
     Check 'After load: Retry is disabled and Cancel is disabled' { (Prop $retry 'Enabled') -eq $false -and (Prop $cancel 'Enabled') -eq $false }
     # Jay 2026-12-24: the leftover separate "Export preview" button is gone; every model export
@@ -339,6 +342,8 @@ try{
         $res=$browser.Resources;$activeDir=$result.CacheDirectory
         $cacheRoot=$library.ModelOptions.CacheDirectory
         if(!$res -or !$activeDir -or !(Test-Path -LiteralPath $activeDir)){throw 'active model cache directory is missing'}
+        # Pins are reference-counted: one release must not unpin the displayed model.
+        $res.PinCacheDirectory($activeDir);$res.UnpinCacheDirectory($activeDir)
         [IO.Directory]::SetLastWriteTimeUtc($activeDir,[DateTime]::UtcNow.AddYears(-10))
         $made=@()
         try{
@@ -360,12 +365,64 @@ try{
             foreach($d in $made){try{Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue}catch{}}
         }
     }
+    # Cache misses (prewarm, tile thumbnails and the preview load) can prune concurrently. Prune
+    # must serialize its deletions and swallow entries already removed by another caller.
+    if(-not ('DqixPruneRaceProbe' -as [type])){
+        Add-Type -TypeDefinition @"
+using System;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+public static class DqixPruneRaceProbe {
+    public static Exception[] Run(object resources, int threads, int iterations) {
+        MethodInfo method = resources.GetType().GetMethod("Prune", BindingFlags.Instance | BindingFlags.NonPublic);
+        if (method == null) throw new MissingMethodException("Prune");
+        Exception[] errors = new Exception[threads * iterations];
+        Task[] tasks = new Task[threads];
+        int next = 0;
+        for (int t = 0; t < threads; t++) {
+            tasks[t] = Task.Run(delegate {
+                for (int i = 0; i < iterations; i++) {
+                    int slot = Interlocked.Increment(ref next) - 1;
+                    try { method.Invoke(resources, null); } catch (Exception error) { errors[Math.Min(slot, errors.Length - 1)] = error; }
+                }
+            });
+        }
+        Task.WaitAll(tasks);
+        return errors;
+    }
+}
+"@
+    }
+    Check 'Concurrent cache pruning completes without exceptions' {
+        $res=$browser.Resources;$cacheRoot=$library.ModelOptions.CacheDirectory
+        if(!$res -or !$cacheRoot){throw 'model cache resources are missing'}
+        $made=@()
+        try{
+            for($i=0;$i -lt 70;$i++){
+                $name=(([guid]::NewGuid().ToString('N'))+([guid]::NewGuid().ToString('N'))).Substring(0,64)
+                $d=Join-Path $cacheRoot $name
+                [IO.Directory]::CreateDirectory($d)|Out-Null
+                [IO.File]::WriteAllBytes((Join-Path $d 'probe.bin'),[byte[]]@(1))
+                [IO.Directory]::SetLastWriteTimeUtc($d,[DateTime]::UtcNow.AddDays(-2).AddSeconds($i))
+                $made+=$d
+            }
+            $errors=[DqixPruneRaceProbe]::Run($res,4,3)
+            $bad=@($errors|Where-Object {$_ -ne $null})
+            if($bad.Count -gt 0){Write-Host "  prune race errors: $($bad.Count) first=$($bad[0].Message)"}
+            $bad.Count -eq 0
+        }finally{
+            foreach($d in $made){try{Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue}catch{}}
+        }
+    }
     Check 'Clip picker lists at least one clip besides Rest' { $clipBox.Items.Count -gt 1 }
 
     # Select the first clip at frame 0.
     $clipBox.SelectedIndex=1
     [Windows.Forms.Application]::DoEvents()
     Pump {!$browser.IsBusy} 'clip select' 30
+    $browser.ShowAnimationFrame(0)
+    [Windows.Forms.Application]::DoEvents()
     $clipName=$result.Mesh.Clips[0].Name
     $frames=0
     foreach($track in $result.Mesh.Clips[0].Tracks){if($track.Times.Length -gt $frames){$frames=$track.Times.Length}}
@@ -636,7 +693,7 @@ try{
             if($fbThumb){ for($y=0;$y -lt $fbThumb.Height;$y++){ for($x=0;$x -lt $fbThumb.Width;$x++){ $fbColor=$fbThumb.GetPixel($x,$y); if($fbColor.R -ne 28 -or $fbColor.G -ne 32 -or $fbColor.B -ne 42){$fbThumbPixels++} } }; $fbThumb.Dispose() }
             Write-Host ("  fallback {0}: full {1} px, list thumbnail {2} px, clip {3}, yaw {4}" -f $fb.Source,$fbPixels,$fbThumbPixels,$fbClip,$fbYaw)
             if($fb.Source -match 'ev145000000'){
-                Check 'Model 1237 (collapsed rest shape) shows the first clip pose in the full view' { $fbPixels -gt 0 -and $fbClip -lt 0 -and [Math]::Abs($fbYaw - 0.5) -lt 1e-6 }
+                Check 'Model 1237 (collapsed rest shape) shows the first clip pose in the full view' { $fbPixels -gt 0 -and $fbClip -eq [DqixModelSkin]::DefaultClipIndex($browser.CurrentResult.Mesh) -and $fbClip -eq 0 -and [Math]::Abs($fbYaw - 0.5) -lt 1e-6 }
                 Check 'Model 1237 shows pixels in the list thumbnail' { $fbThumbPixels -gt 0 }
             } else {
                 Check 'Model 4790 (edge-on shape) shows the turned camera view in the full view' { $fbPixels -gt 0 -and [Math]::Abs($fbYaw - 0.0) -lt 1e-6 }

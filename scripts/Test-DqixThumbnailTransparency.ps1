@@ -115,7 +115,20 @@ try {
     }
     Assert 'Halfway effect pixels use the partial texture alpha (blended with the background)' $blended
 
-    Assert 'Thumbnail raster version is bumped so cached opaque effect thumbnails rebuild' ([DqixModelBrowser]::ThumbnailRasterVersion -eq 'dqix-model-raster-8')
+    Assert 'Thumbnail raster version is bumped so cached opaque effect thumbnails rebuild' ([DqixModelBrowser]::ThumbnailRasterVersion -eq 'dqix-model-raster-9')
+    Assert 'Default clip is the first clip; rest only when the mesh has no clip' ([DqixModelSkin]::DefaultClipIndex($mesh) -eq -1 -and [DqixModelSkin]::DefaultClipIndex($null) -eq -1)
+    $clipForDefault = New-Object DqixModelClip
+    $clipForDefault.Name = 'fx'; $clipForDefault.Duration = 0.25
+    $trackForDefault = New-Object DqixModelJointTrack
+    $trackForDefault.Joint = 0; $trackForDefault.Times = [double[]]@(0, 0.05, 0.10, 0.15, 0.20)
+    $trackForDefault.Frames = New-Object 'System.Windows.Media.Media3D.Matrix3D[]' 5
+    $clipForDefault.Tracks.Add($trackForDefault)
+    $mesh.Clips.Add($clipForDefault)
+    Assert 'With a first clip, DefaultClipIndex selects clip 0 and ClipMaterialFrame follows its rate' ([DqixModelSkin]::DefaultClipIndex($mesh) -eq 0 -and [DqixModelSkin]::ClipMaterialFrame($clipForDefault, 0.10) -eq 2 -and [DqixModelSkin]::ClipMaterialFrame($clipForDefault, 9.0) -eq 4)
+    $patternClip = New-Object DqixModelPatternClip
+    $patternClip.Frames = 23
+    $mesh.PatternClips.Add($patternClip)
+    Assert 'MaterialFrameCount includes material tracks and pattern clips' ([DqixModelSkin]::MaterialFrameCount($mesh) -eq 23)
 }
 finally {
     Remove-Item -LiteralPath $run -Recurse -Force -ErrorAction SilentlyContinue

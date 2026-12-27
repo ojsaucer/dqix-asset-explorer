@@ -178,8 +178,9 @@ public static class DqixModelThumbnailRecipe
     public const int ThumbHeight = 102;
     public const int ListWidth = 44;
     public const int ListHeight = 44;
-    // Fixed neutral recipe: rest pose, neutral lighting/background, fitted
-    // canonical camera (yaw 0.5 / pitch 0.15 / FOV 45), fixed aspect, bounded size.
+    // Fixed neutral recipe: first animation clip at its good frame (rest pose only when the model
+    // has no clip), neutral lighting/background, fitted canonical camera (yaw 0.5 / pitch 0.15 /
+    // FOV 45), fixed aspect, bounded size.
     public const double CanonicalYaw = 0.5;
     public const double CanonicalPitch = 0.15;
     // Turned yaw tried only when the canonical view of a model renders no pixels (edge-on shape).

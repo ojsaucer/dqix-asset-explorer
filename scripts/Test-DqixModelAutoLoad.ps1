@@ -732,7 +732,10 @@ try{
         $stepForward=$playBrowser.Controls.Find('StepForwardAnimation',$true)[0]
         $scrubBox=$playBrowser.Controls.Find('AnimationScrub',$true)[0]
         $frameBox=$playBrowser.GetType().GetField('animationFrame',[Reflection.BindingFlags]'Instance,NonPublic').GetValue($playBrowser)
+        $autoClipBox=$playBrowser.Controls.Find('AnimationClip',$true)[0]
+        $autoClipIndex=[int]$playBrowser.GetType().GetField('clipIndex',[Reflection.BindingFlags]'Instance,NonPublic').GetValue($playBrowser)
         Assert 'Playback controls expose Play, Prev/Next step and Loop' ($playButton -and $loopBox -and $stepBack -and $stepForward -and $loopBox.Checked)
+        Assert 'First animation clip in the list is selected by default' ($autoClipBox -and $autoClipBox.Items.Count -eq 3 -and $autoClipBox.SelectedIndex -eq 1 -and $autoClipIndex -eq 0 -and $playBrowser.AnimationFrame -eq 0)
         $playBrowser.SelectClip('clipA')
         $setSpeed.Invoke($playBrowser,@([double]2.0))
         $playBrowser.Loop=$false

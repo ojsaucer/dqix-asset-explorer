@@ -1027,6 +1027,8 @@ try {
     $partTree=Field $browser 'partTree'
     $groupNodes=TreeNodeByName $partTree.Nodes 'group:nodes'
     Assert 'Animation clip is listed and the control strip is ready to use' ($clipCombo.Visible -and $clipCombo.Items.Count -eq 2 -and (-not $noClips.Visible) -and $browser.Clips.Count -eq 1 -and $groupNodes.Nodes.Count -eq 1 -and $groupNodes.Nodes[0].Name -eq 'node:0' -and $groupNodes.Nodes[0].Text -eq 'Node 0: root [node] parent: none (root)')
+    Assert 'First animation clip is the default when the model has a clip' ($clipCombo.SelectedIndex -eq 1 -and $browser.AnimationFrame -eq 0 -and (-not $browser.IsAnimating) -and $playButton.Enabled -and $resetButton.Enabled)
+    Assert 'Rest pose is the default only when the model has no clip' ($clipCombo.Items[0] -eq 'Rest pose (no clip)')
     $noJoint=[DqixViewportProbe]::Hash($surface.Image)
     $groupNodes.Expand(); Pump
     $partTree.SelectedNode=$groupNodes.Nodes[0]; Pump
