@@ -3116,6 +3116,7 @@ public sealed class DqixTextureViewer : Form
     public string ExportParent { get; set; }
     public string CurrentPngExportParent { get; set; }
     public bool SuppressErrorDialogs { get; set; }
+    public string StatusText { get { return status.Text; } }
     public bool NonActivatingInspection { get; set; }
     protected override bool ShowWithoutActivation { get { return NonActivatingInspection; } }
     public bool InspectorReady { get { return currentAsset != null && nativeCanvas.Image != null; } }
@@ -6718,10 +6719,11 @@ public sealed class DqixTextureViewer : Form
         string mapFolder = library.ModelOptions == null ? null : DqixAreaScenes.MapFolder(library.ModelOptions.Workspace);
         MapView = new DqixMapViewPanel(library.ModelOptions, mapFolder);
         MapView.ExportAction = delegate(string parent) { return ExportMapView(parent, null); };
-        MapView.GeometryAction = delegate(string mapId, string parent)
+        // Capture the selected day phase, collision setting, map and texture choices on the UI thread,
+        // then return the worker task without blocking the click handler. The panel awaits the task and
+        // passes a real cancellation token that it cancels when the panel closes.
+        MapView.GeometryTaskAction = delegate(string mapId, string parent, CancellationToken token)
         {
-            // Capture the selected day phase, collision setting, map and texture choices on the UI
-            // thread, then export on a worker so the window keeps painting.
             int phase = MapView.SelectedTimeOfDay;
             bool includeCollision = MapView.IncludeCollision;
             IDictionary<string, string> choices = DqixAreaScenes.ExportTextureChoices(mapId);
@@ -6729,10 +6731,10 @@ public sealed class DqixTextureViewer : Form
             int? requestedPhase = phase;
             return System.Threading.Tasks.Task.Run(delegate
             {
-                return DqixMapGeometryExport.Export(options, mapId, parent, CancellationToken.None, includeCollision, requestedPhase, choices);
-            }).GetAwaiter().GetResult();
+                return DqixMapGeometryExport.Export(options, mapId, parent, token, includeCollision, requestedPhase, choices);
+            }, token);
         };
-        MapView.SceneAction = delegate(string mapId, string parent)
+        MapView.SceneTaskAction = delegate(string mapId, string parent, CancellationToken token)
         {
             int phase = MapView.SelectedTimeOfDay;
             bool includeCollision = MapView.IncludeCollision;
@@ -6741,8 +6743,8 @@ public sealed class DqixTextureViewer : Form
             int? requestedPhase = phase;
             return System.Threading.Tasks.Task.Run(delegate
             {
-                return DqixMapGeometryExport.ExportScene(options, mapId, parent, CancellationToken.None, includeCollision, requestedPhase, choices);
-            }).GetAwaiter().GetResult();
+                return DqixMapGeometryExport.ExportScene(options, mapId, parent, token, includeCollision, requestedPhase, choices);
+            }, token);
         };
         autoSelect3DMap = preferences != null && preferences.MapAreaAutoSelect;
         MapBrowser.AutoSelect3DMap = autoSelect3DMap;
@@ -9052,34 +9054,57 @@ public sealed class DqixTextureViewer : Form
         catch (Exception) { return null; }
     }
 
+    // Test seam for the preparation child process. A test can replace Process.Start with a short
+    // child that exits without preparing a ROM, while the parent still runs the real command line,
+    // the real -NoOpen argument, and the real asynchronous wait.
+    public static Func<System.Diagnostics.ProcessStartInfo, System.Diagnostics.Process> PreparationStartHook;
+
+    public static System.Diagnostics.ProcessStartInfo BuildPreparationStartInfo(string romPath, string workspace)
+    {
+        System.Diagnostics.ProcessStartInfo start = new System.Diagnostics.ProcessStartInfo(Application.ExecutablePath,
+            "-Prepare \"" + romPath + "\" -Workspace \"" + workspace + "\" -NoOpen");
+        start.UseShellExecute = false;
+        return start;
+    }
+
+    // Runs the preparation child without blocking the message loop. -NoOpen keeps the child from
+    // opening a second viewer, so a successful preparation leaves exactly this one responsive viewer.
+    public async System.Threading.Tasks.Task RunPreparationAsync(string romPath, string workspace)
+    {
+        System.Diagnostics.ProcessStartInfo start = BuildPreparationStartInfo(romPath, workspace);
+        Func<System.Diagnostics.ProcessStartInfo, System.Diagnostics.Process> hook = PreparationStartHook;
+        using (System.Diagnostics.Process child = hook != null ? hook(start) : System.Diagnostics.Process.Start(start))
+        {
+            if (child == null) throw new InvalidOperationException("Preparation could not start.");
+            UseWaitCursor = true;
+            try
+            {
+                await System.Threading.Tasks.Task.Run(delegate { child.WaitForExit(); });
+                status.Text = child.ExitCode == 0
+                    ? "Prepared the workspace. Close and start the viewer again to open it."
+                    : "Preparation stopped with exit code " + child.ExitCode.ToString(CultureInfo.InvariantCulture) + ". The report is in the workspace Diagnostics folder.";
+            }
+            finally { UseWaitCursor = false; }
+        }
+    }
+
     // V1.0 needs no PowerShell. Preparation runs in this same executable, in a child process, so the
     // window never searches for a script and never starts a shell.
-    private void OpenPreparationDialog()
+    private async void OpenPreparationDialog()
     {
         string workspace = ShellWorkspaceRoot();
         if (String.IsNullOrEmpty(workspace)) { status.Text = "Preparation needs a workspace folder; this window has none."; return; }
+        string romPath;
         using (OpenFileDialog picker = new OpenFileDialog())
         {
             picker.Title = "Choose your Dragon Quest IX (USA) ROM";
             picker.Filter = "Nintendo DS ROM (*.nds)|*.nds|All files (*.*)|*.*";
             picker.CheckFileExists = true;
             if (picker.ShowDialog(this) != DialogResult.OK) { status.Text = "Preparation closed with no new build."; return; }
-            System.Diagnostics.ProcessStartInfo start = new System.Diagnostics.ProcessStartInfo(Application.ExecutablePath,
-                "-Prepare \"" + picker.FileName + "\" -Workspace \"" + workspace + "\"");
-            start.UseShellExecute = false;
-            try
-            {
-                using (System.Diagnostics.Process child = System.Diagnostics.Process.Start(start))
-                {
-                    UseWaitCursor = true;
-                    child.WaitForExit();
-                    status.Text = child.ExitCode == 0
-                        ? "Prepared the workspace. Close and start the viewer again to open it."
-                        : "Preparation stopped with exit code " + child.ExitCode.ToString(CultureInfo.InvariantCulture) + ". The report is in the workspace Diagnostics folder.";
-                }
-            }
-            finally { UseWaitCursor = false; }
+            romPath = picker.FileName;
         }
+        try { await RunPreparationAsync(romPath, workspace); }
+        catch (Exception error) { status.Text = "Preparation failed: " + error.Message; }
     }
 
     private void RunSelfTestFromMenu()

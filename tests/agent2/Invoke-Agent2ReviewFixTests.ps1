@@ -249,4 +249,118 @@ public static class Agent2MemberReader {
     }
 }
 
+if ($Test -eq 'all' -or $Test -eq 'E') {
+    # E: map export is awaited on a worker task with a real token while a UI timer keeps ticking,
+    # duplicate actions are disabled, and in-app preparation passes -NoOpen and awaits the child
+    # without blocking the viewer.
+    $run = Join-Path ([IO.Path]::GetTempPath()) ('dqix-e-' + [Guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($run)
+    $env:DQIX_COMPILE_CACHE = Join-Path $run 'compile-cache'
+    if (-not ('DqixMapViewPanel' -as [type])) { . (Join-Path $Root 'scripts\CompileAll2.ps1') }
+    Add-Type -TypeDefinition @"
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+public static class Agent2ExportGate {
+    public static int Calls;
+    public static bool SawCancellableToken;
+    public static readonly Func<string, string, CancellationToken, Task<DqixMapGeometryExport.Result>> Action = Held;
+    public static Task<DqixMapGeometryExport.Result> Held(string mapId, string folder, CancellationToken token) {
+        Interlocked.Increment(ref Calls);
+        SawCancellableToken = token.CanBeCanceled;
+        return Task.Run(delegate {
+            for (int i = 0; i < 20; i++) { token.ThrowIfCancellationRequested(); Thread.Sleep(100); }
+            DqixMapGeometryExport.Result r = new DqixMapGeometryExport.Result();
+            r.MapId = mapId; r.Directory = folder; r.ModelPath = "model.obj"; r.ModelMtlPath = "model.mtl";
+            r.CollisionPath = "collision.json"; r.ReportPath = "report.json"; r.ImageCount = 1;
+            return r;
+        }, token);
+    }
+}
+"@ -ReferencedAssemblies @([DqixMapViewPanel].Assembly.Location)
+    $mapForm = $null; $viewer = $null
+    try {
+        $panel = [DqixMapViewPanel]::new($null, $null)
+        $panel.Dock = [Windows.Forms.DockStyle]::Fill
+        [DqixMapViewPanel].GetField('area', [Reflection.BindingFlags]'Instance,NonPublic').SetValue($panel, 'area_001')
+        $panel.GeometryTaskAction = [Agent2ExportGate]::Action
+        $mapForm = New-Object Windows.Forms.Form
+        $mapForm.ShowInTaskbar = $false; $mapForm.StartPosition = [Windows.Forms.FormStartPosition]::Manual
+        $mapForm.Location = New-Object Drawing.Point(-10000, -10000); $mapForm.Size = New-Object Drawing.Size(900, 600)
+        $mapForm.Controls.Add($panel); $mapForm.Show(); [Windows.Forms.Application]::DoEvents()
+        $ticks = 0
+        $timer = New-Object Windows.Forms.Timer; $timer.Interval = 40
+        $timer.Add_Tick([EventHandler]{ $script:eTicks++ })
+        $script:eTicks = 0
+        $timer.Start()
+        [Agent2ExportGate]::Calls = 0
+        $dest = Join-Path $run 'map-out'; [void][IO.Directory]::CreateDirectory($dest)
+        $task = $panel.ExportGeometryToAsync($dest)
+        $geoButton = $panel.Controls.Find('ExportMapGeometry', $true)[0]
+        $sceneButton2 = $panel.Controls.Find('ExportMapScene', $true)[0]
+        Assert 'E: export is in progress and disables duplicate export buttons' ($panel.ExportInProgress -and -not $geoButton.Enabled -and -not $sceneButton2.Enabled)
+        $dupMessage = ''
+        try { $second = $panel.ExportGeometryToAsync($dest); try { [void]$second.GetAwaiter().GetResult() } catch { $dupMessage = $_.Exception.InnerException.Message } } catch { $dupMessage = $_.Exception.Message }
+        Assert 'E: second export while running is refused' ($dupMessage -match 'already running')
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        while (-not $task.IsCompleted -and $sw.Elapsed.TotalSeconds -lt 10) {
+            [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 10
+        }
+        $timer.Stop(); $timer.Dispose()
+        Assert 'E: held two-second map export finished' ($task.Status -eq [Threading.Tasks.TaskStatus]::RanToCompletion -and [Agent2ExportGate]::Calls -eq 1)
+        Assert 'E: map export received a real cancellable token' ([Agent2ExportGate]::SawCancellableToken)
+        Assert 'E: UI timer kept ticking during the held map export' ($script:eTicks -ge 10)
+        Assert 'E: export status reports the written model and buttons re-enable' ($panel.StatusLine -match 'Exported model\.obj' -and -not $panel.ExportInProgress)
+
+        # Preparation child: show the viewer, hold a fake child for over a second, pump DoEvents and
+        # prove the timer keeps ticking, the child receives -NoOpen, and the one viewer stays usable.
+        $fixture = Join-Path $run 'fixture'; [void][IO.Directory]::CreateDirectory($fixture)
+        $png = Join-Path $fixture 'one.png'
+        $bitmap = [Drawing.Bitmap]::new(4, 4); try { $bitmap.SetPixel(0, 0, [Drawing.Color]::FromArgb(255, 10, 20, 30)); $bitmap.Save($png, [Drawing.Imaging.ImageFormat]::Png) } finally { $bitmap.Dispose() }
+        $pixels = [DqixTextureCatalog]::Read($png)
+        $assets = @([pscustomobject]@{ AssetId = 'asset:one'; SourceTexture = 'One'; PixelHash = $pixels.Hash; Path = $png; ThumbnailPath = $png; Category = 'Test'; Width = '4'; Height = '4'; OccurrenceCount = '1' })
+        $occurrence = [pscustomobject]@{ AssetId = 'asset:one'; CanonicalPath = $png; Source = 'fixture'; Kind = 'tile'; SourcePath = (Join-Path $fixture 'source.bin') }
+        $library = [DqixViewerLibrary]::new([Management.Automation.PSObject[]]$assets, [Management.Automation.PSObject[]]@($occurrence), $fixture, [string[]]@())
+        $library.ModelOptions = New-Object DqixModelOptions
+        $library.ModelOptions.Workspace = $run
+        $viewer = [DqixTextureViewer]::new($library, (Join-Path $run 'selections'))
+        $viewer.SuppressErrorDialogs = $true
+        $viewer.ShowInTaskbar = $false; $viewer.StartPosition = [Windows.Forms.FormStartPosition]::Manual
+        $viewer.Location = New-Object Drawing.Point(-10000, -10000); $viewer.Size = New-Object Drawing.Size(1100, 700)
+        $viewer.Show(); [Windows.Forms.Application]::DoEvents()
+        $script:eSeenArguments = ''
+        $script:eHookCalls = 0
+        [DqixTextureViewer]::PreparationStartHook = [Func[Diagnostics.ProcessStartInfo, Diagnostics.Process]]{
+            param($startInfo)
+            $script:eSeenArguments = $startInfo.Arguments
+            $script:eHookCalls++
+            $fake = New-Object Diagnostics.ProcessStartInfo
+            $fake.FileName = (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe')
+            $fake.Arguments = '-NoProfile -Command "Start-Sleep -Milliseconds 1200; exit 0"'
+            $fake.UseShellExecute = $false; $fake.CreateNoWindow = $true
+            return [Diagnostics.Process]::Start($fake)
+        }
+        $script:eTicks2 = 0
+        $timer2 = New-Object Windows.Forms.Timer; $timer2.Interval = 40
+        $timer2.Add_Tick([EventHandler]{ $script:eTicks2++ })
+        $timer2.Start()
+        $prep = $viewer.RunPreparationAsync('fixture.nds', $run)
+        $sw2 = [Diagnostics.Stopwatch]::StartNew()
+        while (-not $prep.IsCompleted -and $sw2.Elapsed.TotalSeconds -lt 10) {
+            [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 10
+        }
+        $timer2.Stop(); $timer2.Dispose()
+        try { [void]$prep.GetAwaiter().GetResult() } catch { throw ('FAIL: E preparation task: ' + $_.Exception.Message) }
+        [DqixTextureViewer]::PreparationStartHook = $null
+        Assert 'E: preparation child command line includes -Prepare, -Workspace and -NoOpen' ($script:eSeenArguments -match '-Prepare "fixture\.nds" -Workspace "' -and $script:eSeenArguments -match '-NoOpen')
+        Assert 'E: preparation parent kept its UI timer ticking while the child ran' ($script:eTicks2 -ge 10)
+        Assert 'E: preparation status reports a successful child without spawning another viewer' ($viewer.StatusText -match 'Prepared the workspace' -and $script:eHookCalls -eq 1 -and $viewer.Visible -and -not $viewer.IsDisposed)
+    } finally {
+        [DqixTextureViewer]::PreparationStartHook = $null
+        if ($null -ne $mapForm) { $mapForm.Close(); $mapForm.Dispose() }
+        if ($null -ne $viewer) { $viewer.Close(); $viewer.Dispose() }
+        Remove-Item -LiteralPath $run -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 Write-Output "PASS: $($script:checks) checks"

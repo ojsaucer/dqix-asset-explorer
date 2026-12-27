@@ -2999,6 +2999,9 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     readonly List<Forms.RadioButton> versionRadios = new List<Forms.RadioButton>();
     readonly Dictionary<string, Dictionary<string, string>> textureChoicesByArea = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
     bool changingVersion;
+    readonly CancellationTokenSource exportCancel = new CancellationTokenSource();
+    bool exportRunning;
+    public bool ExportInProgress { get { return exportRunning; } }
     readonly Forms.Button fitButton = new Forms.Button();
     readonly Forms.Button focusButton = new Forms.Button();
     readonly Forms.SplitContainer body = new Forms.SplitContainer();
@@ -3071,6 +3074,12 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     // Writes the assembled glTF 2.0 scene (models, textures, materials, placed collision, missing markers).
     public Func<string, string, DqixMapGeometryExport.Result> SceneAction;
     public Func<string, string, int?, DqixMapGeometryExport.Result> ScenePhaseAction;
+    // Task-based export hooks: the click handler awaits these so the window keeps painting, and the
+    // operation carries a real cancellation token that the panel cancels when it is disposed.
+    public Func<string, string, CancellationToken, System.Threading.Tasks.Task<DqixMapGeometryExport.Result>> GeometryTaskAction;
+    public Func<string, string, int?, CancellationToken, System.Threading.Tasks.Task<DqixMapGeometryExport.Result>> GeometryPhaseTaskAction;
+    public Func<string, string, CancellationToken, System.Threading.Tasks.Task<DqixMapGeometryExport.Result>> SceneTaskAction;
+    public Func<string, string, int?, CancellationToken, System.Threading.Tasks.Task<DqixMapGeometryExport.Result>> ScenePhaseTaskAction;
     public bool AutoSelectFrom2DMap { get { return autoSelectMap.Checked; } set { autoSelectMap.Checked = value; } }
     public event Action<bool> AutoSelectFrom2DMapChanged;
 
@@ -3846,9 +3855,9 @@ public sealed class DqixMapViewPanel : Forms.UserControl
                 if (renderFailure != null) { status.Text = source.Area + ": render failed: " + renderFailure; cts.Dispose(); return; }
                 if (drawn == null) { cts.Dispose(); return; }
                 Bitmap old = image; image = drawn; canvas.Image = drawn; if (old != null && old != drawn) old.Dispose();
-                exportButton.Enabled = true;
-                geometryButton.Enabled = GeometryAction != null || GeometryPhaseAction != null;
-                sceneButton.Enabled = SceneAction != null || ScenePhaseAction != null;
+                exportButton.Enabled = !exportRunning;
+                geometryButton.Enabled = !exportRunning && HasGeometryAction;
+                sceneButton.Enabled = !exportRunning && HasSceneAction;
                 PartCount = pc; TriangleCount = tri; RenderCount++;
                 renderSummary = pc + " parts, " + tri + " triangles, " + un + " untextured.";
                 UpdateStatus();
@@ -3951,6 +3960,87 @@ public sealed class DqixMapViewPanel : Forms.UserControl
 
     public string StatusLine { get { return status.Text; } }
 
+    bool HasGeometryAction { get { return GeometryAction != null || GeometryPhaseAction != null || GeometryTaskAction != null || GeometryPhaseTaskAction != null; } }
+    bool HasSceneAction { get { return SceneAction != null || ScenePhaseAction != null || SceneTaskAction != null || ScenePhaseTaskAction != null; } }
+
+    void SetExportBusy(bool busy)
+    {
+        exportRunning = busy;
+        if (IsDisposed) return;
+        if (busy)
+        {
+            exportButton.Enabled = false; geometryButton.Enabled = false; sceneButton.Enabled = false;
+        }
+        else
+        {
+            exportButton.Enabled = scene != null && ExportAction != null;
+            geometryButton.Enabled = scene != null && HasGeometryAction;
+            sceneButton.Enabled = scene != null && HasSceneAction;
+        }
+    }
+
+    // The click handler awaits this export, so a long write never blocks the message loop and a
+    // second click cannot start a duplicate export. The token is cancelled when the panel closes.
+    public async System.Threading.Tasks.Task<DqixMapGeometryExport.Result> ExportGeometryToAsync(string folder)
+    {
+        if (String.IsNullOrEmpty(area)) throw new InvalidOperationException("Pick a map first.");
+        if (!HasGeometryAction) throw new InvalidOperationException("Map geometry export is not wired.");
+        if (exportRunning) throw new InvalidOperationException("An export is already running.");
+        string mapId = area; int? timeOfDay = SelectedTimeOfDay; CancellationToken token = exportCancel.Token;
+        SetExportBusy(true);
+        try
+        {
+            DqixMapGeometryExport.Result written;
+            if (GeometryPhaseTaskAction != null) written = await GeometryPhaseTaskAction(mapId, folder, timeOfDay, token);
+            else if (GeometryTaskAction != null) written = await GeometryTaskAction(mapId, folder, token);
+            else
+            {
+                Func<string, string, int?, DqixMapGeometryExport.Result> phase = GeometryPhaseAction;
+                Func<string, string, DqixMapGeometryExport.Result> plain = GeometryAction;
+                written = await System.Threading.Tasks.Task.Run(delegate
+                {
+                    token.ThrowIfCancellationRequested();
+                    return phase != null ? phase(mapId, folder, timeOfDay) : plain(mapId, folder);
+                }, token);
+            }
+            status.Text = SuccessLine(written);
+            return written;
+        }
+        catch (OperationCanceledException) { status.Text = "Geometry export cancelled."; throw; }
+        catch (Exception error) { status.Text = error.Message; throw; }
+        finally { SetExportBusy(false); }
+    }
+
+    public async System.Threading.Tasks.Task<DqixMapGeometryExport.Result> ExportSceneToAsync(string folder)
+    {
+        if (String.IsNullOrEmpty(area)) throw new InvalidOperationException("Pick a map first.");
+        if (!HasSceneAction) throw new InvalidOperationException("Map scene export is not wired.");
+        if (exportRunning) throw new InvalidOperationException("An export is already running.");
+        string mapId = area; int? timeOfDay = SelectedTimeOfDay; CancellationToken token = exportCancel.Token;
+        SetExportBusy(true);
+        try
+        {
+            DqixMapGeometryExport.Result written;
+            if (ScenePhaseTaskAction != null) written = await ScenePhaseTaskAction(mapId, folder, timeOfDay, token);
+            else if (SceneTaskAction != null) written = await SceneTaskAction(mapId, folder, token);
+            else
+            {
+                Func<string, string, int?, DqixMapGeometryExport.Result> phase = ScenePhaseAction;
+                Func<string, string, DqixMapGeometryExport.Result> plain = SceneAction;
+                written = await System.Threading.Tasks.Task.Run(delegate
+                {
+                    token.ThrowIfCancellationRequested();
+                    return phase != null ? phase(mapId, folder, timeOfDay) : plain(mapId, folder);
+                }, token);
+            }
+            status.Text = SceneSuccessLine(written);
+            return written;
+        }
+        catch (OperationCanceledException) { status.Text = "Map scene export cancelled."; throw; }
+        catch (Exception error) { status.Text = error.Message; throw; }
+        finally { SetExportBusy(false); }
+    }
+
     // The work behind "Export map geometry", without the folder dialog, so a self-test drives exactly
     // this path and reads its status line. A refusal throws the exporter's own message.
     public DqixMapGeometryExport.Result ExportGeometryTo(string folder)
@@ -4007,6 +4097,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     {
         if (disposing)
         {
+            try { exportCancel.Cancel(); } catch (ObjectDisposedException) { }
             if (cancel != null) { try { cancel.Cancel(); } catch (ObjectDisposedException) { } cancel = null; }
             CancelRender();
             ClearTextureVersionSelector();
@@ -4021,28 +4112,32 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         base.Dispose(disposing);
     }
 
-    void GuardScene()
+    async void GuardScene()
     {
+        if (exportRunning) return;
         if (String.IsNullOrEmpty(area)) { Forms.MessageBox.Show(this, "Pick a map first.", "Export glTF scene", Forms.MessageBoxButtons.OK, Forms.MessageBoxIcon.Warning); return; }
-        if (SceneAction == null && ScenePhaseAction == null) { Forms.MessageBox.Show(this, "Map scene export is not wired.", "Export glTF scene", Forms.MessageBoxButtons.OK, Forms.MessageBoxIcon.Warning); return; }
+        if (!HasSceneAction) { Forms.MessageBox.Show(this, "Map scene export is not wired.", "Export glTF scene", Forms.MessageBoxButtons.OK, Forms.MessageBoxIcon.Warning); return; }
         using (Forms.FolderBrowserDialog dialog = new Forms.FolderBrowserDialog())
         {
             dialog.Description = "Choose an empty folder for the glTF scene.";
             if (dialog.ShowDialog(this) != Forms.DialogResult.OK) return;
-            try { ExportSceneTo(dialog.SelectedPath); }
+            try { await ExportSceneToAsync(dialog.SelectedPath); }
+            catch (OperationCanceledException) { }
             catch (Exception error) { Forms.MessageBox.Show(this, error.Message, "Export glTF scene", Forms.MessageBoxButtons.OK, Forms.MessageBoxIcon.Warning); }
         }
     }
 
-    void GuardGeometry()
+    async void GuardGeometry()
     {
+        if (exportRunning) return;
         if (String.IsNullOrEmpty(area)) { Forms.MessageBox.Show(this, "Pick a map first.", "Export map geometry", Forms.MessageBoxButtons.OK, Forms.MessageBoxIcon.Warning); return; }
-        if (GeometryAction == null && GeometryPhaseAction == null) { Forms.MessageBox.Show(this, "Map geometry export is not wired.", "Export map geometry", Forms.MessageBoxButtons.OK, Forms.MessageBoxIcon.Warning); return; }
+        if (!HasGeometryAction) { Forms.MessageBox.Show(this, "Map geometry export is not wired.", "Export map geometry", Forms.MessageBoxButtons.OK, Forms.MessageBoxIcon.Warning); return; }
         using (Forms.FolderBrowserDialog dialog = new Forms.FolderBrowserDialog())
         {
             dialog.Description = "Choose an empty folder for the map geometry.";
             if (dialog.ShowDialog(this) != Forms.DialogResult.OK) return;
-            try { ExportGeometryTo(dialog.SelectedPath); }
+            try { await ExportGeometryToAsync(dialog.SelectedPath); }
+            catch (OperationCanceledException) { }
             catch (Exception error) { Forms.MessageBox.Show(this, error.Message, "Export map geometry", Forms.MessageBoxButtons.OK, Forms.MessageBoxIcon.Warning); }
         }
     }
