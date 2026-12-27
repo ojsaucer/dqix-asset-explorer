@@ -204,9 +204,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     readonly Forms.Timer searchTimer = new Forms.Timer();
 
-    // Animation strip. The default view (no clip selected) is the same static render as before; the
+    // Animation strip. The default view selects the first animation clip in the list (Jay
 
-    // skeletal pose is only evaluated when a clip is actually selected.
+    // 2026-12-27); the rest pose is the default only when the model has no clip.
 
     const string RestClipLabel = "Rest pose (no clip)";
 
@@ -1582,7 +1582,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         animationTools.Controls.Add(MutedLabel("Anim", 3, 4, 3, 1));
         clipBox.Width = 140; clipBox.DropDownWidth = 300; clipBox.DropDownStyle = Forms.ComboBoxStyle.DropDownList; clipBox.Name = "AnimationClip"; clipBox.AccessibleName = "Animation clip";
         clipBox.Margin = new Forms.Padding(2, 2, 6, 2);
-        clipBox.AccessibleDescription = "Source-bound NSBCA clips, including nested monster idle and battle-motion archives; smooth SRT sampling (stepped mode optional). Rest is the default.";
+        clipBox.AccessibleDescription = "Source-bound NSBCA clips, including nested monster idle and battle-motion archives; smooth SRT sampling (stepped mode optional). The first animation clip is the default; Rest pose is the default only when the model has no clip.";
         animationTools.Controls.Add(clipBox);
 
         noClipsLabel.Text = "No animation clips loaded."; noClipsLabel.Name = "AnimationNoClips"; noClipsLabel.AutoSize = true;
@@ -1707,7 +1707,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         choices.AccessibleName = "Model files";
 
-        choices.AccessibleDescription = "Model files. List and grid layouts show the same entries; thumbnails are rest-pose derivatives and a click opens the full preview.";
+        choices.AccessibleDescription = "Model files. List and grid layouts show the same entries; thumbnails show the first animation clip's visible frame (rest pose only when the model has no clip) and a click opens the full preview.";
 
         // Shared list styling: 52px owner-draw rows with 44px thumbnails, exactly like
 
@@ -1749,7 +1749,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         modelGrid.AccessibleName = "Model tiles";
 
-        modelGrid.AccessibleDescription = "Model files as a grid of rest-pose thumbnails. Same entries and selection as the list.";
+        modelGrid.AccessibleDescription = "Model files as a grid of thumbnails showing the first animation clip's visible frame (rest pose only when the model has no clip). Same entries and selection as the list.";
 
         try
 
@@ -3115,7 +3115,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     }
 
     // Bump when the visual thumbnail recipe or raster fallbacks change so cached blanks rebuild.
-    public const string ThumbnailRasterVersion = "dqix-model-raster-8";
+    public const string ThumbnailRasterVersion = "dqix-model-raster-9";
 
     // Thumbnail raster options use the same face and alpha rules as the main preview: single-sided
     // parts cull back faces, double-sided parts render both faces, and real alpha stays in use.
@@ -3224,267 +3224,223 @@ public sealed class DqixModelBrowser : Forms.UserControl
         return textures;
     }
 
-    private Bitmap RenderModelThumbnailCore(DqixModelContext context, int maxWidth, int maxHeight, int generation, bool pageBound, CancellationToken token)
-
+    private static bool HasThumbnailMaterialAnimation(DqixModelMesh mesh)
     {
+        return mesh != null && ((mesh.MaterialTracks != null && mesh.MaterialTracks.Count > 0) ||
+            (mesh.PatternClips != null && mesh.PatternClips.Count > 0));
+    }
 
+    // Applies the selected clip frame's skeletal pose (when the scene is poseable) and its native
+    // material/pattern frame (BTA0/BMA0 UV SRT + colour/alpha, BTP0 pattern). An unposeable scene
+    // keeps its loaded geometry while the clip's material frame still follows the timeline.
+    private static void ApplyThumbnailClipFrame(DqixModelMesh mesh, int clipIndex, double seconds)
+    {
+        if (mesh == null) return;
+        if (DqixModelSkin.Supported(mesh)) DqixModelSkin.Pose(mesh, clipIndex, seconds, true);
+        if (HasThumbnailMaterialAnimation(mesh))
+        {
+            int materialFrame = clipIndex >= 0 && clipIndex < mesh.Clips.Count
+                ? DqixModelSkin.ClipMaterialFrame(mesh.Clips[clipIndex], seconds)
+                : 0;
+            DqixModelSkin.ApplyMaterialAnimation(mesh, materialFrame);
+        }
+        else DqixModelSkin.RestoreMaterialBase(mesh);
+    }
+
+    private static DqixModelFrame RenderThumbnailFrame(DqixModelMesh mesh, int maxWidth, int maxHeight,
+        DqixModelRasterOptions options, CancellationToken token)
+    {
+        DqixModelCamera camera = DqixModelThumbnailFraming.Frame(mesh,
+            DqixModelThumbnailRecipe.CanonicalYaw, DqixModelThumbnailRecipe.CanonicalPitch, maxWidth, maxHeight);
+        Dictionary<int, DqixModelTexture> textures = ThumbnailTextures(mesh, token);
+        DqixModelFrame frame = new DqixModelFrame(maxWidth, maxHeight,
+            options.BackgroundR, options.BackgroundG, options.BackgroundB);
+        DqixModelRasterizer.Render(frame, camera, mesh.Parts,
+            delegate(DqixModelPart part) { DqixModelTexture found; return textures.TryGetValue(part.MaterialIndex, out found) ? found : null; },
+            options, token);
+        return frame;
+    }
+
+    private Bitmap RenderModelThumbnailCore(DqixModelContext context, int maxWidth, int maxHeight, int generation, bool pageBound, CancellationToken token)
+    {
         token.ThrowIfCancellationRequested();
-
         if (context == null || resources == null) return null;
-
         if (!String.IsNullOrEmpty(context.IndexError)) return null;
-
         if (disposed || (pageBound && generation != filterVersion)) throw new OperationCanceledException("Thumbnail page changed.");
-
         maxWidth = Math.Max(1, Math.Min(256, maxWidth));
-
         maxHeight = Math.Max(1, Math.Min(256, maxHeight));
-
         Stopwatch clock = Stopwatch.StartNew();
-
         string inventory = context.InventorySHA256 ?? "";
-
         string fingerprint = null, key = null;
-
         try
-
         {
-
             fingerprint = DqixModelThumbnailRecipe.Fingerprint(context.Id, context.SourceSHA256, context.NativeSHA256, inventory,
-
                 DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, ThumbnailRasterVersion, maxWidth, maxHeight);
-
             key = DqixModelThumbnailRecipe.Key(context.Id, context.SourceSHA256, context.NativeSHA256, inventory,
-
                 DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, ThumbnailRasterVersion, maxWidth, maxHeight);
-
         }
-
         catch (Exception) { return null; }
-
         try
-
         {
-
             if (thumbCache != null)
-
             {
-
                 // Availability failures are cached separately and retried only when the
-
                 // dependency fingerprint changes. A hit never bypasses validation below.
-
                 if (thumbCache.IsFailed(key, fingerprint)) return null;
-
                 Bitmap remembered = thumbCache.CopyMemory(key);
-
                 if (remembered != null)
-
                 {
-
                     try
-
                     {
-
                         thumbMetrics.RecordWarm(clock.Elapsed.TotalMilliseconds);
-
                         return remembered;
-
                     }
-
                     catch (Exception) { }
-
                 }
-
                 Bitmap disk = thumbCache.ReadDisk(key);
-
                 if (disk != null)
-
                 {
-
                     // Revalidate against the live source/context before serving a disk hit:
-
                     // corrupt/stale entries rebuild safely instead of serving old pixels.
-
                     bool valid = false;
-
                     try
-
                     {
-
                         valid = String.Equals(DqixModelResources.Hash(context.SourcePath, token), context.SourceSHA256, StringComparison.OrdinalIgnoreCase) &&
-
                             String.Equals(DqixModelResources.Hash(context.NativePath, token), context.NativeSHA256, StringComparison.OrdinalIgnoreCase);
-
                     }
-
                     catch (Exception) { valid = false; }
-
                     if (!valid) { try { disk.Dispose(); } catch (ObjectDisposedException) { } return null; }
-
                     Bitmap copy = new Bitmap(disk);
-
                     thumbCache.PutMemory(key, disk);
-
                     thumbMetrics.RecordWarm(clock.Elapsed.TotalMilliseconds);
-
                     return copy;
-
                 }
-
             }
-
             // Keyed by exact dependencies, so a stale search's completed work is reusable
-
             // rather than harmful; RefreshGridTiles still guards repaints by generation.
-
             // The result below is discarded when this request went stale mid-load.
-
             if (disposed || (pageBound && generation != filterVersion)) throw new OperationCanceledException("Thumbnail page changed.");
-
-            DqixModelResult result = resources.LoadThumbnail(context, token, null);
-
-            token.ThrowIfCancellationRequested();
-
-            if (disposed || (pageBound && generation != filterVersion)) throw new OperationCanceledException("Thumbnail page changed.");
-
-            // Isolated worker result: the live CurrentResult mesh and its pose buffers
-
-            // are never touched; rest pose needs no Pose() call at all.
-
-            if (result == null || result.Mesh == null || result.Mesh.Parts == null || result.Mesh.Parts.Count == 0)
-
+            DqixModelResult result = null;
+            DqixModelResult restFallback = null;
+            bool hasStatedClips = context.Animations != null && context.Animations.Count > 0;
+            if (hasStatedClips)
             {
-
-                if (thumbCache != null) thumbCache.MarkFailed(key, fingerprint);
-
-                return null;
-
+                // A model with animation clips shows its first clip's good frame (Jay 2026-12-27),
+                // so load the clip geometry and staging. The rest-only conversion is tried only
+                // if the full load fails or leaves no drawable parts.
+                try { result = resources.Load(context, false, token, null); }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception) { result = null; }
+                if (result == null || result.Mesh == null || result.Mesh.Parts == null || result.Mesh.Parts.Count == 0)
+                {
+                    try { restFallback = resources.LoadThumbnail(context, token, null); }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception) { restFallback = null; }
+                    if (restFallback != null && restFallback.Mesh != null && restFallback.Mesh.Parts != null && restFallback.Mesh.Parts.Count > 0)
+                        result = restFallback;
+                }
             }
-
-                DqixModelCamera camera = DqixModelThumbnailFraming.Frame(result.Mesh,
-
-                    DqixModelThumbnailRecipe.CanonicalYaw, DqixModelThumbnailRecipe.CanonicalPitch, maxWidth, maxHeight);
-
-                DqixModelRasterOptions rasterOptions = ThumbnailRasterOptions(maxWidth, maxHeight);
-                DqixModelRasterOptions realOptions = ThumbnailRasterOptions(maxWidth, maxHeight);
-                realOptions.FallbackIgnoreAlphaWhenBlank = false;
-
-                Dictionary<int, DqixModelTexture> textures = ThumbnailTextures(result.Mesh, token);
-
-                DqixModelFrame frame = new DqixModelFrame(maxWidth, maxHeight,
-
-                    rasterOptions.BackgroundR, rasterOptions.BackgroundG, rasterOptions.BackgroundB);
-
-                // First draw the canonical rest frame with its real transparency only. The
-                // ignore-alpha opaque fallback is added later, after the halfway-frame attempt
-                // below, so effect thumbnails keep real transparency whenever any visible pixel
-                // exists. This returns exactly the old result for every model that draws pixels.
-                DqixModelRasterizer.Render(frame, camera, result.Mesh.Parts,
-
-                    delegate(DqixModelPart part) { DqixModelTexture found; return textures.TryGetValue(part.MaterialIndex, out found) ? found : null; },
-
-                    realOptions, token);
-                // Effect and collapsed-rest thumbnails: when the rest frame draws no visible pixel
-                // with its real alpha, try the first clip's halfway frame with its pose and material
-                // animation applied, still with real transparency. All-alpha-0 effects are hidden
-                // at rest and become visible partway through their clip; this shows their real
-                // halfway transparency instead of the opaque ignore-alpha silhouette.
-                if (!frame.HasVisibleGeometry && context.Animations != null && context.Animations.Count > 0)
+            else
+            {
+                // No playable clip: rest pose is the default.
+                result = resources.LoadThumbnail(context, token, null);
+            }
+            token.ThrowIfCancellationRequested();
+            if (disposed || (pageBound && generation != filterVersion)) throw new OperationCanceledException("Thumbnail page changed.");
+            if (result == null || result.Mesh == null || result.Mesh.Parts == null || result.Mesh.Parts.Count == 0)
+            {
+                if (thumbCache != null) thumbCache.MarkFailed(key, fingerprint);
+                return null;
+            }
+            DqixModelRasterOptions rasterOptions = ThumbnailRasterOptions(maxWidth, maxHeight);
+            DqixModelRasterOptions realOptions = ThumbnailRasterOptions(maxWidth, maxHeight);
+            realOptions.FallbackIgnoreAlphaWhenBlank = false;
+            DqixModelMesh mesh = result.Mesh;
+            DqixModelFrame frame;
+            bool pinPrimary = false, pinFallback = false;
+            try
+            {
+                string primaryDirectory = result.CacheDirectory;
+                if (!String.IsNullOrEmpty(primaryDirectory)) { resources.PinCacheDirectory(primaryDirectory); pinPrimary = true; }
+                if (restFallback != null && !Object.ReferenceEquals(restFallback, result))
                 {
-                    DqixModelResult halfway = null;
-                    try { halfway = resources.Load(context, false, token, null); }
-                    catch (OperationCanceledException) { throw; }
-                    catch (Exception) { halfway = null; }
-                    if (halfway != null && halfway.Mesh != null && halfway.Mesh.Clips != null && halfway.Mesh.Clips.Count > 0 && DqixModelSkin.Supported(halfway.Mesh))
+                    string fallbackDirectory = restFallback.CacheDirectory;
+                    if (!String.IsNullOrEmpty(fallbackDirectory) && !String.Equals(fallbackDirectory, primaryDirectory, StringComparison.OrdinalIgnoreCase))
+                    { resources.PinCacheDirectory(fallbackDirectory); pinFallback = true; }
+                }
+                if (mesh.Clips != null && mesh.Clips.Count > 0)
+                {
+                    // Default first clip: try frame 0 with real transparency and its native
+                    // material/pattern frame. When that frame draws no visible pixel, use the
+                    // halfway frame of the same clip (Jay's effect-frame rule).
+                    ApplyThumbnailClipFrame(mesh, 0, 0);
+                    frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, realOptions, token);
+                    if (!frame.HasVisibleGeometry)
                     {
-                        DqixModelClip clip = halfway.Mesh.Clips[0];
-                        double seconds = DqixModelSkin.FirstClipFallbackTime(halfway.Mesh);
-                        int clipFrames = DqixModelSkin.Frames(clip);
-                        double clipRate = DqixModelSkin.SampleRate(clip);
-                        int materialFrame = 0;
-                        if (clipRate > 0) materialFrame = (int)(seconds * clipRate);
-                        if (clipFrames > 0) materialFrame = Math.Max(0, Math.Min(clipFrames - 1, materialFrame));
-                        token.ThrowIfCancellationRequested();
-                        DqixModelSkin.Pose(halfway.Mesh, 0, seconds, true);
-                        if (halfway.Mesh.MaterialTracks.Count > 0 || halfway.Mesh.PatternClips.Count > 0)
-                            DqixModelSkin.ApplyMaterialAnimation(halfway.Mesh, materialFrame);
-                        DqixModelCamera halfwayCamera = DqixModelThumbnailFraming.Frame(halfway.Mesh, DqixModelThumbnailRecipe.CanonicalYaw, DqixModelThumbnailRecipe.CanonicalPitch, maxWidth, maxHeight);
-                        Dictionary<int, DqixModelTexture> halfwayTextures = ThumbnailTextures(halfway.Mesh, token);
-                        DqixModelFrame halfwayFrame = new DqixModelFrame(maxWidth, maxHeight,
-                            rasterOptions.BackgroundR, rasterOptions.BackgroundG, rasterOptions.BackgroundB);
-                        DqixModelRasterizer.Render(halfwayFrame, halfwayCamera, halfway.Mesh.Parts,
-                            delegate(DqixModelPart part) { DqixModelTexture found; return halfwayTextures.TryGetValue(part.MaterialIndex, out found) ? found : null; },
-                            realOptions, token);
-                        if (halfwayFrame.HasVisibleGeometry) frame = halfwayFrame;
+                        double half = DqixModelSkin.FirstClipFallbackTime(mesh);
+                        ApplyThumbnailClipFrame(mesh, 0, half);
+                        frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, realOptions, token);
+                        if (!frame.HasVisibleGeometry)
+                        {
+                            // Blank-model fallbacks (ignore alpha, two-sided, turned yaw) run on
+                            // the clip's own halfway frame, not on the rest shape.
+                            ApplyThumbnailClipFrame(mesh, 0, half);
+                            frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, rasterOptions, token);
+                        }
                     }
                 }
-                // Blank-model fallbacks (Jay 2026-12-23): only when no real-transparency frame
-                // shows visible pixels. First the ignore-alpha retry on the rest frame, then the
-                // first clip's mid pose with the full fallback set (collapsed rest, model 1237).
-                if (!frame.HasVisibleGeometry)
-                    DqixModelRasterizer.Render(frame, camera, result.Mesh.Parts,
-                        delegate(DqixModelPart part) { DqixModelTexture found; return textures.TryGetValue(part.MaterialIndex, out found) ? found : null; },
-                        rasterOptions, token);
-                if (!frame.HasVisibleGeometry && context.Animations != null && context.Animations.Count > 0)
+                else
                 {
-                    DqixModelResult posed = null;
-                    try { posed = resources.Load(context, false, token, null); }
-                    catch (OperationCanceledException) { throw; }
-                    catch (Exception) { posed = null; }
-                    if (posed != null && posed.Mesh != null && posed.Mesh.Clips != null && posed.Mesh.Clips.Count > 0 && DqixModelSkin.Supported(posed.Mesh))
+                    // No playable clip: rest pose. With material animation, try material frame 0
+                    // and the halfway material frame before the ignore-alpha fallback.
+                    DqixModelSkin.RestoreMaterialBase(mesh);
+                    frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, realOptions, token);
+                    if (!frame.HasVisibleGeometry && HasThumbnailMaterialAnimation(mesh))
                     {
-                        double seconds = DqixModelSkin.FirstClipFallbackTime(posed.Mesh);
-                        token.ThrowIfCancellationRequested();
-                        DqixModelSkin.Pose(posed.Mesh, 0, seconds, true);
-                        camera = DqixModelThumbnailFraming.Frame(posed.Mesh, DqixModelThumbnailRecipe.CanonicalYaw, DqixModelThumbnailRecipe.CanonicalPitch, maxWidth, maxHeight);
-                        Dictionary<int, DqixModelTexture> posedTextures = ThumbnailTextures(posed.Mesh, token);
-                        DqixModelRasterizer.Render(frame, camera, posed.Mesh.Parts,
-                            delegate(DqixModelPart part) { DqixModelTexture found; return posedTextures.TryGetValue(part.MaterialIndex, out found) ? found : null; },
-                            rasterOptions, token);
+                        DqixModelSkin.ApplyMaterialAnimation(mesh, 0);
+                        DqixModelFrame materialStart = RenderThumbnailFrame(mesh, maxWidth, maxHeight, realOptions, token);
+                        if (materialStart.HasVisibleGeometry) frame = materialStart;
+                        else
+                        {
+                            int materialFrames = DqixModelSkin.MaterialFrameCount(mesh);
+                            int halfMaterialFrame = materialFrames > 1 ? (materialFrames - 1) / 2 : 0;
+                            DqixModelSkin.ApplyMaterialAnimation(mesh, halfMaterialFrame);
+                            frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, realOptions, token);
+                            if (!frame.HasVisibleGeometry)
+                                frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, rasterOptions, token);
+                        }
+                    }
+                    else if (!frame.HasVisibleGeometry)
+                    {
+                        frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, rasterOptions, token);
                     }
                 }
-
-                token.ThrowIfCancellationRequested();
-
-                Bitmap bitmap = frame.ToBitmap();
-
-                if (thumbCache != null)
-
-                {
-
-                    try { thumbCache.WriteDisk(key, bitmap); } catch (Exception) { }
-
-                    try { thumbCache.ClearFailure(key); } catch (Exception) { }
-
-                    try { thumbCache.PutMemory(key, new Bitmap(bitmap)); } catch (Exception) { }
-
-                }
-
-                thumbMetrics.RecordCold(clock.Elapsed.TotalMilliseconds);
-
-                return bitmap;
-
+            }
+            finally
+            {
+                if (pinPrimary) resources.UnpinCacheDirectory(result.CacheDirectory);
+                if (pinFallback) resources.UnpinCacheDirectory(restFallback.CacheDirectory);
+            }
+            token.ThrowIfCancellationRequested();
+            Bitmap bitmap = frame.ToBitmap();
+            if (thumbCache != null)
+            {
+                try { thumbCache.WriteDisk(key, bitmap); } catch (Exception) { }
+                try { thumbCache.ClearFailure(key); } catch (Exception) { }
+                try { thumbCache.PutMemory(key, new Bitmap(bitmap)); } catch (Exception) { }
+            }
+            thumbMetrics.RecordCold(clock.Elapsed.TotalMilliseconds);
+            return bitmap;
         }
-
         catch (OperationCanceledException) { throw; }
-
         catch (Exception error)
-
         {
-
             Trace.TraceError("Model thumbnail " + context.Source + ": " + error.Message);
-
             // Cache the failure separately under this exact fingerprint so the same broken
-
             // dependency is not re-rendered every paint; a changed fingerprint retries.
-
             if (thumbCache != null && key != null) { try { thumbCache.MarkFailed(key, fingerprint); } catch (Exception) { } }
-
             return null;
-
         }
-
     }
 
     public string ThumbnailMetrics()
@@ -6252,6 +6208,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         if (disposed || IsDisposed) return;
 
+        int initialClip = DqixModelSkin.DefaultClipIndex(mesh);
         changingClip = true;
 
         try
@@ -6263,10 +6220,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
             clipBox.Items.Clear();
 
             clipBox.Items.Add(RestClipLabel);
-
             if (mesh != null) foreach (var clip in mesh.Clips) clipBox.Items.Add(ClipLabel(clip, animationSpeedFactor));
 
-            clipBox.SelectedIndex = 0;
+            clipBox.SelectedIndex = initialClip >= 0 ? initialClip + 1 : 0;
 
             clipBox.EndUpdate();
 
@@ -6296,9 +6252,27 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         SetAdvancedAnimationVisible(false);
 
-        // User playback speed and loop choice survive a model/rig switch and reload.
-        UpdateAnimationControls();
-
+        // Jay 2026-12-27: the viewer's default is the first animation clip in the list; rest pose
+        // is used only when the model has no clip. When the clip's first frame draws no visible
+        // pixel with real transparency, show the halfway frame instead (effect-frame rule).
+        if (mesh != null && mesh.Clips != null && mesh.Clips.Count > 0)
+        {
+            SelectClipIndex(initialClip);
+            if (renderFrame != null && !renderFrame.HasVisibleGeometry)
+            {
+                int frames = DqixModelSkin.Frames(mesh.Clips[initialClip]);
+                if (frames > 1)
+                {
+                    int halfwayFrame = (frames - 1) / 2;
+                    if (halfwayFrame > 0) ShowAnimationFrame(halfwayFrame);
+                }
+            }
+        }
+        else
+        {
+            // User playback speed and loop choice survive a model/rig switch and reload.
+            UpdateAnimationControls();
+        }
     }
 
     void ResetAnimationState()

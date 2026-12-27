@@ -1487,17 +1487,21 @@ public sealed class DqixTileGallery : ScrollableControl
     // (maps/fonts/symbols). Detach references only; the stores still own these bitmaps.
     public static void DetachImages(Control root)
     {
-        if (root.InvokeRequired) throw new InvalidOperationException("Detach thumbnail images on the owning UI thread.");
+        if (root == null) return;
+        // Only thumbnail galleries borrow images from a store; they must be detached on the
+        // thread that owns them. Unrelated controls (for example the text browser, whose handle
+        // a background catalog callback can create) must not abort viewer shutdown.
         DqixTileGallery gallery = root as DqixTileGallery;
         if (gallery != null)
         {
+            if (gallery.InvokeRequired) throw new InvalidOperationException("Detach thumbnail images on the owning UI thread.");
             foreach (DqixTileItem item in gallery.Items) item.Image = null;
             gallery.Invalidate();
         }
         foreach (Control child in root.Controls) DetachImages(child);
     }
     // Disposal path: marshal to the owning UI thread when teardown runs on another thread.
-    // DetachImages itself stays a strict UI-thread check.
+    // Galleries stay a strict UI-thread check; other controls are walked without that check.
     public static void DetachImagesOnOwningThread(Control root)
     {
         if (root == null) return;
@@ -7901,8 +7905,20 @@ public sealed class DqixTextureViewer : Form
             // The index may still be building when the tab is created; collect its tables when it lands.
             AllFilesCatalog.MemberIndexReady += delegate
             {
-                Guard(delegate { TextBrowser.LoadTextMembers(AllFilesCatalog.MemberIndexSnapshot(), DqixArchiveMemberActions.Members); });
-                Guard(delegate { OnMemberIndexReadyForGameplay(); });
+                Action apply = delegate
+                {
+                    Guard(delegate { TextBrowser.LoadTextMembers(AllFilesCatalog.MemberIndexSnapshot(), DqixArchiveMemberActions.Members); });
+                    Guard(delegate { OnMemberIndexReadyForGameplay(); });
+                };
+                // The catalog build reports from a worker thread; create or touch the controls
+                // on the viewer's UI thread only.
+                if (InvokeRequired)
+                {
+                    try { if (IsHandleCreated) BeginInvoke(apply); }
+                    catch (InvalidOperationException) { }
+                    return;
+                }
+                apply();
             };
         }
         tabs.TabPages.Add(textTab);
@@ -13422,6 +13438,17 @@ public sealed class DqixTextBrowser : UserControl
     public void LoadTextMembers(List<DqixCatalogMember> members, Func<string, List<DqixArchiveMemberView>> reader)
     {
         if (members == null || reader == null) return;
+        // A background catalog callback may deliver members before this control has its own
+        // handle. Marshal to the owning form so the handle is created on the UI thread.
+        if (InvokeRequired)
+        {
+            Control owner = FindForm();
+            if (owner != null && owner.IsHandleCreated)
+            {
+                try { owner.BeginInvoke((Action)delegate { LoadTextMembers(members, reader); }); return; }
+                catch (InvalidOperationException) { }
+            }
+        }
         memberReader = reader;
         List<DqixCatalogMember> candidates = new List<DqixCatalogMember>();
         foreach (DqixCatalogMember member in members)

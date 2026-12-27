@@ -5,9 +5,10 @@ Validates the production, source-bound model loader with same-container skeletal
 Run in a fresh Windows PowerShell 5.1 STA process. Uses the verified checkpoint
 and actual native NPC, enemy, object and wolf models. Only fresh test caches,
 fixtures, captures and reports are written; native assets and saved picks are
-never changed. The default view stays at rest and byte-identical; attached
-same-container clips are sampled at the measured source rate, smooth (SRT slerp)
-by default with an optional stepped mode, and are
+never changed. The default view selects the first animation clip when one exists
+and uses the rest pose only when no clip exists (Jay 2026-12-27); explicit Rest pose
+captures stay byte-identical, and attached same-container clips are sampled at the
+measured source rate, smooth (SRT slerp) by default with an optional stepped mode, and are
 same-container evidence only, not certified game-time assignment. Nonunit
 skinning remains an explicit production rejection.
 #>
@@ -167,7 +168,10 @@ function CloneContext($Original,[bool]$Records){
     if($Records){
         $target=Field $clone 'Records'
         foreach($record in (Field $Original 'Records')){
-            $copy=$record.Resolve()|Select-Object *
+            # DqixRow enumerates key/value pairs, so Select-Object * would pipe its entries as an
+            # Object[]; copy the resolved values explicitly instead.
+            $copy=New-Object 'Dqix.Data.DqixRow'
+            foreach($pair in $record.Resolve()){$copy.Add($pair.Key,$pair.Value)}
             $target.Add([DqixCatalogRow]::new($copy))
         }
     }
@@ -437,6 +441,9 @@ try{
     Assert 'Non-animated object context attaches and withholds no same-container clips' ($plain.Animations.Count -eq 0 -and $plain.WithheldAnimations -eq 0 -and $plain.WithheldModels -eq 0)
     Assert 'Non-animated object preview has no clips and no animation assignment' ($plainResult.Mesh.Clips.Count -eq 0 -and $plainResult.AttachedAnimations -eq 0 -and $plainResult.AnimationDisposition -ceq 'none')
     $null=Preview $firstContext
+    $animCombo=$browser.Controls.Find('AnimationClip',$true)[0]
+    Assert 'First animation clip is selected by default after loading an animated model' ($null -ne $animCombo -and $animCombo.Items.Count -ge 2 -and $animCombo.SelectedIndex -eq 1 -and [int](Field $browser 'clipIndex') -eq 0 -and $animCombo.AccessibleDescription.Contains('first animation clip is the default'))
+    $browser.ClearClip()
     $staticCapture=$browser.CaptureFrame(($firstContext.Id+'.png'),[DqixModelBrowser]::ScreenWidth,[DqixModelBrowser]::ScreenHeight)
     $staticHash=(Get-FileHash -LiteralPath $staticCapture).Hash
     $member=$firstContext.Animations[0]
@@ -826,7 +833,7 @@ finally{
     $checks|Export-Csv "$run\assertions.csv" -NoTypeInformation -Encoding UTF8
     $models|ConvertTo-Json -Depth 6|Set-Content "$run\models.json" -Encoding UTF8
     $rejections|ConvertTo-Json -Depth 6|Set-Content "$run\rejections.json" -Encoding UTF8
-    [ordered]@{Passed=(!$failure);Failure=$failure;Assertions=$checks.Count;Models=$models.ToArray();ContextCount=$(if($index){$index.Contexts.Count}else{0});AdmittedOccurrenceRows=$(if($index){$index.AdmittedOccurrenceRows}else{0});MetadataGroupsResolved=$(if($index){$index.MetadataRowsResolved}else{0});InventoryRows=$(if($index){$index.InventoryRows}else{0});Limitations='Rest pose by default; same-container skeletal clips are sampled at source rate with smooth SRT interpolation by default (stepped mode optional) and approximate timing, and are not certified game-time assignment. Nonunit skinning unavailable. No DS fidelity, equipped-player assembly, native export or replacement claim.';PerformanceGate='Not run; parent-owned gate remains pending.';Artifacts=$run}|ConvertTo-Json -Depth 8|Set-Content "$run\report.json" -Encoding UTF8
+    [ordered]@{Passed=(!$failure);Failure=$failure;Assertions=$checks.Count;Models=$models.ToArray();ContextCount=$(if($index){$index.Contexts.Count}else{0});AdmittedOccurrenceRows=$(if($index){$index.AdmittedOccurrenceRows}else{0});MetadataGroupsResolved=$(if($index){$index.MetadataRowsResolved}else{0});InventoryRows=$(if($index){$index.InventoryRows}else{0});Limitations='First animation clip is selected by default when the model has one; rest pose is used only when no clip exists. Same-container skeletal clips are sampled at source rate with smooth SRT interpolation by default (stepped mode optional) and approximate timing, and are not certified game-time assignment. Nonunit skinning unavailable. No DS fidelity, equipped-player assembly, native export or replacement claim.';PerformanceGate='Not run; parent-owned gate remains pending.';Artifacts=$run}|ConvertTo-Json -Depth 8|Set-Content "$run\report.json" -Encoding UTF8
 }
 Write-Host "Model validation artifacts: $run"
 if($failure){throw "Production model validation failed: $failure"}

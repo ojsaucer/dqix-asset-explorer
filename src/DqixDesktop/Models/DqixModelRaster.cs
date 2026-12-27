@@ -1547,6 +1547,42 @@ public static class DqixModelSkin
         return Math.Max(0, last * 0.5);
     }
 
+    // Default clip contract (Jay 2026-12-27): the viewer and thumbnails select the first animation
+    // clip in the list. Rest is the default only when the model has no playable clip. Returns -1
+    // when there is no clip; callers then keep the rest pose.
+    public static int DefaultClipIndex(DqixModelMesh mesh)
+    {
+        return mesh != null && mesh.Clips != null && mesh.Clips.Count > 0 ? 0 : -1;
+    }
+
+    // Material/pattern frame index for a clip time: the clip's uniform source rate drives the
+    // native BTA0/BMA0/BTP0 frame, clamped to the clip frame count (0 for a still or unknown rate).
+    public static int ClipMaterialFrame(DqixModelClip clip, double seconds)
+    {
+        int frames = Frames(clip);
+        double rate = SampleRate(clip);
+        int frame = 0;
+        if (rate > 0 && !double.IsNaN(seconds) && !double.IsInfinity(seconds) && seconds > 0)
+            frame = (int)(seconds * rate);
+        if (frames > 0) frame = Math.Max(0, Math.Min(frames - 1, frame));
+        return frame;
+    }
+
+    // Highest frame count across native material (BTA0/BMA0) tracks and pattern (BTP0) clips;
+    // 0 when the model has no material animation.
+    public static int MaterialFrameCount(DqixModelMesh mesh)
+    {
+        if (mesh == null) return 0;
+        int frames = 0;
+        if (mesh.MaterialTracks != null)
+            foreach (var track in mesh.MaterialTracks)
+                if (track != null && track.Frames > frames) frames = track.Frames;
+        if (mesh.PatternClips != null)
+            foreach (var clip in mesh.PatternClips)
+                if (clip != null && clip.Frames > frames) frames = clip.Frames;
+        return frames;
+    }
+
     public static void Pose(DqixModelMesh mesh, int clipIndex, double seconds)
     {
         Pose(mesh, clipIndex, seconds, true);
