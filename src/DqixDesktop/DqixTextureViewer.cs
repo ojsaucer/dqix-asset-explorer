@@ -2543,7 +2543,11 @@ public sealed class DqixTextureViewer : Form
         {
         int index = Array.IndexOf(SectionNames, section);
         if (index < 0) throw new ArgumentException("Unknown library section.", "section");
-        if (navigating || activeSection == index)
+        // Models keeps activeSection 3 while the attached Monsters or Equipment inspector tab is
+        // selected, so a Models navigation must still return to the Model tab instead of doing nothing.
+        bool attachedInspectorAtModels = index == 3 && inspectorTabs != null && inspectorTabs.SelectedTab != null
+            && inspectorTabs.SelectedTab.Name != "ModelTab";
+        if (navigating || (activeSection == index && !attachedInspectorAtModels))
         {
             // All Files keeps activeSection 8 while a table or script inspector is open, so the
             // All Files entry must still return to its page instead of doing nothing.

@@ -51,6 +51,15 @@
                       "Note":  "Headless off-UI-thread texture viewer disposal check. Builds an off-screen viewer with a loaded gallery thumbnail, disposes it from another thread while the UI thread pumps, and verifies the thumbnail detaches on the owning UI thread while the DetachImages UI-thread guard still refuses direct off-thread calls."
                   },
                   {
+                      "Name":  "tests/agent2/Test-DqixRelatedModelNavigation.ps1",
+                      "Area":  "shell",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Note":  "Headless related-model navigation check for Monsters and Equipment. Opens a related loose model from each attached inspector tab while activeSection is Models, and verifies the Models tab appears at once with the model selected and named, Back returns to the source tab and entity selection, and no ROM path is needed."
+                  },
+                  {
                       "Name":  "tests/coverage/Test-DqixLedgerRoundTrip.ps1",
                       "Area":  "coverage",
                       "Classification":  "rom-free",
