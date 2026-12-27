@@ -167,6 +167,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
     string treeStateKey = "";
     readonly Forms.TrackBar animationScrub = new Forms.TrackBar();
     readonly Forms.Label noClipsLabel = new Forms.Label();
+    readonly Forms.Label noMatchLabel = new Forms.Label();
+    readonly Forms.Button clearSearch = new Forms.Button();
+    Forms.TableLayoutPanel noMatchPanel;
     readonly Forms.TextBox meshInfo = new Forms.TextBox();
     readonly Forms.TrackBar lightAngle = new Forms.TrackBar();
     readonly Forms.Label lightAngleLabel = new Forms.Label();
@@ -766,6 +769,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
     }
 
     public void ShowDetails(bool value) { provenance.Visible = detailTools.Visible = value; detailRow.Height = value ? 185 : 0; }
+    public bool NoMatchVisible { get { return noMatchPanel != null && noMatchPanel.Visible; } }
+    public string NoMatchText { get { return noMatchLabel.Text ?? ""; } }
+    public bool HasClearSearch { get { return noMatchPanel != null && noMatchPanel.Visible && clearSearch.Parent != null; } }
 
     // Renderer-neutral introspection so the validation harness no longer reflects WPF internals.
 
@@ -1909,7 +1915,16 @@ public sealed class DqixModelBrowser : Forms.UserControl
         controls.SizeChanged += delegate { fitStageSplit(); };
         var split = new Forms.SplitContainer { Width = 900, Dock = Forms.DockStyle.Fill, SplitterDistance = 260 };
         var browserListHost = new Forms.Panel { Dock = Forms.DockStyle.Fill, Name = "ModelListHost" };
-        browserListHost.Controls.Add(choices); browserListHost.Controls.Add(modelGrid);
+        noMatchLabel.Name = "ModelNoMatch"; noMatchLabel.AutoSize = true; noMatchLabel.MaximumSize = new System.Drawing.Size(720, 0); noMatchLabel.Anchor = Forms.AnchorStyles.None; noMatchLabel.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
+        themeMutedLabels.Add(noMatchLabel);
+        clearSearch.Name = "ModelClearSearch"; clearSearch.Text = "Clear search"; clearSearch.AutoSize = true; clearSearch.AccessibleName = "Clear model search"; clearSearch.Anchor = Forms.AnchorStyles.None;
+        clearSearch.Click += delegate { SetSharedQuery(""); };
+        noMatchPanel = new Forms.TableLayoutPanel { Name = "ModelNoMatchPanel", Dock = Forms.DockStyle.Fill, Visible = false, ColumnCount = 1, RowCount = 2 };
+        noMatchPanel.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
+        noMatchPanel.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Percent, 50));
+        noMatchPanel.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
+        noMatchPanel.Controls.Add(noMatchLabel, 0, 0); noMatchPanel.Controls.Add(clearSearch, 0, 1);
+        browserListHost.Controls.Add(choices); browserListHost.Controls.Add(modelGrid); browserListHost.Controls.Add(noMatchPanel);
         split.Panel1.Controls.Add(browserListHost); split.Panel1.Controls.Add(browserFilterBar); split.Panel2.Controls.Add(stageSplit); Controls.Add(split);
 
         searchTimer.Interval = 200; searchTimer.Tick += delegate { searchTimer.Stop(); Filter(); };
@@ -2364,6 +2379,15 @@ public sealed class DqixModelBrowser : Forms.UserControl
             (text == "" || context.Source.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0 || context.OriginalId.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
 
         matchingContextCount = filtered.Count;
+        string trimmedQuery = query.Text.Trim();
+        bool noMatch = index != null && matchingContextCount == 0 && trimmedQuery.Length > 0;
+        if (noMatch)
+        {
+            noMatchLabel.Text = "No models match \"" + trimmedQuery + "\". Clear search to show all " + index.Contexts.Count.ToString("N0", CultureInfo.InvariantCulture) + " models.";
+            noMatchPanel.Visible = true;
+            noMatchPanel.BringToFront();
+        }
+        else noMatchPanel.Visible = false;
 
         if (resetPage) modelPage = 0;
 

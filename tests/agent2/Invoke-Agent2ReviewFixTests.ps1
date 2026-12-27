@@ -430,4 +430,77 @@ if ($Test -eq 'all' -or $Test -eq 'F') {
     }
 }
 
+if ($Test -eq 'all' -or $Test -eq 'S' -or $Test -eq 'S1') {
+    # S1: Models zero-match message with a clear-search action, and shared search visibility on
+    # the Monsters/Equipment inspector tabs with the Models query retained on return.
+    $run = Join-Path ([IO.Path]::GetTempPath()) ('dqix-s1-' + [Guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($run)
+    $env:DQIX_COMPILE_CACHE = Join-Path $run 'compile-cache'
+    if (-not ('DqixModelBrowser' -as [type])) { . (Join-Path $Root 'scripts\CompileAll2.ps1') }
+    $viewer = $null
+    try {
+        $fixture = Join-Path $run 'fixture'; [void][IO.Directory]::CreateDirectory($fixture)
+        $png = Join-Path $fixture 'one.png'
+        $bitmap = [Drawing.Bitmap]::new(4, 4); try { $bitmap.SetPixel(0, 0, [Drawing.Color]::FromArgb(255, 10, 20, 30)); $bitmap.Save($png, [Drawing.Imaging.ImageFormat]::Png) } finally { $bitmap.Dispose() }
+        $pixels = [DqixTextureCatalog]::Read($png)
+        $assets = @([pscustomobject]@{ AssetId = 'asset:one'; SourceTexture = 'One'; PixelHash = $pixels.Hash; Path = $png; ThumbnailPath = $png; Category = 'Test'; Width = '4'; Height = '4'; OccurrenceCount = '1' })
+        $occurrence = [pscustomobject]@{ AssetId = 'asset:one'; CanonicalPath = $png; Source = 'fixture'; Kind = 'tile'; SourcePath = (Join-Path $fixture 'source.bin') }
+        $library = [DqixViewerLibrary]::new([Management.Automation.PSObject[]]$assets, [Management.Automation.PSObject[]]@($occurrence), $fixture, [string[]]@())
+        $library.ModelOptions = New-Object DqixModelOptions
+        $library.ModelOptions.Workspace = $run
+        $library.ModelOptions.CodeDirectory = $Root
+        $library.ModelOptions.CacheDirectory = Join-Path $run 'model-cache'
+        foreach ($name in @('DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs')) {
+            $sha = [Security.Cryptography.SHA256]::Create()
+            $hit = @(Get-ChildItem -LiteralPath (Join-Path $Root 'src\DqixDesktop') -Recurse -File -Filter $name | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Select-Object -First 1)[0]
+            try { $hash = ([BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($hit.FullName))) -replace '-', '').ToLowerInvariant() } finally { $sha.Dispose() }
+            $library.ModelOptions.HelperHashes.Add($name, $hash)
+        }
+        $flags = [Reflection.BindingFlags]'Instance,NonPublic'
+        $browser = [DqixModelBrowser]::new($library, $library.ModelOptions)
+        $null = $browser.Handle
+        $type = $browser.GetType()
+        $index = [DqixModelIndex]::new()
+        foreach ($id in @('a', 'b')) {
+            $context = [DqixModelContext]::new()
+            $context.Id = $id; $context.Source = "Slime_$id.mon"; $context.OriginalId = "fixture-$id"
+            $context.IndexError = 'fixture does not load'
+            $index.Contexts.Add($context)
+        }
+        $browser.UseSelectedTextureOnly($false)
+        $type.GetField('index', $flags).SetValue($browser, $index)
+        $null = $type.GetMethod('Filter', $flags).Invoke($browser, [object[]]@($null))
+        Assert 'S: Models synthetic index shows both models before filtering' ($browser.VisibleContextCount -eq 2 -and -not $browser.NoMatchVisible)
+        $browser.SetSharedQuery('no-such-model')
+        Assert 'S: zero-match Models query shows the message with the query and total' ($browser.NoMatchVisible -and $browser.NoMatchText -eq 'No models match "no-such-model". Clear search to show all 2 models.')
+        Assert 'S: zero-match message offers a clear-search action' ($browser.HasClearSearch -and $null -ne $browser.Controls.Find('ModelClearSearch', $true)[0])
+        $clearButton = $browser.Controls.Find('ModelClearSearch', $true)[0]
+        $clearButton.PerformClick()
+        $queryField = $type.GetField('query', $flags).GetValue($browser)
+        Assert 'S: clear-search action clears the query, restores both models and hides the message' ($queryField.Text -eq '' -and $browser.VisibleContextCount -eq 2 -and -not $browser.NoMatchVisible)
+        $browser.Dispose()
+        $viewer = [DqixTextureViewer]::new($library, (Join-Path $run 'selections'))
+        $viewer.SuppressErrorDialogs = $true
+        $viewer.ShowInTaskbar = $false; $viewer.StartPosition = [Windows.Forms.FormStartPosition]::Manual
+        $viewer.Location = New-Object Drawing.Point(-10000, -10000); $viewer.Size = New-Object Drawing.Size(1100, 700)
+        $viewer.Show(); [Windows.Forms.Application]::DoEvents()
+        $viewer.NavigateTo('Models'); [Windows.Forms.Application]::DoEvents()
+        $searchBox = $viewer.Controls.Find('Search', $true)[0]
+        $searchLabel = $viewer.Controls.Find('SearchLabel', $true)[0]
+        $searchBox.Text = 'Slime'
+        $viewer.GetType().GetMethod('RefreshMatches', $flags).Invoke($viewer, [object[]]@()) | Out-Null
+        [Windows.Forms.Application]::DoEvents()
+        $tabs = $viewer.Controls.Find('InspectorTabs', $true)[0]
+        $tabs.SelectedTab = $tabs.TabPages['MonstersTab']; [Windows.Forms.Application]::DoEvents()
+        Assert 'S: Models search box and label hide on the Monsters inspector tab' (-not $searchBox.Visible -and -not $searchLabel.Visible -and $searchBox.Text -eq 'Slime')
+        $tabs.SelectedTab = $tabs.TabPages['EquipmentItemsTab']; [Windows.Forms.Application]::DoEvents()
+        Assert 'S: Models search box and label hide on the Equipment & Items inspector tab' (-not $searchBox.Visible -and -not $searchLabel.Visible -and $searchBox.Text -eq 'Slime')
+        $tabs.SelectedTab = $tabs.TabPages['ModelTab']; [Windows.Forms.Application]::DoEvents()
+        Assert 'S: returning to Models restores the shared search box with the retained query' ($searchBox.Visible -and $searchLabel.Visible -and $viewer.ActiveQuery -eq 'Slime')
+    } finally {
+        if ($null -ne $viewer) { $viewer.Dispose() }
+        Remove-Item -LiteralPath $run -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 Write-Output "PASS: $($script:checks) checks"

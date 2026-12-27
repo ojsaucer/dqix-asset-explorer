@@ -2710,8 +2710,7 @@ public sealed class DqixTextureViewer : Form
              if (sharedFilters != null)
              {
                  sharedFilters.Visible = true;
-                 search.Visible = index < 6;
-                 if (filterSearchLabel != null) filterSearchLabel.Visible = index < 6;
+                 UpdateSharedSearchVisibility();
              }
                           if (sharedExcludes != null) sharedExcludes.Visible = false;
             excludeSpriteTextures.Checked = state.ExcludeSpriteTextures;
@@ -7826,6 +7825,7 @@ public sealed class DqixTextureViewer : Form
         tabs.SelectedIndexChanged += delegate {
             // Preview pause follows the actual tab selection, including section navigation.
             UpdatePreviewPauseState();
+            UpdateSharedSearchVisibility();
              // Remember the newest non-Research tab so Explore mode can always restore it.
              if (tabs.SelectedTab != researchTab) shellRememberedTab = tabs.SelectedIndex;
              UpdateSectionButtons();
@@ -9420,6 +9420,15 @@ public sealed class DqixTextureViewer : Form
 
     // The two panes and the navigation are applied from the live section, so a collapse chosen by the
     // user survives navigation and a section that needs the whole width is never left half hidden.
+    private void UpdateSharedSearchVisibility()
+    {
+        if (sharedFilters == null) return;
+        bool inspectorAux = inspectorTabs != null && (inspectorTabs.SelectedTab == monstersTab || inspectorTabs.SelectedTab == equipmentTab);
+        bool visible = activeSection < 6 && !inspectorAux;
+        search.Visible = visible;
+        if (filterSearchLabel != null) filterSearchLabel.Visible = visible;
+    }
+
     private void ApplyShellPanels()
     {
         if (browserSplit == null) return;
@@ -9501,6 +9510,7 @@ public sealed class DqixTextureViewer : Form
         }
         if (backToMonsters != null && inspectorTabs != null && inspectorTabs.SelectedTab == monstersTab) backToMonsters.Visible = false;
         if (backToEquipment != null && inspectorTabs != null && inspectorTabs.SelectedTab == equipmentTab) backToEquipment.Visible = false;
+        UpdateSharedSearchVisibility();
         RefreshExportMenu();
     }
 
