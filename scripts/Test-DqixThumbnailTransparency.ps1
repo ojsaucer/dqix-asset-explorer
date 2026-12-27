@@ -115,7 +115,7 @@ try {
     }
     Assert 'Halfway effect pixels use the partial texture alpha (blended with the background)' $blended
 
-    Assert 'Thumbnail raster version is bumped so cached opaque effect thumbnails rebuild' ([DqixModelBrowser]::ThumbnailRasterVersion -eq 'dqix-model-raster-9')
+    Assert 'Thumbnail raster version is bumped so cached opaque effect thumbnails rebuild' ([DqixModelBrowser]::ThumbnailRasterVersion -eq 'dqix-model-raster-10')
     Assert 'Default clip is the first clip; rest only when the mesh has no clip' ([DqixModelSkin]::DefaultClipIndex($mesh) -eq -1 -and [DqixModelSkin]::DefaultClipIndex($null) -eq -1)
     $clipForDefault = New-Object DqixModelClip
     $clipForDefault.Name = 'fx'; $clipForDefault.Duration = 0.25

@@ -3115,7 +3115,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     }
 
     // Bump when the visual thumbnail recipe or raster fallbacks change so cached blanks rebuild.
-    public const string ThumbnailRasterVersion = "dqix-model-raster-9";
+    public const string ThumbnailRasterVersion = "dqix-model-raster-10";
 
     // Thumbnail raster options use the same face and alpha rules as the main preview: single-sided
     // parts cull back faces, double-sided parts render both faces, and real alpha stays in use.
@@ -3386,6 +3386,15 @@ public sealed class DqixModelBrowser : Forms.UserControl
                             // the clip's own halfway frame, not on the rest shape.
                             ApplyThumbnailClipFrame(mesh, 0, half);
                             frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, rasterOptions, token);
+                            if (!frame.HasVisibleGeometry)
+                            {
+                                // A clip whose frames all collapse to one point (model b010011)
+                                // draws no pixel in any clip attempt: restore the rest pose and
+                                // try its ignore-alpha render before leaving the tile blank.
+                                DqixModelSkin.RestoreMaterialBase(mesh);
+                                if (DqixModelSkin.Supported(mesh)) DqixModelSkin.Pose(mesh, -1, 0, true);
+                                frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, rasterOptions, token);
+                            }
                         }
                     }
                 }
