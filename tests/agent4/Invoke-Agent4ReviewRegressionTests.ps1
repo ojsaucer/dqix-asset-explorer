@@ -792,6 +792,28 @@ function Test-EquipmentStage {
         $library = [DqixViewerLibrary]::new([Dqix.Data.DqixRow[]]@(), [Dqix.Data.DqixRow[]]@(), $build, [string[]]@())
         $library.ModelOptions = New-Object DqixModelOptions
         $library.ModelOptions.Workspace = $build
+        if ([DqixTextureViewer].GetMethod('ExportEquipmentSetTo')) {
+            $inventoryPath = Join-Path $run 'equipment-inventory.json'
+            $spec = @{ ResourceId='fat:0'; OriginalFilename='member.bin'; OriginalPath='data/member.bin'; Category='code'; Format='CODE'; Size=$bytes.Length; Sha=$row.SHA256; Parent='' }
+            New-InventoryFile $inventoryPath (Get-Sha256Bytes ([IO.File]::ReadAllBytes($rom))) @($spec)
+            $viewer = [DqixTextureViewer]::new($library, (Join-Path $run 'equipment-selections'))
+            try {
+                $viewer.SuppressErrorDialogs = $true
+                $viewer.AllFilesBrowser.SetRomPath($rom)
+                $viewer.AllFilesBrowser.SetInventoryPath($inventoryPath)
+                Check ($viewer.AllFilesBrowser.LoadInventory($inventoryPath)) 'synthetic inventory loads'
+                $entry = New-Object 'Dqix.Working.DqixEquipmentItemExportEntry'
+                $entry.ResourceId = 'fat:0'; $entry.Kind = 'model'; $entry.EntityId = 'equipment:1'
+                $destination = Join-Path $run 'equipment-output'
+                [void][IO.Directory]::CreateDirectory($destination)
+                $result = $viewer.ExportEquipmentSetTo([Dqix.Working.DqixEquipmentItemExportEntry[]]@($entry), $destination)
+                Check ($result -match 'exported 1 related resource') $result
+                $file = Join-Path $destination 'model_member.bin'
+                Check ((Get-Sha256Bytes ([IO.File]::ReadAllBytes($file))) -eq $row.SHA256) 'export preserves member bytes'
+                Check ((Get-Content (Join-Path $destination 'manifest.sha256') -Raw).Trim() -ceq ($row.SHA256 + '  model_member.bin')) 'manifest binds the member hash'
+            } finally { $viewer.Dispose() }
+            return
+        }
         $stage = [DqixTextureViewer].GetMethod('StageExternalMember', [Reflection.BindingFlags]'Static,NonPublic').Invoke($null, @($library))
         $page.SetWorkspace($build)
         $page.SetRomPath($rom)
@@ -894,15 +916,26 @@ function Test-CatalogOrder {
 
 function Test-MapWait {
     $viewer = Read-Source 'src/DqixDesktop/DqixTextureViewer.cs'
-    $blocks = [regex]::Matches($viewer, '(?s)MapView\.(Geometry|Scene)Action\s*=\s*delegate.*?\n        \};')
+    $blocks = [regex]::Matches($viewer, '(?s)MapView\.(Geometry|Scene)(?:Task)?Action\s*=\s*delegate.*?\n        \};')
     $blocking = @($blocks | Where-Object { $_.Value -match 'GetAwaiter\(\)\.GetResult\(\)|CancellationToken\.None' })
     Check ($blocks.Count -eq 2) 'map delegate wiring changed; review the two async paths'
     Check ($blocking.Count -eq 0) ('blocking or uncancellable map delegates: ' + (($blocking | ForEach-Object { $_.Groups[1].Value }) -join ', '))
+    foreach ($block in $blocks) {
+        Check ($block.Value -match 'CancellationToken token' -and $block.Value -match ', token, includeCollision') 'worker receives the operation token'
+    }
+    $panel = Read-Source 'src/DqixDesktop/Maps/DqixAreaScenes.cs'
+    Check ($panel -match 'await ExportSceneToAsync\(dialog.SelectedPath\)' -and $panel -match 'await ExportGeometryToAsync\(dialog.SelectedPath\)') 'both click paths await export'
 }
 
 function Test-PrepareWait {
     $viewer = Read-Source 'src/DqixDesktop/DqixTextureViewer.cs'
     $body = [regex]::Match($viewer, '(?s)void OpenPreparationDialog\(\).*?\n    \}').Value
+    $start = [DqixTextureViewer].GetMethod('BuildPreparationStartInfo')
+    if ($null -ne $start) {
+        $argsForChild = $start.Invoke($null, @('C:\Synthetic ROMixture.nds', 'C:\Synthetic Workspace')).Arguments
+        Check ($argsForChild -match '(^| )-NoOpen($| )') 'preparation child uses -NoOpen'
+        Check ($body -match 'await RunPreparationAsync\(' -and $viewer -match 'await .*Task.Run\(delegate \{ child.WaitForExit\(\); \}\)') 'preparation awaits child exit off the UI thread'
+    }
     Check ($body.Length -gt 0) 'preparation handler not located'
     Check ($body -notmatch '\.WaitForExit\(' -and ($body -notmatch '"-Prepare ' -or $body -match '-NoOpen')) 'preparation must release the UI thread and avoid opening a second viewer'
 }
@@ -912,13 +945,23 @@ function Test-SingleDestination {
     $dest = Join-Path $parent 'chosen'
     [void][IO.Directory]::CreateDirectory($dest)
     $data = [Text.Encoding]::ASCII.GetBytes(('0123456789abcdef' * 50000))
-    $block = [Agent4ReviewInjector+MoveBlock]::new($dest)
-    try {
-        $res = [DqixCovGapExports]::ExportConvertedRow('fat:0', 'data/member.bin', 'code', 'CODE', 'member.bin', $data, $null, $dest, [Threading.CancellationToken]::None)
-    } finally { $block.Dispose() }
-    Check ($block.Locked -and $res.Status -eq 'refused') ('failed-move injection not exercised: locked=' + $block.Locked + ' ' + $res.Status + ' ' + $res.Message)
+    if ([DqixCovGapExports].GetField('PublishBeforeMoveHook')) {
+        [DqixCovGapExports]::PublishBeforeMoveHook = [Action[string]]{ param($folder) throw 'QA injected publish failure' }
+        try {
+            $res = [DqixCovGapExports]::ExportConvertedRow('fat:0', 'data/member.bin', 'code', 'CODE', 'member.bin', $data, $null, $dest, [Threading.CancellationToken]::None)
+        } finally { [DqixCovGapExports]::PublishBeforeMoveHook = $null }
+        Check ($res.Status -eq 'refused' -and $res.Message -match 'QA injected publish failure') ('publish fault not reached: ' + $res.Message)
+    } else {
+        $block = [Agent4ReviewInjector+MoveBlock]::new($dest)
+        try {
+            $res = [DqixCovGapExports]::ExportConvertedRow('fat:0', 'data/member.bin', 'code', 'CODE', 'member.bin', $data, $null, $dest, [Threading.CancellationToken]::None)
+        } finally { $block.Dispose() }
+        Check ($block.Locked -and $res.Status -eq 'refused') ('failed-move injection not exercised: locked=' + $block.Locked + ' ' + $res.Status + ' ' + $res.Message)
+    }
     Check ([IO.Directory]::Exists($dest)) ('failed move lost the selected empty folder: ' + $res.Message)
     Check ([IO.Directory]::GetFileSystemEntries($dest).Length -eq 0) 'failed move left content in the selected folder'
+    $good = [DqixCovGapExports]::ExportConvertedRow('fat:0', 'data/member.bin', 'code', 'CODE', 'member.bin', $data, $null, $dest, [Threading.CancellationToken]::None)
+    Check ($good.Status -eq 'pass' -and [IO.File]::Exists((Join-Path $dest 'provenance.json'))) ('retry into the saved folder failed: ' + $good.Message)
 }
 
 function Test-BatchDestination {
@@ -939,12 +982,12 @@ function Test-BatchDestination {
 }
 
 $tests = @(
-    @{ Id = 'A'; Name = 'Equipment stage under a separate runtime root'; Function = 'Test-EquipmentStage'; Needs = 'Real staging and raw export with source adapter instead of picker.' },
+    @{ Id = 'A'; Name = 'Equipment stage under a separate runtime root'; Function = 'Test-EquipmentStage'; Needs = 'Separate roots with the headless export entry point when present.' },
     @{ Id = 'C'; Name = 'Portable semantic producer'; Function = 'Test-SemanticProducer'; Needs = 'Project and host source contract plus missing-index control. Portable workflow is separate.' },
     @{ Id = 'D'; Name = 'Startup waits for package scan'; Function = 'Test-CatalogOrder'; Needs = 'Hidden host, synthetic one-member archive.' },
     @{ Id = 'E.map'; Name = 'Map export responsiveness'; Function = 'Test-MapWait'; Needs = 'Source contract only.' },
     @{ Id = 'E.prepare'; Name = 'In-app preparation responsiveness'; Function = 'Test-PrepareWait'; Needs = 'Source contract only.' },
-    @{ Id = 'F.single'; Name = 'Single export destination ownership'; Function = 'Test-SingleDestination'; Needs = 'Windows rename fault injection on a temporary staging directory.' },
+    @{ Id = 'F.single'; Name = 'Single export destination ownership'; Function = 'Test-SingleDestination'; Needs = 'Windows rename fault or publish hook, depending on product revision.' },
     @{ Id = 'F.batch'; Name = 'Zero-write batch destination ownership'; Function = 'Test-BatchDestination'; Needs = 'Synthetic ROM and an existing empty folder.' },
     @{ Id = '1.1'; Name = 'ROM handoff and metadata without a source'; Function = 'Test-1_1'; Needs = 'Static handoff check + synthetic ROM; full picker/CLI handoff proof needs the Windows app on Jay screen and a real ROM.' },
     @{ Id = '1.2'; Name = 'Member index cache validation'; Function = 'Test-1_2'; Needs = 'Behavioural cache validation; scan-latch race and real rebuild need a prepared workspace with packages.' },
