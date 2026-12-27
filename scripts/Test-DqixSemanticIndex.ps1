@@ -48,7 +48,7 @@ function Check-Index([string]$dir, [string]$workspace, [bool]$expectState) {
     Assert ($manifest.SchemaVersion -eq 1) 'manifest SchemaVersion'
     Assert ($manifest.Status -eq 'complete') 'manifest Status complete'
     Assert ($manifest.RomSHA256 -eq $cp.RomSHA256) 'manifest RomSHA256 matches checkpoint'
-    Assert ($index.Generator -eq 'DqixSemanticIndexGenerator/1.2') "index Generator 1.2, got $($index.Generator)"
+    Assert ($index.Generator -eq 'DqixSemanticIndexGenerator/1.3') "index Generator 1.3, got $($index.Generator)"
     Assert ($manifest.Output.SHA256 -eq (Sha256File $indexPath)) 'manifest output sha256 matches index file'
     Assert ([int]$manifest.Output.Bytes -eq (Get-Item -LiteralPath $indexPath).Length) 'manifest output byte count'
     foreach ($ev in $manifest.Evidence) {
@@ -72,7 +72,7 @@ function Check-Index([string]$dir, [string]$workspace, [bool]$expectState) {
     Assert ($index.Entities.Count -eq 2560) "2560 entities, got $($index.Entities.Count)"
     Assert ($index.Counts.Entities -eq 2560) 'Counts.Entities 2560'
     Assert ($index.Counts.VerifiedNames -eq 12795) "Counts.VerifiedNames 12795, got $($index.Counts.VerifiedNames)"
-    Assert ($index.Counts.Inferred -eq 13627) "Counts.Inferred 13627, got $($index.Counts.Inferred)"
+    Assert ($index.Counts.Inferred -eq 15537) "Counts.Inferred 15537, got $($index.Counts.Inferred)"
     Assert ($index.Counts.Ambiguous -eq 6) "Counts.Ambiguous 6 (3 shared visual asset links x 2 entity sets), got $($index.Counts.Ambiguous)"
     if ($expectState) {
         $statePath = Join-Path $dir 'state.json'
@@ -314,21 +314,21 @@ function Check-Index([string]$dir, [string]$workspace, [bool]$expectState) {
         Assert ($equipNamesByLang[$lang] -eq 944) "944 equipment names in $lang"
         Assert ($itemNamesByLang[$lang] -eq 1178) "1178 item names in $lang"
     }
-    Assert ($equipAvail['verified'] -eq 5 -and $equipAvail['inferred'] -eq 706 -and -not $equipAvail.ContainsKey('ambiguous') -and -not $equipAvail.ContainsKey('shared-visual-asset') -and $equipAvail['no-dedicated-model'] -eq 233) 'equipment model classes 5/706/0/0/233'
-    Assert ($itemAvail['verified'] -eq 5 -and $itemAvail['inferred'] -eq 706 -and -not $itemAvail.ContainsKey('ambiguous') -and -not $itemAvail.ContainsKey('shared-visual-asset') -and $itemAvail['no-dedicated-model'] -eq 467) 'item model classes 5/706/0/0/467'
-    Assert ($equipIconLinked -eq 753 -and $itemIconLinked -eq 985) "icon linked equipment 753 item 985, got $equipIconLinked/$itemIconLinked"
-    Assert ($equipSharedAssets -eq 152 -and $itemSharedAssets -eq 152) "shared visual asset links 152 per set, got $equipSharedAssets/$itemSharedAssets"
+    Assert ($equipAvail['verified'] -eq 5 -and $equipAvail['inferred'] -eq 887 -and -not $equipAvail.ContainsKey('ambiguous') -and -not $equipAvail.ContainsKey('shared-visual-asset') -and $equipAvail['no-dedicated-model'] -eq 52) 'equipment model classes 5/887/0/0/52'
+    Assert ($itemAvail['verified'] -eq 5 -and $itemAvail['inferred'] -eq 887 -and -not $itemAvail.ContainsKey('ambiguous') -and -not $itemAvail.ContainsKey('shared-visual-asset') -and $itemAvail['no-dedicated-model'] -eq 286) 'item model classes 5/887/0/0/286'
+    Assert ($equipIconLinked -eq 944 -and $itemIconLinked -eq 1176) "icon linked equipment 944 item 1176, got $equipIconLinked/$itemIconLinked"
+    Assert ($equipSharedAssets -eq 182 -and $itemSharedAssets -eq 182) "shared visual asset links 182 per set, got $equipSharedAssets/$itemSharedAssets"
     Assert ($equipMultiModel -gt 0 -and $itemMultiModel -gt 0) 'many-to-many: items carry more than one model link (field+menu)'
-    Assert ($equipUnresolvedEntities -eq 244 -and $itemUnresolvedEntities -eq 478) "explicit unresolved entity counts 244/478, got $equipUnresolvedEntities/$itemUnresolvedEntities"
+    Assert ($equipUnresolvedEntities -eq 52 -and $itemUnresolvedEntities -eq 286) "explicit unresolved entity counts 52/286, got $equipUnresolvedEntities/$itemUnresolvedEntities"
     $cov = $manifest.EquipmentItemCoverage
     Assert ($null -ne $cov) 'manifest EquipmentItemCoverage present'
     Assert ($cov.Equipment.Definitions -eq 944 -and $cov.Items.Definitions -eq 1178) 'manifest coverage definitions'
-    Assert ($cov.Equipment.ModelClasses.verified -eq 5 -and $cov.Equipment.ModelClasses.inferred -eq 706 -and $cov.Equipment.ModelClasses.ambiguous -eq 0 -and $cov.Equipment.ModelClasses.shared_visual_asset -eq 0 -and $cov.Equipment.ModelClasses.no_dedicated_model -eq 233) 'manifest equipment model classes'
-    Assert ($cov.Items.ModelClasses.verified -eq 5 -and $cov.Items.ModelClasses.inferred -eq 706 -and $cov.Items.ModelClasses.ambiguous -eq 0 -and $cov.Items.ModelClasses.shared_visual_asset -eq 0 -and $cov.Items.ModelClasses.no_dedicated_model -eq 467) 'manifest item model classes'
-    Assert ($cov.Equipment.IconLinked -eq 753 -and $cov.Equipment.IconMissing -eq 191 -and $cov.Items.IconLinked -eq 985 -and $cov.Items.IconMissing -eq 193) 'manifest icon coverage'
-    Assert ($cov.Equipment.SharedVisualAssetLinks -eq 152 -and $cov.Items.SharedVisualAssetLinks -eq 152) 'manifest shared visual asset links'
+    Assert ($cov.Equipment.ModelClasses.verified -eq 5 -and $cov.Equipment.ModelClasses.inferred -eq 887 -and $cov.Equipment.ModelClasses.ambiguous -eq 0 -and $cov.Equipment.ModelClasses.shared_visual_asset -eq 0 -and $cov.Equipment.ModelClasses.no_dedicated_model -eq 52) 'manifest equipment model classes'
+    Assert ($cov.Items.ModelClasses.verified -eq 5 -and $cov.Items.ModelClasses.inferred -eq 887 -and $cov.Items.ModelClasses.ambiguous -eq 0 -and $cov.Items.ModelClasses.shared_visual_asset -eq 0 -and $cov.Items.ModelClasses.no_dedicated_model -eq 286) 'manifest item model classes'
+    Assert ($cov.Equipment.IconLinked -eq 944 -and $cov.Equipment.IconMissing -eq 0 -and $cov.Items.IconLinked -eq 1176 -and $cov.Items.IconMissing -eq 2) 'manifest icon coverage'
+    Assert ($cov.Equipment.SharedVisualAssetLinks -eq 182 -and $cov.Items.SharedVisualAssetLinks -eq 182) 'manifest shared visual asset links'
     Assert ($cov.Equipment.UnresolvedCount -eq $equipUnresolvedEntities -and $cov.Items.UnresolvedCount -eq $itemUnresolvedEntities) 'manifest unresolved entity counts'
-    Assert (@($cov.Unresolved).Count -eq 478) "manifest equipment/item unresolved list 478, got $(@($cov.Unresolved).Count)"
+    Assert (@($cov.Unresolved).Count -eq 286) "manifest equipment/item unresolved list 286, got $(@($cov.Unresolved).Count)"
     Assert (@($cov.TableNotes | Where-Object { $_ -like '*itemdt_b_es.nat names block holds 180 names for 183 entries*' }).Count -eq 1) 'itemdt_b_es names block note recorded'
     $s6 = $cov.Section6Metadata
     Assert ($null -ne $s6 -and @($cov.NewFields).Count -eq 8) 'manifest section 6 metadata and new fields present'
@@ -336,14 +336,14 @@ function Check-Index([string]$dir, [string]$workspace, [bool]$expectState) {
     Assert ($s6.Fields.Price.verified -eq 831 -and $s6.Fields.Price.unresolved -eq 113) 'section 6 Price counts 831/113'
     Assert ($s6.Fields.VocationCompatibility.inferred -eq 631 -and $s6.Fields.VocationCompatibility.unresolved -eq 313) 'section 6 VocationCompatibility counts 631/313'
     Assert ($s6.Fields.CharacterRestrictions.inferred -eq 944) 'section 6 CharacterRestrictions 944 inferred'
-    Assert ($s6.Fields.TechnicalFilename.verified -eq 5 -and $s6.Fields.TechnicalFilename.inferred -eq 706 -and $s6.Fields.TechnicalFilename.unresolved -eq 233) 'section 6 TechnicalFilename counts 5/706/233'
+    Assert ($s6.Fields.TechnicalFilename.verified -eq 5 -and $s6.Fields.TechnicalFilename.inferred -eq 887 -and $s6.Fields.TechnicalFilename.unresolved -eq 52) 'section 6 TechnicalFilename counts 5/887/52'
     Assert ($s6.Fields.WeaponType.inferred -eq 268 -and $s6.Fields.WeaponType.not_applicable -eq 676) 'section 6 WeaponType counts 268/676'
     Assert ($s6.VocationCompatibilityByCategory.weapon.unresolved -eq 268 -and $s6.VocationCompatibilityByCategory.shield.unresolved -eq 45 -and $s6.VocationCompatibilityByCategory.body.inferred -eq 183 -and $s6.VocationCompatibilityByCategory.accessory.inferred -eq 52) 'section 6 vocation by category'
     Assert ($s6.CharacterRestrictions.Both -eq 823 -and $s6.CharacterRestrictions.MaleOnly -eq 40 -and $s6.CharacterRestrictions.FemaleOnly -eq 81 -and $s6.CharacterRestrictions.Neither -eq 0 -and $s6.CharacterRestrictions.ProtagonistOnly -eq 8 -and $s6.CharacterRestrictions.SexLockNotLiftedByAccessory18048 -eq 20) 'section 6 character restriction breakdown'
-    Assert ($s6.SharedModelGroups.EquipmentWithGroup -eq 0 -and $s6.SharedModelGroups.EquipmentWithoutGroup -eq 944) 'section 6 shared model groups 0/944'
+    Assert ($s6.SharedModelGroups.EquipmentWithGroup -eq 305 -and $s6.SharedModelGroups.EquipmentWithoutGroup -eq 639) 'section 6 shared model groups 305/639'
     Assert ($s6.SellPrice.Included -eq $false -and $s6.SellPrice.Status -eq 'unresolved' -and $s6.SellPrice.WouldSettle.Length -gt 0) 'section 6 SellPrice unresolved with settling evidence'
     Assert ($s6.BeforeAfter.Before.EquipmentUnresolvedEntities -eq 246 -and $s6.BeforeAfter.Before.ItemUnresolvedEntities -eq 480 -and $s6.BeforeAfter.Before.TextureMaterialBindingParseFailures -eq 2) 'section 6 before counts'
-    Assert ($s6.BeforeAfter.After.EquipmentUnresolvedEntities -eq 244 -and $s6.BeforeAfter.After.ItemUnresolvedEntities -eq 478 -and $s6.BeforeAfter.After.TextureMaterialBindingParseFailures -eq 0) 'section 6 after counts'
+    Assert ($s6.BeforeAfter.After.EquipmentUnresolvedEntities -eq 52 -and $s6.BeforeAfter.After.ItemUnresolvedEntities -eq 286 -and $s6.BeforeAfter.After.TextureMaterialBindingParseFailures -eq 0) 'section 6 after counts'
     Assert ($s6.BeforeAfter.Before.VocationCompatibilityNull -eq 944 -and $s6.BeforeAfter.Before.CharacterRestrictionsNull -eq 944 -and $s6.BeforeAfter.Before.TechnicalFilenameAbsent -eq 944) 'section 6 before absent counts'
     foreach ($tid in @('equipment:13028','equipment:20812')) {
         Assert (@($entitiesById[$tid].Metadata.UnresolvedRelationships | Where-Object { $_ -like '*material binding parse failed*' }).Count -eq 0) "no material binding parse failure: $tid"

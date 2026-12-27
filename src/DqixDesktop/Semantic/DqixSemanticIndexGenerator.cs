@@ -13,7 +13,7 @@ using System.Web.Script.Serialization;
 // and the native table layouts verified in tests/tables/monsters/DqixMonstersTable.cs and the owner research wiki.
 public static partial class DqixSemanticIndexGenerator
 {
-    public const string GeneratorName = "DqixSemanticIndexGenerator/1.2";
+    public const string GeneratorName = "DqixSemanticIndexGenerator/1.3";
     public const int SchemaVersion = 1;
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
