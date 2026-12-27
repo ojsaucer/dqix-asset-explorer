@@ -3340,6 +3340,116 @@ public sealed class DqixTextureViewer : Form
         return DispatchMemberFile(file, member.MemberPath, family, directory);
     }
 
+    // A related model opens from the prepared workspace archive first, so a Monsters related-asset
+    // click never asks the resource session for a ROM path. The archive bytes are read without
+    // changing the prepared workspace; the selected member is staged for the Models panel.
+    string OpenModelRow(DqixInventoryRow row, string display)
+    {
+        string workspace = library.ModelOptions == null ? null : library.ModelOptions.Workspace;
+        if (String.IsNullOrEmpty(workspace)) return "Models: no prepared workspace is attached.";
+        string directory = StageExternalMember(library);
+        try
+        {
+            string archiveRelative, memberPath;
+            string file = null;
+            if (TryRowArchiveMember(row, out archiveRelative, out memberPath))
+            {
+                string archivePath = WorkspaceArchivePath(workspace, archiveRelative);
+                if (!String.IsNullOrEmpty(archivePath))
+                {
+                    byte[] memberBytes = TryReadArchiveMember(archivePath, memberPath);
+                    if (memberBytes != null)
+                    {
+                        string target = Path.Combine(directory, ModelRowFileName(row, memberPath));
+                        File.WriteAllBytes(target, memberBytes);
+                        file = target;
+                    }
+                }
+            }
+            else
+            {
+                string loosePath = WorkspaceLoosePath(workspace, row);
+                if (!String.IsNullOrEmpty(loosePath))
+                {
+                    string target = Path.Combine(directory, ModelRowFileName(row, row.OriginalPath));
+                    File.Copy(loosePath, target);
+                    file = target;
+                }
+            }
+            if (String.IsNullOrEmpty(file))
+            {
+                string rom = AllFilesBrowser == null ? null : AllFilesBrowser.RomPath;
+                if (String.IsNullOrEmpty(rom))
+                {
+                    ReleaseStage(directory);
+                    return "Models: " + display + " was not found in the prepared workspace archive for " + row.ResourceId + "; no ROM is open to read it from the ROM.";
+                }
+                if (AllFilesBrowser == null)
+                {
+                    ReleaseStage(directory);
+                    return "Models: the All Files page is not ready.";
+                }
+                file = AllFilesBrowser.MaterializeRow(row, directory);
+            }
+            return DispatchMemberFile(file, display, "model", directory);
+        }
+        catch (Exception)
+        {
+            ReleaseStage(directory);
+            throw;
+        }
+    }
+
+    static string ModelRowFileName(DqixInventoryRow row, string memberPath)
+    {
+        string name = row == null ? "" : (row.OriginalFilename ?? "");
+        if (String.IsNullOrEmpty(name) || name.IndexOf('!') >= 0 || name.IndexOf('/') >= 0 || name.IndexOf('\\') >= 0)
+        {
+            string leaf = (memberPath ?? "").Replace('!', '/').Replace('\\', '/');
+            int slash = leaf.LastIndexOf('/');
+            name = slash >= 0 ? leaf.Substring(slash + 1) : leaf;
+        }
+        foreach (char invalid in Path.GetInvalidFileNameChars()) name = name.Replace(invalid, '_');
+        if (String.IsNullOrEmpty(name) || name == "." || name == "..") name = "model.bmd";
+        return name;
+    }
+
+    static byte[] TryReadArchiveMember(string archivePath, string memberPath)
+    {
+        if (String.IsNullOrEmpty(archivePath) || String.IsNullOrEmpty(memberPath)) return null;
+        string[] parts = memberPath.Replace('!', '/').Replace('\\', '/').Split(new char[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) return null;
+        byte[] bytes = null;
+        try { bytes = File.ReadAllBytes(archivePath); }
+        catch (Exception) { return null; }
+        for (int index = 0; index < parts.Length; index++)
+        {
+            DqixArchiveView view;
+            try { view = DqixArchiveView.Read(bytes, archivePath); }
+            catch (Exception) { return null; }
+            DqixArchiveMember hit = null;
+            foreach (DqixArchiveMember member in view.MemberList)
+            {
+                string name = member.Named ? member.Name : "#" + member.Index;
+                if (ArchivePathPartMatches(parts[index], name, member.Named ? -1 : member.Index)) { hit = member; break; }
+            }
+            if (hit == null) return null;
+            bytes = hit.Data;
+        }
+        return bytes;
+    }
+
+    static bool ArchivePathPartMatches(string requested, string name, int unnamedIndex)
+    {
+        if (String.Equals(requested, name, StringComparison.OrdinalIgnoreCase)) return true;
+        if (unnamedIndex < 0) return false;
+        string trimmed = requested;
+        if (trimmed.EndsWith(".bin", StringComparison.OrdinalIgnoreCase)) trimmed = trimmed.Substring(0, trimmed.Length - 4);
+        if (trimmed.StartsWith("#", StringComparison.Ordinal)) trimmed = trimmed.Substring(1);
+        int parsed;
+        return Int32.TryParse(trimmed, out parsed) && parsed == unnamedIndex;
+    }
+
     // The same dispatch the catalog uses, extended to universal-inventory rows. The row's bytes are
     // materialized into a workspace Staging folder, so opening a member never writes into the
     // prepared build or the system TEMP folder.
@@ -3353,6 +3463,7 @@ public sealed class DqixTextureViewer : Form
         if (route.Viewer == "Maps") return OpenMapRow(row, display);
         if (route.Viewer == "Textures") return OpenTextureRow(row, display);
         if (route.Viewer == "Sprites") return OpenSpriteRow(row, display);
+        if (route.Viewer == "Models") return OpenModelRow(row, display);
         if (route.Viewer == "Movies") return OpenMovieRow(row, display);
         if (route.Viewer == "Packages") return OpenPackageRow(row, display);
         if (route.Viewer == "Fonts") return OpenFontRow(row, display);

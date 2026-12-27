@@ -503,4 +503,61 @@ if ($Test -eq 'all' -or $Test -eq 'S' -or $Test -eq 'S1') {
     }
 }
 
+if ($Test -eq 'all' -or $Test -eq 'S' -or $Test -eq 'S2') {
+    # S2: a Monsters related model row opens from the prepared workspace without a ROM path, and
+    # a missing workspace member gives a named workspace refusal instead of 'ROM path is required'.
+    $run = Join-Path ([IO.Path]::GetTempPath()) ('dqix-s2-' + [Guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($run)
+    $env:DQIX_COMPILE_CACHE = Join-Path $run 'compile-cache'
+    if (-not ('DqixModelBrowser' -as [type])) { . (Join-Path $Root 'scripts\CompileAll2.ps1') }
+    $viewer = $null
+    try {
+        $fixture = Join-Path $run 'fixture'; [void][IO.Directory]::CreateDirectory($fixture)
+        $library = [DqixViewerLibrary]::new([Management.Automation.PSObject[]]@(), [Management.Automation.PSObject[]]@(), $fixture, [string[]]@())
+        $library.ModelOptions = New-Object DqixModelOptions
+        $library.ModelOptions.Workspace = $run
+        $library.ModelOptions.CodeDirectory = $Root
+        $library.ModelOptions.CacheDirectory = Join-Path $run 'model-cache'
+        foreach ($name in @('DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs')) {
+            $sha = [Security.Cryptography.SHA256]::Create()
+            $hit = @(Get-ChildItem -LiteralPath (Join-Path $Root 'src\DqixDesktop') -Recurse -File -Filter $name | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Select-Object -First 1)[0]
+            try { $hash = ([BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($hit.FullName))) -replace '-', '').ToLowerInvariant() } finally { $sha.Dispose() }
+            $library.ModelOptions.HelperHashes.Add($name, $hash)
+        }
+        [void][IO.Directory]::CreateDirectory((Join-Path $run 'UNPACKED\models'))
+        $modelBytes = [Text.Encoding]::ASCII.GetBytes('BMD0' + ('fixture-model-body' * 3))
+        [IO.File]::WriteAllBytes((Join-Path $run 'UNPACKED\models\mon.bmd'), $modelBytes)
+        $inv = Join-Path $run 'inventory.json'
+        New-InventoryFile $inv ('e' * 64) @(
+            @{ ResourceId = 'fat:900'; OriginalFilename = 'mon.bmd'; OriginalPath = 'models/mon.bmd'; Category = 'model'; Format = 'BMD0'; Size = $modelBytes.Length; Sha = ('e' * 64) },
+            @{ ResourceId = 'fat:6451!165!1!5'; OriginalFilename = 'monster_165.bmd'; OriginalPath = 'data/data/pack_lv5/enemy.gp2!165!1!5'; Category = 'model'; Format = 'BMD0'; Size = 32; Sha = ('e' * 64) })
+        $page = New-Object 'Dqix.Working.AllFilesPage'
+        $rowForm = New-Object Windows.Forms.Form
+        $rowForm.ShowInTaskbar = $false; $rowForm.StartPosition = [Windows.Forms.FormStartPosition]::Manual
+        $rowForm.Location = New-Object Drawing.Point(-10000, -10000); $rowForm.Size = New-Object Drawing.Size(900, 600)
+        $rowForm.Controls.Add($page); $rowForm.Show(); [Windows.Forms.Application]::DoEvents()
+        try {
+            $page.SetInventoryPath($inv)
+            [void]$page.LoadInventory($inv)
+            [void]$page.SelectRowById('fat:900')
+            $looseRow = $page.CurrentRow
+            [void]$page.SelectRowById('fat:6451!165!1!5')
+            $archiveRow = $page.CurrentRow
+        } finally { $rowForm.Close(); $rowForm.Dispose() }
+        $viewer = [DqixTextureViewer]::new($library, (Join-Path $run 'selections'))
+        $viewer.SuppressErrorDialogs = $true
+        $viewer.ShowInTaskbar = $false; $viewer.StartPosition = [Windows.Forms.FormStartPosition]::Manual
+        $viewer.Location = New-Object Drawing.Point(-10000, -10000); $viewer.Size = New-Object Drawing.Size(1100, 700)
+        $viewer.Show(); [Windows.Forms.Application]::DoEvents()
+        $looseMessage = $viewer.OpenMember($looseRow)
+        Assert 'S: Monsters related loose model opens from the prepared workspace without a ROM path' ($looseMessage -eq 'Models: mon.bmd' -and $looseMessage -notmatch 'ROM path is required')
+        $archiveMessage = $viewer.OpenMember($archiveRow)
+        Assert 'S: missing Monsters archive model reports a named workspace refusal, not ROM path is required' ($archiveMessage -match 'not found in the prepared workspace archive' -and $archiveMessage -notmatch 'ROM path is required')
+        Assert 'S: viewer model branch uses the workspace archive reader for archive rows' ([IO.File]::ReadAllText((Join-Path $Root 'src\DqixDesktop\DqixTextureViewer.cs')).Contains('TryReadArchiveMember(archivePath, memberPath)') -and [IO.File]::ReadAllText((Join-Path $Root 'src\DqixDesktop\DqixTextureViewer.cs')).Contains('OpenModelRow(row, display)'))
+    } finally {
+        if ($null -ne $viewer) { $viewer.Dispose() }
+        Remove-Item -LiteralPath $run -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 Write-Output "PASS: $($script:checks) checks"
