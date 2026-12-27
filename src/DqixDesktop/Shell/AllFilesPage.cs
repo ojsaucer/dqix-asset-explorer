@@ -2893,14 +2893,9 @@ namespace Dqix.Working
             }
             try
             {
-                DqixExportRules.RequireNewFolder(destinationFolder);
-                string folder = Path.GetFullPath(destinationFolder).TrimEnd('\\', '/');
-                result.Destination = folder;
-                if (!Directory.Exists(folder)) Directory.CreateDirectory(folder);
                 using (DqixResourceSession session = DqixResourceAccess.Open(romPath))
                 {
-                    result = ExportConvertedBatchCore(session, list, folder, token, progress, result);
-                    if (result.Written == 0 && result.Failed == 0) CleanupEmptyBatchFolder(folder, result);
+                    result = RunConvertedBatch(session, list, destinationFolder, token, progress, result);
                     status.Text = "All Files: " + result.Summary;
                     return result;
                 }
@@ -2910,6 +2905,29 @@ namespace Dqix.Working
                 result.Failed = 1; result.Failures.Add(error.Message);
                 status.Text = "All Files: " + result.Summary;
                 return result;
+            }
+        }
+
+        // One publication routine for the synchronous and asynchronous batch paths. It records
+        // whether this operation created the destination folder, removes only paths it owns on a
+        // zero-write result, and never removes a folder the user chose.
+        DqixCovGapExports.DqixConvertedBatchResult RunConvertedBatch(DqixResourceSession session, List<DqixInventoryRow> list, string destinationFolder, CancellationToken token, Action<int, int> progress, DqixCovGapExports.DqixConvertedBatchResult result)
+        {
+            DqixExportRules.RequireNewFolder(destinationFolder);
+            string folder = Path.GetFullPath(destinationFolder).TrimEnd('\\', '/');
+            result.Destination = folder;
+            bool createdByOperation = !Directory.Exists(folder);
+            if (createdByOperation) Directory.CreateDirectory(folder);
+            try
+            {
+                result = ExportConvertedBatchCore(session, list, folder, token, progress, result);
+                if (result.Written == 0 && result.Failed == 0) CleanupEmptyBatchFolder(folder, createdByOperation, result);
+                return result;
+            }
+            catch
+            {
+                CleanupEmptyBatchFolder(folder, createdByOperation, result);
+                throw;
             }
         }
 
@@ -2987,11 +3005,17 @@ namespace Dqix.Working
             return result;
         }
 
-        static void CleanupEmptyBatchFolder(string folder, DqixCovGapExports.DqixConvertedBatchResult result)
+        static void CleanupEmptyBatchFolder(string folder, bool createdByOperation, DqixCovGapExports.DqixConvertedBatchResult result)
         {
             try
             {
                 if (result != null && !String.IsNullOrEmpty(result.ManifestPath) && File.Exists(result.ManifestPath)) File.Delete(result.ManifestPath);
+                if (result != null) result.ManifestPath = "";
+            }
+            catch (Exception) { }
+            if (!createdByOperation) return;
+            try
+            {
                 if (!String.IsNullOrEmpty(folder) && Directory.Exists(folder) && Directory.GetFileSystemEntries(folder).Length == 0) Directory.Delete(folder);
             }
             catch (Exception) { }
@@ -3038,11 +3062,7 @@ namespace Dqix.Working
                     using (DqixResourceSession session = DqixResourceAccess.Open(targetRom))
                     {
                         result = new DqixCovGapExports.DqixConvertedBatchResult { Destination = destination, Total = list.Count };
-                        DqixExportRules.RequireNewFolder(destination);
-                        string folder = Path.GetFullPath(destination).TrimEnd('\\', '/');
-                        result.Destination = folder;
-                        if (!Directory.Exists(folder)) Directory.CreateDirectory(folder);
-                        result = ExportConvertedBatchCore(session, list, folder, token, delegate(int done, int total)
+                        result = RunConvertedBatch(session, list, destination, token, delegate(int done, int total)
                         {
                             if (IsDisposed) return;
                             try

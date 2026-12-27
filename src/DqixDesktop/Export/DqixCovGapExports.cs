@@ -1362,6 +1362,62 @@ public static class DqixCovGapExports
         try { if (Directory.Exists(path)) Directory.Delete(path, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
+    // Removes only paths this export operation owns: its staging folder, the empty destination
+    // folder it created, and empty parent folders it created. A chosen folder stays in place.
+    static void CleanupFailedSingleExport(string partial, string folder, bool destinationExisted, List<string> createdParents)
+    {
+        if (partial != null) DeletePartial(partial);
+        if (!destinationExisted && !String.IsNullOrEmpty(folder))
+        {
+            try { if (Directory.Exists(folder) && Directory.GetFileSystemEntries(folder).Length == 0) Directory.Delete(folder); }
+            catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+        if (createdParents == null) return;
+        foreach (string created in createdParents)
+        {
+            try { if (Directory.Exists(created) && Directory.GetFileSystemEntries(created).Length == 0) Directory.Delete(created); }
+            catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    // Test seam: runs immediately before a completed export is published into its destination.
+    // A test can throw here to prove the destination ownership rule before any move happens.
+    public static Action<string> PublishBeforeMoveHook;
+
+    // Publishes the completed entries into an existing empty folder the user chose. The folder
+    // itself stays in place. If a move fails, only the entries this operation already moved are
+    // removed, so the user's original empty folder is left empty and intact.
+    static void PublishIntoExistingEmptyFolder(string partial, string folder)
+    {
+        List<string> moved = new List<string>();
+        try
+        {
+            foreach (string entry in Directory.GetFileSystemEntries(partial))
+            {
+                string name = Path.GetFileName(entry);
+                string target = Path.Combine(folder, name);
+                if (File.Exists(target) || Directory.Exists(target))
+                    throw new IOException("Export refused: destination already holds " + name + ".");
+                if (Directory.Exists(entry)) Directory.Move(entry, target); else File.Move(entry, target);
+                moved.Add(target);
+            }
+        }
+        catch
+        {
+            for (int i = moved.Count - 1; i >= 0; i--)
+            {
+                try
+                {
+                    if (Directory.Exists(moved[i])) Directory.Delete(moved[i], true);
+                    else if (File.Exists(moved[i])) File.Delete(moved[i]);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+            throw;
+        }
+    }
+
     // Convert one row into a new or empty destination folder. The conversion runs in a private
     // partial folder inside it; only a complete result (converter files + provenance.json) is moved
     // into the destination. A refusal, failure or cancel removes the partial folder and leaves no
@@ -1386,6 +1442,7 @@ public static class DqixCovGapExports
         string folder = null;
         bool destinationExisted = false;
         bool moved = false;
+        List<string> createdParents = new List<string>();
         try
         {
             token.ThrowIfCancellationRequested();
@@ -1393,11 +1450,13 @@ public static class DqixCovGapExports
             DqixExportRules.RequireNewFolder(destinationFolder);
             folder = Path.GetFullPath(destinationFolder).TrimEnd('\\', '/');
             result.Folder = folder;
-            destinationExisted = Directory.Exists(folder);
-            if (!destinationExisted) Directory.CreateDirectory(folder);
             string parent = Path.GetDirectoryName(folder);
             if (String.IsNullOrEmpty(parent)) throw new InvalidDataException("The destination folder has no parent folder: " + folder);
+            string cursor = parent;
+            while (!String.IsNullOrEmpty(cursor) && !Directory.Exists(cursor)) { createdParents.Add(cursor); cursor = Path.GetDirectoryName(cursor); }
             if (!Directory.Exists(parent)) Directory.CreateDirectory(parent);
+            destinationExisted = Directory.Exists(folder);
+            if (!destinationExisted) Directory.CreateDirectory(folder);
             partial = Path.Combine(parent, Path.GetFileName(folder) + ".dqix-partial-" + Guid.NewGuid().ToString("N").Substring(0, 12));
             Directory.CreateDirectory(partial);
             string sourceName = String.IsNullOrEmpty(originalPath) ? (originalFilename ?? "") : originalPath;
@@ -1427,28 +1486,39 @@ public static class DqixCovGapExports
             provenance.Append("\r\n  ]\r\n}\r\n");
             File.WriteAllText(Path.Combine(partial, "provenance.json"), provenance.ToString(), new UTF8Encoding(false));
             token.ThrowIfCancellationRequested();
-            if (Directory.Exists(folder))
+            if (Directory.Exists(folder) && Directory.GetFileSystemEntries(folder).Length != 0)
+                throw new IOException("Export refused: destination already holds files.");
+            Action<string> beforePublish = PublishBeforeMoveHook;
+            if (beforePublish != null) beforePublish(folder);
+            if (destinationExisted)
             {
-                if (Directory.GetFileSystemEntries(folder).Length != 0) throw new IOException("Export refused: destination already holds files.");
-                Directory.Delete(folder);
+                // The user chose this empty folder. Keep it in place and publish the completed
+                // staging entries into it, rolling back only entries this operation moved.
+                PublishIntoExistingEmptyFolder(partial, folder);
+                DeletePartial(partial);
+                moved = true; partial = null;
             }
-            Directory.Move(partial, folder);
-            moved = true; partial = null;
+            else
+            {
+                // This operation created the empty destination. Replace that owned empty folder
+                // with the completed staging folder in one move.
+                if (Directory.Exists(folder)) Directory.Delete(folder);
+                Directory.Move(partial, folder);
+                moved = true; partial = null;
+            }
             result.Status = "pass";
             result.Message = route.Description + "; " + result.Files.Count.ToString(Inv) + " file(s); provenance.json written";
             return result;
         }
         catch (OperationCanceledException)
         {
-            if (partial != null) DeletePartial(partial);
-            if (!moved && folder != null) { try { if (Directory.Exists(folder) && !destinationExisted && Directory.GetFileSystemEntries(folder).Length == 0) Directory.Delete(folder); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+            CleanupFailedSingleExport(partial, folder, destinationExisted, createdParents);
             result.Status = "cancelled"; result.Message = "Export cancelled; no partial output was left.";
             return result;
         }
         catch (Exception error)
         {
-            if (partial != null) DeletePartial(partial);
-            if (!moved && folder != null) { try { if (Directory.Exists(folder) && !destinationExisted && Directory.GetFileSystemEntries(folder).Length == 0) Directory.Delete(folder); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+            CleanupFailedSingleExport(partial, folder, destinationExisted, createdParents);
             result.Status = "refused"; result.Message = error.Message;
             return result;
         }

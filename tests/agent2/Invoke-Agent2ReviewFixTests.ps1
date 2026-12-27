@@ -363,4 +363,71 @@ public static class Agent2ExportGate {
     }
 }
 
+if ($Test -eq 'all' -or $Test -eq 'F') {
+    # F: the converted exporter never removes a folder the user chose; ownership is recorded and
+    # both batch paths share one publication routine. Cancel before the first write and inject a
+    # failure just before the final move.
+    $run = Join-Path ([IO.Path]::GetTempPath()) ('dqix-f-' + [Guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($run)
+    $env:DQIX_COMPILE_CACHE = Join-Path $run 'compile-cache'
+    if (-not ('DqixCovGapExports' -as [type])) { . (Join-Path $Root 'scripts\CompileAll2.ps1') }
+    $page = $null; $form = $null
+    try {
+        $bytes = New-Object 'byte[]' 64
+        for ($i = 0; $i -lt 64; $i++) { $bytes[$i] = [byte]$i }
+        # Single exporter: existing empty user folder survives a failure injected before the move.
+        $existingSingle = Join-Path $run 'existing-single'; [void][IO.Directory]::CreateDirectory($existingSingle)
+        [DqixCovGapExports]::PublishBeforeMoveHook = [Action[string]]{ param($folder) throw 'injected failure before final move' }
+        try { $failedSingle = [DqixCovGapExports]::ExportConvertedRow('fat:0', 'data/member.bin', 'code', 'CODE', 'member.bin', $bytes, $null, $existingSingle, [Threading.CancellationToken]::None) }
+        finally { [DqixCovGapExports]::PublishBeforeMoveHook = $null }
+        Assert 'F: failure injected before the single export move is reported' ($failedSingle.Status -eq 'refused' -and $failedSingle.Message -match 'injected failure before final move')
+        Assert 'F: existing empty folder survives the failed single export and stays empty' ((Test-Path -LiteralPath $existingSingle -PathType Container) -and @(Get-ChildItem -LiteralPath $existingSingle -Force).Count -eq 0)
+        Assert 'F: failed single export removes its operation-owned partial folder' (@(Get-ChildItem -LiteralPath $run -Force -Directory | Where-Object { $_.Name -like 'existing-single.dqix-partial-*' }).Count -eq 0)
+        # Success into an existing empty folder publishes files into that same folder.
+        $goodSingle = Join-Path $run 'existing-good'; [void][IO.Directory]::CreateDirectory($goodSingle)
+        $good = [DqixCovGapExports]::ExportConvertedRow('fat:0', 'data/member.bin', 'code', 'CODE', 'member.bin', $bytes, $null, $goodSingle, [Threading.CancellationToken]::None)
+        Assert 'F: existing empty folder receives a complete single export without deletion' ($good.Status -eq 'pass' -and (Test-Path -LiteralPath (Join-Path $goodSingle 'provenance.json') -PathType Leaf) -and @(Get-ChildItem -LiteralPath $goodSingle -Force -File).Count -ge 2)
+
+        # Synthetic ROM for batch tests.
+        [void][IO.Directory]::CreateDirectory((Join-Path $run 'roms'))
+        $rom = Join-Path $run 'roms\f.nds'; $sha = New-SyntheticRom $rom @(,$bytes)
+        $inv = Join-Path $run 'inventory.json'
+        New-InventoryFile $inv $sha @(@{ ResourceId = 'fat:0'; OriginalFilename = 'member.bin'; OriginalPath = 'data/member.bin'; Category = 'code'; Format = 'CODE'; Size = 64; Sha = $sha })
+        $page = New-Object 'Dqix.Working.AllFilesPage'
+        $form = New-Object Windows.Forms.Form
+        $form.ShowInTaskbar = $false; $form.StartPosition = [Windows.Forms.FormStartPosition]::Manual
+        $form.Location = New-Object Drawing.Point(-10000, -10000); $form.Size = New-Object Drawing.Size(900, 600)
+        $form.Controls.Add($page); $form.Show(); [Windows.Forms.Application]::DoEvents()
+        $page.SetInventoryPath($inv)
+        [void]$page.LoadInventory($inv)
+        $page.SetRomPath($rom)
+        [void]$page.SelectRowById('fat:0')
+        $row = $page.CurrentRow
+
+        $rowList = New-Object 'System.Collections.Generic.List[Dqix.Working.DqixInventoryRow]'; $rowList.Add($row)
+        $cts = New-Object Threading.CancellationTokenSource; $cts.Cancel()
+        $existingBatch = Join-Path $run 'existing-batch'; [void][IO.Directory]::CreateDirectory($existingBatch)
+        $cancelExisting = $page.ExportConvertedBatch($rowList, $existingBatch, $cts.Token, [Action[int,int]]$null)
+        Assert 'F: synchronous batch cancelled before the first write reports cancellation with no writes' ($cancelExisting.Cancelled -and $cancelExisting.Written -eq 0)
+        Assert 'F: cancelled synchronous batch keeps the selected existing empty folder and removes its manifest' ((Test-Path -LiteralPath $existingBatch -PathType Container) -and @(Get-ChildItem -LiteralPath $existingBatch -Force).Count -eq 0)
+
+        $createdBatch = Join-Path $run 'created-batch'
+        $cancelCreated = $page.ExportConvertedBatch($rowList, $createdBatch, $cts.Token, [Action[int,int]]$null)
+        Assert 'F: cancelled synchronous batch removes the destination folder it created' ($cancelCreated.Cancelled -and -not (Test-Path -LiteralPath $createdBatch))
+
+        # Failure injected just before a row folder move in the shared batch routine.
+        $existingFailBatch = Join-Path $run 'existing-fail-batch'; [void][IO.Directory]::CreateDirectory($existingFailBatch)
+        [DqixCovGapExports]::PublishBeforeMoveHook = [Action[string]]{ param($folder) throw 'injected batch move failure' }
+        try { $failBatch = $page.ExportConvertedBatch($rowList, $existingFailBatch, [Threading.CancellationToken]::None, [Action[int,int]]$null) }
+        finally { [DqixCovGapExports]::PublishBeforeMoveHook = $null }
+        Assert 'F: batch move failure is reported with zero written rows' ($failBatch.Written -eq 0 -and $failBatch.Failures.Count -ge 1 -and $failBatch.Failures[0] -match 'injected batch move failure')
+        Assert 'F: batch move failure leaves the existing empty folder empty and no manifest' ((Test-Path -LiteralPath $existingFailBatch -PathType Container) -and @(Get-ChildItem -LiteralPath $existingFailBatch -Force).Count -eq 0)
+        Assert 'F: both batch paths call one shared publication routine' ([IO.File]::ReadAllText((Join-Path $Root 'src\DqixDesktop\Shell\AllFilesPage.cs')).Contains('RunConvertedBatch(session, list, destinationFolder') -and [IO.File]::ReadAllText((Join-Path $Root 'src\DqixDesktop\Shell\AllFilesPage.cs')).Contains('RunConvertedBatch(session, list, destination'))
+    } finally {
+        [DqixCovGapExports]::PublishBeforeMoveHook = $null
+        if ($null -ne $form) { $form.Close(); $form.Dispose() }
+        Remove-Item -LiteralPath $run -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 Write-Output "PASS: $($script:checks) checks"
