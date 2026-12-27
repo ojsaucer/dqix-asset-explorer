@@ -33,6 +33,15 @@
               ],
     "Tests":  [
                   {
+                      "Name":  "tests/coverage/Test-DqixLedgerRoundTrip.ps1",
+                      "Area":  "coverage",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Note":  "Runs in the CI ledger verification step. Generates synthetic BCFG and mesh rows and checks the production CSV reader."
+                  },
+                  {
                       "Name":  "Test-DqixNarc.ps1",
                       "Area":  "archive",
                       "Classification":  "rom-free",

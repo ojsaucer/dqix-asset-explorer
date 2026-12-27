@@ -149,6 +149,8 @@ try {
 
     if ([bool]$selection.LedgerVerification) {
         Write-Host 'LEDGER|run|coverage, manifest or ledger path changed, or full pipeline'
+        $code = Invoke-Child (Join-Path $RepoRoot 'tests\coverage\Test-DqixLedgerRoundTrip.ps1') @()
+        if ($code -ne 0) { exit $code }
         $verifier = Join-Path $RepoRoot 'tests\coverage\Verify-DqixCoverageLedger.ps1'
         if (!(Test-Path -LiteralPath $verifier -PathType Leaf)) { throw ('Coverage ledger verifier is missing: ' + $verifier) }
         $code = Invoke-Child $verifier @('-ReportDirectory', 'dist/coverage')
