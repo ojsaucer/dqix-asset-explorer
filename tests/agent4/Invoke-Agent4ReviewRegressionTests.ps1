@@ -1,5 +1,5 @@
 # Agent 4 automated regression tests for the 3ba3821f code-review findings.
-# One test per finding (12 tests). They assert the FIXED behaviour, so on 3ba3821f the
+# Includes the 998ed1d2 review regressions. They assert the FIXED behaviour, so on 3ba3821f the
 # tests for the confirmed defects are expected to be RED. No private ROM and no real
 # workspace are needed: tests build a tiny synthetic NDS image and a small inventory JSON
 # under -TestRoot, and use the product helper types compiled by scripts/CompileAll2.ps1.
@@ -140,6 +140,41 @@ using System.IO;
 using System.Threading;
 public static class Agent4ReviewInjector
 {
+    // Deny rename on our own partial directory while the converter writes a large file.
+    // Leave file creation and writes inside it alone. No handles on the chosen destination.
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(
+        string path, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
+
+    public sealed class MoveBlock : IDisposable
+    {
+        readonly ManualResetEvent release = new ManualResetEvent(false);
+        readonly Thread watcher;
+        public volatile bool Locked;
+        public MoveBlock(string destination)
+        {
+            watcher = new Thread(delegate()
+            {
+                string parent = Path.GetDirectoryName(destination);
+                string pattern = Path.GetFileName(destination) + ".dqix-partial-*";
+                while (!release.WaitOne(1))
+                {
+                    foreach (string stage in Directory.GetDirectories(parent, pattern))
+                    using (var handle = CreateFile(stage, 0x80000000, 3, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero))
+                    {
+                        if (handle.IsInvalid) continue;
+                        Locked = true;
+                        release.WaitOne();
+                        return;
+                    }
+                }
+            });
+            watcher.IsBackground = true;
+            watcher.Start();
+        }
+        public void Dispose() { release.Set(); watcher.Join(); release.Dispose(); }
+    }
+
     public static Thread InjectEntryWhenFolderAppears(string folder, string entryName)
     {
         Thread thread = new Thread(delegate()
@@ -181,7 +216,7 @@ function Test-1_1 {
     $rom = Join-Path $romDir 't11-rom.nds'
     $sha = New-SyntheticRom $rom @(,$data)
     $inv = Join-Path $run 't11-inventory.json'
-    New-InventoryFile $inv $sha @(@{ ResourceId = 'fat:0'; OriginalFilename = 'member.bin'; OriginalPath = 'data/member.bin'; Category = 'code'; Format = 'CODE'; Size = 64; Sha = $sha; Parent = '' })
+    New-InventoryFile $inv $sha @(@{ ResourceId = 'fat:0'; OriginalFilename = 'member.bin'; OriginalPath = 'data/member.bin'; Category = 'code'; Format = 'CODE'; Size = 64; Sha = (Get-Sha256Bytes $data); Parent = '' })
     $page = New-Object 'Dqix.Working.AllFilesPage'
     try {
         $page.SetInventoryPath($inv)
@@ -259,10 +294,11 @@ function Test-1_3 {
     $b = [byte[]]$a.Clone()
     $b[63] = [byte]($b[63] -bxor 1)
     $romA = Join-Path $romDir 't13-a.nds'; $romB = Join-Path $romDir 't13-b.nds'
+    $memberSha = Get-Sha256Bytes $a
     $shaA = New-SyntheticRom $romA @(,$a)
     [void](New-SyntheticRom $romB @(,$b))
     $inv = Join-Path $run 't13-inventory.json'
-    $rowSpec = @{ ResourceId = 'fat:0'; OriginalFilename = 'member.bin'; OriginalPath = 'data/member.bin'; Category = 'code'; Format = 'CODE'; Size = 64; Sha = $shaA; Parent = '' }
+    $rowSpec = @{ ResourceId = 'fat:0'; OriginalFilename = 'member.bin'; OriginalPath = 'data/member.bin'; Category = 'code'; Format = 'CODE'; Size = 64; Sha = $memberSha; Parent = '' }
     New-InventoryFile $inv $shaA @($rowSpec)
     $page = New-Object 'Dqix.Working.AllFilesPage'
     try {
@@ -299,13 +335,57 @@ function Test-1_3 {
         $destGood = Join-Path $run 't13-single-good'
         $good = $page.ExportConverted($row, $destGood)
         Check ($good.Status -eq 'pass') ('matching ROM single export passes, got: ' + $good.Message)
-        Check ($good.SourceSHA256 -eq $shaA) 'matching export source hash equals row SHA-256'
+        Check ($good.SourceSHA256 -eq $memberSha) 'matching export source hash equals row SHA-256'
         $prov = Join-Path $destGood 'provenance.json'
         Check (Test-Path -LiteralPath $prov -PathType Leaf) 'provenance.json written on success'
         $provText = [IO.File]::ReadAllText($prov)
-        Check ($provText -match [regex]::Escape($shaA)) 'provenance records the row SHA-256'
+        Check (($provText | ConvertFrom-Json).SourceSHA256 -ceq $memberSha) 'provenance records the row SHA-256'
     } finally { $page.Dispose() }
 }
+
+function Test-MemberHash([bool]$Batch) {
+    $label = if ($Batch) { 'batch' } else { 'single' }
+    $dir = Join-Path $run ('member-' + $label)
+    [void][IO.Directory]::CreateDirectory($dir)
+    $bytes = [byte[]](0..63)
+    $rom = Join-Path $romDir ('member-' + $label + '.nds')
+    $romHash = New-SyntheticRom $rom @(,$bytes)
+    $memberHash = Get-Sha256Bytes $bytes
+    Check ($romHash -ne $memberHash) 'fixture needs distinct ROM and member digests'
+    $spec = @{ ResourceId='fat:0'; OriginalFilename='member.bin'; OriginalPath='data/member.bin'; Category='code'; Format='CODE'; Size=$bytes.Length; Sha=$memberHash; Parent='' }
+    $inv = Join-Path $dir 'inventory.json'
+    foreach ($case in 'good','bad') {
+        # Reopen the same inventory with just the member digest changed. No cached session.
+        if ($case -eq 'bad') { $spec.Sha = $romHash }
+        New-InventoryFile $inv $romHash @($spec)
+        $page = New-Object 'Dqix.Working.AllFilesPage'
+        try {
+            Check ($page.LoadInventory($inv) -and $page.SelectRowById('fat:0')) 'member control inventory loads'
+            $page.SetRomPath($rom)
+            $row = $page.CurrentRow
+            Check ($row.SHA256 -eq $spec.Sha -and $page.Inventory.RomSHA256 -eq $romHash) 'fixture hashes round-trip'
+            $dest = Join-Path $dir $case
+            if ($Batch) {
+                $result = $page.ExportConvertedBatch(@($row), $dest)
+                Check ($result.Rows.Count -eq 1 -and $result.Failed -eq 0) ('expected one processed row: ' + $result.Summary)
+                $item = $result.Rows[0]
+            } else { $item = $page.ExportConverted($row, $dest) }
+            if ($case -eq 'good') {
+                Check ($item.Status -eq 'pass' -and $item.SourceSHA256 -eq $memberHash) ('valid control must export: ' + $item.Message)
+                if ($Batch) { Check ($result.Written -eq 1 -and $result.Refused -eq 0) 'valid batch control writes one row' }
+                $proof = Get-Content -LiteralPath (Join-Path $item.Folder 'provenance.json') -Raw | ConvertFrom-Json
+                Check ($proof.SourceSHA256 -ceq $memberHash) 'valid control records member SHA-256'
+            } else {
+                Check ($item.Status -eq 'refused') ("$label accepted a wrong member digest with the same ROM: status=" + $item.Status + ' recorded=' + $item.SourceSHA256)
+                if ($Batch) { Check ($result.Written -eq 0 -and $result.Refused -eq 1) 'mismatched batch row must be refused' }
+                Check ($item.Message -match 'hash|sha-?256|digest') ('refusal must identify the hash mismatch: ' + $item.Message)
+                Check (!(Test-Path -LiteralPath $dest) -or @(Get-ChildItem -LiteralPath $dest -Force).Count -eq 0) 'refused conversion leaves no files'
+            }
+        } finally { $page.Dispose() }
+    }
+}
+function Test-BSingle { Test-MemberHash $false }
+function Test-BBatch { Test-MemberHash $true }
 
 function Test-1_4 {
     # (a) Fail the move after one output is already in the destination.
@@ -331,14 +411,14 @@ function Test-1_4 {
     $rom = Join-Path $romDir 't14-rom.nds'
     $sha = New-SyntheticRom $rom @(,$data)
     $inv = Join-Path $run 't14-inventory.json'
-    New-InventoryFile $inv $sha @(@{ ResourceId = 'fat:0'; OriginalFilename = 'member.bin'; OriginalPath = 'data/member.bin'; Category = 'code'; Format = 'CODE'; Size = 64; Sha = $sha; Parent = '' })
+    New-InventoryFile $inv $sha @(@{ ResourceId = 'fat:0'; OriginalFilename = 'member.bin'; OriginalPath = 'data/member.bin'; Category = 'code'; Format = 'CODE'; Size = 64; Sha = (Get-Sha256Bytes $data); Parent = '' })
     $page = New-Object 'Dqix.Working.AllFilesPage'
     $form = New-HiddenHost $page
     try {
         $page.SetInventoryPath($inv)
         Check ($page.LoadInventory($inv)) 'batch host inventory loads'
         $page.SetRomPath($rom)
-        $row = New-Row 'fat:0' 'member.bin' 'data/member.bin' 'code' 'CODE' 64 $sha
+        $row = New-Row 'fat:0' 'member.bin' 'data/member.bin' 'code' 'CODE' 64 (Get-Sha256Bytes $data)
         $batchRows = New-Object 'System.Collections.Generic.List[Dqix.Working.DqixInventoryRow]'
         $batchRows.Add($row)
         $batchDest = Join-Path $run 't14-batch-manifest'
@@ -560,9 +640,10 @@ function Test-3_3 {
     $rom = Join-Path $romDir 't33-rom.nds'
     $sha = New-SyntheticRom $rom @(,$entry)
     $inv = Join-Path $run 't33-inventory.json'
-    New-InventoryFile $inv $sha @(@{ ResourceId = 'fat:0'; OriginalFilename = 'member.bin'; OriginalPath = 'data/member.bin'; Category = 'code'; Format = 'CODE'; Size = 64; Sha = $sha; Parent = '' })
+    New-InventoryFile $inv $sha @(@{ ResourceId = 'fat:0'; OriginalFilename = 'member.bin'; OriginalPath = 'data/member.bin'; Category = 'code'; Format = 'CODE'; Size = 64; Sha = (Get-Sha256Bytes $entry); Parent = '' })
+    $entrySha = Get-Sha256Bytes $entry
     $rows501 = New-Object 'System.Collections.Generic.List[Dqix.Working.DqixInventoryRow]'
-    for ($i = 0; $i -lt 501; $i++) { $rows501.Add((New-Row 'fat:0' ('m' + $i + '.bin') ('data/m' + $i + '.bin') 'code' 'CODE' 64 $sha)) }
+    for ($i = 0; $i -lt 501; $i++) { $rows501.Add((New-Row 'fat:0' ('m' + $i + '.bin') ('data/m' + $i + '.bin') 'code' 'CODE' 64 $entrySha)) }
     $page = New-Object 'Dqix.Working.AllFilesPage'
     $form = New-HiddenHost $page
     try {
@@ -694,10 +775,225 @@ function Test-4_2 {
     Check ($verify -match 'failure=yes but failure_reason is empty') 'unresolved failure rows still require a reason (4.2)'
 }
 
+function Test-EquipmentStage {
+    # Exercise real staging and materialization, bypassing just the folder picker.
+    $runtime = Join-Path $run 'runtime'
+    $build = Join-Path $runtime 'rom-scope\build'
+    [void][IO.Directory]::CreateDirectory($build)
+    $bytes = [byte[]](0..63)
+    $rom = Join-Path $romDir 'stage.nds'
+    [void](New-SyntheticRom $rom @(,$bytes))
+    $row = New-Row 'fat:0' 'member.bin' 'data/member.bin' 'code' 'CODE' $bytes.Length (Get-Sha256Bytes $bytes)
+    $layout = [Dqix.Working.DqixRuntimeLayout]
+    $prior = $layout::Workspace
+    $page = New-Object 'Dqix.Working.AllFilesPage'
+    try {
+        $layout::Configure($runtime)
+        $library = [DqixViewerLibrary]::new([Dqix.Data.DqixRow[]]@(), [Dqix.Data.DqixRow[]]@(), $build, [string[]]@())
+        $library.ModelOptions = New-Object DqixModelOptions
+        $library.ModelOptions.Workspace = $build
+        if ([DqixTextureViewer].GetMethod('ExportEquipmentSetTo')) {
+            $inventoryPath = Join-Path $run 'equipment-inventory.json'
+            $spec = @{ ResourceId='fat:0'; OriginalFilename='member.bin'; OriginalPath='data/member.bin'; Category='code'; Format='CODE'; Size=$bytes.Length; Sha=$row.SHA256; Parent='' }
+            New-InventoryFile $inventoryPath (Get-Sha256Bytes ([IO.File]::ReadAllBytes($rom))) @($spec)
+            $viewer = [DqixTextureViewer]::new($library, (Join-Path $run 'equipment-selections'))
+            try {
+                $viewer.SuppressErrorDialogs = $true
+                $viewer.AllFilesBrowser.SetRomPath($rom)
+                $viewer.AllFilesBrowser.SetInventoryPath($inventoryPath)
+                Check ($viewer.AllFilesBrowser.LoadInventory($inventoryPath)) 'synthetic inventory loads'
+                $entry = New-Object 'Dqix.Working.DqixEquipmentItemExportEntry'
+                $entry.ResourceId = 'fat:0'; $entry.Kind = 'model'; $entry.EntityId = 'equipment:1'
+                $destination = Join-Path $run 'equipment-output'
+                [void][IO.Directory]::CreateDirectory($destination)
+                $result = $viewer.ExportEquipmentSetTo([Dqix.Working.DqixEquipmentItemExportEntry[]]@($entry), $destination)
+                Check ($result -match 'exported 1 related resource') $result
+                $file = Join-Path $destination 'model_member.bin'
+                Check ((Get-Sha256Bytes ([IO.File]::ReadAllBytes($file))) -eq $row.SHA256) 'export preserves member bytes'
+                Check ((Get-Content (Join-Path $destination 'manifest.sha256') -Raw).Trim() -ceq ($row.SHA256 + '  model_member.bin')) 'manifest binds the member hash'
+            } finally { $viewer.Dispose() }
+            return
+        }
+        $stage = [DqixTextureViewer].GetMethod('StageExternalMember', [Reflection.BindingFlags]'Static,NonPublic').Invoke($null, @($library))
+        $page.SetWorkspace($build)
+        $page.SetRomPath($rom)
+        $source = $page.MaterializeRow($row, $stage)
+        Check ((Get-Sha256Bytes ([IO.File]::ReadAllBytes($source))) -eq $row.SHA256) 'stage contains the member'
+        $viewer = Read-Source 'src/DqixDesktop/DqixTextureViewer.cs'
+        $body = [regex]::Match($viewer, '(?s)string ExportEquipmentSet\(.*?\n    \}').Value
+        $call = [regex]::Match($body, 'DqixAllFiles\.ExportRaw\(source,\s*(\w+),')
+        Check $call.Success 'guarded export call changed; review adapter against the new handler'
+        $roots = @{ workspace=$build; directory=$stage }
+        $rootArg = $roots[$call.Groups[1].Value]
+        Check (![string]::IsNullOrEmpty($rootArg)) 'unknown source root in equipment export'
+        $hash = [DqixAllFiles]::ExportRaw($source, $rootArg, (Join-Path $run 'equipment-member.bin'))
+        Check ($hash -eq $row.SHA256) 'equipment export preserves the staged member'
+    } finally {
+        $page.Dispose()
+        $layout.GetField('workspace', [Reflection.BindingFlags]'Static,NonPublic').SetValue($null, $prior)
+    }
+}
+
+function Test-SemanticProducer {
+    # Source contract only. Verify-Agent4PortableSemanticIndex.ps1 tests the shipped binary separately.
+    $project = [xml](Read-Source 'src/DqixDesktop/DqixDesktop.csproj')
+    $patterns = @($project.SelectNodes('//Compile[@Include]') | ForEach-Object { $_.GetAttribute('Include').Replace('/','\') })
+    $missing = @()
+    foreach ($file in 'Semantic\DqixSemanticIndexGenerator.cs','Semantic\DqixSemanticEquipmentItems.cs') {
+        if (!@($patterns | Where-Object { $file -like $_ }).Count) { $missing += $file }
+    }
+    $hostFiles = Get-ChildItem -LiteralPath (Join-Path $Root 'src\DqixDesktop') -Filter '*.cs' -File -Recurse |
+        Where-Object { $_.FullName -notmatch '\\(Tests|Semantic|obj|bin)\\' }
+    $calls = @($hostFiles | Select-String -Pattern 'DqixSemanticIndexGenerator\s*\.\s*Run\s*\(')
+    $clean = Join-Path $run 'clean-build'
+    [void][IO.Directory]::CreateDirectory($clean)
+    $read = [Dqix.Working.DqixSemanticIndex]::Load($clean, '')
+    Check ($read.Status -eq 'missing') 'empty-build reader control'
+    Check ($missing.Count -eq 0 -and $calls.Count -gt 0) ("portable producer missing from compile list: $missing; host calls=" + $calls.Count + '; fresh read=' + $read.Status)
+}
+
+function Wait-CatalogIdle($Browser) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($Browser.LoadIsBusy -or $Browser.MemberIndexBuilding) {
+        [Windows.Forms.Application]::DoEvents()
+        if ($clock.ElapsedMilliseconds -gt 15000) { throw 'catalog worker timed out' }
+        Start-Sleep -Milliseconds 5
+    }
+}
+
+function Test-CatalogOrder {
+    $build = Join-Path $run 'race'
+    [void][IO.Directory]::CreateDirectory($build)
+    # Synthetic NARC with one four-byte member named a.bin.
+    $buf = New-Object byte[] 71
+    foreach ($pair in @{0='NARC';16='BTAF';36='BTNF';53='a.bin';59='GMIF'}.GetEnumerator()) {
+        [Text.Encoding]::ASCII.GetBytes($pair.Value).CopyTo($buf, $pair.Key)
+    }
+    Write-U32 $buf 4 0x0100FFFE
+    Write-U32 $buf 8 $buf.Length
+    Write-U32 $buf 12 0x00030010
+    Write-U32 $buf 20 20
+    Write-U32 $buf 24 1
+    Write-U32 $buf 32 4
+    Write-U32 $buf 40 23
+    Write-U32 $buf 44 8
+    Write-U32 $buf 48 0x00010000
+    $buf[52] = 5
+    Write-U32 $buf 63 12
+    Write-U32 $buf 67 0x04030201
+    $archive = Join-Path $build 'one.narc'
+    [IO.File]::WriteAllBytes($archive, $buf)
+    Check ([DqixArchiveMemberActions]::Members($archive).Count -eq 1) 'synthetic package has one readable member'
+    $browser = New-Object DqixAllFilesBrowser
+    $form = New-HiddenHost $browser
+    try {
+        $reader = $browser.GetType().GetField('MemberIndexReader')
+        $browser.MemberIndexReader = [Delegate]::CreateDelegate($reader.FieldType, [DqixArchiveMemberActions].GetMethod('Members'))
+        # With a handle, ApplyEntries must marshal to this thread. Delay pumping until after the startup calls.
+        $viewer = Read-Source 'src/DqixDesktop/DqixTextureViewer.cs'
+        $immediate = $viewer -match 'AllFilesCatalog\.LoadFromRootAsync\([^;]+;\s*AllFilesCatalog\.LoadMemberIndex\('
+        $browser.LoadFromRootAsync($build)
+        if (!$immediate) { Wait-CatalogIdle $browser }
+        $browser.LoadMemberIndex($build)
+        Wait-CatalogIdle $browser
+        $first = $browser.MemberIndexCount
+        $cache = [DqixMemberIndex]::CachePath($build)
+        $header = [IO.File]::ReadLines($cache) | Select-Object -First 1
+        $identity = [DqixWorkspaceIdentity]::Capture($build)
+        $entries = [DqixAllFileEntry[]]@(Get-PrivateField $browser 'allEntries')
+        $fingerprint = [DqixWorkspaceIdentity]::PackageFingerprint($entries)
+        $packages = [DqixWorkspaceIdentity]::PackageCount($entries)
+        Check ($packages -eq 1) 'completed scan must see one package'
+        $wanted = [DqixIndexRequirements]::For($identity.Id, $fingerprint, $packages)
+        $accepted = [DqixMemberIndex]::Load($cache, $wanted)
+        # A second request after the scan is a positive control, not a repair of the first result.
+        $browser.LoadMemberIndex($build)
+        Wait-CatalogIdle $browser
+        Check ($browser.MemberIndexCount -eq 1) ('post-scan control: ' + $browser.MemberIndexStatus)
+        Check ($first -eq 1 -and !$accepted.Refused -and $accepted.Members.Count -eq 1) ("startup indexed $first members; cache valid for finished scan=" + !$accepted.Refused + "; after scan=1; first header=$header")
+    } finally { $form.Dispose() }
+}
+
+function Test-MapWait {
+    $viewer = Read-Source 'src/DqixDesktop/DqixTextureViewer.cs'
+    $blocks = [regex]::Matches($viewer, '(?s)MapView\.(Geometry|Scene)(?:Task)?Action\s*=\s*delegate.*?\n        \};')
+    $blocking = @($blocks | Where-Object { $_.Value -match 'GetAwaiter\(\)\.GetResult\(\)|CancellationToken\.None' })
+    Check ($blocks.Count -eq 2) 'map delegate wiring changed; review the two async paths'
+    Check ($blocking.Count -eq 0) ('blocking or uncancellable map delegates: ' + (($blocking | ForEach-Object { $_.Groups[1].Value }) -join ', '))
+    foreach ($block in $blocks) {
+        Check ($block.Value -match 'CancellationToken token' -and $block.Value -match ', token, includeCollision') 'worker receives the operation token'
+    }
+    $panel = Read-Source 'src/DqixDesktop/Maps/DqixAreaScenes.cs'
+    Check ($panel -match 'await ExportSceneToAsync\(dialog.SelectedPath\)' -and $panel -match 'await ExportGeometryToAsync\(dialog.SelectedPath\)') 'both click paths await export'
+}
+
+function Test-PrepareWait {
+    $viewer = Read-Source 'src/DqixDesktop/DqixTextureViewer.cs'
+    $body = [regex]::Match($viewer, '(?s)void OpenPreparationDialog\(\).*?\n    \}').Value
+    $start = [DqixTextureViewer].GetMethod('BuildPreparationStartInfo')
+    if ($null -ne $start) {
+        $argsForChild = $start.Invoke($null, @('C:\Synthetic ROMixture.nds', 'C:\Synthetic Workspace')).Arguments
+        Check ($argsForChild -match '(^| )-NoOpen($| )') 'preparation child uses -NoOpen'
+        Check ($body -match 'await RunPreparationAsync\(' -and $viewer -match 'await .*Task.Run\(delegate \{ child.WaitForExit\(\); \}\)') 'preparation awaits child exit off the UI thread'
+    }
+    Check ($body.Length -gt 0) 'preparation handler not located'
+    Check ($body -notmatch '\.WaitForExit\(' -and ($body -notmatch '"-Prepare ' -or $body -match '-NoOpen')) 'preparation must release the UI thread and avoid opening a second viewer'
+}
+
+function Test-SingleDestination {
+    $parent = Join-Path $run 'move-test'
+    $dest = Join-Path $parent 'chosen'
+    [void][IO.Directory]::CreateDirectory($dest)
+    $data = [Text.Encoding]::ASCII.GetBytes(('0123456789abcdef' * 50000))
+    if ([DqixCovGapExports].GetField('PublishBeforeMoveHook')) {
+        [DqixCovGapExports]::PublishBeforeMoveHook = [Action[string]]{ param($folder) throw 'QA injected publish failure' }
+        try {
+            $res = [DqixCovGapExports]::ExportConvertedRow('fat:0', 'data/member.bin', 'code', 'CODE', 'member.bin', $data, $null, $dest, [Threading.CancellationToken]::None)
+        } finally { [DqixCovGapExports]::PublishBeforeMoveHook = $null }
+        Check ($res.Status -eq 'refused' -and $res.Message -match 'QA injected publish failure') ('publish fault not reached: ' + $res.Message)
+    } else {
+        $block = [Agent4ReviewInjector+MoveBlock]::new($dest)
+        try {
+            $res = [DqixCovGapExports]::ExportConvertedRow('fat:0', 'data/member.bin', 'code', 'CODE', 'member.bin', $data, $null, $dest, [Threading.CancellationToken]::None)
+        } finally { $block.Dispose() }
+        Check ($block.Locked -and $res.Status -eq 'refused') ('failed-move injection not exercised: locked=' + $block.Locked + ' ' + $res.Status + ' ' + $res.Message)
+    }
+    Check ([IO.Directory]::Exists($dest)) ('failed move lost the selected empty folder: ' + $res.Message)
+    Check ([IO.Directory]::GetFileSystemEntries($dest).Length -eq 0) 'failed move left content in the selected folder'
+    $good = [DqixCovGapExports]::ExportConvertedRow('fat:0', 'data/member.bin', 'code', 'CODE', 'member.bin', $data, $null, $dest, [Threading.CancellationToken]::None)
+    Check ($good.Status -eq 'pass' -and [IO.File]::Exists((Join-Path $dest 'provenance.json'))) ('retry into the saved folder failed: ' + $good.Message)
+}
+
+function Test-BatchDestination {
+    $dest = Join-Path $run 'chosen-empty'
+    [void][IO.Directory]::CreateDirectory($dest)
+    $data = [byte[]](0..63)
+    $rom = Join-Path $romDir 'empty-batch.nds'
+    [void](New-SyntheticRom $rom @(,$data))
+    $row = New-Row 'fat:0' 'member.unsupported' 'data/member.unsupported' 'unsupported' 'unsupported' 64 (Get-Sha256Bytes $data)
+    $page = New-Object 'Dqix.Working.AllFilesPage'
+    try {
+        $page.SetRomPath($rom)
+        $selectedRows = [Dqix.Working.DqixInventoryRow[]]@($row)
+        $batch = $page.ExportConvertedBatch($selectedRows, $dest)
+        Check ($batch.Written -eq 0 -and $batch.Refused -eq 1 -and $batch.Failed -eq 0) ('zero-write control: ' + $batch.Summary + ' ' + ($batch.Failures -join ', '))
+        Check ([IO.Directory]::Exists($dest)) 'zero-write batch removed the selected pre-existing directory'
+    } finally { $page.Dispose() }
+}
+
 $tests = @(
+    @{ Id = 'A'; Name = 'Equipment stage under a separate runtime root'; Function = 'Test-EquipmentStage'; Needs = 'Separate roots with the headless export entry point when present.' },
+    @{ Id = 'C'; Name = 'Portable semantic producer'; Function = 'Test-SemanticProducer'; Needs = 'Project and host source contract plus missing-index control. Portable workflow is separate.' },
+    @{ Id = 'D'; Name = 'Startup waits for package scan'; Function = 'Test-CatalogOrder'; Needs = 'Hidden host, synthetic one-member archive.' },
+    @{ Id = 'E.map'; Name = 'Map export responsiveness'; Function = 'Test-MapWait'; Needs = 'Source contract only.' },
+    @{ Id = 'E.prepare'; Name = 'In-app preparation responsiveness'; Function = 'Test-PrepareWait'; Needs = 'Source contract only.' },
+    @{ Id = 'F.single'; Name = 'Single export destination ownership'; Function = 'Test-SingleDestination'; Needs = 'Windows rename fault or publish hook, depending on product revision.' },
+    @{ Id = 'F.batch'; Name = 'Zero-write batch destination ownership'; Function = 'Test-BatchDestination'; Needs = 'Synthetic ROM and an existing empty folder.' },
     @{ Id = '1.1'; Name = 'ROM handoff and metadata without a source'; Function = 'Test-1_1'; Needs = 'Static handoff check + synthetic ROM; full picker/CLI handoff proof needs the Windows app on Jay screen and a real ROM.' },
     @{ Id = '1.2'; Name = 'Member index cache validation'; Function = 'Test-1_2'; Needs = 'Behavioural cache validation; scan-latch race and real rebuild need a prepared workspace with packages.' },
     @{ Id = '1.3'; Name = 'Converted/hex export bound to row hash'; Function = 'Test-1_3'; Needs = 'Synthetic NDS ROM; texture-member preview refusal not covered here (needs a texture-member row/real ROM).' },
+    @{ Id = 'B.single'; Name = 'Same ROM, wrong member hash (single)'; Function = 'Test-BSingle'; Needs = 'Synthetic ROM with a matching positive control.' },
+    @{ Id = 'B.batch'; Name = 'Same ROM, wrong member hash (batch)'; Function = 'Test-BBatch'; Needs = 'Synthetic ROM with a matching positive control.' },
     @{ Id = '1.4'; Name = 'Single move failure and batch manifest failure'; Function = 'Test-1_4'; Needs = 'Synthetic ROM + failure injector; user-sentinel folder path needs the Windows app/real workspace.' },
     @{ Id = '2.1'; Name = 'OBJ separate vertex/UV indices and opacity key'; Function = 'Test-2_1'; Needs = 'Fully automated on product writers.' },
     @{ Id = '2.2'; Name = 'glTF sampler wrap priority'; Function = 'Test-2_2'; Needs = 'Fully automated on product material builder; visual mirrored-repeat proof needs Blender with an asymmetric texture.' },
