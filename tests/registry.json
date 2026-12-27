@@ -107,7 +107,7 @@
                       "Gate":  false,
                       "Prerequisites":  [],
                       "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
-                      "Note":  "Thumbnail transparency, material-frame, and clip-default headless check. Verifies Downsample keeps a real pixel for a high-resolution visible model, an all-NativeAlpha-0 effect draws no rest pixel with real transparency but does at the halfway material frame, the ignore-alpha fallback still works, DefaultClipIndex returns the first clip and only falls back to rest when no clip exists, ClipMaterialFrame and MaterialFrameCount cover native material/pattern animation, and the thumbnail raster version is bumped to dqix-model-raster-9."
+                      "Note":  "Thumbnail transparency, material-frame, and clip-default headless check. Verifies Downsample keeps a real pixel for a high-resolution visible model, an all-NativeAlpha-0 effect draws no rest pixel with real transparency but does at the halfway material frame, the ignore-alpha fallback still works, DefaultClipIndex returns the first clip and only falls back to rest when no clip exists, ClipMaterialFrame and MaterialFrameCount cover native material/pattern animation, and the thumbnail raster version is bumped to dqix-model-raster-10."
                   },
                   {
                       "Name":  "Test-DqixNarc.ps1",
