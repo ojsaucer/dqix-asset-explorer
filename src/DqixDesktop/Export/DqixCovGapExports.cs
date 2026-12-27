@@ -1432,10 +1432,24 @@ public static class DqixCovGapExports
         result.ResourceId = resourceId ?? ""; result.OriginalPath = originalPath ?? "";
         result.Family = route.Family; result.Format = route.Format; result.Converter = route.Converter; result.OutputKind = route.OutputKind;
         result.Folder = destinationFolder ?? "";
-        result.SourceSHA256 = String.IsNullOrEmpty(recordedSourceSHA256) ? Sha256Hex(bytes) : recordedSourceSHA256.ToLowerInvariant();
+        // Always hash the exact input bytes this converter receives. A recorded inventory digest is
+        // only an expectation: it is compared with the computed value and never copied into
+        // provenance. The raw input hash is SourceSHA256; each decoded output file is hashed in
+        // Files[].SHA256, so a converter that decodes bytes stores explicit raw and decoded hashes.
+        string computedSourceSHA256 = Sha256Hex(bytes);
+        result.SourceSHA256 = computedSourceSHA256;
         if (!route.Supported)
         {
             result.Status = "refused"; result.Message = route.Reason;
+            return result;
+        }
+        if (!String.IsNullOrEmpty(recordedSourceSHA256)
+            && !String.Equals(recordedSourceSHA256.Trim(), computedSourceSHA256, StringComparison.OrdinalIgnoreCase))
+        {
+            result.Status = "refused";
+            result.Message = "Export refused: SHA-256 hash mismatch for " + (resourceId ?? "")
+                + "; inventory expects " + recordedSourceSHA256.Trim().ToLowerInvariant()
+                + " but the input bytes hash is " + computedSourceSHA256 + ".";
             return result;
         }
         string partial = null;
