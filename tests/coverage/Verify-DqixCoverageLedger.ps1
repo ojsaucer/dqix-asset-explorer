@@ -291,6 +291,10 @@ $nonGapHashes = New-Object 'System.Collections.Generic.HashSet[string]'
 $dupOfSet = New-Object 'System.Collections.Generic.HashSet[string]'
 $famData = @{}
 $rows = 0
+$bcfgNameTables = 0
+$scopedBcfgNameTables = 0
+# Only the immutable pre-correction snapshot can carry the old geometry classification.
+$legacyBcfg = $ledgerHash -eq 'c86a7e421fdaafb6e43103884bc053dcf99943ba9b4278f6de8fc148617eb288'
 $nonGapRows = 0
 $failureYesRows = 0
 $unresolvedOperationRows = 0
@@ -507,6 +511,13 @@ try {
         $previewStateCountAll[$psVal] = [int]$previewStateCountAll[$psVal] + 1
         if ($isNonGap) { $previewStateCountNg[$psVal] = [int]$previewStateCountNg[$psVal] + 1 }
         $proofGeoVal = $f[$iProof[1]]; $proofMatVal = $f[$iProof[2]]
+        if ($f[$col['format']] -eq 'BCFG' -and $previewVal -eq 'yes' -and $psVal -eq 'reader_partial') {
+            $bcfgNameTables++
+            if ($f[$iRefs] -match '(^|;)preview-agent2-scoped(;|$)') { $scopedBcfgNameTables++ }
+            if ($f[$iProof[0]] -ne 'partial' -or (!$legacyBcfg -and $proofGeoVal -ne 'no')) {
+                Fail ('BCFG name table ' + $rid + ' requires partial reader evidence and no visible geometry')
+            }
+        }
         $expectedSection8 = @()
         if (!$isNonGap) { $expectedSection8 = @('not_applicable','not_applicable','not_applicable','not_applicable','not_applicable','not_applicable') }
         else {
@@ -623,6 +634,11 @@ for ($ci = 0; $ci -lt $CapCount; $ci++) {
 
 if ($null -eq $summary.ProofTypes) { Fail 'summary is missing ProofTypes' }
 $pt = $summary.ProofTypes
+if ($legacyBcfg) {
+    Write-Warning 'Snapshot 1c29512 includes 126 BCFG name tables in visible geometry. Corrected total: 26916.'
+} elseif ($pt.BcfgNameTables -ne $bcfgNameTables -or $pt.PartialScopeBcfgNameTables -ne $scopedBcfgNameTables) {
+    Fail 'summary BCFG name-table totals differ from the ledger'
+}
 if (@($pt.Columns).Count -ne $ProofColumns.Count) { Fail 'summary ProofTypes.Columns does not list 5 proof columns' }
 for ($pi = 0; $pi -lt $ProofColumns.Count; $pi++) {
     if ([string]@($pt.Columns)[$pi] -ne $ProofColumns[$pi]) { Fail ('summary ProofTypes.Columns entry ' + $pi + ' is not ' + $ProofColumns[$pi]) }
