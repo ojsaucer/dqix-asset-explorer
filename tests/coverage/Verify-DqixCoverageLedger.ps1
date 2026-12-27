@@ -153,6 +153,7 @@ $BaselineMinYesNonGap = @{
     gui_verification = 0
 }
 
+. (Join-Path $RepoRoot 'ci/DqixCoverageClassification.ps1')
 $HeaderExpected = @(
     'schema_version','resource_id','content_sha256','original_path','family','format','layer','size_bytes',
     'non_gap','duplicate_occurrence','duplicate_of','extraction_availability',
@@ -167,6 +168,8 @@ $HeaderExpected = @(
     'preview_state','pixel_state','preview_unit','preview_unit_id',
     'geometry_rendering','textured_rendering','export_fidelity','semantic_naming','relationship_resolution','independent_verification'
 )
+
+$HeaderExpected += $DqixClassificationColumns
 
 function Fail([string]$Text) { throw ('COVERAGE VERIFY FAILED: ' + $Text) }
 function Pct([double]$Part, [double]$Whole) {
@@ -214,7 +217,7 @@ if (!(Test-Path -LiteralPath $SummaryPath -PathType Leaf)) { Fail ('summary file
 if (!(Test-Path -LiteralPath $MarkdownPath -PathType Leaf)) { Fail ('Markdown summary is missing: ' + $MarkdownPath) }
 
 $summary = Get-Content -LiteralPath $SummaryPath -Raw -Encoding UTF8 | ConvertFrom-Json
-if ([int]$summary.SchemaVersion -ne 2 -or [string]$summary.Kind -ne 'dqix-resource-coverage-summary') { Fail 'summary schema or kind is not the expected schema-2 coverage summary' }
+if ([int]$summary.SchemaVersion -ne 3 -or [string]$summary.Kind -ne 'dqix-resource-coverage-summary') { Fail 'summary schema or kind is not the expected schema-3 coverage summary' }
 if ([string]::IsNullOrWhiteSpace([string]$summary.BaselineDate)) { Fail 'summary BaselineDate is empty' }
 if ([string]$summary.Denominators.Note -notmatch '104,031 is inventory accounting, not fully supported assets') { Fail 'summary Denominators.Note must state that 104,031 is not fully supported assets' }
 
@@ -224,7 +227,7 @@ if ([int64]$summary.Ledger.Bytes -ne [int64]$ledgerItem.Length) { Fail ('summary
 if ([string]$summary.Ledger.SHA256 -ne $ledgerHash) { Fail 'summary.Ledger.SHA256 does not equal the ledger file SHA-256' }
 if ([int]$summary.Ledger.RowCount -ne $ExpectedRows) { Fail 'summary.Ledger.RowCount is not 104,031' }
 if ([int]$summary.Ledger.NonGapRowCount -ne $ExpectedNonGap) { Fail 'summary.Ledger.NonGapRowCount is not 96,568' }
-if ([int]$summary.Ledger.SchemaVersion -ne 2) { Fail 'summary.Ledger.SchemaVersion is not 2' }
+if ([int]$summary.Ledger.SchemaVersion -ne 3) { Fail 'summary.Ledger.SchemaVersion is not 3' }
 if ([string]$summary.Ledger.Generator -ne 'ci/Build-DqixCoverageLedger.ps1') { Fail 'summary.Ledger.Generator is not ci/Build-DqixCoverageLedger.ps1' }
 
 $mdHash = Get-Sha256 $MarkdownPath
@@ -388,7 +391,7 @@ try {
         if ($null -eq $f) { continue }
         if ($f.Length -ne $HeaderExpected.Count) { Fail ('ledger row ' + ($rows + 1) + ' has ' + $f.Length + ' fields, expected ' + $HeaderExpected.Count) }
         $rows++
-        if ($f[$iSchema] -ne '2') { Fail ('ledger row ' + $rows + ' has schema_version ' + $f[$iSchema]) }
+        if ($f[$iSchema] -ne '3') { Fail ('ledger row ' + $rows + ' has schema_version ' + $f[$iSchema]) }
         $rid = $f[$iRid]
         if ([string]::IsNullOrWhiteSpace($rid)) { Fail ('ledger row ' + $rows + ' has an empty resource_id') }
         if (!$ids.Add($rid)) { Fail ('ledger has duplicate resource_id ' + $rid) }
@@ -632,6 +635,16 @@ for ($ci = 0; $ci -lt $CapCount; $ci++) {
 
 # ------------------------------------------------------------ proof type check
 
+$coverage = Read-DqixCoverageClassification $LedgerPath (Get-DqixPlaceholderEvidence $RepoRoot)
+if (($coverage | ConvertTo-Json -Depth 16 -Compress) -cne ($summary.CoverageClassification | ConvertTo-Json -Depth 16 -Compress)) {
+    Fail 'summary classification differs from the classified ledger'
+}
+if ($coverage.Identity.alignment_padding -ne 7461 -or $coverage.Identity.erased_rom_tail -ne 1 -or
+    $coverage.Identity.extended_header_metadata -ne 1 -or $coverage.Identity.empty_placeholder -ne 250 -or
+    $coverage.TextureMembers.rows -ne 5609 -or $coverage.TextureMembers.preview_refused -ne 409 -or
+    $coverage.TextureMembers.common_export_refused -ne 789 -or $coverage.TextureMembers.export_refused_preview_pass -ne 380 -or
+    $coverage.TextureMembers.revoked_blank -ne 7) { Fail 'coverage classification differs from the accepted proof pack' }
+
 if ($null -eq $summary.ProofTypes) { Fail 'summary is missing ProofTypes' }
 $pt = $summary.ProofTypes
 if ($legacyBcfg) {
@@ -818,7 +831,7 @@ foreach ($sp in $expectedAgent2SourceHashes.Keys) {
 if (![string]::IsNullOrWhiteSpace($BaselineSummaryPath)) {
     if (!(Test-Path -LiteralPath $BaselineSummaryPath -PathType Leaf)) { Fail ('baseline summary is missing: ' + $BaselineSummaryPath) }
     $baseSummary = Get-Content -LiteralPath $BaselineSummaryPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ([string]$baseSummary.Kind -ne 'dqix-resource-coverage-summary' -or [int]$baseSummary.SchemaVersion -ne 2) { Fail 'baseline summary kind/schema is not a schema-2 dqix-resource-coverage-summary' }
+    if ([string]$baseSummary.Kind -ne 'dqix-resource-coverage-summary' -or [int]$baseSummary.SchemaVersion -notin @(2,3)) { Fail 'baseline summary kind/schema is not a schema-2 dqix-resource-coverage-summary' }
     $baseCaps = @{}
     foreach ($bc in $baseSummary.Capabilities) { $baseCaps[[string]$bc.Name] = $bc }
     foreach ($name in $CapNames) {
@@ -844,7 +857,7 @@ if (![string]::IsNullOrWhiteSpace($BaselineLedgerPath)) {
         $baseParser.HasFieldsEnclosedInQuotes = $true
         $baseParser.TrimWhiteSpace = $false
         $baseHeader = $baseParser.ReadFields()
-        if ($baseHeader.Count -ne $HeaderExpected.Count) { Fail 'baseline ledger header does not match schema-2 header' }
+        if ($baseHeader.Count -notin @(48,$HeaderExpected.Count)) { Fail 'baseline ledger header does not match schema-2 header' }
         for ($i = 0; $i -lt $baseHeader.Count; $i++) { if ($baseHeader[$i] -ne $HeaderExpected[$i]) { Fail 'baseline ledger header differs from schema-2 header' }; $baseCols[$baseHeader[$i]] = $i }
         $baseCapCols = New-Object 'int[]' $CapCount
         for ($ci = 0; $ci -lt $CapCount; $ci++) { $baseCapCols[$ci] = $baseCols[$CapNames[$ci]] }
@@ -937,7 +950,7 @@ if (![string]::IsNullOrWhiteSpace($ReportDirectory)) {
         })
     }
     $verifyObject = [ordered]@{
-        SchemaVersion = 2
+        SchemaVersion = 3
         Kind = 'dqix-resource-coverage-ci-verification'
         Result = 'pass'
         LedgerSHA256 = $ledgerHash

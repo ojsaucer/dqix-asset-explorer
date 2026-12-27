@@ -1,20 +1,20 @@
 {
-    "SchemaVersion":  2,
+    "SchemaVersion":  3,
     "Kind":  "dqix-resource-coverage-summary",
     "BaselineDate":  "2026-12-18",
     "Ledger":  {
                    "Path":  "docs/workbench/coverage-ledger.csv",
-                   "SchemaVersion":  2,
+                   "SchemaVersion":  3,
                    "RowCount":  104031,
                    "NonGapRowCount":  96568,
-                   "Bytes":  60116475,
-                   "SHA256":  "bac979b1ea6b83a220129ae1010e415a6fa1d1ef14e871c9d22efe529666232f",
+                   "Bytes":  65408857,
+                   "SHA256":  "b541c6db0871e0e930406ed8f45fb23e74e3cc7263ca32c748d6d85482a7d5f3",
                    "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                },
     "SummaryMarkdown":  {
                             "Path":  "docs/workbench/coverage-ledger-summary.md",
-                            "Bytes":  74658,
-                            "SHA256":  "65abfb4a350e94352db845be745200624d430c7871acfc0f292919323f4d9c22",
+                            "Bytes":  77422,
+                            "SHA256":  "f4d36ebe07b6f37dcce9521c2d795db4f48f9cf74fcdea054b4afa68df8daba9",
                             "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                         },
     "Inventory":  {
@@ -5237,5 +5237,69 @@
                                          "Record code commit, exe SHA-256, workspace build and run id on every manifest; do not change the inventory schema.",
                                          "Do not add synthetic tests, samples or family-level probes as per-row yes; per-row evidence needs one record per attempted ResourceId. The ledger generator reads the fixed manifest paths first and fails on more than one matching candidate."
                                      ]
-                        }
+                        },
+    "CoverageClassification":  {
+                                   "Evidence":  "52e74d3:docs/workbench/proof-pack-coverage-gaps-2026-12-26.md",
+                                   "InventoryRows":  104031,
+                                   "Identity":  {
+                                                    "resource":  96318,
+                                                    "alignment_padding":  7461,
+                                                    "erased_rom_tail":  1,
+                                                    "extended_header_metadata":  1,
+                                                    "empty_placeholder":  250
+                                                },
+                                   "Identification":  {
+                                                          "yes":  42363,
+                                                          "probable":  60807,
+                                                          "unresolved":  861
+                                                      },
+                                   "Understanding":  {
+                                                         "yes":  7713,
+                                                         "not_verified":  96318
+                                                     },
+                                   "ApplicableVisualPreview":  {
+                                                                   "yes":  10577,
+                                                                   "no":  1628,
+                                                                   "not_measured":  84113,
+                                                                   "not_applicable":  7713
+                                                               },
+                                   "ApplicableConvertedExport":  {
+                                                                     "yes":  93585,
+                                                                     "no":  2733,
+                                                                     "not_run":  0,
+                                                                     "not_applicable":  7713
+                                                                 },
+                                   "RawExportAndHashIntegrity":  {
+                                                                     "yes":  96571,
+                                                                     "unverified":  7460
+                                                                 },
+                                   "TextureMembers":  {
+                                                          "rows":  5609,
+                                                          "preview_refused":  409,
+                                                          "common_export_refused":  789,
+                                                          "export_refused_preview_pass":  380,
+                                                          "revoked_blank":  7
+                                                      },
+                                   "Relationships":  {
+                                                         "EquipmentWithoutOwnNumberModel":  233,
+                                                         "EquipmentDefinitions":  944,
+                                                         "ToolsWithoutDedicatedModel":  234,
+                                                         "ToolDefinitions":  234,
+                                                         "MissingIconLinks":  384,
+                                                         "IconEntityDefinitions":  2122,
+                                                         "UniqueItemsWithMissingIcon":  193,
+                                                         "UniqueItemDefinitions":  1178,
+                                                         "AreasWithoutAdmitted2DLink":  219,
+                                                         "AreaDefinitions":  669,
+                                                         "BlockedAmongUnlinked":  5
+                                                     },
+                                   "VisualFidelity":  {
+                                                          "ProvenWholeSet":  false,
+                                                          "HistoricalBindingExceptionModels":  117,
+                                                          "HistoricalBindingExceptionParts":  183,
+                                                          "VisiblePinkModels":  116,
+                                                          "VisiblePinkParts":  182
+                                                      },
+                                   "ArbitraryAbsoluteRomReadsVerified":  false
+                               }
 }
