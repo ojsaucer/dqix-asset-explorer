@@ -33,6 +33,15 @@
               ],
     "Tests":  [
                   {
+                      "Name":  "tests/agent1/Test-DqixConvertedExportHashCheck.ps1",
+                      "Area":  "export",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Note":  "Headless converted-export SHA-256 provenance check for the single and batch paths. Uses a synthetic ROM and inventory to prove a wrong supplied member digest is refused and a matching digest records the computed input hash."
+                  },
+                  {
                       "Name":  "tests/coverage/Test-DqixLedgerRoundTrip.ps1",
                       "Area":  "coverage",
                       "Classification":  "rom-free",
