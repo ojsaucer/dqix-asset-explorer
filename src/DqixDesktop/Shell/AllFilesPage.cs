@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -209,6 +210,11 @@ namespace Dqix.Working
 
         public static DqixAllFilesRouteResult Route(DqixInventoryRow row)
         {
+            return Route(row, null);
+        }
+
+        public static DqixAllFilesRouteResult Route(DqixInventoryRow row, string workspace)
+        {
             if (row == null) return None("No row selected.");
             string category = (row.ResourceCategory ?? "").Trim().ToLowerInvariant();
             string format = (row.DetectedFormat ?? "").Trim().ToUpperInvariant();
@@ -233,6 +239,11 @@ namespace Dqix.Working
             // Screen layers are validated LI5 files, but the route is decided before the generic
             // refused-row check so a refused LI5 row still reaches the Screen layers panel.
             if (category == "screen-layer") return Viewer("Screen layers");
+            // Independently verified empty placeholders get the generic inspector's informational
+            // preview (structure and empty payload, no visual preview); merely unresolved rows stay
+            // on their current refused path below.
+            DqixCoverageClassification coverage = DqixCoverageClassificationRules.Classify(row, workspace);
+            if (coverage.IsVerifiedEmptyPlaceholder) return GenericInspector(DqixCoverageClassificationRules.EmptyPlaceholderReason);
             if (row.IsRefused)
                 return None("Refused entry" + (String.IsNullOrEmpty(row.ParseMessage) ? ": the parser refused it." : ": " + Short(row.ParseMessage)));
             if (!String.IsNullOrEmpty(GameFontBank(row))) return Viewer("Game fonts");
@@ -1026,6 +1037,431 @@ namespace Dqix.Working
             bool stage = stageRoot != null || insideWorkspace;
             ExtractOne(session, row, stageRoot ?? workspace, target, stage ? fullDirectory : null);
             return target;
+        }
+    }
+
+    /// <summary>One row of the coverage ledger's classification columns (schema 3 or later).</summary>
+    public sealed class DqixCoverageLedgerRow
+    {
+        public string ResourceIdentity = "resource";
+        public string ResourceIdentification = "";
+        public string ResourceUnderstanding = "";
+        public string VisualPreview = "";
+        public string ApplicableConvertedExport = "";
+        public string CoverageExclusion = "";
+        public string RangeOffset = "";
+    }
+
+    /// <summary>
+    /// Read-only reader for the canonical coverage ledger. It reads the new classification columns
+    /// when the ledger has them and reports schema 2 ledgers without scanning rows. No ledger file is
+    /// ever written or modified.
+    /// </summary>
+    public sealed class DqixCoverageLedger
+    {
+        public string Path = "";
+        public int SchemaVersion = 0;
+        public bool HasClassificationColumns = false;
+        public string Status = "missing";
+        public string Message = "";
+        readonly Dictionary<string, DqixCoverageLedgerRow> rows = new Dictionary<string, DqixCoverageLedgerRow>(StringComparer.Ordinal);
+
+        public DqixCoverageLedgerRow Find(string resourceId)
+        {
+            if (String.IsNullOrEmpty(resourceId)) return null;
+            DqixCoverageLedgerRow row;
+            return rows.TryGetValue(resourceId, out row) ? row : null;
+        }
+
+        static string UnquoteHeader(string value)
+        {
+            if (value == null) return "";
+            value = value.Trim();
+            if (value.Length >= 2 && value[0] == '"' && value[value.Length - 1] == '"') value = value.Substring(1, value.Length - 2).Replace("\"\"", "\"");
+            return value;
+        }
+
+        static bool ReadCsvHeader(StreamReader reader, List<string> fields)
+        {
+            int c = reader.Read();
+            if (c < 0) return false;
+            StringBuilder field = new StringBuilder();
+            bool quoted = false;
+            bool any = false;
+            while (c >= 0)
+            {
+                if (quoted)
+                {
+                    if (c == '"')
+                    {
+                        int next = reader.Peek();
+                        if (next == '"') { field.Append('"'); reader.Read(); }
+                        else quoted = false;
+                    }
+                    else field.Append((char)c);
+                }
+                else if (c == '"' && field.Length == 0)
+                {
+                    quoted = true;
+                    any = true;
+                }
+                else if (c == ',')
+                {
+                    fields.Add(field.ToString());
+                    field.Length = 0;
+                    any = true;
+                }
+                else if (c == '\r' || c == '\n')
+                {
+                    if (c == '\r' && reader.Peek() == '\n') reader.Read();
+                    break;
+                }
+                else field.Append((char)c);
+                any = true;
+                c = reader.Read();
+            }
+            if (any || field.Length > 0) fields.Add(field.ToString());
+            return true;
+        }
+
+        // Reads one CSV record while keeping only the requested field indexes. Quoted commas and
+        // doubled quotes are handled, so failure-reason text never shifts the classification columns.
+        static bool ReadCsvSelected(StreamReader reader, int[] indexes, string[] values)
+        {
+            int first = reader.Read();
+            if (first < 0) return false;
+            int c = first;
+            int fieldIndex = 0;
+            int slot = 0;
+            bool quoted = false;
+            bool any = false;
+            bool want = indexes.Length > 0 && indexes[0] == 0;
+            StringBuilder field = new StringBuilder();
+            while (true)
+            {
+                if (quoted)
+                {
+                    if (c == '"')
+                    {
+                        int next = reader.Peek();
+                        if (next == '"') { if (want) field.Append('"'); reader.Read(); }
+                        else quoted = false;
+                    }
+                    else if (want) field.Append((char)c);
+                }
+                else if (c == '"' && field.Length == 0 && !any)
+                {
+                    quoted = true;
+                    any = true;
+                }
+                else if (c == ',')
+                {
+                    if (want) { values[slot] = field.ToString(); slot++; }
+                    field.Length = 0;
+                    fieldIndex++;
+                    any = false;
+                    want = slot < indexes.Length && indexes[slot] == fieldIndex;
+                }
+                else if (c == '\r' || c == '\n')
+                {
+                    if (c == '\r' && reader.Peek() == '\n') reader.Read();
+                    if (want) values[slot] = field.ToString();
+                    return true;
+                }
+                else
+                {
+                    if (want) field.Append((char)c);
+                    any = true;
+                }
+                c = reader.Read();
+                if (c < 0)
+                {
+                    if (want && slot < values.Length) values[slot] = field.ToString();
+                    return true;
+                }
+            }
+        }
+
+        public static DqixCoverageLedger Load(string path)
+        {
+            DqixCoverageLedger ledger = new DqixCoverageLedger();
+            if (String.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            {
+                ledger.Status = "missing";
+                ledger.Message = String.IsNullOrWhiteSpace(path) ? "No coverage ledger path was found." : "Coverage ledger not found: " + path;
+                return ledger;
+            }
+            ledger.Path = System.IO.Path.GetFullPath(path);
+            try
+            {
+                using (FileStream stream = new FileStream(ledger.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 65536, FileOptions.SequentialScan))
+                using (StreamReader reader = new StreamReader(stream, Encoding.UTF8, true, 65536))
+                {
+                    List<string> header = new List<string>();
+                    if (!ReadCsvHeader(reader, header) || header.Count == 0)
+                        throw new InvalidDataException("Coverage ledger has no header row.");
+                    Dictionary<string, int> columns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                    for (int i = 0; i < header.Count; i++)
+                    {
+                        string name = UnquoteHeader(header[i]);
+                        if (name.Length > 0 && !columns.ContainsKey(name)) columns.Add(name, i);
+                    }
+                    int schemaColumn, idColumn;
+                    if (!columns.TryGetValue("schema_version", out schemaColumn) || !columns.TryGetValue("resource_id", out idColumn))
+                        throw new InvalidDataException("Coverage ledger header lacks schema_version or resource_id.");
+                    string[] required = new string[] { "resource_identity", "resource_identification", "resource_understanding", "visual_preview", "applicable_converted_export", "coverage_exclusion", "range_offset" };
+                    int[] requiredIndexes = new int[required.Length];
+                    bool hasAll = true;
+                    for (int i = 0; i < required.Length; i++)
+                        if (!columns.TryGetValue(required[i], out requiredIndexes[i])) { hasAll = false; break; }
+                    ledger.HasClassificationColumns = hasAll;
+
+                    if (!hasAll)
+                    {
+                        // Schema 2: read only the first data row's schema number, then stop. The
+                        // caller falls back to the local evidence check for placeholder identity.
+                        string[] probe = new string[1];
+                        if (ReadCsvSelected(reader, new int[] { schemaColumn }, probe))
+                            Int32.TryParse((probe[0] ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out ledger.SchemaVersion);
+                        if (ledger.SchemaVersion == 0) ledger.SchemaVersion = 2;
+                        ledger.Status = "loaded";
+                        ledger.Message = "Coverage ledger schema " + ledger.SchemaVersion.ToString(CultureInfo.InvariantCulture) + " has no coverage classification columns; local placeholder evidence check is used.";
+                        return ledger;
+                    }
+
+                    // Build one sorted capture list for the fields we need: schema, id and the seven
+                    // classification columns. Duplicate indexes are impossible because columns are unique.
+                    int[] wanted = new int[9];
+                    wanted[0] = schemaColumn;
+                    wanted[1] = idColumn;
+                    for (int i = 0; i < required.Length; i++) wanted[i + 2] = requiredIndexes[i];
+                    Array.Sort(wanted);
+                    string[] values = new string[wanted.Length];
+                    bool firstRow = true;
+                    while (ReadCsvSelected(reader, wanted, values))
+                    {
+                        if (firstRow && ledger.SchemaVersion == 0)
+                            Int32.TryParse((values[Array.BinarySearch(wanted, schemaColumn)] ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out ledger.SchemaVersion);
+                        string id = values[Array.BinarySearch(wanted, idColumn)];
+                        if (String.IsNullOrEmpty(id)) { firstRow = false; continue; }
+                        DqixCoverageLedgerRow row = new DqixCoverageLedgerRow();
+                        row.ResourceIdentity = (values[Array.BinarySearch(wanted, columns["resource_identity"])] ?? "").Trim();
+                        if (row.ResourceIdentity.Length == 0) row.ResourceIdentity = "resource";
+                        row.ResourceIdentification = (values[Array.BinarySearch(wanted, columns["resource_identification"])] ?? "").Trim();
+                        row.ResourceUnderstanding = (values[Array.BinarySearch(wanted, columns["resource_understanding"])] ?? "").Trim();
+                        row.VisualPreview = (values[Array.BinarySearch(wanted, columns["visual_preview"])] ?? "").Trim();
+                        row.ApplicableConvertedExport = (values[Array.BinarySearch(wanted, columns["applicable_converted_export"])] ?? "").Trim();
+                        row.CoverageExclusion = (values[Array.BinarySearch(wanted, columns["coverage_exclusion"])] ?? "").Trim();
+                        row.RangeOffset = (values[Array.BinarySearch(wanted, columns["range_offset"])] ?? "").Trim();
+                        if (!ledger.rows.ContainsKey(id)) ledger.rows.Add(id, row);
+                        firstRow = false;
+                        for (int i = 0; i < values.Length; i++) values[i] = null;
+                    }
+                    if (ledger.SchemaVersion == 0) ledger.SchemaVersion = 3;
+                    ledger.Status = "loaded";
+                    ledger.Message = "Coverage ledger schema " + ledger.SchemaVersion.ToString(CultureInfo.InvariantCulture) + " loaded with " + ledger.rows.Count.ToString(CultureInfo.InvariantCulture) + " classified rows.";
+                }
+            }
+            catch (Exception error)
+            {
+                ledger.Status = "incomplete";
+                ledger.Message = "Coverage ledger not read: " + error.Message;
+                ledger.rows.Clear();
+            }
+            return ledger;
+        }
+    }
+
+    /// <summary>Resolved coverage classification for one inventory row.</summary>
+    public sealed class DqixCoverageClassification
+    {
+        public bool IsVerifiedEmptyPlaceholder = false;
+        public bool HasCategories = false;
+        public string Source = "none";
+        public string Identity = "";
+        public string Identification = "";
+        public string Understanding = "";
+        public string VisualPreview = "";
+        public string ApplicableConvertedExport = "";
+        public string CoverageExclusion = "";
+        public string RangeOffset = "";
+        public string LedgerPath = "";
+        public int LedgerSchemaVersion = 0;
+        public bool LedgerHadClassificationColumns = false;
+        public string LedgerStatus = "missing";
+
+        public string SourceDescription
+        {
+            get
+            {
+                if (Source == "ledger") return "coverage ledger schema " + LedgerSchemaVersion.ToString(CultureInfo.InvariantCulture) + ": " + LedgerPath;
+                if (LedgerStatus == "missing") return "local evidence check (no coverage ledger found)";
+                if (!LedgerHadClassificationColumns) return "local evidence check (ledger schema " + LedgerSchemaVersion.ToString(CultureInfo.InvariantCulture) + " has no coverage classification columns)";
+                return "local evidence check (row not found in ledger " + LedgerPath + ")";
+            }
+        }
+    }
+
+    /// <summary>
+    /// Coverage classification lookup for the app: reads the new ledger categories when the ledger
+    /// has them, and falls back to the exact local evidence check for verified payload-free
+    /// event-localization placeholders. Unresolved resources stay on their current state.
+    /// </summary>
+    public static class DqixCoverageClassificationRules
+    {
+        public const string PlaceholderSize = "16";
+        public const string PlaceholderSha256 = "a02c7a228ec02a8b994a3d4d34df006dfa47f8f70c8c496f1ed833030d7d2966";
+        public const string PlaceholderHex = "00 00 00 00 10 00 00 00 00 00 00 00 00 00 00 00";
+        public const string PlaceholderIdentity = "empty_placeholder";
+        public const string PlaceholderExclusion = "independently_verified_payload_free";
+        public const string EmptyPlaceholderReason = "Empty placeholder: independently verified payload-free 16-byte event-localization placeholder (no header, no payload; u32 values 0, 16, 0, 0); visual preview and converted export are not applicable; original bytes, bounded hex and raw export stay available.";
+
+        static readonly Regex PlaceholderPath = new Regex(@"(?:^|/)data/data/event/(ev[0-9]{5})\.gp2!\1_(de|en|es|fr|it)\.bin$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        static readonly object CacheGate = new object();
+        static DqixCoverageLedger cachedLedger;
+        static string cachedPath = "";
+        static long cachedLength = -1;
+        static long cachedTicks = -1;
+
+        public static bool IsPlaceholderPath(string path)
+        {
+            if (String.IsNullOrEmpty(path)) return false;
+            return PlaceholderPath.IsMatch(path.Replace('\\', '/'));
+        }
+
+        public static bool MatchesLocalPlaceholder(DqixInventoryRow row)
+        {
+            if (row == null) return false;
+            if (!IsPlaceholderPath(row.OriginalPath) && !IsPlaceholderPath(row.OriginalFilename)) return false;
+            if (row.Size != 16) return false;
+            return String.Equals((row.SHA256 ?? "").Trim(), PlaceholderSha256, StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool MatchesLocalPlaceholderBytes(byte[] bytes)
+        {
+            if (bytes == null || bytes.Length != 16) return false;
+            using (SHA256 sha = SHA256.Create())
+            {
+                StringBuilder text = new StringBuilder(64);
+                foreach (byte b in sha.ComputeHash(bytes)) text.Append(b.ToString("x2", CultureInfo.InvariantCulture));
+                return String.Equals(text.ToString(), PlaceholderSha256, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        static DqixCoverageLedger LoadCached(string path)
+        {
+            if (String.IsNullOrWhiteSpace(path)) return null;
+            string full = Path.GetFullPath(path);
+            if (!File.Exists(full)) return null;
+            FileInfo info = new FileInfo(full);
+            long length = info.Length;
+            long ticks = info.LastWriteTimeUtc.Ticks;
+            lock (CacheGate)
+            {
+                if (cachedLedger != null && String.Equals(cachedPath, full, StringComparison.OrdinalIgnoreCase) && cachedLength == length && cachedTicks == ticks)
+                    return cachedLedger;
+                DqixCoverageLedger loaded = DqixCoverageLedger.Load(full);
+                cachedLedger = loaded;
+                cachedPath = full;
+                cachedLength = length;
+                cachedTicks = ticks;
+                return loaded;
+            }
+        }
+
+        public static string DiscoverLedgerPath(string workspace)
+        {
+            string env = Environment.GetEnvironmentVariable("DQIX_COVERAGE_LEDGER");
+            if (!String.IsNullOrWhiteSpace(env) && File.Exists(env)) return Path.GetFullPath(env);
+            if (!String.IsNullOrWhiteSpace(workspace))
+            {
+                string ws = Path.GetFullPath(workspace);
+                string[] local = new string[]
+                {
+                    Path.Combine(ws, "docs", "workbench", "coverage-ledger.csv"),
+                    Path.Combine(ws, "coverage-ledger.csv"),
+                    Path.Combine(ws, "docs", "coverage-ledger.csv")
+                };
+                foreach (string candidate in local) if (File.Exists(candidate)) return candidate;
+            }
+            string[] starts = new string[] { AppDomain.CurrentDomain.BaseDirectory, Environment.CurrentDirectory };
+            foreach (string start in starts)
+            {
+                if (String.IsNullOrWhiteSpace(start)) continue;
+                DirectoryInfo dir = new DirectoryInfo(Path.GetFullPath(start));
+                for (int depth = 0; depth < 8 && dir != null; depth++, dir = dir.Parent)
+                {
+                    string candidate = Path.Combine(dir.FullName, "docs", "workbench", "coverage-ledger.csv");
+                    if (File.Exists(candidate)) return candidate;
+                }
+            }
+            return "";
+        }
+
+        public static DqixCoverageLedger LoadLedger(string workspace)
+        {
+            string path = DiscoverLedgerPath(workspace);
+            DqixCoverageLedger ledger = LoadCached(path);
+            if (ledger != null) return ledger;
+            return new DqixCoverageLedger { Status = "missing", Message = "No coverage ledger found; local placeholder evidence check in use." };
+        }
+
+        public static DqixCoverageClassification Classify(DqixInventoryRow row, string workspace)
+        {
+            DqixCoverageClassification result = new DqixCoverageClassification();
+            if (row == null) return result;
+            DqixCoverageLedger ledger = LoadLedger(workspace);
+            result.LedgerStatus = ledger.Status;
+            result.LedgerPath = ledger.Path;
+            result.LedgerSchemaVersion = ledger.SchemaVersion;
+            result.LedgerHadClassificationColumns = ledger.HasClassificationColumns;
+            DqixCoverageLedgerRow record = ledger.HasClassificationColumns ? ledger.Find(row.ResourceId) : null;
+            if (record != null)
+            {
+                result.Source = "ledger";
+                result.HasCategories = true;
+                result.Identity = String.IsNullOrEmpty(record.ResourceIdentity) ? "resource" : record.ResourceIdentity;
+                result.Identification = record.ResourceIdentification;
+                result.Understanding = record.ResourceUnderstanding;
+                result.VisualPreview = record.VisualPreview;
+                result.ApplicableConvertedExport = record.ApplicableConvertedExport;
+                result.CoverageExclusion = record.CoverageExclusion;
+                result.RangeOffset = record.RangeOffset;
+                result.IsVerifiedEmptyPlaceholder = String.Equals(result.Identity, PlaceholderIdentity, StringComparison.OrdinalIgnoreCase)
+                    && String.Equals(result.CoverageExclusion, PlaceholderExclusion, StringComparison.OrdinalIgnoreCase);
+                return result;
+            }
+            result.Source = "local";
+            if (MatchesLocalPlaceholder(row))
+            {
+                result.HasCategories = true;
+                result.Identity = PlaceholderIdentity;
+                result.Identification = "yes";
+                result.Understanding = "yes";
+                result.VisualPreview = "not_applicable";
+                result.ApplicableConvertedExport = "not_applicable";
+                result.CoverageExclusion = PlaceholderExclusion;
+                result.RangeOffset = "";
+                result.IsVerifiedEmptyPlaceholder = true;
+            }
+            return result;
+        }
+
+        public static string InformationalPreview(DqixCoverageClassification coverage)
+        {
+            StringBuilder text = new StringBuilder();
+            text.AppendLine("Informational preview (visual preview: not applicable)");
+            text.AppendLine();
+            text.AppendLine("This resource is an independently verified empty placeholder.");
+            text.AppendLine("Structure: 16 bytes total; little-endian u32 values 0, 16, 0, 0.");
+            text.AppendLine("Exact bytes: " + PlaceholderHex);
+            text.AppendLine("Payload: empty; no header, no payload; no count, terminator, or reference layout is proved.");
+            text.AppendLine("Visual preview: not applicable.");
+            text.AppendLine("Converted export: not applicable.");
+            text.AppendLine("Raw export: available; the original 16 bytes remain untouched and can be inspected as hex or extracted as raw original bytes.");
+            if (coverage != null) text.AppendLine("Classification source: " + coverage.SourceDescription);
+            return text.ToString();
         }
     }
 
@@ -2392,6 +2828,7 @@ namespace Dqix.Working
         void SelectRow(DqixInventoryRow row)
         {
             if (row == null) return;
+            if (!Object.ReferenceEquals(currentRow, row)) lastOpenMessage = "";
             currentRow = row;
             RenderDetails(row);
             offsetBox.Text = "0";
@@ -2455,8 +2892,34 @@ namespace Dqix.Working
             Field(text, "Layer", row.Layer);
             Field(text, "Note", row.Note);
             text.AppendLine("Extension: " + (row.Extension.Length == 0 ? NoExtension : row.Extension));
-            DqixCovGapExports.DqixExportRoute converted = ConvertedExportRoute(row);
-            text.AppendLine("Converted export: " + (converted.Supported ? converted.Description + " [" + converted.Converter + "]" : "none - " + converted.Reason));
+            DqixCoverageClassification coverage = DqixCoverageClassificationRules.Classify(row, workspace);
+            if (coverage.IsVerifiedEmptyPlaceholder)
+            {
+                Field(text, "Coverage classification", "empty_placeholder [" + coverage.SourceDescription + "]");
+                Field(text, "Resource identification", String.IsNullOrEmpty(coverage.Identification) ? "yes" : coverage.Identification);
+                Field(text, "Resource understanding", String.IsNullOrEmpty(coverage.Understanding) ? "yes" : coverage.Understanding);
+                Field(text, "Visual preview category", String.IsNullOrEmpty(coverage.VisualPreview) ? "not_applicable" : coverage.VisualPreview);
+                Field(text, "Applicable converted export category", String.IsNullOrEmpty(coverage.ApplicableConvertedExport) ? "not_applicable" : coverage.ApplicableConvertedExport);
+                Field(text, "Coverage exclusion", String.IsNullOrEmpty(coverage.CoverageExclusion) ? "independently_verified_payload_free" : coverage.CoverageExclusion);
+                text.AppendLine("Visual preview: not applicable - visual preview does not apply to an independently verified payload-free 16-byte empty placeholder.");
+                text.AppendLine("Converted export: not applicable - converted export does not apply to this payload-free placeholder; raw export remains available.");
+                text.AppendLine("Informational preview: 16-byte event-localization placeholder; no header, no payload; little-endian u32 values 0, 16, 0, 0; exact bytes " + DqixCoverageClassificationRules.PlaceholderHex + "; no count, terminator, or reference layout is proved; original bytes remain untouched.");
+            }
+            else
+            {
+                if (coverage.Source == "ledger" && coverage.HasCategories)
+                {
+                    Field(text, "Coverage classification", coverage.Identity + " [" + coverage.SourceDescription + "]");
+                    Field(text, "Resource identification", coverage.Identification);
+                    Field(text, "Resource understanding", coverage.Understanding);
+                    Field(text, "Visual preview category", coverage.VisualPreview);
+                    Field(text, "Applicable converted export category", coverage.ApplicableConvertedExport);
+                    Field(text, "Coverage exclusion", coverage.CoverageExclusion);
+                    if (!String.IsNullOrEmpty(coverage.RangeOffset)) Field(text, "Range offset", coverage.RangeOffset);
+                }
+                DqixCovGapExports.DqixExportRoute converted = ConvertedExportRoute(row);
+                text.AppendLine("Converted export: " + (converted.Supported ? converted.Description + " [" + converted.Converter + "]" : "none - " + converted.Reason));
+            }
             text.AppendLine("Open panel: " + (String.IsNullOrEmpty(lastOpenMessage) ? "(not requested yet)" : lastOpenMessage));
             details.Text = text.ToString();
         }
@@ -2609,7 +3072,7 @@ namespace Dqix.Working
                 return "Select a row first.";
             }
             string message;
-            DqixAllFilesRouteResult route = DqixAllFilesRoute.Route(row);
+            DqixAllFilesRouteResult route = DqixAllFilesRoute.Route(row, workspace);
             if (!route.HasViewer)
             {
                 string family = String.IsNullOrEmpty(row.ResourceCategory) ? "unknown" : row.ResourceCategory;
@@ -3514,6 +3977,11 @@ namespace Dqix.Working
             Name = "GenericInspectorHex", Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both,
             Dock = DockStyle.Fill, WordWrap = false, Font = new Font("Consolas", 9f)
         };
+        readonly TextBox infoPreview = new TextBox
+        {
+            Name = "GenericInspectorInfoPreview", Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
+            Dock = DockStyle.Top, Height = 136, WordWrap = true, Visible = false, Font = new Font("Consolas", 9f)
+        };
         readonly Label hexLabel = new Label
         {
             Name = "GenericInspectorHexLabel", Dock = DockStyle.Top, Height = 24, AutoEllipsis = true,
@@ -3536,6 +4004,7 @@ namespace Dqix.Working
         DqixResourceSession resourceSession;
         string resourceSessionRom = "";
         DqixExtractionResult lastExtraction;
+        bool infoPreviewShown;
 
         public DqixGenericInspectorPanel()
         {
@@ -3563,6 +4032,7 @@ namespace Dqix.Working
             split.Panel2.Controls.Add(hexBox);
             Controls.Add(split);
             Controls.Add(hexLabel);
+            Controls.Add(infoPreview);
             Controls.Add(toolbar);
             Controls.Add(status);
             showBytesButton.Click += delegate
@@ -3587,6 +4057,8 @@ namespace Dqix.Working
         public DqixInventoryRow CurrentRow { get { return currentRow; } }
         public string NamedReason { get { return namedReason; } }
         public string MetadataText { get { return metadataBox.Text; } }
+        public string InformationalPreviewText { get { return infoPreview.Text; } }
+        public bool InformationalPreviewVisible { get { return infoPreviewShown; } }
         public string HexText { get { return hexBox.Text; } }
         public string HexLabelText { get { return hexLabel.Text; } }
         public string StatusText { get { return status.Text; } }
@@ -3604,14 +4076,27 @@ namespace Dqix.Working
             namedReason = reason ?? "";
             offsetBox.Text = "0";
             lengthBox.Text = DefaultHexBytes.ToString(CultureInfo.InvariantCulture);
-            metadataBox.Text = BuildMetadata(row, namedReason);
+            DqixCoverageClassification coverage = DqixCoverageClassificationRules.Classify(row, workspacePath);
+            metadataBox.Text = BuildMetadata(row, namedReason, coverage);
+            if (coverage.IsVerifiedEmptyPlaceholder)
+            {
+                infoPreviewShown = true;
+                infoPreview.Text = DqixCoverageClassificationRules.InformationalPreview(coverage);
+                infoPreview.Visible = true;
+            }
+            else
+            {
+                infoPreviewShown = false;
+                infoPreview.Text = "";
+                infoPreview.Visible = false;
+            }
             ShowBytes(0, DefaultHexBytes);
             return status.Text;
         }
 
         static string Field(string value) { return value ?? ""; }
 
-        static string BuildMetadata(DqixInventoryRow row, string reason)
+        static string BuildMetadata(DqixInventoryRow row, string reason, DqixCoverageClassification coverage)
         {
             StringBuilder text = new StringBuilder();
             text.AppendLine("Generic inspector (metadata, bounded hex and raw original-byte extract)");
@@ -3639,6 +4124,27 @@ namespace Dqix.Working
             text.AppendLine("DuplicateOf: " + Field(row.DuplicateOf));
             text.AppendLine("WorkspacePath: " + Field(row.WorkspacePath));
             text.AppendLine("Note: " + Field(row.Note));
+            if (coverage.IsVerifiedEmptyPlaceholder)
+            {
+                text.AppendLine("Coverage classification: empty_placeholder [" + coverage.SourceDescription + "]");
+                text.AppendLine("Resource identification: " + (String.IsNullOrEmpty(coverage.Identification) ? "yes" : coverage.Identification));
+                text.AppendLine("Resource understanding: " + (String.IsNullOrEmpty(coverage.Understanding) ? "yes" : coverage.Understanding));
+                text.AppendLine("Visual preview: not applicable (category " + (String.IsNullOrEmpty(coverage.VisualPreview) ? "not_applicable" : coverage.VisualPreview) + ")");
+                text.AppendLine("Converted export: not applicable (category " + (String.IsNullOrEmpty(coverage.ApplicableConvertedExport) ? "not_applicable" : coverage.ApplicableConvertedExport) + ")");
+                text.AppendLine("Coverage exclusion: " + (String.IsNullOrEmpty(coverage.CoverageExclusion) ? "independently_verified_payload_free" : coverage.CoverageExclusion));
+                text.AppendLine("Raw export: available; original bytes remain untouched and extraction stays enabled.");
+                text.AppendLine("Informational preview: 16-byte event-localization placeholder; no header, no payload; little-endian u32 values 0, 16, 0, 0; exact bytes " + DqixCoverageClassificationRules.PlaceholderHex + "; no count, terminator, or reference layout is proved.");
+            }
+            else if (coverage.Source == "ledger" && coverage.HasCategories)
+            {
+                text.AppendLine("Coverage classification: " + coverage.Identity + " [" + coverage.SourceDescription + "]");
+                text.AppendLine("Resource identification: " + coverage.Identification);
+                text.AppendLine("Resource understanding: " + coverage.Understanding);
+                text.AppendLine("Visual preview category: " + coverage.VisualPreview);
+                text.AppendLine("Applicable converted export category: " + coverage.ApplicableConvertedExport);
+                text.AppendLine("Coverage exclusion: " + coverage.CoverageExclusion);
+                if (!String.IsNullOrEmpty(coverage.RangeOffset)) text.AppendLine("Range offset: " + coverage.RangeOffset);
+            }
             text.AppendLine("Named reason: " + Field(reason));
             return text.ToString();
         }

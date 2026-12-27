@@ -103,6 +103,12 @@ namespace Dqix.Working
         readonly Button openRelated = new Button { Name = "EquipOpenRelated", Text = "Open selected related resource in its viewer", AutoSize = true, Enabled = false };
         readonly SplitContainer split = new SplitContainer { Name = "EquipSplit", Dock = DockStyle.Fill, Orientation = Orientation.Vertical };
         readonly TextBox details = new TextBox { Name = "EquipDetails", Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 9f) };
+        readonly Label modelPreview = new Label
+        {
+            Name = "EquipModelPreview", Dock = DockStyle.Top, Height = 32, AutoEllipsis = true,
+            TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(6, 0, 6, 0), Visible = false,
+            AccessibleName = "Model preview"
+        };
         readonly Label status = new Label { Name = "EquipStatus", Dock = DockStyle.Bottom, Height = 40, AutoSize = false, TextAlign = ContentAlignment.MiddleLeft };
         readonly DqixEquipmentItemBrowserModel model = new DqixEquipmentItemBrowserModel();
         readonly List<DqixSemanticEntity> filtered = new List<DqixSemanticEntity>();
@@ -117,6 +123,7 @@ namespace Dqix.Working
         string thumbnailSelectedEntityId = "";
         bool populating;
         bool indexResolved;
+        bool modelPreviewShown;
         int pageIndex;
 
         /// <summary>Set by the viewer: opens an inventory resource id in its existing viewer. Returns the panel message.</summary>
@@ -201,6 +208,7 @@ namespace Dqix.Working
             left.Controls.Add(openRelated, 0, 3);
             split.Panel1.Controls.Add(left);
             split.Panel2.Controls.Add(details);
+            split.Panel2.Controls.Add(modelPreview);
             split.SizeChanged += delegate
             {
                 try { if (split.Width > 760) split.SplitterDistance = Math.Max(360, split.Width - 480); }
@@ -328,6 +336,8 @@ namespace Dqix.Working
         public string StatusText { get { return status.Text; } }
         public string CountText { get { return count.Text; } }
         public string DetailsText { get { return details.Text; } }
+        public string ModelPreviewText { get { return modelPreview.Text; } }
+        public bool ModelPreviewVisible { get { return modelPreviewShown; } }
         public string LastOpenMessage { get { return lastOpenMessage; } }
         public string LastExportMessage { get { return lastExportMessage; } }
         public string ViewMode { get { return ViewModes[Math.Max(0, Math.Min(ViewModes.Length - 1, viewMode.SelectedIndex))]; } set { int at = Array.IndexOf(ViewModes, value ?? "list"); if (at < 0) throw new ArgumentException("Unknown view mode: " + value); if (viewMode.SelectedIndex != at) viewMode.SelectedIndex = at; else ApplyViewMode(); } }
@@ -1219,6 +1229,9 @@ namespace Dqix.Working
 
         void ClearDetails()
         {
+            modelPreviewShown = false;
+            modelPreview.Text = "";
+            modelPreview.Visible = false;
             details.Text = index != null && index.IsLoaded && filtered.Count == 0
                 ? "No equipment or item matches the current filters."
                 : "Select an equipment or item to see its verified names, fields and related resources.";
@@ -1316,6 +1329,19 @@ namespace Dqix.Working
         {
             if (selected == null) { ClearDetails(); return; }
             DqixSemanticEntity e = selected;
+            bool isTool = String.Equals(e.Category, "tool", StringComparison.OrdinalIgnoreCase);
+            if (isTool)
+            {
+                modelPreviewShown = true;
+                modelPreview.Text = "No dedicated model found";
+                modelPreview.Visible = true;
+            }
+            else
+            {
+                modelPreviewShown = false;
+                modelPreview.Text = "";
+                modelPreview.Visible = false;
+            }
             string lang = Language;
             StringBuilder text = new StringBuilder();
             text.AppendLine((e.IsEquipment ? "Equipment " : "Item ") + e.EntityId + " (" + e.EntityType + ")");
@@ -1335,8 +1361,19 @@ namespace Dqix.Working
             text.AppendLine("Equipment id: " + Number(e.EquipmentId) + (e.EquipmentEntryIndex.HasValue ? "   Equipment entry index: " + Number(e.EquipmentEntryIndex) : ""));
             text.AppendLine("Category: " + (String.IsNullOrEmpty(e.Category) ? "unknown" : e.Category + (String.IsNullOrEmpty(e.CategoryLetter) ? "" : " (" + e.CategoryLetter + ")")));
             text.AppendLine("Weapon type: " + (String.IsNullOrEmpty(e.WeaponType) ? "unknown" : e.WeaponType + (String.IsNullOrEmpty(e.WeaponTypeConfidence) ? "" : " [" + e.WeaponTypeConfidence + "]")));
-            text.AppendLine("Model availability: " + (String.IsNullOrEmpty(e.ModelAvailability) ? "unknown" : e.ModelAvailability));
-            text.AppendLine("Model group: " + (String.IsNullOrEmpty(e.ModelGroupValue) ? "unknown" : e.ModelGroupValue) + (e.SharedModelItemIds.Count > 0 ? "   Shared model item ids: " + JoinInts(e.SharedModelItemIds) : ""));
+            if (isTool)
+            {
+                text.AppendLine("Supported asset: yes - tool category; a dedicated 3D model is not required for tool support.");
+                text.AppendLine("Model availability: no dedicated 3D model (supported tool asset)");
+                text.AppendLine("Model preview: No dedicated model found");
+                text.AppendLine("Model group: not applicable - No dedicated model found");
+                text.AppendLine("Description: no separate description field is present in the proved tool record; the native fields below are shown.");
+            }
+            else
+            {
+                text.AppendLine("Model availability: " + (String.IsNullOrEmpty(e.ModelAvailability) ? "unknown" : e.ModelAvailability));
+                text.AppendLine("Model group: " + (String.IsNullOrEmpty(e.ModelGroupValue) ? "unknown" : e.ModelGroupValue) + (e.SharedModelItemIds.Count > 0 ? "   Shared model item ids: " + JoinInts(e.SharedModelItemIds) : ""));
+            }
             // Section 6 metadata: inferred values show with the word inferred beside them; unresolved fields show nothing.
             if (!String.IsNullOrEmpty(e.TechnicalFilename) && !String.Equals(e.TechnicalFilenameStatus, "unresolved", StringComparison.OrdinalIgnoreCase))
                 text.AppendLine("Technical filename: " + e.TechnicalFilename + " [" + (String.IsNullOrEmpty(e.TechnicalFilenameConfidence) ? (String.IsNullOrEmpty(e.TechnicalFilenameStatus) ? "verified" : e.TechnicalFilenameStatus) : e.TechnicalFilenameConfidence) + "]");
@@ -1359,16 +1396,44 @@ namespace Dqix.Working
             if (String.Equals(e.PriceConfidence, "verified", StringComparison.OrdinalIgnoreCase) && e.Price.HasValue)
                 text.AppendLine("Buy price [verified]: " + e.Price.Value.ToString(CultureInfo.InvariantCulture) + " (information only; not a sort or filter field)");
             if (!String.IsNullOrEmpty(e.UsedByWordRaw)) text.AppendLine("Used by word (raw): " + e.UsedByWordRaw);
-            text.AppendLine("Icon: " + (String.IsNullOrEmpty(e.IconResourceId) ? "not established" : e.IconMember + " [" + e.IconConfidence + "] (" + e.IconResourceId + ")"));
+            if (isTool && String.IsNullOrEmpty(e.IconResourceId))
+            {
+                string expectedIcon = "d_i" + (e.ItemId.HasValue ? (e.ItemId.Value % 1000).ToString("D3", CultureInfo.InvariantCulture) : "NNN") + ".spr";
+                text.AppendLine("Icon: missing - no icon resource is attached to this tool (expected member " + expectedIcon + " from the item-id naming rule is not present in the inventory)");
+                text.AppendLine("Icon preview: missing-icon state; no icon link is invented.");
+            }
+            else
+            {
+                text.AppendLine("Icon: " + (String.IsNullOrEmpty(e.IconResourceId) ? "not established" : e.IconMember + " [" + e.IconConfidence + "] (" + e.IconResourceId + ")"));
+            }
+            if (isTool)
+            {
+                text.AppendLine("Gameplay properties: category tool; buy price is shown above only when verified; item-table record and related resources are listed below; equipment stats (attack, defense, weapon type, vocation compatibility) are not applicable.");
+                text.AppendLine("Export actions: use the existing Export selected button for selected metadata; open related resources (icon, item tables, gameplay record) in their existing viewers. No dedicated 3D model export applies.");
+            }
             text.AppendLine("Attack and Defense are not exposed for sorting or filtering. Buy price is shown only when verified; sell price is not in the index. Inferred metadata never drives a name, sort, filter or export label.");
             text.AppendLine();
-            text.AppendLine("Rendering support: " + (String.IsNullOrEmpty(e.RenderingSupport) ? "unknown (not established)" : e.RenderingSupport));
-            text.AppendLine("Export support: " + (String.IsNullOrEmpty(e.ExportSupport) ? "unknown (not established)" : e.ExportSupport));
-            if (e.UnresolvedRelationships.Count > 0)
+            if (isTool)
+            {
+                text.AppendLine("Rendering support: native icon sprite and gameplay data only; model preview: No dedicated model found.");
+                text.AppendLine("Export support: existing Equipment & Items export action and related-resource opening apply; no dedicated 3D model export applies.");
+            }
+            else
+            {
+                text.AppendLine("Rendering support: " + (String.IsNullOrEmpty(e.RenderingSupport) ? "unknown (not established)" : e.RenderingSupport));
+                text.AppendLine("Export support: " + (String.IsNullOrEmpty(e.ExportSupport) ? "unknown (not established)" : e.ExportSupport));
+            }
+            List<string> openItems = new List<string>();
+            foreach (string item in e.UnresolvedRelationships)
+            {
+                if (isTool && (item.StartsWith("model:", StringComparison.OrdinalIgnoreCase) || item.StartsWith("icon:", StringComparison.OrdinalIgnoreCase))) continue;
+                openItems.Add(item);
+            }
+            if (openItems.Count > 0)
             {
                 text.AppendLine();
                 text.AppendLine("Unresolved (not guessed):");
-                foreach (string item in e.UnresolvedRelationships) text.AppendLine("  " + item);
+                foreach (string item in openItems) text.AppendLine("  " + item);
             }
             text.AppendLine();
             text.AppendLine("Related resources: " + relatedItems.Count + " item(s); select one in the list and press Enter to open it in the existing viewer. Model, icon and texture links keep their confidence; shared visual assets are ambiguous.");
@@ -1399,14 +1464,14 @@ namespace Dqix.Working
             "EquipSortOptions", "EquipReset", "EquipCount", "EquipList", "EquipRelated", "EquipOpenRelated",
             "EquipDetails", "EquipStatus", "EquipPageFirst", "EquipPagePrevious", "EquipPageNext",
             "EquipPageLast", "EquipPageLabel", "EquipBack", "EquipTools", "EquipNav", "EquipSplit",
-            "EquipViewMode", "EquipThumbnails", "EquipExportSelected", "EquipViewHost"
+            "EquipViewMode", "EquipThumbnails", "EquipExportSelected", "EquipViewHost", "EquipModelPreview"
         };
 
         public string ControlReport()
         {
             List<string> names = new List<string>();
             foreach (Control control in new Control[] { tools, search, language, nameMode, viewMode, typeFilter, filterField, filterValue, sortOptions, reset, exportSet, count, navBar,
-                pageFirst, pagePrevious, pageNext, pageLast, pageLabel, backButton, list, thumbnails, viewHost, relatedLabel, related, openRelated, split, details, status })
+                pageFirst, pagePrevious, pageNext, pageLast, pageLabel, backButton, list, thumbnails, viewHost, relatedLabel, related, openRelated, split, details, modelPreview, status })
                 if (control != null && !String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
             names.Sort(StringComparer.Ordinal);
             return String.Join(",", names.ToArray()) + "; RowsPerPage=" + PageSize.ToString(CultureInfo.InvariantCulture);
