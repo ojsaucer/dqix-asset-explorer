@@ -413,7 +413,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         shutdownStarted = true; PauseScheduling();
 
-        DqixTileGallery.DetachImages(modelGrid);
+        DqixTileGallery.DetachImagesOnOwningThread(modelGrid);
 
         CancelPending();
 

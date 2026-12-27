@@ -1496,6 +1496,18 @@ public sealed class DqixTileGallery : ScrollableControl
         }
         foreach (Control child in root.Controls) DetachImages(child);
     }
+    // Disposal path: marshal to the owning UI thread when teardown runs on another thread.
+    // DetachImages itself stays a strict UI-thread check.
+    public static void DetachImagesOnOwningThread(Control root)
+    {
+        if (root == null) return;
+        if (root.InvokeRequired)
+        {
+            root.Invoke((MethodInvoker)delegate { DetachImages(root); });
+            return;
+        }
+        DetachImages(root);
+    }
     public DqixTileItem SelectedItem { get { return selected; } }
     public Func<DqixTileItem, bool> CheckSelector { set { checkSelector = value; } }
     public event Action<DqixTileItem> ItemActivated;
@@ -12024,7 +12036,7 @@ public sealed class DqixTextureViewer : Form
         if (millisecondsTimeout < 0) throw new ArgumentOutOfRangeException("millisecondsTimeout");
         // No store may release borrowed images until all retained galleries (including
         // hidden sections) have detached them. List painters only borrow within a UI draw.
-        DqixTileGallery.DetachImages(this);
+        DqixTileGallery.DetachImagesOnOwningThread(this);
         if (ModelBrowser != null) ModelBrowser.BeginShutdown();
         foreach (DqixThumbnailStore store in DqixThumbnailStore.OwnedBy(this)) store.BeginShutdown();
         System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();

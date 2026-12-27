@@ -42,6 +42,15 @@
                       "Note":  "Headless converted-export SHA-256 provenance check for the single and batch paths. Uses a synthetic ROM and inventory to prove a wrong supplied member digest is refused and a matching digest records the computed input hash."
                   },
                   {
+                      "Name":  "tests/agent1/Test-DqixViewerOffThreadDispose.ps1",
+                      "Area":  "shell",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Note":  "Headless off-UI-thread texture viewer disposal check. Builds an off-screen viewer with a loaded gallery thumbnail, disposes it from another thread while the UI thread pumps, and verifies the thumbnail detaches on the owning UI thread while the DetachImages UI-thread guard still refuses direct off-thread calls."
+                  },
+                  {
                       "Name":  "tests/coverage/Test-DqixLedgerRoundTrip.ps1",
                       "Area":  "coverage",
                       "Classification":  "rom-free",
