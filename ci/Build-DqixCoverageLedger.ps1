@@ -839,48 +839,197 @@ if (Test-Path -LiteralPath $dataTableCommonManifestPath -PathType Leaf) {
     }
 }
 
-# Texture-member common-format proof manifest (5,609 rows: 4,820 passes, 789 named refusals).
+# Texture-member converted-export manifest, reconciled 2026-12-27.
+# Active evidence is the fresh single-row ExportConverted run on release dd89b9c for all
+# 5,609 texture members (Agent 4 audit 2026-12-27, audit document commit 8db4846 on
+# work/agent4-review-qa-2026-12-26). This reconciliation changes texture-member rows only.
 $commonMember = @{}
-$memberCommonManifestPath = Join-Path $Workbench 'export-texture-member-common-format-manifest-2026-12-23.tsv'
-if (Test-Path -LiteralPath $memberCommonManifestPath -PathType Leaf) {
-    $tmcRows = @(Read-Table $memberCommonManifestPath)
-    $tmcJoined = 0; $tmcPass = 0; $tmcRefused = 0
-    $tmcGroups = @{}
-    foreach ($r in $tmcRows) {
-        $rid = (Field $r 'resource_id').Trim()
-        $origPath = (Field $r 'original_path').Trim()
-        $st = (Field $r 'status').Trim().ToLowerInvariant()
-        $kind = (Field $r 'export_kind').Trim().ToLowerInvariant()
-        $group = (Field $r 'refusal_group').Trim()
-        $reason = (Field $r 'reason').Trim()
-        if ($rid.Length -eq 0) { Fail 'texture-member common-format manifest row has an empty resource_id' }
-        if (!$byId.ContainsKey($rid)) { Fail ('texture-member common-format manifest resource_id is not in the inventory: ' + $rid) }
-        if ([string]$byId[$rid]['ResourceCategory'] -ne 'texture-member') { Fail ('texture-member common-format manifest row is not texture-member: ' + $rid) }
-        if ($origPath.Length -gt 0 -and $origPath -ne [string]$byId[$rid]['OriginalPath']) { Fail ('texture-member common-format manifest original_path does not match the inventory for ' + $rid) }
-        if ($commonMember.ContainsKey($rid)) { Fail ('texture-member common-format manifest has duplicate resource_id ' + $rid) }
-        Add-Token $rid 'export-texture-member'
+$memberReconciliation = $null
+$memberCommonManifestPath = Join-Path $Workbench 'export-texture-member-converted-export-manifest-2026-12-27.tsv'
+$memberOldManifestPath = Join-Path $Workbench 'export-texture-member-common-format-manifest-2026-12-23.tsv'
+if (!(Test-Path -LiteralPath $memberCommonManifestPath -PathType Leaf)) { Fail 'texture-member converted-export manifest is missing' }
+if (!(Test-Path -LiteralPath $memberOldManifestPath -PathType Leaf)) { Fail 'texture-member 2026-12-23 history manifest is missing' }
+$tmcOldRows = @(Read-Table $memberOldManifestPath)
+$tmcOldById = @{}
+$tmcOldPass = 0; $tmcOldRefused = 0
+$tmcOldGroups = @{}
+foreach ($r in $tmcOldRows) {
+    $orid = (Field $r 'resource_id').Trim()
+    $ost = (Field $r 'status').Trim().ToLowerInvariant()
+    $og = (Field $r 'refusal_group').Trim()
+    if ($orid.Length -eq 0) { Fail 'texture-member 2026-12-23 manifest row has an empty resource_id' }
+    if ($tmcOldById.ContainsKey($orid)) { Fail ('texture-member 2026-12-23 manifest has duplicate resource_id ' + $orid) }
+    if ($ost -eq 'pass') {
+        if ($og.Length -ne 0) { Fail ('texture-member 2026-12-23 manifest pass row has a refusal_group ' + $orid) }
+        $tmcOldPass++
+    } elseif ($ost -eq 'refused') {
+        if ($og -ne 'NCGR no grid' -and $og -ne 'BCFG header variants' -and $og -ne 'BNSC pairing' -and $og -ne 'BNCG palette') { Fail ('texture-member 2026-12-23 manifest refusal has unknown refusal_group ' + $og + ' for ' + $orid) }
+        if (!$tmcOldGroups.ContainsKey($og)) { $tmcOldGroups[$og] = 0 }
+        $tmcOldGroups[$og] = [int]$tmcOldGroups[$og] + 1
+        $tmcOldRefused++
+    } else { Fail ('texture-member 2026-12-23 manifest status is not pass/refused: ' + $ost + ' for ' + $orid) }
+    $tmcOldById[$orid] = @{ Status = $ost; Group = $og }
+}
+if ($tmcOldRows.Count -ne 5609 -or $tmcOldPass -ne 4820 -or $tmcOldRefused -ne 789) { Fail ('texture-member 2026-12-23 manifest rows/pass/refused ' + $tmcOldRows.Count + '/' + $tmcOldPass + '/' + $tmcOldRefused + ', expected 5609/4820/789') }
+if ([int]$tmcOldGroups['NCGR no grid'] -ne 224 -or [int]$tmcOldGroups['BCFG header variants'] -ne 126 -or [int]$tmcOldGroups['BNSC pairing'] -ne 291 -or [int]$tmcOldGroups['BNCG palette'] -ne 148) { Fail 'texture-member 2026-12-23 manifest refusal groups do not match 224 NCGR no grid / 126 BCFG header variants / 291 BNSC pairing / 148 BNCG palette' }
+
+$tmcRows = @(Read-Table $memberCommonManifestPath)
+$tmcJoined = 0; $tmcPass = 0; $tmcRefused = 0
+$tmcGroups = @{}
+$tmcFormatPass = @{}; $tmcFormatRefused = @{}
+$tmcConverters = @{}
+$tmcOldGroupNowPass = @{}; $tmcOldGroupNowRefused = @{}
+$tmcOldPassNowRefusedFmt = @{}
+$tmcOldPassNowPass = 0; $tmcOldPassNowRefused = 0
+$tmcOldRefusedNowPass = 0; $tmcOldRefusedNowRefused = 0
+foreach ($r in $tmcRows) {
+    $rid = (Field $r 'resource_id').Trim()
+    $famVal = (Field $r 'family').Trim()
+    $origPath = (Field $r 'original_path').Trim()
+    $fmtVal = (Field $r 'format').Trim().ToUpperInvariant()
+    $st = (Field $r 'status').Trim().ToLowerInvariant()
+    $converter = (Field $r 'converter').Trim().ToLowerInvariant()
+    $group = (Field $r 'refusal_group').Trim()
+    $reason = (Field $r 'reason').Trim()
+    $oldStatus = (Field $r 'old_status').Trim().ToLowerInvariant()
+    $oldGroup = (Field $r 'old_refusal_group').Trim()
+    $contentSha = (Field $r 'content_sha256').Trim().ToLowerInvariant()
+    if ($rid.Length -eq 0) { Fail 'texture-member converted-export manifest row has an empty resource_id' }
+    if (!$byId.ContainsKey($rid)) { Fail ('texture-member converted-export manifest resource_id is not in the inventory: ' + $rid) }
+    if ([string]$byId[$rid]['ResourceCategory'] -ne 'texture-member' -or $famVal -ne 'texture-member') { Fail ('texture-member converted-export manifest row is not texture-member: ' + $rid) }
+    if ($origPath -ne [string]$byId[$rid]['OriginalPath']) { Fail ('texture-member converted-export manifest original_path does not match the inventory for ' + $rid) }
+    if (@('BCFG','BNCG','BNSC','NCGR','BNCL','NCLR') -notcontains $fmtVal) { Fail ('texture-member converted-export manifest has unknown format ' + $fmtVal + ' for ' + $rid) }
+    if ($commonMember.ContainsKey($rid)) { Fail ('texture-member converted-export manifest has duplicate resource_id ' + $rid) }
+    if (!$tmcOldById.ContainsKey($rid)) { Fail ('texture-member converted-export manifest row is missing from the 2026-12-23 manifest: ' + $rid) }
+    if ([string]$tmcOldById[$rid]['Status'] -ne $oldStatus -or [string]$tmcOldById[$rid]['Group'] -ne $oldGroup) { Fail ('texture-member converted-export manifest old_status/old_refusal_group does not match the 2026-12-23 manifest for ' + $rid) }
+    Add-Token $rid 'export-texture-member'
+    if ($st -eq 'pass') {
+        if (@('bcfg-clips','bncg-tile','bnsc-screen','ncgr-cells') -notcontains $converter) { Fail ('texture-member converted-export pass has unknown converter ' + $converter + ' for ' + $rid) }
+        if ($group.Length -ne 0 -or $reason.Length -ne 0) { Fail ('texture-member converted-export pass has a refusal group or reason for ' + $rid) }
+        if ($contentSha -notmatch '^[0-9a-f]{64}$' -or $contentSha -ne ([string]$byId[$rid]['SHA256']).ToLowerInvariant()) { Fail ('texture-member converted-export pass content_sha256 does not equal the inventory SHA-256 for ' + $rid) }
+        $commonMember[$rid] = 'yes'
+        $tmcPass++
+        if (!$tmcConverters.ContainsKey($converter)) { $tmcConverters[$converter] = 0 }
+        $tmcConverters[$converter] = [int]$tmcConverters[$converter] + 1
+        if (!$tmcFormatPass.ContainsKey($fmtVal)) { $tmcFormatPass[$fmtVal] = 0 }
+        $tmcFormatPass[$fmtVal] = [int]$tmcFormatPass[$fmtVal] + 1
+    } elseif ($st -eq 'refused') {
+        if ($reason.Length -eq 0) { Fail ('texture-member converted-export refusal has no ROM reason for ' + $rid) }
+        $okGroup = $false
+        if ($fmtVal -eq 'BNCG' -and ($group -eq 'ambiguous palette bank binding' -or $group -eq 'missing or ambiguous BNCL palette pairing')) { $okGroup = $true }
+        if ($fmtVal -eq 'BNSC' -and ($group -eq 'missing or ambiguous BNCL palette pairing' -or $group -eq 'ambiguous tile-index fit' -or $group -eq 'no fitting sibling BNCG tileset')) { $okGroup = $true }
+        if ($fmtVal -eq 'NCGR' -and ($group -eq 'OBJ sprite pairing ambiguous or unproved' -or $group -eq 'unsupported affine object' -or $group -eq 'incomplete NCGR tile coverage')) { $okGroup = $true }
+        if (($fmtVal -eq 'BNCL' -or $fmtVal -eq 'NCLR') -and $group -eq 'no confirmed converted export route') { $okGroup = $true }
+        if (!$okGroup) { Fail ('texture-member converted-export refusal has unknown refusal_group ' + $group + ' for format ' + $fmtVal + ' (' + $rid + ')') }
+        $wantConverter = ''
+        if ($fmtVal -eq 'BNCG') { $wantConverter = 'bncg-tile' }
+        elseif ($fmtVal -eq 'BNSC') { $wantConverter = 'bnsc-screen' }
+        elseif ($fmtVal -eq 'NCGR') { $wantConverter = 'ncgr-cells' }
+        if ($converter -ne $wantConverter) { Fail ('texture-member converted-export refusal converter ' + $converter + ' does not match format ' + $fmtVal + ' for ' + $rid) }
+        if ($contentSha.Length -ne 0) { Fail ('texture-member converted-export refusal has a content_sha256 for ' + $rid) }
+        $commonMember[$rid] = 'no'
+        Add-FailureReason $exportRefusal $rid $reason 'converted export'
+        if (!$tmcGroups.ContainsKey($group)) { $tmcGroups[$group] = 0 }
+        $tmcGroups[$group] = [int]$tmcGroups[$group] + 1
+        if (!$tmcFormatRefused.ContainsKey($fmtVal)) { $tmcFormatRefused[$fmtVal] = 0 }
+        $tmcFormatRefused[$fmtVal] = [int]$tmcFormatRefused[$fmtVal] + 1
+        $tmcRefused++
+    } else { Fail ('texture-member converted-export manifest status is not pass/refused: ' + $st + ' for ' + $rid) }
+    if ($oldStatus -eq 'pass') {
+        if ($st -eq 'pass') { $tmcOldPassNowPass++ }
+        else {
+            $tmcOldPassNowRefused++
+            if (!$tmcOldPassNowRefusedFmt.ContainsKey($fmtVal)) { $tmcOldPassNowRefusedFmt[$fmtVal] = 0 }
+            $tmcOldPassNowRefusedFmt[$fmtVal] = [int]$tmcOldPassNowRefusedFmt[$fmtVal] + 1
+        }
+    } else {
         if ($st -eq 'pass') {
-            if ($kind -ne 'png' -and $kind -ne 'csv' -and $kind -ne 'csv+png') { Fail ('texture-member common-format pass has unknown export_kind ' + $kind + ' for ' + $rid) }
-            $commonMember[$rid] = 'yes'
-            $tmcPass++
-        } elseif ($st -eq 'refused') {
-            if ($reason.Length -eq 0) { Fail ('texture-member common-format refusal has no ROM reason for ' + $rid) }
-            if ($group -ne 'NCGR no grid' -and $group -ne 'BCFG header variants' -and $group -ne 'BNSC pairing' -and $group -ne 'BNCG palette') { Fail ('texture-member common-format refusal has unknown refusal_group ' + $group + ' for ' + $rid) }
-            $commonMember[$rid] = 'no'
-            Add-FailureReason $exportRefusal $rid $reason 'converted export'
-            if (!$tmcGroups.ContainsKey($group)) { $tmcGroups[$group] = 0 }
-            $tmcGroups[$group] = [int]$tmcGroups[$group] + 1
-            $tmcRefused++
-        } else { Fail ('texture-member common-format manifest status is not pass/refused: ' + $st + ' for ' + $rid) }
-        $tmcJoined++
+            $tmcOldRefusedNowPass++
+            if (!$tmcOldGroupNowPass.ContainsKey($oldGroup)) { $tmcOldGroupNowPass[$oldGroup] = 0 }
+            $tmcOldGroupNowPass[$oldGroup] = [int]$tmcOldGroupNowPass[$oldGroup] + 1
+        } else {
+            $tmcOldRefusedNowRefused++
+            if (!$tmcOldGroupNowRefused.ContainsKey($oldGroup)) { $tmcOldGroupNowRefused[$oldGroup] = 0 }
+            $tmcOldGroupNowRefused[$oldGroup] = [int]$tmcOldGroupNowRefused[$oldGroup] + 1
+        }
     }
-    if ($tmcRows.Count -ne 5609 -or $tmcPass -ne 4820 -or $tmcRefused -ne 789) { Fail ('texture-member common-format manifest rows/pass/refused ' + $tmcRows.Count + '/' + $tmcPass + '/' + $tmcRefused + ', expected 5609/4820/789') }
-    if ([int]$tmcGroups['NCGR no grid'] -ne 224 -or [int]$tmcGroups['BCFG header variants'] -ne 126 -or [int]$tmcGroups['BNSC pairing'] -ne 291 -or [int]$tmcGroups['BNCG palette'] -ne 148) { Fail 'texture-member common-format refusal groups do not match 224 NCGR no grid / 126 BCFG header variants / 291 BNSC pairing / 148 BNCG palette' }
-    Add-SourceRecord $memberCommonManifestPath 'converted-export-per-row' $tmcRows.Count $tmcJoined 'identity equals inventory ResourceId and OriginalPath; 4,820 pass (1,168 image members PNG; 3,652 BCFG clip-list CSV, 120 also table PNG); 789 named refusals (224 NCGR no grid, 126 BCFG header variants, 291 BNSC pairing, 148 BNCG palette) carry exact ROM reasons into failure_reason'
-    $memberProofPath = Join-Path $Workbench 'export-texture-member-common-format-proof-2026-12-23.tsv'
-    if (Test-Path -LiteralPath $memberProofPath -PathType Leaf) {
-        Add-SourceRecord $memberProofPath 'evidence-doc' $null $null 'texture-member common-format proof summary: 5,609 rows, 4,820 passes (1,288 PNG files + 3,652 BCFG clip-list CSV files), 789 named refusals in 4 groups; real-ROM probe with 0 export failures'
+    $tmcJoined++
+}
+if ($tmcRows.Count -ne 5609 -or $tmcPass -ne 4683 -or $tmcRefused -ne 926) { Fail ('texture-member converted-export manifest rows/pass/refused ' + $tmcRows.Count + '/' + $tmcPass + '/' + $tmcRefused + ', expected 5609/4683/926') }
+if ($tmcOldById.Count -ne 5609) { Fail ('texture-member 2026-12-23 manifest IDs do not cover the fresh manifest: ' + $tmcOldById.Count) }
+if ([int]$tmcGroups['ambiguous palette bank binding'] -ne 81 -or [int]$tmcGroups['missing or ambiguous BNCL palette pairing'] -ne 146 -or
+    [int]$tmcGroups['ambiguous tile-index fit'] -ne 52 -or [int]$tmcGroups['no fitting sibling BNCG tileset'] -ne 15 -or
+    [int]$tmcGroups['OBJ sprite pairing ambiguous or unproved'] -ne 99 -or [int]$tmcGroups['unsupported affine object'] -ne 14 -or
+    [int]$tmcGroups['incomplete NCGR tile coverage'] -ne 10 -or [int]$tmcGroups['no confirmed converted export route'] -ne 509) {
+    Fail 'texture-member converted-export refusal causes do not match 81 ambiguous palette bank binding / 55+91 missing or ambiguous BNCL palette pairing / 52 ambiguous tile-index fit / 15 no fitting sibling BNCG tileset / 99 OBJ sprite pairing ambiguous or unproved / 14 unsupported affine object / 10 incomplete NCGR tile coverage / 509 no confirmed converted export route'
+}
+if ([int]$tmcFormatPass['BCFG'] -ne 3778 -or [int]$tmcFormatRefused['BCFG'] -ne 0 -or
+    [int]$tmcFormatPass['BNCG'] -ne 272 -or [int]$tmcFormatRefused['BNCG'] -ne 136 -or
+    [int]$tmcFormatPass['BNSC'] -ne 532 -or [int]$tmcFormatRefused['BNSC'] -ne 158 -or
+    [int]$tmcFormatPass['NCGR'] -ne 101 -or [int]$tmcFormatRefused['NCGR'] -ne 123 -or
+    [int]$tmcFormatPass['BNCL'] -ne 0 -or [int]$tmcFormatRefused['BNCL'] -ne 370 -or
+    [int]$tmcFormatPass['NCLR'] -ne 0 -or [int]$tmcFormatRefused['NCLR'] -ne 139) {
+    Fail 'texture-member converted-export format counts do not match BCFG 3778/0, BNCG 272/136, BNSC 532/158, NCGR 101/123, BNCL 0/370, NCLR 0/139'
+}
+if ([int]$tmcConverters['bcfg-clips'] -ne 3778 -or [int]$tmcConverters['bnsc-screen'] -ne 532 -or [int]$tmcConverters['bncg-tile'] -ne 272 -or [int]$tmcConverters['ncgr-cells'] -ne 101 -or ($tmcConverters.Count -ne 4)) {
+    Fail 'texture-member converted-export pass converters do not match bcfg-clips 3778 / bnsc-screen 532 / bncg-tile 272 / ncgr-cells 101'
+}
+if ($tmcOldPassNowPass -ne 4309 -or $tmcOldPassNowRefused -ne 511 -or $tmcOldRefusedNowPass -ne 374 -or $tmcOldRefusedNowRefused -ne 415) {
+    Fail ('texture-member converted-export transitions do not match 4309 old pass/pass, 511 old pass/refused, 374 old refused/pass, 415 old refused/refused: ' + $tmcOldPassNowPass + '/' + $tmcOldPassNowRefused + '/' + $tmcOldRefusedNowPass + '/' + $tmcOldRefusedNowRefused)
+}
+if ([int]$tmcOldPassNowRefusedFmt['BNCL'] -ne 370 -or [int]$tmcOldPassNowRefusedFmt['NCLR'] -ne 139 -or [int]$tmcOldPassNowRefusedFmt['BNSC'] -ne 2 -or ($tmcOldPassNowRefusedFmt.Count -ne 3)) {
+    Fail 'texture-member old PNG passes now refused do not match BNCL 370 / NCLR 139 / BNSC 2'
+}
+if ([int]$tmcOldGroupNowPass['BCFG header variants'] -ne 126 -or [int]$tmcOldGroupNowPass['BNCG palette'] -ne 12 -or [int]$tmcOldGroupNowPass['BNSC pairing'] -ne 135 -or [int]$tmcOldGroupNowPass['NCGR no grid'] -ne 101 -or
+    [int]$tmcOldGroupNowRefused['BNCG palette'] -ne 136 -or [int]$tmcOldGroupNowRefused['BNSC pairing'] -ne 156 -or [int]$tmcOldGroupNowRefused['NCGR no grid'] -ne 123 -or ($tmcOldGroupNowRefused.ContainsKey('BCFG header variants') -and [int]$tmcOldGroupNowRefused['BCFG header variants'] -ne 0)) {
+    Fail 'texture-member 2026-12-23 refusal group transitions do not match the fresh audit'
+}
+$memberReconciliation = [ordered]@{
+    Scope = 'texture-member only; all other families are unchanged'
+    Evidence = 'Fresh single-row ExportConverted run on release dd89b9c for all 5,609 texture members; Agent 4 audit 2026-12-27, audit document commit 8db4846 on work/agent4-review-qa-2026-12-26'
+    FreshManifest = 'docs/workbench/export-texture-member-converted-export-manifest-2026-12-27.tsv'
+    OldManifest = 'docs/workbench/export-texture-member-common-format-manifest-2026-12-23.tsv'
+    Rows = 5609
+    FreshConverted = 4683
+    FreshRefused = 926
+    OldConverted = 4820
+    OldRefused = 789
+    OldRefusedNowConverted = 374
+    OldRefusedStillRefused = 415
+    OldPassNowRefused = 511
+    OldPassStillConverted = 4309
+    OldGroups = @(
+        [ordered]@{ Group = 'BNCG palette'; OldRows = 148; FreshConverted = 12; FreshRefused = 136; Causes = 'ambiguous palette bank binding 81; missing or ambiguous BNCL palette pairing 55' },
+        [ordered]@{ Group = 'BNSC pairing'; OldRows = 291; FreshConverted = 135; FreshRefused = 156; Causes = 'missing or ambiguous BNCL palette pairing 91; ambiguous tile-index fit 50; no fitting sibling BNCG tileset 15' },
+        [ordered]@{ Group = 'NCGR no grid'; OldRows = 224; FreshConverted = 101; FreshRefused = 123; Causes = 'OBJ sprite pairing ambiguous or unproved 99; unsupported affine object 14; incomplete NCGR tile coverage 10' },
+        [ordered]@{ Group = 'BCFG header variants'; OldRows = 126; FreshConverted = 126; FreshRefused = 0; Causes = 'none: f396a08 LZ10-aware BCFG decode; writer/reader gap, not missing data' }
+    )
+    FreshRefusals = @(
+        [ordered]@{ Cause = 'ambiguous palette bank binding'; Format = 'BNCG'; Rows = 81; OldSource = '2026-12-23 BNCG palette 81' },
+        [ordered]@{ Cause = 'missing or ambiguous BNCL palette pairing'; Format = 'BNCG+BNSC'; Rows = 146; OldSource = '2026-12-23 BNCG palette 55; BNSC pairing 91' },
+        [ordered]@{ Cause = 'ambiguous tile-index fit'; Format = 'BNSC'; Rows = 52; OldSource = '2026-12-23 BNSC pairing 50; old PNG pass 2' },
+        [ordered]@{ Cause = 'no fitting sibling BNCG tileset'; Format = 'BNSC'; Rows = 15; OldSource = '2026-12-23 BNSC pairing 15' },
+        [ordered]@{ Cause = 'OBJ sprite pairing ambiguous or unproved'; Format = 'NCGR'; Rows = 99; OldSource = '2026-12-23 NCGR no grid 99' },
+        [ordered]@{ Cause = 'unsupported affine object'; Format = 'NCGR'; Rows = 14; OldSource = '2026-12-23 NCGR no grid 14' },
+        [ordered]@{ Cause = 'incomplete NCGR tile coverage'; Format = 'NCGR'; Rows = 10; OldSource = '2026-12-23 NCGR no grid 10' },
+        [ordered]@{ Cause = 'no confirmed converted export route'; Format = 'BNCL+NCLR'; Rows = 509; OldSource = 'old PNG pass: BNCL 370; NCLR 139' }
+    )
+    FreshRefusalsOutsideOld789 = [ordered]@{
+        Rows = 511
+        NoConvertedRoute = 509
+        Bncl = 370
+        Nclr = 139
+        StrictTileFit = 2
+        Note = '509 BNCL/NCLR rows counted as PNG passes in the 2026-12-23 manifest have no converted route in ExportConverted; their PNG/clip export still works. 2 BNSC rows counted as PNG passes fail strict tile-fit pairing.'
     }
+    WhyDifferent = 'Converted-export routes and strict converters landed after the 2026-12-23 manifest (2e1505d): f396a08 (LZ10-aware BCFG, strict BNSC tile-fit pairing), 5d6b3dd (wire converted gap exporters into All Files export), f7c0f6c (NCGR OBJ cell and BNCG screen evidence), a31fb96 (NCER mode-2 tile addressing). Therefore 374 of 789 old refusals now convert, 415 still refuse, 509 old PNG passes have no route in this action, and 2 old PNG passes fail strict tile fit.'
+    Denominators = [ordered]@{ Inventory = 104031; HistoricalNonGap = 96568; ApplicableAssets = 96318; PlaceholdersNotApplicable = 250; RangesOutOfApplicable = 7463; TextureOccurrenceDenominator = 5609 }
+}
+Add-SourceRecord $memberCommonManifestPath 'converted-export-per-row' $tmcRows.Count $tmcJoined 'active texture-member converted-export evidence (replaces the 2026-12-23 manifest for texture-member rows only; all other families unchanged); 5,609 rows: 4,683 pass (3,778 BCFG bcfg-clips, 532 BNSC bnsc-screen, 272 BNCG bncg-tile, 101 NCGR ncgr-cells) and 926 named refusals (81 ambiguous palette bank binding, 146 missing or ambiguous BNCL palette pairing, 52 ambiguous tile-index fit, 15 no fitting sibling BNCG tileset, 99 OBJ sprite pairing ambiguous or unproved, 14 unsupported affine object, 10 incomplete NCGR tile coverage, 509 no confirmed converted export route); identity equals inventory ResourceId, OriginalPath and SHA-256 for pass rows; fresh run on release dd89b9c, Agent 4 audit 2026-12-27 commit 8db4846'
+Add-SourceRecord $memberOldManifestPath 'converted-export-per-row-history' $tmcOldRows.Count $tmcRows.Count 'superseded 2026-12-23 texture-member manifest kept for reconciliation history only (4,820 pass, 789 named refusals in 4 groups); no ledger value comes from this file; old group numbers are compared row by row with the 2026-12-27 manifest'
+$memberProofPath = Join-Path $Workbench 'export-texture-member-common-format-proof-2026-12-23.tsv'
+if (Test-Path -LiteralPath $memberProofPath -PathType Leaf) {
+    Add-SourceRecord $memberProofPath 'evidence-doc' $null $null 'texture-member common-format proof summary for the superseded 2026-12-23 manifest: 5,609 rows, 4,820 passes (1,288 PNG files + 3,652 BCFG clip-list CSV files), 789 named refusals in 4 groups; superseded for texture-member converted export by the 2026-12-27 manifest (4,683 pass, 926 refused)'
 }
 
 # font glyph manifest is not per inventory row
@@ -1421,9 +1570,9 @@ $evidenceDocs = @(
     @{ Path = $loadMetricsDoc; Note = 'fixed named load metric names and earlier measurements; definitions remain canonical' },
     @{ Path = (Join-Path $Workbench 'manifests\README.md'); Note = 'expected Agent 1 and Agent 2 per-resource manifest paths and columns' },
     @{ Path = (Join-Path $Workbench 'data-table-common-export-2026-12-23.md'); Note = 'data-table common-format CSV/JSON export proof for the 60 open rows: 46 pass, 14 named refusals with ROM reasons' },
-    @{ Path = (Join-Path $Workbench 'q2f-texture-member-export-2026-12-23.md'); Note = 'texture-member common-format PNG and BCFG clip-list export proof: 4,820 pass, 789 named refusals in 4 groups' },
+    @{ Path = (Join-Path $Workbench 'q2f-texture-member-export-2026-12-23.md'); Note = 'texture-member common-format PNG and BCFG clip-list export proof for the superseded 2026-12-23 manifest: 4,820 pass, 789 named refusals in 4 groups; texture-member converted export now uses the 2026-12-27 manifest (4,683 pass, 926 refused)' },
     @{ Path = (Join-Path $Workbench 'q2g-package-export-2026-12-23.md'); Note = 'package common-format ZIP export proof: 8,191 pass, 2 zero-member GPC2 refusals' },
-    @{ Path = (Join-Path $Workbench 'export-partial-refusals-2026-12-23.tsv'); Note = 'measured refusal groups for the open partial families: text 1,452 no and texture-member 789 no and data-table 14 no are Agent 3 exporters; animation 19, cell 10, sound-defines 1, model 1 and package 2 are recorded with exact reasons' },
+    @{ Path = (Join-Path $Workbench 'export-partial-refusals-2026-12-23.tsv'); Note = 'measured refusal groups for the open partial families under the 2026-12-23 evidence: text 1,452 no, texture-member 789 no (superseded for texture members by 926 refused on 2026-12-27) and data-table 14 no are Agent 3 exporters; animation 19, cell 10, sound-defines 1, model 1 and package 2 are recorded with exact reasons' },
     @{ Path = (Join-Path $Workbench 'v1-coverage-reconciliation-2026-12-23.md'); Note = 'Agent 2 coverage-completion report: per-family converted-export table, 18 Dec baseline comparison, proof evidence, partial-family refusal groups, defects, gate results and remaining priorities' }
 )
 foreach ($doc in $evidenceDocs) {
@@ -2291,6 +2440,8 @@ $summaryObject = [ordered]@{
     ConvertedExportCommonFormat = [ordered]@{
         Column = 'converted_export_common_format'
         SettledDate = '2026-12-23T04:50:00'
+        ReconciledDate = '2026-12-27'
+        ReconciledScope = 'texture-member rows only; all other families are unchanged'
         Definition = 'The converted export expectation is that the file type is exported instantly to a popular file format. For example, any MIDI sequence must export directly to a format that a separate, unrelated third-party MIDI editor can open. This concept applies to all filetypes. A row counts as converted-export capable only when the app writes a file a common third-party tool can open: images to PNG, models to glTF/GLB/OBJ, audio to WAV/MIDI, movies to MP4, tables and text to CSV/JSON/TXT. Raw-copy export of the stored bytes never counts. A rendered PNG of a table or a preview screenshot is not a converted export for a table or model row.'
         MeasuredRule = 'yes when the app writes a common-format file (images PNG; models glTF/GLB/OBJ; audio WAV/MIDI; movies MP4; tables and text CSV/JSON/TXT) and a per-row proof or app export path supports it; no when no qualifying exporter exists or the recorded export refuses; not_run when the app has an exporter in code but no per-row full run exists; not_applicable for gap rows with no source file. The converted_export column stays as recorded manifest evidence and is not this definition.'
         Values = @('yes','no','not_run','not_applicable')
@@ -2298,6 +2449,7 @@ $summaryObject = [ordered]@{
         CountsNonGapRows = [ordered]@{ yes = [int]$commonCountNonGap[0]; no = [int]$commonCountNonGap[1]; not_run = [int]$commonCountNonGap[2]; not_applicable = [int]$commonCountNonGap[3]; sum = [int]($commonCountNonGap[0] + $commonCountNonGap[1] + $commonCountNonGap[2] + $commonCountNonGap[3]) }
         Package = [ordered]@{ Rows = [int]$commonPkgRows; PreviewYes = [int]$commonPkgPreviewYes; ConvertedExportYes = [int]$commonPkgYes; PreviewPassingWithoutConvertedExport = [int]$commonPkgPreviewWithoutExport }
         Families = $commonFamilySummary
+        TextureMemberReconciliation = $memberReconciliation
         Measurement = @('docs/workbench/converted-export-measurement-2026-12-23.md','docs/workbench/converted-export-measurement-2026-12-23.csv','tests/coverage/Measure-DqixConvertedExport.ps1')
     }
     FamilySummary = @($familySummary.ToArray())
@@ -2366,6 +2518,7 @@ $summaryObject = [ordered]@{
             'Agent 2 per-row converted-export manifest (docs/workbench/manifests/agent2-converted-export-manifest.csv, 104,031 rows, SHA-256 f36fd1152f29209cff4e4646397ae3be6d0234475639d1eccdc70ae1dabafafd) is now ingested with actual columns resource_id, source_sha256, status, reason, original_path, family, export_kind, output_count, output_bytes, output_sha256, verification_mode, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms. source_sha256 is mapped to content_sha256 and checked against the inventory SHA-256; converted_export=yes only when status is PASS, output_sha256 is a 64-hex hash and output_bytes is a non-negative integer; 83,579 pass and 20,452 named refusals.',
             ('Added separate proof-type fields (2026-12-26): proof_reader_evidence, proof_visible_geometry, proof_material_binding, proof_animation_playback and proof_gui_opening in the ledger CSV and summary.ProofTypes. Present preview pass counts stay visible beside the old counts (94,690 yes non-gap, 1,878 no non-gap; previous committed 94,684 yes, 1,884 no): the scoped completion manifest pass scopes full_row, visible_geometry and partial are accepted and scope none is a refusal, never a pass; 8,662 supplement rows are 96 x 96 flat-shaded native NSBMD geometry renders with texturing off now marked scope visible_geometry (visible geometry yes, reader no, material binding no, animation playback no), the scoped BCFG clip-name tables record partial reader evidence and no visible geometry, 3 non-visible renders stay refused, the refreshed full probe refuses 7 blank PNG renders (6 flat colour, 1 all-transparent), and measures 13 texture-member conversions from the strict NCGR pairing rule. Completion manifest pass 11,727 (previous scoped 11,721), refused 1,878 (previous scoped 1,884). ' + $(if ($previewScopedInRepo) { 'Each proof total shows the manifest code_commit that supports it.' } else { 'Each proof total shows the manifest code_commit or the uncommitted manifest SHA-256 beside it.' })),
             'Both Agent 2 manifest SHA-256 values are recorded in summary.Sources; the verifier requires both manifests loaded at their canonical paths and checks those source hashes.',
+            'Texture-member converted-export measure reconciled on 2026-12-27 (texture members only): the fresh single-row ExportConverted run on release dd89b9c gives 4,683 converted and 926 refused, against 4,820 converted and 789 refused in the 2026-12-23 manifest (374 old refusals now convert, 415 still refuse, 511 old PNG passes now refuse: 370 BNCL and 139 NCLR have no converted route and 2 BNSC rows fail strict tile fit). All-row converted_export_common_format yes/no 93,585/2,983 -> 93,448/3,120; applicable converted export 93,585/96,318 -> 93,448/96,318; all denominators are unchanged and every other family is unchanged.',
             'Added ledger column not_applicable_reason on the 7,463 unreferenced gap rows: 7,461 erased-0xFF inter-file alignment padding rows to a 512-byte file boundary, 1 erased-0xFF ROM tail row, and 1 DSi extended-header platform metadata row. Row counts, family and denominators are unchanged; non-gap rows have an empty not_applicable_reason.'
         )
     }
@@ -2558,6 +2711,34 @@ function Build-MarkdownSummary($S) {
     }
     Add-Line ('- Families with no converted export yet: ' + ($noCommonYet -join ', ') + '. `map` and `font` are measured per row by the 2026-12-23 coverage-completion proof; remaining zero-export families keep their recorded named refusals; `unreferenced` gaps are `not_applicable`.')
     Add-Line '- Full per-family measurement: docs/workbench/converted-export-measurement-2026-12-23.md and .csv (tests/coverage/Measure-DqixConvertedExport.ps1).'
+    Add-Line ''
+    Add-Line '### Texture-member converted-export reconciliation (texture members only, 2026-12-27)'
+    Add-Line ''
+    $tmr = $S.ConvertedExportCommonFormat.TextureMemberReconciliation
+    $nfmt = { param($n) ([int]$n).ToString('N0', [System.Globalization.CultureInfo]::InvariantCulture) }
+    Add-Line ('This reconciliation covers texture members only (' + (& $nfmt $tmr.Rows) + ' rows); every other family''s rows are unchanged. It replaces the 2026-12-23 texture-member manifest numbers with the fresh single-row `ExportConverted` run on release `dd89b9c` (Agent 4 audit 2026-12-27, audit document commit `8db4846`).')
+    Add-Line ''
+    Add-Line ('- Texture-member converted / refused: **' + (& $nfmt $tmr.FreshConverted) + ' / ' + (& $nfmt $tmr.FreshRefused) + '** fresh, against **' + (& $nfmt $tmr.OldConverted) + ' / ' + (& $nfmt $tmr.OldRefused) + '** in the 2026-12-23 manifest.')
+    Add-Line ('- Old 789 refusals: ' + $tmr.OldRefusedNowConverted + ' now convert and ' + $tmr.OldRefusedStillRefused + ' still refuse. The other ' + $tmr.OldPassNowRefused + ' fresh refusals were old PNG passes: ' + $tmr.FreshRefusalsOutsideOld789.NoConvertedRoute + ' rows have no converted route in `ExportConverted` (' + $tmr.FreshRefusalsOutsideOld789.Bncl + ' BNCL and ' + $tmr.FreshRefusalsOutsideOld789.Nclr + ' NCLR; their PNG/clip export still works), and ' + $tmr.FreshRefusalsOutsideOld789.StrictTileFit + ' BNSC rows fail strict tile-fit pairing.')
+    Add-Line ''
+    Add-Line '| Old 2026-12-23 refusal group | Old rows | Fresh converted | Fresh refused | Fresh refusal causes |'
+    Add-Line '| --- | ---: | ---: | ---: | --- |'
+    foreach ($og in $tmr.OldGroups) { Add-Line ('| ' + $og.Group + ' | ' + $og.OldRows + ' | ' + $og.FreshConverted + ' | ' + $og.FreshRefused + ' | ' + $og.Causes + ' |') }
+    Add-Line ('| **Total** | **' + $tmr.OldRefused + '** | **' + $tmr.OldRefusedNowConverted + '** | **' + $tmr.OldRefusedStillRefused + '** | |')
+    Add-Line ''
+    Add-Line ('All ' + (& $nfmt $tmr.FreshRefused) + ' fresh refusals by cause, as recorded in the ledger `failure_reason`:')
+    Add-Line ''
+    Add-Line '| Fresh refusal cause | Format | Rows | Old manifest source |'
+    Add-Line '| --- | --- | ---: | --- |'
+    foreach ($fr in $tmr.FreshRefusals) { Add-Line ('| ' + $fr.Cause + ' | ' + $fr.Format + ' | ' + $fr.Rows + ' | ' + $fr.OldSource + ' |') }
+    Add-Line ('| **Total** | | **' + (& $nfmt $tmr.FreshRefused) + '** | old refusals ' + $tmr.OldRefusedStillRefused + ' + old PNG passes ' + $tmr.OldPassNowRefused + ' |')
+    Add-Line ''
+    Add-Line ('Why the numbers differ: ' + $tmr.WhyDifferent)
+    Add-Line ''
+    $oldCommonYes = [int]$S.ConvertedExportCommonFormat.CountsAllRows.yes + ([int]$tmr.OldConverted - [int]$tmr.FreshConverted)
+    $oldCommonNo = [int]$S.ConvertedExportCommonFormat.CountsAllRows.no - ([int]$tmr.OldConverted - [int]$tmr.FreshConverted)
+    $applicableDenom = [int]$S.Denominators.NonGapOccurrences - 250
+    Add-Line ('Denominators are unchanged: **' + (& $nfmt $S.Denominators.AllOccurrences) + '** inventory occurrences, **' + (& $nfmt $S.Denominators.NonGapOccurrences) + '** historical non-gap occurrences, **' + (& $nfmt $applicableDenom) + '** applicable assets after 250 payload-free placeholders and ' + (& $nfmt $S.Denominators.GapOccurrences) + ' proved ranges leave the applicable counts, and **' + (& $nfmt $tmr.Rows) + '** texture-member occurrences. Only texture-member rows of the converted-export measure changed: all-row common-format yes/no moved ' + (& $nfmt $oldCommonYes) + '/' + (& $nfmt $oldCommonNo) + ' -> ' + (& $nfmt $S.ConvertedExportCommonFormat.CountsAllRows.yes) + '/' + (& $nfmt $S.ConvertedExportCommonFormat.CountsAllRows.no) + ', and applicable converted export moved ' + (& $nfmt $oldCommonYes) + '/' + (& $nfmt $applicableDenom) + ' -> ' + (& $nfmt $S.ConvertedExportCommonFormat.CountsAllRows.yes) + '/' + (& $nfmt $applicableDenom) + '. Every other family is unchanged.')
     Add-Line ''
     Add-Line '## Evidence manifests and aggregate evidence'
     Add-Line ''
