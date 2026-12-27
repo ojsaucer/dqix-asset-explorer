@@ -916,6 +916,32 @@ public static class DqixModelRasterizer
                 t[o] = (byte)(b / samples); t[o + 1] = (byte)(g / samples); t[o + 2] = (byte)(r / samples); t[o + 3] = 255;
             }
         }
+        // A visible pixel in the high-resolution render can average back to the background
+        // colour when a model covers less than one target pixel (the 44x44 thumbnails of sparse
+        // map and effect meshes). Keep one real high-resolution pixel in that case so a valid
+        // visible mesh never produces a blank thumbnail.
+        if (source.HasVisibleGeometry)
+        {
+            bool any = false;
+            for (int i = 0; i < t.Length; i += 4)
+                if (t[i] != target.BackgroundB || t[i + 1] != target.BackgroundG || t[i + 2] != target.BackgroundR) { any = true; break; }
+            if (!any)
+            {
+                int best = -1, bestScore = 0;
+                for (int i = 0; i < s.Length; i += 4)
+                {
+                    int score = Math.Abs(s[i] - source.BackgroundB) + Math.Abs(s[i + 1] - source.BackgroundG) + Math.Abs(s[i + 2] - source.BackgroundR);
+                    if (score > bestScore) { bestScore = score; best = i; }
+                }
+                if (best >= 0)
+                {
+                    int sy = (best / (source.Width * 4)) / factor;
+                    int sx = ((best % (source.Width * 4)) / 4) / factor;
+                    int o = sy * targetStride + sx * 4;
+                    t[o] = s[best]; t[o + 1] = s[best + 1]; t[o + 2] = s[best + 2]; t[o + 3] = 255;
+                }
+            }
+        }
     }
 
     static int ClampByte(double value)

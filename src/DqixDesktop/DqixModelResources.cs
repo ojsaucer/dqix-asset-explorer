@@ -321,6 +321,74 @@ public sealed class DqixModelResult
 // texels the production binding chose and Address is the same native texture transform the preview
 // applies. Null Pixels with FlatColor means a native flat material colour; null Pixels without
 // FlatColor means no binding, and Reason names why.
+public enum DqixExportAlphaMode { Opaque, Mask, Blend, Hidden }
+
+// Shared export rule: the exported material's transparency must match the preview's alpha pass.
+// Binary (0/255) texture alpha exports as glTF MASK cutout; partial alpha blends; fully opaque
+// textures stay opaque; NativeAlpha 0 hides a drawable part unless every visible material in the
+// model is hidden at rest (the preview's ignore-alpha fallback then draws it opaque). NativeAlpha
+// 1..30 scales alpha only with real alpha evidence, as in DqixModelRasterizer.NativeOpacityEvidence.
+public static class DqixExportMaterialAlpha
+{
+    public static void TextureStats(byte[] rgba, out bool anyAlpha, out bool partialAlpha, out bool zeroAlpha)
+    {
+        anyAlpha = partialAlpha = zeroAlpha = false;
+        if (rgba == null) return;
+        for (int i = 3; i < rgba.Length; i += 4)
+        {
+            int a = rgba[i];
+            if (a >= 255) continue;
+            anyAlpha = true;
+            if (a == 0) zeroAlpha = true; else partialAlpha = true;
+        }
+    }
+
+    public static void TextureFileStats(string path, out bool anyAlpha, out bool partialAlpha, out bool zeroAlpha)
+    {
+        anyAlpha = partialAlpha = zeroAlpha = false;
+        try
+        {
+            DqixModelTexture texture = DqixModelTexture.FromFile(path);
+            TextureStats(texture.Pixels, out anyAlpha, out partialAlpha, out zeroAlpha);
+        }
+        catch (Exception) { }
+    }
+
+    public static string Name(DqixExportAlphaMode mode)
+    {
+        if (mode == DqixExportAlphaMode.Mask) return "mask";
+        if (mode == DqixExportAlphaMode.Blend) return "blend";
+        if (mode == DqixExportAlphaMode.Hidden) return "hidden";
+        return "opaque";
+    }
+
+    public static DqixExportAlphaMode Classify(bool missingTexture, bool flatColor, int nativeAlpha, bool alphaEvidence,
+        bool anyAlpha, bool partialAlpha, bool zeroAlpha, bool allHiddenAtRest, out double factor)
+    {
+        factor = 1.0;
+        if (missingTexture) return DqixExportAlphaMode.Opaque;
+        if (nativeAlpha <= 0)
+        {
+            if (allHiddenAtRest) { factor = 1.0; return DqixExportAlphaMode.Opaque; }
+            factor = 0.0; return DqixExportAlphaMode.Hidden;
+        }
+        if (flatColor)
+        {
+            if (alphaEvidence && nativeAlpha < 31) { factor = nativeAlpha / 31.0; return DqixExportAlphaMode.Blend; }
+            return DqixExportAlphaMode.Opaque;
+        }
+        if (nativeAlpha < 31)
+        {
+            if (!alphaEvidence) return DqixExportAlphaMode.Opaque;
+            factor = nativeAlpha / 31.0; return DqixExportAlphaMode.Blend;
+        }
+        if (!anyAlpha) return DqixExportAlphaMode.Opaque;
+        if (partialAlpha) return DqixExportAlphaMode.Blend;
+        if (zeroAlpha) return DqixExportAlphaMode.Mask;
+        return DqixExportAlphaMode.Opaque;
+    }
+}
+
 public sealed class DqixModelExportTexture : IDisposable
 {
     public int Model = -1, Material = -1;
@@ -7039,7 +7107,9 @@ public static class DqixNsbmdExport
         public DqixModelExportTexture Binding;
         public string ObjName, Status = "untextured", Reason = "", TextureFile, TextureSha, TextureContentSha, BindingOrigin;
         public int TextureWidth, TextureHeight, FlatR, FlatG, FlatB;
-        public bool Alpha, FlatColor, DoubleSided;
+        public bool Alpha, FlatColor, DoubleSided, TextureAnyAlpha, TexturePartialAlpha, TextureZeroAlpha;
+        public DqixExportAlphaMode AlphaMode;
+        public double AlphaFactor = 1.0;
         public int NativeAlpha = 31;
         public readonly Dictionary<int, List<System.Windows.Point>> UVs = new Dictionary<int, List<System.Windows.Point>>();
     }
@@ -7176,6 +7246,7 @@ public static class DqixNsbmdExport
                     using (Bitmap atlas = DqixModelResources.SamplingAtlas(part, binding.Pixels, binding.Address, token))
                     {
                         byte[] rgba = BitmapRgba(atlas);
+                        DqixExportMaterialAlpha.TextureStats(rgba, out state.TextureAnyAlpha, out state.TexturePartialAlpha, out state.TextureZeroAlpha);
                         string atlasHash = Sha256Bytes(rgba);
                         string file;
                         if (!atlasByHash.TryGetValue(atlasHash, out file))
@@ -7196,7 +7267,7 @@ public static class DqixNsbmdExport
                         state.TextureFile = file;
                         state.TextureSha = texturesWritten[file];
                         state.TextureWidth = atlas.Width; state.TextureHeight = atlas.Height;
-                        state.Alpha = binding.Alpha;
+                        state.Alpha = binding.Alpha || state.TextureAnyAlpha;
                         foreach (DqixNsbmdShape shape in group)
                         {
                             int start = offsets[shape.Index];
@@ -7238,6 +7309,32 @@ public static class DqixNsbmdExport
             int triangleTotal = 0, vertexTotal = 0;
             foreach (DqixNsbmdShape shape in model.Shapes) { triangleTotal += shape.Triangles.Count / 3; vertexTotal += shape.Positions.Count; }
 
+            bool objAllHiddenAtRest = false;
+            {
+                bool anyHidden = false, anyVisible = false;
+                foreach (MaterialState s in states)
+                {
+                    bool hasShape = false;
+                    foreach (DqixNsbmdShape shape in model.Shapes)
+                        if (shape.MaterialIndex == s.Material.Index && shape.Positions.Count > 0 && shape.Triangles.Count >= 3) { hasShape = true; break; }
+                    if (!hasShape) continue;
+                    bool drawable = s.TextureFile != null || s.FlatColor;
+                    if (!drawable) { anyVisible = true; continue; }
+                    if (s.NativeAlpha == 0) anyHidden = true; else anyVisible = true;
+                }
+                objAllHiddenAtRest = anyHidden && !anyVisible;
+            }
+            foreach (MaterialState state in states)
+            {
+                bool stateTextured = state.TextureFile != null;
+                bool stateFlat = state.FlatColor;
+                bool stateMissing = !stateTextured && !stateFlat;
+                bool stateEvidence = stateTextured && ((state.Binding != null && state.Binding.Alpha) || state.TextureAnyAlpha);
+                state.AlphaMode = DqixExportMaterialAlpha.Classify(stateMissing, stateFlat, state.NativeAlpha, stateEvidence,
+                    state.TextureAnyAlpha, state.TexturePartialAlpha, state.TextureZeroAlpha, objAllHiddenAtRest, out state.AlphaFactor);
+                state.Alpha = state.AlphaMode != DqixExportAlphaMode.Opaque;
+            }
+
             StringBuilder mtl = new StringBuilder();
             foreach (MaterialState state in states)
             {
@@ -7263,9 +7360,9 @@ public static class DqixNsbmdExport
                 mtl.Append("Ke ").Append(Num(Channel(material.SpecularEmission, 16))).Append(' ')
                     .Append(Num(Channel(material.SpecularEmission, 21))).Append(' ')
                     .Append(Num(Channel(material.SpecularEmission, 26))).Append("\r\n");
-                // Preview transparency is the texture's alpha (the DS polygon alpha is recorded, not
-                // substituted into d, because alpha 0 in this corpus means the field is not an opacity).
-                mtl.Append("d 1.000000\r\n");
+                // Opacity factor matches the preview's alpha mode: opaque 1, blended NativeAlpha/31 or
+                // hidden 0. Texture alpha is carried by map_d for MASK/BLEND materials.
+                mtl.Append("d ").Append(state.AlphaFactor.ToString("0.000000", Inv)).Append("\r\n");
                 mtl.Append("illum 2\r\n");
                 if (!String.IsNullOrEmpty(state.TextureFile))
                 {
@@ -7516,6 +7613,8 @@ public static class DqixNsbmdExport
                 .Append(", \"textureSha256\": ").Append(s.TextureSha == null ? "null" : JsonText(s.TextureSha))
                 .Append(", \"textureWidth\": ").Append(s.TextureWidth).Append(", \"textureHeight\": ").Append(s.TextureHeight)
                 .Append(", \"alpha\": ").Append(s.Alpha ? "true" : "false")
+                .Append(", \"alphaMode\": \"").Append(DqixExportMaterialAlpha.Name(s.AlphaMode)).Append("\"")
+                .Append(", \"alphaFactor\": ").Append(s.AlphaFactor.ToString("0.######", Inv))
                 .Append(", \"nativeAlpha\": ").Append(s.NativeAlpha)
                 .Append(", \"nativeDoubleSided\": ").Append(s.DoubleSided ? "true" : "false")
                 .Append(", \"flatColor\": ").Append(s.FlatColor ? "[" + s.FlatR + "," + s.FlatG + "," + s.FlatB + "]" : "null")
@@ -10441,9 +10540,10 @@ public static class DqixGltfExport
             public string TextureName, Provenance, ContentSha, AtlasHash;
             public byte[] Rgba;
             public int Width, Height;
-            public bool Alpha;
+            public bool Alpha, AtlasAnyAlpha, AtlasPartialAlpha, AtlasZeroAlpha;
             public readonly Dictionary<int, List<float[]>> UVs = new Dictionary<int, List<float[]>>();
         }
+        bool allHiddenAtRest;
 
         public Builder(DqixNsbmdModel model, IList<DqixModelExportTexture> bindings)
         {
@@ -10569,8 +10669,8 @@ public static class DqixGltfExport
                         prepared.ContentSha = binding.ContentSHA256 ?? "";
                         prepared.Rgba = DqixNsbmdExport.BitmapRgba(atlas);
                         prepared.Width = atlas.Width; prepared.Height = atlas.Height;
-                        prepared.Alpha = binding.Alpha;
-                        if (!prepared.Alpha) for (int a = 3; a < prepared.Rgba.Length; a += 4) if (prepared.Rgba[a] != 255) { prepared.Alpha = true; break; }
+                        DqixExportMaterialAlpha.TextureStats(prepared.Rgba, out prepared.AtlasAnyAlpha, out prepared.AtlasPartialAlpha, out prepared.AtlasZeroAlpha);
+                        prepared.Alpha = binding.Alpha || prepared.AtlasAnyAlpha;
                         prepared.AtlasHash = Sha256(prepared.Rgba);
                         foreach (DqixNsbmdShape shape in group)
                         {
@@ -10597,9 +10697,44 @@ public static class DqixGltfExport
             }
         }
 
+        void ComputeAllHiddenAtRest()
+        {
+            bool anyHidden = false, anyVisible = false;
+            for (int mi = 0; mi < model.Materials.Count; mi++)
+            {
+                DqixNsbmdMaterial material = model.Materials[mi];
+                DqixModelExportTexture binding = null;
+                foreach (var candidate in bindings)
+                    if (candidate.Model == targetModel && candidate.Material == mi) { binding = candidate; break; }
+                bool hasShape = false;
+                foreach (DqixNsbmdShape shape in model.Shapes)
+                    if (shape.MaterialIndex == mi && shape.Positions.Count > 0 && shape.Triangles.Count >= 3) { hasShape = true; break; }
+                if (!hasShape) continue;
+                bool drawable = binding != null && (binding.FlatColor || (!String.IsNullOrEmpty(material.TextureName) && binding.Textured && binding.Pixels != null && binding.Address != null));
+                if (!drawable) { anyVisible = true; continue; }
+                int nativeAlpha = binding.NativeAlpha;
+                if (nativeAlpha == 0) anyHidden = true; else anyVisible = true;
+            }
+            allHiddenAtRest = anyHidden && !anyVisible;
+        }
+
+        static string AlphaModeName(DqixExportAlphaMode mode)
+        {
+            if (mode == DqixExportAlphaMode.Mask) return "MASK";
+            if (mode == DqixExportAlphaMode.Blend || mode == DqixExportAlphaMode.Hidden) return "BLEND";
+            return "OPAQUE";
+        }
+
+        void AppendGlTFAlpha(StringBuilder text, DqixExportAlphaMode mode, double factor)
+        {
+            if (mode == DqixExportAlphaMode.Mask) text.Append(",\"alphaMode\":\"MASK\",\"alphaCutoff\":0.5");
+            else if (mode == DqixExportAlphaMode.Blend || mode == DqixExportAlphaMode.Hidden) text.Append(",\"alphaMode\":\"BLEND\"");
+        }
+
         public Result Build(List<DqixNsbcaAnimation> animations, CancellationToken token)
         {
             PrepareMaterials(token);
+            ComputeAllHiddenAtRest();
             Result result = new Result();
             result.Joints = model.Nodes.Count;
             result.Skins = 1;
@@ -10956,11 +11091,18 @@ public static class DqixGltfExport
                     textureSources.Add(image);
                     if (!String.IsNullOrEmpty(Images[image].ExternalBank)) ExternalTextures++;
                 }
+                int nativeAlpha = prepared.Binding != null ? prepared.Binding.NativeAlpha : (int)((material.PolygonAttr >> 16) & 31);
+                double alphaFactor;
+                DqixExportAlphaMode alphaMode = DqixExportMaterialAlpha.Classify(false, false, nativeAlpha, prepared.Alpha,
+                    prepared.AtlasAnyAlpha, prepared.AtlasPartialAlpha, prepared.AtlasZeroAlpha, allHiddenAtRest, out alphaFactor);
                 StringBuilder text = new StringBuilder();
                 text.Append("{\"name\":\"").Append(Escape(String.IsNullOrEmpty(material.Name) ? "material" + index.ToString(Inv) : material.Name)).Append('"');
-                text.Append(",\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":").Append(image.ToString(Inv)).Append("},\"metallicFactor\":0,\"roughnessFactor\":1}");
+                text.Append(",\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":").Append(image.ToString(Inv)).Append("},\"metallicFactor\":0,\"roughnessFactor\":1");
+                if ((alphaMode == DqixExportAlphaMode.Blend || alphaMode == DqixExportAlphaMode.Hidden) && alphaFactor < 0.999999)
+                    text.Append(",\"baseColorFactor\":[1,1,1,").Append(D(alphaFactor)).Append("]");
+                text.Append("}");
                 text.Append(",\"doubleSided\":true");
-                if (prepared.Alpha) text.Append(",\"alphaMode\":\"BLEND\"");
+                AppendGlTFAlpha(text, alphaMode, alphaFactor);
                 text.Append(",\"extras\":{\"textureName\":\"").Append(Escape(textureName))
                     .Append("\",\"provenance\":\"").Append(Escape(prepared.Provenance))
                     .Append("\",\"textureContentSha256\":\"").Append(Escape(prepared.ContentSha))
@@ -10990,17 +11132,22 @@ public static class DqixGltfExport
             {
                 red = Channel(material.DiffuseAmbient, 0); green = Channel(material.DiffuseAmbient, 5); blue = Channel(material.DiffuseAmbient, 10);
             }
-            int nativeAlpha = binding != null ? binding.NativeAlpha : (int)((material.PolygonAttr >> 16) & 31);
+            int fallbackNativeAlpha = binding != null ? binding.NativeAlpha : (int)((material.PolygonAttr >> 16) & 31);
             bool nativeDoubleSided = binding != null ? binding.DoubleSided : (material.PolygonAttr & (1u << 6)) != 0;
+            bool flatColor = binding != null && binding.FlatColor;
+            double fallbackFactor;
+            DqixExportAlphaMode fallbackMode = DqixExportMaterialAlpha.Classify(!flatColor, flatColor, fallbackNativeAlpha, false,
+                false, false, false, allHiddenAtRest, out fallbackFactor);
             StringBuilder fallback = new StringBuilder();
             fallback.Append("{\"name\":\"").Append(Escape(String.IsNullOrEmpty(material.Name) ? "material" + index.ToString(Inv) : material.Name)).Append('"');
-            fallback.Append(",\"pbrMetallicRoughness\":{\"baseColorFactor\":[").Append(D(red)).Append(',').Append(D(green)).Append(',').Append(D(blue)).Append(",1],\"metallicFactor\":0,\"roughnessFactor\":1}");
+            fallback.Append(",\"pbrMetallicRoughness\":{\"baseColorFactor\":[").Append(D(red)).Append(',').Append(D(green)).Append(',').Append(D(blue)).Append(',').Append(D(fallbackFactor)).Append("],\"metallicFactor\":0,\"roughnessFactor\":1}");
             fallback.Append(",\"doubleSided\":true");
+            AppendGlTFAlpha(fallback, fallbackMode, fallbackFactor);
             fallback.Append(",\"extras\":{\"textureName\":\"").Append(Escape(material.TextureName ?? ""))
                 .Append("\",\"provenance\":\"").Append(Escape(binding != null ? (binding.Provenance ?? "") : ""))
                 .Append("\",\"textureContentSha256\":\"").Append(Escape(binding != null ? (binding.ContentSHA256 ?? "") : ""))
                 .Append("\",\"status\":\"untextured\",\"reason\":\"").Append(Escape(outcome != null ? (outcome.Reason ?? "") : ""))
-                .Append("\",\"nativeAlpha\":").Append(nativeAlpha)
+                .Append("\",\"nativeAlpha\":").Append(fallbackNativeAlpha)
                 .Append(",\"nativeDoubleSided\":").Append(nativeDoubleSided ? "true" : "false")
                 .Append("}}");
             int fallbackIndex = materialsJson.Count;

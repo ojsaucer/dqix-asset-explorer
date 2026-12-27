@@ -226,6 +226,7 @@ public static class DqixMapGeometryExport
         readonly Dictionary<string, int> materialByKey = new Dictionary<string, int>(StringComparer.Ordinal);
         readonly List<string> images = new List<string>();
         readonly Dictionary<string, int> imageByHash = new Dictionary<string, int>(StringComparer.Ordinal);
+        readonly Dictionary<string, string> alphaStatsByPath = new Dictionary<string, string>(StringComparer.Ordinal);
         readonly List<string> samplers = new List<string>();
         readonly Dictionary<string, int> samplerByKey = new Dictionary<string, int>(StringComparer.Ordinal);
         readonly List<string> textures = new List<string>();
@@ -556,27 +557,55 @@ public static class DqixMapGeometryExport
             int index = materials.Count; materials.Add(json); materialByKey[key] = index; return index;
         }
 
+        string TextureStatsFor(string path, string hash)
+        {
+            string stats;
+            if (alphaStatsByPath.TryGetValue(path, out stats)) return stats;
+            bool any, partial, zero;
+            DqixExportMaterialAlpha.TextureFileStats(path, out any, out partial, out zero);
+            stats = (any ? "1" : "0") + (partial ? "1" : "0") + (zero ? "1" : "0");
+            alphaStatsByPath[path] = stats;
+            return stats;
+        }
+
         int BuildMaterial(DqixAreaScenes.PartState state)
         {
             DqixModelPart part = state.Part;
             string baseName = Safe(part.ModelName) + "_" + Safe(part.MaterialName);
-            string alphaMode = (part.HasAlpha || part.NativeAlpha < 31) ? "BLEND" : "OPAQUE";
             string ds = part.DoubleSided ? "true" : "false";
-            if (part.HasFlatColor)
+            bool flatColor = part.HasFlatColor;
+            bool hasTexture = !flatColor && state.Rest != null && part.TexturePath != null && File.Exists(part.TexturePath);
+            bool missingTexture = !flatColor && !hasTexture;
+            bool anyAlpha = false, partialAlpha = false, zeroAlpha = false;
+            string hash = null;
+            if (hasTexture)
             {
-                string key = "flat|" + baseName + "|" + part.FlatR + "," + part.FlatG + "," + part.FlatB + "|" + alphaMode + "|" + Alpha(part) + "|" + ds;
+                byte[] pngBytes = File.ReadAllBytes(part.TexturePath);
+                using (var sha = System.Security.Cryptography.SHA256.Create()) hash = BitConverter.ToString(sha.ComputeHash(pngBytes)).Replace("-", "");
+                string stats = TextureStatsFor(part.TexturePath, hash);
+                anyAlpha = stats[0] == '1'; partialAlpha = stats[1] == '1'; zeroAlpha = stats[2] == '1';
+            }
+            bool evidence = part.HasAlpha || part.NativeAlpha < 31;
+            double factor;
+            DqixExportAlphaMode mode = DqixExportMaterialAlpha.Classify(missingTexture, flatColor, part.NativeAlpha, evidence,
+                anyAlpha, partialAlpha, zeroAlpha, false, out factor);
+            string alphaMode = mode == DqixExportAlphaMode.Mask ? "MASK" : (mode == DqixExportAlphaMode.Blend || mode == DqixExportAlphaMode.Hidden ? "BLEND" : "OPAQUE");
+            string factorText = factor.ToString("0.######", CultureInfo.InvariantCulture);
+            string alphaCutoff = mode == DqixExportAlphaMode.Mask ? ",\"alphaCutoff\":0.5" : "";
+            if (flatColor)
+            {
+                string key = "flat|" + baseName + "|" + part.FlatR + "," + part.FlatG + "," + part.FlatB + "|" + alphaMode + "|" + factorText + "|" + ds;
                 int existing; if (materialByKey.TryGetValue(key, out existing)) return existing;
-                string json = "{\"name\":\"" + Escape(baseName) + "\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[" + Ratio(part.FlatR) + "," + Ratio(part.FlatG) + "," + Ratio(part.FlatB) + "," + Alpha(part) + "],\"metallicFactor\":0,\"roughnessFactor\":1},\"alphaMode\":\"" + alphaMode + "\",\"doubleSided\":" + ds + "}";
+                string json = "{\"name\":\"" + Escape(baseName) + "\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[" + Ratio(part.FlatR) + "," + Ratio(part.FlatG) + "," + Ratio(part.FlatB) + "," + factorText + "],\"metallicFactor\":0,\"roughnessFactor\":1},\"alphaMode\":\"" + alphaMode + "\"" + alphaCutoff + ",\"doubleSided\":" + ds + "}";
                 int index = materials.Count; materials.Add(json); materialByKey[key] = index; return index;
             }
-            if (state.Rest != null && part.TexturePath != null && File.Exists(part.TexturePath))
+            if (hasTexture)
             {
                 byte[] png = File.ReadAllBytes(part.TexturePath);
-                string hash; using (var sha = System.Security.Cryptography.SHA256.Create()) hash = BitConverter.ToString(sha.ComputeHash(png)).Replace("-", "");
                 int wrapS = DqixModelRasterizer.WrapMode(state.Address.RepeatS, state.Address.MirrorS);
                 int wrapT = DqixModelRasterizer.WrapMode(state.Address.RepeatT, state.Address.MirrorT);
                 int sampler = GetSampler(wrapS, wrapT);
-                string materialKey = "tex|" + baseName + "|" + hash + "|" + sampler.ToString(CultureInfo.InvariantCulture) + "|" + alphaMode + "|" + Alpha(part) + "|" + ds;
+                string materialKey = "tex|" + baseName + "|" + hash + "|" + sampler.ToString(CultureInfo.InvariantCulture) + "|" + alphaMode + "|" + factorText + "|" + ds;
                 int existing; if (materialByKey.TryGetValue(materialKey, out existing)) return existing;
                 int image;
                 if (!imageByHash.TryGetValue(hash, out image))
@@ -590,12 +619,12 @@ public static class DqixMapGeometryExport
                     imageByHash[hash] = image;
                 }
                 int texture = GetTexture(image, sampler);
-                string json = "{\"name\":\"" + Escape(baseName) + "\",\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":" + texture.ToString(CultureInfo.InvariantCulture) + "},\"baseColorFactor\":[1,1,1," + Alpha(part) + "],\"metallicFactor\":0,\"roughnessFactor\":1},\"alphaMode\":\"" + alphaMode + "\",\"doubleSided\":" + ds + "}";
+                string json = "{\"name\":\"" + Escape(baseName) + "\",\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":" + texture.ToString(CultureInfo.InvariantCulture) + "},\"baseColorFactor\":[1,1,1," + factorText + "],\"metallicFactor\":0,\"roughnessFactor\":1},\"alphaMode\":\"" + alphaMode + "\"" + alphaCutoff + ",\"doubleSided\":" + ds + "}";
                 int index = materials.Count; materials.Add(json); materialByKey[materialKey] = index; return index;
             }
-            string missingKey = "missing|" + baseName + "|" + (state.MissingTexture ?? "") + "|" + alphaMode + "|" + ds;
+            string missingKey = "missing|" + baseName + "|" + (state.MissingTexture ?? "") + "|" + ds;
             int missingExisting; if (materialByKey.TryGetValue(missingKey, out missingExisting)) return missingExisting;
-            string missingJson = "{\"name\":\"MISSING_TEXTURE_" + Escape(baseName) + "\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[1,0,1,1],\"metallicFactor\":0,\"roughnessFactor\":1},\"emissiveFactor\":[0.35,0,0.35],\"alphaMode\":\"" + alphaMode + "\",\"doubleSided\":true}";
+            string missingJson = "{\"name\":\"MISSING_TEXTURE_" + Escape(baseName) + "\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[1,0,1,1],\"metallicFactor\":0,\"roughnessFactor\":1},\"emissiveFactor\":[0.35,0,0.35],\"alphaMode\":\"OPAQUE\",\"doubleSided\":true}";
             int missingIndex = materials.Count; materials.Add(missingJson); materialByKey[missingKey] = missingIndex; return missingIndex;
         }
 
@@ -996,6 +1025,7 @@ public static class DqixMapGeometryExport
         var byKey = new Dictionary<string, string>(StringComparer.Ordinal);
         var used = new HashSet<string>(StringComparer.Ordinal);
         var imageNames = new Dictionary<string, string>(StringComparer.Ordinal);
+        var alphaStats = new Dictionary<string, string>(StringComparer.Ordinal);
         var definitions = new List<string>();
         string imageDir = Path.Combine(destination, "images"); bool madeImageDir = false;
         imageCount = 0;
@@ -1007,12 +1037,24 @@ public static class DqixMapGeometryExport
             string baseName = Safe(part.ModelName) + "_" + Safe(part.MaterialName);
             DqixAreaScenes.MaterialFrame rest = state == null ? null : state.Rest;
             string mapLine = null; string kindKey;
-            if (part.HasFlatColor) kindKey = "flat|" + part.FlatR + "," + part.FlatG + "," + part.FlatB;
-            else if (rest != null && part.TexturePath != null && File.Exists(part.TexturePath))
+            bool flatColor = part.HasFlatColor;
+            bool hasTexture = !flatColor && rest != null && part.TexturePath != null && File.Exists(part.TexturePath);
+            bool missingTexture = !flatColor && !hasTexture;
+            bool anyAlpha = false, partialAlpha = false, zeroAlpha = false;
+            if (flatColor) kindKey = "flat|" + part.FlatR + "," + part.FlatG + "," + part.FlatB;
+            else if (hasTexture)
             {
                 byte[] png = File.ReadAllBytes(part.TexturePath);
                 string hash; using (var sha = System.Security.Cryptography.SHA256.Create()) hash = BitConverter.ToString(sha.ComputeHash(png)).Replace("-", "");
                 kindKey = "tex|" + hash;
+                string stats;
+                if (!alphaStats.TryGetValue(hash, out stats))
+                {
+                    DqixExportMaterialAlpha.TextureFileStats(part.TexturePath, out anyAlpha, out partialAlpha, out zeroAlpha);
+                    stats = (anyAlpha ? "1" : "0") + (partialAlpha ? "1" : "0") + (zeroAlpha ? "1" : "0");
+                    alphaStats[hash] = stats;
+                }
+                else { anyAlpha = stats[0] == '1'; partialAlpha = stats[1] == '1'; zeroAlpha = stats[2] == '1'; }
                 string fileName;
                 if (!imageNames.TryGetValue(hash, out fileName))
                 {
@@ -1025,8 +1067,13 @@ public static class DqixMapGeometryExport
                 mapLine = "images/" + fileName;
             }
             else kindKey = "missing|" + (state == null || state.MissingTexture == null ? "" : state.MissingTexture);
-            string opacityKey = (part.HasAlpha || part.NativeAlpha < 31) ? Alpha(part) : "1";
-            string key = baseName + "|" + kindKey + "|" + opacityKey;
+            bool evidence = part.HasAlpha || part.NativeAlpha < 31;
+            double factor;
+            DqixExportAlphaMode mode = DqixExportMaterialAlpha.Classify(missingTexture, flatColor, part.NativeAlpha, evidence,
+                anyAlpha, partialAlpha, zeroAlpha, false, out factor);
+            string factorText = factor.ToString("0.######", CultureInfo.InvariantCulture);
+            bool mapD = hasTexture && (mode == DqixExportAlphaMode.Mask || (mode == DqixExportAlphaMode.Blend && factor > 0 && (partialAlpha || zeroAlpha)));
+            string key = baseName + "|" + kindKey + "|" + mode + "|" + factorText + "|" + (mapD ? "mapd" : "");
             string mtlName;
             if (!byKey.TryGetValue(key, out mtlName))
             {
@@ -1035,10 +1082,11 @@ public static class DqixMapGeometryExport
                 used.Add(mtlName); byKey[key] = mtlName;
                 StringBuilder def = new StringBuilder();
                 def.Append("newmtl ").Append(mtlName).Append("\r\nKa 0.2 0.2 0.2\r\n");
-                if (part.HasFlatColor) def.Append("Kd ").Append(Ratio(part.FlatR)).Append(' ').Append(Ratio(part.FlatG)).Append(' ').Append(Ratio(part.FlatB)).Append("\r\n");
+                if (flatColor) def.Append("Kd ").Append(Ratio(part.FlatR)).Append(' ').Append(Ratio(part.FlatG)).Append(' ').Append(Ratio(part.FlatB)).Append("\r\n");
                 else if (mapLine != null) def.Append("Kd 1 1 1\r\nmap_Kd ").Append(mapLine).Append("\r\n");
                 else def.Append("Kd 1 0 1\r\n");
-                if (part.HasAlpha || part.NativeAlpha < 31) def.Append("d ").Append(Alpha(part)).Append("\r\n");
+                if (mode != DqixExportAlphaMode.Opaque) def.Append("d ").Append(factorText).Append("\r\n");
+                if (mapD && mapLine != null) def.Append("map_d ").Append(mapLine).Append("\r\n");
                 def.Append("illum 1\r\n");
                 definitions.Add(def.ToString());
             }
