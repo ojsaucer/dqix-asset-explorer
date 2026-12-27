@@ -16,6 +16,7 @@ namespace Dqix.Preparation
             "Open-DqixTextureViewer.vbs",
             "DqixGameplayData.cs",
             "DqixSemanticIndex.cs",
+            "DqixSemanticIndexService.cs",
             "DqixMonsterPage.cs",
             "DqixEquipmentItemPage.cs",
             "DqixCovGapExports.cs",
