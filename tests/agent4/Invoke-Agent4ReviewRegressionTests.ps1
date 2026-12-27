@@ -1,5 +1,5 @@
 # Agent 4 automated regression tests for the 3ba3821f code-review findings.
-# One test per finding (12 tests). They assert the FIXED behaviour, so on 3ba3821f the
+# Includes the 998ed1d2 review regressions. They assert the FIXED behaviour, so on 3ba3821f the
 # tests for the confirmed defects are expected to be RED. No private ROM and no real
 # workspace are needed: tests build a tiny synthetic NDS image and a small inventory JSON
 # under -TestRoot, and use the product helper types compiled by scripts/CompileAll2.ps1.
@@ -181,7 +181,7 @@ function Test-1_1 {
     $rom = Join-Path $romDir 't11-rom.nds'
     $sha = New-SyntheticRom $rom @(,$data)
     $inv = Join-Path $run 't11-inventory.json'
-    New-InventoryFile $inv $sha @(@{ ResourceId = 'fat:0'; OriginalFilename = 'member.bin'; OriginalPath = 'data/member.bin'; Category = 'code'; Format = 'CODE'; Size = 64; Sha = $sha; Parent = '' })
+    New-InventoryFile $inv $sha @(@{ ResourceId = 'fat:0'; OriginalFilename = 'member.bin'; OriginalPath = 'data/member.bin'; Category = 'code'; Format = 'CODE'; Size = 64; Sha = (Get-Sha256Bytes $data); Parent = '' })
     $page = New-Object 'Dqix.Working.AllFilesPage'
     try {
         $page.SetInventoryPath($inv)
@@ -259,10 +259,11 @@ function Test-1_3 {
     $b = [byte[]]$a.Clone()
     $b[63] = [byte]($b[63] -bxor 1)
     $romA = Join-Path $romDir 't13-a.nds'; $romB = Join-Path $romDir 't13-b.nds'
+    $memberSha = Get-Sha256Bytes $a
     $shaA = New-SyntheticRom $romA @(,$a)
     [void](New-SyntheticRom $romB @(,$b))
     $inv = Join-Path $run 't13-inventory.json'
-    $rowSpec = @{ ResourceId = 'fat:0'; OriginalFilename = 'member.bin'; OriginalPath = 'data/member.bin'; Category = 'code'; Format = 'CODE'; Size = 64; Sha = $shaA; Parent = '' }
+    $rowSpec = @{ ResourceId = 'fat:0'; OriginalFilename = 'member.bin'; OriginalPath = 'data/member.bin'; Category = 'code'; Format = 'CODE'; Size = 64; Sha = $memberSha; Parent = '' }
     New-InventoryFile $inv $shaA @($rowSpec)
     $page = New-Object 'Dqix.Working.AllFilesPage'
     try {
@@ -299,13 +300,57 @@ function Test-1_3 {
         $destGood = Join-Path $run 't13-single-good'
         $good = $page.ExportConverted($row, $destGood)
         Check ($good.Status -eq 'pass') ('matching ROM single export passes, got: ' + $good.Message)
-        Check ($good.SourceSHA256 -eq $shaA) 'matching export source hash equals row SHA-256'
+        Check ($good.SourceSHA256 -eq $memberSha) 'matching export source hash equals row SHA-256'
         $prov = Join-Path $destGood 'provenance.json'
         Check (Test-Path -LiteralPath $prov -PathType Leaf) 'provenance.json written on success'
         $provText = [IO.File]::ReadAllText($prov)
-        Check ($provText -match [regex]::Escape($shaA)) 'provenance records the row SHA-256'
+        Check (($provText | ConvertFrom-Json).SourceSHA256 -ceq $memberSha) 'provenance records the row SHA-256'
     } finally { $page.Dispose() }
 }
+
+function Test-MemberHash([bool]$Batch) {
+    $label = if ($Batch) { 'batch' } else { 'single' }
+    $dir = Join-Path $run ('member-' + $label)
+    [void][IO.Directory]::CreateDirectory($dir)
+    $bytes = [byte[]](0..63)
+    $rom = Join-Path $romDir ('member-' + $label + '.nds')
+    $romHash = New-SyntheticRom $rom @(,$bytes)
+    $memberHash = Get-Sha256Bytes $bytes
+    Check ($romHash -ne $memberHash) 'fixture needs distinct ROM and member digests'
+    $spec = @{ ResourceId='fat:0'; OriginalFilename='member.bin'; OriginalPath='data/member.bin'; Category='code'; Format='CODE'; Size=$bytes.Length; Sha=$memberHash; Parent='' }
+    $inv = Join-Path $dir 'inventory.json'
+    foreach ($case in 'good','bad') {
+        # Reopen the same inventory with just the member digest changed. No cached session.
+        if ($case -eq 'bad') { $spec.Sha = $romHash }
+        New-InventoryFile $inv $romHash @($spec)
+        $page = New-Object 'Dqix.Working.AllFilesPage'
+        try {
+            Check ($page.LoadInventory($inv) -and $page.SelectRowById('fat:0')) 'member control inventory loads'
+            $page.SetRomPath($rom)
+            $row = $page.CurrentRow
+            Check ($row.SHA256 -eq $spec.Sha -and $page.Inventory.RomSHA256 -eq $romHash) 'fixture hashes round-trip'
+            $dest = Join-Path $dir $case
+            if ($Batch) {
+                $result = $page.ExportConvertedBatch(@($row), $dest)
+                Check ($result.Rows.Count -eq 1 -and $result.Failed -eq 0) ('expected one processed row: ' + $result.Summary)
+                $item = $result.Rows[0]
+            } else { $item = $page.ExportConverted($row, $dest) }
+            if ($case -eq 'good') {
+                Check ($item.Status -eq 'pass' -and $item.SourceSHA256 -eq $memberHash) ('valid control must export: ' + $item.Message)
+                if ($Batch) { Check ($result.Written -eq 1 -and $result.Refused -eq 0) 'valid batch control writes one row' }
+                $proof = Get-Content -LiteralPath (Join-Path $item.Folder 'provenance.json') -Raw | ConvertFrom-Json
+                Check ($proof.SourceSHA256 -ceq $memberHash) 'valid control records member SHA-256'
+            } else {
+                Check ($item.Status -eq 'refused') ("$label accepted a wrong member digest with the same ROM: status=" + $item.Status + ' recorded=' + $item.SourceSHA256)
+                if ($Batch) { Check ($result.Written -eq 0 -and $result.Refused -eq 1) 'mismatched batch row must be refused' }
+                Check ($item.Message -match 'hash|sha-?256|digest') ('refusal must identify the hash mismatch: ' + $item.Message)
+                Check (!(Test-Path -LiteralPath $dest) -or @(Get-ChildItem -LiteralPath $dest -Force).Count -eq 0) 'refused conversion leaves no files'
+            }
+        } finally { $page.Dispose() }
+    }
+}
+function Test-BSingle { Test-MemberHash $false }
+function Test-BBatch { Test-MemberHash $true }
 
 function Test-1_4 {
     # (a) Fail the move after one output is already in the destination.
@@ -331,14 +376,14 @@ function Test-1_4 {
     $rom = Join-Path $romDir 't14-rom.nds'
     $sha = New-SyntheticRom $rom @(,$data)
     $inv = Join-Path $run 't14-inventory.json'
-    New-InventoryFile $inv $sha @(@{ ResourceId = 'fat:0'; OriginalFilename = 'member.bin'; OriginalPath = 'data/member.bin'; Category = 'code'; Format = 'CODE'; Size = 64; Sha = $sha; Parent = '' })
+    New-InventoryFile $inv $sha @(@{ ResourceId = 'fat:0'; OriginalFilename = 'member.bin'; OriginalPath = 'data/member.bin'; Category = 'code'; Format = 'CODE'; Size = 64; Sha = (Get-Sha256Bytes $data); Parent = '' })
     $page = New-Object 'Dqix.Working.AllFilesPage'
     $form = New-HiddenHost $page
     try {
         $page.SetInventoryPath($inv)
         Check ($page.LoadInventory($inv)) 'batch host inventory loads'
         $page.SetRomPath($rom)
-        $row = New-Row 'fat:0' 'member.bin' 'data/member.bin' 'code' 'CODE' 64 $sha
+        $row = New-Row 'fat:0' 'member.bin' 'data/member.bin' 'code' 'CODE' 64 (Get-Sha256Bytes $data)
         $batchRows = New-Object 'System.Collections.Generic.List[Dqix.Working.DqixInventoryRow]'
         $batchRows.Add($row)
         $batchDest = Join-Path $run 't14-batch-manifest'
@@ -560,9 +605,9 @@ function Test-3_3 {
     $rom = Join-Path $romDir 't33-rom.nds'
     $sha = New-SyntheticRom $rom @(,$entry)
     $inv = Join-Path $run 't33-inventory.json'
-    New-InventoryFile $inv $sha @(@{ ResourceId = 'fat:0'; OriginalFilename = 'member.bin'; OriginalPath = 'data/member.bin'; Category = 'code'; Format = 'CODE'; Size = 64; Sha = $sha; Parent = '' })
+    New-InventoryFile $inv $sha @(@{ ResourceId = 'fat:0'; OriginalFilename = 'member.bin'; OriginalPath = 'data/member.bin'; Category = 'code'; Format = 'CODE'; Size = 64; Sha = (Get-Sha256Bytes $entry); Parent = '' })
     $rows501 = New-Object 'System.Collections.Generic.List[Dqix.Working.DqixInventoryRow]'
-    for ($i = 0; $i -lt 501; $i++) { $rows501.Add((New-Row 'fat:0' ('m' + $i + '.bin') ('data/m' + $i + '.bin') 'code' 'CODE' 64 $sha)) }
+    for ($i = 0; $i -lt 501; $i++) { $rows501.Add((New-Row 'fat:0' ('m' + $i + '.bin') ('data/m' + $i + '.bin') 'code' 'CODE' 64 (Get-Sha256Bytes $entry))) }
     $page = New-Object 'Dqix.Working.AllFilesPage'
     $form = New-HiddenHost $page
     try {
@@ -698,6 +743,8 @@ $tests = @(
     @{ Id = '1.1'; Name = 'ROM handoff and metadata without a source'; Function = 'Test-1_1'; Needs = 'Static handoff check + synthetic ROM; full picker/CLI handoff proof needs the Windows app on Jay screen and a real ROM.' },
     @{ Id = '1.2'; Name = 'Member index cache validation'; Function = 'Test-1_2'; Needs = 'Behavioural cache validation; scan-latch race and real rebuild need a prepared workspace with packages.' },
     @{ Id = '1.3'; Name = 'Converted/hex export bound to row hash'; Function = 'Test-1_3'; Needs = 'Synthetic NDS ROM; texture-member preview refusal not covered here (needs a texture-member row/real ROM).' },
+    @{ Id = 'B.single'; Name = 'Same ROM, wrong member hash (single)'; Function = 'Test-BSingle'; Needs = 'Synthetic ROM with a matching positive control.' },
+    @{ Id = 'B.batch'; Name = 'Same ROM, wrong member hash (batch)'; Function = 'Test-BBatch'; Needs = 'Synthetic ROM with a matching positive control.' },
     @{ Id = '1.4'; Name = 'Single move failure and batch manifest failure'; Function = 'Test-1_4'; Needs = 'Synthetic ROM + failure injector; user-sentinel folder path needs the Windows app/real workspace.' },
     @{ Id = '2.1'; Name = 'OBJ separate vertex/UV indices and opacity key'; Function = 'Test-2_1'; Needs = 'Fully automated on product writers.' },
     @{ Id = '2.2'; Name = 'glTF sampler wrap priority'; Function = 'Test-2_2'; Needs = 'Fully automated on product material builder; visual mirrored-repeat proof needs Blender with an asymmetric texture.' },
