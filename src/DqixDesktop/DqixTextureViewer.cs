@@ -7845,7 +7845,7 @@ public sealed class DqixTextureViewer : Form
         AllFilesCatalog.ArchiveExporter = DqixArchiveActions.Export;
         AllFilesCatalog.ArchiveMemberProvider = DqixArchiveMemberActions.Members;
         AllFilesCatalog.ArchiveMemberExporter = DqixArchiveMemberActions.Export;
-        AllFilesCatalog.MemberIndexReader = DqixArchiveMemberActions.Members;
+        AllFilesCatalog.MemberIndexReader = DqixArchiveMemberActions.ListMembers;
         AllFilesBrowser = new Dqix.Working.AllFilesPage();
         AllFilesBrowser.OpenHandler = delegate(DqixInventoryRow row) { return OpenMember(row); };
         AllFilesBrowser.InventoryBuilder = delegate(string targetWorkspace, CancellationToken token, Action<string> progress)

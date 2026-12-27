@@ -33,6 +33,15 @@
               ],
     "Tests":  [
                   {
+                      "Name":  "tests/agent3/Test-DqixMemberListing.ps1",
+                      "Area":  "archive",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Note":  "Compares listing and preview readers on nested, compressed and refused synthetic archives."
+                  },
+                  {
                       "Name":  "tests/agent1/Test-DqixConvertedExportHashCheck.ps1",
                       "Area":  "export",
                       "Classification":  "rom-free",

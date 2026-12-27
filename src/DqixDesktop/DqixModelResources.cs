@@ -9434,14 +9434,19 @@ public static class DqixArchiveTree
 
     public static List<DqixArchiveEntry> Read(byte[] bytes, string source)
     {
+        return Read(bytes, source, true);
+    }
+
+    internal static List<DqixArchiveEntry> Read(byte[] bytes, string source, bool describeMembers)
+    {
         Need(bytes != null && bytes.Length >= 16, "Archive \"" + source + "\" has no header (" + (bytes == null ? 0 : bytes.Length) + " bytes).");
         DqixArchiveView view = DqixArchiveView.Read(bytes, source);
         List<DqixArchiveEntry> entries = new List<DqixArchiveEntry>();
-        Expand(view, "", 0, entries);
+        Expand(view, "", 0, entries, describeMembers);
         return entries;
     }
 
-    static void Expand(DqixArchiveView view, string prefix, int depth, List<DqixArchiveEntry> entries)
+    static void Expand(DqixArchiveView view, string prefix, int depth, List<DqixArchiveEntry> entries, bool describeMembers)
     {
         foreach (DqixArchiveMember member in view.MemberList)
         {
@@ -9455,7 +9460,7 @@ public static class DqixArchiveTree
             entry.Decompressed = member.Decoded;
             entry.Data = member.Data;
             entry.IsArchive = IsArchive(member.Signature);
-            entry.Description = Describe(member, entry.Path);
+            if (describeMembers) entry.Description = Describe(member, entry.Path);
             Need(entries.Count < MaxEntries, "Archive \"" + view.Source + "\" expands past " + MaxEntries + " entries.");
             entries.Add(entry);
             if (!entry.IsArchive || depth + 1 >= MaxDepth) continue;
@@ -9465,10 +9470,10 @@ public static class DqixArchiveTree
             {
                 // A member that looks like an archive but does not open is kept as a leaf and says
                 // why, so an unreadable package never disappears from the tree.
-                entry.Description += " Nested archive refused: " + error.Message;
+                if (describeMembers) entry.Description += " Nested archive refused: " + error.Message;
                 continue;
             }
-            Expand(nested, entry.Path + "/", depth + 1, entries);
+            Expand(nested, entry.Path + "/", depth + 1, entries, describeMembers);
         }
     }
 
@@ -9574,12 +9579,24 @@ public static class DqixArchiveMemberActions
 {
     public static List<DqixArchiveMemberView> Members(string archivePath)
     {
+        return ReadMembers(archivePath, true);
+    }
+
+    // The member index needs paths and decoded lengths. Keep its traversal and
+    // validation shared with the preview reader without interpreting payloads for display.
+    public static List<DqixArchiveMemberView> ListMembers(string archivePath)
+    {
+        return ReadMembers(archivePath, false);
+    }
+
+    static List<DqixArchiveMemberView> ReadMembers(string archivePath, bool describeMembers)
+    {
         if (String.IsNullOrEmpty(archivePath) || !File.Exists(archivePath)) return null;
         byte[] bytes = File.ReadAllBytes(archivePath);
         string signature = DqixAssetContainers.Signature(bytes);
         if (signature != "NARC" && signature != "GPC1" && signature != "GPC2") return null;
         List<DqixArchiveMemberView> views = new List<DqixArchiveMemberView>();
-        foreach (DqixArchiveEntry entry in DqixArchiveTree.Read(bytes, archivePath))
+        foreach (DqixArchiveEntry entry in DqixArchiveTree.Read(bytes, archivePath, describeMembers))
         {
             DqixArchiveMemberView view = new DqixArchiveMemberView();
             view.Path = entry.Path;
