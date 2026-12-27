@@ -2667,6 +2667,11 @@ if (!(Test-Path -LiteralPath $summaryFolder)) { [void][IO.Directory]::CreateDire
 $summaryJson = $finalSummary | ConvertTo-Json -Depth 12
 [IO.File]::WriteAllText($SummaryPath, $summaryJson + "`r`n", $utf8NoBom)
 
+. (Join-Path $PSScriptRoot 'DqixCoverageClassification.ps1')
+$null = Publish-DqixCoverageClassification $LedgerPath $SummaryPath $SummaryMarkdownPath $RepoRoot
+$ledgerHash = Get-Sha256 $LedgerPath
+$ledgerBytes = (Get-Item -LiteralPath $LedgerPath).Length
+$mdHash = Get-Sha256 $SummaryMarkdownPath
 $elapsed = [int64]((Get-Date) - $script:StartedAt).TotalMilliseconds
 Write-Host ('PASS coverage ledger rows=' + $rowsWritten + ' non_gap=' + $nonGapWritten + ' ledger_bytes=' + $ledgerBytes + ' ledger_sha256=' + $ledgerHash)
 Write-Host ('PASS summary_json=' + $SummaryPath + ' summary_markdown=' + $SummaryMarkdownPath + ' markdown_sha256=' + $mdHash)

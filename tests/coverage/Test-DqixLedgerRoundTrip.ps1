@@ -4,6 +4,8 @@ param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$RepoRoot = $root
+. (Join-Path $root 'ci/DqixCoverageClassification.ps1')
 $builder = [IO.File]::ReadAllText((Join-Path $root 'ci\Build-DqixCoverageLedger.ps1'))
 $verifier = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Verify-DqixCoverageLedger.ps1'))
 
@@ -24,6 +26,30 @@ function Block([string]$source, [string]$start, [string]$end) {
 $writeHeader = Block $builder '$writer.WriteLine(($header' 'foreach ($entry in $entries)'
 $proof = Block $builder '$pKind = if ($previewProofKind' 'for ($s8 = 0;'
 $writeRow = Block $builder '$pathEsc = if ($path.IndexOfAny' "`n    }"
+$fixtureColumns = @{ resource_id=0; classification_status=1; non_gap=2; content_sha256=3; size_bytes=4;
+    raw_export=5; raw_export_hash_match=6; preview=7; pixel_state=8; preview_state=9; converted_export_common_format=10 }
+$proofHash = 'a' * 64
+$placeholderFields = @('fixture:empty','unknown','1',$proofHash,'16','yes','yes','no','not_png','refused_named','no')
+$placeholderProof = @{'fixture:empty'=$proofHash}
+$classified = Get-DqixClassificationFields $placeholderFields $fixtureColumns $placeholderProof
+if (($classified -join ',') -cne 'empty_placeholder,yes,yes,not_applicable,not_applicable,independently_verified_payload_free,') {
+    throw 'Verified empty placeholder did not enter understanding only'
+}
+$unresolved = Get-DqixClassificationFields $placeholderFields $fixtureColumns @{}
+if (($unresolved -join ',') -cne 'resource,unresolved,not_verified,no,no,,') {
+    throw 'A refused resource without exclusion evidence left the applicable measures'
+}
+$rangeKinds = [ordered]@{'gap:0x00000200'='extended_header_metadata';'gap:0x0F5F7C3C'='erased_rom_tail';'gap:0x0009FD00'='alignment_padding'}
+foreach ($rid in $rangeKinds.Keys) {
+    $range = $placeholderFields.Clone()
+    $range[0] = $rid
+    $range[2] = '0'
+    $result = Get-DqixClassificationFields $range $fixtureColumns @{}
+    if ($result[0] -ne $rangeKinds[$rid] -or $result[1] -ne 'yes' -or $result[2] -ne 'yes' -or
+        $result[3] -ne 'not_applicable' -or $result[4] -ne 'not_applicable' -or $result[6] -ne $rid.Substring(4)) {
+        throw "Incorrect range classification for $rid"
+    }
+}
 $LedgerPath = [IO.Path]::GetTempFileName()
 try {
     $writer = [IO.StreamWriter]::new($LedgerPath, $false, [Text.UTF8Encoding]::new($false))
@@ -63,16 +89,25 @@ try {
     . (Block $verifier '$CapNames = @(' 'Add-Type -AssemblyName System.Web.Extensions')
     $init = Block $verifier '$capCountAll = New-Object' '$packageProofPath ='
     $scan = Block $verifier '$PreviewStateNames = @(' 'if ($rows -ne $ExpectedRows)'
+    $classifiedPath = $LedgerPath + '.classified'
+    try {
+        $counts = Read-DqixCoverageClassification $LedgerPath @{} $classifiedPath
+        if ($counts.ApplicableVisualPreview.yes -ne 1 -or $counts.ApplicableVisualPreview.not_measured -ne 1) {
+            throw 'Visual coverage must count the mesh only'
+        }
+        [IO.File]::Copy($classifiedPath,$LedgerPath,$true)
+        $null = Read-DqixCoverageClassification $LedgerPath @{}
+    } finally { [IO.File]::Delete($classifiedPath) }
     $ledgerHash = Get-Sha256 $LedgerPath
     . $init
     . $scan
-    if ($rows -ne 2 -or $header.Count -ne 48 -or $bcfgNameTables -ne 1 -or $scopedBcfgNameTables -ne 1) {
-        throw 'Expected 48 columns, two verified rows and one scoped BCFG table'
+    if ($rows -ne 2 -or $header.Count -ne 55 -or $bcfgNameTables -ne 1 -or $scopedBcfgNameTables -ne 1) {
+        throw 'Expected 55 columns, two verified rows and one scoped BCFG table'
     }
     # A stale reader must reject a changed column even when the field count is unchanged.
     $text = [IO.File]::ReadAllText($LedgerPath).Replace('geometry_rendering','unexpected_geometry')
     [IO.File]::WriteAllText($LedgerPath, $text)
     try { . $init; . $scan; throw 'Accepted a renamed column' }
     catch { if ($_.Exception.Message -notlike '*ledger header column*unexpected_geometry*') { throw } }
-    Write-Host 'PASS ledger round trip: 48 columns, BCFG table, visible mesh, renamed column rejected'
+    Write-Host 'PASS ledger round trip: 55 columns, BCFG table, visible mesh, renamed column rejected'
 } finally { [IO.File]::Delete($LedgerPath) }
