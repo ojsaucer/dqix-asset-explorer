@@ -3115,7 +3115,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     }
 
     // Bump when the visual thumbnail recipe or raster fallbacks change so cached blanks rebuild.
-    public const string ThumbnailRasterVersion = "dqix-model-raster-7";
+    public const string ThumbnailRasterVersion = "dqix-model-raster-8";
 
     // Thumbnail raster options use the same face and alpha rules as the main preview: single-sided
     // parts cull back faces, double-sided parts render both faces, and real alpha stays in use.
@@ -3193,6 +3193,35 @@ public sealed class DqixModelBrowser : Forms.UserControl
             BackgroundG = DqixModelThumbnailRecipe.NeutralG,
             BackgroundB = DqixModelThumbnailRecipe.NeutralB
         };
+    }
+
+    private static Dictionary<int, DqixModelTexture> ThumbnailTextures(DqixModelMesh mesh, CancellationToken token)
+    {
+        Dictionary<int, DqixModelTexture> textures = new Dictionary<int, DqixModelTexture>();
+        Dictionary<string, DqixModelTexture> texturesByPath = new Dictionary<string, DqixModelTexture>(StringComparer.OrdinalIgnoreCase);
+        if (mesh == null || mesh.Parts == null) return textures;
+        foreach (var part in mesh.Parts)
+        {
+            token.ThrowIfCancellationRequested();
+            if (part == null || !part.HasTextureCoordinates || part.TexturePath == null) continue;
+            try
+            {
+                string textureKey = part.TexturePath + "\n" + (part.TextureSHA256 ?? "");
+                DqixModelTexture decoded;
+                if (!texturesByPath.TryGetValue(textureKey, out decoded))
+                {
+                    if (!String.IsNullOrEmpty(part.TextureSHA256) &&
+                        !String.Equals(DqixModelResources.Hash(part.TexturePath, token), part.TextureSHA256, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    decoded = DqixModelTexture.FromFile(part.TexturePath);
+                    decoded.ApplyAddressing(part);
+                    texturesByPath[textureKey] = decoded;
+                }
+                textures[part.MaterialIndex] = decoded;
+            }
+            catch (Exception) { }
+        }
+        return textures;
     }
 
     private Bitmap RenderModelThumbnailCore(DqixModelContext context, int maxWidth, int maxHeight, int generation, bool pageBound, CancellationToken token)
@@ -3338,47 +3367,65 @@ public sealed class DqixModelBrowser : Forms.UserControl
                     DqixModelThumbnailRecipe.CanonicalYaw, DqixModelThumbnailRecipe.CanonicalPitch, maxWidth, maxHeight);
 
                 DqixModelRasterOptions rasterOptions = ThumbnailRasterOptions(maxWidth, maxHeight);
+                DqixModelRasterOptions realOptions = ThumbnailRasterOptions(maxWidth, maxHeight);
+                realOptions.FallbackIgnoreAlphaWhenBlank = false;
 
-                Dictionary<int, DqixModelTexture> textures = new Dictionary<int, DqixModelTexture>();
-                Dictionary<string, DqixModelTexture> texturesByPath = new Dictionary<string, DqixModelTexture>(StringComparer.OrdinalIgnoreCase);
-                foreach (var part in result.Mesh.Parts)
-                {
-                    token.ThrowIfCancellationRequested();
-                    if (part == null || !part.HasTextureCoordinates || part.TexturePath == null) continue;
-                    try
-                    {
-                        string textureKey = part.TexturePath + "\n" + (part.TextureSHA256 ?? "");
-                        DqixModelTexture decoded;
-                        if (!texturesByPath.TryGetValue(textureKey, out decoded))
-                        {
-                            if (!String.IsNullOrEmpty(part.TextureSHA256) &&
-                                !String.Equals(DqixModelResources.Hash(part.TexturePath, token), part.TextureSHA256, StringComparison.OrdinalIgnoreCase))
-                                continue;
-                            decoded = DqixModelTexture.FromFile(part.TexturePath);
-
-                            decoded.ApplyAddressing(part);
-                            texturesByPath[textureKey] = decoded;
-                        }
-                        textures[part.MaterialIndex] = decoded;
-                    }
-                    catch (Exception) { }
-                }
+                Dictionary<int, DqixModelTexture> textures = ThumbnailTextures(result.Mesh, token);
 
                 DqixModelFrame frame = new DqixModelFrame(maxWidth, maxHeight,
 
                     rasterOptions.BackgroundR, rasterOptions.BackgroundG, rasterOptions.BackgroundB);
 
+                // First draw the canonical rest frame with its real transparency only. The
+                // ignore-alpha opaque fallback is added later, after the halfway-frame attempt
+                // below, so effect thumbnails keep real transparency whenever any visible pixel
+                // exists. This returns exactly the old result for every model that draws pixels.
                 DqixModelRasterizer.Render(frame, camera, result.Mesh.Parts,
 
                     delegate(DqixModelPart part) { DqixModelTexture found; return textures.TryGetValue(part.MaterialIndex, out found) ? found : null; },
 
-                    rasterOptions, token);
-                // Blank-model fallbacks (Jay 2026-12-23). They run only when the canonical render
-                // shows no visible pixels; every other model keeps its canonical thumbnail.
-                // Fallback 2 (turned camera for an edge-on shape) is inside Render and runs after
-                // the ignore-alpha retry. Fallback 1: a collapsed rest shape (model 1237) shows the
-                // first clip's mid pose, framed on the posed outline. The thumbnail load omits
-                // clips by design, so the full load runs only for a blank model that has clips.
+                    realOptions, token);
+                // Effect and collapsed-rest thumbnails: when the rest frame draws no visible pixel
+                // with its real alpha, try the first clip's halfway frame with its pose and material
+                // animation applied, still with real transparency. All-alpha-0 effects are hidden
+                // at rest and become visible partway through their clip; this shows their real
+                // halfway transparency instead of the opaque ignore-alpha silhouette.
+                if (!frame.HasVisibleGeometry && context.Animations != null && context.Animations.Count > 0)
+                {
+                    DqixModelResult halfway = null;
+                    try { halfway = resources.Load(context, false, token, null); }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception) { halfway = null; }
+                    if (halfway != null && halfway.Mesh != null && halfway.Mesh.Clips != null && halfway.Mesh.Clips.Count > 0 && DqixModelSkin.Supported(halfway.Mesh))
+                    {
+                        DqixModelClip clip = halfway.Mesh.Clips[0];
+                        double seconds = DqixModelSkin.FirstClipFallbackTime(halfway.Mesh);
+                        int clipFrames = DqixModelSkin.Frames(clip);
+                        double clipRate = DqixModelSkin.SampleRate(clip);
+                        int materialFrame = 0;
+                        if (clipRate > 0) materialFrame = (int)(seconds * clipRate);
+                        if (clipFrames > 0) materialFrame = Math.Max(0, Math.Min(clipFrames - 1, materialFrame));
+                        token.ThrowIfCancellationRequested();
+                        DqixModelSkin.Pose(halfway.Mesh, 0, seconds, true);
+                        if (halfway.Mesh.MaterialTracks.Count > 0 || halfway.Mesh.PatternClips.Count > 0)
+                            DqixModelSkin.ApplyMaterialAnimation(halfway.Mesh, materialFrame);
+                        DqixModelCamera halfwayCamera = DqixModelThumbnailFraming.Frame(halfway.Mesh, DqixModelThumbnailRecipe.CanonicalYaw, DqixModelThumbnailRecipe.CanonicalPitch, maxWidth, maxHeight);
+                        Dictionary<int, DqixModelTexture> halfwayTextures = ThumbnailTextures(halfway.Mesh, token);
+                        DqixModelFrame halfwayFrame = new DqixModelFrame(maxWidth, maxHeight,
+                            rasterOptions.BackgroundR, rasterOptions.BackgroundG, rasterOptions.BackgroundB);
+                        DqixModelRasterizer.Render(halfwayFrame, halfwayCamera, halfway.Mesh.Parts,
+                            delegate(DqixModelPart part) { DqixModelTexture found; return halfwayTextures.TryGetValue(part.MaterialIndex, out found) ? found : null; },
+                            realOptions, token);
+                        if (halfwayFrame.HasVisibleGeometry) frame = halfwayFrame;
+                    }
+                }
+                // Blank-model fallbacks (Jay 2026-12-23): only when no real-transparency frame
+                // shows visible pixels. First the ignore-alpha retry on the rest frame, then the
+                // first clip's mid pose with the full fallback set (collapsed rest, model 1237).
+                if (!frame.HasVisibleGeometry)
+                    DqixModelRasterizer.Render(frame, camera, result.Mesh.Parts,
+                        delegate(DqixModelPart part) { DqixModelTexture found; return textures.TryGetValue(part.MaterialIndex, out found) ? found : null; },
+                        rasterOptions, token);
                 if (!frame.HasVisibleGeometry && context.Animations != null && context.Animations.Count > 0)
                 {
                     DqixModelResult posed = null;
@@ -3391,8 +3438,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
                         token.ThrowIfCancellationRequested();
                         DqixModelSkin.Pose(posed.Mesh, 0, seconds, true);
                         camera = DqixModelThumbnailFraming.Frame(posed.Mesh, DqixModelThumbnailRecipe.CanonicalYaw, DqixModelThumbnailRecipe.CanonicalPitch, maxWidth, maxHeight);
+                        Dictionary<int, DqixModelTexture> posedTextures = ThumbnailTextures(posed.Mesh, token);
                         DqixModelRasterizer.Render(frame, camera, posed.Mesh.Parts,
-                            delegate(DqixModelPart part) { DqixModelTexture found; return textures.TryGetValue(part.MaterialIndex, out found) ? found : null; },
+                            delegate(DqixModelPart part) { DqixModelTexture found; return posedTextures.TryGetValue(part.MaterialIndex, out found) ? found : null; },
                             rasterOptions, token);
                     }
                 }

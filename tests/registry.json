@@ -60,6 +60,24 @@
                       "Note":  "Runs in the CI ledger verification step. Generates synthetic BCFG and mesh rows and checks the production CSV reader."
                   },
                   {
+                      "Name":  "Test-DqixExportMaterialAlpha.ps1",
+                      "Area":  "export",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Note":  "Jay defect 1 (export transparency) failing-first headless check. Verifies the shared export material alpha rule used by the model and map glTF/OBJ writers: opaque stays OPAQUE, binary 0/255 alpha is MASK cutout, partial alpha is BLEND, NativeAlpha 1..30 scales by NA/31 only with alpha evidence, NativeAlpha 0 hides in a mixed model or is OPAQUE in an all-hidden model, and missing-texture pink markers stay OPAQUE."
+                  },
+                  {
+                      "Name":  "Test-DqixThumbnailTransparency.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Note":  "Jay defect 2 (thumbnail transparency and blank thumbnails) failing-first headless check. Verifies Downsample keeps a real pixel for a high-resolution visible model, an all-NativeAlpha-0 effect draws no rest pixel with real transparency but does at the halfway material frame, the ignore-alpha fallback still works, and the thumbnail raster version is bumped to dqix-model-raster-8."
+                  },
+                  {
                       "Name":  "Test-DqixNarc.ps1",
                       "Area":  "archive",
                       "Classification":  "rom-free",
