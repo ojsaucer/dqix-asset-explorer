@@ -56,6 +56,7 @@
         "src/DqixDesktop/Core/DqixResourceAccess.cs": "A2",
         "src/DqixDesktop/Data/DqixUniversalInventory.cs": "A2",
         "src/DqixDesktop/Data/DqixSemanticIndex.cs": "A2",
+        "src/DqixDesktop/Data/DqixSemanticIndexService.cs": "A2",
         "src/DqixDesktop/Shell/DqixMonsterPage.cs": "A2",
         "src/DqixDesktop/Shell/DqixEquipmentItemPage.cs": "A2",
         "src/DqixDesktop/Semantic/DqixSemanticIndexGenerator.cs": "A1",
