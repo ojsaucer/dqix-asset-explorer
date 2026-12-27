@@ -7,18 +7,18 @@
                    "SchemaVersion":  3,
                    "RowCount":  104031,
                    "NonGapRowCount":  96568,
-                   "Bytes":  65408857,
-                   "SHA256":  "b541c6db0871e0e930406ed8f45fb23e74e3cc7263ca32c748d6d85482a7d5f3",
+                   "Bytes":  65418074,
+                   "SHA256":  "2fad77464cd445fe4ac42767be0f48db376ebd43e57972efc679173be2d3df82",
                    "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                },
     "SummaryMarkdown":  {
                             "Path":  "docs/workbench/coverage-ledger-summary.md",
-                            "Bytes":  77422,
-                            "SHA256":  "f4d36ebe07b6f37dcce9521c2d795db4f48f9cf74fcdea054b4afa68df8daba9",
+                            "Bytes":  83161,
+                            "SHA256":  "da8628b6d7b99a61c9243af08c7467b7faf9997ed0542ff8c5c3604c07d0bb8f",
                             "Generator":  "ci/Build-DqixCoverageLedger.ps1"
                         },
     "Inventory":  {
-                      "Path":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\a2-reconciliation-2026-12-15\\inv-run1\\universal-inventory.json",
+                      "Path":  "C:/Users/johnn/Desktop/v1-acceptance/a2-reconciliation-2026-12-15/inv-run1/universal-inventory.json",
                       "SHA256":  "8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee",
                       "Bytes":  71842366,
                       "RowCount":  104031,
@@ -1315,6 +1315,8 @@
     "ConvertedExportCommonFormat":  {
                                         "Column":  "converted_export_common_format",
                                         "SettledDate":  "2026-12-23T04:50:00",
+                                        "ReconciledDate":  "2026-12-27",
+                                        "ReconciledScope":  "texture-member rows only; all other families are unchanged",
                                         "Definition":  "The converted export expectation is that the file type is exported instantly to a popular file format. For example, any MIDI sequence must export directly to a format that a separate, unrelated third-party MIDI editor can open. This concept applies to all filetypes. A row counts as converted-export capable only when the app writes a file a common third-party tool can open: images to PNG, models to glTF/GLB/OBJ, audio to WAV/MIDI, movies to MP4, tables and text to CSV/JSON/TXT. Raw-copy export of the stored bytes never counts. A rendered PNG of a table or a preview screenshot is not a converted export for a table or model row.",
                                         "MeasuredRule":  "yes when the app writes a common-format file (images PNG; models glTF/GLB/OBJ; audio WAV/MIDI; movies MP4; tables and text CSV/JSON/TXT) and a per-row proof or app export path supports it; no when no qualifying exporter exists or the recorded export refuses; not_run when the app has an exporter in code but no per-row full run exists; not_applicable for gap rows with no source file. The converted_export column stays as recorded manifest evidence and is not this definition.",
                                         "Values":  [
@@ -1324,15 +1326,15 @@
                                                        "not_applicable"
                                                    ],
                                         "CountsAllRows":  {
-                                                              "yes":  93585,
-                                                              "no":  2983,
+                                                              "yes":  93448,
+                                                              "no":  3120,
                                                               "not_run":  0,
                                                               "not_applicable":  7463,
                                                               "sum":  104031
                                                           },
                                         "CountsNonGapRows":  {
-                                                                 "yes":  93585,
-                                                                 "no":  2983,
+                                                                 "yes":  93448,
+                                                                 "no":  3120,
                                                                  "not_run":  0,
                                                                  "not_applicable":  0,
                                                                  "sum":  96568
@@ -1587,8 +1589,8 @@
                                                          "texture-member":  {
                                                                                 "Rows":  5609,
                                                                                 "PreviewYes":  5200,
-                                                                                "Yes":  4820,
-                                                                                "No":  789,
+                                                                                "Yes":  4683,
+                                                                                "No":  926,
                                                                                 "NotRun":  0,
                                                                                 "NotApplicable":  0,
                                                                                 "TargetFormat":  "",
@@ -1615,6 +1617,118 @@
                                                                               "ExistsToday":  ""
                                                                           }
                                                      },
+                                        "TextureMemberReconciliation":  {
+                                                                            "Scope":  "texture-member only; all other families are unchanged",
+                                                                            "Evidence":  "Fresh single-row ExportConverted run on release dd89b9c for all 5,609 texture members; Agent 4 audit 2026-12-27, audit document commit 8db4846 on work/agent4-review-qa-2026-12-26",
+                                                                            "FreshManifest":  "docs/workbench/export-texture-member-converted-export-manifest-2026-12-27.tsv",
+                                                                            "OldManifest":  "docs/workbench/export-texture-member-common-format-manifest-2026-12-23.tsv",
+                                                                            "Rows":  5609,
+                                                                            "FreshConverted":  4683,
+                                                                            "FreshRefused":  926,
+                                                                            "OldConverted":  4820,
+                                                                            "OldRefused":  789,
+                                                                            "OldRefusedNowConverted":  374,
+                                                                            "OldRefusedStillRefused":  415,
+                                                                            "OldPassNowRefused":  511,
+                                                                            "OldPassStillConverted":  4309,
+                                                                            "OldGroups":  [
+                                                                                              {
+                                                                                                  "Group":  "BNCG palette",
+                                                                                                  "OldRows":  148,
+                                                                                                  "FreshConverted":  12,
+                                                                                                  "FreshRefused":  136,
+                                                                                                  "Causes":  "ambiguous palette bank binding 81; missing or ambiguous BNCL palette pairing 55"
+                                                                                              },
+                                                                                              {
+                                                                                                  "Group":  "BNSC pairing",
+                                                                                                  "OldRows":  291,
+                                                                                                  "FreshConverted":  135,
+                                                                                                  "FreshRefused":  156,
+                                                                                                  "Causes":  "missing or ambiguous BNCL palette pairing 91; ambiguous tile-index fit 50; no fitting sibling BNCG tileset 15"
+                                                                                              },
+                                                                                              {
+                                                                                                  "Group":  "NCGR no grid",
+                                                                                                  "OldRows":  224,
+                                                                                                  "FreshConverted":  101,
+                                                                                                  "FreshRefused":  123,
+                                                                                                  "Causes":  "OBJ sprite pairing ambiguous or unproved 99; unsupported affine object 14; incomplete NCGR tile coverage 10"
+                                                                                              },
+                                                                                              {
+                                                                                                  "Group":  "BCFG header variants",
+                                                                                                  "OldRows":  126,
+                                                                                                  "FreshConverted":  126,
+                                                                                                  "FreshRefused":  0,
+                                                                                                  "Causes":  "none: f396a08 LZ10-aware BCFG decode; writer/reader gap, not missing data"
+                                                                                              }
+                                                                                          ],
+                                                                            "FreshRefusals":  [
+                                                                                                  {
+                                                                                                      "Cause":  "ambiguous palette bank binding",
+                                                                                                      "Format":  "BNCG",
+                                                                                                      "Rows":  81,
+                                                                                                      "OldSource":  "2026-12-23 BNCG palette 81"
+                                                                                                  },
+                                                                                                  {
+                                                                                                      "Cause":  "missing or ambiguous BNCL palette pairing",
+                                                                                                      "Format":  "BNCG+BNSC",
+                                                                                                      "Rows":  146,
+                                                                                                      "OldSource":  "2026-12-23 BNCG palette 55; BNSC pairing 91"
+                                                                                                  },
+                                                                                                  {
+                                                                                                      "Cause":  "ambiguous tile-index fit",
+                                                                                                      "Format":  "BNSC",
+                                                                                                      "Rows":  52,
+                                                                                                      "OldSource":  "2026-12-23 BNSC pairing 50; old PNG pass 2"
+                                                                                                  },
+                                                                                                  {
+                                                                                                      "Cause":  "no fitting sibling BNCG tileset",
+                                                                                                      "Format":  "BNSC",
+                                                                                                      "Rows":  15,
+                                                                                                      "OldSource":  "2026-12-23 BNSC pairing 15"
+                                                                                                  },
+                                                                                                  {
+                                                                                                      "Cause":  "OBJ sprite pairing ambiguous or unproved",
+                                                                                                      "Format":  "NCGR",
+                                                                                                      "Rows":  99,
+                                                                                                      "OldSource":  "2026-12-23 NCGR no grid 99"
+                                                                                                  },
+                                                                                                  {
+                                                                                                      "Cause":  "unsupported affine object",
+                                                                                                      "Format":  "NCGR",
+                                                                                                      "Rows":  14,
+                                                                                                      "OldSource":  "2026-12-23 NCGR no grid 14"
+                                                                                                  },
+                                                                                                  {
+                                                                                                      "Cause":  "incomplete NCGR tile coverage",
+                                                                                                      "Format":  "NCGR",
+                                                                                                      "Rows":  10,
+                                                                                                      "OldSource":  "2026-12-23 NCGR no grid 10"
+                                                                                                  },
+                                                                                                  {
+                                                                                                      "Cause":  "no confirmed converted export route",
+                                                                                                      "Format":  "BNCL+NCLR",
+                                                                                                      "Rows":  509,
+                                                                                                      "OldSource":  "old PNG pass: BNCL 370; NCLR 139"
+                                                                                                  }
+                                                                                              ],
+                                                                            "FreshRefusalsOutsideOld789":  {
+                                                                                                               "Rows":  511,
+                                                                                                               "NoConvertedRoute":  509,
+                                                                                                               "Bncl":  370,
+                                                                                                               "Nclr":  139,
+                                                                                                               "StrictTileFit":  2,
+                                                                                                               "Note":  "509 BNCL/NCLR rows counted as PNG passes in the 2026-12-23 manifest have no converted route in ExportConverted; their PNG/clip export still works. 2 BNSC rows counted as PNG passes fail strict tile-fit pairing."
+                                                                                                           },
+                                                                            "WhyDifferent":  "Converted-export routes and strict converters landed after the 2026-12-23 manifest (2e1505d): f396a08 (LZ10-aware BCFG, strict BNSC tile-fit pairing), 5d6b3dd (wire converted gap exporters into All Files export), f7c0f6c (NCGR OBJ cell and BNCG screen evidence), a31fb96 (NCER mode-2 tile addressing). Therefore 374 of 789 old refusals now convert, 415 still refuse, 509 old PNG passes have no route in this action, and 2 old PNG passes fail strict tile fit.",
+                                                                            "Denominators":  {
+                                                                                                 "Inventory":  104031,
+                                                                                                 "HistoricalNonGap":  96568,
+                                                                                                 "ApplicableAssets":  96318,
+                                                                                                 "PlaceholdersNotApplicable":  250,
+                                                                                                 "RangesOutOfApplicable":  7463,
+                                                                                                 "TextureOccurrenceDenominator":  5609
+                                                                                             }
+                                                                        },
                                         "Measurement":  [
                                                             "docs/workbench/converted-export-measurement-2026-12-23.md",
                                                             "docs/workbench/converted-export-measurement-2026-12-23.csv",
@@ -3722,7 +3836,7 @@
                         "Note":  "animation by OriginalPath; cell/cell-animation joined through TEXTURE_2D/files.csv package Id -\u003e Source; movie/audio by unique OriginalFilename"
                     },
                     {
-                        "Path":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f\\TEXTURE_2D\\files.csv",
+                        "Path":  "C:/Users/johnn/Desktop/v1-acceptance/ws-a2/a5bbe96f69256d97/b-0cf8eb52468f/TEXTURE_2D/files.csv",
                         "SHA256":  "139c1d4558f37185acd1fd71afd7ef24fe3bce6efa9a0e083c04cb628c80f317",
                         "Role":  "join-table",
                         "Rows":  81110,
@@ -3767,13 +3881,22 @@
                         "Note":  "data-table common-format proof summary: 60 open rows, 46 CSV/JSON export passes, 14 named refusals with exact ROM reasons; independent Excel and Python CSV/JSON checks"
                     },
                     {
-                        "Path":  "docs/workbench/export-texture-member-common-format-manifest-2026-12-23.tsv",
-                        "SHA256":  "8fd1eb2f5221236db32d276941cd32f78516543bd425bd410b0d39876ef91af3",
+                        "Path":  "docs/workbench/export-texture-member-converted-export-manifest-2026-12-27.tsv",
+                        "SHA256":  "2a601a01c4e4c549ba7631f153002455dddb2e6f7135e0d79e35a25b7e3635ba",
                         "Role":  "converted-export-per-row",
                         "Rows":  5609,
                         "JoinedRows":  5609,
                         "EvidenceCommit":  "",
-                        "Note":  "identity equals inventory ResourceId and OriginalPath; 4,820 pass (1,168 image members PNG; 3,652 BCFG clip-list CSV, 120 also table PNG); 789 named refusals (224 NCGR no grid, 126 BCFG header variants, 291 BNSC pairing, 148 BNCG palette) carry exact ROM reasons into failure_reason"
+                        "Note":  "active texture-member converted-export evidence (replaces the 2026-12-23 manifest for texture-member rows only; all other families unchanged); 5,609 rows: 4,683 pass (3,778 BCFG bcfg-clips, 532 BNSC bnsc-screen, 272 BNCG bncg-tile, 101 NCGR ncgr-cells) and 926 named refusals (81 ambiguous palette bank binding, 146 missing or ambiguous BNCL palette pairing, 52 ambiguous tile-index fit, 15 no fitting sibling BNCG tileset, 99 OBJ sprite pairing ambiguous or unproved, 14 unsupported affine object, 10 incomplete NCGR tile coverage, 509 no confirmed converted export route); identity equals inventory ResourceId, OriginalPath and SHA-256 for pass rows; fresh run on release dd89b9c, Agent 4 audit 2026-12-27 commit 8db4846"
+                    },
+                    {
+                        "Path":  "docs/workbench/export-texture-member-common-format-manifest-2026-12-23.tsv",
+                        "SHA256":  "8fd1eb2f5221236db32d276941cd32f78516543bd425bd410b0d39876ef91af3",
+                        "Role":  "converted-export-per-row-history",
+                        "Rows":  5609,
+                        "JoinedRows":  5609,
+                        "EvidenceCommit":  "",
+                        "Note":  "superseded 2026-12-23 texture-member manifest kept for reconciliation history only (4,820 pass, 789 named refusals in 4 groups); no ledger value comes from this file; old group numbers are compared row by row with the 2026-12-27 manifest"
                     },
                     {
                         "Path":  "docs/workbench/export-texture-member-common-format-proof-2026-12-23.tsv",
@@ -3782,7 +3905,7 @@
                         "Rows":  null,
                         "JoinedRows":  null,
                         "EvidenceCommit":  "",
-                        "Note":  "texture-member common-format proof summary: 5,609 rows, 4,820 passes (1,288 PNG files + 3,652 BCFG clip-list CSV files), 789 named refusals in 4 groups; real-ROM probe with 0 export failures"
+                        "Note":  "texture-member common-format proof summary for the superseded 2026-12-23 manifest: 5,609 rows, 4,820 passes (1,288 PNG files + 3,652 BCFG clip-list CSV files), 789 named refusals in 4 groups; superseded for texture-member converted export by the 2026-12-27 manifest (4,683 pass, 926 refused)"
                     },
                     {
                         "Path":  "docs/workbench/export-font-full-manifest-2026-12-16.tsv",
@@ -3962,7 +4085,7 @@
                         "Rows":  null,
                         "JoinedRows":  null,
                         "EvidenceCommit":  "",
-                        "Note":  "texture-member common-format PNG and BCFG clip-list export proof: 4,820 pass, 789 named refusals in 4 groups"
+                        "Note":  "texture-member common-format PNG and BCFG clip-list export proof for the superseded 2026-12-23 manifest: 4,820 pass, 789 named refusals in 4 groups; texture-member converted export now uses the 2026-12-27 manifest (4,683 pass, 926 refused)"
                     },
                     {
                         "Path":  "docs/workbench/q2g-package-export-2026-12-23.md",
@@ -3980,7 +4103,7 @@
                         "Rows":  null,
                         "JoinedRows":  null,
                         "EvidenceCommit":  "",
-                        "Note":  "measured refusal groups for the open partial families: text 1,452 no and texture-member 789 no and data-table 14 no are Agent 3 exporters; animation 19, cell 10, sound-defines 1, model 1 and package 2 are recorded with exact reasons"
+                        "Note":  "measured refusal groups for the open partial families under the 2026-12-23 evidence: text 1,452 no, texture-member 789 no (superseded for texture members by 926 refused on 2026-12-27) and data-table 14 no are Agent 3 exporters; animation 19, cell 10, sound-defines 1, model 1 and package 2 are recorded with exact reasons"
                     },
                     {
                         "Path":  "docs/workbench/v1-coverage-reconciliation-2026-12-23.md",
@@ -4010,7 +4133,7 @@
                         "Note":  "56 outcome rows across 53 family/format groups; per-row route outcome derived from case-insensitive family+format plus the unknown/unknown split: 4 pack_lv5 font-bank rows to Game fonts, 3 loose BIN rows to Loose BIN, 85 tdata CountOffset sections and 515 other rows to Generic inspector with named reasons; 7,463 unreferenced gap rows stay named no-panel"
                     },
                     {
-                        "Path":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\a2-reconciliation-2026-12-15\\inv-run1\\universal-inventory.json",
+                        "Path":  "C:/Users/johnn/Desktop/v1-acceptance/a2-reconciliation-2026-12-15/inv-run1/universal-inventory.json",
                         "SHA256":  "8710c8d0ee172043070d80c004b3b2e258585bb5d1572e9b41c48a00b1a360ee",
                         "Role":  "inventory",
                         "Rows":  104031,
@@ -5211,6 +5334,7 @@
                                                              "Agent 2 per-row converted-export manifest (docs/workbench/manifests/agent2-converted-export-manifest.csv, 104,031 rows, SHA-256 f36fd1152f29209cff4e4646397ae3be6d0234475639d1eccdc70ae1dabafafd) is now ingested with actual columns resource_id, source_sha256, status, reason, original_path, family, export_kind, output_count, output_bytes, output_sha256, verification_mode, inventory_sha256, code_commit, exe_sha256, run_id, elapsed_ms. source_sha256 is mapped to content_sha256 and checked against the inventory SHA-256; converted_export=yes only when status is PASS, output_sha256 is a 64-hex hash and output_bytes is a non-negative integer; 83,579 pass and 20,452 named refusals.",
                                                              "Added separate proof-type fields (2026-12-26): proof_reader_evidence, proof_visible_geometry, proof_material_binding, proof_animation_playback and proof_gui_opening in the ledger CSV and summary.ProofTypes. Present preview pass counts stay visible beside the old counts (94,690 yes non-gap, 1,878 no non-gap; previous committed 94,684 yes, 1,884 no): the scoped completion manifest pass scopes full_row, visible_geometry and partial are accepted and scope none is a refusal, never a pass; 8,662 supplement rows are 96 x 96 flat-shaded native NSBMD geometry renders with texturing off now marked scope visible_geometry (visible geometry yes, reader no, material binding no, animation playback no), the scoped BCFG clip-name tables record partial reader evidence and no visible geometry, 3 non-visible renders stay refused, the refreshed full probe refuses 7 blank PNG renders (6 flat colour, 1 all-transparent), and measures 13 texture-member conversions from the strict NCGR pairing rule. Completion manifest pass 11,727 (previous scoped 11,721), refused 1,878 (previous scoped 1,884). Each proof total shows the manifest code_commit that supports it.",
                                                              "Both Agent 2 manifest SHA-256 values are recorded in summary.Sources; the verifier requires both manifests loaded at their canonical paths and checks those source hashes.",
+                                                             "Texture-member converted-export measure reconciled on 2026-12-27 (texture members only): the fresh single-row ExportConverted run on release dd89b9c gives 4,683 converted and 926 refused, against 4,820 converted and 789 refused in the 2026-12-23 manifest (374 old refusals now convert, 415 still refuse, 511 old PNG passes now refuse: 370 BNCL and 139 NCLR have no converted route and 2 BNSC rows fail strict tile fit). All-row converted_export_common_format yes/no 93,585/2,983 -\u003e 93,448/3,120; applicable converted export 93,585/96,318 -\u003e 93,448/96,318; all denominators are unchanged and every other family is unchanged.",
                                                              "Added ledger column not_applicable_reason on the 7,463 unreferenced gap rows: 7,461 erased-0xFF inter-file alignment padding rows to a 512-byte file boundary, 1 erased-0xFF ROM tail row, and 1 DSi extended-header platform metadata row. Row counts, family and denominators are unchanged; non-gap rows have an empty not_applicable_reason."
                                                          ]
                              },
@@ -5264,8 +5388,8 @@
                                                                    "not_applicable":  7713
                                                                },
                                    "ApplicableConvertedExport":  {
-                                                                     "yes":  93585,
-                                                                     "no":  2733,
+                                                                     "yes":  93448,
+                                                                     "no":  2870,
                                                                      "not_run":  0,
                                                                      "not_applicable":  7713
                                                                  },
@@ -5276,8 +5400,8 @@
                                    "TextureMembers":  {
                                                           "rows":  5609,
                                                           "preview_refused":  409,
-                                                          "common_export_refused":  789,
-                                                          "export_refused_preview_pass":  380,
+                                                          "common_export_refused":  926,
+                                                          "export_refused_preview_pass":  524,
                                                           "revoked_blank":  7
                                                       },
                                    "Relationships":  {
