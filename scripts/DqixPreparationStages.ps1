@@ -1,4 +1,4 @@
-﻿# Preparation cache identity model.
+# Preparation cache identity model.
 #
 # One registry declares, for every preparation stage, the output directory, the
 # upstream stages whose receipts it consumes, and the exact source files whose
@@ -120,7 +120,7 @@ function Get-DqixPreparationApplicationFiles {
         'DqixSpritePreview.cs', 'DqixTextureExport.cs', 'DqixTextureViewer.cs', 'DqixBrowserAdapter.cs',
         'DqixPreviewTiming.cs', 'DqixSavedSelections.cs', 'DqixViewerStartup.cs',
         'DqixRuntimeResourceRoles.cs', 'DqixModelGeometry.cs', 'DqixModelResources.cs', 'DqixAreaModelManifest.cs',
-        'DqixModelPreview.cs', 'DqixModelRaster.cs', 'DqixPlayerAnimationSampler.cs',
+        'DqixModelPreview.cs', 'DqixThumbnailContractProvisional.cs', 'DqixThumbnailCacheProvisional.cs', 'DqixThumbnailScheduler.cs', 'DqixModelRaster.cs', 'DqixPlayerAnimationSampler.cs',
         'DqixPreviewExport.cs', 'DqixAnimatedExport.cs', 'DqixPaletteContexts.cs', 'DqixAssetLinks.cs',
         'DqixAreaScenes.cs','DqixMapGeometryExport.cs', 'DqixExportRules.cs', 'DqixDiagnostics.cs', 'DqixAssetCapability.cs',
         'DqixAssetCapabilityAdapter.cs', 'DqixAudioInventory.cs', 'DqixMovieTools.cs', 'DqixMovieResource.cs', 'DqixMobiclip.cs', 'DqixNitroCell.cs', 'DqixNitroCellView.cs', 'DqixCollision.cs', 'DqixCollisionView.cs', 'DqixPlayerAssemblyEvidence.cs',

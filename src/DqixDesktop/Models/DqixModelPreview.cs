@@ -319,45 +319,411 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     readonly DqixTileGallery modelGrid = new DqixTileGallery { Name = "ModelTiles", Dock = Forms.DockStyle.Fill, Visible = false };
 
-    DqixThumbnailStore listThumbs, gridThumbs;
-
-    readonly List<DqixThumbnailStore> thumbnailStores = new List<DqixThumbnailStore>();
-
-    // Background thumbnail prewarm: one below-normal-priority worker, one bounded job snapshot
-    // (current page first, then remaining filtered rows, then every other indexed model). It is
-    // separate from the visible DqixThumbnailStore queue so scrolling and selection keep priority.
-    sealed class PrewarmJob
+    // Phase 4 shared thumbnail scheduler cutover. One application-wide scheduler and
+    // canonical master cache serve every viewer for this workspace. Requests are
+    // deduplicated by master key in the scheduler, submitted and cancelled in order on
+    // one background pump, and completed results are batched onto the UI thread.
+    sealed class ThumbEntry
     {
-        public DqixModelIndex Index;
-        public DqixModelContext[] Page;
-        public HashSet<string> PageIds;
-        public string Text, Group, AssetId;
-        public bool SelectedOnly;
-        public int Width, Height;
-        public DqixThumbnailStore Target;
-        public CancellationTokenSource Cancellation;
+        public string Id, Key;
+        public DqixModelContext Context;
+        public DqixThumbnailIdentity Identity;
+        public int Width, Height, Generation;
+        public int PriorityValue;
+        public int PlanSerial;
+        public readonly object Gate = new object();
+        public bool Interactive, Prewarm, Done, Cancelled;
     }
-    readonly object prewarmGate = new object();
-    PrewarmJob prewarmActive, prewarmPending;
-    Thread prewarmThread;
-    bool prewarmWorkerActive;
-    int prewarmExamined, prewarmGenerated, prewarmTotal, prewarmSkipped;
-    internal Func<string, int, int, CancellationToken, Bitmap> prewarmRenderer;
 
-    void TrackThumbnailStore(DqixThumbnailStore store)
-
+    sealed class PrewarmItem
     {
+        public DqixModelContext Context;
+        public DqixThumbnailPriority Priority;
+    }
 
-        lock (thumbnailStores)
+    const int PrewarmWindow = 16;
+    const int MaxPrefetchRequests = 8;
+    DqixThumbnailSchedulerLease thumbnailLease;
+    DqixModelBrowserThumbnailGenerator thumbnailGenerator;
+    readonly Dictionary<string, ThumbEntry> thumbEntries = new Dictionary<string, ThumbEntry>(StringComparer.Ordinal);
+    readonly Dictionary<string, Bitmap> displayThumbs = new Dictionary<string, Bitmap>(StringComparer.Ordinal);
+    readonly HashSet<string> displayErrors = new HashSet<string>(StringComparer.Ordinal);
+    HashSet<string> pageContextIds = new HashSet<string>(StringComparer.Ordinal);
+    readonly Queue<Action> thumbOps = new Queue<Action>();
+    int thumbOpsPumping, thumbOpsClosed;
+    readonly object thumbnailUiGate = new object();
+    readonly List<Action> thumbnailUiActions = new List<Action>();
+    int thumbnailUiScheduled;
+    List<PrewarmItem> prewarmPlan;
+    int prewarmPlanIndex, prewarmWindowOutstanding, prewarmPlanSerial;
+    long thumbRequestCounter;
+    int interactiveThumbBusy, prewarmOutstanding, prewarmExamined, prewarmGenerated, prewarmTotal, prewarmSkipped;
+    internal volatile Func<string, int, int, CancellationToken, Bitmap> prewarmRenderer;
 
+    DqixThumbnailScheduler ThumbScheduler { get { DqixThumbnailSchedulerLease lease = thumbnailLease; return lease == null ? null : lease.Scheduler; } }
+    DqixThumbnailCache ThumbCache { get { DqixThumbnailSchedulerLease lease = thumbnailLease; return lease == null ? null : lease.Cache; } }
+
+    static string ThumbKey(string contextId, int width, int height)
+    {
+        return (contextId ?? "") + "|" + width.ToString(CultureInfo.InvariantCulture) + "x" + height.ToString(CultureInfo.InvariantCulture);
+    }
+
+    DqixThumbnailIdentity ThumbnailIdentity(DqixModelContext context, int width, int height)
+    {
+        return DqixThumbnailIdentity.Display(context, new DqixThumbnailPoseChoice(), DqixThumbnailRenderOptions.CanonicalMaster(), width, height);
+    }
+
+    public System.Drawing.Size ThumbnailRequestSize
+    {
+        get { return modelGridLayout ? modelGrid.ImageArea : DqixThumbnailList.ImageSize; }
+    }
+
+    // True when this context already has a cached master or display thumbnail for the
+    // current layout, without running the generator. Used by diagnostics and tests.
+    public bool HasThumbnail(string contextId)
+    {
+        if (thumbnailLease == null || String.IsNullOrEmpty(contextId)) return false;
+        System.Drawing.Size size = ThumbnailRequestSize;
+        if (displayThumbs.ContainsKey(ThumbKey(contextId, size.Width, size.Height))) return true;
+        DqixModelContext context = null;
+        if (index != null) foreach (DqixModelContext candidate in index.Contexts) if (candidate != null && candidate.Id == contextId) { context = candidate; break; }
+        if (context == null || !String.IsNullOrEmpty(context.IndexError)) return false;
+        try
         {
-
-            thumbnailStores.RemoveAll(s => s != listThumbs && s != gridThumbs && s.IsQuiescent);
-
-            thumbnailStores.Add(store);
-
+            DqixThumbnailLookup lookup = thumbnailLease.Cache.Lookup(ThumbnailIdentity(context, size.Width, size.Height), CancellationToken.None);
+            bool found = lookup != null && lookup.Found;
+            if (lookup != null && lookup.Image != null) { try { lookup.Image.Dispose(); } catch (Exception) { } }
+            return found;
         }
+        catch (Exception) { return false; }
+    }
 
+    void EnqueueThumbOp(Action operation)
+    {
+        bool pump = false;
+        lock (thumbOps)
+        {
+            if (thumbOpsClosed != 0) return;
+            thumbOps.Enqueue(operation);
+            if (thumbOpsPumping == 0) { thumbOpsPumping = 1; pump = true; }
+        }
+        if (pump) ThreadPool.QueueUserWorkItem(delegate { ThumbnailOpsPump(); });
+    }
+
+    // Serializes scheduler submissions, reprioritizations and cancellations in the
+    // order the UI requested them so a cancel can never race its own submission.
+    void ThumbnailOpsPump()
+    {
+        while (true)
+        {
+            Action operation = null;
+            lock (thumbOps)
+            {
+                if (thumbOps.Count > 0) operation = thumbOps.Dequeue();
+                else { thumbOpsPumping = 0; Monitor.PulseAll(thumbOps); return; }
+            }
+            try { operation(); }
+            catch (Exception error) { Trace.TraceError("Model thumbnail request: " + error.Message); }
+        }
+    }
+
+    bool ThumbOpsQuiescent
+    {
+        get { lock (thumbOps) return thumbOps.Count == 0 && thumbOpsPumping == 0; }
+    }
+
+    void QueueThumbnailUi(Action action)
+    {
+        if (action == null) return;
+        bool schedule = false;
+        lock (thumbnailUiGate)
+        {
+            if (disposed) { action = null; }
+            if (action != null)
+            {
+                thumbnailUiActions.Add(action);
+                if (thumbnailUiScheduled == 0) { thumbnailUiScheduled = 1; schedule = true; }
+            }
+        }
+        if (schedule) ScheduleThumbnailFlush();
+    }
+
+    void ScheduleThumbnailFlush()
+    {
+        if (disposed || IsDisposed) return;
+        lock (thumbnailUiGate) { if (thumbnailUiActions.Count == 0) { thumbnailUiScheduled = 0; return; } }
+        try
+        {
+            if (!IsHandleCreated) return; // OnHandleCreated schedules the pending flush
+            BeginInvoke(new Action(FlushThumbnailUi));
+        }
+        catch (InvalidOperationException) { lock (thumbnailUiGate) { thumbnailUiScheduled = 0; } }
+    }
+
+    // One UI callback drains every completion that arrived since the last frame and
+    // repaints the list and grid once.
+    void FlushThumbnailUi()
+    {
+        if (disposed || IsDisposed) return;
+        List<Action> actions;
+        lock (thumbnailUiGate)
+        {
+            thumbnailUiScheduled = 0;
+            if (thumbnailUiActions.Count == 0) return;
+            actions = new List<Action>(thumbnailUiActions);
+            thumbnailUiActions.Clear();
+        }
+        foreach (Action action in actions)
+        {
+            try { action(); }
+            catch (Exception error) { Trace.TraceError("Model thumbnail UI update: " + error.Message); }
+        }
+        RefreshGridTiles();
+    }
+
+    ThumbEntry CreateThumbEntry(DqixModelContext context, int width, int height, DqixThumbnailPriority priority, bool interactive, bool prewarm, int planSerial)
+    {
+        DqixThumbnailScheduler scheduler = ThumbScheduler;
+        if (scheduler == null) return null;
+        DqixThumbnailIdentity identity;
+        try { identity = ThumbnailIdentity(context, width, height); }
+        catch (Exception) { return null; }
+        ThumbEntry entry = new ThumbEntry();
+        entry.Id = "model-" + Interlocked.Increment(ref thumbRequestCounter).ToString(CultureInfo.InvariantCulture);
+        entry.Key = ThumbKey(context.Id, width, height);
+        entry.Context = context;
+        entry.Identity = identity;
+        entry.Width = width; entry.Height = height;
+        entry.Generation = filterVersion;
+        entry.PriorityValue = (int)priority;
+        entry.Interactive = interactive;
+        entry.Prewarm = prewarm;
+        entry.PlanSerial = planSerial;
+        thumbEntries[entry.Key] = entry;
+        if (interactive) Interlocked.Increment(ref interactiveThumbBusy);
+        if (prewarm) Interlocked.Increment(ref prewarmOutstanding);
+        DqixModelContext capturedContext = context;
+        ThumbEntry captured = entry;
+        DqixThumbnailIdentity capturedIdentity = identity;
+        int capturedPriority = (int)priority;
+        EnqueueThumbOp(delegate
+        {
+            lock (captured.Gate) { if (captured.Cancelled) return; }
+            DqixThumbnailScheduler active = ThumbScheduler;
+            if (active == null) return;
+            DqixThumbnailRequest request = new DqixThumbnailRequest();
+            request.RequestId = captured.Id;
+            request.Context = capturedContext;
+            request.Identity = capturedIdentity;
+            request.Priority = (DqixThumbnailPriority)capturedPriority;
+            request.Completed = delegate(DqixThumbnailResult result) { OnThumbCompleted(captured, result); };
+            active.Request(request);
+        });
+        return entry;
+    }
+
+    void ReprioritizeThumbEntry(ThumbEntry entry, DqixThumbnailPriority priority)
+    {
+        bool promote = false;
+        lock (entry.Gate)
+        {
+            if (entry.Done || entry.Cancelled) return;
+            if ((int)priority > entry.PriorityValue) { entry.PriorityValue = (int)priority; promote = true; }
+        }
+        if (!promote) return;
+        ThumbEntry captured = entry;
+        int capturedPriority = (int)priority;
+        EnqueueThumbOp(delegate
+        {
+            DqixThumbnailScheduler active = ThumbScheduler;
+            if (active != null) active.Reprioritize(captured.Id, (DqixThumbnailPriority)capturedPriority);
+        });
+    }
+
+    void EnsureThumbnail(DqixModelContext context, int width, int height, DqixThumbnailPriority priority)
+    {
+        if (disposed || shutdownStarted || schedulingPaused || !active || thumbnailLease == null) return;
+        if (context == null || String.IsNullOrEmpty(context.Id) || !String.IsNullOrEmpty(context.IndexError)) return;
+        string key = ThumbKey(context.Id, width, height);
+        if (displayThumbs.ContainsKey(key) || displayErrors.Contains(key)) return;
+        ThumbEntry existing;
+        if (thumbEntries.TryGetValue(key, out existing))
+        {
+            ReprioritizeThumbEntry(existing, priority);
+            return;
+        }
+        CreateThumbEntry(context, width, height, priority, true, false, 0);
+    }
+
+    void EnsurePrefetch(DqixModelContext context, int width, int height)
+    {
+        if (disposed || shutdownStarted || schedulingPaused || !active || thumbnailLease == null) return;
+        if (context == null || String.IsNullOrEmpty(context.Id) || !String.IsNullOrEmpty(context.IndexError)) return;
+        string key = ThumbKey(context.Id, width, height);
+        if (displayThumbs.ContainsKey(key) || displayErrors.Contains(key) || thumbEntries.ContainsKey(key)) return;
+        int prefetching = 0;
+        foreach (ThumbEntry entry in thumbEntries.Values)
+        {
+            lock (entry.Gate)
+            {
+                if (!entry.Done && !entry.Cancelled && entry.Interactive && entry.PriorityValue == (int)DqixThumbnailPriority.Prefetch) prefetching++;
+            }
+        }
+        if (prefetching >= MaxPrefetchRequests) return;
+        CreateThumbEntry(context, width, height, DqixThumbnailPriority.Prefetch, true, false, 0);
+    }
+
+    void OnThumbCompleted(ThumbEntry entry, DqixThumbnailResult result)
+    {
+        bool cancelled = false, interactive = false, prewarm = false;
+        lock (entry.Gate)
+        {
+            if (entry.Done) cancelled = true;
+            else
+            {
+                entry.Done = true;
+                cancelled = entry.Cancelled;
+                interactive = entry.Interactive;
+                prewarm = entry.Prewarm;
+            }
+        }
+        if (cancelled)
+        {
+            if (result != null && result.Image != null) { try { result.Image.Dispose(); } catch (Exception) { } }
+            return;
+        }
+        if (interactive) Interlocked.Decrement(ref interactiveThumbBusy);
+        if (prewarm)
+        {
+            Interlocked.Decrement(ref prewarmOutstanding);
+            Interlocked.Increment(ref prewarmExamined);
+            bool unavailable = result == null || result.Status == DqixThumbnailStatus.Unavailable || result.Status == DqixThumbnailStatus.Failed;
+            if (unavailable) Interlocked.Increment(ref prewarmSkipped);
+            else if (result.Status == DqixThumbnailStatus.Ready && !result.FromMasterCache) Interlocked.Increment(ref prewarmGenerated);
+        }
+        ThumbEntry capturedEntry = entry;
+        DqixThumbnailResult capturedResult = result;
+        QueueThumbnailUi(delegate { CompleteThumbRequest(capturedEntry, capturedResult); });
+    }
+
+    void CompleteThumbRequest(ThumbEntry entry, DqixThumbnailResult result)
+    {
+        bool cancelled;
+        lock (entry.Gate) cancelled = entry.Cancelled;
+        if (cancelled || disposed)
+        {
+            if (result != null && result.Image != null) { try { result.Image.Dispose(); } catch (Exception) { } }
+            return;
+        }
+        ThumbEntry current;
+        if (thumbEntries.TryGetValue(entry.Key, out current) && Object.ReferenceEquals(current, entry)) thumbEntries.Remove(entry.Key);
+        System.Drawing.Size size = ThumbnailRequestSize;
+        bool currentView = !shutdownStarted && entry.Generation == filterVersion && entry.Width == size.Width && entry.Height == size.Height;
+        if (result != null && result.Status == DqixThumbnailStatus.Ready && result.Image != null)
+        {
+            if (currentView && pageContextIds.Contains(entry.Context.Id))
+            {
+                Bitmap previous;
+                if (displayThumbs.TryGetValue(entry.Key, out previous) && !Object.ReferenceEquals(previous, result.Image)) { try { previous.Dispose(); } catch (Exception) { } }
+                displayThumbs[entry.Key] = result.Image;
+                displayErrors.Remove(entry.Key);
+            }
+            else { try { result.Image.Dispose(); } catch (Exception) { } }
+        }
+        else if (result != null && (result.Status == DqixThumbnailStatus.Unavailable || result.Status == DqixThumbnailStatus.Failed))
+        {
+            if (currentView && pageContextIds.Contains(entry.Context.Id))
+            {
+                displayErrors.Add(entry.Key);
+                Bitmap stale;
+                if (displayThumbs.TryGetValue(entry.Key, out stale)) { displayThumbs.Remove(entry.Key); try { stale.Dispose(); } catch (Exception) { } }
+            }
+        }
+        if (entry.Prewarm && prewarmPlan != null && entry.PlanSerial == prewarmPlanSerial)
+        {
+            if (prewarmWindowOutstanding > 0) prewarmWindowOutstanding--;
+            FeedPrewarm();
+        }
+    }
+
+    void CancelThumbEntry(ThumbEntry entry)
+    {
+        if (entry == null) return;
+        bool cancelledNow = false, interactive = false, prewarm = false;
+        lock (entry.Gate)
+        {
+            if (!entry.Done)
+            {
+                entry.Done = true;
+                entry.Cancelled = true;
+                cancelledNow = true;
+            }
+            interactive = entry.Interactive;
+            prewarm = entry.Prewarm;
+        }
+        ThumbEntry current;
+        if (thumbEntries.TryGetValue(entry.Key, out current) && Object.ReferenceEquals(current, entry)) thumbEntries.Remove(entry.Key);
+        if (!cancelledNow) return;
+        if (interactive) Interlocked.Decrement(ref interactiveThumbBusy);
+        if (prewarm) Interlocked.Decrement(ref prewarmOutstanding);
+        string id = entry.Id;
+        EnqueueThumbOp(delegate
+        {
+            DqixThumbnailScheduler active = ThumbScheduler;
+            if (active != null) active.Cancel(id);
+        });
+    }
+
+    void CancelAllThumbs(bool interactive, bool prewarm)
+    {
+        foreach (ThumbEntry entry in new List<ThumbEntry>(thumbEntries.Values))
+        {
+            bool match;
+            lock (entry.Gate) match = (interactive && entry.Interactive) || (prewarm && entry.Prewarm);
+            if (match) CancelThumbEntry(entry);
+        }
+    }
+
+    void ClearDisplayThumbnails()
+    {
+        if (modelGrid != null)
+        {
+            foreach (DqixTileItem item in modelGrid.Items) item.Image = null;
+        }
+        foreach (Bitmap image in displayThumbs.Values) { try { image.Dispose(); } catch (Exception) { } }
+        displayThumbs.Clear();
+        displayErrors.Clear();
+        if (modelGrid != null && !modelGrid.IsDisposed) { try { modelGrid.Invalidate(); } catch (Exception) { } }
+        if (choices != null && !choices.IsDisposed) { try { choices.Invalidate(); } catch (Exception) { } }
+    }
+
+    // Scrolling demotes the previous viewport's queued visible requests to bounded
+    // prefetch; the rows and tiles that paint next are promoted back to Visible.
+    void DemoteVisibleThumbs()
+    {
+        DqixModelContext selected = choices.SelectedItem as DqixModelContext;
+        string selectedId = selected == null ? null : selected.Id;
+        List<ThumbEntry> demote = new List<ThumbEntry>();
+        foreach (ThumbEntry entry in thumbEntries.Values)
+        {
+            lock (entry.Gate)
+            {
+                if (entry.Done || entry.Cancelled || !entry.Interactive) continue;
+                if (entry.PriorityValue != (int)DqixThumbnailPriority.Visible) continue;
+                if (selectedId != null && entry.Context != null && entry.Context.Id == selectedId) continue;
+                entry.PriorityValue = (int)DqixThumbnailPriority.Prefetch;
+            }
+            demote.Add(entry);
+        }
+        foreach (ThumbEntry entry in demote)
+        {
+            ThumbEntry captured = entry;
+            EnqueueThumbOp(delegate
+            {
+                DqixThumbnailScheduler active = ThumbScheduler;
+                if (active != null) active.Reprioritize(captured.Id, DqixThumbnailPriority.Prefetch);
+            });
+        }
     }
 
     bool schedulingPaused, shutdownStarted;
@@ -365,67 +731,35 @@ public sealed class DqixModelBrowser : Forms.UserControl
     Action fitStageSplitAction;
     Forms.TableLayoutPanel optionsLayout;
 
-    public void PauseScheduling() { schedulingPaused = true; searchTimer.Stop(); StopPrewarmWorker(); }
+    public void PauseScheduling() { schedulingPaused = true; searchTimer.Stop(); StopPrewarm(); }
 
     public void ResumeScheduling() { if (!shutdownStarted) { schedulingPaused = false; EnsurePrewarm(); } }
 
-    // Reversible close preflight: cancel old thumbnail pumps, but retain the preview,
-
-    // shared cache and research state. Fresh idle stores keep a cancelled close usable.
-
+    // Reversible close preflight: cancel thumbnail and prewarm work, but keep the
+    // preview, shared cache/master store and research state. ResumeScheduling restores work.
     public void BeginCloseDrain()
-
     {
-
         if (shutdownStarted) return;
-
         PauseScheduling();
-
-        DqixThumbnailStore[] old;
-
-        lock (thumbnailStores) old = thumbnailStores.ToArray();
-
-        foreach (DqixThumbnailStore store in old) store.Changed -= RefreshGridTiles;
-
-        foreach (DqixTileItem item in modelGrid.Items) item.Image = null;
-
-        listThumbs = new DqixThumbnailStore(choices, DqixThumbnailList.ImageSize.Width, DqixThumbnailList.ImageSize.Height);
-
-        listThumbs.Changed += RefreshGridTiles;
-
-        gridThumbs = null;
-
-        TrackThumbnailStore(listThumbs);
-
+        StopPrewarm();
+        CancelAllThumbs(true, true);
+        ClearDisplayThumbnails();
         if (modelGridLayout) BuildGrid(pendingGridSelect);
-
-        foreach (DqixThumbnailStore store in old) store.BeginShutdown();
-
+        if (choices != null && !choices.IsDisposed) choices.Invalidate();
     }
 
-    public bool IsQuiescent { get { return ActiveWorkers == 0 && !PrewarmRunning; } }
+    public bool IsQuiescent { get { return ActiveWorkers == 0 && !PrewarmRunning && ThumbOpsQuiescent; } }
 
     public void BeginShutdown()
-
     {
-
         if (shutdownStarted) return;
-
         shutdownStarted = true; PauseScheduling();
-
         DqixTileGallery.DetachImagesOnOwningThread(modelGrid);
-
         CancelPending();
-
-        DqixThumbnailStore[] stores;
-
-        lock (thumbnailStores) stores = thumbnailStores.ToArray();
-
-        foreach (DqixThumbnailStore store in stores) store.Changed -= RefreshGridTiles;
-
-        foreach (DqixThumbnailStore store in stores) store.BeginShutdown();
-
+        StopPrewarm();
+        CancelAllThumbs(true, true);
     }
+
 
     public bool WaitForShutdown(int millisecondsTimeout)
 
@@ -451,7 +785,6 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
-    DqixModelThumbnailCache thumbCache;
     DqixModelIndex equipmentThumbnailIndex;
     readonly object equipmentThumbnailGate = new object();
 
@@ -728,7 +1061,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             int count = Interlocked.CompareExchange(ref activeWorkers, 0, 0);
 
-            lock (thumbnailStores) foreach (DqixThumbnailStore store in thumbnailStores) count += store.ActiveWorkers;
+            count += Volatile.Read(ref interactiveThumbBusy);
 
             return count;
 
@@ -1717,12 +2050,6 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         choices.DrawItem += DrawChoice;
 
-        listThumbs = new DqixThumbnailStore(choices, DqixThumbnailList.ImageSize.Width, DqixThumbnailList.ImageSize.Height);
-
-        TrackThumbnailStore(listThumbs);
-
-        listThumbs.Changed += RefreshGridTiles;
-
         modelGrid.Appearance = previewAppearance;
 
         modelGrid.ItemActivated += delegate(DqixTileItem item) {
@@ -1752,20 +2079,20 @@ public sealed class DqixModelBrowser : Forms.UserControl
         modelGrid.AccessibleDescription = "Model files as a grid of thumbnails showing the first animation clip's visible frame (rest pose only when the model has no clip). Same entries and selection as the list.";
 
         try
-
         {
-
-            string cacheRoot = options != null && options.CacheDirectory != null &&
-
-                Path.IsPathRooted(options.CacheDirectory) ? options.CacheDirectory :
-
-                Path.Combine(options == null ? Environment.CurrentDirectory : options.Workspace, options == null ? "model-cache" : options.CacheDirectory);
-
-            thumbCache = new DqixModelThumbnailCache(cacheRoot);
-
+            string thumbnailWorkspace = options != null && !String.IsNullOrEmpty(options.Workspace) ? options.Workspace : null;
+            if (thumbnailWorkspace != null)
+            {
+                thumbnailGenerator = new DqixModelBrowserThumbnailGenerator(this, resources);
+                thumbnailLease = DqixThumbnailSchedulerHost.Acquire(thumbnailWorkspace, thumbnailGenerator, DqixThumbnailScheduler.ConfiguredMaxWorkers());
+            }
         }
-
-        catch (Exception) { thumbCache = null; }
+        catch (Exception error)
+        {
+            Trace.TraceError("Model thumbnail scheduler: " + error.Message);
+            thumbnailLease = null;
+            thumbnailGenerator = null;
+        }
 
         canvas.Dock = Forms.DockStyle.Fill; canvas.BackColor = System.Drawing.Color.FromArgb(28, 32, 42);
                 stageHost = new Forms.Panel { Dock = Forms.DockStyle.Fill, Name = "ModelStage", AutoScroll = false, BackColor = System.Drawing.Color.FromArgb(28, 32, 42) };
@@ -1954,6 +2281,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         };
 
+        choices.MouseWheel += delegate(object sender, Forms.MouseEventArgs e) { if (!disposed) DemoteVisibleThumbs(); };
+        choices.KeyDown += delegate(object sender, Forms.KeyEventArgs e) { if (!disposed && (e.KeyCode == Forms.Keys.Up || e.KeyCode == Forms.Keys.Down || e.KeyCode == Forms.Keys.PageUp || e.KeyCode == Forms.Keys.PageDown)) DemoteVisibleThumbs(); };
+        modelGrid.Scroll += delegate { if (!disposed) DemoteVisibleThumbs(); };
+
         changingClip = true;
 
         try { clipBox.Items.Add(RestClipLabel); clipBox.SelectedIndex = 0; }
@@ -2075,6 +2406,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         KeyValuePair<int, Action>[] queued;
 
+        ScheduleThumbnailFlush();
+
         lock (pendingUi) { if (pendingUi.Count == 0) return; queued = pendingUi.ToArray(); pendingUi.Clear(); }
 
         foreach (var item in queued)
@@ -2165,7 +2498,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         bool wasBusy = IsBusy;
         version++;
 
-        StopPrewarmWorker();
+        StopPrewarm();
 
         if (cancellation != null) { try { cancellation.Cancel(); } catch (ObjectDisposedException) { } cancellation = null; }
 
@@ -2189,11 +2522,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         // stops, but keep ready bitmaps, the disk cache and the loaded preview for resume.
 
-        if (listThumbs != null) listThumbs.ClearQueued();
+        StopPrewarm(); CancelAllThumbs(true, false);
 
-        if (gridThumbs != null) gridThumbs.ClearQueued();
-
-        StopPrewarmWorker();
         if (IsBusy) CancelPending();
 
     }
@@ -2361,7 +2691,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (keepId == null) keepId = pendingGridSelect;
 
         filterVersion++;
-        StopPrewarmWorker();
+        StopPrewarm(); CancelAllThumbs(true, false); ClearDisplayThumbnails();
+
 
         int generation = filterVersion;
 
@@ -2409,9 +2740,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         // and repaint guards keep it off this page. The loaded preview is untouched.
 
-        if (listThumbs != null) listThumbs.ClearQueued();
 
-        if (gridThumbs != null) gridThumbs.ClearQueued();
 
         changing = true;
 
@@ -2462,8 +2791,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
         }
 
         finally { changing = false; }
-
+        pageContextIds = new HashSet<string>(choices.Items.OfType<DqixModelContext>().Where(c => c != null).Select(c => c.Id), StringComparer.Ordinal);
         DqixModelContext current = choices.SelectedItem as DqixModelContext;
+
 
         if (current != null) pendingGridSelect = current.Id;
 
@@ -2547,7 +2877,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (modelGrid.TileWidth != tile.Width) modelGrid.TileWidth = tile.Width;
         if (modelGrid.TileHeight != tile.Height) modelGrid.TileHeight = tile.Height;
         if (!changed) return;
+        StopPrewarm();
+        CancelAllThumbs(true, false);
+        ClearDisplayThumbnails();
         if (modelGridLayout)
+
         {
             DqixModelContext keep = choices.SelectedItem as DqixModelContext;
             if (keep == null && pendingGridSelect != null && index != null)
@@ -2588,8 +2922,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
         modelGrid.Visible = value;
 
         modelGrid.Appearance = previewAppearance;
-
+        StopPrewarm();
+        CancelAllThumbs(true, false);
+        ClearDisplayThumbnails();
         if (value) BuildGrid(keep == null ? null : keep.Id);
+
 
         else if (keep != null)
 
@@ -2746,372 +3083,271 @@ public sealed class DqixModelBrowser : Forms.UserControl
     }
 
     private void DrawChoice(object sender, Forms.DrawItemEventArgs e)
-
     {
-
         if (e.Index < 0 || e.Index >= choices.Items.Count) return;
-
         DqixModelContext context = choices.Items[e.Index] as DqixModelContext;
-
         if (context == null) return;
-
-        int generation = filterVersion;
-
         DqixBrowserItemDescriptor described = Describe(context);
-
-        Bitmap image = listThumbs == null ? null : listThumbs.Get(context.Id);
-
-        bool failed = listThumbs != null && listThumbs.IsFailed(context.Id);
-
-        if (image == null && !failed && listThumbs != null && String.IsNullOrEmpty(context.IndexError))
-
+        System.Drawing.Size thumbSize = DqixThumbnailList.ImageSize;
+        string key = ThumbKey(context.Id, thumbSize.Width, thumbSize.Height);
+        Bitmap image = null;
+        bool failed = false;
+        bool rejected = !String.IsNullOrEmpty(context.IndexError);
+        if (!rejected)
         {
-
-            DqixModelContext pending = context;
-
-            int width = DqixThumbnailList.ImageSize.Width, height = DqixThumbnailList.ImageSize.Height;
-
-            if (!schedulingPaused) listThumbs.RequestCancellable(context.Id, delegate(CancellationToken token) { return RenderModelThumbnail(pending, width, height, generation, token); });
-
+            if (!displayThumbs.TryGetValue(key, out image)) image = null;
+            failed = displayErrors.Contains(key);
+            if (image == null && !failed && !schedulingPaused && !disposed && !shutdownStarted)
+            {
+                bool selectedRow = Object.ReferenceEquals(choices.SelectedItem, context);
+                if (selectedRow) EnsureThumbnail(context, thumbSize.Width, thumbSize.Height, DqixThumbnailPriority.Selected);
+                else
+                {
+                    EnsureThumbnail(context, thumbSize.Width, thumbSize.Height, DqixThumbnailPriority.Visible);
+                    for (int ahead = 1; ahead <= 3 && e.Index + ahead < choices.Items.Count; ahead++)
+                    {
+                        DqixModelContext neighbor = choices.Items[e.Index + ahead] as DqixModelContext;
+                        if (neighbor != null) EnsurePrefetch(neighbor, thumbSize.Width, thumbSize.Height);
+                    }
+                }
+            }
         }
-
         string subtitle = failed ? "preview unavailable" : described.Subtitle;
-
         string error = failed ? "preview unavailable" : null;
-
         DqixThumbnailList.PaintRow(e, previewAppearance, image, context.Source, subtitle,
-
             false, Forms.CheckState.Unchecked, error, image == null && !failed);
-
     }
 
     private void BuildGrid(string keepId)
-
     {
-
         modelGrid.Reset();
-
         modelGrid.ShowChecks = false;
-
         modelGrid.ShowSubtitles = false;
-
-        System.Drawing.Size area = modelGrid.ImageArea;
-
-        if (gridThumbs == null || gridThumbs.ThumbnailWidth != area.Width || gridThumbs.ThumbnailHeight != area.Height)
-
-        {
-
-            if (gridThumbs != null) { gridThumbs.Changed -= RefreshGridTiles; gridThumbs.Dispose(); }
-
-            gridThumbs = new DqixThumbnailStore(modelGrid, area.Width, area.Height);
-
-            TrackThumbnailStore(gridThumbs);
-
-            gridThumbs.Changed += RefreshGridTiles;
-
-        }
-
         foreach (object value in choices.Items) modelGrid.Items.Add(CreateTile((DqixModelContext)value));
-
         modelGrid.Finish();
-
-        // Request on visible-tile paint only. Prefetching the first twelve entries
-
-        // here delayed a restored/scrolled page behind unrelated conversions.
-
+        // Request on visible-tile paint only; prefetch stays bounded to nearby tiles.
         if (keepId != null) SelectTile(keepId);
-
         else if (pendingGridSelect != null) SelectTile(pendingGridSelect);
-
     }
 
     private DqixTileItem CreateTile(DqixModelContext context)
-
     {
-
-        Bitmap image = gridThumbs == null ? null : gridThumbs.Get(context.Id);
-
-        bool failed = gridThumbs != null && gridThumbs.IsFailed(context.Id);
-
-        DqixBrowserItemDescriptor described = Describe(context);
-
-        return new DqixTileItem
-
+        System.Drawing.Size area = modelGrid.ImageArea;
+        string key = ThumbKey(context.Id, area.Width, area.Height);
+        Bitmap image = null;
+        bool failed = false;
+        if (String.IsNullOrEmpty(context.IndexError))
         {
-
+            if (!displayThumbs.TryGetValue(key, out image)) image = null;
+            failed = displayErrors.Contains(key);
+        }
+        DqixBrowserItemDescriptor described = Describe(context);
+        return new DqixTileItem
+        {
             Tag = context, Title = context.Source,
-
             Subtitle = described.Subtitle, Image = image, ShowCheck = false,
-
             Error = failed ? "preview unavailable" : null
-
         };
-
     }
 
     // Thumbnails load lazily only for tiles actually painted, exactly like the list rows.
-
     private void OnTilePainted(DqixTileItem item)
-
     {
-
-        if (!modelGridLayout || gridThumbs == null) return;
-
+        if (!modelGridLayout || disposed || shutdownStarted || schedulingPaused) return;
         DqixModelContext context = item == null ? null : item.Tag as DqixModelContext;
-
-        if (context == null || item.Image != null || gridThumbs.IsFailed(context.Id) || !String.IsNullOrEmpty(context.IndexError)) return;
-
-        DqixModelContext pending = context;
-
+        if (context == null || !String.IsNullOrEmpty(context.IndexError)) return;
         System.Drawing.Size area = modelGrid.ImageArea;
-
-        int generation = filterVersion;
-
-        if (!schedulingPaused) gridThumbs.RequestCancellable(context.Id, delegate(CancellationToken token) { return RenderModelThumbnail(pending, area.Width, area.Height, generation, token); });
-
+        string key = ThumbKey(context.Id, area.Width, area.Height);
+        if (item.Image != null || displayThumbs.ContainsKey(key) || displayErrors.Contains(key)) return;
+        bool selectedTile = Object.ReferenceEquals(item, modelGrid.SelectedItem);
+        if (selectedTile) EnsureThumbnail(context, area.Width, area.Height, DqixThumbnailPriority.Selected);
+        else
+        {
+            EnsureThumbnail(context, area.Width, area.Height, DqixThumbnailPriority.Visible);
+            int index = modelGrid.Items.IndexOf(item);
+            for (int ahead = 1; ahead <= 4 && index >= 0 && index + ahead < modelGrid.Items.Count; ahead++)
+            {
+                DqixModelContext neighbor = modelGrid.Items[index + ahead].Tag as DqixModelContext;
+                if (neighbor != null) EnsurePrefetch(neighbor, area.Width, area.Height);
+            }
+        }
     }
 
+    // Batched UI apply: one repaint per drained completion batch.
     private void RefreshGridTiles()
-
     {
-
-        // Generation guard: stale completions stay in the keyed cache (harmless and
-
-        // reusable) but never repaint a page the user has already left.
-
-        Stopwatch refreshClock = Stopwatch.StartNew();
-
-        int generation = filterVersion;
-
         if (disposed || IsDisposed) return;
-
-        if (!modelGridLayout || modelGrid.Items.Count == 0 || gridThumbs == null) return;
-
-        foreach (DqixTileItem item in modelGrid.Items)
-
+        Stopwatch refreshClock = Stopwatch.StartNew();
+        System.Drawing.Size size = ThumbnailRequestSize;
+        if (modelGridLayout && modelGrid != null && modelGrid.Items.Count > 0)
         {
-
-            DqixModelContext context = item.Tag as DqixModelContext;
-
-            if (context == null) continue;
-
-            Bitmap image = gridThumbs.Get(context.Id);
-
-            if (image != null) item.Image = image;
-
-            else if (gridThumbs.IsFailed(context.Id)) item.Error = "preview unavailable";
-
+            foreach (DqixTileItem item in modelGrid.Items)
+            {
+                DqixModelContext context = item.Tag as DqixModelContext;
+                if (context == null) continue;
+                string key = ThumbKey(context.Id, size.Width, size.Height);
+                Bitmap image;
+                if (displayThumbs.TryGetValue(key, out image)) { item.Image = image; item.Error = null; }
+                else
+                {
+                    item.Image = null;
+                    if (displayErrors.Contains(key)) item.Error = "preview unavailable";
+                }
+            }
+            if (!IsDisposed) { try { modelGrid.Invalidate(); } catch (Exception) { } }
         }
-
-        if (generation == filterVersion && !IsDisposed) modelGrid.Invalidate();
-
-        if (!choices.IsDisposed) choices.Invalidate();
-
+        if (choices != null && !choices.IsDisposed) { try { choices.Invalidate(); } catch (Exception) { } }
         thumbMetrics.RecordHeartbeat(refreshClock.Elapsed.TotalMilliseconds);
-
     }
 
     private void SelectTile(string identity)
-
     {
-
         if (String.IsNullOrEmpty(identity)) return;
-
         foreach (DqixTileItem item in modelGrid.Items)
-
         {
-
             DqixModelContext context = item.Tag as DqixModelContext;
-
-            if (context != null && context.Id == identity) { modelGrid.SetSelected(item); return; }
-
+            if (context != null && context.Id == identity)
+            {
+                modelGrid.SetSelected(item);
+                if (!disposed && !shutdownStarted && !schedulingPaused)
+                {
+                    System.Drawing.Size area = modelGrid.ImageArea;
+                    EnsureThumbnail(context, area.Width, area.Height, DqixThumbnailPriority.Selected);
+                }
+                return;
+            }
         }
-
     }
 
-    // Deterministic rest-pose thumbnail: fixed neutral lighting/background, fitted
-
-    // canonical camera, fixed aspect, small bounded render size. Uses an isolated
-
-    // Load (never the live CurrentResult mesh or its pose buffers) and shares the
-
-    // verified render/cache pipeline rather than a second converter. ROM-scoped
-
-    // disk cache keyed by exact dependencies plus recipe versions and dimensions.
-
-    // ---- Background thumbnail prewarm (one below-normal worker; current page first) ----
-    public bool PrewarmRunning { get { lock (prewarmGate) return prewarmWorkerActive; } }
+    // ---- Background thumbnail prewarm through the shared scheduler ----
+    // Plan order: visible page rows, then the rest of the current filter, both at
+    // Background, then unvisited indexed assets during idle time. A bounded window of
+    // requests is kept in the scheduler; each completion feeds the next item.
+    public bool PrewarmRunning { get { return Volatile.Read(ref prewarmOutstanding) > 0; } }
     public int PrewarmExamined { get { return Volatile.Read(ref prewarmExamined); } }
     public int PrewarmGenerated { get { return Volatile.Read(ref prewarmGenerated); } }
     public int PrewarmSkipped { get { return Volatile.Read(ref prewarmSkipped); } }
     public int PrewarmTotal { get { return Volatile.Read(ref prewarmTotal); } }
 
-    PrewarmJob SnapshotPrewarmJob()
+    void StopPrewarm()
     {
-        DqixThumbnailStore target = modelGridLayout ? gridThumbs : listThumbs;
-        if (index == null || target == null) return null;
-        DqixModelContext[] page = choices.Items.OfType<DqixModelContext>().ToArray();
-        return new PrewarmJob
+        prewarmPlan = null;
+        prewarmPlanIndex = 0;
+        prewarmWindowOutstanding = 0;
+        prewarmPlanSerial++;
+        foreach (ThumbEntry entry in new List<ThumbEntry>(thumbEntries.Values))
         {
-            Index = index, Page = page,
-            PageIds = new HashSet<string>(page.Select(c => c.Id), StringComparer.Ordinal),
-            Text = query.Text.Trim(), Group = GroupFilter, SelectedOnly = selectedOnly.Checked, AssetId = SelectedAssetId,
-            Width = target.ThumbnailWidth, Height = target.ThumbnailHeight, Target = target, Cancellation = new CancellationTokenSource()
-        };
-    }
-
-    static bool PrewarmMatches(PrewarmJob job, DqixModelContext context)
-    {
-        if (context == null || !String.IsNullOrEmpty(context.IndexError)) return false;
-        if (job.Group != DqixModelCatalogGroups.All && !String.Equals(DqixModelCatalogGroups.GroupOf(context), job.Group, StringComparison.Ordinal)) return false;
-        if (job.SelectedOnly && (job.AssetId == null || !context.AssetIds.Contains(job.AssetId))) return false;
-        if (job.Text != "" && context.Source.IndexOf(job.Text, StringComparison.OrdinalIgnoreCase) < 0 && context.OriginalId.IndexOf(job.Text, StringComparison.OrdinalIgnoreCase) < 0) return false;
-        return true;
-    }
-
-    static bool PrewarmEligible(PrewarmJob job, DqixModelContext context)
-    {
-        if (!PrewarmMatches(job, context)) return false;
-        DqixThumbnailStore target = job.Target;
-        return target != null && target.Get(context.Id) == null && !target.IsPending(context.Id) && !target.IsFailed(context.Id);
+            bool prewarmOnly = false, shared = false;
+            lock (entry.Gate)
+            {
+                if (entry.Done || !entry.Prewarm) continue;
+                if (entry.Interactive) { entry.Prewarm = false; shared = true; }
+                else prewarmOnly = true;
+            }
+            if (shared) Interlocked.Decrement(ref prewarmOutstanding);
+            else if (prewarmOnly) CancelThumbEntry(entry);
+        }
     }
 
     void EnsurePrewarm()
     {
         if (disposed || shutdownStarted || schedulingPaused || !active) return;
-        PrewarmJob job = SnapshotPrewarmJob();
-        if (job == null || (prewarmRenderer == null && resources == null)) return;
-        bool any = false;
-        foreach (DqixModelContext context in job.Index.Contexts)
-            if (PrewarmEligible(job, context)) { any = true; break; }
-        if (!any) { job.Cancellation.Dispose(); return; }
-        PrewarmJob replaced = null;
-        lock (prewarmGate)
+        if (thumbnailLease == null || (prewarmRenderer == null && resources == null)) return;
+        if (IsBusy || Volatile.Read(ref activeWorkers) > 0) return;
+        if (prewarmPlan != null) { FeedPrewarm(); return; }
+        if (index == null) return;
+        DqixModelContext[] page = choices.Items.OfType<DqixModelContext>().Where(c => c != null).ToArray();
+        string text = query.Text.Trim(), group = GroupFilter;
+        bool selectedOnlyFilter = selectedOnly.Checked; string assetId = SelectedAssetId;
+        List<PrewarmItem> plan = new List<PrewarmItem>(index.Contexts.Count);
+        HashSet<string> planned = new HashSet<string>(StringComparer.Ordinal);
+        foreach (DqixModelContext context in page)
         {
-            if (disposed || shutdownStarted || schedulingPaused) { job.Cancellation.Dispose(); return; }
-            if (prewarmWorkerActive)
-            {
-                replaced = prewarmPending;
-                prewarmPending = job;
-            }
-            else
-            {
-                prewarmPending = job;
-                prewarmWorkerActive = true;
-                Thread thread = new Thread(PrewarmLoop);
-                thread.Name = "DqixModelThumbnailPrewarm";
-                thread.IsBackground = true;
-                thread.Priority = ThreadPriority.BelowNormal;
-                prewarmThread = thread;
-                thread.Start();
-            }
+            if (context == null || String.IsNullOrEmpty(context.Id) || !String.IsNullOrEmpty(context.IndexError) || !planned.Add(context.Id)) continue;
+            PrewarmItem item = new PrewarmItem(); item.Context = context; item.Priority = DqixThumbnailPriority.Background; plan.Add(item);
         }
-        if (replaced != null) { try { replaced.Cancellation.Cancel(); } catch (ObjectDisposedException) { } replaced.Cancellation.Dispose(); }
+        foreach (DqixModelContext context in index.Contexts)
+        {
+            if (context == null || String.IsNullOrEmpty(context.Id) || !String.IsNullOrEmpty(context.IndexError) || planned.Contains(context.Id)) continue;
+            bool matches = (group == DqixModelCatalogGroups.All || String.Equals(DqixModelCatalogGroups.GroupOf(context), group, StringComparison.Ordinal)) &&
+                (!selectedOnlyFilter || (assetId != null && context.AssetIds.Contains(assetId))) &&
+                (text == "" || context.Source.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0 || context.OriginalId.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0);
+            if (!matches) continue;
+            planned.Add(context.Id);
+            PrewarmItem item = new PrewarmItem(); item.Context = context; item.Priority = DqixThumbnailPriority.Background; plan.Add(item);
+        }
+        foreach (DqixModelContext context in index.Contexts)
+        {
+            if (context == null || String.IsNullOrEmpty(context.Id) || !String.IsNullOrEmpty(context.IndexError) || !planned.Add(context.Id)) continue;
+            PrewarmItem item = new PrewarmItem(); item.Context = context; item.Priority = DqixThumbnailPriority.Idle; plan.Add(item);
+        }
+        if (plan.Count == 0) return;
+        prewarmPlanSerial++;
+        prewarmPlan = plan;
+        prewarmPlanIndex = 0;
+        prewarmWindowOutstanding = 0;
+        Interlocked.Exchange(ref prewarmTotal, plan.Count);
+        Interlocked.Exchange(ref prewarmExamined, 0);
+        Interlocked.Exchange(ref prewarmGenerated, 0);
+        Interlocked.Exchange(ref prewarmSkipped, 0);
+        FeedPrewarm();
     }
 
-    void StopPrewarmWorker()
+    void FeedPrewarm()
     {
-        PrewarmJob activeJob, pendingJob;
-        lock (prewarmGate)
+        if (disposed || shutdownStarted || schedulingPaused || IsBusy || Volatile.Read(ref activeWorkers) > 0) return;
+        if (prewarmPlan == null || thumbnailLease == null) return;
+        System.Drawing.Size size = ThumbnailRequestSize;
+        while (prewarmWindowOutstanding < PrewarmWindow && prewarmPlanIndex < prewarmPlan.Count)
         {
-            activeJob = prewarmActive;
-            pendingJob = prewarmPending;
-            prewarmPending = null;
+            PrewarmItem item = prewarmPlan[prewarmPlanIndex++];
+            DqixModelContext context = item.Context;
+            if (context == null || !String.IsNullOrEmpty(context.IndexError)) continue;
+            string key = ThumbKey(context.Id, size.Width, size.Height);
+            if (displayThumbs.ContainsKey(key) || displayErrors.Contains(key))
+            {
+                Interlocked.Increment(ref prewarmExamined);
+                continue;
+            }
+            ThumbEntry existing;
+            if (thumbEntries.TryGetValue(key, out existing))
+            {
+                bool attached = false, finished = false;
+                lock (existing.Gate)
+                {
+                    if (existing.Done || existing.Cancelled) finished = true;
+                    else if (!existing.Prewarm) { existing.Prewarm = true; existing.PlanSerial = prewarmPlanSerial; attached = true; }
+                    else finished = true;
+                }
+                if (attached)
+                {
+                    Interlocked.Increment(ref prewarmOutstanding);
+                    prewarmWindowOutstanding++;
+                }
+                else if (finished) Interlocked.Increment(ref prewarmExamined);
+                continue;
+            }
+            ThumbEntry entry = CreateThumbEntry(context, size.Width, size.Height, item.Priority, false, true, prewarmPlanSerial);
+            if (entry == null)
+            {
+                Interlocked.Increment(ref prewarmExamined);
+                Interlocked.Increment(ref prewarmSkipped);
+                continue;
+            }
+            prewarmWindowOutstanding++;
         }
-        if (pendingJob != null) { try { pendingJob.Cancellation.Cancel(); } catch (ObjectDisposedException) { } pendingJob.Cancellation.Dispose(); }
-        if (activeJob != null) { try { activeJob.Cancellation.Cancel(); } catch (ObjectDisposedException) { } }
     }
 
     public void RestartPrewarm()
     {
         if (disposed || shutdownStarted || schedulingPaused || !active) return;
-        StopPrewarmWorker();
+        StopPrewarm();
         EnsurePrewarm();
     }
 
-    void PrewarmLoop()
-    {
-        try
-        {
-            while (true)
-            {
-                PrewarmJob job;
-                lock (prewarmGate)
-                {
-                    if (disposed || shutdownStarted || schedulingPaused) { prewarmPending = null; prewarmWorkerActive = false; return; }
-                    job = prewarmPending;
-                    prewarmPending = null;
-                    if (job == null) { prewarmWorkerActive = false; return; }
-                    prewarmActive = job;
-                }
-                try { RunPrewarmJob(job); }
-                catch (OperationCanceledException) { }
-                catch (Exception error) { Trace.TraceError("Model thumbnail prewarm: " + error.Message); }
-                finally
-                {
-                    lock (prewarmGate) { if (ReferenceEquals(prewarmActive, job)) prewarmActive = null; }
-                    job.Cancellation.Dispose();
-                }
-            }
-        }
-        catch (Exception error)
-        {
-            Trace.TraceError("Model thumbnail prewarm worker: " + error.Message);
-            lock (prewarmGate) { prewarmWorkerActive = false; prewarmPending = null; prewarmActive = null; }
-        }
-    }
-
-    void RunPrewarmJob(PrewarmJob job)
-    {
-        CancellationToken token = job.Cancellation.Token;
-        int total = 0;
-        foreach (DqixModelContext context in job.Index.Contexts)
-            if (PrewarmEligible(job, context)) total++;
-        Interlocked.Exchange(ref prewarmTotal, total);
-        Interlocked.Exchange(ref prewarmExamined, 0);
-        Interlocked.Exchange(ref prewarmGenerated, 0);
-        Interlocked.Exchange(ref prewarmSkipped, 0);
-        var visited = new HashSet<string>(StringComparer.Ordinal);
-        List<DqixModelContext> ordered = new List<DqixModelContext>(job.Index.Contexts.Count);
-        foreach (DqixModelContext context in job.Page)
-            if (context != null && visited.Add(context.Id)) ordered.Add(context);
-        foreach (DqixModelContext context in job.Index.Contexts)
-            if (context != null && !visited.Contains(context.Id) && PrewarmMatches(job, context) && visited.Add(context.Id)) ordered.Add(context);
-        foreach (DqixModelContext context in job.Index.Contexts)
-            if (context != null && !visited.Contains(context.Id) && visited.Add(context.Id)) ordered.Add(context);
-        foreach (DqixModelContext context in ordered)
-        {
-            token.ThrowIfCancellationRequested();
-            while (!disposed && !shutdownStarted && !schedulingPaused &&
-                (IsBusy || Interlocked.CompareExchange(ref activeWorkers, 0, 0) > 0))
-            {
-                token.ThrowIfCancellationRequested();
-                Thread.Sleep(15);
-            }
-            if (disposed || shutdownStarted || schedulingPaused) throw new OperationCanceledException("Prewarm stopped.");
-            if (!PrewarmEligible(job, context)) continue;
-            Interlocked.Increment(ref prewarmExamined);
-            Bitmap bitmap;
-            Func<string, int, int, CancellationToken, Bitmap> renderer = prewarmRenderer;
-            if (renderer != null) bitmap = renderer(context.Id, job.Width, job.Height, token);
-            else bitmap = RenderModelThumbnailCore(context, job.Width, job.Height, filterVersion, false, token);
-            if (bitmap == null) { Interlocked.Increment(ref prewarmSkipped); continue; }
-            try
-            {
-                token.ThrowIfCancellationRequested();
-                if (job.Target.AdoptReady(context.Id, bitmap)) Interlocked.Increment(ref prewarmGenerated);
-                else Interlocked.Increment(ref prewarmSkipped);
-            }
-            finally { bitmap.Dispose(); }
-        }
-    }
-
     private Bitmap RenderModelThumbnail(DqixModelContext context, int maxWidth, int maxHeight, int generation, CancellationToken token)
-
     {
-
         return RenderModelThumbnailCore(context, maxWidth, maxHeight, generation, true, token);
-
     }
 
     // Bump when the visual thumbnail recipe or raster fallbacks change so cached blanks rebuild.
@@ -3269,206 +3505,76 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (disposed || (pageBound && generation != filterVersion)) throw new OperationCanceledException("Thumbnail page changed.");
         maxWidth = Math.Max(1, Math.Min(256, maxWidth));
         maxHeight = Math.Max(1, Math.Min(256, maxHeight));
+        DqixThumbnailScheduler scheduler = ThumbScheduler;
+        if (scheduler == null) return null;
         Stopwatch clock = Stopwatch.StartNew();
-        string inventory = context.InventorySHA256 ?? "";
-        string fingerprint = null, key = null;
-        try
-        {
-            fingerprint = DqixModelThumbnailRecipe.Fingerprint(context.Id, context.SourceSHA256, context.NativeSHA256, inventory,
-                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, ThumbnailRasterVersion, maxWidth, maxHeight);
-            key = DqixModelThumbnailRecipe.Key(context.Id, context.SourceSHA256, context.NativeSHA256, inventory,
-                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, ThumbnailRasterVersion, maxWidth, maxHeight);
-        }
+        DqixThumbnailIdentity identity;
+        try { identity = ThumbnailIdentity(context, maxWidth, maxHeight); }
         catch (Exception) { return null; }
-        try
+        DqixThumbnailResult result = null;
+        DqixThumbnailSubscription subscription = null;
+        using (ManualResetEventSlim done = new ManualResetEventSlim(false))
         {
-            if (thumbCache != null)
-            {
-                // Availability failures are cached separately and retried only when the
-                // dependency fingerprint changes. A hit never bypasses validation below.
-                if (thumbCache.IsFailed(key, fingerprint)) return null;
-                Bitmap remembered = thumbCache.CopyMemory(key);
-                if (remembered != null)
-                {
-                    try
-                    {
-                        thumbMetrics.RecordWarm(clock.Elapsed.TotalMilliseconds);
-                        return remembered;
-                    }
-                    catch (Exception) { }
-                }
-                Bitmap disk = thumbCache.ReadDisk(key);
-                if (disk != null)
-                {
-                    // Revalidate against the live source/context before serving a disk hit:
-                    // corrupt/stale entries rebuild safely instead of serving old pixels.
-                    bool valid = false;
-                    try
-                    {
-                        valid = String.Equals(DqixModelResources.Hash(context.SourcePath, token), context.SourceSHA256, StringComparison.OrdinalIgnoreCase) &&
-                            String.Equals(DqixModelResources.Hash(context.NativePath, token), context.NativeSHA256, StringComparison.OrdinalIgnoreCase);
-                    }
-                    catch (Exception) { valid = false; }
-                    if (!valid) { try { disk.Dispose(); } catch (ObjectDisposedException) { } return null; }
-                    Bitmap copy = new Bitmap(disk);
-                    thumbCache.PutMemory(key, disk);
-                    thumbMetrics.RecordWarm(clock.Elapsed.TotalMilliseconds);
-                    return copy;
-                }
-            }
-            // Keyed by exact dependencies, so a stale search's completed work is reusable
-            // rather than harmful; RefreshGridTiles still guards repaints by generation.
-            // The result below is discarded when this request went stale mid-load.
-            if (disposed || (pageBound && generation != filterVersion)) throw new OperationCanceledException("Thumbnail page changed.");
-            DqixModelResult result = null;
-            DqixModelResult restFallback = null;
-            bool hasStatedClips = context.Animations != null && context.Animations.Count > 0;
-            if (hasStatedClips)
-            {
-                // A model with animation clips shows its first clip's good frame (Jay 2026-12-27),
-                // so load the clip geometry and staging. The rest-only conversion is tried only
-                // if the full load fails or leaves no drawable parts.
-                try { result = resources.Load(context, false, token, null); }
-                catch (OperationCanceledException) { throw; }
-                catch (Exception) { result = null; }
-                if (result == null || result.Mesh == null || result.Mesh.Parts == null || result.Mesh.Parts.Count == 0)
-                {
-                    try { restFallback = resources.LoadThumbnail(context, token, null); }
-                    catch (OperationCanceledException) { throw; }
-                    catch (Exception) { restFallback = null; }
-                    if (restFallback != null && restFallback.Mesh != null && restFallback.Mesh.Parts != null && restFallback.Mesh.Parts.Count > 0)
-                        result = restFallback;
-                }
-            }
-            else
-            {
-                // No playable clip: rest pose is the default.
-                result = resources.LoadThumbnail(context, token, null);
-            }
-            token.ThrowIfCancellationRequested();
-            if (disposed || (pageBound && generation != filterVersion)) throw new OperationCanceledException("Thumbnail page changed.");
-            if (result == null || result.Mesh == null || result.Mesh.Parts == null || result.Mesh.Parts.Count == 0)
-            {
-                if (thumbCache != null) thumbCache.MarkFailed(key, fingerprint);
-                return null;
-            }
-            DqixModelRasterOptions rasterOptions = ThumbnailRasterOptions(maxWidth, maxHeight);
-            DqixModelRasterOptions realOptions = ThumbnailRasterOptions(maxWidth, maxHeight);
-            realOptions.FallbackIgnoreAlphaWhenBlank = false;
-            DqixModelMesh mesh = result.Mesh;
-            DqixModelFrame frame;
-            bool pinPrimary = false, pinFallback = false;
             try
             {
-                string primaryDirectory = result.CacheDirectory;
-                if (!String.IsNullOrEmpty(primaryDirectory)) { resources.PinCacheDirectory(primaryDirectory); pinPrimary = true; }
-                if (restFallback != null && !Object.ReferenceEquals(restFallback, result))
+                DqixThumbnailRequest request = new DqixThumbnailRequest();
+                request.RequestId = "sync-" + context.Id + "-" + maxWidth.ToString(CultureInfo.InvariantCulture) + "x" + maxHeight.ToString(CultureInfo.InvariantCulture) + "-" + Interlocked.Increment(ref thumbRequestCounter).ToString(CultureInfo.InvariantCulture);
+                request.Context = context;
+                request.Identity = identity;
+                request.Priority = DqixThumbnailPriority.Selected;
+                subscription = scheduler.Subscribe(request);
+                Action<DqixThumbnailResult> changed = delegate(DqixThumbnailResult value)
                 {
-                    string fallbackDirectory = restFallback.CacheDirectory;
-                    if (!String.IsNullOrEmpty(fallbackDirectory) && !String.Equals(fallbackDirectory, primaryDirectory, StringComparison.OrdinalIgnoreCase))
-                    { resources.PinCacheDirectory(fallbackDirectory); pinFallback = true; }
-                }
-                if (mesh.Clips != null && mesh.Clips.Count > 0)
+                    result = value;
+                    try { done.Set(); } catch (ObjectDisposedException) { }
+                };
+                subscription.Changed += changed;
+                DqixThumbnailResult immediate = subscription.Result;
+                if (immediate != null) result = immediate;
+                while (result == null)
                 {
-                    // Jay 2026-12-27: a clip named exactly "stand" is the thumbnail pose; otherwise
-                    // the first clip. Try 0%, 50%, then 80% of the chosen clip with real
-                    // transparency and its native material frame; accept the first visible frame.
-                    int clipIndex = DqixModelSkin.ThumbnailClipIndex(mesh);
-                    double[] fractions = new[] { 0.0, 0.5, 0.8 };
-                    frame = null;
-                    for (int attempt = 0; attempt < fractions.Length; attempt++)
+                    if (token.IsCancellationRequested || disposed || (pageBound && generation != filterVersion))
                     {
-                        double seconds = DqixModelSkin.ClipFractionTime(mesh, clipIndex, fractions[attempt]);
-                        ApplyThumbnailClipFrame(mesh, clipIndex, seconds);
-                        frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, realOptions, token);
-                        if (frame.HasVisibleGeometry) break;
+                        subscription.Cancel();
+                        throw new OperationCanceledException("Thumbnail page changed.");
                     }
-                    if (!frame.HasVisibleGeometry)
+                    if (done.Wait(25))
                     {
-                        // Fallback path: other clips use the same 0/50/80 real-alpha rule first.
-                        for (int other = 0; other < mesh.Clips.Count && !frame.HasVisibleGeometry; other++)
-                        {
-                            if (other == clipIndex) continue;
-                            for (int attempt = 0; attempt < fractions.Length && !frame.HasVisibleGeometry; attempt++)
-                            {
-                                double seconds = DqixModelSkin.ClipFractionTime(mesh, other, fractions[attempt]);
-                                ApplyThumbnailClipFrame(mesh, other, seconds);
-                                frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, realOptions, token);
-                            }
-                        }
-                    }
-                    if (!frame.HasVisibleGeometry)
-                    {
-                        // Alpha-ignored fallback (ignore alpha, two-sided, turned yaw) on the
-                        // chosen clip's 80% frame, then rest pose for collapsed clips (b010011).
-                        double last = DqixModelSkin.ClipFractionTime(mesh, clipIndex, 0.8);
-                        ApplyThumbnailClipFrame(mesh, clipIndex, last);
-                        frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, rasterOptions, token);
-                        if (!frame.HasVisibleGeometry)
-                        {
-                            DqixModelSkin.RestoreMaterialBase(mesh);
-                            if (DqixModelSkin.Supported(mesh)) DqixModelSkin.Pose(mesh, -1, 0, true);
-                            frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, rasterOptions, token);
-                        }
+                        if (result == null) result = subscription.Result;
                     }
                 }
-                else
-                {
-                    // No playable clip: rest pose. With material animation, try material frames at
-                    // 0%, 50%, then 80% with real transparency before the ignore-alpha fallback.
-                    DqixModelSkin.RestoreMaterialBase(mesh);
-                    frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, realOptions, token);
-                    if (!frame.HasVisibleGeometry && HasThumbnailMaterialAnimation(mesh))
-                    {
-                        double[] materialFractions = new[] { 0.0, 0.5, 0.8 };
-                        for (int attempt = 0; attempt < materialFractions.Length; attempt++)
-                        {
-                            int materialFrame = DqixModelSkin.MaterialFrameAtFraction(mesh, materialFractions[attempt]);
-                            DqixModelSkin.ApplyMaterialAnimation(mesh, materialFrame);
-                            frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, realOptions, token);
-                            if (frame.HasVisibleGeometry) break;
-                        }
-                        if (!frame.HasVisibleGeometry)
-                            frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, rasterOptions, token);
-                    }
-                    else if (!frame.HasVisibleGeometry)
-                    {
-                        frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, rasterOptions, token);
-                    }
-                }
+            }
+            catch (OperationCanceledException)
+            {
+                if (result != null && result.Image != null) { try { result.Image.Dispose(); } catch (Exception) { } }
+                throw;
+            }
+            catch (Exception error)
+            {
+                Trace.TraceError("Model thumbnail " + context.Source + ": " + error.Message);
+                if (result != null && result.Image != null) { try { result.Image.Dispose(); } catch (Exception) { } }
+                return null;
             }
             finally
             {
-                if (pinPrimary) resources.UnpinCacheDirectory(result.CacheDirectory);
-                if (pinFallback) resources.UnpinCacheDirectory(restFallback.CacheDirectory);
+                if (subscription != null) { try { subscription.Dispose(); } catch (Exception) { } }
             }
-            token.ThrowIfCancellationRequested();
-            Bitmap bitmap = frame.ToBitmap();
-            if (thumbCache != null)
-            {
-                try { thumbCache.WriteDisk(key, bitmap); } catch (Exception) { }
-                try { thumbCache.ClearFailure(key); } catch (Exception) { }
-                try { thumbCache.PutMemory(key, new Bitmap(bitmap)); } catch (Exception) { }
-            }
-            thumbMetrics.RecordCold(clock.Elapsed.TotalMilliseconds);
-            return bitmap;
         }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception error)
+        if (result != null && result.Status == DqixThumbnailStatus.Ready && result.Image != null)
         {
-            Trace.TraceError("Model thumbnail " + context.Source + ": " + error.Message);
-            // Cache the failure separately under this exact fingerprint so the same broken
-            // dependency is not re-rendered every paint; a changed fingerprint retries.
-            if (thumbCache != null && key != null) { try { thumbCache.MarkFailed(key, fingerprint); } catch (Exception) { } }
-            return null;
+            if (result.FromMasterCache) thumbMetrics.RecordWarm(clock.Elapsed.TotalMilliseconds);
+            else thumbMetrics.RecordCold(clock.Elapsed.TotalMilliseconds);
+            return result.Image;
         }
+        if (result != null && result.Image != null) { try { result.Image.Dispose(); } catch (Exception) { } }
+        return null;
     }
 
     public string ThumbnailMetrics()
 
     {
 
-        long bytes = thumbCache == null ? 0 : thumbCache.DiskBytes();
+        long bytes = thumbnailLease == null ? 0 : thumbnailLease.Cache.MasterDiskBytes;
 
         return thumbMetrics.Summarize(bytes);
 
@@ -6349,9 +6455,22 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                 throw new InvalidOperationException("Model browser shutdown incomplete: workers are still running. Resources retained; retry after drain.");
 
-            foreach (DqixThumbnailStore store in thumbnailStores) store.Dispose();
-
-            if (thumbCache != null) thumbCache.ClearMemory();
+            try { FlushThumbnailUi(); } catch (Exception) { }
+            StopPrewarm();
+            CancelAllThumbs(true, true);
+            Stopwatch drainClock = Stopwatch.StartNew();
+            while (!ThumbOpsQuiescent && drainClock.ElapsedMilliseconds < 500) Thread.Sleep(2);
+            try { FlushThumbnailUi(); } catch (Exception) { }
+            ClearDisplayThumbnails();
+            DqixThumbnailSchedulerLease lease = thumbnailLease;
+            thumbnailLease = null;
+            if (thumbnailGenerator != null) thumbnailGenerator.DetachBrowser();
+            if (lease != null)
+            {
+                try { lease.Release(); }
+                catch (Exception error) { Trace.TraceError("Model thumbnail scheduler release: " + error.Message); }
+            }
+            lock (thumbOps) { thumbOpsClosed = 1; thumbOps.Clear(); thumbOpsPumping = 0; }
             lock (equipmentThumbnailGate) { equipmentThumbnailIndex = null; }
 
             disposed = true; CancelPending(); searchTimer.Dispose();
@@ -6379,6 +6498,95 @@ public sealed class DqixModelBrowser : Forms.UserControl
     }
 
 }
+
+// Browser-side adapter for the shared thumbnail generator. It carries the test-only
+// synthetic renderer hook (prewarmRenderer) when one is set, and otherwise calls the
+// canonical generator (native path when it lands, converter fallback now).
+public sealed class DqixModelBrowserThumbnailGenerator : IDqixThumbnailGenerator, IDisposable
+{
+    DqixModelBrowser owner;
+    readonly DqixThumbnailGenerator inner;
+    volatile bool detached;
+
+    public DqixModelBrowserThumbnailGenerator(DqixModelBrowser owner, DqixModelResources resources)
+    {
+        this.owner = owner;
+        inner = new DqixThumbnailGenerator(resources);
+    }
+
+    public string Name { get { return inner.Name; } }
+    public string Version { get { return inner.Version; } }
+
+    public void DetachBrowser() { detached = true; owner = null; }
+
+    public DqixThumbnailGenerateResult GenerateMaster(DqixThumbnailRequest request, CancellationToken token)
+    {
+        DqixModelBrowser browser = detached ? null : owner;
+        Func<string, int, int, CancellationToken, Bitmap> hook = browser == null ? null : browser.prewarmRenderer;
+        if (hook == null) return inner.GenerateMaster(request, token);
+        return SyntheticMaster(request, hook, token);
+    }
+
+    static DqixThumbnailGenerateResult SyntheticMaster(DqixThumbnailRequest request, Func<string, int, int, CancellationToken, Bitmap> hook, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        Stopwatch clock = Stopwatch.StartNew();
+        DqixThumbnailGenerateResult generated = new DqixThumbnailGenerateResult();
+        generated.Generator = DqixThumbnailGeneratorKind.Converter;
+        generated.GeneratorVersion = DqixModelResources.ConverterSHA256;
+        generated.FallbackReason = DqixThumbnailFallbackReason.NativeDisabled;
+        generated.FallbackDetail = "Synthetic model thumbnail renderer.";
+        generated.ResolvedPose = new DqixThumbnailResolvedPose();
+        generated.ResolvedPose.PoseKind = "rest"; generated.ResolvedPose.ClipRule = "none";
+        Bitmap source = null;
+        try
+        {
+            source = hook(request.Context == null ? "" : request.Context.Id, 256, 256, token);
+            if (source == null)
+            {
+                generated.Success = false;
+                generated.FailureReason = "EmptyGeometry";
+                generated.FailureDetail = "The synthetic renderer returned no image.";
+                generated.ElapsedMs = clock.Elapsed.TotalMilliseconds;
+                return generated;
+            }
+            Bitmap master = new Bitmap(256, 256, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (Graphics graphics = Graphics.FromImage(master))
+            {
+                graphics.Clear(System.Drawing.Color.FromArgb(255, 28, 32, 42));
+                graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                using (ImageAttributes attributes = new ImageAttributes())
+                {
+                    attributes.SetWrapMode(WrapMode.TileFlipXY);
+                    graphics.DrawImage(source, new Rectangle(0, 0, master.Width, master.Height), 0, 0, source.Width, source.Height, GraphicsUnit.Pixel, attributes);
+                }
+            }
+            generated.Success = true;
+            generated.Visible = true;
+            generated.Image = master;
+            generated.ElapsedMs = clock.Elapsed.TotalMilliseconds;
+            return generated;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception error)
+        {
+            generated.Success = false;
+            generated.FailureReason = "ConverterFailed";
+            generated.FailureDetail = error.Message ?? "";
+            generated.ElapsedMs = clock.Elapsed.TotalMilliseconds;
+            return generated;
+        }
+        finally { if (source != null) { try { source.Dispose(); } catch (Exception) { } } }
+    }
+
+    public void Dispose()
+    {
+        owner = null;
+        try { inner.Dispose(); } catch (Exception) { }
+    }
+}
+
 
 // Saves the model index a workspace produced, so a launch reads a file instead of rebuilding the list.
 

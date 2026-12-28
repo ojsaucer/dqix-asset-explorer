@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [int]$ResourceCount = 600,
     [int]$ExtraMembers = 10,
@@ -155,7 +155,7 @@ try {
     [void][IO.Directory]::CreateDirectory($srcRoot)
     $rootFiles = @('DqixNarc.cs', 'DqixAssetContainers.cs', 'DqixLzDecompressor.cs', 'DqixGpcVerifier.cs', 'DqixGp2Extractor.cs',
         'DqixArchiveExtraction.cs', 'DqixGraphics.cs', 'DqixTextureEvidence.cs', 'DqixModelGeometry.cs', 'DqixModelResources.cs',
-        'DqixModelPreview.cs', 'DqixModelRaster.cs', 'DqixFonts.cs', 'DqixFontMaskExtractor.cs', 'DqixSymbols.cs',
+        'DqixModelPreview.cs','DqixThumbnailContractProvisional.cs','DqixThumbnailCacheProvisional.cs','DqixThumbnailScheduler.cs', 'DqixModelRaster.cs', 'DqixFonts.cs', 'DqixFontMaskExtractor.cs', 'DqixSymbols.cs',
         'DqixRomSymbolExtractor.cs', 'DqixTextureViewer.cs')
     foreach ($file in $rootFiles) { Copy-Item -LiteralPath ($(if (Test-Path -LiteralPath (Join-Path $repo $file) -PathType Leaf) { Join-Path $repo $file } else { $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path ($repo) 'src\DqixDesktop') -Recurse -File -Filter $file -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path ($repo) 'data') -File -Filter $file -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $repo ('src\DqixDesktop\' + $file) } ) })) -Destination (Join-Path $srcRoot $file) }
     $prepDir = Join-Path $srcRoot 'src\DqixDesktop\Preparation'

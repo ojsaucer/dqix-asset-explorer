@@ -573,7 +573,7 @@ try {
         $gridControl.PerformLayout(); Pump
         $tileSize=$browser.ThumbnailTileSize
         $area=$gridControl.ImageArea
-        $store=Field $browser 'gridThumbs'
+        $requestSize=$browser.ThumbnailRequestSize
         $clientWidth=$gridControl.ClientSize.Width
         $expectedCols=[Math]::Max(1,[int](($clientWidth-6)/($tileSize.Width+6)))
         $columns+=$expectedCols
@@ -583,7 +583,7 @@ try {
         if($firstRowLast.Right -gt $clientWidth -or $firstRowLast.Left -lt 0){$reflowOk=$false}
         if($expectedCols -lt $gridControl.Items.Count -and $secondRowFirst.Top -le $firstRowLast.Top){$reflowOk=$false}
         if($gridControl.TileWidth -ne $tileSize.Width -or $gridControl.TileHeight -ne $tileSize.Height){$reflowOk=$false}
-        if($store -eq $null -or $store.ThumbnailWidth -ne $area.Width -or $store.ThumbnailHeight -ne $area.Height){$storeOk=$false}
+        if($requestSize.Width -ne $area.Width -or $requestSize.Height -ne $area.Height){$storeOk=$false}
         if($area.Width -gt 256 -or $area.Height -gt 256 -or $area.Width -le 0 -or $area.Height -le 0){$areaOk=$false}
     }
     Write-Host ("Model grid reflow at 920x560: columns by size {0}; tile areas {1}" -f ($columns -join ','),($areas -join ','))

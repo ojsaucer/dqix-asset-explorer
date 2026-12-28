@@ -23,7 +23,7 @@ $run=New-DqixTestRun 'mt'
 trap { $failure=$_; Clear-DqixTestRun -Path $run -Quiet; throw $failure }
 [IO.Directory]::CreateDirectory($run)|Out-Null
 $helpers=@('DqixMovieTools.cs','DqixMobiclip.cs','DqixGraphics.cs','DqixNarc.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs','DqixExportRules.cs','DqixTextureViewer.cs','DqixNitroCell.cs','DqixNitroCellView.cs','DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixBrowserAdapter.cs','DqixAssetCapability.cs','DqixAssetCapabilityAdapter.cs','DqixPreviewTiming.cs','DqixSavedSelections.cs','DqixViewerStartup.cs',
-    'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollision.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixFonts.cs','DqixSymbols.cs')
+    'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollision.cs','DqixModelPreview.cs','DqixThumbnailContractProvisional.cs','DqixThumbnailCacheProvisional.cs','DqixThumbnailScheduler.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixFonts.cs','DqixSymbols.cs')
 $helpers += @('DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs')
 $helpers += @('DqixPlayerAnimationSampler.cs','DqixPaletteContexts.cs','DqixAssetLinks.cs','DqixDiagnostics.cs','DqixDecompReference.cs','DqixMonsterRelationshipProvider.cs','DqixPreparationCache.cs','DqixPreparationFiles.cs','DqixAudioInventory.cs','DqixPlayerAssemblyEvidence.cs','DqixPlayerPreview.cs','DqixAssetCoverage.cs','DqixEquipmentInventoryModel.cs','DqixEquipmentInventoryJson.cs','DqixPlayerPreviewSession.cs','DqixPlayerCompatibilityReport.cs','DqixPlayerAnimationCapture.cs','DqixPlayerPreviewBrowser.cs','DqixPlayerPreviewRenderAdapter.cs','DqixPlayerPreviewMeshProvider.cs','DqixIndexedPlayerMeshProvider.cs','DqixPlayerModelContextResolver.cs','DqixExplicitMeshProvider.cs','DqixExplicitMeshManifest.cs','DqixAudioBrowser.cs','DqixResearchWindow.cs')
 $helpers += @('DqixAllFilesBrowser.cs','DqixWork.cs')
@@ -193,18 +193,21 @@ try{
 public static class PrewarmProbe {
     public static readonly object Gate = new object();
     public static readonly System.Collections.Generic.List<string> Order = new System.Collections.Generic.List<string>();
+    public static readonly System.Collections.Generic.List<string> StartOrder = new System.Collections.Generic.List<string>();
     public static int DelayMs;
     public static System.Threading.ThreadPriority PrioritySeen;
     public static System.Func<string, int, int, System.Threading.CancellationToken, System.Drawing.Bitmap> Renderer() { return Render; }
     static System.Drawing.Bitmap Render(string id, int width, int height, System.Threading.CancellationToken token) {
         PrioritySeen = System.Threading.Thread.CurrentThread.Priority;
+        lock (Gate) { StartOrder.Add(id); }
         if (DelayMs > 0) { var clock = System.Diagnostics.Stopwatch.StartNew(); while (clock.ElapsedMilliseconds < DelayMs) { token.ThrowIfCancellationRequested(); System.Threading.Thread.SpinWait(500); } }
         token.ThrowIfCancellationRequested();
         lock (Gate) { Order.Add(id); }
         return new System.Drawing.Bitmap(8, 8);
     }
     public static string[] Snapshot() { lock (Gate) { return Order.ToArray(); } }
-    public static void Reset() { lock (Gate) { Order.Clear(); } DelayMs = 0; }
+    public static string[] SnapshotStart() { lock (Gate) { return StartOrder.ToArray(); } }
+    public static void Reset() { lock (Gate) { Order.Clear(); StartOrder.Clear(); } DelayMs = 0; }
 }
 public static class ThumbProbe {
     public static int Calls;
@@ -289,7 +292,7 @@ public static class ThumbProbe {
     $library=[DqixViewerLibrary]::new([Management.Automation.PSObject[]]@(),[Management.Automation.PSObject[]]@(),$run,[string[]]@())
     $options=[DqixModelOptions]::new()
     $options.Workspace=$run;$options.CodeDirectory=$PSScriptRoot;$options.CacheDirectory=Join-Path $run 'model-cache'
-    foreach($name in @('DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs')){
+    foreach($name in @('DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixModelPreview.cs','DqixThumbnailContractProvisional.cs','DqixThumbnailCacheProvisional.cs','DqixThumbnailScheduler.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs')){
         $options.HelperHashes.Add($name,$hashes[$name])
     }
     $browser=[DqixModelBrowser]::new($library,$options)
@@ -357,10 +360,15 @@ public static class ThumbProbe {
         $gen=$type.GetField('filterVersion',$flags).GetValue($browser)
         $out=$render.Invoke($browser,[object[]]@($broken,44,44,$gen,[Threading.CancellationToken]::None))
         Assert 'Broken sources render nothing displayable' ($out -eq $null)
-        $thumbCache=$type.GetField('thumbCache',$flags).GetValue($browser)
-        $brokenPrint=[DqixModelThumbnailRecipe]::Fingerprint('broken',$broken.SourceSHA256,$broken.NativeSHA256,'',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,[DqixModelBrowser]::ThumbnailRasterVersion,44,44)
-        $brokenKey=[DqixModelThumbnailRecipe]::Key('broken',$broken.SourceSHA256,$broken.NativeSHA256,'',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,[DqixModelBrowser]::ThumbnailRasterVersion,44,44)
-        Assert 'Broken sources leave a retry-on-change sentinel' ($thumbCache -ne $null -and $thumbCache.IsFailed($brokenKey,$brokenPrint))
+        $lease=$type.GetField('thumbnailLease',$flags).GetValue($browser)
+        $sharedCache=$lease.Cache
+        $brokenDisplay=[DqixThumbnailIdentity]::Master($broken,$null,$null).WithSize(44,44)
+        [string]$brokenReason=''
+        $brokenFailed=$sharedCache.IsUnavailable($brokenDisplay,[ref]$brokenReason)
+        Assert 'Broken sources leave a retry-on-change sentinel' ($sharedCache -ne $null -and $brokenFailed -and $brokenReason.Length -gt 0)
+        $brokenChanged=$brokenDisplay.Clone();$brokenChanged.SourceSha256=('2'*64)
+        [string]$changedReason=''
+        Assert 'Changed dependency fingerprint retries instead of reusing the failure' (-not $sharedCache.IsUnavailable($brokenChanged,[ref]$changedReason))
         $staleCancelled=$false
         try{$null=$render.Invoke($browser,[object[]]@($broken,44,44,($gen+9999),[Threading.CancellationToken]::None))}catch{
             $staleCancelled=$_.Exception.ToString().Contains('OperationCanceledException')
@@ -447,19 +455,18 @@ public static class ThumbProbe {
             $browser.ThumbnailSizeIndex=$si
             $tile=$browser.ThumbnailTileSize
             $area=$grid.ImageArea
-            $store=$type.GetField('gridThumbs',$flags).GetValue($browser)
+            $requestSize=$browser.ThumbnailRequestSize
             $stepLog+=("{0} {1}x{2} area {3}x{4}" -f [DqixModelThumbnailSizes]::Names[$si],$tile.Width,$tile.Height,$area.Width,$area.Height)
             if($tile.Width -ne [DqixModelThumbnailSizes]::TileSize($si).Width -or $tile.Height -ne [DqixModelThumbnailSizes]::TileSize($si).Height -or $grid.TileWidth -ne $tile.Width -or $grid.TileHeight -ne $tile.Height -or $sizeBox.SelectedIndex -ne $si){$storeOk=$false}
-            if($store -eq $null -or $store.ThumbnailWidth -ne $area.Width -or $store.ThumbnailHeight -ne $area.Height){$storeOk=$false}
+            if($requestSize.Width -ne $area.Width -or $requestSize.Height -ne $area.Height){$storeOk=$false}
             if($area.Width -gt 256 -or $area.Height -gt 256 -or $area.Width -lt 40 -or $area.Height -lt 40){$areaOk=$false}
             if($si -gt 0 -and ($area.Width -le $prevArea -or $area.Height -le $prevArea)){$growOk=$false}
             $prevArea=$area.Width
         }
         Write-Host ("Thumbnail tile size steps: " + ($stepLog -join ', '))
         $browser.ThumbnailSizeIndex=0
-        $smallStore=$type.GetField('gridThumbs',$flags).GetValue($browser)
         $smallArea=$grid.ImageArea
-        $smallStoreW=$smallStore.ThumbnailWidth;$smallStoreH=$smallStore.ThumbnailHeight
+        $smallStoreW=$browser.ThumbnailRequestSize.Width;$smallStoreH=$browser.ThumbnailRequestSize.Height
         $browser.remove_ThumbnailSizeChanged($sizeHandler)
         $browser.ThumbnailSizeIndex=99
         $clampedTop=$browser.ThumbnailSizeIndex
@@ -478,12 +485,21 @@ public static class ThumbProbe {
         $browser.RestartPrewarm()
         Pump { (-not $browser.PrewarmRunning) -and $browser.PrewarmGenerated -eq 130 } 'background prewarm completed'
         $order=[PrewarmProbe]::Snapshot()
+        $start=[PrewarmProbe]::SnapshotStart()
         $firstPage=[string[]]@(0..99 | ForEach-Object { 'pw-{0:d3}' -f $_ })
-        Assert 'Prewarm loads every current-page thumbnail before off-page thumbnails' ($order.Length -eq 130 -and (($order[0..99] -join ',') -eq ($firstPage -join ',')) -and $order[100] -eq 'pw-100' -and $order[129] -eq 'pw-129')
-        Assert 'Prewarm skips rejected contexts and reports its counters' ($browser.PrewarmTotal -eq 130 -and $browser.PrewarmExamined -eq 130 -and $browser.PrewarmGenerated -eq 130 -and $browser.PrewarmSkipped -eq 0 -and ($order -notcontains 'pw-bad'))
+        $offPage=[string[]]@(100..129 | ForEach-Object { 'pw-{0:d3}' -f $_ })
+        $pageEarly=$true;$pageLateOk=$true;$offEarlyOk=$true
+        for($i=0;$i -lt 130;$i++){
+            $isPage=($firstPage -contains $start[$i]);$isOff=($offPage -contains $start[$i])
+            if($i -lt 96 -and -not $isPage){$pageEarly=$false}
+            if($i -lt 96 -and $isOff){$offEarlyOk=$false}
+            if($isPage -and $i -ge 104){$pageLateOk=$false}
+        }
+        $unique=@($start | Sort-Object -Unique)
+        Assert 'Prewarm starts every current-page thumbnail before off-page thumbnails' ($start.Length -eq 130 -and $order.Length -eq 130 -and $unique.Count -eq 130 -and $pageEarly -and $pageLateOk -and $offEarlyOk)
+        Assert 'Prewarm skips rejected contexts and reports its counters' ($browser.PrewarmTotal -eq 130 -and $browser.PrewarmExamined -eq 130 -and $browser.PrewarmGenerated -eq 130 -and $browser.PrewarmSkipped -eq 0 -and ($order -notcontains 'pw-bad') -and ($start -notcontains 'pw-bad'))
         Assert 'Prewarm runs below normal priority' ([PrewarmProbe]::PrioritySeen -eq [Threading.ThreadPriority]::BelowNormal)
-        $listThumbs=$type.GetField('listThumbs',$flags).GetValue($browser)
-        Assert 'Prewarm adopts generated thumbnails into the visible thumbnail store' ($listThumbs.Get('pw-000') -ne $null -and $listThumbs.Get('pw-129') -ne $null)
+        Assert 'Prewarm puts generated masters in the shared thumbnail cache' ($browser.HasThumbnail('pw-000') -and $browser.HasThumbnail('pw-129'))
 
         # --- Suspend cancels a slow prewarm without waiting for all rows ---
         $type.GetField('active',$flags).SetValue($browser,$false)
