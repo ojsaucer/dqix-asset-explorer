@@ -122,7 +122,10 @@ $hm=[DqixModelGeometry]::Read($hiddenPath,$token,[bool[]]@($false,$true),[int[]]
 Assert 'SBC visibility map marks only the hidden primitive' ($hm.Parts.Count -eq 2 -and (-not $hm.Parts[0].HiddenByNodeVisibility) -and $hm.Parts[1].HiddenByNodeVisibility -and $hm.Parts[0].Indices.Count -eq 3 -and $hm.Parts[1].Indices.Count -eq 3)
 $hmMismatch=[DqixModelGeometry]::Read($hiddenPath,$token,[bool[]]@($false,$true),[int[]]@(0,1))
 Assert 'SBC visibility map is ignored when the material order differs' ($hmMismatch.Parts.Count -eq 1 -and (-not $hmMismatch.Parts[0].HiddenByNodeVisibility) -and $hmMismatch.Parts[0].Indices.Count -eq 6)
-Reject 'Planar bowtie stays rejected' (Fixture '0 0 0 2 2 0 0 2 0 2 0 0') 'Self-intersecting'
+$bowtie=Read 'planar-bowtie-native-fan' (Fixture '0 0 0 2 2 0 0 2 0 2 0 0')
+Assert 'Planar bowtie uses the native source-order 0-2 fan and records it' ($bowtie.SelfIntersectingQuads -eq 1 -and ($bowtie.Parts[0].Indices -join ',') -ceq '0,1,2,0,2,3')
+$touching=Read 'touching-native-fan' (Fixture '0 0 0 2 0 0 0 2 0 1 0 0')
+Assert 'Touching nonadjacent edge uses the native source-order 0-2 fan' ($touching.SelfIntersectingQuads -eq 1 -and ($touching.Parts[0].Indices -join ',') -ceq '0,1,2,0,2,3')
 Reject 'Nonfinite positions stay rejected' (Fixture 'NaN 0 0 2 0 0 2 2 0 0 2 0') 'Invalid finite'
 Reject 'Out of range indices stay rejected' ((Fixture $square).Replace('<p>0 1 2 3</p>','<p>0 1 2 4</p>')) 'Geometry index out of bounds'
 Reject 'Negative geometry index rejects' ((Fixture $square).Replace('<p>0 1 2 3</p>','<p>0 1 -1 3</p>')) 'Invalid bounded COLLADA index/count|Geometry index out of bounds'
@@ -134,6 +137,15 @@ $m=Read 'tiny-neutral-bind' (Fixture $square $tiny $inverse)
 Assert 'Tiny neutral bind needs no numerical inverse' ($m.BindResidual -lt 1e-12 -and $m.JointStaticAbove[0].IsIdentity)
 [DqixModelSkin]::Pose($m,-1,0)
 Assert 'Tiny neutral rest pose remains unchanged' ([Math]::Abs($m.Parts[0].Positions[1].X-2) -lt 1e-12)
+# Apicula clamps a zero-scale node to 1e-6: its neutral inverse bind can exceed 1e8
+# (ev055000900, et1031, ev180001700). Only INV_BIND_MATRIX accepts the larger finite bound;
+# the neutral residual check still validates every joint.
+$parentOffset='1 0 0 200 0 1 0 0 0 0 1 0 0 0 0 1'
+$hugeNeutral='10000000 0 0 -2000000000 0 10000000 0 0 0 0 10000000 0 0 0 0 1'
+$bigBind=Read 'huge-neutral-bind' (Fixture $square $tiny $hugeNeutral $parentOffset)
+Assert 'Huge finite neutral inverse bind is accepted and stays neutral' ($bigBind.BindResidual -lt 1e-12 -and $bigBind.Parts[0].Positions[1].X -eq 2)
+Reject 'Huge finite inverse bind still requires a neutral residual' (Fixture $square $tiny '11000000 0 0 -2200000000 0 11000000 0 0 0 0 11000000 0 0 0 0 1' $parentOffset) 'non-neutral static skin'
+Reject 'Larger number bound is not applied to geometry positions' (Fixture '0 0 0 1000000000 0 0 2 2 0 0 2 0') 'Invalid finite COLLADA number'
 $parent='1 0 0 3 0 1 0 4 0 0 1 5 0 0 0 1'
 $inverseParent='1 0 0 -3 0 1 0 -4 0 0 1 -5 0 0 0 1'
 $m=Read 'static-parent' (Fixture $square $identity $inverseParent $parent)
@@ -199,6 +211,20 @@ Assert 'Pattern frame swaps the part to the pattern texture' ($matPart.TexturePa
 [IO.File]::Delete($matBase)
 [DqixModelSkin]::RestoreMaterialBase($matMesh)
 Assert 'Restoring rest with a missing base texture never adopts the pattern path as base' ($matPart.BaseTexturePath -ne $matPattern)
+# Non-extension material (flag bit 0 clear) still applies BTA0 scale/translation: native sbc.c/nsbta.c
+# writes the animated texture matrix and sets TEXMTX_SET for every material named by the BTA0.
+$btaPart=[DqixModelPart]::new();$btaPart.MaterialIndex=0;$btaPart.MaterialName='nonext';$btaPart.HasFlatColor=$true;$btaPart.FlatR=10;$btaPart.FlatG=20;$btaPart.FlatB=30
+foreach($uv in @(@(0.25,0.5),@(0.75,0.5),@(0.5,0.75))){$btaPart.UV.Add([Windows.Point]::new($uv[0],$uv[1]))}
+$btaAddr=[DqixModelResources+Addressing]::new();$btaAddr.Width=32;$btaAddr.Height=16;$btaAddr.Flags=0;$btaAddr.TransformResolved=$true;$btaPart.Address=$btaAddr
+$btaMesh=[DqixModelMesh]::new();$btaMesh.Parts.Add($btaPart)
+$btaTrack=[DqixModelMaterialTrack]::new();$btaTrack.Material='nonext';$btaTrack.Frames=2;$btaTrack.UV=$true
+$btaChannels=New-Object 'int[][]' 5
+$btaChannels[0]=[int[]]@(4096,8192);$btaChannels[1]=[int[]]@(4096,4096);$btaChannels[2]=[int[]]@(0x10000000,0x10000000);$btaChannels[3]=[int[]]@(0,4096);$btaChannels[4]=[int[]]@(0,0)
+$btaTrack.Channels=$btaChannels;$btaMesh.MaterialTracks.Add($btaTrack)
+[DqixModelSkin]::ApplyMaterialAnimation($btaMesh,1)
+Assert 'Non-extension BTA0 animated scale and U translation apply to UVs' ($btaAddr.Flags -eq 0 -and $btaAddr.ScaleX -eq 8192 -and $btaAddr.TranslateX -eq 4096 -and [Math]::Abs($btaPart.UV[0].X-(-1.5)) -lt 1e-9 -and [Math]::Abs($btaPart.UV[0].Y-0.5) -lt 1e-9 -and [Math]::Abs($btaPart.UV[1].X-(-0.5)) -lt 1e-9)
+[DqixModelSkin]::RestoreMaterialBase($btaMesh)
+Assert 'Restoring rest UV after non-extension BTA0 returns the source coordinates' ([Math]::Abs($btaPart.UV[0].X-0.25) -lt 1e-12 -and [Math]::Abs($btaPart.UV[0].Y-0.5) -lt 1e-12)
 $retained=[Collections.Generic.List[object]]::new()
 if($RetainedQueue){
     foreach($row in (Import-Csv -LiteralPath $RetainedQueue)){

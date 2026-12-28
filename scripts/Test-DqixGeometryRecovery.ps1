@@ -120,8 +120,10 @@ $m=Read (Save 'convex-original-diagonal' (Fixture $square))
 Assert 'Convex quad keeps original 0-2 diagonal exactly' (($m.Parts[0].Indices -join ',') -ceq '0,1,2,0,2,3' -and $m.ConcaveQuads -eq 0)
 $m=Read (Save 'nonplanar-concave-preview' (Fixture @(0,0,0,2,0,0,.5,.5,.25,0,2,0)))
 Assert 'Nonplanar concave uses explicit preview fan and records approximation' ($m.NonplanarQuads -eq 1 -and $m.ConcaveQuads -eq 1 -and ($m.Parts[0].Indices -join ',') -ceq '0,1,2,0,2,3')
-Reject 'Bowtie remains explicitly rejected' (Fixture @(0,0,0,2,2,0,0,2,0,2,0,0)) 'Self-intersecting'
-Reject 'Touching nonadjacent edge rejected' (Fixture @(0,0,0,2,0,0,0,2,0,1,0,0)) 'Self-intersecting'
+$bow=Read (Save 'bowtie-native-fan' (Fixture @(0,0,0,2,2,0,0,2,0,2,0,0)))
+Assert 'Bowtie uses the native source-order 0-2 fan and records it' ($bow.SelfIntersectingQuads -eq 1 -and $bow.ConcaveQuads -eq 1 -and ($bow.Parts[0].Indices -join ',') -ceq '0,1,2,0,2,3')
+$touch=Read (Save 'touching-native-fan' (Fixture @(0,0,0,2,0,0,0,2,0,1,0,0)))
+Assert 'Touching nonadjacent edge uses the native source-order 0-2 fan' ($touch.SelfIntersectingQuads -eq 1 -and ($touch.Parts[0].Indices -join ',') -ceq '0,1,2,0,2,3')
 $joint=[double[]]@(0.00001,0,0,0,0,0.00001,0,0,0,0,0.00001,0,0,0,0,2)
 $inverse=[double[]]@(100000,0,0,0,0,100000,0,0,0,0,100000,0,0,0,0,.5)
 $m=Read (Save 'reciprocal-full-bind' (Fixture $square $joint $inverse @(1)))

@@ -3115,7 +3115,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     }
 
     // Bump when the visual thumbnail recipe or raster fallbacks change so cached blanks rebuild.
-    public const string ThumbnailRasterVersion = "dqix-model-raster-10";
+    public const string ThumbnailRasterVersion = "dqix-model-raster-11";
 
     // Thumbnail raster options use the same face and alpha rules as the main preview: single-sided
     // parts cull back faces, double-sided parts render both faces, and real alpha stays in use.
@@ -3370,54 +3370,66 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 }
                 if (mesh.Clips != null && mesh.Clips.Count > 0)
                 {
-                    // Default first clip: try frame 0 with real transparency and its native
-                    // material/pattern frame. When that frame draws no visible pixel, use the
-                    // halfway frame of the same clip (Jay's effect-frame rule).
-                    ApplyThumbnailClipFrame(mesh, 0, 0);
-                    frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, realOptions, token);
+                    // Jay 2026-12-27: a clip named exactly "stand" is the thumbnail pose; otherwise
+                    // the first clip. Try 0%, 50%, then 80% of the chosen clip with real
+                    // transparency and its native material frame; accept the first visible frame.
+                    int clipIndex = DqixModelSkin.ThumbnailClipIndex(mesh);
+                    double[] fractions = new[] { 0.0, 0.5, 0.8 };
+                    frame = null;
+                    for (int attempt = 0; attempt < fractions.Length; attempt++)
+                    {
+                        double seconds = DqixModelSkin.ClipFractionTime(mesh, clipIndex, fractions[attempt]);
+                        ApplyThumbnailClipFrame(mesh, clipIndex, seconds);
+                        frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, realOptions, token);
+                        if (frame.HasVisibleGeometry) break;
+                    }
                     if (!frame.HasVisibleGeometry)
                     {
-                        double half = DqixModelSkin.FirstClipFallbackTime(mesh);
-                        ApplyThumbnailClipFrame(mesh, 0, half);
-                        frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, realOptions, token);
+                        // Fallback path: other clips use the same 0/50/80 real-alpha rule first.
+                        for (int other = 0; other < mesh.Clips.Count && !frame.HasVisibleGeometry; other++)
+                        {
+                            if (other == clipIndex) continue;
+                            for (int attempt = 0; attempt < fractions.Length && !frame.HasVisibleGeometry; attempt++)
+                            {
+                                double seconds = DqixModelSkin.ClipFractionTime(mesh, other, fractions[attempt]);
+                                ApplyThumbnailClipFrame(mesh, other, seconds);
+                                frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, realOptions, token);
+                            }
+                        }
+                    }
+                    if (!frame.HasVisibleGeometry)
+                    {
+                        // Alpha-ignored fallback (ignore alpha, two-sided, turned yaw) on the
+                        // chosen clip's 80% frame, then rest pose for collapsed clips (b010011).
+                        double last = DqixModelSkin.ClipFractionTime(mesh, clipIndex, 0.8);
+                        ApplyThumbnailClipFrame(mesh, clipIndex, last);
+                        frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, rasterOptions, token);
                         if (!frame.HasVisibleGeometry)
                         {
-                            // Blank-model fallbacks (ignore alpha, two-sided, turned yaw) run on
-                            // the clip's own halfway frame, not on the rest shape.
-                            ApplyThumbnailClipFrame(mesh, 0, half);
+                            DqixModelSkin.RestoreMaterialBase(mesh);
+                            if (DqixModelSkin.Supported(mesh)) DqixModelSkin.Pose(mesh, -1, 0, true);
                             frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, rasterOptions, token);
-                            if (!frame.HasVisibleGeometry)
-                            {
-                                // A clip whose frames all collapse to one point (model b010011)
-                                // draws no pixel in any clip attempt: restore the rest pose and
-                                // try its ignore-alpha render before leaving the tile blank.
-                                DqixModelSkin.RestoreMaterialBase(mesh);
-                                if (DqixModelSkin.Supported(mesh)) DqixModelSkin.Pose(mesh, -1, 0, true);
-                                frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, rasterOptions, token);
-                            }
                         }
                     }
                 }
                 else
                 {
-                    // No playable clip: rest pose. With material animation, try material frame 0
-                    // and the halfway material frame before the ignore-alpha fallback.
+                    // No playable clip: rest pose. With material animation, try material frames at
+                    // 0%, 50%, then 80% with real transparency before the ignore-alpha fallback.
                     DqixModelSkin.RestoreMaterialBase(mesh);
                     frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, realOptions, token);
                     if (!frame.HasVisibleGeometry && HasThumbnailMaterialAnimation(mesh))
                     {
-                        DqixModelSkin.ApplyMaterialAnimation(mesh, 0);
-                        DqixModelFrame materialStart = RenderThumbnailFrame(mesh, maxWidth, maxHeight, realOptions, token);
-                        if (materialStart.HasVisibleGeometry) frame = materialStart;
-                        else
+                        double[] materialFractions = new[] { 0.0, 0.5, 0.8 };
+                        for (int attempt = 0; attempt < materialFractions.Length; attempt++)
                         {
-                            int materialFrames = DqixModelSkin.MaterialFrameCount(mesh);
-                            int halfMaterialFrame = materialFrames > 1 ? (materialFrames - 1) / 2 : 0;
-                            DqixModelSkin.ApplyMaterialAnimation(mesh, halfMaterialFrame);
+                            int materialFrame = DqixModelSkin.MaterialFrameAtFraction(mesh, materialFractions[attempt]);
+                            DqixModelSkin.ApplyMaterialAnimation(mesh, materialFrame);
                             frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, realOptions, token);
-                            if (!frame.HasVisibleGeometry)
-                                frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, rasterOptions, token);
+                            if (frame.HasVisibleGeometry) break;
                         }
+                        if (!frame.HasVisibleGeometry)
+                            frame = RenderThumbnailFrame(mesh, maxWidth, maxHeight, rasterOptions, token);
                     }
                     else if (!frame.HasVisibleGeometry)
                     {

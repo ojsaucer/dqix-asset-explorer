@@ -93,6 +93,12 @@ try {
     $real.FallbackIgnoreAlphaWhenBlank = $false
     $full = [DqixModelBrowser]::ThumbnailRasterOptions(44, 44)
     $resolve = [Func[DqixModelPart, DqixModelTexture]] { param($p) $texture }
+    Assert 'Material frame fractions map 16 frames to 0, 7 and 12 (0%, 50%, 80%)' ([DqixModelSkin]::MaterialFrameAtFraction($mesh,0) -eq 0 -and [DqixModelSkin]::MaterialFrameAtFraction($mesh,0.5) -eq 7 -and [DqixModelSkin]::MaterialFrameAtFraction($mesh,0.8) -eq 12)
+    [DqixModelSkin]::ApplyMaterialAnimation($mesh,12)
+    $eightyFrame = New-Object DqixModelFrame(44, 44, $real.BackgroundR, $real.BackgroundG, $real.BackgroundB)
+    $null = [DqixModelRasterizer]::Render($eightyFrame, $camera, $mesh.Parts, $resolve, $real, [Threading.CancellationToken]::None)
+    Assert 'The 80% material frame draws visible pixels after earlier alpha-0 frames' ($eightyFrame.HasVisibleGeometry -and $mesh.Parts[0].NativeAlpha -eq 31)
+    [DqixModelSkin]::RestoreMaterialBase($mesh)
 
     $restFrame = New-Object DqixModelFrame(44, 44, $real.BackgroundR, $real.BackgroundG, $real.BackgroundB)
     $null = [DqixModelRasterizer]::Render($restFrame, $camera, $mesh.Parts, $resolve, $real, [Threading.CancellationToken]::None)
@@ -115,7 +121,7 @@ try {
     }
     Assert 'Halfway effect pixels use the partial texture alpha (blended with the background)' $blended
 
-    Assert 'Thumbnail raster version is bumped so cached opaque effect thumbnails rebuild' ([DqixModelBrowser]::ThumbnailRasterVersion -eq 'dqix-model-raster-10')
+    Assert 'Thumbnail raster version is bumped so cached opaque effect thumbnails rebuild' ([DqixModelBrowser]::ThumbnailRasterVersion -eq 'dqix-model-raster-11')
     Assert 'Default clip is the first clip; rest only when the mesh has no clip' ([DqixModelSkin]::DefaultClipIndex($mesh) -eq -1 -and [DqixModelSkin]::DefaultClipIndex($null) -eq -1)
     $clipForDefault = New-Object DqixModelClip
     $clipForDefault.Name = 'fx'; $clipForDefault.Duration = 0.25
