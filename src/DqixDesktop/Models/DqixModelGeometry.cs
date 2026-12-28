@@ -77,7 +77,7 @@ public sealed class DqixModelMesh
     // Validated source-space attributes; renderer support is a separate contract.
     public List<Vector3D> SourceNormals = new List<Vector3D>();
     public List<Point3D> SourceColors = new List<Point3D>();
-    public int Vertices, Polygons, Joints, NonplanarQuads, ConcaveQuads;
+    public int Vertices, Polygons, Joints, NonplanarQuads, ConcaveQuads, SelfIntersectingQuads;
     public double BindResidual;
     public Rect3D Bounds = Rect3D.Empty;
     public int Triangles { get { return Parts.Sum(p => p.Indices.Count) / 3; } }
@@ -195,7 +195,7 @@ public static class DqixModelGeometry
             Check(Int32.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out n) && n >= 0 && n <= 1000000, "Invalid bounded COLLADA index/count.");
             return n;
         }
-        double[] Numbers(string text, bool allowNonFinite = false)
+        double[] Numbers(string text, bool allowNonFinite = false, double bound = 1e8)
         {
             token.ThrowIfCancellationRequested();
             var words = text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
@@ -206,7 +206,7 @@ public static class DqixModelGeometry
                 if ((i & 1023) == 0) token.ThrowIfCancellationRequested();
                 double v;
                 bool finite = Double.TryParse(words[i], NumberStyles.Float, CultureInfo.InvariantCulture, out v) &&
-                    !Double.IsNaN(v) && !Double.IsInfinity(v) && Math.Abs(v) < 1e8;
+                    !Double.IsNaN(v) && !Double.IsInfinity(v) && Math.Abs(v) < bound;
                 if (!finite && allowNonFinite) { numbers[i] = Double.NaN; continue; }
                 Check(finite, "Invalid finite COLLADA number.");
                 numbers[i] = v;
@@ -267,12 +267,12 @@ public static class DqixModelGeometry
             return new[] { m.M11 - 1, m.M12, m.M13, m.M14, m.M21, m.M22 - 1, m.M23, m.M24,
                 m.M31, m.M32, m.M33 - 1, m.M34, m.OffsetX, m.OffsetY, m.OffsetZ, m.M44 - 1 }.Max(v => Math.Abs(v));
         }
-        double[] Source(XElement source, int stride, bool allowNonFinite = false)
+        double[] Source(XElement source, int stride, bool allowNonFinite = false, double bound = 1e8)
         {
             Check(source != null && source.Name == N + "source", "Missing numeric geometry source.");
             var array = source.Element(N + "float_array");
             Check(array != null, "Non-numeric geometry source.");
-            var data = Numbers(array.Value, allowNonFinite);
+            var data = Numbers(array.Value, allowNonFinite, bound);
             Check(I(A(array, "count")) == data.Length, "Array count mismatch.");
             var common = source.Element(N + "technique_common");
             Check(common != null, "Missing source accessor.");
@@ -301,8 +301,9 @@ public static class DqixModelGeometry
                 OnSegment(a, b, c, areaTolerance, lengthTolerance) || OnSegment(a, b, d, areaTolerance, lengthTolerance) ||
                 OnSegment(c, d, a, areaTolerance, lengthTolerance) || OnSegment(c, d, b, areaTolerance, lengthTolerance);
         }
-        static int[] ConcaveTriangles(Point3D[] p, out bool nonplanar)
+        static int[] ConcaveTriangles(Point3D[] p, out bool nonplanar, out bool selfIntersecting)
         {
+            selfIntersecting = false;
             Vector3D normal = new Vector3D();
             for (int j = 0; j < 4; j++)
             {
@@ -323,9 +324,15 @@ public static class DqixModelGeometry
             var q = p.Select(v => v - p[0]).Select(v => axis == 0 ? new Point(v.Y, v.Z) :
                 axis == 1 ? new Point(v.X, v.Z) : new Point(v.X, v.Y)).ToArray();
             double areaTolerance = extent * extent * 1e-12, lengthTolerance = extent * 1e-12;
-            Check(!Intersects(q[0], q[1], q[2], q[3], areaTolerance, lengthTolerance) &&
-                !Intersects(q[1], q[2], q[3], q[0], areaTolerance, lengthTolerance),
-                "Self-intersecting concave quad is unsupported.");
+            // The DS quad primitive always splits a quad on its source 0-2 diagonal (DqixModelResources
+            // EmitRun primitive 1). A planar self-crossing or edge-touching quad has no interior
+            // diagonal; use that native source-order fan instead of guessing another triangulation.
+            if (Intersects(q[0], q[1], q[2], q[3], areaTolerance, lengthTolerance) ||
+                Intersects(q[1], q[2], q[3], q[0], areaTolerance, lengthTolerance))
+            {
+                selfIntersecting = true;
+                return new[] { 0, 1, 2, 0, 2, 3 };
+            }
             double area = Turn(q[0], q[1], q[2]) + Turn(q[0], q[2], q[3]);
             Check(Math.Abs(area) > areaTolerance, "Degenerate concave quad area.");
             double sign = Math.Sign(area);
@@ -455,7 +462,11 @@ public static class DqixModelGeometry
                 var namesArray = namesSource.Element(N + "Name_array"); Check(namesArray != null, "Missing joint names.");
                 var names = namesArray.Value.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
                 Check(names.Length <= 512 && names.Length == I(A(namesArray, "count")), "Joint count mismatch.");
-                var inverse = Source(resolve(A(jointInputs.Single(e => A(e, "semantic") == "INV_BIND_MATRIX"), "source")), 16);
+                // Apicula clamps a zero-scale node matrix to 1e-6, so a neutral inverse-bind
+                // matrix can carry values around 1e8 (ev055000900, et1031, ev180001700). Allow a
+                // bounded larger finite range only for INV_BIND_MATRIX; the neutral bind residual
+                // check below still validates every joint. Geometry/animation keep the 1e8 bound.
+                var inverse = Source(resolve(A(jointInputs.Single(e => A(e, "semantic") == "INV_BIND_MATRIX"), "source")), 16, false, 1e12);
                 Check(inverse.Length == names.Length * 16, "Inverse-bind count mismatch.");
                 jointNames = names;
                 result.JointNames.Clear();
@@ -609,11 +620,12 @@ public static class DqixModelGeometry
                             Vector3D b = part.Positions[indexes[cursor + (j + 2) % 4]] - part.Positions[indexes[cursor + (j + 1) % 4]];
                             if (Vector3D.DotProduct(normal, Vector3D.CrossProduct(a, b)) < -1e-7) concave = true;
                         }
-                        bool nonplanarConcave = false;
+                        bool nonplanarConcave = false, selfIntersectingConcave = false;
                         if (concave)
                         {
-                            triangulation = ConcaveTriangles(Enumerable.Range(0, 4).Select(j => part.Positions[indexes[cursor + j]]).ToArray(), out nonplanarConcave);
+                            triangulation = ConcaveTriangles(Enumerable.Range(0, 4).Select(j => part.Positions[indexes[cursor + j]]).ToArray(), out nonplanarConcave, out selfIntersectingConcave);
                             result.ConcaveQuads++;
+                            if (selfIntersectingConcave) result.SelfIntersectingQuads++;
                         }
                         bool nonplanar = nonplanarConcave;
                         if (normal.Length > 1e-8)

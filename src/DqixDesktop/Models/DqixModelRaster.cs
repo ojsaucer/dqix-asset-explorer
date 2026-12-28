@@ -1369,18 +1369,55 @@ public static class DqixModelSkin
                 {
                     addr.ScaleX = track.Channels[0][f]; addr.ScaleY = track.Channels[1][f];
                     addr.TranslateX = track.Channels[3][f]; addr.TranslateY = track.Channels[4][f];
-                    bool baked = (addr.Flags & 1) != 0 && (addr.Flags & 14) == 12;
+                    var baseUv = new System.Collections.Generic.List<System.Windows.Point>();
                     bool resolved = addr.TransformResolved;
-                    try { DqixModelResources.ResolveTextureTransform(addr, new DqixTextureEvidence.Texture { Width = addr.Width, Height = addr.Height, OriginalWidth = addr.Width, OriginalHeight = addr.Height, Params = 0 }); resolved = addr.TransformResolved; }
-                    catch { resolved = false; }
-                    if (resolved)
+                    if ((addr.Flags & 1) != 0)
                     {
-                        // Base transform (scale/translate), ignoring rotation.
-                        var baseUv = new System.Collections.Generic.List<System.Windows.Point>();
-                        foreach (var p in part.SourceUV)
-                            baseUv.Add(new System.Windows.Point(
-                                p.X / (baked && addr.ScaleX != 0 ? addr.ScaleX / 4096.0 : 1.0) * addr.UMultiplier + addr.UOffset,
-                                p.Y / (baked && addr.ScaleY != 0 ? addr.ScaleY / 4096.0 : 1.0) * addr.VMultiplier + addr.VOffset));
+                        bool baked = (addr.Flags & 14) == 12;
+                        try { DqixModelResources.ResolveTextureTransform(addr, new DqixTextureEvidence.Texture { Width = addr.Width, Height = addr.Height, OriginalWidth = addr.Width, OriginalHeight = addr.Height, Params = 0 }); resolved = addr.TransformResolved; }
+                        catch { resolved = false; }
+                        if (resolved)
+                        {
+                            // Base transform (scale/translate), ignoring rotation.
+                            foreach (var p in part.SourceUV)
+                                baseUv.Add(new System.Windows.Point(
+                                    p.X / (baked && addr.ScaleX != 0 ? addr.ScaleX / 4096.0 : 1.0) * addr.UMultiplier + addr.UOffset,
+                                    p.Y / (baked && addr.ScaleY != 0 ? addr.ScaleY / 4096.0 : 1.0) * addr.VMultiplier + addr.VOffset));
+                        }
+                    }
+                    else
+                    {
+                        // Native Nitro rule: material flag bit 0 (NNS_G3D_MATFLAG_TEXMTX_USE) clear
+                        // skips only the static texture matrix. A BTA0 animation on that material
+                        // still writes its per-frame scale/translation and sets TEXMTX_SET
+                        // (sbc.c/nsbta.c, recorded in effect-visibility-material-animation-2026-12-24.md).
+                        // Same transform signs as ResolveTextureTransform, with the BTA channels as
+                        // fx16 values (4096 = 1.0) and no static material matrix.
+                        double scaleU = track.Channels[0][f] / 4096.0;
+                        double scaleV = track.Channels[1][f] / 4096.0;
+                        double translateU = track.Channels[3][f] / 4096.0;
+                        double translateV = track.Channels[4][f] / 4096.0;
+                        bool finite = !double.IsNaN(scaleU) && !double.IsInfinity(scaleU) &&
+                            !double.IsNaN(scaleV) && !double.IsInfinity(scaleV) &&
+                            !double.IsNaN(translateU) && !double.IsInfinity(translateU) &&
+                            !double.IsNaN(translateV) && !double.IsInfinity(translateV);
+                        if (finite)
+                        {
+                            addr.UMultiplier = scaleU; addr.VMultiplier = scaleV;
+                            addr.UOffset = -translateU * scaleU;
+                            addr.VOffset = 1.0 - scaleV + translateV * scaleV;
+                            foreach (var p in part.SourceUV)
+                            {
+                                double u = p.X * addr.UMultiplier + addr.UOffset;
+                                double v = p.Y * addr.VMultiplier + addr.VOffset;
+                                if (double.IsNaN(u) || double.IsInfinity(u) || double.IsNaN(v) || double.IsInfinity(v)) { finite = false; break; }
+                                baseUv.Add(new System.Windows.Point(u, v));
+                            }
+                        }
+                        if (!finite) baseUv.Clear();
+                    }
+                    if (resolved && baseUv.Count == part.SourceUV.Count)
+                    {
                         if (rot != 0x10000000)
                         {
                             // Apply approximate 2D rotation around the texture centre.
@@ -1553,6 +1590,41 @@ public static class DqixModelSkin
     public static int DefaultClipIndex(DqixModelMesh mesh)
     {
         return mesh != null && mesh.Clips != null && mesh.Clips.Count > 0 ? 0 : -1;
+    }
+
+    // Thumbnail clip contract (Jay 2026-12-27): a clip whose name is exactly "stand" is the
+    // thumbnail pose. The name comes from the NSBCA animation name through apicula (for example
+    // data\chara_sub\s000.chr member stand.nsbca has NSBCA name "stand" and DAE clip name "stand").
+    // No substring or case folding is guessed; without an exact clip the first clip stays default.
+    public static int ThumbnailClipIndex(DqixModelMesh mesh)
+    {
+        if (mesh == null || mesh.Clips == null || mesh.Clips.Count == 0) return -1;
+        for (int i = 0; i < mesh.Clips.Count; i++)
+            if (mesh.Clips[i] != null && String.Equals(mesh.Clips[i].Name, "stand", StringComparison.Ordinal)) return i;
+        return DefaultClipIndex(mesh);
+    }
+
+    // Clip time at a fixed fraction of its last sample time (0, 0.5, 0.8 for thumbnails).
+    public static double ClipFractionTime(DqixModelMesh mesh, int clipIndex, double fraction)
+    {
+        if (mesh == null || mesh.Clips == null || clipIndex < 0 || clipIndex >= mesh.Clips.Count || mesh.Clips[clipIndex] == null) return 0;
+        DqixModelClip clip = mesh.Clips[clipIndex];
+        int frames = Frames(clip);
+        double rate = SampleRate(clip);
+        double last = frames > 1 && rate > 0 ? (frames - 1) / rate : Math.Max(0, clip.Duration);
+        if (double.IsNaN(fraction) || double.IsInfinity(fraction) || fraction <= 0) return 0;
+        if (fraction > 1) fraction = 1;
+        return Math.Max(0, last * fraction);
+    }
+
+    // Native material/pattern frame at a fixed fraction of the track frame range.
+    public static int MaterialFrameAtFraction(DqixModelMesh mesh, double fraction)
+    {
+        int frames = MaterialFrameCount(mesh);
+        if (frames <= 1) return 0;
+        if (double.IsNaN(fraction) || double.IsInfinity(fraction) || fraction <= 0) return 0;
+        if (fraction >= 1) return frames - 1;
+        return Math.Max(0, Math.Min(frames - 1, (int)((frames - 1) * fraction)));
     }
 
     // Material/pattern frame index for a clip time: the clip's uniform source rate drives the

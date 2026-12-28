@@ -65,7 +65,7 @@ try{
     Assert 'Grid and list sizes stay separate rows/tiles (44 vs tile area)' ([DqixModelThumbnailRecipe]::ListWidth -eq 44 -and [DqixThumbnailList]::RowHeight -eq 52)
     $print=[DqixModelThumbnailRecipe]::Fingerprint('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,[DqixModelBrowser]::ThumbnailRasterVersion,44,44)
     Assert 'Fingerprint carries recipe versions and dimensions' ($print.Contains('dqix-model-thumb-1') -and $print.Contains('44x44'))
-    Assert 'Thumbnail raster version is bumped for first-clip thumbnails and material frames' ([DqixModelBrowser]::ThumbnailRasterVersion -eq 'dqix-model-raster-10' -and $print.Contains('dqix-model-raster-10'))
+    Assert 'Thumbnail raster version is bumped for 0/50/80 thumbnails, stand clip and material frames' ([DqixModelBrowser]::ThumbnailRasterVersion -eq 'dqix-model-raster-11' -and $print.Contains('dqix-model-raster-11'))
     Assert 'Thumbnail fingerprint names the canonical and the turned fallback yaw' ($print.EndsWith('0.5/0.15/0') -and [DqixModelThumbnailRecipe]::CanonicalYaw -eq 0.5 -and [DqixModelThumbnailRecipe]::TurnedYaw -eq 0.0)
     # --- Thumbnail-path speed guards: file-hash memo and UV-only atlas pass ---
     $token=[Threading.CancellationToken]::None
@@ -179,10 +179,10 @@ try{
     Assert 'Changed fingerprint retries' (!$cache.IsFailed($keyA,$print+'x'))
     $cache.ClearFailure($keyA)
     Assert 'Success clears the failure sentinel' (!$cache.IsFailed($keyA,$print))
-    $oldPrint=[DqixModelThumbnailRecipe]::Fingerprint('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-9',44,44)
-    $oldKey=[DqixModelThumbnailRecipe]::Key('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-9',44,44)
+    $oldPrint=[DqixModelThumbnailRecipe]::Fingerprint('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-10',44,44)
+    $oldKey=[DqixModelThumbnailRecipe]::Key('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-10',44,44)
     $cache.MarkFailed($oldKey,$oldPrint)
-    Assert 'An old raster-9 failure marker does not block the raster-10 key or fingerprint' ($oldKey -ne $keyA -and !$cache.IsFailed($keyA,$print) -and $cache.IsFailed($oldKey,$oldPrint))
+    Assert 'An old raster-10 failure marker does not block the raster-11 key or fingerprint' ($oldKey -ne $keyA -and !$cache.IsFailed($keyA,$print) -and $cache.IsFailed($oldKey,$oldPrint))
     $cache.MarkFailed($null,$null)
     Assert 'Failure cache tolerates empty keys' ($true)
 
@@ -661,6 +661,20 @@ public static class ThumbProbe {
     # Default clip contract (Jay 2026-12-27): first clip in the list, rest only when none.
     $twoClips=[DqixModelMesh]::new();$twoClips.Clips.Add($clip);$twoClips.Clips.Add($still)
     Assert 'Default clip index is the first clip when clips exist and -1 when none exist' ([DqixModelSkin]::DefaultClipIndex($twoClips) -eq 0 -and [DqixModelSkin]::DefaultClipIndex($stillMesh) -eq 0 -and [DqixModelSkin]::DefaultClipIndex([DqixModelMesh]::new()) -eq -1 -and [DqixModelSkin]::DefaultClipIndex($null) -eq -1)
+    # Thumbnail pose rule (Jay 2026-12-27): exact "stand" clip preference and 0/50/80 times.
+    $holdClip=[DqixModelClip]::new();$holdClip.Name='hold';$holdClip.Duration=0.2
+    $standClip=[DqixModelClip]::new();$standClip.Name='stand';$standClip.Duration=(14/30.0);$standClip.Tracks.Add($track)
+    $walkClip=[DqixModelClip]::new();$walkClip.Name='walk';$walkClip.Duration=0.2
+    $poseClips=[DqixModelMesh]::new();$poseClips.Clips.Add($holdClip);$poseClips.Clips.Add($standClip);$poseClips.Clips.Add($walkClip)
+    Assert 'Thumbnail clip selects the exact stand clip even when it is not first' ([DqixModelSkin]::ThumbnailClipIndex($poseClips) -eq 1 -and [DqixModelSkin]::ThumbnailClipIndex($twoClips) -eq 0 -and [DqixModelSkin]::ThumbnailClipIndex([DqixModelMesh]::new()) -eq -1 -and [DqixModelSkin]::ThumbnailClipIndex($null) -eq -1)
+    $nearStand=[DqixModelMesh]::new();$nearStand.Clips.Add($holdClip)
+    $upperClip=[DqixModelClip]::new();$upperClip.Name='Stand';$subClip=[DqixModelClip]::new();$subClip.Name='stand_idle'
+    $nearStand.Clips.Add($upperClip);$nearStand.Clips.Add($subClip)
+    Assert 'Thumbnail clip does not accept substring or case-folded stand names' ([DqixModelSkin]::ThumbnailClipIndex($nearStand) -eq 0)
+    $lastTime=14/30.0
+    Assert 'Thumbnail clip times are 0, 50% and 80% of the clip last sample' ([DqixModelSkin]::ClipFractionTime($poseClips,1,0) -eq 0 -and [Math]::Abs([DqixModelSkin]::ClipFractionTime($poseClips,1,0.5)-(0.5*$lastTime)) -lt 1e-12 -and [Math]::Abs([DqixModelSkin]::ClipFractionTime($poseClips,1,0.8)-(0.8*$lastTime)) -lt 1e-12 -and [DqixModelSkin]::ClipFractionTime($stillMesh,0,0.8) -eq 0)
+    $matSince=[DqixModelMesh]::new();$matTrack2=[DqixModelMaterialTrack]::new();$matTrack2.Frames=16;$matSince.MaterialTracks.Add($matTrack2)
+    Assert 'Material frame fractions map 16 frames to 0, 7 and 12' ([DqixModelSkin]::MaterialFrameAtFraction($matSince,0) -eq 0 -and [DqixModelSkin]::MaterialFrameAtFraction($matSince,0.5) -eq 7 -and [DqixModelSkin]::MaterialFrameAtFraction($matSince,0.8) -eq 12 -and [DqixModelSkin]::MaterialFrameAtFraction([DqixModelMesh]::new(),0.8) -eq 0)
     $timedClip=[DqixModelClip]::new();$timedClip.Name='timed';$timedClip.Duration=0.25
     $timedTrack=[DqixModelJointTrack]::new();$timedTrack.Joint=0;$timedTrack.Times=[double[]]@(0,0.05,0.10,0.15,0.20)
     $timedTrack.Frames=New-Object 'Windows.Media.Media3D.Matrix3D[]' 5
