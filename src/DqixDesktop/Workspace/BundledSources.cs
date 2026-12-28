@@ -32,7 +32,8 @@ namespace Dqix.Working
         public static readonly string[] CodeFiles = new string[]
         {
             "DqixAreaScenes.cs", "DqixMapGeometryExport.cs", "DqixExportRules.cs", "DqixModelResources.cs",
-            "DqixModelGeometry.cs", "DqixModelRaster.cs", "DqixAssetContainers.cs", "DqixGpcVerifier.cs",
+            "DqixModelGeometry.cs", "DqixModelRaster.cs", "DqixThumbnailIdentity.cs", "DqixThumbnailGenerator.cs",
+            "DqixAssetContainers.cs", "DqixGpcVerifier.cs",
             "DqixRawMaterialContext.cs"
         };
 

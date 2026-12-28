@@ -41,6 +41,7 @@ $suites=@(
     @{File='Test-DqixEndToEndWorkflow.ps1';Args=@()},
     @{File='Test-DqixModelThumbnails.ps1';Args=@()},
     @{File='tests/agent3/Test-DqixThumbnailScheduler.ps1';Args=@()},
+    @{File='Test-DqixNativeThumbnailGenerator.ps1';Args=@()},
     @{File='Test-DqixPreviewBackground.ps1';Args=@()},
     @{File='Test-DqixViewerResearchSelection.ps1';Args=@()},
     @{File='Test-DqixTextureLibrary.ps1';Args=@()},
@@ -181,13 +182,14 @@ $suites=@(
     @{File='Test-DqixTestOutputHygiene.ps1';Args=@()},
     @{File='Test-DqixTestRegistry.ps1';Args=@()}
 )
-# Full-gate pins. A skipped suite is never counted as passed: 155 suites run, 12 are on the
-# explicit allowlist below and must stay skipped, and 143 suites must pass. The passed count,
+# Full-gate pins. A skipped suite is never counted as passed: 156 suites run, 12 are on the
+# explicit allowlist below and must stay skipped, and 144 suites must pass. The passed count,
 # not the total, is the pin. Every allowlisted skip names its reason and is still reported.
 # Agent 2 added tests/agent2/Test-DqixConsolidatedConversions.ps1 on 2026-12-28 (153->154 total, 141->142 passed).
 # Agent 3 added tests/agent3/Test-DqixThumbnailScheduler.ps1 on 2026-12-28 (154->155 total, 142->143 passed).
-$script:ExpectedSuiteCount = 155
-$script:ExpectedPassedSuites = 143
+# Agent 1 added Test-DqixNativeThumbnailGenerator.ps1 on 2026-12-28 (155->156 total, 143->144 passed).
+$script:ExpectedSuiteCount = 156
+$script:ExpectedPassedSuites = 144
 $script:AllowedSkips = [ordered]@{
     'Test-DqixPreviewBackground.ps1' = 'font mask bank in this checkout is absent; the four font-mask export cases did not run'
     'Test-DqixSymbolNativeAudit.ps1' = 'no ROM at the checkout path; native certificate cases mutate a copy of a real ROM'

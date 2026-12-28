@@ -449,33 +449,37 @@ public sealed class DqixModelTexture
     {
         using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
         using (var source = new Bitmap(stream))
+            return FromBitmap(source);
+    }
+    // Byte-exact in-memory copy of an already verified bitmap (native generator atlas or texture).
+    public static DqixModelTexture FromBitmap(Bitmap source)
+    {
+        if (source == null) throw new ArgumentNullException("source");
+        // Lock the decoded 32-bit pixels directly so straight RGB under alpha 0 survives. A
+        // DrawImageUnscaled copy zeroes RGB wherever alpha is 0, which would make the
+        // blank-only ignore-alpha fallback draw black instead of the stored colours.
+        Bitmap copy = null;
+        try
         {
-            // Lock the decoded 32-bit PNG directly so straight RGB under alpha 0 survives. A
-            // DrawImageUnscaled copy zeroes RGB wherever alpha is 0, which would make the
-            // blank-only ignore-alpha fallback draw black instead of the stored colours.
-            Bitmap copy = null;
+            Bitmap read = source;
+            if (source.PixelFormat != PixelFormat.Format32bppArgb)
+            {
+                copy = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppArgb);
+                using (var graphics = Graphics.FromImage(copy)) graphics.DrawImageUnscaled(source, 0, 0);
+                read = copy;
+            }
+            var area = new DrawingRectangle(0, 0, read.Width, read.Height);
+            var data = read.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
             try
             {
-                Bitmap read = source;
-                if (source.PixelFormat != PixelFormat.Format32bppArgb)
-                {
-                    copy = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppArgb);
-                    using (var graphics = Graphics.FromImage(copy)) graphics.DrawImageUnscaled(source, 0, 0);
-                    read = copy;
-                }
-                var area = new DrawingRectangle(0, 0, read.Width, read.Height);
-                var data = read.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-                try
-                {
-                    var pixels = new byte[read.Width * read.Height * 4];
-                    for (int y = 0; y < read.Height; y++)
-                        Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), pixels, y * read.Width * 4, read.Width * 4);
-                    return new DqixModelTexture { Width = read.Width, Height = read.Height, Pixels = pixels };
-                }
-                finally { read.UnlockBits(data); }
+                var pixels = new byte[read.Width * read.Height * 4];
+                for (int y = 0; y < read.Height; y++)
+                    Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), pixels, y * read.Width * 4, read.Width * 4);
+                return new DqixModelTexture { Width = read.Width, Height = read.Height, Pixels = pixels };
             }
-            finally { if (copy != null) copy.Dispose(); }
+            finally { read.UnlockBits(data); }
         }
+        finally { if (copy != null) copy.Dispose(); }
     }
 }
 
@@ -488,6 +492,8 @@ public sealed class DqixModelFrame
     public bool TransparentOutput;
     // True when rasterized geometry changed at least one pixel from the background (overlay lines do not set it).
     public bool HasVisibleGeometry;
+    // True when the final visible pixels came from the turned-yaw edge-on fallback.
+    public bool UsedTurnedYawFallback;
     readonly float[] depth;
     public DqixModelFrame(int width, int height, int r, int g, int b)
     {
@@ -577,6 +583,7 @@ public static class DqixModelRasterizer
     {
         if (frame == null || camera == null || parts == null) throw new ArgumentNullException("frame");
         if (options == null) options = new DqixModelRasterOptions();
+        frame.UsedTurnedYawFallback = false;
         int supersample = options.Supersample < 1 ? 1 : (options.Supersample > 8 ? 8 : options.Supersample);
         while (supersample > 1 && (frame.Width * supersample > 4096 || frame.Height * supersample > 4096)) supersample--;
         int submitted = RenderChain(frame, camera, parts, textures, options, supersample, token, true);
@@ -594,7 +601,7 @@ public static class DqixModelRasterizer
                 FieldOfView = camera.FieldOfView, NearFactor = camera.NearFactor, FarFactor = camera.FarFactor
             };
             int turnedSubmitted = RenderChain(frame, turned, parts, textures, options, supersample, token, false);
-            if (frame.HasVisibleGeometry) return turnedSubmitted;
+            if (frame.HasVisibleGeometry) { frame.UsedTurnedYawFallback = true; return turnedSubmitted; }
         }
         return submitted;
     }

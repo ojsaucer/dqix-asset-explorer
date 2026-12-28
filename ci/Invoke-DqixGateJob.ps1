@@ -126,7 +126,7 @@ $selectionFile = Join-Path $tempDir 'selected-suites.txt'
 try {
     if ($isFull) {
         # Ask the selector for the full suite list so CI-SCOPE prints the real suite count
-        # (155), not 0. The pipeline is not given a selection file in full mode.
+        # (156), not 0. The pipeline is not given a selection file in full mode.
         $fullSelection = & $selector -RepoRoot $RepoRoot -Full
         if ($null -eq $fullSelection) { throw 'Suite selector returned no result.' }
         $selection = [pscustomobject]@{ Mode = 'full'; Suites = @($fullSelection.Suites); LedgerVerification = $true; Reasons = @($reasons); ChangedPaths = @($changed) }
