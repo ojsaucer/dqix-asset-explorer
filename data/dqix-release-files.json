@@ -1,4 +1,4 @@
-﻿{
+{
   "SchemaVersion": 1,
   "Files": [
     "LICENSE", "THIRD-PARTY-NOTICES.txt", "README.md", "DEPENDENCIES.md",
@@ -8,7 +8,7 @@
     "src/DqixDesktop/DqixTextureViewer.cs", "src/DqixDesktop/Shell/DqixBrowserAdapter.cs", "src/DqixDesktop/Export/DqixPreviewTiming.cs", "src/DqixDesktop/Shell/DqixSavedSelections.cs",
     "src/DqixDesktop/DqixViewerStartup.cs", "src/DqixDesktop/Graphics/DqixTextureEvidence.cs", "src/DqixDesktop/Containers/DqixAssetContainers.cs", "src/DqixDesktop/Containers/DqixGpcVerifier.cs", "src/DqixDesktop/Containers/DqixNarc.cs",
     "src/DqixDesktop/Containers/DqixGp2Extractor.cs", "src/DqixDesktop/Data/DqixRuntimeResourceRoles.cs", "src/DqixDesktop/Graphics/DqixRawMaterialContext.cs",
-    "src/DqixDesktop/Models/DqixModelGeometry.cs", "src/DqixDesktop/DqixModelResources.cs", "src/DqixDesktop/Models/DqixThumbnailMasterStore.cs", "src/DqixDesktop/Models/DqixThumbnailCache.cs", "src/DqixDesktop/Maps/DqixAreaModelManifest.cs", "src/DqixDesktop/Models/DqixModelPreview.cs", "src/DqixDesktop/Models/DqixModelRaster.cs", "src/DqixDesktop/Player/DqixPlayerAnimationSampler.cs",
+    "src/DqixDesktop/Models/DqixModelGeometry.cs", "src/DqixDesktop/DqixModelResources.cs", "src/DqixDesktop/Models/DqixThumbnailMasterStore.cs", "src/DqixDesktop/Models/DqixThumbnailCache.cs", "src/DqixDesktop/Maps/DqixAreaModelManifest.cs", "src/DqixDesktop/Models/DqixModelPreview.cs", "src/DqixDesktop/Models/DqixThumbnailContractProvisional.cs", "src/DqixDesktop/Models/DqixThumbnailScheduler.cs", "src/DqixDesktop/Models/DqixModelRaster.cs", "src/DqixDesktop/Player/DqixPlayerAnimationSampler.cs",
     "src/DqixDesktop/Export/DqixPreviewExport.cs", "src/DqixDesktop/Export/DqixAnimatedExport.cs", "src/DqixDesktop/Containers/DqixRomImport.cs", "src/DqixDesktop/Graphics/DqixFonts.cs",
     "src/DqixDesktop/Symbols/DqixSymbols.cs", "src/DqixDesktop/Graphics/DqixPaletteContexts.cs", "src/DqixDesktop/Data/DqixAssetLinks.cs", "src/DqixDesktop/Maps/DqixAreaScenes.cs", "src/DqixDesktop/Maps/DqixMapGeometryExport.cs", "src/DqixDesktop/Export/DqixExportRules.cs",
     "src/DqixDesktop/Containers/DqixArchiveExtraction.cs", "src/DqixDesktop/Core/DqixResourceAccess.cs", "src/DqixDesktop/Containers/DqixLzDecompressor.cs", "src/DqixDesktop/Preparation/DqixPreparationFiles.cs",

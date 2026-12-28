@@ -35,6 +35,8 @@ namespace Dqix.Preparation
             "DqixThumbnailCache.cs",
             "DqixAreaModelManifest.cs",
             "DqixModelPreview.cs",
+            "DqixThumbnailContractProvisional.cs",
+            "DqixThumbnailScheduler.cs",
             "DqixModelRaster.cs",
             "DqixPlayerAnimationSampler.cs",
             "DqixPreviewExport.cs",

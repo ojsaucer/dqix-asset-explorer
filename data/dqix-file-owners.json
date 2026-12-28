@@ -1,4 +1,4 @@
-﻿{
+{
     "SchemaVersion": 1,
     "Phase": "Phase 0 (no resource category active)",
     "IntegrationCommit": "b44fc38",
@@ -112,6 +112,8 @@
         "src/DqixDesktop/Media/DqixMobiclip.cs": "A3",
         "src/DqixDesktop/Models/DqixModelGeometry.cs": "A3",
         "src/DqixDesktop/Models/DqixModelPreview.cs": "A3",
+        "src/DqixDesktop/Models/DqixThumbnailContractProvisional.cs": "A3",
+        "src/DqixDesktop/Models/DqixThumbnailScheduler.cs": "A3",
         "src/DqixDesktop/Models/DqixModelRaster.cs": "A3",
         "src/DqixDesktop/Models/DqixThumbnailMasterStore.cs": "A2",
         "src/DqixDesktop/Models/DqixThumbnailCache.cs": "A2",

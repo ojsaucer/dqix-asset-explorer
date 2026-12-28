@@ -2087,6 +2087,21 @@
                                    }
                   },
                   {
+                      "Name":  "tests/agent3/Test-DqixThumbnailScheduler.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent3\\Test-DqixThumbnailScheduler.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-28",
+                                       "DurationSeconds":  20
+                                   },
+                      "Note":  "Headless Phase 4 shared thumbnail scheduler contract check with a fake generator probe: five-level priority order and FIFO, identity deduplication and multi-subscriber sharing, reprioritization, cache-first hits and CacheOnly misses, unavailable records with fingerprint retry, cancellation without failure sentinels, pause/resume, ClearQueued, bounded queue drop order, graceful shutdown, worker defaults/configuration, and the shared host lease."
+                  },
+                  {
                       "Name":  "Test-DqixModelValidation.ps1",
                       "Area":  "model",
                       "Classification":  "rom-free",
